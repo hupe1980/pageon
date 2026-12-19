@@ -26,7 +26,10 @@ fn tls_config(alpn: &[u8]) -> Arc<rustls::ServerConfig> {
         .unwrap_or_else(|e| panic!("{e}"));
     let key = rustls::pki_types::PrivateKeyDer::from_pem_file(dir.join("key.pem"))
         .unwrap_or_else(|e| panic!("{e}"));
-    let mut c = rustls::ServerConfig::builder()
+    let provider = Arc::new(rustls::crypto::aws_lc_rs::default_provider());
+    let mut c = rustls::ServerConfig::builder_with_provider(provider)
+        .with_safe_default_protocol_versions()
+        .unwrap_or_else(|e| panic!("{e}"))
         .with_no_client_auth()
         .with_single_cert(certs, key)
         .unwrap_or_else(|e| panic!("{e}"));

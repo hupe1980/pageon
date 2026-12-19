@@ -546,14 +546,11 @@ pub mod element {
                 return Ok(false);
             }
         }
-        if (o.check_visibility_css || o.visibility_property)
+        let hidden = (o.check_visibility_css || o.visibility_property)
             && layout
                 .style(id, "visibility")
-                .is_some_and(|v| v != "visible")
-        {
-            return Ok(false);
-        }
-        Ok(true)
+                .is_some_and(|v| v != "visible");
+        Ok(!hidden)
     }
 
     /// A promise resolved at once: every scroll is instant.
