@@ -25,6 +25,7 @@ rustc-ice-*.txt
 /specs/
 /.specify/
 /.claude/
+/.agents/
 /CLAUDE.md
 
 # Local environment files, captured pages and benchmark evidence

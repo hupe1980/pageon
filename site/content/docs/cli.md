@@ -103,7 +103,7 @@ pageon bench https://example.com --against before.json
 ```
 
 ```text
-pageon 0.5.0 · macos aarch64 · 5 runs · offline replays (p50)
+pageon 0.6.0 · macos aarch64 · 5 runs · offline replays (p50)
 
 page                     first view      warm       CPU    memory  layouts   tokens
 news.ycombinator.com        101 ms     20 ms     97 ms    100 MB        0     2664

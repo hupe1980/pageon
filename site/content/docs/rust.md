@@ -12,7 +12,7 @@ The `pageon` crate is the engine as a library:
 
 ```toml
 [dependencies]
-pageon = "0.3"
+pageon = "0.6"
 ```
 
 ## Sessions and tabs

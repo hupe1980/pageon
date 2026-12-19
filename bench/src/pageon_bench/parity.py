@@ -4,7 +4,7 @@ Each static corpus page is screenshotted by Chromium (Playwright's build, 1280×
 by ``pageon fetch --screenshot``; the two are compared with SSIM on luma (7×7 uniform windows,
 the standard constants). Chromium is given pageon's bundled Liberation fonts for the families
 pages and form controls use, so the figure measures rendering, not font choice. Results go to
-``specs/012-paint/results.md``.
+``specs/archive/012-paint/results.md``.
 """
 
 from __future__ import annotations
@@ -22,7 +22,7 @@ from .corpus import BENCH
 ROOT = BENCH.parent
 FONTS = ROOT / "crates" / "pageon-layout" / "fonts"
 PAGES = BENCH / "fixtures" / "pages"
-OUT = ROOT / "specs" / "012-paint" / "results.md"
+OUT = ROOT / "specs" / "archive" / "012-paint" / "results.md"
 # Pages whose content lives in cross-origin frames served from *.localhost: as files, the
 # frames do not load in either engine, so they are compared without their frames.
 TARGET = 0.90

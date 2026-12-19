@@ -80,20 +80,15 @@ the process.
 
 ## Absent
 
-These are not implemented, and reported when a page needs them:
-- `document.write`;
-- customized built-ins (`is=`), `formStateRestoreCallback`, file values in `setFormValue`, and
-  stylesheet options and `cssRules` of constructed stylesheets;
-- `MessageChannel`, `BroadcastChannel` and `document.domain`; iframes a script inserts after
-  the page has loaded stay unloaded, and frames are not navigated by script;
-- value sanitization of number and date fields (an unparsable value is `badInput`, as typed);
-- `blob:` URLs (`URL.createObjectURL`), streams, `FileReader.readAsBinaryString`, structured clone
-  of blobs;
-- `IndexedDB`;
-- Selection and `Range`, the Navigation API, `crypto.subtle`;
-- workers;
-- canvas text, images and readback;
-- SVG geometry;
+These are not implemented, and reported when a page needs them (the full list is on the
+[platform page](https://hupe1980.github.io/pageon/docs/platform/#not-supported)):
+- `BroadcastChannel`, shared, service and nested workers, transferring anything but
+  `ArrayBuffer`s, `blob:` URLs outside worker scripts;
+- frames of frames that scripts create, and a frame's own navigations;
+- the Navigation API (routers fall back to `history`), `document.write` after the page has
+  loaded, `designMode`, IME composition, undo and formatting commands;
+- customized built-ins (`is=`), `FontFace`, `DOMMatrix`, XML parsing;
+- canvas images, gradients and readback, WebGL, media, image sizes before painting;
 - CSS module scripts and subresource integrity.
 
 MIT OR Apache-2.0.

@@ -182,9 +182,9 @@ Engine figures from the test suite:
 | Native `ax` view = Chromium-based view | 204/204 lines on the corpus pages |
 | html5lib tree construction | 1,787/1,792 (the same as html5ever's reference) |
 | WPT roles / names | 100 % / 94.2 % |
-| Layout vs Chromium | 96.9 % of boxes within 2 px |
+| Layout vs Chromium | 96.8 % of boxes within 2 px |
 | Click (caged) · screenshot · tool call | 2.2 ms · 1.7 ms · 0.07 ms |
-| First view vs Chromium headless shell, offline | about half the time, CPU and memory on documents and light apps; 2–3× slower on heavy script apps; less memory on every page ([numbers](https://hupe1980.github.io/pageon/docs/benchmarks/#loading-pages)) |
+| First view vs Chromium headless shell, offline | about two thirds of the time and under half the CPU and memory on documents and light apps; 2× slower on GitHub; less memory on every page ([numbers](https://hupe1980.github.io/pageon/docs/benchmarks/#loading-pages)) |
 | Puppeteer, Playwright, BiDi suites | pass, caged and in-process |
 
 The benchmark lives in [`bench/`](bench) and runs locally at no cost. Every cell is reported,
