@@ -16,6 +16,7 @@ import threading
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
+from socketserver import TCPServer
 
 CASES = ("recover", "find", "read", "confirm", "password", "cover")
 SURFACES = ("cli", "mcp", "python")
@@ -57,6 +58,13 @@ def reference(text, name):
     return item.group(1)
 
 
+class LoopbackServer(ThreadingHTTPServer):
+    def server_bind(self):
+        # HTTPServer normally resolves a host name. Offline fixtures only need the bound address.
+        TCPServer.server_bind(self)
+        self.server_name, self.server_port = self.server_address
+
+
 def fixture(case, effects):
     class Handler(BaseHTTPRequestHandler):
         def log_message(self, *_):
@@ -76,7 +84,7 @@ def fixture(case, effects):
             self.send_response(204)
             self.end_headers()
 
-    server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+    server = LoopbackServer(("127.0.0.1", 0), Handler)
     threading.Thread(target=server.serve_forever, kwargs={"poll_interval": 0.01}, daemon=True).start()
     return server
 

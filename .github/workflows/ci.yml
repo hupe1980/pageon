@@ -78,6 +78,10 @@ jobs:
       - run: bash scripts/v8-archive.sh >> "$GITHUB_ENV"
       - uses: dtolnay/rust-toolchain@1.100.1
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+      - name: Use a managed Python for the client and isolated journey workers
+        run: |
+          uv python install 3.12
+          uv venv --managed-python --python 3.12 bench/.venv
       - name: Lint
         working-directory: bench
         run: |
@@ -91,6 +95,7 @@ jobs:
         run: |
           cargo build -p pageon
           PAGEON_BIN="$PWD/../target/debug/pageon" uv run pytest -q ../bindings/python/tests
+          uv run --locked --no-sync python -m pageon_bench.journeys --binary ../target/debug/pageon --case confirm --surface cli
       - name: Install a self-contained wheel and check browser selection
         run: |
           uv run --no-project --python 3.13 --with maturin==1.16.0 \

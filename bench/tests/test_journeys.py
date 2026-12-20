@@ -156,6 +156,17 @@ def test_interrupt_and_safe_report(monkeypatch, capsys, tmp_path):
             assert all(c["reason"] == "incomplete" for c in cells[2:])
 
 
+def test_offline_fixture_skips_reverse_dns(monkeypatch):
+    import socket
+
+    from pageon_bench import journeys
+
+    monkeypatch.setattr(socket, "getfqdn", lambda *_: pytest.fail("unexpected DNS lookup"))
+    with journeys.fixture("confirm", []) as server:
+        server.shutdown()
+        assert server.server_name == "127.0.0.1" and server.server_port > 0
+
+
 def test_hung_client_is_stopped(monkeypatch, tmp_path):
     import time
     from types import SimpleNamespace
@@ -164,6 +175,10 @@ def test_hung_client_is_stopped(monkeypatch, tmp_path):
 
     from pageon_bench import journeys
 
+    # Exercise the real process supervisor without importing browser bindings in the worker.
+    worker = tmp_path / "worker.py"
+    worker.write_text("import subprocess, sys\nsubprocess.run([sys.argv[sys.argv.index('--binary') + 1]])\n")
+    monkeypatch.setattr(journeys, "__file__", worker)
     binary = tmp_path / "fake"
     pid = tmp_path / "child"
     binary.write_text(f"#!/bin/sh\necho $$ > '{pid}'\nexec /bin/sleep 30\n")
