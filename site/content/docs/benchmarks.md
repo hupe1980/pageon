@@ -1,40 +1,41 @@
 +++
 title = "Benchmarks"
-description = "Compare task success and token counts for pageon, Playwright MCP, BrowserGym and browser-use. See the model, sample sizes and confidence intervals."
+description = "Measure pageon startup time, memory and tokens on recorded pages. Reproduce offline CLI, MCP and Python tasks and explore the MiniWoB++ study."
 weight = 50
 [extra]
-seo_title = "Playwright MCP, BrowserGym and browser-use benchmarks"
+seo_title = "Browser performance and agent task benchmarks"
 group = "Reference"
 +++
 
 ## Local task checks
 
-After building pageon in release mode, run the following in the repository's `bench` directory.
+[pageon 0.7.0 on Linux x86_64](https://github.com/hupe1980/pageon/actions/runs/50608814871/job/156160245618) passed all 18 offline checks twice. These checks exercise scripted actions across the CLI, MCP and Python. They don’t measure a model’s ability to choose an action.
+
+To repeat them, build pageon in release mode and run this command in the repository’s `bench` directory.
 
 ```sh
 uv run python -m pageon_bench.journeys --binary ../target/release/pageon --runs 2
 ```
 
-The runner verifies 18 combinations of task and client with synthetic loopback pages.
-It checks what changed after each action. For example, dismissing a confirmation must
+The runner checks what changed after each action on a local test page. For example, dismissing a confirmation must
 produce zero writes and accepting it must produce exactly one. Use `--case confirm --surface mcp`
 to isolate that path, or `--json` for step timings, token counts and sampled memory.
 See the [runner guide](https://github.com/hupe1980/pageon/tree/main/bench) for comparison rules.
 
 ### Offline timings
 
-These local measurements use 11 offline replays per fixture on macOS arm64 (20 December 2026). The first view and cold session measurements include sandbox startup. First view measures a fresh `fetch --dump ax` process. Cold session measures a fresh `open` through its first reply. Times are medians. Peak memory is the maximum reported by the benchmark.
+The same Linux x86_64 CI job measured pageon 0.7.0 over 11 offline replays per fixture. The first view and cold session measurements include sandbox startup. First view measures a fresh `fetch --dump ax` process. Cold session measures a fresh `open` through its first reply. Times are medians. Peak memory is the maximum reported by the benchmark.
 
 | Fixture | First view | Cold session | Peak memory | View tokens |
 | --- | ---: | ---: | ---: | ---: |
-| Checkout | 34.5 ms | 39.8 ms | 34.7 MiB | 186 |
-| Long list | 69.2 ms | 93.5 ms | 68.2 MiB | 17,067 |
-| Modal cover | 37.1 ms | 43.8 ms | 48.7 MiB | 75 |
+| Checkout | 25.0 ms | 29.3 ms | 41.2 MiB | 180 |
+| Long list | 113.6 ms | 153.0 ms | 72.1 MiB | 17,061 |
+| Modal cover | 38.1 ms | 40.6 ms | 83.6 MiB | 69 |
 
 The table counts full output. Timings depend on machine load and build settings. Journey tests use the agent’s default observation budget. To reproduce the engine run, start in the repository root.
 
 ```sh
-cargo build --locked --release -p pageon --features chrome
+cargo build --locked --release -p pageon
 F="$PWD/bench/fixtures/pages"
 target/release/pageon bench "file://$F/checkout.html" "file://$F/long-list.html" \
   "file://$F/modal-cover.html" --runs 11 --json -- --allow-files
@@ -44,7 +45,7 @@ For a second build, save the first report to `before.json` and replace `--json` 
 
 ## Observation formats on MiniWoB++
 
-The November 2026 study compared observation formats with one model. It recorded pageon 0.0.1 and pageon-bench 0.0.2. Full views succeeded in 160 of 375 episodes. Playwright MCP snapshots succeeded in 148.
+**Historical study (November 2026).** This comparison used pageon 0.0.1 and pageon-bench 0.0.2 with one model. Full views succeeded in 160 of 375 episodes. Playwright MCP snapshots succeeded in 148.
 
 Each task used three paired seeds. The 95% intervals use 10,000 bootstrap samples of the 125 task means. Each paired interval uses per-task differences.
 
@@ -121,7 +122,7 @@ Compare spatial runs separately from the published text study.
 | WPT cookies (`http-state`) | 161/161 |
 | Native `ax` view vs the Chromium-based view | 204/204 lines on the corpus pages |
 | Layout vs Chromium (19 pages) | 96.8 % of boxes within 2 px, 98.0 % within 8 px |
-| Screenshots vs Chromium 158 | Mean SSIM 0.979 across 13 local pages |
+| Screenshots vs Chromium 158 | Mean SSIM 0.980 across 15 local pages |
 | MiniWoB++ task pages | 124/130 run their scripts without an error |
 | Puppeteer · Playwright · BiDi suites | pass in the sandbox and in-process |
 

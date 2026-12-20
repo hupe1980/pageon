@@ -4,7 +4,13 @@ Use Python to inspect a page, act on a control and check what changed. Each `Bro
 
 ## Install
 
-Use CPython 3.11 or newer. A platform wheel includes the matching browser. From a directory containing just the wheel for your platform, run `python -m pip install ./pageon-*.whl`. Wheels target Apple silicon on macOS 11+ and Linux x86-64 or ARM64 with glibc 2.35+.
+Install from [PyPI](https://pypi.org/project/pageon/) with CPython 3.11 or newer.
+
+```sh
+python -m pip install pageon
+```
+
+Wheels include the matching browser for Apple silicon on macOS 11+ and Linux x86-64 or ARM64 with glibc 2.35+.
 
 For a source install, build the CLI and bindings from the same checkout.
 

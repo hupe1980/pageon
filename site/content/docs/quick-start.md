@@ -1,13 +1,20 @@
 +++
 title = "Quick start"
-description = "Build pageon from source, verify an offline checkout form and connect your agent over MCP."
+description = "Install pageon, verify an offline checkout form and connect your agent over MCP."
 weight = 1
 [extra]
 seo_title = "Quick start: install pageon and connect your agent"
 group = "Start"
 +++
 
-Using Python with a platform wheel? The [Python install guide](@/docs/python.md#install) covers supported systems and browser selection.
+## Install the CLI
+
+Use Homebrew or download the [binary for your platform](https://github.com/hupe1980/pageon/releases/latest). For Python, [install the bundled wheel](@/docs/python.md#install).
+
+```sh
+brew install hupe1980/tap/pageon
+pageon --version
+```
 
 ## Build from source
 
@@ -23,7 +30,7 @@ Supported systems are Linux (x86_64 or arm64) and macOS (Apple silicon). The [sa
 
 ## Verify a checkout offline
 
-Open the included checkout page. The agent view lists controls by role, reference and accessible name. For example, `radio e7 "Express"` means you can select Express by clicking `e7`.
+From the [repository](https://github.com/hupe1980/pageon) root, open the included checkout page. The agent view lists controls by role, reference and accessible name. For example, `radio e7 "Express"` means you can select Express by clicking `e7`.
 
 ```sh
 pageon -s demo open ./bench/fixtures/pages/checkout.html --allow-files

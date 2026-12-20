@@ -11,8 +11,6 @@ works_with = ["Claude Code", "Claude Desktop", "Cursor", "any MCP host", "Python
 why_title = "What can an agent do with pageon?"
 why_lead = "Find controls, verify actions and replay sessions with the same browser engine."
 
-numbers_lead = "In the November 2026 study, pageon 0.0.1 completed 42.7% of MiniWoB++ episodes. Playwright MCP snapshots reached 39.5%. The difference was inconclusive. Token ratios are medians across 11 separate pages."
-
 safety_lead = "Restrict where an agent can browse, bind credentials to a site and require approval for writes."
 
 safety = [
@@ -87,6 +85,18 @@ claude mcp add pageon -- pageon mcp
 '''
 
 [[extra.connect]]
+name = "CLI"
+text = "From the repository root, search 1,000 products offline. The initial view omits Product 777. `find` returns its link and Add to cart button first."
+link = "@/docs/views.md"
+code = '''
+```sh
+pageon -s catalog open ./bench/fixtures/pages/long-list.html --allow-files
+pageon -s catalog find "Product 777"
+pageon -s catalog close
+```
+'''
+
+[[extra.connect]]
 name = "Python"
 text = "From the repository root, open the offline checkout and select Express shipping."
 link = "@/docs/python.md"
@@ -141,40 +151,6 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 }
 ```
 '''
-
-[[extra.stats]]
-value = "0.27×"
-label = "the Playwright MCP snapshot size in tokens"
-
-[[extra.stats]]
-value = "+18.7"
-label = "points vs browser-use 1.0 on MiniWoB++"
-
-[[extra.stats]]
-value = "2.2 ms"
-label = "sandboxed click in the local benchmark"
-
-[[extra.stats]]
-value = "1,787"
-label = "of 1,792 html5lib parser tests"
-
-[[extra.bench]]
-vs = "Playwright MCP snapshot"
-diff = "+3.2 points"
-ci = "[−3.2, +9.9]"
-tokens = "0.27×"
-
-[[extra.bench]]
-vs = "BrowserGym AXTree"
-diff = "+8.3 points"
-ci = "[+1.9, +14.9]"
-tokens = "0.16×"
-
-[[extra.bench]]
-vs = "browser-use 1.0"
-diff = "+18.7 points"
-ci = "[+12.8, +24.8]"
-tokens = "1.02×"
 
 [[extra.faq]]
 q = "What is pageon?"

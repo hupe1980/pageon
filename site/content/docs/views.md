@@ -141,9 +141,7 @@ After the first observation, an agent can get only what changed:
 ~ link e9 "Cart (1)"
 ```
 
-Applying a diff to the previous view reproduces the next full view exactly. On MiniWoB++, diffs
-cut tokens per step by 31 % and raise prompt-cache hits, within noise of the full view's task
-success.
+Apply the diff to the matching version of the previous view. If you missed a step, request a fresh view with `pageon view`.
 
 ## Other views
 

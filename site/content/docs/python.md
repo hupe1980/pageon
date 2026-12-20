@@ -12,7 +12,11 @@ run in the sandbox.
 
 ## Install
 
-Use CPython 3.11 or newer. If you have a platform wheel, install it with pip in the environment where your agent runs. The wheel includes the matching browser.
+Use CPython 3.11 or newer. Install pageon in the environment where your agent runs. The platform wheels include the matching browser.
+
+```sh
+python -m pip install pageon
+```
 
 | System | Wheel platform |
 | --- | --- |

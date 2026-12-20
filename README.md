@@ -26,7 +26,7 @@ step 1
 
 ## ✨ Why pageon
 
-- **Read compact views.** Keep visible controls and article headings in a small token budget. Regional counts show which links and controls were left out. See [benchmark results](#-numbers) for task success and token counts.
+- **Read compact views.** Keep visible controls and article headings in a small token budget. Regional counts show which links and controls were left out. Use `find` to search controls outside the current view.
 - **Verify actions.** Check navigation, dialogs and requests against expectations such as `request POST /orders 2xx`.
 - **Limit access.** Sandbox pages, restrict origins, use secret handles and require approval for writes.
 - **Reproduce failures.** Inspect script locations with `pageon view errors`, then replay a recording offline.
@@ -34,15 +34,16 @@ step 1
 
 ## 🚀 Quick start
 
-Build from source on Linux x86_64/arm64 or macOS arm64 using the pinned Rust toolchain.
+Install the CLI with `brew install hupe1980/tap/pageon` or download a [release binary](https://github.com/hupe1980/pageon/releases/latest) for Linux (x86_64 or ARM64) or macOS (Apple silicon).
+
+To build from source, run these commands from the repository root with the pinned Rust toolchain.
 
 ```sh
-# From the repository root
 cargo build --locked --release -p pageon
 export PATH="$PWD/target/release:$PATH"
 ```
 
-Try the included checkout offline. The page lists Express shipping as `radio e7 "Express"`. Clicking it produces the diff above. File access is limited to this session.
+From the repository root, try the included checkout offline. The page lists Express shipping as `radio e7 "Express"`. Clicking it produces the diff above. File access is limited to this session.
 
 ```sh
 pageon -s demo open ./bench/fixtures/pages/checkout.html --allow-files
@@ -81,7 +82,15 @@ pageon find "sign in"
 pageon close
 ```
 
-Search with `pageon find "product 7"`. Results matching all words appear first, and numbers match exactly. If two sections have an Edit button, use [`pageon find Edit --under Shipping`](https://hupe1980.github.io/pageon/docs/views/#finding-elements) to narrow the results.
+Search the entire page, including controls omitted from the first view. On the 1,000-product fixture, the top two results are the Product 777 link and its Add to cart button.
+
+```sh
+pageon -s catalog open ./bench/fixtures/pages/long-list.html --allow-files
+pageon -s catalog find "Product 777"
+pageon -s catalog close
+```
+
+Numbers match exactly. To distinguish controls with the same name, [search under a heading](https://hupe1980.github.io/pageon/docs/views/#finding-elements) with `pageon find Edit --under Shipping`.
 
 For a trusted development server, [`--local`](https://hupe1980.github.io/pageon/docs/security/#the-private-network) limits requests to the app’s scheme, host and port. Other ports and external sites stay blocked.
 
@@ -93,16 +102,16 @@ each step and asks before a write leaves:
   <img src="site/static/img/viewer-approval-light.png" alt="The pageon viewer asking whether to send a POST carrying a secret, after the agent clicked Pay" width="720">
 </picture>
 
-**MCP** for Claude Code, Claude Desktop, Cursor or any MCP host (stdio, or Streamable HTTP with
-`--http`; MCP `2026-07-28` and the earlier revisions):
+**MCP** — Register pageon with Claude Code over stdio.
 
 ```sh
 claude mcp add pageon -- pageon mcp
-PAGEON_SECRET_SHOP=… claude mcp add shop -- pageon mcp \
-  --origin https://shop.example --secret shop@https://shop.example
 ```
 
-**🐍 Python 3.11+** — [Platform wheels](https://hupe1980.github.io/pageon/docs/python/#install) include the matching browser. From a checkout, keep the compiled binary on `PATH` and run `python -m pip install ./bindings/python`.
+See the [MCP guide](https://hupe1980.github.io/pageon/docs/mcp/) for other clients and HTTP transport.
+For credentials, [configure secret handles](https://hupe1980.github.io/pageon/docs/secrets/) in the environment that launches the server.
+
+**🐍 Python 3.11+** — Install with `python -m pip install pageon`. [Platform wheels](https://hupe1980.github.io/pageon/docs/python/#install) include the matching browser.
 
 From the repository root, try the same offline checkout in Python.
 
@@ -165,23 +174,9 @@ secrets, files, recording), and `pageon::mcp::serve_with` serves it.
 
 On exit 6, inspect `refusal.kind`. For a challenge, ask the operator before running `pageon takeover "Review challenge"` in the same session. Check the result with `pageon observe`. [Recovery guide](https://hupe1980.github.io/pageon/docs/identity/).
 
-## 📊 Numbers
+## Measure your workload
 
-In the November 2026 MiniWoB++ study, pageon 0.0.1 full views succeeded in **160 of 375 episodes (42.7%)**.
-Playwright MCP snapshots succeeded in 148 (39.5%). The difference was inconclusive.
-
-Qwen3.5-9B ran 125 tasks on three seeds per format at temperature 0 with a 4,000-token o200k budget.
-All formats used the same six commands through BrowserGym.
-
-| pageon vs | Task success | 95 % CI | Tokens on real pages |
-| --- | --- | --- | --- |
-| Playwright MCP snapshot | +3.2 points | [−3.2, +9.9] | 0.27× |
-| BrowserGym AXTree | +8.3 points | [+1.9, +14.9] | 0.16× |
-| browser-use 1.0 | +18.7 points | [+12.8, +24.8] | 1.02× |
-
-Token ratios are medians across 11 separate, untruncated page snapshots. These results cover observation formats with one model. See the [benchmark methods](https://hupe1980.github.io/pageon/docs/benchmarks/) and [local test runner](bench/README.md).
-
-For drag and point-selection experiments, use the [spatial benchmark mode](bench/README.md#spatial-actions). Every format gets the same budgeted pixel centers and, on supported charts, a `plot X Y` action using visible axis values.
+Use [`pageon bench`](https://hupe1980.github.io/pageon/docs/benchmarks/) to compare startup time, memory and token counts on the same recorded page. The [local test runner](bench/README.md) checks offline tasks across the CLI, MCP and Python.
 
 ## Compatibility and security
 
@@ -208,7 +203,7 @@ The Python package `pageon`, with the BrowserGym backend, lives in
 [`bindings/python`](bindings/python).
 
 ```sh
-cargo test --workspace                              # offline: the engine, views and servers
+cargo test --locked --workspace
 cd conformance/puppeteer && npm ci && node --test   # Puppeteer against `pageon cdp`
 ```
 

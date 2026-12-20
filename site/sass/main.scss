@@ -165,12 +165,6 @@ img, svg { max-width: 100%; }
 .tabs__panel { padding: 1.4rem; }
 .tabs__panel > p { margin-top: 0; color: var(--fg-soft); }
 
-.stats { display: grid; grid-template-columns: repeat(4, 1fr); gap: 1rem; margin-bottom: 1.75rem; }
-.stat { border: 1px solid var(--line); border-radius: var(--radius); padding: 1.25rem; background: var(--bg-elev); }
-.stat strong { display: block; font-size: 2rem; letter-spacing: -.03em; line-height: 1.1; background: linear-gradient(120deg, var(--accent), var(--accent-2)); -webkit-background-clip: text; background-clip: text; color: transparent; }
-.stat span { color: var(--fg-soft); font-size: .92rem; }
-.note { color: var(--fg-mute); }
-
 .split { display: grid; grid-template-columns: 1fr 1fr; gap: 3rem; align-items: center; }
 .checks { list-style: none; padding: 0; margin: 1.25rem 0; }
 .checks li { position: relative; padding-left: 1.9rem; margin: .65rem 0; color: var(--fg-soft); }
@@ -192,7 +186,6 @@ img, svg { max-width: 100%; }
 .final p { color: var(--fg-soft); font-size: 1.1rem; }
 
 // Tables and code (shared)
-.table-wrap { overflow-x: auto; border: 1px solid var(--line); border-radius: var(--radius); }
 table { width: 100%; border-collapse: collapse; font-size: .95rem; }
 caption { text-align: left; padding: .9rem 1rem; color: var(--fg-mute); font-size: .88rem; caption-side: bottom; }
 th, td { text-align: left; padding: .7rem 1rem; border-bottom: 1px solid var(--line); vertical-align: top; }
@@ -269,7 +262,6 @@ pre:hover[data-lang]::before { opacity: 0; }
   .hero { padding-top: 2.5rem; }
   .hero__inner, .split { grid-template-columns: 1fr; }
   .grid--3 { grid-template-columns: 1fr 1fr; }
-  .stats { grid-template-columns: 1fr 1fr; }
   .nav__links a:not(:first-child) { display: none; }
   .nav__inner { gap: .75rem; }
   .docs { grid-template-columns: minmax(0, 1fr); gap: 0; }
@@ -281,7 +273,7 @@ pre:hover[data-lang]::before { opacity: 0; }
   .install code { font-size: clamp(.72rem, 3vw, .85rem); }
   .docs--index .prose { padding-top: 1rem; }
   .docs-intro .btn { padding: .6rem .8rem; font-size: .9rem; }
-  .grid--3, .grid--2, .stats { grid-template-columns: 1fr; }
+  .grid--3, .grid--2 { grid-template-columns: 1fr; }
   .search-open span, .search-open kbd { display: none; }
   .term__body { padding: .85rem; font-size: .8rem; }
   .hero h1 { font-size: clamp(1.95rem, 9.5vw, 2.7rem); }

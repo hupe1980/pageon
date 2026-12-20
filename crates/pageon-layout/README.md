@@ -30,10 +30,12 @@ and `Layout::error` says why.
 
 ## Accuracy
 
-Boxes are compared with Chromium (JavaScript off, 1280×720) on 19 constructed pages:
-96.8 % of elements match within 2 px and 98.0 % within 8 px. Every box is also pinned
-exactly (`tests/geometry/boxes.golden`). Flex, grid, floats, positioning,
-typography and long lists match exactly. Known gaps:
+Across 19 pages, 96.8% of the 3,223 boxes match Chromium within 2 px and 98.0% within 8 px
+(JavaScript off, 1280×720). The long list contributes 3,004 boxes. Giving each page equal
+weight, the average share within 8 px is 74.7%. Run `cargo test -p pageon-layout --test geometry -- --nocapture`
+to see each page. The separate `boxes` test checks exact positions against pageon’s own baseline.
+
+Known gaps include the following.
 
 - **Inline elements beside form controls**: a `<label>` or `<span>` takes the height of its line
   (for example 27 px where Chromium has 18), and lines holding controls are a few px taller.

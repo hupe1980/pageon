@@ -2,7 +2,7 @@
 
 ## Compare browser builds on the same input
 
-Use a shared cache and the same machine, options and run count. From the repository root, point `BEFORE` and `AFTER` at two release binaries. Keep the report and recordings private. They can identify the pages you visited.
+Use two builds that report `recording_sha256`. Keep the cache, machine, options and run count the same. From the repository root, point `BEFORE` and `AFTER` at two release binaries. Keep the report and recordings private. They can identify the pages you visited.
 
 ```sh
 url="file://$PWD/bench/fixtures/pages/checkout.html"
@@ -17,7 +17,7 @@ A skipped comparison includes a reason. If you refresh the recording, collect bo
 From the repository root, build the binary and run the offline journeys. Dependency installation may need network access.
 
 ```sh
-cargo build --release -p pageon
+cargo build --locked --release -p pageon
 cd bench
 uv sync --locked
 uv run python -m pageon_bench.journeys --binary ../target/release/pageon --runs 2 --json > journeys.json
@@ -54,8 +54,7 @@ cross-host ranking or overall speed claim.
 
 ## Observation format study
 
-Compares observation formats for browser agents on MiniWoB++ (through BrowserGym), using a
-local model, at no cost.
+Compare observation formats on MiniWoB++ through BrowserGym using a local model. Record the browser, model and adapter versions with each run.
 
 | Format | Source |
 | --- | --- |

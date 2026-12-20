@@ -11,8 +11,6 @@ seo_title = "Browser compatibility, security and replay FAQ"
 
 pageon has its own browser engine. Agents receive a compact view with element references, can check action results and can replay recorded requests offline. Playwright clients can connect over [CDP](@/docs/cdp.md).
 
-In the [observation study](@/docs/benchmarks.md), pageon used 27% as many tokens as Playwright MCP on the real-page corpus. The separate MiniWoB++ success comparison was inconclusive.
-
 ## Will my site work?
 
 Start with `pageon fetch URL --dump errors` and test the actions your agent needs. pageon supports forms, JavaScript apps, web components and WebSockets. Sites that rely on service workers or canvas readback can fail. Check [web platform support](@/docs/platform.md) for details.

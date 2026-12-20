@@ -138,30 +138,6 @@
   </div>
 </section>
 
-<section class="wrap section" id="numbers">
-  <header class="section__head">
-    <h2>Browser agent benchmarks</h2>
-    <p>{{ x.numbers_lead }}</p>
-  </header>
-  <div class="stats">
-    {% for s in x.stats %}
-    <div class="stat"><strong>{{ s.value }}</strong><span>{{ s.label }}</span></div>
-    {% endfor %}
-  </div>
-  <div class="table-wrap">
-    <table>
-      <caption>Task success of pageon's view against other observation formats on MiniWoB++ (125 tasks × 3 runs, Qwen3.5-9B, 4,000-token budget)</caption>
-      <thead><tr><th scope="col">pageon vs</th><th scope="col">Task success</th><th scope="col">95 % CI</th><th scope="col">Tokens on real pages</th></tr></thead>
-      <tbody>
-        {% for r in x.bench %}
-        <tr><th scope="row">{{ r.vs }}</th><td>{{ r.diff }}</td><td>{{ r.ci }}</td><td>{{ r.tokens }}</td></tr>
-        {% endfor %}
-      </tbody>
-    </table>
-  </div>
-  <p class="note"><a href="{{ get_url(path='@/docs/benchmarks.md') }}">Benchmark methods, results and reproduction steps →</a></p>
-</section>
-
 <section class="wrap section" id="safety">
   <div class="split">
     <div>

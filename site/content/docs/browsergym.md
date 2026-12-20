@@ -29,8 +29,6 @@ obs, reward, done, *_ = env.step("click('e1')")
   are never injected.
 - **Unchanged agents.** AgentLab's preprocessing runs on every observation, and
   `register(replace=True)` is the one line an AgentLab experiment needs.
-- **Fast.** A MiniWoB++ step takes about 9 ms, with no Chromium.
-
 - **Actions are parsed, never executed.** BrowserGym runs a model's action string as Python;
   pageon parses it and runs only calls to action functions with literal arguments
   (`click('e5')`, `fill('e3', "it's")`, one per line). Anything else, such as an import, an
