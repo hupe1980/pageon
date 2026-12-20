@@ -1,17 +1,23 @@
 [build-system]
-requires = ["maturin>=1.9,<2"]
+requires = ["maturin>=1.16,<2"]
 build-backend = "maturin"
 
 [project]
 name = "pageon"
 dynamic = ["version"]
-description = "Drive the pageon browser engine from Python: agent views with stable refs, typed actions, screenshots, replay and lookahead; plus a BrowserGym backend"
+description = "Browser automation for AI agents with pageon, a Rust engine with typed actions, sandboxed pages and replay"
 license = "MIT OR Apache-2.0"
 license-files = ["LICENSE-MIT", "LICENSE-APACHE"]
 authors = [{ name = "hupe1980" }]
 readme = "README.md"
 requires-python = ">=3.11"
-keywords = ["browser", "agents", "accessibility", "llm"]
+keywords = ["browser", "agents", "automation", "mcp", "accessibility"]
+
+[project.urls]
+Homepage = "https://hupe1980.github.io/pageon/"
+Documentation = "https://hupe1980.github.io/pageon/docs/python/"
+Repository = "https://github.com/hupe1980/pageon"
+Changelog = "https://github.com/hupe1980/pageon/blob/main/CHANGELOG.md"
 
 [project.optional-dependencies]
 # `pageon.browsergym`: BrowserGym's tasks and agents on pageon.

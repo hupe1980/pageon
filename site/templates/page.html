@@ -14,13 +14,13 @@
       "url": "{{ page.permalink }}",
       "inLanguage": "en",
       "isPartOf": { "@id": "{{ config.base_url }}/#website" },
-      "about": { "@type": "SoftwareApplication", "name": "pageon" }
+      "about": { "@id": "{{ config.base_url }}/#software", "@type": "SoftwareApplication", "name": "pageon" }
     },
     {
       "@type": "BreadcrumbList",
       "itemListElement": [
         { "@type": "ListItem", "position": 1, "name": "pageon", "item": "{{ config.base_url }}/" },
-        { "@type": "ListItem", "position": 2, "name": "Docs", "item": "{{ get_url(path='@/docs/quick-start.md') }}" },
+        { "@type": "ListItem", "position": 2, "name": "Docs", "item": "{{ get_url(path='@/docs/_index.md') }}" },
         { "@type": "ListItem", "position": 3, "name": {{ page.title | json_encode() | safe }}, "item": "{{ page.permalink }}" }
       ]
     }
@@ -37,7 +37,7 @@
     {% set current = page.path %}{% include "sidebar.html" %}
   </aside>
   <article class="prose">
-    <nav class="crumbs" aria-label="Breadcrumb"><a href="{{ get_url(path='/') }}">pageon</a><span aria-hidden="true">/</span><a href="{{ get_url(path='@/docs/quick-start.md') }}">Docs</a><span aria-hidden="true">/</span><span>{{ page.extra.group | default(value="") }}</span></nav>
+    <nav class="crumbs" aria-label="Breadcrumb"><a href="{{ config.base_url }}/">pageon</a><span aria-hidden="true">/</span><a href="{{ get_url(path='@/docs/_index.md') }}">Docs</a><span aria-hidden="true">/</span><span aria-current="page">{{ page.title }}</span></nav>
     <h1>{{ page.title }}</h1>
     {% if page.description %}<p class="prose__lead">{{ page.description }}</p>{% endif %}
     {{ page.content | safe }}

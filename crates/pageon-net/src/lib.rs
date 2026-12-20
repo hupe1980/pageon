@@ -507,6 +507,8 @@ pub struct Net {
     session: HashMap<String, Storage>,
     /// Whether requests may reach the private network (default: no).
     pub allow_private: bool,
+    /// Which literal loopback URLs may be reached.
+    pub loopback: pageon_env::Loopback,
     /// Whether top-level documents honour robots.txt (`LoadOptions::robots`).
     pub robots: bool,
     /// Top-level documents ask for Markdown first (`Accept: text/markdown`): read-only crawls

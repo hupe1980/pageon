@@ -492,6 +492,7 @@ fn the_endpoint_refuses_foreign_hosts_and_origins() {
                 .unwrap_or_default()
                 .starts_with("pageon/")
         );
+        assert_eq!(body["V8-Version"], pageon_js::v8_version());
         let ws = body["webSocketDebuggerUrl"]
             .as_str()
             .unwrap_or_default()
@@ -524,6 +525,7 @@ fn the_endpoint_refuses_foreign_hosts_and_origins() {
             s.http("GET /nope HTTP/1.1\r\nHost: 127.0.0.1\r\n\r\n")
                 .starts_with("HTTP/1.1 404")
         );
+        check_browser_version(&s);
     }
 }
 
@@ -1174,14 +1176,20 @@ fn the_endpoint_answers_only_its_printed_url() {
         ));
         assert!(r.starts_with("HTTP/1.1 404"), "{path}: {r}");
     }
+    check_browser_version(&s);
+}
+
+fn check_browser_version(s: &Server) {
     let tcp = TcpStream::connect(("127.0.0.1", s.port)).unwrap_or_else(|e| panic!("{e}"));
+    tcp.set_read_timeout(Some(std::time::Duration::from_secs(10)))
+        .unwrap();
     let (mut ws, _) = tungstenite::client(s.ws.as_str(), tcp).unwrap_or_else(|e| panic!("{e}"));
     ws.send(tungstenite::Message::text(
         json!({"id": 1, "method": "Browser.getVersion"}).to_string(),
     ))
     .unwrap_or_else(|e| panic!("{e}"));
     let reply = loop {
-        if let Ok(tungstenite::Message::Text(t)) = ws.read() {
+        if let tungstenite::Message::Text(t) = ws.read().expect("version reply") {
             let v: Value = serde_json::from_str(&t).unwrap_or_else(|e| panic!("{e}"));
             if v["id"] == 1 {
                 break v;
@@ -1189,12 +1197,21 @@ fn the_endpoint_answers_only_its_printed_url() {
         }
     };
     assert!(reply["result"]["product"].is_string(), "{reply}");
+    let linked = pageon_js::v8_version();
+    assert!(
+        linked.starts_with("15.8."),
+        "unexpected V8 version {linked}"
+    );
+    assert_eq!(reply["result"]["jsVersion"], linked);
 }
 
 #[test]
 fn allowing_every_origin_warns() {
+    // Force bind to fail after the warning, even on hosts that allow low ports.
+    let occupied = std::net::TcpListener::bind(("127.0.0.1", 0)).unwrap();
+    let port = occupied.local_addr().unwrap().port().to_string();
     let out = Command::new(env!("CARGO_BIN_EXE_pageon"))
-        .args(["cdp", "--port", "1", "--allow-origin", "*"])
+        .args(["cdp", "--port", &port, "--allow-origin", "*"])
         .stdin(Stdio::null())
         .output()
         .unwrap_or_else(|e| panic!("{e}"));
@@ -1202,7 +1219,7 @@ fn allowing_every_origin_warns() {
     assert!(err.contains("warning: --allow-origin '*'"), "{err}");
 }
 
-/// Spec 033: init scripts run before the page's own scripts, in every new document and frame,
+/// Init scripts run before the page's own scripts, in every new document and frame,
 /// script-less ones too; world scripts in their world; removal stops them.
 #[test]
 fn init_scripts_run_before_the_page() {

@@ -1,6 +1,6 @@
 +++
 title = "BrowserGym & AgentLab"
-description = "Run BrowserGym tasks and AgentLab agents on pageon unchanged: one line switches the backend, and a MiniWoB++ step takes about 9 ms."
+description = "Run BrowserGym tasks and AgentLab agents on pageon. Register the backend and try a MiniWoB++ task."
 weight = 16
 [extra]
 seo_title = "BrowserGym and AgentLab backend"

@@ -7,19 +7,19 @@ import time
 from dataclasses import dataclass, field
 
 SYSTEM = """You control a web browser to complete a task. Each turn you see the page as text.
-End your reply with one or more actions, one per line, executed in order:
+Return exactly one action. You will see a fresh observation after it.
 
-  click {x}
-  fill {x} "text"
-  select {x} "option"
-  press {x} Enter
+  click ID
+  fill ID "text"
+  select ID "option"
+  press ID Enter
   scroll down
   done
 
-Element ids are exactly as shown in the page text (for example {x}). Say done when the task is complete."""
+Replace ID with an element identifier shown in the observation. Never guess an ID.
+If no target is available, scroll to find it or stop with done. Say done when finished."""
 
 VERBS = ("click", "fill", "select", "press", "scroll", "done")
-MAX_ACTIONS = 5
 
 
 @dataclass
@@ -79,24 +79,27 @@ def _parse_line(line: str) -> Action | None:
     return Action(verb, ident)
 
 
-def parse_all(reply: str) -> list[Action]:
-    """Every action line in the reply, in order (at most MAX_ACTIONS); raises if none."""
-    actions = []
+def parse(reply: str, *, spatial: bool = False) -> Action:
+    """Consume only the first action. Later lines refer to the same observation."""
     for line in reply.splitlines():
-        a = _parse_line(line)
-        if a:
-            actions.append(a)
-            if a.verb == "done" or len(actions) >= MAX_ACTIONS:
-                break
-    if not actions:
-        lines = [ln for ln in reply.strip().splitlines() if ln.strip()]
-        raise InvalidAction(f"no valid action in reply: {lines[-1] if lines else '(empty)'}")
-    return actions
-
-
-def parse(reply: str) -> Action:
-    """The first action of the reply."""
-    return parse_all(reply)[0]
+        fields = line.strip().strip("`").split()
+        if fields and fields[0] == "plot":
+            if not spatial or len(fields) != 3 or not all(re.fullmatch(r"-?[0-9]{1,6}", v) for v in fields[1:]):
+                raise InvalidAction("Use plot X Y with two displayed integer tick values.")
+            return Action("plot", " ".join(fields[1:]))
+        if fields and fields[0] in ("point", "drag"):
+            count = 3 if fields[0] == "point" else 5
+            if (
+                not spatial
+                or len(fields) != count
+                or not all(re.fullmatch(r"[0-9]{1,6}", v) for v in fields[1:])
+                or fields[1:3] == fields[3:]
+            ):
+                raise InvalidAction("Use the available actions and distinct displayed centers.")
+            return Action(fields[0], " ".join(fields[1:3]), " ".join(fields[3:]))
+        if action := _parse_line(line):
+            return action
+    raise InvalidAction("Use one supported action with a visible ID, scroll, or done.")
 
 
 def _q(s: str | None) -> str:

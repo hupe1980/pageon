@@ -1001,11 +1001,9 @@ impl Engine {
     /// through the session's network state and `env`, outside any task, so network time never
     /// counts against a task's time limit), then the next timer.
     ///
-    /// Realtime connections: queued opens, frames and closes are performed in order with the
-    /// requests; while connections are open, the messages that arrived are collected whenever
-    /// nothing is due now and run one task each. When the page sent a frame, it waits up to
-    /// [`REPLY_WAIT_MS`](crate::dom::realtime::REPLY_WAIT_MS) of real time for a first reply
-    /// (no time at all in a replay).
+    /// Realtime opens, frames and closes run in request order. Each incoming
+    /// message becomes a task when no other work is due. After a send, the
+    /// engine waits up to one second for a first reply. Replay skips the wait.
     pub fn settle(&mut self, window_ms: f64, env: &dyn pageon_env::Env) -> Settled {
         let start = self.shared.borrow().now;
         let mut s = self.run_loop(window_ms, env);
@@ -1459,6 +1457,16 @@ impl Engine {
         });
     }
 
+    /// Run focus handlers before the caller checks the final destination of an edit.
+    pub fn focus_for_entry(&mut self, realm: usize, node: NodeId) -> bool {
+        self.activate(realm);
+        self.input(realm, "focus", |cx| {
+            crate::dom::event_target::move_focus(cx, Some(node))?;
+            Ok(cx.st().focused == Some(node) && crate::dom::input::editable(cx, node).is_some())
+        })
+        .unwrap_or(false)
+    }
+
     /// Replaces an editable element's text, typing it key by key.
     pub fn type_text(&mut self, realm: usize, node: NodeId, text: &str) {
         self.activate(realm);
@@ -1473,8 +1481,7 @@ impl Engine {
         let _ = self.input(realm, "press", |cx| crate::dom::input::press(cx, key));
     }
 
-    /// A trusted click with a button, a click count (1–3) and modifiers (see
-    /// [`crate::dom::input::click_ex`]).
+    /// Dispatches a trusted click with the chosen button, count (1–3) and modifiers.
     pub fn click_ex(
         &mut self,
         realm: usize,
@@ -1513,14 +1520,13 @@ impl Engine {
         });
     }
 
-    /// Fills an editable element at once, as a password manager does (see
-    /// [`crate::dom::input::fill`]).
+    /// Replaces the whole value and fires input and change events without keystrokes.
     pub fn fill(&mut self, realm: usize, node: NodeId, value: &str) {
         self.activate(realm);
         let _ = self.input(realm, "fill", |cx| crate::dom::input::fill(cx, node, value));
     }
 
-    /// Fills a value from the vault (see [`crate::dom::input::fill_secret`]).
+    /// Fills a vault value and prevents copying it from the field to the clipboard.
     pub fn fill_secret(&mut self, realm: usize, node: NodeId, value: &str) {
         self.activate(realm);
         let _ = self.input(realm, "fill", |cx| {
@@ -1541,8 +1547,7 @@ impl Engine {
         std::mem::take(&mut sh.clipboard_changed).then(|| sh.clipboard.clone())
     }
 
-    /// Selects `text` in an element (see [`crate::dom::input::select_text`]); `false` when it
-    /// is not there.
+    /// Selects the first occurrence of `text` and returns false if absent.
     pub fn select_text(&mut self, realm: usize, node: NodeId, text: &str) -> bool {
         self.activate(realm);
         self.input(realm, "select", |cx| {
@@ -2061,7 +2066,18 @@ pub fn page_error(
     ex: v8::Local<'_, v8::Value>,
     msg: Option<v8::Local<'_, v8::Message>>,
 ) -> PageError {
-    let err = describe(scope, ex, msg);
+    handler_error(scope, ex, msg, None)
+}
+
+/// Attach the same identity to both copies so a cancelled error event removes the right error.
+pub(crate) fn handler_error(
+    scope: &v8::PinScope<'_, '_>,
+    ex: v8::Local<'_, v8::Value>,
+    msg: Option<v8::Local<'_, v8::Message>>,
+    inline_node: Option<NodeId>,
+) -> PageError {
+    let mut err = describe(scope, ex, msg);
+    err.inline_node = inline_node;
     let context = scope.get_current_context();
     let entry = (
         v8::Global::new(scope, context),
@@ -2111,6 +2127,7 @@ fn describe(
     let column = msg.map_or(0, |m| m.get_start_column().wrapping_add(1));
     PageError {
         kind: PageErrorKind::Exception,
+        inline_node: None,
         message: text,
         source,
         line: u32::try_from(line).unwrap_or(0),
@@ -2377,6 +2394,7 @@ pub(crate) fn new_realm(
             click_count: 0,
             drag: None,
             accept_dialogs: cfg.accept_dialogs,
+            dialog_answer: None,
             observers: Vec::new(),
             intersections: Vec::new(),
             scroll: crate::dom::scroll::ScrollState::default(),

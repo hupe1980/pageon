@@ -6,6 +6,12 @@ use std::net::TcpListener;
 
 use pageon_env::{Env, Live, NetError, Request};
 
+#[test]
+fn invalid_proxy_is_rejected_before_fetch_without_exposing_credentials() {
+    let result = Live::default().with_proxy("http://user:secret@[");
+    assert!(matches!(result, Err(NetError::Network(message)) if message == "invalid proxy URL"));
+}
+
 /// Serves one HTTP/1.1 response whose body is the request line, and returns the port.
 fn echo_once() -> u16 {
     let l = TcpListener::bind("127.0.0.1:0").unwrap_or_else(|e| panic!("{e}"));
@@ -116,4 +122,63 @@ fn https_smoke() {
         .fetch(&Request::get("https://www.example.com/"))
         .unwrap_or_else(|e| panic!("{e}"));
     assert_eq!(r.status, 200);
+}
+
+#[test]
+fn direct_loopback_grants_do_not_widen_network_access() {
+    use pageon_env::Loopback;
+    let live = Live::default();
+    for host in ["localhost", "127.0.0.1"] {
+        let url = format!("http://{host}:{}/hello", echo_once());
+        assert!(Loopback::Any.allows_request(&url));
+        let req = Request {
+            loopback_only: true,
+            ..Request::get(url)
+        };
+        assert_eq!(
+            live.fetch(&req).unwrap_or_else(|e| panic!("{e}")).status,
+            200
+        );
+    }
+    for raw in [
+        "http://10.1.2.3/",
+        "https://example.test/",
+        "http://other.localhost/",
+        "http://localhost.example/",
+        "http://localhost@192.168.0.1/",
+        "http://169.254.1.1/",
+        "file:///tmp/no",
+    ] {
+        assert!(!Loopback::Any.allows_request(raw), "{raw}");
+        let req = Request {
+            loopback_only: true,
+            ..Request::get(raw)
+        };
+        assert!(
+            matches!(live.fetch(&req), Err(NetError::Blocked(_))),
+            "{raw}"
+        );
+    }
+    assert!(Loopback::Any.allows_request("http://[::1]:8080/"));
+    let grant = Loopback::Origin("http://localhost:3000".into());
+    assert!(grant.allows_request("ws://localhost:3000/socket"));
+    assert!(!grant.allows_request("ws://localhost:3001/socket"));
+    let proxy = Live::default()
+        .with_proxy("http://127.0.0.1:9")
+        .unwrap_or_else(|e| panic!("{e}"));
+    assert!(matches!(
+        proxy.fetch(&Request {
+            loopback_only: true,
+            ..Request::get("http://localhost:9/")
+        }),
+        Err(NetError::Blocked(_))
+    ));
+}
+
+#[test]
+fn live_seeds_use_fresh_os_randomness() {
+    let live = Live::default();
+    let next = || live.random_u64().unwrap_or_else(|e| panic!("{e:?}"));
+    // Independent uniform draws coincide with probability 2^-64.
+    assert_ne!(next(), next());
 }

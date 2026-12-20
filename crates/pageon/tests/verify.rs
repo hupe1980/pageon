@@ -252,6 +252,18 @@ fn verify(caged: bool) {
     set_fail(&shop, false);
     let r = m.call("browser_workflow_run", json!({"workflow": wf}));
     assert!(text(&r).contains("done"), "{}", text(&r));
+
+    // A strict path check stays strict. Offer a matching prefix only.
+    m.call("browser_open", json!({"url": format!("{origin}/")}));
+    let mismatch = m.call(
+        "browser_click",
+        json!({"ref": "e1", "expect": ["url /don", "url /other"]}),
+    );
+    let details = text(&mismatch);
+    assert!(
+        details.contains("url /don*") && !details.contains("url /other*"),
+        "{details}"
+    );
 }
 
 #[test]

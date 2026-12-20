@@ -15,6 +15,8 @@ use crate::{Limits, NetError, Request, Response, chrome as pin};
 pub(crate) struct Chrome {
     public: wreq::Client,
     open: wreq::Client,
+    local: std::cell::OnceCell<Result<wreq::Client, NetError>>,
+    verify: bool,
     platform: crate::Platform,
 }
 
@@ -35,6 +37,7 @@ impl wreq::dns::Resolve for PublicOnly {
 fn client(
     proxy: Option<&str>,
     public_only: bool,
+    local: bool,
     verify: bool,
     platform: crate::Platform,
 ) -> Result<wreq::Client, NetError> {
@@ -53,6 +56,11 @@ fn client(
         .redirect(wreq::redirect::Policy::none())
         .retry(wreq::retry::Policy::never())
         .tls_cert_verification(verify);
+    if local {
+        b = b
+            .no_proxy()
+            .resolve_to_addrs("localhost", crate::live::LOCAL);
+    }
     if public_only {
         b = b.dns_resolver(Arc::new(PublicOnly));
     }
@@ -67,8 +75,10 @@ fn client(
 impl Chrome {
     pub(crate) fn new(proxy: Option<&str>, platform: crate::Platform) -> Result<Self, NetError> {
         Ok(Self {
-            public: client(proxy, true, true, platform)?,
-            open: client(proxy, false, true, platform)?,
+            local: Default::default(),
+            verify: true,
+            public: client(proxy, true, false, true, platform)?,
+            open: client(proxy, false, false, true, platform)?,
             platform,
         })
     }
@@ -76,8 +86,10 @@ impl Chrome {
     /// Tests only: trust any certificate (a local TLS server with a test certificate).
     pub(crate) fn insecure(platform: crate::Platform) -> Result<Self, NetError> {
         Ok(Self {
-            public: client(None, true, false, platform)?,
-            open: client(None, false, false, platform)?,
+            local: Default::default(),
+            verify: false,
+            public: client(None, true, false, false, platform)?,
+            open: client(None, false, false, false, platform)?,
             platform,
         })
     }
@@ -93,7 +105,12 @@ impl Chrome {
         signature: Option<[(String, String); 3]>,
         limits: Limits,
     ) -> Result<Response, NetError> {
-        let client = if req.allow_private {
+        let client = if req.loopback_only {
+            self.local
+                .get_or_init(|| client(None, false, true, self.verify, self.platform))
+                .as_ref()
+                .map_err(Clone::clone)?
+        } else if req.allow_private {
             &self.open
         } else {
             &self.public

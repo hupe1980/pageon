@@ -1,6 +1,6 @@
 +++
 title = "Rust API"
-description = "Embed pageon in Rust: sessions and tabs, typed actions and outcomes, recordings, the sandbox, the egress policy and the secrets vault."
+description = "Embed pageon in Rust. Open a tab, inspect controls, act by reference and choose how the browser handles network access and replay."
 weight = 15
 [extra]
 seo_title = "Rust API: embed the browser engine"
@@ -8,26 +8,26 @@ group = "Interfaces"
 nav = "Rust API"
 +++
 
-The `pageon` crate is the engine as a library:
+Add the engine as a local dependency in your application’s `Cargo.toml`.
 
 ```toml
 [dependencies]
-pageon = "0.6"
+pageon = { path = "../pageon/crates/pageon" } # adjust to your local checkout
 ```
 
 ## Sessions and tabs
 
+Run this example from the pageon repository root. The checkout fixture is a trusted local file. `Session` runs in process. Use the [sandbox](@/docs/security.md#the-process-model) for untrusted pages.
+
 ```rust
 use pageon::{Live, LoadOptions, Session};
 
-let session = Session::new(Live::default());
-let mut tab = session.open("https://example.com/login", LoadOptions::default())?;
-println!("{}", tab.observe());                         // the agent view
-let out = tab.act("type e3 ada".parse()?)?;            // Outcome
-println!("{out}");                                     // ok type e3 "ada" · settled idle after 0 ms
-match tab.act("click e99".parse()?) {
-    Ok(out) => println!("{out}"),
-    Err(e) => eprintln!("{e}: {}", e.guidance()),      // ActionError, with what to do next
+fn main() -> Result<(), Box<dyn std::error::Error>> {
+    let session = Session::new(Live::default());
+    let mut tab = session.open("./bench/fixtures/pages/checkout.html", LoadOptions::default())?;
+    println!("{}", tab.observe());
+    println!("{}", tab.act("click e7".parse()?)?);
+    Ok(())
 }
 ```
 
@@ -46,7 +46,7 @@ Every request, clock reading and random draw goes through one `Env`:
 | --- | --- |
 | `Live` | The network, with pageon's honest headers |
 | `Recording::new(Live::default())` | The same, recorded to a JSON file |
-| `Replay::load("ep.rec.json")` | Serves only the recording: offline and byte for byte |
+| `Replay::load("ep.rec.json")` | Serves recorded responses offline |
 | `Policy::new(env).read_write([...])` | Origin sets, an approver and a guard |
 | `Secrets::new(env).with("shop", Secret::value(...).origins([...]))` | The vault |
 

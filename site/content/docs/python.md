@@ -1,6 +1,6 @@
 +++
 title = "Python"
-description = "Drive pageon from Python: agent views with refs, typed actions and outcomes, tabs, screenshots, reset, lookahead and workflows."
+description = "Automate pages in Python with Browser and Tab. Read controls, handle dialogs, check typed results and capture screenshots."
 weight = 12
 [extra]
 seo_title = "Python browser automation for AI agents"
@@ -10,11 +10,28 @@ group = "Interfaces"
 The Python package runs `pageon mcp` as a child process and gives it a small, typed API. Pages
 run in the sandbox.
 
+## Install
+
+Use CPython 3.11 or newer. If you have a platform wheel, install it with pip in the environment where your agent runs. The wheel includes the matching browser.
+
+| System | Wheel platform |
+| --- | --- |
+| macOS 11+ on Apple silicon | `macosx_11_0_arm64` |
+| Linux x86-64 with glibc 2.35+ | `manylinux_2_35_x86_64` |
+| Linux ARM64 with glibc 2.35+ | `manylinux_2_35_aarch64` |
+
+For a source install, build both parts from the same checkout.
+
 ```sh
-pip install pageon   # the package; the browser is the `pageon` binary (see the quick start)
+# From the repository root
+cargo build --locked --release -p pageon
+export PATH="$PWD/target/release:$PATH"
+python -m pip install ./bindings/python
 ```
 
-Set `PAGEON_BIN` if the `pageon` binary is not on your `PATH`.
+`Browser()` checks `binary=`, `PAGEON_BIN`, the Python environment’s scripts directory and then `PATH`. A version mismatch produces a warning during startup.
+
+If HTTP setup fails on minimal Linux, install the distribution’s CA certificates, check proxy settings and restart the browser. Local files work without a system CA bundle.
 
 ## A session
 
@@ -23,9 +40,8 @@ from pageon import Browser, ActionError
 
 with Browser(origins=["https://shop.example"], secrets=["shop@https://shop.example"]) as browser:
     tab = browser.open("https://shop.example/login")
-    print(tab.observe())                       # the agent view, with refs
+    print(tab.opened.observation)                       # the agent view, with refs
     tab.type("e3", "ada")
-    tab.upload("e9", "cv")              # Browser(files={"cv": ("./cv.pdf", ["https://shop.example"])})
     out = tab.type("e4", "secret://shop", submit=True)
     print(out)                                 # ok type e4 … · navigated to …/account
     print(out.observation)                     # what changed
@@ -37,6 +53,8 @@ with Browser(origins=["https://shop.example"], secrets=["shop@https://shop.examp
 
 ## Browser options
 
+For a trusted local app, use `Browser(private_network="loopback", origins=["http://localhost:3000"])`. Then `browser.open("localhost:3000")` uses HTTP. Specify the scheme for HTTPS.
+
 `Browser(...)` takes the CLI's options as keyword arguments:
 
 | Argument | |
@@ -47,8 +65,9 @@ with Browser(origins=["https://shop.example"], secrets=["shop@https://shop.examp
 | `guard` | A [guard](@/docs/security.md#guard) command |
 | `state`, `save_state` | Playwright `storageState` files |
 | `record`, `replay` | Record the session, or serve one offline |
-| `budget` | Token budget of the views |
-| `sandbox`, `private_network`, `binary` | Process and network settings |
+| `budget` | [View budget](@/docs/views.md#budgets) in tokens. AX summaries count omitted items in each navigation region. |
+| `private_network` | `False` by default, `"loopback"` for local apps, `True` for the whole private network |
+| `sandbox`, `binary` | Process settings |
 | `allow_files` | Let the agent open `file:` pages (off by default) |
 | `expect=[...]` (on actions) | [Expectations](@/docs/actions.md#expectations); a failed one raises `ExpectationError` with `.checks` |
 | `sign_ins` | [Sign-in workflows](@/docs/workflows.md#sign-ins-that-renew) run when the session is signed out of their site |
@@ -69,9 +88,9 @@ send, `run(response_content)` returns the results to send back. See
 
 | Method | Returns |
 | --- | --- |
-| `observe(full=False, detail=None)` | The agent view (what changed since the last one, unless `full`); `detail="compact"` leaves text runs out |
-| `find(query, limit=20)` | Search the whole page ([finding elements](@/docs/views.md#finding-elements)) |
-| `view(kind)` | `"markdown"`, `"text"`, `"requests"` or `"errors"` |
+| `observe(full=False, detail=None)` | The full view on the first call after open, then changes unless `full=True`; `detail="compact"` leaves text runs out |
+| `find(query, limit=20, *, under=None)` | `tab.find("product 7")` lists complete matches first. Use `under` for one unique heading ([finding elements](@/docs/views.md#finding-elements)) |
+| `view(kind="markdown", *, links=False)` | Use `tab.view(links=True)` for [Markdown destinations](@/docs/views.md#reading-links). Available kinds include `"markdown"`, `"text"`, `"requests"`, `"errors"` or `"console"` |
 | `click`, `type`, `upload(ref, *names)`, `press`, `select`, `paste(text, ref=None)`, `hover`, `drag(ref, to)`, `wait`, `back`, `forward` | An `Outcome`, or raises `ActionError` |
 | `scroll(direction="down", pixels=None, ref=None)` | Scroll the page or the container `ref` (`scroll(None, ref="e12")` brings e12 into view) |
 | `screenshot(marks, full_page, format, mask)`, `crop(ref)` | A `Screenshot` (`.save(path)`, `.legend`) |
@@ -108,3 +127,11 @@ import pageon
 capture = pageon.Capture.load("page.capture.json.gz")
 print(pageon.ax(capture, budget=4000))
 ```
+
+## Recovering from a refusal
+
+Check `tab.opened.refusal` after opening a page and `outcome.refusal` after an action. On `challenge`, pause for the operator. With their approval use `tab.takeover("Review challenge")`, then check `tab.observe(full=True)` against the expected result. Stop if the operator is unavailable or the handoff times out. A rate limit with `retry_capped` set exceeds the displayed wait. Stop instead of scheduling a retry at the cap.
+
+`tab.opened.observation` is the first view. Use `tab.observe(full=True)` to request it again. If `browser.open()` or `browser.new_tab()` fails before commit, the current tab keeps its form data, refs and history. Use `tab.view("errors")` for script locations. A password literal raises `ActionError` with kind `password_requires_secret`. Pass `tab.type(ref, "secret://shop")` with an origin-bound handle configured on the browser.
+
+Dialogs default to dismissal. Use `tab.click(ref, dialog="accept")` for one action or supply up to 4,096 UTF-8 bytes of non-sensitive text for a prompt. The same keyword works on type, select, press and paste. For page tools, use `dialog_answer=` to keep the answer separate from tool arguments.

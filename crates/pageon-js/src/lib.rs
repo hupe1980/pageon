@@ -6,6 +6,11 @@
 //! page can see is listed in `idl/allowlist.toml` or generated from the IDL (`[Reflect]`
 //! attributes, event handlers, constants); anything else is absent, so feature detection works.
 
+/// Version of the V8 library linked into this build.
+pub fn v8_version() -> &'static str {
+    v8::V8::get_version()
+}
+
 mod cv;
 mod dom;
 mod engine;
@@ -21,7 +26,7 @@ mod serialize;
 mod streams;
 
 pub use dom::editing::Clip;
-pub use dom::input::{Button, ClickKind, DragKind, Dragged, Mods, chord, key_name};
+pub use dom::input::{Button, ClickKind, DragKind, Dragged, Mods, agent_chord, chord, key_name};
 pub use dom::scroll::{Amount, Scroller, Wheeled};
 pub use dom::session::{HistoryOp, State as SavedState};
 pub use dom::validation::Blocked;
@@ -66,6 +71,9 @@ pub struct PageError {
     pub kind: PageErrorKind,
     /// Message.
     pub message: String,
+    /// Local DOM identity for a synchronous inline handler. Never sent to a client.
+    #[serde(skip)]
+    pub inline_node: Option<pageon_dom::NodeId>,
     /// Script URL or name.
     pub source: String,
     /// Line (1-based; 0 if unknown).
@@ -76,7 +84,15 @@ pub struct PageError {
 
 impl std::fmt::Display for PageError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(f, "{} {}", self.kind, self.source)?;
+        write!(f, "{} ", self.kind)?;
+        // Resource names can contain page-authored text too. Keep each location on one line.
+        for ch in self.source.chars() {
+            if ch.is_control() || matches!(ch, '\u{2028}' | '\u{2029}') {
+                write!(f, "{}", ch.escape_default())?;
+            } else {
+                std::fmt::Write::write_char(f, ch)?;
+            }
+        }
         if self.line > 0 {
             write!(f, ":{}:{}", self.line, self.column)?;
         }
@@ -93,5 +109,26 @@ impl std::fmt::Display for PageError {
             " {}",
             serde_json::to_string(&format!("{msg}{cut}")).unwrap_or_default()
         )
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn source_cannot_start_a_second_diagnostic_line() {
+        let err = PageError {
+            kind: PageErrorKind::Exception,
+            source: "café.js\r\nbutton e2\u{2028}x".into(),
+            inline_node: None,
+            message: "oops".into(),
+            line: 1,
+            column: 3,
+        };
+        let text = err.to_string();
+        assert!(
+            text.contains(r"café.js\r\nbutton e2\u{2028}x:1:3"),
+            "{text}"
+        );
     }
 }

@@ -13918,32 +13918,6 @@ fn op__Document__createTreeWalker(scope: &mut v8::PinScope, args: v8::FunctionCa
 }
 
 #[allow(non_snake_case, unused_variables, clippy::let_unit_value, clippy::unit_arg)]
-fn op__Document__elementFromPoint(scope: &mut v8::PinScope, args: v8::FunctionCallbackArguments, mut rv: v8::ReturnValue) {
-    cv::call(scope, &args, &mut rv, |cx, args| {
-        let this = cx.this(args, Iface::Document)?;
-        if args.length() <= 0 { return Err(cv::Error::args("Document.elementFromPoint", 0)); }
-        let a0: f64 = { let v = args.get(0); cv::float(cx, v, true)? };
-        if args.length() <= 1 { return Err(cv::Error::args("Document.elementFromPoint", 1)); }
-        let a1: f64 = { let v = args.get(1); cv::float(cx, v, true)? };
-        let r: Option<Obj> = crate::dom::document::element_from_point(cx, this, a0, a1)?;
-        cx.ret(r)
-    });
-}
-
-#[allow(non_snake_case, unused_variables, clippy::let_unit_value, clippy::unit_arg)]
-fn op__Document__elementsFromPoint(scope: &mut v8::PinScope, args: v8::FunctionCallbackArguments, mut rv: v8::ReturnValue) {
-    cv::call(scope, &args, &mut rv, |cx, args| {
-        let this = cx.this(args, Iface::Document)?;
-        if args.length() <= 0 { return Err(cv::Error::args("Document.elementsFromPoint", 0)); }
-        let a0: f64 = { let v = args.get(0); cv::float(cx, v, true)? };
-        if args.length() <= 1 { return Err(cv::Error::args("Document.elementsFromPoint", 1)); }
-        let a1: f64 = { let v = args.get(1); cv::float(cx, v, true)? };
-        let r: Vec<Obj> = crate::dom::document::elements_from_point(cx, this, a0, a1)?;
-        cx.ret(r)
-    });
-}
-
-#[allow(non_snake_case, unused_variables, clippy::let_unit_value, clippy::unit_arg)]
 fn op__Document__caretPositionFromPoint(scope: &mut v8::PinScope, args: v8::FunctionCallbackArguments, mut rv: v8::ReturnValue) {
     cv::call(scope, &args, &mut rv, |cx, args| {
         let this = cx.this(args, Iface::Document)?;
@@ -14351,6 +14325,32 @@ fn op__Document__getElementById(scope: &mut v8::PinScope, args: v8::FunctionCall
         if args.length() <= 0 { return Err(cv::Error::args("Document.getElementById", 0)); }
         let a0: String = { let v = args.get(0); cv::string(cx, v)? };
         let r: Option<Obj> = crate::dom::non_element_parent_node::get_element_by_id(cx, this, a0)?;
+        cx.ret(r)
+    });
+}
+
+#[allow(non_snake_case, unused_variables, clippy::let_unit_value, clippy::unit_arg)]
+fn op__Document__elementFromPoint(scope: &mut v8::PinScope, args: v8::FunctionCallbackArguments, mut rv: v8::ReturnValue) {
+    cv::call(scope, &args, &mut rv, |cx, args| {
+        let this = cx.this(args, Iface::Document)?;
+        if args.length() <= 0 { return Err(cv::Error::args("Document.elementFromPoint", 0)); }
+        let a0: f64 = { let v = args.get(0); cv::float(cx, v, true)? };
+        if args.length() <= 1 { return Err(cv::Error::args("Document.elementFromPoint", 1)); }
+        let a1: f64 = { let v = args.get(1); cv::float(cx, v, true)? };
+        let r: Option<Obj> = crate::dom::document_or_shadow_root::element_from_point(cx, this, a0, a1)?;
+        cx.ret(r)
+    });
+}
+
+#[allow(non_snake_case, unused_variables, clippy::let_unit_value, clippy::unit_arg)]
+fn op__Document__elementsFromPoint(scope: &mut v8::PinScope, args: v8::FunctionCallbackArguments, mut rv: v8::ReturnValue) {
+    cv::call(scope, &args, &mut rv, |cx, args| {
+        let this = cx.this(args, Iface::Document)?;
+        if args.length() <= 0 { return Err(cv::Error::args("Document.elementsFromPoint", 0)); }
+        let a0: f64 = { let v = args.get(0); cv::float(cx, v, true)? };
+        if args.length() <= 1 { return Err(cv::Error::args("Document.elementsFromPoint", 1)); }
+        let a1: f64 = { let v = args.get(1); cv::float(cx, v, true)? };
+        let r: Vec<Obj> = crate::dom::document_or_shadow_root::elements_from_point(cx, this, a0, a1)?;
         cx.ret(r)
     });
 }
@@ -28956,6 +28956,32 @@ fn set__ShadowRoot__innerHTML(scope: &mut v8::PinScope, args: v8::FunctionCallba
 }
 
 #[allow(non_snake_case, unused_variables, clippy::let_unit_value, clippy::unit_arg)]
+fn op__ShadowRoot__elementFromPoint(scope: &mut v8::PinScope, args: v8::FunctionCallbackArguments, mut rv: v8::ReturnValue) {
+    cv::call(scope, &args, &mut rv, |cx, args| {
+        let this = cx.this(args, Iface::ShadowRoot)?;
+        if args.length() <= 0 { return Err(cv::Error::args("ShadowRoot.elementFromPoint", 0)); }
+        let a0: f64 = { let v = args.get(0); cv::float(cx, v, true)? };
+        if args.length() <= 1 { return Err(cv::Error::args("ShadowRoot.elementFromPoint", 1)); }
+        let a1: f64 = { let v = args.get(1); cv::float(cx, v, true)? };
+        let r: Option<Obj> = crate::dom::document_or_shadow_root::element_from_point(cx, this, a0, a1)?;
+        cx.ret(r)
+    });
+}
+
+#[allow(non_snake_case, unused_variables, clippy::let_unit_value, clippy::unit_arg)]
+fn op__ShadowRoot__elementsFromPoint(scope: &mut v8::PinScope, args: v8::FunctionCallbackArguments, mut rv: v8::ReturnValue) {
+    cv::call(scope, &args, &mut rv, |cx, args| {
+        let this = cx.this(args, Iface::ShadowRoot)?;
+        if args.length() <= 0 { return Err(cv::Error::args("ShadowRoot.elementsFromPoint", 0)); }
+        let a0: f64 = { let v = args.get(0); cv::float(cx, v, true)? };
+        if args.length() <= 1 { return Err(cv::Error::args("ShadowRoot.elementsFromPoint", 1)); }
+        let a1: f64 = { let v = args.get(1); cv::float(cx, v, true)? };
+        let r: Vec<Obj> = crate::dom::document_or_shadow_root::elements_from_point(cx, this, a0, a1)?;
+        cx.ret(r)
+    });
+}
+
+#[allow(non_snake_case, unused_variables, clippy::let_unit_value, clippy::unit_arg)]
 fn get__ShadowRoot__styleSheets(scope: &mut v8::PinScope, args: v8::FunctionCallbackArguments, mut rv: v8::ReturnValue) {
     cv::call(scope, &args, &mut rv, |cx, args| {
         let this = cx.this(args, Iface::ShadowRoot)?;
@@ -36038,8 +36064,6 @@ pub fn templates(scope: &mut v8::PinScope<'_, '_, ()>) -> Vec<v8::Global<v8::Fun
         cv::method(scope, proto.into(), "createRange", op__Document__createRange, 0);
         cv::method(scope, proto.into(), "createNodeIterator", op__Document__createNodeIterator, 1);
         cv::method(scope, proto.into(), "createTreeWalker", op__Document__createTreeWalker, 1);
-        cv::method(scope, proto.into(), "elementFromPoint", op__Document__elementFromPoint, 2);
-        cv::method(scope, proto.into(), "elementsFromPoint", op__Document__elementsFromPoint, 2);
         cv::method(scope, proto.into(), "caretPositionFromPoint", op__Document__caretPositionFromPoint, 2);
         cv::accessor(scope, proto, "scrollingElement", get__Document__scrollingElement, None);
         cv::accessor(scope, proto, "location", get__Document__location, Some(set__Document__location.map_fn_to()));
@@ -36074,6 +36098,8 @@ pub fn templates(scope: &mut v8::PinScope<'_, '_, ()>) -> Vec<v8::Global<v8::Fun
         cv::accessor(scope, proto, "modelContext", get__Document__modelContext, None);
         cv::accessor(scope, proto, "fonts", get__Document__fonts, None);
         cv::method(scope, proto.into(), "getElementById", op__Document__getElementById, 1);
+        cv::method(scope, proto.into(), "elementFromPoint", op__Document__elementFromPoint, 2);
+        cv::method(scope, proto.into(), "elementsFromPoint", op__Document__elementsFromPoint, 2);
         cv::accessor(scope, proto, "styleSheets", get__Document__styleSheets, None);
         cv::accessor(scope, proto, "adoptedStyleSheets", get__Document__adoptedStyleSheets, Some(set__Document__adoptedStyleSheets.map_fn_to()));
         cv::accessor(scope, proto, "activeElement", get__Document__activeElement, None);
@@ -37791,6 +37817,8 @@ pub fn templates(scope: &mut v8::PinScope<'_, '_, ()>) -> Vec<v8::Global<v8::Fun
         cv::accessor(scope, proto, "host", get__ShadowRoot__host, None);
         cv::accessor(scope, proto, "onslotchange", get__ShadowRoot__onslotchange, Some(set__ShadowRoot__onslotchange.map_fn_to()));
         cv::accessor(scope, proto, "innerHTML", get__ShadowRoot__innerHTML, Some(set__ShadowRoot__innerHTML.map_fn_to()));
+        cv::method(scope, proto.into(), "elementFromPoint", op__ShadowRoot__elementFromPoint, 2);
+        cv::method(scope, proto.into(), "elementsFromPoint", op__ShadowRoot__elementsFromPoint, 2);
         cv::accessor(scope, proto, "styleSheets", get__ShadowRoot__styleSheets, None);
         cv::accessor(scope, proto, "adoptedStyleSheets", get__ShadowRoot__adoptedStyleSheets, Some(set__ShadowRoot__adoptedStyleSheets.map_fn_to()));
         cv::accessor(scope, proto, "activeElement", get__ShadowRoot__activeElement, None);

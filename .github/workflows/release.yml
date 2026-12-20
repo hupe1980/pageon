@@ -66,12 +66,13 @@ jobs:
           - target: aarch64-apple-darwin
             os: macos-latest
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 60
+    timeout-minutes: 90
     env:
       VERSION: ${{ needs.preflight.outputs.version }}
       TARGET: ${{ matrix.target }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - run: bash scripts/v8-archive.sh "$TARGET" >> "$GITHUB_ENV"
       - run: rustup toolchain install && rustup target add "$TARGET"
       # Whole-program LTO, one codegen unit, no symbols (the `dist` profile), with the Chrome
       # profile (BoringSSL: cmake and clang are on the runners).
@@ -82,8 +83,8 @@ jobs:
           bin="target/$TARGET/dist/pageon"
           [ "$("$bin" --version)" = "pageon $VERSION" ] || { "$bin" --version; exit 1; }
           printf '<h1>Hello</h1><button>Go</button>' > "$RUNNER_TEMP/page.html"
-          "$bin" fetch "$RUNNER_TEMP/page.html" --dump ax | grep -q 'button e1 "Go"'
-          "$bin" fetch "$RUNNER_TEMP/page.html" --profile chrome --dump ax | grep -q 'button e1 "Go"'
+          "$bin" fetch "$RUNNER_TEMP/page.html" --dump ax | grep -F 'button e1 "Go"' > /dev/null
+          "$bin" fetch "$RUNNER_TEMP/page.html" --profile chrome --dump ax | grep -F 'button e1 "Go"' > /dev/null
       - name: Archive
         run: |
           name="pageon-$VERSION-$TARGET"
@@ -99,33 +100,18 @@ jobs:
           path: dist/*
           if-no-files-found: error
 
-  # The Python package: one abi3 wheel per platform (it links only the view serializer; the
-  # browser is the `pageon` binary) and the source distribution.
-  wheels:
-    needs: preflight
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - target: x86_64
-            os: ubuntu-22.04
-          - target: aarch64
-            os: ubuntu-22.04-arm
-          - target: aarch64-apple-darwin
-            os: macos-latest
-    runs-on: ${{ matrix.os }}
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: PyO3/maturin-action@e83996d129638aa358a18fbd1dfb82f0b0fb5d3b # v1.51.0
-        with:
-          working-directory: bindings/python
-          target: ${{ matrix.target }}
-          manylinux: auto
-          args: --profile dist --locked --out dist
+      # Bundle the exact executable just tested and archived for this platform.
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+      - name: Install a self-contained wheel and check browser selection
+        run: |
+          uv run --no-project --python 3.13 --with maturin==1.16.0 \
+            scripts/release/build-wheel.sh "target/$TARGET/dist/pageon" dist "$RUNNER_TEMP/wheel"
+          uv python install 3.11 3.13
+          scripts/release/check-wheel.sh "$RUNNER_TEMP"/wheel/*.whl "target/$TARGET/dist/pageon"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: wheels-${{ matrix.target }}
-          path: bindings/python/dist/*.whl
+          path: ${{ runner.temp }}/wheel/*.whl
           if-no-files-found: error
 
   sdist:
@@ -145,7 +131,7 @@ jobs:
           if-no-files-found: error
 
   release:
-    needs: [preflight, build, wheels, sdist]
+    needs: [preflight, build, sdist]
     runs-on: ubuntu-22.04
     permissions:
       contents: write
@@ -215,6 +201,7 @@ jobs:
         run: |
           [ -n "$CARGO_REGISTRY_TOKEN" ] || { echo "CARGO_REGISTRY_TOKEN is not set in the environment crates-io"; exit 1; }
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - run: bash scripts/v8-archive.sh >> "$GITHUB_ENV"
       - run: rustup toolchain install
       - run: scripts/release/publish.sh "$VERSION"
 

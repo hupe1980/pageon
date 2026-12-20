@@ -1,13 +1,14 @@
 +++
 title = "Command line"
-description = "The pageon CLI: browse in named sessions from the shell, fetch and act on pages, take screenshots, record and replay, serve MCP, CDP and WebDriver BiDi, and run workflows."
+description = "Use the pageon CLI to open a session, handle dialogs, inspect errors, capture screenshots and read JSON results."
 weight = 10
 [extra]
+seo_title = "Browser CLI commands, sessions and JSON output"
 group = "Interfaces"
 nav = "Command line"
 +++
 
-One binary does everything. `pageon <command> --help` prints every option with examples.
+Use `pageon open URL` to keep a tab between commands. Use `pageon fetch URL` for one read. Run `pageon <command> --help` for options.
 
 | Command | What it does |
 | --- | --- |
@@ -16,7 +17,7 @@ One binary does everything. `pageon <command> --help` prints every option with e
 | `pageon audit URL` | Score how ready a page is for agents, with what to fix first ([audit](@/docs/audit.md)) |
 | `pageon mcp` | Serve a browser to an agent over MCP (stdio; `--http` for Streamable HTTP) |
 | `pageon cdp` (alias `pageon bidi`) | Serve Puppeteer, Playwright and WebDriver BiDi clients on one port |
-| `pageon bench URL…` | Measure how fast pages open: first view, warm opens, CPU, memory, layouts, tokens |
+| `pageon bench URL…` | Measure how fast pages open: first view, cold sessions, warm opens, CPU, memory, layouts, tokens |
 | `pageon replay FILE` | Re-run a recorded session and check every step reaches the same page |
 | `pageon workflow compile/run` | Turn a recorded session into a workflow; run it without a model |
 | `pageon identity new/directory` | Create and publish a Web Bot Auth identity |
@@ -30,8 +31,9 @@ on first use; each later command acts on it and prints what happened and what ch
 pageon open https://shop.example --origin https://shop.example
 pageon type e1 ada
 pageon click e2          # ok click e2 · navigated to … then the diff of the view
-pageon find "report"     # elements anywhere on the page
-pageon view markdown     # the main content
+pageon find "product 7"  # complete matches first, exact numbers
+pageon view markdown          # read the main content
+pageon view markdown --links  # include destinations for the retained links
 pageon screenshot page.png --marks
 pageon close
 ```
@@ -40,7 +42,7 @@ pageon close
 | --- | --- |
 | `open URL` | Load a page; starts the session with the [shared options](#options-shared-by-fetch-open-replay-mcp-cdp-and-workflow-run) given here, plus `--idle` (default 30 minutes, `0` never), `--detail`, `--ui` or `--approve` for the [viewer](@/docs/viewer.md), and `--sign-in FILE` ([sign-ins that renew](@/docs/workflows.md#sign-ins-that-renew)) |
 | `click`, `type REF TEXT [--submit]`, `press`, `select`, `paste`, `hover`, `drag`, `scroll`, `wait`, `back`, `forward`, `upload` | [Actions](@/docs/actions.md) on refs |
-| `observe [--full]` · `view [ax\|markdown\|text\|requests\|errors]` · `find WORDS` | Read the page |
+| `observe [--full]` · `view [ax\|markdown\|text\|requests\|errors\|console]` · `find WORDS [--under HEADING]` | Read the page or [search one section](@/docs/views.md#finding-elements) |
 | `screenshot FILE [--marks] [--ref REF]` | Pixels to a file; notes on stdout |
 | `tabs`, `reset [STEP]`, `lookahead ACTION…`, `call NAME JSON`, `takeover REASON` | Tabs, [reset and lookahead](@/docs/lookahead.md), [page tools](@/docs/webmcp.md), a person's help |
 | `sessions` · `close [--all]` | List sessions with their tabs; end one or all |
@@ -52,12 +54,62 @@ cookies and storage. Each command is the [MCP tool](@/docs/mcp.md) of the same n
 reply. `--save-state` and `--record` are written when the session closes, by `close` or after
 `--idle`.
 
-For a local dev server, keep the session on it:
-`pageon open http://localhost:3000 --private-network allow --origin http://localhost:3000`.
+A bare domain such as `example.com` uses HTTPS. A loopback host such as `localhost:3000` uses HTTP and still requires explicit private network access. A relative file path is resolved from the invoking directory. A failed first load ends its session. Failed replacement loads leave the earlier tab available. With an open tab, conflicting startup options return exit 2 and preserve the tab. Close the session and retry the command to apply them. If all tabs are closed, pageon restarts the empty session automatically.
+
+Use `-s NAME` before or after a session verb, for example `pageon -s app view` or `pageon view -s app`. One-shot commands reject the switch. `--json` and `--expect` apply only to the current call. Reordering equivalent startup flags keeps the same session.
+
+### Test a local app
+
+```sh
+pageon open localhost:3000 --local
+pageon observe --full
+pageon close
+```
+
+`--local` works with `open`, `fetch`, `audit` and `bench`. It restricts each target to one loopback origin. Use an explicit HTTPS URL for a TLS server. To switch ports, close the session or start a different named session.
+
+If the app needs a separate API, list both origins explicitly.
+
+```sh
+pageon open localhost:3000 --private-network loopback --origin http://localhost:3000 --read-origin http://localhost:8080
+```
 
 Sessions live in `$PAGEON_SESSIONS`, else `$XDG_RUNTIME_DIR/pageon`, else `~/.pageon/sessions`:
 a directory only you can open (pageon refuses one others can), holding each session's socket,
 options and log. Secret values reach the session through its environment, never a file. Unix only.
+
+## JSON for scripts
+
+Put `--json` after the verb on `fetch` or a session command. Choose the output format on each call, including when a session is already running.
+
+```sh
+pageon -s demo open ./app.html --allow-files --json
+pageon -s demo observe --full --json
+pageon -s demo close --json
+```
+
+After argument parsing, stdout contains one JSON object followed by a newline. Diagnostics stay on stderr. A successful response includes `ok: true` and `text`. Session replies can also include `outcome`, `step`, `tab` and `expectations`. A failure includes `ok: false` and an error object, for example
+
+```json
+{"ok":false,"error":{"kind":"no_session","message":"No session \"demo\"","guidance":"Start one with pageon -s demo open URL"}}
+```
+
+Check the process exit code even if the response contains page text. A loaded HTTP error page stays available in the session. Find its status in `outcome.http_status` on `open` and `http_status` on `fetch`. A site refusal takes priority over an HTTP error. Failed expectations exit 8 and return the evidence. Malformed fetch checks are rejected before contacting the site.
+
+For exit 6 read `refusal.kind` and `error.guidance`. If a person agrees to handle a challenge, run `pageon takeover "Review challenge"` in the same open session. Keep the same session name if you used `-s`. A fetch has already closed its tab. See [refusal handling](@/docs/identity.md#handling-a-refusal).
+
+Help, version and argument parser diagnostics keep their usual formats. The `audit` and `bench` commands retain their own JSON report schemas.
+
+## Debugging a page
+
+Run `pageon view console` after opening a page or clicking a control. It reports recent
+messages and script exceptions, with counts by level and a dropped count. The budget
+keeps the newest complete lines. Reading twice leaves the messages available. Treat
+quoted log text as untrusted page content. Use `pageon view errors` for script locations. In `(onclick of button e2):1:9`, `e2` identifies the observed button and `1:9` is the line and column inside the handler. Detached or unobserved elements have no reference.
+
+## Dialogs and password fields
+
+`pageon click e2 --dialog accept` answers confirmations for that action. Use `--dialog Ada` for a prompt. Supply up to 4,096 UTF-8 bytes of non-sensitive text because the answer appears in the result and recording. Type, press, select, paste and call also accept this option. `--dialogs accept` on open changes the session default. The safer default is dismissal. Password entry requires a [named secret](@/docs/secrets.md).
 
 ## fetch
 
@@ -76,10 +128,11 @@ pageon fetch https://blog.example/post --prefer-markdown  # the site's Markdown,
 | --- | --- |
 | `text` | Readable text (default) |
 | `ax` | [The agent view](@/docs/views.md), with refs |
-| `markdown` | The main content as Markdown; links carry refs |
+| `markdown` | Main content with [reference labels](@/docs/views.md#reading-links). Use `--dump markdown --links` to include URLs |
 | `html` | The serialized DOM after scripts ran |
 | `tree` · `boxes` | The element outline; with boxes and hidden/offscreen/covered flags |
 | `errors` | Script errors of the page and its frames |
+| `console` | Recent page messages and exceptions within the token budget |
 | `requests` | Every request, with blocked ones and the reason |
 
 Screenshot options: `--screenshot FILE` (`.png`, `.jpg`), `--full-page`, `--marks`
@@ -88,7 +141,7 @@ Screenshot options: `--screenshot FILE` (`.png`, `.jpg`), `--full-page`, `--mark
 
 | Command | Its own options |
 | --- | --- |
-| `fetch` | `--dump`, `--act`, `--expect`, `--viewport WxH`, `--prefer-markdown`, `--approve`, screenshot options |
+| `fetch` | `--dump`, `--links`, `--act`, `--expect`, `--viewport WxH`, `--prefer-markdown`, `--approve`, screenshot options |
 | `replay` | `--to N`, `--live`, `--approve`, `--trace FILE`, `--report` (what each step cost) |
 | `mcp` | `--http [PORT]`, `--allow-origin`, `--otlp URL`, `--detail full\|compact`, `--allow-javascript-exec`, `--ui`, `--approve`, `--sign-in FILE` |
 | `cdp` | `--port`, `--allow-origin`, `--discovery` |
@@ -102,25 +155,25 @@ pageon bench https://example.com --json > before.json
 pageon bench https://example.com --against before.json
 ```
 
-```text
-pageon 0.6.0 · macos aarch64 · 5 runs · offline replays (p50)
+A URL is recorded once under `~/.cache/pageon/bench`. Timed runs replay it offline. Use `--refresh` to replace the recording.
 
-page                     first view      warm       CPU    memory  layouts   tokens
-news.ycombinator.com        101 ms     20 ms     97 ms    100 MB        0     2664
-github.com                  1.26 s    1.08 s    1.25 s    314 MB       79     1709
-```
+| Metric | What it measures |
+| --- | --- |
+| First view | A fresh `fetch --dump ax` process through printed output |
+| Cold open | A fresh private session through the first observation, excluding close |
+| Warm | Opening the page in an initialized process after one warm-up |
+| CPU and memory | CPU time and peak resident memory during the one-shot fetch |
+| Layouts and tokens | Layout passes during load and the full view's o200k count |
 
-A URL is recorded once (in `~/.cache/pageon/bench`; `--refresh` records it again) and every run
-replays it offline, so the network is not measured and runs agree. **First view** and **CPU**
-are separate `pageon fetch` processes, caged, as you run them; **warm** opens the page again in a
-started process; **memory** is the largest process's peak; **layouts** are those scripts forced
-while loading. `--against` adds the change per column. See [benchmarks](@/docs/benchmarks.md#loading-pages).
+The table shows median times. JSON adds p95 and the recording fingerprint. See [example timings](@/docs/benchmarks.md#offline-timings).
+
+Use `--against` on the same machine with the same options. A changed recording, platform or run count skips the comparison. A failed, missing, duplicate or unstable baseline row also skips that page. If an old report lacks a fingerprint, collect a new baseline. Use `--json` and `--against` in separate runs.
 
 ## Options shared by fetch, open, replay, mcp, cdp and workflow run
 
 | Option | |
 | --- | --- |
-| `--budget TOKENS` | Token budget (o200k) of `ax` and `markdown` views. Default 4,000 |
+| `--budget TOKENS` | [Token budget](@/docs/views.md#budgets) for `ax` and `markdown` views. Default 4,000 o200k tokens |
 | `--no-js` | Do not run the page's scripts |
 | `--no-sandbox` | Run the page in-process (it then runs with your rights) |
 | `--origin ORIGIN` | An origin the task may read and write; requests elsewhere are refused. Repeatable; `https://*.example.com` for subdomains. The scheme is required |
@@ -131,7 +184,8 @@ while loading. `--against` adds the change per column. See [benchmarks](@/docs/b
 | `--file NAME@ORIGIN=PATH` | A file the agent may upload by name, only to that origin |
 | `--state FILE` · `--save-state FILE` | Start from / save cookies and localStorage (Playwright `storageState`) |
 | `--record FILE` · `--replay FILE` | Record the session; serve it again offline |
-| `--private-network allow` | Let pages reach localhost and private ranges (refused by default) |
+| `--private-network loopback` | Allow localhost and literal loopback IPs. Combine with `--origin` to restrict the port. |
+| `--private-network allow` | Also allow private and link-local addresses. The default is `deny`. |
 | `--allow-files` | Let agents open `file:` pages (`mcp`, `cdp`, `bidi` refuse them by default) |
 | `--proxy URL` | Send requests through a proxy (`HTTP(S)_PROXY` is honoured otherwise) |
 | `--identity FILE` · `--signature-tag TAG` | Sign every request, with a tag ([identity](@/docs/identity.md)) |
@@ -155,4 +209,4 @@ while loading. `--against` adds the change per column. See [benchmarks](@/docs/b
 | 8 | An [expectation](@/docs/actions.md#expectations) (`--expect`) did not hold |
 | 9 | `audit`: the score is under `--fail-under` |
 
-Logs and errors go to stderr; stdout carries only the view, the reply, the legend or the protocol.
+Diagnostics go to stderr. Stdout carries the requested data or protocol messages.

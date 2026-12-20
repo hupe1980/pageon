@@ -2364,7 +2364,7 @@ dependencies = [
 
 [[package]]
 name = "pageon"
-version = "0.6.0"
+version = "0.7.0"
 dependencies = [
  "assert_cmd",
  "aws-lc-rs",
@@ -2393,6 +2393,8 @@ dependencies = [
  "serde_json",
  "sha1",
  "sha2 0.11.3",
+ "strsim",
+ "tempfile",
  "toml",
  "tungstenite",
  "url",
@@ -2400,8 +2402,9 @@ dependencies = [
 
 [[package]]
 name = "pageon-agent"
-version = "0.6.0"
+version = "0.7.0"
 dependencies = [
+ "fancy-regex",
  "flate2",
  "insta",
  "serde",
@@ -2412,7 +2415,7 @@ dependencies = [
 
 [[package]]
 name = "pageon-ax"
-version = "0.6.0"
+version = "0.7.0"
 dependencies = [
  "pageon-dom",
  "pageon-layout",
@@ -2420,7 +2423,7 @@ dependencies = [
 
 [[package]]
 name = "pageon-dom"
-version = "0.6.0"
+version = "0.7.0"
 dependencies = [
  "encoding_rs",
  "fancy-regex",
@@ -2432,11 +2435,12 @@ dependencies = [
 
 [[package]]
 name = "pageon-env"
-version = "0.6.0"
+version = "0.7.0"
 dependencies = [
  "aws-lc-rs",
  "base64 0.22.1",
  "futures-util",
+ "getrandom 0.4.4",
  "reqwest",
  "rustls",
  "rustls-platform-verifier",
@@ -2451,7 +2455,7 @@ dependencies = [
 
 [[package]]
 name = "pageon-js"
-version = "0.6.0"
+version = "0.7.0"
 dependencies = [
  "aws-lc-rs",
  "base64 0.22.1",
@@ -2477,7 +2481,7 @@ dependencies = [
 
 [[package]]
 name = "pageon-layout"
-version = "0.6.0"
+version = "0.7.0"
 dependencies = [
  "anyrender",
  "anyrender_vello_cpu",
@@ -2512,7 +2516,7 @@ dependencies = [
 
 [[package]]
 name = "pageon-net"
-version = "0.6.0"
+version = "0.7.0"
 dependencies = [
  "pageon-env",
  "psl",
@@ -2523,7 +2527,7 @@ dependencies = [
 
 [[package]]
 name = "pageon-py"
-version = "0.6.0"
+version = "0.7.0"
 dependencies = [
  "pageon-agent",
  "pyo3",
@@ -2531,7 +2535,7 @@ dependencies = [
 
 [[package]]
 name = "pageon-style"
-version = "0.6.0"
+version = "0.7.0"
 dependencies = [
  "app_units",
  "euclid 0.22.14",
@@ -2879,9 +2883,9 @@ dependencies = [
 
 [[package]]
 name = "procage"
-version = "0.8.0"
+version = "0.10.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "b264b675bce0bab059f84809cd8f9cc661309187f3ca0ada64a2d0da99196dd0"
+checksum = "d4141c2cdb0831f30f2548e537cfaef575df9af2248c462a8fe6d50030752d02"
 dependencies = [
  "libc",
  "procage-policy",
@@ -2892,9 +2896,9 @@ dependencies = [
 
 [[package]]
 name = "procage-policy"
-version = "0.8.0"
+version = "0.10.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "b3e969559f41312ca22aaf30733d65d1141b05e0f153ea15f8af18b6db03420a"
+checksum = "4c091ebaad1165c0dee8c54c7e6200df2aa210bf737148b7860a9227828e2b19"
 dependencies = [
  "serde",
 ]
@@ -4602,9 +4606,9 @@ checksum = "3a3b425286980a367278453f3b6d28cdcb134b574e5a35824a6ff5eebad50bb6"
 
 [[package]]
 name = "v8"
-version = "152.2.0"
+version = "158.1.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "a10fe1a92da5c32c7c7f838ce36c0ccfcfd5edf0865b58bdde820aa64cea9888"
+checksum = "9d75077d9df3edb43e4826380649c15c228af8f3d4b4fa1f9565341e8bff6d0f"
 dependencies = [
  "bindgen",
  "bitflags",
@@ -5101,7 +5105,7 @@ checksum = "ec7a2a501ed189703dba8b08142f057e887dfc4b2cc4db2d343ac6376ba3e0b9"
 
 [[package]]
 name = "xtask"
-version = "0.6.0"
+version = "0.7.0"
 dependencies = [
  "toml",
  "weedle2",

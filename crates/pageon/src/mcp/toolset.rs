@@ -422,7 +422,10 @@ fn browser_member(
         }
         "get_page_text" => {
             let page = b
-                .read(Read::Markdown(crate::Budget::o200k(READ_TOKENS)))
+                .read(Read::Markdown {
+                    budget: crate::Budget::o200k(READ_TOKENS),
+                    links: false,
+                })
                 .map_err(|e| action_error(&e))?;
             Ok(vec![text(&capped(
                 page,
@@ -763,7 +766,6 @@ fn repeat(input: &Value) -> Result<usize, String> {
 
 fn key(b: &mut dyn Backend, st: &mut State, spec: &str, n: usize) -> Result<Vec<Value>, String> {
     let k = keys(spec);
-    crate::tab::key_sequence(&k).map_err(|e| format!("Error: unknown key: {e}."))?;
     let o = act(b, st, Action::Press(vec![k.as_str(); n].join(" ")))?;
     let times = if n > 1 {
         format!(" {n} times")
@@ -791,7 +793,6 @@ fn seconds(input: &Value, max: f64) -> Result<u64, String> {
 
 fn hold(b: &mut dyn Backend, st: &mut State, spec: &str, ms: u64) -> Result<Vec<Value>, String> {
     let k = keys(spec);
-    pageon_js::chord(&k).ok_or_else(|| format!("Error: unknown key {spec:?}."))?;
     let o = act(b, st, Action::Hold(k, ms))?;
     Ok(with_state(
         b,
@@ -1198,7 +1199,7 @@ fn openai_action(b: &mut dyn Backend, st: &mut State, a: &Value) -> Result<(), S
             }
             // The keys are pressed together: one chord.
             let chord = ks.join("+");
-            pageon_js::chord(&chord).ok_or_else(|| format!("Error: unknown key in {ks:?}."))?;
+            crate::tab::agent_chord(&chord).map_err(|e| format!("Error: {e}"))?;
             act(b, st, Action::Press(chord)).map(|_| ())
         }
         "type" => act(

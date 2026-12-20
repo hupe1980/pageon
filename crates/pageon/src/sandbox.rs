@@ -8,8 +8,8 @@ use std::path::PathBuf;
 use std::process::{ChildStdin, Command, Stdio};
 
 use pageon_env::Env;
-use procage::native::{Cage, CageOptions, Child, Grants};
 use procage::policy::{AbsPath, Access, Base, Exec, FsRule, FsTarget, Network, Policy};
+use procage::{Cage, CageOptions, Child};
 use serde::de::DeserializeOwned;
 
 use crate::protocol::{self, EnvCall, EnvReply, FromContent, Op, ToContent};
@@ -54,11 +54,10 @@ impl SandboxError {
     pub fn guidance(&self) -> String {
         match self {
             Self::Cage(_) => {
-                "this host cannot sandbox the page; run without it with --no-sandbox (pages then run with your rights)"
-                    .into()
+                "check the sandbox requirements for this host and the reported policy error".into()
             }
             Self::Spawn(_) => "check that the pageon binary can be executed".into(),
-            Self::Protocol(_) => "open the page again (a new content process starts)".into(),
+            Self::Protocol(_) => "start a new session and reopen the page".into(),
         }
     }
 }
@@ -75,8 +74,8 @@ impl fmt::Display for SandboxError {
 
 impl std::error::Error for SandboxError {}
 
-/// A caged session: pages run in a content process with no file, network or program access;
-/// everything they need from outside comes from this broker's `Env`.
+/// A caged session. The broker supplies page data through its `Env`.
+/// The content process can load its runtime but has no direct network access.
 ///
 /// ```no_run
 /// use pageon::{Live, LoadOptions, Sandbox, SandboxOptions};
@@ -101,7 +100,7 @@ pub struct Sandbox<E: Env> {
     /// stopped at.
     branch: Option<Branch>,
     /// Each open tab's private-network setting (from the `open` the broker sent).
-    tabs: std::collections::HashMap<u32, bool>,
+    tabs: std::collections::HashMap<u32, (bool, pageon_env::Loopback)>,
     /// What the command being served allows.
     serving: Serving,
     /// The `HttpOnly` cookies.
@@ -116,20 +115,90 @@ impl<E: Env> fmt::Debug for Sandbox<E> {
     }
 }
 
-/// The cage of a content process.
-fn policy(program: &AbsPath) -> Policy {
+fn end_reason(why: String, result: std::io::Result<()>) -> String {
+    match result {
+        Err(e) if e.kind() == std::io::ErrorKind::TimedOut => {
+            format!("{why}. The content process did not end within 5 s")
+        }
+        Err(e) => format!("{why}. Could not stop the content process: {e}"),
+        Ok(()) => why,
+    }
+}
+
+fn content_error(e: protocol::ProtocolError) -> String {
+    match e {
+        protocol::ProtocolError::Closed => "the content process exited".into(),
+        other => other.to_string(),
+    }
+}
+
+/// Only the content program and its runtime may be loaded.
+fn policy(program: &AbsPath) -> Result<Policy, SandboxError> {
     let mut p = Policy::default();
-    // macOS needs a base for `Exec::Never`: every program maps the system's code.
-    p.base = Base::V1;
+    p.base = Base::None;
     p.net = Network::None;
-    p.process.exec = Exec::Never;
-    // A lookahead forks the content process; it still cannot run programs.
     p.process.fork = true;
-    p.fs.push(FsRule::new(
-        Access::Read,
-        FsTarget::Literal(program.clone()),
-    ));
-    p
+    #[cfg(target_os = "macos")]
+    {
+        use procage::policy::seatbelt::{Effect, Filter, Layer, Operation, Rule};
+        // Exec::Never needs the broad System base here. Grant only this executable
+        // and allow dyld to map system libraries without granting them execution.
+        p.process.exec = Exec::Granted;
+        p.fs.push(FsRule::new(
+            Access::Exec,
+            FsTarget::Literal(program.clone()),
+        ));
+        let mut libraries = Vec::new();
+        for path in ["/System/Library", "/usr/lib"] {
+            let path = AbsPath::new(path).map_err(|e| SandboxError::Cage(e.to_string()))?;
+            p.fs.push(FsRule::new(Access::Read, FsTarget::Subpath(path.clone())));
+            libraries.push(Filter::Subpath(path));
+        }
+        p.seatbelt = Some(Layer::new(vec![
+            Rule::new(Effect::Allow, vec![Operation::SysctlRead], vec![]),
+            Rule::new(Effect::Allow, vec![Operation::FileMapExecutable], libraries),
+            Rule::new(
+                Effect::Allow,
+                vec![Operation::FileReadAll],
+                vec![Filter::Literal(
+                    AbsPath::new("/").map_err(|e| SandboxError::Cage(e.to_string()))?,
+                )],
+            ),
+        ]));
+    }
+    #[cfg(target_os = "linux")]
+    {
+        p.process.exec = Exec::Never;
+        p.fs.push(FsRule::new(
+            Access::Read,
+            FsTarget::Literal(program.clone()),
+        ));
+        // glibc multiarch and lib64 layouts. Resolve only runtime sonames, never
+        // a caller-supplied library path or the whole /usr or /etc tree.
+        let arch = std::env::consts::ARCH;
+        for dir in [
+            format!("/lib/{arch}-linux-gnu"),
+            "/lib64".into(),
+            "/lib".into(),
+        ] {
+            for name in [
+                "libc.so.6",
+                "libm.so.6",
+                "libgcc_s.so.1",
+                "libstdc++.so.6",
+                "ld-linux-x86-64.so.2",
+                "ld-linux-aarch64.so.1",
+            ] {
+                let Ok(path) = std::fs::canonicalize(std::path::Path::new(&dir).join(name)) else {
+                    continue;
+                };
+                let path = AbsPath::new(path.as_os_str().as_encoded_bytes().to_vec())
+                    .map_err(|e| SandboxError::Cage(e.to_string()))?;
+                p.fs.push(FsRule::new(Access::Read, FsTarget::Literal(path)));
+            }
+        }
+    }
+    Ok(p)
 }
 
 impl<E: Env> Sandbox<E> {
@@ -152,8 +221,8 @@ impl<E: Env> Sandbox<E> {
         let lower = procage::policy::lower::LowerOptions::default()
             .allow(procage::policy::lower::Construct::FsLiteral);
         let cage_options = CageOptions::default().with_lower(lower);
-        let (cage, relaxed) = Cage::fit(&policy(&abs), &cage_options, &relax)
-            .map_err(|e| SandboxError::Cage(e.to_string()))?;
+        let (cage, relaxed) = Cage::fit(&policy(&abs)?, &cage_options, &relax)
+            .map_err(|e| SandboxError::Cage(format!("{e:#}")))?;
         let mut cmd = Command::new(&program);
         cmd.arg("content")
             // Pages see UTC: the same zone caged and in-process, on every machine, and no
@@ -163,9 +232,9 @@ impl<E: Env> Sandbox<E> {
             .stdout(Stdio::piped())
             .stderr(Stdio::inherit());
         let mut child = cage
-            .spawn(&mut cmd, &Grants::new())
-            .map_err(|e| SandboxError::Cage(e.to_string()))?;
-        let (Some(input), Some(output)) = (child.stdin.take(), child.stdout.take()) else {
+            .spawn(&mut cmd)
+            .map_err(|e| SandboxError::Cage(format!("{e:#}")))?;
+        let (Some(input), Some(output)) = (child.take_stdin(), child.take_stdout()) else {
             return Err(SandboxError::Spawn("no standard input or output".into()));
         };
         let backend = if cfg!(target_os = "macos") {
@@ -177,7 +246,7 @@ impl<E: Env> Sandbox<E> {
         std::thread::spawn(move || {
             let mut output = BufReader::new(output);
             loop {
-                let msg = protocol::recv::<FromContent>(&mut output).map_err(|e| e.to_string());
+                let msg = protocol::recv::<FromContent>(&mut output).map_err(content_error);
                 let end = msg.is_err();
                 if tx.send(msg).is_err() || end {
                     break;
@@ -192,7 +261,7 @@ impl<E: Env> Sandbox<E> {
             timeout: options.command_timeout,
             next: 1,
             receipt: format!(
-                "sandbox: {backend}, base v1; reads only {}{}; no network, no files, no programs{}",
+                "sandbox: {backend}, base none, runtime policy v1; reads runtime libraries and {}{}; no direct network or file writes{}",
                 program.display(),
                 if cfg!(target_os = "linux") {
                     " (bound to its inode at spawn)"
@@ -217,13 +286,18 @@ impl<E: Env> Sandbox<E> {
                 protocol::VERSION
             ))),
             Ok(_) => Err(SandboxError::Protocol("no greeting".into())),
-            Err(e) => Err(SandboxError::Protocol(e.to_string())),
+            Err(e) => Err(SandboxError::Protocol(e)),
         }
     }
 
     /// Changes how long the content process may stay silent during a command.
     pub fn set_command_timeout(&mut self, timeout: std::time::Duration) {
         self.timeout = timeout;
+    }
+
+    /// Host process ID for diagnostics. Valid only while this session is running.
+    pub fn process_id(&self) -> u32 {
+        self.child.id()
     }
 
     /// How the content process is caged (one line).
@@ -237,7 +311,7 @@ impl<E: Env> Sandbox<E> {
     }
 
     fn fail(&mut self, why: String) -> SandboxError {
-        let _ = self.child.kill_all();
+        let why = end_reason(why, self.child.kill());
         self.broken = Some(why.clone());
         SandboxError::Protocol(why)
     }
@@ -247,7 +321,7 @@ impl<E: Env> Sandbox<E> {
         match self.output.recv_timeout(self.timeout) {
             Ok(m) => m,
             Err(std::sync::mpsc::RecvTimeoutError::Timeout) => Err(format!(
-                "the content process did not answer within {} s and was stopped; open a new session",
+                "the content process did not answer within {} s; open a new session",
                 self.timeout.as_secs_f64()
             )),
             Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => {
@@ -271,7 +345,7 @@ impl<E: Env> Sandbox<E> {
         self.next += 1;
         self.serving = Serving::of(&op, &self.tabs);
         if let Err(e) = protocol::send(&mut self.input, &ToContent::Cmd { id, op }) {
-            return Err(self.fail(e.to_string()));
+            return Err(self.fail(content_error(e)));
         }
         loop {
             let msg = match self.receive() {
@@ -309,7 +383,7 @@ impl<E: Env> Sandbox<E> {
                     }
                     b.timed_out |= late;
                     if let Err(e) = protocol::send(&mut self.input, &ToContent::Stop) {
-                        return Err(self.fail(e.to_string()));
+                        return Err(self.fail(content_error(e)));
                     }
                     continue;
                 }
@@ -332,7 +406,7 @@ impl<E: Env> Sandbox<E> {
                 other => return Err(self.fail(format!("unexpected message {other:?}"))),
             };
             if let Err(e) = protocol::send(&mut self.input, &ToContent::Reply(reply)) {
-                return Err(self.fail(e.to_string()));
+                return Err(self.fail(content_error(e)));
             }
         }
     }
@@ -402,7 +476,7 @@ impl<E: Env> Sandbox<E> {
         url: &str,
         options: LoadOptions,
     ) -> Result<(u32, Outcome), LoadError> {
-        let allow = options.allow_private_network;
+        let allow = (options.allow_private_network, options.loopback.clone());
         let r: Result<(u32, Outcome), LoadError> = self
             .call(Op::Open {
                 url: url.to_string(),
@@ -866,6 +940,7 @@ pub struct Lookahead {
 struct Serving {
     /// Requests may reach the private network.
     allow_private: bool,
+    loopback: pageon_env::Loopback,
     /// Secret handles the command types, each released once.
     secrets: Vec<String>,
     /// Staged files the command uploads, each released once.
@@ -892,6 +967,7 @@ fn uploaded(action: &Action) -> Vec<String> {
 /// The `secret://` handle a type action types, if any.
 fn typed_secret(action: &Action) -> Option<String> {
     match action {
+        Action::WithDialog(inner, _) => typed_secret(inner),
         Action::Type(_, text) | Action::TypeFocused(text) => {
             text.strip_prefix("secret://").map(str::to_string)
         }
@@ -901,11 +977,12 @@ fn typed_secret(action: &Action) -> Option<String> {
 
 impl Serving {
     /// What `op` allows, given each open tab's private-network setting.
-    fn of(op: &Op, tabs: &std::collections::HashMap<u32, bool>) -> Self {
-        let tab = |t: &u32| tabs.get(t).copied().unwrap_or(false);
+    fn of(op: &Op, tabs: &std::collections::HashMap<u32, (bool, pageon_env::Loopback)>) -> Self {
+        let tab = |t: &u32| tabs.get(t).cloned().unwrap_or_default();
         match op {
             Op::Open { url, options } => Self {
                 allow_private: options.allow_private_network,
+                loopback: options.loopback.clone(),
                 step: Some((
                     format!("open {url}"),
                     serde_json::json!({"open": {"url": url, "options": options}}),
@@ -917,7 +994,8 @@ impl Serving {
                 action,
                 person,
             } => Self {
-                allow_private: tab(t),
+                allow_private: tabs.get(t).is_some_and(|p| p.0),
+                loopback: tab(t).1,
                 secrets: typed_secret(action).into_iter().collect(),
                 files: uploaded(action),
                 passkeys: !person,
@@ -929,7 +1007,8 @@ impl Serving {
                 }),
             },
             Op::Lookahead { tab: t, actions } => Self {
-                allow_private: tab(t),
+                allow_private: tabs.get(t).is_some_and(|p| p.0),
+                loopback: tab(t).1,
                 secrets: actions.iter().filter_map(typed_secret).collect(),
                 files: actions.iter().flat_map(uploaded).collect(),
                 step: None,
@@ -937,6 +1016,7 @@ impl Serving {
             },
             Op::Cdp { message, options } | Op::Bidi { message, options } => Self {
                 allow_private: options.allow_private_network,
+                loopback: options.loopback.clone(),
                 passkeys: true,
                 // `DOM.setFileInputFiles` / `input.setFiles`: staged paths or names.
                 files: serde_json::from_str::<serde_json::Value>(message)
@@ -952,9 +1032,12 @@ impl Serving {
                 // pageon's own action method (`Pageon.act`) may type a handle.
                 secrets: serde_json::from_str::<serde_json::Value>(message)
                     .ok()
-                    .filter(|m| m["method"] == "Pageon.act")
-                    .and_then(|m| m["params"]["action"].as_str().map(str::to_string))
-                    .and_then(|a| a.parse::<Action>().ok())
+                    .filter(|m| match op {
+                        Op::Cdp { .. } => m["method"] == "Pageon.act",
+                        Op::Bidi { .. } => m["method"] == "pageon:act",
+                        _ => false,
+                    })
+                    .and_then(|m| Action::from_wire(&m["params"]["action"]).ok())
                     .and_then(|a| typed_secret(&a))
                     .into_iter()
                     .collect(),
@@ -969,7 +1052,8 @@ impl Serving {
             | Op::Crop { tab: t, .. }
             | Op::Url { tab: t }
             | Op::Close { tab: t } => Self {
-                allow_private: tab(t),
+                allow_private: tabs.get(t).is_some_and(|p| p.0),
+                loopback: tab(t).1,
                 ..Self::default()
             },
             _ => Self::default(),
@@ -990,6 +1074,7 @@ fn answer<E: Env>(
     match call {
         EnvCall::Fetch(mut req) => {
             req.allow_private = serving.allow_private;
+            req.loopback_only = !req.allow_private && serving.loopback.allows_request(&req.url);
             req.labels.retain(|l| !l.starts_with("secret:"));
             // A branch's reads do not make origins known: the real first request to an
             // origin keeps its `first-contact` label (and the guard's look).
@@ -1079,6 +1164,7 @@ fn stream<E: Env>(
                 ));
             }
             req.allow_private = serving.allow_private;
+            req.loopback_only = !req.allow_private && serving.loopback.allows_request(&req.url);
             req.labels.retain(|l| !l.starts_with("secret:"));
             // Cookies go along as for the http(s) URL of the handshake.
             let http = req
@@ -1096,6 +1182,7 @@ fn stream<E: Env>(
         }
         StreamCall::Send { id, mut req, text } => {
             req.allow_private = serving.allow_private;
+            req.loopback_only = !req.allow_private && serving.loopback.allows_request(&req.url);
             req.labels.retain(|l| !l.starts_with("secret:"));
             env.stream(&StreamCall::Send { id, req, text })
         }
@@ -1252,40 +1339,48 @@ pub struct Pending {
 
 impl fmt::Display for Lookahead {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        // Reads go out as they would for real (a held write never does): say how many.
-        let sent = self
-            .outcomes
-            .iter()
-            .flat_map(|o| &o.requests)
-            .filter(|r| !r.from_cache && !matches!(r.outcome, pageon_net::Outcome::Blocked(_)))
-            .count();
-        write!(
-            f,
-            "lookahead (the page is unchanged; writes were held, {sent} read(s) sent)"
-        )?;
-        // The observation starts with the actions' outcome lines; without one, list them.
-        if self.observation.is_none() {
-            for o in &self.outcomes {
-                write!(f, "\n{o}")?;
-            }
-        }
-        if let Some(e) = &self.error {
-            write!(f, "\nerror: {e}\n  {}", e.guidance())?;
-        }
-        if let Some(p) = &self.pending {
+        self.display_for(crate::Surface::Rust).fmt(f)
+    }
+}
+
+impl Lookahead {
+    pub(crate) fn display_for(&self, surface: crate::Surface) -> impl fmt::Display + '_ {
+        fmt::from_fn(move |f| {
+            // Reads go out as they would for real (a held write never does): say how many.
+            let sent = self
+                .outcomes
+                .iter()
+                .flat_map(|o| &o.requests)
+                .filter(|r| !r.from_cache && !matches!(r.outcome, pageon_net::Outcome::Blocked(_)))
+                .count();
             write!(
                 f,
-                "\npending: {} {} (held; do the action for real to send it)",
-                p.method, p.url
+                "lookahead (the page is unchanged; writes were held, {sent} read(s) sent)"
             )?;
-        }
-        if self.timed_out {
-            f.write_str("\ntimed out: the lookahead ran past 10 s and was stopped")?;
-        }
-        if let Some(o) = &self.observation {
-            write!(f, "\n{o}")?;
-        }
-        Ok(())
+            // The observation starts with the actions' outcome lines; without one, list them.
+            if self.observation.is_none() {
+                for o in &self.outcomes {
+                    write!(f, "\n{o}")?;
+                }
+            }
+            if let Some(e) = &self.error {
+                write!(f, "\nerror: {e}\n  {}", e.guidance_for(surface))?;
+            }
+            if let Some(p) = &self.pending {
+                write!(
+                    f,
+                    "\npending: {} {} (held; do the action for real to send it)",
+                    p.method, p.url
+                )?;
+            }
+            if self.timed_out {
+                f.write_str("\ntimed out: the lookahead ran past 10 s and was stopped")?;
+            }
+            if let Some(o) = &self.observation {
+                write!(f, "\n{o}")?;
+            }
+            Ok(())
+        })
     }
 }
 
@@ -1293,6 +1388,15 @@ impl fmt::Display for Lookahead {
 mod tests {
     use super::*;
     use std::cell::RefCell;
+
+    #[test]
+    fn slow_cleanup_keeps_the_original_failure() {
+        let timeout = Err(std::io::ErrorKind::TimedOut.into());
+        assert_eq!(
+            end_reason("lost channel".into(), timeout),
+            "lost channel. The content process did not end within 5 s"
+        );
+    }
 
     /// An environment that keeps every request it is asked for.
     #[derive(Default)]
@@ -1325,8 +1429,40 @@ mod tests {
     fn private_req() -> EnvCall {
         let mut r = pageon_env::Request::get("http://127.0.0.1:9/admin");
         r.allow_private = true;
+        r.loopback_only = true;
         r.labels = vec!["secret:pw".into(), "tool:x".into()];
         EnvCall::Fetch(r)
+    }
+
+    #[test]
+    fn loopback_permissions_are_checked_again_by_the_broker() {
+        let env = Seen::default();
+        for (origin, want) in [
+            ("http://127.0.0.1:9", true),
+            ("http://127.0.0.1:10", false),
+            ("https://127.0.0.1:9", false),
+            ("http://localhost:9", false),
+        ] {
+            let tabs = std::collections::HashMap::from([(
+                1,
+                (false, pageon_env::Loopback::Origin(origin.into())),
+            )]);
+            let mut serving = Serving::of(&act(1, "click e1", false), &tabs);
+            let _ = answer(
+                &env,
+                &mut serving,
+                &mut BrokerJar::default(),
+                false,
+                private_req(),
+            );
+            let seen = env
+                .0
+                .borrow_mut()
+                .pop()
+                .unwrap_or_else(|| panic!("no request"));
+            assert!(!seen.allow_private);
+            assert_eq!(seen.loopback_only, want, "{origin}");
+        }
     }
 
     /// P-04: the private network is the broker's decision, per tab.
@@ -1334,8 +1470,8 @@ mod tests {
     fn allow_private_comes_from_the_served_command() {
         let env = Seen::default();
         let mut tabs = std::collections::HashMap::new();
-        tabs.insert(1, false);
-        tabs.insert(2, true);
+        tabs.insert(1, (false, Default::default()));
+        tabs.insert(2, (true, Default::default()));
         for (op, want) in [
             (act(1, "click e1", false), false),
             (act(2, "click e1", false), true),
@@ -1374,6 +1510,7 @@ mod tests {
                 .pop()
                 .unwrap_or_else(|| panic!("no request"));
             assert_eq!(seen.allow_private, want, "{op:?}");
+            assert!(!seen.loopback_only);
             assert_eq!(
                 seen.labels,
                 vec!["tool:x".to_string()],
@@ -1463,6 +1600,11 @@ mod tests {
                 .into(),
             options: LoadOptions::default(),
         };
+        let structured = Op::Cdp {
+            message: r#"{"id":1,"method":"Pageon.act","params":{"action":{"Type":["e3","secret://pw"]}}}"#.into(),
+            options: LoadOptions::default(),
+        };
+        assert_eq!(Serving::of(&structured, &tabs).secrets, ["pw"]);
         let mut serving = Serving::of(&cdp, &tabs);
         assert!(
             got(answer(

@@ -1,11 +1,10 @@
 +++
 title = "Documentation"
-description = "Install pageon, the browser engine built for AI agents, connect your agent, and learn the views, actions, safety model and replay."
+description = "Install pageon, connect an agent over MCP, Python or the CLI, and verify your first action on an offline page."
 sort_by = "weight"
 template = "section.html"
 page_template = "page.html"
 insert_anchor_links = "right"
+[extra]
+seo_title = "Browser automation docs for CLI, MCP and Python"
 +++
-
-pageon is a browser engine for autonomous agents. Start with the [quick start](@/docs/quick-start.md),
-then pick the interface your agent speaks.

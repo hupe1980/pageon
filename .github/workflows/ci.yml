@@ -24,18 +24,16 @@ jobs:
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - run: bash scripts/v8-archive.sh >> "$GITHUB_ENV"
       - uses: dtolnay/rust-toolchain@1.100.1
         with:
           components: clippy, rustfmt
       - uses: Swatinem/rust-cache@v2
-      # The cache keeps v8's build-script fingerprint but not target/debug/gn_out, where the
-      # script puts the prebuilt V8: without it, make the script run again.
-      - name: Restore the prebuilt V8
-        shell: bash
-        run: |
-          if ! ls target/debug/gn_out/obj/*rusty_v8* >/dev/null 2>&1; then
-            rm -rf target/debug/build/v8-* target/debug/.fingerprint/v8-*
-          fi
+      - name: Check the cached V8 build
+        run: bash scripts/check-v8-cache.sh
+      - name: Reject an incorrect V8 archive checksum
+        if: runner.os == 'Linux'
+        run: bash scripts/check-v8-pin.sh
       - run: cargo fmt --all --check
       - run: cargo clippy --workspace --all-targets -- -D warnings
       - run: cargo xtask idl --check
@@ -59,16 +57,13 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - run: bash scripts/v8-archive.sh >> "$GITHUB_ENV"
       - uses: dtolnay/rust-toolchain@1.100.1
       - uses: Swatinem/rust-cache@v2
         with:
           key: chrome
-      - name: Restore the prebuilt V8
-        shell: bash
-        run: |
-          if ! ls target/debug/gn_out/obj/*rusty_v8* >/dev/null 2>&1; then
-            rm -rf target/debug/build/v8-* target/debug/.fingerprint/v8-*
-          fi
+      - name: Check the cached V8 build
+        run: bash scripts/check-v8-cache.sh
       - run: cargo test --locked -p pageon --features chrome --test chrome --test identity
 
   bench:
@@ -80,6 +75,7 @@ jobs:
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - run: bash scripts/v8-archive.sh >> "$GITHUB_ENV"
       - uses: dtolnay/rust-toolchain@1.100.1
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
       - name: Lint
@@ -95,6 +91,37 @@ jobs:
         run: |
           cargo build -p pageon
           PAGEON_BIN="$PWD/../target/debug/pageon" uv run pytest -q ../bindings/python/tests
+      - name: Install a self-contained wheel and check browser selection
+        run: |
+          uv run --no-project --python 3.13 --with maturin==1.16.0 \
+            scripts/release/build-wheel.sh "target/debug/pageon" dev "$RUNNER_TEMP/wheel"
+          uv python install 3.11 3.13
+          scripts/release/check-wheel.sh "$RUNNER_TEMP"/wheel/*.whl "target/debug/pageon"
+
+      - name: Verify all offline journeys twice (Linux x86_64)
+        if: runner.os == 'Linux'
+        working-directory: bench
+        run: |
+          cargo build --locked --release -p pageon
+          mkdir -p "$RUNNER_TEMP/journeys"
+          for pass in 1 2; do
+            timeout --signal=INT --kill-after=10s 120s uv run --locked --no-sync \
+              python -m pageon_bench.journeys --binary ../target/release/pageon --json \
+              > "$RUNNER_TEMP/journeys/pass-$pass.json"
+          done
+      - name: Record Linux cold-start measurements
+        if: runner.os == 'Linux'
+        run: |
+          pages="$PWD/bench/fixtures/pages"
+          target/release/pageon bench "file://$pages/checkout.html" "file://$pages/long-list.html" \
+            "file://$pages/modal-cover.html" --runs 11 --json -- --allow-files \
+            > "$RUNNER_TEMP/journeys/cold-start.json"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always() && runner.os == 'Linux'
+        with:
+          name: journeys-linux-x86_64
+          path: ${{ runner.temp }}/journeys/*.json
+          if-no-files-found: warn
 
   cdp:
     name: Puppeteer, Playwright and BiDi conformance (${{ matrix.os }})
@@ -105,6 +132,7 @@ jobs:
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - run: bash scripts/v8-archive.sh >> "$GITHUB_ENV"
       - uses: dtolnay/rust-toolchain@1.100.1
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:

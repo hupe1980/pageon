@@ -1,6 +1,6 @@
 +++
 title = "Architecture"
-description = "How pageon is built: its own DOM, V8 with WebIDL bindings, Stylo and Taffy layout, a sandboxed page process and one seam for nondeterminism."
+description = "Follow a page from HTML parsing through V8, layout and accessibility to the agent view. See how sandboxed requests and replay work."
 weight = 51
 [extra]
 seo_title = "Architecture of an agent-first browser engine"

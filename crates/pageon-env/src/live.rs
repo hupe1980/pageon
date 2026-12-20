@@ -10,6 +10,8 @@ use futures_util::StreamExt;
 
 use crate::{Env, Identity, Limits, NetError, Profile, Request, Response, is_public};
 
+type Client = std::cell::OnceCell<Result<reqwest::Client, NetError>>;
+
 /// Real network (HTTP/1.1 and HTTP/2 over rustls), real clock, real randomness.
 ///
 /// Requests that may not reach the private network ([`Request::allow_private`] false) go
@@ -19,8 +21,10 @@ use crate::{Env, Identity, Limits, NetError, Profile, Request, Response, is_publ
 /// With [`Live::with_identity`], every request it sends is signed with Web Bot Auth.
 /// With [`Live::browser_compatible`] (feature `chrome`), it connects as the pinned Chrome.
 pub struct Live {
-    public: reqwest::Client,
-    open: reqwest::Client,
+    // Offline reads must not depend on the host's TLS configuration.
+    public: Client,
+    open: Client,
+    local: Client,
     runtime: tokio::runtime::Runtime,
     limits: Limits,
     identity: Option<Identity>,
@@ -29,7 +33,7 @@ pub struct Live {
     /// Realtime connections (WebSocket, event streams), one thread each.
     streams: std::cell::RefCell<crate::realtime::Streams>,
     /// Requests go through a proxy (realtime connections do not, yet: refused).
-    proxied: bool,
+    proxy: Option<reqwest::Proxy>,
 }
 
 /// Resolves names and keeps only public addresses.
@@ -65,7 +69,31 @@ pub(crate) async fn resolve_public(host: &str) -> Result<Vec<SocketAddr>, String
         .map_err(|e| e.to_string())
 }
 
-fn client(proxy: Option<&reqwest::Proxy>, public_only: bool) -> reqwest::Client {
+// Never consult DNS or a proxy for a local grant. A literal IP is vetted
+// before the request reaches this client. localhost has only these two routes.
+pub(crate) const LOCAL: [SocketAddr; 2] = [
+    SocketAddr::new(std::net::IpAddr::V4(std::net::Ipv4Addr::LOCALHOST), 0),
+    SocketAddr::new(std::net::IpAddr::V6(std::net::Ipv6Addr::LOCALHOST), 0),
+];
+
+fn client_error(_: reqwest::Error) -> NetError {
+    NetError::Network(
+        "could not initialize the HTTP client. Check the system CA certificates and proxy settings"
+            .into(),
+    )
+}
+
+fn local_client() -> Result<reqwest::Client, NetError> {
+    reqwest::Client::builder()
+        .user_agent(Profile::Agent.user_agent())
+        .redirect(reqwest::redirect::Policy::none())
+        .no_proxy()
+        .resolve_to_addrs("localhost", &LOCAL)
+        .build()
+        .map_err(client_error)
+}
+
+fn client(proxy: Option<&reqwest::Proxy>, public_only: bool) -> Result<reqwest::Client, NetError> {
     let mut b = reqwest::Client::builder()
         .user_agent(Profile::Agent.user_agent())
         .redirect(reqwest::redirect::Policy::none());
@@ -75,7 +103,7 @@ fn client(proxy: Option<&reqwest::Proxy>, public_only: bool) -> reqwest::Client 
     if let Some(p) = proxy {
         b = b.proxy(p.clone());
     }
-    b.build().unwrap_or_else(|e| panic!("HTTP client: {e}"))
+    b.build().map_err(client_error)
 }
 
 impl Live {
@@ -87,15 +115,16 @@ impl Live {
             .build()
             .unwrap_or_else(|e| panic!("runtime: {e}"));
         Self {
-            public: client(None, true),
-            open: client(None, false),
+            public: Default::default(),
+            open: Default::default(),
+            local: Default::default(),
             runtime,
             limits,
             identity: None,
             #[cfg(feature = "chrome")]
             chrome: None,
             streams: std::cell::RefCell::default(),
-            proxied: false,
+            proxy: None,
         }
     }
 
@@ -172,10 +201,10 @@ impl Live {
     /// URLs, but cannot see what the proxy resolves names to.
     pub fn with_proxy(mut self, url: &str) -> Result<Self, NetError> {
         let p =
-            reqwest::Proxy::all(url).map_err(|e| NetError::Network(format!("proxy {url}: {e}")))?;
-        self.public = client(Some(&p), true);
-        self.open = client(Some(&p), false);
-        self.proxied = true;
+            reqwest::Proxy::all(url).map_err(|_| NetError::Network("invalid proxy URL".into()))?;
+        self.proxy = Some(p);
+        self.public.take();
+        self.open.take();
         #[cfg(feature = "chrome")]
         if let Some(c) = &self.chrome {
             let platform = c.platform();
@@ -219,10 +248,18 @@ fn classify(e: &reqwest::Error, limits: Limits) -> NetError {
 
 impl Env for Live {
     fn fetch(&self, req: &Request) -> Result<Response, NetError> {
+        if req.loopback_only
+            && (self.proxy.is_some() || !crate::Loopback::Any.allows_request(&req.url))
+        {
+            return Err(NetError::Blocked(
+                "loopback access requires a direct local destination".into(),
+            ));
+        }
         if let Some(path) = req.url.strip_prefix("file://") {
             return read_file(path, self.limits);
         }
         if !req.allow_private
+            && !req.loopback_only
             && let Some(host) = crate::private_host_of(&req.url)
         {
             return Err(NetError::Blocked(format!(
@@ -239,11 +276,16 @@ impl Env for Live {
                     .unwrap_or(Err(NetError::Timeout(limits.timeout)))
             });
         }
-        let client = if req.allow_private {
-            &self.open
+        let client = if req.loopback_only {
+            self.local.get_or_init(local_client)
+        } else if req.allow_private {
+            self.open.get_or_init(|| client(self.proxy.as_ref(), false))
         } else {
-            &self.public
-        };
+            self.public
+                .get_or_init(|| client(self.proxy.as_ref(), true))
+        }
+        .as_ref()
+        .map_err(Clone::clone)?;
         let fut = async {
             let method = reqwest::Method::from_bytes(req.method.as_bytes())
                 .map_err(|_| NetError::Network(format!("invalid method {}", req.method)))?;
@@ -289,7 +331,12 @@ impl Env for Live {
     fn stream(&self, call: &crate::StreamCall) -> Result<crate::StreamReply, NetError> {
         let mut call = call.clone();
         if let crate::StreamCall::Open { req, .. } = &mut call {
-            if self.proxied {
+            if req.loopback_only && !crate::Loopback::Any.allows_request(&req.url) {
+                return Err(NetError::Blocked(
+                    "expected a direct loopback destination".into(),
+                ));
+            }
+            if self.proxy.is_some() {
                 return Err(NetError::Blocked(
                     "realtime connections do not go through --proxy yet".into(),
                 ));
@@ -310,10 +357,7 @@ impl Env for Live {
 
     /// Randomness from the OS (pages derive `crypto.getRandomValues` from it).
     fn random_u64(&self) -> Result<u64, NetError> {
-        let mut b = [0u8; 8];
-        aws_lc_rs::rand::fill(&mut b)
-            .map_err(|_| NetError::Io("no randomness from the operating system".into()))?;
-        Ok(u64::from_le_bytes(b))
+        getrandom::u64().map_err(|_| NetError::Io("no randomness from the operating system".into()))
     }
 
     fn profile(&self) -> Profile {
@@ -327,11 +371,15 @@ impl Env for Live {
 
 fn read_file(path: &str, limits: Limits) -> Result<Response, NetError> {
     let path = percent_decode(path);
-    let meta = std::fs::metadata(&path).map_err(|e| NetError::Io(format!("{path}: {e}")))?;
+    let file_error = |e: std::io::Error| match e.kind() {
+        std::io::ErrorKind::NotFound => NetError::NoSuchFile(path.clone()),
+        _ => NetError::Io(format!("{path}: {e}")),
+    };
+    let meta = std::fs::metadata(&path).map_err(file_error)?;
     if meta.len() > limits.max_bytes {
         return Err(NetError::TooLarge(limits.max_bytes));
     }
-    let body = std::fs::read(&path).map_err(|e| NetError::Io(format!("{path}: {e}")))?;
+    let body = std::fs::read(&path).map_err(file_error)?;
     let lower = path.to_ascii_lowercase();
     let ct = if lower.ends_with(".html") || lower.ends_with(".htm") || lower.ends_with(".xhtml") {
         "text/html"
@@ -378,6 +426,7 @@ fn event_stream(
 ) -> Result<(u16, Vec<(String, String)>), NetError> {
     use crate::StreamEvent;
     if !req.allow_private
+        && !req.loopback_only
         && let Some(host) = crate::private_host_of(&req.url)
     {
         return Err(NetError::Blocked(format!(
@@ -395,7 +444,18 @@ fn event_stream(
             return;
         };
         rt.block_on(async move {
-            let c = client(None, !req.allow_private);
+            let c = if req.loopback_only {
+                local_client()
+            } else {
+                client(None, !req.allow_private)
+            };
+            let c = match c {
+                Ok(c) => c,
+                Err(error) => {
+                    let _ = head_tx.send(Err(error));
+                    return;
+                }
+            };
             let mut rb = c.get(&req.url);
             for (k, v) in &req.headers {
                 rb = rb.header(k, v);

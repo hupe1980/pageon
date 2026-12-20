@@ -148,6 +148,9 @@ pub struct Line {
     pub(crate) at: Option<(usize, usize)>,
     /// The line's element is in the viewport.
     pub(crate) in_view: bool,
+    // Frame and AX index of the nearest landmark, scoped to this capture.
+    landmark: Option<(usize, usize)>,
+    chrome: bool,
 }
 
 // Where a line came from and whether it is in view do not make it another line: the diff
@@ -195,7 +198,75 @@ pub fn build(page: &Page, table: &mut RefTable) -> Vec<Line> {
     w.run();
     let mut lines = std::mem::take(&mut w.modal);
     lines.extend(w.lines);
+    let used: HashSet<_> = lines.iter().filter_map(|line| line.landmark).collect();
+    lines.retain(|line| {
+        line.kind != LineKind::Landmark || line.at.is_some_and(|id| used.contains(&id))
+    });
     lines
+}
+
+/// Keep document order for section boundaries, even inside a modal. Heading names
+/// and ranks come from the accessibility tree before clipping for display.
+pub(crate) fn section(
+    page: &Page,
+    table: &mut RefTable,
+    collected: &[(NodeKey, Signature)],
+    under: &str,
+) -> Result<Vec<Line>, crate::SectionError> {
+    use crate::SectionError;
+    let mut w = Walker::new(page, Some(table));
+    w.document_order = true;
+    w.control_names = collected
+        .iter()
+        .filter(|(_, s)| !s.name.is_empty())
+        .map(|(_, s)| s.name.clone())
+        .collect();
+    w.run();
+    let mut active = None;
+    let mut found = false;
+    let mut result = Vec::new();
+    for line in w.lines {
+        let Some((0, idx)) = line.at else { continue };
+        let frame = &page.frames[0];
+        let node = &frame.ax[idx];
+        let Some(&dom) = node
+            .backend_dom_node_id
+            .and_then(|id| frame.by_backend.get(&id))
+        else {
+            continue;
+        };
+        if visibility(frame, dom) != Visibility::Visible {
+            continue;
+        }
+        if line.kind == LineKind::Heading {
+            let level = prop(node, "level").and_then(|v| v.as_i64()).unwrap_or(2);
+            if name_of(node) == under {
+                if found {
+                    return Err(SectionError::Ambiguous);
+                }
+                active = Some(level);
+                found = true;
+            } else if active.is_some_and(|rank| level <= rank) {
+                active = None;
+            }
+        }
+        if active.is_some()
+            && matches!(
+                line.kind,
+                LineKind::Text | LineKind::Heading | LineKind::Element | LineKind::Container
+            )
+            && !frame.dom[dom]
+                .attr("type")
+                .is_some_and(|v| v.eq_ignore_ascii_case("password"))
+        {
+            result.push(line);
+        }
+    }
+    if found {
+        Ok(result)
+    } else {
+        Err(SectionError::Missing)
+    }
 }
 
 /// The header line.
@@ -254,7 +325,7 @@ pub fn fit_lines(lines: &[Line], header: &str, budget: Budget) -> Vec<Line> {
         *counts.entry(l.priority).or_default() += 1;
     }
     let mut seen: BTreeMap<u8, usize> = BTreeMap::new();
-    let candidates: Vec<Candidate> = lines
+    let mut candidates: Vec<Candidate> = lines
         .iter()
         .map(|l| {
             let pos = seen.entry(l.priority).or_default();
@@ -268,6 +339,22 @@ pub fn fit_lines(lines: &[Line], header: &str, budget: Budget) -> Vec<Line> {
             }
         })
         .collect();
+    // Charge for a possible summary only if the unabridged view won't fit.
+    let estimate = candidates.iter().map(|c| c.tokens).sum::<usize>();
+    // A newline can merge with adjacent punctuation. Check the exact size near
+    // the boundary before reserving space for omissions that may not exist.
+    if estimate <= budget.max_tokens.saturating_add(lines.len())
+        && budget.count(&render_lines(header, lines)) <= budget.max_tokens
+    {
+        return lines.to_vec();
+    }
+    if estimate > available {
+        for (line, cost) in lines.iter().zip(&mut candidates) {
+            if line.chrome && line.kind == LineKind::Landmark {
+                cost.tokens += 12;
+            }
+        }
+    }
     let mut keep = fit(&candidates, available);
     fix_frames(lines, &mut keep);
     loop {
@@ -298,15 +385,33 @@ pub fn render_lines(header: &str, lines: &[Line]) -> String {
     out
 }
 
+#[derive(Default)]
+struct Omissions<'a> {
+    total: usize,
+    roles: BTreeMap<&'a str, usize>,
+}
+
+impl<'a> Omissions<'a> {
+    fn add(&mut self, role: &'a str) {
+        self.total += 1;
+        *self.roles.entry(role).or_default() += 1;
+    }
+
+    fn summary(&self) -> String {
+        let mut roles: Vec<_> = self.roles.iter().collect();
+        roles.sort_by_key(|(role, count)| (std::cmp::Reverse(**count), **role));
+        let mut text = format!("… {} more:", self.total);
+        for (role, n) in roles.into_iter().take(6) {
+            use std::fmt::Write as _;
+            let _ = write!(text, " {role}×{n}");
+        }
+        text
+    }
+}
+
 fn assemble(lines: &[Line], keep: &[bool]) -> Vec<Line> {
-    let mut out: Vec<Line> = lines
-        .iter()
-        .zip(keep)
-        .filter(|(_, k)| **k)
-        .map(|(l, _)| l.clone())
-        .collect();
-    let mut omitted: BTreeMap<String, usize> = BTreeMap::new();
-    let mut total = 0;
+    let mut omitted = Omissions::default();
+    let mut regions = BTreeMap::new();
     for (l, k) in lines.iter().zip(keep) {
         if !*k
             && !matches!(
@@ -314,31 +419,44 @@ fn assemble(lines: &[Line], keep: &[bool]) -> Vec<Line> {
                 LineKind::FrameClose | LineKind::FrameOpen | LineKind::Landmark
             )
         {
-            *omitted.entry(l.role.clone()).or_default() += 1;
-            total += 1;
+            omitted.add(&l.role);
+            if l.chrome
+                && let Some(id) = l.landmark
+            {
+                regions
+                    .entry(id)
+                    .or_insert_with(Omissions::default)
+                    .add(&l.role);
+            }
         }
     }
-    if total > 0 {
-        let mut by_count: Vec<(String, usize)> = omitted.into_iter().collect();
-        by_count.sort_by(|a, b| b.1.cmp(&a.1).then(a.0.cmp(&b.0)));
-        let parts: Vec<String> = by_count
-            .iter()
-            .take(6)
-            .map(|(r, c)| format!("{r}×{c}"))
-            .collect();
+    let mut out = Vec::new();
+    for (line, kept) in lines.iter().zip(keep) {
+        if !kept {
+            continue;
+        }
+        let mut line = line.clone();
+        if line.kind == LineKind::Landmark
+            && let Some(count) = line.at.and_then(|id| regions.get(&id))
+        {
+            line.text.push(' ');
+            line.text.push_str(&count.summary());
+        }
+        out.push(line);
+    }
+    if omitted.total > 0 {
         out.push(Line {
             key: "omission".into(),
             depth: 0,
             kind: LineKind::Omission,
             role: "omission".into(),
             priority: 0,
-            text: format!(
-                "… {total} more: {} (scroll or act on visible elements)",
-                parts.join(" ")
-            ),
+            text: format!("{} (scroll or act on visible elements)", omitted.summary()),
             block: None,
             at: None,
             in_view: true,
+            landmark: None,
+            chrome: false,
         });
     }
     out
@@ -370,11 +488,14 @@ struct Walker<'a, 'b> {
     hits: Vec<HitIndex>,
     lines: Vec<Line>,
     modal: Vec<Line>,
+    document_order: bool,
     collected: Vec<(NodeKey, Signature)>,
     control_names: HashSet<String>,
     path: Vec<(String, String)>,
     /// The accessibility node being walked (frame, index).
     current: Option<(usize, usize)>,
+    landmark: Option<(usize, usize)>,
+    chrome: bool,
 }
 
 fn role_of(n: &AxNode) -> String {
@@ -416,10 +537,13 @@ impl<'a, 'b> Walker<'a, 'b> {
             hits,
             lines: Vec::new(),
             modal: Vec::new(),
+            document_order: false,
             collected: Vec::new(),
             control_names: HashSet::new(),
             path: Vec::new(),
             current: None,
+            landmark: None,
+            chrome: false,
         }
     }
 
@@ -450,7 +574,7 @@ impl<'a, 'b> Walker<'a, 'b> {
         line.in_view = in_view || ctx.in_modal;
         line.priority = match line.kind {
             _ if ctx.in_modal => 1,
-            LineKind::HiddenText => 6,
+            LineKind::HiddenText => 8,
             LineKind::Element
             | LineKind::Container
             | LineKind::FrameOpen
@@ -461,10 +585,16 @@ impl<'a, 'b> Walker<'a, 'b> {
             }
             LineKind::Flagged => 3,
             _ if in_view => 3,
-            LineKind::Element | LineKind::Container => 4,
-            _ => 5,
+            LineKind::Landmark => 4,
+            _ if line.chrome && !ALERTISH.contains(&line.role.as_str()) => 7,
+            LineKind::Heading => 4,
+            LineKind::Element
+            | LineKind::Container
+            | LineKind::FrameOpen
+            | LineKind::FrameClose => 5,
+            _ => 6,
         };
-        let target = if ctx.in_modal {
+        let target = if ctx.in_modal && !self.document_order {
             &mut self.modal
         } else {
             &mut self.lines
@@ -476,6 +606,8 @@ impl<'a, 'b> Walker<'a, 'b> {
             && last.block.is_some()
             && last.block == line.block
             && last.depth == line.depth
+            && last.landmark == line.landmark
+            && last.role == line.role
         {
             let prev = last.text.trim_start_matches("text ").to_string();
             let a: String = serde_json::from_str(&prev).unwrap_or_default();
@@ -507,6 +639,8 @@ impl<'a, 'b> Walker<'a, 'b> {
             block,
             at: self.current,
             in_view: false,
+            landmark: self.landmark,
+            chrome: self.chrome,
         }
     }
 
@@ -601,13 +735,17 @@ impl<'a, 'b> Walker<'a, 'b> {
                     );
                     return;
                 }
+                let outer = (self.landmark, self.chrome);
                 if let Some(k) = key.as_ref() {
+                    self.landmark = self.current;
+                    self.chrome = matches!(r, "navigation" | "complementary" | "contentinfo")
+                        && !self.path.iter().any(|(role, _)| role == "main");
                     let text = if name.is_empty() {
                         format!("## {r}")
                     } else {
                         format!("## {r} {}", quote(&clip(&name, MAX_NAME)))
                     };
-                    let l = self.line(
+                    let mut l = self.line(
                         format!("l:{}", key_str(k)),
                         ctx,
                         LineKind::Landmark,
@@ -615,6 +753,7 @@ impl<'a, 'b> Walker<'a, 'b> {
                         text,
                         None,
                     );
+                    l.landmark = None;
                     self.push(ctx, l, in_view);
                 }
                 self.path.push((r.to_string(), name.clone()));
@@ -624,6 +763,7 @@ impl<'a, 'b> Walker<'a, 'b> {
                     &sub(ctx.depth, ctx.suppress_text, false, ctx.in_modal),
                 );
                 self.path.pop();
+                (self.landmark, self.chrome) = outer;
             }
             "heading" => {
                 if let Some(k) = key.as_ref() {
@@ -886,15 +1026,9 @@ impl<'a, 'b> Walker<'a, 'b> {
             text.push_str(prefix);
             text.push_str(&quote(&clip(name, MAX_NAME)));
         }
-        if let Some(v) = node.value.as_ref().and_then(|v| v.as_text()) {
-            let v = normalize(&v);
-            if !v.is_empty()
-                && v != name
-                && !matches!(role, "checkbox" | "radio" | "switch" | "link")
-            {
-                text.push_str(" =");
-                text.push_str(&quote(&clip(&v, MAX_NAME)));
-            }
+        if let Some(v) = displayed_value(node, role, name) {
+            text.push_str(" =");
+            text.push_str(&quote(&v));
         }
         if role == "combobox" {
             let opts = options(frame, node);
@@ -1097,6 +1231,34 @@ fn name_prefix(n: &crate::page::DomNode, name: &str) -> &'static str {
     }
 }
 
+fn displayed_value(node: &AxNode, role: &str, name: &str) -> Option<String> {
+    if matches!(role, "checkbox" | "radio" | "switch" | "link") {
+        return None;
+    }
+    let v = normalize(&node.value.as_ref()?.as_text()?);
+    (!v.is_empty() && v != name).then(|| clip(&v, MAX_NAME))
+}
+
+// Index only fields that describe the control. Ref IDs, overlay owners and
+// scroll coordinates in the rendered line are engine metadata.
+pub(crate) fn search_text(node: &AxNode, role: &str, name: &str) -> String {
+    let mut out = format!("{role} {name}");
+    if let Some(value) = displayed_value(node, role, name) {
+        out.push(' ');
+        out.push_str(&value);
+    }
+    if role.contains("dialog") && prop_true(node, "modal") {
+        out.push_str(" modal");
+    }
+    for state in states(node) {
+        if role != "combobox" || state != "collapsed" {
+            out.push(' ');
+            out.push_str(state);
+        }
+    }
+    out.to_lowercase()
+}
+
 fn states(n: &AxNode) -> Vec<&'static str> {
     let mut out = Vec::new();
     match prop(n, "checked") {
@@ -1217,6 +1379,38 @@ impl Line {
             block: None,
             at: None,
             in_view: true,
+            landmark: None,
+            chrome: false,
         }
     }
+}
+
+#[test]
+#[ignore = "requires local real-page capture from tests/corpus/SOURCES.md"]
+fn mdn_content_budget() {
+    let c =
+        Capture::load("tests/corpus/real-mdn.capture.json.gz").unwrap_or_else(|e| panic!("{e}"));
+    let page = Page::build(&c);
+    let mut table = RefTable::default();
+    table.reconcile(&collect(&page), page.nav, 0);
+    let budget = Budget::o200k(4000);
+    let lines = fit_lines(
+        &build(&page, &mut table),
+        &header(&c, 1, budget, false),
+        budget,
+    );
+    let (mut main, mut chrome) = (0, 0);
+    for line in lines {
+        if matches!(line.kind, LineKind::Landmark | LineKind::Omission) {
+            continue;
+        }
+        let cost = budget.count(&line.render()) + 1;
+        if !line.chrome {
+            main += cost;
+        } else if !line.in_view {
+            chrome += cost;
+        }
+    }
+    eprintln!("MDN: main {main}, offscreen navigation {chrome}");
+    assert!(main >= 3224 && chrome <= 450);
 }

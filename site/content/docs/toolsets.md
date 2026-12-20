@@ -3,7 +3,7 @@ title = "Claude & OpenAI browser tools"
 description = "Run Anthropic's browser and computer toolsets and OpenAI's computer tool on pageon: declare one tool, hand pageon the model's calls, return its results."
 weight = 17
 [extra]
-seo_title = "Claude browser toolset and OpenAI computer use on pageon"
+seo_title = "Claude browser tools and OpenAI computer use"
 group = "Interfaces"
 nav = "Claude & OpenAI tools"
 +++

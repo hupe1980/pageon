@@ -16,7 +16,12 @@ fn record(
     options: LoadOptions,
     mut plan: impl FnMut(&str, usize) -> Option<String>,
 ) -> Log {
-    let rec = Recording::new(Replay::new(site));
+    let task = if url.ends_with("/login-user.html") {
+        "login-user"
+    } else {
+        ""
+    };
+    let rec = Recording::new(miniwob_vault(site, task));
     let session = Session::new(&rec);
     let mut tab = session.open(url, options).unwrap_or_else(|e| panic!("{e}"));
     tab.set_view(pageon::Budget::o200k(100_000), pageon::Mode::Full);
@@ -35,8 +40,20 @@ fn record(
 /// Re-runs every step of `log` offline, in-process or caged.
 fn replay(log: &Log, caged: bool) -> Result<usize, pageon_env::Divergence> {
     let last = log.steps.len() - 1;
-    let rec = Recording::resume(log.clone(), last, Replay::new(log.clone()), true)
-        .unwrap_or_else(|e| panic!("{e}"));
+    let mut env = pageon::Secrets::new(Replay::new(log.clone()));
+    if log
+        .steps
+        .iter()
+        .any(|step| step.action.contains("secret://fixture"))
+    {
+        let mw = miniwob_log().unwrap_or_else(|| panic!("missing login fixture"));
+        env = env.with(
+            "fixture",
+            pageon::Secret::value(miniwob_password(&mw, "login-user"))
+                .origins(["http://miniwob.test"]),
+        );
+    }
+    let rec = Recording::resume(log.clone(), last, env, true).unwrap_or_else(|e| panic!("{e}"));
     let mut n = 0;
     let mut count = |_: usize, _: &pageon_env::Step| n += 1;
     if caged {
@@ -160,7 +177,7 @@ fn recorded_sessions_replay_identically() {
                     ("click-button", 0) => Some(format!("click {}", find(obs, "button", &args[0]))),
                     ("enter-text", 0) => Some(format!("type {} {}", boxes[0].0, args[0])),
                     ("login-user", 0) => Some(format!("type {} {}", boxes[0].0, args[0])),
-                    ("login-user", 1) => Some(format!("type {} {}", boxes[1].0, args[1])),
+                    ("login-user", 1) => Some(format!("type {} secret://fixture", boxes[1].0)),
                     ("login-user", 2) | ("enter-text", 1) => {
                         let name = if task == "login-user" {
                             "Login"

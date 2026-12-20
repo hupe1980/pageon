@@ -3,7 +3,7 @@ title = "Time and determinism"
 description = "Why pageon pages run on a virtual clock, how actions settle, when real time passes, and how one seam makes every session replayable."
 weight = 24
 [extra]
-group = "Concepts"
+group = "Working with pages"
 seo_title = "Virtual time and deterministic browser sessions"
 +++
 

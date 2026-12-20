@@ -31,7 +31,7 @@ mod steps;
 use std::fmt;
 use std::time::Duration;
 
-pub use addr::{is_private_host, is_public, private_host_of};
+pub use addr::{Loopback, is_private_host, is_public, private_host_of};
 pub use identity::{DEFAULT_TAG, Identity, check_tag};
 pub use realtime::{
     EVENTSOURCE, HANDSHAKE, MAX_MESSAGE, MAX_STREAMS, Rt, StreamCall, StreamEvent, StreamKind,
@@ -86,6 +86,9 @@ pub struct Request {
     /// Whether the request may reach the private network (loopback, private, link-local, …).
     /// When false, [`Live`] refuses such hosts, both as URL literals and as DNS answers.
     pub allow_private: bool,
+    /// This request must connect directly to a loopback address only.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub loopback_only: bool,
     /// Data labels the broker attached: `secret:<name>` for each vault secret the
     /// request carries. Never sent, never recorded.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -150,6 +153,7 @@ impl Request {
             headers: Vec::new(),
             body: Vec::new(),
             allow_private: false,
+            loopback_only: false,
             labels: Vec::new(),
             cause: None,
             shown_url: None,
@@ -211,6 +215,8 @@ pub enum NetError {
     TooLarge(u64),
     /// A `file:` URL could not be read.
     Io(String),
+    /// A requested local document does not exist.
+    NoSuchFile(String),
     /// The recording has no entry for this request (or no more clock or random values).
     ReplayMiss(String),
     /// Refused before connecting: the destination is on the private network, or the egress
@@ -227,6 +233,7 @@ impl fmt::Display for NetError {
             Self::Tls(m) => write!(f, "TLS failed: {m}"),
             Self::Timeout(d) => write!(f, "timed out after {}s", d.as_secs()),
             Self::TooLarge(n) => write!(f, "response larger than {n} bytes"),
+            Self::NoSuchFile(path) => write!(f, "no such file: {path}"),
             Self::Io(m) => write!(f, "could not read the file: {m}"),
             Self::ReplayMiss(what) => write!(f, "no recorded {what}"),
             Self::Blocked(what) => write!(f, "blocked: {what}"),
@@ -267,9 +274,7 @@ pub trait Env {
     /// files have none; a host path is never read.
     fn file(&self, name: &str, origin: &str) -> Result<StagedFile, NetError> {
         let _ = origin;
-        Err(NetError::Blocked(format!(
-            "file \"{name}\" is not staged (stage it with --file {name}@ORIGIN=PATH)"
-        )))
+        Err(NetError::Blocked(format!("file \"{name}\" is not staged")))
     }
 
     /// Realtime connections (WebSocket, server-sent events). Environments without a network

@@ -55,9 +55,25 @@ pub mod window {
         if crate::dom::sandbox_blocks(cx, |s| s.modals, "allow-modals", kind) {
             return false;
         }
-        let accepted = kind == "alert" || cx.st().accept_dialogs;
+        let accepted = kind == "alert" || {
+            let state = cx.st();
+            state
+                .dialog_answer
+                .as_deref()
+                .map_or(state.accept_dialogs, |a| a != "dismiss")
+        };
+        let answer = if accepted && kind == "prompt" {
+            cx.st()
+                .dialog_answer
+                .as_ref()
+                .filter(|a| *a != "accept")
+                .cloned()
+        } else {
+            None
+        };
         cx.st().push_dialog(crate::realm::Dialog {
             kind: kind.into(),
+            answer,
             message,
             accepted,
         });
@@ -82,7 +98,12 @@ pub mod window {
         message: String,
         default: String,
     ) -> R<Option<String>> {
-        Ok(dialog(cx, "prompt", message).then_some(default))
+        Ok(
+            dialog(cx, "prompt", message).then(|| match cx.st().dialog_answer.as_deref() {
+                None | Some("accept") => default,
+                Some(answer) => answer.to_owned(),
+            }),
+        )
     }
 
     /// `window.open()`: the URL is reported to the caller as a popup; there is no script

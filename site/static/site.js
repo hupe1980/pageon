@@ -51,8 +51,16 @@
     list.forEach((t, i) => {
       t.addEventListener('click', () => select(t));
       t.addEventListener('keydown', (e) => {
-        if (e.key === 'ArrowRight') select(list[(i + 1) % list.length]);
-        if (e.key === 'ArrowLeft') select(list[(i - 1 + list.length) % list.length]);
+        const next = {
+          ArrowRight: list[(i + 1) % list.length],
+          ArrowLeft: list[(i - 1 + list.length) % list.length],
+          Home: list[0],
+          End: list[list.length - 1],
+        }[e.key];
+        if (next instanceof HTMLElement) {
+          e.preventDefault();
+          select(next);
+        }
       });
     });
   });
@@ -86,6 +94,7 @@
   const dialog = $('[data-search]');
   const input = $('[data-search-input]');
   const results = $('[data-search-results]');
+  const status = $('[data-search-status]');
   let index;
   let loading;
   const script = (src) => new Promise((ok, fail) => {
@@ -97,10 +106,15 @@
   });
   // The index and its library load once, when search is first opened.
   const load = () => {
-    loading ||= (dialog.dataset.searchSrc || '').split(' ').filter(Boolean)
+    if (loading) return loading;
+    status.textContent = "Loading documentation…";
+    loading = (dialog.dataset.searchSrc || '').split(' ').filter(Boolean)
       .reduce((p, src) => p.then(() => script(src)), Promise.resolve())
       .then(() => { index = elasticlunr.Index.load(window.searchIndex); input.dispatchEvent(new Event('input')); })
-      .catch(() => { loading = null; });
+      .catch(() => {
+        loading = null;
+        status.textContent = 'Search unavailable. Reopen to retry or browse Docs.';
+      });
     return loading;
   };
   const open = () => { dialog.showModal(); input.focus(); input.select(); load(); };
@@ -111,19 +125,42 @@
       open();
     }
   });
+  $('.search__close')?.addEventListener('click', () => dialog.close());
   dialog?.addEventListener('click', (e) => { if (e.target === dialog) dialog.close(); });
-  const escape = (s) => s.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
   input?.addEventListener('input', () => {
     const q = input.value.trim();
-    if (!index || q.length < 2) { results.innerHTML = ''; return; }
+    if (!index) return;
+    if (q.length < 2) {
+      results.replaceChildren();
+      status.textContent = 'Type at least two characters to search.';
+      return;
+    }
     const fields = { title: { boost: 3 }, description: { boost: 2 }, body: { boost: 1 } };
     const hits = index.search(q, { bool: 'AND', expand: true, fields }).slice(0, 10);
-    results.innerHTML = hits.length
-      ? hits.map((h) => {
-          const d = index.documentStore.getDoc(h.ref);
-          const text = escape((d.description || d.body || '').slice(0, 140));
-          return '<li><a href="' + h.ref + '">' + escape(d.title || h.ref) + '<small>' + text + '…</small></a></li>';
-        }).join('')
-      : '<li class="search__empty">No results for “' + escape(q) + '”.</li>';
+    status.textContent = hits.length ? '' : 'No matches. Try a shorter search.';
+    results.replaceChildren(...hits.map(({ ref }) => {
+      const doc = index.documentStore.getDoc(ref);
+      const item = document.createElement('li');
+      const link = document.createElement('a');
+      link.href = ref;
+      link.textContent = doc.title || ref;
+      const detail = document.createElement('small');
+      detail.textContent = doc.description || '';
+      link.append(detail);
+      item.append(link);
+      return item;
+    }));
+  });
+  input?.form.addEventListener('submit', (event) => {
+    event.preventDefault();
+    $('a', results)?.click();
+  });
+  dialog?.addEventListener('keydown', (event) => {
+    const links = $$('a', results);
+    if (!links.length || !['ArrowUp', 'ArrowDown'].includes(event.key)) return;
+    event.preventDefault();
+    const i = links.indexOf(document.activeElement);
+    const next = event.key === 'ArrowDown' ? i + 1 : (i < 0 ? links.length - 1 : i - 1);
+    (links[next] || input).focus();
   });
 })();

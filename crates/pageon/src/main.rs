@@ -9,11 +9,12 @@ use std::path::PathBuf;
 use std::process::ExitCode;
 use std::time::Duration;
 
-use clap::{Args, Parser, Subcommand, ValueEnum};
+use clap::{Args, CommandFactory, FromArgMatches, Parser, Subcommand, ValueEnum};
 use pageon::{
     Action, Budget, Dump, Effect, Env, Identity, LoadError, LoadOptions, Mode, Recording, Replay,
     Sandbox, SandboxOptions, Session, StorageState,
 };
+use serde_json::{Value, json};
 
 /// A browser engine for autonomous agents.
 #[derive(Parser)]
@@ -23,7 +24,6 @@ struct Cli {
     #[arg(
         short,
         long = "session",
-        global = true,
         value_name = "NAME",
         env = "PAGEON_SESSION",
         default_value = "default"
@@ -50,7 +50,7 @@ enum Command {
     ///   pageon fetch https://example.com --dump errors
     ///   pageon fetch https://example.com --no-js
     ///   pageon fetch https://example.com --dump requests
-    ///   pageon fetch http://localhost:3000 --private-network allow
+    ///   pageon fetch localhost:3000 --local
     ///   pageon fetch https://app.example --state state.json --save-state state.json
     ///   pageon fetch https://shop.example --origin https://shop.example --approve
     ///   pageon fetch https://example.com --act "click e3" --act "type e5 hello" --dump ax
@@ -62,11 +62,17 @@ enum Command {
     ///   pageon fetch https://example.com --screenshot pay.png --crop e9   (provenance on stdout)
     #[command(verbatim_doc_comment)]
     Fetch {
+        /// Allow only the target's loopback origin, including its port.
+        #[arg(long, conflicts_with_all = ["private_network", "origin", "read_origin"])]
+        local: bool,
         /// URL (http, https, file) or path to a local file.
         target: String,
         /// What to print [default: text, or nothing with --screenshot].
         #[arg(long, value_enum)]
         dump: Option<DumpArg>,
+        /// Append destination definitions to --dump markdown.
+        #[arg(long)]
+        links: bool,
         /// Viewport for `--dump boxes`, `ax` and `markdown`, e.g. `1280x720`.
         #[arg(long, value_name = "WxH", default_value = "1280x720", value_parser = parse_viewport)]
         viewport: pageon::Viewport,
@@ -98,12 +104,15 @@ enum Command {
     /// Examples:
     ///   pageon audit https://example.com
     ///   pageon audit https://example.com --json > audit.json
-    ///   pageon audit http://localhost:3000 --private-network allow --fail-under 80   (CI)
+    ///   pageon audit localhost:3000 --local --fail-under 80   (CI)
     ///
     /// Also reads the site's /robots.txt and /llms.txt and asks for the page as Markdown,
     /// under the same options.
     #[command(verbatim_doc_comment)]
     Audit {
+        /// Allow only the target's loopback origin, including its port.
+        #[arg(long, conflicts_with_all = ["private_network", "origin", "read_origin"])]
+        local: bool,
         /// URL (http, https, file) or path to a local file.
         target: String,
         /// Print the report as JSON.
@@ -122,13 +131,16 @@ enum Command {
     ///   pageon bench ep.json --runs 10            (a recording made with --record)
     ///   pageon bench https://example.com --json > before.json
     ///   pageon bench https://example.com --against before.json
-    ///   pageon bench http://localhost:3000 -- --private-network allow
+    ///   pageon bench localhost:3000 --local
     ///
     /// A URL is recorded once (cached under ~/.cache/pageon/bench) and every run replays it
     /// offline: the network is not measured and runs are reproducible. First view and CPU are
     /// separate `pageon fetch` processes, caged; warm opens reuse one in-process session.
     #[command(verbatim_doc_comment)]
     Bench {
+        /// Allow only the target's loopback origin, including its port.
+        #[arg(long, conflicts_with = "options")]
+        local: bool,
         /// Pages: URLs, or recordings made with --record.
         #[arg(required = true)]
         pages: Vec<String>,
@@ -141,8 +153,8 @@ enum Command {
         /// Print the results as JSON.
         #[arg(long)]
         json: bool,
-        /// An earlier `--json` result: show the change per column.
-        #[arg(long, value_name = "FILE")]
+        /// Compare matching offline replays with an earlier JSON report.
+        #[arg(long, value_name = "FILE", conflicts_with = "json")]
         against: Option<PathBuf>,
         /// Session options for every run, after `--` (as for `pageon fetch`).
         #[arg(last = true, value_name = "OPTIONS")]
@@ -237,7 +249,7 @@ enum Command {
         session: SessionArgs,
     },
     /// Serve a sandboxed browser over the Chrome DevTools Protocol and WebDriver BiDi, for
-    /// Puppeteer, Playwright and BiDi clients.
+    /// Puppeteer, Playwright and BiDi clients. Tested with puppeteer-core 26.3.0 and playwright-core 1.66.1.
     ///
     /// Connect with:
     ///   puppeteer.connect({ browserURL: 'http://127.0.0.1:9222' })
@@ -438,6 +450,9 @@ struct PaintArgs {
 /// What every page session needs: network, sandbox, policy, secrets, state, recordings.
 #[derive(Args)]
 struct SessionArgs {
+    /// Default answer to confirm and prompt during this session.
+    #[arg(long, default_value="dismiss",value_parser=["accept","dismiss"])]
+    dialogs: String,
     /// Record everything the session used to this file.
     #[arg(long, value_name = "FILE", conflicts_with = "replay")]
     record: Option<PathBuf>,
@@ -570,6 +585,8 @@ enum RobotsArg {
 enum PrivateNetwork {
     /// Refuse loopback, private and link-local destinations.
     Deny,
+    /// Allow only localhost and literal loopback addresses in addition to public sites.
+    Loopback,
     /// Allow them (local development).
     Allow,
 }
@@ -590,6 +607,8 @@ enum DumpArg {
     Markdown,
     /// Script errors of the page and its frames, one per line.
     Errors,
+    /// Recent console messages and script errors from a live tab.
+    Console,
     /// Every request of the load (frames, scripts, fetch, XHR), with blocked ones and why.
     Requests,
 }
@@ -612,8 +631,19 @@ fn parse_viewport(s: &str) -> Result<pageon::Viewport, String> {
     }
 }
 
+fn diagnostic(text: &str) -> String {
+    terminal_safe(&pageon_env::redact_params(text)).into_owned()
+}
+
+fn load_guidance(e: &LoadError) -> String {
+    e.guidance_for(pageon::Surface::Cli)
+}
+
 fn fail(e: &LoadError) -> ExitCode {
-    eprintln!("error: {e}\n  {}", e.guidance());
+    eprintln!(
+        "{}",
+        diagnostic(&format!("error: {e}\n  {}", load_guidance(e)))
+    );
     ExitCode::from(e.exit_code())
 }
 
@@ -625,6 +655,7 @@ fn dump_kind(d: DumpArg) -> Dump {
         DumpArg::Boxes => Dump::Boxes,
         DumpArg::Ax => Dump::Ax,
         DumpArg::Markdown => Dump::Markdown,
+        DumpArg::Console => Dump::Console,
         DumpArg::Errors => Dump::Errors,
         DumpArg::Requests => Dump::Requests,
     }
@@ -734,8 +765,27 @@ fn prepare(s: &SessionArgs) -> Result<Prepared, ExitCode> {
     };
     Ok(Prepared {
         options: LoadOptions {
+            dialogs: if s.dialogs == "accept" {
+                pageon::DialogPolicy::Accept
+            } else {
+                pageon::DialogPolicy::Dismiss
+            },
             scripts: !s.no_js,
             allow_private_network: s.private_network == PrivateNetwork::Allow,
+            loopback: if s.private_network == PrivateNetwork::Loopback {
+                // Mirror a single local origin at the broker boundary as well.
+                match (s.origin.as_slice(), s.read_origin.as_slice()) {
+                    ([origin], [])
+                        if let Ok(url) = url::Url::parse(origin)
+                            && pageon::Loopback::Any.allows(&url) =>
+                    {
+                        pageon::Loopback::Origin(url.origin().ascii_serialization())
+                    }
+                    _ => pageon::Loopback::Any,
+                }
+            } else {
+                pageon::Loopback::None
+            },
             robots: s.robots == RobotsArg::Respect,
             ..LoadOptions::default()
         },
@@ -856,14 +906,23 @@ fn terminal_safe(s: &str) -> std::borrow::Cow<'_, str> {
         .into()
 }
 
-fn acted(r: Result<pageon::Outcome, pageon::ActionError>) -> Result<pageon::Outcome, ExitCode> {
+fn acted(
+    r: Result<pageon::Outcome, pageon::ActionError>,
+    output: &mut Output,
+) -> Result<pageon::Outcome, ExitCode> {
     match r {
         Ok(o) => {
-            eprintln!("{o}");
+            eprintln!("{}", diagnostic(&o.to_string()));
             Ok(o)
         }
         Err(e) => {
-            eprintln!("error: {e}\n  {}", e.guidance());
+            let guidance = if matches!(e, pageon::ActionError::PasswordRequiresSecret) {
+                "use --act 'type REF secret://NAME' with --secret NAME@ORIGIN".into()
+            } else {
+                e.guidance_for(pageon::Surface::Cli)
+            };
+            output.error(e.kind(), &e.to_string(), &guidance);
+            eprintln!("{}", diagnostic(&format!("error: {e}\n  {guidance}")));
             Err(ExitCode::from(3))
         }
     }
@@ -871,21 +930,30 @@ fn acted(r: Result<pageon::Outcome, pageon::ActionError>) -> Result<pageon::Outc
 
 /// Checks `fetch`'s expectations, one line each on stderr; exit 8 when one fails.
 fn expected(
-    written: &[String],
+    output: &mut Output,
+    checks: &[(pageon::verify::Expect, String)],
     outcome: Option<&pageon::Outcome>,
     facts: &mut dyn pageon::verify::Facts,
 ) -> Result<(), ExitCode> {
-    let expects = pageon::verify::parse_all(written).map_err(|e| {
-        eprintln!("error: {e}");
-        ExitCode::from(2)
-    })?;
     let mut failed = false;
-    for (e, w) in expects.iter().zip(written) {
+    let mut evidence = Vec::new();
+    for (e, w) in checks {
         let c = pageon::verify::check(e, w, outcome, facts);
         failed |= !c.ok;
-        eprintln!("{}", terminal_safe(&c.to_string()));
+        eprintln!("{}", diagnostic(&c.to_string()));
+        if output.json {
+            evidence.push(c);
+        }
+    }
+    if !evidence.is_empty() {
+        output.body["expectations"] = json!(evidence);
     }
     if failed {
+        output.error(
+            "expectation",
+            "An expectation failed",
+            "Inspect the evidence before retrying",
+        );
         Err(ExitCode::from(8))
     } else {
         Ok(())
@@ -960,16 +1028,25 @@ fn broken(e: pageon::SandboxError) -> ExitCode {
     ExitCode::from(3)
 }
 
+fn fetch_guidance(r: &pageon::Refusal) -> String {
+    if r.kind == pageon::RefusalKind::Challenge {
+        "Stop and ask a person. Fetch retains no tab for takeover".into()
+    } else {
+        r.guidance()
+    }
+}
+
 /// What a fetch prints: the dump, the page's HTTP status and the site's refusal.
 type Printed = (String, u16, Option<pageon::Refusal>);
 
 struct Fetch<'a> {
+    links: bool,
     target: &'a str,
     dump: Option<DumpArg>,
     paint: &'a PaintArgs,
     viewport: pageon::Viewport,
     actions: Vec<Action>,
-    expect: Vec<String>,
+    expect: Vec<(pageon::verify::Expect, String)>,
     budget: Budget,
     session: &'a SessionArgs,
     prepared: &'a Prepared,
@@ -977,7 +1054,7 @@ struct Fetch<'a> {
 
 /// Loads the page (caged by default), runs the actions (outcome lines to stderr), and
 /// returns the dump.
-fn fetch(env: &dyn Env, f: Fetch<'_>) -> Result<Printed, ExitCode> {
+fn fetch(env: &dyn Env, f: Fetch<'_>, output: &mut Output) -> Result<Printed, ExitCode> {
     let format = match &f.paint.screenshot {
         Some(p) => Some(
             pageon::Format::from_path(&p.to_string_lossy()).ok_or_else(|| {
@@ -995,7 +1072,11 @@ fn fetch(env: &dyn Env, f: Fetch<'_>) -> Result<Printed, ExitCode> {
         (None, None) => Some(DumpArg::Text),
         (None, Some(_)) => None,
     };
-    let kind = dump_kind(dump.unwrap_or(DumpArg::Text));
+    let kind = if f.links {
+        Dump::MarkdownLinks
+    } else {
+        dump_kind(dump.unwrap_or(DumpArg::Text))
+    };
     let acted_ax = matches!(kind, Dump::Ax) && !f.actions.is_empty();
     let options = f.prepared.options.clone();
     if !f.session.no_sandbox {
@@ -1007,17 +1088,20 @@ fn fetch(env: &dyn Env, f: Fetch<'_>) -> Result<Printed, ExitCode> {
             sb.set_storage_state(s).map_err(broken)?;
         }
         let (text, status, refusal) = {
-            let mut tab = sb.open(f.target, options).map_err(|e| fail(&e))?;
+            let mut tab = sb.open(f.target, options).map_err(|e| {
+                output.error("navigation", &e.to_string(), &load_guidance(&e));
+                fail(&e)
+            })?;
             if !f.actions.is_empty() {
                 tab.observe().map_err(broken)?;
             }
             let mut last = None;
             for a in f.actions {
-                last = Some(acted(tab.act(a))?);
+                last = Some(acted(tab.act(a), output)?);
             }
-            expected(&f.expect, last.as_ref(), &mut RemoteFacts(&mut tab))?;
+            expected(output, &f.expect, last.as_ref(), &mut RemoteFacts(&mut tab))?;
             let (line, code, refusal) = tab.status().map_err(broken)?;
-            eprintln!("{}", terminal_safe(&line));
+            eprintln!("{}", terminal_safe(&pageon_env::redact_params(&line)));
             let mut text = match dump {
                 None => String::new(),
                 Some(_) if acted_ax => tab.observe().map_err(broken)?,
@@ -1044,17 +1128,23 @@ fn fetch(env: &dyn Env, f: Fetch<'_>) -> Result<Printed, ExitCode> {
     if let Some(s) = &f.prepared.state {
         session.set_storage_state(s);
     }
-    let mut tab = session.open(f.target, options).map_err(|e| fail(&e))?;
+    let mut tab = session.open(f.target, options).map_err(|e| {
+        output.error("navigation", &e.to_string(), &load_guidance(&e));
+        fail(&e)
+    })?;
     tab.set_view(f.budget, Mode::Full);
     if !f.actions.is_empty() {
         tab.observe();
     }
     let mut last = None;
     for a in f.actions {
-        last = Some(acted(tab.act(a))?);
+        last = Some(acted(tab.act(a), output)?);
     }
-    expected(&f.expect, last.as_ref(), &mut LocalFacts(&mut tab))?;
-    eprintln!("{}", terminal_safe(&tab.status_line()));
+    expected(output, &f.expect, last.as_ref(), &mut LocalFacts(&mut tab))?;
+    eprintln!(
+        "{}",
+        terminal_safe(&pageon_env::redact_params(&tab.status_line()))
+    );
     let mut text = match dump {
         None => String::new(),
         Some(_) if acted_ax => tab.observe(),
@@ -1744,13 +1834,254 @@ fn pages_in_utc() {
     unsafe { std::env::set_var("TZ", "UTC") };
 }
 
+// Keep presentation local to the client. A command may produce several lines of
+// text, but a JSON caller always receives exactly one document after parsing.
+#[derive(Default)]
+struct Output {
+    json: bool,
+    body: Value,
+}
+
+// Redact values before serialization. Editing encoded JSON could corrupt escapes
+// or remove delimiters. Structured evidence can contain caller-supplied URLs.
+fn redact_fields(value: &mut Value) {
+    match value {
+        Value::String(s) => {
+            if let std::borrow::Cow::Owned(redacted) = pageon_env::redact_params(s) {
+                *s = redacted;
+            }
+        }
+        Value::Array(a) => a.iter_mut().for_each(redact_fields),
+        Value::Object(o) => o.values_mut().for_each(redact_fields),
+        _ => {}
+    }
+}
+
+impl Output {
+    fn error(&mut self, kind: &str, message: &str, guidance: &str) {
+        if self.json {
+            self.body["error"] = json!({"kind": kind, "message": message, "guidance": guidance});
+        }
+    }
+
+    fn line(&mut self, line: &str) {
+        if self.json {
+            let text = self.body["text"].take();
+            let mut s = match text {
+                Value::String(mut s) => {
+                    s.push('\n');
+                    s
+                }
+                _ => String::new(),
+            };
+            s.push_str(line);
+            self.body["text"] = Value::String(s);
+        } else {
+            println!("{line}");
+        }
+    }
+
+    fn finish(mut self, code: ExitCode) -> ExitCode {
+        if self.json {
+            let ok = code == ExitCode::SUCCESS;
+            if !ok && self.body["error"].is_null() {
+                if code == ExitCode::from(2) {
+                    self.error(
+                        "usage",
+                        "Invalid options or session configuration",
+                        "Check stderr and the command's --help",
+                    );
+                } else {
+                    self.error(
+                        "command",
+                        "Command failed",
+                        "Check the diagnostic on stderr",
+                    );
+                }
+            }
+            self.body["ok"] = json!(ok);
+            if ok && self.body["text"].is_null() {
+                self.body["text"] = json!("");
+            }
+            redact_fields(&mut self.body);
+            let mut stdout = std::io::stdout().lock();
+            if serde_json::to_writer(&mut stdout, &self.body).is_err() || writeln!(stdout).is_err()
+            {
+                return ExitCode::from(3);
+            }
+        }
+        code
+    }
+}
+
+fn session_command(name: &str) -> bool {
+    cli::SessionCommand::has_subcommand(name) && !matches!(name, "skill" | "session")
+}
+
+/// Derive the index from the same descriptions as each command's help.
+fn grouped_help(command: &clap::Command) -> String {
+    use std::fmt::Write as _;
+    let mut groups = [const { String::new() }; 5];
+    for cmd in command.get_subcommands().filter(|cmd| !cmd.is_hide_set()) {
+        let group = match cmd.get_name() {
+            "fetch" | "audit" | "bench" => 1,
+            "mcp" | "cdp" => 2,
+            "replay" | "workflow" => 3,
+            "identity" | "skill" => 4,
+            _ => 0,
+        };
+        let about = cmd.get_about().map(ToString::to_string).unwrap_or_default();
+        let about = about
+            .split("\n\n")
+            .next()
+            .unwrap_or_default()
+            .replace('\n', " ");
+        let _ = write!(groups[group], "\n  {:<11} {about}", cmd.get_name());
+        for alias in cmd.get_visible_aliases() {
+            let _ = write!(groups[group], " (alias: {alias})");
+        }
+    }
+    let mut help = String::from("{about}\n\n{usage-heading} {usage}");
+    for (heading, lines) in ["Session", "One-shot", "Servers", "Recordings", "Setup"]
+        .into_iter()
+        .zip(groups)
+    {
+        if !lines.is_empty() {
+            let _ = write!(help, "\n\n{heading}:{lines}");
+        }
+    }
+    help.push_str("\n  help        Show help for a command\n\nOptions:\n{options}");
+    help
+}
+
+fn command_line() -> clap::Command {
+    Cli::command().mut_subcommands(|mut cmd| {
+        let session = session_command(cmd.get_name());
+        if session {
+            cmd = cmd.arg(
+                clap::Arg::new("local_session")
+                    .short('s')
+                    .long("session")
+                    .value_name("NAME")
+                    .help("Use this named session"),
+            );
+        }
+        if session || cmd.get_name() == "fetch" {
+            cmd = cmd.arg(
+                clap::Arg::new("json_reply")
+                    .long("json")
+                    .action(clap::ArgAction::SetTrue)
+                    .help("Print one JSON result on stdout, including on failure"),
+            );
+        }
+        cmd
+    })
+}
+
 fn main() -> ExitCode {
     pages_in_utc();
-    let cli = Cli::parse();
-    let (target, dump, viewport, acts, approve, expect, prefer_markdown, paint, session) =
+    let mut command = command_line();
+    let args: Vec<_> = std::env::args_os().collect();
+    if args.len() == 1
+        || args
+            .iter()
+            .any(|a| a == "help" || a == "--help" || a == "-h")
+    {
+        let template = grouped_help(&command);
+        command = command.help_template(template);
+    }
+    let mut matches = command
+        .try_get_matches_from_mut(args)
+        .unwrap_or_else(|e| e.exit());
+    let global_session =
+        matches.value_source("session_name") == Some(clap::parser::ValueSource::CommandLine);
+    let local_session = matches.subcommand().and_then(|(_, sub)| {
+        sub.try_get_one::<String>("local_session")
+            .ok()
+            .flatten()
+            .cloned()
+    });
+    if global_session
+        && (local_session.is_some() || !matches.subcommand_name().is_some_and(session_command))
+    {
+        command
+            .error(
+                clap::error::ErrorKind::ArgumentConflict,
+                "use --session once with a session command",
+            )
+            .exit();
+    }
+    let json = matches.subcommand().is_some_and(|(_, sub)| {
+        sub.try_get_one::<bool>("json_reply").ok().flatten() == Some(&true)
+    });
+    let startup = matches
+        .subcommand_matches("open")
+        .map(cli::startup_options)
+        .unwrap_or_default();
+    let mut cli = Cli::from_arg_matches_mut(&mut matches).unwrap_or_else(|e| e.exit());
+    if let Some(name) = local_session {
+        cli.session_name = name;
+    }
+    let mut output = Output {
+        json,
+        ..Output::default()
+    };
+    let code = run(cli, &mut output, startup);
+    output.finish(code)
+}
+
+/// Bind the explicit local shortcut to one parsed HTTP origin before starting a session.
+fn local_origin(target: &str, output: &mut Output) -> Result<String, ExitCode> {
+    if let Ok(url) = url::Url::parse(target)
+        && matches!(url.scheme(), "http" | "https")
+        && url.username().is_empty()
+        && url.password().is_none()
+        && pageon::Loopback::Any.allows(&url)
+    {
+        return Ok(url.origin().ascii_serialization());
+    }
+    let message = "--local requires a loopback HTTP or HTTPS URL without credentials";
+    let guidance = "use localhost:PORT, 127.0.0.1:PORT or [::1]:PORT";
+    output.error("local_origin", message, guidance);
+    eprintln!("error: {message}\n  {guidance}");
+    Err(ExitCode::from(2))
+}
+
+fn local_options(origin: &str) -> [String; 2] {
+    [
+        "--private-network=loopback".into(),
+        format!("--origin={origin}"),
+    ]
+}
+
+fn run(mut cli: Cli, output: &mut Output, startup: Vec<std::ffi::OsString>) -> ExitCode {
+    if let Command::Audit {
+        target,
+        local,
+        session,
+        ..
+    }
+    | Command::Fetch {
+        target,
+        local,
+        session,
+        ..
+    } = &mut cli.command
+    {
+        *target = pageon::resolve_target(target);
+        if *local {
+            let origin = match local_origin(target, output) {
+                Ok(origin) => origin,
+                Err(code) => return code,
+            };
+            session.private_network = PrivateNetwork::Loopback;
+            session.origin.push(origin);
+        }
+    }
+    let (target, dump, links, viewport, acts, approve, expect, prefer_markdown, paint, session) =
         match cli.command {
             #[cfg(unix)]
-            Command::Session(c) => return cli::run(&cli.session_name, c),
+            Command::Session(c) => return cli::run(&cli.session_name, c, output, startup),
             Command::Content { probe } => return content(probe),
             Command::Identity { command } => return identity(command),
             Command::Workflow { command } => return workflow(command),
@@ -1796,12 +2127,14 @@ fn main() -> ExitCode {
                 session,
             } => return cdp(port, allow_origin, discovery, &session),
             Command::Audit {
+                local: _,
                 target,
                 json,
                 fail_under,
                 session,
             } => return audit(&target, json, fail_under, &session),
             Command::Bench {
+                local,
                 pages,
                 runs,
                 refresh,
@@ -1809,7 +2142,18 @@ fn main() -> ExitCode {
                 against,
                 options,
             } => {
+                let mut local_pages = Vec::new();
+                if local {
+                    for page in &pages {
+                        let target = pageon::resolve_target(page);
+                        match local_origin(&target, output) {
+                            Ok(origin) => local_pages.push((target, local_options(&origin))),
+                            Err(code) => return code,
+                        }
+                    }
+                }
                 return bench::run(&bench::Ask {
+                    local_pages: &local_pages,
                     pages: &pages,
                     runs,
                     refresh,
@@ -1819,8 +2163,10 @@ fn main() -> ExitCode {
                 });
             }
             Command::Fetch {
+                local: _,
                 target,
                 dump,
+                links,
                 viewport,
                 acts,
                 approve,
@@ -1831,6 +2177,7 @@ fn main() -> ExitCode {
             } => (
                 target,
                 dump,
+                links,
                 viewport,
                 acts,
                 approve,
@@ -1840,12 +2187,30 @@ fn main() -> ExitCode {
                 session,
             ),
         };
+    if links && !matches!(dump, Some(DumpArg::Markdown)) {
+        output.error(
+            "usage",
+            "--links requires --dump markdown",
+            "Use --dump markdown --links",
+        );
+        eprintln!("error: --links requires --dump markdown");
+        return ExitCode::from(2);
+    }
+    let expect = match pageon::verify::parse_all(&expect) {
+        Ok(checks) => checks.into_iter().zip(expect).collect(),
+        Err(e) => {
+            output.error("usage", &e, "Check --expect syntax");
+            eprintln!("error: {}", diagnostic(&e));
+            return ExitCode::from(2);
+        }
+    };
     let mut actions = Vec::new();
     for a in &acts {
         match a.parse::<Action>() {
             Ok(x) => actions.push(x),
             Err(e) => {
-                eprintln!("error: {e}");
+                output.error("usage", &e, "Check --act syntax");
+                eprintln!("error: {}", diagnostic(&e));
                 return ExitCode::from(2);
             }
         }
@@ -1861,6 +2226,7 @@ fn main() -> ExitCode {
             Fetch {
                 target: &target,
                 dump,
+                links,
                 paint: &paint,
                 viewport,
                 actions,
@@ -1869,20 +2235,39 @@ fn main() -> ExitCode {
                 session: &session,
                 prepared: &prepared,
             },
+            output,
         )
     });
     let (text, status, refusal) = match result {
         Ok(d) => d,
         Err(code) => return code,
     };
-    let text = terminal_safe(&text);
+    let text = terminal_safe(&pageon_env::redact_params(&text)).into_owned();
+    if output.json {
+        output.body["text"] = Value::String(text);
+        output.body["http_status"] = json!(status);
+        if let Some(r) = refusal {
+            output.body["refusal"] = json!(r);
+            output.error("refusal", &r.to_string(), &fetch_guidance(&r));
+            return ExitCode::from(6);
+        }
+        if status >= 400 {
+            output.error(
+                "http",
+                &format!("The server answered {status}"),
+                "Inspect the returned error page",
+            );
+            return ExitCode::from(4);
+        }
+        return ExitCode::SUCCESS;
+    }
     let mut out = std::io::stdout().lock();
     let _ = out.write_all(text.as_bytes());
     if !text.is_empty() && !text.ends_with('\n') {
         let _ = out.write_all(b"\n");
     }
     if let Some(r) = refusal {
-        eprintln!("refused: {r}\n  {}", r.guidance());
+        eprintln!("refused: {r}\n  {}", fetch_guidance(&r));
         return ExitCode::from(6);
     }
     if status >= 400 {
@@ -1892,4 +2277,32 @@ fn main() -> ExitCode {
         return ExitCode::from(4);
     }
     ExitCode::SUCCESS
+}
+
+#[cfg(test)]
+mod command_tests {
+    use super::*;
+
+    #[test]
+    fn help_covers_each_public_command_and_flag() {
+        let cmd = command_line();
+        let help = grouped_help(&cmd);
+        for sub in cmd.get_subcommands().filter(|c| !c.is_hide_set()) {
+            let name = sub.get_name();
+            assert!(sub.get_about().is_some(), "{name}");
+            assert_eq!(
+                help.lines()
+                    .filter(|l| l.split_whitespace().next() == Some(name))
+                    .count(),
+                1,
+                "{name}"
+            );
+            for arg in sub
+                .get_arguments()
+                .filter(|a| !a.is_hide_set() && a.get_long().is_some())
+            {
+                assert!(arg.get_help().is_some(), "{name} {}", arg.get_id());
+            }
+        }
+    }
 }

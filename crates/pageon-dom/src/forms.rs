@@ -781,12 +781,18 @@ pub fn message(dom: &Dom, id: NodeId, v: &Validity) -> String {
     let len = value(dom, id).encode_utf16().count();
     if v.too_long {
         let max = non_negative(dom, id, "maxlength").unwrap_or(0);
+        if t == "password" {
+            return format!("Please shorten this text to {max} characters or less.");
+        }
         return format!(
             "Please shorten this text to {max} characters or less (you are currently using {len} characters)."
         );
     }
     if v.too_short {
         let min = non_negative(dom, id, "minlength").unwrap_or(0);
+        if t == "password" {
+            return format!("Please lengthen this text to {min} characters or more.");
+        }
         return format!(
             "Please lengthen this text to {min} characters or more (you are currently using {len} characters)."
         );

@@ -1,17 +1,11 @@
-"""Visual parity of pageon's paint with Chromium.
-
-Each static corpus page is screenshotted by Chromium (Playwright's build, 1280×720, scale 1) and
-by ``pageon fetch --screenshot``; the two are compared with SSIM on luma (7×7 uniform windows,
-the standard constants). Chromium is given pageon's bundled Liberation fonts for the families
-pages and form controls use, so the figure measures rendering, not font choice. Results go to
-``specs/archive/012-paint/results.md``.
-"""
+"""Compare pageon and Chromium screenshots using luminance SSIM."""
 
 from __future__ import annotations
 
 import io
 import os
 import subprocess
+import sys
 import tempfile
 from pathlib import Path
 
@@ -22,9 +16,6 @@ from .corpus import BENCH
 ROOT = BENCH.parent
 FONTS = ROOT / "crates" / "pageon-layout" / "fonts"
 PAGES = BENCH / "fixtures" / "pages"
-OUT = ROOT / "specs" / "archive" / "012-paint" / "results.md"
-# Pages whose content lives in cross-origin frames served from *.localhost: as files, the
-# frames do not load in either engine, so they are compared without their frames.
 TARGET = 0.90
 
 
@@ -89,7 +80,7 @@ def _pageon(binary: str, page: Path) -> bytes:
         return out.read_bytes()
 
 
-def main(_args) -> int:
+def _measure() -> tuple[str, list[tuple[str, float]]]:
     from playwright.sync_api import sync_playwright
 
     binary = os.environ.get("PAGEON_BIN") or str(ROOT / "target" / "release" / "pageon")
@@ -107,28 +98,40 @@ def main(_args) -> int:
             page.close()
             score = ssim(_luma(chromium), _luma(_pageon(binary, page_file)))
             rows.append((page_file.stem, score))
-            print(f"{page_file.stem:20} SSIM {score:.3f}")
+            print(f"{page_file.stem:20} SSIM {score:.3f}", file=sys.stderr)
         version = browser.version
         browser.close()
+    return version, rows
+
+
+def main(args) -> int:
+    version, rows = _measure()
+    if not rows:
+        print(f"No HTML fixtures in {PAGES}", file=sys.stderr)
+        return 2
     mean = sum(s for _, s in rows) / len(rows)
     lines = [
         "# Visual parity with Chromium",
         "",
-        f"Mean SSIM **{mean:.3f}** over {len(rows)} corpus pages (target ≥ {TARGET:.2f}; "
-        f"{'met' if mean >= TARGET else 'not met'}).",
+        f"Mean SSIM **{mean:.3f}** over {len(rows)} pages. Target ≥ {TARGET:.2f} "
+        f"({'met' if mean >= TARGET else 'missed'}).",
         "",
-        f"Method: `pageon-bench paint-parity`. Chromium {version} (Playwright) and `pageon fetch "
-        "--screenshot`, 1280×720 at scale 1, the page files loaded directly (cross-origin frames "
-        "served from `*.localhost` do not load in either). Chromium gets pageon's bundled "
-        "Liberation fonts for the default family, the web families and form controls, so the "
-        "figure measures rendering rather than font choice. SSIM on luma, 7×7 uniform windows, "
-        "standard constants.",
+        f"Chromium {version} and pageon rendered local files at 1280×720, scale 1, with bundled "
+        "Liberation fonts. Cross-origin frames were unavailable. Scores use luminance SSIM "
+        "with 7×7 uniform windows.",
         "",
         "| Page | SSIM |",
         "| --- | --- |",
         *[f"| {n} | {s:.3f}{'' if s >= TARGET else ' ⚠'} |" for n, s in rows],
         "",
     ]
-    OUT.write_text("\n".join(lines))
-    print(f"mean SSIM {mean:.3f} → {OUT}")
+    report = "\n".join(lines)
+    if args.out is None:
+        sys.stdout.write(report)
+    else:
+        try:
+            args.out.write_text(report, encoding="utf-8")
+        except OSError as error:
+            print(f"Cannot write report: {error}", file=sys.stderr)
+            return 2
     return 0

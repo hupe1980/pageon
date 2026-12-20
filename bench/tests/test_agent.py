@@ -30,14 +30,12 @@ def test_browsergym_strings_escape():
     assert to_browsergym(a, "7").startswith('fill("7", ')
 
 
-def test_tolerant_and_multi_action():
-    from pageon_bench.agent import parse_all
-
-    acts = parse_all('Let me fill it.\nfill ID "40" "Kasie"\npress ID "5" Enter')
-    assert [(a.verb, a.ident, a.arg) for a in acts] == [("fill", "40", "Kasie"), ("press", "5", "Enter")]
-    assert parse_all('click e1 "No"')[0].ident == "e1"
-    assert parse_all("click ID e6")[0].ident == "e6"
-    assert parse_all("click [ref=e6]\ndone")[1].verb == "done"
+def test_tolerant_single_action():
+    first = parse('Let me fill it.\nfill ID "40" "Kasie"\npress ID "5" Enter')
+    assert (first.verb, first.ident, first.arg) == ("fill", "40", "Kasie")
+    assert parse('click e1 "No"').ident == "e1"
+    assert parse("click ID e6").ident == "e6"
+    assert parse("click [ref=e6]\ndone").verb == "click"
 
 
 def test_coordinate_fallback_actions():

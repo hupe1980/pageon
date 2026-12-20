@@ -353,7 +353,8 @@ fn refusals_are_typed_everywhere() {
         if path == "/signed" {
             assert!(
                 obs.contains("signature required (HTTP 403, tag \"agent-browser-auth\")")
-                    && obs.contains("--signature-tag agent-browser-auth"),
+                    && obs.contains("ask the operator")
+                    && !obs.contains("--signature-tag agent-browser-auth"),
                 "{obs}"
             );
         }
@@ -465,7 +466,7 @@ fn robots_txt_is_honoured_for_the_pages_an_agent_opens() {
         "robots.txt disallows /private/x (rule \"Disallow: /private\")"
     );
     assert!(
-        err.guidance().contains("--robots ignore"),
+        err.guidance().contains("LoadOptions::robots"),
         "{}",
         err.guidance()
     );
@@ -612,4 +613,49 @@ fn signing_is_cheap() {
     let per = start.elapsed().as_secs_f64() * 1000.0 / n as f64;
     println!("signing: {per:.4} ms per request");
     assert!(per <= 0.2, "{per} ms");
+}
+
+#[test]
+fn robots_transport_failure_stops_before_document_and_allows_retry() {
+    struct Offline(std::cell::Cell<u32>);
+    impl Env for Offline {
+        fn fetch(&self, req: &Request) -> Result<Response, NetError> {
+            assert_eq!(req.url, "https://site.test/robots.txt");
+            self.0.set(self.0.get() + 1);
+            match self.0.get() {
+                1 => Err(NetError::Network("connection refused".into())),
+                _ => Err(NetError::Timeout(std::time::Duration::from_secs(3))),
+            }
+        }
+        fn now_ms(&self) -> Result<u64, NetError> {
+            Ok(0)
+        }
+        fn random_u64(&self) -> Result<u64, NetError> {
+            Ok(1)
+        }
+    }
+    let offline = Offline(std::cell::Cell::new(0));
+    let session = Session::new(&offline);
+    let open = || {
+        session
+            .open("https://site.test/private", LoadOptions::default())
+            .err()
+    };
+    let first = open();
+    assert!(matches!(first, Some(LoadError::Network(_))), "{first:?}");
+    assert_eq!(open(), Some(LoadError::Timeout(3)));
+    assert_eq!(offline.0.get(), 2);
+
+    let cap = Capture::new(log(vec![page(
+        "https://site.test/robots.txt",
+        503,
+        &[],
+        "",
+    )]));
+    let session = Session::new(&cap);
+    assert!(matches!(
+        session.open("https://site.test/private", LoadOptions::default()),
+        Err(LoadError::Blocked { .. })
+    ));
+    assert_eq!(cap.urls(), ["GET https://site.test/robots.txt"]);
 }

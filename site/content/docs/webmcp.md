@@ -4,7 +4,7 @@ description = "Tools pages declare with WebMCP's document.modelContext are liste
 weight = 23
 [extra]
 seo_title = "WebMCP page tools for agents"
-group = "Concepts"
+group = "Working with pages"
 nav = "WebMCP"
 +++
 

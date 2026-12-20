@@ -25,6 +25,5 @@ def test_paired_diff_uses_shared_tasks():
     assert d == 0.5 and lo <= d <= hi
 
 
-def test_extra_runs_needed():
-    assert stats.extra_runs_needed(0.05, -0.05, 0.15, 3) > 0
-    assert stats.extra_runs_needed(0.2, 0.1, 0.3, 3) is None
+def test_missing_token_evidence_cannot_break_a_tie():
+    assert stats.verdict(-0.01, 0.02, None) == "INCONCLUSIVE"

@@ -6,6 +6,45 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.7.0] - 2026-12-20
+
+### Breaking changes
+
+- AX format 2 summarizes omitted controls by region and drops empty landmarks. The page version still counts observations.
+- Markdown v2 uses live refs such as `[Guide][e7]`. Request destinations with `--links`. Rust callers use `Read::Markdown { budget, links }`.
+- Whole-page `find` reports complete and partial match counts separately. Numbers match exactly, including single digits.
+- Password fields require an origin-bound `secret://NAME` handle for nonempty input. Literal typing and paste fail.
+- `open` exits 4 on HTTP errors and 6 on site refusals. Loaded error pages remain available.
+- `--session` applies to session commands. Conflicting startup options fail on populated sessions.
+- Python validates `private_network` before launch. Use `False`, `"loopback"` or `True`.
+
+### Added
+
+- Pin one trusted loopback origin with `--local` on `open`, `fetch`, `audit` and `bench`.
+- Search one heading with `find --under`, MCP `browser_find` or Python `Tab.find`.
+- Request JSON from session commands and `fetch`, answer dialogs per action and inspect logs with `view console`.
+- Platform wheels bundle the browser. Python checks its version and returns a full first observation.
+- BrowserGym benchmarks accept optional point, drag and chart targets.
+
+### Changed
+
+- AX kept 29/29 main headings on the MDN button replay at 4,000 tokens, up from 5. The MDN form and Python fixtures retained 15/15 and 12/12 required headings.
+- Full Markdown used a median 55.6% fewer o200k tokens on five paired replays without definitions. The complete GitHub view fit in 2,505 tokens.
+- Screenshot labels covered 0 of 109 recorded controls, down from 77. PNGs taller than 4,096 pixels favor encoding speed and may be larger.
+- CLI, MCP and Python resolve bare hosts and local paths before sandboxing. Recovery hints use the caller’s interface.
+- Reduced MCP discovery output, prepared tokenizer ranks at build time and upgraded procage to 0.10 and V8 to 15.8. CI and release builds verify V8 archive checksums.
+- Added shadow-root hit testing for Puppeteer 26. CDP reports the linked V8 version.
+
+### Fixed
+
+- `bench --against` checks recording fingerprints and skips incompatible reports. Even samples use midpoint medians and short timings display in microseconds.
+- Offline files open without a Linux CA bundle. HTTP client setup errors no longer crash the browser.
+- Wheel checks verify the CPython 3.11 stable ABI, platform tags and bundled executable on Python 3.11 and 3.13.
+- Sandbox reads are limited to the browser and its runtime. Errors distinguish process exits from timeouts.
+- Concurrent opens share session startup. A failed replacement preserves the previous tab and history.
+- Invalid key sequences and malformed fetch checks fail before dispatch. CLI diagnostics redact credential parameters.
+- Robots transport failures remain retryable. Refusal guidance distinguishes live sessions, one-shot fetches and capped waits.
+
 ## [0.6.0] - 2026-11-17
 
 ### Changed
@@ -210,7 +249,8 @@ The first release.
   `2026-07-28` and earlier), CDP for Puppeteer and Playwright, WebDriver BiDi, a Python package
   with a BrowserGym backend, and the Rust crates.
 
-[Unreleased]: https://github.com/hupe1980/pageon/compare/v0.6.0...HEAD
+[Unreleased]: https://github.com/hupe1980/pageon/compare/v0.7.0...HEAD
+[0.7.0]: https://github.com/hupe1980/pageon/compare/v0.6.0...v0.7.0
 [0.6.0]: https://github.com/hupe1980/pageon/compare/v0.5.0...v0.6.0
 [0.5.0]: https://github.com/hupe1980/pageon/compare/v0.4.1...v0.5.0
 [0.4.1]: https://github.com/hupe1980/pageon/compare/v0.4.0...v0.4.1

@@ -134,9 +134,6 @@ pub mod document {
 
     use super::*;
 
-    /// `document.elementFromPoint(x, y)`: the element painted at a viewport point (`null`
-    /// outside the viewport).
-    /// The document element: it scrolls the viewport (standards mode).
     /// `hidden`: an agent's tab is the visible one.
     pub fn get_hidden(_cx: &mut Cx<'_, '_, '_>, _this: Obj) -> R<bool> {
         Ok(false)
@@ -149,39 +146,6 @@ pub mod document {
 
     pub fn get_scrolling_element(cx: &mut Cx<'_, '_, '_>, _this: Obj) -> R<Option<Obj>> {
         Ok(root_element(cx).map(Obj::Node))
-    }
-
-    pub fn element_from_point(
-        cx: &mut Cx<'_, '_, '_>,
-        _this: Obj,
-        x: f64,
-        y: f64,
-    ) -> R<Option<Obj>> {
-        let v = cx.st().viewport;
-        if x < 0.0 || y < 0.0 || x > f64::from(v.width) || y > f64::from(v.height) {
-            return Ok(None);
-        }
-        Ok(cx
-            .realm
-            .layout()
-            .element_at(x as f32, y as f32)
-            .map(Obj::Node))
-    }
-
-    /// `document.elementsFromPoint(x, y)`: the element at the point, then its ancestors (the
-    /// boxes that contain the point in paint order, for layouts without overlapping siblings).
-    pub fn elements_from_point(cx: &mut Cx<'_, '_, '_>, this: Obj, x: f64, y: f64) -> R<Vec<Obj>> {
-        let Some(Obj::Node(top)) = element_from_point(cx, this, x, y)? else {
-            return Ok(Vec::new());
-        };
-        let dom = cx.dom();
-        let mut out = vec![Obj::Node(top)];
-        out.extend(
-            dom.ancestors(top)
-                .filter(|&a| dom.get(a).is_some_and(|n| n.local_name().is_some()))
-                .map(Obj::Node),
-        );
-        Ok(out)
     }
 
     /// `document.createTreeWalker(root, whatToShow, filter)`.
@@ -654,6 +618,37 @@ pub mod document {
 /// The `DocumentOrShadowRoot` mixin.
 pub mod document_or_shadow_root {
     use super::*;
+
+    /// A hit can cross shadow boundaries. Expose only what the calling root can see.
+    pub fn element_from_point(
+        cx: &mut Cx<'_, '_, '_>,
+        this: Obj,
+        x: f64,
+        y: f64,
+    ) -> R<Option<Obj>> {
+        let root = this.node()?;
+        let hit = cx.realm.layout().element_at(x as f32, y as f32);
+        Ok(hit.map(|id| Obj::Node(crate::dom::shadow::retarget(&cx.dom(), id, root))))
+    }
+
+    /// Approximate the paint stack by the hit and its flattened ancestors.
+    /// Overlapping siblings underneath the hit are not included.
+    pub fn elements_from_point(cx: &mut Cx<'_, '_, '_>, this: Obj, x: f64, y: f64) -> R<Vec<Obj>> {
+        let root = this.node()?;
+        let mut hit = cx.realm.layout().element_at(x as f32, y as f32);
+        let dom = cx.dom();
+        let mut out = Vec::new();
+        while let Some(id) = hit {
+            let visible = crate::dom::shadow::retarget(&dom, id, root);
+            if dom.get(visible).is_some_and(|n| n.local_name().is_some())
+                && out.last() != Some(&Obj::Node(visible))
+            {
+                out.push(Obj::Node(visible));
+            }
+            hit = dom.flat_parent(visible);
+        }
+        Ok(out)
+    }
 
     pub fn get_style_sheets(cx: &mut Cx<'_, '_, '_>, this: Obj) -> R<Obj> {
         crate::dom::sheets::get_style_sheets(cx, this.node()?)

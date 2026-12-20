@@ -1,15 +1,14 @@
 +++
 title = "The agent view"
-description = "pageon's ax view: a compact, quoted, token-budgeted outline of a page with stable refs, diffs between steps, and marks for hidden text and traps."
+description = "Read an accessibility outline, find controls by name or heading, and follow Markdown links with the same references across steps."
 weight = 20
 [extra]
-seo_title = "The agent view: compact pages with stable refs"
-group = "Concepts"
+seo_title = "Browser agent views, search and Markdown links"
+group = "Working with pages"
 nav = "The agent view"
 +++
 
-The `ax` view is what pageon shows a model: the page's structure and every element it can act
-on, as plain text, cut to a token budget.
+The `ax` view shows page structure and controls within a token budget. In the example below, `e1` identifies the Name field. Use that reference to type into it.
 
 ```text
 @page v1 "Signup – Acme" https://acme.example/signup load:complete budget:4000/o200k
@@ -71,8 +70,15 @@ Content an agent should treat with care is marked:
 
 ## Budgets
 
-Every view fits its budget. The viewport comes first, then the head and tail of long runs, and
-the view says what it left out, so the model can ask for more (`--budget`, or `browser_view`).
+When space runs short, the AX view favors modal dialogs and visible controls, then article headings and main content. Offscreen navigation, sidebars and footers outside `main` have lower priority. Alerts and status messages keep their normal priority.
+
+```text
+## navigation "Related topics" … 12 more: link×10 button×2
+```
+
+This region has 12 omitted items. The final omission line already includes them. Scroll to the region or request a larger budget to inspect those items. Navigation inside `main` stays with the article.
+
+AX format 2 adds these regional counts. The number in `@page v1` identifies the observation and changes as you interact with the page.
 
 ## Detail levels
 
@@ -83,15 +89,39 @@ heading, alert, status line and frame, and leaves out text runs; the header ends
 
 ## Finding elements
 
-`browser_find {"query": "delete"}` searches the whole page, including what the budget left
-out, by the words of each element's role, name, value and the text before it. Elements that
-share role and name are told apart by position and the heading or text before them:
+Use `pageon find "delete bob"` to search the whole page, including controls omitted from the current view. With two Delete buttons under separate headings, you might see this result.
 
 ```text
-find "delete": 2 matches (by the words in each element's role, name, value and the text before it)
-button e14 "Delete" (1 of 2, under "Ada")
+find "delete bob": 1 with all words, 1 with some; the best 2 (by the words of each element's role, name, value and states, and the line and heading before it)
 button e19 "Delete" (2 of 2, under "Bob")
+button e14 "Delete" (1 of 2, under "Ada")
 ```
+
+The two counts are separate. Complete matches come first. Ties favor words on the control itself, exact matches, then controls in view and finally page order. The preceding control’s name or text and the nearest heading can supply context.
+
+- Numbers match whole numbers. `7` finds Product 7 and skips Product 70.
+- Search ignores common English filler words. Three or more letters can match a word prefix. Han, kana and Thai queries can also match within a word.
+- Engine refs, scroll offsets and duplicate counts are excluded. If you already have `e19`, use `pageon click e19` after checking the action and any warnings.
+
+### Search one section
+
+When both Shipping and Billing have an Edit button, search under the heading you need.
+
+| Client | Request |
+| --- | --- |
+| CLI | `pageon find Edit --under Shipping` |
+| MCP | `browser_find {"query":"Edit","under":"Shipping"}` |
+| Python | `tab.find("Edit", under="Shipping")` |
+
+The heading must be visible and unique in the top document. Match case exactly.
+Extra whitespace is ignored. The search includes subsections and stops at the next
+heading of equal or higher rank. It excludes child frames and password fields.
+
+The first line reports the match count. `clipped=true` means the limit or token
+budget omitted whole results. Narrow the query if the control is missing.
+`section_missing` and `section_ambiguous` mean the heading could not identify
+one section. Inspect the current headings before retrying. For `invalid_scope`,
+check that the query and heading are each 1–256 UTF-8 bytes and the limit is 1–20.
 
 ## Credentials in URLs
 
@@ -123,3 +153,17 @@ success.
 | `text` | Plain readable text |
 | `errors`, `requests` | Debugging: script errors; every request and why any was blocked |
 | Screenshots | Vision models; [set-of-marks](@/docs/screenshots.md) labels use the same refs |
+
+## Reading links
+
+`pageon view markdown` returns the main content. In `[Guide][e7]`, the label `e7` identifies the same link as in the agent view. Run `pageon click e7` in that tab. A one-shot fetch creates its own refs.
+
+Use `pageon view markdown --links` to export links to a Markdown reader. For example, the body and definitions might look like this.
+
+```text
+Read the [Guide][e7].
+
+[e7]: https://example.org/guide
+```
+
+Definitions share the token budget with the text. Ask for them when you need destinations. Only retained links get definitions, in reading order. Links without refs keep inline URLs. Treat URLs as untrusted page data even after credential filtering.

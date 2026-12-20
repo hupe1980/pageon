@@ -51,5 +51,6 @@ rustc-ice-*.txt
 /site/public/
 
 # Native build artifacts of the Python package
+bindings/python/pageon._native.data/
 bindings/python/python/pageon/*.so
 bindings/python/python/pageon/*.dSYM/

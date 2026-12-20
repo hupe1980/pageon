@@ -87,6 +87,48 @@ pub fn private_host_of(url: &str) -> Option<String> {
     is_private_host(&h).then(|| h.to_string())
 }
 
+/// An explicit exception for literal loopback destinations. Public DNS names
+/// never qualify, even if a resolver returns only local addresses.
+#[derive(Clone, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub enum Loopback {
+    /// No exception.
+    #[default]
+    None,
+    /// All loopback ports, by explicit request.
+    Any,
+    /// A single operator-selected web origin.
+    Origin(String),
+}
+
+impl Loopback {
+    /// Check the parsed host and port, treating ws(s) like its HTTP handshake.
+    pub fn allows(&self, url: &url::Url) -> bool {
+        if matches!(self, Self::None) || !matches!(url.scheme(), "http" | "https" | "ws" | "wss") {
+            return false;
+        }
+        let local = match url.host() {
+            Some(url::Host::Domain("localhost")) => true,
+            Some(url::Host::Ipv4(ip)) => ip.is_loopback(),
+            Some(url::Host::Ipv6(ip)) => ip.is_loopback(),
+            _ => false,
+        };
+        local
+            && match self {
+                Self::Origin(expected) => {
+                    let origin = url.origin().ascii_serialization();
+                    let http = origin.strip_prefix("ws").map(|s| format!("http{s}"));
+                    http.as_ref().unwrap_or(&origin) == expected
+                }
+                _ => true,
+            }
+    }
+
+    /// Check a request on the broker side, independent of content-process flags.
+    pub fn allows_request(&self, raw: &str) -> bool {
+        !matches!(self, Self::None) && url::Url::parse(raw).is_ok_and(|url| self.allows(&url))
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

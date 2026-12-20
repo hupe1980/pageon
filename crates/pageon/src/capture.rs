@@ -447,7 +447,7 @@ fn element_facts(l: &Layout, id: NodeId) -> Option<Facts> {
 }
 
 /// Whether a node is a password field: its value is never shown.
-fn is_password(dom: &pageon_dom::Dom, id: NodeId) -> bool {
+pub(crate) fn is_password(dom: &pageon_dom::Dom, id: NodeId) -> bool {
     dom.get(id).is_some_and(|n| {
         n.is_html("input")
             && n.attr("type")

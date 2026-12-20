@@ -4,7 +4,7 @@
 //!   banner, navigation, complementary and footer landmarks.
 //! - Visible text only (computed style and boxes), so text hidden from sighted users, which is
 //!   where injected instructions hide, never reaches the reader.
-//! - Links are absolute and carry the element's `ax` ref in the title slot: `[Docs](https://… "e4")`.
+//! - Links use AX reference labels. Optional definitions follow the retained body.
 //! - Page text is escaped, so it cannot forge links, emphasis or headings.
 //! - Cut to the budget, keeping the head and the tail.
 
@@ -65,44 +65,46 @@ struct Md<'a> {
     layout: Option<&'a Layout>,
     tree: &'a Tree,
     base: Option<Url>,
-    refs: HashMap<NodeId, String>,
+    refs: HashMap<i64, String>,
+    episode: Option<&'a pageon_agent::Episode>,
+    definitions: Option<HashMap<String, String>>,
     skip: Vec<NodeId>,
     out: String,
     line: String,
 }
 
-pub(crate) fn render(doc: &Document, viewport: Viewport, budget: Budget) -> String {
+pub(crate) fn render(
+    doc: &Document,
+    viewport: Viewport,
+    budget: Budget,
+    episode: Option<&pageon_agent::Episode>,
+    links: bool,
+) -> String {
     let layout = doc.layout(viewport);
     let usable = layout.error().is_none();
     // Shadow trees: the composed page, as it renders.
     let flat = doc.flat_dom();
     let dom: &pageon_dom::Dom = &flat;
     let tree = Tree::build(dom, Some(&layout));
-    let capture = doc.capture(viewport);
-    let nav = capture.meta.nav_counter;
-    let refs = pageon_agent::ref_map(&capture)
-        .into_iter()
-        .filter(|(k, _)| k.frame_id == "F0" && k.nav == nav)
-        .filter_map(|(k, r)| {
-            let (index, generation) = crate::capture::dom_index(k.backend_id)?;
-            dom.traverse(dom.root())
-                .find_map(|e| match e {
-                    Edge::Enter(id)
-                        if id.index() == index && id.generation() & 0xffff == generation =>
-                    {
-                        Some(id)
-                    }
-                    _ => None,
-                })
-                .map(|id| (id, r))
-        })
-        .collect();
+    // Backend IDs already include the DOM generation. Avoid walking the DOM per ref.
+    let refs = if episode.is_some() {
+        HashMap::new()
+    } else {
+        let capture = doc.capture(viewport);
+        pageon_agent::ref_map(&capture)
+            .into_iter()
+            .filter(|(k, _)| k.frame_id == "F0" && k.nav == capture.meta.nav_counter)
+            .map(|(k, r)| (k.backend_id, r))
+            .collect()
+    };
     let mut md = Md {
         dom,
         layout: usable.then_some(&layout),
         tree: &tree,
         base: Url::parse(doc.final_url()).ok(),
         refs,
+        episode,
+        definitions: links.then(HashMap::new),
         skip: Vec::new(),
         out: String::new(),
         line: String::new(),
@@ -119,27 +121,171 @@ pub(crate) fn render(doc: &Document, viewport: Viewport, budget: Budget) -> Stri
         .map(|n| n.name.as_str())
         .unwrap_or_default();
     let mut header = format!(
-        "@markdown v1 {} {} budget:{budget}",
+        "@markdown v2 {} {} budget:{budget}",
         pageon_agent::quote::quote(title),
-        doc.final_url().replace(' ', "%20")
+        destination(doc.final_url())
     );
     if !usable {
         header.push_str(" layout:unavailable");
     }
-    let body = md.out.trim().to_string();
-    let full = if body.is_empty() {
-        header.clone()
-    } else {
-        format!("{header}\n\n{body}")
-    };
-    if budget.count(&full) <= budget.max_tokens {
-        return full;
+    fit(&header, md.out.trim(), md.definitions.as_ref(), budget)
+}
+
+fn destination(url: &str) -> String {
+    pageon_env::redact_params(url)
+        .replace('\0', "%00")
+        .replace('\r', "%0D")
+        .replace('\n', "%0A")
+        .replace(' ', "%20")
+        .replace('(', "%28")
+        .replace(')', "%29")
+}
+
+// Offsets partition the body without changing whitespace. Keep links, fenced
+// code and table rows atomic. Fitting only ever removes whole pieces.
+fn boundaries(body: &str, width: usize) -> Vec<usize> {
+    let mut ends = vec![0];
+    let mut offset = 0;
+    let mut fence = "";
+    for line in body.split_inclusive('\n') {
+        let marker = line.trim_end();
+        if !fence.is_empty() {
+            if marker == fence {
+                fence = "";
+            }
+        } else if marker.trim_start_matches("> ").starts_with("```") {
+            fence = marker;
+        } else if !line.starts_with('|') && line.len() > width {
+            let mut start = 0;
+            let mut space = 0;
+            let mut link = false;
+            let mut escaped = false;
+            let mut code = false;
+            for (i, c) in line.char_indices() {
+                if c == '\0' {
+                    link = !link;
+                    continue;
+                }
+                if escaped {
+                    escaped = false;
+                    continue;
+                }
+                escaped = !code && c == '\\';
+                if c == '`' {
+                    code = !code;
+                    continue;
+                }
+                if link || code {
+                    continue;
+                }
+                if c.is_whitespace() {
+                    space = i;
+                }
+                if i - start >= width {
+                    start = if space > start { space } else { i };
+                    ends.push(offset + start);
+                }
+            }
+        }
+        offset += line.len();
+        if fence.is_empty() {
+            ends.push(offset);
+        }
     }
-    let room = Budget {
-        max_tokens: budget.max_tokens.saturating_sub(budget.count(&header) + 2),
-        ..budget
+    ends
+}
+
+fn fit(
+    header: &str,
+    body: &str,
+    definitions: Option<&HashMap<String, String>>,
+    budget: Budget,
+) -> String {
+    // A very long title or data URL must leave room for the body.
+    let short;
+    let header = if budget.count(header) > budget.max_tokens / 2 {
+        short = format!("@markdown v2 \"…\" … budget:{budget}");
+        if budget.count(&short) > budget.max_tokens {
+            return String::new();
+        }
+        &short
+    } else {
+        header
     };
-    format!("{header}\n\n{}", pageon_agent::cut_head_tail(&body, room))
+    if body.is_empty() {
+        return header.to_owned();
+    }
+    let width = (budget.max_tokens / 8).clamp(16, 512);
+    let ends = boundaries(body, width);
+    let count = ends.len() - 1;
+    let render = |n: usize, tail_only: bool| {
+        let mut output = format!("{header}\n\n");
+        let (head, tail) = if n == count {
+            (body, "")
+        } else if tail_only {
+            ("", &body[ends[count - n]..])
+        } else {
+            (&body[..ends[n.div_ceil(2)]], &body[ends[count - n / 2]..])
+        };
+        let mut urls = String::new();
+        let mut seen = std::collections::HashSet::new();
+        for (i, part) in [head.trim_end(), tail.trim_start()].into_iter().enumerate() {
+            if i == 1 && n != count {
+                let _ = write!(output, "\n… {} blocks omitted", count - n);
+                if !part.is_empty() {
+                    output.push('\n');
+                }
+            }
+            for (j, token) in part.split('\0').enumerate() {
+                output.push_str(token);
+                if j % 2 == 1
+                    && let Some(map) = definitions
+                    && let Some((_, label)) = token.rsplit_once("][")
+                    && let Some(r) = label.strip_suffix(']')
+                    && let Some(url) = map.get(r)
+                    && seen.insert(r)
+                {
+                    let _ = write!(urls, "\n[{r}]: {url}");
+                }
+            }
+        }
+        if !urls.is_empty() {
+            output.push('\n');
+            output.push_str(&urls);
+        }
+        output
+    };
+    // Never tokenize an entire oversized document just to discard its middle.
+    let mut low = 0;
+    let mut high = count;
+    let mut best = render(0, false);
+    if budget.count(&best) > budget.max_tokens {
+        best = header.to_string();
+    }
+    let mut tail_only = false;
+    while low < high {
+        let n = if low == 0 && body.len() <= budget.max_tokens.saturating_mul(4) && high == count {
+            count
+        } else if low == 0 && high == count {
+            1
+        } else {
+            (low + (high - low).div_ceil(2)).min(low.saturating_mul(2).max(1))
+        };
+        let candidate = render(n, tail_only);
+        if budget.count(&candidate) <= budget.max_tokens {
+            low = n;
+            best = candidate;
+        } else {
+            if n == 1 && count > 1 && !tail_only {
+                // An indivisible opening table row or code block may exceed the budget.
+                tail_only = true;
+                high = count - 1;
+                continue;
+            }
+            high = n - 1;
+        }
+    }
+    best
 }
 
 /// The main-content root, and subtrees to leave out.
@@ -185,7 +331,7 @@ fn escape(s: &str) -> String {
         ) {
             out.push('\\');
         }
-        out.push(c);
+        out.push(if c == '\0' { '�' } else { c });
     }
     out
 }
@@ -287,8 +433,9 @@ impl Md<'_> {
             }
             "pre" => {
                 self.flush();
-                let text = self.dom.text(id);
-                let fence = if text.contains("```") { "````" } else { "```" };
+                let text = self.dom.text(id).replace('\0', "�");
+                let longest = text.split(|c| c != '`').map(str::len).max().unwrap_or(0);
+                let fence = "`".repeat(3.max(longest + 1));
                 let _ = write!(
                     self.out,
                     "{fence}\n{}\n{fence}\n\n",
@@ -364,11 +511,11 @@ impl Md<'_> {
             "strong" | "b" => wrap(&self.inline(c), "**"),
             "em" | "i" => wrap(&self.inline(c), "_"),
             "code" | "kbd" | "samp" => {
-                let t = self.dom.text(c).replace('`', "'");
+                let t = self.dom.text(c).replace('\0', "�").replace('`', "'");
                 if t.trim().is_empty() {
                     String::new()
                 } else {
-                    format!("`{}`", t.trim())
+                    format!("`{}`", t.split_whitespace().collect::<Vec<_>>().join(" "))
                 }
             }
             "img" => self.image(c),
@@ -408,13 +555,19 @@ impl Md<'_> {
         if text.is_empty() {
             return String::new();
         }
-        let url = url
-            .replace(' ', "%20")
-            .replace('(', "%28")
-            .replace(')', "%29");
-        match self.refs.get(&id) {
-            Some(r) => format!("[{text}]({url} \"{r}\")"),
-            None => format!("[{text}]({url})"),
+        let backend = crate::capture::backend(0, id);
+        let reference = match self.episode {
+            Some(episode) => episode.ref_of("F0", backend),
+            None => self.refs.get(&backend).cloned(),
+        };
+        // NUL delimits generated links during fitting. Page text cannot supply it.
+        if let Some(r) = reference {
+            if let Some(definitions) = &mut self.definitions {
+                definitions.insert(r.clone(), destination(&url));
+            }
+            format!("\0[{text}][{r}]\0")
+        } else {
+            format!("\0[{text}]({})\0", destination(&url))
         }
     }
 
@@ -428,7 +581,7 @@ impl Md<'_> {
         }
         match self.attr(id, "src").and_then(|s| self.absolute(s)) {
             Some(src) if !src.starts_with("data:") => {
-                format!("![{}]({})", escape(&alt), src.replace(' ', "%20"))
+                format!("![{}]({})", escape(&alt), destination(&src))
             }
             _ => escape(&alt),
         }

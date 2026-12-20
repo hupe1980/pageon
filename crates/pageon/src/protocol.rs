@@ -216,7 +216,10 @@ pub(crate) fn send<T: Serialize>(w: &mut impl Write, msg: &T) -> Result<(), Prot
     line.push(b'\n');
     w.write_all(&line)
         .and_then(|()| w.flush())
-        .map_err(|e| ProtocolError::Io(e.to_string()))
+        .map_err(|e| match e.kind() {
+            std::io::ErrorKind::BrokenPipe => ProtocolError::Closed,
+            _ => ProtocolError::Io(e.to_string()),
+        })
 }
 
 pub(crate) fn recv<T: DeserializeOwned>(r: &mut impl BufRead) -> Result<T, ProtocolError> {

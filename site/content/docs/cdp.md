@@ -3,13 +3,13 @@ title = "Puppeteer & Playwright"
 description = "Run existing Puppeteer and Playwright code on pageon over CDP: locators, clicks, drags, uploads and screenshots, with the page in a sandbox."
 weight = 13
 [extra]
-seo_title = "Puppeteer and Playwright on pageon over CDP"
+seo_title = "Puppeteer and Playwright over CDP"
 group = "Interfaces"
 nav = "Puppeteer & Playwright"
 +++
 
-`pageon cdp` serves the Chrome DevTools Protocol on loopback. Existing Puppeteer and Playwright
-code connects unchanged; the page still runs in pageon's sandbox, under its policy.
+`pageon cdp` serves the Chrome DevTools Protocol on loopback. The page runs in pageon’s sandbox.
+We test Puppeteer Core 26.3.0 over CDP and WebDriver BiDi, and Playwright Core 1.66.1 over CDP.
 
 ```sh
 pageon cdp --port 9222
@@ -23,6 +23,8 @@ endpoint over HTTP (Puppeteer's `browserURL`, Playwright's `connectOverCDP('http
 `pageon cdp --discovery`, which serves `/json/version` and `/json/list`; use it only on a host
 without untrusted local users. `--allow-origin '*'` prints a warning: it lets any web page
 open in a browser drive pageon.
+
+To identify the JavaScript engine, read `jsVersion` from `Browser.getVersion`. With discovery enabled, `/json/version` returns the same value in `V8-Version`.
 
 ## Puppeteer
 

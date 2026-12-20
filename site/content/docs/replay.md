@@ -1,6 +1,6 @@
 +++
 title = "Record, replay and reset"
-description = "Record sessions step by step and replay them byte for byte on a virtual clock: offline debugging, checks against live sites, exact reset."
+description = "Record browser responses and actions, replay a session offline, compare results with a live site and reset to a recorded step."
 weight = 40
 [extra]
 seo_title = "Record, replay and reset browser sessions"
@@ -8,8 +8,7 @@ group = "Reproducible sessions"
 nav = "Record & replay"
 +++
 
-Everything nondeterministic in pageon (the network, the clock, random numbers) goes through one
-seam. Record it, and a session runs again exactly, offline.
+Replay uses recorded responses, a virtual clock and seeded randomness. It cannot reverse actions sent to a live site.
 
 ## Record
 

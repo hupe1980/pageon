@@ -811,10 +811,7 @@ impl<E: Env> Session<'_, E> {
                 // The action text (`click e5`), or its structured form (`{"Type": ["e3", "a \"b\""]}`,
                 // lossless for values with quotes or several options).
                 let parsed: Result<Action, String> = match params.get("action") {
-                    Some(Json::String(t)) => t.parse(),
-                    Some(v) => {
-                        serde_json::from_value(v.clone()).map_err(|e| format!("not an action: {e}"))
-                    }
+                    Some(value) => Action::from_wire(value),
                     None => {
                         Err("Pageon.act needs an action, e.g. {\"action\": \"click e5\"}".into())
                     }
@@ -829,9 +826,7 @@ impl<E: Env> Session<'_, E> {
                     Err(e) => {
                         // The guidance is in the message too: some clients drop error data.
                         let mut err = CdpError::server(format!("{e}; {}", e.guidance()));
-                        err.data = Some(
-                            json!({"kind": crate::mcp::kind_of(&e), "guidance": e.guidance()}),
-                        );
+                        err.data = Some(json!({"kind": e.kind(), "guidance": e.guidance()}));
                         Err(err)
                     }
                 }

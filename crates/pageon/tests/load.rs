@@ -130,7 +130,8 @@ fn bad_inputs_are_typed_errors() {
     )
     .err()
     .unwrap_or_else(|| panic!());
-    assert!(e.guidance().contains("--record"), "{}", e.guidance());
+    assert!(e.guidance().contains("Config::record"), "{}", e.guidance());
+    assert!(!e.guidance().contains("a.test/missing"));
 }
 
 #[test]

@@ -1,22 +1,24 @@
 +++
 title = "Secrets"
-description = "Let agents log in without seeing passwords: secret:// handles bound to origins, TOTP codes, passkeys held by the broker, and refusal at egress outside a secret's origin."
+description = "Use origin-bound secret handles, TOTP codes and passkeys to sign in without putting passwords in model prompts."
 weight = 31
 [extra]
-seo_title = "Secrets: logins without exposing passwords to the model"
+seo_title = "Password handles, TOTP and passkeys for agents"
 group = "Safety"
 +++
 
-An agent can log in without ever seeing the password. It types a handle; pageon types the value.
+Set the password in the broker’s environment and give the agent only the handle. Bind the handle to the exact origin that should receive it.
 
 ```sh
-export PAGEON_SECRET_SHOP='correct horse battery staple'
+# Set PAGEON_SECRET_SHOP through your secret manager before starting pageon.
 pageon mcp --origin https://shop.example --secret shop@https://shop.example
 ```
 
 ```text
 type e4 secret://shop
 ```
+
+Typing or pasting a literal password returns `password_requires_secret` and leaves the field unchanged. An empty replacement clears it. Ordinary fields, individual key events, shell history and process arguments lack this protection. Treat older recordings as sensitive.
 
 ## How it works
 

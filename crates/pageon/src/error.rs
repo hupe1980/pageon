@@ -26,6 +26,8 @@ pub enum LoadError {
     TooLarge(u64),
     /// The response is not a web page.
     UnsupportedContentType(String),
+    /// A local document has an unsupported type (file URL and MIME type).
+    UnsupportedFile(String, String),
     /// More than the allowed number of redirects.
     TooManyRedirects(Vec<String>),
     /// A redirect led back to a URL already visited.
@@ -34,6 +36,8 @@ pub enum LoadError {
     ReplayMiss(String),
     /// A local file could not be read.
     Io(String),
+    /// A requested local document does not exist.
+    NoSuchFile(String),
     /// The sandbox failed (the content process could not start, or broke).
     Sandbox(String),
     /// A local file was asked for by an agent-facing session started without `--allow-files`.
@@ -47,53 +51,138 @@ pub enum LoadError {
     },
 }
 
+/// Vocabulary for recovery hints. This never grants access to a resource.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Surface {
+    /// An operator's local session.
+    Cli,
+    /// An MCP client.
+    #[default]
+    Mcp,
+    /// The Python binding.
+    Python,
+    /// Direct library calls.
+    Rust,
+}
+
+#[derive(Clone, Copy)]
+pub(crate) enum Fix {
+    Files,
+    Private,
+    Loopback,
+    Robots,
+    Origin,
+    Timeout,
+    MaxBytes,
+    Record,
+    Secret,
+    Upload,
+    Password,
+    Open,
+    Observe,
+    NewTab,
+    CloseTab,
+    Wait(u64),
+}
+
+impl Fix {
+    pub(crate) fn render(self, surface: Surface) -> String {
+        use Surface::*;
+        let option = |flag: &str, python: &str, rust: &str| match surface {
+            Cli => format!("start a new session with {flag} or pass it to the command"),
+            Mcp => format!("ask the user to start the server with {flag}"),
+            Python => python.to_owned(),
+            Rust => rust.to_owned(),
+        };
+        match self {
+            Self::Files => option("--allow-files", "use Browser(allow_files=True) for trusted files", "set LoadOptions::allow_files for trusted files"),
+            Self::Loopback if surface == Cli => "use --local for one trusted development server or --private-network loopback for multiple local ports".into(),
+            Self::Loopback => option("--private-network loopback for a trusted local app", "use Browser(private_network=\"loopback\") for a trusted local app", "set LoadOptions::loopback to Loopback::Any for a trusted local app"),
+            Self::Private => option("--origin ORIGIN --private-network allow for a trusted app only", "for a trusted app, use Browser(origins=[\"ORIGIN\"], private_network=True)", "restrict access with Config::origin before enabling LoadOptions::allow_private_network"),
+            Self::Robots => option("--robots ignore only for a visit directed by a person", "only for a visit directed by a person, use Browser(robots=\"ignore\")", "only for a visit directed by a person, set LoadOptions::robots to false"),
+            Self::Origin => option("--read-origin ORIGIN if the task needs read access", "for authorized reads, use Browser(read_origins=[\"ORIGIN\"])", "use Config::read_origin for authorized reads"),
+            Self::Timeout => option("--timeout SECS", "check the server response time and retry the read", "adjust Config::timeout"),
+            Self::MaxBytes => option("--max-bytes N", "request a smaller document", "adjust Config::max_bytes"),
+            Self::Record => option("--record FILE to make a recording of an approved visit", "use a recording that includes this request or record an approved visit with Browser(record=path)", "use a recording that includes this request or Config::record for an approved visit"),
+            Self::Secret => option("--secret NAME@ORIGIN and PAGEON_SECRET_NAME set in its environment", "set PAGEON_SECRET_NAME and use Browser(secrets=[\"NAME@ORIGIN\"])", "bind the secret to the page origin with Config::secret"),
+            Self::Upload => option("--file NAME@ORIGIN=PATH for the intended page", "stage the file with Browser(files={name: (path, [origin])})", "stage a file for the page origin with Config::file"),
+            Self::Password => match surface {
+                Cli => "use pageon type REF secret://NAME with a configured secret",
+                Mcp => "call browser_type with the field ref and text secret://NAME for a configured secret",
+                Python => "use tab.type(ref, \"secret://NAME\") with a configured secret",
+                Rust => "use Action::Type with a configured secret://NAME handle",
+            }.into(),
+            Self::Open => match surface {
+                Cli => "open a page with pageon open URL",
+                Mcp => "call browser_open with a URL",
+                Python => "open a page with browser.open(url)",
+                Rust => "open a page with Session::open",
+            }.into(),
+            Self::Observe => match surface {
+                Cli => "use a current ref from pageon observe --full",
+                Mcp => "use a current ref from browser_observe with full set to true",
+                Python => "use a current ref from tab.observe(full=True)",
+                Rust => "use a current ref from Tab::observe_full",
+            }.into(),
+            Self::NewTab => match surface {
+                Cli => "open a popup with pageon tabs new URL",
+                Mcp => "open a popup with browser_tabs using action new and the popup URL",
+                Python => "open a popup with browser.new_tab(url)",
+                Rust => "open the popup URL with Session::open",
+            }.into(),
+            Self::CloseTab => match surface {
+                Cli => "close one with pageon tabs close tN",
+                Mcp => "close one with browser_tabs {\"action\": \"close\", \"tab\": \"tN\"}",
+                Python => "close a tab with tab.close()",
+                Rust => "drop an unused Tab",
+            }.into(),
+            Self::Wait(ms) => match surface {
+                Cli => format!("pageon wait {ms}"),
+                Mcp => format!("browser_wait {{\"ms\": {ms}}}"),
+                Python => format!("tab.wait({ms})"),
+                Rust => format!("Action::Wait({ms})"),
+            },
+        }
+    }
+}
+
 impl LoadError {
     /// What to do next.
     pub fn guidance(&self) -> String {
+        self.guidance_for(Surface::Rust)
+    }
+
+    /// Show recovery steps in the caller's vocabulary.
+    pub fn guidance_for(&self, surface: Surface) -> String {
         match self {
             Self::InvalidUrl { .. } => {
                 "pass an absolute http(s) URL, a file:// URL or a path to a local file".into()
             }
             Self::UnsupportedScheme(_) => "pageon loads http:, https: and file: URLs".into(),
-            Self::LocalFilesOff(_) => {
-                "local files are off for agents; start pageon with --allow-files to allow them (LoadOptions::allow_files)".into()
-            }
+            Self::LocalFilesOff(_) => Fix::Files.render(surface),
             Self::Network(_) => "check the address and your connection, then retry".into(),
             Self::Tls(_) => {
                 "the server's certificate could not be verified; check the address (https vs http)"
                     .into()
             }
-            Self::Timeout(_) => "retry, or allow more time with --timeout <seconds>".into(),
-            Self::TooLarge(n) => format!("allow more with --max-bytes (currently {n})"),
-            Self::UnsupportedContentType(_) => {
+            Self::Timeout(_) => Fix::Timeout.render(surface),
+            Self::TooLarge(_) => Fix::MaxBytes.render(surface),
+            Self::UnsupportedContentType(_) | Self::UnsupportedFile(_, _) => {
                 "pageon reads HTML, PDF, Markdown and plain text; open other files with a dedicated tool".into()
             }
             Self::TooManyRedirects(_) | Self::RedirectLoop(_) => {
                 "open the last URL of the chain directly, or report the loop to the site".into()
             }
-            Self::ReplayMiss(what) => match what.strip_prefix("response for GET ") {
-                Some(url) => format!("re-record with `pageon fetch {url} --record <file>`"),
-                None => "re-record the page; the recording is incomplete".into(),
-            },
+            Self::ReplayMiss(_) => Fix::Record.render(surface),
+            Self::NoSuchFile(_) => "check the path or supply an absolute file URL".into(),
             Self::Io(_) => "check that the file exists and is readable".into(),
-            Self::Blocked { reason, .. } if reason.contains("private network") => {
-                "pageon refuses the private network by default; allow it with \
-                 --private-network allow (LoadOptions::allow_private_network)"
-                    .into()
-            }
-            Self::Blocked { reason, .. } if reason.starts_with("robots.txt") => {
-                "the site asks agents not to open this page; if a person directs this visit, \
-                 run with --robots ignore (LoadOptions::robots = false)"
-                    .into()
-            }
-            Self::Blocked { reason, .. } if reason.starts_with("policy") => {
-                "the task's origin policy refused it; add the origin (--origin / --read-origin) if the task needs it"
-                    .into()
-            }
-            Self::Blocked { .. } => "load the http: page directly".into(),
-            Self::Sandbox(_) => {
-                "retry; if the host cannot sandbox pages, run with --no-sandbox".into()
-            }
+            Self::Blocked { url,reason } if reason.contains("private network") && crate::Loopback::Any.allows_request(url) => Fix::Loopback.render(surface),
+            Self::Blocked { reason, .. } if reason.contains("private network") => Fix::Private.render(surface),
+            Self::Blocked { reason, .. } if reason.starts_with("robots.txt") => Fix::Robots.render(surface),
+            Self::Blocked { reason, .. } if reason.starts_with("policy") => Fix::Origin.render(surface),
+            Self::Blocked {reason,..} if reason.starts_with("loopback access requires") => "use a direct connection for a trusted local app".into(),
+            Self::Blocked { .. } => "inspect the blocked destination and the page's access policy".into(),
+            Self::Sandbox(_) => "check the host sandbox setup and retry with isolation enabled".into(),
         }
     }
 
@@ -118,10 +207,14 @@ impl fmt::Display for LoadError {
             Self::Tls(m) => write!(f, "TLS failed: {m}"),
             Self::Timeout(s) => write!(f, "the page did not load within {s} s"),
             Self::TooLarge(n) => write!(f, "the response is larger than {n} bytes"),
+            Self::UnsupportedFile(url, mime) => {
+                write!(f, "{url} has unsupported content type {mime}")
+            }
             Self::UnsupportedContentType(m) => write!(f, "content type {m} is not a web page"),
             Self::TooManyRedirects(c) => write!(f, "more than 20 redirects: {}", c.join(" → ")),
             Self::RedirectLoop(c) => write!(f, "redirect loop: {}", c.join(" → ")),
             Self::ReplayMiss(what) => write!(f, "no recorded {what}"),
+            Self::NoSuchFile(path) => write!(f, "no such file: {path}"),
             Self::Io(m) => write!(f, "could not read the file: {m}"),
             Self::Blocked { url, reason } => write!(f, "blocked {url}: {reason}"),
             Self::Sandbox(m) => write!(f, "sandbox: {m}"),
@@ -139,6 +232,7 @@ impl From<NetError> for LoadError {
             NetError::Timeout(d) => Self::Timeout(d.as_secs()),
             NetError::TooLarge(n) => Self::TooLarge(n),
             NetError::Io(m) => Self::Io(m),
+            NetError::NoSuchFile(path) => Self::NoSuchFile(path),
             NetError::ReplayMiss(w) => Self::ReplayMiss(w),
             NetError::NoSecret(m) => Self::Network(format!("no secret: {m}")),
             NetError::Blocked(m) => Self::Blocked {
@@ -161,6 +255,76 @@ impl From<pageon_net::FetchError> for LoadError {
             F::TooManyRedirects(c) => Self::TooManyRedirects(c),
             F::Redirect(m) | F::Cors(m) => Self::Network(m),
             F::Network(n) => n.into(),
+        }
+    }
+}
+
+#[cfg(test)]
+mod guidance_tests {
+    use super::{Fix, Surface};
+
+    #[test]
+    fn session_commands_match_the_calling_interface() {
+        for (fix, commands) in [
+            (
+                Fix::Open,
+                [
+                    "pageon open URL",
+                    "browser_open",
+                    "browser.open(url)",
+                    "Session::open",
+                ],
+            ),
+            (
+                Fix::Observe,
+                [
+                    "pageon observe --full",
+                    "browser_observe",
+                    "tab.observe(full=True)",
+                    "Tab::observe_full",
+                ],
+            ),
+            (
+                Fix::NewTab,
+                [
+                    "pageon tabs new URL",
+                    "browser_tabs",
+                    "browser.new_tab(url)",
+                    "Session::open",
+                ],
+            ),
+            (
+                Fix::CloseTab,
+                [
+                    "pageon tabs close tN",
+                    "browser_tabs",
+                    "tab.close()",
+                    "drop an unused Tab",
+                ],
+            ),
+            (
+                Fix::Wait(123),
+                [
+                    "pageon wait 123",
+                    r#"browser_wait {"ms": 123}"#,
+                    "tab.wait(123)",
+                    "Action::Wait(123)",
+                ],
+            ),
+        ] {
+            for (surface, command) in [Surface::Cli, Surface::Mcp, Surface::Python, Surface::Rust]
+                .into_iter()
+                .zip(commands)
+            {
+                let text = fix.render(surface);
+                assert!(text.contains(command), "{surface:?}: {text}");
+                if matches!(surface, Surface::Cli | Surface::Python) {
+                    assert!(
+                        !text.contains("browser_") && !text.contains("::") && !text.contains('{'),
+                        "{text}"
+                    );
+                }
+            }
         }
     }
 }

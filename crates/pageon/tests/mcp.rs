@@ -140,6 +140,9 @@ fn handshake_and_tools() {
     s.init("2025-06-18");
     assert_eq!(s.request("ping", json!({}))["result"], json!({}));
     let tools = s.request("tools/list", json!({}))["result"]["tools"].clone();
+    // Bound discovery cost without dropping capabilities. This measures compact JSON.
+    let bytes = tools.to_string().len();
+    assert!(bytes <= 15_300, "tools/list grew to {bytes} bytes");
     let names: Vec<&str> = tools
         .as_array()
         .map(|t| t.iter().filter_map(|x| x["name"].as_str()).collect())
@@ -176,6 +179,33 @@ fn handshake_and_tools() {
     for t in tools.as_array().into_iter().flatten() {
         assert_eq!(t["inputSchema"]["type"], "object", "{t}");
         assert!(t["annotations"]["readOnlyHint"].is_boolean(), "{t}");
+        if matches!(
+            t["name"].as_str(),
+            Some(
+                "browser_scroll"
+                    | "browser_hover"
+                    | "browser_back"
+                    | "browser_forward"
+                    | "browser_workflow_save"
+            )
+        ) {
+            assert_eq!(t["annotations"]["readOnlyHint"], false);
+            assert_eq!(t["annotations"]["destructiveHint"], false);
+        }
+        match t["name"].as_str() {
+            Some("browser_workflow_run" | "browser_takeover") => {
+                assert_eq!(t["annotations"]["destructiveHint"], true);
+                assert_eq!(t["annotations"]["readOnlyHint"], false);
+            }
+            Some("browser_lookahead" | "browser_hover") => {
+                assert_eq!(t["annotations"]["openWorldHint"], true)
+            }
+            Some("browser_reset") => assert_eq!(t["annotations"]["idempotentHint"], false),
+            _ => {}
+        }
+        if let Some(desc) = t["inputSchema"]["properties"]["expect"]["description"].as_str() {
+            assert!(desc.len() < 100);
+        }
     }
     // JSON-RPC errors; notifications get no answer; the server keeps going.
     s.send(&json!({"jsonrpc": "2.0", "method": "notifications/cancelled", "params": {}}));
@@ -305,7 +335,11 @@ fn miniwob_through_mcp() {
     };
     let path = file("mcp-miniwob", &rec);
     for task in ["click-button", "enter-text", "login-user"] {
-        let mut s = Server::start(&path, &[], &[]);
+        let mut s = Server::start(
+            &path,
+            &["--secret", "fixture@http://miniwob.test"],
+            &[("PAGEON_SECRET_FIXTURE", &miniwob_password(&rec, task))],
+        );
         s.init("2025-06-18");
         let r = s.call(
             "browser_open",
@@ -346,7 +380,10 @@ fn miniwob_through_mcp() {
             _ => {
                 let f = refs(&obs, "textbox");
                 s.call("browser_type", json!({"ref": f[0].0, "text": args[0]}));
-                s.call("browser_type", json!({"ref": f[1].0, "text": args[1]}));
+                s.call(
+                    "browser_type",
+                    json!({"ref": f[1].0, "text": "secret://fixture"}),
+                );
                 s.call(
                     "browser_click",
                     json!({"ref": find(&obs, "button", "Login")}),
@@ -630,7 +667,7 @@ fn lookahead_shows_without_doing() {
         r["structuredContent"]["error"]["kind"], "unsupported",
         "{r}"
     );
-    assert!(text(&r).contains("browser_reset"), "{}", text(&r));
+    assert!(text(&r).contains("use a sandboxed session"), "{}", text(&r));
 }
 
 fn workflow_site(account: &str) -> std::path::PathBuf {
@@ -1378,6 +1415,95 @@ fn http_streams_progress_for_a_takeover() {
     let _ = child.wait();
 }
 
+#[test]
+fn same_named_recordings_are_independent() {
+    let a = file("parallel", &site(vec![html("https://a.test/", "first")]));
+    let b = file("parallel", &site(vec![html("https://b.test/", "second")]));
+    assert_ne!(a, b);
+    assert!(std::fs::read_to_string(a).is_ok_and(|s| s.contains("first")));
+}
+
+#[test]
+fn failed_opens_preserve_refs_form_and_history() {
+    let rec = file(
+        "open-failures",
+        &site(vec![
+            page(
+                "https://a.test/robots.txt",
+                200,
+                &[("content-type", "text/plain")],
+                "User-agent: *\nDisallow: /private\n",
+            ),
+            html("https://a.test/", "<a href=/edit>Edit</a>"),
+            html("https://a.test/edit", "<input aria-label=Draft>"),
+            html("https://a.test/", "<h1>Returned</h1>"),
+            pageon_env::Exchange {
+                error: Some("connection reset".into()),
+                ..html("https://a.test/network", "")
+            },
+            pageon_env::Exchange {
+                error: Some("connection reset".into()),
+                ..html("https://a.test/network", "")
+            },
+        ]),
+    );
+    for sandbox in [true, false] {
+        let mut extra = vec!["--origin", "https://a.test", "--origin", "http://127.0.0.1"];
+        if !sandbox {
+            extra.push("--no-sandbox");
+        }
+        let mut s = Server::start(&rec, &extra, &[]);
+        s.init("2025-11-25");
+        let first = s.call("browser_open", json!({"url":"https://other.test/"}));
+        assert_eq!(first["isError"], true, "{first}");
+        assert!(!text(&first).contains("page is unchanged"));
+        let start = s.call("browser_open", json!({"url":"https://a.test/"}));
+        let link = find(&text(&start), "link", "Edit");
+        let form = s.call("browser_click", json!({"ref":link}));
+        let field = find(&text(&form), "textbox", "Draft");
+        let typed = s.call("browser_type", json!({"ref":field,"text":"unfinished"}));
+        assert_ne!(typed["isError"], true, "{typed}");
+        for (url, why) in [
+            ("https://other.test/", "policy"),
+            ("http://127.0.0.1/", "private"),
+            ("https://a.test/private", "robots.txt"),
+            ("https://[", "URL"),
+            ("https://a.test/absent?token=hidden-value", "no recorded"),
+            ("https://a.test/network", "connection reset"),
+        ] {
+            for (tool, args) in [
+                ("browser_open", json!({"url":url})),
+                ("browser_tabs", json!({"url":url,"action":"new"})),
+            ] {
+                let r = s.call(tool, args);
+                let error = &r["structuredContent"]["error"];
+                assert_eq!(error["kind"], "navigation", "{r}");
+                assert!(!r.to_string().contains("hidden-value"));
+                assert!(
+                    !error["guidance"]
+                        .as_str()
+                        .unwrap_or_default()
+                        .contains("a.test/absent")
+                );
+                let msg = error["message"].as_str().unwrap_or_default();
+                assert!(
+                    msg.ends_with("The page is unchanged")
+                        && msg.to_lowercase().contains(&why.to_lowercase()),
+                    "{url}: {r}"
+                );
+                let view = s.call("browser_observe", json!({"full":true}));
+                assert_eq!(view["structuredContent"]["tab"], "t1", "{view}");
+                assert!(text(&view).contains("unfinished"), "{view}");
+                assert_eq!(find(&text(&view), "textbox", "Draft"), field);
+            }
+        }
+        let typed = s.call("browser_type", json!({"ref":field,"text":"continued"}));
+        assert_ne!(typed["isError"], true, "{typed}");
+        let back = s.call("browser_back", json!({}));
+        assert!(text(&back).contains("Returned"), "{back}");
+    }
+}
+
 fn tabs_site() -> std::path::PathBuf {
     let mut pages = vec![
         html(
@@ -1386,6 +1512,7 @@ fn tabs_site() -> std::path::PathBuf {
         ),
         html("https://b.test/", "<title>Mail</title><p>code 1234</p>"),
         html("https://a.test/r", "<title>Result</title><p>detail</p>"),
+        html("https://a.test/replacement", "<title>Replacement</title>"),
     ];
     for n in 1..=6 {
         pages.push(html(
@@ -1489,6 +1616,12 @@ fn tabs_keep_their_pages() {
             r["structuredContent"]["error"]["kind"], "too_many_tabs",
             "{r}"
         );
+        let replacement = s.call("browser_open", json!({"url":"https://a.test/replacement"}));
+        assert_eq!(
+            replacement["structuredContent"]["tab"], "t9",
+            "{replacement}"
+        );
+        assert!(text(&replacement).contains("Replacement"), "{replacement}");
         // Closing the current tab makes the most recently used one current.
         tabs(&mut s, json!({"action": "select", "tab": "t3"}));
         tabs(&mut s, json!({"action": "select", "tab": "t9"}));
@@ -1644,4 +1777,184 @@ fn an_absent_collector_costs_tool_calls_nothing() {
     assert!(text(&r).starts_with("ok open"), "{r}");
     let r = s.call("browser_observe", json!({}));
     assert!(r["isError"] != true, "{r}");
+}
+
+#[test]
+fn caller_names_change_guidance_only() {
+    let rec = file(
+        "caller-guidance",
+        &site(vec![html(
+            "https://g.test/",
+            "<button onclick=\"setTimeout(()=>document.body.textContent='done',1500)\">Go</button>",
+        )]),
+    );
+    for (name, open, files, wait) in [
+        (
+            "pageon-cli",
+            "browser_open",
+            "ask the user to start the server with --allow-files",
+            "browser_wait {\"ms\": 1500}",
+        ),
+        (
+            "pageon-python",
+            "browser.open",
+            "Browser(allow_files=True)",
+            "tab.wait(1500)",
+        ),
+    ] {
+        let mut s = Server::start(&rec, &[], &[]);
+        s.request("initialize",json!({"protocolVersion":"2025-11-25","capabilities":{},"clientInfo":{"name":name,"version":"0"}}));
+        s.send(&json!({"jsonrpc":"2.0","method":"notifications/initialized"}));
+        let empty = s.call("browser_observe", json!({}));
+        assert!(
+            empty["structuredContent"]["error"]["guidance"]
+                .as_str()
+                .is_some_and(|g| g.contains(open)),
+            "{empty}"
+        );
+        let local = s.call(
+            "browser_open",
+            json!({"url":"http://localhost:8767/","grant":true}),
+        );
+        assert_eq!(local["isError"], true, "{local}");
+        let fix = local["structuredContent"]["error"]["guidance"]
+            .as_str()
+            .unwrap_or_default();
+        if name == "pageon-cli" {
+            assert!(
+                fix.starts_with("ask the user to start the server with --private-network loopback")
+                    && !fix.contains("allow"),
+                "{local}"
+            );
+        } else {
+            assert!(
+                fix.contains("Browser(private_network=\"loopback\")"),
+                "{local}"
+            );
+        }
+        let denied = s.call(
+            "browser_open",
+            json!({"url":"file:///not-granted","grant":true}),
+        );
+        assert_eq!(denied["isError"], true, "{denied}");
+        assert!(
+            denied["structuredContent"]["error"]["guidance"]
+                .as_str()
+                .is_some_and(|g| g.contains(files)),
+            "{denied}"
+        );
+        s.call("browser_open", json!({"url":"https://g.test/"}));
+        let r = s.call("browser_click", json!({"ref":"e1"}));
+        assert!(
+            r["content"][0]["text"]
+                .as_str()
+                .is_some_and(|text| text.contains(wait)),
+            "{r}"
+        );
+        if name == "pageon-python" {
+            for result in [empty, denied, r] {
+                assert!(!result.to_string().contains("browser_"), "{result}");
+            }
+        }
+    }
+}
+
+#[test]
+fn agent_targets_resolve_without_disclosing_the_server_directory() {
+    let rec = file(
+        "bare-host",
+        &site(vec![html("https://g.test/", "<h1>Host</h1>")]),
+    );
+    for flags in [&[][..], &["--no-sandbox"][..]] {
+        let mut s = Server::start(&rec, flags, &[]);
+        s.init("2025-11-25");
+        for (tool, args) in [
+            ("browser_open", json!({"url":"./page.html"})),
+            ("browser_tabs", json!({"action":"new", "url":"~/page.html"})),
+        ] {
+            let denied = s.call(tool, args);
+            assert_eq!(denied["isError"], true, "{denied}");
+            let message = denied["structuredContent"]["error"]["message"]
+                .as_str()
+                .unwrap_or_default();
+            assert!(
+                message.contains("local files are off") && !message.contains("file:///"),
+                "{denied}"
+            );
+        }
+        let opened = s.call("browser_open", json!({"url":"g.test"}));
+        assert!(
+            opened.to_string().contains("https://g.test/") && opened["isError"] != true,
+            "{opened}"
+        );
+        let denied = s.call(
+            "browser_tabs",
+            json!({"action":"new","url":"localhost:8767","local":true}),
+        );
+        assert_eq!(denied["isError"], true, "{denied}");
+        assert!(
+            denied.to_string().contains("--private-network loopback"),
+            "{denied}"
+        );
+    }
+}
+
+#[test]
+fn markdown_definitions_are_opt_in_and_redacted() {
+    let url = "https://shop.test/";
+    let rec = file(
+        "md-links",
+        &log(vec![html(
+            url,
+            r#"<main><a href="/guide?token=PRIVATE_CREDENTIAL">Guide</a></main>"#,
+        )]),
+    );
+    let mut s = Server::start(&rec, &[], &[]);
+    s.init("2025-06-18");
+    s.call("browser_open", json!({"url":url}));
+    let short = text(&s.call("browser_view", json!({"kind":"markdown"})));
+    assert!(
+        short.contains("[Guide][e1]") && !short.contains("token="),
+        "{short}"
+    );
+    let full = text(&s.call("browser_view", json!({"kind":"markdown","links":true})));
+    assert!(
+        full.contains("[e1]: https://shop.test/guide?token=[redacted]")
+            && !full.contains("PRIVATE_CREDENTIAL"),
+        "{full}"
+    );
+    for args in [
+        json!({"kind":"text","links":true}),
+        json!({"kind":"markdown","links":"yes"}),
+    ] {
+        let r = s.request(
+            "tools/call",
+            json!({"name":"browser_view","arguments":args}),
+        );
+        assert_eq!(r["error"]["code"], -32602, "{r}");
+    }
+}
+
+#[test]
+fn find_distinguishes_numbers_refs_and_real_names() {
+    let url = "https://shop.test/";
+    let rec = file(
+        "find-numbers",
+        &log(vec![html(
+            url,
+            r#"<main><button>Item 70</button><button disabled>Item 7</button><button>e42</button></main>"#,
+        )]),
+    );
+    let mut s = Server::start(&rec, &[], &[]);
+    s.init("2025-06-18");
+    s.call("browser_open", json!({"url":url}));
+    let mut search = |q: &str| text(&s.call("browser_find", json!({"query":q})));
+    let out = search("7");
+    assert!(
+        out.contains("with all words")
+            && out.lines().nth(1) == Some("button e2 \"Item 7\" disabled"),
+        "{out}"
+    );
+    assert!(search("e2").contains("no match; e2 is a ref"));
+    assert!(search("e42").contains("button e3 \"e42\""));
 }

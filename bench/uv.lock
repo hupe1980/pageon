@@ -969,6 +969,7 @@ dependencies = [
     { name = "numpy", version = "2.5.4", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version >= '3.12'" },
     { name = "openai" },
     { name = "pageon" },
+    { name = "pillow" },
     { name = "playwright" },
     { name = "psutil" },
 ]
@@ -992,6 +993,7 @@ requires-dist = [
     { name = "numpy", specifier = ">=1.26" },
     { name = "openai", specifier = ">=1.50" },
     { name = "pageon", editable = "../bindings/python" },
+    { name = "pillow", specifier = ">=10" },
     { name = "playwright", specifier = ">=1.49" },
     { name = "psutil", specifier = ">=5.9" },
 ]

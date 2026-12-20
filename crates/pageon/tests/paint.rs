@@ -177,7 +177,7 @@ fn a_legend_only_oracle_solves_miniwob() {
         "click-checkboxes",
         "choose-list",
     ] {
-        let session = Session::new(Replay::new(rec.clone()));
+        let session = Session::new(miniwob_vault(rec.clone(), task));
         let (mut tab, _) = open(
             &session,
             &format!("{MINIWOB_ORIGIN}miniwob/{task}.html"),
@@ -204,7 +204,7 @@ fn a_legend_only_oracle_solves_miniwob() {
             "login-user" => {
                 let f = first(&legend, "textbox");
                 act(format!("type {} {}", f[0], args[0]));
-                act(format!("type {} {}", f[1], args[1]));
+                act(format!("type {} secret://fixture", f[1]));
                 act(format!("click {}", pick(&legend, "button", "Login")));
             }
             "click-checkboxes" => {
@@ -662,4 +662,87 @@ fn masks_are_cheap() {
     let (plain, masked) = (time(&mut tab, false), time(&mut tab, true));
     println!("screenshot {plain:.2} ms, masked {masked:.2} ms");
     assert!(masked - plain <= 2.0, "{}", masked - plain);
+}
+
+#[test]
+fn labels_leave_control_interiors_unchanged() {
+    for (name, html_source) in [
+        (
+            "todo",
+            include_str!("../../../bench/fixtures/pages/todo.html"),
+        ),
+        (
+            "checkout",
+            include_str!("../../../bench/fixtures/pages/checkout.html"),
+        ),
+    ] {
+        let url = "https://marks.test/";
+        let session = Session::new(Replay::new(site(vec![html(url, html_source)])));
+        let (mut tab, _) = open(&session, url, LoadOptions::default());
+        let plain = decode(&shot(&mut tab, ScreenshotOptions::default()).bytes);
+        let img = shot(&mut tab, marked());
+        assert!(img.bytes == shot(&mut tab, marked()).bytes);
+        let pixels = decode(&img.bytes);
+        let refs = legend_refs(&img.legend.unwrap_or_default());
+        assert!(!refs.is_empty());
+        for r in refs {
+            let rect = tab
+                .crop(&r, 0.0, Format::Png, 1.0)
+                .unwrap_or_else(|e| panic!("{e}"))
+                .provenance
+                .unwrap_or_else(|| panic!("missing crop"))
+                .rect;
+            for y in rect.y.round() as u32 + 3
+                ..((rect.y + rect.height).round() as u32)
+                    .saturating_sub(3)
+                    .min(plain.height())
+            {
+                for x in rect.x.round() as u32 + 3
+                    ..((rect.x + rect.width).round() as u32)
+                        .saturating_sub(3)
+                        .min(plain.width())
+                {
+                    assert_eq!(
+                        plain.get_pixel(x, y),
+                        pixels.get_pixel(x, y),
+                        "{name} {r} {x},{y}"
+                    );
+                }
+            }
+        }
+    }
+}
+
+#[test]
+#[ignore = "release timing"]
+#[allow(clippy::disallowed_methods)]
+fn full_page_marks_time() {
+    let session = Session::new(Replay::new(fixtures()));
+    let (mut tab, _) = open(
+        &session,
+        &format!("{ORIGIN}long-list.html"),
+        corpus_options(),
+    );
+    let opts = ScreenshotOptions {
+        area: Area::FullPage,
+        ..marked()
+    };
+    let img = shot(&mut tab, opts);
+    eprintln!(
+        "{} marks, {}×{}",
+        legend_refs(img.legend.as_deref().unwrap_or_default()).len(),
+        img.width,
+        img.height
+    );
+    assert!(legend_refs(img.legend.as_deref().unwrap_or_default()).len() >= 1500);
+    eprintln!("{} PNG bytes", img.bytes.len());
+    let mut times = [0; 5];
+    for t in &mut times {
+        let start = std::time::Instant::now();
+        shot(&mut tab, opts);
+        *t = start.elapsed().as_micros();
+    }
+    times.sort();
+    eprintln!("full page median {} µs", times[2]);
+    assert!(times[2] < 100000);
 }

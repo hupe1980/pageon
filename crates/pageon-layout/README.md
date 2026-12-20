@@ -22,10 +22,10 @@ layout.covered_by(id);  // the element painted over its centre, if any
 layout.element_at(x, y);
 ```
 
-`paint` draws the box tree on the CPU (vello_cpu), in about 2 ms for a viewport. Paint order,
+`paint` draws the box tree on the CPU (vello_cpu), using bundled fonts. Paint order,
 stacking contexts and transforms are built on the first paint or hit test, not per layout.
 
-`Layout::new` never panics. If layout fails on a document, every node reports *not rendered*
+If layout fails on a document, every node reports *not rendered*
 and `Layout::error` says why.
 
 ## Accuracy
@@ -43,9 +43,10 @@ typography and long lists match exactly. Known gaps:
 - **`<img>`** uses its attributes or a placeholder size for layout; image data is fetched and
   decoded on first paint.
 - **`@import`** and web fonts are not loaded; `position: sticky` lays out as `relative`.
-- Shadow trees render as the flat tree (slots, `:host`, `::slotted`, `::part`).
-- Scroll positions (the viewport's and scroll containers') are kept by the caller and applied
-  to each layout; the viewport's costs no re-layout.
+
+Shadow trees render as the flat tree (slots, `:host`, `::slotted`, `::part`).
+The caller keeps scroll positions for the viewport and scroll containers. Scrolling the
+viewport reuses the existing layout.
 
 The box construction, Taffy integration, inline layout, painter and hit testing are adapted from
 [Blitz](https://github.com/DioxusLabs/blitz) (MIT OR Apache-2.0).

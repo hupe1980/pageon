@@ -320,7 +320,17 @@ pub mod event_target {
                 .get(n)
                 .and_then(|x| x.attr(&format!("on{ty}")).map(str::to_string));
             if let Some(src) = src {
-                f = compile_handler(cx, &src);
+                let tag = cx
+                    .dom()
+                    .get(n)
+                    .and_then(|x| x.local_name())
+                    .unwrap_or("element")
+                    .to_string();
+                let origin = format!("{} (on{ty} of {tag})", cx.st().url);
+                f = compile_handler(cx, &src, &origin, n).map(|callback| crate::realm::Handler {
+                    callback,
+                    inline_node: Some(n),
+                });
                 if let Some(func) = &f {
                     cx.st()
                         .handlers
@@ -328,7 +338,13 @@ pub mod event_target {
                 }
             }
         }
-        let Some(f) = f else { return Ok(()) };
+        let Some(crate::realm::Handler {
+            callback: f,
+            inline_node,
+        }) = f
+        else {
+            return Ok(());
+        };
         let this = cx.wrap(target_obj(cur));
         // `window.onerror(message, source, lineno, colno, error)`: returning true cancels.
         let info = if ty == "error" && cur == Target::Window {
@@ -359,7 +375,7 @@ pub mod event_target {
             return Ok(());
         }
         let ev_js = cx.wrap(event);
-        let r = cx.invoke(&f, this.into(), &[ev_js.into()])?;
+        let r = cx.invoke_at(&f, this.into(), &[ev_js.into()], inline_node)?;
         if let Some(v) = r {
             let v = cx.local(&v);
             if v.is_false() {
@@ -373,7 +389,12 @@ pub mod event_target {
         Ok(())
     }
 
-    fn compile_handler(cx: &mut Cx<'_, '_, '_>, body: &str) -> Option<Value> {
+    fn compile_handler(
+        cx: &mut Cx<'_, '_, '_>,
+        body: &str,
+        name: &str,
+        node: NodeId,
+    ) -> Option<Value> {
         if cx.st().scripting_disabled() {
             return None;
         }
@@ -381,10 +402,24 @@ pub mod event_target {
         let src = v8::String::new(cx.scope, &code)?;
         let scope = &mut *cx.scope;
         v8::tc_scope!(let tc, scope);
-        let f = v8::Script::compile(tc, src, None).and_then(|s| s.run(tc));
+        let name = v8::String::new(tc, name)?;
+        let origin = v8::ScriptOrigin::new(
+            tc,
+            name.into(),
+            -1,
+            0,
+            false,
+            0,
+            None,
+            false,
+            false,
+            false,
+            None,
+        );
+        let f = v8::Script::compile(tc, src, Some(&origin)).and_then(|s| s.run(tc));
         if let (None, Some(ex)) = (&f, tc.exception()) {
             let msg = tc.message();
-            let err = crate::engine::page_error(tc, ex, msg);
+            let err = crate::engine::handler_error(tc, ex, msg, Some(node));
             cx.realm.shared.borrow_mut().errors.push(err);
         }
         f.map(|v| v8::Global::new(tc, v))

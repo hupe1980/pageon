@@ -67,9 +67,8 @@ fn unzip(bytes: &[u8]) -> std::collections::BTreeMap<String, Vec<u8>> {
 }
 
 fn trace_of(caged: bool, log: &pageon_env::Log) -> (Vec<u8>, Option<pageon_env::Divergence>) {
-    let dir = std::env::temp_dir().join(format!("pageon-trace-{}-{caged}", std::process::id()));
-    std::fs::create_dir_all(&dir).unwrap_or_else(|e| panic!("{e}"));
-    let path = dir.join("trace.zip");
+    let dir = tempfile::tempdir().unwrap_or_else(|e| panic!("{e}"));
+    let path = dir.path().join("trace.zip");
     let last = log.steps.len() - 1;
     let again = Recording::resume(log.clone(), last, Replay::new(log.clone()), true)
         .unwrap_or_else(|e| panic!("{e}"));
@@ -229,7 +228,7 @@ fn a_trace_costs_little_per_step() {
 #[test]
 fn a_trace_carries_no_secret() {
     const SECRET: &str = "s3cret-value-9271";
-    let page_html = "<input aria-label=Key><button onclick=\"out.textContent = 'key ' + document.querySelector('input').value; \
+    let page_html = "<input type=password aria-label=Key><button onclick=\"out.textContent = 'key ' + document.querySelector('input').value; \
         fetch('/save', {method: 'POST', body: document.querySelector('input').value})\">Save</button><p id=out></p>";
     let log = site(vec![
         html("https://k.test/", page_html),
@@ -254,6 +253,14 @@ fn a_trace_carries_no_secret() {
         let mut tab = s
             .open("https://k.test/", LoadOptions::default())
             .unwrap_or_else(|e| panic!("{e}"));
+        let _ = tab.observe();
+        assert!(matches!(
+            tab.act(pageon::Action::Paste(
+                Some("e1".into()),
+                "TRACE_CANARY_77\"\n".into()
+            )),
+            Err(pageon::ActionError::PasswordRequiresSecret)
+        ));
         for a in ["type e1 secret://key", "click e2"] {
             let _ = tab.observe();
             tab.act(a.parse().unwrap_or_else(|e| panic!("{e}")))
@@ -276,6 +283,10 @@ fn a_trace_carries_no_secret() {
     let zip = std::fs::read(&path).unwrap_or_else(|e| panic!("{e}"));
     let files = unzip(&zip);
     for (name, bytes) in &files {
+        assert!(
+            !String::from_utf8_lossy(bytes).contains("TRACE_CANARY"),
+            "{name}"
+        );
         assert!(
             !String::from_utf8_lossy(bytes).contains(SECRET),
             "{name} carries the secret"

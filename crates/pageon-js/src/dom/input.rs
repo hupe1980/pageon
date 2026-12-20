@@ -109,6 +109,15 @@ pub struct ClickKind {
 /// The DOM key for a key name, accepting xdotool-style names as computer-use models send them
 /// (`Return`, `BackSpace`, `Page_Down`, `Left`, `super` …); `None` for an unknown name.
 pub fn key_name(name: &str) -> Option<String> {
+    known_key(name).or_else(|| {
+        // Protocol clients can pass through additional DOM names verbatim.
+        (name.starts_with(|c: char| c.is_ascii_uppercase())
+            && name.bytes().all(|c| c.is_ascii_alphanumeric()))
+        .then(|| name.to_string())
+    })
+}
+
+fn known_key(name: &str) -> Option<String> {
     let mut chars = name.chars();
     if let (Some(c), None) = (chars.next(), chars.next()) {
         return Some(c.to_string());
@@ -140,13 +149,14 @@ pub fn key_name(name: &str) -> Option<String> {
         {
             return Some(format!("F{}", &f[1..]));
         }
-        // Other DOM key names (`NumLock`, `ContextMenu`, `AudioVolumeUp`), as protocol clients
-        // send them.
-        _ if name.chars().next().is_some_and(|c| c.is_ascii_uppercase())
-            && name.chars().all(|c| c.is_ascii_alphanumeric()) =>
-        {
-            return Some(name.to_string());
-        }
+        "numlock" => "NumLock",
+        "scrolllock" => "ScrollLock",
+        "contextmenu" => "ContextMenu",
+        "pause" => "Pause",
+        "printscreen" => "PrintScreen",
+        "audiovolumeup" => "AudioVolumeUp",
+        "audiovolumedown" => "AudioVolumeDown",
+        "audiovolumemute" => "AudioVolumeMute",
         _ => return None,
     };
     Some(k.to_string())
@@ -155,19 +165,24 @@ pub fn key_name(name: &str) -> Option<String> {
 /// A chord (`ctrl+shift+Left`, `Return`, `a`): its modifiers and its key; `None` when a part is
 /// unknown. A chord of modifiers only (`shift`) is that modifier's key.
 pub fn chord(spec: &str) -> Option<(Mods, String)> {
-    let parts: Vec<&str> = spec.split('+').collect();
-    // `+` itself, or a chord ending in `+` (`ctrl++`).
-    let (mods, key) = match parts.as_slice() {
-        [] => return None,
-        [k] => (&[][..], *k),
-        [m @ .., ""] => (m, "+"),
-        [m @ .., k] => (m, *k),
-    };
+    agent_chord(spec).ok()
+}
+
+/// Parse an agent chord, identifying the first invalid part and whether it was a modifier.
+pub fn agent_chord(spec: &str) -> Result<(Mods, String), (&str, bool)> {
     let mut held = Mods::default();
-    for m in mods {
-        held = held.with(m)?;
+    let (prefix, key) = match spec {
+        "+" => return Ok((held, "+".into())),
+        _ if spec.ends_with("++") => (&spec[..spec.len() - 2], "+"),
+        _ => match spec.rsplit_once('+') {
+            Some(parts) => parts,
+            None => return Ok((held, known_key(spec).ok_or((spec, false))?)),
+        },
+    };
+    for m in prefix.split('+') {
+        held = held.with(m).ok_or((m, true))?;
     }
-    Some((held, key_name(key)?))
+    Ok((held, known_key(key).ok_or((key, false))?))
 }
 
 fn now(cx: &Cx<'_, '_, '_>) -> f64 {

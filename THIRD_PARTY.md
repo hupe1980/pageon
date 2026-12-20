@@ -26,6 +26,6 @@ own licences.
 | Lit 3 production modules (lit 3.3.3, lit-element 4.2.2, lit-html 3.3.3, @lit/reactive-element 2.1.2) | `crates/pageon/tests/fixtures/lit/` (tests only) | BSD-3-Clause (`fixtures/lit/LICENSE`) |
 
 Rust dependencies and their licences are checked by `cargo deny` (`deny.toml`). The Puppeteer
-conformance harness (`conformance/puppeteer/`) installs `puppeteer-core` 25.17.0 (Apache-2.0) from
-npm at test time, and the Playwright harness (`conformance/playwright/`) `playwright-core` 1.65.0
+conformance harness (`conformance/puppeteer/`) installs `puppeteer-core` 26.3.0 (Apache-2.0) from
+npm at test time, and the Playwright harness (`conformance/playwright/`) `playwright-core` 1.66.1
 (Apache-2.0); nothing of either is vendored.

@@ -18,7 +18,7 @@ fn login_site() -> Vec<pageon_env::Exchange> {
         html(
             "https://shop.test/login",
             "<form method=post action=/session><input name=user aria-label=User>\
-             <input name=pw type=password aria-label=Password><input name=otp aria-label=Code>\
+             <input name=pw type=password aria-label=Password oninput=console.log(this.value)><input name=otp aria-label=Code>\
              <button>Sign in</button></form><iframe src='https://evil.test/frame'></iframe>",
         ),
         html(
@@ -73,6 +73,11 @@ fn secrets_reach_the_server_and_nothing_else() {
         seen.push(format!("{o:?}"));
         seen.push(tab.observe());
     }
+    let console = tab.view(Dump::Console, Viewport::default(), Budget::o200k(100));
+    assert!(
+        console.contains("secret://shop") && !console.contains(PASSWORD),
+        "{console}"
+    );
     let obs = tab.observe();
     assert!(obs.contains("textbox e2 \"Password\" =\"•••\""), "{obs}");
     // A secret on another origin's field is refused.
@@ -162,4 +167,168 @@ fn secrets_cross_the_cage_by_handle() {
     assert!(o.to_string().contains("secret://shop"));
     let obs = tab.observe().unwrap_or_else(|e| panic!("{e}"));
     assert!(!obs.contains(PASSWORD) && obs.contains("=\"•••\""), "{obs}");
+}
+
+#[test]
+fn password_literals_never_reach_actions_or_recordings() {
+    let rec = Recording::new(Capture::new(site(login_site())));
+    let env = vault(&rec);
+    let session = Session::new(&env);
+    let mut tab = session
+        .open("https://shop.test/login", LoadOptions::default())
+        .unwrap_or_else(|e| panic!("{e}"));
+    let r = find(&tab.observe(), "textbox", "Password");
+    let canary = "SYNTHETIC_75123\"\n";
+    assert!(tab.act(Action::Paste(None, canary.into())).is_err());
+    tab.act(Action::Click(r.clone()))
+        .unwrap_or_else(|e| panic!("{e}"));
+    for action in [
+        Action::Type(r.clone(), canary.into()),
+        Action::TypeFocused(canary.into()),
+        Action::Paste(Some(r.clone()), canary.into()),
+        Action::Paste(None, canary.into()),
+    ] {
+        let Err(e) = tab.act(action) else {
+            panic!("accepted password literal")
+        };
+        assert!(matches!(e, ActionError::PasswordRequiresSecret), "{e}");
+        assert!(!e.to_string().contains("SYNTHETIC_75123"));
+    }
+    assert!(
+        tab.act(Action::Type("e99999".into(), canary.into()))
+            .is_err()
+    );
+    let observed = tab.observe();
+    assert!(
+        !observed.contains("•••") && !observed.contains("SYNTHETIC_75123"),
+        "{observed}"
+    );
+    assert!(
+        tab.act(Action::Type(r.clone(), "secret://shop".into()))
+            .is_ok()
+    );
+    assert!(tab.act(Action::Type(r, String::new())).is_ok());
+    assert!(
+        !serde_json::to_string(&rec.log())
+            .unwrap_or_else(|e| panic!("{e}"))
+            .contains("SYNTHETIC_75123")
+    );
+}
+
+#[test]
+fn focus_handler_cannot_redirect_password_entry() {
+    for paste in [true, false] {
+        let env = Replay::new(site(vec![html(
+            "https://shop.test/",
+            "<input aria-label=Login onfocus=\"this.type='password'\" oninput=\"document.title='edited'\">",
+        )]));
+        let session = Session::new(&env);
+        let mut tab = session
+            .open("https://shop.test/", LoadOptions::default())
+            .unwrap_or_else(|e| panic!("{e}"));
+        let r = find(&tab.observe(), "textbox", "Login");
+        let a = if paste {
+            Action::Paste(Some(r), "sample".into())
+        } else {
+            Action::Type(r, "sample".into())
+        };
+        assert!(matches!(
+            tab.act(a),
+            Err(ActionError::PasswordRequiresSecret)
+        ));
+        let view = tab.observe();
+        assert!(!view.contains("edited") && !view.contains("•••"), "{view}");
+    }
+}
+
+#[test]
+fn redirected_focus_never_receives_the_entry() {
+    for value in ["sample", "secret://shop"] {
+        let env = vault(Replay::new(site(vec![html(
+            "https://shop.test/",
+            r#"<input aria-label="Login" onfocus="other.focus()">
+               <input type=password id=other aria-label="Other" oninput="document.title='edited'">"#,
+        )])));
+        let session = Session::new(&env);
+        let mut tab = session
+            .open("https://shop.test/", LoadOptions::default())
+            .unwrap_or_else(|e| panic!("{e}"));
+        let r = find(&tab.observe(), "textbox", "Login");
+        assert!(tab.act(Action::Type(r, value.into())).is_err());
+        let view = tab.observe();
+        assert!(
+            !view.contains("edited") && !view.contains("•••") && !view.contains("sample"),
+            "{view}"
+        );
+    }
+}
+
+#[test]
+fn rejected_password_edits_are_absent_on_replay() {
+    let rec = Recording::new(Replay::new(site(vec![html(
+        "https://shop.test/login",
+        r#"<form onsubmit="document.title='submitted'"><input type=password aria-label=Password oninput="document.title='edited'"></form>"#,
+    )])));
+    {
+        let session = Session::new(&rec);
+        let mut tab = session
+            .open("https://shop.test/login", LoadOptions::default())
+            .unwrap_or_else(|e| panic!("{e}"));
+        let r = find(&tab.observe(), "textbox", "Password");
+        tab.act(Action::Click(r)).unwrap_or_else(|e| panic!("{e}"));
+        let steps = rec.log().steps.len();
+        assert!(matches!(
+            tab.act(Action::Paste(None, "test-rejected".into())),
+            Err(ActionError::PasswordRequiresSecret)
+        ));
+        assert_eq!(rec.log().steps.len(), steps);
+        let view = tab.observe();
+        assert!(
+            !view.contains("edited") && !view.contains("submitted") && !view.contains("•••"),
+            "{view}"
+        );
+        tab.act(Action::Wait(1)).unwrap_or_else(|e| panic!("{e}"));
+    }
+    let log = rec.log();
+    let last = log.steps.len() - 1;
+    let again = Recording::resume(log.clone(), last, Replay::new(log.clone()), true)
+        .unwrap_or_else(|e| panic!("{e}"));
+    let session = Session::new(&again);
+    pageon::replay::rerun(
+        &mut pageon::replay::InProcess::new(&session),
+        &log.steps,
+        last,
+        &mut |_, _| {},
+    )
+    .unwrap_or_else(|e| panic!("{e}"));
+}
+
+#[test]
+fn diagnostics_redact_before_quoting_or_clipping() {
+    let log = site(vec![html(
+        "https://shop.test/",
+        r#"<input type=password aria-label=Key oninput="console.log('x'.repeat(490)+this.value);throw Error(this.value)">"#,
+    )]);
+    let env = Secrets::new(Replay::new(log)).with(
+        "key",
+        Secret::value("PREFIX_77\"SECRET_23").origins(["https://shop.test"]),
+    );
+    let session = Session::new(&env);
+    let mut tab = session
+        .open("https://shop.test/", LoadOptions::default())
+        .unwrap_or_else(|e| panic!("{e}"));
+    let field = find(&tab.observe(), "textbox", "Key");
+    let action = tab
+        .act(Action::Type(field, "secret://key".into()))
+        .unwrap_or_else(|e| panic!("{e}"));
+    assert!(!format!("{action:?}").contains("PREFIX_77"));
+    for mode in [Dump::Console, Dump::Errors] {
+        let view = tab.view(mode, Viewport::default(), Budget::o200k(1000));
+        assert!(
+            view.contains("secret://key")
+                && !view.contains("PREFIX_77")
+                && !view.contains("SECRET_23"),
+            "{view}"
+        );
+    }
 }

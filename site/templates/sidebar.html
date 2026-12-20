@@ -1,6 +1,4 @@
-{# The docs sidebar. Expects `docs` (the docs section) and `current` (the page path). #}
-{% set groups = ["Start", "Interfaces", "Concepts", "Safety", "Reproducible sessions", "Reference"] %}
-{% for g in groups %}
+{% for g in config.extra.doc_groups %}
 <div class="sidebar__group">
   <p>{{ g }}</p>
   <ul>

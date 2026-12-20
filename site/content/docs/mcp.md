@@ -1,20 +1,31 @@
 +++
 title = "MCP server"
-description = "pageon as an MCP browser server for Claude Code, Claude Desktop, Cursor and any MCP host: typed outcomes, tabs, reset, lookahead and takeover."
+description = "Connect Claude Code, Claude Desktop or Cursor to the pageon MCP server. Configure permissions, use browser tools and review actions."
 weight = 11
 [extra]
-seo_title = "MCP browser server for Claude Code, Cursor and any MCP host"
+seo_title = "MCP browser server for Claude Code and Cursor"
 group = "Interfaces"
 nav = "MCP server"
 +++
 
 `pageon mcp` is an MCP server over stdio, or over Streamable HTTP with `--http`. Pages run in
-the sandbox, and every option of the CLI applies: origins, secrets, guard, recording. Local
+the sandbox. Set origins, secrets, guards and recording at server startup. Local
 `file:` pages are off unless you pass `--allow-files`.
 
 It speaks MCP `2026-07-28`, where every request carries its own version and capabilities and
 `server/discover` replaces the handshake, and the `initialize` revisions from `2024-11-05` to
 `2025-11-25`, in the same process. Clients pick by what they send; nothing to configure.
+
+Use the optional `dialog` string on `browser_click`, `browser_type`, `browser_select`, `browser_press`, `browser_paste` and `browser_call_tool`. The session default is dismissal. For passwords use `browser_type` with a configured `secret://NAME`. On `password_requires_secret`, retry with that handle.
+
+If `browser_open` or `browser_tabs` fails before loading the new document, the previous tab keeps its refs, form values and history. Read `structuredContent.error` before retrying.
+
+For a trusted local app, start the server with
+`pageon mcp --private-network loopback --origin http://localhost:3000`.
+Both `browser_open` and `browser_tabs` with action `new` accept bare hosts. A local host uses HTTP and other domains use HTTPS. Relative paths require `--allow-files` and use the server’s working directory.
+
+If a request needs a new permission, the tool error asks the operator to change
+the server configuration. See [network access](@/docs/security.md#the-private-network).
 
 ## Add it to your host
 
@@ -68,14 +79,20 @@ collector that is down costs a call nothing.
 
 ## Tools
 
+`browser_find {"query":"product 7"}` reports separate counts for complete and partial matches. Check the first result and its flags before acting. Use [section search](@/docs/views.md#search-one-section) to narrow the results.
+
+Call `browser_view` with `{"kind":"markdown"}` to read. For `[Guide][e7]`, call `browser_click` with `{"ref":"e7"}` in the same tab. To inspect destinations, use `{"kind":"markdown","links":true}`. Other view kinds reject the `links` field.
+
 | Group | Tools |
 | --- | --- |
-| Read | `browser_open`, `browser_observe`, `browser_find`, `browser_view` (`markdown`, `text`, `requests`, `errors`), `browser_screenshot` |
+| Read | `browser_open`, [`browser_observe`](@/docs/views.md#budgets), [`browser_find`](@/docs/views.md#finding-elements), `browser_view` (`markdown`, `text`, `requests`, `errors`, `console`), `browser_screenshot` |
 | Tabs | `browser_tabs` (`new`, `select`, `close`, `list`) |
 | Act | `browser_click`, `browser_type`, `browser_upload`, `browser_press`, `browser_select`, `browser_paste`, `browser_hover`, `browser_drag`, `browser_scroll`, `browser_wait`, `browser_back`, `browser_forward`, `browser_call_tool` |
 | Explore | `browser_lookahead`, `browser_reset` |
 | Reuse | `browser_workflow_save`, `browser_workflow_run` |
 | People | `browser_takeover` |
+
+Workflow runs can submit forms. Takeover lets a person act on the live page. Both tools advertise potentially destructive actions. Lookahead can make live reads, and resetting the session cannot reverse external effects. Treat tool annotations as hints when choosing an action.
 
 Every action answers with its [outcome](@/docs/actions.md#outcomes), what changed on the page,
 and its step number. A failure is an `isError` result with a `kind` and guidance on what to do

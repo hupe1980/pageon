@@ -1,36 +1,55 @@
 # pageon for Python
 
+Use Python to inspect a page, act on a control and check what changed. Each `Browser` starts a local `pageon mcp` process. Page scripts run in a sandbox by default.
+
+## Install
+
+Use CPython 3.11 or newer. A platform wheel includes the matching browser. From a directory containing just the wheel for your platform, run `python -m pip install ./pageon-*.whl`. Wheels target Apple silicon on macOS 11+ and Linux x86-64 or ARM64 with glibc 2.35+.
+
+For a source install, build the CLI and bindings from the same checkout.
+
 ```sh
-brew install hupe1980/tap/pageon   # the browser (or cargo install pageon; or set PAGEON_BIN)
-pip install pageon
+cargo build --locked --release -p pageon
+export PATH="$PWD/target/release:$PATH"
+python -m pip install ./bindings/python
 ```
 
-Drive the browser. Each `Browser` runs `pageon mcp` as a child process, and the page's code runs
-in its sandbox:
+Set `binary=` or `PAGEON_BIN` to choose a specific executable. Otherwise the client checks the Python environment’s scripts directory before `PATH`. It warns if the versions differ.
+
+For a trusted local server, use `Browser(private_network="loopback", origins=["http://localhost:3000"])`.
+Both `open()` and `new_tab()` accept bare hosts. Use `localhost:3000` for HTTP or supply an explicit HTTPS URL. Local files require `allow_files=True`.
+
+## Try a local page
+
+This example creates a temporary page and switches shipping options without contacting a website.
 
 ```python
-from pageon import Browser, ActionError
+from pathlib import Path
+from tempfile import TemporaryDirectory
 
-with Browser() as browser:
-    tab = browser.open("https://example.com")
-    print(tab.observe())                 # the ax view, with refs
-    try:
-        out = tab.click("e1")
-        print(out)                       # ok click e1 · navigated to …
-        print(out.observation)           # what changed
-    except ActionError as e:
-        print(e.kind, e.guidance)        # e.g. not_actionable: wait until it is enabled
+from pageon import Browser
+
+with TemporaryDirectory() as folder, Browser(allow_files=True) as browser:
+    page = Path(folder) / "shipping.html"
+    page.write_text(
+        '<label><input type="radio" name="ship">Express</label>'
+        '<label><input type="radio" name="ship" checked>Standard</label>',
+        encoding="utf-8",
+    )
+    tab = browser.open(page.as_uri())
+    print(tab.opened.observation)
+    result = tab.click("e1")
+    print(result.observation)
 ```
 
-`Browser` takes the CLI's options as arguments: `sandbox`, `private_network`, `allow_files`
-(off: agents cannot open `file:` pages), `origins`, `read_origins`, `secrets` (`"name@origin"`;
-values from `PAGEON_SECRET_<NAME>`), `files` (staged uploads), `state`, `save_state`, `replay`,
-`record`, `budget`, `guard`, `binary`, and the identity and policy options `profile`,
-`platform`, `identity`, `signature_tag`, `passkeys`, `cross_site_writes` and `robots`. An invalid option raises `PageonError` with pageon's message.
+Look for `Express` changing to `checked`. The first observation shows the current budgeted view. Later observations show changes unless you pass `full=True`. Regional counts show where items were omitted. Use references from the current view.
 
-| `Tab` | |
+## Tab operations
+
+| Method | Purpose |
 | --- | --- |
-| `observe(detail=…)`, `view(kind)`, `find(query)` | The agent view (full, compact or what changed); `markdown`, `text`, `errors`, `requests`; a search of the whole page |
+| `view(links=True)` | Include Markdown URL definitions. For `[Guide][e7]`, use `tab.click("e7")` in the same tab |
+| `observe(detail=…)`, `view(kind="markdown", *, links=False)`, `find(query, under=None)` | The agent view (full, compact or what changed); `markdown`, `text`, `errors`, `console`, `requests`; `tab.find("product 7")` ranks complete matches first and accepts an optional section heading |
 | `click`, `type`, `upload`, `press`, `select`, `paste`, `hover`, `drag`, `scroll`, `wait`, `back`, `forward` | Actions; each returns an `Outcome`, or raises `ActionError` with `kind` and `guidance` |
 | `screenshot(marks=…)`, `crop(ref)` | Pixels, with set-of-marks or provenance |
 | `reset(step)` | Go back to a step exactly, sending nothing again |
@@ -40,18 +59,14 @@ values from `PAGEON_SECRET_<NAME>`), `files` (staged uploads), `state`, `save_st
 | `takeover(reason)` | A live view for a person (CAPTCHAs, second factors) |
 | `close()` | Close the tab (`browser.new_tab(url)` opens another) |
 
-BrowserGym and AgentLab run on pageon unchanged (`pip install "pageon[browsergym]"`):
+## Errors and dialogs
 
-```python
-import gymnasium as gym, pageon.browsergym
-pageon.browsergym.register(replace=True)
-env = gym.make("browsergym/miniwob.click-button")
-```
+Catch `ActionError` and inspect `kind` and `guidance`. For `invalid_key`, correct the key name and retry the sequence. For `password_requires_secret`, configure an [origin-bound secret](https://hupe1980.github.io/pageon/docs/secrets/) and pass its handle to `tab.type`.
 
-Serialize captured pages (no browser needed):
+Dialogs are dismissed by default. Use `tab.click(ref, dialog="accept")` for one action. Prompt text can appear in the result and recording, so keep it non-sensitive. Page tools take `dialog_answer=`.
 
-```python
-import pageon
-cap = pageon.Capture.load("page.capture.json.gz")
-print(pageon.ax(cap, budget=4000))
-```
+## Refusals
+
+Check `tab.opened.refusal` after opening a page and `outcome.refusal` after an action. On `challenge`, pause for the operator. With their approval use `tab.takeover("Review challenge")`, then check `tab.observe(full=True)` against the expected result. Stop if the operator is unavailable or the handoff times out. A rate limit with `retry_capped` set exceeds the displayed wait. Stop instead of scheduling a retry at the cap.
+
+See the [Python guide](https://hupe1980.github.io/pageon/docs/python/) for configuration and the [BrowserGym guide](https://hupe1980.github.io/pageon/docs/browsergym/) for agent tasks.

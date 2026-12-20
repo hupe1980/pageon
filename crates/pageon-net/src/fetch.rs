@@ -205,6 +205,7 @@ fn egress(net: &Net, req: &FetchRequest, url: &Url) -> Result<(), FetchError> {
         });
     }
     if !net.allow_private
+        && !net.loopback.allows(url)
         && let Some(host) = private_host_of(url.as_str())
     {
         return Err(FetchError::Blocked {
@@ -270,6 +271,7 @@ fn fetch_robots(
     // RFC 9309 2.3.1.2: follow at least five redirects.
     for _ in 0..=5 {
         if !run.net.allow_private
+            && !run.net.loopback.allows(&url)
             && let Some(host) = private_host_of(url.as_str())
         {
             return Err(FetchError::Blocked {
@@ -289,6 +291,7 @@ fn fetch_robots(
         };
         let mut req = pageon_env::Request::get(url.as_str());
         req.allow_private = run.net.allow_private;
+        req.loopback_only = !req.allow_private && run.net.loopback.allows(&url);
         req.headers.push(("accept".into(), "text/plain,*/*".into()));
         let res = match run.env.fetch(&req) {
             Ok(r) => r,
@@ -304,6 +307,14 @@ fn fetch_robots(
             Err(e) => {
                 entry.outcome = Outcome::Failed(e.to_string());
                 entries.push(entry);
+                // Stop before fetching the document. A transient failure must not
+                // become a cached denial for every subsequent visit to this origin.
+                if matches!(
+                    e,
+                    NetError::Network(_) | NetError::Timeout(_) | NetError::Tls(_)
+                ) {
+                    return Err(net_error(page, e));
+                }
                 return Ok(crate::Robots::DisallowAll(format!(
                     "robots.txt is unreachable ({e})"
                 )));
@@ -446,6 +457,7 @@ impl Run<'_> {
                 headers,
                 body,
                 allow_private: self.net.allow_private,
+                loopback_only: !self.net.allow_private && self.net.loopback.allows(url),
                 labels: self.net.labels.clone(),
                 cause: self.net.cause.clone(),
                 shown_url: None,
@@ -910,6 +922,7 @@ pub(crate) fn stream_request(
         return Err(e);
     };
     if !net.allow_private
+        && !net.loopback.allows(&http)
         && let Some(host) = private_host_of(http.as_str())
     {
         return refuse(
@@ -949,6 +962,7 @@ pub(crate) fn stream_request(
     }
     req.headers = headers;
     req.allow_private = net.allow_private;
+    req.loopback_only = !req.allow_private && net.loopback.allows(&http);
     req.labels = vec![dest.as_str().to_string()];
     req.cause.clone_from(&net.cause);
     Ok(req)

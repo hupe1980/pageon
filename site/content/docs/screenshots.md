@@ -4,7 +4,7 @@ description = "Screenshots from the layout the agent acts on: viewport and full 
 weight = 22
 [extra]
 seo_title = "Screenshots and set-of-marks for vision models"
-group = "Concepts"
+group = "Working with pages"
 nav = "Screenshots"
 +++
 
@@ -24,6 +24,8 @@ pageon fetch https://shop.example --screenshot safe.png --mask        # untruste
 `--marks` outlines every visible element and labels it with its ref from the `ax` view; the
 legend goes to stdout (`button e7 "Log out"`). A vision model can answer `click e7`, and the
 action resolves to the same element.
+
+Labels sit beside controls when space permits. On crowded pages, pageon minimizes the area covered on controls first, then on other labels. Check the legend or crop a control if its label overlaps another.
 
 ## Crops with provenance
 

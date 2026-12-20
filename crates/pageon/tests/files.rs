@@ -190,7 +190,7 @@ fn uploads_are_refused_with_guidance() {
             .to_string()
     };
     let e = err(&mut tab, &format!("upload {attach} /etc/passwd"));
-    assert!(e.contains("is not staged") && e.contains("--file"), "{e}");
+    assert!(e.contains("is not staged") && !e.contains("--file"), "{e}");
     let e = err(&mut tab, &format!("upload {attach} cv,cv"));
     assert!(e.contains("takes one file"), "{e}");
     let e = err(

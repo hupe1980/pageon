@@ -37,6 +37,7 @@ def serve(root: Path = FIXTURES, port: int = PORT):
         yield server.server_address[1]
     finally:
         server.shutdown()
+        server.server_close()
 
 
 def fixture_url(port: int, rel: str, origin: str = "a") -> str:

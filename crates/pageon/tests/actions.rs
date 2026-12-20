@@ -317,7 +317,10 @@ fn us2_links_history_and_get_forms() {
 #[test]
 fn us2_post_forms_set_cookies_and_redirect() {
     let env = Capture::new(site(shop()));
-    let session = Session::new(&env);
+    let session = Session::new(pageon::Secrets::new(&env).with(
+        "pw",
+        pageon::Secret::value("s3cret").origins(["https://shop.test"]),
+    ));
     let (mut tab, obs) = open(&session, "https://shop.test/login");
     act(
         &mut tab,
@@ -325,7 +328,7 @@ fn us2_post_forms_set_cookies_and_redirect() {
     );
     act(
         &mut tab,
-        &format!("type {} s3cret", find(&obs, "textbox", "Password")),
+        &format!("type {} secret://pw", find(&obs, "textbox", "Password")),
     );
     let o = act(
         &mut tab,
@@ -541,12 +544,18 @@ fn us4_fresh_scripts_are_not_fetched_again() {
 #[test]
 fn replayed_tab_sessions_are_identical() {
     let run = || {
-        let session = Session::new(Replay::new(site(shop())));
+        let session = Session::new(pageon::Secrets::new(Replay::new(site(shop()))).with(
+            "pw",
+            pageon::Secret::value("test-pass").origins(["https://shop.test"]),
+        ));
         let (mut tab, obs) = open(&session, "https://shop.test/login");
         let mut lines = vec![obs];
         for a in [
             format!("type {} ada", find(&lines[0], "textbox", "User")),
-            format!("type {} pw", find(&lines[0], "textbox", "Password")),
+            format!(
+                "type {} secret://pw",
+                find(&lines[0], "textbox", "Password")
+            ),
             "press Tab".to_string(),
             "wait 300".to_string(),
             format!("click {}", find(&lines[0], "button", "Sign in")),
@@ -576,7 +585,7 @@ fn query(obs: &str) -> String {
 
 /// Solves one episode through the public API; returns the reward `#reward-last` shows.
 fn solve(task: &str, log: pageon_env::Log) -> Result<f64, String> {
-    let session = Session::new(Replay::new(log));
+    let session = Session::new(miniwob_vault(log, task));
     let (mut tab, obs) = open(&session, &format!("{MINIWOB_ORIGIN}miniwob/{task}.html"));
     let q = query(&obs);
     let args: Vec<String> = q
@@ -591,7 +600,7 @@ fn solve(task: &str, log: pageon_env::Log) -> Result<f64, String> {
             .map_err(|e| format!("{a}: {e}"))
     }
     let tab = &mut tab;
-    let run = |tab: &mut Tab<'_, Replay>, a: String| step(tab, a);
+    let run = step;
     let button = |name: &str| find(&obs, "button", name);
     match task {
         "click-button" => run(tab, format!("click {}", button(&args[0])))?,
@@ -662,14 +671,14 @@ fn solve(task: &str, log: pageon_env::Log) -> Result<f64, String> {
         }
         "enter-password" => {
             for (r, _) in refs(&obs, "textbox") {
-                run(tab, format!("type {r} {}", args[0]))?;
+                run(tab, format!("type {r} secret://fixture"))?;
             }
             run(tab, format!("click {}", button("Submit")))?;
         }
         "login-user" => {
             let fields = refs(&obs, "textbox");
             run(tab, format!("type {} {}", fields[0].0, args[0]))?;
-            run(tab, format!("type {} {}", fields[1].0, args[1]))?;
+            run(tab, format!("type {} secret://fixture", fields[1].0))?;
             run(tab, format!("click {}", button("Login")))?;
         }
         "choose-list" => {

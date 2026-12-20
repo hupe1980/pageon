@@ -3,7 +3,8 @@ name = "pageon"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
-description = "The browser engine built for AI agents: compact page views with stable refs, typed actions, sandboxed pages, replay and fork; MCP, CDP and WebDriver BiDi servers"
+description = "Rust browser engine for AI agents with sandboxed sessions, offline replay, MCP, CDP and WebDriver BiDi"
+documentation = "https://hupe1980.github.io/pageon/docs/rust/"
 license.workspace = true
 repository.workspace = true
 homepage.workspace = true
@@ -17,6 +18,7 @@ name = "pageon"
 path = "src/main.rs"
 
 [dependencies]
+tempfile = "3"
 pageon-dom.workspace = true
 pageon-env.workspace = true
 pageon-layout.workspace = true
@@ -26,6 +28,7 @@ pageon-js.workspace = true
 pageon-net.workspace = true
 serde_json.workspace = true
 url = "2"
+strsim = "0.11"
 clap = { version = "4", features = ["derive", "env"] }
 procage.workspace = true
 serde.workspace = true

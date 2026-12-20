@@ -52,6 +52,7 @@ impl Driver for Operator<'_> {
     fn open(&mut self, url: &str, recorded: LoadOptions) -> Result<(), String> {
         let options = LoadOptions {
             allow_private_network: self.options.allow_private_network,
+            loopback: self.options.loopback.clone(),
             robots: self.options.robots,
             allow_files: self.options.allow_files,
             ..recorded

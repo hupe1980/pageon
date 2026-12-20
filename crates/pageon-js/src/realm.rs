@@ -124,6 +124,15 @@ pub enum Target {
     Object(u32),
 }
 
+/// The callback and, only for a compiled content attribute, its owning node.
+#[derive(Debug, Clone)]
+pub struct Handler {
+    /// Compiled content attribute or assigned function.
+    pub callback: Value,
+    /// Owning element for content attributes only.
+    pub inline_node: Option<NodeId>,
+}
+
 /// An event listener.
 #[derive(Debug, Clone)]
 pub struct Listener {
@@ -266,6 +275,9 @@ pub struct Dialog {
     pub kind: String,
     /// The message.
     pub message: String,
+    /// Explicit plain text supplied for a prompt. Page-provided defaults stay in the page.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub answer: Option<String>,
     /// Whether it was accepted (alerts are always acknowledged).
     pub accepted: bool,
 }
@@ -515,7 +527,7 @@ pub struct State {
     /// Listeners per target.
     pub listeners: HashMap<Target, Vec<Listener>>,
     /// Event handler IDL attributes: (world, target, event type) → callback.
-    pub handlers: HashMap<(u32, Target, String), Value>,
+    pub handlers: HashMap<(u32, Target, String), Handler>,
     /// The script element being run.
     pub current_script: Option<NodeId>,
     /// While the parser runs: what `document.write` wrote during the current script, for the
@@ -595,9 +607,9 @@ pub struct State {
     pub dialogs_more: usize,
     /// Popups beyond [`MAX_PER_ACTION`] since the last check (not opened, counted).
     pub popups_more: usize,
-    /// Requests the document has made (`fetch`, XHR), against [`crate::dom::net::MAX_REQUESTS`].
+    /// Document request count for `fetch` and XHR.
     pub requests_made: u32,
-    /// Modules the document has fetched, against [`crate::modules::MAX_MODULES`].
+    /// Module fetch count for this document.
     pub modules_loaded: u32,
     /// The element under the pointer.
     pub hovered: Option<NodeId>,
@@ -625,6 +637,8 @@ pub struct State {
     pub click_count: u8,
     /// Accept dialogs (`confirm` → true, `prompt` → its default) instead of dismissing them.
     pub accept_dialogs: bool,
+    /// Explicit answer for the current agent action only.
+    pub dialog_answer: Option<String>,
     /// `MutationObserver`s with registrations (slab ids, creation order).
     pub observers: Vec<u32>,
     /// `IntersectionObserver`s with targets to report.
@@ -846,6 +860,7 @@ impl Shared {
         if self.errors.len() < 1000 {
             self.errors.push(PageError {
                 kind,
+                inline_node: None,
                 message: message.into(),
                 source: source.into(),
                 line: 0,

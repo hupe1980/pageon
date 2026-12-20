@@ -210,7 +210,11 @@ fn local_pages_keep_their_own_files() {
         .map(|_| ())
         .unwrap_err();
     assert!(matches!(e, LoadError::LocalFilesOff(_)), "{e:?}");
-    assert!(e.guidance().contains("--allow-files"), "{}", e.guidance());
+    assert!(
+        e.guidance().contains("LoadOptions::allow_files"),
+        "{}",
+        e.guidance()
+    );
 }
 
 /// Starts `pageon mcp` against the live environment and calls `browser_open` with `url`.

@@ -43,3 +43,37 @@ fn ax_is_fast_on_real_pages() {
         worst.0
     );
 }
+
+#[test]
+#[ignore = "timing; run in release on an idle host"]
+fn first_count_in_fresh_process() {
+    const CHILD: &str = "PAGEON_FIRST_COUNT_CHILD";
+    if std::env::var_os(CHILD).is_some() {
+        let text = "Checkout, shipping and payment. ".repeat(330);
+        let start = Instant::now();
+        let tokens = pageon_agent::count_tokens(&text[..10_000]);
+        let elapsed = start.elapsed();
+        println!("first count: {elapsed:?}");
+        assert!(tokens > 0);
+        assert!(elapsed < std::time::Duration::from_millis(5), "{elapsed:?}");
+        return;
+    }
+    let exe = std::env::current_exe().unwrap_or_else(|e| panic!("{e}"));
+    let output = std::process::Command::new(exe)
+        .env(CHILD, "1")
+        .args([
+            "--ignored",
+            "--exact",
+            "first_count_in_fresh_process",
+            "--nocapture",
+        ])
+        .output()
+        .unwrap_or_else(|e| panic!("{e}"));
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    assert!(
+        output.status.success() && stdout.contains("first count:"),
+        "{stdout}{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    print!("{stdout}");
+}

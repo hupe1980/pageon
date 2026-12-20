@@ -80,6 +80,7 @@ impl<E: Env> Session<E> {
         {
             let mut net = self.net.borrow_mut();
             net.allow_private = options.allow_private_network;
+            net.loopback.clone_from(&options.loopback);
             net.robots = options.robots;
             net.prefer_markdown = options.prefer_markdown;
             net.take_log();
@@ -161,15 +162,15 @@ impl<E: Env> Session<E> {
         &self.env
     }
 
-    /// Opens a page in a new tab: it stays live, so an agent can act on it (see [`Tab`]).
+    /// Opens a live [`Tab`]. Run the example from the repository root.
     ///
     /// ```no_run
-    /// use pageon::{Action, Live, LoadOptions, Session};
+    /// use pageon::{Live, LoadOptions, Session};
     ///
     /// let session = Session::new(Live::default());
-    /// let mut tab = session.open("https://example.com/login", LoadOptions::default())?;
+    /// let mut tab = session.open("./bench/fixtures/pages/checkout.html", LoadOptions::default())?;
     /// println!("{}", tab.observe());
-    /// let outcome = tab.act("type e3 ada".parse()?)?;
+    /// let outcome = tab.act("click e7".parse()?)?;
     /// println!("{outcome}");
     /// # Ok::<(), Box<dyn std::error::Error>>(())
     /// ```

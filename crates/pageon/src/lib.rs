@@ -1,18 +1,18 @@
-//! pageon: a browser engine for autonomous agents.
+//! A Rust browser engine for AI agents.
 //!
-//! pageon loads, runs and lays out web pages by itself (no Chromium) and gives an agent what it
-//! needs to act on them: a compact view with stable element refs, typed actions with typed
-//! outcomes, pixels on demand, and a sandbox, egress policy and secrets vault around the page.
-//! Every request, clock reading and random draw goes through one [`Env`] ([`Live`], a
-//! [`Recording`] of it, or an offline [`Replay`]), so sessions replay byte for byte.
+//! Use [`Session`] for trusted pages and [`Sandbox`] to isolate untrusted pages.
+//! Observe a tab to get element refs, then act on a ref and inspect the outcome.
+//! [`Env`] supplies network responses, time and randomness for live use or replay.
+//!
+//! Run this example from the repository root.
 //!
 //! ```no_run
 //! use pageon::{Live, LoadOptions, Session};
 //!
 //! let session = Session::new(Live::default());
-//! let mut tab = session.open("https://example.com/login", LoadOptions::default())?;
+//! let mut tab = session.open("./bench/fixtures/pages/checkout.html", LoadOptions::default())?;
 //! println!("{}", tab.observe());                     // the agent view, with refs
-//! let out = tab.act("type e3 ada".parse()?)?;        // a typed outcome
+//! let out = tab.act("click e7".parse()?)?;        // a typed outcome
 //! println!("{out}");
 //! # Ok::<(), Box<dyn std::error::Error>>(())
 //! ```
@@ -71,14 +71,15 @@ pub mod viewer;
 pub mod workflow;
 
 pub use config::{Config, ConfigError};
-pub use error::LoadError;
+pub use error::{LoadError, Surface};
 pub use files::{Files, mime_type};
 pub use frames::{Frame, FrameState, MAX_DEPTH, MAX_FRAMES};
 pub use guard::{CommandGuard, GUARD_TIMEOUT};
-pub use load::{DialogPolicy, LoadOptions, load};
+pub use load::{DialogPolicy, LoadOptions, load, resolve_target};
 pub use pageon_agent::Filter;
 pub use pageon_agent::{Budget, Capture, Episode, Mode, Target, Tokenizer};
 pub use pageon_dom::{Namespace, NodeId, QuirksMode};
+pub use pageon_env::Loopback;
 pub use pageon_env::{Env, Identity, Limits, Live, Platform, Profile, Recording, Replay, Request};
 pub use pageon_js::Dialog;
 pub use pageon_js::{DragKind, Dragged};
@@ -334,12 +335,26 @@ pub enum Read {
         /// At most this many.
         limit: usize,
     },
+    /// Search within a uniquely named top-document heading.
+    FindUnder {
+        /// Search words.
+        query: String,
+        /// From one to twenty results.
+        limit: usize,
+        /// Exact heading name.
+        under: String,
+    },
     /// One element's line, by ref.
     Line(String),
     /// What is at a viewport point.
     At(f64, f64),
     /// The page as Markdown within a budget.
-    Markdown(Budget),
+    Markdown {
+        /// Maximum tokens, including any definitions.
+        budget: Budget,
+        /// Append destinations for the retained links.
+        links: bool,
+    },
 }
 
 /// Dump formats.
@@ -358,10 +373,14 @@ pub enum Dump {
     Ax,
     /// The main content as Markdown, same defaults (see [`Document::markdown`]).
     Markdown,
+    /// Main content with a reference definition for each retained link.
+    MarkdownLinks,
     /// Every request of the load, one per line (see [`Document::requests`]).
     Requests,
     /// Script errors of the page and its frames, one per line.
     Errors,
+    /// Recent console messages and script errors from a live tab.
+    Console,
 }
 
 /// Parses an HTML string as if it were loaded from `base_url` (no network, no environment).
@@ -419,6 +438,11 @@ impl Document {
     /// HTTP status of the final response (200 for files and strings).
     pub fn status(&self) -> u16 {
         self.status
+    }
+
+    fn http_status(&self) -> Option<u16> {
+        (self.final_url.starts_with("https://") || self.final_url.starts_with("http://"))
+            .then_some(self.status)
     }
 
     /// MIME type essence, e.g. `text/html`.
@@ -500,6 +524,9 @@ impl Document {
             Dump::Boxes => self.boxes(Viewport::default()),
             Dump::Ax => self.ax(Viewport::default(), Budget::o200k(4000)),
             Dump::Markdown => self.markdown(Viewport::default(), Budget::o200k(4000)),
+            Dump::MarkdownLinks => self.markdown_links(Viewport::default(), Budget::o200k(4000)),
+            // Only the live tab has the vault context to redact console messages.
+            Dump::Console => "console requires a live tab".into(),
             Dump::Errors => {
                 let mut out = Vec::new();
                 let mut stack = vec![self];
@@ -529,6 +556,7 @@ impl Document {
             Dump::Boxes => self.boxes(viewport),
             Dump::Ax => self.ax(viewport, budget),
             Dump::Markdown => self.markdown(viewport, budget),
+            Dump::MarkdownLinks => self.markdown_links(viewport, budget),
             other => self.dump(other),
         }
     }
@@ -616,15 +644,19 @@ impl Document {
     }
 
     /// The agent view: landmarks, headings, quoted text and actionable elements with refs, cut to
-    /// `budget` (format v1).
+    /// `budget` (AX format 2).
     pub fn ax(&self, viewport: Viewport, budget: Budget) -> String {
         pageon_agent::ax(&self.capture(viewport), budget)
     }
 
-    /// The main content as Markdown: visible text only, links absolute and carrying the refs of
-    /// the [`Document::ax`] view, cut to `budget`.
+    /// Visible main content with compact reference labels matching [`Document::ax`].
     pub fn markdown(&self, viewport: Viewport, budget: Budget) -> String {
-        markdown::render(self, viewport, budget)
+        markdown::render(self, viewport, budget, None, false)
+    }
+
+    /// As [`Document::markdown`], including redacted link destinations within the budget.
+    pub fn markdown_links(&self, viewport: Viewport, budget: Budget) -> String {
+        markdown::render(self, viewport, budget, None, true)
     }
 
     /// The node a [`Target`] (from [`Episode::resolve`]) points at: the frame index (`0` = this

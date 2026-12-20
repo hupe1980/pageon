@@ -66,13 +66,13 @@ _IGNORED = (
 )
 
 
-
 def _file_flags(files: Mapping[str, tuple[str | os.PathLike[str], Iterable[str]]] | None) -> list[str]:
     """``--file NAME@ORIGIN[,ORIGIN]=PATH`` for each staged file: the agent uploads by name."""
     out: list[str] = []
     for name, (path, origins) in (files or {}).items():
         out += ["--file", f"{name}@{','.join(origins)}={os.fspath(path)}"]
     return out
+
 
 class _Chat:
     """BrowserGym's chat, without its Chromium window: the messages, in order."""
@@ -91,8 +91,9 @@ class _Chat:
 
 
 def _drain(stream: Any) -> None:
-    for _ in stream:
-        pass
+    with stream:
+        for _ in stream:
+            pass
 
 
 class PageonEnv(BrowserEnv):
@@ -173,8 +174,12 @@ class PageonEnv(BrowserEnv):
 
     def _start(self) -> str:
         self._proc = subprocess.Popen(
-            self._args, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE,
-            text=True, encoding="utf-8",
+            self._args,
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.PIPE,
+            text=True,
+            encoding="utf-8",
         )
         lines: list[str] = []
         assert self._proc.stderr is not None
@@ -185,6 +190,9 @@ class PageonEnv(BrowserEnv):
                 # Keep draining stderr so pageon never blocks on a full pipe.
                 threading.Thread(target=_drain, args=(self._proc.stderr,), daemon=True).start()
                 return url
+        self._proc.stderr.close()
+        self._proc.wait()
+        self._proc = None
         raise PageonError("pageon cdp did not start:\n" + "\n".join(lines[-10:]))
 
     def _stop(self) -> None:
@@ -200,6 +208,7 @@ class PageonEnv(BrowserEnv):
                 self._proc.wait(timeout=5)
             except subprocess.TimeoutExpired:
                 self._proc.kill()
+                self._proc.wait()
             self._proc = None
 
     def close(self) -> None:
@@ -248,10 +257,11 @@ class PageonEnv(BrowserEnv):
         return self._get_obs(), {"task_info": task_info}
 
     def step(self, action: str) -> tuple[dict, float, bool, bool, dict]:
-        self.last_action = action
+        self.last_action = ""
         info: dict[str, Any] = {"action_exec_start": time.time(), "action_exec_timeout": 0}
         try:
             run_action(action, _namespace(self))
+            self.last_action = action
             self.last_action_error = ""
         except Exception as e:
             self.last_action_error = f"{type(e).__name__}: {e}"
@@ -447,9 +457,18 @@ def _namespace(env: PageonEnv) -> dict[str, Any]:
         "tab_focus": unsupported("tab_focus", "pageon environments have one tab"),
         "tab_close": unsupported("tab_close", "pageon environments have one tab; use go_back()"),
     }
-    for name in ("mouse_move", "mouse_up", "mouse_down", "mouse_click", "mouse_dblclick",
-                 "mouse_drag_and_drop", "mouse_upload_file", "keyboard_down", "keyboard_up",
-                 "keyboard_insert_text"):
+    for name in (
+        "mouse_move",
+        "mouse_up",
+        "mouse_down",
+        "mouse_click",
+        "mouse_dblclick",
+        "mouse_drag_and_drop",
+        "mouse_upload_file",
+        "keyboard_down",
+        "keyboard_up",
+        "keyboard_insert_text",
+    ):
         ns[name] = unsupported(name, f"coordinates are not supported; {by_bid}: use click(bid)")
     return ns
 

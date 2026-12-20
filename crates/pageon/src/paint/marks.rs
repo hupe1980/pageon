@@ -1,6 +1,5 @@
-//! Set-of-marks: each visible element with a ref gets an outline and a label with
-//! its ref, drawn into the pixels only. Labels use a built-in 5×7 pixel font (`e`
-//! and digits), so they are identical on every machine and need no font machinery.
+//! Draw outlines and reference labels on the screenshot without changing the page.
+//! A built-in 5×7 font keeps the glyphs independent of system fonts.
 
 use pageon_layout::{Pixmap, Rect};
 
@@ -65,8 +64,70 @@ fn frame(px: &mut Pixmap, r: [i64; 4], t: i64, rgb: [u8; 3]) {
     fill(px, x1 - t, y0, x1, y1, rgb);
 }
 
-fn overlaps(a: [i64; 4], b: [i64; 4]) -> bool {
-    a[0] < b[2] && b[0] < a[2] && a[1] < b[3] && b[1] < a[3]
+type BoxPx = [i64; 4];
+
+fn overlap(a: BoxPx, b: BoxPx) -> i64 {
+    (a[2].min(b[2]) - a[0].max(b[0])).max(0) * (a[3].min(b[3]) - a[1].max(b[1])).max(0)
+}
+
+fn contains(outer: BoxPx, inner: BoxPx) -> bool {
+    outer != inner
+        && outer[0] <= inner[0]
+        && outer[1] <= inner[1]
+        && outer[2] >= inner[2]
+        && outer[3] >= inner[3]
+}
+
+// Sweep the vertical band around each candidate. Keep input order for
+// deterministic ties and never trade a clear control for a clearer label.
+fn place(boxes: &[BoxPx], widths: &[i64], lh: i64, w: i64, h: i64) -> Vec<BoxPx> {
+    let mut sorted = boxes.to_vec();
+    sorted.sort_unstable_by_key(|r| r[1]);
+    let tallest = sorted.iter().map(|r| r[3] - r[1]).max().unwrap_or(0);
+    let mut rows = std::collections::BTreeMap::<i64, Vec<BoxPx>>::new();
+    let mut labels = Vec::with_capacity(boxes.len());
+    for (&r, &lw) in boxes.iter().zip(widths) {
+        let [x, y, right, bottom] = r;
+        let mut best = (i64::MAX, i64::MAX);
+        let mut spot = [0; 4];
+        for (left, top) in [
+            (x, y - lh),
+            (right - lw, y - lh),
+            (x, bottom),
+            (right - lw, bottom),
+            (x - lw, y),
+            (right, y),
+        ] {
+            let a = left.clamp(0, (w - lw).max(0));
+            let b = top.clamp(0, (h - lh).max(0));
+            let candidate = [a, b, a + lw, b + lh];
+            let start = sorted.partition_point(|other| other[1] <= b - tallest);
+            let controls = sorted[start..]
+                .iter()
+                .take_while(|other| other[1] < b + lh)
+                .filter(|&&other| !contains(other, r))
+                .map(|&other| overlap(candidate, other))
+                .sum::<i64>();
+            if controls > best.0 {
+                continue;
+            }
+            let ink = rows
+                .range(b - lh + 1..b + lh)
+                .flat_map(|(_, row)| row)
+                .map(|&other| overlap(candidate, other))
+                .sum::<i64>();
+            if (controls, ink) < best {
+                best = (controls, ink);
+                spot = candidate;
+                if best == (0, 0) {
+                    break;
+                }
+            }
+        }
+        rows.entry(spot[1]).or_default().push(spot);
+        labels.push(spot);
+    }
+    labels
 }
 
 /// Draws the marks onto a painting of `area` at `scale`.
@@ -75,15 +136,25 @@ pub(crate) fn draw(px: &mut Pixmap, marks: &[Mark], area: Rect, scale: f32) {
     let t = (2.0 * scale).round().max(1.0) as i64; // outline thickness
     let dev = |v: f32, o: f32| ((v - o) * scale).round() as i64;
     let (w, h) = (i64::from(px.width), i64::from(px.height));
-    let mut placed: Vec<[i64; 4]> = Vec::new();
+    let boxes: Vec<_> = marks
+        .iter()
+        .map(|m| {
+            [
+                dev(m.rect.x, area.x),
+                dev(m.rect.y, area.y),
+                dev(m.rect.x + m.rect.width, area.x),
+                dev(m.rect.y + m.rect.height, area.y),
+            ]
+        })
+        .collect();
+    let widths: Vec<_> = marks
+        .iter()
+        .map(|m| (m.reference.len() as i64 * 6 + 1) * k)
+        .collect();
+    let labels = place(&boxes, &widths, 9 * k, w, h);
     for (n, m) in marks.iter().enumerate() {
         let rgb = PALETTE[n % PALETTE.len()];
-        let r = [
-            dev(m.rect.x, area.x),
-            dev(m.rect.y, area.y),
-            dev(m.rect.x + m.rect.width, area.x),
-            dev(m.rect.y + m.rect.height, area.y),
-        ];
+        let r = boxes[n];
         frame(
             px,
             [r[0] - 1, r[1] - 1, r[2] + 1, r[3] + 1],
@@ -92,41 +163,10 @@ pub(crate) fn draw(px: &mut Pixmap, marks: &[Mark], area: Rect, scale: f32) {
         );
         frame(px, r, t, rgb);
 
-        let chars: Vec<char> = m.reference.chars().collect();
-        let (lw, lh) = (
-            (chars.len() as i64 * 6 + 1) * k,
-            9 * k, // 7 rows plus a pixel of padding above and below
-        );
-        let inside = r[2] - r[0] >= lw && r[3] - r[1] >= lh * 2;
-        let corners = if inside {
-            [
-                [r[0], r[1]],
-                [r[2] - lw, r[1]],
-                [r[0], r[3] - lh],
-                [r[2] - lw, r[3] - lh],
-            ]
-        } else {
-            [
-                [r[0], r[1] - lh],
-                [r[2] - lw, r[1] - lh],
-                [r[0], r[3]],
-                [r[2] - lw, r[3]],
-            ]
-        };
-        let clamp = |[x, y]: [i64; 2]| {
-            let x = x.clamp(0, (w - lw).max(0));
-            let y = y.clamp(0, (h - lh).max(0));
-            [x, y, x + lw, y + lh]
-        };
-        let spot = corners
-            .iter()
-            .map(|&c| clamp(c))
-            .find(|s| !placed.iter().any(|p| overlaps(*p, *s)))
-            .unwrap_or_else(|| clamp(corners[0]));
-        placed.push(spot);
+        let spot = labels[n];
         fill(px, spot[0], spot[1], spot[2], spot[3], rgb);
-        for (i, c) in chars.iter().enumerate() {
-            let g = glyph(*c);
+        for (i, c) in m.reference.chars().enumerate() {
+            let g = glyph(c);
             for (row, bits) in g.iter().enumerate() {
                 for col in 0..5 {
                     if bits & (0x10 >> col) != 0 {
@@ -151,4 +191,142 @@ pub(crate) fn cover(px: &mut Pixmap, b: Rect, area: Rect, scale: f32) {
     ];
     fill(px, r[0], r[1], r[2], r[3], [0x9e, 0x9e, 0x9e]);
     frame(px, r, 1, [0x61, 0x61, 0x61]);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn oversized_control_and_dense_fallback() {
+        assert_eq!(
+            place(&[[-5, -8, 125, 120]], &[26], 18, 100, 100),
+            [[0, 0, 26, 18]]
+        );
+        // Both horizontal positions cover controls. Prefer less covered area.
+        let boxes = [[20, 0, 40, 20], [0, 0, 20, 20], [40, 0, 43, 20]];
+        assert_eq!(place(&boxes, &[20; 3], 20, 60, 20)[0], [40, 0, 60, 20]);
+    }
+
+    #[test]
+    fn placement_corpus() {
+        // Recorded 1280×720 control rectangles. Widths include glyph padding.
+        let mut total = 0;
+        let mut check = |boxes: &[BoxPx], widths: &[i64]| {
+            let labels = place(boxes, widths, 18, 1280, 720);
+            assert_eq!(labels, place(boxes, widths, 18, 1280, 720));
+            total += labels.len();
+            for (r, label) in boxes.iter().zip(&labels) {
+                for other in boxes {
+                    assert!(
+                        contains(*other, *r) || overlap(*label, *other) == 0,
+                        "{r:?} label {label:?} covers {other:?}"
+                    );
+                }
+            }
+            if boxes.len() == 62 {
+                let clashes = labels
+                    .iter()
+                    .enumerate()
+                    .filter(|(i, l)| {
+                        labels
+                            .iter()
+                            .enumerate()
+                            .any(|(j, o)| *i != j && overlap(**l, *o) > 0)
+                    })
+                    .count();
+                eprintln!("labels touching another label: {clashes}");
+                assert!(clashes <= 4);
+            }
+        };
+        // checkout
+        check(
+            &[
+                [8, 8, 83, 26],
+                [8, 26, 44, 44],
+                [48, 26, 98, 44],
+                [50, 124, 203, 145],
+                [264, 132, 337, 151],
+                [345, 129, 358, 142],
+                [29, 179, 42, 192],
+                [109, 179, 122, 192],
+                [8, 258, 161, 279],
+                [165, 264, 262, 285],
+                [266, 264, 334, 285],
+                [8, 285, 48, 303],
+            ],
+            &[26, 26, 26, 26, 26, 26, 26, 26, 26, 38, 38, 38],
+        );
+        // engine-vocabulary
+        check(&[[8, 182, 59, 203]], &[26]);
+        // form-states
+        check(
+            &[
+                [12, 83, 25, 96],
+                [109, 83, 122, 96],
+                [8, 103, 1272, 121],
+                [8, 121, 1272, 139],
+                [77, 189, 230, 210],
+                [283, 197, 359, 216],
+                [363, 195, 413, 216],
+            ],
+            &[26, 26, 26, 26, 26, 26, 26],
+        );
+        // hidden-fields
+        check(&[[50, 80, 203, 101], [8, 183, 115, 204]], &[26, 26]);
+        // i18n
+        check(&[[8, 166, 82, 187], [86, 166, 142, 187]], &[26, 26]);
+        // landmarks
+        check(
+            &[
+                [8, 80, 47, 98],
+                [8, 326, 86, 344],
+                [8, 344, 161, 365],
+                [161, 350, 195, 371],
+            ],
+            &[26, 26, 26, 26],
+        );
+        let mut list = Vec::new();
+        for row in 0..31 {
+            let y = 80 + 21 * row;
+            let right = if row < 10 { 110 } else { 118 };
+            list.extend([[48, y, right, y + 21], [right + 4, y, right + 85, y + 21]]);
+        }
+        let mut widths = [38; 62];
+        widths[..9].fill(26);
+        check(&list, &widths);
+        // modal-cover
+        check(
+            &[
+                [555, 306, 725, 415],
+                [574, 375, 648, 396],
+                [652, 375, 706, 396],
+            ],
+            &[26, 26, 26],
+        );
+        // nested-frames
+        check(&[[18, 198, 81, 219], [91, 159, 180, 180]], &[26, 26]);
+        // todo
+        check(
+            &[
+                [24, 84, 177, 108],
+                [181, 82, 246, 124],
+                [78, 140, 175, 182],
+                [79, 188, 177, 230],
+                [80, 236, 179, 278],
+                [24, 296, 177, 320],
+                [181, 296, 334, 320],
+                [339, 294, 424, 336],
+                [24, 336, 54, 354],
+                [58, 336, 87, 354],
+                [92, 336, 134, 354],
+            ],
+            &[26, 26, 26, 26, 26, 26, 26, 26, 26, 38, 38],
+        );
+        // widget
+        check(&[[96, 8, 249, 29], [253, 14, 322, 35]], &[26, 26]);
+        // xorigin-iframe
+        check(&[[8, 322, 54, 343]], &[26]);
+        assert_eq!(total, 109);
+    }
 }

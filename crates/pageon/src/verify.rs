@@ -232,7 +232,18 @@ pub fn check(
 ) -> Check {
     let (ok, evidence) = match expect {
         Expect::Url(pattern) => match facts.url() {
-            Some(u) => (url_matches(pattern, &u), format!("at {}", redact(&u))),
+            Some(u) => {
+                let matched = url_matches(pattern, &u);
+                let mut evidence = format!("at {}", redact(&u));
+                if !matched
+                    && pattern.starts_with('/')
+                    && !pattern.contains(['*', '?', '#'])
+                    && url_matches(&format!("{pattern}*"), &u)
+                {
+                    evidence.push_str(&format!(". For a prefix match use url {pattern}*"));
+                }
+                (matched, evidence)
+            }
             None => (false, "no page is open".into()),
         },
         Expect::See(t) | Expect::No(t) => {

@@ -1,16 +1,14 @@
 +++
 title = "Agent readiness audit"
-description = "pageon audit loads a page as an agent does and scores what it meets: names, actions, page tools, what its view costs in tokens, access and health, with the fixes that matter most first."
+description = "Run pageon audit to find unnamed controls, blocked clicks and costly page views. See which fixes help browser agents complete tasks."
 weight = 49
 [extra]
-seo_title = "Agent readiness audit: how agents meet your site"
+seo_title = "Audit a website for AI browser agents"
 group = "Reference"
 nav = "Agent readiness audit"
 +++
 
-Is a site ready for agents? Checklists look at what it publishes. `pageon audit` loads the
-page as an agent and reports what the agent meets: controls it cannot name, clicks that land on
-an overlay, forms it must fill field by field, and what reading the page costs.
+Run the audit on a page your agent uses. Start with the highest-ranked issue and repeat the same audit after fixing it.
 
 ```sh
 pageon audit https://shop.example/
@@ -64,7 +62,7 @@ no scripts read.
 ## In CI
 
 ```sh
-pageon audit http://localhost:3000 --private-network allow --fail-under 80
+pageon audit localhost:3000 --local --fail-under 80
 pageon audit https://staging.example/ --json > audit.json
 ```
 

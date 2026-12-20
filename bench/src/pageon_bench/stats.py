@@ -6,8 +6,6 @@ Success per task is the mean over its runs; intervals bootstrap over tasks (runs
 
 from __future__ import annotations
 
-import math
-
 import numpy as np
 
 RESAMPLES = 10_000
@@ -41,19 +39,12 @@ def paired_diff(a: dict[str, float], b: dict[str, float], seed: int = SEED) -> t
     return ci([a[t] - b[t] for t in tasks], seed)
 
 
-def extra_runs_needed(d: float, lo: float, hi: float, runs: int) -> int | None:
-    """Runs at which the CI half-width would fall below |d| (normal approximation)."""
-    half = (hi - lo) / 2
-    if d == 0 or half <= abs(d):
-        return None
-    factor = (half / abs(d)) ** 2
-    return max(1, math.ceil(runs * factor) - runs)
-
-
 def verdict(lo: float, hi: float, r: float | None, complete: bool = True) -> str:
     """The gate rule. An incomplete run is always INCONCLUSIVE; otherwise the
     first matching row wins: PASS, INCONCLUSIVE, FAIL."""
     if not complete:
+        return "INCONCLUSIVE"
+    if r is None and lo <= 0 <= hi:
         return "INCONCLUSIVE"
     token_ok = r is not None and r <= TOKEN_RATIO
     if lo > 0 or (lo > PASS_MARGIN and token_ok):

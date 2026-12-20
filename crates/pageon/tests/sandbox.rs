@@ -19,17 +19,139 @@ fn options() -> SandboxOptions {
 fn the_cage_holds() {
     let mut sb = Sandbox::new(Replay::new(Log::default()), options())
         .unwrap_or_else(|e| panic!("{e}: {}", e.guidance()));
+    assert!(sb.receipt().contains("base none, runtime policy v1;"));
     let probe = sb.probe().unwrap_or_else(|e| panic!("{e}"));
     println!("{}\nprobe: {probe}", sb.receipt());
-    assert_eq!(
-        probe, "js=ok read-home=denied write-tmp=denied connect=denied exec=denied",
-        "the cage allows scripts and nothing else"
+    for check in [
+        "js=ok",
+        "read-home=denied",
+        "write-tmp=denied",
+        "connect=denied",
+        "exec=denied",
+    ] {
+        assert!(
+            probe.split_whitespace().any(|entry| entry == check),
+            "{probe}"
+        );
+    }
+    assert!(probe.contains("read-passwd=denied"), "{probe}");
+    #[cfg(target_os = "macos")]
+    for path in ["xcode", "clt", "homebrew"] {
+        assert!(probe.contains(&format!("read-{path}=denied")), "{probe}");
+    }
+}
+
+fn group_exists(pid: u32) -> bool {
+    let list = std::process::Command::new("ps")
+        .args(["-A", "-o", "pgid="])
+        .output()
+        .expect("list process groups");
+    assert!(list.status.success());
+    String::from_utf8_lossy(&list.stdout)
+        .split_whitespace()
+        .any(|s| s.parse() == Ok(pid))
+}
+
+#[test]
+fn dropping_a_session_ends_its_run() {
+    use std::time::{Duration, Instant};
+
+    let url = "https://shop.test/";
+    let mut sb = Sandbox::new(
+        Replay::new(site(vec![html(url, "<button>Go</button>")])),
+        options(),
+    )
+    .unwrap();
+    let pid = sb.process_id();
+    {
+        let mut tab = sb.open(url, LoadOptions::default()).unwrap();
+        tab.observe().unwrap();
+        let branch = tab.lookahead(vec![Action::Click("e1".into())]).unwrap();
+        assert_eq!(branch.outcomes.len(), 1);
+        assert!(branch.error.is_none());
+    }
+    assert!(group_exists(pid));
+    let mut outside = std::process::Command::new("sleep")
+        .arg("15")
+        .spawn()
+        .unwrap();
+    #[allow(clippy::disallowed_methods)] // Process teardown uses wall time.
+    let start = Instant::now();
+    drop(sb);
+    while group_exists(pid) && start.elapsed() < Duration::from_secs(5) {
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    let elapsed = start.elapsed();
+    let alive = outside.try_wait().unwrap().is_none();
+    if alive {
+        outside.kill().unwrap();
+        outside.wait().unwrap();
+    }
+    assert!(alive, "a process outside the run was stopped");
+    assert!(elapsed < Duration::from_secs(5), "cleanup took {elapsed:?}");
+}
+
+#[test]
+fn a_killed_content_process_is_reported() {
+    use std::time::{Duration, Instant};
+
+    // Stop only this test's child while it is waiting for its broker reply.
+    #[derive(Default)]
+    struct Interrupt(std::cell::Cell<Option<u32>>);
+
+    impl pageon::Env for Interrupt {
+        fn fetch(
+            &self,
+            _: &pageon_env::Request,
+        ) -> Result<pageon_env::Response, pageon_env::NetError> {
+            let pid = self.0.take().expect("one interrupted request");
+            let status = std::process::Command::new("kill")
+                .args(["-KILL", &pid.to_string()])
+                .status()
+                .unwrap();
+            assert!(status.success());
+            Err(pageon_env::NetError::ReplayMiss(String::new()))
+        }
+        fn now_ms(&self) -> Result<u64, pageon_env::NetError> {
+            Ok(0)
+        }
+        fn random_u64(&self) -> Result<u64, pageon_env::NetError> {
+            Ok(0)
+        }
+    }
+
+    let mut sb = Sandbox::new(Interrupt::default(), options()).unwrap();
+    sb.env().0.set(Some(sb.process_id()));
+    let timeout = Duration::from_secs(5);
+    sb.set_command_timeout(timeout);
+    #[allow(clippy::disallowed_methods)] // Process teardown uses wall time.
+    let start = Instant::now();
+    let error = sb
+        .open_tab("https://shop.test/", LoadOptions::default())
+        .unwrap_err();
+    assert!(start.elapsed() < timeout);
+    assert!(sb.env().0.get().is_none());
+    assert!(
+        error.to_string().contains("the content process exited"),
+        "{error}"
     );
+    let broken = sb.probe().unwrap_err();
+    assert!(broken.to_string().contains("the content process exited"));
+    assert_eq!(sb.probe().unwrap_err(), broken);
+    let mut fresh = Sandbox::new(Replay::new(Log::default()), options()).unwrap();
+    assert!(fresh.probe().unwrap().contains("js=ok"));
 }
 
 /// One run's transcript: every observation and outcome, then the final page.
 fn transcript_in_process(log: Log, url: &str, actions: &[String]) -> Vec<String> {
-    let session = Session::new(Replay::new(log));
+    let session = Session::new(miniwob_vault(
+        log,
+        if url.ends_with("/login-user.html") {
+            "login-user"
+        } else {
+            ""
+        },
+    ));
     let mut tab = session
         .open(url, LoadOptions::default())
         .unwrap_or_else(|e| panic!("{e}"));
@@ -48,7 +170,18 @@ fn transcript_in_process(log: Log, url: &str, actions: &[String]) -> Vec<String>
 }
 
 fn transcript_caged(log: Log, url: &str, actions: &[String]) -> Vec<String> {
-    let mut sb = Sandbox::new(Replay::new(log), options()).unwrap_or_else(|e| panic!("{e}"));
+    let mut sb = Sandbox::new(
+        miniwob_vault(
+            log,
+            if url.ends_with("/login-user.html") {
+                "login-user"
+            } else {
+                ""
+            },
+        ),
+        options(),
+    )
+    .unwrap_or_else(|e| panic!("{e}"));
     let mut tab = sb
         .open(url, LoadOptions::default())
         .unwrap_or_else(|e| panic!("{e}"));
@@ -140,7 +273,7 @@ fn caged_runs_equal_in_process_runs() {
             ],
             "login-user" => vec![
                 format!("type {} {}", refs(obs, "textbox")[0].0, args[0]),
-                format!("type {} {}", refs(obs, "textbox")[1].0, args[1]),
+                format!("type {} secret://fixture", refs(obs, "textbox")[1].0),
                 format!("click {}", find(obs, "button", "Login")),
             ],
             "click-checkboxes" => vec![format!("click {}", refs(obs, "checkbox")[0].0)],

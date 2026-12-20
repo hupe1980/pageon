@@ -334,6 +334,7 @@ fn websocket(
         s => return Err(NetError::Network(format!("{s}: is not a WebSocket URL"))),
     };
     if !req.allow_private
+        && !req.loopback_only
         && let Some(host) = crate::private_host_of(&req.url)
     {
         return Err(NetError::Blocked(format!(
@@ -347,7 +348,19 @@ fn websocket(
     let port = url
         .port_or_known_default()
         .unwrap_or(if tls { 443 } else { 80 });
-    let addr = vetted(&host, port, req.allow_private)?;
+    let addr = if req.loopback_only {
+        if host == "localhost" {
+            SocketAddr::from(([127, 0, 0, 1], port))
+        } else {
+            let addr = vetted(&host, port, true)?;
+            if !addr.ip().is_loopback() {
+                return Err(NetError::Blocked("expected loopback".into()));
+            }
+            addr
+        }
+    } else {
+        vetted(&host, port, req.allow_private)?
+    };
     let tcp = TcpStream::connect_timeout(&addr, HANDSHAKE)
         .map_err(|e| NetError::Network(format!("{host}: {e}")))?;
     tcp.set_read_timeout(Some(HANDSHAKE))

@@ -6,8 +6,12 @@ from __future__ import annotations
 import os
 import re
 import statistics
+import threading
 import time
+from functools import partial
+from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
+from unittest.mock import patch
 
 import pytest
 
@@ -73,9 +77,9 @@ def oracle(task: str, goal: str, ax: str) -> list[str]:
         text = re.search(r'Enter "(.*)" into', goal).group(1)
         return [f"fill('{boxes[0]}', {text!r})", f"click('{bid(ax, 'button', 'Submit')}')"]
     if task == "login-user":
-        user, pw = re.search(r'username "(.*)" and the password "(.*)" into', goal).groups()
+        user, _ = re.search(r'username "(.*)" and the password "(.*)" into', goal).groups()
         login = bid(ax, "button", "Login")
-        return [f"fill('{boxes[0]}', {user!r})", f"fill('{boxes[1]}', {pw!r})", f"click('{login}')"]
+        return [f"fill('{boxes[0]}', {user!r})", f"fill('{boxes[1]}', 'secret://fixture')", f"click('{login}')"]
     if task == "choose-list":
         option = re.search(r"Select (.*) from the list", goal).group(1)
         combo = re.search(r"\[(e\d+)\] combobox", ax).group(1)
@@ -105,6 +109,30 @@ def check_observation(env: object, obs: dict) -> None:
 
 
 def play(task: str, seed: int, **kwargs: object) -> float:
+    if task == "login-user":
+        # The generated password is deterministic for this seed. Bind it to a
+        # private test server, since file URLs have no bindable origin.
+        handler = partial(SimpleHTTPRequestHandler, directory=MINIWOB.parent)
+        with ThreadingHTTPServer(("127.0.0.1", 0), handler) as server:
+            origin = f"http://127.0.0.1:{server.server_port}"
+            threading.Thread(target=server.serve_forever, args=(0.02,), daemon=True).start()
+            try:
+                with patch.dict(os.environ, MINIWOB_URL=origin + "/miniwob/"):
+                    kwargs.update(private_network=True, origins=[origin])
+                    probe = gym.make("browsergym/miniwob.login-user", **kwargs)
+                    try:
+                        obs, _ = probe.reset(seed=seed)
+                        password = re.search(r'password "(.*)" into', obs["goal"]).group(1)
+                    finally:
+                        probe.close()
+                    with patch.dict(os.environ, PAGEON_SECRET_FIXTURE=password):
+                        return play_once(task, seed, secrets=["fixture@" + origin], **kwargs)
+            finally:
+                server.shutdown()
+    return play_once(task, seed, **kwargs)
+
+
+def play_once(task: str, seed: int, **kwargs: object) -> float:
     env = gym.make(f"browsergym/miniwob.{task}", **kwargs)
     try:
         obs, _ = env.reset(seed=seed)
