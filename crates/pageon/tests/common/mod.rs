@@ -49,7 +49,11 @@ pub fn log(exchanges: Vec<Exchange>) -> Log {
 pub fn file(name: &str, log: &Log) -> std::path::PathBuf {
     let dir = std::env::temp_dir().join(format!("pageon-tests-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap_or_else(|e| panic!("{e}"));
-    let p = dir.join(format!("{name}.rec.json"));
+    // Parallel tests often build the same named fixture. Never truncate another reader's log.
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    static NEXT: AtomicUsize = AtomicUsize::new(0);
+    let id = NEXT.fetch_add(1, Ordering::Relaxed);
+    let p = dir.join(format!("{name}-{id}.rec.json"));
     std::fs::write(&p, serde_json::to_string_pretty(log).unwrap_or_default())
         .unwrap_or_else(|e| panic!("{e}"));
     p
@@ -329,4 +333,45 @@ pub fn text_of(doc: &pageon::Document, id: &str) -> String {
             _ => None,
         })
         .unwrap_or_default()
+}
+
+/// MiniWoB generates its synthetic credential from the replay seed. Read it in an
+/// independent replay so the actual session receives a preconfigured vault.
+pub fn miniwob_password(log: &Log, task: &str) -> String {
+    let index = match task {
+        "login-user" => 1,
+        "enter-password" => 0,
+        _ => return "unused".into(),
+    };
+    let session = pageon::Session::new(Replay::new(log.clone()));
+    let mut tab = session
+        .open(
+            &format!("{MINIWOB_ORIGIN}miniwob/{task}.html"),
+            pageon::LoadOptions::default(),
+        )
+        .unwrap_or_else(|e| panic!("{e}"));
+    let q = tab
+        .observe()
+        .lines()
+        .find_map(|l| {
+            l.trim_start()
+                .strip_prefix("text ")
+                .map(|t| quoted(t).concat())
+        })
+        .unwrap_or_default();
+    q.split('"')
+        .skip(1)
+        .step_by(2)
+        .nth(index)
+        .unwrap_or_else(|| panic!("missing generated credential"))
+        .trim()
+        .to_owned()
+}
+
+pub fn miniwob_vault(log: Log, task: &str) -> pageon::Secrets<Replay> {
+    let value = miniwob_password(&log, task);
+    pageon::Secrets::new(Replay::new(log)).with(
+        "fixture",
+        pageon::Secret::value(value).origins(["http://miniwob.test"]),
+    )
 }

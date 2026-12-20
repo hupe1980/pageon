@@ -212,7 +212,7 @@ fn files_drop_on_drop_zones() {
         .act(Action::Upload(zone, vec!["passwd".into()]))
         .map(|o| o.to_string())
         .unwrap_or_else(|e| e.to_string());
-    assert!(e.contains("not staged") && e.contains("--file"), "{e}");
+    assert!(e.contains("not staged") && !e.contains("--file"), "{e}");
 }
 
 fn caged<E: pageon::Env>(env: E) -> Sandbox<E> {

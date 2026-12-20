@@ -1,6 +1,7 @@
 //! Named sessions from the shell: `pageon open` starts a background pageon serving MCP on a
 //! private Unix socket; every other command sends one tool call and prints the reply.
 
+use std::ffi::OsString;
 use std::io::{BufRead, BufReader, Write};
 use std::os::unix::fs::{DirBuilderExt, MetadataExt, OpenOptionsExt, PermissionsExt};
 use std::os::unix::net::UnixStream;
@@ -11,9 +12,10 @@ use std::time::Duration;
 
 use base64::Engine as _;
 use clap::{Args, Subcommand, ValueEnum};
+use serde::Deserialize as _;
 use serde_json::{Value, json};
 
-use crate::{SessionArgs, Watch, prepare, save_state, terminal_safe};
+use crate::{Output, SessionArgs, Watch, diagnostic, prepare, save_state, terminal_safe};
 
 /// The agent skill `pageon skill` prints.
 const SKILL: &str = include_str!("skill.md");
@@ -63,6 +65,8 @@ pub enum ViewKind {
     Requests,
     /// Script errors.
     Errors,
+    /// Recent console messages and script errors from a live tab.
+    Console,
 }
 
 #[derive(Clone, Copy, ValueEnum)]
@@ -81,13 +85,16 @@ pub enum SessionCommand {
     /// Examples:
     ///   pageon open https://example.com
     ///   pageon open https://shop.example --origin https://shop.example --secret shop@https://shop.example
-    ///   pageon open http://localhost:3000 --private-network allow --origin http://localhost:3000
+    ///   pageon open localhost:3000 --local
     ///   pageon -s b open https://other.example      # a second, separate session
     ///
     /// Session options apply when the session starts; `pageon close` ends it (writing
     /// --save-state and --record). Then: click, type, press, view, find, screenshot, …
     #[command(verbatim_doc_comment)]
     Open {
+        /// Allow only the target's loopback origin, including its port.
+        #[arg(long, conflicts_with_all = ["private_network", "origin", "read_origin"])]
+        local: bool,
         /// An http(s) URL, a local file (with --allow-files), or download:N.
         url: String,
         #[command(flatten)]
@@ -108,6 +115,9 @@ pub enum SessionCommand {
         /// A ref from the view, e.g. e5.
         #[arg(value_name = "REF")]
         r#ref: String,
+        /// Answer dialogs for this action only (accept, dismiss, or plain prompt text).
+        #[arg(long)]
+        dialog: Option<String>,
         #[command(flatten)]
         checks: Checks,
     },
@@ -121,6 +131,9 @@ pub enum SessionCommand {
         /// Press Enter afterwards.
         #[arg(long)]
         submit: bool,
+        /// Answer dialogs for this action only (accept, dismiss, or plain prompt text).
+        #[arg(long)]
+        dialog: Option<String>,
         #[command(flatten)]
         checks: Checks,
     },
@@ -128,6 +141,9 @@ pub enum SessionCommand {
     Press {
         /// Enter, Tab, Escape, Backspace, ArrowDown, or one character.
         key: String,
+        /// Answer dialogs for this action only (accept, dismiss, or plain prompt text).
+        #[arg(long)]
+        dialog: Option<String>,
         #[command(flatten)]
         checks: Checks,
     },
@@ -139,6 +155,9 @@ pub enum SessionCommand {
         /// Option values or labels.
         #[arg(required = true)]
         values: Vec<String>,
+        /// Answer dialogs for this action only (accept, dismiss, or plain prompt text).
+        #[arg(long)]
+        dialog: Option<String>,
         #[command(flatten)]
         checks: Checks,
     },
@@ -149,6 +168,9 @@ pub enum SessionCommand {
         /// The element (default: the focused one).
         #[arg(long, value_name = "REF")]
         r#ref: Option<String>,
+        /// Answer dialogs for this action only (accept, dismiss, or plain prompt text).
+        #[arg(long)]
+        dialog: Option<String>,
         #[command(flatten)]
         checks: Checks,
     },
@@ -174,6 +196,7 @@ pub enum SessionCommand {
     /// Scroll the page (or --ref's container) by a page or --pixels; with only --ref, bring
     /// it into view.
     Scroll {
+        /// Direction to scroll. Omit to reveal the element given by --ref.
         #[arg(value_enum)]
         direction: Option<Direction>,
         /// How far (default: a page).
@@ -215,23 +238,31 @@ pub enum SessionCommand {
     },
     /// What changed since the last view (--full: the whole view).
     Observe {
+        /// Return the entire view, including unchanged elements.
         #[arg(long)]
         full: bool,
         /// How much views show from now on.
         #[arg(long, value_name = "LEVEL", value_parser = ["full", "compact"])]
         detail: Option<String>,
     },
-    /// The whole page: the agent view (default), markdown, text, requests or errors.
+    /// The whole page: the agent view (default), markdown, text, requests, errors or console.
     View {
+        /// View to return.
         #[arg(value_enum, default_value = "ax")]
         kind: ViewKind,
+        /// Append destination definitions to the markdown view.
+        #[arg(long)]
+        links: bool,
     },
-    /// Find elements by words of their role, name, value or nearby text, in the whole page.
+    /// Find elements by words in their role, name, value or nearby text.
     Find {
         /// Words to look for, e.g. delete ada.
         #[arg(required = true)]
         query: Vec<String>,
-        /// At most this many (default 20).
+        /// Search under one exact, unique heading in the top document.
+        #[arg(long)]
+        under: Option<String>,
+        /// At most this many (default 20, maximum 20 with --under).
         #[arg(long)]
         limit: Option<u32>,
     },
@@ -254,6 +285,7 @@ pub enum SessionCommand {
     },
     /// Tabs: list (default), new URL, select tN, close [tN].
     Tabs {
+        /// List, open, select or close a tab.
         #[arg(value_enum, default_value = "list")]
         action: TabAction,
         /// The URL (new) or the tab (select, close).
@@ -281,6 +313,9 @@ pub enum SessionCommand {
         /// The tool's origin, when two frames declare the same name.
         #[arg(long)]
         origin: Option<String>,
+        /// Answer dialogs for this action only (accept, dismiss, or plain prompt text).
+        #[arg(long)]
+        dialog: Option<String>,
         #[command(flatten)]
         checks: Checks,
     },
@@ -294,6 +329,7 @@ pub enum SessionCommand {
     },
     /// End the session (or --all), writing --save-state and --record.
     Close {
+        /// Close every named session.
         #[arg(long)]
         all: bool,
     },
@@ -355,16 +391,21 @@ fn parse_idle(s: &str) -> Result<Duration, String> {
 }
 
 /// Runs a session command for session `name`.
-pub fn run(name: &str, command: SessionCommand) -> ExitCode {
+pub fn run(
+    name: &str,
+    command: SessionCommand,
+    output: &mut Output,
+    mut startup: Vec<OsString>,
+) -> ExitCode {
     if let Err(e) = check_name(name) {
         eprintln!("error: {e}");
         return ExitCode::from(2);
     }
     match command {
         SessionCommand::Skill { install } => return skill(install),
-        SessionCommand::Sessions => return sessions(),
-        SessionCommand::Ui => return ui(name),
-        SessionCommand::Close { all } => return close(name, all),
+        SessionCommand::Sessions => return sessions(output),
+        SessionCommand::Ui => return ui(name, output),
+        SessionCommand::Close { all } => return close(name, all, output),
         SessionCommand::Session { open, .. } => return session(name, &open),
         _ => {}
     }
@@ -375,6 +416,7 @@ pub fn run(name: &str, command: SessionCommand) -> ExitCode {
             return ExitCode::from(2);
         }
     };
+    let local = matches!(command, SessionCommand::Open { local: true, .. });
     let (tool, args, image) = match tool_call(command) {
         Ok(Some(call)) => call,
         Ok(None) => return ExitCode::SUCCESS,
@@ -390,11 +432,20 @@ pub fn run(name: &str, command: SessionCommand) -> ExitCode {
         );
         return ExitCode::from(2);
     }
-    if tool == "browser_open"
-        && let Err(code) = ensure(name, &dir, &sock)
-    {
-        return code;
-    }
+    let started = if tool == "browser_open" {
+        if local {
+            match super::local_origin(args["url"].as_str().unwrap_or_default(), output) {
+                Ok(origin) => startup.extend(super::local_options(&origin).map(OsString::from)),
+                Err(code) => return code,
+            }
+        }
+        match ensure(name, &dir, &sock, &startup, output) {
+            Ok(child) => child,
+            Err(code) => return code,
+        }
+    } else {
+        None
+    };
     let stream = match connect(&sock) {
         Some(s) => s,
         None => {
@@ -403,6 +454,11 @@ pub fn run(name: &str, command: SessionCommand) -> ExitCode {
             } else {
                 format!("-s {name} ")
             };
+            output.error(
+                "no_session",
+                &format!("No session {name:?}"),
+                &format!("Start one with pageon {s}open URL"),
+            );
             eprintln!("error: no session {name:?}\n  start one with: pageon {s}open URL");
             return ExitCode::from(2);
         }
@@ -413,9 +469,18 @@ pub fn run(name: &str, command: SessionCommand) -> ExitCode {
         "io.modelcontextprotocol/protocolVersion": "2026-07-28",
         "io.modelcontextprotocol/clientCapabilities": {},
         "progressToken": 1,
+    "pageon/startedPid": started.as_ref().map(|(child, _)| child.id()),
     }}});
     match exchange(stream, &msg) {
-        Some(reply) => print_reply(&reply, image.as_deref()),
+        Some(reply) => {
+            if reply["closing"] == true
+                && let Some((mut child, _guard)) = started
+            {
+                // Wait for this session to release its socket and options before retry.
+                let _ = child.wait();
+            }
+            print_reply(reply, image.as_deref(), tool == "browser_open", output)
+        }
         None => {
             eprintln!(
                 "error: session {name:?} ended without answering\n  see {}",
@@ -434,8 +499,19 @@ fn tool_call(
 ) -> Result<Option<(&'static str, Value, Option<PathBuf>)>, ExitCode> {
     let mut image = None;
     let expect = c.expectations();
+    let answer = match &c {
+        SessionCommand::Click { dialog, .. }
+        | SessionCommand::Type { dialog, .. }
+        | SessionCommand::Press { dialog, .. }
+        | SessionCommand::Select { dialog, .. }
+        | SessionCommand::Paste { dialog, .. }
+        | SessionCommand::Call { dialog, .. } => dialog.clone(),
+        _ => None,
+    };
     let (tool, args) = match c {
-        SessionCommand::Open { url, .. } => ("browser_open", json!({"url": url})),
+        SessionCommand::Open { url, .. } => {
+            ("browser_open", json!({"url": pageon::resolve_target(&url)}))
+        }
         SessionCommand::Click { r#ref, .. } => ("browser_click", json!({"ref": r#ref})),
         SessionCommand::Type {
             r#ref,
@@ -495,15 +571,27 @@ fn tool_call(
             }
             ("browser_observe", a)
         }
-        SessionCommand::View { kind, .. } => match kind {
+        SessionCommand::View { kind, links } => match kind {
+            _ if links && !matches!(kind, ViewKind::Markdown) => {
+                eprintln!("error: --links requires view markdown");
+                return Err(ExitCode::from(2));
+            }
             ViewKind::Ax => ("browser_observe", json!({"full": true})),
-            ViewKind::Markdown => ("browser_view", json!({"kind": "markdown"})),
+            ViewKind::Markdown => ("browser_view", json!({"kind": "markdown", "links": links})),
             ViewKind::Text => ("browser_view", json!({"kind": "text"})),
             ViewKind::Requests => ("browser_view", json!({"kind": "requests"})),
+            ViewKind::Console => ("browser_view", json!({"kind": "console"})),
             ViewKind::Errors => ("browser_view", json!({"kind": "errors"})),
         },
-        SessionCommand::Find { query, limit, .. } => {
+        SessionCommand::Find {
+            query,
+            limit,
+            under,
+        } => {
             let mut a = json!({"query": query.join(" ")});
+            if let Some(h) = under {
+                a["under"] = json!(h);
+            }
             if let Some(l) = limit {
                 a["limit"] = json!(l);
             }
@@ -540,7 +628,9 @@ fn tool_call(
         SessionCommand::Tabs { action, target, .. } => {
             let a = match (action, target) {
                 (TabAction::List, _) => json!({"action": "list"}),
-                (TabAction::New, Some(url)) => json!({"action": "new", "url": url}),
+                (TabAction::New, Some(url)) => {
+                    json!({"action": "new", "url": pageon::resolve_target(&url)})
+                }
                 (TabAction::New, None) => {
                     eprintln!("error: tabs new needs a URL\n  pageon tabs new https://example.com");
                     return Err(ExitCode::from(2));
@@ -611,6 +701,9 @@ fn tool_call(
         | SessionCommand::Skill { .. } => return Ok(None),
     };
     let mut args = args;
+    if let Some(answer) = answer {
+        args["dialog"] = json!(answer);
+    }
     if !expect.is_empty() {
         args["expect"] = json!(expect);
     }
@@ -618,15 +711,25 @@ fn tool_call(
 }
 
 /// Prints a reply: text to stdout (or stderr for errors), an image to its file.
-fn print_reply(reply: &Value, image: Option<&Path>) -> ExitCode {
+fn print_reply(
+    mut reply: Value,
+    image: Option<&Path>,
+    opening: bool,
+    output: &mut Output,
+) -> ExitCode {
     if let Some(e) = reply.get("error") {
+        output.error(
+            "usage",
+            e["message"].as_str().unwrap_or("Invalid request"),
+            "Check the command arguments",
+        );
         eprintln!(
             "error: {}",
             e["message"].as_str().unwrap_or("invalid request")
         );
         return ExitCode::from(2);
     }
-    let result = &reply["result"];
+    let result = &mut reply["result"];
     let failed = result["isError"].as_bool().unwrap_or(false);
     let mut text = String::new();
     for c in result["content"].as_array().into_iter().flatten() {
@@ -654,27 +757,63 @@ fn print_reply(reply: &Value, image: Option<&Path>) -> ExitCode {
             _ => {}
         }
     }
-    let unmet = result["structuredContent"]["expectations"]
+    let mut fields = result["structuredContent"].take();
+    let unmet = fields["expectations"]
         .as_array()
         .is_some_and(|c| c.iter().any(|c| c["ok"] == false));
+    if output.json && !failed && !unmet {
+        output.body = fields.take();
+        output.body["text"] = Value::String(std::mem::take(&mut text));
+    }
     if unmet {
-        eprintln!("{}", terminal_safe(&text).trim_end());
+        if output.json {
+            output.body["expectations"] = fields["expectations"].take();
+        }
+        output.error(
+            "expectation",
+            "An expectation failed",
+            "Inspect the evidence before retrying",
+        );
+        eprintln!("{}", diagnostic(&text).trim_end());
         return ExitCode::from(8);
     }
     if failed {
         // The CLI's own shape: the error, then what to do, indented.
-        let e = &result["structuredContent"]["error"];
+        let e = &fields["error"];
         if let (Some(m), Some(g)) = (e["message"].as_str(), e["guidance"].as_str()) {
-            eprintln!("error: {}\n  {}", terminal_safe(m), terminal_safe(g));
+            output.error(e["kind"].as_str().unwrap_or("action"), m, g);
+            eprintln!("error: {}\n  {}", diagnostic(m), diagnostic(g));
         } else {
-            eprintln!("{}", terminal_safe(&text).trim_end());
+            eprintln!("{}", diagnostic(&text).trim_end());
         }
         return ExitCode::from(3);
     }
-    let text = terminal_safe(&text);
-    let text = text.trim_end();
-    if !text.is_empty() {
-        println!("{text}");
+    if !output.json && !text.trim_end().is_empty() {
+        println!("{}", terminal_safe(&text).trim_end());
+    }
+    if opening {
+        let data = if output.json { &output.body } else { &fields };
+        if !data["refusal"].is_null() {
+            let advice = match pageon::Refusal::deserialize(&data["refusal"]) {
+                Ok(r) if r.kind == pageon::RefusalKind::Challenge =>
+                    "Pause for a person. With approval, run pageon takeover 'Review challenge' in this session, then verify the page".to_owned(),
+                Ok(r) => r.guidance(),
+                Err(_) => "Stop and inspect the refusal".to_owned(),
+            };
+            output.error("refusal", "The site refused access", &advice);
+            if !output.json {
+                eprintln!("{}", diagnostic(&advice));
+            }
+            return ExitCode::from(6);
+        }
+        if let Some(status @ 400..) = data["outcome"]["http_status"].as_u64() {
+            output.error(
+                "http",
+                &format!("The server answered {status}"),
+                "Inspect the returned error page",
+            );
+            return ExitCode::from(4);
+        }
     }
     ExitCode::SUCCESS
 }
@@ -764,36 +903,84 @@ fn uid() -> u32 {
     unsafe { libc::geteuid() }
 }
 
-/// Starts the session when none answers; warns when it runs with other options.
-fn ensure(name: &str, dir: &Path, sock: &Path) -> Result<(), ExitCode> {
-    let argv: Vec<String> = std::env::args().skip(1).collect();
-    let (at, url) = open_position(&argv).ok_or(ExitCode::from(2))?;
-    let options: Vec<String> = argv[at + 1..]
-        .iter()
-        .filter(|a| **a != url)
-        .cloned()
-        .collect();
+/// Forward only the explicit startup arguments, in declaration order. The URL,
+/// session name, checks and output format belong to the client. Preserve repeated
+/// values and non-UTF-8 paths, including a value identical to the requested URL.
+pub fn startup_options(matches: &clap::ArgMatches) -> Vec<OsString> {
+    let mut args = Vec::new();
+    for arg in OpenArgs::augment_args(clap::Command::new("session")).get_arguments() {
+        let id = arg.get_id().as_str();
+        if matches.value_source(id) != Some(clap::parser::ValueSource::CommandLine) {
+            continue;
+        }
+        let Some(long) = arg.get_long() else { continue };
+        let flag = format!("--{long}");
+        if arg.get_action().takes_values() {
+            for value in matches.get_raw(id).into_iter().flatten() {
+                let mut option = OsString::from(&flag);
+                option.push("=");
+                option.push(value);
+                args.push(option);
+            }
+        } else {
+            args.push(flag.into());
+        }
+    }
+    args
+}
+
+/// Start a new session or check explicit options against the active one.
+fn ensure(
+    name: &str,
+    dir: &Path,
+    sock: &Path,
+    options: &[OsString],
+    output: &mut Output,
+) -> Result<Option<(std::process::Child, std::fs::File)>, ExitCode> {
+    // Lock a separate handle to the private log, never the descriptor inherited
+    // by the server. Keep it until the first open commits or its child exits.
+    let log = dir.join(format!("{name}.log"));
+    let guard = std::fs::OpenOptions::new()
+        .create(true)
+        .append(true)
+        .mode(0o600)
+        .open(&log)
+        .and_then(|file| {
+            file.lock()?;
+            Ok(file)
+        })
+        .map_err(|e| {
+            eprintln!("error: cannot lock session {name:?}: {e}");
+            ExitCode::from(3)
+        })?;
     let args_file = dir.join(format!("{name}.args"));
-    if connect(sock).is_some() {
-        let before: Vec<String> = std::fs::read_to_string(&args_file)
+    if let Some(stream) = connect(sock) {
+        if options.is_empty() {
+            return Ok(None);
+        }
+        let before: Vec<OsString> = std::fs::read_to_string(&args_file)
             .ok()
             .and_then(|t| serde_json::from_str(&t).ok())
             .unwrap_or_default();
-        if !options.is_empty() && options != before {
-            eprintln!(
-                "warning: session {name:?} is running with its own options; these are ignored\n  pageon{} close, then open again to change them",
-                if name == "default" {
-                    String::new()
-                } else {
-                    format!(" -s {name}")
-                }
-            );
+        if options == before {
+            return Ok(None);
         }
-        return Ok(());
+        let reply = exchange(
+            stream,
+            &json!({"jsonrpc":"2.0","id":1,"method":"pageon/closeIfEmpty"}),
+        );
+        if !reply.is_some_and(|r| r["result"]["closed"] == true) {
+            let message = format!("session {name:?} is already running with different options");
+            let guidance = format!("Run pageon -s {name} close, then retry your open command");
+            output.error("session_options", &message, &guidance);
+            eprintln!("error: {message}\n  {guidance}");
+            return Err(ExitCode::from(2));
+        }
+        wait_closed(sock, &args_file)?;
+        eprintln!("note: empty session {name:?} restarted with the new options");
     }
     // A socket nobody answers: the session died.
     let _ = std::fs::remove_file(sock);
-    let log = dir.join(format!("{name}.log"));
     let started = (|| -> std::io::Result<std::process::Child> {
         write_private(
             &args_file,
@@ -808,12 +995,11 @@ fn ensure(name: &str, dir: &Path, sock: &Path) -> Result<(), ExitCode> {
             .mode(0o600)
             .open(&log)?;
         let mut cmd = std::process::Command::new(std::env::current_exe()?);
-        let mut session_argv = argv.clone();
-        session_argv[at] = "session".into();
-        cmd.args(&session_argv)
+        cmd.arg("session")
+            .args(options)
             .env("PAGEON_SESSION", name)
             .stdin(Stdio::null())
-            .stdout(Stdio::null())
+            .stdout(Stdio::piped())
             .stderr(err)
             .process_group(0);
         cmd.spawn()
@@ -825,71 +1011,39 @@ fn ensure(name: &str, dir: &Path, sock: &Path) -> Result<(), ExitCode> {
             return Err(ExitCode::from(3));
         }
     };
-    for _ in 0..750 {
-        if connect(sock).is_some() {
+    // Reading the private readiness pipe avoids probing the socket with an empty client.
+    let Some(mut pipe) = child.stdout.take() else {
+        return Err(ExitCode::from(3));
+    };
+    let (send, recv) = std::sync::mpsc::sync_channel(1);
+    std::thread::spawn(move || {
+        let mut line = [0; 6];
+        let _ = send
+            .send(std::io::Read::read_exact(&mut pipe, &mut line).is_ok() && &line == b"ready\n");
+    });
+    match recv.recv_timeout(Duration::from_secs(15)) {
+        Ok(true) => {
             if let Ok(url) = std::fs::read_to_string(dir.join(format!("{name}.ui"))) {
                 eprintln!("viewer: {url}");
             }
-            return Ok(());
+            Ok(Some((child, guard)))
         }
-        if let Ok(Some(status)) = child.try_wait() {
+        result => {
+            let _ = child.kill();
+            let status = child.wait().ok().and_then(|s| s.code()).unwrap_or(3);
+            let _ = std::fs::remove_file(args_file);
+            if result.is_err() {
+                eprintln!("error: session {name:?} did not answer within 15 s");
+            }
             let text = std::fs::read_to_string(&log).unwrap_or_default();
             let tail: Vec<&str> = text.lines().rev().take(8).collect();
-            let tail: Vec<&str> = tail.into_iter().rev().collect();
             eprintln!(
-                "{}\nerror: session {name:?} did not start ({status})",
-                terminal_safe(&tail.join("\n"))
+                "{}\nerror: session {name:?} did not start",
+                terminal_safe(&tail.into_iter().rev().collect::<Vec<_>>().join("\n"))
             );
-            let code = status.code().unwrap_or(3);
-            return Err(ExitCode::from(u8::try_from(code).unwrap_or(3)));
+            Err(ExitCode::from(u8::try_from(status).unwrap_or(3).max(1)))
         }
-        std::thread::sleep(Duration::from_millis(20));
     }
-    eprintln!(
-        "error: session {name:?} did not answer within 15 s\n  see {}",
-        log.display()
-    );
-    Err(ExitCode::from(3))
-}
-
-/// The position of the `open` subcommand in `argv` (without the program) and its URL.
-fn open_position(argv: &[String]) -> Option<(usize, String)> {
-    let mut i = 0;
-    while i < argv.len() {
-        let a = &argv[i];
-        if a == "-s" || a == "--session" {
-            i += 2;
-            continue;
-        }
-        if a.starts_with('-') {
-            i += 1;
-            continue;
-        }
-        if a != "open" {
-            return None;
-        }
-        // The URL is the first positional after `open` (no value of an option).
-        let url = argv[i + 1..]
-            .iter()
-            .scan(false, |value_next, t| {
-                let positional = !*value_next && !t.starts_with('-');
-                *value_next =
-                    t == "-s" || (t.starts_with("--") && !t.contains('=') && takes_value(t));
-                Some((positional, t))
-            })
-            .find(|(p, _)| *p)
-            .map(|(_, t)| t.clone())?;
-        return Some((i, url));
-    }
-    None
-}
-
-/// Whether a long option of `open` takes a value (the flags that do not are listed).
-fn takes_value(flag: &str) -> bool {
-    !matches!(
-        flag,
-        "--no-js" | "--no-sandbox" | "--allow-files" | "--ui" | "--approve" | "--help"
-    )
 }
 
 fn write_private(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
@@ -934,11 +1088,13 @@ fn session(name: &str, open: &OpenArgs) -> ExitCode {
         return ExitCode::from(3);
     }
     let options = pageon::mcp::McpOptions {
+        surface: pageon::Surface::Cli,
         sandbox: !s.no_sandbox,
         load: prepared.options,
         budget: pageon::Budget::o200k(s.budget),
         state: prepared.state.clone(),
         socket: Some(pageon::mcp::SocketOptions {
+            ready: true,
             path: dir.join(format!("{name}.sock")),
             idle: (!open.idle.is_zero()).then_some(open.idle),
         }),
@@ -968,8 +1124,20 @@ fn session(name: &str, open: &OpenArgs) -> ExitCode {
     code
 }
 
+/// The options file is removed after state and recording have been written.
+fn wait_closed(sock: &Path, args: &Path) -> Result<(), ExitCode> {
+    for _ in 0..1500 {
+        if !sock.exists() && !args.exists() {
+            return Ok(());
+        }
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    eprintln!("error: session did not finish closing within 30 seconds");
+    Err(ExitCode::from(3))
+}
+
 /// Closes one session (or all), waiting until each has written its state and recording.
-fn close(name: &str, all: bool) -> ExitCode {
+fn close(name: &str, all: bool, output: &mut Output) -> ExitCode {
     let dir = match dir() {
         Ok(d) => d,
         Err(e) => {
@@ -987,6 +1155,11 @@ fn close(name: &str, all: bool) -> ExitCode {
         let sock = dir.join(format!("{n}.sock"));
         let Some(stream) = connect(&sock) else {
             if !all {
+                output.error(
+                    "no_session",
+                    &format!("No session {n:?}"),
+                    "List running sessions with pageon sessions",
+                );
                 eprintln!("error: no session {n:?}");
                 missing = true;
             }
@@ -998,18 +1171,13 @@ fn close(name: &str, all: bool) -> ExitCode {
             stream,
             &json!({"jsonrpc": "2.0", "id": 1, "method": "pageon/close"}),
         );
-        // The session removes its options file once state and recording are written.
-        let args = dir.join(format!("{n}.args"));
-        for _ in 0..1500 {
-            if !sock.exists() && !args.exists() {
-                break;
-            }
-            std::thread::sleep(Duration::from_millis(20));
+        if let Err(code) = wait_closed(&sock, &dir.join(format!("{n}.args"))) {
+            return code;
         }
-        println!("closed {n}");
+        output.line(&format!("closed {n}"));
     }
     if missing {
-        ExitCode::from(3)
+        ExitCode::from(2)
     } else {
         ExitCode::SUCCESS
     }
@@ -1034,7 +1202,7 @@ fn running(dir: &Path) -> Vec<String> {
 }
 
 /// Lists running sessions with their tabs; removes the sockets of dead ones.
-fn sessions() -> ExitCode {
+fn sessions(output: &mut Output) -> ExitCode {
     let dir = match dir() {
         Ok(d) => d,
         Err(e) => {
@@ -1059,27 +1227,47 @@ fn sessions() -> ExitCode {
             .and_then(|r| r.pointer("/result/content/0/text"))
             .and_then(Value::as_str)
             .unwrap_or("(busy)");
-        println!("{n}");
+        output.line(&n);
         for line in tabs.lines() {
-            println!("  {}", terminal_safe(line));
+            output.line(&format!("  {}", terminal_safe(line)));
         }
     }
     if !any {
-        println!("no sessions; start one with: pageon open URL");
+        output.line("no sessions; start one with: pageon open URL");
     }
     ExitCode::SUCCESS
 }
 
 fn skill(install: Option<PathBuf>) -> ExitCode {
+    let version = env!("CARGO_PKG_VERSION");
+    let skill = SKILL.replace("@VERSION@", version);
     let Some(dir) = install else {
-        print!("{SKILL}");
+        print!("{skill}");
         return ExitCode::SUCCESS;
     };
     let dir = dir.join("pageon");
     let path = dir.join("SKILL.md");
-    match std::fs::create_dir_all(&dir).and_then(|()| std::fs::write(&path, SKILL)) {
+    let previous = std::fs::read_to_string(&path).ok();
+    if previous.as_deref() == Some(&skill) {
+        println!("already installed {version} at {}", path.display());
+        return ExitCode::SUCCESS;
+    }
+    match std::fs::create_dir_all(&dir).and_then(|()| std::fs::write(&path, skill)) {
         Ok(()) => {
-            println!("wrote {}", path.display());
+            if let Some(old) = previous {
+                let was = old
+                    .lines()
+                    .take(8)
+                    .find_map(|s| s.strip_prefix("version: "))
+                    .unwrap_or("unversioned");
+                println!(
+                    "updated {} to {version} (was {})",
+                    path.display(),
+                    terminal_safe(was)
+                );
+            } else {
+                println!("installed {version} at {}", path.display());
+            }
             ExitCode::SUCCESS
         }
         Err(e) => {
@@ -1090,7 +1278,7 @@ fn skill(install: Option<PathBuf>) -> ExitCode {
 }
 
 /// Prints the session's viewer URL.
-fn ui(name: &str) -> ExitCode {
+fn ui(name: &str, output: &mut Output) -> ExitCode {
     let dir = match dir() {
         Ok(d) => d,
         Err(e) => {
@@ -1100,7 +1288,7 @@ fn ui(name: &str) -> ExitCode {
     };
     match std::fs::read_to_string(dir.join(format!("{name}.ui"))) {
         Ok(url) if connect(&dir.join(format!("{name}.sock"))).is_some() => {
-            println!("{url}");
+            output.line(&url);
             ExitCode::SUCCESS
         }
         _ => {

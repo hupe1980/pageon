@@ -27,3 +27,18 @@ test('pierce/ and shadowRoot from scripts', async () => {
   assert.equal(titled, 'Card title');
   assert.equal(await page.$eval('x-closed', (c) => c.shadowRoot), null, 'closed roots stay closed');
 });
+
+test('a modal covering the click point is named in the error', async () => {
+  await page.evaluate(() => {
+    const modal = document.createElement('div');
+    modal.id = 'modal';
+    modal.style.cssText = 'position:fixed;inset:0;z-index:10;background:white';
+    document.body.append(modal);
+  });
+  try {
+    const button = await page.$('my-counter >>> button');
+    await assert.rejects(button.click(), /covered by <div#modal>/);
+  } finally {
+    await page.evaluate(() => document.querySelector('#modal').remove());
+  }
+});

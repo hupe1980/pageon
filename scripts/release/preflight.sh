@@ -23,13 +23,24 @@ if [ "$workspace" != "$version" ]; then
   echo "preflight: tag $tag but the workspace version is $workspace" >&2
   exit 1
 fi
-python="$(grep -m1 '^version' bindings/python/Cargo.toml | grep -c 'workspace = true' || true)"
-if [ "$python" != 1 ]; then
+if ! grep -Eq '^[[:space:]]*version[.]workspace[[:space:]]*=[[:space:]]*true[[:space:]]*(#.*)?$' bindings/python/Cargo.toml; then
   echo "preflight: bindings/python must take the workspace version" >&2
   exit 1
 fi
 
-if ! git merge-base --is-ancestor HEAD "$main"; then
+if ! tagged="$(git rev-parse --verify --quiet "refs/tags/$tag^{commit}")"; then
+  echo "preflight: missing local tag $tag" >&2
+  exit 1
+fi
+if [ "$tagged" != "$(git rev-parse HEAD)" ]; then
+  echo "preflight: $tag does not point to HEAD" >&2
+  exit 1
+fi
+if ! git diff --quiet HEAD --; then
+  echo "preflight: tracked files differ from $tag" >&2
+  exit 1
+fi
+if ! git merge-base --is-ancestor "$tagged" "$main"; then
   echo "preflight: $tag is not on $main; release only from main" >&2
   exit 1
 fi

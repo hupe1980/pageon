@@ -21,10 +21,10 @@ impl Times {
             return Self::default();
         }
         ms.sort_by(f64::total_cmp);
-        let at = |q: f64| ms[((ms.len() - 1) as f64 * q).round() as usize];
+        let n = ms.len();
         Self {
-            p50: at(0.5),
-            p95: at(0.95),
+            p50: f64::midpoint(ms[(n - 1) / 2], ms[n / 2]),
+            p95: ms[n - 1 - n / 20], // nearest rank
         }
     }
 }
@@ -36,8 +36,13 @@ pub(crate) struct Row {
     pub page: String,
     pub url: String,
     pub recording: String,
+    #[serde(default)]
+    pub recording_sha256: String,
     /// A `pageon fetch` process, start to the agent view printed.
     pub first_view_ms: Times,
+    /// New CLI, session and content process through first observation. Excludes close.
+    #[serde(default)]
+    pub cold_open_ms: Times,
     /// Opening the page again in a session.
     pub warm_ms: Times,
     /// CPU (user and system) of a cold run, its cage included.
@@ -67,6 +72,7 @@ pub(crate) struct Report {
 /// What `pageon bench` was asked.
 pub(crate) struct Ask<'a> {
     pub pages: &'a [String],
+    pub local_pages: &'a [(String, [String; 2])],
     pub runs: u32,
     pub refresh: bool,
     pub json: bool,
@@ -98,7 +104,15 @@ pub(crate) fn run(ask: &Ask<'_>) -> ExitCode {
         if progress {
             eprint!("\r\x1b[2K{}/{} {page}", i + 1, ask.pages.len());
         }
-        rows.push(measure(&exe, page, runs, ask.refresh, ask.options));
+        let (target, options) = ask
+            .local_pages
+            .get(i)
+            .map_or((page.as_str(), ask.options), |(target, opts)| {
+                (target.as_str(), opts.as_slice())
+            });
+        let mut row = measure(&exe, target, runs, ask.refresh, options);
+        row.page.clone_from(page);
+        rows.push(row);
     }
     if progress {
         eprint!("\r\x1b[2K");
@@ -139,6 +153,28 @@ fn read_report(path: &Path) -> Result<Report, String> {
     })
 }
 
+fn fingerprint(path: &Path) -> Result<String, String> {
+    use sha2::Digest as _;
+    use std::fmt::Write as _;
+    use std::io::Read as _;
+    let error = |e| format!("cannot fingerprint recording: {e}");
+    let mut file = std::fs::File::open(path).map_err(error)?;
+    let mut hash = sha2::Sha256::new();
+    let mut buffer = [0; 8192];
+    loop {
+        let n = file.read(&mut buffer).map_err(error)?;
+        if n == 0 {
+            break;
+        }
+        hash.update(&buffer[..n]);
+    }
+    let mut hex = String::with_capacity(64);
+    for byte in hash.finalize() {
+        let _ = write!(hex, "{byte:02x}");
+    }
+    Ok(hex)
+}
+
 fn measure(exe: &Path, page: &str, runs: u32, refresh: bool, options: &[String]) -> Row {
     let mut row = Row {
         page: page.into(),
@@ -154,6 +190,10 @@ fn measure(exe: &Path, page: &str, runs: u32, refresh: bool, options: &[String])
     };
     row.url.clone_from(&url);
     row.recording = recording.display().to_string();
+    row.recording_sha256 = match fingerprint(&recording) {
+        Ok(digest) => digest,
+        Err(e) => return fail(row, e),
+    };
     let (mut wall, mut cpu, mut peak) = (Vec::new(), Vec::new(), 0u64);
     for _ in 0..runs {
         match cold(exe, &url, &recording, options) {
@@ -166,6 +206,10 @@ fn measure(exe: &Path, page: &str, runs: u32, refresh: bool, options: &[String])
         }
     }
     row.first_view_ms = Times::of(wall);
+    match cold_opens(exe, &url, &recording, options, runs) {
+        Ok(times) => row.cold_open_ms = times,
+        Err(e) => return fail(row, e),
+    }
     row.cpu_ms = Times::of(cpu);
     row.memory_mb = peak as f64 / (1024.0 * 1024.0);
     match warm(&url, &recording, runs, options) {
@@ -177,7 +221,11 @@ fn measure(exe: &Path, page: &str, runs: u32, refresh: bool, options: &[String])
         }
         Err(e) => return fail(row, e),
     }
-    row
+    match fingerprint(&recording) {
+        Ok(digest) if digest == row.recording_sha256 => row,
+        Ok(_) => fail(row, "recording changed during measurement".into()),
+        Err(e) => fail(row, e),
+    }
 }
 
 /// The page's URL and recording: the recording given, or the URL's in the cache (recorded now
@@ -199,6 +247,8 @@ fn recording(
             .ok_or_else(|| format!("{} does not start by opening a page", path.display()))?;
         return Ok((url.into(), path.to_path_buf()));
     }
+    let resolved = pageon::resolve_target(page);
+    let page = resolved.as_str();
     let dir = cache_dir().join("bench");
     std::fs::create_dir_all(&dir).map_err(|e| format!("cannot create {}: {e}", dir.display()))?;
     let name = format!("{}.rec.json", pageon_env::fnv64(page));
@@ -241,6 +291,50 @@ struct Cold {
     wall_ms: f64,
     cpu_ms: f64,
     peak_bytes: u64,
+}
+
+// Never connect to the operator's session, even on a failed open.
+#[allow(clippy::disallowed_methods)]
+fn cold_opens(
+    exe: &Path,
+    url: &str,
+    recording: &Path,
+    options: &[String],
+    runs: u32,
+) -> Result<Times, String> {
+    use std::os::unix::fs::PermissionsExt;
+    let mut times = Vec::new();
+    for _ in 0..runs {
+        let dir = tempfile::Builder::new()
+            .prefix("pg-")
+            .permissions(std::fs::Permissions::from_mode(0o700))
+            .tempdir_in("/tmp")
+            .map_err(|e| e.to_string())?;
+        let command = || {
+            let mut cmd = Command::new(exe);
+            cmd.env("PAGEON_SESSIONS", dir.path())
+                .env_remove("PAGEON_SESSION")
+                .stdout(Stdio::null())
+                .stderr(Stdio::null());
+            cmd
+        };
+        let start = std::time::Instant::now();
+        let opened = command()
+            .args(["open", "--replay"])
+            .arg(recording)
+            .args(options)
+            .args(["--", url])
+            .status();
+        let ms = start.elapsed().as_secs_f64() * 1000.0;
+        let closed = command().arg("close").status();
+        if !opened.map_err(|e| e.to_string())?.success()
+            || !closed.map_err(|e| e.to_string())?.success()
+        {
+            return Err("cold session replay failed to open or close".into());
+        }
+        times.push(ms);
+    }
+    Ok(Times::of(times))
 }
 
 /// One cold run: a `pageon fetch` process replaying the page (caged, as users run it).
@@ -359,10 +453,38 @@ fn warm(
     Ok((times, layouts, tokens, steady))
 }
 
+fn baseline<'a>(before: &'a Report, report: &Report, row: &Row) -> Result<&'a Row, &'static str> {
+    if before.os != report.os || before.arch != report.arch {
+        return Err("OS or architecture differs");
+    }
+    if before.runs != report.runs {
+        return Err("run count differs");
+    }
+    let mut matching = before.pages.iter().filter(|b| b.page == row.page);
+    let old = matching.next().ok_or("page absent from baseline")?;
+    if matching.next().is_some() {
+        return Err("duplicate baseline page");
+    }
+    if old.error.is_some() {
+        return Err("baseline failed");
+    }
+    if !old.steady || !row.steady {
+        return Err("layouts or token counts varied");
+    }
+    if old.recording_sha256.is_empty() {
+        return Err("missing recording fingerprint, recreate baseline");
+    }
+    if old.url != row.url || old.recording_sha256 != row.recording_sha256 {
+        return Err("recording changed");
+    }
+    Ok(old)
+}
+
 fn render(report: &Report, before: Option<&Report>) -> String {
     use std::fmt::Write as _;
+    let unit = if report.runs == 1 { "run" } else { "runs" };
     let mut out = format!(
-        "pageon {} · {} {} · {} runs · offline replays (p50)\n\n",
+        "pageon {} · {} {} · {} {unit} · offline replays (p50)\n\n",
         report.pageon, report.os, report.arch, report.runs
     );
     let width = report
@@ -374,8 +496,8 @@ fn render(report: &Report, before: Option<&Report>) -> String {
         .max(4);
     let _ = writeln!(
         out,
-        "{:width$}  {:>10}  {:>8}  {:>8}  {:>8}  {:>7}  {:>7}",
-        "page", "first view", "warm", "CPU", "memory", "layouts", "tokens"
+        "{:width$}  {:>10}  {:>10}  {:>8}  {:>8}  {:>8}  {:>7}  {:>7}",
+        "page", "first view", "cold open", "warm", "CPU", "memory", "layouts", "tokens"
     );
     for r in &report.pages {
         let page = short(&r.page);
@@ -385,21 +507,34 @@ fn render(report: &Report, before: Option<&Report>) -> String {
         }
         let _ = writeln!(
             out,
-            "{page:width$}  {:>10}  {:>8}  {:>8}  {:>8}  {:>7}  {:>7}{}",
+            "{page:width$}  {:>10}  {:>10}  {:>8}  {:>8}  {:>8}  {:>7}  {:>7}{}",
             time(r.first_view_ms.p50),
+            time(r.cold_open_ms.p50),
             time(r.warm_ms.p50),
             time(r.cpu_ms.p50),
-            format!("{:.0} MB", r.memory_mb),
+            format!("{:.0} MiB", r.memory_mb),
             r.layouts,
             r.tokens,
             if r.steady { "" } else { "  (varies)" },
         );
-        if let Some(b) = before.and_then(|b| b.pages.iter().find(|p| p.page == r.page)) {
+        if let Some(previous) = before {
+            let b = match baseline(previous, report, r) {
+                Ok(row) => row,
+                Err(reason) => {
+                    let _ = writeln!(out, "  comparison skipped: {reason}");
+                    continue;
+                }
+            };
             let _ = writeln!(
                 out,
-                "{:width$}  {:>10}  {:>8}  {:>8}  {:>8}  {:>7}  {:>7}",
+                "{:width$}  {:>10}  {:>10}  {:>8}  {:>8}  {:>8}  {:>7}  {:>7}",
                 "",
                 change(b.first_view_ms.p50, r.first_view_ms.p50),
+                if b.cold_open_ms.p50 > 0.0 {
+                    change(b.cold_open_ms.p50, r.cold_open_ms.p50)
+                } else {
+                    "new".into()
+                },
                 change(b.warm_ms.p50, r.warm_ms.p50),
                 change(b.cpu_ms.p50, r.cpu_ms.p50),
                 change(b.memory_mb, r.memory_mb),
@@ -417,7 +552,9 @@ fn short(page: &str) -> &str {
 }
 
 fn time(ms: f64) -> String {
-    if ms >= 1000.0 {
+    if ms < 1.0 {
+        format!("{:.0} µs", ms * 1000.0)
+    } else if ms >= 1000.0 {
         format!("{:.2} s", ms / 1000.0)
     } else {
         format!("{ms:.0} ms")
@@ -441,10 +578,88 @@ mod tests {
     use super::*;
 
     #[test]
+    fn failed_cold_open_still_closes_and_removes_its_private_directory() {
+        use std::os::unix::fs::PermissionsExt;
+        let temp = tempfile::tempdir().unwrap_or_else(|e| panic!("{e}"));
+        let exe = temp.path().join("client");
+        // Simulate an open that has already started a private session when it fails.
+        std::fs::write(
+            &exe,
+            r#"#!/bin/sh
+case "$1" in
+open)
+    sleep 30 &
+    echo $! > "$PAGEON_SESSIONS/pid"
+    echo "$PAGEON_SESSIONS" > "$0.dir"
+    exit 3 ;;
+close)
+    kill "$(cat "$PAGEON_SESSIONS/pid")" && echo closed > "$0.closed" ;;
+esac
+"#,
+        )
+        .unwrap_or_else(|e| panic!("{e}"));
+        std::fs::set_permissions(&exe, std::fs::Permissions::from_mode(0o700))
+            .unwrap_or_else(|e| panic!("{e}"));
+        assert!(cold_opens(&exe, "about:blank", Path::new("log"), &[], 1).is_err());
+        let path =
+            std::fs::read_to_string(exe.with_extension("dir")).unwrap_or_else(|e| panic!("{e}"));
+        assert!(exe.with_extension("closed").exists());
+        assert!(!Path::new(path.trim()).exists());
+    }
+
+    #[test]
     fn percentiles() {
         let t = Times::of((1..=100).map(f64::from).collect());
-        assert_eq!((t.p50, t.p95), (51.0, 95.0));
+        assert_eq!((t.p50, t.p95), (50.5, 95.0));
         assert_eq!(Times::of(vec![]).p50, 0.0);
+        let short = Times::of((1..=11).map(f64::from).collect());
+        assert_eq!((short.p50, short.p95), (6.0, 11.0));
+    }
+
+    #[test]
+    fn incompatible_runs_do_not_show_deltas() {
+        let report = || Report {
+            pageon: "test".into(),
+            os: "linux".into(),
+            arch: "aarch64".into(),
+            runs: 5,
+            pages: vec![Row {
+                page: "test".into(),
+                steady: true,
+                recording_sha256: "a".repeat(64),
+                tokens: 10,
+                ..Row::default()
+            }],
+        };
+        let current = report();
+        let skipped = |old: Report| {
+            let text = render(&current, Some(&old));
+            assert!(text.contains("skipped") && !text.contains('%'), "{text}");
+        };
+        assert!(render(&current, Some(&report())).contains('%'));
+        let mut old = report();
+        old.arch = "x86_64".into();
+        skipped(old);
+        let mut old = report();
+        old.runs = 1;
+        skipped(old);
+        let mut old = report();
+        old.pages[0].recording_sha256.clear();
+        skipped(old);
+        let mut old = report();
+        old.pages[0].steady = false;
+        skipped(old);
+        let mut old = report();
+        old.pages[0].error = Some("failed".into());
+        skipped(old);
+        let mut old = report();
+        old.pages.push(old.pages[0].clone());
+        skipped(old);
+        skipped(Report {
+            pages: vec![],
+            ..report()
+        });
+        assert_eq!(time(0.125), "125 µs");
     }
 
     #[test]

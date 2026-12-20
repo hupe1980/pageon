@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   {%- set page_title = config.title -%}
-  {%- if page and page.extra.seo_title -%}{%- set seo_title = page.extra.seo_title ~ " · pageon" -%}{%- endif -%}
+  {%- if page and page.extra.seo_title -%}{%- set seo_title = page.extra.seo_title ~ " · pageon" -%}{%- elif section and section.extra.seo_title -%}{%- set seo_title = section.extra.seo_title ~ " · pageon" -%}{%- endif -%}
   {%- set page_description = config.description -%}
   {%- if page and page.title -%}
     {%- set page_title = page.title ~ " · pageon" -%}
@@ -16,15 +16,14 @@
   {%- set canonical = current_url | default(value=config.base_url ~ "/") -%}
   <title>{% block title %}{{ seo_title | default(value=page_title) }}{% endblock %}</title>
   <meta name="description" content="{{ page_description }}">
-  <meta name="keywords" content="{{ config.extra.keywords }}">
   <meta name="author" content="{{ config.author }}">
-  <link rel="canonical" href="{{ canonical }}">
+  {% block canonical_link %}<link rel="canonical" href="{{ canonical }}">{% endblock %}
   <meta name="robots" content="{% block robots %}index, follow, max-image-preview:large{% endblock %}">
 
   <meta property="og:type" content="{% if page %}article{% else %}website{% endif %}">
   <meta property="og:site_name" content="pageon">
   <meta property="og:locale" content="en_US">
-  <meta property="og:title" content="{{ page_title }}">
+  <meta property="og:title" content="{{ seo_title | default(value=page_title) }}">
   <meta property="og:description" content="{{ page_description }}">
   <meta property="og:url" content="{{ canonical }}">
   <meta property="og:image" content="{{ get_url(path='og.png') }}">
@@ -32,7 +31,7 @@
   <meta property="og:image:height" content="720">
   <meta property="og:image:alt" content="pageon: the browser engine built for AI agents">
   <meta name="twitter:card" content="summary_large_image">
-  <meta name="twitter:title" content="{{ page_title }}">
+  <meta name="twitter:title" content="{{ seo_title | default(value=page_title) }}">
   <meta name="twitter:description" content="{{ page_description }}">
   <meta name="twitter:image" content="{{ get_url(path='og.png') }}">
   <meta name="twitter:image:alt" content="pageon: the browser engine built for AI agents">
@@ -56,12 +55,12 @@
   <a class="skip" href="#main">Skip to content</a>
   <header class="nav">
     <div class="nav__inner">
-      <a class="brand" href="{{ get_url(path='/') }}" aria-label="pageon home">
+      <a class="brand" href="{{ config.base_url }}/" aria-label="pageon home">
         <svg class="brand__mark" viewBox="0 0 32 32" aria-hidden="true"><use href="{{ get_url(path='favicon.svg') }}#mark"/></svg>
         <span>pageon</span>
       </a>
       <nav class="nav__links" aria-label="Main">
-        <a href="{{ get_url(path='@/docs/quick-start.md') }}">Docs</a>
+        <a href="{{ get_url(path='@/docs/_index.md') }}">Docs</a>
         <a href="{{ get_url(path='@/docs/mcp.md') }}">MCP</a>
         <a href="{{ get_url(path='@/docs/python.md') }}">Python</a>
         <a href="{{ get_url(path='@/docs/benchmarks.md') }}">Benchmarks</a>
@@ -84,8 +83,9 @@
     data-search-src="{{ get_url(path='elasticlunr.min.js') }} {{ get_url(path='search_index.en.js') }}">
     <form method="dialog" class="search__box" role="search">
       <input type="search" placeholder="Search the docs…" aria-label="Search" autocomplete="off" data-search-input>
-      <button class="search__close" aria-label="Close search">Esc</button>
+      <button type="button" class="search__close" aria-label="Close search">Esc</button>
     </form>
+    <p class="search__status" role="status" data-search-status></p>
     <ol class="search__results" data-search-results></ol>
   </dialog>
 
@@ -96,7 +96,7 @@
   <footer class="footer">
     <div class="footer__inner">
       <div>
-        <a class="brand brand--small" href="{{ get_url(path='/') }}">
+        <a class="brand brand--small" href="{{ config.base_url }}/">
           <svg class="brand__mark" viewBox="0 0 32 32" aria-hidden="true"><use href="{{ get_url(path='favicon.svg') }}#mark"/></svg>
           <span>pageon</span>
         </a>

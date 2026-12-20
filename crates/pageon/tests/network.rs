@@ -812,7 +812,7 @@ fn us3_blocked_loads_say_what_to_do() {
         "blocked http://localhost:3000/: private network address localhost"
     );
     assert!(
-        e.guidance().contains("--private-network allow"),
+        e.guidance().contains("LoadOptions::loopback"),
         "{}",
         e.guidance()
     );
@@ -940,4 +940,33 @@ fn us4_requests_carry_honest_headers() {
         Some("no-cors")
     );
     assert_eq!(h("GET", other, "origin"), None);
+}
+
+#[test]
+fn loopback_grants_are_rechecked_on_redirects() {
+    let start = "http://127.0.0.1:8000/";
+    for (grant, target) in [
+        (
+            pageon::Loopback::Origin("http://127.0.0.1:8000".into()),
+            "http://127.0.0.1:8001/",
+        ),
+        (pageon::Loopback::Any, "http://10.0.0.1/"),
+        (pageon::Loopback::Any, "http://169.254.169.254/"),
+    ] {
+        let env = Capture::new(site(vec![redirect(start, target)]));
+        let result = pageon::load(
+            start,
+            &env,
+            LoadOptions {
+                loopback: grant,
+                robots: false,
+                ..Default::default()
+            },
+        );
+        assert!(
+            matches!(result,Err(LoadError::Blocked {ref reason,..}) if reason.contains("private network")),
+            "{target}"
+        );
+        assert_eq!(env.urls(), [format!("GET {start}")]);
+    }
 }

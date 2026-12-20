@@ -1,7 +1,6 @@
-//! Playwright traces of replayed recordings. [`Tracer`] wraps a replay driver and keeps, for
-//! each step, its outcome, the page's HTML and a screenshot; [`Tracer::finish`] writes them,
-//! with the recording's network exchanges, as a trace (format 10, what playwright-core 1.65
-//! writes) that `npx playwright show-trace` opens. Times are the page's virtual time.
+//! [`Tracer`] records outcomes, HTML and screenshots during replay. [`Tracer::finish`]
+//! adds network exchanges and writes a Playwright format 10 trace for
+//! `npx playwright show-trace`. Timestamps use the page’s virtual clock.
 
 use std::io::Write as _;
 

@@ -10,6 +10,12 @@ implementations:
 | `Recording` | Wraps `Live` and writes everything it served to a readable JSON file |
 | `Replay` | Serves only the recording, byte-identically and offline. A request that was not recorded is an error, never a network call |
 
+The default transport builds separate HTTP clients on first use for public, unrestricted and loopback requests. File reads need no CA bundle. A client setup failure returns `NetError::Network`. After correcting the system trust store, create a new `Live`.
+
+Set `Request::loopback_only` only for an authorized literal loopback URL or `localhost`.
+The live transport uses direct connections and pins localhost to loopback addresses.
+An explicit proxy is incompatible with this exception.
+
 Requests carry their method, headers and body, and recordings keep request bodies. Realtime
 connections (`WebSocket`, server-sent events) go through `Env::stream` too: `Live` connects to
 the address it vetted, recordings keep each message with the virtual time it was delivered at,

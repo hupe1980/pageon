@@ -343,6 +343,25 @@ fn supervise(caged: bool) {
     assert_eq!(s, 200);
     assert!(img.starts_with(&[0xff, 0xd8]), "not a JPEG");
 
+    for (tool, args) in [
+        (
+            "browser_type",
+            json!({"ref":"e1","text":"VIEW_CANARY_77\"\n","submit":true}),
+        ),
+        (
+            "browser_paste",
+            json!({"ref":"e1","text":"VIEW_CANARY_77\"\n"}),
+        ),
+    ] {
+        let reply = mcp.call(tool, args);
+        assert!(
+            reply.contains("secret://") && !reply.contains("VIEW_CANARY"),
+            "{reply}"
+        );
+        let step = next(&events, "step", |v| v["tool"] == tool);
+        assert!(!step.to_string().contains("VIEW_CANARY"), "{step}");
+        assert!(posts.lock().map(|p| p.is_empty()).unwrap_or(false));
+    }
     mcp.call(
         "browser_type",
         json!({"ref": "e1", "text": "secret://card"}),

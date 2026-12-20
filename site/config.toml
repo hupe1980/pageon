@@ -2,8 +2,8 @@
 #   zola serve    # http://127.0.0.1:1111, live reload
 #   zola build    # → public/
 base_url = "https://hupe1980.github.io/pageon"
-title = "pageon: the browser engine built for AI agents"
-description = "Open-source browser engine in Rust for AI agents: compact views with stable refs, typed actions, sandboxed pages and replay. MCP, Python, CDP and BiDi."
+title = "pageon – Rust browser engine for AI agents"
+description = "Use pageon, a Rust browser engine for AI agents, to inspect pages, verify clicks and replay sessions offline through MCP, Python or the CLI."
 default_language = "en"
 compile_sass = true
 minify_html = true
@@ -28,9 +28,8 @@ dark_theme = "github-dark"
 include_title = true
 include_description = true
 include_content = true
-truncate_content_length = 600
 
 [extra]
 repo = "https://github.com/hupe1980/pageon"
 edit_base = "https://github.com/hupe1980/pageon/edit/main/site/content/"
-keywords = "browser engine, AI agents, MCP server, headless browser, browser automation, LLM, Puppeteer, Playwright, WebDriver BiDi, Rust, accessibility tree, web agents"
+doc_groups = ["Start", "Interfaces", "Working with pages", "Safety", "Reproducible sessions", "Reference"]

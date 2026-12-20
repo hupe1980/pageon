@@ -75,6 +75,7 @@ fn a_page_is_recorded_once_and_measured_offline() {
         serde_json::from_slice(&out.stdout).unwrap_or_else(|e| panic!("{e}"));
     let row = &report["pages"][0];
     assert!(row["error"].is_null(), "{row}");
+    assert!(row["cold_open_ms"]["p50"].as_f64().unwrap_or_default() > 0.0);
     assert!(
         row["first_view_ms"]["p50"].as_f64().unwrap_or(0.0) > 0.0,
         "{row}"
@@ -86,6 +87,7 @@ fn a_page_is_recorded_once_and_measured_offline() {
     assert_eq!(row["steady"], true, "{row}");
     // Recorded once (the document fetched once), private, in the cache.
     assert_eq!(hits.load(Ordering::SeqCst), 1);
+    assert_eq!(row["recording_sha256"].as_str().map(str::len), Some(64));
     let rec = std::path::PathBuf::from(row["recording"].as_str().unwrap_or_default());
     assert!(rec.starts_with(&cache), "{rec:?}");
     #[cfg(unix)]
@@ -98,15 +100,44 @@ fn a_page_is_recorded_once_and_measured_offline() {
     }
     // Again, against the first report: offline, with the change per column.
     let before = cache.join("before.json");
-    std::fs::write(&before, &out.stdout).unwrap_or_else(|e| panic!("{e}"));
+    let mut previous = report;
+    previous["pages"][0]
+        .as_object_mut()
+        .unwrap_or_else(|| panic!("missing row"))
+        .remove("cold_open_ms");
+    std::fs::write(&before, previous.to_string()).unwrap_or_else(|e| panic!("{e}"));
     let before = before.display().to_string();
-    let mut args = vec![url.as_str(), "--runs", "1", "--against", before.as_str()];
+    let mut args = vec![url.as_str(), "--runs", "2", "--against", before.as_str()];
     args.extend(opts);
     let out = bench(&cache, &args);
     let text = String::from_utf8_lossy(&out.stdout);
     assert!(out.status.success(), "{text}");
-    assert!(text.contains("first view") && text.contains('%'), "{text}");
+    assert!(
+        text.contains("first view")
+            && text.contains("cold open")
+            && text.contains("new")
+            && text.contains('%'),
+        "{text}"
+    );
+    // JSON whitespace changes the file, but preserves a replayable payload.
+    std::fs::OpenOptions::new()
+        .append(true)
+        .open(&rec)
+        .and_then(|mut file| file.write_all(b"\n"))
+        .unwrap_or_else(|e| panic!("{e}"));
+    let out = bench(&cache, &args);
+    let text = String::from_utf8_lossy(&out.stdout);
+    assert!(
+        out.status.success() && text.contains("recording changed") && !text.contains('%'),
+        "{text}"
+    );
     assert_eq!(hits.load(Ordering::SeqCst), 1, "replayed offline");
+    assert_eq!(
+        bench(&cache, &["--json", "--against", &before, &url])
+            .status
+            .code(),
+        Some(2)
+    );
     let _ = std::fs::remove_dir_all(&cache);
 }
 
@@ -122,4 +153,27 @@ fn a_page_that_fails_is_reported() {
         .unwrap_or(0);
     assert_eq!(left, 0, "no half-written recording");
     let _ = std::fs::remove_dir_all(&cache);
+}
+
+#[test]
+fn local_bench_uses_the_same_origin_for_record_and_replay() {
+    let (a, hits_a) = serve();
+    let (b, hits_b) = serve();
+    let cache = dir("local");
+    let bare = a.trim_start_matches("http://");
+    let args = [bare, &b, "--runs", "1", "--json", "--local"];
+    for _ in 0..2 {
+        let out = bench(&cache, &args);
+        assert!(out.status.success(), "{out:?}");
+        let report: serde_json::Value =
+            serde_json::from_slice(&out.stdout).unwrap_or_else(|e| panic!("{e}"));
+        for (i, url) in [&a, &b].into_iter().enumerate() {
+            let row = &report["pages"][i];
+            assert!(row["error"].is_null(), "{row}");
+            assert_eq!(row["url"], *url);
+        }
+    }
+    assert_eq!(hits_a.load(Ordering::SeqCst), 1);
+    assert_eq!(hits_b.load(Ordering::SeqCst), 1);
+    let _ = std::fs::remove_dir_all(cache);
 }

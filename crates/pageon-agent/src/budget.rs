@@ -2,7 +2,6 @@
 //! thing to every model.
 
 use std::fmt;
-use std::sync::OnceLock;
 
 /// A tokenizer a budget can be counted in.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
@@ -23,7 +22,7 @@ impl Tokenizer {
     /// Counts tokens of `text`.
     pub fn count(self, text: &str) -> usize {
         match self {
-            Self::O200k => o200k().encode_ordinary(text).len(),
+            Self::O200k => crate::o200k::count(text),
         }
     }
 }
@@ -34,13 +33,6 @@ impl fmt::Display for Tokenizer {
             Self::O200k => "o200k",
         })
     }
-}
-
-fn o200k() -> &'static tiktoken_rs::CoreBPE {
-    static BPE: OnceLock<tiktoken_rs::CoreBPE> = OnceLock::new();
-    BPE.get_or_init(|| {
-        tiktoken_rs::o200k_base().unwrap_or_else(|e| panic!("o200k_base tables are bundled: {e}"))
-    })
 }
 
 /// A token budget: a tokenizer plus a maximum count.

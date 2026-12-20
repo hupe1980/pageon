@@ -65,8 +65,14 @@ class Target:
 class RefError(PageonError):
     """A ref that cannot be acted on. ``str(err)`` is the text to show the agent."""
 
-    def __init__(self, kind: str, message: str, since_step: int | None = None,
-                 candidates: list[str] | None = None, covered_by: str | None = None) -> None:
+    def __init__(
+        self,
+        kind: str,
+        message: str,
+        since_step: int | None = None,
+        candidates: list[str] | None = None,
+        covered_by: str | None = None,
+    ) -> None:
         super().__init__(message)
         self.kind = kind
         self.since_step = since_step
@@ -77,9 +83,7 @@ class RefError(PageonError):
 class Episode:
     """One task played once: owns the refs and the last observation the agent saw."""
 
-    def __init__(
-        self, budget: int = 4000, tokenizer: str = "o200k", mode: str = "full", detail: str = "full"
-    ) -> None:
+    def __init__(self, budget: int = 4000, tokenizer: str = "o200k", mode: str = "full", detail: str = "full") -> None:
         """``detail="compact"`` leaves text runs out of the view (elements, headings, alerts stay)."""
         self._native = _Episode(budget, tokenizer, mode, detail)
 

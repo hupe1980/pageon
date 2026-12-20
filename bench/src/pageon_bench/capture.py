@@ -188,7 +188,7 @@ def write_capture(capture: dict, path: str | Path) -> Path:
     path = Path(path)
     path.parent.mkdir(parents=True, exist_ok=True)
     data = json.dumps(capture, sort_keys=True, separators=(",", ":")).encode()
-    with gzip.GzipFile(filename="", mode="wb", fileobj=path.open("wb"), mtime=0) as f:
+    with path.open("wb") as stream, gzip.GzipFile(filename="", mode="wb", fileobj=stream, mtime=0) as f:
         f.write(data)
     return path
 

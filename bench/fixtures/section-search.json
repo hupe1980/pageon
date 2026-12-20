@@ -1,0 +1,22 @@
+[
+  ["Shipping","<h2>Shipping</h2>","Target"],
+  ["Shipping","<h3>Shipping</h3>","Target"],
+  ["Shipping","<h2>Shipping</h2><h3>Address</h3>","Target"],
+  ["Shipping","<h3>Shipping</h3><h4>Address</h4>","Target"],
+  ["Shipping","<h2>Shipping</h2><p>Details</p>","Target"],
+  ["Shipping","<h2> Shipping </h2>","Target"],
+  ["Shipping   address","<h2>Shipping address</h2>","Target"],
+  ["Shipping","<h2>Ship<span>ping</span></h2>","Target"],
+  ["配送先","<h2>配送先</h2>","Target"],
+  ["Expédition","<h2>Expédition</h2>","Target"],
+  ["Shipping","<div role='heading' aria-level='2'>Shipping</div>","Target"],
+  ["Shipping","<h2 hidden>Shipping</h2><h2>Shipping</h2>","Target"],
+  ["Shipping","<h2>Shipping</h2><iframe srcdoc='<button>Edit Frame</button>'></iframe>","Target"],
+  ["Shipping","<h2>Shipping</h2><button hidden>Edit Hidden</button>","Target"],
+  ["Shipping","<h2>Shipping</h2><h2>Shipping</h2>","section_ambiguous"],
+  ["Shipping","<h2>Shipping</h2><h3> Shipping </h3>","section_ambiguous"],
+  ["Shipping","<h2>shipping</h2>","section_missing"],
+  ["Shipping","<p>Shipping</p>","section_missing"],
+  ["Shipping","<h2 hidden>Shipping</h2>","section_missing"],
+  ["Shipping","<iframe srcdoc='<h2>Shipping</h2>'></iframe>","section_missing"]
+]

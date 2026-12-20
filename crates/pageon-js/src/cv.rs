@@ -439,6 +439,16 @@ impl<'s> Cx<'_, 's, '_> {
         this: v8::Local<'s, v8::Value>,
         args: &[v8::Local<'s, v8::Value>],
     ) -> R<Option<Value>> {
+        self.invoke_at(f, this, args, None)
+    }
+
+    pub(crate) fn invoke_at(
+        &mut self,
+        f: &Value,
+        this: v8::Local<'s, v8::Value>,
+        args: &[v8::Local<'s, v8::Value>],
+        inline_node: Option<NodeId>,
+    ) -> R<Option<Value>> {
         let fv = self.local(f);
         let (func, recv) = if fv.is_function() {
             (v8::Local::<v8::Function>::try_from(fv).ok(), this)
@@ -461,7 +471,7 @@ impl<'s> Cx<'_, 's, '_> {
         }
         if let Some(ex) = tc.exception() {
             let msg = tc.message();
-            let err = crate::engine::page_error(tc, ex, msg);
+            let err = crate::engine::handler_error(tc, ex, msg, inline_node);
             self.realm.shared.borrow_mut().errors.push(err);
             return Ok(None);
         }
@@ -1182,7 +1192,11 @@ fn target(this: Obj) -> R<Target> {
 pub fn handler_get(cx: &mut Cx<'_, '_, '_>, this: Obj, event: &str) -> R<Option<Value>> {
     let t = target(this)?;
     let w = cx.world;
-    Ok(cx.st().handlers.get(&(w, t, event.to_string())).cloned())
+    Ok(cx
+        .st()
+        .handlers
+        .get(&(w, t, event.to_string()))
+        .map(|h| h.callback.clone()))
 }
 
 /// Writes an event handler IDL attribute.
@@ -1204,7 +1218,13 @@ pub fn handler_set(cx: &mut Cx<'_, '_, '_>, this: Obj, event: &str, v: Option<Va
                     handler: Some(w),
                 });
             }
-            st.handlers.insert((w, t, event.to_string()), f);
+            st.handlers.insert(
+                (w, t, event.to_string()),
+                crate::realm::Handler {
+                    callback: f,
+                    inline_node: None,
+                },
+            );
         }
         None => {
             st.handlers.remove(&(w, t, event.to_string()));

@@ -1,24 +1,24 @@
 # pageon website
 
-The landing page and documentation at <https://hupe1980.github.io/pageon/>, built with
-[Zola](https://www.getzola.org) (0.23). No Node, no frameworks: one stylesheet, one small
-script, Zola's search index.
+[pageon documentation](https://hupe1980.github.io/pageon/docs/) and landing page, built with
+[Zola 0.23](https://www.getzola.org). Run from the repository root.
 
 ```sh
 cd site
 zola serve      # http://127.0.0.1:1111, live reload
 zola build      # → public/
 zola check --skip-external-links
+python3 check.py  # Python 3.11+, checks metadata and sitemap after build
 ```
 
-| Path | |
+| Path | Purpose |
 | --- | --- |
-| `content/_index.md` | The landing page; its sections are data in the front matter |
-| `content/docs/*.md` | The documentation; `extra.group` places a page in the sidebar, `weight` orders it |
+| `content/_index.md` | Landing page copy and examples |
+| `content/docs/*.md` | Guides ordered by `extra.group` in `config.toml`, then by `weight` |
 | `templates/` | `base.html` (head, SEO metadata, nav), `index.html`, `page.html`, `section.html` |
 | `sass/main.scss` | All styles, light and dark |
 | `static/` | `site.js` (theme, copy, tabs, search), the logo, `og.png` |
-| `og/og.html` | The social card; render it with `pageon fetch site/og/og.html --no-sandbox --screenshot site/static/og.png` |
+| `og/og.html` | From the repository root, render the social card with `pageon fetch site/og/og.html --allow-files --screenshot site/static/og.png` |
 
-`.github/workflows/site.yml` builds every change and deploys `main` to GitHub Pages (enable
-Pages with "GitHub Actions" as the source).
+`.github/workflows/site.yml` checks site changes and deploys from `main` to GitHub Pages.
+Use Zola links so the production `/pageon/` prefix also works in local previews.

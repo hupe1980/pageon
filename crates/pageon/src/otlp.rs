@@ -106,6 +106,7 @@ fn post(live: &pageon_env::Live, url: &str, batch: &[Span], warned: &mut bool) {
         body: body(batch).to_string().into_bytes(),
         // The operator's collector, often on loopback: not page traffic.
         allow_private: true,
+        loopback_only: false,
         labels: Vec::new(),
         cause: None,
         shown_url: None,

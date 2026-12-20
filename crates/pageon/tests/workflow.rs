@@ -142,8 +142,8 @@ fn a_session_compiles_to_named_steps_with_parameters() {
     assert_eq!(
         shown,
         [
-            r#"type textbox "User" "{{user}}""#,
-            r#"type textbox "Password" "secret://shop""#,
+            r#"type textbox "User""#,
+            r#"type textbox "Password""#,
             r#"click button "Sign in""#,
             r#"click link "Report""#,
         ]

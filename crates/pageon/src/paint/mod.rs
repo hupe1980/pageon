@@ -293,6 +293,9 @@ impl std::error::Error for PaintError {}
 impl PaintError {
     /// What to do next.
     pub fn guidance(&self) -> String {
+        self.guidance_for(crate::Surface::Rust)
+    }
+    pub(crate) fn guidance_for(&self, surface: crate::Surface) -> String {
         match self {
             Self::Layout(_) => "read the page with the ax or markdown view instead".into(),
             Self::EmptyClip { .. } => "pass a clip inside the document".into(),
@@ -301,7 +304,7 @@ impl PaintError {
             }
             Self::BadScale(_) => "use a scale from 0.25 to 2".into(),
             Self::Budget { .. } => "raise the budget, or take a crop of one element".into(),
-            Self::Ref(e) => e.guidance(),
+            Self::Ref(e) => e.guidance_for(surface),
             Self::Engine(_) => "open the page again".into(),
         }
     }
@@ -314,7 +317,7 @@ impl PaintError {
             Self::TooLarge { .. } => "too_large",
             Self::BadScale(_) => "bad_scale",
             Self::Budget { .. } => "budget",
-            Self::Ref(e) => crate::mcp::kind_of(e),
+            Self::Ref(e) => e.kind(),
             Self::Engine(_) => "engine",
         }
     }
@@ -746,19 +749,41 @@ impl<E: Env> Tab<'_, E> {
     fn marks(&mut self, area: Rect) -> Vec<marks::Mark> {
         let capture = self.doc.capture(viewport());
         let elements = self.episode.elements(&capture);
-        let mut layouts: Vec<(usize, std::rc::Rc<Layout>)> = Vec::new();
+        // A fresh capture can have thousands of refs. Index each participating
+        // frame once, including the node generation in every lookup.
+        let docs = crate::capture::frame_documents(&self.doc);
+        let mut frames = std::collections::HashMap::new();
         let mut out = Vec::new();
         for el in elements {
-            let Some((frame, node)) = self.doc.node_for(&el.target) else {
+            let Some(frame) = el
+                .target
+                .frame_id
+                .strip_prefix('F')
+                .and_then(|f| f.parse::<usize>().ok())
+            else {
                 continue;
             };
-            if !layouts.iter().any(|(f, _)| *f == frame) {
-                let Some(d) = self.frame_document(frame) else {
-                    continue;
-                };
-                layouts.push((frame, d.layout(viewport())));
-            }
-            let Some((_, l)) = layouts.iter().find(|(f, _)| *f == frame) else {
+            let Some(Some(doc)) = docs.get(frame) else {
+                continue;
+            };
+            let (l, offset, nodes) = frames.entry(frame).or_insert_with(|| {
+                let dom = doc.flat_dom();
+                let nodes = dom
+                    .traverse(dom.root())
+                    .filter_map(|edge| match edge {
+                        pageon_dom::Edge::Enter(id) => {
+                            Some((crate::capture::backend(frame, id), id))
+                        }
+                        _ => None,
+                    })
+                    .collect::<std::collections::HashMap<_, _>>();
+                (
+                    doc.layout(viewport()),
+                    self.frame_document_offset(frame),
+                    nodes,
+                )
+            });
+            let Some(&node) = nodes.get(&el.target.backend_node_id) else {
                 continue;
             };
             if l.visibility(node) != Visibility::Visible || l.covered_by(node).is_some() {
@@ -767,7 +792,7 @@ impl<E: Env> Tab<'_, E> {
             let Some(b) = l.client_rect(node) else {
                 continue;
             };
-            let (ox, oy) = self.frame_document_offset(frame);
+            let (ox, oy) = *offset;
             let rect = Rect {
                 x: b.x + ox as f32,
                 y: b.y + oy as f32,

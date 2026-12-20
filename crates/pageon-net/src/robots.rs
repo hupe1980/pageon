@@ -6,7 +6,7 @@
 pub enum Robots {
     /// No robots.txt (4xx), or no rules for the token: everything is allowed.
     AllowAll,
-    /// robots.txt was unreachable (5xx or a network error): nothing is allowed (RFC 9309 2.3.1.4).
+    /// robots.txt was unreachable (e.g. HTTP 5xx): nothing is allowed (RFC 9309 2.3.1.4).
     DisallowAll(String),
     /// The rules of the token's groups (or of `*`).
     Rules(Vec<Rule>),

@@ -23,6 +23,14 @@ CHARS_PER_TOKEN = 4  # browser-use's native budget is in characters
 class ActionError(Exception):
     """An element id that cannot be acted on; the message is shown to the agent."""
 
+    def __init__(self, message: str, kind: str = "unknown"):
+        super().__init__(message)
+        self.kind = kind
+
+
+class NoBox(ActionError):
+    """The target resolved, but it has no usable viewport box."""
+
 
 # ---------------------------------------------------------------- live baselines
 
@@ -80,7 +88,6 @@ class Format:
     """One arm of the benchmark: renders observations and maps ids to bids."""
 
     name = ""
-    example_id = ""  # shown to the model in the prompt
 
     def __init__(self, budget: int) -> None:
         self.budget = budget
@@ -98,8 +105,6 @@ class Format:
 
 
 class Pageon(Format):
-    example_id = "e12"
-
     def __init__(self, budget: int, mode: str, detail: str = "full") -> None:
         super().__init__(budget)
         self.name = f"pageon_{mode}" if detail == "full" else f"pageon_{detail}"
@@ -114,12 +119,12 @@ class Pageon(Format):
         try:
             t = self.episode.resolve(ident, self._cap or pageon.Capture.load(str(path)))
         except pageon.RefError as e:
-            raise ActionError(str(e)) from None
+            raise ActionError(str(e), e.kind) from None
         if t.bid:
             return t.bid
         center = (self._cap or pageon.Capture.load(str(path))).center(t.backend_node_id, t.frame_id)
         if center is None:
-            raise ActionError(f"{ident} is outside the viewport; scroll first")
+            raise NoBox(f"{ident} is outside the viewport; scroll first")
         return center
 
     def note_action(self, verb: str, ident: str, error: str | None) -> str:
@@ -129,7 +134,6 @@ class Pageon(Format):
 
 class BrowserGym(Format):
     name = "browsergym"
-    example_id = "12"
 
     def observe(self, capture: dict, path: Path) -> str:
         return pageon.cut_head_tail(capture["baselines"]["browsergym"], self.budget)
@@ -140,7 +144,6 @@ class BrowserGym(Format):
 
 class PlaywrightMcp(Format):
     name = "playwright_mcp"
-    example_id = "e12"
 
     def observe(self, capture: dict, path: Path) -> str:
         return pageon.cut_head_tail(capture["baselines"]["playwright_mcp"], self.budget)
@@ -156,7 +159,7 @@ class PlaywrightMcp(Format):
             return bid
         box = loc.bounding_box(timeout=2000)
         if not box:
-            raise ActionError(f"ref {ref} has no box; scroll first")
+            raise NoBox(f"ref {ref} has no box; scroll first")
         return (box["x"] + box["width"] / 2, box["y"] + box["height"] / 2)
 
 
@@ -164,7 +167,6 @@ class BrowserUse(Format):
     """browser-use 1.0's own ``state()`` code, fed from the capture."""
 
     name = "browser_use"
-    example_id = "1234"
 
     def __init__(self, budget: int) -> None:
         super().__init__(budget)

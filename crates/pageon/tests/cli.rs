@@ -124,7 +124,10 @@ fn exit_codes_and_guidance() {
     assert!(err.contains("http:, https: and file:"), "{err}");
     let (code, _, err) = run(&["fetch", "/definitely/not/here.html"]);
     assert_eq!(code, 3);
-    assert!(err.contains("exists and is readable"), "{err}");
+    assert!(
+        err.contains("no such file: /definitely/not/here.html") && err.contains("check the path"),
+        "{err}"
+    );
     let (code, _, _) = run(&["fetch"]);
     assert_eq!(code, 2, "usage error");
     let (code, _, err) = run(&["fetch", "https://a.test/", "--replay", "/no/such.rec.json"]);
@@ -187,7 +190,7 @@ fn network_flags() {
     assert_eq!(code, 3);
     assert!(
         err.contains("blocked http://localhost:3000/: private network address localhost")
-            && err.contains("--private-network allow"),
+            && err.contains("--private-network loopback"),
         "{err}"
     );
     let (code, out, err) = run(&[
@@ -379,4 +382,33 @@ fn page_text_cannot_drive_the_terminal() {
         out.contains("before\\u001b[2Jafter\\u009b31m red tab"),
         "{out}"
     );
+}
+
+#[test]
+fn local_mode_checks_page_requests_against_the_explicit_origin() {
+    let mut l = log(vec![page(
+        "http://localhost:3000/",
+        200,
+        &[("content-type", "text/html")],
+        "<script>for (const url of ['http://localhost:3001/x', 'http://10.0.0.1/x', 'http://other.test/x']) fetch(url).catch(() => {})</script>",
+    )]);
+    l.clock = (0..100).collect();
+    l.random = vec![1; 16];
+    let rec = file("local-scope", &l);
+    let (code, out, err) = run(&[
+        "fetch",
+        "localhost:3000",
+        "--local",
+        "--replay",
+        &rec.to_string_lossy(),
+        "--dump",
+        "requests",
+    ]);
+    assert_eq!(code, 0, "{err}");
+    for host in ["localhost:3001", "10.0.0.1", "other.test"] {
+        assert!(
+            out.contains(&format!("GET blocked fetch http://{host}/x")),
+            "{out}"
+        );
+    }
 }

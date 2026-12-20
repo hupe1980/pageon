@@ -1,10 +1,10 @@
 +++
 title = "PDFs, Markdown and text"
-description = "pageon reads PDFs, Markdown, llms.txt and plain text as pages: headings, paragraphs and links with refs, hidden text marked, no scripts."
+description = "Read PDFs, Markdown, llms.txt and plain text as pages. Follow links by reference and inspect headings without running document scripts."
 weight = 25
 [extra]
-seo_title = "PDFs and Markdown for AI agents: read as pages with refs"
-group = "Concepts"
+seo_title = "Read PDFs, Markdown and text with AI agents"
+group = "Working with pages"
 nav = "PDFs and Markdown"
 +++
 

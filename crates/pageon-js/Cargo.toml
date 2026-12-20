@@ -12,7 +12,7 @@ keywords = ["browser", "javascript", "v8", "dom", "agents"]
 categories = ["web-programming"]
 
 [dependencies]
-v8 = "=152.2.0"
+v8 = "=158.1.0"
 selectors = "0.41"
 html5ever = "0.40"
 style = { package = "stylo", version = "0.22" }

@@ -88,6 +88,7 @@ fn lookahead(
     say: &dyn Fn(&FromContent) -> Result<(), String>,
 ) -> Result<Option<serde_json::Value>, String> {
     // The pinned rusty_v8 is built with `v8_enable_private_mapping_fork_optimization`: on Linux
+    // rusty_v8 158.1.0 enables v8_enable_private_mapping_fork_optimization in .gn.
     // V8 marks its mappings `MADV_DONTFORK`, and a child would have no heap. Mark every mapping
     // inheritable again (this process never spawns programs, so nothing is lost).
     #[cfg(target_os = "linux")]
@@ -486,26 +487,55 @@ pub fn probe(home: &str) -> String {
     engine.run_script(realm, "document.title = String(6 * 7)", "probe", None);
     let ran = engine.errors().is_empty();
     out.push(format!("js={}", if ran { "ok" } else { "failed" }));
-    let verdict = |ok: bool| if ok { "ok" } else { "denied" };
+
+    let access = |result: std::io::Result<()>| match result {
+        Ok(()) => "allowed",
+        Err(e) if e.kind() == std::io::ErrorKind::PermissionDenied => "denied",
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => "missing",
+        Err(_) => "error",
+    };
     out.push(format!(
         "read-home={}",
-        verdict(std::fs::read_dir(home).is_ok())
+        access(std::fs::read_dir(home).map(drop))
     ));
+    let path = std::env::temp_dir().join(format!("pageon-probe-{}", std::process::id()));
+    let write = std::fs::File::create_new(&path).map(|file| {
+        drop(file);
+        let _ = std::fs::remove_file(path);
+    });
+    out.push(format!("write-tmp={}", access(write)));
     out.push(format!(
-        "write-tmp={}",
-        verdict(std::fs::write(std::env::temp_dir().join("pageon-probe"), b"x").is_ok())
+        "read-passwd={}",
+        access(std::fs::File::open("/etc/passwd").map(drop))
     ));
-    let addr: std::net::SocketAddr = ([1, 1, 1, 1], 80).into();
+    #[cfg(target_os = "macos")]
+    for (name, path) in [
+        ("xcode", "/Applications/Xcode.app/Contents/Developer"),
+        ("clt", "/Library/Developer/CommandLineTools"),
+        ("homebrew", "/opt/homebrew/bin"),
+    ] {
+        out.push(format!(
+            "read-{name}={}",
+            access(std::fs::read_dir(path).map(drop))
+        ));
+    }
+    let addr: std::net::SocketAddr = ([127, 0, 0, 1], 1).into();
     out.push(format!(
         "connect={}",
-        verdict(
+        access(
             std::net::TcpStream::connect_timeout(&addr, std::time::Duration::from_millis(500))
-                .is_ok()
+                .map(drop)
         )
     ));
     out.push(format!(
         "exec={}",
-        verdict(std::process::Command::new("/bin/echo").output().is_ok())
+        access(
+            std::process::Command::new("/bin/sh")
+                .arg("-c")
+                .arg("exit 0")
+                .output()
+                .map(drop)
+        )
     ));
     out.join(" ")
 }

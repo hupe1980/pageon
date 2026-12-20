@@ -241,7 +241,7 @@ impl fmt::Display for Do {
         match self {
             Self::Click { target, .. } => write!(f, "click {target}"),
             Self::Hover { target } => write!(f, "hover {target}"),
-            Self::Type { target, text, .. } => write!(f, "type {target} {}", q(text)),
+            Self::Type { target, .. } => write!(f, "type {target}"),
             Self::Upload { target, files } => write!(f, "upload {target} {}", files.join(",")),
             Self::Select { target, options } => {
                 write!(f, "select {target}")?;
@@ -479,6 +479,12 @@ pub fn compile(steps: &[Step]) -> Result<Workflow, String> {
                     "step `{}` acts at a point; workflows name elements (record with refs)",
                     step.action
                 ));
+            }
+            Action::WithDialog(..) => {
+                return Err(
+                    "a recorded dialog answer requires a fresh decision during workflow execution"
+                        .into(),
+                );
             }
             Action::Paste(..) => {
                 return Err(format!(

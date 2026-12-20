@@ -85,7 +85,7 @@ members = ["previousElementSibling", "nextElementSibling"]
 members = ["before", "after", "replaceWith", "remove"]
 
 [DocumentOrShadowRoot]
-members = ["activeElement", "adoptedStyleSheets", "styleSheets"]
+members = ["elementFromPoint", "elementsFromPoint", "activeElement", "adoptedStyleSheets", "styleSheets"]
 
 [Document]
 members = [
@@ -95,7 +95,7 @@ members = [
   "createTextNode", "createComment", "importNode", "adoptNode", "createEvent", "modelContext",
   "location", "domain", "referrer", "lastModified", "readyState", "title", "dir", "body", "head",
   "images", "links", "forms", "scripts", "getElementsByName", "currentScript", "defaultView",
-  "hasFocus", "implementation", "cookie", "createTreeWalker", "createNodeIterator", "elementFromPoint", "elementsFromPoint",
+  "hasFocus", "implementation", "cookie", "createTreeWalker", "createNodeIterator",
   "scrollingElement", "hidden", "visibilityState", "createRange", "getSelection",
   "caretPositionFromPoint", "execCommand", "queryCommandEnabled", "queryCommandIndeterm",
   "queryCommandState", "queryCommandSupported", "queryCommandValue", "fonts",

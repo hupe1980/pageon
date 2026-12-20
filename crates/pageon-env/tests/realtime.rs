@@ -115,6 +115,11 @@ fn websocket_live_recorded_and_replayed() {
 
 #[test]
 fn event_stream_live() {
+    for local in [false, true] {
+        event_stream_case(local)
+    }
+}
+fn event_stream_case(local: bool) {
     let l = TcpListener::bind("127.0.0.1:0").unwrap_or_else(|e| panic!("{e}"));
     let port = l.local_addr().map(|a| a.port()).unwrap_or_default();
     std::thread::spawn(move || {
@@ -128,7 +133,21 @@ fn event_stream_live() {
     });
     let live = Live::default();
     let url = format!("http://127.0.0.1:{port}/events");
-    let id = open(&live, &url, true, StreamKind::EventSource).unwrap_or_else(|e| panic!("{e}"));
+    let id = if local {
+        let req = Request {
+            loopback_only: true,
+            ..Request::get(url.replace("127.0.0.1", "localhost"))
+        };
+        match live.stream(&StreamCall::Open {
+            req,
+            kind: StreamKind::EventSource,
+        }) {
+            Ok(StreamReply::Opened { id, .. }) => id,
+            r => panic!("{r:?}"),
+        }
+    } else {
+        open(&live, &url, true, StreamKind::EventSource).unwrap_or_else(|e| panic!("{e}"))
+    };
     let mut body = Vec::new();
     let mut closed = false;
     for _ in 0..50 {
@@ -200,4 +219,32 @@ fn connections_and_messages_are_bounded() {
     assert_eq!(closed, Some(1009));
     // A closed connection frees its place.
     assert!(open(&live, &url, true, ws()).is_ok());
+}
+
+#[test]
+fn loopback_streams_use_only_direct_local_destinations() {
+    let live = Live::default();
+    let socket = echo_server().replace("127.0.0.1", "localhost");
+    let ws = StreamKind::WebSocket { protocols: vec![] };
+    for (url, kind) in [
+        ("ws://10.1.2.3/", ws.clone()),
+        ("http://10.1.2.3/", StreamKind::EventSource),
+    ] {
+        let req = Request {
+            loopback_only: true,
+            ..Request::get(url)
+        };
+        assert!(matches!(
+            live.stream(&StreamCall::Open { req, kind }),
+            Err(NetError::Blocked(_))
+        ));
+    }
+    let req = Request {
+        loopback_only: true,
+        ..Request::get(socket)
+    };
+    assert!(matches!(
+        live.stream(&StreamCall::Open { req, kind: ws }),
+        Ok(StreamReply::Opened { .. })
+    ));
 }

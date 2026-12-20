@@ -25,6 +25,18 @@ fn signup_site() -> pageon_env::Log {
     ])
 }
 
+fn signup_vault(log: pageon_env::Log) -> Secrets<Replay> {
+    Secrets::new(Replay::new(log))
+        .with(
+            "first",
+            Secret::value("short").origins(["https://sign.test"]),
+        )
+        .with(
+            "next",
+            Secret::value("short-and-longer").origins(["https://sign.test"]),
+        )
+}
+
 fn components_site() -> pageon_env::Log {
     site(vec![
         html("https://comp.test/", COMPONENTS),
@@ -97,15 +109,15 @@ fn sign_up<E: pageon_env::Env>(tab: &mut pageon::Tab<'_, E>) {
     );
 
     act(tab, &format!("type {email} \"a@b.test\""));
-    act(tab, &format!("type {pw} \"short\""));
+    act(tab, &format!("type {pw} secret://first"));
     let o = act(tab, &format!("click {submit}"));
     let text = o.to_string();
     assert_eq!(o.invalid.len(), 1, "{text}");
     assert!(
-        text.contains("(Please lengthen this text to 8 characters or more (you are currently using 5 characters).)"),
+        text.contains("(Please lengthen this text to 8 characters or more.)"),
         "{text}"
     );
-    act(tab, &format!("type {pw} \"-and-longer\""));
+    act(tab, &format!("type {pw} secret://next"));
     let o = act(tab, &format!("click {submit}"));
     assert!(o.invalid.is_empty(), "{o}");
     assert_eq!(o.requests.len(), 1, "{o}");
@@ -115,7 +127,7 @@ fn sign_up<E: pageon_env::Env>(tab: &mut pageon::Tab<'_, E>) {
 
 #[test]
 fn a_form_says_what_is_wrong() {
-    let env = Replay::new(signup_site());
+    let env = signup_vault(signup_site());
     let session = Session::new(&env);
     let mut tab = session
         .open("https://sign.test/", LoadOptions::default())
@@ -125,7 +137,7 @@ fn a_form_says_what_is_wrong() {
 
 #[test]
 fn a_form_says_what_is_wrong_caged() {
-    let env = Replay::new(signup_site());
+    let env = signup_vault(signup_site());
     let mut sb = sandbox(&env);
     let mut tab = sb
         .open("https://sign.test/", LoadOptions::default())
@@ -146,7 +158,7 @@ fn a_form_says_what_is_wrong_caged() {
 
 #[test]
 fn a_sign_up_session_replays_caged_and_in_process() {
-    let rec = Recording::new(Replay::new(signup_site()));
+    let rec = Recording::new(signup_vault(signup_site()));
     {
         let session = Session::new(&rec);
         let mut tab = session
@@ -157,7 +169,7 @@ fn a_sign_up_session_replays_caged_and_in_process() {
     let log = rec.log();
     let last = log.steps.len() - 1;
     for caged in [false, true] {
-        let again = Recording::resume(log.clone(), last, Replay::new(log.clone()), true)
+        let again = Recording::resume(log.clone(), last, signup_vault(log.clone()), true)
             .unwrap_or_else(|e| panic!("{e}"));
         let r = if caged {
             let mut sb = sandbox(&again);

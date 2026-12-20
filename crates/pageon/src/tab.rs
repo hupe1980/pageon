@@ -21,6 +21,8 @@ use crate::{
 /// An action on a tab.
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 pub enum Action {
+    /// Override confirm and prompt handling on the target document for one action.
+    WithDialog(Box<Action>, String),
     /// Click an element (pointer, mouse, focus, click, then its default action).
     Click(String),
     /// Click whatever is at a viewport point (CSS pixels).
@@ -225,9 +227,33 @@ impl fmt::Display for Direction {
     }
 }
 
+impl Action {
+    /// Decode both wire representations identically at the broker and in the page.
+    pub(crate) fn from_wire(value: &serde_json::Value) -> Result<Self, String> {
+        match value {
+            serde_json::Value::String(text) => text.parse(),
+            value => serde_json::from_value(value.clone())
+                .map_err(|_| "invalid structured action".into()),
+        }
+    }
+
+    // Refusals can be buffered until the next successful observation. Never queue
+    // entry arguments, even if reference lookup failed before inspecting the field.
+    fn summary(&self) -> String {
+        match self {
+            Self::WithDialog(inner, _) => inner.summary(),
+            Self::Type(r, _) => format!("type {r}"),
+            Self::TypeFocused(_) => "type".into(),
+            Self::Paste(_, _) => "paste".into(),
+            _ => self.to_string(),
+        }
+    }
+}
+
 impl fmt::Display for Action {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
+            Self::WithDialog(action, answer) => write!(f, "{action} dialog {answer:?}"),
             Self::Click(r) => write!(f, "click {r}"),
             Self::ClickAt(x, y) => write!(f, "click {x},{y}"),
             Self::HoverAt(x, y) => write!(f, "hover {x},{y}"),
@@ -472,10 +498,37 @@ impl FromStr for Action {
     }
 }
 
+pub(crate) fn agent_chord(spec: &str) -> Result<(pageon_js::Mods, String), String> {
+    pageon_js::agent_chord(spec).map_err(|(part, modifier)| {
+        const MODS: &[&str] = &["Control", "Ctrl", "Alt", "Shift", "Meta", "Command", "Option", "Super"];
+        const KEYS: &[&str] = &["Enter", "Tab", "Backspace", "Escape", "Delete", "Insert",
+            "Home", "End", "PageUp", "PageDown", "ArrowLeft", "ArrowRight", "ArrowUp",
+            "ArrowDown", "Space", "CapsLock", "NumLock", "ScrollLock", "ContextMenu", "Pause",
+            "PrintScreen", "AudioVolumeUp", "AudioVolumeDown", "AudioVolumeMute", "Return"];
+        let kind = if modifier { "modifier" } else { "key" };
+        if !part.is_empty() && part.len() <= 20 {
+            let lower = part.to_ascii_lowercase();
+            if let Some((_, name)) = MODS.iter().chain(KEYS.iter().filter(|_| !modifier))
+                .map(|name| (strsim::levenshtein(&lower, &name.to_ascii_lowercase()), name))
+                .filter(|(distance, _)| *distance <= 2)
+                .min_by_key(|(distance, _)| *distance)
+            {
+                let chord = if part != spec && spec.len() <= 40 {
+                    format!(" in {spec:?}")
+                } else {
+                    String::new()
+                };
+                return format!("unknown {kind} {part:?}{chord}, did you mean {name}?");
+            }
+        }
+        format!("unknown {kind} (try Enter, Tab, Escape, ctrl+a, shift+Tab, ArrowDown, F5 or a single character)")
+    })
+}
+
 /// The chords of a `press`: one key (`Enter`, ` `), a chord (`ctrl+a`), or a space-separated
 /// sequence where `xN` repeats the key before it (`Down Down Enter`, `Tab x3`); key names as
 /// the DOM names them or as computer-use models send them (`Return`, `Page_Down`, `super`).
-pub(crate) fn key_sequence(spec: &str) -> Result<Vec<(pageon_js::Mods, String)>, String> {
+fn key_sequence(spec: &str) -> Result<Vec<(pageon_js::Mods, String)>, String> {
     if spec.chars().count() == 1 {
         return Ok(vec![(pageon_js::Mods::default(), spec.to_string())]);
     }
@@ -490,11 +543,7 @@ pub(crate) fn key_sequence(spec: &str) -> Result<Vec<(pageon_js::Mods, String)>,
                 keys.extend(std::iter::repeat_n(last, n - 1));
             }
             (Some(_), Some(_)) => return Err(format!("{word:?}: repeat a key 1 to 100 times")),
-            _ => keys.push(
-                pageon_js::chord(word).ok_or_else(|| {
-                    format!("the key {word:?} (keys: Enter, Tab, Escape, ctrl+a, shift+Tab, ArrowDown or Down, Page_Down, F5, a)")
-                })?,
-            ),
+            _ => keys.push(agent_chord(word)?),
         }
         if keys.len() > 1000 {
             return Err("more than 1,000 keys in one press".into());
@@ -631,6 +680,9 @@ pub struct Outcome {
     pub requests: Vec<RequestEntry>,
     /// How settling ended.
     pub settled: Settle,
+    /// Final response status when a new HTTP document committed.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub http_status: Option<u16>,
     /// The site refused the agent on the page this action navigated to.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub refusal: Option<crate::Refusal>,
@@ -735,11 +787,14 @@ impl fmt::Display for Outcome {
         let q = |s: &str| pageon_agent::quote::quote(&pageon_agent::quote::clip(s, 300));
         let mut parts = vec![match (self.status, self.due_ms) {
             (Status::Unknown, Some(ms)) => format!(
-                "unknown {} · nothing changed yet; the page set a timer due in {ms} ms (browser_wait {ms})",
+                "unknown {} · nothing changed yet; the page set a timer due in {ms} ms",
                 self.action
             ),
             _ => format!("ok {}", self.action),
         }];
+        if let Some(status @ 400..) = self.http_status {
+            parts.push(status.to_string());
+        }
         parts.extend(self.scrolled.iter().cloned());
         if let Some(u) = &self.navigated {
             parts.push(if self.same_document {
@@ -753,10 +808,14 @@ impl fmt::Display for Outcome {
                 format!("alert {:?}", d.message)
             } else {
                 format!(
-                    "dialog {} {:?} → {}",
+                    "dialog {} {:?} → {}{}",
                     d.kind,
                     d.message,
-                    if d.accepted { "accepted" } else { "dismissed" }
+                    if d.accepted { "accepted" } else { "dismissed" },
+                    d.answer
+                        .as_deref()
+                        .map(|a| format!(" {}", q(a)))
+                        .unwrap_or_default()
                 )
             });
         }
@@ -933,6 +992,8 @@ impl fmt::Display for Reason {
 /// (the action ran, the navigation it started failed; the tab keeps the old page).
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum ActionError {
+    /// Search could not identify a valid section.
+    Section(pageon_agent::SectionError),
     /// Not a ref from this tab's observations.
     UnknownRef(String),
     /// The element is gone.
@@ -959,13 +1020,21 @@ pub enum ActionError {
         target: String,
         /// The text asked for.
         text: String,
+        /// Role in the last observation.
+        role: String,
+        /// Whether typing can change its value.
+        editable: bool,
         /// How the element's text starts.
         starts: String,
     },
     /// The navigation the action started failed.
     Navigation(LoadError),
+    /// An invalid key, modifier or repeat count.
+    InvalidKey(String),
     /// Not supported.
     Unsupported(String),
+    /// Password controls accept only named secrets or an empty replacement.
+    PasswordRequiresSecret,
     /// A `secret://` handle that is unknown, or not for the target's origin.
     Secret(String),
     /// A file that is not staged, not for the target's origin, or cannot be read.
@@ -979,11 +1048,44 @@ pub enum ActionError {
 }
 
 impl ActionError {
+    /// Stable error code shared by the CLI and protocol clients.
+    pub fn kind(&self) -> &'static str {
+        match self {
+            Self::Section(error) => match error {
+                pageon_agent::SectionError::Missing => "section_missing",
+                pageon_agent::SectionError::Ambiguous => "section_ambiguous",
+                pageon_agent::SectionError::Invalid => "invalid_scope",
+            },
+            Self::UnknownRef(_) => "unknown_ref",
+            Self::StaleRef(_) => "stale_ref",
+            Self::NotActionable { .. } => "not_actionable",
+            Self::NoSuchOption { .. } => "no_such_option",
+            Self::NoSuchText { .. } => "no_such_text",
+            Self::Navigation(_) => "navigation",
+            Self::Unsupported(m) if m.starts_with("no page is open") => "no_page",
+            Self::InvalidKey(_) => "invalid_key",
+            Self::Unsupported(_) => "unsupported",
+            Self::PasswordRequiresSecret => "password_requires_secret",
+            Self::Secret(_) => "secret",
+            Self::File(_) => "file",
+            Self::Engine(_) => "engine",
+            Self::Tool(_) => "tool",
+            Self::Script(_) => "script",
+        }
+    }
+
     /// What to do next.
     pub fn guidance(&self) -> String {
+        self.guidance_for(crate::Surface::Rust)
+    }
+
+    /// Recovery guidance for a particular caller.
+    pub fn guidance_for(&self, surface: crate::Surface) -> String {
+        use crate::error::Fix;
         match self {
-            Self::UnknownRef(_) => "use a ref from the latest observation (observe first)".into(),
-            Self::StaleRef(_) => "the element is gone: observe again and use the new ref".into(),
+            Self::Section(pageon_agent::SectionError::Invalid) => "use a heading and query of 1–256 bytes and a limit of 1–20".into(),
+            Self::Section(_) => "inspect the current headings and choose a unique visible heading, matching case".into(),
+            Self::UnknownRef(_) | Self::StaleRef(_) => Fix::Observe.render(surface),
             Self::NotActionable { reason, .. } => match reason {
                 Reason::Hidden => {
                     "reveal it first (open its menu, tab or section) or pick another element"
@@ -1005,20 +1107,18 @@ impl ActionError {
                 Reason::OneFile => "upload one file".into(),
             },
             Self::NoSuchOption { available, .. } => format!("use one of: {}", available.join(", ")),
-            Self::NoSuchText { starts, .. } => format!(
-                "select text that is in it (it reads {})",
+            Self::NoSuchText { target, role, editable: true, .. } =>
+                format!("{target} is a {role}. Use type to change its value"),
+            Self::NoSuchText { starts, role, .. } => format!(
+                "select text in this {role} (it reads {})",
                 pageon_agent::quote::quote(starts)
             ),
-            Self::Navigation(e) => e.guidance(),
+            Self::Navigation(e) => e.guidance_for(surface),
+            Self::InvalidKey(_) => "check the key sequence and retry. No keys were sent".into(),
             Self::Unsupported(_) => "use another action".into(),
-            Self::Secret(_) => {
-                "bind the secret to this page's origin (Secrets::with, or --secret NAME@ORIGIN with PAGEON_SECRET_<NAME>)"
-                    .into()
-            }
-            Self::File(_) => {
-                "stage the file for this page's origin (--file NAME@ORIGIN=PATH, Files::with) and upload it by name"
-                    .into()
-            }
+            Self::PasswordRequiresSecret => Fix::Password.render(surface),
+            Self::Secret(_) => Fix::Secret.render(surface),
+            Self::File(_) => Fix::Upload.render(surface),
             Self::Engine(_) => "open the page again (a new content process starts)".into(),
             Self::Tool(_) => {
                 "check the tool's name and parameters in the observation, or act on the page instead"
@@ -1035,6 +1135,11 @@ impl ActionError {
 impl fmt::Display for ActionError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
+            Self::Section(error) => f.write_str(match error {
+                pageon_agent::SectionError::Missing => "no visible heading matches",
+                pageon_agent::SectionError::Ambiguous => "several headings match",
+                pageon_agent::SectionError::Invalid => "invalid section search",
+            }),
             Self::UnknownRef(r) => write!(f, "unknown ref {r}"),
             Self::StaleRef(r) => write!(f, "{r} is gone from the page"),
             Self::NotActionable { target, reason } => {
@@ -1051,7 +1156,9 @@ impl fmt::Display for ActionError {
                 )
             }
             Self::Navigation(e) => write!(f, "navigation failed: {e}"),
+            Self::InvalidKey(message) => f.write_str(message),
             Self::Unsupported(w) => write!(f, "{w} is not supported"),
+            Self::PasswordRequiresSecret => f.write_str("password entry requires a named secret"),
             Self::Secret(m) => write!(f, "secret refused: {m}"),
             Self::File(m) => write!(f, "upload refused: {m}"),
             Self::Engine(m) => write!(f, "the content process failed: {m}"),
@@ -1334,6 +1441,7 @@ impl<'s, E: Env> Tab<'s, E> {
         {
             let mut n = net.borrow_mut();
             n.allow_private = options.allow_private_network;
+            n.loopback.clone_from(&options.loopback);
             n.robots = options.robots;
             n.prefer_markdown = options.prefer_markdown;
             n.take_log();
@@ -1366,6 +1474,7 @@ impl<'s, E: Env> Tab<'s, E> {
                 virtual_ms: doc.summary.virtual_ms,
                 pending_timers: doc.summary.pending_timers,
             },
+            http_status: doc.http_status(),
             refusal: doc.refusal.clone(),
             ..Outcome::default()
         };
@@ -1504,7 +1613,7 @@ impl<'s, E: Env> Tab<'s, E> {
         out.console = lines
             .into_iter()
             .skip(skip)
-            .map(|(level, text)| (level, cut_chars(&text, 500)))
+            .map(|(level, text)| (level, cut_chars(&self.redact(text), 500)))
             .collect();
     }
 
@@ -1548,14 +1657,13 @@ impl<'s, E: Env> Tab<'s, E> {
 
     fn redact_outcome(&self, o: &mut Outcome) {
         o.target = o.target.take().map(|t| self.redact(t));
-        for (_, text) in &mut o.console {
-            *text = self.redact(std::mem::take(text));
-        }
         for d in &mut o.dialogs {
             d.message = self.redact(std::mem::take(&mut d.message));
+            d.answer = d.answer.take().map(|a| self.redact(a));
         }
         for e in &mut o.errors {
             e.message = self.redact(std::mem::take(&mut e.message));
+            e.source = self.redact(std::mem::take(&mut e.source));
         }
         for r in &mut o.requests {
             r.url = self.redact(std::mem::take(&mut r.url));
@@ -1577,7 +1685,122 @@ impl<'s, E: Env> Tab<'s, E> {
 
     /// A view of the page at a viewport and budget, with secrets redacted.
     pub fn view(&self, kind: crate::Dump, viewport: Viewport, budget: Budget) -> String {
+        if kind == crate::Dump::Console {
+            return self.console_view(budget);
+        }
+        if kind == crate::Dump::Errors {
+            let mut messages = Vec::new();
+            for (frame, doc) in crate::capture::frame_documents(&self.doc)
+                .into_iter()
+                .enumerate()
+                .filter_map(|(i, d)| d.map(|doc| (i, doc)))
+            {
+                messages.extend(doc.errors().iter().map(|e| self.error_line(frame, doc, e)));
+            }
+            return if messages.is_empty() {
+                "no script errors".into()
+            } else {
+                messages.join("\n")
+            };
+        }
+        if matches!(kind, crate::Dump::Markdown | crate::Dump::MarkdownLinks)
+            && self.episode.last_lines().is_some()
+        {
+            return self.redact(crate::markdown::render(
+                &self.doc,
+                viewport,
+                budget,
+                Some(&self.episode),
+                kind == crate::Dump::MarkdownLinks,
+            ));
+        }
         self.redact(self.doc.view(kind, viewport, budget))
+    }
+
+    fn error_line(&self, frame: usize, doc: &Document, error: &pageon_js::PageError) -> String {
+        // Display quotes and clips the message. Redact while it still matches the vault.
+        let mut safe = error.clone();
+        safe.message = self.redact(safe.message);
+        // Preserve the throwing script location when an inline handler calls a helper.
+        // Look up an existing ref at display time without issuing one or mutating the episode.
+        if let Some(node) = error.inline_node
+            && let Some(tag) = doc.dom().get(node).and_then(|n| n.local_name())
+            && safe.source.ends_with(&format!(" of {tag})"))
+            && doc.dom().is_connected(node)
+            && let Some(reference) = self
+                .episode
+                .ref_of(&format!("F{frame}"), crate::capture::backend(frame, node))
+        {
+            safe.source.pop();
+            safe.source.push_str(&format!(" {reference})"));
+        }
+        safe.source = self.redact(safe.source);
+        safe.to_string()
+    }
+
+    /// A snapshot. Reading it never advances the toolset or action cursor.
+    fn console_view(&self, budget: Budget) -> String {
+        use pageon_agent::quote::quote;
+        let mut lines = Vec::new();
+        let mut total = 0u64;
+        let mut counts = std::collections::BTreeMap::new();
+        let mut seen = std::collections::HashSet::new();
+        // Traverse in frame order. Same-origin documents can share a console.
+        for (frame, doc) in crate::capture::frame_documents(&self.doc)
+            .into_iter()
+            .enumerate()
+            .filter_map(|(i, d)| d.map(|doc| (i, doc)))
+        {
+            if let Some(live) = &doc.live
+                && seen.insert(Rc::as_ptr(&live.engine))
+            {
+                let (messages, logged) = live.engine.borrow().console_since(0);
+                total += logged;
+                lines.extend(messages);
+            }
+            total += doc.errors().len() as u64;
+            lines.extend(
+                doc.errors()
+                    .iter()
+                    .map(|e| ("exception".into(), self.error_line(frame, doc, e))),
+            );
+        }
+        for (level, _) in &lines {
+            *counts.entry(level.as_str()).or_insert(0usize) += 1;
+        }
+        let levels = counts
+            .iter()
+            .map(|(level, n)| format!(" {level}={n}"))
+            .collect::<String>();
+        let header = |shown: usize| {
+            format!(
+                "console (page data){levels} dropped={}",
+                total.saturating_sub(shown as u64)
+            )
+        };
+        let mut remaining = budget.max_tokens.saturating_sub(budget.count(&header(0)));
+        let mut selected = Vec::new();
+        for (level, raw) in lines.into_iter().rev().take(1000) {
+            let text = self.redact(raw);
+            let line = format!("\n{level} {}", quote(&cut_chars(&text, 500)));
+            let Some(rest) = remaining.checked_sub(budget.count(&line)) else {
+                break;
+            };
+            remaining = rest;
+            selected.push(line);
+        }
+        let mut output = header(selected.len());
+        for line in selected.iter().rev() {
+            output.push_str(line);
+        }
+        // A tiny budget can be smaller than even the summary.
+        if budget.count(&output) > budget.max_tokens {
+            output = format!("console dropped={total}");
+            if budget.count(&output) > budget.max_tokens {
+                output.clear();
+            }
+        }
+        output
     }
 
     /// What the page shows an agent, for the agent-readiness audit
@@ -1749,6 +1972,9 @@ impl<'s, E: Env> Tab<'s, E> {
     /// The action's target as the agent last saw it: its view line and its role,
     /// name and index among equal ones.
     fn target_of(&self, action: &Action) -> Option<(String, pageon_env::Target)> {
+        if let Action::WithDialog(inner, _) = action {
+            return self.target_of(inner);
+        }
         let (Action::Click(r)
         | Action::Hover(r)
         | Action::Drag(r, _)
@@ -1765,6 +1991,45 @@ impl<'s, E: Env> Tab<'s, E> {
         Some((self.redact(line.text.trim().to_string()), target))
     }
 
+    // Check both sides of focus. A page may replace a field or change its type on focus.
+    fn admit_entry(
+        live: &LiveDoc,
+        engine: &mut pageon_js::Engine,
+        node: Option<NodeId>,
+        text: &str,
+        paste: bool,
+    ) -> Result<(), ActionError> {
+        let Some(id) = node.or_else(|| engine.focused(live.realm)) else {
+            return if paste {
+                Err(ActionError::Unsupported(
+                    "focus an editable field before pasting".into(),
+                ))
+            } else {
+                Ok(())
+            };
+        };
+        let protected = || {
+            !text.is_empty()
+                && (paste || !text.starts_with("secret://"))
+                && crate::capture::is_password(&live.dom.borrow(), id)
+        };
+        if protected() {
+            return Err(ActionError::PasswordRequiresSecret);
+        }
+        if node.is_some() && !engine.focus_for_entry(live.realm, id) {
+            return Err(ActionError::StaleRef("entry target".into()));
+        }
+        if paste && !engine.focused_editable(live.realm) {
+            return Err(ActionError::Unsupported(
+                "focus an editable field before pasting".into(),
+            ));
+        }
+        if protected() {
+            return Err(ActionError::PasswordRequiresSecret);
+        }
+        Ok(())
+    }
+
     fn act_inner(&mut self, action: Action, person: bool) -> Result<Outcome, ActionError> {
         let target = if person {
             None
@@ -1775,6 +2040,7 @@ impl<'s, E: Env> Tab<'s, E> {
         {
             let mut n = net.borrow_mut();
             n.allow_private = self.options.allow_private_network;
+            n.loopback.clone_from(&self.options.loopback);
             n.robots = self.options.robots;
             n.prefer_markdown = self.options.prefer_markdown;
             n.take_log();
@@ -1784,7 +2050,7 @@ impl<'s, E: Env> Tab<'s, E> {
                 action: if person {
                     "person input (takeover)".into()
                 } else {
-                    self.redact(action.to_string())
+                    self.redact(action.summary())
                 },
                 target: target.as_ref().map(|(line, _)| line.clone()),
                 target_untrusted: false,
@@ -1852,7 +2118,7 @@ impl<'s, E: Env> Tab<'s, E> {
             }
             Err(e) => {
                 if !person {
-                    self.episode.note(format!("err {action}: {e}"));
+                    self.episode.note(format!("err {}: {e}", action.summary()));
                 }
                 Err(e)
             }
@@ -2017,6 +2283,7 @@ impl<'s, E: Env> Tab<'s, E> {
         {
             let mut n = net.borrow_mut();
             n.allow_private = self.options.allow_private_network;
+            n.loopback.clone_from(&self.options.loopback);
             n.robots = self.options.robots;
             n.prefer_markdown = self.options.prefer_markdown;
             n.take_log();
@@ -2047,6 +2314,37 @@ impl<'s, E: Env> Tab<'s, E> {
 
     fn run(&mut self, action: &Action, out: &mut Outcome) -> Result<(), ActionError> {
         match action {
+            Action::WithDialog(inner, answer) => {
+                if answer.starts_with("secret://") || answer.len() > 4096 {
+                    return Err(ActionError::Unsupported(
+                        "dialog answers must be plain text up to 4096 bytes".into(),
+                    ));
+                }
+                let frame = match inner.as_ref() {
+                    Action::Click(r)
+                    | Action::Type(r, _)
+                    | Action::Select(r, _)
+                    | Action::Paste(Some(r), _) => self.resolve(r)?.0,
+                    Action::Press(_) | Action::Paste(None, _) => self.focused_frame(),
+                    Action::Tool { .. } => 0,
+                    _ => {
+                        return Err(ActionError::Unsupported(
+                            "this action cannot take a dialog answer".into(),
+                        ));
+                    }
+                };
+                let live = self.live(frame)?;
+                let realm = live
+                    .engine
+                    .borrow()
+                    .realm(live.realm)
+                    .cloned()
+                    .ok_or_else(|| ActionError::Engine("missing dialog realm".into()))?;
+                realm.st.borrow_mut().dialog_answer = Some(answer.clone());
+                let result = self.run(inner, out);
+                realm.st.borrow_mut().dialog_answer = None;
+                result
+            }
             Action::Goto(handle) if handle.starts_with("download:") => {
                 let d = self
                     .downloads
@@ -2133,7 +2431,7 @@ impl<'s, E: Env> Tab<'s, E> {
             }
             Action::Press(spec) => {
                 // Keys go to the frame that holds focus.
-                let keys = key_sequence(spec).map_err(ActionError::Unsupported)?;
+                let keys = key_sequence(spec).map_err(ActionError::InvalidKey)?;
                 let frame = self.focused_frame();
                 let live = self.live(frame)?;
                 let errors = self.frame_errors(frame);
@@ -2146,8 +2444,7 @@ impl<'s, E: Env> Tab<'s, E> {
                 self.after(frame, &live, errors, out)
             }
             Action::Hold(spec, ms) => {
-                let (mods, key) = pageon_js::chord(spec)
-                    .ok_or_else(|| ActionError::Unsupported(format!("unknown key {spec:?}")))?;
+                let (mods, key) = agent_chord(spec).map_err(ActionError::InvalidKey)?;
                 let frame = self.focused_frame();
                 let live = self.live(frame)?;
                 let errors = self.frame_errors(frame);
@@ -2197,6 +2494,8 @@ impl<'s, E: Env> Tab<'s, E> {
                         });
                     }
                 }
+                let live = self.live(frame)?;
+                Self::admit_entry(&live, &mut live.engine.borrow_mut(), node, text, true)?;
                 self.session.set_clipboard(Some(pageon_js::Clip {
                     text: text.clone(),
                     html: None,
@@ -2212,6 +2511,8 @@ impl<'s, E: Env> Tab<'s, E> {
             }
             Action::TypeFocused(text) => {
                 let frame = self.focused_frame();
+                let live = self.live(frame)?;
+                Self::admit_entry(&live, &mut live.engine.borrow_mut(), None, text, false)?;
                 let value = match text.strip_prefix("secret://") {
                     // The vault's rule as for `type REF`: released for the origin of the frame
                     // that holds focus, and only into an editable element there.
@@ -2484,6 +2785,7 @@ impl<'s, E: Env> Tab<'s, E> {
                                     reason: Reason::NotEditable,
                                 });
                             }
+                            Self::admit_entry(&live, &mut engine, Some(node), text, false)?;
                             match text.strip_prefix("secret://") {
                                 // A secret is filled at once, as a password manager fills it:
                                 // no keystrokes, so the page never holds part of it.
@@ -2505,6 +2807,10 @@ impl<'s, E: Env> Tab<'s, E> {
                             if !engine.select_text(live.realm, node, &text) {
                                 return Err(ActionError::NoSuchText {
                                     target: r.clone(),
+                                    role: self
+                                        .target_of(action)
+                                        .map_or_else(|| "element".into(), |(_, t)| t.role),
+                                    editable: engine.editable(live.realm, node).is_some(),
                                     starts: engine.text_start(live.realm, node, 60),
                                     text,
                                 });
@@ -2550,6 +2856,14 @@ impl<'s, E: Env> Tab<'s, E> {
                         _ => ActionError::StaleRef(r),
                     }
                 })?,
+            crate::Read::FindUnder {
+                query,
+                limit,
+                under,
+            } => self
+                .episode
+                .find_under(&capture, query, *limit, under)
+                .map_err(ActionError::Section)?,
             crate::Read::Find { query, limit } => self.episode.find(&capture, query, *limit),
             crate::Read::Line(r) => {
                 let line = self
@@ -2567,9 +2881,11 @@ impl<'s, E: Env> Tab<'s, E> {
                 }
             }
             crate::Read::At(x, y) => self.describe_at(*x, *y),
-            crate::Read::Markdown(budget) => {
-                self.doc
-                    .view(crate::Dump::Markdown, Viewport::default(), *budget)
+            crate::Read::Markdown { budget, links } => {
+                let viewport = Viewport::default();
+                // Reconcile inserted and removed links without advancing the observation.
+                self.episode.elements(&self.doc.capture(viewport));
+                crate::markdown::render(&self.doc, viewport, *budget, Some(&self.episode), *links)
             }
         };
         Ok(self.redact(text))
@@ -2785,7 +3101,7 @@ impl<'s, E: Env> Tab<'s, E> {
                     .unwrap_or_default();
                 if from != origin {
                     return Err(ActionError::File(format!(
-                        "{name} came from {from} and uploads only there (stage it with --file to upload it to {origin})"
+                        "{name} came from {from} and cannot be uploaded to {origin}"
                     )));
                 }
                 (d.filename.clone(), d.content_type.clone(), d.bytes.clone())
@@ -3072,6 +3388,7 @@ impl<'s, E: Env> Tab<'s, E> {
         node: NodeId,
         text: &str,
     ) -> Result<(), ActionError> {
+        Self::admit_entry(live, &mut live.engine.borrow_mut(), Some(node), text, false)?;
         match text.strip_prefix("secret://") {
             Some(name) => {
                 let origin = self.frame_origin(frame);
@@ -3491,6 +3808,7 @@ impl<'s, E: Env> Tab<'s, E> {
                 self.session.seen(doc.loaded_at);
                 let mut doc = *doc;
                 doc.set_images(self.images.clone());
+                out.http_status = doc.http_status();
                 out.refusal.clone_from(&doc.refusal);
                 self.close_streams();
                 self.doc = doc;
@@ -3725,6 +4043,41 @@ fn cut_chars(s: &str, max: usize) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn agent_chords_preserve_protocol_keys_and_validate_every_part() {
+        assert_eq!(
+            pageon_js::key_name("VendorKey").as_deref(),
+            Some("VendorKey")
+        );
+        for bad in [
+            "VendorKey",
+            "Enterr",
+            "Ctrl+",
+            "Ctrl+++a",
+            "+a",
+            "Shift+++",
+            "Enter x0",
+            "Tab x101",
+        ] {
+            assert!(key_sequence(bad).is_err(), "{bad}");
+        }
+        for spec in [
+            "+",
+            "ctrl++",
+            " ",
+            "é",
+            "Return",
+            "Page_Down",
+            "Shift+Tab",
+            "ArrowLeft",
+            "F12",
+            "Down x3 Enter",
+        ] {
+            assert!(key_sequence(spec).is_ok(), "{spec}");
+        }
+        assert_eq!(key_sequence("Down x3 Enter").map(|keys| keys.len()), Ok(4));
+    }
 
     #[test]
     fn actions_parse_and_print() {

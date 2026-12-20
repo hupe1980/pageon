@@ -12,6 +12,7 @@ keywords = ["browser", "determinism", "replay", "agents"]
 categories = ["web-programming"]
 
 [dependencies]
+getrandom = "0.4"
 serde.workspace = true
 serde_json.workspace = true
 base64 = "0.22"

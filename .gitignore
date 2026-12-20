@@ -25,6 +25,7 @@ rustc-ice-*.txt
 /specs/
 /.specify/
 /.claude/
+/.agents/
 /CLAUDE.md
 
 # Local environment files, captured pages and benchmark evidence
@@ -50,5 +51,6 @@ rustc-ice-*.txt
 /site/public/
 
 # Native build artifacts of the Python package
+bindings/python/pageon._native.data/
 bindings/python/python/pageon/*.so
 bindings/python/python/pageon/*.dSYM/

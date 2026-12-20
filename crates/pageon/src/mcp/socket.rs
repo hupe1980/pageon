@@ -26,6 +26,8 @@ pub struct SocketOptions {
     pub path: PathBuf,
     /// Close after this long without a request (`None`: never).
     pub idle: Option<Duration>,
+    /// Notify the spawning CLI through its private pipe after binding.
+    pub ready: bool,
 }
 
 /// How long a request line may take to arrive.
@@ -54,6 +56,12 @@ pub(super) fn serve(
     let _bound = Bound(path.clone());
     std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o600))
         .map_err(|e| format!("{}: {e}", path.display()))?;
+    if options.ready {
+        std::io::stdout()
+            .lock()
+            .write_all(b"ready\n")
+            .map_err(|e| e.to_string())?;
+    }
     let start = Instant::now();
     let last = Arc::new(AtomicU64::new(0));
     let done = Arc::new(AtomicBool::new(false));
@@ -147,9 +155,15 @@ fn connection(b: &mut dyn Backend, server: &mut Server, stream: &UnixStream) -> 
         };
         let id = msg.get("id").cloned().unwrap_or(Value::Null);
         match msg.get("method").and_then(Value::as_str) {
-            Some("pageon/close") => {
-                send(&mut out, &json!({"jsonrpc": "2.0", "id": id, "result": {}}));
-                return true;
+            Some("pageon/close" | "pageon/closeIfEmpty") => {
+                // Decide and stop in the same request. A separate list-then-close
+                // would let another client create a tab between the two calls.
+                let closed = msg["method"] == "pageon/close" || !b.has_tab();
+                send(
+                    &mut out,
+                    &json!({"jsonrpc": "2.0", "id": id, "result": {"closed": closed}}),
+                );
+                return closed;
             }
             Some("pageon/status") => {
                 let call = json!({"jsonrpc": "2.0", "id": id, "method": "tools/call", "params": {
@@ -161,8 +175,18 @@ fn connection(b: &mut dyn Backend, server: &mut Server, stream: &UnixStream) -> 
             }
             _ => {
                 let reply = server.handle(b, &msg, &mut |n| send(&mut out, &n));
-                if let Some(r) = reply {
+                if let Some(mut r) = reply {
+                    // A failed first open must not leave sticky options for the retry.
+                    let closing = msg["params"]["name"] == "browser_open"
+                        && !b.has_tab()
+                        && msg["params"]["_meta"]["pageon/startedPid"] == std::process::id();
+                    if closing {
+                        r["closing"] = json!(true);
+                    }
                     send(&mut out, &r);
+                    if closing {
+                        return true;
+                    }
                 }
             }
         }

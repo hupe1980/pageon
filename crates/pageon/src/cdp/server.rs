@@ -257,7 +257,7 @@ impl Server {
                                     "Browser": format!("pageon/{}", env!("CARGO_PKG_VERSION")),
                                     "Protocol-Version": "1.3",
                                     "User-Agent": pageon_env::user_agent(),
-                                    "V8-Version": "",
+                                    "V8-Version": pageon_js::v8_version(),
                                     "WebKit-Version": "",
                                     "webSocketDebuggerUrl": ws_url,
                                 });

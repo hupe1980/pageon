@@ -2,26 +2,30 @@
 
 use base64::Engine as _;
 use image::ImageEncoder as _;
+use image::codecs::png::{CompressionType, FilterType, PngEncoder};
 use pageon_layout::Pixmap;
 
 use super::Format;
 
-/// Encodes a painted image. PNG keeps RGBA with fast compression (agents pay per pixel, not
-/// per byte); JPEG is RGB (painted pages are opaque).
+/// PNG preserves RGBA. Painted pages are opaque, so JPEG uses RGB.
 pub(crate) fn encode(px: &Pixmap, format: Format) -> Result<Vec<u8>, String> {
     let mut out = Vec::new();
     match format {
-        Format::Png => image::codecs::png::PngEncoder::new_with_quality(
-            &mut out,
-            image::codecs::png::CompressionType::Fast,
-            image::codecs::png::FilterType::Adaptive,
-        )
-        .write_image(
-            &px.data,
-            px.width,
-            px.height,
-            image::ExtendedColorType::Rgba8,
-        ),
+        Format::Png => {
+            // On tall pages, predict from the pixel to the left instead of
+            // evaluating every filter on thousands of rows.
+            let filter = if px.height > 4096 {
+                FilterType::Sub
+            } else {
+                FilterType::Adaptive
+            };
+            PngEncoder::new_with_quality(&mut out, CompressionType::Fast, filter).write_image(
+                &px.data,
+                px.width,
+                px.height,
+                image::ExtendedColorType::Rgba8,
+            )
+        }
         Format::Jpeg { quality } => {
             let rgb: Vec<u8> = px
                 .data

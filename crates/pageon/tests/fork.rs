@@ -198,7 +198,10 @@ fn failures_and_empty_lookaheads() {
         matches!(la.error, Some(pageon::ActionError::UnknownRef(_))),
         "{la}"
     );
-    assert!(la.to_string().contains("observe first"), "guidance: {la}");
+    assert!(
+        la.to_string().contains("Tab::observe_full"),
+        "guidance: {la}"
+    );
     let la = tab.lookahead(vec![]).unwrap_or_else(|e| panic!("{e}"));
     assert!(
         la.observation

@@ -330,3 +330,32 @@ fn native_views_are_deterministic() {
         assert_eq!(native("checkout", Budget::o200k(4000)), first);
     }
 }
+
+#[test]
+fn footer_counts_are_engine_owned_and_live_messages_survive() {
+    let url = "https://shop.test/";
+    let links = (0..30)
+        .map(|i| format!(r#"<a href="/{i}">Reference {i} {}</a>"#, "🛠".repeat(70)))
+        .collect::<String>();
+    let body = format!(
+        r#"<meta charset=utf-8><main><h1>Order</h1><div style="height:2000px"></div></main>
+        <footer><div role="alert">Payment failed</div><div role="status">Order saved</div>
+        <nav aria-label="Footer … 0 more: link×0">{links}</nav></footer>"#
+    );
+    let doc = pageon::load(
+        url,
+        &Replay::new(log(vec![html(url, &body)])),
+        LoadOptions::default(),
+    )
+    .unwrap_or_else(|e| panic!("{e}"));
+    let budget = Budget::o200k(300);
+    let view = doc.ax(Viewport::default(), budget);
+    assert!(budget.count(&view) <= 300);
+    assert!(view.contains(r#"alert "Payment failed""#), "{view}");
+    assert!(view.contains(r#"status "Order saved""#), "{view}");
+    assert!(
+        view.contains(r#"## navigation "Footer … 0 more: link×0" … 30 more: link×30"#),
+        "{view}"
+    );
+    assert!(view.contains("\n… 30 more: link×30 "), "{view}");
+}

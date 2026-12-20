@@ -86,11 +86,14 @@ const ROLES: &[&str] = &[
 
 #[test]
 fn every_view_meets_the_grammar() {
+    let landmark = fancy_regex::Regex::new(
+        r#"^## [a-z]+(?: "(?:[^"\\]|\\.)*")?(?: … [1-9][0-9]* more:(?: [a-z-]+×[1-9][0-9]*){1,6})?$"#,
+    ).unwrap_or_else(|e| panic!("{e}"));
     let caps = all_captures();
     assert!(!caps.is_empty());
     for path in caps {
         let capture = Capture::load(&path).unwrap_or_else(|e| panic!("{}: {e}", path.display()));
-        for max in [200, 1000, 4000, 16000] {
+        for max in [200, 300, 1000, 2000, 4000, 16000] {
             let budget = Budget::o200k(max);
             let text = ax(&capture, budget);
             assert!(
@@ -101,6 +104,9 @@ fn every_view_meets_the_grammar() {
             for line in text.lines() {
                 let t = line.trim_start();
                 assert!(!t.starts_with('"'), "line starts with a quote: {line}");
+                if t.starts_with("## ") {
+                    assert!(landmark.is_match(t).unwrap_or(false), "{t}");
+                }
                 let runs = quoted_runs(t).unwrap_or_else(|| panic!("unbalanced quotes: {line}"));
                 for r in runs {
                     serde_json::from_str::<String>(&r)
@@ -156,4 +162,46 @@ fn malformed_captures_are_errors_not_panics() {
     }
     let c = Capture::from_json(&v.to_string()).unwrap_or_else(|e| panic!("{e}"));
     let _ = ax(&c, Budget::o200k(500));
+}
+
+#[test]
+fn omission_total_counts_content_once_even_with_regional_summaries() {
+    use pageon_agent::{ax::LineKind, page::Page, refs::RefTable};
+    let count = |lines: &[ax::Line]| {
+        lines
+            .iter()
+            .filter(|l| {
+                !matches!(
+                    l.kind,
+                    LineKind::Landmark
+                        | LineKind::FrameOpen
+                        | LineKind::FrameClose
+                        | LineKind::Omission
+                )
+            })
+            .count()
+    };
+    for path in all_captures() {
+        let c = Capture::load(&path).unwrap_or_else(|e| panic!("{e}"));
+        let page = Page::build(&c);
+        let mut table = RefTable::default();
+        table.reconcile(&ax::collect(&page), page.nav, c.meta.step);
+        let full = ax::build(&page, &mut table);
+        for n in [300, 2000, 4000] {
+            let b = Budget::o200k(n);
+            let kept = ax::fit_lines(&full, &ax::header(&c, 1, b, false), b);
+            let omitted = kept
+                .last()
+                .filter(|l| l.kind == LineKind::Omission)
+                .map(|l| {
+                    l.text
+                        .split_whitespace()
+                        .nth(1)
+                        .and_then(|s| s.parse::<usize>().ok())
+                        .unwrap_or_else(|| panic!("{}", l.text))
+                })
+                .unwrap_or_default();
+            assert_eq!(count(&kept) + omitted, count(&full), "{path:?} at {n}");
+        }
+    }
 }

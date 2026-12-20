@@ -140,6 +140,10 @@ fn a_blocked_top_level_load_says_why() {
         e.to_string(),
         "blocked https://evil.test/: policy: https://evil.test is outside the task's origins"
     );
-    assert!(e.guidance().contains("--origin"), "{}", e.guidance());
+    assert!(
+        e.guidance().contains("Config::read_origin"),
+        "{}",
+        e.guidance()
+    );
     let _ = RequestOutcome::Ok;
 }

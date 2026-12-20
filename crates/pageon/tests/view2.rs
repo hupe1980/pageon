@@ -145,7 +145,7 @@ fn find_tells_equal_elements_apart_beyond_the_budget() {
         let lines: Vec<&str> = found.lines().collect();
         // Archive matches through the words of its (forged) heading, and is not marked.
         assert!(
-            lines[0].starts_with("find \"delete\": 3 matches"),
+            lines[0].starts_with("find \"delete\": 3 with all words, 0 with some"),
             "{found}"
         );
         assert!(lines[3].ends_with("\"Archive\""), "{found}");
@@ -163,6 +163,13 @@ fn find_tells_equal_elements_apart_beyond_the_budget() {
         assert!(
             !forged.lines().any(|l| l.starts_with("button e9")),
             "{forged}"
+        );
+        let bob = s.text("browser_find", json!({"query":"delete bob"}));
+        assert!(
+            bob.lines()
+                .nth(1)
+                .is_some_and(|l| l.ends_with(r#"(2 of 2, under "Bob")"#)),
+            "{bob}"
         );
         let err = s.call("browser_find", json!({"query": "?"}));
         assert_eq!(err["code"], -32602, "{err}");
@@ -202,7 +209,7 @@ fn an_action_still_working_is_unknown_until_it_is_done() {
     let o = tab.act(act("click e1")).unwrap_or_else(|e| panic!("{e}"));
     assert_eq!(o.status, Status::Unknown, "{o}");
     assert_eq!(o.due_ms, Some(3000));
-    assert!(o.to_string().contains("(browser_wait 3000)"), "{o}");
+    assert!(o.to_string().contains("timer due in 3000 ms"), "{o}");
     let v = serde_json::to_value(&o).unwrap_or_default();
     assert_eq!(v["status"], "unknown");
     let waited = tab.act(act("wait 3000")).unwrap_or_else(|e| panic!("{e}"));
@@ -436,7 +443,7 @@ fn find_and_the_unknown_check_are_cheap() {
     let t = std::time::Instant::now();
     let found = ep.find(&capture, "python tutorial library", 20);
     let find = t.elapsed();
-    assert!(found.contains("matches"), "{found}");
+    assert!(found.contains("with all words"), "{found}");
     // An action on a page with a running interval: with and without anything to redact.
     let body = "<button>Noop</button><script>setInterval(() => {}, 100)</script>";
     let env = Replay::new(site(vec![html("https://t.test/", body)]));
@@ -465,4 +472,119 @@ fn find_and_the_unknown_check_are_cheap() {
     eprintln!("find {find:?}; a click {step:?}; redacting 2000 links {redact:?}");
     assert!(find.as_millis() < 20, "{find:?}");
     assert!(redact.as_millis() < 1, "{redact:?}");
+}
+
+#[test]
+fn find_under_heading() {
+    let rec = file(
+        "view2-scope",
+        &site(vec![html(
+            "https://p.test/",
+            r#"
+    <h2>Account</h2><button>Edit Before</button>
+    <h2 style="opacity:0">Shipping</h2>
+    <h2>Shipping</h2><button>Edit First</button>
+    <h3>Address</h3><button>Edit Second</button>
+    <button hidden>Edit CANARY</button><input type=password value=CANARY>
+    <h2>Billing</h2><button>Edit After</button><h2>Billing</h2>
+    "#,
+        )]),
+    );
+    for args in [&[][..], &["--no-sandbox"][..]] {
+        let mut s = Server::start(&rec, args);
+        s.text("browser_open", json!({"url":"https://p.test/"}));
+        let result = s.text("browser_find", json!({"query":"Edit","under":" Shipping "}));
+        assert!(
+            result.contains("Edit First") && result.contains("Edit Second"),
+            "{result}"
+        );
+        assert!(
+            !result.contains("Before") && !result.contains("After") && !result.contains("CANARY"),
+            "{result}"
+        );
+        let clipped = s.text(
+            "browser_find",
+            json!({"query":"Edit","under":"Shipping","limit":1}),
+        );
+        assert!(
+            clipped.contains("clipped=true") && !clipped.contains("Second"),
+            "{clipped}"
+        );
+        for (under, kind) in [
+            ("Billing", "section_ambiguous"),
+            ("shipping", "section_missing"),
+            (" ", "invalid_scope"),
+        ] {
+            let r = s.call("browser_find", json!({"query":"Edit","under":under}));
+            assert_eq!(r["structuredContent"]["error"]["kind"], kind, "{r}");
+        }
+    }
+}
+
+#[test]
+fn section_search_rechecks_the_current_capture() {
+    let rec = file(
+        "view2-move",
+        &site(vec![
+            html(
+                "https://p.test/",
+                r#"<button onclick="document.body.appendChild(document.getElementById('move'))">Move</button>
+        <h2>Shipping</h2><button id=move>Edit Target</button>
+        <iframe src="https://child.test/"></iframe>
+        <h2>Billing</h2>"#,
+            ),
+            html(
+                "https://child.test/",
+                "<h2>Shipping</h2><button>Edit CANARY</button>",
+            ),
+        ]),
+    );
+    let mut s = Server::start(&rec, &[]);
+    let page = s.text("browser_open", json!({"url":"https://p.test/"}));
+    let q = json!({"query":"Edit","under":"Shipping"});
+    let first = s.text("browser_find", q.clone());
+    assert!(
+        first.contains("Edit Target") && !first.contains("CANARY"),
+        "{first}"
+    );
+    s.text("browser_click", json!({"ref":find(&page,"button","Move")}));
+    assert_eq!(s.text("browser_find", q), "clipped=false matches=0");
+    assert!(
+        s.text("browser_find", json!({"query":"Edit","under":"Billing"}))
+            .contains("Edit Target")
+    );
+}
+
+#[test]
+fn section_budget_keeps_whole_hits() {
+    let buttons = (0..20)
+        .map(|i| format!("<button>Edit item {i} more text for this button</button>"))
+        .collect::<String>();
+    let rec = file(
+        "view2-budget",
+        &site(vec![html(
+            "https://p.test/",
+            &format!("<h2>Shipping</h2>{buttons}"),
+        )]),
+    );
+    let mut s = Server::start(&rec, &["--budget", "100"]);
+    s.text("browser_open", json!({"url":"https://p.test/"}));
+    let text = s.text("browser_find", json!({"query":"Edit","under":"Shipping"}));
+    assert!(
+        text.starts_with("clipped=true matches=20") && text.lines().count() > 1,
+        "{text}"
+    );
+    assert!(text.lines().skip(1).all(|l| l.ends_with("button\"")));
+    assert!(pageon_agent::count_tokens(&text) <= 100);
+    for args in [
+        json!({"query":"Edit","under":"Shipping","limit":21}),
+        json!({"query":"Edit","under":"é".repeat(129)}),
+        json!({"query":"e".repeat(257),"under":"Shipping"}),
+    ] {
+        let r = s.call("browser_find", args);
+        assert_eq!(
+            r["structuredContent"]["error"]["kind"], "invalid_scope",
+            "{r}"
+        );
+    }
 }

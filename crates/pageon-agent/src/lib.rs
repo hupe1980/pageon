@@ -3,7 +3,7 @@
 //! `pageon-agent` turns a captured page state into the `ax` view: a compact outline of what
 //! an agent can read and act on, cut to a token budget that names its tokenizer, with short
 //! element refs (`e12`) that stay stable across steps and are never written into the page.
-//! All page-authored text is quoted, so page content can never forge engine markup.
+//! The AX view quotes page text to distinguish it from engine annotations.
 //!
 //! ```no_run
 //! use pageon_agent::{Budget, Capture, Episode, Mode};
@@ -18,16 +18,19 @@
 //! # Ok::<(), Box<dyn std::error::Error>>(())
 //! ```
 //!
-//! The text format (v1) is documented in the crate README.
+//! AX format 2 prioritizes article headings over offscreen navigation and reports omitted
+//! items per region. The header version tracks the observation. See the crate README.
 
 pub mod ax;
 pub mod browsergym;
 pub mod budget;
 pub mod capture;
 pub mod diff;
+mod o200k;
 pub mod page;
 pub mod quote;
 pub mod refs;
+mod token_hash;
 pub mod visibility;
 
 pub use browsergym::browsergym;
@@ -94,8 +97,7 @@ pub fn ax(capture: &Capture, budget: Budget) -> String {
     ax::render_lines(&header, &fitted)
 }
 
-/// The refs the stateless [`ax`] view assigns, by node: lets other views of the same page (such
-/// as Markdown links) name elements with the same refs.
+/// Map nodes to their [`ax()`] refs so a stateless Markdown view can reuse them.
 pub fn ref_map(capture: &Capture) -> Vec<(page::NodeKey, String)> {
     let page = Page::build(capture);
     let mut table = RefTable::default();
@@ -203,6 +205,17 @@ pub struct Episode {
     version: u64,
     last: Option<Vec<Line>>,
     pending: Vec<String>,
+}
+
+/// Why a heading-scoped search could not safely select a section.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub enum SectionError {
+    /// Invalid heading, query, limit or output budget.
+    Invalid,
+    /// No matching visible heading.
+    Missing,
+    /// Several visible headings have that name.
+    Ambiguous,
 }
 
 impl Episode {
@@ -433,22 +446,78 @@ impl Episode {
         Ok(ax::render_lines(&header, &fitted))
     }
 
-    /// The elements whose role, name, value or nearby text contain the words of `query`
-    /// (case-insensitive), most words first, then those in the viewport, then document
-    /// order; at most `limit`. A word match, not a model: the first line says so. Elements
-    /// that share role and name with others on the page are marked `(k of n, under "…")`:
-    /// their position among them and the heading or text just before each, when that tells
-    /// them apart.
+    /// Search roles, names, displayed values, states and nearby text. All-word
+    /// matches rank first, followed by direct hits, exact words, visibility and
+    /// document order. Duplicate names keep their position and context.
     pub fn find(&mut self, capture: &Capture, query: &str, limit: usize) -> String {
         let page = Page::build(capture);
         let collected = ax::collect(&page);
         self.table.reconcile(&collected, page.nav, self.step);
         let lines = ax::build(&page, &mut self.table);
-        let words: Vec<String> = query
-            .to_lowercase()
+        self.rank_find(&page, &collected, &lines, query, limit, false)
+    }
+
+    /// Find only within one visible, uniquely named top-document section.
+    pub fn find_under(
+        &mut self,
+        capture: &Capture,
+        query: &str,
+        limit: usize,
+        under: &str,
+    ) -> Result<String, SectionError> {
+        if !(1..=20).contains(&limit)
+            || query.len() > 256
+            || query.trim().is_empty()
+            || under.len() > 256
+            || under.trim().is_empty()
+        {
+            return Err(SectionError::Invalid);
+        }
+        let page = Page::build(capture);
+        let collected = ax::collect(&page);
+        self.table.reconcile(&collected, page.nav, self.step);
+        let lines = ax::section(&page, &mut self.table, &collected, &quote::normalize(under))?;
+        let mut out = self.rank_find(&page, &collected, &lines, query, limit, true);
+        while self.budget.count(&out) > self.budget.max_tokens {
+            let end = out.rfind('\n').ok_or(SectionError::Invalid)?;
+            out.truncate(end);
+            if out.starts_with("clipped=false") {
+                out.replace_range(..13, "clipped=true");
+            }
+        }
+        Ok(out)
+    }
+
+    fn rank_find(
+        &self,
+        page: &Page,
+        collected: &[(page::NodeKey, refs::Signature)],
+        lines: &[Line],
+        query: &str,
+        limit: usize,
+        scoped: bool,
+    ) -> String {
+        let lower = query.to_lowercase();
+        let mut words: Vec<_> = lower
             .split(|c: char| !c.is_alphanumeric())
-            .filter(|w| w.chars().count() >= 2 && !STOP_WORDS.contains(w))
-            .map(str::to_string)
+            .filter(|w| {
+                (w.chars().count() >= 2 || w.as_bytes().first().is_some_and(u8::is_ascii_digit))
+                    && !STOP_WORDS.contains(w)
+            })
+            .collect();
+        words.sort_unstable();
+        words.dedup();
+        let terms: Vec<_> = words
+            .iter()
+            .map(|&word| {
+                let prefix = word.chars().count() >= 3 && word.chars().all(char::is_alphabetic);
+                // Allow infixes in Thai, kana and Han runs without changing
+                // whole-number matching or substring matching in Latin text.
+                let substring = word
+                    .chars()
+                    .any(|c| matches!(c, 'ก'..='๛' | 'ぁ'..='ヿ' | '㐀'..='鿿' | '𠀀'..='𲎯'));
+                (word, prefix, substring)
+            })
             .collect();
         // Role and name of every element with a ref, from pageon's signatures (never parsed
         // back from page text).
@@ -459,65 +528,104 @@ impl Episode {
                 Some((ref_name(r), (s.role.as_str(), s.name.as_str())))
             })
             .collect();
-        let mut scored: Vec<(usize, bool, usize, &Line)> = Vec::new();
-        let mut context = String::new();
-        let mut before: Vec<Option<String>> = vec![None; lines.len()];
+        let mut scored = Vec::new();
+
+        let mut contexts: Vec<String> = Vec::new();
+        let mut context = None;
+        let mut context_of = vec![None; lines.len()];
         let mut groups: std::collections::HashMap<(&str, &str), Vec<usize>> =
             std::collections::HashMap::new();
+        let mut all = 0;
+        let mut hits = vec![0u8; terms.len()];
+        let mut previous = hits.clone();
+        let mut title = hits.clone();
+        let classify = |text: &str, hits: &mut [u8]| {
+            hits.fill(0);
+            for token in text
+                .split(|c: char| !c.is_alphanumeric())
+                .filter(|w| !w.is_empty())
+            {
+                for (&(word, prefix, substring), hit) in terms.iter().zip(hits.iter_mut()) {
+                    if token == word || (substring && token.contains(word)) {
+                        *hit = 2;
+                    } else if prefix && token.starts_with(word) {
+                        *hit = (*hit).max(1);
+                    }
+                }
+            }
+        };
         for (i, l) in lines.iter().enumerate() {
             match l.kind {
                 ax::LineKind::Text | ax::LineKind::Heading => {
-                    context = l.text.to_lowercase();
                     let shown = l.text.split_once(' ').map_or("", |(_, q)| q);
-                    let raw: Option<String> = serde_json::from_str(shown).ok();
-                    before[i] = raw;
+                    let text: String = serde_json::from_str(shown).unwrap_or_default();
+                    classify(&text.to_lowercase(), &mut previous);
+                    context = Some(contexts.len());
+                    contexts.push(text);
+                    if l.kind == ax::LineKind::Heading {
+                        title.copy_from_slice(&previous);
+                    }
                 }
                 ax::LineKind::Element | ax::LineKind::Container => {
-                    if let Some(&(role, name)) = sig.get(&l.key) {
-                        groups.entry((role, name)).or_default().push(i);
+                    let Some(&(role, name)) = sig.get(&l.key) else {
+                        continue;
+                    };
+                    context_of[i] = context;
+                    groups.entry((role, name)).or_default().push(i);
+                    let Some((frame, id)) = l.at else { continue };
+                    classify(
+                        &ax::search_text(&page.frames[frame].ax[id], role, name),
+                        &mut hits,
+                    );
+                    let (mut matched, mut direct, mut exact) = (0, 0, 0);
+                    for (n, &hit) in hits.iter().enumerate() {
+                        let best = hit.max(previous[n]).max(title[n]);
+                        matched += usize::from(best > 0);
+                        direct += usize::from(hit > 0);
+                        exact += usize::from(best == 2);
                     }
-                    let own = l.text.to_lowercase();
-                    // Own words count twice, words of the text just before once.
-                    let score: usize = words
-                        .iter()
-                        .map(|w| {
-                            if own.contains(w.as_str()) {
-                                2
-                            } else {
-                                usize::from(context.contains(w.as_str()))
-                            }
-                        })
-                        .sum();
-                    if score > 0 {
-                        scored.push((score, l.in_view, i, l));
+                    if matched > 0 {
+                        let complete = matched == terms.len();
+                        all += usize::from(complete);
+                        scored.push(((complete, direct, exact), l.in_view, i, l));
                     }
+                    classify(&name.to_lowercase(), &mut previous);
+                }
+                ax::LineKind::FrameOpen | ax::LineKind::FrameClose => {
+                    context = None;
+                    previous.fill(0);
+                    title.fill(0);
                 }
                 _ => {}
             }
         }
-        // The heading or text before each line.
-        let mut last: Option<String> = None;
-        let context_of: Vec<Option<String>> = before
-            .into_iter()
-            .map(|b| {
-                if b.is_some() {
-                    last = b;
-                }
-                last.clone()
-            })
-            .collect();
+        let context_at = |i: usize| context_of[i].map(|j| contexts[j].as_str());
         scored.sort_by(|a, b| b.0.cmp(&a.0).then(b.1.cmp(&a.1)).then(a.2.cmp(&b.2)));
         let total = scored.len();
-        let mut out = format!(
-            "find {}: {} (by the words in each element's role, name, value and the text before it)",
-            quote::quote(query),
-            match total {
-                0 => "no match".to_string(),
-                1 => "1 match".to_string(),
-                n if n > limit => format!("{n} matches, the best {limit}"),
-                n => format!("{n} matches"),
+        let mut out = if scoped {
+            format!("clipped={} matches={total}", total > limit)
+        } else {
+            let q = quote::quote(query);
+            if total == 0 {
+                let r = lower.trim();
+                if parse_ref(r).is_some() {
+                    format!("find {q}: no match; {r} is a ref: act on it directly (click {r})")
+                } else if !terms.is_empty() && words.iter().all(|w| parse_ref(w).is_some()) {
+                    format!(
+                        "find {q}: no match; act on one ref directly (click {})",
+                        words[0]
+                    )
+                } else {
+                    format!("find {q}: no match")
+                }
+            } else {
+                format!(
+                    "find {q}: {all} with all words, {} with some; the best {} (by the words of each element's role, name, value and states, and the line and heading before it)",
+                    total - all,
+                    total.min(limit)
+                )
             }
-        );
+        };
         for (_, _, i, l) in scored.into_iter().take(limit) {
             out.push('\n');
             out.push_str(&l.text);
@@ -528,12 +636,12 @@ impl Episode {
                 continue;
             }
             let k = group.iter().position(|&j| j == i).unwrap_or(0) + 1;
-            let here = context_of[i].as_deref();
+            let here = context_at(i);
             let distinct = here.is_some()
                 && group
                     .iter()
                     .filter(|&&j| j != i)
-                    .all(|&j| context_of[j].as_deref() != here);
+                    .all(|&j| context_at(j) != here);
             match here.filter(|_| distinct) {
                 Some(c) => out.push_str(&format!(
                     " ({k} of {}, under {})",

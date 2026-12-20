@@ -1,52 +1,38 @@
 +++
 title = "FAQ"
-description = "pageon compared with headless Chrome and Playwright MCP, which sites work, bot detection and CAPTCHAs, platforms and contributing."
+description = "Compare pageon with Playwright MCP, check site compatibility and learn how to handle login, challenges and offline replay."
 weight = 52
 [extra]
 group = "Reference"
+seo_title = "Browser compatibility, security and replay FAQ"
 +++
 
 ## How is pageon different from headless Chrome with Playwright MCP?
 
-Playwright MCP drives Chromium, a browser built for people and testing, and serializes its
-accessibility snapshot for the model. pageon is an engine built for agents: its view uses about
-a quarter of the tokens on real pages with at least the same task success, its refs survive
-re-renders, its actions report what happened, pages run in a sandbox with an egress policy, and
-sessions replay, rewind and fork. It also speaks CDP, so Playwright code can run on it.
+pageon has its own browser engine. Agents receive a compact view with element references, can check action results and can replay recorded requests offline. Playwright clients can connect over [CDP](@/docs/cdp.md).
+
+In the [observation study](@/docs/benchmarks.md), pageon used 27% as many tokens as Playwright MCP on the real-page corpus. The separate MiniWoB++ success comparison was inconclusive.
 
 ## Will my site work?
 
-Most do. Tested: server-rendered sites and forms, script-heavy pages (MiniWoB++'s jQuery and
-d3), apps bundled by Vite, esbuild or webpack, web components (Lit runs as is), WebSockets and
-server-sent events, drag and drop. Pages that need shared or service workers, or canvas readback,
-do not work fully; the [web platform](@/docs/platform.md) page has the full list, and `pageon fetch URL
---dump errors` shows what a page tried and failed to use.
+Start with `pageon fetch URL --dump errors` and test the actions your agent needs. pageon supports forms, JavaScript apps, web components and WebSockets. Sites that rely on service workers or canvas readback can fail. Check [web platform support](@/docs/platform.md) for details.
 
-## Does pageon get past bot detection?
+## What happens when a site refuses access?
 
-By default it does not try: it says it is an agent, honours robots.txt and can sign its requests
-with Web Bot Auth, so site operators can recognise and allow it. When a site refuses it, the
-outcome says so (blocked, challenge, rate limited). An opt-in Chrome profile exists for sessions
-a person stands behind. pageon never solves CAPTCHAs; a person can take over through a live
-view.
+Inspect the [refusal kind](@/docs/identity.md#handling-a-refusal). For a challenge, ask a person to take over the live tab. pageon respects robots.txt by default.
 
-## Can a page steal my credentials through the agent?
+## How should I pass credentials?
 
-Secrets are typed as `secret://name` handles. The model never sees the value, views and
-screenshots never show it, and pageon refuses to send it to any origin it is not bound to. See
-[secrets](@/docs/secrets.md) and the [security model](@/docs/security.md).
+Bind a [secret](@/docs/secrets.md) to its intended origin and pass its handle, such as `secret://shop`. The destination page receives the value. Only use credentials on sites you trust.
 
-## Is it deterministic?
+## What does replay reproduce?
 
-Yes. Pages run on a virtual clock with seeded randomness, and every response can be recorded.
-A recorded session replays to the same page at every step, in the sandbox or in-process.
+[Replay](@/docs/replay.md) uses recorded responses, a virtual clock and seeded randomness. It cannot undo a write already sent to a live site.
 
 ## Which platforms are supported?
 
-Linux (x86_64, aarch64) and macOS (arm64). Not Windows.
+pageon runs on Linux (x86_64 and arm64) and macOS (Apple silicon).
 
 ## How do I contribute?
 
-The repository is on [GitHub](https://github.com/hupe1980/pageon). `cargo test --workspace`
-runs the engine, view and server tests offline; the Puppeteer and Playwright suites live in
-`conformance/`.
+Clone [pageon](https://github.com/hupe1980/pageon) and run `cargo test --locked --workspace` from the repository root. See the [browser client tests](https://github.com/hupe1980/pageon/tree/main/conformance) for Puppeteer and Playwright coverage.

@@ -3,24 +3,31 @@ title = "Identity and robots.txt"
 description = "pageon says it is an agent: honest user agent, robots.txt, Web Bot Auth signatures, refusals reported instead of CAPTCHAs solved."
 weight = 32
 [extra]
-seo_title = "Honest agent identity, Web Bot Auth and robots.txt"
+seo_title = "Agent identity, Web Bot Auth and robots.txt"
 group = "Safety"
 nav = "Identity"
 +++
 
-pageon tells sites who it is. That keeps agents on the right side of site operators, and it lets
-operators allow good agents instead of blocking all of them.
+By default, pageon identifies itself as an agent and respects robots.txt. A site can verify signed requests through Web Bot Auth.
 
-## The default: an honest agent
+## Robots policy
 
-- The user agent says `pageon`, and `navigator.webdriver` is `true`.
-- **robots.txt** is honoured (RFC 9309, product token `pageon`). `--robots ignore` is for
-  sessions a person directs.
-- When a site turns the agent away, the outcome says so instead of returning a challenge page:
-  `refused: challenge by cloudflare …`, with the kind (blocked, challenge, rate limited) and the
-  vendor. The CLI exits with 6.
-- pageon never solves CAPTCHAs. A person can step in through
-  [takeover](@/docs/mcp.md#handing-over-to-a-person).
+The default user agent includes `pageon` and `navigator.webdriver` is true. The robots.txt product token is `pageon`. DNS, connection, TLS, timeout and HTTP 5xx failures during the check stop the document request.
+
+For an authorized test on your own site, start a session with `--robots ignore` or Python `Browser(robots="ignore")`. This skips the rules lookup. Private-network permissions and site challenges still apply.
+
+## Handling a refusal
+
+On exit 6, inspect `refusal.kind` in CLI JSON or `structuredContent.refusal.kind` in MCP. A refused page may still contain readable text.
+
+| Kind | Next step |
+| --- | --- |
+| `challenge` | Pause. Ask the operator before [takeover](@/docs/mcp.md#handing-over-to-a-person) on a live tab. |
+| `blocked` | Stop and report the refusal. |
+| `rate_limited` | Respect `retry_after` seconds. If `retry_capped` is true, stop. The site requested more than the displayed hour. |
+| `signature_required` | Ask the operator to verify the site and tag before selecting credentials. |
+
+After handoff, observe the page and check the result before continuing. A one-shot fetch retains no tab. For automated tests of your own site, use provider [test keys](https://developers.cloudflare.com/turnstile/troubleshooting/testing/) in a separate environment.
 
 ## Signed requests: Web Bot Auth
 
@@ -44,7 +51,9 @@ A site that wants a signed agent and gets none answers with `Accept-Signature`; 
 `refused: signature required (HTTP 403, tag "…")` and how to configure an identity. pageon
 never signs where you did not configure it.
 
-## Opt-in: a coherent Chrome
+## Browser compatibility
+
+The optional Chrome profile requires a build with the `chrome` feature. Pageon still runs its own engine. Use the live viewer for supervision. Neither setting guarantees acceptance by a site.
 
 Some sites only work with a mainstream browser. `--profile chrome` is one pinned Chrome version,
 coherent where it is a protocol (the TLS ClientHello, HTTP/2 settings, headers, client hints,
@@ -54,5 +63,4 @@ particular machine. It runs on the machine's own
 platform; `--platform windows|macos|linux` picks another. It is a choice for sessions a person
 stands behind; the default stays honest, and signing works with either profile.
 
-The release binaries (Homebrew, the GitHub archives) include it. `cargo install pageon` adds it
-with `--features chrome` (building it needs cmake and clang).
+Build the optional profile with `cargo build --release -p pageon --features chrome` from the checkout. This requires cmake and clang.

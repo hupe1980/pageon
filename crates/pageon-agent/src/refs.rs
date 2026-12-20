@@ -235,12 +235,13 @@ impl RefTable {
         r
     }
 
-    /// The ref of an element in a frame if it already has one (any navigation).
+    /// Look up the current navigation's ref without scanning all the page's controls.
     pub fn find(&self, frame_id: &str, backend_id: i64) -> Option<u32> {
-        self.by_key
-            .iter()
-            .find(|(k, _)| k.backend_id == backend_id && k.frame_id == frame_id)
-            .map(|(_, &r)| r)
+        self.get(&NodeKey {
+            frame_id: frame_id.into(),
+            nav: self.nav?,
+            backend_id,
+        })
     }
 
     /// The ref of an element if it already has one.
@@ -315,6 +316,20 @@ mod tests {
         );
         assert_eq!(t.ref_for(&key(1), Some(&s)), 1);
         assert_eq!(t.ref_for(&key(2), None), 2);
+    }
+
+    #[test]
+    fn find_is_scoped_to_the_current_frame_and_navigation() {
+        let mut table = RefTable::default();
+        assert_eq!(table.find("F", 1), None);
+        for nav in [0, 1] {
+            let node = NodeKey { nav, ..key(1) };
+            table.reconcile(&[(node.clone(), sig("button", "Save", &[]))], nav, nav);
+            assert_eq!(table.find("F", 1), None);
+            let id = table.ref_for(&node, None);
+            assert_eq!(table.find("F", 1), Some(id));
+            assert_eq!(table.find("other", 1), None);
+        }
     }
 
     #[test]

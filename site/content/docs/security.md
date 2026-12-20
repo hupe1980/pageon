@@ -1,16 +1,22 @@
 +++
 title = "Security model"
-description = "How pageon keeps agents safe on hostile pages: a sandboxed page process, origin sets enforced at egress, approvals, a guard and quoted views."
+description = "Learn how pageon isolates pages, checks network requests and handles credentials. Set limits on which sites an agent can reach and what it can send."
 weight = 30
 [extra]
-seo_title = "Security model: sandboxing and prompt-injection defences"
+seo_title = "Browser sandbox and prompt injection defenses"
 group = "Safety"
 nav = "Security model"
 +++
 
-pageon assumes two things go wrong: pages are hostile (prompt injection, exploits), and the
-model sometimes does what a page tells it to. Its defences therefore sit in the engine and the
-broker, where neither the page nor the model can reach them.
+Treat page content as untrusted, even when it looks like an instruction. The sandbox limits the page process. The broker enforces the access rules you configure, even if a model follows a malicious prompt.
+
+## Password entry
+
+Use `secret://NAME` with an origin-bound secret. Typing or pasting a nonempty literal into a
+password field fails with `password_requires_secret`. An empty replacement clears the field.
+Paste never resolves handles. The refusal omits the submitted text. Keep real credentials out
+of prompts, command histories and process arguments. A page can disguise a text input and
+can read values legitimately delivered to it. Only authorize trusted origins.
 
 ## The process model
 
@@ -19,14 +25,15 @@ agent         MCP · Python · CDP · BiDi · Rust
   │
 broker        network · origin policy · vault · guard · recorder
   │           (one versioned JSON-lines channel)
-page process  DOM · V8 · layout   [sandboxed: no files, network or programs]
+page process  DOM · V8 · layout   [sandboxed]
 ```
 
-Every page runs in a **caged content process** built with
-[procage](https://github.com/hupe1980/procage): Landlock, seccomp and namespaces on Linux,
-Seatbelt on macOS. The cage can run JavaScript and nothing else: it cannot read your files,
-open a socket or start a program. Its only way out is the channel to the broker, which performs
-every request on its behalf.
+By default, [procage](https://github.com/hupe1980/procage) runs the page in a separate process. The broker handles network requests and file access for the page. The sandbox blocks direct network connections, file writes and launching other programs.
+
+- **Linux** uses Landlock and seccomp. The process can read its binary and selected runtime libraries from standard glibc locations.
+- **macOS** uses Seatbelt. The process can read its binary, the root directory listing, system libraries and system settings needed at startup. It can execute its own binary again.
+
+Lookahead runs in a fork of the page process. If the process exits, the session is broken. Start a new session and check the last action’s effects before retrying a write.
 
 Files work like secrets: the operator stages each by name for the origins it may be uploaded
 to (`--file NAME@ORIGIN=PATH`), the agent uploads by name, and the broker reads the file only
@@ -135,9 +142,23 @@ the agent; with origin sets, content from outside them never loads.
 
 ## The private network
 
-Pages cannot reach `localhost`, private ranges or link-local addresses (cloud metadata
-endpoints), in any IP encoding, through redirects or through DNS answers. `--private-network
-allow` lifts this for local development.
+By default, pageon blocks private, loopback and link-local destinations, including cloud
+metadata addresses. For a trusted local app, restrict the session to its origin.
+
+```sh
+pageon open localhost:3000 --local
+```
+
+`--local` fixes the scheme, host and port at startup. A redirect to a second port, an external script or a switch from `localhost` to `127.0.0.1` is refused. A URL alone grants no permission. For MCP, configure `--private-network loopback --origin http://localhost:3000` on the server.
+
+`--private-network loopback` permits direct connections to `localhost`, `127.0.0.0/8` and `[::1]`.
+Without an origin restriction, other loopback ports and public sites remain reachable.
+Redirects are checked again. A public hostname that resolves to a private address
+gets no loopback exception. Explicit proxies cannot carry loopback requests.
+For other proxied requests the proxy controls DNS and must enforce its own address policy.
+
+Reserve `--private-network allow` for workflows that also need private or link-local
+destinations. An agent cannot change the server's network policy through a tool call.
 
 ## Local files
 

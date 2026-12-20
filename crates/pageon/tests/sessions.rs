@@ -83,7 +83,21 @@ fn serve() -> (String, std::sync::Arc<std::sync::Mutex<Vec<String>>>) {
             let mut buf = vec![0u8; 16384];
             let n = s.read(&mut buf).unwrap_or(0);
             let req = String::from_utf8_lossy(&buf[..n]).into_owned();
-            let body = if req.starts_with("GET / ") {
+            let status = if req.starts_with("GET /missing ") {
+                "404 Not Found"
+            } else if req.starts_with("GET /limited ") {
+                "429 Too Many Requests"
+            } else {
+                "200 OK"
+            };
+            let extra = if req.starts_with("GET /challenge ") {
+                "cf-mitigated: challenge\r\n"
+            } else {
+                ""
+            };
+            let body = if req.starts_with("GET /robots.txt ") {
+                "User-agent: *\nDisallow: /restricted\n"
+            } else if req.starts_with("GET / ") {
                 PAGE
             } else {
                 "<title>Done</title><p>Signed in"
@@ -93,7 +107,7 @@ fn serve() -> (String, std::sync::Arc<std::sync::Mutex<Vec<String>>>) {
             }
             let _ = write!(
                 s,
-                "HTTP/1.1 200 OK\r\ncontent-type: text/html\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{body}",
+                "HTTP/1.1 {status}\r\n{extra}content-type: text/html\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{body}",
                 body.len()
             );
         }
@@ -131,7 +145,10 @@ fn browse(caged: bool) {
     let v = ok(&pageon(&dir, &["click", "e3"]));
     assert!(v.contains("# \"Hi ada\""), "{v}");
     let v = ok(&pageon(&dir, &["find", "report"]));
-    assert!(v.contains("link e5 \"Report\""), "{v}");
+    assert!(
+        v.contains("with all words") && v.contains("link e5 \"Report\""),
+        "{v}"
+    );
     let v = ok(&pageon(&dir, &["view", "markdown"]));
     assert!(v.contains("# Hi ada"), "{v}");
     let v = ok(&pageon(&dir, &["view"]));
@@ -234,9 +251,10 @@ fn secrets_stay_out_and_close_writes_state_and_recording() {
     // The page got the value; the agent did not.
     let got = seen.lock().map(|l| l.join("\n")).unwrap_or_default();
     assert!(got.contains(SECRET), "the server never got the secret");
-    // Options given again to a running session are reported as ignored.
+    // Refuse incompatible options before changing the current page.
     let o = pageon(&dir, &["open", &format!("{origin}/"), "--no-js"]);
-    assert!(err(&o).contains("are ignored"), "{}", err(&o));
+    assert_eq!(o.status.code(), Some(2));
+    assert!(err(&o).contains("different options"), "{}", err(&o));
     ok(&pageon(&dir, &["close"]));
     assert!(state.exists(), "no state written at close");
     assert!(rec.exists(), "no recording written at close");
@@ -398,7 +416,16 @@ fn the_skill_names_real_commands() {
         &dir,
         &["skill", "--install", &target.display().to_string()],
     ));
-    assert!(v.contains("SKILL.md"), "{v}");
+    assert!(v.contains("SKILL.md") && v.contains("installed"), "{v}");
+    assert!(skill.contains(&format!("version: {}", env!("CARGO_PKG_VERSION"))));
+    assert!(skill.contains("view console") && skill.contains("--dialog"));
+    let file = target.join("pageon/SKILL.md");
+    std::fs::write(&file, "---\nversion: 0.0.1\n---").unwrap_or_else(|e| panic!("{e}"));
+    let updated = ok(&pageon(
+        &dir,
+        &["skill", "--install", &target.display().to_string()],
+    ));
+    assert!(updated.contains("was 0.0.1"), "{updated}");
     assert_eq!(
         std::fs::read_to_string(target.join("pageon/SKILL.md")).unwrap_or_default(),
         skill
@@ -423,4 +450,842 @@ fn commands_are_fast() {
     println!("find over a session: median {median:.1} ms (process start included)");
     assert!(median < 20.0, "{median:.1} ms");
     let _ = std::fs::remove_file(&page);
+}
+
+#[test]
+fn refusal_is_recoverable_and_dialog_answer_is_local() {
+    let dir = Dir::new("recover");
+    let page = page_file(&dir);
+    assert!(!pageon(&dir, &["open", &page]).status.success());
+    assert!(ok(&pageon(&dir, &["sessions"])).contains("no sessions"));
+    std::fs::write(&page,r#"<button onclick="this.textContent=confirm('Go?')?'yes':'no'">Ask</button><button onclick="this.textContent=prompt('Name?')">Name</button>"#).unwrap_or_else(|e|panic!("{e}"));
+    ok(&pageon(&dir, &["open", &page, "--allow-files"]));
+    assert!(!pageon(&dir, &["open", "data:bad"]).status.success());
+    assert!(ok(&pageon(&dir, &["view"])).contains("Ask"));
+    assert!(ok(&pageon(&dir, &["click", "e1", "--dialog", "accept"])).contains("yes"));
+    assert!(ok(&pageon(&dir, &["click", "e1"])).contains("no"));
+    assert!(ok(&pageon(&dir, &["click", "e2", "--dialog", "Ada"])).contains("Ada"));
+    assert!(
+        !pageon(&dir, &["click", "e2", "--dialog", "secret://shop"])
+            .status
+            .success()
+    );
+    let _ = std::fs::remove_file(page);
+}
+
+#[test]
+fn operator_targets_keep_local_paths_and_explicit_schemes() {
+    for (input, expected) in [
+        ("example.test/x", "https://example.test/x"),
+        ("localhost:8080", "http://localhost:8080"),
+        ("0.0.0.0:3000", "https://0.0.0.0:3000"),
+        ("127.1:8080", "http://127.1:8080"),
+        ("[::1]:8080", "http://[::1]:8080"),
+        ("https://localhost/", "https://localhost/"),
+        ("about:blank", "about:blank"),
+        ("download:17", "download:17"),
+    ] {
+        assert_eq!(pageon::resolve_target(input), expected);
+    }
+    assert!(Path::new(&pageon::resolve_target("missing.HTML")).is_absolute());
+    if let Some(home) = std::env::home_dir() {
+        assert_eq!(
+            Path::new(&pageon::resolve_target("~/missing.html")),
+            home.join("missing.html")
+        );
+    }
+}
+
+#[test]
+fn fetch_masks_credential_links_in_output() {
+    let dir = Dir::new("links");
+    let page = page_file(&dir);
+    std::fs::write(
+        &page,
+        r#"<a href="https://example.test/path?token=CANARY_TOKEN_987654321">Chapter</a>"#,
+    )
+    .unwrap_or_else(|e| panic!("{e}"));
+    for mode in ["ax", "markdown"] {
+        let reply = pageon(&dir, &["fetch", &page, "--allow-files", "--dump", mode]);
+        assert!(ok(&reply).contains("Chapter"));
+        assert!(!format!("{}{}", out(&reply), err(&reply)).contains("CANARY_TOKEN"));
+    }
+    let _ = std::fs::remove_file(page);
+}
+
+#[test]
+fn live_seeds_replay_twice() {
+    let dir = Dir::new("seeds");
+    private(&dir.0);
+    let path = dir.0.join("seeds.html");
+    std::fs::write(&path, r#"<p id=result></p><script>
+    result.textContent = 'Seeds '+Math.random()+' / '+crypto.getRandomValues(new Uint32Array(2)).join('-')
+    </script>"#).unwrap_or_else(|e| panic!("{e}"));
+    let file = path.to_string_lossy();
+    let log = dir.0.join("run.json");
+    let fetch = |flag| {
+        ok(&pageon(
+            &dir,
+            &[
+                "fetch",
+                &file,
+                "--allow-files",
+                "--dump",
+                "ax",
+                flag,
+                &log.to_string_lossy(),
+            ],
+        ))
+    };
+    let live = fetch("--record");
+    assert!(live.contains("Seeds 0.") && live.contains(" / "), "{live}");
+    assert_eq!(live, fetch("--replay"));
+    assert_eq!(live, fetch("--replay"));
+}
+
+#[test]
+fn readiness_is_one_line_and_failure_is_immediate() {
+    let dir = Dir::new("ready");
+    let missing = dir.0.join("missing.json");
+    let failed = pageon(
+        &dir,
+        &["open", "about:blank", "--state", &missing.to_string_lossy()],
+    );
+    assert_eq!(failed.status.code(), Some(3), "{}", err(&failed));
+    assert!(
+        err(&failed).contains("did not start") && err(&failed).contains("missing.json"),
+        "{}",
+        err(&failed)
+    );
+    let idle = pageon(&dir, &["session", "about:blank", "--idle", "1s"]);
+    assert_eq!(idle.stdout, b"ready\n", "{}", err(&idle));
+}
+
+#[test]
+#[cfg(target_os = "macos")]
+fn content_does_not_inherit_the_readiness_pipe() {
+    use std::process::Command;
+
+    let dir = Dir::new("pipes");
+    ok(&pageon(&dir, &["open", "about:blank"]));
+    let log = std::fs::read_to_string(dir.0.join("default.log")).unwrap_or_else(|e| panic!("{e}"));
+    let pid = log
+        .split_once("(pid ")
+        .and_then(|(_, s)| s.split_once(')'))
+        .map(|(p, _)| p)
+        .unwrap_or_else(|| panic!("no session pid"));
+    let child = Command::new("/usr/bin/pgrep")
+        .args(["-P", pid])
+        .output()
+        .unwrap_or_else(|e| panic!("{e}"));
+    let child = out(&child);
+    let list = |id: &str| {
+        let reply = Command::new("/usr/sbin/lsof")
+            .args(["-nP", "-p", id])
+            .output()
+            .unwrap_or_else(|e| panic!("{e}"));
+        out(&reply)
+            .lines()
+            .filter_map(|line| {
+                let fields: Vec<_> = line.split_whitespace().collect();
+                let fd = fields
+                    .get(3)?
+                    .trim_end_matches(['u', 'w', 'r'])
+                    .parse::<u32>()
+                    .ok()?;
+                Some((fd, fields[4].to_string(), fields[5].to_string()))
+            })
+            .collect::<Vec<_>>()
+    };
+    let parent = list(pid);
+    let descriptors = list(child.trim());
+    assert_eq!(descriptors.len(), 3, "{descriptors:?}");
+    let ready = parent
+        .iter()
+        .find(|f| f.0 == 1)
+        .unwrap_or_else(|| panic!("missing stdout"));
+    assert_eq!(ready.1, "PIPE");
+    assert!(descriptors.iter().all(|(fd,kind,device)| *fd == 2 || (*fd < 2 && kind == "PIPE" && device != &ready.2)));
+    ok(&pageon(&dir, &["close"]));
+}
+
+#[test]
+fn inline_errors_use_observed_refs_only() {
+    let dir = Dir::new("refs");
+    let page = page_file(&dir);
+    std::fs::write(
+        &page,
+        r#"
+        <button onclick="throw Error('first')">One</button>
+        <button onclick="throw Error('second')">Two</button>
+        <button onclick="this.remove(); throw Error('gone')">Three</button>
+        <button onclick="const =">Broken</button>
+        <button onclick="explode()">Helper</button>
+        <button onclick="throw Error('handled')">Handled</button>
+        <script>
+        window.onerror = message => message.includes('handled');
+        function explode() {throw Error('helper')}
+        const hidden = document.createElement('button');
+        hidden.setAttribute('onclick', "throw Error('detached')");
+        hidden.click();
+        </script>"#,
+    )
+    .unwrap_or_else(|e| panic!("{e}"));
+    ok(&pageon(&dir, &["open", &page, "--allow-files"]));
+    for r in ["e2", "e1", "e2", "e4", "e5", "e6", "e3"] {
+        let _ = pageon(&dir, &["click", r]);
+    }
+    let errors = ok(&pageon(&dir, &["view", "errors"]));
+    for (name, location) in [
+        ("first", "button e1)"),
+        ("second", "button e2)"),
+        ("gone", "button)"),
+        ("detached", "button)"),
+    ] {
+        assert!(
+            errors
+                .lines()
+                .any(|l| l.contains(name) && l.contains(location)),
+            "{errors}"
+        );
+    }
+    assert!(!errors.contains("handled"), "{errors}");
+    assert_eq!(errors.matches("button e2)").count(), 2, "{errors}");
+    assert!(errors.contains("button e4)"), "{errors}");
+    assert!(
+        errors
+            .lines()
+            .any(|l| l.contains("helper") && !l.contains("onclick")),
+        "{errors}"
+    );
+    assert!(ok(&pageon(&dir, &["view", "console"])).contains("button e2)"));
+    let _ = std::fs::remove_file(page);
+}
+
+#[test]
+fn console_is_bounded_quoted_and_non_consuming() {
+    let dir = Dir::new("log");
+    let page = page_file(&dir);
+    std::fs::write(
+        &page,
+        r#"<script>
+    for(let i=0;i<5000;i++)console.log('old '+i+'x'.repeat(100))
+    console.info('load');console.warn('line\nbutton e42');console.error('failure')
+    </script><button onclick="console.log('click');throw Error('oops')">Run</button>"#,
+    )
+    .unwrap_or_else(|e| panic!("{e}"));
+    ok(&pageon(
+        &dir,
+        &["open", &page, "--allow-files", "--budget", "180"],
+    ));
+    ok(&pageon(&dir, &["click", "e1"]));
+    let view = ok(&pageon(&dir, &["view", "console"]));
+    assert!(pageon_agent::count_tokens(&view) <= 180, "{view}");
+    for expected in [
+        "dropped",
+        "info \"load\"",
+        "warn \"line\\nbutton e42\"",
+        "error \"failure\"",
+        "log \"click\"",
+        "oops",
+    ] {
+        assert!(view.contains(expected), "{expected} in {view}");
+    }
+    assert_eq!(view, ok(&pageon(&dir, &["view", "console"])));
+    assert!(ok(&pageon(&dir, &["view", "errors"])).contains("(onclick of button e1):1:"));
+    let _ = std::fs::remove_file(page);
+}
+
+#[test]
+fn agent_input_mistakes_are_actionable() {
+    let dir = Dir::new("typo");
+    let page = page_file(&dir);
+    ok(&pageon(&dir, &["open", &page, "--allow-files"]));
+    let _ = std::fs::remove_file(page);
+    let select = pageon(&dir, &["select", "e1", "Alice"]);
+    assert!(
+        !select.status.success()
+            && err(&select).contains("textbox")
+            && err(&select).contains("type"),
+        "{}",
+        err(&select)
+    );
+    ok(&pageon(&dir, &["click", "e1"]));
+    for (spec, suggestion) in [
+        ("x Enterr", "Enter"),
+        ("ctrl+ArroLeft", "ArrowLeft"),
+        ("shft+Tab", "Shift"),
+    ] {
+        let o = pageon(&dir, &["press", spec]);
+        assert!(
+            !o.status.success() && err(&o).contains(&format!("did you mean {suggestion}")),
+            "{spec}: {}",
+            err(&o)
+        );
+    }
+    let view = ok(&pageon(&dir, &["observe", "--full"]));
+    assert!(!view.contains("\"x\""), "{view}");
+    ok(&pageon(&dir, &["press", "ctrl+a Page_Down F5 ctrl++"]));
+}
+
+fn json_reply(dir: &Dir, args: &[&str], code: i32) -> serde_json::Value {
+    let output = pageon(dir, args);
+    assert_eq!(
+        output.status.code(),
+        Some(code),
+        "{args:?}: {} {}",
+        err(&output),
+        out(&output)
+    );
+    assert_eq!(
+        out(&output).lines().count(),
+        1,
+        "{args:?}: {}",
+        out(&output)
+    );
+    let v: serde_json::Value =
+        serde_json::from_slice(&output.stdout).unwrap_or_else(|e| panic!("{e}"));
+    assert_eq!(v["ok"], code == 0, "{v}");
+    if code != 0 {
+        for k in ["kind", "message", "guidance"] {
+            assert!(v["error"][k].as_str().is_some_and(|s| !s.is_empty()), "{v}");
+        }
+    }
+    v
+}
+
+#[test]
+fn json_is_per_call_and_http_errors_keep_the_page() {
+    let dir = Dir::new("json");
+    let (origin, _) = serve();
+    let missing = format!("{origin}/missing");
+    let limited = format!("{origin}/limited");
+    let open = json_reply(
+        &dir,
+        &[
+            "open",
+            "--json",
+            &missing,
+            "--private-network",
+            "allow",
+            "--robots",
+            "ignore",
+        ],
+        4,
+    );
+    assert_eq!(open["outcome"]["http_status"], 404);
+    assert!(
+        open["text"]
+            .as_str()
+            .is_some_and(|t| t.contains("Signed in"))
+    );
+    let second = json_reply(&dir, &["open", &origin, "--json", "--expect", "url /"], 0);
+    assert_eq!(second["expectations"][0]["ok"], true);
+    let limited_reply = json_reply(&dir, &["open", &limited, "--json"], 6);
+    assert_eq!(limited_reply["error"]["kind"], "refusal");
+    let plain = pageon(&dir, &["open", &missing]);
+    assert_eq!(plain.status.code(), Some(4));
+    assert!(out(&plain).contains("· 404"));
+    let first = json_reply(&dir, &["open", &origin, "--json"], 0);
+    assert_eq!(first["outcome"]["http_status"], 200);
+    assert!(first["step"].is_number());
+    assert_eq!(
+        json_reply(&dir, &["click", "e999", "--json"], 3)["error"]["kind"],
+        "unknown_ref"
+    );
+    assert_eq!(
+        json_reply(
+            &dir,
+            &["click", "e3", "--expect", "url /elsewhere", "--json"],
+            8
+        )["expectations"][0]["ok"],
+        false
+    );
+    assert!(ok(&pageon(&dir, &["view", "text"])).contains("Hi"));
+    json_reply(&dir, &["sessions", "--json"], 0);
+    json_reply(&dir, &["close", "--json"], 0);
+    json_reply(&dir, &["view", "text", "--json"], 2);
+    for (url, code) in [(&origin, 0), (&missing, 4), (&limited, 6)] {
+        let v = json_reply(
+            &dir,
+            &[
+                "fetch",
+                url,
+                "--json",
+                "--private-network",
+                "allow",
+                "--robots",
+                "ignore",
+            ],
+            code,
+        );
+        assert!(v["http_status"].is_number());
+    }
+}
+
+#[test]
+fn json_fetch_errors_and_redaction() {
+    let dir = Dir::new("jsonfile");
+    let page = page_file(&dir);
+    std::fs::write(
+        &page,
+        r#"<a href="https://shop.test/?token=canary123456789">Link</a>"#,
+    )
+    .unwrap_or_else(|e| panic!("{e}"));
+    for cmd in ["fetch", "open"] {
+        let v = json_reply(&dir, &[cmd, &page, "--allow-files", "--json"], 0);
+        assert!(!v.to_string().contains("canary123456789"), "{v}");
+    }
+    let _ = std::fs::remove_file(&page);
+    json_reply(&dir, &["fetch", &page, "--allow-files", "--json"], 3);
+}
+
+#[test]
+fn json_never_echoes_a_denied_password_or_bound_secret() {
+    let dir = Dir::new("jsecret");
+    let (origin, _) = serve();
+    let secret = format!("shop@{origin}");
+    json_reply(
+        &dir,
+        &[
+            "open",
+            &origin,
+            "--secret",
+            &secret,
+            "--private-network",
+            "allow",
+            "--robots",
+            "ignore",
+            "--json",
+        ],
+        0,
+    );
+    let denied = json_reply(&dir, &["type", "e2", SECRET, "--json"], 3);
+    assert_eq!(denied["error"]["kind"], "password_requires_secret");
+    let filled = json_reply(&dir, &["type", "e2", "secret://shop", "--json"], 0);
+    let observed = json_reply(&dir, &["observe", "--full", "--json"], 0);
+    for v in [denied, filled, observed] {
+        assert!(!v.to_string().contains(SECRET));
+    }
+    for uncaged in [false, true] {
+        let mut args = vec![
+            "fetch",
+            &origin,
+            "--json",
+            "--robots",
+            "ignore",
+            "--private-network",
+            "allow",
+            "--act",
+            "press Enterr",
+        ];
+        if uncaged {
+            args.push("--no-sandbox");
+        }
+        assert_eq!(json_reply(&dir, &args, 3)["error"]["kind"], "invalid_key");
+    }
+}
+
+#[test]
+fn json_redacts_diagnostics_and_validates_checks_before_contact() {
+    let dir = Dir::new("jdiag");
+    let (origin, seen) = serve();
+    let url = format!("{origin}/?token=credentialcanary123");
+    for args in [vec!["fetch", &url, "--json"], vec!["open", &url, "--json"]] {
+        let o = pageon(&dir, &args);
+        assert_eq!(o.status.code(), Some(3));
+        assert!(!out(&o).contains("credentialcanary123"));
+        assert!(!err(&o).contains("credentialcanary123"));
+    }
+    json_reply(
+        &dir,
+        &[
+            "fetch",
+            &origin,
+            "--json",
+            "--robots",
+            "ignore",
+            "--private-network",
+            "allow",
+            "--act",
+            "click e3",
+            "--expect",
+            "malformed",
+        ],
+        2,
+    );
+    assert!(seen.lock().unwrap_or_else(|e| e.into_inner()).is_empty());
+}
+
+#[test]
+fn formatting_checks_and_session_name_are_not_startup_options() {
+    let dir = Dir::new("jopts");
+    let (origin, _) = serve();
+    let next = format!("{origin}/next");
+    let initial = [
+        "open",
+        "-s",
+        "local",
+        &origin,
+        "--origin",
+        &origin,
+        "--robots",
+        "ignore",
+        "--private-network",
+        "allow",
+        "--expect",
+        "url /",
+        "--json",
+    ];
+    json_reply(&dir, &initial, 0);
+    let reopened = pageon(
+        &dir,
+        &[
+            "-s",
+            "local",
+            "open",
+            &next,
+            "--robots=ignore",
+            "--private-network=allow",
+            "--origin",
+            &origin,
+        ],
+    );
+    assert!(ok(&reopened).contains("Signed in"));
+    let conflict = json_reply(
+        &dir,
+        &[
+            "open",
+            &origin,
+            "-s",
+            "local",
+            "--private-network",
+            "deny",
+            "--json",
+        ],
+        2,
+    );
+    assert_eq!(conflict["error"]["kind"], "session_options");
+    assert!(ok(&pageon(&dir, &["-s", "local", "view", "text"])).contains("Signed in"));
+}
+
+#[test]
+fn simultaneous_first_opens_leave_the_successful_session_running() {
+    let dir = Dir::new("race");
+    private(&dir.0);
+    let page = page_file(&dir);
+    let barrier = std::sync::Barrier::new(2);
+    std::thread::scope(|scope| {
+        let failed = scope.spawn(|| {
+            barrier.wait();
+            pageon(&dir, &["open", "data:bad", "--allow-files", "--json"])
+        });
+        barrier.wait();
+        let success = pageon(&dir, &["open", &page, "--allow-files", "--json"]);
+        let failed = failed.join().unwrap_or_else(|_| panic!("worker failed"));
+        assert!(success.status.success(), "{}", err(&success));
+        assert_eq!(failed.status.code(), Some(3), "{}", err(&failed));
+    });
+    let _ = std::fs::remove_file(page);
+    assert!(ok(&pageon(&dir, &["view", "text"])).contains("Shop"));
+    ok(&pageon(&dir, &["tabs", "close"]));
+    json_reply(&dir, &["open", "data:bad", "--json"], 3);
+    assert!(ok(&pageon(&dir, &["tabs", "list"])).contains("no tabs"));
+}
+
+#[test]
+fn help_groups_commands_and_scopes_the_session_switch() {
+    let dir = Dir::new("jhelp");
+    let help = ok(&pageon(&dir, &["--help"]));
+    for (heading, example) in [
+        ("Session", "open"),
+        ("One-shot", "fetch"),
+        ("Servers", "mcp"),
+        ("Recordings", "replay"),
+        ("Setup", "skill"),
+    ] {
+        let header = format!("{heading}:\n");
+        let section = help
+            .split_once(&header)
+            .map(|(_, r)| r.split("\n\n").next().unwrap_or_default())
+            .unwrap_or_default();
+        assert!(
+            section.contains(&format!("  {example} ")),
+            "{heading}: {section}"
+        );
+    }
+    for cmd in ["fetch", "bench", "mcp", "audit", "skill"] {
+        assert!(!ok(&pageon(&dir, &[cmd, "--help"])).contains("--session <NAME>"));
+    }
+    for args in [
+        ["fetch", "-s", "test", "./missing.html"],
+        ["-s", "test", "fetch", "./missing.html"],
+    ] {
+        assert_eq!(pageon(&dir, &args).status.code(), Some(2));
+    }
+}
+
+#[test]
+fn conflicting_options_restart_only_an_empty_session() {
+    let dir = Dir::new("jrestart");
+    let page = page_file(&dir);
+    ok(&pageon(&dir, &["open", &page, "--allow-files"]));
+    let reopen = ["open", &page, "--allow-files", "--no-js", "--json"];
+    assert_eq!(
+        json_reply(&dir, &reopen, 2)["error"]["kind"],
+        "session_options"
+    );
+    ok(&pageon(&dir, &["tabs", "close"]));
+    let restarted = pageon(&dir, &reopen);
+    assert!(err(&restarted).contains("restarted"), "{}", err(&restarted));
+    let result: serde_json::Value =
+        serde_json::from_str(&ok(&restarted)).unwrap_or_else(|e| panic!("{e}"));
+    assert_eq!(result["ok"], true);
+    assert!(result["text"].as_str().is_some_and(|s| s.contains("Shop")));
+    let _ = std::fs::remove_file(page);
+}
+
+#[test]
+fn challenge_advice_matches_session_lifetime() {
+    let dir = Dir::new("help");
+    let (origin, seen) = serve();
+    let url = format!("{origin}/challenge");
+    for (command, hint) in [("fetch", "retains no tab"), ("open", "pageon takeover")] {
+        let v = json_reply(
+            &dir,
+            &[
+                command,
+                &url,
+                "--json",
+                "--private-network",
+                "allow",
+                "--robots",
+                "ignore",
+            ],
+            6,
+        );
+        assert_eq!(v["refusal"]["kind"], "challenge");
+        assert!(
+            v["error"]["guidance"]
+                .as_str()
+                .is_some_and(|s| s.contains(hint)),
+            "{v}"
+        );
+    }
+    assert_eq!(seen.lock().unwrap_or_else(|e| e.into_inner()).len(), 2);
+    ok(&pageon(&dir, &["observe"]));
+}
+
+#[test]
+fn robots_policy_is_independent_of_network_access() {
+    let dir = Dir::new("rep");
+    let (origin, seen) = serve();
+    let url = format!("{origin}/restricted");
+    let requests = || {
+        seen.lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .iter()
+            .map(|r| r.split_whitespace().nth(1).unwrap_or_default().to_owned())
+            .collect::<Vec<_>>()
+    };
+    let denied = pageon(&dir, &["fetch", &url, "--robots", "ignore"]);
+    assert!(!denied.status.success());
+    assert!(requests().is_empty());
+    let refused = pageon(&dir, &["fetch", &url, "--private-network", "allow"]);
+    assert!(!refused.status.success(), "{}", out(&refused));
+    assert_eq!(requests(), ["/robots.txt"]);
+    ok(&pageon(
+        &dir,
+        &[
+            "fetch",
+            &url,
+            "--private-network",
+            "allow",
+            "--robots",
+            "ignore",
+        ],
+    ));
+    assert_eq!(requests(), ["/robots.txt", "/restricted"]);
+}
+
+#[test]
+fn cli_loopback_is_explicit_and_never_grants_a_private_range() {
+    let dir = Dir::new("loopback-guidance");
+    let (origin, seen) = serve();
+    let refusal = json_reply(&dir, &["open", &origin, "--json"], 3);
+    let hint = refusal["error"]["guidance"].as_str().unwrap_or_default();
+    assert!(
+        hint.contains("--private-network loopback") && !hint.contains("allow"),
+        "{hint}"
+    );
+    assert!(seen.lock().unwrap_or_else(|e| e.into_inner()).is_empty());
+    json_reply(
+        &dir,
+        &["open", &origin, "--private-network", "loopback", "--json"],
+        0,
+    );
+    assert!(!seen.lock().unwrap_or_else(|e| e.into_inner()).is_empty());
+    let blocked = json_reply(&dir, &["open", "http://10.1.2.3/", "--json"], 3);
+    assert!(
+        blocked["error"]["message"]
+            .as_str()
+            .is_some_and(|s| s.contains("private network") && s.contains("unchanged")),
+        "{blocked}"
+    );
+}
+
+#[test]
+fn cli_wait_and_file_guidance_are_shell_commands() {
+    let dir = Dir::new("wait-guidance");
+    let path = page_file(&dir);
+    std::fs::write(
+        &path,
+        r#"<button onclick="setTimeout(()=>document.body.textContent='done',1500)">Go</button>"#,
+    )
+    .unwrap_or_else(|e| panic!("{e}"));
+    let denied = json_reply(&dir, &["open", &path, "--json"], 3);
+    assert!(
+        denied["error"]["guidance"]
+            .as_str()
+            .is_some_and(|s| s.contains("--allow-files") && !s.contains("LoadOptions")),
+        "{denied}"
+    );
+    json_reply(&dir, &["open", &path, "--allow-files", "--json"], 0);
+    let click = json_reply(&dir, &["click", "e1", "--json"], 0);
+    assert!(
+        click["text"]
+            .as_str()
+            .is_some_and(|s| s.contains("pageon wait 1500"))
+            && !click.to_string().contains("browser_wait"),
+        "{click}"
+    );
+}
+
+#[test]
+fn caged_cli_resolves_paths_in_each_callers_directory() {
+    let dir = Dir::new("cwd");
+    private(&dir.0);
+    let nested = dir.0.join("nested");
+    private(&nested);
+    std::fs::write(dir.0.join("example.test"), PAGE).unwrap_or_else(|e| panic!("{e}"));
+    std::fs::write(nested.join("app.html"), "<h1>Second page</h1>")
+        .unwrap_or_else(|e| panic!("{e}"));
+    let run = |cwd: &Path, args: &[&str]| {
+        std::process::Command::new(env!("CARGO_BIN_EXE_pageon"))
+            .args(args)
+            .current_dir(cwd)
+            .env("PAGEON_SESSIONS", &dir.0)
+            .env_remove("PAGEON_SESSION")
+            .output()
+            .unwrap_or_else(|e| panic!("{e}"))
+    };
+    for name in ["app.html", "./app.html"] {
+        let output = run(&nested, &["fetch", name]);
+        assert!(ok(&output).contains("Second page"));
+        assert!(String::from_utf8_lossy(&output.stderr).contains("file:///"));
+    }
+    let missing = run(&nested, &["fetch", "missing.html"]);
+    assert_eq!(missing.status.code(), Some(3));
+    assert!(
+        String::from_utf8_lossy(&missing.stderr)
+            .to_lowercase()
+            .contains("no such file")
+    );
+    // A real file wins over a bare hostname. The .test extension has no supported MIME type.
+    let host = run(&dir.0, &["fetch", "example.test"]);
+    let reason = String::from_utf8_lossy(&host.stderr);
+    assert!(
+        reason.contains("file:///")
+            && reason.contains("example.test")
+            && reason.contains("application/octet-stream"),
+        "{reason}"
+    );
+    std::fs::write(dir.0.join("first.html"), PAGE).unwrap_or_else(|e| panic!("{e}"));
+    assert!(ok(&run(&dir.0, &["open", "first.html", "--allow-files"])).contains("Shop"));
+    assert!(ok(&run(&nested, &["tabs", "new", "./app.html"])).contains("Second page"));
+}
+
+#[test]
+fn local_shortcut_pins_one_origin_for_the_session() {
+    let dir = Dir::new("one-origin");
+    let (a, seen_a) = serve();
+    let (b, seen_b) = serve();
+    let target = a.replace("http://127.0.0.1", "localhost");
+    for invalid in [
+        "https://example.test",
+        "0.0.0.0:1234",
+        "http://user:pass@localhost:80",
+        "./page.html",
+    ] {
+        let reply = json_reply(&dir, &["open", invalid, "--local", "--json"], 2);
+        assert_eq!(reply["error"]["kind"], "local_origin");
+        assert!(!reply.to_string().contains("user:pass"));
+    }
+    for flags in [
+        ["--private-network", "deny"],
+        ["--private-network", "allow"],
+        ["--origin", &b],
+        ["--read-origin", &b],
+    ] {
+        assert_eq!(
+            pageon(&dir, &["open", &target, "--local", flags[0], flags[1]])
+                .status
+                .code(),
+            Some(2)
+        );
+    }
+    assert!(seen_a.lock().unwrap_or_else(|e| panic!("{e}")).is_empty());
+    let opened = ok(&pageon(&dir, &["open", &target, "--local"]));
+    assert!(opened.contains(&format!("http://{target}")), "{opened}");
+    ok(&pageon(&dir, &["open", &target, "--local"]));
+    let other = b.replace("127.0.0.1", "localhost");
+    for denied in [&other, &a, "http://10.1.2.3/"] {
+        json_reply(&dir, &["open", denied, "--json"], 3);
+        assert!(!pageon(&dir, &["tabs", "new", denied]).status.success());
+    }
+    json_reply(&dir, &["open", &b, "--local", "--json"], 2);
+    assert!(ok(&pageon(&dir, &["observe", "--full"])).contains("Shop"));
+    ok(&pageon(&dir, &["close"]));
+    json_reply(&dir, &["open", &b, "--json"], 3);
+    assert!(seen_b.lock().unwrap_or_else(|e| panic!("{e}")).is_empty());
+    ok(&pageon(&dir, &["fetch", &target, "--local"]));
+    ok(&pageon(&dir, &["audit", &target, "--local"]));
+    assert_eq!(
+        pageon(&dir, &["bench", &target, "https://example.test", "--local"])
+            .status
+            .code(),
+        Some(2)
+    );
+}
+
+#[test]
+fn markdown_keeps_session_refs_after_insertion() {
+    let dir = Dir::new("markdown");
+    let page = page_file(&dir);
+    std::fs::write(&page, r#"<main><button onclick="const a=document.createElement('a');a.textContent='Inserted';a.href='/first';this.after(a)">Add</button><a href='?token=SESSION_CREDENTIAL' onclick="event.preventDefault();this.textContent='Clicked'">Existing</a></main>"#).unwrap_or_else(|e|panic!("{e}"));
+    ok(&pageon(&dir, &["open", &page, "--allow-files"]));
+    ok(&pageon(&dir, &["click", "e1"]));
+    let ax = ok(&pageon(&dir, &["observe", "--full"]));
+    assert!(
+        ax.contains("link e3 \"Inserted\"") && ax.contains("link e2 \"Existing\""),
+        "{ax}"
+    );
+    let v = ok(&pageon(&dir, &["view", "markdown", "--links"]));
+    assert!(
+        v.contains("[Inserted][e3]") && v.contains("[Existing][e2]"),
+        "{v}"
+    );
+    assert!(
+        v.contains("[e3]: ")
+            && v.find("[e3]: ") < v.find("[e2]: ")
+            && v.contains("token=[redacted]")
+            && !v.contains("SESSION_CREDENTIAL"),
+        "{v}"
+    );
+    let bad = pageon(&dir, &["view", "text", "--links"]);
+    assert_eq!(bad.status.code(), Some(2));
+    assert!(err(&bad).contains("markdown"));
+    let clicked = ok(&pageon(&dir, &["click", "e2"]));
+    assert!(clicked.contains("Clicked"), "{clicked}");
+    ok(&pageon(&dir, &["close"]));
 }

@@ -1,16 +1,20 @@
 +++
 title = "Actions and outcomes"
-description = "pageon's typed actions (click, type, upload, drag, scroll, …): how they check actionability, settle on virtual time, and report outcomes and errors."
+description = "Click, type, upload files and scroll with pageon. Learn how to check the result, handle dialogs and recover from failed browser actions."
 weight = 21
 [extra]
 seo_title = "Browser actions for AI agents: outcomes and errors"
-group = "Concepts"
+group = "Working with pages"
 nav = "Actions"
 +++
 
 An action names an element by its ref and does what a person would: trusted pointer, keyboard
 and input events, then the browser's default behaviour (following links, submitting forms,
 toggling labels).
+
+## Answer a page dialog
+
+Use `--dialog accept` for a known confirmation or pass plain text for a prompt. A text answer accepts confirmations too. The override applies during one action in the target document. The next action uses the session default. Answers can be recorded, so never put credentials in them. Workflow compilation refuses recorded overrides that need a fresh decision.
 
 ## The actions
 
@@ -29,6 +33,12 @@ toggling labels).
 | Let time pass | `wait 500` |
 | Navigate | `goto https://example.com` · `goto download:1` · `back` · `forward` |
 | Call a page tool ([WebMCP](@/docs/webmcp.md)) | `tool searchFlights {"from": "TXL"}` |
+
+## Recover from input errors
+
+Pageon checks every key in a sequence before sending the first one. If `pageon press "Tab Enterr"` suggests `Enter`, retry with `pageon press "Tab Enter"`. Focus stayed where it was. Use `+` for the plus key and `ctrl++` for Control and plus together.
+
+To replace a textbox value use `type e4 Alice`. On ordinary text, `select` highlights an existing substring. On a dropdown it selects an option.
 
 ## Scrolling
 
@@ -83,8 +93,11 @@ still due, within 10 seconds of virtual time, the outcome is `unknown` instead o
 the wait that lets the page finish (`status: "unknown"`, `due_ms` in JSON):
 
 ```text
-unknown click e4 · nothing changed yet; the page set a timer due in 3000 ms (browser_wait 3000)
+unknown click e4 · nothing changed yet; the page set a timer due in 3000 ms
 ```
+
+Wait once and inspect the result before repeating the action. Use `pageon wait 3000`
+in the shell, `browser_wait {"ms": 3000}` over MCP or `tab.wait(3000)` in Python.
 
 Timers the page set before the action (carousels, polling) never make an action unknown, and
 an action that sent a request or changed the page is `ok`.
@@ -134,6 +147,8 @@ takes `--expect` (exit 8 when one fails), on session commands and `pageon fetch 
 takes `expect=[...]` and raises `ExpectationError`. Expectations given while acting are kept in
 the workflow a session saves, and every run checks them ([workflows](@/docs/workflows.md)).
 
+If a strict path check such as `url /orders` fails at `/orders/42`, the result suggests `url /orders*`. The check still fails. Use the prefix only if every matching path is acceptable.
+
 ## Errors
 
 When an action cannot be done, the error has a kind and guidance the model can follow:
@@ -143,6 +158,8 @@ When an action cannot be done, the error has a kind and guidance the model can f
 | `unknown_ref` | use a ref from the latest observation (observe first) |
 | `stale_ref` | the element is gone: observe again and use the new ref |
 | `not_actionable` | wait until it is enabled (complete the required fields) or pick another element |
+| `invalid_key` | correct the key or modifier and retry the full sequence |
+| `no_such_text` | select existing text or use `type` on an editable control |
 | `no_such_option` | use one of: Small, Medium, Large |
 | `navigation` | the page did not load: why, and what to try |
 | `secret` | bind the secret to this page's origin |

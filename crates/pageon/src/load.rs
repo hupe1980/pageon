@@ -23,6 +23,8 @@ pub struct LoadOptions {
     /// Allow requests to the private network (loopback, `localhost`, private and link-local
     /// addresses). Off by default: a page cannot reach the services next to the agent.
     pub allow_private_network: bool,
+    /// Allow direct access to selected loopback destinations.
+    pub loopback: pageon_env::Loopback,
     /// How `alert`/`confirm`/`prompt` are answered (they never block).
     pub dialogs: DialogPolicy,
     /// Respect robots.txt (RFC 9309, product token `pageon`) for the tab's top-level
@@ -71,6 +73,7 @@ impl Default for LoadOptions {
             scripts: true,
             settle_ms: 1000,
             allow_private_network: false,
+            loopback: Default::default(),
             dialogs: DialogPolicy::Dismiss,
             robots: true,
             allow_files: true,
@@ -78,6 +81,65 @@ impl Default for LoadOptions {
             init_scripts: Vec::new(),
         }
     }
+}
+
+/// Resolve an operator-supplied target before entering the cage. A host shorthand
+/// conveys no authority to connect to a private address.
+pub fn resolve_target(input: &str) -> String {
+    resolve_input(input, true).unwrap_or_else(|_| input.to_owned())
+}
+
+/// Interpret agent inputs in the server process. With files disabled, never
+/// probe the filesystem, expand a home directory or expose the server's cwd.
+pub(crate) fn resolve_input(input: &str, files: bool) -> Result<String, LoadError> {
+    if input.contains("://") || input.starts_with("about:") || input.starts_with("download:") {
+        return Ok(input.to_owned());
+    }
+    let path = std::path::Path::new(input);
+    if files
+        && let Some(relative) = input.strip_prefix("~/")
+        && let Some(home) = std::env::home_dir()
+    {
+        return Ok(home
+            .join(relative.trim_start_matches('/'))
+            .to_string_lossy()
+            .into_owned());
+    }
+    // Only ambiguous bare targets need a file check. An explicit path wins
+    // even if the file is absent, so typos cannot become network requests.
+    let authority = input.split(['/', '?', '#']).next().unwrap_or_default();
+    let host = authority.split(':').next().unwrap_or_default();
+    let doc = matches!(
+        host.to_ascii_lowercase().rsplit('.').next(),
+        Some("html" | "htm" | "xhtml" | "pdf" | "md" | "markdown" | "txt" | "json" | "xml" | "svg")
+    );
+    let bare = !doc
+        && !authority.contains('@')
+        && !authority.contains('\\')
+        && (host.eq_ignore_ascii_case("localhost")
+            || (host.contains('.') && !host.starts_with('.'))
+            || authority.starts_with('['));
+    if bare
+        && !(files && path.exists())
+        && let Ok(url) = Url::parse(&format!("https://{input}"))
+        && url.host().is_some()
+    {
+        let scheme = if crate::Loopback::Any.allows(&url) {
+            "http"
+        } else {
+            "https"
+        };
+        return Ok(format!("{scheme}://{input}"));
+    }
+    if !bare && Url::parse(input).is_ok() {
+        return Ok(input.to_owned());
+    }
+    if !files {
+        return Err(LoadError::LocalFilesOff(input.to_owned()));
+    }
+    std::path::absolute(path)
+        .map(|p| p.to_string_lossy().into_owned())
+        .map_err(|e| LoadError::Io(e.to_string()))
 }
 
 fn to_url(input: &str) -> Result<Url, LoadError> {
@@ -432,6 +494,9 @@ pub(crate) fn fetch(
                 content_type: essence,
                 bytes: response.body,
             }));
+        }
+        if url.scheme() == "file" {
+            return Err(LoadError::UnsupportedFile(url.to_string(), essence));
         }
         return Err(LoadError::UnsupportedContentType(essence));
     }

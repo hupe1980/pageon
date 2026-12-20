@@ -347,6 +347,11 @@ def main(argv: list[str] | None = None) -> int:
         c.add_argument("--tasks", default="smoke" if name == "smoke" else "all")
         c.add_argument("--formats", nargs="*", default=None)
         c.add_argument("--budget", type=int, default=4000)
+        c.add_argument(
+            "--spatial",
+            action="store_true",
+            help="add visible viewport centers and point/drag/plot actions to every format",
+        )
         c.add_argument("--max-hours", type=float, default=24.0)
         c.add_argument("--max-steps", type=int, default=10)
         c.add_argument("--seed", type=int, default=1)
@@ -367,6 +372,7 @@ def main(argv: list[str] | None = None) -> int:
     c.set_defaults(fn=cmd_scroll_oracle)
 
     c = sub.add_parser("paint-parity", help="pageon screenshots vs Chromium (SSIM) on the corpus pages")
+    c.add_argument("--out", type=Path, metavar="PATH", help="write Markdown to PATH (default: stdout)")
     c.set_defaults(fn=cmd_paint_parity)
 
     c = sub.add_parser("fidelity", help="compare baseline reproductions with their references")

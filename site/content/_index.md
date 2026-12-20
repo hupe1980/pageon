@@ -1,112 +1,109 @@
 +++
-title = "pageon: the browser engine built for AI agents"
-description = "Open-source browser engine in Rust for AI agents: compact views with stable refs, typed actions, sandboxed pages and replay. MCP, Python, CDP and BiDi."
+title = "pageon – Rust browser engine for AI agents"
+description = "Use pageon, a Rust browser engine for AI agents, to inspect pages, verify clicks and replay sessions offline through MCP, Python or the CLI."
 template = "index.html"
 
 [extra]
-lead = "Its own engine in Rust, no Chromium. pageon shows a model the page in a fraction of the tokens, acts on stable refs with typed outcomes, keeps the page in a sandbox, and lets agents replay, rewind and look ahead."
+lead = "pageon runs JavaScript in a sandbox and turns pages into compact lists of controls. Use MCP, Python or the CLI to act by reference and verify what changed."
 
 works_with = ["Claude Code", "Claude Desktop", "Cursor", "any MCP host", "Python", "Puppeteer", "Playwright", "WebDriver BiDi", "BrowserGym"]
 
-why_title = "Everything an agent needs from a browser, and nothing it does not"
-why_lead = "Agents drive Chromium through tools built for testing and debugging. pageon is a browser engine whose output is made for a model, and whose safety does not depend on the model behaving."
+why_title = "What can an agent do with pageon?"
+why_lead = "Find controls, verify actions and replay sessions with the same browser engine."
 
-numbers_lead = "Observation formats compared on MiniWoB++ with the same model, prompt, budget and actions; engine figures from the test suite. Every cell is reported, including the ones pageon loses."
+numbers_lead = "In the November 2026 study, pageon 0.0.1 completed 42.7% of MiniWoB++ episodes. Playwright MCP snapshots reached 39.5%. The difference was inconclusive. Token ratios are medians across 11 separate pages."
 
-safety_lead = "Prompt injection is a when, not an if. pageon enforces safety in the engine and the broker, outside the model's reach."
+safety_lead = "Restrict where an agent can browse, bind credentials to a site and require approval for writes."
 
 safety = [
-  "Pages run in a **sandboxed process**: no files, no network, no programs. JavaScript runs.",
-  "**Origin sets** decide where requests may go; writes can wait for a person or a guard program.",
-  "**Secrets** are typed as `secret://name`, never shown in views, screenshots or recordings, and refused at egress for any origin they are not bound to.",
-  "All page text is **quoted**; hidden text, input traps and third-party frames are **marked**.",
-  "By default pageon is **honest about itself**: `navigator.webdriver` is true, robots.txt is honoured, and it never solves CAPTCHAs.",
+  "The **sandbox** blocks direct network connections and file writes.",
+  "The **broker** checks requests against your origin policy.",
+  "Use **secret handles** for passwords and scope them to the intended origin.",
+  "Use the **viewer** to review proposed writes or take over a tab.",
 ]
 
 [[extra.features]]
-icon = "🔍"
-title = "Views made for models"
-text = "A compact outline of what an agent can read and act on, in a quarter of the tokens of Playwright MCP's snapshot on real pages. Refs like `e12` name the same element across steps and are never written into the page."
+icon = "M17 10a7 7 0 1 1-14 0 7 7 0 0 1 14 0Zm-2 5 6 6"
+title = "Compact page views"
+text = "Find controls by name or heading, read articles in Markdown, or request a screenshot with labeled controls."
 link = "@/docs/views.md"
 
 [[extra.features]]
-icon = "⚡"
-title = "Actions that tell the truth"
-text = "`click e12` checks actionability against real layout, settles on virtual time, and returns what happened: navigations, dialogs, downloads, requests, errors. Failures say what to do next."
+icon = "M14 2 4 14h7l-1 8 10-12h-7Z"
+title = "Action results"
+text = "A click checks visibility and reports navigation, dialogs and requests. Add an expectation to verify the result."
 link = "@/docs/actions.md"
 
 [[extra.features]]
-icon = "🛡️"
-title = "Sandboxed by default"
-text = "Every page runs in a caged content process. The broker owns the network, the origin policy, the secrets vault and an optional guard program in any language."
+icon = "M12 2 4 5v6q0 7 8 11 8-4 8-11V5Zm-4 10 3 3 5-6"
+title = "Sandboxed pages"
+text = "The broker checks requests outside the page process. Set allowed origins and pass credentials by handle."
 link = "@/docs/security.md"
 
 [[extra.features]]
-icon = "⏪"
-title = "Replay, rewind, look ahead"
-text = "Sessions record and replay byte for byte. Agents go back to any step without re-sending anything, and try actions on a fork of the page before committing."
+icon = "M3 5v6h6M3 11a9 9 0 1 1 2 7M12 7v5l4 2"
+title = "Replay and lookahead"
+text = "Replay recorded responses offline. Preview an action on a copy of the page. A preview can still make live reads."
 link = "@/docs/replay.md"
 
 [[extra.features]]
-icon = "🧩"
+icon = "M3 3h7v6H3zM14 15h7v6h-7zM6 9v6q0 3 3 3h5"
 title = "Workflows and WebMCP"
-text = "A solved task compiles into a workflow that reruns without a model and stops where a site drifted. Tools a page declares with WebMCP are listed first, with their provenance."
+text = "Run saved steps without a model or call a tool declared by the page."
 link = "@/docs/workflows.md"
 
 [[extra.features]]
-icon = "🌐"
-title = "Real web apps"
-text = "Modules and bundlers, web components, forms that validate as in Chrome, several tabs, file uploads, drag and drop, WebSockets and server-sent events; PDFs and Markdown read as pages."
+icon = "M22 12a10 10 0 1 1-20 0 10 10 0 1 1 20 0ZM2 12h20M12 2q-8 10 0 20 8-10 0-20Z"
+title = "Web applications"
+text = "Use forms, tabs, file uploads, drag and drop, WebSockets and server-sent events. Check the platform guide for limits."
 link = "@/docs/platform.md"
 
 [[extra.features]]
-icon = "🙋"
-title = "People in the loop"
-text = "A viewer shows each step in words and asks before writes leave: Allow Once, Allow for This Session, Don't Allow. An agent can hand the page to a person for a login or a CAPTCHA."
+icon = "M14 7a4 4 0 1 1-8 0 4 4 0 1 1 8 0ZM2 21q0-7 9-7m2 3 3 3 6-7"
+title = "Human approval"
+text = "Review a write before sending it, or take over a live tab for login and verification."
 link = "@/docs/viewer.md"
 
 [[extra.features]]
-icon = "🩺"
-title = "An audit for site owners"
-text = "`pageon audit URL` scores what agents meet on a page: unnamed controls, covered clicks, page tools, the view's token cost, refusals. Fixes worth the most come first; `--fail-under` keeps it in CI."
+icon = "M8 5H4v16h16V5h-4M8 3h8v4H8zm0 11 3 3 5-6"
+title = "Site audits"
+text = "Find unnamed controls and covered targets. Set a minimum audit score in CI with `--fail-under`."
 link = "@/docs/audit.md"
 
 [[extra.features]]
-icon = "🔌"
-title = "Every protocol"
-text = "MCP `2026-07-28` and earlier over stdio or Streamable HTTP, sessions from the shell for coding agents, CDP for Puppeteer and Playwright, WebDriver BiDi, Python and Rust: one engine behind all of them."
+icon = "M3 4h18v16H3zm4 5 3 3-3 3m6 0h4"
+title = "Browser interfaces"
+text = "Connect through MCP, CDP or WebDriver BiDi. Use the same engine from Rust, Python and the shell."
 link = "@/docs/mcp.md"
 
 [[extra.connect]]
 name = "MCP"
-text = "Add pageon to Claude Code, Claude Desktop, Cursor or any MCP host, over stdio or Streamable HTTP. `browser_*` tools to read, act, use tabs, look ahead and hand over to a person; every action answers with its outcome, what changed and its step number."
+text = "Register the installed CLI with Claude Code, then use browser_open to start a tab."
 link = "@/docs/mcp.md"
 code = '''
 ```sh
 claude mcp add pageon -- pageon mcp
-claude mcp add shop -- pageon mcp --origin https://shop.example --secret shop@https://shop.example
 ```
 '''
 
 [[extra.connect]]
 name = "Python"
-text = "`pageon.Browser` drives the engine as a child process. Typed outcomes, `ActionError` with guidance, screenshots, reset and lookahead."
+text = "From the repository root, open the offline checkout and select Express shipping."
 link = "@/docs/python.md"
 code = '''
 ```python
 from pageon import Browser
 
-with Browser(origins=["https://shop.example"], secrets=["shop@https://shop.example"]) as browser:
-    tab = browser.open("https://shop.example/login")
-    print(tab.observe())
-    out = tab.type("e4", "secret://shop", submit=True)
-    print(out.observation)
+with Browser(allow_files=True) as browser:
+    tab = browser.open("./bench/fixtures/pages/checkout.html")
+    print(tab.opened.observation)
+    print(tab.click("e7").observation)
 ```
 '''
 
 [[extra.connect]]
 name = "Puppeteer & Playwright"
-text = "`pageon cdp` is a DevTools endpoint that existing Puppeteer and Playwright code connects to unchanged, with the page still in the sandbox."
+text = "`pageon cdp` is a DevTools endpoint for Puppeteer and Playwright. Check the supported methods before migrating a test suite."
 link = "@/docs/cdp.md"
 code = '''
 ```js
@@ -129,28 +126,33 @@ const browser = await puppeteer.connect({ browserWSEndpoint: bidiUrl, protocol: 
 
 [[extra.connect]]
 name = "Rust"
-text = "Embed the engine: sessions, tabs, typed actions and outcomes, recordings, the sandbox and the policy as a library."
+text = "Run this example from the repository root with the trusted checkout fixture. Session runs in process."
 link = "@/docs/rust.md"
 code = '''
 ```rust
-let session = Session::new(Live::default());
-let mut tab = session.open("https://example.com", LoadOptions::default())?;
-println!("{}", tab.observe());
-println!("{}", tab.act("click e1".parse()?)?);
+use pageon::{Live, LoadOptions, Session};
+
+fn main() -> Result<(), Box<dyn std::error::Error>> {
+    let session = Session::new(Live::default());
+    let mut tab = session.open("./bench/fixtures/pages/checkout.html", LoadOptions::default())?;
+    println!("{}", tab.observe());
+    println!("{}", tab.act("click e7".parse()?)?);
+    Ok(())
+}
 ```
 '''
 
 [[extra.stats]]
 value = "0.27×"
-label = "the tokens of Playwright MCP on real pages"
+label = "the Playwright MCP snapshot size in tokens"
 
 [[extra.stats]]
 value = "+18.7"
-label = "points of task success over browser-use 1.0"
+label = "points vs browser-use 1.0 on MiniWoB++"
 
 [[extra.stats]]
 value = "2.2 ms"
-label = "a click in the sandbox, end to end"
+label = "sandboxed click in the local benchmark"
 
 [[extra.stats]]
 value = "1,787"
@@ -175,22 +177,22 @@ ci = "[+12.8, +24.8]"
 tokens = "1.02×"
 
 [[extra.faq]]
-q = "Is pageon a wrapper around Chrome?"
-a = "No. pageon has its own engine: html5ever parses, V8 runs JavaScript through bindings generated from the WebIDL standards, Stylo and Taffy style and lay out, and pageon owns the DOM, the event loop, networking, the accessibility tree and the agent views. No Chromium is involved."
+q = "What is pageon?"
+a = "pageon is an open-source browser engine written in Rust for AI agents. It runs JavaScript with V8 and supplies its own DOM, layout and accessibility views without Chromium."
 
 [[extra.faq]]
-q = "Which agents and frameworks can use it?"
-a = "Any MCP host (Claude Code, Claude Desktop, Cursor and others), Python, existing Puppeteer and Playwright code over CDP, WebDriver BiDi clients, BrowserGym and AgentLab, and Rust programs."
+q = "How do I connect an agent?"
+a = "Configure your MCP client to launch pageon mcp over stdio. In Python, use pageon.Browser. In a shell, start with pageon open URL."
 
 [[extra.faq]]
-q = "How does pageon keep a prompt-injected agent from doing damage?"
-a = "Pages run in a sandboxed process. The broker enforces origin sets, holds writes for an approver or a guard program, keeps secrets out of every view and refuses them at egress outside their origin, and quotes all page text so a page cannot forge the view."
+q = "Which platforms does pageon support?"
+a = "Linux on x86_64 and arm64, and macOS on Apple silicon."
 
 [[extra.faq]]
-q = "Does pageon solve CAPTCHAs or hide that it is automated?"
-a = "No. By default pageon says it is an agent, honours robots.txt and can sign every request with Web Bot Auth. When a site refuses it, the outcome says so; a person can take over through a live view."
+q = "What happens when a site requests a CAPTCHA?"
+a = "The agent can pause and ask a person to take over the live tab. pageon does not solve CAPTCHAs."
 
 [[extra.faq]]
-q = "What does it cost?"
-a = "Nothing. pageon is open source under MIT OR Apache-2.0, and the benchmark runs on a local model at no cost."
+q = "What does pageon cost?"
+a = "pageon is free to use under the MIT or Apache-2.0 license. You pay for any hosting or model services you choose."
 +++

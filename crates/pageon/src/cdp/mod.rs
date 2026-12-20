@@ -478,7 +478,7 @@ impl<'s, E: Env> Session<'s, E> {
                 "product": format!("pageon/{}", env!("CARGO_PKG_VERSION")),
                 "revision": "",
                 "userAgent": pageon_env::user_agent(),
-                "jsVersion": "",
+                "jsVersion": pageon_js::v8_version(),
             })),
             "Browser.close" => {
                 self.closed = true;

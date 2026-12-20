@@ -7,7 +7,7 @@
         print(tab.observe())
         print(tab.click("e1"))          # the outcome line; .observation has the page after it
 
-The browser is the ``pageon`` binary (``PAGEON_BIN``, else ``pageon`` on ``PATH``), run as a
+The browser is the ``pageon`` binary (explicit path, ``PAGEON_BIN``, environment scripts, then ``PATH``), run as a
 child process: the page's code runs in its sandbox, exactly as it does for MCP hosts.
 """
 
@@ -19,21 +19,33 @@ import os
 import shutil
 import subprocess
 import sys
+import sysconfig
 import threading
+import warnings
 from collections import deque
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
 
 from ._native import PageonError
 
-__all__ = ["ActionError", "Browser", "Lookahead", "Outcome", "Screenshot", "Tab", "Toolset"]
+__all__ = [
+    "ActionError",
+    "Browser",
+    "Lookahead",
+    "Outcome",
+    "Screenshot",
+    "Tab",
+    "Toolset",
+]
 
 _PROTOCOL = "2025-11-25"
 
 
-def _file_flags(files: Mapping[str, tuple[str | os.PathLike[str], Iterable[str]]] | None) -> list[str]:
+def _file_flags(
+    files: Mapping[str, tuple[str | os.PathLike[str], Iterable[str]]] | None,
+) -> list[str]:
     """``--file NAME@ORIGIN[,ORIGIN]=PATH`` for each staged file: the agent uploads by name."""
     out: list[str] = []
     for name, (path, origins) in (files or {}).items():
@@ -77,8 +89,9 @@ class Outcome:
     """The step this action made (``tab.reset(step)`` goes back to it)."""
     refusal: dict[str, Any] | None = None
     """The site refused the agent on the page: ``{"kind": "blocked" | "challenge" |
-    "rate_limited", "vendor", "status", "retry_after", "detail"}``. pageon never solves a
-    challenge; hand the page to a person (``tab.takeover()``) or ask your user."""
+    "rate_limited" | "signature_required", ...}``. When ``retry_capped`` is true, stop.
+    The site requested a longer delay than ``retry_after``. For a challenge ask the
+    operator before using ``tab.takeover("Review challenge")``."""
 
     def __str__(self) -> str:
         return self.line
@@ -134,7 +147,10 @@ class Screenshot:
 
 
 def _binary(binary: str | os.PathLike[str] | None) -> str:
-    found = binary or os.environ.get("PAGEON_BIN") or shutil.which("pageon")
+    found = binary if binary is not None else os.environ.get("PAGEON_BIN")
+    if found is None:
+        installed = Path(sysconfig.get_path("scripts")) / "pageon"
+        found = installed if installed.is_file() else shutil.which("pageon")
     if found and not os.path.isfile(found):
         raise PageonError(f"the pageon binary was not found at {os.fspath(found)}")
     if not found:
@@ -143,7 +159,10 @@ def _binary(binary: str | os.PathLike[str] | None) -> str:
             "build it (https://hupe1980.github.io/pageon/docs/quick-start/), "
             "or set PAGEON_BIN to its path"
         )
-    return os.fspath(found)
+    # A bare relative filename must not trigger a second PATH search in Popen.
+    if not os.access(found, os.X_OK):
+        raise PageonError(f"the pageon binary is not executable at {os.fspath(found)}")
+    return os.path.abspath(found)
 
 
 class Browser:
@@ -153,7 +172,8 @@ class Browser:
         self,
         *,
         sandbox: bool = True,
-        private_network: bool = False,
+        dialogs: str = "dismiss",
+        private_network: bool | Literal["loopback"] = False,
         allow_files: bool = False,
         origins: Iterable[str] = (),
         read_origins: Iterable[str] = (),
@@ -178,7 +198,18 @@ class Browser:
         approve: bool = False,
         binary: str | os.PathLike[str] | None = None,
     ) -> None:
-        args = [_binary(binary), "mcp", "--budget", str(budget), "--profile", profile, "--robots", robots]
+        args = [
+            _binary(binary),
+            "mcp",
+            "--budget",
+            str(budget),
+            "--profile",
+            profile,
+            "--robots",
+            robots,
+        ]
+        if dialogs != "dismiss":
+            args += ["--dialogs", dialogs]
         if not sandbox:
             args.append("--no-sandbox")
         if allow_javascript_exec:
@@ -200,12 +231,20 @@ class Browser:
             args += ["--signature-tag", signature_tag]
         if cross_site_writes != "allow":
             args += ["--cross-site-writes", cross_site_writes]
-        if private_network:
+        if private_network is True:
             args += ["--private-network", "allow"]
+        elif isinstance(private_network, str) and private_network == "loopback":
+            args += ["--private-network", "loopback"]
+        elif private_network is not False:
+            raise ValueError('private_network must be False, True or "loopback"')
         if allow_files:
             args.append("--allow-files")
         args += _file_flags(files)
-        for flag, values in (("--origin", origins), ("--read-origin", read_origins), ("--secret", secrets)):
+        for flag, values in (
+            ("--origin", origins),
+            ("--read-origin", read_origins),
+            ("--secret", secrets),
+        ):
             for v in values:
                 args += [flag, v]
         files = (
@@ -236,22 +275,38 @@ class Browser:
         # The open tabs by handle (t1, t2, …) and the one pageon acts on.
         self._tabs: dict[str, Tab] = {}
         self._current: str | None = None
-        self._request(
+        try:
+            self._initialize()
+        except BaseException:
+            self.close()
+            raise
+
+    def _initialize(self) -> None:
+        version = _version()
+        reply = self._request(
             "initialize",
             {
                 "protocolVersion": _PROTOCOL,
                 # The takeover's live-view URL comes as a URL-mode elicitation: for the
                 # person (``on_url``), never in a tool result.
                 "capabilities": {"elicitation": {"url": {}}},
-                "clientInfo": {"name": "pageon-python", "version": _version()},
+                "clientInfo": {"name": "pageon-python", "version": version},
             },
         )
+        remote = reply.get("serverInfo", {}).get("version")
+        if isinstance(remote, str) and remote != version:
+            warnings.warn(
+                f"pageon Python {version} is using browser {remote!r}. Install matching versions.",
+                RuntimeWarning,
+                stacklevel=3,
+            )
         self._notify("notifications/initialized")
 
     def open(self, url: str) -> Tab:
         """Load ``url`` in the current tab (the first one when none is open) and return it."""
         result = self._call("browser_open", {"url": url})
         tab = self._tabs[result["structuredContent"]["tab"]]
+        tab._observed = False
         tab.opened = _outcome(result)
         return tab
 
@@ -269,14 +324,16 @@ class Browser:
 
     def close(self) -> None:
         """End the session; ``save_state`` is written now."""
-        if self._proc.poll() is None:
-            assert self._proc.stdin is not None
-            self._proc.stdin.close()
-            try:
-                self._proc.wait(timeout=30)
-            except subprocess.TimeoutExpired:
-                self._proc.kill()
-                self._proc.wait()
+        proc = self._proc
+        assert proc.stdin and proc.stdout and proc.stderr
+        proc.stdin.close()
+        try:
+            proc.wait(timeout=30)
+        except subprocess.TimeoutExpired:
+            proc.kill()
+            proc.wait()
+        proc.stdout.close()
+        self._stderr_done.join(timeout=5)
 
     def __enter__(self) -> Browser:
         return self
@@ -293,12 +350,13 @@ class Browser:
 
     def _drain_stderr(self) -> None:
         assert self._proc.stderr is not None
-        for line in self._proc.stderr:
-            if line.startswith("viewer: "):
-                self._viewer_url = line[len("viewer: ") :].strip()
-                self._viewer_ready.set()
-            self._stderr.append(line)
-            sys.stderr.write(line)
+        with self._proc.stderr as stream:
+            for line in stream:
+                if line.startswith("viewer: "):
+                    self._viewer_url = line[len("viewer: ") :].strip()
+                    self._viewer_ready.set()
+                self._stderr.append(line)
+                sys.stderr.write(line)
         self._viewer_ready.set()
 
     @property
@@ -337,7 +395,10 @@ class Browser:
         self._send({"jsonrpc": "2.0", "method": method})
 
     def _request(
-        self, method: str, params: dict[str, Any], on_progress: Callable[[dict[str, Any]], None] | None = None
+        self,
+        method: str,
+        params: dict[str, Any],
+        on_progress: Callable[[dict[str, Any]], None] | None = None,
     ) -> Any:
         self._next += 1
         self._send({"jsonrpc": "2.0", "id": self._next, "method": method, "params": params})
@@ -379,7 +440,11 @@ class Browser:
     ) -> dict[str, Any]:
         if tab is not None and tab.id != self._current:
             if tab.id not in self._tabs:
-                raise ActionError("unknown_tab", f"tab {tab.id} is closed", "open one with browser.new_tab(url)")
+                raise ActionError(
+                    "unknown_tab",
+                    f"tab {tab.id} is closed",
+                    "open one with browser.new_tab(url)",
+                )
             self._call("browser_tabs", {"action": "select", "tab": tab.id})
         params: dict[str, Any] = {"name": tool, "arguments": args}
         if on_progress:
@@ -392,7 +457,11 @@ class Browser:
             if any(not c.get("ok") for c in checks):
                 raise ExpectationError(_text(result), checks)
             e = sc.get("error", {})
-            raise ActionError(e.get("kind", "engine"), e.get("message", _text(result)), e.get("guidance", ""))
+            raise ActionError(
+                e.get("kind", "engine"),
+                e.get("message", _text(result)),
+                e.get("guidance", ""),
+            )
         return result
 
     def _track(self, result: dict[str, Any]) -> None:
@@ -447,7 +516,12 @@ def _stopped(calls: list[dict[str, Any]], toolset: str, first: str | None) -> li
             "type": "tool_result",
             "tool_use_id": c["id"],
             "toolset_name": toolset,
-            "content": [{"type": "text", "text": first if first is not None and i == 0 else skipped}],
+            "content": [
+                {
+                    "type": "text",
+                    "text": first if first is not None and i == 0 else skipped,
+                }
+            ],
             "is_error": True,
         }
         for i, c in enumerate(calls)
@@ -506,7 +580,13 @@ class Toolset:
         if not calls:
             return []
         r = self._browser._request(
-            "pageon/toolset/run", {"toolset": self.name, "calls": calls, "confirmed": confirmed, **self._flags}
+            "pageon/toolset/run",
+            {
+                "toolset": self.name,
+                "calls": calls,
+                "confirmed": confirmed,
+                **self._flags,
+            },
         )
         results: list[dict[str, Any]] = r["results"]
         # Keep the browser's tabs in step with what the toolset opened or closed.
@@ -526,6 +606,7 @@ class Tab:
 
     def __init__(self, browser: Browser, id: str) -> None:
         self._b = browser
+        self._observed = False
         self.id = id
         """The tab's handle (``t1``, ``t2``, …), never reused in a session."""
 
@@ -538,30 +619,45 @@ class Tab:
             self._b._call("browser_tabs", {"action": "close", "tab": self.id})
 
     def _call(
-        self, tool: str, args: dict[str, Any], on_progress: Callable[[dict[str, Any]], None] | None = None
+        self,
+        tool: str,
+        args: dict[str, Any],
+        on_progress: Callable[[dict[str, Any]], None] | None = None,
     ) -> dict[str, Any]:
         return self._b._call(tool, args, on_progress, tab=self)
 
     def observe(self, full: bool = False, detail: str | None = None) -> str:
-        """What changed since the last observation (``full=True``: the whole page).
+        """The full page on the first call, then changes since the last observation (``full=True``: the whole page).
 
         ``detail="compact"`` leaves text runs out of this and later views; ``"full"`` brings
         them back."""
-        args: dict[str, Any] = {"full": full}
+        args: dict[str, Any] = {"full": full or not self._observed}
         if detail is not None:
             args["detail"] = detail
-        return _text(self._call("browser_observe", args))
+        result = _text(self._call("browser_observe", args))
+        self._observed = True
+        return result
 
-    def find(self, query: str, limit: int = 20) -> str:
-        """Elements matching the query's words anywhere on the page, equal ones told apart."""
-        return _text(self._call("browser_find", {"query": query, "limit": limit}))
+    def find(self, query: str, limit: int = 20, *, under: str | None = None) -> str:
+        """Find controls, optionally under one unique, case-sensitive heading."""
+        args: dict[str, object] = {"query": query, "limit": limit}
+        if under is not None:
+            args["under"] = under
+        return _text(self._call("browser_find", args))
 
-    def click(self, ref: str, expect: Sequence[str] = ()) -> Outcome:
-        return self._act("browser_click", {"ref": ref}, expect)
+    def click(self, ref: str, expect: Sequence[str] = (), dialog: str | None = None) -> Outcome:
+        return self._act("browser_click", {"ref": ref}, expect, dialog)
 
-    def type(self, ref: str, text: str, submit: bool = False, expect: Sequence[str] = ()) -> Outcome:
+    def type(
+        self,
+        ref: str,
+        text: str,
+        submit: bool = False,
+        expect: Sequence[str] = (),
+        dialog: str | None = None,
+    ) -> Outcome:
         """Replace the field's value; ``secret://name`` types a secret the agent never sees."""
-        return self._act("browser_type", {"ref": ref, "text": text, "submit": submit}, expect)
+        return self._act("browser_type", {"ref": ref, "text": text, "submit": submit}, expect, dialog)
 
     def upload(self, ref: str, *names: str, expect: Sequence[str] = ()) -> Outcome:
         """Put files the operator staged (``files={"cv": ("./cv.pdf", ["https://jobs.example"])}``)
@@ -569,18 +665,30 @@ class Tab:
         back to its own site. Never a path."""
         return self._act("browser_upload", {"ref": ref, "files": list(names)}, expect)
 
-    def press(self, key: str, expect: Sequence[str] = ()) -> Outcome:
-        return self._act("browser_press", {"key": key}, expect)
+    def press(self, key: str, expect: Sequence[str] = (), dialog: str | None = None) -> Outcome:
+        return self._act("browser_press", {"key": key}, expect, dialog)
 
-    def select(self, ref: str, *values: str, expect: Sequence[str] = ()) -> Outcome:
+    def select(
+        self,
+        ref: str,
+        *values: str,
+        expect: Sequence[str] = (),
+        dialog: str | None = None,
+    ) -> Outcome:
         """Choose options of a ``<select>``; on any other element, select that text in it."""
-        return self._act("browser_select", {"ref": ref, "values": list(values)}, expect)
+        return self._act("browser_select", {"ref": ref, "values": list(values)}, expect, dialog)
 
-    def paste(self, text: str, ref: str | None = None, expect: Sequence[str] = ()) -> Outcome:
+    def paste(
+        self,
+        text: str,
+        ref: str | None = None,
+        expect: Sequence[str] = (),
+        dialog: str | None = None,
+    ) -> Outcome:
         """Paste ``text`` into ``ref`` (at the end of its content) or the focused element; the
         page gets a ``paste`` event, as from Ctrl+V."""
         args = {"text": text} if ref is None else {"ref": ref, "text": text}
-        return self._act("browser_paste", args, expect)
+        return self._act("browser_paste", args, expect, dialog)
 
     def hover(self, ref: str, expect: Sequence[str] = ()) -> Outcome:
         return self._act("browser_hover", {"ref": ref}, expect)
@@ -624,16 +732,29 @@ class Tab:
         args: dict[str, Any] = {} if step is None else {"step": step}
         return _text(self._call("browser_reset", args))
 
-    def call_tool(self, name: str, origin: str | None = None, **arguments: Any) -> Any:
+    def call_tool(
+        self,
+        name: str,
+        origin: str | None = None,
+        *,
+        dialog_answer: str | None = None,
+        **arguments: Any,
+    ) -> Any:
         """Calls a tool the page declares (WebMCP), listed as ``tool "NAME"`` lines at
         the top of observations; returns its result (parsed JSON, page data)."""
         args: dict[str, Any] = {"name": name, "arguments": arguments}
         if origin is not None:
             args["origin"] = origin
+        if dialog_answer is not None:
+            args["dialog"] = dialog_answer
         r = self._call("browser_call_tool", args)
         if r.get("isError"):
             e = r.get("structuredContent", {}).get("error", {})
-            raise ActionError(e.get("kind", "engine"), e.get("message", _text(r)), e.get("guidance", ""))
+            raise ActionError(
+                e.get("kind", "engine"),
+                e.get("message", _text(r)),
+                e.get("guidance", ""),
+            )
         result = r.get("structuredContent", {}).get("outcome", {}).get("tool_result")
         if result is None:
             return None
@@ -654,7 +775,11 @@ class Tab:
         r = self._call("browser_workflow_run", {"workflow": workflow, "params": params})
         if r.get("isError"):
             e = r.get("structuredContent", {}).get("error", {})
-            raise ActionError(e.get("kind", "engine"), e.get("message", _text(r)), e.get("guidance", ""))
+            raise ActionError(
+                e.get("kind", "engine"),
+                e.get("message", _text(r)),
+                e.get("guidance", ""),
+            )
         return r.get("structuredContent", {})
 
     def lookahead(self, actions: Iterable[str]) -> Lookahead:
@@ -672,19 +797,33 @@ class Tab:
             d.get("ms", 0),
         )
 
-    def view(self, kind: str = "markdown") -> str:
-        """The page as ``markdown``, ``text``, ``requests`` or ``errors``."""
-        return _text(self._call("browser_view", {"kind": kind}))
+    def view(self, kind: str = "markdown", *, links: bool = False) -> str:
+        """Read markdown, text, requests, errors or console. Use links=True for Markdown URLs."""
+        if not isinstance(links, bool) or (links and kind != "markdown"):
+            raise ValueError("links must be a boolean for markdown")
+        args: dict[str, Any] = {"kind": kind}
+        if links:
+            args["links"] = True
+        return _text(self._call("browser_view", args))
 
     def screenshot(
-        self, marks: bool = False, full_page: bool = False, format: str = "png", mask: bool = False
+        self,
+        marks: bool = False,
+        full_page: bool = False,
+        format: str = "png",
+        mask: bool = False,
     ) -> Screenshot:
         """The page as an image; ``marks=True`` labels every visible element with its ref;
         ``mask=True`` paints over third-party frames and text a person cannot read."""
         args = {"marks": marks, "full_page": full_page, "format": format, "mask": mask}
         return _screenshot(self._call("browser_screenshot", args))
 
-    def takeover(self, reason: str, timeout_s: int = 600, on_url: Callable[[str], None] | None = None) -> Outcome:
+    def takeover(
+        self,
+        reason: str,
+        timeout_s: int = 600,
+        on_url: Callable[[str], None] | None = None,
+    ) -> Outcome:
         """Hands the page to a person (CAPTCHA, login, second factor) and waits until they
         press Done. ``on_url`` gets the live view's URL (default: printed); the returned
         outcome's ``observation`` is the page afterwards. Raises ``ActionError`` (``timeout``)
@@ -702,7 +841,15 @@ class Tab:
         """One element's pixels, with ``provenance`` (where they come from)."""
         return _screenshot(self._call("browser_screenshot", {"ref": ref, "format": format}))
 
-    def _act(self, tool: str, args: dict[str, Any], expect: Sequence[str] = ()) -> Outcome:
+    def _act(
+        self,
+        tool: str,
+        args: dict[str, Any],
+        expect: Sequence[str] = (),
+        dialog: str | None = None,
+    ) -> Outcome:
+        if dialog is not None:
+            args["dialog"] = dialog
         if expect:
             args = {**args, "expect": list(expect)}
         return _outcome(self._call(tool, args))

@@ -14,6 +14,12 @@ let observation = episode.observe(&capture);   // full first, then diffs
 let target = episode.resolve("e5", &capture)?; // the element to act on
 ```
 
+## Token counts and search
+
+The build generates the o200k rank table from the pinned tokenizer. Counting reads that table directly, so the first view pays no vocabulary construction cost. To measure the first 10 KB count in a fresh process, run `cargo test --release -p pageon-agent --test perf first_count -- --ignored --nocapture`. Run `cargo test --release -p pageon-agent matches_reference` to check the count against the reference.
+
+Search ranks complete matches first and reports separate counts for complete and partial matches. A control can match its role, name, displayed value, states, preceding text or control name and nearest heading. Numeric queries match whole numbers and ignore engine references. Use `episode.find_under(&capture, "Edit", 20, "Shipping")` for one unique top-document heading. Missing or duplicate headings return a `SectionError`.
+
 ## The `ax` view
 
 ```text
@@ -36,8 +42,11 @@ button e3 "Create account"
   - text that is present but invisible (`hidden-text`);
   - invisible editable fields with no visible label (`flagged hidden-field`, excluded from acting);
   - elements covered by another one (`covered-by:e9`).
-- **Budgets** name their tokenizer (`budget:4000/o200k`). Within the budget, the view keeps the
-  viewport first, then the head and tail of long runs, and summarizes what it left out.
+- **AX format 2** keeps modal and viewport content first, then main headings and controls.
+  Offscreen navigation, complementary regions and footers outside main rank lower.
+  In `## navigation "Help" … 8 more: link×8`, the suffix follows the quoted name.
+  The final omission count includes those eight links. `@page v1` is the observation counter.
+- **Budgets** name their tokenizer (`budget:4000/o200k`). Ties favor the head and tail of a run.
 - **Follow-ups** are full observations or diffs (`Mode::Diff`). Applying a diff reproduces the
   next full observation exactly.
 
@@ -52,6 +61,13 @@ A capture is the page state at one step, taken over the Chrome DevTools Protocol
 Chromium: `pageon::Document::capture` (or `Document::ax` for the view directly).
 
 ## Tests
+
+With the optional [real-page captures](tests/corpus/SOURCES.md) installed, check which headings survive a cut and how much space navigation takes.
+
+```sh
+cargo test --release -p pageon-agent --test regions -- --ignored --nocapture
+cargo test --release -p pageon-agent --lib mdn_content -- --ignored --nocapture
+```
 
 `cargo test` runs:
 - golden snapshots over a corpus of constructed and real pages (`tests/corpus/`);

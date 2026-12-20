@@ -6,7 +6,7 @@ ones. Report a suspected vulnerability privately as described in [SECURITY.md](h
 
 ## Release status
 
-This describes pageon 0.3.0. The model was built with
+This describes the development tree based on 0.6.0. The model was built with
 [ThreatSpec](https://github.com/hupe1980/spec-kit-threatspec) (STRIDE, the OWASP Top 10 for LLM
 and for Agentic Applications 2026, MITRE ATLAS, MAESTRO) over every feature. Every status below
 is checked against the code and its tests; classes marked *reproduced* were also confirmed by
@@ -18,7 +18,20 @@ namespaces on Linux). A broker process keeps the network, the egress policy, the
 the guard client and the recorder, and performs every request on the page's behalf. All page
 text in the agent's views is quoted.
 
-It does **not**, in this release:
+Runtime policy v1 uses procage 0.10 with `Base::None` and `Network::None`.
+Linux grants read access to the binary and selected glibc runtime files, with `Exec::Never`.
+macOS grants execution only to the canonical binary, which can re-execute itself. It allows
+dyld to read and map `/System/Library` and `/usr/lib`, read the root directory and query
+sysctls. No developer tool directory is granted. The content process can fork for lookahead.
+The receipt identifies the runtime policy, backend, binary and relaxations. Re-run
+`the_cage_holds` on both hosts when the policy or its dependencies change.
+
+Typed and pasted nonempty password literals are refused at entry. Named fills require
+a broker grant for the requested handle and a matching frame origin. The guard protects
+these actions only. It cannot remove a literal already present in an upstream model prompt,
+shell history or a caller's own logs. A trusted origin receiving the value can read it.
+
+It does **not**, in this build:
 
 - authenticate clients of the CDP, BiDi and MCP HTTP endpoints beyond loopback, `Host` and
   `Origin` checks and the per-run secret in the printed URL (P-11);
@@ -102,7 +115,7 @@ Ids are stable and never reused. The fields are:
 |---|---|---|---|---|---|---|
 | P-01 | Local files through `file:` | A web page loads `file:` URLs through iframes, scripts, stylesheets or `fetch`, and a hijacked agent opens them with `browser_open`. The broker reads them; the policy exempts `file:`, even with origin sets. File contents appear in the agent's view, scripts run, and load/error events reveal which files exist. *Reproduced, then fixed:* only `file:` documents load `file:` URLs, and agents need `--allow-files`. | critical | mitigate | mitigated | crates/pageon/tests/hardening.rs::web_pages_cannot_read_local_files, ::a_redirect_cannot_lead_onto_the_disk, ::local_pages_keep_their_own_files, ::agents_need_allow_files_for_local_pages, ::cdp_navigation_to_local_files_is_refused |
 | P-02 | Private network (SSRF) | Requests to loopback, private ranges, link-local and metadata endpoints, in any address encoding, through redirects and through DNS answers. | critical | mitigate | partial | crates/pageon/tests/network.rs::us3_private_destinations_are_blocked_by_default, ::us3_blocked_loads_say_what_to_do; crates/pageon-env/tests/live.rs::private_addresses_are_refused_before_connecting; crates/pageon-env/src/addr.rs::tests::transition_and_documentation_addresses; crates/pageon/tests/hardening3.rs::transition_addresses_are_private |
-| P-03 | Engine exploit escapes the cage | Code that compromised the content process reads files, writes, connects or executes programs. | high | mitigate | mitigated | crates/pageon/tests/sandbox.rs::the_cage_holds |
+| P-03 | Engine exploit escapes the cage | Code that compromised the content process reads files, writes, connects or executes programs. | high | mitigate | mitigated | crates/pageon/tests/sandbox.rs (the_cage_holds, dropping_a_session_ends_its_run, a_killed_content_process_is_reported) |
 | P-04 | Compromised content process lies to the broker | The broker trusts fields the content process sends: `allow_private`, labels and cause, the origin a secret is typed into, recorded steps. The cookie jar also lives in the content process. The broker decides `allow_private` from the command it serves, releases a secret once for the handle its own type action types, records steps it describes itself, drops `secret:` labels, and keeps `HttpOnly` cookies out of the content process. | high | mitigate | mitigated | crates/pageon/src/sandbox.rs::tests::allow_private_comes_from_the_served_command, ::secrets_only_for_the_typed_handle_once, ::steps_come_from_the_served_command, ::http_only_cookies_stay_in_the_broker; crates/pageon/tests/broker.rs::http_only_sessions_work_caged_with_the_cookie_in_the_broker, ::a_caged_session_with_http_only_cookies_replays |
 | P-05 | Unapproved egress | Requests outside the origin sets, writes without approval, and first contacts the operator never saw. | critical | mitigate | partial | crates/pageon/tests/policy.rs::policy_matrix_in_process_and_caged; crates/pageon/tests/guard.rs::the_guard_sees_metadata_and_decides; crates/pageon/tests/hardening.rs::an_origin_without_a_scheme_is_a_usage_error |
 | P-06 | Secret exfiltration at egress | A page sends a vault secret to an origin it is not bound to. | high | mitigate | partial | crates/pageon/tests/guard.rs::a_secret_never_leaves_for_another_origin; crates/pageon/src/secrets.rs::secrets_are_found_in_every_encoding |

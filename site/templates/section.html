@@ -1,18 +1,42 @@
 {% extends "base.html" %}
 {% block body_class %}doc{% endblock %}
+{% block jsonld %}
+<script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@type": "CollectionPage",
+  "@id": "{{ section.permalink }}",
+  "about": { "@id": "{{ config.base_url }}/#software" },
+  "inLanguage": "en",
+  "name": {{ section.title | json_encode() | safe }},
+  "description": {{ section.description | json_encode() | safe }},
+  "url": "{{ section.permalink }}",
+  "isPartOf": { "@id": "{{ config.base_url }}/#website" }
+}
+</script>
+{% endblock %}
 {% block content %}
-<div class="docs">
+<div class="docs docs--index">
   <button class="docs__menu" type="button" aria-expanded="false" aria-controls="sidebar" data-menu>Menu</button>
   <aside class="sidebar" id="sidebar" aria-label="Documentation">{% set docs = section %}{% set current = "" %}{% include "sidebar.html" %}</aside>
   <article class="prose">
-    <h1>{{ section.title }}</h1>
-    {% if section.description %}<p class="prose__lead">{{ section.description }}</p>{% endif %}
+    <header class="docs-intro" id="start">
+      <h1>{{ section.title }}</h1>
+      <p>{{ section.description }}</p>
+      <div class="cta">
+        <a class="btn btn--primary" href="{{ get_url(path='@/docs/quick-start.md') }}">Quick start <span aria-hidden="true">→</span></a>
+        <a class="btn btn--ghost" href="{{ get_url(path='@/docs/python.md') }}#install">Install for Python</a>
+      </div>
+    </header>
     {{ section.content | safe }}
+    {% for group in config.extra.doc_groups %}{% if group != "Start" %}
+    <h2 id="{{ group | slugify }}">{{ group }}</h2>
     <div class="grid grid--2 doc-index">
-      {% for p in section.pages %}
+      {% for p in section.pages %}{% if p.extra.group == group %}
       <a class="card card--link" href="{{ p.permalink }}"><h3>{{ p.title }}</h3><p>{{ p.description }}</p></a>
-      {% endfor %}
+      {% endif %}{% endfor %}
     </div>
+    {% endif %}{% endfor %}
   </article>
 </div>
 {% endblock %}

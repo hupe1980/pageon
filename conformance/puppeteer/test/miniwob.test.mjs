@@ -26,7 +26,7 @@ test('click-button', { skip }, () => task('click-button', async (page, q) => {
   const [label] = quoted(q);
   // The button whose own text is the label (a text selector would also match the query).
   for (const b of await page.$$('#area button')) {
-    if ((await b.evaluate((x) => x.textContent.trim())) === label) await b.click();
+    if ((await b.evaluate((x) => x.textContent.trim())) === label) return b.click(); // Labels can repeat. One click ends the episode.
   }
 }));
 

@@ -32,7 +32,13 @@ pytestmark = pytest.mark.skipif(BIN is None, reason="build the binary: cargo bui
 
 
 def _html(url: str, body: str, method: str = "GET") -> dict:
-    return {"method": method, "url": url, "status": 200, "headers": [["content-type", "text/html"]], "body": body}
+    return {
+        "method": method,
+        "url": url,
+        "status": 200,
+        "headers": [["content-type", "text/html"]],
+        "body": body,
+    }
 
 
 @pytest.fixture
@@ -51,7 +57,11 @@ def shop(tmp_path: Path) -> Path:
                 "<form method=post action=/session><input name=user aria-label=User>"
                 "<input name=pw type=password aria-label=Password><button>Sign in</button></form>",
             ),
-            _html("https://shop.test/session", "<h1>Welcome</h1><p>hello ada</p>", method="POST"),
+            _html(
+                "https://shop.test/session",
+                "<h1>Welcome</h1><p>hello ada</p>",
+                method="POST",
+            ),
         ],
         "clock": [1_800_000_000_000 + i * 1000 for i in range(256)],
         "random": list(range(1, 65)),
@@ -83,6 +93,12 @@ def test_browse_and_log_in(shop: Path, sandbox: bool, monkeypatch: pytest.Monkey
         assert err.value.kind == "not_actionable"
         assert err.value.guidance
         assert isinstance(err.value, pageon.PageonError)
+
+        with pytest.raises(ActionError) as err:
+            tab.press("Enterr")
+        assert err.value.kind == "invalid_key"
+        assert "did you mean Enter" in str(err.value)
+        assert "No keys were sent" in err.value.guidance
 
         out = tab.select(ref(page, "combobox", "Size"), "M")
         assert isinstance(out, Outcome)
@@ -116,7 +132,28 @@ def test_errors_are_clear(shop: Path, tmp_path: Path, monkeypatch: pytest.Monkey
         with pytest.raises(ActionError) as err:
             browser.open("https://elsewhere.test/")
         assert err.value.kind == "navigation"
-        assert "--record" in str(err.value)
+        assert "recording" in err.value.guidance and "elsewhere.test" not in err.value.guidance
+
+
+@pytest.mark.parametrize("sandbox", [True, False])
+def test_failed_open_keeps_draft_and_history(shop: Path, sandbox: bool) -> None:
+    log = json.loads(shop.read_text())
+    log["exchanges"].append(_html("https://shop.test/", "<h1>Returned</h1>"))
+    shop.write_text(json.dumps(log))
+    with Browser(replay=shop, sandbox=sandbox, origins=["https://shop.test"], binary=BIN) as browser:
+        tab = browser.open("https://shop.test/")
+        tab.click(ref(tab.observe(), "link", "Sign in"))
+        field = ref(tab.observe(full=True), "textbox", "User")
+        tab.type(field, "unfinished")
+        for load in (browser.open, browser.new_tab):
+            with pytest.raises(ActionError, match="The page is unchanged") as exc:
+                load("https://elsewhere.test/")
+            assert exc.value.kind == "navigation"
+            assert browser.tabs == [tab]
+            current = tab.observe(full=True)
+            assert "unfinished" in current and ref(current, "textbox", "User") == field
+        tab.type(field, "continued")
+        assert "Returned" in tab.back().observation
 
 
 def test_state_is_saved_on_close(shop: Path, tmp_path: Path) -> None:
@@ -216,7 +253,11 @@ def test_refusals_are_typed(tmp_path: Path) -> None:
         assert tab.opened.refusal is None
         out = tab.click(ref(tab.observe(full=True), "link", "Deals"))
         assert out.refusal is not None
-        assert (out.refusal["kind"], out.refusal["vendor"], out.refusal["status"]) == ("challenge", "cloudflare", 403)
+        assert (out.refusal["kind"], out.refusal["vendor"], out.refusal["status"]) == (
+            "challenge",
+            "cloudflare",
+            403,
+        )
         assert out.observation.startswith("refused: challenge by cloudflare")
 
 
@@ -253,7 +294,10 @@ def test_guard_and_mask(shop: Path) -> None:
 
 
 def test_workflows_save_run_and_drift(tmp_path: Path) -> None:
-    login = _html("https://shop.test/login", "<label>User <input name=user></label><a href=/next>Next</a>")
+    login = _html(
+        "https://shop.test/login",
+        "<label>User <input name=user></label><a href=/next>Next</a>",
+    )
     nxt = _html("https://shop.test/next", "<h1>Next</h1>")
     log = {
         "version": 1,
@@ -297,7 +341,10 @@ def test_call_tool(tmp_path: Path) -> None:
     with Browser(replay=p, binary=BIN) as browser:
         tab = browser.open("https://air.test/")
         assert 'tool "searchFlights"' in tab.observe(full=True)
-        assert tab.call_tool("searchFlights", **{"from": "TXL"}) == {"from": "TXL", "price": 99}
+        assert tab.call_tool("searchFlights", **{"from": "TXL"}) == {
+            "from": "TXL",
+            "price": 99,
+        }
         with pytest.raises(ActionError) as err:
             tab.call_tool("nope")
         assert err.value.kind == "tool"
@@ -406,3 +453,150 @@ def test_drag_moves_a_card(tmp_path: Path, sandbox: bool) -> None:
         assert "dragged (dropped)" in str(out)
         after = tab.observe(full=True)
         assert '"Card"' in after.split('"Done"')[-1], after
+
+
+@pytest.mark.parametrize("sandbox", [True, False])
+def test_first_observation_and_console(tmp_path: Path, sandbox: bool) -> None:
+    path = tmp_path / "console.html"
+    path.write_text("<h1>Diagnostics</h1><script>console.warn('check')</script>")
+    with Browser(binary=BIN, allow_files=True, sandbox=sandbox) as browser:
+        tab = browser.open(path.as_uri())
+        assert "Diagnostics" in tab.observe()
+        assert "no change" in tab.observe()
+        assert 'warn "check"' in tab.view("console")
+        assert "Diagnostics" in browser.open(path.as_uri()).observe()
+
+
+def test_binary_order_and_warning(shop: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    import sysconfig
+
+    from pageon.browser import _binary
+
+    assert BIN is not None
+    local = tmp_path / "pageon"
+    scripts = tmp_path / "scripts"
+    scripts.mkdir()
+    installed = scripts / "pageon"
+    other = tmp_path / "path"
+    other.mkdir()
+    decoy = other / "pageon"
+    decoy.write_text("#!/bin/sh\nexit 42\n")
+    decoy.chmod(0o755)
+    local.symlink_to(Path(BIN).resolve())
+    monkeypatch.setattr(sysconfig, "get_path", lambda name: str(scripts))
+    monkeypatch.setenv("PATH", str(other))
+    monkeypatch.delenv("PAGEON_BIN", raising=False)
+    assert _binary(None) == str(decoy)
+    installed.symlink_to(local)
+    assert _binary(None) == str(installed)
+    monkeypatch.setenv("PAGEON_BIN", str(local))
+    assert _binary(None) == str(local)
+    monkeypatch.chdir(tmp_path)
+    assert _binary("pageon") == str(local)
+    assert _binary(installed) == str(installed)
+    monkeypatch.setattr(pageon.browser, "_version", lambda: "0.0.0-test")
+    with pytest.warns(RuntimeWarning) as caught, Browser(replay=shop) as browser:
+        browser.open("https://shop.test/")
+    browser.close()
+    assert all(
+        stream is not None and stream.closed
+        for stream in (browser._proc.stdin, browser._proc.stdout, browser._proc.stderr)
+    )
+    assert len(caught) == 1
+    message = str(caught[0].message)
+    assert "0.0.0-test" in message and pageon.__version__ in message
+
+
+@pytest.mark.parametrize("sandbox", [True, False])
+def test_dialog_override_expires_and_replays(tmp_path: Path, sandbox: bool) -> None:
+    import subprocess
+
+    assert BIN is not None
+    page = tmp_path / "dialogs.html"
+    page.write_text("""<button onclick="this.textContent=confirm('Now?')?'yes':'no';
+      setTimeout(()=>document.querySelector('p').textContent=confirm('Later?')?'late yes':'late no',5000)">Go</button>
+      <button onclick="this.textContent=prompt('Name?')">Name</button><p>waiting</p>""")
+    record = tmp_path / "dialogs.rec.json"
+    with Browser(binary=BIN, allow_files=True, sandbox=sandbox, record=record) as browser:
+        tab = browser.open(page.as_uri())
+        tab.observe()
+        with pytest.raises(pageon.PageonError, match="plain text"):
+            tab.click("e2", dialog="secret://shop")
+        with pytest.raises(pageon.PageonError, match="4096 bytes"):
+            tab.click("e2", dialog="é" * 2048 + "a")
+        assert '"Name"' in tab.observe(full=True)
+        accepted = tab.click("e1", dialog="accept")
+        assert "accepted" in str(accepted) and '"yes"' in accepted.observation
+        later = tab.wait(5100)
+        assert "dismissed" in str(later) and "late no" in later.observation
+        prompt = tab.click("e2", dialog="Ada")
+        assert 'accepted "Ada"' in str(prompt) and '"Ada"' in prompt.observation
+        assert prompt.data["dialogs"][0]["answer"] == "Ada"
+        boundary = tab.click("e2", dialog="é" * 2048)
+        assert boundary.data["dialogs"][0]["accepted"]
+        assert "dismissed" in str(tab.click("e1"))
+    steps = json.loads(record.read_text())["steps"]
+    assert "secret://shop" not in repr(steps)
+    assert any("WithDialog" in step["input"] for step in steps)
+    subprocess.run([BIN, "replay", str(record)], check=True)
+
+
+def test_find_under_heading(shop: Path) -> None:
+    with Browser(replay=shop, binary=BIN) as browser:
+        tab = browser.open("https://shop.test/")
+        assert "with all words" in tab.find("Buy")
+        found = tab.find("Buy", under="Shop")
+        assert found.splitlines()[1].startswith('button e2 "Buy"')
+        with pytest.raises(ActionError) as err:
+            tab.find("Buy", under="shop")
+        assert err.value.kind == "section_missing"
+
+
+@pytest.mark.parametrize("value", ["false", "deny", "allow", 1])
+def test_private_network_rejects_accidental_grants(value) -> None:
+    with pytest.raises(ValueError, match="private_network"):
+        with Browser(binary=BIN, private_network=value):
+            pass
+
+
+def test_loopback_requires_explicit_access(shop: Path) -> None:
+    with Browser(binary=BIN, replay=shop) as browser:
+        with pytest.raises(ActionError) as err:
+            browser.open("http://127.0.0.1:8888/")
+        assert 'Browser(private_network="loopback")' in err.value.guidance
+        assert "--private-network" not in err.value.guidance
+    with Browser(binary=BIN, replay=shop, private_network="loopback") as browser:
+        with pytest.raises(ActionError, match="private network"):
+            browser.open("http://10.1.2.3/")
+
+
+@pytest.mark.parametrize("sandbox", [False, True])
+def test_relative_files_require_permission(tmp_path: Path, monkeypatch, sandbox: bool) -> None:
+    monkeypatch.chdir(tmp_path)
+    (tmp_path / "page.html").write_text("<h1>Local page</h1>")
+    with Browser(binary=BIN, sandbox=sandbox) as browser:
+        for visit in (browser.open, browser.new_tab):
+            with pytest.raises(ActionError, match="local files are off") as err:
+                visit("./page.html")
+            assert str(tmp_path) not in str(err.value)
+            with pytest.raises(ActionError, match="private network"):
+                visit("localhost:8767")
+    with Browser(binary=BIN, sandbox=sandbox, allow_files=True) as browser:
+        assert "Local page" in browser.open("page.html").observe()
+        assert "Local page" in browser.new_tab("./page.html").observe()
+        with pytest.raises(ActionError, match="no such file"):
+            browser.open("./missing.html")
+
+
+def test_markdown_destinations(tmp_path: Path) -> None:
+    page = tmp_path / "guide.html"
+    page.write_text('<main><a href="https://shop.test/guide?token=PRIVATE_CREDENTIAL">Guide</a></main>')
+    with Browser(binary=BIN, allow_files=True) as browser:
+        tab = browser.open(page.as_uri())
+        assert "[Guide][e1]" in tab.view()
+        assert "token=" not in tab.view()
+        full = tab.view(links=True)
+        assert "[e1]: https://shop.test/guide?token=[redacted]" in full
+        assert "PRIVATE_CREDENTIAL" not in full
+        with pytest.raises(ValueError, match="markdown"):
+            tab.view("text", links=True)

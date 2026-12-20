@@ -54,7 +54,7 @@ impl Layout {
     /// Paints `area` (document CSS px) at `scale` device pixels per CSS px, over white.
     ///
     /// Fails if layout failed, if the area is empty, or if a side exceeds
-    /// [`MAX_PAINT_SIDE`] device pixels.
+    /// 16,384 device pixels.
     pub fn paint(&mut self, area: Rect, scale: f32) -> Result<Pixmap, String> {
         if let Some(e) = &self.error {
             return Err(e.clone());

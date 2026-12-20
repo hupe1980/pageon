@@ -1,27 +1,60 @@
 +++
 title = "Benchmarks"
-description = "pageon's agent view against Playwright MCP, BrowserGym and browser-use on MiniWoB++: task success, tokens and confidence intervals."
+description = "Compare task success and token counts for pageon, Playwright MCP, BrowserGym and browser-use. See the model, sample sizes and confidence intervals."
 weight = 50
 [extra]
-seo_title = "Benchmarks: pageon vs Playwright MCP, BrowserGym, browser-use"
+seo_title = "Playwright MCP, BrowserGym and browser-use benchmarks"
 group = "Reference"
 +++
 
-pageon's claims are measured with an in-repo benchmark that anyone can rerun locally at no
-cost. Every cell is published, including the ones pageon loses.
+## Local task checks
+
+After building pageon in release mode, run the following in the repository's `bench` directory.
+
+```sh
+uv run python -m pageon_bench.journeys --binary ../target/release/pageon --runs 2
+```
+
+The runner verifies 18 combinations of task and client with synthetic loopback pages.
+It checks what changed after each action. For example, dismissing a confirmation must
+produce zero writes and accepting it must produce exactly one. Use `--case confirm --surface mcp`
+to isolate that path, or `--json` for step timings, token counts and sampled memory.
+See the [runner guide](https://github.com/hupe1980/pageon/tree/main/bench) for comparison rules.
+
+### Offline timings
+
+These local measurements use 11 offline replays per fixture on macOS arm64 (20 December 2026). The first view and cold session measurements include sandbox startup. First view measures a fresh `fetch --dump ax` process. Cold session measures a fresh `open` through its first reply. Times are medians. Peak memory is the maximum reported by the benchmark.
+
+| Fixture | First view | Cold session | Peak memory | View tokens |
+| --- | ---: | ---: | ---: | ---: |
+| Checkout | 34.5 ms | 39.8 ms | 34.7 MiB | 186 |
+| Long list | 69.2 ms | 93.5 ms | 68.2 MiB | 17,067 |
+| Modal cover | 37.1 ms | 43.8 ms | 48.7 MiB | 75 |
+
+The table counts full output. Timings depend on machine load and build settings. Journey tests use the agent’s default observation budget. To reproduce the engine run, start in the repository root.
+
+```sh
+cargo build --locked --release -p pageon --features chrome
+F="$PWD/bench/fixtures/pages"
+target/release/pageon bench "file://$F/checkout.html" "file://$F/long-list.html" \
+  "file://$F/modal-cover.html" --runs 11 --json -- --allow-files
+```
+
+For a second build, save the first report to `before.json` and replace `--json` with `--against before.json`. Keep the same machine, flags and cached recordings. The SHA-256 fingerprint identifies replay bytes. It cannot verify hardware or runtime settings. A percentage alone does not establish a speedup.
 
 ## Observation formats on MiniWoB++
 
-The question: given the same page, model, prompt, budget and actions, which observation format
-lets an agent succeed more often, with fewer tokens?
+The November 2026 study compared observation formats with one model. It recorded pageon 0.0.1 and pageon-bench 0.0.2. Full views succeeded in 160 of 375 episodes. Playwright MCP snapshots succeeded in 148.
+
+Each task used three paired seeds. The 95% intervals use 10,000 bootstrap samples of the 125 task means. Each paired interval uses per-task differences.
 
 | Setting | |
 | --- | --- |
-| Tasks | MiniWoB++ through BrowserGym, 125 tasks × 3 runs = 1,875 episodes per format |
+| Tasks | MiniWoB++ through BrowserGym, 125 tasks × 3 runs = 375 episodes per format, 1,875 total |
 | Model | Qwen3.5-9B (4-bit), temperature 0, fixed seed, local |
 | Budget | 4,000 tokens (o200k) for every format |
-| Actions | BrowserGym's action set for every format, so execution is identical |
-| Page state | All formats computed from the same page at every step |
+| Actions | `click`, `fill`, `select`, `press`, `scroll` and `done` through BrowserGym, up to 10 turns |
+| Page state | Same starting seed per trial. Actions can lead to different later states. |
 
 | Format | Success | 95 % CI | Tokens/step | Invalid actions |
 | --- | --- | --- | --- | --- |
@@ -39,26 +72,45 @@ Paired differences (pageon full views minus the baseline), with tokens measured 
 | BrowserGym | +8.3 points | [+1.9, +14.9] | 0.16× |
 | browser-use 1.0 | +18.7 points | [+12.8, +24.8] | 1.02× |
 
-**What this shows.** pageon is significantly better than BrowserGym's AXTree and browser-use
-1.0, and at least on par with Playwright MCP, the strongest baseline, with about a quarter of its
-tokens on real pages. A significant margin over Playwright MCP is not established. Diffs cut
-tokens per step by 31 % and raise prompt-cache hits, within noise of full views' success.
+The 95% interval for the Playwright MCP comparison includes zero. This study establishes neither superiority nor equivalence. The other two intervals favor pageon. Diffs used 31% fewer tokens per step than full views.
 
-**Caveats.** One small local model; MiniWoB++ pages are small, so token savings show on real
-pages rather than in the per-step figures; pageon's invalid-action rate is higher than
-BrowserGym's.
+The token ratios are medians of per-page ratios on 11 separate, untruncated captures. On MiniWoB++ itself, full views averaged 155.6 tokens per step versus 157.9 for Playwright MCP.
 
-### Reproduce
+Invalid actions are the fraction of turns with an unparseable reply or an unresolved target. Of 211 such turns for full views, 56 had invalid replies and 155 failed during target resolution. Three tasks accounted for 90 of those lookup failures. The command set lacks drag and direct coordinate actions. All tasks remain in the denominator.
+
+### Run a new comparison
+
+The published study allowed several commands per turn. The current runner requests one action per observation and uses the same prompt across formats. Compare runs using the same protocol.
 
 ```sh
 cd bench
 uv run pageon-bench setup            # once: Chromium and MiniWoB++, pinned
 mrun serve --model qwen3.5           # or any OpenAI-compatible local server
-uv run pageon-bench run --runs 3     # every task; resumes if interrupted
+uv run --locked --extra baselines pageon-bench run --runs 3
 ```
 
-The report gives success with bootstrap intervals, tokens, invalid actions, cache hits and the
-verdict for every format.
+The report separates invalid replies, unresolved targets and missing boxes. Filtered runs and incomplete comparisons remain inconclusive.
+
+### Spatial actions
+
+Add `--spatial` to the benchmark command to give every format the same viewport centers.
+The runner lists visible list items, draggable elements and SVG circles, rectangles and ellipses
+in the top document. Targets share the observation budget with the text.
+
+For example, given the following row, `point 80 40` selects the second center.
+`drag 20 40 80 40` moves the pointer from the first to the second with the mouse held down.
+
+```text
+20 40 li "Alpha" | 80 40 li "Beta"
+```
+
+On regular SVG grids with visible integer labels for each row and column, the runner
+can also show a **Chart** block. Use `plot 20 -5` to select X = 20 and Y = −5 on those
+axes. If labels are missing or ambiguous, use the displayed pixel centers instead.
+
+Only listed centers are valid. The runner rechecks the hit and position before each gesture.
+These commands apply to the comparison runner. For pageon sessions, see [typed actions](@/docs/actions.md).
+Compare spatial runs separately from the published text study.
 
 ## Engine conformance
 
@@ -69,7 +121,7 @@ verdict for every format.
 | WPT cookies (`http-state`) | 161/161 |
 | Native `ax` view vs the Chromium-based view | 204/204 lines on the corpus pages |
 | Layout vs Chromium (19 pages) | 96.8 % of boxes within 2 px, 98.0 % within 8 px |
-| Screenshots vs Chromium | SSIM 0.980 |
+| Screenshots vs Chromium 158 | Mean SSIM 0.979 across 13 local pages |
 | MiniWoB++ task pages | 124/130 run their scripts without an error |
 | Puppeteer · Playwright · BiDi suites | pass in the sandbox and in-process |
 

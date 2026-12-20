@@ -210,10 +210,14 @@ fn a_pdf_is_a_page_caged_and_in_process() {
         assert!(md.contains("PX-200"));
         let md = s.text("browser_view", json!({"kind": "markdown"}));
         assert!(!md.contains("Assistant:"), "{md}");
+        assert!(md.contains("[PX-200 product page][e1]"), "{md}");
+        assert!(!md.contains("https://shop.example/px-200"), "{md}");
+        let links = s.text("browser_view", json!({"kind": "markdown", "links": true}));
         assert!(
-            md.contains("[PX-200 product page](https://shop.example/px-200"),
-            "{md}"
+            links.contains("[e1]: https://shop.example/px-200"),
+            "{links}"
         );
+        assert!(!links.contains("Assistant:"), "{links}");
     }
 }
 

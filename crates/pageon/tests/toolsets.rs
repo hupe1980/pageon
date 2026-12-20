@@ -692,7 +692,7 @@ fn toolset_episode(s: &mut Server, task: &str) -> Result<f64, String> {
             let f = refs(&page, "textbox");
             vec![
                 set(&f[0].0, json!(args[0])),
-                set(&f[1].0, json!(args[1])),
+                set(&f[1].0, json!("secret://fixture")),
                 click(&find(&page, "button", "Login")),
             ]
         }
@@ -754,7 +754,15 @@ fn miniwob_through_the_browser_toolset() {
             for task in tasks {
                 // One session per episode, as the oracle plays them: a recording serves each
                 // uncacheable script once.
-                let mut s = Server::start(&rec, &args);
+                let mut s = Server::start_env(
+                    &rec,
+                    &[
+                        args.as_slice(),
+                        &["--secret", "fixture@http://miniwob.test"],
+                    ]
+                    .concat(),
+                    &[("PAGEON_SECRET_FIXTURE", &miniwob_password(&log, task))],
+                );
                 match toolset_episode(&mut s, task) {
                     Ok(r) if r > 0.0 => ok_n += 1,
                     Ok(r) => failures.push(format!("{task} #{seed}: reward {r}")),

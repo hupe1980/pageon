@@ -99,11 +99,14 @@ fn components_render_in_views() {
 
 /// Signs in through the components, caged or in-process; returns the outcomes and the view.
 fn sign_in(caged: bool) -> (Vec<String>, String) {
-    let env = Replay::new(site_log());
+    let env = pageon::Secrets::new(Replay::new(site_log())).with(
+        "wc",
+        pageon::Secret::value("hunter2").origins(["https://wc.test"]),
+    );
     let steps = |obs: &str| -> Vec<String> {
         vec![
             format!("type {} ada@example.com", find(obs, "textbox", "Email")),
-            format!("type {} hunter2", find(obs, "textbox", "Password")),
+            format!("type {} secret://wc", find(obs, "textbox", "Password")),
             format!("click {}", find(obs, "button", "Sign in")),
         ]
     };
@@ -300,4 +303,61 @@ fn shadow_elements_get_the_same_actionability_checks() {
         .map(|o| o.to_string())
         .unwrap_err();
     assert!(e.to_string().contains("covered"), "{e}");
+}
+
+#[test]
+fn shadow_root_element_from_point() {
+    let url = "https://wc.test/hit";
+    let fixture = r#"<!doctype html><div id="host"><button id="light">Light</button></div>
+        <button id="outside">Outside</button><p id="result">Failed</p>
+        <script>
+        const host = document.querySelector('#host'), root = host.attachShadow({mode:'open'});
+        root.innerHTML = '<div id="wrap"><button id="inner">Inner</button><slot></slot><div id="open"></div><div id="closed"></div></div>';
+        const center = el => {
+          const r = el.getBoundingClientRect();
+          return [r.left + r.width/2, r.top + r.height/2];
+        };
+        const check = (el, expected) => {
+          const p = center(el), all = root.elementsFromPoint(...p);
+          if (root.elementFromPoint(...p) !== expected || all[0] !== expected ||
+              all.length !== new Set(all).size || all.some(e => e.id === 'private') ||
+              all.indexOf(host) < 1 || all.at(-1) !== document.documentElement)
+            throw Error(expected.id + ' ' + all.map(e=>e.id));
+        };
+        for (const mode of ['open','closed']) {
+          const h = root.querySelector('#'+mode), nested = h.attachShadow({mode});
+          nested.innerHTML = '<button id="private">Nested</button>';
+          const b = nested.querySelector('button');
+          check(b,h);
+          if (document.elementFromPoint(...center(b)) !== host ||
+              nested.elementFromPoint(...center(b)) !== b) throw Error(mode);
+        }
+        const inner = root.querySelector('#inner'), light = document.querySelector('#light');
+        check(inner,inner);
+        check(light,light);
+        const p = center(document.querySelector('#outside'));
+        if (root.elementFromPoint(...p) === document.elementFromPoint(...p) &&
+            root.elementFromPoint(-1,0) === null && root.elementsFromPoint(-1,0).length === 0)
+          document.querySelector('#result').textContent = 'Hit checks passed';
+        </script>"#;
+    let env = Replay::new(site(vec![html(url, fixture)]));
+    let doc = pageon::load(url, &env, LoadOptions::default()).unwrap();
+    assert_eq!(
+        text_of(&doc, "result"),
+        "Hit checks passed",
+        "{:?}",
+        doc.errors()
+    );
+    let env = Replay::new(site(vec![html(url, fixture)]));
+    let mut sb = Sandbox::new(
+        &env,
+        SandboxOptions {
+            program: Some(env!("CARGO_BIN_EXE_pageon").into()),
+            ..SandboxOptions::default()
+        },
+    )
+    .unwrap();
+    let mut tab = sb.open(url, LoadOptions::default()).unwrap();
+    let obs = tab.observe_full().unwrap();
+    assert!(obs.contains("Hit checks passed"), "{obs}");
 }

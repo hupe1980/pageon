@@ -3,7 +3,13 @@
   "private": true,
   "description": "Puppeteer scripts against `pageon cdp`: offline, on replayed fixtures",
   "type": "module",
-  "engines": { "node": ">=20" },
-  "scripts": { "test": "node --test --test-concurrency=4" },
-  "devDependencies": { "puppeteer-core": "25.17.0" }
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "test": "node --test --test-concurrency=4"
+  },
+  "devDependencies": {
+    "puppeteer-core": "26.3.0"
+  }
 }
