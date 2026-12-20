@@ -158,6 +158,7 @@ def test_interrupt_and_safe_report(monkeypatch, capsys, tmp_path):
 
 def test_hung_client_is_stopped(monkeypatch, tmp_path):
     import time
+    from types import SimpleNamespace
 
     import psutil
 
@@ -167,7 +168,12 @@ def test_hung_client_is_stopped(monkeypatch, tmp_path):
     pid = tmp_path / "child"
     binary.write_text(f"#!/bin/sh\necho $$ > '{pid}'\nexec /bin/sleep 30\n")
     binary.chmod(0o700)
-    monkeypatch.setattr(journeys, "LIMIT", 2)
+
+    # Expire the worker deadline only after the client has started, even on a cold CI runner.
+    def clock():
+        return time.monotonic() + (journeys.LIMIT + 1 if pid.exists() and pid.stat().st_size else 0)
+
+    monkeypatch.setattr(journeys, "time", SimpleNamespace(time=time.time, sleep=time.sleep, monotonic=clock))
     assert journeys.run(binary, "confirm", "cli")["reason"] == "timeout"
     child = int(pid.read_text())
     for _ in range(50):
