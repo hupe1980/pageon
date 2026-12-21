@@ -214,7 +214,7 @@ impl Pass<'_> {
             }
             let ancestor = &self.tree.nodes[id];
             if let Some(style) = ancestor.primary_styles() {
-                let display = style.clone_display();
+                let display = style.slow_clone_display();
                 if display.outside() == DisplayOutside::Inline
                     && display.inside() == DisplayInside::Flow
                 {
@@ -405,7 +405,7 @@ impl Pass<'_> {
                 style.effective_display().inside(),
                 DisplayInside::Flow | DisplayInside::FlowRoot
             );
-            let baseline_source = box_style.clone_baseline_source();
+            let baseline_source = box_style.slow_clone_baseline_source();
             let uses_last_baseline = match baseline_source {
                 BaselineSource::Auto => is_flow,
                 BaselineSource::First => false,
@@ -417,7 +417,7 @@ impl Pass<'_> {
                 && !style
                     .flags
                     .intersects(StyleFlags::IS_BUTTON | StyleFlags::IS_BUTTON_INPUT);
-            let contain_layout = box_style.clone_contain().contains(Contain::LAYOUT);
+            let contain_layout = box_style.slow_clone_contain().contains(Contain::LAYOUT);
             let exports_baseline = !(baseline_source == BaselineSource::Auto
                 && is_block_axis_scroll_container)
                 && !contain_layout;
@@ -466,7 +466,7 @@ impl Pass<'_> {
 
         let text_indent = self.tree.nodes[node_id]
             .primary_styles()
-            .map(|s| s.clone_text_indent())
+            .map(|s| s.slow_clone_text_indent())
             .unwrap_or_else(GenericTextIndent::zero);
         let indent_options = IndentOptions {
             each_line: text_indent.each_line,
@@ -599,8 +599,10 @@ impl Pass<'_> {
 
         // Create sub-context to account for the inline layout's padding/border
         let outer_block_ctx = block_ctx;
-        let mut block_ctx =
-            outer_block_ctx.sub_context(container_pb.top, [container_pb.left, container_pb.right]);
+        let mut block_ctx = outer_block_ctx.sub_context(
+            container_pb.top,
+            taffy::FloatInsets::new(container_pb.left, container_pb.right),
+        );
         // block_ctx.apply_content_box_inset([container_pb.left, container_pb.right]);
 
         if inputs.run_mode == taffy::RunMode::ComputeSize
@@ -640,7 +642,7 @@ impl Pass<'_> {
         // Perform inline layout
         {
             let mut breaker = inline_layout.layout.break_lines();
-            let initial_slot = block_ctx.find_content_slot(0.0, Clear::None, None);
+            let initial_slot = block_ctx.find_content_slot(0.0, 0.0, Clear::None, None);
             let mut has_active_floats = initial_slot.segment_id.is_some();
             let state = breaker.state_mut();
             state.set_layout_max_advance(width);
@@ -666,7 +668,7 @@ impl Pass<'_> {
 
                             let min_y = state.line_y() / scale as f64;
                             let next_slot =
-                                block_ctx.find_content_slot(min_y as f32, Clear::None, None);
+                                block_ctx.find_content_slot(min_y as f32, 0.0, Clear::None, None);
                             has_active_floats = next_slot.segment_id.is_some();
 
                             state.set_line_max_advance(next_slot.width * scale);
@@ -712,6 +714,7 @@ impl Pass<'_> {
 
                         // Note: `pos` is content-box relative
                         let pos = block_ctx.place_floated_box(
+                            node_id as u64,
                             output.size + margin_sum,
                             min_y,
                             direction,
@@ -721,7 +724,7 @@ impl Pass<'_> {
 
                         let min_y = state.line_y() / scale as f64; //.max(pos.y as f64);
                         let next_slot =
-                            block_ctx.find_content_slot(min_y as f32, Clear::None, None);
+                            block_ctx.find_content_slot(min_y as f32, 0.0, Clear::None, None);
                         has_active_floats = next_slot.segment_id.is_some();
 
                         state.set_line_max_advance(next_slot.width * scale);
@@ -767,8 +770,8 @@ impl Pass<'_> {
             .primary_styles()
             .map(|s| {
                 (
-                    stylo_to_parley::text_align(s.clone_text_align()),
-                    stylo_to_parley::text_align_last(s.clone_text_align_last()),
+                    stylo_to_parley::text_align(s.slow_clone_text_align()),
+                    stylo_to_parley::text_align_last(s.slow_clone_text_align_last()),
                 )
             })
             .unwrap_or((parley::layout::Alignment::Start, None));
@@ -1074,12 +1077,15 @@ impl Pass<'_> {
                     width: content_width,
                     height: measured_size.height,
                 } + padding.sum_axes();
-                taffy::Rect {
-                    left: 0.0,
-                    right: content_extent.width,
-                    top: 0.0,
-                    bottom: content_extent.height + block_offset.max(0.0),
-                }
+                taffy::ScrollableOverflow::new(
+                    taffy::Rect {
+                        left: 0.0,
+                        right: content_extent.width,
+                        top: 0.0,
+                        bottom: content_extent.height + block_offset.max(0.0),
+                    },
+                    taffy::Point { x: false, y: false },
+                )
             },
             baselines: taffy::Baselines {
                 first: first_baseline,

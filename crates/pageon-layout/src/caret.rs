@@ -65,7 +65,7 @@ impl Layout {
                     }
                 }
                 Kind::Element | Kind::Anonymous | Kind::Pseudo => {
-                    let display = node.primary_styles().map(|s| s.clone_display());
+                    let display = node.primary_styles().map(|s| s.slow_clone_display());
                     let inline = display.is_some_and(|d| {
                         (d.outside() == DisplayOutside::Inline && d.inside() == DisplayInside::Flow)
                             || d.inside() == DisplayInside::Contents

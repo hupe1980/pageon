@@ -46,8 +46,8 @@ impl Layout {
             return (vw, vh);
         };
         let l = self.tree[root].final_layout();
-        let w = l.size.width.max(l.scrollable_overflow_rect.right);
-        let h = l.size.height.max(l.scrollable_overflow_rect.bottom);
+        let w = l.size.width.max(l.scrollable_overflow_rect.right());
+        let h = l.size.height.max(l.scrollable_overflow_rect.bottom());
         (w.max(vw).ceil(), h.max(vh).ceil())
     }
 

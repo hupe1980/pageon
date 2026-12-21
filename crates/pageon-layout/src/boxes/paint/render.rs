@@ -163,7 +163,7 @@ impl<'dom> Painter<'dom> {
         let background_color = {
             let html_color = root_element
                 .primary_styles()
-                .map(|s| s.clone_background_color())
+                .map(|s| s.slow_clone_background_color())
                 .unwrap_or(GenericColor::TRANSPARENT_BLACK);
             if html_color == GenericColor::TRANSPARENT_BLACK {
                 root_element
@@ -177,13 +177,13 @@ impl<'dom> Painter<'dom> {
                     })
                     .and_then(|body| body.primary_styles())
                     .map(|style| {
-                        let current_color = style.clone_color();
+                        let current_color = style.slow_clone_color();
                         style
-                            .clone_background_color()
+                            .slow_clone_background_color()
                             .resolve_to_absolute(&current_color)
                     })
             } else {
-                let current_color = root_element.primary_styles().unwrap().clone_color();
+                let current_color = root_element.primary_styles().unwrap().slow_clone_color();
                 Some(html_color.resolve_to_absolute(&current_color))
             }
         };
@@ -265,13 +265,17 @@ impl<'dom> Painter<'dom> {
         // `contain: paint` (and stronger values like `strict`/`content`) clips the element's
         // contents to its padding box. Paint containment does not apply to non-atomic inlines
         // or internal table boxes other than table-cell.
-        let contain_paint = styles.get_box().clone_contain().contains(Contain::PAINT) && {
-            let display = styles.clone_display();
-            let is_internal_table_box_other_than_cell = display.outside()
-                == DisplayOutside::InternalTable
-                && display.inside() != DisplayInside::TableCell;
-            !display.is_inline_flow() && !is_internal_table_box_other_than_cell
-        };
+        let contain_paint = styles
+            .get_box()
+            .slow_clone_contain()
+            .contains(Contain::PAINT)
+            && {
+                let display = styles.slow_clone_display();
+                let is_internal_table_box_other_than_cell = display.outside()
+                    == DisplayOutside::InternalTable
+                    && display.inside() != DisplayInside::TableCell;
+                !display.is_inline_flow() && !is_internal_table_box_other_than_cell
+            };
         let is_image = node.raster_image_data().is_some();
         let is_sub_doc = matches!(node.special, Special::SubDocument(_));
         let is_text_input = matches!(node.special, Special::TextInput(_));
@@ -896,9 +900,9 @@ impl ElementCx<'_> {
             let x = self.frame.content_box.origin().x;
             let y = self.frame.content_box.origin().y;
 
-            let object_fit = self.style.clone_object_fit();
-            let object_position = self.style.clone_object_position();
-            let image_rendering = self.style.clone_image_rendering();
+            let object_fit = self.style.slow_clone_object_fit();
+            let object_position = self.style.slow_clone_object_position();
+            let image_rendering = self.style.slow_clone_image_rendering();
             let quality = to_image_quality(image_rendering);
 
             // Apply object-fit algorithm

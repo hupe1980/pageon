@@ -63,3 +63,35 @@ fn legacy_attributes_map_to_css() {
     assert_eq!(v("c", "text-align"), "-moz-center");
     assert_eq!(v("h", "display"), "none");
 }
+
+#[test]
+fn table_border_attribute_draws_table_and_cell_borders() {
+    let dom = parse_document(
+        r#"<table id=t border=3><tr><td id=c>x</td></tr></table>
+        <table id=z border=0><tr><td id=zc>x</td></tr></table>
+        <table id=e border><tr><td id=ec>x</td></tr></table>
+        <p id=w style="word-break:break-word;font-variant-caps:all-small-caps">x</p>"#,
+        ParseOptions::default(),
+    );
+    let mut s = Styler::new(1280.0, 720.0, "about:blank");
+    s.restyle_all(&dom);
+    let v = |id: &str, p: &str| s.value(&dom, by_id(&dom, id), p).unwrap_or_default();
+    assert_eq!(
+        (v("t", "border-top-width"), v("t", "border-top-style")),
+        ("3px".into(), "outset".into())
+    );
+    assert_eq!(
+        (v("c", "border-left-width"), v("c", "border-left-style")),
+        ("1px".into(), "inset".into())
+    );
+    assert_eq!(v("z", "border-top-style"), "none", "border=0 draws nothing");
+    assert_eq!(v("zc", "border-left-style"), "none");
+    assert_eq!(
+        v("e", "border-top-style"),
+        "outset",
+        "an empty border counts as 1"
+    );
+    assert_eq!(v("ec", "border-left-width"), "1px");
+    assert_eq!(v("w", "word-break"), "break-word");
+    assert_eq!(v("w", "font-variant-caps"), "all-small-caps");
+}

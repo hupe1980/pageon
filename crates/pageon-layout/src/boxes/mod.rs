@@ -101,7 +101,7 @@ pub(crate) fn is_non_atomic_inline(n: &Node) -> bool {
         return false;
     }
     n.primary_styles().is_some_and(|s| {
-        let d = s.clone_display();
+        let d = s.slow_clone_display();
         d.outside() == DisplayOutside::Inline && d.inside() == DisplayInside::Flow
     })
 }

@@ -8,7 +8,7 @@ use markup5ever::{LocalName, LocalNameStaticSet, Namespace, NamespaceStaticSet, 
 use pageon_dom::{Dom, NodeData, NodeId};
 use selectors::attr::{AttrSelectorOperation, CaseSensitivity, NamespaceConstraint};
 use selectors::bloom::{BLOOM_HASH_MASK, BloomFilter};
-use selectors::matching::{ElementSelectorFlags, MatchingContext, VisitedHandlingMode};
+use selectors::matching::{ElementSelectorFlags, MatchingContext};
 use selectors::sink::Push;
 use selectors::{Element, OpaqueElement};
 use style::Atom;
@@ -21,7 +21,7 @@ use style::dom::{LayoutIterator, NodeInfo, OpaqueNode, TDocument, TElement, TNod
 use style::properties::{
     ComputedValues, Importance, PropertyDeclaration, PropertyDeclarationBlock,
 };
-use style::rule_tree::{CascadeLevel, CascadeOrigin};
+use style::rule_tree::{CascadeLevel, CascadeOrigin, StyleSourceBorrow};
 use style::selector_parser::{NonTSPseudoClass, PseudoElement, RestyleDamage, SelectorImpl};
 use style::servo_arc::{Arc, ArcBorrow};
 use style::shared_lock::{Locked, SharedRwLock};
@@ -124,6 +124,9 @@ pub(crate) struct Tree<'a> {
     pub(crate) shadows: &'a std::collections::HashMap<NodeId, crate::ShadowStyles>,
     /// Each slotted node's slot (assignment computed once per restyle).
     pub(crate) assigned: &'a std::collections::HashMap<NodeId, NodeId>,
+    /// Each element's presentational hints, made once per restyle: Stylo borrows them for the
+    /// rest of the pass.
+    pub(crate) hints: Vec<std::cell::OnceCell<Vec<Arc<Locked<PropertyDeclarationBlock>>>>>,
 }
 
 /// One node's handle: its tree and id.
@@ -401,7 +404,7 @@ impl Element for N<'_> {
     fn opaque(&self) -> OpaqueElement {
         let p = NonNull::new((self.key() as usize).wrapping_add(1) as *mut ())
             .unwrap_or(NonNull::dangling());
-        OpaqueElement::from_non_null_ptr(p)
+        OpaqueElement::from_ptr(p)
     }
 
     fn parent_element(&self) -> Option<Self> {
@@ -532,6 +535,9 @@ impl Element for N<'_> {
             NonTSPseudoClass::Link => state.contains(ElementState::UNVISITED),
             NonTSPseudoClass::PopoverOpen => dom.popover_open(id),
             NonTSPseudoClass::Modal => self.slot().markers.top_layer,
+            NonTSPseudoClass::MozTableBorderNonzero => {
+                crate::node::is(self, "table") && self.attr("border").is_some_and(border_nonzero)
+            }
             NonTSPseudoClass::Open => {
                 (crate::node::is(self, "details") || crate::node::is(self, "dialog"))
                     && self.attr("open").is_some()
@@ -571,7 +577,8 @@ impl Element for N<'_> {
             | NonTSPseudoClass::Fullscreen
             | NonTSPseudoClass::Indeterminate
             | NonTSPseudoClass::Lang(_)
-            | NonTSPseudoClass::ServoNonZeroBorder
+            | NonTSPseudoClass::MozInert
+            | NonTSPseudoClass::MozTopmostModal
             | NonTSPseudoClass::Target
             | NonTSPseudoClass::Visited
             | NonTSPseudoClass::Autofill
@@ -865,6 +872,9 @@ impl<'a> TElement for N<'a> {
         false
     }
 
+    /// pageon runs no CSS animations: computed styles are the end state.
+    fn set_may_have_animations(&self) {}
+
     fn has_animations(&self, _context: &SharedStyleContext) -> bool {
         false
     }
@@ -935,24 +945,32 @@ impl<'a> TElement for N<'a> {
             })
     }
 
-    fn synthesize_presentational_hints_for_legacy_attributes<V>(
-        &self,
-        _visited_handling: VisitedHandlingMode,
-        hints: &mut V,
-    ) where
-        V: Push<ApplicableDeclarationBlock>,
+    fn synthesize_presentational_hints_for_legacy_attributes<'b, V>(&self, hints: &mut V)
+    where
+        V: Push<ApplicableDeclarationBlock<'b>>,
+        Self: 'b,
     {
-        crate::hints::push(self, self.t.guard, &mut |decl: PropertyDeclaration| {
-            hints.push(ApplicableDeclarationBlock::from_declarations(
-                Arc::new(
-                    self.t
-                        .guard
+        let t: &'a Tree<'a> = self.0.t;
+        let Some(cell) = t.hints.get(self.id.index() as usize) else {
+            return;
+        };
+        let blocks = cell.get_or_init(|| {
+            let mut blocks = Vec::new();
+            crate::hints::push(self, t.guard, &mut |decl: PropertyDeclaration| {
+                blocks.push(Arc::new(
+                    t.guard
                         .wrap(PropertyDeclarationBlock::with_one(decl, Importance::Normal)),
-                ),
+                ));
+            });
+            blocks
+        });
+        for block in blocks {
+            hints.push(ApplicableDeclarationBlock::from_declarations(
+                StyleSourceBorrow::from_declarations(block.borrow_arc()),
                 CascadeLevel::new(CascadeOrigin::PresHints),
                 LayerOrder::root(),
             ));
-        });
+        }
     }
 
     fn local_name(&self) -> &LocalName {
@@ -1011,6 +1029,12 @@ pub(crate) fn element<'a>(
 }
 
 /// Whether the element is the HTML element `tag`.
+/// A table's `border` attribute draws borders unless it parses as zero (HTML rendering: an
+/// unparsable value counts as 1).
+pub(crate) fn border_nonzero(value: &str) -> bool {
+    style::servo::attr::parse_unsigned_integer(value.chars()) != Ok(0)
+}
+
 pub(crate) fn is(n: &N<'_>, tag: &str) -> bool {
     n.element()
         .is_some_and(|(q, _)| &*q.local == tag && q.ns == ns!(html))

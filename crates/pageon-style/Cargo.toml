@@ -13,11 +13,11 @@ categories = ["web-programming"]
 
 [dependencies]
 pageon-dom.workspace = true
-style = { version = "0.22.0", package = "stylo" }
-style_config = { version = "0.22.0", package = "stylo_static_prefs" }
-style_dom = { version = "0.22.0", package = "stylo_dom" }
-style_traits = { version = "0.22.0", package = "stylo_traits" }
-selectors = "0.41.0"
+style = { version = "0.26.0", package = "stylo" }
+style_config = { version = "0.26.0", package = "stylo_static_prefs" }
+style_dom = { version = "0.26.0", package = "stylo_dom" }
+style_traits = { version = "0.26.0", package = "stylo_traits" }
+selectors = "0.44.0"
 markup5ever = "0.40.0"
 euclid = "0.22"
 app_units = "0.7.8"

@@ -49,9 +49,9 @@ fn node_list_item_child(cx: &mut Construct<'_>, id: BoxId, index: usize) -> Opti
     if has_element_data(n) && matches!(n.tag, local_name!("ol") | local_name!("ul")) {
         return None;
     }
-    let list_style_type = styles.clone_list_style_type();
+    let list_style_type = styles.slow_clone_list_style_type();
     let marker = marker_for_style(list_style_type, index)?;
-    let position = match styles.clone_list_style_position() {
+    let position = match styles.slow_clone_list_style_position() {
         ListStylePosition::Inside => ListItemLayoutPosition::Inside,
         ListStylePosition::Outside => ListItemLayoutPosition::Outside(Default::default()),
     };
@@ -65,7 +65,7 @@ pub(super) fn shape_marker(
 ) -> Box<parley::Layout<super::tree::TextBrush>> {
     super::with_text_contexts(|fonts, layouts| {
         let mut parley_style = parley_style::style(id, styles);
-        if let Some(family) = font_for_bullet_style(styles.clone_list_style_type()) {
+        if let Some(family) = font_for_bullet_style(styles.slow_clone_list_style_type()) {
             parley_style.font_family = family;
         }
         let mut builder = layouts.tree_builder(fonts, 1.0, true, &parley_style);

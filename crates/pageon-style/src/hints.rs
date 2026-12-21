@@ -171,9 +171,11 @@ pub(crate) fn push(n: &N<'_>, _guard: &SharedRwLock, push: &mut dyn FnMut(Proper
                 push(PropertyDeclaration::MarginBottom(m));
             }
         }
-        // `border` on images and objects: widths in px, solid.
+        // `border` on images and objects: widths in px, solid; on tables the width (the
+        // user-agent sheet's `:-moz-table-border-nonzero` gives the style and the cells' 1 px).
+        let table = is(local_name!("table"));
         if *name == local_name!("border")
-            && (is(local_name!("img")) || is(local_name!("object")) || is_image_input)
+            && (is(local_name!("img")) || is(local_name!("object")) || is_image_input || table)
             && let Ok(px) = style::servo::attr::parse_unsigned_integer(value.chars())
         {
             use style::values::specified::{BorderSideWidth, BorderStyle};
@@ -182,10 +184,12 @@ pub(crate) fn push(n: &N<'_>, _guard: &SharedRwLock, push: &mut dyn FnMut(Proper
             push(PropertyDeclaration::BorderRightWidth(w.clone()));
             push(PropertyDeclaration::BorderBottomWidth(w.clone()));
             push(PropertyDeclaration::BorderLeftWidth(w));
-            push(PropertyDeclaration::BorderTopStyle(BorderStyle::Solid));
-            push(PropertyDeclaration::BorderRightStyle(BorderStyle::Solid));
-            push(PropertyDeclaration::BorderBottomStyle(BorderStyle::Solid));
-            push(PropertyDeclaration::BorderLeftStyle(BorderStyle::Solid));
+            if !table {
+                push(PropertyDeclaration::BorderTopStyle(BorderStyle::Solid));
+                push(PropertyDeclaration::BorderRightStyle(BorderStyle::Solid));
+                push(PropertyDeclaration::BorderBottomStyle(BorderStyle::Solid));
+                push(PropertyDeclaration::BorderLeftStyle(BorderStyle::Solid));
+            }
         }
         // `<body>` margins: marginwidth/marginheight (both sides), leftmargin/topmargin.
         if is(local_name!("body")) {

@@ -75,7 +75,7 @@ pub(crate) fn is_or_contains_block(tree: &Tree, id: BoxId) -> bool {
     let style = n.primary_styles();
     // Out-of-flow boxes are ignored.
     let position = style
-        .map(|s| s.clone_position())
+        .map(|s| s.slow_clone_position())
         .unwrap_or(PositionProperty::Relative);
     let in_flow = matches!(
         position,
@@ -86,7 +86,7 @@ pub(crate) fn is_or_contains_block(tree: &Tree, id: BoxId) -> bool {
     }
     // Floats do not break up the inline flow: they take part in it as out-of-flow inline
     // boxes.
-    if style.is_some_and(|s| s.clone_float().is_floating()) {
+    if style.is_some_and(|s| s.slow_clone_float().is_floating()) {
         return false;
     }
     let display = n.display_style().unwrap_or(Display::inline());
@@ -116,9 +116,13 @@ pub(crate) fn is_collapsible_whitespace(tree: &Tree, id: BoxId) -> bool {
     let collapse = n
         .parent
         .and_then(|p| tree[p].primary_styles())
-        .map(|s| s.clone_white_space_collapse());
+        .map(|s| s.slow_clone_white_space_collapse());
     match collapse {
-        Some(StyloWhiteSpaceCollapse::Preserve | StyloWhiteSpaceCollapse::BreakSpaces) => false,
+        Some(
+            StyloWhiteSpaceCollapse::Preserve
+            | StyloWhiteSpaceCollapse::PreserveSpaces
+            | StyloWhiteSpaceCollapse::BreakSpaces,
+        ) => false,
         Some(StyloWhiteSpaceCollapse::PreserveBreaks) => !n.text.contains('\n'),
         Some(StyloWhiteSpaceCollapse::Collapse) | None => true,
     }
@@ -132,8 +136,8 @@ fn is_whitespace_node(n: &Node) -> bool {
 /// A flex or grid item's `order` (0 for out-of-flow boxes and text).
 fn order(n: &Node) -> i32 {
     n.primary_styles()
-        .filter(|s| !s.clone_position().is_absolutely_positioned())
-        .map(|s| s.clone_order())
+        .filter(|s| !s.slow_clone_position().is_absolutely_positioned())
+        .map(|s| s.slow_clone_order())
         .unwrap_or(0)
 }
 
@@ -175,7 +179,7 @@ fn wrapping_display(tree: &Tree, child: BoxId, in_run: bool) -> DisplayOutside {
         && (display.inside() == DisplayInside::None
             || node
                 .primary_styles()
-                .is_some_and(|s| s.clone_position().is_absolutely_positioned()))
+                .is_some_and(|s| s.slow_clone_position().is_absolutely_positioned()))
     {
         return DisplayOutside::Inline;
     }
@@ -265,11 +269,11 @@ impl<'a> Construct<'a> {
                 let node = &self.tree[child];
                 node.tag == local_name!("legend")
                     && node.primary_styles().is_some_and(|s| {
-                        let display = s.clone_display();
+                        let display = s.slow_clone_display();
                         display.outside() == DisplayOutside::Block
                             && display.inside() == DisplayInside::Flow
-                            && !s.clone_position().is_absolutely_positioned()
-                            && !s.clone_float().is_floating()
+                            && !s.slow_clone_position().is_absolutely_positioned()
+                            && !s.slow_clone_float().is_floating()
                     })
             })
         {
@@ -472,9 +476,9 @@ impl<'a> Construct<'a> {
                 continue;
             } else {
                 let position = style
-                    .map(|s| s.clone_position())
+                    .map(|s| s.slow_clone_position())
                     .unwrap_or(PositionProperty::Static);
-                let float = style.map(|s| s.clone_float()).unwrap_or(Float::None);
+                let float = style.map(|s| s.slow_clone_float()).unwrap_or(Float::None);
                 if is_collapsible_whitespace(self.tree, child_id) {
                     continue;
                 }
@@ -496,7 +500,7 @@ impl<'a> Construct<'a> {
                     DisplayOutside::Block
                     | DisplayOutside::TableCaption
                     | DisplayOutside::InternalTable => c.all_inline = false,
-                    DisplayOutside::Inline => {
+                    DisplayOutside::Inline | DisplayOutside::InternalRuby => {
                         c.all_block = false;
                         // An inline containing a block needs the anonymous-block fix-up.
                         if is_or_contains_block(self.tree, child_id) {
@@ -841,10 +845,12 @@ pub(crate) fn control_layout(
     };
     let style = n.primary_styles();
     let alignment = style
-        .map(|s| parley_style::text_align(s.clone_text_align()))
+        .map(|s| parley_style::text_align(s.slow_clone_text_align()))
         .unwrap_or(parley::Alignment::Start);
     let direction = style
-        .map(|s| parley_style::base_direction(s.clone_direction(), s.clone_unicode_bidi()))
+        .map(|s| {
+            parley_style::base_direction(s.slow_clone_direction(), s.slow_clone_unicode_bidi())
+        })
         .unwrap_or(parley::BaseDirection::Auto);
     let mut builder = layouts.ranged_builder(fonts, text, 1.0, true);
     builder.set_base_direction(direction);
@@ -882,8 +888,8 @@ pub(crate) fn build_inline_layout_into(
     let mut builder = layouts.tree_builder(fonts, scale, true, &parley_style);
     if let Some(style) = root_style {
         builder.set_base_direction(parley_style::base_direction(
-            style.clone_direction(),
-            style.clone_unicode_bidi(),
+            style.slow_clone_direction(),
+            style.slow_clone_unicode_bidi(),
         ));
     }
     let text_transform = root_style
@@ -957,9 +963,9 @@ fn build_inline_layout_recursive(
             }
             let display = n.display_style().unwrap_or(Display::inline());
             let position = style
-                .map(|s| s.clone_position())
+                .map(|s| s.slow_clone_position())
                 .unwrap_or(PositionProperty::Static);
-            let float = style.map(|s| s.clone_float()).unwrap_or(Float::None);
+            let float = style.map(|s| s.slow_clone_float()).unwrap_or(Float::None);
             let box_kind = if position.is_absolutely_positioned() {
                 InlineBoxKind::OutOfFlow
             } else if float.is_floating() {
@@ -974,10 +980,10 @@ fn build_inline_layout_recursive(
                     let whitespace = style.map(|s| {
                         [
                             StyleProperty::WhiteSpaceCollapse(parley_style::white_space_collapse(
-                                s.clone_white_space_collapse(),
+                                s.slow_clone_white_space_collapse(),
                             )),
                             StyleProperty::TextWrapMode(parley_style::text_wrap_mode(
-                                s.clone_text_wrap_mode(),
+                                s.slow_clone_text_wrap_mode(),
                             )),
                         ]
                     });

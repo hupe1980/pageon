@@ -117,7 +117,7 @@ fn layer_images(
 impl Node {
     /// `display` as layout uses it (a button input's display is blockified).
     pub(crate) fn used_display(&self) -> Option<Display> {
-        let display = self.style.as_ref()?.clone_display();
+        let display = self.style.as_ref()?.slow_clone_display();
         Some(if self.is_button_input() {
             stylo_taffy::convert::button_input_display(display)
         } else {
@@ -130,7 +130,7 @@ impl Node {
         self.style
             .as_ref()
             .map(|style| {
-                let display = style.clone_display();
+                let display = style.slow_clone_display();
                 if self.is_button_input()
                     && !matches!(
                         display.inside(),
@@ -166,7 +166,7 @@ impl Node {
     pub(crate) fn z_index(&self) -> i32 {
         self.style
             .as_ref()
-            .map(|s| s.clone_z_index().integer_or(0))
+            .map(|s| s.slow_clone_z_index().integer_or(0))
             .unwrap_or(0)
     }
 
@@ -181,10 +181,10 @@ impl Node {
             return false;
         };
 
-        let position = style.clone_position();
-        let has_z_index = !style.clone_z_index().is_auto();
+        let position = style.slow_clone_position();
+        let has_z_index = !style.slow_clone_z_index().is_auto();
 
-        if style.clone_opacity() != 1.0 {
+        if style.slow_clone_opacity() != 1.0 {
             return true;
         }
 
@@ -230,7 +230,7 @@ impl Node {
             return false;
         };
 
-        if style.clone_opacity() != 1.0 {
+        if style.slow_clone_opacity() != 1.0 {
             return true;
         }
 
@@ -239,7 +239,7 @@ impl Node {
             return true;
         }
 
-        if !matches!(style.clone_clip_path(), ClipPath::None) {
+        if !matches!(style.slow_clone_clip_path(), ClipPath::None) {
             return true;
         }
 

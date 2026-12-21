@@ -154,7 +154,9 @@ fn percent_plus_length(
             // hands it back to `resolve_calc_value`, which reads it as that type.
             #[allow(unsafe_code)]
             unsafe {
-                taffy::Dimension::from_raw(taffy::CompactLength::calc(ptr))
+                taffy::Dimension::from_raw(taffy::CompactLength::calc(taffy::CalcHandle::from_ptr(
+                    ptr,
+                )))
             }
         }
         UnpackedLengthPercentage::Length(len) => style_helpers::length(len.px()),
@@ -190,12 +192,12 @@ pub(crate) fn build_table_context(tree: &Tree, root: BoxId) -> (TableContext, Ve
     style.grid_auto_rows = Vec::new();
 
     // The fixed table layout needs a width.
-    let is_fixed = match stylo_styles.clone_table_layout() {
+    let is_fixed = match stylo_styles.slow_clone_table_layout() {
         TableLayout::Fixed => !style.size.width.is_auto(),
         TableLayout::Auto => false,
     };
-    let border_collapse = stylo_styles.clone_border_collapse();
-    let border_spacing = stylo_styles.clone_border_spacing().0;
+    let border_collapse = stylo_styles.slow_clone_border_collapse();
+    let border_spacing = stylo_styles.slow_clone_border_spacing().0;
 
     let mut columns: Vec<TableColumn> = Vec::new();
     let mut column_sizes: Vec<TrackSizingFunction> = Vec::new();
@@ -216,7 +218,10 @@ pub(crate) fn build_table_context(tree: &Tree, root: BoxId) -> (TableContext, Ve
     let mut calc_values: Vec<LengthPercentage> = Vec::new();
     // Header groups first, footer groups last.
     let row_group_order = |c: BoxId| -> u8 {
-        match tree[c].primary_styles().map(|s| s.clone_display().inside()) {
+        match tree[c]
+            .primary_styles()
+            .map(|s| s.slow_clone_display().inside())
+        {
             Some(DisplayInside::TableHeaderGroup) => 0,
             Some(DisplayInside::TableFooterGroup) => 2,
             _ => 1,
@@ -482,7 +487,7 @@ fn collect_table_cells(tree: &Tree, id: BoxId, cx: &mut Cells<'_>) {
         return;
     };
     // Absolutely positioned boxes are laid out by their containing block, not the grid.
-    let position = stylo_style.clone_position();
+    let position = stylo_style.slow_clone_position();
     if position.is_absolutely_positioned() {
         cx.oof_children
             .push((id, stylo_taffy::convert::position(position)));
@@ -511,7 +516,7 @@ fn collect_table_cells(tree: &Tree, id: BoxId, cx: &mut Cells<'_>) {
             *cx.row += 1;
             cx.cursor.start_row();
             let height = {
-                let h = stylo_taffy::convert::dimension(&stylo_style.clone_height());
+                let h = stylo_taffy::convert::dimension(&stylo_style.slow_clone_height());
                 (h.tag() == taffy::CompactLength::LENGTH_TAG).then(|| h.value())
             };
             cx.rows.push(TableRow {
@@ -671,8 +676,8 @@ impl taffy::LayoutPartialTree for TableTreeWrapper<'_, '_> {
         &self.ctx.style
     }
 
-    fn resolve_calc_value(&self, calc_ptr: *const (), parent_size: f32) -> f32 {
-        resolve_calc_value(calc_ptr, parent_size)
+    fn resolve_calc_value(&self, calc: taffy::CalcHandle, parent_size: f32) -> f32 {
+        resolve_calc_value(calc, parent_size)
     }
 
     fn set_unrounded_layout(&mut self, node_id: taffy::NodeId, layout: &taffy::Layout) {
@@ -717,7 +722,7 @@ impl taffy::LayoutGridContainer for TableTreeWrapper<'_, '_> {
 fn bottom_caption(tree: &Tree, id: BoxId) -> bool {
     tree[id]
         .primary_styles()
-        .is_some_and(|s| s.clone_caption_side() == CaptionSide::Bottom)
+        .is_some_and(|s| s.slow_clone_caption_side() == CaptionSide::Bottom)
 }
 
 impl TableTreeWrapper<'_, '_> {
@@ -850,7 +855,10 @@ impl TableTreeWrapper<'_, '_> {
         candidates.translate(taffy::Point { x: 0., y: top });
         grid.oof_candidates.append(&mut candidates);
         grid.size.height += top + bottom;
-        grid.scrollable_overflow_rect.bottom += top + bottom;
+        let mut overflow = grid.scrollable_overflow_rect.rect();
+        overflow.bottom += top + bottom;
+        grid.scrollable_overflow_rect =
+            taffy::ScrollableOverflow::new(overflow, grid.scrollable_overflow_rect.is_reversed());
         for baseline in [&mut grid.baselines.first, &mut grid.baselines.last]
             .into_iter()
             .flatten()

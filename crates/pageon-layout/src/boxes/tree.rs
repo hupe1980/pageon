@@ -256,7 +256,7 @@ impl Node {
     /// The computed `display` (`None` for text); button inputs are blockified (`inline-block`
     /// or `block`).
     pub(crate) fn display_style(&self) -> Option<Display> {
-        let display = self.style.as_ref()?.clone_display();
+        let display = self.style.as_ref()?.slow_clone_display();
         Some(if self.is_button_input() {
             stylo_taffy::convert::button_input_display(display)
         } else {
@@ -522,7 +522,7 @@ impl Tree {
                 n.tag = local.clone();
                 n.style = Some(style.clone());
                 n.parent = Some(parent);
-                let undisplayed = style.clone_display().is_none();
+                let undisplayed = style.slow_clone_display().is_none();
                 let me = self.push(n);
                 self.by_dom.insert(id, me);
                 // Deeper than MAX_DEPTH: laid out as a child of the ancestor at that depth.

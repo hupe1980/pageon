@@ -39,6 +39,12 @@ All notable changes to this project are documented here. The format follows
 - Table captions reserve space above or below the rows. Percentage cells in tables with a defined width respect their share, and inline cell content no longer counts collapsed borders twice.
 - Hidden fields, scripts and absolutely positioned inputs between inline controls no longer force a line break.
 - Single-line text fields align with surrounding text. Radio buttons use the same sizing rules as checkboxes.
+- Tables with a nonzero `border` attribute draw their outer border at that width and a 1 px inset border around each cell, as browsers do.
+- `word-break: break-word` and the `font-variant-caps` values `all-small-caps`, `petite-caps`, `all-petite-caps`, `unicase` and `titling-caps` apply.
+
+### Dependencies
+
+- Style and layout: Stylo 0.26 and selectors 0.44 (from 0.22 and 0.41), Taffy 0.17 (from 0.15.1) and stylo_taffy 0.3.0-beta.8. Box geometry against Chromium is unchanged.
 
 ## [0.8.0] - 2026-12-21
 

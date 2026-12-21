@@ -80,7 +80,7 @@ fn is_flex_or_grid_item(tree: &Tree, id: BoxId) -> bool {
         let Some(style) = tree[p].primary_styles() else {
             return false;
         };
-        let display = style.clone_display();
+        let display = style.slow_clone_display();
         if display.is_contents() {
             parent = tree[p].parent;
             continue;
@@ -111,7 +111,7 @@ pub(crate) fn snapshot_styles(styles: &ComputedValues) -> [String; 8] {
 pub(crate) fn value(tree: &Tree, id: BoxId, property: &str) -> Option<String> {
     let node = &tree[id];
     let styles: &ComputedValues = node.primary_styles()?;
-    let display = styles.clone_display();
+    let display = styles.slow_clone_display();
     // Non-atomic inline elements are style spans in their inline root's layout, not boxes:
     // their layout-dependent properties resolve to computed values.
     let is_non_atomic_inline = display.outside() == DisplayOutside::Inline
@@ -254,7 +254,7 @@ pub(crate) fn value(tree: &Tree, id: BoxId, property: &str) -> Option<String> {
         "top" | "right" | "bottom" | "left" if has_layout_box => {
             let parent = containing_block(tree, id).map(|p| *tree[p].final_layout());
             let pos = styles.get_position();
-            match styles.clone_position() {
+            match styles.slow_clone_position() {
                 // The relative offset: an `auto` side is the negation of the opposite one;
                 // both set (overconstrained), each its computed value.
                 Position::Relative => {
