@@ -1,11 +1,12 @@
-//! The bundled font context: Liberation fonts only, never host fonts, so geometry is identical
-//! on every machine. Generic families and common web family names map to the metric-compatible
-//! Liberation faces.
+//! Bundled fonts only. Liberation supplies the common web families. Script
+//! fallback and emoji use the same fixed faces across layout and canvas.
 
 use std::sync::{Arc, OnceLock};
 
 use parley::FontContext;
-use parley::fontique::{Blob, FamilyId, FontInfoOverride, GenericFamily};
+use parley::fontique::{
+    Blob, Collection, CollectionOptions, FamilyId, FontInfoOverride, GenericFamily, Script,
+};
 
 macro_rules! font {
     ($file:literal) => {
@@ -16,7 +17,7 @@ macro_rules! font {
     };
 }
 
-pub(crate) const FONTS: [(&str, &[u8]); 12] = [
+const LIBERATION: [(&str, &[u8]); 12] = [
     font!("LiberationSans-Regular.ttf"),
     font!("LiberationSans-Bold.ttf"),
     font!("LiberationSans-Italic.ttf"),
@@ -44,34 +45,46 @@ fn aliases(family: &str) -> &'static [&'static str] {
 /// triangles) at the metrics list markers are laid out with.
 const BULLET: &[u8] = include_bytes!("../fonts/moz-bullet-font.otf");
 
-fn bullet() -> &'static Blob<u8> {
-    static BULLET_BLOB: OnceLock<Blob<u8>> = OnceLock::new();
-    BULLET_BLOB.get_or_init(|| Blob::new(Arc::new(BULLET.to_vec())))
+const ARABIC: &[u8] = include_bytes!("../fonts/IBMPlexSansArabic-Regular.ttf");
+const JAPANESE: &[u8] = include_bytes!("../fonts/MPLUS1p-Regular.ttf");
+const EMOJI: &[u8] = include_bytes!("../fonts/NotoEmoji[wght].ttf");
+
+pub(crate) fn svg_fonts() -> impl Iterator<Item = &'static [u8]> {
+    LIBERATION
+        .into_iter()
+        .map(|(_, bytes)| bytes)
+        .chain([ARABIC, JAPANESE, EMOJI])
 }
 
-fn blobs() -> &'static Vec<(&'static str, Blob<u8>)> {
-    static BLOBS: OnceLock<Vec<(&'static str, Blob<u8>)>> = OnceLock::new();
-    BLOBS.get_or_init(|| {
-        FONTS
-            .iter()
-            .map(|(name, bytes)| (*name, Blob::new(Arc::new(bytes.to_vec()))))
-            .collect()
-    })
-}
-
-/// A font context with the bundled fonts, generic families and aliases.
+/// Reuse the registered collection. Each caller gets its own query and source cache.
 pub(crate) fn context() -> FontContext {
-    let mut ctx = FontContext::default();
+    static FONTS: OnceLock<Collection> = OnceLock::new();
+    FontContext {
+        collection: FONTS.get_or_init(collection).clone(),
+        source_cache: Default::default(),
+    }
+}
+
+fn blob(bytes: &'static [u8]) -> Blob<u8> {
+    Blob::new(Arc::new(bytes))
+}
+
+fn collection() -> Collection {
+    let mut collection = Collection::new(CollectionOptions {
+        system_fonts: false,
+        ..Default::default()
+    });
     let mut families: Vec<(&str, FamilyId)> = Vec::new();
-    for (name, blob) in blobs() {
+    for (name, bytes) in LIBERATION {
+        let blob = blob(bytes);
         let family = name.split('-').next().unwrap_or_default();
-        for (id, _) in ctx.collection.register_fonts(blob.clone(), None) {
+        for (id, _) in collection.register_fonts(blob.clone(), None) {
             if !families.iter().any(|(f, _)| *f == family) {
                 families.push((family, id));
             }
         }
         for alias in aliases(family) {
-            ctx.collection.register_fonts(
+            collection.register_fonts(
                 blob.clone(),
                 Some(FontInfoOverride {
                     family_name: Some(alias),
@@ -80,7 +93,7 @@ pub(crate) fn context() -> FontContext {
             );
         }
     }
-    ctx.collection.register_fonts(bullet().clone(), None);
+    collection.register_fonts(blob(BULLET), None);
     let id = |f: &str| families.iter().find(|(n, _)| *n == f).map(|(_, id)| *id);
     let (sans, serif, mono) = (
         id("LiberationSans"),
@@ -97,15 +110,66 @@ pub(crate) fn context() -> FontContext {
         (GenericFamily::UiMonospace, mono),
     ] {
         if let Some(f) = family {
-            ctx.collection
-                .set_generic_families(generic, std::iter::once(f));
+            collection.set_generic_families(generic, std::iter::once(f));
         }
     }
-    ctx
+    for (bytes, scripts) in [
+        (ARABIC, &[*b"Arab"][..]),
+        (JAPANESE, &[*b"Hani", *b"Hira", *b"Kana"][..]),
+    ] {
+        for (family, _) in collection.register_fonts(blob(bytes), None) {
+            for script in scripts {
+                collection.set_fallbacks(Script::from_bytes(*script), std::iter::once(family));
+            }
+        }
+    }
+    for (family, _) in collection.register_fonts(blob(EMOJI), None) {
+        collection.set_generic_families(GenericFamily::Emoji, std::iter::once(family));
+    }
+    collection
 }
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn fallback_faces_fit_the_bundle_budget() {
+        assert!(
+            super::ARABIC.len() + super::JAPANESE.len() + super::EMOJI.len() <= 4 * 1024 * 1024
+        );
+    }
+
+    #[test]
+    fn fallback_shapes_real_glyphs_and_joined_sequences() {
+        let mut ctx = super::context();
+        let mut layouts = parley::LayoutContext::<()>::new();
+        let mut shape = |text: &str| {
+            let mut builder = layouts.ranged_builder(&mut ctx, text, 1., true);
+            builder.push_default(parley::StyleProperty::FontFamily(
+                parley::FontFamily::Source(std::borrow::Cow::Borrowed("Arial")),
+            ));
+            let mut layout = builder.build(text);
+            layout.break_all_lines(None);
+            let mut glyphs = Vec::new();
+            for line in layout.lines() {
+                for item in line.items() {
+                    if let parley::PositionedLayoutItem::GlyphRun(run) = item {
+                        glyphs.extend(run.positioned_glyphs().map(|g| g.id));
+                    }
+                }
+            }
+            assert!(
+                !glyphs.is_empty() && !glyphs.contains(&0),
+                "{text}: {glyphs:?}"
+            );
+            glyphs
+        };
+        assert_eq!(shape("送信する").len(), 4);
+        assert_eq!(shape("👩‍💻").len(), 1);
+        assert_ne!(shape("👩‍💻"), shape("🚲"));
+        assert_ne!(shape("بب"), shape("ب").repeat(2));
+        shape("שלום");
+    }
+
     #[test]
     fn the_bullet_font_serves_its_family() {
         let mut ctx = super::context();

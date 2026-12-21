@@ -6,6 +6,40 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Breaking changes
+
+- The low-level Rust types `Page`, `FramePage`, `DomNode` and `Layout` in `pageon-agent` borrow from the capture. Keep it alive while inspecting a page. Use `&str` for AX ID lookups.
+
+### Added
+
+- Rust hosts can inspect sandbox preparation, process launch and handshake durations with `Sandbox::startup()`.
+- `pageon bench --json --samples` exports run timings and peak RSS in bytes. The table distinguishes median timings from maximum RSS.
+
+### Security
+
+- Omit message excerpts and input values from broker JSON errors. Diagnostics retain the error category and available location.
+
+### Performance
+
+- Skip a preliminary accessibility-tree walk on first views without label text. Reuse control names and roles when assigning refs.
+- Move accessible names, form values and completed text views into their output representations without cloning the strings.
+- Avoid rebuilding the accessibility tree to read the page title during capture.
+- Compute the bounds of spans in dense paragraphs together to avoid rescanning the paragraph for every element.
+- Stop reformatting adjacent text once further runs cannot change the clipped line.
+- Reuse serialized CSS values within each document capture. Rust callers can read multiple elements with `Layout::snapshot_style_reader()`.
+
+### Fixed
+
+- Nested frames resolve owners within their parent and include each ancestor offset once.
+- Use bundled fallback fonts for Arabic, Japanese and emoji in layout and canvas. This fixes missing glyphs and improves button sizing on multilingual pages.
+- Source-less inline images display their alternative text. Empty image URLs no longer request the page itself.
+- Text spans use their own font bounds for layout and hit testing beside taller content.
+- Empty inline elements retain their position without adding a blank line or erasing an explicit container size.
+- Fieldset legends fit their content, wrap at the available width and leave a gap in the top border.
+- Table captions reserve space above or below the rows. Percentage cells in tables with a defined width respect their share, and inline cell content no longer counts collapsed borders twice.
+- Hidden fields, scripts and absolutely positioned inputs between inline controls no longer force a line break.
+- Single-line text fields align with surrounding text. Radio buttons use the same sizing rules as checkboxes.
+
 ## [0.8.0] - 2026-12-21
 
 ### Breaking changes

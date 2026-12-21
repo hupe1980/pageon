@@ -27,7 +27,9 @@ fn the_cage_holds() {
         "{}",
         sb.receipt()
     );
+    let timing = sb.startup();
     let probe = sb.probe().unwrap_or_else(|e| panic!("{e}"));
+    assert_eq!(sb.startup(), timing);
     println!("{}\nprobe: {probe}", sb.receipt());
     for check in [
         "js=ok",
@@ -670,45 +672,101 @@ fn cancellation_reaps_the_renderer_before_a_blocked_guard_returns() {
 #[ignore = "timing; run alone in release"]
 #[allow(clippy::disallowed_methods)]
 fn sandbox_startup() {
-    fn launch() -> u128 {
+    fn launch() -> [u128; 4] {
         let env = Replay::new(Log::default());
         let opts = options();
         let start = std::time::Instant::now();
         let sandbox = Sandbox::new(env, opts).unwrap();
-        let micros = start.elapsed().as_micros();
-        drop(sandbox);
-        micros
+        let elapsed = start.elapsed();
+        let timing = sandbox.startup();
+        assert_eq!(
+            timing.total(),
+            timing.prepare + timing.spawn + timing.handshake
+        );
+        assert!(timing.total() <= elapsed);
+        [elapsed, timing.prepare, timing.spawn, timing.handshake].map(|d| d.as_micros())
     }
 
     const CHILD: &str = "PAGEON_SANDBOX_TIMING_CHILD";
     if std::env::var_os(CHILD).is_some() {
-        let first = launch();
-        let second = launch();
-        println!("sandbox_pair={first},{second}");
+        let pair = [launch(), launch()];
+        println!("sandbox_pair={}", serde_json::to_string(&pair).unwrap());
         return;
     }
 
     let exe = std::env::current_exe().unwrap();
-    let mut first = [0u128; 11];
-    let mut second = first;
-    for i in 0..first.len() {
+    let mut pairs = Vec::new();
+    for _ in 0..11 {
         let output = std::process::Command::new(&exe)
             .env(CHILD, "1")
             .args(["--ignored", "--exact", "sandbox_startup", "--nocapture"])
             .output()
             .unwrap();
-        assert!(output.status.success(), "{output:?}");
+        assert!(
+            output.status.success(),
+            "startup sample failed: {}",
+            output.status
+        );
         let stdout = String::from_utf8(output.stdout).unwrap();
         let pair = stdout
-            .split_once("sandbox_pair=")
-            .expect("missing startup sample")
-            .1;
-        let (a, b) = pair.lines().next().unwrap().split_once(',').unwrap();
-        first[i] = a.parse().unwrap();
-        second[i] = b.parse().unwrap();
+            .lines()
+            .find_map(|line| line.strip_prefix("sandbox_pair="))
+            .expect("missing startup sample");
+        pairs.push(serde_json::from_str::<[[u128; 4]; 2]>(pair).unwrap());
     }
-    println!("sandbox ready us: first={first:?} second={second:?}");
-    first.sort_unstable();
-    second.sort_unstable();
-    println!("sandbox median us: first={} second={}", first[5], second[5]);
+    for (i, label) in ["ready", "prepare", "spawn", "handshake"]
+        .iter()
+        .enumerate()
+    {
+        let mut first: Vec<_> = pairs.iter().map(|p| p[0][i]).collect();
+        let mut second: Vec<_> = pairs.iter().map(|p| p[1][i]).collect();
+        println!("sandbox {label} us: first={first:?} second={second:?}");
+        first.sort_unstable();
+        second.sort_unstable();
+        println!(
+            "sandbox {label} median us: first={} second={}",
+            first[5], second[5]
+        );
+    }
+}
+
+#[test]
+fn wrapped_caption_respects_session_deadline_and_cleanup() {
+    use std::time::{Duration, Instant};
+    let url = "https://shop.test/";
+    let body = format!(
+        "<table style='width:120px'><caption>{}</caption><tr><td><button onclick=\"this.textContent='Selected'\">Order</button></td></tr></table>",
+        "wrapped words ".repeat(512)
+    );
+    let mut sb = Sandbox::new(Replay::new(site(vec![html(url, &body)])), options()).unwrap();
+    let mut other = Sandbox::new(
+        Replay::new(site(vec![html(url, "<button>Independent</button>")])),
+        options(),
+    )
+    .unwrap();
+    let pid = sb.process_id();
+    let deadline = Duration::from_secs(5);
+    sb.set_command_timeout(deadline);
+    #[allow(clippy::disallowed_methods)] // Sandbox deadlines use elapsed wall time.
+    let start = Instant::now();
+    {
+        let mut tab = sb.open(url, LoadOptions::default()).unwrap();
+        let order = find(&tab.observe_full().unwrap(), "button", "Order");
+        tab.act(Action::Click(order)).unwrap();
+        assert!(tab.observe_full().unwrap().contains("Selected"));
+    }
+    assert!(start.elapsed() < deadline);
+    drop(sb);
+    while group_exists(pid) && start.elapsed() < deadline {
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    assert!(!group_exists(pid));
+    assert!(
+        other
+            .open(url, LoadOptions::default())
+            .unwrap()
+            .observe()
+            .unwrap()
+            .contains("Independent")
+    );
 }

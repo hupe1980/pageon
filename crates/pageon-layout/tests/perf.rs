@@ -27,3 +27,63 @@ fn layout_is_fast() {
     println!("layout p50 checkout {t:.2} ms, long list {b:.2} ms");
     assert!(t < 15.0 && b < 50.0);
 }
+
+/// CSS serialization during capture. Both paths use the same laid-out document.
+#[test]
+#[ignore = "timing; run in release on a quiet host"]
+fn profile_snapshot_styles() {
+    use pageon_dom::Edge;
+    use std::{hint::black_box, time::Instant};
+
+    use std::fmt::Write;
+    let mut unique = String::new();
+    for z in 0..3000 {
+        write!(
+            unique,
+            r#"<span style="position:relative;z-index:{z}">Text</span>"#
+        )
+        .unwrap();
+    }
+    for (name, html) in [
+        ("long-list", include_str!("geometry/long-list.html")),
+        ("unique", unique.as_str()),
+    ] {
+        let dom = parse_document(html, ParseOptions::default());
+        let layout = Layout::new(&dom, Viewport::default(), &[], None);
+        let ids: Vec<_> = dom
+            .traverse(dom.root())
+            .filter_map(|edge| match edge {
+                Edge::Enter(id) if dom.get(id)?.local_name().is_some() => Some(id),
+                _ => None,
+            })
+            .collect();
+        let mut read = layout.snapshot_style_reader();
+        for &id in &ids {
+            assert_eq!(read(id).as_deref(), layout.snapshot_styles(id).as_ref());
+        }
+        let mut single = [0; 11];
+        let mut batch = [0; 11];
+        for i in 0..11 {
+            for shared in [i % 2 == 0, i % 2 != 0] {
+                let start = Instant::now();
+                if shared {
+                    let mut read = layout.snapshot_style_reader();
+                    for &id in &ids {
+                        black_box(read(id));
+                    }
+                } else {
+                    for &id in &ids {
+                        black_box(layout.snapshot_styles(id));
+                    }
+                }
+                (if shared { &mut batch } else { &mut single })[i] = start.elapsed().as_micros();
+            }
+        }
+        single.sort_unstable();
+        batch.sort_unstable();
+        println!(
+            "{name} median us: one_off={} reader={}",
+            single[5], batch[5]
+        );
+    }
+}

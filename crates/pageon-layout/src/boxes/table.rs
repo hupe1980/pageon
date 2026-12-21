@@ -16,6 +16,7 @@ use style::values::computed::calc::CalcPercentageLeaf;
 use style::values::computed::length_percentage::{
     CalcLengthPercentage, CalcNode, ComputedLeaf, Unpacked as UnpackedLengthPercentage,
 };
+use style::values::computed::table::CaptionSide;
 use style::values::computed::{BorderStyle, Length, LengthPercentage};
 use style::values::generics::Optional;
 use style::values::specified::box_::{DisplayInside, DisplayOutside};
@@ -38,6 +39,8 @@ pub(crate) struct TableTreeWrapper<'a, 'p> {
 pub(crate) struct TableContext {
     pub(crate) style: taffy::Style<Atom>,
     pub(crate) cells: Vec<TableCell>,
+    /// In-flow captions belong to the wrapper, outside the row tracks.
+    pub(crate) captions: Vec<BoxId>,
     /// Absolutely positioned boxes among the table's row groups and rows: no part of the grid.
     pub(crate) oof_children: Vec<(BoxId, taffy::Position)>,
     pub(crate) rows: Vec<TableRow>,
@@ -168,6 +171,7 @@ fn table_taffy_style(style: &style::properties::ComputedValues) -> taffy::Style<
 /// The grid of the table `root`, and its layout children (cells, then out-of-flow boxes).
 pub(crate) fn build_table_context(tree: &Tree, root: BoxId) -> (TableContext, Vec<BoxId>) {
     let mut cells: Vec<TableCell> = Vec::new();
+    let mut captions = Vec::new();
     let mut oof_children: Vec<(BoxId, taffy::Position)> = Vec::new();
     let mut rows: Vec<TableRow> = Vec::new();
     let mut row = 0u16;
@@ -224,6 +228,8 @@ pub(crate) fn build_table_context(tree: &Tree, root: BoxId) -> (TableContext, Ve
         row: &mut row,
         cursor: &mut cursor,
         cells: &mut cells,
+        captions: &mut captions,
+        definite_width: !style.size.width.is_auto(),
         oof_children: &mut oof_children,
         rows: &mut rows,
         columns: &mut column_sizes,
@@ -348,15 +354,19 @@ pub(crate) fn build_table_context(tree: &Tree, root: BoxId) -> (TableContext, Ve
         };
     }
 
+    // Stable order on each side lets us position every caption in one pass.
+    captions.sort_by_key(|&id| bottom_caption(tree, id));
     let layout_children = cells
         .iter()
         .map(|c| c.node_id)
+        .chain(captions.iter().copied())
         .chain(oof_children.iter().map(|(id, _)| *id))
         .collect();
     (
         TableContext {
             style,
             cells,
+            captions,
             oof_children,
             rows,
             columns,
@@ -448,6 +458,8 @@ struct Cells<'a> {
     row: &'a mut u16,
     cursor: &'a mut ColumnCursor,
     cells: &'a mut Vec<TableCell>,
+    captions: &'a mut Vec<BoxId>,
+    definite_width: bool,
     oof_children: &'a mut Vec<(BoxId, taffy::Position)>,
     rows: &'a mut Vec<TableRow>,
     columns: &'a mut Vec<TrackSizingFunction>,
@@ -474,6 +486,10 @@ fn collect_table_cells(tree: &Tree, id: BoxId, cx: &mut Cells<'_>) {
     if position.is_absolutely_positioned() {
         cx.oof_children
             .push((id, stylo_taffy::convert::position(position)));
+        return;
+    }
+    if display.outside() == DisplayOutside::TableCaption {
+        cx.captions.push(id);
         return;
     }
     match display.inside() {
@@ -558,6 +574,12 @@ fn collect_table_cells(tree: &Tree, id: BoxId, cx: &mut Cells<'_>) {
                             cx.percent_columns
                                 .push((col, style.size.width.value(), extra));
                             style_helpers::percent(style.size.width.value())
+                        } else if cx.definite_width && colspan == 1 {
+                            // Preserve the cell's intrinsic minimum when the content is wider.
+                            style_helpers::minmax(
+                                style_helpers::auto(),
+                                style_helpers::percent(style.size.width.value()),
+                            )
                         } else {
                             style_helpers::auto()
                         }
@@ -601,7 +623,7 @@ fn collect_table_cells(tree: &Tree, id: BoxId, cx: &mut Cells<'_>) {
             });
             cx.cursor.place(colspan, rowspan);
         }
-        // Captions and other boxes in a table: ignored.
+        // Captions are laid out separately from the cell grid.
         _ => {}
     }
 }
@@ -689,5 +711,152 @@ impl taffy::LayoutGridContainer for TableTreeWrapper<'_, '_> {
 
     fn set_detailed_grid_info(&mut self, _node_id: taffy::NodeId, info: DetailedGridInfo<Atom>) {
         *self.ctx.computed_grid_info.borrow_mut() = Some(info);
+    }
+}
+
+fn bottom_caption(tree: &Tree, id: BoxId) -> bool {
+    tree[id]
+        .primary_styles()
+        .is_some_and(|s| s.clone_caption_side() == CaptionSide::Bottom)
+}
+
+impl TableTreeWrapper<'_, '_> {
+    pub(crate) fn layout_table(
+        &mut self,
+        id: taffy::NodeId,
+        mut inputs: taffy::LayoutInput,
+    ) -> (taffy::LayoutOutput, f32) {
+        use taffy::prelude::TaffyMinContent;
+        use taffy::{LayoutInput, RunMode, Size, compute_grid_layout};
+        if self.ctx.captions.is_empty() {
+            return (compute_grid_layout(self, id, inputs), 0.);
+        }
+        // The wrapper's measured height includes captions, the grid's does not.
+        inputs.known_dimensions.height = None;
+        let mut grid = compute_grid_layout(self, id, inputs);
+        if inputs.known_dimensions.width.is_none() && self.ctx.style.size.width.is_auto() {
+            // A short row or an empty table must still fit its longest caption word.
+            let mut min_width = 0.0_f32;
+            for &caption in &self.ctx.captions {
+                let size = self
+                    .pass
+                    .compute_child_layout(
+                        caption.into(),
+                        LayoutInput {
+                            run_mode: RunMode::ComputeSize,
+                            available_space: Size::MIN_CONTENT,
+                            known_dimensions: Size::NONE,
+                            parent_size: Size::NONE,
+                            ..inputs
+                        },
+                    )
+                    .size;
+                min_width = min_width.max(size.width);
+            }
+            if min_width > grid.size.width {
+                inputs.known_dimensions.width = Some(min_width);
+                grid = compute_grid_layout(self, id, inputs);
+            }
+        }
+        let top = self.layout_captions(inputs, &mut grid);
+        (grid, top)
+    }
+
+    /// Stack captions against the grid's used width. Keep track positions in sync
+    /// with the cells because collapsed borders paint directly from those tracks.
+    fn layout_captions(
+        &mut self,
+        inputs: taffy::LayoutInput,
+        grid: &mut taffy::LayoutOutput,
+    ) -> f32 {
+        use taffy::{AvailableSpace, CoreStyle as _, ResolveOrZero as _, RunMode, Size};
+        let perform = inputs.run_mode == RunMode::PerformLayout;
+        let mut top = 0.0;
+        let mut bottom = 0.0;
+        let mut candidates = std::mem::take(&mut grid.oof_candidates);
+        for &id in &self.ctx.captions {
+            let node = &self.pass.tree[id];
+            let below = bottom_caption(self.pass.tree, id);
+            let width = grid.size.width;
+            let style = node.layout_style();
+            let margin = style
+                .margin()
+                .resolve_or_zero(Some(width), resolve_calc_value);
+            let border = style
+                .border()
+                .resolve_or_zero(Some(width), resolve_calc_value);
+            let padding = style
+                .padding()
+                .resolve_or_zero(Some(width), resolve_calc_value);
+            let available = (width - margin.horizontal_axis_sum()).max(0.);
+            let mut output = self.pass.compute_child_layout(
+                id.into(),
+                taffy::LayoutInput {
+                    known_dimensions: Size {
+                        width: style.size().width.is_auto().then_some(available),
+                        height: None,
+                    },
+                    parent_size: Size {
+                        width: Some(width),
+                        height: None,
+                    },
+                    available_space: Size {
+                        width: AvailableSpace::Definite(available),
+                        height: AvailableSpace::MaxContent,
+                    },
+                    sizing_mode: taffy::SizingMode::InherentSize,
+                    axis: taffy::RequestedAxis::Both,
+                    vertical_margins_are_collapsible: taffy::Line::FALSE,
+                    ..inputs
+                },
+            );
+            let y = if below {
+                top + grid.size.height + bottom
+            } else {
+                top
+            };
+            if perform {
+                let layout = &mut self.pass.tree[id].layout.unrounded;
+                layout.location = taffy::Point {
+                    x: margin.left,
+                    y: y + margin.top,
+                };
+                layout.size = output.size;
+                layout.margin = margin;
+                layout.border = border;
+                layout.padding = padding;
+                layout.scrollable_overflow_rect = output.scrollable_overflow_rect;
+                output.oof_candidates.translate(layout.location);
+                grid.oof_candidates.append(&mut output.oof_candidates);
+            }
+            let height = output.size.height + margin.vertical_axis_sum();
+            if below {
+                bottom += height;
+            } else {
+                top += height;
+            }
+        }
+        if perform && top != 0. {
+            for cell in &self.ctx.cells {
+                self.pass.tree[cell.node_id].layout.unrounded.location.y += top;
+            }
+            if let Some(info) = self.ctx.computed_grid_info.borrow_mut().as_mut() {
+                for pos in &mut info.rows.positions {
+                    pos.start += top;
+                    pos.end += top;
+                }
+            }
+        }
+        candidates.translate(taffy::Point { x: 0., y: top });
+        grid.oof_candidates.append(&mut candidates);
+        grid.size.height += top + bottom;
+        grid.scrollable_overflow_rect.bottom += top + bottom;
+        for baseline in [&mut grid.baselines.first, &mut grid.baselines.last]
+            .into_iter()
+            .flatten()
+        {
+            *baseline += top;
+        }
+        top
     }
 }

@@ -10,6 +10,8 @@ url="file://$PWD/bench/fixtures/pages/checkout.html"
 "$AFTER" bench "$url" --runs 11 --against before.json -- --allow-files
 ```
 
+Add `--samples` alongside `--json` to inspect individual runs. The table shows median times and the highest fetch RSS in MiB. Only fetch wall time, CPU and peak RSS belong to the same process at each index. Cold session and warm timings come from separate loops.
+
 A skipped comparison includes a reason. If you refresh the recording, collect both measurements again. The percentages describe these runs only. Use alternating paired trials for performance claims.
 
 ## Compare pageon and Chromium
@@ -33,7 +35,15 @@ cargo test --locked --release -p pageon --test sandbox sandbox_startup -- --igno
 
 Each of 11 fresh test processes launches two sandboxed renderers in sequence. Both start from scratch. The host can reuse process-local resources for the second launch. The timer starts at `Sandbox::new` and stops after the protocol greeting. It excludes host startup, renderer teardown and page loading.
 
-Compare the first and second medians in microseconds. The raw samples show outliers, including the first launch after a rebuild. Use the same binary and host for comparisons. Use `pageon bench` above for the full cost of a new CLI process.
+The `ready` row measures the whole call. The other rows use `Sandbox::startup()` to split it into consecutive host intervals.
+
+| Row | Includes |
+| --- | --- |
+| `prepare` | Resolve the executable, prepare the policy and cage, build the command |
+| `spawn` | Launch the renderer through the cage |
+| `handshake` | Set up broker I/O and validate the renderer greeting |
+
+Compare first and second medians in microseconds. Use the measured total for each launch. Independent phase medians need not sum to the median total. The raw samples show outliers, including the first launch after a rebuild. Use the same binary and host for comparisons. Use `pageon bench` above for the full cost of a new CLI process.
 
 ## Profile a text view
 
@@ -51,9 +61,13 @@ To profile one local page, set `PAGEON_PROFILE_HTML` to the absolute path of a U
 PAGEON_PROFILE_HTML="$PWD/bench/fixtures/pages/checkout.html" cargo test --locked --release -p pageon --test observe_perf observation_stages -- --ignored --nocapture
 ```
 
-### Is token counting expensive?
+### Is the broker spending time on JSON?
 
-Run `cargo test --locked --release -p pageon-agent --test perf -- --ignored --nocapture --test-threads=1`. The real-page test measures formatting with a warm tokenizer. The first-count test times 10,000 bytes in each of two new processes. One input uses printable ASCII. The other begins with an accented letter and exercises the full split pattern.
+Run `cargo test --locked --release -p pageon --lib profile_view_reply -- --ignored --nocapture`. The test checks the reply ID and exact text on all 31 round trips. Divide the median nanoseconds by 1,000,000 to compare with milliseconds. The test uses in-memory buffers and excludes pipe I/O.
+
+### How much time goes into formatting and token counting?
+
+Run `cargo test --locked --release -p pageon-agent --test perf -- --ignored --nocapture --test-threads=1`. Use the `profile_page_join` filter for the three bundled captures. Each row compares 15 builds of the joined page (`page_join`) with 15 complete stateless views at 4,000 o200k tokens (`ax_view`). Both start from a loaded capture. The view includes the join. Compare the product list with checkout, where a label can appear before its control. The real-page test measures formatting with a warm tokenizer. The first-count test times 10,000 bytes in each of two new processes. One input uses printable ASCII. The other begins with an accented letter and exercises the full split pattern.
 
 ### Is accessible naming expensive?
 
@@ -61,7 +75,13 @@ Run `cargo test --locked --release -p pageon-agent --test perf -- --ignored --no
 cargo test --locked --release -p pageon-ax --lib profile_names -- --ignored --nocapture
 ```
 
-Compare the product list with 1,000 buttons pointing to one hidden label. Each row gives the median of 11 passes in microseconds. The test builds the tree and label index first and checks every name after each pass. Use the capture measurement above to check the impact on a whole snapshot.
+Compare the product list with 1,000 buttons pointing to one hidden label. Each row gives the median of 11 passes in microseconds. The test builds the tree and label index first and checks every name after each pass. Use the capture measurement above to check the impact on a whole snapshot. A change to how often the tree is built can affect capture time even when each naming pass costs the same.
+
+### How much time goes into serializing CSS?
+
+Run `cargo test --locked --release -p pageon-layout --test perf profile_snapshot_styles -- --ignored --nocapture`. Compare the repeated product list with 3,000 distinct z-index values. Each pass reads the same layout.
+
+To include geometry and the accessibility tree, run `cargo test --locked --release -p pageon --test observe_perf dense_inline_capture -- --ignored --nocapture` on the same 3,000-span control. The reported capture time excludes parsing and layout.
 
 ## Check a local build
 

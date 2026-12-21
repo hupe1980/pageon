@@ -190,7 +190,7 @@ impl Pass<'_> {
                 if &*tag == "input" {
                     match node.attr(&local_name!("type")) {
                         Some("hidden") => return taffy::LayoutOutput::HIDDEN,
-                        Some("checkbox") => {
+                        Some("checkbox" | "radio") => {
                             return compute_leaf_layout(
                                 inputs,
                                 &node.layout_style(),
@@ -213,8 +213,11 @@ impl Pass<'_> {
                                 },
                             );
                         }
-                        None | Some("text" | "password" | "email" | "tel" | "url" | "search") => {
-                            return compute_leaf_layout(
+                        None
+                        | Some(
+                            "text" | "password" | "email" | "tel" | "number" | "url" | "search",
+                        ) => {
+                            let mut output = compute_leaf_layout(
                                 inputs,
                                 &node.layout_style(),
                                 resolve_calc_value,
@@ -227,6 +230,25 @@ impl Pass<'_> {
                                     height: resolved_line_height.unwrap_or(16.0),
                                 },
                             );
+                            // Align the control's text with its label. Using the bottom edge
+                            // would add the parent line's descent below every input.
+                            if let Special::TextInput(text) = &node.special
+                                && let Some(line) = text.layout.lines().next()
+                            {
+                                let style = node.layout_style();
+                                let width = inputs.parent_size.width;
+                                let inset =
+                                    style.padding().resolve_or_zero(width, resolve_calc_value)
+                                        + style.border().resolve_or_zero(width, resolve_calc_value);
+                                let content = output.size.height - inset.vertical_axis_sum();
+                                let offset = ((content - text.layout.height()) * 0.5).max(0.);
+                                let baseline = inset.top + offset + line.metrics().baseline;
+                                output.baselines = taffy::Baselines {
+                                    first: Some(baseline),
+                                    last: Some(baseline),
+                                };
+                            }
+                            return output;
                         }
                         _ => {}
                     }
@@ -296,7 +318,7 @@ impl Pass<'_> {
                         pass: self,
                         ctx: context,
                     };
-                    let mut output = compute_grid_layout(&mut wrapper, node_id, inputs);
+                    let (mut output, top) = wrapper.layout_table(node_id, inputs);
 
                     // Absolutely positioned children take no part in the grid: their static
                     // position is the top left of the table's content box.
@@ -313,7 +335,7 @@ impl Pass<'_> {
                             .resolve_or_zero(parent_width, resolve_calc_value);
                         let static_position = taffy::Point {
                             x: padding.left + border.left,
-                            y: padding.top + border.top,
+                            y: top + padding.top + border.top,
                         }
                         .map(|pos| AxisStaticPosition::from_edge(pos, AxisStaticEdge::Start));
                         let in_flow = context.cells.len();
@@ -416,7 +438,14 @@ impl LayoutPartialTree for Pass<'_> {
     }
 
     fn set_unrounded_layout(&mut self, node_id: NodeId, layout: &Layout) {
-        self.node_mut(node_id).layout.unrounded = *layout;
+        let node = self.node_mut(node_id);
+        node.layout.unrounded = *layout;
+        if let Special::Legend { border, overlap } = node.special {
+            // Restore the full hit and paint box after block layout charged only
+            // the part of the legend extending past the border.
+            node.layout.unrounded.size.height += overlap;
+            node.layout.unrounded.location.y = (border - overlap) / 2.;
+        }
     }
 
     fn resolve_calc_value(&self, calc_ptr: *const (), parent_size: f32) -> f32 {
@@ -529,9 +558,24 @@ impl taffy::LayoutBlockContainer for Pass<'_> {
         inputs: taffy::LayoutInput,
         block_ctx: Option<&mut BlockContext<'_>>,
     ) -> taffy::LayoutOutput {
-        compute_cached_layout(self, node_id, inputs, |tree, node_id, inputs| {
+        let mut inputs = inputs;
+        let node = self.node(node_id);
+        let legend = matches!(node.special, Special::Legend { .. });
+        let block_ctx = if legend { None } else { block_ctx };
+        if legend && node.layout_style().size().width.is_auto() {
+            inputs.known_dimensions.width = None;
+        }
+        let mut output = compute_cached_layout(self, node_id, inputs, |tree, node_id, inputs| {
             tree.compute_child_layout_internal(node_id, inputs, block_ctx)
-        })
+        });
+        if let Special::Legend { border, overlap } = &mut self.node_mut(node_id).special {
+            let shared = output.size.height.min(*border);
+            if inputs.run_mode == RunMode::PerformLayout {
+                *overlap = shared;
+            }
+            output.size.height -= shared;
+        }
+        output
     }
 }
 

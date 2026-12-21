@@ -169,3 +169,28 @@ fn snapshot_styles_match_individual_queries() {
         assert_eq!(layout.snapshot_styles(id).unwrap_or_default(), expected);
     }
 }
+
+#[test]
+fn shared_snapshot_styles_match_one_off_queries_even_after_saturation() {
+    let mut html = "<div>first</div>".repeat(8);
+    for z in 0..300 {
+        html.push_str(&format!(
+            r#"<div style="z-index:{z};position:relative">Row</div>"#
+        ));
+    }
+    let dom = parse_document(&html, ParseOptions::default());
+    let layout = Layout::new(&dom, Viewport::default(), &[], None);
+    let mut read = layout.snapshot_style_reader();
+    assert!(read(dom.root()).is_none());
+    let ids = elements(&dom);
+    for &id in &ids {
+        let row = read(id).unwrap();
+        assert_eq!(*row, layout.snapshot_styles(id).unwrap());
+    }
+    let first = read(ids[0]).unwrap();
+    assert!(std::rc::Rc::ptr_eq(&first, &read(ids[0]).unwrap()));
+    let last = *ids.last().unwrap();
+    let uncached = read(last).unwrap();
+    assert_eq!(uncached[6], "299");
+    assert!(!std::rc::Rc::ptr_eq(&uncached, &read(last).unwrap()));
+}

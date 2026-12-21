@@ -237,3 +237,19 @@ fn shared_signatures_preserve_standalone_views_and_refs() {
         }
     }
 }
+
+#[test]
+fn a_label_in_a_child_frame_is_suppressed_even_before_its_control() {
+    use pageon_agent::{Episode, Mode};
+    let capture = Capture::load("tests/corpus/xorigin-iframe.capture.json.gz").unwrap();
+    let budget = Budget::o200k(4000);
+    let view = ax(&capture, budget);
+    assert_eq!(view.matches("Card number").count(), 1, "{view}");
+    assert!(
+        view.lines()
+            .any(|line| line.contains("textbox") && line.contains("Card number"))
+    );
+    let mut episode = Episode::new(budget, Mode::Full);
+    assert_eq!(episode.observe(&capture), view);
+    assert_eq!(episode.observe(&capture), view);
+}

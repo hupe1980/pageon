@@ -347,3 +347,71 @@ fn list_markers_keep_their_own_style_across_paints() {
         }
     }
 }
+
+#[test]
+fn collapsed_border_starts_below_the_caption() {
+    let (_, px) = paint(
+        r#"<body style="margin:0"><table style="width:120px;border-collapse:collapse">
+        <caption style="height:30px;background:red"></caption>
+        <tr><td style="border:4px solid blue;height:40px"></td></tr></table>"#,
+    );
+    assert!(close(px.pixel(50, 2).unwrap(), [255, 0, 0]));
+    assert!(close(px.pixel(50, 32).unwrap(), [0, 0, 255]));
+}
+
+#[test]
+fn fieldset_border_leaves_a_gap_for_the_legend() {
+    let (_, px) = paint(
+        r#"<body style="margin:0;background:white"><fieldset style="margin:0;border:4px solid blue;padding:10px;height:60px"><legend style="width:50px;height:20px"></legend></fieldset>"#,
+    );
+    assert!(close(px.pixel(30, 10).unwrap(), [255, 255, 255]));
+    assert!(close(px.pixel(100, 10).unwrap(), [0, 0, 255]));
+    assert!(close(px.pixel(100, 1).unwrap(), [255, 255, 255]));
+}
+
+#[test]
+fn missing_image_paints_the_redacted_alternative() {
+    let render = |alt: &str, redact: &[String]| {
+        let dom = parse(&format!("<p><img alt='{alt}'></p>"));
+        let options = LayoutOptions {
+            redact,
+            ..LayoutOptions::default()
+        };
+        let mut layout = Layout::with_options(&dom, Viewport::default(), &[], None, &options);
+        layout.paint(viewport(&layout), 1.).unwrap()
+    };
+    let masked = render("private", &["private".into()]);
+    assert!(masked == render("•••••••", &[]));
+    assert!(masked != render("private", &[]));
+}
+
+#[test]
+fn empty_image_sources_do_not_request_the_document() {
+    let dom = parse(
+        r#"<img alt="Missing"><img src="" alt="Empty"><img src="  " alt="Blank">
+        <img src="" srcset="/actual.png 1x" alt="Candidate">"#,
+    );
+    let images = Images::new();
+    let layout = Layout::with_options(
+        &dom,
+        Viewport::default(),
+        &[],
+        Some("https://site.test/page"),
+        &with_images(&images),
+    );
+    assert_eq!(layout.wanted_images(), ["https://site.test/actual.png"]);
+}
+
+#[test]
+fn multilingual_paint_is_repeatable_and_distinguishes_glyphs() {
+    let html = include_str!("geometry/i18n.html");
+    let (_, first) = paint(html);
+    assert!(first == paint(html).1);
+    for (from, to) in [("確認する", "送信する"), ("مرحبا", "اليوم"), ("👩‍💻", "🚲")]
+    {
+        assert!(
+            first != paint(&html.replace(from, to)).1,
+            "{from} and {to} painted identically"
+        );
+    }
+}

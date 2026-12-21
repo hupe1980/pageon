@@ -1061,3 +1061,135 @@ fn ambiguity_hints_clip_before_quoting_and_fit_the_selected_tokenizer() {
         }
     }
 }
+
+#[test]
+fn covered_order_never_dispatches_to_another_row() {
+    check_covered_pair(
+        r#"<table><caption>Orders</caption>
+        <tr><td><button onclick="out.textContent+='A'">Order A</button></td></tr>
+        <tr><td><button onclick="out.textContent+='B'">Order B</button></td></tr></table>"#,
+        "Order A",
+        "Order B",
+    );
+}
+
+#[test]
+fn covered_legend_button_waits_for_a_clear_hit() {
+    check_covered_pair(
+        r#"<fieldset><legend><button onclick="out.textContent+='B'">Edit address</button></legend>
+        <button onclick="out.textContent+='A'">Save address</button></fieldset>"#,
+        "Save address",
+        "Edit address",
+    );
+}
+
+fn check_covered_pair(controls: &str, a_name: &str, b_name: &str) {
+    let url = "https://shop.test/";
+    let body = format!(
+        r#"{controls}
+        <div id=shield style="position:fixed;inset:0;z-index:5" onclick="out.textContent+='X'"></div>
+        <button style="position:fixed;top:0;right:0;z-index:6" onclick="shield.remove()">Uncover</button>
+        <div id=out></div>"#
+    );
+    let session = Session::new(Replay::new(site(vec![html(url, &body)])));
+    let (mut tab, obs) = open(&session, url);
+    let b = find(&obs, "button", b_name);
+    let a = find(&obs, "button", a_name);
+    let result = tab.act(Action::Click(b.clone()));
+    assert!(matches!(
+        result,
+        Err(ActionError::NotActionable {
+            reason: Reason::Covered { .. },
+            ..
+        })
+    ));
+    assert_eq!(text_of(tab.document(), "out"), "");
+    act(
+        &mut tab,
+        &format!("click {}", find(&obs, "button", "Uncover")),
+    );
+    act(&mut tab, &format!("click {b}"));
+    act(&mut tab, &format!("click {a}"));
+    assert_eq!(text_of(tab.document(), "out"), "BA");
+}
+
+#[test]
+fn wrapped_form_selects_only_the_final_radio() {
+    let url = "https://shop.test/";
+    let body = r#"<form style="width:155px"><label>Name on the delivery address <input></label>
+        <input type=radio name=r id=a aria-label=First checked>
+        <input type=radio name=r id=h aria-label=Hidden hidden>
+        <input type=radio name=r id=b aria-label=Final>
+        </form><div id=out></div><script>
+        document.addEventListener('change',e=>out.textContent+=e.target.id+':'+[a.checked,h.checked,b.checked])
+        </script>"#;
+    let session = Session::new(Replay::new(site(vec![html(url, body)])));
+    let (mut tab, obs) = open(&session, url);
+    act(&mut tab, &format!("click {}", find(&obs, "radio", "Final")));
+    assert_eq!(text_of(tab.document(), "out"), "b:false,false,true");
+}
+
+#[test]
+fn signup_click_keeps_the_button_beside_the_visible_input() {
+    let url = "https://shop.test/";
+    let body = r#"<main><h1>Signup</h1><input id=user>
+        <input style="position:absolute;opacity:0;left:0;top:0" onclick="out.textContent+='trap'">
+        <button onclick="out.textContent+=this.getBoundingClientRect().left >= document.getElementById('user').getBoundingClientRect().right ? 'joined' : 'moved'">Join</button>
+        <p id=out></p></main>"#;
+    let session = Session::new(Replay::new(site(vec![html(url, body)])));
+    let (mut tab, obs) = open(&session, url);
+    act(&mut tab, &format!("click {}", find(&obs, "button", "Join")));
+    assert_eq!(text_of(tab.document(), "out"), "joined");
+}
+
+#[test]
+fn empty_inline_control_cannot_reuse_a_visible_hit_target() {
+    let url = "https://shop.test/";
+    let body = r#"<main><h1>Settings</h1><span id=edit role=button aria-label="Edit" onclick="out.textContent+='E'">Edit</span></main>
+        <button onclick="edit.textContent=''">Clear</button>
+        <button onclick="edit.textContent='Edit'">Restore</button>
+        <div id=out></div>"#;
+    let session = Session::new(Replay::new(site(vec![html(url, body)])));
+    let (mut tab, obs) = open(&session, url);
+    let edit = find(&obs, "button", "Edit");
+    act(
+        &mut tab,
+        &format!("click {}", find(&obs, "button", "Clear")),
+    );
+    assert!(matches!(
+        tab.act(Action::Click(edit)),
+        Err(ActionError::NotActionable {
+            reason: Reason::Hidden,
+            ..
+        })
+    ));
+    assert_eq!(text_of(tab.document(), "out"), "");
+    act(
+        &mut tab,
+        &format!("click {}", find(&obs, "button", "Restore")),
+    );
+    let restored = find(&tab.observe(), "button", "Edit");
+    act(&mut tab, &format!("click {restored}"));
+    assert_eq!(text_of(tab.document(), "out"), "E");
+}
+
+#[test]
+fn image_alternative_stays_inside_its_button() {
+    check_covered_pair(
+        r#"<button onclick="out.textContent+='B'"><img width=40 height=30 alt="Open photo"></button>
+        <button onclick="out.textContent+='A'">Close photo</button>"#,
+        "Close photo",
+        "Open photo",
+    );
+}
+
+#[test]
+fn covered_japanese_button_only_fires_after_uncovering() {
+    check_covered_pair(
+        r#"<meta charset=utf-8><p dir=rtl>مرحبا بالعالم</p><p>👩‍💻</p>
+        <button onclick="out.textContent+='B'">確認する</button>
+        <button onclick="out.textContent+='A'">戻る</button>"#,
+        "戻る",
+        "確認する",
+    );
+}

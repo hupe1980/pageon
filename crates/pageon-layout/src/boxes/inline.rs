@@ -104,9 +104,13 @@ impl Pass<'_> {
         let padding = style
             .padding()
             .resolve_or_zero(parent_size.width, resolve_calc_value);
-        let border = style
-            .border()
-            .resolve_or_zero(parent_size.width, resolve_calc_value);
+        let border = if self.tree.nodes[node_id].flags.collapsed_cell {
+            taffy::Rect::ZERO
+        } else {
+            style
+                .border()
+                .resolve_or_zero(parent_size.width, resolve_calc_value)
+        };
         let padding_border_size = (padding + border).sum_axes();
         let box_sizing_adjustment = if style.box_sizing() == BoxSizing::ContentBox {
             padding_border_size
@@ -256,9 +260,13 @@ impl Pass<'_> {
         let padding = style
             .padding()
             .resolve_or_zero(parent_size.width, resolve_calc_value);
-        let border = style
-            .border()
-            .resolve_or_zero(parent_size.width, resolve_calc_value);
+        let border = if self.tree.nodes[node_id].flags.collapsed_cell {
+            taffy::Rect::ZERO
+        } else {
+            style
+                .border()
+                .resolve_or_zero(parent_size.width, resolve_calc_value)
+        };
         let container_pb = padding + border;
         let pb_sum = container_pb.sum_axes();
         let box_sizing_adjustment = if style.box_sizing() == BoxSizing::ContentBox {
@@ -287,10 +295,6 @@ impl Pass<'_> {
             || padding.bottom > 0.0
             || border.top > 0.0
             || border.bottom > 0.0;
-        // || matches!(node_size.height, Some(h) if h > 0.0)
-        // || matches!(node_min_size.height, Some(h) if h > 0.0)
-        // || !inline_layout.text.is_empty();
-        // || inline_layout.layout.inline_boxes().len() > 0;
 
         // Resolve node's preferred/min/max sizes (width/heights) against the available space (percentages resolve to pixel values)
         // For ContentSize mode, we pretend that the node has no size styles as these should be ignored.
@@ -325,18 +329,6 @@ impl Pass<'_> {
         };
 
         let suppresses_baseline = style.contain().suppresses_baseline();
-
-        // Short circuit if inline context contains no text or inline boxes
-        if !has_styles_preventing_being_collapsed_through
-            && inline_layout.text.is_empty()
-            && inline_layout.layout.inline_boxes().len() == 0
-        {
-            // Put layout back
-            self.tree.nodes[node_id].inline_layout = Some(inline_layout);
-            return LayoutOutput::from_outer_size(
-                Size::ZERO.maybe_max(container_pb.sum_axes().map(Some)),
-            );
-        }
 
         // Compute available space
         let available_space = Size {

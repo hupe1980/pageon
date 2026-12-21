@@ -279,6 +279,17 @@ mod tests {
     }
 
     #[test]
+    fn fallback_glyphs_have_distinct_canvas_outlines() {
+        let font = CanvasFont::parse("24px sans-serif").unwrap();
+        for (a, b) in [("送", "信"), ("ب", "ط"), ("👩‍💻", "🚀")] {
+            let (_, left) = canvas_text(&font, a, true);
+            let (_, right) = canvas_text(&font, b, true);
+            assert!(!left.is_empty() && !right.is_empty());
+            assert_ne!(left, right, "{a} and {b} drew the same outline");
+        }
+    }
+
+    #[test]
     fn metrics_come_from_the_bundled_fonts() {
         let arial = CanvasFont::parse("20px Arial").unwrap_or_default();
         let sans = CanvasFont::parse("20px sans-serif").unwrap_or_default();

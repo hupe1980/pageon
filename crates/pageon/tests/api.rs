@@ -115,3 +115,57 @@ fn a_document_layout_is_shared_until_the_page_changes() {
         "another viewport: laid out again"
     );
 }
+
+#[test]
+fn capture_title_tracks_the_first_document_title() {
+    let vp = pageon::Viewport::default();
+    let mut doc = pageon::parse(
+        "<title>  A\n &amp; B </title><title>Next</title><p>Body</p>",
+        "https://a.test/",
+    );
+    let first = doc.capture(vp);
+    assert_eq!(first.title, "A & B");
+    let title = doc
+        .dom()
+        .traverse(doc.root())
+        .find_map(|edge| match edge {
+            pageon_dom::Edge::Enter(id)
+                if doc.dom().get(id).is_some_and(|n| n.is_html("title")) =>
+            {
+                Some(id)
+            }
+            _ => None,
+        })
+        .unwrap_or_else(|| panic!("missing title"));
+    doc.dom_mut()
+        .remove(title)
+        .unwrap_or_else(|e| panic!("{e}"));
+    assert_eq!(doc.capture(vp).title, "Next");
+    assert_eq!(first.title, "A & B");
+}
+
+#[test]
+fn capture_title_excludes_shadow_and_child_documents() {
+    let vp = pageon::Viewport::default();
+    let doc = pageon::parse(
+        "<x-card><template shadowrootmode=open><title>Shadow</title></template></x-card><title>Outer</title>",
+        "https://a.test/",
+    );
+    assert!(doc.dom().has_shadow());
+    assert_eq!(doc.capture(vp).title, "Outer");
+    let child = pageon::parse(
+        "<iframe srcdoc='<title>Child</title>'></iframe>",
+        "https://a.test/",
+    )
+    .capture(vp);
+    assert_eq!(child.frames.len(), 2);
+    assert!(child.title.is_empty());
+}
+
+#[test]
+fn capture_title_preserves_the_accessible_name_byte_limit() {
+    let html = format!("<title>{}🌍</title>", "a".repeat(65535));
+    let doc = pageon::parse(&html, "https://a.test/");
+    let capture = doc.capture(pageon::Viewport::default());
+    assert_eq!(capture.title, "a".repeat(65535));
+}

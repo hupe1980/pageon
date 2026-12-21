@@ -454,7 +454,20 @@ impl<'dom> Painter<'dom> {
                         cx.draw_inset_box_shadow(scene);
                         cx.draw_table_row_backgrounds(scene);
                         cx.draw_table_borders(scene);
-                        cx.draw_border(scene);
+                        if let Some(legend) = cx.legend {
+                            // Exclude the legend from the border only, leaving the
+                            // fieldset background visible under transparent text.
+                            let mut clip = cx.frame.border_box.to_path(0.1);
+                            let left = f64::from(legend.location.x) * cx.scale;
+                            let right = left + f64::from(legend.size.width) * cx.scale;
+                            let gap = Rect::new(left, 0., right, cx.frame.padding_box.y0);
+                            clip.extend(gap.path_elements(0.1));
+                            scene.push_clip_layer(Fill::EvenOdd, cx.transform, &clip);
+                            cx.draw_border(scene);
+                            scene.pop_layer();
+                        } else {
+                            cx.draw_border(scene);
+                        }
 
                         // TODO: allow layers with opacity to be unclipped (overflow: visible)
                         let clip = if is_text_input {
@@ -540,10 +553,23 @@ impl<'dom> Painter<'dom> {
         // todo: maybe cache this so we don't need to constantly be figuring it out
         // It is quite a bit of math to calculate during render/traverse
         // Also! we can cache the bezpaths themselves, saving us a bunch of work
-        let frame = create_css_rect(&style, &layout, scale);
+        let legend = if node.tag == local_name!("fieldset") {
+            node.layout_children
+                .borrow()
+                .as_ref()
+                .and_then(|ids| ids.first())
+                .map(|&id| &self.dom[id])
+                .filter(|child| matches!(child.special, Special::Legend { .. }))
+                .map(|child| child.final_layout())
+        } else {
+            None
+        };
+        let offset = legend.map_or(0., |l| (l.size.height - layout.border.top).max(0.) / 2.);
+        let frame = create_css_rect(&style, &layout, scale, offset);
 
         ElementCx {
             context: self,
+            legend,
             frame,
             scale,
             style,
@@ -601,6 +627,7 @@ fn image_size(image: &Decoded) -> (u32, u32) {
 /// A context of loaded and hot data to draw the element from
 struct ElementCx<'dom> {
     context: &'dom Painter<'dom>,
+    legend: Option<&'dom Layout>,
     frame: CssBox,
     style: style::servo_arc::Arc<ComputedValues>,
     scale: f64,
@@ -933,12 +960,17 @@ fn insets_from_taffy_rect(input: taffy::Rect<f64>) -> Insets {
 }
 
 /// Convert Stylo and Taffy types into Kurbo types
-fn create_css_rect(style: &ComputedValues, layout: &Layout, scale: f64) -> CssBox {
+fn create_css_rect(style: &ComputedValues, layout: &Layout, scale: f64, offset: f32) -> CssBox {
     // Resolve and rescale
     // We have to scale since document pixels are not same same as rendered pixels
     let width: f64 = layout.size.width as f64;
     let height: f64 = layout.size.height as f64;
-    let border_box = Rect::new(0.0, 0.0, width * scale, height * scale);
+    let border_box = Rect::new(
+        0.0,
+        (offset as f64 * scale).min(height * scale),
+        width * scale,
+        height * scale,
+    );
     let border = insets_from_taffy_rect(layout.border.map(|p| p as f64 * scale));
     let padding = insets_from_taffy_rect(layout.padding.map(|p| p as f64 * scale));
     let outline_width = style.get_outline().outline_width.0.to_f64_px() * scale;

@@ -1,5 +1,4 @@
-//! The `ax` view: structured lines from the joined page, fitting to a budget and rendering
-//!.
+//! Build the AX view, fit its lines to a token budget and render the result.
 
 use std::collections::{BTreeMap, HashSet};
 
@@ -163,9 +162,27 @@ pub fn build(page: &Page, table: &mut RefTable) -> Vec<Line> {
 }
 
 pub(crate) fn reconciled(page: &Page, table: &mut RefTable, step: u32) -> Vec<Line> {
-    let collected = collect(page);
+    // A label can precede its control, including in a child frame. Without labels
+    // or existing refs the rendering walk alone records every new signature.
+    let collected = if table.needs_signatures(page.nav) || has_labels(page) {
+        collect(page)
+    } else {
+        Vec::new()
+    };
     table.reconcile(&collected, page.nav, step);
     build_collected(page, table, &collected)
+}
+
+fn has_labels(page: &Page) -> bool {
+    page.frames.iter().any(|frame| {
+        frame.ax.iter().any(|node| {
+            node.role
+                .as_ref()
+                .and_then(|role| role.value.as_ref())
+                .and_then(serde_json::Value::as_str)
+                == Some("LabelText")
+        })
+    })
 }
 
 fn control_names(collected: &[(NodeKey, Signature)]) -> HashSet<&str> {
@@ -480,7 +497,7 @@ struct Ctx {
 }
 
 struct Walker<'a, 'b> {
-    page: &'a Page,
+    page: &'a Page<'a>,
     table: Option<&'b mut RefTable>,
     hits: Vec<HitIndex>,
     lines: Vec<Line>,
@@ -493,6 +510,21 @@ struct Walker<'a, 'b> {
     current: Option<(usize, usize)>,
     landmark: Option<(usize, usize)>,
     chrome: bool,
+}
+
+/// Both inputs are normalized, JSON-quoted text lines from the same block.
+fn append_text(previous: &mut String, next: &str) {
+    let decode = |line: &str| {
+        serde_json::from_str::<String>(line.trim_start_matches("text ")).unwrap_or_default()
+    };
+    let a = decode(previous);
+    // Appending can no longer change this prefix. A literal ellipsis on a
+    // shorter line still needs the following run.
+    if a.ends_with('…') && a.chars().count() == MAX_TEXT {
+        return;
+    }
+    let b = decode(next);
+    *previous = format!("text {}", quote(&clip(&format!("{a} {b}"), MAX_TEXT)));
 }
 
 fn role_of(n: &AxNode) -> String {
@@ -526,7 +558,7 @@ fn prop_true(n: &AxNode, name: &str) -> bool {
 }
 
 impl<'a, 'b> Walker<'a, 'b> {
-    fn new(page: &'a Page, table: Option<&'b mut RefTable>) -> Self {
+    fn new(page: &'a Page<'a>, table: Option<&'b mut RefTable>) -> Self {
         // Coverage changes the displayed line, never the control signature.
         let hits = if table.is_some() {
             page.frames.iter().map(HitIndex::build).collect()
@@ -562,11 +594,11 @@ impl<'a, 'b> Walker<'a, 'b> {
         }
     }
 
-    fn reference(&mut self, key: &NodeKey, sig: &Signature) -> String {
+    fn reference(&mut self, key: &NodeKey, sig: Signature) -> String {
         match self.table.as_deref_mut() {
-            Some(t) => ref_name(t.ref_for(key, Some(sig))),
+            Some(t) => ref_name(t.ref_for_owned(key, Some(sig))),
             None => {
-                self.collected.push((key.clone(), sig.clone()));
+                self.collected.push((key.clone(), sig));
                 String::new()
             }
         }
@@ -611,11 +643,7 @@ impl<'a, 'b> Walker<'a, 'b> {
             && last.landmark == line.landmark
             && last.role == line.role
         {
-            let prev = last.text.trim_start_matches("text ").to_string();
-            let a: String = serde_json::from_str(&prev).unwrap_or_default();
-            let b: String =
-                serde_json::from_str(line.text.trim_start_matches("text ")).unwrap_or_default();
-            last.text = format!("text {}", quote(&clip(&format!("{a} {b}"), MAX_TEXT)));
+            append_text(&mut last.text, &line.text);
             last.priority = last.priority.min(line.priority);
             return;
         }
@@ -669,7 +697,7 @@ impl<'a, 'b> Walker<'a, 'b> {
         let children: Vec<usize> = node
             .child_ids
             .iter()
-            .filter_map(|c| frame.ax_by_id.get(c).copied())
+            .filter_map(|c| frame.ax_by_id.get(c.as_str()).copied())
             .collect();
         let walk_children = |w: &mut Self, ctx: &Ctx| {
             for &c in &children {
@@ -1006,7 +1034,7 @@ impl<'a, 'b> Walker<'a, 'b> {
             role: role.to_string(),
             name: name.to_string(),
         };
-        let r = self.reference(key, &sig);
+        let r = self.reference(key, sig);
         if self.table.is_none() {
             return true;
         }
@@ -1096,12 +1124,15 @@ impl<'a, 'b> Walker<'a, 'b> {
                     && (LEAF.contains(&role.as_str()) || CONTAINER.contains(&role.as_str()))
                 {
                     let sig = Signature {
-                        role: role.clone(),
+                        role,
                         name: name_of(n),
                     };
                     let key = page.key(f, b);
                     return self.table.as_deref_mut().map(|t| {
-                        ref_name(t.get(&key).unwrap_or_else(|| t.ref_for(&key, Some(&sig))))
+                        ref_name(
+                            t.get(&key)
+                                .unwrap_or_else(|| t.ref_for_owned(&key, Some(sig))),
+                        )
                     });
                 }
             }
@@ -1134,7 +1165,7 @@ impl<'a, 'b> Walker<'a, 'b> {
             role: "Iframe".into(),
             name: name_of(node),
         };
-        let r = self.reference(key, &sig);
+        let r = self.reference(key, sig);
         if self.table.is_some() {
             let mut text = format!("== frame {r} {origin}");
             if third {
@@ -1323,7 +1354,7 @@ fn has_structure(frame: &crate::page::FramePage, children: &[usize], depth: u32)
                 let kids: Vec<usize> = n
                     .child_ids
                     .iter()
-                    .filter_map(|k| frame.ax_by_id.get(k).copied())
+                    .filter_map(|k| frame.ax_by_id.get(k.as_str()).copied())
                     .collect();
                 has_structure(frame, &kids, depth + 1)
             }
@@ -1343,7 +1374,7 @@ fn descendant_text(frame: &crate::page::FramePage, children: &[usize], depth: u3
             let kids: Vec<usize> = n
                 .child_ids
                 .iter()
-                .filter_map(|k| frame.ax_by_id.get(k).copied())
+                .filter_map(|k| frame.ax_by_id.get(k.as_str()).copied())
                 .collect();
             parts.push(descendant_text(frame, &kids, depth + 1));
         }
@@ -1402,4 +1433,22 @@ fn mdn_content_budget() {
     }
     eprintln!("MDN: main {main}, offscreen navigation {chrome}");
     assert!(main >= 3224 && chrome <= 450);
+}
+
+#[test]
+fn adjacent_text_matches_full_unicode_clipping() {
+    let line = |text: &str| format!("text {}", quote(&clip(text, MAX_TEXT)));
+    for prefix in ["a", "界", "👩", "\\", "\""] {
+        for len in [2, MAX_TEXT - 2, MAX_TEXT - 1, MAX_TEXT, MAX_TEXT + 1] {
+            for suffix in ["", "…", " …"] {
+                let mut raw = clip(&format!("{}{suffix}", prefix.repeat(len)), MAX_TEXT);
+                let mut actual = line(&raw);
+                for part in [" next ", "مرحبا", "a\tb", "…", "last"] {
+                    append_text(&mut actual, &line(part));
+                    raw = clip(&format!("{raw} {}", clip(part, MAX_TEXT)), MAX_TEXT);
+                    assert_eq!(actual, line(&raw));
+                }
+            }
+        }
+    }
 }

@@ -15,6 +15,20 @@ struct Rates {
     worst: Vec<String>,
 }
 
+// Only the paragraph inside the closed details element remains unmatched.
+// Use the original index, so a new match cannot hide a lost one.
+fn dropped_target(name: &str, index: usize, matched: bool) -> bool {
+    !matched && !matches!((name, index), ("form-states", 8))
+}
+
+#[test]
+fn a_new_match_cannot_cancel_a_dropped_target() {
+    assert!(!dropped_target("form-states", 8, true));
+    assert!(dropped_target("form-states", 7, false));
+    assert!(dropped_target("shadow-dom", 2, false));
+    assert!(dropped_target("shadow-dom", 3, false));
+}
+
 fn compare(path: &Path) -> Rates {
     let html = std::fs::read_to_string(path).unwrap_or_else(|e| panic!("{e}"));
     let oracle: serde_json::Value = serde_json::from_str(
@@ -58,7 +72,7 @@ fn compare(path: &Path) -> Rates {
         within8: 0,
         worst: Vec::new(),
     };
-    for (id, c) in ours.iter().zip(&theirs) {
+    for (i, (id, c)) in ours.iter().zip(&theirs).enumerate() {
         let tag = dom
             .get(*id)
             .and_then(|n| n.local_name())
@@ -70,10 +84,17 @@ fn compare(path: &Path) -> Rates {
             r.name
         );
         let rendered = layout.visibility(*id) != Visibility::NotRendered;
-        if !(rendered && c["rendered"].as_bool().unwrap_or(false)) {
+        if !c["rendered"].as_bool().unwrap_or(false) {
             continue;
         }
-        let Some(b) = layout.box_of(*id) else {
+        let bounds = rendered.then(|| layout.box_of(*id)).flatten();
+        assert!(
+            !dropped_target(&r.name, i, bounds.is_some()),
+            "{}: dropped {tag} at index {i}",
+            r.name
+        );
+        let Some(b) = bounds else {
+            println!("{}: missing {tag} at index {i}", r.name);
             continue;
         };
         let f = |k: &str| c[k].as_f64().unwrap_or(0.0) as f32;
@@ -114,6 +135,7 @@ fn boxes_match_chromium() {
         .filter(|p| p.extension().is_some_and(|x| x == "html"))
         .collect();
     files.sort();
+    assert!(files.len() >= 19, "reference corpus shrank");
     let (mut both, mut w2, mut w8) = (0, 0, 0);
     let mut macro8 = Vec::new();
     for f in &files {
@@ -126,6 +148,11 @@ fn boxes_match_chromium() {
             100.0 * r.within8 as f64 / r.both.max(1) as f64,
             r.worst.join(" | ")
         );
+        // A large improvement on one page cannot compensate for a new miss on another.
+        if r.name == "inline-block" {
+            assert_eq!(r.within2, r.both, "mixed-size text drifted beyond 2 px");
+        }
+        assert_eq!(r.within8, r.both, "{} lost accuracy: {:?}", r.name, r.worst);
         macro8.push(100.0 * r.within8 as f64 / r.both.max(1) as f64);
         both += r.both;
         w2 += r.within2;
@@ -137,19 +164,8 @@ fn boxes_match_chromium() {
     );
     let m8 = macro8.iter().sum::<f64>() / macro8.len() as f64;
     println!("TOTAL {both} elements  ≤2px {p2:.1}%  ≤8px {p8:.1}%  per-fixture mean ≤8px {m8:.1}%");
-    // Targets: ≤2px ≥ 90 % (met), ≤8px ≥ 98 % (97.97 %: missed by 0.03 pt since `<select>` boxes
-    // are compared, see below). The assertions are regression floors at the measured values.
     assert!(
-        p2 >= 90.0 && p8 >= 97.9,
-        "geometry regressed: ≤2px {p2:.1}% (≥90), ≤8px {p8:.2}% (floor 97.9, target 98)"
-    );
-    // The pooled rate is dominated by large pages; the per-fixture mean is the ratchet for gaps.
-    // Target 80 %, measured 74.7 %: inline boxes take their line's height (labels beside form
-    // controls) and lines holding controls are a few px taller, which accumulates down a form;
-    // tables lack caption boxes; CJK has no bundled font. The test includes `<select>` boxes
-    // in the forms fixture. Raise the floor as gaps close.
-    assert!(
-        m8 >= 74.5,
-        "per-fixture mean ≤8px {m8:.1}% regressed (floor 74.5, target 80)"
+        p2 >= 98.2,
+        "pooled geometry regressed: {p2:.1}% within 2 px"
     );
 }

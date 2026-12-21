@@ -28,6 +28,8 @@ broker        network · origin policy · vault · guard · recorder
 page process  DOM · V8 · layout   [sandboxed]
 ```
 
+If the broker reports a malformed JSON message, use the error category and line and column when available to diagnose it. The decoder omits message contents. Avoid attaching raw protocol traffic to bug reports because it can contain credentials and page data.
+
 By default, [procage](https://github.com/hupe1980/procage) runs the page in a separate process. The broker handles network requests and file access for the page. The sandbox blocks direct network connections, file writes and launching other programs.
 
 - **Linux** uses Landlock and seccomp. The process can read its binary and selected runtime libraries from standard glibc locations. Check the sandbox receipt for the Landlock ABI and tier. T1 gives each run its own PID namespace. T2 runs without one.

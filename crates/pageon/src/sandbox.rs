@@ -19,6 +19,25 @@ use crate::{
     Action, ActionError, Budget, Dump, LoadError, LoadOptions, Outcome, StorageState, Viewport,
 };
 
+/// Elapsed time on the host from entry to [`Sandbox::new`] through a valid greeting.
+/// These consecutive intervals include scheduling delays and exclude page loading.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct SandboxStartup {
+    /// Resolve the program, prepare the policy and cage, and build the command.
+    pub prepare: Duration,
+    /// Time inside the cage's process launch call.
+    pub spawn: Duration,
+    /// Set up the broker and receive the renderer's protocol greeting.
+    pub handshake: Duration,
+}
+
+impl SandboxStartup {
+    /// Time until the sandbox was ready for commands.
+    pub fn total(self) -> Duration {
+        self.prepare + self.spawn + self.handshake
+    }
+}
+
 /// A required Linux cgroup v2 memory budget shared by the renderer and its forks.
 /// The broker and other sandbox instances are outside this group.
 #[derive(Debug, Clone)]
@@ -220,6 +239,7 @@ impl SandboxControl {
 /// # Ok::<(), Box<dyn std::error::Error>>(())
 /// ```
 pub struct Sandbox<E: Env> {
+    startup: SandboxStartup,
     env: E,
     child: Arc<Mutex<Child>>,
     input: ChildStdin,
@@ -412,7 +432,9 @@ fn policy(program: &AbsPath) -> Result<Policy, SandboxError> {
 
 impl<E: Env> Sandbox<E> {
     /// Starts a caged content process serving pages through `env`.
+    #[allow(clippy::disallowed_methods)] // Host startup is measured independently of the page clock.
     pub fn new(env: E, options: SandboxOptions) -> Result<Self, SandboxError> {
+        let start = Instant::now();
         if let Some(limit) = &options.run_memory {
             if limit.mib == 0 || limit.cgroup.as_os_str().is_empty() {
                 return Err(SandboxError::Cage(
@@ -474,7 +496,9 @@ impl<E: Env> Sandbox<E> {
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::inherit());
+        let prepared = Instant::now();
         let mut child = cage.spawn(&mut cmd).map_err(|e| cage_error(&e))?;
+        let spawned = Instant::now();
         let (Some(input), Some(output)) = (child.take_stdin(), child.take_stdout()) else {
             return Err(SandboxError::Spawn("no standard input or output".into()));
         };
@@ -508,6 +532,11 @@ impl<E: Env> Sandbox<E> {
             }
         });
         let mut sb = Self {
+            startup: SandboxStartup {
+                prepare: prepared.duration_since(start),
+                spawn: spawned.duration_since(prepared),
+                handshake: Duration::ZERO,
+            },
             env,
             child: Arc::new(Mutex::new(child)),
             input,
@@ -545,7 +574,10 @@ impl<E: Env> Sandbox<E> {
             ));
         }
         match sb.receive(Deadline::new(sb.timeout, None)) {
-            Ok(FromContent::Hello { pageon }) if pageon == protocol::VERSION => Ok(sb),
+            Ok(FromContent::Hello { pageon }) if pageon == protocol::VERSION => {
+                sb.startup.handshake = spawned.elapsed();
+                Ok(sb)
+            }
             Ok(FromContent::Hello { pageon }) => Err(SandboxError::Protocol(format!(
                 "content process speaks protocol {pageon}, expected {}",
                 protocol::VERSION
@@ -657,6 +689,11 @@ impl<E: Env> Sandbox<E> {
             child: Arc::downgrade(&self.child),
             budget: self.payload.clone(),
         }
+    }
+
+    /// Host timings for this sandbox's launch, unchanged by subsequent commands.
+    pub fn startup(&self) -> SandboxStartup {
+        self.startup
     }
 
     /// How the content process is caged (one line).

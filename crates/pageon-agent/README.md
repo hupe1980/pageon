@@ -14,6 +14,10 @@ let observation = episode.observe(&capture);   // full first, then diffs
 let target = episode.resolve("e5", &capture)?; // the element to act on
 ```
 
+Use `ax` for one view. Keep an `Episode` when you need to resolve refs across
+actions. Read the ref from the current observation. A replacement control
+gets a new ref even when its name and position stay the same.
+
 ## Token counts and search
 
 The build generates the o200k rank table from the pinned tokenizer. Counting reads that table directly, so the first view pays no vocabulary construction cost. Printable ASCII lines without apostrophes use a byte scanner. Other text uses the reference split pattern. Both paths use the same merge ranks. To time the first 10 KB count in separate ASCII and Unicode processes, run `cargo test --release -p pageon-agent --test perf first_count -- --ignored --nocapture`. Run `cargo test --locked --release -p pageon-agent --lib o200k::` to check the count against the reference.
@@ -54,13 +58,24 @@ button e3 "Create account"
 
 ## Input
 
-A capture is the page state at one step, taken over the Chrome DevTools Protocol. It holds:
+A capture holds the page state at one step. It includes
 - the DOM snapshot with layout, paint order and computed styles;
 - the accessibility tree of every frame;
 - the frame tree and the viewport.
 
-`pageon-bench capture <url>` writes one. The engine builds the same capture natively, with no
-Chromium: `pageon::Document::capture` (or `Document::ax` for the view directly).
+Use `Document::capture` for a native capture or `Document::ax` to get the view directly.
+`Capture::title` is the top document’s normalized title. An untitled page keeps an empty title even when an iframe has one.
+For a Chromium comparison, `pageon-bench capture <url>` records the same format over CDP.
+
+### Inspect a capture in Rust
+
+`pageon_agent::page::Page::build(&capture)` joins the DOM, layout and accessibility
+tree. Keep the capture alive while using `Page<'_>`. It borrows the AX nodes and
+style strings. The text returned by `ax` and `Episode::observe` is owned.
+
+For nested frames, use `page.child_frame(parent_index, owner_backend_id)`.
+Owner IDs are local to the parent. Joined bounds already include ancestor offsets
+and use top-level document coordinates.
 
 ## Tests
 

@@ -133,3 +133,19 @@ fn local_profile_keeps_input_out_of_diagnostics() {
         assert_eq!(log.matches("median us").count(), usize::from(success));
     }
 }
+
+/// Adjacent spans share one paragraph but have distinct computed styles.
+#[test]
+#[ignore = "timing; run in release on a quiet host"]
+fn dense_inline_capture() {
+    use std::fmt::Write;
+    let mut html = String::new();
+    for z in 0..3000 {
+        write!(
+            html,
+            r#"<span style="position:relative;z-index:{z}">Text</span>"#
+        )
+        .unwrap();
+    }
+    profile_document("dense-inline", &html);
+}

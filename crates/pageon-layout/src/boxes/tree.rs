@@ -54,6 +54,8 @@ impl TextBrush {
 pub(crate) struct TextLayout {
     pub(crate) text: String,
     pub(crate) layout: parley::Layout<TextBrush>,
+    /// Document-space fragment unions for dense inline contexts, built on demand.
+    pub(crate) span_bounds: std::cell::OnceCell<HashMap<BoxId, crate::Rect>>,
     /// Block-axis offset (CSS px) of the line boxes from the top of the content box
     /// (`align-content`).
     pub(crate) block_offset: f32,
@@ -106,6 +108,8 @@ pub(crate) enum Special {
     TextInput(Box<ControlText>),
     /// A checkbox or radio button: checked.
     Checkbox(bool),
+    /// The rendered legend shares vertical space with the fieldset's top border.
+    Legend { border: f32, overlap: f32 },
     /// A table's grid (set by construction).
     Table(std::rc::Rc<super::table::TableContext>),
     /// A frame's document, laid out on its own (`<iframe>`).
@@ -129,6 +133,8 @@ pub(crate) struct Flags {
     pub(crate) inline_root: bool,
     /// A table laid out on Taffy's grid.
     pub(crate) table_root: bool,
+    /// The table grid already reserved this cell's borders as track gutters.
+    pub(crate) collapsed_cell: bool,
 }
 
 /// A box.
@@ -233,6 +239,14 @@ impl Node {
 
     pub(crate) fn has_attr(&self, name: &LocalName) -> bool {
         self.attr(name).is_some()
+    }
+
+    pub(crate) fn inline_alt(&self) -> Option<&str> {
+        if self.tag == local_name!("img") {
+            self.attr(&local_name!("alt"))
+        } else {
+            None
+        }
     }
 
     pub(crate) fn primary_styles(&self) -> Option<&Arc<ComputedValues>> {
@@ -586,11 +600,20 @@ impl Tree {
         let state = dom.control(id);
         match &**local {
             "img" => {
-                let src = node
-                    .attr("src")
-                    .map(str::to_string)
-                    .or_else(|| node.attr("srcset").and_then(srcset_1x));
-                let image = src.and_then(|s| self.image(&s));
+                // A pending or failed image keeps its box. Only copy alternative
+                // text into the layout tree when no source was supplied.
+                let src = node.attr("src").filter(|s| !s.trim().is_empty());
+                let srcset = node.attr("srcset").filter(|s| !s.trim().is_empty());
+                if src.is_none()
+                    && srcset.is_none()
+                    && let Some(alt) = node.attr("alt").filter(|s| !s.is_empty())
+                {
+                    self.nodes[me]
+                        .attrs
+                        .push((local_name!("alt"), redact(alt, b.redact)));
+                }
+                let candidate = srcset.filter(|_| src.is_none()).and_then(srcset_1x);
+                let image = src.or(candidate.as_deref()).and_then(|s| self.image(s));
                 self.nodes[me].special = Special::Image(image);
             }
             "input" => {

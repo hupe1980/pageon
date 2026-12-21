@@ -68,19 +68,19 @@ pub const STYLE_NAMES: [&str; 8] = [
 
 /// Layout of one DOM node.
 #[derive(Debug, Clone, Default)]
-pub struct Layout {
+pub struct Layout<'a> {
     /// Border box in top-level coordinates.
     pub bounds: Rect,
     /// `display`.
-    pub display: String,
+    pub display: &'a str,
     /// `visibility`.
-    pub visibility: String,
+    pub visibility: &'a str,
     /// `opacity`.
     pub opacity: f64,
     /// `pointer-events`.
-    pub pointer_events: String,
+    pub pointer_events: &'a str,
     /// `cursor`.
-    pub cursor: String,
+    pub cursor: &'a str,
     /// Paint order (later = on top).
     pub paint_order: i64,
     /// A scroll container's `[scrollLeft, scrollTop, scrollWidth, scrollHeight]`, when its
@@ -90,7 +90,7 @@ pub struct Layout {
 
 /// One DOM node.
 #[derive(Debug, Clone, Default)]
-pub struct DomNode {
+pub struct DomNode<'a> {
     /// Parent index within the frame's DOM.
     pub parent: Option<usize>,
     /// DOM node type.
@@ -100,30 +100,27 @@ pub struct DomNode {
     /// Backend node id.
     pub backend_id: i64,
     /// Attributes in source order.
-    pub attrs: Vec<(String, String)>,
+    pub attrs: Vec<(String, &'a str)>,
     /// Layout, if rendered.
-    pub layout: Option<Layout>,
+    pub layout: Option<Layout<'a>>,
     /// Current value of a form control.
-    pub input_value: Option<String>,
+    pub input_value: Option<&'a str>,
     /// Responds to clicks (CDP `isClickable`, includes JS listeners).
     pub clickable: bool,
     /// Listens for `drop`: something can be dragged or dropped onto it.
     pub drop_target: bool,
 }
 
-impl DomNode {
+impl DomNode<'_> {
     /// Attribute value.
     pub fn attr(&self, name: &str) -> Option<&str> {
-        self.attrs
-            .iter()
-            .find(|(k, _)| k == name)
-            .map(|(_, v)| v.as_str())
+        self.attrs.iter().find(|(k, _)| k == name).map(|(_, v)| *v)
     }
 }
 
 /// One frame's joined data.
 #[derive(Debug, Clone)]
-pub struct FramePage {
+pub struct FramePage<'a> {
     /// Changes when a different document occupies the frame.
     pub document_generation: u32,
     /// CDP frame id.
@@ -134,16 +131,18 @@ pub struct FramePage {
     pub third_party: bool,
     /// Frame state.
     pub state: FrameState,
+    /// Parent frame in this capture, if any.
+    pub parent_frame_id: Option<&'a str>,
     /// Backend id of the owner `<iframe>` in the parent frame.
     pub owner_backend_id: Option<i64>,
     /// DOM nodes (empty if the frame has no document).
-    pub dom: Vec<DomNode>,
+    pub dom: Vec<DomNode<'a>>,
     /// Backend id → DOM index.
     pub by_backend: HashMap<i64, usize>,
     /// AX nodes.
-    pub ax: Vec<AxNode>,
+    pub ax: &'a [AxNode],
     /// AX id → index.
-    pub ax_by_id: HashMap<String, usize>,
+    pub ax_by_id: HashMap<&'a str, usize>,
     /// Backend id → AX index.
     pub ax_by_backend: HashMap<i64, usize>,
     /// Index of the AX root.
@@ -154,24 +153,24 @@ pub struct FramePage {
 
 /// The joined page.
 #[derive(Debug, Clone)]
-pub struct Page {
+pub struct Page<'a> {
     /// Frames; the first is the top-level frame.
-    pub frames: Vec<FramePage>,
+    pub frames: Vec<FramePage<'a>>,
     /// Viewport in top-level coordinates.
     pub viewport: Rect,
     /// Navigation counter of the capture.
     pub nav: u32,
 }
 
-impl Page {
+impl<'a> Page<'a> {
     /// Builds the joined model from a capture.
-    pub fn build(capture: &Capture) -> Self {
+    pub fn build(capture: &'a Capture) -> Self {
         let top_origin = capture
             .frames
             .first()
             .map(|f| f.origin.clone())
             .unwrap_or_default();
-        let mut frames: Vec<FramePage> = capture
+        let mut frames: Vec<FramePage<'a>> = capture
             .frames
             .iter()
             .map(|f| {
@@ -187,11 +186,11 @@ impl Page {
                     .enumerate()
                     .map(|(i, n)| (n.backend_id, i))
                     .collect::<HashMap<_, _>>();
-                let mut ax_by_id = HashMap::new();
-                let mut ax_by_backend = HashMap::new();
+                let mut ax_by_id = HashMap::with_capacity(f.ax_nodes.len());
+                let mut ax_by_backend = HashMap::with_capacity(f.ax_nodes.len());
                 let mut dropped_ax = 0;
                 for (i, n) in f.ax_nodes.iter().enumerate() {
-                    ax_by_id.insert(n.node_id.clone(), i);
+                    ax_by_id.insert(n.node_id.as_str(), i);
                     if let Some(b) = n.backend_dom_node_id {
                         if by_backend.contains_key(&b) || dom.is_empty() {
                             ax_by_backend.insert(b, i);
@@ -207,10 +206,11 @@ impl Page {
                     origin: f.origin.clone(),
                     third_party: f.origin != top_origin,
                     state: f.state,
+                    parent_frame_id: f.parent_frame_id.as_deref(),
                     owner_backend_id: f.owner_backend_node_id,
                     dom,
                     by_backend,
-                    ax: f.ax_nodes.clone(),
+                    ax: &f.ax_nodes,
                     ax_by_id,
                     ax_by_backend,
                     ax_root,
@@ -218,11 +218,14 @@ impl Page {
                 }
             })
             .collect();
-        // Translate child-frame boxes into top-level coordinates (owner iframe offset).
-        for i in 1..frames.len() {
-            let offset = frame_offset(capture, &frames, i);
+        // Resolve all offsets before mutating any local box. A translated parent
+        // would otherwise include the grandparent again in its child's offset.
+        let offsets: Vec<_> = (1..frames.len())
+            .map(|i| frame_offset(&frames, i))
+            .collect();
+        for (frame, offset) in frames.iter_mut().skip(1).zip(offsets) {
             if offset != (0.0, 0.0) {
-                for n in &mut frames[i].dom {
+                for n in &mut frame.dom {
                     if let Some(l) = n.layout.as_mut() {
                         l.bounds.x += offset.0;
                         l.bounds.y += offset.1;
@@ -255,25 +258,27 @@ impl Page {
     /// Index of the frame owned by `<iframe>` with `backend_id` in frame `parent`.
     pub fn child_frame(&self, parent: usize, backend_id: i64) -> Option<usize> {
         let parent_id = &self.frames[parent].frame_id;
-        self.frames
-            .iter()
-            .position(|f| f.owner_backend_id == Some(backend_id) && f.frame_id != *parent_id)
+        self.frames.iter().position(|f| {
+            f.owner_backend_id == Some(backend_id)
+                && f.parent_frame_id == Some(parent_id.as_str())
+                && f.frame_id != *parent_id
+        })
     }
 }
 
 /// Offset of frame `i` relative to the top-level document: the content box of its owner
 /// `<iframe>`, recursively. Same-process child documents report their own coordinates.
-fn frame_offset(capture: &Capture, frames: &[FramePage], i: usize) -> (f64, f64) {
+fn frame_offset(frames: &[FramePage], i: usize) -> (f64, f64) {
     let mut x = 0.0;
     let mut y = 0.0;
     let mut current = i;
     let mut guard = 0;
-    while let Some(parent_id) = capture.frames[current].parent_frame_id.as_ref() {
+    while let Some(parent_id) = frames[current].parent_frame_id {
         guard += 1;
         if guard > 32 {
             break;
         }
-        let Some(p) = frames.iter().position(|f| &f.frame_id == parent_id) else {
+        let Some(p) = frames.iter().position(|f| f.frame_id == parent_id) else {
             break;
         };
         if let Some(owner) = frames[current].owner_backend_id
@@ -289,16 +294,16 @@ fn frame_offset(capture: &Capture, frames: &[FramePage], i: usize) -> (f64, f64)
     (x, y)
 }
 
-fn decode_document(doc: &DocumentSnapshot, strings: &[String]) -> Vec<DomNode> {
-    let s = |i: i64| -> String {
+fn decode_document<'a>(doc: &DocumentSnapshot, strings: &'a [String]) -> Vec<DomNode<'a>> {
+    let s = |i: i64| {
         usize::try_from(i)
             .ok()
             .and_then(|i| strings.get(i))
-            .cloned()
+            .map(String::as_str)
             .unwrap_or_default()
     };
     let n = doc.nodes.backend_node_id.len();
-    let mut nodes: Vec<DomNode> = (0..n)
+    let mut nodes: Vec<DomNode<'a>> = (0..n)
         .map(|i| {
             let attrs = doc
                 .nodes
@@ -361,7 +366,7 @@ fn decode_document(doc: &DocumentSnapshot, strings: &[String]) -> Vec<DomNode> {
         if node.layout.is_some() {
             continue; // first layout object (the element box) wins over continuations
         }
-        let b = l.bounds.get(k).cloned().unwrap_or_default();
+        let b = l.bounds.get(k).map(Vec::as_slice).unwrap_or_default();
         let st = |j: usize| {
             l.styles
                 .get(k)

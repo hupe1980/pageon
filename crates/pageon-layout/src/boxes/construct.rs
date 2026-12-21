@@ -163,6 +163,25 @@ struct WrapContext {
     needs_wrap: fn(NodeKind, DisplayOutside) -> bool,
 }
 
+// A blockified positioned box or a non-rendered child between inline siblings
+// must not end their anonymous block. Keep its DOM order for static positioning.
+fn wrapping_display(tree: &Tree, child: BoxId, in_run: bool) -> DisplayOutside {
+    if is_or_contains_block(tree, child) {
+        return DisplayOutside::Block;
+    }
+    let node = &tree[child];
+    let display = node.display_style().unwrap_or(Display::inline());
+    if in_run
+        && (display.inside() == DisplayInside::None
+            || node
+                .primary_styles()
+                .is_some_and(|s| s.clone_position().is_absolutely_positioned()))
+    {
+        return DisplayOutside::Inline;
+    }
+    display.outside()
+}
+
 fn block_item_needs_wrap(kind: NodeKind, outside: DisplayOutside) -> bool {
     kind == NodeKind::Text || outside == DisplayOutside::Inline
 }
@@ -237,10 +256,48 @@ impl<'a> Construct<'a> {
     fn resolve_layout_children(&mut self, id: BoxId) {
         let mut collected = LayoutChildren::default();
         self.collect_layout_children(id, &mut collected, None);
-        let children = collected.children;
+        let mut children = collected.children;
+        if self.tree[id].tag == local_name!("fieldset")
+            && self.tree[id]
+                .display_style()
+                .is_some_and(|d| d.inside() == DisplayInside::Flow)
+            && let Some(index) = children.iter().position(|&child| {
+                let node = &self.tree[child];
+                node.tag == local_name!("legend")
+                    && node.primary_styles().is_some_and(|s| {
+                        let display = s.clone_display();
+                        display.outside() == DisplayOutside::Block
+                            && display.inside() == DisplayInside::Flow
+                            && !s.clone_position().is_absolutely_positioned()
+                            && !s.clone_float().is_floating()
+                    })
+            })
+        {
+            use taffy::{CoreStyle as _, ResolveOrZero as _};
+            let border = self.tree[id]
+                .layout_style()
+                .border()
+                .resolve_or_zero(None, super::layout::resolve_calc_value)
+                .top;
+            // Keep DOM order intact. Only the layout list starts with the legend.
+            children[..=index].rotate_right(1);
+            self.tree[children[0]].special = Special::Legend {
+                border,
+                overlap: 0.,
+            };
+        }
         for &c in &children {
             self.resolve_layout_children(c);
             self.tree[c].layout_parent.set(Some(id));
+        }
+        // Child construction resets flags. Mark cells only after it finishes.
+        if let Special::Table(context) = &self.tree[id].special
+            && context.border_collapse == style::computed_values::border_collapse::T::Collapse
+        {
+            let context = std::rc::Rc::clone(context);
+            for cell in &context.cells {
+                self.tree[cell.node_id].flags.collapsed_cell = true;
+            }
         }
         *self.tree[id].layout_children.borrow_mut() = Some(children);
     }
@@ -339,11 +396,7 @@ impl<'a> Construct<'a> {
             return;
         }
         if let Some(w) = wrap {
-            let outside = if is_or_contains_block(self.tree, child) {
-                DisplayOutside::Block
-            } else {
-                display.outside()
-            };
+            let outside = wrapping_display(self.tree, child, out.anonymous_block_id.is_some());
             if (w.needs_wrap)(kind(c), outside) {
                 self.push_wrapped(out, w.container, child);
                 return;
@@ -624,14 +677,8 @@ impl<'a> Construct<'a> {
         for child in ids {
             let c = &self.tree[child];
             let child_kind = kind(c);
-            let contains_block = is_or_contains_block(self.tree, child);
-            let display = c.display_style().unwrap_or(Display::inline());
-            let inside = display.inside();
-            let outside = if contains_block {
-                DisplayOutside::Block
-            } else {
-                display.outside()
-            };
+            let inside = c.display_style().unwrap_or(Display::inline()).inside();
+            let outside = wrapping_display(self.tree, child, out.anonymous_block_id.is_some());
             // `display: none` children stay: Taffy hides them. Whitespace among flex and grid
             // items is left out.
             if hide_whitespace && is_whitespace_node(c) {
@@ -734,7 +781,9 @@ impl<'a> Construct<'a> {
             }
             (DisplayOutside::Inline, DisplayInside::Flow) => {
                 if is_inline_box_element(&n.tag) {
-                    out.push(id);
+                    if n.inline_alt().is_none() {
+                        out.push(id);
+                    }
                 } else if n.tag == local_name!("br") {
                 } else {
                     let ids: Vec<BoxId> = self
@@ -947,7 +996,18 @@ fn build_inline_layout_recursive(
                     builder.pop_style_span();
                 }
                 (DisplayOutside::Inline, DisplayInside::Flow) => {
-                    if is_inline_box_element(&n.tag) {
+                    if let Some(alt) = n.inline_alt() {
+                        if let Some(style) = style {
+                            transformer.word_break(builder);
+                            builder.push_style_span(parley_style::style(id, style));
+                            // Keep the marker and its label together with a figure space.
+                            builder.push_text("□\u{2007}");
+                            let text = transformer.transform(alt, &text_transform, builder);
+                            builder.push_text(text);
+                            builder.pop_style_span();
+                            transformer.word_break(builder);
+                        }
+                    } else if is_inline_box_element(&n.tag) {
                         if box_kind == InlineBoxKind::InFlow {
                             transformer.word_break(builder);
                         }

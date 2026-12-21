@@ -389,3 +389,49 @@ fn text_rows_inherit_their_own_parent_geometry_and_paint() {
     }
     assert_eq!(text, ["first", "inner", "last", "outside"]);
 }
+
+#[test]
+fn clipping_is_local_to_each_element_and_capture() {
+    let clip = "height:0;overflow:hidden";
+    let mut doc = pageon::parse(
+        r#"<div style="height:0;overflow:hidden"><button>One</button></div><div><button>Two</button></div>"#,
+        "https://a.test/",
+    );
+    let wrappers: Vec<_> = doc
+        .dom()
+        .traverse(doc.dom().root())
+        .filter_map(|edge| match edge {
+            pageon_dom::Edge::Enter(id) if doc.dom().get(id)?.is_html("div") => Some(id),
+            _ => None,
+        })
+        .collect();
+    let visibility = |capture: &Capture| {
+        let snapshot = &capture.snapshots[0];
+        let d = &snapshot.documents[0];
+        d.layout
+            .node_index
+            .iter()
+            .zip(&d.layout.styles)
+            .filter_map(|(&idx, styles)| {
+                let name = &snapshot.strings[d.nodes.node_name[idx as usize] as usize];
+                matches!(name.as_str(), "BUTTON" | "#text")
+                    .then(|| snapshot.strings[styles[1] as usize].clone())
+            })
+            .collect::<Vec<_>>()
+    };
+    let before = doc.capture(Viewport::default());
+    assert_eq!(
+        visibility(&before),
+        ["hidden", "hidden", "visible", "visible"]
+    );
+    let _ = doc.dom_mut().set_attr(wrappers[0], "style", "");
+    let _ = doc.dom_mut().set_attr(wrappers[1], "style", clip);
+    assert_eq!(
+        visibility(&doc.capture(Viewport::default())),
+        ["visible", "visible", "hidden", "hidden"]
+    );
+    assert_eq!(
+        visibility(&before),
+        ["hidden", "hidden", "visible", "visible"]
+    );
+}

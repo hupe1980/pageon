@@ -129,6 +129,11 @@ pub fn parse_ref(s: &str) -> Option<u32> {
 }
 
 impl RefTable {
+    /// Navigation retires every old ref before matching replacement signatures.
+    pub(crate) fn needs_signatures(&self, nav: u32) -> bool {
+        !self.by_ref.is_empty() && self.nav.is_none_or(|old| old == nav)
+    }
+
     /// Retire missing nodes before issuing refs for a new observation.
     pub fn reconcile(&mut self, present: &[(NodeKey, Signature)], nav: u32, step: u32) {
         self.refs_reset = self.nav.replace(nav).is_some_and(|old| old != nav);
@@ -186,6 +191,10 @@ impl RefTable {
 
     /// The ref of an element, assigning a new one if unseen. Records its signature.
     pub fn ref_for(&mut self, key: &NodeKey, sig: Option<&Signature>) -> u32 {
+        self.ref_for_owned(key, sig.cloned())
+    }
+
+    pub(crate) fn ref_for_owned(&mut self, key: &NodeKey, sig: Option<Signature>) -> u32 {
         let r = match self.by_key.get(key) {
             Some(&r) => r,
             None => {
@@ -197,7 +206,7 @@ impl RefTable {
             }
         };
         if let Some(sig) = sig {
-            self.sig.insert(r, sig.clone());
+            self.sig.insert(r, sig);
         }
         r
     }

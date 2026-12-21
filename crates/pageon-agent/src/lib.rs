@@ -154,7 +154,7 @@ fn ax_levels(
         // Ignored nodes (wrappers a reader never sees) add no level.
         let below = level + u32::from(!node.ignored);
         for c in &node.child_ids {
-            if let Some(&ci) = frame.ax_by_id.get(c) {
+            if let Some(&ci) = frame.ax_by_id.get(c.as_str()) {
                 queue.push_back(((f, ci), below));
             }
         }

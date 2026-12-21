@@ -16,6 +16,14 @@ pub(crate) struct Times {
 }
 
 impl Times {
+    fn summary(values: &mut Vec<f64>, keep: bool) -> Self {
+        Self::of(if keep {
+            values.clone()
+        } else {
+            std::mem::take(values)
+        })
+    }
+
     fn of(mut ms: Vec<f64>) -> Self {
         if ms.is_empty() {
             return Self::default();
@@ -27,6 +35,16 @@ impl Times {
             p95: ms[n - 1 - n / 20], // nearest rank
         }
     }
+}
+
+/// Only the fetch phase pairs wall time, CPU and peak RSS by index.
+#[derive(Debug, Clone, Default, Serialize)]
+struct Samples {
+    first_view_ms: Vec<f64>,
+    cpu_ms: Vec<f64>,
+    peak_rss_bytes: Vec<u64>,
+    cold_open_ms: Vec<f64>,
+    warm_ms: Vec<f64>,
 }
 
 /// One page's results.
@@ -49,6 +67,8 @@ pub(crate) struct Row {
     pub cpu_ms: Times,
     /// The largest resident size of a cold run's processes.
     pub memory_mb: f64,
+    #[serde(skip_deserializing, skip_serializing_if = "Option::is_none")]
+    samples: Option<Samples>,
     /// Full layouts while loading (scripts reading sizes force them).
     pub layouts: u32,
     /// The agent view's size (o200k).
@@ -76,6 +96,7 @@ pub(crate) struct Ask<'a> {
     pub runs: u32,
     pub refresh: bool,
     pub json: bool,
+    pub samples: bool,
     pub against: Option<&'a Path>,
     /// Session options for every run (`--private-network allow`, …).
     pub options: &'a [String],
@@ -110,7 +131,7 @@ pub(crate) fn run(ask: &Ask<'_>) -> ExitCode {
             .map_or((page.as_str(), ask.options), |(target, opts)| {
                 (target.as_str(), opts.as_slice())
             });
-        let mut row = measure(&exe, target, runs, ask.refresh, options);
+        let mut row = measure(&exe, target, runs, ask.refresh, options, ask.samples);
         row.page.clone_from(page);
         rows.push(row);
     }
@@ -175,7 +196,14 @@ fn fingerprint(path: &Path) -> Result<String, String> {
     Ok(hex)
 }
 
-fn measure(exe: &Path, page: &str, runs: u32, refresh: bool, options: &[String]) -> Row {
+fn measure(
+    exe: &Path,
+    page: &str,
+    runs: u32,
+    refresh: bool,
+    options: &[String],
+    keep: bool,
+) -> Row {
     let mut row = Row {
         page: page.into(),
         ..Row::default()
@@ -194,27 +222,35 @@ fn measure(exe: &Path, page: &str, runs: u32, refresh: bool, options: &[String])
         Ok(digest) => digest,
         Err(e) => return fail(row, e),
     };
-    let (mut wall, mut cpu, mut peak) = (Vec::new(), Vec::new(), 0u64);
+    let mut samples = Samples::default();
     for _ in 0..runs {
         match cold(exe, &url, &recording, options) {
             Ok(r) => {
-                wall.push(r.wall_ms);
-                cpu.push(r.cpu_ms);
-                peak = peak.max(r.peak_bytes);
+                samples.first_view_ms.push(r.wall_ms);
+                samples.cpu_ms.push(r.cpu_ms);
+                samples.peak_rss_bytes.push(r.peak_bytes);
             }
             Err(e) => return fail(row, e),
         }
     }
-    row.first_view_ms = Times::of(wall);
+    row.first_view_ms = Times::summary(&mut samples.first_view_ms, keep);
     match cold_opens(exe, &url, &recording, options, runs) {
-        Ok(times) => row.cold_open_ms = times,
+        Ok(times) => samples.cold_open_ms = times,
         Err(e) => return fail(row, e),
     }
-    row.cpu_ms = Times::of(cpu);
+    row.cold_open_ms = Times::summary(&mut samples.cold_open_ms, keep);
+    row.cpu_ms = Times::summary(&mut samples.cpu_ms, keep);
+    let peak = samples
+        .peak_rss_bytes
+        .iter()
+        .copied()
+        .max()
+        .unwrap_or_default();
     row.memory_mb = peak as f64 / (1024.0 * 1024.0);
     match warm(&url, &recording, runs, options) {
         Ok((ms, layouts, tokens, steady)) => {
-            row.warm_ms = Times::of(ms);
+            samples.warm_ms = ms;
+            row.warm_ms = Times::summary(&mut samples.warm_ms, keep);
             row.layouts = layouts;
             row.tokens = tokens;
             row.steady = steady;
@@ -222,7 +258,10 @@ fn measure(exe: &Path, page: &str, runs: u32, refresh: bool, options: &[String])
         Err(e) => return fail(row, e),
     }
     match fingerprint(&recording) {
-        Ok(digest) if digest == row.recording_sha256 => row,
+        Ok(digest) if digest == row.recording_sha256 => {
+            row.samples = keep.then_some(samples);
+            row
+        }
         Ok(_) => fail(row, "recording changed during measurement".into()),
         Err(e) => fail(row, e),
     }
@@ -300,7 +339,7 @@ fn cold_opens(
     recording: &Path,
     options: &[String],
     runs: u32,
-) -> Result<Times, String> {
+) -> Result<Vec<f64>, String> {
     use std::os::unix::fs::PermissionsExt;
     let mut times = Vec::new();
     for _ in 0..runs {
@@ -333,7 +372,7 @@ fn cold_opens(
         }
         times.push(ms);
     }
-    Ok(Times::of(times))
+    Ok(times)
 }
 
 /// One cold run: a `pageon fetch` process replaying the page (caged, as users run it).
@@ -483,7 +522,7 @@ fn render(report: &Report, before: Option<&Report>) -> String {
     use std::fmt::Write as _;
     let unit = if report.runs == 1 { "run" } else { "runs" };
     let mut out = format!(
-        "pageon {} · {} {} · {} {unit} · offline replays (p50)\n\n",
+        "pageon {} · {} {} · {} {unit} · offline replays · times p50 · RSS max\n\n",
         report.pageon, report.os, report.arch, report.runs
     );
     let width = report
@@ -495,8 +534,8 @@ fn render(report: &Report, before: Option<&Report>) -> String {
         .max(4);
     let _ = writeln!(
         out,
-        "{:width$}  {:>10}  {:>10}  {:>8}  {:>8}  {:>8}  {:>7}  {:>7}",
-        "page", "first view", "cold open", "warm", "CPU", "memory", "layouts", "tokens"
+        "{:width$}  {:>10}  {:>10}  {:>9}  {:>9}  {:>11}  {:>7}  {:>7}",
+        "page", "first view", "cold open", "warm", "CPU", "peak RSS", "layouts", "tokens"
     );
     for r in &report.pages {
         let page = short(&r.page);
@@ -506,12 +545,12 @@ fn render(report: &Report, before: Option<&Report>) -> String {
         }
         let _ = writeln!(
             out,
-            "{page:width$}  {:>10}  {:>10}  {:>8}  {:>8}  {:>8}  {:>7}  {:>7}{}",
+            "{page:width$}  {:>10}  {:>10}  {:>9}  {:>9}  {:>11}  {:>7}  {:>7}{}",
             time(r.first_view_ms.p50),
             time(r.cold_open_ms.p50),
             time(r.warm_ms.p50),
             time(r.cpu_ms.p50),
-            format!("{:.0} MiB", r.memory_mb),
+            format!("{:.2} MiB", r.memory_mb),
             r.layouts,
             r.tokens,
             if r.steady { "" } else { "  (varies)" },
@@ -526,7 +565,7 @@ fn render(report: &Report, before: Option<&Report>) -> String {
             };
             let _ = writeln!(
                 out,
-                "{:width$}  {:>10}  {:>10}  {:>8}  {:>8}  {:>8}  {:>7}  {:>7}",
+                "{:width$}  {:>10}  {:>10}  {:>9}  {:>9}  {:>11}  {:>7}  {:>7}",
                 "",
                 change(b.first_view_ms.p50, r.first_view_ms.p50),
                 if b.cold_open_ms.p50 > 0.0 {
@@ -556,7 +595,7 @@ fn time(ms: f64) -> String {
     } else if ms >= 1000.0 {
         format!("{:.2} s", ms / 1000.0)
     } else {
-        format!("{ms:.0} ms")
+        format!("{ms:.2} ms")
     }
 }
 
@@ -608,6 +647,9 @@ esac
 
     #[test]
     fn percentiles() {
+        let mut values = vec![3.0, 1.0, 2.0];
+        assert_eq!(Times::summary(&mut values, true).p50, 2.0);
+        assert_eq!(values, [3.0, 1.0, 2.0]);
         let t = Times::of((1..=100).map(f64::from).collect());
         assert_eq!((t.p50, t.p95), (50.5, 95.0));
         assert_eq!(Times::of(vec![]).p50, 0.0);

@@ -9,7 +9,7 @@ group = "Reference"
 
 ## Local task checks
 
-[pageon 0.7.0 on Linux x86_64](https://github.com/hupe1980/pageon/actions/runs/50608814871/job/156160245618) passed all 18 offline checks twice. These checks exercise scripted actions across the CLI, MCP and Python. They don’t measure a model’s ability to choose an action.
+[pageon 0.8.0 on Linux x86_64](https://github.com/hupe1980/pageon/actions/runs/50850553532/job/156946126737) passed all 18 offline checks twice. These checks exercise scripted actions across the CLI, MCP and Python. They don’t measure a model’s ability to choose an action.
 
 To repeat them, build pageon in release mode and run this command in the repository’s `bench` directory.
 
@@ -24,13 +24,13 @@ See the [runner guide](https://github.com/hupe1980/pageon/tree/main/bench) for c
 
 ### Offline timings
 
-The same Linux x86_64 CI job measured pageon 0.7.0 over 11 offline replays per fixture. The first view and cold session measurements include sandbox startup. First view measures a fresh `fetch --dump ax` process. Cold session measures a fresh `open` through its first reply. Times are medians. Peak memory is the maximum reported by the benchmark.
+The same Linux x86_64 CI job measured pageon 0.8.0 over 11 offline replays per fixture. The first view and cold session measurements include sandbox startup. First view measures a fresh `fetch --dump ax` process. Cold session measures a fresh `open` through its first reply. Times are medians. Peak RSS is the highest resident memory figure returned by the OS across the fetch runs. It does not measure total memory across simultaneous processes.
 
-| Fixture | First view | Cold session | Peak memory | View tokens |
+| Fixture | First view | Cold session | Peak RSS | View tokens |
 | --- | ---: | ---: | ---: | ---: |
-| Checkout | 25.0 ms | 29.3 ms | 41.2 MiB | 180 |
-| Long list | 113.6 ms | 153.0 ms | 72.1 MiB | 17,061 |
-| Modal cover | 38.1 ms | 40.6 ms | 83.6 MiB | 69 |
+| Checkout | 22.7 ms | 24.6 ms | 34.0 MiB | 180 |
+| Long list | 94.3 ms | 118.1 ms | 67.5 MiB | 17,061 |
+| Modal cover | 34.7 ms | 37.2 ms | 80.8 MiB | 69 |
 
 The table counts full output. Timings depend on machine load and build settings. Journey tests use the agent’s default observation budget. To reproduce the engine run, start in the repository root.
 
@@ -40,6 +40,10 @@ F="$PWD/bench/fixtures/pages"
 target/release/pageon bench "file://$F/checkout.html" "file://$F/long-list.html" \
   "file://$F/modal-cover.html" --runs 11 --json -- --allow-files
 ```
+
+Add `--samples` alongside `--json` for the individual measurements in run order. Within each successful page, `samples.first_view_ms`, `samples.cpu_ms` and `samples.peak_rss_bytes` describe the same fetch at each index. The `cold_open_ms` and `warm_ms` arrays come from separate runs. Warm timings exclude the initial open.
+
+The summary uses the median for p50 and nearest rank for p95. With 11 runs, p95 is the slowest run. Divide the largest RSS sample by 1,048,576 to get `memory_mb` in MiB. Keep reports private because they contain URLs and local paths.
 
 For a second build, save the first report to `before.json` and replace `--json` with `--against before.json`. Keep the same machine, flags and cached recordings. The SHA-256 fingerprint identifies replay bytes. It cannot verify hardware or runtime settings. A percentage alone does not establish a speedup.
 
@@ -51,7 +55,19 @@ From the repository root, run the following command on an idle machine.
 cargo test --locked --release -p pageon --test sandbox sandbox_startup -- --ignored --exact --nocapture
 ```
 
-Each of 11 fresh hosts starts two independent renderers. The first and second columns show microseconds from sandbox creation through the renderer greeting. The second launch can reuse resources in the host. Neither launch loads a page. For the time a user waits for a view, use the replay benchmark above.
+Each of 11 fresh hosts starts two independent renderers. Compare first and second launch times in microseconds. The second launch can reuse host resources. Neither launch loads a page.
+
+The `ready` row measures the whole call to `Sandbox::new`. Rust hosts can inspect the same launch with `sandbox.startup()`. Its `prepare` field includes policy preparation, `spawn` measures the process launch call and `handshake` covers broker setup through the validated greeting. Use `sandbox.startup().total()` for the combined duration. The renderer can already be running during broker setup.
+
+For the time a user waits for a view, use the replay benchmark above.
+
+### How much time does JSON add to a view?
+
+```sh
+cargo test --locked --release -p pageon --lib profile_view_reply -- --ignored --nocapture
+```
+
+This test encodes and decodes each fixture’s 4,000-token AX reply in memory. It reports the message size in bytes and median times in nanoseconds over 31 attempts. It excludes rendering, process startup and pipe I/O. Use the offline benchmark for end-to-end latency.
 
 ### Why is a text view slow?
 
@@ -65,11 +81,18 @@ Each row shows median microseconds for 11 fresh documents in a warm process. `pa
 
 To time your own page, prefix the command with `PAGEON_PROFILE_HTML="$PWD/bench/fixtures/pages/checkout.html"`. Use an absolute path for your own UTF-8 file. Cargo runs the test in the package directory. The timer excludes file I/O. The row is labeled `local.html`, so you can share the timings without including the filename.
 
-If `capture` dominates, run `cargo test --locked --release -p pageon-ax --lib profile_names -- --ignored --nocapture`. This isolates accessible names on a product list and on 1,000 buttons sharing one hidden label. The test reuses the layout and tree. Its times are already part of capture.
+If `capture` dominates, measure these two costs separately. The naming test times a single pass over an existing tree. Use the full capture measurement to see the cost of building trees and snapshots.
 
-If `ax_view` dominates, run `cargo test --locked --release -p pageon-agent --test perf -- --ignored --nocapture --test-threads=1`. This measures view formatting on saved pages and first-use token counting in fresh processes for ASCII and Unicode.
+- **Accessible names.** Run `cargo test --locked --release -p pageon-ax --lib profile_names -- --ignored --nocapture` to compare a product list with 1,000 buttons sharing one hidden label.
+- **CSS serialization.** Run `cargo test --locked --release -p pageon-layout --test perf profile_snapshot_styles -- --ignored --nocapture`. Compare individual queries with one reader per snapshot. The product list repeats styles. The control has 3,000 distinct z-index values.
 
-If layout dominates, run `cargo test --release -p pageon-layout --test perf -- --ignored --nocapture` from the repository root. This measures 11 fresh layouts per fixture after one warm-up. It excludes process startup, HTML parsing, screenshots and output formatting. Use the full replay command above to check what changed for the caller.
+To profile an entire paragraph containing 3,000 adjacent spans, run `cargo test --locked --release -p pageon --test observe_perf dense_inline_capture -- --ignored --nocapture`. The `capture` measurement includes collecting the bounds of wrapped spans.
+
+If `ax_view` dominates, run `cargo test --locked --release -p pageon-agent --test perf -- --ignored --nocapture --test-threads=1`. For each saved capture, compare `page_join` with `ax_view`. Both report median microseconds over 15 trials. The join combines DOM, layout and accessibility data. The view includes that join, assigns refs and fits the text to 4,000 tokens. The suite also times full views on optional real-page captures and first-use token counting in fresh processes.
+
+To time just the join using the three bundled captures, run `cargo test --locked --release -p pageon-agent --test perf profile_page_join -- --ignored --nocapture`.
+
+If layout dominates, run `cargo test --release -p pageon-layout --test perf layout_is_fast -- --ignored --nocapture` from the repository root. This measures 11 fresh layouts per fixture after one warm-up. It excludes process startup, HTML parsing, screenshots and output formatting. Use the full replay command above to check what changed for the caller.
 
 ## Observation formats on MiniWoB++
 
@@ -158,12 +181,18 @@ Compare spatial runs separately from the published text study.
 | Web Platform Tests: roles · names | 323/323 · 539/572 |
 | WPT cookies (`http-state`) | 161/161 |
 | Native `ax` view vs the Chromium-based view | 204/204 lines on the corpus pages |
-| Layout vs Chromium (19 pages) | 98.0% of 3,223 boxes within 8 px, 74.7% when each page has equal weight |
+| Layout vs Chromium (19 pages) | 98.3% of 3,225 matched boxes within 2 px, all within 8 px on every page |
 | Screenshots vs Chromium 158 | Mean SSIM 0.980 across 15 local pages |
 | MiniWoB++ task pages | 124/130 run their scripts without an error |
 | Puppeteer · Playwright · BiDi suites | pass in the sandbox and in-process |
 
-The long list contributes most of the boxes. Use the per-page mean to judge consistency across layouts. For example, none of the 24 boxes in the table fixture landed within 8 px. Reproduce the breakdown from the repository root.
+### How accurate is the layout?
+
+The geometry test compares all four edges of each box with Chromium at 1280×720 with JavaScript disabled. Use the per-page mean to judge consistency. The long list alone contributes 3,004 boxes.
+
+All 24 table boxes and 13 boxes on the mixed-size text page match within 2 px. All six boxes on the multilingual page are within 8 px, but none are within 2 px. Chromium can use different system fonts. One paragraph inside a closed `<details>` element has no matching box and is excluded from the percentages.
+
+Run the comparison from the repository root.
 
 ```sh
 cargo test --locked --release -p pageon-layout --test geometry -- --nocapture

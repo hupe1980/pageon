@@ -101,8 +101,8 @@ pub use policy::{Effect, EffectClass, Policy, Verdict, check_origin};
 pub use request_rules::{RequestRules, RulesMode};
 pub use sandbox::{
     Allowance, Lookahead, Pending, RemoteTab, RunMemoryLimit, Sandbox, SandboxControl,
-    SandboxError, SandboxOptions, SandboxStop, SessionTotals, StopDispatch, StopKind, StopUsage,
-    Usage,
+    SandboxError, SandboxOptions, SandboxStartup, SandboxStop, SessionTotals, StopDispatch,
+    StopKind, StopUsage, Usage,
 };
 pub use secrets::{Secret, Secrets};
 pub use session::Session;

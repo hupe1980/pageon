@@ -6,6 +6,7 @@ own licences.
 | Material | Where | Licence |
 | --- | --- | --- |
 | Liberation fonts 2.1.5 (Sans, Serif, Mono) | `crates/pageon-layout/fonts/` (built into `pageon-layout`) | SIL Open Font License 1.1 (`fonts/LICENSE`) |
+| [IBM Plex Sans Arabic, M PLUS 1p and Noto Emoji](crates/pageon-layout/fonts/README.md#script-fallback) | Built into `pageon-layout` | [SIL Open Font License 1.1](crates/pageon-layout/fonts/LICENSE) |
 | web-streams-polyfill 4.5.1 (`dist/ponyfill.js`, unmodified, SHA-256 pinned by a test) | `crates/pageon-js/src/streams/` (built into `pageon-js`) | MIT (header in the file) |
 | fake-indexeddb 6.2.8, bundled with pageon's persistence (`indexeddb/fake-indexeddb.js`) | `crates/pageon-js/src/indexeddb/` (in the binary) | Apache-2.0 |
 | Blitz 0.3.0-beta.4, adapted: the Stylo binding (blitz-dom `stylo.rs`), box construction, Taffy integration, inline, table and list layout, resolved styles (blitz-dom `layout/`, `resolved_style.rs`), the painter (blitz-paint) | `crates/pageon-style/src/` (`node.rs`, `hints.rs`), `crates/pageon-layout/src/boxes/` | MIT OR Apache-2.0 (header in each file) |

@@ -3,6 +3,14 @@
 pageon's accessibility tree: what an assistive technology would get for each node of a
 `pageon-dom` document.
 
+Use `pageon_ax::document_name(&dom)` for the normalized document name alone.
+If you already have a tree, use `tree.name(dom.root())`. For the page title on
+a site with shadow roots, pass the original DOM to `document_name` so a
+component’s title stays local to the component.
+
+Use `tree.nodes()` to borrow the nodes or `tree.into_nodes()` to take ownership
+of their names and values. Both preserve document order and child indexes.
+
 - **Roles**: implicit roles per HTML-AAM, including the context rules (scoped `header`, `footer`
   and `aside`; `section` and `img` that depend on a name; table cells). Explicit ARIA roles take
   the first valid token, and `region`/`form` fall back when they have no name. Presentational

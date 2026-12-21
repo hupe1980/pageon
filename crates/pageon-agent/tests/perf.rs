@@ -1,4 +1,4 @@
-//! Serialization speed on real pages (plan: under 20 ms per page in release builds).
+//! Measure AX formatting on bundled and real-page captures in release builds.
 //! Run with `cargo test --release -p pageon-agent --test perf -- --ignored`.
 // A timing harness measures wall time on purpose; it is not engine code.
 #![allow(clippy::disallowed_methods)]
@@ -81,5 +81,37 @@ fn first_count_in_fresh_process() {
             String::from_utf8_lossy(&output.stderr)
         );
         print!("{stdout}");
+    }
+}
+
+/// Compare the DOM and accessibility join with a complete stateless view.
+#[test]
+#[ignore = "timing; run in release on a quiet host"]
+fn profile_page_join() {
+    use pageon_agent::page::Page;
+    use std::hint::black_box;
+
+    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/corpus");
+    for name in ["checkout", "long-list", "modal-cover"] {
+        let capture = Capture::load(dir.join(format!("{name}.capture.json.gz"))).unwrap();
+        black_box(Page::build(&capture));
+        let mut samples = [0; 15];
+        for sample in &mut samples {
+            let start = Instant::now();
+            black_box(Page::build(&capture));
+            *sample = start.elapsed().as_micros();
+        }
+        samples.sort_unstable();
+        let join = samples[7];
+        let budget = Budget::o200k(4000);
+        let expected = ax(&capture, budget);
+        for sample in &mut samples {
+            let start = Instant::now();
+            let view = ax(black_box(&capture), budget);
+            *sample = start.elapsed().as_micros();
+            assert_eq!(view, expected);
+        }
+        samples.sort_unstable();
+        println!("{name} median us: page_join={join} ax_view={}", samples[7]);
     }
 }

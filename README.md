@@ -67,9 +67,11 @@ pageon fetch https://example.com --dump ax                      # what an agent 
 pageon fetch https://example.com --act "click e1" --dump ax     # act, then look again
 pageon fetch https://example.com --screenshot page.png --marks  # pixels, labelled with refs
 pageon audit https://example.com                                # how ready is it for agents?
-pageon bench https://example.com --json > before.json
+pageon bench https://example.com --json --samples > before.json  # include individual runs
 pageon bench https://example.com --against before.json          # compare offline replays
 ```
+
+Keep benchmark reports private. They include URLs and local paths. See [how to compare builds](https://hupe1980.github.io/pageon/docs/benchmarks/#offline-timings).
 
 ## 🔌 Connect your agent
 
@@ -188,6 +190,12 @@ On exit 6, inspect `refusal.kind`. For a challenge, ask the operator before runn
 
 Use [`pageon bench`](https://hupe1980.github.io/pageon/docs/benchmarks/) to compare startup time, memory and token counts on the same recorded page. For a slow first view, [measure sandbox startup](bench/README.md#measure-sandbox-startup) and [profile a saved HTML file](bench/README.md#profile-a-text-view) separately.
 
+Rust hosts can call `sandbox.startup()` to time preparation, launch and the renderer handshake. To isolate observation costs, [compare page assembly and AX formatting](bench/README.md#how-much-time-goes-into-formatting-and-token-counting).
+
+Layout and canvas use [bundled fonts](crates/pageon-layout/fonts/README.md) for consistent text metrics across hosts, including fallback for Arabic, Japanese and monochrome emoji.
+
+For layout, [compare box positions with Chromium](crates/pageon-layout/README.md#accuracy). Use the per-page average because one long list accounts for most of the boxes. The report includes unmatched elements and separate 2 px and 8 px comparisons.
+
 The [local test runner](bench/README.md) checks offline tasks across the CLI, MCP and Python. For agent studies, [compare observation tokens per success](bench/README.md#read-the-report) including failed attempts.
 
 ## Compatibility and security
@@ -204,11 +212,11 @@ Check [web platform support](https://hupe1980.github.io/pageon/docs/platform/) a
 | Rust crate | |
 | --- | --- |
 | [`pageon`](crates/pageon) | The engine, the CLI, the sandbox and policy, the MCP, CDP and BiDi servers |
-| [`pageon-agent`](crates/pageon-agent) | The agent views: refs, quoting, budgets, diffs |
+| [`pageon-agent`](crates/pageon-agent) | Agent views, stable refs, budgets, diffs and [frame coordinates](crates/pageon-agent/README.md#inspect-a-capture-in-rust) |
 | [`pageon-js`](crates/pageon-js) | V8, DOM bindings generated from WebIDL, the event loop on a virtual clock |
 | [`pageon-style`](crates/pageon-style) | CSS styling with Stylo, directly on pageon's document |
-| [`pageon-layout`](crates/pageon-layout) | Layout with bundled fonts, hit-testing, paint |
-| [`pageon-ax`](crates/pageon-ax) | The accessibility tree (HTML-AAM, ARIA, AccName) |
+| [`pageon-layout`](crates/pageon-layout) | Layout, CSS snapshot readers, hit testing and paint with bundled fonts. [Check geometry against Chromium](crates/pageon-layout/README.md#accuracy). |
+| [`pageon-ax`](crates/pageon-ax) | Accessibility trees, roles and names, including standalone document title lookup |
 | [`pageon-net`](crates/pageon-net) | Fetch, CORS, cookies, storage, the egress policy |
 | [`pageon-dom`](crates/pageon-dom) | The document model and HTML parsing |
 | [`pageon-env`](crates/pageon-env) | Network, clock and randomness: live, recorded or replayed |

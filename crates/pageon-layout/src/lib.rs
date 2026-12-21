@@ -600,14 +600,43 @@ impl Layout {
         Some(rect)
     }
 
-    /// Snapshot columns in wire order: display, visibility, opacity, pointer-events,
-    /// cursor, position, z-index and overflow. Resolve the element only once.
-    pub fn snapshot_styles(&self, id: NodeId) -> Option<[String; 8]> {
+    fn snapshot_source(&self, id: NodeId) -> Option<&style::properties::ComputedValues> {
         let node = &self.tree[self.bx(id)?];
         if !node.is_element() {
             return None;
         }
-        Some(boxes::resolved::snapshot_styles(node.primary_styles()?))
+        Some(node.primary_styles()?)
+    }
+
+    /// Snapshot columns in wire order: display, visibility, opacity, pointer-events,
+    /// cursor, position, z-index and overflow.
+    pub fn snapshot_styles(&self, id: NodeId) -> Option<[String; 8]> {
+        self.snapshot_source(id)
+            .map(boxes::resolved::snapshot_styles)
+    }
+
+    /// Read the same columns across many elements of this layout. Drop the reader
+    /// after the snapshot. Geometry and clipping remain specific to each element.
+    pub fn snapshot_style_reader(
+        &self,
+    ) -> impl FnMut(NodeId) -> Option<std::rc::Rc<[String; 8]>> + '_ {
+        use std::{collections::HashMap, rc::Rc};
+        // The layout keeps every computed style alive and immutable throughout
+        // this borrow. Addresses are identity keys only, never dereferenced.
+        let mut rows = HashMap::new();
+        move |id| {
+            let style = self.snapshot_source(id)?;
+            let key = std::ptr::from_ref(style);
+            if let Some(row) = rows.get(&key) {
+                return Some(Rc::clone(row));
+            }
+            let row = Rc::new(boxes::resolved::snapshot_styles(style));
+            // Pages with a unique style per element need no second full index.
+            if rows.len() < 256 {
+                rows.insert(key, Rc::clone(&row));
+            }
+            Some(row)
+        }
     }
 
     /// The resolved value of a CSS property (`getComputedStyle`: computed, or used for sizes

@@ -365,7 +365,7 @@ fn serve_on(input: Box<dyn BufRead>, output: Box<dyn Write>) -> Result<(), Strin
                     if let Some(b) = budget {
                         t.set_budget(b);
                     }
-                    json(&if full { t.observe_full() } else { t.observe() })
+                    serde_json::Value::String(if full { t.observe_full() } else { t.observe() })
                 })
                 .ok_or_else(|| no_tab(tab)),
             Op::Audit { tab } => tabs
@@ -384,7 +384,9 @@ fn serve_on(input: Box<dyn BufRead>, output: Box<dyn Write>) -> Result<(), Strin
                 budget,
             } => tabs
                 .get(&tab)
-                .map(|t| json(&t.view(kind, Viewport { width, height }, budget)))
+                .map(|t| {
+                    serde_json::Value::String(t.view(kind, Viewport { width, height }, budget))
+                })
                 .ok_or_else(|| no_tab(tab)),
             Op::Screenshot { tab, options } => tabs
                 .get_mut(&tab)

@@ -124,18 +124,18 @@ enum Command {
         #[command(flatten)]
         session: SessionArgs,
     },
-    /// Measure how fast pages open: first view, warm opens, CPU, memory, layouts, tokens.
+    /// Measure first view, cold and warm opens, CPU time, peak RSS, layouts and tokens.
     ///
     /// Examples:
     ///   pageon bench https://news.ycombinator.com https://github.com
     ///   pageon bench ep.json --runs 10            (a recording made with --record)
-    ///   pageon bench https://example.com --json > before.json
+    ///   pageon bench https://example.com --json --samples > before.json
     ///   pageon bench https://example.com --against before.json
     ///   pageon bench localhost:3000 --local
     ///
     /// A URL is recorded once (cached under ~/.cache/pageon/bench) and every run replays it
-    /// offline: the network is not measured and runs are reproducible. First view and CPU are
-    /// separate `pageon fetch` processes, caged; warm opens reuse one in-process session.
+    /// offline. Each fresh `pageon fetch` supplies first view, CPU time and peak RSS.
+    /// Cold opens start fresh sessions. Warm opens reuse one session after a warm-up.
     #[command(verbatim_doc_comment)]
     Bench {
         /// Allow only the target's loopback origin, including its port.
@@ -153,6 +153,9 @@ enum Command {
         /// Print the results as JSON.
         #[arg(long)]
         json: bool,
+        /// Include individual measurements in the JSON report.
+        #[arg(long, requires = "json")]
+        samples: bool,
         /// Compare matching offline replays with an earlier JSON report.
         #[arg(long, value_name = "FILE", conflicts_with = "json")]
         against: Option<PathBuf>,
@@ -2218,6 +2221,7 @@ fn run(mut cli: Cli, output: &mut Output, startup: Vec<std::ffi::OsString>) -> E
                 runs,
                 refresh,
                 json,
+                samples,
                 against,
                 options,
             } => {
@@ -2237,6 +2241,7 @@ fn run(mut cli: Cli, output: &mut Output, startup: Vec<std::ffi::OsString>) -> E
                     runs,
                     refresh,
                     json,
+                    samples,
                     against: against.as_deref(),
                     options: &options,
                 });

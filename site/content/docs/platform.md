@@ -17,7 +17,7 @@ and `pageon fetch URL --dump errors` names what a page tried to use.
 | --- | --- |
 | Scripts | Classic and module scripts, `defer`/`async`, import maps, dynamic `import()`, top-level `await`, JSON modules, script loaders and bundler chunks (Vite, esbuild, webpack) |
 | DOM | The DOM standard's tree, events (capture, bubble, handlers in the order they were set; `new EventTarget()` and classes that extend it), `error` and `unhandledrejection` at the window (errors of other origins' scripts muted, as in browsers), selectors, `innerHTML`, live collections, `MutationObserver`, `IntersectionObserver` and `ResizeObserver` (once per frame of the virtual clock, when browsers render), `TreeWalker`, `NodeIterator`, `DOMParser` and `createHTMLDocument` (HTML, inert: nothing in them runs or loads) |
-| CSS and layout | The cascade (Stylo), block, flex and grid (Taffy), text (Parley, with dictionary line breaking for Chinese, Japanese, Thai, Lao, Khmer and Burmese) and bundled fonts, computed style (kept up to date from the document's changes, no layout for values that are not sizes), form and state pseudo-classes (`:invalid`, `:user-invalid`, `:required`, `:placeholder-shown`, `:read-write`, `:open`, `:modal`, `:defined`, `:state()`, `:popover-open`), geometry (`getBoundingClientRect`), `matchMedia`, `CSS.supports`, `CSS.escape`, scrolling of the page and of containers |
+| CSS and layout | The cascade (Stylo), block, flex, grid and [table layout](@/docs/benchmarks.md#how-accurate-is-the-layout) with top and bottom captions (Taffy), horizontal block fieldsets with a legend in the top border, text (Parley, with dictionary line breaking for Chinese, Japanese, Thai, Lao, Khmer and Burmese) and bundled fonts, computed style (kept up to date from the document's changes, no layout for values that are not sizes), form and state pseudo-classes (`:invalid`, `:user-invalid`, `:required`, `:placeholder-shown`, `:read-write`, `:open`, `:modal`, `:defined`, `:state()`, `:popover-open`), geometry (`getBoundingClientRect`), `matchMedia`, `CSS.supports`, `CSS.escape`, scrolling of the page and of containers |
 | Editing | `Selection` and live `Range`s, `contenteditable` with the browser's edits through `beforeinput`/`input` (typing, Enter, Backspace and Delete by character or word, paste, cut), caret keys, text-field selection (`selectionStart`, `setSelectionRange`, `setRangeText`), `caretPositionFromPoint` and range rectangles from layout, `execCommand` for the editing commands (`insertText`, `delete`, `insertParagraph`, …; formatting commands return `false`). Editors such as ProseMirror, Lexical and Quill work |
 | Forms | Every control as form state, named access (`form.email`, `form.elements.plan.value` for radio groups, `form[0]`), `action`/`method`/`enctype`, `valueAsNumber`, constraint validation with Chrome's messages, `:invalid`/`:user-invalid`, form-associated custom elements, `FormData`, multipart submission |
 | Popovers | The Popover API (`popover`, `showPopover`/`hidePopover`/`togglePopover`, `beforetoggle` and `toggle`), `popovertarget` buttons, Escape and outside clicks close open popovers, `:popover-open`; views show only open ones |
@@ -40,6 +40,18 @@ and `pageon fetch URL --dump errors` names what a page tried to use.
 | Permissions | `navigator.permissions.query` and `Notification.permission`: nothing is ever granted (`prompt`, or `denied` after a request), except `clipboard-write` for the focused page as in browsers |
 | Navigator and screen | `userActivation`, `sendBeacon` (a POST under the session's network policy), `hardwareConcurrency` (8), `pdfViewerEnabled` with the PDF viewer plugin list the HTML standard prescribes, `screen.orientation`, `screenX`/`screenY`. Pages see UTC |
 | Other | Timers and `requestAnimationFrame` on the virtual clock, `crypto.getRandomValues`/`randomUUID`, `TextEncoder`/`TextDecoder`, `URL`, user timing (`performance.mark`/`measure`, `PerformanceObserver`), `screen`, `document.visibilityState`, `InputEvent`, `reportError`, `document.write` while the page parses, SVG elements, `<dialog>` with a modal top layer, `select.add`/`remove`, `DOMRect`, `document.fonts` (the bundled fonts, always loaded), WebMCP (`document.modelContext` and form tools), `SubmitEvent` with `submitter` |
+
+## Which fonts does pageon use?
+
+Layout and canvas use bundled fonts, so installing a font on the host has no effect.
+Liberation covers common web families. IBM Plex Sans Arabic, M PLUS 1p and Noto Emoji
+provide fallback for Arabic, Japanese and emoji. Coverage is partial. Shared Han characters
+use Japanese forms, and some emoji variants share a monochrome glyph. Line breaks
+and button sizes can differ from Chromium.
+
+## How do missing images render?
+
+An inline `<img>` with nonempty `alt` and no source shows a square marker and its alternative text. An empty `src` can still use a `srcset` candidate. Images with a source keep their image box while loading or if decoding fails.
 
 ## Not supported
 

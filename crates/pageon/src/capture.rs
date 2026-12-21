@@ -109,7 +109,8 @@ impl Strings {
 /// The layout facts of one element, as the views read them.
 struct Facts {
     bounds: [f64; 4],
-    styles: [String; 8],
+    styles: std::rc::Rc<[String; 8]>,
+    clipped: bool,
     paint: i64,
     /// A scroll container's `[scrollLeft, scrollTop, scrollWidth, scrollHeight]`.
     scroll: Option<[f64; 4]>,
@@ -146,6 +147,7 @@ pub(crate) fn build(doc: &Document, viewport: Viewport) -> (Capture, bool) {
     let mut strings = Strings::default();
     let mut documents = Vec::new();
     let mut out_frames = Vec::new();
+    let mut title = String::new();
     let mut layouts: Vec<Option<std::rc::Rc<Layout>>> = Vec::new();
     let mut layout_failed = false;
     for (fi, entry) in frames.iter().enumerate() {
@@ -191,6 +193,14 @@ pub(crate) fn build(doc: &Document, viewport: Viewport) -> (Capture, bool) {
         let composed = fdoc.dom().has_shadow().then(|| fdoc.dom().composed().dom);
         let dom = composed.as_ref().unwrap_or(fdoc.dom());
         let tree = Tree::build_with(dom, Some(&layout), interaction);
+        if fi == 0 {
+            // The composed tree can include a shadow title or omit a light DOM title.
+            title = if composed.is_some() {
+                pageon_ax::document_name(fdoc.dom())
+            } else {
+                tree.name(dom.root()).unwrap_or_default().to_owned()
+            };
+        }
         let snapshot = document(
             fi,
             fdoc,
@@ -199,7 +209,7 @@ pub(crate) fn build(doc: &Document, viewport: Viewport) -> (Capture, bool) {
             &mut strings,
             &frame_id,
         );
-        let ax_nodes = ax_nodes(fi, dom, &tree);
+        let ax_nodes = ax_nodes(fi, dom, tree);
         out_frames.push(CFrame {
             frame_id,
             document_generation: entry.parent.map(|_| fdoc.nav),
@@ -217,11 +227,6 @@ pub(crate) fn build(doc: &Document, viewport: Viewport) -> (Capture, bool) {
         documents.push(snapshot);
         layouts.push(Some(layout));
     }
-    let title = Tree::build(doc.dom(), None)
-        .nodes()
-        .first()
-        .map(|n| n.name.clone())
-        .unwrap_or_default();
     let mut extras = BTreeMap::new();
     if layout_failed {
         extras.insert("layout".to_string(), "unavailable".to_string());
@@ -282,6 +287,7 @@ fn document(
     // Each open ancestor has a snapshot index and, if rendered, a facts index.
     let mut ancestors: Vec<(i64, Option<usize>)> = Vec::new();
     let mut facts = Vec::new();
+    let mut reader = layout.map(|l| (l, l.snapshot_style_reader()));
     let mut rows = Vec::new();
     let drops: std::collections::HashSet<NodeId> = doc.drop_targets().iter().copied().collect();
     // Paint order: stacking bucket, then z-index, then tree order.
@@ -336,8 +342,8 @@ fn document(
                     if n.attr("ondrop").is_some() || drops.contains(&id) {
                         nodes.is_drop_target.index.push(idx);
                     }
-                    if let Some(l) = layout
-                        && let Some(f) = element_facts(l, id)
+                    if let Some((l, read)) = &mut reader
+                        && let Some(f) = element_facts(l, id, read)
                     {
                         let position = f.styles[5].as_str();
                         let z: i32 = f.styles[6].parse().unwrap_or(0);
@@ -380,6 +386,10 @@ fn document(
     for (idx, slot) in rows {
         let f = &facts[slot];
         let mut styles = f.styles.each_ref().map(String::as_str);
+        // Identical computed styles can be inside different clipping ancestors.
+        if f.clipped {
+            styles[1] = "hidden";
+        }
         let mut scroll = f.scroll;
         if nodes.node_type[idx as usize] == 3 {
             styles[0] = "inline";
@@ -402,18 +412,17 @@ fn document(
     }
 }
 
-fn element_facts(l: &Layout, id: NodeId) -> Option<Facts> {
+fn element_facts(
+    l: &Layout,
+    id: NodeId,
+    read: &mut impl FnMut(NodeId) -> Option<std::rc::Rc<[String; 8]>>,
+) -> Option<Facts> {
     if l.css_visibility(id) == pageon_layout::Visibility::NotRendered {
         return None;
     }
-    let mut styles = l.snapshot_styles(id).unwrap_or_default();
+    let styles = read(id).unwrap_or_default();
     if styles[0] == "contents" {
         return None; // no box of its own; children carry the layout
-    }
-    // Clipped away (`overflow: hidden`, `clip`): no one sees it, so the views mark its text as
-    // hidden. Accessibility (names) is untouched, as in browsers.
-    if l.clipped(id) {
-        styles[1] = "hidden".into();
     }
     let r = l.box_of(id).unwrap_or(pageon_layout::Rect {
         x: 0.0,
@@ -429,6 +438,7 @@ fn element_facts(l: &Layout, id: NodeId) -> Option<Facts> {
             f64::from(r.height),
         ],
         styles,
+        clipped: l.clipped(id),
         paint: 0,
         scroll: l
             .scroll_range(id)
@@ -532,9 +542,9 @@ fn view_role(dom: &pageon_dom::Dom, node: &pageon_ax::AxNode, root: bool) -> Str
     }
 }
 
-fn ax_nodes(fi: usize, dom: &pageon_dom::Dom, tree: &Tree) -> Vec<CAxNode> {
-    tree.nodes()
-        .iter()
+fn ax_nodes(fi: usize, dom: &pageon_dom::Dom, tree: Tree) -> Vec<CAxNode> {
+    tree.into_nodes()
+        .into_iter()
         .enumerate()
         .map(|(i, node)| {
             let mut properties = Vec::new();
@@ -591,15 +601,15 @@ fn ax_nodes(fi: usize, dom: &pageon_dom::Dom, tree: &Tree) -> Vec<CAxNode> {
                 ignored_reasons,
                 role: Some(val(
                     "role",
-                    Value::String(view_role(dom, node, node.parent.is_none())),
+                    Value::String(view_role(dom, &node, node.parent.is_none())),
                 )),
                 name: (!node.name.is_empty())
-                    .then(|| val("computedString", Value::String(node.name.clone()))),
-                value: node.value.as_ref().map(|v| {
+                    .then(|| val("computedString", Value::String(node.name))),
+                value: node.value.map(|v| {
                     let shown = if is_password(dom, node.dom) && !v.is_empty() {
                         MASK.to_string()
                     } else {
-                        v.clone()
+                        v
                     };
                     val("string", Value::String(shown))
                 }),

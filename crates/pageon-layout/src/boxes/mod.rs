@@ -96,7 +96,7 @@ fn unrounded_position(tree: &Tree, id: BoxId) -> (f32, f32) {
 pub(crate) fn is_non_atomic_inline(n: &Node) -> bool {
     if !construct::has_element_data(n)
         || n.is_inline_root()
-        || replaced::is_inline_box_element(&n.tag)
+        || (replaced::is_inline_box_element(&n.tag) && n.inline_alt().is_none())
     {
         return false;
     }
@@ -117,92 +117,147 @@ pub(crate) fn inline_root_ancestor(tree: &Tree, id: BoxId) -> Option<BoxId> {
     }
 }
 
-/// The per-line fragment boxes of a non-atomic inline element, relative to its inline root's
-/// border box (`None` for boxes with a box of their own).
-pub(crate) fn inline_fragment_boxes(tree: &Tree, id: BoxId) -> Option<Vec<taffy::Rect<f32>>> {
+/// A tall neighbour expands the line, but not a text span's box or hit area.
+fn text_bounds(run: &parley::layout::GlyphRun<'_, tree::TextBrush>) -> std::ops::Range<f32> {
+    let font = run.run().font_metrics();
+    let leading = font.leading.round() / 2.;
+    let top = run.baseline() - font.ascent.round() - leading.floor();
+    let bottom = run.baseline() + font.descent.round() + leading.ceil();
+    top..bottom
+}
+
+fn inline_border_box(tree: &Tree, root_id: BoxId, id: BoxId) -> Option<crate::Rect> {
+    let inline = tree[root_id].inline_layout.as_ref()?;
+    let layout = &inline.layout;
+    // Small paragraphs rarely need a second query. Avoid allocating an index for them.
+    if layout.styles().len() + layout.inline_boxes().len() <= 16
+        || (inline.text.is_empty() && layout.inline_boxes().len() == 0)
+    {
+        let mut rect = None;
+        visit_inline_boxes(tree, root_id, inline, Some(id), |_, r| {
+            rect = Some(rect.map_or(r, |a| union_box(a, r)))
+        });
+        return rect;
+    }
+    let bounds = inline.span_bounds.get_or_init(|| {
+        let mut boxes = std::collections::HashMap::new();
+        visit_inline_boxes(tree, root_id, inline, None, |span, r| {
+            boxes
+                .entry(span)
+                .and_modify(|a| *a = union_box(*a, r))
+                .or_insert(r);
+        });
+        boxes
+    });
+    bounds.get(&id).copied()
+}
+
+fn union_box(a: crate::Rect, b: crate::Rect) -> crate::Rect {
+    let x = a.x.min(b.x);
+    let y = a.y.min(b.y);
+    crate::Rect {
+        x,
+        y,
+        width: (a.x + a.width).max(b.x + b.width) - x,
+        height: (a.y + a.height).max(b.y + b.height) - y,
+    }
+}
+
+/// Emit one snapped rectangle per span per line, optionally for just one span.
+fn visit_inline_boxes(
+    tree: &Tree,
+    root_id: BoxId,
+    inline: &tree::TextLayout,
+    target: Option<BoxId>,
+    mut emit: impl FnMut(BoxId, crate::Rect),
+) {
     use parley::PositionedLayoutItem;
 
-    if !is_non_atomic_inline(&tree[id]) {
-        return None;
-    }
-    let root_id = inline_root_ancestor(tree, id)?;
-    let root = &tree[root_id];
-    let inline = root.inline_layout.as_ref()?;
+    let (ox, oy) = unrounded_position(tree, root_id);
     let layout = &inline.layout;
     let scale = layout.scale();
-    // Whether a box is (inside) the target, below the inline root.
-    let in_target = |mut at: BoxId| loop {
-        if at == id {
-            return true;
-        }
-        if at == root_id {
-            return false;
-        }
-        match tree[at].parent {
-            Some(p) => at = p,
-            None => return false,
-        }
-    };
-    let root_layout = root.unrounded_layout();
+    let root_layout = tree[root_id].unrounded_layout();
     let inset = root_layout.padding + root_layout.border;
     let (origin_x, origin_y) = (inset.left, inset.top + inline.block_offset);
-    let union = |acc: &mut Option<taffy::Rect<f32>>, l: f32, t: f32, r: f32, b: f32| {
-        *acc = Some(match *acc {
-            Some(rect) => taffy::Rect {
-                left: rect.left.min(l),
-                top: rect.top.min(t),
-                right: rect.right.max(r),
-                bottom: rect.bottom.max(b),
-            },
-            None => taffy::Rect {
-                left: l,
-                top: t,
-                right: r,
-                bottom: b,
-            },
-        });
-    };
-    // One rect per line box: the union of the target's fragments on it.
-    Some(
-        layout
-            .lines()
-            .filter_map(|line| {
-                let metrics = line.metrics();
-                let mut rect: Option<taffy::Rect<f32>> = None;
-                for item in line.items() {
-                    match item {
-                        PositionedLayoutItem::GlyphRun(run) => {
-                            if !in_target(run.style().brush.id) {
-                                continue;
-                            }
-                            let x0 = run.offset();
-                            // The line box's block extent: the run's font metrics could clip
-                            // the glyphs.
-                            union(
-                                &mut rect,
-                                x0,
-                                metrics.block_min_coord,
-                                x0 + run.advance(),
-                                metrics.block_max_coord,
-                            );
-                        }
-                        PositionedLayoutItem::InlineBox(b) => {
-                            if !in_target(b.id as BoxId) {
-                                continue;
-                            }
-                            union(&mut rect, b.x, b.y, b.x + b.width, b.y + b.height);
-                        }
+    // An empty line positions descendants without creating a hit target.
+    if inline.text.is_empty() && layout.inline_boxes().len() == 0 {
+        if let Some(id) = target {
+            emit(
+                id,
+                crate::Rect {
+                    x: snap(f64::from(ox) + f64::from(origin_x)),
+                    y: snap(f64::from(oy) + f64::from(origin_y)),
+                    ..crate::Rect::default()
+                },
+            );
+        }
+        return;
+    }
+    for line in layout.lines() {
+        let mut spans = std::collections::HashMap::new();
+        let mut single: Option<taffy::Rect<f32>> = None;
+        for item in line.items() {
+            let (mut at, left, top, right, bottom) = match item {
+                PositionedLayoutItem::GlyphRun(run) => {
+                    let bounds = text_bounds(&run);
+                    (
+                        run.style().brush.id,
+                        run.offset(),
+                        bounds.start,
+                        run.offset() + run.advance(),
+                        bounds.end,
+                    )
+                }
+                PositionedLayoutItem::InlineBox(b) => {
+                    (b.id as BoxId, b.x, b.y, b.x + b.width, b.y + b.height)
+                }
+            };
+            while at != root_id {
+                if target.is_none() || target == Some(at) {
+                    let rect = if target.is_some() {
+                        &mut single
+                    } else {
+                        spans.entry(at).or_insert(None)
+                    };
+                    *rect = Some(match *rect {
+                        Some(r) => taffy::Rect::<f32> {
+                            left: r.left.min(left),
+                            top: r.top.min(top),
+                            right: r.right.max(right),
+                            bottom: r.bottom.max(bottom),
+                        },
+                        None => taffy::Rect {
+                            left,
+                            top,
+                            right,
+                            bottom,
+                        },
+                    });
+                    if target.is_some() {
+                        break;
                     }
                 }
-                rect.map(|r| taffy::Rect {
-                    left: origin_x + r.left / scale,
-                    top: origin_y + r.top / scale,
-                    right: origin_x + r.right / scale,
-                    bottom: origin_y + r.bottom / scale,
-                })
-            })
-            .collect(),
-    )
+                let Some(parent) = tree[at].parent else { break };
+                at = parent;
+            }
+        }
+        for (span, rect) in spans.into_iter().chain(target.map(|id| (id, single))) {
+            let Some(r) = rect else { continue };
+            let left = origin_x + r.left / scale;
+            let top = origin_y + r.top / scale;
+            let right = origin_x + r.right / scale;
+            let bottom = origin_y + r.bottom / scale;
+            emit(
+                span,
+                crate::Rect {
+                    x: snap(f64::from(ox) + f64::from(left)),
+                    y: snap(f64::from(oy) + f64::from(top)),
+                    width: snap(f64::from(right - left)),
+                    height: snap(f64::from(bottom - top)),
+                },
+            );
+        }
+    }
 }
 
 /// A geometry value snapped to a 1/64 px grid (accumulated `f32` error is not reported).
@@ -214,28 +269,10 @@ fn snap(v: f64) -> f32 {
 /// scroll 0,0): from its unrounded layout, or for a non-atomic inline the union of its line
 /// fragments (`None` when it has none).
 pub(crate) fn border_box(tree: &Tree, id: BoxId) -> Option<crate::Rect> {
-    if let Some(fragments) = inline_fragment_boxes(tree, id) {
-        let root = inline_root_ancestor(tree, id)?;
-        let (ox, oy) = unrounded_position(tree, root);
-        return fragments
-            .into_iter()
-            .map(|r| crate::Rect {
-                x: snap(f64::from(ox) + f64::from(r.left)),
-                y: snap(f64::from(oy) + f64::from(r.top)),
-                width: snap(f64::from(r.right - r.left)),
-                height: snap(f64::from(r.bottom - r.top)),
-            })
-            .reduce(|a, c| {
-                let (x0, y0) = (a.x.min(c.x), a.y.min(c.y));
-                let x1 = (a.x + a.width).max(c.x + c.width);
-                let y1 = (a.y + a.height).max(c.y + c.height);
-                crate::Rect {
-                    x: x0,
-                    y: y0,
-                    width: x1 - x0,
-                    height: y1 - y0,
-                }
-            });
+    if is_non_atomic_inline(&tree[id])
+        && let Some(root) = inline_root_ancestor(tree, id)
+    {
+        return inline_border_box(tree, root, id);
     }
     let (x, y) = unrounded_position(tree, id);
     let size = tree[id].unrounded_layout().size;
@@ -245,4 +282,47 @@ pub(crate) fn border_box(tree: &Tree, id: BoxId) -> Option<crate::Rect> {
         width: snap(f64::from(size.width)),
         height: snap(f64::from(size.height)),
     })
+}
+
+#[test]
+fn dense_spans_match_direct_scans_after_reflow() {
+    use crate::{Layout, LayoutOptions, Viewport};
+    let html = format!(
+        "<main style='padding:3.2px'>{}</main>",
+        "<span>Start <b>mixed <small>text</small></b><i></i><button>OK</button> end </span>"
+            .repeat(40)
+    );
+    let dom = pageon_dom::parse_document(&html, Default::default());
+    let mut previous = None;
+    for width in [801, 193] {
+        let layout = Layout::again(
+            &dom,
+            Viewport { width, height: 600 },
+            &[],
+            None,
+            &LayoutOptions::default(),
+            previous,
+        );
+        let tree = &layout.tree;
+        let mut checked = 0;
+        for &id in tree.by_dom.values() {
+            if !is_non_atomic_inline(&tree[id]) {
+                continue;
+            }
+            let Some(root) = inline_root_ancestor(tree, id) else {
+                continue;
+            };
+            let inline = tree[root].inline_layout.as_ref().unwrap();
+            let found = inline_border_box(tree, root, id);
+            let mut direct = None;
+            visit_inline_boxes(tree, root, inline, Some(id), |_, r| {
+                direct = Some(direct.map_or(r, |a| union_box(a, r)))
+            });
+            assert_eq!(found, direct, "width {width}, box {id}");
+            assert!(inline.span_bounds.get().is_some());
+            checked += 1;
+        }
+        assert_eq!(checked, 160);
+        previous = Some(layout);
+    }
 }

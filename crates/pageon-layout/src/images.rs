@@ -126,8 +126,8 @@ fn svg_options() -> &'static resvg::usvg::Options<'static> {
     static OPTIONS: std::sync::OnceLock<resvg::usvg::Options<'static>> = std::sync::OnceLock::new();
     OPTIONS.get_or_init(|| {
         let mut db = resvg::usvg::fontdb::Database::new();
-        for (_, bytes) in crate::fonts::FONTS {
-            db.load_font_data(bytes.to_vec());
+        for bytes in crate::fonts::svg_fonts() {
+            db.load_font_source(resvg::usvg::fontdb::Source::Binary(Arc::new(bytes)));
         }
         db.set_sans_serif_family("Liberation Sans");
         db.set_serif_family("Liberation Serif");

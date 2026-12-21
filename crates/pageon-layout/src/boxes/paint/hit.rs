@@ -185,7 +185,19 @@ pub(crate) fn hit_inner(tree: &Tree, id: BoxId, x: f32, y: f32, scale: f64) -> O
                     .get(node_id)
                     .and_then(|n| n.primary_styles())
                     .is_some_and(|style| style.clone_pointer_events() == PointerEvents::None);
-                if !text_pointer_events_none {
+                // Parley locates the cluster by line. Exclude space above and
+                // below shorter spans, using the same bounds as client rects.
+                if !text_pointer_events_none
+                    && (node_id == id
+                        || cluster.line().items().any(|item| {
+                            let parley::PositionedLayoutItem::GlyphRun(run) = item else {
+                                return false;
+                            };
+                            run.style_index() == cluster.style_index()
+                                && run.run().index() == cluster.run().index()
+                                && super::super::text_bounds(&run).contains(&(y * scale))
+                        }))
+                {
                     return Some(HitResult {
                         node_id,
                         x,

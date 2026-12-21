@@ -211,8 +211,29 @@ impl std::fmt::Display for ProtocolError {
     }
 }
 
+// Parser descriptions can contain arbitrary input, including private field values.
+fn json_error(error: serde_json::Error) -> ProtocolError {
+    let category = match error.classify() {
+        serde_json::error::Category::Io => "I/O error",
+        serde_json::error::Category::Syntax => "syntax error",
+        serde_json::error::Category::Data => "invalid data",
+        serde_json::error::Category::Eof => "unexpected end",
+    };
+    let mut message = format!("JSON {category}");
+    if error.line() != 0 {
+        use std::fmt::Write as _;
+        let _ = write!(
+            message,
+            " at line {}, column {}",
+            error.line(),
+            error.column()
+        );
+    }
+    ProtocolError::Malformed(message)
+}
+
 pub(crate) fn send<T: Serialize>(w: &mut impl Write, msg: &T) -> Result<(), ProtocolError> {
-    let mut line = serde_json::to_vec(msg).map_err(|e| ProtocolError::Malformed(e.to_string()))?;
+    let mut line = serde_json::to_vec(msg).map_err(json_error)?;
     line.push(b'\n');
     w.write_all(&line)
         .and_then(|()| w.flush())
@@ -234,12 +255,7 @@ pub(crate) fn recv<T: DeserializeOwned>(r: &mut impl BufRead) -> Result<T, Proto
     if line.len() >= MAX_LINE && !line.ends_with(b"\n") {
         return Err(ProtocolError::Malformed("line too long".into()));
     }
-    serde_json::from_slice(&line).map_err(|e| {
-        ProtocolError::Malformed(format!(
-            "{e} in {:?}",
-            String::from_utf8_lossy(&line[..line.len().min(120)])
-        ))
-    })
+    serde_json::from_slice(&line).map_err(json_error)
 }
 
 #[cfg(test)]
@@ -289,5 +305,83 @@ mod tests {
             recv::<FromContent>(&mut &b""[..]).err(),
             Some(ProtocolError::Closed)
         );
+    }
+
+    #[test]
+    fn json_errors_keep_message_data_private() {
+        fn check(error: ProtocolError) {
+            assert!(matches!(error, ProtocolError::Malformed(_)));
+            let diagnostic = format!("{error} {error:?}");
+            assert!(!diagnostic.contains("private-marker"));
+            assert!(diagnostic.contains("JSON"));
+        }
+        for line in [
+            r#"{"private-marker":{}}"#,
+            r#"{"done":{"id":"private-marker","value":null}}"#,
+            r#"{"cmd":{"id":"private-marker","op":null}}"#,
+            r#"{"private-marker":"#,
+            r#"{"hello":{"pageon":1},"private-marker":}"#,
+        ] {
+            check(recv::<FromContent>(&mut line.as_bytes()).unwrap_err());
+            check(recv::<ToContent>(&mut line.as_bytes()).unwrap_err());
+        }
+        let truncated = br#"{"done":{"id":1,"value":"private-marker"#;
+        let error = recv::<FromContent>(&mut truncated.as_slice()).unwrap_err();
+        assert!(
+            error
+                .to_string()
+                .contains("JSON unexpected end at line 1, column ")
+        );
+        check(error);
+        struct Invalid;
+        impl Serialize for Invalid {
+            fn serialize<S: serde::Serializer>(&self, _: S) -> Result<S::Ok, S::Error> {
+                Err(serde::ser::Error::custom("private-marker"))
+            }
+        }
+        let mut bytes = Vec::new();
+        check(send(&mut bytes, &Invalid).unwrap_err());
+        assert!(bytes.is_empty());
+    }
+
+    /// Measures the actual wire codec without rendering, pipes or process launch.
+    #[test]
+    #[ignore = "timing; run in release on a quiet host"]
+    #[allow(clippy::disallowed_methods)]
+    fn profile_view_reply() {
+        use std::time::Instant;
+        let dir =
+            std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../bench/fixtures/pages");
+        for name in ["checkout.html", "long-list.html", "modal-cover.html"] {
+            let html = std::fs::read_to_string(dir.join(name)).unwrap();
+            let text = crate::parse(&html, "https://a.test/")
+                .ax(crate::Viewport::default(), crate::Budget::o200k(4000));
+            let reply = FromContent::Done {
+                id: 1,
+                value: serde_json::Value::String(text.clone()),
+            };
+            let mut encode = [0; 31];
+            let mut decode = [0; 31];
+            let mut size = 0;
+            for (write, read) in encode.iter_mut().zip(&mut decode) {
+                let mut wire = Vec::new();
+                let start = Instant::now();
+                send(&mut wire, &reply).unwrap();
+                *write = start.elapsed().as_nanos();
+                size = wire.len();
+                let start = Instant::now();
+                let decoded = recv::<FromContent>(&mut wire.as_slice()).unwrap();
+                *read = start.elapsed().as_nanos();
+                assert!(
+                    matches!(decoded, FromContent::Done { id: 1, value } if value.as_str() == Some(&text))
+                );
+            }
+            encode.sort_unstable();
+            decode.sort_unstable();
+            println!(
+                "{name} reply bytes={size} median ns: encode={} decode={}",
+                encode[15], decode[15]
+            );
+        }
     }
 }

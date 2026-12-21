@@ -148,6 +148,18 @@ pub(crate) fn text_content(dom: &Dom, id: NodeId) -> String {
     s
 }
 
+/// The accessible name of the document in this DOM, without building a tree.
+/// Pass the original DOM to exclude titles in shadow roots.
+pub fn document_name(dom: &Dom) -> String {
+    dom.traverse(dom.root())
+        .find_map(|e| match e {
+            Edge::Enter(n) if dom.get(n).is_some_and(|x| x.is_html("title")) => Some(n),
+            _ => None,
+        })
+        .map(|t| name::normalize(&text_content(dom, t)))
+        .unwrap_or_default()
+}
+
 const NEVER_RENDERED: &[&str] = &[
     "head", "script", "style", "template", "title", "meta", "link", "base", "noscript",
 ];
@@ -280,14 +292,7 @@ impl Tree {
                     Some(NodeData::Text(t)) => name::normalize(t),
                     _ => String::new(),
                 },
-                _ if node.parent.is_none() => dom
-                    .traverse(dom.root())
-                    .find_map(|e| match e {
-                        Edge::Enter(n) if dom.get(n).is_some_and(|x| x.is_html("title")) => Some(n),
-                        _ => None,
-                    })
-                    .map(|t| name::normalize(&text_content(dom, t)))
-                    .unwrap_or_default(),
+                _ if node.parent.is_none() => document_name(dom),
                 _ => namer.name(node.dom),
             })
             .collect()
@@ -296,6 +301,11 @@ impl Tree {
     /// All nodes; index 0 is the document.
     pub fn nodes(&self) -> &[AxNode] {
         &self.nodes
+    }
+
+    /// Consume the tree and return its nodes in document order, retaining child indexes.
+    pub fn into_nodes(self) -> Vec<AxNode> {
+        self.nodes
     }
 
     /// The node describing a DOM node (elements, non-whitespace text and the document).
