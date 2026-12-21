@@ -435,6 +435,12 @@ impl<E: Env> Sandbox<E> {
     #[allow(clippy::disallowed_methods)] // Host startup is measured independently of the page clock.
     pub fn new(env: E, options: SandboxOptions) -> Result<Self, SandboxError> {
         let start = Instant::now();
+        // The macOS apply-method probe (a throwaway caged child) needs no policy. Run it
+        // while the policy compiles; procage caches the result for the process.
+        #[cfg(target_os = "macos")]
+        let probe = std::thread::spawn(|| {
+            let _ = procage::macos::probe();
+        });
         if let Some(limit) = &options.run_memory {
             if limit.mib == 0 || limit.cgroup.as_os_str().is_empty() {
                 return Err(SandboxError::Cage(
@@ -496,6 +502,9 @@ impl<E: Env> Sandbox<E> {
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::inherit());
+        // Spawning consults the cached probe result; a failed probe still fails the spawn.
+        #[cfg(target_os = "macos")]
+        let _ = probe.join();
         let prepared = Instant::now();
         let mut child = cage.spawn(&mut cmd).map_err(|e| cage_error(&e))?;
         let spawned = Instant::now();
