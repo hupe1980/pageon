@@ -2372,6 +2372,7 @@ dependencies = [
  "clap",
  "encoding_rs",
  "flate2",
+ "foldhash",
  "getrandom 0.4.4",
  "hmac",
  "image",
@@ -2407,6 +2408,7 @@ version = "0.8.0"
 dependencies = [
  "fancy-regex",
  "flate2",
+ "foldhash",
  "insta",
  "serde",
  "serde_json",
@@ -2418,6 +2420,7 @@ dependencies = [
 name = "pageon-ax"
 version = "0.8.0"
 dependencies = [
+ "foldhash",
  "pageon-dom",
  "pageon-layout",
 ]

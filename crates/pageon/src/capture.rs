@@ -7,7 +7,8 @@
 //! - Roles use the vocabulary the views key on (Chromium's for document, text, iframe, label,
 //!   summary and date/time inputs; ARIA otherwise).
 
-use std::collections::{BTreeMap, HashMap};
+use foldhash::HashMap;
+use std::collections::BTreeMap;
 
 use pageon_agent::capture::{
     AxNode as CAxNode, AxProperty, AxValue, DocRef, DocumentSnapshot, DomSnapshot, Frame as CFrame,

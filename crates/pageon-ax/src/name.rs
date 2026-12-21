@@ -1,6 +1,6 @@
 //! Accessible names per AccName 1.2 (steps 2A–2I) with the HTML-AAM host-language rules.
 
-use std::collections::HashSet;
+use foldhash::{HashSet, HashSetExt as _};
 
 use pageon_dom::{Dom, Namespace, NodeData, NodeId};
 use pageon_layout::Layout;

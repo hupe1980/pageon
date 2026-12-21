@@ -1,6 +1,6 @@
 //! The joined page model: DOM snapshot + layout + accessibility tree, per frame.
 
-use std::collections::HashMap;
+use foldhash::{HashMap, HashMapExt as _};
 
 use crate::capture::{AxNode, Capture, DocumentSnapshot, FrameState};
 

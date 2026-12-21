@@ -1,6 +1,6 @@
 //! Episode-scoped element refs. A ref never moves to a replacement node.
 
-use std::collections::{HashMap, HashSet};
+use foldhash::{HashMap, HashMapExt as _, HashSet};
 use std::fmt;
 
 use crate::page::NodeKey;

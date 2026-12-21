@@ -18,6 +18,7 @@ name = "pageon"
 path = "src/main.rs"
 
 [dependencies]
+foldhash.workspace = true
 tempfile = "3"
 pageon-dom.workspace = true
 pageon-env.workspace = true

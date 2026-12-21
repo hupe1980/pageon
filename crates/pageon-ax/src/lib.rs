@@ -20,7 +20,7 @@ mod name;
 mod role;
 mod state;
 
-use std::collections::HashMap;
+use foldhash::{HashMap, HashMapExt as _};
 
 use pageon_dom::{Dom, Edge, NodeData, NodeId};
 use pageon_layout::Layout;

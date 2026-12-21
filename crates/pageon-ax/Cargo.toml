@@ -12,6 +12,7 @@ keywords = ["accessibility", "aria", "accname", "browser", "agents"]
 categories = ["web-programming", "accessibility"]
 
 [dependencies]
+foldhash.workspace = true
 pageon-dom.workspace = true
 pageon-layout.workspace = true
 

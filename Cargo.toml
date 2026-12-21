@@ -20,6 +20,8 @@ pageon-js = { path = "crates/pageon-js", version = "0.8.0" }
 pageon-layout = { path = "crates/pageon-layout", version = "0.8.0" }
 pageon-net = { path = "crates/pageon-net", version = "0.8.0" }
 pageon-style = { path = "crates/pageon-style", version = "0.8.0" }
+# Seeded per process: fast for engine IDs, no fixed collisions for page strings.
+foldhash = "0.2"
 procage = { version = "0.13", default-features = false }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
