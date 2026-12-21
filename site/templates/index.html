@@ -33,6 +33,8 @@
     },
     {
       "@type": "FAQPage",
+      "@id": "{{ config.base_url }}/#faq",
+      "isPartOf": { "@id": "{{ config.base_url }}/#website" },
       "mainEntity": [
         {% for q in section.extra.faq %}
         {
@@ -76,14 +78,14 @@
         <button role="tab" id="act" aria-controls="result" aria-selected="true">2. Click e7</button>
       </div>
       <div role="tabpanel" id="initial" aria-labelledby="inspect" tabindex="0" hidden>
-        <p>Standard is selected. Express has the reference <strong>e7</strong>.</p>
+        <p>Standard is selected. Express has the reference <strong>e7</strong>. <a class="c-ref" href="{{ get_url(path='@/docs/quick-start.md') }}#verify-a-checkout-offline">Open this example</a></p>
 <pre class="term__body"><span class="c-dim">text "Shipping"</span>
 <span class="c-role">radio</span> <span class="c-ref">e7</span> <span class="c-str">"Express"</span>
 <span class="c-role">radio</span> <span class="c-ref">e8</span> <span class="c-str">"Standard"</span> checked</pre>
       </div>
       <div role="tabpanel" id="result" aria-labelledby="act" tabindex="0">
         <p>Express is now selected. The diff shows both changes.</p>
-<pre class="term__body"><span class="c-prompt">›</span> pageon click e7
+<pre class="term__body"><span class="c-prompt">›</span> pageon -s demo click e7
 <span class="c-ok">ok</span> click e7 · settled idle after 0 ms v1→v2
 
 <span class="c-dim">@diff v1→v2</span>
@@ -162,7 +164,7 @@
     {% for q in x.faq %}
     <details>
       <summary>{{ q.q }}</summary>
-      <p>{{ q.a | markdown(inline=true) | safe }}</p>
+      <p>{{ q.a }}</p>
     </details>
     {% endfor %}
   </div>
@@ -170,9 +172,9 @@
 
 <section class="wrap section final">
   <h2>Try a local page</h2>
-  <p>Build pageon and inspect the sample checkout without a network connection.</p>
+  <p>Open the sample checkout offline and verify a change in shipping method.</p>
   <div class="cta cta--center">
-    <a class="btn btn--primary" href="{{ get_url(path='@/docs/_index.md') }}">Read the docs</a>
+    <a class="btn btn--primary" href="{{ get_url(path='@/docs/quick-start.md') }}">Try the quick start</a>
     <a class="btn btn--ghost" href="{{ config.extra.repo }}" rel="noopener">Star on GitHub</a>
   </div>
 </section>

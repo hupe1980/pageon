@@ -149,6 +149,31 @@ the workflow a session saves, and every run checks them ([workflows](@/docs/work
 
 If a strict path check such as `url /orders` fails at `/orders/42`, the result suggests `url /orders*`. The check still fails. Use the prefix only if every matching path is acceptable.
 
+## Write receipts
+
+A click can go through even when the form rejects the input. A server can also accept an order and lose the connection before replying. In a live sandboxed session, use the action’s `receipt` to decide what to do next.
+
+```sh
+pageon click e9 --expect 'request POST /orders 2xx' --json
+pageon receipt RECEIPT_ID --json
+```
+
+Replace `RECEIPT_ID` with `receipt.id` from the first reply. Lookup reads the session’s history without sending another request. A failed action can also return a receipt.
+
+| Field | How to interpret it |
+| --- | --- |
+| `interaction` | `skipped` for rejected input such as a stale ref. `partial` means a drag stopped after input began. `executed` means the browser ran the action. |
+| `decision` | `held` needs authorization, `denied` was refused, `allowed` passed the policy. A held request expires with the call. |
+| `dispatch` | `none` means no observed write went out. `responded` includes HTTP errors. `attempted` covers a queued frame. `unknown` means the outcome is uncertain. |
+| `verification` | `verified` applies only to your explicit expectations. A matching message or HTTP response alone cannot establish that an order was committed. |
+| `advice` | `reselect` a target, `wait` for outstanding work, `inspect` the destination or `stop`. |
+
+For `unknown` or `attempted`, check the order history or another trusted record before repeating the action. A page can show a confirmation even after losing a response.
+
+The broker counts HTTP writes and WebSocket sends during the action. A background request may overlap it. Later activity is outside the receipt. Each lookup returns up to 32 entries in order, with IDs local to that receipt. If `truncated` is true, treat the history as incomplete. Only the latest 64 actions are retained. The receipt excludes URLs, headers and bodies. Other parts of the reply can contain page data.
+
+Receipts cover live sandboxed action tools in CLI sessions, MCP and Python. Opening pages, one-shot fetches, workflows, replay and in-process sessions have no receipt. Reset clears the history.
+
 ## Errors
 
 When an action cannot be done, the error has a kind and guidance the model can follow:
@@ -156,7 +181,9 @@ When an action cannot be done, the error has a kind and guidance the model can f
 | Kind | Example guidance |
 | --- | --- |
 | `unknown_ref` | use a ref from the latest observation (observe first) |
-| `stale_ref` | the element is gone: observe again and use the new ref |
+| `stale_ref` | Observe again and select the intended control in the current document. |
+| `ambiguous_ref` | Check the surrounding row or section before choosing a fresh ref. |
+| `interrupted_drag` | Input may already have changed the page. Inspect the result before doing anything else. Never retry automatically. |
 | `not_actionable` | wait until it is enabled (complete the required fields) or pick another element |
 | `invalid_key` | correct the key or modifier and retry the full sequence |
 | `no_such_text` | select existing text or use `type` on an editable control |
@@ -203,3 +230,7 @@ so columns and drop zones have refs. The outcome says what happened: `dragged (d
 `dragged (not accepted: no drop)` when the target never accepted it, or `pointer drag`.
 `upload e9 cv` on a drop zone drops the staged file there. Drags stay within one frame and are
 not part of [workflows](@/docs/workflows.md).
+
+If either endpoint disappears or the drop point becomes covered, pageon stops the drag.
+A live receipt reports `interaction: partial` and `advice: inspect`. Check the board before
+continuing. A handler may have already moved the card.

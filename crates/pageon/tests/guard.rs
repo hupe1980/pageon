@@ -383,6 +383,8 @@ fn command_guards_speak_json_lines_and_fail_closed() {
     let junk = CommandGuard::new(r#"while read -r l; do echo yes; done"#);
     let e = guarded_click(junk).unwrap_err();
     assert!(e.to_string().contains("guard failed: not a verdict"), "{e}");
+    let oversized = CommandGuard::new(r#"read -r l; printf '%09000d\n' 0"#);
+    assert!(guarded_click(oversized).is_err());
     let hang = CommandGuard::with_timeout("sleep 30", std::time::Duration::from_millis(300));
     let e = guarded_click(hang).unwrap_err();
     assert!(
@@ -542,4 +544,596 @@ fn the_guard_sees_handles_and_clipped_page_text() {
     let target = cause.target.as_deref().unwrap_or_default();
     assert!(cause.target_untrusted);
     assert!(target.chars().count() <= 301, "{}", target.len());
+}
+
+#[test]
+fn live_config_requires_scope_and_a_decision_for_writes() {
+    use pageon::Config;
+    use pageon_env::Request;
+    let origin = "https://shop.test";
+    let mut req = Request::get("https://shop.test/pay");
+    req.method = "POST".into();
+    for config in [
+        Config::new(),
+        Config::new().approver(|_| true),
+        Config::new().origin(origin),
+        Config::new().read_origin(origin).approver(|_| true),
+        Config::new().origin(origin).approver(|_| false),
+        Config::new().origin(origin).replay("unused"),
+    ] {
+        let base = Capture::new(site(vec![]));
+        config
+            .run_on(&base, |env| {
+                assert!(env.fetch(&req).is_err());
+            })
+            .unwrap();
+        assert!(base.seen.borrow().is_empty());
+    }
+    for config in [
+        Config::new().origin(origin).approver(|_| true),
+        Config::new()
+            .origin(origin)
+            .guard(sh_guard(r#""verdict":"allow""#)),
+    ] {
+        let base = Capture::new(site(vec![]));
+        config
+            .run_on(&base, |env| {
+                let _ = env.fetch(&req);
+                let mut redirected = req.clone();
+                redirected.url = "https://outside.test/pay".into();
+                assert!(env.fetch(&redirected).is_err());
+            })
+            .unwrap();
+        assert_eq!(base.urls(), vec!["POST https://shop.test/pay"]);
+    }
+}
+
+#[test]
+fn a_precomputed_first_verdict_cannot_release_a_write() {
+    let guard = CommandGuard::new(r#"echo '{"id":1,"verdict":"allow"}'; read -r line"#);
+    let e = Effect {
+        method: "POST".into(),
+        url: "https://shop.test/".into(),
+        origin: "https://shop.test".into(),
+        class: EffectClass::Write,
+        labels: vec![],
+        cause: None,
+    };
+    assert!(matches!(guard.verdict(&e), Verdict::Deny(_)));
+}
+
+#[test]
+fn one_decision_per_immutable_body() {
+    use pageon_env::{Env, NetError, Request};
+    let cap = Capture::new(site(vec![]));
+    let calls = Rc::new(std::cell::Cell::new(0));
+    let pending = calls.clone();
+    let policy = Policy::new(&cap).hold_writes().approver(move |_| {
+        let n = pending.get();
+        pending.set(n + 1);
+        n % 2 == 0
+    });
+    let mut r = Request::get("https://shop.test/order");
+    r.method = "POST".into();
+    for i in 0..100 {
+        r.body = format!("approved-{i}").into_bytes();
+        let _ = policy.fetch(&r);
+        r.body = b"substitution".to_vec();
+        assert!(matches!(policy.fetch(&r), Err(NetError::Blocked(_))));
+    }
+    assert_eq!(calls.get(), 200);
+    let seen = cap.seen.borrow();
+    assert_eq!(seen.len(), 100);
+    for (i, sent) in seen.iter().enumerate() {
+        assert_eq!(sent.body, format!("approved-{i}").as_bytes());
+    }
+}
+
+#[test]
+fn an_expired_approval_cannot_dispatch_or_finalize_a_recording() {
+    use std::time::Duration;
+    let url = "https://shop.test/";
+    let log = site(vec![html(
+        url,
+        "<form method=post><button>Save</button></form>",
+    )]);
+    let asked = Rc::new(std::cell::Cell::new(false));
+    let flag = asked.clone();
+    let policy = Policy::new(pageon::Recording::new(Replay::new(log)))
+        .read_write([url])
+        .unwrap()
+        .approver(move |_| {
+            flag.set(true);
+            std::thread::sleep(Duration::from_millis(400));
+            true
+        });
+    let mut sb = Sandbox::new(
+        policy,
+        SandboxOptions {
+            program: Some(env!("CARGO_BIN_EXE_pageon").into()),
+            ..Default::default()
+        },
+    )
+    .unwrap();
+    let (tab, _) = sb.open_tab(url, opts()).unwrap();
+    let view = sb.observe_tab(tab, false).unwrap();
+    let button = find(&view, "button", "Save");
+    sb.set_command_timeout(Duration::from_millis(250));
+    let err = sb
+        .act_tab(tab, act(&format!("click {button}")))
+        .unwrap_err();
+    assert!(err.to_string().contains("did not answer within"), "{err}");
+    assert!(asked.get());
+    let saved = sb.env().inner().log();
+    assert!(saved.exchanges.iter().all(|e| e.method != "POST"));
+    assert!(saved.truncated && saved.complete.is_none());
+}
+
+#[test]
+#[allow(clippy::disallowed_methods)] // A guard runs on wall time.
+fn a_blocked_guard_uses_the_command_budget_and_stops_its_pipeline() {
+    use std::time::{Duration, Instant};
+    let dir = tempfile::tempdir().unwrap();
+    let marker = dir.path().join("late");
+    let guard = CommandGuard::new(format!(
+        "read -r line; (sleep 1; touch '{}') & wait",
+        marker.display()
+    ));
+    let env = Policy::new(Replay::new(flow_site())).guard(move |e| {
+        if e.url.ends_with("/orders") {
+            guard.verdict(e)
+        } else {
+            Verdict::Allow
+        }
+    });
+    let mut sb = Sandbox::new(
+        env,
+        SandboxOptions {
+            program: Some(env!("CARGO_BIN_EXE_pageon").into()),
+            ..Default::default()
+        },
+    )
+    .unwrap();
+    let (tab, _) = sb.open_tab("https://shop.test/", opts()).unwrap();
+    let obs = sb.observe_tab(tab, false).unwrap();
+    let click = act(&format!("click {}", find(&obs, "button", "Pay now")));
+    sb.set_command_timeout(Duration::from_millis(300));
+    let start = Instant::now();
+    let err = sb.act_tab(tab, click).unwrap_err();
+    assert!(err.to_string().contains("did not answer within"), "{err}");
+    assert!(start.elapsed() < Duration::from_secs(2));
+    std::thread::sleep(Duration::from_millis(1100));
+    assert!(!marker.exists());
+}
+
+/// Repeat on each supported native host. Check the renderer and the guard
+/// process group after the caller has already received the timeout.
+#[test]
+#[ignore = "30 two-second command budgets plus one second of cleanup per trial"]
+#[allow(clippy::disallowed_methods)]
+fn command_expiry_reaps_the_guard_group_and_renderer() {
+    use rustix::process::{Pid, test_kill_process, test_kill_process_group};
+    use std::time::{Duration, Instant};
+    let dir = tempfile::tempdir().unwrap();
+    let marker = dir.path().join("group");
+    for trial in 1..=30 {
+        let guard = CommandGuard::new(format!(
+            "read -r line; echo $$ > '{}'; sleep 15 & wait",
+            marker.display()
+        ));
+        let env = Policy::new(Replay::new(flow_site())).guard(move |e| {
+            if e.url.ends_with("/orders") {
+                guard.verdict(e)
+            } else {
+                Verdict::Allow
+            }
+        });
+        let mut sb = Sandbox::new(
+            env,
+            SandboxOptions {
+                program: Some(env!("CARGO_BIN_EXE_pageon").into()),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        let pid = Pid::from_raw(i32::try_from(sb.renderer_id().unwrap()).unwrap()).unwrap();
+        let (tab, _) = sb.open_tab("https://shop.test/", opts()).unwrap();
+        let obs = sb.observe_tab(tab, false).unwrap();
+        let click = act(&format!("click {}", find(&obs, "button", "Pay now")));
+        sb.set_command_timeout(Duration::from_secs(2));
+        let start = Instant::now();
+        let err = sb.act_tab(tab, click).unwrap_err();
+        let elapsed = start.elapsed();
+        assert!(err.to_string().contains("did not answer within"), "{err}");
+        assert!(elapsed < Duration::from_millis(2500), "{elapsed:?}");
+        let group = Pid::from_raw(
+            std::fs::read_to_string(&marker)
+                .unwrap()
+                .trim()
+                .parse()
+                .unwrap(),
+        )
+        .unwrap();
+        std::fs::remove_file(&marker).unwrap();
+        std::thread::sleep(Duration::from_secs(1));
+        assert_eq!(test_kill_process(pid), Err(rustix::io::Errno::SRCH));
+        assert_eq!(test_kill_process_group(group), Err(rustix::io::Errno::SRCH));
+        eprintln!("trial={trial} elapsed_ms={}", elapsed.as_millis());
+    }
+}
+
+#[test]
+fn an_approval_cannot_release_a_write_after_a_stream_overrun() {
+    use pageon_env::{Env, PayloadBudget, Request};
+    let budget = PayloadBudget::new(1);
+    let stream = budget.clone();
+    let url = "https://shop.test/";
+    let policy = Policy::new(pageon::Recording::new(Replay::new(site(vec![]))))
+        .read_write([url])
+        .unwrap()
+        .approver(move |_| {
+            assert!(!stream.reserve(2));
+            true
+        });
+    let mut request = Request::get(url);
+    request.method = "POST".into();
+    let (result, _) = budget.scope(|| policy.fetch(&request));
+    assert!(budget.exceeded());
+    assert!(matches!(result, Err(pageon_env::NetError::Blocked(_))));
+    assert!(policy.inner().log().exchanges.is_empty());
+}
+
+#[test]
+#[allow(clippy::disallowed_methods)] // A real command guard waits on its pipe.
+fn a_stream_overrun_interrupts_a_waiting_guard() {
+    use pageon_env::{PayloadBudget, with_deadline};
+    use std::time::{Duration, Instant};
+    let temp = tempfile::tempdir().unwrap();
+    let marker = temp.path().join("waiting");
+    let guard = CommandGuard::new(format!(
+        "read -r line; touch '{}'; sleep 5",
+        marker.display()
+    ));
+    let budget = PayloadBudget::new(0);
+    let stream = budget.clone();
+    let start = Instant::now();
+    let worker = std::thread::spawn(move || {
+        while !marker.exists() {
+            assert!(start.elapsed() < Duration::from_secs(2));
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        assert!(!stream.reserve(1));
+    });
+    let (result, _) =
+        budget.scope(|| with_deadline(start + Duration::from_secs(4), || guarded_click(guard)));
+    worker.join().unwrap();
+    assert!(start.elapsed() < Duration::from_secs(3));
+    assert!(result.unwrap_err().to_string().contains("payload limit"));
+}
+
+#[test]
+fn a_cancelled_guard_cannot_open_an_approval_prompt() {
+    use pageon_env::{Env, PayloadBudget, Request};
+    let budget = PayloadBudget::new(0);
+    let stream = budget.clone();
+    let asked = Rc::new(std::cell::Cell::new(false));
+    let flag = asked.clone();
+    let policy = Policy::new(Replay::new(site(vec![])))
+        .guard(move |_| {
+            assert!(!stream.reserve(1));
+            Verdict::Ask
+        })
+        .approver(move |_| {
+            flag.set(true);
+            true
+        });
+    let (result, _) = budget.scope(|| policy.fetch(&Request::get("https://shop.test/")));
+    assert!(matches!(result, Err(pageon_env::NetError::Blocked(_))));
+    assert!(budget.exceeded());
+    assert!(!asked.get());
+}
+
+#[test]
+#[allow(clippy::disallowed_methods)] // Simulate an unresponsive host UI.
+fn host_approvals_expire_without_releasing_an_identical_write() {
+    use pageon_env::{NetError, Request, with_deadline};
+    use std::time::{Duration, Instant};
+
+    let url = "https://shop.test/pay";
+    let mut post = Request::get(url);
+    post.method = "POST".into();
+    let mut response = html(url, "paid");
+    response.method = "POST".into();
+    let network = pageon::Recording::new(Replay::new(site(vec![response])));
+    let (approve, prompts) = pageon::approval_channel(Duration::from_secs(5));
+    let config = pageon::Config::new()
+        .origin("https://shop.test")
+        .approver(approve);
+    config
+        .run_on(&network, |env| {
+            let start = Instant::now();
+            let first = with_deadline(start + Duration::from_millis(100), || env.fetch(&post));
+            assert!(matches!(first, Err(NetError::Blocked(_))));
+            // The expired prompt still occupies the queue. Never wait for space.
+            assert!(matches!(env.fetch(&post), Err(NetError::Blocked(_))));
+            assert!(start.elapsed() < Duration::from_secs(2));
+            let stale = prompts.try_recv().unwrap();
+            assert!(!stale.is_pending());
+            let ui = std::thread::spawn(move || {
+                let current = prompts.recv_timeout(Duration::from_secs(2)).unwrap();
+                assert_eq!(current.effect(), stale.effect());
+                assert!(!stale.respond(true));
+                drop(current);
+                let next = prompts.recv_timeout(Duration::from_secs(2)).unwrap();
+                assert!(next.is_pending());
+                assert_eq!(next.effect().method, "POST");
+                assert!(next.respond(true));
+            });
+            assert!(matches!(env.fetch(&post), Err(NetError::Blocked(_))));
+            assert!(network.log().exchanges.is_empty());
+            assert_eq!(env.fetch(&post).unwrap().status, 200);
+            ui.join().unwrap();
+            assert!(matches!(env.fetch(&post), Err(NetError::Blocked(_))));
+        })
+        .unwrap();
+    assert_eq!(network.log().exchanges.len(), 1);
+}
+
+#[test]
+#[allow(clippy::disallowed_methods)]
+fn a_stream_overrun_invalidates_the_host_prompt() {
+    use pageon_env::{Env, NetError, PayloadBudget, Request, with_deadline};
+    use std::time::{Duration, Instant};
+    let (approve, prompts) = pageon::approval_channel(Duration::from_secs(5));
+    let budget = PayloadBudget::new(0);
+    let stream = budget.clone();
+    let ui = std::thread::spawn(move || {
+        let prompt = prompts.recv_timeout(Duration::from_secs(2)).unwrap();
+        assert!(!stream.reserve(1));
+        prompt
+    });
+    let policy = Policy::new(Replay::new(site(vec![])))
+        .guard(|_| Verdict::Ask)
+        .approver(approve);
+    let start = Instant::now();
+    let (result, _) = budget.scope(|| {
+        with_deadline(start + Duration::from_secs(4), || {
+            policy.fetch(&Request::get("https://shop.test/"))
+        })
+    });
+    assert!(matches!(result, Err(NetError::Blocked(_))));
+    let prompt = ui.join().unwrap();
+    assert!(!prompt.is_pending());
+    assert!(!prompt.respond(true));
+    assert!(start.elapsed() < Duration::from_secs(2));
+}
+
+#[test]
+#[allow(clippy::disallowed_methods)] // A custom host can use the channel outside a sandbox.
+fn the_host_timeout_also_bounds_in_process_approval() {
+    use std::time::{Duration, Instant};
+    let effect = Effect {
+        method: "POST".into(),
+        url: "https://shop.test/pay".into(),
+        origin: "https://shop.test".into(),
+        class: EffectClass::Write,
+        labels: vec![],
+        cause: None,
+    };
+    let (approve, prompts) = pageon::approval_channel(Duration::from_millis(50));
+    let start = Instant::now();
+    assert!(!approve(&effect));
+    assert!(start.elapsed() < Duration::from_secs(2));
+    assert!(!prompts.try_recv().unwrap().respond(true));
+    let (approve, prompts) = pageon::approval_channel(Duration::ZERO);
+    assert!(!approve(&effect));
+    assert!(prompts.try_recv().is_err());
+}
+
+#[test]
+#[allow(clippy::disallowed_methods)]
+fn host_guard_discards_late_verdicts_and_keeps_approval_separate() {
+    use pageon_env::{NetError, Request, with_deadline};
+    use std::time::{Duration, Instant};
+    let url = "https://shop.test/";
+    let network = pageon::Recording::new(Replay::new(site(vec![html(url, "ok")])));
+    let (guard, requests) = pageon::guard_channel(Duration::from_secs(5));
+    let config = pageon::Config::new()
+        .origin(url)
+        .host_guard(guard)
+        .approver(|_| false);
+    config
+        .run_on(&network, |env| {
+            let get = Request::get(url);
+            let start = Instant::now();
+            let first = with_deadline(start + Duration::from_millis(100), || env.fetch(&get));
+            assert!(matches!(first, Err(NetError::Blocked(_))));
+            assert!(matches!(env.fetch(&get), Err(NetError::Blocked(_))));
+            assert!(start.elapsed() < Duration::from_secs(2));
+            let stale = requests.try_recv().unwrap();
+            let worker = std::thread::spawn(move || {
+                let next = || requests.recv_timeout(Duration::from_secs(2)).unwrap();
+                let current = next();
+                assert_eq!(current.effect(), stale.effect());
+                assert!(!stale.respond(Verdict::Allow));
+                assert!(current.respond(Verdict::Ask));
+                drop(next());
+                assert!(next().respond(Verdict::Allow));
+            });
+            assert!(matches!(env.fetch(&get), Err(NetError::Blocked(_))));
+            assert!(matches!(env.fetch(&get), Err(NetError::Blocked(_))));
+            assert!(network.log().exchanges.is_empty());
+            assert_eq!(env.fetch(&get).unwrap().status, 200);
+            worker.join().unwrap();
+        })
+        .unwrap();
+    assert_eq!(network.log().exchanges.len(), 1);
+}
+
+#[test]
+fn unavailable_host_guard_cannot_escalate_or_expand_scope() {
+    use pageon_env::{NetError, Request};
+    use std::time::Duration;
+    let url = "https://shop.test/";
+    let network = pageon::Recording::new(Replay::new(site(vec![html(url, "ok")])));
+    let (guard, requests) = pageon::guard_channel(Duration::from_secs(5));
+    let config = pageon::Config::new()
+        .origin(url)
+        .guard("exit 1")
+        .host_guard(guard)
+        .approver(|_| true);
+    config
+        .run_on(&network, |env| {
+            assert!(matches!(
+                env.fetch(&Request::get("https://outside.test/")),
+                Err(NetError::Blocked(_))
+            ));
+            assert!(requests.try_recv().is_err());
+            drop(requests);
+            let Err(NetError::Blocked(reason)) = env.fetch(&Request::get(url)) else {
+                panic!("disconnected guard must deny");
+            };
+            assert!(reason.contains("no timely decision"), "{reason}");
+        })
+        .unwrap();
+    assert!(network.log().exchanges.is_empty());
+}
+
+#[test]
+#[allow(clippy::disallowed_methods)]
+fn payload_alone_interrupts_a_waiting_host_guard() {
+    use pageon_env::{Env, NetError, PayloadBudget, Request};
+    use std::time::{Duration, Instant};
+    let (guard, requests) = pageon::guard_channel(Duration::from_secs(5));
+    let budget = PayloadBudget::new(0);
+    let stream = budget.clone();
+    let worker = std::thread::spawn(move || {
+        let prompt = requests.recv_timeout(Duration::from_secs(2)).unwrap();
+        assert!(!stream.reserve(1));
+        prompt
+    });
+    let policy = Policy::new(Replay::new(site(vec![]))).guard(guard);
+    let start = Instant::now();
+    let (result, _) = budget.scope(|| policy.fetch(&Request::get("https://shop.test/")));
+    assert!(matches!(result, Err(NetError::Blocked(_))));
+    assert!(start.elapsed() < Duration::from_secs(2));
+    assert!(!worker.join().unwrap().respond(Verdict::Allow));
+}
+
+#[test]
+fn request_rules_match_serialized_destinations() {
+    let rules =
+        pageon::RequestRules::parse(include_bytes!("fixtures/rules/checkout.json")).unwrap();
+    let cases: Vec<serde_json::Value> =
+        serde_json::from_str(include_str!("fixtures/rules/cases.json")).unwrap();
+    for case in cases {
+        let url = url::Url::parse(case["url"].as_str().unwrap()).unwrap();
+        assert_eq!(
+            serde_json::json!(rules.match_index(&url)),
+            case["match"],
+            "{case}"
+        );
+    }
+    for raw in [
+        "file://tracker.example/path",
+        "data:text/plain,tracker.example",
+        "ftp://tracker.example/",
+        "https://tracker.example../",
+    ] {
+        assert_eq!(rules.match_index(&url::Url::parse(raw).unwrap()), None);
+    }
+    assert!(!format!("{rules:?}").contains("tracker"));
+}
+
+#[test]
+fn invalid_request_packs_are_rejected_as_a_unit() {
+    use pageon::RequestRules;
+    for rule in [
+        r#"{"host":"tracker.example","host":"other.example"}"#,
+        r#"{"host":"tracker.example","path":null}"#,
+        r#"{"host":"tracker.example","allow":true}"#,
+        r#"{"host":"tracker.example","path":"/path?PRIVATE"}"#,
+        r#"{"host":"tracker.example","path":"/x/../y"}"#,
+        r#"{"host":"tracker.example","path":"/%2e/path"}"#,
+        r#"{"host":"tracker.example","path":"bad"}"#,
+        r#"{"host":"ok.example"}"#,
+        r#"["tracker.example","/"]"#,
+    ] {
+        let pack = format!(r#"{{"version":1,"rules":[{{"host":"ok.example"}},{rule}]}}"#);
+        let error = RequestRules::parse(pack.as_bytes()).unwrap_err();
+        assert!(!error.to_string().contains("PRIVATE"));
+    }
+    for host in [
+        "*.example",
+        "a..example",
+        "BAD.example",
+        "host.",
+        "-a",
+        "foo:80",
+        "a@b",
+        "127.1",
+        "1.2.3.4",
+        "::1",
+        "é.test",
+        "bad_",
+    ] {
+        let pack = serde_json::json!({"version":1,"rules":[{"host":host}]});
+        assert!(
+            RequestRules::parse(pack.to_string().as_bytes()).is_err(),
+            "{host}"
+        );
+    }
+    for bad in [
+        r#"{"version":1,"version":1,"rules":[]}"#,
+        r#"{"version":2,"rules":[]}"#,
+        r#"[1,[]]"#,
+        r#"{"version":1,"rules":[],"unknown":true}"#,
+    ] {
+        assert!(RequestRules::parse(bad.as_bytes()).is_err());
+    }
+    assert!(RequestRules::parse(&[0xff]).is_err());
+    let mut pack = br#"{"version":1,"rules":[]}"#.to_vec();
+    pack.resize(1 << 20, b' ');
+    assert!(RequestRules::parse(&pack).is_ok());
+    pack.push(b' ');
+    assert!(RequestRules::parse(&pack).is_err());
+    let mut list = Vec::new();
+    for i in 0..=4096 {
+        list.push(serde_json::json!({"host":format!("h{i}.example")}));
+        if i >= 4095 {
+            let bytes = serde_json::to_vec(&serde_json::json!({"version":1,"rules":list})).unwrap();
+            assert_eq!(RequestRules::parse(&bytes).is_ok(), i == 4095);
+        }
+    }
+}
+
+#[test]
+fn rule_loading_is_bounded_and_pins_the_original_file() {
+    use pageon::RequestRules;
+    let dir = std::env::temp_dir().join(format!("pageon-rules-{}", std::process::id()));
+    std::fs::create_dir(&dir).unwrap();
+    let path = dir.join("rules.json");
+    std::fs::write(&path, include_bytes!("fixtures/rules/checkout.json")).unwrap();
+    let rules = RequestRules::load(&path).unwrap();
+    std::fs::write(&path, vec![b' '; (1 << 20) + 1]).unwrap();
+    assert_eq!(
+        RequestRules::load(&path).unwrap_err(),
+        "request rules exceed 1 MiB"
+    );
+    assert_eq!(
+        rules.match_index(&url::Url::parse("https://shop.example/ads.js").unwrap()),
+        Some(1)
+    );
+    assert!(RequestRules::load(&dir).is_err());
+    #[cfg(unix)]
+    {
+        let link = dir.join("link");
+        std::os::unix::fs::symlink(&path, &link).unwrap();
+        assert_eq!(
+            RequestRules::load(&link).unwrap_err(),
+            "cannot open request rules"
+        );
+        assert!(RequestRules::load("/dev/null").is_err());
+    }
+    std::fs::remove_dir_all(dir).unwrap();
 }

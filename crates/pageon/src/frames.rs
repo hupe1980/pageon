@@ -152,7 +152,10 @@ pub(crate) fn load_all(
     // are requested by.
     let origin = origin_of(root.final_url());
     let base = Url::parse(root.final_url()).ok();
-    let client = base.as_ref().map(Client::top);
+    let client = root
+        .client
+        .clone()
+        .or_else(|| base.as_ref().map(Client::top));
     type Level<'d> = Vec<(
         &'d mut Document,
         Vec<String>,
@@ -229,6 +232,7 @@ pub(crate) fn load_all(
                 }
                 .map(|c| c.sandboxed(sandbox.as_deref()));
                 if let Some(child) = f.document.as_deref_mut() {
+                    let child_client = child.client.clone().or(child_client);
                     next.push((child, chain.clone(), child_origin, child_base, child_client));
                 }
             }
@@ -489,7 +493,10 @@ pub(crate) fn load_inserted(
     }
     let origin = origin_of(root.final_url());
     let base = Url::parse(root.final_url()).ok();
-    let client = base.as_ref().map(Client::top);
+    let client = root
+        .client
+        .clone()
+        .or_else(|| base.as_ref().map(Client::top));
     let chain = vec![root.final_url().to_string()];
     let mut count = root.frames.len();
     let mut loaded = Vec::new();

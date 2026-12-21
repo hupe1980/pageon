@@ -287,7 +287,9 @@ pub(crate) fn inline(
     start: Start<'_>,
 ) -> Result<Document, LoadError> {
     let started = env.now_ms()?;
-    let client = parent.clone().sandboxed(start.sandbox);
+    let mut client = parent.clone().sandboxed(start.sandbox);
+    net.borrow_mut()
+        .bind_document(&mut client, start.page.map_or(0, |(_, c)| c));
     let ran = crate::scripts::run(
         html,
         &client,
@@ -333,7 +335,7 @@ pub(crate) fn inline(
     doc.laid_out.get_mut().take();
     doc.stylesheets = ran.stylesheets;
     doc.loaded_at = end;
-    doc.client = Some(parent.clone());
+    doc.client = Some(client);
     doc.live = ran.live.map(Rc::new);
     doc.context = start.page.map_or(0, |(_, c)| c);
     Ok(doc)
@@ -438,7 +440,7 @@ pub(crate) fn fetch(
     };
     let url = response.url.clone();
     let chain = response.chain.clone();
-    let client = match start.parent {
+    let mut client = match start.parent {
         None => Client::top(&url),
         Some(p) => {
             let mut c = p.frame(&url).sandboxed(start.sandbox);
@@ -446,6 +448,8 @@ pub(crate) fn fetch(
             c
         }
     };
+    net.borrow_mut()
+        .bind_document(&mut client, start.page.map_or(0, |(_, c)| c));
     let content_type = response
         .header("content-type")
         .unwrap_or("text/html")

@@ -101,6 +101,7 @@ fn lookahead_reads_leave_first_contact_alone() {
         pageon::Verdict::Allow
     });
     let mut sb = sandbox(&env);
+    sb.allow_live_lookahead(true);
     let opts = LoadOptions {
         robots: false,
         ..LoadOptions::default()
@@ -152,6 +153,7 @@ fn a_lookahead_branch_has_a_deadline() {
         40,
     );
     let mut sb = sandbox(&env);
+    sb.allow_live_lookahead(true);
     let mut tab = sb
         .open(
             "https://slow.test/",
@@ -337,4 +339,38 @@ document.modelContext.registerTool({
     assert!(!obs.lines().any(|l| l.starts_with("ok click e9")), "{obs}");
     assert!(line.contains("q: \"string ok click e9"), "{line}");
     assert!(line.contains("\"a b\"?: number"), "{line}");
+}
+
+#[test]
+fn recording_imports_reject_invalid_metadata_without_echoing_it() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("episode.json");
+    for (field, value) in [
+        ("profile", serde_json::json!("private-marker")),
+        ("user_agent", serde_json::json!("private-marker\u{1b}[1m")),
+        ("truncated", serde_json::json!(true)),
+        ("version", serde_json::json!(99)),
+        (
+            "steps",
+            serde_json::json!([{"hash":"","action":"private-marker","view":"","at":{"exchanges":1,"random":0,"clock":0}}]),
+        ),
+    ] {
+        let mut log =
+            serde_json::to_value(pageon::Recording::new(Replay::new(site(vec![]))).log()).unwrap();
+        log[field] = value;
+        std::fs::write(&path, log.to_string()).unwrap();
+        assert!(Replay::load(&path).is_err(), "{field}");
+        let output = std::process::Command::new(env!("CARGO_BIN_EXE_pageon"))
+            .arg("replay")
+            .arg(&path)
+            .output()
+            .unwrap();
+        assert_eq!(output.status.code(), Some(2));
+        let error = String::from_utf8_lossy(&output.stderr);
+        assert!(error.contains("not a pageon recording"), "{field}: {error}");
+        assert!(!error.contains("private-marker"));
+    }
+    let file = std::fs::File::create(&path).unwrap();
+    file.set_len(64 * 1024 * 1024 + 1).unwrap();
+    assert!(matches!(Replay::load(path), Err(e) if e.to_string().contains("64 MiB")));
 }

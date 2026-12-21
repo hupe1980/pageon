@@ -600,6 +600,16 @@ impl Layout {
         Some(rect)
     }
 
+    /// Snapshot columns in wire order: display, visibility, opacity, pointer-events,
+    /// cursor, position, z-index and overflow. Resolve the element only once.
+    pub fn snapshot_styles(&self, id: NodeId) -> Option<[String; 8]> {
+        let node = &self.tree[self.bx(id)?];
+        if !node.is_element() {
+            return None;
+        }
+        Some(boxes::resolved::snapshot_styles(node.primary_styles()?))
+    }
+
     /// The resolved value of a CSS property (`getComputedStyle`: computed, or used for sizes
     /// and positions), e.g. `display`, `opacity`, `width`.
     pub fn style(&self, id: NodeId, property: &str) -> Option<String> {

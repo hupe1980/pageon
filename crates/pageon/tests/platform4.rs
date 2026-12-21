@@ -239,7 +239,8 @@ document.head.appendChild(l);
             ".x { display: none }",
         ),
     ])))
-    .read_write(["https://p.test"]);
+    .read_write(["https://p.test"])
+    .unwrap();
     let s = Session::new(&env);
     let mut tab = s
         .open("https://p.test/", LoadOptions::default())
@@ -393,7 +394,8 @@ document.body.appendChild(evil);
         html("https://p.test/child.html", child),
         html("https://evil.test/x.html", "<title>Evil</title><p>evil</p>"),
     ])))
-    .read_write(["https://p.test"]);
+    .read_write(["https://p.test"])
+    .unwrap();
     let s = Session::new(&env);
     let mut tab = s
         .open("https://p.test/", LoadOptions::default())

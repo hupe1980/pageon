@@ -26,11 +26,12 @@ claude mcp add shop -- pageon mcp --origin https://shop.example --approve
 
 ## Approvals
 
-With `--approve`, each write the policy holds waits for you: a write to an `--origin`, a write
-after reading another site with `--cross-site-writes refuse`, or a
-[guard](@/docs/security.md#guard)'s `ask`. Reads never ask.
+With `--approve`, pageon asks before a held write leaves the browser. This includes
+writes to an `--origin` and cross-site writes held by `--cross-site-writes refuse`.
+A [guard](@/docs/security.md#guard) can also ask about a read, including the first
+request to an origin.
 
-The island at the top opens into the question. It leads with what pageon knows: the method and site, the full URL (secrets as
+The island at the top opens into the question. It leads with what pageon knows: the method and site, the clipped URL (secrets as
 `secret://name` handles), and in plain words what the request carries: your secret, content of
 another site read before it, a page tool marking it consequential, a first request to the site.
 Then what caused it, with the element's name marked as coming from the page, since a page names
@@ -39,10 +40,9 @@ its own buttons.
 | Choice | Key | Does |
 | --- | --- | --- |
 | **Allow Once** | `a` | Sends this request |
-| **Allow for This Session** | `g` | Sends it, and later requests with this method to this site |
 | **Don't Allow** | `d`, `Esc` | Refuses it; the agent's outcome says it was not approved |
 
-A write nobody decides within 10 minutes is refused.
+Approval covers one request. A redirect or another write to the same URL needs a fresh decision. Unanswered requests expire at the earlier of the command deadline and ten minutes. The default sandbox command budget is 60 seconds, including time already spent loading the page. A background stream that exceeds the session payload limit also expires a waiting prompt.
 
 ## Steps
 

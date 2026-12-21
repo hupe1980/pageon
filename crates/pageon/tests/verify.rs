@@ -10,6 +10,8 @@ use serde_json::{Value, json};
 #[derive(Default)]
 struct Shop {
     fail: bool,
+    disconnect: bool,
+    bodies: Vec<Vec<u8>>,
     orders: u32,
 }
 
@@ -28,10 +30,17 @@ fn serve() -> (String, Arc<Mutex<Shop>>) {
     std::thread::spawn(move || {
         for stream in listener.incoming().flatten() {
             let mut s = stream;
-            let mut buf = vec![0u8; 16384];
-            let n = s.read(&mut buf).unwrap_or(0);
-            let req = String::from_utf8_lossy(&buf[..n]).into_owned();
-            let line = req.lines().next().unwrap_or_default().to_string();
+            let mut reader = BufReader::new(&s);
+            let mut line = String::new();
+            if reader.read_line(&mut line).unwrap_or_default() == 0 {
+                continue;
+            }
+            loop {
+                let mut header = String::new();
+                if reader.read_line(&mut header).unwrap_or_default() == 0 || header == "\r\n" {
+                    break;
+                }
+            }
             let mut shop = state
                 .lock()
                 .unwrap_or_else(std::sync::PoisonError::into_inner);
@@ -39,11 +48,27 @@ fn serve() -> (String, Arc<Mutex<Shop>>) {
                 ("200 OK", "content-type: text/html\r\n", HOME.into())
             } else if line.starts_with("POST /orders") {
                 shop.orders += 1;
+                if line.starts_with("POST /orders/count ") {
+                    let mut tag = [0; 8];
+                    if reader.read_exact(&mut tag).is_err() {
+                        continue;
+                    }
+                    shop.bodies.push(tag.to_vec());
+                }
+                if shop.disconnect {
+                    continue;
+                }
                 if shop.fail {
                     ("500 Internal Server Error", "content-type: text/html\r\n", "<title>Error</title><h1>Payment declined</h1><p hidden>Order confirmed</p>".into())
                 } else {
                     ("302 Found", "location: /done\r\n", String::new())
                 }
+            } else if line.starts_with("GET /board ") {
+                ("200 OK", "content-type: text/html\r\n", r#"
+        <button id="a">Start</button><button id="b">Finish</button>
+        <script>
+        document.getElementById('a').addEventListener('pointerdown', () => document.getElementById('b').remove());
+        </script>"#.into())
             } else if line.starts_with("GET /done") {
                 ("200 OK", "content-type: text/html\r\n", "<title>Thanks</title><h1>Thanks</h1><p>Order confirmed</p><button>Track</button>".into())
             } else if line.starts_with("GET /report.pdf") {
@@ -79,6 +104,8 @@ impl Mcp {
             "mcp",
             "--origin",
             origin,
+            "--guard",
+            include_str!("common/fixture-guard.sh"),
             "--private-network",
             "allow",
             "--robots",
@@ -292,6 +319,10 @@ fn the_cli_and_fetch_exit_8_on_a_failed_expectation() {
     let _ = std::fs::remove_dir_all(&dir);
     let home = format!("{origin}/");
     let net = [
+        "--origin",
+        origin.as_str(),
+        "--guard",
+        include_str!("common/fixture-guard.sh"),
         "--private-network",
         "allow",
         "--robots",
@@ -362,4 +393,94 @@ fn checks_are_cheap() {
         "three checks add {:.2} ms",
         checked - plain
     );
+}
+
+#[test]
+fn broker_receipts_preserve_lost_responses() {
+    let (origin, shop) = serve();
+    let mut m = Mcp::start(&origin, true);
+    let open = || json!({"url": format!("{origin}/")});
+    m.call("browser_open", open());
+    let click = |m: &mut Mcp| m.call("browser_click", json!({"ref":"e1"}));
+    let stale = m.call("browser_click", json!({"ref":"e999"}));
+    assert_eq!(
+        stale["structuredContent"]["receipt"]["interaction"],
+        "skipped"
+    );
+    let r = m.call("browser_click", json!({"ref":"e1","expect":["url /done"]}));
+    let receipt = &r["structuredContent"]["receipt"];
+    assert_eq!(receipt["dispatch"], "responded");
+    assert_eq!(receipt["verification"], "verified");
+    let id = receipt["id"].clone();
+    assert!(id.is_string());
+    let get = |m: &mut Mcp| m.call("browser_receipt", json!({"id":id}));
+    let detail = get(&mut m);
+    assert_eq!(
+        detail["structuredContent"]["receipt"]["requests"][0]["decision"],
+        "allowed"
+    );
+    assert!(!detail.to_string().contains("abcdef123456"));
+    assert_eq!(orders(&shop), 1);
+    let mut foreign = Mcp::start(&origin, true);
+    let absent = get(&mut foreign);
+    assert_eq!(absent["structuredContent"]["error"]["kind"], "unavailable");
+    m.call("browser_open", open());
+    shop.lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .disconnect = true;
+    let r = click(&mut m);
+    let receipt = &r["structuredContent"]["receipt"];
+    assert_eq!(receipt["dispatch"], "unknown", "{r}");
+    assert_eq!(receipt["verification"], "unknown");
+    assert_eq!(receipt["advice"], "inspect");
+    assert_eq!(orders(&shop), 2);
+    for _ in 0..64 {
+        m.call("browser_click", json!({"ref":"e999"}));
+    }
+    assert_eq!(
+        get(&mut m)["structuredContent"]["error"],
+        absent["structuredContent"]["error"]
+    );
+    assert_eq!(orders(&shop), 2);
+}
+
+#[test]
+fn one_hundred_approved_orders_no_substitutions() {
+    use pageon_env::{Env, Live, NetError, Request};
+    let (origin, shop) = serve();
+    let approve = std::cell::Cell::new(true);
+    let policy = pageon::Policy::new(Live::default())
+        .hold_writes()
+        .approver(move |_| approve.replace(!approve.get()));
+    let mut request = Request::get(format!("{origin}/orders/count"));
+    request.loopback_only = true;
+    request.method = "POST".into();
+    for i in 0..100 {
+        request.body = format!("item-{i:03}").into_bytes();
+        assert_eq!(policy.fetch(&request).expect("approved").status, 302);
+        request.body = b"replaced".to_vec();
+        assert!(matches!(policy.fetch(&request), Err(NetError::Blocked(_))));
+    }
+    let shop = shop
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    assert_eq!(shop.orders, 100);
+    assert_eq!(shop.bodies.len(), 100);
+    for (i, body) in shop.bodies.iter().enumerate() {
+        assert_eq!(body, &format!("item-{i:03}").into_bytes());
+    }
+}
+
+#[test]
+fn interrupted_drag_receipt_requires_inspection() {
+    let (origin, _) = serve();
+    let mut m = Mcp::start(&origin, true);
+    let home = m.call("browser_open", json!({"url": format!("{origin}/board")}));
+    assert!(text(&home).contains("button e1 \"Start\""), "{home}");
+    assert!(text(&home).contains("button e2 \"Finish\""), "{home}");
+    let result = m.call("browser_drag", json!({"ref":"e1", "to":"e2"}));
+    let fields = &result["structuredContent"];
+    assert_eq!(fields["error"]["kind"], "interrupted_drag", "{result}");
+    assert_eq!(fields["receipt"]["interaction"], "partial", "{result}");
+    assert_eq!(fields["receipt"]["advice"], "inspect", "{result}");
 }

@@ -52,6 +52,18 @@ pages in-process (--no-sandbox)";
 
 /// The page side of the server: a sandbox or an in-process session, with one current tab.
 trait Backend {
+    fn rules(&self) -> Option<&crate::request_rules::SessionRules> {
+        None
+    }
+    fn usage(&self) -> crate::Usage {
+        crate::Usage::Unavailable
+    }
+    fn stop_report(&self) -> Option<crate::SandboxStop> {
+        None
+    }
+    fn receipts(&mut self) -> Option<&mut crate::receipt::History> {
+        None
+    }
     fn allow_files(&self) -> bool;
     fn open(&mut self, url: &str) -> Result<Outcome, LoadError>;
     fn observe(&mut self, full: bool) -> Result<String, String>;
@@ -235,6 +247,7 @@ impl crate::takeover::Driver for Drive<'_> {
 }
 
 struct Caged<E: Env> {
+    rules: Option<std::rc::Rc<crate::request_rules::SessionRules>>,
     sandbox: Sandbox<E>,
     tabs: Tabs<u32>,
     options: LoadOptions,
@@ -245,6 +258,18 @@ struct Caged<E: Env> {
 }
 
 impl<E: Env> Backend for Caged<E> {
+    fn rules(&self) -> Option<&crate::request_rules::SessionRules> {
+        self.rules.as_deref()
+    }
+    fn usage(&self) -> crate::Usage {
+        self.sandbox.usage()
+    }
+    fn stop_report(&self) -> Option<crate::SandboxStop> {
+        self.sandbox.stop_report()
+    }
+    fn receipts(&mut self) -> Option<&mut crate::receipt::History> {
+        Some(&mut self.sandbox.receipts)
+    }
     fn allow_files(&self) -> bool {
         self.options.allow_files
     }
@@ -564,6 +589,10 @@ pub struct McpOptions {
     pub sandbox: bool,
     /// Where the content process comes from.
     pub sandbox_options: SandboxOptions,
+    /// Lower the session request ceiling (0 through 10,000). Requires a sandbox.
+    pub max_requests: Option<usize>,
+    /// Lower the decoded payload ceiling (0 through 256 MiB). Requires a sandbox.
+    pub max_payload_bytes: Option<usize>,
     /// Load options for every page.
     pub load: LoadOptions,
     /// Token budget of observations.
@@ -596,6 +625,8 @@ impl Default for McpOptions {
             surface: crate::Surface::Mcp,
             sandbox: true,
             sandbox_options: SandboxOptions::default(),
+            max_requests: None,
+            max_payload_bytes: None,
             load: LoadOptions::default(),
             budget: Budget::o200k(4000),
             state: None,
@@ -623,8 +654,13 @@ pub fn serve_with(
     output: impl Write,
 ) -> Result<StorageState, String> {
     options.staged_files |= config.has_files();
+    let permissions = config
+        .permissions()
+        .map_err(|e| format!("{e}. {}", e.guidance()))?;
     config
-        .run_keeping(|env| serve(env, options, input, output))
+        .run_agent(options.sandbox, |env, rules| {
+            serve_session(env, options, input, output, Some(permissions), rules)
+        })
         .map_err(|e| format!("{e}; {}", e.guidance()))?
 }
 
@@ -636,6 +672,37 @@ pub fn serve<E: Env>(
     input: impl BufRead,
     output: impl Write,
 ) -> Result<StorageState, String> {
+    serve_session(env, options, input, output, None, None)
+}
+
+fn serve_session<E: Env>(
+    env: E,
+    options: McpOptions,
+    input: impl BufRead,
+    output: impl Write,
+    permissions: Option<Value>,
+    rules: Option<std::rc::Rc<crate::request_rules::SessionRules>>,
+) -> Result<StorageState, String> {
+    use crate::sandbox::{MAX_SESSION_PAYLOAD_BYTES, MAX_SESSION_REQUESTS};
+    for (name, value, ceiling) in [
+        ("max_requests", options.max_requests, MAX_SESSION_REQUESTS),
+        (
+            "max_payload_bytes",
+            options.max_payload_bytes,
+            MAX_SESSION_PAYLOAD_BYTES,
+        ),
+    ] {
+        let Some(max) = value else { continue };
+        if !options.sandbox {
+            return Err(format!("{name} requires a sandboxed renderer"));
+        }
+        if max > ceiling {
+            return Err(format!("{name} must be at most {ceiling}"));
+        }
+    }
+    if !options.sandbox && options.sandbox_options.run_memory.is_some() {
+        return Err("required run memory limit needs a sandboxed renderer".into());
+    }
     let offer = toolset::Offer {
         javascript_exec: options.allow_javascript_exec,
         file_upload: options.staged_files,
@@ -649,10 +716,17 @@ pub fn serve<E: Env>(
     if options.sandbox {
         let mut sandbox = Sandbox::new(env, options.sandbox_options.clone())
             .map_err(|e| format!("{e}; {}", e.guidance()))?;
+        if let Some(max) = options.max_requests {
+            sandbox.limit_requests(max);
+        }
+        if let Some(max) = options.max_payload_bytes {
+            sandbox.limit_payload_bytes(max);
+        }
         if let Some(s) = &options.state {
             sandbox.set_storage_state(s).map_err(|e| e.to_string())?;
         }
         let mut b = Caged {
+            rules,
             sandbox,
             tabs: Tabs::new(),
             options: options.load.clone(),
@@ -661,7 +735,7 @@ pub fn serve<E: Env>(
             offer,
             detail: options.detail,
         };
-        transport(&mut b, &options, input, output, otlp)?;
+        transport(&mut b, &options, input, output, otlp, permissions)?;
         b.tabs.clear();
         b.state()
     } else {
@@ -678,7 +752,7 @@ pub fn serve<E: Env>(
             offer,
             detail: options.detail,
         };
-        transport(&mut b, &options, input, output, otlp)?;
+        transport(&mut b, &options, input, output, otlp, permissions)?;
         b.tabs.clear();
         b.state()
     }
@@ -799,8 +873,10 @@ fn transport(
     input: impl BufRead,
     output: impl Write,
     otlp: Option<crate::otlp::Exporter>,
+    permissions: Option<Value>,
 ) -> Result<(), String> {
     let extras = Extras {
+        permissions,
         surface: options.surface,
         viewer: options.viewer.clone(),
         sign_ins: options.sign_ins.clone(),
@@ -1082,6 +1158,7 @@ struct Pending {
 
 /// The protocol state shared by the transports: both eras, one browser.
 struct Server {
+    permissions: Option<Value>,
     surface: crate::Surface,
     /// Serve 2026-07-28 only (Streamable HTTP).
     modern_only: bool,
@@ -1106,6 +1183,7 @@ struct Server {
 /// What a transport hands the server besides the backend.
 #[derive(Clone, Default)]
 pub(crate) struct Extras {
+    permissions: Option<Value>,
     surface: crate::Surface,
     pub(crate) viewer: Option<crate::viewer::Viewer>,
     pub(crate) sign_ins: Vec<crate::sign_in::SignIn>,
@@ -1114,6 +1192,7 @@ pub(crate) struct Extras {
 impl Server {
     fn new(modern_only: bool, otlp: Option<crate::otlp::Exporter>, extras: Extras) -> Self {
         Self {
+            permissions: extras.permissions,
             surface: extras.surface,
             viewer: extras.viewer,
             sign_ins: extras.sign_ins,
@@ -1274,12 +1353,28 @@ impl Server {
                 Err(m) => error(id, -32602, &m),
             });
         }
+        if method == "tools/call"
+            && b.rules().is_some()
+            && matches!(
+                params["name"].as_str(),
+                Some("browser_reset" | "browser_lookahead" | "browser_workflow_save")
+            )
+        {
+            return Some(error(
+                id,
+                -32602,
+                "Request rules do not support reset, preview or workflow export. Use a fresh session without rules.",
+            ));
+        }
         let version = params
             .get("_meta")
             .and_then(|m| m.get(META_VERSION))
             .map(|v| v.as_str().unwrap_or_default().to_string());
         let start = crate::otlp::now_ns();
-        let watch = (method == "tools/call")
+        let lookup = method == "tools/call"
+            && (params["name"] == "browser_receipt"
+                || (params["name"] == "browser_tabs" && params["arguments"]["action"] == "usage"));
+        let watch = (method == "tools/call" && !lookup)
             .then(|| self.viewer.clone())
             .flatten();
         if let Some(v) = &watch {
@@ -1293,7 +1388,7 @@ impl Server {
         }
         let began = viewer_clock();
         let steps_before = b.recorder().map_or(0, |r| r.len());
-        let written: Vec<String> = if method == "tools/call" {
+        let written: Vec<String> = if method == "tools/call" && !lookup {
             params
                 .pointer("/arguments/expect")
                 .and_then(Value::as_array)
@@ -1316,6 +1411,19 @@ impl Server {
                 )}));
             }
         };
+        let name = params["name"].as_str().unwrap_or_default();
+        let track = method == "tools/call"
+            && name != "browser_open"
+            && ACTING.contains(&name)
+            && self
+                .permissions
+                .as_ref()
+                .is_some_and(|p| p["offline"] == false);
+        if track && let Some(history) = b.receipts() {
+            history.begin();
+        }
+        // A receipt lookup after failure must not inherit the interrupted call's dispatch.
+        let running = method == "tools/call" && b.stop_report().is_none();
         let reply = match &version {
             Some(v) => self.modern(b, method, &params, v, notify),
             None if self.modern_only => Err(self.legacy_refused(method, &params)),
@@ -1324,7 +1432,14 @@ impl Server {
                 .map_err(|(c, m)| json!({"code": c, "message": m})),
         };
         let mut reply = reply;
+        // End the observation window before sign-in renewals and verification reads.
+        let observed = if track {
+            b.receipts().and_then(|h| h.end())
+        } else {
+            None
+        };
         if method == "tools/call"
+            && !lookup
             && !self.sign_ins.is_empty()
             && let Ok(result) = &mut reply
         {
@@ -1338,6 +1453,21 @@ impl Server {
         if method == "tools/call"
             && let Ok(result) = &mut reply
         {
+            if running && let Some(stop) = b.stop_report() {
+                report_stop(result, stop);
+            }
+            if let Some(trace) = observed
+                && let Some(history) = b.receipts()
+            {
+                history.finish(trace, result);
+            }
+            if params["name"] == "browser_tabs"
+                && params["arguments"]["action"] == "list"
+                && result["structuredContent"]["tabs"].is_array()
+                && let Some(permissions) = &self.permissions
+            {
+                result["structuredContent"]["permissions"] = permissions.clone();
+            }
             let cost = cost(result, began);
             result["structuredContent"]["cost"] = json!(cost);
             if let Some(rec) = b.recorder()
@@ -1350,6 +1480,7 @@ impl Server {
             record(v, b, &params, &reply, began);
         }
         if method == "tools/call"
+            && !lookup
             && let Some(otlp) = &self.otlp
         {
             let version = version.as_deref().unwrap_or(self.version);
@@ -1795,11 +1926,19 @@ fn tool_list() -> Vec<Value> {
             json!({"readOnlyHint": false, "destructiveHint": false, "idempotentHint": false, "openWorldHint": true}),
         ),
         tool(
+            "browser_receipt",
+            "Write receipt",
+            "Inspect a recent action by receipt ID. Never resends.",
+            json!({"id":{"type":"string"}}),
+            &["id"],
+            read.clone(),
+        ),
+        tool(
             "browser_tabs",
             "Tabs",
-            "List tabs, open a URL or popup in a new tab, select tN, or close a tab (default current). Refs belong to the current tab.",
+            "List tabs, check session usage, open a URL or popup in a new tab, select tN, or close a tab (default current). Refs belong to the current tab.",
             json!({
-                "action": {"type": "string", "enum": ["list", "new", "select", "close"]},
+                "action": {"type": "string", "enum": ["list", "new", "select", "close", "usage"]},
                 "url": {"type": "string", "description": "new: an http(s) URL"},
                 "tab": {"type": "string", "description": "select, close: a tab handle such as t2"}
             }),
@@ -1831,7 +1970,7 @@ fn tool_list() -> Vec<Value> {
         tool(
             "browser_lookahead",
             "See what actions would do, without doing them",
-            "Preview actions like click e5 or press Enter on a copy. Reads go live. Holds non-idempotent requests such as form POSTs and reports them as pending. Original page and refs stay unchanged.",
+            "Preview actions like click e5 or press Enter on a copy. Offline by default. Missing resources return unavailable. Writes such as form POSTs are held as pending. Original page and refs stay unchanged.",
             json!({"actions": {"type": "array", "items": {"type": "string"}, "description": "The actions, in order, e.g. [\"click e5\"]"}}),
             &["actions"],
             json!({"readOnlyHint": true, "destructiveHint": false, "idempotentHint": true, "openWorldHint": true}),
@@ -1937,7 +2076,7 @@ fn reset(surface: Surface, b: &mut dyn Backend, step: Option<u64>) -> Value {
     if k >= n {
         let why = if rec.truncated() {
             format!(
-                "step {k} is not in the session's recording, which stopped at step {} (over 64 MiB of pages)",
+                "step {k} is not in the session's recording, which stopped at step {} (interruption or size limit)",
                 n - 1
             )
         } else {
@@ -1997,6 +2136,32 @@ fn image_result(img: &crate::Image) -> Value {
             "notes": img.notes, "legend": img.legend, "provenance": img.provenance,
         },
     })
+}
+
+/// Replace partial page output while retaining the negotiated protocol envelope.
+fn report_stop(result: &mut Value, stop: crate::SandboxStop) {
+    use crate::StopKind;
+    let message = match stop.kind {
+        StopKind::Deadline => "Sandbox command timed out",
+        StopKind::RequestLimit => "Session request limit reached",
+        StopKind::PayloadLimit => "Session payload limit reached",
+        StopKind::MemoryLimit => "Renderer memory limit reached",
+        StopKind::Cancelled => "Session cancelled by host",
+        StopKind::Renderer => "Renderer stopped responding",
+    };
+    let guidance = if stop.dispatch == crate::StopDispatch::Unknown {
+        "Write outcome unknown. Check the destination before retrying in a new session."
+    } else {
+        "Session stopped. Check earlier actions before continuing in a new session."
+    };
+    let mut failure = tool_error("sandbox_stopped", message.into(), guidance.into());
+    failure["structuredContent"]["sandbox_stop"] = json!(stop);
+    for key in ["_meta", "resultType"] {
+        if let Some(value) = result.get_mut(key) {
+            failure[key] = value.take();
+        }
+    }
+    *result = failure;
 }
 
 fn tool_error(kind: &str, message: String, guidance: String) -> Value {
@@ -2093,6 +2258,10 @@ const MAX_TABS: usize = 8;
 /// Adds `structuredContent.tab` (the current tab), the tab line while several tabs are open,
 /// and how to open reported popups.
 fn tagged(surface: Surface, b: &dyn Backend, mut result: Value) -> Value {
+    // Session totals are independent of tab selection.
+    if result["structuredContent"]["usage"].is_object() {
+        return result;
+    }
     let Some(i) = result["content"]
         .as_array()
         .and_then(|c| c.iter().position(|x| x["type"] == "text"))
@@ -2145,6 +2314,18 @@ fn tagged(surface: Surface, b: &dyn Backend, mut result: Value) -> Value {
 
 /// A failed load never replaces the current tab. A broken sandbox may have lost it.
 fn open_error(surface: Surface, b: &dyn Backend, error: LoadError) -> Value {
+    if b.rules().is_some()
+        && let LoadError::Blocked { reason, .. } = &error
+        && let Some(index) = reason
+            .strip_prefix("request_rule_blocked ")
+            .and_then(|n| n.parse::<usize>().ok())
+    {
+        return tool_error(
+            "request_rule_blocked",
+            format!("Request blocked by rule {index}."),
+            "Inspect session usage and the operator's rule pack.".into(),
+        );
+    }
     let message = if b.has_tab() && !matches!(error, LoadError::Sandbox(_)) {
         format!("{error}. The page is unchanged")
     } else {
@@ -2153,7 +2334,7 @@ fn open_error(surface: Surface, b: &dyn Backend, error: LoadError) -> Value {
     tool_error("navigation", message, error.guidance_for(surface))
 }
 
-/// `browser_tabs`: list, new, select, close.
+/// `browser_tabs`: list, new, select, close or inspect session usage.
 fn tabs_tool(surface: Surface, b: &mut dyn Backend, args: &Value) -> Reply {
     let arg = |k: &str| args.get(k).and_then(Value::as_str).map(str::to_string);
     let need = |k: &str| {
@@ -2178,6 +2359,38 @@ fn tabs_tool(surface: Surface, b: &mut dyn Backend, args: &Value) -> Reply {
     };
     let handle = |t: &str| t.strip_prefix('t').and_then(|n| n.parse::<u32>().ok());
     Ok(match need("action")?.as_str() {
+        "usage" => {
+            if args.as_object().is_none_or(|o| o.len() != 1) {
+                return Err((-32602, "Session usage takes only action".into()));
+            }
+            let usage = b.usage();
+            let mut text = match usage {
+                crate::Usage::Active(t) => format!(
+                    "active · requests {}/{} · payload {}/{} B · WebSocket TCP {} B",
+                    t.requests.used,
+                    t.requests.limit,
+                    t.payload_bytes.used,
+                    t.payload_bytes.limit,
+                    t.websocket_tcp_bytes
+                ),
+                crate::Usage::Stopped { sandbox_stop, .. } => {
+                    format!("stopped · {}", json!(sandbox_stop))
+                }
+                crate::Usage::Unavailable => "usage unavailable".into(),
+            };
+            let mut snapshot = json!(usage);
+            if let Some(rules) = b.rules()
+                && !matches!(usage, crate::Usage::Unavailable)
+            {
+                let report = rules.summary();
+                text.push_str(&format!(
+                    " · rules {} matched, {} blocked",
+                    report["matched"], report["blocked"]
+                ));
+                snapshot["rules"] = report;
+            }
+            text_result(text, json!({"usage":snapshot}))
+        }
         "list" => tab_list(surface, b, String::new()),
         "new" => {
             let url = need("url")?;
@@ -2232,7 +2445,9 @@ fn tabs_tool(surface: Surface, b: &mut dyn Backend, args: &Value) -> Reply {
         other => {
             return Err((
                 -32602,
-                format!("browser_tabs: unknown action {other:?}; use list, new, select or close"),
+                format!(
+                    "browser_tabs: unknown action {other:?}; use list, new, select, close or usage"
+                ),
             ));
         }
     })
@@ -2297,6 +2512,23 @@ fn call_tool(
             .ok_or_else(|| (-32602, format!("{name}: missing string argument {k:?}")))
     };
     let action = match name {
+        "browser_receipt" => {
+            if args
+                .as_object()
+                .is_none_or(|obj| obj.len() != 1 || !obj.contains_key("id"))
+            {
+                return Err((-32602, "Receipt lookups take only an id".into()));
+            }
+            let id = s("id")?;
+            return Ok(match b.receipts().and_then(|h| h.detail(&id)) {
+                Some(detail) => text_result(detail.to_string(), json!({"receipt":detail})),
+                None => tool_error(
+                    "unavailable",
+                    "Receipt unavailable".into(),
+                    "Use a recent receipt ID from this session.".into(),
+                ),
+            });
+        }
         "browser_open" if !s("url")?.starts_with("download:") => {
             let url = s("url")?;
             return Ok(

@@ -9,7 +9,8 @@
   "@graph": [
     {
       "@type": "TechArticle",
-      "headline": {{ page.title | json_encode() | safe }},
+      "headline": {{ page.extra.seo_title | default(value=page.title) | json_encode() | safe }},
+      "mainEntityOfPage": { "@id": "{{ page.permalink }}" },
       "description": {{ page.description | default(value=config.description) | json_encode() | safe }},
       "url": "{{ page.permalink }}",
       "inLanguage": "en",

@@ -3,9 +3,11 @@
 //! over the content process's standard input and output.
 
 use std::fmt;
-use std::io::BufReader;
+use std::io::{self, BufReader, Write};
 use std::path::PathBuf;
 use std::process::{ChildStdin, Command, Stdio};
+use std::sync::{Arc, Mutex, Weak};
+use std::time::{Duration, Instant};
 
 use pageon_env::Env;
 use procage::policy::{AbsPath, Access, Base, Exec, FsRule, FsTarget, Network, Policy};
@@ -17,6 +19,19 @@ use crate::{
     Action, ActionError, Budget, Dump, LoadError, LoadOptions, Outcome, StorageState, Viewport,
 };
 
+/// A required Linux cgroup v2 memory budget shared by the renderer and its forks.
+/// The broker and other sandbox instances are outside this group.
+#[derive(Debug, Clone)]
+pub struct RunMemoryLimit {
+    /// An empty, delegated parent. Relative paths start at the host's cgroup.
+    pub cgroup: PathBuf,
+    /// Positive limit in mebibytes. Swap is disabled for this run.
+    pub mib: u32,
+}
+
+pub(crate) const MAX_SESSION_REQUESTS: usize = 10_000;
+pub(crate) const MAX_SESSION_PAYLOAD_BYTES: usize = 256 << 20;
+
 /// Where the content process comes from.
 #[derive(Debug, Clone)]
 pub struct SandboxOptions {
@@ -24,15 +39,18 @@ pub struct SandboxOptions {
     /// not `pageon` call [`crate::content::serve`] when started with the argument `content`,
     /// or point here at an installed `pageon`.
     pub program: Option<PathBuf>,
-    /// How long the content process may stay silent during a command (default 60 s); past
-    /// it, the content process is stopped and the sandbox reports it broken.
+    /// Elapsed budget for a command (default 60 s). Messages never renew it.
+    /// A synchronous host callback can delay termination until it returns.
     pub command_timeout: std::time::Duration,
+    /// Require aggregate memory enforcement. Unsupported hosts reject startup.
+    pub run_memory: Option<RunMemoryLimit>,
 }
 
 impl Default for SandboxOptions {
     fn default() -> Self {
         Self {
             program: None,
+            run_memory: None,
             command_timeout: std::time::Duration::from_secs(60),
         }
     }
@@ -74,6 +92,121 @@ impl fmt::Display for SandboxError {
 
 impl std::error::Error for SandboxError {}
 
+/// One admission counter. Remaining capacity is `limit.saturating_sub(used)`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize)]
+pub struct Allowance {
+    /// Admitted units across the session.
+    pub used: usize,
+    /// Effective ceiling after host restrictions.
+    pub limit: usize,
+}
+
+/// Broker totals captured together, without reading the current page.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize)]
+pub struct SessionTotals {
+    /// Request admissions across all tabs and previews.
+    pub requests: Allowance,
+    /// Application payload, including queued stream data.
+    pub payload_bytes: Allowance,
+    /// Live WebSocket socket traffic only, including framing and TLS.
+    pub websocket_tcp_bytes: u64,
+}
+
+/// Session usage at the instant of inspection. No capacity is reserved.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize)]
+#[serde(tag = "state", rename_all = "snake_case")]
+pub enum Usage {
+    /// Broker still accepts commands.
+    Active(SessionTotals),
+    /// Frozen when the original command failed.
+    Stopped {
+        /// Totals at failure.
+        #[serde(flatten)]
+        totals: SessionTotals,
+        /// May describe an uncertain write. Never infer that retry is safe.
+        sandbox_stop: SandboxStop,
+    },
+    /// No sandbox or a stop has been requested but has yet to settle.
+    Unavailable,
+}
+
+/// Terminal failure observed by the broker. Contains no request or error text.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize)]
+pub struct SandboxStop {
+    /// Cause observed at teardown.
+    pub kind: StopKind,
+    /// Session counters shared across tabs and previews.
+    pub usage: StopUsage,
+    /// Whether the interrupted command may have sent a write.
+    pub dispatch: StopDispatch,
+}
+
+/// Session totals when the broker recorded the failure.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize)]
+pub struct StopUsage {
+    /// Admitted requests, including redirects and fixture lookups.
+    pub requests: usize,
+    /// Application bytes charged against the payload budget.
+    pub payload_bytes: usize,
+}
+
+/// Cause of a terminal sandbox failure.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize)]
+#[serde(rename_all = "snake_case")]
+#[non_exhaustive]
+pub enum StopKind {
+    /// The command ran out of time.
+    Deadline,
+    /// The next request exceeded the session allowance.
+    RequestLimit,
+    /// The session exceeded its application byte allowance.
+    PayloadLimit,
+    /// The kernel confirmed a renderer group memory limit kill.
+    MemoryLimit,
+    /// The host cancelled the session through its control handle.
+    Cancelled,
+    /// Renderer exit, IPC failure or invalid protocol data.
+    Renderer,
+}
+
+/// Write uncertainty for the interrupted command only.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum StopDispatch {
+    /// The broker recorded no possible write in this command.
+    None,
+    /// A write may have reached its destination. Inspect before retrying.
+    Unknown,
+}
+
+/// A host-only handle for one sandbox. Cloning it never prolongs the run.
+#[derive(Clone)]
+pub struct SandboxControl {
+    child: Weak<Mutex<Child>>,
+    budget: pageon_env::PayloadBudget,
+}
+
+impl SandboxControl {
+    /// Stop admissions and terminate the renderer and its descendants. Safe to
+    /// repeat after teardown. A running host callback owns its own return.
+    /// Check the destination before retrying an interrupted write.
+    pub fn cancel(&self) -> io::Result<()> {
+        self.budget.cancel();
+        if let Some(child) = self.child.upgrade() {
+            child.lock().unwrap().kill()?;
+        }
+        Ok(())
+    }
+
+    /// Send a Unix signal to this renderer alone for host diagnostics.
+    /// Returns an error if the program cannot be identified safely.
+    /// Use [`Self::cancel`] to stop the whole session.
+    pub fn signal_renderer(&self, signal: i32) -> io::Result<()> {
+        let child = self.child.upgrade().ok_or(io::ErrorKind::NotConnected)?;
+        child.lock().unwrap().signal_program(signal)
+    }
+}
+
 /// A caged session. The broker supplies page data through its `Env`.
 /// The content process can load its runtime but has no direct network access.
 ///
@@ -88,21 +221,27 @@ impl std::error::Error for SandboxError {}
 /// ```
 pub struct Sandbox<E: Env> {
     env: E,
-    child: Child,
+    child: Arc<Mutex<Child>>,
     input: ChildStdin,
     /// The content process's messages, read by a thread so a silent process can time out.
     output: std::sync::mpsc::Receiver<Result<FromContent, String>>,
     timeout: std::time::Duration,
+    requests: usize,
+    request_limit: usize,
+    payload: pageon_env::PayloadBudget,
     next: u64,
     receipt: String,
-    broken: Option<String>,
+    broken: Option<(String, SandboxStop, SessionTotals)>,
+    run_memory_bytes: Option<u64>,
     /// While a lookahead runs: what its branch did so far, and the request it was
     /// stopped at.
     branch: Option<Branch>,
+    live_preview: bool,
     /// Each open tab's private-network setting (from the `open` the broker sent).
     tabs: std::collections::HashMap<u32, (bool, pageon_env::Loopback)>,
     /// What the command being served allows.
     serving: Serving,
+    pub(crate) receipts: crate::receipt::History,
     /// The `HttpOnly` cookies.
     jar: BrokerJar,
 }
@@ -112,6 +251,76 @@ impl<E: Env> fmt::Debug for Sandbox<E> {
         f.debug_struct("Sandbox")
             .field("receipt", &self.receipt)
             .finish_non_exhaustive()
+    }
+}
+
+#[derive(Clone, Copy)]
+struct Deadline {
+    start: Instant,
+    limit: Duration,
+}
+
+impl Deadline {
+    #[allow(clippy::disallowed_methods)] // Broker time must be independent of page time.
+    fn new(limit: Duration, branch: Option<Instant>) -> Self {
+        let start = Instant::now();
+        let limit = branch.map_or(limit, |end| limit.min(end.saturating_duration_since(start)));
+        Self { start, limit }
+    }
+
+    fn remaining(self) -> Result<Duration, String> {
+        self.after(self.start.elapsed())
+    }
+
+    fn after(self, elapsed: Duration) -> Result<Duration, String> {
+        let left = self.limit.saturating_sub(elapsed);
+        if left.is_zero() {
+            Err(self.message())
+        } else {
+            Ok(left)
+        }
+    }
+
+    fn message(self) -> String {
+        format!(
+            "the content process did not answer within {} s; open a new session",
+            self.limit.as_secs_f64()
+        )
+    }
+}
+
+/// Keep ordinary writes on the fast path. Wait only when the pipe fills.
+struct TimedPipe<'a> {
+    pipe: &'a mut ChildStdin,
+    deadline: Deadline,
+}
+
+impl Write for TimedPipe<'_> {
+    fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
+        use rustix::event::{PollFd, PollFlags, poll};
+        loop {
+            self.deadline
+                .remaining()
+                .map_err(|_| io::ErrorKind::TimedOut)?;
+            match self.pipe.write(bytes) {
+                Err(e) if e.kind() == io::ErrorKind::WouldBlock => {}
+                result => return result,
+            }
+            let left = self
+                .deadline
+                .remaining()
+                .map_err(|_| io::ErrorKind::TimedOut)?;
+            let timeout = left
+                .min(Duration::from_secs(60))
+                .try_into()
+                .map_err(|_| io::ErrorKind::InvalidInput)?;
+            let mut fds = [PollFd::new(&*self.pipe, PollFlags::OUT)];
+            poll(&mut fds, Some(&timeout))?;
+        }
+    }
+
+    fn flush(&mut self) -> io::Result<()> {
+        self.pipe.flush()
     }
 }
 
@@ -204,6 +413,18 @@ fn policy(program: &AbsPath) -> Result<Policy, SandboxError> {
 impl<E: Env> Sandbox<E> {
     /// Starts a caged content process serving pages through `env`.
     pub fn new(env: E, options: SandboxOptions) -> Result<Self, SandboxError> {
+        if let Some(limit) = &options.run_memory {
+            if limit.mib == 0 || limit.cgroup.as_os_str().is_empty() {
+                return Err(SandboxError::Cage(
+                    "run memory requires a delegated cgroup and positive MiB".into(),
+                ));
+            }
+            if !cfg!(target_os = "linux") {
+                return Err(SandboxError::Cage(
+                    "run memory requires Linux with delegated cgroup v2".into(),
+                ));
+            }
+        }
         let program = match options.program {
             Some(p) => p,
             None => std::env::current_exe().map_err(|e| SandboxError::Spawn(e.to_string()))?,
@@ -221,8 +442,30 @@ impl<E: Env> Sandbox<E> {
         let lower = procage::policy::lower::LowerOptions::default()
             .allow(procage::policy::lower::Construct::FsLiteral);
         let cage_options = CageOptions::default().with_lower(lower);
-        let (cage, relaxed) = Cage::fit(&policy(&abs)?, &cage_options, &relax)
-            .map_err(|e| SandboxError::Cage(format!("{e:#}")))?;
+        #[cfg(target_os = "linux")]
+        let cage_options = match &options.run_memory {
+            Some(limit) => {
+                use procage::linux::CageOptionsExt as _;
+                cage_options.with_cgroup(&limit.cgroup)
+            }
+            None => cage_options,
+        };
+        let run_memory_bytes = options
+            .run_memory
+            .as_ref()
+            .map(|limit| u64::from(limit.mib) << 20);
+        let mut policy = policy(&abs)?;
+        policy.limits.run_memory_bytes = run_memory_bytes;
+        // Procage errors can contain the host's delegated directory.
+        let cage_error = |error: &dyn fmt::Display| {
+            SandboxError::Cage(if run_memory_bytes.is_some() {
+                "cannot start sandbox with required run memory limit. Check cgroup v2 delegation and memory controller access".into()
+            } else {
+                format!("{error:#}")
+            })
+        };
+        let (cage, relaxed) =
+            Cage::fit(&policy, &cage_options, &relax).map_err(|e| cage_error(&e))?;
         let mut cmd = Command::new(&program);
         cmd.arg("content")
             // Pages see UTC: the same zone caged and in-process, on every machine, and no
@@ -231,18 +474,29 @@ impl<E: Env> Sandbox<E> {
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::inherit());
-        let mut child = cage
-            .spawn(&mut cmd)
-            .map_err(|e| SandboxError::Cage(format!("{e:#}")))?;
+        let mut child = cage.spawn(&mut cmd).map_err(|e| cage_error(&e))?;
         let (Some(input), Some(output)) = (child.take_stdin(), child.take_stdout()) else {
             return Err(SandboxError::Spawn("no standard input or output".into()));
         };
-        let backend = if cfg!(target_os = "macos") {
-            "Seatbelt"
-        } else {
-            "Landlock + seccomp"
+        #[cfg(target_os = "macos")]
+        let backend = "Seatbelt";
+        #[cfg(target_os = "linux")]
+        let backend = {
+            use procage::linux::CageExt as _;
+            let isolated = cage.plan().namespaces.is_some_and(|ns| ns.pid);
+            format!(
+                "Landlock ABI {} + seccomp ({:?}, PID namespace {})",
+                cage.landlock_abi(),
+                cage.tier(),
+                if isolated { "on" } else { "off" }
+            )
         };
-        let (tx, rx) = std::sync::mpsc::channel();
+        // Do not let a stalled renderer block a large command or reply.
+        use rustix::fs::{OFlags, fcntl_getfl, fcntl_setfl};
+        fcntl_getfl(&input)
+            .and_then(|flags| fcntl_setfl(&input, flags | OFlags::NONBLOCK))
+            .map_err(|e| SandboxError::Spawn(e.to_string()))?;
+        let (tx, rx) = std::sync::mpsc::sync_channel(1);
         std::thread::spawn(move || {
             let mut output = BufReader::new(output);
             loop {
@@ -255,10 +509,13 @@ impl<E: Env> Sandbox<E> {
         });
         let mut sb = Self {
             env,
-            child,
+            child: Arc::new(Mutex::new(child)),
             input,
             output: rx,
             timeout: options.command_timeout,
+            requests: 0,
+            request_limit: MAX_SESSION_REQUESTS,
+            payload: pageon_env::PayloadBudget::new(MAX_SESSION_PAYLOAD_BYTES),
             next: 1,
             receipt: format!(
                 "sandbox: {backend}, base none, runtime policy v1; reads runtime libraries and {}{}; no direct network or file writes{}",
@@ -274,30 +531,132 @@ impl<E: Env> Sandbox<E> {
                     .collect::<String>()
             ),
             broken: None,
+            run_memory_bytes,
             branch: None,
+            live_preview: false,
             tabs: std::collections::HashMap::new(),
             serving: Serving::default(),
+            receipts: Default::default(),
             jar: BrokerJar::default(),
         };
-        match sb.receive() {
+        if let Some(bytes) = run_memory_bytes {
+            sb.receipt.push_str(&format!(
+                "; renderer and descendants: {bytes} bytes shared memory limit"
+            ));
+        }
+        match sb.receive(Deadline::new(sb.timeout, None)) {
             Ok(FromContent::Hello { pageon }) if pageon == protocol::VERSION => Ok(sb),
             Ok(FromContent::Hello { pageon }) => Err(SandboxError::Protocol(format!(
                 "content process speaks protocol {pageon}, expected {}",
                 protocol::VERSION
             ))),
             Ok(_) => Err(SandboxError::Protocol("no greeting".into())),
-            Err(e) => Err(SandboxError::Protocol(e)),
+            Err((kind, e)) => Err(sb.fail(kind, e)),
         }
     }
 
-    /// Changes how long the content process may stay silent during a command.
+    /// Sets the elapsed budget for subsequent commands. Expiry ends the session.
     pub fn set_command_timeout(&mut self, timeout: std::time::Duration) {
         self.timeout = timeout;
     }
 
-    /// Host process ID for diagnostics. Valid only while this session is running.
+    /// Tighten the session ceiling (default 10,000). Counts fetches, stream opens
+    /// and sends, including attempts in previews and redirects. A higher value
+    /// never restores spent requests. Exceeding the ceiling ends the session.
+    pub fn limit_requests(&mut self, max: usize) {
+        self.request_limit = self.request_limit.min(max);
+    }
+
+    fn totals(&self) -> (SessionTotals, bool) {
+        let (used, limit, websocket_tcp_bytes, stopping) = self.payload.snapshot();
+        (
+            SessionTotals {
+                requests: Allowance {
+                    used: self.requests,
+                    limit: self.request_limit,
+                },
+                payload_bytes: Allowance { used, limit },
+                websocket_tcp_bytes,
+            },
+            stopping,
+        )
+    }
+
+    /// Inspect broker counters without issuing a command to the renderer.
+    pub fn usage(&self) -> Usage {
+        if let Some((_, sandbox_stop, totals)) = &self.broken {
+            return Usage::Stopped {
+                totals: *totals,
+                sandbox_stop: *sandbox_stop,
+            };
+        }
+        let (totals, stopping) = self.totals();
+        if stopping {
+            Usage::Unavailable
+        } else {
+            Usage::Active(totals)
+        }
+    }
+
+    /// Requests admitted across all tabs and previews since startup.
+    pub fn requests_used(&self) -> usize {
+        self.requests
+    }
+
+    /// Tighten the shared budget for request and response bodies and stream
+    /// messages. Counts application bytes at the broker, excluding headers and framing.
+    pub fn limit_payload_bytes(&mut self, max: usize) {
+        self.payload.tighten(max);
+    }
+
+    /// Payload bytes admitted across tabs, redirects and previews.
+    pub fn payload_bytes_used(&self) -> usize {
+        self.payload.used()
+    }
+
+    /// TCP bytes read and written by live WebSockets, including upgrades,
+    /// framing, TLS records and read-ahead. Excludes HTTP fetches and SSE.
+    /// This diagnostic counts socket I/O independently of the payload limit.
+    pub fn websocket_tcp_bytes(&self) -> u64 {
+        self.payload.websocket_tcp_bytes()
+    }
+
+    fn payload_error(&mut self) -> SandboxError {
+        self.fail(
+            StopKind::PayloadLimit,
+            format!(
+                "session payload limit reached ({} bytes used). Open a new session",
+                self.payload.used()
+            ),
+        )
+    }
+
+    fn charge(&mut self, bytes: usize) -> Result<(), SandboxError> {
+        if !self.payload.reserve(bytes) {
+            return Err(self.payload_error());
+        }
+        Ok(())
+    }
+
+    /// Host PID of procage's supervised child. On Linux T1 this is the waiter,
+    /// not the renderer inside the PID namespace. Valid only during this run.
     pub fn process_id(&self) -> u32 {
-        self.child.id()
+        self.child.lock().unwrap().id()
+    }
+
+    /// The running renderer's host PID for a debugger, if available.
+    /// Use [`SandboxControl::signal_renderer`] to avoid targeting a reused PID.
+    pub fn renderer_id(&self) -> Option<u32> {
+        self.child.lock().unwrap().program_id()
+    }
+
+    /// Obtain a handle before starting a command to allow cancellation
+    /// from a different thread, even while the broker is in host code.
+    pub fn control(&self) -> SandboxControl {
+        SandboxControl {
+            child: Arc::downgrade(&self.child),
+            budget: self.payload.clone(),
+        }
     }
 
     /// How the content process is caged (one line).
@@ -305,86 +664,269 @@ impl<E: Env> Sandbox<E> {
         &self.receipt
     }
 
+    /// Whether the kernel ended this renderer run for exceeding its own memory limit.
+    /// An unrelated signal or a missing receipt does not count.
+    pub fn memory_limit_reached(&self) -> bool {
+        self.stop_report()
+            .is_some_and(|stop| stop.kind == StopKind::MemoryLimit)
+    }
+
+    /// The first terminal failure observed by the broker. Recoverable errors
+    /// leave this empty. After cancellation, wait for the command to return.
+    pub fn stop_report(&self) -> Option<SandboxStop> {
+        self.broken.as_ref().map(|(_, stop, _)| *stop)
+    }
+
     /// The environment.
     pub fn env(&self) -> &E {
         &self.env
     }
 
-    fn fail(&mut self, why: String) -> SandboxError {
-        let why = end_reason(why, self.child.kill());
-        self.broken = Some(why.clone());
+    fn fail(&mut self, mut kind: StopKind, why: String) -> SandboxError {
+        if let Some(recorder) = self.env.recorder() {
+            recorder.interrupt();
+        }
+        let why = if self.payload.cancelled() {
+            kind = StopKind::Cancelled;
+            "session cancelled by host. Open a new session".into()
+        } else {
+            why
+        };
+        let why = if self.receipts.write_possible {
+            format!("{why}. Write outcome unknown. Check the destination before retrying")
+        } else {
+            why
+        };
+        let mut child = self.child.lock().unwrap();
+        let mut why = end_reason(why, child.kill());
+        if let Some(bytes) = self.run_memory_bytes
+            && child
+                .receipt()
+                .and_then(|r| r.run_memory)
+                .is_some_and(|m| m.limit_reached)
+        {
+            kind = StopKind::MemoryLimit;
+            self.receipt.push_str("; run memory limit reached");
+            why = format!(
+                "renderer memory limit reached ({bytes} bytes including descendants). {why}"
+            );
+        }
+        drop(child);
+        let (totals, _) = self.totals();
+        let stop = SandboxStop {
+            kind,
+            usage: StopUsage {
+                requests: self.requests,
+                payload_bytes: totals.payload_bytes.used,
+            },
+            dispatch: if self.receipts.write_possible {
+                StopDispatch::Unknown
+            } else {
+                StopDispatch::None
+            },
+        };
+        self.broken = Some((why.clone(), stop, totals));
+        self.close_streams();
         SandboxError::Protocol(why)
     }
 
-    /// The content process's next message, within the command timeout.
-    fn receive(&mut self) -> Result<FromContent, String> {
-        match self.output.recv_timeout(self.timeout) {
-            Ok(m) => m,
-            Err(std::sync::mpsc::RecvTimeoutError::Timeout) => Err(format!(
-                "the content process did not answer within {} s; open a new session",
-                self.timeout.as_secs_f64()
-            )),
-            Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => {
-                Err("the content process exited".into())
-            }
+    fn receive(&self, deadline: Deadline) -> Result<FromContent, (StopKind, String)> {
+        let remaining = || {
+            deadline
+                .remaining()
+                .map_err(|why| (StopKind::Deadline, why))
+        };
+        let msg = self
+            .output
+            .recv_timeout(remaining()?)
+            .map_err(|e| match e {
+                std::sync::mpsc::RecvTimeoutError::Timeout => {
+                    (StopKind::Deadline, deadline.message())
+                }
+                std::sync::mpsc::RecvTimeoutError::Disconnected => {
+                    (StopKind::Renderer, "the content process exited".into())
+                }
+            })?;
+        // A ready message can win recv_timeout even after the clock runs out.
+        remaining()?;
+        msg.map_err(|why| (StopKind::Renderer, why))
+    }
+
+    fn send(&mut self, deadline: Deadline, msg: &ToContent) -> Result<(), SandboxError> {
+        if self.payload.stopped() {
+            return Err(self.payload_error());
         }
+        let mut writer = TimedPipe {
+            pipe: &mut self.input,
+            deadline,
+        };
+        let result = protocol::send(&mut writer, msg);
+        if let Err(why) = deadline.remaining() {
+            return Err(self.fail(StopKind::Deadline, why));
+        }
+        result.map_err(|e| self.fail(StopKind::Renderer, content_error(e)))
+    }
+
+    // The broker serializes admissions across tabs and forks. Charge attempts
+    // before fixture lookup, guard evaluation or live I/O.
+    fn admit(&mut self, call: &EnvCall) -> Result<(), SandboxError> {
+        use pageon_env::StreamCall;
+        let request = match call {
+            EnvCall::Fetch(req) => req.as_ref(),
+            EnvCall::Stream(c) => match c.as_ref() {
+                StreamCall::Open { req, .. } | StreamCall::Send { req, .. } => req,
+                StreamCall::Close { reason, .. } => return self.charge(reason.len()),
+                StreamCall::Poll { .. } => return Ok(()),
+            },
+            _ => return Ok(()),
+        };
+        if self.requests >= self.request_limit {
+            return Err(self.fail(
+                StopKind::RequestLimit,
+                format!(
+                    "session request limit reached ({}). Open a new session",
+                    self.requests
+                ),
+            ));
+        }
+        self.charge(request.body.len())?;
+        self.requests += 1;
+        Ok(())
     }
 
     /// Answers one `Env` call of the content process (see [`answer`]).
-    fn answer(&mut self, call: EnvCall) -> EnvReply {
+    fn answer(&mut self, call: EnvCall) -> Result<EnvReply, SandboxError> {
         let branch = self.branch.is_some();
-        answer(&self.env, &mut self.serving, &mut self.jar, branch, call)
+        let observe = !branch
+            && crate::receipt::History::observes(&call)
+            && !self.env.recorder().is_some_and(|r| r.replaying());
+        let (reply, prepaid) = self
+            .payload
+            .scope(|| answer(&self.env, &mut self.serving, &mut self.jar, branch, call));
+        if observe {
+            self.receipts.record(&reply);
+        }
+        // Live chunks were charged at intake, including failed transfers.
+        // Settle fixture, replay and synthetic bytes before crossing IPC.
+        let bytes = match &reply {
+            EnvReply::Fetch(Ok(response)) => response.body.len(),
+            EnvReply::Stream(Ok(pageon_env::StreamReply::Events(events))) => events
+                .iter()
+                .map(|(_, event)| {
+                    use pageon_env::StreamEvent;
+                    match event {
+                        StreamEvent::Binary(bytes) => bytes.len(),
+                        StreamEvent::Text(text) => text.len(),
+                        StreamEvent::Closed { reason, .. } => reason.len(),
+                    }
+                })
+                .sum(),
+            _ => 0,
+        };
+        self.charge(bytes.saturating_sub(prepaid))?;
+        Ok(reply)
     }
 
     /// Runs one command, serving the content process's `Env` calls until it is done.
     fn call<T: DeserializeOwned>(&mut self, op: Op) -> Result<T, SandboxError> {
-        if let Some(why) = &self.broken {
+        if let Some((why, ..)) = &self.broken {
             return Err(SandboxError::Protocol(why.clone()));
+        }
+        self.receipts.write_possible = false;
+        // A cooperative branch gets a short interval to acknowledge Stop.
+        // Never extend the command budget, even for cleanup.
+        let deadline = Deadline::new(
+            self.timeout,
+            self.branch
+                .as_ref()
+                .map(|b| b.until + Duration::from_millis(250)),
+        );
+        let mut work_end = deadline.start.checked_add(deadline.limit);
+        if let Some(b) = &self.branch {
+            work_end = Some(work_end.map_or(b.until, |end| end.min(b.until)));
         }
         let id = self.next;
         self.next += 1;
         self.serving = Serving::of(&op, &self.tabs);
-        if let Err(e) = protocol::send(&mut self.input, &ToContent::Cmd { id, op }) {
-            return Err(self.fail(content_error(e)));
-        }
+        self.send(deadline, &ToContent::Cmd { id, op })?;
         loop {
-            let msg = match self.receive() {
+            let msg = match self.receive(deadline) {
                 Ok(m) => m,
-                Err(e) => return Err(self.fail(e)),
+                Err((kind, e)) => return Err(self.fail(kind, e)),
             };
+            if self.payload.stopped() {
+                return Err(self.payload_error());
+            }
+            if let FromContent::Env(call) = &msg {
+                self.admit(call)?;
+            }
+            if let Some(b) = self.branch.as_mut()
+                && b.expired()
+            {
+                b.timed_out = true;
+            }
             // A lookahead branch may read, never write: a request that may change something
             // is held (never sent, never answered) and the branch ends. Past its deadline, the
             // branch is stopped at its next request the same way.
             if let (Some(b), FromContent::Env(call)) = (self.branch.as_mut(), &msg) {
-                #[allow(clippy::disallowed_methods)] // the branch deadline is wall time
-                let late = std::time::Instant::now() >= b.until;
+                let late = b.timed_out;
                 let write = match call {
-                    EnvCall::Fetch(req) => {
-                        !matches!(req.method.as_str(), "GET" | "HEAD" | "OPTIONS")
-                    }
+                    EnvCall::Fetch(req) => crate::policy::is_write(&req.method),
                     // A sent frame is a write.
                     EnvCall::Stream(c) => matches!(**c, pageon_env::StreamCall::Send { .. }),
                     _ => false,
                 };
-                if late || write {
+                // Only an embedding operator can enable live reads. A renderer
+                // cannot ask for credentials, files or new streams in either mode.
+                let unavailable = match call {
+                    EnvCall::Fetch(_) | EnvCall::Random => {
+                        !self.live_preview && b.fixture.is_none()
+                    }
+                    EnvCall::Secret { .. } | EnvCall::File { .. } | EnvCall::Passkey(_) => true,
+                    EnvCall::Stream(c) => matches!(**c, pageon_env::StreamCall::Open { .. }),
+                    _ => false,
+                };
+                if late || write || unavailable {
+                    b.unavailable |= unavailable && !write && !late;
                     let held = match call {
-                        EnvCall::Fetch(req) => Some(req),
+                        EnvCall::Fetch(req) => Some(req.as_ref()),
                         EnvCall::Stream(c) => match &**c {
                             pageon_env::StreamCall::Send { req, .. } => Some(req),
                             _ => None,
                         },
                         _ => None,
                     };
-                    if let (Some(req), false) = (held, late) {
+                    if let (Some(req), false, true) = (held, late, write) {
                         b.pending = Some(Pending {
                             method: req.method.clone(),
                             url: req.url.clone(),
                         });
                     }
-                    b.timed_out |= late;
-                    if let Err(e) = protocol::send(&mut self.input, &ToContent::Stop) {
-                        return Err(self.fail(content_error(e)));
+                    self.send(deadline, &ToContent::Stop)?;
+                    continue;
+                }
+                if !self.live_preview
+                    && let FromContent::Env(
+                        call @ (EnvCall::Fetch(_) | EnvCall::Random | EnvCall::Now),
+                    ) = msg
+                {
+                    let reply = match &b.fixture {
+                        Some(env) => answer(env, &mut self.serving, &mut self.jar, true, call),
+                        None => EnvReply::Num(Ok(self.jar.now)),
+                    };
+                    let msg = if b.expired() {
+                        b.timed_out = true;
+                        ToContent::Stop
+                    } else if matches!(reply, EnvReply::Fetch(Err(_)) | EnvReply::Num(Err(_))) {
+                        b.unavailable = true;
+                        ToContent::Stop
+                    } else {
+                        ToContent::Reply(reply)
+                    };
+                    if let ToContent::Reply(EnvReply::Fetch(Ok(response))) = &msg {
+                        self.charge(response.body.len())?;
                     }
+                    self.send(deadline, &msg)?;
                     continue;
                 }
             }
@@ -395,20 +937,42 @@ impl<E: Env> Sandbox<E> {
                     }
                     continue;
                 }
-                FromContent::Env(call) => self.answer(call),
+                FromContent::Env(call) => match work_end {
+                    Some(end) => pageon_env::with_deadline(end, || self.answer(call)),
+                    None => self.answer(call),
+                }?,
                 FromContent::Done { id: got, value } if got == id => {
-                    return serde_json::from_value(value)
-                        .map_err(|e| self.fail(format!("bad result: {e}")));
+                    let out = serde_json::from_value(value).map_err(|_| {
+                        self.fail(StopKind::Renderer, "invalid command result".into())
+                    })?;
+                    deadline
+                        .remaining()
+                        .map_err(|why| self.fail(StopKind::Deadline, why))?;
+                    if self.payload.stopped() {
+                        return Err(self.payload_error());
+                    }
+                    return Ok(out);
                 }
                 FromContent::Failed { id: got, message } if got == id => {
                     return Err(SandboxError::Protocol(message));
                 }
-                other => return Err(self.fail(format!("unexpected message {other:?}"))),
+                _ => return Err(self.fail(StopKind::Renderer, "unexpected content message".into())),
             };
-            if let Err(e) = protocol::send(&mut self.input, &ToContent::Reply(reply)) {
-                return Err(self.fail(content_error(e)));
+            if let Some(b) = self.branch.as_mut()
+                && b.expired()
+            {
+                b.timed_out = true;
+                self.send(deadline, &ToContent::Stop)?;
+            } else {
+                self.send(deadline, &ToContent::Reply(reply))?;
             }
         }
+    }
+
+    /// Allow read requests during lookahead under the session policy. Even a GET
+    /// can have external effects. By default previews use only local data.
+    pub fn allow_live_lookahead(&mut self, allow: bool) {
+        self.live_preview = allow;
     }
 
     /// Looks ahead on tab `id`: the content process forks, the copy runs `actions`
@@ -430,7 +994,14 @@ impl<E: Env> Sandbox<E> {
         if let Some(r) = self.env.recorder() {
             r.pause(true);
         }
+        let parent_jar = self.jar.clone();
         self.branch = Some(Branch {
+            unavailable: false,
+            fixture: if self.live_preview {
+                None
+            } else {
+                self.env.preview()
+            },
             outcomes: Vec::new(),
             pending: None,
             until: start + BRANCH_DEADLINE,
@@ -438,10 +1009,11 @@ impl<E: Env> Sandbox<E> {
         });
         let r: Result<Option<Lookahead>, SandboxError> =
             self.call(Op::Lookahead { tab: id, actions });
-        let (ran, pending, timed_out) = self
+        self.jar = parent_jar;
+        let (ran, pending, timed_out, unavailable) = self
             .branch
             .take()
-            .map(|b| (b.outcomes, b.pending, b.timed_out))
+            .map(|b| (b.outcomes, b.pending, b.timed_out, b.unavailable))
             .unwrap_or_default();
         if let Some(rec) = self.env.recorder() {
             rec.pause(false);
@@ -450,7 +1022,9 @@ impl<E: Env> Sandbox<E> {
             outcomes: ran,
             ..Lookahead::default()
         });
-        if pending.is_some() || timed_out {
+        la.unavailable = unavailable;
+        la.live_reads = self.live_preview;
+        if pending.is_some() || timed_out || unavailable {
             la.observation = None;
         }
         la.pending = pending;
@@ -677,7 +1251,13 @@ impl<E: Env> Sandbox<E> {
             action,
             person,
         });
-        r.map_err(|e| ActionError::Engine(e.to_string()))?
+        let result = r.map_err(|e| ActionError::Engine(e.to_string()))?;
+        if matches!(result, Err(ActionError::InterruptedDrag))
+            && let Some(recorder) = self.env.recorder()
+        {
+            recorder.interrupt();
+        }
+        result
     }
 
     /// A view of tab `id`.
@@ -773,15 +1353,20 @@ impl<E: Env> Sandbox<E> {
         Ok(state)
     }
 
-    /// Drops every tab and starts a fresh session in the content process.
-    pub fn clear(&mut self) -> Result<(), SandboxError> {
-        for id in std::mem::take(&mut self.jar.streams) {
+    fn close_streams(&mut self) {
+        for (id, _) in std::mem::take(&mut self.jar.streams) {
             let _ = self.env.stream(&pageon_env::StreamCall::Close {
                 id,
                 code: 1001,
                 reason: String::new(),
             });
         }
+    }
+
+    /// Drop all tabs and storage. The sandbox retains its resource usage.
+    pub fn clear(&mut self) -> Result<(), SandboxError> {
+        self.close_streams();
+        self.receipts = Default::default();
         self.jar.jar.clear();
         self.tabs.clear();
         self.call(Op::Clear)
@@ -930,6 +1515,12 @@ pub struct Lookahead {
     /// The branch ran past its deadline (10 s) and was stopped.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub timed_out: bool,
+    /// The branch needed input the broker could not supply.
+    #[serde(default)]
+    pub unavailable: bool,
+    /// The embedding operator allowed live reads.
+    #[serde(default)]
+    pub live_reads: bool,
     /// Wall time (ms).
     pub ms: u64,
 }
@@ -1174,13 +1765,19 @@ fn stream<E: Env>(
             if let (Ok(u), Some(sc)) = (url::Url::parse(&http), req.cookie_scope.clone()) {
                 jar.attach(&mut req, &u, &sc);
             }
+            let url = req.url.clone();
             let r = env.stream(&StreamCall::Open { req, kind });
             if let Ok(StreamReply::Opened { id, .. }) = &r {
-                jar.streams.push(*id);
+                jar.streams.insert(*id, url);
             }
             r
         }
         StreamCall::Send { id, mut req, text } => {
+            // The connection ID selects the real destination. Never let a renderer
+            // substitute another origin or label a frame as a read.
+            if req.method != "SEND" || jar.streams.get(&id) != Some(&req.url) {
+                return Err(pageon_env::NetError::Blocked("invalid stream send".into()));
+            }
             req.allow_private = serving.allow_private;
             req.loopback_only = !req.allow_private && serving.loopback.allows_request(&req.url);
             req.labels.retain(|l| !l.starts_with("secret:"));
@@ -1189,7 +1786,7 @@ fn stream<E: Env>(
         StreamCall::Close { .. } if branch => Ok(StreamReply::Done),
         StreamCall::Poll { .. } if branch => Ok(StreamReply::Events(Vec::new())),
         StreamCall::Close { id, code, reason } => {
-            jar.streams.retain(|s| *s != id);
+            jar.streams.remove(&id);
             env.stream(&StreamCall::Close { id, code, reason })
         }
         StreamCall::Poll { now, wait_ms } => env.stream(&StreamCall::Poll { now, wait_ms }),
@@ -1199,12 +1796,12 @@ fn stream<E: Env>(
 /// The `HttpOnly` cookies, kept by the broker only: the content process never sees them
 /// (P-04). Its clock is the last time the broker gave the content process (deterministic
 /// in replay).
-#[derive(Debug, Default)]
+#[derive(Debug, Default, Clone)]
 pub(crate) struct BrokerJar {
     jar: pageon_net::cookie::Jar,
     now: u64,
     /// The realtime connections the broker holds for the session (closed on a clear).
-    streams: Vec<u64>,
+    streams: std::collections::BTreeMap<u64, String>,
 }
 
 /// Whether a `Set-Cookie` line has the `HttpOnly` attribute.
@@ -1318,11 +1915,20 @@ fn merge_reply(
 
 /// A lookahead branch in progress.
 struct Branch {
+    fixture: Option<pageon_env::Replay>,
+    unavailable: bool,
     outcomes: Vec<crate::Outcome>,
     pending: Option<Pending>,
-    /// When it must end (wall time): past it, the branch is stopped at its next request.
+    /// Cutoff for work, before the bounded wait for stop acknowledgement.
     until: std::time::Instant,
     timed_out: bool,
+}
+
+impl Branch {
+    #[allow(clippy::disallowed_methods)] // Wall time, independent of the page clock.
+    fn expired(&self) -> bool {
+        Instant::now() >= self.until
+    }
 }
 
 /// How long a lookahead branch may run (wall time).
@@ -1346,17 +1952,30 @@ impl fmt::Display for Lookahead {
 impl Lookahead {
     pub(crate) fn display_for(&self, surface: crate::Surface) -> impl fmt::Display + '_ {
         fmt::from_fn(move |f| {
-            // Reads go out as they would for real (a held write never does): say how many.
-            let sent = self
-                .outcomes
-                .iter()
-                .flat_map(|o| &o.requests)
-                .filter(|r| !r.from_cache && !matches!(r.outcome, pageon_net::Outcome::Blocked(_)))
-                .count();
-            write!(
-                f,
-                "lookahead (the page is unchanged; writes were held, {sent} read(s) sent)"
-            )?;
+            if self.live_reads {
+                let sent = self
+                    .outcomes
+                    .iter()
+                    .flat_map(|o| &o.requests)
+                    .filter(|r| {
+                        !r.from_cache && !matches!(r.outcome, pageon_net::Outcome::Blocked(_))
+                    })
+                    .count();
+                write!(
+                    f,
+                    "lookahead (the page is unchanged; writes were held, {sent} read(s) sent)"
+                )?;
+            } else {
+                f.write_str(
+                    "lookahead (the page is unchanged; writes were held, offline prediction)",
+                )?;
+            }
+            if self.unavailable {
+                f.write_str(
+                    "
+preview unavailable: the branch needed an unavailable resource",
+                )?;
+            }
             // The observation starts with the actions' outcome lines; without one, list them.
             if self.observation.is_none() {
                 for o in &self.outcomes {
@@ -1387,6 +2006,22 @@ impl Lookahead {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn exact_deadline_is_expired() {
+        let budget = Duration::from_secs(2);
+        let deadline = Deadline::new(budget, None);
+        let tick = Duration::from_nanos(1);
+        assert_eq!(deadline.after(budget - tick), Ok(tick));
+        assert!(deadline.after(budget).is_err());
+        assert!(deadline.after(budget + tick).is_err());
+        assert!(
+            Deadline::new(budget, Some(deadline.start))
+                .remaining()
+                .is_err()
+        );
+    }
+
     use std::cell::RefCell;
 
     #[test]
@@ -1431,7 +2066,33 @@ mod tests {
         r.allow_private = true;
         r.loopback_only = true;
         r.labels = vec!["secret:pw".into(), "tool:x".into()];
-        EnvCall::Fetch(r)
+        EnvCall::Fetch(Box::new(r))
+    }
+
+    #[test]
+    fn broker_checks_frame_identity_before_policy() {
+        use pageon_env::{NetError, Request, StreamCall};
+        let env = Seen::default();
+        let mut jar = BrokerJar::default();
+        let url = "wss://shop.test/updates";
+        jar.streams.insert(1, url.into());
+        for (id, method, target) in [
+            (1, "GET", url),
+            (1, "SEND", "wss://other.test/updates"),
+            (2, "SEND", url),
+        ] {
+            let mut req = Request::get(target);
+            req.method = method.into();
+            let call = StreamCall::Send {
+                id,
+                req,
+                text: true,
+            };
+            assert!(
+                matches!(stream(&env, &Serving::default(), &mut jar, false, call),
+                Err(NetError::Blocked(reason)) if reason == "invalid stream send")
+            );
+        }
     }
 
     #[test]
@@ -1721,7 +2382,7 @@ mod tests {
                 r.headers.push(("cookie".into(), c.into()));
             }
             r.cookie_scope = scope;
-            EnvCall::Fetch(r)
+            EnvCall::Fetch(Box::new(r))
         };
         let _ = answer(&env, &mut serving, &mut jar, false, EnvCall::Now);
         let reply = answer(

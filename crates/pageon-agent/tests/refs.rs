@@ -60,44 +60,38 @@ fn stable_refs_survive_updates() {
 }
 
 #[test]
-fn relocation_rate_and_confidence() {
+fn replacements_require_fresh_refs_even_after_repeated_observations() {
     let mut total = 0;
-    let mut correct = 0;
-    for (name, conf) in [("rerender-same", 1.0), ("rerender-moved", 0.4)] {
+    for name in ["rerender-same", "rerender-moved"] {
         let caps = steps(name);
         let mut ep = episode();
         let before = refs_by_name(&ep.observe(&caps[0]));
         let after = refs_by_name(&ep.observe(&caps[1]));
+        ep.observe(&caps[1]);
         for (label, r) in &before {
             if !label.starts_with("Item") && !label.starts_with("Action") {
                 continue;
             }
             total += 1;
-            let t = ep
-                .resolve(r, &caps[1])
-                .unwrap_or_else(|e| panic!("{name} {label}: {e}"));
-            let rel = t
-                .relocated
-                .unwrap_or_else(|| panic!("{name} {label}: not reported as relocated"));
-            assert!(
-                (rel - conf).abs() < 1e-9,
-                "{name} {label}: confidence {rel}"
-            );
-            if after.get(label) == Some(r) {
-                correct += 1;
-            } else {
-                assert!(
-                    rel < 0.5,
-                    "{name} {label}: wrong relocation reported with confidence {rel}"
-                );
-            }
+            assert_ne!(after[label], *r, "{name} {label}");
+            assert!(matches!(
+                ep.resolve(r, &caps[1]),
+                Err(RefError::Stale { .. })
+            ));
+            assert!(ep.key(r).is_none());
         }
     }
-    assert!(total >= 40, "needs ≥ 40 replaced elements, have {total}");
-    assert!(
-        correct * 100 >= total * 95,
-        "relocated correctly: {correct}/{total}"
-    );
+    assert!(total >= 40, "only {total} replacement cases");
+}
+
+#[test]
+fn a_new_document_cannot_reuse_an_old_backend_id_before_observation() {
+    let mut caps = steps("stable");
+    let mut ep = episode();
+    let first = refs_by_name(&ep.observe(&caps[0]));
+    let r = first.values().next().unwrap();
+    caps[0].meta.nav_counter += 1;
+    assert_eq!(ep.resolve(r, &caps[0]), Err(RefError::Reset));
 }
 
 #[test]
@@ -170,4 +164,30 @@ fn unknown_and_malformed_refs() {
     ep.observe(&caps[0]);
     assert_eq!(ep.resolve("e999", &caps[0]), Err(RefError::Unknown));
     assert_eq!(ep.resolve("click", &caps[0]), Err(RefError::Unknown));
+}
+
+#[test]
+#[ignore = "timing; run in release"]
+#[allow(clippy::disallowed_methods)]
+fn unchanged_ref_resolution() {
+    let capture = &steps("stable")[0];
+    let mut ep = episode();
+    let refs = refs_by_name(&ep.observe(capture));
+    let r = refs
+        .values()
+        .find(|r| ep.resolve(r, capture).is_ok())
+        .unwrap();
+    let mut samples = Vec::new();
+    for _ in 0..31 {
+        let start = std::time::Instant::now();
+        for _ in 0..500 {
+            std::hint::black_box(ep.resolve(std::hint::black_box(r), capture).unwrap());
+        }
+        samples.push(start.elapsed().as_nanos() / 500);
+    }
+    samples.sort_unstable();
+    println!(
+        "{r} resolution ns median {} p95 {}",
+        samples[15], samples[29]
+    );
 }

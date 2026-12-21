@@ -76,6 +76,9 @@ pub struct Target {
     /// Position among the elements with this role and name (0 for the first).
     #[serde(default, skip_serializing_if = "is_zero_usize")]
     pub index: usize,
+    /// Another element shared the recorded role and name, even for the first match.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub ambiguous: bool,
 }
 
 #[allow(clippy::trivially_copy_pass_by_ref)] // serde's signature
@@ -225,7 +228,9 @@ pub trait Recorder {
     fn cost(&self, cost: Cost) {
         let _ = cost;
     }
-    /// Whether the recording stopped at a size limit (later steps are not in it).
+    /// Permanently invalidate an interrupted recording.
+    fn interrupt(&self);
+    /// Whether the recording stopped at a size limit or was interrupted.
     fn truncated(&self) -> bool {
         false
     }

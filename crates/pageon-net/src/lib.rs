@@ -134,6 +134,10 @@ pub enum Redirect {
 /// The page that makes a request.
 #[derive(Debug, Clone)]
 pub struct Client {
+    /// Browsing context and document instance for recording and replay.
+    pub frame_id: u32,
+    /// Monotonic within a network session, including same-URL reloads.
+    pub generation: u64,
     /// The requesting document's URL (origin, referrer, mixed content).
     pub url: Url,
     /// The top-level site (`https://example.com`), for `SameSite` and partitioned cookies.
@@ -201,6 +205,8 @@ impl Client {
     /// The top-level document at `url`.
     pub fn top(url: &Url) -> Self {
         Self {
+            frame_id: 0,
+            generation: 0,
             url: url.clone(),
             top_site: site::site(url),
             same_site_ancestors: true,
@@ -237,6 +243,8 @@ impl Client {
     /// A frame at `url` inside this document; `delegated` when its `<iframe>` allows "tools".
     pub fn frame(&self, url: &Url) -> Self {
         Self {
+            frame_id: 0,
+            generation: 0,
             url: url.clone(),
             top_site: self.top_site.clone(),
             same_site_ancestors: self.same_site_ancestors && site::site(url) == self.top_site,
@@ -501,6 +509,7 @@ impl fmt::Display for RequestEntry {
 /// A session's network state: cookies, Web Storage, the egress policy and the request log.
 #[derive(Debug, Clone, Default)]
 pub struct Net {
+    generation: u64,
     jar: cookie::Jar,
     pub(crate) cache: cache::Cache,
     local: HashMap<String, Storage>,
@@ -527,6 +536,13 @@ pub struct Net {
 }
 
 impl Net {
+    /// Bind a newly created document to a stable, session-local replay identity.
+    pub fn bind_document(&mut self, client: &mut Client, frame: u32) {
+        self.generation += 1;
+        client.generation = self.generation;
+        client.frame_id = frame;
+    }
+
     /// The `Content-Usage` preferences robots.txt states for `url`, when it was read.
     pub fn content_usage(&self, url: &Url) -> Option<String> {
         let robots = self.robots_txt.get(&url.origin().ascii_serialization())?;

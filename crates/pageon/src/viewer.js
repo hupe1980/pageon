@@ -261,11 +261,10 @@ function showAlert() {
   } else {
     c.append("The page sent it on its own.");
   }
-  $("session").title = `Later ${e.method} requests to ${host} go without asking until the session ends.`;
   $("queue").textContent = waiting.size > 1 ? `1 of ${waiting.size} waiting` : "";
   if (!wasOpen) {
     focusBefore = document.activeElement;
-    $("once").focus();
+    $("deny").focus();
   }
   island();
 }
@@ -317,7 +316,6 @@ function connect() {
 }
 
 $("once").addEventListener("click", () => decide("once"));
-$("session").addEventListener("click", () => decide("session"));
 $("deny").addEventListener("click", () => decide("deny"));
 $("pause").addEventListener("click", () => post(paused ? "/resume" : "/pause"));
 $("viewBefore").addEventListener("click", () => setView("before"));
@@ -327,9 +325,9 @@ $("viewRead").addEventListener("click", () => setView("read"));
 document.addEventListener("keydown", (e) => {
   if (e.metaKey || e.ctrlKey || e.altKey) return;
   const deciding = !$("alert").hidden;
+  if (deciding && e.repeat) { e.preventDefault(); return; }
   switch (e.key) {
     case "a": if (deciding) decide("once"); break;
-    case "g": if (deciding) decide("session"); break;
     case "d": case "Escape": if (deciding) decide("deny"); break;
     case "j": case "ArrowDown": if (!deciding) select(selected + 1, false); break;
     case "k": case "ArrowUp": if (!deciding) select(selected - 1, false); break;

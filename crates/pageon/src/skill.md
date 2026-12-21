@@ -33,13 +33,14 @@ The first open fixes the session options.
 
 ## Recovery
 
-A failed first open ends its session. A refused replacement leaves the current tab intact. To change options with an open tab, close the session and reopen it. An empty session restarts on option changes. Use `--dialog accept` only for an expected confirmation on that action. Use configured `secret://NAME` handles for password input. Never pass literal credentials or paste them.
+A failed first open ends its session. A refused replacement leaves the current tab intact. To change options with an open tab, close the session and reopen it. Close a session before changing request rules, even if its tabs are closed. Use `--dialog accept` only for an expected confirmation on that action. Use configured `secret://NAME` handles for password input. Never pass literal credentials or paste them.
 
 ## Commands
 
 | Command | Does |
 | --- | --- |
 | `open URL` | Load a page (starts the session) |
+| `usage` | Check remaining capacity and any request rule matches without taking a step |
 | `click REF`, `hover REF`, `drag REF TO` | Pointer actions |
 | `type REF TEXT [--submit]`, `paste TEXT [--ref REF]`, `press KEY` | Keyboard (Enter, Tab, Escape, ArrowDown, …) |
 | `select REF VALUE…` | Choose options of a select |
@@ -60,12 +61,13 @@ A failed first open ends its session. A refused replacement leaves the current t
 ## Options (given to `open`, kept for the session)
 
 - A local dev server: `pageon open localhost:3000 --local`
-- Stay on one site: `--origin https://shop.example` (writes elsewhere are refused).
+- Live sessions start read-only. Restrict reads with `--read-origin https://shop.example`.
+- For authorized writes, ask the operator to start with `--origin https://shop.example --approve` or configure a guard. Check `pageon tabs list --json` before acting.
 - Secrets: `PAGEON_SECRET_SHOP=… pageon open URL --secret shop@https://shop.example`, then
   `pageon type e2 secret://shop`. You never see the value.
 - Signed in: `--state state.json` to start, `--save-state state.json` to keep it at close.
 - Record for replay: `--record run.json`, then `pageon replay run.json`.
-- A person watches and approves writes: `--approve`; `pageon ui` prints the link to give them.
+- With approval enabled, `pageon ui` prints the private viewer link for the operator.
 - Sign-ins that expire: `--sign-in login.flow.json` (a compiled recording of the login); pageon
   signs in again by itself and says so at the top of the reply. Never type a password yourself.
 
@@ -74,6 +76,8 @@ A failed first open ends its session. A refused replacement leaves the current t
 Add `--expect` to an action: `pageon click e9 --expect 'request POST /orders 2xx' --expect 'see "Order confirmed"'`.
 Each comes back ✓ or ✗ with evidence; a ✗ exits 8. Prefer `request` checks for anything
 that changes data. Also: `url /done`, `see button "Pay"`, `no "Error"`, `download *.pdf`.
+
+For live sandboxed actions, inspect `receipt` in the JSON reply. If dispatch is unknown, check the destination before repeating a write. `pageon receipt ID --json` shows retained decisions without acting again.
 
 ## Building a site?
 

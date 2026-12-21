@@ -68,30 +68,6 @@ const LANDMARK: &[&str] = &[
 ];
 /// Live-region roles rendered as quoted text with their role.
 const ALERTISH: &[&str] = &["alert", "status"];
-/// Ancestors that form a relocation path.
-const PATH_ROLES: &[&str] = &[
-    "banner",
-    "navigation",
-    "main",
-    "complementary",
-    "contentinfo",
-    "search",
-    "form",
-    "region",
-    "dialog",
-    "alertdialog",
-    "listbox",
-    "menu",
-    "menubar",
-    "tablist",
-    "radiogroup",
-    "tree",
-    "grid",
-    "list",
-    "table",
-    "group",
-    "heading",
-];
 /// Generic roles that become `clickable` lines when the DOM node has a click handler.
 const GENERIC: &[&str] = &[
     "generic",
@@ -183,18 +159,30 @@ pub fn collect(page: &Page) -> Vec<(NodeKey, Signature)> {
 
 /// Builds the unfitted lines of the page, handing out refs from `table`.
 pub fn build(page: &Page, table: &mut RefTable) -> Vec<Line> {
-    let mut names = HashSet::new();
-    {
-        let mut w = Walker::new(page, None);
-        w.run();
-        for (_, s) in &w.collected {
-            if !s.name.is_empty() {
-                names.insert(s.name.clone());
-            }
-        }
-    }
+    build_collected(page, table, &collect(page))
+}
+
+pub(crate) fn reconciled(page: &Page, table: &mut RefTable, step: u32) -> Vec<Line> {
+    let collected = collect(page);
+    table.reconcile(&collected, page.nav, step);
+    build_collected(page, table, &collected)
+}
+
+fn control_names(collected: &[(NodeKey, Signature)]) -> HashSet<&str> {
+    collected
+        .iter()
+        .map(|(_, sig)| sig.name.as_str())
+        .filter(|name| !name.is_empty())
+        .collect()
+}
+
+pub(crate) fn build_collected(
+    page: &Page,
+    table: &mut RefTable,
+    collected: &[(NodeKey, Signature)],
+) -> Vec<Line> {
     let mut w = Walker::new(page, Some(table));
-    w.control_names = names;
+    w.control_names = control_names(collected);
     w.run();
     let mut lines = std::mem::take(&mut w.modal);
     lines.extend(w.lines);
@@ -216,11 +204,7 @@ pub(crate) fn section(
     use crate::SectionError;
     let mut w = Walker::new(page, Some(table));
     w.document_order = true;
-    w.control_names = collected
-        .iter()
-        .filter(|(_, s)| !s.name.is_empty())
-        .map(|(_, s)| s.name.clone())
-        .collect();
+    w.control_names = control_names(collected);
     w.run();
     let mut active = None;
     let mut found = false;
@@ -317,6 +301,19 @@ pub fn header(capture: &Capture, version: u64, budget: Budget, fallback: bool) -
 
 /// Fits lines into the budget (the header counts against it) and appends the omission line.
 pub fn fit_lines(lines: &[Line], header: &str, budget: Budget) -> Vec<Line> {
+    // Each o200k token consumes at least one byte. Include the newline and
+    // indentation charged by render_lines, stopping at the first uncertain line.
+    let mut bytes = header.len();
+    if bytes <= budget.max_tokens
+        && lines.iter().all(|line| {
+            bytes = bytes
+                .saturating_add(1 + 2 * line.depth as usize)
+                .saturating_add(line.text.len());
+            bytes <= budget.max_tokens
+        })
+    {
+        return lines.to_vec();
+    }
     let header_cost = budget.count(header) + 1;
     let reserve = 40; // omission line
     let available = budget.max_tokens.saturating_sub(header_cost + reserve);
@@ -490,8 +487,8 @@ struct Walker<'a, 'b> {
     modal: Vec<Line>,
     document_order: bool,
     collected: Vec<(NodeKey, Signature)>,
-    control_names: HashSet<String>,
-    path: Vec<(String, String)>,
+    control_names: HashSet<&'a str>,
+    in_main: bool,
     /// The accessibility node being walked (frame, index).
     current: Option<(usize, usize)>,
     landmark: Option<(usize, usize)>,
@@ -530,7 +527,12 @@ fn prop_true(n: &AxNode, name: &str) -> bool {
 
 impl<'a, 'b> Walker<'a, 'b> {
     fn new(page: &'a Page, table: Option<&'b mut RefTable>) -> Self {
-        let hits = page.frames.iter().map(HitIndex::build).collect();
+        // Coverage changes the displayed line, never the control signature.
+        let hits = if table.is_some() {
+            page.frames.iter().map(HitIndex::build).collect()
+        } else {
+            Vec::new()
+        };
         Self {
             page,
             table,
@@ -540,7 +542,7 @@ impl<'a, 'b> Walker<'a, 'b> {
             document_order: false,
             collected: Vec::new(),
             control_names: HashSet::new(),
-            path: Vec::new(),
+            in_main: false,
             current: None,
             landmark: None,
             chrome: false,
@@ -735,11 +737,11 @@ impl<'a, 'b> Walker<'a, 'b> {
                     );
                     return;
                 }
-                let outer = (self.landmark, self.chrome);
+                let outer = (self.landmark, self.chrome, self.in_main);
                 if let Some(k) = key.as_ref() {
                     self.landmark = self.current;
                     self.chrome = matches!(r, "navigation" | "complementary" | "contentinfo")
-                        && !self.path.iter().any(|(role, _)| role == "main");
+                        && !self.in_main;
                     let text = if name.is_empty() {
                         format!("## {r}")
                     } else {
@@ -756,14 +758,13 @@ impl<'a, 'b> Walker<'a, 'b> {
                     l.landmark = None;
                     self.push(ctx, l, in_view);
                 }
-                self.path.push((r.to_string(), name.clone()));
+                self.in_main |= r == "main";
                 self.drop_target(f, node, &name, &children, key.as_ref(), dom, ctx, in_view);
                 walk_children(
                     self,
                     &sub(ctx.depth, ctx.suppress_text, false, ctx.in_modal),
                 );
-                self.path.pop();
-                (self.landmark, self.chrome) = outer;
+                (self.landmark, self.chrome, self.in_main) = outer;
             }
             "heading" => {
                 if let Some(k) = key.as_ref() {
@@ -779,9 +780,7 @@ impl<'a, 'b> Walker<'a, 'b> {
                     );
                     self.push(ctx, l, in_view);
                 }
-                self.path.push(("heading".into(), name.clone()));
                 walk_children(self, &sub(ctx.depth, true, false, ctx.in_modal));
-                self.path.pop();
             }
             r if ALERTISH.contains(&r) => {
                 let name = if name.is_empty() {
@@ -836,7 +835,6 @@ impl<'a, 'b> Walker<'a, 'b> {
                     in_view,
                     modal,
                 );
-                self.path.push((r.to_string(), name.clone()));
                 if !shown {
                     self.drop_target(f, node, &name, &children, key.as_ref(), dom, ctx, in_view);
                 }
@@ -845,13 +843,12 @@ impl<'a, 'b> Walker<'a, 'b> {
                     self,
                     &sub(depth, ctx.suppress_text, false, ctx.in_modal || modal),
                 );
-                self.path.pop();
             }
             "StaticText" => {
                 if ctx.suppress_text || name.is_empty() {
                     return;
                 }
-                if ctx.in_label && self.control_names.contains(&name) {
+                if ctx.in_label && self.control_names.contains(name.as_str()) {
                     return;
                 }
                 let Some(k) = key.as_ref() else { return };
@@ -906,18 +903,11 @@ impl<'a, 'b> Walker<'a, 'b> {
                     }
                 }
                 let label = r == "LabelText" || ctx.in_label;
-                let on_path = PATH_ROLES.contains(&r);
-                if on_path {
-                    self.path.push((r.to_string(), name.clone()));
-                }
                 self.drop_target(f, node, &name, &children, key.as_ref(), dom, ctx, in_view);
                 walk_children(
                     self,
                     &sub(ctx.depth, ctx.suppress_text, label, ctx.in_modal),
                 );
-                if on_path {
-                    self.path.pop();
-                }
             }
         }
     }
@@ -1006,14 +996,15 @@ impl<'a, 'b> Walker<'a, 'b> {
                 }
                 Visibility::NotRendered => return false,
             }
-            if let Some(top) = covered_by(page, frame, &self.hits[f], d) {
+            if let Some(hits) = self.hits.get(f)
+                && let Some(top) = covered_by(page, frame, hits, d)
+            {
                 covered = Some(self.covering_ref(f, top));
             }
         }
         let sig = Signature {
             role: role.to_string(),
             name: name.to_string(),
-            path: self.path.clone(),
         };
         let r = self.reference(key, &sig);
         if self.table.is_none() {
@@ -1107,7 +1098,6 @@ impl<'a, 'b> Walker<'a, 'b> {
                     let sig = Signature {
                         role: role.clone(),
                         name: name_of(n),
-                        path: Vec::new(),
                     };
                     let key = page.key(f, b);
                     return self.table.as_deref_mut().map(|t| {
@@ -1143,7 +1133,6 @@ impl<'a, 'b> Walker<'a, 'b> {
         let sig = Signature {
             role: "Iframe".into(),
             name: name_of(node),
-            path: self.path.clone(),
         };
         let r = self.reference(key, &sig);
         if self.table.is_some() {

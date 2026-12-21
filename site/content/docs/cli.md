@@ -28,7 +28,7 @@ For coding agents and scripts that work from a shell. `open` starts a session in
 on first use; each later command acts on it and prints what happened and what changed.
 
 ```sh
-pageon open https://shop.example --origin https://shop.example
+pageon open https://shop.example --origin https://shop.example --approve
 pageon type e1 ada
 pageon click e2          # ok click e2 · navigated to … then the diff of the view
 pageon find "product 7"  # complete matches first, exact numbers
@@ -45,6 +45,7 @@ pageon close
 | `observe [--full]` · `view [ax\|markdown\|text\|requests\|errors\|console]` · `find WORDS [--under HEADING]` | Read the page or [search one section](@/docs/views.md#finding-elements) |
 | `screenshot FILE [--marks] [--ref REF]` | Pixels to a file; notes on stdout |
 | `tabs`, `reset [STEP]`, `lookahead ACTION…`, `call NAME JSON`, `takeover REASON` | Tabs, [reset and lookahead](@/docs/lookahead.md), [page tools](@/docs/webmcp.md), a person's help |
+| `usage [--json]` | Session totals, ceilings and [request rule matches](@/docs/security.md#request-rules) |
 | `sessions` · `close [--all]` | List sessions with their tabs; end one or all |
 | `ui` | Print the session's [viewer](@/docs/viewer.md) URL (`open --ui` or `--approve`) |
 | `skill [--install [DIR]]` | Print the agent skill, or write `DIR/pageon/SKILL.md` (default `.claude/skills`) |
@@ -54,7 +55,12 @@ cookies and storage. Each command is the [MCP tool](@/docs/mcp.md) of the same n
 reply. `--save-state` and `--record` are written when the session closes, by `close` or after
 `--idle`.
 
-A bare domain such as `example.com` uses HTTPS. A loopback host such as `localhost:3000` uses HTTP and still requires explicit private network access. A relative file path is resolved from the invoking directory. A failed first load ends its session. Failed replacement loads leave the earlier tab available. With an open tab, conflicting startup options return exit 2 and preserve the tab. Close the session and retry the command to apply them. If all tabs are closed, pageon restarts the empty session automatically.
+A bare domain such as `example.com` uses HTTPS. A loopback host such as `localhost:3000` uses HTTP and still requires explicit private network access. A relative file path is resolved from the invoking directory. A failed first load ends its session. Failed replacement loads leave the earlier tab available. With an open tab, conflicting startup options return exit 2 and preserve the tab. Close the session and retry the command to apply them. If all tabs are closed, pageon can restart an empty session automatically. Close it explicitly before changing request rules.
+
+Use `pageon open URL --request-rules rules.json` to count matches, then inspect
+`pageon usage --json`. To [block matching requests](@/docs/security.md#request-rules),
+start a fresh session with `--rules-mode block`. Reusing the name without flags
+keeps the original pack. Repeating the startup options checks the file for changes.
 
 Use `-s NAME` before or after a session verb, for example `pageon -s app view` or `pageon view -s app`. One-shot commands reject the switch. `--json` and `--expect` apply only to the current call. Reordering equivalent startup flags keeps the same session.
 
@@ -88,7 +94,14 @@ pageon -s demo observe --full --json
 pageon -s demo close --json
 ```
 
-After argument parsing, stdout contains one JSON object followed by a newline. Diagnostics stay on stderr. A successful response includes `ok: true` and `text`. Session replies can also include `outcome`, `step`, `tab` and `expectations`. A failure includes `ok: false` and an error object, for example
+Set `--max-requests` and `--max-payload-bytes` on the first `open` to lower the
+[session limits](@/docs/security.md#sandbox-limits). Use `--max-bytes` to cap a single response.
+Run `pageon usage` for one line or `pageon -s shop usage --json` for the named session’s
+`usage` object. A missing session returns `no_session`. The command never starts a browser.
+On a terminal failure, `--json` returns `error.kind` equal to `sandbox_stopped` and a
+top-level `sandbox_stop`. Check `sandbox_stop.dispatch` and any receipt before retrying.
+
+After argument parsing, stdout contains one JSON object followed by a newline. Diagnostics stay on stderr. A successful response includes `ok: true` and `text`. Session replies can also include `outcome`, `step`, `tab`, `expectations` and a [write receipt](@/docs/actions.md#write-receipts). Use `pageon receipt ID --json` in the same session to inspect individual write decisions. A failure includes `ok: false` and an error object, for example
 
 ```json
 {"ok":false,"error":{"kind":"no_session","message":"No session \"demo\"","guidance":"Start one with pageon -s demo open URL"}}
@@ -144,6 +157,7 @@ Screenshot options: `--screenshot FILE` (`.png`, `.jpg`), `--full-page`, `--mark
 | `fetch` | `--dump`, `--links`, `--act`, `--expect`, `--viewport WxH`, `--prefer-markdown`, `--approve`, screenshot options |
 | `replay` | `--to N`, `--live`, `--approve`, `--trace FILE`, `--report` (what each step cost) |
 | `mcp` | `--http [PORT]`, `--allow-origin`, `--otlp URL`, `--detail full\|compact`, `--allow-javascript-exec`, `--ui`, `--approve`, `--sign-in FILE` |
+| `workflow run` | `--param NAME=VALUE`, `--approve` |
 | `cdp` | `--port`, `--allow-origin`, `--discovery` |
 
 ## bench
@@ -176,9 +190,10 @@ Use `--against` on the same machine with the same options. A changed recording, 
 | `--budget TOKENS` | [Token budget](@/docs/views.md#budgets) for `ax` and `markdown` views. Default 4,000 o200k tokens |
 | `--no-js` | Do not run the page's scripts |
 | `--no-sandbox` | Run the page in-process (it then runs with your rights) |
-| `--origin ORIGIN` | An origin the task may read and write; requests elsewhere are refused. Repeatable; `https://*.example.com` for subdomains. The scheme is required |
+| `--deny-network` | Deny network requests from the page. File access is controlled separately |
+| `--origin ORIGIN` | Grant a destination for reads and eligible writes. Live writes also need an approver or guard. Repeat for more origins |
 | `--read-origin ORIGIN` | An origin the task may only read |
-| `--approve` | Ask on the terminal before every write (`fetch`, `replay --live`) |
+| `--approve` | Ask on the terminal before every write (`fetch`, `replay --live`, `workflow run`) |
 | `--guard COMMAND` | Ask a program about requests ([guard](@/docs/security.md#guard)) |
 | `--secret NAME@ORIGIN` | A [secret](@/docs/secrets.md) from `PAGEON_SECRET_<NAME>`, bound to an origin; `NAME:totp@ORIGIN` for TOTP |
 | `--file NAME@ORIGIN=PATH` | A file the agent may upload by name, only to that origin |

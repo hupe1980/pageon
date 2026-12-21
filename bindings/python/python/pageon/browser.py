@@ -26,7 +26,7 @@ from collections import deque
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, Literal
+from typing import Any, Literal, Self
 
 from ._native import PageonError
 
@@ -57,24 +57,34 @@ class ExpectationError(PageonError):
     """An action ran, but what it was expected to do did not happen. ``str(err)`` lists each
     expectation with its evidence; ``checks`` holds them (``expect``, ``ok``, ``evidence``)."""
 
-    def __init__(self, text: str, checks: list[dict[str, Any]]) -> None:
+    def __init__(self, text: str, checks: list[dict[str, Any]], receipt: dict[str, Any] | None = None) -> None:
         super().__init__(text)
         self.checks = checks
+        self.receipt = receipt
 
 
 class ActionError(PageonError):
-    """An action the page refused. ``str(err)`` is the text to show the agent.
+    """A failed browser action. ``str(err)`` is the text to show the agent.
 
-    ``kind`` is one of ``unknown_ref``, ``stale_ref``, ``not_actionable``, ``no_such_option``,
-    ``navigation``, ``no_page``, ``unsupported``, ``secret`` or ``engine``; ``guidance`` says
-    what to do next.
+    Use ``kind`` to distinguish errors such as ``stale_ref`` and ``ambiguous_ref``.
+    A terminal failure sets ``sandbox_stop`` with the cause, usage and dispatch uncertainty.
+    Follow ``guidance`` before continuing. Never retry an ``interrupted_drag`` automatically.
     """
 
-    def __init__(self, kind: str, message: str, guidance: str = "") -> None:
+    def __init__(
+        self,
+        kind: str,
+        message: str,
+        guidance: str = "",
+        receipt: dict[str, Any] | None = None,
+        sandbox_stop: dict[str, Any] | None = None,
+    ) -> None:
         super().__init__(f"{message}\n{guidance}" if guidance else message)
         self.kind = kind
         self.message = message
         self.guidance = guidance
+        self.sandbox_stop = sandbox_stop
+        self.receipt = receipt
 
 
 @dataclass(frozen=True)
@@ -93,14 +103,18 @@ class Outcome:
     The site requested a longer delay than ``retry_after``. For a challenge ask the
     operator before using ``tab.takeover("Review challenge")``."""
 
+    receipt: dict[str, Any] | None = None
+    """Broker write evidence for a live sandboxed action, when available."""
+
     def __str__(self) -> str:
         return self.line
 
 
 @dataclass(frozen=True)
 class Lookahead:
-    """What actions would do, seen on a fork of the page: the page is unchanged, writes were
-    held, and reads were sent (``str(lookahead)`` counts them).
+    """A prediction from an isolated copy of the page. Writes are held.
+    Check ``unavailable`` when a needed resource was missing and ``timed_out``
+    when the branch exceeded its deadline.
 
     ``observation`` is what you would see after them (a diff against your last observation);
     ``pending`` is the request a branch was stopped at, never sent (``{"method", "url"}``);
@@ -113,6 +127,9 @@ class Lookahead:
     pending: dict[str, str] | None = None
     error: dict[str, Any] | None = None
     ms: int = 0
+    unavailable: bool = False
+    timed_out: bool = False
+    live_reads: bool = False
 
     def __str__(self) -> str:
         return self.text
@@ -175,8 +192,8 @@ class Browser:
         dialogs: str = "dismiss",
         private_network: bool | Literal["loopback"] = False,
         allow_files: bool = False,
-        origins: Iterable[str] = (),
-        read_origins: Iterable[str] = (),
+        origins: Iterable[str] | None = None,
+        read_origins: Iterable[str] | None = None,
         secrets: Iterable[str] = (),
         files: Mapping[str, tuple[str | os.PathLike[str], Iterable[str]]] | None = None,
         state: str | os.PathLike[str] | None = None,
@@ -184,6 +201,10 @@ class Browser:
         replay: str | os.PathLike[str] | None = None,
         record: str | os.PathLike[str] | None = None,
         budget: int = 4000,
+        request_rules: str | os.PathLike[str] | None = None,
+        rules_mode: Literal["report", "block"] | None = None,
+        max_requests: int | None = None,
+        max_payload_bytes: int | None = None,
         profile: str = "agent",
         platform: str | None = None,
         signature_tag: str | None = None,
@@ -208,6 +229,17 @@ class Browser:
             "--robots",
             robots,
         ]
+        if rules_mode is not None:
+            if request_rules is None or rules_mode not in ("report", "block"):
+                raise ValueError("rules_mode requires request_rules and must be report or block")
+            args += ["--rules-mode", rules_mode]
+        if request_rules is not None and (not sandbox or record is not None or replay is not None):
+            raise ValueError("request_rules requires a live sandboxed session without recording or replay")
+        for name, limit in (("max_requests", max_requests), ("max_payload_bytes", max_payload_bytes)):
+            if limit is not None:
+                if not sandbox:
+                    raise ValueError(f"{name} requires a sandboxed renderer")
+                args += ["--" + name.replace("_", "-"), str(limit)]
         if dialogs != "dismiss":
             args += ["--dialogs", dialogs]
         if not sandbox:
@@ -240,18 +272,21 @@ class Browser:
         if allow_files:
             args.append("--allow-files")
         args += _file_flags(files)
-        for flag, values in (
-            ("--origin", origins),
-            ("--read-origin", read_origins),
-            ("--secret", secrets),
-        ):
-            for v in values:
-                args += [flag, v]
+        before = len(args)
+        for flag, values in (("--origin", origins), ("--read-origin", read_origins)):
+            if values is not None:
+                for value in values:
+                    args.append(f"{flag}={value}")
+        if len(args) == before and (origins is not None or read_origins is not None):
+            args.append("--deny-network")
+        for secret in secrets:
+            args += ["--secret", secret]
         files = (
             ("--state", state),
             ("--save-state", save_state),
             ("--replay", replay),
             ("--record", record),
+            ("--request-rules", request_rules),
             ("--identity", identity),
             ("--passkeys", passkeys),
         )
@@ -318,6 +353,21 @@ class Browser:
         return tab
 
     @property
+    def usage(self) -> dict[str, Any]:
+        """Read session counters without a page action. Check state before using totals."""
+        return self._call("browser_tabs", {"action": "usage"})["structuredContent"]["usage"]
+
+    @property
+    def permissions(self) -> dict[str, Any]:
+        """Get origin grant counts and approval settings without exposing destinations."""
+        result = self._call("browser_tabs", {"action": "list"})
+        return result["structuredContent"]["permissions"]
+
+    def receipt(self, receipt_id: str) -> dict[str, Any]:
+        """Inspect retained write decisions without resending the action."""
+        return self._call("browser_receipt", {"id": receipt_id})["structuredContent"]["receipt"]
+
+    @property
     def tabs(self) -> list[Tab]:
         """The open tabs, in opening order."""
         return list(self._tabs.values())
@@ -335,7 +385,7 @@ class Browser:
         proc.stdout.close()
         self._stderr_done.join(timeout=5)
 
-    def __enter__(self) -> Browser:
+    def __enter__(self) -> Self:
         return self
 
     def __exit__(self, *_: object) -> None:
@@ -455,12 +505,14 @@ class Browser:
             sc = result.get("structuredContent", {})
             checks = sc.get("expectations") or []
             if any(not c.get("ok") for c in checks):
-                raise ExpectationError(_text(result), checks)
+                raise ExpectationError(_text(result), checks, sc.get("receipt"))
             e = sc.get("error", {})
             raise ActionError(
                 e.get("kind", "engine"),
                 e.get("message", _text(result)),
                 e.get("guidance", ""),
+                sc.get("receipt"),
+                sc.get("sandbox_stop"),
             )
         return result
 
@@ -795,6 +847,9 @@ class Tab:
             d.get("pending"),
             d.get("error"),
             d.get("ms", 0),
+            d.get("unavailable", False),
+            d.get("timed_out", False),
+            d.get("live_reads", False),
         )
 
     def view(self, kind: str = "markdown", *, links: bool = False) -> str:
@@ -894,6 +949,7 @@ def _outcome(result: dict[str, Any]) -> Outcome:
         data,
         structured.get("step"),
         structured.get("refusal") or data.get("refusal"),
+        structured.get("receipt"),
     )
 
 

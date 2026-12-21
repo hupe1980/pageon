@@ -248,3 +248,441 @@ fn loopback_streams_use_only_direct_local_destinations() {
         Ok(StreamReply::Opened { .. })
     ));
 }
+
+#[test]
+fn closing_an_idle_event_stream_releases_the_socket_without_polling() {
+    idle_event_stream(false);
+}
+
+#[test]
+fn cancelling_a_session_releases_an_idle_event_stream_without_polling() {
+    idle_event_stream(true);
+}
+
+fn idle_event_stream(cancel: bool) {
+    use std::time::Duration;
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let url = format!("http://{}/idle", listener.local_addr().unwrap());
+    let server = std::thread::spawn(move || {
+        let (mut socket, _) = listener.accept().unwrap();
+        socket
+            .set_read_timeout(Some(Duration::from_secs(2)))
+            .unwrap();
+        let mut reader = std::io::BufReader::new(&socket);
+        let mut line = String::new();
+        loop {
+            line.clear();
+            assert!(std::io::BufRead::read_line(&mut reader, &mut line).unwrap() > 0);
+            if line == "\r\n" {
+                break;
+            }
+        }
+        socket
+            .write_all(
+                b"HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nConnection: close\r\n\r\n",
+            )
+            .unwrap();
+        socket.read(&mut [0])
+    });
+    let live = Live::default();
+    let budget = pageon_env::PayloadBudget::new(1);
+    let (id, _) = budget.scope(|| open(&live, &url, true, StreamKind::EventSource).unwrap());
+    if cancel {
+        budget.cancel();
+        assert!(!budget.reserve(1));
+        assert!(!budget.exceeded());
+    } else {
+        live.stream(&StreamCall::Close {
+            id,
+            code: 1000,
+            reason: String::new(),
+        })
+        .unwrap();
+    }
+    let result = server.join().unwrap();
+    assert!(matches!(result, Ok(0)), "{result:?}");
+    drop(live);
+}
+
+#[test]
+fn command_expiry_clips_both_handshake_waits() {
+    use std::time::{Duration, Instant};
+    for (scheme, kind) in [
+        ("http", StreamKind::EventSource),
+        ("ws", StreamKind::WebSocket { protocols: vec![] }),
+    ] {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let url = format!("{scheme}://{}/stall", listener.local_addr().unwrap());
+        let server = std::thread::spawn(move || {
+            let (mut socket, _) = listener.accept().unwrap();
+            socket
+                .set_read_timeout(Some(Duration::from_secs(2)))
+                .unwrap();
+            let mut data = Vec::new();
+            let result = socket.read_to_end(&mut data);
+            assert!(!data.is_empty());
+            result
+        });
+        let live = Live::default();
+        let start = Instant::now();
+        let result = pageon_env::with_deadline(start + Duration::from_millis(300), || {
+            open(&live, &url, true, kind)
+        });
+        let elapsed = start.elapsed();
+        assert!(
+            matches!(result, Err(NetError::Timeout(d)) if d <= Duration::from_millis(300)),
+            "{scheme}: {result:?}"
+        );
+        assert!(elapsed < Duration::from_secs(1), "{scheme} {elapsed:?}");
+        assert!(server.join().unwrap().is_ok());
+    }
+}
+
+#[test]
+fn handshake_progress_cannot_renew_the_deadline() {
+    use std::time::{Duration, Instant};
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let url = format!("ws://{}/slow", listener.local_addr().unwrap());
+    let server = std::thread::spawn(move || {
+        let (mut socket, _) = listener.accept().unwrap();
+        socket
+            .set_read_timeout(Some(Duration::from_secs(2)))
+            .unwrap();
+        assert!(socket.read(&mut [0; 4096]).unwrap() > 0);
+        for byte in b"HTTP/1.1 101 Switching Protocols\r\n" {
+            if socket.write_all(&[*byte]).is_err() {
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(50));
+        }
+    });
+    let live = Live::default();
+    let start = Instant::now();
+    let result = pageon_env::with_deadline(start + Duration::from_millis(300), || {
+        open(
+            &live,
+            &url,
+            true,
+            StreamKind::WebSocket { protocols: vec![] },
+        )
+    });
+    let elapsed = start.elapsed();
+    server.join().unwrap();
+    assert!(result.is_err());
+    assert!(elapsed < Duration::from_secs(1), "{elapsed:?}");
+}
+
+#[test]
+fn queued_data_spends_the_budget_even_before_poll() {
+    for websocket in [true, false] {
+        let live = Live::default();
+        let budget = pageon_env::PayloadBudget::new(5);
+        let (url, kind) = if websocket {
+            (echo_server(), StreamKind::WebSocket { protocols: vec![] })
+        } else {
+            let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+            let url = format!("http://{}/events", listener.local_addr().unwrap());
+            std::thread::spawn(move || {
+                let (mut socket, _) = listener.accept().unwrap();
+                let mut buf = [0; 1024];
+                let _ = socket.read(&mut buf).unwrap();
+                socket.write_all(b"HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nContent-Length: 5\r\n\r\nhello").unwrap();
+            });
+            (url, StreamKind::EventSource)
+        };
+        let (id, _) = budget.scope(|| open(&live, &url, true, kind).unwrap());
+        let start = std::time::Instant::now();
+        while budget.used() < 5 {
+            assert!(start.elapsed().as_secs() < 3, "no reservation before poll");
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
+        let mut paid = 0;
+        while paid < 5 {
+            let (events, credit) = budget.scope(|| poll(&live, 0, 1000));
+            assert!(!events.is_empty());
+            assert!(events.iter().all(|(i, _)| *i == id));
+            paid += credit;
+        }
+        assert_eq!(paid, 5);
+        assert_eq!(budget.used(), 5);
+        assert!(!budget.reserve(1));
+        assert_eq!(budget.used(), 5);
+    }
+}
+
+#[test]
+fn full_event_queue_pauses_reads_and_keeps_websocket_writes_live() {
+    use std::time::{Duration, Instant};
+    for websocket in [true, false] {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let addr = listener.local_addr().unwrap();
+        let (url, kind) = if websocket {
+            (
+                format!("ws://{addr}/"),
+                StreamKind::WebSocket { protocols: vec![] },
+            )
+        } else {
+            (format!("http://{addr}/"), StreamKind::EventSource)
+        };
+        let server = std::thread::spawn(move || {
+            let (mut socket, _) = listener.accept().unwrap();
+            socket
+                .set_read_timeout(Some(Duration::from_secs(3)))
+                .unwrap();
+            if websocket {
+                let mut ws = tungstenite::accept(socket).unwrap();
+                for n in 0..9 {
+                    ws.send(tungstenite::Message::binary(vec![n])).unwrap();
+                }
+                assert_eq!(ws.read().unwrap(), tungstenite::Message::text("ack"));
+            } else {
+                let mut reader = std::io::BufReader::new(&socket);
+                use std::io::BufRead;
+                loop {
+                    let mut line = String::new();
+                    assert_ne!(reader.read_line(&mut line).unwrap(), 0);
+                    if line == "\r\n" {
+                        break;
+                    }
+                }
+                socket.write_all(b"HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nTransfer-Encoding: chunked\r\n\r\n").unwrap();
+                for n in 0..9 {
+                    socket.write_all(&[b'1', 13, 10, n, 13, 10]).unwrap();
+                }
+                socket.write_all(b"0\r\n\r\n").unwrap();
+            }
+        });
+        let live = Live::default();
+        let budget = pageon_env::PayloadBudget::new(9);
+        let (id, _) = budget.scope(|| open(&live, &url, true, kind).unwrap());
+        let start = Instant::now();
+        while budget.used() < 8 {
+            assert!(start.elapsed() < Duration::from_secs(2));
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        if websocket {
+            send(&live, id, &url, "ack");
+        }
+        server.join().unwrap();
+        std::thread::sleep(Duration::from_millis(60));
+        assert_eq!(budget.used(), 8, "{url}");
+        let mut data = vec![];
+        while data.len() < 9 {
+            let events = poll(&live, 0, 1000);
+            assert!(!events.is_empty());
+            for (_, event) in events {
+                if let StreamEvent::Binary(b) = event {
+                    data.extend(b);
+                }
+            }
+        }
+        assert_eq!(data, (0..9).collect::<Vec<_>>());
+        assert_eq!(budget.used(), 9);
+    }
+}
+
+#[test]
+fn shutdown_wakes_a_full_websocket_without_polling() {
+    use std::time::{Duration, Instant};
+    for explicit in [true, false] {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let url = format!("ws://{}/", listener.local_addr().unwrap());
+        let server = std::thread::spawn(move || {
+            let (socket, _) = listener.accept().unwrap();
+            socket
+                .set_read_timeout(Some(Duration::from_secs(2)))
+                .unwrap();
+            let mut ws = tungstenite::accept(socket).unwrap();
+            for _ in 0..8 {
+                ws.send(tungstenite::Message::text("x")).unwrap();
+            }
+            match ws.read() {
+                Ok(tungstenite::Message::Close(_))
+                | Err(tungstenite::Error::Protocol(
+                    tungstenite::error::ProtocolError::ResetWithoutClosingHandshake,
+                )) => {}
+                other => panic!("worker retained the socket: {other:?}"),
+            }
+        });
+        let live = Live::default();
+        let budget = pageon_env::PayloadBudget::new(8);
+        let (id, _) = budget.scope(|| {
+            open(
+                &live,
+                &url,
+                true,
+                StreamKind::WebSocket { protocols: vec![] },
+            )
+            .unwrap()
+        });
+        let start = Instant::now();
+        while budget.used() < 8 {
+            assert!(start.elapsed() < Duration::from_secs(2));
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        if explicit {
+            live.stream(&StreamCall::Close {
+                id,
+                code: 1000,
+                reason: String::new(),
+            })
+            .unwrap();
+        }
+        drop(live);
+        server.join().unwrap();
+    }
+}
+
+#[test]
+fn websocket_socket_usage_includes_control_traffic_before_poll() {
+    use std::time::Duration;
+    use tungstenite::Message;
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let url = format!("ws://{}/", listener.local_addr().unwrap());
+    let (release, start) = std::sync::mpsc::channel();
+    let server = std::thread::spawn(move || {
+        let (socket, _) = listener.accept().unwrap();
+        socket
+            .set_read_timeout(Some(Duration::from_secs(2)))
+            .unwrap();
+        let mut ws = tungstenite::accept(socket).unwrap();
+        start.recv_timeout(Duration::from_secs(2)).unwrap();
+        ws.send(Message::Ping(vec![42].into())).unwrap();
+        assert_eq!(ws.read().unwrap(), Message::Pong(vec![42].into()));
+    });
+    let live = Live::default();
+    let budget = pageon_env::PayloadBudget::new(0);
+    budget.scope(|| {
+        open(
+            &live,
+            &url,
+            true,
+            StreamKind::WebSocket { protocols: vec![] },
+        )
+        .unwrap()
+    });
+    let upgrade = budget.websocket_tcp_bytes();
+    assert!(upgrade > 0);
+    release.send(()).unwrap();
+    server.join().unwrap();
+    // The peer can receive the pong just before our write returns.
+    let start = std::time::Instant::now();
+    while budget.websocket_tcp_bytes() < upgrade + 10 {
+        assert!(start.elapsed() < Duration::from_secs(2));
+        std::thread::sleep(Duration::from_millis(1));
+    }
+    // One-byte ping (3) and masked pong (7), neither delivered to the page.
+    assert_eq!(budget.websocket_tcp_bytes(), upgrade + 10);
+    assert_eq!(budget.used(), 0);
+    assert!(!budget.exceeded());
+}
+
+#[test]
+fn cancelling_a_withheld_websocket_upgrade_disconnects_the_peer() {
+    use std::time::{Duration, Instant};
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let url = format!("ws://{}/", listener.local_addr().unwrap());
+    let budget = pageon_env::PayloadBudget::new(8);
+    let stop = budget.clone();
+    let peer = std::thread::spawn(move || {
+        let (mut socket, _) = listener.accept().unwrap();
+        socket
+            .set_read_timeout(Some(Duration::from_secs(2)))
+            .unwrap();
+        let mut data = [0; 1024];
+        assert!(socket.read(&mut data).unwrap() > 0);
+        stop.cancel();
+        socket.read_to_end(&mut Vec::new())
+    });
+    let live = Live::default();
+    let start = Instant::now();
+    let (result, _) = budget.scope(|| {
+        open(
+            &live,
+            &url,
+            true,
+            StreamKind::WebSocket { protocols: vec![] },
+        )
+    });
+    assert!(result.is_err());
+    let disconnected = peer.join().unwrap();
+    assert!(
+        disconnected.is_ok()
+            || disconnected.unwrap_err().kind() == std::io::ErrorKind::ConnectionReset
+    );
+    assert!(start.elapsed() < Duration::from_secs(1));
+}
+
+#[test]
+fn session_stop_disconnects_full_websockets_before_the_page_polls() {
+    use std::time::{Duration, Instant};
+    for cause in ["cancel", "overrun", "tighten"] {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let url = format!("ws://{}/", listener.local_addr().unwrap());
+        let peer = std::thread::spawn(move || {
+            let (socket, _) = listener.accept().unwrap();
+            socket
+                .set_read_timeout(Some(Duration::from_secs(2)))
+                .unwrap();
+            let mut ws = tungstenite::accept(socket).unwrap();
+            for _ in 0..8 {
+                ws.send(tungstenite::Message::text("x")).unwrap();
+            }
+            ws.get_mut().read(&mut [0])
+        });
+        let live = Live::default();
+        let budget = pageon_env::PayloadBudget::new(8);
+        let kind = || StreamKind::WebSocket { protocols: vec![] };
+        budget.scope(|| open(&live, &url, true, kind()).unwrap());
+        let start = Instant::now();
+        while budget.used() < 8 {
+            assert!(start.elapsed() < Duration::from_secs(2));
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        let other = Live::default();
+        let other_url = echo_server();
+        let id = open(&other, &other_url, true, kind()).unwrap();
+        match cause {
+            "cancel" => budget.cancel(),
+            "overrun" => assert!(!budget.reserve(1)),
+            _ => budget.tighten(7),
+        }
+        let eof = peer.join().unwrap();
+        assert!(matches!(eof, Ok(0)), "{cause}: {eof:?}");
+        assert_eq!(budget.used(), 8);
+        send(&other, id, &other_url, "ok");
+        let mut events = poll(&other, 0, 1000);
+        if events.len() == 1 {
+            events.extend(poll(&other, 0, 1000));
+        }
+        assert!(events.contains(&(id, StreamEvent::Text("echo: ok".into()))));
+        drop(live);
+    }
+}
+
+#[test]
+fn stopped_scope_opens_no_realtime_transport() {
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    listener.set_nonblocking(true).unwrap();
+    let live = Live::default();
+    let budget = pageon_env::PayloadBudget::new(1);
+    budget.cancel();
+    for (scheme, kind) in [
+        ("ws", StreamKind::WebSocket { protocols: vec![] }),
+        ("http", StreamKind::EventSource),
+    ] {
+        let url = format!("{scheme}://{}/", listener.local_addr().unwrap());
+        let (result, _) = budget.scope(|| {
+            pageon_env::with_deadline(
+                std::time::Instant::now() + std::time::Duration::from_millis(200),
+                || open(&live, &url, true, kind),
+            )
+        });
+        assert!(matches!(result, Err(NetError::Blocked(reason)) if reason.contains("cancelled")));
+    }
+    assert_eq!(
+        listener.accept().unwrap_err().kind(),
+        std::io::ErrorKind::WouldBlock
+    );
+    assert_eq!(budget.websocket_tcp_bytes(), 0);
+}

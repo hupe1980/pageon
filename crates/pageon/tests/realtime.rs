@@ -183,7 +183,9 @@ fn server_sent_events_and_reconnection() {
 #[test]
 fn frames_are_writes_under_the_policy() {
     // A read-only origin streams to the page; the page's frame is refused.
-    let env = Policy::new(Replay::new(chat())).read_only(["https://chat.test", "wss://chat.test"]);
+    let env = Policy::new(Replay::new(chat()))
+        .read_only(["https://chat.test"])
+        .unwrap();
     let session = Session::new(env);
     let mut tab = session
         .open("https://chat.test/", LoadOptions::default())
@@ -418,4 +420,182 @@ fn the_private_network_and_navigation_close_connections() {
         .cloned()
         .collect();
     assert_eq!(closes.len(), 1, "{:?}", rec.log().realtime);
+}
+
+#[test]
+fn configured_frames_require_a_write_decision() {
+    for authorized in [false, true] {
+        let mut config = pageon::Config::new().origin("https://chat.test");
+        if authorized {
+            config = config
+                .approver(|effect| effect.method == "SEND" && effect.origin == "wss://chat.test");
+        }
+        config
+            .run_on(&Replay::new(chat()), |env| {
+                let session = Session::new(env);
+                let mut tab = session
+                    .open("https://chat.test/", LoadOptions::default())
+                    .unwrap();
+                assert!(items(&tab).contains("got hello"));
+                let out = type_and_send(&mut tab, "hi");
+                assert_eq!(items(&tab).contains("got echo: hi"), authorized, "{out}");
+                assert_eq!(out.to_string().contains("1 refused"), !authorized, "{out}");
+            })
+            .unwrap();
+    }
+}
+
+#[test]
+#[allow(clippy::disallowed_methods)] // A live loopback socket.
+fn unpolled_frames_spend_the_sandbox_allowance_once() {
+    use std::time::Duration;
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let address = listener.local_addr().unwrap();
+    let (tx, rx) = std::sync::mpsc::channel();
+    let server = std::thread::spawn(move || {
+        let (socket, _) = listener.accept().unwrap();
+        let mut ws = tungstenite::accept(socket).unwrap();
+        for message in rx {
+            ws.send(message).unwrap();
+        }
+    });
+    let page = CHAT
+        .replace("wss://chat.test/ws", &format!("ws://{address}/ws"))
+        .replace(", ['chat']", "");
+    let url = "http://chat.test/";
+    let mut sb = caged(Recording::new(Mixed {
+        pages: Replay::new(site(vec![
+            html(url, &page),
+            html("http://chat.test/second", "☕"),
+        ])),
+        live: pageon::Live::default(),
+    }));
+    let baseline = page.len() + "☕".len();
+    sb.limit_payload_bytes(baseline + 5);
+    sb.open_tab(
+        "http://chat.test/second",
+        LoadOptions {
+            robots: false,
+            ..Default::default()
+        },
+    )
+    .unwrap();
+    assert_eq!(sb.websocket_tcp_bytes(), 0);
+    let (tab, _) = sb
+        .open_tab(
+            url,
+            LoadOptions {
+                allow_private_network: true,
+                ..Default::default()
+            },
+        )
+        .unwrap();
+    let upgrade = sb.websocket_tcp_bytes();
+    assert!(upgrade > 0);
+    tx.send(tungstenite::Message::Ping(vec![42].into()))
+        .unwrap();
+    for _ in 0..300 {
+        if sb.websocket_tcp_bytes() >= upgrade + 10 {
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    let pageon::Usage::Active(ping) = sb.usage() else {
+        panic!("premature stop")
+    };
+    assert_eq!(ping.websocket_tcp_bytes, upgrade + 10);
+    assert_eq!(ping.payload_bytes.used, baseline);
+    let mut previous = (baseline, upgrade);
+    tx.send(tungstenite::Message::text("hello")).unwrap();
+    for _ in 0..100 {
+        let pageon::Usage::Active(t) = sb.usage() else {
+            panic!("premature stop")
+        };
+        assert_eq!(t.payload_bytes.limit, baseline + 5);
+        assert!(t.payload_bytes.used >= previous.0);
+        assert!(t.websocket_tcp_bytes >= previous.1);
+        previous = (t.payload_bytes.used, t.websocket_tcp_bytes);
+        std::thread::yield_now();
+    }
+    for _ in 0..300 {
+        if sb.payload_bytes_used() == baseline + 5 {
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    // Five text bytes plus the two-byte unmasked server frame header.
+    let pageon::Usage::Active(t) = sb.usage() else {
+        panic!("premature stop")
+    };
+    assert_eq!(t.payload_bytes.used, baseline + 5);
+    assert_eq!(t.websocket_tcp_bytes, upgrade + 17);
+    assert_eq!(sb.websocket_tcp_bytes(), upgrade + 17);
+    assert_eq!(sb.payload_bytes_used(), baseline + 5);
+    sb.act_tab(tab, Action::Wait(100)).unwrap();
+    assert!(sb.observe_tab(tab, false).unwrap().contains("got hello"));
+    tx.send(tungstenite::Message::binary(vec![1])).unwrap();
+    drop(tx);
+    server.join().unwrap();
+    let err = sb.act_tab(tab, Action::Wait(1000)).unwrap_err();
+    assert!(err.to_string().contains("payload limit reached"), "{err}");
+    assert_eq!(sb.payload_bytes_used(), baseline + 5);
+    assert!(sb.env().log().truncated);
+}
+
+#[test]
+#[allow(clippy::disallowed_methods)] // A host thread cancels a real loopback connection.
+fn cancelling_during_a_send_guard_disconnects_before_the_guard_returns() {
+    use std::io::Read;
+    use std::time::Duration;
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let address = listener.local_addr().unwrap();
+    let url = "http://chat.test/";
+    let page = format!(
+        r#"<button onclick="ws.send('held')">Send</button>
+        <script>const ws = new WebSocket('ws://{address}/ws')</script>"#
+    );
+    let (entered, waiting) = std::sync::mpsc::channel();
+    let (release, resume) = std::sync::mpsc::channel();
+    let env = Policy::new(Recording::new(Mixed {
+        pages: Replay::new(site(vec![html(url, &page)])),
+        live: pageon::Live::default(),
+    }))
+    .guard(move |effect| {
+        if effect.method == "SEND" {
+            entered.send(()).unwrap();
+            resume.recv_timeout(Duration::from_secs(5)).unwrap();
+        }
+        pageon::Verdict::Allow
+    });
+    let mut sb = caged(env);
+    let control = sb.control();
+    let peer = std::thread::spawn(move || {
+        let (socket, _) = listener.accept().unwrap();
+        socket
+            .set_read_timeout(Some(Duration::from_secs(2)))
+            .unwrap();
+        let mut ws = tungstenite::accept(socket).unwrap();
+        waiting.recv_timeout(Duration::from_secs(5)).unwrap();
+        control.cancel().unwrap();
+        // The broker cannot process a close or poll until we release the guard.
+        assert_eq!(ws.get_mut().read(&mut [0]).unwrap(), 0);
+        release.send(()).unwrap();
+    });
+    let (id, _) = sb
+        .open_tab(
+            url,
+            LoadOptions {
+                allow_private_network: true,
+                robots: false,
+                ..Default::default()
+            },
+        )
+        .unwrap();
+    let obs = sb.observe_tab(id, false).unwrap();
+    let result = sb.act_tab(id, Action::Click(find(&obs, "button", "Send")));
+    peer.join().unwrap();
+    let error = result.unwrap_err().to_string();
+    assert!(error.contains("cancelled by host"), "{error}");
+    assert!(!error.contains("Write outcome unknown"), "{error}");
+    assert!(sb.env().inner().log().truncated);
 }

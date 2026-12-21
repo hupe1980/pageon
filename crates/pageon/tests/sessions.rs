@@ -235,6 +235,8 @@ fn secrets_stay_out_and_close_writes_state_and_recording() {
             "ignore",
             "--origin",
             &origin,
+            "--guard",
+            include_str!("common/fixture-guard.sh"),
             "--secret",
             &secret,
             "--save-state",
@@ -258,12 +260,15 @@ fn secrets_stay_out_and_close_writes_state_and_recording() {
     ok(&pageon(&dir, &["close"]));
     assert!(state.exists(), "no state written at close");
     assert!(rec.exists(), "no recording written at close");
-    // The session's recording replays offline, step by step.
+    // A redacted POST cannot be verified even if the secret is supplied again.
     let o = pageon(
         &dir,
         &["replay", &rec.display().to_string(), "--secret", &secret],
     );
-    assert!(o.status.success(), "{}\n{}", out(&o), err(&o));
+    assert_eq!(o.status.code(), Some(2));
+    assert!(out(&o).is_empty());
+    assert!(err(&o).contains("insufficient request identity"));
+    assert!(!format!("{}{}", out(&o), err(&o)).contains(SECRET));
     for r in &replies {
         assert!(!r.contains(SECRET), "a reply holds the secret: {r}");
     }
@@ -1288,4 +1293,296 @@ fn markdown_keeps_session_refs_after_insertion() {
     let clicked = ok(&pageon(&dir, &["click", "e2"]));
     assert!(clicked.contains("Clicked"), "{clicked}");
     ok(&pageon(&dir, &["close"]));
+}
+
+#[test]
+fn scope_is_checked_before_startup_and_visible_on_the_private_channel() {
+    let dir = Dir::new("scope");
+    let page = page_file(&dir);
+    let invalid = "https://user:MARKER@example.test";
+    let error = json_reply(
+        &dir,
+        &[
+            "open",
+            &page,
+            "--allow-files",
+            "--read-origin",
+            invalid,
+            "--json",
+        ],
+        2,
+    );
+    assert_eq!(error["error"]["kind"], "invalid_origin");
+    assert!(!error.to_string().contains("MARKER"));
+    assert!(!dir.0.join("default.args").exists());
+    ok(&pageon(
+        &dir,
+        &["open", &page, "--allow-files", "--deny-network"],
+    ));
+    let before = json_reply(&dir, &["tabs", "list", "--json"], 0);
+    assert_eq!(before["permissions"]["mode"], "denied");
+    let wider = json_reply(
+        &dir,
+        &[
+            "open",
+            &page,
+            "--allow-files",
+            "--origin",
+            "https://a.test",
+            "--json",
+        ],
+        2,
+    );
+    assert_eq!(wider["error"]["kind"], "session_options");
+    assert_eq!(
+        before["permissions"],
+        json_reply(&dir, &["tabs", "list", "--json"], 0)["permissions"]
+    );
+    ok(&pageon(&dir, &["close"]));
+}
+
+#[test]
+fn a_committed_write_with_no_reply_is_uncertain() {
+    committed_write(false);
+}
+
+#[test]
+fn host_cancellation_interrupts_a_committed_write_without_retry() {
+    committed_write(true);
+}
+
+#[allow(clippy::disallowed_methods)] // Local server measures an interrupted HTTP exchange.
+fn committed_write(cancel: bool) {
+    use pageon::{Live, LoadOptions, Policy, Recording, Sandbox, SandboxOptions};
+    use std::time::{Duration, Instant};
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let origin = format!("http://{}", listener.local_addr().unwrap());
+    let env = Policy::new(Recording::new(Live::default()))
+        .read_write([&origin])
+        .unwrap()
+        .approver(|_| true);
+    let mut sb = Sandbox::new(
+        env,
+        SandboxOptions {
+            program: Some(env!("CARGO_BIN_EXE_pageon").into()),
+            ..Default::default()
+        },
+    )
+    .unwrap();
+    let control = sb.control();
+    let server = std::thread::spawn(move || {
+        listener.set_nonblocking(true).unwrap();
+        let start = Instant::now();
+        let mut pending = Vec::new();
+        while start.elapsed() < Duration::from_secs(3) {
+            let Ok((mut stream, _)) = listener.accept() else {
+                std::thread::sleep(Duration::from_millis(5));
+                continue;
+            };
+            stream.set_nonblocking(false).unwrap();
+            stream
+                .set_read_timeout(Some(Duration::from_secs(1)))
+                .unwrap();
+            let mut buf = [0; 4096];
+            let n = stream.read(&mut buf).unwrap_or(0);
+            if buf[..n].starts_with(b"POST /private-marker ") {
+                // Commit once per received request and deliberately withhold the response.
+                pending.push(stream);
+                if cancel {
+                    control.cancel().unwrap();
+                }
+            } else {
+                let body = "<script>fetch('/private-marker',{method:'POST'})</script>";
+                write!(stream, "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nConnection: close\r\nContent-Length: {}\r\n\r\n{body}",body.len()).unwrap();
+            }
+        }
+        pending.len()
+    });
+    sb.set_command_timeout(Duration::from_secs(if cancel { 10 } else { 1 }));
+    let start = Instant::now();
+    let err = sb
+        .open_tab(
+            &origin,
+            LoadOptions {
+                robots: false,
+                allow_private_network: true,
+                ..Default::default()
+            },
+        )
+        .unwrap_err();
+    let elapsed = start.elapsed();
+    let stop = sb.stop_report().unwrap();
+    assert_eq!(
+        serde_json::to_value(stop).unwrap(),
+        serde_json::json!({
+            "kind": if cancel { "cancelled" } else { "deadline" },
+            "usage": {"requests": sb.requests_used(), "payload_bytes": sb.payload_bytes_used()},
+            "dispatch": "unknown"
+        })
+    );
+    let frozen = sb.usage();
+    assert!(matches!(frozen, pageon::Usage::Stopped { sandbox_stop, .. } if sandbox_stop == stop));
+    sb.limit_requests(0);
+    sb.limit_payload_bytes(0);
+    assert_eq!(sb.usage(), frozen);
+    assert!(sb.probe().is_err());
+    assert_eq!(sb.stop_report(), Some(stop));
+    assert_eq!(server.join().unwrap(), 1);
+    assert!(elapsed < Duration::from_secs(2), "{elapsed:?}");
+    let msg = err.to_string();
+    assert_eq!(msg.contains("cancelled by host"), cancel, "{msg}");
+    assert!(
+        msg.contains("Write outcome unknown") && !msg.contains("private-marker"),
+        "{msg}"
+    );
+    let log = sb.env().inner().log();
+    assert!(log.truncated && log.complete.is_none());
+    assert!(pageon::Recording::resume(log, 0, Live::default(), true).is_err());
+}
+
+#[test]
+fn request_ceiling_blocks_the_first_network_request() {
+    let dir = Dir::new("request-ceiling");
+    let (origin, seen) = serve();
+    let result = pageon(
+        &dir,
+        &[
+            "open",
+            &origin,
+            "--private-network",
+            "allow",
+            "--max-requests",
+            "0",
+            "--json",
+        ],
+    );
+    assert_eq!(result.status.code(), Some(3), "{}", err(&result));
+    let body: serde_json::Value = serde_json::from_slice(&result.stdout).unwrap();
+    assert_eq!(body["error"]["kind"], "sandbox_stopped", "{body}");
+    assert_eq!(
+        body["sandbox_stop"],
+        serde_json::json!({
+            "kind":"request_limit","usage":{"requests":0,"payload_bytes":0},"dispatch":"none"
+        })
+    );
+    assert!(seen.lock().unwrap().is_empty());
+}
+
+#[test]
+fn payload_ceiling_is_shared_by_local_navigations() {
+    let dir = Dir::new("bytes");
+    let page = page_file(&dir);
+    ok(&pageon(
+        &dir,
+        &[
+            "open",
+            &page,
+            "--allow-files",
+            "--max-payload-bytes",
+            &PAGE.len().to_string(),
+        ],
+    ));
+    let result = pageon(&dir, &["open", &page, "--json"]);
+    let _ = std::fs::remove_file(&page);
+    assert_eq!(result.status.code(), Some(3), "{}", err(&result));
+    let body: serde_json::Value = serde_json::from_slice(&result.stdout).unwrap();
+    assert_eq!(body["sandbox_stop"]["kind"], "payload_limit", "{body}");
+    assert_eq!(body["sandbox_stop"]["usage"]["payload_bytes"], PAGE.len());
+    assert!(!out(&result).contains(&page));
+}
+
+#[test]
+fn usage_reads_do_not_spend_or_start_sessions() {
+    let dir = Dir::new("usage");
+    let (origin, seen) = serve();
+    let missing = pageon(&dir, &["usage", "--json"]);
+    assert_eq!(
+        serde_json::from_slice::<serde_json::Value>(&missing.stdout).unwrap()["error"]["kind"],
+        "no_session"
+    );
+    ok(&pageon(
+        &dir,
+        &[
+            "open",
+            &origin,
+            "--private-network",
+            "allow",
+            "--max-requests",
+            "10",
+            "--max-payload-bytes",
+            "8192",
+        ],
+    ));
+    ok(&pageon(&dir, &["tabs", "new", &origin]));
+    let before = json_reply(&dir, &["observe", "--json"], 0);
+    let count = seen.lock().unwrap().len();
+    let read = || json_reply(&dir, &["usage", "--json"], 0)["usage"].clone();
+    let first = read();
+    assert_eq!(first["state"], "active", "{first}");
+    assert_eq!(
+        first["requests"],
+        serde_json::json!({"used":count,"limit":10})
+    );
+    assert_eq!(first["payload_bytes"]["limit"], 8192);
+    assert_eq!(first["websocket_tcp_bytes"], 0);
+    for _ in 1..100 {
+        assert_eq!(read(), first);
+    }
+    let after = json_reply(&dir, &["observe", "--json"], 0);
+    assert_eq!(before["text"], after["text"]);
+    assert_eq!(seen.lock().unwrap().len(), count);
+    assert_eq!(ok(&pageon(&dir, &["usage"])).lines().count(), 1);
+}
+
+#[test]
+fn request_rules_pin_the_pack_and_count_only_eligible_requests() {
+    let dir = Dir::new("rules");
+    private(&dir.0);
+    let path = dir.0.join("rules.json");
+    let file = path.to_str().unwrap();
+    let (origin, seen) = serve();
+    let origin = origin.replace("127.0.0.1", "localhost");
+    let args = [
+        "open",
+        &origin,
+        "--private-network",
+        "loopback",
+        "--robots",
+        "ignore",
+        "--request-rules",
+        file,
+        "--json",
+    ];
+    std::fs::write(&path, "{").unwrap();
+    assert_eq!(json_reply(&dir, &args, 2)["error"]["kind"], "request_rules");
+    assert!(seen.lock().unwrap().is_empty());
+    let pack = r#"{"version":1,"rules":[{"host":"localhost"}]}"#;
+    std::fs::write(&path, pack).unwrap();
+    json_reply(&dir, &args, 0);
+    let read = || json_reply(&dir, &["usage", "--json"], 0)["usage"]["rules"].clone();
+    assert_eq!(
+        read(),
+        serde_json::json!({"mode":"report","matched":1,"blocked":0,"top":[{"index":0,"count":1}]})
+    );
+    std::fs::write(&path, format!(" {pack}\n")).unwrap();
+    let mut explicit = args.to_vec();
+    explicit.extend(["--rules-mode", "report"]);
+    json_reply(&dir, &explicit, 0);
+    explicit.pop();
+    explicit.push("block");
+    assert_eq!(
+        json_reply(&dir, &explicit, 2)["error"]["kind"],
+        "session_options"
+    );
+    std::fs::write(&path, r#"{"version":1,"rules":[]}"#).unwrap();
+    assert_eq!(
+        json_reply(&dir, &args, 2)["error"]["kind"],
+        "session_options"
+    );
+    json_reply(&dir, &["open", &origin, "--json"], 0);
+    assert_eq!(read()["matched"], 3);
+    assert_eq!(seen.lock().unwrap().len(), 3);
+    let reset = pageon(&dir, &["reset"]);
+    assert!(!reset.status.success());
+    assert_eq!(seen.lock().unwrap().len(), 3);
 }

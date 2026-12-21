@@ -119,11 +119,15 @@ impl Layout {
         false
     }
 
-    /// Whether a node is rendered and perceivable.
-    pub fn visibility(&self, id: NodeId) -> Visibility {
-        let Some(b) = self.bx(id) else {
-            return Visibility::NotRendered;
-        };
+    /// CSS display and visibility for element snapshots. This ignores opacity
+    /// and area, which do not hide an element from assistive technology.
+    /// Use [`Self::visibility`] for interactions.
+    pub fn css_visibility(&self, id: NodeId) -> Visibility {
+        self.bx(id)
+            .map_or(Visibility::NotRendered, |b| self.box_css_visibility(b))
+    }
+
+    fn box_css_visibility(&self, b: BoxId) -> Visibility {
         let node = &self.tree[b];
         let is_element = node.is_element();
         // display:none on the node or an ancestor: no box. Computed values are read directly
@@ -139,14 +143,6 @@ impl Layout {
             }
             cur = n.parent;
         }
-        let Some(rect) = self.box_of(id) else {
-            // Rendered with no area of its own: text follows its element; an element with
-            // no fragments (an empty inline, `display: contents`) is hidden.
-            return match (is_element, node.parent.and_then(|p| self.tree[p].dom)) {
-                (false, Some(parent)) => self.visibility(parent),
-                _ => Visibility::Hidden,
-            };
-        };
         if is_element
             && let Some(st) = node.primary_styles()
             && !matches!(
@@ -156,6 +152,28 @@ impl Layout {
         {
             return Visibility::Hidden;
         }
+        Visibility::Visible
+    }
+
+    /// Whether a node is rendered and perceivable.
+    pub fn visibility(&self, id: NodeId) -> Visibility {
+        let Some(b) = self.bx(id) else {
+            return Visibility::NotRendered;
+        };
+        let css = self.box_css_visibility(b);
+        if css != Visibility::Visible {
+            return css;
+        }
+        let node = &self.tree[b];
+        let is_element = node.is_element();
+        let Some(rect) = self.box_of(id) else {
+            // Rendered with no area of its own: text follows its element; an element with
+            // no fragments (an empty inline, `display: contents`) is hidden.
+            return match (is_element, node.parent.and_then(|p| self.tree[p].dom)) {
+                (false, Some(parent)) => self.visibility(parent),
+                _ => Visibility::Hidden,
+            };
+        };
         // Effective opacity: the product over the node and its ancestors.
         let opacity: f32 = std::iter::successors(Some(b), |&c| self.tree[c].parent)
             .filter_map(|c| self.tree[c].primary_styles())

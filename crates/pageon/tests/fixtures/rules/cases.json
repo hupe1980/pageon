@@ -1,0 +1,14 @@
+[
+  {"url":"https://shop.example/pay.js","match":null},
+  {"url":"https://SHOP.example:9443/ads.js?v=1","match":1},
+  {"url":"https://shop.example/dir/../ads.js","match":1},
+  {"url":"https://shop.example/ads.js.map","match":null},
+  {"url":"https://shop.example/%61ds.js","match":null},
+  {"url":"https://tracker.example/beacon?canary=PRIVATE","match":2},
+  {"url":"https://tracker.example./","match":0},
+  {"url":"https://tracker.example.invalid/","match":null},
+  {"url":"https://sub.tracker.example/","match":null},
+  {"url":"wss://tracker.example/socket","match":0},
+  {"url":"https://shop.example/pay.js?src=tracker.example","match":null},
+  {"url":"https://shop.example/ADS.js","match":null}
+]

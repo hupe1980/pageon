@@ -182,3 +182,32 @@ fn live_seeds_use_fresh_os_randomness() {
     // Independent uniform draws coincide with probability 2^-64.
     assert_ne!(next(), next());
 }
+
+#[test]
+#[allow(clippy::disallowed_methods)] // Expire the broker clock without sleeping.
+fn local_payload_is_paid_once_and_stops_before_a_late_read() {
+    use pageon_env::{PayloadBudget, with_deadline};
+    let mut file = tempfile::NamedTempFile::new().unwrap();
+    file.write_all(b"hello").unwrap();
+    let req = Request::get(format!("file://{}", file.path().display()));
+    let live = Live::default();
+    let budget = PayloadBudget::new(5);
+    let (reply, paid) = budget.scope(|| live.fetch(&req));
+    assert_eq!(reply.unwrap().body, b"hello");
+    assert_eq!((paid, budget.used()), (5, 5));
+    let (reply, paid) = budget.scope(|| live.fetch(&req));
+    assert!(matches!(reply, Err(NetError::TooLarge(_))));
+    assert!(budget.exceeded());
+    assert_eq!((paid, budget.used()), (0, 5));
+    let expired = with_deadline(std::time::Instant::now(), || live.fetch(&req));
+    assert!(matches!(expired, Err(NetError::Timeout(_))));
+}
+
+#[cfg(unix)]
+#[test]
+fn local_pages_require_regular_files() {
+    assert!(matches!(
+        Live::default().fetch(&Request::get("file:///dev/null")),
+        Err(NetError::Blocked(_))
+    ));
+}

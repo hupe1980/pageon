@@ -250,12 +250,34 @@ fn divergences_are_explained() {
         diff.contains(r#"- # "Welcome""#) && diff.contains(r#"+ # "Goodbye""#),
         "{diff}"
     );
-    // A missing exchange: the request is named at the step that needs it.
+    // A trailing exchange must not disappear when the recording is cut for replay.
+    let mut surplus = log.clone();
+    surplus.exchanges.push(log.exchanges[0].clone());
+    assert!(
+        matches!(Recording::resume(surplus, 3, Replay::new(Log::default()), true), Err(e) if e.contains("surplus"))
+    );
+    // A missing exchange: the ordinal is reported at the step that needs it.
     let mut missing = log.clone();
     missing.exchanges.retain(|e| !e.url.ends_with("/orders"));
+    assert!(Recording::resume(missing.clone(), 3, Replay::new(Log::default()), true).is_err());
+    missing.steps[3].at.exchanges -= 1;
+    // Even if an editor updates both counts, the actual request still diverges.
+    missing.complete.as_mut().unwrap().streams.exchanges -= 1;
     let d = replay(&missing, true).unwrap_err();
     assert_eq!((d.step, d.kind), (3, Kind::Request), "{d}");
-    assert!(d.detail.contains("GET https://shop.test/orders"), "{d}");
+    assert!(d.detail.ends_with("extra request"), "{d}");
+    assert!(!d.to_string().contains("shop.test"));
+    let mut changed = log.clone();
+    changed
+        .exchanges
+        .iter_mut()
+        .find(|e| e.method == "POST")
+        .unwrap()
+        .request_body = Some("private-marker".into());
+    let d = replay(&changed, true).unwrap_err();
+    assert_eq!((d.step, d.kind), (2, Kind::Request));
+    assert!(d.detail.ends_with("request body"));
+    assert!(!d.to_string().contains("private-marker"));
     // An action that now fails: the button is gone.
     let mut gone = log.clone();
     gone.exchanges
@@ -384,7 +406,7 @@ fn the_replay_command() {
             && out.contains("diverged at step 0 of 3"),
         "{out}"
     );
-    // A recording without steps.
+    // Removing all steps without a fresh completion record invalidates the file.
     let mut log: Log = serde_json::from_str(&text).unwrap_or_else(|e| panic!("{e}"));
     log.steps.clear();
     let old = dir.join("old.json");
@@ -393,7 +415,7 @@ fn the_replay_command() {
     let (code, _, err) = pageon(&["replay", old.to_str().unwrap_or_default()]);
     assert_eq!(code, 2);
     assert!(
-        err.contains("has no steps") && err.contains("--record"),
+        err.contains("incomplete recording") && err.contains("--record"),
         "{err}"
     );
     // `--live`: the same steps against the site as it is now. A changed page is reported.
@@ -464,4 +486,60 @@ fn reset_is_fast() {
     }
     println!("reset to step 3 (caged): {best:.1} ms");
     assert!(best <= 100.0, "{best:.1} ms");
+}
+
+#[test]
+fn v2_import_is_consistent_across_consumers() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("episode.json");
+    let file = path.to_str().unwrap();
+    let log = record(
+        login_site(),
+        "https://shop.test/login",
+        LoadOptions::default(),
+        login,
+    );
+    assert_eq!(log.version, 2);
+    std::fs::write(&path, serde_json::to_vec(&log).unwrap()).unwrap();
+    assert_eq!(Log::load(&path).unwrap(), log);
+    assert!(matches!(Log::load_with_limit(&path, 512), Err(e) if e.to_string().contains("budget")));
+    let original = serde_json::to_value(log).unwrap();
+    for invalid in [
+        serde_json::json!({"private-marker": 1}),
+        serde_json::json!({"open":{"url":"private-marker","options":"private-marker"}}),
+    ] {
+        let mut edited = original.clone();
+        edited["steps"][0]["input"] = invalid;
+        edited["steps"][0]["action"] = serde_json::json!("private-marker");
+        std::fs::write(&path, edited.to_string()).unwrap();
+        let (code, out, err) = pageon(&["replay", file]);
+        assert_eq!(code, 5);
+        assert!(out.contains("invalid") && !format!("{out}{err}").contains("private-marker"));
+    }
+    for field in ["complete", "identity", "vary", "control", "version"] {
+        let mut edited = original.clone();
+        let ex = &mut edited["exchanges"][0];
+        match field {
+            "identity" => ex["identity"] = serde_json::Value::Null,
+            "vary" => ex["headers"] = serde_json::json!([["Vary", "private-marker"]]),
+            "control" => edited["steps"][0]["action"] = serde_json::json!("private-marker\u{1b}"),
+            "version" => {
+                edited["version"] = 1.into();
+                edited["complete"] = serde_json::Value::Null;
+            }
+            _ => edited["complete"] = serde_json::Value::Null,
+        }
+        std::fs::write(&path, edited.to_string()).unwrap();
+        assert!(Log::load(&path).is_err(), "{field}");
+        for args in [
+            vec!["replay", file],
+            vec!["replay", file, "--report"],
+            vec!["workflow", "compile", file],
+        ] {
+            let (code, out, err) = pageon(&args);
+            assert_eq!(code, 2, "{field} {args:?}: {out} {err}");
+            assert!(err.contains("not a pageon recording"), "{args:?} {err}");
+            assert!(!format!("{out}{err}").contains("private-marker"));
+        }
+    }
 }

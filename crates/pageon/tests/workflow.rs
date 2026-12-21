@@ -285,6 +285,10 @@ fn the_cli_compiles_and_runs() {
     let rec = dir.join("ep.json");
     std::fs::write(&rec, serde_json::to_string(&recorded()).unwrap_or_default())
         .unwrap_or_else(|e| panic!("{e}"));
+    assert!(pageon_env::Log::load(&rec).is_err());
+    assert!(pageon_env::Replay::load(&rec).is_err());
+    let steps = pageon_env::Log::load_workflow_steps(&rec).unwrap();
+    assert!(!serde_json::to_string(&steps).unwrap().contains("hunter2"));
     let flow = dir.join("report.flow.json");
     let out = assert_cmd::Command::cargo_bin("pageon")
         .unwrap_or_else(|e| panic!("{e}"))
@@ -360,4 +364,23 @@ fn runs_are_fast() {
         per[10]
     );
     assert!(per[10] <= 20.0);
+}
+
+#[test]
+fn duplicate_workflow_matches_stop_before_either_request() {
+    let wf = compiled();
+    let account = r#"<a href="/help">Report</a><a href="/report">Report</a>"#;
+    for caged in [false, true] {
+        let (report, _, urls) = run_on(&wf, shop(LOGIN, account, "/account"), caged);
+        assert!(
+            urls.iter()
+                .all(|u| !u.ends_with("/help") && !u.ends_with("/report")),
+            "{urls:?}"
+        );
+        assert_eq!(report.status, Status::Drifted);
+        let stop = report.stop.unwrap();
+        assert_eq!(stop.step, 4);
+        assert_eq!(stop.candidates.len(), 2);
+        assert!(stop.reason.contains("ambiguous"), "{}", stop.reason);
+    }
 }

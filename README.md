@@ -16,7 +16,7 @@ pageon is a Rust browser engine for AI agents. Use MCP, Python or the CLI to ins
 </div>
 
 ```text
-$ pageon click e7
+$ pageon -s demo click e7
 ok click e7 · settled idle after 0 ms v1→v2
 @diff v1→v2
 ~ radio e7 "Express" checked focused
@@ -26,10 +26,12 @@ step 1
 
 ## ✨ Why pageon
 
-- **Read compact views.** Keep visible controls and article headings in a small token budget. Regional counts show which links and controls were left out. Use `find` to search controls outside the current view.
-- **Verify actions.** Check navigation, dialogs and requests against expectations such as `request POST /orders 2xx`.
+- **Read compact views.** Set a token budget, see which regions lost controls and use `find` to search beyond the view.
+- **Verify actions.** Check `request POST /orders 2xx` and inspect the [write receipt](https://hupe1980.github.io/pageon/docs/actions/#write-receipts) before repeating an interrupted action.
+- **Keep the right target.** A ref follows its element when rows move. Replacing it requires a [fresh selection](https://hupe1980.github.io/pageon/docs/views/#refs). Workflows stop on duplicate matches.
 - **Limit access.** Sandbox pages, restrict origins, use secret handles and require approval for writes.
-- **Reproduce failures.** Inspect script locations with `pageon view errors`, then replay a recording offline.
+- **Bound browser work.** Set [session limits on requests and data](https://hupe1980.github.io/pageon/docs/security/#sandbox-limits). On Linux, Rust hosts can [set one budget for the renderer and its forks](https://hupe1980.github.io/pageon/docs/rust/#renderer-memory-on-linux) with a delegated cgroup v2 directory.
+- **Reproduce failures.** Inspect script locations with `pageon view errors`, then [replay a recording offline](https://hupe1980.github.io/pageon/docs/replay/). Replay checks request order, body bytes, selected headers and the originating frame.
 - **Audit a site.** Find unnamed controls and covered targets with `pageon audit URL`.
 
 ## 🚀 Quick start
@@ -163,12 +165,20 @@ r = client.messages.create(model="claude-opus-5-5", tools=[ts.definition], messa
 messages += [{"role": "assistant", "content": r.content}, {"role": "user", "content": ts.run(r.content)}]
 ```
 
-**🧩 Embedded**: `pageon::Config` gives a Rust program the CLI's exact session (origins,
-secrets, files, recording), and `pageon::mcp::serve_with` serves it.
-[mrun](https://github.com/hupe1980/mrun) ships pageon this way (`mrun mcp serve browser`).
+### Limit requests and payloads
 
-**🏋️ BrowserGym and AgentLab** run on pageon with one line:
-`pageon.browsergym.register(replace=True)`.
+```sh
+pageon mcp --max-requests 100 --max-payload-bytes 8388608
+```
+
+This gives the session 100 requests and 8 MiB of payload. The same flags work on `pageon open`. In Python, use `Browser(max_requests=100, max_payload_bytes=8 << 20)`. [Check usage and stop reports](https://hupe1980.github.io/pageon/docs/security/#sandbox-limits) before retrying a write.
+
+To count matching requests, run `pageon open URL --request-rules rules.json` and inspect `pageon usage --json`. Review the counts before [blocking matches](https://hupe1980.github.io/pageon/docs/security/#request-rules).
+
+### Embed pageon
+
+- In **Rust**, configure origins, secrets and files with `pageon::Config`. The [embedding guide](https://hupe1980.github.io/pageon/docs/rust/) covers approvals, cancellation and session limits.
+- For **BrowserGym and AgentLab**, [register the adapter](https://hupe1980.github.io/pageon/docs/browsergym/) with `pageon.browsergym.register(replace=True)`.
 
 ### When a site asks for a person
 
@@ -176,9 +186,13 @@ On exit 6, inspect `refusal.kind`. For a challenge, ask the operator before runn
 
 ## Measure your workload
 
-Use [`pageon bench`](https://hupe1980.github.io/pageon/docs/benchmarks/) to compare startup time, memory and token counts on the same recorded page. The [local test runner](bench/README.md) checks offline tasks across the CLI, MCP and Python.
+Use [`pageon bench`](https://hupe1980.github.io/pageon/docs/benchmarks/) to compare startup time, memory and token counts on the same recorded page. For a slow first view, [measure sandbox startup](bench/README.md#measure-sandbox-startup) and [profile a saved HTML file](bench/README.md#profile-a-text-view) separately.
+
+The [local test runner](bench/README.md) checks offline tasks across the CLI, MCP and Python. For agent studies, [compare observation tokens per success](bench/README.md#read-the-report) including failed attempts.
 
 ## Compatibility and security
+
+Live sessions start read-only. For a write, grant the destination and choose who approves it. For example, `pageon open https://shop.example --origin https://shop.example --approve` asks in the viewer. Use `pageon tabs list --json` to check the session’s permissions.
 
 Build the binary and bindings from the same checkout. The default [sandbox](https://hupe1980.github.io/pageon/docs/security/#the-process-model) keeps network requests in the broker. If the page process exits, start a new session. APIs and recordings can change.
 Check [web platform support](https://hupe1980.github.io/pageon/docs/platform/) and the

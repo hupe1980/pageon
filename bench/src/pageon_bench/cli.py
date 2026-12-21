@@ -286,6 +286,16 @@ def cmd_report(args) -> int:
     return 0
 
 
+def cmd_compare(args) -> int:
+    import json
+
+    from .report import compare
+
+    result = compare(Path(args.first), Path(args.second))
+    print(json.dumps(result, indent=2))
+    return 0 if result["verdict"] == "PASS" else 4
+
+
 def cmd_gate(args) -> int:
     from . import report
 
@@ -343,6 +353,9 @@ def main(argv: list[str] | None = None) -> int:
         c = sub.add_parser(name, help=help_)
         c.add_argument("--endpoint", default=default_endpoint())
         c.add_argument("--model", default="qwen3.6")
+        c.add_argument("--model-family", help="model family for the two-run comparison")
+        c.add_argument("--quantization", help="exact weight precision or quantization, e.g. bf16")
+        c.add_argument("--model-digest", help="SHA-256 of the exact model build, required for resume and comparison")
         c.add_argument("--runs", type=int, default=1 if name == "smoke" else 3)
         c.add_argument("--tasks", default="smoke" if name == "smoke" else "all")
         c.add_argument("--formats", nargs="*", default=None)
@@ -361,6 +374,11 @@ def main(argv: list[str] | None = None) -> int:
     c = sub.add_parser("report", help="write report.json and report.md for a run")
     c.add_argument("run_dir")
     c.set_defaults(fn=cmd_report)
+
+    c = sub.add_parser("compare", help="compare full views with Playwright MCP across two pinned model families")
+    c.add_argument("first")
+    c.add_argument("second")
+    c.set_defaults(fn=cmd_compare)
 
     c = sub.add_parser("gate", help="print the verdict; exit 0 PASS, 3 FAIL, 4 INCONCLUSIVE")
     c.add_argument("run_dir")
@@ -392,7 +410,7 @@ def main(argv: list[str] | None = None) -> int:
         print(f"error: {e}", file=sys.stderr)
         return EXIT_ENV
     except KeyboardInterrupt:
-        print("\ninterrupted; run the same command again to resume", file=sys.stderr)
+        print("\ninterrupted. Reuse the same settings to resume a pinned run.", file=sys.stderr)
         return 130
 
 

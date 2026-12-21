@@ -5,7 +5,7 @@ build-backend = "maturin"
 [project]
 name = "pageon"
 dynamic = ["version"]
-description = "Browser automation for AI agents with pageon, a Rust engine with typed actions, sandboxed pages and replay"
+description = "Automate sandboxed browser sessions in Python with typed actions, compact page views and offline replay"
 license = "MIT OR Apache-2.0"
 license-files = ["LICENSE-MIT", "LICENSE-APACHE"]
 authors = [{ name = "hupe1980" }]

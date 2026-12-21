@@ -1,28 +1,29 @@
-//! Speed (release): a typical page under 15 ms, 3,000 elements under 50 ms.
-//! Run with `cargo test --release -p pageon-layout --test perf -- --ignored --nocapture`.
-// A timing harness measures wall time on purpose; it is not engine code.
+//! Layout only. Run with cargo test --release -p pageon-layout --test perf -- --ignored --nocapture.
 #![allow(clippy::disallowed_methods)]
 
 use pageon_dom::{ParseOptions, parse_document};
 use pageon_layout::{Layout, Viewport};
 
 fn time(html: &str) -> f64 {
+    assert!(!html.trim().is_empty(), "empty layout fixture");
     let dom = parse_document(html, ParseOptions::default());
     let _ = Layout::new(&dom, Viewport::default(), &[], None);
-    let t = std::time::Instant::now();
-    for _ in 0..5 {
-        let _ = Layout::new(&dom, Viewport::default(), &[], None);
+    let mut samples = [0.0; 11];
+    for sample in &mut samples {
+        let start = std::time::Instant::now();
+        let layout = Layout::new(&dom, Viewport::default(), &[], None);
+        *sample = start.elapsed().as_secs_f64() * 1000.0;
+        std::hint::black_box(layout);
     }
-    t.elapsed().as_secs_f64() * 1000.0 / 5.0
+    samples.sort_by(f64::total_cmp);
+    samples[samples.len() / 2]
 }
 
 #[test]
 #[ignore = "timing; run in release"]
 fn layout_is_fast() {
-    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/geometry");
-    let typical = std::fs::read_to_string(dir.join("checkout.html")).unwrap_or_default();
-    let big = std::fs::read_to_string(dir.join("long-list.html")).unwrap_or_default();
-    let (t, b) = (time(&typical), time(&big));
-    println!("typical page {t:.1} ms, 3,000 elements {b:.1} ms");
+    let t = time(include_str!("geometry/checkout.html"));
+    let b = time(include_str!("geometry/long-list.html"));
+    println!("layout p50 checkout {t:.2} ms, long list {b:.2} ms");
     assert!(t < 15.0 && b < 50.0);
 }

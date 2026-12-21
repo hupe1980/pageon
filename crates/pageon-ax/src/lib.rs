@@ -241,59 +241,56 @@ impl Tree {
                 }
             }
         }
-        let roles: HashMap<NodeId, &'static str> = nodes.iter().map(|n| (n.dom, n.role)).collect();
-        let hidden: HashMap<NodeId, bool> = nodes
-            .iter()
-            .map(|n| {
-                (
-                    n.dom,
-                    matches!(
-                        n.ignored,
-                        Some(Ignored::NotRendered | Ignored::NotVisible | Ignored::AriaHidden)
-                    ),
-                )
-            })
-            .collect();
-        let role_fn = |id: NodeId| {
-            roles
-                .get(&id)
-                .copied()
-                .unwrap_or_else(|| role::role(dom, &ix, id))
+        let mut tree = Self { nodes, by_dom };
+        let names = tree.names(dom, &ix, layout);
+        for (node, name) in tree.nodes.iter_mut().zip(names) {
+            node.name = name;
+            if node.role != "text" && node.parent.is_some() {
+                let role = node.role;
+                node.states = state::states(dom, node.dom, role);
+                node.states.modal |= interaction.modals.contains(&node.dom);
+                node.states.focused = interaction.focused == Some(node.dom);
+                node.value = state::value(dom, node.dom, role);
+            }
+        }
+        tree
+    }
+
+    fn names(&self, dom: &Dom, ix: &Index<'_>, layout: Option<&Layout>) -> Vec<String> {
+        // References can point forward. Read the completed tree while collecting
+        // names, then assign them without copying role and visibility maps.
+        let role_fn = |id| self.role(id).unwrap_or_else(|| role::role(dom, ix, id));
+        let hidden_fn = |id| {
+            matches!(
+                self.node(id).and_then(|n| n.ignored),
+                Some(Ignored::NotRendered | Ignored::NotVisible | Ignored::AriaHidden)
+            )
         };
-        let hidden_fn = |id: NodeId| hidden.get(&id).copied().unwrap_or(false);
         let namer = name::Namer {
             dom,
-            ix: &ix,
+            ix,
             layout,
             role: &role_fn,
             hidden: &hidden_fn,
         };
-        for node in &mut nodes {
-            match node.role {
-                "text" => {
-                    if let Some(NodeData::Text(t)) = dom.get(node.dom).map(|x| &x.data) {
-                        node.name = name::normalize(t);
-                    }
-                }
-                _ if node.parent.is_none() => {
-                    let title = dom.traverse(dom.root()).find_map(|e| match e {
+        self.nodes
+            .iter()
+            .map(|node| match node.role {
+                "text" => match dom.get(node.dom).map(|x| &x.data) {
+                    Some(NodeData::Text(t)) => name::normalize(t),
+                    _ => String::new(),
+                },
+                _ if node.parent.is_none() => dom
+                    .traverse(dom.root())
+                    .find_map(|e| match e {
                         Edge::Enter(n) if dom.get(n).is_some_and(|x| x.is_html("title")) => Some(n),
                         _ => None,
-                    });
-                    node.name = title
-                        .map(|t| name::normalize(&text_content(dom, t)))
-                        .unwrap_or_default();
-                }
-                role => {
-                    node.name = namer.name(node.dom);
-                    node.states = state::states(dom, node.dom, role);
-                    node.states.modal |= interaction.modals.contains(&node.dom);
-                    node.states.focused = interaction.focused == Some(node.dom);
-                    node.value = state::value(dom, node.dom, role);
-                }
-            }
-        }
-        Self { nodes, by_dom }
+                    })
+                    .map(|t| name::normalize(&text_content(dom, t)))
+                    .unwrap_or_default(),
+                _ => namer.name(node.dom),
+            })
+            .collect()
     }
 
     /// All nodes; index 0 is the document.
@@ -338,26 +335,18 @@ fn element_ignored(
         dom.get(p)
             .is_some_and(|x| x.is_html("select") || x.is_html("datalist"))
     });
-    let not_rendered = match layout {
-        Some(l) if !in_select => l.visibility(id) == pageon_layout::Visibility::NotRendered,
-        _ => {
-            n.attr("hidden").is_some()
-                || n.local_name().is_some_and(|t| {
-                    NEVER_RENDERED.contains(&t)
-                        && n.namespace() == Some(pageon_dom::Namespace::Html)
-                })
+    if let Some(l) = layout.filter(|_| !in_select) {
+        match l.css_visibility(id) {
+            pageon_layout::Visibility::NotRendered => return Some(Ignored::NotRendered),
+            pageon_layout::Visibility::Hidden => return Some(Ignored::NotVisible),
+            pageon_layout::Visibility::Visible => {}
         }
-    };
-    if not_rendered {
-        return Some(Ignored::NotRendered);
-    }
-    if let Some(l) = layout.filter(|_| !in_select)
-        && matches!(
-            l.style(id, "visibility").as_deref(),
-            Some("hidden" | "collapse")
-        )
+    } else if n.attr("hidden").is_some()
+        || n.local_name().is_some_and(|t| {
+            NEVER_RENDERED.contains(&t) && n.namespace() == Some(pageon_dom::Namespace::Html)
+        })
     {
-        return Some(Ignored::NotVisible);
+        return Some(Ignored::NotRendered);
     }
     if n.attr("aria-hidden")
         .is_some_and(|v| v.trim().eq_ignore_ascii_case("true"))
@@ -369,4 +358,72 @@ fn element_ignored(
         return Some(Ignored::Presentational);
     }
     None
+}
+
+#[test]
+#[ignore = "timing; run in release on a quiet host"]
+#[allow(clippy::disallowed_methods)]
+fn profile_names() {
+    use std::hint::black_box;
+    use std::time::Instant;
+
+    let repeated = format!(
+        "<span hidden id='label'>Add to cart</span>{}",
+        "<button aria-labelledby='label'></button>".repeat(1000)
+    );
+    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../bench/fixtures/pages/long-list.html");
+    let list = std::fs::read_to_string(path).unwrap();
+    for (case, html) in [("long-list", list), ("shared-label", repeated)] {
+        let dom = pageon_dom::parse_document(&html, Default::default());
+        let layout = Layout::new(&dom, Default::default(), &[], None);
+        assert!(layout.error().is_none());
+        let tree = Tree::build(&dom, Some(&layout));
+        assert_eq!(
+            tree.nodes
+                .iter()
+                .filter(|n| n.role == "button" && n.name == "Add to cart")
+                .count(),
+            1000
+        );
+        let ix = Index::new(&dom);
+        let mut samples = [0; 11];
+        for sample in &mut samples {
+            let start = Instant::now();
+            let names = black_box(tree.names(&dom, &ix, Some(&layout)));
+            *sample = start.elapsed().as_micros();
+            assert!(names.iter().eq(tree.nodes.iter().map(|n| &n.name)));
+        }
+        samples.sort_unstable();
+        println!("{case} names median us: {}", samples[5]);
+    }
+}
+
+#[test]
+fn forward_labels_are_independent_of_visual_actionability() {
+    let dom = pageon_dom::parse_document(
+        r#"<button style="opacity:0" aria-labelledby="later"></button>
+        <button aria-labelledby="later"></button>
+        <span hidden id="later">Buy</span>
+        <button id="self" aria-labelledby="self later" aria-label="Now"></button>
+        <button style="visibility:hidden">Hidden</button>"#,
+        Default::default(),
+    );
+    let layout = Layout::new(&dom, Default::default(), &[], None);
+    let tree = Tree::build(&dom, Some(&layout));
+    let buttons: Vec<_> = tree
+        .nodes()
+        .iter()
+        .filter(|n| n.role == "button")
+        .map(|n| (n.name.as_str(), n.ignored))
+        .collect();
+    assert_eq!(
+        buttons,
+        [
+            ("Buy", None),
+            ("Buy", None),
+            ("Now Buy", None),
+            ("", Some(Ignored::NotVisible))
+        ]
+    );
 }

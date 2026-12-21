@@ -297,3 +297,122 @@ addEventListener('message', (e) => { e.source.postMessage(e.data + 1, '*'); });
     let first = text_of(tab.document(), "n");
     assert!(first.parse::<u32>().unwrap_or(0) >= 1, "{first}");
 }
+
+#[test]
+fn sibling_frames_bind_their_own_request_identity() {
+    let source = site(vec![
+        html(
+            "https://a.test/",
+            "<iframe src=/one></iframe><iframe src=/two></iframe>",
+        ),
+        html("https://a.test/one", "<script>fetch('/shared')</script>"),
+        html("https://a.test/two", "<script>fetch('/shared')</script>"),
+        html("https://a.test/shared", "first"),
+        html("https://a.test/shared", "second"),
+    ]);
+    let rec = Recording::new(Replay::new(source));
+    {
+        let session = Session::new(&rec);
+        let _tab = session
+            .open("https://a.test/", LoadOptions::default())
+            .unwrap();
+    }
+    let mut log = rec.log();
+    let hits: Vec<_> = log
+        .exchanges
+        .iter()
+        .enumerate()
+        .filter_map(|(i, e)| e.url.ends_with("/shared").then_some(i))
+        .collect();
+    assert_eq!(hits.len(), 2);
+    assert_ne!(
+        log.exchanges[hits[0]].identity,
+        log.exchanges[hits[1]].identity
+    );
+    log.exchanges.swap(hits[0], hits[1]);
+    let again = Recording::resume(log.clone(), 0, Replay::new(log.clone()), true).unwrap();
+    let mut sb = sandbox(&again);
+    let mismatch = rerun(&mut Caged::new(&mut sb), &log.steps, 0, &mut |_, _| {}).unwrap_err();
+    assert_eq!(
+        mismatch.detail,
+        format!("exchange {}: request context or headers", hits[0])
+    );
+}
+
+#[test]
+fn replacing_only_the_child_document_invalidates_its_targets() {
+    use pageon_agent::{Budget, Episode, Mode, RefError};
+    let url = "https://a.test/";
+    let load = || {
+        let session = Session::new(Replay::new(site(vec![
+            html(url, "<button>Parent</button><iframe src=/child></iframe>"),
+            html("https://a.test/child", "<button>Edit</button>"),
+        ])));
+        let tab = session.open(url, LoadOptions::default()).unwrap();
+        tab.document().clone()
+    };
+    let first = load();
+    let second = load();
+    let mut capture = first.capture(Default::default());
+    let mut episode = Episode::new(Budget::o200k(4000), Mode::Full);
+    let view = episode.observe(&capture);
+    let parent = find(&view, "button", "Parent");
+    let child = find(&view, "button", "Edit");
+    let target = episode.key(&child).unwrap();
+    assert!(first.node_for(&target).is_some());
+    assert!(second.node_for(&target).is_none());
+    // Simulate a child navigation with an identical tree and stable frame slot.
+    let next = second.capture(Default::default());
+    capture.frames[1] = next.frames[1].clone();
+    assert!(matches!(
+        episode.resolve(&child, &capture),
+        Err(RefError::Stale { .. })
+    ));
+    let updated = episode.observe(&capture);
+    assert_ne!(find(&updated, "button", "Edit"), child);
+    assert_eq!(find(&updated, "button", "Parent"), parent);
+    assert!(episode.key(&child).is_none());
+}
+
+#[test]
+fn a_frame_losing_interaction_access_cannot_receive_an_old_click() {
+    for mutation in ["remove()", "hidden = true", "setAttribute('inert','')"] {
+        let url = "https://a.test/";
+        let page = format!(
+            r#"<button id="stop">Stop</button><iframe id="field" src="/child"></iframe>
+            <script>document.getElementById('stop').onclick = () => document.getElementById('field').{mutation};</script>"#
+        );
+        let session = Session::new(Replay::new(site(vec![
+            html(url, &page),
+            html(
+                "https://a.test/child",
+                r#"<button onclick="this.textContent='wrong'">Edit</button>"#,
+            ),
+        ])));
+        let mut tab = session.open(url, LoadOptions::default()).unwrap();
+        let view = tab.observe();
+        let child = find(&view, "button", "Edit");
+        act(
+            &mut tab,
+            &format!("click {}", find(&view, "button", "Stop")),
+        );
+        let result = act(&mut tab, &format!("click {child}"));
+        assert!(result.starts_with("error"), "{mutation}: {result}");
+        assert!(!tab.observe().contains("wrong"));
+    }
+}
+
+#[test]
+fn a_visible_frame_edge_does_not_authorize_a_covered_child_button() {
+    let url = "https://a.test/";
+    let page = r#"<iframe style="position:absolute;left:0;top:0;width:400px;height:200px" src="/child"></iframe>
+        <div style="position:absolute;left:0;top:0;width:140px;height:80px;z-index:5;background:red"></div>"#;
+    let session = Session::new(Replay::new(site(vec![
+        html(url, page),
+        html("https://a.test/child", "<button>Edit</button>"),
+    ])));
+    let mut tab = session.open(url, LoadOptions::default()).unwrap();
+    let child = find(&tab.observe(), "button", "Edit");
+    let result = act(&mut tab, &format!("click {child}"));
+    assert!(result.contains("covered"), "{result}");
+}

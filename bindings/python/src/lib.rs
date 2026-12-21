@@ -171,7 +171,7 @@ impl PyEpisode {
         self.inner.note_action(verb, reference, error);
     }
 
-    /// Returns a dict: `{"ok": True, backend_node_id, frame_id, bid, relocated}` or
+    /// Returns a dict: `{"ok": True, backend_node_id, frame_id, bid, document_generation}` or
     /// `{"ok": False, kind, message, since_step?, candidates?, covered_by?}`.
     fn resolve_raw<'py>(
         &self,
@@ -186,7 +186,7 @@ impl PyEpisode {
                 d.set_item("backend_node_id", t.backend_node_id)?;
                 d.set_item("frame_id", t.frame_id)?;
                 d.set_item("bid", t.bid)?;
-                d.set_item("relocated", t.relocated)?;
+                d.set_item("document_generation", t.document_generation)?;
             }
             Err(e) => {
                 d.set_item("ok", false)?;

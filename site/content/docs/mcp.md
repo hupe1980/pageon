@@ -18,7 +18,19 @@ It speaks MCP `2026-07-28`, where every request carries its own version and capa
 
 Use the optional `dialog` string on `browser_click`, `browser_type`, `browser_select`, `browser_press`, `browser_paste` and `browser_call_tool`. The session default is dismissal. For passwords use `browser_type` with a configured `secret://NAME`. On `password_requires_secret`, retry with that handle.
 
-If `browser_open` or `browser_tabs` fails before loading the new document, the previous tab keeps its refs, form values and history. Read `structuredContent.error` before retrying.
+Run `pageon mcp --max-requests 100 --max-payload-bytes 8388608` to share
+100 attempts and 8 MiB of decoded payload across tabs and previews.
+Call `browser_tabs` with just `{"action":"usage"}` to read `structuredContent.usage`.
+The query takes no page step and accepts no `expect` or tab argument.
+
+Start `pageon mcp --request-rules rules.json` to count matches or add
+`--rules-mode block` to refuse them. Inspect `structuredContent.usage.rules`.
+Only the operator can select a [rule pack](@/docs/security.md#request-rules).
+A [sandbox stop](@/docs/security.md#sandbox-limits) returns `isError: true` and
+`structuredContent.sandbox_stop`. Check dispatch and any receipt before starting a new session.
+The report belongs to the triggering call. Receipt lookups do not repeat it.
+
+If `browser_open` or `browser_tabs` fails before loading the new document and the sandbox remains active, the previous tab keeps its refs, form values and history. Read `structuredContent.error` before retrying.
 
 For a trusted local app, start the server with
 `pageon mcp --private-network loopback --origin http://localhost:3000`.
@@ -35,7 +47,7 @@ claude mcp add pageon -- pageon mcp
 
 # Scoped to one site, with a credential the model never sees
 PAGEON_SECRET_SHOP=… claude mcp add shop -- pageon mcp \
-  --origin https://shop.example --secret shop@https://shop.example
+  --origin https://shop.example --secret shop@https://shop.example --approve
 ```
 
 Claude Desktop, Cursor and other hosts take the same command in their JSON config:
@@ -79,6 +91,8 @@ collector that is down costs a call nothing.
 
 ## Tools
 
+Call `browser_tabs` with `{"action":"list"}` to inspect `structuredContent.permissions`. Live writes need an explicit origin and an approver or guard.
+
 `browser_find {"query":"product 7"}` reports separate counts for complete and partial matches. Check the first result and its flags before acting. Use [section search](@/docs/views.md#search-one-section) to narrow the results.
 
 Call `browser_view` with `{"kind":"markdown"}` to read. For `[Guide][e7]`, call `browser_click` with `{"ref":"e7"}` in the same tab. To inspect destinations, use `{"kind":"markdown","links":true}`. Other view kinds reject the `links` field.
@@ -86,13 +100,18 @@ Call `browser_view` with `{"kind":"markdown"}` to read. For `[Guide][e7]`, call 
 | Group | Tools |
 | --- | --- |
 | Read | `browser_open`, [`browser_observe`](@/docs/views.md#budgets), [`browser_find`](@/docs/views.md#finding-elements), `browser_view` (`markdown`, `text`, `requests`, `errors`, `console`), `browser_screenshot` |
-| Tabs | `browser_tabs` (`new`, `select`, `close`, `list`) |
+| Inspect writes | `browser_receipt` with `{"id":"…"}` from `structuredContent.receipt.id` returns the [write decisions](@/docs/actions.md#write-receipts) |
+| Tabs | `browser_tabs` (`new`, `select`, `close`, `list`, `usage`) |
 | Act | `browser_click`, `browser_type`, `browser_upload`, `browser_press`, `browser_select`, `browser_paste`, `browser_hover`, `browser_drag`, `browser_scroll`, `browser_wait`, `browser_back`, `browser_forward`, `browser_call_tool` |
 | Explore | `browser_lookahead`, `browser_reset` |
 | Reuse | `browser_workflow_save`, `browser_workflow_run` |
 | People | `browser_takeover` |
 
-Workflow runs can submit forms. Takeover lets a person act on the live page. Both tools advertise potentially destructive actions. Lookahead can make live reads, and resetting the session cannot reverse external effects. Treat tool annotations as hints when choosing an action.
+With request rules enabled, `browser_reset`, `browser_lookahead` and
+`browser_workflow_save` are unavailable. A live workflow still passes through
+the same policy on every request.
+
+Workflow runs can submit forms. Takeover lets a person act on the live page. Both tools advertise potentially destructive actions. Lookahead defaults to offline. Reset cannot reverse external effects. Treat tool annotations as hints when choosing an action.
 
 Every action answers with its [outcome](@/docs/actions.md#outcomes), what changed on the page,
 and its step number. A failure is an `isError` result with a `kind` and guidance on what to do
@@ -129,8 +148,7 @@ one as a tab, so nothing loads that the agent did not choose. `browser_reset` an
   rebuilt exactly from the session's own recording: nothing is sent again, so an order placed
   later is not placed twice, and the refs are the ones the agent had then.
 - **`browser_lookahead {"actions": ["click e12"]}`** tries actions on a fork of the page and
-  returns what the agent would see. The page, its storage and the recording are untouched, and
-  any request that could change something is held, not sent. See
+  returns a prediction. Check `pending` for held writes and `unavailable` for missing resources. See
   [lookahead](@/docs/lookahead.md).
 
 ## Cost

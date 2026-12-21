@@ -8,6 +8,7 @@ import re
 import statistics
 import threading
 import time
+from collections.abc import Iterator
 from functools import partial
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -39,9 +40,10 @@ STEPS: list[float] = []
 
 
 @pytest.fixture(autouse=True)
-def _env(monkeypatch: pytest.MonkeyPatch) -> None:
+def _env(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
     import pageon.browsergym
     import playwright.sync_api
+    from browsergym.core import registration
 
     monkeypatch.setenv("MINIWOB_URL", MINIWOB.as_uri() + "/")
     monkeypatch.setenv("PAGEON_BIN", BIN)
@@ -50,7 +52,13 @@ def _env(monkeypatch: pytest.MonkeyPatch) -> None:
         raise AssertionError("Chromium was launched")
 
     monkeypatch.setattr(playwright.sync_api.BrowserType, "launch", no_chromium)
-    pageon.browsergym.register(replace=True)
+    # Later Chromium controls in this process must use BrowserGym's original factory.
+    original = registration.BrowserEnv
+    try:
+        pageon.browsergym.register(replace=True)
+        yield
+    finally:
+        registration.BrowserEnv = original
 
 
 def bid(ax: str, role: str, name: str) -> str:

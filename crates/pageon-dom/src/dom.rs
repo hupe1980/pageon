@@ -910,11 +910,8 @@ impl Dom {
     pub fn traverse(&self, id: NodeId) -> Traverse<'_> {
         Traverse {
             dom: self,
-            stack: if self.get(id).is_some() {
-                vec![(id, false)]
-            } else {
-                Vec::new()
-            },
+            root: id,
+            next: self.get(id).map(|_| Edge::Enter(id)),
         }
     }
 }
@@ -944,25 +941,33 @@ pub enum Edge {
     Leave(NodeId),
 }
 
-/// Iterative pre-order traversal with enter/leave events.
+/// Pre-order traversal with enter/leave events and constant auxiliary space.
 pub struct Traverse<'a> {
     dom: &'a Dom,
-    stack: Vec<(NodeId, bool)>,
+    root: NodeId,
+    next: Option<Edge>,
 }
 
 impl Iterator for Traverse<'_> {
     type Item = Edge;
 
     fn next(&mut self) -> Option<Edge> {
-        let (id, entered) = self.stack.pop()?;
-        if entered {
-            return Some(Edge::Leave(id));
-        }
-        self.stack.push((id, true));
-        let kids: Vec<NodeId> = self.dom.children(id).collect();
-        self.stack
-            .extend(kids.into_iter().rev().map(|k| (k, false)));
-        Some(Edge::Enter(id))
+        let edge = self.next?;
+        self.next = match edge {
+            Edge::Enter(id) => Some(
+                self.dom
+                    .first_child(id)
+                    .map_or(Edge::Leave(id), Edge::Enter),
+            ),
+            // A subtree root can have both a parent and a following sibling.
+            Edge::Leave(id) if id == self.root => None,
+            Edge::Leave(id) => self
+                .dom
+                .next_sibling(id)
+                .map(Edge::Enter)
+                .or_else(|| self.dom.parent(id).map(Edge::Leave)),
+        };
+        Some(edge)
     }
 }
 

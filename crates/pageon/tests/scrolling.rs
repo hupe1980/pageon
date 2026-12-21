@@ -364,7 +364,11 @@ fn screenshots_show_the_scrolled_viewport() {
 
 #[test]
 fn a_lookahead_scrolls_on_the_fork_only() {
-    let env = Replay::new(site_log());
+    // The preview consumes an ordered feed recording, without unrelated pages.
+    let mut log = site_log();
+    log.exchanges
+        .retain(|e| e.url.starts_with("https://scroll.test/feed"));
+    let env = Replay::new(log);
     let mut sb = Sandbox::new(
         &env,
         SandboxOptions {

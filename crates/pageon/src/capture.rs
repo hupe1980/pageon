@@ -56,6 +56,18 @@ pub(crate) fn entries(root: &Document) -> Vec<Entry<'_>> {
         }
         i += 1;
     }
+    // Keep breadth-first slots aligned with the live frame tree, but never
+    // expose a detached document or any of its descendants through a capture.
+    for i in 1..out.len() {
+        if let (Some(parent), Some(owner)) = (out[i].parent, out[i].owner)
+            && !out[parent]
+                .doc
+                .is_some_and(|doc| doc.dom().is_connected(owner))
+        {
+            out[i].doc = None;
+            out[i].failed = true;
+        }
+    }
     out
 }
 
@@ -104,7 +116,7 @@ struct Facts {
 }
 
 /// The size of an `<iframe>`'s content box in its parent's layout.
-fn content_size(layout: &Layout, owner: NodeId) -> Option<Viewport> {
+pub(crate) fn content_size(layout: &Layout, owner: NodeId) -> Option<Viewport> {
     let b = layout.box_of(owner)?;
     let px = |p: &str| {
         layout
@@ -143,6 +155,7 @@ pub(crate) fn build(doc: &Document, viewport: Viewport) -> (Capture, bool) {
             layouts.push(None);
             out_frames.push(CFrame {
                 frame_id,
+                document_generation: None,
                 parent_frame_id: entry.parent.map(|p| format!("F{p}")),
                 owner_backend_node_id: owner_backend,
                 url: entry.url.clone(),
@@ -189,6 +202,7 @@ pub(crate) fn build(doc: &Document, viewport: Viewport) -> (Capture, bool) {
         let ax_nodes = ax_nodes(fi, dom, &tree);
         out_frames.push(CFrame {
             frame_id,
+            document_generation: entry.parent.map(|_| fdoc.nav),
             parent_frame_id: entry.parent.map(|p| format!("F{p}")),
             owner_backend_node_id: owner_backend,
             url: entry.url.clone(),
@@ -255,17 +269,6 @@ pub(crate) fn build(doc: &Document, viewport: Viewport) -> (Capture, bool) {
 
 use pageon_agent::Capture;
 
-const STYLES: [&str; 8] = [
-    "display",
-    "visibility",
-    "opacity",
-    "pointer-events",
-    "cursor",
-    "position",
-    "z-index",
-    "overflow",
-];
-
 fn document(
     fi: usize,
     doc: &Document,
@@ -276,14 +279,15 @@ fn document(
 ) -> DocumentSnapshot {
     let mut nodes = NodeTreeSnapshot::default();
     let mut lay = LayoutTreeSnapshot::default();
-    let mut index_of: HashMap<NodeId, i64> = HashMap::new();
-    let mut facts: HashMap<NodeId, Facts> = HashMap::new();
+    // Each open ancestor has a snapshot index and, if rendered, a facts index.
+    let mut ancestors: Vec<(i64, Option<usize>)> = Vec::new();
+    let mut facts = Vec::new();
+    let mut rows = Vec::new();
     let drops: std::collections::HashSet<NodeId> = doc.drop_targets().iter().copied().collect();
     // Paint order: stacking bucket, then z-index, then tree order.
-    let mut paint_keys: Vec<(i32, i32, usize, NodeId)> = Vec::new();
+    let mut paint_keys = Vec::new();
     let mut skip_depth: Option<usize> = None;
     let mut depth = 0usize;
-    let mut order = 0usize;
     for e in dom.traverse(dom.root()) {
         match e {
             Edge::Enter(id) => {
@@ -308,12 +312,9 @@ fn document(
                     }
                 };
                 let idx = nodes.backend_node_id.len() as i64;
-                index_of.insert(id, idx);
-                nodes.parent_index.push(
-                    dom.parent(id)
-                        .and_then(|p| index_of.get(&p).copied())
-                        .unwrap_or(-1),
-                );
+                let (parent, parent_facts) = ancestors.last().copied().unwrap_or((-1, None));
+                nodes.parent_index.push(parent);
+                let mut own_facts = None;
                 nodes.node_type.push(ty);
                 nodes.node_name.push(s.id(&name));
                 nodes.node_value.push(value.map(|v| s.id(&v)).unwrap_or(-1));
@@ -346,54 +347,52 @@ fn document(
                             (_, 0) => 2,
                             _ => 3,
                         };
-                        paint_keys.push((bucket, if bucket == 1 { 0 } else { z }, order, id));
-                        facts.insert(id, f);
+                        let slot = facts.len();
+                        paint_keys.push((bucket, if bucket == 1 { 0 } else { z }, slot));
+                        facts.push(f);
+                        own_facts = Some(slot);
+                        rows.push((idx, slot));
                     }
+                } else if let NodeData::Text(t) = &n.data
+                    && !t.trim().is_empty()
+                    && let Some(slot) = parent_facts
+                {
+                    rows.push((idx, slot));
                 }
-                order += 1;
+                ancestors.push((idx, own_facts));
             }
             Edge::Leave(_) => {
-                if skip_depth == Some(depth) {
+                if skip_depth.is_none() {
+                    ancestors.pop();
+                } else if skip_depth == Some(depth) {
                     skip_depth = None;
                 }
                 depth -= 1;
             }
         }
     }
-    paint_keys.sort();
-    for (rank, (_, _, _, id)) in paint_keys.iter().enumerate() {
-        if let Some(f) = facts.get_mut(id) {
-            f.paint = rank as i64;
-        }
+    // Slots are unique and assigned in tree order, including for tied z-indices.
+    paint_keys.sort_unstable();
+    for (rank, (_, _, slot)) in paint_keys.into_iter().enumerate() {
+        facts[slot].paint = rank as i64;
     }
-    // Layout objects in tree order: elements with facts, and text whose element has them.
-    for e in dom.traverse(dom.root()) {
-        let Edge::Enter(id) = e else { continue };
-        let Some(&idx) = index_of.get(&id) else {
-            continue;
-        };
-        let f = match dom.get(id).map(|n| &n.data) {
-            Some(NodeData::Element { .. }) => facts
-                .get(&id)
-                .map(|f| (f.bounds, f.styles.clone(), f.paint, f.scroll)),
-            Some(NodeData::Text(t)) if !t.trim().is_empty() => {
-                dom.parent(id).and_then(|p| facts.get(&p)).map(|f| {
-                    let mut st = f.styles.clone();
-                    st[0] = "inline".into();
-                    st[2] = "1".into();
-                    (f.bounds, st, f.paint, None)
-                })
-            }
-            _ => None,
-        };
-        if let Some((bounds, styles, paint, scroll)) = f {
-            lay.node_index.push(idx);
-            lay.bounds.push(bounds.to_vec());
-            lay.styles.push(styles.iter().map(|v| s.id(v)).collect());
-            lay.paint_orders.push(paint);
-            lay.scroll_rects
-                .push(scroll.map(|r| r.to_vec()).unwrap_or_default());
+    // Intern styles after all DOM strings to preserve snapshot string indices.
+    for (idx, slot) in rows {
+        let f = &facts[slot];
+        let mut styles = f.styles.each_ref().map(String::as_str);
+        let mut scroll = f.scroll;
+        if nodes.node_type[idx as usize] == 3 {
+            styles[0] = "inline";
+            styles[2] = "1";
+            scroll = None;
         }
+        lay.node_index.push(idx);
+        lay.bounds.push(f.bounds.to_vec());
+        lay.styles
+            .push(styles.into_iter().map(|v| s.id(v)).collect());
+        lay.paint_orders.push(f.paint);
+        lay.scroll_rects
+            .push(scroll.map(|r| r.to_vec()).unwrap_or_default());
     }
     DocumentSnapshot {
         document_url: s.id(doc.final_url()),
@@ -404,10 +403,10 @@ fn document(
 }
 
 fn element_facts(l: &Layout, id: NodeId) -> Option<Facts> {
-    if l.visibility(id) == pageon_layout::Visibility::NotRendered {
+    if l.css_visibility(id) == pageon_layout::Visibility::NotRendered {
         return None;
     }
-    let mut styles = STYLES.map(|p| l.style(id, p).unwrap_or_default());
+    let mut styles = l.snapshot_styles(id).unwrap_or_default();
     if styles[0] == "contents" {
         return None; // no box of its own; children carry the layout
     }

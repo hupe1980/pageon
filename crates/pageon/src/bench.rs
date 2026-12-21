@@ -238,12 +238,11 @@ fn recording(
 ) -> Result<(String, PathBuf), String> {
     let path = Path::new(page);
     if !page.contains("://") && path.is_file() {
-        let text = std::fs::read_to_string(path)
-            .map_err(|e| format!("cannot read {}: {e}", path.display()))?;
-        let log: serde_json::Value = serde_json::from_str(&text)
-            .map_err(|e| format!("{} is not a recording: {e}", path.display()))?;
-        let url = log["steps"][0]["input"]["open"]["url"]
-            .as_str()
+        let log = pageon_env::Log::load(path).map_err(|e| format!("{}: {e}", path.display()))?;
+        let url = log
+            .steps
+            .first()
+            .and_then(|step| step.input["open"]["url"].as_str())
             .ok_or_else(|| format!("{} does not start by opening a page", path.display()))?;
         return Ok((url.into(), path.to_path_buf()));
     }

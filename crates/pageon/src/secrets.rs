@@ -434,6 +434,14 @@ impl<E: Env> Env for Secrets<E> {
         self.inner.recorder()
     }
 
+    fn preview(&self) -> Option<pageon_env::Replay> {
+        if self.secrets.is_empty() {
+            self.inner.preview()
+        } else {
+            None
+        }
+    }
+
     fn profile(&self) -> pageon_env::Profile {
         self.inner.profile()
     }

@@ -693,9 +693,12 @@ impl ElementCx<'_> {
     fn draw_marker(&self, scene: &mut impl PaintScene, pos: Point) {
         if let Some(ListItemLayout {
             marker,
-            position: ListItemLayoutPosition::Outside(layout),
+            position: ListItemLayoutPosition::Outside(cell),
         }) = self.list_item
         {
+            let layout = cell.get_or_init(|| {
+                crate::boxes::list::shape_marker(self.node.id, &self.style, marker)
+            });
             // Right align and pad the bullet when rendering outside
             let x_padding = match marker {
                 Marker::Char(_) => 8.0,
@@ -717,7 +720,10 @@ impl ElementCx<'_> {
                 .and_then(|text_layout| Some((text_layout, text_layout.layout.lines().next()?)))
             {
                 (first_text_line.metrics().baseline
-                    - layout.lines().next().unwrap().metrics().baseline)
+                    - layout
+                        .lines()
+                        .next()
+                        .map_or(0.0, |line| line.metrics().baseline))
                     / layout.scale()
                     + text_layout.block_offset
             } else {

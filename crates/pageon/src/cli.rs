@@ -84,7 +84,7 @@ pub enum SessionCommand {
     ///
     /// Examples:
     ///   pageon open https://example.com
-    ///   pageon open https://shop.example --origin https://shop.example --secret shop@https://shop.example
+    ///   pageon open https://shop.example --origin https://shop.example --secret shop@https://shop.example --approve
     ///   pageon open localhost:3000 --local
     ///   pageon -s b open https://other.example      # a second, separate session
     ///
@@ -93,7 +93,7 @@ pub enum SessionCommand {
     #[command(verbatim_doc_comment)]
     Open {
         /// Allow only the target's loopback origin, including its port.
-        #[arg(long, conflicts_with_all = ["private_network", "origin", "read_origin"])]
+        #[arg(long, conflicts_with_all = ["private_network", "origin", "read_origin", "deny_network"])]
         local: bool,
         /// An http(s) URL, a local file (with --allow-files), or download:N.
         url: String,
@@ -105,6 +105,8 @@ pub enum SessionCommand {
     /// The session process (started by `pageon open`).
     #[command(hide = true)]
     Session {
+        #[arg(long, hide = true)]
+        rules_id: Option<String>,
         /// Ignored (the URL `open` was given).
         url: Option<String>,
         #[command(flatten)]
@@ -283,6 +285,10 @@ pub enum SessionCommand {
         #[arg(long, value_name = "REF")]
         r#ref: Option<String>,
     },
+    /// Inspect a recent write receipt without acting again.
+    Receipt { id: String },
+    /// Show session usage and limits without a page action.
+    Usage,
     /// Tabs: list (default), new URL, select tN, close [tN].
     Tabs {
         /// List, open, select or close a tab.
@@ -297,7 +303,7 @@ pub enum SessionCommand {
         /// The step (each reply ends with `step N`); 0 is the open.
         step: Option<u64>,
     },
-    /// Try actions on a fork and see the result; the page is unchanged, writes are held.
+    /// Preview actions offline. Writes are held and missing resources stop the preview.
     Lookahead {
         /// Actions as text: "click e5", "type e3 ada", "press Enter".
         #[arg(required = true)]
@@ -406,7 +412,9 @@ pub fn run(
         SessionCommand::Sessions => return sessions(output),
         SessionCommand::Ui => return ui(name, output),
         SessionCommand::Close { all } => return close(name, all, output),
-        SessionCommand::Session { open, .. } => return session(name, &open),
+        SessionCommand::Session { open, rules_id, .. } => {
+            return session(name, &open, rules_id.as_deref());
+        }
         _ => {}
     }
     let dir = match dir() {
@@ -416,6 +424,33 @@ pub fn run(
             return ExitCode::from(2);
         }
     };
+    // Refuse malformed grants before writing startup options or replacing an empty session.
+    if let SessionCommand::Open { open, .. } = &command
+        && let Err(error) = open.session.scoped_config().permissions()
+    {
+        output.error("invalid_origin", &error.to_string(), &error.guidance());
+        return super::config_failed(&error);
+    }
+    if let SessionCommand::Open { open, .. } = &command
+        && let Some(file) = &open.watch.request_rules
+    {
+        match pageon::RequestRules::load(file) {
+            Ok(pack) => {
+                // An explicit report mode and its default identify the same session.
+                startup.retain(|option| option != "--rules-mode=report");
+                startup.push(format!("--rules-id={}", pack.fingerprint()).into());
+            }
+            Err(why) => {
+                output.error(
+                    "request_rules",
+                    why,
+                    "Provide a valid local version 1 rule pack",
+                );
+                eprintln!("error: {why}");
+                return ExitCode::from(2);
+            }
+        }
+    }
     let local = matches!(command, SessionCommand::Open { local: true, .. });
     let (tool, args, image) = match tool_call(command) {
         Ok(Some(call)) => call,
@@ -625,6 +660,8 @@ fn tool_call(
             image = Some(file);
             ("browser_screenshot", a)
         }
+        SessionCommand::Usage => ("browser_tabs", json!({"action":"usage"})),
+        SessionCommand::Receipt { id } => ("browser_receipt", json!({"id":id})),
         SessionCommand::Tabs { action, target, .. } => {
             let a = match (action, target) {
                 (TabAction::List, _) => json!({"action": "list"}),
@@ -761,6 +798,13 @@ fn print_reply(
     let unmet = fields["expectations"]
         .as_array()
         .is_some_and(|c| c.iter().any(|c| c["ok"] == false));
+    if output.json && (failed || unmet) {
+        for key in ["receipt", "sandbox_stop"] {
+            if fields[key].is_object() {
+                output.body[key] = fields[key].take();
+            }
+        }
+    }
     if output.json && !failed && !unmet {
         output.body = fields.take();
         output.body["text"] = Value::String(std::mem::take(&mut text));
@@ -772,7 +816,7 @@ fn print_reply(
         output.error(
             "expectation",
             "An expectation failed",
-            "Inspect the evidence before retrying",
+            "Inspect the evidence and destination. Do not repeat an uncertain write.",
         );
         eprintln!("{}", diagnostic(&text).trim_end());
         return ExitCode::from(8);
@@ -965,10 +1009,19 @@ fn ensure(
         if options == before {
             return Ok(None);
         }
-        let reply = exchange(
-            stream,
-            &json!({"jsonrpc":"2.0","id":1,"method":"pageon/closeIfEmpty"}),
-        );
+        // An empty session can still own a pinned pack and earlier decisions.
+        let pinned = options
+            .iter()
+            .chain(&before)
+            .any(|s| s.as_encoded_bytes().starts_with(b"--rules-id="));
+        let reply = if pinned {
+            None
+        } else {
+            exchange(
+                stream,
+                &json!({"jsonrpc":"2.0","id":1,"method":"pageon/closeIfEmpty"}),
+            )
+        };
         if !reply.is_some_and(|r| r["result"]["closed"] == true) {
             let message = format!("session {name:?} is already running with different options");
             let guidance = format!("Run pageon -s {name} close, then retry your open command");
@@ -1058,7 +1111,7 @@ fn write_private(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
 }
 
 /// The session process: MCP on the socket until closed or idle, then state and recording.
-fn session(name: &str, open: &OpenArgs) -> ExitCode {
+fn session(name: &str, open: &OpenArgs, rules_id: Option<&str>) -> ExitCode {
     let dir = match dir() {
         Ok(d) => d,
         Err(e) => {
@@ -1072,6 +1125,9 @@ fn session(name: &str, open: &OpenArgs) -> ExitCode {
         Err(code) => return code,
     };
     prepared.options.allow_files = s.allow_files;
+    if let Err(code) = open.watch.apply_rules(&mut prepared.config, rules_id) {
+        return code;
+    }
     let sign_ins = match open.watch.sign_ins() {
         Ok(s) => s,
         Err(code) => return code,
@@ -1090,6 +1146,8 @@ fn session(name: &str, open: &OpenArgs) -> ExitCode {
     let options = pageon::mcp::McpOptions {
         surface: pageon::Surface::Cli,
         sandbox: !s.no_sandbox,
+        max_requests: open.watch.max_requests,
+        max_payload_bytes: open.watch.max_payload_bytes,
         load: prepared.options,
         budget: pageon::Budget::o200k(s.budget),
         state: prepared.state.clone(),

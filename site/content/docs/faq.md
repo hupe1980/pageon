@@ -9,7 +9,7 @@ seo_title = "Browser compatibility, security and replay FAQ"
 
 ## How is pageon different from headless Chrome with Playwright MCP?
 
-pageon has its own browser engine. Agents receive a compact view with element references, can check action results and can replay recorded requests offline. Playwright clients can connect over [CDP](@/docs/cdp.md).
+Playwright MCP controls a browser such as Chrome. pageon runs its own Rust engine with V8 and provides an MCP server. Choose Chrome when you need exact Chrome behavior. Use pageon for compact control lists, action checks and offline replay. Playwright clients can use [supported CDP methods](@/docs/cdp.md).
 
 ## Will my site work?
 

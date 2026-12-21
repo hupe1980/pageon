@@ -452,6 +452,16 @@ impl Run<'_> {
         let r = self
             .env
             .fetch(&Request {
+                source: pageon_env::RequestSource {
+                    origin: req
+                        .client
+                        .as_ref()
+                        .map(|c| c.origin().ascii_serialization())
+                        .unwrap_or_default(),
+                    frame: req.client.as_ref().map_or(0, |c| c.frame_id),
+                    generation: req.client.as_ref().map_or(0, |c| c.generation),
+                    destination: req.dest.as_str().into(),
+                },
                 method: method.to_string(),
                 url: url.to_string(),
                 headers,

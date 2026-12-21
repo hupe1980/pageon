@@ -146,9 +146,8 @@ fn boxes_match_chromium() {
     // The pooled rate is dominated by large pages; the per-fixture mean is the ratchet for gaps.
     // Target 80 %, measured 74.7 %: inline boxes take their line's height (labels beside form
     // controls) and lines holding controls are a few px taller, which accumulates down a form;
-    // tables lack caption boxes; CJK has no bundled font. Since scripts run, `<select>` has a box,
-    // so more elements are compared and the `forms` fixture's accumulated drift now shows. This
-    // floor only stops regressions; raise it as gaps close.
+    // tables lack caption boxes; CJK has no bundled font. The test includes `<select>` boxes
+    // in the forms fixture. Raise the floor as gaps close.
     assert!(
         m8 >= 74.5,
         "per-fixture mean ≤8px {m8:.1}% regressed (floor 74.5, target 80)"

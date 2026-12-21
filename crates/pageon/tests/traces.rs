@@ -227,11 +227,24 @@ fn a_trace_costs_little_per_step() {
 
 #[test]
 fn a_trace_carries_no_secret() {
+    check_trace_secret(true);
+    check_trace_secret(false);
+}
+
+fn check_trace_secret(send_secret: bool) {
     const SECRET: &str = "s3cret-value-9271";
     let page_html = "<input type=password aria-label=Key><button onclick=\"out.textContent = 'key ' + document.querySelector('input').value; \
         fetch('/save', {method: 'POST', body: document.querySelector('input').value})\">Save</button><p id=out></p>";
+    let body = if send_secret {
+        page_html.to_string()
+    } else {
+        page_html.replace(
+            "body: document.querySelector('input').value",
+            "body: 'public'",
+        )
+    };
     let log = site(vec![
-        html("https://k.test/", page_html),
+        html("https://k.test/", &body),
         ex(
             "POST",
             "https://k.test/save",
@@ -272,8 +285,12 @@ fn a_trace_carries_no_secret() {
     }
     let log = rec.log();
     let last = log.steps.len() - 1;
-    let again = Recording::resume(log.clone(), last, Replay::new(log.clone()), true)
-        .unwrap_or_else(|e| panic!("{e}"));
+    let replay = Recording::resume(log.clone(), last, Replay::new(log.clone()), true);
+    if send_secret {
+        assert!(matches!(replay, Err(e) if e == "exchange 2: insufficient request identity"));
+        return;
+    }
+    let again = replay.unwrap();
     let v = vault(&again);
     let s = Session::new(&v);
     let path = std::env::temp_dir().join(format!("pageon-trace-secret-{}.zip", std::process::id()));

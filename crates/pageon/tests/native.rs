@@ -359,3 +359,33 @@ fn footer_counts_are_engine_owned_and_live_messages_survive() {
     );
     assert!(view.contains("\n… 30 more: link×30 "), "{view}");
 }
+
+#[test]
+fn text_rows_inherit_their_own_parent_geometry_and_paint() {
+    let doc = pageon::parse(
+        r#"<template>excluded</template><div style="opacity:.5;position:relative;z-index:3">first<span>inner</span>last</div><div>outside</div>"#,
+        "https://a.test/",
+    );
+    let capture = doc.capture(Viewport::default());
+    let snapshot = &capture.snapshots[0];
+    let document = &snapshot.documents[0];
+    let layout = &document.layout;
+    assert!(!snapshot.strings.iter().any(|s| s == "excluded"));
+    assert!(layout.node_index.windows(2).all(|pair| pair[0] < pair[1]));
+    let mut text = Vec::new();
+    for (row, &node) in layout.node_index.iter().enumerate() {
+        let i = node as usize;
+        if document.nodes.node_type[i] != 3 {
+            continue;
+        }
+        let parent = document.nodes.parent_index[i];
+        let parent_row = layout.node_index.binary_search(&parent).unwrap();
+        assert_eq!(layout.paint_orders[row], layout.paint_orders[parent_row]);
+        assert_eq!(layout.bounds[row], layout.bounds[parent_row]);
+        assert_eq!(snapshot.strings[layout.styles[row][0] as usize], "inline");
+        assert_eq!(snapshot.strings[layout.styles[row][2] as usize], "1");
+        assert!(layout.scroll_rects[row].is_empty());
+        text.push(snapshot.strings[document.nodes.node_value[i] as usize].as_str());
+    }
+    assert_eq!(text, ["first", "inner", "last", "outside"]);
+}

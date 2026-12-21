@@ -58,7 +58,47 @@ fn piece_count(bytes: &[u8]) -> usize {
     count
 }
 
+/// First o200k match on a nonempty printable ASCII line without contractions.
+/// A non-alphanumeric prefix can attach to a word. Only a space can attach
+/// to punctuation. Leave the last space of an internal run for the next match.
+fn ascii_piece_len(s: &[u8]) -> usize {
+    let first = s[0];
+    if first.is_ascii_digit() {
+        return s.iter().take(3).take_while(|b| b.is_ascii_digit()).count();
+    }
+    let mut end = usize::from(!first.is_ascii_alphanumeric());
+    if s.get(end).is_some_and(u8::is_ascii_alphabetic) {
+        while s.get(end).is_some_and(u8::is_ascii_uppercase) {
+            end += 1;
+        }
+        while s.get(end).is_some_and(u8::is_ascii_lowercase) {
+            end += 1;
+        }
+        return end;
+    }
+    if first == b' ' && !s.get(1).is_some_and(u8::is_ascii_punctuation) {
+        while s.get(end) == Some(&b' ') {
+            end += 1;
+        }
+        return end - usize::from(end > 1 && end < s.len());
+    }
+    while s.get(end).is_some_and(u8::is_ascii_punctuation) {
+        end += 1;
+    }
+    end
+}
+
 pub(crate) fn count(text: &str) -> usize {
+    if text.bytes().all(|b| matches!(b, b' '..=b'~') && b != b'\'') {
+        let mut rest = text.as_bytes();
+        let mut total = 0;
+        while !rest.is_empty() {
+            let (piece, tail) = rest.split_at(ascii_piece_len(rest));
+            total += piece_count(piece);
+            rest = tail;
+        }
+        return total;
+    }
     static RE: OnceLock<fancy_regex::Regex> = OnceLock::new();
     let re = RE.get_or_init(|| {
         fancy_regex::Regex::new(include_str!(concat!(env!("OUT_DIR"), "/pattern")))
@@ -97,4 +137,31 @@ fn matches_reference() {
             .collect();
         check(&s);
     }
+}
+
+#[test]
+fn ascii_boundaries_match_reference() {
+    let pattern = fancy_regex::Regex::new(tiktoken_rs::O200K_BASE_PAT_STR).unwrap();
+    let check = |text: &str| {
+        let mut rest = text.as_bytes();
+        for m in pattern.find_iter(text) {
+            let expected = m.unwrap().as_str().as_bytes();
+            let (piece, tail) = rest.split_at(ascii_piece_len(rest));
+            assert_eq!(piece, expected, "{text:?}");
+            rest = tail;
+        }
+        assert!(rest.is_empty());
+    };
+    // Every ordering of letter cases, digits, punctuation and spaces through length six.
+    for n in 1..=6 {
+        for mut i in 0..5usize.pow(n) {
+            let mut s = String::new();
+            for _ in 0..n {
+                s.push(char::from(b"Aa0! "[i % 5]));
+                i /= 5;
+            }
+            check(&s);
+        }
+    }
+    check("   XMLParser123456789   HTTP2://a.b/   ");
 }

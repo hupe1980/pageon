@@ -163,7 +163,7 @@ fn unexpected<T>() -> Result<T, NetError> {
 
 impl Env for BrokerEnv {
     fn fetch(&self, req: &Request) -> Result<Response, NetError> {
-        match self.ask(EnvCall::Fetch(req.clone()))? {
+        match self.ask(EnvCall::Fetch(Box::new(req.clone())))? {
             EnvReply::Fetch(r) => r,
             _ => unexpected(),
         }
@@ -262,6 +262,9 @@ impl pageon_env::Recorder for BrokerEnv {
     fn rewind(&self, _k: usize) -> Result<(), String> {
         Err("resets are driven by the broker".into())
     }
+
+    // The broker owns both the recording and interruption.
+    fn interrupt(&self) {}
 
     fn cancel(&self) {}
 

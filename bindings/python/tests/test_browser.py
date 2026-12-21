@@ -132,6 +132,7 @@ def test_errors_are_clear(shop: Path, tmp_path: Path, monkeypatch: pytest.Monkey
         with pytest.raises(ActionError) as err:
             browser.open("https://elsewhere.test/")
         assert err.value.kind == "navigation"
+        assert err.value.sandbox_stop is None
         assert "recording" in err.value.guidance and "elsewhere.test" not in err.value.guidance
 
 
@@ -267,6 +268,7 @@ def test_lookahead_sees_without_doing(shop: Path) -> None:
         page = tab.observe(full=True)
         la = tab.lookahead([f"click {ref(page, 'link', 'Sign in')}"])
         assert str(la).startswith("lookahead (the page is unchanged; writes were held")
+        assert not la.live_reads and not la.unavailable and not la.timed_out
         assert la.pending is None and la.error is None
         assert la.observation and "Password" in la.observation
         assert "no change" in tab.observe()
@@ -554,9 +556,8 @@ def test_find_under_heading(shop: Path) -> None:
 
 @pytest.mark.parametrize("value", ["false", "deny", "allow", 1])
 def test_private_network_rejects_accidental_grants(value) -> None:
-    with pytest.raises(ValueError, match="private_network"):
-        with Browser(binary=BIN, private_network=value):
-            pass
+    with pytest.raises(ValueError, match="private_network"), Browser(binary=BIN, private_network=value):
+        pass
 
 
 def test_loopback_requires_explicit_access(shop: Path) -> None:
@@ -565,9 +566,11 @@ def test_loopback_requires_explicit_access(shop: Path) -> None:
             browser.open("http://127.0.0.1:8888/")
         assert 'Browser(private_network="loopback")' in err.value.guidance
         assert "--private-network" not in err.value.guidance
-    with Browser(binary=BIN, replay=shop, private_network="loopback") as browser:
-        with pytest.raises(ActionError, match="private network"):
-            browser.open("http://10.1.2.3/")
+    with (
+        Browser(binary=BIN, replay=shop, private_network="loopback") as browser,
+        pytest.raises(ActionError, match="private network"),
+    ):
+        browser.open("http://10.1.2.3/")
 
 
 @pytest.mark.parametrize("sandbox", [False, True])
@@ -600,3 +603,341 @@ def test_markdown_destinations(tmp_path: Path) -> None:
         assert "PRIVATE_CREDENTIAL" not in full
         with pytest.raises(ValueError, match="markdown"):
             tab.view("text", links=True)
+
+
+def test_permission_summary(shop: Path) -> None:
+    with Browser(binary=BIN, replay=shop, origins=[]) as browser:
+        assert browser.permissions["mode"] == "denied"
+    with Browser(binary=BIN, replay=shop, read_origins=iter(["https://marker.test"])) as browser:
+        assert browser.permissions["read_only_count"] == 1
+        assert "marker.test" not in str(browser.permissions)
+
+
+@pytest.mark.parametrize("surface", ["python", "cli", "mcp"])
+@pytest.mark.parametrize("case", ["held", "lost_reply", "ceiling", "payload"])
+def test_receipt_recovery(surface: str, case: str) -> None:
+    held = case == "held"
+    limited = case in ("ceiling", "payload")
+    import gzip
+    import subprocess
+    import tempfile
+    import threading
+    from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+    posts = []
+    calls = []
+
+    class Shop(BaseHTTPRequestHandler):
+        def do_GET(self):
+            calls.append(self.path)
+            self.send_response(200)
+            self.send_header("Content-Type", "text/html")
+            self.end_headers()
+            body = b"""<form><input required><button>Reject</button></form>
+              <button onclick="fetch('/order?marker=NEVERSTORE',{method:'POST'}).catch(()=>{});
+                document.querySelector('p').textContent='Confirmed'">Pay</button>
+              <p></p>"""
+            if case == "ceiling":
+                body = body.replace(b".catch(()=>{});", b".catch(()=>{});fetch('/next');")
+            self.wfile.write(body)
+
+        def do_POST(self):
+            posts.append(self.path)
+            if case == "payload":
+                self.send_response(200)
+                # Fits the remaining budget on the wire, exceeds it once decoded.
+                self.send_header("Content-Encoding", "gzip")
+                self.end_headers()
+                self.wfile.write(gzip.compress(b"NEVERSTORE" * 256))
+                return
+            if len(posts) == 1:
+                self.close_connection = True
+                return
+            self.send_response(200)
+            self.end_headers()
+
+    server = ThreadingHTTPServer(("127.0.0.1", 0), Shop)
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    origin = f"http://127.0.0.1:{server.server_port}"
+    guard = (ROOT / "crates/pageon/tests/common/fixture-guard.sh").read_text()
+    assert BIN
+    try:
+        with tempfile.TemporaryDirectory(dir="/tmp") as sessions:
+            env = dict(os.environ, PAGEON_SESSIONS=sessions, PAGEON_SESSION="receipts")
+
+            def cli(*args):
+                return json.loads(subprocess.check_output([BIN, *args, "--json"], env=env))
+
+            browser = None
+            if surface == "cli":
+                cli(
+                    "open",
+                    origin,
+                    "--origin",
+                    origin,
+                    "--private-network",
+                    "allow",
+                    "--robots",
+                    "ignore",
+                    *(() if held else ("--guard", guard)),
+                    *(("--max-requests", "2") if case == "ceiling" else ()),
+                    *(("--max-payload-bytes", "512") if case == "payload" else ()),
+                )
+            else:
+                browser = Browser(
+                    binary=BIN,
+                    origins=[origin],
+                    private_network=True,
+                    robots="ignore",
+                    guard=None if held else guard,
+                    max_requests=2 if case == "ceiling" else None,
+                    max_payload_bytes=512 if case == "payload" else None,
+                )
+                tab = browser.open(origin)
+            try:
+
+                def action(ref, expect=()):
+                    if surface == "cli":
+                        return cli("click", ref, *(("--expect", expect[0]) if expect else ()))["receipt"]
+                    if surface == "mcp":
+                        return browser._call("browser_click", {"ref": ref, "expect": list(expect)})[
+                            "structuredContent"
+                        ]["receipt"]
+                    return tab.click(ref, expect=expect).receipt
+
+                assert action("e2")["dispatch"] == "none"
+                if limited:
+                    if surface == "cli":
+                        with pytest.raises(subprocess.CalledProcessError) as failure:
+                            action("e3")
+                        response = json.loads(failure.value.output)
+                        assert response["error"]["kind"] == "sandbox_stopped"
+                        assert "NEVERSTORE" not in str(response)
+                        report = response["sandbox_stop"]
+                        receipt = response["receipt"]
+                    else:
+                        with pytest.raises(ActionError) as failure:
+                            action("e3")
+                        assert failure.value.kind == "sandbox_stopped"
+                        assert "NEVERSTORE" not in str(failure.value)
+                        report = failure.value.sandbox_stop
+                        receipt = failure.value.receipt
+                    assert report["kind"] == ("payload_limit" if case == "payload" else "request_limit")
+                    assert report["dispatch"] == "unknown"
+                    assert report["usage"]["requests"] == 2
+                    assert calls == ["/"]
+                else:
+                    receipt = action("e3", ['see "Confirmed"'])
+                if held:
+                    assert receipt["decision"] == "held"
+                    assert receipt["dispatch"] == "none"
+                    assert not posts
+                    return
+                assert receipt["dispatch"] == "unknown"
+                assert receipt["verification"] == "unknown"
+                assert receipt["advice"] == "inspect"
+                assert len(posts) == 1
+                before = len(calls)
+                if limited:
+                    for _ in range(2):
+                        frozen = cli("usage")["usage"] if surface == "cli" else browser.usage
+                        assert frozen["state"] == "stopped"
+                        assert frozen["sandbox_stop"] == report
+                        assert "NEVERSTORE" not in str(frozen)
+                detail = (
+                    cli("receipt", receipt["id"])["receipt"] if surface == "cli" else browser.receipt(receipt["id"])
+                )
+                assert "NEVERSTORE" not in str(detail)
+                assert detail["requests"][0]["dispatch"] == "unknown"
+                assert len(calls) == before and len(posts) == 1
+                if limited:
+                    return
+                assert action("e3")["verification"] == "unknown"
+                assert action("e3", ['see "Confirmed"'])["verification"] == "verified"
+                assert len(posts) == 3
+            finally:
+                if browser:
+                    browser.close()
+                else:
+                    cli("close")
+    finally:
+        server.shutdown()
+        server.server_close()
+        thread.join()
+
+
+@pytest.mark.parametrize("budget", [64, 4000])
+@pytest.mark.parametrize("count,kind", [(1, "stale_ref"), (2, "ambiguous_ref")])
+def test_replaced_edit_requires_reselection(shop: Path, count: int, kind: str, budget: int) -> None:
+    log = json.loads(shop.read_text())
+    replacement = "<button>Edit</button>" * count + "<input hidden value=PRIVATE_MARKER>"
+    log["exchanges"][0]["body"] = (
+        '<div id="rows"><button>Edit</button></div><button id="swap">Swap</button>'
+        '<script>document.getElementById("swap").onclick = () => {'
+        f'document.getElementById("rows").innerHTML = "{replacement}";'
+        "}</script>"
+    )
+    shop.write_text(json.dumps(log))
+    with Browser(replay=shop, binary=BIN, budget=budget) as browser:
+        tab = browser.open("https://shop.test/")
+        page = tab.observe(full=True)
+        old = ref(page, "button", "Edit")
+        tab.click(ref(page, "button", "Swap"))
+        assert ref(tab.observe(full=True), "button", "Edit") != old
+        with pytest.raises(ActionError) as err:
+            tab.click(old)
+        assert err.value.kind == kind
+        assert err.value.guidance
+        assert "PRIVATE_MARKER" not in str(err.value)
+        if count == 2:
+            assert 'button "Edit": e3, e4' in err.value.guidance
+
+
+def test_request_ceiling_is_shared_across_tabs(shop: Path) -> None:
+    with Browser(replay=shop, max_requests=2, binary=BIN) as browser:
+        browser.open("https://shop.test/")
+        with pytest.raises(ActionError) as err:
+            browser.new_tab("https://shop.test/login")
+        assert err.value.kind == "sandbox_stopped"
+        report = err.value.sandbox_stop
+        assert report is not None
+        assert report["kind"] == "request_limit"
+        assert report["usage"]["requests"] == 2  # robots.txt and the first document
+        assert report["dispatch"] == "none"
+    with pytest.raises(ValueError, match="max_requests"):
+        Browser(max_requests=1, sandbox=False, binary=BIN)
+
+
+def test_payload_ceiling_counts_utf8_bytes_across_tabs(shop: Path) -> None:
+    log = json.loads(shop.read_text())
+    log["exchanges"][0]["body"] = "☕"
+    shop.write_text(json.dumps(log))
+    with Browser(replay=shop, max_payload_bytes=3, binary=BIN) as browser:
+        tab = browser.open("https://shop.test/")
+        assert browser.usage == {
+            "state": "active",
+            "payload_bytes": {"used": 3, "limit": 3},
+            "requests": {"used": 2, "limit": 10_000},
+            "websocket_tcp_bytes": 0,
+        }
+        assert browser.tabs == [tab]
+        with pytest.raises(ActionError) as err:
+            browser.new_tab("https://shop.test/login")
+        report = err.value.sandbox_stop
+        frozen = browser.usage
+        assert frozen["state"] == "stopped"
+        assert frozen["sandbox_stop"] == report
+        assert frozen == browser.usage
+        assert report["kind"] == "payload_limit"
+        assert report["usage"]["payload_bytes"] == 3
+    with pytest.raises(ValueError, match="max_payload_bytes"):
+        Browser(max_payload_bytes=0, sandbox=False, binary=BIN)
+
+
+def test_request_rules_never_grant_access_or_approve_a_blocked_write(tmp_path: Path) -> None:
+    import threading
+    from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+    seen = []
+
+    class Shop(BaseHTTPRequestHandler):
+        def log_message(self, *_):
+            pass
+
+        def do_GET(self):
+            seen.append(self.path)
+            if self.path == "/jump":
+                self.send_response(302)
+                self.send_header("Location", "/ads.js?canary=PRIVATE")
+                self.end_headers()
+                return
+            body = {
+                "/": b"<button onclick=\"fetch('/order',{method:'POST'}).catch(()=>{})\">Pay</button>"
+                b'<p>Pending</p><script src="/pay.js"></script><script src="/jump"></script>',
+                "/streams": (
+                    f"<script>const ws=new WebSocket('ws://localhost:{server.server_port}/socket');"
+                    "const events=new EventSource('/events')</script>"
+                ).encode(),
+                "/pay.js": b"document.querySelector('p').textContent='Ready'",
+                "/ads.js?canary=PRIVATE": b"void 0",
+            }.get(self.path, b"")
+            self.send_response(200)
+            self.send_header("Content-Type", "text/html" if self.path in ("/", "/streams") else "text/javascript")
+            self.end_headers()
+            self.wfile.write(body)
+
+        do_POST = do_GET
+
+    pack = tmp_path / "pack.json"
+    rules = [{"host": "localhost", "path": path} for path in ["/ads.js", "/order", "/robots.txt", "/socket", "/events"]]
+    pack.write_text(json.dumps({"version": 1, "rules": rules}))
+    with pytest.raises(ValueError, match="rules_mode"):
+        Browser(binary=BIN, rules_mode="block")
+    for args in ({"record": pack}, {"replay": pack}, {"sandbox": False}):
+        with pytest.raises(ValueError, match="request_rules"):
+            Browser(binary=BIN, request_rules=pack, **args)
+    with ThreadingHTTPServer(("127.0.0.1", 0), Shop) as server:
+        thread = threading.Thread(target=server.serve_forever, daemon=True)
+        thread.start()
+        origin = f"http://localhost:{server.server_port}"
+        options = dict(binary=BIN, private_network="loopback", request_rules=pack, rules_mode="block")
+        try:
+            with Browser(**options, origins=[]) as browser:
+                with pytest.raises(ActionError):
+                    browser.open(origin)
+                assert browser.usage["rules"]["matched"] == 0
+            with Browser(**options) as browser:
+                with pytest.raises(ActionError) as denied:
+                    browser.open(origin)
+                assert denied.value.kind == "request_rule_blocked"
+                assert browser.usage["rules"]["top"] == [{"index": 2, "count": 1}]
+            assert not seen
+            control = None
+            for pack_path in (None, pack):
+                with Browser(binary=BIN, private_network="loopback", robots="ignore", request_rules=pack_path) as b:
+                    view = b.open(origin).observe(full=True)
+                    assert seen == ["/", "/pay.js", "/jump", "/ads.js?canary=PRIVATE"]
+                    usage = b.usage
+                    if pack_path is None:
+                        assert "rules" not in usage
+                        control = view, usage
+                    else:
+                        summary = usage.pop("rules")
+                        assert summary == {
+                            "mode": "report",
+                            "matched": 1,
+                            "blocked": 0,
+                            "top": [{"index": 0, "count": 1}],
+                        }
+                        assert (view, usage) == control
+                    seen.clear()
+            with Browser(**options, robots="ignore", passkeys=tmp_path / "keys") as browser:
+                browser.open(origin + "/streams")
+                assert browser.usage["rules"]["blocked"] == 2
+                assert seen == ["/streams"]
+            seen.clear()
+            log = tmp_path / "guard"
+            import shlex
+
+            guard = (ROOT / "crates/pageon/tests/common/fixture-guard.sh").read_text()
+            guard = guard.replace("    id=", f"    echo called >> {shlex.quote(str(log))}\n    id=")
+            with Browser(**options, origins=[origin], robots="ignore", guard=guard) as browser:
+                tab = browser.open(origin)
+                assert "Ready" in tab.observe()
+                assert seen == ["/", "/pay.js", "/jump"]
+                assert browser.usage["rules"]["blocked"] == 1
+                receipt = tab.click("e1").receipt
+                assert receipt["dispatch"] == "none"
+                assert len(log.read_text().splitlines()) == 1
+                assert browser.usage["rules"]["blocked"] == 2
+                with pytest.raises(ActionError) as blocked:
+                    browser.open(origin + "/ads.js?canary=PRIVATE")
+                assert blocked.value.kind == "request_rule_blocked"
+                assert "PRIVATE" not in str(blocked.value)
+                assert "Ready" in tab.observe(full=True)
+                assert seen == ["/", "/pay.js", "/jump"]
+                assert browser.usage["rules"]["top"] == [{"index": 0, "count": 2}, {"index": 1, "count": 1}]
+        finally:
+            server.shutdown()
+            thread.join()

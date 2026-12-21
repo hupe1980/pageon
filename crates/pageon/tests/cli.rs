@@ -412,3 +412,74 @@ fn local_mode_checks_page_requests_against_the_explicit_origin() {
         );
     }
 }
+
+#[test]
+fn invalid_grants_have_structured_redacted_errors() {
+    let (code, stdout, stderr) = run(&[
+        "fetch",
+        "https://shop.test",
+        "--json",
+        "--origin",
+        "https://shop.test",
+        "--origin",
+        "https://user:MARKER@outside.test",
+    ]);
+    assert_eq!(code, 2);
+    let response: serde_json::Value = serde_json::from_str(&stdout).unwrap();
+    assert_eq!(response["error"]["kind"], "invalid_origin");
+    assert!(
+        response["error"]["message"]
+            .as_str()
+            .unwrap()
+            .contains("read_write[1]")
+    );
+    assert!(!stdout.contains("MARKER") && !stderr.contains("MARKER"));
+}
+
+#[test]
+fn ambiguous_edits_offer_only_fresh_refs() {
+    let url = "https://a.test/";
+    let rec = file(
+        "edit-recovery",
+        &site(vec![html(
+            url,
+            r#"
+        <div id="rows"><button>Edit</button></div><button id="swap">Swap</button>
+        <script>document.getElementById('swap').onclick = () => {
+          document.getElementById('rows').innerHTML = '<button>Edit</button><button>Edit</button><input type=password value=PRIVATE_MARKER>';
+        };</script>"#,
+        )]),
+    );
+    for budget in ["64", "4000"] {
+        let (code, _, err) = run(&[
+            "fetch",
+            url,
+            "--replay",
+            &rec.to_string_lossy(),
+            "--budget",
+            budget,
+            "--act",
+            "click e2",
+            "--act",
+            "click e1",
+        ]);
+        assert_eq!(code, 3, "{err}");
+        assert!(err.contains("button \"Edit\": e3, e4"), "{err}");
+        assert!(!err.contains("PRIVATE_MARKER"));
+    }
+}
+
+#[test]
+fn only_bare_content_enters_the_renderer_directly() {
+    let (code, stdout, stderr) = run(&["content"]);
+    assert_eq!(code, 0, "{stderr}");
+    assert_eq!(stdout, "{\"hello\":{\"pageon\":1}}\n");
+    assert!(stderr.is_empty());
+    let (code, stdout, _) = run(&["content", "--unknown"]);
+    assert_eq!(code, 2);
+    assert!(stdout.is_empty());
+    let (code, stdout, _) = run(&["content", "--help"]);
+    assert_eq!(code, 0);
+    assert!(stdout.contains("--probe"));
+    assert!(!stdout.contains("hello"));
+}

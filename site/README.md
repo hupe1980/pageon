@@ -1,7 +1,7 @@
 # pageon website
 
 [pageon documentation](https://hupe1980.github.io/pageon/docs/) and landing page, built with
-[Zola 0.23](https://www.getzola.org). Run from the repository root.
+[Zola 0.23.6](https://www.getzola.org). Run from the repository root.
 
 ```sh
 cd site

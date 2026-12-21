@@ -35,6 +35,7 @@
 //! assert_eq!(doc.dump(pageon::Dump::Text), "Hello world");
 //! ```
 
+mod approval;
 pub mod audit;
 pub mod bidi;
 mod boxes;
@@ -56,7 +57,9 @@ mod paint;
 mod passkeys;
 mod policy;
 mod protocol;
+mod receipt;
 pub mod replay;
+mod request_rules;
 mod sandbox;
 mod scripts;
 mod secrets;
@@ -70,6 +73,9 @@ pub mod verify;
 pub mod viewer;
 pub mod workflow;
 
+pub use approval::{
+    ApprovalRequest, DecisionRequest, GuardRequest, approval_channel, guard_channel,
+};
 pub use config::{Config, ConfigError};
 pub use error::{LoadError, Surface};
 pub use files::{Files, mime_type};
@@ -92,7 +98,12 @@ pub use pageon_net::{Refusal, RefusalKind};
 pub use paint::{Area, Format, Image, PaintError, Provenance, ScreenshotOptions, image_tokens};
 pub use passkeys::{PasskeyError, Passkeys};
 pub use policy::{Effect, EffectClass, Policy, Verdict, check_origin};
-pub use sandbox::{Lookahead, Pending, RemoteTab, Sandbox, SandboxError, SandboxOptions};
+pub use request_rules::{RequestRules, RulesMode};
+pub use sandbox::{
+    Allowance, Lookahead, Pending, RemoteTab, RunMemoryLimit, Sandbox, SandboxControl,
+    SandboxError, SandboxOptions, SandboxStop, SessionTotals, StopDispatch, StopKind, StopUsage,
+    Usage,
+};
 pub use secrets::{Secret, Secrets};
 pub use session::Session;
 pub use tab::{
@@ -665,6 +676,9 @@ impl Document {
     pub fn node_for(&self, target: &Target) -> Option<(usize, NodeId)> {
         let frame: usize = target.frame_id.strip_prefix('F')?.parse().ok()?;
         let doc = capture::frame_documents(self).into_iter().nth(frame)??;
+        if doc.nav != target.document_generation {
+            return None;
+        }
         let (index, generation) = capture::dom_index(target.backend_node_id)?;
         // Shadow trees are walked through the composed tree (same ids).
         let composed = doc.dom().has_shadow().then(|| doc.dom().composed().dom);

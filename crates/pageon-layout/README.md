@@ -17,13 +17,21 @@ Times New Roman and Courier New.
 ```rust
 let layout = Layout::new(&dom, Viewport::default(), &stylesheets, Some(url));
 layout.box_of(id);      // border box, document coordinates
-layout.visibility(id);  // NotRendered | Hidden | Visible
+layout.css_visibility(id); // display and visibility for element snapshots
+layout.visibility(id);     // also checks area and effective opacity
 layout.covered_by(id);  // the element painted over its centre, if any
 layout.element_at(x, y);
+layout.style(id, "width");   // one resolved CSS value
+layout.snapshot_styles(id);  // all eight snapshot columns in order
 ```
 
 `paint` draws the box tree on the CPU (vello_cpu), using bundled fonts. Paint order,
-stacking contexts and transforms are built on the first paint or hit test, not per layout.
+stacking contexts and transforms are built on the first paint or hit test.
+Outside bullets and numbers are shaped on first paint. Inside markers affect line breaks
+and are shaped during layout.
+
+Measure layout alone with `cargo test --release -p pageon-layout --test perf -- --ignored --nocapture`.
+Each fixture uses a parsed DOM and one warm-up. The median covers 11 fresh layouts, excluding paint.
 
 If layout fails on a document, every node reports *not rendered*
 and `Layout::error` says why.

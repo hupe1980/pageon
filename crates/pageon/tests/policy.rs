@@ -43,7 +43,9 @@ fn exchanges(method: &str, url: &str) -> Vec<pageon_env::Exchange> {
 fn policy<E: pageon_env::Env>(env: E, asked: Rc<RefCell<Vec<String>>>) -> Policy<E> {
     Policy::new(env)
         .read_write(["https://shop.test", "https://*.shop.test"])
+        .unwrap()
         .read_only(["https://cdn.test"])
+        .unwrap()
         .approver(move |e| {
             asked.borrow_mut().push(e.to_string());
             e.method == "PUT"
@@ -130,7 +132,9 @@ fn policy_matrix_in_process_and_caged() {
 
 #[test]
 fn a_blocked_top_level_load_says_why() {
-    let env = Policy::new(Capture::new(site(vec![]))).read_write(["https://shop.test"]);
+    let env = Policy::new(Capture::new(site(vec![])))
+        .read_write(["https://shop.test"])
+        .unwrap();
     let session = Session::new(&env);
     let e = session
         .load("https://evil.test/", LoadOptions::default())
@@ -146,4 +150,151 @@ fn a_blocked_top_level_load_says_why() {
         e.guidance()
     );
     let _ = RequestOutcome::Ok;
+}
+
+#[test]
+fn malformed_scope_never_enters_a_job() {
+    let base = Capture::new(site(vec![]));
+    for invalid in [
+        "https://operator:MARKER@shop.test",
+        "https://shop.test/checkout",
+        "MARKER",
+    ] {
+        for rules in [[invalid, "https://cdn.test"], ["https://cdn.test", invalid]] {
+            let config = pageon::Config::new().origin(rules[0]).origin(rules[1]);
+            for error in [
+                config
+                    .run_on(&base, |_| panic!("entered run_on"))
+                    .unwrap_err(),
+                config.run(|_| panic!("entered run")).unwrap_err(),
+                config
+                    .run_keeping(|_| panic!("entered run_keeping"))
+                    .unwrap_err(),
+                config.check().unwrap_err(),
+            ] {
+                let message = error.to_string();
+                let index = usize::from(rules[1] == invalid);
+                assert!(
+                    message.contains(&format!("read_write[{index}]")),
+                    "{message}"
+                );
+                assert!(!message.contains(invalid));
+            }
+        }
+    }
+}
+
+#[test]
+fn reject_ambiguous_origins_before_url_normalization() {
+    for s in [
+        "https://a.test/..",
+        "https://a.test//",
+        "https://a.test?",
+        "https://a.test#",
+        "https://a.test:",
+        "https://a.test:65536",
+        "https://a.test\\path",
+        "https://a.test%2f",
+        "https://a.\ntest",
+        "https://@a.test",
+        "https://a.*.test",
+        "https://*.127.0.0.1",
+        "https://*.test.",
+        "file://host",
+        " https://a.test",
+        "https:///a.test",
+    ] {
+        assert!(pageon::check_origin(s).is_err(), "{s}");
+    }
+    for s in [
+        "https://*.a.test/",
+        "http://[::1]:8080",
+        "HTTPS://example.org:443",
+    ] {
+        pageon::check_origin(s).unwrap();
+    }
+}
+
+#[test]
+fn explicit_empty_and_invalid_grants_never_fall_back_to_unrestricted() {
+    use pageon_env::{Env, Request};
+    let base = Capture::new(site(vec![]));
+    let policy = Policy::new(&base).read_only(Vec::<String>::new()).unwrap();
+    assert!(policy.fetch(&Request::get("https://a.test/")).is_err());
+    assert!(base.seen.borrow().is_empty());
+    for bad in [["https://a.test", "MARKER"], ["MARKER", "https://a.test"]] {
+        assert!(Policy::new(&base).read_write(bad).is_err());
+        assert!(Policy::new(&base).read_only(bad).is_err());
+    }
+    let rules = ["https://a.test"; 256];
+    let full = Policy::new(&base).read_only(rules).unwrap();
+    assert!(full.read_write(["https://b.test"]).is_err());
+    assert!(
+        Policy::new(&base)
+            .read_only(["https://*.a.test"])
+            .unwrap()
+            .read_write(["https://b.a.test:443"])
+            .is_err()
+    );
+    assert!(
+        Policy::new(&base)
+            .read_write(["https://a.test"])
+            .unwrap()
+            .read_only(["https://*.a.test"])
+            .is_err()
+    );
+    assert!(
+        Policy::new(&base)
+            .read_write(["https://a.test:8443"])
+            .unwrap()
+            .read_only(["https://*.a.test"])
+            .is_ok()
+    );
+    assert!(pageon::check_origin(&format!("https://{}", "a".repeat(2041))).is_err());
+}
+
+#[test]
+fn redirect_rechecks_each_destination_without_an_extra_request() {
+    let source = "https://shop.test/";
+    let other = "https://outside.test/";
+    let base = Capture::new(site(vec![
+        redirect(source, other),
+        html(other, "unreachable"),
+    ]));
+    pageon::Config::new()
+        .read_origin(source)
+        .run_on(&base, |env| {
+            let session = Session::new(env);
+            let result = session.open(source, LoadOptions::default());
+            assert!(result.is_err());
+        })
+        .unwrap();
+    // The ordinary robots preflight and first hop are the only allowed reads.
+    assert_eq!(
+        base.urls(),
+        ["GET https://shop.test/robots.txt", "GET https://shop.test/"]
+    );
+}
+
+#[test]
+fn origin_matching_preserves_label_and_port_boundaries() {
+    let env = Policy::new(Capture::new(site(vec![])))
+        .read_only(["https://*.example.test/", "http://[::1]:8080"])
+        .unwrap();
+    for url in [
+        "https://example.test:443/",
+        "https://a.example.test",
+        "wss://a.example.test/socket",
+        "http://[::1]:8080/",
+    ] {
+        assert!(env.decide("GET", url).is_none(), "{url}");
+    }
+    for url in [
+        "https://notexample.test",
+        "https://example.test.bad",
+        "ws://example.test/",
+        "http://[::1]/",
+    ] {
+        assert!(env.decide("GET", url).is_some(), "{url}");
+    }
 }

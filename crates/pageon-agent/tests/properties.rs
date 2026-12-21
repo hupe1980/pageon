@@ -205,3 +205,35 @@ fn omission_total_counts_content_once_even_with_regional_summaries() {
         }
     }
 }
+
+#[test]
+fn shared_signatures_preserve_standalone_views_and_refs() {
+    use pageon_agent::{page::Page, refs::RefTable};
+
+    let captures = all_captures();
+    assert!(!captures.is_empty());
+    for path in captures {
+        let c = Capture::load(&path).unwrap_or_else(|e| panic!("{path:?}: {e}"));
+        let page = Page::build(&c);
+        let mut table = RefTable::default();
+        let controls = ax::collect(&page);
+        table.reconcile(&controls, page.nav, c.meta.step);
+        let full = ax::build(&page, &mut table);
+        let refs: Vec<_> = controls
+            .into_iter()
+            .filter_map(|(key, _)| table.get(&key).map(|id| (key, format!("e{id}"))))
+            .collect();
+        assert_eq!(pageon_agent::ref_map(&c), refs, "{path:?}");
+        for limit in [300, 1_000_000] {
+            let budget = Budget::o200k(limit);
+            let header = ax::header(&c, 1, budget, false);
+            let expected = if limit == 300 {
+                ax::render_lines(&header, &ax::fit_lines(&full, &header, budget))
+            } else {
+                ax::render_lines(&header, &full)
+            };
+            assert_eq!(ax(&c, budget), expected, "{path:?}");
+            assert!(budget.count(&expected) <= limit, "{path:?}");
+        }
+    }
+}

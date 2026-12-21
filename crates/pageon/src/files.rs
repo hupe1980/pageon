@@ -160,6 +160,14 @@ impl<E: Env> Env for Files<E> {
         self.inner.recorder()
     }
 
+    fn preview(&self) -> Option<pageon_env::Replay> {
+        if self.files.is_empty() {
+            self.inner.preview()
+        } else {
+            None
+        }
+    }
+
     fn profile(&self) -> pageon_env::Profile {
         self.inner.profile()
     }

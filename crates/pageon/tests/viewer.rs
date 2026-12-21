@@ -408,20 +408,20 @@ fn supervise(caged: bool) {
     assert_eq!(posts.lock().map(|p| p.len()).unwrap_or(0), 1);
     assert!(posts.lock().map(|p| p[0].contains(SECRET)).unwrap_or(false));
 
-    // For the session: this write and later ones to the origin go.
+    // A previous approval cannot release a changed body to the same URL.
+    let used = a["id"].as_u64().expect("first id");
     mcp.call("browser_open", json!({"url": format!("{origin}/")}));
     mcp.send("browser_click", json!({"ref": "e2"}));
     let a = next(&events, "approval", waiting);
-    assert_eq!(viewer.decide(a["id"].as_u64().unwrap_or(0), "session"), 204);
-    mcp.reply(Duration::from_secs(30)).unwrap_or_default();
-    mcp.call("browser_open", json!({"url": format!("{origin}/")}));
-    let out = mcp.call("browser_click", json!({"ref": "e2"}));
-    assert!(out.contains("Paid"), "{out}");
-    assert_eq!(posts.lock().map(|p| p.len()).unwrap_or(0), 3);
-    let status = next(&events, "status", |v| {
-        !v["grants"].as_array().is_none_or(Vec::is_empty)
-    });
-    assert_eq!(status["grants"][0], format!("POST {origin}"));
+    let id = a["id"].as_u64().expect("new id");
+    assert_ne!(id, used);
+    assert_eq!(viewer.decide(used, "once"), 404);
+    assert_eq!(viewer.decide(id, "session"), 400);
+    assert_eq!(viewer.decide(id, "deny"), 204);
+    assert_eq!(viewer.decide(id, "once"), 404);
+    let out = mcp.reply(Duration::from_secs(30)).unwrap_or_default();
+    assert!(out.contains("not approved"), "{out}");
+    assert_eq!(posts.lock().map(|p| p.len()).unwrap_or(0), 1);
 
     // Pause holds the next call until resume.
     let own = format!("http://127.0.0.1:{}", viewer.port);

@@ -327,3 +327,23 @@ fn eyeball() {
         .save(out)
         .unwrap();
 }
+
+#[test]
+fn list_markers_keep_their_own_style_across_paints() {
+    let html = r#"<style>li {font:24px serif; color:red} li:nth-child(even){color:blue}
+        li:last-child{list-style-position:inside}</style>
+        <ol reversed><li>one<li>two<li>three</ol><ul><li>a<li>b<li>c</ul>"#;
+    let dom = parse(html);
+    let mut layout = Layout::new(&dom, Viewport::default(), &[], None);
+    let first = layout.paint(viewport(&layout), 1.0).expect("first paint");
+    let next = layout.paint(viewport(&layout), 1.0).expect("repeat paint");
+    assert!(first.data == next.data);
+    for (x0, x1) in [(0, 48), (48, 90)] {
+        for channel in [0, 2] {
+            assert!((0..250).any(|y| (x0..x1).any(|x| {
+                let p = first.pixel(x, y).unwrap();
+                p[channel] > 160 && p[1] < 120
+            })));
+        }
+    }
+}

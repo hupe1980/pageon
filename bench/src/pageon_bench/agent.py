@@ -31,9 +31,10 @@ class Action:
 
 @dataclass
 class Usage:
-    prompt_tokens: int = 0
-    cached_tokens: int = 0
-    completion_tokens: int = 0
+    prompt_tokens: int | None = None
+    cached_tokens: int | None = None
+    completion_tokens: int | None = None
+    refused: bool = False
     latency_ms: int = 0
     extra: dict = field(default_factory=dict)
 
@@ -140,16 +141,9 @@ class Model:
     def __init__(self, endpoint: str, model: str, seed: int) -> None:
         from openai import OpenAI
 
-        self.client = OpenAI(base_url=endpoint, api_key="local")
+        self.client = OpenAI(base_url=endpoint, api_key="local", max_retries=0)
         self.model = model
         self.seed = seed
-
-    def model_hash(self) -> str:
-        try:
-            m = self.client.models.retrieve(self.model)
-            return str(getattr(m, "id", self.model)) + ":" + str(getattr(m, "created", ""))
-        except Exception:
-            return self.model
 
     def act(self, messages: list[dict]) -> tuple[str, Usage]:
         t0 = time.monotonic()
@@ -163,11 +157,11 @@ class Model:
         )
         u = r.usage
         details = getattr(u, "prompt_tokens_details", None)
-        cached = getattr(details, "cached_tokens", 0) if details else 0
         usage = Usage(
-            prompt_tokens=getattr(u, "prompt_tokens", 0) or 0,
-            cached_tokens=cached or 0,
-            completion_tokens=getattr(u, "completion_tokens", 0) or 0,
+            prompt_tokens=getattr(u, "prompt_tokens", None),
+            cached_tokens=getattr(details, "cached_tokens", None),
+            refused=bool(getattr(r.choices[0].message, "refusal", None)),
+            completion_tokens=getattr(u, "completion_tokens", None),
             latency_ms=int((time.monotonic() - t0) * 1000),
         )
         return r.choices[0].message.content or "", usage

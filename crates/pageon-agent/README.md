@@ -16,7 +16,7 @@ let target = episode.resolve("e5", &capture)?; // the element to act on
 
 ## Token counts and search
 
-The build generates the o200k rank table from the pinned tokenizer. Counting reads that table directly, so the first view pays no vocabulary construction cost. To measure the first 10 KB count in a fresh process, run `cargo test --release -p pageon-agent --test perf first_count -- --ignored --nocapture`. Run `cargo test --release -p pageon-agent matches_reference` to check the count against the reference.
+The build generates the o200k rank table from the pinned tokenizer. Counting reads that table directly, so the first view pays no vocabulary construction cost. Printable ASCII lines without apostrophes use a byte scanner. Other text uses the reference split pattern. Both paths use the same merge ranks. To time the first 10 KB count in separate ASCII and Unicode processes, run `cargo test --release -p pageon-agent --test perf first_count -- --ignored --nocapture`. Run `cargo test --locked --release -p pageon-agent --lib o200k::` to check the count against the reference.
 
 Search ranks complete matches first and reports separate counts for complete and partial matches. A control can match its role, name, displayed value, states, preceding text or control name and nearest heading. Numeric queries match whole numbers and ignore engine references. Use `episode.find_under(&capture, "Edit", 20, "Shipping")` for one unique top-document heading. Missing or duplicate headings return a `SectionError`.
 
@@ -34,8 +34,10 @@ button e3 "Create account"
 ```
 
 - **Refs** (`e5`) are bound to the element, never written into the page, and never reused within
-  an episode. When the page replaces an element, its ref is relocated by role, name and
-  accessibility path, and the relocation is reported with a confidence.
+  an episode. Moving the same node preserves its ref. A matching role and name never transfer
+  a ref to a replacement. `Episode::recovery` can identify up to three candidate refs without
+  advancing the observation diff. Hosts must check current visibility and permissions before
+  presenting any candidate.
 - **All page text is quoted.** A page cannot forge an element line, whatever its text says.
 - **Marks**:
   - third-party frames (`third-party`);
@@ -71,7 +73,7 @@ cargo test --release -p pageon-agent --lib mdn_content -- --ignored --nocapture
 
 `cargo test` runs:
 - golden snapshots over a corpus of constructed and real pages (`tests/corpus/`);
-- grammar and budget properties;
+- grammar, token limits and matching references across standalone and episode views;
 - refs across scripted step sequences;
 - exact diffs;
 - determinism.

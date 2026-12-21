@@ -8,7 +8,7 @@
 //! writes also need the page's token header and a matching `Origin`. Page text reaches the
 //! browser as JSON and is shown as text (a strict CSP forbids inline script).
 
-use std::collections::{BTreeSet, VecDeque};
+use std::collections::VecDeque;
 use std::io::Write as _;
 use std::net::{TcpListener, TcpStream};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard};
@@ -67,7 +67,6 @@ pub struct Step {
 enum Decision {
     Waiting,
     Approved,
-    Granted,
     Denied,
     Expired,
 }
@@ -77,6 +76,10 @@ struct Approval {
     id: u64,
     effect: Effect,
     state: Decision,
+    #[serde(skip)]
+    expires: Instant,
+    #[serde(skip)]
+    changed: u64,
 }
 
 #[derive(Default)]
@@ -85,8 +88,6 @@ struct State {
     next_n: u64,
     images: VecDeque<(u64, Vec<u8>)>,
     approvals: VecDeque<Approval>,
-    next_id: u64,
-    grants: BTreeSet<(String, String)>,
     paused: bool,
     /// Open event streams.
     watchers: usize,
@@ -218,7 +219,7 @@ impl Viewer {
     }
 
     /// The approver for the session's policy: a held write waits for the person's decision
-    /// (or a grant they gave), at most [`DECISION_TIMEOUT`].
+    /// for this request only, at most [`DECISION_TIMEOUT`].
     pub fn approver(&self) -> impl Fn(&Effect) -> bool + 'static {
         let viewer = self.clone();
         move |effect| viewer.decide(effect, DECISION_TIMEOUT)
@@ -227,24 +228,27 @@ impl Viewer {
     #[allow(clippy::disallowed_methods)] // a person decides in wall time
     fn decide(&self, effect: &Effect, timeout: Duration) -> bool {
         let mut s = self.inner.lock();
-        if s.grants
-            .contains(&(effect.method.clone(), effect.origin.clone()))
-        {
-            return true;
+        let Some(id) = crate::policy::approval_id() else {
+            return false;
+        };
+        if s.approvals.iter().any(|a| a.id == id) {
+            return false;
         }
-        let id = s.next_id;
-        s.next_id += 1;
+        let timeout = pageon_env::command_remaining().map_or(timeout, |left| left.min(timeout));
+        let until = Instant::now() + timeout;
+        let changed = s.version + 1;
         s.approvals.push_back(Approval {
+            changed,
             id,
             effect: effect.clone(),
             state: Decision::Waiting,
+            expires: until,
         });
         if s.approvals.len() > MAX_STEPS {
             s.approvals.pop_front();
         }
         s.version += 1;
         self.inner.changed.notify_all();
-        let until = Instant::now() + timeout;
         loop {
             let state = s
                 .approvals
@@ -252,14 +256,16 @@ impl Viewer {
                 .find(|a| a.id == id)
                 .map_or(Decision::Expired, |a| a.state);
             match state {
-                Decision::Approved | Decision::Granted => return true,
+                Decision::Approved => return true,
                 Decision::Denied | Decision::Expired => return false,
                 Decision::Waiting => {}
             }
             let left = until.saturating_duration_since(Instant::now());
-            if left.is_zero() {
+            if left.is_zero() || pageon_env::PayloadBudget::current_stopped() {
+                let changed = s.version + 1;
                 if let Some(a) = s.approvals.iter_mut().find(|a| a.id == id) {
                     a.state = Decision::Expired;
+                    a.changed = changed;
                 }
                 s.version += 1;
                 self.inner.changed.notify_all();
@@ -268,7 +274,7 @@ impl Viewer {
             s = self
                 .inner
                 .changed
-                .wait_timeout(s, left)
+                .wait_timeout(s, crate::policy::decision_wait(left))
                 .unwrap_or_else(std::sync::PoisonError::into_inner)
                 .0;
         }
@@ -420,45 +426,29 @@ impl Inner {
         Ok(())
     }
 
+    #[allow(clippy::disallowed_methods)] // reject late replies even before the waiter wakes
     fn decide(&self, stream: &TcpStream, req: &Request) {
         let v: Value = serde_json::from_slice(&req.body).unwrap_or(Value::Null);
         let id = v["id"].as_u64();
         let verdict = match v["verdict"].as_str() {
             Some("once") => Decision::Approved,
-            Some("session") => Decision::Granted,
             Some("deny") => Decision::Denied,
             _ => {
-                plain(
-                    stream,
-                    "400 Bad Request",
-                    "send {id, verdict: once|session|deny}",
-                );
+                plain(stream, "400 Bad Request", "send {id, verdict: once|deny}");
                 return;
             }
         };
         let mut s = self.lock();
-        let Some(a) = s
-            .approvals
-            .iter_mut()
-            .find(|a| Some(a.id) == id && a.state == Decision::Waiting)
-        else {
+        let changed = s.version + 1;
+        let Some(a) = s.approvals.iter_mut().find(|a| {
+            Some(a.id) == id && a.state == Decision::Waiting && Instant::now() < a.expires
+        }) else {
             drop(s);
             plain(stream, "404 Not Found", "no such waiting write");
             return;
         };
         a.state = verdict;
-        let grant = (a.effect.method.clone(), a.effect.origin.clone());
-        if verdict == Decision::Granted {
-            s.grants.insert(grant.clone());
-            // Other writes waiting under the same grant go too.
-            for other in s.approvals.iter_mut() {
-                if other.state == Decision::Waiting
-                    && (other.effect.method.clone(), other.effect.origin.clone()) == grant
-                {
-                    other.state = Decision::Granted;
-                }
-            }
-        }
+        a.changed = changed;
         s.version += 1;
         drop(s);
         self.changed.notify_all();
@@ -480,7 +470,6 @@ impl Inner {
 
     fn stream_changes(&self, out: &mut &TcpStream) -> Result<(), String> {
         let mut sent_n: Option<u64> = None;
-        let mut sent: std::collections::HashMap<u64, Decision> = std::collections::HashMap::new();
         let mut last_status = Value::Null;
         let mut version = u64::MAX;
         loop {
@@ -498,22 +487,22 @@ impl Inner {
                         break;
                     }
                 }
+                let previous = version;
                 version = s.version;
                 let after = sent_n;
                 for st in s.steps.iter().filter(|st| after.is_none_or(|n| st.n > n)) {
                     buf.push_str(&event("step", &json!(st)));
                     sent_n = Some(st.n);
                 }
+                // One cursor per viewer, including when a long session evicts old decisions.
                 for a in &s.approvals {
-                    if sent.get(&a.id) != Some(&a.state) {
+                    if previous == u64::MAX || a.changed > previous {
                         buf.push_str(&event("approval", &json!(a)));
-                        sent.insert(a.id, a.state);
                     }
                 }
                 let status = json!({
                     "paused": s.paused,
                     "waiting": s.approvals.iter().filter(|a| a.state == Decision::Waiting).count(),
-                    "grants": s.grants.iter().map(|(m, o)| format!("{m} {o}")).collect::<Vec<_>>(),
                     "steps": s.next_n,
                 });
                 if status != last_status {
@@ -587,7 +576,40 @@ mod tests {
     }
 
     #[test]
-    fn grants_cover_one_method_and_origin() {
+    #[allow(clippy::disallowed_methods)]
+    fn a_stream_overrun_expires_the_visible_prompt() {
+        let v = Viewer::start().unwrap();
+        let budget = pageon_env::PayloadBudget::new(0);
+        let stream = budget.clone();
+        let viewer = v.clone();
+        let start = Instant::now();
+        let worker = std::thread::spawn(move || {
+            while viewer.inner.lock().approvals.is_empty() {
+                assert!(start.elapsed() < Duration::from_secs(2));
+                std::thread::sleep(Duration::from_millis(5));
+            }
+            assert!(!stream.reserve(1));
+        });
+        let (approved, _) = budget.scope(|| {
+            pageon_env::with_deadline(start + Duration::from_secs(4), || {
+                v.approver()(&Effect {
+                    method: "POST".into(),
+                    url: "https://a.test/x".into(),
+                    origin: "https://a.test".into(),
+                    class: crate::EffectClass::Write,
+                    labels: Vec::new(),
+                    cause: None,
+                })
+            })
+        });
+        worker.join().unwrap();
+        assert!(!approved);
+        assert!(start.elapsed() < Duration::from_secs(3));
+        assert_eq!(v.inner.lock().approvals[0].state, Decision::Expired);
+    }
+
+    #[test]
+    fn unanswered_writes_expire_independently() {
         let v = Viewer::start().unwrap_or_else(|e| panic!("{e}"));
         let effect = |method: &str, origin: &str| Effect {
             method: method.into(),
@@ -597,12 +619,7 @@ mod tests {
             labels: Vec::new(),
             cause: None,
         };
-        v.inner
-            .lock()
-            .grants
-            .insert(("POST".into(), "https://a.test".into()));
-        assert!(v.decide(&effect("POST", "https://a.test"), Duration::from_millis(10)));
-        // Another method or origin still asks; nobody answers, so it expires, refused.
+        assert!(!v.decide(&effect("POST", "https://a.test"), Duration::from_millis(10)));
         assert!(!v.decide(
             &effect("DELETE", "https://a.test"),
             Duration::from_millis(10)

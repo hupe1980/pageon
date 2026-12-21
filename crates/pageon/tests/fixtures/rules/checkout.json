@@ -1,0 +1,8 @@
+{
+  "version": 1,
+  "rules": [
+    {"host": "tracker.example"},
+    {"host": "shop.example", "path": "/ads.js"},
+    {"host": "tracker.example", "path": "/beacon"}
+  ]
+}

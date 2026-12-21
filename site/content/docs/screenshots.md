@@ -1,6 +1,6 @@
 +++
 title = "Screenshots and set-of-marks"
-description = "Screenshots from the layout the agent acts on: viewport and full page, set-of-marks labelled with refs, crops with provenance, and masks."
+description = "Capture a viewport, full page or element with pageon. Label controls with their references for a vision model or mask third-party frames."
 weight = 22
 [extra]
 seo_title = "Screenshots and set-of-marks for vision models"
@@ -8,8 +8,7 @@ group = "Working with pages"
 nav = "Screenshots"
 +++
 
-pageon paints only when asked, from the same layout its actions use, so what a vision model
-sees is exactly what a click hits. A viewport PNG takes about 2 ms.
+Use `--screenshot` for the current viewport. Add `--marks` to match controls to their refs. pageon paints on demand from the layout it uses for clicks. If the page changes, capture it again before acting.
 
 ```sh
 pageon fetch https://shop.example --screenshot page.png               # the viewport, where it is scrolled to
@@ -38,7 +37,7 @@ third-party frame and its origin. A model is told when it is looking at an ad or
 little contrast): common carriers of injected instructions aimed at vision models. The notes say
 what was masked.
 
-## Secrets never reach pixels
+## How secret fields appear
 
 A field filled with a `secret://` handle paints as dots, like a password field, whatever its
 type.

@@ -90,8 +90,7 @@ pub const DIFF_FALLBACK: f64 = 0.4;
 pub fn ax(capture: &Capture, budget: Budget) -> String {
     let page = Page::build(capture);
     let mut table = RefTable::default();
-    table.reconcile(&ax::collect(&page), page.nav, capture.meta.step);
-    let lines = ax::build(&page, &mut table);
+    let lines = ax::reconciled(&page, &mut table, capture.meta.step);
     let header = ax::header(capture, 1, budget, false);
     let fitted = ax::fit_lines(&lines, &header, budget);
     ax::render_lines(&header, &fitted)
@@ -103,7 +102,7 @@ pub fn ref_map(capture: &Capture) -> Vec<(page::NodeKey, String)> {
     let mut table = RefTable::default();
     let present = ax::collect(&page);
     table.reconcile(&present, page.nav, capture.meta.step);
-    let _ = ax::build(&page, &mut table);
+    let _ = ax::build_collected(&page, &mut table, &present);
     present
         .into_iter()
         .filter_map(|(key, _)| table.get(&key).map(|r| (key, ref_name(r))))
@@ -173,14 +172,14 @@ fn ax_levels(
 /// The element an action targets.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Target {
+    /// The document in which this node was observed.
+    pub document_generation: u32,
     /// Backend DOM node id.
     pub backend_node_id: i64,
     /// CDP frame id.
     pub frame_id: String,
     /// BrowserGym's `bid` attribute on the node, if present.
     pub bid: Option<String>,
-    /// Relocation confidence if the ref was moved to a replacement element at this step.
-    pub relocated: Option<f64>,
 }
 
 /// An element with a ref, as [`Episode::elements`] lists it.
@@ -265,6 +264,12 @@ impl Episode {
         }
     }
 
+    /// Change the delivery mode without recycling any issued ref.
+    pub fn set_mode(&mut self, mode: Mode) {
+        self.mode = mode;
+        self.reset_view();
+    }
+
     /// How much observations show.
     pub fn detail(&self) -> Detail {
         self.detail
@@ -286,10 +291,8 @@ impl Episode {
     /// [`Mode::Full`]; otherwise a diff against what the agent last saw.
     pub fn observe(&mut self, capture: &Capture) -> String {
         let page = Page::build(capture);
-        self.table
-            .reconcile(&ax::collect(&page), page.nav, self.step);
         let detail = self.detail;
-        let lines: Vec<Line> = ax::build(&page, &mut self.table)
+        let lines: Vec<Line> = ax::reconciled(&page, &mut self.table, self.step)
             .into_iter()
             .filter(|l| detail.shows(l))
             .collect();
@@ -352,9 +355,7 @@ impl Episode {
     /// does not change). For views of the same page, such as set-of-marks.
     pub fn elements(&mut self, capture: &Capture) -> Vec<Element> {
         let page = Page::build(capture);
-        self.table
-            .reconcile(&ax::collect(&page), page.nav, self.step);
-        let lines = ax::build(&page, &mut self.table);
+        let lines = ax::reconciled(&page, &mut self.table, self.step);
         lines
             .into_iter()
             .filter(|l| matches!(l.kind, ax::LineKind::Element | ax::LineKind::Container))
@@ -374,9 +375,7 @@ impl Episode {
     /// unaffected. For other consumers of the same page, such as BrowserGym observations.
     pub fn full_view(&mut self, capture: &Capture) -> String {
         let page = Page::build(capture);
-        self.table
-            .reconcile(&ax::collect(&page), page.nav, self.step);
-        let lines = ax::build(&page, &mut self.table);
+        let lines = ax::reconciled(&page, &mut self.table, self.step);
         let header = ax::header(capture, self.version, self.budget, false);
         let fitted = ax::fit_lines(&lines, &header, self.budget);
         ax::render_lines(&header, &fitted)
@@ -397,9 +396,7 @@ impl Episode {
         budget: Budget,
     ) -> Result<String, RefError> {
         let page = Page::build(capture);
-        self.table
-            .reconcile(&ax::collect(&page), page.nav, self.step);
-        let lines = ax::build(&page, &mut self.table);
+        let lines = ax::reconciled(&page, &mut self.table, self.step);
         let start = match root {
             Some(r) => {
                 let key = self
@@ -453,7 +450,7 @@ impl Episode {
         let page = Page::build(capture);
         let collected = ax::collect(&page);
         self.table.reconcile(&collected, page.nav, self.step);
-        let lines = ax::build(&page, &mut self.table);
+        let lines = ax::build_collected(&page, &mut self.table, &collected);
         self.rank_find(&page, &collected, &lines, query, limit, false)
     }
 
@@ -659,9 +656,11 @@ impl Episode {
         self.last.as_deref()
     }
 
-    /// The ref the agent has for an element (frame id and backend node id), if any.
-    pub fn ref_of(&self, frame_id: &str, backend_id: i64) -> Option<String> {
-        self.table.find(frame_id, backend_id).map(refs::ref_name)
+    /// The ref the agent has for an element (frame, document generation and backend node id), if any.
+    pub fn ref_of(&self, frame_id: &str, nav: u32, backend_id: i64) -> Option<String> {
+        self.table
+            .find(frame_id, nav, backend_id)
+            .map(refs::ref_name)
     }
 
     /// The element a ref names (frame and backend node), without checking that it is still
@@ -670,23 +669,46 @@ impl Episode {
         let r = parse_ref(reference)?;
         let key = self.table.lookup(r).ok()?;
         Some(Target {
+            document_generation: key.nav,
             backend_node_id: key.backend_id,
             frame_id: key.frame_id.clone(),
             bid: None,
-            relocated: self.table.relocation(r),
         })
+    }
+
+    /// Reconcile a failed selection without consuming an observation or advancing the diff.
+    /// The caller must still check live visibility and permission before displaying any hints.
+    pub fn recovery(
+        &mut self,
+        reference: &str,
+        capture: &Capture,
+    ) -> Option<(String, Vec<String>, Budget)> {
+        let r = parse_ref(reference)?;
+        if !self.table.is_current(capture.meta.nav_counter) {
+            return None;
+        }
+        let page = Page::build(capture);
+        let present = ax::collect(&page);
+        self.table.reconcile(&present, page.nav, self.step);
+        let (name, refs) = self.table.recovery(r, &present)?;
+        Some((name, refs, self.budget))
     }
 
     /// Resolves a ref against the capture the agent just observed.
     pub fn resolve(&self, reference: &str, capture: &Capture) -> Result<Target, RefError> {
         let r = parse_ref(reference).ok_or(RefError::Unknown)?;
-        let key = self.table.lookup(r)?.clone();
+        let key = self.table.lookup(r)?;
+        if !self.table.is_current(capture.meta.nav_counter) {
+            return Err(RefError::Reset);
+        }
         let page = Page::build(capture);
         let f = page
             .frames
             .iter()
-            .position(|fr| fr.frame_id == key.frame_id)
-            .ok_or(RefError::Unknown)?;
+            .position(|fr| fr.frame_id == key.frame_id && fr.document_generation == key.nav)
+            .ok_or(RefError::Stale {
+                since_step: self.step,
+            })?;
         let frame = &page.frames[f];
         let d = *frame
             .by_backend
@@ -708,13 +730,13 @@ impl Episode {
             return Err(RefError::Covered { covered_by: by });
         }
         Ok(Target {
+            document_generation: key.nav,
             backend_node_id: key.backend_id,
             frame_id: key.frame_id.clone(),
             bid: frame.dom[d]
                 .attr("bid")
                 .or_else(|| frame.dom[d].attr("browsergym_id"))
                 .map(str::to_string),
-            relocated: self.table.relocation(r),
         })
     }
 }

@@ -337,7 +337,9 @@ fn late_import_maps_merge_and_refused_imports_say_why() {
         ),
     ]));
     // The egress policy keeps the page to its own origin.
-    let env = pageon::Policy::new(&replay).read_write(["https://late.test"]);
+    let env = pageon::Policy::new(&replay)
+        .read_write(["https://late.test"])
+        .unwrap();
     let session = Session::new(&env);
     let tab = session
         .open("https://late.test/", LoadOptions::default())

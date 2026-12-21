@@ -26,7 +26,7 @@ button e3 "Create account"
 ## The header
 
 `@page v1 "title" url load:state budget:N/tokenizer`. The budget names its tokenizer (`o200k`),
-so "4,000 tokens" means the same thing to every model.
+so you can reproduce the count. A model that uses a different tokenizer may count the same view differently.
 
 On a page taller than the viewport, the header also says where the viewport is:
 `scroll:2640/5000` (the top of the viewport and the page height; `scroll:x,y/w,h` once scrolled
@@ -47,14 +47,19 @@ inside them.
 
 ## Refs
 
-`e12` names one element:
+A ref such as `e12` identifies one node in one document. Refs live outside the DOM.
+Moving a row preserves its button’s ref. Replacing the button or navigating its frame retires it.
 
-- **Stable.** The same element keeps its ref across steps, and a ref is never reused for another
-  element within a session.
-- **Never in the page.** Refs live in pageon, not in the DOM, so pages cannot read, copy or
-  spoof them.
-- **Relocated, visibly.** When a page replaces an element (re-rendering a list, say), pageon
-  relocates the ref by role, name and position in the tree, and reports the relocation.
+For example, two rows each have an **Edit** button. If the app rebuilds the selected button,
+a click on its old ref fails even if the new button has the same name and position.
+
+- On `stale_ref`, observe again and find the intended row.
+- On `ambiguous_ref`, guidance may list up to three current refs, such as `button "Edit": e3, e4`.
+  Check the surrounding rows before choosing. If you cannot distinguish them, ask the user.
+
+Hints include only visible, enabled buttons with simple matching text in the top document.
+They are omitted when the label and refs would exceed the token budget. A ref identifies a
+node. If the app reuses that node for a different record, verify the record before acting.
 
 ## Quoting and marks
 

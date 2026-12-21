@@ -143,3 +143,29 @@ fn layout_with_native_styles_equals_the_engines_own() {
         }
     }
 }
+
+#[test]
+fn snapshot_styles_match_individual_queries() {
+    let dom = parse_document(
+        r#"<div style="display:grid; visibility:hidden; opacity:.375; cursor:crosshair;
+        pointer-events:none; position:relative; z-index:-7; overflow:hidden scroll">
+        <span style="display:contents">Text</span></div><p>Default</p>"#,
+        ParseOptions::default(),
+    );
+    let layout = Layout::new(&dom, Viewport::default(), &[], None);
+    assert!(layout.snapshot_styles(dom.root()).is_none());
+    for id in elements(&dom) {
+        let expected = [
+            "display",
+            "visibility",
+            "opacity",
+            "pointer-events",
+            "cursor",
+            "position",
+            "z-index",
+            "overflow",
+        ]
+        .map(|p| layout.style(id, p).unwrap_or_default());
+        assert_eq!(layout.snapshot_styles(id).unwrap_or_default(), expected);
+    }
+}

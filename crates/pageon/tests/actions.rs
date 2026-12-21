@@ -848,3 +848,216 @@ fn click_is_fast() {
     assert!(click_ms < 20.0, "click < 20 ms");
     assert!(open_ms < 150.0, "open < 150 ms");
 }
+
+#[test]
+fn replacing_a_row_never_transfers_its_edit_ref() {
+    let url = "https://a.test/";
+    let page = r#"<div id="rows"><button id="live">Edit</button><span id="slot"><button>Edit</button></span></div>
+        <button id="swap">Swap</button><p id="out">0</p>
+        <script>
+        let clicks = 0;
+        const live = document.getElementById('live');
+        const rows = document.getElementById('rows');
+        const slot = document.getElementById('slot');
+        const out = document.getElementById('out');
+        live.onclick = () => out.textContent = String(++clicks);
+        slot.onclick = () => out.textContent = 'wrong row';
+        document.getElementById('swap').onclick = () => {
+            slot.innerHTML = '<button>Edit</button>';
+            rows.appendChild(rows.firstElementChild);
+        };
+        </script>"#;
+    let session = Session::new(Replay::new(site(vec![html(url, page)])));
+    let (mut tab, first) = open(&session, url);
+    let buttons = refs(&first, "button");
+    let keep = buttons[0].0.clone();
+    let mut old = buttons[1].0.clone();
+    let swap = find(&first, "button", "Swap");
+    for i in 1..=100 {
+        act(&mut tab, &format!("click {swap}"));
+        tab.observe();
+        if i == 2 {
+            tab.set_view(Budget::o200k(2000), Mode::Full);
+        }
+        let now = tab.observe();
+        let result = tab.act(Action::Click(old.clone()));
+        assert_eq!(text_of(tab.document(), "out"), (i - 1).to_string(), "{now}");
+        assert!(
+            matches!(result, Err(ActionError::StaleRef(_))),
+            "{result:?}"
+        );
+        let current = refs(&now, "button");
+        assert_eq!(current[i % 2].0, keep, "{now}");
+        let fresh = current[1 - i % 2].0.clone();
+        assert_ne!(fresh, old);
+        old = fresh;
+        tab.act(Action::Click(keep.clone())).unwrap();
+        assert_eq!(text_of(tab.document(), "out"), i.to_string());
+    }
+}
+
+#[test]
+fn ambiguous_replacements_require_a_new_selection() {
+    let url = "https://a.test/";
+    let page = r#"<div id="rows"><button>Edit</button></div><button id="swap">Swap</button><p id="out">none</p>
+        <script>
+        const rows = document.getElementById('rows');
+        rows.onclick = () => document.getElementById('out').textContent = 'clicked';
+        document.getElementById('swap').onclick = () => {
+            rows.innerHTML = '<button>Edit</button><button>Edit</button>';
+        };
+        </script>"#;
+    let session = Session::new(Replay::new(site(vec![html(url, page)])));
+    let (mut tab, first) = open(&session, url);
+    let old = find(&first, "button", "Edit");
+    act(
+        &mut tab,
+        &format!("click {}", find(&first, "button", "Swap")),
+    );
+    let next = tab.observe();
+    let err = tab.act(Action::Click(old)).unwrap_err();
+    assert_eq!(err.kind(), "ambiguous_ref", "{err}");
+    assert_eq!(text_of(tab.document(), "out"), "none");
+    tab.act(Action::Click(find(&next, "button", "Edit")))
+        .unwrap();
+    assert_eq!(text_of(tab.document(), "out"), "clicked");
+}
+
+#[test]
+fn replacement_during_scroll_cannot_receive_input() {
+    for verb in ["click", "type"] {
+        let url = "https://a.test/";
+        let page = r#"<div style="height:3000px"></div><input id="field" aria-label="Name">
+          <div style="height:2000px"></div><p id="log">idle</p><script>
+          const field = document.getElementById('field');
+          addEventListener('scroll', () => {
+            field.parentNode.replaceChild(field.cloneNode(true), field);
+            document.getElementById('log').textContent = 'replaced';
+          }, {once:true});
+          for (const type of ['pointerdown','input']) document.addEventListener(type, () => document.getElementById('log').textContent = 'wrong');
+          </script>"#;
+        let session = Session::new(Replay::new(site(vec![html(url, page)])));
+        let (mut tab, view) = open(&session, url);
+        let field = find(&view, "textbox", "Name");
+        let action = if verb == "click" {
+            Action::Click(field)
+        } else {
+            format!("type {field} hello").parse().unwrap()
+        };
+        let result = tab.act(action);
+        assert_eq!(
+            text_of(tab.document(), "log"),
+            "replaced",
+            "{verb}: {result:?}"
+        );
+        assert_eq!(result.unwrap_err().kind(), "stale_ref");
+    }
+}
+
+#[test]
+fn ambiguity_hints_are_quoted_capped_and_rechecked() {
+    let url = "https://a.test/";
+    let page = r#"<div id="rows"><button>Edit &quot;row&quot;</button></div><button id="swap">Swap</button><button id="hide">Hide</button>
+    <iframe src="https://b.test/"></iframe>
+    <script>
+    const rows = document.getElementById('rows');
+    document.getElementById('swap').onclick = () => {
+        rows.innerHTML = '<button>Edit &quot;row&quot;</button>'.repeat(5);
+    };
+    document.getElementById('hide').onclick = () => {
+        rows.children[0].disabled = true;
+        rows.children[1].hidden = true;
+        rows.children[2].textContent = 'PRIVATE_MARKER';
+    };
+    </script>"#;
+    let session = Session::new(Replay::new(site(vec![
+        html(url, page),
+        html("https://b.test/", "<button>FOREIGN_MARKER</button>"),
+    ])));
+    let (mut tab, view) = open(&session, url);
+    let old = view
+        .lines()
+        .find(|line| line.contains("Edit"))
+        .unwrap()
+        .split_whitespace()
+        .nth(1)
+        .unwrap();
+    tab.act(Action::Click(find(&view, "button", "Swap")))
+        .unwrap();
+    let err = tab.act(Action::Click(old.into())).unwrap_err();
+    let hint = err.guidance();
+    assert!(hint.contains(r#"button "Edit \"row\"": "#), "{hint}");
+    let choices = hint
+        .split_once(": ")
+        .unwrap()
+        .1
+        .split(", ")
+        .collect::<Vec<_>>();
+    assert_eq!(choices.len(), 3);
+    let fresh = tab.observe();
+    for r in choices {
+        assert_ne!(r, old);
+        assert!(fresh.contains(&format!("button {r} ")), "{fresh}");
+    }
+    tab.act(Action::Click(find(&fresh, "button", "Hide")))
+        .unwrap();
+    let hint = tab.act(Action::Click(old.into())).unwrap_err().guidance();
+    assert!(
+        !hint.contains("Matching") && !hint.contains("MARKER"),
+        "{hint}"
+    );
+}
+
+#[test]
+fn ambiguity_hints_never_quote_embedded_buttons_or_overrun_the_budget() {
+    for budget in [64, 4000] {
+        let url = "https://a.test/";
+        let child = r#"<div id="rows"><button>Embedded</button></div><button id="swap">Swap</button>
+            <script>document.getElementById('swap').onclick = () => {
+                document.getElementById('rows').innerHTML = '<button>Embedded</button>'.repeat(2);
+            };</script>"#;
+        let session = Session::new(Replay::new(site(vec![
+            html(url, "<iframe src='https://b.test/'></iframe>"),
+            html("https://b.test/", child),
+        ])));
+        let (mut tab, view) = open(&session, url);
+        let old = find(&view, "button", "Embedded");
+        tab.act(Action::Click(find(&view, "button", "Swap")))
+            .unwrap();
+        tab.set_budget(Budget::o200k(budget));
+        let err = tab.act(Action::Click(old)).unwrap_err();
+        assert_eq!(err.kind(), "ambiguous_ref");
+        assert!(!err.guidance().contains("Embedded"));
+        assert!(pageon_agent::count_tokens(&format!("{err}\n{}", err.guidance())) <= budget);
+    }
+}
+
+#[test]
+fn ambiguity_hints_clip_before_quoting_and_fit_the_selected_tokenizer() {
+    let url = "https://a.test/";
+    let name = "🎯".repeat(48);
+    let page = format!(
+        r#"<meta charset="utf-8"><button id="swap">Swap</button><div id="rows"><button>{name}</button></div>
+        <script>document.getElementById('swap').onclick = () => {{
+            document.getElementById('rows').innerHTML = '<button>{name}</button>'.repeat(2);
+        }};</script>"#
+    );
+    let session = Session::new(Replay::new(site(vec![html(url, &page)])));
+    let (mut tab, view) = open(&session, url);
+    let old = find(&view, "button", &name);
+    tab.act(Action::Click(find(&view, "button", "Swap")))
+        .unwrap();
+    for max in [64, 4000] {
+        let budget = Budget::o200k(max);
+        tab.set_budget(budget);
+        let err = tab.act(Action::Click(old.clone())).unwrap_err();
+        assert_eq!(err.kind(), "ambiguous_ref");
+        let text = format!("{err}\n{}", err.guidance());
+        assert!(budget.count(&text) <= max, "{text}");
+        if max == 64 {
+            assert!(!text.contains("🎯"), "{text}");
+        } else {
+            assert!(text.contains(&format!("{}…\"", "🎯".repeat(39))), "{text}");
+        }
+    }
+}

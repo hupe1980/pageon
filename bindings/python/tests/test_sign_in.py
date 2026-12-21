@@ -3,12 +3,14 @@
 from __future__ import annotations
 
 import json
+import shlex
+import sys
 import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 import pytest
-from pageon import Browser, ExpectationError
+from pageon import ActionError, Browser, ExpectationError
 from test_browser import BIN
 
 pytestmark = pytest.mark.skipif(BIN is None, reason="build the binary: cargo build -p pageon")
@@ -67,8 +69,23 @@ def portal():
 
 def test_an_expired_sign_in_renews(portal: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("PAGEON_SECRET_SHOP", SECRET)
+    guard = shlex.join(
+        [
+            sys.executable,
+            "-u",
+            "-c",
+            "import json, sys\nfor line in sys.stdin:\n"
+            "    print(json.dumps({'id': json.loads(line)['id'], 'verdict': 'allow'}))",
+        ]
+    )
     common = dict(
-        binary=BIN, sandbox=False, private_network=True, robots="ignore", origins=[portal], secrets=[f"shop@{portal}"]
+        guard=guard,
+        binary=BIN,
+        sandbox=False,
+        private_network=True,
+        robots="ignore",
+        origins=[portal],
+        secrets=[f"shop@{portal}"],
     )
     with Browser(**common) as browser:
         tab = browser.open(f"{portal}/login")
@@ -90,3 +107,12 @@ def test_an_expired_sign_in_renews(portal: str, tmp_path: Path, monkeypatch: pyt
             tab.press("Tab", expect=['see "Invoices"'])
         assert e.value.checks[0]["ok"] is False and "not on the page" in str(e.value)
     assert SECRET not in flow.read_text()
+
+
+def test_sign_in_requires_approval(portal: str) -> None:
+    with Browser(binary=BIN, private_network=True, robots="ignore", origins=[portal]) as browser:
+        tab = browser.open(f"{portal}/login")
+        with pytest.raises(ActionError) as error:
+            tab.click("e3")
+        assert "approve=True" in error.value.guidance
+        assert "read_origins" not in error.value.guidance

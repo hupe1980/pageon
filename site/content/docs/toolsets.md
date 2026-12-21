@@ -63,9 +63,8 @@ host offers them to a model.
 
 ## What pageon does with each member
 
-- **Refs** are pageon's own (`e12`): stable across actions, relocated when the page re-renders an
-  element, reissued on navigation. A ref pageon no longer knows is answered with the vendor's
-  stale-ref error, so the model reads the page again.
+- **Refs** such as `e12` stay with the same node across actions. After replacement or navigation,
+  read the page again and select the intended element.
 - **`read_page`** is the [agent view](@/docs/views.md): the elements in the viewport by default,
   only the interactive ones, or the whole page (`filter: "all"`); `depth` levels of the tree;
   `ref` for one element's subtree. Page text is quoted and hidden text marked, as everywhere. The

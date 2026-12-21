@@ -49,31 +49,38 @@ fn node_list_item_child(cx: &mut Construct<'_>, id: BoxId, index: usize) -> Opti
     if has_element_data(n) && matches!(n.tag, local_name!("ol") | local_name!("ul")) {
         return None;
     }
-    let styles = styles.clone();
     let list_style_type = styles.clone_list_style_type();
-    let marker = marker_for_style(list_style_type.clone(), index)?;
+    let marker = marker_for_style(list_style_type, index)?;
     let position = match styles.clone_list_style_position() {
         ListStylePosition::Inside => ListItemLayoutPosition::Inside,
-        ListStylePosition::Outside => {
-            let mut parley_style = parley_style::style(id, &styles);
-            if let Some(family) = font_for_bullet_style(list_style_type) {
-                parley_style.font_family = family;
-            }
-            let mut builder = cx.layouts.tree_builder(cx.fonts, 1.0, true, &parley_style);
-            match &marker {
-                Marker::Char(char) => {
-                    let mut buf = [0u8; 4];
-                    builder.push_text(char.encode_utf8(&mut buf));
-                }
-                Marker::String(s) => builder.push_text(s),
-            }
-            let mut layout = builder.build().0;
-            let width = layout.calculate_content_widths().max;
-            layout.break_all_lines(Some(width));
-            ListItemLayoutPosition::Outside(Box::new(layout))
-        }
+        ListStylePosition::Outside => ListItemLayoutPosition::Outside(Default::default()),
     };
     Some(ListItemLayout { marker, position })
+}
+
+pub(super) fn shape_marker(
+    id: BoxId,
+    styles: &style::properties::ComputedValues,
+    marker: &Marker,
+) -> Box<parley::Layout<super::tree::TextBrush>> {
+    super::with_text_contexts(|fonts, layouts| {
+        let mut parley_style = parley_style::style(id, styles);
+        if let Some(family) = font_for_bullet_style(styles.clone_list_style_type()) {
+            parley_style.font_family = family;
+        }
+        let mut builder = layouts.tree_builder(fonts, 1.0, true, &parley_style);
+        match marker {
+            Marker::Char(char) => {
+                let mut buf = [0u8; 4];
+                builder.push_text(char.encode_utf8(&mut buf));
+            }
+            Marker::String(s) => builder.push_text(s),
+        }
+        let mut layout = builder.build().0;
+        let width = layout.calculate_content_widths().max;
+        layout.break_all_lines(Some(width));
+        Box::new(layout)
+    })
 }
 
 /// The marker for a list style type.
@@ -141,4 +148,39 @@ fn build_alpha_marker(index: usize, out: &mut String) {
     if rest >= 0 {
         build_alpha_marker(rest as usize, out);
     }
+}
+
+#[test]
+fn outside_markers_only_shape_at_paint() {
+    use crate::{Layout, Rect, Viewport};
+    let dom = pageon_dom::parse_document("<ul><li>a<li>b</ul>", Default::default());
+    let mut layout = Layout::new(&dom, Viewport::default(), &[], None);
+    let counts = |layout: &Layout| {
+        let mut total = 0;
+        let mut shaped = 0;
+        for node in &layout.tree.nodes {
+            if let Some(ListItemLayout {
+                position: ListItemLayoutPosition::Outside(cell),
+                ..
+            }) = node.list_item.as_deref()
+            {
+                total += 1;
+                shaped += usize::from(cell.get().is_some());
+            }
+        }
+        (total, shaped)
+    };
+    assert_eq!(counts(&layout), (2, 0));
+    layout
+        .paint(
+            Rect {
+                x: 0.,
+                y: 0.,
+                width: 500.,
+                height: 500.,
+            },
+            1.,
+        )
+        .expect("paint");
+    assert_eq!(counts(&layout), (2, 2));
 }

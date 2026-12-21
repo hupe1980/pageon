@@ -255,3 +255,66 @@ fn caged_drags_and_drops() {
     let obs = tab.observe().unwrap_or_else(|e| panic!("{e}"));
     assert!(obs.contains("notes.txt 13 dropped bytes Files"), "{obs}");
 }
+
+#[test]
+fn replacing_either_endpoint_during_a_drag_stops_remaining_input() {
+    for endpoint in ["source", "dest"] {
+        let url = "https://board.test/";
+        let page = format!(
+            r#"<button id="source">Start</button><button id="dest">Finish</button>
+            <p id="log">idle</p><script>
+            const log = document.getElementById('log');
+            document.getElementById('source').onpointerdown = () => {{
+                log.textContent = 'pressed';
+                const node = document.getElementById('{endpoint}');
+                node.parentNode.replaceChild(node.cloneNode(true), node);
+            }};
+            document.addEventListener('pointerup', () => log.textContent = 'released');
+            document.addEventListener('pointermove', () => {{
+                if (log.textContent === 'pressed') log.textContent = 'moved';
+            }});
+            </script>"#
+        );
+        let rec = pageon::Recording::new(Replay::new(site(vec![html(url, &page)])));
+        let session = Session::new(&rec);
+        let mut tab = session.open(url, LoadOptions::default()).unwrap();
+        let obs = tab.observe();
+        let from = find(&obs, "button", "Start");
+        let to = find(&obs, "button", "Finish");
+        let result = tab.act(Action::Drag(from, to));
+        assert_eq!(
+            text_of(tab.document(), "log"),
+            "pressed",
+            "{endpoint}: {result:?}"
+        );
+        let err = result.unwrap_err();
+        assert_eq!(err.kind(), "interrupted_drag");
+        assert!(err.guidance().contains("inspect"));
+        assert!(rec.log().truncated);
+    }
+}
+
+#[test]
+fn covering_the_destination_during_a_drag_stops_release() {
+    let url = "https://board.test/";
+    let page = r#"<button id="source">Start</button><button>Finish</button>
+    <p id="log">idle</p><div id="cover"></div><script>
+    const log = document.getElementById('log');
+    document.getElementById('source').onpointerdown = () => {
+        log.textContent = 'pressed';
+        document.getElementById('cover').style.cssText =
+            'position:fixed;inset:0;z-index:100;background:red';
+    };
+    document.addEventListener('pointerup', () => log.textContent = 'released');
+    </script>"#;
+    let env = Replay::new(site(vec![html(url, page)]));
+    let session = Session::new(&env);
+    let mut tab = session.open(url, LoadOptions::default()).unwrap();
+    let obs = tab.observe();
+    let result = tab.act(Action::Drag(
+        find(&obs, "button", "Start"),
+        find(&obs, "button", "Finish"),
+    ));
+    assert_eq!(text_of(tab.document(), "log"), "pressed", "{result:?}");
+    assert_eq!(result.unwrap_err().kind(), "interrupted_drag");
+}

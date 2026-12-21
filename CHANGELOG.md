@@ -6,6 +6,59 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.8.0] - 2026-12-21
+
+### Breaking changes
+
+- Local pages require regular files. File reads enforce response and session limits even when the file grows.
+- Python `Target.document_generation` replaces `Target.relocated`. The `Relocation` type is removed.
+- Benchmark reports use schema 3 and omit free-form labels. Resume requires a model digest and matching local inputs. The new `compare` command evaluates two model families.
+- Workflows stop on duplicate role and name matches, including duplicates at recording time. Rust `pageon_env::Target` records ambiguity. Re-record workflows with repeated labels.
+- Refs expire on node replacement. Observe again after `stale_ref` or `ambiguous_ref`. The Rust agent API removes `Target.relocated`, `Signature.path` and relocation lookup. Targets and reverse lookups carry the document generation. Rust `ActionError::AmbiguousRef` carries the ref and bounded recovery guidance.
+- Rust `Engine::drag` takes optional start and end coordinates and returns `Option<Dragged>`. A detached endpoint can stop a drag with `interrupted_drag` and a partial live receipt.
+- Sandbox commands have an elapsed deadline (60 seconds by default). Tabs and previews share 10,000 request attempts and 256 MiB of application payload. Expiry ends the session and invalidates the active recording. Rust hosts can tighten the count with `Sandbox::limit_requests`. Custom `Recorder` implementations must handle `interrupt`.
+- Recordings use compact JSON. Saves reject symlinks, incomplete recordings and files over 64 MiB. A failed save preserves the previous file.
+- Lookahead defaults to offline. Rust hosts can opt into live reads with `Sandbox::allow_live_lookahead`.
+- Step replay, reports and workflow compilation require v2 recordings. Record sessions again with the new binary. V1 fixtures still work with `--replay`.
+- Replay and reset check request order, body, selected headers and document identity. Requests carrying a vault secret or an authorization header prevent replay. Recording imports enforce file and decoded budgets of 64 MiB each by default.
+- Viewer approvals cover one request. The session-wide approval button, shortcut and API verdict are removed.
+- Live sessions created through `Config`, including CLI, MCP and Python, require a write origin and an approver or guard before sending writes. Use `--local --approve` for a trusted local app.
+- Rust `Policy::read_write` and `read_only` now return `Result`. Invalid or conflicting entries reject the entire configuration. Use the corresponding HTTP(S) origin for WebSockets.
+- Explicitly empty Python origin lists deny network access if no other grants remain. Omit both lists to allow public reads.
+
+### Added
+
+- Sandboxed sessions accept `--request-rules FILE` and `--rules-mode report|block`. Python exposes `request_rules` and `rules_mode`. Rust accepts validated `RequestRules` on MCP configurations. Session usage includes bounded match counts.
+- Passkey sessions forward stream requests and the network profile to the configured environment.
+- Inspect sandbox totals and effective limits with `pageon usage`, MCP `browser_tabs` action `usage`, Python `browser.usage` or Rust `Sandbox::usage()`.
+- Named sessions and MCP accept `--max-requests` and `--max-payload-bytes`. Python exposes `max_requests` and `max_payload_bytes` on `Browser`. The triggering call returns a redacted `sandbox_stop` report on terminal failure.
+- Rust `Sandbox::stop_report()` exposes the terminal cause, usage and possible write dispatch without request data.
+- Rust hosts can inspect live WebSocket traffic with `Sandbox::websocket_tcp_bytes()`, independently of the payload allowance.
+- Rust hosts can use `guard_channel` and `approval_channel` with `Config` or `Policy` to bound waits for policy services and human decisions. A late reply cannot approve another request.
+- Rust hosts can cancel a sandbox from another thread with `Sandbox::control()`. Use `Sandbox::renderer_id()` for profiling and `SandboxControl::signal_renderer()` for process-bound signals.
+- Upgraded procage to 0.13.0. Rust hosts can require a Linux memory limit across the renderer and its forks with `SandboxOptions::run_memory`. Receipts include the requested limit, Landlock ABI, isolation tier and PID namespace status.
+- Inspect session permissions with `pageon tabs list --json`, MCP `browser_tabs` list or Python `browser.permissions`. Use `--deny-network` for file-only sessions.
+- Live sandboxed actions expose versioned write receipts in CLI JSON, MCP and Python. Inspect recent decisions with `pageon receipt ID --json`.
+
+### Fixed
+
+- `pageon-bench engines` reports failures with a nonzero exit code, samples renamed pageon binaries and handles large views without blocking on output pipes.
+- Disconnect live WebSockets on cancellation or payload exhaustion, even during an upgrade or when the page stops polling.
+- Pause decoded reads on full WebSocket and SSE queues. A stalled page can still send WebSocket messages and close the connection.
+- Count DNS waits against the handshake deadline. A slow resolver no longer delays session teardown. WebSocket timeout messages report the actual budget.
+
+### Security
+
+- Charge queued WebSocket data and server-sent events against the session limit. Cancel pending guard and viewer decisions if a background stream exceeds the allowance.
+- Command guards use fresh random IDs and bounded replies. The deadline covers both pipes. The default HTTP client disables automatic retries.
+
+### Performance
+
+- Bare renderer launches skip CLI parser construction.
+- Accessibility capture reuses the tree index, control labels and CSS lookups. DOM traversal collects layout rows without allocating child lists.
+- Views skip token counting when the byte count fits the token budget. Printable ASCII lines without apostrophes use a faster token splitter.
+- Text views skip shaping outside list markers. Screenshots shape them once per layout.
+
 ## [0.7.0] - 2026-12-20
 
 ### Breaking changes
@@ -249,7 +302,8 @@ The first release.
   `2026-07-28` and earlier), CDP for Puppeteer and Playwright, WebDriver BiDi, a Python package
   with a BrowserGym backend, and the Rust crates.
 
-[Unreleased]: https://github.com/hupe1980/pageon/compare/v0.7.0...HEAD
+[Unreleased]: https://github.com/hupe1980/pageon/compare/v0.8.0...HEAD
+[0.8.0]: https://github.com/hupe1980/pageon/compare/v0.7.0...v0.8.0
 [0.7.0]: https://github.com/hupe1980/pageon/compare/v0.6.0...v0.7.0
 [0.6.0]: https://github.com/hupe1980/pageon/compare/v0.5.0...v0.6.0
 [0.5.0]: https://github.com/hupe1980/pageon/compare/v0.4.1...v0.5.0

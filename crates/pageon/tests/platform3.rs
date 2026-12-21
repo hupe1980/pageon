@@ -259,7 +259,8 @@ fn written_scripts_meet_the_origin_policy() {
             "document.title = 'ran'",
         ),
     ])))
-    .read_write(["https://p.test"]);
+    .read_write(["https://p.test"])
+    .unwrap();
     let s = Session::new(&env);
     let mut tab = s
         .open("https://p.test/", LoadOptions::default())

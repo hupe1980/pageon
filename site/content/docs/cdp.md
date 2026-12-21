@@ -93,4 +93,4 @@ as the wall clock does.
 
 - Loopback only, with `Host` and `Origin` checks; `--allow-origin` admits a browser origin.
 - One client at a time; the server exits when it disconnects or calls `Browser.close`.
-- Every session option applies: `--origin`, `--secret`, `--guard`, `--record`, `--replay`.
+- To allow live writes, configure both `--origin` and a trusted [guard](@/docs/security.md#guard). Reads are allowed by default subject to private-network and robots checks.

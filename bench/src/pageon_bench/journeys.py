@@ -9,6 +9,7 @@ import json
 import os
 import platform
 import re
+import shlex
 import subprocess
 import sys
 import tempfile
@@ -96,7 +97,31 @@ def worker(binary, case, surface):
     server = fixture(case, effects)
     origin = f"http://127.0.0.1:{server.server_port}"
     handle = "shop@" + origin
-    options = ["--origin", origin, "--private-network", "allow", "--robots", "ignore", "--secret", handle]
+    # Authorize the fixture origin only. Keep the guard independent of page content.
+    guard = shlex.join(
+        [
+            sys.executable,
+            "-u",
+            "-c",
+            "import json, sys\nfor line in sys.stdin:\n"
+            "    effect = json.loads(line)\n"
+            "    verdict = 'allow' if effect['origin'] == sys.argv[1] else 'deny'\n"
+            "    print(json.dumps({'id': effect['id'], 'verdict': verdict}))",
+            origin,
+        ]
+    )
+    options = [
+        "--origin",
+        origin,
+        "--private-network",
+        "allow",
+        "--robots",
+        "ignore",
+        "--secret",
+        handle,
+        "--guard",
+        guard,
+    ]
     browser = tab = None
     cost = step = 0
     times = []
@@ -132,7 +157,12 @@ def worker(binary, case, surface):
         else:
             if browser is None:
                 browser = pageon.Browser(
-                    binary=binary, private_network=True, origins=[origin], secrets=[handle], robots="ignore"
+                    binary=binary,
+                    private_network=True,
+                    origins=[origin],
+                    secrets=[handle],
+                    robots="ignore",
+                    guard=guard,
                 )
             if surface == "mcp":
                 reply = browser._request("tools/call", {"name": "browser_" + op, "arguments": args})

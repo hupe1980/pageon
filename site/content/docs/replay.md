@@ -8,21 +8,38 @@ group = "Reproducible sessions"
 nav = "Record & replay"
 +++
 
-Replay uses recorded responses, a virtual clock and seeded randomness. It cannot reverse actions sent to a live site.
+Use `pageon replay FILE` to check a recorded session offline. Use `--replay FILE` on a browsing command to look up fixture responses by method and URL. Neither reverses actions sent to a live site.
 
 ## Record
 
 ```sh
 pageon fetch https://shop.example/login --act "type e3 ada" --act "click e5" --record ep.json
-pageon mcp --record session.json         # every tool call becomes a step
+pageon mcp --record session.json
 ```
 
-A recording is readable JSON: every response, realtime messages (WebSocket and server-sent
-events, with the virtual time each was delivered at, and the frames the page sent), the clock
-and random draws, and the agent's steps
-(the action, its target as the agent saw it, and hashes of the page after it). Secrets and
-signatures are never written; credential URL parameters (`?token=…`) are redacted in documents,
-headers and URLs, while scripts and styles are kept byte for byte, so they run again exactly.
+Keep recordings private. The JSON includes page content, request and response bodies,
+realtime messages, timing, random draws and step inputs. Redaction covers known secrets
+and selected credential parameters. Other sensitive content can remain.
+
+Step replay, reports and workflow compilation require **v2**. Record older sessions
+again. V1 files remain usable as fixtures with `--replay`.
+
+The reader checks the final counts for steps, HTTP exchanges, clock readings,
+random draws and realtime events. It rejects missing counts and inconsistent step
+positions. These checks detect incomplete files. Anyone who can edit a file can also
+edit its counts, so verify its source before a live run.
+
+A sandbox timeout or budget overrun makes the active recording incomplete.
+Check any pending write before starting another run.
+
+Recordings use compact JSON up to **64 MiB**, including escaping and the final
+newline. Choose a regular file in a writable directory. The writer rejects symbolic
+links and replaces the file only after the new recording is complete. If saving fails,
+an older file at that path still describes the earlier run.
+
+Imports have a 64 MiB JSON cap and a separate 64 MiB decoded budget. Many small
+entries can exhaust the budget even in a smaller file. Record a shorter session
+or use Rust's `Log::load_with_limit` to adjust the decoded budget.
 
 ## Replay
 
@@ -33,14 +50,34 @@ pageon replay ep.json --live     # the same steps against the live site: has it 
 pageon replay ep.json --live --approve   # …and ask before re-sending each write
 ```
 
-A replay re-runs every step offline and checks the page against the recording. When a step
-diverges, it says how: a request the recording does not have, an action that failed, or a page
-that differs, with what differs (`url`, `html`, `view`, `storage`) and a diff of the view.
+Offline replay and reset compare the next request at each step. They check method,
+URL including query order, body bytes, origin, frame, document generation and
+destination. A fingerprint compares `Accept`, `Content-Type` and supported headers
+named by `Vary` without storing those request headers as text.
 
-A live replay runs under your options, not the recording's: `--private-network`, `--robots`,
-`--identity` and `--profile` come from the command line. Recorded writes (a form post, an
-order) are held, so a replay never places an order twice by accident; the divergence names the
-held request, and `--approve` asks for each one instead.
+| Exit | Meaning | Next step |
+| --- | --- | --- |
+| 0 | All requested steps matched | Check the live outcome separately |
+| 2 | Invalid input or unsupported recording | Check the file, version and step range |
+| 5 | The replay diverged | Inspect the first reported step and field |
+
+For example, `exchange 2: request body` means the third request had different or
+redacted bytes. Use synthetic data when recording a reproducible test. A page
+mismatch shows a diff of the agent view.
+
+If a request carries a vault secret or an explicit authorization header, the recording
+lacks a replayable identity. Validation stops before the first step, even if you supply
+the secret again. You can still [compile a workflow](@/docs/workflows.md) from steps with a withheld vault submission. Use synthetic data for offline tests.
+
+Replay refuses ambiguous selectors such as `Vary: *`, `Cookie` and custom fields.
+Supported selectors include `Accept-Language`, `Accept-Encoding`, `Origin`,
+`User-Agent` and the fetch metadata fields `Sec-Fetch-Site`, `Sec-Fetch-Mode`
+and `Sec-Fetch-Dest`. The comparison covers headers at the engine's fetch boundary.
+A response from a live server can still differ.
+
+A live replay uses the current command's network, robots, identity and profile
+settings. Writes are held unless you explicitly approve them. A read can still
+have external effects.
 
 Realtime connections replay offline too: messages arrive at their recorded times, and a reply
 waits until the replayed page has sent its question. A connection still open when a reset or
@@ -76,22 +113,11 @@ pageon replay ep.json --trace trace.zip
 npx playwright show-trace trace.zip      # or drop it on trace.playwright.dev
 ```
 
-The trace shows each step as an action, the page after it (DOM snapshot and screenshot), its
-console messages and page errors, and every recorded request with its body. Times are the
-page's virtual time. It is written from the replay, which the recording makes identical to the
-original run, so a diverging replay ends with the divergence as the last action's error.
-Secrets stay redacted, as in the recording.
-
-`pageon fetch URL --replay ep.json` serves a recording to any command, and `pageon cdp
---replay` serves it to Puppeteer and Playwright: deterministic test fixtures from real sites.
+The trace includes page snapshots, screenshots, console messages and recorded
+requests. A divergence appears on the final action. Keep the archive private.
 
 ## Reset to a step
 
-`browser_reset` (MCP) and `tab.reset()` (Python) take an agent back to any step:
+Use `browser_reset` in MCP or `tab.reset()` in Python to try a different action from a recorded step. pageon rebuilds the page and its refs from the recording without resending requests.
 
-- the page is rebuilt from the session's own recording, so **nothing is sent again** (an order
-  placed after that step is not placed twice);
-- the refs are the ones the agent had at that step;
-- it takes about 11 ms to step 3 in the sandbox.
-
-Use it for undo, for backtracking search, or to retry a step with another action.
+Reset only restores browser state. An order already placed on the live site still exists. Check its status before submitting again.

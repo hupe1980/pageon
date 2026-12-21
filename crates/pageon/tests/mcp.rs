@@ -165,6 +165,7 @@ fn handshake_and_tools() {
             "browser_wait",
             "browser_back",
             "browser_forward",
+            "browser_receipt",
             "browser_tabs",
             "browser_screenshot",
             "browser_reset",
@@ -532,6 +533,11 @@ fn reset_goes_back_without_sending_again() {
         let r = s.call("browser_open", json!({"url": "https://shop.test/login"}));
         assert_eq!(r["structuredContent"]["step"], 0, "{r}");
         assert!(text(&r).ends_with("step 0"), "{}", text(&r));
+        for _ in 0..100 {
+            let read = s.call("browser_tabs", json!({"action":"usage"}));
+            assert!(read["structuredContent"]["usage"].is_object());
+            assert!(read["structuredContent"].get("step").is_none());
+        }
         let user = find(&text(&r), "textbox", "User");
         let r = s.call("browser_type", json!({"ref": user, "text": "ada"}));
         assert_eq!(r["structuredContent"]["step"], 1);
@@ -1957,4 +1963,190 @@ fn find_distinguishes_numbers_refs_and_real_names() {
     );
     assert!(search("e2").contains("no match; e2 is a ref"));
     assert!(search("e42").contains("button e3 \"e42\""));
+}
+
+#[test]
+fn permissions_are_private_to_tab_list() {
+    let rec = shop();
+    for (flags, mode, count) in [
+        (vec![], "offline", 0),
+        (vec!["--read-origin", "https://marker.test"], "scoped", 1),
+        (vec!["--deny-network"], "denied", 0),
+    ] {
+        let mut s = Server::start(&rec, &flags, &[]);
+        s.init("2025-11-25");
+        let discovery = s.request("tools/list", json!({})).to_string();
+        assert!(!discovery.contains("marker.test") && !discovery.contains("read_only_count"));
+        let result = s.call("browser_tabs", json!({"action":"list"}));
+        let p = &result["structuredContent"]["permissions"];
+        assert_eq!(p["mode"], mode, "{result}");
+        assert_eq!(p["read_only_count"], count);
+        assert_eq!(p["read_write_count"], 0);
+        assert_eq!(p["approver"], false);
+        assert!(!result.to_string().contains("marker.test"));
+    }
+}
+
+#[test]
+fn replaced_controls_require_explicit_reselection() {
+    let url = "https://shop.test/";
+    let rec = file(
+        "reselect",
+        &site(vec![html(
+            url,
+            r#"
+        <div id="rows"><button>Edit</button></div><button id="swap">Swap</button>
+        <script>
+        document.getElementById('swap').onclick = () => {
+            document.getElementById('rows').innerHTML = '<button>Edit</button><button>Edit</button><input hidden value="PRIVATE_MARKER">';
+        };
+        </script>"#,
+        )]),
+    );
+    for budget in ["64", "4000"] {
+        for sandbox in [true, false] {
+            let extra: &[&str] = if sandbox { &[] } else { &["--no-sandbox"] };
+            let mut s = Server::start(&rec, &[extra, &["--budget", budget]].concat(), &[]);
+            s.init("2025-11-25");
+            let view = text(&s.call("browser_open", json!({"url":url})));
+            let old = find(&view, "button", "Edit");
+            let swap = find(&view, "button", "Swap");
+            s.call("browser_click", json!({"ref":swap}));
+            s.call("browser_observe", json!({"full":true}));
+            for (reference, kind) in [(old.as_str(), "ambiguous_ref"), ("e999", "unknown_ref")] {
+                let error = s.call("browser_click", json!({"ref":reference}));
+                assert_eq!(error["structuredContent"]["error"]["kind"], kind, "{error}");
+                assert!(!error.to_string().contains("PRIVATE_MARKER"));
+                if kind == "ambiguous_ref" {
+                    let guidance = error["structuredContent"]["error"]["guidance"]
+                        .as_str()
+                        .unwrap();
+                    assert!(guidance.contains("button \"Edit\": e3, e4"), "{error}");
+                    assert!(
+                        pageon_agent::count_tokens(guidance) <= budget.parse::<usize>().unwrap()
+                    );
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn request_ceiling_reports_only_the_terminal_call() {
+    for use_modern in [false, true] {
+        let mut server = Server::start(&shop(), &["--max-requests", "0"], &[]);
+        if !use_modern {
+            server.init("2025-06-18");
+        }
+        let mut params =
+            json!({"name":"browser_open","arguments":{"url":"https://shop.test/private-marker"}});
+        if use_modern {
+            params["_meta"] = modern(json!({}));
+        }
+        let reply = server.request("tools/call", params.clone());
+        let result = &reply["result"];
+        assert_eq!(result["isError"], true, "{reply}");
+        assert_eq!(
+            result["structuredContent"]["error"]["kind"],
+            "sandbox_stopped"
+        );
+        assert_eq!(
+            result["structuredContent"]["sandbox_stop"],
+            json!({
+                "kind":"request_limit","usage":{"requests":0,"payload_bytes":0},"dispatch":"none"
+            })
+        );
+        assert!(!reply.to_string().contains("private-marker"), "{reply}");
+        if use_modern {
+            assert_eq!(result["resultType"], "complete");
+        }
+        params["name"] = json!("browser_tabs");
+        params["arguments"] = json!({"action":"usage"});
+        for _ in 0..2 {
+            let read = server.request("tools/call", params.clone());
+            let sc = &read["result"]["structuredContent"];
+            assert_eq!(sc["usage"]["state"], "stopped", "{read}");
+            assert_eq!(
+                sc["usage"]["sandbox_stop"],
+                result["structuredContent"]["sandbox_stop"]
+            );
+            assert!(sc.get("sandbox_stop").is_none());
+            assert!(!read.to_string().contains("private-marker"));
+        }
+        params["name"] = json!("browser_receipt");
+        params["arguments"] = json!({"id":"missing"});
+        let later = server.request("tools/call", params);
+        assert!(
+            later["result"]["structuredContent"]
+                .get("sandbox_stop")
+                .is_none()
+        );
+    }
+}
+
+#[test]
+fn payload_ceiling_is_independent_of_request_count() {
+    let rec = file(
+        "mcp-payload",
+        &site(vec![html("https://shop.test/", "PRIVATE_BODY")]),
+    );
+    for use_modern in [false, true] {
+        let mut server = Server::start(
+            &rec,
+            &["--max-payload-bytes", "0", "--max-requests", "100"],
+            &[],
+        );
+        let mut params = json!({"name":"browser_open","arguments":{"url":"https://shop.test/"}});
+        if use_modern {
+            params["_meta"] = modern(json!({}));
+        } else {
+            server.init("2025-06-18");
+        }
+        let reply = server.request("tools/call", params);
+        let result = &reply["result"];
+        assert_eq!(result["isError"], true, "{reply}");
+        let report = &result["structuredContent"]["sandbox_stop"];
+        assert_eq!(report["kind"], "payload_limit", "{reply}");
+        assert_eq!(report["usage"]["payload_bytes"], 0);
+        assert_eq!(report["dispatch"], "none");
+        assert!(!reply.to_string().contains("PRIVATE_BODY"));
+    }
+}
+
+#[test]
+fn usage_only_returns_broker_counters() {
+    let url = "https://shop.test/private-marker";
+    let rec = file("usage-private", &site(vec![html(url, "☕")]));
+    for sandbox in [true, false] {
+        let extra: &[&str] = if sandbox {
+            &["--max-payload-bytes", "3"]
+        } else {
+            &["--no-sandbox"]
+        };
+        let mut s = Server::start(&rec, extra, &[]);
+        s.init("2025-06-18");
+        let open = s.request(
+            "tools/call",
+            json!({"name":"browser_open","arguments":{"url":url}}),
+        );
+        assert_ne!(open["result"]["isError"], true, "{open}");
+        let query = json!({"name":"browser_tabs","arguments":{"action":"usage"}});
+        for key in ["url", "tab", "expect", "other"] {
+            let mut bad = query.clone();
+            bad["arguments"][key] = json!(["see \"private-marker\""]);
+            let r = s.request("tools/call", bad);
+            assert_eq!(r["error"]["code"], -32602, "{r}");
+            assert!(!r.to_string().contains("private-marker"));
+        }
+        let r = s.request("tools/call", query);
+        let sc = &r["result"]["structuredContent"];
+        let expected = if sandbox {
+            json!({"state":"active","requests":{"used":2,"limit":10000},"payload_bytes":{"used":3,"limit":3},"websocket_tcp_bytes":0})
+        } else {
+            json!({"state":"unavailable"})
+        };
+        assert_eq!(sc["usage"], expected, "{r}");
+        assert!(sc.get("tab").is_none() && sc.get("receipt").is_none());
+        assert!(!r.to_string().contains("private-marker") && !r.to_string().contains('☕'));
+    }
 }

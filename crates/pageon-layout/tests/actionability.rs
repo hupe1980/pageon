@@ -45,6 +45,14 @@ fn hidden_states() {
         <p id="none" style="display:none">x <span id="inside">y</span></p><p id="vh" style="visibility:hidden">z</p>
         <div style="opacity:0"><button id="ancestor">a</button></div><p id="ok">visible</p>"#,
     );
+    for id in ["op", "zero", "ancestor", "ok"] {
+        assert_eq!(l.css_visibility(find(&dom, id)), Visibility::Visible);
+    }
+    assert_eq!(
+        l.css_visibility(find(&dom, "inside")),
+        Visibility::NotRendered
+    );
+    assert_eq!(l.css_visibility(find(&dom, "vh")), Visibility::Hidden);
     assert_eq!(l.visibility(find(&dom, "op")), Visibility::Hidden);
     assert_eq!(l.visibility(find(&dom, "zero")), Visibility::Hidden);
     assert_eq!(l.visibility(find(&dom, "none")), Visibility::NotRendered);

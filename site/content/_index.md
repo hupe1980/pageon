@@ -1,12 +1,12 @@
 +++
 title = "pageon – Rust browser engine for AI agents"
-description = "Use pageon, a Rust browser engine for AI agents, to inspect pages, verify clicks and replay sessions offline through MCP, Python or the CLI."
+description = "Automate browsing with pageon, a Rust engine for AI agents. Find controls, verify actions and replay sessions offline with MCP, Python or the CLI."
 template = "index.html"
 
 [extra]
-lead = "pageon runs JavaScript in a sandbox and turns pages into compact lists of controls. Use MCP, Python or the CLI to act by reference and verify what changed."
+lead = "pageon runs JavaScript in a sandbox without Chromium. Your agent gets a compact list of controls, acts by reference and sees what changed."
 
-works_with = ["Claude Code", "Claude Desktop", "Cursor", "any MCP host", "Python", "Puppeteer", "Playwright", "WebDriver BiDi", "BrowserGym"]
+works_with = ["Claude Code", "Claude Desktop", "Cursor", "MCP over stdio", "Python", "Puppeteer", "Playwright", "WebDriver BiDi", "BrowserGym"]
 
 why_title = "What can an agent do with pageon?"
 why_lead = "Find controls, verify actions and replay sessions with the same browser engine."
@@ -41,7 +41,7 @@ link = "@/docs/security.md"
 [[extra.features]]
 icon = "M3 5v6h6M3 11a9 9 0 1 1 2 7M12 7v5l4 2"
 title = "Replay and lookahead"
-text = "Replay recorded responses offline. Preview an action on a copy of the page. A preview can still make live reads."
+text = "Replay recorded responses or preview actions on an offline copy of the page. Writes stay pending."
 link = "@/docs/replay.md"
 
 [[extra.features]]
@@ -125,7 +125,7 @@ const pw = await chromium.connectOverCDP(cdpUrl);
 
 [[extra.connect]]
 name = "WebDriver BiDi"
-text = "The W3C protocol on the same port, at the printed `/session/…` URL. Puppeteer's BiDi mode and plain BiDi clients work; `pageon:observe` and `pageon:act` add the agent view."
+text = "Connect a BiDi client to the `/session/…` URL printed by `pageon cdp`. Use `pageon:observe` and `pageon:act` for the agent view."
 link = "@/docs/bidi.md"
 code = '''
 ```js
@@ -159,6 +159,18 @@ a = "pageon is an open-source browser engine written in Rust for AI agents. It r
 [[extra.faq]]
 q = "How do I connect an agent?"
 a = "Configure your MCP client to launch pageon mcp over stdio. In Python, use pageon.Browser. In a shell, start with pageon open URL."
+
+[[extra.faq]]
+q = "How do I check whether a click worked?"
+a = "Read the changes in the action result. For a form submission, check the request status and look for the expected confirmation on the page before retrying."
+
+[[extra.faq]]
+q = "Can I run Playwright tests with pageon?"
+a = "Playwright can connect to pageon over the Chrome DevTools Protocol (CDP). pageon supports a subset of CDP, so check the methods your tests use before switching."
+
+[[extra.faq]]
+q = "What does offline replay do?"
+a = "pageon rebuilds a session from recorded responses so you can repeat a sequence without contacting the site. Replay cannot undo an order or other change already sent to a live site."
 
 [[extra.faq]]
 q = "Which platforms does pageon support?"

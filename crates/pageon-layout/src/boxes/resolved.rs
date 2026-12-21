@@ -90,6 +90,23 @@ fn is_flex_or_grid_item(tree: &Tree, id: BoxId) -> bool {
     false
 }
 
+/// These seven physical longhands resolve to their computed values. Keep
+/// overflow on Stylo's shorthand path so unequal axes retain both values.
+pub(crate) fn snapshot_styles(styles: &ComputedValues) -> [String; 8] {
+    use style::properties::LonghandId::*;
+    let css = |id| styles.computed_value_to_string(PropertyDeclarationId::Longhand(id));
+    [
+        css(Display),
+        css(Visibility),
+        css(Opacity),
+        css(PointerEvents),
+        css(Cursor),
+        css(Position),
+        css(ZIndex),
+        serialize_resolved_shorthand(styles, ShorthandId::Overflow),
+    ]
+}
+
 /// The resolved value of `property` for a box with a style; `None` for unknown properties.
 pub(crate) fn value(tree: &Tree, id: BoxId, property: &str) -> Option<String> {
     let node = &tree[id];

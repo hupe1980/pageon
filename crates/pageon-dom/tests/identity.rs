@@ -98,3 +98,54 @@ fn cycles_are_refused() {
     assert!(dom.append(b, a).is_err());
     assert!(dom.append(a, a).is_err());
 }
+
+#[test]
+fn traversal_stays_inside_the_requested_subtree() {
+    use pageon_dom::Edge::{Enter, Leave};
+    let mut dom = Dom::new();
+    let [branch, a, b, nested, sibling] =
+        ["branch", "a", "b", "nested", "outside"].map(|s| dom.create(NodeData::Text(s.into())));
+    for (parent, child) in [
+        (dom.root(), branch),
+        (dom.root(), sibling),
+        (branch, a),
+        (branch, b),
+        (a, nested),
+    ] {
+        dom.append(parent, child).unwrap();
+    }
+    let edges = [
+        Enter(branch),
+        Enter(a),
+        Enter(nested),
+        Leave(nested),
+        Leave(a),
+        Enter(b),
+        Leave(b),
+        Leave(branch),
+    ];
+    assert!(dom.traverse(branch).eq(edges));
+    dom.detach(branch).unwrap();
+    assert!(dom.traverse(branch).eq(edges));
+    dom.remove(branch).unwrap();
+    assert_eq!(dom.traverse(branch).next(), None);
+}
+
+#[test]
+fn deep_walk_is_balanced() {
+    let mut dom = Dom::new();
+    let mut top = dom.create(NodeData::Text(String::new()));
+    for _ in 0..10_000 {
+        let parent = dom.create(NodeData::Text(String::new()));
+        dom.append(parent, top).unwrap();
+        top = parent;
+    }
+    let mut events = dom.traverse(top);
+    for _ in 0..10_001 {
+        assert!(matches!(events.next(), Some(pageon_dom::Edge::Enter(_))));
+    }
+    for _ in 0..10_001 {
+        assert!(matches!(events.next(), Some(pageon_dom::Edge::Leave(_))));
+    }
+    assert_eq!(events.next(), None);
+}

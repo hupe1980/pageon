@@ -87,6 +87,9 @@ pub struct Viewport {
 pub struct Frame {
     /// CDP frame id.
     pub frame_id: String,
+    /// Document lifetime within this frame. Omitted by legacy capture producers.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub document_generation: Option<u32>,
     /// Parent frame id; `None` for the top-level frame.
     #[serde(default)]
     pub parent_frame_id: Option<String>,

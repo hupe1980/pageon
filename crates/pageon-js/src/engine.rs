@@ -1790,11 +1790,20 @@ impl Engine {
         })
     }
 
-    /// A trusted drag from one element to another (centres): press, moves, release.
-    pub fn drag(&mut self, realm: usize, from: NodeId, to: NodeId) -> Dragged {
+    /// A trusted drag between two nodes. None means the gesture was interrupted.
+    pub fn drag(
+        &mut self,
+        realm: usize,
+        from: NodeId,
+        to: NodeId,
+        start: Option<(f64, f64)>,
+        end: Option<(f64, f64)>,
+    ) -> Option<Dragged> {
         self.activate(realm);
-        self.input(realm, "drag", |cx| crate::dom::input::drag(cx, from, to))
-            .unwrap_or_default()
+        self.input(realm, "drag", |cx| {
+            crate::dom::input::drag(cx, from, to, start, end)
+        })
+        .flatten()
     }
 
     /// A step of a drag a CDP client drives (`Input.dispatchDragEvent`).

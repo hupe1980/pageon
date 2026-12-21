@@ -2,7 +2,7 @@
 
 ## Compare browser builds on the same input
 
-Use two builds that report `recording_sha256`. Keep the cache, machine, options and run count the same. From the repository root, point `BEFORE` and `AFTER` at two release binaries. Keep the report and recordings private. They can identify the pages you visited.
+Use two builds that understand the same recording format and report `recording_sha256`. Refresh v1 caches before collecting a v2 baseline. Keep the cache, machine, options and run count the same. From the repository root, point `BEFORE` and `AFTER` at two release binaries. Keep the report and recordings private. They can identify the pages you visited.
 
 ```sh
 url="file://$PWD/bench/fixtures/pages/checkout.html"
@@ -11,6 +11,57 @@ url="file://$PWD/bench/fixtures/pages/checkout.html"
 ```
 
 A skipped comparison includes a reason. If you refresh the recording, collect both measurements again. The percentages describe these runs only. Use alternating paired trials for performance claims.
+
+## Compare pageon and Chromium
+
+With a release build on your PATH, run these commands from `bench`. Use a single-page recording made with `pageon fetch URL --record ep.json`.
+
+```sh
+uv run --locked playwright install chromium
+uv run --locked pageon-bench engines ep.json --runs 5 --json
+```
+
+If either engine fails, the command exits nonzero and keeps the other result. Check the [timing boundaries](https://hupe1980.github.io/pageon/docs/benchmarks/#compare-pageon-and-chromium) before interpreting differences.
+
+## Measure sandbox startup
+
+Run this from the repository root on an idle host.
+
+```sh
+cargo test --locked --release -p pageon --test sandbox sandbox_startup -- --ignored --exact --nocapture
+```
+
+Each of 11 fresh test processes launches two sandboxed renderers in sequence. Both start from scratch. The host can reuse process-local resources for the second launch. The timer starts at `Sandbox::new` and stops after the protocol greeting. It excludes host startup, renderer teardown and page loading.
+
+Compare the first and second medians in microseconds. The raw samples show outliers, including the first launch after a rebuild. Use the same binary and host for comparisons. Use `pageon bench` above for the full cost of a new CLI process.
+
+## Profile a text view
+
+From the repository root, run the following on an idle machine.
+
+```sh
+cargo test --locked --release -p pageon --test observe_perf observation_stages -- --ignored --nocapture
+```
+
+Each row reports median microseconds across 11 fresh documents after one warm-up. Read across from HTML parsing to style and layout, accessibility capture with that layout, then formatting the agent view at 4,000 o200k tokens. Stage medians do not add up to an end-to-end median. The test skips JavaScript, network and process startup. Use the replay above to measure startup.
+
+To profile one local page, set `PAGEON_PROFILE_HTML` to the absolute path of a UTF-8 file. Cargo starts the test in the package directory. The runner reads it once outside the timed section and labels the result `local.html`. It uses a fixed base URL and ignores external resources. For a scripted page, save the rendered HTML or use replay.
+
+```sh
+PAGEON_PROFILE_HTML="$PWD/bench/fixtures/pages/checkout.html" cargo test --locked --release -p pageon --test observe_perf observation_stages -- --ignored --nocapture
+```
+
+### Is token counting expensive?
+
+Run `cargo test --locked --release -p pageon-agent --test perf -- --ignored --nocapture --test-threads=1`. The real-page test measures formatting with a warm tokenizer. The first-count test times 10,000 bytes in each of two new processes. One input uses printable ASCII. The other begins with an accented letter and exercises the full split pattern.
+
+### Is accessible naming expensive?
+
+```sh
+cargo test --locked --release -p pageon-ax --lib profile_names -- --ignored --nocapture
+```
+
+Compare the product list with 1,000 buttons pointing to one hidden label. Each row gives the median of 11 passes in microseconds. The test builds the tree and label index first and checks every name after each pass. Use the capture measurement above to check the impact on a whole snapshot.
 
 ## Check a local build
 
@@ -30,7 +81,7 @@ reading and following a link within the default budget, confirming once, refusin
 password and recovering from a covered control. Each runs through CLI sessions, raw MCP
 tool calls and the Python binding. No model or account is required. Each worker gets
 a private home, one approved loopback origin, a synthetic handle and a 30-second deadline.
-A fixture counts POSTs. Confirmation tests authorize that fixture in advance. These checks
+A command guard authorizes only the fixture origin. The server counts POSTs independently. Guard startup is included in journey time. These checks
 do not exercise human approvals. Run only trusted local builds.
 
 The Linux x86_64 CI job runs two full passes against a release build. Each pass has a
@@ -72,22 +123,48 @@ Compare observation formats on MiniWoB++ through BrowserGym using a local model.
 
 ## Run
 
+Start a local OpenAI-compatible server with the model you want to test. From `bench/` run
+
 ```sh
-uv run pageon-bench setup                       # once: Chromium + MiniWoB++ (pinned)
-mrun serve --model qwen3.5                      # or any OpenAI-compatible local server
-uv run --locked --extra baselines pageon-bench smoke
-uv run --locked --extra baselines pageon-bench run --runs 3
-uv run pageon-bench gate runs/RUN_ID              # exit 0 PASS · 3 FAIL · 4 INCONCLUSIVE
+uv run pageon-bench setup
+uv run --locked --extra baselines pageon-bench smoke --model "$MODEL"
 ```
 
-`report.md` lists success, paired intervals, token counts, cache hits and action errors. In
-`report.json`, inspect `unknown_refs_by_task` and `resolution_failures` to distinguish unknown,
-stale and covered targets. Older batch runs group those failures together.
+For a resumable run, set `MODEL_SHA256` to the 64 lowercase hex digits of the exact model
+artifact. Verify which weights the server is using. The runner records your declaration and
+cannot attest a remote server. Use the local MiniWoB++ fixtures installed by setup.
 
-The gate reads the episode log again. Filtered runs, fewer than three repeats, infrastructure
-failures, duplicates, missing trials and seed mismatches are inconclusive. Resume with the same
-settings and dependencies. Use a new `--run-dir` when changing the protocol or repairing a
-broken run. Token sizes are measured once when a new run starts.
+```sh
+uv run --locked --extra baselines pageon-bench run --model "$MODEL" \
+  --model-family "$FAMILY" --model-digest "$MODEL_SHA256" --quantization "$PRECISION" \
+  --run-dir runs/first
+```
+
+Repeat with a distinct model family and `runs/second`. Set a time and spending limit before
+starting either run. `--max-hours` stops scheduling new episodes. It cannot stop a request
+already in flight or enforce a provider bill.
+
+```sh
+uv run --locked --extra baselines pageon-bench compare runs/first runs/second
+```
+
+This offline command reads 3,750 trials across 125 tasks, three seeds, five formats and two
+models. It compares `pageon_full` with `playwright_mcp` in that order. A pass requires a
+positive lower 95% bound on paired task success and no higher observation tokens per success
+in both families. The interval uses 10,000 bootstrap samples of tasks with seed 42. Exit 0
+means pass and 4 means inconclusive. The single-run `gate` is exploratory.
+
+## Read the report
+
+`report.md` and `report.json` count observation tokens from failed turns and failed episodes.
+Three 100-token attempts with two successes cost 150 observation tokens per success.
+Zero successes or missing token data make that ratio unavailable. Provider usage and elapsed
+time are separate. Automatic SDK retries are disabled. Running a new turn counts again.
+
+Resume with the same command and dependencies. A changed model, adapter, native extension or
+fixture requires a new directory. Missing, duplicate or interrupted trials prevent a decisive
+comparison. Reports use numbered task IDs in configuration order. Keep the configuration,
+captures, model replies and error logs private.
 
 ## Spatial actions
 

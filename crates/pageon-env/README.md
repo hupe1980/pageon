@@ -7,8 +7,12 @@ implementations:
 | Implementation | What it does |
 | --- | --- |
 | `Live` | HTTP/1.1 and HTTP/2 over rustls, with an honest pageon user agent; redirects are not followed, so the engine records every hop. Refuses the private network unless a request allows it: URL literals, and every DNS answer (no rebinding). Proxies from `HTTP(S)_PROXY`/`NO_PROXY` or `Live::with_proxy` |
-| `Recording` | Wraps `Live` and writes everything it served to a readable JSON file |
-| `Replay` | Serves only the recording, byte-identically and offline. A request that was not recorded is an error, never a network call |
+| `Recording` | Wraps an environment and records responses and actions as private JSON |
+| `Replay` | Looks up unused fixture responses by method and URL offline |
+
+A custom synchronous `Env` can use `command_remaining()` to shorten blocking waits.
+Pass that duration explicitly to worker threads. A cancelled sandbox marks the active
+recording incomplete, so strict replay rejects it.
 
 The default transport builds separate HTTP clients on first use for public, unrestricted and loopback requests. File reads need no CA bundle. A client setup failure returns `NetError::Network`. After correcting the system trust store, create a new `Live`.
 
@@ -16,10 +20,37 @@ Set `Request::loopback_only` only for an authorized literal loopback URL or `loc
 The live transport uses direct connections and pins localhost to loopback addresses.
 An explicit proxy is incompatible with this exception.
 
-Requests carry their method, headers and body, and recordings keep request bodies. Realtime
-connections (`WebSocket`, server-sent events) go through `Env::stream` too: `Live` connects to
+Use `Log::load` for v2 sessions. It checks final stream counts, step boundaries,
+request identities and a 64 MiB import budget before playback. `Log::load_with_limit`
+changes the decoded budget only. The JSON file cap stays at 64 MiB.
+Use `Recording::save` for a snapshot or `finish_to` to consume the recording without
+cloning its bodies. `save_with_limit` accepts a smaller encoded byte ceiling.
+An interrupted or oversized recording leaves the previous file intact.
+
+`Recording::resume` in offline mode checks each request against the next exchange.
+Set `Request::source` when embedding a document engine. The context fingerprint
+covers the origin, frame, document generation, destination and selected headers.
+Requests labelled with a vault secret or carrying an authorization header leave no replayable identity. A fingerprint cannot authenticate a recording. `Replay::load` also accepts v1 for fixture lookup.
+
+`Live` accepts regular files for local pages. It checks the response size on
+each read and charges file bytes to the active `PayloadBudget` before appending
+them. A blocked filesystem call can still delay cancellation.
+
+Cancelling a shared `PayloadBudget` interrupts HTTP exchanges, event streams
+and WebSockets, including pending upgrades and full receive queues. Custom callbacks can check `PayloadBudget::current_stopped()`
+between waits. Use `current_stop_reason()` to distinguish host cancellation
+from payload exhaustion.
+
+HTTP, WebSocket and event stream handshakes share a pool of up to 32 system DNS
+lookups per process. Abandoning a lookup releases the session immediately. Its
+slot stays occupied until the OS returns. Local grants bypass DNS.
+
+Realtime connections (`WebSocket`, server-sent events) go through `Env::stream` too: `Live` connects to
 the address it vetted, recordings keep each message with the virtual time it was delivered at,
-and `Replay` serves them offline in order.
+and `Replay` serves them offline in order. The sandbox charges live data before queueing.
+A full eight-event queue pauses the next decoded read. WebSocket sends still work.
+Replay pays on delivery. `PayloadBudget::websocket_tcp_bytes()` measures actual WebSocket
+socket reads and writes, including control traffic. HTTP and SSE are excluded.
 
 `Live` speaks for one of two identities:
 - **`agent`** (default): an honest pageon user agent; with an `Identity`, every request is signed

@@ -1,37 +1,49 @@
 +++
-title = "Lookahead"
-description = "Try actions on a fork of the live page before committing: writes are held, nothing is recorded, and the agent sees what would happen."
+title = "Preview actions offline"
+description = "Use pageon lookahead to try browser actions on a copy of the page, inspect held writes and recognize missing resources."
 weight = 41
 [extra]
-seo_title = "Lookahead: try browser actions before committing"
+seo_title = "Lookahead for browser agents"
 group = "Reproducible sessions"
 +++
 
-An agent that is unsure what a button does can look before it leaps.
+Lookahead runs actions on a copy of the sandboxed page. The current tab, cookies,
+references and recording keep their original state. A prediction cannot confirm a purchase
+or any other server-side effect.
 
 ```json
 {"name": "browser_lookahead", "arguments": {"actions": ["select e7 Express", "click e12"]}}
 ```
 
-pageon forks the sandboxed page process, runs the actions on the copy and returns the
-observation the agent would get. Then the copy is gone:
-
-- the real page, its storage, its refs and the recording are untouched;
-- reads are sent, so the fork sees real content, and the summary counts them
-  (`lookahead (the page is unchanged; writes were held, 2 read(s) sent)`);
-- **any request that could change something** (anything but `GET`, `HEAD` and `OPTIONS`) is
-  held and reported as pending, never sent.
+| Result | Meaning |
+| --- | --- |
+| `observation` | Predicted changes since your last observation |
+| `pending` | The branch stopped before a write or outgoing frame |
+| `unavailable` | A resource was missing or disallowed. There is no prediction |
+| `timed_out` | The branch reached its deadline |
+| `error` | An action failed |
 
 ```python
 look = tab.lookahead(["click e12"])
-print(look.observation)   # what would happen
-print(look.pending)       # the request it stopped at, never sent
+if look.pending:
+    print("Held", look.pending["method"])
+elif look.unavailable:
+    print("Preview needs an unavailable resource")
+else:
+    print(look)
 ```
 
-## Why fork instead of act and undo
+The default uses local page state. An unrestricted replay fixture can also supply the
+next matching read from a private cursor. A miss never triggers a live retry. Branches
+cannot open realtime connections, resolve secrets, use passkeys or access staged files.
 
-Act-then-reset costs a real request and a rebuild, and cannot take back what a write did. A fork
-copies the live process in milliseconds: on MiniWoB++ a lookahead takes 5.2 ms on Linux against
-14.4 ms for act-then-reset. It is the building block for agents that search over actions.
+A Rust host can explicitly enable live reads with `Sandbox::allow_live_lookahead(true)`.
+Check `live_reads` to see whether that option is enabled. Even a GET can affect a server.
+The CLI and MCP tools provide no switch to grant this permission.
 
-Lookahead needs the sandbox (the default); with `--no-sandbox` it fails with guidance.
+A branch has at most ten seconds of work within the command budget. A cooperative
+stop returns `timed_out`. An unresponsive branch can end the session. Even offline
+lookups count toward the [sandbox request limit](@/docs/security.md#sandbox-limits).
+
+Lookahead requires the default sandbox. To return to an earlier step, use
+[reset](@/docs/replay.md#reset-to-a-step).

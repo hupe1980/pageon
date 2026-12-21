@@ -132,7 +132,7 @@ pub(crate) enum ToContent {
 #[derive(Debug, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub(crate) enum EnvCall {
-    Fetch(Request),
+    Fetch(Box<Request>),
     Now,
     Random,
     Secret {

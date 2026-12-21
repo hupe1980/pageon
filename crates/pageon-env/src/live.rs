@@ -8,7 +8,7 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use futures_util::StreamExt;
 
-use crate::{Env, Identity, Limits, NetError, Profile, Request, Response, is_public};
+use crate::{Env, Identity, Limits, NetError, Profile, Request, Response};
 
 type Client = std::cell::OnceCell<Result<reqwest::Client, NetError>>;
 
@@ -36,39 +36,6 @@ pub struct Live {
     proxy: Option<reqwest::Proxy>,
 }
 
-/// Resolves names and keeps only public addresses.
-struct PublicOnly;
-
-impl reqwest::dns::Resolve for PublicOnly {
-    fn resolve(&self, name: reqwest::dns::Name) -> reqwest::dns::Resolving {
-        let host = name.as_str().to_string();
-        Box::pin(async move {
-            let all: Vec<SocketAddr> = tokio::net::lookup_host((host.as_str(), 0)).await?.collect();
-            let public: Vec<SocketAddr> =
-                all.iter().copied().filter(|a| is_public(a.ip())).collect();
-            if public.is_empty() && !all.is_empty() {
-                return Err(Box::new(NetError::Blocked(format!(
-                    "{host} resolves to the private network address {}",
-                    all[0].ip()
-                )))
-                    as Box<dyn std::error::Error + Send + Sync>);
-            }
-            Ok(Box::new(public.into_iter()) as reqwest::dns::Addrs)
-        })
-    }
-}
-
-/// Resolves `host` the way [`Live`] does for requests that may not reach the private network.
-pub(crate) async fn resolve_public(host: &str) -> Result<Vec<SocketAddr>, String> {
-    use reqwest::dns::Resolve as _;
-    let name: reqwest::dns::Name = host.parse().map_err(|_| format!("bad name {host}"))?;
-    PublicOnly
-        .resolve(name)
-        .await
-        .map(Iterator::collect)
-        .map_err(|e| e.to_string())
-}
-
 // Never consult DNS or a proxy for a local grant. A literal IP is vetted
 // before the request reaches this client. localhost has only these two routes.
 pub(crate) const LOCAL: [SocketAddr; 2] = [
@@ -86,6 +53,7 @@ fn client_error(_: reqwest::Error) -> NetError {
 fn local_client() -> Result<reqwest::Client, NetError> {
     reqwest::Client::builder()
         .user_agent(Profile::Agent.user_agent())
+        .retry(reqwest::retry::never())
         .redirect(reqwest::redirect::Policy::none())
         .no_proxy()
         .resolve_to_addrs("localhost", &LOCAL)
@@ -96,10 +64,9 @@ fn local_client() -> Result<reqwest::Client, NetError> {
 fn client(proxy: Option<&reqwest::Proxy>, public_only: bool) -> Result<reqwest::Client, NetError> {
     let mut b = reqwest::Client::builder()
         .user_agent(Profile::Agent.user_agent())
+        .retry(reqwest::retry::never())
         .redirect(reqwest::redirect::Policy::none());
-    if public_only {
-        b = b.dns_resolver(Arc::new(PublicOnly));
-    }
+    b = b.dns_resolver(Arc::new(crate::dns::Resolver { public_only }));
     if let Some(p) = proxy {
         b = b.proxy(p.clone());
     }
@@ -216,7 +183,9 @@ impl Live {
     /// Runs a future on this environment's runtime (tests of the resolver).
     #[doc(hidden)]
     pub fn resolve_public(&self, host: &str) -> Result<Vec<SocketAddr>, String> {
-        self.runtime.block_on(resolve_public(host))
+        self.runtime
+            .block_on(crate::dns::Resolver { public_only: true }.addresses(host, 0))
+            .map_err(|e| e.to_string())
     }
 }
 
@@ -246,6 +215,46 @@ fn classify(e: &reqwest::Error, limits: Limits) -> NetError {
     }
 }
 
+impl Live {
+    fn exchange(
+        &self,
+        timeout: Duration,
+        request: impl Future<Output = Result<Response, NetError>>,
+    ) -> Result<Response, NetError> {
+        self.runtime.block_on(async {
+            let exchange = async {
+                tokio::time::timeout(timeout, request)
+                    .await
+                    .unwrap_or(Err(NetError::Timeout(timeout)))
+            };
+            let result = if let Some(budget) = crate::PayloadBudget::current() {
+                use futures_util::future::{Either, select};
+                if budget.stopped() {
+                    return Err(NetError::Blocked("session stopped".into()));
+                }
+                match select(
+                    std::pin::pin!(budget.wait_for_stop()),
+                    std::pin::pin!(exchange),
+                )
+                .await
+                {
+                    // Once polled, the request may already have reached the server.
+                    Either::Left(_) => Err(NetError::Network("HTTP exchange interrupted".into())),
+                    Either::Right((response, _)) => response,
+                }
+            } else {
+                exchange.await
+            };
+            // A dropped body wakes the connection driver. Give it a turn to
+            // close the socket before this current-thread runtime goes idle.
+            if result.is_err() {
+                tokio::task::yield_now().await;
+            }
+            result
+        })
+    }
+}
+
 impl Env for Live {
     fn fetch(&self, req: &Request) -> Result<Response, NetError> {
         if req.loopback_only
@@ -266,15 +275,17 @@ impl Env for Live {
                 "{host} is on the private network"
             )));
         }
-        let limits = self.limits;
+        let mut limits = self.limits;
+        if let Some(left) = crate::command_remaining() {
+            if left.is_zero() {
+                return Err(NetError::Timeout(left));
+            }
+            limits.timeout = limits.timeout.min(left);
+        }
         let signature = self.signature(&req.url);
         #[cfg(feature = "chrome")]
         if let Some(c) = &self.chrome {
-            return self.runtime.block_on(async {
-                tokio::time::timeout(limits.timeout, c.fetch(req, signature, limits))
-                    .await
-                    .unwrap_or(Err(NetError::Timeout(limits.timeout)))
-            });
+            return self.exchange(limits.timeout, c.fetch(req, signature, limits));
         }
         let client = if req.loopback_only {
             self.local.get_or_init(local_client)
@@ -312,6 +323,7 @@ impl Env for Live {
             let mut stream = resp.bytes_stream();
             while let Some(chunk) = stream.next().await {
                 let chunk = chunk.map_err(|e| classify(&e, limits))?;
+                crate::deadline::admit_chunk(chunk.len())?;
                 if (body.len() + chunk.len()) as u64 > limits.max_bytes {
                     return Err(NetError::TooLarge(limits.max_bytes));
                 }
@@ -323,9 +335,7 @@ impl Env for Live {
                 body,
             })
         };
-        self.runtime
-            .block_on(async { tokio::time::timeout(limits.timeout, fut).await })
-            .unwrap_or(Err(NetError::Timeout(limits.timeout)))
+        self.exchange(limits.timeout, fut)
     }
 
     fn stream(&self, call: &crate::StreamCall) -> Result<crate::StreamReply, NetError> {
@@ -345,7 +355,9 @@ impl Env for Live {
                 req.headers.extend(sig);
             }
         }
-        self.streams.borrow_mut().call(&call, &event_stream)
+        self.streams
+            .borrow_mut()
+            .call(&call, &event_stream, &self.runtime)
     }
 
     fn now_ms(&self) -> Result<u64, NetError> {
@@ -375,11 +387,23 @@ fn read_file(path: &str, limits: Limits) -> Result<Response, NetError> {
         std::io::ErrorKind::NotFound => NetError::NoSuchFile(path.clone()),
         _ => NetError::Io(format!("{path}: {e}")),
     };
-    let meta = std::fs::metadata(&path).map_err(file_error)?;
-    if meta.len() > limits.max_bytes {
-        return Err(NetError::TooLarge(limits.max_bytes));
+    check_file_read()?;
+    let mut options = std::fs::OpenOptions::new();
+    options.read(true);
+    // Opening a FIFO for inspection must not wait for a writer.
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        options.custom_flags(libc::O_NONBLOCK | libc::O_NOCTTY);
     }
-    let body = std::fs::read(&path).map_err(file_error)?;
+    let file = options.open(&path).map_err(file_error)?;
+    let meta = file.metadata().map_err(file_error)?;
+    if !meta.is_file() {
+        return Err(NetError::Blocked(
+            "local pages require a regular file".into(),
+        ));
+    }
+    let body = read_file_body(file, meta.len(), limits.max_bytes)?;
     let lower = path.to_ascii_lowercase();
     let ct = if lower.ends_with(".html") || lower.ends_with(".htm") || lower.ends_with(".xhtml") {
         "text/html"
@@ -397,6 +421,41 @@ fn read_file(path: &str, limits: Limits) -> Result<Response, NetError> {
         headers: vec![("content-type".into(), ct.into())],
         body,
     })
+}
+
+fn check_file_read() -> Result<(), NetError> {
+    if let Some(left) = crate::command_remaining()
+        && left.is_zero()
+    {
+        return Err(NetError::Timeout(left));
+    }
+    if let Some(reason) = crate::PayloadBudget::current_stop_reason() {
+        return Err(NetError::Blocked(reason.into()));
+    }
+    Ok(())
+}
+
+fn read_file_body(mut file: impl std::io::Read, size: u64, max: u64) -> Result<Vec<u8>, NetError> {
+    // Metadata can reject a large file early but cannot bound a growing file.
+    if size > max {
+        return Err(NetError::TooLarge(max));
+    }
+    let mut buf = [0; 16 * 1024];
+    let mut body = Vec::with_capacity(size.min(buf.len() as u64) as usize);
+    loop {
+        check_file_read()?;
+        let n = match file.read(&mut buf) {
+            Ok(0) => return Ok(body),
+            Ok(n) => n,
+            Err(e) if e.kind() == std::io::ErrorKind::Interrupted => continue,
+            Err(e) => return Err(NetError::Io(e.to_string())),
+        };
+        crate::deadline::admit_chunk(n)?;
+        if n as u64 > max - body.len() as u64 {
+            return Err(NetError::TooLarge(max));
+        }
+        body.extend_from_slice(&buf[..n]);
+    }
 }
 
 fn percent_decode(s: &str) -> String {
@@ -422,7 +481,7 @@ fn percent_decode(s: &str) -> String {
 /// runtime until the body ends or the receiver is gone.
 fn event_stream(
     req: &Request,
-    events: std::sync::mpsc::Sender<crate::StreamEvent>,
+    events: tokio::sync::mpsc::Sender<crate::StreamEvent>,
 ) -> Result<(u16, Vec<(String, String)>), NetError> {
     use crate::StreamEvent;
     if !req.allow_private
@@ -433,6 +492,8 @@ fn event_stream(
             "{host} is on the private network"
         )));
     }
+    let timeout = crate::realtime::handshake_timeout()?;
+    let budget = crate::PayloadBudget::current();
     let (head_tx, head_rx) = std::sync::mpsc::channel();
     let req = req.clone();
     std::thread::spawn(move || {
@@ -443,7 +504,11 @@ fn event_stream(
             let _ = head_tx.send(Err(NetError::Network("no runtime".into())));
             return;
         };
-        rt.block_on(async move {
+        // Dropping the connection cancels even an idle HTTP read. The bounded
+        // sender also applies backpressure when the page stops polling.
+        let cancel = events.clone();
+        let stop = budget.clone();
+        let pump = async move {
             let c = if req.loopback_only {
                 local_client()
             } else {
@@ -461,14 +526,14 @@ fn event_stream(
                 rb = rb.header(k, v);
             }
             let limits = Limits::default();
-            let resp = match tokio::time::timeout(crate::HANDSHAKE, rb.send()).await {
+            let resp = match tokio::time::timeout(timeout, rb.send()).await {
                 Ok(Ok(r)) => r,
                 Ok(Err(e)) => {
                     let _ = head_tx.send(Err(classify(&e, limits)));
                     return;
                 }
                 Err(_) => {
-                    let _ = head_tx.send(Err(NetError::Timeout(crate::HANDSHAKE)));
+                    let _ = head_tx.send(Err(NetError::Timeout(timeout)));
                     return;
                 }
             };
@@ -486,11 +551,19 @@ fn event_stream(
                 return;
             }
             let mut body = resp.bytes_stream();
-            let mut total = 0usize;
-            while let Some(chunk) = body.next().await {
+            // Reserve before decoding so a stalled page cannot pin a ninth chunk.
+            while let Ok(slot) = events.reserve().await {
+                let Some(chunk) = body.next().await else {
+                    break;
+                };
                 let event = match chunk {
                     Ok(b) => {
-                        total += b.len();
+                        if budget
+                            .as_ref()
+                            .is_some_and(|budget| !budget.reserve(b.len()))
+                        {
+                            return;
+                        }
                         StreamEvent::Binary(b.to_vec())
                     }
                     Err(_) => StreamEvent::Closed {
@@ -500,20 +573,68 @@ fn event_stream(
                     },
                 };
                 let end = matches!(event, StreamEvent::Closed { .. });
-                if events.send(event).is_err() || end {
+                slot.send(event);
+                if end {
                     return;
                 }
-                // Event streams are long-lived; what a page buffers is bounded by the engine.
-                let _ = total;
             }
-            let _ = events.send(StreamEvent::Closed {
-                code: 1000,
-                reason: String::new(),
-                clean: true,
-            });
+            let _ = events
+                .send(StreamEvent::Closed {
+                    code: 1000,
+                    reason: String::new(),
+                    clean: true,
+                })
+                .await;
+        };
+        rt.block_on(async {
+            let cancelled = async {
+                use futures_util::future::select;
+                if let Some(budget) = stop {
+                    let _ = select(
+                        std::pin::pin!(cancel.closed()),
+                        std::pin::pin!(budget.wait_for_stop()),
+                    )
+                    .await;
+                } else {
+                    cancel.closed().await;
+                }
+            };
+            let _ =
+                futures_util::future::select(std::pin::pin!(cancelled), std::pin::pin!(pump)).await;
         });
     });
     head_rx
-        .recv_timeout(crate::HANDSHAKE)
-        .map_err(|_| NetError::Timeout(crate::HANDSHAKE))?
+        .recv_timeout(timeout)
+        .map_err(|_| NetError::Timeout(timeout))?
+}
+
+#[test]
+fn http_preserves_a_private_dns_refusal() {
+    // Exercise the HTTP connector directly. Live rejects localhost earlier.
+    let live = Live::default();
+    let client = reqwest::Client::builder()
+        .no_proxy()
+        .dns_resolver(Arc::new(crate::dns::Resolver { public_only: true }))
+        .build()
+        .unwrap();
+    let err = live
+        .runtime
+        .block_on(async { client.get("http://localhost:9/").send().await.unwrap_err() });
+    let error = classify(&err, Limits::default());
+    assert!(
+        matches!(&error, NetError::Blocked(why) if why.contains("private network address")),
+        "{error}"
+    );
+}
+
+#[test]
+fn local_body_checks_actual_length_after_metadata() {
+    let grown = vec![1; 16 * 1024 + 1];
+    let limit = grown.len() as u64;
+    assert_eq!(read_file_body(grown.as_slice(), 1, limit).unwrap(), grown);
+    assert_eq!(
+        read_file_body(grown.as_slice(), 1, limit - 1),
+        Err(NetError::TooLarge(limit - 1))
+    );
+    assert_eq!(read_file_body(&b""[..], 0, 0).unwrap(), Vec::<u8>::new());
 }

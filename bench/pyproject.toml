@@ -1,7 +1,7 @@
 [project]
 name = "pageon-bench"
 version = "0.0.2"
-description = "pageon's serializer proof: compares observation formats on BrowserGym tasks with a local model"
+description = "Compare browser observations, offline agent workflows and engine performance with pageon"
 license = "MIT OR Apache-2.0"
 requires-python = ">=3.11,<3.14"
 dependencies = [

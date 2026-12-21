@@ -399,6 +399,14 @@ impl<E: Env> Env for Passkeys<E> {
         self.inner.fetch(req)
     }
 
+    fn stream(&self, call: &pageon_env::StreamCall) -> Result<pageon_env::StreamReply, NetError> {
+        self.inner.stream(call)
+    }
+
+    fn profile(&self) -> pageon_env::Profile {
+        self.inner.profile()
+    }
+
     fn now_ms(&self) -> Result<u64, NetError> {
         self.inner.now_ms()
     }

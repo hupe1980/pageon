@@ -11,7 +11,7 @@ Set the password in the broker’s environment and give the agent only the handl
 
 ```sh
 # Set PAGEON_SECRET_SHOP through your secret manager before starting pageon.
-pageon mcp --origin https://shop.example --secret shop@https://shop.example
+pageon mcp --origin https://shop.example --secret shop@https://shop.example --approve
 ```
 
 ```text

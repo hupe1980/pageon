@@ -24,6 +24,8 @@ let tree = pageon_ax::Tree::build(&dom, Some(&layout)); // or None: judge by mar
 tree.role(id); tree.name(id); tree.node(id)
 ```
 
+A transparent button can have a name even when it cannot be seen. A hidden label can name a visible control through `aria-labelledby`. Use the layout visibility and hit tests separately for interactions.
+
 ## Conformance
 
 `cargo test -p pageon-ax --test wpt -- --nocapture` runs the static role and name tests of the

@@ -20,6 +20,13 @@ fn the_cage_holds() {
     let mut sb = Sandbox::new(Replay::new(Log::default()), options())
         .unwrap_or_else(|e| panic!("{e}: {}", e.guidance()));
     assert!(sb.receipt().contains("base none, runtime policy v1;"));
+    #[cfg(target_os = "linux")]
+    assert!(
+        sb.receipt().contains("T1, PID namespace on")
+            || sb.receipt().contains("T2, PID namespace off"),
+        "{}",
+        sb.receipt()
+    );
     let probe = sb.probe().unwrap_or_else(|e| panic!("{e}"));
     println!("{}\nprobe: {probe}", sb.receipt());
     for check in [
@@ -97,19 +104,18 @@ fn a_killed_content_process_is_reported() {
 
     // Stop only this test's child while it is waiting for its broker reply.
     #[derive(Default)]
-    struct Interrupt(std::cell::Cell<Option<u32>>);
+    struct Interrupt(std::cell::Cell<Option<pageon::SandboxControl>>);
 
     impl pageon::Env for Interrupt {
         fn fetch(
             &self,
             _: &pageon_env::Request,
         ) -> Result<pageon_env::Response, pageon_env::NetError> {
-            let pid = self.0.take().expect("one interrupted request");
-            let status = std::process::Command::new("kill")
-                .args(["-KILL", &pid.to_string()])
-                .status()
+            self.0
+                .take()
+                .expect("one interrupted request")
+                .signal_renderer(libc::SIGKILL)
                 .unwrap();
-            assert!(status.success());
             Err(pageon_env::NetError::ReplayMiss(String::new()))
         }
         fn now_ms(&self) -> Result<u64, pageon_env::NetError> {
@@ -121,7 +127,7 @@ fn a_killed_content_process_is_reported() {
     }
 
     let mut sb = Sandbox::new(Interrupt::default(), options()).unwrap();
-    sb.env().0.set(Some(sb.process_id()));
+    sb.env().0.set(Some(sb.control()));
     let timeout = Duration::from_secs(5);
     sb.set_command_timeout(timeout);
     #[allow(clippy::disallowed_methods)] // Process teardown uses wall time.
@@ -130,7 +136,8 @@ fn a_killed_content_process_is_reported() {
         .open_tab("https://shop.test/", LoadOptions::default())
         .unwrap_err();
     assert!(start.elapsed() < timeout);
-    assert!(sb.env().0.get().is_none());
+    assert_eq!(sb.stop_report().unwrap().kind, pageon::StopKind::Renderer);
+    assert!(sb.env().0.take().is_none());
     assert!(
         error.to_string().contains("the content process exited"),
         "{error}"
@@ -348,4 +355,360 @@ fn sandbox_overhead() {
     assert!(spawn_ms <= 100.0, "spawn");
     assert!(click_ms <= 10.0, "click");
     assert!(open_ms <= 2.0 * local_ms + 5.0, "open");
+}
+
+#[test]
+#[allow(clippy::disallowed_methods)] // Measures the broker's monotonic clock.
+fn progress_does_not_renew_a_command() {
+    use std::time::{Duration, Instant};
+    struct Slow(Replay, std::cell::Cell<usize>);
+    impl pageon::Env for Slow {
+        fn fetch(
+            &self,
+            req: &pageon_env::Request,
+        ) -> Result<pageon_env::Response, pageon_env::NetError> {
+            self.1.set(self.1.get() + 1);
+            std::thread::sleep(Duration::from_millis(75));
+            self.0.fetch(req)
+        }
+        fn now_ms(&self) -> Result<u64, pageon_env::NetError> {
+            Ok(0)
+        }
+        fn random_u64(&self) -> Result<u64, pageon_env::NetError> {
+            Ok(0)
+        }
+    }
+    let url = |n| format!("https://shop.test/{n}");
+    let mut log = Log::default();
+    for n in 0..8 {
+        log.exchanges.push(redirect(&url(n), &url(n + 1)));
+    }
+    log.exchanges.push(page(&url(8), 200, &[], "done"));
+    let mut sb = Sandbox::new(Slow(Replay::new(log), Default::default()), options()).unwrap();
+    sb.set_command_timeout(Duration::from_millis(300));
+    let start = Instant::now();
+    let result = sb.open_tab(&url(0), LoadOptions::default());
+    eprintln!("{} requests in {:?}", sb.env().1.get(), start.elapsed());
+    assert!(
+        result
+            .unwrap_err()
+            .to_string()
+            .contains("did not answer within")
+    );
+    assert!((1..=4).contains(&sb.env().1.get()));
+    assert!(sb.probe().is_err());
+}
+
+#[test]
+#[allow(clippy::disallowed_methods)] // A stopped process cannot drain its input pipe.
+fn command_deadline_bounds_a_full_pipe() {
+    use std::time::{Duration, Instant};
+    let mut sb = Sandbox::new(Replay::new(Log::default()), options()).unwrap();
+    let control = sb.control();
+    control.signal_renderer(libc::SIGSTOP).unwrap();
+    // Rescue a regression without leaving the test process blocked on write.
+    let (tx, rx) = std::sync::mpsc::channel::<()>();
+    let rescue = std::thread::spawn(move || {
+        if rx.recv_timeout(Duration::from_secs(4)).is_err() {
+            let _ = control.signal_renderer(libc::SIGCONT);
+        }
+    });
+    let large = format!("https://example.test/{}", "a".repeat(1024 * 1024));
+    sb.set_command_timeout(Duration::from_millis(500));
+    let start = Instant::now();
+    let result = sb.open_tab(&large, LoadOptions::default());
+    let elapsed = start.elapsed();
+    let _ = tx.send(());
+    rescue.join().unwrap();
+    assert!(elapsed < Duration::from_secs(2), "{elapsed:?}");
+    assert!(
+        result
+            .unwrap_err()
+            .to_string()
+            .contains("did not answer within")
+    );
+    assert!(sb.probe().is_err());
+}
+
+#[test]
+#[allow(clippy::disallowed_methods)] // Local server withholds the end of the body.
+fn excess_http_bytes_stop_before_the_next_chunk() {
+    use std::io::{Read, Write};
+    use std::time::{Duration, Instant};
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let url = format!("http://{}/", listener.local_addr().unwrap());
+    let mut sb = Sandbox::new(pageon::Live::default(), options()).unwrap();
+    sb.limit_payload_bytes(3);
+    sb.set_command_timeout(Duration::from_secs(3));
+    let server = std::thread::spawn(move || {
+        let (mut socket, _) = listener.accept().unwrap();
+        socket
+            .set_read_timeout(Some(Duration::from_secs(2)))
+            .unwrap();
+        let mut head = Vec::new();
+        while !head.ends_with(b"\r\n\r\n") {
+            let mut byte = [0];
+            socket.read_exact(&mut byte).unwrap();
+            head.push(byte[0]);
+        }
+        socket
+            .write_all(
+                b"HTTP/1.1 200 OK\r\nContent-Type: text/plain\r\nContent-Length: 5\r\n\r\nABCD",
+            )
+            .unwrap();
+        socket.read(&mut [0])
+    });
+    let start = Instant::now();
+    let error = sb
+        .open_tab(
+            &url,
+            LoadOptions {
+                robots: false,
+                allow_private_network: true,
+                ..Default::default()
+            },
+        )
+        .unwrap_err();
+    let elapsed = start.elapsed();
+    assert!(
+        error.to_string().contains("payload limit reached"),
+        "{error}"
+    );
+    assert!(elapsed < Duration::from_secs(1), "{elapsed:?}");
+    assert_eq!(server.join().unwrap().unwrap(), 0);
+    assert_eq!(
+        sb.stop_report().unwrap().kind,
+        pageon::StopKind::PayloadLimit
+    );
+    assert!(sb.payload_bytes_used() <= 3);
+}
+
+#[test]
+fn required_run_memory_never_falls_back() {
+    for (parent, mib) in [
+        ("", 256),
+        ("private-missing-cgroup", 0),
+        ("/private-missing-cgroup", 256),
+    ] {
+        let options = SandboxOptions {
+            run_memory: Some(pageon::RunMemoryLimit {
+                cgroup: parent.into(),
+                mib,
+            }),
+            ..options()
+        };
+        let result = Sandbox::new(Replay::new(Log::default()), options);
+        let Err(pageon::SandboxError::Cage(message)) = result else {
+            panic!("a required limit must be refused before the renderer starts");
+        };
+        assert!(message.contains("memory"), "{message}");
+        assert!(!message.contains("private-missing-cgroup"));
+    }
+}
+
+#[test]
+fn in_process_mcp_refuses_required_run_memory() {
+    let opts = pageon::mcp::McpOptions {
+        sandbox: false,
+        sandbox_options: SandboxOptions {
+            run_memory: Some(pageon::RunMemoryLimit {
+                cgroup: "..".into(),
+                mib: 256,
+            }),
+            ..options()
+        },
+        ..Default::default()
+    };
+    let mut output = Vec::new();
+    let result = pageon::mcp::serve(Replay::new(Log::default()), opts, &b""[..], &mut output);
+    assert!(matches!(result, Err(e) if e.contains("memory") && e.contains("sandbox")));
+    assert!(output.is_empty());
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+#[ignore = "requires an exclusive delegated cgroup v2 parent in an isolated Linux test VM"]
+fn delegated_run_memory_covers_forks_and_only_its_own_run() {
+    let parent = std::path::PathBuf::from(
+        std::env::var_os("PAGEON_TEST_CGROUP").expect("absolute delegated parent"),
+    );
+    assert!(parent.is_absolute());
+    let groups = || {
+        std::fs::read_dir(&parent)
+            .unwrap()
+            .map(|e| e.unwrap().path())
+            .filter(|p| p.is_dir())
+            .collect::<Vec<_>>()
+    };
+    assert!(groups().is_empty(), "use an empty dedicated test parent");
+    let start = || {
+        let url = "https://shop.test/";
+        // A fork writing every page of the live array incurs a second physical copy.
+        let body = r#"<button onclick="held.fill(2)">Copy</button>
+            <script>const held = new Uint8Array(120 * 1024 * 1024); held.fill(1)</script>"#;
+        let sandbox = Sandbox::new(
+            Replay::new(site(vec![html(url, body)])),
+            SandboxOptions {
+                run_memory: Some(pageon::RunMemoryLimit {
+                    cgroup: parent.clone(),
+                    mib: 200,
+                }),
+                ..options()
+            },
+        )
+        .unwrap();
+        println!("{}", sandbox.receipt());
+        assert!(sandbox.receipt().contains("209715200 bytes"));
+        assert!(!sandbox.receipt().contains(parent.to_str().unwrap()));
+        sandbox
+    };
+    let mut sibling = start();
+    let mut subject = start();
+    assert_eq!(groups().len(), 2);
+    for group in groups() {
+        assert_eq!(
+            std::fs::read_to_string(group.join("memory.max"))
+                .unwrap()
+                .trim(),
+            "209715200"
+        );
+    }
+    {
+        let mut tab = subject
+            .open("https://shop.test/", LoadOptions::default())
+            .unwrap();
+        let button = find(&tab.observe().unwrap(), "button", "Copy");
+        assert!(
+            tab.lookahead(vec![format!("click {button}").parse().unwrap()])
+                .is_err()
+        );
+    }
+    assert!(subject.memory_limit_reached(), "{}", subject.receipt());
+    drop(subject);
+    assert_eq!(groups().len(), 1);
+    sibling.probe().unwrap();
+    sibling.control().signal_renderer(libc::SIGKILL).unwrap();
+    assert!(sibling.probe().is_err());
+    assert!(!sibling.memory_limit_reached());
+    drop(sibling);
+    assert!(groups().is_empty());
+}
+
+#[test]
+#[allow(clippy::disallowed_methods)] // Measure host teardown while the guard is held.
+fn cancellation_reaps_the_renderer_before_a_blocked_guard_returns() {
+    use pageon::{Policy, Recording, Verdict};
+    use rustix::process::{Pid, test_kill_process};
+    use std::time::Duration;
+    let url = "https://shop.test/";
+    let (entered, waiting) = std::sync::mpsc::channel();
+    let (release, resume) = std::sync::mpsc::channel();
+    let policy =
+        Policy::new(Recording::new(Replay::new(site(vec![html(url, "ok")])))).guard(move |_| {
+            entered.send(()).unwrap();
+            resume.recv_timeout(Duration::from_secs(5)).unwrap();
+            Verdict::Allow
+        });
+    let mut sb = Sandbox::new(policy, options()).unwrap();
+    let pid = sb.renderer_id().unwrap();
+    assert_eq!(
+        pid != sb.process_id(),
+        sb.receipt().contains("PID namespace on")
+    );
+    let control = sb.control();
+    let stop = control.clone();
+    let worker = std::thread::spawn(move || {
+        waiting.recv_timeout(Duration::from_secs(5)).unwrap();
+        let start = std::time::Instant::now();
+        stop.cancel().unwrap();
+        let pid = Pid::from_raw(i32::try_from(pid).unwrap()).unwrap();
+        // On T1 the supervised waiter can exit while the kernel is still
+        // tearing down the PID namespace. Keep the guard blocked throughout.
+        while test_kill_process(pid).is_ok() && start.elapsed() < Duration::from_secs(1) {
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        assert_eq!(test_kill_process(pid), Err(rustix::io::Errno::SRCH));
+        assert!(start.elapsed() < Duration::from_secs(1));
+        release.send(()).unwrap();
+    });
+    let err = sb
+        .open_tab(
+            url,
+            LoadOptions {
+                robots: false,
+                ..Default::default()
+            },
+        )
+        .unwrap_err();
+    worker.join().unwrap();
+    let stop = sb.stop_report().unwrap();
+    assert_eq!(stop.kind, pageon::StopKind::Cancelled);
+    assert_eq!(stop.dispatch, pageon::StopDispatch::None);
+    assert!(err.to_string().contains("cancelled by host"), "{err}");
+    assert!(sb.env().inner().log().exchanges.is_empty());
+    assert!(sb.env().inner().log().truncated);
+    assert!(sb.renderer_id().is_none());
+    assert!(control.signal_renderer(libc::SIGCONT).is_err());
+    assert!(sb.probe().is_err());
+    control.cancel().unwrap();
+    drop(sb);
+    let mut other = Sandbox::new(Replay::new(Log::default()), options()).unwrap();
+    control.cancel().unwrap();
+    assert_eq!(
+        control.signal_renderer(libc::SIGSTOP).unwrap_err().kind(),
+        std::io::ErrorKind::NotConnected
+    );
+    assert!(other.probe().unwrap().contains("js=ok"));
+    other.control().cancel().unwrap();
+    assert_eq!(other.usage(), pageon::Usage::Unavailable);
+    assert!(other.probe().is_err());
+    assert!(matches!(other.usage(), pageon::Usage::Stopped { .. }));
+}
+
+/// Pair two independent renderers per host. A fresh host resets process-local caches.
+#[test]
+#[ignore = "timing; run alone in release"]
+#[allow(clippy::disallowed_methods)]
+fn sandbox_startup() {
+    fn launch() -> u128 {
+        let env = Replay::new(Log::default());
+        let opts = options();
+        let start = std::time::Instant::now();
+        let sandbox = Sandbox::new(env, opts).unwrap();
+        let micros = start.elapsed().as_micros();
+        drop(sandbox);
+        micros
+    }
+
+    const CHILD: &str = "PAGEON_SANDBOX_TIMING_CHILD";
+    if std::env::var_os(CHILD).is_some() {
+        let first = launch();
+        let second = launch();
+        println!("sandbox_pair={first},{second}");
+        return;
+    }
+
+    let exe = std::env::current_exe().unwrap();
+    let mut first = [0u128; 11];
+    let mut second = first;
+    for i in 0..first.len() {
+        let output = std::process::Command::new(&exe)
+            .env(CHILD, "1")
+            .args(["--ignored", "--exact", "sandbox_startup", "--nocapture"])
+            .output()
+            .unwrap();
+        assert!(output.status.success(), "{output:?}");
+        let stdout = String::from_utf8(output.stdout).unwrap();
+        let pair = stdout
+            .split_once("sandbox_pair=")
+            .expect("missing startup sample")
+            .1;
+        let (a, b) = pair.lines().next().unwrap().split_once(',').unwrap();
+        first[i] = a.parse().unwrap();
+        second[i] = b.parse().unwrap();
+    }
+    println!("sandbox ready us: first={first:?} second={second:?}");
+    first.sort_unstable();
+    second.sort_unstable();
+    println!("sandbox median us: first={} second={}", first[5], second[5]);
 }

@@ -12,6 +12,7 @@ keywords = ["browser", "determinism", "replay", "agents"]
 categories = ["web-programming"]
 
 [dependencies]
+tempfile = "3"
 getrandom = "0.4"
 serde.workspace = true
 serde_json.workspace = true
@@ -19,7 +20,7 @@ base64 = "0.22"
 aws-lc-rs = "1.19"
 url = "2"
 reqwest = { version = "0.13", default-features = false, features = ["rustls", "http2", "gzip", "brotli", "deflate", "stream"] }
-tokio = { version = "1", features = ["rt", "time"] }
+tokio = { version = "1", features = ["rt", "time", "sync", "net"] }
 # Realtime connections: the WebSocket handshake and framing over our own vetted socket, TLS by
 # the same rustls and platform verifier reqwest uses.
 tungstenite = { version = "0.30", default-features = false, features = ["handshake"] }
@@ -30,6 +31,9 @@ futures-util = { version = "0.3", default-features = false }
 # BoringSSL. Pinned exactly: wreq-util 0.1.0 is GPL-3.0; re-check licences on every bump.
 wreq = { version = "=0.16.3", optional = true, default-features = false, features = ["webpki-roots", "tokio-rt", "gzip", "brotli", "zstd", "deflate", "stream"] }
 wreq-util = { version = "=0.2.1", optional = true }
+
+[target.'cfg(unix)'.dependencies]
+libc = "0.2"
 
 [dev-dependencies]
 tungstenite = { version = "0.30", default-features = false, features = ["handshake"] }

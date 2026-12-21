@@ -14,8 +14,8 @@ fn ax_is_fast_on_real_pages() {
     let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/corpus");
     let budget = Budget::o200k(4000);
     let mut worst = (0.0_f64, String::new());
-    for e in std::fs::read_dir(&dir).into_iter().flatten().flatten() {
-        let p = e.path();
+    for e in std::fs::read_dir(&dir).unwrap() {
+        let p = e.unwrap().path();
         let name = p
             .file_name()
             .unwrap_or_default()
@@ -36,6 +36,7 @@ fn ax_is_fast_on_real_pages() {
             worst = (ms, name);
         }
     }
+    assert!(!worst.1.is_empty(), "missing real-page captures");
     assert!(
         worst.0 < 20.0,
         "slowest page {} took {:.1} ms",
@@ -48,32 +49,37 @@ fn ax_is_fast_on_real_pages() {
 #[ignore = "timing; run in release on an idle host"]
 fn first_count_in_fresh_process() {
     const CHILD: &str = "PAGEON_FIRST_COUNT_CHILD";
-    if std::env::var_os(CHILD).is_some() {
-        let text = "Checkout, shipping and payment. ".repeat(330);
+    if let Some(mode) = std::env::var_os(CHILD) {
+        let mut text = "Checkout, shipping and payment. ".repeat(330);
+        if mode == "unicode" {
+            text.replace_range(..2, "É");
+        }
         let start = Instant::now();
         let tokens = pageon_agent::count_tokens(&text[..10_000]);
         let elapsed = start.elapsed();
-        println!("first count: {elapsed:?}");
+        println!("first count: {mode:?} {elapsed:?}");
         assert!(tokens > 0);
         assert!(elapsed < std::time::Duration::from_millis(5), "{elapsed:?}");
         return;
     }
     let exe = std::env::current_exe().unwrap_or_else(|e| panic!("{e}"));
-    let output = std::process::Command::new(exe)
-        .env(CHILD, "1")
-        .args([
-            "--ignored",
-            "--exact",
-            "first_count_in_fresh_process",
-            "--nocapture",
-        ])
-        .output()
-        .unwrap_or_else(|e| panic!("{e}"));
-    let stdout = String::from_utf8_lossy(&output.stdout);
-    assert!(
-        output.status.success() && stdout.contains("first count:"),
-        "{stdout}{}",
-        String::from_utf8_lossy(&output.stderr)
-    );
-    print!("{stdout}");
+    for mode in ["ascii", "unicode"] {
+        let output = std::process::Command::new(&exe)
+            .env(CHILD, mode)
+            .args([
+                "--ignored",
+                "--exact",
+                "first_count_in_fresh_process",
+                "--nocapture",
+            ])
+            .output()
+            .unwrap_or_else(|e| panic!("{e}"));
+        let stdout = String::from_utf8_lossy(&output.stdout);
+        assert!(
+            output.status.success() && stdout.contains("first count:"),
+            "{stdout}{}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        print!("{stdout}");
+    }
 }

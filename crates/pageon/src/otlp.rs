@@ -110,6 +110,7 @@ fn post(live: &pageon_env::Live, url: &str, batch: &[Span], warned: &mut bool) {
         labels: Vec::new(),
         cause: None,
         shown_url: None,
+        source: pageon_env::RequestSource::default(),
         cookie_scope: None,
     };
     let failed = match live.fetch(&req) {

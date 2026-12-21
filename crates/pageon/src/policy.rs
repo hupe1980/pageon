@@ -18,8 +18,7 @@ pub enum EffectClass {
     Outside,
 }
 
-/// A request as the guard and the approver see it: structured metadata, never page text
-///.
+/// A request as the guard and the approver see it: structured metadata, never page text.
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct Effect {
     /// Method.
@@ -85,49 +84,129 @@ struct Pattern {
 
 impl Pattern {
     fn parse(s: &str) -> Option<Self> {
-        let s = s.trim().trim_end_matches('/');
-        let (scheme, rest) = s.split_once("://")?;
-        let (subdomains, rest) = match rest.strip_prefix("*.") {
-            Some(r) => (true, r),
-            None => (false, rest),
-        };
-        let u = Url::parse(&format!("{scheme}://{rest}/")).ok()?;
+        // URL parsing normalizes paths, escaped hosts and backslashes. Reject these
+        // before parsing so an invalid rule cannot become a broader grant.
+        if s.len() > 2048 || s.chars().any(|c| c.is_control() || c.is_whitespace()) {
+            return None;
+        }
+        let (scheme, authority) = s.split_once("://")?;
+        if !scheme.eq_ignore_ascii_case("https") && !scheme.eq_ignore_ascii_case("http") {
+            return None;
+        }
+        let authority = authority.strip_suffix('/').unwrap_or(authority);
+        let wildcard = authority.strip_prefix("*.");
+        let host_port = wildcard.unwrap_or(authority);
+        if host_port.contains(['/', '\\', '?', '#', '@', '%', '*']) || host_port.ends_with(':') {
+            return None;
+        }
+        let u = Url::parse(&format!("{scheme}://{host_port}")).ok()?;
+        let host = u.host_str()?;
+        if host.contains('*')
+            || host.split('.').any(str::is_empty)
+            || (wildcard.is_some() && u.domain().is_none())
+        {
+            return None;
+        }
         Some(Self {
-            scheme: u.scheme().to_string(),
-            host: u.host_str()?.to_string(),
-            subdomains,
+            scheme: u.scheme().to_owned(),
+            host: host.to_owned(),
+            subdomains: wildcard.is_some(),
             port: u.port_or_known_default(),
         })
     }
 
+    fn includes(&self, host: &str) -> bool {
+        host == self.host
+            || (self.subdomains
+                && host
+                    .strip_suffix(&self.host)
+                    .is_some_and(|s| s.ends_with('.')))
+    }
+
     fn matches(&self, u: &Url) -> bool {
-        let Some(host) = u.host_str() else {
-            return false;
+        let scheme = match u.scheme() {
+            "ws" => "http",
+            "wss" => "https",
+            other => other,
         };
-        u.scheme() == self.scheme
+        scheme == self.scheme
             && u.port_or_known_default() == self.port
-            && (host == self.host
-                || (self.subdomains && host.ends_with(&format!(".{}", self.host))))
+            && u.host_str().is_some_and(|host| self.includes(host))
+    }
+
+    fn overlaps(&self, other: &Self) -> bool {
+        self.scheme == other.scheme
+            && self.port == other.port
+            && (self.includes(&other.host) || other.includes(&self.host))
     }
 }
 
-/// Whether `origin` is a valid origin pattern (`https://shop.test`, `https://*.shop.test`),
-/// or what is wrong with it, with the corrected form when only the scheme is missing. Check
-/// origins that come from users with it: [`Policy::read_write`] and [`Policy::read_only`]
-/// ignore invalid patterns.
+/// Validate a single HTTP(S) origin or leading wildcard without echoing input.
 pub fn check_origin(origin: &str) -> Result<(), String> {
-    if Pattern::parse(origin).is_some() {
-        return Ok(());
+    Pattern::parse(origin).map(|_| ()).ok_or_else(|| {
+        "invalid_origin: expected https://shop.example, https://host:port or https://*.host".into()
+    })
+}
+
+#[derive(Clone, Default)]
+pub(crate) struct Scope {
+    explicit: bool,
+    require_write_grant: bool,
+    read_write: Vec<Pattern>,
+    read_only: Vec<Pattern>,
+}
+
+impl Scope {
+    pub(crate) fn live(mut self) -> Self {
+        self.require_write_grant = true;
+        self
     }
-    let bare = origin.trim().trim_end_matches('/');
-    if !bare.contains("://") && Pattern::parse(&format!("https://{bare}")).is_some() {
-        return Err(format!(
-            "{origin} needs a scheme: https://{bare} (or http://{bare})"
-        ));
+
+    pub(crate) fn counts(&self) -> Option<(usize, usize)> {
+        self.explicit
+            .then_some((self.read_write.len(), self.read_only.len()))
     }
-    Err(format!(
-        "{origin} is not an origin: write it as https://host, https://host:port or https://*.host"
-    ))
+
+    pub(crate) fn extend<S: AsRef<str>>(
+        &mut self,
+        write: bool,
+        origins: impl IntoIterator<Item = S>,
+    ) -> Result<(), crate::ConfigError> {
+        self.explicit = true;
+        let (list, target, other) = if write {
+            ("read_write", &mut self.read_write, &self.read_only)
+        } else {
+            ("read_only", &mut self.read_only, &self.read_write)
+        };
+        for origin in origins {
+            let error = |why: &str| {
+                crate::ConfigError::Origin(format!(
+                    "invalid_origin: {list}[{}] {why}",
+                    target.len()
+                ))
+            };
+            if target.len() + other.len() >= 256 {
+                return Err(error("exceeds the 256-rule limit"));
+            }
+            let rule = Pattern::parse(origin.as_ref())
+                .ok_or_else(|| error("must be an HTTP(S) origin"))?;
+            if other.iter().any(|p| rule.overlaps(p)) {
+                return Err(error("conflicts with the other access list"));
+            }
+            target.push(rule);
+        }
+        Ok(())
+    }
+}
+
+impl fmt::Debug for Scope {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Scope")
+            .field("explicit", &self.explicit)
+            .field("read_write", &self.read_write.len())
+            .field("read_only", &self.read_only.len())
+            .finish()
+    }
 }
 
 /// Whether `url` is in the origins of `patterns` (`https://*.a.test` patterns allowed).
@@ -150,12 +229,13 @@ type Approver = Box<dyn Fn(&Effect) -> bool>;
 /// use pageon::{Live, Policy};
 ///
 /// let env = Policy::new(Live::default())
-///     .read_write(["https://shop.example"])
-///     .read_only(["https://cdn.example"])
+///     .read_write(["https://shop.example"])?
+///     .read_only(["https://cdn.example"])?
 ///     .approver(|effect| {
 ///         eprintln!("allow {effect}?");
 ///         false
 ///     });
+/// # Ok::<(), pageon::ConfigError>(())
 /// ```
 ///
 /// Without origin sets, it lets everything through. A refused request fails as
@@ -163,8 +243,8 @@ type Approver = Box<dyn Fn(&Effect) -> bool>;
 /// outcome say why.
 pub struct Policy<E: Env> {
     inner: E,
-    read_write: Vec<Pattern>,
-    read_only: Vec<Pattern>,
+    pub(crate) rules: Option<std::rc::Rc<crate::request_rules::SessionRules>>,
+    scope: Scope,
     approver: Option<Approver>,
     guard: Option<Guard>,
     /// Refuse every write unless the approver approves it, with or without origin sets.
@@ -183,8 +263,7 @@ const MAX_READ_LABELS: usize = 5;
 impl<E: Env> fmt::Debug for Policy<E> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("Policy")
-            .field("read_write", &self.read_write)
-            .field("read_only", &self.read_only)
+            .field("scope", &self.scope)
             .field("approver", &self.approver.is_some())
             .finish_non_exhaustive()
     }
@@ -195,8 +274,8 @@ impl<E: Env> Policy<E> {
     pub fn new(inner: E) -> Self {
         Self {
             inner,
-            read_write: Vec::new(),
-            read_only: Vec::new(),
+            rules: None,
+            scope: Scope::default(),
             approver: None,
             hold_writes: false,
             guard: None,
@@ -236,7 +315,8 @@ impl<E: Env> Policy<E> {
             return;
         }
         let Ok(u) = Url::parse(&req.url) else { return };
-        if !matches!(u.scheme(), "http" | "https") || self.read_write.iter().any(|p| p.matches(&u))
+        if !matches!(u.scheme(), "http" | "https")
+            || self.scope.read_write.iter().any(|p| p.matches(&u))
         {
             return;
         }
@@ -249,30 +329,36 @@ impl<E: Env> Policy<E> {
     /// Consults `guard` about every request except reads of origins already contacted: writes,
     /// requests outside the origin sets and first contacts. It sees structured
     /// metadata only. `Ask` defers to the approver (refused without one); a panic refuses.
+    /// Use [`crate::guard_channel`] to bound the wait for a slow policy service.
     pub fn guard(mut self, guard: impl Fn(&Effect) -> Verdict + 'static) -> Self {
         self.guard = Some(Box::new(guard));
         self
     }
 
-    /// Origins the task may read and write (`https://shop.test`, `https://*.shop.test`).
-    /// Invalid patterns are ignored (validate them with [`check_origin`]).
-    pub fn read_write<S: AsRef<str>>(mut self, origins: impl IntoIterator<Item = S>) -> Self {
-        self.read_write.extend(
-            origins
-                .into_iter()
-                .filter_map(|o| Pattern::parse(o.as_ref())),
-        );
-        self
+    pub(crate) fn scoped(inner: E, scope: Scope) -> Self {
+        Self {
+            scope,
+            ..Self::new(inner)
+        }
     }
 
-    /// Origins the task may only read.
-    pub fn read_only<S: AsRef<str>>(mut self, origins: impl IntoIterator<Item = S>) -> Self {
-        self.read_only.extend(
-            origins
-                .into_iter()
-                .filter_map(|o| Pattern::parse(o.as_ref())),
-        );
-        self
+    /// Add read-write origins. An invalid or conflicting rule rejects the whole policy.
+    /// Passing an empty list limits network access to previously granted origins.
+    pub fn read_write<S: AsRef<str>>(
+        mut self,
+        origins: impl IntoIterator<Item = S>,
+    ) -> Result<Self, crate::ConfigError> {
+        self.scope.extend(true, origins)?;
+        Ok(self)
+    }
+
+    /// Add read-only origins. An explicitly empty scope grants no network access.
+    pub fn read_only<S: AsRef<str>>(
+        mut self,
+        origins: impl IntoIterator<Item = S>,
+    ) -> Result<Self, crate::ConfigError> {
+        self.scope.extend(false, origins)?;
+        Ok(self)
     }
 
     /// Holds every write (any method but `GET`, `HEAD` and `OPTIONS`), with or without origin
@@ -283,7 +369,8 @@ impl<E: Env> Policy<E> {
         self
     }
 
-    /// Asks `approve` before every write to a read-write origin (`false`, or a panic, refuses).
+    /// Asks before a held write or a guard's [`Verdict::Ask`]. A panic refuses.
+    /// Use [`crate::approval_channel`] to wait for a separate host UI.
     pub fn approver(mut self, approve: impl Fn(&Effect) -> bool + 'static) -> Self {
         self.approver = Some(Box::new(approve));
         self
@@ -299,27 +386,36 @@ impl<E: Env> Policy<E> {
     pub fn decide(&self, method: &str, url: &str) -> Option<String> {
         let mut req = Request::get(url);
         req.method = method.to_string();
-        self.judge(&req)
+        self.judge(&req, false)
     }
 
     /// What the policy decides for `req`: `None` to allow, or why it refuses. The order:
-    /// origin sets, then the guard, then the approver.
-    fn judge(&self, req: &Request) -> Option<String> {
-        let sets = !(self.read_write.is_empty() && self.read_only.is_empty());
-        if !sets && self.guard.is_none() && !self.hold_writes && !self.cross_site {
+    /// origin sets, destination rules, guard, then approver.
+    fn judge(&self, req: &Request, destination: bool) -> Option<String> {
+        if let Some(reason) = cancellation() {
+            return Some(reason);
+        }
+        let write = is_write(&req.method);
+        let sets = self.scope.explicit;
+        if !sets
+            && self.rules.is_none()
+            && (!write || !self.scope.require_write_grant)
+            && self.guard.is_none()
+            && !self.hold_writes
+            && !self.cross_site
+        {
             return None;
         }
         let Ok(u) = Url::parse(&req.url) else {
-            return sets.then(|| format!("policy: {} is not a URL", req.url));
+            return Some("policy: invalid request URL".into());
         };
         if u.scheme() == "file" {
             return None;
         }
         let origin = u.origin().ascii_serialization();
-        let write = !matches!(req.method.as_str(), "GET" | "HEAD" | "OPTIONS");
         let held = self.hold_writes && write;
-        let rw = self.read_write.iter().any(|p| p.matches(&u));
-        let ro = self.read_only.iter().any(|p| p.matches(&u));
+        let rw = self.scope.read_write.iter().any(|p| p.matches(&u));
+        let ro = self.scope.read_only.iter().any(|p| p.matches(&u));
         let class = match (sets && !(rw || ro), write) {
             (true, _) => EffectClass::Outside,
             (false, true) => EffectClass::Write,
@@ -335,6 +431,20 @@ impl<E: Env> Policy<E> {
                 }
                 _ => {}
             }
+        }
+        if write && self.scope.require_write_grant {
+            if !rw {
+                return Some("policy: writes are held without an explicit --origin".into());
+            }
+            if self.approver.is_none() && self.guard.is_none() {
+                return Some("policy: writes are held. Configure an approver or a guard".into());
+            }
+        }
+        if destination
+            && let Some(rules) = &self.rules
+            && let Some(reason) = rules.check(&u)
+        {
+            return Some(reason);
         }
         let first = !self.contacted.borrow().contains(&origin);
         let mut labels = req.labels.clone();
@@ -395,6 +505,10 @@ impl<E: Env> Policy<E> {
         if ask || held || cross || (sets && class == EffectClass::Write) {
             match &self.approver {
                 Some(approve) => {
+                    // A guard may have waited while the session was cancelled.
+                    if let Some(reason) = cancellation() {
+                        return Some(reason);
+                    }
                     let ok =
                         std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| approve(&effect)))
                             .unwrap_or(false);
@@ -407,7 +521,7 @@ impl<E: Env> Policy<E> {
                 }
                 None if ask => {
                     return Some(format!(
-                        "guard: {} {} needs approval, and no approver is configured",
+                        "held: {} {} needs approval, and no approver is configured",
                         req.method, req.url
                     ));
                 }
@@ -428,6 +542,9 @@ impl<E: Env> Policy<E> {
                 None => {}
             }
         }
+        if let Some(reason) = cancellation() {
+            return Some(reason);
+        }
         // Only an allowed request makes its origin known: a refused first contact stays one,
         // and a lookahead's reads leave no trace.
         if !req.labels.iter().any(|l| l == "lookahead") {
@@ -437,6 +554,35 @@ impl<E: Env> Policy<E> {
     }
 }
 
+fn cancellation() -> Option<String> {
+    if pageon_env::command_remaining().is_some_and(|left| left.is_zero()) {
+        return Some("policy: command expired".into());
+    }
+    pageon_env::PayloadBudget::current_stop_reason().map(|reason| format!("policy: {reason}"))
+}
+
+// Only a shared payload budget can expire asynchronously during this wait.
+pub(crate) fn decision_wait(left: std::time::Duration) -> std::time::Duration {
+    if pageon_env::PayloadBudget::is_active() {
+        left.min(std::time::Duration::from_millis(50))
+    } else {
+        left
+    }
+}
+
+/// Fresh correlation ID in the exact integer range of JSON clients.
+pub(crate) fn approval_id() -> Option<u64> {
+    Some((getrandom::u64().ok()? >> 12) | (1 << 52))
+}
+
+pub(crate) fn is_write(method: &str) -> bool {
+    !matches!(method, "GET" | "HEAD" | "OPTIONS")
+}
+
+pub(crate) fn is_held(reason: &str) -> bool {
+    reason.starts_with("held: ") || reason.starts_with("policy: writes are held")
+}
+
 impl<E: Env> Env for Policy<E> {
     fn fetch(&self, req: &Request) -> Result<Response, NetError> {
         // Re-running recorded steps (a reset, a replay): answers come from the recording and
@@ -444,7 +590,7 @@ impl<E: Env> Env for Policy<E> {
         if self.inner.recorder().is_some_and(|r| r.replaying()) {
             return self.inner.fetch(req);
         }
-        match self.judge(req) {
+        match self.judge(req, true) {
             Some(why) => Err(NetError::Blocked(why)),
             None => {
                 let r = self.inner.fetch(req);
@@ -462,7 +608,7 @@ impl<E: Env> Env for Policy<E> {
         use pageon_env::StreamCall;
         if !self.inner.recorder().is_some_and(|r| r.replaying())
             && let StreamCall::Open { req, .. } | StreamCall::Send { req, .. } = call
-            && let Some(why) = self.judge(req)
+            && let Some(why) = self.judge(req, matches!(call, StreamCall::Open { .. }))
         {
             return Err(NetError::Blocked(why));
         }
@@ -502,7 +648,85 @@ impl<E: Env> Env for Policy<E> {
         self.inner.recorder()
     }
 
+    fn preview(&self) -> Option<pageon_env::Replay> {
+        if self.rules.is_none()
+            && !self.scope.explicit
+            && self.guard.is_none()
+            && self.approver.is_none()
+        {
+            self.inner.preview()
+        } else {
+            None
+        }
+    }
+
     fn profile(&self) -> pageon_env::Profile {
         self.inner.profile()
+    }
+}
+
+#[cfg(test)]
+mod rule_tests {
+    use super::*;
+    use crate::{RequestRules, RulesMode, request_rules::SessionRules};
+    use pageon_env::{Log, Replay, StreamCall, StreamKind};
+    use std::rc::Rc;
+
+    #[test]
+    fn early_denials_do_not_count_and_blocked_hops_never_reach_approval() {
+        let pack =
+            RequestRules::parse(include_bytes!("../tests/fixtures/rules/checkout.json")).unwrap();
+        let rules = Rc::new(SessionRules::new(Rc::new(pack), RulesMode::Block));
+        let calls = Rc::new(std::cell::Cell::new(0));
+        let mut policy = Policy::new(Replay::new(Log::default()))
+            .read_write(["https://shop.example"])
+            .unwrap()
+            .guard({
+                let calls = calls.clone();
+                move |_| {
+                    calls.set(calls.get() + 1);
+                    Verdict::Allow
+                }
+            })
+            .approver({
+                let calls = calls.clone();
+                move |_| {
+                    calls.set(calls.get() + 1);
+                    true
+                }
+            });
+        policy.rules = Some(rules.clone());
+        let forbidden = Request::get("https://tracker.example/beacon");
+        assert!(
+            matches!(policy.fetch(&forbidden),Err(NetError::Blocked(s)) if s.contains("outside"))
+        );
+        assert_eq!(rules.summary()["matched"], 0);
+        let mut req = Request::get("https://shop.example/ads.js?canary=PRIVATE");
+        req.shown_url = Some("https://shop.example/pay.js".into());
+        req.labels.push("unknown".into());
+        req.method = "POST".into();
+        for _ in 0..100 {
+            assert!(
+                matches!(policy.fetch(&req),Err(NetError::Blocked(s)) if s=="request_rule_blocked 1")
+            );
+            for (url, kind) in [
+                (
+                    "wss://shop.example/ads.js",
+                    StreamKind::WebSocket { protocols: vec![] },
+                ),
+                ("https://shop.example/ads.js", StreamKind::EventSource),
+            ] {
+                let call = StreamCall::Open {
+                    req: Request::get(url),
+                    kind,
+                };
+                assert!(
+                    matches!(policy.stream(&call),Err(NetError::Blocked(s)) if s=="request_rule_blocked 1")
+                );
+            }
+        }
+        assert_eq!(calls.get(), 0);
+        assert_eq!(rules.summary()["blocked"], 300);
+        assert!(policy.preview().is_none());
     }
 }

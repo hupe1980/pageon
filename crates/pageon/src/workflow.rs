@@ -9,8 +9,8 @@
 //! use pageon::replay::InProcess;
 //! use pageon::{Live, Session, workflow};
 //!
-//! let log: pageon_env::Log = serde_json::from_str(&std::fs::read_to_string("ep.json")?)?;
-//! let wf = workflow::compile(&log.steps)?;
+//! let steps = pageon_env::Log::load_workflow_steps("ep.json")?;
+//! let wf = workflow::compile(&steps)?;
 //! let session = Session::new(Live::default());
 //! let mut driver = InProcess::new(&session);
 //! let params = HashMap::from([("user".to_string(), "bob".to_string())]);
@@ -226,7 +226,7 @@ impl fmt::Display for Locator {
             Self::Element(t) => {
                 write!(f, "{} {}", t.role, pageon_agent::quote::quote(&t.name))?;
                 if t.index > 0 {
-                    write!(f, " #{}", t.index + 1)?;
+                    write!(f, " #{}", t.index.saturating_add(1))?;
                 }
                 Ok(())
             }
@@ -321,7 +321,15 @@ pub(crate) fn target_in<'a>(
         .take_while(|(_, r, _)| r != reference)
         .filter(|(ro, _, n)| *ro == role && *n == name)
         .count();
-    Some(Target { role, name, index })
+    let ambiguous = all
+        .iter()
+        .any(|(ro, r, n)| r != reference && *ro == role && *n == name);
+    Some(Target {
+        role,
+        name,
+        index,
+        ambiguous,
+    })
 }
 
 /// The URL of a view's header (`@page v2 "Title" https://… …`).
@@ -649,14 +657,28 @@ fn resolve(view: &str, locator: &Locator) -> Found {
     };
     let same: Vec<&(String, String, String)> =
         els.iter().filter(|(ro, _, _)| *ro == t.role).collect();
-    let exact: Vec<&&(String, String, String)> =
-        same.iter().filter(|(_, _, n)| *n == t.name).collect();
-    if let Some((_, r, _)) = exact.get(t.index) {
-        return Found::Exact(r.clone());
-    }
     let line = |(ro, r, n): &(String, String, String)| {
         format!("{ro} {r} {}", pageon_agent::quote::quote(n))
     };
+    let mut exact = same.iter().copied().filter(|(_, _, n)| *n == t.name);
+    let first = exact.next();
+    if t.ambiguous || t.index != 0 || exact.next().is_some() {
+        return Found::Missing(
+            format!(
+                "ambiguous {}. Select a unique target",
+                Locator::Element(t.clone())
+            ),
+            same.iter()
+                .copied()
+                .filter(|(_, _, n)| *n == t.name)
+                .take(3)
+                .map(line)
+                .collect(),
+        );
+    }
+    if let Some((_, r, _)) = first {
+        return Found::Exact(r.clone());
+    }
     let mut ranked: Vec<(f64, &(String, String, String))> = same
         .iter()
         .map(|e| (similarity(&e.2, &t.name), *e))
@@ -664,21 +686,11 @@ fn resolve(view: &str, locator: &Locator) -> Found {
     ranked.sort_by(|a, b| b.0.total_cmp(&a.0));
     let close: Vec<&(f64, &(String, String, String))> =
         ranked.iter().filter(|(s, _)| *s >= RENAMED).collect();
-    if exact.is_empty() && close.len() == 1 {
+    if close.len() == 1 {
         let (_, (_, r, n)) = close[0];
         return Found::Renamed(r.clone(), n.clone());
     }
-    let reason = if exact.is_empty() {
-        format!("no {} on the page", Locator::Element(t.clone()))
-    } else {
-        format!(
-            "{} {} appears {} time(s), not {}",
-            t.role,
-            pageon_agent::quote::quote(&t.name),
-            exact.len(),
-            t.index + 1
-        )
-    };
+    let reason = format!("no {} on the page", Locator::Element(t.clone()));
     Found::Missing(
         reason,
         ranked.iter().take(5).map(|(_, e)| line(e)).collect(),
@@ -881,6 +893,19 @@ pub fn run(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_recorded_duplicate_stays_ambiguous_when_one_row_disappears() {
+        let view = "button e1 \"Edit\"\nbutton e2 \"Edit\"";
+        for r in ["e1", "e2"] {
+            let t = target_in(view.lines(), r).unwrap();
+            assert!(t.ambiguous);
+            assert!(matches!(
+                resolve("button e1 \"Edit\"", &Locator::Element(t)),
+                Found::Missing(..)
+            ));
+        }
+    }
 
     #[test]
     fn view_lines_and_similarity() {

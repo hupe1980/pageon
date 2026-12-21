@@ -63,7 +63,7 @@ enum Command {
     #[command(verbatim_doc_comment)]
     Fetch {
         /// Allow only the target's loopback origin, including its port.
-        #[arg(long, conflicts_with_all = ["private_network", "origin", "read_origin"])]
+        #[arg(long, conflicts_with_all = ["private_network", "origin", "read_origin", "deny_network"])]
         local: bool,
         /// URL (http, https, file) or path to a local file.
         target: String,
@@ -111,7 +111,7 @@ enum Command {
     #[command(verbatim_doc_comment)]
     Audit {
         /// Allow only the target's loopback origin, including its port.
-        #[arg(long, conflicts_with_all = ["private_network", "origin", "read_origin"])]
+        #[arg(long, conflicts_with_all = ["private_network", "origin", "read_origin", "deny_network"])]
         local: bool,
         /// URL (http, https, file) or path to a local file.
         target: String,
@@ -210,7 +210,7 @@ enum Command {
     ///
     /// Tools:
     ///   read     browser_open, browser_observe, browser_find, browser_view, browser_screenshot
-    ///   tabs     browser_tabs (new, select, close, list; replies name the tab)
+    ///   tabs     browser_tabs (new, select, close, list, usage)
     ///   act      browser_click, browser_type, browser_upload, browser_press, browser_select,
     ///            browser_paste, browser_hover, browser_drag, browser_scroll, browser_wait,
     ///            browser_back, browser_forward, browser_call_tool
@@ -300,7 +300,7 @@ enum Command {
     ///
     /// Examples:
     ///   pageon workflow compile ep.json -o report.flow.json
-    ///   pageon workflow run report.flow.json --param user=bob --secret shop@https://shop.example
+    ///   pageon workflow run report.flow.json --param user=bob --origin https://shop.example --secret shop@https://shop.example --approve
     ///
     /// A workflow names elements as the agent saw them (role and name), with parameters for
     /// typed values. A run stops with `drifted` (exit 7) when the site has moved on; repair by
@@ -338,6 +338,9 @@ enum WorkflowCommand {
         /// A parameter value (repeatable): NAME=VALUE.
         #[arg(long = "param", value_name = "NAME=VALUE")]
         params: Vec<String>,
+        /// Ask on the terminal before each write to an allowed origin.
+        #[arg(long)]
+        approve: bool,
         #[command(flatten)]
         session: SessionArgs,
     },
@@ -373,6 +376,18 @@ enum IdentityCommand {
 /// What an agent's session adds to the page options: supervision and sign-ins.
 #[derive(Args)]
 struct Watch {
+    /// Local JSON rule pack for live requests. Defaults to report only.
+    #[arg(long, value_name="FILE", conflicts_with_all=["record","replay","no_sandbox"])]
+    request_rules: Option<PathBuf>,
+    /// Count matching requests or block them before dispatch.
+    #[arg(long, value_enum, requires = "request_rules")]
+    rules_mode: Option<pageon::RulesMode>,
+    /// Lower the sandbox request ceiling (0–10000), shared by tabs, redirects and previews.
+    #[arg(long, value_name = "N", conflicts_with = "no_sandbox")]
+    max_requests: Option<usize>,
+    /// Lower the shared decoded payload ceiling in bytes (0–268435456), across both directions.
+    #[arg(long, value_name = "N", conflicts_with = "no_sandbox")]
+    max_payload_bytes: Option<usize>,
     /// A sign-in workflow (`pageon workflow compile` of a recorded login) whose start page is
     /// the site's sign-in page: when an action finds the session signed out of that site,
     /// pageon runs it and opens the page again (repeatable, one per site).
@@ -388,6 +403,28 @@ struct Watch {
 }
 
 impl Watch {
+    fn apply_rules(
+        &self,
+        config: &mut pageon::Config,
+        expected: Option<&str>,
+    ) -> Result<(), ExitCode> {
+        let Some(file) = &self.request_rules else {
+            return Ok(());
+        };
+        let rules = pageon::RequestRules::load(file).map_err(|why| {
+            eprintln!("error: {why}");
+            ExitCode::from(2)
+        })?;
+        if expected.is_some_and(|id| id != rules.fingerprint()) {
+            eprintln!("error: request rules changed during startup");
+            return Err(ExitCode::from(2));
+        }
+        *config = config
+            .clone()
+            .request_rules(rules, self.rules_mode.unwrap_or_default());
+        Ok(())
+    }
+
     /// The sign-ins, loaded and checked.
     fn sign_ins(&self) -> Result<Vec<pageon::sign_in::SignIn>, ExitCode> {
         let all = self
@@ -456,7 +493,7 @@ struct SessionArgs {
     /// Record everything the session used to this file.
     #[arg(long, value_name = "FILE", conflicts_with = "replay")]
     record: Option<PathBuf>,
-    /// Serve from a recording, offline.
+    /// Look up offline fixtures by method and URL (accepts v1). Use pageon replay for step validation.
     #[arg(long, value_name = "FILE")]
     replay: Option<PathBuf>,
     /// Seconds before a request times out.
@@ -492,13 +529,16 @@ struct SessionArgs {
     /// Off by default there; web pages never load local files either way.
     #[arg(long)]
     allow_files: bool,
-    /// An origin the task may read and write (repeatable; `https://*.example.com` for
-    /// subdomains). With any --origin or --read-origin, requests elsewhere are refused.
+    /// Grant an HTTP(S) destination (repeatable). Live writes also require approval
+    /// or a guard. With any --origin or --read-origin, other destinations are refused.
     #[arg(long, value_name = "ORIGIN")]
     origin: Vec<String>,
     /// An origin the task may only read (repeatable).
     #[arg(long, value_name = "ORIGIN")]
     read_origin: Vec<String>,
+    /// Deny all network origins for page requests. File access is controlled separately.
+    #[arg(long, conflicts_with_all = ["origin", "read_origin"])]
+    deny_network: bool,
     /// A secret for `type eN secret://NAME`, bound to ORIGIN: NAME@ORIGIN, value from
     /// PAGEON_SECRET_<NAME>; NAME:totp@ORIGIN for a TOTP seed (repeatable).
     #[arg(long, value_name = "NAME@ORIGIN")]
@@ -663,15 +703,39 @@ fn dump_kind(d: DumpArg) -> Dump {
 
 /// Asks on the terminal whether a write may leave (deny without a terminal).
 fn ask(effect: &Effect) -> bool {
-    use std::io::BufRead as _;
-    let Ok(tty) = std::fs::File::open("/dev/tty") else {
+    use std::io::Read as _;
+    use std::os::unix::fs::OpenOptionsExt as _;
+    use std::time::Duration;
+    let Ok(mut tty) = std::fs::OpenOptions::new()
+        .read(true)
+        .custom_flags(libc::O_NONBLOCK)
+        .open("/dev/tty")
+    else {
         eprintln!("policy: {effect} refused (no terminal to ask on)");
         return false;
     };
     eprint!("allow {effect}? [y/N] ");
-    let mut line = String::new();
-    let _ = std::io::BufReader::new(tty).read_line(&mut line);
-    matches!(line.trim(), "y" | "Y" | "yes")
+    // macOS can report /dev/tty ready before a complete line is available.
+    // Wait only while a person is being prompted. Partial input never approves.
+    let mut line = [0; 128];
+    loop {
+        let left = pageon_env::command_remaining().unwrap_or(Duration::MAX);
+        if left.is_zero() || pageon_env::PayloadBudget::current_stopped() {
+            return false;
+        }
+        match tty.read(&mut line) {
+            Ok(n) => {
+                let Ok(answer) = std::str::from_utf8(&line[..n]) else {
+                    return false;
+                };
+                return answer.ends_with('\n') && matches!(answer.trim(), "y" | "Y" | "yes");
+            }
+            Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => {
+                std::thread::sleep(left.min(Duration::from_millis(20)));
+            }
+            Err(_) => return false,
+        }
+    }
 }
 
 /// The session flags alone, parsed from arguments (for `pageon bench`'s warm runs).
@@ -688,7 +752,22 @@ struct Prepared {
     state: Option<StorageState>,
 }
 
+impl SessionArgs {
+    fn scoped_config(&self) -> pageon::Config {
+        let config = pageon::Config::new();
+        if self.deny_network || !self.origin.is_empty() || !self.read_origin.is_empty() {
+            config.origins(&self.origin, &self.read_origin)
+        } else {
+            config
+        }
+    }
+}
+
 fn prepare(s: &SessionArgs) -> Result<Prepared, ExitCode> {
+    prepare_with_output(s, None)
+}
+
+fn prepare_with_output(s: &SessionArgs, output: Option<&mut Output>) -> Result<Prepared, ExitCode> {
     let platform = match s.platform {
         None | Some(PlatformArg::Host) => pageon::Platform::host(),
         Some(PlatformArg::Windows) => pageon::Platform::Windows,
@@ -701,7 +780,8 @@ fn prepare(s: &SessionArgs) -> Result<Prepared, ExitCode> {
         );
         return Err(ExitCode::from(2));
     }
-    let mut config = pageon::Config::new()
+    let mut config = s
+        .scoped_config()
         .timeout(Duration::from_secs(s.timeout))
         .max_bytes(s.max_bytes)
         .profile(match s.profile {
@@ -712,12 +792,6 @@ fn prepare(s: &SessionArgs) -> Result<Prepared, ExitCode> {
         config = config.signature_tag(t);
     }
     config = config.cross_site_writes(s.cross_site_writes == CrossSiteArg::Refuse);
-    for o in &s.origin {
-        config = config.origin(o);
-    }
-    for o in &s.read_origin {
-        config = config.read_origin(o);
-    }
     for spec in &s.secret {
         config = config.secret_spec(spec);
     }
@@ -748,7 +822,14 @@ fn prepare(s: &SessionArgs) -> Result<Prepared, ExitCode> {
                 eprintln!("warning: {w}");
             }
         }
-        Err(e) => return Err(config_failed(&e)),
+        Err(e) => {
+            if let Some(output) = output
+                && matches!(e, pageon::ConfigError::Origin(_))
+            {
+                output.error("invalid_origin", &e.to_string(), &e.guidance());
+            }
+            return Err(config_failed(&e));
+        }
     }
     let state = match s.state.as_ref().or(s.cookies.as_ref()) {
         Some(path) => {
@@ -1327,10 +1408,7 @@ fn content(probe: bool) -> ExitCode {
 
 /// The step costs of a recording, a total and p50/p95/p99 per step.
 fn replay_report(file: &std::path::Path) -> ExitCode {
-    let log: pageon_env::Log = match std::fs::read_to_string(file)
-        .map_err(|e| e.to_string())
-        .and_then(|t| serde_json::from_str(&t).map_err(|e| e.to_string()))
-    {
+    let log = match pageon_env::Log::load(file) {
         Ok(l) => l,
         Err(e) => {
             eprintln!("error: cannot read the recording {}: {e}", file.display());
@@ -1401,10 +1479,7 @@ fn replay(
     trace: Option<&std::path::Path>,
     s: &SessionArgs,
 ) -> ExitCode {
-    let log: pageon_env::Log = match std::fs::read_to_string(file)
-        .map_err(|e| e.to_string())
-        .and_then(|t| serde_json::from_str(&t).map_err(|e| e.to_string()))
-    {
+    let log = match pageon_env::Log::load(file) {
         Ok(l) => l,
         Err(e) => {
             eprintln!(
@@ -1428,11 +1503,7 @@ fn replay(
         return ExitCode::from(2);
     }
     if log.user_agent != log.profile.user_agent() {
-        eprintln!(
-            "warning: recorded by {:?}; this is {:?} (a different version may replay differently)",
-            log.user_agent,
-            log.profile.user_agent()
-        );
+        eprintln!("warning: the recorded user agent differs from this build");
     }
     let prepared = match prepare(s) {
         Ok(p) => p,
@@ -1546,10 +1617,7 @@ fn replay(
 fn workflow(command: WorkflowCommand) -> ExitCode {
     match command {
         WorkflowCommand::Compile { recording, out } => {
-            let log: pageon_env::Log = match std::fs::read_to_string(&recording)
-                .map_err(|e| e.to_string())
-                .and_then(|t| serde_json::from_str(&t).map_err(|e| e.to_string()))
-            {
+            let steps = match pageon_env::Log::load_workflow_steps(&recording) {
                 Ok(l) => l,
                 Err(e) => {
                     eprintln!(
@@ -1559,7 +1627,7 @@ fn workflow(command: WorkflowCommand) -> ExitCode {
                     return ExitCode::from(2);
                 }
             };
-            let wf = match pageon::workflow::compile(&log.steps) {
+            let wf = match pageon::workflow::compile(&steps) {
                 Ok(w) => w,
                 Err(e) => {
                     eprintln!("error: {e}");
@@ -1600,6 +1668,7 @@ fn workflow(command: WorkflowCommand) -> ExitCode {
             ExitCode::SUCCESS
         }
         WorkflowCommand::Run {
+            approve,
             file,
             params,
             session: s,
@@ -1630,7 +1699,7 @@ fn workflow(command: WorkflowCommand) -> ExitCode {
                 Err(code) => return code,
             };
             let options = prepared.options;
-            let r = with_env(&prepared.config, false, false, |env| {
+            let r = with_env(&prepared.config, approve, false, |env| {
                 let go = |d: &mut dyn pageon::replay::Driver| -> Result<u8, ExitCode> {
                     let report = pageon::workflow::run(d, &wf, &values, options, &mut |l| {
                         eprintln!("{l}");
@@ -1696,6 +1765,9 @@ fn mcp(
     };
     // An agent drives this session: local files only when the operator says so.
     prepared.options.allow_files = s.allow_files;
+    if let Err(code) = watch.apply_rules(&mut prepared.config, None) {
+        return code;
+    }
     let sign_ins = match watch.sign_ins() {
         Ok(s) => s,
         Err(code) => return code,
@@ -1706,6 +1778,8 @@ fn mcp(
     };
     let options = pageon::mcp::McpOptions {
         sandbox: !s.no_sandbox,
+        max_requests: watch.max_requests,
+        max_payload_bytes: watch.max_payload_bytes,
         load: prepared.options,
         budget: Budget::o200k(s.budget),
         state: prepared.state.clone(),
@@ -1980,8 +2054,13 @@ fn command_line() -> clap::Command {
 
 fn main() -> ExitCode {
     pages_in_utc();
-    let mut command = command_line();
     let args: Vec<_> = std::env::args_os().collect();
+    // The broker starts a renderer with exactly one argument. Options such as
+    // --probe and --help still go through normal CLI validation.
+    if matches!(args.as_slice(), [_, cmd] if cmd == "content") {
+        return content(false);
+    }
+    let mut command = command_line();
     if args.len() == 1
         || args
             .iter()
@@ -2215,7 +2294,7 @@ fn run(mut cli: Cli, output: &mut Output, startup: Vec<std::ffi::OsString>) -> E
             }
         }
     }
-    let mut prepared = match prepare(&session) {
+    let mut prepared = match prepare_with_output(&session, Some(output)) {
         Ok(p) => p,
         Err(code) => return code,
     };

@@ -4,12 +4,12 @@ use std::collections::HashMap;
 
 use crate::capture::{AxNode, Capture, DocumentSnapshot, FrameState};
 
-/// Identity of a DOM node across steps: frame, top-level navigation, backend node id.
+/// Identity of a DOM node across steps: frame, owning document, backend node id.
 #[derive(Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub struct NodeKey {
     /// CDP frame id.
     pub frame_id: String,
-    /// The capture's navigation counter.
+    /// Generation of the document that owns this node.
     pub nav: u32,
     /// Backend node id.
     pub backend_id: i64,
@@ -124,6 +124,8 @@ impl DomNode {
 /// One frame's joined data.
 #[derive(Debug, Clone)]
 pub struct FramePage {
+    /// Changes when a different document occupies the frame.
+    pub document_generation: u32,
     /// CDP frame id.
     pub frame_id: String,
     /// Origin.
@@ -200,6 +202,7 @@ impl Page {
                 }
                 let ax_root = f.ax_nodes.iter().position(|n| n.parent_id.is_none());
                 FramePage {
+                    document_generation: f.document_generation.unwrap_or(capture.meta.nav_counter),
                     frame_id: f.frame_id.clone(),
                     origin: f.origin.clone(),
                     third_party: f.origin != top_origin,
@@ -244,7 +247,7 @@ impl Page {
     pub fn key(&self, frame: usize, backend_id: i64) -> NodeKey {
         NodeKey {
             frame_id: self.frames[frame].frame_id.clone(),
-            nav: self.nav,
+            nav: self.frames[frame].document_generation,
             backend_id,
         }
     }

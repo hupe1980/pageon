@@ -998,6 +998,10 @@ pub enum ActionError {
     UnknownRef(String),
     /// The element is gone.
     StaleRef(String),
+    /// Multiple possible replacements. None inherits the original ref.
+    AmbiguousRef(String, String),
+    /// A drag stopped after input may have begun.
+    InterruptedDrag,
     /// The element is there but cannot take this action.
     NotActionable {
         /// The ref.
@@ -1056,8 +1060,10 @@ impl ActionError {
                 pageon_agent::SectionError::Ambiguous => "section_ambiguous",
                 pageon_agent::SectionError::Invalid => "invalid_scope",
             },
+            Self::InterruptedDrag => "interrupted_drag",
             Self::UnknownRef(_) => "unknown_ref",
             Self::StaleRef(_) => "stale_ref",
+            Self::AmbiguousRef(..) => "ambiguous_ref",
             Self::NotActionable { .. } => "not_actionable",
             Self::NoSuchOption { .. } => "no_such_option",
             Self::NoSuchText { .. } => "no_such_text",
@@ -1083,9 +1089,11 @@ impl ActionError {
     pub fn guidance_for(&self, surface: crate::Surface) -> String {
         use crate::error::Fix;
         match self {
+            Self::InterruptedDrag => "inspect the current page before deciding what to do. Do not retry automatically".into(),
             Self::Section(pageon_agent::SectionError::Invalid) => "use a heading and query of 1–256 bytes and a limit of 1–20".into(),
             Self::Section(_) => "inspect the current headings and choose a unique visible heading, matching case".into(),
-            Self::UnknownRef(_) | Self::StaleRef(_) => Fix::Observe.render(surface),
+            Self::AmbiguousRef(_, hint) if !hint.is_empty() => hint.clone(),
+            Self::UnknownRef(_) | Self::StaleRef(_) | Self::AmbiguousRef(..) => Fix::Observe.render(surface),
             Self::NotActionable { reason, .. } => match reason {
                 Reason::Hidden => {
                     "reveal it first (open its menu, tab or section) or pick another element"
@@ -1140,8 +1148,10 @@ impl fmt::Display for ActionError {
                 pageon_agent::SectionError::Ambiguous => "several headings match",
                 pageon_agent::SectionError::Invalid => "invalid section search",
             }),
+            Self::InterruptedDrag => f.write_str("drag interrupted after input may have started"),
             Self::UnknownRef(r) => write!(f, "unknown ref {r}"),
             Self::StaleRef(r) => write!(f, "{r} is gone from the page"),
+            Self::AmbiguousRef(r, _) => write!(f, "{r} is gone and several controls match it"),
             Self::NotActionable { target, reason } => {
                 write!(f, "{target} is not actionable: {reason}")
             }
@@ -1312,15 +1322,16 @@ fn px(layout: &pageon_layout::Layout, id: NodeId, prop: &str) -> f64 {
 
 /// The origin of an `<iframe>`'s content box in its document's coordinates.
 fn content_origin(doc: &Document, owner: NodeId) -> (f64, f64) {
-    let layout = doc.layout(Viewport::default());
+    frame_origin_in(&doc.layout(Viewport::default()), owner)
+}
+
+fn frame_origin_in(layout: &pageon_layout::Layout, owner: NodeId) -> (f64, f64) {
     let Some(b) = layout.client_rect(owner) else {
         return (0.0, 0.0);
     };
     (
-        f64::from(b.x)
-            + px(&layout, owner, "border-left-width")
-            + px(&layout, owner, "padding-left"),
-        f64::from(b.y) + px(&layout, owner, "border-top-width") + px(&layout, owner, "padding-top"),
+        f64::from(b.x) + px(layout, owner, "border-left-width") + px(layout, owner, "padding-left"),
+        f64::from(b.y) + px(layout, owner, "border-top-width") + px(layout, owner, "padding-top"),
     )
 }
 
@@ -1372,6 +1383,15 @@ fn visible_point(doc: &Document, node: NodeId) -> Option<(f64, f64)> {
         }
     }
     None
+}
+
+fn inert(doc: &Document, node: NodeId) -> bool {
+    std::iter::once(node)
+        .chain(doc.dom.flat_ancestors(node))
+        .any(|id| doc.dom.get(id).is_some_and(|n| n.attr("inert").is_some()))
+        || doc.js.modals.last().is_some_and(|&modal| {
+            modal != node && !doc.dom.flat_ancestors(node).any(|a| a == modal)
+        })
 }
 
 fn is_form_control(doc: &Document, id: NodeId) -> bool {
@@ -1727,9 +1747,11 @@ impl<'s, E: Env> Tab<'s, E> {
             && let Some(tag) = doc.dom().get(node).and_then(|n| n.local_name())
             && safe.source.ends_with(&format!(" of {tag})"))
             && doc.dom().is_connected(node)
-            && let Some(reference) = self
-                .episode
-                .ref_of(&format!("F{frame}"), crate::capture::backend(frame, node))
+            && let Some(reference) = self.episode.ref_of(
+                &format!("F{frame}"),
+                doc.nav,
+                crate::capture::backend(frame, node),
+            )
         {
             safe.source.pop();
             safe.source.push_str(&format!(" {reference})"));
@@ -1877,9 +1899,10 @@ impl<'s, E: Env> Tab<'s, E> {
         &self.opened
     }
 
-    /// Sets the observation budget and mode (starts a new episode: refs are reissued).
+    /// Change the budget and mode while preserving ref identity and retirement.
     pub fn set_view(&mut self, budget: Budget, mode: Mode) {
-        self.episode = Episode::new(budget, mode);
+        self.episode.set_budget(budget);
+        self.episode.set_mode(mode);
     }
 
     /// How much observations show from now on (refs stay; a change sends a complete view).
@@ -2618,19 +2641,29 @@ impl<'s, E: Env> Tab<'s, E> {
                 // target is.
                 let (frame, node, _) = self.resolve(from)?;
                 self.scroll_into_view(frame, node, out)?;
-                let (frame, node, _) = self.resolve(from)?;
-                self.check(frame, node, from, &Action::Hover(from.clone()))?;
-                let (tframe, target, _) = self.resolve(to)?;
+                let (frame, node, start) = self.resolve(from)?;
+                self.check(frame, node, from, action)?;
+                let (tframe, target, end) = self.resolve(to)?;
                 if tframe != frame {
                     return Err(ActionError::Unsupported(format!(
                         "dragging {from} into another frame ({to}): drags stay in one document"
                     )));
                 }
+                self.check(tframe, target, to, action)?;
                 let live = self.live(frame)?;
                 let errors = self.frame_errors(frame);
-                let d = live.engine.borrow_mut().drag(live.realm, node, target);
-                out.drag = Some(d);
-                self.after(frame, &live, errors, out)
+                out.drag = live
+                    .engine
+                    .borrow_mut()
+                    .drag(live.realm, node, target, start, end);
+                let settled = self.after(frame, &live, errors, out);
+                if out.drag.is_none() {
+                    if let Some(rec) = self.session.env().recorder() {
+                        rec.interrupt();
+                    }
+                    return Err(ActionError::InterruptedDrag);
+                }
+                settled
             }
             Action::ClickWith {
                 at,
@@ -2850,9 +2883,8 @@ impl<'s, E: Env> Tab<'s, E> {
                 .map_err(|e| {
                     let r = root.clone().unwrap_or_default();
                     match e {
-                        RefError::Unknown | RefError::Ambiguous { .. } => {
-                            ActionError::UnknownRef(r)
-                        }
+                        RefError::Unknown => ActionError::UnknownRef(r),
+                        RefError::Ambiguous { .. } => ActionError::AmbiguousRef(r, String::new()),
                         _ => ActionError::StaleRef(r),
                     }
                 })?,
@@ -3318,8 +3350,11 @@ impl<'s, E: Env> Tab<'s, E> {
             self.after(frame, &live, errors, out)?;
             let button = live.engine.borrow_mut().default_button(live.realm, form);
             let submit = button.and_then(|b| {
-                self.episode
-                    .ref_of(&format!("F{frame}"), crate::capture::backend(frame, b))
+                self.episode.ref_of(
+                    &format!("F{frame}"),
+                    self.frame_document(frame)?.nav,
+                    crate::capture::backend(frame, b),
+                )
             });
             out.tool_result =
                 Some(serde_json::json!({"filled": true, "submit": submit}).to_string());
@@ -3527,11 +3562,68 @@ impl<'s, E: Env> Tab<'s, E> {
         Ok(moved)
     }
 
+    // Only suggest ordinary top-document buttons whose visible text still matches.
+    // Avoid reading descendant text, form values, or any embedded document.
+    fn recovery_button(&mut self, r: &str, name: &str) -> bool {
+        let Some(key) = self.episode.key(r) else {
+            return false;
+        };
+        if key.frame_id != "F0" {
+            return false;
+        }
+        let Some((0, node)) = self.doc.node_for(&key) else {
+            return false;
+        };
+        if self.check(0, node, r, &Action::Click(r.into())).is_err() {
+            return false;
+        }
+        let dom = &self.doc.dom;
+        let mut children = dom.children(node);
+        dom.get(node)
+            .is_some_and(|n| n.is_html("button") && n.attr("aria-disabled") != Some("true"))
+            && matches!(children.next().and_then(|id| dom.get(id)).map(|n| &n.data),
+                Some(pageon_dom::NodeData::Text(t)) if t.len() <= 256 && pageon_agent::quote::normalize(t) == name)
+            && children.next().is_none()
+            && self.doc.layout(Viewport::default()).in_viewport(node)
+            && visible_point(&self.doc, node).is_some()
+    }
+
+    fn replacement_error(
+        &mut self,
+        r: &str,
+        capture: &pageon_agent::Capture,
+        ambiguous: bool,
+    ) -> ActionError {
+        let Some((name, refs, budget)) = self.episode.recovery(r, capture) else {
+            return if ambiguous {
+                ActionError::AmbiguousRef(r.into(), String::new())
+            } else {
+                ActionError::StaleRef(r.into())
+            };
+        };
+        let mut error = ActionError::AmbiguousRef(r.into(), String::new());
+        let refs: Vec<_> = refs
+            .into_iter()
+            .filter(|id| self.recovery_button(id, &name))
+            .collect();
+        if !refs.is_empty() && self.redact(name.clone()) == name {
+            let label = pageon_agent::quote::quote(&pageon_agent::quote::clip(&name, 40));
+            let hint = format!(
+                "Check the row before choosing a new ref. Matching button {label}: {}",
+                refs.join(", ")
+            );
+            if budget.count(&format!("{error}\n{hint}")) <= budget.max_tokens {
+                error = ActionError::AmbiguousRef(r.into(), hint);
+            }
+        }
+        error
+    }
+
     /// Resolves a ref against the page as it is now: the frame, the node, and the point to
     /// click when the element's centre is covered but another part of it is not.
     fn resolve(&mut self, r: &str) -> Result<Resolved, ActionError> {
         let capture = self.doc.capture(Viewport::default());
-        match self.episode.resolve(r, &capture) {
+        let resolved = match self.episode.resolve(r, &capture) {
             Ok(t) => self
                 .doc
                 .node_for(&t)
@@ -3552,13 +3644,77 @@ impl<'s, E: Env> Tab<'s, E> {
                 let point = visible_point(doc, node).ok_or_else(covered)?;
                 Ok((frame, node, Some(point)))
             }
+            Err(RefError::Stale { .. }) if self.episode.key(r).is_some() => {
+                Err(self.replacement_error(r, &capture, false))
+            }
             Err(RefError::Stale { .. } | RefError::Reset) => {
                 Err(ActionError::StaleRef(r.to_string()))
             }
-            Err(RefError::Unknown | RefError::Ambiguous { .. }) => {
-                Err(ActionError::UnknownRef(r.to_string()))
+            Err(RefError::Unknown) => Err(ActionError::UnknownRef(r.to_string())),
+            Err(RefError::Ambiguous { .. }) => Err(self.replacement_error(r, &capture, true)),
+        }?;
+        if resolved.0 != 0 {
+            self.check_frame_owners(resolved, r)?;
+        }
+        Ok(resolved)
+    }
+
+    // A visible edge of an iframe says nothing about the actual click point.
+    // Project that point out through each parent, using the capture's viewport sizes.
+    fn check_frame_owners(
+        &self,
+        (frame, node, point): Resolved,
+        r: &str,
+    ) -> Result<(), ActionError> {
+        let stale = || ActionError::StaleRef(r.into());
+        let reject = |reason| ActionError::NotActionable {
+            target: r.into(),
+            reason,
+        };
+        let mut doc = &self.doc;
+        let mut viewport = Viewport::default();
+        let mut ancestors = Vec::new();
+        for index in frame_path(doc, frame).ok_or_else(stale)? {
+            let child = doc.frames().get(index).ok_or_else(stale)?;
+            let owner = child.owner();
+            let layout = doc.layout(viewport);
+            if inert(doc, owner) {
+                return Err(reject(Reason::Inert));
+            }
+            if layout.visibility(owner) != Visibility::Visible {
+                return Err(reject(Reason::Hidden));
+            }
+            viewport = crate::capture::content_size(&layout, owner).ok_or_else(stale)?;
+            ancestors.push((layout, owner));
+            doc = child.document().ok_or_else(stale)?;
+        }
+        let layout = doc.layout(viewport);
+        // Offscreen targets are resolved again after scrolling into view.
+        if !layout.in_viewport(node) {
+            return Ok(());
+        }
+        let Some((mut x, mut y)) = point.or_else(|| {
+            layout.client_rect(node).map(|b| {
+                (
+                    f64::from(b.x + b.width / 2.0),
+                    f64::from(b.y + b.height / 2.0),
+                )
+            })
+        }) else {
+            return Ok(());
+        };
+        for (layout, owner) in ancestors.into_iter().rev() {
+            if !layout.in_viewport(owner) {
+                break;
+            }
+            let (dx, dy) = frame_origin_in(&layout, owner);
+            x += dx;
+            y += dy;
+            if layout.element_at(x as f32, y as f32) != Some(owner) {
+                return Err(reject(Reason::Covered { by: None }));
             }
         }
+        Ok(())
     }
 
     /// Actionability: visible, enabled, not inert.
@@ -3583,10 +3739,7 @@ impl<'s, E: Env> Tab<'s, E> {
         if !matches!(action, Action::Hover(_)) && disabled(doc, node) {
             return Err(not(Reason::Disabled));
         }
-        if let Some(&modal) = doc.js.modals.last()
-            && modal != node
-            && !doc.dom.ancestors(node).any(|a| a == modal)
-        {
+        if inert(doc, node) {
             return Err(not(Reason::Inert));
         }
         Ok(())
@@ -3716,10 +3869,13 @@ impl<'s, E: Env> Tab<'s, E> {
             let backend = crate::capture::backend(frame, node);
             let target = self
                 .episode
-                .ref_of(&format!("F{frame}"), backend)
+                .ref_of(&format!("F{frame}"), doc.nav, backend)
                 .or_else(|| {
-                    self.episode
-                        .ref_of(&format!("F{frame}"), crate::capture::backend(frame, b.node))
+                    self.episode.ref_of(
+                        &format!("F{frame}"),
+                        doc.nav,
+                        crate::capture::backend(frame, b.node),
+                    )
                 });
             let name = tree.name(node).unwrap_or_default().to_string();
             out.invalid.push(InvalidField {

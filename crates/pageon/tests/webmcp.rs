@@ -251,6 +251,7 @@ fn hints_only_tighten() {
             "https://cdn.other.test",
             "https://widget.test",
         ])
+        .unwrap()
         .guard(move |e| {
             log.borrow_mut().push(e.clone());
             Verdict::Allow

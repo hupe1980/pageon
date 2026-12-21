@@ -18,7 +18,13 @@ namespaces on Linux). A broker process keeps the network, the egress policy, the
 the guard client and the recorder, and performs every request on the page's behalf. All page
 text in the agent's views is quoted.
 
-Runtime policy v1 uses procage 0.10 with `Base::None` and `Network::None`.
+Runtime policy v1 uses procage 0.13 with `Base::None` and `Network::None`.
+Explicit file grants avoid the extra library paths in `Base::Runtime`.
+On Linux the receipt gives the fitted tier, Landlock ABI and PID namespace status.
+T1 isolates the run in a PID namespace. T2 has no PID namespace.
+The renderer syscall allowlist and aggregate memory cap are off by default.
+Rust hosts can require a delegated Linux cgroup v2 memory limit. The group contains the renderer and its forks. The broker stays outside it.
+A required limit cannot be relaxed. The broker uses the final group receipt to classify exhaustion and preserves write uncertainty.
 Linux grants read access to the binary and selected glibc runtime files, with `Exec::Never`.
 macOS grants execution only to the canonical binary, which can re-execute itself. It allows
 dyld to read and map `/System/Library` and `/usr/lib`, read the root directory and query
@@ -31,12 +37,19 @@ a broker grant for the requested handle and a matching frame origin. The guard p
 these actions only. It cannot remove a literal already present in an upstream model prompt,
 shell history or a caller's own logs. A trusted origin receiving the value can read it.
 
+When configured, the broker checks a local rule pack after origin denials and
+before the guard and approver. Report mode permits otherwise allowed traffic.
+Block mode can deny a destination even on a later same-origin read. A rule
+cannot grant access, undo an earlier redirect hop or remove cached content.
+Match counts can reveal which operator-selected destinations were contacted or
+attempted. Keep sensitive paths out of shared packs.
+
 It does **not**, in this build:
 
 - authenticate clients of the CDP, BiDi and MCP HTTP endpoints beyond loopback, `Host` and
   `Origin` checks and the per-run secret in the printed URL (P-11);
-- enforce origin sets, approvals or a guard unless the operator configures them; without them,
-  every request the page or a hijacked agent makes is sent (P-05);
+- restrict public reads to named destinations unless the operator supplies origin sets.
+  Live Config sessions require a write grant and an approval or guard decision (P-05).
 - recognise secrets that a page transforms (reverses, splits, re-encodes) before sending or
   echoing them (P-06, P-07);
 - encrypt recordings and saved state files: they hold cookies and response bodies, and are
@@ -67,7 +80,7 @@ It does **not**, in this build:
 ## Trusted
 
 - The operator and the configuration they give: origin sets, secrets, the approver, the guard
-  program, the identity file.
+  program, local request rules and the identity file.
 - The agent host process that starts pageon (an MCP host, the Python package, a CDP client), or a
   program that embeds it through `pageon::Config`, which assembles exactly the session the CLI does.
 - The kernel, the OS sandbox facilities, and procage.
@@ -94,8 +107,8 @@ It does **not**, in this build:
 ## Strength
 
 The sandbox reduces what engine exploits can reach, and the broker's checks hold however the
-model behaves. They do not make a hijacked agent harmless: with no origin sets, approver or
-guard, an agent that follows a page's instructions can send anything to anyone. Origin sets are
+model behaves. They do not make a hijacked agent harmless: without explicit origin restrictions, a read
+can still disclose data in its URL. Raw Rust environments are caller-controlled. Origin sets are
 the hard boundary; the secrets check at egress is defence in depth against common encodings,
 not against a page that transforms a value on purpose.
 
@@ -117,7 +130,7 @@ Ids are stable and never reused. The fields are:
 | P-02 | Private network (SSRF) | Requests to loopback, private ranges, link-local and metadata endpoints, in any address encoding, through redirects and through DNS answers. | critical | mitigate | partial | crates/pageon/tests/network.rs::us3_private_destinations_are_blocked_by_default, ::us3_blocked_loads_say_what_to_do; crates/pageon-env/tests/live.rs::private_addresses_are_refused_before_connecting; crates/pageon-env/src/addr.rs::tests::transition_and_documentation_addresses; crates/pageon/tests/hardening3.rs::transition_addresses_are_private |
 | P-03 | Engine exploit escapes the cage | Code that compromised the content process reads files, writes, connects or executes programs. | high | mitigate | mitigated | crates/pageon/tests/sandbox.rs (the_cage_holds, dropping_a_session_ends_its_run, a_killed_content_process_is_reported) |
 | P-04 | Compromised content process lies to the broker | The broker trusts fields the content process sends: `allow_private`, labels and cause, the origin a secret is typed into, recorded steps. The cookie jar also lives in the content process. The broker decides `allow_private` from the command it serves, releases a secret once for the handle its own type action types, records steps it describes itself, drops `secret:` labels, and keeps `HttpOnly` cookies out of the content process. | high | mitigate | mitigated | crates/pageon/src/sandbox.rs::tests::allow_private_comes_from_the_served_command, ::secrets_only_for_the_typed_handle_once, ::steps_come_from_the_served_command, ::http_only_cookies_stay_in_the_broker; crates/pageon/tests/broker.rs::http_only_sessions_work_caged_with_the_cookie_in_the_broker, ::a_caged_session_with_http_only_cookies_replays |
-| P-05 | Unapproved egress | Requests outside the origin sets, writes without approval, and first contacts the operator never saw. | critical | mitigate | partial | crates/pageon/tests/policy.rs::policy_matrix_in_process_and_caged; crates/pageon/tests/guard.rs::the_guard_sees_metadata_and_decides; crates/pageon/tests/hardening.rs::an_origin_without_a_scheme_is_a_usage_error |
+| P-05 | Unapproved egress | Requests outside the origin sets, writes without approval, and first contacts the operator never saw. | critical | mitigate | partial | crates/pageon/tests/policy.rs::malformed_scope_never_enters_a_job, ::policy_matrix_in_process_and_caged, crates/pageon/tests/guard.rs::live_config_requires_scope_and_a_decision_for_writes; crates/pageon/tests/guard.rs::the_guard_sees_metadata_and_decides; crates/pageon/tests/hardening.rs::an_origin_without_a_scheme_is_a_usage_error |
 | P-06 | Secret exfiltration at egress | A page sends a vault secret to an origin it is not bound to. | high | mitigate | partial | crates/pageon/tests/guard.rs::a_secret_never_leaves_for_another_origin; crates/pageon/src/secrets.rs::secrets_are_found_in_every_encoding |
 | P-07 | Secrets reach the model or a protocol client | A secret appears in views, outcomes, screenshots, tool results, toolset reads (console, network), or CDP and BiDi messages. Secrets are filled at once as a password manager fills a field, so no prefix of one ever exists in the page to be logged. | high | mitigate | partial | crates/pageon/tests/secrets.rs::secrets_reach_the_server_and_nothing_else; crates/pageon/tests/toolsets.rs::secrets_stay_out_of_every_result; crates/pageon/tests/paint.rs::secrets_never_reach_pixels; crates/pageon/tests/bidi.rs::secrets_never_reach_bidi_messages; crates/pageon/tests/hardening.rs::secrets_are_redacted_session_wide |
 | P-08 | Secrets and session data at rest | Recordings and saved state files hold cookies, response bodies and encoded or plain-typed credentials, readable by other local users. A recording also holds the randomness pages drew, so the Web Crypto keys a page generated (DPoP, session keys) can be rebuilt from it: treat recordings as credentials. | high | mitigate | partial | crates/pageon/tests/identity.rs::recordings_never_hold_signatures_or_keys; crates/pageon/tests/hardening.rs::recordings_and_state_files_are_private; crates/pageon-env/src/record.rs::cookie_values_are_not_recorded, ::a_body_limit_stops_the_recording |
@@ -130,14 +143,14 @@ Ids are stable and never reused. The fields are:
 | P-15 | Identity misuse | The signing key leaks, signatures are replayed or spent by pages, or a page forges signature headers. | high | mitigate | partial | crates/pageon/tests/identity.rs::the_identity_commands, ::recordings_never_hold_signatures_or_keys, ::https_signatures_verify_independently, ::http_requests_carry_no_signature_and_pages_cannot_forge_one |
 | P-16 | robots.txt and refusal integrity | A page or server bypasses robots.txt or spoofs a refusal. | medium | mitigate | partial | crates/pageon/tests/identity.rs::robots_txt_is_honoured_for_the_pages_an_agent_opens, ::refusals_are_typed_everywhere; crates/pageon/tests/mcp.rs::refusals_reach_the_agent; crates/pageon/tests/hardening3.rs::robots_txt_fails_closed_and_decodes_paths; crates/pageon-net/src/refusal.rs::retry_after_is_capped_at_an_hour |
 | P-17 | Page tool poisoning (WebMCP) | A page or third-party script registers tools whose names, descriptions, schemas, provenance or results mislead the agent. | high | mitigate | partial | crates/pageon/tests/webmcp.rs::hints_only_tighten, ::not_in_insecure_contexts, ::tools_are_called_as_actions; crates/pageon/tests/hardening3.rs::tool_schemas_cannot_write_view_lines; crates/pageon/tests/webmcp.rs::tools_are_called_as_actions |
-| P-18 | Guard integrity | The guard sees the wrong effect, page-authored text, or secrets, or stalls. It fails closed. | medium | mitigate | partial | crates/pageon/tests/guard.rs::command_guards_speak_json_lines_and_fail_closed; crates/pageon/tests/guard.rs::guard_verdicts_must_match_their_effect, ::the_guard_sees_handles_and_clipped_page_text |
+| P-18 | Guard integrity | The guard sees the wrong effect, page-authored text, or secrets, or stalls. It fails closed. | medium | mitigate | partial | crates/pageon/tests/guard.rs::command_guards_speak_json_lines_and_fail_closed; crates/pageon/tests/guard.rs::guard_verdicts_must_match_their_effect, ::the_guard_sees_handles_and_clipped_page_text, ::host_guard_discards_late_verdicts_and_keeps_approval_separate, ::unavailable_host_guard_cannot_escalate_or_expand_scope |
 | P-19 | Script loading | Inserted, module or imported scripts run where HTML would not run them, or escape the policy. | high | mitigate | partial | crates/pageon/tests/modules.rs::modules_import_maps_and_inserted_scripts_follow_html, ::late_import_maps_merge_and_refused_imports_say_why; crates/pageon/tests/hardening.rs::cloned_inert_scripts_stay_inert; crates/pageon/tests/hardening3.rs::a_document_has_module_and_request_caps |
-| P-20 | Resource exhaustion | A page or a client exhausts memory, time or requests. | medium | mitigate | partial | crates/pageon-js (time, heap and task limits; see its README); crates/pageon/tests/hardening.rs::deeply_nested_pages_render; crates/pageon/tests/cdp.rs::idle_connections_and_quoted_commands_cannot_stop_the_endpoint; crates/pageon/tests/hardening3.rs::an_action_reports_at_most_twenty_dialogs_and_popups, ::a_silent_content_process_times_out; crates/pageon/src/paint/mod.rs::paints_stay_within_the_pixel_budget; crates/pageon/src/mcp.rs::long_lines_are_refused_and_skipped |
+| P-20 | Resource exhaustion | A page or a client exhausts memory, time or requests. | medium | mitigate | partial | crates/pageon-js (time, heap and task limits; see its README); crates/pageon/tests/hardening.rs::deeply_nested_pages_render; crates/pageon/tests/cdp.rs::idle_connections_and_quoted_commands_cannot_stop_the_endpoint; crates/pageon/tests/hardening3.rs::an_action_reports_at_most_twenty_dialogs_and_popups, ::a_silent_content_process_times_out; crates/pageon/tests/sandbox.rs::progress_does_not_renew_a_command, ::command_deadline_bounds_a_full_pipe; crates/pageon/tests/fork.rs::tabs_redirects_and_previews_share_one_request_limit, ::preview_spends_the_last_payload_byte_before_a_write; crates/pageon/tests/sandbox.rs::excess_http_bytes_stop_before_the_next_chunk; crates/pageon-env/tests/realtime.rs::closing_an_idle_event_stream_releases_the_socket_without_polling; crates/pageon/tests/guard.rs::a_blocked_guard_uses_the_command_budget_and_stops_its_pipeline; crates/pageon/tests/sessions.rs::a_committed_write_with_no_reply_is_uncertain; crates/pageon/src/paint/mod.rs::paints_stay_within_the_pixel_budget; crates/pageon/src/mcp.rs::long_lines_are_refused_and_skipped |
 | P-21 | Web isolation | A page reads another origin's data, steals or plants cookies, or loads mixed content. | high | mitigate | mitigated | crates/pageon/tests/network.rs::us1_fetch_and_cors_matrix, ::us2_public_suffix_and_prefix_rejections_are_logged, ::us2_partitioned_cookies_stay_with_their_top_level_site, ::us3_mixed_content_is_blocked; crates/pageon-net/tests/http_state.rs |
 | P-22 | Shared helper realms | A page tampers with code a protocol client runs in CDP's utility world or a BiDi sandbox, through shared JavaScript globals. Isolated worlds are separate V8 contexts over the same document, and objects never cross worlds. | medium | mitigate | mitigated | crates/pageon-js/tests/worlds.rs; crates/pageon/tests/cdp.rs::isolated_worlds_are_separate_javascript_over_one_document; conformance/puppeteer/test/worlds.test.mjs; conformance/playwright/test/worlds.test.mjs |
 | P-23 | Web components | Shadow and slotted content reaches the agent unquoted or unmarked; component styles or crafted selectors escape their tree and falsify views and actionability; repeated ids across shadow trees borrow labels (a field named by another component's label); closed shadow internals leak to page scripts through retargeting gaps; custom element callbacks loop without bound. | high | mitigate | mitigated | crates/pageon/tests/components.rs::components_render_in_views, ::shadow_labels_name_their_own_inputs, ::shadow_elements_get_the_same_actionability_checks, ::the_platform_checks_pass, ::runaway_reactions_are_bounded; crates/pageon-layout/tests/shadow.rs; crates/pageon-layout/src/scope.rs (tests) |
 | P-24 | Harness code execution | Model output that a harness runs on the agent host, outside the cage. BrowserGym's `PageonEnv.step` runs the action string with Python's `exec` and full builtins, as BrowserGym does with Chromium, so a hijacked model's `__import__('os').system(…)` ran on the host. *Found by reading code, then fixed:* actions are parsed with `ast`, and only calls to action functions with literal arguments run. | high | mitigate | mitigated | bindings/python/tests/test_actions.py::test_anything_but_action_calls_runs_nothing, ::test_browsergym_action_strings_run_in_order |
-| P-25 | Action target integrity | An action lands on another element than the one named: a page reacts to the scroll before an action and covers the target, a decoy with the same role and name is inserted ahead of a workflow's locator, or a hit test through frames misreports. Actions re-check the target after scrolling and refuse covered ones; workflow locators do not pin the count of equal elements. | medium | mitigate | partial | crates/pageon/tests/components.rs::shadow_elements_get_the_same_actionability_checks; crates/pageon/tests/actions.rs; crates/pageon/tests/scrolling.rs::a_cover_shown_while_scrolling_into_view_refuses_the_action |
+| P-25 | Action target integrity | Replacing a node retires its ref. Dispatch rechecks the target after scrolling and rejects detached or inert frame owners. Drags check the drop point between phases. Workflows stop on duplicate matches. Residual risks include same-node changes to business data, a unique near-match after a rename, and raw coordinate input. | medium | mitigate | partial | crates/pageon/tests/actions.rs, crates/pageon/tests/frames_script.rs, crates/pageon/tests/drag.rs, crates/pageon/tests/workflow.rs, crates/pageon/tests/scrolling.rs |
 | P-26 | Terminal output injection | Page text with control characters (ESC, OSC) reaches the operator's terminal raw through `pageon fetch` text and html dumps. *Reproduced, then fixed:* `pageon fetch` escapes control characters other than newline and tab. | low | mitigate | mitigated | crates/pageon/tests/cli.rs::page_text_cannot_drive_the_terminal |
 | P-27 | Session history manipulation | A page uses the History API to show the agent a URL of another site, to flood the history and bury the agent's way back, or to trap `back` with entries it adds on its own. | medium | mitigate | mitigated | crates/pageon/tests/platform.rs::a_page_cannot_flood_or_trap_the_history, ::single_page_apps_route_in_place_and_back; crates/pageon/tests/fixtures/platform/checks.html |
 | P-28 | Predictable page randomness | `crypto.getRandomValues` and `randomUUID` values (a page's tokens, nonces, PKCE verifiers) are predictable from a deterministic or weakly seeded generator. They come from a per-document ChaCha20 stream keyed with 256 bits from the OS (live) or the recording (replay); recordings therefore hold what reproduces them and stay secret (P-08). | high | mitigate | mitigated | crates/pageon/tests/platform.rs::crypto_values_differ_live_and_replay_exactly |
@@ -178,15 +191,19 @@ Ids are stable and never reused. The fields are:
 - **P-02**
   - With a proxy, including `HTTP(S)_PROXY` from the environment, the proxy resolves names and
     the DNS check is skipped.
-  - The DNS check is tested on the resolver, not through a request.
+  - Direct HTTP connections filter the resolved addresses. A connector test checks
+    that a private DNS refusal reaches the caller as a policy error.
 - **P-03** The cage allows the content process to fork (for lookahead); pageon sets no process
   or memory limit on it.
 - **P-04** The content process still names the origin a secret is typed into (egress bounds
   where it can go), states each request's SameSite context (a lie sends a cookie cross-site,
   never reveals it), and holds the script-visible cookies.
 - **P-05**
-  - Without an approver, writes to read-write origins are sent.
-  - Origin sets and the guard are opt-in.
+  - Config allows live GET, HEAD and OPTIONS by default. These requests can expose data.
+  - Live writes require both a granted destination and a guard or approver decision.
+    A raw Env or directly constructed Policy remains the embedder's responsibility.
+  - The broker associates command guard replies with a fresh random integer, consumes each reply once and limits it to 8,192 bytes. A synchronous approval applies only to the borrowed request.
+  - Receipts retain at most 64 summaries and 32 write decisions each. They exclude request strings and treat lost replies and overflow as uncertain. IDs confer no authority. See `tests/verify.rs` and `src/receipt.rs`.
   - The terminal approval prompt shows no body or cause and has no timeout.
   - Approvals are not recorded.
 - **P-06**
@@ -218,9 +235,10 @@ Ids are stable and never reused. The fields are:
   `--discovery` is on, can still connect. Such a client can also register init scripts; they
   run only in that endpoint's pages, end with them, and are never recorded or replayed.
 - **P-13**
-  - Writes are held by HTTP method only: a state-changing `GET` is sent (the summary counts
-    it as a read).
-  - A branch is stopped at its deadline (10 s) only at its next request.
+  - Offline previews hold writes and cannot fall back to the network. A host that
+    enables live reads accepts that even a GET may change a site.
+  - Branch work expires after 10 s. Failure to acknowledge cancellation within the
+    remaining command budget and 250 ms cleanup allowance ends the sandbox.
   - The sandbox receipt does not mention fork.
 - **P-14**
   - A tampered recording can make `replay` loop without bound.
@@ -246,9 +264,33 @@ Ids are stable and never reused. The fields are:
 - **P-20**
   - Debug builds need a main thread's stack (8 MiB) for the parser's 512 levels; release
     builds run them on 2 MiB threads.
-  - A document may make 10,000 requests (per document), all within one settle.
-  - The broker's 60 s deadline counts silence: a content process that keeps sending messages
-    is not cut off.
+  - Tabs and previews share 10,000 attempts and 256 MiB of application payload.
+    Live HTTP chunks, local files and realtime data count before copying into application buffers.
+    Local reads check the opened handle and actual bytes. Unix opens use nonblocking
+    mode so a FIFO cannot wait for a writer. Regular filesystem operations may still stall.
+    Readers pause at eight queued events. WebSocket socket counters include control
+    traffic and read-ahead. They do not enforce a transport limit. Recheck the budget
+    after approval.
+    Framing, buffered transport bytes and aggregate
+    process memory remain separate concerns. Encoded recording files stop at 64 MiB.
+  - Only the Rust host receives sandbox control handles. They hold a weak child
+    reference. Cancellation latches before run teardown. A returning guard cannot
+    release a write after cancellation. A dispatched write remains uncertain.
+    The terminal report contains only broker counters and enums. A later call
+    cannot replace the original command’s write uncertainty.
+    Only the triggering tool call receives the stop snapshot. Its fixed error
+    replaces partial output. Receipt lookups retain their own dispatch scope.
+    An explicit request ceiling requires sandbox enforcement at startup.
+    Socket registration and session stop use the same lock. Stopping a session
+    shuts down registered WebSockets and wakes parked relays without polling.
+    A blocked inline callback can still delay broker cleanup.
+  - The command deadline covers IPC, DNS waits, HTTP and built-in approvals.
+    Rust host guard and approval channels have a one-slot queue and a separate reply path per
+    effect. A disconnected UI, timeout or full queue refuses the request. The host
+    must discard stale prompts and close its own UI.
+    Abandoned OS lookups can occupy all 32 process slots. New lookups then fail closed. Synchronous host
+    callbacks and some stream operations can outlast it. A guard process leaving its
+    process group needs independent supervision.
 
 ### Harness responsibilities
 

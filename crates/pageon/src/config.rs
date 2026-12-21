@@ -7,11 +7,14 @@ use std::time::Duration;
 
 use pageon_env::{Env, Identity, Limits, Live, Profile, Recording, Replay};
 
+use crate::policy::Scope;
 use crate::{Effect, Files, Policy, Secret, Secrets};
 
 /// A configuration the session cannot start with, and how to fix it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ConfigError {
+    /// Request rules require a live sandboxed agent session.
+    Rules(String),
     /// An origin without a scheme, or not an origin.
     Origin(String),
     /// A secret spec, or its value missing from the environment.
@@ -36,6 +39,9 @@ impl ConfigError {
     /// What to do about it.
     pub fn guidance(&self) -> String {
         match self {
+            Self::Rules(_) => {
+                "Use a fresh sandboxed agent session without recording or replay".into()
+            }
             Self::Origin(_) => "write origins with their scheme: https://shop.example".into(),
             Self::Secret(_) => {
                 "write secrets as NAME@ORIGIN and set PAGEON_SECRET_<NAME> to the value".into()
@@ -50,7 +56,10 @@ impl ConfigError {
             Self::Identity(_) => "create one with `pageon identity new`".into(),
             Self::Proxy(_) => "pass a proxy URL such as http://127.0.0.1:3128".into(),
             Self::Profile(_) => "use the agent profile, or a build with the chrome feature".into(),
-            Self::Recording(_) => "check the directory exists and is writable".into(),
+            Self::Recording(_) => {
+                "check the destination and the 64 MiB limit. Verify any writes before retrying"
+                    .into()
+            }
         }
     }
 
@@ -67,7 +76,8 @@ impl ConfigError {
 impl fmt::Display for ConfigError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Self::Origin(m)
+            Self::Rules(m)
+            | Self::Origin(m)
             | Self::Secret(m)
             | Self::File(m)
             | Self::Replay(m)
@@ -84,6 +94,12 @@ impl std::error::Error for ConfigError {}
 
 /// An approver: asked about every write the policy holds; `true` lets it leave.
 type Approver = Rc<dyn Fn(&Effect) -> bool>;
+
+#[derive(Clone)]
+enum Guard {
+    Command(String),
+    Host(Rc<dyn Fn(&Effect) -> crate::Verdict>),
+}
 
 /// A session's environment, configured as the CLI's session flags configure it: what the
 /// session may reach (origins), with what (secrets, staged files, an identity), who decides
@@ -109,16 +125,16 @@ type Approver = Rc<dyn Fn(&Effect) -> bool>;
 /// ```
 #[derive(Clone)]
 pub struct Config {
-    read_write: Vec<String>,
-    read_only: Vec<String>,
+    scope: Result<Scope, ConfigError>,
     secrets: Vec<(String, Secret)>,
     secret_specs: Vec<String>,
     files: Vec<(String, PathBuf, Vec<String>)>,
     file_specs: Vec<String>,
-    guard: Option<String>,
+    guard: Option<Guard>,
     approver: Option<Approver>,
     hold_writes: bool,
     cross_site_writes: bool,
+    rules: Option<(Rc<crate::RequestRules>, crate::RulesMode)>,
     record: Option<PathBuf>,
     replay: Option<PathBuf>,
     identity: Option<PathBuf>,
@@ -133,8 +149,7 @@ pub struct Config {
 impl Default for Config {
     fn default() -> Self {
         Self {
-            read_write: Vec::new(),
-            read_only: Vec::new(),
+            scope: Ok(Scope::default()),
             secrets: Vec::new(),
             secret_specs: Vec::new(),
             files: Vec::new(),
@@ -143,6 +158,7 @@ impl Default for Config {
             approver: None,
             hold_writes: false,
             cross_site_writes: false,
+            rules: None,
             record: None,
             replay: None,
             identity: None,
@@ -160,13 +176,12 @@ impl Default for Config {
 impl fmt::Debug for Config {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("Config")
-            .field("read_write", &self.read_write)
-            .field("read_only", &self.read_only)
+            .field("scope", &self.scope)
             .field("secrets", &self.secrets)
             .field("secret_specs", &self.secret_specs)
             .field("files", &self.files)
             .field("file_specs", &self.file_specs)
-            .field("guard", &self.guard)
+            .field("guard", &self.guard.is_some())
             .field("approver", &self.approver.is_some())
             .field("hold_writes", &self.hold_writes)
             .field("record", &self.record)
@@ -181,22 +196,51 @@ impl fmt::Debug for Config {
 }
 
 impl Config {
-    /// The CLI's defaults: every origin, no secrets or files, the agent profile, no recording.
+    /// Live reads only until a write origin and an approver or guard are configured.
     pub fn new() -> Self {
         Self::default()
     }
 
-    /// An origin the task may read and write (`https://*.example.com` for subdomains). With any
-    /// origin set, requests elsewhere are refused.
-    pub fn origin(mut self, origin: impl Into<String>) -> Self {
-        self.read_write.push(origin.into());
+    /// Add a read-write origin. Wildcards include the apex and its subdomains.
+    pub fn origin(self, origin: impl Into<String>) -> Self {
+        self.origins([origin.into()], [])
+    }
+
+    /// Add a read-only origin.
+    pub fn read_origin(self, origin: impl Into<String>) -> Self {
+        self.origins([], [origin.into()])
+    }
+
+    /// Add both grant lists. Calling this with two empty lists on a new configuration
+    /// denies network access. Invalid input prevents the configuration from running.
+    pub fn origins<S: AsRef<str>>(
+        mut self,
+        write: impl IntoIterator<Item = S>,
+        read: impl IntoIterator<Item = S>,
+    ) -> Self {
+        self.scope = self.scope.and_then(|mut scope| {
+            scope.extend(true, write)?;
+            scope.extend(false, read)?;
+            Ok(scope)
+        });
         self
     }
 
-    /// An origin the task may only read.
-    pub fn read_origin(mut self, origin: impl Into<String>) -> Self {
-        self.read_only.push(origin.into());
-        self
+    /// Summarize the configured origin policy without disclosing any destinations.
+    pub fn permissions(&self) -> Result<serde_json::Value, ConfigError> {
+        let counts = self.scope.as_ref().map_err(Clone::clone)?.counts();
+        let mode = match counts {
+            None if self.replay.is_some() => "offline",
+            None => "read_only",
+            Some((0, 0)) => "denied",
+            Some(_) => "scoped",
+        };
+        let (write, read) = counts.unwrap_or_default();
+        Ok(serde_json::json!({
+            "mode": mode, "offline": self.replay.is_some(), "read_write_count": write, "read_only_count": read,
+            "approver": self.approver.is_some(), "guard": self.guard.is_some(),
+            "hold_writes": self.hold_writes, "cross_site_writes_refused": self.cross_site_writes,
+        }))
     }
 
     /// A secret for `type eN secret://NAME`, with the origins it may be typed into.
@@ -235,14 +279,22 @@ impl Config {
     }
 
     /// A program asked about every request but reads of known origins (see the guard
-    /// protocol); it fails closed.
+    /// protocol). Fails closed. Replaces any previously selected guard.
     pub fn guard(mut self, command: impl Into<String>) -> Self {
-        self.guard = Some(command.into());
+        self.guard = Some(Guard::Command(command.into()));
         self
     }
 
-    /// Asks `approve` about every write the policy holds for a person (outside the origin sets
-    /// or irreversible); `true` lets it leave.
+    /// Replace the current guard with a Rust policy. Use [`crate::guard_channel`]
+    /// for slow decisions. An inline callback must return promptly.
+    pub fn host_guard(mut self, guard: impl Fn(&Effect) -> crate::Verdict + 'static) -> Self {
+        self.guard = Some(Guard::Host(Rc::new(guard)));
+        self
+    }
+
+    /// Ask about writes to granted origins and requests referred by a guard.
+    /// Approval cannot expand the origin list. For a separate host UI, use
+    /// [`crate::approval_channel`] to bound the wait.
     pub fn approver(mut self, approve: impl Fn(&Effect) -> bool + 'static) -> Self {
         self.approver = Some(Rc::new(approve));
         self
@@ -255,7 +307,25 @@ impl Config {
         self
     }
 
-    /// Records everything the session used to this file (secrets redacted, owner-only).
+    /// Apply a local pack to sandboxed [MCP sessions](crate::mcp::serve_with).
+    /// Sessions share the immutable pack and keep their own counters.
+    pub fn request_rules(mut self, pack: crate::RequestRules, mode: crate::RulesMode) -> Self {
+        self.rules = Some((Rc::new(pack), mode));
+        self
+    }
+
+    fn validate_rules(&self, agent: bool) -> Result<(), ConfigError> {
+        if self.rules.is_some() && (!agent || self.record.is_some() || self.replay.is_some()) {
+            return Err(ConfigError::Rules(
+                "request rules require a live sandboxed agent session without recording or replay"
+                    .into(),
+            ));
+        }
+        Ok(())
+    }
+
+    /// Save a private, redacted recording (up to 64 MiB). A failed save
+    /// leaves an existing regular file untouched.
     pub fn record(mut self, path: impl Into<PathBuf>) -> Self {
         self.record = Some(path.into());
         self
@@ -326,9 +396,8 @@ impl Config {
     /// warnings to show (an identity readable by others). The network and a replay are checked
     /// when the session runs.
     pub fn check(&self) -> Result<Vec<String>, ConfigError> {
-        for o in self.read_write.iter().chain(&self.read_only) {
-            crate::check_origin(o).map_err(|e| ConfigError::Origin(e.to_string()))?;
-        }
+        self.validate_rules(true)?;
+        self.scope.as_ref().map_err(Clone::clone)?;
         self.all_secrets()?;
         self.all_files()?;
         if self.record.is_some() && self.replay.is_some() {
@@ -370,12 +439,23 @@ impl Config {
     /// origin policy (with its guard and approver) around the network (live, recorded or
     /// replayed). A recording is saved afterwards, every secret value handed out redacted.
     pub fn run<T>(&self, job: impl FnOnce(&dyn Env) -> T) -> Result<T, ConfigError> {
-        self.run_with(false, job)
+        self.validate_rules(false)?;
+        self.run_with(false, |env, _| job(env))
     }
 
     /// [`run`](Self::run), keeping the session's steps in memory even without a recording
     /// (MCP's resets rebuild steps from them).
     pub fn run_keeping<T>(&self, job: impl FnOnce(&dyn Env) -> T) -> Result<T, ConfigError> {
+        self.validate_rules(false)?;
+        self.run_with(true, |env, _| job(env))
+    }
+
+    pub(crate) fn run_agent<T>(
+        &self,
+        sandbox: bool,
+        job: impl FnOnce(&dyn Env, Option<Rc<crate::request_rules::SessionRules>>) -> T,
+    ) -> Result<T, ConfigError> {
+        self.validate_rules(sandbox)?;
         self.run_with(true, job)
     }
 
@@ -386,14 +466,20 @@ impl Config {
         base: &dyn Env,
         job: impl FnOnce(&dyn Env) -> T,
     ) -> Result<T, ConfigError> {
+        self.validate_rules(false)?;
+        let scope = self.scope.clone()?;
         let secrets = self.all_secrets()?;
         let files = self.all_files()?;
         self.passkey_store()?;
-        Ok(self.guarded(base, &secrets, &files, job).0)
+        Ok(self
+            .guarded(scope.live(), base, &secrets, &files, |env, _| job(env))
+            .0)
     }
 
-    /// The live network this configuration describes: its profile, proxy and identity.
+    /// Raw network with the selected profile, proxy and identity. Use `run` for policy enforcement.
     pub fn network(&self) -> Result<Live, ConfigError> {
+        self.validate_rules(false)?;
+        self.scope.as_ref().map_err(Clone::clone)?;
         self.live()
     }
 
@@ -406,7 +492,12 @@ impl Config {
         }
     }
 
-    fn run_with<T>(&self, keep: bool, job: impl FnOnce(&dyn Env) -> T) -> Result<T, ConfigError> {
+    fn run_with<T>(
+        &self,
+        keep: bool,
+        job: impl FnOnce(&dyn Env, Option<Rc<crate::request_rules::SessionRules>>) -> T,
+    ) -> Result<T, ConfigError> {
+        let scope = self.scope.clone()?;
         let secrets = self.all_secrets()?;
         let files = self.all_files()?;
         self.passkey_store()?;
@@ -419,22 +510,23 @@ impl Config {
             let env = Replay::load(path).map_err(|e| ConfigError::Replay(e.to_string()))?;
             if keep {
                 let rec = Recording::new(env).with_body_limit(KEEP_LIMIT);
-                return Ok(self.guarded(&rec, &secrets, &files, job).0);
+                return Ok(self.guarded(scope, &rec, &secrets, &files, job).0);
             }
-            return Ok(self.guarded(&env, &secrets, &files, job).0);
+            return Ok(self.guarded(scope, &env, &secrets, &files, job).0);
         }
+        let scope = scope.live();
         let live = self.live()?;
         let Some(path) = &self.record else {
             if keep {
                 let rec = Recording::new(live).with_body_limit(KEEP_LIMIT);
-                return Ok(self.guarded(&rec, &secrets, &files, job).0);
+                return Ok(self.guarded(scope, &rec, &secrets, &files, job).0);
             }
-            return Ok(self.guarded(&live, &secrets, &files, job).0);
+            return Ok(self.guarded(scope, &live, &secrets, &files, job).0);
         };
-        let env = Recording::new(live);
-        let (r, values) = self.guarded(&env, &secrets, &files, job);
+        let env = Recording::new(live).with_body_limit(KEEP_LIMIT);
+        let (r, values) = self.guarded(scope, &env, &secrets, &files, job);
         env.redact(values);
-        env.save(path).map_err(|e| {
+        env.finish_to(path).map_err(|e| {
             ConfigError::Recording(format!(
                 "could not write the recording {}: {e}",
                 path.display()
@@ -447,14 +539,17 @@ impl Config {
     /// secret value handed out.
     fn guarded<T>(
         &self,
+        scope: Scope,
         base: &dyn Env,
         secrets: &[(String, Secret)],
         files: &[(String, PathBuf, Vec<String>)],
-        job: impl FnOnce(&dyn Env) -> T,
+        job: impl FnOnce(&dyn Env, Option<Rc<crate::request_rules::SessionRules>>) -> T,
     ) -> (T, Vec<String>) {
-        let mut policy = Policy::new(base)
-            .read_write(&self.read_write)
-            .read_only(&self.read_only);
+        let rules = self.rules.as_ref().map(|(pack, mode)| {
+            Rc::new(crate::request_rules::SessionRules::new(pack.clone(), *mode))
+        });
+        let mut policy = Policy::scoped(base, scope);
+        policy.rules = rules.clone();
         if let Some(a) = &self.approver {
             let a = a.clone();
             policy = policy.approver(move |e| a(e));
@@ -463,10 +558,17 @@ impl Config {
             policy = policy.hold_writes();
         }
         policy = policy.cross_site_writes(self.cross_site_writes);
-        if let Some(cmd) = &self.guard {
-            let guard = crate::CommandGuard::new(cmd.clone());
-            policy = policy.guard(move |e| guard.verdict(e));
-        }
+        policy = match &self.guard {
+            Some(Guard::Command(cmd)) => {
+                let guard = crate::CommandGuard::new(cmd.clone());
+                policy.guard(move |e| guard.verdict(e))
+            }
+            Some(Guard::Host(guard)) => {
+                let guard = guard.clone();
+                policy.guard(move |e| guard(e))
+            }
+            None => policy,
+        };
         let mut vault = Secrets::new(&policy);
         for (name, secret) in secrets {
             vault = vault.with(name, secret.clone());
@@ -480,8 +582,8 @@ impl Config {
             .as_ref()
             .and_then(|p| crate::Passkeys::open(&staged, p).ok())
         {
-            Some(keys) => job(&keys),
-            None => job(&staged),
+            Some(keys) => job(&keys, rules),
+            None => job(&staged, rules),
         };
         (r, vault.values())
     }
@@ -535,8 +637,7 @@ impl Config {
     }
 }
 
-/// Most response-body bytes an in-memory session recording keeps (MCP's resets); past that it
-/// stops, and resets reach only the steps before.
+/// Early cap on retained response bodies. File output separately caps all encoded bytes.
 const KEEP_LIMIT: usize = 64 << 20;
 
 /// `NAME@ORIGIN` (or `NAME:totp@ORIGIN`), its value from `PAGEON_SECRET_<NAME>`.

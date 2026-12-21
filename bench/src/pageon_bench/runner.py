@@ -10,6 +10,7 @@ import fnmatch
 import hashlib
 import json
 import os
+import re
 import time
 import traceback
 from contextlib import nullcontext
@@ -35,7 +36,10 @@ class RunConfig:
     seed: int
     budget: int
     max_steps: int
-    retries: int = 1
+    model_digest: str | None = None
+    model_family: str | None = None
+    quantization: str | None = None
+    retries: int = 0
     suite: str = "miniwob"
     tool_version: str = __version__
     spatial: bool = False
@@ -59,6 +63,7 @@ class EpisodeRecord:
     run_index: int
     seed: int
     success: bool = False
+    manifest_id: str | None = None
     reward: float = 0.0
     failure_cause: str | None = None
     steps: list[dict] = field(default_factory=list)
@@ -89,6 +94,18 @@ def _append(path: Path, rec: EpisodeRecord) -> None:
         os.fsync(f.fileno())
 
 
+def model_step(model: Model, messages: list[dict], observation: str, capture: str, rec: EpisodeRecord) -> dict:
+    """Charge the observation once even if inference or the following action fails."""
+    step = {"capture": capture, "observation_tokens": _count(observation), "outcome": "error"}
+    rec.steps.append(step)
+    reply, usage = model.act(messages)
+    messages.append({"role": "assistant", "content": reply})
+    step.update(reply=reply, **{k: v for k, v in asdict(usage).items() if v is not None})
+    if usage.refused:
+        step["outcome"] = "refused"
+    return step
+
+
 def play(env_id: str, fmt_name: str, cfg: RunConfig, run_index: int, model: Model, out: Path) -> EpisodeRecord:
     import browsergym.miniwob  # noqa: F401 - registers the environments
     import gymnasium as gym
@@ -98,9 +115,10 @@ def play(env_id: str, fmt_name: str, cfg: RunConfig, run_index: int, model: Mode
     t0 = time.monotonic()
     from browsergym.core.action.highlevel import HighLevelActionSet
 
-    actions = HighLevelActionSet(subsets=["chat", "infeas", "bid", "nav", "tab", "coord"])
-    env = gym.make(f"browsergym/miniwob.{env_id}", headless=True, action_mapping=actions.to_python_code)
+    env = None
     try:
+        actions = HighLevelActionSet(subsets=["chat", "infeas", "bid", "nav", "tab", "coord"])
+        env = gym.make(f"browsergym/miniwob.{env_id}", headless=True, action_mapping=actions.to_python_code)
         obs, _info = env.reset(seed=seed)
         page = env.unwrapped.page
         fmt = make(fmt_name, cfg.budget)
@@ -126,14 +144,10 @@ def play(env_id: str, fmt_name: str, cfg: RunConfig, run_index: int, model: Mode
                     observation = targets.observe(observation, cfg.budget)
                 content = (f"Task: {goal}\n\n" if step == 0 else "") + (prefix + "\n" if prefix else "") + observation
                 messages.append({"role": "user", "content": content})
-                reply, usage = model.act(messages)
-                messages.append({"role": "assistant", "content": reply})
-                srec = {
-                    "capture": str(cpath.relative_to(out)),
-                    "observation_tokens": _count(observation),
-                    "reply": reply,
-                    **asdict(usage),
-                }
+                srec = model_step(model, messages, observation, str(cpath.relative_to(out)), rec)
+                if srec["outcome"] == "refused":
+                    break
+                reply = srec["reply"]
                 try:
                     action = parse(reply, spatial=cfg.spatial)
                     command = targets.command(action) if targets and action.verb in ("point", "drag", "plot") else None
@@ -141,10 +155,8 @@ def play(env_id: str, fmt_name: str, cfg: RunConfig, run_index: int, model: Mode
                     rec.invalid_actions += 1
                     srec["outcome"] = "invalid_action"
                     prefix = fmt.note_action("act", "?", str(e)) or f"err: {e}"
-                    rec.steps.append(srec)
                     continue
             srec["actions"] = [asdict(action)]
-            rec.steps.append(srec)
             if action.verb == "done":
                 srec["outcome"] = "done"
                 break
@@ -172,7 +184,8 @@ def play(env_id: str, fmt_name: str, cfg: RunConfig, run_index: int, model: Mode
         (out / "errors.log").open("a").write(f"{env_id} {fmt_name} {run_index}\n{traceback.format_exc()}\n")
     finally:
         try:
-            env.close()
+            if env is not None:
+                env.close()
         except Exception:
             pass
     rec.wall_ms = int((time.monotonic() - t0) * 1000)
@@ -185,9 +198,38 @@ def _count(text: str) -> int:
     return pageon.count_tokens(text)
 
 
+def tree_digest(root: Path, pattern: str) -> str:
+    digest = hashlib.sha256()
+    for path in sorted(root.rglob(pattern)):
+        if path.is_file() and not path.is_symlink():
+            digest.update(path.relative_to(root).as_posix().encode() + b"\0")
+            digest.update(hashlib.sha256(path.read_bytes()).digest())
+    return digest.hexdigest()
+
+
+def manifest(cfg: RunConfig, versions: dict, local_fixtures: Path | None) -> dict:
+    from pageon import _native
+
+    meta = asdict(cfg)
+    # Never write an endpoint URL or its credentials into the experiment record.
+    meta["endpoint_id"] = hashlib.sha256(meta.pop("endpoint").encode()).hexdigest()
+    with Path(_native.__file__).open("rb") as f:
+        native = hashlib.file_digest(f, "sha256").hexdigest()
+    meta.update(
+        versions=versions,
+        protocol=cfg.protocol,
+        temperature=0,
+        tokenizer="o200k",
+        native_digest=native,
+        adapter_digest=tree_digest(Path(__file__).parent, "*.py"),
+        fixture_digest=tree_digest(local_fixtures, "*") if local_fixtures else None,
+    )
+    return meta
+
+
 def main(args) -> int:
     from . import report
-    from .cli import check_endpoint, miniwob_url
+    from .cli import CACHE, check_endpoint, miniwob_url
 
     formats = tuple(args.formats or FORMATS)
     for f in formats:
@@ -198,10 +240,18 @@ def main(args) -> int:
     versions = report.versions()
     if "browser_use" in formats and versions["browser-use"] == "absent":
         raise SystemExit("browser_use needs its baseline package. Use uv run --extra baselines pageon-bench run.")
+    if args.model_digest is not None and not re.fullmatch("[a-f0-9]{64}", args.model_digest):
+        raise SystemExit("--model-digest requires 64 lowercase hexadecimal digits.")
+    fixtures = CACHE / "miniwob" / "miniwob" / "html"
+    if not fixtures.is_dir() or miniwob_url() != (fixtures / "miniwob").as_uri() + "/":
+        fixtures = None
     os.environ.setdefault("MINIWOB_URL", miniwob_url())
     check_endpoint(args.endpoint)
     cfg = RunConfig(
         model=args.model,
+        model_digest=args.model_digest,
+        model_family=args.model_family,
+        quantization=args.quantization,
         endpoint=args.endpoint,
         formats=formats,
         tasks=tuple(_select(args.tasks)),
@@ -217,20 +267,23 @@ def main(args) -> int:
     out = Path(args.run_dir) if args.run_dir else RUNS / f"{'smoke' if args.smoke else 'run'}-{cfg.key()}"
     out.mkdir(parents=True, exist_ok=True)
     model = Model(args.endpoint, args.model, args.seed)
-    meta = {**asdict(cfg), "model_hash": model.model_hash(), "started": time.strftime("%Y-%m-%dT%H:%M:%S")}
-    meta["versions"] = versions
-    meta["protocol"] = cfg.protocol
+    meta = manifest(cfg, versions, fixtures)
+    meta["started"] = time.strftime("%Y-%m-%dT%H:%M:%S")
     episodes = out / "episodes.jsonl"
     config = out / "config.json"
     if config.exists():
         saved = json.loads(config.read_text())
-        if any(saved.get(k) != v for k, v in json.loads(json.dumps(meta)).items() if k != "started"):
-            raise SystemExit("Run settings changed. Choose a new --run-dir.")
+        meta["token_sizes"] = saved.get("token_sizes", [])
+        if not report.can_resume(saved, meta):
+            raise SystemExit(
+                "Resume requires identical settings, local fixtures and --model-digest. Choose a new --run-dir."
+            )
     elif episodes.exists():
         raise SystemExit("Missing config.json for existing episodes. Choose a new --run-dir.")
     else:
         meta["token_sizes"] = [] if cfg.spatial else report.token_sizes()
         config.write_text(json.dumps(meta, indent=2))
+    identity = report.manifest_id(meta)
     existing, issues = report.read_episodes(out, meta)
     if any(issues[k] for k in ("invalid", "duplicate", "infrastructure")):
         raise SystemExit("Unusable episodes in this run. Inspect the report and choose a new --run-dir.")
@@ -253,6 +306,7 @@ def main(args) -> int:
             print("wall-clock limit reached; the report marks the run incomplete (INCONCLUSIVE)")
             break
         rec = play(task, fmt, cfg, run_index, model, out)
+        rec.manifest_id = identity
         _append(episodes, rec)
         mark = "✓" if rec.success else ("!" if rec.failure_cause else "✗")
         print(

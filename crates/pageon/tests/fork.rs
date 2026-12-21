@@ -220,6 +220,62 @@ const SHOP: &str = "<title>Pay</title>\
     <p id=out></p>";
 
 #[test]
+fn offline_reads_use_a_private_cursor() {
+    let log = site(vec![
+        html("https://shop.test/", SHOP),
+        redirect("https://shop.test/price", "https://shop.test/final"),
+        page(
+            "https://shop.test/final",
+            200,
+            &[("set-cookie", "branch=yes; HttpOnly")],
+            "42 EUR",
+        ),
+    ]);
+    use pageon::Env as _;
+    let env = Replay::new(log);
+    let mut sb = sandbox(&env);
+    let (id, _) = sb
+        .open_tab(
+            "https://shop.test/",
+            LoadOptions {
+                robots: false,
+                ..Default::default()
+            },
+        )
+        .unwrap();
+    let before = sb.observe_tab(id, false).unwrap();
+    let click = format!("click {}", find(&before, "button", "Price"));
+    let expected = env.preview().unwrap();
+    let cookies = sb.storage_state().unwrap().cookies;
+    for _ in 0..100 {
+        let la = sb.lookahead_tab(id, vec![act(&click)]).unwrap();
+        assert!(
+            la.observation
+                .as_deref()
+                .is_some_and(|s| s.contains("42 EUR")),
+            "{la}"
+        );
+        assert!(la.to_string().contains("offline"));
+    }
+    let actual = env.preview().unwrap();
+    assert_eq!(actual.now_ms(), expected.now_ms());
+    assert_eq!(actual.random_u64(), expected.random_u64());
+    assert_eq!(sb.storage_state().unwrap().cookies, cookies);
+    assert!(sb.observe_tab(id, false).unwrap().contains("no change"));
+    sb.act_tab(id, act(&click)).unwrap();
+    assert!(sb.observe_tab(id, false).unwrap().contains("42 EUR"));
+    assert!(
+        sb.storage_state()
+            .unwrap()
+            .cookies
+            .iter()
+            .any(|c| c.http_only)
+    );
+    let miss = sb.lookahead_tab(id, vec![act(&click)]).unwrap();
+    assert!(miss.unavailable && miss.observation.is_none());
+}
+
+#[test]
 fn writes_are_held_never_sent() {
     let cap = Capture::new(site(vec![
         html("https://shop.test/", SHOP),
@@ -270,19 +326,9 @@ fn writes_are_held_never_sent() {
         ))])
         .unwrap_or_else(|e| panic!("{e}"));
     assert!(la.pending.is_none(), "{la}");
-    assert!(
-        la.observation
-            .as_deref()
-            .unwrap_or_default()
-            .contains("42 EUR"),
-        "a read is served: {la}"
-    );
-    // The summary says what went out: the read, and no write.
-    assert!(
-        la.to_string()
-            .starts_with("lookahead (the page is unchanged; writes were held, 1 read(s) sent)"),
-        "{la}"
-    );
+    assert!(la.observation.is_none(), "{la}");
+    assert!(la.to_string().contains("unavailable"), "{la}");
+    assert!(!cap.urls().iter().any(|u| u.ends_with("/price")));
     let sent: Vec<String> = cap
         .urls()
         .into_iter()
@@ -426,4 +472,83 @@ fn lookahead_beats_act_then_reset() {
             assert!(a <= 30.0, "{name}: {a:.1} ms");
         }
     }
+}
+
+#[test]
+fn tabs_redirects_and_previews_share_one_request_limit() {
+    let log = site(vec![
+        html("https://shop.test/", SHOP),
+        html("https://shop.test/other", "Other"),
+        redirect("https://shop.test/price", "https://shop.test/final"),
+        page("https://shop.test/final", 200, &[], "42 EUR"),
+    ]);
+    let opts = LoadOptions {
+        robots: false,
+        ..Default::default()
+    };
+    let mut sb = sandbox(Replay::new(log.clone()));
+    sb.limit_requests(4);
+    let (tab, _) = sb.open_tab("https://shop.test/", opts.clone()).unwrap();
+    let view = sb.observe_tab(tab, false).unwrap();
+    let click = format!("click {}", find(&view, "button", "Price"));
+    sb.open_tab("https://shop.test/other", opts.clone())
+        .unwrap();
+    let preview = sb.lookahead_tab(tab, vec![act(&click)]).unwrap();
+    assert!(preview.observation.is_some_and(|s| s.contains("42 EUR")));
+    assert_eq!(sb.requests_used(), 4);
+    assert_eq!(sb.stop_report(), None);
+    sb.limit_requests(100);
+    let pageon::Usage::Active(t) = sb.usage() else {
+        panic!("premature stop")
+    };
+    assert_eq!(t.requests, pageon::Allowance { used: 4, limit: 4 });
+    let err = sb.act_tab(tab, act(&click)).unwrap_err();
+    assert!(
+        err.to_string().contains("request limit reached (4)"),
+        "{err}"
+    );
+    assert_eq!(sb.requests_used(), 4);
+    let stop = sb.stop_report().unwrap();
+    assert_eq!(stop.kind, pageon::StopKind::RequestLimit);
+    assert_eq!(stop.usage.requests, 4);
+    assert!(sb.probe().is_err());
+    assert_eq!(sb.stop_report(), Some(stop));
+    let mut other = sandbox(Replay::new(log));
+    other.limit_requests(1);
+    other.open_tab("https://shop.test/", opts).unwrap();
+    assert_eq!(other.requests_used(), 1);
+}
+
+#[test]
+fn preview_spends_the_last_payload_byte_before_a_write() {
+    let log = site(vec![
+        html("https://shop.test/", SHOP),
+        page("https://shop.test/price", 200, &[], "€"),
+    ]);
+    let opts = LoadOptions {
+        robots: false,
+        ..Default::default()
+    };
+    let mut sb = sandbox(Replay::new(log.clone()));
+    let limit = SHOP.len() + "€".len();
+    sb.limit_payload_bytes(limit);
+    let (tab, _) = sb.open_tab("https://shop.test/", opts.clone()).unwrap();
+    let view = sb.observe_tab(tab, false).unwrap();
+    let price = act(&format!("click {}", find(&view, "button", "Price")));
+    let preview = sb.lookahead_tab(tab, vec![price]).unwrap();
+    assert!(preview.observation.is_some_and(|s| s.contains('€')));
+    assert_eq!(sb.payload_bytes_used(), limit);
+    sb.limit_payload_bytes(usize::MAX);
+    let save = act(&format!("click {}", find(&view, "button", "Save")));
+    let err = sb.act_tab(tab, save).unwrap_err().to_string();
+    assert!(err.contains("payload limit reached"), "{err}");
+    assert!(!err.contains("outcome unknown"));
+    assert_eq!(sb.payload_bytes_used(), limit);
+    assert_eq!(sb.requests_used(), 2);
+    let mut other = sandbox(Recording::new(Replay::new(log)));
+    other.limit_payload_bytes(SHOP.len() - 1);
+    let err = other.open_tab("https://shop.test/", opts).unwrap_err();
+    assert!(err.to_string().contains("payload limit reached"), "{err}");
+    assert!(other.env().log().truncated);
+    assert!(other.probe().is_err());
 }

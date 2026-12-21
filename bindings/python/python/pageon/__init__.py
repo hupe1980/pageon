@@ -32,7 +32,6 @@ __all__ = [
     "Outcome",
     "PageonError",
     "RefError",
-    "Relocation",
     "Screenshot",
     "Tab",
     "Target",
@@ -44,14 +43,6 @@ __all__ = [
 
 
 @dataclass(frozen=True)
-class Relocation:
-    """A ref moved to a replacement element, with a confidence in [0, 1]."""
-
-    ref: str
-    confidence: float
-
-
-@dataclass(frozen=True)
 class Target:
     """The element an action targets."""
 
@@ -59,7 +50,7 @@ class Target:
     backend_node_id: int
     frame_id: str
     bid: str | None
-    relocated: Relocation | None
+    document_generation: int
 
 
 class RefError(PageonError):
@@ -104,5 +95,4 @@ class Episode:
         r = self._native.resolve_raw(ref, capture)
         if not r["ok"]:
             raise RefError(r["kind"], r["message"], r.get("since_step"), r.get("candidates"), r.get("covered_by"))
-        reloc = Relocation(ref, r["relocated"]) if r["relocated"] is not None else None
-        return Target(ref, r["backend_node_id"], r["frame_id"], r["bid"], reloc)
+        return Target(ref, r["backend_node_id"], r["frame_id"], r["bid"], r["document_generation"])

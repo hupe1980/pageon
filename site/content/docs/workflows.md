@@ -11,11 +11,17 @@ Once an agent has solved a task, it should not need a model to do it again. page
 recorded session into a workflow: readable JSON that names elements the way the agent saw them.
 
 ```sh
-pageon fetch https://shop.example/login --act "type e3 ada" --act "type e4 secret://shop" \
+pageon fetch https://shop.example/login --origin https://shop.example --secret shop@https://shop.example --approve \
+  --act "type e3 ada" --act "type e4 secret://shop" \
   --act "click e5" --act "click e9" --record ep.json
 pageon workflow compile ep.json -o report.flow.json
-pageon workflow run report.flow.json --param user=bob --secret shop@https://shop.example
+pageon workflow run report.flow.json --param user=bob --origin https://shop.example --secret shop@https://shop.example --approve
 ```
+
+Set `PAGEON_SECRET_SHOP` in the operator environment. A vault submission leaves a
+withheld request in the v2 recording. Compilation reads the steps and preserves
+`secret://shop`. Offline replay refuses that recording. Running the workflow
+requires a fresh grant and a new decision for each write.
 
 {% raw %}
 ```json
@@ -34,10 +40,10 @@ pageon workflow run report.flow.json --param user=bob --secret shop@https://shop
 ```
 {% endraw %}
 
-- **Locators are what the agent saw**: role, name and index, never CSS, XPath or refs.
+- **Locators** use the role and accessible name. A recorded position cannot resolve a tie.
 - **Typed values become parameters**; secrets stay `secret://` handles.
 - **Navigating steps say where they should land.**
-- A run takes about 1 ms per step, through the same sandbox, policy and vault as any session.
+- Runs use the session’s sandbox, policy and vault.
 
 ## Checks
 
@@ -57,7 +63,8 @@ fails stops the run at that step as `drifted`, with the evidence: `check failed:
 
 | Change | What the run does |
 | --- | --- |
-| Refs shifted, fields reordered | Nothing to notice: locators are by role and name |
+| Refs shifted or fields reordered | Continues when the role and name still identify one element. |
+| Two links named Report during recording or replay | Stops before clicking either link. Choose a unique target and save the repaired workflow. |
 | A label was renamed ("Sign in" → "Sign in now") | Follows it and reports **soft drift** |
 | A target is gone, or a step lands elsewhere | Stops at that step: **drifted** (exit 7), with what the page offers instead |
 
@@ -74,11 +81,11 @@ writes files a model names.
 Sign-ins expire mid-task. Record the sign-in once and name it with `--sign-in`:
 
 ```sh
-PAGEON_SECRET_PORTAL=… pageon fetch https://portal.example/login --secret portal@https://portal.example \
+PAGEON_SECRET_PORTAL=… pageon fetch https://portal.example/login --origin https://portal.example --secret portal@https://portal.example --approve \
   --act "type e1 ada" --act "type e2 secret://portal" --act "click e3" --record login.rec.json
 pageon workflow compile login.rec.json -o login.flow.json
 
-pageon mcp --origin https://portal.example --secret portal@https://portal.example --sign-in login.flow.json
+pageon mcp --origin https://portal.example --secret portal@https://portal.example --approve --sign-in login.flow.json
 ```
 
 The workflow's start page is the site's sign-in page. When an agent's action is redirected from

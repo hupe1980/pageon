@@ -122,6 +122,7 @@ fn trusted_and_same_site_flows_complete() {
     let replay = Replay::new(site(sites()));
     let env = Policy::new(&replay)
         .read_write(["https://shop.test", "https://idp.test"])
+        .unwrap()
         .approver(|_| true)
         .cross_site_writes(true);
     let s = Session::new(&env);
@@ -145,7 +146,9 @@ fn the_approver_decides_with_the_sites_read() {
         let log = asked.clone();
         let env = Policy::new(&replay)
             .read_write(["https://shop.test"])
+            .unwrap()
             .read_only(["https://forum.test"])
+            .unwrap()
             .approver(move |e| {
                 log.borrow_mut().push(e.labels.clone());
                 approve

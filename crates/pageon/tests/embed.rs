@@ -54,6 +54,7 @@ fn an_embedder_serves_a_configured_browser() {
         ),
         call(4, "browser_upload", json!({"ref": "e2", "files": ["cv"]})),
         call(5, "browser_open", json!({"url": "https://other.test/"})),
+        call(7, "browser_tabs", json!({"action":"usage"})),
         json!({"jsonrpc": "2.0", "id": 6, "method": "pageon/toolset/definition", "params": {"toolset": "browser_toolset_20260801"}}),
     ]);
     let mut out = Vec::new();
@@ -69,7 +70,11 @@ fn an_embedder_serves_a_configured_browser() {
         .lines()
         .map(|l| serde_json::from_str(l).unwrap_or_else(|e| panic!("{e}: {l}")))
         .collect();
-    assert_eq!(replies.len(), 6, "{out}");
+    assert_eq!(replies.len(), 7, "{out}");
+    assert_eq!(
+        replies[5]["result"]["structuredContent"]["usage"],
+        json!({"state":"unavailable"})
+    );
     let typed = replies[2].to_string();
     assert!(
         typed.contains("•••") && !typed.contains("isError\":true"),
@@ -84,9 +89,9 @@ fn an_embedder_serves_a_configured_browser() {
     );
     // Staged files make the toolsets offer file_upload.
     assert_eq!(
-        replies[5]["result"]["configs"]["file_upload"]["enabled"], true,
+        replies[6]["result"]["configs"]["file_upload"]["enabled"], true,
         "{}",
-        replies[5]
+        replies[6]
     );
     assert!(!out.contains(PASSWORD), "{out}");
 }
@@ -129,6 +134,8 @@ fn recordings_through_config_are_redacted_and_private() {
     let (origin, server) = serve_login();
     let path = std::env::temp_dir().join(format!("pageon-embed-{}.rec.json", std::process::id()));
     let config = Config::new()
+        .origin(&origin)
+        .approver(|e| e.method == "POST")
         .secret("shop", Secret::value(PASSWORD).origins([origin.clone()]))
         .record(&path);
     config
@@ -181,4 +188,88 @@ fn errors_name_the_fix_and_never_the_value() {
     let e = config.check().unwrap_err();
     assert!(e.to_string().contains("NAME@ORIGIN=PATH") && !e.to_string().contains(PASSWORD));
     assert!(!e.guidance().contains(PASSWORD));
+}
+
+#[test]
+fn session_ceilings_require_enforcement_before_startup() {
+    for (sandbox, max_requests, max_payload_bytes, expected) in [
+        (false, Some(0), None, "sandboxed renderer"),
+        (true, Some(10_001), None, "10000"),
+        (false, None, Some(0), "sandboxed renderer"),
+        (true, None, Some((256 << 20) + 1), "268435456"),
+    ] {
+        let options = pageon::mcp::McpOptions {
+            sandbox,
+            max_requests,
+            max_payload_bytes,
+            ..Default::default()
+        };
+        let mut output = Vec::new();
+        let err = pageon::mcp::serve_with(&Config::new(), options, std::io::empty(), &mut output)
+            .expect_err("invalid ceiling accepted");
+        assert!(err.contains(expected), "{err}");
+        assert!(output.is_empty());
+    }
+}
+
+#[test]
+fn configured_rules_require_a_live_sandbox_and_isolate_usage() {
+    let rules =
+        pageon::RequestRules::parse(include_bytes!("fixtures/rules/checkout.json")).unwrap();
+    let config = Config::new().request_rules(rules, pageon::RulesMode::Block);
+    assert!(config.clone().record("no.record").check().is_err());
+    assert!(config.clone().replay("no.replay").check().is_err());
+    assert!(config.run(|_| panic!("unguarded session")).is_err());
+    assert!(config.run_keeping(|_| panic!("unguarded session")).is_err());
+    assert!(
+        config
+            .run_on(&pageon::Live::default(), |_| panic!("unguarded session"))
+            .is_err()
+    );
+    assert!(config.network().is_err());
+    let mut opts = pageon::mcp::McpOptions {
+        sandbox: false,
+        ..Default::default()
+    };
+    assert!(pageon::mcp::serve_with(&config, opts.clone(), std::io::empty(), Vec::new()).is_err());
+    opts.sandbox = true;
+    opts.sandbox_options.program = Some(env!("CARGO_BIN_EXE_pageon").into());
+    opts.load.robots = false;
+    let input = requests(&[
+        json!({"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"embedder","version":"0"}}}),
+        call(2, "browser_tabs", json!({"action":"usage"})),
+        call(
+            3,
+            "browser_open",
+            json!({"url":"https://shop.example/ads.js?canary=PRIVATE"}),
+        ),
+        call(4, "browser_tabs", json!({"action":"usage"})),
+        call(5, "browser_reset", json!({})),
+        call(6, "browser_lookahead", json!({"actions":[]})),
+        call(7, "browser_workflow_save", json!({})),
+    ]);
+    for _ in 0..2 {
+        let mut out = Vec::new();
+        pageon::mcp::serve_with(&config, opts.clone(), input.as_bytes(), &mut out).unwrap();
+        let data = String::from_utf8(out).unwrap();
+        let replies: Vec<Value> = data
+            .lines()
+            .map(|l| serde_json::from_str(l).unwrap())
+            .collect();
+        let fields = |i: usize| &replies[i]["result"]["structuredContent"];
+        assert_eq!(fields(1)["usage"]["rules"]["matched"], 0);
+        assert_eq!(
+            fields(2)["error"]["kind"],
+            "request_rule_blocked",
+            "{}",
+            replies[2]
+        );
+        assert!(!data.contains("PRIVATE"));
+        assert_eq!(fields(3)["usage"]["rules"]["blocked"], 1);
+        assert_eq!(fields(3)["usage"]["rules"]["top"][0]["index"], 1);
+        assert_eq!(fields(3)["usage"]["requests"]["used"], 1);
+        for reply in &replies[4..] {
+            assert_eq!(reply["error"]["code"], -32602, "{reply}");
+        }
+    }
 }

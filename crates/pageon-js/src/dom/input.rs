@@ -1878,25 +1878,65 @@ pub fn drag_from_client(
     }
 }
 
-/// A drag from `from` to `to` (centres): press, four moves, release.
-pub fn drag(cx: &mut Cx<'_, '_, '_>, from: NodeId, to: NodeId) -> R<Dragged> {
-    let (a, p0) = target_at(cx, from, None);
+// A page handler may remove either endpoint during a gesture. Never release
+// the pointer on its replacement or leave a pressed button for the next action.
+fn drag_valid(cx: &mut Cx<'_, '_, '_>, from: NodeId, to: NodeId, end: (f64, f64)) -> bool {
+    // A drag may move its source. Its destination must still receive the drop
+    // at the selected point, even when a handler changes layout mid-gesture.
+    if cx.dom().is_connected(from)
+        && cx.dom().is_connected(to)
+        && cx
+            .realm
+            .layout()
+            .element_at(end.0 as f32, end.1 as f32)
+            .is_some_and(|hit| hit == to || cx.dom().flat_ancestors(hit).any(|a| a == to))
+    {
+        return true;
+    }
+    cx.st().pressed = None;
+    cx.st().drag = None;
+    false
+}
+
+/// One ref-directed drag. Honor visible points chosen during hit testing.
+pub fn drag(
+    cx: &mut Cx<'_, '_, '_>,
+    from: NodeId,
+    to: NodeId,
+    start: Option<(f64, f64)>,
+    end: Option<(f64, f64)>,
+) -> R<Option<Dragged>> {
+    let (a, p0) = target_at(cx, from, start);
+    let p1 = end.unwrap_or_else(|| center(cx, to));
     pointer_down(cx, a, p0)?;
-    let p1 = center(cx, to);
+    if !drag_valid(cx, from, to, p1) {
+        return Ok(None);
+    }
     for i in 1..=4 {
         let t = f64::from(i) / 4.0;
         let p = (p0.0 + (p1.0 - p0.0) * t, p0.1 + (p1.1 - p0.1) * t);
-        let hit = cx.realm.layout().element_at(p.0 as f32, p.1 as f32);
-        // The last step lands on the target (or what covers it inside it).
         let el = if i == 4 {
             target_at(cx, to, Some(p)).0
         } else {
-            hit.unwrap_or(to)
+            cx.realm
+                .layout()
+                .element_at(p.0 as f32, p.1 as f32)
+                .unwrap_or(to)
         };
         pointer_move(cx, el, p, false)?;
+        if !drag_valid(cx, from, to, p1) {
+            return Ok(None);
+        }
     }
     let (b, _) = target_at(cx, to, Some(p1));
-    pointer_up(cx, b, p1)
+    if cx.st().drag.as_ref().is_some_and(|d| !d.intercepted) {
+        drag_over(cx, b, p1)?;
+        if !drag_valid(cx, from, to, p1) {
+            return Ok(None);
+        }
+        return drag_finish(cx, b, p1, true).map(Some);
+    }
+    pointer_up(cx, b, p1).map(Some)
 }
 
 /// Drops files on `el` (a drop zone): `dragenter`, `dragover`, then `drop` if it accepts.

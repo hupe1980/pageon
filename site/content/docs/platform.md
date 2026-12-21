@@ -43,6 +43,8 @@ and `pageon fetch URL --dump errors` names what a page tried to use.
 
 ## Not supported
 
+Pageon ignores CSS `content-visibility`. Controls inside a subtree marked `content-visibility: hidden` can still appear in views and receive action refs.
+
 `BroadcastChannel`, frames of frames that scripts create, a frame's own navigations, `blob:` URLs outside worker scripts,
 shared, service and nested workers, transferring anything but `ArrayBuffer`s, IME composition, undo (`historyUndo`) and formatting commands, `designMode`,
 `ClipboardItem`, `PasswordCredential` and `FederatedCredential`, the Navigation API (routers fall

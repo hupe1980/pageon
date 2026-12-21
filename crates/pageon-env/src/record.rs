@@ -1,6 +1,7 @@
 //! Recording: a live environment that keeps a log of everything it served.
 
 use std::cell::RefCell;
+use std::io::{self, Write};
 use std::path::Path;
 
 use base64::Engine as _;
@@ -12,6 +13,9 @@ use crate::{Env, NetError, Request, Response, user_agent};
 /// One recorded exchange.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Exchange {
+    /// V2 request context and selected header fingerprint. Absent in fixture banks.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub identity: Option<String>,
     /// Method.
     pub method: String,
     /// URL.
@@ -59,6 +63,7 @@ impl Exchange {
         };
         let (request_body, request_body_base64) = text_or_base64(&req.body);
         Self {
+            identity: None,
             method: req.method.clone(),
             url: req.url.clone(),
             status: r.status,
@@ -106,10 +111,19 @@ fn is_agent(p: &crate::Profile) -> bool {
     *p == crate::Profile::Agent
 }
 
-/// A recording file (version 1).
+/// Final stream lengths at the time the writer completed a snapshot.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Completion {
+    /// Number of completed steps.
+    pub steps: usize,
+    /// Length of every recorded stream.
+    pub streams: Cursor,
+}
+
+/// A recording or synthetic fixture bank.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Log {
-    /// Format version (1).
+    /// Format version (2 for recordings, 1 for older fixtures).
     pub version: u32,
     /// The user agent the recording was made with.
     pub user_agent: String,
@@ -129,22 +143,51 @@ pub struct Log {
     /// they were delivered at, and sent frames, in order.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub realtime: Vec<crate::Rt>,
-    /// The recording stopped at its body limit: what came after is not in it.
+    /// A size limit or interruption prevented a complete recording.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub truncated: bool,
+    /// Written last. An interrupted writer cannot produce a complete snapshot.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub complete: Option<Completion>,
 }
 
 impl Log {
+    pub(crate) fn counts(&self) -> Completion {
+        Completion {
+            steps: self.steps.len(),
+            streams: Cursor {
+                exchanges: self.exchanges.len(),
+                clock: self.clock.len(),
+                random: self.random.len(),
+                realtime: self.realtime.len(),
+            },
+        }
+    }
+
+    fn finish(&mut self) {
+        if self.version == 2 && !self.truncated {
+            self.complete = Some(self.counts());
+        }
+    }
+
     /// The log as it was when step `k` ended (streams and steps cut there).
     pub fn cut(&self, k: usize) -> Option<Log> {
-        let at = self.steps.get(k)?.at;
-        let mut l = self.clone();
-        l.exchanges.truncate(at.exchanges);
-        l.clock.truncate(at.clock);
-        l.random.truncate(at.random);
-        l.realtime.truncate(at.realtime);
-        l.steps.truncate(k + 1);
-        Some(l)
+        self.validate().ok()?;
+        self.steps.get(k)?;
+        let mut log = self.clone();
+        log.keep_steps(k + 1);
+        Some(log)
+    }
+
+    /// The recorder already owns these buffers. Keep the requested prefix in place.
+    fn keep_steps(&mut self, count: usize) {
+        self.steps.truncate(count);
+        let at = self.steps.last().map(|s| s.at).unwrap_or_default();
+        self.exchanges.truncate(at.exchanges);
+        self.clock.truncate(at.clock);
+        self.random.truncate(at.random);
+        self.realtime.truncate(at.realtime);
+        self.finish();
     }
 }
 
@@ -152,6 +195,7 @@ impl Default for Log {
     fn default() -> Self {
         Self {
             version: 1,
+            complete: None,
             user_agent: user_agent(),
             profile: crate::Profile::Agent,
             exchanges: Vec::new(),
@@ -188,10 +232,8 @@ pub struct Recording<E: Env> {
 struct Resume {
     /// Serve from the log (no egress), or ask `inner` (a live check).
     serve: bool,
-    /// The steps to check, in order.
-    expected: Vec<Step>,
     checked: usize,
-    used: Vec<bool>,
+    next: usize,
     clock: usize,
     random: usize,
     realtime: crate::realtime::RtServe,
@@ -216,6 +258,7 @@ impl<E: Env> Recording<E> {
         Self {
             inner,
             log: RefCell::new(Log {
+                version: 2,
                 user_agent: profile.user_agent(),
                 profile,
                 ..Log::default()
@@ -237,7 +280,7 @@ impl<E: Env> Recording<E> {
         self
     }
 
-    /// Whether the recording stopped at its body limit.
+    /// Whether a body limit or interruption stopped the recording.
     pub fn truncated(&self) -> bool {
         self.full.get()
     }
@@ -258,21 +301,22 @@ impl<E: Env> Recording<E> {
     }
 
     fn start(&self, k: usize, serve: bool) -> Result<(), String> {
-        let n = self.log.borrow().steps.len();
-        let cut = self.log.borrow().cut(k).ok_or_else(|| match n {
+        let mut log = self.log.borrow_mut();
+        log.validate()?;
+        let n = log.steps.len();
+        log.steps.get(k).ok_or_else(|| match n {
             0 => "the recording has no steps".to_string(),
             n => format!("step {k} does not exist (steps 0 to {})", n - 1),
         })?;
         *self.resume.borrow_mut() = Some(Resume {
             serve,
-            expected: cut.steps.clone(),
             checked: 0,
-            used: vec![false; cut.exchanges.len()],
+            next: 0,
             clock: 0,
             random: 0,
             realtime: crate::realtime::RtServe::default(),
         });
-        *self.log.borrow_mut() = cut;
+        log.keep_steps(k + 1);
         *self.divergence.borrow_mut() = None;
         Ok(())
     }
@@ -283,15 +327,7 @@ impl<E: Env> Recording<E> {
         let Some(r) = self.resume.borrow_mut().take() else {
             return;
         };
-        let mut log = self.log.borrow_mut();
-        *log = match r.checked {
-            0 => Log {
-                user_agent: log.user_agent.clone(),
-                profile: log.profile,
-                ..Log::default()
-            },
-            n => log.cut(n - 1).unwrap_or_default(),
-        };
+        self.log.borrow_mut().keep_steps(r.checked);
     }
 
     fn diverge(&self, d: Divergence) {
@@ -301,21 +337,17 @@ impl<E: Env> Recording<E> {
         }
     }
 
-    /// The step being re-run and its recorded action, while resuming.
-    fn current(&self) -> (usize, String) {
-        self.resume
-            .borrow()
-            .as_ref()
-            .map_or((0, String::new()), |r| {
-                let i = r.checked.min(r.expected.len().saturating_sub(1));
-                (
-                    r.checked,
-                    r.expected
-                        .get(i)
-                        .map(|s| s.action.clone())
-                        .unwrap_or_default(),
-                )
-            })
+    fn request_miss(&self, r: &Resume, field: &str) -> NetError {
+        let detail = format!("exchange {}: {field}", r.next);
+        self.diverge(Divergence {
+            step: r.checked,
+            action: "request".into(),
+            kind: Kind::Request,
+            detail: detail.clone(),
+            expected: None,
+            actual: None,
+        });
+        NetError::ReplayMiss(detail)
     }
 
     /// Values (secrets) to replace with `[redacted]` wherever they occur in the log: request
@@ -335,7 +367,11 @@ impl<E: Env> Recording<E> {
     /// The log so far (redacted: secret values, credential URL parameters, and the value of
     /// every `HttpOnly` cookie a server set).
     pub fn log(&self) -> Log {
-        let mut log = self.log.borrow().clone();
+        Self::snapshot(self.log.borrow().clone(), &self.redact.borrow())
+    }
+
+    fn snapshot(mut log: Log, values: &[String]) -> Log {
+        log.finish();
         for ex in &mut log.exchanges {
             for (k, v) in &mut ex.headers {
                 // HttpOnly values: scripts never read them, so replays are unchanged.
@@ -348,7 +384,6 @@ impl<E: Env> Recording<E> {
                 }
             }
         }
-        let values = self.redact.borrow();
         let secrets = |s: &mut String| {
             for v in values.iter() {
                 if s.contains(v.as_str()) {
@@ -362,15 +397,26 @@ impl<E: Env> Recording<E> {
                 *s = r;
             }
         };
+        // Clean strings before JSON escaping. A quoted secret may not occur
+        // verbatim in the serialized text, and editing JSON can break its syntax.
+        fn clean_input(v: &mut serde_json::Value, clean: &impl Fn(&mut String)) {
+            use serde_json::Value;
+            match v {
+                Value::String(s) => clean(s),
+                Value::Array(values) => values.iter_mut().for_each(|v| clean_input(v, clean)),
+                Value::Object(map) => map.values_mut().for_each(|v| clean_input(v, clean)),
+                _ => {}
+            }
+        }
         for step in &mut log.steps {
             clean(&mut step.action);
-            let original = step.input.to_string();
-            let mut input = original.clone();
-            clean(&mut input);
-            if input != original
-                && let Ok(v) = serde_json::from_str(&input)
-            {
-                step.input = v;
+            clean_input(&mut step.input, &clean);
+            secrets(&mut step.view);
+            for check in &mut step.checks {
+                secrets(check);
+            }
+            if let Some(target) = &mut step.target {
+                secrets(&mut target.name);
             }
         }
         for e in &mut log.realtime {
@@ -416,63 +462,111 @@ impl<E: Env> Recording<E> {
         log
     }
 
-    /// Writes the recording as pretty JSON.
-    pub fn save(&self, path: impl AsRef<Path>) -> std::io::Result<()> {
-        let text = serde_json::to_string_pretty(&self.log()).map_err(std::io::Error::other)?;
-        crate::write_private(path, (text + "\n").as_bytes())
+    /// Atomically replaces a regular file with a private JSON snapshot (64 MiB maximum).
+    pub fn save(&self, path: impl AsRef<Path>) -> io::Result<()> {
+        self.save_with_limit(path, crate::import::DEFAULT_LIMIT)
     }
+
+    /// Tighten the encoded size ceiling, including escaping and the final newline.
+    /// On failure the previous recording remains in place.
+    pub fn save_with_limit(&self, path: impl AsRef<Path>, bytes: usize) -> io::Result<()> {
+        persist(self.log(), path.as_ref(), bytes)
+    }
+
+    /// Finish an owned recording without cloning its response bodies and views.
+    pub fn finish_to(self, path: impl AsRef<Path>) -> io::Result<()> {
+        let log = Self::snapshot(self.log.into_inner(), &self.redact.into_inner());
+        persist(log, path.as_ref(), crate::import::DEFAULT_LIMIT)
+    }
+}
+
+struct Limited<W> {
+    out: W,
+    left: usize,
+}
+
+impl<W: Write> Write for Limited<W> {
+    fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
+        if buf.len() > self.left {
+            return Err(io::Error::other("encoded recording exceeds byte limit"));
+        }
+        let written = self.out.write(buf)?;
+        self.left -= written;
+        Ok(written)
+    }
+    fn flush(&mut self) -> io::Result<()> {
+        self.out.flush()
+    }
+}
+
+fn persist(log: Log, path: &Path, bytes: usize) -> io::Result<()> {
+    if log.truncated {
+        return Err(io::Error::other(
+            "incomplete recording (interruption or size limit)",
+        ));
+    }
+    match path.symlink_metadata() {
+        Ok(info) if !info.is_file() => {
+            return Err(io::Error::other("expected a regular recording file"));
+        }
+        Err(e) if e.kind() != io::ErrorKind::NotFound => return Err(e),
+        _ => {}
+    }
+    let dir = path
+        .parent()
+        .filter(|d| !d.as_os_str().is_empty())
+        .unwrap_or(Path::new("."));
+    let mut tmp = tempfile::NamedTempFile::new_in(dir)?;
+    {
+        let mut writer = Limited {
+            out: io::BufWriter::new(&mut tmp),
+            left: bytes.min(crate::import::DEFAULT_LIMIT),
+        };
+        serde_json::to_writer(&mut writer, &log)?;
+        writer.write_all(b"\n")?;
+        writer.flush()?;
+    }
+    tmp.persist(path).map_err(|e| e.error)?;
+    Ok(())
 }
 
 impl<E: Env> Env for Recording<E> {
     fn fetch(&self, req: &Request) -> Result<Response, NetError> {
-        if self.off() {
+        if self.off() && !self.replaying() {
             return self.inner.fetch(req);
         }
         let serving = self.resume.borrow().as_ref().map(|r| r.serve);
         match serving {
             Some(true) => {
-                let found = {
-                    let mut guard = self.resume.borrow_mut();
-                    let r = guard.as_mut().ok_or(NetError::ReplayMiss(String::new()))?;
-                    let log = self.log.borrow();
-                    let i = log.exchanges.iter().enumerate().position(|(i, e)| {
-                        !r.used[i]
-                            && e.method == req.method
-                            && crate::redact::same_url(&e.url, &req.url)
-                    });
-                    i.map(|i| {
-                        r.used[i] = true;
-                        log.exchanges[i].response()
-                    })
-                };
-                return found.unwrap_or_else(|| {
-                    let (step, action) = self.current();
-                    self.diverge(Divergence {
-                        step,
-                        action,
-                        kind: Kind::Request,
-                        detail: format!(
-                            "the page requested {} {}, which the recording does not have",
-                            req.method, req.url
-                        ),
-                        expected: None,
-                        actual: None,
-                    });
-                    Err(NetError::ReplayMiss(format!(
-                        "response for {} {} (not in the recording)",
-                        req.method, req.url
-                    )))
-                });
+                let mut guard = self.resume.borrow_mut();
+                let r = guard.as_mut().ok_or(NetError::ReplayMiss(String::new()))?;
+                if self.divergence.borrow().is_some() {
+                    return Err(NetError::ReplayMiss("previous divergence".into()));
+                }
+                let log = self.log.borrow();
+                if r.next >= log.steps[r.checked].at.exchanges {
+                    return Err(self.request_miss(r, "extra request"));
+                }
+                let exchange = log
+                    .exchanges
+                    .get(r.next)
+                    .ok_or_else(|| self.request_miss(r, "missing exchange"))?;
+                exchange
+                    .check_request(req)
+                    .map_err(|field| self.request_miss(r, field))?;
+                r.next += 1;
+                return exchange.response();
             }
             Some(false) => return self.inner.fetch(req),
             None => {}
         }
         let r = self.inner.fetch(req);
-        let ex = match &r {
+        let mut ex = match &r {
             Ok(resp) => Exchange::from_response(req, resp),
             Err(e) => {
                 let (request_body, request_body_base64) = text_or_base64(&req.body);
                 Exchange {
+                    identity: None,
                     method: req.method.clone(),
                     url: req.url.clone(),
                     status: 0,
@@ -485,6 +579,16 @@ impl<E: Env> Env for Recording<E> {
                 }
             }
         };
+        if req.labels.iter().any(|label| label.starts_with("secret:")) {
+            // The vault may have matched an encoded value. Do not copy the URL,
+            // binary bytes or any derived selector into a saved recording.
+            ex.identity = Some("withheld".into());
+            ex.url = "[redacted]".into();
+            ex.request_body = Some("[redacted]".into());
+            ex.request_body_base64 = None;
+        } else {
+            ex.identity = crate::replay::identity(req, &ex.headers);
+        }
         let bytes = ex.body.as_ref().map_or(0, String::len)
             + ex.body_base64.as_ref().map_or(0, String::len);
         let total = self.body_bytes.get().saturating_add(bytes);
@@ -500,7 +604,7 @@ impl<E: Env> Env for Recording<E> {
 
     fn stream(&self, call: &crate::StreamCall) -> Result<crate::StreamReply, NetError> {
         use crate::{Rt, StreamCall, StreamReply};
-        if self.off() {
+        if self.off() && !self.replaying() {
             return self.inner.stream(call);
         }
         let serving = self.resume.borrow().as_ref().map(|r| r.serve);
@@ -578,7 +682,7 @@ impl<E: Env> Env for Recording<E> {
     }
 
     fn now_ms(&self) -> Result<u64, NetError> {
-        if self.off() {
+        if self.off() && !self.replaying() {
             return self.inner.now_ms();
         }
         if let Some(r) = self.resume.borrow_mut().as_mut() {
@@ -589,6 +693,7 @@ impl<E: Env> Env for Recording<E> {
                 r.clock += 1;
                 return Ok(t);
             }
+            return Err(self.request_miss(r, "clock exhausted"));
         }
         let t = self.inner.now_ms()?;
         self.log.borrow_mut().clock.push(t);
@@ -596,7 +701,7 @@ impl<E: Env> Env for Recording<E> {
     }
 
     fn random_u64(&self) -> Result<u64, NetError> {
-        if self.off() {
+        if self.off() && !self.replaying() {
             return self.inner.random_u64();
         }
         if let Some(r) = self.resume.borrow_mut().as_mut() {
@@ -607,6 +712,7 @@ impl<E: Env> Env for Recording<E> {
                 r.random += 1;
                 return Ok(v);
             }
+            return Err(self.request_miss(r, "random exhausted"));
         }
         let v = self.inner.random_u64()?;
         self.log.borrow_mut().random.push(v);
@@ -615,6 +721,14 @@ impl<E: Env> Env for Recording<E> {
 
     fn recorder(&self) -> Option<&dyn Recorder> {
         Some(self)
+    }
+
+    fn preview(&self) -> Option<crate::Replay> {
+        if !self.replaying() {
+            self.inner.preview()
+        } else {
+            None
+        }
     }
 
     fn profile(&self) -> crate::Profile {
@@ -638,6 +752,13 @@ impl<E: Env> Env for Recording<E> {
 }
 
 impl<E: Env> Recorder for Recording<E> {
+    fn interrupt(&self) {
+        self.full.set(true);
+        let mut log = self.log.borrow_mut();
+        log.truncated = true;
+        log.complete = None;
+    }
+
     fn pause(&self, paused: bool) {
         self.paused.set(paused);
     }
@@ -647,21 +768,23 @@ impl<E: Env> Recorder for Recording<E> {
     }
 
     fn step(&self, mut step: Step) {
-        if self.off() {
+        if self.off() && !self.replaying() {
             return;
         }
         let mut resume = self.resume.borrow_mut();
         if let Some(r) = resume.as_mut() {
+            if self.divergence.borrow().is_some() {
+                return;
+            }
             let i = r.checked;
-            if let Some(want) = r.expected.get(i) {
+            let log = self.log.borrow();
+            if r.serve && r.next != log.steps[i].at.exchanges {
+                let _ = self.request_miss(r, "missing request");
+                return;
+            }
+            if let Some(want) = log.steps.get(i) {
                 let d = if want.action != step.action {
-                    Some((
-                        Kind::Action,
-                        format!(
-                            "the recording did `{}` here, the re-run did `{}`",
-                            want.action, step.action
-                        ),
-                    ))
+                    Some((Kind::Action, "the action differs".into()))
                 } else if want.hash != step.hash {
                     // Which parts differ, when the recording has them.
                     let parts: Vec<&str> = want
@@ -683,20 +806,23 @@ impl<E: Env> Recorder for Recording<E> {
                     let page = kind == Kind::Page;
                     let d = Divergence {
                         step: i,
-                        action: want.action.clone(),
+                        action: if page {
+                            want.action.clone()
+                        } else {
+                            "action".into()
+                        },
                         kind,
                         detail,
                         expected: page.then(|| want.view.clone()),
                         actual: page.then(|| step.view.clone()),
                     };
-                    drop(resume);
                     self.diverge(d);
-                    resume = self.resume.borrow_mut();
+                    return;
                 }
             }
             if let Some(r) = resume.as_mut() {
                 r.checked += 1;
-                if r.checked >= r.expected.len() {
+                if r.checked >= log.steps.len() {
                     *resume = None; // all re-run: record on
                 }
             }
@@ -741,6 +867,7 @@ impl<E: Env> Recorder for Recording<E> {
 
     fn rewind(&self, k: usize) -> Result<(), String> {
         self.cancel();
+        self.log.borrow_mut().finish();
         self.start(k, true)
     }
 
@@ -761,6 +888,49 @@ impl<E: Env> Recorder for Recording<E> {
 mod steps_tests {
     use super::*;
     use crate::Replay;
+
+    #[test]
+    fn interrupted_save_preserves_the_previous_file() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("session.json");
+        std::fs::write(&path, "previous").unwrap();
+        let rec = Recording::new(Replay::new(site()));
+        rec.interrupt();
+        assert!(rec.save(&path).is_err());
+        assert_eq!(std::fs::read(&path).unwrap(), b"previous");
+    }
+
+    #[test]
+    fn encoded_limit_includes_redaction_escaping_and_newline() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("session.json");
+        let rec = Recording::new(Replay::new(site()));
+        let mut edited = step("click e1", "hash");
+        edited.input = serde_json::json!({"values": ["a\"b", "\n"]});
+        edited.view = "a\"b".into();
+        rec.step(edited);
+        rec.redact(["a\"b".into()]);
+        let log = rec.log();
+        assert_eq!(log.steps[0].input["values"][0], "[redacted]");
+        assert_eq!(log.steps[0].view, "[redacted]");
+        let size = serde_json::to_vec(&log).unwrap().len() + 1;
+        std::fs::write(&path, "previous").unwrap();
+        let err = rec.save_with_limit(&path, size - 1).unwrap_err();
+        assert!(err.to_string().contains("encoded recording exceeds"));
+        assert_eq!(std::fs::read(&path).unwrap(), b"previous");
+        assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 1);
+        rec.save_with_limit(&path, size).unwrap();
+        assert_eq!(std::fs::read(&path).unwrap().len(), size);
+        assert_eq!(Log::load(&path).unwrap(), log);
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            assert_eq!(path.metadata().unwrap().permissions().mode() & 0o777, 0o600);
+            let link = dir.path().join("link");
+            std::os::unix::fs::symlink(&path, &link).unwrap();
+            assert!(rec.save(link).is_err());
+        }
+    }
 
     fn site() -> Log {
         let page = |url: &str, body: &str| Exchange {
@@ -800,6 +970,191 @@ mod steps_tests {
         rec.random_u64().unwrap();
         rec.step(step("click e1", "h1"));
         rec.log()
+    }
+
+    #[test]
+    fn header_variants_are_not_interchangeable() {
+        let mut fixture = site();
+        fixture.exchanges[0]
+            .headers
+            .push(("vary".into(), "Accept-Language".into()));
+        let mut req = Request::get("https://a.test/");
+        req.headers.push(("Accept-Language".into(), "en".into()));
+        let rec = Recording::new(Replay::new(fixture));
+        rec.fetch(&req).unwrap();
+        rec.step(step("open", "h"));
+        let log = rec.log();
+        for name in ["accept-language", "accept", "content-type"] {
+            let r = Recording::resume(log.clone(), 0, Nothing, true).unwrap();
+            let mut changed = req.clone();
+            changed.headers.push((name.into(), "private-marker".into()));
+            assert!(r.fetch(&changed).is_err(), "{name}");
+            assert!(!r.divergence().unwrap().detail.contains("private-marker"));
+        }
+    }
+
+    #[test]
+    fn removing_an_entire_step_does_not_finalize_a_prefix() {
+        let mut log = recorded();
+        log.steps.pop();
+        log.exchanges.pop();
+        log.random.clear();
+        assert!(Recording::resume(log, 0, Nothing, true).is_err());
+    }
+
+    #[test]
+    fn source_identity_is_exact_and_private() {
+        let mut req = Request::get("https://a.test/");
+        req.source.origin = "https://private-marker.test".into();
+        req.source.destination = "fetch".into();
+        req.source.frame = 2;
+        req.source.generation = 3;
+        let rec = Recording::new(Replay::new(site()));
+        rec.fetch(&req).unwrap();
+        rec.step(step("open", "h"));
+        let log = rec.log();
+        assert!(
+            !serde_json::to_string(&log)
+                .unwrap()
+                .contains("private-marker")
+        );
+        for field in 0..4 {
+            let mut changed = req.clone();
+            match field {
+                0 => changed.source.origin.clear(),
+                1 => changed.source.frame += 1,
+                2 => changed.source.generation += 1,
+                _ => changed.source.destination = "xhr".into(),
+            }
+            let r = Recording::resume(log.clone(), 0, Nothing, true).unwrap();
+            assert!(r.fetch(&changed).is_err());
+            assert_eq!(
+                r.divergence().unwrap().detail,
+                "exchange 0: request context or headers"
+            );
+        }
+    }
+
+    #[test]
+    fn labelled_binary_requests_never_persist_secret_material() {
+        let rec = Recording::new(Replay::new(site()));
+        let mut req = Request::get("https://a.test/");
+        req.labels.push("secret:private-marker".into());
+        req.body = b"\xffprivate-marker".to_vec();
+        rec.fetch(&req).unwrap();
+        rec.step(step("open", "h"));
+        let log = rec.log();
+        assert!(log.exchanges[0].request_body_base64.is_none());
+        assert_eq!(log.exchanges[0].identity.as_deref(), Some("withheld"));
+        assert!(
+            !serde_json::to_string(&log)
+                .unwrap()
+                .contains("private-marker")
+        );
+        assert!(Recording::resume(log, 0, Nothing, true).is_err());
+    }
+
+    #[test]
+    fn insufficient_identity_fails_before_playback() {
+        for vary in [
+            "*",
+            "Accept, *",
+            "Cookie",
+            "X-Private",
+            "Accept,,Origin",
+            "Bad Name",
+        ] {
+            let mut log = recorded();
+            log.exchanges[0].headers.push(("Vary".into(), vary.into()));
+            assert!(Recording::resume(log, 1, Nothing, true).is_err(), "{vary}");
+        }
+        let mut log = recorded();
+        log.exchanges[0].identity = Some("private-marker".into());
+        assert!(
+            matches!(Recording::resume(log, 1, Nothing, true),Err(e) if !e.contains("private-marker"))
+        );
+    }
+
+    #[test]
+    fn ordered_posts_stop_on_first_difference() {
+        for count in [10, 1000] {
+            let mut post = Request::get("https://a.test/?x=1&x=2");
+            post.method = "POST".into();
+            let mut log = recorded();
+            log.steps.truncate(1);
+            log.steps[0].at.exchanges = count;
+            log.exchanges = (0..count)
+                .map(|i| Exchange {
+                    identity: crate::replay::identity(&post, &[]),
+                    method: post.method.clone(),
+                    url: post.url.clone(),
+                    status: 200,
+                    request_body: Some(format!("payload-{i}")),
+                    body: Some(i.to_string()),
+                    ..Exchange::default()
+                })
+                .collect();
+            log.finish();
+            let r = Recording::resume(log.clone(), 0, Nothing, true).unwrap();
+            for i in 0..count {
+                post.body = format!("payload-{i}").into_bytes();
+                assert_eq!(r.fetch(&post).unwrap().body, i.to_string().as_bytes());
+            }
+            r.step(step("open https://a.test/", "h0"));
+            assert!(r.divergence().is_none());
+            r.rewind(0).unwrap();
+            assert!(r.fetch(&post).is_err());
+            let d = r.divergence().unwrap();
+            assert_eq!(d.detail, "exchange 0: request body");
+            assert!(!d.to_string().contains("a.test"));
+            assert!(r.fetch(&post).is_err());
+            r.step(step("open https://a.test/", "h0"));
+            assert!(r.replaying());
+        }
+    }
+
+    #[test]
+    fn offline_replay_never_borrows_live_entropy_or_time() {
+        let r = Recording::resume(recorded(), 0, Nothing, true).unwrap();
+        assert_eq!(r.now_ms().unwrap(), 0);
+        assert!(r.now_ms().is_err());
+        assert!(r.random_u64().is_err());
+        assert!(r.divergence().unwrap().detail.ends_with("clock exhausted"));
+    }
+
+    #[test]
+    fn binary_bodies_and_ordered_queries_are_exact() {
+        let mut req = Request::get("https://shop.test/?a=1&a=2");
+        req.method = "POST".into();
+        req.body = vec![255, 0];
+        let mut ex = Exchange {
+            method: req.method.clone(),
+            url: req.url.clone(),
+            request_body_base64: Some("/wA=".into()),
+            ..Exchange::default()
+        };
+        assert!(ex.check_request(&req).is_ok());
+        req.url = "https://shop.test/?a=2&a=1".into();
+        assert_eq!(ex.check_request(&req), Err("URL"));
+        req.url.clone_from(&ex.url);
+        req.body.push(1);
+        assert_eq!(ex.check_request(&req), Err("request body"));
+        ex.method = "PUT".into();
+        assert_eq!(ex.check_request(&req), Err("method"));
+    }
+
+    #[test]
+    fn requests_cannot_cross_step_boundaries() {
+        let r = Recording::resume(recorded(), 1, Nothing, true).unwrap();
+        r.step(step("open https://a.test/", "h0"));
+        assert_eq!(
+            r.divergence().unwrap().detail,
+            "exchange 0: missing request"
+        );
+        let r = Recording::resume(recorded(), 1, Nothing, true).unwrap();
+        r.fetch(&Request::get("https://a.test/")).unwrap();
+        assert!(r.fetch(&Request::get("https://a.test/2")).is_err());
+        assert_eq!(r.divergence().unwrap().detail, "exchange 1: extra request");
     }
 
     #[test]
@@ -846,6 +1201,21 @@ mod steps_tests {
     }
 
     #[test]
+    fn resuming_and_rewinding_keep_the_original_buffers() {
+        let log = recorded();
+        let body = log.exchanges[0].body.as_ref().unwrap().as_ptr();
+        let view = log.steps[0].view.as_ptr();
+        let r = Recording::resume(log, 1, Nothing, true).unwrap();
+        r.fetch(&Request::get("https://a.test/")).unwrap();
+        r.step(step("open https://a.test/", "h0"));
+        r.rewind(0).unwrap();
+        let kept = r.log.borrow();
+        assert_eq!(kept.exchanges[0].body.as_ref().unwrap().as_ptr(), body);
+        assert_eq!(kept.steps[0].view.as_ptr(), view);
+        assert_eq!(kept.complete, Some(kept.counts()));
+    }
+
+    #[test]
     fn resume_serves_checks_then_records() {
         let r = Recording::resume(recorded(), 1, Nothing, true).unwrap();
         assert!(r.replaying());
@@ -883,20 +1253,24 @@ mod steps_tests {
     fn divergences_name_step_and_kind() {
         // A different page.
         let r = Recording::resume(recorded(), 1, Nothing, true).unwrap();
+        r.fetch(&Request::get("https://a.test/")).unwrap();
         r.step(step("open https://a.test/", "XX"));
         let d = r.divergence().unwrap();
         assert_eq!((d.step, d.kind), (0, Kind::Page));
         assert_eq!(d.diff(), ["- view h0", "+ view XX"]);
         // A request the recording lacks.
         let r = Recording::resume(recorded(), 1, Nothing, true).unwrap();
+        r.fetch(&Request::get("https://a.test/")).unwrap();
         r.step(step("open https://a.test/", "h0"));
         assert!(r.fetch(&Request::get("https://a.test/new")).is_err());
         let d = r.divergence().unwrap();
         assert_eq!((d.step, d.kind), (1, Kind::Request));
-        assert!(d.detail.contains("GET https://a.test/new"), "{d}");
+        assert!(d.detail == "exchange 1: URL", "{d}");
         // A different action.
         let r = Recording::resume(recorded(), 1, Nothing, true).unwrap();
+        r.fetch(&Request::get("https://a.test/")).unwrap();
         r.step(step("open https://a.test/", "h0"));
+        r.fetch(&Request::get("https://a.test/2")).unwrap();
         r.step(step("click e9", "h1"));
         assert_eq!(r.divergence().unwrap().kind, Kind::Action);
     }
@@ -914,6 +1288,7 @@ mod steps_tests {
         assert!(r.rewind(5).unwrap_err().contains("steps 0 to 0"));
         // A failed resume, cancelled: back to recording.
         let r = Recording::resume(recorded(), 1, Replay::new(site()), true).unwrap();
+        r.fetch(&Request::get("https://a.test/")).unwrap();
         r.step(step("open https://a.test/", "h0"));
         r.cancel();
         assert!(!r.replaying());

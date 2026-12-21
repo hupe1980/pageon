@@ -4,7 +4,6 @@
 //! one definition feeds every layer.
 #![allow(clippy::disallowed_methods, clippy::disallowed_types)]
 
-use std::net::SocketAddr;
 use std::sync::Arc;
 
 use futures_util::StreamExt;
@@ -18,20 +17,6 @@ pub(crate) struct Chrome {
     local: std::cell::OnceCell<Result<wreq::Client, NetError>>,
     verify: bool,
     platform: crate::Platform,
-}
-
-struct PublicOnly;
-
-impl wreq::dns::Resolve for PublicOnly {
-    fn resolve(&self, name: wreq::dns::Name) -> wreq::dns::Resolving {
-        let host = name.as_str().to_string();
-        Box::pin(async move {
-            let addrs: Vec<SocketAddr> = crate::live::resolve_public(&host).await.map_err(|e| {
-                Box::new(NetError::Blocked(e)) as Box<dyn std::error::Error + Send + Sync>
-            })?;
-            Ok(Box::new(addrs.into_iter()) as wreq::dns::Addrs)
-        })
-    }
 }
 
 fn client(
@@ -61,9 +46,7 @@ fn client(
             .no_proxy()
             .resolve_to_addrs("localhost", crate::live::LOCAL);
     }
-    if public_only {
-        b = b.dns_resolver(Arc::new(PublicOnly));
-    }
+    b = b.dns_resolver(Arc::new(crate::dns::Resolver { public_only }));
     if let Some(p) = proxy {
         let p = wreq::Proxy::all(p).map_err(|e| NetError::Network(format!("proxy {p}: {e}")))?;
         b = b.proxy(p);
@@ -147,6 +130,7 @@ impl Chrome {
         let mut stream = resp.bytes_stream();
         while let Some(chunk) = stream.next().await {
             let chunk = chunk.map_err(|e| classify(&e, limits))?;
+            crate::deadline::admit_chunk(chunk.len())?;
             if (body.len() + chunk.len()) as u64 > limits.max_bytes {
                 return Err(NetError::TooLarge(limits.max_bytes));
             }

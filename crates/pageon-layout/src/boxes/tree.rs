@@ -73,7 +73,8 @@ pub(crate) enum Marker {
 #[derive(Clone)]
 pub(crate) enum ListItemLayoutPosition {
     Inside,
-    Outside(Box<parley::Layout<TextBrush>>),
+    /// Outside markers do not participate in inline layout. Shape once on first paint.
+    Outside(std::cell::OnceCell<Box<parley::Layout<TextBrush>>>),
 }
 
 /// A list item's marker and its layout.

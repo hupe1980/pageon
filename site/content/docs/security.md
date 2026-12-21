@@ -30,39 +30,120 @@ page process  DOM · V8 · layout   [sandboxed]
 
 By default, [procage](https://github.com/hupe1980/procage) runs the page in a separate process. The broker handles network requests and file access for the page. The sandbox blocks direct network connections, file writes and launching other programs.
 
-- **Linux** uses Landlock and seccomp. The process can read its binary and selected runtime libraries from standard glibc locations.
+- **Linux** uses Landlock and seccomp. The process can read its binary and selected runtime libraries from standard glibc locations. Check the sandbox receipt for the Landlock ABI and tier. T1 gives each run its own PID namespace. T2 runs without one.
 - **macOS** uses Seatbelt. The process can read its binary, the root directory listing, system libraries and system settings needed at startup. It can execute its own binary again.
 
 Lookahead runs in a fork of the page process. If the process exits, the session is broken. Start a new session and check the last action’s effects before retrying a write.
 
-Files work like secrets: the operator stages each by name for the origins it may be uploaded
-to (`--file NAME@ORIGIN=PATH`), the agent uploads by name, and the broker reads the file only
-for an `upload` that names it, once, into a page of a bound origin. No agent, page or protocol
-client names a host path (CDP and BiDi clients may pass a staged path). A download uploads only
-back to its own site.
+Use `--no-sandbox` only to debug trusted pages. They run in your process with your permissions.
 
-The broker does not take the page process's word for what matters. Whether a request may reach
-the private network comes from the options the broker itself sent; a secret is handed out only
-while the agent's own `type … secret://name` runs, once; a recorded step is the broker's
-description of the command it sent. `HttpOnly` cookies — the session cookies, which scripts
-never see — live only in the broker: it adds them to requests and takes them out of
-responses, so even a compromised page process cannot read them. Saved state and the
-Puppeteer, Playwright and BiDi cookie views include them as usual.
+### What does the broker enforce?
 
-`--no-sandbox` runs pages in-process for debugging; they then run with your rights.
+- **Files.** Stage an upload with `--file NAME@ORIGIN=PATH`. The agent supplies the name. The broker reads the file once for the requested upload to the bound origin. CDP and BiDi clients may also supply a staged path. Downloads can only go back to their own site.
+- **Secrets.** The broker releases a secret once during the agent’s `type … secret://name` command.
+- **Cookies.** The broker strips `HttpOnly` cookies from page responses and adds them to outgoing requests. Saved state and the Puppeteer, Playwright and BiDi cookie views can still contain these values.
+- **Network and recordings.** The broker uses its own private network settings and records the commands it sent.
+
+## Sandbox limits
+
+A sandbox command has 60 seconds by default. Progress messages never restart the clock.
+DNS, connection setup, HTTP, guards and approvals all use that time. A custom
+synchronous callback can hold the broker until it returns. Use a [guard channel](@/docs/rust.md#slow-guards)
+for a slow policy service and an [approval channel](@/docs/rust.md#host-approvals)
+for a human decision. Both discard late replies. The host owns worker shutdown.
+
+A Rust supervisor can [cancel a session](@/docs/rust.md#cancel-a-session) even
+while an inline callback blocks. The renderer and its forks stop independently.
+Broker cleanup and recording invalidation finish when the callback returns.
+Cancellation cannot undo a write that reached the destination.
+
+A timed-out system DNS lookup can finish in the background. Its result is discarded.
+Each process allows 32 outstanding lookups. If you see `DNS lookup capacity reached`,
+check the host resolver and reduce concurrent navigation. Local grants and numeric
+addresses need no lookup.
+
+A sandbox admits 10,000 request attempts across all tabs and previews. Each fetch,
+redirect hop, stream open and frame send counts, including denied attempts and fixture
+lookups. A navigation or reset keeps the count. The next attempt ends the session
+before dispatch.
+
+Lower the ceiling with `pageon open URL --max-requests 100`, `pageon mcp --max-requests 100`
+or `Browser(max_requests=100)`. The range is 0 through 10,000. Zero blocks even the
+first fetch. A robots.txt lookup counts too. Explicit limits require a sandbox.
+
+Read `pageon usage --json` between actions. The `usage` object covers all tabs
+and previews. Reading it makes no page request and reserves no capacity.
+
+```json
+{"state":"active","requests":{"used":2,"limit":100},"payload_bytes":{"used":312,"limit":8388608},"websocket_tcp_bytes":0}
+```
+
+- **active** gives admitted totals and effective ceilings. At the limit, local work
+  can continue. Another request beyond the ceiling stops the session.
+- **stopped** freezes the totals and includes `usage.sandbox_stop` from the failed
+  command while its broker remains open. Check the original receipt before retrying.
+- **unavailable** omits counters for in-process sessions or pending teardown.
+  If the broker has closed, keep the original error. A new session starts fresh.
+
+`websocket_tcp_bytes` counts live WebSocket traffic separately. It includes framing
+and TLS and excludes HTTP and server-sent events. Never add it to `payload_bytes`.
+
+The call that stops the sandbox reports `sandbox_stopped`. For example, with zero
+requests allowed, the first web navigation returns this `sandbox_stop` object.
+
+```json
+{"kind":"request_limit","usage":{"requests":0,"payload_bytes":0},"dispatch":"none"}
+```
+
+Usage covers the session. Dispatch covers the interrupted command only.
+If dispatch is `unknown`, inspect the destination before retrying. Check the
+[write receipt](@/docs/actions.md#write-receipts) for other writes in the same tool call.
+A stopped sandbox requires a new session.
+
+The sandbox also admits **256 MiB of payload** across both directions. Lower
+this with `--max-payload-bytes` on `open` or `mcp`, or `Browser(max_payload_bytes=...)`.
+The range is 0 through 268435456 bytes. Zero allows empty bodies. The first chunk
+that exceeds the remaining budget stops the session with `payload_limit`.
+Usage excludes the rejected chunk.
+
+The broker counts request bodies, decoded HTTP response bodies, local file contents
+and stream messages. Local pages must be regular files. The broker checks limits
+between reads, so a stalled filesystem operation can delay cancellation. A preview
+uses the same allowance even when its reply comes from a fixture. Live HTTP clients
+charge decoded chunks before appending them. WebSocket data and server-sent events
+spend the same allowance before they enter the queue, even if the page never polls.
+Each stream queues up to eight events. When the queue fills, pageon pauses
+decoded reads until the page polls. WebSocket sends can continue. Polling costs
+nothing extra. Closing a stream gives no refund.
+
+If a stream exceeds the allowance, pageon interrupts live transfers immediately.
+The broker reports the failure at the next command or reply boundary. The peer
+may see a WebSocket disconnect without a close frame. Check the destination
+before repeating a send. Headers, framing and transport buffers fall outside
+the payload allowance. Use a separate network limit to cap wire traffic.
+
+The payload allowance does not cap process memory. On Linux, Rust hosts can [require a renderer memory limit](@/docs/rust.md#renderer-memory-on-linux) across tabs and preview forks. It requires a delegated cgroup v2 parent. macOS, in-process MCP and hosts without delegation reject that option. The broker needs its own resource controls.
+
+After a timeout or a limit error, open a new session. The interrupted
+recording cannot be replayed. **If a write may have left the browser, check the
+destination before retrying.** A server can complete the action without sending a reply.
+
+Rust hosts can [lower the limits](@/docs/rust.md#the-sandbox).
 
 ## Origin sets
 
 ```sh
-pageon mcp --origin https://shop.example --read-origin https://cdn.shop.example
+pageon mcp --origin https://shop.example --read-origin https://cdn.shop.example --approve
 ```
 
-With origin sets, every request is classified where it leaves:
+Live sessions start with public reads. To allow writes, grant the destination with `--origin` and configure `--approve` or a trusted [guard](#guard). A read can still disclose data in the URL or change server state. Restrict destinations whenever possible.
+
+Use `--deny-network` for file-only tasks. Local file permissions and private-network checks remain separate. With a grant list, pageon checks each destination at the broker, including redirect hops.
 
 | Class | Request | Default |
 | --- | --- | --- |
 | `read` | `GET`, `HEAD`, `OPTIONS` to a task origin | Sent |
-| `write` | Any other method to a read-write origin | Sent, or asked if an approver is configured |
+| `write` | Any other method to a read-write origin | Requires approval or an allowing guard |
 | `outside` | Anything to an origin outside the sets, or a write to a read-only origin | Refused |
 
 Realtime connections follow the same classes. Opening a `WebSocket` or an `EventSource` is a
@@ -72,14 +153,54 @@ frame that carries a secret leaves only for the secret's origins. A refused fram
 connection (code 1008, with the reason). Connections live in the broker, never in the content
 process.
 
-`https://*.example.com` admits subdomains, and an origin needs its scheme: `--origin
-shop.example` is an error that names the fix (`https://shop.example`). The refusal is reported in the action's outcome and
-the request log, and the page sees an ordinary network error.
+Use an HTTP(S) scheme, host and optional port. A single trailing slash is allowed. `https://*.example.com` includes the apex and subdomains. HTTPS grants cover WSS on the same host and port, HTTP grants cover WS. Credentials, paths, query strings, fragments and overlapping read-only and write grants are rejected before startup. The limit is 256 rules in total and 2,048 UTF-8 bytes per rule.
+
+An `invalid_origin` error names the list and zero-based index. Check `pageon tabs list --json`, MCP `browser_tabs` with `{"action":"list"}` or Python `browser.permissions` for the mode, grant counts and approval settings. Origin strings stay out of this summary.
+
+## Request rules
+
+To test a page without an optional script or tracker, save a local JSON file named
+`rules.json`. Start in report mode to check what the pack would affect.
+
+```json
+{"version":1,"rules":[{"host":"shop.example","path":"/ads.js"},{"host":"tracker.example"}]}
+```
+
+```sh
+pageon -s audit open https://shop.example --request-rules rules.json
+pageon -s audit usage --json
+pageon -s audit close
+pageon -s filtered open https://shop.example --request-rules rules.json --rules-mode block
+```
+
+**Report** counts matching attempts and leaves the decision unchanged. **Block**
+refuses them before the guard or approval prompt, including later reads from a known
+origin. Both modes respect [origin grants](#origin-sets) and spend request allowance.
+A rule cannot grant access. A blocked redirect can leave an earlier hop already sent.
+
+| Field | How to match |
+| --- | --- |
+| `host` | Exact lowercase ASCII DNS name, all ports. List subdomains separately. No wildcard, IP address or trailing dot in the pack. |
+| `path` | Optional exact serialized path, including the leading slash. Case and percent escapes matter. Omit the query and fragment. Omitting the path covers the whole host. |
+
+The broker checks HTTP and HTTPS requests, redirect hops, beacons and new
+WebSocket and event-stream connections. Cached responses and messages on an
+existing connection have no new destination to match. Rules do not hide page elements.
+Blocking a required robots check also stops the navigation.
+
+Inspect `usage.rules` for `mode`, `matched`, `blocked` and up to eight entries in
+`top`. Each gives a zero-based rule `index` and `count`. Exact paths take precedence
+over host rules. A blocked navigation returns `request_rule_blocked`. A blocked
+script may leave the page open with missing controls. Compare with a fresh report
+session before changing the pack. Check write receipts before repeating an action.
+
+Packs require a live sandboxed session. Use one regular UTF-8 JSON file up to
+1 MiB, 4,096 unique rules and 1,024 bytes per path. Changes require a fresh session.
+Recording, replay, reset, lookahead and workflow export are unavailable with a pack.
 
 ## Approvals
 
-`pageon fetch --approve` asks on the terminal before every write; `pageon mcp --approve` and
-`pageon open --approve` ask in the [viewer](@/docs/viewer.md). From Rust, `Policy::approver`
+With a write origin configured, `--approve` asks on the terminal for `fetch` and in the [viewer](@/docs/viewer.md) for `mcp` and `open`. From Rust, `Policy::approver`
 takes a closure. An approver sees structured metadata about the request (method, URL, origin,
 class, labels, the action that caused it), never page text, so a page cannot talk it into
 anything.
@@ -104,9 +225,10 @@ already contacted:
 
 It answers one verdict per line, echoing the effect's `id`: `{"id": 7, "verdict": "allow"}`,
 `{"id": 7, "verdict": "deny", "reason": "…"}` or `{"id": 7, "verdict": "ask"}` (defer to the
-approver). It **fails closed**: a crash, malformed output, a verdict without the asked `id` (an
-extra or late answer can never approve another request) or no answer within 10 seconds denies,
-from then on. `id` comes first in each line, so a shell guard can read it with
+approver). Echo the exact integer. Each request gets a fresh random ID, including redirects.
+A guard failure, mismatched ID, reply over 8,192 bytes including the newline or a timeout
+(default 10 seconds) denies this and subsequent requests. The timeout covers writing to the guard
+and reading its reply. A shell guard can read the leading ID with
 `sed 's/^{"id":\([0-9]*\).*/\1/'`.
 
 What the guard sees is clipped: URLs at 2,048 characters, with vault secrets shown as their
@@ -128,7 +250,7 @@ The broker records every site whose content entered a page in the session: docum
 `read-from:<site>` label for each other site read, for the guard and the approver. With
 
 ```sh
-pageon mcp --cross-site-writes refuse --approve
+pageon mcp --origin https://shop.example --read-origin https://forum.example --cross-site-writes refuse --approve
 ```
 
 a write to a site after reading another is refused unless the approver approves it, and the
@@ -149,7 +271,7 @@ metadata addresses. For a trusted local app, restrict the session to its origin.
 pageon open localhost:3000 --local
 ```
 
-`--local` fixes the scheme, host and port at startup. A redirect to a second port, an external script or a switch from `localhost` to `127.0.0.1` is refused. A URL alone grants no permission. For MCP, configure `--private-network loopback --origin http://localhost:3000` on the server.
+`--local` fixes the scheme, host and port at startup. A redirect to a second port, an external script or a switch from `localhost` to `127.0.0.1` is refused. Add `--approve` for interactive form submissions. A URL alone grants no permission. For MCP, configure `--private-network loopback --origin http://localhost:3000` on the server.
 
 `--private-network loopback` permits direct connections to `localhost`, `127.0.0.0/8` and `[::1]`.
 Without an origin restriction, other loopback ports and public sites remain reachable.
@@ -208,17 +330,15 @@ built-ins cannot change what a client computes.
 - **Marks.** Hidden text, invisible input traps and third-party frames are labelled; pageon
   refuses to type into a hidden field.
 - **Masked pixels.** `--mask` paints over third-party frames and text a person cannot read.
-- **No secrets.** [Secrets](@/docs/secrets.md) never appear in views, screenshots, outcomes,
-  protocol messages or recordings. Recordings keep each `HttpOnly` cookie a server set with its
-  value replaced (`sid=pageon-redacted; Path=/`), so a shared recording carries no session.
+- **Redaction.** Use [secret handles](@/docs/secrets.md) to keep credentials out of action text. Recordings keep each `HttpOnly` cookie a server set with its
+  value replaced (`sid=pageon-redacted; Path=/`). Other headers, page content and request bodies can still be sensitive.
 
 ## Known limits
 
 pageon is early, and its [threat model](https://docs.rs/pageon/latest/pageon/threat_model/)
 lists every known threat class with its status, including the open ones. The most important:
 
-- **Defaults are permissive.** Without `--origin`, an approver or a guard, every request is
-  sent. Configure origin sets for every task that matters.
+- **Reads can leave the machine.** Use explicit origin lists to limit public reads. Low-level Rust callers assembling their own `Env` choose their own enforcement. Use `Config` for the CLI defaults.
 - **Local endpoints.** The `pageon cdp` and `pageon mcp --http` URLs carry a per-run secret:
   any local process that can read the printed URL can connect. Keep it private.
 - **Files at rest.** Recordings and saved state hold cookies and page content. pageon writes

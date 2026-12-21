@@ -1,6 +1,6 @@
 +++
 title = "Quick start"
-description = "Install pageon, verify an offline checkout form and connect your agent over MCP."
+description = "Install the pageon CLI, select Express shipping on a sample checkout and verify the result offline. Then connect your agent over MCP."
 weight = 1
 [extra]
 seo_title = "Quick start: install pageon and connect your agent"
@@ -65,10 +65,10 @@ For Claude Code, register the [MCP server](@/docs/mcp.md) from a shell where `pa
 claude mcp add pageon -- pageon mcp
 ```
 
-| Your agent speaks | Start here |
+| Interface | Start here |
 | --- | --- |
-| A shell (Claude Code, Codex, Copilot, scripts) | [Sessions](@/docs/cli.md#sessions): `pageon open URL`, `pageon click e7`; `pageon skill --install` teaches the agent |
-| MCP (Claude Code, Claude Desktop, Cursor, …) | [MCP configuration](@/docs/mcp.md) |
+| Shell | [Open a session and act on a control](@/docs/cli.md#sessions) |
+| MCP | [Configure Claude Code, Claude Desktop or Cursor](@/docs/mcp.md) |
 | Python | [Python](@/docs/python.md): `pageon.Browser` |
 | Puppeteer or Playwright | [Puppeteer & Playwright](@/docs/cdp.md): `pageon cdp` |
 | WebDriver BiDi | [WebDriver BiDi](@/docs/bidi.md): `ws://127.0.0.1:9222/session/<secret>` |

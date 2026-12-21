@@ -48,3 +48,88 @@ fn many_navigation_regions_are_bounded() {
     println!("1000 navigation regions, 5000 links: {:?}", samples[2]);
     assert!(samples[2] < std::time::Duration::from_millis(50));
 }
+
+/// Fresh documents in a warm process. Capture reuses the layout timed immediately
+/// before it. This excludes script execution, network and process startup.
+#[test]
+#[ignore = "timing; run in release on a quiet host"]
+fn observation_stages() {
+    if let Some(path) = std::env::var_os("PAGEON_PROFILE_HTML") {
+        let html = std::fs::read_to_string(path).unwrap_or_else(|e| {
+            panic!("cannot read PAGEON_PROFILE_HTML as UTF-8 ({:?})", e.kind())
+        });
+        return profile_document("local.html", &html);
+    }
+    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../bench/fixtures/pages");
+    for name in ["checkout.html", "long-list.html", "modal-cover.html"] {
+        let html = std::fs::read_to_string(dir.join(name)).unwrap();
+        profile_document(name, &html);
+    }
+}
+
+fn profile_document(name: &str, html: &str) {
+    use std::hint::black_box;
+    use std::time::Instant;
+
+    let viewport = Viewport::default();
+    let budget = Budget::o200k(4000);
+    let reference = pageon::parse(html, "https://a.test/").ax(viewport, budget);
+    let mut samples = [[0u128; 11]; 4];
+    for i in 0..11 {
+        let start = Instant::now();
+        let doc = pageon::parse(black_box(html), "https://a.test/");
+        let parsed = Instant::now();
+        let layout = black_box(doc.layout(viewport));
+        let laid_out = Instant::now();
+        let capture = doc.capture(viewport);
+        let captured = Instant::now();
+        let view = pageon_agent::ax(black_box(&capture), budget);
+        let rendered = Instant::now();
+        assert!(std::rc::Rc::ptr_eq(&layout, &doc.layout(viewport)));
+        assert!(view == reference, "inconsistent observation for {name}");
+        let marks = [start, parsed, laid_out, captured, rendered];
+        for (stage, times) in samples.iter_mut().zip(marks.windows(2)) {
+            stage[i] = (times[1] - times[0]).as_micros();
+        }
+    }
+    let [parse, layout, capture, render] = samples.map(|mut times| {
+        times.sort_unstable();
+        times[5]
+    });
+    println!(
+        "{name} median us: parse={parse} style_layout={layout} capture={capture} ax_view={render}"
+    );
+}
+
+#[test]
+fn local_profile_keeps_input_out_of_diagnostics() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("private-filename.html");
+    for (input, expected) in [
+        (None, "NotFound"),
+        (Some(&b"\xff"[..]), "InvalidData"),
+        (
+            Some(&b"<title>private-content</title><p>Hello</p>"[..]),
+            "local.html median us",
+        ),
+    ] {
+        if let Some(bytes) = input {
+            std::fs::write(&path, bytes).unwrap();
+        }
+        let output = std::process::Command::new(std::env::current_exe().unwrap())
+            .args(["--ignored", "--exact", "observation_stages", "--nocapture"])
+            .env("PAGEON_PROFILE_HTML", &path)
+            .output()
+            .unwrap();
+        let log = String::from_utf8_lossy(&output.stdout);
+        let err = String::from_utf8_lossy(&output.stderr);
+        for stream in [&log, &err] {
+            assert!(!stream.contains("private-filename"));
+            assert!(!stream.contains("private-content"));
+        }
+        let success = expected.starts_with("local.html");
+        assert_eq!(output.status.success(), success);
+        assert!(log.contains(expected) || err.contains(expected));
+        assert_eq!(log.matches("median us").count(), usize::from(success));
+    }
+}

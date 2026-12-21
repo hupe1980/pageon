@@ -61,6 +61,7 @@ const BLOCKS: &[&str] = &[
 ];
 
 struct Md<'a> {
+    nav: u32,
     dom: &'a Dom,
     layout: Option<&'a Layout>,
     tree: &'a Tree,
@@ -98,6 +99,7 @@ pub(crate) fn render(
             .collect()
     };
     let mut md = Md {
+        nav: doc.nav,
         dom,
         layout: usable.then_some(&layout),
         tree: &tree,
@@ -557,7 +559,7 @@ impl Md<'_> {
         }
         let backend = crate::capture::backend(0, id);
         let reference = match self.episode {
-            Some(episode) => episode.ref_of("F0", backend),
+            Some(episode) => episode.ref_of("F0", self.nav, backend),
             None => self.refs.get(&backend).cloned(),
         };
         // NUL delimits generated links during fitting. Page text cannot supply it.

@@ -11,9 +11,10 @@
 use std::collections::HashMap;
 use std::io::{Read, Write};
 use std::net::{SocketAddr, TcpStream};
-use std::sync::Arc;
-use std::sync::mpsc::{Receiver, Sender, TryRecvError, channel};
+use std::sync::mpsc::{Receiver, SyncSender, TryRecvError, sync_channel};
+use std::sync::{Arc, OnceLock};
 use std::time::{Duration, Instant};
+use tokio::sync::mpsc::{self, Sender};
 
 use crate::{NetError, Request, b64};
 
@@ -115,6 +116,14 @@ pub const MAX_MESSAGE: usize = 4 << 20;
 /// Longest handshake.
 pub const HANDSHAKE: Duration = Duration::from_secs(30);
 
+pub(crate) fn handshake_timeout() -> Result<Duration, NetError> {
+    let timeout = HANDSHAKE.min(crate::command_remaining().unwrap_or(HANDSHAKE));
+    if timeout.is_zero() {
+        return Err(NetError::Timeout(timeout));
+    }
+    Ok(timeout)
+}
+
 /// The label of a WebSocket's requests.
 pub const WEBSOCKET: &str = "websocket";
 /// The label of an event stream's request.
@@ -132,9 +141,23 @@ pub(crate) type Head = (u16, Vec<(String, String)>);
 /// Opens an event stream, sending its body chunks to the channel.
 pub(crate) type OpenStream = dyn Fn(&Request, Sender<StreamEvent>) -> Result<Head, NetError>;
 
+struct Relay {
+    commands: SyncSender<Out>,
+    worker: std::thread::Thread,
+}
+
+impl Relay {
+    fn try_send(&self, command: Out) -> Result<(), std::sync::mpsc::TrySendError<Out>> {
+        let result = self.commands.try_send(command);
+        self.worker.unpark();
+        result
+    }
+}
+
 struct Conn {
-    events: Receiver<StreamEvent>,
-    out: Option<Sender<Out>>,
+    budget: Option<crate::PayloadBudget>,
+    events: mpsc::Receiver<StreamEvent>,
+    out: Option<Relay>,
     open: bool,
 }
 
@@ -151,7 +174,13 @@ impl Streams {
         &mut self,
         call: &StreamCall,
         sse: &OpenStream,
+        runtime: &tokio::runtime::Runtime,
     ) -> Result<StreamReply, NetError> {
+        if !matches!(call, StreamCall::Close { .. })
+            && let Some(reason) = crate::PayloadBudget::current_stop_reason()
+        {
+            return Err(NetError::Blocked(reason.into()));
+        }
         match call {
             StreamCall::Open { req, kind } => {
                 if self.conns.values().filter(|c| c.open).count() >= MAX_STREAMS {
@@ -159,10 +188,10 @@ impl Streams {
                         "{MAX_STREAMS} realtime connections are open, the most a session holds"
                     )));
                 }
-                let (tx, rx) = channel();
+                let (tx, rx) = mpsc::channel(8);
                 let (status, headers, out) = match kind {
                     StreamKind::WebSocket { protocols } => {
-                        let ((status, headers), out) = websocket(req, protocols, tx)?;
+                        let ((status, headers), out) = websocket(req, protocols, tx, runtime)?;
                         (status, headers, Some(out))
                     }
                     StreamKind::EventSource => {
@@ -176,6 +205,7 @@ impl Streams {
                     id,
                     Conn {
                         events: rx,
+                        budget: crate::PayloadBudget::current(),
                         out,
                         open: true,
                     },
@@ -188,17 +218,16 @@ impl Streams {
             }
             StreamCall::Send { id, req, text } => {
                 if let Some(out) = self.conns.get(id).and_then(|c| c.out.as_ref()) {
-                    let _ = out.send(Out::Frame(req.body.clone(), *text));
+                    out.try_send(Out::Frame(req.body.clone(), *text))
+                        .map_err(|_| {
+                            NetError::Network("WebSocket send queue full or closed".into())
+                        })?;
                 }
                 Ok(StreamReply::Done)
             }
             StreamCall::Close { id, code, reason } => {
-                if let Some(c) = self.conns.get_mut(id) {
-                    if let Some(out) = c.out.take() {
-                        let _ = out.send(Out::Close(*code, reason.clone()));
-                    }
-                    // An event stream's thread ends when its receiver is gone.
-                    c.open = false;
+                if let Some(out) = self.conns.remove(id).and_then(|c| c.out) {
+                    let _ = out.try_send(Out::Close(*code, reason.clone()));
                 }
                 Ok(StreamReply::Done)
             }
@@ -208,7 +237,9 @@ impl Streams {
 
     #[allow(clippy::disallowed_methods)] // waiting for the network is real time
     fn poll(&mut self, wait_ms: u64) -> Vec<(u64, StreamEvent)> {
-        let until = Instant::now() + Duration::from_millis(wait_ms);
+        let start = Instant::now();
+        let wait =
+            Duration::from_millis(wait_ms).min(crate::command_remaining().unwrap_or(Duration::MAX));
         loop {
             let mut out = Vec::new();
             let mut ids: Vec<u64> = self.conns.keys().copied().collect();
@@ -217,9 +248,18 @@ impl Streams {
                 let Some(c) = self.conns.get_mut(&id) else {
                     continue;
                 };
-                loop {
+                // A busy peer cannot monopolize a poll or build an unbounded IPC reply.
+                let before = out.len();
+                for _ in 0..8 {
                     match c.events.try_recv() {
                         Ok(e) => {
+                            if let Some(budget) = &c.budget {
+                                match &e {
+                                    StreamEvent::Text(t) => budget.delivered(t.len()),
+                                    StreamEvent::Binary(b) => budget.delivered(b.len()),
+                                    StreamEvent::Closed { .. } => {}
+                                }
+                            }
                             let end = matches!(e, StreamEvent::Closed { .. });
                             out.push((id, e));
                             if end {
@@ -227,8 +267,8 @@ impl Streams {
                                 break;
                             }
                         }
-                        Err(TryRecvError::Empty) => break,
-                        Err(TryRecvError::Disconnected) => {
+                        Err(mpsc::error::TryRecvError::Empty) => break,
+                        Err(mpsc::error::TryRecvError::Disconnected) => {
                             if c.open {
                                 out.push((
                                     id,
@@ -244,12 +284,17 @@ impl Streams {
                         }
                     }
                 }
+                if out.len() != before
+                    && let Some(relay) = &c.out
+                {
+                    relay.worker.unpark();
+                }
             }
-            self.conns.retain(|_, c| c.open || c.out.is_some());
-            if !out.is_empty() || Instant::now() >= until || !self.conns.values().any(|c| c.open) {
+            self.conns.retain(|_, c| c.open);
+            if !out.is_empty() || start.elapsed() >= wait || !self.conns.values().any(|c| c.open) {
                 return out;
             }
-            std::thread::sleep(Duration::from_millis(5));
+            std::thread::sleep(Duration::from_millis(5).min(wait.saturating_sub(start.elapsed())));
         }
     }
 }
@@ -257,55 +302,93 @@ impl Streams {
 impl Drop for Streams {
     fn drop(&mut self) {
         for c in self.conns.values_mut() {
+            c.events.close();
             if let Some(out) = c.out.take() {
-                let _ = out.send(Out::Close(1001, String::new()));
+                let _ = out.try_send(Out::Close(1001, String::new()));
             }
         }
     }
 }
 
-/// The address to connect to: resolved here, refused when private unless allowed, so the
-/// socket goes to the address that was checked (no second lookup to rebind).
-fn vetted(host: &str, port: u16, allow_private: bool) -> Result<SocketAddr, NetError> {
-    use std::net::ToSocketAddrs as _;
-    let host = host.trim_start_matches('[').trim_end_matches(']');
-    let addrs: Vec<SocketAddr> = (host, port)
-        .to_socket_addrs()
-        .map_err(|e| NetError::Network(format!("{host}: {e}")))?
-        .collect();
-    let first = addrs
-        .first()
-        .copied()
-        .ok_or_else(|| NetError::Network(format!("{host} has no address")))?;
-    if allow_private {
-        return Ok(first);
+/// Shared only for shutdown. The relay owns all reads and writes.
+pub(crate) struct WebSocketEndpoint {
+    tcp: TcpStream,
+    worker: OnceLock<std::thread::Thread>,
+}
+
+impl WebSocketEndpoint {
+    pub(crate) fn stop(&self) {
+        let _ = self.tcp.shutdown(std::net::Shutdown::Both);
+        if let Some(worker) = self.worker.get() {
+            worker.unpark();
+        }
     }
-    addrs
-        .iter()
-        .copied()
-        .find(|a| crate::is_public(a.ip()))
-        .ok_or_else(|| {
-            NetError::Blocked(format!(
-                "{host} resolves to the private network address {}",
-                first.ip()
-            ))
-        })
 }
 
-/// A blocking byte stream: plain TCP, or TLS over it.
+// A socket timeout applies to one system call. Recompute it below TLS so
+// neither fragmented TLS records nor a trickling HTTP upgrade renew the wait.
+struct Socket {
+    endpoint: Arc<WebSocketEndpoint>,
+    budget: Option<crate::PayloadBudget>,
+    handshake: Option<Instant>,
+}
+
+impl Socket {
+    #[allow(clippy::disallowed_methods)] // Monotonic handshake budget.
+    fn remaining(end: Instant) -> std::io::Result<Duration> {
+        end.checked_duration_since(Instant::now())
+            .filter(|left| !left.is_zero())
+            .ok_or_else(|| std::io::ErrorKind::TimedOut.into())
+    }
+}
+
+impl Read for Socket {
+    fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
+        if let Some(end) = self.handshake {
+            self.endpoint
+                .tcp
+                .set_read_timeout(Some(Self::remaining(end)?))?;
+        }
+        let n = (&self.endpoint.tcp).read(buf)?;
+        if let Some(budget) = &self.budget {
+            budget.count_websocket_io(n);
+        }
+        Ok(n)
+    }
+}
+
+impl Write for Socket {
+    fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
+        if let Some(end) = self.handshake {
+            self.endpoint
+                .tcp
+                .set_write_timeout(Some(Self::remaining(end)?))?;
+        }
+        let n = (&self.endpoint.tcp).write(buf)?;
+        if let Some(budget) = &self.budget {
+            budget.count_websocket_io(n);
+        }
+        Ok(n)
+    }
+
+    fn flush(&mut self) -> std::io::Result<()> {
+        (&self.endpoint.tcp).flush()
+    }
+}
+
 trait Io: Read + Write + Send {
-    fn tcp(&self) -> &TcpStream;
+    fn socket(&mut self) -> &mut Socket;
 }
 
-impl Io for TcpStream {
-    fn tcp(&self) -> &TcpStream {
+impl Io for Socket {
+    fn socket(&mut self) -> &mut Socket {
         self
     }
 }
 
-impl Io for rustls::StreamOwned<rustls::ClientConnection, TcpStream> {
-    fn tcp(&self) -> &TcpStream {
-        &self.sock
+impl Io for rustls::StreamOwned<rustls::ClientConnection, Socket> {
+    fn socket(&mut self) -> &mut Socket {
+        &mut self.sock
     }
 }
 
@@ -325,8 +408,11 @@ fn websocket(
     req: &Request,
     protocols: &[String],
     events: Sender<StreamEvent>,
-) -> Result<(Head, Sender<Out>), NetError> {
+    runtime: &tokio::runtime::Runtime,
+) -> Result<(Head, Relay), NetError> {
     use tungstenite::client::IntoClientRequest as _;
+    let timeout = handshake_timeout()?;
+    let end = Instant::now() + timeout;
     let url = url::Url::parse(&req.url).map_err(|e| NetError::Network(e.to_string()))?;
     let tls = match url.scheme() {
         "wss" => true,
@@ -348,25 +434,73 @@ fn websocket(
     let port = url
         .port_or_known_default()
         .unwrap_or(if tls { 443 } else { 80 });
-    let addr = if req.loopback_only {
-        if host == "localhost" {
-            SocketAddr::from(([127, 0, 0, 1], port))
-        } else {
-            let addr = vetted(&host, port, true)?;
-            if !addr.ip().is_loopback() {
+    let name = host.trim_start_matches('[').trim_end_matches(']');
+    let budget = crate::PayloadBudget::current();
+    let connect = async {
+        let addr = if req.loopback_only {
+            // Local grants never use the system resolver.
+            let ip = if name == "localhost" {
+                std::net::IpAddr::V4(std::net::Ipv4Addr::LOCALHOST)
+            } else {
+                name.parse()
+                    .map_err(|_| NetError::Blocked("expected loopback".into()))?
+            };
+            if !ip.is_loopback() {
                 return Err(NetError::Blocked("expected loopback".into()));
             }
-            addr
+            SocketAddr::new(ip, port)
+        } else {
+            let resolver = crate::dns::Resolver {
+                public_only: !req.allow_private,
+            };
+            resolver.addresses(name, port).await?[0]
+        };
+        Socket::remaining(end).map_err(|_| NetError::Timeout(timeout))?;
+        if let Some(reason) = crate::PayloadBudget::current_stop_reason() {
+            return Err(NetError::Blocked(reason.into()));
         }
-    } else {
-        vetted(&host, port, req.allow_private)?
+        let tcp = tokio::net::TcpStream::connect(addr)
+            .await
+            .and_then(|stream| stream.into_std())
+            .map_err(|e| NetError::Network(format!("{host}: {e}")))?;
+        tcp.set_nonblocking(false)
+            .map_err(|e| NetError::Network(e.to_string()))?;
+        Ok(tcp)
     };
-    let tcp = TcpStream::connect_timeout(&addr, HANDSHAKE)
-        .map_err(|e| NetError::Network(format!("{host}: {e}")))?;
-    tcp.set_read_timeout(Some(HANDSHAKE))
-        .and_then(|()| tcp.set_write_timeout(Some(HANDSHAKE)))
-        .map_err(|e| NetError::Network(e.to_string()))?;
+    let tcp = runtime.block_on(async {
+        use futures_util::future::{Either, select};
+        let connect = tokio::time::timeout_at(end.into(), connect);
+        if let Some(budget) = &budget {
+            match select(
+                std::pin::pin!(budget.wait_for_stop()),
+                std::pin::pin!(connect),
+            )
+            .await
+            {
+                Either::Left(_) => return Err(NetError::Blocked("session stopped".into())),
+                Either::Right((result, _)) => result,
+            }
+        } else {
+            connect.await
+        }
+        .map_err(|_| NetError::Timeout(timeout))?
+    })?;
     let _ = tcp.set_nodelay(true);
+    let endpoint = Arc::new(WebSocketEndpoint {
+        tcp,
+        worker: OnceLock::new(),
+    });
+    if budget
+        .as_ref()
+        .is_some_and(|b| !b.register_websocket(&endpoint))
+    {
+        return Err(NetError::Blocked("session stopped".into()));
+    }
+    let tcp = Socket {
+        endpoint,
+        budget,
+        handshake: Some(end),
+    };
     let io: Box<dyn Io> = if tls {
         let name = rustls::pki_types::ServerName::try_from(host.clone())
             .map_err(|e| NetError::Tls(e.to_string()))?;
@@ -400,15 +534,19 @@ fn websocket(
     let config = tungstenite::protocol::WebSocketConfig::default()
         .max_message_size(Some(MAX_MESSAGE))
         .max_frame_size(Some(MAX_MESSAGE));
-    let (ws, resp) = tungstenite::client::client_with_config(handshake, io, Some(config)).map_err(
-        |e| match e {
+    let (mut ws, resp) = tungstenite::client::client_with_config(handshake, io, Some(config))
+        .map_err(|e| match e {
             tungstenite::HandshakeError::Failure(tungstenite::Error::Http(r)) => NetError::Network(
                 format!("the server refused the WebSocket (HTTP {})", r.status()),
             ),
+            tungstenite::HandshakeError::Failure(tungstenite::Error::Io(e))
+                if e.kind() == std::io::ErrorKind::TimedOut =>
+            {
+                NetError::Timeout(timeout)
+            }
             tungstenite::HandshakeError::Failure(e) => NetError::Network(e.to_string()),
-            tungstenite::HandshakeError::Interrupted(_) => NetError::Timeout(HANDSHAKE),
-        },
-    )?;
+            tungstenite::HandshakeError::Interrupted(_) => NetError::Timeout(timeout),
+        })?;
     let headers: Vec<(String, String)> = resp
         .headers()
         .iter()
@@ -419,14 +557,27 @@ fn websocket(
             )
         })
         .collect();
-    // Short reads let the thread interleave sending and receiving.
-    let _ = ws
-        .get_ref()
-        .tcp()
-        .set_read_timeout(Some(Duration::from_millis(20)));
-    let (out_tx, out_rx) = channel::<Out>();
-    std::thread::spawn(move || relay(ws, out_rx, events));
-    Ok(((resp.status().as_u16(), headers), out_tx))
+    Socket::remaining(end).map_err(|_| NetError::Timeout(timeout))?;
+    if let Some(reason) = crate::PayloadBudget::current_stop_reason() {
+        return Err(NetError::Blocked(reason.into()));
+    }
+    // Short reads let the relay interleave sending and receiving.
+    let socket = ws.get_mut().socket();
+    socket.handshake = None;
+    socket
+        .endpoint
+        .tcp
+        .set_read_timeout(Some(Duration::from_millis(20)))
+        .and_then(|()| socket.endpoint.tcp.set_write_timeout(Some(HANDSHAKE)))
+        .map_err(|e| NetError::Network(e.to_string()))?;
+    let (out_tx, out_rx) = sync_channel::<Out>(32);
+    let budget = socket.budget.clone();
+    let worker = std::thread::spawn(move || relay(ws, out_rx, events, budget));
+    let relay = Relay {
+        commands: out_tx,
+        worker: worker.thread().clone(),
+    };
+    Ok(((resp.status().as_u16(), headers), relay))
 }
 
 /// Moves frames between the socket and the channels until either side ends.
@@ -434,10 +585,19 @@ fn relay(
     mut ws: tungstenite::WebSocket<Box<dyn Io>>,
     out: Receiver<Out>,
     events: Sender<StreamEvent>,
+    budget: Option<crate::PayloadBudget>,
 ) {
     use tungstenite::{Error, Message};
+    ws.get_mut()
+        .socket()
+        .endpoint
+        .worker
+        .get_or_init(std::thread::current);
     let mut closing = false;
     loop {
+        if budget.as_ref().is_some_and(crate::PayloadBudget::stopped) {
+            return;
+        }
         loop {
             match out.try_recv() {
                 Ok(Out::Frame(bytes, text)) => {
@@ -467,15 +627,35 @@ fn relay(
                 }
             }
         }
+        if events.is_closed() {
+            return;
+        }
+        // The relay is the only sender. Leave the next frame in the transport
+        // while the page is behind, but keep servicing writes and close requests.
+        if events.capacity() == 0 {
+            // Poll, send and shutdown wake us. A wake before park leaves a token.
+            std::thread::park();
+            continue;
+        }
         let event = match ws.read() {
-            Ok(Message::Text(t)) => StreamEvent::Text(t.to_string()),
-            Ok(Message::Binary(b)) => StreamEvent::Binary(b.to_vec()),
+            Ok(Message::Text(t)) => {
+                if budget.as_ref().is_some_and(|b| !b.reserve(t.len())) {
+                    return;
+                }
+                StreamEvent::Text(t.to_string())
+            }
+            Ok(Message::Binary(bytes)) => {
+                if budget.as_ref().is_some_and(|b| !b.reserve(bytes.len())) {
+                    return;
+                }
+                StreamEvent::Binary(bytes.to_vec())
+            }
             Ok(Message::Close(f)) => {
                 let (code, reason) = f.map_or((1005, String::new()), |f| {
                     (f.code.into(), f.reason.to_string())
                 });
                 let _ = ws.flush();
-                let _ = events.send(StreamEvent::Closed {
+                let _ = events.blocking_send(StreamEvent::Closed {
                     code,
                     reason,
                     clean: true,
@@ -492,7 +672,7 @@ fn relay(
                 continue;
             }
             Err(Error::ConnectionClosed) => {
-                let _ = events.send(StreamEvent::Closed {
+                let _ = events.blocking_send(StreamEvent::Closed {
                     code: 1000,
                     reason: String::new(),
                     clean: true,
@@ -505,7 +685,7 @@ fn relay(
                     reason: "message too big".into(),
                 }));
                 let _ = ws.flush();
-                let _ = events.send(StreamEvent::Closed {
+                let _ = events.blocking_send(StreamEvent::Closed {
                     code: 1009,
                     reason: format!("a message was over {} MiB", MAX_MESSAGE >> 20),
                     clean: false,
@@ -513,7 +693,7 @@ fn relay(
                 return;
             }
             Err(_) => {
-                let _ = events.send(StreamEvent::Closed {
+                let _ = events.blocking_send(StreamEvent::Closed {
                     code: 1006,
                     reason: String::new(),
                     clean: false,
@@ -521,7 +701,7 @@ fn relay(
                 return;
             }
         };
-        if events.send(event).is_err() {
+        if events.blocking_send(event).is_err() {
             return;
         }
     }

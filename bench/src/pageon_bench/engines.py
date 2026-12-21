@@ -89,12 +89,16 @@ def har_of(recording: Path) -> tuple[str, dict]:
 
 
 def _sample(root, counted) -> tuple[float, float]:
-    """Waits for `root` to exit; the peak of the counted processes' summed resident memory (MB)
+    """Waits for `root` to exit; the peak of the counted processes' summed resident memory (MiB)
     and their CPU seconds, sampled every 10 ms."""
     import psutil
 
     peak, cpu = 0.0, {}
-    proc = psutil.Process(root.pid)
+    try:
+        proc = psutil.Process(root.pid)
+    except psutil.NoSuchProcess:
+        root.wait()
+        return 0.0, 0.0
     while root.poll() is None:
         try:
             tree = [proc, *proc.children(recursive=True)]
@@ -111,35 +115,47 @@ def _sample(root, counted) -> tuple[float, float]:
                 pass
         peak = max(peak, rss / 2**20)
         time.sleep(0.01)
+    root.wait()
     return peak, sum(cpu.values())
 
 
 def _pageon(binary: str, url: str, recording: Path) -> dict:
     t = time.perf_counter()
-    p = subprocess.Popen(
-        [binary, "fetch", "--dump", "ax", "--replay", str(recording), "--", url],
-        stdout=subprocess.PIPE,
-        stderr=subprocess.DEVNULL,
-    )
-    peak, cpu = _sample(p, lambda q: "pageon" in q.name())
-    out = p.stdout.read() if p.stdout else b""
-    ms = (time.perf_counter() - t) * 1000
+    # Drain large views to a file so the child cannot block on a full pipe during sampling.
+    with tempfile.TemporaryFile() as output:
+        p = subprocess.Popen(
+            [binary, "fetch", "--dump", "ax", "--replay", str(recording), "--", url],
+            stdout=output,
+            stderr=subprocess.DEVNULL,
+        )
+        peak, cpu = _sample(p, lambda _: True)
+        ms = (time.perf_counter() - t) * 1000
+        output.seek(0)
+        chars = len(output.read().decode())
     if p.returncode != 0:
         raise RuntimeError(f"pageon failed on {url} (exit {p.returncode})")
-    return {"ms": ms, "cpu_s": cpu, "memory_mb": peak, "chars": len(out)}
+    return {"ms": ms, "cpu_s": cpu, "memory_mb": peak, "chars": chars}
 
 
 def _chromium(url: str, har: Path) -> dict:
-    p = subprocess.Popen(
-        [sys.executable, "-I", "-c", CHROMIUM, str(har), url],
-        stdout=subprocess.PIPE,
-        stderr=subprocess.PIPE,
-    )
-    peak, cpu = _sample(p, lambda q: "chrom" in q.name().lower() or "headless" in q.name().lower())
-    out, err = p.communicate()
-    if p.returncode != 0:
-        raise RuntimeError(f"Chromium failed on {url}: {err.decode(errors='replace').strip().splitlines()[-1:]}")
-    r = json.loads(out)
+    def browser_process(proc):
+        # On macOS psutil.name() can read the command line of an exiting renderer.
+        name = Path(proc.exe()).name.lower()
+        return "chrom" in name or "headless" in name
+
+    with tempfile.TemporaryFile() as output, tempfile.TemporaryFile() as errors:
+        p = subprocess.Popen(
+            [sys.executable, "-I", "-c", CHROMIUM, str(har), url],
+            stdout=output,
+            stderr=errors,
+        )
+        peak, cpu = _sample(p, browser_process)
+        if p.returncode != 0:
+            errors.seek(0)
+            last = errors.read().decode(errors="replace").strip().splitlines()[-1:]
+            raise RuntimeError(f"Chromium failed on {url}: {last}")
+        output.seek(0)
+        r = json.load(output)
     return {"ms": r["ms"], "cpu_s": cpu, "memory_mb": peak, "chars": r["chars"]}
 
 
@@ -150,6 +166,7 @@ def _median(rows: list[dict], key: str) -> float:
 def main(args) -> int:
     binary = args.pageon or os.environ.get("PAGEON", "pageon")
     results = []
+    failed = False
     with tempfile.TemporaryDirectory() as tmp:
         for rec in map(Path, args.recordings):
             url, har = har_of(rec)
@@ -165,12 +182,13 @@ def main(args) -> int:
                     runs = [run(*run_args) for _ in range(args.runs)]
                     row[name] = {k: _median(runs, k) for k in ("ms", "cpu_s", "memory_mb", "chars")}
                 except Exception as e:
+                    failed = True
                     row[name] = {"error": str(e)}
                 print(f"{url} {name} done", file=sys.stderr)
             results.append(row)
     if args.json:
         print(json.dumps(results, indent=2))
-        return 0
+        return int(failed)
     print("| Page | Engine | First view | CPU | Memory |")
     print("| --- | --- | --- | --- | --- |")
     for r in results:
@@ -179,5 +197,5 @@ def main(args) -> int:
             if "error" in m:
                 print(f"| {r['page']} | {name} | error: {m['error']} | | |")
                 continue
-            print(f"| {r['page']} | {name} | {m['ms']:.0f} ms | {m['cpu_s']:.2f} s | {m['memory_mb']:.0f} MB |")
-    return 0
+            print(f"| {r['page']} | {name} | {m['ms']:.0f} ms | {m['cpu_s']:.2f} s | {m['memory_mb']:.0f} MiB |")
+    return int(failed)

@@ -87,27 +87,33 @@ enum Input {
     Act(Action),
 }
 
-fn input(step: &Step) -> Result<Input, String> {
+fn input(step: &Step) -> Result<Input, &'static str> {
     if let Some(open) = step.input.get("open") {
         let url = open
             .get("url")
             .and_then(serde_json::Value::as_str)
-            .unwrap_or_default()
-            .to_string();
+            .filter(|url| !url.is_empty())
+            .ok_or("invalid open URL")?;
         let options = open
             .get("options")
-            .and_then(|o| serde_json::from_value(o.clone()).ok())
+            .map(|o| serde_json::from_value(o.clone()))
+            .transpose()
+            .map_err(|_| "invalid open options")?
             .unwrap_or_default();
-        return Ok(Input::Open(url, options));
+        return Ok(Input::Open(url.to_string(), options));
     }
     if !step.input.is_null() {
         return serde_json::from_value(step.input.clone())
             .map(Input::Act)
-            .map_err(|e| format!("unreadable step: {e}"));
+            .map_err(|_| "invalid action input");
     }
     match step.action.strip_prefix("open ") {
         Some(url) => Ok(Input::Open(url.to_string(), LoadOptions::default())),
-        None => step.action.parse().map(Input::Act),
+        None => step
+            .action
+            .parse()
+            .map(Input::Act)
+            .map_err(|_| "invalid action"),
     }
 }
 
@@ -128,11 +134,19 @@ pub fn rerun(
             expected: None,
             actual: None,
         };
+        let command = input(step).map_err(|detail| Divergence {
+            step: i,
+            action: "input".into(),
+            kind: Kind::Action,
+            detail: detail.into(),
+            expected: None,
+            actual: None,
+        })?;
         for _ in 0..step.observed {
             driver.observe().map_err(failed)?;
         }
         let mut blocked = Vec::new();
-        let ran = match input(step).map_err(failed)? {
+        let ran = match command {
             Input::Open(url, options) => driver
                 .open(&url, options)
                 .map_err(|e| format!("the page did not open: {e}")),
@@ -156,6 +170,9 @@ pub fn rerun(
         // A missing request explains a failure better than the failure itself; a request
         // refused this time (a held write, a policy) explains a page that differs.
         if let Some(mut d) = driver.divergence() {
+            if d.kind == Kind::Request {
+                return Err(d);
+            }
             for b in blocked {
                 d.detail.push_str(&format!("\n    {b}"));
             }

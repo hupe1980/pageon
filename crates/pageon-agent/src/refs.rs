@@ -1,27 +1,18 @@
-//! Episode-scoped element refs `e<n>`: never recycled, relocated with a confidence when the
-//! page replaces an element.
+//! Episode-scoped element refs. A ref never moves to a replacement node.
 
-use std::collections::{BTreeMap, HashMap, HashSet};
+use std::collections::{HashMap, HashSet};
 use std::fmt;
 
 use crate::page::NodeKey;
 
-/// What identifies an element for relocation: role, accessible name, accessibility path.
+/// Accessible metadata for diagnosing ambiguous replacements. Never grants identity.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct Signature {
     /// AX role.
     pub role: String,
     /// Accessible name (normalised).
     pub name: String,
-    /// `(role, name)` of non-ignored ancestors, outermost first.
-    pub path: Vec<(String, String)>,
 }
-
-/// Confidence of a relocation whose role, name and path all match.
-pub const CONF_EXACT: f64 = 1.0;
-/// Confidence of a relocation whose role and name match but whose path differs (low, so it is
-/// always flagged).
-pub const CONF_MOVED: f64 = 0.4;
 
 /// Why a ref no longer resolves.
 #[derive(Debug, Clone, PartialEq)]
@@ -35,6 +26,8 @@ pub enum Gone {
     Ambiguous {
         /// The candidate elements.
         candidates: Vec<NodeKey>,
+        /// Bounded name of a button eligible for recovery hints.
+        button: Option<String>,
     },
     /// The document was replaced (navigation).
     Reset,
@@ -116,7 +109,6 @@ pub struct RefTable {
     by_ref: HashMap<u32, NodeKey>,
     sig: HashMap<u32, Signature>,
     gone: HashMap<u32, Gone>,
-    relocated: BTreeMap<u32, f64>,
     nav: Option<u32>,
     refs_reset: bool,
 }
@@ -137,83 +129,58 @@ pub fn parse_ref(s: &str) -> Option<u32> {
 }
 
 impl RefTable {
-    /// Reconciles the table with the elements present at `step` before refs are handed out:
-    /// retires refs on navigation and relocates refs whose element was replaced.
+    /// Retire missing nodes before issuing refs for a new observation.
     pub fn reconcile(&mut self, present: &[(NodeKey, Signature)], nav: u32, step: u32) {
-        self.relocated.clear();
-        self.refs_reset = false;
-        if self.nav.is_some_and(|n| n != nav) {
-            for &r in self.by_ref.keys() {
-                self.gone.insert(r, Gone::Reset);
+        self.refs_reset = self.nav.replace(nav).is_some_and(|old| old != nav);
+        if self.refs_reset {
+            for r in self.by_ref.keys() {
+                self.gone.insert(*r, Gone::Reset);
             }
             self.by_ref.clear();
             self.by_key.clear();
-            self.refs_reset = true;
+            self.sig.clear();
         }
-        self.nav = Some(nav);
-        let live: HashSet<&NodeKey> = present.iter().map(|(k, _)| k).collect();
-        let mut missing: Vec<u32> = self
+        if self.by_ref.is_empty() {
+            return;
+        }
+        let live: HashSet<_> = present.iter().map(|(key, _)| key).collect();
+        let missing: Vec<_> = self
             .by_ref
             .iter()
-            .filter(|(_, k)| !live.contains(k))
+            .filter(|(_, key)| !live.contains(key))
             .map(|(&r, _)| r)
             .collect();
-        missing.sort_unstable();
-        let mut taken: HashSet<NodeKey> = self
-            .by_key
-            .keys()
-            .filter(|k| live.contains(k))
-            .cloned()
-            .collect();
-        for r in missing {
-            let key = self
-                .by_ref
-                .remove(&r)
-                .unwrap_or_else(|| unreachable!("missing ref came from by_ref"));
-            self.by_key.remove(&key);
-            let Some(sig) = self.sig.get(&r).cloned() else {
-                continue;
-            };
-            let score = |s: &Signature| {
-                if s.role != sig.role || s.name != sig.name || sig.name.is_empty() {
-                    0.0
-                } else if s.path == sig.path {
-                    CONF_EXACT
-                } else {
-                    CONF_MOVED
-                }
-            };
-            let free: Vec<&(NodeKey, Signature)> = present
-                .iter()
-                .filter(|(k, _)| !taken.contains(k) && !self.by_key.contains_key(k))
-                .collect();
-            let best = free.iter().map(|(_, s)| score(s)).fold(0.0_f64, f64::max);
-            let winners: Vec<&NodeKey> = free
-                .iter()
-                .filter(|(_, s)| best > 0.0 && score(s) == best)
-                .map(|(k, _)| k)
-                .collect();
-            match winners.as_slice() {
-                [] => {
-                    self.gone.insert(r, Gone::Stale { since_step: step });
-                }
-                [one] => {
-                    let one = (*one).clone();
-                    taken.insert(one.clone());
-                    self.by_key.insert(one.clone(), r);
-                    self.by_ref.insert(r, one);
-                    self.relocated.insert(r, best);
-                    self.gone.remove(&r);
-                }
-                many => {
-                    self.gone.insert(
-                        r,
-                        Gone::Ambiguous {
-                            candidates: many.iter().map(|k| (*k).clone()).collect(),
-                        },
-                    );
+        if missing.is_empty() {
+            return;
+        }
+        // Index only fresh nodes, in document order. Bound retained candidates
+        // even when a whole table of identically named controls is rebuilt.
+        let mut fresh = HashMap::new();
+        for (key, sig) in present {
+            if !sig.name.is_empty() && !self.by_key.contains_key(key) {
+                let group = fresh
+                    .entry((&key.frame_id, key.nav, sig))
+                    .or_insert_with(Vec::new);
+                if group.len() < 3 {
+                    group.push(key.clone());
                 }
             }
+        }
+        for r in missing {
+            let key = self.by_ref.remove(&r).expect("ref was live");
+            self.by_key.remove(&key);
+            let gone = if let Some(sig) = self.sig.remove(&r)
+                && let Some(group) = fresh.get(&(&key.frame_id, key.nav, &sig))
+                && group.len() > 1
+            {
+                Gone::Ambiguous {
+                    candidates: group.clone(),
+                    button: (sig.role == "button" && sig.name.len() <= 256).then_some(sig.name),
+                }
+            } else {
+                Gone::Stale { since_step: step }
+            };
+            self.gone.insert(r, gone);
         }
     }
 
@@ -235,11 +202,41 @@ impl RefTable {
         r
     }
 
-    /// Look up the current navigation's ref without scanning all the page's controls.
-    pub fn find(&self, frame_id: &str, backend_id: i64) -> Option<u32> {
+    pub(crate) fn recovery(
+        &mut self,
+        r: u32,
+        present: &[(NodeKey, Signature)],
+    ) -> Option<(String, Vec<String>)> {
+        let Gone::Ambiguous {
+            candidates,
+            button: Some(name),
+        } = self.gone.get(&r)?
+        else {
+            return None;
+        };
+        let name = name.clone();
+        let candidates = candidates.clone();
+        let mut refs = Vec::new();
+        for key in candidates {
+            if let Some((_, sig)) = present.iter().find(|(k, _)| k == &key)
+                && sig.role == "button"
+                && sig.name == name
+            {
+                refs.push(ref_name(self.ref_for(&key, Some(sig))));
+            }
+        }
+        Some((name, refs))
+    }
+
+    pub(crate) fn is_current(&self, nav: u32) -> bool {
+        self.nav == Some(nav)
+    }
+
+    /// Look up a node in its owning document without scanning the controls.
+    pub fn find(&self, frame_id: &str, nav: u32, backend_id: i64) -> Option<u32> {
         self.get(&NodeKey {
             frame_id: frame_id.into(),
-            nav: self.nav?,
+            nav,
             backend_id,
         })
     }
@@ -259,7 +256,7 @@ impl RefTable {
                 since_step: *since_step,
             }),
             Some(Gone::Reset) => Err(RefError::Reset),
-            Some(Gone::Ambiguous { candidates }) => Err(RefError::Ambiguous {
+            Some(Gone::Ambiguous { candidates, .. }) => Err(RefError::Ambiguous {
                 candidates: candidates
                     .iter()
                     .filter_map(|k| self.get(k))
@@ -268,11 +265,6 @@ impl RefTable {
             }),
             None => Err(RefError::Unknown),
         }
-    }
-
-    /// Confidence of the relocation of `r` at the last reconcile, if it was relocated.
-    pub fn relocation(&self, r: u32) -> Option<f64> {
-        self.relocated.get(&r).copied()
     }
 
     /// Whether the last reconcile retired refs because of a navigation.
@@ -292,28 +284,20 @@ mod tests {
             backend_id: b,
         }
     }
-    fn sig(role: &str, name: &str, path: &[&str]) -> Signature {
+    fn sig(role: &str, name: &str) -> Signature {
         Signature {
             role: role.into(),
             name: name.into(),
-            path: path
-                .iter()
-                .map(|p| ((*p).to_string(), String::new()))
-                .collect(),
         }
     }
 
     #[test]
     fn refs_are_stable_and_never_recycled() {
         let mut t = RefTable::default();
-        let s = sig("button", "Pay", &["main"]);
+        let s = sig("button", "Pay");
         t.reconcile(&[(key(1), s.clone())], 0, 0);
         assert_eq!(t.ref_for(&key(1), Some(&s)), 1);
-        t.reconcile(
-            &[(key(1), s.clone()), (key(2), sig("link", "x", &[]))],
-            0,
-            1,
-        );
+        t.reconcile(&[(key(1), s.clone()), (key(2), sig("link", "x"))], 0, 1);
         assert_eq!(t.ref_for(&key(1), Some(&s)), 1);
         assert_eq!(t.ref_for(&key(2), None), 2);
     }
@@ -321,35 +305,38 @@ mod tests {
     #[test]
     fn find_is_scoped_to_the_current_frame_and_navigation() {
         let mut table = RefTable::default();
-        assert_eq!(table.find("F", 1), None);
+        assert_eq!(table.find("F", 0, 1), None);
         for nav in [0, 1] {
             let node = NodeKey { nav, ..key(1) };
-            table.reconcile(&[(node.clone(), sig("button", "Save", &[]))], nav, nav);
-            assert_eq!(table.find("F", 1), None);
+            table.reconcile(&[(node.clone(), sig("button", "Save"))], nav, nav);
+            assert_eq!(table.find("F", nav, 1), None);
             let id = table.ref_for(&node, None);
-            assert_eq!(table.find("F", 1), Some(id));
-            assert_eq!(table.find("other", 1), None);
+            assert_eq!(table.find("F", nav, 1), Some(id));
+            assert_eq!(table.find("other", nav, 1), None);
         }
     }
 
     #[test]
-    fn relocates_replaced_element_exact_and_moved() {
-        let mut t = RefTable::default();
-        let s = sig("button", "Pay", &["main"]);
-        t.reconcile(&[(key(1), s.clone())], 0, 0);
-        t.ref_for(&key(1), Some(&s));
-        t.reconcile(&[(key(9), s.clone())], 0, 1);
-        assert_eq!(t.lookup(1), Ok(&key(9)));
-        assert_eq!(t.relocation(1), Some(CONF_EXACT));
-        let moved = sig("button", "Pay", &["dialog"]);
-        t.reconcile(&[(key(10), moved)], 0, 2);
-        assert_eq!(t.relocation(1), Some(CONF_MOVED));
+    fn an_identical_control_in_another_frame_cannot_inherit_a_ref() {
+        let mut table = RefTable::default();
+        let s = sig("button", "Pay");
+        table.reconcile(&[(key(1), s.clone())], 0, 0);
+        let old = table.ref_for(&key(1), Some(&s));
+        let other = NodeKey {
+            frame_id: "child".into(),
+            ..key(1)
+        };
+        table.reconcile(&[(other.clone(), s.clone())], 0, 1);
+        assert_ne!(table.ref_for(&other, Some(&s)), old);
+        table.reconcile(&[(key(1), s.clone())], 0, 2);
+        assert_ne!(table.ref_for(&key(1), Some(&s)), old);
+        assert_eq!(table.lookup(old), Err(RefError::Stale { since_step: 1 }));
     }
 
     #[test]
     fn stale_ambiguous_and_reset() {
         let mut t = RefTable::default();
-        let s = sig("button", "Pay", &[]);
+        let s = sig("button", "Pay");
         t.reconcile(&[(key(1), s.clone())], 0, 0);
         t.ref_for(&key(1), Some(&s));
         t.reconcile(&[], 0, 3);

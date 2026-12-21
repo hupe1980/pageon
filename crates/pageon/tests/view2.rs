@@ -312,7 +312,7 @@ fn credential_parameters_stay_out_of_views_and_recordings() {
             "{what}: {text}"
         );
     }
-    // The redacted recording replays exactly, in-process and caged.
+    // A redacted credential cannot establish request identity in either driver.
     let last = log.steps.len() - 1;
     for caged in [false, true] {
         let again = Recording::resume(log.clone(), last, Replay::new(log.clone()), true)
@@ -324,7 +324,11 @@ fn credential_parameters_stay_out_of_views_and_recordings() {
             let s = Session::new(&again);
             rerun(&mut InProcess::new(&s), &log.steps, last, &mut |_, _| {})
         };
-        r.unwrap_or_else(|d| panic!("caged={caged}: {}", pageon::replay::report(&d)));
+        let d = r.unwrap_err();
+        assert_eq!(d.kind, pageon_env::Kind::Request);
+        let report = pageon::replay::report(&d);
+        assert!(report.ends_with(": URL"), "{report}");
+        assert!(!report.contains(SESSION) && !report.contains(TOKEN));
     }
 }
 

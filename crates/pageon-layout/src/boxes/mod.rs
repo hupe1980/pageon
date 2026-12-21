@@ -20,6 +20,12 @@ use self::tree::{BoxId, Kind, Node, Tree};
 
 /// Builds the box tree of `dom` and lays it out at the viewport.
 pub(crate) fn lay_out(dom: &pageon_dom::Dom, build: &tree::Build<'_>) -> Tree {
+    with_text_contexts(|fonts, layouts| lay_out_with(dom, build, fonts, layouts))
+}
+
+fn with_text_contexts<T>(
+    f: impl FnOnce(&mut parley::FontContext, &mut parley::LayoutContext<tree::TextBrush>) -> T,
+) -> T {
     type Contexts = (parley::FontContext, parley::LayoutContext<tree::TextBrush>);
     thread_local! {
         /// The font and layout contexts, kept between layouts: fonts are registered once and
@@ -29,9 +35,9 @@ pub(crate) fn lay_out(dom: &pageon_dom::Dom, build: &tree::Build<'_>) -> Tree {
     let (mut fonts, mut layouts) = CONTEXTS
         .with(|c| c.borrow_mut().take())
         .unwrap_or_else(|| (crate::fonts::context(), parley::LayoutContext::new()));
-    let tree = lay_out_with(dom, build, &mut fonts, &mut layouts);
+    let result = f(&mut fonts, &mut layouts);
     CONTEXTS.with(|c| *c.borrow_mut() = Some((fonts, layouts)));
-    tree
+    result
 }
 
 fn lay_out_with(

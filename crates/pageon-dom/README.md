@@ -3,6 +3,7 @@
 pageon's document model:
 - an arena DOM whose `NodeId` handles **never alias**: a handle to a removed node never resolves
   again, even after its storage is reused;
+- subtree traversal in document order with constant auxiliary space, even for deep trees;
 - built by html5ever's standards-compliant tree builder;
 - decoded by the HTML standard's encoding sniffing (BOM, HTTP charset, `<meta>` prescan, default);
 - serialized by the HTML fragment serialization algorithm.

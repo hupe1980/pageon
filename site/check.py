@@ -26,6 +26,8 @@ class Page(HTMLParser):
         self.fields = {}
         self.capture = None
         self.headings = 0
+        self.in_details = False
+        self.faq = []
 
     def add(self, name, value):
         if not value or name in self.fields:
@@ -42,7 +44,13 @@ class Page(HTMLParser):
             key = attrs.get("property", attrs.get("name", ""))
             if key in ("description", "robots") or key.startswith(("og:", "twitter:")):
                 self.add(key, attrs.get("content"))
-        elif tag == "title" or (tag == "script" and attrs.get("type") == "application/ld+json"):
+        elif tag == "details":
+            self.in_details = True
+        elif (
+            tag == "title"
+            or (tag == "script" and attrs.get("type") == "application/ld+json")
+            or (self.in_details and tag in ("summary", "p"))
+        ):
             self.capture = tag
             self.buffer = []
 
@@ -51,12 +59,20 @@ class Page(HTMLParser):
             self.buffer.append(data)
 
     def handle_endtag(self, tag):
+        if tag == "details":
+            self.in_details = False
         if tag == self.capture:
-            self.add(tag, "".join(self.buffer).strip())
+            value = "".join(self.buffer).strip()
+            if tag in ("summary", "p"):
+                self.faq.append((tag, value))
+            else:
+                self.add(tag, value)
             self.capture = None
 
 
 def check():
+    if not (PUBLIC / "og.png").is_file():
+        raise SystemExit("missing social preview image")
     urls = set()
     seen = {"title": set(), "description": set()}
     for path in sorted(PUBLIC.rglob("index.html")):
@@ -71,13 +87,31 @@ def check():
                 raise ValueError("expected one H1 and an indexable page")
             if fields["canonical"] != url or fields["og:url"] != url:
                 raise ValueError(f"expected canonical and social URL {url}")
+            if fields["og:image"] != BASE + "og.png" or fields["twitter:image"] != fields["og:image"]:
+                raise ValueError("social preview URLs disagree with the published image")
+            if fields["og:image:alt"] != fields["twitter:image:alt"]:
+                raise ValueError("inconsistent social preview alt text")
             for key, values in seen.items():
                 value = fields[key]
                 if value in values or any(fields[prefix + key] != value for prefix in ("og:", "twitter:")):
                     raise ValueError(f"duplicate or inconsistent {key}")
                 values.add(value)
             schema = json.loads(fields["script"], object_pairs_hook=unique)
-            for item in schema.get("@graph", [schema]):
+            graph = schema.get("@graph", [schema])
+            if url == BASE:
+                structured_faq = []
+                for item in graph:
+                    if item["@type"] == "FAQPage":
+                        for question in item["mainEntity"]:
+                            structured_faq.append(("summary", question["name"]))
+                            structured_faq.append(("p", question["acceptedAnswer"]["text"]))
+                if not structured_faq or structured_faq != page.faq:
+                    raise ValueError("FAQ structured data differs from visible questions and answers")
+            for item in graph:
+                if item["@type"] == "TechArticle" and item["mainEntityOfPage"]["@id"] != url:
+                    raise ValueError("article has the wrong canonical URL")
+                if item["@type"] == "BreadcrumbList" and item["itemListElement"][-1]["item"] != url:
+                    raise ValueError("breadcrumb does not end at this page")
                 if item.get("url", url) != url or (
                     "description" in item and item["description"] != fields["description"]
                 ):

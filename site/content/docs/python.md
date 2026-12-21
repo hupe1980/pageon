@@ -42,7 +42,8 @@ If HTTP setup fails on minimal Linux, install the distribution’s CA certificat
 ```python
 from pageon import Browser, ActionError
 
-with Browser(origins=["https://shop.example"], secrets=["shop@https://shop.example"]) as browser:
+with Browser(origins=["https://shop.example"], secrets=["shop@https://shop.example"], approve=True) as browser:
+    print(browser.viewer_url)  # approve the submission here
     tab = browser.open("https://shop.example/login")
     print(tab.opened.observation)                       # the agent view, with refs
     tab.type("e3", "ada")
@@ -63,7 +64,7 @@ For a trusted local app, use `Browser(private_network="loopback", origins=["http
 
 | Argument | |
 | --- | --- |
-| `origins`, `read_origins` | Where the task may write and read |
+| `origins`, `read_origins` | Omit both for public reads. Empty lists deny network access unless other grants remain. Live writes need an origin and either `approve=True` or a guard |
 | `secrets` | `["name@https://origin"]`; values from `PAGEON_SECRET_<NAME>` |
 | `files` | `{"cv": ("./cv.pdf", ["https://jobs.example"])}`: files the agent may upload by name |
 | `guard` | A [guard](@/docs/security.md#guard) command |
@@ -78,6 +79,29 @@ For a trusted local app, use `Browser(private_network="loopback", origins=["http
 | `ui`, `approve` | Serve the [viewer](@/docs/viewer.md) (`browser.viewer_url`); with `approve`, writes wait for a person there |
 | `allow_javascript_exec` | Let the vendor toolsets run `javascript_exec` (off by default; see [Claude & OpenAI tools](@/docs/toolsets.md)) |
 | `profile`, `platform`, `identity`, `signature_tag`, `passkeys`, `cross_site_writes`, `robots` | [Identity](@/docs/identity.md) and policy options |
+
+Use `Browser(max_requests=100, max_payload_bytes=8 << 20)` to set the
+[session limits](@/docs/security.md#sandbox-limits) to 100 requests and 8 MiB of payload.
+
+```python
+usage = browser.usage
+if usage["state"] == "active":
+    requests = usage["requests"]
+    print(max(0, requests["limit"] - requests["used"]), "requests left")
+```
+
+A live stream can spend bytes after the read. Check the state on each snapshot.
+
+To inspect [request rules](@/docs/security.md#request-rules), start a live browser
+with `Browser(request_rules="rules.json")` and read `browser.usage["rules"]`.
+Set `rules_mode="block"` on a fresh browser to refuse matches.
+
+On `ActionError`, inspect `exc.sandbox_stop`. It is `None` for ordinary action errors.
+If set, check `exc.sandbox_stop["kind"]` and `exc.sandbox_stop["dispatch"]` before opening another browser.
+
+For a live sandboxed action, read `outcome.receipt` or the `receipt` attribute on `ActionError` and `ExpectationError`. When available, `browser.receipt(receipt["id"])` returns [individual write decisions](@/docs/actions.md#write-receipts). If dispatch is unknown, check the destination before retrying.
+
+`browser.permissions` returns the mode, origin counts and approval settings without exposing destinations.
 
 An invalid argument (an origin without its scheme, say) raises `PageonError` with pageon's
 message.
@@ -132,7 +156,15 @@ capture = pageon.Capture.load("page.capture.json.gz")
 print(pageon.ax(capture, budget=4000))
 ```
 
+For saved captures, `episode.resolve(ref, capture)` returns a target with `frame_id`,
+`document_generation` and `backend_node_id`. Keep these together. A replacement needs
+a fresh ref even if its label matches.
+
 ## Recovering from a refusal
+
+For `stale_ref` or `ambiguous_ref`, call `tab.observe(full=True)` and check the surrounding row.
+`ActionError.guidance` may suggest fresh button refs. Never choose by position alone.
+For `interrupted_drag`, inspect the page first. A pointer handler may already have changed it. Never retry automatically.
 
 Check `tab.opened.refusal` after opening a page and `outcome.refusal` after an action. On `challenge`, pause for the operator. With their approval use `tab.takeover("Review challenge")`, then check `tab.observe(full=True)` against the expected result. Stop if the operator is unavailable or the handoff times out. A rate limit with `retry_capped` set exceeds the displayed wait. Stop instead of scheduling a retry at the cap.
 

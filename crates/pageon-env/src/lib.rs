@@ -19,7 +19,11 @@
 mod addr;
 #[cfg(feature = "chrome")]
 mod chrome_client;
+mod deadline;
+mod dns;
+pub use deadline::{PayloadBudget, command_remaining, with_deadline};
 mod identity;
+mod import;
 mod live;
 mod profile;
 mod realtime;
@@ -58,7 +62,7 @@ pub fn write_private(path: impl AsRef<std::path::Path>, bytes: &[u8]) -> std::io
 }
 pub use live::Live;
 pub use profile::{Navigator, Platform, Profile, UaData, brand_header, chrome, chrome_brands};
-pub use record::{Exchange, Log, Recording};
+pub use record::{Completion, Exchange, Log, Recording};
 pub use redact::{REDACTED, redact_params};
 pub use replay::Replay;
 pub use steps::{Cost, Cursor, Divergence, Kind, Recorder, Step, Target, diff_lines, fnv64};
@@ -71,9 +75,24 @@ pub fn user_agent() -> String {
     )
 }
 
+/// Browser context at the fetch boundary. Never used to grant access.
+#[derive(Debug, Clone, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct RequestSource {
+    /// Originating document's origin, empty for an operator request.
+    pub origin: String,
+    /// Browsing context within the page.
+    pub frame: u32,
+    /// Document instance within this network session.
+    pub generation: u64,
+    /// Fetch destination such as document, script or image.
+    pub destination: String,
+}
+
 /// A request.
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct Request {
+    /// The caller that initiated the fetch.
+    pub source: RequestSource,
     /// Method (`GET`).
     pub method: String,
     /// Absolute URL (`http`, `https` or `file`).
@@ -148,6 +167,7 @@ impl Request {
     /// A `GET` request that may not reach the private network.
     pub fn get(url: impl Into<String>) -> Self {
         Self {
+            source: RequestSource::default(),
             method: "GET".into(),
             url: url.into(),
             headers: Vec::new(),
@@ -231,7 +251,10 @@ impl fmt::Display for NetError {
         match self {
             Self::Network(m) => write!(f, "could not reach the server: {m}"),
             Self::Tls(m) => write!(f, "TLS failed: {m}"),
-            Self::Timeout(d) => write!(f, "timed out after {}s", d.as_secs()),
+            Self::Timeout(d) if d.subsec_nanos() == 0 => {
+                write!(f, "timed out after {}s", d.as_secs())
+            }
+            Self::Timeout(d) => write!(f, "timed out after {}ms", d.as_nanos().div_ceil(1_000_000)),
             Self::TooLarge(n) => write!(f, "response larger than {n} bytes"),
             Self::NoSuchFile(path) => write!(f, "no such file: {path}"),
             Self::Io(m) => write!(f, "could not read the file: {m}"),
@@ -295,6 +318,12 @@ pub trait Env {
         None
     }
 
+    /// An isolated offline fixture for a speculative branch. Wrappers with access
+    /// restrictions should return None unless they can preserve those restrictions.
+    fn preview(&self) -> Option<Replay> {
+        None
+    }
+
     /// Who this environment says it is: the network client, headers and script
     /// values all follow it.
     fn profile(&self) -> Profile {
@@ -354,6 +383,10 @@ impl<E: Env + ?Sized> Env for Box<E> {
         (**self).recorder()
     }
 
+    fn preview(&self) -> Option<Replay> {
+        (**self).preview()
+    }
+
     fn profile(&self) -> Profile {
         (**self).profile()
     }
@@ -390,6 +423,10 @@ impl<E: Env + ?Sized> Env for &E {
 
     fn recorder(&self) -> Option<&dyn Recorder> {
         (**self).recorder()
+    }
+
+    fn preview(&self) -> Option<Replay> {
+        (**self).preview()
     }
 
     fn profile(&self) -> Profile {
