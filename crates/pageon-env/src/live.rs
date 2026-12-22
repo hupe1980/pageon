@@ -3,12 +3,14 @@
 #![allow(clippy::disallowed_methods, clippy::disallowed_types)]
 
 use std::net::SocketAddr;
+use std::pin::Pin;
 use std::sync::Arc;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
-use futures_util::StreamExt;
+use futures_util::{Stream, StreamExt};
 
-use crate::{Env, Identity, Limits, NetError, Profile, Request, Response};
+use crate::realtime::{Head, Relay};
+use crate::{Env, Identity, Limits, NetError, Profile, Request, Response, StreamKind};
 
 type Client = std::cell::OnceCell<Result<reqwest::Client, NetError>>;
 
@@ -50,11 +52,25 @@ fn client_error(_: reqwest::Error) -> NetError {
     )
 }
 
-fn local_client() -> Result<reqwest::Client, NetError> {
+/// The agent profile's HTTP/2 receive windows, pinned rather than inherited from hyper. A peer
+/// may send at most a stream window ahead of the reader, so this bounds what a stalled event
+/// stream holds before its queue charges it (see `realtime::MAX_STREAMS`).
+pub(crate) const STREAM_WINDOW: u32 = 1 << 20;
+/// The connection-wide window: room for several streams of one page at full speed.
+pub(crate) const CONNECTION_WINDOW: u32 = 4 << 20;
+
+fn builder() -> reqwest::ClientBuilder {
     reqwest::Client::builder()
         .user_agent(Profile::Agent.user_agent())
         .retry(reqwest::retry::never())
         .redirect(reqwest::redirect::Policy::none())
+        .http2_initial_stream_window_size(STREAM_WINDOW)
+        .http2_initial_connection_window_size(CONNECTION_WINDOW)
+        .http2_adaptive_window(false)
+}
+
+fn local_client() -> Result<reqwest::Client, NetError> {
+    builder()
         .no_proxy()
         .resolve_to_addrs("localhost", &LOCAL)
         .build()
@@ -62,11 +78,7 @@ fn local_client() -> Result<reqwest::Client, NetError> {
 }
 
 fn client(proxy: Option<&reqwest::Proxy>, public_only: bool) -> Result<reqwest::Client, NetError> {
-    let mut b = reqwest::Client::builder()
-        .user_agent(Profile::Agent.user_agent())
-        .retry(reqwest::retry::never())
-        .redirect(reqwest::redirect::Policy::none());
-    b = b.dns_resolver(Arc::new(crate::dns::Resolver { public_only }));
+    let mut b = builder().dns_resolver(Arc::new(crate::dns::Resolver { public_only }));
     if let Some(p) = proxy {
         b = b.proxy(p.clone());
     }
@@ -309,16 +321,11 @@ impl Env for Live {
             }
             let resp = rb.send().await.map_err(|e| classify(&e, limits))?;
             let status = resp.status().as_u16();
-            let headers = resp
-                .headers()
-                .iter()
-                .map(|(k, v)| {
-                    (
-                        k.as_str().to_ascii_lowercase(),
-                        String::from_utf8_lossy(v.as_bytes()).into_owned(),
-                    )
-                })
-                .collect();
+            let headers = header_pairs(
+                resp.headers()
+                    .iter()
+                    .map(|(k, v)| (k.as_str(), v.as_bytes())),
+            );
             let mut body = Vec::new();
             let mut stream = resp.bytes_stream();
             while let Some(chunk) = stream.next().await {
@@ -355,9 +362,32 @@ impl Env for Live {
                 req.headers.extend(sig);
             }
         }
-        self.streams
-            .borrow_mut()
-            .call(&call, &event_stream, &self.runtime)
+        // Realtime connections speak with the client of the session's profile, so a page
+        // shows one TLS and HTTP identity on every connection.
+        let open =
+            |req: &Request, kind: &StreamKind, events| -> Result<(Head, Option<Relay>), NetError> {
+                #[cfg(feature = "chrome")]
+                if let Some(c) = &self.chrome {
+                    return match kind {
+                        StreamKind::WebSocket { protocols } => c
+                            .websocket(req, protocols, events)
+                            .map(|(head, relay)| (head, Some(relay))),
+                        StreamKind::EventSource => {
+                            event_stream(req, events, c.event_stream()).map(|head| (head, None))
+                        }
+                    };
+                }
+                match kind {
+                    StreamKind::WebSocket { protocols } => {
+                        crate::realtime::websocket(req, protocols, events, &self.runtime)
+                            .map(|(head, relay)| (head, Some(relay)))
+                    }
+                    StreamKind::EventSource => {
+                        event_stream(req, events, agent_event_stream).map(|head| (head, None))
+                    }
+                }
+            };
+        self.streams.borrow_mut().call(&call, &open)
     }
 
     fn now_ms(&self) -> Result<u64, NetError> {
@@ -477,12 +507,68 @@ fn percent_decode(s: &str) -> String {
     String::from_utf8_lossy(&out).into_owned()
 }
 
+/// Lower-case header names with lossy values, as every client reports them.
+pub(crate) fn header_pairs<'a>(
+    headers: impl Iterator<Item = (&'a str, &'a [u8])>,
+) -> Vec<(String, String)> {
+    headers
+        .map(|(k, v)| {
+            (
+                k.to_ascii_lowercase(),
+                String::from_utf8_lossy(v).into_owned(),
+            )
+        })
+        .collect()
+}
+
+/// An event stream's response: its head and its decoded body.
+pub(crate) type Opened = (
+    Head,
+    Pin<Box<dyn Stream<Item = Result<Vec<u8>, ()>> + Send>>,
+);
+/// Sends an event stream's request with a fresh client of the session's profile.
+pub(crate) type Connect = Pin<Box<dyn Future<Output = Result<Opened, NetError>> + Send>>;
+
+fn agent_event_stream(req: Request) -> Connect {
+    Box::pin(async move {
+        let c = if req.loopback_only {
+            local_client()
+        } else {
+            client(None, !req.allow_private)
+        }?;
+        let mut rb = c.get(&req.url);
+        for (k, v) in &req.headers {
+            rb = rb.header(k, v);
+        }
+        let resp = rb
+            .send()
+            .await
+            .map_err(|e| classify(&e, Limits::default()))?;
+        let head = (
+            resp.status().as_u16(),
+            header_pairs(
+                resp.headers()
+                    .iter()
+                    .map(|(k, v)| (k.as_str(), v.as_bytes())),
+            ),
+        );
+        let body = resp
+            .bytes_stream()
+            .map(|chunk| chunk.map(Vec::from).map_err(drop));
+        Ok((
+            head,
+            Box::pin(body) as Pin<Box<dyn Stream<Item = _> + Send>>,
+        ))
+    })
+}
+
 /// Opens an event stream: the response head now, then body chunks from a thread with its own
 /// runtime until the body ends or the receiver is gone.
-fn event_stream(
+pub(crate) fn event_stream(
     req: &Request,
     events: tokio::sync::mpsc::Sender<crate::StreamEvent>,
-) -> Result<(u16, Vec<(String, String)>), NetError> {
+    connect: impl FnOnce(Request) -> Connect + Send + 'static,
+) -> Result<Head, NetError> {
     use crate::StreamEvent;
     if !req.allow_private
         && !req.loopback_only
@@ -509,27 +595,10 @@ fn event_stream(
         let cancel = events.clone();
         let stop = budget.clone();
         let pump = async move {
-            let c = if req.loopback_only {
-                local_client()
-            } else {
-                client(None, !req.allow_private)
-            };
-            let c = match c {
-                Ok(c) => c,
-                Err(error) => {
+            let (head, mut body) = match tokio::time::timeout(timeout, connect(req)).await {
+                Ok(Ok(opened)) => opened,
+                Ok(Err(error)) => {
                     let _ = head_tx.send(Err(error));
-                    return;
-                }
-            };
-            let mut rb = c.get(&req.url);
-            for (k, v) in &req.headers {
-                rb = rb.header(k, v);
-            }
-            let limits = Limits::default();
-            let resp = match tokio::time::timeout(timeout, rb.send()).await {
-                Ok(Ok(r)) => r,
-                Ok(Err(e)) => {
-                    let _ = head_tx.send(Err(classify(&e, limits)));
                     return;
                 }
                 Err(_) => {
@@ -537,20 +606,9 @@ fn event_stream(
                     return;
                 }
             };
-            let headers = resp
-                .headers()
-                .iter()
-                .map(|(k, v)| {
-                    (
-                        k.as_str().to_ascii_lowercase(),
-                        String::from_utf8_lossy(v.as_bytes()).into_owned(),
-                    )
-                })
-                .collect();
-            if head_tx.send(Ok((resp.status().as_u16(), headers))).is_err() {
+            if head_tx.send(Ok(head)).is_err() {
                 return;
             }
-            let mut body = resp.bytes_stream();
             // Reserve before decoding so a stalled page cannot pin a ninth chunk.
             while let Ok(slot) = events.reserve().await {
                 let Some(chunk) = body.next().await else {
@@ -564,9 +622,9 @@ fn event_stream(
                         {
                             return;
                         }
-                        StreamEvent::Binary(b.to_vec())
+                        StreamEvent::Binary(b)
                     }
-                    Err(_) => StreamEvent::Closed {
+                    Err(()) => StreamEvent::Closed {
                         code: 1006,
                         reason: String::new(),
                         clean: false,
@@ -637,4 +695,49 @@ fn local_body_checks_actual_length_after_metadata() {
         Err(NetError::TooLarge(limit - 1))
     );
     assert_eq!(read_file_body(&b""[..], 0, 0).unwrap(), Vec::<u8>::new());
+}
+
+#[test]
+fn the_agent_pins_its_http2_windows() {
+    use std::io::Read;
+    // The client's preface: SETTINGS carries the stream window, WINDOW_UPDATE widens the
+    // connection's from the protocol's 65,535 bytes.
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let url = format!("http://{}/", listener.local_addr().unwrap());
+    let server = std::thread::spawn(move || {
+        let (mut s, _) = listener.accept().unwrap();
+        let mut preface = [0; 24];
+        s.read_exact(&mut preface).unwrap();
+        let (mut stream, mut connection) = (None, None);
+        while stream.is_none() || connection.is_none() {
+            let mut h = [0; 9];
+            s.read_exact(&mut h).unwrap();
+            let mut payload = vec![0; u32::from_be_bytes([0, h[0], h[1], h[2]]) as usize];
+            s.read_exact(&mut payload).unwrap();
+            match h[3] {
+                4 => {
+                    for c in payload.chunks(6) {
+                        if u16::from_be_bytes([c[0], c[1]]) == 4 {
+                            stream = Some(u32::from_be_bytes([c[2], c[3], c[4], c[5]]));
+                        }
+                    }
+                }
+                8 => connection = Some(u32::from_be_bytes(payload[..4].try_into().unwrap())),
+                _ => {}
+            }
+        }
+        (stream, connection)
+    });
+    let client = builder()
+        .http2_prior_knowledge()
+        .no_proxy()
+        .build()
+        .unwrap();
+    let live = Live::default();
+    let _ = live.runtime.block_on(async {
+        tokio::time::timeout(Duration::from_secs(2), client.get(url).send()).await
+    });
+    let (stream, connection) = server.join().unwrap();
+    assert_eq!(stream, Some(STREAM_WINDOW));
+    assert_eq!(connection, Some(CONNECTION_WINDOW - 65_535));
 }

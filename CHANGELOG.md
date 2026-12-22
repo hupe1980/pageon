@@ -10,6 +10,8 @@ All notable changes to this project are documented here. The format follows
 
 - The low-level Rust types `Page`, `FramePage`, `DomNode` and `Layout` in `pageon-agent` borrow from the capture. Keep it alive while inspecting a page. Use `&str` for AX ID lookups.
 
+- `Sandbox::websocket_tcp_bytes()`, `PayloadBudget::websocket_tcp_bytes()` and `SessionTotals::websocket_tcp_bytes` return `Option<u64>`. The usage JSON omits the field once a `chrome` session opened a WebSocket, whose sockets the client does not expose.
+
 ### Added
 
 - Rust hosts can inspect sandbox preparation, process launch and handshake durations with `Sandbox::startup()`.
@@ -30,6 +32,8 @@ All notable changes to this project are documented here. The format follows
 
 ### Fixed
 
+- `chrome` sessions open `EventSource` streams and WebSockets with the Chrome client. They previously used pageon's rustls client, so one session showed two TLS fingerprints.
+- The agent profile pins its HTTP/2 receive windows (1 MiB per stream, 4 MiB per connection). A stalled event stream holds at most one window plus 64 KiB before its queue charges it. The security documentation lists the bounds per profile.
 - Nested frames resolve owners within their parent and include each ancestor offset once.
 - Use bundled fallback fonts for Arabic, Japanese and emoji in layout and canvas. This fixes missing glyphs and improves button sizing on multilingual pages.
 - Source-less inline images display their alternative text. Empty image URLs no longer request the page itself.

@@ -127,8 +127,10 @@ pub struct SessionTotals {
     pub requests: Allowance,
     /// Application payload, including queued stream data.
     pub payload_bytes: Allowance,
-    /// Live WebSocket socket traffic only, including framing and TLS.
-    pub websocket_tcp_bytes: u64,
+    /// Live WebSocket socket traffic only, including framing and TLS. Absent once the
+    /// `chrome` profile opened a WebSocket: its client does not expose the socket.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub websocket_tcp_bytes: Option<u64>,
 }
 
 /// Session usage at the instant of inspection. No capacity is reserved.
@@ -649,7 +651,8 @@ impl<E: Env> Sandbox<E> {
     /// TCP bytes read and written by live WebSockets, including upgrades,
     /// framing, TLS records and read-ahead. Excludes HTTP fetches and SSE.
     /// This diagnostic counts socket I/O independently of the payload limit.
-    pub fn websocket_tcp_bytes(&self) -> u64 {
+    /// `None` once the `chrome` profile opened a WebSocket (no socket access).
+    pub fn websocket_tcp_bytes(&self) -> Option<u64> {
         self.payload.websocket_tcp_bytes()
     }
 

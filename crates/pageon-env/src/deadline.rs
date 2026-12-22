@@ -55,9 +55,16 @@ struct Usage {
     limit: usize,
     used: usize,
     websocket_tcp_bytes: u64,
+    websocket_uncounted: bool,
     sockets: Vec<Weak<WebSocketEndpoint>>,
     exceeded: bool,
     cancelled: bool,
+}
+
+impl Usage {
+    fn websocket_tcp(&self) -> Option<u64> {
+        (!self.websocket_uncounted).then_some(self.websocket_tcp_bytes)
+    }
 }
 
 // Only a synchronous call can settle prepaid bytes. Workers get the counter,
@@ -74,6 +81,7 @@ impl PayloadBudget {
                 limit,
                 used: 0,
                 websocket_tcp_bytes: 0,
+                websocket_uncounted: false,
                 sockets: Vec::new(),
                 exceeded: false,
                 cancelled: false,
@@ -94,12 +102,12 @@ impl PayloadBudget {
 
     /// Read admitted bytes, effective limit, WebSocket TCP bytes and stop flag
     /// under one lock so a concurrent producer cannot split the observation.
-    pub fn snapshot(&self) -> (usize, usize, u64, bool) {
+    pub fn snapshot(&self) -> (usize, usize, Option<u64>, bool) {
         let u = self.0.lock().unwrap();
         (
             u.used,
             u.limit,
-            u.websocket_tcp_bytes,
+            u.websocket_tcp(),
             u.exceeded || u.cancelled,
         )
     }
@@ -111,8 +119,15 @@ impl PayloadBudget {
 
     /// Successful TCP reads and writes for live WebSockets in this scope,
     /// including upgrades and TLS records. Independent of the decoded limit.
-    pub fn websocket_tcp_bytes(&self) -> u64 {
-        self.0.lock().unwrap().websocket_tcp_bytes
+    /// `None` once a WebSocket opened whose socket the client does not expose
+    /// (the `chrome` profile): a partial total would understate the traffic.
+    pub fn websocket_tcp_bytes(&self) -> Option<u64> {
+        self.0.lock().unwrap().websocket_tcp()
+    }
+
+    #[cfg(feature = "chrome")]
+    pub(crate) fn websocket_uncounted(&self) {
+        self.0.lock().unwrap().websocket_uncounted = true;
     }
 
     pub(crate) fn count_websocket_io(&self, n: usize) {

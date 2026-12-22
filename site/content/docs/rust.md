@@ -184,7 +184,8 @@ live WebSockets. The total includes upgrades, TLS records, control frames and
 read-ahead. For example, an unencrypted five-byte server message in a single
 unmasked frame adds seven TCP bytes and five payload bytes. The counter excludes
 HTTP fetches, server-sent events, packet headers and retransmissions. It sets no
-traffic limit.
+traffic limit. It returns `None` once a `chrome` session opened a WebSocket: that
+client does not expose its sockets.
 
 ```rust
 sandbox.set_command_timeout(std::time::Duration::from_secs(5));

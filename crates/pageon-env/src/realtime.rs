@@ -11,7 +11,6 @@
 use std::collections::HashMap;
 use std::io::{Read, Write};
 use std::net::{SocketAddr, TcpStream};
-use std::sync::mpsc::{Receiver, SyncSender, TryRecvError, sync_channel};
 use std::sync::{Arc, OnceLock};
 use std::time::{Duration, Instant};
 use tokio::sync::mpsc::{self, Sender};
@@ -130,7 +129,7 @@ pub const WEBSOCKET: &str = "websocket";
 pub const EVENTSOURCE: &str = "eventsource";
 
 /// What a live connection's thread is told.
-enum Out {
+pub(crate) enum Out {
     Frame(Vec<u8>, bool),
     Close(u16, String),
 }
@@ -138,16 +137,19 @@ enum Out {
 /// A handshake's status and response headers.
 pub(crate) type Head = (u16, Vec<(String, String)>);
 
-/// Opens an event stream, sending its body chunks to the channel.
-pub(crate) type OpenStream = dyn Fn(&Request, Sender<StreamEvent>) -> Result<Head, NetError>;
+/// Opens a connection of either kind, sending what arrives to the channel. A WebSocket also
+/// returns the relay that carries the page's frames.
+pub(crate) type OpenStream<'a> = dyn Fn(&Request, &StreamKind, Sender<StreamEvent>) -> Result<(Head, Option<Relay>), NetError>
+    + 'a;
 
-struct Relay {
-    commands: SyncSender<Out>,
-    worker: std::thread::Thread,
+/// The page's side of a WebSocket's relay: its frames and close, and the worker to wake.
+pub(crate) struct Relay {
+    pub(crate) commands: Sender<Out>,
+    pub(crate) worker: std::thread::Thread,
 }
 
 impl Relay {
-    fn try_send(&self, command: Out) -> Result<(), std::sync::mpsc::TrySendError<Out>> {
+    fn try_send(&self, command: Out) -> Result<(), mpsc::error::TrySendError<Out>> {
         let result = self.commands.try_send(command);
         self.worker.unpark();
         result
@@ -173,8 +175,7 @@ impl Streams {
     pub(crate) fn call(
         &mut self,
         call: &StreamCall,
-        sse: &OpenStream,
-        runtime: &tokio::runtime::Runtime,
+        open: &OpenStream<'_>,
     ) -> Result<StreamReply, NetError> {
         if !matches!(call, StreamCall::Close { .. })
             && let Some(reason) = crate::PayloadBudget::current_stop_reason()
@@ -189,16 +190,7 @@ impl Streams {
                     )));
                 }
                 let (tx, rx) = mpsc::channel(8);
-                let (status, headers, out) = match kind {
-                    StreamKind::WebSocket { protocols } => {
-                        let ((status, headers), out) = websocket(req, protocols, tx, runtime)?;
-                        (status, headers, Some(out))
-                    }
-                    StreamKind::EventSource => {
-                        let (status, headers) = sse(req, tx)?;
-                        (status, headers, None)
-                    }
-                };
+                let ((status, headers), out) = open(req, kind, tx)?;
                 self.next += 1;
                 let id = self.next;
                 self.conns.insert(
@@ -404,7 +396,7 @@ fn tls_config() -> Result<Arc<rustls::ClientConfig>, NetError> {
 /// Opens a WebSocket: vetted address, TLS for `wss:`, the handshake, then a thread that
 /// relays frames both ways.
 #[allow(clippy::disallowed_methods)] // a network deadline is real time
-fn websocket(
+pub(crate) fn websocket(
     req: &Request,
     protocols: &[String],
     events: Sender<StreamEvent>,
@@ -570,7 +562,7 @@ fn websocket(
         .set_read_timeout(Some(Duration::from_millis(20)))
         .and_then(|()| socket.endpoint.tcp.set_write_timeout(Some(HANDSHAKE)))
         .map_err(|e| NetError::Network(e.to_string()))?;
-    let (out_tx, out_rx) = sync_channel::<Out>(32);
+    let (out_tx, out_rx) = mpsc::channel::<Out>(32);
     let budget = socket.budget.clone();
     let worker = std::thread::spawn(move || relay(ws, out_rx, events, budget));
     let relay = Relay {
@@ -583,7 +575,7 @@ fn websocket(
 /// Moves frames between the socket and the channels until either side ends.
 fn relay(
     mut ws: tungstenite::WebSocket<Box<dyn Io>>,
-    out: Receiver<Out>,
+    mut out: mpsc::Receiver<Out>,
     events: Sender<StreamEvent>,
     budget: Option<crate::PayloadBudget>,
 ) {
@@ -616,8 +608,8 @@ fn relay(
                     }));
                     let _ = ws.flush();
                 }
-                Err(TryRecvError::Empty) => break,
-                Err(TryRecvError::Disconnected) => {
+                Err(mpsc::error::TryRecvError::Empty) => break,
+                Err(mpsc::error::TryRecvError::Disconnected) => {
                     if !closing {
                         closing = true;
                         let _ = ws.close(None);

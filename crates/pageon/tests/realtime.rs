@@ -480,7 +480,7 @@ fn unpolled_frames_spend_the_sandbox_allowance_once() {
         },
     )
     .unwrap();
-    assert_eq!(sb.websocket_tcp_bytes(), 0);
+    assert_eq!(sb.websocket_tcp_bytes(), Some(0));
     let (tab, _) = sb
         .open_tab(
             url,
@@ -490,12 +490,12 @@ fn unpolled_frames_spend_the_sandbox_allowance_once() {
             },
         )
         .unwrap();
-    let upgrade = sb.websocket_tcp_bytes();
+    let upgrade = sb.websocket_tcp_bytes().unwrap();
     assert!(upgrade > 0);
     tx.send(tungstenite::Message::Ping(vec![42].into()))
         .unwrap();
     for _ in 0..300 {
-        if sb.websocket_tcp_bytes() >= upgrade + 10 {
+        if sb.websocket_tcp_bytes().unwrap() >= upgrade + 10 {
             break;
         }
         std::thread::sleep(Duration::from_millis(10));
@@ -503,9 +503,9 @@ fn unpolled_frames_spend_the_sandbox_allowance_once() {
     let pageon::Usage::Active(ping) = sb.usage() else {
         panic!("premature stop")
     };
-    assert_eq!(ping.websocket_tcp_bytes, upgrade + 10);
+    assert_eq!(ping.websocket_tcp_bytes, Some(upgrade + 10));
     assert_eq!(ping.payload_bytes.used, baseline);
-    let mut previous = (baseline, upgrade);
+    let mut previous = (baseline, Some(upgrade));
     tx.send(tungstenite::Message::text("hello")).unwrap();
     for _ in 0..100 {
         let pageon::Usage::Active(t) = sb.usage() else {
@@ -528,8 +528,8 @@ fn unpolled_frames_spend_the_sandbox_allowance_once() {
         panic!("premature stop")
     };
     assert_eq!(t.payload_bytes.used, baseline + 5);
-    assert_eq!(t.websocket_tcp_bytes, upgrade + 17);
-    assert_eq!(sb.websocket_tcp_bytes(), upgrade + 17);
+    assert_eq!(t.websocket_tcp_bytes, Some(upgrade + 17));
+    assert_eq!(sb.websocket_tcp_bytes(), Some(upgrade + 17));
     assert_eq!(sb.payload_bytes_used(), baseline + 5);
     sb.act_tab(tab, Action::Wait(100)).unwrap();
     assert!(sb.observe_tab(tab, false).unwrap().contains("got hello"));

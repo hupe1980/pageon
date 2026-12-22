@@ -89,6 +89,8 @@ and previews. Reading it makes no page request and reserves no capacity.
 
 `websocket_tcp_bytes` counts live WebSocket traffic separately. It includes framing
 and TLS and excludes HTTP and server-sent events. Never add it to `payload_bytes`.
+The Chrome profile's client does not expose its sockets. Once such a session opens a
+WebSocket, the field is omitted rather than undercounted.
 
 The call that stops the sandbox reports `sandbox_stopped`. For example, with zero
 requests allowed, the first web navigation returns this `sandbox_stop` object.
@@ -123,6 +125,20 @@ The broker reports the failure at the next command or reply boundary. The peer
 may see a WebSocket disconnect without a close frame. Check the destination
 before repeating a send. Headers, framing and transport buffers fall outside
 the payload allowance. Use a separate network limit to cap wire traffic.
+
+Ordinary responses are read to the end and charged in full. Only a stalled live
+stream can hold bytes that are not charged yet. The HTTP client's buffers bound
+them, and pageon reports no estimate of socket traffic for HTTP or server-sent events:
+
+| Profile | Event stream | WebSocket | Session (16 streams) |
+| --- | --- | --- | --- |
+| agent | 1 MiB HTTP/2 window + 64 KiB (HTTP/1.1: about 816 KiB) | one partial message, at most 4 MiB, + 192 KiB | 17 MiB of event streams, 67 MiB of WebSockets |
+| chrome | Chrome's 6 MiB window + 64 KiB | the same | 97 MiB |
+
+The operating system's socket buffers come on top, typically up to 4 MiB (macOS)
+or 6 MiB (Linux) per connection. A loopback test offering 64 MiB to an unpolled
+event stream measured at most 0.69 MiB uncharged, socket buffers included. The agent
+profile counts its WebSocket bytes in `websocket_tcp_bytes`.
 
 The payload allowance does not cap process memory. On Linux, Rust hosts can [require a renderer memory limit](@/docs/rust.md#renderer-memory-on-linux) across tabs and preview forks. It requires a delegated cgroup v2 parent. macOS, in-process MCP and hosts without delegation reject that option. The broker needs its own resource controls.
 
