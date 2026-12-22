@@ -61,6 +61,19 @@ The `ready` row measures the whole call to `Sandbox::new`. Rust hosts can inspec
 
 For the time a user waits for a view, use the replay benchmark above.
 
+### How much does a revisit save?
+
+```sh
+cd bench
+uv run --locked pageon-bench revisit --pageon ../target/release/pageon --runs 7
+```
+
+A local site on two origins (a page revalidated by `ETag`, 600 KB of cacheable stylesheets and
+scripts) with a simulated 40 ms round trip per request (`--rtt`). Each run opens the page in a
+fresh browser: cold with an empty `--state-dir`, then warm with the directory the cold run
+left. The server counts the bytes it sends. On an Apple M4 Pro: cold 269 ms and 601 KB, warm
+55 ms and 200 bytes (one `304`).
+
 ### How much time does JSON add to a view?
 
 ```sh

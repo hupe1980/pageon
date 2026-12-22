@@ -169,6 +169,10 @@ impl Env for BrokerEnv {
         }
     }
 
+    fn preconnect(&self, req: &Request) {
+        let _ = self.ask(EnvCall::Preconnect(Box::new(req.clone())));
+    }
+
     fn stream(&self, call: &pageon_env::StreamCall) -> Result<pageon_env::StreamReply, NetError> {
         match self.ask(EnvCall::Stream(Box::new(call.clone())))? {
             EnvReply::Stream(r) => r,

@@ -322,6 +322,12 @@ def cmd_engines(args) -> int:
     return engines.main(args)
 
 
+def cmd_revisit(args) -> int:
+    from . import revisit
+
+    return revisit.main(args)
+
+
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(prog="pageon-bench", description="pageon's serializer proof (the serializer proof)")
     ap.add_argument("--version", action="version", version=__version__)
@@ -402,6 +408,13 @@ def main(argv: list[str] | None = None) -> int:
     c.add_argument("--pageon", help="the pageon binary (default: $PAGEON or `pageon` on PATH)")
     c.add_argument("--json", action="store_true")
     c.set_defaults(fn=cmd_engines)
+
+    c = sub.add_parser("revisit", help="first view cold vs warm from the state directory's HTTP cache")
+    c.add_argument("--runs", type=int, default=7)
+    c.add_argument("--rtt", type=float, default=40.0, help="simulated round trip per request (ms)")
+    c.add_argument("--pageon", help="the pageon binary (default: $PAGEON_BIN, $PAGEON or `pageon` on PATH)")
+    c.add_argument("--json", action="store_true")
+    c.set_defaults(fn=cmd_revisit)
 
     args = ap.parse_args(argv)
     try:

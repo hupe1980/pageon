@@ -37,6 +37,9 @@ pub struct Exchange {
     /// The request body, base64, when it is not valid UTF-8.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub request_body_base64: Option<String>,
+    /// Whether the live environment's HTTP cache answered (replayed the same way).
+    #[serde(default, skip_serializing_if = "crate::CacheUse::is_network")]
+    pub cache: crate::CacheUse,
 }
 
 fn text_or_base64(bytes: &[u8]) -> (Option<String>, Option<String>) {
@@ -73,6 +76,7 @@ impl Exchange {
             error: None,
             request_body,
             request_body_base64,
+            cache: r.cache,
         }
     }
 
@@ -102,6 +106,7 @@ impl Exchange {
             status: self.status,
             headers: self.headers.clone(),
             body,
+            cache: self.cache,
         })
     }
 }
@@ -576,6 +581,7 @@ impl<E: Env> Env for Recording<E> {
                     error: Some(e.to_string()),
                     request_body,
                     request_body_base64,
+                    cache: crate::CacheUse::Network,
                 }
             }
         };
@@ -600,6 +606,14 @@ impl<E: Env> Env for Recording<E> {
         self.body_bytes.set(total);
         self.log.borrow_mut().exchanges.push(ex);
         r
+    }
+
+    /// Passed on while live; a replay or a resumed recording serving its log sends nothing.
+    fn preconnect(&self, req: &Request) {
+        let serving = self.resume.borrow().as_ref().is_some_and(|r| r.serve);
+        if !serving && !self.replaying() {
+            self.inner.preconnect(req);
+        }
     }
 
     fn stream(&self, call: &crate::StreamCall) -> Result<crate::StreamReply, NetError> {

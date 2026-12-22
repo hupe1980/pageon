@@ -117,6 +117,8 @@ pub fn fixtures() -> Log {
 pub struct Capture {
     pub replay: Replay,
     pub seen: RefCell<Vec<Request>>,
+    /// Preconnect hints, and fetches, in order: `preconnect URL` / `GET URL`.
+    pub events: RefCell<Vec<String>>,
 }
 
 impl Capture {
@@ -124,6 +126,7 @@ impl Capture {
         Self {
             replay: Replay::new(log),
             seen: RefCell::new(Vec::new()),
+            events: RefCell::new(Vec::new()),
         }
     }
 
@@ -156,7 +159,16 @@ impl Capture {
 impl Env for Capture {
     fn fetch(&self, req: &Request) -> Result<Response, NetError> {
         self.seen.borrow_mut().push(req.clone());
+        self.events
+            .borrow_mut()
+            .push(format!("{} {}", req.method, req.url));
         self.replay.fetch(req)
+    }
+
+    fn preconnect(&self, req: &Request) {
+        self.events
+            .borrow_mut()
+            .push(format!("preconnect {} {}", req.url, req.source.site));
     }
 
     fn now_ms(&self) -> Result<u64, NetError> {

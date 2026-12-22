@@ -74,18 +74,6 @@ fn the_request_may_allow_the_private_network() {
 }
 
 #[test]
-fn dns_answers_on_the_private_network_are_refused() {
-    // `localhost` is refused from the URL already; the resolver is checked on its own here
-    // (a public name that resolves or rebinds to a private address takes this path).
-    let live = Live::default();
-    let err = live
-        .resolve_public("localhost")
-        .err()
-        .unwrap_or_else(|| panic!("localhost must not resolve to a public address"));
-    assert!(err.contains("private network address"), "{err}");
-}
-
-#[test]
 fn requests_go_through_the_proxy() {
     let port = echo_once();
     let live = Live::default()
@@ -163,16 +151,18 @@ fn direct_loopback_grants_do_not_widen_network_access() {
     let grant = Loopback::Origin("http://localhost:3000".into());
     assert!(grant.allows_request("ws://localhost:3000/socket"));
     assert!(!grant.allows_request("ws://localhost:3001/socket"));
+    // A loopback grant goes direct, never through a proxy (here a dead one).
+    let port = echo_once();
     let proxy = Live::default()
         .with_proxy("http://127.0.0.1:9")
         .unwrap_or_else(|e| panic!("{e}"));
-    assert!(matches!(
-        proxy.fetch(&Request {
+    let r = proxy
+        .fetch(&Request {
             loopback_only: true,
-            ..Request::get("http://localhost:9/")
-        }),
-        Err(NetError::Blocked(_))
-    ));
+            ..Request::get(format!("http://localhost:{port}/direct"))
+        })
+        .unwrap_or_else(|e| panic!("{e}"));
+    assert_eq!(String::from_utf8_lossy(&r.body), "GET /direct HTTP/1.1");
 }
 
 #[test]
@@ -210,4 +200,43 @@ fn local_pages_require_regular_files() {
         Live::default().fetch(&Request::get("file:///dev/null")),
         Err(NetError::Blocked(_))
     ));
+}
+
+/// Every profile this build has.
+fn profiles() -> Vec<Live> {
+    vec![
+        Live::default(),
+        #[cfg(feature = "chrome")]
+        Live::browser_compatible(pageon_env::Limits::default(), pageon_env::Platform::host())
+            .unwrap_or_else(|e| panic!("{e}")),
+    ]
+}
+
+#[test]
+fn a_session_counts_its_http_socket_bytes() {
+    use std::io::Read;
+    for live in profiles() {
+        let l = TcpListener::bind("127.0.0.1:0").unwrap_or_else(|e| panic!("{e}"));
+        let port = l.local_addr().map(|a| a.port()).unwrap_or_default();
+        let server = std::thread::spawn(move || {
+            let (mut s, _) = l.accept().unwrap_or_else(|e| panic!("{e}"));
+            let mut head = Vec::new();
+            let mut b = [0u8; 1];
+            while !head.ends_with(b"\r\n\r\n") {
+                if s.read(&mut b).unwrap_or(0) == 0 {
+                    break;
+                }
+                head.push(b[0]);
+            }
+            let reply = b"HTTP/1.1 200 OK\r\ncontent-length: 5\r\nconnection: close\r\n\r\nhello";
+            s.write_all(reply).unwrap_or_else(|e| panic!("{e}"));
+            (head.len() + reply.len()) as u64
+        });
+        let budget = pageon_env::PayloadBudget::new(1 << 20);
+        let (r, _) = budget.scope(|| live.fetch(&allowed(&format!("http://127.0.0.1:{port}/"))));
+        assert_eq!(r.unwrap_or_else(|e| panic!("{e}")).body, b"hello");
+        let server_total = server.join().unwrap_or_else(|_| panic!("server failed"));
+        assert_eq!(budget.socket_bytes(), server_total, "{:?}", live.profile());
+        assert_eq!(budget.used(), 5, "payload counts the body only");
+    }
 }

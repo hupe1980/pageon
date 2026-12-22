@@ -277,7 +277,12 @@ fn pseudo_order(b: &[u8]) -> String {
 }
 
 fn chrome() -> Live {
-    Live::browser_compatible_trusting_any(Limits::default()).unwrap_or_else(|e| panic!("{e}"))
+    use rustls::pki_types::pem::PemObject as _;
+    let ca = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/tls/ca.pem");
+    let ca = rustls::pki_types::CertificateDer::from_pem_file(ca).unwrap_or_else(|e| panic!("{e}"));
+    Live::browser_compatible(Limits::default(), pageon_env::Platform::host())
+        .unwrap_or_else(|e| panic!("{e}"))
+        .trusting_only(vec![ca.to_vec()])
 }
 
 const PROBE: &str = r#"<p id=out></p><script>
@@ -357,6 +362,29 @@ fn one_chrome_at_every_layer() {
         h("accept").as_deref(),
         Some(pageon_env::chrome::ACCEPT_DOCUMENT)
     );
+    // Chrome's navigation order on HTTP/1.1 (captured).
+    let names: Vec<&str> = headers.iter().map(|(k, _)| k.as_str()).collect();
+    assert_eq!(
+        names,
+        [
+            "host",
+            "connection",
+            "sec-ch-ua",
+            "sec-ch-ua-mobile",
+            "sec-ch-ua-platform",
+            "upgrade-insecure-requests",
+            "user-agent",
+            "accept",
+            "sec-fetch-site",
+            "sec-fetch-mode",
+            "sec-fetch-user",
+            "sec-fetch-dest",
+            "accept-encoding",
+            "accept-language",
+            "priority",
+        ]
+    );
+    assert_eq!(h("priority").as_deref(), Some("u=0, i"));
     // Scripts read what the headers said.
     assert_eq!(v["ua"], p.user_agent());
     assert_eq!(v["webdriver"], false);
@@ -490,6 +518,18 @@ fn event_streams_are_chromes() {
         .find(|(k, _)| k == "user-agent")
         .map(|(_, v)| v);
     assert_eq!(ua, Some(&Profile::chrome().user_agent()));
+    let names: Vec<&str> = headers.iter().map(|(k, _)| k.as_str()).collect();
+    assert_eq!(
+        names[..5],
+        [
+            "host",
+            "connection",
+            "pragma",
+            "cache-control",
+            "user-agent"
+        ],
+        "{names:?}"
+    );
     // HTTP/2: the same connection preface.
     let listener = TcpListener::bind("127.0.0.1:0").unwrap_or_else(|e| panic!("{e}"));
     let port = listener.local_addr().map_or(0, |a| a.port());
@@ -587,6 +627,6 @@ fn websockets_are_chromes() {
     assert_eq!(h("user-agent"), Some(Profile::chrome().user_agent()));
     assert_eq!(h("origin").as_deref(), Some("https://localhost"));
     assert_eq!(h("upgrade").as_deref(), Some("websocket"));
-    // The Chrome client hides its socket: no partial WebSocket TCP total.
-    assert_eq!(budget.websocket_tcp_bytes(), None);
+    // Chrome's sockets are counted too: the handshake and the greeting at least.
+    assert!(budget.socket_bytes() > 0);
 }

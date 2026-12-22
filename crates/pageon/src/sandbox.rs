@@ -127,10 +127,9 @@ pub struct SessionTotals {
     pub requests: Allowance,
     /// Application payload, including queued stream data.
     pub payload_bytes: Allowance,
-    /// Live WebSocket socket traffic only, including framing and TLS. Absent once the
-    /// `chrome` profile opened a WebSocket: its client does not expose the socket.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub websocket_tcp_bytes: Option<u64>,
+    /// Bytes read and written on the session's sockets (HTTP, event streams, WebSockets),
+    /// below TLS: headers, framing, TLS records and read-ahead included. Both profiles.
+    pub socket_bytes: u64,
 }
 
 /// Session usage at the instant of inspection. No capacity is reserved.
@@ -437,12 +436,6 @@ impl<E: Env> Sandbox<E> {
     #[allow(clippy::disallowed_methods)] // Host startup is measured independently of the page clock.
     pub fn new(env: E, options: SandboxOptions) -> Result<Self, SandboxError> {
         let start = Instant::now();
-        // The macOS apply-method probe (a throwaway caged child) needs no policy. Run it
-        // while the policy compiles; procage caches the result for the process.
-        #[cfg(target_os = "macos")]
-        let probe = std::thread::spawn(|| {
-            let _ = procage::macos::probe();
-        });
         if let Some(limit) = &options.run_memory {
             if limit.mib == 0 || limit.cgroup.as_os_str().is_empty() {
                 return Err(SandboxError::Cage(
@@ -504,9 +497,6 @@ impl<E: Env> Sandbox<E> {
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::inherit());
-        // Spawning consults the cached probe result; a failed probe still fails the spawn.
-        #[cfg(target_os = "macos")]
-        let _ = probe.join();
         let prepared = Instant::now();
         let mut child = cage.spawn(&mut cmd).map_err(|e| cage_error(&e))?;
         let spawned = Instant::now();
@@ -611,7 +601,7 @@ impl<E: Env> Sandbox<E> {
     }
 
     fn totals(&self) -> (SessionTotals, bool) {
-        let (used, limit, websocket_tcp_bytes, stopping) = self.payload.snapshot();
+        let (used, limit, socket_bytes, stopping) = self.payload.snapshot();
         (
             SessionTotals {
                 requests: Allowance {
@@ -619,7 +609,7 @@ impl<E: Env> Sandbox<E> {
                     limit: self.request_limit,
                 },
                 payload_bytes: Allowance { used, limit },
-                websocket_tcp_bytes,
+                socket_bytes,
             },
             stopping,
         )
@@ -657,12 +647,11 @@ impl<E: Env> Sandbox<E> {
         self.payload.used()
     }
 
-    /// TCP bytes read and written by live WebSockets, including upgrades,
-    /// framing, TLS records and read-ahead. Excludes HTTP fetches and SSE.
-    /// This diagnostic counts socket I/O independently of the payload limit.
-    /// `None` once the `chrome` profile opened a WebSocket (no socket access).
-    pub fn websocket_tcp_bytes(&self) -> Option<u64> {
-        self.payload.websocket_tcp_bytes()
+    /// Bytes read and written on every socket of the session (HTTP fetches, event streams,
+    /// WebSockets), below TLS: headers, framing, TLS records and read-ahead included, in
+    /// both profiles. A diagnostic independent of the payload limit.
+    pub fn socket_bytes(&self) -> u64 {
+        self.payload.socket_bytes()
     }
 
     fn payload_error(&mut self) -> SandboxError {
@@ -1590,7 +1579,13 @@ struct Serving {
     /// The command is the agent's input: passkeys may be used (never on a load, a person's
     /// input or a lookahead).
     passkeys: bool,
+    /// Preconnect hints passed on for this command.
+    preconnects: usize,
 }
+
+/// Most preconnect hints one command passes on: a renderer cannot make the broker open
+/// connections without end.
+const MAX_PRECONNECTS: usize = 16;
 
 /// The staged files an upload action names (download handles are the tab's own).
 fn uploaded(action: &Action) -> Vec<String> {
@@ -1645,6 +1640,7 @@ impl Serving {
                         serde_json::to_value(action).unwrap_or_default(),
                     )
                 }),
+                preconnects: 0,
             },
             Op::Lookahead { tab: t, actions } => Self {
                 allow_private: tabs.get(t).is_some_and(|p| p.0),
@@ -1653,11 +1649,13 @@ impl Serving {
                 files: actions.iter().flat_map(uploaded).collect(),
                 step: None,
                 passkeys: false,
+                preconnects: 0,
             },
             Op::Cdp { message, options } | Op::Bidi { message, options } => Self {
                 allow_private: options.allow_private_network,
                 loopback: options.loopback.clone(),
                 passkeys: true,
+                preconnects: 0,
                 // `DOM.setFileInputFiles` / `input.setFiles`: staged paths or names.
                 files: serde_json::from_str::<serde_json::Value>(message)
                     .ok()
@@ -1767,6 +1765,20 @@ fn answer<E: Env>(
             }),
         }),
         EnvCall::Stream(call) => EnvReply::Stream(stream(env, serving, jar, branch, *call)),
+        EnvCall::Preconnect(req) => {
+            // Only the URL and method come from the content process; the grant is the
+            // command's. A lookahead opens nothing.
+            if !branch && req.method == "GET" && serving.preconnects < MAX_PRECONNECTS {
+                serving.preconnects += 1;
+                let mut hint = pageon_env::Request::get(&req.url);
+                hint.source = req.source.clone();
+                hint.allow_private = serving.allow_private;
+                hint.loopback_only =
+                    !hint.allow_private && serving.loopback.allows_request(&hint.url);
+                env.preconnect(&hint);
+            }
+            EnvReply::Flag(true)
+        }
         EnvCall::Records => EnvReply::Flag(env.recorder().is_some()),
         EnvCall::Profile => EnvReply::Profile(env.profile()),
         EnvCall::Step(mut step) => {
@@ -2100,6 +2112,37 @@ mod tests {
         fn random_u64(&self) -> Result<u64, pageon_env::NetError> {
             Ok(0)
         }
+        fn preconnect(&self, req: &pageon_env::Request) {
+            let mut hint = req.clone();
+            hint.method = "PRECONNECT".into();
+            self.0.borrow_mut().push(hint);
+        }
+    }
+
+    /// A renderer's preconnect hints carry the command's grant, are capped per command, and
+    /// open nothing from a lookahead.
+    #[test]
+    fn preconnect_hints_are_the_brokers_to_shape() {
+        let env = Seen::default();
+        let mut tabs = std::collections::HashMap::new();
+        tabs.insert(1, (false, Default::default()));
+        let mut serving = Serving::of(&act(1, "click e1", false), &tabs);
+        for i in 0..100 {
+            let mut req = pageon_env::Request::get(format!("https://o{i}.test/"));
+            req.allow_private = true;
+            req.headers.push(("cookie".into(), "stolen=1".into()));
+            let call = EnvCall::Preconnect(Box::new(req));
+            let _ = answer(&env, &mut serving, &mut BrokerJar::default(), false, call);
+        }
+        let call = EnvCall::Preconnect(Box::new(pageon_env::Request::get("https://late.test/")));
+        let mut fresh = Serving::of(&act(1, "click e1", false), &tabs);
+        let _ = answer(&env, &mut fresh, &mut BrokerJar::default(), true, call);
+        let seen = env.0.borrow();
+        assert_eq!(seen.len(), MAX_PRECONNECTS);
+        assert!(
+            seen.iter()
+                .all(|r| !r.allow_private && r.headers.is_empty())
+        );
     }
 
     fn act(tab: u32, a: &str, person: bool) -> Op {
@@ -2403,6 +2446,7 @@ mod tests {
                     ("set-cookie".into(), "theme=dark; Path=/".into()),
                 ],
                 body: Vec::new(),
+                cache: Default::default(),
             })
         }
         fn now_ms(&self) -> Result<u64, pageon_env::NetError> {

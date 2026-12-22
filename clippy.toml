@@ -7,5 +7,5 @@ disallowed-methods = [
     { path = "std::collections::hash_map::RandomState::new", reason = "draw randomness through pageon_env::Env::random_u64" },
 ]
 disallowed-types = [
-    { path = "reqwest::Client", reason = "fetch through pageon_env::Env" },
+    { path = "pageon_transport::Transport", reason = "fetch through pageon_env::Env" },
 ]

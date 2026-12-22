@@ -31,9 +31,9 @@
 //! assert_eq!(net.cookies(0)[0].name, "sid");
 //! ```
 
-mod cache;
 pub mod cookie;
 mod fetch;
+pub mod hints;
 pub mod refusal;
 pub mod robots;
 pub mod site;
@@ -49,6 +49,9 @@ pub use robots::Robots;
 pub use state::{Item, OriginState, StorageState};
 pub use storage::{QuotaExceeded, Storage};
 use url::Url;
+
+/// Most origins one document hints to preconnect.
+pub const MAX_PRECONNECTS: usize = 6;
 
 /// What a request is for.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
@@ -470,6 +473,9 @@ pub struct RequestEntry {
     pub cookies_rejected: Vec<String>,
     /// Served from the session's HTTP cache (no request was sent).
     pub from_cache: bool,
+    /// Served from the HTTP cache after the server confirmed it (`304 Not Modified`).
+    #[serde(default)]
+    pub revalidated: bool,
 }
 
 impl fmt::Display for RequestEntry {
@@ -494,6 +500,8 @@ impl fmt::Display for RequestEntry {
         }
         if self.from_cache {
             f.write_str(" (cache)")?;
+        } else if self.revalidated {
+            f.write_str(" (revalidated)")?;
         }
         match &self.outcome {
             Outcome::Ok => {}
@@ -511,7 +519,7 @@ impl fmt::Display for RequestEntry {
 pub struct Net {
     generation: u64,
     jar: cookie::Jar,
-    pub(crate) cache: cache::Cache,
+    pub(crate) cache: pageon_env::cache::Cache,
     local: HashMap<String, Storage>,
     session: HashMap<String, Storage>,
     /// Whether requests may reach the private network (default: no).
@@ -563,6 +571,20 @@ impl Net {
         fetch::fetch(self, env, req, now)
     }
 
+    /// Hints that `client`'s document will soon request these URLs (its stylesheets, scripts,
+    /// `rel=preconnect` links): the environment may open connections to their origins now, at
+    /// most [`MAX_PRECONNECTS`] distinct origins and never the document's own. A URL a fetch
+    /// would refuse (private network, mixed content, `file:`) gives no hint. Nothing is sent
+    /// or logged, so recordings and replays are unchanged.
+    pub fn preconnect(
+        &self,
+        env: &dyn pageon_env::Env,
+        client: &Client,
+        urls: impl IntoIterator<Item = Url>,
+    ) {
+        fetch::preconnect(self, env, client, urls);
+    }
+
     /// The handshake request of a realtime connection a document opens: a WebSocket
     /// (`ws:`/`wss:`, cookies as for its `http(s):` URL, always with `Origin`) or an event
     /// stream (`http(s):`, cookies when same-origin or `with_credentials`). The egress checks
@@ -596,6 +618,7 @@ impl Net {
             outcome,
             cookies_rejected: Vec::new(),
             from_cache: false,
+            revalidated: false,
         });
     }
 

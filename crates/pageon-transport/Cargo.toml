@@ -1,0 +1,51 @@
+[package]
+name = "pageon-transport"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+authors.workspace = true
+description = "pageon's network transport: vetted dialing, TLS, HTTP/1.1 and HTTP/2, pooling and socket counters, as pageon's agent or as an exact Chrome"
+readme = "README.md"
+keywords = ["http", "tls", "browser", "agents"]
+categories = ["network-programming", "web-programming"]
+
+[dependencies]
+bytes = "1"
+http = "1"
+http-body = "1"
+http-body-util = "0.1"
+tokio = { version = "1", features = ["rt", "time", "sync", "net", "io-util", "macros"] }
+tokio-util = { version = "0.7", default-features = false, features = ["io"] }
+futures-util = { version = "0.3", default-features = false }
+base64 = "0.22"
+async-compression = { version = "0.4", default-features = false, features = ["tokio", "gzip", "zlib", "brotli", "zstd"] }
+tokio-tungstenite = { version = "0.30", default-features = false, features = ["handshake"] }
+# HTTP/1.1 and HTTP/2 client connections over any socket, with Chrome's frame and header order.
+# Pinned exactly: the fingerprint depends on its encoders (and on http2, which it pins).
+wreq-proto = "=0.2.6"
+# The agent profile's TLS (no C toolchain beyond aws-lc).
+rustls = "0.23"
+tokio-rustls = { version = "0.26", default-features = false }
+rustls-platform-verifier = "0.7"
+aws-lc-rs = "1.19"
+# The chrome profile's TLS: BoringSSL, as Chrome. Needs cmake and clang.
+btls = { version = "=0.5.6", optional = true }
+tokio-btls = { version = "=0.5.6", optional = true }
+webpki-root-certs = { version = "1", optional = true }
+brotli = { version = "8", optional = true, default-features = false, features = ["std"] }
+
+[dev-dependencies]
+tokio = { version = "1", features = ["rt", "time", "sync", "net", "io-util", "macros"] }
+tokio-rustls = { version = "0.26", default-features = false, features = ["aws_lc_rs"] }
+http2 = "=0.5.20"
+serde_json.workspace = true
+flate2 = "1"
+tokio-tungstenite = { version = "0.30", default-features = false, features = ["handshake"] }
+
+[features]
+chrome = ["dep:btls", "dep:tokio-btls", "dep:webpki-root-certs", "dep:brotli"]
+
+[lints]
+workspace = true

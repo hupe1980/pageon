@@ -1524,7 +1524,11 @@ fn usage_reads_do_not_spend_or_start_sessions() {
         serde_json::json!({"used":count,"limit":10})
     );
     assert_eq!(first["payload_bytes"]["limit"], 8192);
-    assert_eq!(first["websocket_tcp_bytes"], 0);
+    // The two page loads crossed the sockets; reading usage adds nothing below.
+    assert!(
+        first["socket_bytes"].as_u64().is_some_and(|n| n > 0),
+        "{first}"
+    );
     for _ in 1..100 {
         assert_eq!(read(), first);
     }

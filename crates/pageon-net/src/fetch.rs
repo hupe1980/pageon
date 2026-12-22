@@ -1,6 +1,7 @@
 //! Main fetch: egress policy, request headers, cookies, redirects, CORS and response tainting
 //! (the parts of the Fetch standard a browser engine without a cache needs).
 
+use pageon_env::CacheUse;
 use pageon_env::{Env, NetError, Request, private_host_of};
 use url::Url;
 
@@ -188,6 +189,44 @@ fn referrer(client: &Client, url: &Url) -> Option<String> {
     }
 }
 
+pub(crate) fn preconnect(
+    net: &Net,
+    env: &dyn Env,
+    client: &Client,
+    urls: impl IntoIterator<Item = Url>,
+) {
+    let own = client.url.origin().ascii_serialization();
+    let mut seen: Vec<String> = Vec::new();
+    for url in urls {
+        if seen.len() >= crate::MAX_PRECONNECTS {
+            break;
+        }
+        if !matches!(url.scheme(), "http" | "https") {
+            continue;
+        }
+        let origin = url.origin().ascii_serialization();
+        if origin == own || seen.contains(&origin) {
+            continue;
+        }
+        let req = FetchRequest::subresource(url.clone(), Dest::Fetch, client.clone());
+        if egress(net, &req, &url).is_err() {
+            continue;
+        }
+        seen.push(origin);
+        let mut hint = Request::get(url.as_str());
+        hint.source = pageon_env::RequestSource {
+            origin: own.clone(),
+            frame: client.frame_id,
+            generation: client.generation,
+            destination: String::new(),
+            site: client.top_site.clone(),
+        };
+        hint.allow_private = net.allow_private;
+        hint.loopback_only = !net.allow_private && net.loopback.allows(&url);
+        env.preconnect(&hint);
+    }
+}
+
 /// The browser's rules for where a request may go. `from` is the previous URL of a redirect
 /// chain (`None` for the first hop).
 fn egress(net: &Net, req: &FetchRequest, url: &Url) -> Result<(), FetchError> {
@@ -288,6 +327,7 @@ fn fetch_robots(
             outcome: Outcome::Ok,
             cookies_rejected: Vec::new(),
             from_cache: false,
+            revalidated: false,
         };
         let mut req = pageon_env::Request::get(url.as_str());
         req.allow_private = run.net.allow_private;
@@ -423,6 +463,8 @@ struct Run<'a> {
     env: &'a dyn Env,
     now: u64,
     rejected: Vec<String>,
+    /// How a cache served the last request sent: the session's, or the environment's.
+    cached: CacheUse,
 }
 
 impl Run<'_> {
@@ -449,6 +491,32 @@ impl Run<'_> {
                 headers.push(("cookie".into(), cookies));
             }
         }
+        // The HTTP cache sits below Fetch: policy and robots already ran for this hop.
+        let key = (method == "GET").then(|| pageon_env::cache::Key {
+            site: top_site.clone(),
+            url: url.to_string(),
+        });
+        self.cached = CacheUse::Network;
+        let plain = headers.clone();
+        let mut validating = false;
+        if let Some(k) = &key {
+            match self.net.cache.lookup(k, &plain, self.now) {
+                pageon_env::cache::Lookup::Fresh(e) => {
+                    self.cached = CacheUse::Fresh;
+                    return Ok(pageon_env::Response {
+                        status: e.status,
+                        headers: e.headers,
+                        body: e.body,
+                        cache: CacheUse::Fresh,
+                    });
+                }
+                pageon_env::cache::Lookup::Validate(conditional) => {
+                    headers.extend(conditional);
+                    validating = true;
+                }
+                pageon_env::cache::Lookup::Miss => {}
+            }
+        }
         let r = self
             .env
             .fetch(&Request {
@@ -461,6 +529,7 @@ impl Run<'_> {
                     frame: req.client.as_ref().map_or(0, |c| c.frame_id),
                     generation: req.client.as_ref().map_or(0, |c| c.generation),
                     destination: req.dest.as_str().into(),
+                    site: top_site.clone(),
                 },
                 method: method.to_string(),
                 url: url.to_string(),
@@ -481,6 +550,7 @@ impl Run<'_> {
                 }),
             })
             .map_err(|e| net_error(url, e))?;
+        self.cached = r.cache;
         if credentials {
             for (k, v) in &r.headers {
                 if k == "set-cookie"
@@ -493,6 +563,28 @@ impl Run<'_> {
                     self.rejected.push(format!("{name} ({why})"));
                 }
             }
+        }
+        if let Some(k) = &key {
+            if validating
+                && r.status == 304
+                && let Some(e) = self.net.cache.refresh(k, &plain, &r.headers, self.now)
+            {
+                self.cached = CacheUse::Revalidated;
+                return Ok(pageon_env::Response {
+                    status: e.status,
+                    headers: e.headers,
+                    body: e.body,
+                    cache: CacheUse::Revalidated,
+                });
+            }
+            if r.status != 304 && r.status != 206 {
+                self.net
+                    .cache
+                    .store(k.clone(), &plain, r.status, &r.headers, &r.body, self.now);
+            }
+        } else if !matches!(method, "HEAD" | "OPTIONS" | "TRACE") && r.status < 400 {
+            // An unsafe method that succeeded makes stored responses for its URL stale.
+            self.net.cache.invalidate(url.as_str());
         }
         Ok(r)
     }
@@ -507,27 +599,12 @@ pub(crate) fn fetch(
     if matches!(req.dest, Dest::Fetch | Dest::Xhr) {
         req.headers.retain(|(k, _)| !forbidden(k));
     }
-    let cacheable = req.method == "GET"
-        && matches!(req.dest, Dest::Script | Dest::Style | Dest::Image)
-        && egress(net, &req, &req.url).is_ok();
-    if cacheable && let Some(hit) = net.cache.get(req.url.as_str(), now).cloned() {
-        net.log.push(RequestEntry {
-            method: req.method.clone(),
-            url: req.url.to_string(),
-            dest: req.dest,
-            status: Some(hit.status),
-            final_url: hit.redirected.then(|| hit.url.to_string()),
-            outcome: Outcome::Ok,
-            cookies_rejected: Vec::new(),
-            from_cache: true,
-        });
-        return Ok(hit);
-    }
     let mut run = Run {
         net,
         env,
         now,
         rejected: Vec::new(),
+        cached: CacheUse::Network,
     };
     let mut entries = Vec::new();
     let result = main(&mut run, &req, &mut entries);
@@ -539,7 +616,8 @@ pub(crate) fn fetch(
         final_url: None,
         outcome: Outcome::Ok,
         cookies_rejected: std::mem::take(&mut run.rejected),
-        from_cache: false,
+        from_cache: run.cached == CacheUse::Fresh,
+        revalidated: run.cached == CacheUse::Revalidated,
     };
     match &result {
         Ok(f) => {
@@ -553,9 +631,6 @@ pub(crate) fn fetch(
         }
         Err(FetchError::Cors(m)) => entry.outcome = Outcome::Cors(m.clone()),
         Err(e) => entry.outcome = Outcome::Failed(e.to_string()),
-    }
-    if cacheable && let Ok(f) = &result {
-        run.net.cache.put(req.url.as_str(), f, now);
     }
     run.net.log.extend(entries);
     run.net.log.push(entry);
@@ -851,6 +926,7 @@ fn preflight(
         outcome: Outcome::Ok,
         cookies_rejected: Vec::new(),
         from_cache: false,
+        revalidated: false,
     };
     let result = (|| {
         let r = run.send(req, "OPTIONS", url, headers, Vec::new(), false)?;

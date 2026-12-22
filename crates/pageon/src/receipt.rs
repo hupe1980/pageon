@@ -240,6 +240,7 @@ mod tests {
             status: 200,
             headers: vec![],
             body: b"MARKER".to_vec(),
+            cache: Default::default(),
         })));
         history.record(&EnvReply::Fetch(Err(NetError::Blocked(
             "held: MARKER".into(),

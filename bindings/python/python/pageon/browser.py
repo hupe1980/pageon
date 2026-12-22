@@ -208,6 +208,8 @@ class Browser:
         profile: str = "agent",
         platform: str | None = None,
         signature_tag: str | None = None,
+        proxy: str | None = None,
+        state_dir: str | os.PathLike[str] | None = None,
         cross_site_writes: str = "allow",
         identity: str | os.PathLike[str] | None = None,
         passkeys: str | os.PathLike[str] | None = None,
@@ -261,6 +263,14 @@ class Browser:
             args += ["--platform", platform]
         if signature_tag is not None:
             args += ["--signature-tag", signature_tag]
+        if proxy is not None:
+            if replay is not None:
+                raise ValueError("proxy has no effect on a replayed session")
+            args += ["--proxy", proxy]
+        if state_dir is not None:
+            if replay is not None:
+                raise ValueError("state_dir has no effect on a replayed session")
+            args += ["--state-dir", os.fspath(Path(state_dir))]
         if cross_site_writes != "allow":
             args += ["--cross-site-writes", cross_site_writes]
         if private_network is True:

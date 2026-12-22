@@ -52,6 +52,12 @@ Every request, clock reading and random draw goes through one `Env`:
 
 They compose: `Session::new(&Secrets::new(Policy::new(Live::default())...))`.
 
+Every session keeps an HTTP cache after RFC 9111 in memory. `Live::default().with_state_dir(dir)?`
+(or `Config::state_dir`) keeps another in `dir` across runs, one file per profile, written only
+by the process that owns the `Live`. A `Response` says whether it came from there
+(`cache: CacheUse::Fresh` or `Revalidated`), and the request list shows `(cache)` or
+`(revalidated)`.
+
 ## Embedding a configured browser
 
 `pageon::Config` is the session the `pageon` binary assembles from its flags: origin sets,
@@ -179,13 +185,12 @@ Use `sandbox.usage()` to read effective limits and totals together. Match
 For an active session, `totals.requests.limit.saturating_sub(totals.requests.used)`
 gives the remaining attempts at the time of the read.
 
-Use `sandbox.websocket_tcp_bytes()` to measure TCP bytes read and written by
-live WebSockets. The total includes upgrades, TLS records, control frames and
-read-ahead. For example, an unencrypted five-byte server message in a single
-unmasked frame adds seven TCP bytes and five payload bytes. The counter excludes
-HTTP fetches, server-sent events, packet headers and retransmissions. It sets no
-traffic limit. It returns `None` once a `chrome` session opened a WebSocket: that
-client does not expose its sockets.
+Use `sandbox.socket_bytes()` to measure the bytes read and written on every
+socket of the session: HTTP fetches, server-sent events and WebSockets, with
+headers, TLS records, control frames and read-ahead, in both profiles. For
+example, an unencrypted five-byte server message in a single unmasked WebSocket
+frame adds seven socket bytes and five payload bytes. Packet headers and
+retransmissions are not included. It sets no traffic limit.
 
 ```rust
 sandbox.set_command_timeout(std::time::Duration::from_secs(5));

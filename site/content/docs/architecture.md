@@ -17,9 +17,10 @@ and what a page can do, and reuses proven components for the rest.
 | The DOM (an arena with handles that never alias) | html5ever (HTML parsing) |
 | The bindings, generated from the WebIDL standards | V8 (JavaScript) |
 | The event loop, on a virtual clock | Stylo, Taffy, Parley (style, layout, text) |
-| Networking semantics: Fetch, CORS, cookies, storage | rustls, hyper (transport) |
+| Networking semantics: Fetch, CORS, cookies, storage, the HTTP cache | wreq-proto and http2 (HTTP/1.1, HTTP/2), rustls and BoringSSL (TLS) |
 | The box tree, its layout and paint, the accessibility tree and the agent views | vello_cpu (pixels) |
-| The process model, policy and vault | procage (the sandbox) |
+| The transport: vetted dialing, pooling by site, proxies, socket counters, preconnect | procage (the sandbox) |
+| The process model, policy and vault | |
 
 ## The crates
 
@@ -31,9 +32,10 @@ and what a page can do, and reuses proven components for the rest.
 | `pageon-layout` | pageon's box tree laid out with Taffy and Parley on bundled fonts, visibility, cover, hit-testing, paint |
 | `pageon-ax` | Roles (HTML-AAM, ARIA), names (AccName 1.2), states |
 | `pageon-agent` | The `ax` view: refs, quoting, marks, budgets, diffs |
-| `pageon-net` | Fetch, CORS, cookies (RFC 6265bis, PSL, CHIPS), storage, the egress policy, the request log |
+| `pageon-net` | Fetch, CORS, cookies (RFC 6265bis, PSL, CHIPS), storage, the session's HTTP cache, preconnect hints, the egress policy, the request log |
 | `pageon-dom` | The document model, parsing and serialization |
-| `pageon-env` | The single seam for network, clock and randomness: live, recorded, replayed |
+| `pageon-env` | The single seam for network, clock and randomness: live, recorded, replayed; the persistent HTTP cache |
+| `pageon-transport` | One transport for both profiles: TLS, HTTP/1.1 and HTTP/2, pools partitioned by grant and site, proxies, WebSockets, byte counters |
 
 ## Design principles
 

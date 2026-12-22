@@ -2366,13 +2366,12 @@ fn tabs_tool(surface: Surface, b: &mut dyn Backend, args: &Value) -> Reply {
             let usage = b.usage();
             let mut text = match usage {
                 crate::Usage::Active(t) => format!(
-                    "active · requests {}/{} · payload {}/{} B · WebSocket TCP {}",
+                    "active · requests {}/{} · payload {}/{} B · sockets {} B",
                     t.requests.used,
                     t.requests.limit,
                     t.payload_bytes.used,
                     t.payload_bytes.limit,
-                    t.websocket_tcp_bytes
-                        .map_or_else(|| "unavailable".into(), |n| format!("{n} B"))
+                    t.socket_bytes
                 ),
                 crate::Usage::Stopped { sandbox_stop, .. } => {
                     format!("stopped · {}", json!(sandbox_stop))

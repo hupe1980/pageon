@@ -131,6 +131,164 @@ pub mod chrome {
     pub const ACCEPT_DOCUMENT: &str = "text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,image/apng,*/*;q=0.8,application/signed-exchange;v=b3;q=0.7";
     /// Chrome's `accept-encoding`.
     pub const ACCEPT_ENCODING: &str = "gzip, deflate, br, zstd";
+
+    /// What a request is, for Chrome's header order.
+    #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+    pub enum Kind<'a> {
+        /// An ordinary request with this Fetch destination (`document`, `style`, `empty`, …).
+        Fetch(&'a str),
+        /// An `EventSource` connection.
+        EventSource,
+        /// A WebSocket upgrade (HTTP/1.1, Chrome's header case).
+        WebSocket,
+    }
+
+    // Header orders observed on the wire (`crates/pageon-transport/tests/fixtures`). `*` is
+    // where headers without a place go, in their given order.
+    const NAVIGATION: &[&str] = &[
+        "sec-ch-ua",
+        "sec-ch-ua-mobile",
+        "sec-ch-ua-platform",
+        "upgrade-insecure-requests",
+        "user-agent",
+        "accept",
+        "*",
+        "sec-fetch-site",
+        "sec-fetch-mode",
+        "sec-fetch-user",
+        "sec-fetch-dest",
+        "referer",
+        "accept-encoding",
+        "accept-language",
+        "cookie",
+        "priority",
+    ];
+    const SUBRESOURCE: &[&str] = &[
+        "sec-ch-ua-platform",
+        "user-agent",
+        "sec-ch-ua",
+        "sec-ch-ua-mobile",
+        "accept",
+        "*",
+        "sec-fetch-site",
+        "sec-fetch-mode",
+        "sec-fetch-dest",
+        "referer",
+        "accept-encoding",
+        "accept-language",
+        "cookie",
+        "priority",
+    ];
+    const EVENT_SOURCE: &[&str] = &[
+        "pragma",
+        "cache-control",
+        "sec-ch-ua-platform",
+        "user-agent",
+        "accept",
+        "sec-ch-ua",
+        "sec-ch-ua-mobile",
+        "*",
+        "sec-fetch-site",
+        "sec-fetch-mode",
+        "sec-fetch-dest",
+        "referer",
+        "accept-encoding",
+        "accept-language",
+        "cookie",
+        "priority",
+    ];
+    const WEBSOCKET: &[&str] = &[
+        "host",
+        "connection",
+        "pragma",
+        "cache-control",
+        "user-agent",
+        "upgrade",
+        "origin",
+        "sec-websocket-version",
+        "*",
+        "accept-encoding",
+        "accept-language",
+        "cookie",
+        "sec-websocket-key",
+        "sec-websocket-protocol",
+    ];
+
+    /// The `priority` header Chrome sends for a destination, where a capture showed it.
+    fn priority(destination: &str) -> Option<&'static str> {
+        Some(match destination {
+            "document" | "iframe" => "u=0, i",
+            "style" => "u=0",
+            "script" => "u=1",
+            "image" => "u=2, i",
+            "empty" => "u=1, i",
+            _ => return None,
+        })
+    }
+
+    /// Puts a request's headers in Chrome's order for its kind and adds the headers Chrome
+    /// always sends with it (`priority`; `pragma` and `cache-control` on realtime
+    /// connections). A WebSocket upgrade gets Chrome's HTTP/1.1 header case.
+    pub fn order(kind: Kind<'_>, headers: &mut Vec<(String, String)>) {
+        let has =
+            |h: &[(String, String)], n: &str| h.iter().any(|(k, _)| k.eq_ignore_ascii_case(n));
+        let order = match kind {
+            Kind::Fetch("document" | "iframe") => NAVIGATION,
+            Kind::Fetch(_) => SUBRESOURCE,
+            Kind::EventSource => EVENT_SOURCE,
+            Kind::WebSocket => WEBSOCKET,
+        };
+        if matches!(kind, Kind::EventSource | Kind::WebSocket) {
+            for n in ["pragma", "cache-control"] {
+                if !has(headers, n) {
+                    headers.push((n.into(), "no-cache".into()));
+                }
+            }
+        }
+        let destination = match kind {
+            Kind::Fetch(d) => Some(d),
+            Kind::EventSource => Some("empty"),
+            Kind::WebSocket => None,
+        };
+        if let Some(p) = destination.and_then(priority)
+            && !has(headers, "priority")
+        {
+            headers.push(("priority".into(), p.into()));
+        }
+        let rest = order.iter().position(|n| *n == "*").unwrap_or(order.len());
+        let rank = |k: &str| {
+            let k = k.to_ascii_lowercase();
+            order.iter().position(|n| *n == k).unwrap_or(rest)
+        };
+        // Stable: headers of equal rank keep their order.
+        headers.sort_by_key(|(k, _)| rank(k));
+        if kind == Kind::WebSocket {
+            for (k, _) in headers.iter_mut() {
+                *k = websocket_case(k);
+            }
+        }
+    }
+
+    /// Chrome's case for a WebSocket upgrade's header names (`Sec-WebSocket-Key`).
+    fn websocket_case(name: &str) -> String {
+        let lower = name.to_ascii_lowercase();
+        if let Some(rest) = lower.strip_prefix("sec-websocket-") {
+            return format!("Sec-WebSocket-{}", title(rest));
+        }
+        title(&lower)
+    }
+
+    fn title(name: &str) -> String {
+        name.split('-')
+            .map(|w| {
+                let mut c = w.chars();
+                c.next()
+                    .map(|f| f.to_ascii_uppercase().to_string() + c.as_str())
+                    .unwrap_or_default()
+            })
+            .collect::<Vec<_>>()
+            .join("-")
+    }
 }
 
 /// The `userAgentData` of a profile (UA Client Hints).
@@ -317,9 +475,99 @@ impl std::str::FromStr for Profile {
 mod tests {
     use super::*;
 
+    fn names(kind: chrome::Kind<'_>, given: &[&str]) -> Vec<String> {
+        let mut h: Vec<(String, String)> = given
+            .iter()
+            .map(|n| (n.to_string(), String::new()))
+            .collect();
+        chrome::order(kind, &mut h);
+        h.into_iter().map(|(k, _)| k).collect()
+    }
+
+    #[test]
+    fn chrome_header_order_follows_the_capture() {
+        use chrome::Kind;
+        // pageon-net's assembly order, then the transport's additions.
+        let built = [
+            "sec-ch-ua",
+            "sec-ch-ua-mobile",
+            "sec-ch-ua-platform",
+            "accept",
+            "accept-language",
+            "referer",
+            "sec-fetch-dest",
+            "sec-fetch-mode",
+            "sec-fetch-site",
+            "user-agent",
+            "accept-encoding",
+        ];
+        assert_eq!(
+            names(Kind::Fetch("style"), &built),
+            [
+                "sec-ch-ua-platform",
+                "user-agent",
+                "sec-ch-ua",
+                "sec-ch-ua-mobile",
+                "accept",
+                "sec-fetch-site",
+                "sec-fetch-mode",
+                "sec-fetch-dest",
+                "referer",
+                "accept-encoding",
+                "accept-language",
+                "priority",
+            ]
+        );
+        let mut nav = built.to_vec();
+        nav.extend(["upgrade-insecure-requests", "sec-fetch-user"]);
+        assert_eq!(
+            names(Kind::Fetch("document"), &nav),
+            [
+                "sec-ch-ua",
+                "sec-ch-ua-mobile",
+                "sec-ch-ua-platform",
+                "upgrade-insecure-requests",
+                "user-agent",
+                "accept",
+                "sec-fetch-site",
+                "sec-fetch-mode",
+                "sec-fetch-user",
+                "sec-fetch-dest",
+                "referer",
+                "accept-encoding",
+                "accept-language",
+                "priority",
+            ]
+        );
+        assert_eq!(
+            names(Kind::EventSource, &built)[..5],
+            [
+                "pragma",
+                "cache-control",
+                "sec-ch-ua-platform",
+                "user-agent",
+                "accept"
+            ]
+        );
+        assert_eq!(
+            names(
+                Kind::WebSocket,
+                &["origin", "user-agent", "accept-language", "accept-encoding"]
+            ),
+            [
+                "Pragma",
+                "Cache-Control",
+                "User-Agent",
+                "Origin",
+                "Accept-Encoding",
+                "Accept-Language",
+            ]
+        );
+    }
+
     #[test]
     fn grease_brands_follow_chromium() {
-        // Observed on the wire: Chrome 157 and wreq-util's Chrome 149.
+        // Observed on the wire: Chrome 157 and Chrome 149.
         assert_eq!(
             brand_header(&chrome_brands(157, None)),
             r#""Not-A.Brand";v="99", "Google Chrome";v="157", "Chromium";v="157""#

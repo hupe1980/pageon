@@ -33,6 +33,8 @@ pub enum ConfigError {
     Recording(String),
     /// A passkey store that cannot be read.
     Passkeys(String),
+    /// A state directory that cannot be used.
+    StateDir(String),
 }
 
 impl ConfigError {
@@ -54,8 +56,13 @@ impl ConfigError {
                 "point --passkeys at a passkey store, or at a new file pageon creates".into()
             }
             Self::Identity(_) => "create one with `pageon identity new`".into(),
-            Self::Proxy(_) => "pass a proxy URL such as http://127.0.0.1:3128".into(),
+            Self::Proxy(_) => {
+                "pass a proxy URL such as http://127.0.0.1:3128 or socks5://127.0.0.1:1080".into()
+            }
             Self::Profile(_) => "use the agent profile, or a build with the chrome feature".into(),
+            Self::StateDir(_) => {
+                "pass a directory only you can read, or a new path pageon creates".into()
+            }
             Self::Recording(_) => {
                 "check the destination and the 64 MiB limit. Verify any writes before retrying"
                     .into()
@@ -68,7 +75,7 @@ impl ConfigError {
     pub fn is_io(&self) -> bool {
         matches!(
             self,
-            Self::Replay(_) | Self::Recording(_) | Self::Passkeys(_)
+            Self::Replay(_) | Self::Recording(_) | Self::Passkeys(_) | Self::StateDir(_)
         )
     }
 }
@@ -85,7 +92,8 @@ impl fmt::Display for ConfigError {
             | Self::Proxy(m)
             | Self::Profile(m)
             | Self::Recording(m)
-            | Self::Passkeys(m) => f.write_str(m),
+            | Self::Passkeys(m)
+            | Self::StateDir(m) => f.write_str(m),
         }
     }
 }
@@ -142,6 +150,7 @@ pub struct Config {
     signature_tag: Option<String>,
     profile: Profile,
     proxy: Option<String>,
+    state_dir: Option<PathBuf>,
     timeout: Duration,
     max_bytes: u64,
 }
@@ -166,6 +175,7 @@ impl Default for Config {
             signature_tag: None,
             profile: Profile::Agent,
             proxy: None,
+            state_dir: None,
             timeout: Duration::from_secs(30),
             max_bytes: 50 * 1024 * 1024,
         }
@@ -189,6 +199,7 @@ impl fmt::Debug for Config {
             .field("identity", &self.identity)
             .field("profile", &self.profile)
             .field("proxy", &self.proxy)
+            .field("state_dir", &self.state_dir)
             .field("timeout", &self.timeout)
             .field("max_bytes", &self.max_bytes)
             .finish()
@@ -372,6 +383,13 @@ impl Config {
     /// Sends every request through this proxy.
     pub fn proxy(mut self, url: impl Into<String>) -> Self {
         self.proxy = Some(url.into());
+        self
+    }
+
+    /// Keeps the HTTP cache in this directory across runs (created readable by its owner
+    /// only), so revisits reuse fresh responses and validate stale ones. Replays ignore it.
+    pub fn state_dir(mut self, dir: impl Into<PathBuf>) -> Self {
+        self.state_dir = Some(dir.into());
         self
     }
 
@@ -612,6 +630,11 @@ impl Config {
                     .map_err(|e| ConfigError::Identity(e.to_string()))?;
             }
             live = live.with_identity(id);
+        }
+        if let Some(dir) = &self.state_dir {
+            live = live
+                .with_state_dir(dir)
+                .map_err(|e| ConfigError::StateDir(e.to_string()))?;
         }
         Ok(live)
     }

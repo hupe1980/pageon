@@ -6,7 +6,7 @@ implementations:
 
 | Implementation | What it does |
 | --- | --- |
-| `Live` | HTTP/1.1 and HTTP/2 over rustls, with an honest pageon user agent; redirects are not followed, so the engine records every hop. Refuses the private network unless a request allows it: URL literals, and every DNS answer (no rebinding). Proxies from `HTTP(S)_PROXY`/`NO_PROXY` or `Live::with_proxy` |
+| `Live` | HTTP/1.1 and HTTP/2 through [`pageon-transport`](../pageon-transport), with an honest pageon user agent (or, with feature `chrome`, as the pinned Chrome); redirects are not followed, so the engine records every hop. Refuses the private network unless a request allows it: URL literals, and every DNS answer (no rebinding). Proxies from `HTTP(S)_PROXY`/`ALL_PROXY`/`NO_PROXY` or `Live::with_proxy` |
 | `Recording` | Wraps an environment and records responses and actions as private JSON |
 | `Replay` | Looks up unused fixture responses by method and URL offline |
 
@@ -14,11 +14,11 @@ A custom synchronous `Env` can use `command_remaining()` to shorten blocking wai
 Pass that duration explicitly to worker threads. A cancelled sandbox marks the active
 recording incomplete, so strict replay rejects it.
 
-The default transport builds separate HTTP clients on first use for public, unrestricted and loopback requests. File reads need no CA bundle. A client setup failure returns `NetError::Network`. After correcting the system trust store, create a new `Live`.
+`Live` builds its transport on first use, so file reads need no CA bundle. A setup failure returns `NetError::Network`. After correcting the system trust store, create a new `Live`. Connections are reused only within one address grant and top-level site.
 
 Set `Request::loopback_only` only for an authorized literal loopback URL or `localhost`.
-The live transport uses direct connections and pins localhost to loopback addresses.
-An explicit proxy is incompatible with this exception.
+The live transport connects directly, never through a proxy, and pins localhost to loopback
+addresses.
 
 Use `Log::load` for v2 sessions. It checks final stream counts, step boundaries,
 request identities and a 64 MiB import budget before playback. `Log::load_with_limit`
@@ -49,10 +49,10 @@ Realtime connections (`WebSocket`, server-sent events) go through `Env::stream` 
 the address it vetted, recordings keep each message with the virtual time it was delivered at,
 and `Replay` serves them offline in order. The sandbox charges live data before queueing.
 A full eight-event queue pauses the next decoded read. WebSocket sends still work.
-Replay pays on delivery. `PayloadBudget::websocket_tcp_bytes()` measures actual WebSocket
-socket reads and writes, including control traffic, and is `None` once a `chrome` WebSocket
-opened (no socket access). HTTP and SSE are excluded: a stalled stream holds at most the HTTP/2
-stream window (agent: pinned 1 MiB; chrome: Chrome's 6 MiB) plus 64 KiB below its charged queue.
+Replay pays on delivery. `PayloadBudget::socket_bytes()` measures every socket read and write
+of the session (HTTP, event streams, WebSockets, control traffic and TLS included) in both
+profiles. A stalled stream holds at most the HTTP/2 stream window (agent: pinned 1 MiB; chrome:
+Chrome's 6 MiB) plus 64 KiB below its charged queue.
 
 `Live` speaks for one of two identities:
 - **`agent`** (default): an honest pageon user agent; with an `Identity`, every request is signed

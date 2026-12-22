@@ -43,9 +43,9 @@ fn nested_calls_cannot_extend_or_leak_a_deadline() {
     assert_eq!(command_remaining(), None);
 }
 
-use crate::realtime::WebSocketEndpoint;
+use pageon_transport::Counters;
 use std::cell::RefCell;
-use std::sync::{Arc, Mutex, MutexGuard, Weak};
+use std::sync::{Arc, Mutex, MutexGuard};
 
 /// One decoded byte allowance shared by the broker and live stream workers.
 #[derive(Clone)]
@@ -54,16 +54,17 @@ pub struct PayloadBudget(Arc<Mutex<Usage>>, Arc<tokio::sync::Notify>);
 struct Usage {
     limit: usize,
     used: usize,
-    websocket_tcp_bytes: u64,
-    websocket_uncounted: bool,
-    sockets: Vec<Weak<WebSocketEndpoint>>,
+    /// The socket counters of every transport that carried this session's traffic.
+    sockets: Vec<Arc<Counters>>,
     exceeded: bool,
     cancelled: bool,
 }
 
 impl Usage {
-    fn websocket_tcp(&self) -> Option<u64> {
-        (!self.websocket_uncounted).then_some(self.websocket_tcp_bytes)
+    fn socket_bytes(&self) -> u64 {
+        self.sockets.iter().fold(0, |n, c| {
+            n.saturating_add(c.read()).saturating_add(c.written())
+        })
     }
 }
 
@@ -80,8 +81,6 @@ impl PayloadBudget {
             Arc::new(Mutex::new(Usage {
                 limit,
                 used: 0,
-                websocket_tcp_bytes: 0,
-                websocket_uncounted: false,
                 sockets: Vec::new(),
                 exceeded: false,
                 cancelled: false,
@@ -100,16 +99,11 @@ impl PayloadBudget {
         }
     }
 
-    /// Read admitted bytes, effective limit, WebSocket TCP bytes and stop flag
+    /// Read admitted bytes, effective limit, socket bytes and stop flag
     /// under one lock so a concurrent producer cannot split the observation.
-    pub fn snapshot(&self) -> (usize, usize, Option<u64>, bool) {
+    pub fn snapshot(&self) -> (usize, usize, u64, bool) {
         let u = self.0.lock().unwrap();
-        (
-            u.used,
-            u.limit,
-            u.websocket_tcp(),
-            u.exceeded || u.cancelled,
-        )
+        (u.used, u.limit, u.socket_bytes(), u.exceeded || u.cancelled)
     }
 
     /// Admitted bytes including data still waiting for a poll.
@@ -117,22 +111,19 @@ impl PayloadBudget {
         self.0.lock().unwrap().used
     }
 
-    /// Successful TCP reads and writes for live WebSockets in this scope,
-    /// including upgrades and TLS records. Independent of the decoded limit.
-    /// `None` once a WebSocket opened whose socket the client does not expose
-    /// (the `chrome` profile): a partial total would understate the traffic.
-    pub fn websocket_tcp_bytes(&self) -> Option<u64> {
-        self.0.lock().unwrap().websocket_tcp()
+    /// Bytes read and written on every socket that carried this session's traffic (HTTP,
+    /// event streams, WebSockets), below TLS: headers, framing, TLS records and read-ahead
+    /// included. In both profiles. Independent of the decoded limit.
+    pub fn socket_bytes(&self) -> u64 {
+        self.0.lock().unwrap().socket_bytes()
     }
 
-    #[cfg(feature = "chrome")]
-    pub(crate) fn websocket_uncounted(&self) {
-        self.0.lock().unwrap().websocket_uncounted = true;
-    }
-
-    pub(crate) fn count_websocket_io(&self, n: usize) {
+    /// Counts a transport's sockets toward this session (once per transport).
+    pub(crate) fn count_sockets(&self, counters: &Arc<Counters>) {
         let mut usage = self.0.lock().unwrap();
-        usage.websocket_tcp_bytes = usage.websocket_tcp_bytes.saturating_add(n as u64);
+        if !usage.sockets.iter().any(|c| Arc::ptr_eq(c, counters)) {
+            usage.sockets.push(counters.clone());
+        }
     }
 
     /// Admit a complete chunk or permanently stop further admissions.
@@ -162,25 +153,10 @@ impl PayloadBudget {
         self.wake(usage);
     }
 
-    fn wake(&self, mut usage: MutexGuard<'_, Usage>) {
-        let sockets = std::mem::take(&mut usage.sockets);
+    // Live streams wait on this and drop their sockets.
+    fn wake(&self, usage: MutexGuard<'_, Usage>) {
         drop(usage);
         self.1.notify_waiters();
-        for socket in sockets.into_iter().filter_map(|s| s.upgrade()) {
-            socket.stop();
-        }
-    }
-
-    // Register before the upgrade. A concurrent stop either sees this socket
-    // or wins the lock and prevents the handshake from starting.
-    pub(crate) fn register_websocket(&self, socket: &Arc<WebSocketEndpoint>) -> bool {
-        let mut usage = self.0.lock().unwrap();
-        if usage.cancelled || usage.exceeded {
-            return false;
-        }
-        usage.sockets.retain(|s| s.strong_count() != 0);
-        usage.sockets.push(Arc::downgrade(socket));
-        true
     }
 
     /// Whether a host explicitly cancelled the session.

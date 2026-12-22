@@ -101,6 +101,10 @@ impl<E: Env> Env for Files<E> {
         self.inner.stream(call)
     }
 
+    fn preconnect(&self, req: &Request) {
+        self.inner.preconnect(req);
+    }
+
     fn now_ms(&self) -> Result<u64, NetError> {
         self.inner.now_ms()
     }

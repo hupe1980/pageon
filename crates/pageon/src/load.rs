@@ -526,6 +526,18 @@ pub(crate) fn fetch(
         .map(|u| u.chars().take(200).collect())
         .or_else(|| net.borrow().content_usage(&url));
     let (source, pages) = converted.as_ref().map_or((None, 0), |c| (c.1, c.2));
+    if html {
+        // Connections to the other origins the document names open while it is parsed.
+        let links: Vec<&str> = response
+            .headers
+            .iter()
+            .filter(|(k, _)| k == "link")
+            .map(|(_, v)| v.as_str())
+            .collect();
+        let links = links.join(", ");
+        let hints = pageon_net::hints::hints(&text, Some(&links), &url);
+        net.borrow().preconnect(env, &client, hints);
+    }
     let (dom, stylesheets, failed) = if html && options.scripts {
         let ran = crate::scripts::run(&text, &client, env, net, started, options, start)?;
         js = crate::JsState {

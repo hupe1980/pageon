@@ -403,6 +403,10 @@ impl<E: Env> Env for Passkeys<E> {
         self.inner.stream(call)
     }
 
+    fn preconnect(&self, req: &Request) {
+        self.inner.preconnect(req);
+    }
+
     fn profile(&self) -> pageon_env::Profile {
         self.inner.profile()
     }

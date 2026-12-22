@@ -380,6 +380,12 @@ impl<E: Env> Env for Secrets<E> {
     }
 
     /// A connection's URL and every frame are checked like a request's URL and body.
+    fn preconnect(&self, req: &Request) {
+        if let Ok(checked) = self.checked(req) {
+            self.inner.preconnect(checked.as_ref().unwrap_or(req));
+        }
+    }
+
     fn stream(&self, call: &pageon_env::StreamCall) -> Result<pageon_env::StreamReply, NetError> {
         use pageon_env::StreamCall;
         let labelled = match call {

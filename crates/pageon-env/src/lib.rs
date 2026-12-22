@@ -17,10 +17,9 @@
 //! ```
 
 mod addr;
-#[cfg(feature = "chrome")]
-mod chrome_client;
+pub mod cache;
 mod deadline;
-mod dns;
+pub mod http_date;
 pub use deadline::{PayloadBudget, command_remaining, with_deadline};
 mod identity;
 mod import;
@@ -86,6 +85,10 @@ pub struct RequestSource {
     pub generation: u64,
     /// Fetch destination such as document, script or image.
     pub destination: String,
+    /// Top-level site the request is made for (`https://example.com`), empty for an operator
+    /// request. Connections and TLS sessions are partitioned by it.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub site: String,
 }
 
 /// A request.
@@ -192,6 +195,28 @@ pub struct Response {
     /// Body, decompressed.
     #[serde(with = "b64")]
     pub body: Vec<u8>,
+    /// Whether the network or a cache below the page answered.
+    #[serde(default, skip_serializing_if = "CacheUse::is_network")]
+    pub cache: CacheUse,
+}
+
+/// How a response was served.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum CacheUse {
+    /// From the network.
+    #[default]
+    Network,
+    /// From a cache, without a request.
+    Fresh,
+    /// From a cache, after the server answered `304 Not Modified`.
+    Revalidated,
+}
+
+impl CacheUse {
+    pub(crate) fn is_network(&self) -> bool {
+        *self == Self::Network
+    }
 }
 
 impl Response {
@@ -313,6 +338,14 @@ pub trait Env {
         }
     }
 
+    /// A hint that this `GET` will be sent soon: a networked environment may open its
+    /// connection now. Nothing is sent or answered, and nothing observable changes. A layer
+    /// that judges requests passes the hint on only if it would let the request through
+    /// without asking anyone; the default drops it.
+    fn preconnect(&self, req: &Request) {
+        let _ = req;
+    }
+
     /// The recording that keeps this session's steps, if any.
     fn recorder(&self) -> Option<&dyn Recorder> {
         None
@@ -379,6 +412,10 @@ impl<E: Env + ?Sized> Env for Box<E> {
         (**self).stream(call)
     }
 
+    fn preconnect(&self, req: &Request) {
+        (**self).preconnect(req);
+    }
+
     fn recorder(&self) -> Option<&dyn Recorder> {
         (**self).recorder()
     }
@@ -419,6 +456,10 @@ impl<E: Env + ?Sized> Env for &E {
 
     fn stream(&self, call: &StreamCall) -> Result<StreamReply, NetError> {
         (**self).stream(call)
+    }
+
+    fn preconnect(&self, req: &Request) {
+        (**self).preconnect(req);
     }
 
     fn recorder(&self) -> Option<&dyn Recorder> {

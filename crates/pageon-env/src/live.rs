@@ -2,120 +2,154 @@
 //! them (see `clippy.toml`).
 #![allow(clippy::disallowed_methods, clippy::disallowed_types)]
 
-use std::net::SocketAddr;
-use std::pin::Pin;
 use std::sync::Arc;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
-use futures_util::{Stream, StreamExt};
+use pageon_transport::{Config, Grant, Route, Transport};
 
-use crate::realtime::{Head, Relay};
-use crate::{Env, Identity, Limits, NetError, Profile, Request, Response, StreamKind};
+use crate::cache::{Cache, Key, Lookup};
+use crate::{CacheUse, Env, Identity, Limits, NetError, Platform, Profile, Request, Response};
 
-type Client = std::cell::OnceCell<Result<reqwest::Client, NetError>>;
-
-/// Real network (HTTP/1.1 and HTTP/2 over rustls), real clock, real randomness.
+/// Real network, real clock, real randomness.
 ///
-/// Requests that may not reach the private network ([`Request::allow_private`] false) go
-/// through a client whose DNS resolver drops every non-public address, so a public name that
-/// resolves to `10.0.0.5` (or rebinds to it) is refused before connecting.
+/// Every connection goes through one [`Transport`]: addresses are vetted when they are
+/// dialed, so a public name that resolves to `10.0.0.5` (or rebinds to it) is refused before
+/// connecting, unless the request allows the private network ([`Request::allow_private`]).
+/// Connections are reused only within one grant and top-level site.
 ///
 /// With [`Live::with_identity`], every request it sends is signed with Web Bot Auth.
 /// With [`Live::browser_compatible`] (feature `chrome`), it connects as the pinned Chrome.
 pub struct Live {
-    // Offline reads must not depend on the host's TLS configuration.
-    public: Client,
-    open: Client,
-    local: Client,
+    // Built on first use: offline reads must not depend on the host's TLS configuration.
+    transport: std::cell::OnceCell<Result<Arc<Transport>, NetError>>,
+    proxy: Option<pageon_transport::Proxy>,
+    roots: Vec<Vec<u8>>,
     runtime: tokio::runtime::Runtime,
     limits: Limits,
     identity: Option<Identity>,
-    #[cfg(feature = "chrome")]
-    chrome: Option<crate::chrome_client::Chrome>,
+    /// The Chrome platform presented, in the browser-compatible profile.
+    chrome: Option<Platform>,
     /// Realtime connections (WebSocket, event streams), one thread each.
     streams: std::cell::RefCell<crate::realtime::Streams>,
-    /// Requests go through a proxy (realtime connections do not, yet: refused).
-    proxy: Option<reqwest::Proxy>,
+    /// The HTTP cache kept in the state directory, if there is one.
+    disk: Option<std::cell::RefCell<Disk>>,
 }
 
-// Never consult DNS or a proxy for a local grant. A literal IP is vetted
-// before the request reaches this client. localhost has only these two routes.
-pub(crate) const LOCAL: [SocketAddr; 2] = [
-    SocketAddr::new(std::net::IpAddr::V4(std::net::Ipv4Addr::LOCALHOST), 0),
-    SocketAddr::new(std::net::IpAddr::V6(std::net::Ipv6Addr::LOCALHOST), 0),
-];
-
-fn client_error(_: reqwest::Error) -> NetError {
-    NetError::Network(
-        "could not initialize the HTTP client. Check the system CA certificates and proxy settings"
-            .into(),
-    )
+/// The HTTP cache of a state directory.
+struct Disk {
+    cache: Cache,
+    path: std::path::PathBuf,
+    tag: &'static str,
+    dirty: bool,
 }
 
-/// The agent profile's HTTP/2 receive windows, pinned rather than inherited from hyper. A peer
-/// may send at most a stream window ahead of the reader, so this bounds what a stalled event
-/// stream holds before its queue charges it (see `realtime::MAX_STREAMS`).
-pub(crate) const STREAM_WINDOW: u32 = 1 << 20;
-/// The connection-wide window: room for several streams of one page at full speed.
-pub(crate) const CONNECTION_WINDOW: u32 = 4 << 20;
-
-fn builder() -> reqwest::ClientBuilder {
-    reqwest::Client::builder()
-        .user_agent(Profile::Agent.user_agent())
-        .retry(reqwest::retry::never())
-        .redirect(reqwest::redirect::Policy::none())
-        .http2_initial_stream_window_size(STREAM_WINDOW)
-        .http2_initial_connection_window_size(CONNECTION_WINDOW)
-        .http2_adaptive_window(false)
-}
-
-fn local_client() -> Result<reqwest::Client, NetError> {
-    builder()
-        .no_proxy()
-        .resolve_to_addrs("localhost", &LOCAL)
-        .build()
-        .map_err(client_error)
-}
-
-fn client(proxy: Option<&reqwest::Proxy>, public_only: bool) -> Result<reqwest::Client, NetError> {
-    let mut b = builder().dns_resolver(Arc::new(crate::dns::Resolver { public_only }));
-    if let Some(p) = proxy {
-        b = b.proxy(p.clone());
+impl Disk {
+    fn save(&mut self) -> std::io::Result<()> {
+        if self.dirty {
+            self.cache.save(&self.path, self.tag)?;
+            self.dirty = false;
+        }
+        Ok(())
     }
-    b.build().map_err(client_error)
+}
+
+impl Drop for Live {
+    fn drop(&mut self) {
+        let _ = self.save_state();
+    }
+}
+
+/// The transport's error as the environment reports it.
+pub(crate) fn net_error(e: pageon_transport::Error) -> NetError {
+    match e {
+        pageon_transport::Error::Blocked(m) => NetError::Blocked(m),
+        pageon_transport::Error::Tls(m) => NetError::Tls(m),
+        pageon_transport::Error::Network(m) => NetError::Network(m),
+        pageon_transport::Error::TooLarge(n) => NetError::TooLarge(n),
+    }
+}
+
+/// The partition a request's connection belongs to: its address grant and top-level site.
+pub(crate) fn route(req: &Request) -> Route {
+    Route {
+        grant: if req.loopback_only {
+            Grant::Loopback
+        } else if req.allow_private {
+            Grant::Any
+        } else {
+            Grant::Public
+        },
+        site: req.source.site.clone(),
+    }
 }
 
 impl Live {
     /// A live environment with the given limits. Proxies come from `HTTP_PROXY`,
-    /// `HTTPS_PROXY` and `NO_PROXY`, or [`Live::with_proxy`].
+    /// `HTTPS_PROXY`, `ALL_PROXY` and `NO_PROXY`, or [`Live::with_proxy`].
     pub fn new(limits: Limits) -> Self {
-        let runtime = tokio::runtime::Builder::new_current_thread()
+        // One worker drives connections between exchanges: preconnects progress while the
+        // page parses or runs scripts, and idle HTTP/2 connections answer PINGs.
+        let runtime = tokio::runtime::Builder::new_multi_thread()
+            .worker_threads(1)
+            .thread_name("pageon-net")
             .enable_all()
             .build()
             .unwrap_or_else(|e| panic!("runtime: {e}"));
         Self {
-            public: Default::default(),
-            open: Default::default(),
-            local: Default::default(),
+            transport: Default::default(),
+            proxy: pageon_transport::Proxy::from_env(),
+            roots: Vec::new(),
             runtime,
             limits,
             identity: None,
-            #[cfg(feature = "chrome")]
             chrome: None,
             streams: std::cell::RefCell::default(),
-            proxy: None,
+            disk: None,
         }
+    }
+
+    /// Keeps the HTTP cache in `dir` across runs, one file per profile, so a revisit reuses
+    /// fresh responses and validates stale ones instead of downloading them again. The
+    /// directory is created readable by its owner only, its files are the owner's only, and an
+    /// existing directory others can write to is refused. A damaged or foreign cache file is ignored and replaced. The cache is
+    /// saved when this environment is dropped, or by [`Live::save_state`].
+    ///
+    /// Call it after [`Live::browser_compatible`]: the profile chooses the file.
+    pub fn with_state_dir(mut self, dir: &std::path::Path) -> std::io::Result<Self> {
+        state_dir(dir)?;
+        let tag = if self.chrome.is_some() {
+            "chrome"
+        } else {
+            "agent"
+        };
+        let path = dir.join(format!("http-cache-{tag}"));
+        let (cache, discarded) = Cache::load(&path, tag);
+        if let Some(why) = discarded {
+            // Replaced at the next save; the run starts with an empty cache.
+            eprintln!("warning: ignoring the HTTP cache {}: {why}", path.display());
+        }
+        self.disk = Some(std::cell::RefCell::new(Disk {
+            cache,
+            path,
+            tag,
+            dirty: false,
+        }));
+        Ok(self)
+    }
+
+    /// Writes the HTTP cache to the state directory now, if it changed.
+    pub fn save_state(&self) -> std::io::Result<()> {
+        self.disk.as_ref().map_or(Ok(()), |d| d.borrow_mut().save())
     }
 
     /// A live environment that connects as the pinned Chrome of
     /// [`Profile::BrowserCompatible`]: its TLS ClientHello and HTTP/2 settings. Needs
     /// the `chrome` feature; without it this says how to get it.
-    pub fn browser_compatible(limits: Limits, platform: crate::Platform) -> Result<Self, String> {
+    pub fn browser_compatible(limits: Limits, platform: Platform) -> Result<Self, String> {
         #[cfg(feature = "chrome")]
         {
             let mut live = Self::new(limits);
-            live.chrome =
-                Some(crate::chrome_client::Chrome::new(None, platform).map_err(|e| e.to_string())?);
+            live.chrome = Some(platform);
             Ok(live)
         }
         #[cfg(not(feature = "chrome"))]
@@ -129,16 +163,13 @@ impl Live {
         }
     }
 
-    /// Tests only: the browser-compatible client, trusting any certificate (a local TLS
-    /// server with a test certificate).
+    /// Trusts only these root certificates (DER) instead of the system's: a local TLS server
+    /// with a test certificate.
     #[doc(hidden)]
-    #[cfg(feature = "chrome")]
-    pub fn browser_compatible_trusting_any(limits: Limits) -> Result<Self, NetError> {
-        let mut live = Self::new(limits);
-        live.chrome = Some(crate::chrome_client::Chrome::insecure(
-            crate::Platform::host(),
-        )?);
-        Ok(live)
+    pub fn trusting_only(mut self, roots: Vec<Vec<u8>>) -> Self {
+        self.roots = roots;
+        self.transport.take();
+        self
     }
 
     /// Signs every request with this identity (Web Bot Auth). The key stays in this process.
@@ -175,55 +206,116 @@ impl Live {
         Some(id.sign(&authority, created, &nonce))
     }
 
-    /// Sends every request through this proxy (`http://`, `https://`; credentials in the URL).
-    /// Behind a proxy, DNS happens at the proxy: pageon still refuses private hosts written in
-    /// URLs, but cannot see what the proxy resolves names to.
+    /// Sends every request through this proxy, WebSockets and event streams included:
+    /// `http://`, `https://` (TLS to the proxy), `socks5://` or `socks5h://`, credentials in
+    /// the URL. With `socks5://` pageon resolves and vets every destination itself; with the
+    /// others DNS happens at the proxy, and pageon refuses only private hosts written in URLs.
+    /// Loopback grants never use it.
     pub fn with_proxy(mut self, url: &str) -> Result<Self, NetError> {
-        let p =
-            reqwest::Proxy::all(url).map_err(|_| NetError::Network("invalid proxy URL".into()))?;
-        self.proxy = Some(p);
-        self.public.take();
-        self.open.take();
-        #[cfg(feature = "chrome")]
-        if let Some(c) = &self.chrome {
-            let platform = c.platform();
-            self.chrome = Some(crate::chrome_client::Chrome::new(Some(url), platform)?);
-        }
+        self.proxy = Some(pageon_transport::Proxy::all(url).map_err(net_error)?);
+        self.transport.take();
         Ok(self)
     }
 
-    /// Runs a future on this environment's runtime (tests of the resolver).
-    #[doc(hidden)]
-    pub fn resolve_public(&self, host: &str) -> Result<Vec<SocketAddr>, String> {
-        self.runtime
-            .block_on(crate::dns::Resolver { public_only: true }.addresses(host, 0))
-            .map_err(|e| e.to_string())
+    /// The session's transport, built on first use.
+    pub(crate) fn transport(&self) -> Result<&Arc<Transport>, NetError> {
+        self.transport
+            .get_or_init(|| {
+                Transport::new(Config {
+                    identity: match self.chrome {
+                        #[cfg(feature = "chrome")]
+                        Some(_) => pageon_transport::Identity::Chrome,
+                        _ => pageon_transport::Identity::Agent,
+                    },
+                    proxy: self.proxy.clone(),
+                    extra_roots: self.roots.clone(),
+                    max_body: self.limits.max_bytes,
+                })
+                .map(Arc::new)
+                .map_err(|e| {
+                    NetError::Network(format!(
+                        "could not set up TLS ({e}). Check the system CA certificates"
+                    ))
+                })
+            })
+            .as_ref()
+            .map_err(Clone::clone)
+            .inspect(|t| {
+                if let Some(budget) = crate::PayloadBudget::current() {
+                    budget.count_sockets(t.counters());
+                }
+            })
+    }
+
+    /// A request as the transport sends it: the page's headers, then the signature, then a
+    /// `User-Agent` and `Accept-Encoding` of the profile when the page set none. The chrome
+    /// profile puts them in Chrome's order for the request's kind.
+    pub(crate) fn wire(
+        &self,
+        req: &Request,
+        realtime: Option<&crate::StreamKind>,
+    ) -> pageon_transport::Request {
+        let mut headers = req.headers.clone();
+        let signed = req.url.replacen("wss://", "https://", 1);
+        headers.extend(self.signature(&signed).into_iter().flatten());
+        let has =
+            |h: &[(String, String)], n: &str| h.iter().any(|(k, _)| k.eq_ignore_ascii_case(n));
+        if !has(&headers, "user-agent") {
+            headers.push(("user-agent".into(), self.profile().user_agent()));
+        }
+        if !has(&headers, "accept-encoding") {
+            headers.push((
+                "accept-encoding".into(),
+                crate::chrome::ACCEPT_ENCODING.into(),
+            ));
+        }
+        if let Some(crate::StreamKind::WebSocket { protocols }) = realtime {
+            if self.chrome.is_some() && !has(&headers, "sec-websocket-key") {
+                use base64::Engine as _;
+                let mut nonce = [0u8; 16];
+                if aws_lc_rs::rand::fill(&mut nonce).is_ok() {
+                    headers.push((
+                        "sec-websocket-key".into(),
+                        base64::engine::general_purpose::STANDARD.encode(nonce),
+                    ));
+                }
+            }
+            if !protocols.is_empty() {
+                headers.push(("sec-websocket-protocol".into(), protocols.join(", ")));
+            }
+        }
+        if self.chrome.is_some() {
+            use crate::chrome::Kind;
+            let kind = match realtime {
+                Some(crate::StreamKind::WebSocket { .. }) => {
+                    for (k, v) in [
+                        ("connection", "Upgrade"),
+                        ("upgrade", "websocket"),
+                        ("sec-websocket-version", "13"),
+                    ] {
+                        if !has(&headers, k) {
+                            headers.push((k.into(), v.into()));
+                        }
+                    }
+                    Kind::WebSocket
+                }
+                Some(crate::StreamKind::EventSource) => Kind::EventSource,
+                None => Kind::Fetch(&req.source.destination),
+            };
+            crate::chrome::order(kind, &mut headers);
+        }
+        pageon_transport::Request {
+            method: req.method.clone(),
+            url: req.url.clone(),
+            headers,
+            body: req.body.clone().into(),
+        }
     }
 }
 
 impl Default for Live {
     fn default() -> Self {
         Self::new(Limits::default())
-    }
-}
-
-fn classify(e: &reqwest::Error, limits: Limits) -> NetError {
-    if e.is_timeout() {
-        return NetError::Timeout(limits.timeout);
-    }
-    let mut src: Option<&dyn std::error::Error> = Some(e);
-    while let Some(s) = src {
-        if let Some(NetError::Blocked(m)) = s.downcast_ref::<NetError>() {
-            return NetError::Blocked(m.clone());
-        }
-        src = s.source();
-    }
-    let detail = format!("{e:?}");
-    let msg = std::error::Error::source(e).map_or_else(|| e.to_string(), |s| s.to_string());
-    if detail.contains("rustls") || detail.contains("certificate") || detail.contains("Tls") {
-        NetError::Tls(msg)
-    } else {
-        NetError::Network(msg)
     }
 }
 
@@ -269,9 +361,7 @@ impl Live {
 
 impl Env for Live {
     fn fetch(&self, req: &Request) -> Result<Response, NetError> {
-        if req.loopback_only
-            && (self.proxy.is_some() || !crate::Loopback::Any.allows_request(&req.url))
-        {
+        if req.loopback_only && !crate::Loopback::Any.allows_request(&req.url) {
             return Err(NetError::Blocked(
                 "loopback access requires a direct local destination".into(),
             ));
@@ -294,42 +384,49 @@ impl Env for Live {
             }
             limits.timeout = limits.timeout.min(left);
         }
-        let signature = self.signature(&req.url);
-        #[cfg(feature = "chrome")]
-        if let Some(c) = &self.chrome {
-            return self.exchange(limits.timeout, c.fetch(req, signature, limits));
+        // The state directory's cache: `GET`s of a page (they name its top-level site)
+        // without credentials of their own.
+        let key = self
+            .disk
+            .as_ref()
+            .filter(|_| {
+                req.method == "GET"
+                    && !req.source.site.is_empty()
+                    && !req
+                        .headers
+                        .iter()
+                        .any(|(k, _)| k.eq_ignore_ascii_case("authorization"))
+            })
+            .map(|_| Key {
+                site: req.source.site.clone(),
+                url: req.url.clone(),
+            });
+        let now = self.now_ms()?;
+        let mut conditional = Vec::new();
+        if let (Some(k), Some(disk)) = (&key, &self.disk) {
+            match disk.borrow_mut().cache.lookup(k, &req.headers, now) {
+                Lookup::Fresh(e) => {
+                    return Ok(Response {
+                        status: e.status,
+                        headers: e.headers,
+                        body: e.body,
+                        cache: CacheUse::Fresh,
+                    });
+                }
+                Lookup::Validate(c) => conditional = c,
+                Lookup::Miss => {}
+            }
         }
-        let client = if req.loopback_only {
-            self.local.get_or_init(local_client)
-        } else if req.allow_private {
-            self.open.get_or_init(|| client(self.proxy.as_ref(), false))
-        } else {
-            self.public
-                .get_or_init(|| client(self.proxy.as_ref(), true))
-        }
-        .as_ref()
-        .map_err(Clone::clone)?;
+        let transport = self.transport()?;
+        let mut wire = self.wire(req, None);
+        let validating = !conditional.is_empty();
+        wire.headers.extend(conditional);
+        let route = route(req);
         let fut = async {
-            let method = reqwest::Method::from_bytes(req.method.as_bytes())
-                .map_err(|_| NetError::Network(format!("invalid method {}", req.method)))?;
-            let mut rb = client.request(method, &req.url);
-            for (k, v) in req.headers.iter().chain(signature.iter().flatten()) {
-                rb = rb.header(k, v);
-            }
-            if !req.body.is_empty() {
-                rb = rb.body(req.body.clone());
-            }
-            let resp = rb.send().await.map_err(|e| classify(&e, limits))?;
-            let status = resp.status().as_u16();
-            let headers = header_pairs(
-                resp.headers()
-                    .iter()
-                    .map(|(k, v)| (k.as_str(), v.as_bytes())),
-            );
+            let mut resp = transport.send(wire, &route).await.map_err(net_error)?;
             let mut body = Vec::new();
-            let mut stream = resp.bytes_stream();
-            while let Some(chunk) = stream.next().await {
-                let chunk = chunk.map_err(|e| classify(&e, limits))?;
+            while let Some(chunk) = resp.body.chunk().await {
+                let chunk = chunk.map_err(net_error)?;
                 crate::deadline::admit_chunk(chunk.len())?;
                 if (body.len() + chunk.len()) as u64 > limits.max_bytes {
                     return Err(NetError::TooLarge(limits.max_bytes));
@@ -337,57 +434,99 @@ impl Env for Live {
                 body.extend_from_slice(&chunk);
             }
             Ok(Response {
-                status,
-                headers,
+                status: resp.status,
+                headers: resp.headers,
                 body,
+                cache: CacheUse::Network,
             })
         };
-        self.exchange(limits.timeout, fut)
+        let r = self.exchange(limits.timeout, fut)?;
+        if let Some(disk) = &self.disk
+            && !matches!(req.method.as_str(), "GET" | "HEAD" | "OPTIONS" | "TRACE")
+            && r.status < 400
+        {
+            // An unsafe method that succeeded makes stored responses for its URL stale.
+            let mut disk = disk.borrow_mut();
+            disk.cache.invalidate(&req.url);
+            disk.dirty = true;
+        }
+        let (Some(k), Some(disk)) = (key, &self.disk) else {
+            return Ok(r);
+        };
+        let mut disk = disk.borrow_mut();
+        let now = self.now_ms()?;
+        disk.dirty = true;
+        if validating && r.status == 304 {
+            if let Some(e) = disk.cache.refresh(&k, &req.headers, &r.headers, now) {
+                return Ok(Response {
+                    status: e.status,
+                    headers: e.headers,
+                    body: e.body,
+                    cache: CacheUse::Revalidated,
+                });
+            }
+        } else if r.status != 304 && r.status != 206 {
+            disk.cache
+                .store(k, &req.headers, r.status, &r.headers, &r.body, now);
+        }
+        Ok(r)
+    }
+
+    /// Opens the connection in the background, vetted and partitioned as the request would be;
+    /// a request to the origin started meanwhile waits for it. Failures are dropped: the
+    /// request itself reports them.
+    fn preconnect(&self, req: &Request) {
+        if !req.url.starts_with("https://") && !req.url.starts_with("http://") {
+            return;
+        }
+        if req.loopback_only && !crate::Loopback::Any.allows_request(&req.url) {
+            return;
+        }
+        if !req.allow_private && !req.loopback_only && crate::private_host_of(&req.url).is_some() {
+            return;
+        }
+        let Ok(transport) = self.transport() else {
+            return;
+        };
+        let (transport, url, route) = (transport.clone(), req.url.clone(), route(req));
+        self.runtime.spawn(async move {
+            let _ = transport.preconnect(&url, &route).await;
+        });
     }
 
     fn stream(&self, call: &crate::StreamCall) -> Result<crate::StreamReply, NetError> {
-        let mut call = call.clone();
-        if let crate::StreamCall::Open { req, .. } = &mut call {
+        // Realtime connections go through the session's transport, so a page shows one TLS
+        // and HTTP identity on every connection, and every socket is counted.
+        let open = |req: &Request,
+                    kind: &crate::StreamKind,
+                    events|
+         -> Result<
+            (crate::realtime::Head, Option<crate::realtime::Relay>),
+            NetError,
+        > {
             if req.loopback_only && !crate::Loopback::Any.allows_request(&req.url) {
                 return Err(NetError::Blocked(
                     "expected a direct loopback destination".into(),
                 ));
             }
-            if self.proxy.is_some() {
-                return Err(NetError::Blocked(
-                    "realtime connections do not go through --proxy yet".into(),
-                ));
+            if !req.allow_private
+                && !req.loopback_only
+                && let Some(host) = crate::private_host_of(&req.url)
+            {
+                return Err(NetError::Blocked(format!(
+                    "{host} is on the private network"
+                )));
             }
-            if let Some(sig) = self.signature(&req.url.replacen("wss://", "https://", 1)) {
-                req.headers.extend(sig);
-            }
-        }
-        // Realtime connections speak with the client of the session's profile, so a page
-        // shows one TLS and HTTP identity on every connection.
-        let open =
-            |req: &Request, kind: &StreamKind, events| -> Result<(Head, Option<Relay>), NetError> {
-                #[cfg(feature = "chrome")]
-                if let Some(c) = &self.chrome {
-                    return match kind {
-                        StreamKind::WebSocket { protocols } => c
-                            .websocket(req, protocols, events)
-                            .map(|(head, relay)| (head, Some(relay))),
-                        StreamKind::EventSource => {
-                            event_stream(req, events, c.event_stream()).map(|head| (head, None))
-                        }
-                    };
-                }
-                match kind {
-                    StreamKind::WebSocket { protocols } => {
-                        crate::realtime::websocket(req, protocols, events, &self.runtime)
-                            .map(|(head, relay)| (head, Some(relay)))
-                    }
-                    StreamKind::EventSource => {
-                        event_stream(req, events, agent_event_stream).map(|head| (head, None))
-                    }
-                }
-            };
-        self.streams.borrow_mut().call(&call, &open)
+            let transport = self.transport()?.clone();
+            crate::realtime::open(
+                transport,
+                self.wire(req, Some(kind)),
+                route(req),
+                kind,
+                events,
+            )
+        };
+        self.streams.borrow_mut().call(call, &open)
     }
 
     fn now_ms(&self) -> Result<u64, NetError> {
@@ -403,11 +542,8 @@ impl Env for Live {
     }
 
     fn profile(&self) -> Profile {
-        #[cfg(feature = "chrome")]
-        if let Some(c) = &self.chrome {
-            return Profile::BrowserCompatible(c.platform());
-        }
-        Profile::Agent
+        self.chrome
+            .map_or(Profile::Agent, Profile::BrowserCompatible)
     }
 }
 
@@ -450,6 +586,7 @@ fn read_file(path: &str, limits: Limits) -> Result<Response, NetError> {
         status: 200,
         headers: vec![("content-type".into(), ct.into())],
         body,
+        cache: CacheUse::Network,
     })
 }
 
@@ -507,184 +644,6 @@ fn percent_decode(s: &str) -> String {
     String::from_utf8_lossy(&out).into_owned()
 }
 
-/// Lower-case header names with lossy values, as every client reports them.
-pub(crate) fn header_pairs<'a>(
-    headers: impl Iterator<Item = (&'a str, &'a [u8])>,
-) -> Vec<(String, String)> {
-    headers
-        .map(|(k, v)| {
-            (
-                k.to_ascii_lowercase(),
-                String::from_utf8_lossy(v).into_owned(),
-            )
-        })
-        .collect()
-}
-
-/// An event stream's response: its head and its decoded body.
-pub(crate) type Opened = (
-    Head,
-    Pin<Box<dyn Stream<Item = Result<Vec<u8>, ()>> + Send>>,
-);
-/// Sends an event stream's request with a fresh client of the session's profile.
-pub(crate) type Connect = Pin<Box<dyn Future<Output = Result<Opened, NetError>> + Send>>;
-
-fn agent_event_stream(req: Request) -> Connect {
-    Box::pin(async move {
-        let c = if req.loopback_only {
-            local_client()
-        } else {
-            client(None, !req.allow_private)
-        }?;
-        let mut rb = c.get(&req.url);
-        for (k, v) in &req.headers {
-            rb = rb.header(k, v);
-        }
-        let resp = rb
-            .send()
-            .await
-            .map_err(|e| classify(&e, Limits::default()))?;
-        let head = (
-            resp.status().as_u16(),
-            header_pairs(
-                resp.headers()
-                    .iter()
-                    .map(|(k, v)| (k.as_str(), v.as_bytes())),
-            ),
-        );
-        let body = resp
-            .bytes_stream()
-            .map(|chunk| chunk.map(Vec::from).map_err(drop));
-        Ok((
-            head,
-            Box::pin(body) as Pin<Box<dyn Stream<Item = _> + Send>>,
-        ))
-    })
-}
-
-/// Opens an event stream: the response head now, then body chunks from a thread with its own
-/// runtime until the body ends or the receiver is gone.
-pub(crate) fn event_stream(
-    req: &Request,
-    events: tokio::sync::mpsc::Sender<crate::StreamEvent>,
-    connect: impl FnOnce(Request) -> Connect + Send + 'static,
-) -> Result<Head, NetError> {
-    use crate::StreamEvent;
-    if !req.allow_private
-        && !req.loopback_only
-        && let Some(host) = crate::private_host_of(&req.url)
-    {
-        return Err(NetError::Blocked(format!(
-            "{host} is on the private network"
-        )));
-    }
-    let timeout = crate::realtime::handshake_timeout()?;
-    let budget = crate::PayloadBudget::current();
-    let (head_tx, head_rx) = std::sync::mpsc::channel();
-    let req = req.clone();
-    std::thread::spawn(move || {
-        let Ok(rt) = tokio::runtime::Builder::new_current_thread()
-            .enable_all()
-            .build()
-        else {
-            let _ = head_tx.send(Err(NetError::Network("no runtime".into())));
-            return;
-        };
-        // Dropping the connection cancels even an idle HTTP read. The bounded
-        // sender also applies backpressure when the page stops polling.
-        let cancel = events.clone();
-        let stop = budget.clone();
-        let pump = async move {
-            let (head, mut body) = match tokio::time::timeout(timeout, connect(req)).await {
-                Ok(Ok(opened)) => opened,
-                Ok(Err(error)) => {
-                    let _ = head_tx.send(Err(error));
-                    return;
-                }
-                Err(_) => {
-                    let _ = head_tx.send(Err(NetError::Timeout(timeout)));
-                    return;
-                }
-            };
-            if head_tx.send(Ok(head)).is_err() {
-                return;
-            }
-            // Reserve before decoding so a stalled page cannot pin a ninth chunk.
-            while let Ok(slot) = events.reserve().await {
-                let Some(chunk) = body.next().await else {
-                    break;
-                };
-                let event = match chunk {
-                    Ok(b) => {
-                        if budget
-                            .as_ref()
-                            .is_some_and(|budget| !budget.reserve(b.len()))
-                        {
-                            return;
-                        }
-                        StreamEvent::Binary(b)
-                    }
-                    Err(()) => StreamEvent::Closed {
-                        code: 1006,
-                        reason: String::new(),
-                        clean: false,
-                    },
-                };
-                let end = matches!(event, StreamEvent::Closed { .. });
-                slot.send(event);
-                if end {
-                    return;
-                }
-            }
-            let _ = events
-                .send(StreamEvent::Closed {
-                    code: 1000,
-                    reason: String::new(),
-                    clean: true,
-                })
-                .await;
-        };
-        rt.block_on(async {
-            let cancelled = async {
-                use futures_util::future::select;
-                if let Some(budget) = stop {
-                    let _ = select(
-                        std::pin::pin!(cancel.closed()),
-                        std::pin::pin!(budget.wait_for_stop()),
-                    )
-                    .await;
-                } else {
-                    cancel.closed().await;
-                }
-            };
-            let _ =
-                futures_util::future::select(std::pin::pin!(cancelled), std::pin::pin!(pump)).await;
-        });
-    });
-    head_rx
-        .recv_timeout(timeout)
-        .map_err(|_| NetError::Timeout(timeout))?
-}
-
-#[test]
-fn http_preserves_a_private_dns_refusal() {
-    // Exercise the HTTP connector directly. Live rejects localhost earlier.
-    let live = Live::default();
-    let client = reqwest::Client::builder()
-        .no_proxy()
-        .dns_resolver(Arc::new(crate::dns::Resolver { public_only: true }))
-        .build()
-        .unwrap();
-    let err = live
-        .runtime
-        .block_on(async { client.get("http://localhost:9/").send().await.unwrap_err() });
-    let error = classify(&err, Limits::default());
-    assert!(
-        matches!(&error, NetError::Blocked(why) if why.contains("private network address")),
-        "{error}"
-    );
-}
-
 #[test]
 fn local_body_checks_actual_length_after_metadata() {
     let grown = vec![1; 16 * 1024 + 1];
@@ -697,47 +656,35 @@ fn local_body_checks_actual_length_after_metadata() {
     assert_eq!(read_file_body(&b""[..], 0, 0).unwrap(), Vec::<u8>::new());
 }
 
-#[test]
-fn the_agent_pins_its_http2_windows() {
-    use std::io::Read;
-    // The client's preface: SETTINGS carries the stream window, WINDOW_UPDATE widens the
-    // connection's from the protocol's 65,535 bytes.
-    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
-    let url = format!("http://{}/", listener.local_addr().unwrap());
-    let server = std::thread::spawn(move || {
-        let (mut s, _) = listener.accept().unwrap();
-        let mut preface = [0; 24];
-        s.read_exact(&mut preface).unwrap();
-        let (mut stream, mut connection) = (None, None);
-        while stream.is_none() || connection.is_none() {
-            let mut h = [0; 9];
-            s.read_exact(&mut h).unwrap();
-            let mut payload = vec![0; u32::from_be_bytes([0, h[0], h[1], h[2]]) as usize];
-            s.read_exact(&mut payload).unwrap();
-            match h[3] {
-                4 => {
-                    for c in payload.chunks(6) {
-                        if u16::from_be_bytes([c[0], c[1]]) == 4 {
-                            stream = Some(u32::from_be_bytes([c[2], c[3], c[4], c[5]]));
-                        }
-                    }
-                }
-                8 => connection = Some(u32::from_be_bytes(payload[..4].try_into().unwrap())),
-                _ => {}
-            }
+/// Creates the state directory readable by its owner only, or checks an existing one.
+fn state_dir(dir: &std::path::Path) -> std::io::Result<()> {
+    let fail =
+        |why: String| std::io::Error::other(format!("state directory {}: {why}", dir.display()));
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::{DirBuilderExt, PermissionsExt};
+        match std::fs::DirBuilder::new()
+            .recursive(true)
+            .mode(0o700)
+            .create(dir)
+        {
+            Ok(()) => {}
+            Err(e) => return Err(fail(e.to_string())),
         }
-        (stream, connection)
-    });
-    let client = builder()
-        .http2_prior_knowledge()
-        .no_proxy()
-        .build()
-        .unwrap();
-    let live = Live::default();
-    let _ = live.runtime.block_on(async {
-        tokio::time::timeout(Duration::from_secs(2), client.get(url).send()).await
-    });
-    let (stream, connection) = server.join().unwrap();
-    assert_eq!(stream, Some(STREAM_WINDOW));
-    assert_eq!(connection, Some(CONNECTION_WINDOW - 65_535));
+        let meta = std::fs::metadata(dir).map_err(|e| fail(e.to_string()))?;
+        if !meta.is_dir() {
+            return Err(fail("not a directory".into()));
+        }
+        // Files in it are the owner's only (0600); a directory others can write to would let
+        // them swap the cache file for one of their own.
+        if meta.permissions().mode() & 0o022 != 0 {
+            return Err(fail(format!(
+                "others can write to it. Run `chmod 700 {}`",
+                dir.display()
+            )));
+        }
+    }
+    #[cfg(not(unix))]
+    std::fs::create_dir_all(dir).map_err(|e| fail(e.to_string()))?;
+    Ok(())
 }

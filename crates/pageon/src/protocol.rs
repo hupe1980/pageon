@@ -154,6 +154,8 @@ pub(crate) enum EnvCall {
     Stream(Box<pageon_env::StreamCall>),
     /// A passkey operation (answered only during the agent's actions).
     Passkey(Box<pageon_env::PasskeyCall>),
+    /// A hint that this `GET` follows soon ([`pageon_env::Env::preconnect`]).
+    Preconnect(Box<Request>),
 }
 
 /// The broker's answer.

@@ -621,6 +621,43 @@ impl<E: Env> Env for Policy<E> {
         r
     }
 
+    /// Passed on only for a read the policy would let through without asking anyone: inside
+    /// the origin sets, past the request rules, and to an origin already contacted when a
+    /// guard is configured (its first contact is the guard's to judge). Never while replaying.
+    fn preconnect(&self, req: &Request) {
+        if req.method != "GET"
+            || self.inner.recorder().is_some_and(|r| r.replaying())
+            || cancellation().is_some()
+        {
+            return;
+        }
+        let Ok(u) = Url::parse(&req.url) else { return };
+        if !matches!(u.scheme(), "http" | "https") {
+            return;
+        }
+        let sets = self.scope.explicit;
+        if sets
+            && !self.scope.read_write.iter().any(|p| p.matches(&u))
+            && !self.scope.read_only.iter().any(|p| p.matches(&u))
+        {
+            return;
+        }
+        if let Some(rules) = &self.rules
+            && rules.check(&u).is_some()
+        {
+            return;
+        }
+        if self.guard.is_some()
+            && !self
+                .contacted
+                .borrow()
+                .contains(&u.origin().ascii_serialization())
+        {
+            return;
+        }
+        self.inner.preconnect(req);
+    }
+
     fn now_ms(&self) -> Result<u64, NetError> {
         self.inner.now_ms()
     }

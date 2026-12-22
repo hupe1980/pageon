@@ -73,6 +73,8 @@ For a trusted local app, use `Browser(private_network="loopback", origins=["http
 | `budget` | [View budget](@/docs/views.md#budgets) in tokens. AX summaries count omitted items in each navigation region. |
 | `private_network` | `False` by default, `"loopback"` for local apps, `True` for the whole private network |
 | `sandbox`, `binary` | Process settings |
+| `state_dir` | Directory that keeps the HTTP cache across sessions (fresh responses reused, stale ones validated); not with `replay` |
+| `proxy` | `http://`, `https://`, `socks5://` or `socks5h://` URL for every request, WebSocket and event stream; `HTTP_PROXY`, `HTTPS_PROXY`, `ALL_PROXY` and `NO_PROXY` apply without it |
 | `allow_files` | Let the agent open `file:` pages (off by default) |
 | `expect=[...]` (on actions) | [Expectations](@/docs/actions.md#expectations); a failed one raises `ExpectationError` with `.checks` |
 | `sign_ins` | [Sign-in workflows](@/docs/workflows.md#sign-ins-that-renew) run when the session is signed out of their site |

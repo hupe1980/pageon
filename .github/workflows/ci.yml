@@ -59,11 +59,16 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - run: bash scripts/v8-archive.sh >> "$GITHUB_ENV"
       - uses: dtolnay/rust-toolchain@1.100.1
+        with:
+          components: clippy
       - uses: Swatinem/rust-cache@v2
         with:
           key: chrome
       - name: Check the cached V8 build
         run: bash scripts/check-v8-cache.sh
+      - run: cargo clippy --locked -p pageon-transport -p pageon-env -p pageon --features chrome --all-targets -- -D warnings
+      # The BoringSSL transport, its fingerprint and both profiles of every network test.
+      - run: cargo test --locked -p pageon-transport -p pageon-env --features chrome
       - run: cargo test --locked -p pageon --features chrome --test chrome --test identity
 
   bench:

@@ -2,77 +2,16 @@
 //! CGNAT, benchmarking, unspecified, multicast, reserved, broadcast; IPv4 embedded in IPv6) is
 //! the private network, which pageon refuses unless a request allows it.
 
-use std::net::{IpAddr, Ipv4Addr, Ipv6Addr};
+use std::net::IpAddr;
 
-/// Whether `ip` is a public unicast address.
-pub fn is_public(ip: IpAddr) -> bool {
-    match ip {
-        IpAddr::V4(v4) => is_public_v4(v4),
-        IpAddr::V6(v6) => is_public_v6(v6),
-    }
-}
-
-fn is_public_v4(ip: Ipv4Addr) -> bool {
-    let [a, b, c, _] = ip.octets();
-    !(a == 0                                   // "this network", 0.0.0.0
-        || a == 10                             // private
-        || a == 127                            // loopback
-        || (a == 100 && (64..128).contains(&b)) // CGNAT 100.64/10
-        || (a == 169 && b == 254)              // link-local (cloud metadata)
-        || (a == 172 && (16..32).contains(&b)) // private
-        || (a == 192 && b == 0 && c == 0)      // IETF protocol assignments
-        || (a == 192 && b == 168)              // private
-        || (a == 198 && (b == 18 || b == 19))  // benchmarking
-        || (a == 192 && b == 0 && c == 2)      // documentation TEST-NET-1
-        || (a == 198 && b == 51 && c == 100)   // documentation TEST-NET-2
-        || (a == 203 && b == 0 && c == 113)    // documentation TEST-NET-3
-        || a >= 224) // multicast, reserved, broadcast
-}
-
-fn is_public_v6(ip: Ipv6Addr) -> bool {
-    if let Some(v4) = embedded_v4(ip) {
-        return is_public_v4(v4);
-    }
-    let s = ip.segments();
-    !(ip.is_unspecified()
-        || ip.is_loopback()
-        || (s[0] & 0xfe00) == 0xfc00 // unique local fc00::/7
-        || (s[0] & 0xffc0) == 0xfe80 // link-local fe80::/10
-        || (s[0] & 0xffc0) == 0xfec0 // site-local (deprecated) fec0::/10
-        || (s[0] & 0xff00) == 0xff00 // multicast
-        || (s[0] == 0x2001 && s[1] == 0x0db8) // documentation
-        || (s[0] == 0x0064 && s[1] == 0xff9b && s[2] == 0x0001) // local-use NAT64 64:ff9b:1::/48
-        || (s[0] == 0x0100 && s[1..4] == [0, 0, 0]) // discard-only 100::/64
-        || s[..6] == [0, 0, 0, 0, 0, 0]) // IPv4-compatible (deprecated) and the rest of ::/96
-}
-
-/// IPv4 carried in an IPv6 address: mapped `::ffff:a.b.c.d`, NAT64 `64:ff9b::a.b.c.d`, 6to4
-/// `2002:aabb:ccdd::/48`, and Teredo `2001:0::/32` (the client address, inverted).
-fn embedded_v4(ip: Ipv6Addr) -> Option<Ipv4Addr> {
-    let s = ip.segments();
-    let v4 = |hi: u16, lo: u16| Ipv4Addr::new((hi >> 8) as u8, hi as u8, (lo >> 8) as u8, lo as u8);
-    let tail = || v4(s[6], s[7]);
-    if s[0] == 0x2002 {
-        return Some(v4(s[1], s[2]));
-    }
-    if s[0] == 0x2001 && s[1] == 0 {
-        return Some(v4(!s[6], !s[7]));
-    }
-    if s[..5] == [0, 0, 0, 0, 0] && s[5] == 0xffff {
-        return Some(tail());
-    }
-    if s[0] == 0x64 && s[1] == 0xff9b && s[2..6] == [0, 0, 0, 0] {
-        return Some(tail());
-    }
-    None
-}
+pub use pageon_transport::is_public;
 
 /// Whether a URL host is on the private network without asking DNS: an IP literal that is not
 /// public, or `localhost` / `*.localhost` (trailing dots ignored).
 pub fn is_private_host(host: &url::Host<&str>) -> bool {
     match host {
-        url::Host::Ipv4(v4) => !is_public_v4(*v4),
-        url::Host::Ipv6(v6) => !is_public_v6(*v6),
+        url::Host::Ipv4(v4) => !is_public(IpAddr::V4(*v4)),
+        url::Host::Ipv6(v6) => !is_public(IpAddr::V6(*v6)),
         url::Host::Domain(d) => {
             let d = d.trim_end_matches('.').to_ascii_lowercase();
             d == "localhost" || d.ends_with(".localhost")

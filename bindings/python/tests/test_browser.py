@@ -819,7 +819,7 @@ def test_payload_ceiling_counts_utf8_bytes_across_tabs(shop: Path) -> None:
             "state": "active",
             "payload_bytes": {"used": 3, "limit": 3},
             "requests": {"used": 2, "limit": 10_000},
-            "websocket_tcp_bytes": 0,
+            "socket_bytes": 0,
         }
         assert browser.tabs == [tab]
         with pytest.raises(ActionError) as err:
@@ -941,3 +941,71 @@ def test_request_rules_never_grant_access_or_approve_a_blocked_write(tmp_path: P
         finally:
             server.shutdown()
             thread.join()
+
+
+def test_requests_go_through_the_proxy() -> None:
+    import http.server
+    import threading
+
+    seen: list[str] = []
+
+    class Proxy(http.server.BaseHTTPRequestHandler):
+        def do_GET(self) -> None:
+            seen.append(self.path)
+            body = b"<h1>Via proxy</h1>"
+            self.send_response(200)
+            self.send_header("content-type", "text/html")
+            self.send_header("content-length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+
+        def log_message(self, *args: object) -> None:
+            pass
+
+    server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Proxy)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    try:
+        proxy = f"http://127.0.0.1:{server.server_port}"
+        with Browser(binary=BIN, proxy=proxy, robots="ignore") as browser:
+            tab = browser.open("http://example.test/")
+            assert "Via proxy" in tab.observe(full=True)
+        assert seen == ["http://example.test/"]
+        with pytest.raises(ValueError, match="replayed"):
+            Browser(binary=BIN, proxy=proxy, replay="x.json")
+    finally:
+        server.shutdown()
+
+
+def test_the_state_dir_keeps_the_http_cache_across_sessions(tmp_path: Path) -> None:
+    import http.server
+    import threading
+
+    seen: list[str] = []
+
+    class Site(http.server.BaseHTTPRequestHandler):
+        def do_GET(self) -> None:
+            seen.append(self.path)
+            css = self.path == "/app.css"
+            body = b"p{color:red}" if css else b"<link rel=stylesheet href=/app.css><p>Hi</p>"
+            self.send_response(200)
+            self.send_header("content-type", "text/css" if css else "text/html")
+            self.send_header("cache-control", "max-age=600")
+            self.send_header("content-length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+
+        def log_message(self, *args: object) -> None:
+            pass
+
+    server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Site)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    try:
+        url = f"http://127.0.0.1:{server.server_port}/"
+        for _ in range(2):
+            with Browser(binary=BIN, state_dir=tmp_path / "state", robots="ignore", private_network=True) as browser:
+                assert "Hi" in browser.open(url).observe(full=True)
+        assert seen == ["/", "/app.css"]
+        with pytest.raises(ValueError, match="replayed"):
+            Browser(binary=BIN, state_dir=tmp_path, replay="x.json")
+    finally:
+        server.shutdown()

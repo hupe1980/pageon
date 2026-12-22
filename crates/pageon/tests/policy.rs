@@ -298,3 +298,76 @@ fn origin_matching_preserves_label_and_port_boundaries() {
         assert!(env.decide("GET", url).is_some(), "{url}");
     }
 }
+
+/// A page whose stylesheets come from a CDN inside the origin sets and from an outsider.
+fn cdn_page() -> Vec<pageon_env::Exchange> {
+    vec![
+        html(
+            "https://shop.test/",
+            "<link rel=stylesheet href=https://cdn.test/a.css>\
+             <link rel=stylesheet href=https://outsider.test/b.css><p>Shop</p>",
+        ),
+        page(
+            "https://cdn.test/a.css",
+            200,
+            &[("content-type", "text/css")],
+            "p{}",
+        ),
+    ]
+}
+
+fn preconnects(events: &[String]) -> Vec<&str> {
+    events
+        .iter()
+        .filter(|e| e.starts_with("preconnect "))
+        .map(String::as_str)
+        .collect()
+}
+
+#[test]
+fn preconnects_happen_early_and_only_where_reads_are_allowed() {
+    for caged in [false, true] {
+        let base = Capture::new(site(cdn_page()));
+        let env = Policy::new(&base)
+            .read_only(["https://shop.test", "https://cdn.test"])
+            .unwrap_or_else(|e| panic!("{e}"));
+        if caged {
+            let mut sb = Sandbox::new(
+                &env,
+                SandboxOptions {
+                    program: Some(env!("CARGO_BIN_EXE_pageon").into()),
+                    ..SandboxOptions::default()
+                },
+            )
+            .unwrap_or_else(|e| panic!("{e}"));
+            sb.open("https://shop.test/", LoadOptions::default())
+                .unwrap_or_else(|e| panic!("{e}"));
+        } else {
+            Session::new(&env)
+                .open("https://shop.test/", LoadOptions::default())
+                .unwrap_or_else(|e| panic!("{e}"));
+        }
+        let events = base.events.borrow();
+        // The outsider is never dialled; the CDN's connection opens before its request.
+        assert_eq!(
+            preconnects(&events),
+            ["preconnect https://cdn.test/a.css https://shop.test"],
+            "caged {caged}"
+        );
+        let hint = events.iter().position(|e| e.starts_with("preconnect"));
+        let get = events
+            .iter()
+            .position(|e| e == "GET https://cdn.test/a.css");
+        assert!(hint < get && get.is_some(), "{events:?}");
+    }
+}
+
+#[test]
+fn a_guard_judges_first_contact_before_any_preconnect() {
+    let base = Capture::new(site(cdn_page()));
+    let env = Policy::new(&base).guard(|_| pageon::Verdict::Allow);
+    Session::new(&env)
+        .open("https://shop.test/", LoadOptions::default())
+        .unwrap_or_else(|e| panic!("{e}"));
+    assert!(preconnects(&base.events.borrow()).is_empty());
+}

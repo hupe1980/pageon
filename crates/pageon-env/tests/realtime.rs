@@ -41,7 +41,10 @@ fn profiles() -> Vec<fn() -> Live> {
     vec![
         Live::default,
         #[cfg(feature = "chrome")]
-        || Live::browser_compatible_trusting_any(pageon_env::Limits::default()).unwrap(),
+        || {
+            Live::browser_compatible(pageon_env::Limits::default(), pageon_env::Platform::host())
+                .unwrap()
+        },
     ]
 }
 
@@ -599,6 +602,12 @@ fn shutdown_wakes_a_full_websocket_without_polling() {
 
 #[test]
 fn websocket_socket_usage_includes_control_traffic_before_poll() {
+    for live in profiles() {
+        websocket_socket_usage_with(live());
+    }
+}
+
+fn websocket_socket_usage_with(live: Live) {
     use std::time::Duration;
     use tungstenite::Message;
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
@@ -614,7 +623,6 @@ fn websocket_socket_usage_includes_control_traffic_before_poll() {
         ws.send(Message::Ping(vec![42].into())).unwrap();
         assert_eq!(ws.read().unwrap(), Message::Pong(vec![42].into()));
     });
-    let live = Live::default();
     let budget = pageon_env::PayloadBudget::new(0);
     budget.scope(|| {
         open(
@@ -625,18 +633,18 @@ fn websocket_socket_usage_includes_control_traffic_before_poll() {
         )
         .unwrap()
     });
-    let upgrade = budget.websocket_tcp_bytes().unwrap();
+    let upgrade = budget.socket_bytes();
     assert!(upgrade > 0);
     release.send(()).unwrap();
     server.join().unwrap();
     // The peer can receive the pong just before our write returns.
     let start = std::time::Instant::now();
-    while budget.websocket_tcp_bytes().unwrap() < upgrade + 10 {
+    while budget.socket_bytes() < upgrade + 10 {
         assert!(start.elapsed() < Duration::from_secs(2));
         std::thread::sleep(Duration::from_millis(1));
     }
     // One-byte ping (3) and masked pong (7), neither delivered to the page.
-    assert_eq!(budget.websocket_tcp_bytes(), Some(upgrade + 10));
+    assert_eq!(budget.socket_bytes(), upgrade + 10);
     assert_eq!(budget.used(), 0);
     assert!(!budget.exceeded());
 }
@@ -766,7 +774,7 @@ fn stopped_scope_opens_no_realtime_transport_with(new_live: fn() -> Live) {
         listener.accept().unwrap_err().kind(),
         std::io::ErrorKind::WouldBlock
     );
-    assert_eq!(budget.websocket_tcp_bytes(), Some(0));
+    assert_eq!(budget.socket_bytes(), 0);
 }
 
 /// What a stalled event stream may hold in the client before its queue charges it, per profile
@@ -784,7 +792,8 @@ fn a_stalled_event_stream_holds_a_bounded_read_ahead_and_stays_cancellable() {
     stalled_event_stream(&Live::default(), AGENT_READ_AHEAD, "agent");
     #[cfg(feature = "chrome")]
     stalled_event_stream(
-        &Live::browser_compatible_trusting_any(pageon_env::Limits::default()).unwrap(),
+        &Live::browser_compatible(pageon_env::Limits::default(), pageon_env::Platform::host())
+            .unwrap(),
         CHROME_READ_AHEAD,
         "chrome",
     );
@@ -898,4 +907,57 @@ fn stalled_event_stream(live: &Live, read_ahead: u64, profile: &str) {
         "{profile}: the peer was not disconnected"
     );
     assert!(cancelled.elapsed() < Duration::from_secs(2), "{profile}");
+}
+
+#[test]
+fn an_event_stream_counts_its_socket_bytes() {
+    for live in profiles() {
+        event_stream_socket_usage_with(live());
+    }
+}
+
+fn event_stream_socket_usage_with(live: Live) {
+    let l = TcpListener::bind("127.0.0.1:0").unwrap_or_else(|e| panic!("{e}"));
+    let port = l.local_addr().map(|a| a.port()).unwrap_or_default();
+    let server = std::thread::spawn(move || {
+        let (mut s, _) = l.accept().unwrap_or_else(|e| panic!("{e}"));
+        let mut head = Vec::new();
+        let mut b = [0u8; 1];
+        while !head.ends_with(b"\r\n\r\n") {
+            if s.read(&mut b).unwrap_or(0) == 0 {
+                break;
+            }
+            head.push(b[0]);
+        }
+        let first: &[u8] =
+            b"HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nConnection: close\r\n\r\ndata: one\n\n";
+        let second: &[u8] = b"data: two\n\n";
+        s.write_all(first).unwrap_or_else(|e| panic!("{e}"));
+        std::thread::sleep(std::time::Duration::from_millis(30));
+        s.write_all(second).unwrap_or_else(|e| panic!("{e}"));
+        (head.len() + first.len() + second.len()) as u64
+    });
+    let budget = pageon_env::PayloadBudget::new(1 << 20);
+    let (id, _) = budget.scope(|| {
+        open(
+            &live,
+            &format!("http://127.0.0.1:{port}/events"),
+            true,
+            StreamKind::EventSource,
+        )
+        .unwrap_or_else(|e| panic!("{e}"))
+    });
+    let mut closed = false;
+    for _ in 0..50 {
+        for (i, e) in poll(&live, 0, 200) {
+            assert_eq!(i, id);
+            closed |= matches!(e, StreamEvent::Closed { .. });
+        }
+        if closed {
+            break;
+        }
+    }
+    assert!(closed);
+    let total = server.join().unwrap_or_else(|_| panic!("server failed"));
+    assert_eq!(budget.socket_bytes(), total, "{:?}", live.profile());
 }

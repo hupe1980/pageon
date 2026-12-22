@@ -77,7 +77,7 @@ Read `pageon usage --json` between actions. The `usage` object covers all tabs
 and previews. Reading it makes no page request and reserves no capacity.
 
 ```json
-{"state":"active","requests":{"used":2,"limit":100},"payload_bytes":{"used":312,"limit":8388608},"websocket_tcp_bytes":0}
+{"state":"active","requests":{"used":2,"limit":100},"payload_bytes":{"used":312,"limit":8388608},"socket_bytes":0}
 ```
 
 - **active** gives admitted totals and effective ceilings. At the limit, local work
@@ -87,10 +87,9 @@ and previews. Reading it makes no page request and reserves no capacity.
 - **unavailable** omits counters for in-process sessions or pending teardown.
   If the broker has closed, keep the original error. A new session starts fresh.
 
-`websocket_tcp_bytes` counts live WebSocket traffic separately. It includes framing
-and TLS and excludes HTTP and server-sent events. Never add it to `payload_bytes`.
-The Chrome profile's client does not expose its sockets. Once such a session opens a
-WebSocket, the field is omitted rather than undercounted.
+`socket_bytes` counts what crossed the session's sockets: HTTP, server-sent events
+and WebSockets, with headers, framing and TLS, in both profiles. It measures the
+same traffic as `payload_bytes` from below, so never add the two.
 
 The call that stops the sandbox reports `sandbox_stopped`. For example, with zero
 requests allowed, the first web navigation returns this `sandbox_stop` object.
@@ -128,7 +127,7 @@ the payload allowance. Use a separate network limit to cap wire traffic.
 
 Ordinary responses are read to the end and charged in full. Only a stalled live
 stream can hold bytes that are not charged yet. The HTTP client's buffers bound
-them, and pageon reports no estimate of socket traffic for HTTP or server-sent events:
+them; `socket_bytes` shows what actually arrived:
 
 | Profile | Event stream | WebSocket | Session (16 streams) |
 | --- | --- | --- | --- |
@@ -137,8 +136,7 @@ them, and pageon reports no estimate of socket traffic for HTTP or server-sent e
 
 The operating system's socket buffers come on top, typically up to 4 MiB (macOS)
 or 6 MiB (Linux) per connection. A loopback test offering 64 MiB to an unpolled
-event stream measured at most 0.69 MiB uncharged, socket buffers included. The agent
-profile counts its WebSocket bytes in `websocket_tcp_bytes`.
+event stream measured at most 0.69 MiB uncharged, socket buffers included.
 
 The payload allowance does not cap process memory. On Linux, Rust hosts can [require a renderer memory limit](@/docs/rust.md#renderer-memory-on-linux) across tabs and preview forks. It requires a delegated cgroup v2 parent. macOS, in-process MCP and hosts without delegation reject that option. The broker needs its own resource controls.
 
@@ -294,11 +292,25 @@ pageon open localhost:3000 --local
 `--private-network loopback` permits direct connections to `localhost`, `127.0.0.0/8` and `[::1]`.
 Without an origin restriction, other loopback ports and public sites remain reachable.
 Redirects are checked again. A public hostname that resolves to a private address
-gets no loopback exception. Explicit proxies cannot carry loopback requests.
-For other proxied requests the proxy controls DNS and must enforce its own address policy.
+gets no loopback exception. Loopback requests never go through a proxy.
+Through an `http://`, `https://` or `socks5h://` proxy, the proxy resolves names and must
+enforce its own address policy. With `socks5://` pageon resolves and vets every destination
+itself and hands the proxy an address, so the private-network policy holds through the proxy.
 
 Reserve `--private-network allow` for workflows that also need private or link-local
 destinations. An agent cannot change the server's network policy through a tool call.
+
+pageon opens connections early to the other origins a page names (its stylesheets, scripts,
+`rel=preconnect` links), at most 6 per document. A connection is opened only where the
+policy would let the read through without asking: inside the origin sets, past request
+rules, and, with a guard, to origins already contacted. It follows the same address and proxy
+rules, and nothing is sent on it until the page makes a request. In the sandbox, the broker
+applies the command's network grant and opens at most 16 per command. `103 Early Hints` are
+not acted on: they arrive below the policy, so pageon uses the final response's `Link` header.
+
+The HTTP cache kept with `--state-dir` is written by the broker only, never by the sandboxed
+renderer. Its file is readable by you alone, a damaged or foreign file is ignored, and a
+directory others can write to is refused.
 
 ## Local files
 

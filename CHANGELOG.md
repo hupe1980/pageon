@@ -11,10 +11,15 @@ All notable changes to this project are documented here. The format follows
 - WebMCP tools carry the API that registered them (`ToolInfo::api`: `tool_manager`, `model_context` or `form`) and the page's `debugging` mark; `Engine::call_tool` takes the tool's id. CDP's `WebMCP` annotations gain `debugging`.
 - The low-level Rust types `Page`, `FramePage`, `DomNode` and `Layout` in `pageon-agent` borrow from the capture. Keep it alive while inspecting a page. Use `&str` for AX ID lookups.
 
-- `Sandbox::websocket_tcp_bytes()`, `PayloadBudget::websocket_tcp_bytes()` and `SessionTotals::websocket_tcp_bytes` return `Option<u64>`. The usage JSON omits the field once a `chrome` session opened a WebSocket, whose sockets the client does not expose.
+- `Sandbox::websocket_tcp_bytes()`, `PayloadBudget::websocket_tcp_bytes()` and `SessionTotals::websocket_tcp_bytes` become `socket_bytes()` / `socket_bytes`: a plain `u64` counting every socket of the session (HTTP, event streams, WebSockets) in both profiles. The usage JSON field is `socket_bytes`.
+- One network transport, `pageon-transport`, replaces reqwest, wreq and wreq-util in both profiles. `Live::browser_compatible_trusting_any` is gone (tests trust a local CA with `Live::trusting_only`). WebSockets and event streams now go through the proxy too.
 
 ### Added
 
+- An HTTP cache after RFC 9111 for every session: fresh responses are reused, stale ones validated with `If-None-Match` / `If-Modified-Since` (a `304` refreshes them), `stale-while-revalidate`, `Vary`, and invalidation by unsafe methods, partitioned by top-level site. The request list marks `(cache)` and `(revalidated)`; `RequestEntry::revalidated` and `pageon_env::Response::cache` say which.
+- `--state-dir DIR` (CLI, MCP; `state_dir=` in Python; `Config::state_dir`, `Live::with_state_dir`) keeps that cache across runs, one file per profile. Only the broker reads and writes it, never the sandboxed renderer; a damaged or foreign file is ignored, the file is the owner's only and a directory others can write to is refused. Replays ignore it.
+- Preconnect: while a document is parsed, connections open to up to 6 other origins it names (`<link rel=stylesheet|preload|modulepreload|preconnect|dns-prefetch>`, `<script src>`, the `Link` header), only where the policy would allow the read without asking anyone, in the page's connection partition. A request started meanwhile waits for that connection instead of opening another. `Env::preconnect` carries the hint; the sandbox broker caps it at 16 per command.
+- Proxies: `https://` (TLS to the proxy), `socks5://` (pageon resolves and vets every destination, so the private-network policy holds through the proxy) and `socks5h://`, for requests, WebSockets and event streams, in both profiles.
 - WebMCP follows the draft of 2026-12-18 (its IDL verbatim, pinned and checked by SHA-256; `scripts/webmcp-drift.sh` shows later changes): `window.toolManager.registerTool` with `naturalLanguageProperties`, `waitForToolsUntil` (pageon waits up to 5 s of virtual time before the first view and after actions), `toolactivated` and `toolcancel` (a call the agent abandons aborts the tool's signal), the `debugging` mark in the view, and `document.modelContext.getTools()` with `Tool.execute()` for calls between documents, limited by `exposedTo`, `fromOrigins` and the `tools` permission policy.
 - The legacy `document.modelContext.registerTool` keeps working through the same names, logs one deprecation warning per document, and `pageon audit` names the tools still using it.
 - Rust hosts can inspect sandbox preparation, process launch and handshake durations with `Sandbox::startup()`.
@@ -26,6 +31,8 @@ All notable changes to this project are documented here. The format follows
 
 ### Performance
 
+- The live network keeps one background thread for its connections: handshakes started by preconnect progress while the page parses and runs scripts, and idle HTTP/2 connections keep answering the server.
+- macOS: starting a sandbox no longer forks a throwaway probe child or compiles a second profile; each caged child proves its profile is enforced (procage 0.14). Ending a forking run is about 30 % faster.
 - Fix quadratic tracking of rejected promises that are handled later: 10,000 such promises in one task no longer exceed the task time limit.
 - Skip a preliminary accessibility-tree walk on first views without label text. Reuse control names and roles when assigning refs.
 - Move accessible names, form values and completed text views into their output representations without cloning the strings.

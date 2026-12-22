@@ -551,10 +551,16 @@ struct SessionArgs {
     /// agent chooses.
     #[arg(long = "file", id = "staged_file", value_name = "NAME@ORIGIN=PATH")]
     staged_file: Vec<String>,
-    /// Send every request through this proxy (HTTP_PROXY / HTTPS_PROXY / NO_PROXY are used
-    /// without it).
+    /// Send every request, WebSocket and event stream through this proxy: http://, https://,
+    /// socks5:// (pageon resolves and vets names) or socks5h:// (the proxy resolves), with
+    /// credentials in the URL. Without it HTTP_PROXY / HTTPS_PROXY / ALL_PROXY / NO_PROXY apply.
     #[arg(long, value_name = "URL", conflicts_with = "replay")]
     proxy: Option<String>,
+    /// Keep the HTTP cache in this directory across runs: revisits reuse fresh responses and
+    /// validate stale ones (304) instead of downloading them again. Created readable by you
+    /// only; one cache per profile.
+    #[arg(long, value_name = "DIR", conflicts_with = "replay")]
+    state_dir: Option<PathBuf>,
     /// Ask this program about every request but reads of known origins: one JSON
     /// effect per line on its stdin, one JSON verdict (`{"verdict": "allow"|"deny"|"ask"}`)
     /// per line on its stdout; it fails closed.
@@ -806,6 +812,9 @@ fn prepare_with_output(s: &SessionArgs, output: Option<&mut Output>) -> Result<P
     }
     if let Some(p) = &s.proxy {
         config = config.proxy(p);
+    }
+    if let Some(d) = &s.state_dir {
+        config = config.state_dir(d);
     }
     if let Some(p) = &s.identity {
         config = config.identity(p);
