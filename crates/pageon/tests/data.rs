@@ -218,7 +218,8 @@ fn mcp_view_data_returns_marked_records_and_refs() {
     let text = r["content"][0]["text"]
         .as_str()
         .unwrap_or_else(|| panic!("{r}"));
-    assert!(text.starts_with("@records (untrusted page data"), "{text}");
+    assert!(text.starts_with("<page-data origin="), "{text}");
+    assert!(text.contains("\n@records\n"), "{text}");
     let tokens = pageon::Budget::o200k(0).count(text);
     println!("29 records: {tokens} tokens");
     assert!(tokens < 2_000, "{tokens} tokens");

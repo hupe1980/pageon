@@ -63,7 +63,7 @@ From a file: `pageon fetch URL --extract @schema.json`.
 
 ## MCP and Python
 
-`browser_view` with `{"kind": "data"}` returns the data view, and with a `schema` it returns the records. The text starts with `@data` or `@records` to mark it as untrusted page data. `structuredContent` holds the same JSON.
+`browser_view` with `{"kind": "data"}` returns the data view, and with a `schema` it returns the records. The text is `@data` or `@records` and the JSON, between [page-data markers](@/docs/security.md#what-the-model-sees). `structuredContent` holds the same JSON.
 
 ```python
 tab = browser.open("https://shop.example/")

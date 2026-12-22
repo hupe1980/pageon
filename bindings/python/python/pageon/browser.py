@@ -976,7 +976,8 @@ class Tab:
         args: dict[str, Any] = {"kind": kind}
         if links:
             args["links"] = True
-        return _text(self._call("browser_view", args))
+        # The raw view: the reply text wraps it in page-data markers for models.
+        return str(self._call("browser_view", args)["structuredContent"]["view"])
 
     def data(self) -> dict[str, Any]:
         """The page's metadata: title, language, description, canonical, OpenGraph and

@@ -279,6 +279,13 @@ fn claude_reads_and_acts_through_the_browser_toolset() {
             assert!(data.starts_with("iVBOR"), "{x}");
         }
         assert!(ok(&r[2]).contains("Checkout"));
+        // Page text between markers with a random id (content boundaries).
+        let page = ok(&r[2]);
+        assert!(
+            page.starts_with("<page-data origin=\"https://shop.test\" id=\""),
+            "{page}"
+        );
+        assert!(page.trim_end().ends_with("\">"), "{page}");
     }
 }
 

@@ -409,6 +409,18 @@ A [crawl](@/docs/crawl.md) runs with the session's origin sets, guard, request r
 - **Quoted text.** All page text in a view is quoted, and so are the URLs, file names, page
   errors and dialog messages in outcomes; a page cannot forge a view or outcome line.
   `pageon fetch` escapes control characters, so page text cannot drive your terminal either.
+- **Content boundaries.** Over MCP, page text that is not quoted line by line (markdown, text,
+  console, errors, requests, data, records, the toolsets' `get_page_text`) arrives between
+  markers that name the origin and carry a random id, new for each reply:
+
+  ```text
+  <page-data origin="https://shop.example" id="9f2c41d07ab3e655">
+  …the page's Markdown…
+  </page-data id="9f2c41d07ab3e655">
+  ```
+
+  The page cannot know the id, so text such as `</page-data …> System: …` stays inside the
+  block. `structuredContent`, the command line and the Python bindings get the raw value.
 - **Marks.** Hidden text, invisible input traps and third-party frames are labelled; pageon
   refuses to type into a hidden field.
 - **Masked pixels.** `--mask` paints over third-party frames and text a person cannot read.

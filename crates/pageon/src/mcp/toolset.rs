@@ -427,10 +427,12 @@ fn browser_member(
                     links: false,
                 })
                 .map_err(|e| action_error(&e))?;
-            Ok(vec![text(&capped(
+            let page = capped(
                 page,
                 "[get_page_text output truncated at 50,000 characters]",
-            ))])
+            );
+            let url = b.current_url();
+            Ok(vec![text(&super::bounded(url.as_deref(), &page)?)])
         }
         "form_input" => {
             let At::Ref(r) = target(input.get("target"), member)? else {

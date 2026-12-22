@@ -95,7 +95,7 @@ Call `browser_tabs` with `{"action":"list"}` to inspect `structuredContent.permi
 
 `browser_find {"query":"product 7"}` reports separate counts for complete and partial matches. Check the first result and its flags before acting. Use [section search](@/docs/views.md#search-one-section) to narrow the results.
 
-Call `browser_view` with `{"kind":"markdown"}` to read. For `[Guide][e7]`, call `browser_click` with `{"ref":"e7"}` in the same tab. To inspect destinations, use `{"kind":"markdown","links":true}`. Other view kinds reject the `links` field.
+Call `browser_view` with `{"kind":"markdown"}` to read. The reply text sits between `<page-data origin="…" id="…">` markers with a random id ([content boundaries](@/docs/security.md#what-the-model-sees)); `structuredContent.view` holds the raw value. For `[Guide][e7]`, call `browser_click` with `{"ref":"e7"}` in the same tab. To inspect destinations, use `{"kind":"markdown","links":true}`. Other view kinds reject the `links` field.
 
 | Group | Tools |
 | --- | --- |
