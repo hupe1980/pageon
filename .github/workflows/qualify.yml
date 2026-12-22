@@ -1,0 +1,34 @@
+name: Qualify
+
+# Timing and cleanup checks that need a native Linux x86_64 host and run alone in release:
+# command expiry reaping the guard group and renderer, sandbox startup (first and later
+# sandboxes) and per-request broker overhead with peak memory. Run it from the Actions tab, or
+# push a branch named qualify/<anything>.
+on:
+  workflow_dispatch:
+  push:
+    branches: ["qualify/**"]
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  linux:
+    name: Linux x86_64 (release, ignored checks)
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - run: bash scripts/v8-archive.sh >> "$GITHUB_ENV"
+      - uses: dtolnay/rust-toolchain@1.100.1
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo test --locked --release -p pageon --test guard --test sandbox --no-run
+      - name: Command expiry reaps the guard group and the renderer
+        run: cargo test --locked --release -p pageon --test guard command_expiry_reaps_the_guard_group_and_renderer -- --ignored --exact --nocapture
+      - name: Sandbox startup, first and later
+        run: cargo test --locked --release -p pageon --test sandbox sandbox_startup -- --ignored --exact --nocapture
+      - name: Broker overhead and peak memory
+        run: cargo test --locked --release -p pageon --test sandbox sandbox_overhead -- --ignored --exact --nocapture
