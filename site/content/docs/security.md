@@ -361,6 +361,9 @@ A [crawl](@/docs/crawl.md) runs with the session's origin sets, guard, request r
 - **Its own identity.** It uses the `pageon-crawler` user agent and a crawler-purpose signing key, so a site can tell crawls apart from sessions.
 - **Bounded input.** Sitemaps are capped at 50 MB decoded, 50,000 URLs and 10 files. The frontier holds 50,000 URLs and a page yields 2,000 links.
 - **Contained output.** The directory is created 0700 and files 0600. Symlinked or foreign directories are refused, and file names are sanitized under `pages/`. Each page is marked `content: untrusted web page`. MCP clients choose no paths.
+- **Other sites, one hop.** `--external` treats each linked site as its own: its robots.txt, its delay, its stop. Its links are never followed, and the session's origin sets refuse it before any request.
+- **Archives.** A `--warc` archive holds every request and response the crawl made, after the session policy (refused requests never reach it): page bodies, headers and URLs, which can be sensitive. Signature headers are dropped and cookie values removed. The file is 0600, never pruned, and capped at 1 GiB.
+- **Bounded queries.** A `--query` has at most 200 characters and 16 words. Ranking reads link text and page text as data, and the MCP reply names files and scores only.
 
 ## What the model sees
 

@@ -325,7 +325,7 @@ fn extension(mime: &str) -> &'static str {
 }
 
 /// Epoch milliseconds as an ISO 8601 UTC timestamp.
-fn iso8601(ms: u64) -> String {
+pub(crate) fn iso8601(ms: u64) -> String {
     let secs = ms / 1000;
     let days = (secs / 86_400) as i64;
     let rem = secs % 86_400;

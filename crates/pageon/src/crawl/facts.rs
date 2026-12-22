@@ -11,6 +11,20 @@ use crate::{Budget, Dump, Tab, Viewport};
 /// At most this many links are read from one page.
 pub const MAX_LINKS: usize = 2_000;
 
+/// At most this many characters of a link's text are kept.
+pub const MAX_LINK_TEXT: usize = 120;
+
+/// A link to follow and the words that name it (what ranks it for a query).
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Link {
+    /// Absolute http(s) URL without its fragment.
+    pub url: String,
+    /// The link's text (else its `aria-label` or `title`), whitespace collapsed, at most
+    /// [`MAX_LINK_TEXT`] characters; texts of repeated links to one URL are joined.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub text: String,
+}
+
 pub use pageon_env::CacheUse;
 
 /// A loaded page as a crawl sees it. Text fields are redacted like every other view.
@@ -26,7 +40,7 @@ pub struct CrawlFacts {
     pub canonical: Option<String>,
     /// Absolute http(s) `a`/`area` hrefs in document order, without duplicates, at most
     /// [`MAX_LINKS`]; none when the page asks robots not to follow its links.
-    pub links: Vec<String>,
+    pub links: Vec<Link>,
     /// The Markdown view.
     pub markdown: String,
     /// Tokens (o200k) of `markdown`.
@@ -80,7 +94,13 @@ pub(crate) fn read<E: Env>(tab: &Tab<'_, E>) -> CrawlFacts {
             .and_then(|b| canonical(dom, b))
             .map(|c| tab.redact(c)),
         links: match &base {
-            Some(b) if !nofollow(dom) => links(dom, b).into_iter().map(|l| tab.redact(l)).collect(),
+            Some(b) if !nofollow(dom) => links(dom, b)
+                .into_iter()
+                .map(|l| Link {
+                    url: tab.redact(l.url),
+                    text: tab.redact(l.text),
+                })
+                .collect(),
             _ => Vec::new(),
         },
         tokens: crate::Budget::o200k(0).count(&markdown),
@@ -145,10 +165,11 @@ fn nofollow(dom: &Dom) -> bool {
     })
 }
 
-fn links(dom: &Dom, base: &Url) -> Vec<String> {
-    let mut seen = std::collections::HashSet::new();
-    let mut out = Vec::new();
-    for e in elements(dom).filter_map(|n| dom.get(n)) {
+fn links(dom: &Dom, base: &Url) -> Vec<Link> {
+    let mut at = std::collections::HashMap::new();
+    let mut out: Vec<Link> = Vec::new();
+    for n in elements(dom) {
+        let Some(e) = dom.get(n) else { continue };
         if !(e.is_html("a") || e.is_html("area")) || rel_has(e.attr("rel"), "nofollow") {
             continue;
         }
@@ -158,10 +179,36 @@ fn links(dom: &Dom, base: &Url) -> Vec<String> {
         if let Some(i) = u.find('#') {
             u.truncate(i);
         }
-        if seen.insert(u.clone()) {
-            out.push(u);
-            if out.len() == MAX_LINKS {
-                break;
+        let mut text = dom.text(n).split_whitespace().collect::<Vec<_>>().join(" ");
+        if text.is_empty() {
+            text = ["aria-label", "title", "alt"]
+                .iter()
+                .find_map(|a| e.attr(a).filter(|v| !v.trim().is_empty()))
+                .unwrap_or_default()
+                .split_whitespace()
+                .collect::<Vec<_>>()
+                .join(" ");
+        }
+        match at.get(&u) {
+            Some(&i) => {
+                let l: &mut Link = &mut out[i];
+                if !text.is_empty() && !l.text.contains(&text) {
+                    if !l.text.is_empty() {
+                        l.text.push(' ');
+                    }
+                    l.text.push_str(&text);
+                    l.text = l.text.chars().take(MAX_LINK_TEXT).collect();
+                }
+            }
+            None => {
+                at.insert(u.clone(), out.len());
+                out.push(Link {
+                    url: u,
+                    text: text.chars().take(MAX_LINK_TEXT).collect(),
+                });
+                if out.len() == MAX_LINKS {
+                    break;
+                }
             }
         }
     }
@@ -201,7 +248,18 @@ mod tests {
         );
         let b = base_url(&d, &page);
         assert_eq!(b.as_str(), "https://a.test/root/");
-        assert_eq!(links(&d, &b), ["https://a.test/root/a", "https://b.test/"]);
+        let found = links(&d, &b);
+        let urls: Vec<&str> = found.iter().map(|l| l.url.as_str()).collect();
+        assert_eq!(urls, ["https://a.test/root/a", "https://b.test/"]);
+        assert_eq!(found[0].text, "1 2", "texts of one URL are joined");
+        let named = links(
+            &dom(
+                "<a href=x aria-label='Rate limits'><img></a><a href=y title='API keys'></a><a href=z>  Long\n text </a>",
+            ),
+            &page,
+        );
+        let texts: Vec<&str> = named.iter().map(|l| l.text.as_str()).collect();
+        assert_eq!(texts, ["Rate limits", "API keys", "Long text"]);
         assert_eq!(canonical(&d, &b).as_deref(), Some("https://a.test/root/c"));
         assert!(!scripted(&d), "JSON-LD is data");
         assert!(scripted(&dom("<script>1</script>")));

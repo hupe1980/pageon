@@ -12,7 +12,9 @@ pub mod discover;
 pub mod facts;
 pub mod output;
 pub mod pace;
+pub mod rank;
 pub mod scope;
+pub mod warc;
 
 use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
 use std::path::PathBuf;
@@ -42,6 +44,9 @@ pub const MAX_FRONTIER: usize = 50_000;
 const THIN: usize = 50;
 /// Entries in each list of the summary.
 const MAX_LIST: usize = 10;
+
+/// A saved page of a query crawl: URL, file, title and its Markdown's counts.
+type Scored = (String, String, String, rank::Counts);
 
 /// Whether pages run their scripts.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -83,6 +88,14 @@ pub struct CrawlOptions {
     /// Load options: private network and loopback come from the session; robots.txt and
     /// Markdown preference are always on.
     pub load: LoadOptions,
+    /// Visit the URLs most relevant to this query first (BM25 over link texts, `llms.txt`
+    /// descriptions and URL words) and order the index by relevance.
+    pub query: Option<String>,
+    /// Also save the pages on other sites that in-scope pages link to: one hop, each site's
+    /// own robots.txt and pacing, their links never followed.
+    pub external: bool,
+    /// Archive every exchange as WARC/1.1 under `<out>/warc/`.
+    pub warc: bool,
 }
 
 impl Default for CrawlOptions {
@@ -99,6 +112,9 @@ impl Default for CrawlOptions {
             replace: false,
             map: false,
             load: LoadOptions::default(),
+            query: None,
+            external: false,
+            warc: false,
         }
     }
 }
@@ -186,6 +202,36 @@ pub struct Summary {
     /// Ways forward when the site refused something.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub guidance: Vec<String>,
+    /// Saved pages from other sites (`--external`).
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub external: usize,
+    /// The saved pages that match the query best, best first (at most 10).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub top: Vec<Top>,
+    /// The archive (`--warc`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub warc: Option<String>,
+    /// Archiving stopped at its size limit.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub warc_full: bool,
+}
+
+/// A saved page that matches the query.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct Top {
+    /// The page.
+    pub url: String,
+    /// Its file, relative to the crawl directory.
+    pub file: String,
+    /// Its title, on one line, at most 100 characters.
+    pub title: String,
+    /// BM25 of the query against the page's Markdown, among the saved pages.
+    pub score: f64,
+}
+
+#[allow(clippy::trivially_copy_pass_by_ref)] // serde's skip_serializing_if signature
+fn is_zero(n: &usize) -> bool {
+    *n == 0
 }
 
 /// Progress after each URL.
@@ -273,17 +319,33 @@ pub fn crawl(
             "a crawl identifies as pageon's crawler: drop --profile chrome".into(),
         ));
     }
+    if options.warc && options.map {
+        return Err(CrawlError::Refused(
+            "--warc archives what a crawl fetches; --map fetches no pages: drop one".into(),
+        ));
+    }
     let config = config
         .clone()
         .profile(crate::Profile::Crawler)
         .hold_writes(true);
-    let r = config.run_crawl(sandbox.is_some(), |env| match sandbox {
+    let archive = options
+        .warc
+        .then(|| warc::Archive::new(&options.out.join("warc"), warc::MAX_ARCHIVE_BYTES));
+    let a = archive.as_deref();
+    let r = config.run_crawl(sandbox.is_some(), archive.clone(), |env| match sandbox {
         Some(opts) => {
             let mut sb = crate::Sandbox::new(env, opts)
                 .map_err(|e| CrawlError::Start(format!("the sandbox did not start: {e}")))?;
-            run(env, &mut sb, options, progress, stop)
+            run(env, &mut sb, options, a, progress, stop)
         }
-        None => run(env, &mut crate::Session::new(env), options, progress, stop),
+        None => run(
+            env,
+            &mut crate::Session::new(env),
+            options,
+            a,
+            progress,
+            stop,
+        ),
     });
     match r {
         Ok(r) => r,
@@ -298,6 +360,27 @@ struct Entry {
     depth: u32,
     found: &'static str,
     parent: Option<String>,
+    /// The words that name it: link text, `llms.txt` description (the URL's are added).
+    text: String,
+    /// Its query counts (a query crawl).
+    counts: rank::Counts,
+}
+
+impl Entry {
+    fn new(url: String, depth: u32, found: &'static str, parent: Option<String>) -> Self {
+        Self {
+            url,
+            depth,
+            found,
+            parent,
+            text: String::new(),
+            counts: rank::Counts::default(),
+        }
+    }
+
+    fn external(&self) -> bool {
+        self.found == "external"
+    }
 }
 
 /// The wall clock pacing runs on (network pacing is real time, like deadlines).
@@ -319,6 +402,7 @@ pub fn run(
     env: &dyn Env,
     pages: &mut dyn Pages,
     o: &CrawlOptions,
+    archive: Option<&warc::Archive>,
     progress: &mut dyn FnMut(&Progress<'_>),
     stop: &AtomicBool,
 ) -> Result<Summary, CrawlError> {
@@ -336,6 +420,12 @@ pub fn run(
     if matches!(env.profile(), crate::Profile::BrowserCompatible(_)) {
         return refused("a crawl identifies as pageon's crawler, not as a browser".into());
     }
+    let query = o
+        .query
+        .as_deref()
+        .map(rank::Query::parse)
+        .transpose()
+        .map_err(CrawlError::Refused)?;
     let start = Url::parse(&o.start)
         .map_err(|e| CrawlError::Refused(format!("{}: not a URL ({e})", o.start)))?;
     let scope = Scope::new(&start, o.prefix.as_deref(), &o.exclude).map_err(CrawlError::Refused)?;
@@ -394,21 +484,31 @@ pub fn run(
         outside: HashSet::new(),
         deeper: 0,
         stopped: false,
+        query,
+        stats: rank::Stats::default(),
     };
-    c.push(Entry {
-        url: start.to_string(),
-        depth: 0,
-        found: "start",
-        parent: None,
-    });
+    c.push(Entry::new(start.to_string(), 0, "start", None));
 
     if o.map {
         c.discover();
-        s.urls = c
+        let mut found: Vec<(f64, usize, &Entry)> = c
             .frontier
             .iter()
+            .enumerate()
+            .map(|(i, e)| (c.score(e), i, e))
+            .collect();
+        // Best match first; the start URL and breadth-first order otherwise.
+        found.sort_by(|a, b| {
+            let start = |e: &Entry| e.depth == 0;
+            start(b.2)
+                .cmp(&start(a.2))
+                .then(b.0.total_cmp(&a.0))
+                .then(a.1.cmp(&b.1))
+        });
+        s.urls = found
+            .into_iter()
             .take(o.limit)
-            .map(|e| (e.found.to_string(), e.url.clone()))
+            .map(|(_, _, e)| (e.found.to_string(), e.url.clone()))
             .collect();
         s.seconds = clock.ms() / 1000;
         return Ok(s);
@@ -422,6 +522,10 @@ pub fn run(
 
     let mut discovered = false;
     let mut last: Option<String> = None;
+    // Other sites (`--external`): robots rules (or why they are not reachable) and pacing.
+    let mut sites: HashMap<String, Result<pageon_net::Robots, (Outcome, String)>> = HashMap::new();
+    let mut hosts: HashMap<String, Host> = HashMap::new();
+    let mut scored: Vec<Scored> = Vec::new();
     let skip = |s: &mut Summary, why: &str| *s.skipped.entry(why.into()).or_default() += 1;
     let write = |out: &mut Output, r: &Record| out.record(r).map_err(CrawlError::Refused);
     loop {
@@ -444,7 +548,7 @@ pub fn run(
             s.ended = Ended::Refused;
             break;
         }
-        let Some(e) = c.frontier.pop_front() else {
+        let Some(e) = c.next() else {
             s.ended = if c.deeper > 0 {
                 Ended::Depth
             } else {
@@ -459,9 +563,39 @@ pub fn run(
             depth: e.depth,
             found: e.found.into(),
             parent: e.parent.clone(),
+            score: c.query.as_ref().map(|_| rank::round(c.score(&e))),
             ..Record::default()
         };
-        if let Some(why) = discover::disallowed(&robots, &url) {
+        let external = e.external();
+        let origin = scope::origin(&url);
+        if external && !sites.contains_key(&origin) {
+            // A site seen for the first time: its own robots.txt, its own pacing.
+            let site = match discover::robots(env, &origin, tokens, &reach) {
+                Err(why) => Err((Outcome::Blocked, format!("the session's policy: {why}"))),
+                Ok((r, h)) => {
+                    let local = url.host().is_some_and(|h| pageon_env::is_private_host(&h));
+                    hosts.insert(origin.clone(), Host::new(local, h.crawl_delay));
+                    Ok(r)
+                }
+            };
+            sites.insert(origin.clone(), site);
+        }
+        let rules = if external {
+            match sites.get(&origin) {
+                Some(Ok(r)) => r,
+                Some(Err((outcome, why))) => {
+                    rec.outcome = Some(*outcome);
+                    rec.reason = Some(why.clone());
+                    skip(&mut s, outcome.as_str());
+                    write(out, &rec)?;
+                    continue;
+                }
+                None => &robots,
+            }
+        } else {
+            &robots
+        };
+        if let Some(why) = discover::disallowed(rules, &url) {
             rec.outcome = Some(Outcome::Robots);
             rec.reason = Some(why);
             skip(&mut s, "robots");
@@ -469,14 +603,30 @@ pub fn run(
             continue;
         }
         let page_start = e.depth == 0;
-        let loaded = c.load(&mut host, pages, &url, &clock, stop);
-        if host.stopped().is_some() && !c.stopped {
-            c.stopped = true;
-            s.stopped.push(format!(
-                "{}: {}",
-                scope.origin(),
-                host.stopped().unwrap_or_default()
-            ));
+        let h = if external {
+            match hosts.get_mut(&origin) {
+                Some(h) => h,
+                None => &mut host,
+            }
+        } else {
+            &mut host
+        };
+        if external && let Some(why) = h.stopped() {
+            rec.outcome = Some(Outcome::Blocked);
+            rec.reason = Some(format!("host given up: {why}"));
+            skip(&mut s, "blocked");
+            write(out, &rec)?;
+            continue;
+        }
+        let loaded = c.load(h, pages, &url, &clock, stop);
+        if let Some(why) = h.stopped() {
+            let line = format!("{origin}: {why}");
+            if !s.stopped.contains(&line) {
+                s.stopped.push(line);
+            }
+            if !external {
+                c.stopped = true;
+            }
         }
         let facts = match loaded {
             Err((outcome, reason)) => {
@@ -550,7 +700,12 @@ pub fn run(
         }
         // Where the page ended up decides what it is.
         let final_url = Url::parse(&facts.url).unwrap_or_else(|_| url.clone());
-        if c.scope.fit(&final_url) != Fit::In {
+        let fits = if external {
+            scope::origin(&final_url) == origin
+        } else {
+            c.scope.fit(&final_url) == Fit::In
+        };
+        if !fits {
             rec.outcome = Some(Outcome::Outside);
             rec.reason = Some("redirected outside the crawl".into());
             skip(&mut s, "outside");
@@ -566,6 +721,7 @@ pub fn run(
             continue;
         }
         if let Some(canon) = facts.canonical.as_deref().and_then(|c| Url::parse(c).ok())
+            && !external
             && c.scope.fit(&canon) == Fit::In
             && scope::key(&canon) != final_key
         {
@@ -580,11 +736,15 @@ pub fn run(
             // The canonical URL is this page: not visited again.
             c.seen.insert(scope::key(&canon));
         }
-        // Links are followed whatever happens to the page's content below.
+        // Links are followed whatever happens to the page's content below; an external page's
+        // links never are (one hop).
         let mut found = 0;
-        for l in &facts.links {
-            if let Ok(u) = Url::parse(l) {
+        for l in facts.links.iter().filter(|_| !external) {
+            if let Ok(u) = Url::parse(&l.url) {
                 match c.scope.fit(&u) {
+                    Fit::Outside if o.external && scope::origin(&u) != scope.origin() => {
+                        c.link(&u, &l.text, "external", &e);
+                    }
                     Fit::Outside => {
                         c.outside.insert(scope::key(&u));
                     }
@@ -595,14 +755,16 @@ pub fn run(
                     }
                     Fit::In => {
                         found += 1;
-                        c.link(&u, &e);
+                        c.link(&u, &l.text, "link", &e);
                     }
                 }
             }
         }
-        rec.links = Some(found);
+        if !external {
+            rec.links = Some(found);
+        }
         rec.title = Some(facts.title.clone()).filter(|t| !t.is_empty());
-        let usage = [facts.usage.as_deref(), robots.usage(url.path())];
+        let usage = [facts.usage.as_deref(), rules.usage(url.path())];
         if !page_start
             && pageon_net::aipref::disallows(
                 usage.into_iter().flatten(),
@@ -628,6 +790,13 @@ pub fn run(
                     .save(&e.url, &facts.title, &facts.markdown, &h, facts.tokens)
                     .map_err(CrawlError::Refused)?;
                 rec.outcome = Some(Outcome::Saved);
+                if let Some(q) = &c.query {
+                    let counts = q.counts(&format!("{} {}", facts.title, facts.markdown));
+                    scored.push((e.url.clone(), file.clone(), facts.title.clone(), counts));
+                }
+                if external {
+                    s.external += 1;
+                }
                 rec.file = Some(file);
                 c.saved.insert(final_key.clone());
                 if let Some(canon) = rec.canonical.as_deref().and_then(|u| Url::parse(u).ok()) {
@@ -662,10 +831,38 @@ pub fn run(
         s.skipped.insert("unvisited".into(), c.frontier.len());
     }
     s.stopped.truncate(MAX_LIST);
-    s.guidance = guidance(&s);
+    // Relevance of the saved pages, among themselves: the index's order and the best matches.
+    let mut order: Vec<(String, f64)> = Vec::new();
+    if c.query.is_some() {
+        let mut stats = rank::Stats::default();
+        scored.iter().for_each(|(.., counts)| stats.add(counts));
+        let mut ranked: Vec<(f64, &Scored)> =
+            scored.iter().map(|p| (stats.score(&p.3), p)).collect();
+        ranked.sort_by(|a, b| b.0.total_cmp(&a.0));
+        order = ranked.iter().map(|(sc, p)| (p.1.clone(), *sc)).collect();
+        s.top = ranked
+            .iter()
+            .filter(|(sc, _)| *sc > 0.0)
+            .take(MAX_LIST)
+            .map(|(sc, (url, file, title, _))| Top {
+                url: url.clone(),
+                file: file.clone(),
+                title: output::one_line(title).chars().take(100).collect(),
+                score: rank::round(*sc),
+            })
+            .collect();
+    }
+    if let Some(a) = archive {
+        s.warc = a.path().map(|p| p.display().to_string());
+        s.warc_full = a.full();
+        if let Some(e) = a.error() {
+            s.guidance.push(format!("the archive stopped: {e}"));
+        }
+    }
+    s.guidance.splice(0..0, guidance(&s));
     s.seconds = clock.ms() / 1000;
     let json = serde_json::to_value(&s).unwrap_or_default();
-    out.finish(&json).map_err(CrawlError::Refused)?;
+    out.finish(&json, &order).map_err(CrawlError::Refused)?;
     Ok(s)
 }
 
@@ -723,6 +920,12 @@ fn guidance(s: &Summary) -> Vec<String> {
     if n("content_usage") > 0 {
         g.push("the site's Content-Usage says ai-use=n: those pages were not saved".into());
     }
+    if s.warc_full {
+        g.push(format!(
+            "the archive reached {} GiB and stopped growing; crawl fewer pages (--limit) or with --scripts off for a complete archive",
+            warc::MAX_ARCHIVE_BYTES >> 30
+        ));
+    }
     g
 }
 
@@ -744,6 +947,9 @@ struct Crawl<'a> {
     outside: HashSet<String>,
     deeper: usize,
     stopped: bool,
+    /// The query of a query crawl, and the frontier's statistics for it.
+    query: Option<rank::Query>,
+    stats: rank::Stats,
 }
 
 impl Crawl<'_> {
@@ -766,12 +972,52 @@ impl Crawl<'_> {
         if self.frontier.len() < MAX_FRONTIER && self.seen.insert(scope::key(&u)) {
             let mut entry = entry;
             entry.url = strip_tracking(&u);
+            if let Some(q) = &self.query {
+                entry.counts = q.counts(&format!("{} {}", entry.text, rank::url_text(&entry.url)));
+                self.stats.add(&entry.counts);
+            }
+            entry.text = String::new();
             self.frontier.push_back(entry);
         }
     }
 
-    /// Queues a link found on `from`'s page.
-    fn link(&mut self, u: &Url, from: &Entry) {
+    /// The next URL to visit: the best match for the query (the earliest queued among equals),
+    /// else the earliest queued (breadth first).
+    fn next(&mut self) -> Option<Entry> {
+        let i = match &self.query {
+            None => 0,
+            Some(_) => {
+                let mut best = (0, f64::NEG_INFINITY);
+                for (i, e) in self.frontier.iter().enumerate() {
+                    let sc = self.stats.score(&e.counts);
+                    if sc > best.1 {
+                        best = (i, sc);
+                    }
+                }
+                best.0
+            }
+        };
+        let e = self.frontier.remove(i)?;
+        if self.query.is_some() {
+            self.stats.remove(&e.counts);
+        }
+        Some(e)
+    }
+
+    /// The score `e` is chosen with (it is in the frontier, or was just taken from it).
+    fn score(&self, e: &Entry) -> f64 {
+        if self.query.is_none() {
+            return 0.0;
+        }
+        let mut stats = self.stats.clone();
+        if !self.frontier.iter().any(|f| std::ptr::eq(f, e)) {
+            stats.add(&e.counts);
+        }
+        stats.score(&e.counts)
+    }
+
+    /// Queues a link (`found`: `link` or `external`) with its text, found on `from`'s page.
+    fn link(&mut self, u: &Url, text: &str, found: &'static str, from: &Entry) {
         if from.depth >= self.o.depth {
             if !self.seen.contains(&scope::key(u)) {
                 self.deeper += 1;
@@ -779,26 +1025,21 @@ impl Crawl<'_> {
             }
             return;
         }
-        self.push(Entry {
-            url: u.to_string(),
-            depth: from.depth + 1,
-            found: "link",
-            parent: Some(from.url.clone()),
-        });
+        let mut entry = Entry::new(u.to_string(), from.depth + 1, found, Some(from.url.clone()));
+        entry.text = text.to_string();
+        self.push(entry);
     }
 
     /// `llms.txt`, then sitemaps, queued after the start page.
     fn discover(&mut self) {
         let llms = discover::llms(self.env, self.scope, self.robots, self.reach);
         let maps = discover::sitemaps(self.env, self.scope, self.robots, self.hints, self.reach);
+        let maps = maps.into_iter().map(|u| (u, String::new())).collect();
         for (found, urls) in [("llms", llms), ("sitemap", maps)] {
-            for url in urls {
-                self.push(Entry {
-                    url,
-                    depth: 1,
-                    found,
-                    parent: None,
-                });
+            for (url, text) in urls {
+                let mut entry = Entry::new(url, 1, found, None);
+                entry.text = text;
+                self.push(entry);
             }
         }
     }
@@ -939,5 +1180,26 @@ fn wait(ms: u64, stop: &AtomicBool) {
         let step = left.min(100);
         std::thread::sleep(Duration::from_millis(step));
         left -= step;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_full_archive_is_named_in_the_guidance() {
+        let s = Summary {
+            warc_full: true,
+            ..Summary::default()
+        };
+        assert!(
+            guidance(&s)
+                .iter()
+                .any(|g| g.contains("archive reached 1 GiB")),
+            "{:?}",
+            guidance(&s)
+        );
+        assert!(guidance(&Summary::default()).is_empty());
     }
 }

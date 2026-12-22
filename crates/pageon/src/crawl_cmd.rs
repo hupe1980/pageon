@@ -23,6 +23,9 @@ pub struct Ask {
     pub exclude: Vec<String>,
     pub scripts: Scripts,
     pub map: bool,
+    pub query: Option<String>,
+    pub external: bool,
+    pub warc: bool,
     pub json: bool,
     pub sandbox: bool,
 }
@@ -106,6 +109,9 @@ pub fn run(ask: Ask, config: &pageon::Config, load: pageon::LoadOptions) -> Exit
         replace: ask.replace,
         map: ask.map,
         load,
+        query: ask.query,
+        external: ask.external,
+        warc: ask.warc,
     };
     on_interrupt();
     let tty = std::io::stderr().is_terminal() && !ask.json;
@@ -185,6 +191,15 @@ fn print_summary(s: &Summary, map: bool, json: bool) {
         s.ended.as_str(),
         s.manifest.as_deref().unwrap_or_default()
     );
+    for (i, t) in s.top.iter().enumerate() {
+        if i == 0 {
+            println!("best matches:");
+        }
+        println!("  {:>6.2}  {}  {}", t.score, t.file, t.url);
+    }
+    if let Some(w) = &s.warc {
+        println!("archive {w}");
+    }
     for g in &s.guidance {
         eprintln!("  {g}");
     }

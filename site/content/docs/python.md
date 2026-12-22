@@ -157,6 +157,10 @@ for record in result.records():                       # manifest lines
     if record.get("outcome") == "saved":
         text = (result.out / record["file"]).read_text()
 urls = browser.map("https://docs.example/")           # [{"url": …, "found": "sitemap"}]
+
+focused = browser.crawl("https://docs.example/", query="rate limits", limit=30)
+focused.top                                           # [{"url", "file", "title", "score"}], best first
+browser.crawl("https://docs.example/", external=True, warc=True).warc   # Path of the WARC archive
 ```
 
 Files land under `Browser(crawl_dir=…)` (default `~/.cache/pageon/crawls/<host>`); `crawl_identity=` signs crawls with a [crawler identity](@/docs/crawl.md#identity). robots.txt always applies. See [Crawl a site](@/docs/crawl.md).

@@ -105,7 +105,7 @@ Call `browser_view` with `{"kind":"markdown"}` to read. For `[Guide][e7]`, call 
 | Act | `browser_click`, `browser_type`, `browser_upload`, `browser_press`, `browser_select`, `browser_paste`, `browser_hover`, `browser_drag`, `browser_scroll`, `browser_wait`, `browser_back`, `browser_forward`, `browser_call_tool` |
 | Explore | `browser_lookahead`, `browser_reset` |
 | Reuse | `browser_workflow_save`, `browser_workflow_run` |
-| Sites | [`browser_crawl`](@/docs/crawl.md#mcp-and-python) saves a site as Markdown files under `--crawl-dir` and answers with a summary; `{"map": true}` lists its URLs |
+| Sites | [`browser_crawl`](@/docs/crawl.md#mcp-and-python) saves a site as Markdown files under `--crawl-dir` and answers with a summary; `query` visits the most relevant pages first, `external` adds linked sites one hop, `warc` archives every exchange, `{"map": true}` lists its URLs |
 | People | `browser_takeover` |
 
 With request rules enabled, `browser_reset`, `browser_lookahead` and

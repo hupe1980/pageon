@@ -850,7 +850,7 @@ fn a_killed_crawl_leaves_a_valid_manifest_and_the_next_one_cleans_up() {
     let start = format!("{}/", site.base);
     for wait_ms in [900, 1700] {
         let mut child = std::process::Command::new(env!("CARGO_BIN_EXE_pageon"))
-            .args(["crawl", &start, "--local", "--out", &d])
+            .args(["crawl", &start, "--local", "--warc", "--out", &d])
             .stdout(std::process::Stdio::null())
             .stderr(std::process::Stdio::null())
             .spawn()
@@ -869,6 +869,19 @@ fn a_killed_crawl_leaves_a_valid_manifest_and_the_next_one_cleans_up() {
                     "{f}"
                 );
             }
+        }
+        // Every archive is whole records, however the crawl ended (SR-003).
+        for warc in std::fs::read_dir(dir.join("warc"))
+            .into_iter()
+            .flatten()
+            .flatten()
+        {
+            let recs = warc_records(&warc.path());
+            assert!(
+                recs.len() >= 3,
+                "warcinfo and at least robots.txt: {}",
+                recs.len()
+            );
         }
         std::fs::write(dir.join("pages/stray.md"), "left by a crash").unwrap_or_default();
     }
@@ -907,12 +920,20 @@ fn throughput() {
             &format!("{}{links}<script>1</script>", words(n)),
         )
     });
-    for scripts in ["auto", "on"] {
-        let dir = tmp(&format!("throughput-{scripts}"));
-        #[allow(clippy::disallowed_methods)]
-        let t = Instant::now();
-        let (code, summary, err) = crawl(&[
-            &format!("{}/", site.base),
+    // 094 SC-002: a query adds ranking at every pick; the overhead is printed against `auto`.
+    for (scripts, query) in [
+        ("auto", None),
+        ("auto", Some("page words")),
+        ("auto", None),
+        ("auto", Some("page words")),
+        ("auto", None),
+        ("auto", Some("page words")),
+        ("on", None),
+    ] {
+        let dir = tmp(&format!("throughput-{scripts}-{}", query.is_some()));
+        let base = format!("{}/", site.base);
+        let mut args = vec![
+            base.as_str(),
             "--out",
             dir.to_str().unwrap_or_default(),
             "--limit",
@@ -923,14 +944,480 @@ fn throughput() {
             "/",
             "--scripts",
             scripts,
-        ]);
+        ];
+        if let Some(q) = query {
+            args.extend(["--query", q]);
+        }
+        #[allow(clippy::disallowed_methods)]
+        let t = Instant::now();
+        let (code, summary, err) = crawl(&args);
         let secs = t.elapsed().as_secs_f64();
         assert_eq!(code, 0, "{err}");
         let saved = summary["saved"].as_u64().unwrap_or(0);
         let per_min = saved as f64 * 60.0 / secs;
-        println!("scripts {scripts}: {saved} pages in {secs:.1} s = {per_min:.0} pages/min");
+        println!(
+            "scripts {scripts} query {query:?}: {saved} pages in {secs:.1} s = {per_min:.0} pages/min"
+        );
         assert_eq!(saved, 200, "{summary}");
         assert!(per_min >= 300.0, "{per_min:.0} pages/min");
         let _ = std::fs::remove_dir_all(&dir);
     }
+}
+
+/// Runs `pageon crawl` with `args` on loopback without --local (so other loopback ports, the
+/// "other sites", are reachable): exit code, stdout as JSON, stderr.
+fn crawl_open(args: &[&str]) -> (i32, Value, String) {
+    let out = assert_cmd::Command::cargo_bin("pageon")
+        .unwrap_or_else(|e| panic!("{e}"))
+        .arg("crawl")
+        .args(args)
+        .args(["--private-network", "loopback", "--json"])
+        .output()
+        .unwrap_or_else(|e| panic!("{e}"));
+    (
+        out.status.code().unwrap_or(-1),
+        serde_json::from_str(String::from_utf8_lossy(&out.stdout).trim()).unwrap_or(Value::Null),
+        String::from_utf8_lossy(&out.stderr).into_owned(),
+    )
+}
+
+#[test]
+fn a_query_crawl_saves_what_matters_first() {
+    let site = Site::new(|p, _| {
+        match p {
+        "/robots.txt" => not_found(),
+        "/llms.txt" => (
+            200,
+            vec![("content-type".into(), "text/markdown".into())],
+            b"# Docs\n- [Company blog](/blog): news and events\n- [Limits](/rl0): how rate limits work\n".to_vec(),
+        ),
+        "/" => html(
+            "Home",
+            &format!(
+                "{}{}{}",
+                words(0),
+                (0..40)
+                    .map(|i| format!("<a href=/n{i}>News item {i}</a> "))
+                    .collect::<String>(),
+                (0..5)
+                    .map(|i| format!("<a href=/rl{i}>Rate limits, part {i}</a> "))
+                    .collect::<String>(),
+            ),
+        ),
+        _ if p.starts_with("/rl") => html(
+            &format!("Rate limits {p}"),
+            &format!(
+                "<p>How rate limits apply ({p}): requests per minute, limits per key.</p>{}",
+                words(1)
+            ),
+        ),
+        _ => html(&format!("Page {p}"), &format!("<p>{p}</p>{}", words(2))),
+    }
+    });
+    let start = format!("{}/", site.base);
+    let dir = tmp("query");
+    let d = dir.to_string_lossy().into_owned();
+    let (code, s, err) = crawl(&[
+        &start,
+        "--out",
+        &d,
+        "--limit",
+        "6",
+        "--query",
+        "rate limits",
+    ]);
+    assert_eq!(code, 0, "{err}");
+    let m = manifest(&dir);
+    let saved: Vec<&str> = m
+        .iter()
+        .filter(|r| r["outcome"] == "saved")
+        .filter_map(|r| r["url"].as_str())
+        .collect();
+    let relevant = saved.iter().filter(|u| u.contains("/rl")).count();
+    assert_eq!(relevant, 5, "all five relevant pages within six: {saved:?}");
+    assert!(record(&m, "/rl0")["score"].as_f64().unwrap_or(0.0) > 0.0);
+    let top = s["top"].as_array().cloned().unwrap_or_default();
+    assert!(
+        !top.is_empty() && top[0]["url"].as_str().is_some_and(|u| u.contains("/rl")),
+        "{s:#}"
+    );
+    let index = std::fs::read_to_string(dir.join("index.md")).unwrap_or_default();
+    let first = index
+        .lines()
+        .find(|l| l.starts_with("- ["))
+        .unwrap_or_default();
+    assert!(
+        first.contains("Rate limits") && first.contains("score"),
+        "{index}"
+    );
+    // Breadth first, the same budget reaches none of them (SC-001: at most one).
+    let bfs = tmp("query-bfs");
+    let (code, _, err) = crawl(&[&start, "--out", &bfs.to_string_lossy(), "--limit", "6"]);
+    assert_eq!(code, 0, "{err}");
+    let plain = manifest(&bfs)
+        .iter()
+        .filter(|r| r["outcome"] == "saved" && r["url"].as_str().is_some_and(|u| u.contains("/rl")))
+        .count();
+    assert!(plain <= 1, "{plain}");
+    // A map with a query lists the best match first after the start URL.
+    let out = assert_cmd::Command::cargo_bin("pageon")
+        .unwrap_or_else(|e| panic!("{e}"))
+        .args([
+            "crawl",
+            &start,
+            "--local",
+            "--map",
+            "--query",
+            "rate limits",
+        ])
+        .output()
+        .unwrap_or_else(|e| panic!("{e}"));
+    let text = String::from_utf8_lossy(&out.stdout);
+    let lines: Vec<&str> = text.lines().collect();
+    assert!(
+        lines.len() == 3 && lines[0].starts_with("start\t") && lines[1].ends_with("/rl0"),
+        "{text}"
+    );
+    // A query without words is refused.
+    let (code, _, err) = crawl(&[&start, "--out", &d, "--query", "? !"]);
+    assert_eq!(code, 2, "{err}");
+    // So is one over the limit (SR-006).
+    let long = "limit ".repeat(50);
+    let (code, _, err) = crawl(&[&start, "--out", &d, "--query", &long]);
+    assert_eq!(code, 2, "{err}");
+    assert!(err.contains("200 characters"), "{err}");
+    let _ = std::fs::remove_dir_all(&dir);
+    let _ = std::fs::remove_dir_all(&bfs);
+}
+
+#[test]
+fn external_links_are_followed_one_hop_with_each_sites_rules() {
+    let other = Site::new(|p, _| match p {
+        "/robots.txt" => (
+            200,
+            vec![("content-type".into(), "text/plain".into())],
+            b"User-agent: *\nDisallow: /private/\nCrawl-delay: 0.3\n".to_vec(),
+        ),
+        "/spec" => html("Spec", &format!("{}<a href=/next>next</a>", words(5))),
+        "/spec2" => html("Spec 2", &words(6)),
+        "/c1" => (
+            403,
+            vec![
+                ("cf-mitigated".into(), "challenge".into()),
+                ("server".into(), "cloudflare".into()),
+            ],
+            b"Just a moment...".to_vec(),
+        ),
+        _ => html("Other", &words(7)),
+    });
+    let down = Site::new(|p, _| match p {
+        "/robots.txt" => (503, Vec::new(), Vec::new()),
+        _ => html("Down", &words(8)),
+    });
+    let (o, dn) = (other.base.clone(), down.base.clone());
+    let site = Site::new(move |p, _| match p {
+        "/robots.txt" => not_found(),
+        "/" => html(
+            "Home",
+            &format!(
+                "{}<a href={o}/spec>spec</a><a href={o}/spec2>spec2</a><a href={o}/private/x>private</a>\
+                 <a href={dn}/x>down</a><a href={o}/c1>c1</a><a href={o}/c2>c2</a><a href=/after>after</a>",
+                words(0)
+            ),
+        ),
+        "/after" => html("After", &words(9)),
+        _ => not_found(),
+    });
+    let start = format!("{}/", site.base);
+    let dir = tmp("external");
+    let d = dir.to_string_lossy().into_owned();
+    let (code, s, err) = crawl_open(&[&start, "--out", &d, "--external", "--prefix", "/"]);
+    assert_eq!(code, 0, "{err}");
+    let m = manifest(&dir);
+    let spec = record(&m, "/spec");
+    assert_eq!(
+        (spec["outcome"].clone(), spec["found"].clone()),
+        ("saved".into(), "external".into())
+    );
+    let host = other.base.trim_start_matches("http://").replace(':', "_");
+    assert_eq!(spec["file"], format!("pages/~{host}/spec.md"), "{spec}");
+    assert!(dir.join(format!("pages/~{host}/spec.md")).is_file());
+    assert_eq!(record(&m, "/private/x")["outcome"], "robots");
+    assert_eq!(
+        record(&m, "/x")["outcome"],
+        "robots",
+        "an unreachable robots.txt disallows"
+    );
+    assert_eq!(record(&m, "/c1")["outcome"], "blocked");
+    assert_eq!(
+        record(&m, "/c2")["outcome"],
+        "blocked",
+        "the challenged host is given up"
+    );
+    assert_eq!(
+        record(&m, "/after")["outcome"],
+        "saved",
+        "the start site goes on"
+    );
+    assert_ne!(s["ended"], "refused", "{s:#}");
+    assert_eq!(s["external"], 2, "{s:#}");
+    let paths = other.paths();
+    assert!(
+        !paths.iter().any(|p| p.starts_with("/private/")),
+        "{paths:?}"
+    );
+    assert!(
+        !paths.iter().any(|p| p == "/next"),
+        "one hop only: {paths:?}"
+    );
+    assert!(!paths.iter().any(|p| p == "/c2"), "{paths:?}");
+    assert_eq!(down.paths(), ["/robots.txt"]);
+    // The other site's crawl-delay spaces its page requests (SR-005).
+    let pages: Vec<Hit> = other
+        .hits()
+        .into_iter()
+        .filter(|h| h.path != "/robots.txt")
+        .collect();
+    for w in pages.windows(2) {
+        assert!(
+            w[1].at.duration_since(w[0].at).as_millis() >= 290,
+            "{} {}",
+            w[0].path,
+            w[1].path
+        );
+    }
+    // Without --external, the other sites see nothing.
+    other.clear();
+    let plain = tmp("external-off");
+    let (code, _, err) = crawl_open(&[&start, "--out", &plain.to_string_lossy(), "--prefix", "/"]);
+    assert_eq!(code, 0, "{err}");
+    assert!(other.hits().is_empty());
+    // With the session limited to the start site, the policy refuses the hop before any
+    // request (SR-002).
+    let local = tmp("external-local");
+    let (code, _, err) = crawl(&[
+        &start,
+        "--out",
+        &local.to_string_lossy(),
+        "--external",
+        "--prefix",
+        "/",
+    ]);
+    assert_eq!(code, 0, "{err}");
+    assert!(other.hits().is_empty(), "{:?}", other.paths());
+    let r = record(&manifest(&local), "/spec").clone();
+    assert_eq!(r["outcome"], "blocked", "{r}");
+    assert!(
+        r["reason"].as_str().is_some_and(|w| w.contains("policy")),
+        "{r}"
+    );
+    for d in [&dir, &plain, &local] {
+        let _ = std::fs::remove_dir_all(d);
+    }
+}
+
+/// A WARC record: its named fields, then its block.
+type WarcRecord = (Vec<(String, String)>, Vec<u8>);
+
+/// The records of a WARC file, read independently of pageon's writer: gzip members decoded as
+/// far as they are complete, each record split by its `Content-Length`.
+fn warc_records(path: &Path) -> Vec<WarcRecord> {
+    let bytes = std::fs::read(path).unwrap_or_default();
+    let mut raw = Vec::new();
+    let _ = flate2::read::MultiGzDecoder::new(&bytes[..]).read_to_end(&mut raw);
+    let mut out = Vec::new();
+    let mut at = 0;
+    while at < raw.len() {
+        let Some(end) = raw[at..].windows(4).position(|w| w == b"\r\n\r\n") else {
+            break;
+        };
+        let head = String::from_utf8_lossy(&raw[at..at + end]).into_owned();
+        let mut lines = head.split("\r\n");
+        assert_eq!(lines.next(), Some("WARC/1.1"), "{head}");
+        let fields: Vec<(String, String)> = lines
+            .filter_map(|l| l.split_once(": "))
+            .map(|(k, v)| (k.to_string(), v.to_string()))
+            .collect();
+        let len: usize = fields
+            .iter()
+            .find(|(k, _)| k == "Content-Length")
+            .and_then(|(_, v)| v.parse().ok())
+            .unwrap_or_else(|| panic!("no Content-Length: {head}"));
+        let start = at + end + 4;
+        if start + len + 4 > raw.len() {
+            break; // a record cut by a kill: not complete, not counted
+        }
+        out.push((fields, raw[start..start + len].to_vec()));
+        assert_eq!(&raw[start + len..start + len + 4], b"\r\n\r\n");
+        at = start + len + 4;
+    }
+    out
+}
+
+/// `sha1:` + RFC 4648 base32, written again here so the test does not trust the writer's.
+fn sha1_base32(bytes: &[u8]) -> String {
+    use sha1::Digest as _;
+    let h = sha1::Sha1::digest(bytes);
+    let alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567".as_bytes();
+    let bits: Vec<u8> = h
+        .iter()
+        .flat_map(|b| (0..8).rev().map(move |i| (b >> i) & 1))
+        .collect();
+    let s: String = bits
+        .chunks(5)
+        .map(|c| {
+            let v = c.iter().fold(0usize, |a, b| a << 1 | usize::from(*b)) << (5 - c.len());
+            alphabet[v] as char
+        })
+        .collect();
+    format!("sha1:{s}")
+}
+
+#[test]
+fn the_archive_is_standard_whole_and_holds_no_secrets() {
+    let gz = |b: &[u8]| {
+        let mut e = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::default());
+        let _ = e.write_all(b);
+        e.finish().unwrap_or_default()
+    };
+    let site = Site::new(move |p, hit| {
+        let etag = |tag: &str, body: Vec<u8>, extra: Vec<(String, String)>| -> Answer {
+            if hit.header("if-none-match") == Some(tag) {
+                return (304, vec![("etag".into(), tag.into())], Vec::new());
+            }
+            let mut h = vec![
+                ("etag".into(), tag.into()),
+                ("cache-control".into(), "no-cache".into()),
+            ];
+            h.extend(extra);
+            (200, h, body)
+        };
+        match p {
+            "/robots.txt" => not_found(),
+            "/" => etag(
+                "\"home\"",
+                format!("<title>Home</title>{}<a href=/zipped>z</a>", words(0)).into_bytes(),
+                vec![("set-cookie".into(), "sid=hunter2; HttpOnly".into())],
+            ),
+            "/zipped" => etag(
+                "\"zip\"",
+                gz(format!("<title>Zipped</title>{}", words(1)).as_bytes()),
+                vec![("content-encoding".into(), "gzip".into())],
+            ),
+            _ => not_found(),
+        }
+    });
+    let start = format!("{}/", site.base);
+    let dir = tmp("warc");
+    let state = tmp("warc-state");
+    let args = [
+        start.as_str(),
+        "--out",
+        &dir.to_string_lossy(),
+        "--state-dir",
+        &state.to_string_lossy(),
+        "--warc",
+    ]
+    .map(str::to_string);
+    let args: Vec<&str> = args.iter().map(String::as_str).collect();
+    let (code, s, err) = crawl(&args);
+    assert_eq!(code, 0, "{err}");
+    let first = PathBuf::from(s["warc"].as_str().unwrap_or_default());
+    assert!(first.starts_with(dir.join("warc")), "{s:#}");
+    let recs = warc_records(&first);
+    let field = |r: &(Vec<(String, String)>, Vec<u8>), k: &str| {
+        r.0.iter()
+            .find(|(f, _)| f == k)
+            .map(|(_, v)| v.clone())
+            .unwrap_or_default()
+    };
+    assert_eq!(field(&recs[0], "WARC-Type"), "warcinfo");
+    let all = String::from_utf8_lossy(&std::fs::read(&first).unwrap_or_default()).into_owned();
+    let mut decoded = String::new();
+    for r in &recs {
+        decoded.push_str(&String::from_utf8_lossy(&r.1));
+        // Every block digest verifies.
+        if let Some(d) = r.0.iter().find(|(k, _)| k == "WARC-Block-Digest") {
+            assert_eq!(d.1, sha1_base32(&r.1), "{:?}", r.0);
+        }
+        // And every payload digest: the HTTP body after the header block.
+        if let Some(d) = r.0.iter().find(|(k, _)| k == "WARC-Payload-Digest")
+            && field(r, "WARC-Type") == "response"
+        {
+            let at = r.1.windows(4).position(|w| w == b"\r\n\r\n").unwrap_or(0) + 4;
+            assert_eq!(d.1, sha1_base32(&r.1[at..]), "{:?}", r.0);
+        }
+    }
+    assert!(!decoded.contains("hunter2") && !all.contains("hunter2"));
+    assert!(
+        decoded.contains("set-cookie: sid=\r\n"),
+        "the cookie's name stays"
+    );
+    // Requests and responses pair up; robots.txt, both pages are there.
+    let ids: Vec<(String, String, String, String)> = recs
+        .iter()
+        .map(|r| {
+            (
+                field(r, "WARC-Type"),
+                field(r, "WARC-Record-ID"),
+                field(r, "WARC-Concurrent-To"),
+                field(r, "WARC-Target-URI"),
+            )
+        })
+        .collect();
+    for (t, id, to, uri) in &ids {
+        if t == "request" {
+            assert!(
+                ids.iter().any(|(t2, id2, to2, uri2)| t2 == "response"
+                    && id2 == to
+                    && to2 == id
+                    && uri2 == uri),
+                "{uri}"
+            );
+        }
+    }
+    for path in ["/robots.txt", "/", "/zipped"] {
+        let uri = format!("{}{path}", site.base);
+        assert!(
+            ids.iter().any(|(t, _, _, u)| t == "response" && *u == uri),
+            "{uri}"
+        );
+    }
+    // The gzip page is stored decoded, its encoding header gone.
+    let zipped = recs
+        .iter()
+        .find(|r| {
+            field(r, "WARC-Type") == "response" && field(r, "WARC-Target-URI").ends_with("/zipped")
+        })
+        .unwrap_or_else(|| panic!("zipped"));
+    let text = String::from_utf8_lossy(&zipped.1);
+    assert!(
+        text.contains("<title>Zipped</title>") && !text.contains("content-encoding"),
+        "{text}"
+    );
+    // A recrawl writes a new archive; the 304s are revisits.
+    let (code, s, err) = crawl(&args);
+    assert_eq!(code, 0, "{err}");
+    let second = PathBuf::from(s["warc"].as_str().unwrap_or_default());
+    assert_ne!(second, first);
+    assert_eq!(
+        std::fs::read_dir(dir.join("warc"))
+            .map(Iterator::count)
+            .unwrap_or(0),
+        2
+    );
+    let revisits: Vec<String> = warc_records(&second)
+        .iter()
+        .filter(|r| field(r, "WARC-Type") == "revisit")
+        .map(|r| field(r, "WARC-Target-URI"))
+        .collect();
+    assert!(
+        revisits.iter().any(|u| u.ends_with("/zipped")),
+        "{revisits:?}"
+    );
+    // --warc with --map is refused.
+    let (code, _, _) = crawl(&[&start, "--map", "--warc"]);
+    assert_eq!(code, 2);
+    let _ = std::fs::remove_dir_all(&dir);
+    let _ = std::fs::remove_dir_all(&state);
 }

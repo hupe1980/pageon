@@ -1044,6 +1044,10 @@ def test_crawl_and_map(tmp_path: Path) -> None:
         assert seen and seen[-1]["progress"] == 2
         urls = browser.map("https://docs.test/guide/")
         assert urls[0] == {"url": "https://docs.test/guide/", "found": "start"}
+        assert result.warc is None
+        ranked = browser.crawl("https://docs.test/guide/", query="configuring deployment")
+        assert ranked.top and all(t["score"] > 0 for t in ranked.top)
+        assert browser.map("https://docs.test/guide/", query="deployment")[0]["found"] == "start"
         with pytest.raises(ActionError) as e:
             browser.crawl("https://elsewhere.test/")
         assert e.value.kind == "crawl"

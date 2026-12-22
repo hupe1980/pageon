@@ -140,7 +140,7 @@ pub fn disallowed(robots: &Robots, url: &Url) -> Option<String> {
 }
 
 /// The in-scope links of the origin's `llms.txt`, in its order.
-pub fn llms(env: &dyn Env, scope: &Scope, robots: &Robots, reach: &Reach) -> Vec<String> {
+pub fn llms(env: &dyn Env, scope: &Scope, robots: &Robots, reach: &Reach) -> Vec<(String, String)> {
     let Ok(url) = Url::parse(&format!("{}/llms.txt", scope.origin())) else {
         return Vec::new();
     };
@@ -151,36 +151,51 @@ pub fn llms(env: &dyn Env, scope: &Scope, robots: &Robots, reach: &Reach) -> Vec
         Ok(g) if g.status == 200 && !g.content_type.contains("html") => {
             markdown_links(&String::from_utf8_lossy(&g.body), &url)
                 .into_iter()
-                .filter(|u| Url::parse(u).is_ok_and(|u| scope.fit(&u) == Fit::In))
+                .filter(|(u, _)| Url::parse(u).is_ok_and(|u| scope.fit(&u) == Fit::In))
                 .collect()
         }
         _ => Vec::new(),
     }
 }
 
-/// `[text](url)` targets of Markdown, resolved against `base`, http(s) only.
-fn markdown_links(text: &str, base: &Url) -> Vec<String> {
+/// `[text](url)` targets of Markdown, resolved against `base`, http(s) only, with their text
+/// and the rest of the line (an `llms.txt` description), at most 120 characters together.
+fn markdown_links(text: &str, base: &Url) -> Vec<(String, String)> {
     let mut out = Vec::new();
     let mut seen = HashSet::new();
-    let mut rest = text;
-    while let Some(i) = rest.find("](") {
-        rest = &rest[i + 2..];
-        let end = rest
-            .find(|c: char| c == ')' || c.is_whitespace())
-            .unwrap_or(rest.len());
-        let target = rest[..end].trim_matches(|c| c == '<' || c == '>');
-        if let Ok(u) = base.join(target)
-            && matches!(u.scheme(), "http" | "https")
-        {
+    for line in text.lines() {
+        let mut rest = line;
+        while let Some(i) = rest.find("](") {
+            let label = rest[..i].rsplit_once('[').map_or("", |(_, l)| l);
+            rest = &rest[i + 2..];
+            let end = rest
+                .find(|c: char| c == ')' || c.is_whitespace())
+                .unwrap_or(rest.len());
+            let target = rest[..end].trim_matches(|c| c == '<' || c == '>');
+            rest = &rest[end..];
+            let Ok(u) = base.join(target) else { continue };
+            if !matches!(u.scheme(), "http" | "https") {
+                continue;
+            }
             let mut u = u.to_string();
             if let Some(h) = u.find('#') {
                 u.truncate(h);
             }
             if seen.insert(u.clone()) {
-                out.push(u);
+                // The description: what follows the link on its line, up to the next link.
+                let after = rest.trim_start_matches(')');
+                let after = after.split('[').next().unwrap_or_default();
+                let words = format!("{label} {}", after.trim_start_matches([':', ' ', '-']));
+                let words: String = words
+                    .split_whitespace()
+                    .collect::<Vec<_>>()
+                    .join(" ")
+                    .chars()
+                    .take(crate::crawl::facts::MAX_LINK_TEXT)
+                    .collect();
+                out.push((u, words));
             }
         }
-        rest = &rest[end..];
     }
     out
 }
@@ -312,7 +327,13 @@ mod tests {
                 "# Docs\n- [Intro](/docs/intro): start\n- [API](<api.md#x>)\n- [Mail](mailto:x)\n- [Again](/docs/intro)",
                 &base
             ),
-            ["https://a.test/docs/intro", "https://a.test/api.md"]
+            [
+                (
+                    "https://a.test/docs/intro".to_string(),
+                    "Intro start".to_string()
+                ),
+                ("https://a.test/api.md".to_string(), "API".to_string())
+            ]
         );
     }
 

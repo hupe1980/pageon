@@ -12,7 +12,8 @@ use crate::{LoadOptions, SandboxOptions, Surface};
 
 /// The arguments `browser_crawl` takes; any other is refused.
 const ARGS: &[&str] = &[
-    "url", "limit", "depth", "time_s", "prefix", "exclude", "scripts", "map",
+    "url", "limit", "depth", "time_s", "prefix", "exclude", "scripts", "map", "query", "external",
+    "warc",
 ];
 
 /// What the server crawls with, before the session's load options are known.
@@ -69,10 +70,13 @@ pub(super) fn definition() -> Value {
             "limit": {"type": "integer", "minimum": 1, "maximum": 10000, "description": "Pages (100)"},
             "depth": {"type": "integer", "minimum": 0, "maximum": 20, "description": "Link depth (3)"},
             "time_s": {"type": "integer", "minimum": 1, "maximum": 3600},
-            "prefix": {"type": "string", "description": "Path prefix, e.g. /docs/"},
+            "prefix": {"type": "string", "description": "/docs/"},
             "exclude": {"type": "array", "items": {"type": "string"}, "description": "Path globs"},
             "scripts": {"type": "string", "enum": ["auto", "on", "off"]},
-            "map": {"type": "boolean"}
+            "map": {"type": "boolean"},
+            "query": {"type": "string", "maxLength": 200, "description": "Relevant pages first"},
+            "external": {"type": "boolean", "description": "Linked other sites, one hop"},
+            "warc": {"type": "boolean", "description": "WARC archive"}
         }),
         &["url"],
         json!({"readOnlyHint": true, "destructiveHint": false, "idempotentHint": true, "openWorldHint": true}),
@@ -103,7 +107,7 @@ pub(super) fn call(
     {
         return error(
             format!("browser_crawl takes no argument {k:?}"),
-            "the crawl directory is the server's (--crawl-dir); give url, limit, depth, time_s, prefix, exclude, scripts or map",
+            "the crawl directory is the server's (--crawl-dir); give url, limit, depth, time_s, prefix, exclude, scripts, map, query, external or warc",
         );
     }
     let Some(url) = args["url"].as_str() else {
@@ -141,6 +145,9 @@ pub(super) fn call(
         replace: false,
         map: args["map"].as_bool().unwrap_or(false),
         load: ready.load.clone(),
+        query: args["query"].as_str().map(str::to_string),
+        external: args["external"].as_bool().unwrap_or(false),
+        warc: args["warc"].as_bool().unwrap_or(false),
     };
     let limit = options.limit;
     let mut progress = |p: &crate::crawl::Progress<'_>| {
@@ -205,6 +212,19 @@ pub(super) fn call(
         s.index.as_deref().unwrap_or_default(),
         s.manifest.as_deref().unwrap_or_default(),
     );
+    if !s.top.is_empty() {
+        text.push_str("\nbest matches: ");
+        let files: Vec<String> = s
+            .top
+            .iter()
+            .map(|t| format!("{} ({:.2})", t.file, t.score))
+            .collect();
+        text.push_str(&files.join(", "));
+    }
+    if let Some(w) = &s.warc {
+        text.push_str("\narchive: ");
+        text.push_str(w);
+    }
     for g in &s.guidance {
         text.push_str("\n- ");
         text.push_str(g);

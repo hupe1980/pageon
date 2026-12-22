@@ -479,13 +479,30 @@ impl Config {
 
     /// [`run`](Self::run) for a crawl: request rules apply (they hold for sandboxed pages), and
     /// steps are not kept in memory.
+    /// With `archive`, every exchange below the policy is archived (WARC): refused requests
+    /// never reach it, and signatures are added below it.
     pub(crate) fn run_crawl<T>(
         &self,
         sandbox: bool,
+        archive: Option<Rc<crate::crawl::warc::Archive>>,
         job: impl FnOnce(&dyn Env) -> T,
     ) -> Result<T, ConfigError> {
         self.validate_rules(sandbox)?;
-        self.run_with(false, |env, _| job(env))
+        let Some(archive) = archive else {
+            return self.run_with(false, |env, _| job(env));
+        };
+        if self.replay.is_some() || self.record.is_some() {
+            return Err(ConfigError::Replay(
+                "an archived crawl reads the live network: drop --replay and --record".into(),
+            ));
+        }
+        let scope = self.scope.clone()?.live();
+        let secrets = self.all_secrets()?;
+        let files = self.all_files()?;
+        let env = crate::crawl::warc::Warc::new(self.live()?, archive);
+        Ok(self
+            .guarded(scope, &env, &secrets, &files, |env, _| job(env))
+            .0)
     }
 
     /// The selected profile.

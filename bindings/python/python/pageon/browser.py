@@ -146,8 +146,19 @@ class CrawlResult:
 
     @property
     def index(self) -> Path:
-        """``index.md``: one line per saved page."""
+        """``index.md``: one line per saved page (best match first after a query crawl)."""
         return self.out / "index.md"
+
+    @property
+    def warc(self) -> Path | None:
+        """The WARC/1.1 archive of a ``warc=True`` crawl."""
+        path = self.summary.get("warc")
+        return Path(path) if path else None
+
+    @property
+    def top(self) -> list[dict[str, Any]]:
+        """The saved pages that match the query best: ``{url, file, title, score}``."""
+        return list(self.summary.get("top", []))
 
     def records(self) -> Iterator[dict[str, Any]]:
         """The manifest's records, one per URL considered (the summary line excluded)."""
@@ -414,27 +425,44 @@ class Browser:
         prefix: str | None = None,
         exclude: Sequence[str] = (),
         scripts: Literal["auto", "on", "off"] = "auto",
+        query: str | None = None,
+        external: bool = False,
+        warc: bool = False,
         on_progress: Callable[[dict[str, Any]], None] | None = None,
     ) -> CrawlResult:
         """Saves one site (the URL's origin, under its directory) as Markdown files, politely:
         robots.txt always applies, one request at a time, at least 0.5 s apart. The files land
         in the browser's crawl directory (``crawl_dir``); a recrawl reports what changed.
+
+        ``query`` visits the most relevant pages first and orders the index; ``external`` also
+        saves linked pages of other sites, one hop; ``warc`` archives every exchange.
         Raises ``ActionError`` when the crawl cannot start (robots.txt, the origins)."""
         args: dict[str, Any] = {"url": url, "limit": limit, "depth": depth, "time_s": time_s, "scripts": scripts}
         if prefix is not None:
             args["prefix"] = prefix
         if exclude:
             args["exclude"] = list(exclude)
+        if query is not None:
+            args["query"] = query
+        if external:
+            args["external"] = True
+        if warc:
+            args["warc"] = True
         result = self._call("browser_crawl", args, on_progress)
         summary = result["structuredContent"]["crawl"]
         return CrawlResult(summary=summary, out=Path(summary["out"]), manifest=Path(summary["manifest"]))
 
-    def map(self, url: str, *, limit: int = 1000, prefix: str | None = None) -> list[dict[str, str]]:
+    def map(
+        self, url: str, *, limit: int = 1000, prefix: str | None = None, query: str | None = None
+    ) -> list[dict[str, str]]:
         """The URLs robots.txt, ``llms.txt`` and sitemaps name for the site, without loading
-        pages: ``[{"url": ..., "found": "start" | "llms" | "sitemap"}]``."""
+        pages: ``[{"url": ..., "found": "start" | "llms" | "sitemap"}]``, best match first
+        with a ``query``."""
         args: dict[str, Any] = {"url": url, "map": True, "limit": limit}
         if prefix is not None:
             args["prefix"] = prefix
+        if query is not None:
+            args["query"] = query
         return list(self._call("browser_crawl", args)["structuredContent"]["urls"])
 
     @property

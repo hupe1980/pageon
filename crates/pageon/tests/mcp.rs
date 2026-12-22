@@ -143,8 +143,8 @@ fn handshake_and_tools() {
     // Bound discovery cost without dropping capabilities. This measures compact JSON.
     let bytes = tools.to_string().len();
     assert!(
-        bytes <= 16_000,
-        "tools/list grew to {bytes} bytes (browser_crawl: 093)"
+        bytes <= 16_384,
+        "tools/list grew to {bytes} bytes (browser_crawl: 093, 094)"
     );
     let names: Vec<&str> = tools
         .as_array()
@@ -2238,5 +2238,20 @@ fn crawling_through_mcp() {
         json!({"url": "https://docs.test/guide/", "map": true}),
     );
     assert_eq!(r["structuredContent"]["urls"][0]["found"], "start", "{r}");
+    // A query ranks what was saved; the reply names files, never page text.
+    let r = s.call(
+        "browser_crawl",
+        json!({"url": "https://docs.test/guide/", "query": "zebra deployment"}),
+    );
+    assert!(r.get("isError").is_none(), "{r}");
+    let top = r["structuredContent"]["crawl"]["top"]
+        .as_array()
+        .cloned()
+        .unwrap_or_default();
+    assert!(!top.is_empty(), "{r}");
+    let t = text(&r);
+    assert!(t.contains("best matches"), "{t}");
+    assert!(!t.contains("Zebra"), "{t}");
+    assert!(pageon_agent::count_tokens(&r.to_string()) < 2_000, "{r}");
     let _ = std::fs::remove_dir_all(&dir);
 }

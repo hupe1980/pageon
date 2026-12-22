@@ -135,6 +135,9 @@ pub struct Record {
     /// The refusal's kind (`blocked`, `challenge`, `rate_limited`, `signature_required`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub refusal: Option<String>,
+    /// The query score the URL was chosen with (a query crawl).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub score: Option<f64>,
     /// The price a pay-per-crawl site asked.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub price: Option<String>,
@@ -146,6 +149,8 @@ type Previous = HashMap<String, (String, String)>;
 /// An open crawl directory.
 pub struct Output {
     dir: PathBuf,
+    /// The crawled origin: pages of other origins go under `pages/~host/`.
+    origin: String,
     manifest: std::fs::File,
     previous: Previous,
     /// Files saved by this crawl (relative to `dir`), with their titles and URLs, in order.
@@ -159,7 +164,7 @@ fn io(path: &Path, e: std::io::Error) -> String {
 }
 
 /// Creates `dir` (and parents) readable by its owner only.
-fn mkdir(dir: &Path) -> Result<(), String> {
+pub(crate) fn mkdir(dir: &Path) -> Result<(), String> {
     let mut b = std::fs::DirBuilder::new();
     b.recursive(true);
     #[cfg(unix)]
@@ -336,6 +341,7 @@ impl Output {
             .collect();
         Ok(Self {
             dir: dir.to_path_buf(),
+            origin: origin.to_string(),
             manifest,
             previous,
             saved: Vec::new(),
@@ -448,7 +454,29 @@ impl Output {
                 s.push('_');
             }
         }
-        let dir = segs.iter().fold(String::from("pages/"), |mut d, s| {
+        // Another site's page: under `pages/~host[_port]/` (`~` is never in this site's folders).
+        let root = match parsed.as_ref() {
+            Some(u) if crate::crawl::scope::origin(u) != self.origin => {
+                let host = u.host_str().unwrap_or("_").trim_matches(['[', ']']);
+                let host = match u.port() {
+                    Some(p) => format!("{host}_{p}"),
+                    None => host.to_string(),
+                };
+                let host: String = host
+                    .chars()
+                    .map(|c| {
+                        if c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '-') {
+                            c
+                        } else {
+                            '_'
+                        }
+                    })
+                    .collect();
+                format!("pages/~{}/", host.trim_start_matches('.'))
+            }
+            _ => String::from("pages/"),
+        };
+        let dir = segs.iter().fold(root, |mut d, s| {
             d.push_str(s);
             d.push('/');
             d
@@ -481,7 +509,12 @@ impl Output {
     }
 
     /// Ends the crawl: the summary line, `index.md`, and files no longer listed removed.
-    pub fn finish(&mut self, summary: &serde_json::Value) -> Result<(), String> {
+    /// With `order` (file, score), `index.md` lists pages best match first with their score.
+    pub fn finish(
+        &mut self,
+        summary: &serde_json::Value,
+        order: &[(String, f64)],
+    ) -> Result<(), String> {
         let mut line = serde_json::to_vec(&serde_json::json!({ "summary": summary }))
             .map_err(|e| e.to_string())?;
         line.push(b'\n');
@@ -495,14 +528,27 @@ impl Output {
             one_line(prefix),
             self.saved.len(),
         );
-        for (file, title, url, tokens) in &self.saved {
+        let scores: HashMap<&str, (usize, f64)> = order
+            .iter()
+            .enumerate()
+            .map(|(i, (f, sc))| (f.as_str(), (i, *sc)))
+            .collect();
+        let mut listed: Vec<&(String, String, String, usize)> = self.saved.iter().collect();
+        if !order.is_empty() {
+            listed.sort_by_key(|(f, ..)| scores.get(f.as_str()).map_or(usize::MAX, |s| s.0));
+        }
+        for (file, title, url, tokens) in listed {
             let title = if title.trim().is_empty() {
                 url.as_str()
             } else {
                 title.as_str()
             };
+            let score = scores
+                .get(file.as_str())
+                .map(|(_, sc)| format!(" · score {:.2}", sc))
+                .unwrap_or_default();
             index.push_str(&format!(
-                "- [{}](<{}>) — {} · {tokens} tokens\n",
+                "- [{}](<{}>) — {} · {tokens} tokens{score}\n",
                 one_line(title),
                 file,
                 one_line(url)
@@ -639,8 +685,11 @@ mod tests {
             ..Record::default()
         })
         .unwrap_or_else(|e| panic!("{e}"));
-        o.finish(&serde_json::json!({"origin": "https://a.test", "prefix": "/"}))
-            .unwrap_or_else(|e| panic!("{e}"));
+        o.finish(
+            &serde_json::json!({"origin": "https://a.test", "prefix": "/"}),
+            &[],
+        )
+        .unwrap_or_else(|e| panic!("{e}"));
         let index = std::fs::read_to_string(dir.join("index.md")).unwrap_or_default();
         assert!(
             index.contains("- [X \\[evil\\]\\(javascript:1\\)](<pages/x.md>)"),

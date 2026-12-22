@@ -189,9 +189,11 @@ Use `--against` on the same machine with the same options. A changed recording, 
 pageon crawl https://docs.example/guide/                     # ./docs.example/: pages/, manifest.jsonl, index.md
 pageon crawl https://docs.example/ --limit 500 --exclude '/blog/**'
 pageon crawl https://docs.example/ --map                     # list sitemap and llms.txt URLs only
+pageon crawl https://docs.example/ --query "rate limits" --limit 30   # most relevant pages first
+pageon crawl https://docs.example/ --external --warc         # linked sites one hop; WARC archive
 ```
 
-Saves one site as Markdown, politely and within limits (`--limit` 100, `--depth` 3, `--time 10m`). robots.txt always applies to crawls, and pageon identifies as `pageon-crawler`. `--robots ignore`, `--profile chrome`, `--state`, `--secret`, `--file`, `--passkeys` and `--replay` are refused. Progress goes to stderr, then the summary line goes to stdout (`--json`: the summary object). When the site refused pages, the ways forward follow on stderr. See [Crawl a site](@/docs/crawl.md).
+Saves one site as Markdown, politely and within limits (`--limit` 100, `--depth` 3, `--time 10m`). robots.txt always applies to crawls, and pageon identifies as `pageon-crawler`. `--robots ignore`, `--profile chrome`, `--state`, `--secret`, `--file`, `--passkeys` and `--replay` are refused. `--query WORDS` visits the most relevant pages first and orders the index, `--external` also saves linked pages of other sites (one hop, each with its own robots.txt) and `--warc` writes a WARC/1.1 archive under `warc/`. Progress goes to stderr, then the summary line goes to stdout (`--json`: the summary object). When the site refused pages, the ways forward follow on stderr. See [Crawl a site](@/docs/crawl.md).
 
 ## Options shared by fetch, open, replay, mcp, cdp and workflow run
 

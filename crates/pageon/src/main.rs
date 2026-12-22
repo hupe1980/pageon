@@ -106,6 +106,8 @@ enum Command {
     ///   pageon crawl docs.example/guide --limit 500 --out guide --state-dir ~/.cache/pageon
     ///   pageon crawl https://docs.example/ --exclude '/v1/**' --json
     ///   pageon crawl https://docs.example/ --map          (list URLs, load nothing)
+    ///   pageon crawl https://docs.example/ --query "rate limits" --limit 30
+    ///   pageon crawl https://docs.example/ --external --warc
     ///   pageon crawl localhost:3000 --local
     ///
     /// Writes <out>/pages/…md, <out>/index.md and <out>/manifest.jsonl (one line per URL).
@@ -146,6 +148,17 @@ enum Command {
         /// List the URLs robots.txt, llms.txt and sitemaps name; load and write nothing.
         #[arg(long)]
         map: bool,
+        /// Visit the pages most relevant to these words first (BM25 over link texts and URLs);
+        /// the index lists saved pages best match first.
+        #[arg(long, value_name = "WORDS")]
+        query: Option<String>,
+        /// Also save the pages of other sites that crawled pages link to: one hop, each site's
+        /// own robots.txt and pacing; their links are not followed.
+        #[arg(long)]
+        external: bool,
+        /// Archive every request and response as WARC/1.1 in <out>/warc/.
+        #[arg(long, conflicts_with = "map")]
+        warc: bool,
         /// Print the summary (or the map) as JSON.
         #[arg(long)]
         json: bool,
@@ -2379,6 +2392,9 @@ fn run(mut cli: Cli, output: &mut Output, startup: Vec<std::ffi::OsString>) -> E
                 exclude,
                 scripts,
                 map,
+                query,
+                external,
+                warc,
                 json,
                 session,
             } => {
@@ -2399,6 +2415,9 @@ fn run(mut cli: Cli, output: &mut Output, startup: Vec<std::ffi::OsString>) -> E
                             ScriptsArg::Off => pageon::crawl::Scripts::Off,
                         },
                         map,
+                        query,
+                        external,
+                        warc,
                         json,
                         sandbox: !session.no_sandbox,
                     },
