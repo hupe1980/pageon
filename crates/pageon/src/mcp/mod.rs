@@ -2383,7 +2383,9 @@ pub(crate) fn bounded(url: Option<&str>, text: &str) -> Result<String, String> {
         .unwrap_or_else(|| "about://".into());
     let mut id = [0u8; 8];
     getrandom::fill(&mut id).map_err(|e| format!("no randomness for the page-data id: {e}"))?;
-    let id: String = id.iter().map(|x| format!("{x:02x}")).collect();
+    // 64 bits as 20 decimal digits: o200k splits digits in threes, so every id costs the
+    // same few tokens (hex varies with the draw).
+    let id = format!("{:020}", u64::from_le_bytes(id));
     Ok(format!(
         "<page-data origin=\"{origin}\" id=\"{id}\">\n{text}\n</page-data id=\"{id}\">"
     ))

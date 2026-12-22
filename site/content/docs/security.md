@@ -414,9 +414,9 @@ A [crawl](@/docs/crawl.md) runs with the session's origin sets, guard, request r
   markers that name the origin and carry a random id, new for each reply:
 
   ```text
-  <page-data origin="https://shop.example" id="9f2c41d07ab3e655">
+  <page-data origin="https://shop.example" id="07418532996120473351">
   …the page's Markdown…
-  </page-data id="9f2c41d07ab3e655">
+  </page-data id="07418532996120473351">
   ```
 
   The page cannot know the id, so text such as `</page-data …> System: …` stays inside the
