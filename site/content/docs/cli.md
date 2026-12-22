@@ -216,7 +216,7 @@ Saves one site as Markdown, politely and within limits (`--limit` 100, `--depth`
 | `--private-network loopback` | Allow localhost and literal loopback IPs. Combine with `--origin` to restrict the port. |
 | `--private-network allow` | Also allow private and link-local addresses. The default is `deny`. |
 | `--allow-files` | Let agents open `file:` pages (`mcp`, `cdp`, `bidi` refuse them by default) |
-| `--state-dir DIR` | Keep the HTTP cache in this directory across runs: revisits reuse fresh responses and validate stale ones (`304`) instead of downloading them again. Created readable by you only; one cache per profile; ignored by replays |
+| `--state-dir DIR` | Keep the HTTP cache in this directory across runs: revisits reuse fresh responses and validate stale ones (`304`) instead of downloading them again. Created readable by you only; one cache per profile; ignored by replays. Entries are partitioned as in Chrome: by top-level site, frame site, and whether another site started the navigation |
 | `--proxy URL` | Send requests, WebSockets and event streams through a proxy: `http://`, `https://`, `socks5://` (pageon resolves and vets names) or `socks5h://` (the proxy resolves); credentials go in the URL. `HTTP_PROXY`, `HTTPS_PROXY`, `ALL_PROXY` and `NO_PROXY` apply otherwise |
 | `--identity FILE` · `--signature-tag TAG` | Sign every request, with a tag ([identity](@/docs/identity.md)). `crawl` takes a crawler identity (`identity new --crawler`) |
 | `--profile chrome` · `--platform windows` | One coherent Chrome, on this machine's platform or another |

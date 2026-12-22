@@ -1,7 +1,9 @@
 //! The HTTP cache: a private cache after RFC 9111, below Fetch.
 //!
-//! It stores raw responses (before CORS filtering) of `GET` requests by top-level site and URL,
-//! so one site never sees what another cached. A stored response is reused while fresh
+//! It stores raw responses (before CORS filtering) of `GET` requests by top-level site, frame
+//! site, whether a cross-site page started the top-level navigation, and URL (Chrome's keys),
+//! so one site never sees what another cached, nor an embedded or navigating site what the
+//! page loaded. A stored response is reused while fresh
 //! (`max-age`, `Expires`, or 10 % of its age since `Last-Modified`), validated with
 //! `If-None-Match` / `If-Modified-Since` once stale (a `304` refreshes it), served stale once
 //! within `stale-while-revalidate` (the next use validates), and matched on the request
@@ -29,11 +31,19 @@ const KEEP: [&str; 4] = [
     "content-range",
 ];
 
-/// Where a response may be reused: the top-level site and the URL.
+/// Where a response may be reused: the top-level site, the frame site, the cross-site
+/// navigation bit and the URL.
 #[derive(Debug, Clone, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
 pub struct Key {
     /// Top-level site.
     pub site: String,
+    /// Site of the requesting document (of the new document, for a navigation). Entries
+    /// saved without one never match.
+    #[serde(default)]
+    pub frame: String,
+    /// A top-level navigation that a page of another site started.
+    #[serde(default)]
+    pub cross_site_nav: bool,
     /// Request URL.
     pub url: String,
 }
@@ -455,6 +465,8 @@ mod tests {
         let body = vec![0u8; MAX_ENTRY];
         let key = |i: usize| Key {
             site: "https://a.test".into(),
+            frame: "https://a.test".into(),
+            cross_site_nav: false,
             url: format!("https://a.test/{i}"),
         };
         let n = MAX_BYTES / MAX_ENTRY + 2;
@@ -491,6 +503,8 @@ mod tests {
         let mut c = Cache::default();
         let key = Key {
             site: "https://a.test".into(),
+            frame: "https://a.test".into(),
+            cross_site_nav: false,
             url: "https://a.test/x".into(),
         };
         let fresh = [("cache-control".to_string(), "max-age=60".to_string())];

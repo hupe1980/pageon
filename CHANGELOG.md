@@ -8,6 +8,7 @@ All notable changes to this project are documented here. The format follows
 
 ### Changed
 
+- The HTTP cache partitions entries as Chrome does: by top-level site, frame site, and whether a page of another site started the top-level navigation, so an embedded or navigating site cannot probe what a page loaded. Caches saved in a state directory by earlier versions are not reused.
 - Faster first views on large pages: pageon uses mimalloc, and clip and accessible-name checks read styles typed (long list −7 % first view, in-process stages −13 %).
 
 ### Breaking changes

@@ -98,6 +98,13 @@ pub struct RequestSource {
     /// request. Connections and TLS sessions are partitioned by it.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub site: String,
+    /// Site of the requesting document (of the new document, for a navigation); with `site`,
+    /// the HTTP cache's partition.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub frame_site: String,
+    /// A top-level navigation that a page of another site started (its own cache partition).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub cross_site_nav: bool,
 }
 
 /// A request.

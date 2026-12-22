@@ -315,3 +315,48 @@ fn errors_without_freshness_are_not_kept() {
     get(&mut net, &env, T0);
     assert_eq!(get(&mut net, &env, T0), "up");
 }
+
+#[test]
+fn frames_of_another_site_get_their_own_entries() {
+    let (mut net, env) = (Net::default(), Script::default());
+    env.reply(200, &[("cache-control", "max-age=60")], "for a");
+    env.reply(200, &[("cache-control", "max-age=60")], "for the frame");
+    assert_eq!(get(&mut net, &env, T0), "for a");
+    // A frame of b.test inside a.test: same top-level site, another frame site.
+    let mut frame = client("https://a.test");
+    frame.url = Url::parse("https://b.test/embed").unwrap();
+    let req = FetchRequest::subresource(Url::parse(URL).unwrap(), Dest::Script, frame);
+    assert_eq!(get_with(&mut net, &env, req, T0), "for the frame");
+    assert_eq!(env.sent(), 2);
+    // A same-site frame shares the top document's entry.
+    let mut same = client("https://a.test");
+    same.url = Url::parse("https://www.a.test/other").unwrap();
+    let req = FetchRequest::subresource(Url::parse(URL).unwrap(), Dest::Script, same);
+    assert_eq!(get_with(&mut net, &env, req, T0), "for a");
+    assert_eq!(env.sent(), 2);
+}
+
+#[test]
+fn a_navigation_another_site_started_gets_its_own_entry() {
+    let page = Url::parse("https://a.test/account").unwrap();
+    let (mut net, env) = (Net::default(), Script::default());
+    env.reply(200, &[("cache-control", "max-age=60")], "typed");
+    env.reply(200, &[("cache-control", "max-age=60")], "from b");
+    assert_eq!(
+        get_with(&mut net, &env, FetchRequest::navigate(page.clone()), T0),
+        "typed"
+    );
+    // b.test sends the top level to a.test: it cannot learn what a.test loaded by timing.
+    let mut from_b = FetchRequest::navigate(page.clone());
+    from_b.client = Some(client("https://b.test"));
+    assert_eq!(get_with(&mut net, &env, from_b, T0), "from b");
+    // A link on a.test itself reuses the typed navigation's entry.
+    let mut from_a = FetchRequest::navigate(page);
+    from_a.client = Some(client("https://a.test"));
+    assert_eq!(get_with(&mut net, &env, from_a, T0), "typed");
+    assert_eq!(env.sent(), 2);
+    // The broker sees the same partition (its state-directory cache keys on it).
+    let sent = env.sent.borrow();
+    assert!(sent[1].source.cross_site_nav, "{:?}", sent[1].source);
+    assert_eq!(sent[1].source.frame_site, "https://a.test");
+}

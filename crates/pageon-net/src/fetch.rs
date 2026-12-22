@@ -220,6 +220,7 @@ pub(crate) fn preconnect(
             generation: client.generation,
             destination: String::new(),
             site: client.top_site.clone(),
+            ..pageon_env::RequestSource::default()
         };
         hint.allow_private = net.allow_private;
         hint.loopback_only = !net.allow_private && net.loopback.allows(&url);
@@ -493,8 +494,20 @@ impl Run<'_> {
             }
         }
         // The HTTP cache sits below Fetch: policy and robots already ran for this hop.
+        // Chrome's cache partition: the frame site (the new document's, for a navigation) and
+        // whether a page of another site started this top-level navigation.
+        let navigation = matches!(req.dest, Dest::Document | Dest::Frame);
+        let from = req.client.as_ref().map(|c| site::site(&c.url));
+        let frame_site = match &from {
+            Some(s) if !navigation => s.clone(),
+            _ => site::site(url),
+        };
+        let cross_site_nav =
+            req.dest == Dest::Document && from.as_ref().is_some_and(|s| *s != site::site(url));
         let key = (method == "GET").then(|| pageon_env::cache::Key {
             site: top_site.clone(),
+            frame: frame_site.clone(),
+            cross_site_nav,
             url: url.to_string(),
         });
         self.cached = CacheUse::Network;
@@ -531,6 +544,8 @@ impl Run<'_> {
                     generation: req.client.as_ref().map_or(0, |c| c.generation),
                     destination: req.dest.as_str().into(),
                     site: top_site.clone(),
+                    frame_site,
+                    cross_site_nav,
                 },
                 method: method.to_string(),
                 url: url.to_string(),

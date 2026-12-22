@@ -409,6 +409,8 @@ impl Env for Live {
             })
             .map(|_| Key {
                 site: req.source.site.clone(),
+                frame: req.source.frame_site.clone(),
+                cross_site_nav: req.source.cross_site_nav,
                 url: req.url.clone(),
             });
         let now = self.now_ms()?;
