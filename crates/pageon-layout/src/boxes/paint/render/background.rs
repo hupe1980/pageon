@@ -4,7 +4,7 @@ use super::{ElementCx, image_size, to_image_quality, to_peniko_image};
 use crate::boxes::paint::color::{Color, ToColorColor};
 use crate::boxes::paint::gradient::to_peniko_gradient;
 use crate::images::Decoded;
-use anyrender::PaintScene;
+use anyrender::{AntiAliasing, PaintScene};
 use kurbo::{self, Affine, BezPath, Point, Rect, Shape, Size, Vec2};
 use peniko::{self, Fill};
 use style::servo_arc::Arc;
@@ -14,7 +14,6 @@ use style::{
             background_attachment::single_value::computed_value::T as StyloBackgroundAttachment,
             background_clip::single_value::computed_value::T as StyloBackgroundClip,
             background_origin::single_value::computed_value::T as StyloBackgroundOrigin,
-            mask_origin::single_value::computed_value::T as StyloMaskOrigin,
         },
         style_structs::{Background, SVG},
     },
@@ -49,26 +48,20 @@ impl From<StyloBackgroundClip> for BoxModelBox {
 
             // TODO: support BorderArea
             StyloBackgroundClip::BorderArea => Self::BorderBox,
+            // Text clipping is not painted: the box shows the background, as it did when Stylo
+            // did not parse `text`.
+            StyloBackgroundClip::BorderAreaText | StyloBackgroundClip::Text => Self::BorderBox,
         }
     }
 }
 
+// Also covers `mask-origin`: Stylo 0.26 gives both the same type.
 impl From<StyloBackgroundOrigin> for BoxModelBox {
     fn from(value: StyloBackgroundOrigin) -> Self {
         match value {
             StyloBackgroundOrigin::BorderBox => Self::BorderBox,
             StyloBackgroundOrigin::PaddingBox => Self::PaddingBox,
             StyloBackgroundOrigin::ContentBox => Self::ContentBox,
-        }
-    }
-}
-
-impl From<StyloMaskOrigin> for BoxModelBox {
-    fn from(value: StyloMaskOrigin) -> Self {
-        match value {
-            StyloMaskOrigin::BorderBox => Self::BorderBox,
-            StyloMaskOrigin::PaddingBox => Self::PaddingBox,
-            StyloMaskOrigin::ContentBox => Self::ContentBox,
         }
     }
 }
@@ -229,7 +222,7 @@ impl ElementCx<'_> {
         let background_color = |node_id: NodeId| -> Option<Color> {
             let node = self.context.dom.nodes.get(node_id)?;
             let style = node.primary_styles()?;
-            let current_color = style.clone_color();
+            let current_color = style.slow_clone_color();
             let color = style
                 .get_background()
                 .background_color
@@ -319,13 +312,20 @@ impl ElementCx<'_> {
 
             let shape = rect.scale_from_origin(self.scale);
             for color in colors {
-                scene.fill(Fill::NonZero, self.transform, *color, None, &shape);
+                scene.fill(
+                    Fill::NonZero,
+                    self.transform,
+                    *color,
+                    None,
+                    &shape,
+                    AntiAliasing::Enabled,
+                );
             }
         }
     }
 
     fn draw_solid_bg(&self, scene: &mut impl PaintScene, shape: &BezPath) {
-        let current_color = self.style.clone_color();
+        let current_color = self.style.slow_clone_color();
         let background_color = &self.style.get_background().background_color;
         let bg_color = background_color
             .resolve_to_absolute(&current_color)
@@ -333,7 +333,14 @@ impl ElementCx<'_> {
 
         if bg_color != Color::TRANSPARENT {
             // Fill the color
-            scene.fill(Fill::NonZero, self.transform, bg_color, None, shape);
+            scene.fill(
+                Fill::NonZero,
+                self.transform,
+                bg_color,
+                None,
+                shape,
+                AntiAliasing::Enabled,
+            );
         }
     }
 
@@ -384,7 +391,7 @@ impl ElementCx<'_> {
             return;
         };
 
-        let image_rendering = self.style.clone_image_rendering();
+        let image_rendering = self.style.slow_clone_image_rendering();
         let quality = to_image_quality(image_rendering);
 
         let (origin_rect, base_transform) = if self.layer_is_fixed(layer) {
@@ -452,6 +459,7 @@ impl ElementCx<'_> {
                     to_peniko_image(image_data, quality).as_ref(),
                     None,
                     &tile_rect,
+                    AntiAliasing::Enabled,
                 );
             }
         }
@@ -515,7 +523,7 @@ impl ElementCx<'_> {
 
         let tile_rect = Rect::new(0.0, 0.0, x.rect_len, y.rect_len);
         let bounding_box = self.frame.border_box.bounding_box();
-        let current_color = self.style.clone_color();
+        let current_color = self.style.slow_clone_color();
 
         let (gradient, gradient_transform) = to_peniko_gradient(
             gradient,
@@ -544,6 +552,7 @@ impl ElementCx<'_> {
                     brush.clone(),
                     gradient_transform,
                     &tile_rect,
+                    AntiAliasing::Enabled,
                 );
             }
         }

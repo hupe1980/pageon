@@ -97,8 +97,8 @@ impl selectors::Element for El<'_> {
     fn opaque(&self) -> OpaqueElement {
         let key = ((self.id.index() as usize) << 1 | 1).max(1);
         NonNull::new(std::ptr::without_provenance_mut::<()>(key)).map_or_else(
-            || OpaqueElement::from_non_null_ptr(NonNull::<()>::dangling()),
-            OpaqueElement::from_non_null_ptr,
+            || OpaqueElement::from_ptr(NonNull::<()>::dangling()),
+            OpaqueElement::from_ptr,
         )
     }
 
@@ -363,7 +363,7 @@ impl Selectors {
             NeedsSelectorFlags::No,
             MatchingForInvalidation::No,
         );
-        selectors::matching::matches_selector_list(&self.0, &El { dom, id, cx }, &mut mc)
+        selectors::matching::matches_selector_list(&self.0, El { dom, id, cx }, &mut mc)
     }
 
     /// Matching descendants of `root` in tree order (`first`: stop at the first).

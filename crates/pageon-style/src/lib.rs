@@ -13,7 +13,7 @@ use style::context::{
     StyleContext,
 };
 use style::device::Device;
-use style::device::servo::FontMetricsProvider;
+use style::device::servo::{FontMetricsProvider, MediaData};
 use style::dom::{TElement, TNode};
 use style::font_metrics::FontMetrics;
 use style::global_style_data::GLOBAL_STYLE_DATA;
@@ -21,7 +21,9 @@ use style::invalidation::element::restyle_hints::RestyleHint;
 use style::media_queries::{MediaList, MediaType};
 use style::properties::ComputedValues;
 use style::properties::style_structs::Font;
-use style::queries::values::PrefersColorScheme;
+use style::queries::values::{
+    PrefersColorScheme, PrefersContrast, PrefersReducedMotion, PrefersReducedTransparency,
+};
 use style::selector_parser::SnapshotMap;
 use style::servo::media_features::PointerCapabilities;
 use style::servo_arc::Arc;
@@ -124,14 +126,44 @@ pub(crate) struct ShadowStyles {
 pub fn prefs() {
     static ONCE: std::sync::Once = std::sync::Once::new();
     ONCE.call_once(|| {
-        style_config::set_pref!("layout.grid.enabled", true);
-        style_config::set_pref!("layout.flexbox.balance", true);
-        style_config::set_pref!("layout.unimplemented", true);
-        style_config::set_pref!("layout.columns.enabled", true);
-        style_config::set_pref!("layout.css.basic-shape-shape.enabled", true);
-        style_config::set_pref!("layout.css.tree-counting-functions.enabled", true);
-        style_config::set_pref!("layout.css.progress-function.enabled", true);
-        style_config::set_pref!("layout.variable_fonts.enabled", true);
+        // Stylo 0.26 split the old `layout.unimplemented` switch into one pref per feature; these
+        // are the features it (and the columns, flexbox-balance and variable-fonts prefs) turned
+        // on, plus the `word-break: break-word` and `font-variant-caps` values Chrome has. Grid is
+        // always on. Container queries and writing modes stay off: layout has neither.
+        macro_rules! on {
+            ($($pref:tt),* $(,)?) => { $(style_config::set_pref!($pref, true);)* };
+        }
+        on!(
+            "layout.css.anchor-positioning.enabled",
+            "layout.css.appearance.enabled",
+            "layout.css.backdrop-filter.enabled",
+            "layout.css.basic-shape-shape.enabled",
+            "layout.css.columns.enabled",
+            "layout.css.contain.enabled",
+            "layout.css.corner-shape.enabled",
+            "layout.css.counters.enabled",
+            "layout.css.flexbox-balance.enabled",
+            "layout.css.font-size-adjust.enabled",
+            "layout.css.font-variant-caps.all-values.enabled",
+            "layout.css.font-variations.enabled",
+            "layout.css.forced-color-adjust.enabled",
+            "layout.css.masking.enabled",
+            "layout.css.math-properties.enabled",
+            "layout.css.motion-path.enabled",
+            "layout.css.overscroll-behavior.enabled",
+            "layout.css.progress-function.enabled",
+            "layout.css.scroll-behavior.enabled",
+            "layout.css.scroll-driven-animations.enabled",
+            "layout.css.scrollbar-styling.enabled",
+            "layout.css.text-decoration-inset.enabled",
+            "layout.css.text-overflow.enabled",
+            "layout.css.text-underline-position.enabled",
+            "layout.css.tree-counting-functions.enabled",
+            "layout.css.view-transitions.enabled",
+            "layout.css.word-break.break-word.enabled",
+            "layout.css.writing-mode.text-orientation.enabled",
+            "layout.css.zoom.enabled",
+        );
         style_config::set_pref!("layout.threads", -1);
     });
 }
@@ -202,16 +234,24 @@ impl Styler {
     ) -> Self {
         prefs();
         let device = Device::new(
-            MediaType::screen(),
-            QuirksMode::NoQuirks,
-            euclid::Size2D::new(width, height),
-            euclid::Size2D::new(width, height),
-            euclid::Scale::new(1.0),
-            metrics,
             ComputedValues::initial_values_with_font_override(Font::initial_values()),
-            PrefersColorScheme::Light,
-            PointerCapabilities::default(),
-            PointerCapabilities::default(),
+            metrics,
+            "Submit".into(),
+            // A fixed key: CSS `random()` gives the same values on every run (replays match).
+            (0, 0),
+            MediaData {
+                media_type: MediaType::screen(),
+                viewport_size: euclid::Size2D::new(width, height),
+                device_size: euclid::Size2D::new(width, height),
+                device_pixel_ratio: euclid::Scale::new(1.0),
+                quirks_mode: QuirksMode::NoQuirks,
+                prefers_color_scheme: PrefersColorScheme::Light,
+                prefers_contrast: PrefersContrast::NoPreference,
+                prefers_reduced_motion: PrefersReducedMotion::NoPreference,
+                prefers_reduced_transparency: PrefersReducedTransparency::NoPreference,
+                primary_pointer_capabilities: PointerCapabilities::default(),
+                all_pointer_capabilities: PointerCapabilities::default(),
+            },
         );
         let url = url::Url::parse(base)
             .or_else(|_| url::Url::parse("about:blank"))
@@ -328,6 +368,7 @@ impl Styler {
             handles: std::cell::OnceCell::new(),
             shadows: &self.shadows,
             assigned: &assigned,
+            hints: (0..self.slots.len()).map(|_| Default::default()).collect(),
         };
         let handles: Vec<Handle<'_>> = (0..self.slots.len())
             .map(|i| Handle {
@@ -597,7 +638,7 @@ impl Styler {
     /// name), for Stylo's invalidation; their matching data refreshed.
     fn snapshot(&mut self, dom: &Dom, changes: &[StyleChange], elements: &[NodeId]) {
         use style::attr::AttrValue;
-        use style::selector_parser::ServoElementSnapshot;
+        use style::selector_parser::{ServoElementSnapshot, SnapshotFlags};
         for &id in elements {
             let Some(node) = dom.get(id) else { continue };
             let mut attrs: Vec<(String, Option<String>)> = node
@@ -619,10 +660,17 @@ impl Styler {
                     Some(a) => a.1.clone_from(old),
                     None => attrs.push((name.clone(), old.clone())),
                 }
-                match name.as_str() {
-                    "class" => snap.class_changed = true,
-                    "id" => snap.id_changed = true,
-                    _ => snap.other_attributes_changed = true,
+                snap.flags |= match name.as_str() {
+                    "class" => SnapshotFlags::CLASS_CHANGED,
+                    "id" => SnapshotFlags::ID_CHANGED,
+                    _ => SnapshotFlags::OTHER_ATTRIBUTES_CHANGED,
+                };
+                // `:-moz-table-border-nonzero` before the change.
+                if name == "border" && node.local_name() == Some("table") {
+                    snap.flags |= SnapshotFlags::HAS_OTHER_PSEUDO_CLASS_STATE;
+                    if old.as_deref().is_some_and(node::border_nonzero) {
+                        snap.flags |= SnapshotFlags::IS_TABLE_BORDER_NONZERO;
+                    }
                 }
                 snap.changed_attrs
                     .push(style::LocalName::from(name.as_str()));
@@ -709,7 +757,7 @@ impl Styler {
                     .borrow()
                     .styles
                     .get_primary()
-                    .is_some_and(|p| !p.clone_display().is_none());
+                    .is_some_and(|p| !p.slow_clone_display().is_none());
                 if !shown {
                     return None;
                 }
@@ -842,12 +890,9 @@ impl Styler {
             let mut styles = style::author_styles::AuthorStyles::new();
             {
                 let guard = self.guard.read();
-                let media = style::stylesheets::CustomMediaMap::default();
                 for t in &texts {
                     let sheet = parsed(t, &self.url, Origin::Author);
-                    styles
-                        .stylesheets
-                        .append_stylesheet(None, &media, sheet, &guard);
+                    styles.stylesheets.append_stylesheet(sheet, &guard);
                 }
                 styles.flush(&mut self.stylist, &guard);
             }

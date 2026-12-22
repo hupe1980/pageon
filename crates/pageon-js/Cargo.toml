@@ -13,9 +13,9 @@ categories = ["web-programming"]
 
 [dependencies]
 v8 = "=158.1.0"
-selectors = "0.41"
+selectors = "0.44"
 html5ever = "0.40"
-style = { package = "stylo", version = "0.22" }
+style = { package = "stylo", version = "0.26" }
 url = "2"
 tiny-skia = "0.12"
 pageon-dom.workspace = true

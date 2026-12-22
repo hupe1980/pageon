@@ -347,7 +347,7 @@ impl Layout {
             .filter(|n| {
                 n.is_element()
                     && n.primary_styles().is_some_and(|s| {
-                        s.clone_position() == style::computed_values::position::T::Fixed
+                        s.slow_clone_position() == style::computed_values::position::T::Fixed
                     })
             })
             .map(|n| n.id)

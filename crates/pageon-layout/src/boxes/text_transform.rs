@@ -43,11 +43,11 @@ impl CaseTransform {
     };
 
     pub(crate) fn from_style(style: &ComputedValues) -> Self {
-        let text_transform = style.clone_text_transform();
+        let text_transform = style.slow_clone_text_transform();
         if text_transform.is_empty() {
             return Self::NONE;
         }
-        let white_space_collapse = style.clone_white_space_collapse();
+        let white_space_collapse = style.slow_clone_white_space_collapse();
         let lang = match text_transform.case() {
             TextTransformCase::None | TextTransformCase::MathAuto => LanguageIdentifier::UNKNOWN,
             _ => LanguageIdentifier::try_from_str(&style.get_font()._x_lang.0)
@@ -232,7 +232,9 @@ fn is_collapsible(white_space_collapse: WhiteSpaceCollapse, c: char) -> bool {
     match white_space_collapse {
         WhiteSpaceCollapse::Collapse => c.is_ascii_whitespace(),
         WhiteSpaceCollapse::PreserveBreaks => matches!(c, ' ' | '\t'),
-        WhiteSpaceCollapse::Preserve | WhiteSpaceCollapse::BreakSpaces => false,
+        WhiteSpaceCollapse::Preserve
+        | WhiteSpaceCollapse::PreserveSpaces
+        | WhiteSpaceCollapse::BreakSpaces => false,
     }
 }
 
@@ -364,8 +366,7 @@ impl<'a> OutputSink<'a> {
     /// Pushes `c` after applying the `full-width` and `full-size-kana` mappings.
     ///
     /// Text transforms apply after white space collapsing, so collapsible white space is left
-    /// for Parley to collapse.
-    // TODO: collapsed spaces should become U+3000 for `full-width`, which needs Parley support.
+    /// for Parley to collapse (to U+3000 for `full-width`, see `parley_style::collapsed_space`).
     fn push_char(&mut self, mut c: char) {
         if self.width.contains(TextTransform::FULL_WIDTH)
             && !is_collapsible(self.white_space_collapse, c)

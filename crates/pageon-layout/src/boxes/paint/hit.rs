@@ -45,7 +45,7 @@ pub(crate) fn hit_inner(tree: &Tree, id: BoxId, x: f32, y: f32, scale: f64) -> O
     // Don't hit on visbility:hidden elements
     if let Some(style) = node.primary_styles() {
         if matches!(
-            style.clone_visibility(),
+            style.slow_clone_visibility(),
             Visibility::Hidden | Visibility::Collapse
         ) {
             return None;
@@ -56,7 +56,7 @@ pub(crate) fn hit_inner(tree: &Tree, id: BoxId, x: f32, y: f32, scale: f64) -> O
     // still tested (one may restore pointer-events:auto).
     let pointer_events_none = node
         .primary_styles()
-        .is_some_and(|style| style.clone_pointer_events() == PointerEvents::None);
+        .is_some_and(|style| style.slow_clone_pointer_events() == PointerEvents::None);
 
     let scroll_offset = node.scroll_offset();
     let mut x = x - node.final_layout().location.x + scroll_offset.x as f32;
@@ -74,7 +74,7 @@ pub(crate) fn hit_inner(tree: &Tree, id: BoxId, x: f32, y: f32, scale: f64) -> O
         || y < 0.0
         || y > size.height + scroll_offset.y as f32);
 
-    let overflow_rect = node.final_layout().scrollable_overflow_rect;
+    let overflow_rect = node.final_layout().scrollable_overflow_rect.rect();
     let matches_content = !(x < 0.0
         || x > overflow_rect.right + scroll_offset.x as f32
         || y < 0.0
@@ -184,7 +184,7 @@ pub(crate) fn hit_inner(tree: &Tree, id: BoxId, x: f32, y: f32, scale: f64) -> O
                     .nodes
                     .get(node_id)
                     .and_then(|n| n.primary_styles())
-                    .is_some_and(|style| style.clone_pointer_events() == PointerEvents::None);
+                    .is_some_and(|style| style.slow_clone_pointer_events() == PointerEvents::None);
                 // Parley locates the cluster by line. Exclude space above and
                 // below shorter spans, using the same bounds as client rects.
                 if !text_pointer_events_none

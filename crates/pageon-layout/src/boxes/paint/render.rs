@@ -22,7 +22,7 @@ use crate::boxes::tree::{
     Special, Tree,
 };
 use crate::images::Decoded;
-use anyrender::PaintScene;
+use anyrender::{AntiAliasing, PaintScene};
 use html5ever::local_name;
 
 use style::values::computed::BorderCornerRadius;
@@ -163,7 +163,7 @@ impl<'dom> Painter<'dom> {
         let background_color = {
             let html_color = root_element
                 .primary_styles()
-                .map(|s| s.clone_background_color())
+                .map(|s| s.slow_clone_background_color())
                 .unwrap_or(GenericColor::TRANSPARENT_BLACK);
             if html_color == GenericColor::TRANSPARENT_BLACK {
                 root_element
@@ -177,13 +177,13 @@ impl<'dom> Painter<'dom> {
                     })
                     .and_then(|body| body.primary_styles())
                     .map(|style| {
-                        let current_color = style.clone_color();
+                        let current_color = style.slow_clone_color();
                         style
-                            .clone_background_color()
+                            .slow_clone_background_color()
                             .resolve_to_absolute(&current_color)
                     })
             } else {
-                let current_color = root_element.primary_styles().unwrap().clone_color();
+                let current_color = root_element.primary_styles().unwrap().slow_clone_color();
                 Some(html_color.resolve_to_absolute(&current_color))
             }
         };
@@ -194,7 +194,14 @@ impl<'dom> Painter<'dom> {
                 (self.initial_x, self.initial_y),
                 (bg_width as f64, bg_height as f64),
             );
-            scene.fill(Fill::NonZero, Affine::IDENTITY, bg_color, None, &rect);
+            scene.fill(
+                Fill::NonZero,
+                Affine::IDENTITY,
+                bg_color,
+                None,
+                &rect,
+                AntiAliasing::Enabled,
+            );
         }
 
         // The root clip rectangle is the viewport (in screen coordinates, with the
@@ -265,13 +272,17 @@ impl<'dom> Painter<'dom> {
         // `contain: paint` (and stronger values like `strict`/`content`) clips the element's
         // contents to its padding box. Paint containment does not apply to non-atomic inlines
         // or internal table boxes other than table-cell.
-        let contain_paint = styles.get_box().clone_contain().contains(Contain::PAINT) && {
-            let display = styles.clone_display();
-            let is_internal_table_box_other_than_cell = display.outside()
-                == DisplayOutside::InternalTable
-                && display.inside() != DisplayInside::TableCell;
-            !display.is_inline_flow() && !is_internal_table_box_other_than_cell
-        };
+        let contain_paint = styles
+            .get_box()
+            .slow_clone_contain()
+            .contains(Contain::PAINT)
+            && {
+                let display = styles.slow_clone_display();
+                let is_internal_table_box_other_than_cell = display.outside()
+                    == DisplayOutside::InternalTable
+                    && display.inside() != DisplayInside::TableCell;
+                !display.is_inline_flow() && !is_internal_table_box_other_than_cell
+            };
         let is_image = node.raster_image_data().is_some();
         let is_sub_doc = matches!(node.special, Special::SubDocument(_));
         let is_text_input = matches!(node.special, Special::TextInput(_));
@@ -417,8 +428,10 @@ impl<'dom> Painter<'dom> {
                 // Save it so that the mask can be drawn untransformed by scroll offsets.
                 let unscrolled_transform = cx.transform;
 
-                let filter = convert_filters(&effects.filter.0).map(Arc::new);
-                let backdrop_filter = convert_filters(&effects.backdrop_filter.0).map(Arc::new);
+                let border_box = cx.frame.border_box_path().bounding_box();
+                let filter = convert_filters(&effects.filter.0, border_box).map(Arc::new);
+                let backdrop_filter =
+                    convert_filters(&effects.backdrop_filter.0, border_box).map(Arc::new);
 
                 // Adjust effect layer clip by filter expansion area
                 //
@@ -433,7 +446,7 @@ impl<'dom> Painter<'dom> {
                     .map(|f| f.expansion_rect())
                     .unwrap_or(Rect::ZERO);
 
-                let mut effect_layer_clip = cx.frame.border_box_path().bounding_box();
+                let mut effect_layer_clip = border_box;
                 effect_layer_clip.x0 += filter_expansion_area.x0;
                 effect_layer_clip.y0 += filter_expansion_area.y0;
                 effect_layer_clip.x1 += filter_expansion_area.x1;
@@ -896,9 +909,9 @@ impl ElementCx<'_> {
             let x = self.frame.content_box.origin().x;
             let y = self.frame.content_box.origin().y;
 
-            let object_fit = self.style.clone_object_fit();
-            let object_position = self.style.clone_object_position();
-            let image_rendering = self.style.clone_image_rendering();
+            let object_fit = self.style.slow_clone_object_fit();
+            let object_position = self.style.slow_clone_object_position();
+            let image_rendering = self.style.slow_clone_image_rendering();
             let quality = to_image_quality(image_rendering);
 
             // Apply object-fit algorithm

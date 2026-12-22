@@ -60,13 +60,13 @@ fn tag_intrinsic_sizes(
     (IntrinsicSizes::default(), DEFAULT_OBJECT_SIZE)
 }
 
-/// Resolves a `calc()` length-percentage Taffy holds as a pointer.
-pub(crate) fn resolve_calc_value(calc_ptr: *const (), parent_size: f32) -> f32 {
-    // SAFETY: Taffy only hands back pointers it was given in a calc `CompactLength`, and
-    // every such pointer is to a `CalcLengthPercentage`: Stylo's (inside a computed style
+/// Resolves a `calc()` length-percentage Taffy holds as a handle (a pointer).
+pub(crate) fn resolve_calc_value(calc: taffy::CalcHandle, parent_size: f32) -> f32 {
+    // SAFETY: Taffy only hands back handles it was given in a calc `CompactLength`, and
+    // every such handle points to a `CalcLengthPercentage`: Stylo's (inside a computed style
     // that outlives the layout pass) or one a table context owns for as long as its style.
     #[allow(unsafe_code)]
-    let calc = unsafe { &*(calc_ptr as *const CalcLengthPercentage) };
+    let calc = unsafe { &*(calc.ptr() as *const CalcLengthPercentage) };
     calc.resolve(CSSPixelLength::new(parent_size)).px()
 }
 
@@ -124,8 +124,8 @@ impl Pass<'_> {
 
         let font_styles = node.primary_styles().map(|style| {
             use style::values::computed::font::LineHeight;
-            let font_size = style.clone_font_size().used_size().px();
-            let line_height = match style.clone_line_height() {
+            let font_size = style.slow_clone_font_size().used_size().px();
+            let line_height = match style.slow_clone_line_height() {
                 LineHeight::Normal => font_size * 1.2,
                 LineHeight::Number(num) => font_size * num.0,
                 LineHeight::Length(value) => value.0.px(),
@@ -350,14 +350,16 @@ impl Pass<'_> {
                     }
 
                     // Scrollable overflow is capped at the table's size (tables do not scroll).
-                    output.scrollable_overflow_rect.left = 0.0;
-                    output.scrollable_overflow_rect.top = 0.0;
-                    output.scrollable_overflow_rect.right =
-                        output.scrollable_overflow_rect.right.min(output.size.width);
-                    output.scrollable_overflow_rect.bottom = output
-                        .scrollable_overflow_rect
-                        .bottom
-                        .min(output.size.height);
+                    let overflow = output.scrollable_overflow_rect;
+                    output.scrollable_overflow_rect = taffy::ScrollableOverflow::new(
+                        taffy::Rect {
+                            left: 0.0,
+                            top: 0.0,
+                            right: overflow.right().min(output.size.width),
+                            bottom: overflow.bottom().min(output.size.height),
+                        },
+                        overflow.is_reversed(),
+                    );
                     return output;
                 }
 
@@ -369,7 +371,10 @@ impl Pass<'_> {
                     Display::Block => compute_block_layout(self, node_id, inputs, block_ctx),
                     Display::FlowRoot => compute_block_layout(self, node_id, inputs, None),
                     Display::Flex => compute_flexbox_layout(self, node_id, inputs),
-                    Display::Grid => compute_grid_layout(self, node_id, inputs),
+                    // Grid lanes stay off in Stylo: a grid if it ever arrives.
+                    Display::Grid | Display::GridLanes => {
+                        compute_grid_layout(self, node_id, inputs)
+                    }
                     Display::None => taffy::LayoutOutput::HIDDEN,
                 }
             }
@@ -382,7 +387,7 @@ impl Pass<'_> {
 pub(crate) fn taffy_display(node: &Node) -> Display {
     node.primary_styles()
         .map(|style| {
-            let display = style.clone_display();
+            let display = style.slow_clone_display();
             if node.is_button_input()
                 && !matches!(
                     display.inside(),
@@ -448,8 +453,8 @@ impl LayoutPartialTree for Pass<'_> {
         }
     }
 
-    fn resolve_calc_value(&self, calc_ptr: *const (), parent_size: f32) -> f32 {
-        resolve_calc_value(calc_ptr, parent_size)
+    fn resolve_calc_value(&self, calc: taffy::CalcHandle, parent_size: f32) -> f32 {
+        resolve_calc_value(calc, parent_size)
     }
 
     #[inline(always)]
@@ -509,11 +514,11 @@ impl LayoutContainingBlock for Pass<'_> {
 impl taffy::CacheTree for Pass<'_> {
     #[inline]
     fn cache_get(
-        &mut self,
+        &self,
         node_id: NodeId,
         inputs: &taffy::LayoutInput,
     ) -> Option<taffy::LayoutOutput> {
-        self.node_mut(node_id).layout.cache.get(inputs)
+        self.node(node_id).layout.cache.get(inputs)
     }
 
     #[inline]

@@ -21,6 +21,7 @@ pub(crate) mod stylo {
     pub(crate) use style::values::computed::BaselineShift;
     pub(crate) use style::values::computed::LineBreak;
     pub(crate) use style::values::computed::OverflowWrap;
+    pub(crate) use style::values::computed::TextTransform;
     pub(crate) use style::values::computed::WordBreak;
     pub(crate) use style::values::computed::font::FontFeatureSettings;
     pub(crate) use style::values::computed::font::FontStyle;
@@ -152,6 +153,17 @@ pub(crate) fn font_variant_caps(input: stylo::FontVariantCaps, out: &mut Vec<par
     match input {
         stylo::FontVariantCaps::Normal => {}
         stylo::FontVariantCaps::SmallCaps => out.push(feature(b"smcp", 1)),
+        stylo::FontVariantCaps::AllSmallCaps => {
+            out.push(feature(b"smcp", 1));
+            out.push(feature(b"c2sc", 1));
+        }
+        stylo::FontVariantCaps::PetiteCaps => out.push(feature(b"pcap", 1)),
+        stylo::FontVariantCaps::AllPetiteCaps => {
+            out.push(feature(b"pcap", 1));
+            out.push(feature(b"c2pc", 1));
+        }
+        stylo::FontVariantCaps::Unicase => out.push(feature(b"unic", 1)),
+        stylo::FontVariantCaps::TitlingCaps => out.push(feature(b"titl", 1)),
     }
 }
 
@@ -303,6 +315,15 @@ pub(crate) fn text_align_last(input: stylo::TextAlignLast) -> Option<parley::Ali
     }
 }
 
+/// The character collapsible white space collapses to: U+3000 for `text-transform: full-width`.
+pub(crate) fn collapsed_space(text_transform: stylo::TextTransform) -> parley::CollapsedSpace {
+    if text_transform.contains(stylo::TextTransform::FULL_WIDTH) {
+        parley::CollapsedSpace::IdeographicSpace
+    } else {
+        parley::CollapsedSpace::Space
+    }
+}
+
 pub(crate) fn text_wrap_mode(input: stylo::TextWrapMode) -> parley::TextWrapMode {
     match input {
         stylo::TextWrapMode::Wrap => parley::TextWrapMode::Wrap,
@@ -313,7 +334,9 @@ pub(crate) fn text_wrap_mode(input: stylo::TextWrapMode) -> parley::TextWrapMode
 pub(crate) fn white_space_collapse(input: stylo::WhiteSpaceCollapse) -> parley::WhiteSpaceCollapse {
     match input {
         stylo::WhiteSpaceCollapse::Collapse => parley::WhiteSpaceCollapse::Collapse,
-        stylo::WhiteSpaceCollapse::Preserve => parley::WhiteSpaceCollapse::Preserve,
+        stylo::WhiteSpaceCollapse::Preserve | stylo::WhiteSpaceCollapse::PreserveSpaces => {
+            parley::WhiteSpaceCollapse::Preserve
+        }
 
         stylo::WhiteSpaceCollapse::PreserveBreaks => parley::WhiteSpaceCollapse::PreserveBreaks,
         stylo::WhiteSpaceCollapse::BreakSpaces => parley::WhiteSpaceCollapse::BreakSpaces,
@@ -326,13 +349,21 @@ pub(crate) fn white_space_collapse(input: stylo::WhiteSpaceCollapse) -> parley::
 /// Percentages are resolved against the element's own `line-height`.
 pub(crate) fn vertical_align(style: &stylo::ComputedValues) -> parley::VerticalAlign {
     let box_styles = style.get_box();
-    let alignment = match box_styles.clone_alignment_baseline() {
+    let alignment = match box_styles.slow_clone_alignment_baseline() {
         stylo::AlignmentBaseline::Baseline => parley::AlignmentBaseline::Baseline,
         stylo::AlignmentBaseline::TextTop => parley::AlignmentBaseline::TextTop,
         stylo::AlignmentBaseline::TextBottom => parley::AlignmentBaseline::TextBottom,
         stylo::AlignmentBaseline::Middle => parley::AlignmentBaseline::Middle,
+        // Parley has no modern baseline metrics (Stylo parses these only behind a pref that
+        // stays off): approximate them.
+        stylo::AlignmentBaseline::Alphabetic | stylo::AlignmentBaseline::Mathematical => {
+            parley::AlignmentBaseline::Baseline
+        }
+        stylo::AlignmentBaseline::Ideographic => parley::AlignmentBaseline::TextBottom,
+        stylo::AlignmentBaseline::Central => parley::AlignmentBaseline::Middle,
+        stylo::AlignmentBaseline::Hanging => parley::AlignmentBaseline::TextTop,
     };
-    let shift = match box_styles.clone_baseline_shift() {
+    let shift = match box_styles.slow_clone_baseline_shift() {
         stylo::BaselineShift::Keyword(stylo::BaselineShiftKeyword::Sub) => {
             parley::BaselineShift::Sub
         }
@@ -444,6 +475,7 @@ pub(crate) fn style(
         stylo::WordBreak::Normal => parley::WordBreak::Normal,
         stylo::WordBreak::BreakAll => parley::WordBreak::BreakAll,
         stylo::WordBreak::KeepAll => parley::WordBreak::KeepAll,
+        stylo::WordBreak::BreakWord => parley::WordBreak::Normal,
     };
     let line_break = match itext_styles.line_break {
         stylo::LineBreak::Loose => parley::LineBreak::Loose,
@@ -451,7 +483,11 @@ pub(crate) fn style(
         stylo::LineBreak::Auto | stylo::LineBreak::Strict => parley::LineBreak::Strict,
         stylo::LineBreak::Anywhere => parley::LineBreak::Anywhere,
     };
+    // `word-break: break-word` implies `overflow-wrap: anywhere`.
     let overflow_wrap = match itext_styles.overflow_wrap {
+        _ if itext_styles.word_break == stylo::WordBreak::BreakWord => {
+            parley::OverflowWrap::Anywhere
+        }
         stylo::OverflowWrap::Normal => parley::OverflowWrap::Normal,
         stylo::OverflowWrap::BreakWord => parley::OverflowWrap::BreakWord,
         stylo::OverflowWrap::Anywhere => parley::OverflowWrap::Anywhere,
@@ -474,6 +510,7 @@ pub(crate) fn style(
         letter_spacing,
         text_wrap_mode,
         white_space_collapse: white_space_collapse(itext_styles.white_space_collapse),
+        collapsed_space: collapsed_space(itext_styles.text_transform),
         overflow_wrap,
         word_break,
         line_break,
@@ -518,7 +555,7 @@ mod tests {
                     value: *value,
                 })
                 .collect::<Vec<_>>()
-                .into_boxed_slice(),
+                .into(),
         )
     }
 

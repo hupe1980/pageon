@@ -146,7 +146,7 @@ impl Layout {
         if is_element
             && let Some(st) = node.primary_styles()
             && !matches!(
-                st.clone_visibility(),
+                st.slow_clone_visibility(),
                 style::computed_values::visibility::T::Visible
             )
         {

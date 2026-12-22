@@ -67,7 +67,7 @@ pub fn css_supports(condition: &str) -> bool {
     let url = UrlExtraData(ServoArc::new(
         url::Url::parse("about:blank").unwrap_or_else(|_| unreachable!("a valid URL")),
     ));
-    let context = ParserContext::new(
+    let mut context = ParserContext::new(
         Origin::Author,
         &url,
         Some(CssRuleType::Style),
@@ -82,5 +82,5 @@ pub fn css_supports(condition: &str) -> bool {
     style::stylesheets::supports_rule::parse_condition_or_declaration(&mut parser)
         .ok()
         .filter(|_| parser.is_exhausted())
-        .is_some_and(|c| c.eval(&context))
+        .is_some_and(|c| c.eval(&mut context))
 }
