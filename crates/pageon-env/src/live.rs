@@ -29,6 +29,7 @@ pub struct Live {
     identity: Option<Identity>,
     /// The Chrome platform presented, in the browser-compatible profile.
     chrome: Option<Platform>,
+    crawler: bool,
     /// Realtime connections (WebSocket, event streams), one thread each.
     streams: std::cell::RefCell<crate::realtime::Streams>,
     /// The HTTP cache kept in the state directory, if there is one.
@@ -103,6 +104,7 @@ impl Live {
             limits,
             identity: None,
             chrome: None,
+            crawler: false,
             streams: std::cell::RefCell::default(),
             disk: None,
         }
@@ -161,6 +163,14 @@ impl Live {
                     .into(),
             )
         }
+    }
+
+    /// A live environment that identifies as pageon's crawler ([`Profile::Crawler`]): the
+    /// agent's transport and cache with the crawler's user agent.
+    pub fn crawler(limits: Limits) -> Self {
+        let mut live = Self::new(limits);
+        live.crawler = true;
+        live
     }
 
     /// Trusts only these root certificates (DER) instead of the system's: a local TLS server
@@ -542,8 +552,11 @@ impl Env for Live {
     }
 
     fn profile(&self) -> Profile {
-        self.chrome
-            .map_or(Profile::Agent, Profile::BrowserCompatible)
+        match self.chrome {
+            Some(p) => Profile::BrowserCompatible(p),
+            None if self.crawler => Profile::Crawler,
+            None => Profile::Agent,
+        }
     }
 }
 

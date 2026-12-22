@@ -32,85 +32,21 @@ impl Robots {
     pub fn from_status(status: u16) -> Option<Self> {
         match status {
             200..=299 => None,
-            400..=499 => Some(Self::AllowAll),
+            // 429 asks to slow down: like a server error, not like a missing file.
+            400..=428 | 430..=499 => Some(Self::AllowAll),
             _ => Some(Self::DisallowAll(format!(
                 "robots.txt is unreachable (HTTP {status})"
             ))),
         }
     }
 
-    /// The rules of `body` for `token` (case-insensitive; `pageon`).
-    pub fn parse(body: &[u8], token: &str) -> Self {
-        let body = &body[..body.len().min(MAX_BYTES)];
-        let text = String::from_utf8_lossy(body);
-        // (agents, rules) per group; consecutive user-agent lines share a group.
-        let mut groups: Vec<(Vec<String>, Vec<Rule>)> = Vec::new();
-        let mut in_agents = false;
-        for line in text.lines() {
-            let line = line.split('#').next().unwrap_or_default();
-            let Some((key, value)) = line.split_once(':') else {
-                continue;
-            };
-            let (key, value) = (key.trim().to_ascii_lowercase(), value.trim());
-            match key.as_str() {
-                "user-agent" => {
-                    if !in_agents {
-                        groups.push((Vec::new(), Vec::new()));
-                        in_agents = true;
-                    }
-                    let agent = value
-                        .split(|c: char| c == '/' || c.is_whitespace())
-                        .next()
-                        .unwrap_or_default()
-                        .to_ascii_lowercase();
-                    if let Some(g) = groups.last_mut() {
-                        g.0.push(agent);
-                    }
-                }
-                "allow" | "disallow" => {
-                    in_agents = false;
-                    if value.is_empty() {
-                        continue;
-                    }
-                    if let Some(g) = groups.last_mut() {
-                        g.1.push(Rule {
-                            allow: key == "allow",
-                            pattern: normalize(value),
-                            usage: None,
-                        });
-                    }
-                }
-                // `Content-Usage: [path] prefs` (the aipref attachment draft).
-                "content-usage" => {
-                    in_agents = false;
-                    let (pattern, prefs) = match value.split_once(char::is_whitespace) {
-                        Some((p, rest)) if p.starts_with('/') => (normalize(p), rest.trim()),
-                        _ => ("/".to_string(), value),
-                    };
-                    if let Some(g) = groups.last_mut()
-                        && !prefs.is_empty()
-                    {
-                        g.1.push(Rule {
-                            allow: true,
-                            pattern,
-                            usage: Some(prefs.chars().take(200).collect()),
-                        });
-                    }
-                }
-                _ => in_agents = false,
-            }
-        }
-        let token = token.to_ascii_lowercase();
-        let pick = |name: &str| -> Vec<Rule> {
-            groups
-                .iter()
-                .filter(|(agents, _)| agents.iter().any(|a| a == name))
-                .flat_map(|(_, rules)| rules.iter().cloned())
-                .collect()
-        };
-        let mine = pick(&token);
-        let has_mine = groups.iter().any(|(a, _)| a.contains(&token));
-        let rules = if has_mine { mine } else { pick("*") };
+    /// The rules of `body` for the first of `tokens` (most specific first, case-insensitive)
+    /// that has a group, else for `*`.
+    pub fn parse(body: &[u8], tokens: &[&str]) -> Self {
+        let rules: Vec<Rule> = select(&groups(body), tokens)
+            .into_iter()
+            .flat_map(|g| g.rules.iter().cloned())
+            .collect();
         if rules.is_empty() {
             Self::AllowAll
         } else {
@@ -148,6 +84,146 @@ impl Robots {
             .filter(|r| r.usage.is_some() && matches(r.pattern.as_bytes(), path.as_bytes()))
             .max_by_key(|r| r.pattern.len())
             .and_then(|r| r.usage.as_deref())
+    }
+}
+
+/// The most `Sitemap:` lines read from one robots.txt.
+pub const MAX_SITEMAPS: usize = 50;
+
+/// One `user-agent` group: its product tokens, rules and crawl delay.
+#[derive(Debug, Default)]
+struct Group {
+    agents: Vec<String>,
+    rules: Vec<Rule>,
+    crawl_delay: Option<f64>,
+}
+
+struct Parsed {
+    groups: Vec<Group>,
+    sitemaps: Vec<String>,
+}
+
+fn groups(body: &[u8]) -> Parsed {
+    let body = &body[..body.len().min(MAX_BYTES)];
+    let text = String::from_utf8_lossy(body);
+    // Consecutive user-agent lines share a group.
+    let mut groups: Vec<Group> = Vec::new();
+    let mut sitemaps = Vec::new();
+    let mut in_agents = false;
+    for line in text.lines() {
+        let line = line.split('#').next().unwrap_or_default();
+        let Some((key, value)) = line.split_once(':') else {
+            continue;
+        };
+        let (key, value) = (key.trim().to_ascii_lowercase(), value.trim());
+        match key.as_str() {
+            "user-agent" => {
+                if !in_agents {
+                    groups.push(Group::default());
+                    in_agents = true;
+                }
+                let agent = value
+                    .split(|c: char| c == '/' || c.is_whitespace())
+                    .next()
+                    .unwrap_or_default()
+                    .to_ascii_lowercase();
+                if let Some(g) = groups.last_mut() {
+                    g.agents.push(agent);
+                }
+            }
+            "allow" | "disallow" => {
+                in_agents = false;
+                if value.is_empty() {
+                    continue;
+                }
+                if let Some(g) = groups.last_mut() {
+                    g.rules.push(Rule {
+                        allow: key == "allow",
+                        pattern: normalize(value),
+                        usage: None,
+                    });
+                }
+            }
+            // `Content-Usage: [path] prefs` (the aipref attachment draft).
+            "content-usage" => {
+                in_agents = false;
+                let (pattern, prefs) = match value.split_once(char::is_whitespace) {
+                    Some((p, rest)) if p.starts_with('/') => (normalize(p), rest.trim()),
+                    _ => ("/".to_string(), value),
+                };
+                if let Some(g) = groups.last_mut()
+                    && !prefs.is_empty()
+                {
+                    g.rules.push(Rule {
+                        allow: true,
+                        pattern,
+                        usage: Some(prefs.chars().take(200).collect()),
+                    });
+                }
+            }
+            "crawl-delay" => {
+                in_agents = false;
+                if let Some(g) = groups.last_mut()
+                    && let Ok(secs) = value.parse::<f64>()
+                    && secs.is_finite()
+                    && secs >= 0.0
+                {
+                    // Two lines in one group: the stricter one.
+                    g.crawl_delay = Some(g.crawl_delay.map_or(secs, |d| d.max(secs)));
+                }
+            }
+            // Not part of any group (RFC 9309 2.2.4); kept whatever group precedes it.
+            "sitemap" => {
+                if sitemaps.len() < MAX_SITEMAPS
+                    && (value.starts_with("https://") || value.starts_with("http://"))
+                {
+                    sitemaps.push(value.to_string());
+                }
+            }
+            _ => in_agents = false,
+        }
+    }
+    Parsed { groups, sitemaps }
+}
+
+/// The groups that apply: those of the first of `tokens` that has any (merged), else `*`
+/// (RFC 9309 2.2.1). A crawler passes `["pageon-crawler", "pageon"]`, so a site's rules for
+/// pageon bind its crawls unless the site wrote rules for the crawler itself.
+fn select<'a>(parsed: &'a Parsed, tokens: &[&str]) -> Vec<&'a Group> {
+    let named = |name: &str| -> Vec<&Group> {
+        parsed
+            .groups
+            .iter()
+            .filter(|g| g.agents.iter().any(|a| a == name))
+            .collect()
+    };
+    tokens
+        .iter()
+        .map(|t| named(&t.to_ascii_lowercase()))
+        .find(|g| !g.is_empty())
+        .unwrap_or_else(|| named("*"))
+}
+
+/// What a crawler reads from robots.txt besides the rules.
+#[derive(Debug, Clone, PartialEq)]
+pub struct CrawlHints {
+    /// The `Crawl-delay` of the group that applies, in seconds.
+    pub crawl_delay: Option<f64>,
+    /// `Sitemap:` URLs (absolute, at most [`MAX_SITEMAPS`]).
+    pub sitemaps: Vec<String>,
+}
+
+/// The crawl delay for `tokens` (as [`Robots::parse`] selects groups) and the sitemaps of
+/// `body`.
+pub fn crawl_hints(body: &[u8], tokens: &[&str]) -> CrawlHints {
+    let parsed = groups(body);
+    let crawl_delay = select(&parsed, tokens)
+        .iter()
+        .filter_map(|g| g.crawl_delay)
+        .reduce(f64::max);
+    CrawlHints {
+        crawl_delay,
+        sitemaps: parsed.sitemaps,
     }
 }
 
@@ -220,19 +296,46 @@ mod tests {
     fn content_usage_rules_are_read_by_path() {
         let r = Robots::parse(
             b"User-Agent: *\nContent-Usage: train-ai=n\nContent-Usage: /blog/ train-ai=y, search=y\nDisallow: /admin\n",
-            "pageon",
+            &["pageon"],
         );
         assert_eq!(r.usage("/"), Some("train-ai=n"));
         assert_eq!(r.usage("/blog/post"), Some("train-ai=y, search=y"));
         assert!(r.disallowed("/blog/post").is_none());
         assert!(r.disallowed("/admin/x").is_some());
-        let only = Robots::parse(b"User-Agent: *\nContent-Usage: train-ai=n\n", "pageon");
+        let only = Robots::parse(b"User-Agent: *\nContent-Usage: train-ai=n\n", &["pageon"]);
         assert!(only.disallowed("/x").is_none());
         assert_eq!(only.usage("/x"), Some("train-ai=n"));
     }
 
+    #[test]
+    fn crawl_delay_sitemaps_and_groups_for_crawlers() {
+        let body = b"Sitemap: https://a.test/s1.xml\nUser-agent: *\nCrawl-delay: 1\nDisallow: /x\n\n\
+User-agent: pageon-crawler\nCrawl-delay: 2.5\nCrawl-delay: 0.5\nDisallow: /y\n\nsitemap: /relative.xml\nSITEMAP: http://a.test/s2.xml.gz\n";
+        let h = crawl_hints(body, &["pageon-crawler"]);
+        assert_eq!(h.crawl_delay, Some(2.5), "the largest delay of the group");
+        assert_eq!(
+            h.sitemaps,
+            ["https://a.test/s1.xml", "http://a.test/s2.xml.gz"],
+            "absolute URLs only, from anywhere in the file"
+        );
+        assert_eq!(crawl_hints(body, &["otherbot"]).crawl_delay, Some(1.0));
+        assert_eq!(crawl_hints(b"Crawl-delay: x\n", &["a"]).crawl_delay, None);
+        let crawler = Robots::parse(body, &["pageon-crawler"]);
+        assert!(crawler.disallowed("/y").is_some());
+        assert!(crawler.disallowed("/x").is_none());
+        // The chain: the crawler's own group, else pageon's, else `*`.
+        let chain = ["pageon-crawler", "pageon"];
+        let pageon = b"User-agent: *\nDisallow: /\n\nUser-agent: pageon\nDisallow: /p\n";
+        let r = Robots::parse(pageon, &chain);
+        assert!(r.disallowed("/p").is_some() && r.disallowed("/q").is_none());
+        let own = b"User-agent: pageon\nDisallow: /\n\nUser-agent: pageon-crawler\nAllow: /\n";
+        assert!(Robots::parse(own, &chain).disallowed("/p").is_none());
+        let star = b"User-agent: *\nDisallow: /s\n";
+        assert!(Robots::parse(star, &chain).disallowed("/s").is_some());
+    }
+
     fn r(body: &str) -> Robots {
-        Robots::parse(body.as_bytes(), "pageon")
+        Robots::parse(body.as_bytes(), &["pageon"])
     }
 
     #[test]
@@ -251,18 +354,18 @@ mod tests {
         assert!(robots.disallowed("/").is_none());
         let foobot = Robots::parse(
             b"User-Agent: foobot\nDisallow:/\nAllow:/example/page.html\n",
-            "FooBot",
+            &["FooBot"],
         );
         assert!(foobot.disallowed("/example/page.html").is_none());
         assert!(foobot.disallowed("/other").is_some());
         // Groups sharing user-agent lines; an empty group allows all.
         let baz = Robots::parse(
             b"User-Agent: barbot\nUser-Agent: bazbot\nDisallow: /example/page.html\n",
-            "bazbot",
+            &["bazbot"],
         );
         assert!(baz.disallowed("/example/page.html").is_some());
         assert_eq!(
-            Robots::parse(b"User-Agent: quxbot\n", "quxbot"),
+            Robots::parse(b"User-Agent: quxbot\n", &["quxbot"]),
             Robots::AllowAll
         );
     }
@@ -323,6 +426,7 @@ mod tests {
     fn statuses_and_size() {
         assert_eq!(Robots::from_status(404), Some(Robots::AllowAll));
         assert!(Robots::from_status(503).unwrap().disallowed("/").is_some());
+        assert!(Robots::from_status(429).unwrap().disallowed("/").is_some());
         assert_eq!(Robots::from_status(200), None);
         let mut big = "User-agent: *\n".to_string();
         big.push_str(&"# padding\n".repeat(MAX_BYTES / 10));
@@ -338,7 +442,7 @@ mod tests {
     fn percent_escapes_of_unreserved_characters_are_decoded() {
         let r = Robots::parse(
             b"User-agent: *\nDisallow: /private\nDisallow: /a%2Fb\nDisallow: /%7Euser\n",
-            "pageon",
+            &["pageon"],
         );
         for p in [
             "/private",

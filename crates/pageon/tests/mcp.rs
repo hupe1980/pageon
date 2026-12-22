@@ -142,7 +142,10 @@ fn handshake_and_tools() {
     let tools = s.request("tools/list", json!({}))["result"]["tools"].clone();
     // Bound discovery cost without dropping capabilities. This measures compact JSON.
     let bytes = tools.to_string().len();
-    assert!(bytes <= 15_300, "tools/list grew to {bytes} bytes");
+    assert!(
+        bytes <= 16_000,
+        "tools/list grew to {bytes} bytes (browser_crawl: 093)"
+    );
     let names: Vec<&str> = tools
         .as_array()
         .map(|t| t.iter().filter_map(|x| x["name"].as_str()).collect())
@@ -174,7 +177,8 @@ fn handshake_and_tools() {
             "browser_workflow_run",
             "browser_workflow_save",
             "browser_takeover",
-            "browser_view"
+            "browser_view",
+            "browser_crawl"
         ]
     );
     for t in tools.as_array().into_iter().flatten() {
@@ -2149,4 +2153,90 @@ fn usage_only_returns_broker_counters() {
         assert!(sc.get("tab").is_none() && sc.get("receipt").is_none());
         assert!(!r.to_string().contains("private-marker") && !r.to_string().contains('☕'));
     }
+}
+
+#[test]
+fn crawling_through_mcp() {
+    let words =
+        "Zebra notes on configuring the deployment, with enough words to be a page. ".repeat(6);
+    let rec = file(
+        "mcp-crawl",
+        &site(vec![
+            page(
+                "https://docs.test/robots.txt",
+                404,
+                &[("content-type", "text/plain")],
+                "",
+            ),
+            html(
+                "https://docs.test/guide/",
+                &format!(
+                    "<title>Guide</title><p>{words}</p><a href=/guide/a>A</a><a href=/guide/b>B</a><a href=https://other.test/x>x</a>"
+                ),
+            ),
+            html(
+                "https://docs.test/guide/a",
+                &format!("<title>A</title><p>A. {words}</p>"),
+            ),
+            html(
+                "https://docs.test/guide/b",
+                &format!("<title>B</title><p>B. {words}</p>"),
+            ),
+        ]),
+    );
+    let dir = std::env::temp_dir().join(format!("pageon-mcp-crawl-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    let d = dir.to_string_lossy().into_owned();
+    let mut s = Server::start(
+        &rec,
+        &["--crawl-dir", &d, "--read-origin", "https://docs.test"],
+        &[],
+    );
+    s.init("2025-06-18");
+    s.send(
+        &json!({"jsonrpc": "2.0", "id": 900, "method": "tools/call", "params": {
+            "name": "browser_crawl",
+            "arguments": {"url": "https://docs.test/guide/"},
+            "_meta": {"progressToken": "crawl-1"}
+        }}),
+    );
+    let mut notes = Vec::new();
+    let r = loop {
+        let m = s.recv();
+        if m["id"] == 900 {
+            break m["result"].clone();
+        }
+        notes.push(m);
+    };
+    assert!(r.get("isError").is_none(), "{r}");
+    let crawl = &r["structuredContent"]["crawl"];
+    assert_eq!(crawl["saved"], 3, "{r}");
+    assert_eq!(crawl["skipped"]["outside"], 1, "{r}");
+    let t = text(&r);
+    assert!(!t.contains("Zebra"), "no page text in the reply: {t}");
+    assert!(t.contains("untrusted"), "{t}");
+    let reply = r.to_string();
+    assert!(pageon_agent::count_tokens(&reply) < 2_000, "{reply}");
+    assert!(dir.join("docs.test/pages/guide/a.md").exists());
+    assert!(
+        notes.iter().any(|n| n["method"] == "notifications/progress"
+            && n["params"]["progressToken"] == "crawl-1"),
+        "{notes:?}"
+    );
+    // The model never chooses a path, and the server's origins bind crawls.
+    let r = s.call(
+        "browser_crawl",
+        json!({"url": "https://docs.test/guide/", "out": "/tmp/x"}),
+    );
+    assert_eq!(r["isError"], true, "{r}");
+    let r = s.call("browser_crawl", json!({"url": "https://other.test/"}));
+    assert_eq!(r["isError"], true, "{r}");
+    assert!(text(&r).contains("--read-origin"), "{}", text(&r));
+    // Map lists without loading.
+    let r = s.call(
+        "browser_crawl",
+        json!({"url": "https://docs.test/guide/", "map": true}),
+    );
+    assert_eq!(r["structuredContent"]["urls"][0]["found"], "start", "{r}");
+    let _ = std::fs::remove_dir_all(&dir);
 }

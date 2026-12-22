@@ -26,7 +26,7 @@ and what a page can do, and reuses proven components for the rest.
 
 | Crate | Role |
 | --- | --- |
-| `pageon` | Sessions and tabs, actions, the sandbox broker, policy and vault, the MCP, CDP and BiDi servers, the CLI |
+| `pageon` | Sessions and tabs, actions, the sandbox broker, policy and vault, the site crawler, the MCP, CDP and BiDi servers, the CLI |
 | `pageon-js` | V8, bindings generated from pinned WebIDL, the HTML event loop and script model |
 | `pageon-style` | Stylo on pageon's own document: computed styles kept beside the nodes, updated from the document's change log |
 | `pageon-layout` | pageon's box tree laid out with Taffy and Parley on bundled fonts, visibility, cover, hit-testing, paint |

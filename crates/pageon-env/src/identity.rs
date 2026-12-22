@@ -22,6 +22,19 @@ pub struct Identity {
     keyid: String,
     agent: String,
     tag: String,
+    purpose: Purpose,
+}
+
+/// What an identity signs for. A site that verifies signatures can then tell a crawl from a
+/// user-directed session (Web Bot Auth: crawlers and agents SHOULD use distinct keys).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Purpose {
+    /// User-directed sessions (`pageon fetch`, `pageon mcp`, …).
+    #[default]
+    Agent,
+    /// Site crawls (`pageon crawl`).
+    Crawler,
 }
 
 /// The tag request signatures carry unless told otherwise.
@@ -64,6 +77,13 @@ struct KeyFile {
     agent: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     tag: Option<String>,
+    #[serde(default, skip_serializing_if = "is_agent")]
+    purpose: Purpose,
+}
+
+#[allow(clippy::trivially_copy_pass_by_ref)] // serde's signature
+fn is_agent(p: &Purpose) -> bool {
+    *p == Purpose::Agent
 }
 
 /// The RFC 7638 JWK thumbprint of an Ed25519 public key (RFC 8037 A.3), base64url.
@@ -124,7 +144,20 @@ impl Identity {
             keyid,
             agent,
             tag: DEFAULT_TAG.into(),
+            purpose: Purpose::Agent,
         })
+    }
+
+    /// This identity for `purpose` instead of user-directed sessions.
+    #[must_use]
+    pub fn with_purpose(mut self, purpose: Purpose) -> Self {
+        self.purpose = purpose;
+        self
+    }
+
+    /// What this identity signs for.
+    pub fn purpose(&self) -> Purpose {
+        self.purpose
     }
 
     /// Signs with `tag` instead of `web-bot-auth` (a payment network's agent program may name
@@ -166,6 +199,7 @@ impl Identity {
                 .with_tag(t)
                 .map_err(|e| format!("{}: {e}", path.display()))?;
         }
+        id.purpose = f.purpose;
         if URL_SAFE_NO_PAD.encode(id.public_key()) != f.x.trim_end_matches('=') {
             return Err(format!(
                 "{}: \"x\" does not match the private key",
@@ -193,6 +227,7 @@ impl Identity {
             kid: Some(self.keyid.clone()),
             agent: self.agent.clone(),
             tag: (self.tag != DEFAULT_TAG).then(|| self.tag.clone()),
+            purpose: self.purpose,
         };
         let json = serde_json::to_string_pretty(&f).map_err(|e| e.to_string())?;
         let mut o = std::fs::OpenOptions::new();

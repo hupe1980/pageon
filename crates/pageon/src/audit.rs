@@ -309,8 +309,9 @@ impl SiteFacts {
         Self {
             checked: true,
             robots: robots_text.is_some(),
-            robots_disallows: robots_text
-                .and_then(|t| pageon_net::Robots::parse(t.as_bytes(), "pageon").disallowed(path)),
+            robots_disallows: robots_text.and_then(|t| {
+                pageon_net::Robots::parse(t.as_bytes(), &["pageon"]).disallowed(path)
+            }),
             llms_txt: text(llms).is_some(),
             markdown: markdown.is_some_and(|f| f.source.as_deref() == Some("server-markdown")),
             without_scripts: markdown.map(|f| f.view_tokens),
@@ -1287,6 +1288,7 @@ mod tests {
                 retry_capped: false,
                 detail: String::new(),
                 tag: None,
+                price: None,
             }),
             tools: vec![
                 ToolFact {

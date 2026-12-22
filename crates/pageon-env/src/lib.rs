@@ -35,7 +35,7 @@ use std::fmt;
 use std::time::Duration;
 
 pub use addr::{Loopback, is_private_host, is_public, private_host_of};
-pub use identity::{DEFAULT_TAG, Identity, check_tag};
+pub use identity::{DEFAULT_TAG, Identity, Purpose, check_tag};
 pub use realtime::{
     EVENTSOURCE, HANDSHAKE, MAX_MESSAGE, MAX_STREAMS, Rt, StreamCall, StreamEvent, StreamKind,
     StreamReply, WEBSOCKET,
@@ -70,6 +70,15 @@ pub use steps::{Cost, Cursor, Divergence, Kind, Recorder, Step, Target, diff_lin
 pub fn user_agent() -> String {
     format!(
         "pageon/{} (automated agent; +https://github.com/hupe1980/pageon)",
+        env!("CARGO_PKG_VERSION")
+    )
+}
+
+/// The user agent of pageon's crawls (`pageon crawl`): a distinct product token, so a
+/// site's robots.txt can address crawls apart from user-directed sessions.
+pub fn crawler_user_agent() -> String {
+    format!(
+        "pageon-crawler/{} (crawler; +https://github.com/hupe1980/pageon/blob/main/site/content/docs/crawl.md)",
         env!("CARGO_PKG_VERSION")
     )
 }

@@ -86,6 +86,26 @@ runner for local models, embeds pageon this way and serves it as `mrun mcp serve
 What pageon defends against, and every known gap, is in
 [`pageon::threat_model`](https://docs.rs/pageon/latest/pageon/threat_model/).
 
+## Crawl a site
+
+`pageon::crawl::crawl` runs a [crawl](@/docs/crawl.md) over a configured stack. It always identifies as
+`pageon-crawler`, respects robots.txt and holds writes:
+
+```rust
+use std::sync::atomic::AtomicBool;
+use pageon::crawl::{crawl, CrawlOptions};
+
+let options = CrawlOptions {
+    start: "https://docs.example/guide/".into(),
+    out: "docs.example".into(),
+    limit: 50,
+    ..CrawlOptions::default()
+};
+let stop = AtomicBool::new(false); // set it to end the crawl cleanly
+let summary = crawl(&pageon::Config::new(), &options, None, &mut |p| eprintln!("{} saved", p.saved), &stop)?;
+println!("{} saved, {} changed", summary.saved, summary.changed);
+```
+
 ## Check a URL against local rules
 
 Use `pageon::RequestRules` for offline analysis. It classifies a parsed URL without

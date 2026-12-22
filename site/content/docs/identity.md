@@ -43,6 +43,8 @@ pageon mcp --identity pageon-identity.json                # or PAGEON_IDENTITY=â
 Documents, scripts, styles, frames, `fetch` and redirects are all signed, in the sandbox too.
 Signatures never end up in recordings.
 
+A [crawl](@/docs/crawl.md) signs with a separate key: `pageon identity new --crawler --agent https://crawler.example`. Each identity is made for one purpose. Crawls refuse a session key, and sessions refuse a crawler key. A site that verifies both can therefore treat a crawl differently from a person's agent. Crawls also use their own user agent, `pageon-crawler/<version>`, and the robots.txt token `pageon-crawler` (falling back to `pageon`, then `*`).
+
 Signatures carry the tag `web-bot-auth`. An agent program that verifies another tag (Visa's
 Trusted Agent Protocol uses `agent-browser-auth` and `agent-payer-auth`) gets it with
 `--signature-tag TAG`, or a `"tag"` in the identity file.

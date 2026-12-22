@@ -368,8 +368,9 @@ fn fetch_robots(
             url = next;
             continue;
         }
-        return Ok(crate::Robots::from_status(res.status)
-            .unwrap_or_else(|| crate::Robots::parse(&res.body, "pageon")));
+        return Ok(crate::Robots::from_status(res.status).unwrap_or_else(|| {
+            crate::Robots::parse(&res.body, run.env.profile().robots_tokens())
+        }));
     }
     // A redirect chain longer than RFC 9309's five: the rules cannot be read; fail closed.
     Ok(crate::Robots::DisallowAll(

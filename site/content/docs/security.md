@@ -352,6 +352,16 @@ Puppeteer's and Playwright's helpers (utility worlds) and WebDriver BiDi sandbox
 isolated worlds: their own JavaScript over the page's document, so a page that redefines
 built-ins cannot change what a client computes.
 
+## Crawls
+
+A [crawl](@/docs/crawl.md) runs with the session's origin sets, guard, request rules and sandbox, and adds limits of its own:
+
+- **Reads only.** Every write is held, and crawls take no secrets, files, passkeys or saved state.
+- **Polite by construction.** robots.txt always applies, with one request at a time and back-off. No option turns these off.
+- **Its own identity.** It uses the `pageon-crawler` user agent and a crawler-purpose signing key, so a site can tell crawls apart from sessions.
+- **Bounded input.** Sitemaps are capped at 50 MB decoded, 50,000 URLs and 10 files. The frontier holds 50,000 URLs and a page yields 2,000 links.
+- **Contained output.** The directory is created 0700 and files 0600. Symlinked or foreign directories are refused, and file names are sanitized under `pages/`. Each page is marked `content: untrusted web page`. MCP clients choose no paths.
+
 ## What the model sees
 
 - **Quoted text.** All page text in a view is quoted, and so are the URLs, file names, page

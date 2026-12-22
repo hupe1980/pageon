@@ -16,6 +16,10 @@ All notable changes to this project are documented here. The format follows
 
 ### Added
 
+- `pageon crawl URL` saves one site (its origin, under the start URL's directory) as Markdown files with `manifest.jsonl` and `index.md`. It is bounded by `--limit`, `--depth` and `--time`, finds pages through `llms.txt`, sitemaps and links, and dedupes by URL, redirect, canonical and content. A recrawl revalidates through the HTTP cache and reports `new`, `same`, `changed` and `gone`. Politeness is built in: robots.txt always applies (token `pageon-crawler`, then `pageon`, then `*`, including `Crawl-delay`), one request at a time at least 0.5 s apart, `Retry-After` and back-off, `Content-Usage: ai-use=n` honoured, and refusals are reported with the ways forward. `--map` lists URLs without loading pages. MCP: `browser_crawl` with progress notifications and `--crawl-dir` / `--crawl-identity`. Python: `Browser.crawl() -> CrawlResult` and `Browser.map()`. Rust: `pageon::crawl::crawl`.
+- A crawler profile (`Profile::Crawler`, user agent `pageon-crawler/<version>`), and crawler identities: `pageon identity new --crawler` writes a key whose purpose is crawling. Crawls refuse session keys and sessions refuse crawler keys (`Identity::purpose`).
+- A 402 refusal carries the site's `crawler-price` (`Refusal::price`).
+
 - An HTTP cache after RFC 9111 for every session: fresh responses are reused, stale ones validated with `If-None-Match` / `If-Modified-Since` (a `304` refreshes them), `stale-while-revalidate`, `Vary`, and invalidation by unsafe methods, partitioned by top-level site. The request list marks `(cache)` and `(revalidated)`; `RequestEntry::revalidated` and `pageon_env::Response::cache` say which.
 - `--state-dir DIR` (CLI, MCP; `state_dir=` in Python; `Config::state_dir`, `Live::with_state_dir`) keeps that cache across runs, one file per profile. Only the broker reads and writes it, never the sandboxed renderer; a damaged or foreign file is ignored, the file is the owner's only and a directory others can write to is refused. Replays ignore it.
 - Preconnect: while a document is parsed, connections open to up to 6 other origins it names (`<link rel=stylesheet|preload|modulepreload|preconnect|dns-prefetch>`, `<script src>`, the `Link` header), only where the policy would allow the read without asking anyone, in the page's connection partition. A request started meanwhile waits for that connection instead of opening another. `Env::preconnect` carries the hint; the sandbox broker caps it at 16 per command.
@@ -27,6 +31,8 @@ All notable changes to this project are documented here. The format follows
 
 ### Security
 
+- A robots.txt answered with 429 now disallows the site, like an unreachable one (RFC 9309 §2.3.1.4).
+- CDP: secret redaction no longer rewrites base64 image data (a short prefix of a typed secret could match inside a screenshot and corrupt it).
 - Omit message excerpts and input values from broker JSON errors. Diagnostics retain the error category and available location.
 
 ### Performance

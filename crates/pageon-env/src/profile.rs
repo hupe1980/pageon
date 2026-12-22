@@ -11,6 +11,10 @@ pub enum Profile {
     /// true.
     #[default]
     Agent,
+    /// pageon crawling a site: the agent's transport and script values, a crawler user agent
+    /// (`pageon-crawler/<version>`) and its own robots.txt token, so sites can tell crawls from
+    /// user-directed sessions.
+    Crawler,
     /// Chrome 149 on a desktop platform, coherent across TLS, HTTP/2, headers, client hints
     /// and the values scripts read (the network layer needs the `chrome` feature).
     BrowserCompatible(Platform),
@@ -377,7 +381,17 @@ impl Profile {
     pub fn name(self) -> String {
         match self {
             Self::Agent => "agent".into(),
+            Self::Crawler => "crawler".into(),
             Self::BrowserCompatible(p) => format!("chrome:{}", p.as_str()),
+        }
+    }
+
+    /// The robots.txt product tokens that address this profile, most specific first
+    /// ([`Profile::Crawler`]: `pageon-crawler`, then `pageon`).
+    pub fn robots_tokens(self) -> &'static [&'static str] {
+        match self {
+            Self::Crawler => &["pageon-crawler", "pageon"],
+            Self::Agent | Self::BrowserCompatible(_) => &["pageon"],
         }
     }
 
@@ -390,6 +404,7 @@ impl Profile {
     pub fn user_agent(self) -> String {
         match self {
             Self::Agent => crate::user_agent(),
+            Self::Crawler => crate::crawler_user_agent(),
             Self::BrowserCompatible(p) => format!(
                 "Mozilla/5.0 ({}) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/{}.0.0.0 Safari/537.36",
                 p.ua_os(),
@@ -401,7 +416,7 @@ impl Profile {
     /// The low-entropy client hints sent on requests to potentially trustworthy URLs.
     pub fn client_hints(self) -> Vec<(&'static str, String)> {
         match self {
-            Self::Agent => Vec::new(),
+            Self::Agent | Self::Crawler => Vec::new(),
             Self::BrowserCompatible(p) => vec![
                 (
                     "sec-ch-ua",
@@ -416,7 +431,7 @@ impl Profile {
     /// What scripts read from `navigator`.
     pub fn navigator(self) -> Navigator {
         match self {
-            Self::Agent => Navigator {
+            Self::Agent | Self::Crawler => Navigator {
                 user_agent: self.user_agent(),
                 platform: "",
                 vendor: "",
@@ -464,6 +479,7 @@ impl std::str::FromStr for Profile {
     fn from_str(s: &str) -> Result<Self, String> {
         match s.split_once(':') {
             None if s == "agent" => Ok(Self::Agent),
+            None if s == "crawler" => Ok(Self::Crawler),
             None if s == "chrome" || s == "browser-compatible" => Ok(Self::chrome()),
             Some(("chrome" | "browser-compatible", p)) => Ok(Self::BrowserCompatible(p.parse()?)),
             _ => Err(format!("unknown profile {s:?}: use agent or chrome")),
@@ -606,5 +622,9 @@ mod tests {
         );
         assert_eq!("chrome".parse::<Profile>(), Ok(Profile::chrome()));
         assert!("chrome:beos".parse::<Profile>().is_err());
+        let c = Profile::Crawler;
+        assert_eq!(c.name().parse::<Profile>(), Ok(c));
+        assert!(c.user_agent().starts_with("pageon-crawler/"));
+        assert!(c.client_hints().is_empty() && c.navigator().webdriver);
     }
 }

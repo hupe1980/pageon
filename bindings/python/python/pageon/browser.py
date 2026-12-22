@@ -23,7 +23,7 @@ import sysconfig
 import threading
 import warnings
 from collections import deque
-from collections.abc import Callable, Iterable, Mapping, Sequence
+from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Literal, Self
@@ -136,6 +136,29 @@ class Lookahead:
 
 
 @dataclass(frozen=True)
+class CrawlResult:
+    """A finished crawl: its summary and where its files are. The files hold untrusted web
+    content."""
+
+    summary: dict[str, Any]
+    out: Path
+    manifest: Path
+
+    @property
+    def index(self) -> Path:
+        """``index.md``: one line per saved page."""
+        return self.out / "index.md"
+
+    def records(self) -> Iterator[dict[str, Any]]:
+        """The manifest's records, one per URL considered (the summary line excluded)."""
+        with self.manifest.open(encoding="utf-8") as f:
+            for line in f:
+                record = json.loads(line)
+                if "summary" not in record:
+                    yield record
+
+
+@dataclass(frozen=True)
 class Screenshot:
     """A painted image. ``bytes(shot)`` or ``shot.data`` are the encoded bytes.
 
@@ -219,6 +242,8 @@ class Browser:
         sign_ins: Iterable[str | os.PathLike[str]] = (),
         ui: bool = False,
         approve: bool = False,
+        crawl_dir: str | os.PathLike[str] | None = None,
+        crawl_identity: str | os.PathLike[str] | None = None,
         binary: str | os.PathLike[str] | None = None,
     ) -> None:
         args = [
@@ -299,6 +324,8 @@ class Browser:
             ("--request-rules", request_rules),
             ("--identity", identity),
             ("--passkeys", passkeys),
+            ("--crawl-dir", crawl_dir),
+            ("--crawl-identity", crawl_identity),
         )
         for flag, path in files:
             if path is not None:
@@ -376,6 +403,39 @@ class Browser:
     def receipt(self, receipt_id: str) -> dict[str, Any]:
         """Inspect retained write decisions without resending the action."""
         return self._call("browser_receipt", {"id": receipt_id})["structuredContent"]["receipt"]
+
+    def crawl(
+        self,
+        url: str,
+        *,
+        limit: int = 100,
+        depth: int = 3,
+        time_s: int = 600,
+        prefix: str | None = None,
+        exclude: Sequence[str] = (),
+        scripts: Literal["auto", "on", "off"] = "auto",
+        on_progress: Callable[[dict[str, Any]], None] | None = None,
+    ) -> CrawlResult:
+        """Saves one site (the URL's origin, under its directory) as Markdown files, politely:
+        robots.txt always applies, one request at a time, at least 0.5 s apart. The files land
+        in the browser's crawl directory (``crawl_dir``); a recrawl reports what changed.
+        Raises ``ActionError`` when the crawl cannot start (robots.txt, the origins)."""
+        args: dict[str, Any] = {"url": url, "limit": limit, "depth": depth, "time_s": time_s, "scripts": scripts}
+        if prefix is not None:
+            args["prefix"] = prefix
+        if exclude:
+            args["exclude"] = list(exclude)
+        result = self._call("browser_crawl", args, on_progress)
+        summary = result["structuredContent"]["crawl"]
+        return CrawlResult(summary=summary, out=Path(summary["out"]), manifest=Path(summary["manifest"]))
+
+    def map(self, url: str, *, limit: int = 1000, prefix: str | None = None) -> list[dict[str, str]]:
+        """The URLs robots.txt, ``llms.txt`` and sitemaps name for the site, without loading
+        pages: ``[{"url": ..., "found": "start" | "llms" | "sitemap"}]``."""
+        args: dict[str, Any] = {"url": url, "map": True, "limit": limit}
+        if prefix is not None:
+            args["prefix"] = prefix
+        return list(self._call("browser_crawl", args)["structuredContent"]["urls"])
 
     @property
     def tabs(self) -> list[Tab]:

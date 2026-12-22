@@ -267,6 +267,41 @@ fn the_identity_commands() {
         .output()
         .unwrap_or_else(|e| panic!("{e}"));
     assert!(!again.status.success());
+    // A crawler identity signs crawls only, and a session identity never signs a crawl.
+    let crawler = dir.join("crawler.json");
+    let out = assert_cmd::Command::cargo_bin("pageon")
+        .unwrap_or_else(|e| panic!("{e}"))
+        .args([
+            "identity",
+            "new",
+            "--crawler",
+            "--agent",
+            "https://bot.example",
+            "--out",
+        ])
+        .arg(&crawler)
+        .output()
+        .unwrap_or_else(|e| panic!("{e}"));
+    assert!(out.status.success());
+    assert!(String::from_utf8_lossy(&out.stdout).contains("pageon crawl"));
+    let c = Identity::load(&crawler).unwrap_or_else(|e| panic!("{e}"));
+    assert_eq!(c.purpose(), pageon::Purpose::Crawler);
+    assert_eq!(id.purpose(), pageon::Purpose::Agent);
+    assert_ne!(c.keyid(), id.keyid());
+    let net = |key: &std::path::Path, profile| {
+        pageon::Config::new()
+            .identity(key)
+            .profile(profile)
+            .network()
+            .map(|_| ())
+            .map_err(|e| e.to_string())
+    };
+    assert!(net(&crawler, Profile::Crawler).is_ok());
+    assert!(net(&key, Profile::Agent).is_ok());
+    let e = net(&crawler, Profile::Agent).err().unwrap_or_default();
+    assert!(e.contains("for crawls"), "{e}");
+    let e = net(&key, Profile::Crawler).err().unwrap_or_default();
+    assert!(e.contains("--crawler"), "{e}");
     let _ = std::fs::remove_dir_all(&dir);
 }
 

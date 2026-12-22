@@ -33,6 +33,7 @@ step 1
 - **Bound browser work.** Set [session limits on requests and data](https://hupe1980.github.io/pageon/docs/security/#sandbox-limits). On Linux, Rust hosts can [set one budget for the renderer and its forks](https://hupe1980.github.io/pageon/docs/rust/#renderer-memory-on-linux) with a delegated cgroup v2 directory.
 - **Reproduce failures.** Inspect script locations with `pageon view errors`, then [replay a recording offline](https://hupe1980.github.io/pageon/docs/replay/). Replay checks request order, body bytes, selected headers and the originating frame.
 - **Audit a site.** Find unnamed controls and covered targets with `pageon audit URL`.
+- **Crawl a site politely.** `pageon crawl URL` saves a site's docs as Markdown files with a manifest. It respects robots.txt and stays within its limits. A recrawl reports what changed ([crawl](https://hupe1980.github.io/pageon/docs/crawl/)).
 
 ## 🚀 Quick start
 

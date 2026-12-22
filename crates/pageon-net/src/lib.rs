@@ -31,6 +31,7 @@
 //! assert_eq!(net.cookies(0)[0].name, "sid");
 //! ```
 
+pub mod aipref;
 pub mod cookie;
 mod fetch;
 pub mod hints;

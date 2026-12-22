@@ -477,6 +477,32 @@ impl Config {
         self.run_with(true, job)
     }
 
+    /// [`run`](Self::run) for a crawl: request rules apply (they hold for sandboxed pages), and
+    /// steps are not kept in memory.
+    pub(crate) fn run_crawl<T>(
+        &self,
+        sandbox: bool,
+        job: impl FnOnce(&dyn Env) -> T,
+    ) -> Result<T, ConfigError> {
+        self.validate_rules(sandbox)?;
+        self.run_with(false, |env, _| job(env))
+    }
+
+    /// The selected profile.
+    pub(crate) fn selected_profile(&self) -> Profile {
+        self.profile
+    }
+
+    /// This configuration for crawls a server runs beside its session: no recording (the
+    /// session's file is the session's) and the crawler identity, if any.
+    pub(crate) fn for_crawls(&self, identity: Option<PathBuf>) -> Self {
+        let mut c = self.clone();
+        c.record = None;
+        c.identity = identity;
+        c.signature_tag = None;
+        c
+    }
+
     /// Runs `job` with the vault, staged files and origin policy around an environment of the
     /// caller's (a resumed recording, an embedder's own network); nothing is saved.
     pub fn run_on<T>(
@@ -614,6 +640,7 @@ impl Config {
         };
         let mut live = match self.profile {
             Profile::Agent => Live::new(limits),
+            Profile::Crawler => Live::crawler(limits),
             Profile::BrowserCompatible(platform) => Live::browser_compatible(limits, platform)
                 .map_err(|e| ConfigError::Profile(e.to_string()))?,
         };
@@ -624,6 +651,21 @@ impl Config {
         }
         if let Some(path) = &self.identity {
             let mut id = Identity::load(path).map_err(|e| ConfigError::Identity(e.to_string()))?;
+            match (self.profile, id.purpose()) {
+                (Profile::Crawler, crate::Purpose::Agent) => {
+                    return Err(ConfigError::Identity(format!(
+                        "{}: sign crawls with a crawler identity: `pageon identity new --crawler --agent https://…`",
+                        path.display()
+                    )));
+                }
+                (Profile::Agent | Profile::BrowserCompatible(_), crate::Purpose::Crawler) => {
+                    return Err(ConfigError::Identity(format!(
+                        "{}: this identity is for crawls; make a session identity with `pageon identity new --agent https://…`",
+                        path.display()
+                    )));
+                }
+                _ => {}
+            }
             if let Some(t) = &self.signature_tag {
                 id = id
                     .with_tag(t)
@@ -744,5 +786,54 @@ mod tests {
         );
         let d = format!("{c:?}");
         assert!(d.contains("shop") && !d.contains("hunter2"), "{d}");
+    }
+
+    #[test]
+    fn crawls_sign_with_the_crawler_key_and_sessions_refuse_it() {
+        let dir = std::env::temp_dir().join(format!("pageon-config-crawl-{}", std::process::id()));
+        let _ = std::fs::create_dir_all(&dir);
+        let crawler = dir.join("crawler.json");
+        let session = dir.join("session.json");
+        let key =
+            |agent: &str| Identity::from_seed([7; 32], agent).unwrap_or_else(|e| panic!("{e}"));
+        key("https://crawler.example")
+            .with_purpose(crate::Purpose::Crawler)
+            .save(&crawler)
+            .unwrap_or_else(|e| panic!("{e}"));
+        key("https://bot.example")
+            .save(&session)
+            .unwrap_or_else(|e| panic!("{e}"));
+        // The server's session key is dropped for crawls; the crawler key signs them.
+        let base = Config::new()
+            .identity(&session)
+            .signature_tag("agent-browser-auth");
+        let crawls = base
+            .for_crawls(Some(crawler.clone()))
+            .profile(Profile::Crawler);
+        let live = crawls.live().unwrap_or_else(|e| panic!("{e:?}"));
+        assert_eq!(live.profile(), Profile::Crawler);
+        assert!(live.profile().user_agent().starts_with("pageon-crawler/"));
+        let id = live.identity().unwrap_or_else(|| panic!("signed"));
+        let [(_, agent), (_, input), _] = id.sign("docs.example", 1_800_000_000, &[1; 32]);
+        assert_eq!(
+            agent, "\"https://crawler.example\"",
+            "Signature-Agent is the crawler's"
+        );
+        assert!(
+            input.contains("tag=\"web-bot-auth\""),
+            "the session's tag is not carried: {input}"
+        );
+        assert!(
+            base.for_crawls(Some(session.clone()))
+                .profile(Profile::Crawler)
+                .live()
+                .is_err(),
+            "a session key cannot sign crawls"
+        );
+        assert!(
+            Config::new().identity(&crawler).live().is_err(),
+            "a session refuses a crawler key"
+        );
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

@@ -148,6 +148,19 @@ item.close()
 `reset` and `workflow_save` rebuild one tab, so they refuse once a session has had several tabs
 open.
 
+## Crawl a site
+
+```python
+result = browser.crawl("https://docs.example/guide/", limit=50, on_progress=print)
+result.summary["saved"], result.out, result.index     # summary dict, directory, index.md
+for record in result.records():                       # manifest lines
+    if record.get("outcome") == "saved":
+        text = (result.out / record["file"]).read_text()
+urls = browser.map("https://docs.example/")           # [{"url": …, "found": "sitemap"}]
+```
+
+Files land under `Browser(crawl_dir=…)` (default `~/.cache/pageon/crawls/<host>`); `crawl_identity=` signs crawls with a [crawler identity](@/docs/crawl.md#identity). robots.txt always applies. See [Crawl a site](@/docs/crawl.md).
+
 ## Without a browser
 
 The package also serializes pages captured over CDP, for research on observation formats:

@@ -79,6 +79,10 @@ that changes data. Also: `url /done`, `see button "Pay"`, `no "Error"`, `downloa
 
 For live sandboxed actions, inspect `receipt` in the JSON reply. If dispatch is unknown, check the destination before repeating a write. `pageon receipt ID --json` shows retained decisions without acting again.
 
+## Reading a whole site?
+
+`pageon crawl URL` saves the site under the URL's directory as Markdown files (`./host/pages/…`, `index.md`, `manifest.jsonl`). Use it instead of opening page after page, then read the files you need. robots.txt always applies. `--map` lists the URLs only.
+
 ## Building a site?
 
 `pageon audit localhost:3000 --local` scores how agents meet the page and

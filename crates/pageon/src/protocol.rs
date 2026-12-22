@@ -60,6 +60,10 @@ pub(crate) enum Op {
     Audit {
         tab: u32,
     },
+    /// What a crawl reads from the page.
+    CrawlFacts {
+        tab: u32,
+    },
     /// Paint the tab.
     Screenshot {
         tab: u32,

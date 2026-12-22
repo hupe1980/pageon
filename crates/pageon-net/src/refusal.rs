@@ -56,6 +56,10 @@ pub struct Refusal {
     /// The signature tag the site asked for (`Accept-Signature`), at most 80 characters.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tag: Option<String>,
+    /// The price a pay-per-crawl site asked (`crawler-price` of a 402), at most 100
+    /// characters. pageon never pays.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub price: Option<String>,
 }
 
 impl fmt::Display for Refusal {
@@ -171,6 +175,7 @@ pub fn classify(
             retry_capped,
             detail,
             tag: None,
+            price: None,
         })
     };
     // A site that asks for a signature says what it wants.
@@ -203,12 +208,16 @@ pub fn classify(
             format!("x-amzn-waf-action: {a}"),
         );
     }
-    if status == 402 && has("crawler-price") {
-        return r(
+    if let Some(price) = h("crawler-price").filter(|_| status == 402) {
+        let mut out = r(
             Blocked,
             Some("cloudflare"),
             "payment required (crawler-price)".into(),
         );
+        if let Some(o) = &mut out {
+            o.price = Some(price.chars().take(100).collect());
+        }
+        return out;
     }
     if status == 429 && cloudflare {
         return r(RateLimited, Some("cloudflare"), String::new());
@@ -420,6 +429,11 @@ mod tests {
         for (i, (got, kind, vendor)) in cases.into_iter().enumerate() {
             assert_eq!(kv(got), Some((kind, vendor)), "row {}", i + 1);
         }
+        let paid = c(402, &[("crawler-price", "USD 0.01")], "").and_then(|r| r.price);
+        assert_eq!(paid.as_deref(), Some("USD 0.01"));
+        let long = "x".repeat(500);
+        let clipped = c(402, &[("crawler-price", &long)], "").and_then(|r| r.price);
+        assert_eq!(clipped.map(|p| p.len()), Some(100));
     }
 
     #[test]

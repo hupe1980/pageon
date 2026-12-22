@@ -1831,6 +1831,12 @@ impl<'s, E: Env> Tab<'s, E> {
         crate::audit::facts(self)
     }
 
+    /// What a crawl reads from the page: its Markdown view, links to follow, canonical link,
+    /// usage preferences and cache use, with secrets redacted.
+    pub fn crawl_facts(&self) -> crate::crawl::CrawlFacts {
+        crate::crawl::facts::read(self)
+    }
+
     /// The HTTP status of the page.
     pub fn status(&self) -> u16 {
         self.doc.status()

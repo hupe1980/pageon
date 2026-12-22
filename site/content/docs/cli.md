@@ -183,6 +183,16 @@ The table shows median times. JSON adds p95 and the recording fingerprint. See [
 
 Use `--against` on the same machine with the same options. A changed recording, platform or run count skips the comparison. A failed, missing, duplicate or unstable baseline row also skips that page. If an old report lacks a fingerprint, collect a new baseline. Use `--json` and `--against` in separate runs.
 
+## crawl
+
+```sh
+pageon crawl https://docs.example/guide/                     # ./docs.example/: pages/, manifest.jsonl, index.md
+pageon crawl https://docs.example/ --limit 500 --exclude '/blog/**'
+pageon crawl https://docs.example/ --map                     # list sitemap and llms.txt URLs only
+```
+
+Saves one site as Markdown, politely and within limits (`--limit` 100, `--depth` 3, `--time 10m`). robots.txt always applies to crawls, and pageon identifies as `pageon-crawler`. `--robots ignore`, `--profile chrome`, `--state`, `--secret`, `--file`, `--passkeys` and `--replay` are refused. Progress goes to stderr, then the summary line goes to stdout (`--json`: the summary object). When the site refused pages, the ways forward follow on stderr. See [Crawl a site](@/docs/crawl.md).
+
 ## Options shared by fetch, open, replay, mcp, cdp and workflow run
 
 | Option | |
@@ -204,7 +214,7 @@ Use `--against` on the same machine with the same options. A changed recording, 
 | `--allow-files` | Let agents open `file:` pages (`mcp`, `cdp`, `bidi` refuse them by default) |
 | `--state-dir DIR` | Keep the HTTP cache in this directory across runs: revisits reuse fresh responses and validate stale ones (`304`) instead of downloading them again. Created readable by you only; one cache per profile; ignored by replays |
 | `--proxy URL` | Send requests, WebSockets and event streams through a proxy: `http://`, `https://`, `socks5://` (pageon resolves and vets names) or `socks5h://` (the proxy resolves); credentials go in the URL. `HTTP_PROXY`, `HTTPS_PROXY`, `ALL_PROXY` and `NO_PROXY` apply otherwise |
-| `--identity FILE` · `--signature-tag TAG` | Sign every request, with a tag ([identity](@/docs/identity.md)) |
+| `--identity FILE` · `--signature-tag TAG` | Sign every request, with a tag ([identity](@/docs/identity.md)). `crawl` takes a crawler identity (`identity new --crawler`) |
 | `--profile chrome` · `--platform windows` | One coherent Chrome, on this machine's platform or another |
 | `--passkeys FILE` | Sign in with [passkeys](@/docs/secrets.md#passkeys) held by the broker |
 | `--cross-site-writes refuse` | Refuse writes to a site after reading another, unless approved ([cross-site writes](@/docs/security.md#cross-site-writes)) |
@@ -216,8 +226,8 @@ Use `--against` on the same machine with the same options. A changed recording, 
 | Code | Meaning |
 | --- | --- |
 | 0 | Done |
-| 2 | Usage or environment error (bad option, unreadable file, busy port, no such session) |
-| 3 | The load, an action or the sandbox failed (`bench`: a page did); the message says what to do |
+| 2 | Usage or environment error (bad option, unreadable file, busy port, no such session; `crawl`: a refused option or output directory) |
+| 3 | The load, an action or the sandbox failed (`bench`: a page did; `crawl`: the start page or robots.txt did); the message says what to do |
 | 4 | The server answered with an error status (its page is printed) |
 | 5 | `replay`: a step diverged from the recording |
 | 6 | The site refused the agent (blocked, challenge, rate limited) |

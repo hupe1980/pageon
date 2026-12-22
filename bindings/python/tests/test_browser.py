@@ -1009,3 +1009,41 @@ def test_the_state_dir_keeps_the_http_cache_across_sessions(tmp_path: Path) -> N
             Browser(binary=BIN, state_dir=tmp_path, replay="x.json")
     finally:
         server.shutdown()
+
+
+def test_crawl_and_map(tmp_path: Path) -> None:
+    words = "Notes on configuring the deployment, with enough words to be a page. " * 6
+    log = {
+        "version": 1,
+        "user_agent": "",
+        "exchanges": [
+            {
+                "method": "GET",
+                "url": "https://docs.test/robots.txt",
+                "status": 404,
+                "headers": [["content-type", "text/plain"]],
+                "body": "",
+            },
+            _html("https://docs.test/guide/", f"<title>Guide</title><p>{words}</p><a href=/guide/a>A</a>"),
+            _html("https://docs.test/guide/a", f"<title>A</title><p>A. {words}</p>"),
+        ],
+        "clock": [1_800_000_000_000 + i * 1000 for i in range(256)],
+        "random": list(range(1, 65)),
+    }
+    p = tmp_path / "docs.rec.json"
+    p.write_text(json.dumps(log))
+    seen: list[dict] = []
+    with Browser(replay=p, crawl_dir=tmp_path / "crawls", binary=BIN) as browser:
+        result = browser.crawl("https://docs.test/guide/", on_progress=seen.append)
+        assert result.summary["saved"] == 2
+        assert result.out == tmp_path / "crawls" / "docs.test"
+        assert result.index.exists()
+        records = list(result.records())
+        assert [r["outcome"] for r in records] == ["saved", "saved"]
+        assert (result.out / records[1]["file"]).read_text().count("content: untrusted web page") == 1
+        assert seen and seen[-1]["progress"] == 2
+        urls = browser.map("https://docs.test/guide/")
+        assert urls[0] == {"url": "https://docs.test/guide/", "found": "start"}
+        with pytest.raises(ActionError) as e:
+            browser.crawl("https://elsewhere.test/")
+        assert e.value.kind == "crawl"

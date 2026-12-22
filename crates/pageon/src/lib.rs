@@ -44,6 +44,7 @@ pub mod cdp;
 mod config;
 #[doc(hidden)]
 pub mod content;
+pub mod crawl;
 mod documents;
 mod error;
 mod files;
@@ -86,7 +87,9 @@ pub use pageon_agent::Filter;
 pub use pageon_agent::{Budget, Capture, Episode, Mode, Target, Tokenizer};
 pub use pageon_dom::{Namespace, NodeId, QuirksMode};
 pub use pageon_env::Loopback;
-pub use pageon_env::{Env, Identity, Limits, Live, Platform, Profile, Recording, Replay, Request};
+pub use pageon_env::{
+    Env, Identity, Limits, Live, Platform, Profile, Purpose, Recording, Replay, Request,
+};
 pub use pageon_js::Dialog;
 pub use pageon_js::{DragKind, Dragged};
 pub use pageon_js::{PageError, PageErrorKind};

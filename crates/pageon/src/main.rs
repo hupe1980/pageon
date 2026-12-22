@@ -3,6 +3,7 @@
 #[cfg(unix)]
 mod bench;
 mod cli;
+mod crawl_cmd;
 
 use std::io::Write as _;
 use std::path::PathBuf;
@@ -95,6 +96,59 @@ enum Command {
         prefer_markdown: bool,
         #[command(flatten)]
         paint: PaintArgs,
+        #[command(flatten)]
+        session: SessionArgs,
+    },
+    /// Read a site into Markdown files: one origin under a path, politely.
+    ///
+    /// Examples:
+    ///   pageon crawl https://docs.example/guide/
+    ///   pageon crawl docs.example/guide --limit 500 --out guide --state-dir ~/.cache/pageon
+    ///   pageon crawl https://docs.example/ --exclude '/v1/**' --json
+    ///   pageon crawl https://docs.example/ --map          (list URLs, load nothing)
+    ///   pageon crawl localhost:3000 --local
+    ///
+    /// Writes <out>/pages/…md, <out>/index.md and <out>/manifest.jsonl (one line per URL).
+    /// Crawls identify as pageon-crawler, always respect robots.txt (Crawl-delay included),
+    /// wait at least 0.5 s between requests to a site, back off on 429/503 and never submit
+    /// forms. A recrawl with --state-dir revalidates instead of downloading again.
+    #[command(verbatim_doc_comment)]
+    Crawl {
+        /// Allow only the target's loopback origin, including its port.
+        #[arg(long, conflicts_with_all = ["private_network", "origin", "read_origin", "deny_network"])]
+        local: bool,
+        /// The start URL; the crawl stays on its origin, under its directory.
+        target: String,
+        /// The output directory [default: ./<host>].
+        #[arg(long, value_name = "DIR")]
+        out: Option<PathBuf>,
+        /// Crawl into --out even though it holds another site's crawl (its pages are removed).
+        #[arg(long)]
+        replace: bool,
+        /// Pages to save (1 to 10000).
+        #[arg(long, value_name = "N", default_value_t = 100)]
+        limit: usize,
+        /// Links to follow from the start page (0 to 20).
+        #[arg(long, value_name = "N", default_value_t = 3)]
+        depth: u32,
+        /// How long the crawl may run: 90s, 10m, 2h (at most 24h).
+        #[arg(long, value_name = "DURATION", default_value = "10m", value_parser = crawl_cmd::parse_duration)]
+        time: Duration,
+        /// Only paths under this prefix [default: the start URL's directory].
+        #[arg(long, value_name = "PATH")]
+        prefix: Option<String>,
+        /// Skip paths matching this glob: `*` within a segment, `**` across (repeatable).
+        #[arg(long, value_name = "GLOB")]
+        exclude: Vec<String>,
+        /// Run page scripts: `auto` only for pages that are empty without them.
+        #[arg(long, value_enum, value_name = "WHEN", default_value_t = ScriptsArg::Auto)]
+        scripts: ScriptsArg,
+        /// List the URLs robots.txt, llms.txt and sitemaps name; load and write nothing.
+        #[arg(long)]
+        map: bool,
+        /// Print the summary (or the map) as JSON.
+        #[arg(long)]
+        json: bool,
         #[command(flatten)]
         session: SessionArgs,
     },
@@ -246,6 +300,14 @@ enum Command {
         /// text with browser_view markdown). browser_observe changes it.
         #[arg(long, value_name = "LEVEL", default_value = "full", value_parser = ["full", "compact"])]
         detail: String,
+        /// Where browser_crawl writes, one directory per site [default:
+        /// $XDG_CACHE_HOME/pageon/crawls].
+        #[arg(long, value_name = "DIR")]
+        crawl_dir: Option<PathBuf>,
+        /// The crawler identity browser_crawl signs with (`pageon identity new --crawler`);
+        /// crawls never sign with --identity.
+        #[arg(long, value_name = "FILE")]
+        crawl_identity: Option<PathBuf>,
         #[command(flatten)]
         watch: Watch,
         #[command(flatten)]
@@ -359,6 +421,9 @@ enum IdentityCommand {
         /// The key file to write (never overwritten; readable by you only).
         #[arg(long, value_name = "FILE", default_value = "pageon-identity.json")]
         out: PathBuf,
+        /// A crawler identity: signs `pageon crawl` only (sites can tell crawls from sessions).
+        #[arg(long)]
+        crawler: bool,
     },
     /// Print the key directory to host (body on stdout, response headers on stderr).
     Directory {
@@ -591,6 +656,16 @@ struct SessionArgs {
     /// person directs.
     #[arg(long, value_enum, value_name = "POLICY", default_value_t = RobotsArg::Respect)]
     robots: RobotsArg,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, ValueEnum)]
+enum ScriptsArg {
+    /// Without scripts; with scripts when a page is empty without them.
+    Auto,
+    /// Always.
+    On,
+    /// Never.
+    Off,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, ValueEnum)]
@@ -887,6 +962,41 @@ fn prepare_with_output(s: &SessionArgs, output: Option<&mut Output>) -> Result<P
     })
 }
 
+/// `pageon crawl`: the session's flags, checked for a crawl, then the crawl.
+fn crawl(ask: crawl_cmd::Ask, s: &SessionArgs) -> ExitCode {
+    let refuse = |m: &str| {
+        eprintln!("error: {m}");
+        ExitCode::from(2)
+    };
+    if s.robots == RobotsArg::Ignore {
+        return refuse(
+            "robots.txt always applies to crawls\n  open single pages you choose with `pageon fetch <url> --robots ignore`",
+        );
+    }
+    if s.profile == ProfileArg::Chrome {
+        return refuse("a crawl identifies as pageon's crawler\n  drop --profile chrome");
+    }
+    for (set, flag) in [
+        (s.state.is_some() || s.cookies.is_some(), "--state"),
+        (s.save_state.is_some(), "--save-state"),
+        (!s.secret.is_empty(), "--secret"),
+        (!s.staged_file.is_empty(), "--file"),
+        (s.passkeys.is_some(), "--passkeys"),
+        (s.replay.is_some(), "--replay"),
+    ] {
+        if set {
+            return refuse(&format!(
+                "{flag} does not apply to crawls: a crawl reads public pages without signing in\n  drop {flag}"
+            ));
+        }
+    }
+    let prepared = match prepare(s) {
+        Ok(p) => p,
+        Err(code) => return code,
+    };
+    crawl_cmd::run(ask, &prepared.config, prepared.options)
+}
+
 /// Prints a configuration error with its fix; the exit code (3 for files, else 2).
 fn config_failed(e: &pageon::ConfigError) -> ExitCode {
     eprintln!("error: {e}\n  {}", e.guidance());
@@ -925,8 +1035,20 @@ fn save_state(path: Option<&PathBuf>, s: &StorageState) -> Result<(), ExitCode> 
 
 fn identity(command: IdentityCommand) -> ExitCode {
     match command {
-        IdentityCommand::New { agent, out } => {
-            let id = match Identity::generate(&agent).and_then(|id| id.save(&out).map(|()| id)) {
+        IdentityCommand::New {
+            agent,
+            out,
+            crawler,
+        } => {
+            let purpose = if crawler {
+                pageon::Purpose::Crawler
+            } else {
+                pageon::Purpose::Agent
+            };
+            let id = match Identity::generate(&agent)
+                .map(|id| id.with_purpose(purpose))
+                .and_then(|id| id.save(&out).map(|()| id))
+            {
                 Ok(id) => id,
                 Err(e) => {
                     eprintln!("error: {e}");
@@ -943,10 +1065,17 @@ fn identity(command: IdentityCommand) -> ExitCode {
             println!("       > http-message-signatures-directory");
             println!("     at {base}/.well-known/http-message-signatures-directory");
             println!("     (serve it with the headers printed on stderr)");
-            println!(
-                "  2. sign requests: pageon fetch <url> --identity {}   (or PAGEON_IDENTITY)",
-                out.display()
-            );
+            if crawler {
+                println!(
+                    "  2. sign crawls: pageon crawl <url> --identity {}",
+                    out.display()
+                );
+            } else {
+                println!(
+                    "  2. sign requests: pageon fetch <url> --identity {}   (or PAGEON_IDENTITY)",
+                    out.display()
+                );
+            }
             println!(
                 "  3. register {base} with the verifiers you need (Cloudflare: Bot Submission Form)"
             );
@@ -1752,11 +1881,11 @@ fn workflow(command: WorkflowCommand) -> ExitCode {
 }
 
 fn mcp(
-    http: Option<u16>,
-    allow_origins: Vec<String>,
+    http: Option<pageon::mcp::HttpOptions>,
     allow_javascript_exec: bool,
     otlp: Option<String>,
     detail: pageon_agent::Detail,
+    (crawl_dir, crawl_identity): (Option<PathBuf>, Option<PathBuf>),
     watch: &Watch,
     s: &SessionArgs,
 ) -> ExitCode {
@@ -1766,7 +1895,10 @@ fn mcp(
         );
         return ExitCode::from(2);
     }
-    if allow_origins.iter().any(|o| o == "*") {
+    if http
+        .as_ref()
+        .is_some_and(|h| h.allow_origins.iter().any(|o| o == "*"))
+    {
         eprintln!(
             "warning: --allow-origin '*' lets any web page you open in a browser drive pageon"
         );
@@ -1795,15 +1927,14 @@ fn mcp(
         load: prepared.options,
         budget: Budget::o200k(s.budget),
         state: prepared.state.clone(),
-        http: http.map(|port| pageon::mcp::HttpOptions {
-            port,
-            allow_origins: allow_origins.clone(),
-        }),
+        http,
         allow_javascript_exec,
         otlp,
         detail,
         viewer,
         sign_ins,
+        crawl_dir,
+        crawl_identity,
         ..pageon::mcp::McpOptions::default()
     };
     // The same assembly an embedder gets.
@@ -2157,6 +2288,12 @@ fn run(mut cli: Cli, output: &mut Output, startup: Vec<std::ffi::OsString>) -> E
         local,
         session,
         ..
+    }
+    | Command::Crawl {
+        target,
+        local,
+        session,
+        ..
     } = &mut cli.command
     {
         *target = pageon::resolve_target(target);
@@ -2182,16 +2319,22 @@ fn run(mut cli: Cli, output: &mut Output, startup: Vec<std::ffi::OsString>) -> E
                 allow_javascript_exec,
                 otlp,
                 detail,
+                crawl_dir,
+                crawl_identity,
                 watch,
                 session,
             } => {
                 let detail = pageon_agent::Detail::parse(&detail).unwrap_or_default();
+                let http = http.map(|port| pageon::mcp::HttpOptions {
+                    port,
+                    allow_origins: allow_origin,
+                });
                 return mcp(
                     http,
-                    allow_origin,
                     allow_javascript_exec,
                     otlp,
                     detail,
+                    (crawl_dir, crawl_identity),
                     &watch,
                     &session,
                 );
@@ -2224,6 +2367,44 @@ fn run(mut cli: Cli, output: &mut Output, startup: Vec<std::ffi::OsString>) -> E
                 fail_under,
                 session,
             } => return audit(&target, json, fail_under, &session),
+            Command::Crawl {
+                local: _,
+                target,
+                out,
+                replace,
+                limit,
+                depth,
+                time,
+                prefix,
+                exclude,
+                scripts,
+                map,
+                json,
+                session,
+            } => {
+                return crawl(
+                    crawl_cmd::Ask {
+                        target,
+                        out,
+                        replace,
+                        limit,
+                        depth,
+                        time,
+                        prefix,
+                        exclude,
+                        scripts: match scripts {
+                            ScriptsArg::Auto if session.no_js => pageon::crawl::Scripts::Off,
+                            ScriptsArg::Auto => pageon::crawl::Scripts::Auto,
+                            ScriptsArg::On => pageon::crawl::Scripts::On,
+                            ScriptsArg::Off => pageon::crawl::Scripts::Off,
+                        },
+                        map,
+                        json,
+                        sandbox: !session.no_sandbox,
+                    },
+                    &session,
+                );
+            }
             Command::Bench {
                 local,
                 pages,

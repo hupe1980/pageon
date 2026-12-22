@@ -376,6 +376,10 @@ fn serve_on(input: Box<dyn BufRead>, output: Box<dyn Write>) -> Result<(), Strin
                 .get_mut(&tab)
                 .map(|t| json(&t.audit()))
                 .ok_or_else(|| no_tab(tab)),
+            Op::CrawlFacts { tab } => tabs
+                .get(&tab)
+                .map(|t| json(&t.crawl_facts()))
+                .ok_or_else(|| no_tab(tab)),
             Op::Read { tab, read } => tabs
                 .get_mut(&tab)
                 .map(|t| json(&t.read(&read)))

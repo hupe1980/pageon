@@ -319,16 +319,20 @@ impl<'s, E: Env> Session<'s, E> {
             return out;
         }
         out.into_iter()
-            .map(|mut m| {
-                for (value, handle) in &secrets {
-                    // As it appears inside a JSON string.
-                    let escaped = serde_json::to_string(value).unwrap_or_default();
-                    let escaped = escaped.trim_matches('"');
-                    if m.contains(escaped) {
-                        m = m.replace(escaped, handle);
-                    }
+            .map(|m| {
+                // A cheap test first; inside JSON a value appears escaped.
+                let found = secrets.iter().any(|(v, _)| {
+                    let e = serde_json::to_string(v).unwrap_or_default();
+                    m.contains(e.trim_matches('"'))
+                });
+                if !found {
+                    return m;
                 }
-                m
+                let Ok(mut v) = serde_json::from_str::<Json>(&m) else {
+                    return m;
+                };
+                scrub(&mut v, &secrets);
+                v.to_string()
             })
             .collect()
     }
@@ -864,4 +868,58 @@ fn unknown(method: &str) -> CdpError {
             "'{method}' wasn't found (pageon implements the CDP subset Puppeteer and Playwright use; see `pageon cdp --help`)"
         ),
     )
+}
+
+/// Replaces every secret (or secret prefix) in the message's strings by its handle. An image
+/// payload (base64 of PNG or JPEG bytes) is skipped: its text is an encoding, not the page's
+/// words, and a short prefix can match inside it by chance, which breaks the image.
+fn scrub(v: &mut Json, secrets: &[(String, String)]) {
+    match v {
+        Json::String(s) => {
+            if is_image(s) {
+                return;
+            }
+            for (value, handle) in secrets {
+                if s.contains(value.as_str()) {
+                    *s = s.replace(value.as_str(), handle);
+                }
+            }
+        }
+        Json::Array(a) => a.iter_mut().for_each(|x| scrub(x, secrets)),
+        Json::Object(o) => o.values_mut().for_each(|x| scrub(x, secrets)),
+        _ => {}
+    }
+}
+
+fn is_image(s: &str) -> bool {
+    use base64::Engine as _;
+    let Some(head) = s.get(..12) else {
+        return false;
+    };
+    let Ok(bytes) = base64::engine::general_purpose::STANDARD.decode(head) else {
+        return false;
+    };
+    let image = bytes.starts_with(b"\x89PNG\r\n\x1a\n") || bytes.starts_with(&[0xFF, 0xD8, 0xFF]);
+    image
+        && s.bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b == b'+' || b == b'/' || b == b'=')
+}
+
+#[cfg(test)]
+mod scrub_tests {
+    use super::*;
+
+    #[test]
+    fn secrets_are_replaced_but_images_are_not() {
+        use base64::Engine as _;
+        let secrets = vec![("hunter2x".to_owned(), "secret://pw".to_owned())];
+        let mut png = b"\x89PNG\r\n\x1a\n".to_vec();
+        png.extend_from_slice(&[0u8; 64]);
+        let mut data = base64::engine::general_purpose::STANDARD.encode(&png);
+        data.push_str("hunter2x");
+        let mut v = json!({"result": {"data": data.clone(), "value": "pw is hunter2x"}});
+        scrub(&mut v, &secrets);
+        assert_eq!(v["result"]["data"], data);
+        assert_eq!(v["result"]["value"], "pw is secret://pw");
+    }
 }

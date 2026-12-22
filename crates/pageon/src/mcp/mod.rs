@@ -7,6 +7,7 @@
 //!
 //! The server is synchronous, like the engine: a request is read, served, answered.
 
+mod crawl;
 mod http;
 #[cfg(unix)]
 mod socket;
@@ -53,6 +54,10 @@ pages in-process (--no-sandbox)";
 /// The page side of the server: a sandbox or an in-process session, with one current tab.
 trait Backend {
     fn rules(&self) -> Option<&crate::request_rules::SessionRules> {
+        None
+    }
+    /// What `browser_crawl` runs with (none when the server has no `Config`).
+    fn crawls(&self) -> Option<&crawl::Ready> {
         None
     }
     fn usage(&self) -> crate::Usage {
@@ -248,6 +253,7 @@ impl crate::takeover::Driver for Drive<'_> {
 
 struct Caged<E: Env> {
     rules: Option<std::rc::Rc<crate::request_rules::SessionRules>>,
+    crawls: Option<crawl::Ready>,
     sandbox: Sandbox<E>,
     tabs: Tabs<u32>,
     options: LoadOptions,
@@ -260,6 +266,9 @@ struct Caged<E: Env> {
 impl<E: Env> Backend for Caged<E> {
     fn rules(&self) -> Option<&crate::request_rules::SessionRules> {
         self.rules.as_deref()
+    }
+    fn crawls(&self) -> Option<&crawl::Ready> {
+        self.crawls.as_ref()
     }
     fn usage(&self) -> crate::Usage {
         self.sandbox.usage()
@@ -430,6 +439,7 @@ impl<E: Env> Backend for Caged<E> {
 }
 
 struct Local<'s, E: Env> {
+    crawls: Option<crawl::Ready>,
     session: &'s Session<E>,
     tabs: Tabs<Tab<'s, E>>,
     options: LoadOptions,
@@ -440,6 +450,9 @@ struct Local<'s, E: Env> {
 }
 
 impl<E: Env> Backend for Local<'_, E> {
+    fn crawls(&self) -> Option<&crawl::Ready> {
+        self.crawls.as_ref()
+    }
     fn allow_files(&self) -> bool {
         self.options.allow_files
     }
@@ -617,6 +630,11 @@ pub struct McpOptions {
     pub viewer: Option<crate::viewer::Viewer>,
     /// Sign-in workflows run when an action finds the session signed out of their site.
     pub sign_ins: Vec<crate::sign_in::SignIn>,
+    /// Where `browser_crawl` writes (one directory per site; default
+    /// `$XDG_CACHE_HOME/pageon/crawls`).
+    pub crawl_dir: Option<std::path::PathBuf>,
+    /// The crawler identity `browser_crawl` signs with (`pageon identity new --crawler`).
+    pub crawl_identity: Option<std::path::PathBuf>,
 }
 
 impl Default for McpOptions {
@@ -639,6 +657,8 @@ impl Default for McpOptions {
             detail: pageon_agent::Detail::Full,
             viewer: None,
             sign_ins: Vec::new(),
+            crawl_dir: None,
+            crawl_identity: None,
         }
     }
 }
@@ -657,9 +677,21 @@ pub fn serve_with(
     let permissions = config
         .permissions()
         .map_err(|e| format!("{e}. {}", e.guidance()))?;
+    let crawls = crawl::Setup {
+        config: config.for_crawls(options.crawl_identity.clone()),
+        dir: options.crawl_dir.clone().unwrap_or_else(crawl::default_dir),
+    };
     config
         .run_agent(options.sandbox, |env, rules| {
-            serve_session(env, options, input, output, Some(permissions), rules)
+            serve_session(
+                env,
+                options,
+                input,
+                output,
+                Some(permissions),
+                rules,
+                Some(crawls),
+            )
         })
         .map_err(|e| format!("{e}; {}", e.guidance()))?
 }
@@ -672,7 +704,7 @@ pub fn serve<E: Env>(
     input: impl BufRead,
     output: impl Write,
 ) -> Result<StorageState, String> {
-    serve_session(env, options, input, output, None, None)
+    serve_session(env, options, input, output, None, None, None)
 }
 
 fn serve_session<E: Env>(
@@ -682,6 +714,7 @@ fn serve_session<E: Env>(
     output: impl Write,
     permissions: Option<Value>,
     rules: Option<std::rc::Rc<crate::request_rules::SessionRules>>,
+    crawls: Option<crawl::Setup>,
 ) -> Result<StorageState, String> {
     use crate::sandbox::{MAX_SESSION_PAYLOAD_BYTES, MAX_SESSION_REQUESTS};
     for (name, value, ceiling) in [
@@ -727,6 +760,7 @@ fn serve_session<E: Env>(
         }
         let mut b = Caged {
             rules,
+            crawls: crawls.map(|c| c.with(Some(options.sandbox_options.clone()), &options.load)),
             sandbox,
             tabs: Tabs::new(),
             options: options.load.clone(),
@@ -744,6 +778,7 @@ fn serve_session<E: Env>(
             session.set_storage_state(s);
         }
         let mut b = Local {
+            crawls: crawls.map(|c| c.with(None, &options.load)),
             session: &session,
             tabs: Tabs::new(),
             options: options.load.clone(),
@@ -1797,7 +1832,7 @@ fn tool_list() -> Vec<Value> {
     let r = json!({"type": "string", "description": "Latest ref, e.g. e5"});
     let act = json!({"readOnlyHint": false, "destructiveHint": true, "idempotentHint": false, "openWorldHint": true});
     let read = json!({"readOnlyHint": true, "destructiveHint": false, "idempotentHint": true, "openWorldHint": false});
-    vec![
+    let mut all = vec![
         tool(
             "browser_open",
             "Open a page",
@@ -2025,7 +2060,9 @@ fn tool_list() -> Vec<Value> {
             &["kind"],
             read,
         ),
-    ]
+    ];
+    all.push(crawl::definition());
+    all
 }
 
 fn text_result(text: String, structured: Value) -> Value {
@@ -2512,6 +2549,10 @@ fn call_tool(
             .ok_or_else(|| (-32602, format!("{name}: missing string argument {k:?}")))
     };
     let action = match name {
+        "browser_crawl" => {
+            let token = params.pointer("/_meta/progressToken").cloned();
+            return Ok(crawl::call(surface, b.crawls(), &args, token, notify));
+        }
         "browser_receipt" => {
             if args
                 .as_object()
