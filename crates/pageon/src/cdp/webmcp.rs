@@ -52,6 +52,7 @@ impl<E: Env> Session<'_, E> {
                     "untrustedContent": t.untrusted_content,
                     "consequential": t.consequential,
                     "autosubmit": t.autosubmit,
+                    "debugging": t.debugging,
                 },
                 "frameId": frame_id,
             });

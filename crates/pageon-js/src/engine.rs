@@ -162,9 +162,16 @@ extern "C" fn promise_rejected(msg: v8::PromiseRejectMessage) {
                 REJECTED.with(|r| r.borrow_mut().push((g, reason, err)));
             }
             v8::PromiseRejectEvent::PromiseHandlerAddedAfterReject => {
+                // A promise is listed once; handlers are usually added in rejection order
+                // (`Promise.allSettled` over many), so the search ends early.
                 REJECTED.with(|r| {
-                    r.borrow_mut()
-                        .retain(|(p, _, _)| v8::Local::new(&*scope, p) != promise);
+                    let mut r = r.borrow_mut();
+                    if let Some(i) = r
+                        .iter()
+                        .position(|(p, _, _)| v8::Local::new(&*scope, p) == promise)
+                    {
+                        r.remove(i);
+                    }
                 });
             }
             _ => {}
@@ -1930,6 +1937,11 @@ impl Engine {
             .map(|(&(due_us, _), _)| due_us.saturating_sub(now_us).div_ceil(1000))
     }
 
+    /// Timers pending.
+    pub fn pending_timers(&self) -> usize {
+        self.shared.borrow().timers.len()
+    }
+
     /// Virtual ms until the next timer is due (`None` when no timer is pending).
     pub fn next_due_ms(&self) -> Option<u64> {
         let sh = self.shared.borrow();
@@ -2258,13 +2270,20 @@ pub(crate) fn build_context(
     if !ua_data {
         hide(scope, global, "Navigator", "userAgentData");
     }
-    // `document.modelContext` (WebMCP) and `crypto.randomUUID` are [SecureContext].
+    // WebMCP (`document.modelContext`, `window.toolManager` and its interfaces) and
+    // `crypto.randomUUID` are [SecureContext].
     if !secure {
         hide(scope, global, "Document", "modelContext");
         hide(scope, global, "Crypto", "randomUUID");
         hide(scope, global, "Crypto", "subtle");
         hide(scope, global, "Navigator", "credentials");
         for name in [
+            "toolManager",
+            "ModelContext",
+            "ToolManager",
+            "Tool",
+            "ToolActivatedEvent",
+            "ToolCancelEvent",
             "Credential",
             "CredentialsContainer",
             "PublicKeyCredential",
@@ -2373,6 +2392,7 @@ pub(crate) fn new_realm(
             window_name: String::new(),
             canvases: Default::default(),
             tools: Vec::new(),
+            webmcp: Default::default(),
             declared: Vec::new(),
             agent_submit: false,
             agent_response: None,

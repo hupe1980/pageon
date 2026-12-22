@@ -54,3 +54,41 @@ test('page.webmcp lists and runs registered and form tools', { skip: cdpOnly }, 
     await s.stop();
   }
 });
+
+// The current draft's API (`window.toolManager`, description and schemas under
+// `naturalLanguageProperties`): listed with its provenance and run, caged and in-process.
+const manager = `<!doctype html><title>Shop</title>
+<script>
+window.toolManager.registerTool({
+  name: 'add_to_cart',
+  naturalLanguageProperties: {
+    title: 'Add to cart',
+    description: 'Add a product to the cart',
+    inputSchema: { type: 'object', properties: { sku: { type: 'string' } }, required: ['sku'] },
+    outputSchema: { type: 'object', properties: { added: { type: 'string' } } },
+    annotations: { debugging: true },
+  },
+  execute: async ({ sku }) => { document.title = 'Cart: ' + sku; return { added: sku }; },
+});
+</script>`;
+
+for (const args of [[], ['--no-sandbox']]) {
+  test(`page.webmcp runs a window.toolManager tool ${args.length ? 'in-process' : 'caged'}`, { skip: cdpOnly }, async () => {
+    const s = await start(site([html('https://shop.test/', manager)]), { args });
+    try {
+      const p = await s.browser.newPage();
+      await p.goto('https://shop.test/');
+      const tools = p.webmcp.tools();
+      assert.deepEqual(tools.map((t) => t.name), ['add_to_cart']);
+      const [tool] = tools;
+      assert.equal(tool.description, 'Add a product to the cart');
+      assert.deepEqual(tool.inputSchema.required, ['sku']);
+      const r = await tool.execute({ sku: 'A1' });
+      assert.equal(r.status, 'Completed');
+      assert.deepEqual(r.output, { added: 'A1' });
+      assert.equal(await p.title(), 'Cart: A1');
+    } finally {
+      await s.stop();
+    }
+  });
+}

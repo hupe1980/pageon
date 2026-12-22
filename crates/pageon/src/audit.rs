@@ -45,6 +45,9 @@ pub struct ToolFact {
     pub params: u32,
     /// Parameters with a description.
     pub described: u32,
+    /// Registered through the legacy `document.modelContext.registerTool`.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub legacy: bool,
 }
 
 /// What one load of a page shows an agent.
@@ -115,6 +118,7 @@ pub(crate) fn facts<E: Env>(tab: &mut Tab<'_, E>) -> PageFacts {
                 description: tab.redact(t.description),
                 params,
                 described,
+                legacy: t.api == pageon_js::ToolApi::ModelContext,
             }
         })
         .collect();
@@ -767,6 +771,24 @@ fn tools(page: &PageFacts, raw: &mut Vec<Raw>) -> (Option<f32>, String) {
             elements: vec![f.clone()],
         });
     }
+    let legacy: Vec<String> = page
+        .tools
+        .iter()
+        .filter(|t| t.legacy)
+        .map(|t| quote(&t.name))
+        .collect();
+    if !legacy.is_empty() {
+        raw.push(Raw {
+            area: "tools",
+            gain: 0.0,
+            problem: format!(
+                "{} the legacy document.modelContext.registerTool (Chrome's origin trial, ends M166)",
+                plural(legacy.len(), "tool uses", "tools use")
+            ),
+            fix: "Register with window.toolManager.registerTool, description and schemas under naturalLanguageProperties.".into(),
+            elements: legacy,
+        });
+    }
     if page.tools.is_empty() {
         return (
             None,
@@ -1272,12 +1294,14 @@ mod tests {
                     description: "Search the catalogue by keyword".into(),
                     params: 1,
                     described: 1,
+                    legacy: false,
                 },
                 ToolFact {
                     name: "buy".into(),
                     description: "buy".into(),
                     params: 2,
                     described: 0,
+                    legacy: false,
                 },
             ],
             ..PageFacts::default()

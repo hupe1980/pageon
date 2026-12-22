@@ -78,7 +78,9 @@ frames included, before the page's own scripts; with `worldName` it runs in that
 instead. Scripts last as long as the page and are never recorded or replayed.
 
 Page tools (WebMCP) are listed and run through Chrome's `WebMCP` domain (Puppeteer's
-`page.webmcp`); see [WebMCP](@/docs/webmcp.md#for-automation-clients).
+`page.webmcp`), tools registered with `window.toolManager` and with the legacy
+`document.modelContext.registerTool` alike; `annotations.debugging` is reported as the page set
+it. See [WebMCP](@/docs/webmcp.md#for-automation-clients).
 
 Methods pageon lacks fail at once with what to use instead, for example request interception
 (use `--origin` or a recorded session).

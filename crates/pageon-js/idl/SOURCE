@@ -9,5 +9,15 @@ Document License). Used unmodified, as generator input.
 webmcp-declarative.idl: the `SubmitEvent` partial interface of WebMCP's declarative API
 explainer (https://github.com/webmachinelearning/webmcp, declarative-api-explainer.md), verbatim.
 webmcp.idl: the WebIDL blocks of the WebMCP draft (https://github.com/webmachinelearning/webmcp,
-index.bs at commit 4c7ed44, 2026-11-13), extracted verbatim. Licence: W3C Software and Document
-License. Used unmodified, as generator input.
+index.bs at commit 66f20ac, 2026-12-18), extracted verbatim: the eleven `<xmp class="idl">` blocks
+in document order, joined by one blank line. SHA-256 of the file:
+6bb674bc20b147cbec5d9ceaffd388f7b1e7859e4dd9a727b2a930fb9bfd5318 (checked by xtask's
+`webmcp_idl_is_the_pinned_draft`; `scripts/webmcp-drift.sh` shows the draft's changes since the
+pin). Licence: W3C Software and Document License. Used unmodified, as generator input.
+webmcp-legacy.idl: the members of the WebMCP draft at commit 4c7ed44 (2026-11-13) that 66f20ac
+removed and Chrome's origin trial still serves until M166 (`ModelContext.registerTool`,
+`ontoolactivated`, `ontoolcancel`, `ModelContextTool`, `ModelContextRegisterToolOptions`). The one
+WebMCP file that is not verbatim: the members are restated as a `partial interface ModelContext`
+so they extend the current draft's interface, and the definitions the current draft still has
+(`ToolAnnotations`, `ToolExecuteCallback`) are not repeated. Removed when Chrome stable stops
+serving the legacy API.

@@ -202,10 +202,14 @@ pub enum Iface {
     TextMetrics,
     /// `ToggleEvent`.
     ToggleEvent,
+    /// `Tool`.
+    Tool,
     /// `ToolActivatedEvent`.
     ToolActivatedEvent,
     /// `ToolCancelEvent`.
     ToolCancelEvent,
+    /// `ToolManager`.
+    ToolManager,
     /// `TreeWalker`.
     TreeWalker,
     /// `UIEvent`.
@@ -512,7 +516,7 @@ pub enum Iface {
 
 impl Iface {
     /// All interfaces.
-    pub const ALL: &'static [Iface] = &[Iface::AbortController, Iface::AbstractRange, Iface::AuthenticatorResponse, Iface::Blob, Iface::CSS, Iface::CSSRule, Iface::CSSRuleList, Iface::CSSStyleDeclaration, Iface::CSSStyleProperties, Iface::CanvasRenderingContext2D, Iface::CaretPosition, Iface::Credential, Iface::CredentialsContainer, Iface::Crypto, Iface::CryptoKey, Iface::CustomElementRegistry, Iface::CustomStateSet, Iface::DOMException, Iface::DOMImplementation, Iface::DOMParser, Iface::DOMRectList, Iface::DOMRectReadOnly, Iface::DOMStringMap, Iface::DOMTokenList, Iface::DataTransfer, Iface::DataTransferItem, Iface::DataTransferItemList, Iface::ElementInternals, Iface::Event, Iface::EventTarget, Iface::File, Iface::FileList, Iface::FileReader, Iface::FontFaceSet, Iface::FormData, Iface::HTMLCollection, Iface::HTMLFormControlsCollection, Iface::HTMLOptionsCollection, Iface::Headers, Iface::History, Iface::IdleDeadline, Iface::IntersectionObserver, Iface::IntersectionObserverEntry, Iface::Location, Iface::MediaQueryList, Iface::MediaQueryListEvent, Iface::MessageChannel, Iface::MessageEvent, Iface::MessagePort, Iface::MimeType, Iface::MimeTypeArray, Iface::ModelContext, Iface::MutationObserver, Iface::MutationRecord, Iface::NamedNodeMap, Iface::Navigator, Iface::NavigatorUAData, Iface::Node, Iface::NodeFilter, Iface::NodeIterator, Iface::NodeList, Iface::Notification, Iface::Performance, Iface::PerformanceEntry, Iface::PerformanceMark, Iface::PerformanceMeasure, Iface::PerformanceObserver, Iface::PerformanceObserverEntryList, Iface::PermissionStatus, Iface::Permissions, Iface::Plugin, Iface::PluginArray, Iface::PopStateEvent, Iface::ProgressEvent, Iface::PromiseRejectionEvent, Iface::PublicKeyCredential, Iface::RadioNodeList, Iface::Range, Iface::Request, Iface::ResizeObserver, Iface::ResizeObserverEntry, Iface::ResizeObserverSize, Iface::Response, Iface::Screen, Iface::ScreenOrientation, Iface::Selection, Iface::StaticRange, Iface::Storage, Iface::StyleSheet, Iface::StyleSheetList, Iface::SubmitEvent, Iface::SubtleCrypto, Iface::TextDecoder, Iface::TextEncoder, Iface::TextMetrics, Iface::ToggleEvent, Iface::ToolActivatedEvent, Iface::ToolCancelEvent, Iface::TreeWalker, Iface::UIEvent, Iface::URL, Iface::URLSearchParams, Iface::UserActivation, Iface::ValidityState, Iface::VisualViewport, Iface::WebSocket, Iface::Window, Iface::Worker, Iface::WorkerGlobalScope, Iface::WorkerLocation, Iface::WorkerNavigator, Iface::XMLHttpRequestEventTarget, Iface::XMLSerializer, Iface::console, Iface::AbortSignal, Iface::Attr, Iface::AuthenticatorAssertionResponse, Iface::AuthenticatorAttestationResponse, Iface::CSSStyleSheet, Iface::CharacterData, Iface::Clipboard, Iface::ClipboardEvent, Iface::CloseEvent, Iface::Comment, Iface::CustomEvent, Iface::DOMRect, Iface::DedicatedWorkerGlobalScope, Iface::Document, Iface::DocumentFragment, Iface::DocumentType, Iface::Element, Iface::ErrorEvent, Iface::EventSource, Iface::FocusEvent, Iface::HTMLElement, Iface::HTMLEmbedElement, Iface::HTMLFieldSetElement, Iface::HTMLFontElement, Iface::HTMLFormElement, Iface::HTMLFrameElement, Iface::HTMLFrameSetElement, Iface::HTMLHRElement, Iface::HTMLHeadElement, Iface::HTMLHeadingElement, Iface::HTMLHtmlElement, Iface::HTMLIFrameElement, Iface::HTMLImageElement, Iface::HTMLInputElement, Iface::HTMLLIElement, Iface::HTMLLabelElement, Iface::HTMLLegendElement, Iface::HTMLLinkElement, Iface::HTMLMapElement, Iface::HTMLMarqueeElement, Iface::HTMLMediaElement, Iface::HTMLMenuElement, Iface::HTMLMetaElement, Iface::HTMLMeterElement, Iface::HTMLModElement, Iface::HTMLOListElement, Iface::HTMLObjectElement, Iface::HTMLOptGroupElement, Iface::HTMLOptionElement, Iface::HTMLOutputElement, Iface::HTMLParagraphElement, Iface::HTMLParamElement, Iface::HTMLPictureElement, Iface::HTMLPreElement, Iface::HTMLProgressElement, Iface::HTMLQuoteElement, Iface::HTMLScriptElement, Iface::HTMLSelectElement, Iface::HTMLSelectedContentElement, Iface::HTMLSlotElement, Iface::HTMLSourceElement, Iface::HTMLSpanElement, Iface::HTMLStyleElement, Iface::HTMLTableCaptionElement, Iface::HTMLTableCellElement, Iface::HTMLTableColElement, Iface::HTMLTableElement, Iface::HTMLTableRowElement, Iface::HTMLTableSectionElement, Iface::HTMLTemplateElement, Iface::HTMLTextAreaElement, Iface::HTMLTimeElement, Iface::HTMLTitleElement, Iface::HTMLTrackElement, Iface::HTMLUListElement, Iface::HTMLUnknownElement, Iface::HTMLVideoElement, Iface::InputEvent, Iface::KeyboardEvent, Iface::MouseEvent, Iface::PointerEvent, Iface::SVGElement, Iface::SVGGradientElement, Iface::SVGGraphicsElement, Iface::SVGImageElement, Iface::SVGLinearGradientElement, Iface::SVGMarkerElement, Iface::SVGMetadataElement, Iface::SVGPatternElement, Iface::SVGRadialGradientElement, Iface::SVGSVGElement, Iface::SVGStopElement, Iface::SVGStyleElement, Iface::SVGSwitchElement, Iface::SVGSymbolElement, Iface::SVGTextContentElement, Iface::SVGTextPathElement, Iface::SVGTextPositioningElement, Iface::SVGTitleElement, Iface::SVGUseElement, Iface::SVGViewElement, Iface::ShadowRoot, Iface::Text, Iface::WheelEvent, Iface::XMLHttpRequest, Iface::DragEvent, Iface::HTMLAnchorElement, Iface::HTMLAreaElement, Iface::HTMLAudioElement, Iface::HTMLBRElement, Iface::HTMLBaseElement, Iface::HTMLBodyElement, Iface::HTMLButtonElement, Iface::HTMLCanvasElement, Iface::HTMLDListElement, Iface::HTMLDataElement, Iface::HTMLDataListElement, Iface::HTMLDetailsElement, Iface::HTMLDialogElement, Iface::HTMLDirectoryElement, Iface::HTMLDivElement, Iface::SVGAElement, Iface::SVGDefsElement, Iface::SVGDescElement, Iface::SVGForeignObjectElement, Iface::SVGGElement, Iface::SVGGeometryElement, Iface::SVGLineElement, Iface::SVGPolygonElement, Iface::SVGPolylineElement, Iface::SVGRectElement, Iface::SVGTSpanElement, Iface::SVGTextElement, Iface::SVGCircleElement, Iface::SVGEllipseElement];
+    pub const ALL: &'static [Iface] = &[Iface::AbortController, Iface::AbstractRange, Iface::AuthenticatorResponse, Iface::Blob, Iface::CSS, Iface::CSSRule, Iface::CSSRuleList, Iface::CSSStyleDeclaration, Iface::CSSStyleProperties, Iface::CanvasRenderingContext2D, Iface::CaretPosition, Iface::Credential, Iface::CredentialsContainer, Iface::Crypto, Iface::CryptoKey, Iface::CustomElementRegistry, Iface::CustomStateSet, Iface::DOMException, Iface::DOMImplementation, Iface::DOMParser, Iface::DOMRectList, Iface::DOMRectReadOnly, Iface::DOMStringMap, Iface::DOMTokenList, Iface::DataTransfer, Iface::DataTransferItem, Iface::DataTransferItemList, Iface::ElementInternals, Iface::Event, Iface::EventTarget, Iface::File, Iface::FileList, Iface::FileReader, Iface::FontFaceSet, Iface::FormData, Iface::HTMLCollection, Iface::HTMLFormControlsCollection, Iface::HTMLOptionsCollection, Iface::Headers, Iface::History, Iface::IdleDeadline, Iface::IntersectionObserver, Iface::IntersectionObserverEntry, Iface::Location, Iface::MediaQueryList, Iface::MediaQueryListEvent, Iface::MessageChannel, Iface::MessageEvent, Iface::MessagePort, Iface::MimeType, Iface::MimeTypeArray, Iface::ModelContext, Iface::MutationObserver, Iface::MutationRecord, Iface::NamedNodeMap, Iface::Navigator, Iface::NavigatorUAData, Iface::Node, Iface::NodeFilter, Iface::NodeIterator, Iface::NodeList, Iface::Notification, Iface::Performance, Iface::PerformanceEntry, Iface::PerformanceMark, Iface::PerformanceMeasure, Iface::PerformanceObserver, Iface::PerformanceObserverEntryList, Iface::PermissionStatus, Iface::Permissions, Iface::Plugin, Iface::PluginArray, Iface::PopStateEvent, Iface::ProgressEvent, Iface::PromiseRejectionEvent, Iface::PublicKeyCredential, Iface::RadioNodeList, Iface::Range, Iface::Request, Iface::ResizeObserver, Iface::ResizeObserverEntry, Iface::ResizeObserverSize, Iface::Response, Iface::Screen, Iface::ScreenOrientation, Iface::Selection, Iface::StaticRange, Iface::Storage, Iface::StyleSheet, Iface::StyleSheetList, Iface::SubmitEvent, Iface::SubtleCrypto, Iface::TextDecoder, Iface::TextEncoder, Iface::TextMetrics, Iface::ToggleEvent, Iface::Tool, Iface::ToolActivatedEvent, Iface::ToolCancelEvent, Iface::ToolManager, Iface::TreeWalker, Iface::UIEvent, Iface::URL, Iface::URLSearchParams, Iface::UserActivation, Iface::ValidityState, Iface::VisualViewport, Iface::WebSocket, Iface::Window, Iface::Worker, Iface::WorkerGlobalScope, Iface::WorkerLocation, Iface::WorkerNavigator, Iface::XMLHttpRequestEventTarget, Iface::XMLSerializer, Iface::console, Iface::AbortSignal, Iface::Attr, Iface::AuthenticatorAssertionResponse, Iface::AuthenticatorAttestationResponse, Iface::CSSStyleSheet, Iface::CharacterData, Iface::Clipboard, Iface::ClipboardEvent, Iface::CloseEvent, Iface::Comment, Iface::CustomEvent, Iface::DOMRect, Iface::DedicatedWorkerGlobalScope, Iface::Document, Iface::DocumentFragment, Iface::DocumentType, Iface::Element, Iface::ErrorEvent, Iface::EventSource, Iface::FocusEvent, Iface::HTMLElement, Iface::HTMLEmbedElement, Iface::HTMLFieldSetElement, Iface::HTMLFontElement, Iface::HTMLFormElement, Iface::HTMLFrameElement, Iface::HTMLFrameSetElement, Iface::HTMLHRElement, Iface::HTMLHeadElement, Iface::HTMLHeadingElement, Iface::HTMLHtmlElement, Iface::HTMLIFrameElement, Iface::HTMLImageElement, Iface::HTMLInputElement, Iface::HTMLLIElement, Iface::HTMLLabelElement, Iface::HTMLLegendElement, Iface::HTMLLinkElement, Iface::HTMLMapElement, Iface::HTMLMarqueeElement, Iface::HTMLMediaElement, Iface::HTMLMenuElement, Iface::HTMLMetaElement, Iface::HTMLMeterElement, Iface::HTMLModElement, Iface::HTMLOListElement, Iface::HTMLObjectElement, Iface::HTMLOptGroupElement, Iface::HTMLOptionElement, Iface::HTMLOutputElement, Iface::HTMLParagraphElement, Iface::HTMLParamElement, Iface::HTMLPictureElement, Iface::HTMLPreElement, Iface::HTMLProgressElement, Iface::HTMLQuoteElement, Iface::HTMLScriptElement, Iface::HTMLSelectElement, Iface::HTMLSelectedContentElement, Iface::HTMLSlotElement, Iface::HTMLSourceElement, Iface::HTMLSpanElement, Iface::HTMLStyleElement, Iface::HTMLTableCaptionElement, Iface::HTMLTableCellElement, Iface::HTMLTableColElement, Iface::HTMLTableElement, Iface::HTMLTableRowElement, Iface::HTMLTableSectionElement, Iface::HTMLTemplateElement, Iface::HTMLTextAreaElement, Iface::HTMLTimeElement, Iface::HTMLTitleElement, Iface::HTMLTrackElement, Iface::HTMLUListElement, Iface::HTMLUnknownElement, Iface::HTMLVideoElement, Iface::InputEvent, Iface::KeyboardEvent, Iface::MouseEvent, Iface::PointerEvent, Iface::SVGElement, Iface::SVGGradientElement, Iface::SVGGraphicsElement, Iface::SVGImageElement, Iface::SVGLinearGradientElement, Iface::SVGMarkerElement, Iface::SVGMetadataElement, Iface::SVGPatternElement, Iface::SVGRadialGradientElement, Iface::SVGSVGElement, Iface::SVGStopElement, Iface::SVGStyleElement, Iface::SVGSwitchElement, Iface::SVGSymbolElement, Iface::SVGTextContentElement, Iface::SVGTextPathElement, Iface::SVGTextPositioningElement, Iface::SVGTitleElement, Iface::SVGUseElement, Iface::SVGViewElement, Iface::ShadowRoot, Iface::Text, Iface::WheelEvent, Iface::XMLHttpRequest, Iface::DragEvent, Iface::HTMLAnchorElement, Iface::HTMLAreaElement, Iface::HTMLAudioElement, Iface::HTMLBRElement, Iface::HTMLBaseElement, Iface::HTMLBodyElement, Iface::HTMLButtonElement, Iface::HTMLCanvasElement, Iface::HTMLDListElement, Iface::HTMLDataElement, Iface::HTMLDataListElement, Iface::HTMLDetailsElement, Iface::HTMLDialogElement, Iface::HTMLDirectoryElement, Iface::HTMLDivElement, Iface::SVGAElement, Iface::SVGDefsElement, Iface::SVGDescElement, Iface::SVGForeignObjectElement, Iface::SVGGElement, Iface::SVGGeometryElement, Iface::SVGLineElement, Iface::SVGPolygonElement, Iface::SVGPolylineElement, Iface::SVGRectElement, Iface::SVGTSpanElement, Iface::SVGTextElement, Iface::SVGCircleElement, Iface::SVGEllipseElement];
 
     /// The interface name.
     pub fn name(self) -> &'static str {
@@ -613,8 +617,10 @@ impl Iface {
             Iface::TextEncoder => "TextEncoder",
             Iface::TextMetrics => "TextMetrics",
             Iface::ToggleEvent => "ToggleEvent",
+            Iface::Tool => "Tool",
             Iface::ToolActivatedEvent => "ToolActivatedEvent",
             Iface::ToolCancelEvent => "ToolCancelEvent",
+            Iface::ToolManager => "ToolManager",
             Iface::TreeWalker => "TreeWalker",
             Iface::UIEvent => "UIEvent",
             Iface::URL => "URL",
@@ -868,8 +874,10 @@ impl Iface {
             Iface::TextEncoder => None,
             Iface::TextMetrics => None,
             Iface::ToggleEvent => Some(Iface::Event),
+            Iface::Tool => None,
             Iface::ToolActivatedEvent => Some(Iface::Event),
             Iface::ToolCancelEvent => Some(Iface::Event),
+            Iface::ToolManager => Some(Iface::EventTarget),
             Iface::TreeWalker => None,
             Iface::UIEvent => Some(Iface::Event),
             Iface::URL => None,
@@ -5215,13 +5223,11 @@ fn op__MimeTypeArray__namedItem(scope: &mut v8::PinScope, args: v8::FunctionCall
 }
 
 #[allow(non_snake_case, unused_variables, clippy::let_unit_value, clippy::unit_arg)]
-fn op__ModelContext__registerTool(scope: &mut v8::PinScope, args: v8::FunctionCallbackArguments, mut rv: v8::ReturnValue) {
+fn op__ModelContext__getTools(scope: &mut v8::PinScope, args: v8::FunctionCallbackArguments, mut rv: v8::ReturnValue) {
     cv::call(scope, &args, &mut rv, |cx, args| {
         let this = cx.this(args, Iface::ModelContext)?;
-        if args.length() <= 0 { return Err(cv::Error::args("ModelContext.registerTool", 0)); }
-        let a0: ModelContextTool = { let v = args.get(0); dict_model_context_tool(cx, v)? };
-        let a1: ModelContextRegisterToolOptions = { let v = args.get(1); if v.is_undefined() { ModelContextRegisterToolOptions::default() } else { dict_model_context_register_tool_options(cx, v)? } };
-        let r: Value = crate::dom::model_context::register_tool(cx, this, a0, a1)?;
+        let a0: ModelContextGetToolOptions = { let v = args.get(0); if v.is_undefined() { ModelContextGetToolOptions::default() } else { dict_model_context_get_tool_options(cx, v)? } };
+        let r: Value = crate::dom::model_context::get_tools(cx, this, a0)?;
         cx.ret(r)
     });
 }
@@ -5242,6 +5248,18 @@ fn set__ModelContext__ontoolchange(scope: &mut v8::PinScope, args: v8::FunctionC
         let v = cv::opt_value(cx, args.get(0));
         cv::handler_set(cx, this, "toolchange", v)?;
         cx.ret(())
+    });
+}
+
+#[allow(non_snake_case, unused_variables, clippy::let_unit_value, clippy::unit_arg)]
+fn op__ModelContext__registerTool(scope: &mut v8::PinScope, args: v8::FunctionCallbackArguments, mut rv: v8::ReturnValue) {
+    cv::call(scope, &args, &mut rv, |cx, args| {
+        let this = cx.this(args, Iface::ModelContext)?;
+        if args.length() <= 0 { return Err(cv::Error::args("ModelContext.registerTool", 0)); }
+        let a0: ModelContextTool = { let v = args.get(0); dict_model_context_tool(cx, v)? };
+        let a1: ModelContextRegisterToolOptions = { let v = args.get(1); if v.is_undefined() { ModelContextRegisterToolOptions::default() } else { dict_model_context_register_tool_options(cx, v)? } };
+        let r: Value = crate::dom::model_context::register_tool(cx, this, a0, a1)?;
+        cx.ret(r)
     });
 }
 
@@ -8298,6 +8316,89 @@ fn ctor__ToggleEvent(scope: &mut v8::PinScope, args: v8::FunctionCallbackArgumen
 }
 
 #[allow(non_snake_case, unused_variables, clippy::let_unit_value, clippy::unit_arg)]
+fn get__Tool__name(scope: &mut v8::PinScope, args: v8::FunctionCallbackArguments, mut rv: v8::ReturnValue) {
+    cv::call(scope, &args, &mut rv, |cx, args| {
+        let this = cx.this(args, Iface::Tool)?;
+        let r: String = crate::dom::tool::get_name(cx, this)?;
+        cx.ret(r)
+    });
+}
+
+#[allow(non_snake_case, unused_variables, clippy::let_unit_value, clippy::unit_arg)]
+fn get__Tool__title(scope: &mut v8::PinScope, args: v8::FunctionCallbackArguments, mut rv: v8::ReturnValue) {
+    cv::call(scope, &args, &mut rv, |cx, args| {
+        let this = cx.this(args, Iface::Tool)?;
+        let r: String = crate::dom::tool::get_title(cx, this)?;
+        cx.ret(r)
+    });
+}
+
+#[allow(non_snake_case, unused_variables, clippy::let_unit_value, clippy::unit_arg)]
+fn get__Tool__description(scope: &mut v8::PinScope, args: v8::FunctionCallbackArguments, mut rv: v8::ReturnValue) {
+    cv::call(scope, &args, &mut rv, |cx, args| {
+        let this = cx.this(args, Iface::Tool)?;
+        let r: String = crate::dom::tool::get_description(cx, this)?;
+        cx.ret(r)
+    });
+}
+
+#[allow(non_snake_case, unused_variables, clippy::let_unit_value, clippy::unit_arg)]
+fn get__Tool__inputSchema(scope: &mut v8::PinScope, args: v8::FunctionCallbackArguments, mut rv: v8::ReturnValue) {
+    cv::call(scope, &args, &mut rv, |cx, args| {
+        let this = cx.this(args, Iface::Tool)?;
+        let r: Option<Value> = crate::dom::tool::get_input_schema(cx, this)?;
+        cx.ret(r)
+    });
+}
+
+#[allow(non_snake_case, unused_variables, clippy::let_unit_value, clippy::unit_arg)]
+fn get__Tool__outputSchema(scope: &mut v8::PinScope, args: v8::FunctionCallbackArguments, mut rv: v8::ReturnValue) {
+    cv::call(scope, &args, &mut rv, |cx, args| {
+        let this = cx.this(args, Iface::Tool)?;
+        let r: Option<Value> = crate::dom::tool::get_output_schema(cx, this)?;
+        cx.ret(r)
+    });
+}
+
+#[allow(non_snake_case, unused_variables, clippy::let_unit_value, clippy::unit_arg)]
+fn get__Tool__source(scope: &mut v8::PinScope, args: v8::FunctionCallbackArguments, mut rv: v8::ReturnValue) {
+    cv::call(scope, &args, &mut rv, |cx, args| {
+        let this = cx.this(args, Iface::Tool)?;
+        let r: Option<Obj> = crate::dom::tool::get_source(cx, this)?;
+        cx.ret(r)
+    });
+}
+
+#[allow(non_snake_case, unused_variables, clippy::let_unit_value, clippy::unit_arg)]
+fn get__Tool__origin(scope: &mut v8::PinScope, args: v8::FunctionCallbackArguments, mut rv: v8::ReturnValue) {
+    cv::call(scope, &args, &mut rv, |cx, args| {
+        let this = cx.this(args, Iface::Tool)?;
+        let r: String = crate::dom::tool::get_origin(cx, this)?;
+        cx.ret(r)
+    });
+}
+
+#[allow(non_snake_case, unused_variables, clippy::let_unit_value, clippy::unit_arg)]
+fn get__Tool__annotations(scope: &mut v8::PinScope, args: v8::FunctionCallbackArguments, mut rv: v8::ReturnValue) {
+    cv::call(scope, &args, &mut rv, |cx, args| {
+        let this = cx.this(args, Iface::Tool)?;
+        let r: Option<Value> = crate::dom::tool::get_annotations(cx, this)?;
+        cx.ret(r)
+    });
+}
+
+#[allow(non_snake_case, unused_variables, clippy::let_unit_value, clippy::unit_arg)]
+fn op__Tool__execute(scope: &mut v8::PinScope, args: v8::FunctionCallbackArguments, mut rv: v8::ReturnValue) {
+    cv::call(scope, &args, &mut rv, |cx, args| {
+        let this = cx.this(args, Iface::Tool)?;
+        let a0: Option<Value> = { let v = args.get(0); if v.is_undefined() { None } else { Some(cv::value(cx, v)) } };
+        let a1: ToolExecuteOptions = { let v = args.get(1); if v.is_undefined() { ToolExecuteOptions::default() } else { dict_tool_execute_options(cx, v)? } };
+        let r: Value = crate::dom::tool::execute(cx, this, a0, a1)?;
+        cx.ret(r)
+    });
+}
+
+#[allow(non_snake_case, unused_variables, clippy::let_unit_value, clippy::unit_arg)]
 fn get__ToolActivatedEvent__toolName(scope: &mut v8::PinScope, args: v8::FunctionCallbackArguments, mut rv: v8::ReturnValue) {
     cv::call(scope, &args, &mut rv, |cx, args| {
         let this = cx.this(args, Iface::ToolActivatedEvent)?;
@@ -8336,6 +8437,67 @@ fn ctor__ToolCancelEvent(scope: &mut v8::PinScope, args: v8::FunctionCallbackArg
         let a1: ToolCancelEventInit = { let v = args.get(1); if v.is_undefined() { ToolCancelEventInit::default() } else { dict_tool_cancel_event_init(cx, v)? } };
         let r: Obj = crate::dom::tool_cancel_event::constructor(cx, a0, a1)?;
         cx.constructed(args, r)
+    });
+}
+
+#[allow(non_snake_case, unused_variables, clippy::let_unit_value, clippy::unit_arg)]
+fn op__ToolManager__registerTool(scope: &mut v8::PinScope, args: v8::FunctionCallbackArguments, mut rv: v8::ReturnValue) {
+    cv::call(scope, &args, &mut rv, |cx, args| {
+        let this = cx.this(args, Iface::ToolManager)?;
+        if args.length() <= 0 { return Err(cv::Error::args("ToolManager.registerTool", 0)); }
+        let a0: ToolManagerTool = { let v = args.get(0); dict_tool_manager_tool(cx, v)? };
+        let a1: ToolManagerRegisterToolOptions = { let v = args.get(1); if v.is_undefined() { ToolManagerRegisterToolOptions::default() } else { dict_tool_manager_register_tool_options(cx, v)? } };
+        let r: Value = crate::dom::tool_manager::register_tool(cx, this, a0, a1)?;
+        cx.ret(r)
+    });
+}
+
+#[allow(non_snake_case, unused_variables, clippy::let_unit_value, clippy::unit_arg)]
+fn op__ToolManager__waitForToolsUntil(scope: &mut v8::PinScope, args: v8::FunctionCallbackArguments, mut rv: v8::ReturnValue) {
+    cv::call(scope, &args, &mut rv, |cx, args| {
+        let this = cx.this(args, Iface::ToolManager)?;
+        if args.length() <= 0 { return Err(cv::Error::args("ToolManager.waitForToolsUntil", 0)); }
+        let a0: Value = { let v = args.get(0); cv::value(cx, v) };
+        let r: () = crate::dom::tool_manager::wait_for_tools_until(cx, this, a0)?;
+        cx.ret(r)
+    });
+}
+
+#[allow(non_snake_case, unused_variables, clippy::let_unit_value, clippy::unit_arg)]
+fn get__ToolManager__ontoolactivated(scope: &mut v8::PinScope, args: v8::FunctionCallbackArguments, mut rv: v8::ReturnValue) {
+    cv::call(scope, &args, &mut rv, |cx, args| {
+        let this = cx.this(args, Iface::ToolManager)?;
+        let r = cv::handler_get(cx, this, "toolactivated")?;
+        cx.ret(r)
+    });
+}
+
+#[allow(non_snake_case, unused_variables, clippy::let_unit_value, clippy::unit_arg)]
+fn set__ToolManager__ontoolactivated(scope: &mut v8::PinScope, args: v8::FunctionCallbackArguments, mut rv: v8::ReturnValue) {
+    cv::call(scope, &args, &mut rv, |cx, args| {
+        let this = cx.this(args, Iface::ToolManager)?;
+        let v = cv::opt_value(cx, args.get(0));
+        cv::handler_set(cx, this, "toolactivated", v)?;
+        cx.ret(())
+    });
+}
+
+#[allow(non_snake_case, unused_variables, clippy::let_unit_value, clippy::unit_arg)]
+fn get__ToolManager__ontoolcancel(scope: &mut v8::PinScope, args: v8::FunctionCallbackArguments, mut rv: v8::ReturnValue) {
+    cv::call(scope, &args, &mut rv, |cx, args| {
+        let this = cx.this(args, Iface::ToolManager)?;
+        let r = cv::handler_get(cx, this, "toolcancel")?;
+        cx.ret(r)
+    });
+}
+
+#[allow(non_snake_case, unused_variables, clippy::let_unit_value, clippy::unit_arg)]
+fn set__ToolManager__ontoolcancel(scope: &mut v8::PinScope, args: v8::FunctionCallbackArguments, mut rv: v8::ReturnValue) {
+    cv::call(scope, &args, &mut rv, |cx, args| {
+        let this = cx.this(args, Iface::ToolManager)?;
+        let v = cv::opt_value(cx, args.get(0));
+        cv::handler_set(cx, this, "toolcancel", v)?;
+        cx.ret(())
     });
 }
 
@@ -9781,6 +9943,15 @@ fn op__Window__getSelection(scope: &mut v8::PinScope, args: v8::FunctionCallback
     cv::call(scope, &args, &mut rv, |cx, args| {
         let this = Obj::Window;
         let r: Option<Obj> = crate::dom::window::get_selection(cx, this)?;
+        cx.ret(r)
+    });
+}
+
+#[allow(non_snake_case, unused_variables, clippy::let_unit_value, clippy::unit_arg)]
+fn get__Window__toolManager(scope: &mut v8::PinScope, args: v8::FunctionCallbackArguments, mut rv: v8::ReturnValue) {
+    cv::call(scope, &args, &mut rv, |cx, args| {
+        let this = Obj::Window;
+        let r: Obj = crate::dom::window::get_tool_manager(cx, this)?;
         cx.ret(r)
     });
 }
@@ -32376,6 +32547,31 @@ fn dict_message_event_init(cx: &mut Cx<'_, '_, '_>, v: v8::Local<'_, v8::Value>)
     Ok(d)
 }
 
+/// The `ModelContextGetToolOptions` dictionary.
+#[derive(Debug, Clone)]
+#[allow(missing_docs)]
+pub struct ModelContextGetToolOptions {
+    /// `fromOrigins`.
+    pub from_origins: Option<Vec<String>>,
+}
+
+impl Default for ModelContextGetToolOptions {
+    fn default() -> Self {
+        Self {
+            from_origins: None,
+        }
+    }
+}
+
+#[allow(unused_variables, unused_mut, clippy::all)]
+fn dict_model_context_get_tool_options(cx: &mut Cx<'_, '_, '_>, v: v8::Local<'_, v8::Value>) -> R<ModelContextGetToolOptions> {
+    let mut d = ModelContextGetToolOptions::default();
+    if v.is_null_or_undefined() { return Ok(d); }
+    let obj = cv::object(cx, v, "ModelContextGetToolOptions")?;
+    { let v = cv::get(cx, obj, "fromOrigins")?; if !v.is_undefined() { d.from_origins = Some(cv::seq(cx, v, |cx, v| Ok(cv::string(cx, v)?))?); } }
+    Ok(d)
+}
+
 /// The `ModelContextRegisterToolOptions` dictionary.
 #[derive(Debug, Clone)]
 #[allow(missing_docs)]
@@ -33631,6 +33827,134 @@ fn dict_tool_cancel_event_init(cx: &mut Cx<'_, '_, '_>, v: v8::Local<'_, v8::Val
     Ok(d)
 }
 
+/// The `ToolExecuteOptions` dictionary.
+#[derive(Debug, Clone)]
+#[allow(missing_docs)]
+pub struct ToolExecuteOptions {
+    /// `signal`.
+    pub signal: Option<Obj>,
+}
+
+impl Default for ToolExecuteOptions {
+    fn default() -> Self {
+        Self {
+            signal: None,
+        }
+    }
+}
+
+#[allow(unused_variables, unused_mut, clippy::all)]
+fn dict_tool_execute_options(cx: &mut Cx<'_, '_, '_>, v: v8::Local<'_, v8::Value>) -> R<ToolExecuteOptions> {
+    let mut d = ToolExecuteOptions::default();
+    if v.is_null_or_undefined() { return Ok(d); }
+    let obj = cv::object(cx, v, "ToolExecuteOptions")?;
+    { let v = cv::get(cx, obj, "signal")?; if !v.is_undefined() { d.signal = Some(cv::obj(cx, v, Iface::AbortSignal)?); } }
+    Ok(d)
+}
+
+/// The `ToolManagerRegisterToolOptions` dictionary.
+#[derive(Debug, Clone)]
+#[allow(missing_docs)]
+pub struct ToolManagerRegisterToolOptions {
+    /// `exposedTo`.
+    pub exposed_to: Vec<String>,
+    /// `signal`.
+    pub signal: Option<Obj>,
+}
+
+impl Default for ToolManagerRegisterToolOptions {
+    fn default() -> Self {
+        Self {
+            exposed_to: Vec::new(),
+            signal: None,
+        }
+    }
+}
+
+#[allow(unused_variables, unused_mut, clippy::all)]
+fn dict_tool_manager_register_tool_options(cx: &mut Cx<'_, '_, '_>, v: v8::Local<'_, v8::Value>) -> R<ToolManagerRegisterToolOptions> {
+    let mut d = ToolManagerRegisterToolOptions::default();
+    if v.is_null_or_undefined() { return Ok(d); }
+    let obj = cv::object(cx, v, "ToolManagerRegisterToolOptions")?;
+    { let v = cv::get(cx, obj, "exposedTo")?; if !v.is_undefined() { d.exposed_to = cv::seq(cx, v, |cx, v| Ok(cv::string(cx, v)?))?; } }
+    { let v = cv::get(cx, obj, "signal")?; if !v.is_undefined() { d.signal = Some(cv::obj(cx, v, Iface::AbortSignal)?); } }
+    Ok(d)
+}
+
+/// The `ToolManagerTool` dictionary.
+#[derive(Debug, Clone)]
+#[allow(missing_docs)]
+pub struct ToolManagerTool {
+    /// `execute`.
+    pub execute: Option<Value>,
+    /// `name`.
+    pub name: Option<String>,
+    /// `naturalLanguageProperties`.
+    pub natural_language_properties: Option<NaturalLanguageProperties>,
+}
+
+impl Default for ToolManagerTool {
+    fn default() -> Self {
+        Self {
+            execute: None,
+            name: None,
+            natural_language_properties: None,
+        }
+    }
+}
+
+#[allow(unused_variables, unused_mut, clippy::all)]
+fn dict_tool_manager_tool(cx: &mut Cx<'_, '_, '_>, v: v8::Local<'_, v8::Value>) -> R<ToolManagerTool> {
+    let mut d = ToolManagerTool::default();
+    if v.is_null_or_undefined() { return Ok(d); }
+    let obj = cv::object(cx, v, "ToolManagerTool")?;
+    { let v = cv::get(cx, obj, "execute")?; if !v.is_undefined() { d.execute = Some(cv::value(cx, v)); } }
+    { let v = cv::get(cx, obj, "name")?; if !v.is_undefined() { d.name = Some(cv::string(cx, v)?); } }
+    { let v = cv::get(cx, obj, "naturalLanguageProperties")?; if !v.is_undefined() { d.natural_language_properties = Some(dict_natural_language_properties(cx, v)?); } }
+    Ok(d)
+}
+
+/// The `NaturalLanguageProperties` dictionary.
+#[derive(Debug, Clone)]
+#[allow(missing_docs)]
+pub struct NaturalLanguageProperties {
+    /// `annotations`.
+    pub annotations: Option<ToolAnnotations>,
+    /// `description`.
+    pub description: Option<String>,
+    /// `inputSchema`.
+    pub input_schema: Option<Value>,
+    /// `outputSchema`.
+    pub output_schema: Option<Value>,
+    /// `title`.
+    pub title: Option<String>,
+}
+
+impl Default for NaturalLanguageProperties {
+    fn default() -> Self {
+        Self {
+            annotations: None,
+            description: None,
+            input_schema: None,
+            output_schema: None,
+            title: None,
+        }
+    }
+}
+
+#[allow(unused_variables, unused_mut, clippy::all)]
+fn dict_natural_language_properties(cx: &mut Cx<'_, '_, '_>, v: v8::Local<'_, v8::Value>) -> R<NaturalLanguageProperties> {
+    let mut d = NaturalLanguageProperties::default();
+    if v.is_null_or_undefined() { return Ok(d); }
+    let obj = cv::object(cx, v, "NaturalLanguageProperties")?;
+    { let v = cv::get(cx, obj, "annotations")?; if !v.is_undefined() { d.annotations = Some(dict_tool_annotations(cx, v)?); } }
+    { let v = cv::get(cx, obj, "description")?; if !v.is_undefined() { d.description = Some(cv::string(cx, v)?); } }
+    { let v = cv::get(cx, obj, "inputSchema")?; if !v.is_undefined() { d.input_schema = Some(cv::value(cx, v)); } }
+    { let v = cv::get(cx, obj, "outputSchema")?; if !v.is_undefined() { d.output_schema = Some(cv::value(cx, v)); } }
+    { let v = cv::get(cx, obj, "title")?; if !v.is_undefined() { d.title = Some(cv::string(cx, v)?); } }
+    Ok(d)
+}
+
 /// The `UIEventInit` dictionary.
 #[derive(Debug, Clone)]
 #[allow(missing_docs)]
@@ -34688,8 +35012,9 @@ pub fn templates(scope: &mut v8::PinScope<'_, '_, ()>) -> Vec<v8::Global<v8::Fun
         let inst = f.instance_template(scope);
         inst.set_internal_field_count(cv::FIELDS);
         let proto = f.prototype_template(scope);
-        cv::method(scope, proto.into(), "registerTool", op__ModelContext__registerTool, 1);
+        cv::method(scope, proto.into(), "getTools", op__ModelContext__getTools, 0);
         cv::accessor(scope, proto, "ontoolchange", get__ModelContext__ontoolchange, Some(set__ModelContext__ontoolchange.map_fn_to()));
+        cv::method(scope, proto.into(), "registerTool", op__ModelContext__registerTool, 1);
         cv::accessor(scope, proto, "ontoolactivated", get__ModelContext__ontoolactivated, Some(set__ModelContext__ontoolactivated.map_fn_to()));
         cv::accessor(scope, proto, "ontoolcancel", get__ModelContext__ontoolcancel, Some(set__ModelContext__ontoolcancel.map_fn_to()));
         crate::dom::hooks::template(scope, Iface::ModelContext, f);
@@ -35380,6 +35705,23 @@ pub fn templates(scope: &mut v8::PinScope<'_, '_, ()>) -> Vec<v8::Global<v8::Fun
         crate::dom::hooks::template(scope, Iface::ToggleEvent, f);
         out.push(v8::Global::new(scope, f));
     }
+    { // Tool
+        let f = cv::interface(scope, "Tool", cv::illegal_constructor);
+        let inst = f.instance_template(scope);
+        inst.set_internal_field_count(cv::FIELDS);
+        let proto = f.prototype_template(scope);
+        cv::accessor(scope, proto, "name", get__Tool__name, None);
+        cv::accessor(scope, proto, "title", get__Tool__title, None);
+        cv::accessor(scope, proto, "description", get__Tool__description, None);
+        cv::accessor(scope, proto, "inputSchema", get__Tool__inputSchema, None);
+        cv::accessor(scope, proto, "outputSchema", get__Tool__outputSchema, None);
+        cv::accessor(scope, proto, "source", get__Tool__source, None);
+        cv::accessor(scope, proto, "origin", get__Tool__origin, None);
+        cv::accessor(scope, proto, "annotations", get__Tool__annotations, None);
+        cv::method(scope, proto.into(), "execute", op__Tool__execute, 0);
+        crate::dom::hooks::template(scope, Iface::Tool, f);
+        out.push(v8::Global::new(scope, f));
+    }
     { // ToolActivatedEvent
         let f = cv::interface(scope, "ToolActivatedEvent", ctor__ToolActivatedEvent);
         f.inherit(v8::Local::new(scope, &out[Iface::Event as usize]));
@@ -35398,6 +35740,19 @@ pub fn templates(scope: &mut v8::PinScope<'_, '_, ()>) -> Vec<v8::Global<v8::Fun
         let proto = f.prototype_template(scope);
         cv::accessor(scope, proto, "toolName", get__ToolCancelEvent__toolName, None);
         crate::dom::hooks::template(scope, Iface::ToolCancelEvent, f);
+        out.push(v8::Global::new(scope, f));
+    }
+    { // ToolManager
+        let f = cv::interface(scope, "ToolManager", cv::illegal_constructor);
+        f.inherit(v8::Local::new(scope, &out[Iface::EventTarget as usize]));
+        let inst = f.instance_template(scope);
+        inst.set_internal_field_count(cv::FIELDS);
+        let proto = f.prototype_template(scope);
+        cv::method(scope, proto.into(), "registerTool", op__ToolManager__registerTool, 1);
+        cv::method(scope, proto.into(), "waitForToolsUntil", op__ToolManager__waitForToolsUntil, 1);
+        cv::accessor(scope, proto, "ontoolactivated", get__ToolManager__ontoolactivated, Some(set__ToolManager__ontoolactivated.map_fn_to()));
+        cv::accessor(scope, proto, "ontoolcancel", get__ToolManager__ontoolcancel, Some(set__ToolManager__ontoolcancel.map_fn_to()));
+        crate::dom::hooks::template(scope, Iface::ToolManager, f);
         out.push(v8::Global::new(scope, f));
     }
     { // TreeWalker
@@ -35597,6 +35952,7 @@ pub fn templates(scope: &mut v8::PinScope<'_, '_, ()>) -> Vec<v8::Global<v8::Fun
         cv::method(scope, inst.into(), "requestIdleCallback", op__Window__requestIdleCallback, 1);
         cv::method(scope, inst.into(), "cancelIdleCallback", op__Window__cancelIdleCallback, 1);
         cv::method(scope, inst.into(), "getSelection", op__Window__getSelection, 0);
+        cv::accessor(scope, inst, "toolManager", get__Window__toolManager, None);
         cv::accessor(scope, inst, "onabort", get__Window__onabort, Some(set__Window__onabort.map_fn_to()));
         cv::accessor(scope, inst, "onauxclick", get__Window__onauxclick, Some(set__Window__onauxclick.map_fn_to()));
         cv::accessor(scope, inst, "onbeforeinput", get__Window__onbeforeinput, Some(set__Window__onbeforeinput.map_fn_to()));
@@ -38364,8 +38720,10 @@ pub fn expose(scope: &mut v8::PinScope<'_, '_>, global: v8::Local<'_, v8::Object
     cv::expose(scope, global, &t[Iface::TextEncoder as usize], "TextEncoder");
     cv::expose(scope, global, &t[Iface::TextMetrics as usize], "TextMetrics");
     cv::expose(scope, global, &t[Iface::ToggleEvent as usize], "ToggleEvent");
+    cv::expose(scope, global, &t[Iface::Tool as usize], "Tool");
     cv::expose(scope, global, &t[Iface::ToolActivatedEvent as usize], "ToolActivatedEvent");
     cv::expose(scope, global, &t[Iface::ToolCancelEvent as usize], "ToolCancelEvent");
+    cv::expose(scope, global, &t[Iface::ToolManager as usize], "ToolManager");
     cv::expose(scope, global, &t[Iface::TreeWalker as usize], "TreeWalker");
     cv::expose(scope, global, &t[Iface::UIEvent as usize], "UIEvent");
     cv::expose(scope, global, &t[Iface::URL as usize], "URL");

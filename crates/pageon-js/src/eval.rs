@@ -201,17 +201,30 @@ impl Engine {
         self.finish(out)
     }
 
-    /// The tools a realm's page offers (WebMCP): registered ones, then its tool forms, with
-    /// their provenance.
+    /// The tools a realm's document offers the browser agent (WebMCP): registered ones with
+    /// natural-language properties (either API), then its tool forms, with their provenance.
     pub fn tools(&self, realm: usize) -> Vec<crate::ToolInfo> {
         self.realm(realm)
             .map(|r| {
                 let mut v: Vec<crate::ToolInfo> =
-                    r.st.borrow().tools.iter().map(|t| t.info.clone()).collect();
+                    r.st.borrow()
+                        .tools
+                        .iter()
+                        .filter(|t| t.natural.is_some())
+                        .map(|t| t.info.clone())
+                        .collect();
                 v.extend(crate::dom::webmcp::declared(r));
                 v
             })
             .unwrap_or_default()
+    }
+
+    /// Whether a document of this engine says its tools are not ready yet
+    /// (`waitForToolsUntil` calls pending).
+    pub fn tools_pending(&self) -> bool {
+        self.realms
+            .iter()
+            .any(|(_, r)| crate::dom::webmcp::waiting(r))
     }
 
     /// Submits a form for an agent's tool call (WebMCP's declarative API), as its default
@@ -257,36 +270,36 @@ impl Engine {
             .unwrap_or_default()
     }
 
-    /// Fires `toolactivated` (with `toolName`) at `document.modelContext`.
+    /// Fires `toolactivated` (with `toolName`) for a form tool: at `window.toolManager` and
+    /// at `document.modelContext`.
     pub fn tool_activated(&mut self, realm: usize, name: &str) {
-        let (_, fired) =
-            self.guarded(|e| e.with_cx(realm, |cx| crate::dom::webmcp::activated(cx, name)));
+        let (_, fired) = self.guarded(|e| {
+            e.with_cx(realm, |cx| {
+                crate::dom::webmcp::activated(cx, name, crate::dom::webmcp::Api::Form)
+            })
+        });
         self.terminated(fired, "toolactivated");
     }
 
-    /// Calls the page's tool `name`: its `execute(input, {signal})`, with `input`
-    /// parsed in the realm (it must be a JSON object). Returns what `execute` returned (a
-    /// promise, usually); the caller settles and reads it.
-    pub fn call_tool(&mut self, realm: usize, name: &str, input: &Json) -> Result<Handle, Thrown> {
+    /// Calls the registration `id` of the realm's document (a tool with natural-language
+    /// properties): its `execute(input, {signal})`, with `input` parsed in the realm (it must
+    /// be a JSON object); `toolactivated` fires after. Returns what `execute` returned (a
+    /// promise, usually); the caller settles and reads it, and [`Self::cancel_tool`]s it if it
+    /// is still pending.
+    pub fn call_tool(&mut self, realm: usize, id: u64, input: &Json) -> Result<Handle, Thrown> {
         if self.exhausted() || self.entry(realm).is_none() {
             return self.finish(None);
         }
         let text = input.to_string();
         let (out, fired) = self.guarded(|e| {
             e.with_cx(realm, |cx| {
-                let exec = cx
-                    .st()
-                    .tools
-                    .iter()
-                    .find(|t| t.info.name == name)
-                    .map(|t| t.execute.clone());
-                let Some(exec) = exec else {
-                    return Err((format!("no tool {name:?} on the page"), 0, 0, None));
+                let Some((exec, signal, name, api)) = crate::dom::webmcp::agent_target(cx, id)
+                else {
+                    return Err((format!("no tool with id {id} on the page"), 0, 0, None));
                 };
-                let signal = crate::dom::net::fresh_signal(cx);
                 let signal = cx.wrap(signal);
                 let signal = cx.keep(signal.into());
-                caught(cx, |tc| {
+                let r = caught(cx, |tc| {
                     let f = v8::Local::<v8::Function>::try_from(v8::Local::new(tc, &exec)).ok()?;
                     let s = v8::String::new(tc, &text)?;
                     let parsed = v8::json::parse(tc, s)?;
@@ -302,11 +315,29 @@ impl Engine {
                     options.set(tc, key.into(), sv)?;
                     let recv = v8::undefined(tc).into();
                     f.call(tc, recv, &[parsed, options.into()])
-                })
+                });
+                let _ = crate::dom::webmcp::activated(cx, &name, api);
+                r
             })
         });
         self.terminated(fired, "a tool");
         self.finish(out)
+    }
+
+    /// The agent's tool call did not finish in its window: its signal aborts and `toolcancel`
+    /// fires. A call that finished is forgotten (`finished`).
+    pub fn end_tool_call(&mut self, realm: usize, finished: bool) {
+        let (_, fired) = self.guarded(|e| {
+            e.with_cx(realm, |cx| {
+                if finished {
+                    crate::dom::webmcp::agent_call_done(cx);
+                    Ok(())
+                } else {
+                    crate::dom::webmcp::cancel_agent_call(cx)
+                }
+            })
+        });
+        self.terminated(fired, "toolcancel");
     }
 
     /// Describes a held value as a CDP `RemoteObject` (without `objectId`); by value, objects

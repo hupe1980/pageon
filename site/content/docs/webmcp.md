@@ -1,6 +1,6 @@
 +++
 title = "WebMCP page tools"
-description = "Tools pages declare with WebMCP's document.modelContext are listed first in the agent's view, with their provenance, and called as actions."
+description = "Tools pages declare with WebMCP's window.toolManager are listed first in the agent's view, with their provenance, and called as actions."
 weight = 23
 [extra]
 seo_title = "WebMCP page tools for agents"
@@ -13,14 +13,34 @@ an agent can call `searchFlights({from, to})` instead of operating three widgets
 implements the page side and presents the tools to agents with provenance a page cannot forge.
 
 ```js
-document.modelContext.registerTool({
+window.toolManager.registerTool({
   name: 'searchFlights',
-  description: 'Find flights between two airports',
-  inputSchema: { type: 'object', properties: { from: { type: 'string' }, to: { type: 'string' } } },
-  execute: async ({ from, to }) => ({ flights: await search(from, to) }),
-  annotations: { readOnlyHint: true },
+  naturalLanguageProperties: {
+    description: 'Find flights between two airports',
+    inputSchema: { type: 'object', properties: { from: { type: 'string' }, to: { type: 'string' } } },
+    outputSchema: { type: 'object', properties: { flights: { type: 'array' } } },
+    annotations: { readOnlyHint: true },
+  },
+  execute: async ({ from, to }, { signal }) => ({ flights: await search(from, to, signal) }),
 });
 ```
+
+pageon follows the [draft of 2026-12-18](https://github.com/webmachinelearning/webmcp/blob/66f20ac/index.bs):
+its WebIDL is pageon's binding input, byte for byte. Agents see tools that have
+`naturalLanguageProperties`; a tool without them is only for other documents (below).
+
+## Tools that arrive late
+
+A page that registers tools after loading data says so, and pageon waits for it before the
+first view:
+
+```js
+window.toolManager.waitForToolsUntil(loadCatalog().then(registerCatalogTools));
+```
+
+The wait is bounded: 5 seconds of virtual time after the call, which costs no wall time while
+the page is idle. A promise that never settles ends the wait with a console warning and the
+tools are read as they are. Waits started by an action apply after that action.
 
 ## Forms as tools
 
@@ -53,6 +73,9 @@ Tools are listed first, whenever the set changes:
 tool "searchFlights" "Find flights between two airports" (from: string, to: string) origin https://air.example script https://air.example/app.js read-only
 ```
 
+A tool registered with `annotations.debugging` ends with `debugging`: the page marks it as a
+developer aid, not a feature. Like every hint it is shown and relaxes nothing.
+
 The **origin**, the **script** that registered the tool and whether it came from a
 **third-party frame** are recorded by the engine at registration. A page cannot change them
 later, which is what defeats tools injected by third-party scripts.
@@ -79,9 +102,34 @@ A tool's own annotations never relax anything:
 pageon offers one generic `browser_call_tool` over MCP rather than an MCP tool per page tool:
 putting names chosen by a page into the host's tool list is how tool poisoning reaches a model.
 
-Registration follows the spec: secure contexts only, names of 1–128 characters, cross-origin
-frames only with `<iframe allow="tools">`, and aborting the tool's `signal` unregisters it.
+Registration follows the draft: secure contexts only, names of 1–128 characters of
+`[A-Za-z0-9_.-]`, a non-empty description, schemas that serialize to JSON objects,
+cross-origin frames only with `<iframe allow="tools">`, and aborting the tool's `signal`
+unregisters it. A page sees calls as `toolactivated` events at `window.toolManager`; a call
+the agent stops waiting for aborts the `signal` passed to `execute` and fires `toolcancel`.
 Form tools follow the same rules; at most 64 are listed per document.
+
+## Tools between documents
+
+A document can list and run the tools of the other documents of its page:
+
+```js
+const tools = await document.modelContext.getTools({ fromOrigins: ['https://widget.example'] });
+const result = await tools[0].execute({ q: 'shoes' });   // the result as a JSON string
+```
+
+It sees its own origin's tools and those of origins it names in `fromOrigins`, and only tools
+whose `exposedTo` lists its origin. `toolchange` at `document.modelContext` says when the set
+changes. Calls travel as frame mail: no request leaves the page, at most 1024 wait at once, and
+a tool's owner checks it again when the call arrives, so an unregistered tool fails with
+`NotFoundError` rather than running a replacement.
+
+## The legacy API
+
+Chrome's origin trial still serves the earlier `document.modelContext.registerTool(tool)`, with
+`description` and the schemas at the top level, until Chrome 166. pageon accepts it: both APIs
+share one set of names per document, the first legacy call logs one deprecation warning in the
+console, and [`audit`](@/docs/audit.md) reports the tools to move to `window.toolManager`.
 
 ## For automation clients
 

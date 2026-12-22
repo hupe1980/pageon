@@ -65,6 +65,59 @@ impl Page {
     }
 }
 
+/// Rounds of settling while a page's tools are not ready, at most (each runs one timer or more).
+const MAX_TOOL_ROUNDS: usize = 10_000;
+
+/// After a load or an action settled: keeps settling the engines whose documents say their
+/// tools are not ready yet (WebMCP's `waitForToolsUntil`), timer by timer, until they are
+/// ready or [`pageon_js::READY_TIMEOUT_MS`] of virtual time have passed in that engine, so an
+/// observation lists tools a page registers after it loads. Messages between engines are
+/// delivered after each round. Returns the virtual ms waited in the first engine (the action's
+/// own); a page that never waits returns 0 at the first check.
+pub(crate) fn settle_tools(
+    engines: &[Rc<RefCell<pageon_js::Engine>>],
+    page: Option<&Page>,
+    env: &dyn Env,
+) -> u64 {
+    if !engines.iter().any(|e| e.borrow().tools_pending()) {
+        return 0;
+    }
+    let starts: Vec<u64> = engines.iter().map(|e| e.borrow().now_ms()).collect();
+    let mut done = vec![false; engines.len()];
+    for _ in 0..MAX_TOOL_ROUNDS {
+        let mut any = false;
+        for (i, e) in engines.iter().enumerate() {
+            let mut e = e.borrow_mut();
+            if done[i] || !e.tools_pending() {
+                continue;
+            }
+            let now = e.now_ms();
+            let end = starts[i] + pageon_js::READY_TIMEOUT_MS;
+            if now >= end {
+                done[i] = true;
+                continue;
+            }
+            // Up to the next timer (the call's own deadline is one), never past the bound.
+            let step = e.next_due_ms().unwrap_or(end - now).min(end - now);
+            let s = e.settle(step as f64, env);
+            if s.tasks == 0 && e.now_ms() == now {
+                done[i] = true;
+                continue;
+            }
+            any = true;
+        }
+        if !any {
+            break;
+        }
+        if let Some(page) = page {
+            page.pump(env, 0.0);
+        }
+    }
+    engines
+        .first()
+        .map_or(0, |e| e.borrow().now_ms().saturating_sub(starts[0]))
+}
+
 /// Deepest frame nesting loaded (the top-level document is depth 0).
 pub const MAX_DEPTH: usize = 3;
 /// Most frames loaded per top-level page.

@@ -75,6 +75,11 @@ impl SignalData {
     pub(crate) fn is_aborted(&self) -> bool {
         self.aborted
     }
+
+    /// The abort reason, once aborted.
+    pub(crate) fn reason(&self) -> Option<&Value> {
+        self.reason.as_ref()
+    }
 }
 
 /// An `XMLHttpRequest`.
@@ -1192,6 +1197,12 @@ pub mod response {
     }
 }
 
+/// Aborts a signal with an `AbortError` (a tool execution the caller abandoned).
+pub(crate) fn abort(cx: &mut Cx<'_, '_, '_>, signal: u32) -> R<()> {
+    let r = dom_exception(cx, "AbortError", "the tool call was cancelled");
+    signal_abort(cx, signal, r)
+}
+
 /// Aborts a signal: rejects its queued fetches, fires `abort`, then aborts its dependents.
 fn signal_abort(cx: &mut Cx<'_, '_, '_>, id: u32, reason: v8::Local<'_, v8::Value>) -> R<()> {
     let kept = cx.keep(reason);
@@ -1223,7 +1234,7 @@ fn signal_abort(cx: &mut Cx<'_, '_, '_>, id: u32, reason: v8::Local<'_, v8::Valu
         }
     }
     event_target::fire(cx, Target::Object(id), "abort", false, false)?;
-    // Aborting a registerTool signal unregisters its tools.
+    // Aborting a registerTool signal unregisters its tools; an execute signal cancels.
     super::webmcp::signal_aborted(cx, id)?;
     for d in dependents {
         let r = cx.local(&kept);

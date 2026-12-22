@@ -27,6 +27,12 @@ Unhandled promise rejections appear in page errors.
 `idl/allowlist.toml`. It builds V8 templates, inheritance, brand checks, argument
 conversions, reflected attributes, event handlers and constants.
 
+`idl/SOURCE` names where each file comes from. `webmcp.idl` is the WebMCP draft's IDL at
+the pinned commit, verbatim: xtask's `webmcp_idl_is_the_pinned_draft` checks its SHA-256, and
+`scripts/webmcp-drift.sh` shows what the draft changed since (`cargo xtask webmcp-idl FILE`
+extracts the IDL of a draft). `webmcp-legacy.idl` keeps the members Chrome's origin trial
+still serves.
+
 Implement custom behavior in `src/dom/` and list the member in the allowlist. A missing
 implementation fails compilation. Omitted APIs stay absent so feature detection works.
 See [web platform support](https://hupe1980.github.io/pageon/docs/platform/) for coverage

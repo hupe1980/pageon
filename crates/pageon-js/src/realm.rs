@@ -356,6 +356,10 @@ pub enum Slot {
     UaData,
     /// `document.modelContext` (WebMCP).
     ModelContext,
+    /// `window.toolManager` (WebMCP).
+    ToolManager,
+    /// A `Tool` (WebMCP): a snapshot of one registration, made by `getTools()`.
+    Tool(Box<crate::dom::webmcp::Snapshot>),
     /// `visualViewport`.
     VisualViewport,
     /// `customElements`.
@@ -573,8 +577,10 @@ pub struct State {
     pub window_name: String,
     /// Canvas bitmaps and context state, by element.
     pub canvases: crate::dom::Canvases,
-    /// Tools the page registered (WebMCP), with their provenance.
-    pub tools: Vec<crate::dom::webmcp::Tool>,
+    /// Tools the document registered (WebMCP, both APIs: one map), with their provenance.
+    pub tools: Vec<crate::dom::webmcp::Registration>,
+    /// The document's other WebMCP state: readiness, executions, the legacy warning.
+    pub webmcp: crate::dom::webmcp::DocState,
     /// Form tools (WebMCP's declarative API) seen so far: form, name and the id they were
     /// given, so a form keeps its tool's id while it keeps its name.
     pub declared: Vec<(NodeId, String, u64)>,

@@ -49,8 +49,68 @@ pub struct Message {
     pub origin: String,
     /// The origin the target must have (`None`: any).
     pub target_origin: Option<String>,
-    /// The structured clone.
+    /// The structured clone (`postMessage`; empty for tool messages).
     pub data: Vec<u8>,
+    /// What the message carries.
+    pub kind: Kind,
+}
+
+/// What a [`Message`] carries: `postMessage` data, or WebMCP's calls between documents.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Kind {
+    /// `postMessage`.
+    Post,
+    /// `Tool.execute()`: run registration `id` of the target with `input` (JSON object text).
+    ToolCall {
+        /// The execution.
+        uuid: u64,
+        /// The registration.
+        id: u64,
+        /// The input, as JSON object text.
+        input: String,
+    },
+    /// An execution finished: the result's JSON text, or a `DOMException` name.
+    ToolDone {
+        /// The execution.
+        uuid: u64,
+        /// The result.
+        result: Result<String, &'static str>,
+    },
+    /// The caller abandoned an execution.
+    ToolCancel {
+        /// The execution.
+        uuid: u64,
+    },
+    /// A tool exposed to the target was registered or unregistered (`toolchange`).
+    ToolChange,
+}
+
+/// A registered tool, as every document of the page can see it (WebMCP's `getTools`).
+#[derive(Debug, Clone)]
+pub struct ToolEntry {
+    /// The owner's context.
+    pub context: u32,
+    /// The registration's id (unique in the owner's engine).
+    pub id: u64,
+    /// Name.
+    pub name: String,
+    /// The owner's serialized origin.
+    pub origin: String,
+    /// Origins it is exposed to besides its own (`exposedTo`).
+    pub exposed: Vec<String>,
+    /// Its natural-language properties, if it was registered with them.
+    pub natural: Option<std::rc::Rc<crate::dom::webmcp::Natural>>,
+}
+
+/// A `Tool.execute()` between documents, from the call until its result or cancellation.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Execution {
+    /// Its id.
+    pub uuid: u64,
+    /// The calling document.
+    pub caller: u32,
+    /// The tool's document.
+    pub target: u32,
 }
 
 /// A page's frame tree: every document by context id (0 is the top-level document), and the
@@ -63,6 +123,12 @@ pub struct Frames {
     pub mailbox: VecDeque<Message>,
     /// The mailbox overflowed (one page error per overflow).
     full: bool,
+    /// Registered tools of every document (WebMCP's directory), in registration order.
+    pub tools: Vec<ToolEntry>,
+    /// `Tool.execute()` calls in flight.
+    pub executions: Vec<Execution>,
+    /// The last execution id given.
+    pub execution_seq: u64,
 }
 
 impl Frames {
@@ -78,6 +144,9 @@ impl Frames {
             }],
             mailbox: VecDeque::new(),
             full: false,
+            tools: Vec::new(),
+            executions: Vec::new(),
+            execution_seq: 0,
         }))
     }
 
@@ -139,10 +208,20 @@ impl Frames {
         self.full &= self.mailbox.len() >= MAX_MAIL;
         mine.into()
     }
+
+    /// Queues a message unless [`MAX_MAIL`] wait; `Err(true)` the first time the mailbox is
+    /// found full (report it once), `Err(false)` after.
+    pub(crate) fn enqueue(&mut self, m: Message) -> Result<(), bool> {
+        if self.mailbox.len() >= MAX_MAIL {
+            return Err(!std::mem::replace(&mut self.full, true));
+        }
+        self.mailbox.push_back(m);
+        Ok(())
+    }
 }
 
 /// The tree and this document's context; a document alone gets a tree of its own.
-fn frame_of(cx: &mut Cx<'_, '_, '_>) -> (Rc<RefCell<Frames>>, u32) {
+pub(crate) fn frame_of(cx: &mut Cx<'_, '_, '_>) -> (Rc<RefCell<Frames>>, u32) {
     if let Some(f) = cx.st().frame.clone() {
         return f;
     }
@@ -889,30 +968,27 @@ pub(crate) fn post(
             "the message is larger than 16 MiB",
         ));
     }
-    let mut f = frames.borrow_mut();
-    if f.mailbox.len() >= MAX_MAIL {
-        let first = !std::mem::replace(&mut f.full, true);
-        drop(f);
-        if !first {
-            return Ok(());
-        }
-        cx.realm.shared.borrow_mut().error(
-            crate::PageErrorKind::Exception,
-            format!(
-                "postMessage: {MAX_MAIL} messages are already waiting; further messages are dropped"
-            ),
-            "postMessage",
-        );
-        return Ok(());
-    }
-    f.mailbox.push_back(Message {
+    let queued = frames.borrow_mut().enqueue(Message {
         from: own,
         to,
         origin,
         target_origin: target,
         data,
+        kind: Kind::Post,
     });
+    if queued == Err(true) {
+        mail_full(cx, "postMessage");
+    }
     Ok(())
+}
+
+/// Reports a full mailbox (once per overflow).
+pub(crate) fn mail_full(cx: &Cx<'_, '_, '_>, what: &str) {
+    cx.realm.shared.borrow_mut().error(
+        crate::PageErrorKind::Exception,
+        format!("{what}: {MAX_MAIL} messages are already waiting; further messages are dropped"),
+        what,
+    );
 }
 
 impl crate::Engine {
@@ -944,8 +1020,12 @@ impl crate::Engine {
     }
 }
 
-/// Fires one message at this document's window.
+/// Delivers one message to this document: a `message` event, or WebMCP's tool mail.
 fn deliver(cx: &mut Cx<'_, '_, '_>, m: &Message) {
+    if m.kind != Kind::Post {
+        crate::dom::webmcp::deliver(cx, m);
+        return;
+    }
     let Ok(data) = crate::dom::session::deserialize(cx, &m.data) else {
         return;
     };
