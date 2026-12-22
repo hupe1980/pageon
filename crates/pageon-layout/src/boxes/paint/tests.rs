@@ -1,7 +1,7 @@
 //! Paint and hit tests on hand-built trees (the layout pass does not run: locations, sizes and
 //! borders are set directly on each box's layout).
 
-use std::collections::HashMap;
+use foldhash::{HashMap, HashMapExt as _};
 
 use anyrender::ImageRenderer as _;
 use html5ever::LocalName;

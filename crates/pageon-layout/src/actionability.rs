@@ -48,7 +48,7 @@ fn clips_everything(clip: &str, clip_path: &str) -> bool {
 }
 
 impl Layout {
-    fn clippers(&self) -> &std::collections::HashMap<BoxId, Clip> {
+    fn clippers(&self) -> &foldhash::HashMap<BoxId, Clip> {
         self.clippers.get_or_init(|| {
             let cut = |v: Option<String>| v.is_some_and(|v| v == "hidden" || v == "clip");
             self.tree

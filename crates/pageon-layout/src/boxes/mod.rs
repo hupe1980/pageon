@@ -140,7 +140,7 @@ fn inline_border_box(tree: &Tree, root_id: BoxId, id: BoxId) -> Option<crate::Re
         return rect;
     }
     let bounds = inline.span_bounds.get_or_init(|| {
-        let mut boxes = std::collections::HashMap::new();
+        let mut boxes = foldhash::HashMap::default();
         visit_inline_boxes(tree, root_id, inline, None, |span, r| {
             boxes
                 .entry(span)

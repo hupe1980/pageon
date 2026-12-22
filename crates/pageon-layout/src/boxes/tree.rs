@@ -2,8 +2,8 @@
 //! built from pageon's document (flat tree) with the styler's styles. Layout state (Taffy's
 //! cache and results, inline layouts) lives on its nodes.
 
+use foldhash::{HashMap, HashMapExt as _};
 use std::cell::{Cell, RefCell};
-use std::collections::HashMap;
 
 use html5ever::{LocalName, local_name};
 use pageon_dom::{Dom, NodeData, NodeId};

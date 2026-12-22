@@ -2573,6 +2573,7 @@ dependencies = [
  "color",
  "cssparser",
  "euclid 0.22.14",
+ "foldhash",
  "html5ever",
  "icu_locale_core",
  "icu_properties",

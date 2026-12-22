@@ -196,12 +196,12 @@ pub struct Layout {
     /// to client coordinates, fixed boxes and painting.
     scroll: std::cell::Cell<(f32, f32)>,
     /// Boxes with `position: fixed`: they follow the viewport.
-    fixed: std::collections::HashSet<BoxId>,
+    fixed: foldhash::HashSet<BoxId>,
     /// Paint children, stacking contexts and transforms built (on first paint or hit test:
     /// most layouts only answer geometry).
     painted: std::cell::Cell<bool>,
     /// Boxes that clip their content (found on first use).
-    clippers: std::cell::OnceCell<std::collections::HashMap<BoxId, actionability::Clip>>,
+    clippers: std::cell::OnceCell<foldhash::HashMap<BoxId, actionability::Clip>>,
     error: Option<String>,
     /// Laid out (not only styled).
     boxes: bool,

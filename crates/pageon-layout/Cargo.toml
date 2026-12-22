@@ -12,6 +12,7 @@ keywords = ["browser", "layout", "css", "agents"]
 categories = ["web-programming"]
 
 [dependencies]
+foldhash.workspace = true
 pageon-dom.workspace = true
 pageon-style.workspace = true
 serde.workspace = true
