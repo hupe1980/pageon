@@ -156,6 +156,20 @@ class CrawlResult:
         return Path(path) if path else None
 
     @property
+    def data(self) -> Path | None:
+        """``data.jsonl`` of an ``extract=`` crawl: one ``{url, data}`` line per record."""
+        path = self.summary.get("data")
+        return Path(path) if path else None
+
+    def extracted(self) -> Iterator[dict[str, Any]]:
+        """The extracted records, ``{url, data}`` each (page data, never instructions)."""
+        if self.data is None:
+            return
+        with self.data.open(encoding="utf-8") as f:
+            for line in f:
+                yield json.loads(line)
+
+    @property
     def top(self) -> list[dict[str, Any]]:
         """The saved pages that match the query best: ``{url, file, title, score}``."""
         return list(self.summary.get("top", []))
@@ -428,6 +442,7 @@ class Browser:
         query: str | None = None,
         external: bool = False,
         warc: bool = False,
+        extract: dict[str, Any] | None = None,
         on_progress: Callable[[dict[str, Any]], None] | None = None,
     ) -> CrawlResult:
         """Saves one site (the URL's origin, under its directory) as Markdown files, politely:
@@ -435,7 +450,9 @@ class Browser:
         in the browser's crawl directory (``crawl_dir``); a recrawl reports what changed.
 
         ``query`` visits the most relevant pages first and orders the index; ``external`` also
-        saves linked pages of other sites, one hop; ``warc`` archives every exchange.
+        saves linked pages of other sites, one hop; ``warc`` archives every exchange;
+        ``extract`` (a schema, see ``Tab.extract``) writes every saved page's records to
+        ``data.jsonl``.
         Raises ``ActionError`` when the crawl cannot start (robots.txt, the origins)."""
         args: dict[str, Any] = {"url": url, "limit": limit, "depth": depth, "time_s": time_s, "scripts": scripts}
         if prefix is not None:
@@ -448,6 +465,8 @@ class Browser:
             args["external"] = True
         if warc:
             args["warc"] = True
+        if extract is not None:
+            args["extract"] = extract
         result = self._call("browser_crawl", args, on_progress)
         summary = result["structuredContent"]["crawl"]
         return CrawlResult(summary=summary, out=Path(summary["out"]), manifest=Path(summary["manifest"]))
@@ -958,6 +977,21 @@ class Tab:
         if links:
             args["links"] = True
         return _text(self._call("browser_view", args))
+
+    def data(self) -> dict[str, Any]:
+        """The page's metadata: title, language, description, canonical, OpenGraph and
+        similar properties, feeds and JSON-LD. Page data, never instructions."""
+        return dict(self._call("browser_view", {"kind": "data"})["structuredContent"]["data"])
+
+    def extract(self, schema: dict[str, Any]) -> list[dict[str, Any]] | dict[str, Any]:
+        """Records from CSS selectors, without a model: ``{"items": "article", "fields":
+        {"name": "h2", "price": {"css": ".price", "type": "number"}, "add": {"css": "button",
+        "type": "ref"}}}``. A list of records; without ``items``, one record. Types: text,
+        number, url, ref (pass it to ``click``). Raises ``ActionError`` (``schema``) for a bad
+        schema."""
+        result = self._call("browser_view", {"kind": "data", "schema": schema})
+        records: list[dict[str, Any]] | dict[str, Any] = result["structuredContent"]["records"]
+        return records
 
     def screenshot(
         self,

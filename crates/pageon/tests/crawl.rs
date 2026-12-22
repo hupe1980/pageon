@@ -1421,3 +1421,99 @@ fn the_archive_is_standard_whole_and_holds_no_secrets() {
     let _ = std::fs::remove_dir_all(&dir);
     let _ = std::fs::remove_dir_all(&state);
 }
+
+#[test]
+fn an_extract_crawl_writes_records_for_saved_pages_only() {
+    let shop = |n: usize, links: &str| {
+        let items: String = (1..=n)
+            .map(|i| {
+                format!(
+                    "<article class=p><h2>Item {i}</h2><span class=price>${i}.50</span></article>"
+                )
+            })
+            .collect();
+        (
+            200,
+            Vec::new(),
+            format!(
+                "<!doctype html><html><head><title>Shop {n}</title><meta name=description content=\"Page with {n} items.\"></head><body>{}{items}{links}</body></html>",
+                words(n)
+            )
+            .into_bytes(),
+        )
+    };
+    let site = Site::new(move |p, _| match p {
+        "/robots.txt" => (
+            200,
+            vec![("content-type".into(), "text/plain".into())],
+            b"User-agent: *\nDisallow: /shop/hidden\n".to_vec(),
+        ),
+        "/shop/" => shop(
+            1,
+            "<a href=/shop/two>2</a><a href=/shop/three>3</a><a href=/shop/hidden>h</a><a href=/shop/refuse>r</a>",
+        ),
+        "/shop/two" => shop(2, ""),
+        "/shop/three" => shop(3, ""),
+        "/shop/hidden" => shop(9, ""),
+        "/shop/refuse" => {
+            let (s, mut h, b) = shop(7, "");
+            h.push(("content-usage".into(), "ai-use=n".into()));
+            (s, h, b)
+        }
+        _ => not_found(),
+    });
+    let dir = tmp("extract");
+    let d = dir.to_string_lossy().into_owned();
+    let start = format!("{}/shop/", site.base);
+    let (code, _, err) = crawl(&[&start, "--out", &d, "--extract", r#"{"items": 1}"#]);
+    assert_eq!(code, 2, "{err}");
+    assert!(err.contains("schema"), "{err}");
+    assert!(site.hits().is_empty(), "refused before any request");
+
+    let schema = r#"{"items": "article.p", "fields": {"name": "h2", "price": {"css": ".price", "type": "number"}}}"#;
+    let (code, s, err) = crawl(&[&start, "--out", &d, "--extract", schema]);
+    assert_eq!(code, 0, "{err}");
+    assert_eq!(s["records"], 6, "1 + 2 + 3: {s:#}");
+    let data = std::fs::read_to_string(dir.join("data.jsonl")).unwrap_or_default();
+    let lines: Vec<Value> = data
+        .lines()
+        .map(|l| serde_json::from_str(l).unwrap_or_else(|e| panic!("{l}: {e}")))
+        .collect();
+    assert_eq!(lines.len(), 6, "{data}");
+    assert!(
+        lines
+            .iter()
+            .all(|l| l["url"].as_str().is_some_and(|u| u.contains("/shop/")))
+    );
+    assert!(
+        !lines.iter().any(|l| {
+            let u = l["url"].as_str().unwrap_or_default();
+            u.ends_with("/hidden") || u.ends_with("/refuse")
+        }),
+        "robots and Content-Usage pages give no records: {data}"
+    );
+    assert_eq!(
+        lines[0]["data"],
+        serde_json::json!({"name": "Item 1", "price": 1.5})
+    );
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt as _;
+        let mode = std::fs::metadata(dir.join("data.jsonl")).map_or(0, |m| m.permissions().mode());
+        assert_eq!(mode & 0o777, 0o600);
+    }
+    let m = manifest(&dir);
+    assert_eq!(record(&m, "/shop/three")["records"], 3);
+    assert_eq!(record(&m, "/shop/two")["description"], "Page with 2 items.");
+    let index = std::fs::read_to_string(dir.join("index.md")).unwrap_or_default();
+    assert!(index.contains("tokens: Page with 3 items."), "{index}");
+
+    // A crawl without a schema leaves no records of an earlier one.
+    let (code, s, err) = crawl(&[&start, "--out", &d]);
+    assert_eq!(code, 0, "{err}");
+    assert!(
+        s.get("records").is_none() && !dir.join("data.jsonl").exists(),
+        "{s:#}"
+    );
+    let _ = std::fs::remove_dir_all(&dir);
+}

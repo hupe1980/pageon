@@ -13,7 +13,7 @@ use crate::{LoadOptions, SandboxOptions, Surface};
 /// The arguments `browser_crawl` takes; any other is refused.
 const ARGS: &[&str] = &[
     "url", "limit", "depth", "time_s", "prefix", "exclude", "scripts", "map", "query", "external",
-    "warc",
+    "warc", "extract",
 ];
 
 /// What the server crawls with, before the session's load options are known.
@@ -76,7 +76,8 @@ pub(super) fn definition() -> Value {
             "map": {"type": "boolean"},
             "query": {"type": "string", "maxLength": 200, "description": "Relevant pages first"},
             "external": {"type": "boolean", "description": "Linked other sites, one hop"},
-            "warc": {"type": "boolean", "description": "WARC archive"}
+            "warc": {"type": "boolean", "description": "WARC archive"},
+            "extract": {"type": "object", "description": "Schema: records to data.jsonl"}
         }),
         &["url"],
         json!({"readOnlyHint": true, "destructiveHint": false, "idempotentHint": true, "openWorldHint": true}),
@@ -107,12 +108,18 @@ pub(super) fn call(
     {
         return error(
             format!("browser_crawl takes no argument {k:?}"),
-            "the crawl directory is the server's (--crawl-dir); give url, limit, depth, time_s, prefix, exclude, scripts, map, query, external or warc",
+            "the crawl directory is the server's (--crawl-dir); give url, limit, depth, time_s, prefix, exclude, scripts, map, query, external, warc or extract",
         );
     }
     let Some(url) = args["url"].as_str() else {
         return error("browser_crawl needs url".into(), "give the start URL");
     };
+    if let Some(schema) = args.get("extract")
+        && let Err(e) = crate::data::Schema::parse(schema)
+    {
+        let e = crate::ActionError::Schema(e);
+        return super::tool_error(e.kind(), e.to_string(), e.guidance_for(surface));
+    }
     let start = crate::resolve_target(url);
     let Ok(parsed) = url::Url::parse(&start) else {
         return error(format!("{url}: not a URL"), "give an http(s) URL");
@@ -148,6 +155,7 @@ pub(super) fn call(
         query: args["query"].as_str().map(str::to_string),
         external: args["external"].as_bool().unwrap_or(false),
         warc: args["warc"].as_bool().unwrap_or(false),
+        extract: args.get("extract").cloned(),
     };
     let limit = options.limit;
     let mut progress = |p: &crate::crawl::Progress<'_>| {

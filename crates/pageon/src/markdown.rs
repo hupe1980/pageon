@@ -324,6 +324,36 @@ fn main_content(dom: &Dom, tree: &Tree) -> (Option<NodeId>, Vec<NodeId>) {
 }
 
 /// Escapes Markdown syntax in page text.
+/// Whether an element's own content is shown to a sighted reader (its ancestors decide too).
+/// Without a usable layout, only what the accessibility tree marks not rendered is hidden.
+pub(crate) fn shown(layout: Option<&Layout>, tree: &Tree, id: NodeId) -> bool {
+    match layout {
+        // Clipped away (`overflow: hidden`, `clip`): no one sees it.
+        Some(l) if l.clipped(id) => false,
+        Some(l) => match l.visibility(id) {
+            Visibility::Visible => true,
+            Visibility::NotRendered => false,
+            // No box of its own: `display: contents` or an empty inline; its children decide.
+            Visibility::Hidden => {
+                l.style(id, "display").as_deref() == Some("contents")
+                    || (l
+                        .style(id, "opacity")
+                        .and_then(|o| o.parse::<f32>().ok())
+                        .unwrap_or(1.0)
+                        > 0.01
+                        && !matches!(
+                            l.style(id, "visibility").as_deref(),
+                            Some("hidden" | "collapse")
+                        )
+                        && l.box_of(id).is_none())
+            }
+        },
+        None => tree
+            .node(id)
+            .is_none_or(|n| n.ignored != Some(pageon_ax::Ignored::NotRendered)),
+    }
+}
+
 fn escape(s: &str) -> String {
     let mut out = String::with_capacity(s.len());
     for c in s.chars() {
@@ -353,35 +383,7 @@ impl Md<'_> {
 
     /// Whether the element's content is shown to a sighted reader.
     fn shown(&self, id: NodeId) -> bool {
-        if self.skip.contains(&id) {
-            return false;
-        }
-        match self.layout {
-            // Clipped away (`overflow: hidden`, `clip`): no one sees it.
-            Some(l) if l.clipped(id) => false,
-            Some(l) => match l.visibility(id) {
-                Visibility::Visible => true,
-                Visibility::NotRendered => false,
-                // No box of its own: `display: contents` or an empty inline; its children decide.
-                Visibility::Hidden => {
-                    l.style(id, "display").as_deref() == Some("contents")
-                        || (l
-                            .style(id, "opacity")
-                            .and_then(|o| o.parse::<f32>().ok())
-                            .unwrap_or(1.0)
-                            > 0.01
-                            && !matches!(
-                                l.style(id, "visibility").as_deref(),
-                                Some("hidden" | "collapse")
-                            )
-                            && l.box_of(id).is_none())
-                }
-            },
-            None => self
-                .tree
-                .node(id)
-                .is_none_or(|n| n.ignored != Some(pageon_ax::Ignored::NotRendered)),
-        }
+        !self.skip.contains(&id) && shown(self.layout, self.tree, id)
     }
 
     fn flush(&mut self) {

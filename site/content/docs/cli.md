@@ -42,7 +42,7 @@ pageon close
 | --- | --- |
 | `open URL` | Load a page; starts the session with the [shared options](#options-shared-by-fetch-open-replay-mcp-cdp-and-workflow-run) given here, plus `--idle` (default 30 minutes, `0` never), `--detail`, `--ui` or `--approve` for the [viewer](@/docs/viewer.md), and `--sign-in FILE` ([sign-ins that renew](@/docs/workflows.md#sign-ins-that-renew)) |
 | `click`, `type REF TEXT [--submit]`, `press`, `select`, `paste`, `hover`, `drag`, `scroll`, `wait`, `back`, `forward`, `upload` | [Actions](@/docs/actions.md) on refs |
-| `observe [--full]` · `view [ax\|markdown\|text\|requests\|errors\|console]` · `find WORDS [--under HEADING]` | Read the page or [search one section](@/docs/views.md#finding-elements) |
+| `observe [--full]` · `view [ax\|markdown\|text\|data\|requests\|errors\|console]` · `find WORDS [--under HEADING]` · `extract SCHEMA` | Read the page, [search one section](@/docs/views.md#finding-elements) or [extract records](@/docs/extract.md) |
 | `screenshot FILE [--marks] [--ref REF]` | Pixels to a file; notes on stdout |
 | `tabs`, `reset [STEP]`, `lookahead ACTION…`, `call NAME JSON`, `takeover REASON` | Tabs, [reset and lookahead](@/docs/lookahead.md), [page tools](@/docs/webmcp.md), a person's help |
 | `usage [--json]` | Session totals, ceilings and [request rule matches](@/docs/security.md#request-rules) |
@@ -142,6 +142,7 @@ pageon fetch https://blog.example/post --prefer-markdown  # the site's Markdown,
 | `text` | Readable text (default) |
 | `ax` | [The agent view](@/docs/views.md), with refs |
 | `markdown` | Main content with [reference labels](@/docs/views.md#reading-links). Use `--dump markdown --links` to include URLs |
+| `data` | [Metadata and JSON-LD](@/docs/extract.md) as JSON |
 | `html` | The serialized DOM after scripts ran |
 | `tree` · `boxes` | The element outline; with boxes and hidden/offscreen/covered flags |
 | `errors` | Script errors of the page and its frames |
@@ -154,7 +155,7 @@ Screenshot options: `--screenshot FILE` (`.png`, `.jpg`), `--full-page`, `--mark
 
 | Command | Its own options |
 | --- | --- |
-| `fetch` | `--dump`, `--links`, `--act`, `--expect`, `--viewport WxH`, `--prefer-markdown`, `--approve`, screenshot options |
+| `fetch` | `--dump`, `--links`, `--extract SCHEMA` ([records](@/docs/extract.md#extract-with-a-schema) instead of a dump), `--act`, `--expect`, `--viewport WxH`, `--prefer-markdown`, `--approve`, screenshot options |
 | `replay` | `--to N`, `--live`, `--approve`, `--trace FILE`, `--report` (what each step cost) |
 | `mcp` | `--http [PORT]`, `--allow-origin`, `--otlp URL`, `--detail full\|compact`, `--allow-javascript-exec`, `--ui`, `--approve`, `--sign-in FILE` |
 | `workflow run` | `--param NAME=VALUE`, `--approve` |
@@ -191,9 +192,10 @@ pageon crawl https://docs.example/ --limit 500 --exclude '/blog/**'
 pageon crawl https://docs.example/ --map                     # list sitemap and llms.txt URLs only
 pageon crawl https://docs.example/ --query "rate limits" --limit 30   # most relevant pages first
 pageon crawl https://docs.example/ --external --warc         # linked sites one hop; WARC archive
+pageon crawl https://shop.example/ --extract @schema.json    # records of every page in data.jsonl
 ```
 
-Saves one site as Markdown, politely and within limits (`--limit` 100, `--depth` 3, `--time 10m`). robots.txt always applies to crawls, and pageon identifies as `pageon-crawler`. `--robots ignore`, `--profile chrome`, `--state`, `--secret`, `--file`, `--passkeys` and `--replay` are refused. `--query WORDS` visits the most relevant pages first and orders the index, `--external` also saves linked pages of other sites (one hop, each with its own robots.txt) and `--warc` writes a WARC/1.1 archive under `warc/`. Progress goes to stderr, then the summary line goes to stdout (`--json`: the summary object). When the site refused pages, the ways forward follow on stderr. See [Crawl a site](@/docs/crawl.md).
+Saves one site as Markdown, politely and within limits (`--limit` 100, `--depth` 3, `--time 10m`). robots.txt always applies to crawls, and pageon identifies as `pageon-crawler`. `--robots ignore`, `--profile chrome`, `--state`, `--secret`, `--file`, `--passkeys` and `--replay` are refused. `--query WORDS` visits the most relevant pages first and orders the index, `--external` also saves linked pages of other sites (one hop, each with its own robots.txt) `--warc` writes a WARC/1.1 archive under `warc/` and `--extract SCHEMA` writes [records](@/docs/crawl.md#extract-records) to `data.jsonl`. Progress goes to stderr, then the summary line goes to stdout (`--json`: the summary object). When the site refused pages, the ways forward follow on stderr. See [Crawl a site](@/docs/crawl.md).
 
 ## Options shared by fetch, open, replay, mcp, cdp and workflow run
 

@@ -1049,6 +1049,8 @@ pub enum ActionError {
     Tool(String),
     /// `eval` threw or its promise was rejected (the message is page data).
     Script(String),
+    /// An extraction schema was refused (the message names the field path).
+    Schema(String),
 }
 
 impl ActionError {
@@ -1077,6 +1079,7 @@ impl ActionError {
             Self::Engine(_) => "engine",
             Self::Tool(_) => "tool",
             Self::Script(_) => "script",
+            Self::Schema(_) => "schema",
         }
     }
 
@@ -1136,6 +1139,10 @@ impl ActionError {
                 "fix the expression: it runs in an isolated world over the page's document (its DOM, not its script globals)"
                     .into()
             }
+            Self::Schema(_) => {
+                "fix the schema: {\"items\": CSS, \"fields\": {name: CSS or {css, attr, type: text|number|url|ref, all, items, fields}}}"
+                    .into()
+            }
         }
     }
 }
@@ -1174,6 +1181,7 @@ impl fmt::Display for ActionError {
             Self::Engine(m) => write!(f, "the content process failed: {m}"),
             Self::Tool(m) => write!(f, "tool failed: {m}"),
             Self::Script(m) => write!(f, "script failed: {m}"),
+            Self::Schema(m) => write!(f, "schema refused: {m}"),
         }
     }
 }
@@ -1603,6 +1611,21 @@ impl<'s, E: Env> Tab<'s, E> {
 
     /// Replaces every secret value typed in this session by its handle, and the value of
     /// every credential URL parameter (`?token=…`) by `[redacted]`.
+    /// `v` with every string redacted (secrets inside JSON strings are matched unescaped).
+    pub(crate) fn redact_value(&self, v: serde_json::Value) -> serde_json::Value {
+        use serde_json::Value;
+        match v {
+            Value::String(s) => Value::String(self.redact(s)),
+            Value::Array(a) => Value::Array(a.into_iter().map(|v| self.redact_value(v)).collect()),
+            Value::Object(o) => Value::Object(
+                o.into_iter()
+                    .map(|(k, v)| (self.redact(k), self.redact_value(v)))
+                    .collect(),
+            ),
+            other => other,
+        }
+    }
+
     pub(crate) fn redact(&self, mut s: String) -> String {
         for (value, handle) in self.session.secrets().iter() {
             if !value.is_empty() && s.contains(value.as_str()) {
@@ -1832,9 +1855,10 @@ impl<'s, E: Env> Tab<'s, E> {
     }
 
     /// What a crawl reads from the page: its Markdown view, links to follow, canonical link,
-    /// usage preferences and cache use, with secrets redacted.
-    pub fn crawl_facts(&self) -> crate::crawl::CrawlFacts {
-        crate::crawl::facts::read(self)
+    /// usage preferences, cache use and description, with secrets redacted; with a schema
+    /// (see [`crate::data::Schema`]), the page's records too.
+    pub fn crawl_facts(&self, extract: Option<&crate::data::Schema>) -> crate::crawl::CrawlFacts {
+        crate::crawl::facts::read(self, extract)
     }
 
     /// The HTTP status of the page.
@@ -2924,6 +2948,20 @@ impl<'s, E: Env> Tab<'s, E> {
                 // Reconcile inserted and removed links without advancing the observation.
                 self.episode.elements(&self.doc.capture(viewport));
                 crate::markdown::render(&self.doc, viewport, *budget, Some(&self.episode), *links)
+            }
+            crate::Read::Data { budget } => {
+                let v = crate::data::page_data(&self.doc, *budget);
+                self.redact_value(v).to_string()
+            }
+            crate::Read::Extract { schema } => {
+                let schema = crate::data::Schema::parse(schema).map_err(ActionError::Schema)?;
+                // Reconcile refs first, as the agent view would, so new controls get theirs.
+                self.episode.elements(&capture);
+                let nav = self.doc.nav;
+                let episode = &self.episode;
+                let refs = |id| episode.ref_of("F0", nav, crate::capture::backend(0, id));
+                let r = crate::data::extract(&self.doc, &schema, &refs);
+                self.redact_value(r.to_json()).to_string()
             }
         };
         Ok(self.redact(text))

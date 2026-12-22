@@ -57,10 +57,16 @@ pub struct CrawlFacts {
     pub source: Option<String>,
     /// Bytes of the document's body.
     pub bytes: usize,
+    /// The meta description (else `og:description`), on one line, at most 200 characters.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub description: Option<String>,
+    /// Records extracted with the crawl's schema (`{records, count, stopped?}`), no refs.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub records: Option<serde_json::Value>,
 }
 
-/// Reads the crawl facts of `tab`'s page.
-pub(crate) fn read<E: Env>(tab: &Tab<'_, E>) -> CrawlFacts {
+/// Reads the crawl facts of `tab`'s page; with a schema, its records too.
+pub(crate) fn read<E: Env>(tab: &Tab<'_, E>, extract: Option<&crate::data::Schema>) -> CrawlFacts {
     let doc = &tab.doc;
     let dom = doc.dom();
     let page = Url::parse(doc.final_url()).ok();
@@ -111,7 +117,28 @@ pub(crate) fn read<E: Env>(tab: &Tab<'_, E>) -> CrawlFacts {
         scripted: scripted(dom),
         source: doc.source().map(str::to_string),
         bytes: doc.summary().bytes,
+        description: description(dom).map(|d| tab.redact(d)),
+        records: extract
+            .map(|s| tab.redact_value(crate::data::extract(doc, s, &|_| None).to_json())),
     }
+}
+
+/// `<meta name=description>`, else `og:description`: one line, at most 200 characters.
+fn description(dom: &Dom) -> Option<String> {
+    let content = |key: &str, attr: &str| {
+        elements(dom)
+            .filter_map(|n| dom.get(n))
+            .find(|e| {
+                e.is_html("meta")
+                    && e.attr(attr)
+                        .is_some_and(|v| v.trim().eq_ignore_ascii_case(key))
+            })
+            .and_then(|e| e.attr("content"))
+            .map(|c| c.split_whitespace().collect::<Vec<_>>().join(" "))
+            .filter(|c| !c.is_empty())
+    };
+    let d = content("description", "name").or_else(|| content("og:description", "property"))?;
+    Some(d.chars().take(200).collect())
 }
 
 /// Elements of `dom` in document order.

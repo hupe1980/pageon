@@ -37,6 +37,40 @@ pub use modules::{ScriptKind, script_kind};
 pub use realm::{Dialog, MAX_PER_ACTION, NavRequest, Target};
 pub use serialize::{Depth, LocalKey, LocalValue};
 
+/// A CSS selector list matched as `querySelectorAll` matches it (Stylo's parser), for hosts
+/// that read a document without scripts: no element is focused and no dialog is modal.
+pub struct Selector(select::Selectors);
+
+impl Selector {
+    /// Parses a selector list.
+    pub fn parse(selector: &str) -> Result<Self, String> {
+        select::parse(selector)
+            .map(Self)
+            .map_err(|_| format!("'{selector}' is not a valid selector"))
+    }
+
+    /// The matching descendants of `root` (not `root` itself) in tree order; `first` stops at
+    /// the first.
+    pub fn query(
+        &self,
+        dom: &pageon_dom::Dom,
+        root: pageon_dom::NodeId,
+        first: bool,
+    ) -> Vec<pageon_dom::NodeId> {
+        let cx = select::Ctx {
+            focused: None,
+            modals: &[],
+        };
+        self.0.query(dom, root, cx, first)
+    }
+}
+
+impl std::fmt::Debug for Selector {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("Selector")
+    }
+}
+
 /// What went wrong in a page's scripts.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum PageErrorKind {

@@ -67,6 +67,8 @@ pub enum ViewKind {
     Errors,
     /// Recent console messages and script errors from a live tab.
     Console,
+    /// What the page says about itself: metadata, feeds and JSON-LD, as JSON.
+    Data,
 }
 
 #[derive(Clone, Copy, ValueEnum)]
@@ -255,6 +257,15 @@ pub enum SessionCommand {
         /// Append destination definitions to the markdown view.
         #[arg(long)]
         links: bool,
+    },
+    /// Extract records with a schema of CSS selectors, as JSON (refs for controls).
+    ///
+    /// Examples:
+    ///   pageon extract '{"items": ".product", "fields": {"name": "h2", "price": {"css": ".price", "type": "number"}, "add": {"css": "button", "type": "ref"}}}'
+    ///   pageon extract @schema.json --json
+    Extract {
+        /// The schema as JSON, or @FILE.
+        schema: String,
     },
     /// Find elements by words in their role, name, value or nearby text.
     Find {
@@ -617,7 +628,15 @@ fn tool_call(
             ViewKind::Requests => ("browser_view", json!({"kind": "requests"})),
             ViewKind::Console => ("browser_view", json!({"kind": "console"})),
             ViewKind::Errors => ("browser_view", json!({"kind": "errors"})),
+            ViewKind::Data => ("browser_view", json!({"kind": "data"})),
         },
+        SessionCommand::Extract { schema } => {
+            let schema = read_schema(&schema).map_err(|e| {
+                eprintln!("error: {e}");
+                ExitCode::from(2)
+            })?;
+            ("browser_view", json!({"kind": "data", "schema": schema}))
+        }
         SessionCommand::Find {
             query,
             limit,
@@ -745,6 +764,19 @@ fn tool_call(
         args["expect"] = json!(expect);
     }
     Ok(Some((tool, args, image)))
+}
+
+/// A schema given as JSON text or `@FILE`, checked before it is sent.
+pub fn read_schema(arg: &str) -> Result<Value, String> {
+    let text = match arg.strip_prefix('@') {
+        Some(path) => std::fs::read_to_string(path).map_err(|e| format!("{path}: {e}"))?,
+        None => arg.to_string(),
+    };
+    let v: Value = serde_json::from_str(&text).map_err(|e| {
+        format!("the schema is not JSON ({e})\n  pageon extract '{{\"items\": \".product\", \"fields\": {{\"name\": \"h2\"}}}}'")
+    })?;
+    pageon::data::Schema::parse(&v).map_err(|e| format!("schema refused: {e}"))?;
+    Ok(v)
 }
 
 /// Prints a reply: text to stdout (or stderr for errors), an image to its file.

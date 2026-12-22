@@ -1048,6 +1048,41 @@ def test_crawl_and_map(tmp_path: Path) -> None:
         ranked = browser.crawl("https://docs.test/guide/", query="configuring deployment")
         assert ranked.top and all(t["score"] > 0 for t in ranked.top)
         assert browser.map("https://docs.test/guide/", query="deployment")[0]["found"] == "start"
+        extracted = browser.crawl("https://docs.test/guide/", extract={"fields": {"text": "p"}})
+        assert extracted.summary["records"] == 2
+        assert [r["data"]["text"][:5] for r in extracted.extracted()] == ["Notes", "A. No"]
+        assert result.data is None
+        with pytest.raises(ActionError) as e:
+            browser.crawl("https://docs.test/guide/", extract={"items": 1})
+        assert e.value.kind == "schema"
         with pytest.raises(ActionError) as e:
             browser.crawl("https://elsewhere.test/")
         assert e.value.kind == "crawl"
+
+
+def test_data_and_extract_with_refs_that_act(tmp_path: Path) -> None:
+    body = (ROOT / "bench/fixtures/pages/catalog.html").read_text()
+    log = {
+        "version": 1,
+        "user_agent": "",
+        "exchanges": [_html("https://shop.test/catalog", body)],
+        "clock": [1_800_000_000_000 + i * 1000 for i in range(256)],
+        "random": list(range(1, 65)),
+    }
+    p = tmp_path / "catalog.rec.json"
+    p.write_text(json.dumps(log))
+    with Browser(replay=p, binary=BIN) as browser:
+        tab = browser.open("https://shop.test/catalog")
+        assert tab.data()["jsonld"][0]["@type"] == "ItemList"
+        records = tab.extract(
+            {
+                "items": "article.product",
+                "fields": {"price": {"css": ".price", "type": "number"}, "add": {"css": "button", "type": "ref"}},
+            }
+        )
+        assert len(records) == 29
+        assert records[0]["price"] == 1001.5
+        tab.click(records[2]["add"])
+        assert "Cart: SKU-03" in tab.view("text")
+        with pytest.raises(ActionError):
+            tab.extract({"x": 1})

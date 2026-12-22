@@ -63,6 +63,12 @@ text = "Save a site's docs as Markdown files for an agent, most relevant pages f
 link = "@/docs/crawl.md"
 
 [[extra.features]]
+icon = "M4 6h16M4 12h16M4 18h10M18 16l2 2 3-4"
+title = "Structured extraction"
+text = "Turn product lists and search results into typed JSON with CSS selectors, no model call per page. Each record keeps refs to act on."
+link = "@/docs/extract.md"
+
+[[extra.features]]
 icon = "M14 7a4 4 0 1 1-8 0 4 4 0 1 1 8 0ZM2 21q0-7 9-7m2 3 3 3 6-7"
 title = "Human approval"
 text = "Review a write before sending it, or take over a live tab for login and verification."
@@ -177,6 +183,10 @@ a = "Playwright can connect to pageon over the Chrome DevTools Protocol (CDP). p
 [[extra.faq]]
 q = "Can pageon crawl a website into Markdown for an LLM?"
 a = "Yes. pageon crawl URL saves one site as Markdown files with an index and a manifest. Add --query to save the most relevant pages first. It always respects robots.txt and paces its requests."
+
+[[extra.faq]]
+q = "Can pageon extract structured data without an LLM?"
+a = "Yes. pageon extract takes a schema of CSS selectors and returns typed JSON records (text, number, URL or a clickable ref) for every visible item. view data returns the page's metadata and JSON-LD. crawl --extract does the same for every page of a site."
 
 [[extra.faq]]
 q = "What does offline replay do?"

@@ -1,6 +1,6 @@
 +++
 title = "Crawl a site"
-description = "pageon crawl saves one site as Markdown files for an agent: bounded, polite, robots.txt always respected, most relevant pages first, recrawls report what changed, optional WARC archive."
+description = "pageon crawl saves one site as Markdown files for an agent: bounded, polite, robots.txt always respected, most relevant pages first, structured records per page, recrawls report what changed, optional WARC archive."
 weight = 26
 [extra]
 seo_title = "Polite site crawl to Markdown for AI agents"
@@ -75,6 +75,14 @@ pageon crawl https://docs.example/ --warc
 
 The archive is `warc/pageon-<time>.warc.gz` in the output directory, mode 0600, and a recrawl starts a new one beside it. Each request and its response are written together as one gzip member each, so a killed crawl leaves complete records. Bodies are stored as pageon decoded them, with SHA-1 digests. A 304 becomes a `revisit` record, and a page served fresh from the cache adds nothing. Signature headers are dropped and cookie values removed. An archive stops growing at 1 GiB, and the summary says so. `--warc` cannot be combined with `--map`, `--replay` or `--record`.
 
+## Extract records
+
+`--extract SCHEMA` (JSON or `@file.json`, see [extraction](@/docs/extract.md#extract-with-a-schema)) runs a schema on every saved page and writes one `{"url", "data"}` line per record to `data.jsonl` (mode 0600). The summary counts them in `records`, and each manifest record says how many came from its page. Pages left out for robots.txt or Content-Usage give no records. A bad schema is refused before the first request.
+
+```sh
+pageon crawl https://shop.example/catalog/ --extract '{"items": "article", "fields": {"name": "h2", "price": {"css": ".price", "type": "number"}}}'
+```
+
 ## Politeness
 
 Politeness is not optional for a crawl:
@@ -102,9 +110,10 @@ An identity's purpose is fixed. A crawl refuses a session identity, and a sessio
 docs.example/
 ├── crawl.json        origin, prefix and start of this crawl
 ├── manifest.jsonl    one record per URL, then {"summary": …}
-├── index.md          - [Title](<pages/…>) — URL · N tokens [· score S]
+├── index.md          - [Title](<pages/…>) — URL · N tokens [· score S][: description]
 ├── pages/guide/intro.md
 ├── pages/~other.example/spec.md   --external
+├── data.jsonl        --extract: {"url": …, "data": record} per line
 └── warc/pageon-20261222101500.warc.gz   --warc
 ```
 
@@ -113,7 +122,7 @@ docs.example/
 Manifest lines are written as each URL is decided, so a killed crawl leaves a valid manifest:
 
 ```json
-{"url":"https://docs.example/guide/intro","depth":1,"found":"link","status":200,"outcome":"saved","title":"Intro","tokens":812,"file":"pages/guide/intro.md","links":14,"cache":"revalidated","change":"same"}
+{"url":"https://docs.example/guide/intro","depth":1,"found":"link","status":200,"outcome":"saved","title":"Intro","description":"Install and first steps","tokens":812,"file":"pages/guide/intro.md","links":14,"cache":"revalidated","change":"same"}
 {"url":"https://docs.example/guide/private/x","depth":2,"found":"link","outcome":"robots","reason":"robots.txt disallows it"}
 {"url":"https://docs.example/guide/paid","depth":1,"found":"sitemap","status":402,"outcome":"payment","price":"USD 0.01"}
 ```
@@ -150,6 +159,10 @@ with Browser(read_origins=["https://docs.example"]) as b:
 
     focused = b.crawl("https://docs.example/", query="rate limits", limit=30, warc=True)
     print(focused.top[0]["file"], focused.warc)
+
+    shop = b.crawl("https://shop.example/catalog/", extract={"items": "article", "fields": {"name": "h2"}})
+    for row in shop.extracted():   # {"url": ..., "data": {...}}
+        ...
 ```
 
 The MCP reply names the best matches by file and score only, never page text.

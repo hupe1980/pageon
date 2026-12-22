@@ -149,3 +149,26 @@ fn dense_inline_capture() {
     }
     profile_document("dense-inline", &html);
 }
+
+#[test]
+#[ignore = "timing; run in release on a quiet host"]
+fn extracting_a_thousand_items_is_fast() {
+    let items: String = (0..1000)
+        .map(|i| format!("<li class=p><h2>Item {i}</h2><span class=price>${i}.99</span><a href=/i/{i}>More</a><button>Add</button></li>"))
+        .collect();
+    let doc = pageon::parse(&format!("<ul>{items}</ul>"), "https://a.test/");
+    let schema = pageon::data::Schema::parse(&serde_json::json!({
+        "items": "li.p",
+        "fields": {"name": "h2", "price": {"css": ".price", "type": "number"}, "url": {"css": "a", "type": "url"}}
+    }))
+    .unwrap_or_else(|e| panic!("{e}"));
+    let first = pageon::data::extract(&doc, &schema, &|_| None);
+    assert_eq!(first.count, 1000);
+    let t = std::time::Instant::now();
+    for _ in 0..5 {
+        let _ = pageon::data::extract(&doc, &schema, &|_| None);
+    }
+    let ms = t.elapsed().as_secs_f64() * 1000.0 / 5.0;
+    println!("1,000 items {ms:.1} ms");
+    assert!(ms < 50.0, "{ms:.1} ms");
+}

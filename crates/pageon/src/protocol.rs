@@ -63,6 +63,9 @@ pub(crate) enum Op {
     /// What a crawl reads from the page.
     CrawlFacts {
         tab: u32,
+        /// A schema to extract records with (checked by the broker).
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        extract: Option<serde_json::Value>,
     },
     /// Paint the tab.
     Screenshot {

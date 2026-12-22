@@ -99,13 +99,13 @@ Call `browser_view` with `{"kind":"markdown"}` to read. For `[Guide][e7]`, call 
 
 | Group | Tools |
 | --- | --- |
-| Read | `browser_open`, [`browser_observe`](@/docs/views.md#budgets), [`browser_find`](@/docs/views.md#finding-elements), `browser_view` (`markdown`, `text`, `requests`, `errors`, `console`), `browser_screenshot` |
+| Read | `browser_open`, [`browser_observe`](@/docs/views.md#budgets), [`browser_find`](@/docs/views.md#finding-elements), `browser_view` (`markdown`, `text`, `requests`, `errors`, `console`, and `data` with an optional [`schema`](@/docs/extract.md)), `browser_screenshot` |
 | Inspect writes | `browser_receipt` with `{"id":"…"}` from `structuredContent.receipt.id` returns the [write decisions](@/docs/actions.md#write-receipts) |
 | Tabs | `browser_tabs` (`new`, `select`, `close`, `list`, `usage`) |
 | Act | `browser_click`, `browser_type`, `browser_upload`, `browser_press`, `browser_select`, `browser_paste`, `browser_hover`, `browser_drag`, `browser_scroll`, `browser_wait`, `browser_back`, `browser_forward`, `browser_call_tool` |
 | Explore | `browser_lookahead`, `browser_reset` |
 | Reuse | `browser_workflow_save`, `browser_workflow_run` |
-| Sites | [`browser_crawl`](@/docs/crawl.md#mcp-and-python) saves a site as Markdown files under `--crawl-dir` and answers with a summary; `query` visits the most relevant pages first, `external` adds linked sites one hop, `warc` archives every exchange, `{"map": true}` lists its URLs |
+| Sites | [`browser_crawl`](@/docs/crawl.md#mcp-and-python) saves a site as Markdown files under `--crawl-dir` and answers with a summary; `query` visits the most relevant pages first, `external` adds linked sites one hop, `warc` archives every exchange, `extract` writes records to `data.jsonl`, `{"map": true}` lists its URLs |
 | People | `browser_takeover` |
 
 With request rules enabled, `browser_reset`, `browser_lookahead` and

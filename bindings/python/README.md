@@ -60,6 +60,7 @@ Live sessions allow reads by default. Pass `read_origins=["https://docs.example"
 | --- | --- |
 | `view(links=True)` | Include Markdown URL definitions. For `[Guide][e7]`, use `tab.click("e7")` in the same tab |
 | `observe(detail=…)`, `view(kind="markdown", *, links=False)`, `find(query, under=None)` | The agent view (full, compact or what changed); `markdown`, `text`, `errors`, `console`, `requests`; `tab.find("product 7")` ranks complete matches first and accepts an optional section heading |
+| `data()`, `extract(schema)` | Metadata and JSON-LD; typed records from CSS selectors, with `ref` fields to click |
 | `click`, `type`, `upload`, `press`, `select`, `paste`, `hover`, `drag`, `scroll`, `wait`, `back`, `forward` | Actions; each returns an `Outcome`, or raises `ActionError` with `kind` and `guidance` |
 | `screenshot(marks=…)`, `crop(ref)` | Pixels, with set-of-marks or provenance |
 | `reset(step)` | Go back to a step exactly, sending nothing again |

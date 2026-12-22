@@ -6,6 +6,16 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Breaking changes
+
+- `Tab::crawl_facts`, `SandboxTab::crawl_facts` and `crawl::Pages::load` take an optional extraction schema.
+
+### Added
+
+- The `data` view: a page's title, language, description, canonical URL, OpenGraph, Twitter, article and product properties, feeds and JSON-LD as JSON (`view data`, `fetch --dump data`, MCP `browser_view` kind `data`, Python `Tab.data()`).
+- Schema extraction: `pageon extract SCHEMA` and `fetch --extract SCHEMA` turn repeated items into typed records (`text`, `number`, `url`, `ref`) from CSS selectors, visible items only, bounded at 1,000 records and 256 KiB. `ref` fields are clickable. MCP `browser_view` with `schema`, Python `Tab.extract()`.
+- `pageon crawl --extract SCHEMA` writes every saved page's records to `data.jsonl` and counts them in the summary (MCP `extract`, Python `crawl(extract=)`, `CrawlResult.extracted()`). Manifest records and `index.md` lines carry the page's description.
+
 ## [0.9.0] - 2026-12-22
 
 ### Breaking changes

@@ -20,6 +20,8 @@ pageon type e3 "ada@example.com"     # replaces the field's text; --submit press
 pageon find "sign in"                # search the whole page for elements
 pageon view markdown                 # [Guide][e7] means click e7
 pageon view markdown --links         # include destination URLs
+pageon view data                     # metadata and JSON-LD as JSON
+pageon extract '{"items": "article", "fields": {"name": "h2", "add": {"css": "button", "type": "ref"}}}'
 pageon close                         # end the session
 ```
 
@@ -107,6 +109,7 @@ For scripts add `--json` to a session command or `fetch`. Read `ok`, then `text`
 ## Tips
 
 - `find "product 7"` lists complete matches before partial ones. Numbers match exactly. Check flags such as `disabled` before acting.
+- Use `extract` for lists (products, results, rows): typed JSON records from CSS selectors, with `ref` fields to click. One call replaces many reads.
 - Use `view markdown` to read articles. A region ending in `… 8 more: link×8` has eight omitted links. The final count includes them.
 - After an error, follow its guidance line; an unknown ref means: `observe` first.
 - Long output: redirect it (`pageon view > page.txt`) and grep.

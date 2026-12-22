@@ -96,6 +96,9 @@ pub struct CrawlOptions {
     pub external: bool,
     /// Archive every exchange as WARC/1.1 under `<out>/warc/`.
     pub warc: bool,
+    /// Extract records from every saved page with this schema (see [`crate::data::Schema`])
+    /// into `<out>/data.jsonl`.
+    pub extract: Option<serde_json::Value>,
 }
 
 impl Default for CrawlOptions {
@@ -115,6 +118,7 @@ impl Default for CrawlOptions {
             query: None,
             external: false,
             warc: false,
+            extract: None,
         }
     }
 }
@@ -214,6 +218,12 @@ pub struct Summary {
     /// Archiving stopped at its size limit.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub warc_full: bool,
+    /// Records written to `data.jsonl` (`--extract`).
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub records: usize,
+    /// `data.jsonl` (`--extract`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub data: Option<String>,
 }
 
 /// A saved page that matches the query.
@@ -274,21 +284,37 @@ impl std::error::Error for CrawlError {}
 
 /// What loads pages: a sandbox, or a session in this process.
 pub trait Pages {
-    /// Loads `url` and reads its crawl facts.
-    fn load(&mut self, url: &str, options: LoadOptions) -> Result<CrawlFacts, LoadError>;
+    /// Loads `url` and reads its crawl facts; with a schema, its records too.
+    fn load(
+        &mut self,
+        url: &str,
+        options: LoadOptions,
+        extract: Option<&serde_json::Value>,
+    ) -> Result<CrawlFacts, LoadError>;
 }
 
 impl<E: Env> Pages for crate::Sandbox<E> {
-    fn load(&mut self, url: &str, options: LoadOptions) -> Result<CrawlFacts, LoadError> {
+    fn load(
+        &mut self,
+        url: &str,
+        options: LoadOptions,
+        extract: Option<&serde_json::Value>,
+    ) -> Result<CrawlFacts, LoadError> {
         let mut tab = self.open(url, options)?;
-        tab.crawl_facts()
+        tab.crawl_facts(extract)
             .map_err(|e| LoadError::Sandbox(e.to_string()))
     }
 }
 
 impl<E: Env> Pages for crate::Session<E> {
-    fn load(&mut self, url: &str, options: LoadOptions) -> Result<CrawlFacts, LoadError> {
-        Ok(self.open(url, options)?.crawl_facts())
+    fn load(
+        &mut self,
+        url: &str,
+        options: LoadOptions,
+        extract: Option<&serde_json::Value>,
+    ) -> Result<CrawlFacts, LoadError> {
+        let schema = extract.and_then(|s| crate::data::Schema::parse(s).ok());
+        Ok(self.open(url, options)?.crawl_facts(schema.as_ref()))
     }
 }
 
@@ -426,6 +452,10 @@ pub fn run(
         .map(rank::Query::parse)
         .transpose()
         .map_err(CrawlError::Refused)?;
+    if let Some(schema) = &o.extract {
+        crate::data::Schema::parse(schema)
+            .map_err(|e| CrawlError::Refused(format!("schema refused: {e}")))?;
+    }
     let start = Url::parse(&o.start)
         .map_err(|e| CrawlError::Refused(format!("{}: not a URL ({e})", o.start)))?;
     let scope = Scope::new(&start, o.prefix.as_deref(), &o.exclude).map_err(CrawlError::Refused)?;
@@ -519,6 +549,9 @@ pub fn run(
     s.out = Some(o.out.display().to_string());
     s.manifest = Some(o.out.join("manifest.jsonl").display().to_string());
     s.index = Some(o.out.join("index.md").display().to_string());
+    if o.extract.is_some() {
+        s.data = Some(o.out.join("data.jsonl").display().to_string());
+    }
 
     let mut discovered = false;
     let mut last: Option<String> = None;
@@ -764,6 +797,7 @@ pub fn run(
             rec.links = Some(found);
         }
         rec.title = Some(facts.title.clone()).filter(|t| !t.is_empty());
+        rec.description.clone_from(&facts.description);
         let usage = [facts.usage.as_deref(), rules.usage(url.path())];
         if !page_start
             && pageon_net::aipref::disallows(
@@ -787,8 +821,22 @@ pub fn run(
                 c.hashes.insert(h.clone(), facts.url.clone());
                 let change = out.change(&e.url, &h);
                 let file = out
-                    .save(&e.url, &facts.title, &facts.markdown, &h, facts.tokens)
+                    .save(
+                        &e.url,
+                        &facts.title,
+                        facts.description.as_deref(),
+                        &facts.markdown,
+                        &h,
+                        facts.tokens,
+                    )
                     .map_err(CrawlError::Refused)?;
+                // A list with `items`, else one record.
+                if let Some(r) = facts.records.as_ref().map(|r| &r["records"]) {
+                    let list = r.as_array().map_or(std::slice::from_ref(r), Vec::as_slice);
+                    let n = out.records(&e.url, list).map_err(CrawlError::Refused)?;
+                    rec.records = Some(n);
+                    s.records += n;
+                }
                 rec.outcome = Some(Outcome::Saved);
                 if let Some(q) = &c.query {
                     let counts = q.counts(&format!("{} {}", facts.title, facts.markdown));
@@ -1092,7 +1140,7 @@ impl Crawl<'_> {
                 return Err((Outcome::Unvisited, "interrupted".into()));
             }
             let began = clock.ms();
-            let r = pages.load(url.as_str(), options.clone());
+            let r = pages.load(url.as_str(), options.clone(), self.o.extract.as_ref());
             let now = clock.ms();
             let latency = now - began;
             match r {

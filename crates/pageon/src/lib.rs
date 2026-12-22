@@ -45,6 +45,7 @@ mod config;
 #[doc(hidden)]
 pub mod content;
 pub mod crawl;
+pub mod data;
 mod documents;
 mod error;
 mod files;
@@ -369,6 +370,16 @@ pub enum Read {
         /// Append destinations for the retained links.
         links: bool,
     },
+    /// What the page says about itself (see [`data::page_data`]), as JSON within a budget.
+    Data {
+        /// Maximum tokens.
+        budget: Budget,
+    },
+    /// Records extracted with a schema (see [`data::Schema`]), as JSON.
+    Extract {
+        /// The schema, checked before anything is read.
+        schema: serde_json::Value,
+    },
 }
 
 /// Dump formats.
@@ -395,6 +406,8 @@ pub enum Dump {
     Errors,
     /// Recent console messages and script errors from a live tab.
     Console,
+    /// What the page says about itself: metadata, feeds and JSON-LD (see [`data::page_data`]).
+    Data,
 }
 
 /// Parses an HTML string as if it were loaded from `base_url` (no network, no environment).
@@ -541,6 +554,7 @@ impl Document {
             Dump::MarkdownLinks => self.markdown_links(Viewport::default(), Budget::o200k(4000)),
             // Only the live tab has the vault context to redact console messages.
             Dump::Console => "console requires a live tab".into(),
+            Dump::Data => data::page_data(self, Budget::o200k(4000)).to_string(),
             Dump::Errors => {
                 let mut out = Vec::new();
                 let mut stack = vec![self];
@@ -571,6 +585,7 @@ impl Document {
             Dump::Ax => self.ax(viewport, budget),
             Dump::Markdown => self.markdown(viewport, budget),
             Dump::MarkdownLinks => self.markdown_links(viewport, budget),
+            Dump::Data => data::page_data(self, budget).to_string(),
             other => self.dump(other),
         }
     }

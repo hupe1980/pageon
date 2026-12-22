@@ -1,7 +1,8 @@
 //! A crawl's directory: `crawl.json` (whose crawl it is), `pages/…md` (one Markdown file per
 //! saved page), `manifest.jsonl` (one line per URL, flushed as the crawl goes, then a summary
-//! line) and `index.md`. Directories are the owner's only (0700), files too (0600). The
-//! directory always matches its manifest: files the manifest does not list are removed.
+//! line), `index.md` and, with a schema, `data.jsonl` (one line per record). Directories are
+//! the owner's only (0700), files too (0600). The directory always matches its manifest: files
+//! the manifest does not list are removed.
 
 use std::collections::{HashMap, HashSet};
 use std::io::Write as _;
@@ -111,6 +112,12 @@ pub struct Record {
     /// The page's title.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub title: Option<String>,
+    /// The page's description, on one line, at most 200 characters.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub description: Option<String>,
+    /// Records extracted from the page (`--extract`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub records: Option<usize>,
     /// Tokens (o200k) of the saved Markdown.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tokens: Option<usize>,
@@ -146,15 +153,26 @@ pub struct Record {
 /// The previous crawl's saved pages: URL → (hash, file).
 type Previous = HashMap<String, (String, String)>;
 
+/// A page saved by this crawl, for `index.md`.
+struct Saved {
+    file: String,
+    title: String,
+    url: String,
+    tokens: usize,
+    description: Option<String>,
+}
+
 /// An open crawl directory.
 pub struct Output {
     dir: PathBuf,
     /// The crawled origin: pages of other origins go under `pages/~host/`.
     origin: String,
     manifest: std::fs::File,
+    /// `data.jsonl`, with a schema.
+    data: Option<std::fs::File>,
     previous: Previous,
-    /// Files saved by this crawl (relative to `dir`), with their titles and URLs, in order.
-    saved: Vec<(String, String, String, usize)>,
+    /// Pages saved by this crawl, in order.
+    saved: Vec<Saved>,
     /// Names in use, lowercased (case-insensitive file systems).
     taken: HashSet<String>,
 }
@@ -335,6 +353,8 @@ impl Output {
         #[cfg(unix)]
         std::os::unix::fs::OpenOptionsExt::mode(&mut o, 0o600);
         let manifest = o.open(&manifest_path).map_err(|e| io(&manifest_path, e))?;
+        // Records belong to the crawl that extracted them.
+        let _ = std::fs::remove_file(dir.join("data.jsonl"));
         let taken = previous
             .values()
             .map(|(_, f)| f.to_ascii_lowercase())
@@ -343,6 +363,7 @@ impl Output {
             dir: dir.to_path_buf(),
             origin: origin.to_string(),
             manifest,
+            data: None,
             previous,
             saved: Vec::new(),
             taken,
@@ -368,12 +389,38 @@ impl Output {
         self.previous.contains_key(url)
     }
 
+    /// Writes extracted records to `data.jsonl` (0600), one `{url, data}` line each.
+    /// Returns how many were written.
+    pub fn records(&mut self, url: &str, records: &[serde_json::Value]) -> Result<usize, String> {
+        let path = self.dir.join("data.jsonl");
+        if self.data.is_none() {
+            let mut o = std::fs::OpenOptions::new();
+            o.write(true).create(true).truncate(true);
+            #[cfg(unix)]
+            std::os::unix::fs::OpenOptionsExt::mode(&mut o, 0o600);
+            self.data = Some(o.open(&path).map_err(|e| io(&path, e))?);
+        }
+        let Some(f) = self.data.as_mut() else {
+            return Ok(0);
+        };
+        let mut lines = Vec::new();
+        for r in records {
+            serde_json::to_writer(&mut lines, &serde_json::json!({"url": url, "data": r}))
+                .map_err(|e| e.to_string())?;
+            lines.push(b'\n');
+        }
+        f.write_all(&lines).map_err(|e| io(&path, e))?;
+        f.flush().map_err(|e| io(&path, e))?;
+        Ok(records.len())
+    }
+
     /// Saves a page: frontmatter and Markdown under `pages/`, unless the previous crawl saved
     /// the same content there. Returns the file, relative to the directory.
     pub fn save(
         &mut self,
         url: &str,
         title: &str,
+        description: Option<&str>,
         markdown: &str,
         hash: &str,
         tokens: usize,
@@ -403,8 +450,13 @@ impl Output {
             );
             write_atomic(&path, text.as_bytes())?;
         }
-        self.saved
-            .push((rel.clone(), title.to_string(), url.to_string(), tokens));
+        self.saved.push(Saved {
+            file: rel.clone(),
+            title: title.to_string(),
+            url: url.to_string(),
+            tokens,
+            description: description.map(str::to_string),
+        });
         Ok(rel)
     }
 
@@ -533,11 +585,18 @@ impl Output {
             .enumerate()
             .map(|(i, (f, sc))| (f.as_str(), (i, *sc)))
             .collect();
-        let mut listed: Vec<&(String, String, String, usize)> = self.saved.iter().collect();
+        let mut listed: Vec<&Saved> = self.saved.iter().collect();
         if !order.is_empty() {
-            listed.sort_by_key(|(f, ..)| scores.get(f.as_str()).map_or(usize::MAX, |s| s.0));
+            listed.sort_by_key(|p| scores.get(p.file.as_str()).map_or(usize::MAX, |s| s.0));
         }
-        for (file, title, url, tokens) in listed {
+        for Saved {
+            file,
+            title,
+            url,
+            tokens,
+            description,
+        } in listed
+        {
             let title = if title.trim().is_empty() {
                 url.as_str()
             } else {
@@ -547,8 +606,12 @@ impl Output {
                 .get(file.as_str())
                 .map(|(_, sc)| format!(" · score {:.2}", sc))
                 .unwrap_or_default();
+            let about = description
+                .as_deref()
+                .map(|d| format!(": {}", one_line(d)))
+                .unwrap_or_default();
             index.push_str(&format!(
-                "- [{}](<{}>) — {} · {tokens} tokens{score}\n",
+                "- [{}](<{}>) — {} · {tokens} tokens{score}{about}\n",
                 one_line(title),
                 file,
                 one_line(url)
@@ -557,7 +620,7 @@ impl Output {
         write_atomic(&self.dir.join("index.md"), index.as_bytes())?;
         prune(
             &self.dir,
-            &self.saved.iter().map(|(f, ..)| f.clone()).collect(),
+            &self.saved.iter().map(|p| p.file.clone()).collect(),
         );
         let _ = std::fs::remove_file(self.dir.join("manifest.prev.jsonl"));
         Ok(())
@@ -664,6 +727,7 @@ mod tests {
             .save(
                 "https://a.test/x",
                 "X\n[evil](javascript:1)",
+                None,
                 "# X",
                 "h1",
                 2,

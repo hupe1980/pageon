@@ -1,0 +1,201 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Catalog · pageon fixture</title>
+<meta name="description" content="Thirty products for extraction tests.">
+<meta property="og:title" content="Catalog">
+<meta property="og:type" content="website">
+<link rel="canonical" href="https://shop.example/catalog">
+<link rel="alternate" type="application/rss+xml" title="New products" href="/feed.xml">
+<script type="application/ld+json">{"@context": "https://schema.org", "@type": "ItemList", "name": "Catalog", "numberOfItems": 30}</script>
+<style>.product { border: 1px solid #ccc; margin: 4px; padding: 4px; }</style>
+</head>
+<body>
+<main>
+<h1>Catalog</h1>
+<p id="cart">Cart: empty</p>
+  <article class="product" data-sku="SKU-01">
+    <h2>Product 1</h2>
+    <p class="price">1.001,50 €</p>
+    <a href="/products/1">Details</a>
+    <button type="button" onclick="added('SKU-01')">Add to cart</button>
+  </article>
+  <article class="product" data-sku="SKU-02">
+    <h2>Product 2</h2>
+    <p class="price">$2,002.25</p>
+    <a href="/products/2">Details</a>
+    <button type="button" onclick="added('SKU-02')">Add to cart</button>
+  </article>
+  <article class="product" data-sku="SKU-03">
+    <h2>Product 3</h2>
+    <p class="price">1.003,50 €</p>
+    <a href="/products/3">Details</a>
+    <button type="button" onclick="added('SKU-03')">Add to cart</button>
+  </article>
+  <article class="product" data-sku="SKU-04">
+    <h2>Product 4</h2>
+    <p class="price">$4,004.25</p>
+    <a href="/products/4">Details</a>
+    <button type="button" onclick="added('SKU-04')">Add to cart</button>
+  </article>
+  <article class="product" data-sku="SKU-05">
+    <h2>Product 5</h2>
+    <p class="price">1.005,50 €</p>
+    <a href="/products/5">Details</a>
+    <button type="button" onclick="added('SKU-05')">Add to cart</button>
+  </article>
+  <article class="product" data-sku="SKU-06">
+    <h2>Product 6</h2>
+    <p class="price">$6,006.25</p>
+    <a href="/products/6">Details</a>
+    <button type="button" onclick="added('SKU-06')">Add to cart</button>
+  </article>
+  <article class="product" data-sku="SKU-07">
+    <h2>Product 7</h2>
+    <p class="price">1.007,50 €</p>
+    <a href="/products/7">Details</a>
+    <button type="button" onclick="added('SKU-07')">Add to cart</button>
+  </article>
+  <article class="product" data-sku="SKU-08">
+    <h2>Product 8</h2>
+    <p class="price">$8,008.25</p>
+    <a href="/products/8">Details</a>
+    <button type="button" onclick="added('SKU-08')">Add to cart</button>
+  </article>
+  <article class="product" data-sku="SKU-09">
+    <h2>Product 9</h2>
+    <p class="price">1.009,50 €</p>
+    <a href="/products/9">Details</a>
+    <button type="button" onclick="added('SKU-09')">Add to cart</button>
+  </article>
+  <article class="product" data-sku="SKU-10">
+    <h2>Product 10</h2>
+    <p class="price">$10,010.25</p>
+    <a href="/products/10">Details</a>
+    <button type="button" onclick="added('SKU-10')">Add to cart</button>
+  </article>
+  <article class="product" data-sku="SKU-11">
+    <h2>Product 11</h2>
+    <p class="price">1.011,50 €</p>
+    <a href="/products/11">Details</a>
+    <button type="button" onclick="added('SKU-11')">Add to cart</button>
+  </article>
+  <article class="product" data-sku="SKU-12">
+    <h2>Product 12</h2>
+    <p class="price">$12,012.25</p>
+    <a href="/products/12">Details</a>
+    <button type="button" onclick="added('SKU-12')">Add to cart</button>
+  </article>
+  <article class="product" style="display:none" data-sku="SKU-13">
+    <h2>Product 13</h2>
+    <p class="price">1.013,50 €</p>
+    <a href="/products/13">Details</a>
+    <button type="button" onclick="added('SKU-13')">Add to cart</button>
+  </article>
+  <article class="product" data-sku="SKU-14">
+    <h2>Product 14</h2>
+    <p class="price">$14,014.25</p>
+    <a href="/products/14">Details</a>
+    <button type="button" onclick="added('SKU-14')">Add to cart</button>
+  </article>
+  <article class="product" data-sku="SKU-15">
+    <h2>Product 15</h2>
+    <p class="price">1.015,50 €</p>
+    <a href="/products/15">Details</a>
+    <button type="button" onclick="added('SKU-15')">Add to cart</button>
+  </article>
+  <article class="product" data-sku="SKU-16">
+    <h2>Product 16</h2>
+    <p class="price">$16,016.25</p>
+    <a href="/products/16">Details</a>
+    <button type="button" onclick="added('SKU-16')">Add to cart</button>
+  </article>
+  <article class="product" data-sku="SKU-17">
+    <h2>Product 17</h2>
+    <p class="price">1.017,50 €</p>
+    <a href="/products/17">Details</a>
+    <button type="button" onclick="added('SKU-17')">Add to cart</button>
+  </article>
+  <article class="product" data-sku="SKU-18">
+    <h2>Product 18</h2>
+    <p class="price">$18,018.25</p>
+    <a href="/products/18">Details</a>
+    <button type="button" onclick="added('SKU-18')">Add to cart</button>
+  </article>
+  <article class="product" data-sku="SKU-19">
+    <h2>Product 19</h2>
+    <p class="price">1.019,50 €</p>
+    <a href="/products/19">Details</a>
+    <button type="button" onclick="added('SKU-19')">Add to cart</button>
+  </article>
+  <article class="product" data-sku="SKU-20">
+    <h2>Product 20</h2>
+    <p class="price">$20,020.25</p>
+    <a href="/products/20">Details</a>
+    <button type="button" onclick="added('SKU-20')">Add to cart</button>
+  </article>
+  <article class="product" data-sku="SKU-21">
+    <h2>Product 21</h2>
+    <p class="price">1.021,50 €</p>
+    <a href="/products/21">Details</a>
+    <button type="button" onclick="added('SKU-21')">Add to cart</button>
+  </article>
+  <article class="product" data-sku="SKU-22">
+    <h2>Product 22</h2>
+    <p class="price">$22,022.25</p>
+    <a href="/products/22">Details</a>
+    <button type="button" onclick="added('SKU-22')">Add to cart</button>
+  </article>
+  <article class="product" data-sku="SKU-23">
+    <h2>Product 23</h2>
+    <p class="price">1.023,50 €</p>
+    <a href="/products/23">Details</a>
+    <button type="button" onclick="added('SKU-23')">Add to cart</button>
+  </article>
+  <article class="product" data-sku="SKU-24">
+    <h2>Product 24</h2>
+    <p class="price">$24,024.25</p>
+    <a href="/products/24">Details</a>
+    <button type="button" onclick="added('SKU-24')">Add to cart</button>
+  </article>
+  <article class="product" data-sku="SKU-25">
+    <h2>Product 25</h2>
+    <p class="price">1.025,50 €</p>
+    <a href="/products/25">Details</a>
+    <button type="button" onclick="added('SKU-25')">Add to cart</button>
+  </article>
+  <article class="product" data-sku="SKU-26">
+    <h2>Product 26</h2>
+    <p class="price">$26,026.25</p>
+    <a href="/products/26">Details</a>
+    <button type="button" onclick="added('SKU-26')">Add to cart</button>
+  </article>
+  <article class="product" data-sku="SKU-27">
+    <h2>Product 27</h2>
+    <p class="price">1.027,50 €</p>
+    <a href="/products/27">Details</a>
+    <button type="button" onclick="added('SKU-27')">Add to cart</button>
+  </article>
+  <article class="product" data-sku="SKU-28">
+    <h2>Product 28</h2>
+    <p class="price">$28,028.25</p>
+    <a href="/products/28">Details</a>
+    <button type="button" onclick="added('SKU-28')">Add to cart</button>
+  </article>
+  <article class="product" data-sku="SKU-29">
+    <h2>Product 29</h2>
+    <p class="price">1.029,50 €</p>
+    <a href="/products/29">Details</a>
+    <button type="button" onclick="added('SKU-29')">Add to cart</button>
+  </article>
+  <article class="product" data-sku="SKU-30">
+    <h2>Product 30</h2>
+    <p class="price">$30,030.25</p>
+    <a href="/products/30">Details</a>
+    <button type="button" onclick="added('SKU-30')">Add to cart</button>
+  </article>
+</main>
+<script>function added(sku) { document.getElementById('cart').textContent = 'Cart: ' + sku; }</script>
+</body>
+</html>

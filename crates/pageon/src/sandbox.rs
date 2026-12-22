@@ -1321,8 +1321,15 @@ impl<E: Env> Sandbox<E> {
     }
 
     /// The crawl facts of tab `id` (see [`crate::Tab::crawl_facts`]).
-    pub fn crawl_facts_tab(&mut self, id: u32) -> Result<crate::crawl::CrawlFacts, SandboxError> {
-        self.call(Op::CrawlFacts { tab: id })
+    pub fn crawl_facts_tab(
+        &mut self,
+        id: u32,
+        extract: Option<&serde_json::Value>,
+    ) -> Result<crate::crawl::CrawlFacts, SandboxError> {
+        self.call(Op::CrawlFacts {
+            tab: id,
+            extract: extract.cloned(),
+        })
     }
 
     /// A read of tab `id` with the agent's refs (see [`crate::Tab::read`]).
@@ -1481,8 +1488,11 @@ impl<E: Env> RemoteTab<'_, E> {
     }
 
     /// What a crawl reads from the page (see [`crate::Tab::crawl_facts`]).
-    pub fn crawl_facts(&mut self) -> Result<crate::crawl::CrawlFacts, SandboxError> {
-        self.sandbox.crawl_facts_tab(self.id)
+    pub fn crawl_facts(
+        &mut self,
+        extract: Option<&serde_json::Value>,
+    ) -> Result<crate::crawl::CrawlFacts, SandboxError> {
+        self.sandbox.crawl_facts_tab(self.id, extract)
     }
 
     /// A read with the agent's refs (see [`crate::Tab::read`]).
@@ -1695,7 +1705,7 @@ impl Serving {
             | Op::View { tab: t, .. }
             | Op::Read { tab: t, .. }
             | Op::Audit { tab: t }
-            | Op::CrawlFacts { tab: t }
+            | Op::CrawlFacts { tab: t, .. }
             | Op::Status { tab: t }
             | Op::Screenshot { tab: t, .. }
             | Op::Crop { tab: t, .. }

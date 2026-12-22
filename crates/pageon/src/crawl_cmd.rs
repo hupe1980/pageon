@@ -26,6 +26,7 @@ pub struct Ask {
     pub query: Option<String>,
     pub external: bool,
     pub warc: bool,
+    pub extract: Option<serde_json::Value>,
     pub json: bool,
     pub sandbox: bool,
 }
@@ -112,6 +113,7 @@ pub fn run(ask: Ask, config: &pageon::Config, load: pageon::LoadOptions) -> Exit
         query: ask.query,
         external: ask.external,
         warc: ask.warc,
+        extract: ask.extract,
     };
     on_interrupt();
     let tty = std::io::stderr().is_terminal() && !ask.json;
@@ -199,6 +201,9 @@ fn print_summary(s: &Summary, map: bool, json: bool) {
     }
     if let Some(w) = &s.warc {
         println!("archive {w}");
+    }
+    if let Some(d) = &s.data {
+        println!("{} records in {d}", s.records);
     }
     for g in &s.guidance {
         eprintln!("  {g}");
