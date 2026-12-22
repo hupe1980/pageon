@@ -599,6 +599,7 @@ mod tests {
                     class: crate::EffectClass::Write,
                     labels: Vec::new(),
                     cause: None,
+                    body_digest: [0; 32],
                 })
             })
         });
@@ -618,6 +619,7 @@ mod tests {
             class: crate::EffectClass::Write,
             labels: Vec::new(),
             cause: None,
+            body_digest: [0; 32],
         };
         assert!(!v.decide(&effect("POST", "https://a.test"), Duration::from_millis(10)));
         assert!(!v.decide(

@@ -7,6 +7,7 @@
 //!
 //! The server is synchronous, like the engine: a request is read, served, answered.
 
+mod approve;
 mod crawl;
 mod http;
 #[cfg(unix)]
@@ -15,6 +16,7 @@ pub(crate) mod toolset;
 
 use std::io::{BufRead, Write};
 
+pub use approve::ClientApprovals;
 pub use http::HttpOptions;
 #[cfg(unix)]
 pub use socket::SocketOptions;
@@ -635,6 +637,9 @@ pub struct McpOptions {
     pub crawl_dir: Option<std::path::PathBuf>,
     /// The crawler identity `browser_crawl` signs with (`pageon identity new --crawler`).
     pub crawl_identity: Option<std::path::PathBuf>,
+    /// Ask the client's user about each write the policy holds (form elicitation); its
+    /// [`ClientApprovals::approver`] must be the session's approver.
+    pub approvals: Option<ClientApprovals>,
 }
 
 impl Default for McpOptions {
@@ -659,6 +664,7 @@ impl Default for McpOptions {
             sign_ins: Vec::new(),
             crawl_dir: None,
             crawl_identity: None,
+            approvals: None,
         }
     }
 }
@@ -915,6 +921,7 @@ fn transport(
         surface: options.surface,
         viewer: options.viewer.clone(),
         sign_ins: options.sign_ins.clone(),
+        approvals: options.approvals.clone(),
     };
     #[cfg(unix)]
     if let Some(s) = &options.socket {
@@ -1051,44 +1058,97 @@ fn read_line_bounded(input: &mut impl BufRead, line: &mut String, max: usize) ->
     Some(!over)
 }
 
+/// The stdio transport: one JSON-RPC message per line each way.
+struct Stdio<R, W> {
+    input: R,
+    output: W,
+}
+
+impl<R: BufRead, W: Write> Stdio<R, W> {
+    /// The next message: `None` at the end of input. Bad lines are answered and skipped.
+    fn next(&mut self) -> Option<Value> {
+        let mut line = String::new();
+        loop {
+            line.clear();
+            match read_line_bounded(&mut self.input, &mut line, MAX_LINE) {
+                None => return None,
+                Some(true) => {}
+                Some(false) => {
+                    send(
+                        &mut self.output,
+                        &error(Value::Null, -32600, "request line over 4 MiB"),
+                    );
+                    continue;
+                }
+            }
+            if line.trim().is_empty() {
+                continue;
+            }
+            match serde_json::from_str(&line) {
+                Ok(v) => return Some(v),
+                Err(e) => send(
+                    &mut self.output,
+                    &error(Value::Null, -32700, &format!("parse error: {e}")),
+                ),
+            }
+        }
+    }
+}
+
+impl<R: BufRead, W: Write> Peer for Stdio<R, W> {
+    fn notify(&mut self, msg: Value) {
+        send(&mut self.output, &msg);
+    }
+
+    /// Waits for the response to `request`, answering `ping` meanwhile; a cancellation of
+    /// the tool call `call` or the end of input ends the wait without one.
+    fn ask(&mut self, request: Value, call: &Value) -> Option<Value> {
+        let id = request["id"].clone();
+        send(&mut self.output, &request);
+        loop {
+            let msg = self.next()?;
+            let Some(method) = msg.get("method").and_then(Value::as_str) else {
+                if msg.get("id") == Some(&id) {
+                    return Some(msg);
+                }
+                continue;
+            };
+            match (method, msg.get("id")) {
+                ("notifications/cancelled", None) if msg["params"]["requestId"] == *call => {
+                    return None;
+                }
+                ("ping", Some(i)) => {
+                    send(
+                        &mut self.output,
+                        &json!({"jsonrpc": "2.0", "id": i, "result": {}}),
+                    );
+                }
+                (_, Some(i)) => send(
+                    &mut self.output,
+                    &error(
+                        i.clone(),
+                        -32603,
+                        "busy: waiting for the person to answer an approval question",
+                    ),
+                ),
+                (_, None) => {}
+            }
+        }
+    }
+}
+
 fn run(
     b: &mut dyn Backend,
-    mut input: impl BufRead,
-    mut output: impl Write,
+    input: impl BufRead,
+    output: impl Write,
     otlp: Option<crate::otlp::Exporter>,
     extras: Extras,
 ) {
     let mut server = Server::new(false, otlp, extras);
-    let mut line = String::new();
-    loop {
-        line.clear();
-        match read_line_bounded(&mut input, &mut line, MAX_LINE) {
-            None => return,
-            Some(true) => {}
-            Some(false) => {
-                send(
-                    &mut output,
-                    &error(Value::Null, -32600, "request line over 4 MiB"),
-                );
-                continue;
-            }
-        }
-        if line.trim().is_empty() {
-            continue;
-        }
-        let msg: Value = match serde_json::from_str(&line) {
-            Ok(v) => v,
-            Err(e) => {
-                send(
-                    &mut output,
-                    &error(Value::Null, -32700, &format!("parse error: {e}")),
-                );
-                continue;
-            }
-        };
-        let reply = server.handle(b, &msg, &mut |n| send(&mut output, &n));
-        if let Some(r) = reply {
-            send(&mut output, &r);
+    let mut io = Stdio { input, output };
+    while let Some(msg) = io.next() {
+        if let Some(r) = server.handle(b, &msg, &mut io) {
+            send(&mut io.output, &r);
         }
     }
 }
@@ -1213,6 +1273,49 @@ struct Server {
     sign_ins: Vec<crate::sign_in::SignIn>,
     /// Renewals in a row per origin (reset by an action that stayed signed in).
     renewals: std::collections::HashMap<String, u32>,
+    /// Client approvals (`--approve=client`).
+    approvals: Option<ClientApprovals>,
+    /// Legacy: the client initialized with form elicitation (2025-06-18 or later).
+    form_elicitation: bool,
+    /// A 2026-07-28 approval question waiting for its retry.
+    asking: Option<Asking>,
+}
+
+/// An approval question sent as `input_required`, waiting for the retry with its state.
+struct Asking {
+    state: String,
+    /// The tool call to run again once approved.
+    params: Value,
+    asked: approve::Asked,
+    deadline: std::time::Instant,
+}
+
+/// How a tool call may ask the client's user.
+#[derive(Clone, Copy)]
+enum Ask {
+    /// 2026-07-28: answer `input_required`; the retry carries the answer.
+    Interim,
+    /// 2025-06-18 and 2025-11-25: send `elicitation/create` and wait (`mode` on 2025-11-25).
+    Request { mode: bool },
+    /// The client cannot ask its user.
+    Never,
+}
+
+/// What a transport sends besides replies: notifications, and (stdio) requests whose answer
+/// the server waits for.
+trait Peer {
+    fn notify(&mut self, msg: Value);
+    /// Sends `request` and returns the client's response to it; `None` when the transport
+    /// cannot wait, the tool call `call` was cancelled, or input ended.
+    fn ask(&mut self, _request: Value, _call: &Value) -> Option<Value> {
+        None
+    }
+}
+
+impl<F: FnMut(Value)> Peer for F {
+    fn notify(&mut self, msg: Value) {
+        self(msg);
+    }
 }
 
 /// What a transport hands the server besides the backend.
@@ -1222,6 +1325,7 @@ pub(crate) struct Extras {
     surface: crate::Surface,
     pub(crate) viewer: Option<crate::viewer::Viewer>,
     pub(crate) sign_ins: Vec<crate::sign_in::SignIn>,
+    pub(crate) approvals: Option<ClientApprovals>,
 }
 
 impl Server {
@@ -1232,6 +1336,9 @@ impl Server {
             viewer: extras.viewer,
             sign_ins: extras.sign_ins,
             renewals: std::collections::HashMap::new(),
+            approvals: extras.approvals,
+            form_elicitation: false,
+            asking: None,
             modern_only,
             toolset: toolset::State::default(),
             url_elicitation: false,
@@ -1361,14 +1468,9 @@ impl Server {
         v
     }
 
-    /// Answers one message: `None` for notifications and responses. `notify` sends what goes
+    /// Answers one message: `None` for notifications and responses. `peer` sends what goes
     /// out before the reply (progress, legacy elicitation requests).
-    fn handle(
-        &mut self,
-        b: &mut dyn Backend,
-        msg: &Value,
-        notify: &mut dyn FnMut(Value),
-    ) -> Option<Value> {
+    fn handle(&mut self, b: &mut dyn Backend, msg: &Value, peer: &mut dyn Peer) -> Option<Value> {
         let id = msg.get("id").cloned()?; // a notification: nothing to answer
         // A response to one of our requests (legacy elicitation): never answered.
         if msg.get("method").is_none()
@@ -1416,7 +1518,7 @@ impl Server {
             let token = params.pointer("/_meta/progressToken").cloned();
             v.wait_if_paused(&mut |note| {
                 if let Some(t) = &token {
-                    notify(json!({"jsonrpc": "2.0", "method": "notifications/progress",
+                    peer.notify(json!({"jsonrpc": "2.0", "method": "notifications/progress",
                         "params": {"progressToken": t, "progress": 0, "message": note}}));
                 }
             });
@@ -1460,13 +1562,17 @@ impl Server {
         // A receipt lookup after failure must not inherit the interrupted call's dispatch.
         let running = method == "tools/call" && b.stop_report().is_none();
         let reply = match &version {
-            Some(v) => self.modern(b, method, &params, v, notify),
+            Some(v) => self.modern(b, &id, method, &params, v, peer),
             None if self.modern_only => Err(self.legacy_refused(method, &params)),
             None => self
-                .legacy(b, method, &params, notify)
+                .legacy(b, &id, method, &params, peer)
                 .map_err(|(c, m)| json!({"code": c, "message": m})),
         };
         let mut reply = reply;
+        // A question for the client's user: the call has not finished.
+        let interim = reply
+            .as_ref()
+            .is_ok_and(|r| r["resultType"] == "input_required");
         // End the observation window before sign-in renewals and verification reads.
         let observed = if track {
             b.receipts().and_then(|h| h.end())
@@ -1475,17 +1581,20 @@ impl Server {
         };
         if method == "tools/call"
             && !lookup
+            && !interim
             && !self.sign_ins.is_empty()
             && let Ok(result) = &mut reply
         {
             self.renew(b, &params, result);
         }
         if !expects.is_empty()
+            && !interim
             && let Ok(result) = &mut reply
         {
             verify(b, &expects, &written, result);
         }
         if method == "tools/call"
+            && !interim
             && let Ok(result) = &mut reply
         {
             if running && let Some(stop) = b.stop_report() {
@@ -1589,9 +1698,10 @@ impl Server {
     fn legacy(
         &mut self,
         b: &mut dyn Backend,
+        id: &Value,
         method: &str,
         params: &Value,
-        notify: &mut dyn FnMut(Value),
+        peer: &mut dyn Peer,
     ) -> Reply {
         match method {
             "initialize" => {
@@ -1614,6 +1724,9 @@ impl Server {
                     && params
                         .pointer("/capabilities/elicitation/url")
                         .is_some_and(Value::is_object);
+                // Elicitation came with 2025-06-18.
+                self.form_elicitation = matches!(*version, "2025-06-18" | "2025-11-25")
+                    && approve::form_capable(params.pointer("/capabilities/elicitation"));
                 Ok(json!({
                     "protocolVersion": version,
                     "capabilities": {"tools": {"listChanged": false}},
@@ -1629,7 +1742,14 @@ impl Server {
                     self.elicitations += 1;
                     format!("takeover-{}", self.elicitations)
                 });
-                call(self.surface, b, params, elicit.as_deref(), notify)
+                let ask = if self.form_elicitation {
+                    Ask::Request {
+                        mode: self.version == "2025-11-25",
+                    }
+                } else {
+                    Ask::Never
+                };
+                self.asked_call(b, id, params, elicit.as_deref(), ask, peer)
             }
             _ => Err((-32601, format!("method not found: {method}"))),
         }
@@ -1640,10 +1760,11 @@ impl Server {
     fn modern(
         &mut self,
         b: &mut dyn Backend,
+        id: &Value,
         method: &str,
         params: &Value,
         version: &str,
-        notify: &mut dyn FnMut(Value),
+        peer: &mut dyn Peer,
     ) -> Result<Value, Value> {
         if version != MODERN {
             let hint = if VERSIONS.contains(&version) && !self.modern_only {
@@ -1668,6 +1789,11 @@ impl Server {
         let url_elicitation = caps
             .pointer("/elicitation/url")
             .is_some_and(Value::is_object);
+        let ask = if approve::form_capable(caps.get("elicitation")) {
+            Ask::Interim
+        } else {
+            Ask::Never
+        };
         let mut result = match method {
             "server/discover" => json!({
                 "supportedVersions": self.supported(),
@@ -1681,9 +1807,12 @@ impl Server {
                 let name = params.get("name").and_then(Value::as_str);
                 let r = if name == Some("browser_takeover") && url_elicitation {
                     self.takeover_rounds(b, params)
+                } else if let Some(r) = self.approval_retry(b, id, params, peer) {
+                    r
                 } else {
                     self.pending = None;
-                    call(self.surface, b, params, None, notify)
+                    self.asking = None;
+                    self.asked_call(b, id, params, None, ask, peer)
                 };
                 r.map_err(|(c, m)| json!({"code": c, "message": m}))?
             }
@@ -1751,6 +1880,180 @@ impl Server {
         self.pending = Some(p);
         Ok(r)
     }
+}
+
+impl Server {
+    /// One tool call. Under client approvals, a write the policy refused to ask about is
+    /// followed by an exact rebuild of the tab and a question; an approval runs the call
+    /// again with a grant for exactly that request.
+    fn asked_call(
+        &mut self,
+        b: &mut dyn Backend,
+        id: &Value,
+        params: &Value,
+        elicit: Option<&str>,
+        ask: Ask,
+        peer: &mut dyn Peer,
+    ) -> Reply {
+        let Some(approvals) = self.approvals.clone() else {
+            return call(self.surface, b, params, elicit, &mut |n| peer.notify(n));
+        };
+        loop {
+            approvals.begin();
+            let before = b.recorder().map_or(0, |r| r.len());
+            let result = call(self.surface, b, params, elicit, &mut |n| peer.notify(n));
+            // Always: a grant never outlives the call it was made for.
+            let asked = approvals.finish();
+            let result = result?;
+            let Some(asked) = asked else {
+                return Ok(result);
+            };
+            let why_not = if asked.after_sent {
+                Some(
+                    "an approved write was already sent by this action, and asking would mean repeating it",
+                )
+            } else if matches!(ask, Ask::Never) {
+                Some("this MCP client cannot ask its user (no form elicitation)")
+            } else if asked.effect.cause.is_none() {
+                Some("the page sent it by itself, with no agent action to repeat")
+            } else if b.tabs().several() {
+                Some("only a single tab can be rebuilt exactly, and several are open")
+            } else if b.recorder().map_or(0, |r| r.len()) != before + 1 {
+                Some("only a single action can be rebuilt exactly")
+            } else {
+                None
+            };
+            if let Some(why) = why_not {
+                return Ok(not_asked(result, &asked.effect, why));
+            }
+            let rebuilt = reset(self.surface, b, None);
+            if rebuilt["isError"] == true {
+                let why = "the tab could not be rebuilt exactly to ask";
+                return Ok(not_asked(rebuilt, &asked.effect, why));
+            }
+            let message = approve::message(&asked);
+            match ask {
+                Ask::Interim => {
+                    let state = crate::takeover::token().map_err(|e| (-32603, e))?;
+                    let r = approval_required(&state, &message);
+                    self.asking = Some(Asking {
+                        state,
+                        params: params.clone(),
+                        asked,
+                        deadline: deadline(approvals.timeout()),
+                    });
+                    return Ok(r);
+                }
+                Ask::Request { mode } => {
+                    self.elicitations += 1;
+                    let mut p = json!({"message": message, "requestedSchema": approve::schema()});
+                    if mode {
+                        p["mode"] = json!("form");
+                    }
+                    let request = json!({"jsonrpc": "2.0", "id": format!("approve-{}", self.elicitations),
+                        "method": "elicitation/create", "params": p});
+                    let by = deadline(approvals.timeout());
+                    let answer = peer.ask(request, id);
+                    let late = now() > by;
+                    match answer {
+                        Some(a) if !late && approve::approves(&a["result"]) => {
+                            approvals.grant(asked.effect);
+                        }
+                        _ => {
+                            return Ok(declined(
+                                &asked.effect,
+                                late.then_some(approvals.timeout()),
+                            ));
+                        }
+                    }
+                }
+                Ask::Never => unreachable!("refused above"),
+            }
+        }
+    }
+
+    /// A 2026-07-28 retry that answers the pending approval question (its `requestState`);
+    /// `None` for any other call.
+    fn approval_retry(
+        &mut self,
+        b: &mut dyn Backend,
+        id: &Value,
+        params: &Value,
+        peer: &mut dyn Peer,
+    ) -> Option<Reply> {
+        let state = params.get("requestState").and_then(Value::as_str)?;
+        if self.asking.as_ref().is_none_or(|a| a.state != state) {
+            return None;
+        }
+        let a = self.asking.take()?;
+        let Some(answer) = params.pointer("/inputResponses/approve") else {
+            // No answer yet: ask again.
+            let r = approval_required(&a.state, &approve::message(&a.asked));
+            self.asking = Some(a);
+            return Some(Ok(r));
+        };
+        let late = now() > a.deadline;
+        if late || !approve::approves(answer) {
+            let after = late.then(|| self.approvals.as_ref().map(ClientApprovals::timeout));
+            return Some(Ok(declined(&a.asked.effect, after.flatten())));
+        }
+        let approvals = self.approvals.as_ref()?;
+        approvals.grant(a.asked.effect);
+        Some(self.asked_call(b, id, &a.params, None, Ask::Interim, peer))
+    }
+}
+
+/// When an answer must have come.
+fn deadline(within: std::time::Duration) -> std::time::Instant {
+    now() + within
+}
+
+/// The interim result that asks the client's user to approve a write.
+fn approval_required(state: &str, message: &str) -> Value {
+    json!({
+        "resultType": "input_required",
+        "inputRequests": {"approve": {"method": "elicitation/create", "params": {
+            "mode": "form",
+            "message": message,
+            "requestedSchema": approve::schema(),
+        }}},
+        "requestState": state,
+    })
+}
+
+#[allow(clippy::disallowed_methods)] // A person's answer is measured in wall time.
+fn now() -> std::time::Instant {
+    std::time::Instant::now()
+}
+
+/// The person did not approve (or answered after `late`): nothing was sent, the tab is as
+/// before.
+fn declined(e: &crate::Effect, late: Option<std::time::Duration>) -> Value {
+    let why = if let Some(t) = late {
+        format!(
+            "the approval of {} {} came after the {:?} limit",
+            e.method, e.url, t
+        )
+    } else {
+        format!("the person did not approve {} {}", e.method, e.url)
+    };
+    tool_error(
+        "declined",
+        format!("{why}; nothing was sent, and the tab is as it was before the action"),
+        "continue without it, or say why it is needed and try again".into(),
+    )
+}
+
+/// A held write that could not be asked about: the call's own reply, with why on top.
+fn not_asked(mut result: Value, e: &crate::Effect, why: &str) -> Value {
+    let line = format!(
+        "held: {} {} needs approval, and {why}; it was not sent",
+        e.method, e.url
+    );
+    let text = result["content"][0]["text"].as_str().unwrap_or_default();
+    result["content"][0]["text"] = json!(format!("{line}\n{text}"));
+    result["structuredContent"]["approval"] = json!({"asked": false, "why": why});
+    result
 }
 
 /// The interim result that asks the client to show the takeover URL to its user.

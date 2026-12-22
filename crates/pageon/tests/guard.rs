@@ -475,6 +475,7 @@ fn guard_verdicts_must_match_their_effect() {
         class: pageon::EffectClass::Write,
         labels: vec![format!("n{n}")],
         cause: None,
+        body_digest: [0; 32],
     };
     assert_eq!(
         twice.verdict(&effect(1, "https://shop.test/a")),
@@ -598,6 +599,7 @@ fn a_precomputed_first_verdict_cannot_release_a_write() {
         class: EffectClass::Write,
         labels: vec![],
         cause: None,
+        body_digest: [0; 32],
     };
     assert!(matches!(guard.verdict(&e), Verdict::Deny(_)));
 }
@@ -919,6 +921,7 @@ fn the_host_timeout_also_bounds_in_process_approval() {
         class: EffectClass::Write,
         labels: vec![],
         cause: None,
+        body_digest: [0; 32],
     };
     let (approve, prompts) = pageon::approval_channel(Duration::from_millis(50));
     let start = Instant::now();

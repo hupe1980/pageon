@@ -100,8 +100,8 @@ Numbers match exactly. To distinguish controls with the same name, [search under
 
 For a trusted development server, [`--local`](https://hupe1980.github.io/pageon/docs/security/#the-private-network) limits requests to the app’s scheme, host and port. Other ports and external sites stay blocked.
 
-**👀 Watch and approve.** `--approve` (on `pageon open` and `pageon mcp`) serves a page that shows
-each step and asks before a write leaves:
+**👀 Watch and approve.** `pageon mcp --approve=client` asks in your MCP client's own dialog before a write leaves. `--approve` (on `pageon open` and `pageon mcp`) serves a page that shows
+each step and asks there:
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="site/static/img/viewer-approval-dark.png">

@@ -37,6 +37,10 @@ pub struct Effect {
     /// requests the page makes by itself.
     #[serde(default)]
     pub cause: Option<pageon_env::Cause>,
+    /// SHA-256 of the body as sent: what an approval of exactly this request matches. Never
+    /// serialized, so a guard program cannot guess a short secret inside a body offline.
+    #[serde(skip)]
+    pub body_digest: [u8; 32],
 }
 
 /// The longest URL a guard sees (longer ones are cut, marked `…`).
@@ -485,6 +489,7 @@ impl<E: Env> Policy<E> {
                 }
                 c
             }),
+            body_digest: <sha2::Sha256 as sha2::Digest>::digest(&req.body).into(),
         };
         let mut ask = false;
         if let Some(g) = &self.guard

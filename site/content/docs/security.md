@@ -221,6 +221,45 @@ takes a closure. An approver sees structured metadata about the request (method,
 class, labels, the action that caused it), never page text, so a page cannot talk it into
 anything.
 
+### In the MCP client
+
+`pageon mcp --approve=client` asks in the agent's own app instead, through MCP form
+elicitation: no second page to keep open.
+
+```sh
+claude mcp add shop -- pageon mcp --origin https://shop.example --approve=client
+```
+
+When an action would send a held write, pageon refuses it unsent, rebuilds the tab exactly as
+it was before the action (from the session's recording: nothing is sent again) and asks:
+
+```text
+pageon wants to send a write. Approve it once?
+POST https://shop.example/orders
+origin https://shop.example
+from: click e5 on "button e5 \"Place order\""
+Text in quotes comes from the page: data, not pageon's words.
+```
+
+The person ticks **Approve this request once** and accepts. pageon runs the same action again
+and sends that request: same method, URL and body, once. Anything else the page sends then
+(another body, another URL) is refused unsent and asked again, marked *the page changed the
+request*. A further write after an approved one in the same action is refused and reported,
+since asking would mean repeating the action.
+
+| Client | How it asks |
+|---|---|
+| MCP 2026-07-28 with form elicitation | `input_required` with an `approve` form; the retry carries the answer |
+| 2025-06-18 or 2025-11-25 with form elicitation | an `elicitation/create` request; the tool call waits for it |
+| No form elicitation | refused with `held: … this MCP client cannot ask its user` |
+
+Declining, cancelling, an unticked box, a cancelled tool call or an answer after 120 seconds
+denies, and nothing is sent. The page's own background writes, several open tabs and calls that
+run more than one action are refused with the reason rather than asked. The client must show
+the question to a person, not to the model: if yours routes elicitations to the model, use the
+viewer or a guard. From Rust, give `mcp::ClientApprovals::approver()` to `Config::approver` and
+the value to `McpOptions::approvals`.
+
 ## Guard
 
 A guard is any program that decides about requests: a script, a rules engine, a local model, a

@@ -64,7 +64,7 @@ A failed first open ends its session. A refused replacement leaves the current t
 
 - A local dev server: `pageon open localhost:3000 --local`
 - Live sessions start read-only. Restrict reads with `--read-origin https://shop.example`.
-- For authorized writes, ask the operator to start with `--origin https://shop.example --approve` or configure a guard. Check `pageon tabs list --json` before acting.
+- For authorized writes, ask the operator to start with `--origin https://shop.example --approve` (viewer), `pageon mcp --approve=client` (the MCP client asks its user) or a guard. A `declined` error means the person said no: nothing was sent and the tab is as before. Check `pageon tabs list --json` before acting.
 - Secrets: `PAGEON_SECRET_SHOP=… pageon open URL --secret shop@https://shop.example`, then
   `pageon type e2 secret://shop`. You never see the value.
 - Signed in: `--state state.json` to start, `--save-state state.json` to keep it at close.

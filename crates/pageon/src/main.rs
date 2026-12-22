@@ -489,10 +489,20 @@ struct Watch {
     /// Serve a page that shows each step and pauses the session (its URL on stderr).
     #[arg(long)]
     ui: bool,
-    /// Ask in that page before each write the policy holds (writes to an --origin, after
-    /// reading another site with --cross-site-writes refuse, a guard's ask). Implies --ui.
-    #[arg(long)]
-    approve: bool,
+    /// Ask before each write the policy holds (writes to an --origin, after reading another
+    /// site with --cross-site-writes refuse, a guard's ask): in the viewer page (`ui`, the
+    /// default; implies --ui), or in the MCP client's own dialog (`client`: form elicitation).
+    #[arg(long, value_name = "WHERE", num_args = 0..=1, require_equals = true, default_missing_value = "ui")]
+    approve: Option<Approve>,
+}
+
+/// Where `pageon mcp --approve` asks.
+#[derive(Clone, Copy, PartialEq, Eq, clap::ValueEnum)]
+enum Approve {
+    /// The viewer page.
+    Ui,
+    /// The MCP client's user, through form elicitation.
+    Client,
 }
 
 impl Watch {
@@ -532,12 +542,22 @@ impl Watch {
         })
     }
 
+    /// The client approvals with --approve=client, made the session's approver.
+    fn client(&self, config: &mut pageon::Config) -> Option<pageon::mcp::ClientApprovals> {
+        if self.approve != Some(Approve::Client) {
+            return None;
+        }
+        let approvals = pageon::mcp::ClientApprovals::new();
+        *config = config.clone().approver(approvals.approver());
+        Some(approvals)
+    }
+
     /// Starts the viewer when asked and makes it the approver with --approve.
     fn start(
         &self,
         config: &mut pageon::Config,
     ) -> Result<Option<pageon::viewer::Viewer>, ExitCode> {
-        if !self.ui && !self.approve {
+        if !self.ui && self.approve != Some(Approve::Ui) {
             return Ok(None);
         }
         let viewer = pageon::viewer::Viewer::start().map_err(|e| {
@@ -545,7 +565,7 @@ impl Watch {
             ExitCode::from(2)
         })?;
         eprintln!("viewer: {}", viewer.url());
-        if self.approve {
+        if self.approve == Some(Approve::Ui) {
             *config = config.clone().approver(viewer.approver());
         }
         Ok(Some(viewer))
@@ -1965,6 +1985,7 @@ fn mcp(
         Ok(v) => v,
         Err(code) => return code,
     };
+    let approvals = watch.client(&mut prepared.config);
     let options = pageon::mcp::McpOptions {
         sandbox: !s.no_sandbox,
         max_requests: watch.max_requests,
@@ -1980,6 +2001,7 @@ fn mcp(
         sign_ins,
         crawl_dir,
         crawl_identity,
+        approvals,
         ..pageon::mcp::McpOptions::default()
     };
     // The same assembly an embedder gets.

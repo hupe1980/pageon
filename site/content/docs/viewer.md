@@ -19,6 +19,9 @@ claude mcp add shop -- pageon mcp --origin https://shop.example --approve
 # the URL is on the server's stderr
 ```
 
+To be asked in your MCP client instead, use `pageon mcp --approve=client`
+([approvals in the MCP client](@/docs/security.md#in-the-mcp-client)).
+
 `--ui` serves the viewer; `--approve` also asks you in it. Both work with `pageon mcp` and
 `pageon open`; `pageon ui` prints a CLI session's URL again.
 

@@ -163,6 +163,8 @@ and `virtual_ms` (the page's clock while it settled). Recordings keep it per ste
 `--sign-in login.flow.json` signs the session in again when an action finds it signed out
 ([sign-ins that renew](@/docs/workflows.md#sign-ins-that-renew)). `--ui` serves the
 [viewer](@/docs/viewer.md), and `--approve` makes writes wait for a person there.
+`--approve=client` asks in your MCP client's own dialog instead (form elicitation;
+[approvals in the MCP client](@/docs/security.md#in-the-mcp-client)).
 
 ## Screenshots for vision models
 
