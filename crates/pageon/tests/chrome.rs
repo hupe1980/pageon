@@ -413,3 +413,163 @@ fn the_agent_profile_is_not_chrome() {
     assert_ne!(print, JA4);
     assert!(print.starts_with("t13d"), "{print}");
 }
+
+fn open_stream(live: &Live, url: String, kind: pageon_env::StreamKind) -> u64 {
+    let mut req = Request::get(url);
+    req.allow_private = true;
+    req.headers
+        .push(("origin".into(), "https://localhost".into()));
+    match live.stream(&pageon_env::StreamCall::Open { req, kind }) {
+        Ok(pageon_env::StreamReply::Opened { id, .. }) => id,
+        r => panic!("{r:?}"),
+    }
+}
+
+/// The first event of a connection, waiting up to two seconds.
+fn first_event(live: &Live) -> pageon_env::StreamEvent {
+    for _ in 0..20 {
+        if let Ok(pageon_env::StreamReply::Events(e)) = live.stream(&pageon_env::StreamCall::Poll {
+            now: 0,
+            wait_ms: 100,
+        }) && let Some((_, event)) = e.into_iter().next()
+        {
+            return event;
+        }
+    }
+    panic!("no event");
+}
+
+/// The request head a TLS server read, as lower-case header pairs.
+fn read_head(r: &mut impl Read) -> Vec<(String, String)> {
+    let mut head = Vec::new();
+    let mut b = [0u8; 1];
+    while !head.ends_with(b"\r\n\r\n") {
+        if r.read(&mut b).unwrap_or(0) == 0 {
+            break;
+        }
+        head.push(b[0]);
+    }
+    String::from_utf8_lossy(&head)
+        .lines()
+        .skip(1)
+        .filter_map(|l| l.split_once(':'))
+        .map(|(k, v)| (k.trim().to_ascii_lowercase(), v.trim().to_string()))
+        .collect()
+}
+
+#[test]
+fn event_streams_are_chromes() {
+    // HTTP/1.1: the same ClientHello as a document request.
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap_or_else(|e| panic!("{e}"));
+    let port = listener.local_addr().map_or(0, |a| a.port());
+    let config = tls_config(b"http/1.1");
+    let found = std::thread::spawn(move || {
+        let (mut s, _) = listener.accept().unwrap_or_else(|e| panic!("{e}"));
+        let hello = read_hello(&mut s);
+        let mut t = tls(s, hello.clone(), config);
+        let headers = read_head(&mut t);
+        let _ = t.write_all(
+            b"HTTP/1.1 200 OK\r\ncontent-type: text/event-stream\r\nconnection: close\r\n\r\ndata: hi\n\n",
+        );
+        let _ = t.flush();
+        (ja4(&hello), headers)
+    });
+    let live = chrome();
+    open_stream(
+        &live,
+        format!("https://localhost:{port}/events"),
+        pageon_env::StreamKind::EventSource,
+    );
+    assert!(
+        matches!(first_event(&live), pageon_env::StreamEvent::Binary(b) if b == b"data: hi\n\n")
+    );
+    let (print, headers) = found.join().unwrap_or_else(|_| panic!("the server failed"));
+    assert_eq!(print, JA4, "EventSource TLS is not Chrome 149's");
+    let ua = headers
+        .iter()
+        .find(|(k, _)| k == "user-agent")
+        .map(|(_, v)| v);
+    assert_eq!(ua, Some(&Profile::chrome().user_agent()));
+    // HTTP/2: the same connection preface.
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap_or_else(|e| panic!("{e}"));
+    let port = listener.local_addr().map_or(0, |a| a.port());
+    let config = tls_config(b"h2");
+    let found = std::thread::spawn(move || {
+        let (mut s, _) = listener.accept().unwrap_or_else(|e| panic!("{e}"));
+        let hello = read_hello(&mut s);
+        let mut t = tls(s, hello, config);
+        akamai(&mut t)
+    });
+    let mut req = Request::get(format!("https://localhost:{port}/events"));
+    req.allow_private = true;
+    let _ = live.stream(&pageon_env::StreamCall::Open {
+        req,
+        kind: pageon_env::StreamKind::EventSource,
+    });
+    let akamai = found.join().unwrap_or_else(|_| panic!("the server failed"));
+    assert_eq!(akamai, AKAMAI, "EventSource HTTP/2 is not Chrome's");
+}
+
+/// The JA4 of a new WebSocket connection: Chrome offers only `http/1.1` in ALPN for `wss:`
+/// (blink-dev "Intent to Ship: TLS ALPN extension in wss-schemed WebSockets connections"),
+/// so the ALPN marker is `h1`. Everything else equals the document's ClientHello. Whether
+/// Chrome then also drops ALPS (one extension fewer) needs a capture of a real Chrome; wreq
+/// keeps it.
+const WS_JA4: &str = "t13d1516h1_8daaf6152771_d8a2da3f94cd";
+
+#[test]
+fn websockets_are_chromes() {
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap_or_else(|e| panic!("{e}"));
+    let port = listener.local_addr().map_or(0, |a| a.port());
+    let config = tls_config(b"http/1.1");
+    let found = std::thread::spawn(move || {
+        let (mut s, _) = listener.accept().unwrap_or_else(|e| panic!("{e}"));
+        let hello = read_hello(&mut s);
+        let t = tls(s, hello.clone(), config);
+        let seen = Arc::new(Mutex::new(Vec::new()));
+        let kept = seen.clone();
+        let mut ws = tungstenite::accept_hdr(
+            t,
+            move |req: &tungstenite::handshake::server::Request, resp| {
+                *kept.lock().unwrap_or_else(|e| e.into_inner()) = req
+                    .headers()
+                    .iter()
+                    .map(|(k, v)| {
+                        (
+                            k.as_str().to_string(),
+                            String::from_utf8_lossy(v.as_bytes()).into_owned(),
+                        )
+                    })
+                    .collect::<Vec<_>>();
+                Ok(resp)
+            },
+        )
+        .unwrap_or_else(|e| panic!("{e}"));
+        let _ = ws.send(tungstenite::Message::text("hello"));
+        let _ = ws.flush();
+        let headers = seen.lock().unwrap_or_else(|e| e.into_inner()).clone();
+        (ja4(&hello), headers)
+    });
+    let live = chrome();
+    let budget = pageon_env::PayloadBudget::new(1 << 20);
+    budget.scope(|| {
+        open_stream(
+            &live,
+            format!("wss://localhost:{port}/socket"),
+            pageon_env::StreamKind::WebSocket { protocols: vec![] },
+        )
+    });
+    assert_eq!(
+        first_event(&live),
+        pageon_env::StreamEvent::Text("hello".into())
+    );
+    let (print, headers) = found.join().unwrap_or_else(|_| panic!("the server failed"));
+    assert_eq!(print, WS_JA4, "WebSocket TLS is not Chrome 149's");
+    assert_eq!(print, JA4.replacen("h2_", "h1_", 1));
+    let h = |n: &str| headers.iter().find(|(k, _)| k == n).map(|(_, v)| v.clone());
+    assert_eq!(h("user-agent"), Some(Profile::chrome().user_agent()));
+    assert_eq!(h("origin").as_deref(), Some("https://localhost"));
+    assert_eq!(h("upgrade").as_deref(), Some("websocket"));
+    // The Chrome client hides its socket: no partial WebSocket TCP total.
+    assert_eq!(budget.websocket_tcp_bytes(), None);
+}

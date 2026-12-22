@@ -35,6 +35,16 @@ fn echo_server() -> String {
     format!("ws://127.0.0.1:{port}/chat")
 }
 
+/// Every profile this build has: the agent and, with the `chrome` feature, Chrome (trusting
+/// the local test certificate).
+fn profiles() -> Vec<fn() -> Live> {
+    vec![
+        Live::default,
+        #[cfg(feature = "chrome")]
+        || Live::browser_compatible_trusting_any(pageon_env::Limits::default()).unwrap(),
+    ]
+}
+
 fn open(env: &dyn Env, url: &str, allow_private: bool, kind: StreamKind) -> Result<u64, NetError> {
     let mut req = Request::get(url);
     req.allow_private = allow_private;
@@ -65,9 +75,15 @@ fn send(env: &dyn Env, id: u64, url: &str, text: &str) {
 
 #[test]
 fn websocket_live_recorded_and_replayed() {
+    for live in profiles() {
+        websocket_live_recorded_and_replayed_with(live);
+    }
+}
+
+fn websocket_live_recorded_and_replayed_with(new_live: fn() -> Live) {
     let url = echo_server();
     let ws = || StreamKind::WebSocket { protocols: vec![] };
-    let rec = Recording::new(Live::default());
+    let rec = Recording::new(new_live());
     // The private network is refused unless allowed.
     assert!(matches!(
         open(&rec, &url, false, ws()),
@@ -120,6 +136,12 @@ fn event_stream_live() {
     }
 }
 fn event_stream_case(local: bool) {
+    for live in profiles() {
+        event_stream_case_with(local, live);
+    }
+}
+
+fn event_stream_case_with(local: bool, new_live: fn() -> Live) {
     let l = TcpListener::bind("127.0.0.1:0").unwrap_or_else(|e| panic!("{e}"));
     let port = l.local_addr().map(|a| a.port()).unwrap_or_default();
     std::thread::spawn(move || {
@@ -131,7 +153,7 @@ fn event_stream_case(local: bool) {
         std::thread::sleep(std::time::Duration::from_millis(50));
         let _ = s.write_all(b"event: tick\ndata: two\n\n");
     });
-    let live = Live::default();
+    let live = new_live();
     let url = format!("http://127.0.0.1:{port}/events");
     let id = if local {
         let req = Request {
@@ -175,6 +197,12 @@ fn event_stream_case(local: bool) {
 
 #[test]
 fn connections_and_messages_are_bounded() {
+    for live in profiles() {
+        connections_and_messages_are_bounded_with(live);
+    }
+}
+
+fn connections_and_messages_are_bounded_with(new_live: fn() -> Live) {
     let l = TcpListener::bind("127.0.0.1:0").unwrap_or_else(|e| panic!("{e}"));
     let port = l.local_addr().map(|a| a.port()).unwrap_or_default();
     std::thread::spawn(move || {
@@ -194,7 +222,7 @@ fn connections_and_messages_are_bounded() {
         }
     });
     let url = format!("ws://127.0.0.1:{port}/");
-    let live = Live::default();
+    let live = new_live();
     let ws = || StreamKind::WebSocket { protocols: vec![] };
     let ids: Vec<u64> = (0..pageon_env::MAX_STREAMS)
         .map(|_| open(&live, &url, true, ws()).unwrap_or_else(|e| panic!("{e}")))
@@ -223,7 +251,13 @@ fn connections_and_messages_are_bounded() {
 
 #[test]
 fn loopback_streams_use_only_direct_local_destinations() {
-    let live = Live::default();
+    for live in profiles() {
+        loopback_streams_use_only_direct_local_destinations_with(live);
+    }
+}
+
+fn loopback_streams_use_only_direct_local_destinations_with(new_live: fn() -> Live) {
+    let live = new_live();
     let socket = echo_server().replace("127.0.0.1", "localhost");
     let ws = StreamKind::WebSocket { protocols: vec![] };
     for (url, kind) in [
@@ -260,6 +294,12 @@ fn cancelling_a_session_releases_an_idle_event_stream_without_polling() {
 }
 
 fn idle_event_stream(cancel: bool) {
+    for live in profiles() {
+        idle_event_stream_with(cancel, live);
+    }
+}
+
+fn idle_event_stream_with(cancel: bool, new_live: fn() -> Live) {
     use std::time::Duration;
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     let url = format!("http://{}/idle", listener.local_addr().unwrap());
@@ -284,7 +324,7 @@ fn idle_event_stream(cancel: bool) {
             .unwrap();
         socket.read(&mut [0])
     });
-    let live = Live::default();
+    let live = new_live();
     let budget = pageon_env::PayloadBudget::new(1);
     let (id, _) = budget.scope(|| open(&live, &url, true, StreamKind::EventSource).unwrap());
     if cancel {
@@ -306,6 +346,12 @@ fn idle_event_stream(cancel: bool) {
 
 #[test]
 fn command_expiry_clips_both_handshake_waits() {
+    for live in profiles() {
+        command_expiry_clips_both_handshake_waits_with(live);
+    }
+}
+
+fn command_expiry_clips_both_handshake_waits_with(new_live: fn() -> Live) {
     use std::time::{Duration, Instant};
     for (scheme, kind) in [
         ("http", StreamKind::EventSource),
@@ -323,7 +369,7 @@ fn command_expiry_clips_both_handshake_waits() {
             assert!(!data.is_empty());
             result
         });
-        let live = Live::default();
+        let live = new_live();
         let start = Instant::now();
         let result = pageon_env::with_deadline(start + Duration::from_millis(300), || {
             open(&live, &url, true, kind)
@@ -340,6 +386,12 @@ fn command_expiry_clips_both_handshake_waits() {
 
 #[test]
 fn handshake_progress_cannot_renew_the_deadline() {
+    for live in profiles() {
+        handshake_progress_cannot_renew_the_deadline_with(live);
+    }
+}
+
+fn handshake_progress_cannot_renew_the_deadline_with(new_live: fn() -> Live) {
     use std::time::{Duration, Instant};
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     let url = format!("ws://{}/slow", listener.local_addr().unwrap());
@@ -356,7 +408,7 @@ fn handshake_progress_cannot_renew_the_deadline() {
             std::thread::sleep(Duration::from_millis(50));
         }
     });
-    let live = Live::default();
+    let live = new_live();
     let start = Instant::now();
     let result = pageon_env::with_deadline(start + Duration::from_millis(300), || {
         open(
@@ -374,8 +426,14 @@ fn handshake_progress_cannot_renew_the_deadline() {
 
 #[test]
 fn queued_data_spends_the_budget_even_before_poll() {
+    for live in profiles() {
+        queued_data_spends_the_budget_even_before_poll_with(live);
+    }
+}
+
+fn queued_data_spends_the_budget_even_before_poll_with(new_live: fn() -> Live) {
     for websocket in [true, false] {
-        let live = Live::default();
+        let live = new_live();
         let budget = pageon_env::PayloadBudget::new(5);
         let (url, kind) = if websocket {
             (echo_server(), StreamKind::WebSocket { protocols: vec![] })
@@ -412,6 +470,12 @@ fn queued_data_spends_the_budget_even_before_poll() {
 
 #[test]
 fn full_event_queue_pauses_reads_and_keeps_websocket_writes_live() {
+    for live in profiles() {
+        full_event_queue_pauses_reads_and_keeps_websocket_writes_live_with(live);
+    }
+}
+
+fn full_event_queue_pauses_reads_and_keeps_websocket_writes_live_with(new_live: fn() -> Live) {
     use std::time::{Duration, Instant};
     for websocket in [true, false] {
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
@@ -452,7 +516,7 @@ fn full_event_queue_pauses_reads_and_keeps_websocket_writes_live() {
                 socket.write_all(b"0\r\n\r\n").unwrap();
             }
         });
-        let live = Live::default();
+        let live = new_live();
         let budget = pageon_env::PayloadBudget::new(9);
         let (id, _) = budget.scope(|| open(&live, &url, true, kind).unwrap());
         let start = Instant::now();
@@ -561,24 +625,30 @@ fn websocket_socket_usage_includes_control_traffic_before_poll() {
         )
         .unwrap()
     });
-    let upgrade = budget.websocket_tcp_bytes();
+    let upgrade = budget.websocket_tcp_bytes().unwrap();
     assert!(upgrade > 0);
     release.send(()).unwrap();
     server.join().unwrap();
     // The peer can receive the pong just before our write returns.
     let start = std::time::Instant::now();
-    while budget.websocket_tcp_bytes() < upgrade + 10 {
+    while budget.websocket_tcp_bytes().unwrap() < upgrade + 10 {
         assert!(start.elapsed() < Duration::from_secs(2));
         std::thread::sleep(Duration::from_millis(1));
     }
     // One-byte ping (3) and masked pong (7), neither delivered to the page.
-    assert_eq!(budget.websocket_tcp_bytes(), upgrade + 10);
+    assert_eq!(budget.websocket_tcp_bytes(), Some(upgrade + 10));
     assert_eq!(budget.used(), 0);
     assert!(!budget.exceeded());
 }
 
 #[test]
 fn cancelling_a_withheld_websocket_upgrade_disconnects_the_peer() {
+    for live in profiles() {
+        cancelling_a_withheld_websocket_upgrade_disconnects_the_peer_with(live);
+    }
+}
+
+fn cancelling_a_withheld_websocket_upgrade_disconnects_the_peer_with(new_live: fn() -> Live) {
     use std::time::{Duration, Instant};
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     let url = format!("ws://{}/", listener.local_addr().unwrap());
@@ -594,7 +664,7 @@ fn cancelling_a_withheld_websocket_upgrade_disconnects_the_peer() {
         stop.cancel();
         socket.read_to_end(&mut Vec::new())
     });
-    let live = Live::default();
+    let live = new_live();
     let start = Instant::now();
     let (result, _) = budget.scope(|| {
         open(
@@ -615,6 +685,12 @@ fn cancelling_a_withheld_websocket_upgrade_disconnects_the_peer() {
 
 #[test]
 fn session_stop_disconnects_full_websockets_before_the_page_polls() {
+    for live in profiles() {
+        session_stop_disconnects_full_websockets_before_the_page_polls_with(live);
+    }
+}
+
+fn session_stop_disconnects_full_websockets_before_the_page_polls_with(new_live: fn() -> Live) {
     use std::time::{Duration, Instant};
     for cause in ["cancel", "overrun", "tighten"] {
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
@@ -630,7 +706,7 @@ fn session_stop_disconnects_full_websockets_before_the_page_polls() {
             }
             ws.get_mut().read(&mut [0])
         });
-        let live = Live::default();
+        let live = new_live();
         let budget = pageon_env::PayloadBudget::new(8);
         let kind = || StreamKind::WebSocket { protocols: vec![] };
         budget.scope(|| open(&live, &url, true, kind()).unwrap());
@@ -639,7 +715,7 @@ fn session_stop_disconnects_full_websockets_before_the_page_polls() {
             assert!(start.elapsed() < Duration::from_secs(2));
             std::thread::sleep(Duration::from_millis(5));
         }
-        let other = Live::default();
+        let other = new_live();
         let other_url = echo_server();
         let id = open(&other, &other_url, true, kind()).unwrap();
         match cause {
@@ -662,9 +738,15 @@ fn session_stop_disconnects_full_websockets_before_the_page_polls() {
 
 #[test]
 fn stopped_scope_opens_no_realtime_transport() {
+    for live in profiles() {
+        stopped_scope_opens_no_realtime_transport_with(live);
+    }
+}
+
+fn stopped_scope_opens_no_realtime_transport_with(new_live: fn() -> Live) {
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     listener.set_nonblocking(true).unwrap();
-    let live = Live::default();
+    let live = new_live();
     let budget = pageon_env::PayloadBudget::new(1);
     budget.cancel();
     for (scheme, kind) in [
@@ -684,5 +766,136 @@ fn stopped_scope_opens_no_realtime_transport() {
         listener.accept().unwrap_err().kind(),
         std::io::ErrorKind::WouldBlock
     );
-    assert_eq!(budget.websocket_tcp_bytes(), 0);
+    assert_eq!(budget.websocket_tcp_bytes(), Some(0));
+}
+
+/// What a stalled event stream may hold in the client before its queue charges it, per profile
+/// (the documented bound: the HTTP/2 stream window plus 64 KiB of TLS and framing buffers; an
+/// HTTP/1.1 stream holds at most two of hyper's 408 KiB read buffers, less).
+const AGENT_READ_AHEAD: u64 = (1 << 20) + (64 << 10);
+#[cfg(feature = "chrome")]
+const CHROME_READ_AHEAD: u64 = 6_291_456 + (64 << 10);
+/// Socket buffers outside the client: the receiver's (macOS autotunes to 4 MiB, Linux to 6 MiB
+/// by default) and the peer's send buffer, pinned to 64 KiB below (Linux doubles it).
+const KERNEL: u64 = (6 << 20) + (256 << 10);
+
+#[test]
+fn a_stalled_event_stream_holds_a_bounded_read_ahead_and_stays_cancellable() {
+    stalled_event_stream(&Live::default(), AGENT_READ_AHEAD, "agent");
+    #[cfg(feature = "chrome")]
+    stalled_event_stream(
+        &Live::browser_compatible_trusting_any(pageon_env::Limits::default()).unwrap(),
+        CHROME_READ_AHEAD,
+        "chrome",
+    );
+}
+
+/// Offers 64 MiB on an event stream the page never polls: the peer can write at most the
+/// charged queue, the client's read-ahead and the kernel's buffers. The session keeps working,
+/// and cancelling it closes the socket.
+fn stalled_event_stream(live: &Live, read_ahead: u64, profile: &str) {
+    use std::sync::Arc;
+    use std::sync::atomic::{AtomicU64, Ordering};
+    use std::time::{Duration, Instant};
+    const OFFER: u64 = 64 << 20;
+    // Accepted sockets inherit the listener's 64 KiB send buffer.
+    let listener = {
+        let rt = tokio::runtime::Builder::new_current_thread()
+            .enable_io()
+            .build()
+            .unwrap();
+        let _rt = rt.enter();
+        let socket = tokio::net::TcpSocket::new_v4().unwrap();
+        socket.set_send_buffer_size(64 << 10).unwrap();
+        socket.bind("127.0.0.1:0".parse().unwrap()).unwrap();
+        let listener = socket.listen(8).unwrap().into_std().unwrap();
+        listener.set_nonblocking(false).unwrap();
+        listener
+    };
+    let url = format!("http://{}/flood", listener.local_addr().unwrap());
+    let written = Arc::new(AtomicU64::new(0));
+    let count = written.clone();
+    let server = std::thread::spawn(move || {
+        let (mut socket, _) = listener.accept().unwrap();
+        let mut reader = std::io::BufReader::new(&socket);
+        loop {
+            let mut line = String::new();
+            assert_ne!(
+                std::io::BufRead::read_line(&mut reader, &mut line).unwrap(),
+                0
+            );
+            if line == "\r\n" {
+                break;
+            }
+        }
+        socket
+            .write_all(
+                format!("HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nContent-Length: {OFFER}\r\n\r\n")
+                    .as_bytes(),
+            )
+            .unwrap();
+        socket
+            .set_write_timeout(Some(Duration::from_millis(100)))
+            .unwrap();
+        let chunk = [b'x'; 16 << 10];
+        // Until the client closes the connection.
+        while count.load(Ordering::SeqCst) < OFFER {
+            match socket.write(&chunk) {
+                Ok(n) => {
+                    count.fetch_add(n as u64, Ordering::SeqCst);
+                }
+                Err(e)
+                    if matches!(
+                        e.kind(),
+                        std::io::ErrorKind::WouldBlock | std::io::ErrorKind::TimedOut
+                    ) => {}
+                Err(_) => return true,
+            }
+        }
+        false
+    });
+    let budget = pageon_env::PayloadBudget::new(256 << 20);
+    budget.scope(|| open(live, &url, true, StreamKind::EventSource).unwrap());
+    // Wait until the peer has made no progress for a second.
+    let start = Instant::now();
+    let mut last = (0, Instant::now());
+    while last.1.elapsed() < Duration::from_secs(1) {
+        assert!(
+            start.elapsed() < Duration::from_secs(20),
+            "{profile}: no stall"
+        );
+        std::thread::sleep(Duration::from_millis(50));
+        let now = written.load(Ordering::SeqCst);
+        if now != last.0 {
+            last = (now, Instant::now());
+        }
+    }
+    let (peer, charged) = (last.0, budget.used() as u64);
+    let uncharged = peer - charged;
+    eprintln!(
+        "{profile}: peer wrote {peer} of {OFFER} B, {charged} B charged, {uncharged} B uncharged \
+         (bound {read_ahead} B + kernel {KERNEL} B)"
+    );
+    assert!(peer < OFFER, "{profile}: the stream was not stalled");
+    assert!(charged <= 8 * (512 << 10), "{profile}: {charged}");
+    assert!(uncharged <= read_ahead + KERNEL, "{profile}: {uncharged}");
+    // The session still serves requests while the stream is stalled.
+    let other = TcpListener::bind("127.0.0.1:0").unwrap();
+    let ok = format!("http://{}/ok", other.local_addr().unwrap());
+    std::thread::spawn(move || {
+        let (mut s, _) = other.accept().unwrap();
+        let _ = s.read(&mut [0; 4096]);
+        let _ = s.write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\nConnection: close\r\n\r\nok");
+    });
+    let mut req = Request::get(&ok);
+    req.allow_private = true;
+    assert_eq!(live.fetch(&req).unwrap().body, b"ok");
+    // Cancelling the session closes the stalled socket without a poll.
+    let cancelled = Instant::now();
+    budget.cancel();
+    assert!(
+        server.join().unwrap(),
+        "{profile}: the peer was not disconnected"
+    );
+    assert!(cancelled.elapsed() < Duration::from_secs(2), "{profile}");
 }
