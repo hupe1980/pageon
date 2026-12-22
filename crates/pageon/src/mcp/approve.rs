@@ -66,7 +66,7 @@ fn same(a: &Effect, b: &Effect) -> bool {
 }
 
 impl ClientApprovals {
-    /// No grant, nothing asked; answers within [`TIMEOUT`].
+    /// No grant, nothing asked; answers within 120 seconds.
     pub fn new() -> Self {
         Self::default()
     }
