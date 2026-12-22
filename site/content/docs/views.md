@@ -33,6 +33,10 @@ On a page taller than the viewport, the header also says where the viewport is:
 sideways). The view lists the whole page either way, with what is on screen first within the
 budget; a scroll container's own line shows its position the same way.
 
+When canvases, video, embedded objects or images without a text alternative cover at least 40 %
+of the viewport, the header says how much: `pixels:85%`. The view cannot read that content;
+take a [screenshot](@/docs/screenshots.md) to see it (a game, a map, a chart, a PDF viewer).
+
 ## Lines
 
 The view is the page as a person sees it. Web components appear as they render: the content of

@@ -18,6 +18,7 @@ All notable changes to this project are documented here. The format follows
 
 ### Added
 
+- The view header says `pixels:N%` when canvases, video, embedded objects or images without a text alternative cover at least 40 % of the viewport, so an agent knows to take a screenshot.
 - Content boundaries: MCP `browser_view` replies (every kind, data and records included) and the toolsets' `get_page_text` wrap page text in `<page-data origin="…" id="…">` markers with a random id per reply, so a page cannot close the block or pass as pageon's words.
 - Approvals in the MCP client: `pageon mcp --approve=client` asks the client's user about each held write through form elicitation (`input_required` on 2026-07-28, `elicitation/create` on 2025-06-18 and 2025-11-25). The write is refused unsent, the tab rebuilt exactly, and an approval sends exactly that request once; a changed request is asked again. `mcp::ClientApprovals` for embedders.
 - The `data` view: a page's title, language, description, canonical URL, OpenGraph, Twitter, article and product properties, feeds and JSON-LD as JSON (`view data`, `fetch --dump data`, MCP `browser_view` kind `data`, Python `Tab.data()`).

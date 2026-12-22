@@ -189,7 +189,7 @@ fn omission_total_counts_content_once_even_with_regional_summaries() {
         let full = ax::build(&page, &mut table);
         for n in [300, 2000, 4000] {
             let b = Budget::o200k(n);
-            let kept = ax::fit_lines(&full, &ax::header(&c, 1, b, false), b);
+            let kept = ax::fit_lines(&full, &ax::header(&c, &page, 1, b, false), b);
             let omitted = kept
                 .last()
                 .filter(|l| l.kind == LineKind::Omission)
@@ -226,7 +226,7 @@ fn shared_signatures_preserve_standalone_views_and_refs() {
         assert_eq!(pageon_agent::ref_map(&c), refs, "{path:?}");
         for limit in [300, 1_000_000] {
             let budget = Budget::o200k(limit);
-            let header = ax::header(&c, 1, budget, false);
+            let header = ax::header(&c, &page, 1, budget, false);
             let expected = if limit == 300 {
                 ax::render_lines(&header, &ax::fit_lines(&full, &header, budget))
             } else {

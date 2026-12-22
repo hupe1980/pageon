@@ -91,7 +91,7 @@ pub fn ax(capture: &Capture, budget: Budget) -> String {
     let page = Page::build(capture);
     let mut table = RefTable::default();
     let lines = ax::reconciled(&page, &mut table, capture.meta.step);
-    let header = ax::header(capture, 1, budget, false);
+    let header = ax::header(capture, &page, 1, budget, false);
     let fitted = ax::fit_lines(&lines, &header, budget);
     ax::render_lines(&header, &fitted)
 }
@@ -298,7 +298,7 @@ impl Episode {
             .collect();
         let prev_version = self.version;
         let head = |version: u64, budget: Budget, fallback: bool| {
-            let mut h = ax::header(capture, version, budget, fallback);
+            let mut h = ax::header(capture, &page, version, budget, fallback);
             if detail == Detail::Compact {
                 h.push_str(" detail:compact");
             }
@@ -376,7 +376,7 @@ impl Episode {
     pub fn full_view(&mut self, capture: &Capture) -> String {
         let page = Page::build(capture);
         let lines = ax::reconciled(&page, &mut self.table, self.step);
-        let header = ax::header(capture, self.version, self.budget, false);
+        let header = ax::header(capture, &page, self.version, self.budget, false);
         let fitted = ax::fit_lines(&lines, &header, self.budget);
         ax::render_lines(&header, &fitted)
     }
@@ -438,7 +438,7 @@ impl Episode {
                 shown && level < depth.max(1)
             })
             .collect();
-        let header = ax::header(capture, self.version, budget, false);
+        let header = ax::header(capture, &page, self.version, budget, false);
         let fitted = ax::fit_lines(&kept, &header, budget);
         Ok(ax::render_lines(&header, &fitted))
     }

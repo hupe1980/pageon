@@ -270,8 +270,48 @@ pub(crate) fn section(
     }
 }
 
-/// The header line.
-pub fn header(capture: &Capture, version: u64, budget: Budget, fallback: bool) -> String {
+/// Share of the viewport at or above which drawn content earns the `pixels:` mark.
+pub const PIXELS_SHARE: f64 = 0.4;
+
+/// The share of the viewport (0–1) covered by content the view cannot read: canvases, video,
+/// embedded objects and images without a text alternative, in every frame. Overlaps count
+/// once per element, so the share is capped at 1.
+pub fn drawn_share(page: &Page) -> f64 {
+    let view = page.viewport;
+    if view.area() <= 0.0 {
+        return 0.0;
+    }
+    let mut drawn = 0.0;
+    for frame in &page.frames {
+        for n in &frame.dom {
+            let Some(l) = &n.layout else { continue };
+            let pixels = match n.name.as_str() {
+                "canvas" | "video" | "embed" | "object" => true,
+                "img" => ["alt", "aria-label", "title"]
+                    .iter()
+                    .all(|a| n.attr(a).is_none_or(|v| v.trim().is_empty())),
+                _ => false,
+            };
+            if !pixels || l.display == "none" || l.visibility == "hidden" || l.opacity <= 0.0 {
+                continue;
+            }
+            if let Some(r) = l.bounds.intersect(&view) {
+                drawn += r.area();
+            }
+        }
+    }
+    (drawn / view.area()).min(1.0)
+}
+
+/// The header line. `pixels:N%` says that much of the viewport is drawn content the view
+/// cannot read (see [`drawn_share`]): a screenshot shows it.
+pub fn header(
+    capture: &Capture,
+    page: &Page,
+    version: u64,
+    budget: Budget,
+    fallback: bool,
+) -> String {
     let url = capture.url.replace(' ', "%20").replace('"', "%22");
     let v = &capture.viewport;
     // Where the viewport is on a page larger than it: top / height (x,y / w,h once sideways).
@@ -295,6 +335,10 @@ pub fn header(capture: &Capture, version: u64, budget: Budget, fallback: bool) -
     );
     if fallback {
         h.push_str(" full:fallback");
+    }
+    let drawn = drawn_share(page);
+    if drawn >= PIXELS_SHARE {
+        h.push_str(&format!(" pixels:{}%", (drawn * 100.0).round()));
     }
     // A capture built without geometry: no visibility, cover or hidden marks are possible.
     if capture
@@ -1416,7 +1460,7 @@ fn mdn_content_budget() {
     let budget = Budget::o200k(4000);
     let lines = fit_lines(
         &build(&page, &mut table),
-        &header(&c, 1, budget, false),
+        &header(&c, &page, 1, budget, false),
         budget,
     );
     let (mut main, mut chrome) = (0, 0);

@@ -18,7 +18,7 @@ fn keeps_main_headings() {
         table.reconcile(&ax::collect(&page), page.nav, 0);
         let lines = ax::build(&page, &mut table);
         let budget = Budget::o200k(limit);
-        let fitted = ax::fit_lines(&lines, &ax::header(&c, 1, budget, false), budget);
+        let fitted = ax::fit_lines(&lines, &ax::header(&c, &page, 1, budget, false), budget);
         let headings = |ls: &[ax::Line]| {
             ls.iter()
                 .filter(|l| l.kind == LineKind::Heading && l.priority <= 4)

@@ -483,3 +483,47 @@ fn only_bare_content_enters_the_renderer_directly() {
     assert!(stdout.contains("--probe"));
     assert!(!stdout.contains("hello"));
 }
+
+#[test]
+fn drawn_pages_say_so_in_the_header() {
+    let ax = |name: &str, html: &str| {
+        let rec = file(
+            name,
+            &log(vec![page(
+                "https://a.test/",
+                200,
+                &[("content-type", "text/html")],
+                html,
+            )]),
+        );
+        let (code, out, err) = run(&[
+            "fetch",
+            "https://a.test/",
+            "--replay",
+            &rec.to_string_lossy(),
+            "--dump",
+            "ax",
+        ]);
+        assert_eq!(code, 0, "{err}");
+        out.lines().next().unwrap_or_default().to_string()
+    };
+    let full = "style='display:block;width:100vw;height:100vh;margin:0'";
+    let canvas = ax(
+        "pixels-canvas",
+        &format!("<body style=margin:0><canvas {full}></canvas>"),
+    );
+    assert!(canvas.contains(" pixels:100%"), "{canvas}");
+    let image = ax(
+        "pixels-img",
+        &format!("<body style=margin:0><img {full} src=data:,>"),
+    );
+    assert!(image.contains(" pixels:"), "{image}");
+    for (name, html) in [
+        ("pixels-alt", format!("<body style=margin:0><img {full} alt='A chart of sales' src=data:,>")),
+        ("pixels-small", "<p>Text<canvas width=50 height=50></canvas>".to_string()),
+        ("pixels-hidden", "<body style=margin:0><canvas style='display:block;width:100vw;height:100vh;visibility:hidden'></canvas><p>Hi".to_string()),
+    ] {
+        let h = ax(name, &html);
+        assert!(!h.contains("pixels:"), "{name}: {h}");
+    }
+}
