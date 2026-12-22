@@ -326,7 +326,11 @@ fn state_crosses_the_cage() {
 #[ignore = "timing; run in release"]
 #[allow(clippy::disallowed_methods)] // a timing harness measures wall time on purpose
 fn sandbox_overhead() {
-    let Some(rec) = miniwob_log() else { return };
+    let Some(rec) = miniwob_log() else {
+        // A qualification run must measure, never pass empty.
+        assert!(std::env::var_os("CI").is_none(), "MiniWoB++ pages missing");
+        return;
+    };
     let url = format!("{MINIWOB_ORIGIN}miniwob/click-button.html");
     // The first caged start of a freshly built binary includes the OS's one-time check of it
     // (≈ 1.7 s on macOS, once per binary, not per process): warm up first.

@@ -30,5 +30,10 @@ jobs:
         run: cargo test --locked --release -p pageon --test guard command_expiry_reaps_the_guard_group_and_renderer -- --ignored --exact --nocapture
       - name: Sandbox startup, first and later
         run: cargo test --locked --release -p pageon --test sandbox sandbox_startup -- --ignored --exact --nocapture
+      - name: MiniWoB++ pages for the overhead check
+        run: |
+          git clone --quiet https://github.com/Farama-Foundation/miniwob-plusplus bench/.cache/miniwob
+          git -C bench/.cache/miniwob checkout --quiet 7fd85d71a4b60325c6585396ec4f48377d049838
+          test -d bench/.cache/miniwob/miniwob/html/miniwob
       - name: Broker overhead and peak memory
         run: cargo test --locked --release -p pageon --test sandbox sandbox_overhead -- --ignored --exact --nocapture
