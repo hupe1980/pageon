@@ -41,7 +41,9 @@ export async function start(log, { args = [], env = {}, connect } = {}) {
   const dir = mkdtempSync(join(tmpdir(), 'pageon-cdp-'));
   const rec = join(dir, 'site.rec.json');
   writeFileSync(rec, JSON.stringify(log));
-  const child = spawn(bin(), ['cdp', '--port', '0', '--replay', rec, ...extra(), ...args], {
+  // A flag the environment already gives (e.g. --no-sandbox) is passed once.
+  const own = extra();
+  const child = spawn(bin(), ['cdp', '--port', '0', '--replay', rec, ...own, ...args.filter((a) => !a.startsWith('--') || !own.includes(a))], {
     stdio: ['ignore', 'ignore', 'pipe'], env: { ...process.env, ...env },
   });
   let stderr = '';
