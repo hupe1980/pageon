@@ -366,8 +366,7 @@ impl<'a> OutputSink<'a> {
     /// Pushes `c` after applying the `full-width` and `full-size-kana` mappings.
     ///
     /// Text transforms apply after white space collapsing, so collapsible white space is left
-    /// for Parley to collapse.
-    // TODO: collapsed spaces should become U+3000 for `full-width`, which needs Parley support.
+    /// for Parley to collapse (to U+3000 for `full-width`, see `parley_style::collapsed_space`).
     fn push_char(&mut self, mut c: char) {
         if self.width.contains(TextTransform::FULL_WIDTH)
             && !is_collapsible(self.white_space_collapse, c)

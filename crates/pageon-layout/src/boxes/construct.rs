@@ -6,7 +6,7 @@
 
 use html5ever::local_name;
 use parley::{
-    FontContext, InlineBox, InlineBoxKind, LayoutContext, StyleProperty, TreeBuilder,
+    FloatedBox, FontContext, InlineBox, LayoutContext, StyleProperty, TreeBuilder,
     WhiteSpaceCollapse,
 };
 use style::computed_values::position::T as PositionProperty;
@@ -21,8 +21,8 @@ use super::replaced::is_inline_box_element;
 use super::table::build_table_context;
 use super::text_transform::{CaseTransform, TextTransformer};
 use super::tree::{
-    BoxId, ControlText, Kind, ListItemLayout, ListItemLayoutPosition, Marker, Node, Special,
-    TextBrush, TextLayout, Tree,
+    BoxId, ControlText, InlineItem, InlineItemKind, Kind, ListItemLayout, ListItemLayoutPosition,
+    Marker, Node, Special, TextBrush, TextLayout, Tree,
 };
 
 /// The text a pseudo-element's `content` generates (strings only).
@@ -825,6 +825,7 @@ fn control_styles(style: &ComputedValues, id: BoxId) -> Vec<StyleProperty<'stati
         StyleProperty::OverflowWrap(p.overflow_wrap),
         StyleProperty::TextWrapMode(p.text_wrap_mode),
         StyleProperty::WhiteSpaceCollapse(p.white_space_collapse),
+        StyleProperty::CollapsedSpace(p.collapsed_space),
         StyleProperty::Brush(p.brush),
     ]
 }
@@ -860,8 +861,8 @@ pub(crate) fn control_layout(
         }
     }
     let mut layout = builder.build(text);
+    layout.set_alignment(alignment, parley::AlignmentOptions::default());
     layout.break_all_lines(width);
-    layout.align(alignment, parley::AlignmentOptions::default());
     layout
 }
 
@@ -924,16 +925,74 @@ pub(crate) fn build_inline_layout_into(
         .into_iter()
         .chain(root_node.children.iter().copied())
         .chain(root_node.after.filter(|_| root_node.pseudos_flushed));
+    let mut boxes = std::mem::take(&mut text_layout.boxes);
+    boxes.clear();
     for c in ids {
-        build_inline_layout_recursive(&mut builder, &mut transformer, tree, c, &text_transform);
+        build_inline_layout_recursive(
+            &mut builder,
+            &mut transformer,
+            &mut boxes,
+            tree,
+            c,
+            &text_transform,
+        );
     }
     text_layout.text = builder.build_into(&mut text_layout.layout);
+    // Parley sets the offsets of the boxes it holds.
+    let layout = &text_layout.layout;
+    let mut inline = layout.inline_boxes().map(|b| b.index);
+    let mut floated = layout.floated_boxes().map(|b| b.index);
+    for item in &mut boxes {
+        let index = match item.kind {
+            InlineItemKind::Inline => inline.next(),
+            InlineItemKind::Floated => floated.next(),
+            InlineItemKind::Absolute => None,
+        };
+        if let Some(index) = index {
+            item.text_index = index;
+        }
+    }
+    text_layout.boxes = boxes;
 }
 
-fn inline_box(id: BoxId, kind: InlineBoxKind, style: Option<&ComputedValues>) -> InlineBox {
+/// Adds the box `id` to the text: an atomic inline, a float or an absolutely positioned box.
+fn push_box(
+    builder: &mut TreeBuilder<'_, TextBrush>,
+    transformer: &mut TextTransformer,
+    boxes: &mut Vec<InlineItem>,
+    id: BoxId,
+    style: Option<&ComputedValues>,
+) {
+    let position = style
+        .map(|s| s.slow_clone_position())
+        .unwrap_or(PositionProperty::Static);
+    let float = style.map(|s| s.slow_clone_float()).unwrap_or(Float::None);
+    let kind = if position.is_absolutely_positioned() {
+        // Parley does not see these: the static position is the caret where the box would
+        // be, after collapsible white space that stays.
+        InlineItemKind::Absolute
+    } else if float.is_floating() {
+        builder.push_floated_box(FloatedBox {
+            id: id as u64,
+            index: 0,
+        });
+        InlineItemKind::Floated
+    } else {
+        transformer.word_break(builder);
+        builder.push_inline_box(inline_box(id, style));
+        InlineItemKind::Inline
+    };
+    let text_index = builder.text().len() + usize::from(builder.has_pending_whitespace());
+    boxes.push(InlineItem {
+        id,
+        text_index,
+        kind,
+    });
+}
+
+fn inline_box(id: BoxId, style: Option<&ComputedValues>) -> InlineBox {
     InlineBox {
         id: id as u64,
-        kind,
         // Set by `push_inline_box`.
         index: 0,
         // Sized by layout.
@@ -947,6 +1006,7 @@ fn inline_box(id: BoxId, kind: InlineBoxKind, style: Option<&ComputedValues>) ->
 fn build_inline_layout_recursive(
     builder: &mut TreeBuilder<'_, TextBrush>,
     transformer: &mut TextTransformer,
+    boxes: &mut Vec<InlineItem>,
     tree: &Tree,
     id: BoxId,
     parent_transform: &CaseTransform,
@@ -962,17 +1022,6 @@ fn build_inline_layout_recursive(
                 return;
             }
             let display = n.display_style().unwrap_or(Display::inline());
-            let position = style
-                .map(|s| s.slow_clone_position())
-                .unwrap_or(PositionProperty::Static);
-            let float = style.map(|s| s.slow_clone_float()).unwrap_or(Float::None);
-            let box_kind = if position.is_absolutely_positioned() {
-                InlineBoxKind::OutOfFlow
-            } else if float.is_floating() {
-                InlineBoxKind::CustomOutOfFlow
-            } else {
-                InlineBoxKind::InFlow
-            };
             let pseudo = |p: Option<BoxId>| p.filter(|_| n.pseudos_flushed);
             match (display.outside(), display.inside()) {
                 (DisplayOutside::None, DisplayInside::None) => {}
@@ -985,6 +1034,9 @@ fn build_inline_layout_recursive(
                             StyleProperty::TextWrapMode(parley_style::text_wrap_mode(
                                 s.slow_clone_text_wrap_mode(),
                             )),
+                            StyleProperty::CollapsedSpace(parley_style::collapsed_space(
+                                s.slow_clone_text_transform(),
+                            )),
                         ]
                     });
                     builder.push_style_modification_span(
@@ -994,6 +1046,7 @@ fn build_inline_layout_recursive(
                         build_inline_layout_recursive(
                             builder,
                             transformer,
+                            boxes,
                             tree,
                             c,
                             &text_transform,
@@ -1014,10 +1067,7 @@ fn build_inline_layout_recursive(
                             transformer.word_break(builder);
                         }
                     } else if is_inline_box_element(&n.tag) {
-                        if box_kind == InlineBoxKind::InFlow {
-                            transformer.word_break(builder);
-                        }
-                        builder.push_inline_box(inline_box(id, box_kind, style.map(|s| &**s)));
+                        push_box(builder, transformer, boxes, id, style.map(|s| &**s));
                     } else if n.tag == local_name!("br") {
                         builder.push_style_modification_span(&[StyleProperty::WhiteSpaceCollapse(
                             WhiteSpaceCollapse::Preserve,
@@ -1041,6 +1091,7 @@ fn build_inline_layout_recursive(
                             build_inline_layout_recursive(
                                 builder,
                                 transformer,
+                                boxes,
                                 tree,
                                 c,
                                 &text_transform,
@@ -1050,12 +1101,7 @@ fn build_inline_layout_recursive(
                     }
                 }
                 // An inline box.
-                _ => {
-                    if box_kind == InlineBoxKind::InFlow {
-                        transformer.word_break(builder);
-                    }
-                    builder.push_inline_box(inline_box(id, box_kind, style.map(|s| &**s)));
-                }
+                _ => push_box(builder, transformer, boxes, id, style.map(|s| &**s)),
             }
         }
         Kind::Text => {

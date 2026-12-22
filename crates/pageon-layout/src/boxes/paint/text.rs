@@ -1,7 +1,7 @@
 //! Adapted from Blitz (blitz-paint `src/text.rs`, MIT OR Apache-2.0).
 
 use crate::boxes::tree::{BoxId as NodeId, TextBrush, Tree as BaseDocument};
-use anyrender::PaintScene;
+use anyrender::{AntiAliasing, GlyphPixelSnap, PaintScene};
 use kurbo::{Affine, BezPath, Cap, Circle, Rect, Stroke};
 use parley::{Line, PositionedLayoutItem};
 use peniko::Fill;
@@ -68,7 +68,14 @@ pub(crate) fn draw_inline_backgrounds<'a>(
             let y1 = baseline + metrics.descent as f64;
             let rect = Rect::new(x, y0, x + w, y1);
 
-            scene.fill(Fill::NonZero, transform, bg_color, None, &rect);
+            scene.fill(
+                Fill::NonZero,
+                transform,
+                bg_color,
+                None,
+                &rect,
+                AntiAliasing::Enabled,
+            );
         }
     }
 }
@@ -328,7 +335,14 @@ fn draw_decoration_line(
         // `solid`
         TextDecorationStyle::Solid => {
             let line = kurbo::Line::new((x, y), (x + w, y));
-            scene.stroke(&butt_stroke, transform, brush, None, &line);
+            scene.stroke(
+                &butt_stroke,
+                transform,
+                brush,
+                None,
+                &line,
+                AntiAliasing::Enabled,
+            );
         }
         // Two lines, each `size` thick, separated by a 1px (CSS) gap. This
         // matches Chrome, where the second line is offset by `thickness + 1px`
@@ -338,7 +352,14 @@ fn draw_decoration_line(
             let one_css_px = scale;
             for cy in [y, y + double_dir * (size + one_css_px)] {
                 let line = kurbo::Line::new((x, cy), (x + w, cy));
-                scene.stroke(&butt_stroke, transform, brush, None, &line);
+                scene.stroke(
+                    &butt_stroke,
+                    transform,
+                    brush,
+                    None,
+                    &line,
+                    AntiAliasing::Enabled,
+                );
             }
         }
         // Round dots (diameter = line thickness) spaced one dot apart.
@@ -348,7 +369,14 @@ fn draw_decoration_line(
             let mut cx = x + radius;
             while cx <= x + w - radius {
                 let dot = Circle::new((cx, y), radius);
-                scene.fill(Fill::NonZero, transform, brush, None, &dot);
+                scene.fill(
+                    Fill::NonZero,
+                    transform,
+                    brush,
+                    None,
+                    &dot,
+                    AntiAliasing::Enabled,
+                );
                 cx += step;
             }
         }
@@ -369,7 +397,14 @@ fn draw_decoration_line(
             while dx < x + w {
                 let end = (dx + dash).min(x + w);
                 let rect = Rect::new(dx, y - size / 2.0, end, y + size / 2.0);
-                scene.fill(Fill::NonZero, transform, brush, None, &rect);
+                scene.fill(
+                    Fill::NonZero,
+                    transform,
+                    brush,
+                    None,
+                    &rect,
+                    AntiAliasing::Enabled,
+                );
                 dx += dash + gap;
             }
         }
@@ -395,7 +430,14 @@ fn draw_decoration_line(
                 up = !up;
             }
             let stroke = Stroke::new(size).with_caps(Cap::Round);
-            scene.stroke(&stroke, transform, brush, None, &path);
+            scene.stroke(
+                &stroke,
+                transform,
+                brush,
+                None,
+                &path,
+                AntiAliasing::Enabled,
+            );
         }
     }
 }
@@ -663,7 +705,11 @@ pub(crate) fn stroke_text<'a>(
                 scene.draw_glyphs(
                     font,
                     font_size,
-                    !FONT_EMBOLDEN_ENABLED, // hint
+                    if FONT_EMBOLDEN_ENABLED {
+                        GlyphPixelSnap::Baseline
+                    } else {
+                        GlyphPixelSnap::Hinted
+                    },
                     normalized_coords,
                     embolden,
                     Fill::NonZero,
@@ -676,6 +722,7 @@ pub(crate) fn stroke_text<'a>(
                         x: glyph.x,
                         y: glyph.y,
                     }),
+                    AntiAliasing::Enabled,
                 );
 
                 // Accumulate this run's contribution to each decorating box on its ancestor

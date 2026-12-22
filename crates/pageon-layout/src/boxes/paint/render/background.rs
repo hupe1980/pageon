@@ -4,7 +4,7 @@ use super::{ElementCx, image_size, to_image_quality, to_peniko_image};
 use crate::boxes::paint::color::{Color, ToColorColor};
 use crate::boxes::paint::gradient::to_peniko_gradient;
 use crate::images::Decoded;
-use anyrender::PaintScene;
+use anyrender::{AntiAliasing, PaintScene};
 use kurbo::{self, Affine, BezPath, Point, Rect, Shape, Size, Vec2};
 use peniko::{self, Fill};
 use style::servo_arc::Arc;
@@ -312,7 +312,14 @@ impl ElementCx<'_> {
 
             let shape = rect.scale_from_origin(self.scale);
             for color in colors {
-                scene.fill(Fill::NonZero, self.transform, *color, None, &shape);
+                scene.fill(
+                    Fill::NonZero,
+                    self.transform,
+                    *color,
+                    None,
+                    &shape,
+                    AntiAliasing::Enabled,
+                );
             }
         }
     }
@@ -326,7 +333,14 @@ impl ElementCx<'_> {
 
         if bg_color != Color::TRANSPARENT {
             // Fill the color
-            scene.fill(Fill::NonZero, self.transform, bg_color, None, shape);
+            scene.fill(
+                Fill::NonZero,
+                self.transform,
+                bg_color,
+                None,
+                shape,
+                AntiAliasing::Enabled,
+            );
         }
     }
 
@@ -445,6 +459,7 @@ impl ElementCx<'_> {
                     to_peniko_image(image_data, quality).as_ref(),
                     None,
                     &tile_rect,
+                    AntiAliasing::Enabled,
                 );
             }
         }
@@ -537,6 +552,7 @@ impl ElementCx<'_> {
                     brush.clone(),
                     gradient_transform,
                     &tile_rect,
+                    AntiAliasing::Enabled,
                 );
             }
         }

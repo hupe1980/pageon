@@ -62,6 +62,30 @@ pub(crate) struct TextLayout {
     /// The out-of-flow positions for which an inline span above an inline box is a
     /// containing block (`SPAN_*_CB`); the inline root claims those boxes in its place.
     pub(crate) span_cb_flags: stylo_taffy::StyleFlags,
+    /// The boxes in the text (atomic inlines, floats, absolutely positioned boxes) in tree
+    /// order, each with its byte offset in [`Self::text`].
+    pub(crate) boxes: Vec<InlineItem>,
+}
+
+/// A box in an inline formatting context's text.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct InlineItem {
+    pub(crate) id: BoxId,
+    /// The byte offset in the text: Parley's for atomic inlines and floats, the caret position
+    /// for absolutely positioned boxes (Parley does not see those).
+    pub(crate) text_index: usize,
+    pub(crate) kind: InlineItemKind,
+}
+
+/// How a box takes part in an inline formatting context.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum InlineItemKind {
+    /// An atomic inline: a Parley inline box.
+    Inline,
+    /// A float: a Parley floated box, placed while lines break.
+    Floated,
+    /// An absolutely positioned box: its static position is the caret at its offset.
+    Absolute,
 }
 
 /// A list item's marker.
@@ -729,10 +753,18 @@ mod tests {
     use pageon_dom::{ParseOptions, parse_document};
 
     fn tree(html: &str, redact: &[String]) -> Tree {
+        with_build(html, redact, Tree::build)
+    }
+
+    fn with_build<T>(
+        html: &str,
+        redact: &[String],
+        f: impl FnOnce(&pageon_dom::Dom, &Build<'_>) -> T,
+    ) -> T {
         let dom = parse_document(html, ParseOptions::default());
         let mut styler = pageon_style::Styler::new(1280.0, 720.0, "about:blank");
         styler.restyle_all(&dom);
-        Tree::build(
+        f(
             &dom,
             &Build {
                 recycle: std::cell::RefCell::new(None),
@@ -743,6 +775,21 @@ mod tests {
                 viewport: crate::Viewport::default(),
             },
         )
+    }
+
+    #[test]
+    fn full_width_collapses_white_space_to_ideographic_space() {
+        let t = with_build(
+            "<p style='text-transform: full-width'>a \n b</p>",
+            &[],
+            super::super::lay_out,
+        );
+        let texts: Vec<&str> = t
+            .nodes
+            .iter()
+            .filter_map(|n| Some(n.inline_layout.as_ref()?.text.as_str()))
+            .collect();
+        assert!(texts.contains(&"\u{FF41}\u{3000}\u{FF42}"), "{texts:?}");
     }
 
     #[test]

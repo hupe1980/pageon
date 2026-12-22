@@ -122,33 +122,44 @@ fn looks_like_svg(bytes: &[u8]) -> bool {
     String::from_utf8_lossy(head).contains("<svg")
 }
 
-fn svg_options() -> &'static resvg::usvg::Options<'static> {
-    static OPTIONS: std::sync::OnceLock<resvg::usvg::Options<'static>> = std::sync::OnceLock::new();
-    OPTIONS.get_or_init(|| {
-        let mut db = resvg::usvg::fontdb::Database::new();
-        for bytes in crate::fonts::svg_fonts() {
-            db.load_font_source(resvg::usvg::fontdb::Source::Binary(Arc::new(bytes)));
-        }
-        db.set_sans_serif_family("Liberation Sans");
-        db.set_serif_family("Liberation Serif");
-        db.set_monospace_family("Liberation Mono");
-        resvg::usvg::Options {
-            font_family: "Liberation Serif".into(),
-            fontdb: Arc::new(db),
-            // Nested `<image href>`s resolve `data:` URLs only, never paths: an image from the
-            // web must not read local files.
-            image_href_resolver: resvg::usvg::ImageHrefResolver {
-                resolve_string: Box::new(|_, _| None),
-                ..resvg::usvg::ImageHrefResolver::default()
-            },
-            ..resvg::usvg::Options::default()
-        }
+fn svg_options() -> &'static resvg::usvg::Options {
+    static OPTIONS: std::sync::OnceLock<resvg::usvg::Options> = std::sync::OnceLock::new();
+    OPTIONS.get_or_init(|| resvg::usvg::Options {
+        font_family: "Liberation Serif".into(),
+        ..resvg::usvg::Options::default()
+    })
+}
+
+/// The bundled fonts, loaded when SVG text first needs one.
+fn svg_fonts() -> &'static resvg::usvg::FontdbResolver {
+    static FONTS: std::sync::OnceLock<resvg::usvg::FontdbResolver> = std::sync::OnceLock::new();
+    FONTS.get_or_init(|| {
+        resvg::usvg::FontdbResolver::new(|| {
+            let mut db = resvg::usvg::fontdb::Database::new();
+            for bytes in crate::fonts::svg_fonts() {
+                db.load_font_source(resvg::usvg::fontdb::Source::Binary(Arc::new(bytes)));
+            }
+            db.set_sans_serif_family("Liberation Sans");
+            db.set_serif_family("Liberation Serif");
+            db.set_monospace_family("Liberation Mono");
+            db
+        })
     })
 }
 
 /// Rasterizes an SVG at its natural size (default 300×150, as an `<img>` without sizes).
 fn svg(bytes: &[u8]) -> Result<Decoded, String> {
-    let tree = resvg::usvg::Tree::from_data(bytes, svg_options()).map_err(|e| e.to_string())?;
+    let resolvers = resvg::usvg::Resolvers {
+        // Nested `<image href>`s resolve `data:` URLs only, never paths: an image from the web
+        // must not read local files.
+        image_href: resvg::usvg::ImageHrefResolver {
+            resolve_string: Box::new(|_, _, _| None),
+            ..resvg::usvg::ImageHrefResolver::default()
+        },
+        font: svg_fonts(),
+    };
+    let tree = resvg::usvg::Tree::from_data(bytes, svg_options(), &resolvers)
+        .map_err(|e| e.to_string())?;
     let size = tree.size();
     let (w, h) = (size.width().ceil() as u32, size.height().ceil() as u32);
     let (w, h) = if w == 0 || h == 0 { (300, 150) } else { (w, h) };

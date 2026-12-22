@@ -24,7 +24,7 @@ use stylo_taffy::StyleFlags;
 
 use super::layout::{Pass, resolve_calc_value};
 use super::parley_style as stylo_to_parley;
-use super::tree::{BoxId, Kind};
+use super::tree::{BoxId, InlineItemKind, Kind};
 
 /// Subtract a child's margins from the definite axes of the available space it is laid out in.
 /// Taffy's convention is that the parent subtracts a child's margins from the available space
@@ -383,85 +383,79 @@ impl Pass<'_> {
             ..child_inputs
         };
 
-        // Update inline boxes
-        for ibox in inline_layout.layout.inline_boxes_mut() {
-            let style = self.child_layout_style(&self.tree.nodes[ibox.id as BoxId]);
-            let margin = style
-                .margin()
-                .resolve_or_zero(inputs.parent_size, resolve_calc_value);
-
-            let is_floated = style.float().is_floated();
-
-            let is_out_of_flow = style.position().is_out_of_flow();
-            // `baseline-source: auto` selects the last baseline for inline-blocks and the first
-            // for other atomic inlines. A block-axis scroll-container inline-block (except buttons)
-            // instead uses its bottom margin edge, but only with `auto`.
-            // `overflow: clip` is not a scroll container. Exported scroll-container baselines
-            // are clamped to the border box.
-            // A layout-contained box is treated as having no baseline.
-            let overflow = style.overflow();
-            let box_style = style.style.get_box();
-            let is_flow = matches!(
-                style.effective_display().inside(),
-                DisplayInside::Flow | DisplayInside::FlowRoot
-            );
-            let baseline_source = box_style.slow_clone_baseline_source();
-            let uses_last_baseline = match baseline_source {
-                BaselineSource::Auto => is_flow,
-                BaselineSource::First => false,
-                BaselineSource::Last => true,
-            };
-            let is_scroll_container = !matches!(overflow.y, Overflow::Visible | Overflow::Clip);
-            let is_block_axis_scroll_container = is_flow
-                && is_scroll_container
-                && !style
-                    .flags
-                    .intersects(StyleFlags::IS_BUTTON | StyleFlags::IS_BUTTON_INPUT);
-            let contain_layout = box_style.slow_clone_contain().contains(Contain::LAYOUT);
-            let exports_baseline = !(baseline_source == BaselineSource::Auto
-                && is_block_axis_scroll_container)
-                && !contain_layout;
-            let box_inputs = inline_box_inputs(style.size().width, margin, child_inputs);
-
-            if is_out_of_flow || is_floated {
-                ibox.width = 0.0;
-                ibox.height = 0.0;
-                ibox.baseline = None;
-            } else {
-                let output =
-                    self.compute_child_layout(taffy::NodeId::from(ibox.id as BoxId), box_inputs);
-                ibox.width = (margin.left + margin.right + output.size.width) * scale;
-                ibox.baseline = if exports_baseline {
-                    let baseline = if uses_last_baseline {
-                        output.baselines.last.or(output.baselines.first)
-                    } else {
-                        output.baselines.first.or(output.baselines.last)
-                    };
-                    baseline.map(|baseline| {
-                        let baseline = if is_scroll_container {
-                            baseline.clamp(0.0, output.size.height)
+        // Size the atomic inlines (floats and absolutely positioned boxes are not among them)
+        let inline_box_count = inline_layout.layout.inline_boxes().len();
+        for index in 0..inline_box_count {
+            inline_layout.layout.edit_inline_box(index, |ibox| {
+                let style = self.child_layout_style(&self.tree.nodes[ibox.id as BoxId]);
+                let margin = style
+                    .margin()
+                    .resolve_or_zero(inputs.parent_size, resolve_calc_value);
+                // `baseline-source: auto` selects the last baseline for inline-blocks and the first
+                // for other atomic inlines. A block-axis scroll-container inline-block (except buttons)
+                // instead uses its bottom margin edge, but only with `auto`.
+                // `overflow: clip` is not a scroll container. Exported scroll-container baselines
+                // are clamped to the border box.
+                // A layout-contained box is treated as having no baseline.
+                let overflow = style.overflow();
+                let box_style = style.style.get_box();
+                let is_flow = matches!(
+                    style.effective_display().inside(),
+                    DisplayInside::Flow | DisplayInside::FlowRoot
+                );
+                let baseline_source = box_style.slow_clone_baseline_source();
+                let uses_last_baseline = match baseline_source {
+                    BaselineSource::Auto => is_flow,
+                    BaselineSource::First => false,
+                    BaselineSource::Last => true,
+                };
+                let is_scroll_container = !matches!(overflow.y, Overflow::Visible | Overflow::Clip);
+                let is_block_axis_scroll_container = is_flow
+                    && is_scroll_container
+                    && !style
+                        .flags
+                        .intersects(StyleFlags::IS_BUTTON | StyleFlags::IS_BUTTON_INPUT);
+                let contain_layout = box_style.slow_clone_contain().contains(Contain::LAYOUT);
+                let exports_baseline = !(baseline_source == BaselineSource::Auto
+                    && is_block_axis_scroll_container)
+                    && !contain_layout;
+                let box_inputs = inline_box_inputs(style.size().width, margin, child_inputs);
+                {
+                    let output = self
+                        .compute_child_layout(taffy::NodeId::from(ibox.id as BoxId), box_inputs);
+                    ibox.width = (margin.left + margin.right + output.size.width) * scale;
+                    ibox.baseline = if exports_baseline {
+                        let baseline = if uses_last_baseline {
+                            output.baselines.last.or(output.baselines.first)
                         } else {
-                            baseline
+                            output.baselines.first.or(output.baselines.last)
                         };
-                        (margin.top + baseline) * scale
-                    })
-                } else {
-                    None
-                };
-                // Vertical margins adjust the space the box reserves in the line. A box with a
-                // baseline splits that space into ascent (`margin.top + baseline`) and descent
-                // (`margin.bottom + height - baseline`), either of which may be negative. A box
-                // without a baseline sits on the baseline and cannot reserve negative space.
-                // Kept finite: huge author lengths can sum to infinity, which is taller than
-                // the line breaker's `f32::MAX` height limit, and it then yields
-                // `MaxHeightExceeded` for this box forever without advancing.
-                let margin_box_height = margin.top + margin.bottom + output.size.height;
-                ibox.height = if ibox.baseline.is_some() {
-                    (margin_box_height * scale).min(f32::MAX)
-                } else {
-                    (margin_box_height.max(0.0) * scale).min(f32::MAX)
-                };
-            }
+                        baseline.map(|baseline| {
+                            let baseline = if is_scroll_container {
+                                baseline.clamp(0.0, output.size.height)
+                            } else {
+                                baseline
+                            };
+                            (margin.top + baseline) * scale
+                        })
+                    } else {
+                        None
+                    };
+                    // Vertical margins adjust the space the box reserves in the line. A box with a
+                    // baseline splits that space into ascent (`margin.top + baseline`) and descent
+                    // (`margin.bottom + height - baseline`), either of which may be negative. A box
+                    // without a baseline sits on the baseline and cannot reserve negative space.
+                    // Kept finite: huge author lengths can sum to infinity, which is taller than
+                    // the line breaker's `f32::MAX` height limit, and it then yields
+                    // `MaxHeightExceeded` for this box forever without advancing.
+                    let margin_box_height = margin.top + margin.bottom + output.size.height;
+                    ibox.height = if ibox.baseline.is_some() {
+                        (margin_box_height * scale).min(f32::MAX)
+                    } else {
+                        (margin_box_height.max(0.0) * scale).min(f32::MAX)
+                    };
+                }
+            });
         }
 
         let text_indent = self.tree.nodes[node_id]
@@ -496,10 +490,14 @@ impl Pass<'_> {
                     AvailableSpace::Definite(_) => 0.0,
                     AvailableSpace::MinContent => {
                         let mut width: f32 = 0.0;
-                        for ibox in inline_layout.layout.inline_boxes_mut() {
+                        for id in inline_layout
+                            .layout
+                            .floated_boxes()
+                            .map(|b| b.id as BoxId)
+                            .collect::<Vec<_>>()
+                        {
                             let (is_floated, margin) = {
-                                let style =
-                                    self.child_layout_style(&self.tree.nodes[ibox.id as BoxId]);
+                                let style = self.child_layout_style(&self.tree.nodes[id]);
                                 (
                                     style.float().is_floated(),
                                     style
@@ -510,7 +508,7 @@ impl Pass<'_> {
 
                             if is_floated {
                                 let output = self.compute_child_layout(
-                                    taffy::NodeId::from(ibox.id as BoxId),
+                                    taffy::NodeId::from(id),
                                     subtract_margins(child_inputs, margin),
                                 );
                                 width = width.max(output.size.width + margin.left + margin.right);
@@ -531,10 +529,14 @@ impl Pass<'_> {
                         let mut left_band: f32 = 0.0;
                         let mut right_band: f32 = 0.0;
                         let mut width: f32 = 0.0;
-                        for ibox in inline_layout.layout.inline_boxes_mut() {
+                        for id in inline_layout
+                            .layout
+                            .floated_boxes()
+                            .map(|b| b.id as BoxId)
+                            .collect::<Vec<_>>()
+                        {
                             let (float, clear, margin) = {
-                                let style =
-                                    self.child_layout_style(&self.tree.nodes[ibox.id as BoxId]);
+                                let style = self.child_layout_style(&self.tree.nodes[id]);
                                 (
                                     style.float(),
                                     style.clear(),
@@ -553,7 +555,7 @@ impl Pass<'_> {
                                 }
 
                                 let output = self.compute_child_layout(
-                                    taffy::NodeId::from(ibox.id as BoxId),
+                                    taffy::NodeId::from(id),
                                     subtract_margins(child_inputs, margin),
                                 );
                                 let box_width = output.size.width + margin.left + margin.right;
@@ -635,6 +637,25 @@ impl Pass<'_> {
             .layout
             .set_text_indent(resolved_text_indent * scale, indent_options);
 
+        let (alignment, last_line_alignment) = self.tree.nodes[node_id]
+            .primary_styles()
+            .map(|s| {
+                (
+                    stylo_to_parley::text_align(s.slow_clone_text_align()),
+                    stylo_to_parley::text_align_last(s.slow_clone_text_align_last()),
+                )
+            })
+            .unwrap_or((parley::layout::Alignment::Start, None));
+
+        // Parley aligns each line as it breaks it.
+        inline_layout.layout.set_alignment(
+            alignment,
+            AlignmentOptions {
+                align_when_overflowing: false,
+                last_line_alignment,
+            },
+        );
+
         // Out-of-flow candidates bubbled up from this container and its in-flow subtree.
         // These are laid out by the out-of-flow positioning pass (`compute_oof_layout`).
         let mut oof_candidates = OofCandidates::new();
@@ -685,13 +706,12 @@ impl Pass<'_> {
                         // TODO
                         continue;
                     }
-                    YieldData::InlineBoxBreak(box_break_data) => {
+                    YieldData::FloatedBox(box_break_data) => {
                         let state = breaker.state_mut();
-                        let node_id = box_break_data.inline_box_id as BoxId;
+                        let node_id = box_break_data.id as BoxId;
 
                         let (direction, clear, margin) = {
                             let style = self.child_layout_style(&self.tree.nodes[node_id]);
-                            // We can assume that the box is a float because we only set `break_on_box: true` for floats
                             let direction = match style.float() {
                                 Float::Left => taffy::FloatDirection::Left,
                                 Float::Right => taffy::FloatDirection::Right,
@@ -746,13 +766,6 @@ impl Pass<'_> {
                             output.oof_candidates.translate(location);
                             oof_candidates.append(&mut output.oof_candidates);
                         }
-
-                        // Floats are out-of-flow and must not contribute to the line's height.
-                        state.append_inline_box_to_line(
-                            box_break_data.advance,
-                            f32::NEG_INFINITY,
-                            f32::NEG_INFINITY,
-                        );
                     }
                 }
             }
@@ -764,24 +777,6 @@ impl Pass<'_> {
         let float_height_contribution = block_ctx.floated_content_height_contribution();
         outer_block_ctx.add_child_floated_content_height_contribution(
             container_pb.top + float_height_contribution,
-        );
-
-        let (alignment, last_line_alignment) = self.tree.nodes[node_id]
-            .primary_styles()
-            .map(|s| {
-                (
-                    stylo_to_parley::text_align(s.slow_clone_text_align()),
-                    stylo_to_parley::text_align_last(s.slow_clone_text_align_last()),
-                )
-            })
-            .unwrap_or((parley::layout::Alignment::Start, None));
-
-        inline_layout.layout.align(
-            alignment,
-            AlignmentOptions {
-                align_when_overflowing: false,
-                last_line_alignment,
-            },
         );
 
         // Parley lays out empty text as a single strut-height line (text-editor semantics),
@@ -868,17 +863,10 @@ impl Pass<'_> {
         inline_layout.block_offset = block_offset;
         let line_box_top = container_pb.top + block_offset;
 
-        // Store sizes and positions of inline boxes
-        let mut ibox_order: u32 = 0;
-        let mut span_cb_flags = StyleFlags::empty();
+        // Store sizes and positions of the atomic inlines
         for line in inline_layout.layout.lines() {
             for item in line.items() {
                 if let parley::layout::PositionedLayoutItem::InlineBox(ibox) = item {
-                    let order = ibox_order;
-                    ibox_order += 1;
-                    if inputs.run_mode == RunMode::PerformLayout {
-                        span_cb_flags |= self.inline_span_cb_flags(node_id, ibox.id as BoxId);
-                    }
                     let node = &self.tree.nodes[ibox.id as BoxId];
                     let style = self.child_layout_style(node);
                     let padding = style
@@ -891,25 +879,7 @@ impl Pass<'_> {
                         .margin()
                         .resolve_or_zero(child_inputs.parent_size, resolve_calc_value);
 
-                    let is_floated = style.float() != Float::None;
-
                     let position = style.position();
-                    let is_absolute = position.is_out_of_flow();
-                    let item_direction = style.direction();
-                    // Inline formatting contexts have no `justify-items`/`align-items` for an
-                    // `auto` self-alignment to defer to, so it behaves as `normal`.
-                    let justify_self =
-                        OofItemStyle::justify_self(&style).unwrap_or(taffy::AlignItems::NORMAL);
-                    let align_self =
-                        OofItemStyle::align_self(&style).unwrap_or(taffy::AlignItems::NORMAL);
-
-                    // The static position of an absolutely positioned box depends on the
-                    // display its hypothetical box would have had (the display specified
-                    // before position:absolute blockified it): inline-level boxes sit at
-                    // their position within the line, while block-level boxes start at the
-                    // content-box left edge of their containing block.
-                    let is_inline_level =
-                        style.style.get_box().original_display.outside() == DisplayOutside::Inline;
 
                     // Resolve relative inset offsets against the containing block
                     // (the content box of the inline container).
@@ -931,70 +901,7 @@ impl Pass<'_> {
                     };
                     let box_inputs = inline_box_inputs(style.size().width, margin, child_inputs);
 
-                    if is_absolute {
-                        // The static-position rectangle
-                        // (https://www.w3.org/TR/css-position-3/#staticpos-rect):
-                        // - An inline-level box's rectangle is zero-width at its position
-                        //   within the line (`ibox.y` is the baseline as out-of-flow boxes are
-                        //   zero-sized) and spans the line box in the block axis.
-                        // - A block-level box's rectangle spans the containing block's content
-                        //   box in the inline axis and is zero-height below the line box.
-                        let line_metrics = line.metrics();
-                        let line_top = (line_metrics.block_min_coord / scale) + line_box_top;
-                        let line_bottom = (line_metrics.block_max_coord / scale) + line_box_top;
-                        let (inline_area, block_area) = if is_inline_level {
-                            let x = (ibox.x / scale) + container_pb.left;
-                            (
-                                taffy::Line { start: x, end: x },
-                                taffy::Line {
-                                    start: line_top,
-                                    end: line_bottom,
-                                },
-                            )
-                        } else {
-                            (
-                                taffy::Line {
-                                    start: container_pb.left,
-                                    end: final_size.width - container_pb.right,
-                                },
-                                taffy::Line {
-                                    start: line_bottom,
-                                    end: line_bottom,
-                                },
-                            )
-                        };
-
-                        oof_candidates.push(OofCandidate {
-                            node: taffy::NodeId::from(ibox.id as BoxId),
-                            order,
-                            position,
-                            static_position: taffy::Point {
-                                x: AxisStaticPosition::from_alignment(
-                                    justify_self.resolve_self_relative(
-                                        item_direction,
-                                        container_direction,
-                                        true,
-                                    ),
-                                    inline_area,
-                                    container_direction.is_rtl(),
-                                ),
-                                y: AxisStaticPosition::from_alignment(
-                                    align_self.resolve_self_relative(
-                                        item_direction,
-                                        container_direction,
-                                        false,
-                                    ),
-                                    block_area,
-                                    false,
-                                ),
-                            },
-                        });
-                    } else if is_floated {
-                        let layout = &mut self.tree.nodes[ibox.id as BoxId].layout.unrounded;
-                        layout.padding = padding; //.map(|p| p / scale);
-                        layout.border = border; //.map(|p| p / scale);
-                        layout.margin = margin;
-                    } else {
+                    {
                         // Re-measure the box to get its border-box size (this hits the layout
                         // cache). The size cannot be recovered from `ibox` dimensions as the
                         // space reserved in the line is clamped to be non-negative.
@@ -1042,6 +949,122 @@ impl Pass<'_> {
                     }
                 }
             }
+        }
+
+        // Parley does not keep out-of-flow boxes in its lines: anchor them at the caret for
+        // their position in the text. Floats were placed during line breaking.
+        let mut span_cb_flags = StyleFlags::empty();
+        let mut preceding_inline_index = None;
+        for (order, item) in inline_layout.boxes.iter().enumerate() {
+            if inputs.run_mode == RunMode::PerformLayout {
+                span_cb_flags |= self.inline_span_cb_flags(node_id, item.id);
+            }
+            if item.kind == InlineItemKind::Inline {
+                preceding_inline_index = Some(item.text_index);
+                continue;
+            }
+            let style = self.child_layout_style(&self.tree.nodes[item.id]);
+            if item.kind == InlineItemKind::Floated {
+                let padding = style
+                    .padding()
+                    .resolve_or_zero(child_inputs.parent_size, resolve_calc_value);
+                let border = style
+                    .border()
+                    .resolve_or_zero(child_inputs.parent_size, resolve_calc_value);
+                let margin = style
+                    .margin()
+                    .resolve_or_zero(child_inputs.parent_size, resolve_calc_value);
+                let layout = &mut self.tree.nodes[item.id].layout.unrounded;
+                layout.padding = padding;
+                layout.border = border;
+                layout.margin = margin;
+                continue;
+            }
+
+            let position = style.position();
+            let item_direction = style.direction();
+            // Inline formatting contexts have no `justify-items`/`align-items` for an
+            // `auto` self-alignment to defer to, so it behaves as `normal`.
+            let justify_self =
+                OofItemStyle::justify_self(&style).unwrap_or(taffy::AlignItems::NORMAL);
+            let align_self = OofItemStyle::align_self(&style).unwrap_or(taffy::AlignItems::NORMAL);
+            // The static position of an absolutely positioned box depends on the display its
+            // hypothetical box would have had (the display specified before
+            // position:absolute blockified it): inline-level boxes sit at their position
+            // within the line, while block-level boxes start at the content-box left edge of
+            // their containing block.
+            let is_inline_level =
+                style.style.get_box().original_display.outside() == DisplayOutside::Inline;
+
+            let Some((line, caret_x)) = inline_layout.layout.primary_caret(item.text_index) else {
+                continue;
+            };
+            let line_has_in_flow_content = !is_inline_level
+                && (preceding_inline_index.is_some_and(|index| line.text_range().contains(&index))
+                    || line.runs().any(|run| {
+                        run.text_range().start < item.text_index && run.advance() > 0.0
+                    }));
+
+            // The static-position rectangle
+            // (https://www.w3.org/TR/css-position-3/#staticpos-rect):
+            // - An inline-level box's rectangle is zero-width at its position within the line
+            //   and spans the line box in the block axis.
+            // - A block-level box's rectangle spans the containing block's content box in the
+            //   inline axis and is zero-height at the top of the line box, or below it if
+            //   in-flow content precedes it on the line (its hypothetical box would start a
+            //   new line after that content).
+            let line_metrics = line.metrics();
+            let line_top = (line_metrics.block_min_coord / scale) + line_box_top;
+            let line_bottom = (line_metrics.block_max_coord / scale) + line_box_top;
+            let (inline_area, block_area) = if is_inline_level {
+                let x = (caret_x / scale) + container_pb.left;
+                (
+                    taffy::Line { start: x, end: x },
+                    taffy::Line {
+                        start: line_top,
+                        end: line_bottom,
+                    },
+                )
+            } else {
+                let y = if line_has_in_flow_content {
+                    line_bottom
+                } else {
+                    line_top
+                };
+                (
+                    taffy::Line {
+                        start: container_pb.left,
+                        end: final_size.width - container_pb.right,
+                    },
+                    taffy::Line { start: y, end: y },
+                )
+            };
+
+            oof_candidates.push(OofCandidate {
+                node: taffy::NodeId::from(item.id),
+                order: order as u32,
+                position,
+                static_position: taffy::Point {
+                    x: AxisStaticPosition::from_alignment(
+                        justify_self.resolve_self_relative(
+                            item_direction,
+                            container_direction,
+                            true,
+                        ),
+                        inline_area,
+                        container_direction.is_rtl(),
+                    ),
+                    y: AxisStaticPosition::from_alignment(
+                        align_self.resolve_self_relative(
+                            item_direction,
+                            container_direction,
+                            false,
+                        ),
+                        block_area,
+                        false,
+                    ),
+                },
+            });
         }
 
         let line_baseline =

@@ -21,6 +21,7 @@ pub(crate) mod stylo {
     pub(crate) use style::values::computed::BaselineShift;
     pub(crate) use style::values::computed::LineBreak;
     pub(crate) use style::values::computed::OverflowWrap;
+    pub(crate) use style::values::computed::TextTransform;
     pub(crate) use style::values::computed::WordBreak;
     pub(crate) use style::values::computed::font::FontFeatureSettings;
     pub(crate) use style::values::computed::font::FontStyle;
@@ -314,6 +315,15 @@ pub(crate) fn text_align_last(input: stylo::TextAlignLast) -> Option<parley::Ali
     }
 }
 
+/// The character collapsible white space collapses to: U+3000 for `text-transform: full-width`.
+pub(crate) fn collapsed_space(text_transform: stylo::TextTransform) -> parley::CollapsedSpace {
+    if text_transform.contains(stylo::TextTransform::FULL_WIDTH) {
+        parley::CollapsedSpace::IdeographicSpace
+    } else {
+        parley::CollapsedSpace::Space
+    }
+}
+
 pub(crate) fn text_wrap_mode(input: stylo::TextWrapMode) -> parley::TextWrapMode {
     match input {
         stylo::TextWrapMode::Wrap => parley::TextWrapMode::Wrap,
@@ -500,6 +510,7 @@ pub(crate) fn style(
         letter_spacing,
         text_wrap_mode,
         white_space_collapse: white_space_collapse(itext_styles.white_space_collapse),
+        collapsed_space: collapsed_space(itext_styles.text_transform),
         overflow_wrap,
         word_break,
         line_break,

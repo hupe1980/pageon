@@ -84,7 +84,11 @@ impl Layout {
 
     fn context(&self, root: BId) -> Option<Context> {
         let text = &self.inline_layout(root)?.text;
-        let laid: Vec<(usize, char)> = text.char_indices().collect();
+        // Atomic inlines appear in the laid-out text as U+FFFC: no DOM text maps to them.
+        let laid: Vec<(usize, char)> = text
+            .char_indices()
+            .filter(|&(_, c)| c != '\u{FFFC}')
+            .collect();
         let mut li = 0usize;
         let byte = |i: usize| laid.get(i).map_or(text.len(), |&(b, _)| b);
         let mut segments = Vec::new();
