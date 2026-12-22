@@ -639,6 +639,33 @@ impl Layout {
         }
     }
 
+    /// Whether the element's content runs on with its neighbours' (`display` `inline`,
+    /// `contents` or `none`): a typed read for hot paths such as accessible names.
+    pub fn runs_inline(&self, id: NodeId) -> Option<bool> {
+        use style::values::computed::Display;
+        let node = &self.tree[self.bx(id)?];
+        if !node.is_element() {
+            return None;
+        }
+        let d = node.primary_styles()?.slow_clone_display();
+        Some(d == Display::inline() || d.is_contents() || d.is_none())
+    }
+
+    /// The element's `text-transform` case: `uppercase`, `lowercase` or `capitalize`.
+    pub fn text_case(&self, id: NodeId) -> Option<&'static str> {
+        use style::values::specified::text::TextTransformCase;
+        let node = &self.tree[self.bx(id)?];
+        if !node.is_element() {
+            return None;
+        }
+        match node.primary_styles()?.slow_clone_text_transform().case() {
+            TextTransformCase::Uppercase => Some("uppercase"),
+            TextTransformCase::Lowercase => Some("lowercase"),
+            TextTransformCase::Capitalize => Some("capitalize"),
+            _ => None,
+        }
+    }
+
     /// The resolved value of a CSS property (`getComputedStyle`: computed, or used for sizes
     /// and positions), e.g. `display`, `opacity`, `width`.
     pub fn style(&self, id: NodeId, property: &str) -> Option<String> {

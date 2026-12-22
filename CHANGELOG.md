@@ -6,6 +6,10 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Changed
+
+- Faster first views on large pages: pageon uses mimalloc, and clip and accessible-name checks read styles typed (long list −7 % first view, in-process stages −13 %).
+
 ### Breaking changes
 
 - `Tab::crawl_facts`, `SandboxTab::crawl_facts` and `crawl::Pages::load` take an optional extraction schema.

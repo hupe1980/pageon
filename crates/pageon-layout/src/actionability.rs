@@ -50,20 +50,30 @@ fn clips_everything(clip: &str, clip_path: &str) -> bool {
 impl Layout {
     fn clippers(&self) -> &foldhash::HashMap<BoxId, Clip> {
         self.clippers.get_or_init(|| {
-            let cut = |v: Option<String>| v.is_some_and(|v| v == "hidden" || v == "clip");
+            use style::values::computed::Overflow;
+            use style::values::computed::basic_shape::ClipPath;
+            use style::values::generics::ClipRectOrAuto;
+            let cut = |o: Overflow| matches!(o, Overflow::Hidden | Overflow::Clip);
             self.tree
                 .nodes
                 .iter()
                 .filter(|n| n.kind == Kind::Element)
                 .filter_map(|n| {
                     let id = n.dom?;
+                    // Typed reads: serializing every element's overflow and clip to strings
+                    // took a fifth of capture on long pages.
+                    let s = n.primary_styles()?;
+                    let b = s.get_box();
+                    let shaped = matches!(s.get_effects().clip, ClipRectOrAuto::Rect(_))
+                        || !matches!(s.slow_clone_clip_path(), ClipPath::None);
                     let c = Clip {
-                        x: cut(self.style(id, "overflow-x")),
-                        y: cut(self.style(id, "overflow-y")),
-                        all: clips_everything(
-                            &self.style(id, "clip").unwrap_or_default(),
-                            &self.style(id, "clip-path").unwrap_or_default(),
-                        ),
+                        x: cut(b.overflow_x),
+                        y: cut(b.overflow_y),
+                        all: shaped
+                            && clips_everything(
+                                &self.style(id, "clip").unwrap_or_default(),
+                                &self.style(id, "clip-path").unwrap_or_default(),
+                            ),
                     };
                     (c.x || c.y || c.all).then_some((n.id, c))
                 })

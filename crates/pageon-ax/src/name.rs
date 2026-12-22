@@ -164,12 +164,11 @@ impl Namer<'_> {
                 return String::new();
             }
             // 2G, with the parent's `text-transform` applied as rendered.
-            let transform = self.layout.filter(|l| l.error().is_none()).and_then(|l| {
-                self.dom
-                    .parent(id)
-                    .and_then(|p| l.style(p, "text-transform"))
-            });
-            return match transform.as_deref() {
+            let transform = self
+                .layout
+                .filter(|l| l.error().is_none())
+                .and_then(|l| self.dom.parent(id).and_then(|p| l.text_case(p)));
+            return match transform {
                 Some("uppercase") => t.to_uppercase(),
                 Some("lowercase") => t.to_lowercase(),
                 Some("capitalize") => capitalize(t),
@@ -282,10 +281,10 @@ impl Namer<'_> {
             return false;
         }
         if let Some(l) = self.layout.filter(|l| l.error().is_none())
-            && let Some(d) = l.style(id, "display")
+            && let Some(inline) = l.runs_inline(id)
         {
             // Only inline content runs on; inline-block and other boxes separate words.
-            return d != "inline" && d != "contents" && d != "none";
+            return !inline;
         }
         BLOCK.contains(&local)
     }

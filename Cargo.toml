@@ -36,12 +36,8 @@ all = { level = "deny", priority = -1 }
 
 # Keep debug screenshot tests and traces fast without optimizing the entire workspace.
 [profile.dev.package]
-vello_cpu.opt-level = 3
-vello_common.opt-level = 3
-fearless_simd.opt-level = 3
 tiny-skia.opt-level = 3
 image.opt-level = 3
-zune-jpeg.opt-level = 3
 
 [profile.release]
 strip = "symbols"

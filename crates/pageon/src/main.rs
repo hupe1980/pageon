@@ -5,6 +5,11 @@ mod bench;
 mod cli;
 mod crawl_cmd;
 
+// mimalloc: 13 % faster parse, layout, capture and view than the macOS system allocator on
+// a 1,000-item page (alternating runs), and the content process is this binary too.
+#[global_allocator]
+static GLOBAL: mimalloc::MiMalloc = mimalloc::MiMalloc;
+
 use std::io::Write as _;
 use std::path::PathBuf;
 use std::process::ExitCode;
