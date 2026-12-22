@@ -47,7 +47,7 @@ Refs are those of `pageon fetch URL --dump ax`, so you can see each element in t
 | --- | --- | --- |
 | Names | 25 | Controls with an accessible name. A placeholder alone counts half; three or more controls with the same role and name count half |
 | Actions | 20 | Controls an agent can act on: not covered by another element, not a clickable `<div>`, and at least 24 × 24 px or with that much room (WCAG 2.5.8; links in text are exempt) |
-| Tools | 15 | [Page tools](@/docs/webmcp.md) with a description and described parameters. Not scored on pages without tools; forms that could be tools are suggested |
+| Tools | 15 | [Page tools](@/docs/webmcp.md) with a description and described parameters. Not scored on pages without tools; forms that could be tools are suggested; tools registered with the legacy `document.modelContext.registerTool` are named, to move to `window.toolManager` |
 | Cost | 20 | Tokens (o200k) of the whole agent view: full marks up to the 4,000 an agent sees by default, less beyond; the largest landmarks are named |
 | Access | 10 | Not refused or challenged as an honest agent; content without scripts; robots.txt, llms.txt, Markdown on request |
 | Health | 10 | The HTTP status and the page's own script errors (not pageon's time or memory limits); a page that shows next to nothing; layout thrashing (more than 40 layouts forced while loading) |

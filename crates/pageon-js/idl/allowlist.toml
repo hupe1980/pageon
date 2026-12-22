@@ -329,7 +329,7 @@ members = [
   "screenTop", "scrollX", "scrollY", "pageXOffset",
   "pageYOffset", "devicePixelRatio", "alert", "confirm", "prompt", "open", "visualViewport",
   "scroll", "scrollTo", "scrollBy", "customElements", "history", "matchMedia",
-  "requestIdleCallback", "cancelIdleCallback", "screen", "getSelection",
+  "requestIdleCallback", "cancelIdleCallback", "screen", "getSelection", "toolManager",
 ]
 
 # The visual viewport: the layout viewport at its scroll position, at scale 1.
@@ -405,9 +405,20 @@ members = ["webdriver"]
 [NavigatorUA]
 members = ["userAgentData"]
 
-# WebMCP: the page registers tools; the agent side lives in the engine.
+# WebMCP (the draft at 66f20ac): pages register tools with `window.toolManager` and discover
+# each other's with `document.modelContext.getTools()`; `ModelContext.registerTool` is the
+# legacy 4c7ed44 surface (`webmcp-legacy.idl`). The agent side lives in the engine.
+[ToolManager]
+members = ["registerTool", "waitForToolsUntil"]
+
 [ModelContext]
-members = ["registerTool"]
+members = ["registerTool", "getTools"]
+
+[Tool]
+members = [
+  "name", "title", "description", "inputSchema", "outputSchema", "source", "origin", "annotations",
+  "execute",
+]
 
 [ToolActivatedEvent]
 members = ["constructor", "toolName"]

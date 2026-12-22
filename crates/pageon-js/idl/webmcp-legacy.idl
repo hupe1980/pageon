@@ -1,0 +1,24 @@
+// The registration surface of the WebMCP draft at commit 4c7ed44 (2026-11-13), which Chrome's
+// origin trial serves until M166. Not verbatim: the 4c7ed44 members that the current draft
+// (webmcp.idl) removed, as a partial interface, with that commit's two dictionaries.
+partial interface ModelContext {
+  Promise<undefined> registerTool(ModelContextTool tool, optional ModelContextRegisterToolOptions options = {});
+
+  attribute EventHandler ontoolactivated;
+  attribute EventHandler ontoolcancel;
+};
+
+dictionary ModelContextTool {
+  required DOMString name;
+  USVString title;
+  required DOMString description;
+  object inputSchema;
+  object outputSchema;
+  required ToolExecuteCallback execute;
+  ToolAnnotations annotations;
+};
+
+dictionary ModelContextRegisterToolOptions {
+  sequence<USVString> exposedTo;
+  AbortSignal signal;
+};

@@ -324,6 +324,10 @@ pub mod window {
         Ok(1.0)
     }
 
+    pub fn get_tool_manager(cx: &mut Cx<'_, '_, '_>, _this: Obj) -> R<Obj> {
+        Ok(crate::dom::webmcp::tool_manager_of(cx))
+    }
+
     pub fn get_custom_elements(cx: &mut Cx<'_, '_, '_>, _this: Obj) -> R<Obj> {
         Ok(super::super::window_same(
             cx,

@@ -3182,6 +3182,7 @@ impl<'s, E: Env> Tab<'s, E> {
                     (t.consequential, "consequential"),
                     (t.autosubmit, "submits itself"),
                     (t.read_only, "read-only"),
+                    (t.debugging, "debugging"),
                 ] {
                     if on {
                         line.push(' ');
@@ -3251,7 +3252,12 @@ impl<'s, E: Env> Tab<'s, E> {
         out.tool_origin = Some(tool.origin.clone());
         let live = self.live(frame)?;
         let errors = self.frame_errors(frame);
-        let called = live.engine.borrow_mut().call_tool(live.realm, name, input);
+        // The registration resolved above, by id: one replaced under its name since is not
+        // run with input meant for the old one.
+        let called = live
+            .engine
+            .borrow_mut()
+            .call_tool(live.realm, tool.id, input);
         let settled = self.after(frame, &live, errors, out);
         self.session.net().borrow_mut().labels.clear();
         let handle = called.map_err(|t| ActionError::Tool(page_text(&t.text)))?;
@@ -3259,6 +3265,16 @@ impl<'s, E: Env> Tab<'s, E> {
         if out.navigated.is_some() {
             out.tool_result = Some("null".into());
             return Ok(());
+        }
+        // A call still running when its window ends is abandoned: its signal aborts and
+        // `toolcancel` fires, as when any caller abandons a call.
+        let pending = matches!(
+            live.engine.borrow_mut().promise_state(live.realm, handle),
+            pageon_js::PromiseState::Pending
+        );
+        live.engine.borrow_mut().end_tool_call(live.realm, !pending);
+        if pending {
+            refresh(&mut self.doc);
         }
         self.tool_value(&live, handle, name, out)
     }
@@ -3771,22 +3787,38 @@ impl<'s, E: Env> Tab<'s, E> {
             virtual_ms: settled.virtual_ms,
             pending_timers: settled.pending,
         };
+        let page = self.doc.page.clone();
+        let others: Vec<_> = page
+            .iter()
+            .flat_map(|p| {
+                p.engines
+                    .borrow()
+                    .values()
+                    .filter(|e| !Rc::ptr_eq(e, &live.engine))
+                    .map(|e| (e.clone(), e.borrow().errors().len()))
+                    .collect::<Vec<_>>()
+            })
+            .collect();
+        // Messages the action posted to documents of other origins, and their answers.
+        if let Some(page) = &page {
+            page.pump(self.session.env(), window);
+        }
+        // Tools the page said are still coming (`waitForToolsUntil`): waited for, bounded.
+        let engines: Vec<_> = std::iter::once(live.engine.clone())
+            .chain(others.iter().map(|(e, _)| e.clone()))
+            .collect();
+        let waited = crate::frames::settle_tools(&engines, page.as_deref(), self.session.env());
+        if waited > 0 {
+            out.settled.virtual_ms += waited;
+            out.settled.pending_timers = live.engine.borrow().pending_timers();
+        }
         let errors_doc = {
             let engine = live.engine.borrow();
             engine.errors()
         };
         out.errors
             .extend(errors_doc.into_iter().skip(errors_before));
-        // Messages the action posted to documents of other origins, and their answers.
-        if let Some(page) = self.doc.page.clone() {
-            let others: Vec<_> = page
-                .engines
-                .borrow()
-                .values()
-                .filter(|e| !Rc::ptr_eq(e, &live.engine))
-                .map(|e| (e.clone(), e.borrow().errors().len()))
-                .collect();
-            page.pump(self.session.env(), window);
+        if let Some(page) = page {
             for (e, before) in others {
                 out.errors
                     .extend(e.borrow().errors().into_iter().skip(before));

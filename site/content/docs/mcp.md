@@ -192,7 +192,7 @@ computer toolsets and OpenAI's computer tool: `pageon/toolset/definition` and
 
 ## Page tools (WebMCP)
 
-Tools a page registers with `document.modelContext.registerTool` appear first in the
+Tools a page registers with `window.toolManager.registerTool` (or the legacy `document.modelContext.registerTool`) appear first in the
 observation, with the origin and script that registered them. `browser_call_tool {"name":
 "searchFlights", "arguments": {...}}` calls one. Page tools are deliberately not turned into MCP
 tools named by the page; see [WebMCP](@/docs/webmcp.md).

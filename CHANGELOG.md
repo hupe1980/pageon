@@ -8,10 +8,13 @@ All notable changes to this project are documented here. The format follows
 
 ### Breaking changes
 
+- WebMCP tools carry the API that registered them (`ToolInfo::api`: `tool_manager`, `model_context` or `form`) and the page's `debugging` mark; `Engine::call_tool` takes the tool's id. CDP's `WebMCP` annotations gain `debugging`.
 - The low-level Rust types `Page`, `FramePage`, `DomNode` and `Layout` in `pageon-agent` borrow from the capture. Keep it alive while inspecting a page. Use `&str` for AX ID lookups.
 
 ### Added
 
+- WebMCP follows the draft of 2026-12-18 (its IDL verbatim, pinned and checked by SHA-256; `scripts/webmcp-drift.sh` shows later changes): `window.toolManager.registerTool` with `naturalLanguageProperties`, `waitForToolsUntil` (pageon waits up to 5 s of virtual time before the first view and after actions), `toolactivated` and `toolcancel` (a call the agent abandons aborts the tool's signal), the `debugging` mark in the view, and `document.modelContext.getTools()` with `Tool.execute()` for calls between documents, limited by `exposedTo`, `fromOrigins` and the `tools` permission policy.
+- The legacy `document.modelContext.registerTool` keeps working through the same names, logs one deprecation warning per document, and `pageon audit` names the tools still using it.
 - Rust hosts can inspect sandbox preparation, process launch and handshake durations with `Sandbox::startup()`.
 - `pageon bench --json --samples` exports run timings and peak RSS in bytes. The table distinguishes median timings from maximum RSS.
 
@@ -21,6 +24,7 @@ All notable changes to this project are documented here. The format follows
 
 ### Performance
 
+- Fix quadratic tracking of rejected promises that are handled later: 10,000 such promises in one task no longer exceed the task time limit.
 - Skip a preliminary accessibility-tree walk on first views without label text. Reuse control names and roles when assigning refs.
 - Move accessible names, form values and completed text views into their output representations without cloning the strings.
 - Avoid rebuilding the accessibility tree to read the page title during capture.

@@ -56,3 +56,56 @@ fn exposure_to_workers_is_read() {
     assert_eq!(at("C"), (false, true));
     assert_eq!(at("D"), (true, true));
 }
+
+/// The SHA-256 `SOURCE` records for `webmcp.idl`.
+fn pinned_hash(source: &str) -> String {
+    let after = source
+        .split("SHA-256 of the file:")
+        .nth(1)
+        .unwrap_or_else(|| panic!("SOURCE records no SHA-256 for webmcp.idl"));
+    after
+        .split_whitespace()
+        .next()
+        .unwrap_or_default()
+        .to_string()
+}
+
+fn sha256(bytes: &[u8]) -> String {
+    use sha2::Digest;
+    sha2::Sha256::digest(bytes)
+        .iter()
+        .map(|b| format!("{b:02x}"))
+        .collect()
+}
+
+#[test]
+fn webmcp_idl_is_the_pinned_draft() {
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
+    let idl = std::fs::read(root.join("crates/pageon-js/idl/webmcp.idl"))
+        .unwrap_or_else(|e| panic!("{e}"));
+    let source = std::fs::read_to_string(root.join("crates/pageon-js/idl/SOURCE"))
+        .unwrap_or_else(|e| panic!("{e}"));
+    let pinned = pinned_hash(&source);
+    assert_eq!(
+        sha256(&idl),
+        pinned,
+        "webmcp.idl is not the IDL of the pinned draft (scripts/webmcp-drift.sh shows the draft)"
+    );
+    // One character changed: the check fails (SC-005).
+    let mut flipped = idl.clone();
+    flipped[0] ^= 1;
+    assert_ne!(sha256(&flipped), pinned);
+    // Where a maintainer keeps the saved draft (outside the repository): the same bytes.
+    if let Ok(bs) = std::fs::read_to_string(root.join("concepts/reference/webmcp-2026-12-18.bs")) {
+        assert_eq!(super::idl_blocks(&bs).as_bytes(), idl.as_slice());
+    }
+}
+
+#[test]
+fn idl_blocks_are_joined_in_order() {
+    let bs = "intro\n<xmp class=\"idl\">\ninterface A {};\n</xmp>\ntext <xmp class=language-js>x</xmp>\n<xmp class=\"idl\">\ninterface B {};\n</xmp>\n";
+    assert_eq!(
+        super::idl_blocks(bs),
+        "interface A {};\n\ninterface B {};\n"
+    );
+}

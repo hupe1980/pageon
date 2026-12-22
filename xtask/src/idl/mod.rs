@@ -9,6 +9,24 @@ mod tests;
 
 use std::path::Path;
 
+/// The WebIDL of a Bikeshed source (the WebMCP draft's `index.bs`): its `<xmp class="idl">`
+/// blocks in document order, joined by one blank line. `webmcp.idl` is this, for the pinned
+/// commit.
+pub fn idl_blocks(bs: &str) -> String {
+    const OPEN: &str = "<xmp class=\"idl\">\n";
+    let mut blocks = Vec::new();
+    let mut rest = bs;
+    while let Some(i) = rest.find(OPEN) {
+        rest = &rest[i + OPEN.len()..];
+        let Some(end) = rest.find("</xmp>") else {
+            break;
+        };
+        blocks.push(&rest[..end]);
+        rest = &rest[end..];
+    }
+    blocks.join("\n")
+}
+
 /// Generates `generated.rs` from the IDL directory (with its `allowlist.toml`).
 pub fn generate(idl_dir: &Path) -> Result<String, Vec<String>> {
     let model = model::load(idl_dir).map_err(|e| vec![e])?;

@@ -3,6 +3,8 @@
 //! - `cargo xtask idl`: regenerates `crates/pageon-js/src/generated.rs` from the pinned WebIDL
 //!   and `idl/allowlist.toml`.
 //! - `cargo xtask idl --check`: fails if the committed file is stale.
+//! - `cargo xtask webmcp-idl FILE`: prints the WebIDL blocks of a WebMCP draft source
+//!   (`index.bs`), as `webmcp.idl` holds them (`scripts/webmcp-drift.sh` uses it).
 
 mod idl;
 
@@ -45,8 +47,22 @@ fn main() -> ExitCode {
                 }
             }
         }
+        Some("webmcp-idl") => match args.get(1).map(std::fs::read_to_string) {
+            Some(Ok(bs)) => {
+                print!("{}", idl::idl_blocks(&bs));
+                ExitCode::SUCCESS
+            }
+            Some(Err(e)) => {
+                eprintln!("error: {e}");
+                ExitCode::FAILURE
+            }
+            None => {
+                eprintln!("usage: cargo xtask webmcp-idl FILE");
+                ExitCode::FAILURE
+            }
+        },
         _ => {
-            eprintln!("usage: cargo xtask idl [--check]");
+            eprintln!("usage: cargo xtask idl [--check] | cargo xtask webmcp-idl FILE");
             ExitCode::FAILURE
         }
     }
