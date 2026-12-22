@@ -3,7 +3,7 @@ members = ["crates/*", "xtask", "bindings/python"]
 resolver = "3"
 
 [workspace.package]
-version = "0.8.0"
+version = "0.9.0"
 edition = "2024"
 rust-version = "1.99"
 license = "MIT OR Apache-2.0"
@@ -12,15 +12,15 @@ homepage = "https://hupe1980.github.io/pageon/"
 authors = ["hupe1980"]
 
 [workspace.dependencies]
-pageon-agent = { path = "crates/pageon-agent", version = "0.8.0" }
-pageon-ax = { path = "crates/pageon-ax", version = "0.8.0" }
-pageon-dom = { path = "crates/pageon-dom", version = "0.8.0" }
-pageon-env = { path = "crates/pageon-env", version = "0.8.0" }
-pageon-transport = { path = "crates/pageon-transport", version = "0.8.0" }
-pageon-js = { path = "crates/pageon-js", version = "0.8.0" }
-pageon-layout = { path = "crates/pageon-layout", version = "0.8.0" }
-pageon-net = { path = "crates/pageon-net", version = "0.8.0" }
-pageon-style = { path = "crates/pageon-style", version = "0.8.0" }
+pageon-agent = { path = "crates/pageon-agent", version = "0.9.0" }
+pageon-ax = { path = "crates/pageon-ax", version = "0.9.0" }
+pageon-dom = { path = "crates/pageon-dom", version = "0.9.0" }
+pageon-env = { path = "crates/pageon-env", version = "0.9.0" }
+pageon-transport = { path = "crates/pageon-transport", version = "0.9.0" }
+pageon-js = { path = "crates/pageon-js", version = "0.9.0" }
+pageon-layout = { path = "crates/pageon-layout", version = "0.9.0" }
+pageon-net = { path = "crates/pageon-net", version = "0.9.0" }
+pageon-style = { path = "crates/pageon-style", version = "0.9.0" }
 # Seeded per process: fast for engine IDs, no fixed collisions for page strings.
 foldhash = "0.2"
 procage = { version = "0.14", default-features = false }

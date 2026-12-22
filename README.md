@@ -2,7 +2,7 @@
 
 # pageon
 
-pageon is a Rust browser engine for AI agents. Use MCP, Python or the CLI to inspect controls, verify actions and replay sessions offline.
+pageon is a Rust browser engine for AI agents. Use MCP, Python or the CLI to inspect controls, verify actions, crawl sites to Markdown and replay sessions offline.
 
 [📖 Documentation](https://hupe1980.github.io/pageon/docs/) ·
 [🚀 Quick start](https://hupe1980.github.io/pageon/docs/quick-start/) ·
@@ -33,7 +33,7 @@ step 1
 - **Bound browser work.** Set [session limits on requests and data](https://hupe1980.github.io/pageon/docs/security/#sandbox-limits). On Linux, Rust hosts can [set one budget for the renderer and its forks](https://hupe1980.github.io/pageon/docs/rust/#renderer-memory-on-linux) with a delegated cgroup v2 directory.
 - **Reproduce failures.** Inspect script locations with `pageon view errors`, then [replay a recording offline](https://hupe1980.github.io/pageon/docs/replay/). Replay checks request order, body bytes, selected headers and the originating frame.
 - **Audit a site.** Find unnamed controls and covered targets with `pageon audit URL`.
-- **Crawl a site politely.** `pageon crawl URL` saves a site's docs as Markdown files with a manifest. It respects robots.txt and stays within its limits. `--query` visits the most relevant pages first, `--external` follows links to other sites one hop and `--warc` writes a standard web archive. A recrawl reports what changed ([crawl](https://hupe1980.github.io/pageon/docs/crawl/)).
+- **Crawl a site politely.** `pageon crawl URL` saves a site as Markdown files, most relevant pages first with `--query`, always within robots.txt. A recrawl reports what changed; `--warc` keeps a web archive ([crawl](https://hupe1980.github.io/pageon/docs/crawl/)).
 
 ## 🚀 Quick start
 
@@ -221,6 +221,7 @@ Check [web platform support](https://hupe1980.github.io/pageon/docs/platform/) a
 | [`pageon-net`](crates/pageon-net) | Fetch, CORS, cookies, storage, the egress policy |
 | [`pageon-dom`](crates/pageon-dom) | The document model and HTML parsing |
 | [`pageon-env`](crates/pageon-env) | Network, clock and randomness: live, recorded or replayed |
+| [`pageon-transport`](crates/pageon-transport) | Dialing, TLS, HTTP/1.1 and HTTP/2, proxies and pooling, as pageon's agent or with Chrome's fingerprint |
 
 The Python package `pageon`, with the BrowserGym backend, lives in
 [`bindings/python`](bindings/python).

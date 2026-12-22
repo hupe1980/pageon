@@ -12,9 +12,9 @@ name: Release
 #   write (the App mrun and speccoder use serves);
 # - GitHub environment `release`, deployment rule: tags `v*`, holding HOMEBREW_APP_ID and
 #   HOMEBREW_APP_PRIVATE_KEY;
-# - GitHub environment `crates-io`, deployment rule: tags `v*`, holding CARGO_REGISTRY_TOKEN (a
-#   crates.io token with publish-new and publish-update for `pageon` and `pageon-*`, with an
-#   expiry). Once the crates exist, trusted publishing can replace it;
+# - GitHub environment `crates-io`, deployment rule: tags `v*`, and on crates.io a trusted
+#   publisher for every crate (owner hupe1980, repository pageon, workflow release.yml,
+#   environment crates-io). No token is stored; a new crate is published once by hand first;
 # - GitHub environment `pypi`, deployment rule: tags `v*`, and on PyPI a trusted publisher for
 #   `pageon` (owner hupe1980, repository pageon, workflow release.yml, environment pypi). No
 #   token is stored.
@@ -50,7 +50,7 @@ jobs:
       # Every crate packages (manifests, includes, the 10 MB limit) before anything is built.
       - run: |
           cargo package --locked --no-verify \
-            -p pageon-dom -p pageon-env -p pageon-agent -p pageon-net \
+            -p pageon-dom -p pageon-transport -p pageon-env -p pageon-agent -p pageon-net \
             -p pageon-style -p pageon-layout -p pageon-ax -p pageon-js -p pageon
 
   build:
@@ -193,17 +193,24 @@ jobs:
     environment: crates-io
     permissions:
       contents: read
+      id-token: write
     env:
       VERSION: ${{ needs.preflight.outputs.version }}
-      CARGO_REGISTRY_TOKEN: ${{ secrets.CARGO_REGISTRY_TOKEN }}
     steps:
-      - name: The token is there
-        run: |
-          [ -n "$CARGO_REGISTRY_TOKEN" ] || { echo "CARGO_REGISTRY_TOKEN is not set in the environment crates-io"; exit 1; }
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - run: bash scripts/v8-archive.sh >> "$GITHUB_ENV"
       - run: rustup toolchain install
+      # Build every crate from its package first: the trusted-publishing token lasts 30 minutes.
+      - run: |
+          cargo package --locked \
+            -p pageon-dom -p pageon-transport -p pageon-env -p pageon-agent -p pageon-net \
+            -p pageon-style -p pageon-layout -p pageon-ax -p pageon-js -p pageon
+      # Trusted publishing: crates.io exchanges this job's OIDC token for a short-lived one.
+      - uses: rust-lang/crates-io-auth-action@3268eb413133e2960fa4ae0e963ca76380c54cd9 # v1.0.6
+        id: auth
       - run: scripts/release/publish.sh "$VERSION"
+        env:
+          CARGO_REGISTRY_TOKEN: ${{ steps.auth.outputs.token }}
 
   pypi:
     needs: [preflight, release]

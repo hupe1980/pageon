@@ -1,6 +1,6 @@
 +++
 title = "pageon – Rust browser engine for AI agents"
-description = "Automate browsing with pageon, a Rust engine for AI agents. Find controls, verify actions and replay sessions offline with MCP, Python or the CLI."
+description = "pageon is a Rust browser engine for AI agents: find controls, verify actions, crawl sites to Markdown and replay sessions offline from MCP, Python or the CLI."
 template = "index.html"
 
 [extra]
@@ -55,6 +55,12 @@ icon = "M22 12a10 10 0 1 1-20 0 10 10 0 1 1 20 0ZM2 12h20M12 2q-8 10 0 20 8-10 0
 title = "Web applications"
 text = "Use forms, tabs, file uploads, drag and drop, WebSockets and server-sent events. Check the platform guide for limits."
 link = "@/docs/platform.md"
+
+[[extra.features]]
+icon = "M4 4h16v16H4zM8 8h8M8 12h8M8 16h5"
+title = "Site crawls"
+text = "Save a site's docs as Markdown files for an agent, most relevant pages first. robots.txt always applies, and `--warc` keeps a web archive."
+link = "@/docs/crawl.md"
 
 [[extra.features]]
 icon = "M14 7a4 4 0 1 1-8 0 4 4 0 1 1 8 0ZM2 21q0-7 9-7m2 3 3 3 6-7"
@@ -167,6 +173,10 @@ a = "Read the changes in the action result. For a form submission, check the req
 [[extra.faq]]
 q = "Can I run Playwright tests with pageon?"
 a = "Playwright can connect to pageon over the Chrome DevTools Protocol (CDP). pageon supports a subset of CDP, so check the methods your tests use before switching."
+
+[[extra.faq]]
+q = "Can pageon crawl a website into Markdown for an LLM?"
+a = "Yes. pageon crawl URL saves one site as Markdown files with an index and a manifest. Add --query to save the most relevant pages first. It always respects robots.txt and paces its requests."
 
 [[extra.faq]]
 q = "What does offline replay do?"

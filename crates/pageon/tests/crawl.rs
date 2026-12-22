@@ -870,7 +870,7 @@ fn a_killed_crawl_leaves_a_valid_manifest_and_the_next_one_cleans_up() {
                 );
             }
         }
-        // Every archive is whole records, however the crawl ended (SR-003).
+        // Every archive is whole records, however the crawl ended.
         for warc in std::fs::read_dir(dir.join("warc"))
             .into_iter()
             .flatten()
@@ -896,7 +896,7 @@ fn a_killed_crawl_leaves_a_valid_manifest_and_the_next_one_cleans_up() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
-/// SC-001: pages per minute on a 200-page loopback site, scripts `auto` and `on`. Run with
+/// Pages per minute on a 200-page loopback site, scripts `auto` and `on`. Run with
 /// `cargo test --release -p pageon --test crawl throughput -- --ignored --nocapture`.
 #[test]
 #[ignore = "benchmark"]
@@ -920,7 +920,7 @@ fn throughput() {
             &format!("{}{links}<script>1</script>", words(n)),
         )
     });
-    // 094 SC-002: a query adds ranking at every pick; the overhead is printed against `auto`.
+    // A query adds ranking at every pick; the overhead is printed against `auto`.
     for (scripts, query) in [
         ("auto", None),
         ("auto", Some("page words")),
@@ -1050,7 +1050,7 @@ fn a_query_crawl_saves_what_matters_first() {
         first.contains("Rate limits") && first.contains("score"),
         "{index}"
     );
-    // Breadth first, the same budget reaches none of them (SC-001: at most one).
+    // Breadth first, the same budget reaches none of them (at most one).
     let bfs = tmp("query-bfs");
     let (code, _, err) = crawl(&[&start, "--out", &bfs.to_string_lossy(), "--limit", "6"]);
     assert_eq!(code, 0, "{err}");
@@ -1081,7 +1081,7 @@ fn a_query_crawl_saves_what_matters_first() {
     // A query without words is refused.
     let (code, _, err) = crawl(&[&start, "--out", &d, "--query", "? !"]);
     assert_eq!(code, 2, "{err}");
-    // So is one over the limit (SR-006).
+    // So is one over the limit.
     let long = "limit ".repeat(50);
     let (code, _, err) = crawl(&[&start, "--out", &d, "--query", &long]);
     assert_eq!(code, 2, "{err}");
@@ -1172,7 +1172,7 @@ fn external_links_are_followed_one_hop_with_each_sites_rules() {
     );
     assert!(!paths.iter().any(|p| p == "/c2"), "{paths:?}");
     assert_eq!(down.paths(), ["/robots.txt"]);
-    // The other site's crawl-delay spaces its page requests (SR-005).
+    // The other site's crawl-delay spaces its page requests.
     let pages: Vec<Hit> = other
         .hits()
         .into_iter()
@@ -1193,7 +1193,7 @@ fn external_links_are_followed_one_hop_with_each_sites_rules() {
     assert_eq!(code, 0, "{err}");
     assert!(other.hits().is_empty());
     // With the session limited to the start site, the policy refuses the hop before any
-    // request (SR-002).
+    // request.
     let local = tmp("external-local");
     let (code, _, err) = crawl(&[
         &start,

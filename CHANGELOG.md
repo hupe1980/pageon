@@ -6,29 +6,26 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.9.0] - 2026-12-22
+
 ### Breaking changes
 
 - WebMCP tools carry the API that registered them (`ToolInfo::api`: `tool_manager`, `model_context` or `form`) and the page's `debugging` mark; `Engine::call_tool` takes the tool's id. CDP's `WebMCP` annotations gain `debugging`.
 - The low-level Rust types `Page`, `FramePage`, `DomNode` and `Layout` in `pageon-agent` borrow from the capture. Keep it alive while inspecting a page. Use `&str` for AX ID lookups.
-
-- `Sandbox::websocket_tcp_bytes()`, `PayloadBudget::websocket_tcp_bytes()` and `SessionTotals::websocket_tcp_bytes` become `socket_bytes()` / `socket_bytes`: a plain `u64` counting every socket of the session (HTTP, event streams, WebSockets) in both profiles. The usage JSON field is `socket_bytes`.
-- One network transport, `pageon-transport`, replaces reqwest, wreq and wreq-util in both profiles. `Live::browser_compatible_trusting_any` is gone (tests trust a local CA with `Live::trusting_only`). WebSockets and event streams now go through the proxy too.
+- `websocket_tcp_bytes` becomes `socket_bytes` (`Sandbox`, `PayloadBudget`, `SessionTotals`, usage JSON): every socket of the session, in both profiles.
+- One network transport, the new crate `pageon-transport`, replaces reqwest, wreq and wreq-util in both profiles. `Live::browser_compatible_trusting_any` is gone (use `Live::trusting_only`). WebSockets and event streams go through the proxy too.
 
 ### Added
 
-- `pageon crawl URL` saves one site (its origin, under the start URL's directory) as Markdown files with `manifest.jsonl` and `index.md`. It is bounded by `--limit`, `--depth` and `--time`, finds pages through `llms.txt`, sitemaps and links, and dedupes by URL, redirect, canonical and content. A recrawl revalidates through the HTTP cache and reports `new`, `same`, `changed` and `gone`. Politeness is built in: robots.txt always applies (token `pageon-crawler`, then `pageon`, then `*`, including `Crawl-delay`), one request at a time at least 0.5 s apart, `Retry-After` and back-off, `Content-Usage: ai-use=n` honoured, and refusals are reported with the ways forward. `--map` lists URLs without loading pages. MCP: `browser_crawl` with progress notifications and `--crawl-dir` / `--crawl-identity`. Python: `Browser.crawl() -> CrawlResult` and `Browser.map()`. Rust: `pageon::crawl::crawl`.
-- Focused crawls: `--query WORDS` visits the most relevant URLs first (BM25 over link text, `llms.txt` descriptions and URL words), orders `index.md` best match first and names the best matches in the summary (`top`, each record's `score`); `--map` lists best match first. `--external` also saves pages of linked sites one hop (`pages/~host/`, `"found": "external"`), each with its own robots.txt, delay and stop. `--warc` writes every exchange to a WARC/1.1 archive (`warc/pageon-<time>.warc.gz`, per-record gzip, SHA-1 digests, `revisit` for 304) that `warcio` and replay tools read. MCP `browser_crawl` and Python `Browser.crawl()` take `query`, `external` and `warc`; `CrawlResult.top` and `.warc`.
-- A crawler profile (`Profile::Crawler`, user agent `pageon-crawler/<version>`), and crawler identities: `pageon identity new --crawler` writes a key whose purpose is crawling. Crawls refuse session keys and sessions refuse crawler keys (`Identity::purpose`).
-- A 402 refusal carries the site's `crawler-price` (`Refusal::price`).
-
-- An HTTP cache after RFC 9111 for every session: fresh responses are reused, stale ones validated with `If-None-Match` / `If-Modified-Since` (a `304` refreshes them), `stale-while-revalidate`, `Vary`, and invalidation by unsafe methods, partitioned by top-level site. The request list marks `(cache)` and `(revalidated)`; `RequestEntry::revalidated` and `pageon_env::Response::cache` say which.
-- `--state-dir DIR` (CLI, MCP; `state_dir=` in Python; `Config::state_dir`, `Live::with_state_dir`) keeps that cache across runs, one file per profile. Only the broker reads and writes it, never the sandboxed renderer; a damaged or foreign file is ignored, the file is the owner's only and a directory others can write to is refused. Replays ignore it.
-- Preconnect: while a document is parsed, connections open to up to 6 other origins it names (`<link rel=stylesheet|preload|modulepreload|preconnect|dns-prefetch>`, `<script src>`, the `Link` header), only where the policy would allow the read without asking anyone, in the page's connection partition. A request started meanwhile waits for that connection instead of opening another. `Env::preconnect` carries the hint; the sandbox broker caps it at 16 per command.
-- Proxies: `https://` (TLS to the proxy), `socks5://` (pageon resolves and vets every destination, so the private-network policy holds through the proxy) and `socks5h://`, for requests, WebSockets and event streams, in both profiles.
-- WebMCP follows the draft of 2026-12-18 (its IDL verbatim, pinned and checked by SHA-256; `scripts/webmcp-drift.sh` shows later changes): `window.toolManager.registerTool` with `naturalLanguageProperties`, `waitForToolsUntil` (pageon waits up to 5 s of virtual time before the first view and after actions), `toolactivated` and `toolcancel` (a call the agent abandons aborts the tool's signal), the `debugging` mark in the view, and `document.modelContext.getTools()` with `Tool.execute()` for calls between documents, limited by `exposedTo`, `fromOrigins` and the `tools` permission policy.
-- The legacy `document.modelContext.registerTool` keeps working through the same names, logs one deprecation warning per document, and `pageon audit` names the tools still using it.
-- Rust hosts can inspect sandbox preparation, process launch and handshake durations with `Sandbox::startup()`.
-- `pageon bench --json --samples` exports run timings and peak RSS in bytes. The table distinguishes median timings from maximum RSS.
+- `pageon crawl URL` saves one site as Markdown files with `index.md` and `manifest.jsonl`, bounded by `--limit`, `--depth` and `--time`. It finds pages through `llms.txt`, sitemaps and links, dedupes by URL, redirect, canonical and content, and a recrawl reports `new`, `same`, `changed` and `gone`. robots.txt always applies (`pageon-crawler`, including `Crawl-delay`), with one request at a time, back-off and `Content-Usage: ai-use=n`. `--map` lists URLs without loading pages. MCP `browser_crawl`, Python `Browser.crawl()` / `Browser.map()`, Rust `pageon::crawl::crawl`.
+- `--query WORDS` crawls the most relevant URLs first (BM25 over link text, `llms.txt` descriptions and URL words) and orders the index by page score. `--external` also saves linked pages of other sites, one hop, each with its own robots.txt and pacing. `--warc` writes a WARC/1.1 archive. All three over MCP and Python too.
+- Crawler identities: `pageon identity new --crawler`, the `pageon-crawler/<version>` user agent (`Profile::Crawler`). Crawls refuse session keys and sessions refuse crawler keys. A 402 refusal carries the site's `crawler-price`.
+- An RFC 9111 HTTP cache for every session (validation, `stale-while-revalidate`, `Vary`, partitioned by top-level site); `--state-dir DIR` keeps it across runs. The request list marks `(cache)` and `(revalidated)`.
+- Preconnect to up to 6 origins a document names (stylesheets, scripts, preload and preconnect hints), only where the policy allows the read without asking.
+- Proxies: `https://`, `socks5://` (pageon vets every destination, so the private-network policy holds) and `socks5h://`, for requests, WebSockets and event streams.
+- WebMCP follows the draft of 2026-12-18: `window.toolManager.registerTool`, `waitForToolsUntil`, `toolactivated` and `toolcancel`, the `debugging` mark, and `document.modelContext.getTools()` with `Tool.execute()` for calls between documents. The legacy `document.modelContext.registerTool` still works, warns once per document, and `pageon audit` names its users.
+- `Sandbox::startup()` reports sandbox preparation, launch and handshake durations.
+- `pageon bench --json --samples` exports run timings and peak RSS.
 
 ### Security
 
@@ -370,7 +367,8 @@ The first release.
   `2026-07-28` and earlier), CDP for Puppeteer and Playwright, WebDriver BiDi, a Python package
   with a BrowserGym backend, and the Rust crates.
 
-[Unreleased]: https://github.com/hupe1980/pageon/compare/v0.8.0...HEAD
+[Unreleased]: https://github.com/hupe1980/pageon/compare/v0.9.0...HEAD
+[0.9.0]: https://github.com/hupe1980/pageon/compare/v0.8.0...v0.9.0
 [0.8.0]: https://github.com/hupe1980/pageon/compare/v0.7.0...v0.8.0
 [0.7.0]: https://github.com/hupe1980/pageon/compare/v0.6.0...v0.7.0
 [0.6.0]: https://github.com/hupe1980/pageon/compare/v0.5.0...v0.6.0

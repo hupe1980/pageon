@@ -893,7 +893,7 @@ fn cache_name(c: CacheUse) -> &'static str {
     }
 }
 
-/// Ways forward when the site refused (FR-021): never around the refusal, always with the site.
+/// Ways forward when the site refused: never around the refusal, always with the site.
 fn guidance(s: &Summary) -> Vec<String> {
     let n = |k: &str| s.skipped.get(k).copied().unwrap_or(0);
     let mut g = Vec::new();

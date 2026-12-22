@@ -1039,7 +1039,7 @@ fn tool_manager_calls_are_fast() {
     }
     v.sort_by(f64::total_cmp);
     println!("toolManager tool call: {:.3} ms (median of 50)", v[25]);
-    assert!(v[25] <= 0.1, "SC-002: {:.3} ms", v[25]);
+    assert!(v[25] <= 0.1, "tool call: {:.3} ms", v[25]);
 }
 
 #[test]
@@ -1070,8 +1070,8 @@ fn waiting_for_tools_is_cheap() {
         late - none,
         never - none
     );
-    assert!(late - none < 50.0, "SC-003");
-    assert!(never - none < 100.0, "SC-003");
+    assert!(late - none < 50.0, "waiting for tools costs too much");
+    assert!(never - none < 100.0, "waiting for tools costs too much");
 }
 
 #[test]
@@ -1118,5 +1118,5 @@ fn get_tools_is_fast() {
     println!(
         "getTools over 64 tools in three frames: {per:.3} ms per call (51 calls in one action)"
     );
-    assert!(per < 1.0, "SC-004: {per:.3} ms");
+    assert!(per < 1.0, "getTools: {per:.3} ms per call");
 }
