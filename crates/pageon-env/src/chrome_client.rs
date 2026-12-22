@@ -30,7 +30,21 @@ fn client(
     verify: bool,
     platform: crate::Platform,
 ) -> Result<wreq::Client, NetError> {
-    let emulation = wreq_util::Emulation::builder()
+    connector(proxy, public_only, local, verify, platform, false)
+}
+
+/// `websocket`: Chrome opens a `wss:` connection without ALPS (checked against Chrome 159:
+/// ALPN `http/1.1` only, no application-settings extension), unlike its `https:` connections.
+fn connector(
+    proxy: Option<&str>,
+    public_only: bool,
+    local: bool,
+    verify: bool,
+    platform: crate::Platform,
+    websocket: bool,
+) -> Result<wreq::Client, NetError> {
+    use wreq::IntoEmulation as _;
+    let mut emulation = wreq_util::Emulation::builder()
         .profile(wreq_util::Profile::Chrome149)
         .platform(match platform {
             crate::Platform::Windows => wreq_util::Platform::Windows,
@@ -38,7 +52,11 @@ fn client(
             crate::Platform::Linux => wreq_util::Platform::Linux,
         })
         .headers(false)
-        .build();
+        .build()
+        .into_emulation();
+    if websocket && let Some(tls) = emulation.tls_options.as_mut() {
+        tls.alps_protocols = None;
+    }
     let mut b = wreq::Client::builder()
         .emulation(emulation)
         .user_agent(crate::Profile::BrowserCompatible(platform).user_agent())
@@ -92,7 +110,7 @@ impl Chrome {
         let (verify, platform) = (self.verify, self.platform);
         move |req: Request| -> Connect {
             Box::pin(async move {
-                let c = stream_client(&req, verify, platform)?;
+                let c = stream_client(&req, verify, platform, false)?;
                 let mut rb = c.get(&req.url);
                 for (k, v) in &req.headers {
                     rb = rb.header(k.as_str(), v.as_str());
@@ -164,7 +182,7 @@ impl Chrome {
                     budget.websocket_uncounted();
                 }
                 let handshake = async {
-                    let c = stream_client(&req, verify, platform)?;
+                    let c = stream_client(&req, verify, platform, true)?;
                     let mut rb = c
                         .websocket(&req.url)
                         .max_message_size(MAX_MESSAGE)
@@ -303,13 +321,15 @@ fn stream_client(
     req: &Request,
     verify: bool,
     platform: crate::Platform,
+    websocket: bool,
 ) -> Result<wreq::Client, NetError> {
-    client(
+    connector(
         None,
         !req.allow_private && !req.loopback_only,
         req.loopback_only,
         verify,
         platform,
+        websocket,
     )
 }
 

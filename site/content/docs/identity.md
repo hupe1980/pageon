@@ -65,8 +65,9 @@ stands behind; the default stays honest, and signing works with either profile.
 
 Every connection of a Chrome session uses the same client: documents, subresources,
 `EventSource` streams and WebSockets present one ClientHello and one HTTP/2 preface. A
-WebSocket opens a new HTTP/1.1 connection and offers only `http/1.1` in ALPN, as Chrome does,
-so its JA4 differs from the document's only in that marker. The upgrade request carries the
+WebSocket opens a new HTTP/1.1 connection, offers only `http/1.1` in ALPN and sends no ALPS
+extension, as Chrome 159 does on `wss:`. Its JA4 therefore has one extension fewer than the
+document's and the `h1` marker. The upgrade request carries the
 profile's user agent, the page's origin and cookies, but no `permessage-deflate` offer.
 
 Build the optional profile with `cargo build --release -p pageon --features chrome` from the checkout. This requires cmake and clang.

@@ -512,10 +512,26 @@ fn event_streams_are_chromes() {
 
 /// The JA4 of a new WebSocket connection: Chrome offers only `http/1.1` in ALPN for `wss:`
 /// (blink-dev "Intent to Ship: TLS ALPN extension in wss-schemed WebSockets connections"),
-/// so the ALPN marker is `h1`. Everything else equals the document's ClientHello. Whether
-/// Chrome then also drops ALPS (one extension fewer) needs a capture of a real Chrome; wreq
-/// keeps it.
-const WS_JA4: &str = "t13d1516h1_8daaf6152771_d8a2da3f94cd";
+/// so the ALPN marker is `h1`. A captured Chrome 159 also sends no ALPS on `wss:` (it does
+/// on `https:`): one extension fewer than the document's ClientHello.
+const WS_JA4: &str = "t13d1515h1_8daaf6152771_0a20fe35d3a5";
+
+/// The extension types of a ClientHello record, GREASE included.
+fn extensions(rec: &[u8]) -> Vec<u16> {
+    let u16_at = |i: usize| u16::from_be_bytes([rec[i], rec[i + 1]]);
+    let mut i = 5 + 4 + 2 + 32;
+    i += 1 + rec[i] as usize;
+    i += 2 + u16_at(i) as usize;
+    i += 1 + rec[i] as usize;
+    let end = i + 2 + u16_at(i) as usize;
+    i += 2;
+    let mut out = Vec::new();
+    while i + 4 <= end {
+        out.push(u16_at(i));
+        i += 4 + u16_at(i + 2) as usize;
+    }
+    out
+}
 
 #[test]
 fn websockets_are_chromes() {
@@ -548,7 +564,7 @@ fn websockets_are_chromes() {
         let _ = ws.send(tungstenite::Message::text("hello"));
         let _ = ws.flush();
         let headers = seen.lock().unwrap_or_else(|e| e.into_inner()).clone();
-        (ja4(&hello), headers)
+        (ja4(&hello), extensions(&hello), headers)
     });
     let live = chrome();
     let budget = pageon_env::PayloadBudget::new(1 << 20);
@@ -563,9 +579,10 @@ fn websockets_are_chromes() {
         first_event(&live),
         pageon_env::StreamEvent::Text("hello".into())
     );
-    let (print, headers) = found.join().unwrap_or_else(|_| panic!("the server failed"));
+    let (print, exts, headers) = found.join().unwrap_or_else(|_| panic!("the server failed"));
+    assert!(!exts.contains(&0x44cd), "Chrome sends no ALPS on wss:");
     assert_eq!(print, WS_JA4, "WebSocket TLS is not Chrome 149's");
-    assert_eq!(print, JA4.replacen("h2_", "h1_", 1));
+    assert!(print.starts_with("t13d1515h1_8daaf6152771_"), "{print}");
     let h = |n: &str| headers.iter().find(|(k, _)| k == n).map(|(_, v)| v.clone());
     assert_eq!(h("user-agent"), Some(Profile::chrome().user_agent()));
     assert_eq!(h("origin").as_deref(), Some("https://localhost"));

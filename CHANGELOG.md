@@ -38,7 +38,7 @@ All notable changes to this project are documented here. The format follows
 
 ### Fixed
 
-- `chrome` sessions open `EventSource` streams and WebSockets with the Chrome client. They previously used pageon's rustls client, so one session showed two TLS fingerprints.
+- `chrome` sessions open `EventSource` streams and WebSockets with the Chrome client. They previously used pageon's rustls client, so one session showed two TLS fingerprints. WebSocket handshakes omit ALPS and offer only `http/1.1`, like Chrome on `wss:`.
 - The agent profile pins its HTTP/2 receive windows (1 MiB per stream, 4 MiB per connection). A stalled event stream holds at most one window plus 64 KiB before its queue charges it. The security documentation lists the bounds per profile.
 - Nested frames resolve owners within their parent and include each ancestor offset once.
 - Use bundled fallback fonts for Arabic, Japanese and emoji in layout and canvas. This fixes missing glyphs and improves button sizing on multilingual pages.
