@@ -181,8 +181,8 @@ Compare spatial runs separately from the published text study.
 | Web Platform Tests: roles · names | 323/323 · 539/572 |
 | WPT cookies (`http-state`) | 161/161 |
 | Native `ax` view vs the Chromium-based view | 204/204 lines on the corpus pages |
-| Layout vs Chromium (19 pages) | 98.3% of 3,225 matched boxes within 2 px, all within 8 px on every page |
-| Screenshots vs Chromium 158 | Mean SSIM 0.980 across 15 local pages |
+| Layout vs Chromium (19 pages) | 98.4% of 3,225 matched boxes within 2 px, all within 8 px on every page |
+| Screenshots vs Chromium 158 | Mean SSIM 0.984 across 15 local pages |
 | MiniWoB++ task pages | 124/130 run their scripts without an error |
 | Puppeteer · Playwright · BiDi suites | pass in the sandbox and in-process |
 

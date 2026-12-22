@@ -54,7 +54,7 @@ and `Layout::error` says why.
 
 Run `cargo test --locked --release -p pageon-layout --test geometry -- --nocapture` to compare
 border boxes with Chromium at 1280×720 with JavaScript off. Of 3,225 matched boxes on 19 pages,
-98.3% are within 2 px and all are within 8 px. The long list contributes 3,004 boxes.
+98.4% are within 2 px and all are within 8 px. The long list contributes 3,004 boxes.
 On the multilingual page all six boxes are within 8 px and none are within 2 px.
 
 The `geometry` test checks reference identities, per-page misses and the overall mean.
