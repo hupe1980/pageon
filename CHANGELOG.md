@@ -33,7 +33,7 @@ All notable changes to this project are documented here. The format follows
 - Compute the bounds of spans in dense paragraphs together to avoid rescanning the paragraph for every element.
 - Stop reformatting adjacent text once further runs cannot change the clipped line.
 - Start the macOS sandbox probe while the cage policy compiles. A caged checkout first view took 36.4 ms instead of 39.2 ms.
-- Hash node IDs, refs and capture strings with a seeded fast hasher. Capture and the `ax` view of a 1,000-item list are 10–12 % faster.
+- Hash node IDs, layout box lookups, refs and capture strings with a seeded fast hasher. Capture of a 1,000-item list is about 20 % faster and its `ax` view 12 %.
 - Reuse serialized CSS values within each document capture. Rust callers can read multiple elements with `Layout::snapshot_style_reader()`.
 
 ### Fixed
