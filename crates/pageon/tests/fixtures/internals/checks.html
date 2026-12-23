@@ -25,12 +25,23 @@
 <form id=g novalidate><input id=greq required><button id=gsub>Go</button></form>
 <form id=h><x-field id=fa name=fa></x-field></form>
 <form id=k></form>
+<label>Size <select id=size><option>S<option selected>L</select></label>
+<select id=multi multiple><option selected>a<option>b<option selected>c</select>
+<label for=ta2>Notes</label><textarea id=ta2></textarea>
+<label for=btn2>Press</label><button id=btn2 type=button>B</button>
+<label>Sum <output id=out2></output></label>
 <p id=out></p>
 <script>
 const R = [];
 const t = (name, f) => { try { R.push([name, f() === true]); } catch (e) { R.push([name + ': ' + e, false]); } };
 const throws = (f, name) => { try { f(); return false; } catch (e) { return e.name === name; } };
 const $ = (id) => document.getElementById(id);
+
+// ----- labels and selectedOptions (html/semantics/forms/the-label-element, the-select-element) -----
+t('select labels: the wrapping label', () => $('size').labels.length === 1 && $('size').labels[0].tagName === 'LABEL');
+t('textarea, button and output labels', () => $('ta2').labels[0].htmlFor === 'ta2' && $('btn2').labels.length === 1 && $('out2').labels.length === 1);
+t('selectedOptions is live and the same object', () => { const so = $('size').selectedOptions; const a = so.length === 1 && so[0].text === 'L'; $('size').selectedIndex = 0; const b = so[0].text === 'S'; $('size').selectedIndex = 1; return a && b && so === $('size').selectedOptions; });
+t('selectedOptions of a multiple select', () => [...$('multi').selectedOptions].map((o) => o.text).join() === 'a,c');
 
 // ----- constraint validation -----
 t('willValidate on a text input', () => $('req').willValidate);

@@ -284,8 +284,8 @@ impl Engine {
     /// Calls the registration `id` of the realm's document (a tool with natural-language
     /// properties): its `execute(input, {signal})`, with `input` parsed in the realm (it must
     /// be a JSON object); `toolactivated` fires after. Returns what `execute` returned (a
-    /// promise, usually); the caller settles and reads it, and [`Self::cancel_tool`]s it if it
-    /// is still pending.
+    /// promise, usually); the caller settles and reads it, then calls [`Self::end_tool_call`]
+    /// (which aborts it if it is still pending).
     pub fn call_tool(&mut self, realm: usize, id: u64, input: &Json) -> Result<Handle, Thrown> {
         if self.exhausted() || self.entry(realm).is_none() {
             return self.finish(None);

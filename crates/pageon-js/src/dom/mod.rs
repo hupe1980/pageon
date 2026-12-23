@@ -646,6 +646,10 @@ pub(crate) fn collect(dom: &Dom, c: &Coll) -> Vec<NodeId> {
             .into_iter()
             .filter(|&n| html(n, "option"))
             .collect(),
+        Coll::Selected(sel) => collect(dom, &Coll::Options(*sel))
+            .into_iter()
+            .filter(|&n| html_option_element::is_selected(dom, n))
+            .collect(),
         Coll::FormElements(form) => pageon_dom::forms::listed(dom, *form)
             .into_iter()
             .filter(|&n| !html(n, "input") || pageon_dom::forms::input_type(dom, n) != "image")

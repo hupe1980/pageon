@@ -937,6 +937,20 @@ class Tab:
         values as parameters. Store it, then run it with :meth:`workflow_run`."""
         return self._call("browser_workflow_save", {}).get("structuredContent", {}).get("workflow", {})
 
+    def playwright_test(self) -> str:
+        """This session's steps as a Playwright test (``@playwright/test``): the same steps on
+        role-and-name locators, their checks as assertions. Parameters read
+        ``PAGEON_PARAM_<NAME>``, secrets ``PAGEON_SECRET_<NAME>``."""
+        r = self._call("browser_workflow_save", {"playwright": True})
+        if r.get("isError"):
+            e = r.get("structuredContent", {}).get("error", {})
+            raise ActionError(
+                e.get("kind", "engine"),
+                e.get("message", _text(r)),
+                e.get("guidance", ""),
+            )
+        return r.get("structuredContent", {}).get("playwright", "")
+
     def workflow_run(self, workflow: dict[str, Any], **params: str) -> dict[str, Any]:
         """Runs a workflow without deciding each step; returns the report (``status`` is
         ``done`` or ``drifted``, with ``stop`` saying where, why and what the page offers).

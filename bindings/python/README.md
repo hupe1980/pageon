@@ -67,6 +67,7 @@ Live sessions allow reads by default. Pass `read_origins=["https://docs.example"
 | `lookahead(actions)` | Preview offline. Check `pending` for held writes and `unavailable` for missing resources |
 | `call_tool(name, **args)` | Call a tool the page registered (WebMCP) |
 | `workflow_save()`, `workflow_run(wf, **params)` | Compile the session into a workflow; rerun one |
+| `playwright_test()` | The session as a Playwright test |
 | `takeover(reason)` | A live view for a person (CAPTCHAs, second factors) |
 | `close()` | Close the tab (`browser.new_tab(url)` opens another) |
 

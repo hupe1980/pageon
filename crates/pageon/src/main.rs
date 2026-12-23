@@ -421,6 +421,15 @@ enum WorkflowCommand {
         #[arg(short, long, value_name = "FILE")]
         out: Option<PathBuf>,
     },
+    /// Write a workflow as a Playwright test (`@playwright/test`): the same steps on
+    /// role-and-name locators, its checks as assertions.
+    Export {
+        /// The workflow (`-` reads stdin).
+        file: PathBuf,
+        /// Where to write the test [default: stdout].
+        #[arg(short, long, value_name = "FILE")]
+        out: Option<PathBuf>,
+    },
     /// Run a workflow live; exit 0 done, 7 drifted.
     Run {
         /// The workflow.
@@ -1873,24 +1882,53 @@ fn workflow(command: WorkflowCommand) -> ExitCode {
             );
             ExitCode::SUCCESS
         }
+        WorkflowCommand::Export { file, out } => {
+            let wf = match read_workflow(&file) {
+                Ok(w) => w,
+                Err(code) => return code,
+            };
+            let test = match pageon::workflow::playwright(&wf) {
+                Ok(t) => t,
+                Err(e) => {
+                    eprintln!("error: cannot export {}: {e}", file.display());
+                    return ExitCode::from(2);
+                }
+            };
+            match &out {
+                Some(path) => {
+                    if let Err(e) = std::fs::write(path, &test) {
+                        eprintln!("error: cannot write {}: {e}", path.display());
+                        return ExitCode::from(1);
+                    }
+                }
+                None => print!("{test}"),
+            }
+            let mut vars: Vec<&str> = test
+                .split('"')
+                .filter(|v| v.starts_with("PAGEON_PARAM_") || v.starts_with("PAGEON_SECRET_"))
+                .collect();
+            vars.sort_unstable();
+            vars.dedup();
+            eprintln!(
+                "exported {} steps as a Playwright test{}",
+                wf.steps.len(),
+                if vars.is_empty() {
+                    String::new()
+                } else {
+                    format!("; it reads {}", vars.join(", "))
+                }
+            );
+            ExitCode::SUCCESS
+        }
         WorkflowCommand::Run {
             approve,
             file,
             params,
             session: s,
         } => {
-            let wf: pageon::workflow::Workflow = match std::fs::read_to_string(&file)
-                .map_err(|e| e.to_string())
-                .and_then(|t| serde_json::from_str(&t).map_err(|e| e.to_string()))
-            {
+            let wf = match read_workflow(&file) {
                 Ok(w) => w,
-                Err(e) => {
-                    eprintln!(
-                        "error: cannot read the workflow {}: {e}\n  compile one with `pageon workflow compile RECORDING`",
-                        file.display()
-                    );
-                    return ExitCode::from(2);
-                }
+                Err(code) => return code,
             };
             let mut values = std::collections::HashMap::new();
             for p in &params {
@@ -1943,6 +1981,24 @@ fn workflow(command: WorkflowCommand) -> ExitCode {
             }
         }
     }
+}
+
+/// A workflow file, or exit 2 saying how to make one.
+fn read_workflow(file: &std::path::Path) -> Result<pageon::workflow::Workflow, ExitCode> {
+    let text = if file.as_os_str() == "-" {
+        std::io::read_to_string(std::io::stdin())
+    } else {
+        std::fs::read_to_string(file)
+    };
+    text.map_err(|e| e.to_string())
+        .and_then(|t| serde_json::from_str(&t).map_err(|e| e.to_string()))
+        .map_err(|e| {
+            eprintln!(
+                "error: cannot read the workflow {}: {e}\n  compile one with `pageon workflow compile RECORDING`",
+                file.display()
+            );
+            ExitCode::from(2)
+        })
 }
 
 fn mcp(

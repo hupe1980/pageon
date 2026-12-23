@@ -24269,6 +24269,15 @@ fn op__HTMLOutputElement__setCustomValidity(scope: &mut v8::PinScope, args: v8::
 }
 
 #[allow(non_snake_case, unused_variables, clippy::let_unit_value, clippy::unit_arg)]
+fn get__HTMLOutputElement__labels(scope: &mut v8::PinScope, args: v8::FunctionCallbackArguments, mut rv: v8::ReturnValue) {
+    cv::call(scope, &args, &mut rv, |cx, args| {
+        let this = cx.this(args, Iface::HTMLOutputElement)?;
+        let r: Obj = crate::dom::html_output_element::get_labels(cx, this)?;
+        cx.ret(r)
+    });
+}
+
+#[allow(non_snake_case, unused_variables, clippy::let_unit_value, clippy::unit_arg)]
 fn get__HTMLParagraphElement__align(scope: &mut v8::PinScope, args: v8::FunctionCallbackArguments, mut rv: v8::ReturnValue) {
     cv::call(scope, &args, &mut rv, |cx, args| {
         let this = cx.this(args, Iface::HTMLParagraphElement)?;
@@ -24759,6 +24768,15 @@ fn op__HTMLSelectElement__item(scope: &mut v8::PinScope, args: v8::FunctionCallb
 }
 
 #[allow(non_snake_case, unused_variables, clippy::let_unit_value, clippy::unit_arg)]
+fn get__HTMLSelectElement__selectedOptions(scope: &mut v8::PinScope, args: v8::FunctionCallbackArguments, mut rv: v8::ReturnValue) {
+    cv::call(scope, &args, &mut rv, |cx, args| {
+        let this = cx.this(args, Iface::HTMLSelectElement)?;
+        let r: Obj = crate::dom::html_select_element::get_selected_options(cx, this)?;
+        cx.ret(r)
+    });
+}
+
+#[allow(non_snake_case, unused_variables, clippy::let_unit_value, clippy::unit_arg)]
 fn get__HTMLSelectElement__selectedIndex(scope: &mut v8::PinScope, args: v8::FunctionCallbackArguments, mut rv: v8::ReturnValue) {
     cv::call(scope, &args, &mut rv, |cx, args| {
         let this = cx.this(args, Iface::HTMLSelectElement)?;
@@ -24850,6 +24868,15 @@ fn op__HTMLSelectElement__setCustomValidity(scope: &mut v8::PinScope, args: v8::
         if args.length() <= 0 { return Err(cv::Error::args("HTMLSelectElement.setCustomValidity", 0)); }
         let a0: String = { let v = args.get(0); cv::string(cx, v)? };
         let r: () = crate::dom::html_select_element::set_custom_validity(cx, this, a0)?;
+        cx.ret(r)
+    });
+}
+
+#[allow(non_snake_case, unused_variables, clippy::let_unit_value, clippy::unit_arg)]
+fn get__HTMLSelectElement__labels(scope: &mut v8::PinScope, args: v8::FunctionCallbackArguments, mut rv: v8::ReturnValue) {
+    cv::call(scope, &args, &mut rv, |cx, args| {
+        let this = cx.this(args, Iface::HTMLSelectElement)?;
+        let r: Obj = crate::dom::html_select_element::get_labels(cx, this)?;
         cx.ret(r)
     });
 }
@@ -26185,6 +26212,15 @@ fn op__HTMLTextAreaElement__setCustomValidity(scope: &mut v8::PinScope, args: v8
         if args.length() <= 0 { return Err(cv::Error::args("HTMLTextAreaElement.setCustomValidity", 0)); }
         let a0: String = { let v = args.get(0); cv::string(cx, v)? };
         let r: () = crate::dom::html_text_area_element::set_custom_validity(cx, this, a0)?;
+        cx.ret(r)
+    });
+}
+
+#[allow(non_snake_case, unused_variables, clippy::let_unit_value, clippy::unit_arg)]
+fn get__HTMLTextAreaElement__labels(scope: &mut v8::PinScope, args: v8::FunctionCallbackArguments, mut rv: v8::ReturnValue) {
+    cv::call(scope, &args, &mut rv, |cx, args| {
+        let this = cx.this(args, Iface::HTMLTextAreaElement)?;
+        let r: Obj = crate::dom::html_text_area_element::get_labels(cx, this)?;
         cx.ret(r)
     });
 }
@@ -30912,6 +30948,15 @@ fn op__HTMLButtonElement__setCustomValidity(scope: &mut v8::PinScope, args: v8::
         if args.length() <= 0 { return Err(cv::Error::args("HTMLButtonElement.setCustomValidity", 0)); }
         let a0: String = { let v = args.get(0); cv::string(cx, v)? };
         let r: () = crate::dom::html_button_element::set_custom_validity(cx, this, a0)?;
+        cx.ret(r)
+    });
+}
+
+#[allow(non_snake_case, unused_variables, clippy::let_unit_value, clippy::unit_arg)]
+fn get__HTMLButtonElement__labels(scope: &mut v8::PinScope, args: v8::FunctionCallbackArguments, mut rv: v8::ReturnValue) {
+    cv::call(scope, &args, &mut rv, |cx, args| {
+        let this = cx.this(args, Iface::HTMLButtonElement)?;
+        let r: Obj = crate::dom::html_button_element::get_labels(cx, this)?;
         cx.ret(r)
     });
 }
@@ -37378,6 +37423,7 @@ pub fn templates(scope: &mut v8::PinScope<'_, '_, ()>) -> Vec<v8::Global<v8::Fun
         cv::method(scope, proto.into(), "checkValidity", op__HTMLOutputElement__checkValidity, 0);
         cv::method(scope, proto.into(), "reportValidity", op__HTMLOutputElement__reportValidity, 0);
         cv::method(scope, proto.into(), "setCustomValidity", op__HTMLOutputElement__setCustomValidity, 1);
+        cv::accessor(scope, proto, "labels", get__HTMLOutputElement__labels, None);
         crate::dom::hooks::template(scope, Iface::HTMLOutputElement, f);
         out.push(v8::Global::new(scope, f));
     }
@@ -37479,6 +37525,7 @@ pub fn templates(scope: &mut v8::PinScope<'_, '_, ()>) -> Vec<v8::Global<v8::Fun
         cv::accessor(scope, proto, "options", get__HTMLSelectElement__options, None);
         cv::accessor(scope, proto, "length", get__HTMLSelectElement__length, Some(set__HTMLSelectElement__length.map_fn_to()));
         cv::method(scope, proto.into(), "item", op__HTMLSelectElement__item, 1);
+        cv::accessor(scope, proto, "selectedOptions", get__HTMLSelectElement__selectedOptions, None);
         cv::accessor(scope, proto, "selectedIndex", get__HTMLSelectElement__selectedIndex, Some(set__HTMLSelectElement__selectedIndex.map_fn_to()));
         cv::accessor(scope, proto, "value", get__HTMLSelectElement__value, Some(set__HTMLSelectElement__value.map_fn_to()));
         cv::accessor(scope, proto, "willValidate", get__HTMLSelectElement__willValidate, None);
@@ -37487,6 +37534,7 @@ pub fn templates(scope: &mut v8::PinScope<'_, '_, ()>) -> Vec<v8::Global<v8::Fun
         cv::method(scope, proto.into(), "checkValidity", op__HTMLSelectElement__checkValidity, 0);
         cv::method(scope, proto.into(), "reportValidity", op__HTMLSelectElement__reportValidity, 0);
         cv::method(scope, proto.into(), "setCustomValidity", op__HTMLSelectElement__setCustomValidity, 1);
+        cv::accessor(scope, proto, "labels", get__HTMLSelectElement__labels, None);
         crate::dom::hooks::template(scope, Iface::HTMLSelectElement, f);
         out.push(v8::Global::new(scope, f));
     }
@@ -37685,6 +37733,7 @@ pub fn templates(scope: &mut v8::PinScope<'_, '_, ()>) -> Vec<v8::Global<v8::Fun
         cv::method(scope, proto.into(), "checkValidity", op__HTMLTextAreaElement__checkValidity, 0);
         cv::method(scope, proto.into(), "reportValidity", op__HTMLTextAreaElement__reportValidity, 0);
         cv::method(scope, proto.into(), "setCustomValidity", op__HTMLTextAreaElement__setCustomValidity, 1);
+        cv::accessor(scope, proto, "labels", get__HTMLTextAreaElement__labels, None);
         cv::method(scope, proto.into(), "select", op__HTMLTextAreaElement__select, 0);
         cv::accessor(scope, proto, "selectionStart", get__HTMLTextAreaElement__selectionStart, Some(set__HTMLTextAreaElement__selectionStart.map_fn_to()));
         cv::accessor(scope, proto, "selectionEnd", get__HTMLTextAreaElement__selectionEnd, Some(set__HTMLTextAreaElement__selectionEnd.map_fn_to()));
@@ -38389,6 +38438,7 @@ pub fn templates(scope: &mut v8::PinScope<'_, '_, ()>) -> Vec<v8::Global<v8::Fun
         cv::method(scope, proto.into(), "checkValidity", op__HTMLButtonElement__checkValidity, 0);
         cv::method(scope, proto.into(), "reportValidity", op__HTMLButtonElement__reportValidity, 0);
         cv::method(scope, proto.into(), "setCustomValidity", op__HTMLButtonElement__setCustomValidity, 1);
+        cv::accessor(scope, proto, "labels", get__HTMLButtonElement__labels, None);
         cv::accessor(scope, proto, "popoverTargetElement", get__HTMLButtonElement__popoverTargetElement, Some(set__HTMLButtonElement__popoverTargetElement.map_fn_to()));
         cv::accessor(scope, proto, "popoverTargetAction", get__HTMLButtonElement__popoverTargetAction, Some(set__HTMLButtonElement__popoverTargetAction.map_fn_to()));
         crate::dom::hooks::template(scope, Iface::HTMLButtonElement, f);

@@ -318,6 +318,10 @@ def test_workflows_save_run_and_drift(tmp_path: Path) -> None:
         wf = tab.workflow_save()
         assert [s["do"] for s in wf["steps"]] == ["type", "click"]
         assert wf["params"] == [{"name": "user", "default": "ada"}]
+        test = tab.playwright_test()
+        assert 'import { test, expect } from "@playwright/test";' in test
+        assert 'getByRole("link", { name: "Next", exact: true }).click()' in test
+        assert '"user": process.env["PAGEON_PARAM_USER"] ?? "ada"' in test
         report = tab.workflow_run(wf, user="bob")
         assert report["status"] == "done", report
         with pytest.raises(ActionError) as err:

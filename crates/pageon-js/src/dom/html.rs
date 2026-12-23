@@ -308,8 +308,13 @@ pub mod html_input_element {
     }
 
     pub fn get_labels(cx: &mut Cx<'_, '_, '_>, this: Obj) -> R<Option<Obj>> {
+        labels(cx, this).map(Some)
+    }
+
+    /// `labels` of any labelable element (input, select, textarea, button, output).
+    pub(crate) fn labels(cx: &mut Cx<'_, '_, '_>, this: Obj) -> R<Obj> {
         let labels = labels_of(cx, this.node()?);
-        Ok(Some(cx.alloc(Iface::NodeList, Slot::Static(labels))))
+        Ok(cx.alloc(Iface::NodeList, Slot::Static(labels)))
     }
 
     /// The labels of a labelable element: `label for=id`, or wrapping labels without `for`.
@@ -333,6 +338,10 @@ pub mod html_input_element {
 /// `HTMLTextAreaElement`.
 pub mod html_text_area_element {
     use super::*;
+
+    pub fn get_labels(cx: &mut Cx<'_, '_, '_>, this: Obj) -> R<Obj> {
+        super::html_input_element::labels(cx, this)
+    }
 
     /// `rows` and `cols`: positive numbers, else their defaults (2 and 20).
     fn positive(cx: &Cx<'_, '_, '_>, id: NodeId, name: &str, default: u32) -> u32 {
@@ -467,26 +476,33 @@ pub mod html_option_element {
 
     /// Current selectedness (an unselected single-select box shows its first enabled option).
     pub(crate) fn selected(cx: &Cx<'_, '_, '_>, opt: NodeId) -> bool {
-        if let Some(s) = cx.dom().control(opt).and_then(|c| c.selected) {
+        is_selected(&cx.dom(), opt)
+    }
+
+    /// [`selected`] over the document alone, for live collections.
+    pub(crate) fn is_selected(dom: &pageon_dom::Dom, opt: NodeId) -> bool {
+        let has = |n: NodeId, a: &str| dom.get(n).is_some_and(|x| x.attr(a).is_some());
+        if let Some(s) = dom.control(opt).and_then(|c| c.selected) {
             return s;
         }
-        if attr(cx, opt, "selected").is_some() {
+        if has(opt, "selected") {
             return true;
         }
-        let Some(sel) = select_of(cx, opt) else {
+        let Some(sel) = std::iter::successors(dom.parent(opt), |&p| dom.parent(p))
+            .find(|&p| dom.get(p).is_some_and(|n| n.is_html("select")))
+        else {
             return false;
         };
-        if attr(cx, sel, "multiple").is_some() {
+        if has(sel, "multiple") {
             return false;
         }
-        let options = collect(&cx.dom(), &Coll::Options(sel));
+        let options = collect(dom, &Coll::Options(sel));
         let any = options.iter().any(|&o| {
-            cx.dom()
-                .control(o)
+            dom.control(o)
                 .and_then(|c| c.selected)
-                .unwrap_or_else(|| attr(cx, o, "selected").is_some())
+                .unwrap_or_else(|| has(o, "selected"))
         });
-        !any && options.iter().find(|&&o| attr(cx, o, "disabled").is_none()) == Some(&opt)
+        !any && options.iter().find(|&&o| !has(o, "disabled")) == Some(&opt)
     }
 
     pub(crate) fn set_selected_state(cx: &Cx<'_, '_, '_>, opt: NodeId, on: bool) {
@@ -561,6 +577,21 @@ pub mod html_option_element {
 pub mod html_select_element {
     use super::*;
     pub use crate::dom::validation::api::*;
+
+    pub fn get_labels(cx: &mut Cx<'_, '_, '_>, this: Obj) -> R<Obj> {
+        super::html_input_element::labels(cx, this)
+    }
+
+    pub fn get_selected_options(cx: &mut Cx<'_, '_, '_>, this: Obj) -> R<Obj> {
+        let id = this.node()?;
+        Ok(super::super::same(
+            cx,
+            id,
+            "selectedOptions",
+            Iface::HTMLCollection,
+            Slot::Collection(Coll::Selected(id)),
+        ))
+    }
 
     fn options(cx: &Cx<'_, '_, '_>, id: NodeId) -> Vec<NodeId> {
         collect(&cx.dom(), &Coll::Options(id))
@@ -647,6 +678,10 @@ pub mod html_select_element {
 pub mod html_button_element {
     use super::*;
     pub use crate::dom::validation::api::*;
+
+    pub fn get_labels(cx: &mut Cx<'_, '_, '_>, this: Obj) -> R<Obj> {
+        super::html_input_element::labels(cx, this)
+    }
 
     pub fn get_type_(cx: &mut Cx<'_, '_, '_>, this: Obj) -> R<String> {
         let t = attr(cx, this.node()?, "type")

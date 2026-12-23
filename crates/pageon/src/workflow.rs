@@ -28,6 +28,9 @@ use serde::{Deserialize, Serialize};
 use crate::replay::Driver;
 use crate::{Action, ActionError, Dump, LoadOptions};
 
+mod playwright;
+pub use playwright::playwright;
+
 /// The format version.
 pub const VERSION: u32 = 1;
 

@@ -29,6 +29,7 @@ step 1
 - **Read compact views.** Set a token budget, see which regions lost controls and use `find` to search beyond the view.
 - **Verify actions.** Check `request POST /orders 2xx` and inspect the [write receipt](https://hupe1980.github.io/pageon/docs/actions/#write-receipts) before repeating an interrupted action.
 - **Keep the right target.** A ref follows its element when rows move. Replacing it requires a [fresh selection](https://hupe1980.github.io/pageon/docs/views/#refs). Workflows stop on duplicate matches.
+- **Turn a solved task into a test.** A session compiles into a [workflow](https://hupe1980.github.io/pageon/docs/workflows/) that reruns without a model, and exports as a Playwright test for CI.
 - **Limit access.** Sandbox pages, restrict origins, use secret handles and require approval for writes.
 - **Bound browser work.** Set [session limits on requests and data](https://hupe1980.github.io/pageon/docs/security/#sandbox-limits). On Linux, Rust hosts can [set one budget for the renderer and its forks](https://hupe1980.github.io/pageon/docs/rust/#renderer-memory-on-linux) with a delegated cgroup v2 directory.
 - **Reproduce failures.** Inspect script locations with `pageon view errors`, then [replay a recording offline](https://hupe1980.github.io/pageon/docs/replay/). Replay checks request order, body bytes, selected headers and the originating frame.

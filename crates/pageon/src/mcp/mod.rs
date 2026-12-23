@@ -2120,7 +2120,7 @@ fn tools() -> Vec<Value> {
     let mut all = tool_list();
     for t in &mut all {
         if DIALOG_TOOLS.contains(&t["name"].as_str().unwrap_or_default()) {
-            t["inputSchema"]["properties"]["dialog"] = json!({"type":"string","description":"For this action only, accept, dismiss or plain prompt text. Never send secrets."});
+            t["inputSchema"]["properties"]["dialog"] = json!({"type":"string","description":"This action only: accept, dismiss or prompt text. Never secrets."});
         }
         if ACTING.contains(&t["name"].as_str().unwrap_or_default()) {
             t["inputSchema"]["properties"]["expect"] = json!({
@@ -2343,7 +2343,7 @@ fn tool_list() -> Vec<Value> {
             "browser_workflow_save",
             "Save this session as a workflow",
             "Export session steps as JSON for browser_workflow_run. Typed values become params. Secrets stay handles.",
-            json!({}),
+            json!({"playwright": {"type": "boolean", "description": "Also return a Playwright test"}}),
             &[],
             json!({"readOnlyHint": false, "destructiveHint": false, "idempotentHint": false, "openWorldHint": false}),
         ),
@@ -3187,7 +3187,21 @@ fn call_tool(
                     )
                     .collect::<Vec<_>>()
                     .join("\n");
-                    text_result(text, json!({"workflow": wf}))
+                    if args.get("playwright").and_then(Value::as_bool) != Some(true) {
+                        return Ok(text_result(text, json!({"workflow": wf})));
+                    }
+                    match crate::workflow::playwright(&wf) {
+                        Ok(test) => text_result(
+                            format!("{text}\n\nPlaywright test:\n{test}"),
+                            json!({"workflow": wf, "playwright": test}),
+                        ),
+                        Err(e) => tool_error(
+                            "not_exportable",
+                            e,
+                            "save without playwright, or act on a unique element and save again"
+                                .into(),
+                        ),
+                    }
                 }
                 Err(e) => tool_error(
                     "no_page",

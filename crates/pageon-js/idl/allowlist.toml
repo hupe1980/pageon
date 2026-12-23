@@ -273,23 +273,23 @@ members = [
   "rows", "cols",
   "value", "defaultValue", "type", "select", "textLength", "form", "willValidate", "validity",
   "validationMessage", "checkValidity", "reportValidity", "setCustomValidity", "selectionStart",
-  "selectionEnd", "selectionDirection", "setSelectionRange",
+  "selectionEnd", "selectionDirection", "setSelectionRange", "labels",
 ]
 
 [HTMLSelectElement]
-members = ["value", "selectedIndex", "options", "length", "type", "item", "form", "willValidate", "validity", "validationMessage", "checkValidity", "reportValidity", "setCustomValidity"]
+members = ["value", "selectedIndex", "options", "selectedOptions", "labels", "length", "type", "item", "form", "willValidate", "validity", "validationMessage", "checkValidity", "reportValidity", "setCustomValidity"]
 
 [HTMLOptionElement]
 members = ["value", "text", "selected", "index", "label", "Option"]
 
 [HTMLButtonElement]
-members = ["type", "form", "willValidate", "validity", "validationMessage", "checkValidity", "reportValidity", "setCustomValidity"]
+members = ["type", "form", "labels", "willValidate", "validity", "validationMessage", "checkValidity", "reportValidity", "setCustomValidity"]
 
 [HTMLFieldSetElement]
 members = ["type", "form", "willValidate", "validity", "validationMessage", "checkValidity", "reportValidity", "setCustomValidity"]
 
 [HTMLOutputElement]
-members = ["type", "form", "willValidate", "validity", "validationMessage", "checkValidity", "reportValidity", "setCustomValidity"]
+members = ["type", "form", "labels", "willValidate", "validity", "validationMessage", "checkValidity", "reportValidity", "setCustomValidity"]
 
 [ValidityState]
 members = [

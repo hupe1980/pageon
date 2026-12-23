@@ -129,6 +129,7 @@ send, `run(response_content)` returns the results to send back. See
 | `lookahead(actions)` | What the agent would see after the actions, on a fork |
 | `call_tool(name, **arguments)` | The result of a page's [WebMCP](@/docs/webmcp.md) tool |
 | `workflow_save()`, `workflow_run(workflow, **params)` | [Workflows](@/docs/workflows.md) |
+| `playwright_test()` | This session as a [Playwright test](@/docs/workflows.md#export-to-playwright) (a string) |
 | `takeover(reason)` | Waits while a person uses a live view |
 | `close()` | Closes the tab |
 

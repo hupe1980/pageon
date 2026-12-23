@@ -90,6 +90,10 @@ For live sandboxed actions, inspect `receipt` in the JSON reply. If dispatch is 
 `pageon audit localhost:3000 --local` scores how agents meet the page and
 lists fixes with refs (`pageon fetch URL --dump ax` shows them). Fix the top ones, run it again.
 
+Once a flow works, keep it as a test: record it (`--record run.json`), then
+`pageon workflow compile run.json | pageon workflow export - -o flow.spec.ts` writes a
+Playwright test with your `--expect` checks as assertions.
+
 For scripts add `--json` to a session command or `fetch`. Read `ok`, then `text` or `error.kind` and `error.guidance`. Check the exit code. An HTTP error page stays available for inspection.
 
 ## Exit codes

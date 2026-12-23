@@ -104,7 +104,7 @@ Call `browser_view` with `{"kind":"markdown"}` to read. The reply text sits betw
 | Tabs | `browser_tabs` (`new`, `select`, `close`, `list`, `usage`) |
 | Act | `browser_click`, `browser_type`, `browser_upload`, `browser_press`, `browser_select`, `browser_paste`, `browser_hover`, `browser_drag`, `browser_scroll`, `browser_wait`, `browser_back`, `browser_forward`, `browser_call_tool` |
 | Explore | `browser_lookahead`, `browser_reset` |
-| Reuse | `browser_workflow_save`, `browser_workflow_run` |
+| Reuse | `browser_workflow_save` (`{"playwright": true}` adds a [Playwright test](@/docs/workflows.md#export-to-playwright)), `browser_workflow_run` |
 | Sites | [`browser_crawl`](@/docs/crawl.md#mcp-and-python) saves a site as Markdown files under `--crawl-dir` and answers with a summary; `query` visits the most relevant pages first, `external` adds linked sites one hop, `warc` archives every exchange, `extract` writes records to `data.jsonl`, `{"map": true}` lists its URLs |
 | People | `browser_takeover` |
 

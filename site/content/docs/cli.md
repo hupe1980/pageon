@@ -19,7 +19,7 @@ Use `pageon open URL` to keep a tab between commands. Use `pageon fetch URL` for
 | `pageon cdp` (alias `pageon bidi`) | Serve Puppeteer, Playwright and WebDriver BiDi clients on one port |
 | `pageon bench URL…` | Measure how fast pages open: first view, cold sessions, warm opens, CPU, memory, layouts, tokens |
 | `pageon replay FILE` | Re-run a recorded session and check every step reaches the same page |
-| `pageon workflow compile/run` | Turn a recorded session into a workflow; run it without a model |
+| `pageon workflow compile/run/export` | Turn a recorded session into a workflow; run it without a model; [export it as a Playwright test](@/docs/workflows.md#export-to-playwright) |
 | `pageon identity new/directory` | Create and publish a Web Bot Auth identity |
 
 ## Sessions
@@ -159,6 +159,7 @@ Screenshot options: `--screenshot FILE` (`.png`, `.jpg`), `--full-page`, `--mark
 | `replay` | `--to N`, `--live`, `--approve`, `--trace FILE`, `--report` (what each step cost) |
 | `mcp` | `--http [PORT]`, `--allow-origin`, `--otlp URL`, `--detail full\|compact`, `--allow-javascript-exec`, `--ui`, `--approve` (viewer) or `--approve=client` ([the MCP client asks](@/docs/security.md#in-the-mcp-client)), `--sign-in FILE` |
 | `workflow run` | `--param NAME=VALUE`, `--approve` |
+| `workflow export` | `-o FILE` (default stdout); `-` reads the workflow from stdin |
 | `cdp` | `--port`, `--allow-origin`, `--discovery` |
 
 ## bench

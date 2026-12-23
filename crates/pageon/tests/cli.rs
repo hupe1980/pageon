@@ -527,3 +527,56 @@ fn drawn_pages_say_so_in_the_header() {
         assert!(!h.contains("pixels:"), "{name}: {h}");
     }
 }
+
+#[test]
+fn workflow_export_writes_a_playwright_test_or_nothing() {
+    let dir = tempfile::tempdir().unwrap_or_else(|e| panic!("{e}"));
+    let good = dir.path().join("good.flow.json");
+    std::fs::write(
+        &good,
+        r#"{"workflow":1,"start":"https://shop.test/","params":[{"name":"q","default":"socks"}],
+            "steps":[{"do":"type","target":{"role":"searchbox","name":"Search"},"text":"{{q}}"},
+                     {"do":"press","key":"Enter","check":["see \"results\""]}]}"#,
+    )
+    .unwrap_or_else(|e| panic!("{e}"));
+    let out = dir.path().join("shop.spec.ts");
+    let (code, _, err) = run(&[
+        "workflow",
+        "export",
+        &good.to_string_lossy(),
+        "-o",
+        &out.to_string_lossy(),
+    ]);
+    assert_eq!(code, 0, "{err}");
+    assert!(
+        err.contains("exported 2 steps as a Playwright test; it reads PAGEON_PARAM_Q"),
+        "{err}"
+    );
+    let test = std::fs::read_to_string(&out).unwrap_or_else(|e| panic!("{e}"));
+    assert!(
+        test.contains("await page.keyboard.press(\"Enter\");"),
+        "{test}"
+    );
+
+    let bad = dir.path().join("bad.flow.json");
+    std::fs::write(
+        &bad,
+        r#"{"workflow":1,"start":"https://shop.test/","steps":[{"do":"click","target":{"ref":"e5"}}]}"#,
+    )
+    .unwrap_or_else(|e| panic!("{e}"));
+    let none = dir.path().join("none.spec.ts");
+    let (code, out_text, err) = run(&[
+        "workflow",
+        "export",
+        &bad.to_string_lossy(),
+        "-o",
+        &none.to_string_lossy(),
+    ]);
+    assert_eq!(code, 2, "{err}");
+    assert!(out_text.is_empty());
+    assert!(
+        err.contains("step 1 (click e5 (recorded ref)): e5 is a recorded ref"),
+        "{err}"
+    );
+    assert!(!none.exists());
+}

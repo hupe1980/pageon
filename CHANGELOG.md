@@ -19,6 +19,8 @@ All notable changes to this project are documented here. The format follows
 
 ### Added
 
+- `pageon workflow export FLOW.json` writes a workflow as a Playwright test: each step on a role-and-name locator, checks as assertions with pageon's matching, parameters from `PAGEON_PARAM_<NAME>`, secrets only from `PAGEON_SECRET_<NAME>`. MCP `browser_workflow_save` takes `playwright: true`; Python `Tab.playwright_test()`; Rust `workflow::playwright`. Steps without a faithful Playwright form fail the export, naming the step.
+- `labels` on `select`, `textarea`, `button` and `output`, and a live `select.selectedOptions` (Playwright's `getByRole` found no labelled select without them).
 - The view header says `pixels:N%` when canvases, video, embedded objects or images without a text alternative cover at least 40 % of the viewport, so an agent knows to take a screenshot.
 - Content boundaries: MCP `browser_view` replies (every kind, data and records included) and the toolsets' `get_page_text` wrap page text in `<page-data origin="…" id="…">` markers with a random id per reply, so a page cannot close the block or pass as pageon's words.
 - Approvals in the MCP client: `pageon mcp --approve=client` asks the client's user about each held write through form elicitation (`input_required` on 2026-07-28, `elicitation/create` on 2025-06-18 and 2025-11-25). The write is refused unsent, the tab rebuilt exactly, and an approval sends exactly that request once; a changed request is asked again. `mcp::ClientApprovals` for embedders.

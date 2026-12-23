@@ -200,6 +200,11 @@ pub mod html_field_set_element {
 /// `HTMLOutputElement`.
 pub mod html_output_element {
     pub use super::api::*;
+    use crate::dom::{Cx, Obj, R};
+
+    pub fn get_labels(cx: &mut Cx<'_, '_, '_>, this: Obj) -> R<Obj> {
+        crate::dom::html_input_element::labels(cx, this)
+    }
 }
 
 /// `ValidityState`: a live view of an element's flags.

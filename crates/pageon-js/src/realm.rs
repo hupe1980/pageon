@@ -297,6 +297,8 @@ pub enum Coll {
     Children(NodeId),
     /// `select.options`.
     Options(NodeId),
+    /// `select.selectedOptions`.
+    Selected(NodeId),
     /// `form.elements`.
     FormElements(NodeId),
     /// `form.elements[name]` when several controls share it (`RadioNodeList`).
