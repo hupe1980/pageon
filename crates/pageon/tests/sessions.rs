@@ -1005,6 +1005,7 @@ fn help_groups_commands_and_scopes_the_session_switch() {
     for (heading, example) in [
         ("Session", "open"),
         ("One-shot", "fetch"),
+        ("One-shot", "crawl"),
         ("Servers", "mcp"),
         ("Recordings", "replay"),
         ("Setup", "skill"),

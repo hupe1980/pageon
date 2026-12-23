@@ -79,6 +79,16 @@ impl Dom {
                             if name == "pre" || name == "textarea" {
                                 pre_depth += 1;
                             }
+                            // A block starts on its own line, also after inline content.
+                            if skip_depth == 0
+                                && name != "br"
+                                && BLOCK.contains(&name)
+                                && !out.is_empty()
+                                && !out.ends_with('\n')
+                            {
+                                trim_end_spaces(&mut out);
+                                out.push('\n');
+                            }
                         }
                         NodeData::Text(t) if skip_depth == 0 => {
                             if pre_depth > 0 {

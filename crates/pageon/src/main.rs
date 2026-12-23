@@ -2264,7 +2264,7 @@ fn grouped_help(command: &clap::Command) -> String {
     let mut groups = [const { String::new() }; 5];
     for cmd in command.get_subcommands().filter(|cmd| !cmd.is_hide_set()) {
         let group = match cmd.get_name() {
-            "fetch" | "audit" | "bench" => 1,
+            "fetch" | "crawl" | "audit" | "bench" => 1,
             "mcp" | "cdp" => 2,
             "replay" | "workflow" => 3,
             "identity" | "skill" => 4,
