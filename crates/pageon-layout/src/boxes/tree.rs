@@ -128,6 +128,8 @@ pub(crate) enum Special {
     None,
     /// An image (`<img>`, `<input type=image>`): the decoded image, when known.
     Image(Option<Arc<Decoded>>),
+    /// An inline `<svg>`, parsed (rasterized when painted).
+    Svg(std::rc::Rc<crate::inline_svg::InlineSvg>),
     /// A text control (`<input>` of a text type, `<textarea>`).
     TextInput(Box<ControlText>),
     /// A checkbox or radio button: checked.
@@ -381,6 +383,8 @@ pub(crate) struct Build<'a> {
     pub(crate) redact: &'a [String],
     pub(crate) base: &'a str,
     pub(crate) viewport: crate::Viewport,
+    /// Elements by `id`, indexed once when an inline `<svg>` first refers outside itself.
+    pub(crate) ids: std::cell::RefCell<Option<std::collections::HashMap<String, NodeId>>>,
 }
 
 /// Attributes layout reads.
@@ -623,6 +627,39 @@ impl Tree {
     ) {
         let state = dom.control(id);
         match &**local {
+            "svg" if node.namespace() == Some(pageon_dom::Namespace::Svg) => {
+                let root = self.nodes[me]
+                    .style
+                    .as_ref()
+                    .map(|st| crate::inline_svg::root_attrs(st))
+                    .unwrap_or_default();
+                let secrets = b.redact;
+                let mut find = |want: &str| {
+                    let mut ids = b.ids.borrow_mut();
+                    ids.get_or_insert_with(|| {
+                        let mut map = std::collections::HashMap::new();
+                        for e in dom.traverse(dom.root()) {
+                            if let pageon_dom::Edge::Enter(n) = e
+                                && let Some(v) = dom.get(n).and_then(|x| x.attr("id"))
+                            {
+                                map.entry(v.to_string()).or_insert(n);
+                            }
+                        }
+                        map
+                    })
+                    .get(want)
+                    .copied()
+                };
+                if let Some(svg) = crate::inline_svg::InlineSvg::new(
+                    dom,
+                    id,
+                    &root,
+                    &|t| redact(t, secrets),
+                    &mut find,
+                ) {
+                    self.nodes[me].special = Special::Svg(svg);
+                }
+            }
             "img" => {
                 // A pending or failed image keeps its box. Only copy alternative
                 // text into the layout tree when no source was supplied.
@@ -773,6 +810,7 @@ mod tests {
                 redact,
                 base: "about:blank",
                 viewport: crate::Viewport::default(),
+                ids: std::cell::RefCell::new(None),
             },
         )
     }

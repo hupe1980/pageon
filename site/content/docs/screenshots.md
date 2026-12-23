@@ -37,6 +37,14 @@ third-party frame and its origin. A model is told when it is looking at an ad or
 little contrast): common carriers of injected instructions aimed at vision models. The notes say
 what was masked.
 
+## What is painted
+
+Boxes, text, images (PNG, JPEG, GIF, WebP, SVG), canvases, inline `<svg>` icons and frames.
+Inline SVG takes `currentColor` and a `fill` or `stroke` set on the `<svg>` by the page's CSS,
+and `<use>` reaches symbols defined anywhere in the document (icon sprite sheets); CSS rules
+aimed at the shapes inside an `<svg>` are not applied. Video, `<object>`, `<embed>` and
+characters without a bundled glyph (CJK, emoji) are not painted, and the notes say so.
+
 ## How secret fields appear
 
 A field filled with a `secret://` handle paints as dots, like a password field, whatever its

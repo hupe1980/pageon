@@ -26,6 +26,7 @@ mod boxes;
 mod caret;
 mod fonts;
 mod images;
+mod inline_svg;
 mod media;
 mod metrics;
 mod paint;
@@ -320,6 +321,7 @@ impl Layout {
             redact: opts.redact,
             base: &base,
             viewport,
+            ids: std::cell::RefCell::new(None),
         };
         let built = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
             if opts.styles_only {

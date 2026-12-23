@@ -147,8 +147,8 @@ fn svg_fonts() -> &'static resvg::usvg::FontdbResolver {
     })
 }
 
-/// Rasterizes an SVG at its natural size (default 300×150, as an `<img>` without sizes).
-fn svg(bytes: &[u8]) -> Result<Decoded, String> {
+/// Parses SVG markup with the bundled fonts.
+pub(crate) fn parse_svg(bytes: &[u8]) -> Result<resvg::usvg::Tree, String> {
     let resolvers = resvg::usvg::Resolvers {
         // Nested `<image href>`s resolve `data:` URLs only, never paths: an image from the web
         // must not read local files.
@@ -158,8 +158,29 @@ fn svg(bytes: &[u8]) -> Result<Decoded, String> {
         },
         font: svg_fonts(),
     };
-    let tree = resvg::usvg::Tree::from_data(bytes, svg_options(), &resolvers)
-        .map_err(|e| e.to_string())?;
+    resvg::usvg::Tree::from_data(bytes, svg_options(), &resolvers).map_err(|e| e.to_string())
+}
+
+/// Straight RGBA from a premultiplied pixmap.
+pub(crate) fn from_pixmap(pixmap: &resvg::tiny_skia::Pixmap) -> Decoded {
+    let rgba: Vec<u8> = pixmap
+        .pixels()
+        .iter()
+        .flat_map(|p| {
+            let c = p.demultiply();
+            [c.red(), c.green(), c.blue(), c.alpha()]
+        })
+        .collect();
+    Decoded::Raster {
+        width: pixmap.width(),
+        height: pixmap.height(),
+        rgba: Arc::new(rgba),
+    }
+}
+
+/// Rasterizes an SVG at its natural size (default 300×150, as an `<img>` without sizes).
+fn svg(bytes: &[u8]) -> Result<Decoded, String> {
+    let tree = parse_svg(bytes)?;
     let size = tree.size();
     let (w, h) = (size.width().ceil() as u32, size.height().ceil() as u32);
     let (w, h) = if w == 0 || h == 0 { (300, 150) } else { (w, h) };
@@ -172,17 +193,5 @@ fn svg(bytes: &[u8]) -> Result<Decoded, String> {
         h as f32 / size.height().max(1.0),
     );
     resvg::render(&tree, t, &mut pixmap.as_mut());
-    let rgba: Vec<u8> = pixmap
-        .pixels()
-        .iter()
-        .flat_map(|p| {
-            let c = p.demultiply();
-            [c.red(), c.green(), c.blue(), c.alpha()]
-        })
-        .collect();
-    Ok(Decoded::Raster {
-        width: w,
-        height: h,
-        rgba: Arc::new(rgba),
-    })
+    Ok(from_pixmap(&pixmap))
 }

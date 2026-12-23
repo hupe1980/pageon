@@ -6,7 +6,7 @@
 
 #![allow(clippy::collapsible_if)]
 
-mod color;
+pub(crate) mod color;
 mod filters;
 mod gradient;
 pub(crate) mod hit;

@@ -415,3 +415,42 @@ fn multilingual_paint_is_repeatable_and_distinguishes_glyphs() {
         );
     }
 }
+
+#[test]
+fn inline_svg_is_painted_with_current_color_and_sprites() {
+    let (_, px) = paint(
+        r##"<body style="margin:0;color:rgb(255,0,0)">
+        <svg style="display:none"><symbol id="sq" viewBox="0 0 10 10"><rect width="10" height="10" fill="rgb(0,0,255)"/></symbol></svg>
+        <svg style="position:absolute;left:0;top:0" width="40" height="40" viewBox="0 0 10 10"><circle cx="5" cy="5" r="5" fill="currentColor"/></svg>
+        <svg style="position:absolute;left:100px;top:0" width="40" height="40"><use href="#sq"/></svg>
+        <svg style="position:absolute;left:200px;top:0;width:80px;height:40px" viewBox="0 0 10 10"><rect width="10" height="10" fill="rgb(0,128,0)"/></svg>
+        <style>.icon { fill: rgb(0,0,255) }</style>
+        <svg class="icon" style="position:absolute;left:100px;top:100px" width="40" height="40" fill="rgb(255,0,0)"><rect width="40" height="40"/></svg>
+        <svg style="position:absolute;left:0;top:100px" width="40" height="40"><foreignObject width="40" height="40"><div>html</div></foreignObject><text x="0" y="20">&lt;&amp;&gt;</text></svg>
+        </body>"##,
+    );
+    // currentColor is the element's CSS color.
+    assert!(
+        close(px.pixel(20, 20).expect("px"), [255, 0, 0]),
+        "{:?}",
+        px.pixel(20, 20)
+    );
+    // The circle leaves the corners empty.
+    assert!(close(px.pixel(1, 1).expect("px"), [255, 255, 255]));
+    // `<use>` reaches a symbol defined in another `<svg>`.
+    assert!(
+        close(px.pixel(120, 20).expect("px"), [0, 0, 255]),
+        "{:?}",
+        px.pixel(120, 20)
+    );
+    // A viewBox square in an 80×40 box is fitted and centred: 40×40 at x 220..260.
+    assert!(close(px.pixel(240, 20).expect("px"), [0, 128, 0]));
+    assert!(close(px.pixel(205, 20).expect("px"), [255, 255, 255]));
+    assert!(close(px.pixel(275, 20).expect("px"), [255, 255, 255]));
+    // Page CSS on the root wins over its fill attribute, as in a browser.
+    assert!(
+        close(px.pixel(120, 120).expect("px"), [0, 0, 255]),
+        "{:?}",
+        px.pixel(120, 120)
+    );
+}

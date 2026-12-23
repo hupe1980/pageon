@@ -283,7 +283,8 @@ impl<'dom> Painter<'dom> {
                     && display.inside() != DisplayInside::TableCell;
                 !display.is_inline_flow() && !is_internal_table_box_other_than_cell
             };
-        let is_image = node.raster_image_data().is_some();
+        let is_image =
+            node.raster_image_data().is_some() || matches!(node.special, Special::Svg(_));
         let is_sub_doc = matches!(node.special, Special::SubDocument(_));
         let is_text_input = matches!(node.special, Special::TextInput(_));
         // The root element's overflow is propagated to the viewport (which is clipped by the
@@ -903,6 +904,20 @@ impl ElementCx<'_> {
     }
 
     fn draw_image(&self, scene: &mut impl PaintScene) {
+        if let Special::Svg(svg) = &self.node.special {
+            let content = self.frame.content_box;
+            if let Some((image, k)) = svg.raster(content.width(), content.height()) {
+                let transform = self
+                    .transform
+                    .pre_translate(content.origin().to_vec2())
+                    .pre_scale(k);
+                scene.draw_image(
+                    to_peniko_image(&image, peniko::ImageQuality::High).as_ref(),
+                    transform,
+                );
+            }
+            return;
+        }
         if let Some(image) = self.node.raster_image_data() {
             let width = self.frame.content_box.width() as u32;
             let height = self.frame.content_box.height() as u32;
