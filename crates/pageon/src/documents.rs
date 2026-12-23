@@ -231,7 +231,7 @@ impl pdf_extract::OutputDev for Collect {
                 y: trm.m32,
                 end: trm.m31 + width * size,
                 size,
-                text: text.to_string(),
+                text: unligature(text),
             });
         }
         Ok(())
@@ -253,6 +253,27 @@ struct Line {
     size: f64,
     y: f64,
     hidden: bool,
+}
+
+/// A glyph's text with the typographic ligatures (U+FB00–FB06) spelled out, as `pdftotext`
+/// and pdf.js do: `ﬁ` reads, searches and matches as `fi`.
+fn unligature(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    for c in text.chars() {
+        out.push_str(match c {
+            '\u{FB00}' => "ff",
+            '\u{FB01}' => "fi",
+            '\u{FB02}' => "fl",
+            '\u{FB03}' => "ffi",
+            '\u{FB04}' => "ffl",
+            '\u{FB05}' | '\u{FB06}' => "st",
+            _ => {
+                out.push(c);
+                continue;
+            }
+        });
+    }
+    out
 }
 
 fn lines(p: &PageText) -> Vec<Line> {
@@ -657,6 +678,15 @@ mod tests {
             "{}",
             m.html
         );
+    }
+
+    #[test]
+    fn ligatures_are_spelled_out() {
+        assert_eq!(
+            super::unligature("e\u{FB03}cient \u{FB01}rst \u{FB02}ow"),
+            "efficient first flow"
+        );
+        assert_eq!(super::unligature("plain"), "plain");
     }
 
     #[test]
