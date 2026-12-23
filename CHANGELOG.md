@@ -8,6 +8,7 @@ All notable changes to this project are documented here. The format follows
 
 ### Breaking changes
 
+- `--dump markdown` keeps the visible text of buttons, labels and open dialogs ("Add to basket", "Pay now"), as a reader sees the page; form fields themselves stay out.
 - `fetch --timeout` bounds the whole page instead of each request: requests still open at the budget fail, and the page answers with what loaded (a page with slow scripts in a row took their sum).
 - `find` ranks elements named by every word above elements that match only through the line or heading before them; its header counts the two apart (`N named by all words, N with the text before them, N with some`).
 - A figure is no longer named after its `figcaption`, as in Chrome; the caption stays in the outline as its content.

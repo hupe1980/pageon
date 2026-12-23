@@ -29,7 +29,7 @@ const CHROME: &[&str] = &[
 /// Elements that never contribute text.
 const SKIP: &[&str] = &[
     "head", "script", "style", "template", "noscript", "iframe", "object", "embed", "canvas",
-    "svg", "button", "input", "select", "textarea", "option", "datalist", "dialog", "nav", "label",
+    "svg", "input", "select", "textarea", "option", "datalist", "nav",
 ];
 /// Elements that start and end a block.
 const BLOCKS: &[&str] = &[
