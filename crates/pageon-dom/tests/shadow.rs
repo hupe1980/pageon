@@ -112,7 +112,7 @@ fn the_composed_tree_is_what_renders() {
     // Same ids, relinked: the host holds its shadow tree; slots hold what they render.
     assert_eq!(
         flat.text(card).split_whitespace().collect::<Vec<_>>(),
-        ["Hi", "textBody", "no", "footer"]
+        ["Hi", "text", "Body", "no", "footer"]
     );
     assert!(!flat.text(card).contains("lost"));
     assert!(!flat.has_shadow());
