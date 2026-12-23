@@ -346,6 +346,7 @@ def cmd_webstone(args) -> int:
         cache=CACHE,
         cases=args.cases,
         workers=args.workers,
+        shards=args.shards,
         timeout=args.timeout,
         browser=not args.no_browser_profile,
     )
@@ -445,6 +446,12 @@ def main(argv: list[str] | None = None) -> int:
     c.add_argument("--output", help="run directory (default: bench/runs/webstone-<date>)")
     c.add_argument("--cases", help="comma-separated task ids (default: all 532)")
     c.add_argument("--workers", type=int, default=4)
+    c.add_argument(
+        "--shards",
+        type=int,
+        default=6,
+        help="harness processes side by side, each scoring a share of the tasks (default 6)",
+    )
     c.add_argument("--timeout", type=int, default=30, help="seconds per task (the harness default)")
     c.add_argument("--no-chromium", action="store_true", help="score pageon alone")
     c.add_argument(

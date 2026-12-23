@@ -229,6 +229,7 @@ def run(
     cache: Path,
     cases: str | None = None,
     workers: int = 4,
+    shards: int = 6,
     timeout: int = 30,
     browser: bool = True,
 ) -> dict:
@@ -288,6 +289,7 @@ def run(
         "dataset": {"name": DATASET, "revision": DATASET_REVISION},
         "chromium": chromium and Path(chromium).name,
         "timeout_s": timeout,
+        "shards": shards,
     }
     if cases is None:
         # The pinned harness refuses some tasks for every engine (its preflight); run the rest.
@@ -296,32 +298,50 @@ def run(
         )
         if refused:
             settings["unrunnable"] = {"tasks": sorted(refused), "reasons": sorted(set(refused.values()))}
-            ids = [c["id"] for c in json.loads(tasks.read_text(encoding="utf-8"))["cases"] if c["id"] not in refused]
-            cases = ",".join(ids)
+        ids = [c["id"] for c in json.loads(tasks.read_text(encoding="utf-8"))["cases"] if c["id"] not in refused]
+    else:
+        ids = [c for c in cases.split(",") if c]
     (out / "run.json").write_text(json.dumps(settings, indent=2) + "\n")
     # The harness's own evidence holds response bodies: it stays in the ignored cache.
     raw = cache / "webstone-runs" / out.name
-    args = [
-        "--dataset",
-        str(tasks),
-        "--provider-config",
-        str(config),
-        "--providers",
-        ",".join(providers),
-        "--workers",
-        str(workers),
-        "--timeout",
-        str(timeout),
-        "--max-failure-retries",
-        "1",
-        "--measure-only",
-        "--output",
-        str(raw),
-    ]
-    if cases:
-        args += ["--case-ids", cases]
-    _in_harness(root, args, check=True)
-    _in_harness(root, ["export", str(raw), str(out / "tasks.jsonl"), str(tasks)], check=True)
+    # The harness runs each provider's tasks one after another and scores every answer in
+    # Python under one interpreter lock (about 20 s of CPU a task on whole pages): one harness
+    # process keeps one core busy and takes hours. Shards of the tasks run in processes side by
+    # side; their answers are exported and joined.
+    shards = max(1, min(shards, len(ids)))
+    procs = []
+    for k in range(shards):
+        args = [
+            "--dataset",
+            str(tasks),
+            "--provider-config",
+            str(config),
+            "--providers",
+            ",".join(providers),
+            "--workers",
+            str(workers),
+            "--timeout",
+            str(timeout),
+            "--max-failure-retries",
+            "1",
+            "--measure-only",
+            "--output",
+            str(raw / f"shard-{k:02}"),
+            "--case-ids",
+            ",".join(ids[k::shards]),
+        ]
+        command = ["uv", "run", *UV, "python", "-m", "pageon_bench.webstone_provider", *args]
+        procs.append(subprocess.Popen(command, cwd=root, env=_env()))
+    failed = [k for k, p in enumerate(procs) if p.wait() != 0]
+    if failed:
+        raise RuntimeError(f"harness shards {failed} failed; their evidence is under {raw}")
+    lines = []
+    for k in range(shards):
+        part = out / f".tasks-{k:02}.jsonl"
+        _in_harness(root, ["export", str(raw / f"shard-{k:02}"), str(part), str(tasks)], check=True)
+        lines += [line for line in part.read_text().splitlines() if line.strip()]
+        part.unlink()
+    (out / "tasks.jsonl").write_text("".join(line + "\n" for line in lines))
     rows = [json.loads(line) for line in (out / "tasks.jsonl").read_text().splitlines() if line.strip()]
     summary = summarize(rows, settings)
     (out / "summary.json").write_text(json.dumps(summary, indent=2) + "\n")
