@@ -31049,6 +31049,17 @@ fn op__HTMLCanvasElement__getContext(scope: &mut v8::PinScope, args: v8::Functio
 }
 
 #[allow(non_snake_case, unused_variables, clippy::let_unit_value, clippy::unit_arg)]
+fn op__HTMLCanvasElement__toDataURL(scope: &mut v8::PinScope, args: v8::FunctionCallbackArguments, mut rv: v8::ReturnValue) {
+    cv::call(scope, &args, &mut rv, |cx, args| {
+        let this = cx.this(args, Iface::HTMLCanvasElement)?;
+        let a0: String = { let v = args.get(0); if v.is_undefined() { "image/png".to_string() } else { cv::string(cx, v)? } };
+        let a1: Option<Value> = { let v = args.get(1); if v.is_undefined() { None } else { Some(cv::value(cx, v)) } };
+        let r: String = crate::dom::html_canvas_element::to_data_url(cx, this, a0, a1)?;
+        cx.ret(r)
+    });
+}
+
+#[allow(non_snake_case, unused_variables, clippy::let_unit_value, clippy::unit_arg)]
 fn get__HTMLDListElement__compact(scope: &mut v8::PinScope, args: v8::FunctionCallbackArguments, mut rv: v8::ReturnValue) {
     cv::call(scope, &args, &mut rv, |cx, args| {
         let this = cx.this(args, Iface::HTMLDListElement)?;
@@ -38448,6 +38459,7 @@ pub fn templates(scope: &mut v8::PinScope<'_, '_, ()>) -> Vec<v8::Global<v8::Fun
         cv::accessor(scope, proto, "width", get__HTMLCanvasElement__width, Some(set__HTMLCanvasElement__width.map_fn_to()));
         cv::accessor(scope, proto, "height", get__HTMLCanvasElement__height, Some(set__HTMLCanvasElement__height.map_fn_to()));
         cv::method(scope, proto.into(), "getContext", op__HTMLCanvasElement__getContext, 1);
+        cv::method(scope, proto.into(), "toDataURL", op__HTMLCanvasElement__toDataURL, 0);
         crate::dom::hooks::template(scope, Iface::HTMLCanvasElement, f);
         out.push(v8::Global::new(scope, f));
     }

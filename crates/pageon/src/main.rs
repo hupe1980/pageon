@@ -629,7 +629,7 @@ struct SessionArgs {
     /// Look up offline fixtures by method and URL (accepts v1). Use pageon replay for step validation.
     #[arg(long, value_name = "FILE")]
     replay: Option<PathBuf>,
-    /// Seconds before a request times out.
+    /// Seconds a request may take; `fetch` gives the whole page this budget and answers with what loaded by then.
     #[arg(long, value_name = "SECS", default_value_t = 30)]
     timeout: u64,
     /// Maximum response size in bytes.
@@ -1396,6 +1396,11 @@ fn fetch(env: &dyn Env, f: Fetch<'_>, output: &mut Output) -> Result<Printed, Ex
     let options = f.prepared.options.clone();
     if !f.session.no_sandbox {
         let mut sb = Sandbox::new(env, SandboxOptions::default()).map_err(broken)?;
+        // `--timeout` bounds the page, not each request: requests still open then fail and
+        // the page answers with what loaded, a few seconds later at most.
+        let budget = Duration::from_secs(f.session.timeout);
+        sb.set_work_budget(budget);
+        sb.set_command_timeout((budget + Duration::from_secs(10)).max(Duration::from_secs(60)));
         if std::io::IsTerminal::is_terminal(&std::io::stderr()) {
             eprintln!("{}", sb.receipt());
         }
@@ -1448,10 +1453,14 @@ fn fetch(env: &dyn Env, f: Fetch<'_>, output: &mut Output) -> Result<Printed, Ex
     if let Some(s) = &f.prepared.state {
         session.set_storage_state(s);
     }
-    let mut tab = session.open(f.target, options).map_err(|e| {
-        output.error("navigation", &e.to_string(), &load_guidance(&e));
-        fail(&e)
-    })?;
+    // As in the cage: `--timeout` bounds the page's requests, not each one.
+    #[allow(clippy::disallowed_methods)] // a wall-clock budget for the operator
+    let end = std::time::Instant::now() + Duration::from_secs(f.session.timeout);
+    let mut tab =
+        pageon_env::with_deadline(end, || session.open(f.target, options)).map_err(|e| {
+            output.error("navigation", &e.to_string(), &load_guidance(&e));
+            fail(&e)
+        })?;
     tab.set_view(f.budget, Mode::Full);
     if !f.actions.is_empty() {
         tab.observe();

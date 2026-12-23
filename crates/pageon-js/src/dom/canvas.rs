@@ -1,6 +1,7 @@
 //! Canvas 2D: the drawing subset pages use (rects, paths, arcs, fill, stroke, transforms,
-//! styles), rasterized for real with tiny-skia. Text, images, gradients and pixel readback are
-//! absent, and screenshots do not show canvases yet (their notes say so).
+//! styles), rasterized for real with tiny-skia, and read back as PNG by `toDataURL`. Text,
+//! images, gradients and `getImageData` are absent, and screenshots do not show canvases yet
+//! (their notes say so).
 
 use std::collections::HashMap;
 
@@ -165,6 +166,38 @@ pub mod html_canvas_element {
             Iface::CanvasRenderingContext2D,
             Slot::Canvas(el),
         )))
+    }
+
+    /// The bitmap as a PNG `data:` URL (every type falls back to PNG, as the spec allows); a
+    /// canvas never drawn on is transparent, and one without area is `data:,`.
+    pub fn to_data_url(
+        cx: &mut Cx<'_, '_, '_>,
+        this: Obj,
+        _type: String,
+        _quality: Option<Value>,
+    ) -> R<String> {
+        use base64::Engine as _;
+        let el = this.node()?;
+        let (w, h) = size(cx, el);
+        if w == 0 || h == 0 {
+            return Ok("data:,".into());
+        }
+        let st = cx.realm.st.borrow();
+        let blank;
+        let pixmap = match st.canvases.get(&el).and_then(|c| c.pixmap.as_ref()) {
+            Some(p) => p,
+            None => {
+                blank = Pixmap::new(w, h).ok_or_else(|| Error::Range("canvas too large".into()))?;
+                &blank
+            }
+        };
+        let png = pixmap
+            .encode_png()
+            .map_err(|e| Error::Type(format!("cannot encode the canvas: {e}")))?;
+        Ok(format!(
+            "data:image/png;base64,{}",
+            base64::engine::general_purpose::STANDARD.encode(png)
+        ))
     }
 }
 
