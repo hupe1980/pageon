@@ -521,7 +521,7 @@ fn v2_import_is_consistent_across_consumers() {
         let ex = &mut edited["exchanges"][0];
         match field {
             "identity" => ex["identity"] = serde_json::Value::Null,
-            "vary" => ex["headers"] = serde_json::json!([["Vary", "private-marker"]]),
+            "vary" => ex["headers"] = serde_json::json!([["Vary", "private-marker, *"]]),
             "control" => edited["steps"][0]["action"] = serde_json::json!("private-marker\u{1b}"),
             "version" => {
                 edited["version"] = 1.into();

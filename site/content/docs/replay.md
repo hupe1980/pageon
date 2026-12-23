@@ -69,10 +69,14 @@ If a request carries a vault secret or an explicit authorization header, the rec
 lacks a replayable identity. Validation stops before the first step, even if you supply
 the secret again. You can still [compile a workflow](@/docs/workflows.md) from steps with a withheld vault submission. Use synthetic data for offline tests.
 
-Replay refuses ambiguous selectors such as `Vary: *`, `Cookie` and custom fields.
-Supported selectors include `Accept-Language`, `Accept-Encoding`, `Origin`,
-`User-Agent` and the fetch metadata fields `Sec-Fetch-Site`, `Sec-Fetch-Mode`
-and `Sec-Fetch-Dest`. The comparison covers headers at the engine's fetch boundary.
+Selectors whose values are public are compared by value: `Accept-Language`,
+`Accept-Encoding`, `Origin`, `User-Agent`, the CORS preflight fields
+`Access-Control-Request-Method` and `Access-Control-Request-Headers`, and the fetch
+metadata fields `Sec-Fetch-Site`, `Sec-Fetch-Mode` and `Sec-Fetch-Dest`. Any other field
+a response varies on (`Cookie`, Next.js's `RSC`) is compared only by its absence: a request
+that sends it never matches, so its value is never fingerprinted. `Vary: *` and malformed
+field names are refused.
+The comparison covers headers at the engine's fetch boundary.
 A response from a live server can still differ.
 
 A live replay uses the current command's network, robots, identity and profile

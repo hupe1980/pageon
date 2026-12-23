@@ -1070,14 +1070,10 @@ mod steps_tests {
 
     #[test]
     fn insufficient_identity_fails_before_playback() {
-        for vary in [
-            "*",
-            "Accept, *",
-            "Cookie",
-            "X-Private",
-            "Accept,,Origin",
-            "Bad Name",
-        ] {
+        // `*` and names that are not HTTP tokens are refused. Other names (`Cookie`,
+        // `X-Private`) are selectors by name only: a request that sends them has no identity,
+        // so it never matches (`replay::tests`).
+        for vary in ["*", "Accept, *", "Bad Name", "Origin, a/b"] {
             let mut log = recorded();
             log.exchanges[0].headers.push(("Vary".into(), vary.into()));
             assert!(Recording::resume(log, 1, Nothing, true).is_err(), "{vary}");
