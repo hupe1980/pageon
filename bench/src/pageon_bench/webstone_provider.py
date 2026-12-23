@@ -83,7 +83,9 @@ class PageonProvider(Provider):
             # pageon's own deadline ends a few seconds before the harness's, so a slow page still
             # answers with what loaded instead of timing out.
             str(max(1, int(timeout) - 3)),
-            # The harness scores whole pages; pageon's 4,000-token view budget is for agents.
+            # The harness scores whole pages: all of it (scrolled through, navigation and footer
+            # kept), not pageon's 4,000-token main-content view for agents.
+            "--whole-page",
             "--budget",
             str(WHOLE_PAGE),
             *self.config.get("args", []),
