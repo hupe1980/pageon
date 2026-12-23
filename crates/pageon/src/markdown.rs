@@ -233,7 +233,7 @@ fn fit(
         let mut seen = std::collections::HashSet::new();
         for (i, part) in [head.trim_end(), tail.trim_start()].into_iter().enumerate() {
             if i == 1 && n != count {
-                let _ = write!(output, "\n… {} blocks omitted", count - n);
+                let _ = write!(output, "\n… {} blocks omitted (a larger budget shows them)", count - n);
                 if !part.is_empty() {
                     output.push('\n');
                 }
