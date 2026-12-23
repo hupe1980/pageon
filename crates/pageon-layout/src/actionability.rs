@@ -83,7 +83,8 @@ impl Layout {
 
     /// Whether the element's box is clipped away: `clip`/`clip-path` that leaves nothing, or
     /// clipping ancestors (`overflow` hidden or clip) that leave less than 1 px². Scroll
-    /// containers do not count (a person can scroll to what they hide).
+    /// containers do not count (a person can scroll to what they hide), nor do boxes with no
+    /// area of their own (`display: contents`): their children decide.
     pub fn clipped(&self, id: NodeId) -> bool {
         let clippers = self.clippers();
         if clippers.is_empty() {
@@ -92,6 +93,11 @@ impl Layout {
         let Some(mut r) = self.box_of(id) else {
             return false;
         };
+        // No area of its own (`display: contents`, an empty inline): nothing to clip away,
+        // its children decide.
+        if r.width < 1.0 || r.height < 1.0 {
+            return false;
+        }
         let Some(b) = self.bx(id) else {
             return false;
         };
