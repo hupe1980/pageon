@@ -496,11 +496,41 @@ impl Md<'_> {
                     self.flush();
                 }
             }
+            // Block-in-inline (an unknown element such as `<is-land>` around a `<pre>`): the
+            // blocks keep their structure, as they render.
+            _ if self.holds_blocks(id) => self.block(id, depth),
             _ => {
                 let text = self.inline_element(id);
                 self.line.push_str(&text);
             }
         }
+    }
+
+    /// Whether an element contains a block that inline rendering would flatten.
+    fn holds_blocks(&self, id: NodeId) -> bool {
+        self.dom.traverse(id).skip(1).any(|e| match e {
+            Edge::Enter(d) => {
+                let t = self.tag(d);
+                BLOCKS.contains(&t)
+                    || matches!(
+                        t,
+                        "pre"
+                            | "table"
+                            | "ul"
+                            | "ol"
+                            | "menu"
+                            | "blockquote"
+                            | "hr"
+                            | "h1"
+                            | "h2"
+                            | "h3"
+                            | "h4"
+                            | "h5"
+                            | "h6"
+                    )
+            }
+            Edge::Leave(_) => false,
+        })
     }
 
     /// Inline Markdown of an element's content.
