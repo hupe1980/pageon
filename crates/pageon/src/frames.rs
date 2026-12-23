@@ -366,8 +366,11 @@ fn load_one(
     let src = attr("src")
         .map(|s| s.trim().to_string())
         .filter(|s| !s.is_empty());
+    // Against the parent document's base URL (`<base href>`).
+    let frame_base = base.map(|b| doc.dom().base_url(b));
     let resolved = src.as_deref().map(|s| {
-        base.as_ref()
+        frame_base
+            .as_ref()
             .and_then(|b| b.join(s).ok())
             .map(|u| u.to_string())
     });

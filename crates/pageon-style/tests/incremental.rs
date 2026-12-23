@@ -188,7 +188,7 @@ fn styles_from_the_change_log_equal_a_fresh_styling() {
         let mut kept = Styler::new(1280.0, 720.0, "about:blank");
         kept.set_sheets(
             &css.iter()
-                .map(|s| (pageon_style::text_hash(s), *s))
+                .map(|s| (pageon_style::text_hash(s), *s, ""))
                 .collect::<Vec<_>>(),
         );
         let first = dom.take_style_changes();
@@ -201,7 +201,7 @@ fn styles_from_the_change_log_equal_a_fresh_styling() {
             let mut fresh = Styler::new(1280.0, 720.0, "about:blank");
             fresh.set_sheets(
                 &css.iter()
-                    .map(|s| (pageon_style::text_hash(s), *s))
+                    .map(|s| (pageon_style::text_hash(s), *s, ""))
                     .collect::<Vec<_>>(),
             );
             fresh.restyle_all(&dom);

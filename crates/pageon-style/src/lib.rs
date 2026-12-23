@@ -112,6 +112,9 @@ pub struct Styler {
     defined: Vec<NodeId>,
     /// Each shadow root's sheets and their cascade data.
     shadows: std::collections::HashMap<NodeId, ShadowStyles>,
+    /// What the shadow sheets were last read from: the shadow roots and the loaded linked
+    /// sheets. Unchanged, with no sheet change logged, they are not read again.
+    shadow_inputs: u64,
 }
 
 /// A shadow root's styles: its sheets (`<style>`, loaded `<link>`, adopted) by hash, and their
@@ -172,16 +175,38 @@ pub fn prefs() {
 /// The lock of all style data: one per process, so parsed sheets are shared between pages.
 static GUARD: std::sync::LazyLock<SharedRwLock> = std::sync::LazyLock::new(SharedRwLock::new);
 
-/// Parsed sheets by text, base URL and origin: a page that loads a sheet another page loaded
-/// (the same site, a library's CSS) does not parse it again.
-fn parsed(css: &str, url: &UrlExtraData, origin: Origin) -> DocumentStyleSheet {
-    type Cache = std::collections::HashMap<(u64, usize, u64, bool), DocumentStyleSheet>;
+/// A sheet's media list (`<link media>`, `<style media>`), evaluated by the stylist against the
+/// device as `@media` is: empty for all media.
+fn media_list(media: &str, url: &UrlExtraData) -> MediaList {
+    let media = media.trim();
+    if media.is_empty() {
+        return MediaList::empty();
+    }
+    let mut context = style::parser::ParserContext::new(
+        Origin::Author,
+        url,
+        Some(style::stylesheets::CssRuleType::Media),
+        style_traits::ParsingMode::DEFAULT,
+        QuirksMode::NoQuirks,
+        Default::default(),
+        None,
+        None,
+        Default::default(),
+    );
+    MediaList::parse(&mut context, &mut cssparser::Parser::new(media))
+}
+
+/// Parsed sheets by text, media, base URL and origin: a page that loads a sheet another page
+/// loaded (the same site, a library's CSS) does not parse it again.
+fn parsed(css: &str, media: &str, url: &UrlExtraData, origin: Origin) -> DocumentStyleSheet {
+    type Cache = std::collections::HashMap<(u64, usize, u64, u64, bool), DocumentStyleSheet>;
     thread_local! {
         static SHEETS: std::cell::RefCell<(Cache, usize)> = std::cell::RefCell::default();
     }
     let key = (
         hash(css),
         css.len(),
+        hash(media),
         hash(url.as_str()),
         origin == Origin::Author,
     );
@@ -192,7 +217,7 @@ fn parsed(css: &str, url: &UrlExtraData, origin: Origin) -> DocumentStyleSheet {
         css,
         url.clone(),
         origin,
-        Arc::new(GUARD.wrap(MediaList::empty())),
+        Arc::new(GUARD.wrap(media_list(media, url))),
         GUARD.clone(),
         None,
         None,
@@ -273,6 +298,7 @@ impl Styler {
             top_layer: Vec::new(),
             defined: Vec::new(),
             shadows: std::collections::HashMap::new(),
+            shadow_inputs: 0,
         };
         for css in [HTML_CSS, UA_CSS] {
             let sheet = s.sheet(css, Origin::UserAgent);
@@ -282,17 +308,18 @@ impl Styler {
     }
 
     fn sheet(&self, css: &str, origin: Origin) -> DocumentStyleSheet {
-        parsed(css, &self.url, origin)
+        parsed(css, "", &self.url, origin)
     }
 
-    /// The document's author sheets in cascade order, each with its [`text_hash`]. Unchanged
-    /// texts keep their parsed sheet.
-    pub fn set_sheets(&mut self, sheets: &[(u64, &str)]) {
+    /// The document's author sheets in cascade order: each with a hash of its text and media
+    /// ([`sheet_hash`]), its text and its media list (`""` for all media). Unchanged sheets
+    /// keep their parsed sheet.
+    pub fn set_sheets(&mut self, sheets: &[(u64, &str, &str)]) {
         if sheets.len() == self.authors.len()
             && sheets
                 .iter()
                 .zip(&self.authors)
-                .all(|((h, _), (a, _))| h == a)
+                .all(|((h, _, _), (a, _))| h == a)
         {
             return;
         }
@@ -301,8 +328,8 @@ impl Styler {
         for (_, sheet) in old {
             self.stylist.remove_stylesheet(sheet, &self.guard.read());
         }
-        for &(h, css) in sheets {
-            let sheet = self.sheet(css, Origin::Author);
+        for &(h, css, media) in sheets {
+            let sheet = parsed(css, media, &self.url, Origin::Author);
             self.stylist
                 .append_stylesheet(sheet.clone(), &self.guard.read());
             self.authors.push((h, sheet));
@@ -446,9 +473,17 @@ impl Styler {
     /// restyle their parent's subtree. Sheet changes and [`StyleChange::All`] restyle
     /// everything.
     pub fn sync(&mut self, dom: &Dom, changes: &[StyleChange], page: Page<'_>) -> Restyled {
-        let shadows_changed = self.sync_shadows(dom, page.linked);
+        // A shadow tree's sheets reach only its host, the tree and the host's slotted
+        // children: those hosts are restyled, not the document.
+        let inputs = shadow_inputs(dom, page.linked);
+        let shadow_hosts = if inputs != self.shadow_inputs
+            || changes.iter().any(|c| matches!(c, StyleChange::Sheets))
+        {
+            self.sync_shadows(dom, page.linked)
+        } else {
+            Vec::new()
+        };
         if self.all
-            || shadows_changed
             || self.top_layer != page.top_layer
             || changes.iter().any(|c| matches!(c, StyleChange::All))
         {
@@ -574,6 +609,11 @@ impl Styler {
         }
         for sel in selects {
             self.refresh_select(dom, sel, &mut hinted);
+        }
+        for host in shadow_hosts {
+            if !hinted.contains(&host) {
+                hinted.push(host);
+            }
         }
         self.snapshot(dom, changes, &snapped);
         let r = self.traverse(
@@ -875,19 +915,21 @@ impl Styler {
 
     /// Brings each shadow root's styles up to date (its `<style>` and loaded `<link>`
     /// sheets, then its adopted ones). Whether any changed.
-    fn sync_shadows(&mut self, dom: &Dom, linked: &[(NodeId, &str)]) -> bool {
-        let mut changed = false;
-        let roots: Vec<NodeId> = dom.shadow_hosts().map(|(_, r)| r).collect();
-        let before = self.shadows.len();
+    fn sync_shadows(&mut self, dom: &Dom, linked: &[(NodeId, &str)]) -> Vec<NodeId> {
+        self.shadow_inputs = shadow_inputs(dom, linked);
+        let mut changed = Vec::new();
+        let hosts: Vec<(NodeId, NodeId)> = dom.shadow_hosts().collect();
+        // A root whose host left the document styles nothing any more.
+        let roots: std::collections::HashSet<NodeId> = hosts.iter().map(|&(_, r)| r).collect();
         self.shadows.retain(|r, _| roots.contains(r));
-        changed |= self.shadows.len() != before;
-        for root in roots {
-            let mut texts: Vec<String> = Vec::new();
+        for (host, root) in hosts {
+            let mut texts: Vec<(String, String)> = Vec::new();
             for e in dom.traverse(root) {
                 let Edge::Enter(id) = e else { continue };
                 let Some(n) = dom.get(id) else { continue };
+                let media = n.attr("media").unwrap_or_default().to_string();
                 if n.is_html("style") {
-                    texts.push(dom.cssom_text(id).map_or_else(
+                    let text = dom.cssom_text(id).map_or_else(
                         || {
                             dom.children(id)
                                 .filter_map(|c| match dom.get(c).map(|n| &n.data) {
@@ -897,26 +939,27 @@ impl Styler {
                                 .collect()
                         },
                         str::to_string,
-                    ));
+                    );
+                    texts.push((text, media));
                 } else if n.is_html("link")
                     && let Some(css) = dom
                         .cssom_text(id)
                         .or_else(|| linked.iter().find(|(l, _)| *l == id).map(|(_, c)| *c))
                 {
-                    texts.push(css.to_string());
+                    texts.push((css.to_string(), media));
                 }
             }
-            texts.extend(dom.adopted(root).iter().cloned());
-            let hashes: Vec<u64> = texts.iter().map(|t| hash(t)).collect();
+            texts.extend(dom.adopted(root).iter().map(|t| (t.clone(), String::new())));
+            let hashes: Vec<u64> = texts.iter().map(|(t, m)| sheet_hash(t, m)).collect();
             if self.shadows.get(&root).is_some_and(|s| s.hashes == hashes) {
                 continue;
             }
-            changed = true;
+            changed.push(host);
             let mut styles = style::author_styles::AuthorStyles::new();
             {
                 let guard = self.guard.read();
-                for t in &texts {
-                    let sheet = parsed(t, &self.url, Origin::Author);
+                for (t, m) in &texts {
+                    let sheet = parsed(t, m, &self.url, Origin::Author);
                     styles.stylesheets.append_stylesheet(sheet, &guard);
                 }
                 styles.flush(&mut self.stylist, &guard);
@@ -925,6 +968,20 @@ impl Styler {
         }
         changed
     }
+}
+
+/// A fingerprint of what shadow sheets are read from besides logged sheet changes: which
+/// shadow roots exist and which linked sheets have loaded (each by node and length).
+fn shadow_inputs(dom: &Dom, linked: &[(NodeId, &str)]) -> u64 {
+    use std::hash::{Hash, Hasher};
+    let mut h = std::collections::hash_map::DefaultHasher::new();
+    let mut roots: Vec<(NodeId, NodeId)> = dom.shadow_hosts().collect();
+    roots.sort_unstable();
+    roots.hash(&mut h);
+    for (id, css) in linked {
+        (id, css.len()).hash(&mut h);
+    }
+    h.finish()
 }
 
 /// The element states pages match on that the document knows (links, enabled and disabled
@@ -1081,3 +1138,14 @@ impl<'dom> DomTraversal<N<'dom>> for Recalc<'_> {
 // The traversal runs on one thread: the slots' cells are never shared across threads.
 #[allow(unsafe_code)]
 unsafe impl Sync for Recalc<'_> {}
+
+/// The hash [`Styler::set_sheets`] compares: the text's [`text_hash`], and the media list's when
+/// there is one.
+pub fn sheet_hash(css: &str, media: &str) -> u64 {
+    let h = text_hash(css);
+    if media.trim().is_empty() {
+        h
+    } else {
+        h ^ text_hash(media).rotate_left(17)
+    }
+}

@@ -413,3 +413,20 @@ fn a_whole_page_fetch_scrolls_lazy_content_in() {
         );
     }
 }
+
+/// A link around blocks (a card) keeps its blocks and its target: the heading carries the
+/// link, else the first paragraph of text.
+#[test]
+fn card_links_keep_their_target() {
+    let doc = pageon::parse(
+        "<main><a href=\"https://v.test/1\"><div><img alt=\"Dashboard\" src=\"/d.jpg\"><span>▶</span></div>\
+         <div><h3>Dashboard</h3><p>Tour of the panel.</p></div></a>\
+         <a href=\"https://v.test/2\"><div><p>Chat with the data.</p><p>Second line.</p></div></a></main>",
+        "https://a.test/",
+    );
+    let md = doc.markdown(Viewport::default(), Budget::o200k(4000));
+    assert!(md.contains("### [Dashboard]["), "{md}");
+    assert!(md.contains("Tour of the panel."), "{md}");
+    assert!(md.contains("[Chat with the data.]["), "{md}");
+    assert!(!md.contains("[Second line.]"), "{md}");
+}

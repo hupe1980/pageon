@@ -103,3 +103,103 @@ fn buttons_size_to_their_content() {
     // Chrome: 21 px with the defaults; 20 + 2 × 5 + 2 × 1 with the page's own.
     assert_eq!(heights, ["21", "32"], "{boxes}");
 }
+
+/// A sheet's `media` decides where it applies: a print sheet that hides the navigation does not
+/// hide it on screen, a narrow-screen sheet applies only to narrow viewports, and the async-CSS
+/// trick (`media="print" onload="this.media='all'"`) applies the sheet once it loads.
+#[test]
+fn stylesheets_apply_to_their_media_only() {
+    let page_html = r#"<!DOCTYPE html><html><head>
+<link rel="stylesheet" media="print" href="/print.css">
+<link rel="stylesheet" media="print" href="/late.css" onload="this.media='all'">
+<style media="(max-width: 600px)">.wide { display: none }</style>
+</head><body><nav><a href="/a">Admissions</a></nav><main><h1>Story</h1>
+<p class="wide">Wide only</p><p class="late">Late styled</p></main></body></html>"#;
+    let rec = site(vec![
+        page(
+            "https://a.test/",
+            200,
+            &[("content-type", "text/html")],
+            page_html,
+        ),
+        page(
+            "https://a.test/print.css",
+            200,
+            &[("content-type", "text/css")],
+            "nav, footer { display: none }",
+        ),
+        page(
+            "https://a.test/late.css",
+            200,
+            &[("content-type", "text/css")],
+            ".late { display: none }",
+        ),
+    ]);
+    let doc = pageon::load("https://a.test/", &Replay::new(rec), LoadOptions::default())
+        .unwrap_or_else(|e| panic!("{e}"));
+    let wide = doc.boxes(Viewport {
+        width: 1280,
+        height: 800,
+    });
+    let paragraphs = |boxes: &str| {
+        boxes
+            .lines()
+            .filter(|l| l.trim_start().starts_with("p "))
+            .count()
+    };
+    assert!(
+        wide.contains("href=\"/a\""),
+        "a print sheet hid the navigation:\n{wide}"
+    );
+    // `.wide` shows, `.late` is hidden by the sheet its onload swapped to all media.
+    assert_eq!(paragraphs(&wide), 1, "{wide}");
+    let narrow = doc.boxes(Viewport {
+        width: 400,
+        height: 800,
+    });
+    assert_eq!(
+        paragraphs(&narrow),
+        0,
+        "the narrow-screen sheet applies:\n{narrow}"
+    );
+}
+
+/// `<base href>` resolves the page's scripts, stylesheets and links, as Angular apps rely on.
+#[test]
+fn the_base_url_resolves_scripts_sheets_and_links() {
+    let page_html = r#"<!DOCTYPE html><html><head><base href="/app/">
+<link rel="stylesheet" href="s.css"><script src="main.js"></script>
+</head><body><main><h1>Docs</h1><p class="gone">Hidden by the sheet</p>
+<a href="next">Next page</a></main></body></html>"#;
+    let rec = site(vec![
+        page(
+            "https://a.test/docs/page",
+            200,
+            &[("content-type", "text/html")],
+            page_html,
+        ),
+        page(
+            "https://a.test/app/s.css",
+            200,
+            &[("content-type", "text/css")],
+            ".gone { display: none }",
+        ),
+        page(
+            "https://a.test/app/main.js",
+            200,
+            &[("content-type", "text/javascript")],
+            "addEventListener('DOMContentLoaded', () => { const p = document.createElement('p'); p.textContent = 'Scripted ' + document.querySelector('a').href; document.querySelector('main').append(p); });",
+        ),
+    ]);
+    let doc = pageon::load(
+        "https://a.test/docs/page",
+        &Replay::new(rec),
+        LoadOptions::default(),
+    )
+    .unwrap_or_else(|e| panic!("{e}"));
+    let md = doc.markdown(Viewport::default(), pageon::Budget::o200k(4000));
+    assert!(!md.contains("Hidden by the sheet"), "{md}");
+    assert!(md.contains("Scripted https://a.test/app/next"), "{md}");
+    let links = doc.markdown_links(Viewport::default(), pageon::Budget::o200k(4000));
+    assert!(links.contains("https://a.test/app/next"), "{links}");
+}

@@ -184,9 +184,15 @@ pub(crate) fn opaque_storage(cx: &Cx<'_, '_, '_>, what: &str) -> crate::cv::R<()
     Ok(())
 }
 
-/// Resolves a URL against the document URL.
+/// The document base URL: the document's URL, or its `<base href>`.
+pub fn document_base(cx: &Cx<'_, '_, '_>) -> Option<::url::Url> {
+    let url = ::url::Url::parse(&cx.realm.st.borrow().url).ok()?;
+    Some(cx.dom().base_url(&url))
+}
+
+/// Resolves a URL against the document base URL.
 pub fn resolve_url(cx: &Cx<'_, '_, '_>, s: &str) -> Option<String> {
-    let base = ::url::Url::parse(&cx.realm.st.borrow().url).ok()?;
+    let base = document_base(cx)?;
     base.join(s.trim()).ok().map(|u| u.to_string())
 }
 

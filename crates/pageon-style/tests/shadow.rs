@@ -30,7 +30,7 @@ const PAGE: &str = r#"<!doctype html><html><head><style>
 </style></head><body>
 <my-card id=card>
   <template shadowrootmode=open>
-    <style>
+    <style id=sheet>
       :host { display: block; padding: 10px }
       button { color: rgb(255, 165, 0) }
       ::slotted(h2) { margin: 0; color: rgb(128, 0, 128) }
@@ -73,7 +73,7 @@ fn shadow_trees_style_as_browsers_do() {
     let css = document_sheets(&dom);
     styler.set_sheets(
         &css.iter()
-            .map(|s| (pageon_style::text_hash(s), s.as_str()))
+            .map(|s| (pageon_style::text_hash(s), s.as_str(), ""))
             .collect::<Vec<_>>(),
     );
     let changes = dom.take_style_changes();
@@ -116,4 +116,23 @@ fn shadow_trees_style_as_browsers_do() {
         styler.value(&dom, inner, "color").as_deref(),
         Some("rgb(1, 2, 3)")
     );
+    // The shadow sheet stops applying: its host, tree and slotted children are restyled,
+    // not the rest of the document.
+    let _ = dom.set_attr(id(&dom, "sheet"), "media", "(max-width: 1px)");
+    let changes = dom.take_style_changes();
+    let r = styler.sync(&dom, &changes, Page::default());
+    for (n, p, w) in [
+        ("card", "display", "inline"),
+        ("tint", "color", "rgb(0, 0, 0)"),
+        ("title", "display", "block"),
+        ("title", "color", "rgb(0, 128, 0)"),
+        ("outer", "color", "rgb(0, 0, 255)"),
+    ] {
+        assert_eq!(
+            styler.value(&dom, id(&dom, n), p).as_deref(),
+            Some(w),
+            "#{n} {p}"
+        );
+    }
+    assert!(r.styled <= 12, "restyled {} elements", r.styled);
 }

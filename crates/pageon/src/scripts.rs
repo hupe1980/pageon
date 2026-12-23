@@ -57,6 +57,9 @@ struct Run<'e> {
     sheets_seen: HashSet<NodeId>,
     stylesheets: Vec<Stylesheet>,
     stylesheets_failed: usize,
+    /// Parsed `<link rel=stylesheet>`s fetched, and whether they loaded: each gets its `load`
+    /// or `error` event once parsing ends (`onload="this.media='all'"` applies a sheet).
+    sheet_events: Vec<(NodeId, bool)>,
 }
 
 impl Run<'_> {
@@ -86,8 +89,10 @@ impl Run<'_> {
         }
         for (id, href) in links {
             self.sheets_seen.insert(id);
-            let Ok(url) = self.base.join(href.trim()) else {
+            let base = self.dom.borrow().base_url(&self.base);
+            let Ok(url) = base.join(href.trim()) else {
                 self.stylesheets_failed += 1;
+                self.sheet_events.push((id, false));
                 continue;
             };
             let req = FetchRequest::subresource(url, Dest::Style, self.client.clone());
@@ -100,8 +105,12 @@ impl Run<'_> {
                         .unwrap_or("utf-8");
                     let (css, _) = encoding::decode(&r.body, Some(charset));
                     self.stylesheets.push(Stylesheet::new(id, css));
+                    self.sheet_events.push((id, true));
                 }
-                _ => self.stylesheets_failed += 1,
+                _ => {
+                    self.stylesheets_failed += 1;
+                    self.sheet_events.push((id, false));
+                }
             }
         }
         if let Some(r) = self.engine.borrow().realm(self.realm).cloned() {
@@ -183,7 +192,8 @@ impl Run<'_> {
                 return;
             }
         }
-        let joined = match src.as_deref().map(|s| self.base.join(s.trim())) {
+        let base = self.dom.borrow().base_url(&self.base);
+        let joined = match src.as_deref().map(|s| base.join(s.trim())) {
             Some(Ok(u)) => Some(u),
             Some(Err(_)) => {
                 self.engine.borrow_mut().report_in(
@@ -410,6 +420,7 @@ pub(crate) fn run(
             sheets_seen: HashSet::new(),
             stylesheets: Vec::new(),
             stylesheets_failed: 0,
+            sheet_events: Vec::new(),
         })
     };
     let joins = start.page.is_some_and(|(p, _)| p.engine(&origin).is_some()) || !init.is_empty();
@@ -489,6 +500,15 @@ pub(crate) fn run(
         }
         engine.borrow_mut().run_scripts(env);
     }
+    // Every parsed stylesheet link is fetched by now; each says whether it loaded.
+    r.sync_stylesheets();
+    for (id, loaded) in std::mem::take(&mut r.sheet_events) {
+        let kind = if loaded { "load" } else { "error" };
+        engine
+            .borrow_mut()
+            .fire(realm, Target::Node(id), kind, false);
+    }
+    engine.borrow_mut().run_scripts(env);
     let root = dom.borrow().root();
     // In a page, a document's `load` waits for its frames, which load after it parsed.
     let load_pending = start.page.is_some() && {

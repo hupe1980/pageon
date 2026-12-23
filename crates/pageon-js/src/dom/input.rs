@@ -614,7 +614,7 @@ pub(crate) fn form_of(cx: &Cx<'_, '_, '_>, el: NodeId) -> Option<NodeId> {
 }
 
 fn base_url(cx: &Cx<'_, '_, '_>) -> Option<url::Url> {
-    url::Url::parse(&cx.st().url).ok()
+    crate::dom::document_base(cx)
 }
 
 fn follow_link(cx: &mut Cx<'_, '_, '_>, href: &str, target: Option<&str>) {
@@ -1581,7 +1581,7 @@ fn draggable(cx: &Cx<'_, '_, '_>, el: NodeId) -> Option<(NodeId, Vec<crate::dom:
             }
             let url = |a: &str| {
                 let v = n.attr(a)?;
-                let base = url::Url::parse(&cx.realm.st.borrow().url).ok();
+                let base = crate::dom::document_base(cx);
                 Some(match base {
                     Some(b) => b.join(v).map_or_else(|_| v.to_string(), |u| u.to_string()),
                     None => v.to_string(),

@@ -906,6 +906,31 @@ impl Dom {
         self.len() <= 1
     }
 
+    /// The document base URL: the first `<base href>` in the document's `<head>`, resolved
+    /// against `document` (the document's URL), else `document` itself. A `data:` or
+    /// `javascript:` base is ignored, as browsers do.
+    pub fn base_url(&self, document: &url::Url) -> url::Url {
+        let html = self
+            .children(self.root())
+            .find(|&c| self.get(c).is_some_and(|n| n.is_html("html")));
+        let head = html.and_then(|h| {
+            self.children(h)
+                .find(|&c| self.get(c).is_some_and(|n| n.is_html("head")))
+        });
+        let Some(head) = head else {
+            return document.clone();
+        };
+        self.traverse(head)
+            .filter_map(|e| match e {
+                Edge::Enter(id) => self.get(id),
+                Edge::Leave(_) => None,
+            })
+            .find(|n| n.is_html("base") && n.attr("href").is_some())
+            .and_then(|n| document.join(n.attr("href")?.trim()).ok())
+            .filter(|u| !matches!(u.scheme(), "data" | "javascript"))
+            .unwrap_or_else(|| document.clone())
+    }
+
     /// Pre-order traversal of the subtree at `id` with enter/leave events (iterative).
     pub fn traverse(&self, id: NodeId) -> Traverse<'_> {
         Traverse {
