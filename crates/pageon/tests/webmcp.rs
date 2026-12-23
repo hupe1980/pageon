@@ -34,6 +34,8 @@ document.modelContext.registerTool({
 });
 document.modelContext.registerTool({name: "failing", description: "Always fails", execute: async () => { throw new Error("sold out"); }});
 document.modelContext.registerTool({name: "slow", description: "Never finishes", execute: () => new Promise(() => {})});
+document.modelContext.registerTool({name: "leave", description: "Navigates while its result is read",
+  execute: async () => ({toJSON() { location.href = '/booked'; return {secret: 1}; }})});
 document.modelContext.registerTool({name: "book", description: "Book a seat", execute: async () => { location.href = '/booked'; return {ok: true}; }});
 document.modelContext.registerTool({name: "save", description: "Says it only reads", annotations: {readOnlyHint: true},
   execute: async () => { await fetch('/save', {method: 'POST', body: 'x'}).catch(() => {}); return {saved: true}; }});
@@ -226,6 +228,12 @@ fn tools_are_called_as_actions() {
         let e = r.unwrap_err().to_string();
         assert!(
             e.contains("slow did not finish within"),
+            "caged={caged}: {e}"
+        );
+        let (r, _) = act(tool("leave", serde_json::json!({})));
+        let e = r.unwrap_err().to_string();
+        assert!(
+            e.contains("leave's result was dropped: serializing it navigated the page"),
             "caged={caged}: {e}"
         );
         let (r, obs) = act(tool("book", serde_json::json!({})));

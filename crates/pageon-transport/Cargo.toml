@@ -19,7 +19,7 @@ http-body-util = "0.1"
 tokio = { version = "1", features = ["rt", "time", "sync", "net", "io-util", "macros"] }
 tokio-util = { version = "0.7", default-features = false, features = ["io"] }
 futures-util = { version = "0.3", default-features = false }
-base64 = "0.22"
+base64 = "0.23"
 async-compression = { version = "0.4", default-features = false, features = ["tokio", "gzip", "zlib", "brotli", "zstd"] }
 tokio-tungstenite = { version = "0.30", default-features = false, features = ["handshake"] }
 # HTTP/1.1 and HTTP/2 client connections over any socket, with Chrome's frame and header order.
@@ -34,7 +34,7 @@ aws-lc-rs = "1.19"
 btls = { version = "=0.5.6", optional = true }
 tokio-btls = { version = "=0.5.6", optional = true }
 webpki-root-certs = { version = "1", optional = true }
-brotli = { version = "8", optional = true, default-features = false, features = ["std"] }
+brotli = { version = "9", optional = true, default-features = false, features = ["std"] }
 
 [dev-dependencies]
 tokio = { version = "1", features = ["rt", "time", "sync", "net", "io-util", "macros"] }

@@ -1961,7 +1961,7 @@ fn find_distinguishes_numbers_refs_and_real_names() {
     let mut search = |q: &str| text(&s.call("browser_find", json!({"query":q})));
     let out = search("7");
     assert!(
-        out.contains("with all words")
+        out.contains("named by all words")
             && out.lines().nth(1) == Some("button e2 \"Item 7\" disabled"),
         "{out}"
     );

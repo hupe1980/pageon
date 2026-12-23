@@ -36,7 +36,7 @@ serde.workspace = true
 hmac = "0.13"
 sha1 = "0.11"
 tungstenite = { version = "0.30", default-features = false, features = ["handshake"] }
-base64 = "0.22"
+base64 = "0.23"
 getrandom = "0.4"
 p256 = { version = "0.14", default-features = false, features = ["ecdsa", "pkcs8", "alloc"] }
 sha2 = "0.11"
@@ -59,7 +59,7 @@ assert_cmd = "2"
 serde_json.workspace = true
 flate2 = "1"
 encoding_rs = "0.8"
-base64 = "0.22"
+base64 = "0.23"
 toml = "1"
 serde = { workspace = true }
 pageon-agent.workspace = true

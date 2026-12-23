@@ -1193,3 +1193,38 @@ fn covered_japanese_button_only_fires_after_uncovering() {
         "確認する",
     );
 }
+
+/// An action that changes nothing says so; one with any effect never does (109 US4, SR-003).
+#[test]
+fn an_action_that_changes_nothing_says_no_effect() {
+    const PAGE: &str = r#"<!doctype html><title>t</title>
+<button id=dead>Dead</button>
+<button onclick="document.title='changed'">Title</button>
+<button onclick="fetch('/ping')">Ping</button>
+<button onclick="console.log('hi')">Log</button>
+<button onclick="setTimeout(() => document.body.append('later'), 50)">Later</button>
+<input value=x aria-label=Field>"#;
+    let env = Capture::new(site(vec![
+        html("https://p.test/", PAGE),
+        html("https://p.test/ping", "pong"),
+    ]));
+    let s = Session::new(&env);
+    let mut tab = s
+        .open("https://p.test/", LoadOptions::default())
+        .unwrap_or_else(|e| panic!("{e}"));
+    let view = tab.observe_full();
+    let r = |name: &str| find(&view, "button", name);
+    let dead = act(&mut tab, &format!("click {}", r("Dead")));
+    assert!(dead.no_effect, "{dead}");
+    assert!(dead.to_string().contains("no effect"), "{dead}");
+    for name in ["Title", "Ping", "Log", "Later"] {
+        let o = act(&mut tab, &format!("click {}", r(name)));
+        assert!(!o.no_effect, "{name}: {o}");
+        if name == "Ping" {
+            assert!(o.to_string().contains("1 request(s)"), "{o}");
+        }
+    }
+    let field = find(&view, "textbox", "Field");
+    let typed = act(&mut tab, &format!("type {field} y"));
+    assert!(!typed.no_effect, "{typed}");
+}

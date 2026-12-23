@@ -653,6 +653,37 @@ impl Layout {
         Some(d == Display::inline() || d.is_contents() || d.is_none())
     }
 
+    /// The text an element's `::before` and `::after` add to its accessible name, and whether
+    /// each pseudo-element is a block: the alternative text after `/` when there is one, else
+    /// the generated strings. Counters and quotes add nothing yet.
+    pub fn generated(&self, id: NodeId) -> [Option<(String, bool)>; 2] {
+        use style::values::computed::{Content, ContentItem, Display};
+        let Some(b) = self.bx(id) else {
+            return [None, None];
+        };
+        let node = &self.tree[b];
+        [node.before, node.after].map(|pe| {
+            let st = self.tree[pe?].primary_styles()?;
+            let Content::Items(data) = &st.get_counters().content else {
+                return None;
+            };
+            let items = if data.alt_start < data.items.len() {
+                &data.items[data.alt_start..]
+            } else {
+                &data.items[..]
+            };
+            let text: String = items
+                .iter()
+                .filter_map(|i| match i {
+                    ContentItem::String(s) => Some(&**s),
+                    _ => None,
+                })
+                .collect();
+            let d = st.slow_clone_display();
+            Some((text, !(d == Display::inline() || d.is_contents())))
+        })
+    }
+
     /// The element's `text-transform` case: `uppercase`, `lowercase` or `capitalize`.
     pub fn text_case(&self, id: NodeId) -> Option<&'static str> {
         use style::values::specified::text::TextTransformCase;

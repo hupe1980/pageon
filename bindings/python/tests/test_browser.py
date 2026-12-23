@@ -550,7 +550,7 @@ def test_dialog_override_expires_and_replays(tmp_path: Path, sandbox: bool) -> N
 def test_find_under_heading(shop: Path) -> None:
     with Browser(replay=shop, binary=BIN) as browser:
         tab = browser.open("https://shop.test/")
-        assert "with all words" in tab.find("Buy")
+        assert "named by all words" in tab.find("Buy")
         found = tab.find("Buy", under="Shop")
         assert found.splitlines()[1].startswith('button e2 "Buy"')
         with pytest.raises(ActionError) as err:

@@ -1955,6 +1955,12 @@ impl Engine {
         self.shared.borrow().now as u64
     }
 
+    /// Whether a realm's document has asked for a navigation not yet taken.
+    pub fn navigation_pending(&self, realm: usize) -> bool {
+        self.realm(realm)
+            .is_some_and(|r| r.st.borrow().navigation.is_some())
+    }
+
     /// What a realm's document asked for since the last call: a navigation, dialogs, popups.
     pub fn take_requests(
         &mut self,

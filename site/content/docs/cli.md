@@ -32,7 +32,7 @@ on first use; each later command acts on it and prints what happened and what ch
 pageon open https://shop.example --origin https://shop.example --approve
 pageon type e1 ada
 pageon click e2          # ok click e2 · navigated to … then the diff of the view
-pageon find "product 7"  # complete matches first, exact numbers
+pageon find "product 7"  # own names first, exact numbers
 pageon view markdown          # read the main content
 pageon view markdown --links  # include destinations for the retained links
 pageon screenshot page.png --marks

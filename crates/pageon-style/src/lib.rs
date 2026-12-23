@@ -140,6 +140,7 @@ pub fn prefs() {
             "layout.css.basic-shape-shape.enabled",
             "layout.css.columns.enabled",
             "layout.css.contain.enabled",
+            "layout.css.content.alt-text.enabled",
             "layout.css.corner-shape.enabled",
             "layout.css.counters.enabled",
             "layout.css.flexbox-balance.enabled",

@@ -101,12 +101,12 @@ heading, alert, status line and frame, and leaves out text runs; the header ends
 Use `pageon find "delete bob"` to search the whole page, including controls omitted from the current view. With two Delete buttons under separate headings, you might see this result.
 
 ```text
-find "delete bob": 1 with all words, 1 with some; the best 2 (by the words of each element's role, name, value and states, and the line and heading before it)
+find "delete bob": 0 named by all words, 1 with the text before them, 1 with some; the best 2 (by the words of each element's role, name, value and states, then the line and heading before it)
 button e19 "Delete" (2 of 2, under "Bob")
 button e14 "Delete" (1 of 2, under "Ada")
 ```
 
-The two counts are separate. Complete matches come first. Ties favor words on the control itself, exact matches, then controls in view and finally page order. The preceding control’s name or text and the nearest heading can supply context.
+The counts are separate. Elements named by every word come first, then elements that need the line or heading before them to match every word. Ties favor words on the control itself, exact matches, then controls in view and finally page order. The preceding control’s name or text and the nearest heading can supply context.
 
 - Numbers match whole numbers. `7` finds Product 7 and skips Product 70.
 - Search ignores common English filler words. Three or more letters can match a word prefix. Han, kana and Thai queries can also match within a word.

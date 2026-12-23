@@ -443,9 +443,9 @@ impl Episode {
         Ok(ax::render_lines(&header, &fitted))
     }
 
-    /// Search roles, names, displayed values, states and nearby text. All-word
-    /// matches rank first, followed by direct hits, exact words, visibility and
-    /// document order. Duplicate names keep their position and context.
+    /// Search roles, names, displayed values, states and nearby text. Elements named by
+    /// every word rank first, then all-word matches that need the text before them, then
+    /// direct hits, exact words, visibility and document order. Duplicate names keep their position and context.
     pub fn find(&mut self, capture: &Capture, query: &str, limit: usize) -> String {
         let page = Page::build(capture);
         let collected = ax::collect(&page);
@@ -533,6 +533,7 @@ impl Episode {
         let mut groups: std::collections::HashMap<(&str, &str), Vec<usize>> =
             std::collections::HashMap::new();
         let mut all = 0;
+        let mut named = 0;
         let mut hits = vec![0u8; terms.len()];
         let mut previous = hits.clone();
         let mut title = hits.clone();
@@ -582,9 +583,12 @@ impl Episode {
                         exact += usize::from(best == 2);
                     }
                     if matched > 0 {
+                        // Named by every word itself, or only with the line or heading before it.
+                        let own = direct == terms.len();
                         let complete = matched == terms.len();
+                        named += usize::from(own);
                         all += usize::from(complete);
-                        scored.push(((complete, direct, exact), l.in_view, i, l));
+                        scored.push(((own, complete, direct, exact), l.in_view, i, l));
                     }
                     classify(&name.to_lowercase(), &mut previous);
                 }
@@ -617,7 +621,8 @@ impl Episode {
                 }
             } else {
                 format!(
-                    "find {q}: {all} with all words, {} with some; the best {} (by the words of each element's role, name, value and states, and the line and heading before it)",
+                    "find {q}: {named} named by all words, {} with the text before them, {} with some; the best {} (by the words of each element's role, name, value and states, then the line and heading before it)",
+                    all - named,
                     total - all,
                     total.min(limit)
                 )

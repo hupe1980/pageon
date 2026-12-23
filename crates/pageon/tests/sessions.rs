@@ -146,7 +146,7 @@ fn browse(caged: bool) {
     assert!(v.contains("# \"Hi ada\""), "{v}");
     let v = ok(&pageon(&dir, &["find", "report"]));
     assert!(
-        v.contains("with all words") && v.contains("link e5 \"Report\""),
+        v.contains("named by all words") && v.contains("link e5 \"Report\""),
         "{v}"
     );
     let v = ok(&pageon(&dir, &["view", "markdown"]));

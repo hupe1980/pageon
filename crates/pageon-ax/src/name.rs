@@ -180,12 +180,22 @@ impl Namer<'_> {
         };
         // 2A: hidden and not part of a traversal that started at a hidden referenced node.
         if !cx.allow_hidden && (self.hidden)(id) {
+            // `visibility: hidden` hides the element's own text only: a descendant made
+            // visible again still counts in an ancestor's name.
+            if cx.recursion
+                && self.layout.is_some_and(|l| {
+                    l.error().is_none() && l.css_visibility(id) == pageon_layout::Visibility::Hidden
+                })
+            {
+                return self.content(id, cx, visited);
+            }
             return String::new();
         }
         // 2B: aria-labelledby (not followed again inside a labelledby traversal).
         if !cx.in_labelledby
             && let Some(ids) = n.attr("aria-labelledby")
         {
+            let mut used = HashSet::new();
             let parts: Vec<String> = ids
                 .split_ascii_whitespace()
                 .filter_map(|i| self.ix.by_id(id, i))
@@ -198,11 +208,16 @@ impl Namer<'_> {
                     // Each reference starts its own traversal (the same node may be referenced twice).
                     let mut seen = visited.clone();
                     seen.remove(&t);
-                    self.compute(t, sub, &mut seen)
+                    let s = self.compute(t, sub, &mut seen);
+                    used.extend(seen);
+                    s
                 })
                 .collect();
             let joined = parts.join(" ");
             if !joined.trim().is_empty() {
+                // What the references used is part of this computation: an ancestor's name
+                // from content skips it (accname 2B, "already part of the current traversal").
+                visited.extend(used);
                 return joined;
             }
         }
@@ -256,6 +271,24 @@ impl Namer<'_> {
 
     fn content(&self, id: NodeId, cx: Cx, visited: &mut HashSet<NodeId>) -> String {
         let mut out = String::new();
+        // CSS generated content takes part like a first and a last child.
+        let [before, after] = self
+            .layout
+            .filter(|l| l.error().is_none())
+            .map(|l| l.generated(id))
+            .unwrap_or_default();
+        let push = |out: &mut String, g: Option<(String, bool)>| {
+            if let Some((s, block)) = g {
+                if block {
+                    out.push(' ');
+                }
+                out.push_str(&s);
+                if block {
+                    out.push(' ');
+                }
+            }
+        };
+        push(&mut out, before);
         for c in self.dom.children(id) {
             let block = self.is_block(c);
             let s = self.compute(c, cx, visited);
@@ -270,6 +303,7 @@ impl Namer<'_> {
                 break;
             }
         }
+        push(&mut out, after);
         out
     }
 
@@ -365,16 +399,8 @@ impl Namer<'_> {
                     visited,
                 )
             }),
-            "figure" => self.first_child(id, "figcaption").map(|c| {
-                self.content(
-                    c,
-                    Cx {
-                        recursion: true,
-                        ..cx
-                    },
-                    visited,
-                )
-            }),
+            // Chromium names a figure from aria-labelledby, aria-label and title only: its
+            // figcaption stays content.
             "optgroup" => n.attr("label").map(str::to_string),
             "option" => n
                 .attr("label")
@@ -452,8 +478,25 @@ impl Namer<'_> {
                         .first()
                         .map(|&o| crate::text_content(self.dom, o))
                         .unwrap_or_default()
-                } else {
+                } else if local == "input" {
                     n.attr("value").unwrap_or_default().to_string()
+                } else if role == "listbox" {
+                    // The first option marked selected.
+                    self.dom
+                        .traverse(id)
+                        .filter_map(|e| match e {
+                            pageon_dom::Edge::Enter(o) => Some(o),
+                            pageon_dom::Edge::Leave(_) => None,
+                        })
+                        .find(|&o| {
+                            (self.role)(o) == "option"
+                                && self.dom.aria(o, "aria-selected") == Some("true")
+                        })
+                        .map(|o| crate::text_content(self.dom, o))
+                        .unwrap_or_default()
+                } else {
+                    // A combobox element shows its value as its text.
+                    crate::text_content(self.dom, id)
                 }
             }
             _ => n

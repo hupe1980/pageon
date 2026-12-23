@@ -6,15 +6,28 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Breaking changes
+
+- `find` ranks elements named by every word above elements that match only through the line or heading before them; its header counts the two apart (`N named by all words, N with the text before them, N with some`).
+- A figure is no longer named after its `figcaption`, as in Chrome; the caption stays in the outline as its content.
+
+### Added
+
+- An action that changed nothing says `no effect: nothing on the page changed` (`Outcome::no_effect`, JSON `no_effect`, Python `outcome.no_effect`).
+- Accessible names include CSS generated content (`::before`, `::after`), using the alternative text after `/` when given, as in Chrome.
+
 ### Fixed
 
 - `prepend`, `before`, `replaceChild` and `replaceWith` no longer move a node to the end when it is its own reference (example.com's script kept its English paragraph last).
 - The text view starts a block on a new line after inline content (`Learn more` and the next paragraph were joined).
 - `pageon --help` lists `crawl` under One-shot.
+- A WebMCP tool result whose serialization navigates the page is dropped with an error, per the draft of 2026-12-22.
+- Accessible names: an embedded combobox element contributes its text and a listbox its selected option; text made visible inside a `visibility: hidden` element counts; an element already used through `aria-labelledby` is not counted twice.
 
 ### Changed
 
 - The MCP HTTP endpoint, viewer and takeover servers set `TCP_NODELAY`, so a reply's last write is not held for a delayed ACK.
+- fancy-regex 0.22, base64 0.23, brotli 9.
 
 ## [0.10.0] - 2026-12-23
 

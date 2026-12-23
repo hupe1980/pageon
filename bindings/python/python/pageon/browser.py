@@ -106,6 +106,12 @@ class Outcome:
     receipt: dict[str, Any] | None = None
     """Broker write evidence for a live sandboxed action, when available."""
 
+    @property
+    def no_effect(self) -> bool:
+        """The action changed nothing on the page (no request, navigation, dialog, scroll or DOM
+        change; only focus or hover may have moved). Do not report it as done."""
+        return bool(self.data.get("no_effect"))
+
     def __str__(self) -> str:
         return self.line
 

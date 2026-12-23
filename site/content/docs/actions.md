@@ -85,7 +85,7 @@ An outcome reports what actually happened, not what was attempted:
 - requests made, and requests held or blocked by the policy;
 - new script errors;
 - a form the page refused to submit, with each invalid field's ref, name and reason;
-- a tool's result, for tool calls;
+- a tool's result, for tool calls (dropped with an error if reading it navigates the page);
 - how settling ended.
 
 When an action changed nothing yet and a timer it set (directly or through its own timers) is
@@ -101,6 +101,15 @@ in the shell, `browser_wait {"ms": 3000}` over MCP or `tab.wait(3000)` in Python
 
 Timers the page set before the action (carousels, polling) never make an action unknown, and
 an action that sent a request or changed the page is `ok`.
+
+When an action changed nothing at all, the outcome says so (`no_effect: true` in JSON,
+`outcome.no_effect` in Python): no navigation, request, dialog, popup, download, DOM change,
+console message or due timer, and focus did not leave the page. Try another control rather
+than repeating it:
+
+```text
+ok click e7 · no effect: nothing on the page changed · settled idle after 0 ms
+```
 
 Forms validate as in Chrome: a required field left empty, an email without `@` or a number out
 of range blocks the submission, and the outcome says which fields and why (at most five):

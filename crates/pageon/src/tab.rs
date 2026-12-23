@@ -739,6 +739,11 @@ pub struct Outcome {
     /// Downloads beyond the 20 listed (dropped).
     #[serde(default, skip_serializing_if = "is_zero")]
     pub downloads_more: usize,
+    /// The action changed nothing: no request, navigation, dialog, popup, download, scroll or
+    /// change to the document or a control, and no timer of its own pending. Only focus,
+    /// hover or pointer state may have moved.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub no_effect: bool,
 }
 
 impl Outcome {
@@ -937,6 +942,9 @@ impl fmt::Display for Outcome {
         }
         if self.status == Status::Unknown {
             return f.write_str(&parts.join(" · "));
+        }
+        if self.no_effect {
+            parts.push("no effect: nothing on the page changed".into());
         }
         parts.push(match self.settled.pending_timers {
             0 => format!("settled idle after {} ms", self.settled.virtual_ms),
@@ -2143,7 +2151,8 @@ impl<'s, E: Env> Tab<'s, E> {
         }
         let mut requests = net.borrow_mut().take_log();
         out.requests.append(&mut requests);
-        // Nothing visible yet, but the page is still working on the action: say so.
+        // Nothing visible yet, but the page is still working on the action: say so. With no
+        // timer of its own pending either, the action had no effect.
         if !person && result.is_ok() && out.quiet() && changes(&engines) == changed_before {
             out.due_ms = engines
                 .iter()
@@ -2152,9 +2161,13 @@ impl<'s, E: Env> Tab<'s, E> {
                 .filter(|ms| *ms <= UNKNOWN_HORIZON_MS);
             if out.due_ms.is_some() {
                 out.status = Status::Unknown;
+            } else {
+                out.no_effect = !out.unfocused;
             }
         }
         self.collect_console(&mut out);
+        // A console line is something the action did.
+        out.no_effect &= out.console.is_empty();
         self.redact_outcome(&mut out);
         self.session.seen(self.doc.loaded_at.max(self.now()));
         // A page's tool can echo what was typed into it.
@@ -3537,9 +3550,17 @@ impl<'s, E: Env> Tab<'s, E> {
                 )));
             }
         };
+        // Serializing runs page code (`toJSON`, getters). If that navigates the page, the
+        // document the result came from is going away: drop the result (WebMCP #429).
+        let leaving = engine.navigation_pending(live.realm);
         let json = engine
             .describe(live.realm, value, true)
             .map_err(|e| ActionError::Tool(format!("{name}'s result cannot be serialized: {e}")))?;
+        if !leaving && engine.navigation_pending(live.realm) {
+            return Err(ActionError::Tool(format!(
+                "{name}'s result was dropped: serializing it navigated the page"
+            )));
+        }
         let text = json
             .get("value")
             .map_or_else(|| "null".to_string(), ToString::to_string);

@@ -32,7 +32,8 @@ fn product_numbers_are_whole_and_context_is_local() {
     }
     let out = ep.find(&c, "add to cart product 500", 3);
     assert!(
-        out.contains("2 with all words, 1999 with some")
+        out.contains(", 1999 with some")
+            && out.contains("with the text before them")
             && out
                 .lines()
                 .take(3)

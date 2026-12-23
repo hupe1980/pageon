@@ -1,0 +1,28 @@
+<!doctype html>
+<meta charset=utf-8>
+<title>Accessible names as Chrome 159.0.8154.113 computes them (checked with getPartialAXTree)</title>
+<style>
+  .pre::before { content: "Open "; }
+  .post::after { content: " now"; }
+  .icon::before { content: "★" / "Favourite"; }
+  .silent::before { content: "→" / ""; }
+  .blockgen::before { content: "Step"; display: block; }
+  .ib { display: inline-block; }
+</style>
+<figure data-expectedlabel="" class=ex><img alt="" src="data:,"><figcaption>A chart of sales</figcaption></figure>
+<figure aria-label="Own" data-expectedlabel="Own" class=ex><figcaption>Caption</figcaption></figure>
+<fieldset data-expectedlabel="Shipping address" class=ex><legend>Shipping <b>address</b></legend><input></fieldset>
+<table data-expectedlabel="Prices 2026" class=ex><caption>Prices <i>2026</i></caption><tr><td>1</td></tr></table>
+<input data-expectedlabel="Email" title="Email" class=ex>
+<input data-expectedlabel="name@example.com" placeholder="name@example.com" class=ex>
+<input data-expectedlabel="Email" title="Email" placeholder="name@example.com" class=ex>
+<textarea data-expectedlabel="Your message" placeholder="Your message" class=ex></textarea>
+<button data-expectedlabel="Open menu" class="ex pre">menu</button>
+<button data-expectedlabel="Save now" class="ex post">Save</button>
+<button data-expectedlabel="Favourite" class="ex icon"></button>
+<button data-expectedlabel="Next" class="ex silent">Next</button>
+<a href=# data-expectedlabel="Step One" class="ex blockgen">One</a>
+<button data-expectedlabel="Download" class=ex>Down<span>load</span></button>
+<button data-expectedlabel="Down load" class=ex>Down<span class=ib>load</span></button>
+<a href=# data-expectedlabel="Read more about pricing" class=ex>Read more<span style="position:absolute;left:-9999px"> about pricing</span></a>
+<h2 data-expectedlabel="Total: 3 items" class=ex>Total: <span>3</span> items</h2>

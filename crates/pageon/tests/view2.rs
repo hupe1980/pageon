@@ -145,7 +145,9 @@ fn find_tells_equal_elements_apart_beyond_the_budget() {
         let lines: Vec<&str> = found.lines().collect();
         // Archive matches through the words of its (forged) heading, and is not marked.
         assert!(
-            lines[0].starts_with("find \"delete\": 3 with all words, 0 with some"),
+            lines[0].starts_with(
+                "find \"delete\": 2 named by all words, 1 with the text before them, 0 with some"
+            ),
             "{found}"
         );
         assert!(lines[3].ends_with("\"Archive\""), "{found}");
@@ -447,7 +449,7 @@ fn find_and_the_unknown_check_are_cheap() {
     let t = std::time::Instant::now();
     let found = ep.find(&capture, "python tutorial library", 20);
     let find = t.elapsed();
-    assert!(found.contains("with all words"), "{found}");
+    assert!(found.contains("named by all words"), "{found}");
     // An action on a page with a running interval: with and without anything to redact.
     let body = "<button>Noop</button><script>setInterval(() => {}, 100)</script>";
     let env = Replay::new(site(vec![html("https://t.test/", body)]));
@@ -591,4 +593,31 @@ fn section_budget_keeps_whole_hits() {
             "{r}"
         );
     }
+}
+
+/// A link named by the words ranks above its neighbour, which matches only through the name of
+/// the link before it, and the header counts the two kinds apart (rust-lang.org's nav, 109).
+#[test]
+fn own_names_rank_above_matches_through_the_text_before() {
+    let rec = file(
+        "view2-nav",
+        &site(vec![html(
+            "https://p.test/",
+            r#"<nav><a href="/install">Install</a><a href="/learn">Learn</a><a href="/tools">Tools</a></nav>"#,
+        )]),
+    );
+    let mut s = Server::start(&rec, &["--no-sandbox"]);
+    s.text("browser_open", json!({"url":"https://p.test/"}));
+    let found = s.text("browser_find", json!({"query":"install"}));
+    let mut lines = found.lines();
+    assert!(
+        lines
+            .next()
+            .is_some_and(|l| l.contains("1 named by all words, 1 with the text before them")),
+        "{found}"
+    );
+    assert!(
+        lines.next().is_some_and(|l| l.contains("\"Install\"")),
+        "{found}"
+    );
 }
