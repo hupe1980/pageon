@@ -338,7 +338,7 @@ def cmd_webstone(args) -> int:
         if not Path(chromium).exists():
             raise EnvError("Chromium for Playwright is missing\n  run `uv run pageon-bench setup` once")
     date = __import__("datetime").date.today().isoformat()
-    out = Path(args.output or Path(__file__).resolve().parents[2] / "runs" / f"webstone-{date}")
+    out = Path(args.output or Path(__file__).resolve().parents[2] / "runs" / f"webstone-{date}").resolve()
     summary = webstone.run(
         out,
         binary,
