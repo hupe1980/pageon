@@ -1853,7 +1853,11 @@ impl<'s, E: Env> Tab<'s, E> {
                 viewport,
                 budget,
                 Some(&self.episode),
-                kind == crate::Dump::MarkdownLinks,
+                if kind == crate::Dump::MarkdownLinks {
+                    crate::markdown::Links::Definitions
+                } else {
+                    crate::markdown::Links::Refs
+                },
             ));
         }
         self.redact(self.doc.view(kind, viewport, budget))
@@ -3060,7 +3064,17 @@ impl<'s, E: Env> Tab<'s, E> {
                 let viewport = Viewport::default();
                 // Reconcile inserted and removed links without advancing the observation.
                 self.episode.elements(&self.doc.capture(viewport));
-                crate::markdown::render(&self.doc, viewport, *budget, Some(&self.episode), *links)
+                crate::markdown::render(
+                    &self.doc,
+                    viewport,
+                    *budget,
+                    Some(&self.episode),
+                    if *links {
+                        crate::markdown::Links::Definitions
+                    } else {
+                        crate::markdown::Links::Refs
+                    },
+                )
             }
             crate::Read::Data { budget } => {
                 let v = crate::data::page_data(&self.doc, *budget);

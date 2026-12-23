@@ -147,7 +147,7 @@ pageon fetch https://blog.example/post --prefer-markdown  # the site's Markdown,
 | --- | --- |
 | `text` | Readable text (default) |
 | `ax` | [The agent view](@/docs/views.md), with refs |
-| `markdown` | Main content with [reference labels](@/docs/views.md#reading-links). Use `--dump markdown --links` to include URLs |
+| `markdown` | Main content as standard Markdown with inline links, `[text](URL)`: no tab outlives a fetch, so its links carry destinations, not [refs](@/docs/views.md#reading-links) |
 | `data` | [Metadata and JSON-LD](@/docs/extract.md) as JSON |
 | `html` | The serialized DOM after scripts ran |
 | `tree` · `boxes` | The element outline; with boxes and hidden/offscreen/covered flags |
@@ -161,7 +161,7 @@ Screenshot options: `--screenshot FILE` (`.png`, `.jpg`), `--full-page`, `--mark
 
 | Command | Its own options |
 | --- | --- |
-| `fetch` | `--dump`, `--links`, `--extract SCHEMA` ([records](@/docs/extract.md#extract-with-a-schema) instead of a dump), `--act`, `--expect`, `--viewport WxH`, `--prefer-markdown`, `--approve`, screenshot options |
+| `fetch` | `--dump`, `--extract SCHEMA` ([records](@/docs/extract.md#extract-with-a-schema) instead of a dump), `--act`, `--expect`, `--viewport WxH`, `--prefer-markdown`, `--approve`, screenshot options |
 | `replay` | `--to N`, `--live`, `--approve`, `--trace FILE`, `--report` (what each step cost) |
 | `mcp` | `--http [PORT]`, `--allow-origin`, `--otlp URL`, `--detail full\|compact`, `--allow-javascript-exec`, `--ui`, `--approve` (viewer) or `--approve=client` ([the MCP client asks](@/docs/security.md#in-the-mcp-client)), `--sign-in FILE` |
 | `workflow run` | `--param NAME=VALUE`, `--approve` |

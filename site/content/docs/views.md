@@ -164,7 +164,7 @@ Apply the diff to the matching version of the previous view. If you missed a ste
 
 ## Reading links
 
-`pageon view markdown` returns the main content. In `[Guide][e7]`, the label `e7` identifies the same link as in the agent view. Run `pageon click e7` in that tab. A one-shot fetch creates its own refs.
+`pageon view markdown` returns the main content. In `[Guide][e7]`, the label `e7` identifies the same link as in the agent view. Run `pageon click e7` in that tab. A one-shot `fetch --dump markdown` has no tab to act in afterwards, so it writes standard links, `[Guide](https://example.com/guide)`, instead.
 
 Use `pageon view markdown --links` to export links to a Markdown reader. For example, the body and definitions might look like this.
 

@@ -139,7 +139,6 @@ fn one_shot_views_redact_credential_parameters() {
         let out = std::process::Command::new(env!("CARGO_BIN_EXE_pageon"))
             .args(["fetch", url, "--dump", kind, "--replay"])
             .arg(&rec)
-            .args((kind == "markdown").then_some("--links"))
             .output()
             .unwrap_or_else(|e| panic!("{e}"));
         let view = String::from_utf8_lossy(&out.stdout);
@@ -287,4 +286,22 @@ fn large_paragraph_time() {
     times.sort();
     eprintln!("200k paragraph median {} µs", times[2]);
     assert!(times[2] < 50000);
+}
+
+#[test]
+fn a_fetch_writes_standard_markdown_links() {
+    let url = "https://shop.test/";
+    let body = r#"<main><h1>Books</h1><a href="/b/1">A Light in the Attic</a> &pound;51.77 <button>Add to basket</button></main>"#;
+    let rec = file("fetch-inline", &log(vec![html(url, body)]));
+    let out = std::process::Command::new(env!("CARGO_BIN_EXE_pageon"))
+        .args(["fetch", url, "--dump", "markdown", "--replay"])
+        .arg(&rec)
+        .output()
+        .unwrap_or_else(|e| panic!("{e}"));
+    let view = String::from_utf8_lossy(&out.stdout);
+    // No tab outlives the fetch: the link carries its destination, not a ref.
+    assert!(
+        view.contains("[A Light in the Attic](https://shop.test/b/1) £51.77 Add to basket"),
+        "{view}"
+    );
 }
