@@ -278,11 +278,22 @@ pub(crate) fn join(lines: &[Line]) -> Text {
                 .first()
                 .and_then(|r| r.text.chars().next())
                 .is_some_and(char::is_lowercase);
+            let next_first = l.runs.first().and_then(|r| r.text.chars().next());
+            let word = t.rsplit(' ').next().unwrap_or_default();
             let mut before = t.chars().rev();
             let hyphen = matches!(before.next(), Some('-' | '\u{AD}'))
                 && before.next().is_some_and(char::is_alphabetic)
                 && next_lower;
-            if hyphen || t.ends_with('\u{AD}') {
+            // "left-to-" + "right" is a compound that keeps its hyphens; a URL broken after a
+            // separator ("github.com/" + "google-research") goes on without a space.
+            let compound = hyphen && word.trim_end_matches(['-', '\u{AD}']).contains('-');
+            let url = (word.contains("://") || word.starts_with("www."))
+                && (word.ends_with('/')
+                    || (word.ends_with(['-', '_', '.', '=', '&', '?', '#'])
+                        && next_first.is_some_and(|c| c.is_lowercase() || c.is_ascii_digit())));
+            if compound || url {
+                // Joined as they are.
+            } else if hyphen || t.ends_with('\u{AD}') {
                 last.text.pop();
             } else if !t.ends_with(' ') {
                 let link = last
@@ -511,6 +522,10 @@ fn list_marker(t: &str) -> bool {
 pub(crate) struct Headings {
     body: f64,
     sizes: Vec<i64>,
+    /// Sizes of bold headings below the candidate sizes, largest first.
+    bold: Vec<i64>,
+    /// Normalised texts drawn at more than one candidate size: figure labels.
+    scaled: HashSet<String>,
     /// Normalised outline titles and their depth.
     outline: HashMap<String, u8>,
 }
@@ -532,25 +547,67 @@ impl Headings {
             .iter()
             .max_by_key(|(s, n)| (**n, -**s))
             .map_or(12.0, |(s, _)| *s as f64 / 2.0);
+        // Text drawn at several sizes is a figure's labels scaled with it ("Input-Input
+        // Layer5" in each of five attention maps), not a heading.
+        let mut drawn: HashMap<String, HashSet<i64>> = HashMap::new();
+        for l in lines.iter().filter(|l| Self::candidate(l, body)) {
+            drawn
+                .entry(norm(&l.text()))
+                .or_default()
+                .insert((l.size * 2.0).round() as i64);
+        }
+        let scaled: HashSet<String> = drawn
+            .into_iter()
+            .filter(|(_, s)| s.len() > 1)
+            .map(|(t, _)| t)
+            .collect();
         let mut sizes: Vec<i64> = lines
             .iter()
-            .filter(|l| Self::candidate(l, body))
+            .filter(|l| Self::candidate(l, body) && !scaled.contains(&norm(&l.text())))
             .map(|l| (l.size * 2.0).round() as i64)
             .collect();
         sizes.sort_unstable_by(|a, b| b.cmp(a));
         sizes.dedup();
         sizes.truncate(4);
+        // Bold lines between the body size and the candidates: section headings set in bold a
+        // point or two above the text (ACL: 12 pt sections, 11 pt subsections), larger first.
+        let mut bold: Vec<i64> = lines
+            .iter()
+            .filter(|l| Self::bold_heading(l, body))
+            .map(|l| (l.size * 2.0).round() as i64)
+            .collect();
+        bold.sort_unstable_by(|a, b| b.cmp(a));
+        bold.dedup();
+        bold.truncate(3);
         Headings {
             body,
             sizes,
+            bold,
+            scaled,
             outline: outline.iter().map(|(t, d)| (norm(t), *d)).collect(),
         }
     }
 
+    fn bold_heading(l: &Line, body: f64) -> bool {
+        let t = l.text();
+        let first = t.chars().next();
+        l.bold
+            && l.size >= body - 0.6
+            && l.size < body * 1.15
+            && l.chars <= 90
+            // A word, not a bold number in a table.
+            && t.chars().filter(|c| c.is_alphabetic()).count() >= 2
+            && first.is_some_and(|c| c.is_uppercase() || c.is_ascii_digit())
+            && !t.ends_with([',', ';', ':'])
+            && !(t.ends_with('.') && t.split_whitespace().count() > 6)
+    }
+
     fn candidate(l: &Line, body: f64) -> bool {
         let t = l.text();
+        // A heading line is short: a wrapped title runs over lines of a dozen words.
         l.size >= body * 1.15
             && l.chars <= 160
+            && t.split_whitespace().count() <= 16
             && t.matches(',').count() < 3
             && t.chars().any(char::is_alphabetic)
     }
@@ -562,6 +619,9 @@ impl Headings {
             return Some((*d + 1).min(6));
         }
         if Self::candidate(l, self.body) {
+            if self.scaled.contains(&norm(&t)) {
+                return None;
+            }
             let s = (l.size * 2.0).round() as i64;
             return self
                 .sizes
@@ -569,14 +629,12 @@ impl Headings {
                 .position(|&x| x == s)
                 .map(|i| (i as u8 + 1).min(6));
         }
-        let first = t.chars().next();
-        let bold_heading = l.bold
-            && (l.size - self.body).abs() <= 0.6
-            && l.chars <= 90
-            && first.is_some_and(|c| c.is_uppercase() || c.is_ascii_digit())
-            && !t.ends_with([',', ';', ':'])
-            && !(t.ends_with('.') && t.split_whitespace().count() > 6);
-        bold_heading.then(|| (self.sizes.len() as u8 + 1).min(6))
+        if !Self::bold_heading(l, self.body) || self.scaled.contains(&norm(&t)) {
+            return None;
+        }
+        let s = (l.size * 2.0).round() as i64;
+        let rank = self.bold.iter().position(|&x| x == s)?;
+        Some((self.sizes.len() + rank + 1).min(6) as u8)
     }
 }
 
@@ -611,8 +669,10 @@ pub(crate) fn blocks(lines: &[&Line], headings: &Headings, out: &mut Vec<Block>)
         if text.iter().all(|r| r.text.trim().is_empty()) {
             return;
         }
+        // Lines of a heading's size that run past two dozen words are a notice set large.
+        let words: usize = text.iter().map(|r| r.text.split_whitespace().count()).sum();
         out.push(match open {
-            Open::Heading(n) => Block::Heading(*n, text),
+            Open::Heading(n) if words <= 24 => Block::Heading(*n, text),
             Open::Item(_) => Block::Item(text),
             _ => Block::Paragraph(text),
         });
