@@ -138,6 +138,7 @@ impl Viewer {
         let serving = inner.clone();
         std::thread::spawn(move || {
             for stream in listener.incoming().flatten() {
+                let _ = stream.set_nodelay(true);
                 {
                     let mut s = serving.lock();
                     if s.connections >= MAX_CONNECTIONS {
