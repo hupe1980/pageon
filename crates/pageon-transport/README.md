@@ -6,7 +6,7 @@ WebSockets and socket counters. It speaks as one of two identities:
 | Identity | TLS | HTTP/2 |
 | --- | --- | --- |
 | `Agent` (default) | rustls with the platform verifier | 1 MiB stream window, 4 MiB connection window, no push |
-| `Chrome` (feature `chrome`) | BoringSSL with Chrome 149's ClientHello (JA4 `t13d1516h2_8daaf6152771_d8a2da3f94cd`) | Chrome's settings, order, windows and HEADERS priority (Akamai `1:65536;2:0;4:6291456;6:262144\|15663105\|0\|m,a,s,p`) |
+| `Chrome` (feature `chrome`) | BoringSSL (`boring`) with Chrome 159's ClientHello (JA4 `t13d1517h2_8daaf6152771_cb7bf5808d99`) | Chrome's settings, order, windows and HEADERS priority (Akamai `1:65536;2:0;4:6291456;6:262144\|15663105\|0\|m,a,s,p`) |
 
 It knows nothing of Fetch, cookies or policy: `pageon-env` decides what may be sent and with
 which headers. The transport decides how:

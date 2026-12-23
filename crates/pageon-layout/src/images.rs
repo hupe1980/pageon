@@ -91,6 +91,9 @@ impl Images {
 
 fn decode(bytes: &[u8]) -> Decoded {
     let raster = || -> Result<Decoded, String> {
+        if is_jxl(bytes) {
+            return jxl(bytes);
+        }
         let mut reader = image::ImageReader::new(Cursor::new(bytes))
             .with_guessed_format()
             .map_err(|e| e.to_string())?;
@@ -115,6 +118,32 @@ fn decode(bytes: &[u8]) -> Decoded {
         Err(_) if looks_like_svg(bytes) => svg(bytes).unwrap_or_else(Decoded::Failed),
         Err(why) => Decoded::Failed(why),
     }
+}
+
+/// A JPEG XL codestream or container.
+fn is_jxl(bytes: &[u8]) -> bool {
+    bytes.starts_with(&[0xff, 0x0a]) || bytes.starts_with(b"\0\0\0\x0cJXL \r\n\x87\n")
+}
+
+/// Decodes JPEG XL on this thread, refusing images over the raster limits before decoding.
+fn jxl(bytes: &[u8]) -> Result<Decoded, String> {
+    use image::ImageDecoder as _;
+    let d = jxl_oxide::integration::JxlDecoder::with_thread_pool(
+        Cursor::new(bytes),
+        jxl_oxide::JxlThreadPool::none(),
+    )
+    .map_err(|e| e.to_string())?;
+    let (width, height) = d.dimensions();
+    if width > MAX_SIDE || height > MAX_SIDE || u64::from(width) * u64::from(height) * 4 > MAX_BYTES
+    {
+        return Err(format!("JPEG XL image too large ({width}×{height})"));
+    }
+    let img = image::DynamicImage::from_decoder(d).map_err(|e| e.to_string())?;
+    Ok(Decoded::Raster {
+        width,
+        height,
+        rgba: Arc::new(img.into_rgba8().into_raw()),
+    })
 }
 
 fn looks_like_svg(bytes: &[u8]) -> bool {

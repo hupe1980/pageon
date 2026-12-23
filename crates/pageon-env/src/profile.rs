@@ -15,7 +15,7 @@ pub enum Profile {
     /// (`pageon-crawler/<version>`) and its own robots.txt token, so sites can tell crawls from
     /// user-directed sessions.
     Crawler,
-    /// Chrome 149 on a desktop platform, coherent across TLS, HTTP/2, headers, client hints
+    /// Chrome 159 on a desktop platform, coherent across TLS, HTTP/2, headers, client hints
     /// and the values scripts read (the network layer needs the `chrome` feature).
     BrowserCompatible(Platform),
 }
@@ -126,13 +126,13 @@ impl std::str::FromStr for Platform {
 /// coherence test's values).
 pub mod chrome {
     /// Major version.
-    pub const MAJOR: u32 = 149;
+    pub const MAJOR: u32 = 159;
     /// Full version (`navigator.userAgentData` high-entropy values).
-    pub const FULL_VERSION: &str = "149.0.7795.2";
+    pub const FULL_VERSION: &str = "159.0.8154.113";
     /// `navigator.vendor`.
     pub const VENDOR: &str = "Google Inc.";
     /// Chrome's `accept` for documents.
-    pub const ACCEPT_DOCUMENT: &str = "text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,image/apng,*/*;q=0.8,application/signed-exchange;v=b3;q=0.7";
+    pub const ACCEPT_DOCUMENT: &str = "text/html,application/xhtml+xml,application/xml;q=0.9,image/jxl,image/avif,image/webp,image/apng,*/*;q=0.8,application/signed-exchange;v=b3;q=0.7";
     /// Chrome's `accept-encoding`.
     pub const ACCEPT_ENCODING: &str = "gzip, deflate, br, zstd";
 
@@ -604,7 +604,7 @@ mod tests {
             let p = Profile::BrowserCompatible(platform);
             let n = p.navigator();
             assert_eq!(n.user_agent, p.user_agent());
-            assert!(n.user_agent.contains(os) && n.user_agent.contains("Chrome/149.0.0.0"));
+            assert!(n.user_agent.contains(os) && n.user_agent.contains("Chrome/159.0.0.0"));
             assert!(n.platform.starts_with(nav), "{}", n.platform);
             let hints = p.client_hints();
             let ua = n.ua_data.unwrap();

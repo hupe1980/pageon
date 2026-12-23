@@ -1,6 +1,6 @@
 //! The browser-compatible profile is one Chrome at every layer (feature `chrome`):
 //! the TLS ClientHello's JA4, the HTTP/2 preface (Akamai fingerprint), the request headers and
-//! what scripts read all equal the pinned Chrome 149. A mismatch is a bug.
+//! what scripts read all equal the pinned Chrome 159. A mismatch is a bug.
 #![cfg(feature = "chrome")]
 
 mod common;
@@ -12,8 +12,8 @@ use std::sync::{Arc, Mutex};
 use pageon::{Env, Limits, Live, LoadOptions, Profile, Session};
 use pageon_env::Request;
 
-/// Chrome 149's JA4 (ALPS 0x44cd; no trust-anchors extension, which arrived in 152).
-const JA4: &str = "t13d1516h2_8daaf6152771_d8a2da3f94cd";
+/// Chrome 159's JA4: ALPS 0x44cd, trust anchors 0xca34, ML-DSA first in signature algorithms.
+const JA4: &str = "t13d1517h2_8daaf6152771_cb7bf5808d99";
 /// Chrome's Akamai HTTP/2 fingerprint.
 const AKAMAI: &str = "1:65536;2:0;4:6291456;6:262144|15663105|0|m,a,s,p";
 
@@ -347,7 +347,7 @@ fn one_chrome_at_every_layer() {
         serde_json::from_str(&common::text_of(tab.document(), "out")).unwrap_or_default();
     let seen = seen.lock().unwrap_or_else(|e| e.into_inner()).clone();
     let (print, headers) = seen.first().cloned().unwrap_or_default();
-    assert_eq!(print, JA4, "TLS: the ClientHello is not Chrome 149's");
+    assert_eq!(print, JA4, "TLS: the ClientHello is not Chrome 159's");
     let h = |n: &str| headers.iter().find(|(k, _)| k == n).map(|(_, v)| v.clone());
     let p = Profile::chrome();
     assert_eq!(h("user-agent"), Some(p.user_agent()), "{headers:?}");
@@ -512,7 +512,7 @@ fn event_streams_are_chromes() {
         matches!(first_event(&live), pageon_env::StreamEvent::Binary(b) if b == b"data: hi\n\n")
     );
     let (print, headers) = found.join().unwrap_or_else(|_| panic!("the server failed"));
-    assert_eq!(print, JA4, "EventSource TLS is not Chrome 149's");
+    assert_eq!(print, JA4, "EventSource TLS is not Chrome 159's");
     let ua = headers
         .iter()
         .find(|(k, _)| k == "user-agent")
@@ -554,7 +554,7 @@ fn event_streams_are_chromes() {
 /// (blink-dev "Intent to Ship: TLS ALPN extension in wss-schemed WebSockets connections"),
 /// so the ALPN marker is `h1`. A captured Chrome 159 also sends no ALPS on `wss:` (it does
 /// on `https:`): one extension fewer than the document's ClientHello.
-const WS_JA4: &str = "t13d1515h1_8daaf6152771_0a20fe35d3a5";
+const WS_JA4: &str = "t13d1516h1_8daaf6152771_5b37b36a67c0";
 
 /// The extension types of a ClientHello record, GREASE included.
 fn extensions(rec: &[u8]) -> Vec<u16> {
@@ -621,8 +621,8 @@ fn websockets_are_chromes() {
     );
     let (print, exts, headers) = found.join().unwrap_or_else(|_| panic!("the server failed"));
     assert!(!exts.contains(&0x44cd), "Chrome sends no ALPS on wss:");
-    assert_eq!(print, WS_JA4, "WebSocket TLS is not Chrome 149's");
-    assert!(print.starts_with("t13d1515h1_8daaf6152771_"), "{print}");
+    assert_eq!(print, WS_JA4, "WebSocket TLS is not Chrome 159's");
+    assert!(print.starts_with("t13d1516h1_8daaf6152771_"), "{print}");
     let h = |n: &str| headers.iter().find(|(k, _)| k == n).map(|(_, v)| v.clone());
     assert_eq!(h("user-agent"), Some(Profile::chrome().user_agent()));
     assert_eq!(h("origin").as_deref(), Some("https://localhost"));

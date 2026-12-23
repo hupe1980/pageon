@@ -30,7 +30,7 @@ pub enum Io {
     Rustls(Box<tokio_rustls::client::TlsStream<Inner>>),
     /// BoringSSL (chrome).
     #[cfg(feature = "chrome")]
-    Boring(Box<tokio_btls::SslStream<Inner>>),
+    Boring(Box<tokio_boring::SslStream<Inner>>),
 }
 
 impl Io {

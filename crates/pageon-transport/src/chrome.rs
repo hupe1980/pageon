@@ -3,14 +3,15 @@
 use std::collections::HashMap;
 use std::sync::{Arc, LazyLock, Mutex};
 
-use btls::ex_data::Index;
-use btls::ssl::{
+use boring::ex_data::Index;
+use boring::ssl::{
     CertificateCompressionAlgorithm, CertificateCompressor, Ssl, SslConnector, SslMethod,
     SslSession, SslSessionCacheMode, SslVerifyMode, SslVersion,
 };
-use btls::x509::{X509, store::X509StoreBuilder};
+use boring::x509::{X509, store::X509StoreBuilder};
+use foreign_types::ForeignType as _;
 use tokio::io::{AsyncRead, AsyncWrite};
-use tokio_btls::SslStream;
+use tokio_boring::{SslStream, SslStreamBuilder};
 
 use crate::Route;
 use crate::profile::ChromeTls;
@@ -65,8 +66,8 @@ pub struct Tls {
 impl Tls {
     /// Builds the connector. `extra_roots` (DER) are trusted besides the web PKI roots.
     pub fn new(data: &'static ChromeTls, extra_roots: &[Vec<u8>]) -> Result<Self, String> {
-        let e = |e: btls::error::ErrorStack| e.to_string();
-        let mut b = SslConnector::bare_builder(SslMethod::tls()).map_err(e)?;
+        let e = |e: boring::error::ErrorStack| e.to_string();
+        let mut b = SslConnector::builder(SslMethod::tls()).map_err(e)?;
         let mut store = X509StoreBuilder::new().map_err(e)?;
         for c in ROOTS.iter() {
             store.add_cert(c).map_err(e)?;
@@ -88,7 +89,6 @@ impl Tls {
         b.set_curves_list(data.curves).map_err(e)?;
         b.set_sigalgs_list(data.sigalgs).map_err(e)?;
         b.set_cipher_list(data.ciphers).map_err(e)?;
-        b.set_aes_hw_override(true);
         // Resume TLS 1.3 sessions as Chrome does, but only within the route that made them.
         let sessions: Sessions = Arc::default();
         let idx = key_index()?;
@@ -122,7 +122,7 @@ impl Tls {
         route: &Route,
         alpn: &[&str],
     ) -> Result<SslStream<S>, String> {
-        let e = |e: btls::error::ErrorStack| e.to_string();
+        let e = |e: boring::error::ErrorStack| e.to_string();
         let mut cfg = self.connector.configure().map_err(e)?;
         cfg.set_enable_ech_grease(true);
         let wire: Vec<u8> = alpn
@@ -130,10 +130,6 @@ impl Tls {
             .flat_map(|p| std::iter::once(p.len() as u8).chain(p.bytes()))
             .collect();
         cfg.set_alpn_protos(&wire).map_err(e)?;
-        if alpn.contains(&"h2") {
-            cfg.add_application_settings(b"h2").map_err(e)?;
-            cfg.set_alps_use_new_codepoint(self.data.alps_new_codepoint);
-        }
         let host = host.trim_start_matches('[').trim_end_matches(']');
         let key: SessionKey = (route.clone(), host.to_ascii_lowercase());
         let stored = self.sessions.lock().ok().and_then(|m| m.get(&key).cloned());
@@ -146,12 +142,40 @@ impl Tls {
         }
         cfg.set_ex_data(key_index()?, key);
         let ssl = cfg.into_ssl(host).map_err(e)?;
-        let mut s = SslStream::new(ssl, io).map_err(e)?;
-        std::pin::Pin::new(&mut s)
+        extensions(&ssl, self.data, alpn.contains(&"h2"))?;
+        SslStreamBuilder::new(ssl, io)
             .connect()
             .await
-            .map_err(|e| e.to_string())?;
-        Ok(s)
+            .map_err(|e| e.to_string())
+    }
+}
+
+/// Chrome's extensions the boring crate has no wrapper for: `trust_anchors` with the
+/// release's IDs, and ALPS for `h2` with empty settings.
+fn extensions(ssl: &Ssl, data: &ChromeTls, h2: bool) -> Result<(), String> {
+    const H2: &[u8] = b"h2";
+    // SAFETY: `ssl` is a live `SSL*` owned by the caller for the whole call; the IDs, protocol
+    // and (empty) settings buffers outlive the calls, which copy them.
+    #[allow(unsafe_code)]
+    let ok = unsafe {
+        let p = ssl.as_ptr();
+        let anchors = boring_sys::SSL_set1_requested_trust_anchors(
+            p,
+            data.trust_anchors.as_ptr(),
+            data.trust_anchors.len(),
+        );
+        let alps = if h2 {
+            boring_sys::SSL_set_alps_use_new_codepoint(p, i32::from(data.alps_new_codepoint));
+            boring_sys::SSL_add_application_settings(p, H2.as_ptr(), H2.len(), [].as_ptr(), 0)
+        } else {
+            1
+        };
+        anchors == 1 && alps == 1
+    };
+    if ok {
+        Ok(())
+    } else {
+        Err("Chrome's TLS extensions could not be configured".into())
     }
 }
 

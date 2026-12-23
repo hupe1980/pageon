@@ -57,7 +57,8 @@ never signs where you did not configure it.
 
 The optional Chrome profile requires a build with the `chrome` feature. Pageon still runs its own engine. Use the live viewer for supervision. Neither setting guarantees acceptance by a site.
 
-Some sites only work with a mainstream browser. `--profile chrome` is one pinned Chrome version,
+Some sites only work with a mainstream browser. `--profile chrome` is one pinned Chrome version
+(159.0.8154.113, checked field by field against a captured ClientHello),
 coherent where it is a protocol (the TLS ClientHello, HTTP/2 settings, headers, client hints,
 `navigator.userAgent` and `userAgentData`, and `navigator.webdriver` false). Everything else
 scripts see is pageon's own, the same in both profiles: nothing is invented to look like a

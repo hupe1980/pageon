@@ -11,10 +11,11 @@ use std::sync::Arc;
 use bytes::Bytes;
 use pageon_transport::{Exec, capture, chrome, profile};
 
-/// Chrome 149's JA4 (ALPS 0x44cd; no trust-anchors extension, which arrived in 152).
-const JA4: &str = "t13d1516h2_8daaf6152771_d8a2da3f94cd";
-/// Chrome 149 on a new WebSocket connection: ALPN `http/1.1` only, no ALPS.
-const WS_JA4: &str = "t13d1515h1_8daaf6152771_0a20fe35d3a5";
+/// Chrome 159's JA4, as captured (`fixtures/chrome-159.json`, first connection).
+const JA4: &str = "t13d1517h2_8daaf6152771_cb7bf5808d99";
+/// Chrome 159 on a new WebSocket connection: ALPN `http/1.1` only, no ALPS. The capture's
+/// WebSocket connection resumed a session (`pre_shared_key`, 41): without it, 16 extensions.
+const WS_JA4: &str = "t13d1516h1_8daaf6152771_5b37b36a67c0";
 /// Chrome's Akamai HTTP/2 fingerprint.
 const AKAMAI: &str = "1:65536;2:0;4:6291456;6:262144|15663105|0|m,a,s,p";
 
@@ -149,6 +150,15 @@ fn a_document_connection_is_chromes() {
     let (hello, akamai) = server.join().unwrap_or_else(|_| panic!("server failed"));
     assert_eq!(capture::ja4(&hello).as_deref(), Some(JA4));
     assert_eq!(akamai.as_deref(), Some(AKAMAI));
+    // Beyond JA4: every value of the captured hello (orders, groups, key shares, ALPS and
+    // trust-anchor contents), GREASE and per-connection randoms left out.
+    let capture: serde_json::Value =
+        serde_json::from_str(include_str!("fixtures/chrome-159.json")).unwrap_or_default();
+    let want = &capture["connections"][0]["hello"];
+    let got = capture::hello(&hello).unwrap_or_else(|| panic!("no hello"));
+    for (k, v) in got.profile() {
+        assert_eq!(want[&k].as_str(), Some(v.as_str()), "{k}");
+    }
 }
 
 #[test]

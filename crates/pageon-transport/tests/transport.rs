@@ -31,12 +31,16 @@ fn ca() -> Vec<Vec<u8>> {
 }
 
 fn acceptor(alpn: &[&[u8]]) -> tokio_rustls::TlsAcceptor {
+    acceptor_with("cert.pem", "key.pem", alpn)
+}
+
+fn acceptor_with(cert: &str, key: &str, alpn: &[&[u8]]) -> tokio_rustls::TlsAcceptor {
     use rustls::pki_types::pem::PemObject as _;
-    let certs = rustls::pki_types::CertificateDer::pem_file_iter(fixture("cert.pem"))
+    let certs = rustls::pki_types::CertificateDer::pem_file_iter(fixture(cert))
         .unwrap()
         .collect::<Result<Vec<_>, _>>()
         .unwrap();
-    let key = rustls::pki_types::PrivateKeyDer::from_pem_file(fixture("key.pem")).unwrap();
+    let key = rustls::pki_types::PrivateKeyDer::from_pem_file(fixture(key)).unwrap();
     let provider = Arc::new(rustls::crypto::aws_lc_rs::default_provider());
     let mut c = rustls::ServerConfig::builder_with_provider(provider)
         .with_safe_default_protocol_versions()
@@ -429,6 +433,45 @@ async fn an_untrusted_certificate_fails_directly_and_through_a_proxy() {
             wrong.err()
         );
         assert_eq!(tally.requests.load(Ordering::Relaxed), 0);
+    }
+}
+
+#[tokio::test]
+async fn an_expired_certificate_fails() {
+    use rustls::pki_types::pem::PemObject as _;
+    // A certificate for localhost, valid in 2020 only, from a trusted CA that is valid now:
+    // only the leaf's dates are wrong.
+    let root: Vec<Vec<u8>> =
+        rustls::pki_types::CertificateDer::pem_file_iter(fixture("expired-ca.pem"))
+            .unwrap()
+            .map(|c| c.unwrap().to_vec())
+            .collect();
+    let l = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let port = l.local_addr().unwrap().port();
+    let acceptor = acceptor_with("expired.pem", "expired-key.pem", &[b"h2"]);
+    tokio::spawn(async move {
+        while let Ok((s, _)) = l.accept().await {
+            let a = acceptor.clone();
+            tokio::spawn(async move {
+                let _ = a.accept(s).await;
+            });
+        }
+    });
+    for identity in identities() {
+        let t = Transport::new(Config {
+            identity,
+            proxy: None,
+            extra_roots: root.clone(),
+            max_body: 1 << 20,
+        })
+        .unwrap();
+        let r = t
+            .send(get(format!("https://localhost:{port}/")), &route(""))
+            .await;
+        let Err(Error::Tls(e)) = r else {
+            panic!("{identity:?}: {:?}", r.err())
+        };
+        assert!(e.to_lowercase().contains("expired"), "{identity:?}: {e}");
     }
 }
 

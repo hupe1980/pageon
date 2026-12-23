@@ -37,6 +37,8 @@ peniko = "0.6"
 color = "0.3"
 smallvec = "1"
 image = { version = "0.25", default-features = false, features = ["png", "jpeg", "gif", "webp"] }
+# JPEG XL, which Chrome accepts again (159); pure Rust, single-threaded here.
+jxl-oxide = { version = "0.12", default-features = false, features = ["image"] }
 url = "2"
 resvg = { version = "0.51", default-features = false, features = ["text", "fontdb"] }
 

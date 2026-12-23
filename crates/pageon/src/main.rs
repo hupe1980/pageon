@@ -737,7 +737,7 @@ enum ScriptsArg {
 enum ProfileArg {
     /// pageon, an automated agent (honest user agent, navigator.webdriver true).
     Agent,
-    /// Chrome 149, coherent across TLS, HTTP/2, headers, client hints and scripts.
+    /// Chrome 159, coherent across TLS, HTTP/2, headers, client hints and scripts.
     #[value(alias = "browser-compatible")]
     Chrome,
 }

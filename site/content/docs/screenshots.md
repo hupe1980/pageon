@@ -39,7 +39,7 @@ what was masked.
 
 ## What is painted
 
-Boxes, text, images (PNG, JPEG, GIF, WebP, SVG), canvases, inline `<svg>` icons and frames.
+Boxes, text, images (PNG, JPEG, GIF, WebP, JPEG XL, SVG), canvases, inline `<svg>` icons and frames.
 
 - **Inline SVG colours.** `currentColor` and a `fill` or `stroke` set on the `<svg>` by the
   page's CSS apply, and `<use>` reaches symbols anywhere in the document (icon sprite sheets).

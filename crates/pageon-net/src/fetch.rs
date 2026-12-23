@@ -119,7 +119,7 @@ fn accept(dest: Dest) -> &'static str {
             "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8"
         }
         Dest::Style => "text/css,*/*;q=0.1",
-        Dest::Image => "image/avif,image/webp,image/apng,image/svg+xml,image/*,*/*;q=0.8",
+        Dest::Image => "image/jxl,image/avif,image/webp,image/apng,image/svg+xml,image/*,*/*;q=0.8",
         Dest::Script | Dest::Worker | Dest::Fetch | Dest::Xhr | Dest::Robots | Dest::WebSocket => {
             "*/*"
         }
