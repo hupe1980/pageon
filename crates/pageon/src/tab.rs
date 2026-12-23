@@ -2544,7 +2544,7 @@ impl<'s, E: Env> Tab<'s, E> {
                     self.downloads.truncate(before);
                     out.downloads.clear();
                     return Err(ActionError::Unsupported(format!(
-                        "{handle} ({}) cannot be read as a page; pageon reads HTML, PDF, Markdown and plain text",
+                        "{handle} ({}) cannot be read as a page; pageon reads HTML, PDF, Word (.docx), Markdown and plain text",
                         d.content_type
                     )));
                 }

@@ -139,7 +139,7 @@ pageon fetch https://example.com --act "click e3" --act "type e5 hello" --dump a
 pageon fetch https://shop.example --act "click e9" --expect 'see "Thanks"'   # exit 8 if not
 pageon fetch https://example.com --screenshot page.png --full-page
 pageon fetch ./page.html                                 # local files work too
-pageon fetch https://example.com/paper.pdf --dump ax      # PDFs, Markdown and text read as pages
+pageon fetch https://example.com/paper.pdf --dump ax      # PDFs, Word, Markdown and text read as pages
 pageon fetch https://blog.example/post --prefer-markdown  # the site's Markdown, for crawls
 ```
 

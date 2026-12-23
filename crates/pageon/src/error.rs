@@ -177,7 +177,7 @@ impl LoadError {
             Self::Timeout(_) => Fix::Timeout.render(surface),
             Self::TooLarge(_) => Fix::MaxBytes.render(surface),
             Self::UnsupportedContentType(_) | Self::UnsupportedFile(_, _) => {
-                "pageon reads HTML, PDF, Markdown and plain text; open other files with a dedicated tool".into()
+                "pageon reads HTML, PDF, Word (.docx), Markdown and plain text; open other files with a dedicated tool".into()
             }
             Self::TooManyRedirects(_) | Self::RedirectLoop(_) => {
                 "open the last URL of the chain directly, or report the loop to the site".into()

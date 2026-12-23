@@ -2559,6 +2559,7 @@ dependencies = [
  "pdf-extract",
  "procage",
  "pulldown-cmark",
+ "roxmltree",
  "rustix 1.1.7",
  "rustls",
  "serde",

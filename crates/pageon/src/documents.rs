@@ -1,8 +1,11 @@
-//! Documents that are not HTML (PDF, Markdown, plain text), read as pages: each becomes a
+//! Documents that are not HTML (PDF, Word, Markdown, plain text), read as pages: each becomes a
 //! small HTML document of escaped text, headings, paragraphs and links, which pageon parses
 //! like any page (no scripts, no styles, no markup from the source).
 
 use std::fmt::Write as _;
+
+mod docx;
+pub(crate) use docx::{docx, is_docx};
 
 /// Most PDF pages read.
 pub(crate) const MAX_PAGES: usize = 500;
@@ -12,6 +15,7 @@ pub(crate) const MAX_PAGES: usize = 500;
 pub(crate) enum Kind {
     Html,
     Pdf,
+    Docx,
     Markdown,
     Text,
 }
@@ -31,6 +35,7 @@ impl Kind {
         Some(match essence {
             "text/html" | "application/xhtml+xml" | "" => Self::Html,
             "application/pdf" => Self::Pdf,
+            "application/vnd.openxmlformats-officedocument.wordprocessingml.document" => Self::Docx,
             "text/markdown" | "text/x-markdown" => Self::Markdown,
             "text/plain" if markdown_name => Self::Markdown,
             "text/plain" => Self::Text,
@@ -43,6 +48,7 @@ impl Kind {
         match self {
             Self::Html => None,
             Self::Pdf => Some("pdf"),
+            Self::Docx => Some("docx"),
             Self::Markdown => Some("markdown"),
             Self::Text => Some("text"),
         }

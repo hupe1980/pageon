@@ -45,6 +45,7 @@ libc = "0.2"
 rustix = { version = "1", features = ["event", "fs", "process"] }
 image = { version = "0.25", default-features = false, features = ["png", "jpeg"] }
 pdf-extract = "0.12"
+roxmltree = "0.21"
 pulldown-cmark = { version = "0.13", default-features = false, features = ["html"] }
 mimalloc = { version = "0.1.52", default-features = false }
 
