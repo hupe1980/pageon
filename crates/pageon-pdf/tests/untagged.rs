@@ -213,3 +213,23 @@ fn bold_sections_rank_by_size_and_scaled_figure_labels_are_not_headings() {
         ]
     );
 }
+
+#[test]
+fn a_bold_lead_in_is_a_run_in_heading() {
+    let mut b = Builder::new();
+    let content = [
+        "BT /F2 10 Tf 72 700 Td (Encoder:) Tj /F1 10 Tf 45 0 Td (The encoder is a stack of six identical layers.) Tj ET\n".to_string(),
+        text(72.0, 687.5, 10.0, "Each layer has two sub-layers in turn."),
+        "BT /F2 10 Tf 72 660 Td (Ada Lovelace) Tj /F1 10 Tf 70 0 Td (London) Tj ET\n".to_string(),
+    ]
+    .concat();
+    b.page(&content);
+    assert_eq!(
+        blocks(&read(&b.finish())),
+        [
+            "H1: Encoder:",
+            "P: The encoder is a stack of six identical layers. Each layer has two sub-layers in turn.",
+            "P: Ada Lovelace London",
+        ]
+    );
+}

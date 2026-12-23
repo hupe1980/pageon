@@ -16,6 +16,9 @@ pub(crate) struct Line {
     pub(crate) size: f64,
     pub(crate) bold: bool,
     chars: usize,
+    /// A bold lead-in and the rest of the line ("**Encoder:** The encoder is ..."), for a
+    /// paragraph that starts with a run-in heading.
+    run_in: Option<Box<(Line, Line)>>,
 }
 
 impl Line {
@@ -30,6 +33,7 @@ impl Line {
             size: 0.0,
             bold: false,
             chars,
+            run_in: None,
         }
     }
 
@@ -174,6 +178,14 @@ fn combining(t: &str) -> Option<char> {
 }
 
 fn line(f: &[&Glyph], links: &[([f64; 4], String)]) -> Line {
+    let inked = |g: &&&Glyph| !g.text.trim().is_empty();
+    // Where a bold lead-in ends: the first inked glyph that is not bold, after bold ones.
+    let split = f
+        .iter()
+        .find(inked)
+        .filter(|g| g.bold)
+        .and_then(|_| f.iter().position(|g| inked(&g) && !g.bold));
+    let run_in = split.map(|k| Box::new((line(&f[..k], links), line(&f[k..], links))));
     // Accents drawn over a letter (as TeX does) join it as combining marks.
     let mut items: Vec<(&Glyph, String)> = Vec::with_capacity(f.len());
     let mut pending: Option<char> = None;
@@ -264,6 +276,7 @@ fn line(f: &[&Glyph], links: &[([f64; 4], String)]) -> Line {
             .filter(|g| !g.text.trim().is_empty())
             .all(|g| g.bold),
         chars,
+        run_in,
     }
 }
 
@@ -612,6 +625,34 @@ impl Headings {
             && t.chars().any(char::is_alphabetic)
     }
 
+    /// The level of a paragraph's bold lead-in, if it reads as a run-in heading: a few words
+    /// at the body size, not a figure or table caption's label.
+    fn run_in(&self, head: &Line) -> Option<u8> {
+        let t = head.text();
+        let label = ["Figure", "Fig.", "Table", "Algorithm", "Listing"]
+            .iter()
+            .any(|k| t.starts_with(k));
+        let fits = head.bold
+            && (head.size - self.body).abs() <= 0.6
+            && head.chars <= 60
+            && t.chars().filter(|c| c.is_alphabetic()).count() >= 2
+            && t.chars()
+                .next()
+                .is_some_and(|c| c.is_uppercase() || c.is_ascii_digit())
+            && !t.ends_with(',')
+            && !label;
+        if !fits {
+            return None;
+        }
+        let s = (head.size * 2.0).round() as i64;
+        let rank = self
+            .bold
+            .iter()
+            .position(|&x| x == s)
+            .unwrap_or(self.bold.len());
+        Some((self.sizes.len() + rank + 1).min(6) as u8)
+    }
+
     /// The heading level of a line, if it is one.
     pub(crate) fn level(&self, l: &Line) -> Option<u8> {
         let t = l.text();
@@ -717,6 +758,16 @@ pub(crate) fn blocks(lines: &[&Line], headings: &Headings, out: &mut Vec<Block>)
         if !continues {
             flush(&open, &mut cur, out);
             open = Open::Para;
+            // A lead-in followed by a short tail is a name and affiliation, not a paragraph.
+            if let Some((head, rest)) = l.run_in.as_deref()
+                && rest.chars >= 20
+                && let Some(level) = headings.run_in(head)
+            {
+                out.push(Block::Heading(level, head.runs.clone()));
+                cur.push(rest.clone());
+                prev = Some(l);
+                continue;
+            }
         }
         cur.push(l.clone());
         prev = Some(l);
