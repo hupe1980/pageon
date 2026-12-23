@@ -36,7 +36,7 @@ pub const MAX_STRING: usize = 2_000;
 /// fits `budget` (whole JSON-LD objects are left out first, and `omitted` counts them).
 pub fn page_data(doc: &Document, budget: Budget) -> Value {
     let dom = doc.dom();
-    let base = Url::parse(doc.final_url()).ok();
+    let base = Url::parse(doc.final_url()).ok().map(|u| dom.base_url(&u));
     let absolute = |href: &str| -> Option<String> {
         let href = href.trim();
         let u = match &base {
@@ -402,7 +402,7 @@ pub fn extract(
         dom,
         layout: usable.then_some(&*layout),
         tree: &tree,
-        base: Url::parse(doc.final_url()).ok(),
+        base: Url::parse(doc.final_url()).ok().map(|u| dom.base_url(&u)),
         refs,
         seen: HashMap::new(),
         count: 0,

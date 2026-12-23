@@ -123,7 +123,7 @@ pub(crate) fn render(
         dom,
         layout: usable.then_some(&layout),
         tree: &tree,
-        base: Url::parse(doc.final_url()).ok(),
+        base: Url::parse(doc.final_url()).ok().map(|u| dom.base_url(&u)),
         refs,
         episode,
         definitions: (links == Links::Definitions).then(HashMap::new),
@@ -573,6 +573,7 @@ impl Md<'_> {
             }
             // Block-in-inline (an unknown element such as `<is-land>` around a `<pre>`): the
             // blocks keep their structure, as they render.
+            "a" if self.holds_blocks(id) => self.card(id, depth),
             _ if self.holds_blocks(id) => self.block(id, depth),
             _ => {
                 let text = self.inline_element(id);
@@ -674,12 +675,15 @@ impl Md<'_> {
 
     fn link(&mut self, id: NodeId) -> String {
         let text = self.inline(id);
-        let Some(url) = self.attr(id, "href").and_then(|h| self.absolute(h)) else {
-            return text;
-        };
         if text.is_empty() {
             return String::new();
         }
+        self.link_to(id, &text).unwrap_or(text)
+    }
+
+    /// `text` as a link to `id`'s target; `None` when it has none.
+    fn link_to(&mut self, id: NodeId, text: &str) -> Option<String> {
+        let url = self.attr(id, "href").and_then(|h| self.absolute(h))?;
         let backend = crate::capture::backend(0, id);
         let reference = match self.episode {
             Some(episode) => episode.ref_of("F0", self.nav, backend),
@@ -690,9 +694,41 @@ impl Md<'_> {
             if let Some(definitions) = &mut self.definitions {
                 definitions.insert(r.clone(), destination(&url));
             }
-            format!("\0[{text}][{r}]\0")
+            Some(format!("\0[{text}][{r}]\0"))
         } else {
-            format!("\0[{text}]({})\0", destination(&url))
+            Some(format!("\0[{text}]({})\0", destination(&url)))
+        }
+    }
+
+    /// A link around blocks (a card: image, heading, description): the blocks keep their
+    /// structure and the card's heading, else its first paragraph of text, carries the link,
+    /// so the target is not lost.
+    fn card(&mut self, id: NodeId, depth: usize) {
+        self.flush();
+        let saved = std::mem::take(&mut self.out);
+        self.block(id, depth);
+        self.flush();
+        let inner = std::mem::replace(&mut self.out, saved);
+        let mut lines: Vec<String> = inner.lines().map(str::to_string).collect();
+        let plain = |l: &str| !l.is_empty() && !l.contains('\0') && !l.starts_with("![");
+        let at = lines
+            .iter()
+            .position(|l| l.starts_with('#') && plain(l))
+            .or_else(|| lines.iter().position(|l| plain(l)));
+        if let Some(i) = at {
+            let (marks, text) = match lines[i].find("# ") {
+                Some(k) if lines[i][..k].chars().all(|c| c == '#') => {
+                    (lines[i][..k + 2].to_string(), lines[i][k + 2..].to_string())
+                }
+                _ => (String::new(), lines[i].clone()),
+            };
+            if let Some(linked) = self.link_to(id, &text) {
+                lines[i] = format!("{marks}{linked}");
+            }
+        }
+        for l in lines {
+            self.out.push_str(&l);
+            self.out.push('\n');
         }
     }
 

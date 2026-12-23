@@ -641,7 +641,7 @@ pub(crate) fn fetch_stylesheets(
     net: &Rc<RefCell<Net>>,
     now: u64,
 ) -> (Vec<pageon_layout::Stylesheet>, usize) {
-    let base = &client.url;
+    let base = &dom.base_url(&client.url);
     let mut sheets = Vec::new();
     let mut failed = 0;
     for edge in dom.traverse(dom.root()) {

@@ -88,7 +88,7 @@ fn restyle_a_large_page() {
     native.set_sheets(
         &ordered
             .iter()
-            .map(|s| (pageon_style::text_hash(s), s.as_str()))
+            .map(|s| (pageon_style::text_hash(s), s.as_str(), ""))
             .collect::<Vec<_>>(),
     );
     let first_changes = dom.take_style_changes();
@@ -146,7 +146,7 @@ fn restyle_a_large_page() {
     fresh.set_sheets(
         &ordered
             .iter()
-            .map(|s| (pageon_style::text_hash(s), s.as_str()))
+            .map(|s| (pageon_style::text_hash(s), s.as_str(), ""))
             .collect::<Vec<_>>(),
     );
     fresh.restyle_all(&dom);

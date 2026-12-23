@@ -146,14 +146,16 @@ pub struct LayoutOptions<'a> {
 }
 
 /// The document's author sheets in cascade order (`<style>`, loaded `<link>`, adopted), each
-/// with its [`pageon_style::text_hash`].
-pub fn author_sheets(dom: &Dom, loaded: &[Stylesheet]) -> Vec<(u64, String)> {
+/// with its [`pageon_style::sheet_hash`], text and `media` attribute (a print sheet applies only
+/// to print, `(max-width: 600px)` only to narrow viewports).
+pub fn author_sheets(dom: &Dom, loaded: &[Stylesheet]) -> Vec<(u64, String, String)> {
     let mut out = Vec::new();
     for e in dom.traverse(dom.root()) {
         let pageon_dom::Edge::Enter(id) = e else {
             continue;
         };
         let Some(n) = dom.get(id) else { continue };
+        let media = n.attr("media").unwrap_or_default().to_string();
         if n.is_html("style") {
             let text: String = dom.cssom_text(id).map_or_else(
                 || {
@@ -166,17 +168,25 @@ pub fn author_sheets(dom: &Dom, loaded: &[Stylesheet]) -> Vec<(u64, String)> {
                 },
                 str::to_string,
             );
-            out.push((pageon_style::text_hash(&text), text));
+            out.push((pageon_style::sheet_hash(&text, &media), text, media));
         } else if n.is_html("link") {
             if let Some(css) = dom.cssom_text(id) {
-                out.push((pageon_style::text_hash(css), css.to_string()));
+                out.push((
+                    pageon_style::sheet_hash(css, &media),
+                    css.to_string(),
+                    media,
+                ));
             } else if let Some(s) = loaded.iter().find(|s| s.link == id) {
-                out.push((s.hash(), s.css().to_string()));
+                out.push((
+                    pageon_style::sheet_hash(s.css(), &media),
+                    s.css().to_string(),
+                    media,
+                ));
             }
         }
     }
     for css in dom.adopted(dom.root()) {
-        out.push((pageon_style::text_hash(css), css.clone()));
+        out.push((pageon_style::text_hash(css), css.clone(), String::new()));
     }
     out
 }
@@ -295,7 +305,7 @@ impl Layout {
             kept.styler.set_sheets(
                 &sheets
                     .iter()
-                    .map(|(h, s)| (*h, s.as_str()))
+                    .map(|(h, s, m)| (*h, s.as_str(), m.as_str()))
                     .collect::<Vec<_>>(),
             );
             let linked: Vec<(NodeId, &str)> =

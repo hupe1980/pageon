@@ -922,7 +922,7 @@ pub struct Styles {
     viewport: Viewport,
     /// The author sheets in cascade order with their hashes, and how many loaded sheets they
     /// were built with.
-    sheets: Vec<(u64, String)>,
+    sheets: Vec<(u64, String, String)>,
     loaded: usize,
 }
 
@@ -982,10 +982,10 @@ impl Realm {
             styles.sheets = pageon_layout::author_sheets(&dom, &st.stylesheets);
             styles.loaded = st.stylesheets.len();
         }
-        let texts: Vec<(u64, &str)> = styles
+        let texts: Vec<(u64, &str, &str)> = styles
             .sheets
             .iter()
-            .map(|(h, t)| (*h, t.as_str()))
+            .map(|(h, t, m)| (*h, t.as_str(), m.as_str()))
             .collect();
         styles.styler.set_sheets(&texts);
         // A styler made now restyles everything; the log before it is not needed.

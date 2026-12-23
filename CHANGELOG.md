@@ -40,6 +40,12 @@ All notable changes to this project are documented here. The format follows
 
 ### Fixed
 
+- A stylesheet's `media` applies: `<link rel=stylesheet media="print">` no longer styles the screen, and `media="(max-width: 600px)"` applies only to narrow viewports (on `<link>` and `<style>`, in shadow trees too). Print sheets that hide the header, navigation and footer hid them on screen (news.mit.edu read as its article only).
+- The document's `<base href>` resolves its scripts, stylesheets, links, form actions, `fetch`/XHR, WebSocket and EventSource URLs and Markdown links. Angular apps (`<base href="/">` on a nested URL) loaded their module scripts from the wrong path and rendered empty.
+- `Window` is an interface object on the global (`window instanceof Window`, `typeof Window`), as are `WorkerGlobalScope` and `DedicatedWorkerGlobalScope` in workers; Vue apps that test `instanceof Window` threw `Window is not defined`.
+- Recordings of sites that vary on fields outside the public selectors (`Vary: Cookie`, Next.js's `RSC`, S3-style CORS `Access-Control-Request-*`) replay: such a field is fingerprinted by its absence. `fetch --record` wrote files that `--replay` refused (`unsupported Vary`).
+- Stylesheet links in the page's HTML fire `load` (or `error`) once parsing ends, so the async-CSS pattern `<link media="print" onload="this.media='all'">` applies its sheet.
+- In Markdown, a link around blocks (a card: image, heading, description) keeps its target: the card's heading, else its first paragraph, is the link (`### [Dashboard](https://…)`). Card grids read as text without a single link before.
 - Content inside a scroll container (`overflow: auto` or `scroll`) no longer counts as clipped by an `overflow: hidden` ancestor further out: a person scrolls it into the container's box. App shells that scroll their `<main>` inside a one-screen frame (docs.stripe.com/api) showed only their first screen in Markdown and the view.
 - An element with `display: contents` (Astro's `<astro-island>`, framework wrappers) inside an `overflow: hidden` ancestor no longer counts as clipped away: its empty box hid everything inside it from Markdown and the view (developers.openai.com read as its navigation only).
 - PDF text spells out typographic ligatures (`ﬁ`, `ﬂ`, `ﬀ`, `ﬃ`, `ﬄ`, `ﬅ`, `ﬆ`) as pdftotext and pdf.js do, so `speciﬁc` reads and searches as `specific`.
@@ -53,6 +59,10 @@ All notable changes to this project are documented here. The format follows
 - `pageon --help` lists `crawl` under One-shot.
 - A WebMCP tool result whose serialization navigates the page is dropped with an error, per the draft of 2026-12-22.
 - Accessible names: an embedded combobox element contributes its text and a listbox its selected option; text made visible inside a `visibility: hidden` element counts; an element already used through `aria-labelledby` is not counted twice.
+
+### Performance
+
+- A new or changed shadow-root stylesheet restyles its host, shadow tree and slotted children instead of the whole document, and shadow sheets are read again only when a sheet changed. A web-component documentation page (TDesign) loads with 23 % less CPU.
 
 ### Changed
 

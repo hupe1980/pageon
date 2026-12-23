@@ -447,7 +447,7 @@ fn normalize_method(m: &str) -> R<String> {
 }
 
 fn base_url(cx: &Cx<'_, '_, '_>) -> Option<Url> {
-    Url::parse(&cx.realm.st.borrow().url).ok()
+    crate::dom::document_base(cx)
 }
 
 fn parse_url(cx: &Cx<'_, '_, '_>, s: &str) -> Option<Url> {

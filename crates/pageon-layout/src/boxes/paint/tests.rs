@@ -27,7 +27,7 @@ fn tree() -> (Tree, [BoxId; 4]) {
     let html = r#"<html><body><div id="b"></div><div id="a"></div></body></html>"#;
     let dom = parse_document(html, ParseOptions::default());
     let mut styler = pageon_style::Styler::new(100.0, 100.0, "about:blank");
-    styler.set_sheets(&[(pageon_style::text_hash(CSS), CSS)]);
+    styler.set_sheets(&[(pageon_style::text_hash(CSS), CSS, "")]);
     styler.restyle_all(&dom);
 
     let root = dom.root();

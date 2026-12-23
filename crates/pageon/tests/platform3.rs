@@ -121,7 +121,10 @@ bus.ping();
 ok('class extends EventTarget', pinged === 7 && bus instanceof EventTarget, pinged);
 const rect = new DOMRect(1, 2, 3, 4); rect.x = 10;
 ok('new DOMRect', rect.x === 10 && rect.right === 13 && rect instanceof DOMRectReadOnly, rect.right);
-ok('toStringTag', Object.prototype.toString.call(new Event('x')) === '[object Event]' && Object.prototype.toString.call(document.body) === '[object HTMLBodyElement]', Object.prototype.toString.call(new Event('x')));
+let windowNew = '';
+try { new Window(); } catch (e) { windowNew = e.name; }
+ok('Window interface', typeof Window === 'function' && window instanceof Window && Object.getPrototypeOf(window) === Window.prototype && window instanceof EventTarget && windowNew === 'TypeError', typeof Window);
+ok('toStringTag',Object.prototype.toString.call(new Event('x')) === '[object Event]' && Object.prototype.toString.call(document.body) === '[object HTMLBodyElement]', Object.prototype.toString.call(new Event('x')));
 // document.fonts: the bundled fonts are always loaded.
 ok('document.fonts', document.fonts === document.fonts && document.fonts.status === 'loaded' && document.fonts.check('16px Inter') && document.fonts.ready instanceof Promise, document.fonts && document.fonts.status);
 let fontThrew = '';
@@ -156,7 +159,7 @@ fn failed(r: &serde_json::Map<String, serde_json::Value>) -> Vec<String> {
         .collect()
 }
 
-const EXPECTED: usize = 54;
+const EXPECTED: usize = 55;
 
 fn log() -> pageon_env::Log {
     site(vec![html("https://p.test/", CHECKS)])

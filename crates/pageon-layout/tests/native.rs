@@ -86,7 +86,7 @@ fn layout_with_native_styles_equals_the_engines_own() {
             Styler::with_metrics(1280.0, 720.0, "about:blank", pageon_layout::font_metrics());
         styler.set_sheets(
             &css.iter()
-                .map(|s| (pageon_style::text_hash(s), *s))
+                .map(|s| (pageon_style::text_hash(s), *s, ""))
                 .collect::<Vec<_>>(),
         );
         let changes = dom.take_style_changes();

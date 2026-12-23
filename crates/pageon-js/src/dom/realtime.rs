@@ -133,7 +133,7 @@ fn sse<T>(cx: &Cx<'_, '_, '_>, id: u32, f: impl FnOnce(&mut SseData) -> T) -> R<
 }
 
 fn base(cx: &Cx<'_, '_, '_>) -> Option<Url> {
-    Url::parse(&cx.realm.st.borrow().url).ok()
+    crate::dom::document_base(cx)
 }
 
 /// A `MessageEvent` with `data`, dispatched at `obj`.

@@ -959,13 +959,13 @@ impl Gen<'_> {
                 install,
                 "    {{ // {i}\n        let f = cv::interface(scope, \"{i}\", {ctor_fn});\n{parent}        let inst = f.instance_template(scope);\n        inst.set_internal_field_count(cv::FIELDS);\n        let proto = f.prototype_template(scope);\n{props}        crate::dom::hooks::template(scope, Iface::{i}, f);\n        out.push(v8::Global::new(scope, f));\n    }}"
             );
-            if iface.ext.window && !iface.ext.global {
+            if iface.ext.window {
                 let _ = writeln!(
                     expose,
                     "    cv::expose(scope, global, &t[Iface::{i} as usize], \"{i}\");"
                 );
             }
-            if iface.ext.worker && !iface.ext.global {
+            if iface.ext.worker {
                 let _ = writeln!(
                     expose_worker,
                     "    cv::expose(scope, global, &t[Iface::{i} as usize], \"{i}\");"

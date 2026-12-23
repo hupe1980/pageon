@@ -38789,6 +38789,7 @@ pub fn expose(scope: &mut v8::PinScope<'_, '_>, global: v8::Local<'_, v8::Object
     cv::expose(scope, global, &t[Iface::ValidityState as usize], "ValidityState");
     cv::expose(scope, global, &t[Iface::VisualViewport as usize], "VisualViewport");
     cv::expose(scope, global, &t[Iface::WebSocket as usize], "WebSocket");
+    cv::expose(scope, global, &t[Iface::Window as usize], "Window");
     cv::expose(scope, global, &t[Iface::Worker as usize], "Worker");
     cv::expose(scope, global, &t[Iface::XMLHttpRequestEventTarget as usize], "XMLHttpRequestEventTarget");
     cv::expose(scope, global, &t[Iface::XMLSerializer as usize], "XMLSerializer");
@@ -38981,6 +38982,7 @@ pub fn expose_worker(scope: &mut v8::PinScope<'_, '_>, global: v8::Local<'_, v8:
     cv::expose(scope, global, &t[Iface::CloseEvent as usize], "CloseEvent");
     cv::expose(scope, global, &t[Iface::CustomEvent as usize], "CustomEvent");
     cv::expose(scope, global, &t[Iface::DOMRect as usize], "DOMRect");
+    cv::expose(scope, global, &t[Iface::DedicatedWorkerGlobalScope as usize], "DedicatedWorkerGlobalScope");
     cv::expose(scope, global, &t[Iface::ErrorEvent as usize], "ErrorEvent");
     cv::expose(scope, global, &t[Iface::EventSource as usize], "EventSource");
     cv::expose(scope, global, &t[Iface::XMLHttpRequest as usize], "XMLHttpRequest");

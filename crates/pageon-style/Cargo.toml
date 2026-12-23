@@ -17,6 +17,7 @@ style = { version = "0.26.0", package = "stylo" }
 style_config = { version = "0.26.0", package = "stylo_static_prefs" }
 style_dom = { version = "0.26.0", package = "stylo_dom" }
 style_traits = { version = "0.26.0", package = "stylo_traits" }
+cssparser = "0.38"
 selectors = "0.44.0"
 markup5ever = "0.40.0"
 euclid = "0.22"

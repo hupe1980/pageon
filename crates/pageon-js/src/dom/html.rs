@@ -732,7 +732,7 @@ pub mod html_form_element {
             .get(id)
             .and_then(|n| n.attr("action").map(str::to_string))
             .unwrap_or_default();
-        let base = url::Url::parse(&cx.realm.st.borrow().url).ok();
+        let base = crate::dom::document_base(cx);
         Ok(if raw.is_empty() {
             base.as_ref().map(|u| u.to_string()).unwrap_or_default()
         } else {
@@ -947,7 +947,7 @@ pub mod html_dialog_element {
 
 fn href_url(cx: &Cx<'_, '_, '_>, id: NodeId) -> Option<url::Url> {
     let h = attr(cx, id, "href")?;
-    let base = url::Url::parse(&cx.realm.st.borrow().url).ok()?;
+    let base = crate::dom::document_base(cx)?;
     base.join(h.trim()).ok()
 }
 
@@ -1084,7 +1084,7 @@ pub mod html_script_element {
         let Some(src) = attr(cx, id, "src") else {
             return Ok(String::new());
         };
-        let base = url::Url::parse(&cx.realm.st.borrow().url).ok();
+        let base = crate::dom::document_base(cx);
         Ok(base
             .and_then(|b| b.join(src.trim()).ok())
             .map_or(src, |u| u.to_string()))
