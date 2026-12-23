@@ -70,6 +70,10 @@ struct Md<'a> {
     episode: Option<&'a pageon_agent::Episode>,
     definitions: Option<HashMap<String, String>>,
     skip: Vec<NodeId>,
+    /// Hidden tab panels a shown tab controls: a person opens them with one click.
+    panels: std::collections::HashSet<NodeId>,
+    /// Inside such a panel: layout says hidden, the `hidden` attribute decides.
+    revealed: usize,
     out: String,
     line: String,
 }
@@ -120,9 +124,12 @@ pub(crate) fn render(
         episode,
         definitions: (links == Links::Definitions).then(HashMap::new),
         skip: Vec::new(),
+        panels: std::collections::HashSet::new(),
+        revealed: 0,
         out: String::new(),
         line: String::new(),
     };
+    md.panels = md.tab_panels();
     let (root, skip) = main_content(dom, &tree);
     md.skip = skip;
     if let Some(root) = root {
@@ -399,7 +406,53 @@ impl Md<'_> {
 
     /// Whether the element's content is shown to a sighted reader.
     fn shown(&self, id: NodeId) -> bool {
-        !self.skip.contains(&id) && shown(self.layout, self.tree, id)
+        if self.skip.contains(&id) {
+            return false;
+        }
+        if self.revealed > 0 {
+            return self.attr(id, "aria-hidden") != Some("true")
+                && (self.attr(id, "hidden").is_none() || self.panels.contains(&id));
+        }
+        shown(self.layout, self.tree, id)
+    }
+
+    /// Hidden `role=tabpanel` elements that a shown `role=tab` controls (`aria-controls`) or
+    /// labels (`aria-labelledby`): content behind tabs, as a person reads it by clicking.
+    /// A hidden panel no visible tab opens stays out (hidden text is an injection carrier).
+    fn tab_panels(&self) -> std::collections::HashSet<NodeId> {
+        let mut tabs = std::collections::HashSet::new();
+        let mut panels = Vec::new();
+        for e in self.dom.traverse(self.dom.root()) {
+            let Edge::Enter(id) = e else { continue };
+            match self.attr(id, "role") {
+                Some("tab") if shown(self.layout, self.tree, id) => {
+                    if let Some(i) = self.attr(id, "id") {
+                        tabs.insert(i.to_owned());
+                    }
+                    for c in self
+                        .attr(id, "aria-controls")
+                        .unwrap_or("")
+                        .split_whitespace()
+                    {
+                        tabs.insert(format!("controls:{c}"));
+                    }
+                }
+                Some("tabpanel") if !shown(self.layout, self.tree, id) => panels.push(id),
+                _ => {}
+            }
+        }
+        panels
+            .into_iter()
+            .filter(|&p| {
+                self.attr(p, "id")
+                    .is_some_and(|i| tabs.contains(&format!("controls:{i}")))
+                    || self
+                        .attr(p, "aria-labelledby")
+                        .unwrap_or("")
+                        .split_whitespace()
+                        .any(|l| tabs.contains(l))
+            })
+            .collect()
     }
 
     fn flush(&mut self) {
@@ -432,6 +485,14 @@ impl Md<'_> {
             _ => return,
         }
         let tag = self.tag(id).to_string();
+        if self.panels.contains(&id) && !self.skip.contains(&id) {
+            self.flush();
+            self.revealed += 1;
+            self.block(id, depth);
+            self.flush();
+            self.revealed -= 1;
+            return;
+        }
         if SKIP.contains(&tag.as_str()) || !self.shown(id) {
             return;
         }
