@@ -277,7 +277,8 @@ def run(
         "host": f"{platform.system()} {platform.machine()}",
         "pageon": version,
         # Each pageon row's flags on top of the defaults (agent profile, robots.txt respected);
-        # every row asks for the whole page (`--budget`), as the harness scores whole pages.
+        # every row asks for the whole page (`--whole-page --budget`), as the harness scores
+        # whole pages.
         "budget": "whole page",
         "pageon_rows": rows,
         # pageon's defaults on the whole suite; a subset is no headline either.

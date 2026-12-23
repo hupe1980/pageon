@@ -1434,6 +1434,8 @@ fn fetch(env: &dyn Env, f: Fetch<'_>, output: &mut Output) -> Result<Printed, Ex
         // `--timeout` bounds the page, not each request: requests still open then fail and
         // the page answers with what loaded, a few seconds later at most.
         let budget = Duration::from_secs(f.session.timeout);
+        #[allow(clippy::disallowed_methods)] // a wall-clock budget for the operator
+        let end = std::time::Instant::now() + budget;
         sb.set_work_budget(budget);
         sb.set_command_timeout((budget + Duration::from_secs(10)).max(Duration::from_secs(60)));
         if std::io::IsTerminal::is_terminal(&std::io::stderr()) {
@@ -1456,8 +1458,6 @@ fn fetch(env: &dyn Env, f: Fetch<'_>, output: &mut Output) -> Result<Printed, Ex
             }
             expected(output, &f.expect, last.as_ref(), &mut RemoteFacts(&mut tab))?;
             if f.whole_page {
-                #[allow(clippy::disallowed_methods)] // a wall-clock budget for the operator
-                let end = std::time::Instant::now() + budget;
                 scan(|a| tab.act(a), end);
             }
             let (line, code, refusal) = tab.status().map_err(broken)?;
