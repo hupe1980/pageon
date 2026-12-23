@@ -1,0 +1,328 @@
+"""Webstone (lexmount/webstone, Apache-2.0): LexBench-Web-Fetch scored by the harness's own
+code, no model judge, for pageon with its defaults and Chromium on the same host and day.
+
+The harness runs from a pinned commit in its own uv environment; pageon joins as a provider
+registered at run time (``webstone_provider``), so nothing in the harness is changed. Each run
+writes ``bench/runs/webstone-<date>/``: ``run.json`` (versions, host, settings), ``tasks.jsonl``
+(one scrubbed line per task: URL, verdict, cause, timing; no headers, cookies or bodies) and
+``summary.json``/``summary.md`` (every category, both totals, failures by cause, pageon-only
+failures ranked). Every cell is published (D019); access-restricted tasks are shown apart,
+since pageon does not evade bot protection (D091).
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import platform
+import subprocess
+from collections import Counter, defaultdict
+from datetime import UTC, datetime
+from pathlib import Path
+
+HARNESS_REPO = "https://github.com/lexmount/webstone"
+HARNESS_REV = "a27f8e55f769a3e19b2834c31098e01c4c685fc4"
+#: LexBench-Web-Fetch v5.0.0 as the harness pins it (data lock, ``category-balanced``: 532 tasks).
+DATASET = "category-balanced"
+DATASET_REVISION = "f0ddb11f6d8e07e04645a958f2be7f770c379df8"
+RESTRICTED = "access-restricted"
+#: The dataset's tracks under the names the published tables use; the table's categories.
+TRACKS = {"web": "static", "challenge": "popular", "risk_control": RESTRICTED}
+#: Why a task failed, in the order the report lists them.
+CAUSES = ("refused", "robots", "timeout", "engine error", "empty content", "wrong region")
+#: pageon's rows: its defaults (an agent that says so and honours robots.txt), and the browser
+#: profile a person's visit uses (Chrome 159 at every layer; robots.txt is for crawlers).
+PAGEON = {
+    "pageon": [],
+    "pageon-browser": ["--profile", "chrome", "--robots", "ignore"],
+}
+
+
+#: The only fields a committed task line has: what was asked, the verdict and timing.
+FIELDS = (
+    "case_id",
+    "track",
+    "category",
+    "url",
+    "provider",
+    "started_at",
+    "elapsed_ms",
+    "ok",
+    "status",
+    "error_type",
+    "content_chars",
+    "excluded",
+    "passed",
+)
+
+
+# The harness's own Chromium baseline needs its `headless-eval` extra; every `uv` call names it,
+# or `uv run` would sync it away again.
+UV = ("--frozen", "--extra", "headless-eval")
+
+
+def scrub(record: dict, passed: bool, track: str | None) -> dict:
+    """One committed task line from a harness result: never its headers, cookies, content,
+    provider metadata or artifact path."""
+    metrics = record.get("metrics") or {}
+    excluded = bool(metrics.get("evaluation_excluded"))
+    return {
+        "case_id": record["case_id"],
+        "track": TRACKS.get(track, track),
+        "category": record.get("category"),
+        "url": record.get("url"),
+        "provider": record.get("provider"),
+        "started_at": record.get("started_at"),
+        "elapsed_ms": round(record.get("elapsed_ms") or 0),
+        "ok": bool(record.get("ok")),
+        "status": record.get("status_code"),
+        "error_type": record.get("error_type"),
+        "content_chars": metrics.get("content_chars", metrics.get("output_chars")),
+        "excluded": excluded,
+        "passed": passed and not excluded,
+    }
+
+
+def cause(row: dict) -> str | None:
+    """The cause class of a failed task; ``None`` for a pass."""
+    if row.get("passed"):
+        return None
+    kind = row.get("error_type")
+    if kind == "access_refused":
+        return "refused"
+    if kind == "robots_disallowed":
+        return "robots"
+    if kind == "timeout":
+        return "timeout"
+    if not row.get("ok"):
+        return "engine error"
+    return "empty content" if not row.get("content_chars") else "wrong region"
+
+
+def _share(passed: int, total: int) -> float | None:
+    return round(100 * passed / total, 1) if total else None
+
+
+def summarize(rows: list[dict], settings: dict) -> dict:
+    """Every category per engine, both totals, failures by cause and pageon-only failures.
+    A run with non-default pageon settings gets no headline."""
+    rows = [r for r in rows if not r.get("excluded")]
+    engines = sorted({r["provider"] for r in rows})
+    categories = sorted({r["track"] for r in rows})
+    table: dict = {}
+    for e in engines:
+        mine = [r for r in rows if r["provider"] == e]
+        per = {}
+        for c in categories:
+            cell = [r for r in mine if r["track"] == c]
+            per[c] = {"tasks": len(cell), "passed": sum(r["passed"] for r in cell)}
+            per[c]["percent"] = _share(per[c]["passed"], per[c]["tasks"])
+        rest = [r for r in mine if r["track"] != RESTRICTED]
+        table[e] = {
+            "categories": per,
+            "total": {
+                "tasks": len(mine),
+                "passed": sum(r["passed"] for r in mine),
+                "percent": _share(sum(r["passed"] for r in mine), len(mine)),
+            },
+            "total_without_restricted": {
+                "tasks": len(rest),
+                "passed": sum(r["passed"] for r in rest),
+                "percent": _share(sum(r["passed"] for r in rest), len(rest)),
+            },
+            "causes": dict(Counter(c for r in mine if (c := cause(r)))),
+        }
+    # Per pageon row: the tasks it failed that another engine (not pageon) passed, by cause.
+    passed_elsewhere = {r["case_id"] for r in rows if r["provider"] not in PAGEON and r["passed"]}
+    pageon_only = {}
+    for e in (e for e in engines if e in PAGEON):
+        by: dict = defaultdict(list)
+        for r in rows:
+            if r["provider"] == e and not r["passed"] and r["case_id"] in passed_elsewhere:
+                by[cause(r)].append({"case_id": r["case_id"], "track": r["track"], "url": r["url"]})
+        ranked = sorted(by.items(), key=lambda kv: (-len(kv[1]), CAUSES.index(kv[0])))
+        pageon_only[e] = [{"cause": c, "count": len(v), "tasks": v} for c, v in ranked]
+    return {
+        "headline": settings.get("default", False),
+        "label": None if settings.get("default") else "non-default pageon settings: not a headline result",
+        "engines": table,
+        "pageon_only": pageon_only,
+    }
+
+
+def markdown(summary: dict, settings: dict) -> str:
+    """The summary as the benchmarks page shows it."""
+    engines = list(summary["engines"])
+    cats = sorted({c for e in engines for c in summary["engines"][e]["categories"]})
+    pct = lambda x: "–" if x["percent"] is None else f"{x['percent']} % ({x['passed']}/{x['tasks']})"  # noqa: E731
+    lines = [
+        f"Webstone LexBench-Web-Fetch ({DATASET}, dataset {DATASET_REVISION[:7]}, harness {HARNESS_REV[:7]}), "
+        f"{settings.get('date')}, {settings.get('host')}"
+    ]
+    if summary["label"]:
+        lines.append(f"\n**{summary['label']}**")
+    if refused := settings.get("unrunnable"):
+        lines.append(
+            f"\n{len(refused['tasks'])} tasks the pinned harness refuses for every engine "
+            f"({'; '.join(refused['reasons'])}) are left out of every total."
+        )
+    lines += ["", "| Category | " + " | ".join(engines) + " |", "| --- |" + " --- |" * len(engines)]
+    for c in cats:
+        name = c
+        lines.append(
+            f"| {name} | "
+            + " | ".join(pct(summary["engines"][e]["categories"].get(c, {"percent": None})) for e in engines)
+            + " |"
+        )
+    lines.append("| **Total** | " + " | ".join(pct(summary["engines"][e]["total"]) for e in engines) + " |")
+    lines.append(
+        f"| **Total without {RESTRICTED}** | "
+        + " | ".join(pct(summary["engines"][e]["total_without_restricted"]) for e in engines)
+        + " |"
+    )
+    lines += ["", "Failures by cause:", ""]
+    for e in engines:
+        causes = summary["engines"][e]["causes"]
+        lines.append(f"- {e}: " + (", ".join(f"{c} {causes[c]}" for c in CAUSES if c in causes) or "none"))
+    for e, ranked in summary["pageon_only"].items():
+        if ranked:
+            lines += ["", f"{e}: failures another engine passed, by cause:", ""]
+            lines += [f"- {p['cause']}: {p['count']}" for p in ranked]
+    return "\n".join(lines) + "\n"
+
+
+def harness(cache: Path, *, node: bool) -> Path:
+    """The harness at the pinned commit, with its locked environment (and its locked Node
+    packages when Chromium is scored: it converts Chromium's DOM with node-html-markdown)."""
+    root = cache / "webstone"
+    if not (root / ".git").is_dir():
+        subprocess.run(["git", "clone", "--quiet", HARNESS_REPO, str(root)], check=True)
+    head = subprocess.run(["git", "-C", str(root), "rev-parse", "HEAD"], capture_output=True, text=True).stdout.strip()
+    if head != HARNESS_REV:
+        subprocess.run(["git", "-C", str(root), "fetch", "--quiet", "origin", HARNESS_REV], check=True)
+        subprocess.run(["git", "-C", str(root), "checkout", "--quiet", HARNESS_REV], check=True)
+    subprocess.run(["uv", "sync", *UV, "--quiet"], cwd=root, env=_env(), check=True)
+    if node:
+        subprocess.run(["npm", "ci", "--silent", "--ignore-scripts"], cwd=root, check=True)
+    return root
+
+
+def _env() -> dict:
+    """The harness's own environment: not the bench's virtualenv, with this package importable."""
+    env = {k: v for k, v in os.environ.items() if k != "VIRTUAL_ENV"}
+    env["PYTHONPATH"] = str(Path(__file__).resolve().parents[1])
+    return env
+
+
+def _in_harness(root: Path, args: list[str], **kw) -> subprocess.CompletedProcess:
+    env = _env()
+    return subprocess.run(
+        ["uv", "run", *UV, "python", "-m", "pageon_bench.webstone_provider", *args], cwd=root, env=env, **kw
+    )
+
+
+def run(
+    out: Path,
+    binary: str,
+    *,
+    chromium: str | None,
+    cache: Path,
+    cases: str | None = None,
+    workers: int = 4,
+    timeout: int = 30,
+    browser: bool = True,
+) -> dict:
+    """Runs the suite and writes the run directory; returns the summary."""
+    root = harness(cache, node=chromium is not None)
+    subprocess.run(
+        ["uv", "run", *UV, "python", "-m", "harness.benchmarks.data"],
+        cwd=root,
+        env=_env(),
+        check=True,
+        stdout=subprocess.DEVNULL,
+    )
+    home = Path(os.environ.get("WEBSTONE_DATASET_CACHE", Path.home() / ".webstone" / "datasets"))
+    tasks = home / "webfetch" / DATASET_REVISION / "definitions" / "evaluation" / DATASET / "dataset.json"
+    if not tasks.is_file():
+        raise RuntimeError(f"the harness prepared no {DATASET} tasks at {tasks}")
+    # The edition binds its dataset by hash (no third-party captures): install the verified copy
+    # once; later runs only verify it.
+    manifest = ["--manifest", str(tasks.parent / "source-inputs.json")]
+    importer = ["uv", "run", *UV, "python", "scripts/import_reference_inputs.py", *manifest]
+    quiet = {"cwd": root, "env": _env(), "capture_output": True}
+    if subprocess.run([*importer, "--check"], **quiet).returncode != 0:
+        subprocess.run([*importer, "--source", str(tasks.parent)], **quiet, check=True)
+    out.mkdir(parents=True, exist_ok=False)
+    rows = PAGEON if browser else {"pageon": PAGEON["pageon"]}
+    if browser:
+        page = out.parent / ".probe.html"
+        page.parent.mkdir(parents=True, exist_ok=True)
+        page.write_text("ok")
+        probe = [binary, "fetch", page.resolve().as_uri(), "--profile", "chrome", "--dump", "text"]
+        found = subprocess.run(probe, capture_output=True).returncode == 0
+        page.unlink()
+        if not found:
+            raise RuntimeError(
+                "this pageon build has no browser profile: build it with `--features chrome`, "
+                "or pass --no-browser-profile"
+            )
+    providers = {name: {"type": "pageon_fetch", "binary": binary, "args": args} for name, args in rows.items()}
+    if chromium:
+        providers["chromium"] = {"type": "headless_markdown", "engine": "chromium", "binary": chromium}
+    config = out / "providers.json"
+    config.write_text(json.dumps({"providers": providers}, indent=2) + "\n")
+    version = subprocess.run([binary, "--version"], capture_output=True, text=True).stdout.strip()
+    settings = {
+        "date": datetime.now(UTC).date().isoformat(),
+        "host": f"{platform.system()} {platform.machine()}",
+        "pageon": version,
+        # Each pageon row's flags on top of the defaults (agent profile, robots.txt respected);
+        # every row asks for the whole page (`--budget`), as the harness scores whole pages.
+        "budget": "whole page",
+        "pageon_rows": rows,
+        # pageon's defaults on the whole suite; a subset is no headline either.
+        "default": cases is None,
+        "cases": cases,
+        "harness": HARNESS_REV,
+        "dataset": {"name": DATASET, "revision": DATASET_REVISION},
+        "chromium": chromium and Path(chromium).name,
+        "timeout_s": timeout,
+    }
+    if cases is None:
+        # The pinned harness refuses some tasks for every engine (its preflight); run the rest.
+        refused = json.loads(
+            _in_harness(root, ["unrunnable", str(tasks)], check=True, capture_output=True, text=True).stdout
+        )
+        if refused:
+            settings["unrunnable"] = {"tasks": sorted(refused), "reasons": sorted(set(refused.values()))}
+            ids = [c["id"] for c in json.loads(tasks.read_text(encoding="utf-8"))["cases"] if c["id"] not in refused]
+            cases = ",".join(ids)
+    (out / "run.json").write_text(json.dumps(settings, indent=2) + "\n")
+    # The harness's own evidence holds response bodies: it stays in the ignored cache.
+    raw = cache / "webstone-runs" / out.name
+    args = [
+        "--dataset",
+        str(tasks),
+        "--provider-config",
+        str(config),
+        "--providers",
+        ",".join(providers),
+        "--workers",
+        str(workers),
+        "--timeout",
+        str(timeout),
+        "--max-failure-retries",
+        "1",
+        "--measure-only",
+        "--output",
+        str(raw),
+    ]
+    if cases:
+        args += ["--case-ids", cases]
+    _in_harness(root, args, check=True)
+    _in_harness(root, ["export", str(raw), str(out / "tasks.jsonl"), str(tasks)], check=True)
+    rows = [json.loads(line) for line in (out / "tasks.jsonl").read_text().splitlines() if line.strip()]
+    summary = summarize(rows, settings)
+    (out / "summary.json").write_text(json.dumps(summary, indent=2) + "\n")
+    (out / "summary.md").write_text(markdown(summary, settings))
+    return summary

@@ -322,6 +322,37 @@ def cmd_engines(args) -> int:
     return engines.main(args)
 
 
+def cmd_webstone(args) -> int:
+    from . import webstone
+
+    binary = args.pageon or os.environ.get("PAGEON_BIN") or shutil.which("pageon")
+    if not binary:
+        raise EnvError("no pageon binary\n  pass --pageon PATH, set PAGEON_BIN, or put pageon on PATH")
+    binary = str(Path(binary).resolve())
+    chromium = None
+    if not args.no_chromium:
+        from playwright.sync_api import sync_playwright
+
+        with sync_playwright() as p:
+            chromium = p.chromium.executable_path
+        if not Path(chromium).exists():
+            raise EnvError("Chromium for Playwright is missing\n  run `uv run pageon-bench setup` once")
+    date = __import__("datetime").date.today().isoformat()
+    out = Path(args.output or Path(__file__).resolve().parents[2] / "runs" / f"webstone-{date}")
+    summary = webstone.run(
+        out,
+        binary,
+        chromium=chromium,
+        cache=CACHE,
+        cases=args.cases,
+        workers=args.workers,
+        timeout=args.timeout,
+        browser=not args.no_browser_profile,
+    )
+    print((out / "summary.md").read_text(), end="")
+    return 0 if summary["engines"] else 3
+
+
 def cmd_revisit(args) -> int:
     from . import revisit
 
@@ -408,6 +439,20 @@ def main(argv: list[str] | None = None) -> int:
     c.add_argument("--pageon", help="the pageon binary (default: $PAGEON or `pageon` on PATH)")
     c.add_argument("--json", action="store_true")
     c.set_defaults(fn=cmd_engines)
+
+    c = sub.add_parser("webstone", help="LexBench-Web-Fetch (Webstone, pinned) for pageon and Chromium, live web")
+    c.add_argument("--pageon", help="the pageon binary (default: $PAGEON_BIN or `pageon` on PATH)")
+    c.add_argument("--output", help="run directory (default: bench/runs/webstone-<date>)")
+    c.add_argument("--cases", help="comma-separated task ids (default: all 532)")
+    c.add_argument("--workers", type=int, default=4)
+    c.add_argument("--timeout", type=int, default=30, help="seconds per task (the harness default)")
+    c.add_argument("--no-chromium", action="store_true", help="score pageon alone")
+    c.add_argument(
+        "--no-browser-profile",
+        action="store_true",
+        help="skip the pageon-browser row (--profile chrome --robots ignore; needs the chrome feature)",
+    )
+    c.set_defaults(fn=cmd_webstone)
 
     c = sub.add_parser("revisit", help="first view cold vs warm from the state directory's HTTP cache")
     c.add_argument("--runs", type=int, default=7)

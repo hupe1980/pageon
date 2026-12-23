@@ -25,6 +25,19 @@ uv run --locked pageon-bench engines ep.json --runs 5 --json
 
 If either engine fails, the command exits nonzero and keeps the other result. Check the [timing boundaries](https://hupe1980.github.io/pageon/docs/benchmarks/#compare-pageon-and-chromium) before interpreting differences.
 
+## Score live fetching on Webstone
+
+`webstone` runs LexBench-Web-Fetch (532 tasks, the harness's `category-balanced` set) through the [Webstone](https://github.com/lexmount/webstone) harness at a pinned commit, scored by the harness's own code with no model judge. pageon runs twice beside Chromium on the same host and day: `pageon` with its defaults (an agent that says so and honours robots.txt), and `pageon-browser` as a person's visit (`--profile chrome --robots ignore`: Chrome 159 at every layer, and no robots.txt check, which is for crawlers). It reads live sites and needs Node, uv and a pageon built with the `chrome` feature.
+
+```sh
+cargo build --release -p pageon --features chrome
+cd bench
+uv run --locked playwright install chromium
+uv run --locked pageon-bench webstone --pageon ../target/release/pageon
+```
+
+The run goes to `runs/webstone-<date>/`. `run.json` holds the versions, host and each row's flags. `tasks.jsonl` has one line per task and engine with the URL, verdict, cause and timing; headers, cookies and bodies are never kept. `summary.md` lists every category and both totals, with and without the access-restricted (bot-protected) tasks. Failures are grouped by cause (refused, robots, timeout, engine error, empty content, wrong region), and for each pageon row the tasks another engine passed are ranked. Tasks the pinned harness's own preflight refuses for every engine (16 image and video tasks in this edition) are left out and listed in `run.json`. `--no-browser-profile` skips the second row; `--cases ID,…` runs a subset, which is no headline result.
+
 ## Measure sandbox startup
 
 Run this from the repository root on an idle host.
