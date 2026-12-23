@@ -36,24 +36,25 @@ impl std::fmt::Display for LoadError {
 
 impl std::error::Error for LoadError {}
 
-fn selectors(response: &[(String, String)]) -> Option<Vec<&'static str>> {
-    let mut names = vec!["accept", "content-type"];
+fn selectors(response: &[(String, String)]) -> Option<Vec<String>> {
+    let mut names = vec!["accept".to_string(), "content-type".to_string()];
     for (_, vary) in response
         .iter()
         .filter(|(k, _)| k.eq_ignore_ascii_case("vary"))
     {
         for field in vary.split(',') {
-            let name = match field.trim().to_ascii_lowercase().as_str() {
-                "accept" | "content-type" => continue,
-                "accept-language" => "accept-language",
-                "accept-encoding" => "accept-encoding",
-                "origin" => "origin",
-                "user-agent" => "user-agent",
-                "sec-fetch-site" => "sec-fetch-site",
-                "sec-fetch-mode" => "sec-fetch-mode",
-                "sec-fetch-dest" => "sec-fetch-dest",
-                _ => return None,
-            };
+            let name = field.trim().to_ascii_lowercase();
+            if name.is_empty() {
+                continue;
+            }
+            // `*` matches no stored response; a name must be an HTTP token.
+            if !name
+                .bytes()
+                .all(|b| b.is_ascii_alphanumeric() || b"!#$%&'*+-.^_`|~".contains(&b))
+                || name == "*"
+            {
+                return None;
+            }
             if !names.contains(&name) {
                 names.push(name);
             }
@@ -62,6 +63,23 @@ fn selectors(response: &[(String, String)]) -> Option<Vec<&'static str>> {
     names.sort_unstable();
     Some(names)
 }
+
+/// Request headers whose values are public representation selectors: fingerprinted by value.
+/// Any other header a response varies on is fingerprinted only when the request did not send
+/// it (its absence); a request that sent it gets no identity, so its value is never hashed.
+const PUBLIC: [&str; 11] = [
+    "accept",
+    "accept-encoding",
+    "accept-language",
+    "access-control-request-headers",
+    "access-control-request-method",
+    "content-type",
+    "origin",
+    "sec-fetch-dest",
+    "sec-fetch-mode",
+    "sec-fetch-site",
+    "user-agent",
+];
 
 /// Only fingerprint public representation selectors. Unknown Vary fields may
 /// name private data. No credential value is needed to diagnose a mismatch.
@@ -84,13 +102,17 @@ pub(crate) fn identity(req: &Request, response: &[(String, String)]) -> Option<S
     field(req.source.destination.as_bytes());
     field(&req.source.frame.to_le_bytes());
     field(&req.source.generation.to_le_bytes());
-    for name in names {
+    for name in &names {
         field(name.as_bytes());
+        let public = PUBLIC.contains(&name.as_str());
         for (_, value) in req
             .headers
             .iter()
             .filter(|(k, _)| k.eq_ignore_ascii_case(name))
         {
+            if !public {
+                return None;
+            }
             if value.contains("[redacted]") || value.contains(char::is_control) {
                 return None;
             }
@@ -374,5 +396,36 @@ impl Env for Replay {
 
     fn profile(&self) -> crate::Profile {
         self.log.profile
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn vary(v: &str) -> Vec<(String, String)> {
+        vec![("Vary".into(), v.into())]
+    }
+
+    /// Next.js and storage services vary on headers outside the public list: a request that
+    /// did not send them is fingerprinted by their absence, one that did gets no identity.
+    #[test]
+    fn unknown_vary_names_fingerprint_only_their_absence() {
+        let resp = vary("RSC, Next-Router-State-Tree, Cookie");
+        let plain = Request::get("https://a.test/");
+        assert!(identity(&plain, &resp).is_some());
+        let mut cookie = Request::get("https://a.test/");
+        cookie.headers.push(("Cookie".into(), "sid=private".into()));
+        assert_eq!(identity(&cookie, &resp), None);
+        // A public selector is fingerprinted by value.
+        let resp = vary("Access-Control-Request-Method, Origin");
+        let mut a = Request::get("https://a.test/");
+        a.headers.push(("Origin".into(), "https://a.test".into()));
+        let mut b = a.clone();
+        b.headers[0].1 = "https://b.test".into();
+        assert_ne!(identity(&a, &resp), identity(&b, &resp));
+        // `*` and malformed names are refused.
+        assert_eq!(selectors(&vary("*")), None);
+        assert_eq!(selectors(&vary("a b")), None);
     }
 }
