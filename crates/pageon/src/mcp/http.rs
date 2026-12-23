@@ -46,6 +46,8 @@ pub(super) fn serve(
     eprintln!("MCP endpoint: http://127.0.0.1:{port}{path}");
     let mut server = Server::new(true, otlp, extras);
     for stream in listener.incoming().flatten() {
+        // Replies go out in more than one write; Nagle would hold the tail for a delayed ACK.
+        let _ = stream.set_nodelay(true);
         handle(b, &mut server, &stream, &path, &options.allow_origins);
     }
     Ok(())

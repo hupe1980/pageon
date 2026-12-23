@@ -108,6 +108,7 @@ impl Live {
                     // Accepted sockets may inherit the listener's non-blocking mode (BSD, macOS):
                     // a request whose bytes have not arrived yet would fail at once.
                     let _ = stream.set_nonblocking(false);
+                    let _ = stream.set_nodelay(true);
                     // A broken request only affects its own connection.
                     let _ = self.view.handle(stream, driver);
                     if self.view.done {

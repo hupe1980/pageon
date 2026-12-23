@@ -12,6 +12,10 @@ All notable changes to this project are documented here. The format follows
 - The text view starts a block on a new line after inline content (`Learn more` and the next paragraph were joined).
 - `pageon --help` lists `crawl` under One-shot.
 
+### Changed
+
+- The MCP HTTP endpoint, viewer and takeover servers set `TCP_NODELAY`, so a reply's last write is not held for a delayed ACK.
+
 ## [0.10.0] - 2026-12-23
 
 ### Breaking changes
