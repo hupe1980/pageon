@@ -124,9 +124,40 @@ class PageonProvider(Provider):
                 error_message=last_line(err),
                 metadata=metadata,
             )
+        name = title(out)
+        if content_type(err).startswith("text/plain"):
+            # A plain-text document: pageon's Markdown fences it to keep its layout. The text
+            # itself is the answer, declared as plain text, as Chromium's document projection
+            # declares a text file.
+            out = plain_text(out)
+            metadata["answer_format"] = "plain_text"
         return ProviderResult(
-            ok=True, content=out, status_code=status, final_url=final_url, title=title(out), metadata=metadata
+            ok=True, content=out, status_code=status, final_url=final_url, title=name, metadata=metadata
         )
+
+
+def content_type(stderr: str) -> str:
+    """The media type from the summary line (``URL · 200 · text/html · …``)."""
+    for line in stderr.splitlines():
+        parts = line.split(" · ")
+        if len(parts) >= 3 and "/" in parts[2]:
+            return parts[2].strip().lower()
+    return ""
+
+
+def plain_text(markdown: str) -> str:
+    """The text of a fenced plain-text document view, without the view's header and fence."""
+    lines = markdown.splitlines()
+    if lines and lines[0].startswith("@markdown"):
+        lines = lines[1:]
+    while lines and not lines[0].strip():
+        lines = lines[1:]
+    if lines and lines[0].startswith("```"):
+        fence = lines[0]
+        end = max((i for i, line in enumerate(lines) if i > 0 and line == fence), default=None)
+        if end is not None:
+            lines = lines[1:end]
+    return "\n".join(lines) + "\n"
 
 
 def summary(stderr: str, url: str) -> tuple[str, int | None]:
