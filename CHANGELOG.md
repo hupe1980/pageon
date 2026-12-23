@@ -20,6 +20,7 @@ All notable changes to this project are documented here. The format follows
 ### Added
 
 - Screenshots paint inline `<svg>`: icons take `currentColor` and the page CSS `fill`/`stroke` of the `<svg>`, and `<use>` reaches sprite-sheet symbols anywhere in the document. Before, inline SVG was left blank without a note.
+- Inline `<svg>` boxes are sized as in Chromium: by `width`/`height` attributes (numbers or `px`), the `viewBox` ratio, and the 300×150 default. Before, an `<svg>` with no CSS size was laid out empty, so icon buttons were too small and click points moved. A new geometry fixture checks the cases against Chromium.
 - `pageon workflow export FLOW.json` writes a workflow as a Playwright test: each step on a role-and-name locator, checks as assertions with pageon's matching, parameters from `PAGEON_PARAM_<NAME>`, secrets only from `PAGEON_SECRET_<NAME>`. MCP `browser_workflow_save` takes `playwright: true`; Python `Tab.playwright_test()`; Rust `workflow::playwright`. Steps without a faithful Playwright form fail the export, naming the step.
 - `labels` on `select`, `textarea`, `button` and `output`, and a live `select.selectedOptions` (Playwright's `getByRole` found no labelled select without them).
 - The view header says `pixels:N%` when canvases, video, embedded objects or images without a text alternative cover at least 40 % of the viewport, so an agent knows to take a screenshot.

@@ -36,14 +36,31 @@ const DEFAULT_OBJECT_SIZE: taffy::Size<f32> = taffy::Size {
 
 /// The intrinsic dimensions and default object size of a replaced element given by its tag:
 /// an image without a loaded resource has none and a zero default object size; a canvas has
-/// the size and ratio of its `width`/`height` (default 300×150); other replaced elements
-/// (video, iframe, embed) have none and the 300×150 default object size.
+/// the size and ratio of its `width`/`height` (default 300×150); an inline `<svg>` has the
+/// size of its absolute `width`/`height` and the ratio of its `viewBox` (else of both
+/// attributes), as SVG 2 §8.2 and Chromium give them; other replaced elements (video,
+/// iframe, embed) have none and the 300×150 default object size.
 fn tag_intrinsic_sizes(
     tag: &LocalName,
     attr_size: taffy::Size<Option<f32>>,
+    view_box: Option<&str>,
 ) -> (IntrinsicSizes, taffy::Size<f32>) {
-    if *tag == local_name!("img") || *tag == local_name!("svg") {
+    if *tag == local_name!("img") {
         return (IntrinsicSizes::default(), taffy::Size::ZERO);
+    }
+    if *tag == local_name!("svg") {
+        let ratio = view_box
+            .and_then(view_box_ratio)
+            .or_else(|| Some(attr_size.width? / attr_size.height?))
+            .filter(|r| r.is_finite() && *r > 0.0);
+        return (
+            IntrinsicSizes {
+                width: attr_size.width,
+                height: attr_size.height,
+                ratio,
+            },
+            DEFAULT_OBJECT_SIZE,
+        );
     }
     if *tag == local_name!("canvas") {
         let width = attr_size.width.unwrap_or(300.0);
@@ -58,6 +75,36 @@ fn tag_intrinsic_sizes(
         );
     }
     (IntrinsicSizes::default(), DEFAULT_OBJECT_SIZE)
+}
+
+/// A `width`/`height` attribute as an absolute length in CSS pixels: a number, optionally
+/// with `px`; a percentage, `auto` or a negative value gives none.
+fn absolute_length(value: &str) -> Option<f32> {
+    let value = value.trim();
+    let number = value.strip_suffix("px").unwrap_or(value).trim_end();
+    number
+        .parse::<f32>()
+        .ok()
+        .filter(|n| n.is_finite() && *n >= 0.0)
+}
+
+/// The aspect ratio of an SVG `viewBox` (`min-x min-y width height`, separated by spaces
+/// or commas); none when it is malformed or a side is not a positive finite number, which
+/// disables it.
+fn view_box_ratio(view_box: &str) -> Option<f32> {
+    let mut numbers = view_box
+        .split(|c: char| c.is_ascii_whitespace() || c == ',')
+        .filter(|s| !s.is_empty())
+        .map(|s| s.parse::<f32>().ok());
+    let (_, _, width, height) = (
+        numbers.next()??,
+        numbers.next()??,
+        numbers.next()??,
+        numbers.next()??,
+    );
+    let ratio = width / height;
+    (numbers.next().is_none() && width > 0.0 && height > 0.0 && ratio.is_finite() && ratio > 0.0)
+        .then_some(ratio)
 }
 
 /// Resolves a `calc()` length-percentage Taffy holds as a handle (a pointer).
@@ -258,12 +305,8 @@ impl Pass<'_> {
                     // `width`/`height` attributes are already in the style (presentational
                     // hints); they are read here only where they give the intrinsic size.
                     let attr_size = taffy::Size {
-                        width: node
-                            .attr(&local_name!("width"))
-                            .and_then(|v| v.parse::<f32>().ok()),
-                        height: node
-                            .attr(&local_name!("height"))
-                            .and_then(|v| v.parse::<f32>().ok()),
+                        width: node.attr(&local_name!("width")).and_then(absolute_length),
+                        height: node.attr(&local_name!("height")).and_then(absolute_length),
                     };
                     let (intrinsic_sizes, default_object_size) = match &node.special {
                         Special::Image(Some(image)) => match &**image {
@@ -281,7 +324,9 @@ impl Pass<'_> {
                             Decoded::Failed(_) => (IntrinsicSizes::default(), taffy::Size::ZERO),
                         },
                         Special::Image(None) => (IntrinsicSizes::default(), taffy::Size::ZERO),
-                        _ => tag_intrinsic_sizes(&tag, attr_size),
+                        _ => {
+                            tag_intrinsic_sizes(&tag, attr_size, node.attr(&local_name!("viewBox")))
+                        }
                     };
                     let context = ReplacedContext {
                         intrinsic_sizes,
@@ -669,5 +714,34 @@ impl Iterator for RefCellChildIter<'_> {
         let id = *self.items.get(self.idx)?;
         self.idx += 1;
         Some(NodeId::from(id))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{absolute_length, view_box_ratio};
+
+    #[test]
+    fn svg_size_attributes_are_absolute_lengths_only() {
+        assert_eq!(absolute_length("24"), Some(24.0));
+        assert_eq!(absolute_length(" 24px "), Some(24.0));
+        assert_eq!(absolute_length("50%"), None);
+        assert_eq!(absolute_length("auto"), None);
+        assert_eq!(absolute_length("-3"), None);
+        assert_eq!(absolute_length("1em"), None);
+        assert_eq!(absolute_length("NaN"), None);
+        assert_eq!(absolute_length("inf"), None);
+    }
+
+    #[test]
+    fn a_view_box_gives_its_ratio_unless_malformed() {
+        assert_eq!(view_box_ratio("0 0 10 5"), Some(2.0));
+        assert_eq!(view_box_ratio("0,0, 8 ,2"), Some(4.0));
+        assert_eq!(view_box_ratio("0 0 0 10"), None);
+        assert_eq!(view_box_ratio("0 0 10"), None);
+        assert_eq!(view_box_ratio("0 0 10 5 1"), None);
+        assert_eq!(view_box_ratio("a b c d"), None);
+        assert_eq!(view_box_ratio("0 0 NaN 1"), None);
+        assert_eq!(view_box_ratio("0 0 inf 1"), None);
     }
 }

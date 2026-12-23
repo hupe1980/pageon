@@ -388,9 +388,9 @@ pub(crate) struct Build<'a> {
 }
 
 /// Attributes layout reads.
-const ATTRS: [&str; 14] = [
+const ATTRS: [&str; 15] = [
     "id", "for", "disabled", "type", "rows", "cols", "width", "height", "start", "reversed",
-    "value", "colspan", "rowspan", "span",
+    "value", "colspan", "rowspan", "span", "viewBox",
 ];
 
 pub(crate) fn redact(text: &str, secrets: &[String]) -> String {

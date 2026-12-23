@@ -42,7 +42,10 @@ what was masked.
 Boxes, text, images (PNG, JPEG, GIF, WebP, SVG), canvases, inline `<svg>` icons and frames.
 Inline SVG takes `currentColor` and a `fill` or `stroke` set on the `<svg>` by the page's CSS,
 and `<use>` reaches symbols defined anywhere in the document (icon sprite sheets); CSS rules
-aimed at the shapes inside an `<svg>` are not applied. Video, `<object>`, `<embed>` and
+aimed at the shapes inside an `<svg>` are not applied. An `<svg>` is sized as in Chromium: by
+its CSS, else its `width`/`height` attributes, with the `viewBox` giving the ratio; one with
+only a `viewBox` fills the width of its line, and one with neither is 300×150. One gap: as a
+flex item, a `viewBox`-only `<svg>` starts from 300 px wide where Chromium fills the row. Video, `<object>`, `<embed>` and
 characters without a bundled glyph (CJK, emoji) are not painted, and the notes say so.
 
 ## How secret fields appear

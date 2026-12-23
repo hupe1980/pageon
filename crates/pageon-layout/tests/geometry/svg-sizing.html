@@ -1,0 +1,25 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<title>Inline SVG sizing</title>
+<style>
+  body { margin: 8px; font: 16px/1.25 sans-serif; }
+  .box { width: 400px; margin-bottom: 4px; }
+  .flex { display: flex; }
+  svg { vertical-align: top; }
+</style>
+</head>
+<body>
+<div class="box"><svg viewBox="0 0 10 5"></svg></div>
+<div class="box"><svg></svg></div>
+<div class="box"><svg width="20" viewBox="0 0 10 5"></svg></div>
+<div class="box"><svg height="20" viewBox="0 0 10 5"></svg></div>
+<div class="box flex"><svg width="30" viewBox="0 0 10 5"></svg><svg style="width:auto;height:20px" viewBox="0 0 1 1"></svg></div>
+<div class="box"><svg width="50%" viewBox="0 0 10 5"></svg></div>
+<div class="box"><svg style="display:block" viewBox="0,0,8,2"></svg></div>
+<div class="box"><svg width="24px" height="24px"></svg> <svg width="60" height="30"></svg></div>
+<div class="box"><svg width="40" viewBox="0 0 0 10"></svg></div>
+<div class="box"><svg style="width:100px;height:auto" viewBox="0 0 4 1"></svg></div>
+</body>
+</html>
