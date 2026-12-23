@@ -10,6 +10,11 @@ implementations:
 | `Recording` | Wraps an environment and records responses and actions as private JSON |
 | `Replay` | Looks up unused fixture responses by method and URL offline |
 
+`pageon_env::cache` is the HTTP cache (RFC 9111): keyed like Chrome by top-level site, frame
+site, cross-site navigation and URL; fresh reuse, `ETag`/`Last-Modified` validation,
+`stale-while-revalidate`, `Vary` and `No-Vary-Search`. A session keeps one on its virtual clock,
+so replays see the same hits. `Live::with_state_dir` persists the live one.
+
 A custom synchronous `Env` can use `command_remaining()` to shorten blocking waits.
 Pass that duration explicitly to worker threads. A cancelled sandbox marks the active
 recording incomplete, so strict replay rejects it.
@@ -64,5 +69,7 @@ Chrome's 6 MiB) plus 64 KiB below its charged queue.
 `Env` is also the place to intercept or mock requests: wrap any implementation and answer, block
 or rewrite what it is asked for. [`pageon-net`](../pageon-net) applies the browser's rules
 (cookies, CORS, egress) on top.
+
+Part of [pageon](https://github.com/hupe1980/pageon), a headless browser engine for AI agents ([docs](https://hupe1980.github.io/pageon/docs/)).
 
 MIT OR Apache-2.0.

@@ -24,6 +24,7 @@ pub use deadline::{PayloadBudget, command_remaining, with_deadline};
 mod identity;
 mod import;
 mod live;
+mod no_vary_search;
 mod profile;
 mod realtime;
 mod record;

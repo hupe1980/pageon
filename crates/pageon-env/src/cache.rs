@@ -7,7 +7,9 @@
 //! (`max-age`, `Expires`, or 10 % of its age since `Last-Modified`), validated with
 //! `If-None-Match` / `If-Modified-Since` once stale (a `304` refreshes it), served stale once
 //! within `stale-while-revalidate` (the next use validates), and matched on the request
-//! headers its `Vary` names. Unsafe methods invalidate their URL.
+//! headers its `Vary` names. A response with `No-Vary-Search` also serves URLs whose query
+//! is equivalent under it (other tracking parameters, another order), as in Chrome. Unsafe
+//! methods invalidate their URL.
 //!
 //! A session keeps one in memory on its load clock, so a replay sees the same hits. The live
 //! environment keeps another on the real clock and saves it in the state directory
@@ -21,6 +23,8 @@ const MAX_ENTRY: usize = 8 << 20;
 const MAX_BYTES: usize = 64 << 20;
 /// Longest heuristic freshness (ms).
 const MAX_HEURISTIC: u64 = 7 * 24 * 3600 * 1000;
+/// Most URLs per path searched for a `No-Vary-Search` match, so a miss costs a bounded scan.
+const MAX_EQUIVALENT: usize = 32;
 /// Statuses cacheable without explicit freshness (RFC 9110 §15.1).
 const HEURISTIC_STATUSES: [u16; 11] = [200, 203, 204, 300, 301, 308, 404, 405, 410, 414, 501];
 /// Headers a `304` never updates (RFC 9111 §3.2).
@@ -90,6 +94,16 @@ pub enum Lookup {
 pub struct Cache {
     entries: HashMap<Key, Vec<Entry>>,
     bytes: usize,
+    /// The URLs stored with a `No-Vary-Search` config, by their key with the query removed.
+    by_path: HashMap<Key, Vec<String>>,
+}
+
+/// A key with its URL cut before the query: where `No-Vary-Search` matches are looked for.
+fn path_key(key: &Key) -> Key {
+    Key {
+        url: crate::no_vary_search::split(&key.url).0.to_string(),
+        ..key.clone()
+    }
 }
 
 fn directives(headers: &[(String, String)]) -> Vec<(String, Option<String>)> {
@@ -237,11 +251,10 @@ impl Cache {
         let force = has(&req, "no-cache")
             || seconds(&req, "max-age") == Some(0)
             || header(request, "pragma").is_some_and(|p| p.contains("no-cache"));
-        let Some(e) = self
-            .entries
-            .get_mut(key)
-            .and_then(|v| v.iter_mut().find(|e| e.matches(request)))
-        else {
+        let Some((stored, i)) = self.find(key, request) else {
+            return Lookup::Miss;
+        };
+        let Some(e) = self.entries.get_mut(&stored).and_then(|v| v.get_mut(i)) else {
             return Lookup::Miss;
         };
         let age = e.age(now);
@@ -314,8 +327,8 @@ impl Cache {
         not_modified: &[(String, String)],
         now: u64,
     ) -> Option<Entry> {
-        let list = self.entries.get_mut(key)?;
-        let i = list.iter().position(|e| e.matches(request))?;
+        let (stored, i) = self.find(key, request)?;
+        let list = self.entries.get_mut(&stored)?;
         let mut e = list.remove(i);
         self.bytes -= e.size();
         for (k, _) in not_modified {
@@ -337,17 +350,57 @@ impl Cache {
         e.initial_age = initial_age(&e.headers, now);
         e.stored = now;
         e.stale_served = false;
-        self.insert(key.clone(), e.clone());
+        self.insert(stored, e.clone());
         Some(e)
     }
 
+    /// The stored response for a request: by its URL, else (the most recent) one stored for
+    /// an equivalent URL under that response's `No-Vary-Search`; `Vary` applies to both.
+    fn find(&self, key: &Key, request: &[(String, String)]) -> Option<(Key, usize)> {
+        if let Some(i) = self
+            .entries
+            .get(key)
+            .and_then(|v| v.iter().position(|e| e.matches(request)))
+        {
+            return Some((key.clone(), i));
+        }
+        let mut best: Option<(u64, Key, usize)> = None;
+        for url in self.by_path.get(&path_key(key))?.iter() {
+            let other = Key {
+                url: url.clone(),
+                ..key.clone()
+            };
+            for (i, e) in self.entries.get(&other).into_iter().flatten().enumerate() {
+                if best.as_ref().is_some_and(|(at, ..)| *at >= e.stored)
+                    || !e.matches(request)
+                    || !crate::no_vary_search::Config::of(&e.headers).equivalent(&key.url, url)
+                {
+                    continue;
+                }
+                best = Some((e.stored, other.clone(), i));
+            }
+        }
+        best.map(|(_, k, i)| (k, i))
+    }
+
     /// Drops every stored response for `url` (an unsafe method succeeded on it).
+    /// Responses stored for another URL that `No-Vary-Search` makes equivalent go too, so
+    /// none of them serves `url` stale.
     pub fn invalidate(&mut self, url: &str) {
         let keys: Vec<Key> = self
             .entries
-            .keys()
-            .filter(|k| k.url == url)
-            .cloned()
+            .iter()
+            .filter(|(k, list)| {
+                k.url == url
+                    || self
+                        .by_path
+                        .get(&path_key(k))
+                        .is_some_and(|urls| urls.contains(&k.url))
+                        && list.iter().any(|e| {
+                            crate::no_vary_search::Config::of(&e.headers).equivalent(url, &k.url)
+                        })
+            })
+            .map(|(k, _)| k.clone())
             .collect();
         for k in keys {
             self.remove(&k);
@@ -357,17 +410,39 @@ impl Cache {
     fn remove(&mut self, key: &Key) {
         if let Some(list) = self.entries.remove(key) {
             self.bytes -= list.iter().map(Entry::size).sum::<usize>();
+            self.unindex(key);
+        }
+    }
+
+    fn unindex(&mut self, key: &Key) {
+        let path = path_key(key);
+        if let Some(urls) = self.by_path.get_mut(&path) {
+            urls.retain(|u| *u != key.url);
+            if urls.is_empty() {
+                self.by_path.remove(&path);
+            }
         }
     }
 
     fn insert(&mut self, key: Key, entry: Entry) {
-        let list = self.entries.entry(key).or_default();
+        let list = self.entries.entry(key.clone()).or_default();
         if let Some(i) = list.iter().position(|e| e.vary == entry.vary) {
             self.bytes -= list[i].size();
             list.remove(i);
         }
         self.bytes += entry.size();
+        let indexed = !crate::no_vary_search::Config::of(&entry.headers).is_default();
         list.push(entry);
+        if indexed {
+            let urls = self.by_path.entry(path_key(&key)).or_default();
+            if !urls.contains(&key.url) {
+                // The oldest URL leaves the index (its entry stays reachable by its own URL).
+                if urls.len() >= MAX_EQUIVALENT {
+                    urls.remove(0);
+                }
+                urls.push(key.url.clone());
+            }
+        }
         while self.bytes > MAX_BYTES {
             let Some(oldest) = self
                 .entries
@@ -489,6 +564,136 @@ mod tests {
             n as u64,
         );
         assert!(matches!(c.lookup(&key(n), &[], n as u64), Lookup::Miss));
+    }
+
+    #[test]
+    fn no_vary_search_serves_equivalent_urls_within_vary_and_partitions() {
+        let mut c = Cache::default();
+        let key = |site: &str, url: &str| Key {
+            site: site.into(),
+            frame: site.into(),
+            cross_site_nav: false,
+            url: url.into(),
+        };
+        let a = "https://a.test";
+        let headers = |nvs: &str| {
+            vec![
+                ("cache-control".to_string(), "max-age=60".to_string()),
+                ("etag".to_string(), "\"v1\"".to_string()),
+                ("vary".to_string(), "accept-language".to_string()),
+                ("no-vary-search".to_string(), nvs.to_string()),
+            ]
+        };
+        let de = [("accept-language".to_string(), "de".to_string())];
+        let en = [("accept-language".to_string(), "en".to_string())];
+        let nvs = r#"key-order, params=("utm_source")"#;
+        c.store(
+            key(a, "https://a.test/p?id=1&utm_source=mail"),
+            &de,
+            200,
+            &headers(nvs),
+            b"one",
+            0,
+        );
+        let body = |l: Lookup| match l {
+            Lookup::Fresh(e) => Some(e.body),
+            _ => None,
+        };
+        // Another tracking value and another order hit; Vary still applies.
+        assert_eq!(
+            body(c.lookup(&key(a, "https://a.test/p?utm_source=x&id=1"), &de, 1)),
+            Some(b"one".to_vec())
+        );
+        assert_eq!(
+            body(c.lookup(&key(a, "https://a.test/p?id=1"), &de, 1)),
+            Some(b"one".to_vec())
+        );
+        assert!(matches!(
+            c.lookup(&key(a, "https://a.test/p?id=1"), &en, 1),
+            Lookup::Miss
+        ));
+        assert!(matches!(
+            c.lookup(&key(a, "https://a.test/p?id=2"), &de, 1),
+            Lookup::Miss
+        ));
+        assert!(matches!(
+            c.lookup(&key(a, "https://a.test/q?id=1"), &de, 1),
+            Lookup::Miss
+        ));
+        // Another top-level site never sees it.
+        assert!(matches!(
+            c.lookup(&key("https://b.test", "https://a.test/p?id=1"), &de, 1),
+            Lookup::Miss
+        ));
+        // The most recent equivalent response wins.
+        c.store(
+            key(a, "https://a.test/p?id=1&utm_source=web"),
+            &de,
+            200,
+            &headers(nvs),
+            b"two",
+            5,
+        );
+        assert_eq!(
+            body(c.lookup(&key(a, "https://a.test/p?id=1&utm_source=ad"), &de, 6)),
+            Some(b"two".to_vec())
+        );
+        // Stale: validated with the stored validators, and a 304 refreshes the stored entry.
+        assert!(matches!(
+            c.lookup(&key(a, "https://a.test/p?id=1"), &de, 70_000),
+            Lookup::Validate(_)
+        ));
+        let refreshed = c.refresh(
+            &key(a, "https://a.test/p?id=1"),
+            &de,
+            &[("cache-control".into(), "max-age=600".into())],
+            70_000,
+        );
+        assert_eq!(refreshed.map(|e| e.body), Some(b"two".to_vec()));
+        assert_eq!(
+            body(c.lookup(&key(a, "https://a.test/p?id=1&utm_source=z"), &de, 70_001)),
+            Some(b"two".to_vec())
+        );
+        // A malformed field is the default: only the exact URL matches.
+        c.store(
+            key(a, "https://a.test/r?x=1&t=1"),
+            &de,
+            200,
+            &headers("params=?1"),
+            b"r",
+            0,
+        );
+        assert!(matches!(
+            c.lookup(&key(a, "https://a.test/r?x=1"), &de, 1),
+            Lookup::Miss
+        ));
+        assert!(!c.by_path.contains_key(&key(a, "https://a.test/r")));
+        // Invalidating an equivalent URL drops every stored response that serves it, and the
+        // index with them.
+        c.invalidate("https://a.test/p?id=1");
+        assert!(matches!(
+            c.lookup(&key(a, "https://a.test/p?id=1&utm_source=web"), &de, 70_002),
+            Lookup::Miss
+        ));
+        assert!(c.by_path.is_empty());
+        // At most MAX_EQUIVALENT URLs per path are searched.
+        for i in 0..MAX_EQUIVALENT + 8 {
+            let url = format!("https://a.test/s?id={i}&utm_source=x");
+            c.store(key(a, &url), &de, 200, &headers(nvs), b"s", 0);
+        }
+        assert_eq!(c.by_path[&key(a, "https://a.test/s")].len(), MAX_EQUIVALENT);
+        assert!(matches!(
+            c.lookup(&key(a, "https://a.test/s?id=0&utm_source=y"), &de, 1),
+            Lookup::Miss
+        ));
+        assert!(matches!(
+            c.lookup(&key(a, "https://a.test/s?id=0&utm_source=x"), &de, 1),
+            Lookup::Fresh(_)
+        ));
+        assert!(matches!(
+            c.lookup(&key(a, "https://a.test/s?id=39&utm_source=y"), &de, 1),
+            Lookup::Fresh(_)
+        ));
     }
 
     #[test]

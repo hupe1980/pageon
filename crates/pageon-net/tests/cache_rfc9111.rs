@@ -360,3 +360,35 @@ fn a_navigation_another_site_started_gets_its_own_entry() {
     assert!(sent[1].source.cross_site_nav, "{:?}", sent[1].source);
     assert_eq!(sent[1].source.frame_site, "https://a.test");
 }
+
+#[test]
+fn no_vary_search_reuses_a_response_for_an_equivalent_url() {
+    let (mut net, env) = (Net::default(), Script::default());
+    let at = |url: &str| {
+        FetchRequest::subresource(
+            Url::parse(url).unwrap(),
+            Dest::Script,
+            client("https://a.test"),
+        )
+    };
+    env.reply(
+        200,
+        &[
+            ("cache-control", "max-age=60"),
+            ("no-vary-search", r#"key-order, params=("utm_source")"#),
+        ],
+        "v1",
+    );
+    env.reply(200, &[("cache-control", "max-age=60")], "other");
+    let first = "https://a.test/app.js?v=1&utm_source=mail";
+    assert_eq!(get_with(&mut net, &env, at(first), T0), "v1");
+    // Another tracking value, another order: served from the cache.
+    let same = "https://a.test/app.js?utm_source=feed&v=1";
+    assert_eq!(get_with(&mut net, &env, at(same), T0 + SEC), "v1");
+    assert_eq!(last_log(&mut net), (true, false, Some(200)));
+    assert_eq!(env.sent(), 1);
+    // A parameter it varies on goes to the network.
+    let other = "https://a.test/app.js?v=2";
+    assert_eq!(get_with(&mut net, &env, at(other), T0 + SEC), "other");
+    assert_eq!(env.sent(), 2);
+}

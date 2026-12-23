@@ -6,10 +6,10 @@ rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
 authors.workspace = true
-description = "pageon's single seam for nondeterminism: network (requests and realtime connections), clock and randomness, live, recorded or replayed"
+description = "Network, clock and randomness for a browser engine, live, recorded or replayed, with an RFC 9111 HTTP cache"
 readme = "README.md"
-keywords = ["browser", "determinism", "replay", "agents"]
-categories = ["web-programming"]
+keywords = ["browser", "replay", "http-cache", "determinism", "record"]
+categories = ["web-programming", "caching"]
 
 [dependencies]
 tempfile = "3"
@@ -19,6 +19,7 @@ serde_json.workspace = true
 base64 = "0.22"
 aws-lc-rs = "1.19"
 url = "2"
+percent-encoding = "2"
 tokio = { version = "1", features = ["rt", "rt-multi-thread", "time", "sync", "net"] }
 futures-util = { version = "0.3", default-features = false, features = ["sink"] }
 # Every connection: vetted dialing, TLS, HTTP/1.1 and HTTP/2, WebSockets, socket counters.
