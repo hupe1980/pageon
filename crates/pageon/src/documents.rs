@@ -177,389 +177,141 @@ pub(crate) struct Pdf {
     pub(crate) pages: usize,
 }
 
-/// A link annotation: its rectangle (user space) and URI.
-type Link = ((f64, f64, f64, f64), String);
-
-/// One character as the PDF placed it (user space, y up).
-#[derive(Debug, Clone)]
-struct Glyph {
-    x: f64,
-    y: f64,
-    end: f64,
-    size: f64,
-    text: String,
-}
-
-#[derive(Default)]
-struct PageText {
-    box_: (f64, f64, f64, f64),
-    glyphs: Vec<Glyph>,
-}
-
-#[derive(Default)]
-struct Collect {
-    pages: Vec<PageText>,
-}
-
-impl pdf_extract::OutputDev for Collect {
-    fn begin_page(
-        &mut self,
-        _: u32,
-        b: &pdf_extract::MediaBox,
-        _: Option<(f64, f64, f64, f64)>,
-    ) -> Result<(), pdf_extract::OutputError> {
-        self.pages.push(PageText {
-            box_: (b.llx, b.lly, b.urx, b.ury),
-            ..PageText::default()
-        });
-        Ok(())
-    }
-    fn end_page(&mut self) -> Result<(), pdf_extract::OutputError> {
-        Ok(())
-    }
-    fn output_character(
-        &mut self,
-        trm: &pdf_extract::Transform,
-        width: f64,
-        _: f64,
-        font_size: f64,
-        text: &str,
-    ) -> Result<(), pdf_extract::OutputError> {
-        // The size after the text matrix: the side of a square of the transformed area.
-        let (vx, vy) = (
-            font_size * (trm.m11 + trm.m21),
-            font_size * (trm.m12 + trm.m22),
-        );
-        let size = (vx * vy).abs().sqrt();
-        if let Some(p) = self.pages.last_mut() {
-            p.glyphs.push(Glyph {
-                x: trm.m31,
-                y: trm.m32,
-                end: trm.m31 + width * size,
-                size,
-                text: unligature(text),
-            });
-        }
-        Ok(())
-    }
-    fn begin_word(&mut self) -> Result<(), pdf_extract::OutputError> {
-        Ok(())
-    }
-    fn end_word(&mut self) -> Result<(), pdf_extract::OutputError> {
-        Ok(())
-    }
-    fn end_line(&mut self) -> Result<(), pdf_extract::OutputError> {
-        Ok(())
-    }
-}
-
-/// One line of a page: its glyphs, size and position.
-struct Line {
-    glyphs: Vec<Glyph>,
-    size: f64,
-    y: f64,
-    hidden: bool,
-}
-
-/// A glyph's text with the typographic ligatures (U+FB00–FB06) spelled out, as `pdftotext`
-/// and pdf.js do: `ﬁ` reads, searches and matches as `fi`.
-fn unligature(text: &str) -> String {
-    let mut out = String::with_capacity(text.len());
-    for c in text.chars() {
-        out.push_str(match c {
-            '\u{FB00}' => "ff",
-            '\u{FB01}' => "fi",
-            '\u{FB02}' => "fl",
-            '\u{FB03}' => "ffi",
-            '\u{FB04}' => "ffl",
-            '\u{FB05}' | '\u{FB06}' => "st",
-            _ => {
-                out.push(c);
-                continue;
+/// Runs as HTML: link runs as links, bare URLs elsewhere linked.
+fn runs_html(out: &mut String, t: &pageon_pdf::Text) {
+    for r in t {
+        match &r.link {
+            Some(url) if safe_target(url) => {
+                let (lead, rest) = r.text.split_at(r.text.len() - r.text.trim_start().len());
+                out.push_str(lead);
+                out.push_str("<a href=\"");
+                escape(out, url);
+                out.push_str("\">");
+                escape(out, rest);
+                out.push_str("</a>");
             }
-        });
+            _ => linked(out, &r.text),
+        }
     }
-    out
 }
 
-fn lines(p: &PageText) -> Vec<Line> {
-    let mut out: Vec<Line> = Vec::new();
-    for g in &p.glyphs {
-        let new_line = match out.last() {
-            None => true,
-            Some(l) => {
-                let last = l.glyphs.last().map_or(0.0, |g| g.end);
-                (g.y - l.y).abs() > l.size.max(g.size) * 0.5 || g.x < last - l.size * 2.0
-            }
-        };
-        if new_line {
-            out.push(Line {
-                glyphs: Vec::new(),
-                size: g.size,
-                y: g.y,
-                hidden: false,
-            });
-        }
-        if let Some(l) = out.last_mut() {
-            l.size = l.size.max(g.size);
-            l.glyphs.push(g.clone());
-        }
-    }
-    let (x0, y0, x1, y1) = p.box_;
-    for l in &mut out {
-        let tiny = l.size < 1.0;
-        let off = l
-            .glyphs
-            .iter()
-            .all(|g| g.end < x0 || g.x > x1 || g.y < y0 || g.y > y1);
-        l.hidden = tiny || off;
-    }
-    out.retain(|l| l.glyphs.iter().any(|g| !g.text.trim().is_empty()));
-    out
+/// A repeated line's key: digits as `#`, so running page numbers collapse to one.
+fn furniture_key(t: &str) -> String {
+    t.chars()
+        .map(|c| if c.is_ascii_digit() { '#' } else { c })
+        .collect()
 }
 
-/// A line's text as HTML: words joined by gaps, link annotations around what they cover,
-/// bare URLs elsewhere linked.
-fn line_html(l: &Line, links: &[Link]) -> (String, String) {
-    let link_of = |g: &Glyph| {
-        let (cx, cy) = ((g.x + g.end) / 2.0, g.y + g.size * 0.3);
-        links
-            .iter()
-            .position(|((x0, y0, x1, y1), _)| cx >= *x0 && cx <= *x1 && cy >= *y0 && cy <= *y1)
-    };
-    // Runs of text sharing one link (or none).
-    let mut runs: Vec<(Option<usize>, String)> = Vec::new();
-    let mut last_end = None::<f64>;
-    for g in &l.glyphs {
-        let space = last_end.is_some_and(|e| g.x > e + g.size * 0.1);
-        last_end = Some(g.end);
-        let link = link_of(g);
-        if runs.last().is_none_or(|r| r.0 != link) {
-            runs.push((link, String::new()));
-        }
-        if let Some(r) = runs.last_mut() {
-            if space && !r.1.ends_with(' ') && !g.text.starts_with(' ') {
-                r.1.push(' ');
-            }
-            r.1.push_str(&g.text);
-        }
-    }
-    let mut html = String::new();
-    let mut plain = String::new();
-    for (link, text) in &runs {
-        plain.push_str(text);
-        match link {
-            Some(i) => {
-                let (lead, rest) = text.split_at(text.len() - text.trim_start().len());
-                html.push_str(lead);
-                html.push_str("<a href=\"");
-                escape(&mut html, &links[*i].1);
-                html.push_str("\">");
-                escape(&mut html, rest);
-                html.push_str("</a>");
-            }
-            None => linked(&mut html, text),
-        }
-    }
-    (html, plain)
-}
-
-fn body_size(pages: &[Vec<Line>]) -> f64 {
-    // The size most text is set in (by characters, in tenths of a point).
-    let mut counts: std::collections::HashMap<i64, usize> = std::collections::HashMap::new();
-    for l in pages.iter().flatten().filter(|l| !l.hidden) {
-        *counts.entry((l.size * 10.0).round() as i64).or_default() += l.glyphs.len();
-    }
-    counts
-        .into_iter()
-        .max_by_key(|(s, n)| (*n, -s))
-        .map_or(12.0, |(s, _)| s as f64 / 10.0)
-}
-
-fn uri_links(doc: &pdf_extract::Document, page: pdf_extract::ObjectId) -> Vec<Link> {
-    use pdf_extract::Object;
-    let deref = |o: &Object| -> Option<Object> {
-        match o {
-            Object::Reference(id) => doc.get_object(*id).ok().cloned(),
-            o => Some(o.clone()),
-        }
-    };
-    let num = |o: &Object| match o {
-        Object::Integer(i) => Some(*i as f64),
-        Object::Real(r) => Some(f64::from(*r)),
-        _ => None,
-    };
-    let mut out = Vec::new();
-    let Ok(dict) = doc.get_dictionary(page) else {
-        return out;
-    };
-    let Some(Object::Array(annots)) = dict.get(b"Annots").ok().and_then(deref) else {
-        return out;
-    };
-    for a in annots.iter().take(1000) {
-        let Some(Object::Dictionary(a)) = deref(a) else {
-            continue;
-        };
-        if a.get(b"Subtype").ok().and_then(|s| s.as_name().ok()) != Some(b"Link".as_slice()) {
-            continue;
-        }
-        let Some(Object::Dictionary(action)) = a.get(b"A").ok().and_then(deref) else {
-            continue;
-        };
-        let Some(Object::String(uri, _)) = action.get(b"URI").ok().and_then(deref) else {
-            continue;
-        };
-        let Some(Object::Array(r)) = a.get(b"Rect").ok().and_then(deref) else {
-            continue;
-        };
-        let r: Vec<f64> = r
-            .iter()
-            .filter_map(|v| deref(v).as_ref().and_then(num))
-            .collect();
-        let uri = String::from_utf8_lossy(&uri).into_owned();
-        if r.len() == 4 && safe_target(&uri) && uri.contains("://") {
-            out.push((
-                (
-                    r[0].min(r[2]),
-                    r[1].min(r[3]),
-                    r[0].max(r[2]),
-                    r[1].max(r[3]),
-                ),
-                uri,
-            ));
-        }
-    }
-    out
-}
-
-fn info_title(doc: &pdf_extract::Document) -> Option<String> {
-    use pdf_extract::Object;
-    let info = doc.trailer.get(b"Info").ok()?;
-    let info = match info {
-        Object::Reference(id) => doc.get_dictionary(*id).ok()?,
-        Object::Dictionary(d) => d,
-        _ => return None,
-    };
-    let Object::String(bytes, _) = info.get(b"Title").ok()? else {
-        return None;
-    };
-    // UTF-16BE with a byte order mark, or PDFDocEncoding (read as Latin-1).
-    let t = if bytes.starts_with(&[0xfe, 0xff]) {
-        let units: Vec<u16> = bytes[2..]
-            .as_chunks::<2>()
-            .0
-            .iter()
-            .map(|c| u16::from_be_bytes(*c))
-            .collect();
-        String::from_utf16_lossy(&units)
-    } else {
-        bytes.iter().map(|&b| b as char).collect()
-    };
-    let t = t.trim().to_string();
-    (!t.is_empty()).then_some(t)
-}
-
-/// Reads a PDF: title, pages as regions, headings by font size, paragraphs, links.
+/// Reads a PDF: title, pages as regions in reading order (the structure tree's when the PDF
+/// is tagged, columns otherwise), headings, paragraphs, lists, tables, figure text, links;
+/// text the page does not show as hidden paragraphs; running headers and footers once, in an
+/// aside after the pages.
 pub(crate) fn pdf(bytes: &[u8]) -> Result<Pdf, String> {
-    // The parser panics on some malformed files: a panic is an unreadable file.
-    std::panic::catch_unwind(|| pdf_inner(bytes))
-        .unwrap_or_else(|_| Err("the PDF is malformed".into()))
-}
-
-fn pdf_inner(bytes: &[u8]) -> Result<Pdf, String> {
-    let mut doc = pdf_extract::Document::load_mem(bytes)
-        .map_err(|e| format!("the PDF cannot be read ({e})"))?;
-    if doc.is_encrypted() && doc.decrypt("").is_err() {
-        return Err("the PDF is encrypted with a password".into());
-    }
-    let ids: Vec<(u32, pdf_extract::ObjectId)> = doc.get_pages().into_iter().collect();
-    let total = ids.len();
-    let mut collect = Collect::default();
-    let mut links = Vec::new();
-    for &(n, id) in ids.iter().take(MAX_PAGES) {
-        let before = collect.pages.len();
-        if pdf_extract::output_doc_page(&doc, &mut collect, n).is_err()
-            && collect.pages.len() == before
-        {
-            collect.pages.push(PageText::default());
-        }
-        links.push(uri_links(&doc, id));
-    }
-    let pages: Vec<Vec<Line>> = collect.pages.iter().map(lines).collect();
-    let body = body_size(&pages);
-    // Heading sizes: clearly larger than the body, largest first (three levels).
-    let mut sizes: Vec<i64> = pages
-        .iter()
-        .flatten()
-        .filter(|l| !l.hidden && l.size >= body * 1.15 && l.glyphs.len() <= 200)
-        .map(|l| (l.size * 2.0).round() as i64)
-        .collect();
-    sizes.sort_unstable_by(|a, b| b.cmp(a));
-    sizes.dedup();
-    let level = |l: &Line| {
-        if l.hidden || l.glyphs.len() > 200 {
-            return None;
-        }
-        let s = (l.size * 2.0).round() as i64;
-        sizes.iter().position(|&x| x == s).map(|i| i.min(2) + 1)
+    use pageon_pdf::Block;
+    let limits = pageon_pdf::Limits {
+        pages: MAX_PAGES,
+        ..pageon_pdf::Limits::default()
     };
+    let doc = pageon_pdf::read(bytes, &limits).map_err(|e| e.to_string())?;
     let mut html = String::new();
     let mut first_heading = None::<String>;
-    for (i, lines) in pages.iter().enumerate() {
+    let mut furniture: Vec<&pageon_pdf::Text> = Vec::new();
+    let mut seen = std::collections::HashSet::new();
+    for (i, p) in doc.pages.iter().enumerate() {
         let _ = write!(html, "<section aria-label=\"Page {}\">", i + 1);
-        if lines.iter().all(|l| l.hidden) {
+        if p.blocks.iter().all(|b| matches!(b, Block::Hidden(_))) {
             html.push_str("<p>(no text on this page: scanned?)</p>");
         }
-        let mut para: Option<(String, f64, f64)> = None; // (html, size, y)
-        let flush = |html: &mut String, para: &mut Option<(String, f64, f64)>| {
-            if let Some((p, _, _)) = para.take() {
-                let _ = write!(html, "<p>{p}</p>");
+        let mut in_list = false;
+        for b in &p.blocks {
+            if in_list && !matches!(b, Block::Item(_)) {
+                html.push_str("</ul>");
+                in_list = false;
             }
-        };
-        for l in lines {
-            let (inner, plain) = line_html(l, &links[i]);
-            if l.hidden {
-                flush(&mut html, &mut para);
-                let _ = write!(html, "<p style=\"font-size:0\">{inner}</p>");
-                continue;
-            }
-            if let Some(h) = level(l) {
-                flush(&mut html, &mut para);
-                first_heading.get_or_insert_with(|| plain.trim().to_string());
-                let _ = write!(html, "<h{h}>{inner}</h{h}>");
-                continue;
-            }
-            match &mut para {
-                Some((p, size, y))
-                    if (*size - l.size).abs() < 0.5
-                        && (*y - l.y) > 0.0
-                        && (*y - l.y) <= l.size * 1.9 =>
-                {
-                    // A word broken by a hyphen at the line end is joined again.
-                    if p.ends_with('-') && plain.starts_with(char::is_lowercase) {
-                        p.pop();
-                    } else {
-                        p.push(' ');
-                    }
-                    p.push_str(&inner);
-                    *y = l.y;
+            match b {
+                Block::Heading(n, t) => {
+                    first_heading.get_or_insert_with(|| pageon_pdf::plain(t).trim().to_string());
+                    let _ = write!(html, "<h{n}>");
+                    runs_html(&mut html, t);
+                    let _ = write!(html, "</h{n}>");
                 }
-                _ => {
-                    flush(&mut html, &mut para);
-                    para = Some((inner, l.size, l.y));
+                Block::Paragraph(t) => {
+                    html.push_str("<p>");
+                    runs_html(&mut html, t);
+                    html.push_str("</p>");
+                }
+                Block::Item(t) => {
+                    if !in_list {
+                        html.push_str("<ul>");
+                        in_list = true;
+                    }
+                    html.push_str("<li>");
+                    runs_html(&mut html, t);
+                    html.push_str("</li>");
+                }
+                Block::Table(rows) => {
+                    html.push_str("<table>");
+                    for r in rows {
+                        html.push_str("<tr>");
+                        for c in r {
+                            html.push_str("<td>");
+                            runs_html(&mut html, c);
+                            html.push_str("</td>");
+                        }
+                        html.push_str("</tr>");
+                    }
+                    html.push_str("</table>");
+                }
+                Block::Figure(t) => {
+                    html.push_str("<figure><figcaption>");
+                    runs_html(&mut html, t);
+                    html.push_str("</figcaption></figure>");
+                }
+                // Kept so the page model can say it is there; never shown as visible text.
+                Block::Hidden(t) => {
+                    html.push_str("<p style=\"font-size:0\">");
+                    runs_html(&mut html, t);
+                    html.push_str("</p>");
                 }
             }
         }
-        flush(&mut html, &mut para);
+        if in_list {
+            html.push_str("</ul>");
+        }
+        if let Some(cut) = p.cut {
+            let _ = write!(
+                html,
+                "<p>(the rest of this page was not read: {})</p>",
+                cut.reason()
+            );
+        }
         html.push_str("</section>");
+        for f in &p.furniture {
+            if seen.insert(furniture_key(&pageon_pdf::plain(f))) {
+                furniture.push(f);
+            }
+        }
     }
-    if total > MAX_PAGES {
-        let _ = write!(html, "<p>({} more pages not read)</p>", total - MAX_PAGES);
+    if doc.total_pages > doc.pages.len() {
+        let _ = write!(
+            html,
+            "<p>({} more pages not read)</p>",
+            doc.total_pages - doc.pages.len()
+        );
     }
-    let title = info_title(&doc).or(first_heading).unwrap_or_default();
+    if !furniture.is_empty() {
+        html.push_str("<aside aria-label=\"Page furniture\">");
+        for f in furniture {
+            html.push_str("<p>");
+            runs_html(&mut html, f);
+            html.push_str("</p>");
+        }
+        html.push_str("</aside>");
+    }
+    let title = doc.title.or(first_heading).unwrap_or_default();
     Ok(Pdf {
         html: page(&title, &html),
-        pages: total,
+        pages: doc.total_pages,
     })
 }
 
@@ -643,27 +395,6 @@ mod tests {
     }
 
     #[test]
-    fn off_page_and_microscopic_lines_are_hidden() {
-        let g = |x: f64, y: f64, size: f64, t: &str| Glyph {
-            x,
-            y,
-            end: x + size * 0.5,
-            size,
-            text: t.into(),
-        };
-        let page = PageText {
-            box_: (0.0, 0.0, 600.0, 800.0),
-            glyphs: vec![
-                g(50.0, 700.0, 11.0, "Seen"),
-                g(-900.0, 600.0, 11.0, "Off"),
-                g(50.0, 500.0, 0.4, "Tiny"),
-            ],
-        };
-        let hidden: Vec<bool> = lines(&page).iter().map(|l| l.hidden).collect();
-        assert_eq!(hidden, [false, true, true]);
-    }
-
-    #[test]
     fn a_two_page_paper_and_a_quartz_memo_read() {
         let p = pdf(&fixture("paper.pdf")).unwrap_or_else(|e| panic!("{e}"));
         assert_eq!(p.pages, 2, "{}", p.html);
@@ -687,12 +418,41 @@ mod tests {
     }
 
     #[test]
-    fn ligatures_are_spelled_out() {
-        assert_eq!(
-            super::unligature("e\u{FB03}cient \u{FB01}rst \u{FB02}ow"),
-            "efficient first flow"
-        );
-        assert_eq!(super::unligature("plain"), "plain");
+    #[ignore = "timing, run by hand"]
+    #[allow(clippy::disallowed_methods)] // wall time is what it measures
+    fn pdf_timing() {
+        let paths = std::env::var("PAGEON_PDF_TIMING").unwrap_or_default();
+        let mut files: Vec<std::path::PathBuf> = ["paper.pdf", "datasheet.pdf"]
+            .iter()
+            .map(|n| {
+                std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+                    .join("tests/fixtures/documents")
+                    .join(n)
+            })
+            .collect();
+        files.extend(paths.split(':').filter(|p| !p.is_empty()).map(Into::into));
+        for f in files {
+            let bytes = std::fs::read(&f).unwrap_or_else(|e| panic!("{}: {e}", f.display()));
+            let mut t: Vec<std::time::Duration> = (0..11)
+                .map(|_| {
+                    let s = std::time::Instant::now();
+                    let _ = std::hint::black_box(pdf(&bytes));
+                    s.elapsed()
+                })
+                .collect();
+            t.sort();
+            println!("{}: median {:?}", f.display(), t[5]);
+            if let Ok(dir) = std::env::var("PAGEON_PDF_DUMP")
+                && let Ok(p) = pdf(&bytes)
+            {
+                let name = f
+                    .file_stem()
+                    .unwrap_or_default()
+                    .to_string_lossy()
+                    .into_owned();
+                let _ = std::fs::write(std::path::Path::new(&dir).join(name + ".html"), p.html);
+            }
+        }
     }
 
     #[test]

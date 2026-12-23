@@ -1,0 +1,21 @@
+[package]
+name = "pageon-pdf"
+description = "PDF reader for pageon: text, fonts, tagged reading order and page layout from untrusted PDFs"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+homepage.workspace = true
+authors.workspace = true
+readme = "README.md"
+keywords = ["pdf", "text", "extraction", "accessibility"]
+categories = ["parser-implementations", "text-processing"]
+
+[dependencies]
+lopdf = { version = "0.48", default-features = false }
+skrifa = { version = "0.50", default-features = false, features = ["std"] }
+icu_normalizer = { version = "2", default-features = false, features = ["compiled_data"] }
+
+[lints]
+workspace = true

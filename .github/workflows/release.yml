@@ -51,7 +51,7 @@ jobs:
       - run: |
           cargo package --locked --no-verify \
             -p pageon-dom -p pageon-transport -p pageon-env -p pageon-agent -p pageon-net \
-            -p pageon-style -p pageon-layout -p pageon-ax -p pageon-js -p pageon
+            -p pageon-style -p pageon-layout -p pageon-ax -p pageon-js -p pageon-pdf -p pageon
 
   build:
     needs: preflight
@@ -204,7 +204,7 @@ jobs:
       - run: |
           cargo package --locked \
             -p pageon-dom -p pageon-transport -p pageon-env -p pageon-agent -p pageon-net \
-            -p pageon-style -p pageon-layout -p pageon-ax -p pageon-js -p pageon
+            -p pageon-style -p pageon-layout -p pageon-ax -p pageon-js -p pageon-pdf -p pageon
       # Trusted publishing: crates.io exchanges this job's OIDC token for a short-lived one.
       - uses: rust-lang/crates-io-auth-action@3268eb413133e2960fa4ae0e963ca76380c54cd9 # v1.0.6
         id: auth
