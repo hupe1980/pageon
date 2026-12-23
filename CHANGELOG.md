@@ -39,6 +39,7 @@ All notable changes to this project are documented here. The format follows
 
 ### Fixed
 
+- Content inside a scroll container (`overflow: auto` or `scroll`) no longer counts as clipped by an `overflow: hidden` ancestor further out: a person scrolls it into the container's box. App shells that scroll their `<main>` inside a one-screen frame (docs.stripe.com/api) showed only their first screen in Markdown and the view.
 - An element with `display: contents` (Astro's `<astro-island>`, framework wrappers) inside an `overflow: hidden` ancestor no longer counts as clipped away: its empty box hid everything inside it from Markdown and the view (developers.openai.com read as its navigation only).
 - PDF text spells out typographic ligatures (`ﬁ`, `ﬂ`, `ﬀ`, `ﬃ`, `ﬄ`, `ﬅ`, `ﬆ`) as pdftotext and pdf.js do, so `speciﬁc` reads and searches as `specific`.
 - A PDF served as `application/octet-stream` (raw file hosts such as raw.githubusercontent.com do this) is read as a PDF when its bytes start with `%PDF-`; it was refused as "not a web page".

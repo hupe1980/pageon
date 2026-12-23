@@ -25,6 +25,10 @@ pub(crate) struct Clip {
     y: bool,
     /// `clip: rect(…)` or `clip-path: inset(…)` that leaves nothing: the element itself.
     all: bool,
+    /// `overflow-x` auto or scroll: a person scrolls any of the content into the box.
+    scroll_x: bool,
+    /// `overflow-y` auto or scroll.
+    scroll_y: bool,
 }
 
 /// Whether a computed `clip`/`clip-path` leaves no visible area.
@@ -54,6 +58,7 @@ impl Layout {
             use style::values::computed::basic_shape::ClipPath;
             use style::values::generics::ClipRectOrAuto;
             let cut = |o: Overflow| matches!(o, Overflow::Hidden | Overflow::Clip);
+            let scroll = |o: Overflow| matches!(o, Overflow::Auto | Overflow::Scroll);
             self.tree
                 .nodes
                 .iter()
@@ -74,8 +79,10 @@ impl Layout {
                                 &self.style(id, "clip").unwrap_or_default(),
                                 &self.style(id, "clip-path").unwrap_or_default(),
                             ),
+                        scroll_x: scroll(b.overflow_x),
+                        scroll_y: scroll(b.overflow_y),
                     };
-                    (c.x || c.y || c.all).then_some((n.id, c))
+                    (c.x || c.y || c.all || c.scroll_x || c.scroll_y).then_some((n.id, c))
                 })
                 .collect()
         })
@@ -109,6 +116,16 @@ impl Layout {
                     return true;
                 }
                 if !first && let Some(port) = self.tree[c].dom.and_then(|p| self.box_of(p)) {
+                    // Inside a scroll container, the content scrolls into its box: what the
+                    // clippers further out cut is that box, not the content's place.
+                    if clip.scroll_x {
+                        r.x = port.x;
+                        r.width = port.width;
+                    }
+                    if clip.scroll_y {
+                        r.y = port.y;
+                        r.height = port.height;
+                    }
                     if clip.x {
                         let (x0, x1) = (r.x.max(port.x), (r.x + r.width).min(port.x + port.width));
                         r.x = x0;
