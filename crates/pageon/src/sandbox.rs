@@ -489,8 +489,22 @@ impl<E: Env> Sandbox<E> {
                 format!("{error:#}")
             })
         };
-        let (cage, relaxed) =
-            Cage::fit(&policy, &cage_options, &relax).map_err(|e| cage_error(&e))?;
+        // One-shot commands spend most of a cage's start compiling its profile (macOS): keep
+        // compiled profiles in the user's cache. A cache directory procage cannot trust costs
+        // the cache, never the run.
+        let cached = crate::cache_home()
+            .filter(|_| cfg!(target_os = "macos"))
+            .map(|dir| cage_options.clone().with_profile_cache(dir));
+        let fitted = match cached {
+            Some(cached) => match Cage::fit(&policy, &cached, &relax) {
+                Err(procage::CageError::ProfileCache { .. }) => {
+                    Cage::fit(&policy, &cage_options, &relax)
+                }
+                fitted => fitted,
+            },
+            None => Cage::fit(&policy, &cage_options, &relax),
+        };
+        let (cage, relaxed) = fitted.map_err(|e| cage_error(&e))?;
         let mut cmd = Command::new(&program);
         cmd.arg("content")
             // Pages see UTC: the same zone caged and in-process, on every machine, and no

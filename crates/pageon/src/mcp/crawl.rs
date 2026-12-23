@@ -50,12 +50,8 @@ pub(crate) struct Ready {
 
 /// `$XDG_CACHE_HOME/pageon/crawls`, else `~/.cache/pageon/crawls`.
 pub(crate) fn default_dir() -> PathBuf {
-    std::env::var_os("XDG_CACHE_HOME")
-        .filter(|v| !v.is_empty())
-        .map(PathBuf::from)
-        .or_else(|| std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".cache")))
-        .unwrap_or_else(std::env::temp_dir)
-        .join("pageon")
+    crate::cache_home()
+        .unwrap_or_else(|| std::env::temp_dir().join("pageon"))
         .join("crawls")
 }
 
