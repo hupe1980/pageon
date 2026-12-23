@@ -1,7 +1,8 @@
 //! The `markdown` view: the page's main content as Markdown, for reading.
 //!
 //! - Main content: the `main` landmark, else the only `<article>`, else the body without
-//!   banner, navigation, complementary and footer landmarks.
+//!   banner, navigation, complementary and footer landmarks. The whole-page scope keeps them
+//!   all (navigation, header, footer, asides), for readers that need the site around the text.
 //! - Visible text only (computed style and boxes), so text hidden from sighted users, which is
 //!   where injected instructions hide, never reaches the reader.
 //! - Links use AX reference labels. Optional definitions follow the retained body.
@@ -74,6 +75,8 @@ struct Md<'a> {
     panels: std::collections::HashSet<NodeId>,
     /// Inside such a panel: layout says hidden, the `hidden` attribute decides.
     revealed: usize,
+    /// The whole page: landmarks and `<nav>` stay.
+    whole: bool,
     out: String,
     line: String,
 }
@@ -95,6 +98,7 @@ pub(crate) fn render(
     budget: Budget,
     episode: Option<&pageon_agent::Episode>,
     links: Links,
+    whole: bool,
 ) -> String {
     let episode = episode.filter(|_| links != Links::Inline);
     let layout = doc.layout(viewport);
@@ -126,11 +130,16 @@ pub(crate) fn render(
         skip: Vec::new(),
         panels: std::collections::HashSet::new(),
         revealed: 0,
+        whole,
         out: String::new(),
         line: String::new(),
     };
     md.panels = md.tab_panels();
-    let (root, skip) = main_content(dom, &tree);
+    let (root, skip) = if whole {
+        (Some(dom.root()), Vec::new())
+    } else {
+        main_content(dom, &tree)
+    };
     md.skip = skip;
     if let Some(root) = root {
         md.block(root, 0);
@@ -392,6 +401,11 @@ fn escape(s: &str) -> String {
 }
 
 impl Md<'_> {
+    /// Elements that contribute no text: `<nav>` only outside the whole-page scope.
+    fn skipped(&self, tag: &str) -> bool {
+        SKIP.contains(&tag) && !(self.whole && tag == "nav")
+    }
+
     fn tag(&self, id: NodeId) -> &str {
         self.dom
             .get(id)
@@ -493,7 +507,7 @@ impl Md<'_> {
             self.revealed -= 1;
             return;
         }
-        if SKIP.contains(&tag.as_str()) || !self.shown(id) {
+        if self.skipped(&tag) || !self.shown(id) {
             return;
         }
         match tag.as_str() {
@@ -614,7 +628,7 @@ impl Md<'_> {
     /// Inline Markdown of one element (empty when it is not shown).
     fn inline_element(&mut self, c: NodeId) -> String {
         let tag = self.tag(c).to_string();
-        if SKIP.contains(&tag.as_str()) || !self.shown(c) {
+        if self.skipped(&tag) || !self.shown(c) {
             return String::new();
         }
         match tag.as_str() {

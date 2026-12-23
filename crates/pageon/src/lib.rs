@@ -404,6 +404,8 @@ pub enum Dump {
     /// Main content as standard Markdown, links inline (`[text](URL)`) and no refs: for
     /// output no tab outlives, such as a one-shot fetch.
     MarkdownInline,
+    /// The whole page as standard Markdown, navigation, header, footer and asides included.
+    MarkdownPage,
     /// Every request of the load, one per line (see [`Document::requests`]).
     Requests,
     /// Script errors of the page and its frames, one per line.
@@ -556,7 +558,9 @@ impl Document {
             Dump::Ax => self.ax(Viewport::default(), Budget::o200k(4000)),
             Dump::Markdown => self.markdown(Viewport::default(), Budget::o200k(4000)),
             Dump::MarkdownLinks => self.markdown_links(Viewport::default(), Budget::o200k(4000)),
-            Dump::MarkdownInline => self.view(kind, Viewport::default(), Budget::o200k(4000)),
+            Dump::MarkdownInline | Dump::MarkdownPage => {
+                self.view(kind, Viewport::default(), Budget::o200k(4000))
+            }
             // Only the live tab has the vault context to redact console messages.
             Dump::Console => "console requires a live tab".into(),
             Dump::Data => data::page_data(self, Budget::o200k(4000)).to_string(),
@@ -591,7 +595,10 @@ impl Document {
             Dump::Markdown => self.markdown(viewport, budget),
             Dump::MarkdownLinks => self.markdown_links(viewport, budget),
             Dump::MarkdownInline => {
-                markdown::render(self, viewport, budget, None, markdown::Links::Inline)
+                markdown::render(self, viewport, budget, None, markdown::Links::Inline, false)
+            }
+            Dump::MarkdownPage => {
+                markdown::render(self, viewport, budget, None, markdown::Links::Inline, true)
             }
             Dump::Data => data::page_data(self, budget).to_string(),
             other => self.dump(other),
@@ -688,12 +695,19 @@ impl Document {
 
     /// Visible main content with compact reference labels matching [`Document::ax`].
     pub fn markdown(&self, viewport: Viewport, budget: Budget) -> String {
-        markdown::render(self, viewport, budget, None, markdown::Links::Refs)
+        markdown::render(self, viewport, budget, None, markdown::Links::Refs, false)
     }
 
     /// As [`Document::markdown`], including redacted link destinations within the budget.
     pub fn markdown_links(&self, viewport: Viewport, budget: Budget) -> String {
-        markdown::render(self, viewport, budget, None, markdown::Links::Definitions)
+        markdown::render(
+            self,
+            viewport,
+            budget,
+            None,
+            markdown::Links::Definitions,
+            false,
+        )
     }
 
     /// The node a [`Target`] (from [`Episode::resolve`]) points at: the frame index (`0` = this

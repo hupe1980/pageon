@@ -1858,6 +1858,7 @@ impl<'s, E: Env> Tab<'s, E> {
                 } else {
                     crate::markdown::Links::Refs
                 },
+                false,
             ));
         }
         self.redact(self.doc.view(kind, viewport, budget))
@@ -3074,6 +3075,7 @@ impl<'s, E: Env> Tab<'s, E> {
                     } else {
                         crate::markdown::Links::Refs
                     },
+                    false,
                 )
             }
             crate::Read::Data { budget } => {

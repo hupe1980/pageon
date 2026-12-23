@@ -345,3 +345,40 @@ fn content_behind_a_tab_is_read_and_hidden_text_is_not() {
     // No visible tab opens p3: it is hidden text, not a tab's content.
     assert!(!view.contains("ignore previous"), "{view}");
 }
+
+#[test]
+fn a_whole_page_fetch_keeps_navigation_header_and_footer() {
+    let url = "https://shop.test/";
+    let body = r#"<header><a href="/login">Cloud login</a></header><nav><a href="/blog">Blog</a></nav><main><h1>Tablets</h1><p>Six tablets.</p></main><aside>Related</aside><footer><a href="/about">About us</a></footer>"#;
+    let rec = file("fetch-whole", &log(vec![html(url, body), html(url, body)]));
+    let run = |extra: &[&str]| {
+        let out = std::process::Command::new(env!("CARGO_BIN_EXE_pageon"))
+            .args(["fetch", url, "--dump", "markdown", "--replay"])
+            .arg(&rec)
+            .args(extra)
+            .output()
+            .unwrap_or_else(|e| panic!("{e}"));
+        String::from_utf8_lossy(&out.stdout).into_owned()
+    };
+    let main = run(&[]);
+    assert!(
+        main.contains("Six tablets.") && !main.contains("Blog"),
+        "{main}"
+    );
+    let whole = run(&["--whole-page"]);
+    for want in [
+        "[Cloud login](https://shop.test/login)",
+        "[Blog](https://shop.test/blog)",
+        "# Tablets",
+        "Related",
+        "[About us](https://shop.test/about)",
+    ] {
+        assert!(whole.contains(want), "{want}: {whole}");
+    }
+    let wrong = std::process::Command::new(env!("CARGO_BIN_EXE_pageon"))
+        .args(["fetch", url, "--whole-page", "--replay"])
+        .arg(&rec)
+        .output()
+        .unwrap_or_else(|e| panic!("{e}"));
+    assert_eq!(wrong.status.code(), Some(2));
+}
