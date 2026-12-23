@@ -74,13 +74,25 @@ struct Md<'a> {
     line: String,
 }
 
+/// How links appear in Markdown.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Links {
+    /// `[text][e7]`: the ref an agent acts on in the same tab.
+    Refs,
+    /// Refs, with a definition (`[e7]: URL`) for each retained link.
+    Definitions,
+    /// `[text](URL)`: standard Markdown, for output no tab outlives (a one-shot fetch).
+    Inline,
+}
+
 pub(crate) fn render(
     doc: &Document,
     viewport: Viewport,
     budget: Budget,
     episode: Option<&pageon_agent::Episode>,
-    links: bool,
+    links: Links,
 ) -> String {
+    let episode = episode.filter(|_| links != Links::Inline);
     let layout = doc.layout(viewport);
     let usable = layout.error().is_none();
     // Shadow trees: the composed page, as it renders.
@@ -88,7 +100,7 @@ pub(crate) fn render(
     let dom: &pageon_dom::Dom = &flat;
     let tree = Tree::build(dom, Some(&layout));
     // Backend IDs already include the DOM generation. Avoid walking the DOM per ref.
-    let refs = if episode.is_some() {
+    let refs = if episode.is_some() || links == Links::Inline {
         HashMap::new()
     } else {
         let capture = doc.capture(viewport);
@@ -106,7 +118,7 @@ pub(crate) fn render(
         base: Url::parse(doc.final_url()).ok(),
         refs,
         episode,
-        definitions: links.then(HashMap::new),
+        definitions: (links == Links::Definitions).then(HashMap::new),
         skip: Vec::new(),
         out: String::new(),
         line: String::new(),
@@ -233,7 +245,11 @@ fn fit(
         let mut seen = std::collections::HashSet::new();
         for (i, part) in [head.trim_end(), tail.trim_start()].into_iter().enumerate() {
             if i == 1 && n != count {
-                let _ = write!(output, "\n… {} blocks omitted (a larger budget shows them)", count - n);
+                let _ = write!(
+                    output,
+                    "\n… {} blocks omitted (a larger budget shows them)",
+                    count - n
+                );
                 if !part.is_empty() {
                     output.push('\n');
                 }
