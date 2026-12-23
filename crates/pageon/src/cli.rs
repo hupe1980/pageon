@@ -88,14 +88,16 @@ pub enum SessionCommand {
     ///   pageon open https://example.com
     ///   pageon open https://shop.example --origin https://shop.example --secret shop@https://shop.example --approve
     ///   pageon open localhost:3000 --local
+    ///   pageon open localhost:3000 --local --read-origin https://cdn.example
     ///   pageon -s b open https://other.example      # a second, separate session
     ///
     /// Session options apply when the session starts; `pageon close` ends it (writing
     /// --save-state and --record). Then: click, type, press, view, find, screenshot, …
     #[command(verbatim_doc_comment)]
     Open {
-        /// Allow only the target's loopback origin, including its port.
-        #[arg(long, conflicts_with_all = ["private_network", "origin", "read_origin", "deny_network"])]
+        /// Allow the target's loopback origin, including its port (plus any --origin and
+        /// --read-origin).
+        #[arg(long, conflicts_with_all = ["private_network", "deny_network"])]
         local: bool,
         /// An http(s) URL, a local file (with --allow-files), or download:N.
         url: String,

@@ -99,7 +99,7 @@ pageon -s catalog close
 
 Numbers match exactly. To distinguish controls with the same name, [search under a heading](https://hupe1980.github.io/pageon/docs/views/#finding-elements) with `pageon find Edit --under Shipping`.
 
-For a trusted development server, [`--local`](https://hupe1980.github.io/pageon/docs/security/#the-private-network) limits requests to the app’s scheme, host and port. Other ports and external sites stay blocked.
+For a trusted development server, [`--local`](https://hupe1980.github.io/pageon/docs/security/#the-private-network) limits requests to the app’s scheme, host and port; add `--read-origin` for a CDN it needs. Other ports and external sites stay blocked.
 
 **👀 Watch and approve.** `pageon mcp --approve=client` asks in your MCP client's own dialog before a write leaves. `--approve` (on `pageon open` and `pageon mcp`) serves a page that shows
 each step and asks there:
@@ -115,7 +115,7 @@ each step and asks there:
 claude mcp add pageon -- pageon mcp
 ```
 
-See the [MCP guide](https://hupe1980.github.io/pageon/docs/mcp/) for other clients and HTTP transport.
+It lists 23 tools (2.6k tokens); `--tools read` lists 6 for agents that only read, `--tools all` adds workflows and crawls. See the [MCP guide](https://hupe1980.github.io/pageon/docs/mcp/#tools) for other clients and HTTP transport.
 For credentials, [configure secret handles](https://hupe1980.github.io/pageon/docs/secrets/) in the environment that launches the server.
 
 **🐍 Python 3.11+** — Install with `python -m pip install pageon`. [Platform wheels](https://hupe1980.github.io/pageon/docs/python/#install) include the matching browser.

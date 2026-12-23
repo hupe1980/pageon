@@ -326,7 +326,7 @@ metadata addresses. For a trusted local app, restrict the session to its origin.
 pageon open localhost:3000 --local
 ```
 
-`--local` fixes the scheme, host and port at startup. A redirect to a second port, an external script or a switch from `localhost` to `127.0.0.1` is refused. Add `--approve` for interactive form submissions. A URL alone grants no permission. For MCP, configure `--private-network loopback --origin http://localhost:3000` on the server.
+`--local` fixes the scheme, host and port at startup. A redirect to a second port, an external script or a switch from `localhost` to `127.0.0.1` is refused. Add `--approve` for interactive form submissions. A URL alone grants no permission. `--origin` and `--read-origin` add named origins to the grant (`--local --read-origin https://cdn.example`); every other loopback port and private address stays refused. For MCP, configure `--private-network loopback --origin http://localhost:3000` on the server.
 
 `--private-network loopback` permits direct connections to `localhost`, `127.0.0.0/8` and `[::1]`.
 Without an origin restriction, other loopback ports and public sites remain reachable.

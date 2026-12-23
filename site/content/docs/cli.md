@@ -75,7 +75,12 @@ pageon close
 
 `--local` works with `open`, `fetch`, `audit` and `bench`. It restricts each target to one loopback origin. Use an explicit HTTPS URL for a TLS server. To switch ports, close the session or start a different named session.
 
-If the app needs a separate API, list both origins explicitly.
+If the app loads a CDN script or calls a separate API, add those origins: `--origin` for one it
+may write to, `--read-origin` for one it only reads.
+
+```sh
+pageon open localhost:3000 --local --read-origin https://cdn.example
+```
 
 ```sh
 pageon open localhost:3000 --private-network loopback --origin http://localhost:3000 --read-origin http://localhost:8080

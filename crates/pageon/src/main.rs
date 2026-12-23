@@ -68,8 +68,9 @@ enum Command {
     ///   pageon fetch https://example.com --screenshot pay.png --crop e9   (provenance on stdout)
     #[command(verbatim_doc_comment)]
     Fetch {
-        /// Allow only the target's loopback origin, including its port.
-        #[arg(long, conflicts_with_all = ["private_network", "origin", "read_origin", "deny_network"])]
+        /// Allow the target's loopback origin, including its port (plus any --origin and
+        /// --read-origin).
+        #[arg(long, conflicts_with_all = ["private_network", "deny_network"])]
         local: bool,
         /// URL (http, https, file) or path to a local file.
         target: String,
@@ -124,8 +125,9 @@ enum Command {
     /// forms. A recrawl with --state-dir revalidates instead of downloading again.
     #[command(verbatim_doc_comment)]
     Crawl {
-        /// Allow only the target's loopback origin, including its port.
-        #[arg(long, conflicts_with_all = ["private_network", "origin", "read_origin", "deny_network"])]
+        /// Allow the target's loopback origin, including its port (plus any --origin and
+        /// --read-origin).
+        #[arg(long, conflicts_with_all = ["private_network", "deny_network"])]
         local: bool,
         /// The start URL; the crawl stays on its origin, under its directory.
         target: String,
@@ -189,8 +191,9 @@ enum Command {
     /// under the same options.
     #[command(verbatim_doc_comment)]
     Audit {
-        /// Allow only the target's loopback origin, including its port.
-        #[arg(long, conflicts_with_all = ["private_network", "origin", "read_origin", "deny_network"])]
+        /// Allow the target's loopback origin, including its port (plus any --origin and
+        /// --read-origin).
+        #[arg(long, conflicts_with_all = ["private_network", "deny_network"])]
         local: bool,
         /// URL (http, https, file) or path to a local file.
         target: String,
@@ -217,7 +220,8 @@ enum Command {
     /// Cold opens start fresh sessions. Warm opens reuse one session after a warm-up.
     #[command(verbatim_doc_comment)]
     Bench {
-        /// Allow only the target's loopback origin, including its port.
+        /// Allow the target's loopback origin, including its port (plus any --origin and
+        /// --read-origin).
         #[arg(long, conflicts_with = "options")]
         local: bool,
         /// Pages: URLs, or recordings made with --record.
@@ -290,16 +294,18 @@ enum Command {
     ///
     /// Protocol: MCP 2026-07-28 (no handshake) and 2024-11-05 … 2025-11-25 (initialize).
     ///
-    /// Tools:
-    ///   read     browser_open, browser_observe, browser_find, browser_view, browser_screenshot
-    ///   tabs     browser_tabs (new, select, close, list, usage)
-    ///   act      browser_click, browser_type, browser_upload, browser_press, browser_select,
-    ///            browser_paste, browser_hover, browser_drag, browser_scroll, browser_wait,
-    ///            browser_back, browser_forward, browser_call_tool
-    ///   explore  browser_lookahead (try actions on a fork; the page is unchanged, writes are held),
-    ///            browser_reset (back to any step, exactly, sending nothing again)
-    ///   reuse    browser_workflow_save, browser_workflow_run
-    ///   people   browser_takeover (a live view for a person: CAPTCHAs, second factors)
+    /// Tools (--tools picks groups; default core = read, act, recover, page, people):
+    ///   read      browser_open, browser_observe, browser_view, browser_find, browser_tabs,
+    ///             browser_screenshot
+    ///   act       browser_click, browser_type, browser_press, browser_select, browser_paste,
+    ///             browser_hover, browser_drag, browser_scroll, browser_wait, browser_back,
+    ///             browser_forward, browser_upload
+    ///   recover   browser_receipt, browser_reset (back to any step, sending nothing again),
+    ///             browser_lookahead (try actions on a fork; writes are held)
+    ///   page      browser_call_tool (tools the page declares)
+    ///   people    browser_takeover (a live view for a person: CAPTCHAs, second factors)
+    ///   workflow  browser_workflow_save, browser_workflow_run
+    ///   crawl     browser_crawl
     ///
     /// Every reply ends with its step number. Logs go to stderr; over stdio, stdout carries the
     /// protocol.
@@ -333,6 +339,10 @@ enum Command {
         /// crawls never sign with --identity.
         #[arg(long, value_name = "FILE")]
         crawl_identity: Option<PathBuf>,
+        /// The tools to list: core, read, all, groups or tool names, comma-separated (e.g.
+        /// core,crawl). Fewer tools cost the agent fewer tokens on every connection.
+        #[arg(long, value_name = "SET", default_value = "core", value_parser = pageon::mcp::Tools::parse)]
+        tools: pageon::mcp::Tools,
         #[command(flatten)]
         watch: Watch,
         #[command(flatten)]
@@ -999,11 +1009,15 @@ fn prepare_with_output(s: &SessionArgs, output: Option<&mut Output>) -> Result<P
             allow_private_network: s.private_network == PrivateNetwork::Allow,
             loopback: if s.private_network == PrivateNetwork::Loopback {
                 // Mirror a single local origin at the broker boundary as well.
-                match (s.origin.as_slice(), s.read_origin.as_slice()) {
-                    ([origin], [])
-                        if let Ok(url) = url::Url::parse(origin)
-                            && pageon::Loopback::Any.allows(&url) =>
-                    {
+                // (with --local, other origins may be granted besides: they are not loopback).
+                let mut local = s
+                    .origin
+                    .iter()
+                    .chain(&s.read_origin)
+                    .filter_map(|o| url::Url::parse(o).ok())
+                    .filter(|u| pageon::Loopback::Any.allows(u));
+                match (local.next(), local.next()) {
+                    (Some(url), None) => {
                         pageon::Loopback::Origin(url.origin().ascii_serialization())
                     }
                     _ => pageon::Loopback::Any,
@@ -2005,7 +2019,8 @@ fn mcp(
     http: Option<pageon::mcp::HttpOptions>,
     allow_javascript_exec: bool,
     otlp: Option<String>,
-    detail: pageon_agent::Detail,
+    // What the agent sees: how much views show, and which tools are listed.
+    (detail, tools): (pageon_agent::Detail, pageon::mcp::Tools),
     (crawl_dir, crawl_identity): (Option<PathBuf>, Option<PathBuf>),
     watch: &Watch,
     s: &SessionArgs,
@@ -2058,6 +2073,7 @@ fn mcp(
         crawl_dir,
         crawl_identity,
         approvals,
+        tools,
         ..pageon::mcp::McpOptions::default()
     };
     // The same assembly an embedder gets.
@@ -2455,6 +2471,7 @@ fn run(mut cli: Cli, output: &mut Output, startup: Vec<std::ffi::OsString>) -> E
             detail,
             crawl_dir,
             crawl_identity,
+            tools,
             watch,
             session,
         } => {
@@ -2467,7 +2484,7 @@ fn run(mut cli: Cli, output: &mut Output, startup: Vec<std::ffi::OsString>) -> E
                 http,
                 allow_javascript_exec,
                 otlp,
-                detail,
+                (detail, tools),
                 (crawl_dir, crawl_identity),
                 &watch,
                 &session,

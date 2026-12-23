@@ -248,6 +248,9 @@ An inline host callback must still return before the broker can finish the
 command. Use [bounded decision channels](@/docs/rust.md#host-approvals) for slow
 guards and approvals. Check the destination before retrying an interrupted write.
 
+`McpOptions::tools` picks the tools the client sees (default `Tools::default()`, the `core`
+set; `Tools::parse("core,crawl")` or `Tools::all()`).
+
 When embedding MCP, set `McpOptions.max_requests` to `Some(100)` and
 `max_payload_bytes` to `Some(8 << 20)` for 100 requests and 8 MiB of payload.
 Either option requires sandbox mode.

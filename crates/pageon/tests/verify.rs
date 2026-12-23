@@ -102,6 +102,8 @@ impl Mcp {
     fn start(origin: &str, caged: bool) -> Self {
         let mut args = vec![
             "mcp",
+            "--tools",
+            "core,workflow",
             "--origin",
             origin,
             "--guard",

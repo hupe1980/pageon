@@ -280,6 +280,9 @@ class Browser:
         args = [
             _binary(binary),
             "mcp",
+            # Python calls every tool; --tools only trims what model clients see.
+            "--tools",
+            "all",
             "--budget",
             str(budget),
             "--profile",

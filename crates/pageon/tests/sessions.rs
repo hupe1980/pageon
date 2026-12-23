@@ -1230,8 +1230,7 @@ fn local_shortcut_pins_one_origin_for_the_session() {
     for flags in [
         ["--private-network", "deny"],
         ["--private-network", "allow"],
-        ["--origin", &b],
-        ["--read-origin", &b],
+        ["--deny-network", "--json"],
     ] {
         assert_eq!(
             pageon(&dir, &["open", &target, "--local", flags[0], flags[1]])
@@ -1262,6 +1261,94 @@ fn local_shortcut_pins_one_origin_for_the_session() {
             .code(),
         Some(2)
     );
+}
+
+/// Serves `body` for every path on a loopback port; returns the origin and the request lines.
+fn serve_html(body: String) -> (String, std::sync::Arc<std::sync::Mutex<Vec<String>>>) {
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap_or_else(|e| panic!("{e}"));
+    let origin = format!(
+        "http://127.0.0.1:{}",
+        listener.local_addr().map(|a| a.port()).unwrap_or(0)
+    );
+    let seen = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+    let log = seen.clone();
+    std::thread::spawn(move || {
+        for mut s in listener.incoming().flatten() {
+            let mut buf = vec![0u8; 16384];
+            let n = s.read(&mut buf).unwrap_or(0);
+            let req = String::from_utf8_lossy(&buf[..n]);
+            if let Ok(mut l) = log.lock() {
+                l.push(req.lines().next().unwrap_or_default().to_string());
+            }
+            let _ = write!(
+                s,
+                "HTTP/1.1 200 OK\r\ncontent-type: text/html\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{body}",
+                body.len()
+            );
+        }
+    });
+    (origin, seen)
+}
+
+#[test]
+fn local_composes_with_named_origins() {
+    let dir = Dir::new("local-plus");
+    let (cdn, seen_cdn) = serve_html("document.title = 'cdn ran'".into());
+    let (other, seen_other) = serve_html("document.title = 'other ran'".into());
+    let (app, seen_app) = serve_html(format!(
+        "<title>App</title><script src={cdn}/lib.js></script>\
+         <script src={other}/x.js></script><script src=http://10.1.2.3/y.js></script>"
+    ));
+    let target = app.replace("http://127.0.0.1", "localhost");
+    let out = ok(&pageon(
+        &dir,
+        &[
+            "fetch",
+            &target,
+            "--local",
+            "--read-origin",
+            &cdn,
+            "--dump",
+            "ax",
+        ],
+    ));
+    assert!(out.contains("\"cdn ran\""), "{out}");
+    let reqs = ok(&pageon(
+        &dir,
+        &[
+            "fetch",
+            &target,
+            "--local",
+            "--read-origin",
+            &cdn,
+            "--dump",
+            "requests",
+        ],
+    ));
+    assert!(
+        reqs.contains(&format!("GET blocked script {other}/x.js")),
+        "{reqs}"
+    );
+    assert!(
+        reqs.contains("GET blocked script http://10.1.2.3/y.js"),
+        "{reqs}"
+    );
+    let lines = |s: &std::sync::Arc<std::sync::Mutex<Vec<String>>>| {
+        s.lock().unwrap_or_else(|e| panic!("{e}")).clone()
+    };
+    assert!(lines(&seen_app).iter().any(|l| l.starts_with("GET / ")));
+    assert!(lines(&seen_cdn).iter().all(|l| l == "GET /lib.js HTTP/1.1"));
+    // Another loopback port and a private address stay refused.
+    assert!(lines(&seen_other).is_empty(), "{:?}", lines(&seen_other));
+    // Sessions compose the same way, and a third origin is still refused.
+    ok(&pageon(
+        &dir,
+        &["open", &target, "--local", "--read-origin", &cdn],
+    ));
+    assert!(ok(&pageon(&dir, &["observe", "--full"])).contains("cdn ran"));
+    json_reply(&dir, &["open", &other, "--json"], 3);
+    assert!(lines(&seen_other).is_empty());
+    ok(&pageon(&dir, &["close"]));
 }
 
 #[test]

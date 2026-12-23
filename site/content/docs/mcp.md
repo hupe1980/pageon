@@ -99,16 +99,29 @@ Call `browser_tabs` with `{"action":"list"}` to inspect `structuredContent.permi
 
 Call `browser_view` with `{"kind":"markdown"}` to read. The reply text sits between `<page-data origin="…" id="…">` markers with a random id ([content boundaries](@/docs/security.md#what-the-model-sees)); `structuredContent.view` holds the raw value. For `[Guide][e7]`, call `browser_click` with `{"ref":"e7"}` in the same tab. To inspect destinations, use `{"kind":"markdown","links":true}`. Other view kinds reject the `links` field.
 
-| Group | Tools |
-| --- | --- |
-| Read | `browser_open`, [`browser_observe`](@/docs/views.md#budgets), [`browser_find`](@/docs/views.md#finding-elements), `browser_view` (`markdown`, `text`, `requests`, `errors`, `console`, and `data` with an optional [`schema`](@/docs/extract.md)), `browser_screenshot` |
-| Inspect writes | `browser_receipt` with `{"id":"…"}` from `structuredContent.receipt.id` returns the [write decisions](@/docs/actions.md#write-receipts) |
-| Tabs | `browser_tabs` (`new`, `select`, `close`, `list`, `usage`) |
-| Act | `browser_click`, `browser_type`, `browser_upload`, `browser_press`, `browser_select`, `browser_paste`, `browser_hover`, `browser_drag`, `browser_scroll`, `browser_wait`, `browser_back`, `browser_forward`, `browser_call_tool` |
-| Explore | `browser_lookahead`, `browser_reset` |
-| Reuse | `browser_workflow_save` (`{"playwright": true}` adds a [Playwright test](@/docs/workflows.md#export-to-playwright)), `browser_workflow_run` |
-| Sites | [`browser_crawl`](@/docs/crawl.md#mcp-and-python) saves a site as Markdown files under `--crawl-dir` and answers with a summary; `query` visits the most relevant pages first, `external` adds linked sites one hop, `warc` archives every exchange, `extract` writes records to `data.jsonl`, `{"map": true}` lists its URLs |
-| People | `browser_takeover` |
+`--tools` chooses which tools the client sees; every tool definition costs the model tokens on
+each connection. The default is `core`. Name sets, groups or single tools, comma-separated:
+`--tools core,crawl`, `--tools read`, `--tools all`.
+
+| Group | Tools | In `core` |
+| --- | --- | --- |
+| `read` | `browser_open`, [`browser_observe`](@/docs/views.md#budgets), [`browser_find`](@/docs/views.md#finding-elements), `browser_view` (`markdown`, `text`, `requests`, `errors`, `console`, and `data` with an optional [`schema`](@/docs/extract.md)), `browser_tabs` (`new`, `select`, `close`, `list`, `usage`), `browser_screenshot` | yes |
+| `act` | `browser_click`, `browser_type`, `browser_press`, `browser_select`, `browser_paste`, `browser_hover`, `browser_drag`, `browser_scroll`, `browser_wait`, `browser_back`, `browser_forward`, `browser_upload` | yes |
+| `recover` | `browser_receipt` (the [write decisions](@/docs/actions.md#write-receipts) for `structuredContent.receipt.id`), `browser_reset`, `browser_lookahead` | yes |
+| `page` | `browser_call_tool` ([page tools](#page-tools-webmcp)) | yes |
+| `people` | `browser_takeover` | yes |
+| `workflow` | `browser_workflow_save` (`{"playwright": true}` adds a [Playwright test](@/docs/workflows.md#export-to-playwright)), `browser_workflow_run` | no |
+| `crawl` | [`browser_crawl`](@/docs/crawl.md#mcp-and-python) saves a site as Markdown files under `--crawl-dir`; `query` visits the most relevant pages first, `external` adds linked sites one hop, `warc` archives every exchange, `extract` writes records to `data.jsonl`, `{"map": true}` lists its URLs | no |
+
+| `--tools` | Tools | o200k tokens of `tools/list` |
+| --- | --- | --- |
+| `read` | 6 | 865 |
+| `core` | 23 | 2,605 |
+| `all` | 26 | 3,087 |
+
+A call to a tool outside the set fails before it runs, naming the value that adds it
+(`--tools core,crawl`). The server's instructions mention only listed tools. The command line
+and Python always have every tool.
 
 With request rules enabled, `browser_reset`, `browser_lookahead` and
 `browser_workflow_save` are unavailable. A live workflow still passes through

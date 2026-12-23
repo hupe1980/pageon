@@ -136,7 +136,7 @@ fn handshake_and_tools() {
         assert_eq!(r["result"]["serverInfo"]["name"], "pageon");
         assert!(r["result"]["capabilities"]["tools"].is_object());
     }
-    let mut s = Server::start(&rec, &[], &[]);
+    let mut s = Server::start(&rec, &["--tools", "all"], &[]);
     s.init("2025-06-18");
     assert_eq!(s.request("ping", json!({}))["result"], json!({}));
     let tools = s.request("tools/list", json!({}))["result"]["tools"].clone();
@@ -181,9 +181,19 @@ fn handshake_and_tools() {
             "browser_crawl"
         ]
     );
+    // Hints at MCP's defaults are left out (readOnly false, destructive true, idempotent
+    // false, openWorld true).
+    let hint = |t: &Value, k: &str| {
+        t["annotations"][k]
+            .as_bool()
+            .unwrap_or(matches!(k, "destructiveHint" | "openWorldHint"))
+    };
     for t in tools.as_array().into_iter().flatten() {
         assert_eq!(t["inputSchema"]["type"], "object", "{t}");
-        assert!(t["annotations"]["readOnlyHint"].is_boolean(), "{t}");
+        for (k, v) in t["annotations"].as_object().into_iter().flatten() {
+            let default = matches!(k.as_str(), "destructiveHint" | "openWorldHint");
+            assert_ne!(v.as_bool(), Some(default), "{k} at its default: {t}");
+        }
         if matches!(
             t["name"].as_str(),
             Some(
@@ -194,18 +204,18 @@ fn handshake_and_tools() {
                     | "browser_workflow_save"
             )
         ) {
-            assert_eq!(t["annotations"]["readOnlyHint"], false);
-            assert_eq!(t["annotations"]["destructiveHint"], false);
+            assert!(!hint(t, "readOnlyHint"), "{t}");
+            assert!(!hint(t, "destructiveHint"), "{t}");
         }
         match t["name"].as_str() {
             Some("browser_workflow_run" | "browser_takeover") => {
-                assert_eq!(t["annotations"]["destructiveHint"], true);
-                assert_eq!(t["annotations"]["readOnlyHint"], false);
+                assert!(hint(t, "destructiveHint"), "{t}");
+                assert!(!hint(t, "readOnlyHint"), "{t}");
             }
             Some("browser_lookahead" | "browser_hover") => {
-                assert_eq!(t["annotations"]["openWorldHint"], true)
+                assert!(hint(t, "openWorldHint"), "{t}")
             }
-            Some("browser_reset") => assert_eq!(t["annotations"]["idempotentHint"], false),
+            Some("browser_reset") => assert!(!hint(t, "idempotentHint"), "{t}"),
             _ => {}
         }
         if let Some(desc) = t["inputSchema"]["properties"]["expect"]["description"].as_str() {
@@ -240,6 +250,95 @@ fn handshake_and_tools() {
     let r = s.call("browser_click", json!({"ref": "e1"}));
     assert_eq!(r["isError"], true);
     assert_eq!(r["structuredContent"]["error"]["kind"], "no_page");
+}
+
+#[test]
+fn tool_sets_list_and_serve_only_their_tools() {
+    let rec = shop();
+    let list = |set: &str| {
+        let mut s = Server::start(&rec, &["--tools", set], &[]);
+        let init = s.init("2025-11-25");
+        let tools = s.request("tools/list", json!({}))["result"]["tools"].clone();
+        let names: Vec<String> = tools
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(|t| t["name"].as_str().map(str::to_string))
+            .collect();
+        let instructions = init["result"]["instructions"]
+            .as_str()
+            .unwrap_or_default()
+            .to_string();
+        (
+            names,
+            pageon_agent::count_tokens(&tools.to_string()),
+            instructions,
+        )
+    };
+    let (all, all_tokens, _) = list("all");
+    let (core, core_tokens, core_text) = list("core");
+    let (read, read_tokens, read_text) = list("read");
+    assert_eq!(all.len(), 26);
+    // 0.10.0 listed every tool in 3,910 o200k tokens on every connection.
+    assert!(
+        core_tokens * 100 <= 3_910 * 70,
+        "core: {core_tokens} tokens"
+    );
+    assert!(
+        read_tokens * 100 <= all_tokens * 40,
+        "read: {read_tokens} of {all_tokens}"
+    );
+    for t in [
+        "browser_open",
+        "browser_observe",
+        "browser_find",
+        "browser_click",
+        "browser_type",
+        "browser_call_tool",
+        "browser_takeover",
+    ] {
+        assert!(core.iter().any(|n| n == t), "{t} in core: {core:?}");
+    }
+    assert!(
+        !core
+            .iter()
+            .any(|n| n == "browser_crawl" || n.starts_with("browser_workflow"))
+    );
+    assert_eq!(
+        read,
+        [
+            "browser_open",
+            "browser_observe",
+            "browser_find",
+            "browser_tabs",
+            "browser_screenshot",
+            "browser_view"
+        ]
+    );
+    // The instructions mention only listed tools.
+    assert!(core_text.contains("browser_reset") && !core_text.contains("browser_workflow"));
+    assert!(!read_text.contains("browser_click"), "{read_text}");
+    // Comma lists add groups and single tools.
+    let (some, _, _) = list("read,crawl,browser_click");
+    assert_eq!(some.len(), 8, "{some:?}");
+    // An unlisted call is refused before it runs: no event on the page, no request.
+    let mut s = Server::start(&rec, &["--tools", "read"], &[]);
+    s.init("2025-11-25");
+    let page = text(&s.call("browser_open", json!({"url": "https://shop.test/"})));
+    let r = s.request(
+        "tools/call",
+        json!({"name": "browser_click", "arguments": {"ref": find(&page, "link", "Sign in")}}),
+    );
+    let m = r["error"]["message"].as_str().unwrap_or_default();
+    assert_eq!(r["error"]["code"], -32602, "{r}");
+    assert!(m.contains("--tools core,act"), "{m}");
+    let after = text(&s.call("browser_observe", json!({"full": true})));
+    assert!(
+        after.contains("Shop") && !after.contains("Password"),
+        "{after}"
+    );
+    let reqs = text(&s.call("browser_view", json!({"kind": "requests"})));
+    assert!(!reqs.contains("/login"), "{reqs}");
 }
 
 #[test]
@@ -708,7 +807,11 @@ fn workflow_site(account: &str) -> std::path::PathBuf {
 #[test]
 fn workflows_run_drift_and_are_repaired() {
     // Workflows: save a session, run it on a changed site, finish by hand, save the repair.
-    let mut s = Server::start(&workflow_site("<a href=/report>Report</a>"), &[], &[]);
+    let mut s = Server::start(
+        &workflow_site("<a href=/report>Report</a>"),
+        &["--tools", "core,workflow"],
+        &[],
+    );
     s.init("2025-06-18");
     let page = text(&s.call("browser_open", json!({"url": "https://shop.test/login"})));
     s.call(
@@ -730,7 +833,11 @@ fn workflows_run_drift_and_are_repaired() {
     assert_eq!(wf["steps"].as_array().map(Vec::len), Some(3), "{wf}");
     drop(s);
     // The site renamed the link: the run drifts at step 3 and offers the new one.
-    let mut s = Server::start(&workflow_site("<a href=/archive>Archive</a>"), &[], &[]);
+    let mut s = Server::start(
+        &workflow_site("<a href=/archive>Archive</a>"),
+        &["--tools", "core,workflow"],
+        &[],
+    );
     s.init("2025-06-18");
     let r = s.call(
         "browser_workflow_run",
@@ -1538,7 +1645,7 @@ fn tabs_keep_their_pages() {
     let rec = tabs_site();
     for sandbox in [true, false] {
         let extra: &[&str] = if sandbox { &[] } else { &["--no-sandbox"] };
-        let mut s = Server::start(&rec, extra, &[]);
+        let mut s = Server::start(&rec, &[extra, &["--tools", "all"]].concat(), &[]);
         s.init("2025-11-25");
         let tabs = |s: &mut Server, args: Value| s.call("browser_tabs", args);
         // One tab: replies as before.
@@ -2189,7 +2296,14 @@ fn crawling_through_mcp() {
     let d = dir.to_string_lossy().into_owned();
     let mut s = Server::start(
         &rec,
-        &["--crawl-dir", &d, "--read-origin", "https://docs.test"],
+        &[
+            "--crawl-dir",
+            &d,
+            "--read-origin",
+            "https://docs.test",
+            "--tools",
+            "core,crawl",
+        ],
         &[],
     );
     s.init("2025-06-18");
