@@ -213,6 +213,7 @@ Check [web platform support](https://hupe1980.github.io/pageon/docs/platform/) a
 | [`pageon-js`](crates/pageon-js) | V8, DOM bindings generated from WebIDL, the event loop on a virtual clock |
 | [`pageon-style`](crates/pageon-style) | CSS styling with Stylo, directly on pageon's document |
 | [`pageon-layout`](crates/pageon-layout) | Layout, CSS snapshot readers, hit testing and paint with bundled fonts. [Check geometry against Chromium](crates/pageon-layout/README.md#accuracy). |
+| [`pageon-pdf`](crates/pageon-pdf) | PDF reading: content streams, fonts to Unicode, tagged reading order, columns, hidden text |
 | [`pageon-ax`](crates/pageon-ax) | Accessibility trees, roles and names, including standalone document title lookup |
 | [`pageon-net`](crates/pageon-net) | Fetch, CORS, cookies, storage, the egress policy |
 | [`pageon-dom`](crates/pageon-dom) | The document model and HTML parsing |
