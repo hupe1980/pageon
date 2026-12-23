@@ -536,3 +536,33 @@ fn conversion_is_cheap() {
     );
     assert!(per_page.as_millis() < 5, "{per_page:?}");
 }
+
+#[test]
+fn a_pdf_served_as_octet_stream_is_read_as_a_pdf() {
+    let rec = file(
+        "documents-octet",
+        &site(vec![
+            bytes(
+                "https://raw.test/paper.pdf",
+                "application/octet-stream",
+                &fixture("paper.pdf"),
+            ),
+            bytes(
+                "https://raw.test/blob",
+                "application/octet-stream",
+                b"\x00\x01not a pdf",
+            ),
+        ]),
+    );
+    let mut s = Server::start(&rec, &[]);
+    let view = s.text("browser_open", json!({"url": "https://raw.test/paper.pdf"}));
+    assert!(
+        view.contains("source:pdf") && view.contains("# \"2 Method\""),
+        "{view}"
+    );
+    let r = s.request(
+        "tools/call",
+        json!({"name": "browser_open", "arguments": {"url": "https://raw.test/blob"}}),
+    );
+    assert_eq!(r["result"]["isError"], true, "{r}");
+}

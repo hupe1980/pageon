@@ -474,7 +474,13 @@ pub(crate) fn fetch(
         .unwrap_or_default()
         .trim()
         .to_ascii_lowercase();
-    let kind = crate::documents::Kind::of(&essence, url.path());
+    let kind = crate::documents::Kind::of(&essence, url.path()).or_else(|| {
+        // A PDF served as a generic download (raw file hosts do this) is still a PDF:
+        // its own bytes say so.
+        (matches!(essence.as_str(), "application/octet-stream" | "binary/octet-stream")
+            && response.body.starts_with(b"%PDF-"))
+        .then_some(crate::documents::Kind::Pdf)
+    });
     let html = kind == Some(crate::documents::Kind::Html);
     let disposition = response.header("content-disposition");
     let attachment = disposition.is_some_and(|d| {
