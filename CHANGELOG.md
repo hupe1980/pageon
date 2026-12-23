@@ -37,6 +37,7 @@ All notable changes to this project are documented here. The format follows
 
 ### Fixed
 
+- PDF text spells out typographic ligatures (`ﬁ`, `ﬂ`, `ﬀ`, `ﬃ`, `ﬄ`, `ﬅ`, `ﬆ`) as pdftotext and pdf.js do, so `speciﬁc` reads and searches as `specific`.
 - A PDF served as `application/octet-stream` (raw file hosts such as raw.githubusercontent.com do this) is read as a PDF when its bytes start with `%PDF-`; it was refused as "not a web page".
 - Markdown keeps a block inside an inline element as a block: code blocks inside islands-framework custom elements (`<is-land>`, as on nodejs.org) were flattened into inline code or lost.
 - `HTMLCanvasElement.toDataURL()` returns the bitmap as a PNG `data:` URL (`data:,` without area); pages that read a canvas back, such as Feishu's help center, threw and rendered nearly empty.
