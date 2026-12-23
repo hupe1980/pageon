@@ -305,3 +305,22 @@ fn a_fetch_writes_standard_markdown_links() {
         "{view}"
     );
 }
+
+#[test]
+fn a_block_inside_an_unknown_inline_element_stays_a_block() {
+    let url = "https://docs.test/";
+    // Islands frameworks wrap code blocks in custom elements, which are inline.
+    let body = r#"<main><p>Run:</p><is-land><div><pre><island-slot><code>node server.js
+curl localhost</code></island-slot></pre><button>Copy</button></div></is-land></main>"#;
+    let rec = file("block-in-inline", &log(vec![html(url, body)]));
+    let out = std::process::Command::new(env!("CARGO_BIN_EXE_pageon"))
+        .args(["fetch", url, "--dump", "markdown", "--replay"])
+        .arg(&rec)
+        .output()
+        .unwrap_or_else(|e| panic!("{e}"));
+    let view = String::from_utf8_lossy(&out.stdout);
+    assert!(
+        view.contains("```\nnode server.js\ncurl localhost\n```"),
+        "{view}"
+    );
+}
