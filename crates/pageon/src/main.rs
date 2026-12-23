@@ -100,8 +100,9 @@ enum Command {
         /// a Markdown answer is labelled `source:server-markdown`.
         #[arg(long)]
         prefer_markdown: bool,
-        /// With `--dump markdown`: the whole page, navigation, header, footer and asides
-        /// included, not only the main content.
+        /// With `--dump markdown`: the whole page, scrolled through to its end first so
+        /// content that loads in view is there, with navigation, header, footer and asides,
+        /// not only the main content.
         #[arg(long)]
         whole_page: bool,
         #[command(flatten)]
@@ -1221,6 +1222,33 @@ fn terminal_safe(s: &str) -> std::borrow::Cow<'_, str> {
         .into()
 }
 
+/// Most pages `--whole-page` scrolls through to load lazy content.
+const SCAN_PAGES: usize = 50;
+
+/// Scrolls a page down, a page at a time as a reader does, until its end, `SCAN_PAGES` or
+/// the deadline: content that loads when it comes into view (lazy sections, tables, images)
+/// is then in the document.
+fn scan(
+    mut act: impl FnMut(Action) -> Result<pageon::Outcome, pageon::ActionError>,
+    end: std::time::Instant,
+) {
+    for _ in 0..SCAN_PAGES {
+        #[allow(clippy::disallowed_methods)] // a wall-clock budget for the operator
+        if std::time::Instant::now() >= end {
+            return;
+        }
+        let step = Action::Scroll {
+            target: None,
+            by: pageon::ScrollBy::Page(pageon::Direction::Down),
+            point: None,
+        };
+        match act(step) {
+            Ok(o) if o.scrolled.iter().any(|s| s.starts_with("scrolled")) => {}
+            _ => return,
+        }
+    }
+}
+
 fn acted(
     r: Result<pageon::Outcome, pageon::ActionError>,
     output: &mut Output,
@@ -1427,6 +1455,11 @@ fn fetch(env: &dyn Env, f: Fetch<'_>, output: &mut Output) -> Result<Printed, Ex
                 last = Some(acted(tab.act(a), output)?);
             }
             expected(output, &f.expect, last.as_ref(), &mut RemoteFacts(&mut tab))?;
+            if f.whole_page {
+                #[allow(clippy::disallowed_methods)] // a wall-clock budget for the operator
+                let end = std::time::Instant::now() + budget;
+                scan(|a| tab.act(a), end);
+            }
             let (line, code, refusal) = tab.status().map_err(broken)?;
             eprintln!("{}", terminal_safe(&pageon_env::redact_params(&line)));
             let mut text = match (&f.extract, dump) {
@@ -1477,6 +1510,9 @@ fn fetch(env: &dyn Env, f: Fetch<'_>, output: &mut Output) -> Result<Printed, Ex
         last = Some(acted(tab.act(a), output)?);
     }
     expected(output, &f.expect, last.as_ref(), &mut LocalFacts(&mut tab))?;
+    if f.whole_page {
+        scan(|a| pageon_env::with_deadline(end, || tab.act(a)), end);
+    }
     eprintln!(
         "{}",
         terminal_safe(&pageon_env::redact_params(&tab.status_line()))

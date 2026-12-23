@@ -382,3 +382,34 @@ fn a_whole_page_fetch_keeps_navigation_header_and_footer() {
         .unwrap_or_else(|e| panic!("{e}"));
     assert_eq!(wrong.status.code(), Some(2));
 }
+
+#[test]
+fn a_whole_page_fetch_scrolls_lazy_content_in() {
+    let url = "https://docs.test/lazy";
+    let body = r#"<main><h1>Guide</h1><div style="height:3000px">Intro text.</div><section id=lazy></section></main>
+<script>new IntersectionObserver((es, o) => { for (const e of es) if (e.isIntersecting) { e.target.innerHTML = "<h2>Compatibility</h2><p>Loaded when seen.</p>"; o.disconnect(); } }).observe(document.getElementById("lazy"));</script>"#;
+    let mut rec = log(vec![html(url, body), html(url, body)]);
+    // A person's wheel turns are not all alike: the replay supplies their randomness.
+    rec.random = (1..=4096).collect();
+    rec.clock = (0..4096).map(|i| 1_700_000_000_000 + i * 16).collect();
+    let rec = file("fetch-lazy", &rec);
+    for extra in [&[][..], &["--no-sandbox"]] {
+        let run = |more: &[&str]| {
+            let out = std::process::Command::new(env!("CARGO_BIN_EXE_pageon"))
+                .args(["fetch", url, "--dump", "markdown", "--replay"])
+                .arg(&rec)
+                .args(extra)
+                .args(more)
+                .output()
+                .unwrap_or_else(|e| panic!("{e}"));
+            String::from_utf8_lossy(&out.stdout).into_owned()
+        };
+        let main = run(&[]);
+        assert!(!main.contains("Loaded when seen."), "{main}");
+        let whole = run(&["--whole-page"]);
+        assert!(
+            whole.contains("## Compatibility") && whole.contains("Loaded when seen."),
+            "{whole}"
+        );
+    }
+}
