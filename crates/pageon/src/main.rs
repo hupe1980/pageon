@@ -100,6 +100,10 @@ enum Command {
         /// a Markdown answer is labelled `source:server-markdown`.
         #[arg(long)]
         prefer_markdown: bool,
+        /// With `--dump markdown`: the whole page, navigation, header, footer and asides
+        /// included, not only the main content.
+        #[arg(long)]
+        whole_page: bool,
         #[command(flatten)]
         paint: PaintArgs,
         #[command(flatten)]
@@ -1358,6 +1362,8 @@ struct Fetch<'a> {
     viewport: pageon::Viewport,
     actions: Vec<Action>,
     expect: Vec<(pageon::verify::Expect, String)>,
+    /// Markdown of the whole page, not only the main content.
+    whole_page: bool,
     budget: Budget,
     session: &'a SessionArgs,
     prepared: &'a Prepared,
@@ -1385,7 +1391,12 @@ fn fetch(env: &dyn Env, f: Fetch<'_>, output: &mut Output) -> Result<Printed, Ex
     };
     // No tab outlives a fetch, so its Markdown links carry destinations, not refs.
     let kind = match dump_kind(dump.unwrap_or(DumpArg::Text)) {
+        Dump::Markdown if f.whole_page => Dump::MarkdownPage,
         Dump::Markdown => Dump::MarkdownInline,
+        _ if f.whole_page => {
+            eprintln!("error: --whole-page applies to --dump markdown");
+            return Err(ExitCode::from(2));
+        }
         other => other,
     };
     let acted_ax = matches!(kind, Dump::Ax) && !f.actions.is_empty();
@@ -2468,177 +2479,190 @@ fn run(mut cli: Cli, output: &mut Output, startup: Vec<std::ffi::OsString>) -> E
             session.origin.push(origin);
         }
     }
-    let (target, dump, extract, viewport, acts, approve, expect, prefer_markdown, paint, session) =
-        match cli.command {
-            #[cfg(unix)]
-            Command::Session(c) => return cli::run(&cli.session_name, c, output, startup),
-            Command::Content { probe } => return content(probe),
-            Command::Identity { command } => return identity(command),
-            Command::Workflow { command } => return workflow(command),
-            Command::Mcp {
+    let (
+        target,
+        dump,
+        extract,
+        viewport,
+        acts,
+        approve,
+        expect,
+        prefer_markdown,
+        whole_page,
+        paint,
+        session,
+    ) = match cli.command {
+        #[cfg(unix)]
+        Command::Session(c) => return cli::run(&cli.session_name, c, output, startup),
+        Command::Content { probe } => return content(probe),
+        Command::Identity { command } => return identity(command),
+        Command::Workflow { command } => return workflow(command),
+        Command::Mcp {
+            http,
+            allow_origin,
+            allow_javascript_exec,
+            otlp,
+            detail,
+            crawl_dir,
+            crawl_identity,
+            tools,
+            watch,
+            session,
+        } => {
+            let detail = pageon_agent::Detail::parse(&detail).unwrap_or_default();
+            let http = http.map(|port| pageon::mcp::HttpOptions {
+                port,
+                allow_origins: allow_origin,
+            });
+            return mcp(
                 http,
-                allow_origin,
                 allow_javascript_exec,
                 otlp,
-                detail,
-                crawl_dir,
-                crawl_identity,
-                tools,
-                watch,
-                session,
-            } => {
-                let detail = pageon_agent::Detail::parse(&detail).unwrap_or_default();
-                let http = http.map(|port| pageon::mcp::HttpOptions {
-                    port,
-                    allow_origins: allow_origin,
-                });
-                return mcp(
-                    http,
-                    allow_javascript_exec,
-                    otlp,
-                    (detail, tools),
-                    (crawl_dir, crawl_identity),
-                    &watch,
-                    &session,
-                );
+                (detail, tools),
+                (crawl_dir, crawl_identity),
+                &watch,
+                &session,
+            );
+        }
+        Command::Replay {
+            file,
+            to,
+            live,
+            approve,
+            dump,
+            trace,
+            report,
+            session,
+        } => {
+            if report {
+                return replay_report(&file);
             }
-            Command::Replay {
-                file,
-                to,
-                live,
-                approve,
-                dump,
-                trace,
-                report,
-                session,
-            } => {
-                if report {
-                    return replay_report(&file);
+            return replay(&file, to, live, approve, dump, trace.as_deref(), &session);
+        }
+        Command::Cdp {
+            port,
+            allow_origin,
+            discovery,
+            session,
+        } => return cdp(port, allow_origin, discovery, &session),
+        Command::Audit {
+            local: _,
+            target,
+            json,
+            fail_under,
+            session,
+        } => return audit(&target, json, fail_under, &session),
+        Command::Crawl {
+            local: _,
+            target,
+            out,
+            replace,
+            limit,
+            depth,
+            time,
+            prefix,
+            exclude,
+            scripts,
+            map,
+            query,
+            external,
+            warc,
+            extract,
+            json,
+            session,
+        } => {
+            let extract = match extract.as_deref().map(cli::read_schema).transpose() {
+                Ok(v) => v,
+                Err(e) => {
+                    eprintln!("error: schema refused: {e}");
+                    return ExitCode::from(2);
                 }
-                return replay(&file, to, live, approve, dump, trace.as_deref(), &session);
-            }
-            Command::Cdp {
-                port,
-                allow_origin,
-                discovery,
-                session,
-            } => return cdp(port, allow_origin, discovery, &session),
-            Command::Audit {
-                local: _,
-                target,
-                json,
-                fail_under,
-                session,
-            } => return audit(&target, json, fail_under, &session),
-            Command::Crawl {
-                local: _,
-                target,
-                out,
-                replace,
-                limit,
-                depth,
-                time,
-                prefix,
-                exclude,
-                scripts,
-                map,
-                query,
-                external,
-                warc,
-                extract,
-                json,
-                session,
-            } => {
-                let extract = match extract.as_deref().map(cli::read_schema).transpose() {
-                    Ok(v) => v,
-                    Err(e) => {
-                        eprintln!("error: schema refused: {e}");
-                        return ExitCode::from(2);
-                    }
-                };
-                return crawl(
-                    crawl_cmd::Ask {
-                        target,
-                        out,
-                        replace,
-                        limit,
-                        depth,
-                        time,
-                        prefix,
-                        exclude,
-                        scripts: match scripts {
-                            ScriptsArg::Auto if session.no_js => pageon::crawl::Scripts::Off,
-                            ScriptsArg::Auto => pageon::crawl::Scripts::Auto,
-                            ScriptsArg::On => pageon::crawl::Scripts::On,
-                            ScriptsArg::Off => pageon::crawl::Scripts::Off,
-                        },
-                        map,
-                        query,
-                        external,
-                        warc,
-                        extract,
-                        json,
-                        sandbox: !session.no_sandbox,
+            };
+            return crawl(
+                crawl_cmd::Ask {
+                    target,
+                    out,
+                    replace,
+                    limit,
+                    depth,
+                    time,
+                    prefix,
+                    exclude,
+                    scripts: match scripts {
+                        ScriptsArg::Auto if session.no_js => pageon::crawl::Scripts::Off,
+                        ScriptsArg::Auto => pageon::crawl::Scripts::Auto,
+                        ScriptsArg::On => pageon::crawl::Scripts::On,
+                        ScriptsArg::Off => pageon::crawl::Scripts::Off,
                     },
-                    &session,
-                );
+                    map,
+                    query,
+                    external,
+                    warc,
+                    extract,
+                    json,
+                    sandbox: !session.no_sandbox,
+                },
+                &session,
+            );
+        }
+        Command::Bench {
+            local,
+            pages,
+            runs,
+            refresh,
+            json,
+            samples,
+            against,
+            options,
+        } => {
+            let mut local_pages = Vec::new();
+            if local {
+                for page in &pages {
+                    let target = pageon::resolve_target(page);
+                    match local_origin(&target, output) {
+                        Ok(origin) => local_pages.push((target, local_options(&origin))),
+                        Err(code) => return code,
+                    }
+                }
             }
-            Command::Bench {
-                local,
-                pages,
+            return bench::run(&bench::Ask {
+                local_pages: &local_pages,
+                pages: &pages,
                 runs,
                 refresh,
                 json,
                 samples,
-                against,
-                options,
-            } => {
-                let mut local_pages = Vec::new();
-                if local {
-                    for page in &pages {
-                        let target = pageon::resolve_target(page);
-                        match local_origin(&target, output) {
-                            Ok(origin) => local_pages.push((target, local_options(&origin))),
-                            Err(code) => return code,
-                        }
-                    }
-                }
-                return bench::run(&bench::Ask {
-                    local_pages: &local_pages,
-                    pages: &pages,
-                    runs,
-                    refresh,
-                    json,
-                    samples,
-                    against: against.as_deref(),
-                    options: &options,
-                });
-            }
-            Command::Fetch {
-                local: _,
-                target,
-                dump,
-                extract,
-                viewport,
-                acts,
-                approve,
-                expect,
-                prefer_markdown,
-                paint,
-                session,
-            } => (
-                target,
-                dump,
-                extract,
-                viewport,
-                acts,
-                approve,
-                expect,
-                prefer_markdown,
-                paint,
-                session,
-            ),
-        };
+                against: against.as_deref(),
+                options: &options,
+            });
+        }
+        Command::Fetch {
+            local: _,
+            target,
+            dump,
+            extract,
+            viewport,
+            acts,
+            approve,
+            expect,
+            prefer_markdown,
+            whole_page,
+            paint,
+            session,
+        } => (
+            target,
+            dump,
+            extract,
+            viewport,
+            acts,
+            approve,
+            expect,
+            prefer_markdown,
+            whole_page,
+            paint,
+            session,
+        ),
+    };
     let expect = match pageon::verify::parse_all(&expect) {
         Ok(checks) => checks.into_iter().zip(expect).collect(),
         Err(e) => {
@@ -2682,6 +2706,7 @@ fn run(mut cli: Cli, output: &mut Output, startup: Vec<std::ffi::OsString>) -> E
                 viewport,
                 actions,
                 expect,
+                whole_page,
                 budget: Budget::o200k(session.budget),
                 session: &session,
                 prepared: &prepared,

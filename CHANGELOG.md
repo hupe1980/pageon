@@ -21,6 +21,7 @@ All notable changes to this project are documented here. The format follows
 
 ### Added
 
+- `pageon fetch --dump markdown --whole-page`: Markdown of the whole page, navigation, header, footer and asides included, not only the main content.
 - Word documents (`.docx`) read as pages, beside PDFs: title, headings from the paragraph styles, paragraphs, list items, tables and hyperlinks (`source:docx`), also when served as `application/octet-stream`.
 - Markdown reads the content behind tabs: a hidden `role=tabpanel` that a visible `role=tab` controls or labels is included (code examples in their other language, quotes in a carousel); hidden text that no visible tab opens stays out.
 - Challenge widgets are reported from their vendor's script and frame origins, never from page text: `challenge:turnstile` in the view header, `challenge: turnstile widget in https://challenges.cloudflare.com` in outcomes (`Outcome::challenge`, JSON `challenge`, Python `outcome.challenge`), with `(no person needed yet)` for invisible widgets, `(cleared)` once the widget holds its token (shown as `[challenge token]`) and the `--read-origin`/`--origin` a vendor the policy refused needs.
