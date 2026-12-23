@@ -33,6 +33,7 @@ All notable changes to this project are documented here. The format follows
 
 ### Fixed
 
+- A `display: table` box whose content is not table rows or cells (text, blocks, a `<table>` inside a `div` with `display: table`, as documentation sites wrap theirs in scroll containers) is laid out in anonymous rows and cells (CSS 2.1 §17.2.1) instead of as an empty box: such tables were missing from `--dump markdown`, `text` and screenshots.
 - The chrome profile refuses an expired server certificate with an error that says so.
 - `prepend`, `before`, `replaceChild` and `replaceWith` no longer move a node to the end when it is its own reference (example.com's script kept its English paragraph last).
 - The text view starts a block on a new line after inline content (`Learn more` and the next paragraph were joined).

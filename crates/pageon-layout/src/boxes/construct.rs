@@ -385,6 +385,96 @@ impl<'a> Construct<'a> {
         id
     }
 
+    /// CSS 2.1 §17.2.1: wraps each run of children a table or row group (`row: false`) cannot
+    /// hold in an anonymous row, and each run a row (`row: true`) cannot hold in an anonymous
+    /// cell. Without it a `display: table` div's text, or a `<table>` inside one, gets no box.
+    fn wrap_table_runs(&mut self, parent: BoxId, row: bool) {
+        let children = std::mem::take(&mut self.tree[parent].children);
+        let mut out = Vec::with_capacity(children.len());
+        // The open run, and whether it holds anything but whitespace and out-of-flow boxes.
+        let (mut run, mut stray) = (Vec::new(), false);
+        for c in children {
+            let n = &self.tree[c];
+            let display = n.display_style();
+            let neutral = is_whitespace_node(n)
+                || (n.kind != Kind::Text && !has_element_data(n))
+                || (has_element_data(n)
+                    && (display.is_none_or(|d| d.inside() == DisplayInside::None)
+                        || n.primary_styles()
+                            .is_some_and(|s| s.slow_clone_position().is_absolutely_positioned())));
+            let inside = display.map(|d| d.inside());
+            let proper = !neutral
+                && n.kind != Kind::Text
+                && match inside {
+                    Some(DisplayInside::Contents) => true,
+                    Some(DisplayInside::TableCell) => row,
+                    _ if row => false,
+                    Some(
+                        DisplayInside::TableRow
+                        | DisplayInside::TableRowGroup
+                        | DisplayInside::TableHeaderGroup
+                        | DisplayInside::TableFooterGroup
+                        | DisplayInside::TableColumn
+                        | DisplayInside::TableColumnGroup,
+                    ) => true,
+                    _ => display.is_some_and(|d| d.outside() == DisplayOutside::TableCaption),
+                };
+            if neutral && run.is_empty() {
+                out.push(c);
+            } else if !proper {
+                run.push(c);
+                stray |= !neutral;
+            } else {
+                self.close_table_run(parent, row, &mut run, std::mem::take(&mut stray), &mut out);
+                match inside {
+                    Some(DisplayInside::TableRow) => self.wrap_table_runs(c, true),
+                    Some(
+                        DisplayInside::TableRowGroup
+                        | DisplayInside::TableHeaderGroup
+                        | DisplayInside::TableFooterGroup,
+                    ) => self.wrap_table_runs(c, false),
+                    _ => {}
+                }
+                out.push(c);
+            }
+        }
+        self.close_table_run(parent, row, &mut run, stray, &mut out);
+        self.tree[parent].children = out;
+    }
+
+    /// Ends a run: wrapped in an anonymous cell (in a row) or row (else) when it holds stray
+    /// content, left as it was when it holds only whitespace and out-of-flow boxes.
+    fn close_table_run(
+        &mut self,
+        parent: BoxId,
+        row: bool,
+        run: &mut Vec<BoxId>,
+        stray: bool,
+        out: &mut Vec<BoxId>,
+    ) {
+        if !stray {
+            out.append(run);
+            return;
+        }
+        let parent_style = self.tree[parent]
+            .primary_styles()
+            .cloned()
+            .unwrap_or_else(|| panic!("an anonymous table part in a box without style"));
+        let mut n = Node::new(0, Kind::Anonymous, None);
+        n.tag = local_name!("div");
+        n.style = Some(self.styler.anonymous_table_style(&parent_style, row));
+        n.parent = Some(parent);
+        n.children = std::mem::take(run);
+        let id = self.tree.nodes.len();
+        n.id = id;
+        self.tree.nodes.push(n);
+        if !row {
+            // The anonymous row's content goes in an anonymous cell.
+            self.wrap_table_runs(id, true);
+        }
+        out.push(id);
+    }
+
     /// Pushes a hoisted child, recursing through `display: contents` boxes and wrapping text
     /// and inline children per the container's [`WrapContext`].
     fn push_hoisted_child(
@@ -616,6 +706,7 @@ impl<'a> Construct<'a> {
                 }
             }
             DisplayInside::Table => {
+                self.wrap_table_runs(container, false);
                 let (context, children) = build_table_context(self.tree, container);
                 let n = &mut self.tree[container];
                 n.flags.table_root = true;
