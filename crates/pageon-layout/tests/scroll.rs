@@ -131,6 +131,7 @@ const CLIPS: &str = r#"<html><body style="margin:0">
 <div style="height:40px;overflow:auto"><div style="height:400px"></div><p id=scrollable>scroll to me</p></div>
 <div style="height:0;overflow:hidden"><p id=fixed style="position:fixed;top:0">fixed</p></div>
 <p id=plain>plain</p>
+<div style="overflow-x:hidden"><span id=contents style="display:contents"><p id=inContents>in contents</p></span></div>
 </body></html>"#;
 
 #[test]
@@ -148,6 +149,8 @@ fn clipped_boxes_are_the_ones_a_person_cannot_see() {
         "fixed",
         "plain",
         "scrolled",
+        "contents",
+        "inContents",
     ] {
         assert!(!l.clipped(id(&dom, name)), "#{name} is not clipped");
     }
