@@ -1,14 +1,14 @@
 +++
 title = "Crawl a site"
-description = "pageon crawl saves one site as Markdown files for an agent: bounded, polite, robots.txt always respected, most relevant pages first, structured records per page, recrawls report what changed, optional WARC archive."
+description = "Crawl a website to Markdown files for an LLM with pageon crawl: robots.txt always respected, most relevant pages first, recrawls, records and WARC."
 weight = 26
 [extra]
-seo_title = "Polite site crawl to Markdown for AI agents"
+seo_title = "Web crawler for LLMs: crawl a site to Markdown"
 group = "Working with pages"
 nav = "Crawl"
 +++
 
-`pageon crawl` saves one site, or one directory of it, as Markdown files with a manifest. Use it when an agent needs a whole set of docs, not a single page.
+`pageon crawl URL` saves one site, or one directory of it, as Markdown files with an index and a manifest, so an LLM or agent can read a whole set of docs, not a single page.
 
 ```sh
 pageon crawl https://docs.example/guide/
@@ -28,7 +28,7 @@ A crawl stays on the start URL's origin (with `--external`, plus one hop to othe
 | `--depth N` | 3 links from the start page | 20 |
 | `--time D` | `10m` (`90s`, `2h`) | 24 h |
 
-Pages are found through links, `llms.txt`, robots.txt `Sitemap:` lines (else `/sitemap.xml`; gzip and sitemap indexes included) and, finally, the links on each page. `rel=nofollow` links and pages with `<meta name="robots" content="nofollow">` (or `pageon-crawler`) add no links. Fragments and tracking parameters (`utm_*`, `gclid`, …) are dropped, and the query is sorted, so the same page is visited once. Redirects, `rel=canonical` and identical content are recorded as duplicates instead of saved twice.
+Pages are found through `llms.txt`, robots.txt `Sitemap:` lines (else `/sitemap.xml`; gzip and sitemap indexes included) and the links on each page. `rel=nofollow` links and pages with `<meta name="robots" content="nofollow">` (or `pageon-crawler`) add no links. Fragments and tracking parameters (`utm_*`, `gclid`, …) are dropped, and the query is sorted, so the same page is visited once. Redirects, `rel=canonical` and identical content are recorded as duplicates instead of saved twice.
 
 Only GET requests are made: no forms, no clicks, no logins. Pages load in the sandbox with the same origin sets, guard and request rules as a session. `--scripts auto` (the default) runs scripts only when the page without them has almost no text. Use `on` or `off` to force it.
 
@@ -53,7 +53,7 @@ best matches:
    4.02  pages/api/errors.md  https://docs.example/api/errors
 ```
 
-Before a page loads, the crawler knows only how it was linked. It scores each queued URL by its link text (or `aria-label`, `title`, image `alt`), its `llms.txt` description and the words of its path, with [BM25](https://en.wikipedia.org/wiki/Okapi_BM25) over everything queued. It then loads the best-scoring URL next; ties keep discovery order. When the crawl ends, the saved pages are scored again by their Markdown: that sets the index order, each record's `score` and the summary's `top` (at most 10). Words are case-folded runs of letters and digits, with a plural `s` dropped. A query has at most 200 characters and 16 distinct words. Depth, prefix, robots and politeness apply as before. With `--map`, the listed URLs come best match first.
+Before a page loads, the crawler knows only how it was linked. It scores each queued URL by its link text (or `aria-label`, `title`, image `alt`), its `llms.txt` description and the words of its path, with [BM25](https://en.wikipedia.org/wiki/Okapi_BM25) over everything queued. It then loads the best-scoring URL next; ties keep discovery order. When the crawl ends, the saved pages are scored again by their Markdown: that sets the index order, each record's `score` and the summary's `top` (at most 10). Words are case-folded runs of letters and digits, with a plural `s` dropped. A query has at most 200 characters and 16 distinct words. Depth, prefix, robots and politeness still apply. With `--map`, the listed URLs come best match first.
 
 ## Linked sites
 
@@ -131,7 +131,7 @@ Manifest lines are written as each URL is decided, so a killed crawl leaves a va
 
 ## Recrawl
 
-Run the same command again into the same directory. The HTTP cache revalidates unchanged pages, and each record's `change` says `new`, `same`, `changed` or `gone` (404/410 now). Files of pages that are no longer listed are removed when the crawl ends. Pass `--state-dir DIR` to keep the cache between runs.
+Run the same command again into the same directory. The HTTP cache revalidates unchanged pages, and each record's `change` says `new`, `same`, `changed` or `gone` (the page answers 404 or 410). Files of pages that are no longer listed are removed when the crawl ends. Pass `--state-dir DIR` to keep the cache between runs.
 
 ## When a site says no
 

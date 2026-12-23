@@ -46,4 +46,6 @@ Of the 33 failing names, 27 need CSS generated content (`::before`, `::after`, c
 pageon does not include in names. Every failure is listed in `tests/wpt/KNOWN.md`, and a new
 failure fails the test.
 
+Part of [pageon](https://github.com/hupe1980/pageon), a headless browser engine for AI agents ([docs](https://hupe1980.github.io/pageon/docs/)).
+
 MIT OR Apache-2.0.

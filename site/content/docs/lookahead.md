@@ -1,9 +1,9 @@
 +++
 title = "Preview actions offline"
-description = "Use pageon lookahead to try browser actions on a copy of the page, inspect held writes and recognize missing resources."
+description = "Preview browser actions on a sandboxed copy of the page with pageon lookahead: see predicted changes, held writes and missing resources before acting."
 weight = 41
 [extra]
-seo_title = "Lookahead for browser agents"
+seo_title = "Lookahead: preview browser actions before an agent acts"
 group = "Reproducible sessions"
 +++
 

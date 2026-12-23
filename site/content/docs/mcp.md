@@ -1,43 +1,20 @@
 +++
 title = "MCP server"
-description = "Connect Claude Code, Claude Desktop or Cursor to the pageon MCP server. Configure permissions, use browser tools and review actions."
+description = "Connect Claude Code, Claude Desktop or Cursor to the pageon MCP server for browser automation: permissions, browser tools, tabs, approvals and tracing."
 weight = 11
 [extra]
-seo_title = "MCP browser server for Claude Code and Cursor"
+seo_title = "MCP server for browser automation: Claude Code, Cursor"
 group = "Interfaces"
 nav = "MCP server"
 +++
 
-`pageon mcp` is an MCP server over stdio, or over Streamable HTTP with `--http`. Pages run in
-the sandbox. Set origins, secrets, guards and recording at server startup. Local
-`file:` pages are off unless you pass `--allow-files`.
+`pageon mcp` is an MCP server that gives an AI agent a sandboxed browser, over stdio or over
+Streamable HTTP with `--http`. Set origins, secrets, guards and recording at server startup.
+Local `file:` pages are off unless you pass `--allow-files`.
 
-It speaks MCP `2026-07-28`, where every request carries its own version and capabilities and
-`server/discover` replaces the handshake, and the `initialize` revisions from `2024-11-05` to
+It speaks MCP `2026-07-28` (every request carries its own version and capabilities;
+`server/discover` replaces the handshake) and the `initialize` revisions from `2024-11-05` to
 `2025-11-25`, in the same process. Clients pick by what they send; nothing to configure.
-
-Use the optional `dialog` string on `browser_click`, `browser_type`, `browser_select`, `browser_press`, `browser_paste` and `browser_call_tool`. The session default is dismissal. For passwords use `browser_type` with a configured `secret://NAME`. On `password_requires_secret`, retry with that handle.
-
-Run `pageon mcp --max-requests 100 --max-payload-bytes 8388608` to share
-100 attempts and 8 MiB of decoded payload across tabs and previews.
-Call `browser_tabs` with just `{"action":"usage"}` to read `structuredContent.usage`.
-The query takes no page step and accepts no `expect` or tab argument.
-
-Start `pageon mcp --request-rules rules.json` to count matches or add
-`--rules-mode block` to refuse them. Inspect `structuredContent.usage.rules`.
-Only the operator can select a [rule pack](@/docs/security.md#request-rules).
-A [sandbox stop](@/docs/security.md#sandbox-limits) returns `isError: true` and
-`structuredContent.sandbox_stop`. Check dispatch and any receipt before starting a new session.
-The report belongs to the triggering call. Receipt lookups do not repeat it.
-
-If `browser_open` or `browser_tabs` fails before loading the new document and the sandbox remains active, the previous tab keeps its refs, form values and history. Read `structuredContent.error` before retrying.
-
-For a trusted local app, start the server with
-`pageon mcp --private-network loopback --origin http://localhost:3000`.
-Both `browser_open` and `browser_tabs` with action `new` accept bare hosts. A local host uses HTTP and other domains use HTTPS. Relative paths require `--allow-files` and use the server’s working directory.
-
-If a request needs a new permission, the tool error asks the operator to change
-the server configuration. See [network access](@/docs/security.md#the-private-network).
 
 ## Add it to your host
 
@@ -88,6 +65,31 @@ Every tool call becomes a SERVER span on your collector (Langfuse, Phoenix, Temp
 `mcp.method.name`, `error.type`, …; conventions at the 1.45 line) and `pageon.url.origin`, under
 the client's `params._meta.traceparent`. Spans carry no arguments, results or page text; a
 collector that is down costs a call nothing.
+
+## Limits and permissions
+
+Use the optional `dialog` string on `browser_click`, `browser_type`, `browser_select`, `browser_press`, `browser_paste` and `browser_call_tool`. The session default is dismissal. For passwords use `browser_type` with a configured `secret://NAME`. On `password_requires_secret`, retry with that handle.
+
+Run `pageon mcp --max-requests 100 --max-payload-bytes 8388608` to share
+100 attempts and 8 MiB of decoded payload across tabs and previews.
+Call `browser_tabs` with just `{"action":"usage"}` to read `structuredContent.usage`.
+The query takes no page step and accepts no `expect` or tab argument.
+
+Start `pageon mcp --request-rules rules.json` to count matches or add
+`--rules-mode block` to refuse them. Inspect `structuredContent.usage.rules`.
+Only the operator can select a [rule pack](@/docs/security.md#request-rules).
+A [sandbox stop](@/docs/security.md#sandbox-limits) returns `isError: true` and
+`structuredContent.sandbox_stop`. Check dispatch and any receipt before starting a new session.
+The report belongs to the triggering call. Receipt lookups do not repeat it.
+
+If `browser_open` or `browser_tabs` fails before loading the new document and the sandbox remains active, the previous tab keeps its refs, form values and history. Read `structuredContent.error` before retrying.
+
+For a trusted local app, start the server with
+`pageon mcp --private-network loopback --origin http://localhost:3000`.
+Both `browser_open` and `browser_tabs` with action `new` accept bare hosts. A local host uses HTTP and other domains use HTTPS. Relative paths require `--allow-files` and use the server’s working directory.
+
+If a request needs a new permission, the tool error asks the operator to change
+the server configuration. See [network access](@/docs/security.md#the-private-network).
 
 ## Tools
 

@@ -8,7 +8,7 @@ group = "Safety"
 nav = "Security model"
 +++
 
-Treat page content as untrusted, even when it looks like an instruction. The sandbox limits the page process. The broker enforces the access rules you configure, even if a model follows a malicious prompt.
+pageon enforces an agent's limits in code, not in prompts: pages run in a sandboxed process, and a broker checks every request against the origins, secrets and approvals you configure. Treat page content as untrusted, even when it looks like an instruction. The sandbox limits the page process. The broker enforces the access rules you configure, even if a model follows a malicious prompt.
 
 ## Password entry
 
@@ -358,8 +358,7 @@ the disk are refused and logged as `blocked … file URL from a web page`. Only 
 from a file loads the files next to it.
 
 Agents cannot open local pages either: `pageon mcp`, `cdp` and `bidi` refuse `file:` URLs
-unless you start them with `--allow-files`. `pageon fetch ./page.html`, typed by you, works as
-always.
+unless you start them with `--allow-files`. `pageon fetch ./page.html`, typed by you, works.
 
 ## Takeover
 
@@ -429,8 +428,8 @@ A [crawl](@/docs/crawl.md) runs with the session's origin sets, guard, request r
 
 ## Known limits
 
-pageon is early, and its [threat model](https://docs.rs/pageon/latest/pageon/threat_model/)
-lists every known threat class with its status, including the open ones. The most important:
+The [threat model](https://docs.rs/pageon/latest/pageon/threat_model/) lists every known threat
+class with its status, including the open ones. The most important:
 
 - **Reads can leave the machine.** Use explicit origin lists to limit public reads. Low-level Rust callers assembling their own `Env` choose their own enforcement. Use `Config` for the CLI defaults.
 - **Local endpoints.** The `pageon cdp` and `pageon mcp --http` URLs carry a per-run secret:

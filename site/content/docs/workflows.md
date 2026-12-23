@@ -1,14 +1,14 @@
 +++
 title = "Workflows"
-description = "Compile a solved task into a workflow that reruns without a model, survives cosmetic changes, stops where a site drifted, is repaired by hand, and exports as a Playwright test."
+description = "Compile a solved browser task into a workflow that reruns without a model, stops where the site drifted, renews sign-ins and exports as a Playwright test."
 weight = 42
 [extra]
-seo_title = "Workflows: rerun solved tasks without a model"
+seo_title = "Workflows: rerun browser tasks without a model, export to Playwright"
 group = "Reproducible sessions"
 +++
 
-Once an agent has solved a task, it should not need a model to do it again. pageon compiles a
-recorded session into a workflow: readable JSON that names elements the way the agent saw them.
+A workflow is a recorded session compiled into readable JSON that names elements by role and
+name, so a task an agent solved once reruns without a model.
 
 ```sh
 pageon fetch https://shop.example/login --origin https://shop.example --secret shop@https://shop.example --approve \
@@ -19,7 +19,7 @@ pageon workflow run report.flow.json --param user=bob --origin https://shop.exam
 ```
 
 Set `PAGEON_SECRET_SHOP` in the operator environment. A vault submission leaves a
-withheld request in the v2 recording. Compilation reads the steps and preserves
+withheld request in the recording. Compilation reads the steps and preserves
 `secret://shop`. Offline replay refuses that recording. Running the workflow
 requires a fresh grant and a new decision for each write.
 
@@ -82,8 +82,8 @@ A workflow exports as a Playwright test, so a task an agent solved in pageon bec
 regression test that runs in Chromium, Firefox and WebKit in CI:
 
 ```sh
-pageon workflow compile ep.json | pageon workflow export - -o checkout.spec.ts
-PAGEON_SECRET_SHOP=… npx playwright test checkout.spec.ts
+pageon workflow compile ep.json | pageon workflow export - -o sign-in.spec.ts
+PAGEON_SECRET_SHOP=… npx playwright test sign-in.spec.ts
 ```
 
 {% raw %}
@@ -97,10 +97,12 @@ test("workflow from https://shop.example/login", async ({ page }) => {
   // 2. type textbox "Password"
   await page.getByRole("textbox", { name: "Password", exact: true }).fill(secret("PAGEON_SECRET_SHOP"));
 
-  // 3. click button "Place order"
-  const response3 = page.waitForResponse((r) => r.request().method() === "POST" && path(/^\/orders$/)(r.url()));
-  await page.getByRole("button", { name: "Place order", exact: true }).click();
-  expect(String((await response3).status())).toMatch(/^2\d\d$/);
+  // 3. click button "Sign in"
+  await page.getByRole("button", { name: "Sign in", exact: true }).click();
+  await page.waitForURL(place(/^https:\/\/shop\.example\/account$/));
+
+  // 4. click link "Reports"
+  await page.getByRole("link", { name: "Reports", exact: true }).click();
 });
 ```
 {% endraw %}

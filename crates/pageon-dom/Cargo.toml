@@ -6,9 +6,9 @@ rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
 authors.workspace = true
-description = "pageon's document model: an arena DOM with handles that never alias, built by html5ever"
+description = "Arena HTML DOM for a browser engine: html5ever parsing, shadow trees and handles that never alias"
 readme = "README.md"
-keywords = ["browser", "dom", "html", "agents"]
+keywords = ["dom", "html", "html5ever", "shadow-dom", "browser"]
 categories = ["web-programming", "parser-implementations"]
 
 [dependencies]

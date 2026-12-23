@@ -5,13 +5,23 @@ build-backend = "maturin"
 [project]
 name = "pageon"
 dynamic = ["version"]
-description = "Automate sandboxed browser sessions in Python with typed actions, compact page views and offline replay"
+description = "Sandboxed headless browser for AI agents in Python: token-budgeted page views, typed actions, approvals, crawling, offline replay"
 license = "MIT OR Apache-2.0"
 license-files = ["LICENSE-MIT", "LICENSE-APACHE"]
 authors = [{ name = "hupe1980" }]
 readme = "README.md"
 requires-python = ">=3.11"
-keywords = ["browser", "agents", "automation", "mcp", "accessibility"]
+keywords = ["browser", "headless-browser", "ai-agents", "mcp", "web-scraping", "browser-automation", "playwright", "llm"]
+classifiers = [
+  "Development Status :: 3 - Alpha",
+  "Intended Audience :: Developers",
+  "Operating System :: MacOS",
+  "Operating System :: POSIX :: Linux",
+  "Programming Language :: Python :: 3 :: Only",
+  "Programming Language :: Rust",
+  "Topic :: Internet :: WWW/HTTP :: Browsers",
+  "Topic :: Software Development :: Testing",
+]
 
 [project.urls]
 Homepage = "https://hupe1980.github.io/pageon/"

@@ -39,7 +39,9 @@ for id in elements {
 }
 ```
 
-`paint` draws the box tree on the CPU (vello_cpu), using bundled fonts. Paint order,
+`paint` draws the box tree on the CPU (vello_cpu), using bundled fonts. Inline `<svg>` is
+rasterized with resvg, including `currentColor` and `<use>` sprite sheets, and sized like
+Chromium (CSS, else `width`/`height` attributes, `viewBox` ratio, 300×150 default). Paint order,
 stacking contexts and transforms are built on the first paint or hit test.
 Outside bullets and numbers are shaped on first paint. Inside markers affect line breaks
 and are shaped during layout.
@@ -53,7 +55,7 @@ and `Layout::error` says why.
 ## Accuracy
 
 Run `cargo test --locked --release -p pageon-layout --test geometry -- --nocapture` to compare
-border boxes with Chromium at 1280×720 with JavaScript off. Of 3,225 matched boxes on 19 pages,
+border boxes with Chromium at 1280×720 with JavaScript off. Of 3,247 matched boxes on 20 pages,
 98.4% are within 2 px and all are within 8 px. The long list contributes 3,004 boxes.
 On the multilingual page all six boxes are within 8 px and none are within 2 px.
 
@@ -82,5 +84,7 @@ viewport reuses the existing layout.
 
 The box construction, Taffy integration, inline layout, painter and hit testing are adapted from
 [Blitz](https://github.com/DioxusLabs/blitz) (MIT OR Apache-2.0).
+
+Part of [pageon](https://github.com/hupe1980/pageon), a headless browser engine for AI agents ([docs](https://hupe1980.github.io/pageon/docs/)).
 
 MIT OR Apache-2.0. See [font licenses](fonts/README.md) for the bundled faces.

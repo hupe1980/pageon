@@ -53,3 +53,7 @@ The Chrome profile's values are checked against a capture of real Chrome:
 ClientHello, HTTP/2 preface and header orders of a page load to `tests/fixtures/`, and
 `tests/fingerprint.rs` holds the transport to them. Building the `chrome` feature needs cmake
 and clang.
+
+Part of [pageon](https://github.com/hupe1980/pageon), a headless browser engine for AI agents ([docs](https://hupe1980.github.io/pageon/docs/)).
+
+MIT OR Apache-2.0.

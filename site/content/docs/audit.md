@@ -8,7 +8,7 @@ group = "Reference"
 nav = "Agent readiness audit"
 +++
 
-Run the audit on a page your agent uses. Start with the highest-ranked issue and repeat the same audit after fixing it.
+`pageon audit URL` scores how well AI browser agents can use a page, from 0 to 100, and lists what to fix first. Run it on a page your agent uses, fix the top finding and run it again.
 
 ```sh
 pageon audit https://shop.example/
@@ -72,8 +72,7 @@ finding and token count. Every session option applies (`--origin`, `--identity`,
 
 ## On real sites
 
-We audited eight public sites on 2026-11-16. Most of them are well built, and every score is
-high. The findings are still concrete:
+Eight public sites, audited on 2026-11-16. All score high; the findings are still concrete:
 
 | Site | Score | What it found |
 | --- | --- | --- |

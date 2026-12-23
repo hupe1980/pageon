@@ -6,9 +6,9 @@ rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
 authors.workspace = true
-description = "pageon's JavaScript: V8, WebIDL-generated DOM bindings and the HTML event loop"
+description = "JavaScript for a headless browser engine: V8, WebIDL-generated DOM bindings and the HTML event loop"
 readme = "README.md"
-keywords = ["browser", "javascript", "v8", "dom", "agents"]
+keywords = ["javascript", "v8", "webidl", "dom", "browser"]
 categories = ["web-programming"]
 
 [dependencies]

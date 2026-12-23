@@ -1,9 +1,9 @@
 +++
 title = "BrowserGym & AgentLab"
-description = "Run BrowserGym tasks and AgentLab agents on pageon. Register the backend and try a MiniWoB++ task."
+description = "Run BrowserGym tasks and AgentLab agents on pageon instead of Chromium: register the backend in one line and try a MiniWoB++ task with typed actions."
 weight = 16
 [extra]
-seo_title = "BrowserGym and AgentLab backend"
+seo_title = "BrowserGym and AgentLab backend for web agent benchmarks"
 group = "Interfaces"
 nav = "BrowserGym"
 +++
@@ -19,7 +19,7 @@ pip install "pageon[browsergym]"
 import gymnasium as gym
 import pageon.browsergym
 
-pageon.browsergym.register(replace=True)        # browsergym/* now runs on pageon
+pageon.browsergym.register(replace=True)        # browsergym/* runs on pageon
 env = gym.make("browsergym/miniwob.click-button")
 obs, info = env.reset(seed=0)                   # axtree_object, dom_object, pageon_ax, …
 obs, reward, done, *_ = env.step("click('e1')")

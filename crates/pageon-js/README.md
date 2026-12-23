@@ -50,4 +50,6 @@ page clock without a 300 ms wall-clock sleep. The watchdog uses wall time.
 | Tasks per settle | 10,000 | Settling stops and reports pending timers. |
 | Settle window | 1,000 ms virtual | Later timers stay pending. |
 
+Part of [pageon](https://github.com/hupe1980/pageon), a headless browser engine for AI agents ([docs](https://hupe1980.github.io/pageon/docs/)).
+
 MIT OR Apache-2.0.

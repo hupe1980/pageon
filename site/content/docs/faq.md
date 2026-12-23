@@ -1,15 +1,23 @@
 +++
 title = "FAQ"
-description = "Compare pageon with Playwright MCP, check site compatibility and learn how to handle login, challenges and offline replay."
+description = "Answers on pageon versus Playwright MCP and headless Chrome, site compatibility, login, CAPTCHAs, credentials, replay, Playwright tests and platforms."
 weight = 52
 [extra]
 group = "Reference"
-seo_title = "Browser compatibility, security and replay FAQ"
+seo_title = "pageon FAQ: Playwright MCP, Chrome, CAPTCHAs and replay"
 +++
 
 ## How is pageon different from headless Chrome with Playwright MCP?
 
 Playwright MCP controls a browser such as Chrome. pageon runs its own Rust engine with V8 and provides an MCP server. Choose Chrome when you need exact Chrome behavior. Use pageon for compact control lists, action checks and offline replay. Playwright clients can use [supported CDP methods](@/docs/cdp.md).
+
+## Does pageon need Chrome or Chromium?
+
+No. pageon is its own engine, with V8 for JavaScript; the binary or the Python wheel is all you install. `--profile chrome` presents one Chrome version on the network, but pages still run on pageon's engine ([identity](@/docs/identity.md#browser-compatibility)).
+
+## Can I turn an agent's run into a Playwright test?
+
+Yes. Record the session, compile it into a [workflow](@/docs/workflows.md) and export it: `pageon workflow compile ep.json | pageon workflow export - -o task.spec.ts`. The test runs in Chromium, Firefox and WebKit.
 
 ## Will my site work?
 

@@ -6,10 +6,7 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
-### Changed
-
-- The HTTP cache partitions entries as Chrome does: by top-level site, frame site, and whether a page of another site started the top-level navigation, so an embedded or navigating site cannot probe what a page loaded. Caches saved in a state directory by earlier versions are not reused.
-- Faster first views on large pages: pageon uses mimalloc, and clip and accessible-name checks read styles typed (long list −7 % first view, in-process stages −13 %).
+## [0.10.0] - 2026-12-23
 
 ### Breaking changes
 
@@ -19,16 +16,21 @@ All notable changes to this project are documented here. The format follows
 
 ### Added
 
-- Screenshots paint inline `<svg>`: icons take `currentColor` and the page CSS `fill`/`stroke` of the `<svg>`, and `<use>` reaches sprite-sheet symbols anywhere in the document. Before, inline SVG was left blank without a note.
-- Inline `<svg>` boxes are sized as in Chromium: by `width`/`height` attributes (numbers or `px`), the `viewBox` ratio, and the 300×150 default. Before, an `<svg>` with no CSS size was laid out empty, so icon buttons were too small and click points moved. A new geometry fixture checks the cases against Chromium.
-- `pageon workflow export FLOW.json` writes a workflow as a Playwright test: each step on a role-and-name locator, checks as assertions with pageon's matching, parameters from `PAGEON_PARAM_<NAME>`, secrets only from `PAGEON_SECRET_<NAME>`. MCP `browser_workflow_save` takes `playwright: true`; Python `Tab.playwright_test()`; Rust `workflow::playwright`. Steps without a faithful Playwright form fail the export, naming the step.
-- `labels` on `select`, `textarea`, `button` and `output`, and a live `select.selectedOptions` (Playwright's `getByRole` found no labelled select without them).
+- `pageon workflow export FLOW.json` writes a workflow as a Playwright test: role-and-name locators, checks as assertions, parameters from `PAGEON_PARAM_<NAME>`, secrets only from `PAGEON_SECRET_<NAME>`. Steps without a faithful Playwright form fail the export, naming the step. Also MCP `browser_workflow_save` with `playwright: true`, Python `Tab.playwright_test()`, Rust `workflow::playwright`.
+- Approvals in the MCP client: `pageon mcp --approve=client` asks the client's user about each held write through form elicitation (`input_required` on 2026-07-28, `elicitation/create` on 2025-06-18 and 2025-11-25). An approval sends exactly that request once; a changed request is asked again. `mcp::ClientApprovals` for embedders.
+- The `data` view: title, language, description, canonical URL, OpenGraph, Twitter, article and product properties, feeds and JSON-LD as JSON (`view data`, `fetch --dump data`, MCP `browser_view` kind `data`, Python `Tab.data()`).
+- Schema extraction: `pageon extract SCHEMA` and `fetch --extract SCHEMA` turn repeated items into typed records (`text`, `number`, `url`, `ref`) from CSS selectors; visible items only, at most 1,000 records and 256 KiB; `ref` fields are clickable. MCP `browser_view` with `schema`, Python `Tab.extract()`.
+- `pageon crawl --extract SCHEMA` writes each saved page's records to `data.jsonl` (MCP `extract`, Python `crawl(extract=)`, `CrawlResult.extracted()`). Manifest records and `index.md` lines carry the page description.
+- Content boundaries: MCP `browser_view` replies and the toolsets' `get_page_text` wrap page text in `<page-data origin="…" id="…">` markers with a random id per reply, so a page cannot close the block or pass as pageon's words.
+- Screenshots paint inline `<svg>` with `currentColor`, the page CSS `fill`/`stroke` of the `<svg>`, and sprite-sheet `<use>`; `<svg>` boxes are sized as in Chromium (`width`/`height` attributes, `viewBox` ratio, 300×150 default).
 - The view header says `pixels:N%` when canvases, video, embedded objects or images without a text alternative cover at least 40 % of the viewport, so an agent knows to take a screenshot.
-- Content boundaries: MCP `browser_view` replies (every kind, data and records included) and the toolsets' `get_page_text` wrap page text in `<page-data origin="…" id="…">` markers with a random id per reply, so a page cannot close the block or pass as pageon's words.
-- Approvals in the MCP client: `pageon mcp --approve=client` asks the client's user about each held write through form elicitation (`input_required` on 2026-07-28, `elicitation/create` on 2025-06-18 and 2025-11-25). The write is refused unsent, the tab rebuilt exactly, and an approval sends exactly that request once; a changed request is asked again. `mcp::ClientApprovals` for embedders.
-- The `data` view: a page's title, language, description, canonical URL, OpenGraph, Twitter, article and product properties, feeds and JSON-LD as JSON (`view data`, `fetch --dump data`, MCP `browser_view` kind `data`, Python `Tab.data()`).
-- Schema extraction: `pageon extract SCHEMA` and `fetch --extract SCHEMA` turn repeated items into typed records (`text`, `number`, `url`, `ref`) from CSS selectors, visible items only, bounded at 1,000 records and 256 KiB. `ref` fields are clickable. MCP `browser_view` with `schema`, Python `Tab.extract()`.
-- `pageon crawl --extract SCHEMA` writes every saved page's records to `data.jsonl` and counts them in the summary (MCP `extract`, Python `crawl(extract=)`, `CrawlResult.extracted()`). Manifest records and `index.md` lines carry the page's description.
+- The HTTP cache honours `No-Vary-Search`, as Chrome does: a link that differs only in the parameters a response names (such as `utm_source`), or in their order, reuses the cached page. `Vary` and the site partitions still apply.
+- `labels` on `select`, `textarea`, `button` and `output`, and a live `select.selectedOptions`.
+
+### Changed
+
+- The HTTP cache partitions entries as Chrome does: by top-level site, frame site, and whether a page of another site started the top-level navigation. Caches saved by earlier versions are not reused.
+- Faster first views on large pages: mimalloc, and typed style reads in clip and accessible-name checks (long list −7 % first view, in-process stages −13 %).
 
 ## [0.9.0] - 2026-12-22
 
@@ -391,7 +393,8 @@ The first release.
   `2026-07-28` and earlier), CDP for Puppeteer and Playwright, WebDriver BiDi, a Python package
   with a BrowserGym backend, and the Rust crates.
 
-[Unreleased]: https://github.com/hupe1980/pageon/compare/v0.9.0...HEAD
+[Unreleased]: https://github.com/hupe1980/pageon/compare/v0.10.0...HEAD
+[0.10.0]: https://github.com/hupe1980/pageon/compare/v0.9.0...v0.10.0
 [0.9.0]: https://github.com/hupe1980/pageon/compare/v0.8.0...v0.9.0
 [0.8.0]: https://github.com/hupe1980/pageon/compare/v0.7.0...v0.8.0
 [0.7.0]: https://github.com/hupe1980/pageon/compare/v0.6.0...v0.7.0

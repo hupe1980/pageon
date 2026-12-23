@@ -2,7 +2,7 @@
 
 # pageon
 
-pageon is a Rust browser engine for AI agents. Use MCP, Python or the CLI to inspect controls, verify actions, crawl sites to Markdown and replay sessions offline.
+pageon is a headless browser engine written in Rust for AI agents. It gives a model compact, token-budgeted page views with stable element refs, runs actions in a sandbox with approvals, crawls sites to Markdown and replays sessions offline. Drive it over MCP, the CLI, Python, or CDP and WebDriver BiDi (Puppeteer, Playwright).
 
 [📖 Documentation](https://hupe1980.github.io/pageon/docs/) ·
 [🚀 Quick start](https://hupe1980.github.io/pageon/docs/quick-start/) ·
@@ -29,7 +29,7 @@ step 1
 - **Read compact views.** Set a token budget, see which regions lost controls and use `find` to search beyond the view.
 - **Verify actions.** Check `request POST /orders 2xx` and inspect the [write receipt](https://hupe1980.github.io/pageon/docs/actions/#write-receipts) before repeating an interrupted action.
 - **Keep the right target.** A ref follows its element when rows move. Replacing it requires a [fresh selection](https://hupe1980.github.io/pageon/docs/views/#refs). Workflows stop on duplicate matches.
-- **Turn a solved task into a test.** A session compiles into a [workflow](https://hupe1980.github.io/pageon/docs/workflows/) that reruns without a model, and exports as a Playwright test for CI.
+- **Turn a solved task into a test.** A session compiles into a [workflow](https://hupe1980.github.io/pageon/docs/workflows/) that reruns without a model; `pageon workflow export` writes it as a Playwright test for CI.
 - **Limit access.** Sandbox pages, restrict origins, use secret handles and require approval for writes.
 - **Bound browser work.** Set [session limits on requests and data](https://hupe1980.github.io/pageon/docs/security/#sandbox-limits). On Linux, Rust hosts can [set one budget for the renderer and its forks](https://hupe1980.github.io/pageon/docs/rust/#renderer-memory-on-linux) with a delegated cgroup v2 directory.
 - **Reproduce failures.** Inspect script locations with `pageon view errors`, then [replay a recording offline](https://hupe1980.github.io/pageon/docs/replay/). Replay checks request order, body bytes, selected headers and the originating frame.
@@ -191,15 +191,9 @@ On exit 6, inspect `refusal.kind`. For a challenge, ask the operator before runn
 
 ## Measure your workload
 
-Use [`pageon bench`](https://hupe1980.github.io/pageon/docs/benchmarks/) to compare startup time, memory and token counts on the same recorded page. For a slow first view, [measure sandbox startup](bench/README.md#measure-sandbox-startup) and [profile a saved HTML file](bench/README.md#profile-a-text-view) separately.
+Use [`pageon bench`](https://hupe1980.github.io/pageon/docs/benchmarks/) to compare startup time, memory and token counts on the same recorded page. The [bench guide](bench/README.md) covers [sandbox startup](bench/README.md#measure-sandbox-startup), [text-view profiling](bench/README.md#profile-a-text-view) and [tokens per success](bench/README.md#read-the-report) for agent studies.
 
-Rust hosts can call `sandbox.startup()` to time preparation, launch and the renderer handshake. To isolate observation costs, [compare page assembly and AX formatting](bench/README.md#how-much-time-goes-into-formatting-and-token-counting).
-
-Layout and canvas use [bundled fonts](crates/pageon-layout/fonts/README.md) for consistent text metrics across hosts, including fallback for Arabic, Japanese and monochrome emoji.
-
-For layout, [compare box positions with Chromium](crates/pageon-layout/README.md#accuracy). Use the per-page average because one long list accounts for most of the boxes. The report includes unmatched elements and separate 2 px and 8 px comparisons.
-
-The [local test runner](bench/README.md) checks offline tasks across the CLI, MCP and Python. For agent studies, [compare observation tokens per success](bench/README.md#read-the-report) including failed attempts.
+Layout and screenshots use [bundled fonts](crates/pageon-layout/fonts/README.md), so text metrics match across hosts. [Box positions are checked against Chromium](crates/pageon-layout/README.md#accuracy).
 
 ## Compatibility and security
 

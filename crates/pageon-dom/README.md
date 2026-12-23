@@ -24,4 +24,6 @@ accessibility tree and views.
 differentially against html5ever's reference DOM. 1,787 cases pass, the same as the reference,
 and `tests/html5lib/KNOWN.md` lists the rest.
 
+Part of [pageon](https://github.com/hupe1980/pageon), a headless browser engine for AI agents ([docs](https://hupe1980.github.io/pageon/docs/)).
+
 MIT OR Apache-2.0.

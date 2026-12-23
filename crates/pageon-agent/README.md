@@ -95,6 +95,8 @@ cargo test --release -p pageon-agent --lib mdn_content -- --ignored --nocapture
 
 Accept intended format changes with `cargo insta review`.
 
+Part of [pageon](https://github.com/hupe1980/pageon), a headless browser engine for AI agents ([docs](https://hupe1980.github.io/pageon/docs/)).
+
 ## License
 
 MIT OR Apache-2.0.

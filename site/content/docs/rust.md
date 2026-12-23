@@ -8,11 +8,10 @@ group = "Interfaces"
 nav = "Rust API"
 +++
 
-Add the engine as a local dependency in your application’s `Cargo.toml`.
+The `pageon` crate embeds the browser engine in a Rust program: open tabs, read the agent view, act by ref, and choose the network, recording and sandbox. Add it from crates.io.
 
-```toml
-[dependencies]
-pageon = { path = "../pageon/crates/pageon" } # adjust to your local checkout
+```sh
+cargo add pageon
 ```
 
 ## Sessions and tabs
@@ -52,7 +51,9 @@ Every request, clock reading and random draw goes through one `Env`:
 
 They compose: `Session::new(&Secrets::new(Policy::new(Live::default())...))`.
 
-Every session keeps an HTTP cache after RFC 9111 in memory. `Live::default().with_state_dir(dir)?`
+Every session keeps an HTTP cache after RFC 9111 in memory, partitioned as in Chrome by top-level
+site, frame site and whether another site started the navigation. A response with `No-Vary-Search`
+also serves URLs that differ only in the query parameters it names (or their order). `Live::default().with_state_dir(dir)?`
 (or `Config::state_dir`) keeps another in `dir` across runs, one file per profile, written only
 by the process that owns the `Live`. A `Response` says whether it came from there
 (`cache: CacheUse::Fresh` or `Revalidated`), and the request list shows `(cache)` or

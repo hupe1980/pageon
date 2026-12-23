@@ -8,7 +8,7 @@ group = "Reproducible sessions"
 nav = "Record & replay"
 +++
 
-Use `pageon replay FILE` to check a recorded session offline. Use `--replay FILE` on a browsing command to look up fixture responses by method and URL. Neither reverses actions sent to a live site.
+pageon records a browser session (responses, clock, randomness and actions) to one JSON file and replays it offline, step by step. Use `pageon replay FILE` to check a recorded session offline. Use `--replay FILE` on a browsing command to look up fixture responses by method and URL. Neither reverses actions sent to a live site.
 
 ## Record
 
@@ -21,8 +21,8 @@ Keep recordings private. The JSON includes page content, request and response bo
 realtime messages, timing, random draws and step inputs. Redaction covers known secrets
 and selected credential parameters. Other sensitive content can remain.
 
-Step replay, reports and workflow compilation require **v2**. Record older sessions
-again. V1 files remain usable as fixtures with `--replay`.
+Step replay, reports and workflow compilation read recording format **v2**. A v1 file
+works only as a fixture with `--replay`.
 
 The reader checks the final counts for steps, HTTP exchanges, clock readings,
 random draws and realtime events. It rejects missing counts and inconsistent step

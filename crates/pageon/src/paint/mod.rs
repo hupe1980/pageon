@@ -597,7 +597,7 @@ impl<E: Env> Tab<'_, E> {
         let missing = layout.missing_glyphs();
         if missing > 0 {
             notes.push(format!(
-                "not painted: {missing} characters with no bundled glyph (CJK, emoji)"
+                "not painted: {missing} characters with no bundled glyph (some CJK, emoji)"
             ));
         }
         finish(px, o.format, scale, notes, legend, None)

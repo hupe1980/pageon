@@ -1,14 +1,14 @@
 +++
 title = "Python"
-description = "Automate pages in Python with Browser and Tab. Read controls, handle dialogs, check typed results and capture screenshots."
+description = "Automate a sandboxed browser from Python with pageon’s Browser and Tab: read controls, act by ref, handle dialogs, check typed results and crawl sites."
 weight = 12
 [extra]
-seo_title = "Python browser automation for AI agents"
+seo_title = "Python browser automation library for AI agents"
 group = "Interfaces"
 +++
 
-The Python package runs `pageon mcp` as a child process and gives it a small, typed API. Pages
-run in the sandbox.
+`pip install pageon` gives Python a sandboxed browser for AI agents. The package runs `pageon mcp`
+as a child process behind a small, typed API (`Browser`, `Tab`).
 
 ## Install
 

@@ -1,14 +1,14 @@
 +++
 title = "Puppeteer & Playwright"
-description = "Run existing Puppeteer and Playwright code on pageon over CDP: locators, clicks, drags, uploads and screenshots, with the page in a sandbox."
+description = "Run existing Puppeteer and Playwright code on pageon over the Chrome DevTools Protocol: locators, clicks, drags, uploads and screenshots, in a sandbox."
 weight = 13
 [extra]
-seo_title = "Puppeteer and Playwright over CDP"
+seo_title = "Run Puppeteer and Playwright without Chrome over CDP"
 group = "Interfaces"
 nav = "Puppeteer & Playwright"
 +++
 
-`pageon cdp` serves the Chrome DevTools Protocol on loopback. The page runs in pageon’s sandbox.
+`pageon cdp` serves the Chrome DevTools Protocol on loopback, so existing Puppeteer and Playwright code drives pageon instead of Chrome. The page runs in pageon’s sandbox.
 We test Puppeteer Core 26.3.0 over CDP and WebDriver BiDi, and Playwright Core 1.66.1 over CDP.
 
 ```sh

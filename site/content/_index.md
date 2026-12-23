@@ -47,7 +47,7 @@ link = "@/docs/replay.md"
 [[extra.features]]
 icon = "M3 3h7v6H3zM14 15h7v6h-7zM6 9v6q0 3 3 3h5"
 title = "Workflows and WebMCP"
-text = "Run saved steps without a model or call a tool declared by the page."
+text = "Rerun a solved task without a model, export it as a Playwright test, or call a tool the page declares."
 link = "@/docs/workflows.md"
 
 [[extra.features]]
@@ -178,7 +178,7 @@ a = "Read the changes in the action result. For a form submission, check the req
 
 [[extra.faq]]
 q = "Can I run Playwright tests with pageon?"
-a = "Playwright can connect to pageon over the Chrome DevTools Protocol (CDP). pageon supports a subset of CDP, so check the methods your tests use before switching."
+a = "Playwright can connect to pageon over the Chrome DevTools Protocol (CDP). pageon supports a subset of CDP, so check the methods your tests use before switching. In the other direction, pageon workflow export turns a task an agent solved into a Playwright test."
 
 [[extra.faq]]
 q = "Can pageon crawl a website into Markdown for an LLM?"

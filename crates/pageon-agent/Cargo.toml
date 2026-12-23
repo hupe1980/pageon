@@ -6,9 +6,9 @@ rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
 authors.workspace = true
-description = "pageon's agent observations: compact, quoted, budgeted views of a web page with stable element refs"
+description = "Token-budgeted views of web pages for LLM agents: compact, quoted page text with stable element refs, diffs and search"
 readme = "README.md"
-keywords = ["browser", "agents", "accessibility", "llm"]
+keywords = ["llm", "ai-agents", "accessibility", "browser", "tokens"]
 categories = ["web-programming"]
 
 [dependencies]

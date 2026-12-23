@@ -7,8 +7,8 @@ seo_title = "Architecture of an agent-first browser engine"
 group = "Reference"
 +++
 
-pageon is a browser engine written in Rust. It owns the parts that decide what an agent sees
-and what a page can do, and reuses proven components for the rest.
+pageon is a browser engine written in Rust, not a Chromium wrapper. It owns the parts that
+decide what an agent sees and what a page can do, and reuses proven components for the rest.
 
 ## Owned and reused
 

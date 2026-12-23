@@ -1,11 +1,13 @@
 +++
 title = "Benchmarks"
-description = "Measure pageon startup time, memory and tokens on recorded pages. Reproduce offline CLI, MCP and Python tasks and explore the MiniWoB++ study."
+description = "pageon benchmark results: startup time, memory and tokens on recorded pages, engine conformance against Chromium, and a MiniWoB++ study versus Playwright MCP."
 weight = 50
 [extra]
-seo_title = "Browser performance and agent task benchmarks"
+seo_title = "Browser engine benchmarks: speed, tokens, MiniWoB++"
 group = "Reference"
 +++
+
+On the fixtures below, a fresh pageon process prints a recorded page's agent view in 23 to 94 ms with 34 to 81 MiB peak memory. Every measurement comes with the command that reproduces it.
 
 ## Local task checks
 
@@ -109,7 +111,7 @@ If layout dominates, run `cargo test --release -p pageon-layout --test perf layo
 
 ## Observation formats on MiniWoB++
 
-**Historical study (November 2026).** This comparison used pageon 0.0.1 and pageon-bench 0.0.2 with one model. Full views succeeded in 160 of 375 episodes. Playwright MCP snapshots succeeded in 148.
+**Study of November 2026.** This comparison used pageon 0.0.1 and pageon-bench 0.0.2 with one model. Full views succeeded in 160 of 375 episodes. Playwright MCP snapshots succeeded in 148.
 
 Each task used three paired seeds. The 95% intervals use 10,000 bootstrap samples of the 125 task means. Each paired interval uses per-task differences.
 
@@ -145,7 +147,7 @@ Invalid actions are the fraction of turns with an unparseable reply or an unreso
 
 ### Run a new comparison
 
-The published study allowed several commands per turn. The current runner requests one action per observation and uses the same prompt across formats. Compare runs using the same protocol.
+The runner requests one action per observation and uses the same prompt across formats; the study above allowed several commands per turn. Compare only runs that use the same protocol.
 
 ```sh
 cd bench
@@ -194,7 +196,7 @@ Compare spatial runs separately from the published text study.
 | Web Platform Tests: roles · names | 323/323 · 539/572 |
 | WPT cookies (`http-state`) | 161/161 |
 | Native `ax` view vs the Chromium-based view | 204/204 lines on the corpus pages |
-| Layout vs Chromium (19 pages) | 98.4% of 3,225 matched boxes within 2 px, all within 8 px on every page |
+| Layout vs Chromium (20 pages) | 98.4% of 3,247 matched boxes within 2 px, all within 8 px on every page |
 | Screenshots vs Chromium 158 | Mean SSIM 0.984 across 15 local pages |
 | MiniWoB++ task pages | 124/130 run their scripts without an error |
 | Puppeteer · Playwright · BiDi suites | pass in the sandbox and in-process |

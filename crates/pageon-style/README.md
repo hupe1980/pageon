@@ -22,4 +22,6 @@ browsers map them. Parsed sheets are shared between pages in a process. The Styl
 adapted from [Blitz](https://github.com/DioxusLabs/blitz) (MIT OR Apache-2.0); the HTML
 user-agent sheet is Servo's (MPL-2.0).
 
+Part of [pageon](https://github.com/hupe1980/pageon), a headless browser engine for AI agents ([docs](https://hupe1980.github.io/pageon/docs/)).
+
 MIT OR Apache-2.0.

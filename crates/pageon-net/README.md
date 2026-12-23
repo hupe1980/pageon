@@ -11,11 +11,13 @@ pageon-net applies browser network policy to documents, subresources, `fetch`,
 | Headers | `Accept` per destination, `Origin`, `Referer` (strict-origin-when-cross-origin), `Sec-Fetch-Site`/`-Mode`/`-Dest`/`-User` |
 | Cookies | `SameSite=Lax` by default, `None` needs `Secure`, `__Secure-`/`__Host-` prefixes, Public Suffix List rejection, partitioned cookies (CHIPS) keyed by the top-level site, limits. Cookies import and export in Playwright's shape (`storageState`) |
 | Storage | `localStorage`/`sessionStorage` areas per origin, 5 MiB each |
-| Cache | Fresh `GET` scripts and stylesheets (explicit `max-age`/`Expires`; never `no-store`/`no-cache`), served without a request and marked `(cache)` in the log. No revalidation |
+| Cache | A private RFC 9111 HTTP cache below Fetch ([`pageon_env::cache`](../pageon-env)), partitioned like Chrome by top-level site, frame site and cross-site navigation. Fresh hits are marked `(cache)` in the log, `304` validations `(revalidated)`. Honors `Vary`, `stale-while-revalidate` and `No-Vary-Search` |
 | Log | Each request with its destination, status, outcome and rejected cookies, so callers see what a page fetched and what was refused, and why |
 
 The caller supplies virtual time. To check changes, run `cargo test -p pageon-net`
 for the cookie, CORS, redirect and private-network cases. Run `cargo test -p pageon-env`
 for DNS and proxy behavior.
+
+Part of [pageon](https://github.com/hupe1980/pageon), a headless browser engine for AI agents ([docs](https://hupe1980.github.io/pageon/docs/)).
 
 MIT OR Apache-2.0.

@@ -1,6 +1,6 @@
 # pageon for Python
 
-Use Python to inspect a page, act on a control and check what changed. Each `Browser` starts a local `pageon mcp` process. Page scripts run in a sandbox by default.
+pageon is a sandboxed headless browser for AI agents. From Python, open a page, read a compact token-budgeted view with stable element refs, act on a control and see what changed. Each `Browser` starts a local `pageon mcp` process; page scripts run in a sandbox by default. [Python guide](https://hupe1980.github.io/pageon/docs/python/) · [Project](https://github.com/hupe1980/pageon)
 
 ## Install
 
@@ -58,8 +58,7 @@ Live sessions allow reads by default. Pass `read_origins=["https://docs.example"
 
 | Method | Purpose |
 | --- | --- |
-| `view(links=True)` | Include Markdown URL definitions. For `[Guide][e7]`, use `tab.click("e7")` in the same tab |
-| `observe(detail=…)`, `view(kind="markdown", *, links=False)`, `find(query, under=None)` | The agent view (full, compact or what changed); `markdown`, `text`, `errors`, `console`, `requests`; `tab.find("product 7")` ranks complete matches first and accepts an optional section heading |
+| `observe(full=False, detail=…)`, `view(kind="markdown", *, links=False)`, `find(query, under=None)` | The agent view (full, compact or what changed); `markdown`, `text`, `errors`, `console`, `requests` (`links=True` adds URL definitions; for `[Guide][e7]`, call `tab.click("e7")`); `tab.find("product 7")` ranks complete matches first and accepts an optional section heading |
 | `data()`, `extract(schema)` | Metadata and JSON-LD; typed records from CSS selectors, with `ref` fields to click |
 | `click`, `type`, `upload`, `press`, `select`, `paste`, `hover`, `drag`, `scroll`, `wait`, `back`, `forward` | Actions; each returns an `Outcome`, or raises `ActionError` with `kind` and `guidance` |
 | `screenshot(marks=…)`, `crop(ref)` | Pixels, with set-of-marks or provenance |

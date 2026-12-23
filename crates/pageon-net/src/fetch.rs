@@ -1,5 +1,5 @@
 //! Main fetch: egress policy, request headers, cookies, redirects, CORS and response tainting
-//! (the parts of the Fetch standard a browser engine without a cache needs).
+//! over the HTTP cache.
 
 use pageon_env::CacheUse;
 use pageon_env::{Env, NetError, Request, private_host_of};

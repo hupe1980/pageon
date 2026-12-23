@@ -1,14 +1,14 @@
 +++
 title = "The agent view"
-description = "Read an accessibility outline, find controls by name or heading, and follow Markdown links with the same references across steps."
+description = "Read a page as a compact accessibility outline with refs, find controls by name or heading, follow Markdown links and get diffs after each action."
 weight = 20
 [extra]
-seo_title = "Browser agent views, search and Markdown links"
+seo_title = "Accessibility tree view for AI browser agents"
 group = "Working with pages"
 nav = "The agent view"
 +++
 
-The `ax` view shows page structure and controls within a token budget. In the example below, `e1` identifies the Name field. Use that reference to type into it.
+The agent view (`ax`) is a compact accessibility outline of the page: landmarks, headings and every control as `role ref "name"`, within a token budget. In the example below, `e1` identifies the Name field. Use that reference to type into it.
 
 ```text
 @page v1 "Signup – Acme" https://acme.example/signup load:complete budget:4000/o200k

@@ -6,10 +6,10 @@ rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
 authors.workspace = true
-description = "pageon's network transport: vetted dialing, TLS, HTTP/1.1 and HTTP/2, pooling and socket counters, as pageon's agent or with Chrome's TLS and HTTP/2 fingerprint"
+description = "HTTP/1.1, HTTP/2, TLS and WebSocket client with vetted dialing, proxies and an optional Chrome TLS and HTTP/2 fingerprint"
 readme = "README.md"
-keywords = ["http", "tls", "browser", "agents"]
-categories = ["network-programming", "web-programming"]
+keywords = ["http2", "tls", "websocket", "ja4", "proxy"]
+categories = ["network-programming", "web-programming::http-client"]
 
 [dependencies]
 bytes = "1"

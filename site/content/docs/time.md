@@ -1,14 +1,14 @@
 +++
 title = "Time and determinism"
-description = "Why pageon pages run on a virtual clock, how actions settle, when real time passes, and how one seam makes every session replayable."
+description = "How pageon runs pages on a virtual clock so actions settle in milliseconds, when real time still passes, and why every session can be replayed exactly."
 weight = 24
 [extra]
 group = "Working with pages"
 seo_title = "Virtual time and deterministic browser sessions"
 +++
 
-A browser for agents should answer the same way twice. pageon gets there with two rules: pages
-run on a virtual clock, and everything nondeterministic comes through one seam.
+pageon runs every page on a virtual clock and takes the network, time and randomness through one
+seam, so the same session gives the same answer twice.
 
 ## The virtual clock
 

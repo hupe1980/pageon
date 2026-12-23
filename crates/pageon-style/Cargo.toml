@@ -6,9 +6,9 @@ rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
 authors.workspace = true
-description = "pageon's CSS styling: Stylo directly on pageon's document, with change-log driven invalidation"
+description = "CSS styling for a browser engine: Stylo on pageon's DOM with change-log driven restyling"
 readme = "README.md"
-keywords = ["browser", "css", "stylo", "agents"]
+keywords = ["css", "stylo", "style", "browser", "dom"]
 categories = ["web-programming"]
 
 [dependencies]

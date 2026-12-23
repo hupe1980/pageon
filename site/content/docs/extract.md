@@ -1,9 +1,9 @@
 +++
 title = "Structured data and extraction"
-description = "Read a page's metadata and JSON-LD, or turn repeated items into typed JSON records with CSS selectors: no model call per page, refs to act on what was found, and records for every page of a crawl."
+description = "Extract structured data from web pages as typed JSON with CSS selectors: metadata, JSON-LD and repeated records, with refs to act on, no model call."
 weight = 27
 [extra]
-seo_title = "Extract structured data from web pages for AI agents"
+seo_title = "Extract structured data from web pages without an LLM"
 group = "Working with pages"
 nav = "Extract"
 +++

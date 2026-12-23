@@ -8,8 +8,7 @@ group = "Working with pages"
 nav = "PDFs and Markdown"
 +++
 
-An agent reads more than HTML. pageon opens PDFs, Markdown and plain text as pages, so the
-model gets text (MCP clients drop PDF blobs and resource links) and acts on them like any page:
+pageon opens PDFs, Markdown and plain text as pages, so the model gets text (MCP clients drop PDF blobs and resource links) and acts on them like any page:
 refs, clicks, `browser_find`, detail levels, screenshots, recordings.
 
 ```text

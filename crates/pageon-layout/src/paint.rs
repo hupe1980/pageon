@@ -138,7 +138,7 @@ impl Layout {
         true
     }
 
-    /// Characters laid out with no glyph (the bundled fonts lack them: CJK, emoji): they paint
+    /// Characters laid out with no glyph (the bundled fonts lack some CJK and emoji): they paint
     /// as nothing.
     pub fn missing_glyphs(&self) -> usize {
         let mut n = 0;

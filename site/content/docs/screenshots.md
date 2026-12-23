@@ -1,6 +1,6 @@
 +++
 title = "Screenshots and set-of-marks"
-description = "Capture a viewport, full page or element with pageon. Label controls with their references for a vision model or mask third-party frames."
+description = "Take viewport, full-page and element screenshots with pageon, label controls with refs (set-of-marks) for vision models, and mask third-party frames."
 weight = 22
 [extra]
 seo_title = "Screenshots and set-of-marks for vision models"
@@ -8,7 +8,7 @@ group = "Working with pages"
 nav = "Screenshots"
 +++
 
-Use `--screenshot` for the current viewport. Add `--marks` to match controls to their refs. pageon paints on demand from the layout it uses for clicks. If the page changes, capture it again before acting.
+`pageon fetch URL --screenshot page.png` captures the viewport; `--full-page`, `--crop REF` and `--marks` capture the whole page, one element, or controls labelled with their refs. pageon paints on demand from the layout it uses for clicks. If the page changes, capture it again before acting.
 
 ```sh
 pageon fetch https://shop.example --screenshot page.png               # the viewport, where it is scrolled to
@@ -40,13 +40,16 @@ what was masked.
 ## What is painted
 
 Boxes, text, images (PNG, JPEG, GIF, WebP, SVG), canvases, inline `<svg>` icons and frames.
-Inline SVG takes `currentColor` and a `fill` or `stroke` set on the `<svg>` by the page's CSS,
-and `<use>` reaches symbols defined anywhere in the document (icon sprite sheets); CSS rules
-aimed at the shapes inside an `<svg>` are not applied. An `<svg>` is sized as in Chromium: by
-its CSS, else its `width`/`height` attributes, with the `viewBox` giving the ratio; one with
-only a `viewBox` fills the width of its line, and one with neither is 300×150. One gap: as a
-flex item, a `viewBox`-only `<svg>` starts from 300 px wide where Chromium fills the row. Video, `<object>`, `<embed>` and
-characters without a bundled glyph (CJK, emoji) are not painted, and the notes say so.
+
+- **Inline SVG colours.** `currentColor` and a `fill` or `stroke` set on the `<svg>` by the
+  page's CSS apply, and `<use>` reaches symbols anywhere in the document (icon sprite sheets).
+  CSS rules aimed at the shapes inside an `<svg>` are not applied.
+- **Inline SVG size**, as in Chromium: its CSS, else its `width`/`height` attributes, with the
+  `viewBox` giving the ratio. One with only a `viewBox` fills the width of its line; one with
+  neither is 300×150. As a flex item, a `viewBox`-only `<svg>` starts from 300 px wide where
+  Chromium fills the row.
+- **Not painted:** video, `<object>`, `<embed>` and characters the [bundled fonts](@/docs/platform.md#which-fonts-does-pageon-use)
+  lack (some CJK and emoji). The notes say so.
 
 ## How secret fields appear
 

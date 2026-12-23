@@ -3,14 +3,14 @@ name = "pageon"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
-description = "Rust browser engine for AI agents: sandboxed sessions, site crawls to Markdown, offline replay, MCP, CDP and WebDriver BiDi"
+description = "Headless browser engine in Rust for AI agents: MCP server, CLI, site crawler to Markdown, sandboxed sessions, offline replay, CDP and WebDriver BiDi"
 documentation = "https://hupe1980.github.io/pageon/docs/rust/"
 license.workspace = true
 repository.workspace = true
 homepage.workspace = true
 readme = "../../README.md"
-keywords = ["browser", "agents", "mcp", "llm", "automation"]
-categories = ["web-programming"]
+keywords = ["headless-browser", "mcp", "ai-agents", "browser-automation", "web-scraping"]
+categories = ["web-programming", "command-line-utilities", "development-tools::testing"]
 authors.workspace = true
 
 [[bin]]

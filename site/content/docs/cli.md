@@ -1,19 +1,20 @@
 +++
 title = "Command line"
-description = "Use the pageon CLI to open a session, handle dialogs, inspect errors, capture screenshots and read JSON results."
+description = "Drive a sandboxed browser from the shell with the pageon CLI: named sessions, fetch, crawl, screenshots, dialogs, JSON output and exit codes for scripts."
 weight = 10
 [extra]
-seo_title = "Browser CLI commands, sessions and JSON output"
+seo_title = "Headless browser CLI for agents: sessions, fetch, JSON output"
 group = "Interfaces"
 nav = "Command line"
 +++
 
-Use `pageon open URL` to keep a tab between commands. Use `pageon fetch URL` for one read. Run `pageon <command> --help` for options.
+The `pageon` command drives a sandboxed browser from the shell. Use `pageon open URL` to keep a tab between commands and `pageon fetch URL` for one read. Run `pageon <command> --help` for options.
 
 | Command | What it does |
 | --- | --- |
 | `pageon open URL`, `click`, `type`, `view`, … | Browse in a named session that stays open between commands |
 | `pageon fetch URL` | Load a page, optionally act on it, and print a view or take a screenshot |
+| `pageon crawl URL` | Save one site as Markdown files with a manifest ([crawl](@/docs/crawl.md)) |
 | `pageon audit URL` | Score how ready a page is for agents, with what to fix first ([audit](@/docs/audit.md)) |
 | `pageon mcp` | Serve a browser to an agent over MCP (stdio; `--http` for Streamable HTTP) |
 | `pageon cdp` (alias `pageon bidi`) | Serve Puppeteer, Playwright and WebDriver BiDi clients on one port |
@@ -196,7 +197,7 @@ pageon crawl https://docs.example/ --external --warc         # linked sites one 
 pageon crawl https://shop.example/ --extract @schema.json    # records of every page in data.jsonl
 ```
 
-Saves one site as Markdown, politely and within limits (`--limit` 100, `--depth` 3, `--time 10m`). robots.txt always applies to crawls, and pageon identifies as `pageon-crawler`. `--robots ignore`, `--profile chrome`, `--state`, `--secret`, `--file`, `--passkeys` and `--replay` are refused. `--query WORDS` visits the most relevant pages first and orders the index, `--external` also saves linked pages of other sites (one hop, each with its own robots.txt) `--warc` writes a WARC/1.1 archive under `warc/` and `--extract SCHEMA` writes [records](@/docs/crawl.md#extract-records) to `data.jsonl`. Progress goes to stderr, then the summary line goes to stdout (`--json`: the summary object). When the site refused pages, the ways forward follow on stderr. See [Crawl a site](@/docs/crawl.md).
+Saves one site as Markdown, politely and within limits (`--limit` 100, `--depth` 3, `--time 10m`). robots.txt always applies to crawls, and pageon identifies as `pageon-crawler`. `--robots ignore`, `--profile chrome`, `--state`, `--secret`, `--file`, `--passkeys` and `--replay` are refused. `--query WORDS` visits the most relevant pages first and orders the index. `--external` also saves linked pages of other sites (one hop, each with its own robots.txt). `--warc` writes a WARC/1.1 archive under `warc/`. `--extract SCHEMA` writes [records](@/docs/crawl.md#extract-records) to `data.jsonl`. Progress goes to stderr, then the summary line goes to stdout (`--json`: the summary object). When the site refused pages, the ways forward follow on stderr. See [Crawl a site](@/docs/crawl.md).
 
 ## Options shared by fetch, open, replay, mcp, cdp and workflow run
 
@@ -217,7 +218,7 @@ Saves one site as Markdown, politely and within limits (`--limit` 100, `--depth`
 | `--private-network loopback` | Allow localhost and literal loopback IPs. Combine with `--origin` to restrict the port. |
 | `--private-network allow` | Also allow private and link-local addresses. The default is `deny`. |
 | `--allow-files` | Let agents open `file:` pages (`mcp`, `cdp`, `bidi` refuse them by default) |
-| `--state-dir DIR` | Keep the HTTP cache in this directory across runs: revisits reuse fresh responses and validate stale ones (`304`) instead of downloading them again. Created readable by you only; one cache per profile; ignored by replays. Entries are partitioned as in Chrome: by top-level site, frame site, and whether another site started the navigation |
+| `--state-dir DIR` | Keep the HTTP cache in this directory across runs: revisits reuse fresh responses and validate stale ones (`304`) instead of downloading them again. Created readable by you only; one cache per profile; ignored by replays. Entries are partitioned as in Chrome: by top-level site, frame site, and whether another site started the navigation. A response with `No-Vary-Search` also serves links that differ only in the parameters it names, such as `utm_source` |
 | `--proxy URL` | Send requests, WebSockets and event streams through a proxy: `http://`, `https://`, `socks5://` (pageon resolves and vets names) or `socks5h://` (the proxy resolves); credentials go in the URL. `HTTP_PROXY`, `HTTPS_PROXY`, `ALL_PROXY` and `NO_PROXY` apply otherwise |
 | `--identity FILE` · `--signature-tag TAG` | Sign every request, with a tag ([identity](@/docs/identity.md)). `crawl` takes a crawler identity (`identity new --crawler`) |
 | `--profile chrome` · `--platform windows` | One coherent Chrome, on this machine's platform or another |

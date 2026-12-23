@@ -1,6 +1,6 @@
 +++
 title = "Documentation"
-description = "Install pageon, connect an agent over MCP, Python or the CLI, and verify your first action on an offline page."
+description = "Install pageon, connect an AI agent over MCP, Python, the CLI, CDP or WebDriver BiDi, and verify your first browser action on an offline page."
 sort_by = "weight"
 template = "section.html"
 page_template = "page.html"

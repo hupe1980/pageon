@@ -6,10 +6,10 @@ rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
 authors.workspace = true
-description = "pageon's geometry and pixels: CSS cascade and layout with bundled fonts, boxes, visibility, cover, hit-testing and on-demand paint"
+description = "CSS layout, hit testing and CPU paint for a headless browser: bundled fonts, inline SVG, checked against Chromium"
 readme = "README.md"
-keywords = ["browser", "layout", "css", "agents"]
-categories = ["web-programming"]
+keywords = ["layout", "css", "hit-testing", "svg", "browser"]
+categories = ["web-programming", "rendering::engine", "graphics"]
 
 [dependencies]
 foldhash.workspace = true
