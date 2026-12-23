@@ -269,25 +269,25 @@ pub struct Dom {
     root: NodeId,
     /// Document mode.
     pub quirks_mode: QuirksMode,
-    controls: std::collections::HashMap<NodeId, ControlState>,
+    controls: foldhash::HashMap<NodeId, ControlState>,
     /// Whether changes are logged (while a `MutationObserver` exists).
     pub(crate) observing: bool,
     pub(crate) mutations: Vec<Mutation>,
     /// Hosts and their shadow roots.
-    pub(crate) shadow: std::collections::HashMap<NodeId, NodeId>,
+    pub(crate) shadow: foldhash::HashMap<NodeId, NodeId>,
     /// In a composed tree: each shadow-tree node's original shadow root.
-    pub(crate) scopes: std::collections::HashMap<NodeId, NodeId>,
+    pub(crate) scopes: foldhash::HashMap<NodeId, NodeId>,
     /// `ElementInternals` of custom elements (see [`crate::forms`]).
-    pub(crate) internals: std::collections::HashMap<NodeId, crate::forms::Internals>,
+    pub(crate) internals: foldhash::HashMap<NodeId, crate::forms::Internals>,
     /// Adopted stylesheets of the document or a shadow root: CSS texts in order.
-    pub(crate) adopted: std::collections::HashMap<NodeId, Vec<String>>,
+    pub(crate) adopted: foldhash::HashMap<NodeId, Vec<String>>,
     /// The rules of `<style>` elements a script changed through the CSSOM (`insertRule`),
     /// which layout applies instead of the element's text.
-    pub(crate) cssom: std::collections::HashMap<NodeId, String>,
+    pub(crate) cssom: foldhash::HashMap<NodeId, String>,
     /// The document was parsed with scripting on, so `<noscript>` content is not rendered.
     pub(crate) scripting: bool,
     /// The source line (1-based) of each parsed `<script>`'s start tag.
-    pub(crate) script_lines: std::collections::HashMap<NodeId, u32>,
+    pub(crate) script_lines: foldhash::HashMap<NodeId, u32>,
     /// Live ranges and the selection (see [`crate::ranges`]).
     pub(crate) ranges: crate::ranges::Ranges,
     /// Mutable accesses so far (see [`Dom::changes`]).
@@ -407,18 +407,18 @@ impl Dom {
                 generation: 0,
             },
             quirks_mode: QuirksMode::NoQuirks,
-            controls: std::collections::HashMap::new(),
+            controls: foldhash::HashMap::default(),
             observing: false,
             mutations: Vec::new(),
             style_log: vec![StyleChange::All],
             changes: 0,
-            shadow: std::collections::HashMap::new(),
-            scopes: std::collections::HashMap::new(),
-            internals: std::collections::HashMap::new(),
-            adopted: std::collections::HashMap::new(),
-            cssom: std::collections::HashMap::new(),
+            shadow: foldhash::HashMap::default(),
+            scopes: foldhash::HashMap::default(),
+            internals: foldhash::HashMap::default(),
+            adopted: foldhash::HashMap::default(),
+            cssom: foldhash::HashMap::default(),
             scripting: false,
-            script_lines: std::collections::HashMap::new(),
+            script_lines: foldhash::HashMap::default(),
             ranges: crate::ranges::Ranges::default(),
             popovers: Vec::new(),
         };
@@ -885,6 +885,7 @@ impl Dom {
     }
 
     pub(crate) fn log_style(&mut self, c: StyleChange) {
+        self.changes += 1;
         if self.style_log.first() == Some(&StyleChange::All) {
             return;
         }

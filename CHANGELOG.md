@@ -62,7 +62,7 @@ All notable changes to this project are documented here. The format follows
 
 ### Performance
 
-- A new or changed shadow-root stylesheet restyles its host, shadow tree and slotted children instead of the whole document, and shadow sheets are read again only when a sheet changed. A web-component documentation page (TDesign) loads with 23 % less CPU.
+- A new or changed shadow-root stylesheet restyles its host, shadow tree and slotted children instead of the whole document, and shadow sheets are read again only when a sheet changed. `slotchange` is checked only after the document changed, without walking the whole document each task. A web-component documentation page (TDesign) loads with 38 % less CPU (25.2 s to 15.7 s, offline).
 
 ### Changed
 

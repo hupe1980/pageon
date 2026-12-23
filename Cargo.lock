@@ -2511,6 +2511,7 @@ version = "0.10.0"
 dependencies = [
  "encoding_rs",
  "fancy-regex 0.22.0",
+ "foldhash",
  "html5ever",
  "insta",
  "markup5ever_rcdom",
