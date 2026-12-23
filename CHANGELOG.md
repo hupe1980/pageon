@@ -22,7 +22,7 @@ All notable changes to this project are documented here. The format follows
 - Takeover's Done checks the page again and reports `challenge cleared`, `challenge still present` or the refusal the site still serves (`structuredContent.challenge.state`, Python `outcome.challenge_state`); a page still refused with a challenge loads once more.
 - Saved state records the profile it was earned under (`profile`); loading it under another profile prints a note, since sites bind challenge clearances to the browser.
 - The challenge refusal's guidance names admission: sign requests (`pageon identity new`) and register the key with the site's bot manager.
-- `MessagePort`s transfer through `postMessage` between windows, frames and workers; `postMessage` takes the options form (`{targetOrigin, transfer}`); `MessageEvent.ports`; a frame's `name` (attribute or `window.name`) reaches `window[name]` and named access on its parent. reCAPTCHA v2 and Turnstile test widgets render.
+- `MessagePort`s transfer through `postMessage` between windows, frames and workers (a message whose transfer list holds the other end is dropped, as in HTML); `postMessage` takes the options form (`{targetOrigin, transfer}`); `MessageEvent.ports`; a frame's `name` (attribute or `window.name`) reaches `window[name]` and named access on its parent. reCAPTCHA v2 and Turnstile test widgets render.
 - An iframe with a presentational role still shows its document in the agent view.
 - An action that changed nothing says `no effect: nothing on the page changed` (`Outcome::no_effect`, JSON `no_effect`, Python `outcome.no_effect`).
 - `pageon mcp --tools core|read|all|GROUP|TOOL,…` picks the tools the client sees (`McpOptions::tools`, `mcp::Tools`); the server's instructions mention only listed tools.

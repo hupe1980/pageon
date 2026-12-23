@@ -138,8 +138,13 @@ async function main() {
   const ch = new MessageChannel();
   const message = await new Promise((resolve) => { ch.port2.onmessage = (e) => resolve(e.data); ch.port1.postMessage({ deep: [1, 2] }); });
   check('MessageChannel delivers a structured clone', message.deep[1] === 2);
-  check('ports are not transferable', throws(() => ch.port1.postMessage(null, [ch.port2]), 'DataCloneError'));
+  check('a port cannot transfer itself', throws(() => ch.port1.postMessage(null, [ch.port1]), 'DataCloneError'));
   check('a port inside a message is not cloneable', throws(() => ch.port1.postMessage({ p: ch.port2 }), 'DataCloneError'));
+  let doomedArrived = false;
+  ch.port2.onmessage = () => { doomedArrived = true; };
+  ch.port1.postMessage('doomed', [ch.port2]);
+  await new Promise((r) => setTimeout(r, 10));
+  check('the other end in the transfer list drops the message', !doomedArrived);
   check('observers ran', seen.includes('a'));
 
   // ----- InputEvent -----

@@ -503,8 +503,19 @@ pub mod message_port {
     ) -> R<()> {
         let id = this.slab()?;
         let (peer, closed, global) = port(cx, id, |p| (p.peer, p.closed, p.global))?;
+        // The other end in the transfer list dooms the message: the transfer happens, the
+        // message is dropped (HTML's "doomed").
+        let doomed = peer.is_some_and(|peer| {
+            transfer.iter().any(|t| {
+                let v = cx.local(t);
+                crate::cv::obj(cx, v, Iface::MessagePort)
+                    .ok()
+                    .and_then(|o| o.slab().ok())
+                    == Some(peer)
+            })
+        });
         let (ports, rest) = take_ports(cx, transfer, Some(id))?;
-        if closed {
+        if closed || doomed {
             return Ok(());
         }
         if let Some(g) = global {
