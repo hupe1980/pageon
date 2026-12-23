@@ -100,7 +100,7 @@ pub(crate) fn read<E: Env>(tab: &Tab<'_, E>, extract: Option<&crate::data::Schem
             .and_then(|b| canonical(dom, b))
             .map(|c| tab.redact(c)),
         links: match &base {
-            Some(b) if !nofollow(dom) => links(dom, b)
+            Some(b) if !nofollow(dom) => with_frames(doc, links(dom, b))
                 .into_iter()
                 .map(|l| Link {
                     url: tab.redact(l.url),
@@ -121,6 +121,31 @@ pub(crate) fn read<E: Env>(tab: &Tab<'_, E>, extract: Option<&crate::data::Schem
         records: extract
             .map(|s| tab.redact_value(crate::data::extract(doc, s, &|_| None).to_json())),
     }
+}
+
+/// `links` plus the links of the page's same-origin frames (mdBook's table of contents is a
+/// frame), each once, at most [`MAX_LINKS`] in all.
+fn with_frames(doc: &crate::Document, mut links: Vec<Link>) -> Vec<Link> {
+    let origin = crate::frames::origin_of(doc.final_url());
+    let mut seen: std::collections::HashSet<String> = links.iter().map(|l| l.url.clone()).collect();
+    for f in doc.frames().iter().filter(|f| f.origin() == origin) {
+        let Some(d) = f.document() else { continue };
+        let Ok(url) = Url::parse(d.final_url()) else {
+            continue;
+        };
+        if nofollow(d.dom()) {
+            continue;
+        }
+        for l in self::links(d.dom(), &base_url(d.dom(), &url)) {
+            if links.len() >= MAX_LINKS {
+                return links;
+            }
+            if seen.insert(l.url.clone()) {
+                links.push(l);
+            }
+        }
+    }
+    links
 }
 
 /// `<meta name=description>`, else `og:description`: one line, at most 200 characters.

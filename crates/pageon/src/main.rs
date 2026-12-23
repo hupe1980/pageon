@@ -114,7 +114,7 @@ enum Command {
     ///   pageon crawl https://docs.example/guide/
     ///   pageon crawl docs.example/guide --limit 500 --out guide --state-dir ~/.cache/pageon
     ///   pageon crawl https://docs.example/ --exclude '/v1/**' --json
-    ///   pageon crawl https://docs.example/ --map          (list URLs, load nothing)
+    ///   pageon crawl https://docs.example/ --map          (list URLs, save nothing)
     ///   pageon crawl https://docs.example/ --query "rate limits" --limit 30
     ///   pageon crawl https://docs.example/ --external --warc
     ///   pageon crawl localhost:3000 --local
@@ -155,7 +155,8 @@ enum Command {
         /// Run page scripts: `auto` only for pages that are empty without them.
         #[arg(long, value_enum, value_name = "WHEN", default_value_t = ScriptsArg::Auto)]
         scripts: ScriptsArg,
-        /// List the URLs robots.txt, llms.txt and sitemaps name; load and write nothing.
+        /// List URLs, save nothing: the start page's links (it is loaded once), then those
+        /// llms.txt and sitemaps name.
         #[arg(long)]
         map: bool,
         /// Visit the pages most relevant to these words first (BM25 over link texts and URLs);

@@ -10,12 +10,14 @@ All notable changes to this project are documented here. The format follows
 
 - `find` ranks elements named by every word above elements that match only through the line or heading before them; its header counts the two apart (`N named by all words, N with the text before them, N with some`).
 - A figure is no longer named after its `figcaption`, as in Chrome; the caption stays in the outline as its content.
+- `crawl --map` loads the start page once (robots.txt, pacing and the crawler identity apply) and lists its in-scope links, and its same-origin frames', before `llms.txt` and sitemap entries; `doc.rust-lang.org/book/` maps to 100 URLs instead of 1.
 - `pageon mcp` lists the `core` tool set by default (23 tools, 2,605 o200k tokens, down from 26 tools and 3,910 in 0.10.0); `--tools all` lists everything, including `browser_workflow_*` and `browser_crawl`. A call to an unlisted tool fails before it runs. Tool definitions leave out annotation hints at MCP's defaults and repeated descriptions.
 
 ### Added
 
 - An action that changed nothing says `no effect: nothing on the page changed` (`Outcome::no_effect`, JSON `no_effect`, Python `outcome.no_effect`).
 - `pageon mcp --tools core|read|all|GROUP|TOOL,…` picks the tools the client sees (`McpOptions::tools`, `mcp::Tools`); the server's instructions mention only listed tools.
+- Plain-text sitemaps (one URL per line) are read like XML ones; crawls follow links in same-origin frames.
 - `--local` combines with `--origin` and `--read-origin`: a local app may load a named CDN or API, while other loopback ports and private addresses stay refused.
 - Accessible names include CSS generated content (`::before`, `::after`), using the alternative text after `/` when given, as in Chrome.
 

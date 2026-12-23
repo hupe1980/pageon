@@ -268,8 +268,23 @@ fn decode(body: &[u8]) -> Result<Vec<u8>, String> {
 }
 
 /// Whether `xml` is a sitemap index, and its `<loc>` values (entities decoded, CDATA
-/// unwrapped), at most [`MAX_SITEMAP_URLS`].
+/// unwrapped), at most [`MAX_SITEMAP_URLS`]. A text sitemap (sitemaps.org's "text file": one
+/// absolute URL per line) gives its http(s) lines; an HTML body (a soft 404) gives nothing.
 fn locs(xml: &str) -> (bool, Vec<String>) {
+    let body = xml.trim_start_matches('\u{feff}').trim_start();
+    if !body.starts_with('<') {
+        let urls = body
+            .lines()
+            .map(str::trim)
+            .filter(|l| l.starts_with("https://") || l.starts_with("http://"))
+            .take(MAX_SITEMAP_URLS)
+            .map(str::to_string)
+            .collect();
+        return (false, urls);
+    }
+    if !body.contains("<loc") {
+        return (false, Vec::new());
+    }
     let index = xml.contains("<sitemapindex");
     let mut out = Vec::new();
     let mut rest = xml;
@@ -318,6 +333,13 @@ mod tests {
         assert!(!index);
         assert_eq!(l, ["https://a.test/x?a=1&b=2", "https://a.test/y"]);
         assert!(locs("<sitemapindex><sitemap><loc>https://a.test/s2.xml</loc></sitemap>").0);
+        // Text sitemaps: absolute http(s) lines only; HTML bodies give nothing.
+        let (index, l) = locs(
+            "\u{feff}https://a.test/x\n\n# note\n/rel\n//evil.test/y\nftp://a.test/f\n  http://a.test/y  \n",
+        );
+        assert!(!index);
+        assert_eq!(l, ["https://a.test/x", "http://a.test/y"]);
+        assert!(locs("<!doctype html><title>Not found</title>").1.is_empty());
         let many: String = (0..60_000).map(|i| format!("<loc>/{i}</loc>")).collect();
         assert_eq!(locs(&many).1.len(), MAX_SITEMAP_URLS);
 

@@ -82,8 +82,8 @@ pub struct CrawlOptions {
     pub out: PathBuf,
     /// Crawl into a directory that holds another origin's crawl.
     pub replace: bool,
-    /// Only list the URLs robots.txt, `llms.txt` and sitemaps name; load nothing, write
-    /// nothing.
+    /// Only list URLs, write nothing: the start page's links (loaded once) and its
+    /// same-origin frames', then those `llms.txt` and sitemaps name.
     pub map: bool,
     /// Load options: private network and loopback come from the session; robots.txt and
     /// Markdown preference are always on.
@@ -347,7 +347,7 @@ pub fn crawl(
     }
     if options.warc && options.map {
         return Err(CrawlError::Refused(
-            "--warc archives what a crawl fetches; --map fetches no pages: drop one".into(),
+            "--warc archives what a crawl saves; --map saves no pages: drop one".into(),
         ));
     }
     let config = config
@@ -520,6 +520,27 @@ pub fn run(
     c.push(Entry::new(start.to_string(), 0, "start", None));
 
     if o.map {
+        // The start page's links and its same-origin frames', loaded like any crawled page
+        // (robots, pacing, identity, scripts); then llms.txt and sitemaps.
+        let from = Entry::new(start.to_string(), 0, "start", None);
+        match c.load(&mut host, pages, &start, &clock, stop) {
+            Ok(facts) => {
+                for l in &facts.links {
+                    if let Ok(u) = Url::parse(&l.url)
+                        && c.scope.fit(&u) == Fit::In
+                    {
+                        c.link(&u, &l.text, "link", &from);
+                    }
+                }
+            }
+            Err((outcome, reason)) => {
+                return Err(CrawlError::Start(start_failed(
+                    start.as_str(),
+                    &reason,
+                    outcome,
+                )));
+            }
+        }
         c.discover();
         let mut found: Vec<(f64, usize, &Entry)> = c
             .frontier

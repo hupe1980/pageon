@@ -811,15 +811,122 @@ fn sitemaps_indexes_gzip_and_map_mode() {
         .filter(|p| p.ends_with(".xml") || p.ends_with(".gz"))
         .count();
     assert!(sitemaps <= 10, "at most 10 sitemap files: {:?}", s.paths());
-    assert!(
-        !s.paths().iter().any(|p| p.starts_with("/docs/")),
-        "map loads no page"
-    );
+    let pages: Vec<String> = s
+        .paths()
+        .into_iter()
+        .filter(|p| p.starts_with("/docs/"))
+        .collect();
+    assert_eq!(pages, ["/docs/"], "map loads the start page only");
     let (code, sum, err) = crawl(&[&start, "--out", &tmp("sitemaps").to_string_lossy()]);
     assert_eq!(code, 0, "{err}");
     assert_eq!(
         sum["saved"], 3,
         "the start page and two sitemap pages: {sum:#}"
+    );
+}
+
+#[test]
+fn map_lists_the_start_pages_links_frames_and_text_sitemaps() {
+    let site = Arc::new(Mutex::new(String::new()));
+    let base = site.clone();
+    let s = Site::new(move |p, _| {
+        let b = base.lock().unwrap_or_else(|e| e.into_inner()).clone();
+        let text = |body: String| {
+            (
+                200,
+                vec![("content-type".into(), "text/plain".into())],
+                body.into_bytes(),
+            )
+        };
+        match p {
+            "/robots.txt" => text(format!(
+                "User-agent: *\nDisallow: /book/closed\nSitemap: {b}/sitemap.txt\n"
+            )),
+            "/sitemap.txt" => text(format!(
+                "{b}/book/from-sitemap\n\n# comment\n/book/relative\nhttp://10.0.0.1/book/x\n//evil.test/y\n{b}/elsewhere/z\n"
+            )),
+            // mdBook: without scripts, the table of contents is a frame in <noscript>.
+            "/book/" => html(
+                "Book",
+                &format!(
+                    "{}<a href=/book/intro>Intro</a><a href=/other/>Out of scope</a>\
+                     <noscript><iframe src=/book/toc.html></iframe></noscript>",
+                    words(0)
+                ),
+            ),
+            "/book/toc.html" => html(
+                "Contents",
+                "<a href=/book/ch01>One</a><a href=/book/ch02>Two</a><a href=/book/intro>Intro</a>",
+            ),
+            "/book/closed" => html("Closed", &words(1)),
+            _ => not_found(),
+        }
+    });
+    *site.lock().unwrap_or_else(|e| e.into_inner()) = s.base.clone();
+    let map = |start: &str| {
+        assert_cmd::Command::cargo_bin("pageon")
+            .unwrap_or_else(|e| panic!("{e}"))
+            .args(["crawl", start, "--local", "--map"])
+            .output()
+            .unwrap_or_else(|e| panic!("{e}"))
+    };
+    let out = map(&format!("{}/book/", s.base));
+    let text = String::from_utf8_lossy(&out.stdout);
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let lines: Vec<&str> = text.lines().filter(|l| l.contains('\t')).collect();
+    let has = |found: &str, path: &str| {
+        lines
+            .iter()
+            .any(|l| l.starts_with(&format!("{found}\t")) && l.ends_with(path))
+    };
+    assert!(has("start", "/book/"), "{text}");
+    for p in ["/book/intro", "/book/ch01", "/book/ch02"] {
+        assert!(has("link", p), "{p}: {text}");
+    }
+    assert!(has("sitemap", "/book/from-sitemap"), "{text}");
+    assert_eq!(
+        lines.len(),
+        5,
+        "each URL once, nothing out of scope: {text}"
+    );
+    for bad in [
+        "/other/",
+        "relative",
+        "10.0.0.1",
+        "evil.test",
+        "/elsewhere/",
+    ] {
+        assert!(!text.contains(bad), "{bad}: {text}");
+    }
+    // One page load (and its frame), through the crawl path: the crawler's identity.
+    let pages: Vec<Hit> = s
+        .hits()
+        .into_iter()
+        .filter(|h| h.path.starts_with("/book/"))
+        .collect();
+    assert_eq!(
+        pages.iter().map(|h| h.path.as_str()).collect::<Vec<_>>(),
+        ["/book/", "/book/toc.html"]
+    );
+    assert!(
+        pages.iter().all(|h| h
+            .header("user-agent")
+            .is_some_and(|ua| ua.contains("crawler"))),
+        "crawler identity"
+    );
+    // A start page robots.txt disallows is not loaded.
+    s.clear();
+    let out = map(&format!("{}/book/closed", s.base));
+    assert!(!out.status.success());
+    assert!(String::from_utf8_lossy(&out.stderr).contains("robots"));
+    assert!(
+        !s.paths().iter().any(|p| p == "/book/closed"),
+        "{:?}",
+        s.paths()
     );
 }
 
@@ -1075,7 +1182,7 @@ fn a_query_crawl_saves_what_matters_first() {
     let text = String::from_utf8_lossy(&out.stdout);
     let lines: Vec<&str> = text.lines().collect();
     assert!(
-        lines.len() == 3 && lines[0].starts_with("start\t") && lines[1].ends_with("/rl0"),
+        lines.len() > 2 && lines[0].starts_with("start\t") && lines[1].ends_with("/rl0"),
         "{text}"
     );
     // A query without words is refused.

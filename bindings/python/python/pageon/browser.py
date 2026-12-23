@@ -483,9 +483,9 @@ class Browser:
     def map(
         self, url: str, *, limit: int = 1000, prefix: str | None = None, query: str | None = None
     ) -> list[dict[str, str]]:
-        """The URLs robots.txt, ``llms.txt`` and sitemaps name for the site, without loading
-        pages: ``[{"url": ..., "found": "start" | "llms" | "sitemap"}]``, best match first
-        with a ``query``."""
+        """The site's URLs without saving pages: the start page's links (it is loaded once),
+        then those ``llms.txt`` and sitemaps name: ``[{"url": ..., "found": "start" | "link" |
+        "llms" | "sitemap"}]``, best match first with a ``query``."""
         args: dict[str, Any] = {"url": url, "map": True, "limit": limit}
         if prefix is not None:
             args["prefix"] = prefix

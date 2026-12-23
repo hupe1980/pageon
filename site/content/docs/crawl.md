@@ -28,11 +28,11 @@ A crawl stays on the start URL's origin (with `--external`, plus one hop to othe
 | `--depth N` | 3 links from the start page | 20 |
 | `--time D` | `10m` (`90s`, `2h`) | 24 h |
 
-Pages are found through `llms.txt`, robots.txt `Sitemap:` lines (else `/sitemap.xml`; gzip and sitemap indexes included) and the links on each page. `rel=nofollow` links and pages with `<meta name="robots" content="nofollow">` (or `pageon-crawler`) add no links. Fragments and tracking parameters (`utm_*`, `gclid`, …) are dropped, and the query is sorted, so the same page is visited once. Redirects, `rel=canonical` and identical content are recorded as duplicates instead of saved twice.
+Pages are found through `llms.txt`, robots.txt `Sitemap:` lines (else `/sitemap.xml`; XML or plain text with one URL per line, gzip and sitemap indexes included) and the links on each page and its same-origin frames. `rel=nofollow` links and pages with `<meta name="robots" content="nofollow">` (or `pageon-crawler`) add no links. Fragments and tracking parameters (`utm_*`, `gclid`, …) are dropped, and the query is sorted, so the same page is visited once. Redirects, `rel=canonical` and identical content are recorded as duplicates instead of saved twice.
 
 Only GET requests are made: no forms, no clicks, no logins. Pages load in the sandbox with the same origin sets, guard and request rules as a session. `--scripts auto` (the default) runs scripts only when the page without them has almost no text. Use `on` or `off` to force it.
 
-`--map` lists the URLs that `llms.txt` and the sitemaps name, without loading any page:
+`--map` lists URLs without saving pages. It loads the start page once, like any crawled page (robots.txt, pacing, the crawler's identity), and lists the start URL, its in-scope links and its same-origin frames' links (`link`), then what `llms.txt` and the sitemaps name. Each line says where the URL was found:
 
 ```sh
 pageon crawl https://docs.example/ --map --json
