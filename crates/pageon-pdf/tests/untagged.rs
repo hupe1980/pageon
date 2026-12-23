@@ -142,3 +142,74 @@ fn outline_entries_and_bold_lines_are_headings() {
         ]
     );
 }
+
+#[test]
+fn broken_words_compounds_and_urls_join_across_lines() {
+    let mut b = Builder::new();
+    b.page(&lines(
+        72.0,
+        700.0,
+        10.0,
+        &[
+            "The model reads left-to-",
+            "right and the hyphen-",
+            "ation goes away. Code is at https://github.com/",
+            "google-research/bert for all.",
+        ],
+    ));
+    assert_eq!(
+        blocks(&read(&b.finish())),
+        [
+            "P: The model reads left-to-right and the hyphenation goes away. Code is at https://github.com/google-research/bert for all."
+        ]
+    );
+}
+
+fn bold(x: f64, y: f64, size: f64, s: &str) -> String {
+    format!("BT /F2 {size} Tf {x} {y} Td ({s}) Tj ET\n")
+}
+
+#[test]
+fn bold_sections_rank_by_size_and_scaled_figure_labels_are_not_headings() {
+    let mut b = Builder::new();
+    let body = |y: f64| {
+        lines(
+            72.0,
+            y,
+            10.0,
+            &[
+                "Body text runs for a while here so that",
+                "ten points is clearly the size of the text.",
+            ],
+        )
+    };
+    let content = [
+        text(72.0, 760.0, 17.0, "A Paper Title"),
+        // The same label in two figures drawn at different scales.
+        bold(72.0, 720.0, 19.5, "Layer Five"),
+        bold(300.0, 720.0, 16.0, "Layer Five"),
+        bold(72.0, 680.0, 12.0, "1 Introduction"),
+        body(660.0),
+        bold(72.0, 620.0, 11.0, "1.1 Background"),
+        body(600.0),
+        // A bold number in a table is no heading.
+        bold(72.0, 560.0, 10.0, "41.29"),
+        body(540.0),
+    ]
+    .concat();
+    b.page(&content);
+    let got = blocks(&read(&b.finish()));
+    let heads: Vec<&str> = got
+        .iter()
+        .filter(|b| b.starts_with('H'))
+        .map(String::as_str)
+        .collect();
+    assert_eq!(
+        heads,
+        [
+            "H1: A Paper Title",
+            "H2: 1 Introduction",
+            "H3: 1.1 Background"
+        ]
+    );
+}

@@ -182,12 +182,50 @@ fn embedded_text(program: &[u8]) -> HashMap<u16, Rc<str>> {
     out
 }
 
+/// The built-in encoding of an embedded Type 1 program (`/FontFile`): the `dup CODE /name put`
+/// entries of its cleartext `/Encoding` array; `None` when it uses `StandardEncoding` or has none.
+fn type1_encoding(program: &[u8]) -> Option<Vec<(usize, String)>> {
+    // The cleartext part ends where the encrypted one starts.
+    let clear = program
+        .windows(5)
+        .position(|w| w == b"eexec")
+        .map_or(program, |i| &program[..i]);
+    let at = clear.windows(9).position(|w| w == b"/Encoding")?;
+    let mut words = clear[at + 9..]
+        .split(|b| b.is_ascii_whitespace())
+        .filter(|w| !w.is_empty());
+    let mut out = Vec::new();
+    let mut prev: [&[u8]; 3] = [b"", b"", b""];
+    for w in words.by_ref().take(256 * 4 + 16) {
+        if w == b"StandardEncoding" && out.is_empty() {
+            return None;
+        }
+        if w == b"def" {
+            break;
+        }
+        if w == b"put"
+            && prev[0] == b"dup"
+            && let Some(name) = prev[2].strip_prefix(b"/")
+            && let Some(code) = std::str::from_utf8(prev[1])
+                .ok()
+                .and_then(|c| c.parse().ok())
+            && code < 256
+        {
+            out.push((code, String::from_utf8_lossy(name).into_owned()));
+        }
+        prev = [prev[1], prev[2], w];
+    }
+    (!out.is_empty()).then_some(out)
+}
+
 /// Whether a font is bold: by name, `/FontWeight` or the force-bold flag.
 fn is_bold(doc: &Document, fd: Option<&Dictionary>, base: &str) -> bool {
     let l = base.to_ascii_lowercase();
     ["bold", "black", "heavy", "semibold", "demi", "cmbx"]
         .iter()
         .any(|k| l.contains(k))
+        // URW's Times: NimbusRomNo9L-Medi is its bold (not a "Medium" weight).
+        || (l.contains("-medi") && !l.contains("medium"))
         || fd.is_some_and(|fd| {
             let flags = get_num(doc, fd, b"Flags").unwrap_or(0.0) as i64;
             flags & (1 << 18) != 0 || get_num(doc, fd, b"FontWeight").is_some_and(|w| w >= 600.0)
@@ -247,6 +285,25 @@ impl Font {
         // Whether a code's name came from the font dictionary rather than the default.
         let mut explicit = [false; 256];
         let enc = d.get(b"Encoding").ok().map(|o| resolve(doc, o));
+        // Without a base encoding, an embedded Type 1 program's own encoding is the base (TeX's
+        // math fonts draw braces and arrows through it).
+        let has_base = match enc {
+            Some(Object::Name(_)) => true,
+            Some(Object::Dictionary(e)) => e.has(b"BaseEncoding"),
+            _ => false,
+        };
+        if !has_base
+            && let Some(own) = fd
+                .and_then(|fd| fd.get(b"FontFile").ok())
+                .and_then(|o| stream_bytes(doc, o, MAX_FONT_BYTES))
+                .and_then(|p| type1_encoding(&p))
+        {
+            names = vec![String::new(); 256];
+            for (code, n) in own {
+                names[code] = n;
+                explicit[code] = true;
+            }
+        }
         match enc {
             Some(Object::Name(n)) => {
                 if let Some(b) = base_encoding(n) {
@@ -503,6 +560,22 @@ mod tests {
         assert_eq!(t("g123"), None);
         assert_eq!(t(".notdef"), None);
         assert_eq!(name_text("a12", true).as_deref(), Some("\u{261E}"));
+    }
+
+    #[test]
+    fn type1_programs_name_their_own_encoding() {
+        let p = b"%!PS-AdobeFont-1.0: CMSY10\n/Encoding 256 array\n0 1 255 {1 index exch /.notdef put} for\n\
+dup 102 /braceleft put\ndup 103 /braceright put\nreadonly def\ncurrentfile eexec \x80dup 1 /x put";
+        let enc = type1_encoding(p).unwrap();
+        assert_eq!(
+            enc,
+            vec![
+                (102, "braceleft".to_string()),
+                (103, "braceright".to_string())
+            ]
+        );
+        assert_eq!(type1_encoding(b"/Encoding StandardEncoding def"), None);
+        assert_eq!(type1_encoding(b"no encoding here"), None);
     }
 
     #[test]
