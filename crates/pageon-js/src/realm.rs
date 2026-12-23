@@ -556,6 +556,8 @@ pub struct State {
     pub custom: crate::dom::custom_elements::Registry,
     /// Each slot's assigned nodes at the last `slotchange` check.
     pub slots: HashMap<NodeId, Vec<NodeId>>,
+    /// The document's change count when slot assignments were last compared.
+    pub slots_checked: Option<u64>,
     /// Viewport.
     pub viewport: Viewport,
     /// Stylesheets loaded with the page.

@@ -263,9 +263,12 @@ pub(crate) fn closed_hidden(dom: &pageon_dom::Dom, a: NodeId, b: NodeId) -> bool
 /// Fires `slotchange` at slots whose assigned nodes changed since the last check (HTML's
 /// "signal a slot change", delivered at the end of the task). Returns whether any fired.
 pub(crate) fn deliver_slotchange(cx: &mut Cx<'_, '_, '_>) -> R<bool> {
-    if !cx.dom().has_shadow() {
+    // Assignments change only with the tree: unchanged since the last check, nothing to do.
+    let version = cx.dom().changes();
+    if !cx.dom().has_shadow() || cx.st().slots_checked == Some(version) {
         return Ok(false);
     }
+    cx.st().slots_checked = Some(version);
     let now: Vec<(NodeId, Vec<NodeId>)> = {
         let dom = cx.dom();
         let mut roots: Vec<NodeId> = Vec::new();

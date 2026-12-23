@@ -2443,6 +2443,7 @@ pub(crate) fn new_realm(
             scroll: crate::dom::scroll::ScrollState::default(),
             custom: crate::dom::custom_elements::Registry::default(),
             slots: std::collections::HashMap::new(),
+            slots_checked: None,
             focus_seq: 0,
             modules: Vec::new(),
             import_map: Default::default(),
