@@ -37,6 +37,7 @@ All notable changes to this project are documented here. The format follows
 
 ### Fixed
 
+- A PDF served as `application/octet-stream` (raw file hosts such as raw.githubusercontent.com do this) is read as a PDF when its bytes start with `%PDF-`; it was refused as "not a web page".
 - Markdown keeps a block inside an inline element as a block: code blocks inside islands-framework custom elements (`<is-land>`, as on nodejs.org) were flattened into inline code or lost.
 - `HTMLCanvasElement.toDataURL()` returns the bitmap as a PNG `data:` URL (`data:,` without area); pages that read a canvas back, such as Feishu's help center, threw and rendered nearly empty.
 - A `display: table` box whose content is not table rows or cells (text, blocks, a `<table>` inside a `div` with `display: table`, as documentation sites wrap theirs in scroll containers) is laid out in anonymous rows and cells (CSS 2.1 §17.2.1) instead of as an empty box: such tables were missing from `--dump markdown`, `text` and screenshots.
