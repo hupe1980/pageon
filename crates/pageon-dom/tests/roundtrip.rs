@@ -91,3 +91,16 @@ fn well_formed_documents_round_trip_in_one_step() {
         assert_eq!(a.to_html(a.root()), x);
     }
 }
+
+/// A block starts its own line in the text dump, also right after inline content.
+#[test]
+fn a_block_after_inline_content_starts_a_new_line() {
+    let dom = pageon_dom::parse_document(
+        "<p>One</p><a href=/x>Learn more</a><p>Two</p><span>inline</span><div>block</div>tail<ul><li>a</li><li>b</li></ul>",
+        pageon_dom::ParseOptions::default(),
+    );
+    assert_eq!(
+        dom.text(dom.root()),
+        "One\nLearn more\nTwo\ninline\nblock\ntail\na\nb"
+    );
+}

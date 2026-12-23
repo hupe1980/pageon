@@ -6,6 +6,12 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Fixed
+
+- `prepend`, `before`, `replaceChild` and `replaceWith` no longer move a node to the end when it is its own reference (example.com's script kept its English paragraph last).
+- The text view starts a block on a new line after inline content (`Learn more` and the next paragraph were joined).
+- `pageon --help` lists `crawl` under One-shot.
+
 ## [0.10.0] - 2026-12-23
 
 ### Breaking changes

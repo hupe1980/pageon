@@ -467,7 +467,7 @@ pub mod node {
         if n == c {
             return Ok(child);
         }
-        let next = cx.dom().next_sibling(c).filter(|&x| x != n);
+        let next = cx.dom().next_sibling(c);
         detach(cx, c)?;
         insert(cx, parent, n, next)?;
         Ok(child)
@@ -528,7 +528,8 @@ pub mod child_node {
             }
         };
         if let Some(node) = nodes_into_node(cx, items)? {
-            insert(cx, parent, node, reference.filter(|&r| r != node))?;
+            // A reference that is the node itself leaves it in place (`insert` skips it).
+            insert(cx, parent, node, reference)?;
         }
         Ok(())
     }
@@ -550,7 +551,7 @@ pub mod child_node {
         let node = nodes_into_node(cx, items)?;
         detach(cx, id)?;
         if let Some(n) = node {
-            let next = next.filter(|&x| cx.dom().parent(x) == Some(parent) && x != n);
+            let next = next.filter(|&x| cx.dom().parent(x) == Some(parent));
             insert(cx, parent, n, next)?;
         }
         Ok(())
@@ -597,7 +598,8 @@ pub mod parent_node {
     pub fn prepend(cx: &mut Cx<'_, '_, '_>, this: Obj, items: Vec<NodeOrString>) -> R<()> {
         let id = this.node()?;
         if let Some(n) = nodes_into_node(cx, items)? {
-            let first = cx.dom().first_child(id).filter(|&f| f != n);
+            // A node already first stays first: inserting it before itself is a no-op.
+            let first = cx.dom().first_child(id);
             insert(cx, id, n, first)?;
         }
         Ok(())

@@ -462,3 +462,30 @@ document.getElementById('out').textContent = [before, after, t1 - t0].join('|');
     assert!(view.contains("none|block|0"), "{view}");
     assert!(view.contains("Card content"), "{view}");
 }
+
+/// Inserting a node before itself leaves it in place (DOM "pre-insert": a reference child that
+/// is the node becomes its next sibling). example.com's script runs `body.prepend(p)` on a `p`
+/// that is already first; the paragraph must stay first, not move to the end.
+#[test]
+fn a_node_inserted_before_itself_stays_in_place() {
+    const PAGE: &str = r#"<!doctype html><body><p id=a>A</p><p id=b>B</p><p id=c>C</p><pre id=out></pre>
+<script>
+const ids = () => [...document.body.children].filter(e => e.tagName === 'P').map(e => e.id).join('');
+const r = [];
+const a = document.getElementById('a'), b = document.getElementById('b'), c = document.getElementById('c');
+document.body.prepend(a); r.push(ids());
+document.body.replaceChild(b, a); r.push(ids()); document.body.prepend(a);
+a.replaceWith(a); r.push(ids());
+b.after(c); r.push(ids());
+c.before(b); r.push(ids());
+document.body.insertBefore(c, c); r.push(ids());
+document.getElementById('out').textContent = r.join(' ');
+</script>"#;
+    let env = Capture::new(site(vec![html("https://p.test/", PAGE)]));
+    let s = Session::new(&env);
+    let mut tab = s
+        .open("https://p.test/", LoadOptions::default())
+        .unwrap_or_else(|e| panic!("{e}"));
+    let view = tab.observe_full();
+    assert!(view.contains("abc bc abc abc abc abc"), "{view}");
+}
