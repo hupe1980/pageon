@@ -33,7 +33,7 @@ If the broker reports a malformed JSON message, use the error category and line 
 By default, [procage](https://github.com/hupe1980/procage) runs the page in a separate process. The broker handles network requests and file access for the page. The sandbox blocks direct network connections, file writes and launching other programs.
 
 - **Linux** uses Landlock and seccomp. The process can read its binary and selected runtime libraries from standard glibc locations. Check the sandbox receipt for the Landlock ABI and tier. T1 gives each run its own PID namespace. T2 runs without one.
-- **macOS** uses Seatbelt. The process can read its binary, the root directory listing, system libraries and system settings needed at startup. It can execute its own binary again.
+- **macOS** uses Seatbelt. The process can read its binary, the root directory listing, system libraries and system settings needed at startup. It can execute its own binary again. The compiled profile is kept in `~/.cache/pageon/procage-profiles` (`$XDG_CACHE_HOME/pageon` when set), so one-shot commands skip the compile; procage creates the directory for you alone, refuses one that others can write, and no sandboxed page can write it.
 
 Lookahead runs in a fork of the page process. If the process exits, the session is broken. Start a new session and check the last action’s effects before retrying a write.
 

@@ -58,6 +58,7 @@ All notable changes to this project are documented here. The format follows
 
 - The MCP HTTP endpoint, viewer and takeover servers set `TCP_NODELAY`, so a reply's last write is not held for a delayed ACK.
 - fancy-regex 0.22, base64 0.23, brotli 9.
+- procage 0.15. On macOS a caged command keeps its compiled sandbox profile in `~/.cache/pageon/procage-profiles`: a one-shot `pageon fetch` of a small page takes 19 ms instead of 28 ms. Ending a run asks the sandbox only about processes that started after it.
 
 ## [0.10.0] - 2026-12-23
 

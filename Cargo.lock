@@ -2976,9 +2976,9 @@ dependencies = [
 
 [[package]]
 name = "procage"
-version = "0.14.0"
+version = "0.15.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "1d7ea042c37ce67698959f1f65c4b466c3475ac396b16cd826a3353e5027dad6"
+checksum = "fad895f5b3606921ae10b9204d8dc78b9ff7a5452d76bec5fa9a7edda5bbe5a1"
 dependencies = [
  "libc",
  "procage-policy",
@@ -2989,9 +2989,9 @@ dependencies = [
 
 [[package]]
 name = "procage-policy"
-version = "0.14.0"
+version = "0.15.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "91eaa1620fb677c5e59adb6ac3bb1f1d47a19045ae5efe2022a5413cc59cf4f3"
+checksum = "41cdd6d6770d8140ac51c0ff93d228c18d27f05584d58b3e14e209b790eea45e"
 dependencies = [
  "serde",
 ]

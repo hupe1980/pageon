@@ -218,6 +218,16 @@ pub(crate) fn next_nav() -> u32 {
     NAV.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
 }
 
+/// pageon's cache directory: `$XDG_CACHE_HOME/pageon`, else `~/.cache/pageon`; `None` without
+/// either (no home to keep a cache in).
+pub(crate) fn cache_home() -> Option<std::path::PathBuf> {
+    std::env::var_os("XDG_CACHE_HOME")
+        .filter(|v| !v.is_empty())
+        .map(std::path::PathBuf::from)
+        .or_else(|| std::env::home_dir().map(|h| h.join(".cache")))
+        .map(|d| d.join("pageon"))
+}
+
 /// The encoding a document was decoded with.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Encoding {
