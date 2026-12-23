@@ -474,7 +474,8 @@ struct Cells<'a> {
 
 fn collect_table_cells(tree: &Tree, id: BoxId, cx: &mut Cells<'_>) {
     let n = &tree[id];
-    if n.kind != Kind::Element {
+    // Anonymous rows and cells (construction's §17.2.1 fix-up) are table parts too.
+    if !matches!(n.kind, Kind::Element | Kind::Anonymous) {
         return;
     }
     let Some(display) = n.display_style() else {

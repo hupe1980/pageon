@@ -728,12 +728,36 @@ impl Styler {
 
     /// The style of an anonymous box (a block wrapping inline content) inside `parent`.
     pub fn anonymous_style(&self, parent: &ComputedValues) -> Arc<ComputedValues> {
-        let guard = self.guard.read();
-        self.stylist.style_for_anonymous::<N<'_>>(
-            &StylesheetGuards::same(&guard),
+        self.anonymous(
             &style::selector_parser::PseudoElement::ServoAnonymousBox,
             parent,
         )
+    }
+
+    /// The style of an anonymous table row (`cell: false`) or cell around content a table,
+    /// row group or row cannot hold directly (CSS 2.1 §17.2.1).
+    pub fn anonymous_table_style(
+        &self,
+        parent: &ComputedValues,
+        cell: bool,
+    ) -> Arc<ComputedValues> {
+        use style::selector_parser::PseudoElement as P;
+        let pseudo = if cell {
+            P::ServoAnonymousTableCell
+        } else {
+            P::ServoAnonymousTableRow
+        };
+        self.anonymous(&pseudo, parent)
+    }
+
+    fn anonymous(
+        &self,
+        pseudo: &style::selector_parser::PseudoElement,
+        parent: &ComputedValues,
+    ) -> Arc<ComputedValues> {
+        let guard = self.guard.read();
+        self.stylist
+            .style_for_anonymous::<N<'_>>(&StylesheetGuards::same(&guard), pseudo, parent)
     }
 
     /// The computed style of an element, once styled.

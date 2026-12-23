@@ -136,3 +136,7 @@ slot {
 noscript[pageon-scripting] {
   display: none !important;
 }
+/* Anonymous table objects (CSS 2.1 §17.2.1): content a table, row group or row cannot hold
+   directly gets a row and a cell, so a `display: table` div's text or table is laid out. */
+*|*::-servo-anonymous-table-row { display: table-row; }
+*|*::-servo-anonymous-table-cell { display: table-cell; }
