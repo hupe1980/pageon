@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import signal
 import subprocess
 import time
@@ -135,8 +136,17 @@ def summary(stderr: str, url: str) -> tuple[str, int | None]:
     return url, None
 
 
+HEADER = re.compile(r'^@markdown v\d+ ("(?:[^"\\]|\\.)*")')
+
+
 def title(markdown: str) -> str | None:
+    """The page's title from the ``@markdown v2 "Title" URL …`` header, else a leading ``# `` heading."""
     for line in markdown.splitlines():
+        if (header := HEADER.match(line)) is not None:
+            try:
+                return json.loads(header.group(1)).strip() or None
+            except ValueError:
+                return None
         if line.startswith("# "):
             return line[2:].strip() or None
         if line.strip():
