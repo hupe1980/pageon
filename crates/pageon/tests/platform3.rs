@@ -92,6 +92,12 @@ ok('text styles', ctx.textAlign === 'center' && ctx.textBaseline === 'middle', c
 ctx.textAlign = 'bogus';
 ok('invalid align kept', ctx.textAlign === 'center', ctx.textAlign);
 ctx.fillStyle = '#000'; ctx.fillText('Hello', 100, 25);
+const url = document.getElementById('c').toDataURL();
+ok('toDataURL is a PNG', url.startsWith('data:image/png;base64,iVBORw0KGgo'), url.slice(0, 40));
+const blank = document.createElement('canvas');
+ok('toDataURL of a fresh canvas', blank.toDataURL('image/jpeg').startsWith('data:image/png;base64,'), 'type');
+blank.width = 0;
+ok('toDataURL without area', blank.toDataURL() === 'data:,', blank.toDataURL());
 // select.add and remove, and measure's options.
 const sel = document.createElement('select');
 sel.add(new Option('a')); sel.add(new Option('c'));
@@ -150,7 +156,7 @@ fn failed(r: &serde_json::Map<String, serde_json::Value>) -> Vec<String> {
         .collect()
 }
 
-const EXPECTED: usize = 51;
+const EXPECTED: usize = 54;
 
 fn log() -> pageon_env::Log {
     site(vec![html("https://p.test/", CHECKS)])

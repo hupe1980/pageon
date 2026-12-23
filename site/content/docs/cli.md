@@ -230,7 +230,7 @@ Saves one site as Markdown, politely and within limits (`--limit` 100, `--depth`
 | `--passkeys FILE` | Sign in with [passkeys](@/docs/secrets.md#passkeys) held by the broker |
 | `--cross-site-writes refuse` | Refuse writes to a site after reading another, unless approved ([cross-site writes](@/docs/security.md#cross-site-writes)) |
 | `--robots ignore` | Skip robots.txt, for sessions a person directs |
-| `--timeout SECS` · `--max-bytes BYTES` | Network limits |
+| `--timeout SECS` · `--max-bytes BYTES` | Network limits; `fetch` gives the whole page `--timeout` and answers with what loaded by then |
 
 ## Exit codes
 

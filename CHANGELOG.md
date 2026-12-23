@@ -8,6 +8,7 @@ All notable changes to this project are documented here. The format follows
 
 ### Breaking changes
 
+- `fetch --timeout` bounds the whole page instead of each request: requests still open at the budget fail, and the page answers with what loaded (a page with slow scripts in a row took their sum).
 - `find` ranks elements named by every word above elements that match only through the line or heading before them; its header counts the two apart (`N named by all words, N with the text before them, N with some`).
 - A figure is no longer named after its `figcaption`, as in Chrome; the caption stays in the outline as its content.
 - `crawl --map` loads the start page once (robots.txt, pacing and the crawler identity apply) and lists its in-scope links, and its same-origin frames', before `llms.txt` and sitemap entries; `doc.rust-lang.org/book/` maps to 100 URLs instead of 1.
@@ -33,6 +34,7 @@ All notable changes to this project are documented here. The format follows
 
 ### Fixed
 
+- `HTMLCanvasElement.toDataURL()` returns the bitmap as a PNG `data:` URL (`data:,` without area); pages that read a canvas back, such as Feishu's help center, threw and rendered nearly empty.
 - A `display: table` box whose content is not table rows or cells (text, blocks, a `<table>` inside a `div` with `display: table`, as documentation sites wrap theirs in scroll containers) is laid out in anonymous rows and cells (CSS 2.1 §17.2.1) instead of as an empty box: such tables were missing from `--dump markdown`, `text` and screenshots.
 - The chrome profile refuses an expired server certificate with an error that says so.
 - `prepend`, `before`, `replaceChild` and `replaceWith` no longer move a node to the end when it is its own reference (example.com's script kept its English paragraph last).

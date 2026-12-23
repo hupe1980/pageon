@@ -247,6 +247,8 @@ pub struct Sandbox<E: Env> {
     /// The content process's messages, read by a thread so a silent process can time out.
     output: std::sync::mpsc::Receiver<Result<FromContent, String>>,
     timeout: std::time::Duration,
+    /// How long one command's requests may run (`None`: the whole command budget).
+    work_budget: Option<std::time::Duration>,
     requests: usize,
     request_limit: usize,
     payload: pageon_env::PayloadBudget,
@@ -543,6 +545,7 @@ impl<E: Env> Sandbox<E> {
             input,
             output: rx,
             timeout: options.command_timeout,
+            work_budget: None,
             requests: 0,
             request_limit: MAX_SESSION_REQUESTS,
             payload: pageon_env::PayloadBudget::new(MAX_SESSION_PAYLOAD_BYTES),
@@ -591,6 +594,13 @@ impl<E: Env> Sandbox<E> {
     /// Sets the elapsed budget for subsequent commands. Expiry ends the session.
     pub fn set_command_timeout(&mut self, timeout: std::time::Duration) {
         self.timeout = timeout;
+    }
+
+    /// Bounds how long one command's requests may run: those still open then fail, and the
+    /// page answers with what it has. The command budget stays the hard limit; give it room
+    /// past this one for the page to finish.
+    pub fn set_work_budget(&mut self, budget: std::time::Duration) {
+        self.work_budget = Some(budget);
     }
 
     /// Tighten the session ceiling (default 10,000). Counts fetches, stream opens
@@ -879,7 +889,10 @@ impl<E: Env> Sandbox<E> {
                 .as_ref()
                 .map(|b| b.until + Duration::from_millis(250)),
         );
-        let mut work_end = deadline.start.checked_add(deadline.limit);
+        let work = self
+            .work_budget
+            .map_or(deadline.limit, |b| b.min(deadline.limit));
+        let mut work_end = deadline.start.checked_add(work);
         if let Some(b) = &self.branch {
             work_end = Some(work_end.map_or(b.until, |end| end.min(b.until)));
         }

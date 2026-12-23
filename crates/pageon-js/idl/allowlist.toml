@@ -489,7 +489,7 @@ members = ["log", "info", "warn", "error", "debug", "trace", "dir", "assert", "g
 # Canvas 2D: the drawing subset pages use, rasterized for real (tiny-skia), text included
 # (the bundled fonts). Images, gradients and pixel readback are absent.
 [HTMLCanvasElement]
-members = ["width", "height", "getContext"]
+members = ["width", "height", "getContext", "toDataURL"]
 
 [CanvasRenderingContext2D]
 members = ["canvas"]
