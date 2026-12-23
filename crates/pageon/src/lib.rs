@@ -41,6 +41,7 @@ pub mod bidi;
 mod boxes;
 mod capture;
 pub mod cdp;
+pub mod challenge;
 mod config;
 #[doc(hidden)]
 pub mod content;

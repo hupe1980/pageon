@@ -84,6 +84,7 @@ pub(crate) enum Fix {
     NewTab,
     CloseTab,
     Wait(u64),
+    Takeover,
 }
 
 impl Fix {
@@ -137,6 +138,12 @@ impl Fix {
                 Mcp => "close one with browser_tabs {\"action\": \"close\", \"tab\": \"tN\"}",
                 Python => "close a tab with tab.close()",
                 Rust => "drop an unused Tab",
+            }.into(),
+            Self::Takeover => match surface {
+                Cli => "ask the person to clear it: pageon takeover \"Clear the challenge\"",
+                Mcp => "call browser_takeover with a reason, so the person clears it",
+                Python => "ask the person to clear it with tab.takeover(\"Clear the challenge\")",
+                Rust => "hand the tab to a person (pageon::takeover)",
             }.into(),
             Self::Wait(ms) => match surface {
                 Cli => format!("pageon wait {ms}"),

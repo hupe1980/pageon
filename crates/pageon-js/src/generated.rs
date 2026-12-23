@@ -5086,6 +5086,15 @@ fn get__MessageEvent__source(scope: &mut v8::PinScope, args: v8::FunctionCallbac
 }
 
 #[allow(non_snake_case, unused_variables, clippy::let_unit_value, clippy::unit_arg)]
+fn get__MessageEvent__ports(scope: &mut v8::PinScope, args: v8::FunctionCallbackArguments, mut rv: v8::ReturnValue) {
+    cv::call(scope, &args, &mut rv, |cx, args| {
+        let this = cx.this(args, Iface::MessageEvent)?;
+        let r: Vec<Obj> = crate::dom::message_event::get_ports(cx, this)?;
+        cx.ret(r)
+    });
+}
+
+#[allow(non_snake_case, unused_variables, clippy::let_unit_value, clippy::unit_arg)]
 fn ctor__MessageEvent(scope: &mut v8::PinScope, args: v8::FunctionCallbackArguments, mut rv: v8::ReturnValue) {
     cv::call(scope, &args, &mut rv, |cx, args| {
         if args.new_target().is_undefined() { return Err(cv::Error::Type("Failed to construct 'MessageEvent': Please use the 'new' operator.".into())); }
@@ -9685,20 +9694,6 @@ fn op__Window__prompt(scope: &mut v8::PinScope, args: v8::FunctionCallbackArgume
         let a0: String = { let v = args.get(0); if v.is_undefined() { "".to_string() } else { cv::string(cx, v)? } };
         let a1: String = { let v = args.get(1); if v.is_undefined() { "".to_string() } else { cv::string(cx, v)? } };
         let r: Option<String> = crate::dom::window::prompt(cx, this, a0, a1)?;
-        cx.ret(r)
-    });
-}
-
-#[allow(non_snake_case, unused_variables, clippy::let_unit_value, clippy::unit_arg)]
-fn op__Window__postMessage(scope: &mut v8::PinScope, args: v8::FunctionCallbackArguments, mut rv: v8::ReturnValue) {
-    cv::call(scope, &args, &mut rv, |cx, args| {
-        let this = Obj::Window;
-        if args.length() <= 0 { return Err(cv::Error::args("Window.postMessage", 0)); }
-        let a0: Value = { let v = args.get(0); cv::value(cx, v) };
-        if args.length() <= 1 { return Err(cv::Error::args("Window.postMessage", 1)); }
-        let a1: String = { let v = args.get(1); cv::string(cx, v)? };
-        let a2: Vec<Value> = { let v = args.get(2); if v.is_undefined() { Vec::new() } else { cv::seq(cx, v, |cx, v| Ok(cv::value(cx, v)))? } };
-        let r: () = crate::dom::window::post_message(cx, this, a0, a1, a2)?;
         cx.ret(r)
     });
 }
@@ -35012,6 +35007,7 @@ pub fn templates(scope: &mut v8::PinScope<'_, '_, ()>) -> Vec<v8::Global<v8::Fun
         cv::accessor(scope, proto, "origin", get__MessageEvent__origin, None);
         cv::accessor(scope, proto, "lastEventId", get__MessageEvent__lastEventId, None);
         cv::accessor(scope, proto, "source", get__MessageEvent__source, None);
+        cv::accessor(scope, proto, "ports", get__MessageEvent__ports, None);
         crate::dom::hooks::template(scope, Iface::MessageEvent, f);
         out.push(v8::Global::new(scope, f));
     }
@@ -35973,7 +35969,6 @@ pub fn templates(scope: &mut v8::PinScope<'_, '_, ()>) -> Vec<v8::Global<v8::Fun
         cv::method(scope, inst.into(), "alert", op__Window__alert, 0);
         cv::method(scope, inst.into(), "confirm", op__Window__confirm, 0);
         cv::method(scope, inst.into(), "prompt", op__Window__prompt, 0);
-        cv::method(scope, inst.into(), "postMessage", op__Window__postMessage, 2);
         cv::method(scope, inst.into(), "matchMedia", op__Window__matchMedia, 1);
         cv::accessor(scope, inst, "screen", get__Window__screen, None);
         cv::accessor(scope, inst, "visualViewport", get__Window__visualViewport, None);

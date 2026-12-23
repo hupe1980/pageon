@@ -333,11 +333,37 @@ fn sandbox_policy_secrets_and_state_from_the_command_line() {
     for text in [&stdout, &stderr] {
         assert!(!text.contains("s3cr3t-value"), "{text}");
     }
+    let saved_path = saved.to_string_lossy().to_string();
     let saved = std::fs::read_to_string(&saved).unwrap_or_default();
     assert!(
         saved.contains("\"seen\"") && saved.contains("\"name\": \"c\""),
         "{saved}"
     );
+    // The state names the profile it was earned under; loading it under another says so.
+    assert!(saved.contains("\"profile\": \"agent\""), "{saved}");
+    let (_, _, err) = run(&[
+        "fetch",
+        "https://a.test/",
+        "--replay",
+        &rec,
+        "--state",
+        &saved_path,
+        "--profile",
+        "chrome",
+    ]);
+    assert!(
+        err.contains("was saved under the agent profile and loads under chrome:"),
+        "{err}"
+    );
+    let (_, _, err) = run(&[
+        "fetch",
+        "https://a.test/",
+        "--replay",
+        &rec,
+        "--state",
+        &saved_path,
+    ]);
+    assert!(!err.contains("saved under"), "{err}");
     // A missing secret value says how to provide it.
     let (code, _, err) = run(&[
         "fetch",

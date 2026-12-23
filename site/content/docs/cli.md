@@ -115,7 +115,7 @@ After argument parsing, stdout contains one JSON object followed by a newline. D
 
 Check the process exit code even if the response contains page text. A loaded HTTP error page stays available in the session. Find its status in `outcome.http_status` on `open` and `http_status` on `fetch`. A site refusal takes priority over an HTTP error. Failed expectations exit 8 and return the evidence. Malformed fetch checks are rejected before contacting the site.
 
-For exit 6 read `refusal.kind` and `error.guidance`. If a person agrees to handle a challenge, run `pageon takeover "Review challenge"` in the same open session. Keep the same session name if you used `-s`. A fetch has already closed its tab. See [refusal handling](@/docs/identity.md#handling-a-refusal).
+For exit 6 read `refusal.kind` and `error.guidance`. If a person agrees to handle a challenge, run `pageon takeover "Review challenge"` in the same open session. Keep the same session name if you used `-s`. A fetch has already closed its tab. See [refusal handling](@/docs/identity.md#handling-a-refusal). A [challenge widget](@/docs/identity.md#challenge-widgets) on an ordinary page shows as `outcome.challenge`. After `pageon takeover`, the reply's `challenge` line says `challenge cleared`, `challenge still present` or the refusal the site still serves.
 
 Help, version and argument parser diagnostics keep their usual formats. The `audit` and `bench` commands retain their own JSON report schemas.
 

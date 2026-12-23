@@ -211,6 +211,7 @@ def test_takeover_hands_the_page_to_a_person(shop: Path) -> None:
         out = tab.takeover("check http://evil.example/x the page", timeout_s=30, on_url=checked)
         assert len(seen) == 1 and seen[0].startswith("http://127.0.0.1:"), seen
         assert out.line == "ok takeover: the person handed the page back after 0 inputs"
+        assert out.challenge_state is None
         assert out.observation.startswith(("@page", "@diff"))
         with pytest.raises(ActionError) as err:
             tab.takeover("nobody", timeout_s=1, on_url=lambda _u: None)

@@ -357,6 +357,11 @@ pub fn header(
         h.push_str(" usage:");
         h.push_str(&quote(&clip(u, MAX_NAME)));
     }
+    // A challenge widget (CAPTCHA) is on the page: a person clears it in takeover.
+    if let Some(c) = capture.extras.get("challenge") {
+        h.push_str(" challenge:");
+        h.push_str(c);
+    }
     h
 }
 
@@ -748,6 +753,20 @@ impl<'a, 'b> Walker<'a, 'b> {
                 w.walk(f, c, ctx, guard + 1);
             }
         };
+
+        // A frame shows its document whatever role its `<iframe>` has: `role="presentation"`
+        // takes the element's semantics, not the document a person sees in it.
+        if role != "Iframe"
+            && node
+                .ignored_reasons
+                .iter()
+                .all(|r| r.name == "presentationalRole")
+            && let Some(k) = key.as_ref()
+            && page.child_frame(f, k.backend_id).is_some()
+        {
+            self.frame_marker(f, node, Some(k), ctx, in_view, guard);
+            return;
+        }
 
         if node.ignored {
             let aria_hidden = node

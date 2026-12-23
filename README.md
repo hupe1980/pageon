@@ -187,7 +187,7 @@ To count matching requests, run `pageon open URL --request-rules rules.json` and
 
 ### When a site asks for a person
 
-On exit 6, inspect `refusal.kind`. For a challenge, ask the operator before running `pageon takeover "Review challenge"` in the same session. Check the result with `pageon observe`. [Recovery guide](https://hupe1980.github.io/pageon/docs/identity/).
+On exit 6, inspect `refusal.kind`. For a challenge, ask the operator before running `pageon takeover "Review challenge"` in the same session. CAPTCHA widgets on ordinary pages show as `challenge:` in the view; the agent's own input never reaches them, and after Done pageon reports whether the person cleared it. Check the result with `pageon observe`. [Recovery guide](https://hupe1980.github.io/pageon/docs/identity/).
 
 ## Measure your workload
 

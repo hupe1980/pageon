@@ -12,10 +12,18 @@ All notable changes to this project are documented here. The format follows
 - A figure is no longer named after its `figcaption`, as in Chrome; the caption stays in the outline as its content.
 - `crawl --map` loads the start page once (robots.txt, pacing and the crawler identity apply) and lists its in-scope links, and its same-origin frames', before `llms.txt` and sitemap entries; `doc.rust-lang.org/book/` maps to 100 URLs instead of 1.
 - `--profile chrome` is Chrome 159 (159.0.8154.113): its ClientHello (ML-DSA signature algorithms first, the trust-anchors extension), user agent, client hints and `accept` headers (`image/jxl`) match a captured Chrome 159 at every layer. The chrome feature builds BoringSSL through `boring` 5 instead of `btls`.
+- The agent's actions on a CAPTCHA widget (a target inside a Turnstile, reCAPTCHA, hCaptcha, AWS WAF, Arkose or Friendly Captcha frame) fail with `challenge_widget` (`ActionError::ChallengeWidget`), whose guidance names takeover; a person's input in takeover still reaches it.
+- `window.frames`, `length` and named windows leave out iframes inside shadow trees, as in browsers; those frames now load.
 - `pageon mcp` lists the `core` tool set by default (23 tools, 2,605 o200k tokens, down from 26 tools and 3,910 in 0.10.0); `--tools all` lists everything, including `browser_workflow_*` and `browser_crawl`. A call to an unlisted tool fails before it runs. Tool definitions leave out annotation hints at MCP's defaults and repeated descriptions.
 
 ### Added
 
+- Challenge widgets are reported from their vendor's script and frame origins, never from page text: `challenge:turnstile` in the view header, `challenge: turnstile widget in https://challenges.cloudflare.com` in outcomes (`Outcome::challenge`, JSON `challenge`, Python `outcome.challenge`), with `(no person needed yet)` for invisible widgets, `(cleared)` once the widget holds its token (shown as `[challenge token]`) and the `--read-origin`/`--origin` a vendor the policy refused needs.
+- Takeover's Done checks the page again and reports `challenge cleared`, `challenge still present` or the refusal the site still serves (`structuredContent.challenge.state`, Python `outcome.challenge_state`); a page still refused with a challenge loads once more.
+- Saved state records the profile it was earned under (`profile`); loading it under another profile prints a note, since sites bind challenge clearances to the browser.
+- The challenge refusal's guidance names admission: sign requests (`pageon identity new`) and register the key with the site's bot manager.
+- `MessagePort`s transfer through `postMessage` between windows, frames and workers; `postMessage` takes the options form (`{targetOrigin, transfer}`); `MessageEvent.ports`; a frame's `name` (attribute or `window.name`) reaches `window[name]` and named access on its parent. reCAPTCHA v2 and Turnstile test widgets render.
+- An iframe with a presentational role still shows its document in the agent view.
 - An action that changed nothing says `no effect: nothing on the page changed` (`Outcome::no_effect`, JSON `no_effect`, Python `outcome.no_effect`).
 - `pageon mcp --tools core|read|all|GROUP|TOOL,…` picks the tools the client sees (`McpOptions::tools`, `mcp::Tools`); the server's instructions mention only listed tools.
 - Plain-text sitemaps (one URL per line) are read like XML ones; crawls follow links in same-origin frames.

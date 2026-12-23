@@ -86,6 +86,7 @@ An outcome reports what actually happened, not what was attempted:
 - new script errors;
 - a form the page refused to submit, with each invalid field's ref, name and reason;
 - a tool's result, for tool calls (dropped with an error if reading it navigates the page);
+- [challenge widgets](@/docs/identity.md#challenge-widgets) the page shows (`challenge: turnstile widget in …`);
 - how settling ended.
 
 When an action changed nothing yet and a timer it set (directly or through its own timers) is
@@ -202,6 +203,7 @@ When an action cannot be done, the error has a kind and guidance the model can f
 | `file` | stage the file for this site (`--file NAME@ORIGIN=PATH`) |
 | `tool` | the page's tool failed: its message, quoted |
 | `script` | an `eval` (the toolsets' `javascript_exec`) threw: its message, quoted |
+| `challenge_widget` | ask the person to clear it: `pageon takeover "Clear the challenge"` |
 | `unsupported` | use another action |
 
 ## Editing

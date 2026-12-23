@@ -554,6 +554,31 @@ pub(crate) fn unwrap_obj(
     }
 }
 
+/// The realm and slot of a platform object of `iface` that another realm of this engine made
+/// (a same-origin frame's `MessagePort`, say); `None` for anything else.
+pub(crate) fn foreign_slab(
+    cx: &mut Cx<'_, '_, '_>,
+    v: v8::Local<'_, v8::Value>,
+    iface: Iface,
+) -> Option<(usize, u32)> {
+    let o = v8::Local::<v8::Object>::try_from(v).ok()?;
+    if o.internal_field_count() < FIELDS {
+        return None;
+    }
+    let field = |cx: &mut Cx<'_, '_, '_>, i: usize| -> Option<u32> {
+        let d = o.get_internal_field(cx.scope, i)?;
+        let v = v8::Local::<v8::Value>::try_from(d).ok()?;
+        v.uint32_value(cx.scope)
+    };
+    let tag = u16::try_from(field(cx, 0)?).ok()?;
+    if !Iface::from_index(tag)?.is_a(iface) {
+        return None;
+    }
+    let c = o.get_creation_context(cx.scope)?;
+    let other = crate::realm::of_global(cx.scope, c.global(cx.scope))?;
+    (other != cx.realm.id).then_some((other, field(cx, 1)?))
+}
+
 /// Throws a binding error into JavaScript.
 pub fn throw(cx: &mut Cx<'_, '_, '_>, e: Error) {
     if let Some(ex) = error_value(cx, e) {

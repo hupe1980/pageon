@@ -105,6 +105,7 @@ fn mail(from: u32, to: u32, origin: &str, kind: Kind) -> Message {
         origin: origin.to_string(),
         target_origin: None,
         data: Vec::new(),
+        ports: Vec::new(),
         kind,
     }
 }
@@ -425,7 +426,7 @@ pub(crate) fn deliver(cx: &mut Cx<'_, '_, '_>, m: &Message) {
         Kind::ToolDone { uuid, result } => done(cx, *uuid, result),
         Kind::ToolCancel { uuid } => cancel(cx, *uuid),
         Kind::ToolChange => changed(cx),
-        Kind::Post => Ok(()),
+        Kind::Post | Kind::Port { .. } => Ok(()),
     };
 }
 

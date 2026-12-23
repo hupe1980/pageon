@@ -1473,6 +1473,134 @@ fn streamable_http_serves_2026_and_refuses_the_rest() {
     let _ = child.wait();
 }
 
+/// A checkout with a stand-in Turnstile widget (pageon's own page under the vendor's origin)
+/// at the top left, then a site behind an interstitial that serves the page once cleared.
+fn challenge_site() -> std::path::PathBuf {
+    let loader = "addEventListener('DOMContentLoaded', () => { for (const el of document.querySelectorAll('[data-sitekey]')) {\
+        const f = document.createElement('iframe'); f.src = el.dataset.frame;\
+        f.style.cssText = 'border:0;width:300px;height:65px;display:block';\
+        el.attachShadow({mode: 'closed'}).append(f); } });";
+    let widget = "<body style=margin:0><label style='display:block;height:65px'>\
+        <input type=checkbox id=c> Verify you are human</label>\
+        <script>c.onchange = () => parent.postMessage('ticked', '*');</script>";
+    let checkout = "<body style=margin:0><form><input type=hidden name=cf-turnstile-response>\
+        <div data-sitekey=x data-frame='https://challenges.cloudflare.com/cdn-cgi/challenge-platform/h/g/turnstile/f/normal'></div>\
+        <button>Pay</button></form>\
+        <script src='https://challenges.cloudflare.com/turnstile/v0/api.js'></script>\
+        <script>addEventListener('message', () => document.querySelector('[name=cf-turnstile-response]').value = 'tok-' + 'zq81');</script>";
+    file(
+        "mcp-challenge",
+        &site(vec![
+            html("https://shop.test/", checkout),
+            page(
+                "https://challenges.cloudflare.com/turnstile/v0/api.js",
+                200,
+                &[("content-type", "text/javascript")],
+                loader,
+            ),
+            html(
+                "https://challenges.cloudflare.com/cdn-cgi/challenge-platform/h/g/turnstile/f/normal",
+                widget,
+            ),
+            page(
+                "https://gate.test/",
+                403,
+                &[("content-type", "text/html"), ("cf-mitigated", "challenge")],
+                "<title>Just a moment...</title>",
+            ),
+            html("https://gate.test/", "<h1>Inside</h1>"),
+        ]),
+    )
+}
+
+/// Opens `url`, hands the page to a scripted person who sends `inputs` to the live view and
+/// presses Done, and returns the takeover's result.
+fn handed_over(url: &str, inputs: &[Value]) -> Value {
+    let rec = challenge_site();
+    let mut s = Server::start(&rec, &[], &[]);
+    let caps = json!({"elicitation": {"url": {}}});
+    modern_call(
+        &mut s,
+        &caps,
+        "browser_open",
+        json!({"url": url}),
+        json!({}),
+    );
+    let args = json!({"reason": "a challenge", "timeout_s": 30});
+    let first = modern_call(&mut s, &caps, "browser_takeover", args.clone(), json!({}));
+    let r = &first["result"];
+    let live = r["inputRequests"]["takeover"]["params"]["url"]
+        .as_str()
+        .unwrap_or_default()
+        .to_string();
+    s.send(
+        &json!({"jsonrpc": "2.0", "id": 90, "method": "tools/call", "params": {
+        "name": "browser_takeover", "arguments": args, "_meta": modern(caps),
+        "inputResponses": {"takeover": {"action": "accept"}}, "requestState": r["requestState"]}}),
+    );
+    let (_, head) = view(&live, "GET", None);
+    let cookie = head
+        .lines()
+        .find_map(|l| l.strip_prefix("Set-Cookie: "))
+        .and_then(|c| c.split(';').next())
+        .unwrap_or_default()
+        .to_string();
+    for i in inputs {
+        let body = i.to_string();
+        let host = live.trim_start_matches("http://");
+        let (host, path) = host.split_once('/').unwrap_or((host, ""));
+        let mut t = std::net::TcpStream::connect(host).unwrap_or_else(|e| panic!("{e}"));
+        write!(
+            t,
+            "POST /{path}/input HTTP/1.1\r\nHost: {host}\r\nCookie: {cookie}\r\n\
+             Content-Type: application/json\r\nContent-Length: {}\r\n\r\n{body}",
+            body.len()
+        )
+        .unwrap_or_else(|e| panic!("{e}"));
+        let mut out = String::new();
+        std::io::Read::read_to_string(&mut t, &mut out).unwrap_or_else(|e| panic!("{e}"));
+        assert!(out.starts_with("HTTP/1.1 204"), "{out}");
+    }
+    assert_eq!(view(&format!("{live}/done"), "POST", Some(&cookie)).0, 204);
+    let done = s.recv();
+    assert_eq!(done["id"], 90, "{done}");
+    done["result"].clone()
+}
+
+#[test]
+fn done_reports_a_challenge_the_person_cleared() {
+    let r = handed_over("https://shop.test/", &[json!({"click": [100, 30]})]);
+    let t = text(&r);
+    assert!(t.contains("challenge cleared: turnstile"), "{t}");
+    assert_eq!(
+        r["structuredContent"]["challenge"]["state"], "cleared",
+        "{r}"
+    );
+    assert!(!r.to_string().contains("tok-zq81"), "the token leaked: {r}");
+}
+
+#[test]
+fn done_reports_a_challenge_still_present() {
+    let r = handed_over("https://shop.test/", &[]);
+    let t = text(&r);
+    assert!(
+        t.contains("challenge still present: turnstile widget") && t.contains("Do not submit"),
+        "{t}"
+    );
+    assert_eq!(
+        r["structuredContent"]["challenge"]["state"],
+        "still_present"
+    );
+}
+
+#[test]
+fn done_loads_a_cleared_interstitial_once_more() {
+    let r = handed_over("https://gate.test/", &[]);
+    let t = text(&r);
+    assert!(t.contains("challenge cleared: interstitial"), "{t}");
+    assert!(t.contains("Inside"), "the page loads now: {t}");
+}
+
 #[test]
 fn http_streams_progress_for_a_takeover() {
     let rec = shop();

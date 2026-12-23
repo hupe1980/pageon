@@ -191,7 +191,13 @@ third-party frames and text a person cannot read.
 
 `browser_takeover {"reason": "Please solve the CAPTCHA"}` serves a live view of the tab at a
 loopback URL and returns when the person presses Done. What the person types stays theirs: it
-is not shown to the agent or recorded as a step. pageon never solves CAPTCHAs itself.
+is not shown to the agent or recorded as a step. pageon never solves CAPTCHAs itself, and the
+agent's own actions never reach a [challenge widget](@/docs/identity.md#challenge-widgets).
+
+After Done, the result says what became of a challenge: `structuredContent.challenge.state` is
+`cleared`, `still_present` (do not submit; ask the person again) or `refused` (the site still
+refuses after one reload), and the text carries the same line. There is no `challenge` when the
+page showed none.
 
 The URL goes to the person, never to the model: a client that supports MCP URL elicitation
 shows the link to its user (on `2026-07-28` as a multi-round-trip request: the call returns

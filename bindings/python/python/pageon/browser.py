@@ -112,6 +112,22 @@ class Outcome:
         change; only focus or hover may have moved). Do not report it as done."""
         return bool(self.data.get("no_effect"))
 
+    @property
+    def challenge(self) -> list[dict[str, Any]]:
+        """Challenge widgets (CAPTCHAs) on the page, by vendor: ``[{"provider": "turnstile",
+        "person": True, "origin": "https://challenges.cloudflare.com"}]``. ``person`` is true
+        when a widget is shown; a person clears it with ``tab.takeover(...)``; ``cleared`` is
+        true once it holds a token (never shown); ``grant`` names the option a vendor the policy
+        refused needs. pageon never operates a widget for the agent."""
+        return list(self.data.get("challenge") or [])
+
+    @property
+    def challenge_state(self) -> str | None:
+        """After ``tab.takeover(...)``: ``"cleared"``, ``"still_present"`` (do not submit; ask
+        the person again) or ``"refused"`` (the site still refuses after one reload). ``None``
+        when the page showed no challenge."""
+        return self.data.get("challenge_state")
+
     def __str__(self) -> str:
         return self.line
 
@@ -1096,6 +1112,8 @@ def _outcome(result: dict[str, Any]) -> Outcome:
         if line.strip():
             lines.append(line)
     data = structured.get("outcome") or {}
+    if "takeover" in structured:
+        data = {**data, "challenge_state": (structured.get("challenge") or {}).get("state")}
     if lines and lines[-1].startswith("step ") and lines[-1][5:].isdigit():
         lines.pop()
     return Outcome(

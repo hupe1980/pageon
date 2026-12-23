@@ -324,7 +324,7 @@ members = ["content"]
 [Window]
 members = [
   "window", "self", "document", "name", "location", "navigator", "top", "parent", "frames", "length",
-  "frameElement", "focus", "blur", "getComputedStyle", "postMessage",
+  "frameElement", "focus", "blur", "getComputedStyle",
   "innerWidth", "innerHeight", "outerWidth", "outerHeight", "screenX", "screenY", "screenLeft",
   "screenTop", "scrollX", "scrollY", "pageXOffset",
   "pageYOffset", "devicePixelRatio", "alert", "confirm", "prompt", "open", "visualViewport",
@@ -704,7 +704,7 @@ members = ["length", "scrollRestoration", "state", "go", "back", "forward", "pus
 members = ["constructor", "state", "hasUAVisualTransition"]
 
 [MessageEvent]
-members = ["constructor", "data", "origin", "lastEventId", "source"]
+members = ["constructor", "data", "origin", "lastEventId", "source", "ports"]
 
 [MediaQueryList]
 members = ["media", "matches", "addListener", "removeListener"]

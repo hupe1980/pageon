@@ -211,6 +211,8 @@ pub struct EventData {
     pub media: Option<(String, bool)>,
     /// `MessageEvent`: origin, lastEventId and source (data is in `detail`).
     pub message: Option<Box<(String, String, Option<crate::cv::Obj>)>>,
+    /// `MessageEvent`: the ports it carries (slab ids).
+    pub ports: Vec<u32>,
     /// `ErrorEvent`: message, filename, lineno, colno, error.
     pub error: Option<Box<ErrorInfo>>,
     /// `PromiseRejectionEvent`: promise and reason.
@@ -760,7 +762,7 @@ pub struct Shared {
     /// Realtime connections (`WebSocket`, `EventSource`) and what documents asked of them.
     pub streams: crate::dom::realtime::Streams,
     /// Messages for `MessagePort`s (realm, port, data), in posting order.
-    pub port_mail: std::collections::VecDeque<(usize, u32, Value)>,
+    pub port_mail: std::collections::VecDeque<(usize, u32, Value, Vec<u32>)>,
     /// The session clipboard, as this page holds it.
     pub clipboard: Option<crate::dom::editing::Clip>,
     /// The page changed the clipboard (copy, cut, `writeText`) since the last action.

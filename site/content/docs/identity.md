@@ -27,7 +27,21 @@ On exit 6, inspect `refusal.kind` in CLI JSON or `structuredContent.refusal.kind
 | `rate_limited` | Respect `retry_after` seconds. If `retry_capped` is true, stop. The site requested more than the displayed hour. |
 | `signature_required` | Ask the operator to verify the site and tag before selecting credentials. |
 
-After handoff, observe the page and check the result before continuing. A one-shot fetch retains no tab. For automated tests of your own site, use provider [test keys](https://developers.cloudflare.com/turnstile/troubleshooting/testing/) in a separate environment.
+After handoff, observe the page and check the result before continuing. A one-shot fetch retains no tab.
+
+## Challenge widgets
+
+A CAPTCHA widget inside an ordinary page is not a refusal. pageon reports it in the view header (`challenge:turnstile`) and in every outcome (`challenge: turnstile widget in https://challenges.cloudflare.com`) as soon as the page loads, before the agent fills a form it could not submit. Detection reads only where the widget's script and frame come from (Turnstile, reCAPTCHA, hCaptcha, AWS WAF, Arkose, Friendly Captcha). Page text and class names never count.
+
+- `(no person needed yet)`: an invisible or score-only widget. Carry on; it may still ask later.
+- `(cleared)`: the widget holds its token. The token itself is replaced by `[challenge token]` in every view.
+- `the policy refused its vendor: grant it with --read-origin https://…`: the task's origins keep the widget from loading. Add the named origin (or `--origin` for a vendor that also receives writes) if the operator agrees.
+
+The agent's own clicks and keys never reach a widget: they fail with `challenge_widget`, which names takeover. A person clears it in [takeover](@/docs/mcp.md#handing-over-to-a-person). When they press Done, pageon checks the page again and reports `challenge cleared`, `challenge still present` (do not submit) or the refusal the site still serves. A page still refused with a challenge is loaded once more, because an interstitial that a person cleared may not reload by itself. Nothing else is sent.
+
+Clearance cookies are ordinary cookies: they last for the session and in `--save-state`. The saved state records the profile it was earned under, and loading it under another profile prints a note, because sites bind clearances to the browser that earned them.
+
+To be admitted without a challenge, sign requests with Web Bot Auth (below) and register the key with the site's bot manager, for example as a Cloudflare signed agent. For automated tests of your own site, use the vendors' test keys in a separate environment: Turnstile [`1x00000000000000000000AA`](https://developers.cloudflare.com/turnstile/troubleshooting/testing/) clears by itself, and reCAPTCHA [`6LeIxAcTAAAAAJcZVRqyHh71UMIEGNQ_MXjiZKhI`](https://developers.google.com/recaptcha/docs/faq) and hCaptcha [`10000000-ffff-ffff-ffff-000000000001`](https://docs.hcaptcha.com/#integration-testing-test-keys) show their checkbox to a person.
 
 ## Signed requests: Web Bot Auth
 

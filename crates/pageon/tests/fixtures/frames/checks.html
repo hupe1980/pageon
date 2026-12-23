@@ -49,7 +49,8 @@ function run() {
   });
   check('top frameElement is null', () => window.frameElement === null);
   check('postMessage target origin syntax', () => throws(() => r.postMessage(1, 'not a url'), 'SyntaxError'));
-  check('postMessage transfer refused', () => throws(() => postMessage(1, '*', [new ArrayBuffer(1)]), 'DataCloneError'));
+  check('postMessage transfers and detaches a buffer', () => { const b = new ArrayBuffer(1); postMessage(1, '*', [b]); return b.byteLength === 0; });
+  check('postMessage refuses a port twice', () => { const c = new MessageChannel(); return throws(() => postMessage(1, '*', [c.port1, c.port1]), 'DataCloneError'); });
   check('postMessage unclonable', () => throws(() => r.postMessage(() => 1, '*'), 'DataCloneError'));
   check('MessageEvent constructor', () => { const e = new MessageEvent('message', { data: 5, origin: 'https://x.test', source: window }); return e.data === 5 && e.origin === 'https://x.test' && e.source === window && e.lastEventId === ''; });
   r.postMessage({ ping: 1 }, 'https://evil.test'); // dropped: wrong target origin

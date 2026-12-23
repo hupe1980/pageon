@@ -919,13 +919,21 @@ fn prepare(s: &SessionArgs) -> Result<Prepared, ExitCode> {
     prepare_with_output(s, None)
 }
 
-fn prepare_with_output(s: &SessionArgs, output: Option<&mut Output>) -> Result<Prepared, ExitCode> {
+/// The identity profile `s` asks for.
+fn profile_of(s: &SessionArgs) -> pageon::Profile {
     let platform = match s.platform {
         None | Some(PlatformArg::Host) => pageon::Platform::host(),
         Some(PlatformArg::Windows) => pageon::Platform::Windows,
         Some(PlatformArg::Macos) => pageon::Platform::Macos,
         Some(PlatformArg::Linux) => pageon::Platform::Linux,
     };
+    match s.profile {
+        ProfileArg::Agent => pageon::Profile::Agent,
+        ProfileArg::Chrome => pageon::Profile::BrowserCompatible(platform),
+    }
+}
+
+fn prepare_with_output(s: &SessionArgs, output: Option<&mut Output>) -> Result<Prepared, ExitCode> {
     if s.platform.is_some() && s.profile == ProfileArg::Agent {
         eprintln!(
             "error: --platform applies to --profile chrome\n  add --profile chrome, or drop --platform"
@@ -936,10 +944,7 @@ fn prepare_with_output(s: &SessionArgs, output: Option<&mut Output>) -> Result<P
         .scoped_config()
         .timeout(Duration::from_secs(s.timeout))
         .max_bytes(s.max_bytes)
-        .profile(match s.profile {
-            ProfileArg::Agent => pageon::Profile::Agent,
-            ProfileArg::Chrome => pageon::Profile::BrowserCompatible(platform),
-        });
+        .profile(profile_of(s));
     if let Some(t) = &s.signature_tag {
         config = config.signature_tag(t);
     }
@@ -990,12 +995,22 @@ fn prepare_with_output(s: &SessionArgs, output: Option<&mut Output>) -> Result<P
         Some(path) => {
             let text = std::fs::read_to_string(path)
                 .map_err(|e| fail(&LoadError::Io(format!("{}: {e}", path.display()))))?;
-            Some(StorageState::from_json(&text).map_err(|e| {
+            let state = StorageState::from_json(&text).map_err(|e| {
                 fail(&LoadError::Io(format!(
                     "{}: not a storageState file or cookie array: {e}",
                     path.display()
                 )))
-            })?)
+            })?;
+            let now = profile_of(s).name();
+            if let Some(then) = state.profile.as_ref().filter(|p| **p != now) {
+                eprintln!(
+                    "note: {} was saved under the {then} profile and loads under {now}: sites \
+                     bind challenge clearances to the browser that earned them, so a person may \
+                     have to clear a challenge again",
+                    path.display()
+                );
+            }
+            Some(state)
         }
         None => None,
     };
@@ -1096,9 +1111,14 @@ fn with_env<T>(
     r.map_err(|e| config_failed(&e))?
 }
 
-fn save_state(path: Option<&PathBuf>, s: &StorageState) -> Result<(), ExitCode> {
-    if let Some(path) = path {
-        let text = serde_json::to_string_pretty(s).unwrap_or_default() + "\n";
+/// Writes the state to `--save-state`, if given, with the profile it was earned under.
+fn save_state(args: &SessionArgs, s: &StorageState) -> Result<(), ExitCode> {
+    if let Some(path) = &args.save_state {
+        let s = StorageState {
+            profile: Some(profile_of(args).name()),
+            ..s.clone()
+        };
+        let text = serde_json::to_string_pretty(&s).unwrap_or_default() + "\n";
         pageon_env::write_private(path, text.as_bytes())
             .map_err(|e| fail(&LoadError::Io(format!("{}: {e}", path.display()))))?;
     }
@@ -1420,10 +1440,7 @@ fn fetch(env: &dyn Env, f: Fetch<'_>, output: &mut Output) -> Result<Printed, Ex
             (text, code, refusal)
         };
         if f.session.save_state.is_some() {
-            save_state(
-                f.session.save_state.as_ref(),
-                &sb.storage_state().map_err(broken)?,
-            )?;
+            save_state(f.session, &sb.storage_state().map_err(broken)?)?;
         }
         return Ok((text, status, refusal));
     }
@@ -1471,7 +1488,7 @@ fn fetch(env: &dyn Env, f: Fetch<'_>, output: &mut Output) -> Result<Printed, Ex
     let status = tab.status();
     let refusal = tab.document().refusal().cloned();
     drop(tab);
-    save_state(f.session.save_state.as_ref(), &session.storage_state())?;
+    save_state(f.session, &session.storage_state())?;
     Ok((text, status, refusal))
 }
 
@@ -2080,7 +2097,7 @@ fn mcp(
     // The same assembly an embedder gets.
     let stdin = std::io::stdin();
     match pageon::mcp::serve_with(&prepared.config, options, stdin.lock(), std::io::stdout()) {
-        Ok(state) => match save_state(s.save_state.as_ref(), &state) {
+        Ok(state) => match save_state(s, &state) {
             Ok(()) => ExitCode::SUCCESS,
             Err(code) => code,
         },
@@ -2174,7 +2191,7 @@ fn cdp(port: u16, allow_origins: Vec<String>, discovery: bool, s: &SessionArgs) 
                 .map_err(failed)?;
             sb.storage_state().map_err(broken)?
         };
-        save_state(s.save_state.as_ref(), &state)
+        save_state(s, &state)
     });
     match r {
         Ok(()) => ExitCode::SUCCESS,

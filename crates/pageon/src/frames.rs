@@ -177,15 +177,25 @@ pub(crate) fn origin_of(url: &str) -> String {
         .unwrap_or_else(|_| "null".into())
 }
 
-/// The `<iframe>` elements of a document, in document order (not inside `<template>`).
+/// The `<iframe>` elements of a document in shadow-including tree order: those in open and
+/// closed shadow trees load too, as in browsers (not inside `<template>`).
 fn iframes(doc: &Document) -> Vec<NodeId> {
+    fn walk(dom: &pageon_dom::Dom, from: NodeId, out: &mut Vec<NodeId>) {
+        for e in dom.traverse(from) {
+            if let Edge::Enter(id) = e {
+                if dom.get(id).is_some_and(|n| n.is_html("iframe")) {
+                    out.push(id);
+                }
+                if let Some(root) = dom.shadow_root(id) {
+                    walk(dom, root, out);
+                }
+            }
+        }
+    }
     let dom = doc.dom();
-    dom.traverse(dom.root())
-        .filter_map(|e| match e {
-            Edge::Enter(id) if dom.get(id).is_some_and(|n| n.is_html("iframe")) => Some(id),
-            _ => None,
-        })
-        .collect()
+    let mut out = Vec::new();
+    walk(dom, dom.root(), &mut out);
+    out
 }
 
 /// Loads the frames of `root` and of its frames, level by level. With a `page` (a load whose
@@ -386,6 +396,13 @@ fn load_one(
         let entry = pageon_js::frames::FrameEntry {
             parent: Some(parent_context),
             owner: Some(owner),
+            shadow: doc.dom().tree_scope(owner).is_some(),
+            name: doc
+                .dom()
+                .get(owner)
+                .and_then(|n| n.attr("name"))
+                .unwrap_or_default()
+                .to_string(),
             origin: if opaque {
                 "null".into()
             } else if inherits {

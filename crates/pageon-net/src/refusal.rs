@@ -97,8 +97,10 @@ impl Refusal {
     /// What to do next.
     pub fn guidance(&self) -> String {
         match self.kind {
-            RefusalKind::Challenge => "a person can take over (browser_takeover, or the live \
-                view); pageon does not solve challenges"
+            RefusalKind::Challenge => "a person can take over now (browser_takeover, or the \
+                live view); pageon does not solve challenges. To be admitted without one, sign \
+                requests (pageon identity new, then --identity) and register the key with the \
+                site's bot manager"
                 .into(),
             RefusalKind::Blocked => {
                 "the site refuses this agent: ask your user, or use another source".into()
@@ -514,6 +516,7 @@ mod tests {
             "challenge by cloudflare (HTTP 403, cf-mitigated: challenge)"
         );
         assert!(r.guidance().contains("does not solve"));
+        assert!(r.guidance().contains("pageon identity new") && r.guidance().contains("register"));
     }
 
     /// P-16: a site cannot park the agent for days.

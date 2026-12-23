@@ -147,10 +147,13 @@ pub struct Port {
     pub peer: Option<u32>,
     /// Messages wait until the port is started (`start()` or setting `onmessage`).
     pub started: bool,
-    /// Closed ends neither send nor receive.
+    /// Closed (or transferred away) ends neither send nor receive.
     pub closed: bool,
-    /// Messages that arrived before the port started.
-    pub waiting: Vec<Value>,
+    /// Messages that arrived before the port started, with the ports they carry.
+    pub waiting: Vec<(Value, Vec<u32>)>,
+    /// The page-wide id once this port or its other end crossed documents: messages then go
+    /// through the frame tree's mailbox (`peer` is unset).
+    pub global: Option<u64>,
 }
 
 fn port<T>(cx: &Cx<'_, '_, '_>, id: u32, f: impl FnOnce(&mut Port) -> T) -> R<T> {
@@ -161,13 +164,263 @@ fn port<T>(cx: &Cx<'_, '_, '_>, id: u32, f: impl FnOnce(&mut Port) -> T) -> R<T>
 }
 
 /// Queues `data` for the port as a task (delivered by the engine in posting order).
-fn queue(cx: &Cx<'_, '_, '_>, to: u32, data: Value) {
+fn queue(cx: &Cx<'_, '_, '_>, to: u32, data: Value, ports: Vec<u32>) {
     let realm = cx.realm.id;
     cx.realm
         .shared
         .borrow_mut()
         .port_mail
-        .push_back((realm, to, data));
+        .push_back((realm, to, data, ports));
+}
+
+/// Hands a message to a port: queued as a task once the port started, kept until then.
+fn arrive(cx: &Cx<'_, '_, '_>, to: u32, data: Value, ports: Vec<u32>) -> R<()> {
+    let (started, closed) = port(cx, to, |p| (p.started, p.closed))?;
+    if closed {
+        return Ok(());
+    }
+    if started {
+        queue(cx, to, data, ports);
+    } else {
+        port(cx, to, |p| p.waiting.push((data, ports)))?;
+    }
+    Ok(())
+}
+
+/// A port in realm `realm` of this engine (this one or a same-origin frame's).
+fn port_at<T>(cx: &Cx<'_, '_, '_>, realm: usize, id: u32, f: impl FnOnce(&mut Port) -> T) -> R<T> {
+    if realm == cx.realm.id {
+        return port(cx, id, f);
+    }
+    let r = cx
+        .realm
+        .shared
+        .borrow()
+        .realms
+        .get(realm)
+        .and_then(|r| r.upgrade());
+    let Some(r) = r else {
+        return Err(Error::Type("Illegal invocation".into()));
+    };
+    let mut st = r.st.borrow_mut();
+    match st.slot_mut(id) {
+        Some(Slot::Port(p)) => Ok(f(p)),
+        _ => Err(Error::Type("Illegal invocation".into())),
+    }
+}
+
+/// The context of realm `realm`'s document in the frame tree (this realm's: `own`).
+fn context_of(cx: &Cx<'_, '_, '_>, realm: usize, own: u32) -> u32 {
+    if realm == cx.realm.id {
+        return own;
+    }
+    cx.realm
+        .shared
+        .borrow()
+        .realms
+        .get(realm)
+        .and_then(|r| r.upgrade())
+        .and_then(|r| r.st.borrow().frame.as_ref().map(|f| f.1))
+        .unwrap_or(own)
+}
+
+/// Takes the `MessagePort`s out of a transfer list (all checked before any moves): each
+/// leaves its document, its object there closed, and travels as a page-wide id. A port may
+/// come from a same-origin frame's realm. Returns the ids and the rest of the list. `sender`
+/// is the port posting, which cannot carry itself.
+pub(crate) fn take_ports(
+    cx: &mut Cx<'_, '_, '_>,
+    transfer: Vec<Value>,
+    sender: Option<u32>,
+) -> R<(Vec<u64>, Vec<Value>)> {
+    let mut found: Vec<(usize, u32)> = Vec::new();
+    let mut rest = Vec::new();
+    for t in transfer {
+        let v = cx.local(&t);
+        let at = match crate::cv::foreign_slab(cx, v, Iface::MessagePort) {
+            Some(at) => Some(at),
+            None => {
+                let v = cx.local(&t);
+                match crate::cv::obj(cx, v, Iface::MessagePort) {
+                    Ok(o) => Some((cx.realm.id, o.slab()?)),
+                    Err(_) => None,
+                }
+            }
+        };
+        let Some(at) = at else {
+            rest.push(t);
+            continue;
+        };
+        let closed = port_at(cx, at.0, at.1, |p| p.closed)?;
+        let own_sender = at.0 == cx.realm.id && sender == Some(at.1);
+        if found.contains(&at) || own_sender || closed {
+            return Err(Error::dom(
+                "DataCloneError",
+                format!(
+                    "Failed to execute 'postMessage': Port at index {} is a duplicate, \
+                     the source port, or already neutered.",
+                    found.len()
+                ),
+            ));
+        }
+        found.push(at);
+    }
+    if found.is_empty() {
+        return Ok((Vec::new(), rest));
+    }
+    let (frames, own) = crate::frames::frame_of(cx);
+    let mut fresh = 0;
+    for &(r, id) in &found {
+        if port_at(cx, r, id, |p| p.global.is_none())? {
+            fresh += 1;
+        }
+    }
+    if frames.borrow().ports.len() + 2 * fresh > crate::frames::MAX_PORTS {
+        return Err(Error::dom(
+            "DataCloneError",
+            format!(
+                "Failed to execute 'postMessage': more than {} MessagePorts transferred on this page.",
+                crate::frames::MAX_PORTS
+            ),
+        ));
+    }
+    let mut ids = Vec::with_capacity(found.len());
+    for (realm, id) in found {
+        let (peer, global, waiting) = port_at(cx, realm, id, |p| {
+            p.closed = true;
+            (p.peer.take(), p.global, std::mem::take(&mut p.waiting))
+        })?;
+        let g = match global {
+            Some(g) => g,
+            None => {
+                // A port still entangled within its document: both ends get page-wide ids,
+                // the one staying there keeps its object.
+                let ctx = context_of(cx, realm, own);
+                let mut f = frames.borrow_mut();
+                let g = f.ports.len() as u64;
+                f.ports.push(crate::frames::PortLink {
+                    peer: g + 1,
+                    ..Default::default()
+                });
+                f.ports.push(crate::frames::PortLink {
+                    peer: g,
+                    home: peer.map(|q| (ctx, realm, q)),
+                    closed: peer.is_none(),
+                    ..Default::default()
+                });
+                drop(f);
+                if let Some(q) = peer {
+                    port_at(cx, realm, q, |p| {
+                        p.peer = None;
+                        p.global = Some(g + 1);
+                    })?;
+                }
+                g
+            }
+        };
+        // What waited at the port travels with it (serialized here; same engine).
+        let mut moved = Vec::with_capacity(waiting.len());
+        for (v, _) in waiting {
+            moved.push((crate::dom::session::serialize(cx, &v)?, Vec::new()));
+        }
+        let mut f = frames.borrow_mut();
+        if let Some(link) = f.ports.get_mut(g as usize) {
+            link.home = None;
+            link.pending.splice(0..0, moved);
+        }
+        ids.push(g);
+    }
+    Ok((ids, rest))
+}
+
+/// Makes the ports a message carried into this document's objects: each takes over what
+/// arrived for it on the way.
+pub(crate) fn adopt_ports(cx: &mut Cx<'_, '_, '_>, ids: &[u64]) -> Vec<u32> {
+    let (frames, own) = crate::frames::frame_of(cx);
+    let mut out = Vec::with_capacity(ids.len());
+    for &g in ids {
+        let slab = cx.st().alloc(
+            Iface::MessagePort,
+            Slot::Port(Box::new(Port {
+                global: Some(g),
+                ..Port::default()
+            })),
+        );
+        let pending = {
+            let mut f = frames.borrow_mut();
+            let Some(link) = f.ports.get_mut(g as usize) else {
+                continue;
+            };
+            link.home = Some((own, cx.realm.id, slab));
+            std::mem::take(&mut link.pending)
+        };
+        for (bytes, inner) in pending {
+            if let Ok(v) = crate::dom::session::deserialize(cx, &bytes) {
+                let inner = adopt_ports(cx, &inner);
+                let _ = port(cx, slab, |p| p.waiting.push((v, inner)));
+            }
+        }
+        out.push(slab);
+    }
+    out
+}
+
+/// Sends a message to the other end of transferred port `g`, wherever it lives now.
+fn send_remote(cx: &mut Cx<'_, '_, '_>, g: u64, data: Vec<u8>, ports: Vec<u64>) {
+    let (frames, own) = crate::frames::frame_of(cx);
+    let origin = cx.st().origin.clone();
+    let mut f = frames.borrow_mut();
+    let Some(peer) = f.ports.get(g as usize).map(|l| l.peer) else {
+        return;
+    };
+    let Some(link) = f.ports.get_mut(peer as usize) else {
+        return;
+    };
+    if link.closed {
+        return;
+    }
+    match link.home {
+        Some((to, _, _)) => {
+            let full = f.enqueue(crate::frames::Message {
+                from: own,
+                to,
+                origin,
+                target_origin: None,
+                data,
+                ports,
+                kind: crate::frames::Kind::Port { port: peer },
+            }) == Err(true);
+            drop(f);
+            if full {
+                crate::frames::mail_full(cx, "MessagePort.postMessage");
+            }
+        }
+        None if link.pending.len() < crate::frames::MAX_MAIL => link.pending.push((data, ports)),
+        None => {}
+    }
+}
+
+/// A message for transferred port `g` reached this document: handed to its object here, or
+/// sent on if the port moved again meanwhile.
+pub(crate) fn port_arrived(cx: &mut Cx<'_, '_, '_>, g: u64, data: Vec<u8>, ports: Vec<u64>) {
+    let (frames, own) = crate::frames::frame_of(cx);
+    let home = frames.borrow().ports.get(g as usize).and_then(|l| l.home);
+    match home {
+        Some((ctx, realm, slab)) if ctx == own && realm == cx.realm.id => {
+            let Ok(v) = crate::dom::session::deserialize(cx, &data) else {
+                return;
+            };
+            let inner = adopt_ports(cx, &ports);
+            let _ = arrive(cx, slab, v, inner);
+        }
+        _ => {
+            // Re-address it from its sender's side: the peer of `g` sends to `g`.
+            let peer = frames.borrow().ports.get(g as usize).map(|l| l.peer);
+            if let Some(peer) = peer {
+                send_remote(cx, peer, data, ports);
+            }
+        }
+    }
 }
 
 /// Starts a port: what waited is delivered.
@@ -176,14 +429,14 @@ fn start_port(cx: &Cx<'_, '_, '_>, id: u32) -> R<()> {
         p.started = true;
         std::mem::take(&mut p.waiting)
     })?;
-    for d in waiting {
-        queue(cx, id, d);
+    for (d, ports) in waiting {
+        queue(cx, id, d, ports);
     }
     Ok(())
 }
 
 /// Delivers one message to a port: a `message` event, unless the port closed meanwhile.
-pub(crate) fn deliver(cx: &mut Cx<'_, '_, '_>, to: u32, data: Value) -> R<()> {
+pub(crate) fn deliver(cx: &mut Cx<'_, '_, '_>, to: u32, data: Value, ports: Vec<u32>) -> R<()> {
     if port(cx, to, |p| p.closed).unwrap_or(true) {
         return Ok(());
     }
@@ -198,6 +451,7 @@ pub(crate) fn deliver(cx: &mut Cx<'_, '_, '_>, to: u32, data: Value) -> R<()> {
         time,
         detail: Some(data),
         message: Some(Box::new((String::new(), String::new(), None))),
+        ports,
         ..EventData::default()
     };
     let e = cx.alloc(Iface::MessageEvent, Slot::Event(Box::new(ev)));
@@ -238,37 +492,32 @@ pub mod message_channel {
 pub mod message_port {
     use super::*;
 
-    /// `postMessage(message, transfer)`: a structured clone queued for the other end. Ports
-    /// stay in their document: transferring one (or posting one inside the message) is a
-    /// `DataCloneError`.
+    /// `postMessage(message, transfer)`: a structured clone queued for the other end, in
+    /// this document or, once an end was transferred, in another one. `MessagePort`s in
+    /// `transfer` move with the message.
     pub fn post_message(
         cx: &mut Cx<'_, '_, '_>,
         this: Obj,
         message: Value,
         transfer: Vec<Value>,
     ) -> R<()> {
-        if !transfer.is_empty() {
-            return Err(Error::dom(
-                "DataCloneError",
-                "Failed to execute 'postMessage' on 'MessagePort': pageon does not transfer objects between ports.",
-            ));
-        }
         let id = this.slab()?;
-        let (peer, closed) = port(cx, id, |p| (p.peer, p.closed))?;
-        let data = crate::dom::session::structured_clone(cx, &message, &[])?;
-        let Some(peer) = peer.filter(|_| !closed) else {
-            return Ok(());
-        };
-        let (started, peer_closed) = port(cx, peer, |p| (p.started, p.closed))?;
-        if peer_closed {
+        let (peer, closed, global) = port(cx, id, |p| (p.peer, p.closed, p.global))?;
+        let (ports, rest) = take_ports(cx, transfer, Some(id))?;
+        if closed {
             return Ok(());
         }
-        if started {
-            queue(cx, peer, data);
-        } else {
-            port(cx, peer, |p| p.waiting.push(data))?;
+        if let Some(g) = global {
+            let data = crate::dom::session::serialize_transfer(cx, &message, &rest)?;
+            send_remote(cx, g, data, ports);
+            return Ok(());
         }
-        Ok(())
+        let data = crate::dom::session::structured_clone(cx, &message, &rest)?;
+        let ports = adopt_ports(cx, &ports);
+        match peer {
+            Some(peer) => arrive(cx, peer, data, ports),
+            None => Ok(()),
+        }
     }
 
     /// `postMessage(message, transfer)` or `postMessage(message, {transfer})`: both overloads.
@@ -309,12 +558,18 @@ pub mod message_port {
 
     pub fn close(cx: &mut Cx<'_, '_, '_>, this: Obj) -> R<()> {
         let id = this.slab()?;
-        let peer = port(cx, id, |p| {
+        let (peer, global) = port(cx, id, |p| {
             p.closed = true;
-            p.peer.take()
+            (p.peer.take(), p.global)
         })?;
         if let Some(peer) = peer {
             let _ = port(cx, peer, |p| p.peer = None);
+        }
+        if let Some(g) = global {
+            let (frames, _) = crate::frames::frame_of(cx);
+            if let Some(link) = frames.borrow_mut().ports.get_mut(g as usize) {
+                link.closed = true;
+            }
         }
         Ok(())
     }

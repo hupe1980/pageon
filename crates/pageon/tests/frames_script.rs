@@ -416,3 +416,143 @@ fn a_visible_frame_edge_does_not_authorize_a_covered_child_button() {
     let result = act(&mut tab, &format!("click {child}"));
     assert!(result.contains("covered"), "{result}");
 }
+
+const SHADOWED: &str = r#"<!doctype html><title>Shadowed</title>
+<iframe src="https://host.test/plain.html" title="Plain"></iframe>
+<x-gate><template shadowrootmode="closed"><iframe src="https://widget.test/check.html" title="Check"></iframe></template></x-gate>
+<x-late></x-late>
+<p id="out">pending</p>
+<script>
+  const root = document.querySelector('x-late').attachShadow({mode: 'open'});
+  const f = document.createElement('iframe');
+  f.title = 'Late';
+  f.src = 'https://host.test/nested.html';
+  f.addEventListener('load', () => {
+    document.getElementById('out').textContent = 'late loaded, frames.length ' + frames.length;
+  });
+  root.append(f);
+</script>"#;
+
+#[test]
+fn iframes_in_shadow_trees_load_but_are_not_indexed_frames() {
+    let env = Replay::new(site(vec![
+        html("https://host.test/", SHADOWED),
+        html("https://host.test/plain.html", "<p>Plain frame</p>"),
+        html(
+            "https://widget.test/check.html",
+            "<button>Verify you are human</button>",
+        ),
+        html(
+            "https://host.test/nested.html",
+            r#"<p>Late frame</p><iframe src="https://host.test/plain.html" title="Inner"></iframe>"#,
+        ),
+    ]));
+    let session = Session::new(&env);
+    let mut tab = session
+        .open("https://host.test/", LoadOptions::default())
+        .unwrap_or_else(|e| panic!("{e}"));
+    assert!(tab.opened().errors.is_empty(), "{:#?}", tab.opened().errors);
+    let doc = tab.document();
+    let urls: Vec<&str> = doc.frames().iter().map(|f| f.url()).collect();
+    assert_eq!(
+        urls,
+        [
+            "https://host.test/plain.html",
+            "https://widget.test/check.html",
+            "https://host.test/nested.html"
+        ],
+        "shadow-including tree order"
+    );
+    // The late frame's own frame loads too.
+    let late = doc.frames()[2]
+        .document()
+        .unwrap_or_else(|| panic!("late frame"));
+    assert_eq!(late.frames().len(), 1);
+    let obs = tab.observe();
+    // `load` fires at a shadow tree's iframe; `frames` lists only the document tree's.
+    assert!(obs.contains("late loaded, frames.length 1"), "{obs}");
+    // The agent sees inside the closed tree's frame, as a person does.
+    assert!(obs.contains("Verify you are human"), "{obs}");
+}
+
+const PORTS_TOP: &str = r#"<!doctype html><title>Ports</title>
+<p id="frame">waiting</p><p id="worker">waiting</p><p id="self">waiting</p>
+<iframe name="kid" src="https://b.test/port.html"></iframe>
+<script>
+  const out = (id, t) => { document.getElementById(id).textContent = t; };
+  const ch = new MessageChannel();
+  ch.port1.onmessage = e => out('frame', 'frame said: ' + e.data);
+  document.querySelector('iframe').addEventListener('load', () => {
+    // `window.kid` is the child's window (a cross-origin one) and carries the port over.
+    window.kid.postMessage('hello', '*', [ch.port2]);
+  });
+  const w = new Worker('/worker.js');
+  const ch2 = new MessageChannel();
+  ch2.port1.onmessage = e => out('worker', 'worker said: ' + e.data);
+  w.postMessage('ping', [ch2.port2]);
+  // Both overloads: options, and an array read as options (target origin "/").
+  let n = 0;
+  addEventListener('message', e => { if (e.source === window) out('self', 'self messages: ' + ++n); });
+  window.postMessage('a', {targetOrigin: '*'});
+  window.postMessage('b', []);
+</script>"#;
+
+const PORTS_KID: &str = r#"<!doctype html><title>Kid</title><script>
+  onmessage = e => {
+    const found = parent[window.name] !== undefined;
+    e.ports[0].postMessage(e.data + ' back, name ' + window.name + ', found by name ' + found
+      + ', ports ' + e.ports.length);
+  };
+</script>"#;
+
+#[test]
+fn message_ports_travel_to_frames_and_workers() {
+    let env = Replay::new(site(vec![
+        html("https://a.test/", PORTS_TOP),
+        html("https://b.test/port.html", PORTS_KID),
+        page(
+            "https://a.test/worker.js",
+            200,
+            &[("content-type", "text/javascript")],
+            "onmessage = e => e.ports[0].postMessage(e.data + ' pong');",
+        ),
+    ]));
+    let session = Session::new(&env);
+    let mut tab = session
+        .open("https://a.test/", LoadOptions::default())
+        .unwrap_or_else(|e| panic!("{e}"));
+    assert!(tab.opened().errors.is_empty(), "{:#?}", tab.opened().errors);
+    let obs = tab.observe();
+    assert!(
+        obs.contains("frame said: hello back, name kid, found by name true, ports 1"),
+        "{obs}"
+    );
+    assert!(obs.contains("worker said: ping pong"), "{obs}");
+    assert!(obs.contains("self messages: 2"), "{obs}");
+}
+
+#[test]
+fn a_presentational_iframe_still_shows_its_document() {
+    let env = Replay::new(site(vec![
+        html(
+            "https://a.test/",
+            r#"<iframe role="presentation" src="https://b.test/w.html"></iframe>
+            <iframe aria-hidden="true" src="https://b.test/h.html"></iframe>"#,
+        ),
+        html(
+            "https://b.test/w.html",
+            "<input type=checkbox aria-label=\"I'm not a robot\">",
+        ),
+        html(
+            "https://b.test/h.html",
+            "<button>Hidden from everyone</button>",
+        ),
+    ]));
+    let session = Session::new(&env);
+    let mut tab = session
+        .open("https://a.test/", LoadOptions::default())
+        .unwrap_or_else(|e| panic!("{e}"));
+    let obs = tab.observe();
+    assert!(obs.contains("checkbox e2 \"I'm not a robot\""), "{obs}");
+    assert!(!obs.contains("Hidden from everyone"), "{obs}");
+}

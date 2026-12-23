@@ -2,7 +2,8 @@ name: Qualify
 
 # Timing and cleanup checks that need a native Linux x86_64 host and run alone in release:
 # command expiry reaping the guard group and renderer, sandbox startup (first and later
-# sandboxes) and per-request broker overhead with peak memory. Run it from the Actions tab, or
+# sandboxes) and per-request broker overhead with peak memory; and the challenge vendors' live
+# test keys (Turnstile, reCAPTCHA, hCaptcha), which need the network. Run it from the Actions tab, or
 # push a branch named qualify/<anything>.
 on:
   workflow_dispatch:
@@ -25,7 +26,7 @@ jobs:
       - run: bash scripts/v8-archive.sh >> "$GITHUB_ENV"
       - uses: dtolnay/rust-toolchain@1.100.1
       - uses: Swatinem/rust-cache@v2
-      - run: cargo test --locked --release -p pageon --test guard --test sandbox --no-run
+      - run: cargo test --locked --release -p pageon --test guard --test sandbox --test challenges --no-run
       - name: Command expiry reaps the guard group and the renderer
         run: cargo test --locked --release -p pageon --test guard command_expiry_reaps_the_guard_group_and_renderer -- --ignored --exact --nocapture
       - name: Sandbox startup, first and later
@@ -37,3 +38,5 @@ jobs:
           test -d bench/.cache/miniwob/miniwob/html/miniwob
       - name: Broker overhead and peak memory
         run: cargo test --locked --release -p pageon --test sandbox sandbox_overhead -- --ignored --exact --nocapture
+      - name: Challenge vendors' test keys, live
+        run: cargo test --locked --release -p pageon --test challenges vendor_test_keys_render_live -- --ignored --exact --nocapture

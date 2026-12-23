@@ -30,6 +30,12 @@ pub struct FrameEntry {
     pub parent: Option<u32>,
     /// The `<iframe>` in the parent's document.
     pub owner: Option<NodeId>,
+    /// Whether that `<iframe>` is in a shadow tree: the frame loads and runs, but is not one
+    /// of the parent window's indexed frames (`frames.length`, `frames[i]`).
+    pub shadow: bool,
+    /// Its name (`window.name`; the `<iframe>`'s `name` when it was made): `parent[name]`
+    /// finds it, also across origins.
+    pub name: String,
     /// Serialized origin (`about:` documents have their parent's).
     pub origin: String,
     /// The engine running it (0: none: it runs no scripts).
@@ -51,15 +57,40 @@ pub struct Message {
     pub target_origin: Option<String>,
     /// The structured clone (`postMessage`; empty for tool messages).
     pub data: Vec<u8>,
+    /// The `MessagePort`s transferred with it, as page-wide ids.
+    pub ports: Vec<u64>,
     /// What the message carries.
     pub kind: Kind,
 }
+
+/// A `MessagePort` that was transferred between documents: where it lives now and its other
+/// end. Ports are page-wide ids into [`Frames::ports`].
+#[derive(Debug, Clone, Default)]
+pub struct PortLink {
+    /// The other end.
+    pub peer: u64,
+    /// Where it lives: the context of the document holding it (a worker's: its document's),
+    /// the realm and its object there; `None` while a message carries it.
+    pub home: Option<(u32, usize, u32)>,
+    /// Messages that arrived while it travelled: structured clone and the ports they carry.
+    pub pending: Vec<(Vec<u8>, Vec<u64>)>,
+    /// Closed (or never entangled): messages to it are dropped.
+    pub closed: bool,
+}
+
+/// Most `MessagePort`s a page transfers between documents.
+pub const MAX_PORTS: usize = 1024;
 
 /// What a [`Message`] carries: `postMessage` data, or WebMCP's calls between documents.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Kind {
     /// `postMessage`.
     Post,
+    /// `MessagePort.postMessage` to a port that lives in the target document.
+    Port {
+        /// The receiving port.
+        port: u64,
+    },
     /// `Tool.execute()`: run registration `id` of the target with `input` (JSON object text).
     ToolCall {
         /// The execution.
@@ -123,6 +154,8 @@ pub struct Frames {
     pub mailbox: VecDeque<Message>,
     /// The mailbox overflowed (one page error per overflow).
     full: bool,
+    /// `MessagePort`s transferred between documents.
+    pub ports: Vec<PortLink>,
     /// Registered tools of every document (WebMCP's directory), in registration order.
     pub tools: Vec<ToolEntry>,
     /// `Tool.execute()` calls in flight.
@@ -138,12 +171,15 @@ impl Frames {
             entries: vec![FrameEntry {
                 parent: None,
                 owner: None,
+                shadow: false,
+                name: String::new(),
                 origin: origin.to_string(),
                 engine: 0,
                 realm: None,
             }],
             mailbox: VecDeque::new(),
             full: false,
+            ports: Vec::new(),
             tools: Vec::new(),
             executions: Vec::new(),
             execution_seq: 0,
@@ -164,8 +200,17 @@ impl Frames {
         }
     }
 
-    /// The child documents of a context, in the document order of their `<iframe>`s.
+    /// The child windows of a context (`frames[i]`): the frames of `<iframe>`s in its
+    /// document tree, in document order; frames in shadow trees are left out.
     pub fn children(&self, context: u32) -> Vec<u32> {
+        self.all_children(context)
+            .into_iter()
+            .filter(|&c| !self.entries[c as usize].shadow)
+            .collect()
+    }
+
+    /// Every child document of a context, shadow trees' frames included.
+    pub fn all_children(&self, context: u32) -> Vec<u32> {
         (0..self.entries.len())
             .filter(|&i| self.entries[i].parent == Some(context))
             .filter_map(|i| u32::try_from(i).ok())
@@ -225,6 +270,22 @@ pub(crate) fn frame_of(cx: &mut Cx<'_, '_, '_>) -> (Rc<RefCell<Frames>>, u32) {
     if let Some(f) = cx.st().frame.clone() {
         return f;
     }
+    // A worker belongs to its document's tree (through nested workers too).
+    let mut link = cx.realm.worker;
+    while let Some(l) = link {
+        let owner = cx
+            .realm
+            .shared
+            .borrow()
+            .realms
+            .get(l.owner)
+            .and_then(|r| r.upgrade());
+        let Some(owner) = owner else { break };
+        if let Some(f) = owner.st.borrow().frame.clone() {
+            return f;
+        }
+        link = owner.worker;
+    }
     let origin = cx.st().origin.clone();
     let frames = Frames::new(&origin);
     let engine = cx.realm.shared.borrow().engine;
@@ -247,11 +308,23 @@ fn local_realm(cx: &Cx<'_, '_, '_>, frames: &Frames, context: u32) -> Option<Rc<
     sh.realms.get(e.realm?)?.upgrade()
 }
 
+/// The child frame of `context` named `name` (`frames[name]`; never for an empty name).
+fn named_child(cx: &mut Cx<'_, '_, '_>, context: u32, name: &str) -> Option<u32> {
+    if name.is_empty() {
+        return None;
+    }
+    let (frames, _) = frame_of(cx);
+    let f = frames.borrow();
+    f.children(context)
+        .into_iter()
+        .find(|&c| f.entries[c as usize].name == name)
+}
+
 /// The context of the frame an `<iframe>` element of this document holds.
 fn child_of_owner(cx: &mut Cx<'_, '_, '_>, owner: NodeId) -> Option<u32> {
     let (frames, own) = frame_of(cx);
     let f = frames.borrow();
-    f.children(own)
+    f.all_children(own)
         .into_iter()
         .find(|&c| f.entries[c as usize].owner == Some(owner))
 }
@@ -284,9 +357,16 @@ pub(crate) fn blank_frame(cx: &mut Cx<'_, '_, '_>, owner: NodeId) -> Option<u32>
         return Some(c);
     }
     let (frames, own) = frame_of(cx);
-    if frames.borrow().children(own).len() >= MAX_BLANK {
+    if frames.borrow().all_children(own).len() >= MAX_BLANK {
         return None;
     }
+    let shadow = cx.dom().tree_scope(owner).is_some();
+    let name = cx
+        .dom()
+        .get(owner)
+        .and_then(|n| n.attr("name"))
+        .unwrap_or_default()
+        .to_string();
     // A sandbox without `allow-same-origin` makes the frame's origin opaque: a window the
     // parent cannot reach into, with no document of this engine (scripts could not reach it
     // to run anything there).
@@ -303,6 +383,8 @@ pub(crate) fn blank_frame(cx: &mut Cx<'_, '_, '_>, owner: NodeId) -> Option<u32>
         let context = frames.borrow_mut().add(FrameEntry {
             parent: Some(own),
             owner: Some(owner),
+            shadow,
+            name,
             origin: "null".into(),
             engine: 0,
             realm: None,
@@ -372,11 +454,17 @@ pub(crate) fn blank_frame(cx: &mut Cx<'_, '_, '_>, owner: NodeId) -> Option<u32>
     let context = frames.borrow_mut().add(FrameEntry {
         parent: Some(own),
         owner: Some(owner),
+        shadow,
+        name: name.clone(),
         origin,
         engine,
         realm: Some(id),
     });
-    realm.st.borrow_mut().frame = Some((frames, context));
+    {
+        let mut st = realm.st.borrow_mut();
+        st.frame = Some((frames, context));
+        st.window_name = name;
+    }
     cx.st().frames_changed = true;
     Some(context)
 }
@@ -674,10 +762,14 @@ fn remote_get<'s>(
             "focus" => member_fn(cx, context, "focus", remote_noop).into(),
             "blur" => member_fn(cx, context, "blur", remote_noop).into(),
             "location" => remote_location(cx, context).into(),
-            _ => {
-                security_error(cx);
-                return;
-            }
+            // A child frame by name (its window, whatever its origin).
+            _ => match named_child(cx, context, &name) {
+                Some(child) => wrap(cx, child, Part::Window).into(),
+                None => {
+                    security_error(cx);
+                    return;
+                }
+            },
         };
         rv.set(v8::Local::new(&*cx.scope, v));
     });
@@ -886,31 +978,7 @@ fn remote_post(
     };
     with_realm(scope, |cx| {
         let r = (|| {
-            if args.length() < 1 {
-                return Err(Error::args("Window.postMessage", 0));
-            }
-            let message = cx.keep(args.get(0));
-            let second = args.get(1);
-            let (target, transfer) = if second.is_object() && !second.is_string() {
-                let o = cv::object(cx, second, "WindowPostMessageOptions")?;
-                let target = cv::get(cx, o, "targetOrigin")?;
-                let target = if target.is_undefined() {
-                    "/".to_string()
-                } else {
-                    cv::string(cx, target)?
-                };
-                let transfer = cv::get(cx, o, "transfer")?;
-                (target, transfer)
-            } else if second.is_undefined() {
-                ("/".to_string(), args.get(2))
-            } else {
-                (cv::string(cx, second)?, args.get(2))
-            };
-            let transfer = if transfer.is_null_or_undefined() {
-                0
-            } else {
-                cv::seq(cx, transfer, |cx, v| Ok(cv::value(cx, v)))?.len()
-            };
+            let (message, target, transfer) = post_args(cx, &args)?;
             post(cx, to, &message, &target, transfer)
         })();
         if let Err(e) = r {
@@ -919,13 +987,63 @@ fn remote_post(
     });
 }
 
-/// Queues a message from this document to context `to`.
+/// `postMessage(message, targetOrigin, transfer)` or `postMessage(message, options)`: the
+/// message, target origin (`/` when left out) and transfer list. An object second argument
+/// (an array too) is the options dictionary, as WebIDL overload resolution picks it.
+fn post_args(
+    cx: &mut Cx<'_, '_, '_>,
+    args: &v8::FunctionCallbackArguments<'_>,
+) -> R<(Value, String, Vec<Value>)> {
+    if args.length() < 1 {
+        return Err(Error::args("Window.postMessage", 0));
+    }
+    let message = cx.keep(args.get(0));
+    let second = args.get(1);
+    let (target, transfer) = if second.is_object() && !second.is_string() {
+        let o = cv::object(cx, second, "WindowPostMessageOptions")?;
+        let target = cv::get(cx, o, "targetOrigin")?;
+        let target = if target.is_undefined() {
+            "/".to_string()
+        } else {
+            cv::string(cx, target)?
+        };
+        let transfer = cv::get(cx, o, "transfer")?;
+        (target, transfer)
+    } else if second.is_null_or_undefined() {
+        ("/".to_string(), args.get(2))
+    } else {
+        (cv::string(cx, second)?, args.get(2))
+    };
+    let transfer = if transfer.is_null_or_undefined() {
+        Vec::new()
+    } else {
+        cv::seq(cx, transfer, |cx, v| Ok(cv::value(cx, v)))?
+    };
+    Ok((message, target, transfer))
+}
+
+/// `postMessage` on this realm's own window (either overload): a message to this document.
+pub(crate) fn window_post_any(
+    scope: &mut v8::PinScope,
+    args: v8::FunctionCallbackArguments,
+    mut rv: v8::ReturnValue,
+) {
+    cv::call(scope, &args, &mut rv, |cx, args| {
+        let (message, target, transfer) = post_args(cx, args)?;
+        let own = frame_of(cx).1;
+        post(cx, own, &message, &target, transfer)?;
+        cx.ret(())
+    });
+}
+
+/// Queues a message from this document to context `to`; `MessagePort`s in `transfer` move
+/// with it.
 pub(crate) fn post(
     cx: &mut Cx<'_, '_, '_>,
     to: u32,
     message: &Value,
     target_origin: &str,
-    transfer: usize,
+    transfer: Vec<Value>,
 ) -> R<()> {
     let (frames, own) = frame_of(cx);
     // The sender is the realm whose script calls (another realm of this engine when a script
@@ -955,13 +1073,8 @@ pub(crate) fn post(
             }
         },
     };
-    if transfer > 0 {
-        return Err(Error::dom(
-            "DataCloneError",
-            "Transferring objects is not supported",
-        ));
-    }
-    let data = crate::dom::session::serialize(cx, message)?;
+    let (ports, rest) = crate::dom::basics::take_ports(cx, transfer, None)?;
+    let data = crate::dom::session::serialize_transfer(cx, message, &rest)?;
     if data.len() > crate::dom::session::MAX_STATE {
         return Err(Error::dom(
             "DataCloneError",
@@ -974,6 +1087,7 @@ pub(crate) fn post(
         origin,
         target_origin: target,
         data,
+        ports,
         kind: Kind::Post,
     });
     if queued == Err(true) {
@@ -1005,10 +1119,20 @@ impl crate::Engine {
         for m in mine {
             let target = {
                 let f = frames.borrow();
-                f.entries.get(m.to as usize).and_then(|e| {
-                    let matches = m.target_origin.as_ref().is_none_or(|t| *t == e.origin);
-                    e.realm.filter(|_| matches)
-                })
+                match m.kind {
+                    // A port's realm (a worker's too); one that moved on is sent after it.
+                    Kind::Port { port } => f
+                        .ports
+                        .get(port as usize)
+                        .and_then(|l| l.home)
+                        .filter(|h| h.0 == m.to)
+                        .map(|h| h.1)
+                        .or_else(|| f.entries.get(m.to as usize).and_then(|e| e.realm)),
+                    _ => f.entries.get(m.to as usize).and_then(|e| {
+                        let matches = m.target_origin.as_ref().is_none_or(|t| *t == e.origin);
+                        e.realm.filter(|_| matches)
+                    }),
+                }
             };
             let Some(realm) = target else { continue };
             let (_, fired) = self.guarded(|e| {
@@ -1022,6 +1146,10 @@ impl crate::Engine {
 
 /// Delivers one message to this document: a `message` event, or WebMCP's tool mail.
 fn deliver(cx: &mut Cx<'_, '_, '_>, m: &Message) {
+    if let Kind::Port { port } = m.kind {
+        crate::dom::basics::port_arrived(cx, port, m.data.clone(), m.ports.clone());
+        return;
+    }
     if m.kind != Kind::Post {
         crate::dom::webmcp::deliver(cx, m);
         return;
@@ -1029,6 +1157,7 @@ fn deliver(cx: &mut Cx<'_, '_, '_>, m: &Message) {
     let Ok(data) = crate::dom::session::deserialize(cx, &m.data) else {
         return;
     };
+    let ports = crate::dom::basics::adopt_ports(cx, &m.ports);
     let own = frame_of(cx).1;
     let source = if m.from == own {
         Obj::Window
@@ -1046,6 +1175,7 @@ fn deliver(cx: &mut Cx<'_, '_, '_>, m: &Message) {
         time,
         detail: Some(data),
         message: Some(Box::new((m.origin.clone(), String::new(), Some(source)))),
+        ports,
         ..EventData::default()
     };
     let e = cx.alloc(Iface::MessageEvent, Slot::Event(Box::new(ev)));
@@ -1092,14 +1222,19 @@ pub(crate) mod window {
         Some(Obj::Frame(own, Part::Owner))
     }
 
-    pub fn post_message(
+    /// `window[name]` for a child frame named `name`: sets `rv` to its window.
+    pub(crate) fn named(
         cx: &mut Cx<'_, '_, '_>,
-        message: &Value,
-        target_origin: &str,
-        transfer: usize,
-    ) -> R<()> {
+        name: &str,
+        rv: &mut v8::ReturnValue<v8::Value>,
+    ) -> bool {
         let own = frame_of(cx).1;
-        post(cx, own, message, target_origin, transfer)
+        let Some(child) = named_child(cx, own, name) else {
+            return false;
+        };
+        let w = wrap(cx, child, Part::Window);
+        rv.set(v8::Local::new(&*cx.scope, w).into());
+        true
     }
 
     /// `window[i]`.
@@ -1187,6 +1322,7 @@ pub mod message_event {
             time,
             detail: init.data,
             message: Some(Box::new((init.origin, init.last_event_id, source))),
+            ports: init.ports.iter().filter_map(|p| p.slab().ok()).collect(),
             ..EventData::default()
         };
         Ok(cx.alloc(Iface::MessageEvent, Slot::Event(Box::new(data))))
@@ -1197,6 +1333,13 @@ pub mod message_event {
             Some(Slot::Event(e)) => Ok(f(e)),
             _ => Err(Error::Type("Illegal invocation".into())),
         }
+    }
+
+    pub fn get_ports(cx: &mut Cx<'_, '_, '_>, this: Obj) -> R<Vec<Obj>> {
+        Ok(fields(cx, this, |e| e.ports.clone())?
+            .into_iter()
+            .map(Obj::Slab)
+            .collect())
     }
 
     pub fn get_data(cx: &mut Cx<'_, '_, '_>, this: Obj) -> R<Value> {

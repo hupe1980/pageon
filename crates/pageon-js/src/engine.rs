@@ -644,7 +644,15 @@ impl Engine {
         context: u32,
     ) {
         if let Some(r) = self.realm(realm) {
-            r.st.borrow_mut().frame = Some((frames, context));
+            let name = frames
+                .borrow()
+                .entries
+                .get(context as usize)
+                .map(|e| e.name.clone())
+                .unwrap_or_default();
+            let mut st = r.st.borrow_mut();
+            st.frame = Some((frames, context));
+            st.window_name = name;
         }
     }
 
@@ -1057,10 +1065,10 @@ impl Engine {
             }
             // `MessagePort` messages, in posting order.
             let mail = self.shared.borrow_mut().port_mail.pop_front();
-            if let Some((realm, to, data)) = mail {
+            if let Some((realm, to, data, ports)) = mail {
                 tasks += 1;
                 let (_, fired) = self.guarded(|e| {
-                    e.with_cx(realm, |cx| crate::dom::basics::deliver(cx, to, data));
+                    e.with_cx(realm, |cx| crate::dom::basics::deliver(cx, to, data, ports));
                 });
                 self.terminated(fired, "message");
                 continue;

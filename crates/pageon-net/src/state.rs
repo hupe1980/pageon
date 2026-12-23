@@ -14,6 +14,10 @@ pub struct StorageState {
     /// `localStorage` by origin.
     #[serde(default)]
     pub origins: Vec<OriginState>,
+    /// The identity profile the state was saved under (`agent`, `chrome:macos`, …). Sites bind
+    /// challenge clearances to the browser that earned them.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub profile: Option<String>,
 }
 
 /// One origin's `localStorage`.
@@ -58,6 +62,7 @@ impl Net {
         StorageState {
             cookies: self.cookies(now),
             origins,
+            profile: None,
         }
     }
 
@@ -86,6 +91,7 @@ pub fn from_json(text: &str) -> Result<StorageState, String> {
         return crate::cookie::from_json(text).map(|cookies| StorageState {
             cookies,
             origins: Vec::new(),
+            profile: None,
         });
     }
     serde_json::from_str(text).map_err(|e| e.to_string())

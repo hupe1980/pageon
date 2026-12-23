@@ -27,6 +27,10 @@ Start with `pageon fetch URL --dump errors` and test the actions your agent need
 
 Inspect the [refusal kind](@/docs/identity.md#handling-a-refusal). For a challenge, ask a person to take over the live tab. pageon respects robots.txt by default.
 
+## Does pageon solve CAPTCHAs?
+
+No. It reports a [challenge widget](@/docs/identity.md#challenge-widgets) as soon as a page shows one, refuses the agent's own input to it, and hands the page to a person, who clears it once; the clearance cookie then lasts for the session and in saved state. Signing requests with Web Bot Auth lets sites that admit signed agents skip the challenge.
+
 ## How should I pass credentials?
 
 Bind a [secret](@/docs/secrets.md) to its intended origin and pass its handle, such as `secret://shop`. The destination page receives the value. Only use credentials on sites you trust.

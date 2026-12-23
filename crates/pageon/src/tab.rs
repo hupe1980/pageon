@@ -744,6 +744,10 @@ pub struct Outcome {
     /// hover or pointer state may have moved.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub no_effect: bool,
+    /// Challenge widgets (CAPTCHAs) on the page afterwards, by vendor: a person clears one in
+    /// takeover; pageon never operates it.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub challenge: Vec<crate::challenge::Challenge>,
 }
 
 impl Outcome {
@@ -946,6 +950,9 @@ impl fmt::Display for Outcome {
         if self.no_effect {
             parts.push("no effect: nothing on the page changed".into());
         }
+        for c in &self.challenge {
+            parts.push(format!("challenge: {c}"));
+        }
         parts.push(match self.settled.pending_timers {
             0 => format!("settled idle after {} ms", self.settled.virtual_ms),
             n => format!(
@@ -1059,6 +1066,8 @@ pub enum ActionError {
     Script(String),
     /// An extraction schema was refused (the message names the field path).
     Schema(String),
+    /// The target is in a challenge widget (the vendor): only a person answers one (D117).
+    ChallengeWidget(String),
 }
 
 impl ActionError {
@@ -1088,6 +1097,7 @@ impl ActionError {
             Self::Tool(_) => "tool",
             Self::Script(_) => "script",
             Self::Schema(_) => "schema",
+            Self::ChallengeWidget(_) => "challenge_widget",
         }
     }
 
@@ -1135,6 +1145,7 @@ impl ActionError {
             Self::Navigation(e) => e.guidance_for(surface),
             Self::InvalidKey(_) => "check the key sequence and retry. No keys were sent".into(),
             Self::Unsupported(_) => "use another action".into(),
+            Self::ChallengeWidget(_) => Fix::Takeover.render(surface),
             Self::PasswordRequiresSecret => Fix::Password.render(surface),
             Self::Secret(_) => Fix::Secret.render(surface),
             Self::File(_) => Fix::Upload.render(surface),
@@ -1190,6 +1201,11 @@ impl fmt::Display for ActionError {
             Self::Tool(m) => write!(f, "tool failed: {m}"),
             Self::Script(m) => write!(f, "script failed: {m}"),
             Self::Schema(m) => write!(f, "schema refused: {m}"),
+            Self::ChallengeWidget(p) => write!(
+                f,
+                "the target is in a {p} challenge widget, which only a person answers; pageon \
+                 does not operate challenge widgets for the agent"
+            ),
         }
     }
 }
@@ -1267,6 +1283,12 @@ pub struct Tab<'s, E: Env> {
     /// A drag that starts is handed to the protocol client instead of running (CDP
     /// `Input.setInterceptDrags`).
     intercept_drags: bool,
+    /// Challenge vendors the task's policy refused a request to, with the option that grants
+    /// each (named in the challenge until the session grants it).
+    refused_vendors: Vec<(&'static str, String)>,
+    /// The tokens solved challenge widgets left on the page, as of the last action: redacted
+    /// wherever page content is shown (the agent learns only that a widget was cleared).
+    challenge_tokens: Vec<String>,
 }
 
 impl<E: Env> fmt::Debug for Tab<'_, E> {
@@ -1534,6 +1556,8 @@ impl<'s, E: Env> Tab<'s, E> {
             pressed_frame: None,
             console_seen: (0, 0),
             intercept_drags: false,
+            refused_vendors: Vec::new(),
+            challenge_tokens: Vec::new(),
         };
         let mut tab = tab;
         // History changes the page made while loading (a router's `replaceState`).
@@ -1545,9 +1569,71 @@ impl<'s, E: Env> Tab<'s, E> {
             None,
         );
         let mut opened = std::mem::take(&mut tab.opened);
+        opened.challenge = tab.challenges(&opened.requests);
         tab.redact_outcome(&mut opened);
         tab.opened = opened;
         Ok(tab)
+    }
+
+    /// The vendor whose challenge widget frame `action`'s target lies in (the frame or one
+    /// around it), if any.
+    fn widget_target(&mut self, action: &Action) -> Option<&'static str> {
+        let frame = match action {
+            Action::WithDialog(inner, _) => return self.widget_target(inner),
+            Action::Click(r)
+            | Action::Type(r, _)
+            | Action::Upload(r, _)
+            | Action::Select(r, _)
+            | Action::Paste(Some(r), _)
+            | Action::Hover(r)
+            | Action::Drag(r, _)
+            | Action::Hold(r, _)
+            | Action::ClickWith { at: At::Ref(r), .. } => self.resolve(r).ok()?.0,
+            Action::ClickAt(x, y)
+            | Action::HoverAt(x, y)
+            | Action::PointerDown(x, y)
+            | Action::PointerUp(x, y)
+            | Action::ClickWith {
+                at: At::Point(x, y),
+                ..
+            } => self.hit(*x, *y).0,
+            Action::Press(_) | Action::Paste(None, _) | Action::TypeFocused(_) => {
+                self.focused_frame()
+            }
+            _ => return None,
+        };
+        let mut doc = &self.doc;
+        for i in frame_path(&self.doc, frame)? {
+            let f = doc.frames().get(i)?;
+            if let Some(p) = crate::challenge::provider(f.url()) {
+                return Some(p);
+            }
+            doc = f.document()?;
+        }
+        None
+    }
+
+    /// The challenge widgets the page shows now; `requests` are the ones just made, which may
+    /// show the policy refusing a vendor.
+    fn challenges(&mut self, requests: &[RequestEntry]) -> Vec<crate::challenge::Challenge> {
+        for r in requests {
+            if let Some(v) = crate::challenge::refused_vendor(r)
+                && !self.refused_vendors.contains(&v)
+            {
+                self.refused_vendors.push(v);
+            }
+        }
+        self.challenge_tokens = crate::challenge::tokens(&self.doc);
+        let layout = self.doc.layout(Viewport::default());
+        let mut found = crate::challenge::detect(&self.doc, Some(&layout));
+        for c in &mut found {
+            c.grant = self
+                .refused_vendors
+                .iter()
+                .find(|(p, _)| *p == c.provider)
+                .map(|(_, g)| g.clone());
+        }
+        found
     }
 
     /// The state hash: FNV-1a 64 of the URL, the HTML of the document and its
@@ -1638,6 +1724,11 @@ impl<'s, E: Env> Tab<'s, E> {
         for (value, handle) in self.session.secrets().iter() {
             if !value.is_empty() && s.contains(value.as_str()) {
                 s = s.replace(value.as_str(), handle);
+            }
+        }
+        for t in &self.challenge_tokens {
+            if s.contains(t.as_str()) {
+                s = s.replace(t.as_str(), "[challenge token]");
             }
         }
         match pageon_env::redact_params(&s) {
@@ -2092,6 +2183,10 @@ impl<'s, E: Env> Tab<'s, E> {
     }
 
     fn act_inner(&mut self, action: Action, person: bool) -> Result<Outcome, ActionError> {
+        // A challenge widget is a person's to answer (D117): the agent's input never reaches one.
+        if !person && let Some(p) = self.widget_target(&action) {
+            return Err(ActionError::ChallengeWidget(p.into()));
+        }
         let target = if person {
             None
         } else {
@@ -2168,6 +2263,11 @@ impl<'s, E: Env> Tab<'s, E> {
         self.collect_console(&mut out);
         // A console line is something the action did.
         out.no_effect &= out.console.is_empty();
+        out.challenge = self.challenges(&out.requests);
+        // A person's input reports the page shown now, refused or not (takeover's re-check).
+        if person && out.refusal.is_none() {
+            out.refusal.clone_from(&self.doc.refusal);
+        }
         self.redact_outcome(&mut out);
         self.session.seen(self.doc.loaded_at.max(self.now()));
         // A page's tool can echo what was typed into it.

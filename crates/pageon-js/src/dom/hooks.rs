@@ -222,6 +222,14 @@ pub fn template(
             );
         }
         Iface::Window => {
+            // `postMessage(message, targetOrigin, transfer)` and `postMessage(message, options)`.
+            cv::method(
+                scope,
+                inst.into(),
+                "postMessage",
+                crate::frames::window_post_any,
+                1,
+            );
             // `window[i]`: the child frames' windows.
             inst.set_indexed_property_handler(
                 v8::IndexedPropertyHandlerConfiguration::new()
@@ -755,8 +763,18 @@ fn window_named<'s>(
     let Some(realm) = crate::realm::current(scope) else {
         return v8::Intercepted::kNo;
     };
+    let world = crate::realm::current_world(scope);
+    let mut cx = Cx {
+        scope,
+        realm,
+        world,
+    };
+    // A child frame's name comes before elements, and gives its window.
+    if crate::frames::window::named(&mut cx, &name, &mut rv) {
+        return v8::Intercepted::kYes;
+    }
     let found = {
-        let dom = realm.dom.borrow();
+        let dom = cx.realm.dom.borrow();
         let by_id = dom.traverse(dom.root()).find_map(|e| match e {
             pageon_dom::Edge::Enter(n)
                 if dom.get(n).and_then(|x| x.attr("id")) == Some(name.as_str()) =>
@@ -783,12 +801,6 @@ fn window_named<'s>(
     };
     let Some(node) = found else {
         return v8::Intercepted::kNo;
-    };
-    let world = crate::realm::current_world(scope);
-    let mut cx = Cx {
-        scope,
-        realm,
-        world,
     };
     let w = cx.wrap(Obj::Node(node));
     rv.set(v8::Local::new(&*cx.scope, w).into());

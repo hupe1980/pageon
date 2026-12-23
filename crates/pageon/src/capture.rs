@@ -238,6 +238,25 @@ pub(crate) fn build(doc: &Document, viewport: Viewport) -> (Capture, bool) {
     if let Some(u) = &doc.usage {
         extras.insert("usage".to_string(), u.clone());
     }
+    // Challenge widgets: `turnstile`, `turnstile(cleared)` once solved, or
+    // `recaptcha(no-person-yet)` for one with nothing to do.
+    let top = layouts.first().and_then(|l| l.as_deref());
+    let widgets = crate::challenge::detect(doc, top);
+    if !widgets.is_empty() {
+        let list: Vec<String> = widgets
+            .iter()
+            .map(|c| {
+                if c.cleared {
+                    format!("{}(cleared)", c.provider)
+                } else if c.person {
+                    c.provider.clone()
+                } else {
+                    format!("{}(no-person-yet)", c.provider)
+                }
+            })
+            .collect();
+        extras.insert("challenge".to_string(), list.join(","));
+    }
     let capture = Capture {
         schema: SCHEMA,
         url: doc.final_url().to_string(),

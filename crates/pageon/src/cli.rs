@@ -1198,7 +1198,7 @@ fn session(name: &str, open: &OpenArgs, rules_id: Option<&str>) -> ExitCode {
     eprintln!("session {name:?} started (pid {})", std::process::id());
     let r = pageon::mcp::serve_with(&prepared.config, options, std::io::empty(), std::io::sink());
     let code = match r {
-        Ok(state) => match save_state(s.save_state.as_ref(), &state) {
+        Ok(state) => match save_state(s, &state) {
             Ok(()) => {
                 eprintln!("session {name:?} closed");
                 ExitCode::SUCCESS

@@ -141,6 +141,12 @@ pub mod window {
     }
 
     pub fn set_name(cx: &mut Cx<'_, '_, '_>, _this: Obj, v: String) -> R<()> {
+        // The frame tree knows the name too: `parent[name]` finds this window.
+        if let Some((frames, context)) = cx.st().frame.clone()
+            && let Some(e) = frames.borrow_mut().entries.get_mut(context as usize)
+        {
+            e.name.clone_from(&v);
+        }
         cx.st().window_name = v;
         Ok(())
     }
@@ -178,17 +184,6 @@ pub mod window {
 
     pub fn get_parent(cx: &mut Cx<'_, '_, '_>, _this: Obj) -> R<Option<Obj>> {
         Ok(Some(crate::frames::window::parent(cx)))
-    }
-
-    /// `postMessage(message, targetOrigin, transfer)` to this window.
-    pub fn post_message(
-        cx: &mut Cx<'_, '_, '_>,
-        _this: Obj,
-        message: Value,
-        target_origin: String,
-        transfer: Vec<Value>,
-    ) -> R<()> {
-        crate::frames::window::post_message(cx, &message, &target_origin, transfer.len())
     }
 
     pub fn get_frames(_cx: &mut Cx<'_, '_, '_>, _this: Obj) -> R<Obj> {

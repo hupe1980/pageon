@@ -41,7 +41,7 @@ pub struct Handle {
     /// The worker's realm, once started.
     pub realm: Option<usize>,
     /// Messages posted before it started.
-    pub waiting: Vec<Vec<u8>>,
+    pub waiting: Vec<(Vec<u8>, Vec<u64>)>,
     /// Terminated, closed or failed to start.
     pub ended: bool,
 }
@@ -55,6 +55,8 @@ pub enum Mail {
         realm: usize,
         /// Serialized message.
         data: Vec<u8>,
+        /// Transferred `MessagePort`s (page-wide ids).
+        ports: Vec<u64>,
     },
     /// A message for the `Worker` object.
     ToOwner {
@@ -62,6 +64,8 @@ pub enum Mail {
         link: Link,
         /// Serialized message.
         data: Vec<u8>,
+        /// Transferred `MessagePort`s (page-wide ids).
+        ports: Vec<u64>,
     },
     /// An uncaught error, or a script that failed to load: an `ErrorEvent` at the `Worker`.
     Error {
@@ -156,12 +160,13 @@ pub(crate) fn worker_post_message(
         let this = cx.this(args, Iface::Worker)?;
         let id = this.slab()?;
         let (message, transfer) = message_args(cx, args, "Worker.postMessage")?;
+        let (ports, transfer) = crate::dom::basics::take_ports(cx, transfer, None)?;
         let data = crate::dom::session::serialize_transfer(cx, &message, &transfer)?;
         let (realm, ended) = handle(cx, id, |h| (h.realm, h.ended))?;
         if !ended {
             match realm {
-                Some(realm) => send(&cx.realm.shared, Mail::ToWorker { realm, data }),
-                None => handle(cx, id, |h| h.waiting.push(data))?,
+                Some(realm) => send(&cx.realm.shared, Mail::ToWorker { realm, data, ports }),
+                None => handle(cx, id, |h| h.waiting.push((data, ports)))?,
             }
         }
         cx.ret(())
@@ -176,9 +181,10 @@ pub(crate) fn global_post_message(
 ) {
     crate::cv::call(scope, &args, &mut rv, |cx, args| {
         let (message, transfer) = message_args(cx, args, "DedicatedWorkerGlobalScope.postMessage")?;
+        let (ports, transfer) = crate::dom::basics::take_ports(cx, transfer, None)?;
         let data = crate::dom::session::serialize_transfer(cx, &message, &transfer)?;
         if let Some(link) = cx.realm.worker {
-            send(&cx.realm.shared, Mail::ToOwner { link, data });
+            send(&cx.realm.shared, Mail::ToOwner { link, data, ports });
         }
         cx.ret(())
     });
@@ -549,22 +555,24 @@ pub(crate) fn deliver(cx: &mut Cx<'_, '_, '_>, mail: Mail) -> R<()> {
         sh.now - sh.origin
     };
     let (target, ev, iface) = match mail {
-        Mail::ToWorker { data, .. } => {
+        Mail::ToWorker { data, ports, .. } => {
             let data = crate::dom::session::deserialize(cx, &data)?;
+            let ports = crate::dom::basics::adopt_ports(cx, &ports);
             (
                 Target::Window,
-                message_event(data, time),
+                message_event(data, time, ports),
                 Iface::MessageEvent,
             )
         }
-        Mail::ToOwner { link, data } => {
+        Mail::ToOwner { link, data, ports } => {
             if handle(cx, link.handle, |h| h.ended)? {
                 return Ok(());
             }
             let data = crate::dom::session::deserialize(cx, &data)?;
+            let ports = crate::dom::basics::adopt_ports(cx, &ports);
             (
                 Target::Object(link.handle),
-                message_event(data, time),
+                message_event(data, time, ports),
                 Iface::MessageEvent,
             )
         }
@@ -585,7 +593,7 @@ pub(crate) fn deliver(cx: &mut Cx<'_, '_, '_>, mail: Mail) -> R<()> {
     crate::dom::event_target::dispatch(cx, target, e).map(|_| ())
 }
 
-fn message_event(data: Value, time: f64) -> EventData {
+fn message_event(data: Value, time: f64, ports: Vec<u32>) -> EventData {
     EventData {
         ty: "message".into(),
         initialized: true,
@@ -593,6 +601,7 @@ fn message_event(data: Value, time: f64) -> EventData {
         time,
         detail: Some(data),
         message: Some(Box::new((String::new(), String::new(), None))),
+        ports,
         ..EventData::default()
     }
 }
@@ -739,8 +748,8 @@ impl crate::Engine {
             self.run_script(realm, &text, url.as_str(), None);
         }
         self.forward_errors(realm, before);
-        for data in waiting {
-            send(&self.shared, Mail::ToWorker { realm, data });
+        for (data, ports) in waiting {
+            send(&self.shared, Mail::ToWorker { realm, data, ports });
         }
     }
 
