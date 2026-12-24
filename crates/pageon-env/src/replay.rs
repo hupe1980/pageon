@@ -71,8 +71,8 @@ fn selectors(response: &[(String, String)]) -> Option<Vec<String>> {
 }
 
 /// Request headers whose values are public representation selectors: fingerprinted by value.
-/// Any other header a response varies on is fingerprinted only when the request did not send
-/// it (its absence); a request that sent it gets no identity, so its value is never hashed.
+/// Any other header a response varies on is fingerprinted by whether the request sent it,
+/// never by its value: it may be private, and a recording is a file people share.
 const PUBLIC: [&str; 11] = [
     "accept",
     "accept-encoding",
@@ -117,7 +117,9 @@ pub(crate) fn identity(req: &Request, response: &[(String, String)]) -> Option<S
             .filter(|(k, _)| k.eq_ignore_ascii_case(name))
         {
             if !public {
-                return None;
+                // Sent, and its value stays out of the fingerprint.
+                field(&[2]);
+                continue;
             }
             if value.contains("[redacted]") || value.contains(char::is_control) {
                 return None;
@@ -472,8 +474,8 @@ mod tests {
         vec![("Vary".into(), v.into())]
     }
 
-    /// Next.js and storage services vary on headers outside the public list: a request that
-    /// did not send them is fingerprinted by their absence, one that did gets no identity.
+    /// Next.js and storage services vary on headers outside the public list: a request is
+    /// fingerprinted by whether it sent them, not by what it sent.
     #[test]
     fn unknown_vary_names_fingerprint_only_their_absence() {
         let resp = vary("RSC, Next-Router-State-Tree, Cookie");
@@ -481,7 +483,11 @@ mod tests {
         assert!(identity(&plain, &resp).is_some());
         let mut cookie = Request::get("https://a.test/");
         cookie.headers.push(("Cookie".into(), "sid=private".into()));
-        assert_eq!(identity(&cookie, &resp), None);
+        let sent = identity(&cookie, &resp);
+        assert!(sent.is_some());
+        assert_ne!(sent, identity(&plain, &resp));
+        cookie.headers[0].1 = "sid=other".into();
+        assert_eq!(sent, identity(&cookie, &resp));
         // A public selector is fingerprinted by value.
         let resp = vary("Access-Control-Request-Method, Origin");
         let mut a = Request::get("https://a.test/");

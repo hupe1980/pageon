@@ -23,6 +23,7 @@ All notable changes to this project are documented here. The format follows
 
 ### Fixed
 
+- Every recording made is one that loads. Recordings of pages whose requests send a header their response varies on (Next.js `RSC`, `X-Requested-With`, Turbo) or that end with a request still on its way were written and then refused on replay ("insufficient request identity"; figma.com, github.com, yahoo.com). Such a header is now fingerprinted by whether it was sent, never by its value, and an unanswered request is recorded whole.
 - Pages whose root has no height of its own (`:root body{position:absolute}` with `:root{overflow-y:auto}`, sspai.com) read whole again: the root's overflow, and a body's that propagates, belong to the viewport and clip nothing; absolutely positioned boxes with no positioned ancestor extend the page, so `--whole-page` scrolls through them; and a root with no area no longer hides its content from Markdown.
 - Icon links whose image has a text alternative but no size from the page (`<a><img alt="Share on Twitter" src="x.svg"></a>`) are no longer hidden: views load no images, and such an image now takes a 16×16 placeholder, as in Chrome, so the link stays in Markdown and the agent view and can be clicked.
 - `<video>` and `<audio>` have the playback members (`canPlayType`, `play`, `pause`, `paused`, `readyState`, `currentTime`, `volume`, `muted`, …) and answer as a browser without the codec, so video players fall back instead of throwing.

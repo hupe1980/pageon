@@ -566,14 +566,29 @@ impl<E: Env> Recording<E> {
         if self.off() {
             return None;
         }
+        let secret = req.labels.iter().any(|l| l.starts_with("secret:"));
+        let (request_body, request_body_base64) = if secret {
+            (Some("[redacted]".into()), None)
+        } else {
+            text_or_base64(&req.body)
+        };
         let mut log = self.log.borrow_mut();
+        // Complete as it stands: a request still on its way when the recording ends stays
+        // like this, and the recording must load.
         log.exchanges.push(Exchange {
+            identity: if secret {
+                Some("withheld".into())
+            } else {
+                crate::replay::identity(req, &[])
+            },
             method: req.method.clone(),
-            url: if req.labels.iter().any(|l| l.starts_with("secret:")) {
+            url: if secret {
                 "[redacted]".into()
             } else {
                 req.url.clone()
             },
+            request_body,
+            request_body_base64,
             error: Some("not answered".into()),
             ..Exchange::default()
         });
@@ -1187,8 +1202,8 @@ mod steps_tests {
     #[test]
     fn insufficient_identity_fails_before_playback() {
         // `*` and names that are not HTTP tokens are refused. Other names (`Cookie`,
-        // `X-Private`) are selectors by name only: a request that sends them has no identity,
-        // so it never matches (`replay::tests`).
+        // `X-Private`) are selectors by name only: whether a request sent them, never what
+        // it sent (`replay::tests`).
         for vary in ["*", "Accept, *", "Bad Name", "Origin, a/b"] {
             let mut log = recorded();
             log.exchanges[0].headers.push(("Vary".into(), vary.into()));
@@ -1198,6 +1213,54 @@ mod steps_tests {
         log.exchanges[0].identity = Some("private-marker".into());
         assert!(
             matches!(Recording::resume(log, 1, Nothing, true),Err(e) if !e.contains("private-marker"))
+        );
+    }
+
+    /// What the recorder writes, it reads: a request that sent a header its response varies
+    /// on (Next.js `RSC`, `X-Requested-With`), and one still on its way at the end.
+    #[test]
+    fn every_recording_made_is_one_that_loads() {
+        struct Pending;
+        impl Env for Pending {
+            fn fetch(&self, _: &Request) -> Result<Response, NetError> {
+                Ok(Response {
+                    status: 200,
+                    headers: vec![("vary".into(), "RSC, X-Requested-With".into())],
+                    body: b"flight".to_vec(),
+                    cache: crate::CacheUse::Network,
+                })
+            }
+            fn now_ms(&self) -> Result<u64, NetError> {
+                Ok(1000)
+            }
+            fn random_u64(&self) -> Result<u64, NetError> {
+                Ok(7)
+            }
+            fn begin(&self, _: &Request, _: u64) -> Option<crate::Begun> {
+                Some(crate::Begun::Ticket(1))
+            }
+        }
+        let mut rsc = Request::get("https://a.test/page?_rsc=1");
+        rsc.headers.push(("RSC".into(), "1".into()));
+        let rec = Recording::new(Pending);
+        assert_eq!(rec.fetch(&rsc).unwrap().body, b"flight");
+        let mut late = Request::get("https://a.test/late");
+        late.method = "POST".into();
+        late.body = b"sent".to_vec();
+        assert!(matches!(
+            rec.begin(&late, 1000),
+            Some(crate::Begun::Ticket(1))
+        ));
+        rec.step(step("open https://a.test/", "h0"));
+        let log = rec.log();
+        assert_eq!(log.exchanges.len(), 2);
+        let r = Recording::resume(log, 0, Nothing, true).unwrap();
+        assert_eq!(r.fetch(&rsc).unwrap().body, b"flight");
+        // The same request without the header is another one.
+        let r = Recording::resume(rec.log(), 0, Nothing, true).unwrap();
+        assert!(
+            r.fetch(&Request::get("https://a.test/page?_rsc=1"))
+                .is_err()
         );
     }
 

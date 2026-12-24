@@ -74,9 +74,9 @@ Selectors whose values are public are compared by value: `Accept-Language`,
 `Accept-Encoding`, `Origin`, `User-Agent`, the CORS preflight fields
 `Access-Control-Request-Method` and `Access-Control-Request-Headers`, and the fetch
 metadata fields `Sec-Fetch-Site`, `Sec-Fetch-Mode` and `Sec-Fetch-Dest`. Any other field
-a response varies on (`Cookie`, Next.js's `RSC`) is compared only by its absence: a request
-that sends it never matches, so its value is never fingerprinted. `Vary: *` and malformed
-field names are refused.
+a response varies on (`Cookie`, Next.js's `RSC`, `X-Requested-With`) is compared by whether
+the request sent it, never by what it sent: its value is not fingerprinted and not stored.
+`Vary: *` and malformed field names are refused.
 The comparison covers headers at the engine's fetch boundary.
 A response from a live server can still differ.
 
