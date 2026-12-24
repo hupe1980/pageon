@@ -8,7 +8,7 @@ use std::process::Command;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::{Duration, Instant};
 
-/// Requests being answered at once, and the most there were (all tests of this file).
+/// `/n?` requests being answered at once, and the most there were.
 static ACTIVE: AtomicUsize = AtomicUsize::new(0);
 static MOST: AtomicUsize = AtomicUsize::new(0);
 /// `POST`s the servers of this file received.
@@ -68,10 +68,16 @@ fn serve(page: &'static str) -> String {
                 if head.starts_with("POST") {
                     WRITES.fetch_add(1, Ordering::SeqCst);
                 }
-                let now = ACTIVE.fetch_add(1, Ordering::SeqCst) + 1;
-                MOST.fetch_max(now, Ordering::SeqCst);
+                // Only the reads of the one test that asks: tests run side by side.
+                let counted = path.starts_with("/n?");
+                if counted {
+                    let now = ACTIVE.fetch_add(1, Ordering::SeqCst) + 1;
+                    MOST.fetch_max(now, Ordering::SeqCst);
+                }
                 std::thread::sleep(delay(&path));
-                ACTIVE.fetch_sub(1, Ordering::SeqCst);
+                if counted {
+                    ACTIVE.fetch_sub(1, Ordering::SeqCst);
+                }
                 let (ty, body) = body(&path, page);
                 let _ = write!(
                     s,
@@ -219,9 +225,8 @@ fn a_page_sending_hundreds_of_reads_has_a_bounded_number_on_their_way() {
     );
     let (text, _) = fetch(PAGE, &["--timeout", "60"]);
     assert!(text.contains("got300"), "{text}");
-    // At most 256 of its own, and the few of the other tests running beside it.
     let most = MOST.load(Ordering::SeqCst);
-    assert!(most <= 256 + 16, "{most} at once");
+    assert!(most <= 256, "{most} at once");
 }
 
 #[test]

@@ -218,7 +218,13 @@ extern "C" fn near_heap_limit(
 pub(crate) fn platform() {
     static INIT: OnceLock<()> = OnceLock::new();
     INIT.get_or_init(|| {
-        v8::V8::set_flags_from_string("--single-threaded --stack-size=900");
+        // Maglev is the top tier. A single-threaded V8 (D026) runs its optimizing compilers
+        // on the page's own thread, and TurboFan's compile time is rarely won back within
+        // a page's life: on a news front page it was half of all CPU time for 2 % of the
+        // time spent in the code it made. Maglev compiles about ten times faster; a
+        // numeric loop runs at most 15 % slower without TurboFan, and ten times slower
+        // without Maglev (measured 2026-12-24, spec 122).
+        v8::V8::set_flags_from_string("--single-threaded --no-turbofan --stack-size=900");
         let p = v8::new_single_threaded_default_platform(false).make_shared();
         v8::V8::initialize_platform(p);
         v8::V8::initialize();

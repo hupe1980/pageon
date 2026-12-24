@@ -46,6 +46,10 @@ decide what an agent sees and what a page can do, and reuses proven components f
   lint enforces it. That is what makes byte-identical replay, reset and offline tests possible.
 - **Single-threaded content process.** One V8 platform thread, inline styling, no async runtime
   inside the page process: simple to sandbox, and safe to fork for lookahead.
+- **A JavaScript tier that fits one thread.** With one thread, V8's optimizing compilers run on
+  the page's own thread. Its top tier (TurboFan) rarely wins its compile time back within a
+  page's life, so pageon stops at Maglev, the fast mid-tier: a script-heavy front page needs
+  half the CPU time, and a numeric loop runs at most 15 % slower.
 - **Layout that keeps up with scripts.** Pages that change themselves and measure in a loop
   lay out only what changed: unchanged subtrees, shaped text and layout results carry over
   between layouts, checked against a fresh layout on every step in tests.

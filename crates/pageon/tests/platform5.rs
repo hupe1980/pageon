@@ -54,3 +54,24 @@ fn media_and_document_domain_answer_as_chrome_without_codecs() {
     );
     assert!(!errors.contains("exception"), "{errors}");
 }
+
+/// With Maglev as the top tier (no TurboFan), hot code still tiers up and computes the same,
+/// and WebAssembly still compiles and runs.
+#[test]
+fn hot_scripts_and_wasm_run_without_the_top_tier() {
+    const PAGE: &str = r##"<!doctype html><title>t</title><pre id=out>running</pre><script>
+function sieve(n){const a=new Uint8Array(n+1);let c=0;for(let i=2;i<=n;i++){if(!a[i]){c++;for(let j=i*2;j<=n;j+=i)a[j]=1}}return c}
+let primes = 0; for (let k = 0; k < 20; k++) primes = sieve(200000);
+// (module (func (export "add") (param i32 i32) (result i32) local.get 0 local.get 1 i32.add))
+const bytes = new Uint8Array([0,97,115,109,1,0,0,0,1,7,1,96,2,127,127,1,127,3,2,1,0,7,7,1,3,97,100,100,0,0,10,9,1,7,0,32,0,32,1,106,11]);
+const add = new WebAssembly.Instance(new WebAssembly.Module(bytes)).exports.add;
+let sum = 0; for (let i = 0; i < 100000; i++) sum = add(sum, 1);
+document.getElementById('out').textContent = primes + ' ' + sum;
+</script>"##;
+    let env = Replay::new(site(vec![html("https://p.test/", PAGE)]));
+    let s = Session::new(&env);
+    let tab = s
+        .open("https://p.test/", LoadOptions::default())
+        .unwrap_or_else(|e| panic!("{e}"));
+    assert_eq!(text_of(tab.document(), "out"), "17984 100000");
+}
