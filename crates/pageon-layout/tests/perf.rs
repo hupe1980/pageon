@@ -125,7 +125,12 @@ fn mutate_and_measure_loop() {
     let changes = dom.take_style_changes();
     styler.sync(&dom, &changes, pageon_style::Page::default());
     let mut prev: Option<Layout> = None;
-    let iterations = 1000;
+    // What changed since the last layout, as the realm keeps it: only that part is rebuilt.
+    let mut damage = pageon_layout::Damage::default();
+    let iterations: u32 = std::env::var("PAGEON_PERF_ITER")
+        .ok()
+        .and_then(|v| v.parse().ok())
+        .unwrap_or(1000);
     let mut first = 0.0;
     let start = std::time::Instant::now();
     for i in 0..iterations {
@@ -136,12 +141,16 @@ fn mutate_and_measure_loop() {
             .unwrap_or_else(|| panic!("no text"));
         let _ = dom.set_text(text, &i.to_string());
         let changes = dom.take_style_changes();
-        styler.sync(&dom, &changes, pageon_style::Page::default());
+        damage.record(&dom, &changes);
+        let restyled = styler.sync(&dom, &changes, pageon_style::Page::default());
+        damage.record_restyle(&restyled.changed);
         let opts = LayoutOptions {
             styles: Some(&styler),
+            damage: Some(&damage),
             ..LayoutOptions::default()
         };
         let l = Layout::again(&dom, vp, &[], None, &opts, prev.take());
+        damage.reset();
         std::hint::black_box(l.box_of(probe));
         if i == 0 {
             first = t.elapsed().as_secs_f64() * 1000.0;

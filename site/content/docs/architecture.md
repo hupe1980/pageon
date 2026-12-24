@@ -46,6 +46,9 @@ decide what an agent sees and what a page can do, and reuses proven components f
   lint enforces it. That is what makes byte-identical replay, reset and offline tests possible.
 - **Single-threaded content process.** One V8 platform thread, inline styling, no async runtime
   inside the page process: simple to sandbox, and safe to fork for lookahead.
+- **Layout that keeps up with scripts.** Pages that change themselves and measure in a loop
+  lay out only what changed: unchanged subtrees, shaped text and layout results carry over
+  between layouts, checked against a fresh layout on every step in tests.
 - **Safety in code, not in prompts.** Policy, secrets and approvals live in the broker, outside
   the page process and outside the model.
 - **Bindings from standards.** The DOM surface is generated from the specifications' WebIDL;

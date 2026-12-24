@@ -85,10 +85,18 @@ pub(crate) fn viewport_scroll(tree: &Tree) -> kurbo::Vec2 {
 /// `background-image` and `mask-image` `url()` layers (`None` for other layers and for images
 /// not known yet).
 pub(crate) fn resolve_images(tree: &mut Tree) {
+    let url = |layers: &[style::values::computed::Image]| {
+        layers.iter().any(|l| matches!(l, StyloImage::Url(_)))
+    };
     for id in 0..tree.nodes.len() {
-        let Some(style) = tree[id].style.clone() else {
+        // Most boxes have no image layer (and no image from a previous layout: building
+        // clears them): no style to hold for them.
+        let Some(style) = tree[id].style.as_ref().filter(|s| {
+            url(&s.get_background().background_image.0) || url(&s.get_svg().mask_image.0)
+        }) else {
             continue;
         };
+        let style = style.clone();
         let background = layer_images(tree, &style.get_background().background_image.0);
         let mask = layer_images(tree, &style.get_svg().mask_image.0);
         tree[id].background_images = background;

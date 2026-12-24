@@ -926,6 +926,8 @@ pub struct Styles {
     /// were built with.
     sheets: Vec<(u64, String, String)>,
     loaded: usize,
+    /// What changed since the last layout (a new styler: unknown).
+    damage: pageon_layout::Damage,
 }
 
 impl std::fmt::Debug for Styles {
@@ -974,6 +976,7 @@ impl Realm {
                 viewport: st.viewport,
                 sheets: Vec::new(),
                 loaded: usize::MAX,
+                damage: pageon_layout::Damage::default(),
             });
         }
         let defined = st.custom.defined();
@@ -998,7 +1001,8 @@ impl Realm {
         };
         let linked: Vec<(NodeId, &str)> =
             st.stylesheets.iter().map(|s| (s.link, s.css())).collect();
-        styles.styler.sync(
+        styles.damage.record(&dom, &changes);
+        let restyled = styles.styler.sync(
             &dom,
             &changes,
             pageon_style::Page {
@@ -1007,6 +1011,7 @@ impl Realm {
                 linked: &linked,
             },
         );
+        styles.damage.record_restyle(&restyled.changed);
         true
     }
 
@@ -1037,6 +1042,22 @@ impl Realm {
         drop(st);
         let native = self.sync_styles();
         let mut st = self.st.borrow_mut();
+        // Nothing a layout reads changed (an attribute no selector or layout reads, a node
+        // outside the rendered tree): the last layout stands.
+        let unchanged = st.styler.as_ref().is_some_and(|s| s.damage.is_empty());
+        if native
+            && !styles_only
+            && unchanged
+            && let Some((k, l)) = &mut st.layout
+            && k.1 == key.1
+            && l.has_boxes()
+        {
+            k.0 = key.0;
+            let l = l.clone();
+            drop(st);
+            l.set_viewport_scroll(vx as f32, vy as f32);
+            return l;
+        }
         let dom = self.dom.borrow();
         st.scroll.elements.retain(|&id, _| dom.get(id).is_some());
         let offsets: Vec<(NodeId, f64, f64)> = st
@@ -1063,6 +1084,11 @@ impl Realm {
             } else {
                 None
             },
+            damage: if native && !styles_only {
+                st.styler.as_ref().map(|s| &s.damage)
+            } else {
+                None
+            },
             ..pageon_layout::LayoutOptions::default()
         };
         let l = Rc::new(Layout::again(
@@ -1079,6 +1105,12 @@ impl Realm {
         for (id, _, _) in &offsets {
             let (x, y) = l.scroll_of(*id);
             st.scroll.elements.insert(*id, (f64::from(x), f64::from(y)));
+        }
+        if native
+            && !styles_only
+            && let Some(s) = st.styler.as_mut()
+        {
+            s.damage.reset();
         }
         st.layout = Some((key, l.clone()));
         l

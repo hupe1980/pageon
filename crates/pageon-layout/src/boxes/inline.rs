@@ -755,6 +755,8 @@ impl Pass<'_> {
                             x: pos.x + margin.left + container_pb.left,
                             y: pos.y + margin.top + container_pb.top,
                         };
+                        self.tree.nodes[node_id].layout.placed = true;
+                        self.tree.book.touched.borrow_mut().push(node_id);
                         let layout = &mut self.tree.nodes[node_id].layout.unrounded;
                         layout.size = output.size;
                         layout.location = location;
@@ -926,6 +928,8 @@ impl Pass<'_> {
                             taffy::Point::ZERO
                         };
 
+                        node.layout.placed = true;
+                        self.tree.book.touched.borrow_mut().push(ibox.id as BoxId);
                         let layout = &mut node.layout.unrounded;
                         layout.size = size;
                         layout.scrollable_overflow_rect = output.scrollable_overflow_rect;
@@ -974,6 +978,8 @@ impl Pass<'_> {
                 let margin = style
                     .margin()
                     .resolve_or_zero(child_inputs.parent_size, resolve_calc_value);
+                self.tree.nodes[item.id].layout.placed = true;
+                self.tree.book.touched.borrow_mut().push(item.id);
                 let layout = &mut self.tree.nodes[item.id].layout.unrounded;
                 layout.padding = padding;
                 layout.border = border;

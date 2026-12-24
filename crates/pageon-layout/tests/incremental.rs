@@ -191,6 +191,11 @@ fn incremental_layout_matches_a_fresh_one() {
 
 /// Styles kept up to date from the document's changes, as the engine keeps them.
 fn sync(styler: &mut pageon_style::Styler, dom: &mut Dom) {
+    sync_into(styler, dom, &mut pageon_layout::Damage::default());
+}
+
+/// [`sync`], recording what changed for the next layout as the realm does.
+fn sync_into(styler: &mut pageon_style::Styler, dom: &mut Dom, damage: &mut pageon_layout::Damage) {
     let sheets = pageon_layout::author_sheets(dom, &[]);
     styler.set_sheets(
         &sheets
@@ -199,7 +204,9 @@ fn sync(styler: &mut pageon_style::Styler, dom: &mut Dom) {
             .collect::<Vec<_>>(),
     );
     let changes = dom.take_style_changes();
-    styler.sync(dom, &changes, pageon_style::Page::default());
+    damage.record(dom, &changes);
+    let r = styler.sync(dom, &changes, pageon_style::Page::default());
+    damage.record_restyle(&r.changed);
 }
 
 /// One more change that moves boxes without restyling everything: floats, grids, contents,
@@ -320,7 +327,7 @@ fn reused_layout_matches_a_fresh_one_box_for_box_and_pixel_for_pixel() {
         sources.push((name.into(), html.into()));
     }
     let vp = Viewport::default();
-    let (mut reused, mut kept) = (0, 0);
+    let (mut reused, mut kept, mut adopted) = (0, 0, 0);
     for (page, html) in sources {
         if std::env::var("PAGEON_ORACLE").is_ok_and(|p| !page.contains(&p)) {
             continue;
@@ -340,9 +347,13 @@ fn reused_layout_matches_a_fresh_one_box_for_box_and_pixel_for_pixel() {
             "about:blank",
             pageon_layout::font_metrics(),
         );
-        sync(&mut styler, &mut dom);
+        let mut damage = pageon_layout::Damage::default();
+        sync_into(&mut styler, &mut dom, &mut damage);
         let mut prev: Option<Layout> = None;
         // More steps and other seeds for a longer search: PAGEON_ORACLE_STEPS, PAGEON_ORACLE_SEED.
+        // PAGEON_ORACLE_PIXELS compares pixels every step, PAGEON_ORACLE_NODAMAGE lays out
+        // without damage (no adoption), PAGEON_ORACLE_DUMP=<dir> writes both renderings and
+        // box trees on a pixel difference.
         let env = |k: &str, d: u64| {
             std::env::var(k)
                 .ok()
@@ -362,12 +373,16 @@ fn reused_layout_matches_a_fresh_one_box_for_box_and_pixel_for_pixel() {
             } else {
                 mutate(&mut dom, &mut rng, &classes)
             };
-            sync(&mut styler, &mut dom);
+            sync_into(&mut styler, &mut dom, &mut damage);
             let opts = LayoutOptions {
                 styles: Some(&styler),
+                damage: std::env::var_os("PAGEON_ORACLE_NODAMAGE")
+                    .is_none()
+                    .then_some(&damage),
                 ..LayoutOptions::default()
             };
             let mut again = Layout::again(&dom, vp, &[], None, &opts, prev.take());
+            damage.reset();
             let fresh_opts = LayoutOptions {
                 styles: Some(&styler),
                 fresh: true,
@@ -401,8 +416,16 @@ fn reused_layout_matches_a_fresh_one_box_for_box_and_pixel_for_pixel() {
                 again.document_size(),
                 "{page} {at}: size"
             );
-            if step % 6 == 1 {
+            if step % 3 == 1 || std::env::var_os("PAGEON_ORACLE_PIXELS").is_some() {
                 let (a, b) = (pixels(&mut fresh), pixels(&mut again));
+                if a != b
+                    && let Ok(dir) = std::env::var("PAGEON_ORACLE_DUMP")
+                {
+                    let _ = std::fs::write(format!("{dir}/fresh.txt"), fresh.debug_boxes());
+                    let _ = std::fs::write(format!("{dir}/again.txt"), again.debug_boxes());
+                    let _ = std::fs::write(format!("{dir}/fresh.rgba"), &a);
+                    let _ = std::fs::write(format!("{dir}/again.rgba"), &b);
+                }
                 if a != b {
                     let w = vp.width as usize;
                     let at_px: Vec<(usize, usize)> = a
@@ -419,9 +442,20 @@ fn reused_layout_matches_a_fresh_one_box_for_box_and_pixel_for_pixel() {
                         .iter()
                         .fold((usize::MAX, 0), |(l, h), p| (l.min(p.1), h.max(p.1)));
                     panic!(
-                        "{page} step {at}: {} pixels differ in x {x0}..={x1}, y {y0}..={y1}\nafter {history:#?}\n{}",
+                        "{page} step {at}: {} pixels differ in x {x0}..={x1}, y {y0}..={y1}\nafter {history:#?}\n{}\n{:?}",
                         at_px.len(),
-                        dom.to_html(dom.root())
+                        dom.to_html(dom.root()),
+                        elements(&dom)
+                            .into_iter()
+                            .map(|e| (
+                                e,
+                                dom.get(e)
+                                    .and_then(|n| n.local_name())
+                                    .unwrap_or_default()
+                                    .to_string(),
+                                dom.parent(e)
+                            ))
+                            .collect::<Vec<_>>()
                     );
                 }
             }
@@ -429,12 +463,17 @@ fn reused_layout_matches_a_fresh_one_box_for_box_and_pixel_for_pixel() {
             if step > 0 {
                 reused += s.reused;
                 kept += s.kept;
+                adopted += s.adopted;
             }
             prev = Some(again);
         }
     }
     assert!(reused > 0, "no box was taken over");
     assert!(kept > 0, "no shaped text was kept");
+    assert!(
+        adopted > 0 || std::env::var_os("PAGEON_ORACLE_NODAMAGE").is_some(),
+        "no subtree was adopted"
+    );
 }
 
 /// Another viewport leaves nothing to take over, and the result is still exact.
@@ -464,6 +503,73 @@ fn a_viewport_change_lays_out_fresh() {
     same(&dom, &fresh, &again, "viewport", "narrow");
 }
 
+/// A subtree changed while out of the document and moved back in is laid out with its
+/// changes: the damage keeps changes to nodes outside the document for the layout after they
+/// return, with or without a layout in between.
+#[test]
+fn a_subtree_changed_outside_the_document_comes_back_changed() {
+    for layout_between in [false, true] {
+        let mut dom = parse_document(
+            "<style>.wide{width:300px}</style><main><section id=s><div id=c>child</div>\
+             <p>more text</p></section></main><aside id=x>after</aside>",
+            ParseOptions::default(),
+        );
+        let find = |dom: &Dom, want: &str| {
+            elements(dom)
+                .into_iter()
+                .find(|&id| dom.get(id).and_then(|n| n.attr("id")) == Some(want))
+                .unwrap_or_else(|| panic!("no #{want}"))
+        };
+        let (s, c, x) = (find(&dom, "s"), find(&dom, "c"), find(&dom, "x"));
+        let vp = Viewport::default();
+        let mut styler = pageon_style::Styler::with_metrics(
+            vp.width as f32,
+            vp.height as f32,
+            "about:blank",
+            pageon_layout::font_metrics(),
+        );
+        let mut damage = pageon_layout::Damage::default();
+        sync_into(&mut styler, &mut dom, &mut damage);
+        let mut prev = Some(Layout::again(
+            &dom,
+            vp,
+            &[],
+            None,
+            &LayoutOptions {
+                styles: Some(&styler),
+                ..LayoutOptions::default()
+            },
+            None,
+        ));
+        damage.reset();
+        let mut step = |dom: &mut Dom, damage: &mut pageon_layout::Damage, what: &str| {
+            sync_into(&mut styler, dom, damage);
+            let opts = LayoutOptions {
+                styles: Some(&styler),
+                damage: Some(&*damage),
+                ..LayoutOptions::default()
+            };
+            let again = Layout::again(dom, vp, &[], None, &opts, prev.take());
+            let fresh = Layout::with_options(dom, vp, &[], None, &opts);
+            same(dom, &fresh, &again, "detached", what);
+            prev = Some(again);
+            damage.reset();
+        };
+        let _ = dom.detach(s);
+        if layout_between {
+            step(&mut dom, &mut damage, "taken out");
+        }
+        let _ = dom.set_attr(c, "class", "wide");
+        let _ = dom.append(x, s);
+        step(&mut dom, &mut damage, "back in, changed");
+        assert_eq!(
+            prev.as_ref().and_then(|l| l.box_of(c)).map(|r| r.width),
+            Some(300.0),
+            "layout between: {layout_between}"
+        );
+    }
+}
+
 /// Box ids stay bounded by the largest tree under churn (inserts and removals).
 #[test]
 fn box_ids_stay_bounded_under_churn() {
@@ -486,6 +592,8 @@ fn box_ids_stay_bounded_under_churn() {
     );
     let mut prev = None;
     let mut most = 0;
+    // With damage, as the engine lays out: unchanged boxes are adopted, removed ones freed.
+    let mut damage = pageon_layout::Damage::default();
     for round in 0..60 {
         // Twenty fresh children each round, the old ones gone.
         for c in dom.children(main).collect::<Vec<_>>() {
@@ -498,12 +606,14 @@ fn box_ids_stay_bounded_under_churn() {
             let _ = dom.append(p, t);
             let _ = dom.append(main, p);
         }
-        sync(&mut styler, &mut dom);
+        sync_into(&mut styler, &mut dom, &mut damage);
         let opts = LayoutOptions {
             styles: Some(&styler),
+            damage: Some(&damage),
             ..LayoutOptions::default()
         };
         let l = Layout::again(&dom, vp, &[], None, &opts, prev.take());
+        damage.reset();
         if round == 0 {
             most = l.box_ids_held();
         }

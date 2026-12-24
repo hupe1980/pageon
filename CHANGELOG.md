@@ -62,6 +62,8 @@ All notable changes to this project are documented here. The format follows
 
 ### Performance
 
+- Layout is incremental. Boxes keep stable ids across layouts, unchanged subtrees are taken over whole, shaped text and Taffy's cache carry over, and rounding redoes only what moved. A read after a change that touches nothing in the document (a subtree a script builds before inserting it) runs no layout, and neither do `clientLeft`/`clientTop` or computed border widths and font sizes. Changing one element and measuring takes 0.18 ms on a 6,000-element page instead of a full layout. The TDesign documentation page loads with 3.9 s of CPU instead of 15.7 s, without the script time limit it hit before (offline replay). An oracle test checks every step against a fresh layout, box for box and pixel for pixel.
+- MutationObserver delivery no longer copies each observer's registrations per mutation, and the `slotchange` check finds shadow roots from the host table instead of walking the document.
 - A new or changed shadow-root stylesheet restyles its host, shadow tree and slotted children instead of the whole document, and shadow sheets are read again only when a sheet changed. `slotchange` is checked only after the document changed, without walking the whole document each task. A web-component documentation page (TDesign) loads with 38 % less CPU (25.2 s to 15.7 s, offline).
 
 ### Changed

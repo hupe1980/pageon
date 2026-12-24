@@ -366,6 +366,7 @@ impl Document {
             styles_only: false,
             styles: None,
             fresh: false,
+            damage: None,
         };
         let mut l = Layout::with_options(
             &self.dom,

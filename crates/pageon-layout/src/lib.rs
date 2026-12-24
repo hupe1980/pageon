@@ -147,6 +147,99 @@ pub struct LayoutOptions<'a> {
     /// Lay out from scratch, without taking over the previous layout's state for unchanged
     /// boxes ([`Layout::again`]). The result is the same; tests compare the two.
     pub fresh: bool,
+    /// What changed since the previous layout: subtrees without changes are taken as they
+    /// were instead of being built again ([`Layout::again`]). `None`, or not
+    /// [known](Damage::is_known): everything is built.
+    pub damage: Option<&'a Damage>,
+}
+
+/// What changed in a document since its last layout: the nodes its style log names
+/// (attributes, children and text, state) and the elements the styler gave new styles.
+/// Record both as they happen, hand it to the next layout ([`LayoutOptions::damage`]) and
+/// [`reset`](Damage::reset) it after that layout.
+#[derive(Debug, Clone, Default)]
+pub struct Damage {
+    nodes: Vec<NodeId>,
+    /// Of `nodes`, those in the document when recorded. A change to a node outside it (a
+    /// subtree a script builds before inserting it) shows only once the node is inserted,
+    /// which records its new parent; it is kept for that build (the node may have boxes from
+    /// before it was taken out).
+    connected: usize,
+    restyled: Vec<pageon_style::Changed>,
+    known: bool,
+}
+
+impl Damage {
+    /// More changes than this and the next layout builds everything.
+    const MAX: usize = 1 << 16;
+
+    /// Records a style log of `dom` ([`Dom::take_style_changes`]).
+    pub fn record(&mut self, dom: &Dom, changes: &[pageon_dom::StyleChange]) {
+        use pageon_dom::StyleChange;
+        let start = self.nodes.len();
+        for c in changes {
+            match c {
+                StyleChange::Attribute { element, .. } | StyleChange::State { element } => {
+                    self.nodes.push(*element);
+                }
+                StyleChange::Children { parent } => self.nodes.push(*parent),
+                StyleChange::Created(ids) => self.nodes.extend_from_slice(ids),
+                // Sheets reach the layout through the styles they change.
+                StyleChange::Sheets | StyleChange::CreatedMany => {}
+                StyleChange::All => self.unknown(),
+            }
+        }
+        if let Some(new) = self.nodes.get(start..) {
+            self.connected += new.iter().filter(|&&n| dom.is_connected(n)).count();
+        }
+        self.bound();
+    }
+
+    /// Records the elements a restyle gave new styles ([`pageon_style::Restyled::changed`]).
+    pub fn record_restyle(&mut self, changed: &[pageon_style::Changed]) {
+        self.restyled.extend_from_slice(changed);
+        self.bound();
+    }
+
+    /// Nothing is known: the next layout builds everything.
+    pub fn unknown(&mut self) {
+        self.known = false;
+        self.connected = 0;
+        self.nodes.clear();
+        self.restyled.clear();
+    }
+
+    /// After a layout: what changes from now on is known.
+    pub fn reset(&mut self) {
+        self.known = true;
+        self.connected = 0;
+        self.nodes.clear();
+        self.restyled.clear();
+    }
+
+    /// Whether what changed is known (else the next layout builds everything).
+    pub fn is_known(&self) -> bool {
+        self.known
+    }
+
+    /// Whether nothing in the document changed (and that is known): the last layout stands.
+    pub fn is_empty(&self) -> bool {
+        self.known && self.connected == 0 && self.restyled.is_empty()
+    }
+
+    pub(crate) fn nodes(&self) -> &[NodeId] {
+        &self.nodes
+    }
+
+    pub(crate) fn restyled(&self) -> &[pageon_style::Changed] {
+        &self.restyled
+    }
+
+    fn bound(&mut self) {
+        if self.nodes.len() + self.restyled.len() > Self::MAX {
+            self.unknown();
+        }
+    }
 }
 
 /// The document's author sheets in cascade order (`<style>`, loaded `<link>`, adopted), each
@@ -355,6 +448,7 @@ impl Layout {
             base: &base,
             viewport,
             ids: std::cell::RefCell::new(None),
+            damage: opts.damage,
         };
         let built = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
             if opts.styles_only {
@@ -421,10 +515,11 @@ impl Layout {
             let Some((mx, my)) = self.scroll_range(id) else {
                 continue;
             };
-            let Some(&b) = self.tree.by_dom.get(&id) else {
+            let Some(b) = self.tree.by_dom.get(id) else {
                 continue;
             };
             let (x, y) = ((x as f32).clamp(0.0, mx), (y as f32).clamp(0.0, my));
+            self.tree.book.touched.borrow_mut().push(b);
             let node = &mut self.tree.nodes[b];
             match &mut node.special {
                 // A textarea scrolls its text.
@@ -438,6 +533,49 @@ impl Layout {
     /// layout state was reused or laid out fresh, inline formatting contexts shaped or kept.
     pub fn reuse_stats(&self) -> ReuseStats {
         self.tree.stats
+    }
+
+    /// The box tree, one line per box (for debugging tests).
+    #[doc(hidden)]
+    pub fn debug_boxes(&self) -> String {
+        use std::fmt::Write as _;
+        let mut out = String::new();
+        for n in &self.tree.nodes {
+            if n.kind == boxes::tree::Kind::Vacant {
+                continue;
+            }
+            let _ = writeln!(
+                out,
+                "{:?} {:?} <{}> dom={:?} parent={:?} children={:?} layout={:?} inline={} special={} text={:?} rect={:?}",
+                n.dom.map(|d| d.index()),
+                n.kind,
+                n.tag,
+                n.dom,
+                n.parent.map(|p| self.tree.nodes[p].dom),
+                n.children
+                    .iter()
+                    .map(|&c| self.tree.nodes[c].dom)
+                    .collect::<Vec<_>>(),
+                n.layout_children.borrow().as_ref().map(|l| l.len()),
+                n.inline_layout.is_some(),
+                !matches!(n.special, boxes::tree::Special::None),
+                n.text,
+                (n.layout.layout.location, n.layout.layout.size),
+            );
+            let _ = writeln!(
+                out,
+                "   {:?} unrounded={:?} scroll={:?} hoisted={:?} cb={:?} flags={:?} depth={} sig={}",
+                n.dom.map(|d| d.index()),
+                (n.layout.unrounded.location, n.layout.unrounded.size),
+                n.layout.scroll,
+                n.hoisted_children.borrow().len(),
+                n.oof_containing_block.get().map(|c| self.tree.nodes[c].dom),
+                n.flags,
+                n.depth,
+                n.sig != 0,
+            );
+        }
+        out
     }
 
     /// Box ids the layout keeps for the next one (by key and free): bounded by the largest
@@ -469,6 +607,13 @@ impl Layout {
             "transform-origin",
             "perspective-origin",
         ];
+        // Absolute once computed: border, outline and rule widths, the font size.
+        const ABSOLUTE: [&str; 3] = ["outline-width", "column-rule-width", "font-size"];
+        if ABSOLUTE.contains(&property)
+            || (property.starts_with("border-") && property.ends_with("-width"))
+        {
+            return false;
+        }
         USED.iter().any(|p| property.starts_with(p))
             || property.ends_with("-size")
             || property.contains("width")
@@ -498,7 +643,7 @@ impl Layout {
 
     /// The box of a document node.
     fn bx(&self, id: NodeId) -> Option<BoxId> {
-        self.tree.by_dom.get(&id).copied()
+        self.tree.by_dom.get(id)
     }
 
     /// The border box of a rendered element in document coordinates (`None` for text and

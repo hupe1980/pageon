@@ -274,6 +274,10 @@ impl<'a> Construct<'a> {
 
     /// Fills in the layout children of `id` and, recursively, of each of them.
     fn resolve_layout_children(&mut self, id: BoxId) {
+        // An adopted subtree is constructed as it was.
+        if self.tree[id].adopted {
+            return;
+        }
         let mut collected = LayoutChildren::default();
         self.collect_layout_children(id, &mut collected, None);
         let mut children = collected.children;

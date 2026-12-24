@@ -24,7 +24,7 @@ use style::properties::style_structs::Font;
 use style::queries::values::{
     PrefersColorScheme, PrefersContrast, PrefersReducedMotion, PrefersReducedTransparency,
 };
-use style::selector_parser::SnapshotMap;
+use style::selector_parser::{RestyleDamage, SnapshotMap};
 use style::servo::media_features::PointerCapabilities;
 use style::servo_arc::Arc;
 use style::shared_lock::{SharedRwLock, StylesheetGuards};
@@ -90,10 +90,22 @@ pub struct Page<'a> {
 }
 
 /// What one restyle did.
-#[derive(Debug, Default, Clone, Copy)]
+#[derive(Debug, Default, Clone)]
 pub struct Restyled {
     /// Elements whose style was computed.
     pub styled: usize,
+    /// Elements whose styles were replaced, in traversal order: what a layout has to look at
+    /// again (Stylo's restyle damage, read and cleared once per restyle).
+    pub changed: Vec<Changed>,
+}
+
+/// An element whose styles a restyle replaced.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Changed {
+    /// The element.
+    pub element: NodeId,
+    /// Whether layout can differ (else only painting: a color, an outline).
+    pub layout: bool,
 }
 
 /// Styles a document: the stylist with the user-agent and author sheets, and the style data
@@ -485,9 +497,11 @@ impl Styler {
             registered_speculative_painters: &NoPainters,
         };
         let count = Cell::new(0usize);
+        let changed = std::cell::RefCell::new(Vec::new());
         let traversal = Recalc {
             context,
             count: &count,
+            changed: &changed,
         };
         let token = Recalc::pre_traverse(root, traversal.shared_context());
         if token.should_traverse() {
@@ -497,6 +511,7 @@ impl Styler {
         self.hints_filled = tree.hints_filled.take();
         Restyled {
             styled: count.get(),
+            changed: changed.into_inner(),
         }
     }
 
@@ -1158,6 +1173,7 @@ fn hash(s: &str) -> u64 {
 struct Recalc<'a> {
     context: SharedStyleContext<'a>,
     count: &'a Cell<usize>,
+    changed: &'a std::cell::RefCell<Vec<Changed>>,
 }
 
 // Stylo's traversal is driven through its trait; data is reached through the slots' safe API.
@@ -1172,7 +1188,25 @@ impl<'dom> DomTraversal<N<'dom>> for Recalc<'_> {
             #[allow(unsafe_code)]
             // SAFETY: the traversal is sequential and owns the tree's style data while it runs.
             let mut data = unsafe { el.ensure_data() };
+            let before = data
+                .styles
+                .get_primary()
+                .map(|p| std::ptr::from_ref::<ComputedValues>(p));
             recalc_style_at(self, context, el, &mut data, note_child);
+            // Stylo's damage for what changed (pseudo-elements included); read once and
+            // cleared, as Servo's layout does: else Stylo visits the element on every
+            // traversal that passes its parent.
+            let after = data
+                .styles
+                .get_primary()
+                .map(|p| std::ptr::from_ref::<ComputedValues>(p));
+            if before != after || !data.damage.is_empty() {
+                self.changed.borrow_mut().push(Changed {
+                    element: el.id,
+                    layout: before.is_none() || data.damage.contains(RestyleDamage::RELAYOUT),
+                });
+            }
+            data.clear_restyle_flags_and_damage();
             el.slot().styled_under.set(el.t.dom.parent(el.id));
             el.slot().inherited_from.set(parent_style(el));
             self.count.set(self.count.get() + 1);

@@ -11,6 +11,14 @@ tree from them (elements, text, pseudo-elements, anonymous blocks) and lays it o
 ids. Pass the styles a page keeps up to date (`LayoutOptions::styles`), or the layout styles the
 document itself and keeps its styler for `Layout::again`. `LayoutOptions::styles_only` computes
 styles without boxes. Layout and canvas use bundled fonts without consulting the host.
+
+`Layout::again` lays a changed document out from the previous layout. Boxes keep stable ids.
+With `LayoutOptions::damage` (what the document's style log and the styler's restyle report
+changed since then), subtrees with no change are taken over whole instead of being built again.
+Unchanged text keeps its shaping, unchanged boxes keep Taffy's cache, and rounding to pixels
+redoes only what moved. A page that changes one element and measures, 1,000 times over 6,000
+elements, takes 0.18 ms per step. An oracle test compares every step with a fresh layout, box
+for box and pixel for pixel.
 Liberation matches the metrics of Arial, Times New Roman and Courier New. IBM Plex Sans Arabic,
 M PLUS 1p and Noto Emoji provide script and emoji fallback.
 

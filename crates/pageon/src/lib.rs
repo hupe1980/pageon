@@ -789,6 +789,7 @@ impl Document {
             styles_only: false,
             styles: None,
             fresh: false,
+            damage: None,
         };
         let l = Rc::new(Layout::again(
             &self.dom,

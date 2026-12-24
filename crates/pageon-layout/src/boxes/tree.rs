@@ -111,6 +111,8 @@ pub struct ReuseStats {
     pub shaped: usize,
     /// Inline formatting contexts whose shaped text was carried over.
     pub kept: usize,
+    /// Boxes taken with their unchanged subtree, without being built again.
+    pub adopted: usize,
 }
 
 /// The brush of a span of text: the box whose style it has.
@@ -238,6 +240,11 @@ pub(crate) struct LayoutData {
     pub(crate) hit: std::cell::Cell<bool>,
     /// This layout computed the box's final layout (its cached final layout is this one's).
     pub(crate) performed: bool,
+    /// This layout placed the box (set its unrounded layout).
+    pub(crate) placed: bool,
+    /// The box's document position (unrounded) when its rounded results were made: they
+    /// still hold while it is there and its subtree was not laid out again.
+    pub(crate) rounded_at: Option<(f32, f32)>,
     pub(crate) unrounded: taffy::Layout,
     pub(crate) layout: taffy::Layout,
     /// Content scroll offset (CSS px).
@@ -393,6 +400,14 @@ pub(crate) struct Node {
     /// (Stylo makes new styles for a whole subtree when an ancestor recascades, mostly with
     /// equal values), new otherwise ([`style_tokens`]).
     pub(crate) style_token: u64,
+    /// Taken as it was from the previous build, with its subtree: nothing in the subtree
+    /// changed ([`Tree::adopt`]). Construction and signatures skip it.
+    pub(crate) adopted: bool,
+    /// A floated box is in the subtree (below this box, set with the signature): layout
+    /// beside floats needs looking at only there.
+    pub(crate) floats_below: bool,
+    /// Depth in the document (boxes deeper than `MAX_DEPTH` are placed higher).
+    pub(crate) depth: u32,
 }
 
 impl Node {
@@ -435,6 +450,9 @@ impl Node {
             prev_special: Special::None,
             prev_style: None,
             style_token: 0,
+            adopted: false,
+            floats_below: false,
+            depth: 0,
         }
     }
 
@@ -490,6 +508,9 @@ impl Node {
             prev_special,
             prev_style,
             style_token,
+            adopted,
+            floats_below,
+            depth,
         } = self;
         if carry {
             *prev_sig = *sig;
@@ -507,6 +528,7 @@ impl Node {
             layout.clear();
             layout.unrounded = taffy::Layout::new();
             layout.layout = taffy::Layout::new();
+            layout.rounded_at = None;
             layout.scroll = kurbo::Vec2::ZERO;
             *detailed_layout_info = taffy::DetailedLayoutInfo::None;
             hoisted_children.get_mut().clear();
@@ -537,6 +559,9 @@ impl Node {
         mask_images.clear();
         *pseudos_flushed = false;
         *my_epoch = epoch;
+        *adopted = false;
+        *floats_below = false;
+        *depth = 0;
     }
 
     pub(crate) fn attr(&self, name: &LocalName) -> Option<&str> {
@@ -653,7 +678,7 @@ pub(crate) struct Tree {
     /// floats' exclusions, so the next layout cannot take it over.
     pub(crate) floated: Vec<bool>,
     /// Boxes by document node.
-    pub(crate) by_dom: HashMap<NodeId, BoxId>,
+    pub(crate) by_dom: ByDom,
     /// Decoded images (`<img>`, CSS backgrounds), by absolute URL.
     pub(crate) images: Option<Images>,
     /// Image URLs the document uses that `images` does not know.
@@ -663,6 +688,106 @@ pub(crate) struct Tree {
     /// Image lookups of this layout by URL as written (pages repeat icons on many boxes).
     pub(crate) looked_up: HashMap<String, Option<Arc<Decoded>>>,
     pub(crate) base: Option<url::Url>,
+    /// What the build read besides the document and styles (images, redactions, base URL):
+    /// another value next time and nothing is adopted.
+    pub(crate) inputs: u64,
+    /// While building: per document node (by index), whether it changed ([`DIRTY`]) or a
+    /// flat-tree descendant did ([`BELOW`]). Empty: nothing is adopted.
+    pub(crate) dirty: Vec<u8>,
+    pub(crate) book: Book,
+}
+
+/// What keeps the passes of a layout to the boxes that changed.
+#[derive(Default)]
+pub(crate) struct Book {
+    /// Boxes placed (renewed or new) by this build.
+    pub(crate) placed: Vec<BoxId>,
+    /// Boxes whose state for one layout (cache hit, laid out, placed, scrolled) a layout set:
+    /// the next one resets only these.
+    pub(crate) touched: std::cell::RefCell<Vec<BoxId>>,
+    /// Boxes that are not vacant after the last build.
+    pub(crate) live: usize,
+    /// Of those, the slots this build placed a box in.
+    pub(crate) reused: usize,
+    /// Adopted element boxes.
+    pub(crate) adopted_elements: usize,
+    /// The layout children placed boxes had before: a box no layout lists again may keep a
+    /// layout parent that does not hold it.
+    pub(crate) orphans: Vec<BoxId>,
+}
+
+/// The node itself changed (attributes, children, text, state, styles).
+const DIRTY: u8 = 1;
+/// A flat-tree descendant changed.
+const BELOW: u8 = 2;
+
+/// Marks what `damage` names and, up the flat tree (through shadow roots to their hosts),
+/// its ancestors. A change at or under a shadow host's light child can move it to another
+/// slot: the host's slots are marked too.
+fn mark_dirty(dom: &Dom, damage: &crate::Damage, dirty: &mut Vec<u8>) {
+    dirty.resize(dom.index_bound(), 0);
+    let mut hosts: Vec<NodeId> = Vec::new();
+    let mut work: Vec<NodeId> = damage
+        .nodes()
+        .iter()
+        .copied()
+        .chain(damage.restyled().iter().map(|c| c.element))
+        .collect();
+    let up = |n: NodeId| dom.host(n).or_else(|| dom.parent(n));
+    while let Some(n) = work.pop() {
+        let i = n.index() as usize;
+        if dom.get(n).is_none() || i >= dirty.len() || dirty[i] & DIRTY != 0 {
+            continue;
+        }
+        dirty[i] |= DIRTY;
+        for host in [Some(n), dom.parent(n)].into_iter().flatten() {
+            if let Some(root) = dom.shadow_root(host)
+                && !hosts.contains(&host)
+            {
+                hosts.push(host);
+                work.extend(dom.traverse(root).filter_map(|e| match e {
+                    pageon_dom::Edge::Enter(s) if dom.get(s).is_some_and(|n| n.is_html("slot")) => {
+                        Some(s)
+                    }
+                    _ => None,
+                }));
+            }
+        }
+        // Up the flat tree: a host's light child is under its slot there (and under the
+        // host in the document).
+        let mut starts = vec![n];
+        while let Some(start) = starts.pop() {
+            if dom
+                .parent(start)
+                .is_some_and(|h| dom.shadow_root(h).is_some())
+                && let Some(slot) = dom.assigned_slot(start)
+            {
+                starts.push(slot);
+            }
+            if start != n {
+                // A slot: under it in the flat tree.
+                let j = start.index() as usize;
+                if j >= dirty.len() || dirty[j] != 0 {
+                    continue;
+                }
+                dirty[j] |= BELOW;
+            }
+            let mut a = up(start);
+            while let Some(p) = a {
+                let j = p.index() as usize;
+                if j >= dirty.len() || dirty[j] != 0 {
+                    break;
+                }
+                dirty[j] |= BELOW;
+                if dom.parent(p).is_some_and(|h| dom.shadow_root(h).is_some())
+                    && let Some(slot) = dom.assigned_slot(p)
+                {
+                    starts.push(slot);
+                }
+                a = up(p);
+            }
+        }
+    }
 }
 
 /// What a build takes besides the document.
@@ -680,7 +805,29 @@ pub(crate) struct Build<'a> {
     pub(crate) viewport: crate::Viewport,
     /// Elements by `id`, indexed once when an inline `<svg>` first refers outside itself.
     pub(crate) ids: std::cell::RefCell<Option<std::collections::HashMap<String, NodeId>>>,
+    /// What changed since the previous tree was built (with `reuse`): unchanged subtrees
+    /// are adopted as they are. `None`: unknown.
+    pub(crate) damage: Option<&'a crate::Damage>,
 }
+
+impl Build<'_> {
+    /// The inputs besides document and styles ([`Tree::inputs`]).
+    fn inputs(&self) -> u64 {
+        use std::hash::{BuildHasher as _, Hash as _, Hasher as _};
+        let mut h = foldhash::fast::FixedState::with_seed(0x1a70_0b5e).build_hasher();
+        self.images.map(Images::generation).hash(&mut h);
+        self.redact.hash(&mut h);
+        self.base.hash(&mut h);
+        h.finish()
+    }
+}
+
+/// Elements whose box, or whose children's boxes, construction makes its own way: never
+/// adopted, and their children neither.
+const SPECIAL_TAGS: [&str; 18] = [
+    "fieldset", "legend", "details", "summary", "button", "select", "option", "optgroup",
+    "datalist", "input", "textarea", "img", "iframe", "svg", "video", "canvas", "object", "embed",
+];
 
 /// Attributes layout reads.
 const ATTRS: [&str; 15] = [
@@ -699,6 +846,18 @@ pub(crate) fn redact(text: &str, secrets: &[String]) -> String {
 }
 
 /// The URL of a `srcset`'s `1x` candidate, else its first.
+/// The URL an `<img>` (its `src`, else its 1x `srcset` candidate) or an image `<input>` (its
+/// `src`) shows.
+fn image_url(node: &pageon_dom::Node) -> Option<String> {
+    let src = node.attr("src").filter(|s| !s.trim().is_empty());
+    if node.is_html("input") {
+        return node.attr("src").map(str::to_string);
+    }
+    let srcset = node.attr("srcset").filter(|s| !s.trim().is_empty());
+    src.map(str::to_string)
+        .or_else(|| srcset.and_then(srcset_1x))
+}
+
 fn srcset_1x(srcset: &str) -> Option<String> {
     let candidates: Vec<(&str, Option<&str>)> = srcset
         .split(',')
@@ -735,33 +894,94 @@ fn text_input(kind: Option<&str>) -> bool {
     )
 }
 
+/// Boxes by document node: a table by node slot, holding the node's handle so a removed
+/// node's handle finds nothing once its slot is reused. Lookups and inserts index, no hashing.
+#[derive(Default, Clone)]
+pub(crate) struct ByDom(Vec<(NodeId, u32)>);
+
+impl ByDom {
+    const NONE: u32 = u32::MAX;
+
+    /// The box of `id`, if it has one.
+    pub(crate) fn get(&self, id: NodeId) -> Option<BoxId> {
+        match self.0.get(id.index() as usize) {
+            Some(&(n, b)) if n == id && b != Self::NONE => Some(b as BoxId),
+            _ => None,
+        }
+    }
+
+    pub(crate) fn insert(&mut self, id: NodeId, b: BoxId) {
+        let i = id.index() as usize;
+        if self.0.len() <= i {
+            self.0.resize(i + 1, (id, Self::NONE));
+        }
+        self.0[i] = (id, b as u32);
+    }
+
+    /// Empties the table for a document with `bound` node slots.
+    pub(crate) fn reset(&mut self, bound: usize, any: NodeId) {
+        self.0.clear();
+        self.0.resize(bound, (any, Self::NONE));
+    }
+
+    /// Every box with a document node.
+    #[cfg(test)]
+    pub(crate) fn values(&self) -> impl Iterator<Item = BoxId> + '_ {
+        self.0
+            .iter()
+            .filter(|e| e.1 != Self::NONE)
+            .map(|e| e.1 as BoxId)
+    }
+}
+
 impl Tree {
     /// Builds the tree of the rendered part of `dom`'s flat tree with the styler's styles.
     pub(crate) fn build(dom: &Dom, b: &Build<'_>) -> Self {
         // Box ids from the previous tree; its nodes stay for the reuse after construction.
         // The previous tree's boxes stay in their slots and are renewed in place; without
         // reuse they are dropped and ids start over.
-        let (mut ids, mut nodes, mut by_dom, floated, epoch) = match b.recycle.borrow_mut().as_mut()
-        {
-            Some(prev) => (
-                std::mem::take(&mut prev.ids),
-                std::mem::take(&mut prev.nodes),
-                std::mem::take(&mut prev.by_dom),
-                std::mem::take(&mut prev.floated),
-                prev.epoch.wrapping_add(1).max(1),
-            ),
-            None => (Ids::default(), Vec::new(), HashMap::new(), Vec::new(), 1),
-        };
+        let (mut ids, mut nodes, mut by_dom, floated, epoch, inputs, mut dirty, mut book) =
+            match b.recycle.borrow_mut().as_mut() {
+                Some(prev) => (
+                    std::mem::take(&mut prev.ids),
+                    std::mem::take(&mut prev.nodes),
+                    std::mem::take(&mut prev.by_dom),
+                    std::mem::take(&mut prev.floated),
+                    prev.epoch.wrapping_add(1).max(1),
+                    prev.inputs,
+                    std::mem::take(&mut prev.dirty),
+                    std::mem::take(&mut prev.book),
+                ),
+                None => (
+                    Ids::default(),
+                    Vec::new(),
+                    ByDom::default(),
+                    Vec::new(),
+                    1,
+                    0,
+                    Vec::new(),
+                    Book::default(),
+                ),
+            };
         // The document box is always 0: ids of another document start over.
-        if !b.reuse || ids.map.get(&Key::Dom(dom.root())).is_none_or(|&r| r != 0) {
+        let fresh = !b.reuse || ids.map.get(&Key::Dom(dom.root())).is_none_or(|&r| r != 0);
+        if fresh {
             ids = Ids::default();
             nodes.clear();
+            book = Book::default();
         }
-        by_dom.clear();
+        book.placed.clear();
+        book.orphans.clear();
+        book.reused = 0;
+        book.adopted_elements = 0;
+        // Unchanged subtrees are adopted when what changed is known and nothing else the
+        // build reads did.
+        let adopt = !fresh && inputs == b.inputs() && b.damage.is_some_and(crate::Damage::is_known);
+        dirty.clear();
+        by_dom.reset(dom.index_bound(), dom.root());
         // About one box per node, and a few anonymous ones.
         let estimate = dom.index_bound() + dom.index_bound() / 8;
         nodes.reserve(estimate.saturating_sub(nodes.capacity()));
-        by_dom.reserve(dom.index_bound().saturating_sub(by_dom.capacity()));
         let mut t = Self {
             nodes,
             ids,
@@ -774,6 +994,9 @@ impl Tree {
             applied: 0,
             looked_up: HashMap::new(),
             base: url::Url::parse(b.base).ok(),
+            inputs: b.inputs(),
+            dirty,
+            book,
         };
         let root = t.place_new(Key::Dom(dom.root()), Kind::Document, Some(dom.root()));
         t.by_dom.insert(dom.root(), root);
@@ -783,6 +1006,9 @@ impl Tree {
             for (c, s) in dom.slot_assignments(host) {
                 slotted.entry(s).or_default().push(c);
             }
+        }
+        if let Some(damage) = b.damage.filter(|_| adopt) {
+            mark_dirty(dom, damage, &mut t.dirty);
         }
         // Depth-first in document order, without recursion (pages nest arbitrarily deep).
         let mut work: Vec<(NodeId, BoxId, usize)> =
@@ -805,22 +1031,161 @@ impl Tree {
             self.nodes
                 .push(Node::new(self.nodes.len(), Kind::Vacant, None));
         }
+        // After a build every box that is not vacant is live: this slot held one.
+        self.book.reused += usize::from(self.nodes[id].kind != Kind::Vacant);
+        if let Some(old) = self.nodes[id].layout_children.get_mut().take() {
+            self.book.orphans.extend(old);
+        }
         self.nodes[id].renew(id, key, kind, dom, self.epoch);
+        self.book.placed.push(id);
         id
+    }
+
+    /// The previous box of element `id` when it can be taken with its subtree as it is:
+    /// nothing at or under `id` changed ([`mark_dirty`]), the box was under the same parent
+    /// at the same depth, and it is a block-level box in flow whose parent builds it the same
+    /// way whatever its siblings are (no table, list, fieldset or form control around it).
+    fn adoptable(&self, id: NodeId, parent: BoxId, depth: usize) -> Option<BoxId> {
+        use style::values::specified::box_::{DisplayInside, DisplayOutside};
+        if self.dirty.get(id.index() as usize) != Some(&0) || depth > MAX_DEPTH {
+            return None;
+        }
+        let &old = self.ids.map.get(&Key::Dom(id))?;
+        let n = self.nodes.get(old)?;
+        if n.kind != Kind::Element
+            || n.epoch == self.epoch
+            || n.dom != Some(id)
+            || n.depth as usize != depth
+            || n.parent != Some(parent)
+        {
+            return None;
+        }
+        let flow = |s: &ComputedValues| {
+            let d = s.get_box().display;
+            !d.is_list_item()
+                && matches!(
+                    d.inside(),
+                    DisplayInside::Flow
+                        | DisplayInside::FlowRoot
+                        | DisplayInside::Flex
+                        | DisplayInside::Grid
+                )
+        };
+        let style = n.style.as_ref()?;
+        let b = style.get_box();
+        if b.display.outside() != DisplayOutside::Block
+            || !flow(style)
+            || b.position.is_absolutely_positioned()
+            || b.float != style::values::computed::Float::None
+            || SPECIAL_TAGS.contains(&&*n.tag)
+        {
+            return None;
+        }
+        let p = &self.nodes[parent];
+        let fits = match p.kind {
+            Kind::Document => true,
+            Kind::Element => {
+                !SPECIAL_TAGS.contains(&&*p.tag)
+                    && p.style.as_deref().is_some_and(|s| {
+                        flow(s) && s.get_box().display.outside() != DisplayOutside::None
+                    })
+            }
+            _ => false,
+        };
+        fits.then_some(old)
+    }
+
+    /// Takes box `old` and its subtree (pseudo-elements and anonymous boxes included) into
+    /// this build as they are, under `parent`: their signatures, shaped text and layout
+    /// state stay; paint state is made again per layout.
+    fn adopt(&mut self, dom: &Dom, old: BoxId, parent: BoxId) {
+        let epoch = self.epoch;
+        let mut stack = vec![old];
+        let mut images = Vec::new();
+        while let Some(x) = stack.pop() {
+            let n = &mut self.nodes[x];
+            if n.epoch == epoch {
+                continue;
+            }
+            n.epoch = epoch;
+            n.adopted = true;
+            n.prev_sig = n.sig;
+            n.prev_kind = n.kind;
+            // Written only when there is something to drop (most boxes have nothing).
+            if n.prev_inline.is_some() {
+                n.prev_inline = None;
+            }
+            if !matches!(n.prev_special, Special::None) {
+                n.prev_special = Special::None;
+            }
+            if n.prev_style.is_some() {
+                n.prev_style = None;
+            }
+            if n.paint_children.get_mut().is_some() {
+                *n.paint_children.get_mut() = None;
+            }
+            if n.stacking_context.get().is_some() {
+                n.stacking_context = std::cell::OnceCell::new();
+            }
+            n.transform.set(None);
+            n.scrollable_overflow.set(kurbo::Rect::ZERO);
+            n.background_images.clear();
+            n.mask_images.clear();
+            // Document-space unions: the subtree may have moved.
+            if let Some(t) = n.inline_layout.as_mut()
+                && t.span_bounds.get().is_some()
+            {
+                t.span_bounds = std::cell::OnceCell::new();
+            }
+            match n.special {
+                // A frame's document is embedded after each layout.
+                Special::SubDocument(_) => n.special = Special::None,
+                Special::Image(_) => images.extend(n.dom),
+                _ => {}
+            }
+            if let Some(d) = n.dom {
+                self.by_dom.insert(d, x);
+            }
+            stack.extend(n.children.iter().copied());
+            stack.extend(n.before);
+            stack.extend(n.after);
+            if let Some(l) = n.layout_children.get_mut() {
+                stack.extend(l.iter().copied());
+            }
+            self.stats.adopted += 1;
+            self.book.adopted_elements += usize::from(n.is_element());
+        }
+        // The images the subtree shows count as used, and unknown ones as wanted.
+        for d in images {
+            if let Some(url) = dom.get(d).and_then(image_url) {
+                self.image(&url);
+            }
+        }
+        self.nodes[parent].children.push(old);
     }
 
     /// After construction: slots no box of this build took become vacant (their old boxes
     /// and state dropped), and ids without a box are freed.
     pub(crate) fn finish(&mut self) {
         let epoch = self.epoch;
-        for (i, n) in self.nodes.iter_mut().enumerate() {
-            if n.epoch != epoch && n.kind != Kind::Vacant {
-                *n = Node::new(i, Kind::Vacant, None);
+        // Boxes of the last build neither placed again nor adopted: their slots go vacant.
+        let stale = self.book.live > self.stats.adopted + self.book.reused;
+        if stale {
+            for (i, n) in self.nodes.iter_mut().enumerate() {
+                if n.epoch != epoch && n.kind != Kind::Vacant {
+                    *n = Node::new(i, Kind::Vacant, None);
+                }
             }
-            // What construction did not take is not kept for another build.
-            n.prev_inline = None;
         }
-        self.ids.finish(&self.nodes);
+        // What construction did not take is not kept for another build.
+        for &id in &self.book.placed {
+            self.nodes[id].prev_inline = None;
+        }
+        self.book.live = self.stats.adopted + self.book.placed.len();
+        // No slot went vacant: the ids' keys and free list are as allocation left them.
+        if stale {
+            self.ids.finish(&self.nodes);
+        }
     }
 
     /// Flat-tree children of `id`: a host's shadow tree, a slot's assigned nodes (else its
@@ -864,6 +1229,10 @@ impl Tree {
                 None
             }
             NodeData::Element { name, attrs, .. } => {
+                if let Some(old) = self.adoptable(id, parent, depth) {
+                    self.adopt(dom, old, parent);
+                    return None;
+                }
                 let styles = b.styler.element_styles(dom, id)?;
                 let style = styles.get_primary().cloned()?;
                 let local = name.local.clone();
@@ -881,6 +1250,7 @@ impl Tree {
                 }
                 n.tag = local.clone();
                 n.parent = Some(parent);
+                n.depth = u32::try_from(depth).unwrap_or(u32::MAX);
                 let undisplayed = style.slow_clone_display().is_none();
                 n.style = Some(style);
                 self.by_dom.insert(id, me);
@@ -1005,8 +1375,7 @@ impl Tree {
                         .attrs
                         .push((local_name!("alt"), redact(alt, b.redact)));
                 }
-                let candidate = srcset.filter(|_| src.is_none()).and_then(srcset_1x);
-                let image = src.or(candidate.as_deref()).and_then(|s| self.image(s));
+                let image = image_url(node).and_then(|s| self.image(&s));
                 self.nodes[me].special = Special::Image(image);
             }
             "input" => {
@@ -1020,7 +1389,7 @@ impl Tree {
                         self.nodes[me].special = Special::Checkbox(checked);
                     }
                     Some("image") => {
-                        let image = node.attr("src").and_then(|s| self.image(s));
+                        let image = image_url(node).and_then(|s| self.image(&s));
                         self.nodes[me].special = Special::Image(image);
                     }
                     _ if text_input(kind) => {
@@ -1097,12 +1466,15 @@ impl Tree {
             epoch: 1,
             stats: ReuseStats::default(),
             floated: Vec::new(),
-            by_dom: HashMap::new(),
+            by_dom: ByDom::default(),
             images: None,
             wanted: Vec::new(),
             applied: 0,
             looked_up: HashMap::new(),
             base: None,
+            inputs: 0,
+            dirty: Vec::new(),
+            book: Book::default(),
         };
         t.place_new(Key::Child(usize::MAX, 0), Kind::Document, None);
         t
@@ -1119,14 +1491,22 @@ impl Tree {
 /// same boxes and Taffy sees the same inputs from inside the subtree.
 pub(crate) fn sign(tree: &mut Tree) {
     style_tokens(tree);
-    for n in &mut tree.nodes {
-        n.sig = 0;
-    }
+    // Placed boxes start without one (`Node::renew`); adopted boxes keep theirs: nothing in
+    // their subtrees changed.
     let mut stack = vec![(tree.root(), false)];
     while let Some((id, done)) = stack.pop() {
         if done {
             let sig = node_sig(tree, id);
-            tree.nodes[id].sig = sig;
+            let mut below = false;
+            sig_children(&tree.nodes[id], |c| {
+                let n = &tree.nodes[c];
+                below |= n.floats_below
+                    || n.primary_styles()
+                        .is_some_and(|s| s.get_box().float != style::values::computed::Float::None);
+            });
+            let n = &mut tree.nodes[id];
+            n.sig = sig;
+            n.floats_below = below;
             continue;
         }
         if tree.nodes[id].sig != 0 {
@@ -1155,11 +1535,11 @@ fn sig_children(n: &Node, mut f: impl FnMut(BoxId)) {
 /// box's id: unique). Runs again harmlessly (the same tokens come out).
 fn style_tokens(tree: &mut Tree) {
     let epoch = tree.epoch;
-    for n in tree
-        .nodes
-        .iter_mut()
-        .filter(|n| n.kind != Kind::Vacant && n.epoch == epoch)
-    {
+    for &id in &tree.book.placed {
+        let n = &mut tree.nodes[id];
+        if n.kind == Kind::Vacant {
+            continue;
+        }
         let same = n.style_token != 0
             && match (&n.style, &n.prev_style) {
                 (Some(a), Some(b)) => same_values(a, b),
@@ -1301,6 +1681,7 @@ mod tests {
                 base: "about:blank",
                 viewport: crate::Viewport::default(),
                 ids: std::cell::RefCell::new(None),
+                damage: None,
             },
         )
     }
