@@ -2442,7 +2442,7 @@ dependencies = [
 
 [[package]]
 name = "pageon"
-version = "0.10.0"
+version = "0.11.0"
 dependencies = [
  "assert_cmd",
  "aws-lc-rs",
@@ -2484,7 +2484,7 @@ dependencies = [
 
 [[package]]
 name = "pageon-agent"
-version = "0.10.0"
+version = "0.11.0"
 dependencies = [
  "fancy-regex 0.22.0",
  "flate2",
@@ -2498,7 +2498,7 @@ dependencies = [
 
 [[package]]
 name = "pageon-ax"
-version = "0.10.0"
+version = "0.11.0"
 dependencies = [
  "foldhash",
  "pageon-dom",
@@ -2507,7 +2507,7 @@ dependencies = [
 
 [[package]]
 name = "pageon-dom"
-version = "0.10.0"
+version = "0.11.0"
 dependencies = [
  "encoding_rs",
  "fancy-regex 0.22.0",
@@ -2520,7 +2520,7 @@ dependencies = [
 
 [[package]]
 name = "pageon-env"
-version = "0.10.0"
+version = "0.11.0"
 dependencies = [
  "aws-lc-rs",
  "base64 0.23.1",
@@ -2539,7 +2539,7 @@ dependencies = [
 
 [[package]]
 name = "pageon-js"
-version = "0.10.0"
+version = "0.11.0"
 dependencies = [
  "aws-lc-rs",
  "base64 0.23.1",
@@ -2565,7 +2565,7 @@ dependencies = [
 
 [[package]]
 name = "pageon-layout"
-version = "0.10.0"
+version = "0.11.0"
 dependencies = [
  "anyrender",
  "anyrender_vello_cpu",
@@ -2602,7 +2602,7 @@ dependencies = [
 
 [[package]]
 name = "pageon-net"
-version = "0.10.0"
+version = "0.11.0"
 dependencies = [
  "pageon-env",
  "psl",
@@ -2613,7 +2613,7 @@ dependencies = [
 
 [[package]]
 name = "pageon-pdf"
-version = "0.10.0"
+version = "0.11.0"
 dependencies = [
  "icu_normalizer",
  "lopdf",
@@ -2622,7 +2622,7 @@ dependencies = [
 
 [[package]]
 name = "pageon-py"
-version = "0.10.0"
+version = "0.11.0"
 dependencies = [
  "pageon-agent",
  "pyo3",
@@ -2630,7 +2630,7 @@ dependencies = [
 
 [[package]]
 name = "pageon-style"
-version = "0.10.0"
+version = "0.11.0"
 dependencies = [
  "app_units",
  "cssparser",
@@ -2648,7 +2648,7 @@ dependencies = [
 
 [[package]]
 name = "pageon-transport"
-version = "0.10.0"
+version = "0.11.0"
 dependencies = [
  "async-compression",
  "aws-lc-rs",
@@ -4885,7 +4885,7 @@ checksum = "ec7a2a501ed189703dba8b08142f057e887dfc4b2cc4db2d343ac6376ba3e0b9"
 
 [[package]]
 name = "xtask"
-version = "0.10.0"
+version = "0.11.0"
 dependencies = [
  "sha2",
  "toml",
