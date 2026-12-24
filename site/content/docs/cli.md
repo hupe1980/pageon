@@ -232,7 +232,7 @@ Saves one site as Markdown, politely and within limits (`--limit` 100, `--depth`
 | `--cross-site-writes refuse` | Refuse writes to a site after reading another, unless approved ([cross-site writes](@/docs/security.md#cross-site-writes)) |
 | `--robots respect` | Honour robots.txt for single pages too (crawls do by default) |
 | `--robots ignore` | Crawls skip robots.txt too |
-| `--timeout SECS` · `--max-bytes BYTES` | Network limits; `fetch` gives the whole page `--timeout` and answers with what loaded by then |
+| `--timeout SECS` · `--max-bytes BYTES` | Network limits; `fetch` gives the whole page `--timeout` and answers with what loaded by then. A request without progress for 15 s fails |
 
 ## Exit codes
 

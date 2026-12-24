@@ -1,0 +1,245 @@
+//! Answers arrive when they arrive: a slow response holds up only what waits for it, and a
+//! replay delivers each answer as late as it came when recorded.
+// Timing the loads from outside is the point of these tests.
+#![allow(clippy::disallowed_methods)]
+
+use std::io::{Read as _, Write as _};
+use std::process::Command;
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::time::{Duration, Instant};
+
+/// Requests being answered at once, and the most there were (all tests of this file).
+static ACTIVE: AtomicUsize = AtomicUsize::new(0);
+static MOST: AtomicUsize = AtomicUsize::new(0);
+
+/// Paths answered this late; the rest at once.
+fn delay(path: &str) -> Duration {
+    match path {
+        "/slow.js" | "/slow-data" => Duration::from_millis(1500),
+        "/never" => Duration::from_secs(20),
+        "/late" => Duration::from_secs(7),
+        p if p.starts_with("/n?") => Duration::from_millis(50),
+        _ => Duration::ZERO,
+    }
+}
+
+fn body(path: &str, page: &'static str) -> (&'static str, &'static str) {
+    match path {
+        "/" => ("text/html", page),
+        "/slow.js" => ("text/javascript", "out('slow')"),
+        "/fast.js" => ("text/javascript", "out('fast')"),
+        "/a.js" => ("text/javascript", "out('a')"),
+        "/b.js" => ("text/javascript", "out('b')"),
+        "/m.js" => (
+            "text/javascript",
+            "import {x} from '/x.js'; import {y} from '/y.js'; out('module' + x + y);",
+        ),
+        "/x.js" => ("text/javascript", "export const x = 'X';"),
+        // Keeps the next page loading past the first page's `/late` answer.
+        "/other" => (
+            "text/html",
+            "<title>other</title><p>the next page</p><script>fetch('/never')</script>",
+        ),
+        "/y.js" => ("text/javascript", "export const y = 'Y';"),
+        _ => ("text/plain", "data"),
+    }
+}
+
+/// A local server for `page`, each path answered after [`delay`].
+fn serve(page: &'static str) -> String {
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap_or_else(|e| panic!("{e}"));
+    let origin = format!(
+        "http://127.0.0.1:{}",
+        listener.local_addr().map(|a| a.port()).unwrap_or(0)
+    );
+    std::thread::spawn(move || {
+        for stream in listener.incoming().flatten() {
+            std::thread::spawn(move || {
+                let mut s = stream;
+                let mut buf = vec![0u8; 16384];
+                let n = s.read(&mut buf).unwrap_or(0);
+                let head = String::from_utf8_lossy(&buf[..n]);
+                let path = head.split(' ').nth(1).unwrap_or("/").to_string();
+                let now = ACTIVE.fetch_add(1, Ordering::SeqCst) + 1;
+                MOST.fetch_max(now, Ordering::SeqCst);
+                std::thread::sleep(delay(&path));
+                ACTIVE.fetch_sub(1, Ordering::SeqCst);
+                let (ty, body) = body(&path, page);
+                let _ = write!(
+                    s,
+                    "HTTP/1.1 200 OK\r\ncontent-type: {ty}\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{body}",
+                    body.len()
+                );
+            });
+        }
+    });
+    origin
+}
+
+fn fetch(page: &'static str, extra: &[&str]) -> (String, Duration) {
+    let origin = serve(page);
+    let t = Instant::now();
+    let out = Command::new(env!("CARGO_BIN_EXE_pageon"))
+        .args(["fetch", &origin, "--local"])
+        .args(extra)
+        .output()
+        .unwrap_or_else(|e| panic!("{e}"));
+    let text = String::from_utf8_lossy(&out.stdout).into_owned();
+    assert!(
+        out.status.success(),
+        "{text}\n{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    (text, t.elapsed())
+}
+
+/// The words `out()` wrote, in order.
+fn words(text: &str, of: &[&str]) -> Vec<String> {
+    text.split_whitespace()
+        .filter(|w| of.contains(w))
+        .map(str::to_string)
+        .collect()
+}
+
+#[test]
+fn a_slow_script_holds_up_neither_timers_nor_other_scripts() {
+    const PAGE: &str = concat!(
+        "<title>t</title><p id=out></p><script>function out(s){document.getElementById('out').append(' ' + s)}",
+        "for (const u of ['/slow.js', '/fast.js']) { const s = document.createElement('script'); s.src = u; document.head.append(s); }",
+        "setTimeout(() => out('timer'), 300);</script>"
+    );
+    let (text, took) = fetch(PAGE, &[]);
+    assert_eq!(
+        words(&text, &["slow", "fast", "timer"]),
+        ["fast", "timer", "slow"],
+        "{text}"
+    );
+    assert!(took < Duration::from_secs(8), "took {took:?}");
+}
+
+#[test]
+fn fetches_complete_in_the_order_their_answers_come() {
+    const PAGE: &str = concat!(
+        "<title>t</title><p id=out></p><script>function out(s){document.getElementById('out').append(' ' + s)}",
+        "fetch('/slow-data').then(r => r.text()).then(() => out('slowdata'));",
+        "fetch('/fast-data').then(r => r.text()).then(() => out('fastdata'));</script>"
+    );
+    let (text, _) = fetch(PAGE, &[]);
+    assert_eq!(
+        words(&text, &["slowdata", "fastdata"]),
+        ["fastdata", "slowdata"],
+        "{text}"
+    );
+}
+
+#[test]
+fn a_quiet_page_is_ready_without_its_last_slow_request() {
+    const PAGE: &str = concat!(
+        "<title>t</title><p id=out></p><script>function out(s){document.getElementById('out').append(' ' + s)}",
+        "fetch('/never'); fetch('/fast-data').then(() => out('ready'));</script>"
+    );
+    let (text, took) = fetch(PAGE, &[]);
+    assert!(text.contains("ready"), "{text}");
+    // `/never` answers after 20 s: the page is idle 500 ms after its last task.
+    assert!(took < Duration::from_secs(10), "took {took:?}");
+}
+
+#[test]
+fn a_replay_delivers_answers_in_the_order_they_came() {
+    const PAGE: &str = concat!(
+        "<title>t</title><p id=out></p><script>function out(s){document.getElementById('out').append(' ' + s)}",
+        "fetch('/slow-data').then(r => r.text()).then(() => out('slowdata'));",
+        "fetch('/fast-data').then(r => r.text()).then(() => out('fastdata'));",
+        "setTimeout(() => out('timer'), 300);</script>"
+    );
+    let dir = tempfile::tempdir().unwrap_or_else(|e| panic!("{e}"));
+    let rec = dir.path().join("rec.json");
+    let rec = rec.to_string_lossy().into_owned();
+    let origin = serve(PAGE);
+    let run = |args: &[&str]| {
+        let out = Command::new(env!("CARGO_BIN_EXE_pageon"))
+            .args(["fetch", &origin, "--local"])
+            .args(args)
+            .output()
+            .unwrap_or_else(|e| panic!("{e}"));
+        assert!(
+            out.status.success(),
+            "{}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+        String::from_utf8_lossy(&out.stdout).into_owned()
+    };
+    let live = run(&["--record", &rec]);
+    let order = ["slowdata", "fastdata", "timer"];
+    assert_eq!(
+        words(&live, &order),
+        ["fastdata", "timer", "slowdata"],
+        "{live}"
+    );
+    let first = run(&["--replay", &rec]);
+    let second = run(&["--replay", &rec]);
+    assert_eq!(first, second);
+    assert_eq!(words(&first, &order), words(&live, &order), "{first}");
+}
+
+#[test]
+fn inserted_scripts_are_async_unless_set_otherwise_and_then_run_in_order() {
+    const PAGE: &str = concat!(
+        "<title>t</title><p id=out></p><script>function out(s){document.getElementById('out').append(' ' + s)}",
+        "const made = document.createElement('script'); out('made' + made.async);",
+        "for (const u of ['/slow.js', '/fast.js']) { const s = document.createElement('script'); s.async = false; s.src = u; document.head.append(s); }",
+        "out('ordered' + document.head.lastElementChild.async);</script>",
+        "<script id=parsed>out('parsed' + document.getElementById('parsed').async)</script>"
+    );
+    let (text, _) = fetch(PAGE, &[]);
+    assert_eq!(
+        words(
+            &text,
+            &["madetrue", "orderedfalse", "parsedfalse", "slow", "fast"]
+        ),
+        ["madetrue", "orderedfalse", "parsedfalse", "slow", "fast"],
+        "{text}"
+    );
+}
+
+#[test]
+fn a_page_sending_hundreds_of_reads_has_a_bounded_number_on_their_way() {
+    const PAGE: &str = concat!(
+        "<title>t</title><p id=out></p><script>function out(s){document.getElementById('out').append(' ' + s)}",
+        "Promise.all(Array.from({length: 300}, (_, i) => fetch('/n?' + i).then(r => r.text())))",
+        ".then(all => out('got' + all.length));</script>"
+    );
+    let (text, _) = fetch(PAGE, &["--timeout", "60"]);
+    assert!(text.contains("got300"), "{text}");
+    // At most 256 of its own, and the few of the other tests running beside it.
+    let most = MOST.load(Ordering::SeqCst);
+    assert!(most <= 256 + 8, "{most} at once");
+}
+
+#[test]
+fn a_module_loading_while_a_fetch_is_on_its_way_runs_before_that_fetch_completes() {
+    const PAGE: &str = concat!(
+        "<title>t</title><p id=out></p><script>function out(s){document.getElementById('out').append(' ' + s)}",
+        "fetch('/slow-data').then(r => r.text()).then(() => out('data'));",
+        "import('/m.js');</script>"
+    );
+    let (text, _) = fetch(PAGE, &[]);
+    assert_eq!(
+        words(&text, &["moduleXY", "data"]),
+        ["moduleXY", "data"],
+        "{text}"
+    );
+}
+
+#[test]
+fn an_answer_that_comes_after_the_page_is_left_reaches_nothing() {
+    const PAGE: &str = concat!(
+        "<title>t</title><a href=/other>next</a><p id=out></p>",
+        "<script>fetch('/late').then(() => { document.body.append('leaked'); });</script>"
+    );
+    // The first page is read at 5 s without `/late`; the click leaves it; `/late` answers at
+    // 7 s while the next page waits for its own request.
+    let (text, _) = fetch(PAGE, &["--act", "click e1", "--timeout", "60"]);
+    assert!(text.contains("the next page"), "{text}");
+    assert!(!text.contains("leaked"), "{text}");
+}

@@ -309,6 +309,31 @@ impl fmt::Display for NetError {
 
 impl std::error::Error for NetError {}
 
+/// How [`Env::begin`] took a request.
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Begun {
+    /// Sent: the answer comes later from [`Env::arrivals`] under this ticket.
+    Ticket(u64),
+    /// Answered at once (a cache, a refusal, an environment without the network).
+    Done(Result<Response, NetError>),
+}
+
+/// Answers that arrived, from [`Env::arrivals`].
+#[derive(Debug, Clone, Default, serde::Serialize, serde::Deserialize)]
+pub struct Arrivals {
+    /// `(ticket, answer)` in arrival order.
+    pub answers: Vec<(u64, Result<Response, NetError>)>,
+    /// How long the call waited, in milliseconds: the page's clock moves on by this much.
+    pub waited_ms: u64,
+}
+
+/// A new ticket for [`Env::begin`], unique in the process.
+pub fn next_ticket() -> u64 {
+    static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
+    NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
+}
+
 /// The single source of network responses, time and randomness.
 pub trait Env {
     /// Performs one exchange (redirects are not followed).
@@ -317,6 +342,19 @@ pub trait Env {
     /// subresources); the answers in order. Each is handled as [`Env::fetch`] would.
     fn fetch_all(&self, reqs: &[Request]) -> Vec<Result<Response, NetError>> {
         reqs.iter().map(|r| self.fetch(r)).collect()
+    }
+    /// Starts one exchange, handled as [`Env::fetch`] would, without waiting for it: the
+    /// answer comes from [`Env::arrivals`]. `now_ms` is the page's clock. `None`: this
+    /// environment cannot (the caller uses [`Env::fetch`]).
+    fn begin(&self, req: &Request, now_ms: u64) -> Option<Begun> {
+        let _ = (req, now_ms);
+        None
+    }
+    /// The answers to begun exchanges that are in, waiting up to `wait_ms` for the first
+    /// when none is. `now_ms` is the page's clock.
+    fn arrivals(&self, now_ms: u64, wait_ms: u64) -> Arrivals {
+        let _ = (now_ms, wait_ms);
+        Arrivals::default()
     }
     /// Milliseconds since the Unix epoch.
     fn now_ms(&self) -> Result<u64, NetError>;
@@ -414,6 +452,14 @@ impl<E: Env + ?Sized> Env for Box<E> {
         (**self).fetch_all(reqs)
     }
 
+    fn begin(&self, req: &Request, now_ms: u64) -> Option<Begun> {
+        (**self).begin(req, now_ms)
+    }
+
+    fn arrivals(&self, now_ms: u64, wait_ms: u64) -> Arrivals {
+        (**self).arrivals(now_ms, wait_ms)
+    }
+
     fn now_ms(&self) -> Result<u64, NetError> {
         (**self).now_ms()
     }
@@ -462,6 +508,14 @@ impl<E: Env + ?Sized> Env for &E {
 
     fn fetch_all(&self, reqs: &[Request]) -> Vec<Result<Response, NetError>> {
         (**self).fetch_all(reqs)
+    }
+
+    fn begin(&self, req: &Request, now_ms: u64) -> Option<Begun> {
+        (**self).begin(req, now_ms)
+    }
+
+    fn arrivals(&self, now_ms: u64, wait_ms: u64) -> Arrivals {
+        (**self).arrivals(now_ms, wait_ms)
     }
 
     fn now_ms(&self) -> Result<u64, NetError> {

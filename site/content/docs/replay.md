@@ -18,7 +18,8 @@ pageon mcp --record session.json
 ```
 
 Keep recordings private. The JSON includes page content, request and response bodies,
-realtime messages, timing, random draws and step inputs. Redaction covers known secrets
+realtime messages, timing (including how long each answer took, so a replay delivers it as
+late), random draws and step inputs. Redaction covers known secrets
 and selected credential parameters. Other sensitive content can remain.
 
 Step replay, reports and workflow compilation read recording format **v2**. A v1 file

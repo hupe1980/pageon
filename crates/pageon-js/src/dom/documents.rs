@@ -271,6 +271,9 @@ pub mod document {
         valid_name(&local)?;
         let local = local.to_ascii_lowercase();
         let el = super::create_element(&mut cx.dom_mut(), ns!(html), &local);
+        if local == "script" {
+            cx.st().force_async.insert(el);
+        }
         // A defined custom element is constructed now.
         crate::dom::custom_elements::created(cx, el)?;
         Ok(Obj::Node(el))

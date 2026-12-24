@@ -13,6 +13,8 @@ use pageon_dom::NodeId;
 use pageon_net::{Credentials, Dest, FetchRequest, Mode};
 use url::Url;
 
+use crate::realm::Parked;
+
 use crate::PageErrorKind;
 use crate::cv::{self, Cx};
 use crate::engine::Engine;
@@ -551,8 +553,28 @@ pub(crate) fn inserted(cx: &Cx<'_, '_, '_>, nodes: &[NodeId]) {
         .into_iter()
         .filter(|n| st.started_scripts.insert(*n))
         .collect();
+    // External classic scripts that are not async run in the order they were inserted.
+    let in_order: Vec<NodeId> = {
+        let dom = cx.dom();
+        fresh
+            .iter()
+            .copied()
+            .filter(|n| {
+                dom.get(*n).is_some_and(|el| {
+                    el.attr("src").is_some()
+                        && el.attr("async").is_none()
+                        && el.attr("nomodule").is_none()
+                        && script_kind(el) == ScriptKind::Classic
+                        && !st.force_async.contains(n)
+                })
+            })
+            .collect()
+    };
     drop(st);
     let mut sh = cx.realm.shared.borrow_mut();
+    for node in in_order {
+        sh.in_order.push_back((cx.realm.id, node));
+    }
     for node in fresh {
         sh.scripts.push_back(ScriptJob::Element {
             realm: cx.realm.id,
@@ -636,25 +658,27 @@ impl Engine {
         }
         let now = self.shared.borrow().now as u64;
         let res = net.borrow_mut().fetch(env, req, now);
-        match res {
-            Ok(f) if (200..300).contains(&f.status) => {
-                let content_type = f
-                    .headers
-                    .iter()
-                    .find(|(k, _)| k.eq_ignore_ascii_case("content-type"))
-                    .map(|(_, v)| v.clone())
-                    .unwrap_or_default();
-                let charset = pageon_dom::encoding::charset_param(&content_type).unwrap_or("utf-8");
-                let text = pageon_dom::encoding::decode(&f.body, Some(charset)).0;
-                Ok(Body {
-                    text,
-                    content_type,
-                    url: f.url,
-                })
-            }
-            Ok(f) => Err(format!("HTTP {}", f.status)),
-            Err(e) => Err(e.to_string()),
-        }
+        body_of(res)
+    }
+
+    /// A classic script's body, or `Err(ticket)` while it is on its way.
+    fn classic_or_wait(
+        &mut self,
+        realm: usize,
+        url: &Url,
+        env: &dyn pageon_env::Env,
+    ) -> Result<Result<Body, String>, u64> {
+        let Some(r) = self.realm(realm).cloned() else {
+            return Ok(Err("the document is gone".into()));
+        };
+        let (net, client) = {
+            let st = r.st.borrow();
+            (st.net.clone(), st.client.clone())
+        };
+        let req = FetchRequest::subresource(url.clone(), Dest::Script, client);
+        let now = self.shared.borrow().now as u64;
+        let res = net.borrow_mut().fetch_or_wait(env, req, now)?;
+        Ok(body_of(res))
     }
 
     /// Registers an import map's text (parsed or inserted `<script type=importmap>`).
@@ -1074,7 +1098,13 @@ impl Engine {
             req.credentials = Credentials::SameOrigin;
         }
         let now = self.shared.borrow().now as u64;
-        let res = net.borrow_mut().fetch(env, req, now);
+        let res = match net.borrow_mut().fetch_or_wait(env, req, now) {
+            Ok(res) => res,
+            Err(ticket) => {
+                self.park(ticket, Parked::Script(ScriptJob::Link { realm, node }));
+                return;
+            }
+        };
         match res {
             Ok(f) if (200..300).contains(&f.status) => {
                 if sheet {
@@ -1101,12 +1131,62 @@ impl Engine {
     }
 
     fn run_inserted(&mut self, realm: usize, node: NodeId, env: &dyn pageon_env::Env) {
+        let key = (realm, node);
+        let in_order = self.shared.borrow().in_order.contains(&key);
+        if in_order && self.shared.borrow().in_order.front() != Some(&key) {
+            // Its turn has not come: its request goes out now, it runs after the scripts
+            // inserted before it.
+            self.start_ahead(realm, node, env);
+            self.shared
+                .borrow_mut()
+                .held
+                .push(ScriptJob::Element { realm, node });
+            return;
+        }
+        let parked = self.run_inserted_now(realm, node, env);
+        if in_order && !parked {
+            let mut sh = self.shared.borrow_mut();
+            sh.in_order.retain(|k| *k != key);
+            let held = std::mem::take(&mut sh.held);
+            sh.scripts.extend(held);
+        }
+    }
+
+    /// Sends the request of the inserted script `node` without waiting for it.
+    fn start_ahead(&mut self, realm: usize, node: NodeId, env: &dyn pageon_env::Env) {
         let Some(r) = self.realm(realm).cloned() else {
             return;
         };
+        let (src, base, net, client) = {
+            let st = r.st.borrow();
+            let src = r
+                .dom
+                .borrow()
+                .get(node)
+                .and_then(|el| el.attr("src").map(str::to_string));
+            (src, st.url.clone(), st.net.clone(), st.client.clone())
+        };
+        let url = Url::parse(&base)
+            .ok()
+            .zip(src)
+            .and_then(|(b, s)| b.join(s.trim()).ok());
+        if let Some(url) = url {
+            let req = FetchRequest::subresource(url, Dest::Script, client);
+            let now = self.shared.borrow().now as u64;
+            net.borrow_mut().preload(env, vec![req], now);
+        }
+    }
+
+    /// Runs (or loads) an inserted script now; whether it waits for its body.
+    fn run_inserted_now(&mut self, realm: usize, node: NodeId, env: &dyn pageon_env::Env) -> bool {
+        let Some(r) = self.realm(realm).cloned() else {
+            return false;
+        };
         let (kind, src, text, nomodule, base) = {
             let dom = r.dom.borrow();
-            let Some(el) = dom.get(node) else { return };
+            let Some(el) = dom.get(node) else {
+                return false;
+            };
             let text: String = dom
                 .children(node)
                 .filter_map(|c| match &dom.get(c)?.data {
@@ -1132,7 +1212,7 @@ impl Engine {
                     src.unwrap_or_default(),
                 );
                 self.fire(realm, Target::Node(node), "error", false);
-                return;
+                return false;
             }
             None => None,
         };
@@ -1140,12 +1220,16 @@ impl Engine {
             ScriptKind::Data => {}
             ScriptKind::Classic if nomodule => {}
             ScriptKind::Classic => match src_url {
-                Some(url) => match self.fetch_script_body(realm, &url, false, env) {
-                    Ok(b) => {
+                Some(url) => match self.classic_or_wait(realm, &url, env) {
+                    Err(ticket) => {
+                        self.park(ticket, Parked::Script(ScriptJob::Element { realm, node }));
+                        return true;
+                    }
+                    Ok(Ok(b)) => {
                         self.run_script(realm, &b.text, url.as_str(), Some(node));
                         self.fire(realm, Target::Node(node), "load", false);
                     }
-                    Err(e) => {
+                    Ok(Err(e)) => {
                         self.report(
                             PageErrorKind::Load,
                             format!("script failed to load: {e}"),
@@ -1176,6 +1260,7 @@ impl Engine {
                 None => self.register_import_map(realm, &text),
             },
         }
+        false
     }
 
     fn run_import(
@@ -1278,6 +1363,29 @@ impl Engine {
             });
         });
         self.terminated(fired, url);
+    }
+}
+
+/// A script response as text, decoded by its charset; any status outside 2xx fails.
+fn body_of(res: Result<pageon_net::Fetched, pageon_net::FetchError>) -> Result<Body, String> {
+    match res {
+        Ok(f) if (200..300).contains(&f.status) => {
+            let content_type = f
+                .headers
+                .iter()
+                .find(|(k, _)| k.eq_ignore_ascii_case("content-type"))
+                .map(|(_, v)| v.clone())
+                .unwrap_or_default();
+            let charset = pageon_dom::encoding::charset_param(&content_type).unwrap_or("utf-8");
+            let text = pageon_dom::encoding::decode(&f.body, Some(charset)).0;
+            Ok(Body {
+                text,
+                content_type,
+                url: f.url,
+            })
+        }
+        Ok(f) => Err(format!("HTTP {}", f.status)),
+        Err(e) => Err(e.to_string()),
     }
 }
 

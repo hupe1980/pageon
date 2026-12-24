@@ -101,6 +101,14 @@ impl<E: Env> Env for Files<E> {
         self.inner.fetch_all(reqs)
     }
 
+    fn begin(&self, req: &Request, now_ms: u64) -> Option<pageon_env::Begun> {
+        self.inner.begin(req, now_ms)
+    }
+
+    fn arrivals(&self, now_ms: u64, wait_ms: u64) -> pageon_env::Arrivals {
+        self.inner.arrivals(now_ms, wait_ms)
+    }
+
     fn stream(&self, call: &pageon_env::StreamCall) -> Result<pageon_env::StreamReply, NetError> {
         self.inner.stream(call)
     }

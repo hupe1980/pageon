@@ -54,6 +54,25 @@ async fn lookup(
     .map_err(crate::net)
 }
 
+/// Each address once, in the order first given: `getaddrinfo` answers once per socket type,
+/// and a repeated address would be dialed again.
+fn distinct(ips: impl Iterator<Item = IpAddr>) -> Vec<IpAddr> {
+    let mut out: Vec<IpAddr> = Vec::new();
+    for ip in ips {
+        if !out.contains(&ip) {
+            out.push(ip);
+        }
+    }
+    out
+}
+
+#[test]
+fn each_address_is_kept_once_in_first_seen_order() {
+    let a: IpAddr = "2001:db8::1".parse().unwrap_or_else(|e| panic!("{e}"));
+    let b: IpAddr = "192.0.2.1".parse().unwrap_or_else(|e| panic!("{e}"));
+    assert_eq!(distinct([a, a, b, a, b].into_iter()), [a, b]);
+}
+
 /// Cached answers by host name.
 #[derive(Default)]
 pub struct Resolver {
@@ -91,13 +110,14 @@ impl Resolver {
             return Ok(ips.clone());
         }
         let name = key.clone();
-        let ips: Vec<IpAddr> = lookup(&SLOTS, move || {
-            (name.as_str(), 0).to_socket_addrs().map(Iterator::collect)
-        })
-        .await?
-        .into_iter()
-        .map(|a: SocketAddr| a.ip())
-        .collect();
+        let ips = distinct(
+            lookup(&SLOTS, move || {
+                (name.as_str(), 0).to_socket_addrs().map(Iterator::collect)
+            })
+            .await?
+            .into_iter()
+            .map(|a: SocketAddr| a.ip()),
+        );
         if let Ok(mut c) = self.cache.lock() {
             if c.len() >= MAX_NAMES {
                 c.retain(|_, (_, at)| at.elapsed() < TTL);

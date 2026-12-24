@@ -165,6 +165,16 @@ pub(crate) enum EnvCall {
     Passkey(Box<pageon_env::PasskeyCall>),
     /// A hint that this `GET` follows soon ([`pageon_env::Env::preconnect`]).
     Preconnect(Box<Request>),
+    /// A read to send without waiting ([`pageon_env::Env::begin`]).
+    Begin {
+        req: Box<Request>,
+        now: u64,
+    },
+    /// The answers to begun reads that are in ([`pageon_env::Env::arrivals`]).
+    Arrivals {
+        now: u64,
+        wait_ms: u64,
+    },
 }
 
 /// The broker's answer.
@@ -181,6 +191,9 @@ pub(crate) enum EnvReply {
     Profile(pageon_env::Profile),
     Stream(Result<pageon_env::StreamReply, NetError>),
     Passkey(Result<pageon_env::PasskeyReply, NetError>),
+    /// `None`: declined (fetch instead).
+    Begun(Option<pageon_env::Begun>),
+    Arrivals(pageon_env::Arrivals),
 }
 
 /// Content → broker.

@@ -1096,13 +1096,16 @@ pub mod html_script_element {
             .map_err(|_| gone())
     }
 
-    /// `async`: the attribute (pageon runs inserted scripts in insertion order either way).
+    /// `async`: the attribute, or the "force async" flag of a script made by
+    /// `createElement` (such scripts run as soon as they load unless `async` is set false).
     pub fn get_async(cx: &mut Cx<'_, '_, '_>, this: Obj) -> R<bool> {
-        Ok(attr(cx, this.node()?, "async").is_some())
+        let id = this.node()?;
+        Ok(cx.st().force_async.contains(&id) || attr(cx, id, "async").is_some())
     }
 
     pub fn set_async(cx: &mut Cx<'_, '_, '_>, this: Obj, v: bool) -> R<()> {
         let id = this.node()?;
+        cx.st().force_async.remove(&id);
         let mut dom = cx.dom_mut();
         if v {
             dom.set_attr(id, "async", "").map_err(|_| gone())

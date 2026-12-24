@@ -840,7 +840,7 @@ impl<E: Env> Sandbox<E> {
             return Ok(());
         }
         let request = match call {
-            EnvCall::Fetch(req) => req.as_ref(),
+            EnvCall::Fetch(req) | EnvCall::Begin { req, .. } => req.as_ref(),
             EnvCall::Stream(c) => match c.as_ref() {
                 StreamCall::Open { req, .. } | StreamCall::Send { req, .. } => req,
                 StreamCall::Close { reason, .. } => return self.charge(reason.len()),
@@ -874,6 +874,10 @@ impl<E: Env> Sandbox<E> {
         if observe {
             self.receipts.record(&reply);
         }
+        // A declined read is counted when the content process fetches it.
+        if matches!(reply, EnvReply::Begun(None)) {
+            self.requests = self.requests.saturating_sub(1);
+        }
         // Live chunks were charged at intake, including failed transfers.
         // Settle fixture, replay and synthetic bytes before crossing IPC.
         let bytes = match &reply {
@@ -881,6 +885,12 @@ impl<E: Env> Sandbox<E> {
             EnvReply::FetchAll(Some(all)) => all
                 .iter()
                 .map(|r| r.as_ref().map_or(0, |r| r.body.len()))
+                .sum(),
+            EnvReply::Begun(Some(pageon_env::Begun::Done(Ok(response)))) => response.body.len(),
+            EnvReply::Arrivals(a) => a
+                .answers
+                .iter()
+                .map(|(_, r)| r.as_ref().map_or(0, |r| r.body.len()))
                 .sum(),
             EnvReply::Stream(Ok(pageon_env::StreamReply::Events(events))) => events
                 .iter()
@@ -944,9 +954,28 @@ impl<E: Env> Sandbox<E> {
             // is held (never sent, never answered) and the branch ends. Past its deadline, the
             // branch is stopped at its next request the same way.
             // A lookahead branch decides each request on its own: batches are declined.
-            if self.branch.is_some() && matches!(&msg, FromContent::Env(EnvCall::FetchAll(_))) {
-                self.send(deadline, &ToContent::Reply(EnvReply::FetchAll(None)))?;
-                continue;
+            // Nor are reads begun in it, and the session's begun reads never arrive in it: their
+            // answers belong to the page the branch was forked from.
+            if self.branch.is_some() {
+                let declined = match &msg {
+                    FromContent::Env(EnvCall::FetchAll(_)) => Some(EnvReply::FetchAll(None)),
+                    FromContent::Env(EnvCall::Begin { .. }) => Some(EnvReply::Begun(None)),
+                    FromContent::Env(EnvCall::Arrivals { wait_ms, .. }) => {
+                        Some(EnvReply::Arrivals(pageon_env::Arrivals {
+                            answers: Vec::new(),
+                            waited_ms: *wait_ms,
+                        }))
+                    }
+                    _ => None,
+                };
+                if let Some(reply) = declined {
+                    // A declined read is counted when the content process fetches it.
+                    if matches!(reply, EnvReply::Begun(None)) {
+                        self.requests = self.requests.saturating_sub(1);
+                    }
+                    self.send(deadline, &ToContent::Reply(reply))?;
+                    continue;
+                }
             }
             if let (Some(b), FromContent::Env(call)) = (self.branch.as_mut(), &msg) {
                 let late = b.timed_out;
@@ -1762,6 +1791,35 @@ impl Serving {
     }
 }
 
+/// Most begun reads in flight per session (Lightpanda allows 40–256 transfers, Chromium 1024
+/// per frame); past it, reads are fetched one by one.
+const MAX_IN_FLIGHT: usize = 256;
+
+/// Prepares a request of the content process as the command being served allows: the
+/// private network and loopback are the broker's word, `secret:` labels are dropped, and the
+/// broker's cookies are attached. The URL and scope its answer's cookies take.
+fn prepare(
+    req: &mut pageon_env::Request,
+    serving: &Serving,
+    jar: &mut BrokerJar,
+    branch: bool,
+) -> (Option<url::Url>, Option<pageon_env::CookieScope>) {
+    req.allow_private = serving.allow_private;
+    req.loopback_only = !req.allow_private && serving.loopback.allows_request(&req.url);
+    req.labels.retain(|l| !l.starts_with("secret:"));
+    // A branch's reads do not make origins known: the real first request to an
+    // origin keeps its `first-contact` label (and the guard's look).
+    if branch {
+        req.labels.push("lookahead".into());
+    }
+    let url = url::Url::parse(&req.url).ok();
+    let scope = req.cookie_scope.clone();
+    if let (Some(u), Some(sc)) = (&url, &scope) {
+        jar.attach(req, u, sc);
+    }
+    (url, scope)
+}
+
 /// Answers one `Env` call of the content process, deciding from the command being served
 /// what the content process may have (P-04): never its word for the private network,
 /// secrets, steps or `secret:` labels.
@@ -1807,20 +1865,45 @@ fn answer<E: Env>(
             EnvReply::FetchAll(Some(answers))
         }
         EnvCall::FetchAll(_) => EnvReply::FetchAll(None),
+        // Reads only, prepared as a `Fetch` under the command that begins them; a lookahead
+        // decides each request on its own.
+        EnvCall::Begin { mut req, now }
+            if !branch
+                && matches!(req.method.as_str(), "GET" | "HEAD")
+                && jar.begun.len() < MAX_IN_FLIGHT =>
+        {
+            let (url, scope) = prepare(&mut req, serving, jar, branch);
+            let begun = env.begin(&req, now);
+            match begun {
+                Some(pageon_env::Begun::Ticket(t)) => {
+                    jar.begun.insert(t, (url, scope));
+                    EnvReply::Begun(Some(pageon_env::Begun::Ticket(t)))
+                }
+                Some(pageon_env::Begun::Done(mut r)) => {
+                    if let (Ok(resp), Some(u)) = (&mut r, &url) {
+                        jar.take(resp, u, scope.as_ref());
+                    }
+                    EnvReply::Begun(Some(pageon_env::Begun::Done(r)))
+                }
+                None => EnvReply::Begun(None),
+            }
+        }
+        EnvCall::Begin { .. } => EnvReply::Begun(None),
+        EnvCall::Arrivals { now, wait_ms } => {
+            let mut a = env.arrivals(now, wait_ms);
+            a.answers.retain_mut(|(t, r)| {
+                let Some((url, scope)) = jar.begun.remove(t) else {
+                    return false;
+                };
+                if let (Ok(resp), Some(u)) = (r, &url) {
+                    jar.take(resp, u, scope.as_ref());
+                }
+                true
+            });
+            EnvReply::Arrivals(a)
+        }
         EnvCall::Fetch(mut req) => {
-            req.allow_private = serving.allow_private;
-            req.loopback_only = !req.allow_private && serving.loopback.allows_request(&req.url);
-            req.labels.retain(|l| !l.starts_with("secret:"));
-            // A branch's reads do not make origins known: the real first request to an
-            // origin keeps its `first-contact` label (and the guard's look).
-            if branch {
-                req.labels.push("lookahead".into());
-            }
-            let url = url::Url::parse(&req.url).ok();
-            let scope = req.cookie_scope.clone();
-            if let (Some(u), Some(sc)) = (&url, &scope) {
-                jar.attach(&mut req, u, sc);
-            }
+            let (url, scope) = prepare(&mut req, serving, jar, branch);
             let mut r = env.fetch(&req);
             if let (Ok(resp), Some(u)) = (&mut r, &url) {
                 jar.take(resp, u, scope.as_ref());
@@ -1958,6 +2041,8 @@ fn stream<E: Env>(
 pub(crate) struct BrokerJar {
     jar: pageon_net::cookie::Jar,
     now: u64,
+    /// Begun reads in flight: ticket → the URL and cookie scope their answer's cookies take.
+    begun: std::collections::HashMap<u64, (Option<url::Url>, Option<pageon_env::CookieScope>)>,
     /// The realtime connections the broker holds for the session (closed on a clear).
     streams: std::collections::BTreeMap<u64, String>,
 }
@@ -2622,6 +2707,148 @@ mod tests {
             !sent.headers.iter().any(|(k, _)| k == "cookie"),
             "{:?}",
             sent.headers
+        );
+    }
+
+    /// [`Sets`] that sends nothing until asked for what arrived.
+    #[derive(Default)]
+    struct Later(Sets, RefCell<Vec<(u64, pageon_env::Request)>>);
+
+    impl Env for Later {
+        fn fetch(
+            &self,
+            req: &pageon_env::Request,
+        ) -> Result<pageon_env::Response, pageon_env::NetError> {
+            self.0.fetch(req)
+        }
+        fn begin(&self, req: &pageon_env::Request, _: u64) -> Option<pageon_env::Begun> {
+            let t = pageon_env::next_ticket();
+            self.1.borrow_mut().push((t, req.clone()));
+            Some(pageon_env::Begun::Ticket(t))
+        }
+        fn arrivals(&self, _: u64, _: u64) -> pageon_env::Arrivals {
+            let answers = self
+                .1
+                .borrow_mut()
+                .drain(..)
+                .map(|(t, r)| (t, self.0.fetch(&r)))
+                .collect();
+            pageon_env::Arrivals {
+                answers,
+                waited_ms: 0,
+            }
+        }
+        fn now_ms(&self) -> Result<u64, pageon_env::NetError> {
+            Ok(1_000)
+        }
+        fn random_u64(&self) -> Result<u64, pageon_env::NetError> {
+            Ok(0)
+        }
+    }
+
+    /// A read the content process begins is prepared as a `Fetch` (the command's word on the
+    /// private network, no `secret:` labels), its HttpOnly cookie stays in the broker, and
+    /// writes, lookaheads and unknown tickets get nothing.
+    #[test]
+    fn begun_reads_are_prepared_by_the_broker_and_keep_cookies_in_it() {
+        let env = Later::default();
+        let mut jar = BrokerJar::default();
+        let mut serving = Serving::default();
+        let scope = pageon_env::CookieScope {
+            top_site: "https://a.test".into(),
+            same_site: true,
+            top_level_safe_nav: true,
+        };
+        let begin = |method: &str, url: &str, scope: Option<pageon_env::CookieScope>| {
+            let mut r = pageon_env::Request::get(url);
+            r.method = method.into();
+            r.allow_private = true;
+            r.labels.push("secret:pin".into());
+            r.cookie_scope = scope;
+            EnvCall::Begin {
+                req: Box::new(r),
+                now: 0,
+            }
+        };
+        let _ = answer(&env, &mut serving, &mut jar, false, EnvCall::Now);
+        let reply = answer(
+            &env,
+            &mut serving,
+            &mut jar,
+            false,
+            begin("GET", "https://a.test/account", Some(scope.clone())),
+        );
+        assert!(
+            matches!(reply, EnvReply::Begun(Some(pageon_env::Begun::Ticket(_)))),
+            "{reply:?}"
+        );
+        let sent = env.1.borrow()[0].1.clone();
+        assert!(
+            !sent.allow_private,
+            "the page cannot grant itself the private network"
+        );
+        assert!(!sent.labels.iter().any(|l| l.starts_with("secret:")));
+        let reply = answer(
+            &env,
+            &mut serving,
+            &mut jar,
+            false,
+            EnvCall::Arrivals { now: 0, wait_ms: 0 },
+        );
+        let EnvReply::Arrivals(a) = reply else {
+            panic!("{reply:?}")
+        };
+        let text = format!("{:?}", a.answers);
+        assert!(
+            !text.contains("s3cr3t") && text.contains("theme=dark"),
+            "{text}"
+        );
+        // The broker's sid goes along with the next request with cookies.
+        let _ = answer(
+            &env,
+            &mut serving,
+            &mut jar,
+            false,
+            EnvCall::Fetch(Box::new({
+                let mut r = pageon_env::Request::get("https://a.test/next");
+                r.headers.push(("cookie".into(), "theme=dark".into()));
+                r.cookie_scope = Some(scope.clone());
+                r
+            })),
+        );
+        let last = env.0.0.borrow().last().cloned();
+        let cookie = last.and_then(|r| {
+            r.headers
+                .iter()
+                .find(|(k, _)| k == "cookie")
+                .map(|(_, v)| v.clone())
+        });
+        assert_eq!(cookie.as_deref(), Some("theme=dark; sid=s3cr3t"));
+        // Writes are not begun; a lookahead begins nothing.
+        for (method, branch) in [("POST", false), ("GET", true)] {
+            let reply = answer(
+                &env,
+                &mut serving,
+                &mut jar,
+                branch,
+                begin(method, "https://a.test/x", None),
+            );
+            assert!(matches!(reply, EnvReply::Begun(None)), "{reply:?}");
+        }
+        // An answer for a ticket the broker did not hand out is dropped.
+        env.1
+            .borrow_mut()
+            .push((u64::MAX, pageon_env::Request::get("https://a.test/other")));
+        let reply = answer(
+            &env,
+            &mut serving,
+            &mut jar,
+            false,
+            EnvCall::Arrivals { now: 0, wait_ms: 0 },
+        );
+        assert!(
+            matches!(&reply, EnvReply::Arrivals(a) if a.answers.is_empty()),
+            "{reply:?}"
         );
     }
 

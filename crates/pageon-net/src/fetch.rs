@@ -1,6 +1,7 @@
 //! Main fetch: egress policy, request headers, cookies, redirects, CORS and response tainting
 //! over the HTTP cache.
 
+use pageon_env::Begun;
 use pageon_env::CacheUse;
 use pageon_env::{Env, NetError, Request, private_host_of};
 use url::Url;
@@ -482,8 +483,20 @@ fn list(headers: &[(String, String)], name: &str) -> Vec<String> {
         .collect()
 }
 
-/// The most answers [`Net::preload`] keeps waiting for their request.
-const MAX_PRELOADED: usize = 64;
+/// The most answers kept for requests not yet asked for (as many as may be on their way).
+const MAX_PRELOADED: usize = 256;
+
+/// The most requests on their way at once (Lightpanda allows 40–256 transfers, Chromium
+/// 1024 per frame); a fetch past it waits for the oldest to come back.
+const MAX_IN_FLIGHT: usize = 256;
+
+/// The most hops [`fetch_or_wait`] follows on kept answers before it fetches.
+const MAX_HOPS: usize = 20;
+
+/// How long a fetch that cannot wait (a document, a module, a worker) waits for the answer
+/// already on its way before sending again, in ms; each poll waits at most `SYNC_POLL_MS`.
+const SYNC_WAIT_MS: u64 = 30_000;
+const SYNC_POLL_MS: u64 = 100;
 
 /// Captures the first request a fetch would send, and sends nothing.
 struct Probe<'a> {
@@ -532,41 +545,123 @@ fn same_but_cookies(a: &Request, b: &Request) -> bool {
         && rest(a) == rest(b)
 }
 
+/// The first request `req` would send that has no kept answer, following redirects on kept
+/// answers; `None` when it would send nothing more (cached, refused, answered). Changes
+/// nothing: cookies and the cache are left to the fetch.
+fn probe(net: &mut Net, env: &dyn Env, req: &FetchRequest, now: u64) -> Option<Request> {
+    let mut req = req.clone();
+    if matches!(req.dest, Dest::Fetch | Dest::Xhr) {
+        req.headers.retain(|(k, _)| !forbidden(k));
+    }
+    let probe = Probe {
+        inner: env,
+        seen: Default::default(),
+    };
+    let mut run = Run {
+        net,
+        env: &probe,
+        now,
+        rejected: Vec::new(),
+        cached: CacheUse::Network,
+        probe: true,
+    };
+    let _ = main(&mut run, &req, &mut Vec::new());
+    probe.seen.into_inner()
+}
+
+fn waits(req: &FetchRequest) -> bool {
+    req.method == "GET" && req.dest != Dest::Document
+}
+
+fn keep(net: &mut Net, req: Request, answer: Result<pageon_env::Response, NetError>) {
+    net.preloaded.push((req, answer));
+    let over = net.preloaded.len().saturating_sub(MAX_PRELOADED);
+    net.preloaded.drain(..over);
+}
+
+pub(crate) fn fetch_or_wait(
+    net: &mut Net,
+    env: &dyn Env,
+    req: FetchRequest,
+    now: u64,
+) -> Result<Result<Fetched, FetchError>, u64> {
+    if waits(&req) {
+        for _ in 0..MAX_HOPS {
+            let Some(wire) = probe(net, env, &req, now) else {
+                break;
+            };
+            if let Some((_, t, _)) = net
+                .inflight
+                .iter()
+                .find(|(q, ..)| same_but_cookies(q, &wire))
+            {
+                return Err(*t);
+            }
+            if net.inflight.len() >= MAX_IN_FLIGHT {
+                return Err(net.inflight[0].1);
+            }
+            match env.begin(&wire, now) {
+                Some(Begun::Ticket(t)) => {
+                    net.inflight.push((wire, t, now));
+                    return Err(t);
+                }
+                Some(Begun::Done(answer)) => keep(net, wire, answer),
+                None => break,
+            }
+        }
+    }
+    Ok(fetch(net, env, req, now))
+}
+
+pub(crate) fn poll(net: &mut Net, env: &dyn Env, now: u64, wait_ms: u64) -> (u64, bool) {
+    if net.inflight.is_empty() {
+        return (0, false);
+    }
+    let a = env.arrivals(now, wait_ms);
+    let any = !a.answers.is_empty();
+    for (t, answer) in a.answers {
+        if let Some(i) = net.inflight.iter().position(|(_, x, _)| *x == t) {
+            let (req, ..) = net.inflight.remove(i);
+            keep(net, req, answer);
+            net.woken.push(t);
+        }
+    }
+    (a.waited_ms, any)
+}
+
 pub(crate) fn preload(net: &mut Net, env: &dyn Env, reqs: Vec<FetchRequest>, now: u64) {
     let mut wire: Vec<Request> = Vec::new();
     for req in reqs {
-        if req.method != "GET" || req.dest == Dest::Document {
+        if !waits(&req) {
             continue;
         }
-        let probe = Probe {
-            inner: env,
-            seen: Default::default(),
+        let Some(r) = probe(net, env, &req, now) else {
+            continue;
         };
-        let mut run = Run {
-            net,
-            env: &probe,
-            now,
-            rejected: Vec::new(),
-            cached: CacheUse::Network,
-            probe: true,
-        };
-        let _ = main(&mut run, &req, &mut Vec::new());
-        if let Some(r) = probe.seen.into_inner()
-            && r.method == "GET"
-            && !wire.contains(&r)
-            && !net.preloaded.iter().any(|(q, _)| same_but_cookies(q, &r))
+        if net.inflight.len() >= MAX_IN_FLIGHT {
+            break;
+        }
+        if wire.contains(&r)
+            || net.preloaded.iter().any(|(q, _)| same_but_cookies(q, &r))
+            || net.inflight.iter().any(|(q, ..)| same_but_cookies(q, &r))
         {
-            wire.push(r);
+            continue;
+        }
+        match env.begin(&r, now) {
+            Some(Begun::Ticket(t)) => net.inflight.push((r, t, now)),
+            Some(Begun::Done(answer)) => keep(net, r, answer),
+            None => wire.push(r),
         }
     }
-    // One request gains nothing from going early.
+    // An environment that cannot begin: side by side, all answers at once. One request
+    // gains nothing from going early.
     if wire.len() < 2 {
         return;
     }
     let answers = env.fetch_all(&wire);
-    net.preloaded.extend(wire.into_iter().zip(answers));
-    let over = net.preloaded.len().saturating_sub(MAX_PRELOADED);
-    net.preloaded.drain(..over);
+    for (r, a) in wire.into_iter().zip(answers) {
+        keep(net, r, a);
+    }
 }
 
 /// State of one fetch across its redirects.
@@ -582,6 +677,39 @@ struct Run<'a> {
 }
 
 impl Run<'_> {
+    /// The answer to `request`: kept, waited for when it is on its way (answers to other
+    /// requests that come meanwhile are kept for their fetches, not delivered here), or sent.
+    fn answer(&mut self, request: &Request) -> Result<pageon_env::Response, NetError> {
+        let kept = |net: &mut Net| {
+            net.preloaded
+                .iter()
+                .position(|(q, _)| same_but_cookies(q, request))
+                .map(|i| net.preloaded.remove(i).1)
+        };
+        if let Some(r) = kept(self.net) {
+            return r;
+        }
+        if self
+            .net
+            .inflight
+            .iter()
+            .any(|(q, ..)| same_but_cookies(q, request))
+        {
+            let mut waited = 0;
+            while waited < SYNC_WAIT_MS {
+                let (w, any) = poll(self.net, self.env, self.now + waited, SYNC_POLL_MS);
+                if let Some(r) = kept(self.net) {
+                    return r;
+                }
+                if w == 0 && !any {
+                    break;
+                }
+                waited += w;
+            }
+        }
+        self.env.fetch(request)
+    }
+
     fn send(
         &mut self,
         req: &FetchRequest,
@@ -675,19 +803,20 @@ impl Run<'_> {
                 }
             }),
         };
-        // A probe only looks: the answer stays for the request it was sent for.
-        let early = (!self.probe)
-            .then(|| {
-                self.net
-                    .preloaded
-                    .iter()
-                    .position(|(q, _)| same_but_cookies(q, &request))
-            })
-            .flatten()
-            .map(|i| self.net.preloaded.remove(i).1);
-        let r = early
-            .unwrap_or_else(|| self.env.fetch(&request))
-            .map_err(|e| net_error(url, e))?;
+        // A probe only looks: a kept answer stays for the request it was sent for, and lets
+        // the probe follow a redirect to the next hop.
+        if self.probe {
+            let kept = self
+                .net
+                .preloaded
+                .iter()
+                .find(|(q, _)| same_but_cookies(q, &request))
+                .map(|(_, r)| r.clone());
+            return kept
+                .unwrap_or_else(|| self.env.fetch(&request))
+                .map_err(|e| net_error(url, e));
+        }
+        let r = self.answer(&request).map_err(|e| net_error(url, e))?;
         self.cached = r.cache;
         if credentials {
             for (k, v) in &r.headers {

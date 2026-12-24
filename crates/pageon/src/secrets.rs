@@ -392,6 +392,19 @@ impl<E: Env> Env for Secrets<E> {
         self.inner.fetch_all(&labelled)
     }
 
+    /// Checked and labelled as [`Env::fetch`] would be.
+    fn begin(&self, req: &Request, now_ms: u64) -> Option<pageon_env::Begun> {
+        match self.checked(req) {
+            Err(e) => Some(pageon_env::Begun::Done(Err(e))),
+            Ok(Some(labelled)) => self.inner.begin(&labelled, now_ms),
+            Ok(None) => self.inner.begin(req, now_ms),
+        }
+    }
+
+    fn arrivals(&self, now_ms: u64, wait_ms: u64) -> pageon_env::Arrivals {
+        self.inner.arrivals(now_ms, wait_ms)
+    }
+
     /// A connection's URL and every frame are checked like a request's URL and body.
     fn preconnect(&self, req: &Request) {
         if let Ok(checked) = self.checked(req) {

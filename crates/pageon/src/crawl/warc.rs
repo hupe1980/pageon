@@ -163,12 +163,18 @@ impl Archive {
 pub struct Warc<E> {
     inner: E,
     archive: Rc<Archive>,
+    /// Begun exchanges, archived when they arrive.
+    begun: std::cell::RefCell<std::collections::HashMap<u64, Request>>,
 }
 
 impl<E: Env> Warc<E> {
     /// Archives `inner`'s exchanges into `archive`.
     pub fn new(inner: E, archive: Rc<Archive>) -> Self {
-        Self { inner, archive }
+        Self {
+            inner,
+            archive,
+            begun: Default::default(),
+        }
     }
 
     fn id(&self) -> String {
@@ -266,6 +272,27 @@ impl<E: Env> Env for Warc<E> {
             self.keep(req, r);
         }
         all
+    }
+
+    fn begin(&self, req: &Request, now_ms: u64) -> Option<pageon_env::Begun> {
+        let begun = self.inner.begin(req, now_ms)?;
+        match &begun {
+            pageon_env::Begun::Done(r) => self.keep(req, r),
+            pageon_env::Begun::Ticket(t) => {
+                self.begun.borrow_mut().insert(*t, req.clone());
+            }
+        }
+        Some(begun)
+    }
+
+    fn arrivals(&self, now_ms: u64, wait_ms: u64) -> pageon_env::Arrivals {
+        let a = self.inner.arrivals(now_ms, wait_ms);
+        for (t, r) in &a.answers {
+            if let Some(req) = self.begun.borrow_mut().remove(t) {
+                self.keep(&req, r);
+            }
+        }
+        a
     }
 
     fn now_ms(&self) -> Result<u64, NetError> {

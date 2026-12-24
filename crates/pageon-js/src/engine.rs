@@ -77,6 +77,13 @@ pub struct Settled {
     pub virtual_ms: u64,
 }
 
+/// Tasks between checks for answers on their way.
+const POLL_EVERY: usize = 16;
+/// How long the page waits for a request still on its way before it is ready without it, in
+/// ms. The settle window bounds the page's timers, not its network: content a script or a
+/// `fetch()` loads in that time still arrives (a straggler is listed, not waited for).
+const STRAGGLER_MS: f64 = 5000.0;
+
 /// A rejected promise, its reason and the error it is reported as.
 type Rejected = (v8::Global<v8::Promise>, v8::Global<v8::Value>, PageError);
 /// An uncaught exception: its realm, its value and the error it is reported as.
@@ -1050,6 +1057,25 @@ impl Engine {
             self.shared.borrow_mut().streams.sent = false;
         }
         s.virtual_ms = (self.shared.borrow().now - start).max(0.0) as u64;
+        // What the page is read without: each once.
+        let late = self
+            .net()
+            .map(|n| n.borrow().in_flight())
+            .unwrap_or_default();
+        let mut sh = self.shared.borrow_mut();
+        for url in late {
+            if sh.stragglers.insert(url.clone()) {
+                sh.error(
+                    PageErrorKind::Load,
+                    format!(
+                        "still loading after {} s; the page is read without it for now",
+                        STRAGGLER_MS / 1000.0
+                    ),
+                    url,
+                );
+            }
+        }
+        drop(sh);
         s
     }
 
@@ -1057,7 +1083,16 @@ impl Engine {
         let start = self.shared.borrow().now;
         let deadline = start + window_ms;
         let mut tasks = 0;
+        // Answers are collected every few tasks (each check may cross to the broker), and
+        // whenever the page has nothing else to do.
+        let mut next_poll = 0;
         while tasks < self.limits.tasks && !self.exhausted() {
+            if tasks >= next_poll {
+                next_poll = tasks + POLL_EVERY;
+                if self.in_flight() > 0 {
+                    self.arrivals(env, 0);
+                }
+            }
             // Inserted scripts and dynamic imports run before any other task.
             let ran = self.run_scripts(env);
             if ran > 0 {
@@ -1110,7 +1145,6 @@ impl Engine {
                     self.stream_op(op, env);
                     continue;
                 }
-                self.send_ahead(env);
                 let pending = self.shared.borrow_mut().requests.pop_front();
                 if let Some(p) = pending {
                     tasks += 1;
@@ -1130,6 +1164,35 @@ impl Engine {
             if self.render(deadline) {
                 tasks += 1;
                 continue;
+            }
+            // Nothing to do but wait for answers: wait for real, up to the next timer, and the
+            // page's clock moves on as long (a slow answer cannot freeze the page's timers).
+            // Past the window, only requests younger than `STRAGGLER_MS` are waited for.
+            let latest = self
+                .net()
+                .and_then(|n| n.borrow().latest_in_flight())
+                .map(|t| t as f64 + STRAGGLER_MS);
+            if let Some(stragglers) = latest {
+                let now = self.shared.borrow().now;
+                let next_timer = {
+                    let sh = self.shared.borrow();
+                    sh.timers
+                        .first_key_value()
+                        .map(|(k, _)| k.0 as f64 / 1000.0)
+                        .filter(|d| *d <= deadline)
+                };
+                let until = next_timer.map_or(stragglers, |d| d.min(stragglers));
+                if until > now {
+                    let wait = (until - now).ceil() as u64;
+                    let (waited, came) = self.arrivals(env, wait);
+                    let mut sh = self.shared.borrow_mut();
+                    sh.now = if came {
+                        (now + waited as f64).min(until)
+                    } else {
+                        until
+                    };
+                    continue;
+                }
             }
             let next = {
                 let mut sh = self.shared.borrow_mut();
@@ -1172,11 +1235,12 @@ impl Engine {
                 }
             }
         }
+        let inflight = self.in_flight();
         let sh = self.shared.borrow();
         Settled {
             tasks,
             pending: sh.timers.len(),
-            pending_requests: sh.requests.len(),
+            pending_requests: sh.requests.len() + inflight,
             virtual_ms: (sh.now - start).max(0.0) as u64,
         }
     }
@@ -1338,30 +1402,45 @@ impl Engine {
         !sh.streams.open.is_empty() || !sh.streams.ops.is_empty()
     }
 
-    /// Sends the page's queued `GET`s side by side; each completes as its own task later,
-    /// in issue order, from the answer kept for it.
-    fn send_ahead(&mut self, env: &dyn pageon_env::Env) {
-        let mut groups: Vec<(usize, Vec<pageon_net::FetchRequest>)> = Vec::new();
-        {
-            let mut sh = self.shared.borrow_mut();
-            if sh.requests.iter().filter(|p| !p.ahead).count() < 2 {
-                return;
-            }
-            for p in sh.requests.iter_mut().filter(|p| !p.ahead) {
-                p.ahead = true;
-                match groups.iter_mut().find(|(r, _)| *r == p.realm) {
-                    Some((_, g)) => g.push(p.req.clone()),
-                    None => groups.push((p.realm, vec![p.req.clone()])),
+    /// Keeps `job` until the answer `ticket` names comes.
+    pub(crate) fn park(&mut self, ticket: u64, job: crate::realm::Parked) {
+        self.shared
+            .borrow_mut()
+            .waiting
+            .entry(ticket)
+            .or_default()
+            .push(job);
+    }
+
+    /// The session's network state (shared by the engine's realms).
+    fn net(&self) -> Option<Rc<RefCell<pageon_net::Net>>> {
+        self.realms.first().map(|(_, r)| r.st.borrow().net.clone())
+    }
+
+    /// Collects the answers that came (waiting up to `wait_ms` for the first) and queues the
+    /// work parked on them, in the order they came. How long it waited, and whether any came.
+    fn arrivals(&mut self, env: &dyn pageon_env::Env, wait_ms: u64) -> (u64, bool) {
+        let Some(net) = self.net() else {
+            return (0, false);
+        };
+        let now = self.shared.borrow().now as u64;
+        let (waited, came) = net.borrow_mut().poll(env, now, wait_ms);
+        let woken = net.borrow_mut().take_woken();
+        let mut sh = self.shared.borrow_mut();
+        for t in woken {
+            for job in sh.waiting.remove(&t).unwrap_or_default() {
+                match job {
+                    crate::realm::Parked::Request(p) => sh.requests.push_back(*p),
+                    crate::realm::Parked::Script(j) => sh.scripts.push_back(j),
                 }
             }
         }
-        let now = self.shared.borrow().now as u64;
-        for (realm, reqs) in groups {
-            if let Some(r) = self.realm(realm).cloned() {
-                let net = r.st.borrow().net.clone();
-                net.borrow_mut().preload(env, reqs, now);
-            }
-        }
+        (waited, came)
+    }
+
+    /// Requests on their way.
+    fn in_flight(&self) -> usize {
+        self.net().map_or(0, |n| n.borrow().in_flight_count())
     }
 
     /// Sends one script request and runs its completion as a task.
@@ -1374,7 +1453,14 @@ impl Engine {
         }
         let now = self.shared.borrow().now as u64;
         let net = realm.st.borrow().net.clone();
-        let result = net.borrow_mut().fetch(env, p.req, now);
+        let waited = net.borrow_mut().fetch_or_wait(env, p.req.clone(), now);
+        let result = match waited {
+            Ok(r) => r,
+            Err(ticket) => {
+                self.park(ticket, crate::realm::Parked::Request(Box::new(p)));
+                return;
+            }
+        };
         let (_, fired) = self.guarded(|e| {
             e.with_cx(p.realm, |cx| {
                 let _ = crate::dom::net::complete(cx, p.done, result);
@@ -2482,6 +2568,7 @@ pub(crate) fn new_realm(
             frames_changed: false,
             layouts: 0,
             started_scripts: Default::default(),
+            force_async: Default::default(),
             dialog_return: Default::default(),
             window_name: String::new(),
             canvases: Default::default(),

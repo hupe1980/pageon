@@ -3,6 +3,7 @@
 #![allow(clippy::disallowed_methods, clippy::disallowed_types)]
 
 use std::sync::Arc;
+use std::sync::mpsc::{Receiver, Sender};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use pageon_transport::{Config, Grant, Route, Transport};
@@ -34,7 +35,13 @@ pub struct Live {
     streams: std::cell::RefCell<crate::realtime::Streams>,
     /// The HTTP cache kept in the state directory, if there is one.
     disk: Option<std::cell::RefCell<Disk>>,
+    /// Begun exchanges not yet collected, by ticket.
+    inflight: std::cell::RefCell<std::collections::HashMap<u64, (Request, Outgoing)>>,
+    /// Where begun exchanges report: `(ticket, answer and the bytes it charged)`.
+    arrived: (Sender<Arrived>, Receiver<Arrived>),
 }
+
+type Arrived = (u64, Result<(Response, usize), NetError>);
 
 /// The HTTP cache of a state directory.
 struct Disk {
@@ -107,6 +114,8 @@ impl Live {
             crawler: false,
             streams: std::cell::RefCell::default(),
             disk: None,
+            inflight: std::cell::RefCell::default(),
+            arrived: std::sync::mpsc::channel(),
         }
     }
 
@@ -418,30 +427,69 @@ enum Begun {
 
 /// One exchange on the transport, the body read within the limits.
 async fn exchange(transport: Arc<Transport>, send: &Outgoing) -> Result<Response, NetError> {
-    let mut resp = transport
-        .send(send.wire.clone(), &send.route)
+    exchange_with(transport, send.wire.clone(), &send.route, send.limits, None)
         .await
+        .map(|(r, _)| r)
+}
+
+/// Longest wait for progress on one exchange (Lightpanda: 15 s per request; Chromium has no
+/// total request timeout).
+const IDLE: Duration = Duration::from_secs(15);
+
+/// One exchange; each chunk is charged to `budget`, or to the calling broker call's budget
+/// when `None`. Also returns the bytes charged.
+async fn exchange_with(
+    transport: Arc<Transport>,
+    wire: pageon_transport::Request,
+    route: &Route,
+    limits: Limits,
+    budget: Option<&crate::PayloadBudget>,
+) -> Result<(Response, usize), NetError> {
+    // No progress for `IDLE` (connecting, the server thinking, a stalled body) fails the
+    // exchange; one that keeps sending may take the whole `limits.timeout`.
+    let idle = limits.timeout.min(IDLE);
+    let stalled = || NetError::Timeout(idle);
+    let mut resp = tokio::time::timeout(idle, transport.send(wire, route))
+        .await
+        .map_err(|_| stalled())?
         .map_err(net_error)?;
     let mut body = Vec::new();
-    while let Some(chunk) = resp.body.chunk().await {
+    while let Some(chunk) = tokio::time::timeout(idle, resp.body.chunk())
+        .await
+        .map_err(|_| stalled())?
+    {
         let chunk = chunk.map_err(net_error)?;
-        crate::deadline::admit_chunk(chunk.len())?;
-        if (body.len() + chunk.len()) as u64 > send.limits.max_bytes {
-            return Err(NetError::TooLarge(send.limits.max_bytes));
+        match budget {
+            Some(b) if !b.reserve(chunk.len()) => return Err(NetError::TooLarge(b.used() as u64)),
+            Some(_) => {}
+            None => crate::deadline::admit_chunk(chunk.len())?,
+        }
+        if (body.len() + chunk.len()) as u64 > limits.max_bytes {
+            return Err(NetError::TooLarge(limits.max_bytes));
         }
         body.extend_from_slice(&chunk);
     }
-    Ok(Response {
-        status: resp.status,
-        headers: resp.headers,
-        body,
-        cache: CacheUse::Network,
-    })
+    let paid = body.len();
+    Ok((
+        Response {
+            status: resp.status,
+            headers: resp.headers,
+            body,
+            cache: CacheUse::Network,
+        },
+        paid,
+    ))
 }
 
 impl Live {
     /// The local checks and the cache: an answer, or what to send.
     fn begin(&self, req: &Request) -> Result<Begun, NetError> {
+        self.prepare(req, true)
+    }
+
+    /// [`Live::begin`]; `clamp`: bounded by the current broker call (a synchronous
+    /// exchange), not for a begun one, which may outlive it.
+    fn prepare(&self, req: &Request, clamp: bool) -> Result<Begun, NetError> {
         if req.loopback_only && !crate::Loopback::Any.allows_request(&req.url) {
             return Err(NetError::Blocked(
                 "loopback access requires a direct local destination".into(),
@@ -459,7 +507,7 @@ impl Live {
             )));
         }
         let mut limits = self.limits;
-        if let Some(left) = crate::command_remaining() {
+        if let Some(left) = crate::command_remaining().filter(|_| clamp) {
             if left.is_zero() {
                 return Err(NetError::Timeout(left));
             }
@@ -606,6 +654,95 @@ impl Env for Live {
                 Begun::Send(send) => self.finish(req, send, reply?),
             })
             .collect()
+    }
+
+    /// Sends a read in the background on the session's transport, vetted and cached as
+    /// [`Env::fetch`] would; writes are not begun.
+    fn begin(&self, req: &Request, _now_ms: u64) -> Option<crate::Begun> {
+        use futures_util::future::{Either, select};
+        if !matches!(req.method.as_str(), "GET" | "HEAD") {
+            return None;
+        }
+        let send = match self.prepare(req, false) {
+            Err(e) => return Some(crate::Begun::Done(Err(e))),
+            Ok(Begun::Done(r)) => return Some(crate::Begun::Done(Ok(r))),
+            Ok(Begun::Send(send)) => send,
+        };
+        let transport = match self.transport() {
+            Ok(t) => t.clone(),
+            Err(e) => return Some(crate::Begun::Done(Err(e.clone()))),
+        };
+        let budget = crate::PayloadBudget::current();
+        if budget.as_ref().is_some_and(crate::PayloadBudget::stopped) {
+            return Some(crate::Begun::Done(Err(NetError::Blocked(
+                "session stopped".into(),
+            ))));
+        }
+        let ticket = crate::next_ticket();
+        let (wire, route, limits) = (send.wire.clone(), send.route.clone(), send.limits);
+        let tx = self.arrived.0.clone();
+        self.runtime.spawn(async move {
+            let work = async {
+                tokio::time::timeout(
+                    limits.timeout,
+                    exchange_with(transport, wire, &route, limits, budget.as_ref()),
+                )
+                .await
+                .unwrap_or(Err(NetError::Timeout(limits.timeout)))
+            };
+            let r = match &budget {
+                Some(b) => match select(std::pin::pin!(b.wait_for_stop()), std::pin::pin!(work))
+                    .await
+                {
+                    Either::Left(_) => Err(NetError::Network("HTTP exchange interrupted".into())),
+                    Either::Right((r, _)) => r,
+                },
+                None => work.await,
+            };
+            let _ = tx.send((ticket, r));
+        });
+        self.inflight
+            .borrow_mut()
+            .insert(ticket, (req.clone(), send));
+        Some(crate::Begun::Ticket(ticket))
+    }
+
+    /// Collects the begun exchanges that are done, waiting up to `wait_ms` (and no longer
+    /// than the current broker call) for the first.
+    #[allow(clippy::disallowed_methods)] // How long the page waited is real elapsed time.
+    fn arrivals(&self, _now_ms: u64, wait_ms: u64) -> crate::Arrivals {
+        if self.inflight.borrow().is_empty() {
+            return crate::Arrivals::default();
+        }
+        let start = std::time::Instant::now();
+        let rx = &self.arrived.1;
+        let mut got: Vec<Arrived> = rx.try_iter().collect();
+        if got.is_empty() && wait_ms > 0 {
+            let mut wait = Duration::from_millis(wait_ms);
+            if let Some(left) = crate::command_remaining() {
+                wait = wait.min(left);
+            }
+            if let Ok(first) = rx.recv_timeout(wait) {
+                got.push(first);
+                got.extend(rx.try_iter());
+            }
+        }
+        let waited_ms = start.elapsed().as_millis() as u64;
+        let budget = crate::PayloadBudget::current();
+        let mut answers = Vec::with_capacity(got.len());
+        for (ticket, r) in got {
+            let Some((req, send)) = self.inflight.borrow_mut().remove(&ticket) else {
+                continue;
+            };
+            let r = r.and_then(|(resp, paid)| {
+                if let Some(b) = &budget {
+                    b.delivered(paid);
+                }
+                self.finish(&req, send, resp)
+            });
+            answers.push((ticket, r));
+        }
+        crate::Arrivals { answers, waited_ms }
     }
 
     /// Opens the connection in the background, vetted and partitioned as the request would be;

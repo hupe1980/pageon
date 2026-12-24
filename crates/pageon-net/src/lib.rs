@@ -542,11 +542,17 @@ pub struct Net {
     log: Vec<RequestEntry>,
     /// IndexedDB databases per origin: name → structured-clone snapshot.
     idb: BTreeMap<String, BTreeMap<String, Vec<u8>>>,
-    /// Answers sent ahead by [`Net::preload`], each kept for the one identical request.
+    /// Answers that came before their fetch asked (sent ahead by [`Net::preload`], begun
+    /// by [`Net::fetch_or_wait`]), each kept for the one identical request.
     pub(crate) preloaded: Vec<(
         pageon_env::Request,
         Result<pageon_env::Response, pageon_env::NetError>,
     )>,
+    /// Requests on their way ([`pageon_env::Env::begin`]): the request, its ticket, and when
+    /// it was sent (ms, the page's clock).
+    pub(crate) inflight: Vec<(pageon_env::Request, u64, u64)>,
+    /// Tickets whose answers came in since [`Net::take_woken`].
+    pub(crate) woken: Vec<u64>,
 }
 
 impl Net {
@@ -557,6 +563,7 @@ impl Net {
         client.frame_id = frame;
         // The frame's previous document is gone, and with it the requests it would send.
         self.preloaded.retain(|(r, _)| r.source.frame != frame);
+        self.inflight.retain(|(r, ..)| r.source.frame != frame);
     }
 
     /// The `Content-Usage` preferences robots.txt states for `url`, when it was read.
@@ -577,6 +584,45 @@ impl Net {
         now: u64,
     ) -> Result<Fetched, FetchError> {
         fetch::fetch(self, env, req, now)
+    }
+
+    /// [`Net::fetch`], or `Err(ticket)` while the answer `req` needs is on its way: ask again
+    /// once [`Net::take_woken`] names the ticket. Each hop is built and checked as
+    /// [`Net::fetch`] would; only a `GET` that is not a document waits this way, and only in an
+    /// environment that can begin requests ([`pageon_env::Env::begin`]).
+    pub fn fetch_or_wait(
+        &mut self,
+        env: &dyn pageon_env::Env,
+        req: FetchRequest,
+        now: u64,
+    ) -> Result<Result<Fetched, FetchError>, u64> {
+        fetch::fetch_or_wait(self, env, req, now)
+    }
+
+    /// Collects the answers that are in, waiting up to `wait_ms` for the first; returns how
+    /// long it waited (on the page's clock) and whether any came.
+    pub fn poll(&mut self, env: &dyn pageon_env::Env, now: u64, wait_ms: u64) -> (u64, bool) {
+        fetch::poll(self, env, now, wait_ms)
+    }
+
+    /// The tickets whose answers came in since the last call.
+    pub fn take_woken(&mut self) -> Vec<u64> {
+        std::mem::take(&mut self.woken)
+    }
+
+    /// How many requests are on their way.
+    pub fn in_flight_count(&self) -> usize {
+        self.inflight.len()
+    }
+
+    /// The URLs of the requests still on their way.
+    pub fn in_flight(&self) -> Vec<String> {
+        self.inflight.iter().map(|(r, ..)| r.url.clone()).collect()
+    }
+
+    /// When the latest request still on its way was sent (ms, the page's clock).
+    pub fn latest_in_flight(&self) -> Option<u64> {
+        self.inflight.iter().map(|(.., since)| *since).max()
     }
 
     /// Sends the first hop of these `GET`s side by side, ahead of the fetches that will ask

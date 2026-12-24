@@ -32,8 +32,16 @@ it keeps everything it served; replaying, it serves only the recording. That is 
 
 ## When real time passes
 
-Two things depend on the world rather than the page:
+Three things depend on the world rather than the page:
 
+- **Network answers.** Requests go out side by side, and each answer is delivered as it arrives,
+  in the order answers came, not the order requests were made. While the page has nothing to do
+  but wait for answers, pageon waits for real and the page's clock moves on as long, so a slow
+  response holds up only what needs it: timers, other scripts and other responses go on. The
+  settle window bounds the page's timers, not its network. A request still on its way after 5 s
+  no longer holds the page up; it is listed under `errors` and arrives later if it comes. A
+  recording keeps how long each answer took on the page's clock, and a replay delivers it as
+  late, so replays agree.
 - **Realtime connections.** With a `WebSocket` or `EventSource` open, an action that sent a frame
   waits up to one real second for the first reply, and `wait` lets real time pass until a message
   arrives. Messages are delivered at the virtual time they arrived, so a replay delivers them at

@@ -259,6 +259,8 @@ pub struct Policy<E: Env> {
     read: std::cell::RefCell<std::collections::BTreeSet<String>>,
     /// Refuse writes to a site after reading another, unless the approver approves.
     cross_site: bool,
+    /// Begun reads, noted as read when they arrive.
+    begun: std::cell::RefCell<std::collections::HashMap<u64, Request>>,
 }
 
 /// Most `read-from:` labels a write carries before `read-from:+N`.
@@ -286,6 +288,7 @@ impl<E: Env> Policy<E> {
             contacted: std::cell::RefCell::default(),
             read: std::cell::RefCell::default(),
             cross_site: false,
+            begun: std::cell::RefCell::default(),
         }
     }
 
@@ -605,6 +608,39 @@ impl<E: Env> Env for Policy<E> {
                 r
             }
         }
+    }
+
+    /// Judged as [`Env::fetch`] would be; a refusal is the answer at once.
+    fn begin(&self, req: &Request, now_ms: u64) -> Option<pageon_env::Begun> {
+        if self.inner.recorder().is_some_and(|r| r.replaying()) {
+            return self.inner.begin(req, now_ms);
+        }
+        if let Some(why) = self.judge(req, true) {
+            return Some(pageon_env::Begun::Done(Err(NetError::Blocked(why))));
+        }
+        // Judged once: an environment that cannot begin answers here, as `fetch` would.
+        let begun = self
+            .inner
+            .begin(req, now_ms)
+            .unwrap_or_else(|| pageon_env::Begun::Done(self.inner.fetch(req)));
+        match &begun {
+            pageon_env::Begun::Done(Ok(resp)) => self.record_read(req, resp.status),
+            pageon_env::Begun::Done(Err(_)) => {}
+            pageon_env::Begun::Ticket(t) => {
+                self.begun.borrow_mut().insert(*t, req.clone());
+            }
+        }
+        Some(begun)
+    }
+
+    fn arrivals(&self, now_ms: u64, wait_ms: u64) -> pageon_env::Arrivals {
+        let a = self.inner.arrivals(now_ms, wait_ms);
+        for (t, r) in &a.answers {
+            if let (Some(req), Ok(resp)) = (self.begun.borrow_mut().remove(t), r) {
+                self.record_read(&req, resp.status);
+            }
+        }
+        a
     }
 
     /// Each request is judged as on its own; the allowed ones go out together.

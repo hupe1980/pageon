@@ -705,7 +705,6 @@ pub(crate) fn fetch(cx: &mut Cx<'_, '_, '_>, input: Value, init: RequestInit) ->
     cx.realm.shared.borrow_mut().requests.push_back(Pending {
         realm: cx.realm.id,
         req,
-        ahead: false,
         done: Done::Fetch {
             resolver,
             signal: Some(data.signal),
@@ -1646,7 +1645,6 @@ pub mod xml_http_request {
             realm,
             req,
             done: Done::Xhr(id),
-            ahead: false,
         });
         progress(cx, id, "loadstart", 0.0, 0.0)
     }

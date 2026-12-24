@@ -13,9 +13,12 @@ All notable changes to this project are documented here. The format follows
 - Navigations to `http://` on a public host name try `https://` first and fall back to `http://` when that cannot connect, as Chrome's HTTPS-Upgrades. Addresses, `localhost`, reserved names and other ports load as given.
 - A script's long tasks may run for 10 s (was 2 s) before they are stopped, so heavy application bundles finish.
 - Single pages no longer check robots.txt by default, as browsers and other agent browsers do: robots.txt addresses crawlers. `--robots respect` (Python `robots="respect"`, `LoadOptions::robots`) turns the check on. Crawls still respect it by default; an explicit `--robots ignore` now applies to them too (`CrawlOptions::robots`, WARC `robots: ignore`), and `browser_crawl`'s arguments cannot turn it off.
+- Network answers are delivered as they arrive, not in the order requests were made: a slow response holds up only what needs it. `fetch()` and XHR complete in arrival order; scripts a page inserts run as soon as they load (HTML's "force async"; `script.async` now reads `true` for them), and only those set `async = false` keep insertion order. While a page waits only for the network its clock moves on in real time, so timers keep their meaning. The settle window bounds timers, not the network: a request gets 5 s, then the page is read without it and the straggler is listed under `errors`. Recordings keep each answer's delay on the page's clock (`ms`), and replays deliver it as late; older recordings replay as before. At most 256 requests are on their way at once.
+- A request fails after 15 s without progress (connecting, waiting for the server, or between body chunks); one that keeps receiving may use the whole `--timeout`.
 
 ### Fixed
 
+- A host name the resolver returns an address for twice (once per socket type) is dialed at each address once.
 - A form a script posts into a named iframe no longer navigates the page (an ad loader made such news articles fail to load); a link or form target no frame has opens a new window.
 - Whole-page and main-content Markdown keep content that overflows a box with no height of its own, such as a sidebar of absolutely positioned panels.
 - A page that loads the same stylesheet text twice no longer crashes styling.

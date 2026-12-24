@@ -185,6 +185,30 @@ impl Env for BrokerEnv {
         let _ = self.ask(EnvCall::Preconnect(Box::new(req.clone())));
     }
 
+    fn begin(&self, req: &Request, now_ms: u64) -> Option<pageon_env::Begun> {
+        if !matches!(req.method.as_str(), "GET" | "HEAD") {
+            return None;
+        }
+        match self.ask(EnvCall::Begin {
+            req: Box::new(req.clone()),
+            now: now_ms,
+        }) {
+            Ok(EnvReply::Begun(b)) => b,
+            Ok(_) => Some(pageon_env::Begun::Done(unexpected())),
+            Err(e) => Some(pageon_env::Begun::Done(Err(e))),
+        }
+    }
+
+    fn arrivals(&self, now_ms: u64, wait_ms: u64) -> pageon_env::Arrivals {
+        match self.ask(EnvCall::Arrivals {
+            now: now_ms,
+            wait_ms,
+        }) {
+            Ok(EnvReply::Arrivals(a)) => a,
+            _ => pageon_env::Arrivals::default(),
+        }
+    }
+
     fn stream(&self, call: &pageon_env::StreamCall) -> Result<pageon_env::StreamReply, NetError> {
         match self.ask(EnvCall::Stream(Box::new(call.clone())))? {
             EnvReply::Stream(r) => r,

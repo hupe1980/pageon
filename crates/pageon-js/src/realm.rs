@@ -577,6 +577,9 @@ pub struct State {
     pub layouts: u32,
     /// Script elements that must not run (inserted through markup, or already run).
     pub started_scripts: std::collections::HashSet<NodeId>,
+    /// Script elements whose "force async" flag is set: made by `createElement`, `async`
+    /// not set since (HTML: they run as soon as they load).
+    pub force_async: std::collections::HashSet<NodeId>,
     /// `dialog.returnValue`.
     pub dialog_return: HashMap<NodeId, String>,
     /// `window.name`.
@@ -754,8 +757,15 @@ pub struct Pending {
     pub req: pageon_net::FetchRequest,
     /// The completion.
     pub done: Done,
-    /// Already sent ahead with the requests queued beside it.
-    pub ahead: bool,
+}
+
+/// Work waiting for an answer on its way ([`pageon_net::Net::fetch_or_wait`]).
+#[derive(Debug)]
+pub enum Parked {
+    /// A `fetch()` or XHR: completed when its answer comes.
+    Request(Box<Pending>),
+    /// An inserted script or `<link>`: run when its body comes.
+    Script(crate::modules::ScriptJob),
 }
 
 /// Page-wide state: the virtual clock, the timer queue, the RNG and the errors.
@@ -775,6 +785,15 @@ pub struct Shared {
     pub passkey_calls: std::collections::VecDeque<crate::dom::credentials::Waiting>,
     /// Inserted scripts and dynamic imports, run before other tasks.
     pub scripts: std::collections::VecDeque<crate::modules::ScriptJob>,
+    /// Work waiting for an answer on its way, by ticket: run again when it comes.
+    pub waiting: std::collections::HashMap<u64, Vec<Parked>>,
+    /// Inserted external scripts that run in insertion order (`async` false), as (realm,
+    /// element): HTML's "list of scripts that will execute in order as soon as possible".
+    pub in_order: std::collections::VecDeque<(usize, NodeId)>,
+    /// Scripts of `in_order` whose turn has not come, run again when one before them is done.
+    pub held: Vec<crate::modules::ScriptJob>,
+    /// URLs reported as still loading when the page settled (each once).
+    pub stragglers: std::collections::HashSet<String>,
     /// Virtual time in ms since the Unix epoch.
     pub now: f64,
     /// The time origin (`performance.timeOrigin`).

@@ -14,7 +14,13 @@ pub struct Replay {
     clock: Cell<usize>,
     random: Cell<usize>,
     realtime: RefCell<crate::realtime::RtServe>,
+    /// Begun exchanges not yet delivered: (due on the page's clock, ticket, answer). Tickets
+    /// rise, so they order exchanges due together as they were begun.
+    due: RefCell<Vec<Due>>,
 }
+
+/// A begun exchange's answer: when it is due on the page's clock, its ticket, the answer.
+type Due = (u64, u64, Result<Response, NetError>);
 
 /// Errors loading a recording.
 #[derive(Debug)]
@@ -315,6 +321,7 @@ impl Replay {
             clock: Cell::new(0),
             random: Cell::new(0),
             realtime: RefCell::default(),
+            due: RefCell::default(),
         }
     }
 
@@ -329,30 +336,10 @@ impl Replay {
     }
 }
 
-impl Env for Replay {
-    fn preview(&self) -> Option<Self> {
-        Some(Self {
-            log: self.log.clone(),
-            preview_from: Some(Cell::new(0)),
-            used: self.used.clone(),
-            clock: self.clock.clone(),
-            random: self.random.clone(),
-            realtime: RefCell::default(),
-        })
-    }
-
-    fn fetch(&self, req: &Request) -> Result<Response, NetError> {
+impl Replay {
+    /// The first unused exchange for `req` (method and URL), marked used.
+    fn find(&self, req: &Request) -> Result<usize, NetError> {
         let mut used = self.used.borrow_mut();
-        if let Some(start) = &self.preview_from {
-            let miss = || NetError::ReplayMiss("offline preview".into());
-            let from = start.get();
-            let i = from + used[from..].iter().position(|u| !u).ok_or_else(miss)?;
-            let exchange = &self.log.exchanges[i];
-            exchange.check_request(req).map_err(|_| miss())?;
-            used[i] = true;
-            start.set(i + 1);
-            return exchange.response();
-        }
         let i = self
             .log
             .exchanges
@@ -365,7 +352,85 @@ impl Env for Replay {
                 NetError::ReplayMiss(format!("response for {} {}", req.method, req.url))
             })?;
         used[i] = true;
-        self.log.exchanges[i].response()
+        Ok(i)
+    }
+}
+
+impl Env for Replay {
+    fn preview(&self) -> Option<Self> {
+        Some(Self {
+            log: self.log.clone(),
+            preview_from: Some(Cell::new(0)),
+            used: self.used.clone(),
+            clock: self.clock.clone(),
+            random: self.random.clone(),
+            realtime: RefCell::default(),
+            due: RefCell::default(),
+        })
+    }
+
+    /// An exchange recorded as begun (`ms` > 0) is delivered `ms` after `now_ms` on the
+    /// page's clock; one recorded at once (or in an older recording) is answered at once.
+    fn begin(&self, req: &Request, now_ms: u64) -> Option<crate::Begun> {
+        if self.preview_from.is_some() {
+            return None;
+        }
+        let (r, ms) = match self.find(req) {
+            Ok(i) => (self.log.exchanges[i].response(), self.log.exchanges[i].ms),
+            Err(e) => (Err(e), 0),
+        };
+        if ms == 0 {
+            return Some(crate::Begun::Done(r));
+        }
+        let ticket = crate::next_ticket();
+        self.due
+            .borrow_mut()
+            .push((now_ms.saturating_add(ms), ticket, r));
+        Some(crate::Begun::Ticket(ticket))
+    }
+
+    /// Answers due by `now_ms` all at once; else those due next within `wait_ms`, the
+    /// page's clock moving on to them; ties in the order begun.
+    fn arrivals(&self, now_ms: u64, wait_ms: u64) -> crate::Arrivals {
+        let mut due = self.due.borrow_mut();
+        if due.is_empty() {
+            return crate::Arrivals::default();
+        }
+        due.sort_by_key(|(at, ticket, _)| (*at, *ticket));
+        let first = due[0].0;
+        let until = if first <= now_ms {
+            now_ms
+        } else if first <= now_ms.saturating_add(wait_ms) {
+            first
+        } else {
+            return crate::Arrivals {
+                answers: Vec::new(),
+                waited_ms: wait_ms,
+            };
+        };
+        let n = due.iter().take_while(|(at, ..)| *at <= until).count();
+        let answers = due.drain(..n).map(|(_, t, r)| (t, r)).collect();
+        crate::Arrivals {
+            answers,
+            waited_ms: until - now_ms,
+        }
+    }
+
+    fn fetch(&self, req: &Request) -> Result<Response, NetError> {
+        let Some(start) = &self.preview_from else {
+            return self
+                .find(req)
+                .and_then(|i| self.log.exchanges[i].response());
+        };
+        let mut used = self.used.borrow_mut();
+        let miss = || NetError::ReplayMiss("offline preview".into());
+        let from = start.get();
+        let i = from + used[from..].iter().position(|u| !u).ok_or_else(miss)?;
+        let exchange = &self.log.exchanges[i];
+        exchange.check_request(req).map_err(|_| miss())?;
+        used[i] = true;
+        start.set(i + 1);
+        exchange.response()
     }
 
     fn now_ms(&self) -> Result<u64, NetError> {

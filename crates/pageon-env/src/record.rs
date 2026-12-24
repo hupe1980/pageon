@@ -40,6 +40,14 @@ pub struct Exchange {
     /// Whether the live environment's HTTP cache answered (replayed the same way).
     #[serde(default, skip_serializing_if = "crate::CacheUse::is_network")]
     pub cache: crate::CacheUse,
+    /// Milliseconds on the page's clock from sending to the answer, for an exchange the page
+    /// did not wait for ([`Env::begin`]); a replay delivers it as late. 0: at once.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub ms: u64,
+}
+
+fn is_zero(n: &u64) -> bool {
+    *n == 0
 }
 
 fn text_or_base64(bytes: &[u8]) -> (Option<String>, Option<String>) {
@@ -77,6 +85,7 @@ impl Exchange {
             request_body,
             request_body_base64,
             cache: r.cache,
+            ms: 0,
         }
     }
 
@@ -231,7 +240,12 @@ pub struct Recording<E: Env> {
     body_bytes: std::cell::Cell<usize>,
     /// Over the body limit: nothing more is kept, for good (unlike `paused`).
     full: std::cell::Cell<bool>,
+    /// Begun exchanges: ticket → (the log slot kept for it, the request, the page's clock).
+    begun: RefCell<std::collections::HashMap<u64, Begun>>,
 }
+
+/// A begun exchange: the log slot kept for it, the request, and the page's clock then.
+type Begun = (Option<usize>, Request, u64);
 
 /// Re-running recorded steps.
 struct Resume {
@@ -275,6 +289,7 @@ impl<E: Env> Recording<E> {
             body_limit: std::cell::Cell::new(usize::MAX),
             body_bytes: std::cell::Cell::new(0),
             full: std::cell::Cell::new(false),
+            begun: RefCell::default(),
         }
     }
 
@@ -542,6 +557,37 @@ impl<E: Env> Recording<E> {
         req: &Request,
         r: Result<Response, NetError>,
     ) -> Result<Response, NetError> {
+        self.log_at(req, r, None, 0)
+    }
+
+    /// Keeps the log's place for a begun exchange, so the log stays in the order requests
+    /// were made (a resumed recording asks again in that order).
+    fn reserve(&self, req: &Request) -> Option<usize> {
+        if self.off() {
+            return None;
+        }
+        let mut log = self.log.borrow_mut();
+        log.exchanges.push(Exchange {
+            method: req.method.clone(),
+            url: if req.labels.iter().any(|l| l.starts_with("secret:")) {
+                "[redacted]".into()
+            } else {
+                req.url.clone()
+            },
+            error: Some("not answered".into()),
+            ..Exchange::default()
+        });
+        Some(log.exchanges.len() - 1)
+    }
+
+    /// [`Recording::log_exchange`] into `slot` (kept by [`Recording::reserve`]), `ms` late.
+    fn log_at(
+        &self,
+        req: &Request,
+        r: Result<Response, NetError>,
+        slot: Option<usize>,
+        ms: u64,
+    ) -> Result<Response, NetError> {
         let mut ex = match &r {
             Ok(resp) => Exchange::from_response(req, resp),
             Err(e) => {
@@ -558,6 +604,7 @@ impl<E: Env> Recording<E> {
                     request_body,
                     request_body_base64,
                     cache: crate::CacheUse::Network,
+                    ms: 0,
                 }
             }
         };
@@ -571,6 +618,7 @@ impl<E: Env> Recording<E> {
         } else {
             ex.identity = crate::replay::identity(req, &ex.headers);
         }
+        ex.ms = ms;
         let bytes = ex.body.as_ref().map_or(0, String::len)
             + ex.body_base64.as_ref().map_or(0, String::len);
         let total = self.body_bytes.get().saturating_add(bytes);
@@ -580,7 +628,11 @@ impl<E: Env> Recording<E> {
             return r;
         }
         self.body_bytes.set(total);
-        self.log.borrow_mut().exchanges.push(ex);
+        let mut log = self.log.borrow_mut();
+        match slot.and_then(|i| log.exchanges.get_mut(i)) {
+            Some(kept) => *kept = ex,
+            None => log.exchanges.push(ex),
+        }
         r
     }
 }
@@ -632,6 +684,40 @@ impl<E: Env> Env for Recording<E> {
             .zip(answers)
             .map(|(req, r)| self.log_exchange(req, r))
             .collect()
+    }
+
+    /// Passed on while recording live; a resumed recording asks one by one, in order.
+    fn begin(&self, req: &Request, now_ms: u64) -> Option<crate::Begun> {
+        if self.off() && !self.replaying() {
+            return self.inner.begin(req, now_ms);
+        }
+        if self.resume.borrow().is_some() {
+            return None;
+        }
+        match self.inner.begin(req, now_ms)? {
+            crate::Begun::Done(r) => Some(crate::Begun::Done(self.log_exchange(req, r))),
+            crate::Begun::Ticket(t) => {
+                let slot = self.reserve(req);
+                self.begun
+                    .borrow_mut()
+                    .insert(t, (slot, req.clone(), now_ms));
+                Some(crate::Begun::Ticket(t))
+            }
+        }
+    }
+
+    /// Logs each answer in its request's place, with how late it came on the page's clock.
+    fn arrivals(&self, now_ms: u64, wait_ms: u64) -> crate::Arrivals {
+        let mut a = self.inner.arrivals(now_ms, wait_ms);
+        let at = now_ms.saturating_add(a.waited_ms);
+        for (ticket, r) in &mut a.answers {
+            let Some((slot, req, began)) = self.begun.borrow_mut().remove(ticket) else {
+                continue;
+            };
+            let answer = std::mem::replace(r, Err(NetError::Network(String::new())));
+            *r = self.log_at(&req, answer, slot, at.saturating_sub(began));
+        }
+        a
     }
 
     /// Passed on while live; a replay or a resumed recording serving its log sends nothing.
