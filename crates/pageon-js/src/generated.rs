@@ -23422,6 +23422,91 @@ fn set__HTMLMediaElement__src(scope: &mut v8::PinScope, args: v8::FunctionCallba
 }
 
 #[allow(non_snake_case, unused_variables, clippy::let_unit_value, clippy::unit_arg)]
+fn get__HTMLMediaElement__networkState(scope: &mut v8::PinScope, args: v8::FunctionCallbackArguments, mut rv: v8::ReturnValue) {
+    cv::call(scope, &args, &mut rv, |cx, args| {
+        let this = cx.this(args, Iface::HTMLMediaElement)?;
+        let r: u16 = crate::dom::html_media_element::get_network_state(cx, this)?;
+        cx.ret(r)
+    });
+}
+
+#[allow(non_snake_case, unused_variables, clippy::let_unit_value, clippy::unit_arg)]
+fn op__HTMLMediaElement__load(scope: &mut v8::PinScope, args: v8::FunctionCallbackArguments, mut rv: v8::ReturnValue) {
+    cv::call(scope, &args, &mut rv, |cx, args| {
+        let this = cx.this(args, Iface::HTMLMediaElement)?;
+        let r: () = crate::dom::html_media_element::load(cx, this)?;
+        cx.ret(r)
+    });
+}
+
+#[allow(non_snake_case, unused_variables, clippy::let_unit_value, clippy::unit_arg)]
+fn op__HTMLMediaElement__canPlayType(scope: &mut v8::PinScope, args: v8::FunctionCallbackArguments, mut rv: v8::ReturnValue) {
+    cv::call(scope, &args, &mut rv, |cx, args| {
+        let this = cx.this(args, Iface::HTMLMediaElement)?;
+        if args.length() <= 0 { return Err(cv::Error::args("HTMLMediaElement.canPlayType", 0)); }
+        let a0: String = { let v = args.get(0); cv::string(cx, v)? };
+        let r: String = crate::dom::html_media_element::can_play_type(cx, this, a0)?;
+        cx.ret(r)
+    });
+}
+
+#[allow(non_snake_case, unused_variables, clippy::let_unit_value, clippy::unit_arg)]
+fn get__HTMLMediaElement__readyState(scope: &mut v8::PinScope, args: v8::FunctionCallbackArguments, mut rv: v8::ReturnValue) {
+    cv::call(scope, &args, &mut rv, |cx, args| {
+        let this = cx.this(args, Iface::HTMLMediaElement)?;
+        let r: u16 = crate::dom::html_media_element::get_ready_state(cx, this)?;
+        cx.ret(r)
+    });
+}
+
+#[allow(non_snake_case, unused_variables, clippy::let_unit_value, clippy::unit_arg)]
+fn get__HTMLMediaElement__currentTime(scope: &mut v8::PinScope, args: v8::FunctionCallbackArguments, mut rv: v8::ReturnValue) {
+    cv::call(scope, &args, &mut rv, |cx, args| {
+        let this = cx.this(args, Iface::HTMLMediaElement)?;
+        let r: f64 = crate::dom::html_media_element::get_current_time(cx, this)?;
+        cx.ret(r)
+    });
+}
+
+#[allow(non_snake_case, unused_variables, clippy::let_unit_value, clippy::unit_arg)]
+fn set__HTMLMediaElement__currentTime(scope: &mut v8::PinScope, args: v8::FunctionCallbackArguments, mut rv: v8::ReturnValue) {
+    cv::call(scope, &args, &mut rv, |cx, args| {
+        let this = cx.this(args, Iface::HTMLMediaElement)?;
+        let v = args.get(0);
+        let a0: f64 = cv::float(cx, v, true)?;
+        crate::dom::html_media_element::set_current_time(cx, this, a0)?;
+        cx.ret(())
+    });
+}
+
+#[allow(non_snake_case, unused_variables, clippy::let_unit_value, clippy::unit_arg)]
+fn get__HTMLMediaElement__duration(scope: &mut v8::PinScope, args: v8::FunctionCallbackArguments, mut rv: v8::ReturnValue) {
+    cv::call(scope, &args, &mut rv, |cx, args| {
+        let this = cx.this(args, Iface::HTMLMediaElement)?;
+        let r: f64 = crate::dom::html_media_element::get_duration(cx, this)?;
+        cx.ret(r)
+    });
+}
+
+#[allow(non_snake_case, unused_variables, clippy::let_unit_value, clippy::unit_arg)]
+fn get__HTMLMediaElement__paused(scope: &mut v8::PinScope, args: v8::FunctionCallbackArguments, mut rv: v8::ReturnValue) {
+    cv::call(scope, &args, &mut rv, |cx, args| {
+        let this = cx.this(args, Iface::HTMLMediaElement)?;
+        let r: bool = crate::dom::html_media_element::get_paused(cx, this)?;
+        cx.ret(r)
+    });
+}
+
+#[allow(non_snake_case, unused_variables, clippy::let_unit_value, clippy::unit_arg)]
+fn get__HTMLMediaElement__ended(scope: &mut v8::PinScope, args: v8::FunctionCallbackArguments, mut rv: v8::ReturnValue) {
+    cv::call(scope, &args, &mut rv, |cx, args| {
+        let this = cx.this(args, Iface::HTMLMediaElement)?;
+        let r: bool = crate::dom::html_media_element::get_ended(cx, this)?;
+        cx.ret(r)
+    });
+}
+
+#[allow(non_snake_case, unused_variables, clippy::let_unit_value, clippy::unit_arg)]
 fn get__HTMLMediaElement__autoplay(scope: &mut v8::PinScope, args: v8::FunctionCallbackArguments, mut rv: v8::ReturnValue) {
     cv::call(scope, &args, &mut rv, |cx, args| {
         let this = cx.this(args, Iface::HTMLMediaElement)?;
@@ -23458,6 +23543,24 @@ fn set__HTMLMediaElement__loop(scope: &mut v8::PinScope, args: v8::FunctionCallb
 }
 
 #[allow(non_snake_case, unused_variables, clippy::let_unit_value, clippy::unit_arg)]
+fn op__HTMLMediaElement__play(scope: &mut v8::PinScope, args: v8::FunctionCallbackArguments, mut rv: v8::ReturnValue) {
+    cv::call(scope, &args, &mut rv, |cx, args| {
+        let this = cx.this(args, Iface::HTMLMediaElement)?;
+        let r: Value = crate::dom::html_media_element::play(cx, this)?;
+        cx.ret(r)
+    });
+}
+
+#[allow(non_snake_case, unused_variables, clippy::let_unit_value, clippy::unit_arg)]
+fn op__HTMLMediaElement__pause(scope: &mut v8::PinScope, args: v8::FunctionCallbackArguments, mut rv: v8::ReturnValue) {
+    cv::call(scope, &args, &mut rv, |cx, args| {
+        let this = cx.this(args, Iface::HTMLMediaElement)?;
+        let r: () = crate::dom::html_media_element::pause(cx, this)?;
+        cx.ret(r)
+    });
+}
+
+#[allow(non_snake_case, unused_variables, clippy::let_unit_value, clippy::unit_arg)]
 fn get__HTMLMediaElement__controls(scope: &mut v8::PinScope, args: v8::FunctionCallbackArguments, mut rv: v8::ReturnValue) {
     cv::call(scope, &args, &mut rv, |cx, args| {
         let this = cx.this(args, Iface::HTMLMediaElement)?;
@@ -23471,6 +23574,46 @@ fn set__HTMLMediaElement__controls(scope: &mut v8::PinScope, args: v8::FunctionC
     cv::call(scope, &args, &mut rv, |cx, args| {
         let this = cx.this(args, Iface::HTMLMediaElement)?;
         cv::reflect_set(cx, this, "controls", args.get(0), cv::Reflect::Bool)?;
+        cx.ret(())
+    });
+}
+
+#[allow(non_snake_case, unused_variables, clippy::let_unit_value, clippy::unit_arg)]
+fn get__HTMLMediaElement__volume(scope: &mut v8::PinScope, args: v8::FunctionCallbackArguments, mut rv: v8::ReturnValue) {
+    cv::call(scope, &args, &mut rv, |cx, args| {
+        let this = cx.this(args, Iface::HTMLMediaElement)?;
+        let r: f64 = crate::dom::html_media_element::get_volume(cx, this)?;
+        cx.ret(r)
+    });
+}
+
+#[allow(non_snake_case, unused_variables, clippy::let_unit_value, clippy::unit_arg)]
+fn set__HTMLMediaElement__volume(scope: &mut v8::PinScope, args: v8::FunctionCallbackArguments, mut rv: v8::ReturnValue) {
+    cv::call(scope, &args, &mut rv, |cx, args| {
+        let this = cx.this(args, Iface::HTMLMediaElement)?;
+        let v = args.get(0);
+        let a0: f64 = cv::float(cx, v, true)?;
+        crate::dom::html_media_element::set_volume(cx, this, a0)?;
+        cx.ret(())
+    });
+}
+
+#[allow(non_snake_case, unused_variables, clippy::let_unit_value, clippy::unit_arg)]
+fn get__HTMLMediaElement__muted(scope: &mut v8::PinScope, args: v8::FunctionCallbackArguments, mut rv: v8::ReturnValue) {
+    cv::call(scope, &args, &mut rv, |cx, args| {
+        let this = cx.this(args, Iface::HTMLMediaElement)?;
+        let r: bool = crate::dom::html_media_element::get_muted(cx, this)?;
+        cx.ret(r)
+    });
+}
+
+#[allow(non_snake_case, unused_variables, clippy::let_unit_value, clippy::unit_arg)]
+fn set__HTMLMediaElement__muted(scope: &mut v8::PinScope, args: v8::FunctionCallbackArguments, mut rv: v8::ReturnValue) {
+    cv::call(scope, &args, &mut rv, |cx, args| {
+        let this = cx.this(args, Iface::HTMLMediaElement)?;
+        let v = args.get(0);
+        let a0: bool = cv::boolean(cx, v);
+        crate::dom::html_media_element::set_muted(cx, this, a0)?;
         cx.ret(())
     });
 }
@@ -36593,12 +36736,27 @@ pub fn external_refs(out: &mut Vec<v8::ExternalReference>) {
     out.push(v8::ExternalReference { function: set__HTMLMarqueeElement__width.map_fn_to() });
     out.push(v8::ExternalReference { function: get__HTMLMediaElement__src.map_fn_to() });
     out.push(v8::ExternalReference { function: set__HTMLMediaElement__src.map_fn_to() });
+    out.push(v8::ExternalReference { function: get__HTMLMediaElement__networkState.map_fn_to() });
+    out.push(v8::ExternalReference { function: op__HTMLMediaElement__load.map_fn_to() });
+    out.push(v8::ExternalReference { function: op__HTMLMediaElement__canPlayType.map_fn_to() });
+    out.push(v8::ExternalReference { function: get__HTMLMediaElement__readyState.map_fn_to() });
+    out.push(v8::ExternalReference { function: get__HTMLMediaElement__currentTime.map_fn_to() });
+    out.push(v8::ExternalReference { function: set__HTMLMediaElement__currentTime.map_fn_to() });
+    out.push(v8::ExternalReference { function: get__HTMLMediaElement__duration.map_fn_to() });
+    out.push(v8::ExternalReference { function: get__HTMLMediaElement__paused.map_fn_to() });
+    out.push(v8::ExternalReference { function: get__HTMLMediaElement__ended.map_fn_to() });
     out.push(v8::ExternalReference { function: get__HTMLMediaElement__autoplay.map_fn_to() });
     out.push(v8::ExternalReference { function: set__HTMLMediaElement__autoplay.map_fn_to() });
     out.push(v8::ExternalReference { function: get__HTMLMediaElement__loop.map_fn_to() });
     out.push(v8::ExternalReference { function: set__HTMLMediaElement__loop.map_fn_to() });
+    out.push(v8::ExternalReference { function: op__HTMLMediaElement__play.map_fn_to() });
+    out.push(v8::ExternalReference { function: op__HTMLMediaElement__pause.map_fn_to() });
     out.push(v8::ExternalReference { function: get__HTMLMediaElement__controls.map_fn_to() });
     out.push(v8::ExternalReference { function: set__HTMLMediaElement__controls.map_fn_to() });
+    out.push(v8::ExternalReference { function: get__HTMLMediaElement__volume.map_fn_to() });
+    out.push(v8::ExternalReference { function: set__HTMLMediaElement__volume.map_fn_to() });
+    out.push(v8::ExternalReference { function: get__HTMLMediaElement__muted.map_fn_to() });
+    out.push(v8::ExternalReference { function: set__HTMLMediaElement__muted.map_fn_to() });
     out.push(v8::ExternalReference { function: get__HTMLMediaElement__defaultMuted.map_fn_to() });
     out.push(v8::ExternalReference { function: set__HTMLMediaElement__defaultMuted.map_fn_to() });
     out.push(v8::ExternalReference { function: get__HTMLMenuElement__compact.map_fn_to() });
@@ -40454,14 +40612,26 @@ pub fn templates(scope: &mut v8::PinScope<'_, '_, ()>) -> Vec<v8::Global<v8::Fun
         cv::constant(scope, f, proto, "NETWORK_IDLE", 1 as f64);
         cv::constant(scope, f, proto, "NETWORK_LOADING", 2 as f64);
         cv::constant(scope, f, proto, "NETWORK_NO_SOURCE", 3 as f64);
+        cv::accessor(scope, proto, "networkState", get__HTMLMediaElement__networkState, None);
+        cv::method(scope, proto.into(), "load", op__HTMLMediaElement__load, 0);
+        cv::method(scope, proto.into(), "canPlayType", op__HTMLMediaElement__canPlayType, 1);
         cv::constant(scope, f, proto, "HAVE_NOTHING", 0 as f64);
         cv::constant(scope, f, proto, "HAVE_METADATA", 1 as f64);
         cv::constant(scope, f, proto, "HAVE_CURRENT_DATA", 2 as f64);
         cv::constant(scope, f, proto, "HAVE_FUTURE_DATA", 3 as f64);
         cv::constant(scope, f, proto, "HAVE_ENOUGH_DATA", 4 as f64);
+        cv::accessor(scope, proto, "readyState", get__HTMLMediaElement__readyState, None);
+        cv::accessor(scope, proto, "currentTime", get__HTMLMediaElement__currentTime, Some(set__HTMLMediaElement__currentTime.map_fn_to()));
+        cv::accessor(scope, proto, "duration", get__HTMLMediaElement__duration, None);
+        cv::accessor(scope, proto, "paused", get__HTMLMediaElement__paused, None);
+        cv::accessor(scope, proto, "ended", get__HTMLMediaElement__ended, None);
         cv::accessor(scope, proto, "autoplay", get__HTMLMediaElement__autoplay, Some(set__HTMLMediaElement__autoplay.map_fn_to()));
         cv::accessor(scope, proto, "loop", get__HTMLMediaElement__loop, Some(set__HTMLMediaElement__loop.map_fn_to()));
+        cv::method(scope, proto.into(), "play", op__HTMLMediaElement__play, 0);
+        cv::method(scope, proto.into(), "pause", op__HTMLMediaElement__pause, 0);
         cv::accessor(scope, proto, "controls", get__HTMLMediaElement__controls, Some(set__HTMLMediaElement__controls.map_fn_to()));
+        cv::accessor(scope, proto, "volume", get__HTMLMediaElement__volume, Some(set__HTMLMediaElement__volume.map_fn_to()));
+        cv::accessor(scope, proto, "muted", get__HTMLMediaElement__muted, Some(set__HTMLMediaElement__muted.map_fn_to()));
         cv::accessor(scope, proto, "defaultMuted", get__HTMLMediaElement__defaultMuted, Some(set__HTMLMediaElement__defaultMuted.map_fn_to()));
         crate::dom::hooks::template(scope, Iface::HTMLMediaElement, f);
         out.push(v8::Global::new(scope, f));

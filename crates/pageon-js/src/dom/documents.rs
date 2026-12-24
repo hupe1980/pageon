@@ -414,11 +414,22 @@ pub mod document {
             .unwrap_or_default())
     }
 
-    pub fn set_domain(_cx: &mut Cx<'_, '_, '_>, _this: Obj, _v: String) -> R<()> {
-        Err(Error::dom(
-            "SecurityError",
-            "Setting document.domain is not supported.",
-        ))
+    /// Pages are origin-keyed, as in Chrome: a valid value (the host or a registrable suffix of
+    /// it) is accepted and changes nothing; anything else is a SecurityError.
+    pub fn set_domain(cx: &mut Cx<'_, '_, '_>, this: Obj, v: String) -> R<()> {
+        let host = get_domain(cx, this)?;
+        let v = v.to_ascii_lowercase();
+        let suffix = host == v
+            || (host.ends_with(&format!(".{v}"))
+                && host.parse::<std::net::IpAddr>().is_err()
+                && !pageon_net::site::is_public_suffix(&v));
+        if host.is_empty() || !suffix {
+            return Err(Error::dom(
+                "SecurityError",
+                format!("'{v}' is not a suffix of '{host}'."),
+            ));
+        }
+        Ok(())
     }
 
     pub fn get_referrer(_cx: &mut Cx<'_, '_, '_>, _this: Obj) -> R<String> {

@@ -582,6 +582,8 @@ pub struct State {
     pub force_async: std::collections::HashSet<NodeId>,
     /// `dialog.returnValue`.
     pub dialog_return: HashMap<NodeId, String>,
+    /// Per media element: `(muted, volume, currentTime)` as the page set them.
+    pub media: HashMap<NodeId, (bool, f64, f64)>,
     /// `window.name`.
     pub window_name: String,
     /// Canvas bitmaps and context state, by element.

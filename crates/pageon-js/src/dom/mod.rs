@@ -74,9 +74,9 @@ pub use globals::{
 };
 pub use html::{
     html_anchor_element, html_button_element, html_dialog_element, html_form_element,
-    html_hyperlink_element_utils, html_input_element, html_link_element, html_option_element,
-    html_script_element, html_select_element, html_table_element, html_template_element,
-    html_text_area_element, hyperlink_element_utils,
+    html_hyperlink_element_utils, html_input_element, html_link_element, html_media_element,
+    html_option_element, html_script_element, html_select_element, html_table_element,
+    html_template_element, html_text_area_element, hyperlink_element_utils,
 };
 pub use intersection::{intersection_observer, intersection_observer_entry};
 pub use nodes::{

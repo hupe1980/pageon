@@ -860,6 +860,113 @@ pub mod html_form_element {
 }
 
 /// `HTMLDialogElement`.
+/// `HTMLMediaElement`: an element with no media pipeline. Nothing loads or plays; the element
+/// answers as a browser without the codec does, so players take their fallback path.
+pub mod html_media_element {
+    use super::*;
+
+    const NETWORK_EMPTY: u16 = 0;
+    const NETWORK_NO_SOURCE: u16 = 3;
+
+    fn state(cx: &mut Cx<'_, '_, '_>, this: Obj) -> R<(NodeId, (bool, f64, f64))> {
+        let id = this.node()?;
+        let muted = attr(cx, id, "muted").is_some();
+        let s = *cx.st().media.entry(id).or_insert((muted, 1.0, 0.0));
+        Ok((id, s))
+    }
+
+    pub fn get_network_state(cx: &mut Cx<'_, '_, '_>, this: Obj) -> R<u16> {
+        let id = this.node()?;
+        let dom = cx.dom();
+        let sourced = dom.get(id).is_some_and(|n| n.attr("src").is_some())
+            || dom.children(id).any(|c| {
+                dom.get(c)
+                    .and_then(|n| n.local_name())
+                    .is_some_and(|t| t == "source")
+            });
+        Ok(if sourced {
+            NETWORK_NO_SOURCE
+        } else {
+            NETWORK_EMPTY
+        })
+    }
+
+    pub fn load(_cx: &mut Cx<'_, '_, '_>, _this: Obj) -> R<()> {
+        Ok(())
+    }
+
+    pub fn can_play_type(_cx: &mut Cx<'_, '_, '_>, _this: Obj, _type: String) -> R<String> {
+        Ok(String::new())
+    }
+
+    pub fn get_ready_state(_cx: &mut Cx<'_, '_, '_>, _this: Obj) -> R<u16> {
+        Ok(0)
+    }
+
+    pub fn get_current_time(cx: &mut Cx<'_, '_, '_>, this: Obj) -> R<f64> {
+        Ok(state(cx, this)?.1.2)
+    }
+
+    pub fn set_current_time(cx: &mut Cx<'_, '_, '_>, this: Obj, v: f64) -> R<()> {
+        let (id, (m, vol, _)) = state(cx, this)?;
+        cx.st().media.insert(id, (m, vol, v.max(0.0)));
+        Ok(())
+    }
+
+    pub fn get_duration(_cx: &mut Cx<'_, '_, '_>, _this: Obj) -> R<f64> {
+        Ok(f64::NAN)
+    }
+
+    pub fn get_paused(_cx: &mut Cx<'_, '_, '_>, _this: Obj) -> R<bool> {
+        Ok(true)
+    }
+
+    pub fn get_ended(_cx: &mut Cx<'_, '_, '_>, _this: Obj) -> R<bool> {
+        Ok(false)
+    }
+
+    pub fn play(cx: &mut Cx<'_, '_, '_>, this: Obj) -> R<crate::cv::Value> {
+        this.node()?;
+        crate::dom::net::settled_unit(
+            cx,
+            Err(Error::dom(
+                "NotSupportedError",
+                "The element has no supported sources.",
+            )),
+        )
+    }
+
+    pub fn pause(_cx: &mut Cx<'_, '_, '_>, _this: Obj) -> R<()> {
+        Ok(())
+    }
+
+    pub fn get_volume(cx: &mut Cx<'_, '_, '_>, this: Obj) -> R<f64> {
+        Ok(state(cx, this)?.1.1)
+    }
+
+    pub fn set_volume(cx: &mut Cx<'_, '_, '_>, this: Obj, v: f64) -> R<()> {
+        if !(0.0..=1.0).contains(&v) {
+            return Err(Error::dom(
+                "IndexSizeError",
+                format!("The volume provided ({v}) is outside the range [0, 1]."),
+            ));
+        }
+        let (id, (m, _, t)) = state(cx, this)?;
+        cx.st().media.insert(id, (m, v, t));
+        Ok(())
+    }
+
+    pub fn get_muted(cx: &mut Cx<'_, '_, '_>, this: Obj) -> R<bool> {
+        Ok(state(cx, this)?.1.0)
+    }
+
+    pub fn set_muted(cx: &mut Cx<'_, '_, '_>, this: Obj, v: bool) -> R<()> {
+        let (id, (_, vol, t)) = state(cx, this)?;
+        cx.st().media.insert(id, (v, vol, t));
+        Ok(())
+    }
+}
+
 pub mod html_dialog_element {
     use super::*;
 

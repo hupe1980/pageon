@@ -309,6 +309,14 @@ members = ["value"]
 [HTMLDialogElement]
 members = ["returnValue", "show", "showModal", "close"]
 
+# No media pipeline: nothing plays, and the element says so the way a browser without the codec
+# does (`canPlayType` answers "", `play()` rejects with NotSupportedError).
+[HTMLMediaElement]
+members = [
+  "networkState", "load", "canPlayType", "readyState", "currentTime", "duration", "paused",
+  "ended", "play", "pause", "volume", "muted",
+]
+
 [HTMLHyperlinkElementUtils]
 members = ["href"]
 

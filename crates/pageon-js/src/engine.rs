@@ -2570,6 +2570,7 @@ pub(crate) fn new_realm(
             started_scripts: Default::default(),
             force_async: Default::default(),
             dialog_return: Default::default(),
+            media: Default::default(),
             window_name: String::new(),
             canvases: Default::default(),
             tools: Vec::new(),

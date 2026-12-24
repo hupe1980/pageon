@@ -18,6 +18,8 @@ All notable changes to this project are documented here. The format follows
 
 ### Fixed
 
+- `<video>` and `<audio>` have the playback members (`canPlayType`, `play`, `pause`, `paused`, `readyState`, `currentTime`, `volume`, `muted`, …) and answer as a browser without the codec, so video players fall back instead of throwing.
+- Setting `document.domain` to the page's host or a parent domain no longer throws: it changes nothing, as on Chrome's origin-keyed pages. Other values are still a SecurityError.
 - A host name the resolver returns an address for twice (once per socket type) is dialed at each address once.
 - A form a script posts into a named iframe no longer navigates the page (an ad loader made such news articles fail to load); a link or form target no frame has opens a new window.
 - Whole-page and main-content Markdown keep content that overflows a box with no height of its own, such as a sidebar of absolutely positioned panels.
