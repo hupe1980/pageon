@@ -220,3 +220,45 @@ fn styles_from_the_change_log_equal_a_fresh_styling() {
         }
     }
 }
+
+/// A restyle reports the elements it gave new styles, and whether layout can differ; what
+/// it reported once is not reported again.
+#[test]
+fn a_restyle_reports_what_it_changed_once() {
+    let mut dom = parse_document(
+        r#"<style>.wide { width: 50px } .red { color: red }</style>
+        <div id="a">a</div><div id="b">b</div><div id="c">c</div>"#,
+        ParseOptions::default(),
+    );
+    let find = |dom: &Dom, name: &str| {
+        elements(dom)
+            .into_iter()
+            .find(|&e| dom.get(e).and_then(|n| n.attr("id")) == Some(name))
+            .unwrap_or_else(|| panic!("#{name}"))
+    };
+    let (a, b, c) = (find(&dom, "a"), find(&dom, "b"), find(&dom, "c"));
+    let mut styler = Styler::new(800.0, 600.0, "about:blank");
+    let texts = sheets(&dom);
+    styler.set_sheets(
+        &texts
+            .iter()
+            .map(|s| (pageon_style::text_hash(s), s.as_str(), ""))
+            .collect::<Vec<_>>(),
+    );
+    let first = dom.take_style_changes();
+    let all = styler.sync(&dom, &first, pageon_style::Page::default());
+    assert!(all.changed.iter().all(|c| c.layout), "first styles: layout");
+    let _ = dom.set_attr(a, "class", "red");
+    let _ = dom.set_attr(b, "class", "wide");
+    let changes = dom.take_style_changes();
+    let r = styler.sync(&dom, &changes, pageon_style::Page::default());
+    let of = |e| r.changed.iter().find(|x| x.element == e).copied();
+    assert_eq!(of(a).map(|x| x.layout), Some(false), "{:?}", r.changed);
+    assert_eq!(of(b).map(|x| x.layout), Some(true), "{:?}", r.changed);
+    assert_eq!(of(c), None, "{:?}", r.changed);
+    // Nothing changed since: nothing is reported (the damage was cleared).
+    let _ = dom.set_attr(c, "data-x", "1");
+    let changes = dom.take_style_changes();
+    let r = styler.sync(&dom, &changes, pageon_style::Page::default());
+    assert!(r.changed.iter().all(|x| x.element == c), "{:?}", r.changed);
+}

@@ -248,14 +248,14 @@ fn queue(cx: &mut Cx<'_, '_, '_>) -> bool {
         };
         for &o in &observers {
             // The registrations that see this change (on the target, or an ancestor with subtree).
-            let regs: Vec<Registration> = match cx.realm.st.borrow().slot(o) {
-                Some(Slot::Observer(ob)) => ob.registrations.clone(),
-                _ => continue,
+            let st = cx.realm.st.borrow();
+            let Some(Slot::Observer(ob)) = st.slot(o) else {
+                continue;
             };
             let dom = cx.realm.dom.borrow();
             let mut wants = false;
             let mut old_value = false;
-            for r in &regs {
+            for r in &ob.registrations {
                 if r.target != target && !(r.subtree && dom.is_inclusive_ancestor(r.target, target))
                 {
                     continue;
@@ -280,6 +280,7 @@ fn queue(cx: &mut Cx<'_, '_, '_>) -> bool {
                 }
             }
             drop(dom);
+            drop(st);
             if !wants {
                 continue;
             }

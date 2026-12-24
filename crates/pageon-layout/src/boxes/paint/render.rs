@@ -798,6 +798,11 @@ impl ElementCx<'_> {
         parent_style_transform: Affine,
         clip_rect: Rect,
     ) {
+        // An inline `<svg>` draws its own content: HTML boxes inside it are not rendered
+        // (they are never laid out either).
+        if matches!(self.node.special, Special::Svg(_)) {
+            return;
+        }
         // Negative z_index hoisted nodes
 
         if let Some(hoisted) = self.node.stacking_context.get() {

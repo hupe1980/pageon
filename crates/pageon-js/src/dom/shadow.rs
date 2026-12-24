@@ -271,26 +271,14 @@ pub(crate) fn deliver_slotchange(cx: &mut Cx<'_, '_, '_>) -> R<bool> {
     cx.st().slots_checked = Some(version);
     let now: Vec<(NodeId, Vec<NodeId>)> = {
         let dom = cx.dom();
-        let mut roots: Vec<NodeId> = Vec::new();
-        for e in dom.traverse(dom.root()) {
-            if let pageon_dom::Edge::Enter(n) = e
-                && let Some(r) = dom.shadow_root(n)
-            {
-                roots.push(r);
-            }
-        }
-        let mut i = 0;
-        while i < roots.len() {
-            let r = roots[i];
-            for e in dom.traverse(r) {
-                if let pageon_dom::Edge::Enter(n) = e
-                    && let Some(s) = dom.shadow_root(n)
-                {
-                    roots.push(s);
-                }
-            }
-            i += 1;
-        }
+        // The connected shadow roots, from the host map (no walk of the light tree), in a
+        // stable order so slotchange events fire deterministically.
+        let mut roots: Vec<(NodeId, NodeId)> = dom
+            .shadow_hosts()
+            .filter(|&(h, r)| dom.get(r).is_some() && dom.is_connected(h))
+            .collect();
+        roots.sort_unstable();
+        let roots: Vec<NodeId> = roots.into_iter().map(|(_, r)| r).collect();
         roots
             .into_iter()
             .flat_map(|r| {

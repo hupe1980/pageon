@@ -23,10 +23,13 @@ pub(crate) enum Decoded {
     Failed(String),
 }
 
-/// Decoded images by absolute URL, kept per tab and handed to every later layout.
+/// Decoded images by absolute URL, kept per tab and handed to every later layout. Cloning
+/// is cheap (the map is shared until the next insert).
 #[derive(Clone, Default)]
 pub struct Images {
-    map: HashMap<String, Decoded>,
+    map: std::sync::Arc<HashMap<String, Decoded>>,
+    /// Counts inserts: a layout that saw another generation looks at every image again.
+    generation: u64,
 }
 
 impl std::fmt::Debug for Images {
@@ -51,19 +54,26 @@ impl Images {
             Decoded::Raster { width, height, .. } => Ok((*width, *height)),
             Decoded::Failed(why) => Err(why.clone()),
         };
-        self.map.insert(url.to_string(), decoded);
+        std::sync::Arc::make_mut(&mut self.map).insert(url.to_string(), decoded);
+        self.generation += 1;
         out
     }
 
     /// Remembers that `url` could not be loaded.
     pub fn fail(&mut self, url: &str, why: &str) {
-        self.map
+        std::sync::Arc::make_mut(&mut self.map)
             .insert(url.to_string(), Decoded::Failed(why.to_string()));
+        self.generation += 1;
     }
 
     /// Whether `url` has been loaded or has failed.
     pub fn contains(&self, url: &str) -> bool {
         self.map.contains_key(url)
+    }
+
+    /// Changes with every insert.
+    pub(crate) fn generation(&self) -> u64 {
+        self.generation
     }
 
     /// Number of URLs known (loaded or failed).

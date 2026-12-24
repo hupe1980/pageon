@@ -677,11 +677,25 @@ pub mod element {
     }
 
     pub fn get_client_top(cx: &mut Cx<'_, '_, '_>, this: Obj) -> R<i32> {
-        Ok(px(cx, this.node()?, "border-top-width") as i32)
+        Ok(border_inset(cx, this.node()?, "border-top-width"))
     }
 
     pub fn get_client_left(cx: &mut Cx<'_, '_, '_>, this: Obj) -> R<i32> {
-        Ok(px(cx, this.node()?, "border-left-width") as i32)
+        Ok(border_inset(cx, this.node()?, "border-left-width"))
+    }
+
+    /// `clientTop`/`clientLeft`: the border's width, from the styles alone (border widths do
+    /// not depend on layout, so no layout runs); 0 for an element without a box or with an
+    /// inline one, as in browsers.
+    fn border_inset(cx: &Cx<'_, '_, '_>, id: NodeId, prop: &str) -> i32 {
+        let styles = cx.realm.styles();
+        match styles.style(id, "display").as_deref() {
+            None | Some("none" | "contents" | "inline") => 0,
+            Some(_) => styles
+                .style(id, prop)
+                .and_then(|v| v.trim_end_matches("px").parse::<f64>().ok())
+                .map_or(0, |v| v as i32),
+        }
     }
 
     /// The content size: the client size plus how far it scrolls (the document's size for the

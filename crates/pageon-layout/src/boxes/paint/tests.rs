@@ -1,8 +1,6 @@
 //! Paint and hit tests on hand-built trees (the layout pass does not run: locations, sizes and
 //! borders are set directly on each box's layout).
 
-use foldhash::{HashMap, HashMapExt as _};
-
 use anyrender::ImageRenderer as _;
 use html5ever::LocalName;
 use pageon_dom::{Dom, NodeId, ParseOptions, parse_document};
@@ -84,7 +82,7 @@ fn tree() -> (Tree, [BoxId; 4]) {
     *nodes[b].layout_children.borrow_mut() = Some(vec![]);
     *nodes[a].layout_children.borrow_mut() = Some(vec![]);
 
-    let mut by_dom = HashMap::new();
+    let mut by_dom = crate::boxes::tree::ByDom::default();
     for n in &nodes {
         if let Some(d) = n.dom {
             by_dom.insert(d, n.id);
@@ -96,6 +94,9 @@ fn tree() -> (Tree, [BoxId; 4]) {
         epoch: 1,
         stats: Default::default(),
         floated: Vec::new(),
+        inputs: 0,
+        dirty: Vec::new(),
+        book: Default::default(),
         by_dom,
         images: None,
         wanted: Vec::new(),

@@ -822,6 +822,8 @@ impl TableTreeWrapper<'_, '_> {
                 top
             };
             if perform {
+                self.pass.tree[id].layout.placed = true;
+                self.pass.tree.book.touched.borrow_mut().push(id);
                 let layout = &mut self.pass.tree[id].layout.unrounded;
                 layout.location = taffy::Point {
                     x: margin.left,

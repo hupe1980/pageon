@@ -16,9 +16,9 @@ use stylo_taffy::TaffyStyloStyle;
 use taffy::{
     AxisStaticEdge, AxisStaticPosition, BlockContext, CoreStyle as _, DetailedLayoutInfo,
     LayoutContainingBlock, LayoutPartialTree, MaybeMath as _, NodeId, OofCandidate, ResolveOrZero,
-    RoundTree, RunMode, TraversePartialTree, TraverseTree, compute_block_layout,
-    compute_cached_layout, compute_flexbox_layout, compute_grid_layout, compute_leaf_layout,
-    compute_oof_layout, prelude::*,
+    RunMode, TraversePartialTree, TraverseTree, compute_block_layout, compute_cached_layout,
+    compute_flexbox_layout, compute_grid_layout, compute_leaf_layout, compute_oof_layout,
+    prelude::*,
 };
 
 use super::replaced::{
@@ -488,8 +488,10 @@ impl LayoutPartialTree for Pass<'_> {
     }
 
     fn set_unrounded_layout(&mut self, node_id: NodeId, layout: &Layout) {
+        self.tree.book.touched.borrow_mut().push(node_id.into());
         let node = self.node_mut(node_id);
         node.layout.unrounded = *layout;
+        node.layout.placed = true;
         if let Special::Legend { border, overlap } = node.special {
             // Restore the full hit and paint box after block layout charged only
             // the part of the legend extending past the border.
@@ -563,7 +565,12 @@ impl taffy::CacheTree for Pass<'_> {
         node_id: NodeId,
         inputs: &taffy::LayoutInput,
     ) -> Option<taffy::LayoutOutput> {
-        self.node(node_id).layout.cached(inputs)
+        let out = self.node(node_id).layout.cached(inputs);
+        if out.is_some() && inputs.run_mode == taffy::RunMode::PerformLayout {
+            // A hit, reset by the next layout.
+            self.tree.book.touched.borrow_mut().push(node_id.into());
+        }
+        out
     }
 
     #[inline]
@@ -573,6 +580,9 @@ impl taffy::CacheTree for Pass<'_> {
         inputs: &taffy::LayoutInput,
         output: taffy::LayoutOutput,
     ) {
+        if inputs.run_mode == taffy::RunMode::PerformLayout {
+            self.tree.book.touched.borrow_mut().push(node_id.into());
+        }
         let n = self.node_mut(node_id);
         let lines = n.inline_layout.is_some() || matches!(n.special, Special::TextInput(_));
         n.layout.store(inputs, output, lines);
@@ -685,28 +695,6 @@ impl taffy::LayoutGridContainer for Pass<'_> {
 
     fn set_detailed_grid_info(&mut self, node_id: NodeId, info: taffy::DetailedGridInfo<Atom>) {
         self.node_mut(node_id).detailed_layout_info = DetailedLayoutInfo::Grid(Box::new(info));
-    }
-}
-
-impl RoundTree for Pass<'_> {
-    fn get_unrounded_layout(&self, node_id: NodeId) -> Layout {
-        self.node(node_id).layout.unrounded
-    }
-
-    fn set_final_layout(&mut self, node_id: NodeId, layout: &Layout) {
-        self.node_mut(node_id).layout.layout = *layout;
-    }
-
-    fn is_out_of_flow(&self, node_id: NodeId) -> bool {
-        self.node(node_id).is_out_of_flow()
-    }
-
-    fn hoisted_child_count(&self, node_id: NodeId) -> usize {
-        self.node(node_id).hoisted_children.borrow().len()
-    }
-
-    fn get_hoisted_child_id(&self, node_id: NodeId, index: usize) -> NodeId {
-        NodeId::from(self.node(node_id).hoisted_children.borrow()[index])
     }
 }
 
