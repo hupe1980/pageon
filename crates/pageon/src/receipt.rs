@@ -16,7 +16,7 @@ enum Decision {
     Allowed,
 }
 
-#[derive(Clone, Copy, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "lowercase")]
 enum Dispatch {
     None,
@@ -30,6 +30,9 @@ pub(crate) struct Entry {
     id: usize,
     decision: Decision,
     dispatch: Dispatch,
+    /// A write on its way: its answer settles `dispatch`.
+    #[serde(skip)]
+    ticket: Option<u64>,
 }
 
 #[derive(Default)]
@@ -49,17 +52,59 @@ impl History {
 
     pub(crate) fn observes(call: &EnvCall) -> bool {
         match call {
-            EnvCall::Fetch(req) => crate::policy::is_write(&req.method),
+            EnvCall::Fetch(req) | EnvCall::Begin { req, .. } => {
+                crate::policy::is_write(&req.method)
+            }
             EnvCall::Stream(c) => matches!(**c, StreamCall::Send { .. }),
+            // Answers to writes on their way.
+            EnvCall::Arrivals { .. } => true,
             _ => false,
         }
     }
 
+    /// The session stopped: the outcome of every write still on its way is unknown.
+    pub(crate) fn stopped(&mut self) {
+        for e in self.active.iter_mut().flatten() {
+            if e.ticket.take().is_some() {
+                e.dispatch = Dispatch::Unknown;
+            }
+        }
+    }
+
+    /// A write's answer came: responded, or its outcome is unknown.
+    fn arrived(&mut self, answers: &[(u64, Result<pageon_env::Response, NetError>)]) {
+        let Some(entries) = &mut self.active else {
+            return;
+        };
+        for (t, r) in answers {
+            if let Some(e) = entries.iter_mut().find(|e| e.ticket == Some(*t)) {
+                e.ticket = None;
+                e.dispatch = if r.is_ok() {
+                    Dispatch::Responded
+                } else {
+                    Dispatch::Unknown
+                };
+            }
+        }
+    }
+
     pub(crate) fn record(&mut self, reply: &EnvReply) {
+        use pageon_env::Begun;
+        let mut ticket = None;
         let (decision, dispatch) = match reply {
-            EnvReply::Fetch(Ok(_)) => (Decision::Allowed, Dispatch::Responded),
+            EnvReply::Arrivals(a) => return self.arrived(&a.answers),
+            EnvReply::Fetch(Ok(_)) | EnvReply::Begun(Some(Begun::Done(Ok(_)))) => {
+                (Decision::Allowed, Dispatch::Responded)
+            }
             EnvReply::Stream(Ok(_)) => (Decision::Allowed, Dispatch::Attempted),
-            EnvReply::Fetch(Err(e)) | EnvReply::Stream(Err(e)) => match e {
+            // Sent, its answer still to come.
+            EnvReply::Begun(Some(Begun::Ticket(t))) => {
+                ticket = Some(*t);
+                (Decision::Allowed, Dispatch::Attempted)
+            }
+            EnvReply::Fetch(Err(e))
+            | EnvReply::Stream(Err(e))
+            | EnvReply::Begun(Some(Begun::Done(Err(e)))) => match e {
                 NetError::Blocked(reason) if crate::policy::is_held(reason) => {
                     (Decision::Held, Dispatch::None)
                 }
@@ -80,6 +125,7 @@ impl History {
             id: entries.len() + 1,
             decision,
             dispatch,
+            ticket,
         });
     }
 
@@ -196,6 +242,50 @@ impl History {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A write sent in the background is attempted until its answer comes, then responded;
+    /// a failed answer leaves its outcome unknown; reads' answers change nothing.
+    #[test]
+    fn a_write_on_its_way_settles_when_its_answer_comes() {
+        use pageon_env::{Arrivals, Begun, Response};
+        let ok = || {
+            Ok(Response {
+                status: 200,
+                headers: Vec::new(),
+                body: Vec::new(),
+                cache: pageon_env::CacheUse::Network,
+            })
+        };
+        let arrive = |answers| {
+            EnvReply::Arrivals(Arrivals {
+                answers,
+                waited_ms: 0,
+            })
+        };
+        let mut h = History::default();
+        h.begin();
+        h.record(&EnvReply::Begun(Some(Begun::Ticket(7))));
+        h.record(&EnvReply::Begun(Some(Begun::Ticket(8))));
+        assert!(h.write_possible);
+        let state = |h: &History| -> Vec<Dispatch> {
+            h.active
+                .as_ref()
+                .unwrap()
+                .iter()
+                .map(|e| e.dispatch)
+                .collect()
+        };
+        assert_eq!(state(&h), [Dispatch::Attempted, Dispatch::Attempted]);
+        h.record(&arrive(vec![(3, ok()), (7, ok())]));
+        assert_eq!(state(&h), [Dispatch::Responded, Dispatch::Attempted]);
+        h.record(&arrive(vec![(8, Err(NetError::Network("reset".into())))]));
+        assert_eq!(state(&h), [Dispatch::Responded, Dispatch::Unknown]);
+        // Held at once: nothing was sent.
+        h.record(&EnvReply::Begun(Some(Begun::Done(Err(NetError::Blocked(
+            "held: POST".into(),
+        ))))));
+        assert_eq!(h.active.as_ref().unwrap()[2].dispatch, Dispatch::None);
+    }
 
     #[test]
     fn bounded_redacted_history() {

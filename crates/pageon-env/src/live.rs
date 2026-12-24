@@ -417,8 +417,11 @@ pub(crate) struct Outgoing {
     key: Option<Key>,
     validating: bool,
     limits: Limits,
+    /// The longest wait for the response head.
+    head: Duration,
 }
 
+#[allow(clippy::large_enum_variant)] // short-lived: built and taken apart per request
 enum Begun {
     /// Answered without the network (a file, a fresh cache entry).
     Done(Response),
@@ -427,14 +430,17 @@ enum Begun {
 
 /// One exchange on the transport, the body read within the limits.
 async fn exchange(transport: Arc<Transport>, send: &Outgoing) -> Result<Response, NetError> {
-    exchange_with(transport, send.wire.clone(), &send.route, send.limits, None)
-        .await
-        .map(|(r, _)| r)
+    exchange_with(
+        transport,
+        send.wire.clone(),
+        &send.route,
+        send.limits,
+        send.head,
+        None,
+    )
+    .await
+    .map(|(r, _)| r)
 }
-
-/// Longest wait for progress on one exchange (Lightpanda: 15 s per request; Chromium has no
-/// total request timeout).
-const IDLE: Duration = Duration::from_secs(15);
 
 /// One exchange; each chunk is charged to `budget`, or to the calling broker call's budget
 /// when `None`. Also returns the bytes charged.
@@ -443,15 +449,18 @@ async fn exchange_with(
     wire: pageon_transport::Request,
     route: &Route,
     limits: Limits,
+    head: Duration,
     budget: Option<&crate::PayloadBudget>,
 ) -> Result<(Response, usize), NetError> {
-    // No progress for `IDLE` (connecting, the server thinking, a stalled body) fails the
-    // exchange; one that keeps sending may take the whole `limits.timeout`.
-    let idle = limits.timeout.min(IDLE);
+    // No progress for `limits.idle` (connecting, the server thinking, a stalled body) fails the
+    // exchange; one that keeps sending may take the whole `limits.timeout`. A navigation
+    // waits for its response head as long as the exchange may take (`head`): a server that
+    // renders a page for 16 s is slow, not stalled, as in Chromium.
+    let idle = limits.timeout.min(limits.idle);
     let stalled = || NetError::Timeout(idle);
-    let mut resp = tokio::time::timeout(idle, transport.send(wire, route))
+    let mut resp = tokio::time::timeout(head, transport.send(wire, route))
         .await
-        .map_err(|_| stalled())?
+        .map_err(|_| NetError::Timeout(head))?
         .map_err(net_error)?;
     let mut body = Vec::new();
     while let Some(chunk) = tokio::time::timeout(idle, resp.body.chunk())
@@ -557,6 +566,11 @@ impl Live {
             key,
             validating,
             limits,
+            head: if req.source.destination == "document" {
+                limits.timeout
+            } else {
+                limits.timeout.min(limits.idle)
+            },
         }))
     }
 
@@ -656,13 +670,10 @@ impl Env for Live {
             .collect()
     }
 
-    /// Sends a read in the background on the session's transport, vetted and cached as
-    /// [`Env::fetch`] would; writes are not begun.
+    /// Sends a request in the background on the session's transport, vetted and cached as
+    /// [`Env::fetch`] would.
     fn begin(&self, req: &Request, _now_ms: u64) -> Option<crate::Begun> {
         use futures_util::future::{Either, select};
-        if !matches!(req.method.as_str(), "GET" | "HEAD") {
-            return None;
-        }
         let send = match self.prepare(req, false) {
             Err(e) => return Some(crate::Begun::Done(Err(e))),
             Ok(Begun::Done(r)) => return Some(crate::Begun::Done(Ok(r))),
@@ -679,13 +690,18 @@ impl Env for Live {
             ))));
         }
         let ticket = crate::next_ticket();
-        let (wire, route, limits) = (send.wire.clone(), send.route.clone(), send.limits);
+        let (wire, route, limits, head) = (
+            send.wire.clone(),
+            send.route.clone(),
+            send.limits,
+            send.head,
+        );
         let tx = self.arrived.0.clone();
         self.runtime.spawn(async move {
             let work = async {
                 tokio::time::timeout(
                     limits.timeout,
-                    exchange_with(transport, wire, &route, limits, budget.as_ref()),
+                    exchange_with(transport, wire, &route, limits, head, budget.as_ref()),
                 )
                 .await
                 .unwrap_or(Err(NetError::Timeout(limits.timeout)))

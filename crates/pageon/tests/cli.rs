@@ -177,8 +177,14 @@ fn network_flags() {
         "requests",
     ]);
     assert_eq!(code, 0, "{err}");
+    // Each line ends with its timing (`· 0 ms at 0.00 s`), which varies.
+    let lines: String = out
+        .lines()
+        .map(|l| format!("{}\n", l.split(" · ").next().unwrap_or(l)))
+        .collect();
+    assert!(out.lines().all(|l| l.contains(" ms at ")), "{out}");
     assert_eq!(
-        out,
+        lines,
         "GET 200 document https://a.test/\nGET blocked fetch http://10.0.0.1/x (private network address 10.0.0.1)\n"
     );
     assert!(

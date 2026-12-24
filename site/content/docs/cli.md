@@ -154,7 +154,7 @@ pageon fetch https://shop.example --dump markdown --whole-page  # scrolled throu
 | `tree` · `boxes` | The element outline; with boxes and hidden/offscreen/covered flags |
 | `errors` | Script errors of the page and its frames |
 | `console` | Recent page messages and exceptions within the token budget |
-| `requests` | Every request, with blocked ones and the reason |
+| `requests` | Every request, with blocked ones and the reason, how long each took and when it was sent (`· 348 ms at 0.53 s`): a waterfall for finding what a slow page waits on |
 
 Screenshot options: `--screenshot FILE` (`.png`, `.jpg`), `--full-page`, `--marks`
 (set-of-marks, legend on stdout), `--crop REF` (one element, with provenance), `--scale`,
@@ -232,7 +232,7 @@ Saves one site as Markdown, politely and within limits (`--limit` 100, `--depth`
 | `--cross-site-writes refuse` | Refuse writes to a site after reading another, unless approved ([cross-site writes](@/docs/security.md#cross-site-writes)) |
 | `--robots respect` | Honour robots.txt for single pages too (crawls do by default) |
 | `--robots ignore` | Crawls skip robots.txt too |
-| `--timeout SECS` · `--max-bytes BYTES` | Network limits; `fetch` gives the whole page `--timeout` and answers with what loaded by then. A request without progress for 15 s fails |
+| `--timeout SECS` · `--max-bytes BYTES` | Network limits; `fetch` gives the whole page `--timeout` and answers with what loaded by then. A request without progress for 15 s fails; the page's own navigation waits for its response head for the whole `--timeout` |
 
 ## Exit codes
 

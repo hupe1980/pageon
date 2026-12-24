@@ -186,9 +186,6 @@ impl Env for BrokerEnv {
     }
 
     fn begin(&self, req: &Request, now_ms: u64) -> Option<pageon_env::Begun> {
-        if !matches!(req.method.as_str(), "GET" | "HEAD") {
-            return None;
-        }
         match self.ask(EnvCall::Begin {
             req: Box::new(req.clone()),
             now: now_ms,

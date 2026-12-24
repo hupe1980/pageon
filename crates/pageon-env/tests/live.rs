@@ -240,3 +240,60 @@ fn a_session_counts_its_http_socket_bytes() {
         assert_eq!(budget.used(), 5, "payload counts the body only");
     }
 }
+
+/// Serves one response after `wait`, and returns the port.
+fn slow_once(wait: std::time::Duration) -> u16 {
+    let l = TcpListener::bind("127.0.0.1:0").unwrap_or_else(|e| panic!("{e}"));
+    let port = l.local_addr().map(|a| a.port()).unwrap_or_default();
+    std::thread::spawn(move || {
+        let Ok((mut s, _)) = l.accept() else { return };
+        std::thread::sleep(wait);
+        let _ = write!(
+            s,
+            "HTTP/1.1 200 OK\r\ncontent-length: 2\r\nconnection: close\r\n\r\nok"
+        );
+    });
+    port
+}
+
+/// A navigation waits for a slow server's response head as long as its timeout allows;
+/// any other request gives up after the idle limit.
+#[test]
+fn a_navigation_waits_for_a_slow_server() {
+    use std::time::Duration;
+    let live = || {
+        Live::new(pageon_env::Limits {
+            timeout: Duration::from_secs(5),
+            idle: Duration::from_millis(200),
+            ..pageon_env::Limits::default()
+        })
+    };
+    let wait = Duration::from_millis(700);
+    let mut page = allowed(&format!("http://127.0.0.1:{}/", slow_once(wait)));
+    page.source.destination = "document".into();
+    let r = live().fetch(&page).unwrap_or_else(|e| panic!("{e}"));
+    assert_eq!(r.body, b"ok");
+
+    let mut script = allowed(&format!("http://127.0.0.1:{}/", slow_once(wait)));
+    script.source.destination = "script".into();
+    assert!(matches!(
+        live().fetch(&script),
+        Err(NetError::Timeout(d)) if d == Duration::from_millis(200)
+    ));
+
+    // A server that never answers a navigation fails it at the timeout, which the error names.
+    let never = Live::new(pageon_env::Limits {
+        timeout: Duration::from_millis(400),
+        idle: Duration::from_millis(100),
+        ..pageon_env::Limits::default()
+    });
+    let mut page = allowed(&format!(
+        "http://127.0.0.1:{}/",
+        slow_once(Duration::from_secs(3))
+    ));
+    page.source.destination = "document".into();
+    assert!(matches!(
+        never.fetch(&page),
+        Err(NetError::Timeout(d)) if d == Duration::from_millis(400)
+    ));
+}

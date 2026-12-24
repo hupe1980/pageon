@@ -745,6 +745,7 @@ impl<E: Env> Sandbox<E> {
     }
 
     fn fail(&mut self, mut kind: StopKind, why: String) -> SandboxError {
+        self.receipts.stopped();
         if let Some(recorder) = self.env.recorder() {
             recorder.interrupt();
         }
@@ -1878,13 +1879,9 @@ fn answer<E: Env>(
             EnvReply::FetchAll(Some(answers))
         }
         EnvCall::FetchAll(_) => EnvReply::FetchAll(None),
-        // Reads only, prepared as a `Fetch` under the command that begins them; a lookahead
-        // decides each request on its own.
-        EnvCall::Begin { mut req, now }
-            if !branch
-                && matches!(req.method.as_str(), "GET" | "HEAD")
-                && jar.begun.len() < MAX_IN_FLIGHT =>
-        {
+        // Prepared as a `Fetch` under the command that begins them; a lookahead decides
+        // each request on its own.
+        EnvCall::Begin { mut req, now } if !branch && jar.begun.len() < MAX_IN_FLIGHT => {
             let (url, scope) = prepare(&mut req, serving, jar, branch);
             let begun = env.begin(&req, now);
             match begun {
@@ -2837,13 +2834,13 @@ mod tests {
                 .map(|(_, v)| v.clone())
         });
         assert_eq!(cookie.as_deref(), Some("theme=dark; sid=s3cr3t"));
-        // Writes are not begun; a lookahead begins nothing.
-        for (method, branch) in [("POST", false), ("GET", true)] {
+        // A lookahead begins nothing, read or write: it decides each request on its own.
+        for method in ["POST", "GET"] {
             let reply = answer(
                 &env,
                 &mut serving,
                 &mut jar,
-                branch,
+                true,
                 begin(method, "https://a.test/x", None),
             );
             assert!(matches!(reply, EnvReply::Begun(None)), "{reply:?}");

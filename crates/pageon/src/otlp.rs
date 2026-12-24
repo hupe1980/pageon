@@ -76,6 +76,7 @@ fn export_loop(rx: &mpsc::Receiver<Span>, url: &str) {
     let live = pageon_env::Live::new(pageon_env::Limits {
         timeout: TIMEOUT,
         max_bytes: 1 << 20,
+        ..pageon_env::Limits::default()
     });
     let mut warned = false;
     loop {

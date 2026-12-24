@@ -353,6 +353,7 @@ fn fetch_robots(
             cookies_rejected: Vec::new(),
             from_cache: false,
             revalidated: false,
+            timing: None,
         };
         let mut req = pageon_env::Request::get(url.as_str());
         req.allow_private = run.net.allow_private;
@@ -569,14 +570,40 @@ fn probe(net: &mut Net, env: &dyn Env, req: &FetchRequest, now: u64) -> Option<R
     probe.seen.into_inner()
 }
 
+/// Requests that go out without holding the page: all but navigations. A write is sent
+/// once: its answer is kept until its fetch takes it, and never asked for again.
 fn waits(req: &FetchRequest) -> bool {
-    req.method == "GET" && req.dest != Dest::Document
+    req.dest != Dest::Document
+}
+
+fn is_read(method: &str) -> bool {
+    matches!(method, "GET" | "HEAD" | "OPTIONS")
+}
+
+/// Notes when a request left ahead of its fetch, for its log entry's timing.
+fn sent_ahead(net: &mut Net, url: &str) {
+    const KEPT: usize = 256;
+    net.ahead.push((url.to_string(), crate::tick(), None));
+    let over = net.ahead.len().saturating_sub(KEPT);
+    net.ahead.drain(..over);
 }
 
 fn keep(net: &mut Net, req: Request, answer: Result<pageon_env::Response, NetError>) {
+    if let Some(a) = net
+        .ahead
+        .iter_mut()
+        .find(|(u, _, done)| done.is_none() && *u == req.url)
+    {
+        a.2 = Some(crate::tick());
+    }
     net.preloaded.push((req, answer));
-    let over = net.preloaded.len().saturating_sub(MAX_PRELOADED);
-    net.preloaded.drain(..over);
+    // Only reads are dropped for room: a dropped write would be sent again.
+    let mut over = net.preloaded.len().saturating_sub(MAX_PRELOADED);
+    net.preloaded.retain(|(q, _)| {
+        let drop = over > 0 && is_read(&q.method);
+        over -= usize::from(drop);
+        !drop
+    });
 }
 
 pub(crate) fn fetch_or_wait(
@@ -602,6 +629,7 @@ pub(crate) fn fetch_or_wait(
             }
             match env.begin(&wire, now) {
                 Some(Begun::Ticket(t)) => {
+                    sent_ahead(net, &wire.url);
                     net.inflight.push((wire, t, now));
                     return Err(t);
                 }
@@ -648,7 +676,10 @@ pub(crate) fn preload(net: &mut Net, env: &dyn Env, reqs: Vec<FetchRequest>, now
             continue;
         }
         match env.begin(&r, now) {
-            Some(Begun::Ticket(t)) => net.inflight.push((r, t, now)),
+            Some(Begun::Ticket(t)) => {
+                sent_ahead(net, &r.url);
+                net.inflight.push((r, t, now));
+            }
             Some(Begun::Done(answer)) => keep(net, r, answer),
             None => wire.push(r),
         }
@@ -657,6 +688,9 @@ pub(crate) fn preload(net: &mut Net, env: &dyn Env, reqs: Vec<FetchRequest>, now
     // gains nothing from going early.
     if wire.len() < 2 {
         return;
+    }
+    for r in &wire {
+        sent_ahead(net, &r.url);
     }
     let answers = env.fetch_all(&wire);
     for (r, a) in wire.into_iter().zip(answers) {
@@ -705,6 +739,10 @@ impl Run<'_> {
                     break;
                 }
                 waited += w;
+            }
+            // A write on its way is not sent a second time.
+            if !is_read(&request.method) {
+                return Err(NetError::Timeout(std::time::Duration::from_millis(waited)));
             }
         }
         self.env.fetch(request)
@@ -875,6 +913,7 @@ pub(crate) fn fetch(
         probe: false,
     };
     let mut entries = Vec::new();
+    let started = crate::tick();
     let result = main(&mut run, &req, &mut entries);
     let mut entry = RequestEntry {
         method: req.method.clone(),
@@ -886,7 +925,24 @@ pub(crate) fn fetch(
         cookies_rejected: std::mem::take(&mut run.rejected),
         from_cache: run.cached == CacheUse::Fresh,
         revalidated: run.cached == CacheUse::Revalidated,
+        timing: None,
     };
+    // Sent ahead: timed from when it left to when its answer came, not from this fetch.
+    let (sent, done) = match run.net.ahead.iter().position(|(u, ..)| *u == entry.url) {
+        Some(i) => {
+            let (_, sent, done) = run.net.ahead.remove(i);
+            (sent.min(started), done.unwrap_or_else(crate::tick))
+        }
+        None => (started, crate::tick()),
+    };
+    let epoch = *run.net.epoch.get_or_insert(sent);
+    let ms = |a: std::time::Instant, b: std::time::Instant| {
+        u32::try_from(b.saturating_duration_since(a).as_millis()).unwrap_or(u32::MAX)
+    };
+    entry.timing = Some(crate::Timing {
+        at_ms: ms(epoch, sent),
+        took_ms: ms(sent, done),
+    });
     match &result {
         Ok(f) => {
             entry.status = Some(f.status);
@@ -1226,6 +1282,7 @@ fn preflight(
         cookies_rejected: Vec::new(),
         from_cache: false,
         revalidated: false,
+        timing: None,
     };
     let result = (|| {
         let r = run.send(req, "OPTIONS", url, headers, Vec::new(), false)?;
@@ -1376,5 +1433,30 @@ mod tests {
         assert_eq!(referrer(&c, &same).as_deref(), Some("https://a.test/p?q"));
         assert_eq!(referrer(&c, &cross).as_deref(), Some("https://a.test/"));
         assert_eq!(referrer(&c, &down), None);
+    }
+}
+
+#[cfg(test)]
+mod sent_once {
+    use super::*;
+
+    /// Room is made by dropping kept reads only: a dropped write's fetch would send it again.
+    #[test]
+    fn a_kept_write_is_never_dropped_for_room() {
+        let mut net = Net::default();
+        let answer = || Err(NetError::Network("x".into()));
+        let mut write = Request::get("https://a.test/buy");
+        write.method = "POST".into();
+        keep(&mut net, write, answer());
+        for i in 0..MAX_PRELOADED + 10 {
+            keep(
+                &mut net,
+                Request::get(format!("https://a.test/{i}")),
+                answer(),
+            );
+        }
+        assert_eq!(net.preloaded.len(), MAX_PRELOADED);
+        assert_eq!(net.preloaded[0].0.method, "POST");
+        assert_eq!(net.preloaded[1].0.url, "https://a.test/11");
     }
 }

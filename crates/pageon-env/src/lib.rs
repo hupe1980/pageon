@@ -253,6 +253,11 @@ pub struct Limits {
     pub timeout: Duration,
     /// Maximum body size in bytes.
     pub max_bytes: u64,
+    /// Longest wait without progress: connecting, a response head, the next part of a
+    /// body. A navigation's response head may take the whole `timeout` instead (a server
+    /// that renders a page slowly is not stalled; Chromium does not limit that wait).
+    /// 15 s by default (Lightpanda's per-request limit).
+    pub idle: Duration,
 }
 
 impl Default for Limits {
@@ -260,6 +265,7 @@ impl Default for Limits {
         Self {
             timeout: Duration::from_secs(30),
             max_bytes: 50 * 1024 * 1024,
+            idle: Duration::from_secs(15),
         }
     }
 }

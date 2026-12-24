@@ -174,7 +174,7 @@ Replace `RECEIPT_ID` with `receipt.id` from the first reply. Lookup reads the se
 | --- | --- |
 | `interaction` | `skipped` for rejected input such as a stale ref. `partial` means a drag stopped after input began. `executed` means the browser ran the action. |
 | `decision` | `held` needs authorization, `denied` was refused, `allowed` passed the policy. A held request expires with the call. |
-| `dispatch` | `none` means no observed write went out. `responded` includes HTTP errors. `attempted` covers a queued frame. `unknown` means the outcome is uncertain. |
+| `dispatch` | `none` means no observed write went out. `responded` includes HTTP errors. `attempted` covers a queued frame and a write whose answer had not come when the action returned. `unknown` means the outcome is uncertain. |
 | `verification` | `verified` applies only to your explicit expectations. A matching message or HTTP response alone cannot establish that an order was committed. |
 | `advice` | `reselect` a target, `wait` for outstanding work, `inspect` the destination or `stop`. |
 

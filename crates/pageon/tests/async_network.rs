@@ -11,6 +11,8 @@ use std::time::{Duration, Instant};
 /// Requests being answered at once, and the most there were (all tests of this file).
 static ACTIVE: AtomicUsize = AtomicUsize::new(0);
 static MOST: AtomicUsize = AtomicUsize::new(0);
+/// `POST`s the servers of this file received.
+static WRITES: AtomicUsize = AtomicUsize::new(0);
 
 /// Paths answered this late; the rest at once.
 fn delay(path: &str) -> Duration {
@@ -19,6 +21,7 @@ fn delay(path: &str) -> Duration {
         "/never" => Duration::from_secs(20),
         "/late" => Duration::from_secs(7),
         p if p.starts_with("/n?") => Duration::from_millis(50),
+        p if p.starts_with("/w?") => Duration::from_millis(600),
         _ => Duration::ZERO,
     }
 }
@@ -60,6 +63,9 @@ fn serve(page: &'static str) -> String {
                 let n = s.read(&mut buf).unwrap_or(0);
                 let head = String::from_utf8_lossy(&buf[..n]);
                 let path = head.split(' ').nth(1).unwrap_or("/").to_string();
+                if head.starts_with("POST") {
+                    WRITES.fetch_add(1, Ordering::SeqCst);
+                }
                 let now = ACTIVE.fetch_add(1, Ordering::SeqCst) + 1;
                 MOST.fetch_max(now, Ordering::SeqCst);
                 std::thread::sleep(delay(&path));
@@ -213,7 +219,7 @@ fn a_page_sending_hundreds_of_reads_has_a_bounded_number_on_their_way() {
     assert!(text.contains("got300"), "{text}");
     // At most 256 of its own, and the few of the other tests running beside it.
     let most = MOST.load(Ordering::SeqCst);
-    assert!(most <= 256 + 8, "{most} at once");
+    assert!(most <= 256 + 16, "{most} at once");
 }
 
 #[test]
@@ -242,4 +248,28 @@ fn an_answer_that_comes_after_the_page_is_left_reaches_nothing() {
     let (text, _) = fetch(PAGE, &["--act", "click e1", "--timeout", "60"]);
     assert!(text.contains("the next page"), "{text}");
     assert!(!text.contains("leaked"), "{text}");
+}
+
+/// A page's writes go out side by side, each once: eight `POST`s that take 600 ms each are
+/// done in well under their sum, and a timer runs meanwhile.
+#[test]
+fn a_page_s_writes_do_not_wait_in_line() {
+    const PAGE: &str = concat!(
+        "<title>t</title><p id=out></p><script>function out(s){document.getElementById('out').append(' ' + s)}",
+        "for (let i = 0; i < 8; i++) fetch('/w?' + i, {method: 'POST', body: String(i)}).then(r => r.text()).then(() => out('written'));",
+        "setTimeout(() => out('timer'), 100);</script>"
+    );
+    // The first start of a fresh binary is slow on its own.
+    fetch("<title>warm</title>", &[]);
+    let before = WRITES.load(Ordering::SeqCst);
+    let (text, took) = fetch(PAGE, &[]);
+    let got = words(&text, &["written", "timer"]);
+    assert_eq!(got.first().map(String::as_str), Some("timer"), "{text}");
+    assert_eq!(got.iter().filter(|w| *w == "written").count(), 8, "{text}");
+    assert_eq!(
+        WRITES.load(Ordering::SeqCst) - before,
+        8,
+        "each write is sent once"
+    );
+    assert!(took < Duration::from_secs(3), "took {took:?}");
 }

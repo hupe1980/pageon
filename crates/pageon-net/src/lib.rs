@@ -477,6 +477,34 @@ pub struct RequestEntry {
     /// Served from the HTTP cache after the server confirmed it (`304 Not Modified`).
     #[serde(default)]
     pub revalidated: bool,
+    /// When it was sent and how long its answer took (`{:#}` prints it).
+    #[serde(default)]
+    pub timing: Option<Timing>,
+}
+
+/// When a request was sent, from the session's first request, and how long it took: for
+/// the operator's request list, never visible to a page. Two entries that differ only in
+/// timing are equal, so recorded and replayed loads compare equal.
+#[derive(Debug, Clone, Copy, Default, serde::Serialize, serde::Deserialize)]
+pub struct Timing {
+    /// Sent this many ms after the session's first request.
+    pub at_ms: u32,
+    /// Ms until the answer was complete.
+    pub took_ms: u32,
+}
+
+impl PartialEq for Timing {
+    fn eq(&self, _: &Self) -> bool {
+        true
+    }
+}
+
+impl Eq for Timing {}
+
+/// The operator's clock for request timing.
+#[allow(clippy::disallowed_methods)] // diagnostics only; pages read time through the Env
+pub(crate) fn tick() -> std::time::Instant {
+    std::time::Instant::now()
 }
 
 impl fmt::Display for RequestEntry {
@@ -507,6 +535,15 @@ impl fmt::Display for RequestEntry {
         match &self.outcome {
             Outcome::Ok => {}
             Outcome::Blocked(r) | Outcome::Cors(r) | Outcome::Failed(r) => write!(f, " ({r})")?,
+        }
+        if let (true, Some(t)) = (f.alternate(), self.timing) {
+            write!(
+                f,
+                " · {} ms at {}.{:02} s",
+                t.took_ms,
+                t.at_ms / 1000,
+                t.at_ms % 1000 / 10
+            )?;
         }
         for c in &self.cookies_rejected {
             write!(f, "\n  cookie rejected: {c}")?;
@@ -553,6 +590,10 @@ pub struct Net {
     pub(crate) inflight: Vec<(pageon_env::Request, u64, u64)>,
     /// Tickets whose answers came in since [`Net::take_woken`].
     pub(crate) woken: Vec<u64>,
+    /// The session's first request, for [`Timing`].
+    pub(crate) epoch: Option<std::time::Instant>,
+    /// Requests sent ahead of their fetch: URL, when sent, when answered.
+    pub(crate) ahead: Vec<(String, std::time::Instant, Option<std::time::Instant>)>,
 }
 
 impl Net {
@@ -683,6 +724,7 @@ impl Net {
             cookies_rejected: Vec::new(),
             from_cache: false,
             revalidated: false,
+            timing: None,
         });
     }
 

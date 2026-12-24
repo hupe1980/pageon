@@ -664,6 +664,7 @@ impl Config {
         let limits = Limits {
             timeout: self.timeout,
             max_bytes: self.max_bytes,
+            ..Limits::default()
         };
         let mut live = match self.profile {
             Profile::Agent => Live::new(limits),

@@ -590,7 +590,7 @@ impl Document {
             Dump::Requests => self
                 .requests
                 .iter()
-                .map(ToString::to_string)
+                .map(|r| format!("{r:#}"))
                 .collect::<Vec<_>>()
                 .join("\n"),
         }
