@@ -754,6 +754,8 @@ pub struct Pending {
     pub req: pageon_net::FetchRequest,
     /// The completion.
     pub done: Done,
+    /// Already sent ahead with the requests queued beside it.
+    pub ahead: bool,
 }
 
 /// Page-wide state: the virtual clock, the timer queue, the RNG and the errors.

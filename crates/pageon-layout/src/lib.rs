@@ -182,7 +182,7 @@ impl Damage {
                 StyleChange::Attribute { element, .. } | StyleChange::State { element } => {
                     self.nodes.push(*element);
                 }
-                StyleChange::Children { parent } => self.nodes.push(*parent),
+                StyleChange::Children { parent, .. } => self.nodes.push(*parent),
                 StyleChange::Created(ids) => self.nodes.extend_from_slice(ids),
                 // Sheets reach the layout through the styles they change.
                 StyleChange::Sheets | StyleChange::CreatedMany => {}
@@ -305,9 +305,11 @@ pub struct Layout {
     scroll: std::cell::Cell<(f32, f32)>,
     /// Boxes with `position: fixed`: they follow the viewport.
     fixed: foldhash::HashSet<BoxId>,
-    /// Paint children, stacking contexts and transforms built (on first paint or hit test:
-    /// most layouts only answer geometry).
+    /// Paint children and stacking contexts built (on first paint or hit test: most layouts
+    /// only answer geometry).
     painted: std::cell::Cell<bool>,
+    /// CSS transforms resolved (on first use of a box's geometry, paint or hit test).
+    transformed: std::cell::Cell<bool>,
     /// Boxes that clip their content (found on first use).
     clippers: std::cell::OnceCell<foldhash::HashMap<BoxId, actionability::Clip>>,
     error: Option<String>,
@@ -490,6 +492,7 @@ impl Layout {
             scroll: std::cell::Cell::default(),
             fixed,
             painted: std::cell::Cell::new(false),
+            transformed: std::cell::Cell::new(false),
             clippers: std::cell::OnceCell::new(),
             error,
             boxes: !opts.styles_only,
@@ -503,8 +506,17 @@ impl Layout {
 
     /// The tree, ready to paint and hit test.
     fn paint_tree(&self) -> &Tree {
+        let tree = self.transformed_tree();
         if self.boxes && !self.painted.replace(true) {
-            boxes::paint::prepare(&self.tree);
+            boxes::paint::prepare(tree);
+        }
+        tree
+    }
+
+    /// The tree with each box's CSS transform resolved.
+    fn transformed_tree(&self) -> &Tree {
+        if self.boxes && !self.transformed.replace(true) {
+            boxes::paint::resolve_transforms(&self.tree);
         }
         &self.tree
     }
@@ -752,7 +764,7 @@ impl Layout {
         if node.display_style().is_none_or(|d| d.is_none()) {
             return Some(Rect::default());
         }
-        let rect = boxes::border_box(&self.tree, b)?;
+        let rect = boxes::border_box(self.transformed_tree(), b)?;
         // A scrolled element's own box does not move; its content does.
         let own = node.scroll_offset();
         let rect = Rect {

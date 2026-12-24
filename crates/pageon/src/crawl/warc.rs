@@ -234,10 +234,10 @@ impl<E: Env> Warc<E> {
     }
 }
 
-impl<E: Env> Env for Warc<E> {
-    fn fetch(&self, req: &Request) -> Result<Response, NetError> {
-        let r = self.inner.fetch(req);
-        if let Ok(res) = &r
+impl<E: Env> Warc<E> {
+    /// Archives a fresh http(s) answer that carries no secret.
+    fn keep(&self, req: &Request, r: &Result<Response, NetError>) {
+        if let Ok(res) = r
             && res.cache != CacheUse::Fresh
             && !self.archive.stopped()
             && (req.url.starts_with("http://") || req.url.starts_with("https://"))
@@ -246,7 +246,22 @@ impl<E: Env> Env for Warc<E> {
         {
             self.archive.fail(e);
         }
+    }
+}
+
+impl<E: Env> Env for Warc<E> {
+    fn fetch(&self, req: &Request) -> Result<Response, NetError> {
+        let r = self.inner.fetch(req);
+        self.keep(req, &r);
         r
+    }
+
+    fn fetch_all(&self, reqs: &[Request]) -> Vec<Result<Response, NetError>> {
+        let all = self.inner.fetch_all(reqs);
+        for (req, r) in reqs.iter().zip(&all) {
+            self.keep(req, r);
+        }
+        all
     }
 
     fn now_ms(&self) -> Result<u64, NetError> {

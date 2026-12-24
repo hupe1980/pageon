@@ -169,6 +169,18 @@ impl Env for BrokerEnv {
         }
     }
 
+    fn fetch_all(&self, reqs: &[Request]) -> Vec<Result<Response, NetError>> {
+        if reqs.len() > 1 && reqs.iter().all(|r| r.method == "GET" && r.body.is_empty()) {
+            match self.ask(EnvCall::FetchAll(reqs.to_vec())) {
+                Ok(EnvReply::FetchAll(Some(all))) if all.len() == reqs.len() => return all,
+                Ok(EnvReply::FetchAll(None)) => {}
+                Ok(_) => return reqs.iter().map(|_| unexpected()).collect(),
+                Err(e) => return reqs.iter().map(|_| Err(e.clone())).collect(),
+            }
+        }
+        reqs.iter().map(|r| self.fetch(r)).collect()
+    }
+
     fn preconnect(&self, req: &Request) {
         let _ = self.ask(EnvCall::Preconnect(Box::new(req.clone())));
     }

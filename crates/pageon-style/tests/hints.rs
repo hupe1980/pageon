@@ -95,3 +95,18 @@ fn table_border_attribute_draws_table_and_cell_borders() {
     assert_eq!(v("w", "word-break"), "break-word");
     assert_eq!(v("w", "font-variant-caps"), "all-small-caps");
 }
+
+/// A document may load the same sheet twice (a library included by two components): each
+/// cascades at its own place, and the shared parse cache does not trip the sheet set.
+#[test]
+fn a_repeated_sheet_cascades_at_each_place() {
+    let dom = parse_document(r#"<p id=p>x</p>"#, ParseOptions::default());
+    let red = "p{color:red}";
+    let blue = "p{color:blue}";
+    let mut s = Styler::new(1280.0, 720.0, "about:blank");
+    let sheets = [red, blue, red].map(|c| (pageon_style::sheet_hash(c, ""), c, ""));
+    s.set_sheets(&sheets);
+    s.restyle_all(&dom);
+    let color = s.value(&dom, by_id(&dom, "p"), "color").unwrap_or_default();
+    assert_eq!(color, "rgb(255, 0, 0)");
+}

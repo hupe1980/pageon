@@ -1228,3 +1228,17 @@ fn an_action_that_changes_nothing_says_no_effect() {
     let typed = act(&mut tab, &format!("type {field} y"));
     assert!(!typed.no_effect, "{typed}");
 }
+
+/// A form posted into a named iframe (an ad loader's cross-domain call) loads there: the page
+/// stays. A name no frame has opens a new window, never this one.
+#[test]
+fn a_form_into_a_named_frame_leaves_the_page() {
+    let body = r#"<title>Article</title><p id=out>story</p><iframe name=ads></iframe>
+<form id=f method=post action="https://ads.test/s" target=ads><input name=d value=1></form>
+<form id=g action="https://a.test/elsewhere" target=nowhere></form>
+<script>document.getElementById("f").submit(); document.getElementById("g").submit();</script>"#;
+    let session = Session::new(Replay::new(site(vec![html("https://a.test/", body)])));
+    let (tab, _) = open(&session, "https://a.test/");
+    assert_eq!(tab.url(), "https://a.test/");
+    assert_eq!(text_of(tab.document(), "out"), "story");
+}

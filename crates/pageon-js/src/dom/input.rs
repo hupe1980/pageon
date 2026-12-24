@@ -628,12 +628,52 @@ fn follow_link(cx: &mut Cx<'_, '_, '_>, href: &str, target: Option<&str>) {
     };
     let mods = cx.st().mods;
     let new_tab = mods.ctrl || mods.meta || mods.shift || cx.st().button == Button::Middle;
-    if new_tab || target.is_some_and(|t| t.eq_ignore_ascii_case("_blank")) {
-        if !crate::dom::sandbox_blocks(cx, |s| s.popups, "allow-popups", "opening a new window") {
-            cx.st().push_popup(url.to_string());
+    match (new_tab, chosen(cx, target)) {
+        (true, _) | (_, Chosen::Window) => {
+            if !crate::dom::sandbox_blocks(cx, |s| s.popups, "allow-popups", "opening a new window")
+            {
+                cx.st().push_popup(url.to_string());
+            }
         }
+        (_, Chosen::Frame) => {}
+        (_, Chosen::This) => navigate(cx, url.as_str(), false),
+    }
+}
+
+/// Where a link or form with this `target` navigates (HTML "choose a navigable").
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Chosen {
+    /// This document (no target, `_self`, `_parent`, `_top`).
+    This,
+    /// A new window: `_blank`, or a name no frame has.
+    Window,
+    /// A named frame of the document: it loads there, and this document stays.
+    Frame,
+}
+
+fn chosen(cx: &Cx<'_, '_, '_>, target: Option<&str>) -> Chosen {
+    let t = target.map(str::trim).unwrap_or_default();
+    if t.is_empty()
+        || ["_self", "_parent", "_top"]
+            .iter()
+            .any(|k| t.eq_ignore_ascii_case(k))
+    {
+        return Chosen::This;
+    }
+    if t.eq_ignore_ascii_case("_blank") {
+        return Chosen::Window;
+    }
+    let dom = cx.dom();
+    let framed = dom.traverse(dom.root()).any(|e| match e {
+        pageon_dom::Edge::Enter(id) => dom.get(id).is_some_and(|n| {
+            (n.is_html("iframe") || n.is_html("frame")) && n.attr("name") == Some(t)
+        }),
+        pageon_dom::Edge::Leave(_) => false,
+    });
+    if framed {
+        Chosen::Frame
     } else {
-        navigate(cx, url.as_str(), false);
+        Chosen::Window
     }
 }
 
@@ -751,7 +791,10 @@ pub(crate) fn submit_form(
         return Ok(());
     };
     let entries = crate::dom::urls::form_entries(cx, form, submitter)?;
-    let target = pick(cx, "formtarget", "target");
+    let target = chosen(cx, pick(cx, "formtarget", "target").as_deref());
+    if target == Chosen::Frame {
+        return Ok(());
+    }
     if method == "post" {
         let enctype = pick(cx, "formenctype", "enctype")
             .map(|e| e.to_ascii_lowercase())
@@ -764,7 +807,7 @@ pub(crate) fn submit_form(
                 "application/x-www-form-urlencoded".to_string(),
             )
         };
-        if target.is_some_and(|t| t.eq_ignore_ascii_case("_blank")) {
+        if target == Chosen::Window {
             cx.st().push_popup(url.to_string());
             return Ok(());
         }
@@ -779,7 +822,7 @@ pub(crate) fn submit_form(
     }
     let query = crate::dom::urls::serialize_entries(&entries);
     url.set_query(Some(&query));
-    if target.is_some_and(|t| t.eq_ignore_ascii_case("_blank")) {
+    if target == Chosen::Window {
         cx.st().push_popup(url.to_string());
     } else {
         cx.st().navigation = Some(NavRequest {

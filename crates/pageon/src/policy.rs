@@ -607,6 +607,36 @@ impl<E: Env> Env for Policy<E> {
         }
     }
 
+    /// Each request is judged as on its own; the allowed ones go out together.
+    fn fetch_all(&self, reqs: &[Request]) -> Vec<Result<Response, NetError>> {
+        if self.inner.recorder().is_some_and(|r| r.replaying()) {
+            return self.inner.fetch_all(reqs);
+        }
+        let mut out: Vec<Option<Result<Response, NetError>>> = reqs
+            .iter()
+            .map(|r| self.judge(r, true).map(|why| Err(NetError::Blocked(why))))
+            .collect();
+        let allowed: Vec<Request> = reqs
+            .iter()
+            .zip(&out)
+            .filter(|(_, o)| o.is_none())
+            .map(|(r, _)| r.clone())
+            .collect();
+        let mut answers = self.inner.fetch_all(&allowed).into_iter();
+        for (req, slot) in reqs.iter().zip(&mut out) {
+            if slot.is_none() {
+                let r = answers
+                    .next()
+                    .unwrap_or_else(|| Err(NetError::Network("no answer".into())));
+                if let Ok(resp) = &r {
+                    self.record_read(req, resp.status);
+                }
+                *slot = Some(r);
+            }
+        }
+        out.into_iter().flatten().collect()
+    }
+
     /// Opening a connection is judged as its `GET` (a read); every frame as its `SEND` (a
     /// write): origin sets, guard, approver and held writes apply to frames as to requests.
     fn stream(&self, call: &pageon_env::StreamCall) -> Result<pageon_env::StreamReply, NetError> {

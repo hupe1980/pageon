@@ -313,6 +313,11 @@ impl std::error::Error for NetError {}
 pub trait Env {
     /// Performs one exchange (redirects are not followed).
     fn fetch(&self, req: &Request) -> Result<Response, NetError>;
+    /// Performs the exchanges, side by side where the environment can (a page's
+    /// subresources); the answers in order. Each is handled as [`Env::fetch`] would.
+    fn fetch_all(&self, reqs: &[Request]) -> Vec<Result<Response, NetError>> {
+        reqs.iter().map(|r| self.fetch(r)).collect()
+    }
     /// Milliseconds since the Unix epoch.
     fn now_ms(&self) -> Result<u64, NetError>;
     /// A random number.
@@ -405,6 +410,10 @@ impl<E: Env + ?Sized> Env for Box<E> {
         (**self).fetch(req)
     }
 
+    fn fetch_all(&self, reqs: &[Request]) -> Vec<Result<Response, NetError>> {
+        (**self).fetch_all(reqs)
+    }
+
     fn now_ms(&self) -> Result<u64, NetError> {
         (**self).now_ms()
     }
@@ -449,6 +458,10 @@ impl<E: Env + ?Sized> Env for Box<E> {
 impl<E: Env + ?Sized> Env for &E {
     fn fetch(&self, req: &Request) -> Result<Response, NetError> {
         (**self).fetch(req)
+    }
+
+    fn fetch_all(&self, reqs: &[Request]) -> Vec<Result<Response, NetError>> {
+        (**self).fetch_all(reqs)
     }
 
     fn now_ms(&self) -> Result<u64, NetError> {

@@ -833,6 +833,12 @@ impl<E: Env> Sandbox<E> {
     // before fixture lookup, guard evaluation or live I/O.
     fn admit(&mut self, call: &EnvCall) -> Result<(), SandboxError> {
         use pageon_env::StreamCall;
+        if let EnvCall::FetchAll(reqs) = call {
+            for req in reqs {
+                self.admit(&EnvCall::Fetch(Box::new(req.clone())))?;
+            }
+            return Ok(());
+        }
         let request = match call {
             EnvCall::Fetch(req) => req.as_ref(),
             EnvCall::Stream(c) => match c.as_ref() {
@@ -872,6 +878,10 @@ impl<E: Env> Sandbox<E> {
         // Settle fixture, replay and synthetic bytes before crossing IPC.
         let bytes = match &reply {
             EnvReply::Fetch(Ok(response)) => response.body.len(),
+            EnvReply::FetchAll(Some(all)) => all
+                .iter()
+                .map(|r| r.as_ref().map_or(0, |r| r.body.len()))
+                .sum(),
             EnvReply::Stream(Ok(pageon_env::StreamReply::Events(events))) => events
                 .iter()
                 .map(|(_, event)| {
@@ -933,6 +943,11 @@ impl<E: Env> Sandbox<E> {
             // A lookahead branch may read, never write: a request that may change something
             // is held (never sent, never answered) and the branch ends. Past its deadline, the
             // branch is stopped at its next request the same way.
+            // A lookahead branch decides each request on its own: batches are declined.
+            if self.branch.is_some() && matches!(&msg, FromContent::Env(EnvCall::FetchAll(_))) {
+                self.send(deadline, &ToContent::Reply(EnvReply::FetchAll(None)))?;
+                continue;
+            }
             if let (Some(b), FromContent::Env(call)) = (self.branch.as_mut(), &msg) {
                 let late = b.timed_out;
                 let write = match call {
@@ -1758,6 +1773,40 @@ fn answer<E: Env>(
     call: EnvCall,
 ) -> EnvReply {
     match call {
+        // Reads only; each prepared as one `Fetch` would be.
+        EnvCall::FetchAll(reqs) if reqs.iter().all(|r| r.method == "GET") => {
+            let prepared: Vec<_> = reqs
+                .into_iter()
+                .map(|mut req| {
+                    req.allow_private = serving.allow_private;
+                    req.loopback_only =
+                        !req.allow_private && serving.loopback.allows_request(&req.url);
+                    req.labels.retain(|l| !l.starts_with("secret:"));
+                    if branch {
+                        req.labels.push("lookahead".into());
+                    }
+                    let url = url::Url::parse(&req.url).ok();
+                    if let (Some(u), Some(sc)) = (&url, req.cookie_scope.clone()) {
+                        jar.attach(&mut req, u, &sc);
+                    }
+                    (req, url)
+                })
+                .collect();
+            let reqs: Vec<_> = prepared.iter().map(|(r, _)| r.clone()).collect();
+            let answers = env
+                .fetch_all(&reqs)
+                .into_iter()
+                .zip(&prepared)
+                .map(|(mut r, (req, url))| {
+                    if let (Ok(resp), Some(u)) = (&mut r, url) {
+                        jar.take(resp, u, req.cookie_scope.as_ref());
+                    }
+                    r
+                })
+                .collect();
+            EnvReply::FetchAll(Some(answers))
+        }
+        EnvCall::FetchAll(_) => EnvReply::FetchAll(None),
         EnvCall::Fetch(mut req) => {
             req.allow_private = serving.allow_private;
             req.loopback_only = !req.allow_private && serving.loopback.allows_request(&req.url);

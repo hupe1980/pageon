@@ -38,14 +38,20 @@ const FONT_EMBOLDEN_ENABLED: bool = false;
 /// pageon lays out and paints at 1 and scales the recorded scene.
 pub(crate) const LAYOUT_SCALE: f64 = 1.0;
 
-/// Builds paint children, stacking contexts and transforms: once per tree, before the
-/// first paint or hit test.
+/// Resolves every box's CSS transform and scrollable overflow: once per tree, before the
+/// first geometry query, paint or hit test.
+pub(crate) fn resolve_transforms(tree: &Tree) {
+    if let Some(root) = root_element(tree) {
+        transform::resolve_transforms(tree, root, LAYOUT_SCALE);
+    }
+}
+
+/// Builds paint children and stacking contexts: once per tree, after
+/// [`resolve_transforms`], before the first paint or hit test.
 pub(crate) fn prepare(tree: &Tree) {
-    let Some(root) = root_element(tree) else {
-        return;
-    };
-    transform::resolve_transforms(tree, root, LAYOUT_SCALE);
-    paint_tree::build_paint_tree(tree, root);
+    if let Some(root) = root_element(tree) {
+        paint_tree::build_paint_tree(tree, root);
+    }
 }
 
 /// Paints the tree into `scene` (same meaning of arguments as `blitz_paint::paint_scene`).

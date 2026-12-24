@@ -898,11 +898,16 @@ def test_request_rules_never_grant_access_or_approve_a_blocked_write(tmp_path: P
                 assert denied.value.kind == "request_rule_blocked"
                 assert browser.usage["rules"]["top"] == [{"index": 2, "count": 1}]
             assert not seen
+
+            def arrived() -> list[str]:
+                # The page's two scripts load side by side: either may reach the server first.
+                return seen[:1] + sorted(seen[1:3]) + seen[3:]
+
             control = None
             for pack_path in (None, pack):
                 with Browser(binary=BIN, private_network="loopback", robots="ignore", request_rules=pack_path) as b:
                     view = b.open(origin).observe(full=True)
-                    assert seen == ["/", "/pay.js", "/jump", "/ads.js?canary=PRIVATE"]
+                    assert arrived() == ["/", "/jump", "/pay.js", "/ads.js?canary=PRIVATE"]
                     usage = b.usage
                     if pack_path is None:
                         assert "rules" not in usage
@@ -930,7 +935,7 @@ def test_request_rules_never_grant_access_or_approve_a_blocked_write(tmp_path: P
             with Browser(**options, origins=[origin], robots="ignore", guard=guard) as browser:
                 tab = browser.open(origin)
                 assert "Ready" in tab.observe()
-                assert seen == ["/", "/pay.js", "/jump"]
+                assert arrived() == ["/", "/jump", "/pay.js"]
                 assert browser.usage["rules"]["blocked"] == 1
                 receipt = tab.click("e1").receipt
                 assert receipt["dispatch"] == "none"
@@ -941,7 +946,7 @@ def test_request_rules_never_grant_access_or_approve_a_blocked_write(tmp_path: P
                 assert blocked.value.kind == "request_rule_blocked"
                 assert "PRIVATE" not in str(blocked.value)
                 assert "Ready" in tab.observe(full=True)
-                assert seen == ["/", "/pay.js", "/jump"]
+                assert arrived() == ["/", "/jump", "/pay.js"]
                 assert browser.usage["rules"]["top"] == [{"index": 0, "count": 2}, {"index": 1, "count": 1}]
         finally:
             server.shutdown()

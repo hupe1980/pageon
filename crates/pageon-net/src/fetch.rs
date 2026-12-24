@@ -189,6 +189,29 @@ fn referrer(client: &Client, url: &Url) -> Option<String> {
     }
 }
 
+/// Whether a navigation to `url` tries https: first (Chrome's HTTPS-Upgrades): http: on the
+/// default port to a public, unique host name; never an IP address, `localhost` or a
+/// reserved name.
+fn upgradable(url: &Url) -> bool {
+    const LOCAL: [&str; 8] = [
+        ".localhost",
+        ".local",
+        ".test",
+        ".internal",
+        ".example",
+        ".invalid",
+        ".home.arpa",
+        ".lan",
+    ];
+    let Some(url::Host::Domain(host)) = url.host() else {
+        return false;
+    };
+    url.scheme() == "http"
+        && url.port().is_none()
+        && host.contains('.')
+        && !LOCAL.iter().any(|s| host.ends_with(s))
+}
+
 pub(crate) fn preconnect(
     net: &Net,
     env: &dyn Env,
@@ -459,6 +482,93 @@ fn list(headers: &[(String, String)], name: &str) -> Vec<String> {
         .collect()
 }
 
+/// The most answers [`Net::preload`] keeps waiting for their request.
+const MAX_PRELOADED: usize = 64;
+
+/// Captures the first request a fetch would send, and sends nothing.
+struct Probe<'a> {
+    inner: &'a dyn Env,
+    seen: std::cell::RefCell<Option<Request>>,
+}
+
+impl Env for Probe<'_> {
+    fn fetch(&self, req: &Request) -> Result<pageon_env::Response, NetError> {
+        self.seen.borrow_mut().get_or_insert_with(|| req.clone());
+        Err(NetError::Network("preload probe".into()))
+    }
+
+    fn now_ms(&self) -> Result<u64, NetError> {
+        self.inner.now_ms()
+    }
+
+    fn random_u64(&self) -> Result<u64, NetError> {
+        self.inner.random_u64()
+    }
+
+    fn profile(&self) -> pageon_env::Profile {
+        self.inner.profile()
+    }
+}
+
+/// The same request, cookies aside: as in Chrome, a speculative fetch sent with the cookies
+/// of its time answers the parser's request even when a script set a cookie in between.
+fn same_but_cookies(a: &Request, b: &Request) -> bool {
+    let rest = |r: &Request| {
+        r.headers
+            .iter()
+            .filter(|(k, _)| !k.eq_ignore_ascii_case("cookie"))
+            .cloned()
+            .collect::<Vec<_>>()
+    };
+    a.url == b.url
+        && a.method == b.method
+        && a.body == b.body
+        && a.source == b.source
+        && a.labels == b.labels
+        && a.cause == b.cause
+        && a.cookie_scope == b.cookie_scope
+        && a.allow_private == b.allow_private
+        && a.loopback_only == b.loopback_only
+        && rest(a) == rest(b)
+}
+
+pub(crate) fn preload(net: &mut Net, env: &dyn Env, reqs: Vec<FetchRequest>, now: u64) {
+    let mut wire: Vec<Request> = Vec::new();
+    for req in reqs {
+        if req.method != "GET" || req.dest == Dest::Document {
+            continue;
+        }
+        let probe = Probe {
+            inner: env,
+            seen: Default::default(),
+        };
+        let mut run = Run {
+            net,
+            env: &probe,
+            now,
+            rejected: Vec::new(),
+            cached: CacheUse::Network,
+            probe: true,
+        };
+        let _ = main(&mut run, &req, &mut Vec::new());
+        if let Some(r) = probe.seen.into_inner()
+            && r.method == "GET"
+            && !wire.contains(&r)
+            && !net.preloaded.iter().any(|(q, _)| same_but_cookies(q, &r))
+        {
+            wire.push(r);
+        }
+    }
+    // One request gains nothing from going early.
+    if wire.len() < 2 {
+        return;
+    }
+    let answers = env.fetch_all(&wire);
+    net.preloaded.extend(wire.into_iter().zip(answers));
+    let over = net.preloaded.len().saturating_sub(MAX_PRELOADED);
+    net.preloaded.drain(..over);
+}
+
 /// State of one fetch across its redirects.
 struct Run<'a> {
     net: &'a mut Net,
@@ -467,6 +577,8 @@ struct Run<'a> {
     rejected: Vec<String>,
     /// How a cache served the last request sent: the session's, or the environment's.
     cached: CacheUse,
+    /// Building a request for [`preload`]: nothing is sent or taken.
+    probe: bool,
 }
 
 impl Run<'_> {
@@ -531,40 +643,50 @@ impl Run<'_> {
                 pageon_env::cache::Lookup::Miss => {}
             }
         }
-        let r = self
-            .env
-            .fetch(&Request {
-                source: pageon_env::RequestSource {
-                    origin: req
-                        .client
-                        .as_ref()
-                        .map(|c| c.origin().ascii_serialization())
-                        .unwrap_or_default(),
-                    frame: req.client.as_ref().map_or(0, |c| c.frame_id),
-                    generation: req.client.as_ref().map_or(0, |c| c.generation),
-                    destination: req.dest.as_str().into(),
-                    site: top_site.clone(),
-                    frame_site,
-                    cross_site_nav,
-                },
-                method: method.to_string(),
-                url: url.to_string(),
-                headers,
-                body,
-                allow_private: self.net.allow_private,
-                loopback_only: !self.net.allow_private && self.net.loopback.allows(url),
-                labels: self.net.labels.clone(),
-                cause: self.net.cause.clone(),
-                shown_url: None,
-                cookie_scope: credentials.then(|| {
-                    let cx = cookie_cx(req, url, &top_site);
-                    pageon_env::CookieScope {
-                        top_site: top_site.clone(),
-                        same_site: cx.same_site,
-                        top_level_safe_nav: cx.top_level_safe_nav,
-                    }
-                }),
+        let request = Request {
+            source: pageon_env::RequestSource {
+                origin: req
+                    .client
+                    .as_ref()
+                    .map(|c| c.origin().ascii_serialization())
+                    .unwrap_or_default(),
+                frame: req.client.as_ref().map_or(0, |c| c.frame_id),
+                generation: req.client.as_ref().map_or(0, |c| c.generation),
+                destination: req.dest.as_str().into(),
+                site: top_site.clone(),
+                frame_site,
+                cross_site_nav,
+            },
+            method: method.to_string(),
+            url: url.to_string(),
+            headers,
+            body,
+            allow_private: self.net.allow_private,
+            loopback_only: !self.net.allow_private && self.net.loopback.allows(url),
+            labels: self.net.labels.clone(),
+            cause: self.net.cause.clone(),
+            shown_url: None,
+            cookie_scope: credentials.then(|| {
+                let cx = cookie_cx(req, url, &top_site);
+                pageon_env::CookieScope {
+                    top_site: top_site.clone(),
+                    same_site: cx.same_site,
+                    top_level_safe_nav: cx.top_level_safe_nav,
+                }
+            }),
+        };
+        // A probe only looks: the answer stays for the request it was sent for.
+        let early = (!self.probe)
+            .then(|| {
+                self.net
+                    .preloaded
+                    .iter()
+                    .position(|(q, _)| same_but_cookies(q, &request))
             })
+            .flatten()
+            .map(|i| self.net.preloaded.remove(i).1);
+        let r = early
+            .unwrap_or_else(|| self.env.fetch(&request))
             .map_err(|e| net_error(url, e))?;
         self.cached = r.cache;
         if credentials {
@@ -621,6 +743,7 @@ pub(crate) fn fetch(
         now,
         rejected: Vec::new(),
         cached: CacheUse::Network,
+        probe: false,
     };
     let mut entries = Vec::new();
     let result = main(&mut run, &req, &mut entries);
@@ -666,7 +789,22 @@ fn main(
     let mut chain = vec![url.to_string()];
     let mut tainted = false;
     let mut worst = Relation::None;
+    // http: URLs whose https: try failed: they load as they are.
+    let mut plain: Vec<Url> = Vec::new();
     loop {
+        // HTTPS-Upgrades, as Chrome: a navigation to http: tries https: first, and falls back
+        // when that cannot connect or redirects back to http:.
+        let mut downgrade = None;
+        if matches!(req.dest, Dest::Document | Dest::Frame)
+            && upgradable(&url)
+            && !plain.contains(&url)
+        {
+            downgrade = Some(url.clone());
+            let _ = url.set_scheme("https");
+            if let Some(last) = chain.last_mut() {
+                *last = url.to_string();
+            }
+        }
         if !matches!(url.scheme(), "http" | "https" | "file") {
             return Err(FetchError::Network(NetError::Network(format!(
                 "unsupported scheme {}",
@@ -774,7 +912,21 @@ fn main(
             }
         }
 
-        let resp = run.send(req, &method, &url, headers, body.clone(), credentials)?;
+        let sent = run.send(req, &method, &url, headers, body.clone(), credentials);
+        let resp = match (sent, downgrade.take()) {
+            (Err(FetchError::Network(_)), Some(http)) => {
+                if let Some(last) = chain.last_mut() {
+                    *last = http.to_string();
+                }
+                plain.push(http.clone());
+                url = http;
+                continue;
+            }
+            (r, d) => {
+                downgrade = d;
+                r?
+            }
+        };
         let location = resp
             .header("location")
             .filter(|_| matches!(resp.status, 301 | 302 | 303 | 307 | 308));
@@ -808,7 +960,9 @@ fn main(
                     next.scheme()
                 )));
             }
-            if chain.contains(&next.to_string()) {
+            if downgrade.as_ref() == Some(&next) {
+                plain.push(next.clone());
+            } else if chain.contains(&next.to_string()) {
                 chain.push(next.to_string());
                 return Err(FetchError::RedirectLoop(chain));
             }

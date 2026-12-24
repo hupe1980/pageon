@@ -399,6 +399,10 @@ impl<E: Env> Env for Passkeys<E> {
         self.inner.fetch(req)
     }
 
+    fn fetch_all(&self, reqs: &[Request]) -> Vec<Result<Response, NetError>> {
+        self.inner.fetch_all(reqs)
+    }
+
     fn stream(&self, call: &pageon_env::StreamCall) -> Result<pageon_env::StreamReply, NetError> {
         self.inner.stream(call)
     }

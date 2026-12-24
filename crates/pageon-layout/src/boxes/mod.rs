@@ -425,6 +425,27 @@ fn unrounded_position(tree: &Tree, id: BoxId) -> (f32, f32) {
     pos
 }
 
+/// The border box's bounding box in document coordinates when it or a containing block is
+/// transformed (as `getBoundingClientRect`); `None` when none is (the plain sum of offsets).
+fn transformed_box(tree: &Tree, id: BoxId) -> Option<kurbo::Rect> {
+    let chain = || std::iter::successors(Some(id), |&c| containing_block(&tree[c]));
+    if chain().all(|c| tree[c].transform.get().is_none()) {
+        return None;
+    }
+    let size = tree[id].unrounded_layout().size;
+    let mut r = kurbo::Rect::new(0.0, 0.0, f64::from(size.width), f64::from(size.height));
+    for c in chain() {
+        let n = &tree[c];
+        if let Some(t) = n.transform.get() {
+            r = t.transform_rect_bbox(r);
+        }
+        let at = n.unrounded_layout().location;
+        let scroll = n.scroll_offset();
+        r = r + kurbo::Vec2::new(f64::from(at.x) - scroll.x, f64::from(at.y) - scroll.y);
+    }
+    Some(r)
+}
+
 /// A non-atomic inline element: no box of its own, it is a style span in its inline root's
 /// text layout.
 pub(crate) fn is_non_atomic_inline(n: &Node) -> bool {
@@ -608,8 +629,16 @@ pub(crate) fn border_box(tree: &Tree, id: BoxId) -> Option<crate::Rect> {
     {
         return inline_border_box(tree, root, id);
     }
-    let (x, y) = unrounded_position(tree, id);
     let size = tree[id].unrounded_layout().size;
+    if let Some(r) = transformed_box(tree, id) {
+        return Some(crate::Rect {
+            x: snap(r.x0),
+            y: snap(r.y0),
+            width: snap(r.width()),
+            height: snap(r.height()),
+        });
+    }
+    let (x, y) = unrounded_position(tree, id);
     Some(crate::Rect {
         x: snap(f64::from(x)),
         y: snap(f64::from(y)),

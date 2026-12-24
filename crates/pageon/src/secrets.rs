@@ -379,6 +379,19 @@ impl<E: Env> Env for Secrets<E> {
         }
     }
 
+    fn fetch_all(&self, reqs: &[Request]) -> Vec<Result<Response, NetError>> {
+        let checked: Vec<_> = reqs.iter().map(|r| self.checked(r)).collect();
+        if checked.iter().any(Result::is_err) {
+            return reqs.iter().map(|r| self.fetch(r)).collect();
+        }
+        let labelled: Vec<Request> = checked
+            .into_iter()
+            .zip(reqs)
+            .map(|(c, r)| c.ok().flatten().unwrap_or_else(|| r.clone()))
+            .collect();
+        self.inner.fetch_all(&labelled)
+    }
+
     /// A connection's URL and every frame are checked like a request's URL and body.
     fn preconnect(&self, req: &Request) {
         if let Ok(checked) = self.checked(req) {

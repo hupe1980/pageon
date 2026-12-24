@@ -29,7 +29,8 @@ fn kinds(doc: &Document) -> Vec<PageErrorKind> {
 #[test]
 fn endless_loop_hits_the_time_limit() {
     let (doc, secs) = load("<script>while (true) {}</script><p id=after>after</p>");
-    assert!(secs < 3.0, "{secs:.1} s");
+    // One task may run 10 s (heavy application bundles need several).
+    assert!((10.0..12.0).contains(&secs), "{secs:.1} s");
     assert_eq!(kinds(&doc), [PageErrorKind::TimeLimit]);
     assert!(
         doc.dump(pageon::Dump::Html).contains("after"),

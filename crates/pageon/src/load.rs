@@ -553,6 +553,19 @@ pub(crate) fn fetch(
         let links = links.join(", ");
         let hints = pageon_net::hints::hints(&text, Some(&links), &url);
         net.borrow().preconnect(env, &client, hints);
+        // The stylesheets and scripts the parser will reach go out together now.
+        let early = pageon_net::hints::preloads(&text, &url, options.scripts)
+            .into_iter()
+            .map(|p| {
+                let mut req = FetchRequest::subresource(p.url, p.dest, client.clone());
+                if p.module {
+                    req.mode = pageon_net::Mode::Cors;
+                    req.credentials = pageon_net::Credentials::SameOrigin;
+                }
+                req
+            })
+            .collect();
+        net.borrow_mut().preload(env, early, started);
     }
     let (dom, stylesheets, failed) = if html && options.scripts {
         let ran = crate::scripts::run(&text, &client, env, net, started, options, start)?;

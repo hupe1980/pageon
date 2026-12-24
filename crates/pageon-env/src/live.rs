@@ -326,6 +326,42 @@ impl Default for Live {
 }
 
 impl Live {
+    /// Runs the exchanges side by side (`None`: nothing to send), stopped together when the
+    /// session stops.
+    fn exchange_all<F: Future<Output = Result<Response, NetError>>>(
+        &self,
+        exchanges: impl Iterator<Item = Option<F>>,
+    ) -> Vec<Result<Response, NetError>> {
+        let futs: Vec<_> = exchanges
+            .map(|f| async move {
+                match f {
+                    Some(f) => f.await,
+                    None => Err(NetError::Blocked("not sent".into())),
+                }
+            })
+            .collect();
+        let n = futs.len();
+        self.runtime.block_on(async {
+            let all = futures_util::future::join_all(futs);
+            match crate::PayloadBudget::current() {
+                Some(budget) if budget.stopped() => (0..n)
+                    .map(|_| Err(NetError::Blocked("session stopped".into())))
+                    .collect(),
+                Some(budget) => {
+                    use futures_util::future::{Either, select};
+                    match select(std::pin::pin!(budget.wait_for_stop()), std::pin::pin!(all)).await
+                    {
+                        Either::Left(_) => (0..n)
+                            .map(|_| Err(NetError::Network("HTTP exchange interrupted".into())))
+                            .collect(),
+                        Either::Right((r, _)) => r,
+                    }
+                }
+                None => all.await,
+            }
+        })
+    }
+
     fn exchange(
         &self,
         timeout: Duration,
@@ -365,15 +401,54 @@ impl Live {
     }
 }
 
-impl Env for Live {
-    fn fetch(&self, req: &Request) -> Result<Response, NetError> {
+/// What a request needs from the network after the local checks and the cache.
+pub(crate) struct Outgoing {
+    wire: pageon_transport::Request,
+    route: Route,
+    key: Option<Key>,
+    validating: bool,
+    limits: Limits,
+}
+
+enum Begun {
+    /// Answered without the network (a file, a fresh cache entry).
+    Done(Response),
+    Send(Outgoing),
+}
+
+/// One exchange on the transport, the body read within the limits.
+async fn exchange(transport: Arc<Transport>, send: &Outgoing) -> Result<Response, NetError> {
+    let mut resp = transport
+        .send(send.wire.clone(), &send.route)
+        .await
+        .map_err(net_error)?;
+    let mut body = Vec::new();
+    while let Some(chunk) = resp.body.chunk().await {
+        let chunk = chunk.map_err(net_error)?;
+        crate::deadline::admit_chunk(chunk.len())?;
+        if (body.len() + chunk.len()) as u64 > send.limits.max_bytes {
+            return Err(NetError::TooLarge(send.limits.max_bytes));
+        }
+        body.extend_from_slice(&chunk);
+    }
+    Ok(Response {
+        status: resp.status,
+        headers: resp.headers,
+        body,
+        cache: CacheUse::Network,
+    })
+}
+
+impl Live {
+    /// The local checks and the cache: an answer, or what to send.
+    fn begin(&self, req: &Request) -> Result<Begun, NetError> {
         if req.loopback_only && !crate::Loopback::Any.allows_request(&req.url) {
             return Err(NetError::Blocked(
                 "loopback access requires a direct local destination".into(),
             ));
         }
         if let Some(path) = req.url.strip_prefix("file://") {
-            return read_file(path, self.limits);
+            return read_file(path, self.limits).map(Begun::Done);
         }
         if !req.allow_private
             && !req.loopback_only
@@ -414,41 +489,32 @@ impl Env for Live {
         if let (Some(k), Some(disk)) = (&key, &self.disk) {
             match disk.borrow_mut().cache.lookup(k, &req.headers, now) {
                 Lookup::Fresh(e) => {
-                    return Ok(Response {
+                    return Ok(Begun::Done(Response {
                         status: e.status,
                         headers: e.headers,
                         body: e.body,
                         cache: CacheUse::Fresh,
-                    });
+                    }));
                 }
                 Lookup::Validate(c) => conditional = c,
                 Lookup::Miss => {}
             }
         }
-        let transport = self.transport()?;
         let mut wire = self.wire(req, None);
         let validating = !conditional.is_empty();
         wire.headers.extend(conditional);
-        let route = route(req);
-        let fut = async {
-            let mut resp = transport.send(wire, &route).await.map_err(net_error)?;
-            let mut body = Vec::new();
-            while let Some(chunk) = resp.body.chunk().await {
-                let chunk = chunk.map_err(net_error)?;
-                crate::deadline::admit_chunk(chunk.len())?;
-                if (body.len() + chunk.len()) as u64 > limits.max_bytes {
-                    return Err(NetError::TooLarge(limits.max_bytes));
-                }
-                body.extend_from_slice(&chunk);
-            }
-            Ok(Response {
-                status: resp.status,
-                headers: resp.headers,
-                body,
-                cache: CacheUse::Network,
-            })
-        };
-        let r = self.exchange(limits.timeout, fut)?;
+        Ok(Begun::Send(Outgoing {
+            wire,
+            route: route(req),
+            key,
+            validating,
+            limits,
+        }))
+    }
+
+    /// Stores what the network answered, as the cache rules say.
+    fn finish(&self, req: &Request, send: Outgoing, r: Response) -> Result<Response, NetError> {
+        let (key, validating) = (send.key, send.validating);
         if let Some(disk) = &self.disk
             && !matches!(req.method.as_str(), "GET" | "HEAD" | "OPTIONS" | "TRACE")
             && r.status < 400
@@ -478,6 +544,68 @@ impl Env for Live {
                 .store(k, &req.headers, r.status, &r.headers, &r.body, now);
         }
         Ok(r)
+    }
+}
+
+impl Env for Live {
+    fn fetch(&self, req: &Request) -> Result<Response, NetError> {
+        match self.begin(req)? {
+            Begun::Done(r) => Ok(r),
+            Begun::Send(send) => {
+                let transport = self.transport()?.clone();
+                let timeout = send.limits.timeout;
+                let r = self.exchange(timeout, exchange(transport, &send))?;
+                self.finish(req, send, r)
+            }
+        }
+    }
+
+    /// The requests side by side on the session's transport, as a browser loads a page's
+    /// subresources: each is vetted, cached and bounded as [`Env::fetch`] would.
+    fn fetch_all(&self, reqs: &[Request]) -> Vec<Result<Response, NetError>> {
+        let begun: Vec<Result<Begun, NetError>> = reqs.iter().map(|r| self.begin(r)).collect();
+        if !begun.iter().any(|b| matches!(b, Ok(Begun::Send(_)))) {
+            return begun
+                .into_iter()
+                .map(|b| {
+                    b.map(|b| match b {
+                        Begun::Done(r) => r,
+                        Begun::Send(_) => unreachable!(),
+                    })
+                })
+                .collect();
+        }
+        let transport = match self.transport() {
+            Ok(t) => t.clone(),
+            Err(e) => return reqs.iter().map(|_| Err(e.clone())).collect(),
+        };
+        let sends: Vec<Option<&Outgoing>> = begun
+            .iter()
+            .map(|b| match b {
+                Ok(Begun::Send(s)) => Some(s),
+                _ => None,
+            })
+            .collect();
+        let replies = self.exchange_all(sends.iter().map(|s| {
+            s.map(|s| {
+                let timeout = s.limits.timeout;
+                let fut = exchange(transport.clone(), s);
+                async move {
+                    tokio::time::timeout(timeout, fut)
+                        .await
+                        .unwrap_or(Err(NetError::Timeout(timeout)))
+                }
+            })
+        }));
+        begun
+            .into_iter()
+            .zip(replies)
+            .zip(reqs)
+            .map(|((b, reply), req)| match b? {
+                Begun::Done(r) => Ok(r),
+                Begun::Send(send) => self.finish(req, send, reply?),
+            })
+            .collect()
     }
 
     /// Opens the connection in the background, vetted and partitioned as the request would be;

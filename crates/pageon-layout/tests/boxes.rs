@@ -62,3 +62,37 @@ fn boxes_match_the_recorded_geometry() {
         diff.join("\n")
     );
 }
+
+/// Boxes include CSS transforms, as `getBoundingClientRect` does: the common centering idiom
+/// `left: 50%; transform: translateX(-50%)` places a wide hero inside the viewport.
+#[test]
+fn boxes_include_transforms() {
+    let dom = parse_document(
+        r#"<body style="margin:0"><div id=hero style="position:absolute;left:50%;top:0;width:1400px;height:100px;transform:translateX(-50%)"><h2 id=h style="margin:0 0 0 auto;width:480px;height:84px">Standfirst</h2></div>
+        <div id=s style="position:absolute;left:100px;top:300px;width:100px;height:50px;transform:scale(2)"></div>"#,
+        ParseOptions::default(),
+    );
+    let layout = Layout::new(&dom, Viewport::default(), &[], None);
+    let by = |name: &str| {
+        let id = dom
+            .traverse(dom.root())
+            .find_map(|e| match e {
+                Edge::Enter(x) if dom.get(x).and_then(|n| n.attr("id")) == Some(name) => Some(x),
+                _ => None,
+            })
+            .unwrap_or_else(|| panic!("#{name}"));
+        layout
+            .box_of(id)
+            .unwrap_or_else(|| panic!("box of #{name}"))
+    };
+    let hero = by("hero");
+    assert_eq!((hero.x, hero.width), (-60.0, 1400.0));
+    let h = by("h");
+    assert_eq!(
+        (h.x, h.width),
+        (860.0, 480.0),
+        "children move with the transform"
+    );
+    let s = by("s");
+    assert_eq!((s.x, s.y, s.width, s.height), (50.0, 275.0, 200.0, 100.0));
+}

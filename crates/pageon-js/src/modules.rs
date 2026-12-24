@@ -776,6 +776,7 @@ impl Engine {
             .into_iter()
             .map(|(s, t)| (root.to_string(), s, t))
             .collect();
+        self.send_imports(realm, &work, env);
         let mut fetched = 0;
         while let Some((referrer, spec, ty)) = work.pop() {
             let json = ty.map_err(|e| (PageErrorKind::Exception, e, referrer.clone()))?;
@@ -833,9 +834,45 @@ impl Engine {
             let reqs = self
                 .compile_module(realm, &key, &body.text, json, false)
                 .map_err(|(k, e)| (k, e, key.clone()))?;
-            work.extend(reqs.into_iter().map(|(s, t)| (key.clone(), s, t)));
+            let level: Vec<_> = reqs.into_iter().map(|(s, t)| (key.clone(), s, t)).collect();
+            self.send_imports(realm, &level, env);
+            work.extend(level);
         }
         Ok(())
+    }
+
+    /// Sends a module's static imports side by side before the graph walks them one by one.
+    fn send_imports(
+        &self,
+        realm: usize,
+        level: &[(String, String, Result<bool, String>)],
+        env: &dyn pageon_env::Env,
+    ) {
+        let Some(r) = self.realm(realm).cloned() else {
+            return;
+        };
+        let reqs: Vec<FetchRequest> = {
+            let st = r.st.borrow();
+            level
+                .iter()
+                .filter(|(_, _, ty)| ty.is_ok())
+                .filter_map(|(referrer, spec, _)| {
+                    resolve(&st.import_map, spec, &base_of(referrer, &st.url)).ok()
+                })
+                .filter(|u| !st.modules.iter().any(|m| !m.inline && m.url == u.as_str()))
+                .map(|u| {
+                    let mut req = FetchRequest::subresource(u, Dest::Script, st.client.clone());
+                    req.mode = Mode::Cors;
+                    req.credentials = Credentials::SameOrigin;
+                    req
+                })
+                .collect()
+        };
+        if reqs.len() > 1 {
+            let now = self.shared.borrow().now as u64;
+            let net = r.st.borrow().net.clone();
+            net.borrow_mut().preload(env, reqs, now);
+        }
     }
 
     /// Instantiates and evaluates a loaded module; `Ok(Some(promise))` while top-level await

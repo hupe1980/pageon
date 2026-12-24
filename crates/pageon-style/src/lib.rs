@@ -221,6 +221,36 @@ fn media_list(media: &str, url: &UrlExtraData) -> MediaList {
     MediaList::parse(&mut context, &mut cssparser::Parser::new(media))
 }
 
+fn parse(css: &str, media: &str, url: &UrlExtraData, origin: Origin) -> DocumentStyleSheet {
+    DocumentStyleSheet(Arc::new(Stylesheet::from_str(
+        css,
+        url.clone(),
+        origin,
+        Arc::new(GUARD.wrap(media_list(media, url))),
+        GUARD.clone(),
+        None,
+        None,
+        QuirksMode::NoQuirks,
+        AllowImportRules::Yes,
+    )))
+}
+
+/// [`parsed`], or a copy of its own when `used` already holds that sheet: a document may
+/// load the same text twice, and each cascades at its own place.
+fn parsed_unique(
+    css: &str,
+    media: &str,
+    url: &UrlExtraData,
+    used: &[DocumentStyleSheet],
+) -> DocumentStyleSheet {
+    let sheet = parsed(css, media, url, Origin::Author);
+    if used.contains(&sheet) {
+        parse(css, media, url, Origin::Author)
+    } else {
+        sheet
+    }
+}
+
 /// Parsed sheets by text, media, base URL and origin: a page that loads a sheet another page
 /// loaded (the same site, a library's CSS) does not parse it again.
 fn parsed(css: &str, media: &str, url: &UrlExtraData, origin: Origin) -> DocumentStyleSheet {
@@ -238,17 +268,7 @@ fn parsed(css: &str, media: &str, url: &UrlExtraData, origin: Origin) -> Documen
     if let Some(s) = SHEETS.with(|c| c.borrow().0.get(&key).cloned()) {
         return s;
     }
-    let sheet = DocumentStyleSheet(Arc::new(Stylesheet::from_str(
-        css,
-        url.clone(),
-        origin,
-        Arc::new(GUARD.wrap(media_list(media, url))),
-        GUARD.clone(),
-        None,
-        None,
-        QuirksMode::NoQuirks,
-        AllowImportRules::Yes,
-    )));
+    let sheet = parse(css, media, url, origin);
     SHEETS.with(|c| {
         let mut c = c.borrow_mut();
         // Past 64 MiB of sheet text the cache starts over.
@@ -356,8 +376,10 @@ impl Styler {
         for (_, sheet) in old {
             self.stylist.remove_stylesheet(sheet, &self.guard.read());
         }
+        let mut used = Vec::with_capacity(sheets.len());
         for &(h, css, media) in sheets {
-            let sheet = parsed(css, media, &self.url, Origin::Author);
+            let sheet = parsed_unique(css, media, &self.url, &used);
+            used.push(sheet.clone());
             self.stylist
                 .append_stylesheet(sheet.clone(), &self.guard.read());
             self.authors.push((h, sheet));
@@ -515,6 +537,88 @@ impl Styler {
         }
     }
 
+    /// Restyles what a child added or removed between `around` can change through selectors
+    /// on `parent`'s children, as Gecko does: siblings after the change (`+`, `~`), the element
+    /// siblings beside it (`:first-child`, `:last-child`), or all children (`:nth-child`,
+    /// `:empty`, or an unknown position).
+    fn hint_siblings(
+        &self,
+        dom: &Dom,
+        parent: NodeId,
+        around: Option<(Option<NodeId>, Option<NodeId>)>,
+        hinted: &mut Vec<NodeId>,
+    ) {
+        let flags = self
+            .slots
+            .get(parent.index() as usize)
+            .map_or(ElementSelectorFlags::empty(), |s| s.selector_flags.get());
+        let mut hint = |id: NodeId| {
+            if !hinted.contains(&id) {
+                hinted.push(id);
+            }
+        };
+        let text = around == Some((None, None));
+        let whole = if text {
+            ElementSelectorFlags::HAS_EMPTY_SELECTOR
+        } else {
+            ElementSelectorFlags::HAS_SLOW_SELECTOR
+                | ElementSelectorFlags::HAS_SLOW_SELECTOR_NTH
+                | ElementSelectorFlags::HAS_SLOW_SELECTOR_NTH_OF
+                | ElementSelectorFlags::HAS_EMPTY_SELECTOR
+        };
+        let sibling = ElementSelectorFlags::HAS_SLOW_SELECTOR_LATER_SIBLINGS
+            | ElementSelectorFlags::HAS_EDGE_CHILD_SELECTOR;
+        // Still beside the change and in this parent: else the position is lost.
+        let here = |n: Option<NodeId>| n.is_none_or(|n| dom.parent(n) == Some(parent));
+        let known = match around {
+            Some((prev, next)) => here(prev) && here(next),
+            None => false,
+        };
+        if flags.intersects(whole) || (!text && flags.intersects(sibling) && !known) {
+            hint(parent);
+            return;
+        }
+        let Some((prev, next)) = around.filter(|_| !text) else {
+            return;
+        };
+        let element = |n: NodeId| dom.get(n).is_some_and(|n| n.local_name().is_some());
+        // Nodes between the two neighbours were inserted there (or moved there): they are
+        // at a new position too.
+        let start = match prev {
+            Some(p) => dom.next_sibling(p),
+            None => dom.first_child(parent),
+        };
+        if flags.contains(ElementSelectorFlags::HAS_SLOW_SELECTOR_LATER_SIBLINGS) {
+            let mut at = start;
+            while let Some(n) = at {
+                if element(n) {
+                    hint(n);
+                }
+                at = dom.next_sibling(n);
+            }
+        }
+        if flags.contains(ElementSelectorFlags::HAS_EDGE_CHILD_SELECTOR) {
+            let mut before = prev;
+            while let Some(n) = before.filter(|&n| !element(n)) {
+                before = dom.prev_sibling(n);
+            }
+            let mut at = start;
+            while let Some(n) = at.filter(|&n| Some(n) != next) {
+                if element(n) {
+                    hint(n);
+                }
+                at = dom.next_sibling(n);
+            }
+            let mut after = next;
+            while let Some(n) = after.filter(|&n| !element(n)) {
+                after = dom.next_sibling(n);
+            }
+            for n in [before, after].into_iter().flatten() {
+                hint(n);
+            }
+        }
+    }
+
     /// Brings styles up to date with `changes` (from [`Dom::take_style_changes`]) and the
     /// top layer (open modal dialogs): changed attributes get a snapshot of their values
     /// before, so Stylo restyles only what they can affect; inserted elements are styled;
@@ -572,8 +676,12 @@ impl Styler {
                         inline.push(*element);
                     }
                 }
-                StyleChange::Children { parent } => {
-                    if dom.get(*parent).is_none() || !parents.insert(*parent) {
+                StyleChange::Children { parent, around } => {
+                    if dom.get(*parent).is_none() {
+                        continue;
+                    }
+                    self.hint_siblings(dom, *parent, *around, &mut hinted);
+                    if !parents.insert(*parent) {
                         continue;
                     }
                     for child in dom.children(*parent) {
@@ -625,19 +733,6 @@ impl Styler {
                     // A select shows its first enabled option when none is chosen: the order
                     // of its options decides which.
                     self.select_changed(dom, *parent, &mut selects);
-                    let flags = self
-                        .slots
-                        .get(parent.index() as usize)
-                        .map_or(ElementSelectorFlags::empty(), |s| s.selector_flags.get());
-                    if flags.intersects(
-                        ElementSelectorFlags::HAS_SLOW_SELECTOR
-                            | ElementSelectorFlags::HAS_SLOW_SELECTOR_LATER_SIBLINGS
-                            | ElementSelectorFlags::HAS_EDGE_CHILD_SELECTOR
-                            | ElementSelectorFlags::HAS_EMPTY_SELECTOR,
-                    ) && !hinted.contains(parent)
-                    {
-                        hinted.push(*parent);
-                    }
                 }
                 StyleChange::State { element } => {
                     if dom.get(*element).is_none() {
@@ -1033,8 +1128,10 @@ impl Styler {
             let mut styles = style::author_styles::AuthorStyles::new();
             {
                 let guard = self.guard.read();
+                let mut used = Vec::with_capacity(texts.len());
                 for (t, m) in &texts {
-                    let sheet = parsed(t, m, &self.url, Origin::Author);
+                    let sheet = parsed_unique(t, m, &self.url, &used);
+                    used.push(sheet.clone());
                     styles.stylesheets.append_stylesheet(sheet, &guard);
                 }
                 styles.flush(&mut self.stylist, &guard);

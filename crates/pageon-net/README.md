@@ -7,7 +7,8 @@ pageon-net applies browser network policy to documents, subresources, `fetch`,
 | Area | What it does |
 | --- | --- |
 | Egress | Private and link-local destinations are **refused by default**, in every IPv4/IPv6 encoding and for `localhost`/`*.localhost`. The check runs on the URL (so it also holds in replay), on every redirect hop, and in `Live` on what DNS answers. One option allows them. Mixed content (`http:` from an `https:` page) is blocked |
-| Fetch | Redirects (`follow`, `error`, `manual`), CORS with preflight, response tainting (`basic`, `cors`, `opaque`, `opaqueredirect`), forbidden request headers |
+| Fetch | Redirects (`follow`, `error`, `manual`), CORS with preflight, response tainting (`basic`, `cors`, `opaque`, `opaqueredirect`), forbidden request headers, HTTPS-Upgrades for navigations (`https:` first, `http:` as fallback) |
+| Preload | `Net::preload` sends requests a document will make (its stylesheets and scripts from a scan before parsing, a module level, queued `fetch()`es) side by side through `Env::fetch_all`; each is built by the same Fetch path, and its answer serves the one later request equal to it but for cookies |
 | Headers | `Accept` per destination, `Origin`, `Referer` (strict-origin-when-cross-origin), `Sec-Fetch-Site`/`-Mode`/`-Dest`/`-User` |
 | Cookies | `SameSite=Lax` by default, `None` needs `Secure`, `__Secure-`/`__Host-` prefixes, Public Suffix List rejection, partitioned cookies (CHIPS) keyed by the top-level site, limits. Cookies import and export in Playwright's shape (`storageState`) |
 | Storage | `localStorage`/`sessionStorage` areas per origin, 5 MiB each |

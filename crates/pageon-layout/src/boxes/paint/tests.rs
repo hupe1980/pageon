@@ -104,6 +104,7 @@ fn tree() -> (Tree, [BoxId; 4]) {
         looked_up: Default::default(),
         base: None,
     };
+    super::resolve_transforms(&t);
     super::prepare(&t);
     (t, [h, body, a, b])
 }

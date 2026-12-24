@@ -54,7 +54,7 @@ page clock without a 300 ms wall-clock sleep. The watchdog uses wall time.
 
 | Limit | Default | When reached |
 | --- | --- | --- |
-| Time per task | 2 s wall time | The task ends with `time-limit`. Later scripts can run. |
+| Time per task | 10 s wall time | The task ends with `time-limit`. Later scripts can run. |
 | Heap | 256 MiB | Scripting stops with `memory-limit`. |
 | Tasks per settle | 10,000 | Settling stops and reports pending timers. |
 | Settle window | 1,000 ms virtual | Later timers stay pending. |

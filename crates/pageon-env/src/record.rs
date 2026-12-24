@@ -535,37 +535,13 @@ fn persist(log: Log, path: &Path, bytes: usize) -> io::Result<()> {
     Ok(())
 }
 
-impl<E: Env> Env for Recording<E> {
-    fn fetch(&self, req: &Request) -> Result<Response, NetError> {
-        if self.off() && !self.replaying() {
-            return self.inner.fetch(req);
-        }
-        let serving = self.resume.borrow().as_ref().map(|r| r.serve);
-        match serving {
-            Some(true) => {
-                let mut guard = self.resume.borrow_mut();
-                let r = guard.as_mut().ok_or(NetError::ReplayMiss(String::new()))?;
-                if self.divergence.borrow().is_some() {
-                    return Err(NetError::ReplayMiss("previous divergence".into()));
-                }
-                let log = self.log.borrow();
-                if r.next >= log.steps[r.checked].at.exchanges {
-                    return Err(self.request_miss(r, "extra request"));
-                }
-                let exchange = log
-                    .exchanges
-                    .get(r.next)
-                    .ok_or_else(|| self.request_miss(r, "missing exchange"))?;
-                exchange
-                    .check_request(req)
-                    .map_err(|field| self.request_miss(r, field))?;
-                r.next += 1;
-                return exchange.response();
-            }
-            Some(false) => return self.inner.fetch(req),
-            None => {}
-        }
-        let r = self.inner.fetch(req);
+impl<E: Env> Recording<E> {
+    /// Logs one exchange (redacted as its labels say) and returns its answer.
+    fn log_exchange(
+        &self,
+        req: &Request,
+        r: Result<Response, NetError>,
+    ) -> Result<Response, NetError> {
         let mut ex = match &r {
             Ok(resp) => Exchange::from_response(req, resp),
             Err(e) => {
@@ -606,6 +582,56 @@ impl<E: Env> Env for Recording<E> {
         self.body_bytes.set(total);
         self.log.borrow_mut().exchanges.push(ex);
         r
+    }
+}
+
+impl<E: Env> Env for Recording<E> {
+    fn fetch(&self, req: &Request) -> Result<Response, NetError> {
+        if self.off() && !self.replaying() {
+            return self.inner.fetch(req);
+        }
+        let serving = self.resume.borrow().as_ref().map(|r| r.serve);
+        match serving {
+            Some(true) => {
+                let mut guard = self.resume.borrow_mut();
+                let r = guard.as_mut().ok_or(NetError::ReplayMiss(String::new()))?;
+                if self.divergence.borrow().is_some() {
+                    return Err(NetError::ReplayMiss("previous divergence".into()));
+                }
+                let log = self.log.borrow();
+                if r.next >= log.steps[r.checked].at.exchanges {
+                    return Err(self.request_miss(r, "extra request"));
+                }
+                let exchange = log
+                    .exchanges
+                    .get(r.next)
+                    .ok_or_else(|| self.request_miss(r, "missing exchange"))?;
+                exchange
+                    .check_request(req)
+                    .map_err(|field| self.request_miss(r, field))?;
+                r.next += 1;
+                return exchange.response();
+            }
+            Some(false) => return self.inner.fetch(req),
+            None => {}
+        }
+        let r = self.inner.fetch(req);
+        self.log_exchange(req, r)
+    }
+
+    fn fetch_all(&self, reqs: &[Request]) -> Vec<Result<Response, NetError>> {
+        if self.off() && !self.replaying() {
+            return self.inner.fetch_all(reqs);
+        }
+        // Serving from a recording: answers come in the recorded order, one by one.
+        if self.resume.borrow().is_some() {
+            return reqs.iter().map(|r| self.fetch(r)).collect();
+        }
+        let answers = self.inner.fetch_all(reqs);
+        reqs.iter()
+            .zip(answers)
+            .map(|(req, r)| self.log_exchange(req, r))
+            .collect()
     }
 
     /// Passed on while live; a replay or a resumed recording serving its log sends nothing.

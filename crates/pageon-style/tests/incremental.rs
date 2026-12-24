@@ -142,7 +142,8 @@ fn styles_from_the_change_log_equal_a_fresh_styling() {
         .collect();
     pages.sort();
     let extra = "<style>li:first-child{color:red} li+li{font-weight:700} input:checked+label{color:blue} \
-        p:empty{display:none} .a{color:green} #main{opacity:.5} [popover]:popover-open{display:block}</style>\
+        p:empty{display:none} li:last-child{text-align:right} li~p{z-index:3} li+li b{float:left} \
+        div:first-child>span{visibility:hidden} *+*{position:relative} .a{color:green} #main{opacity:.5} [popover]:popover-open{display:block}</style>\
         <ul><li>a<li>b<li>c</ul><input type=checkbox><label>x</label><p></p><div class=a popover>p</div>";
     let mut sources: Vec<(String, String)> = pages
         .iter()
@@ -261,4 +262,59 @@ fn a_restyle_reports_what_it_changed_once() {
     let changes = dom.take_style_changes();
     let r = styler.sync(&dom, &changes, pageon_style::Page::default());
     assert!(r.changed.iter().all(|x| x.element == c), "{:?}", r.changed);
+}
+
+/// A child added under a parent whose children match sibling and edge selectors restyles the
+/// elements beside it, not the parent's subtree (a script measuring text appends a probe to
+/// `<body>` and removes it again, thousands of times on some pages).
+#[test]
+fn a_new_child_restyles_its_neighbours_not_the_parent() {
+    let rows: String = (0..300)
+        .map(|i| format!("<div class=row><span>{i}</span><b>x</b></div>"))
+        .collect();
+    let mut dom = parse_document(
+        &format!(
+            "<style>.row:last-child{{color:red}} .row+.row{{font-weight:700}} \
+             .row:first-child{{opacity:.5}}</style><main>{rows}</main><p><i class=row id=probe>p</i></p>"
+        ),
+        ParseOptions::default(),
+    );
+    let mut styler = Styler::new(800.0, 600.0, "about:blank");
+    let texts = sheets(&dom);
+    styler.set_sheets(
+        &texts
+            .iter()
+            .map(|s| (pageon_style::text_hash(s), s.as_str(), ""))
+            .collect::<Vec<_>>(),
+    );
+    let first = dom.take_style_changes();
+    styler.sync(&dom, &first, pageon_style::Page::default());
+    let find = |dom: &Dom, tag: &str| {
+        elements(dom)
+            .into_iter()
+            .find(|&e| dom.get(e).is_some_and(|n| n.is_html(tag)))
+            .unwrap()
+    };
+    let (main, p, probe) = (find(&dom, "main"), find(&dom, "p"), find(&dom, "i"));
+    let last = dom.children(main).last().unwrap();
+    let _ = dom.append(main, probe);
+    let changes = dom.take_style_changes();
+    let r = styler.sync(&dom, &changes, pageon_style::Page::default());
+    assert!(r.styled <= 8, "restyled {} elements", r.styled);
+    assert_eq!(
+        styler.value(&dom, last, "color").as_deref(),
+        Some("rgb(0, 0, 0)")
+    );
+    assert_eq!(
+        styler.value(&dom, probe, "color").as_deref(),
+        Some("rgb(255, 0, 0)")
+    );
+    let _ = dom.append(p, probe);
+    let changes = dom.take_style_changes();
+    let r = styler.sync(&dom, &changes, pageon_style::Page::default());
+    assert!(r.styled <= 8, "restyled {} elements", r.styled);
+    assert_eq!(
+        styler.value(&dom, last, "color").as_deref(),
+        Some("rgb(255, 0, 0)")
+    );
 }

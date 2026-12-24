@@ -320,6 +320,10 @@ pub enum StyleChange {
     Children {
         /// The parent.
         parent: NodeId,
+        /// The siblings on either side of the change, as it happened (`None`: not known, as
+        /// when a shadow root replaces the host's children; `Some((None, None))`: a text
+        /// change, which moves no element). Sibling and edge selectors restyle only these.
+        around: Option<(Option<NodeId>, Option<NodeId>)>,
     },
     /// State selectors read changed (`:checked`, an open popover), or the node was changed
     /// through [`Dom::get_mut`].
@@ -653,7 +657,10 @@ impl Dom {
         };
         let Some(parent) = parent else { return Ok(()) };
         self.ranges_before_remove(id, parent);
-        self.log_style(StyleChange::Children { parent });
+        self.log_style(StyleChange::Children {
+            parent,
+            around: Some((prev, next)),
+        });
         if self.holds_sheets(id) {
             self.log_style(StyleChange::Sheets);
         }
@@ -700,7 +707,10 @@ impl Dom {
         }
         self.node_mut(parent)?.last_child = Some(child);
         self.ranges_after_insert(child);
-        self.log_style(StyleChange::Children { parent });
+        self.log_style(StyleChange::Children {
+            parent,
+            around: Some((last, None)),
+        });
         if self.holds_sheets(child) {
             self.log_style(StyleChange::Sheets);
         }
@@ -746,7 +756,10 @@ impl Dom {
             None => self.node_mut(parent)?.first_child = Some(child),
         }
         self.ranges_after_insert(child);
-        self.log_style(StyleChange::Children { parent });
+        self.log_style(StyleChange::Children {
+            parent,
+            around: Some((prev, Some(reference))),
+        });
         if self.holds_sheets(child) {
             self.log_style(StyleChange::Sheets);
         }

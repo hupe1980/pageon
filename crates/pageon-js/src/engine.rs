@@ -32,7 +32,7 @@ pub struct Limits {
 impl Default for Limits {
     fn default() -> Self {
         Self {
-            task: Duration::from_secs(2),
+            task: Duration::from_secs(10),
             heap: 256 << 20,
             tasks: 10_000,
         }
@@ -1110,6 +1110,7 @@ impl Engine {
                     self.stream_op(op, env);
                     continue;
                 }
+                self.send_ahead(env);
                 let pending = self.shared.borrow_mut().requests.pop_front();
                 if let Some(p) = pending {
                     tasks += 1;
@@ -1335,6 +1336,32 @@ impl Engine {
     pub fn has_streams(&self) -> bool {
         let sh = self.shared.borrow();
         !sh.streams.open.is_empty() || !sh.streams.ops.is_empty()
+    }
+
+    /// Sends the page's queued `GET`s side by side; each completes as its own task later,
+    /// in issue order, from the answer kept for it.
+    fn send_ahead(&mut self, env: &dyn pageon_env::Env) {
+        let mut groups: Vec<(usize, Vec<pageon_net::FetchRequest>)> = Vec::new();
+        {
+            let mut sh = self.shared.borrow_mut();
+            if sh.requests.iter().filter(|p| !p.ahead).count() < 2 {
+                return;
+            }
+            for p in sh.requests.iter_mut().filter(|p| !p.ahead) {
+                p.ahead = true;
+                match groups.iter_mut().find(|(r, _)| *r == p.realm) {
+                    Some((_, g)) => g.push(p.req.clone()),
+                    None => groups.push((p.realm, vec![p.req.clone()])),
+                }
+            }
+        }
+        let now = self.shared.borrow().now as u64;
+        for (realm, reqs) in groups {
+            if let Some(r) = self.realm(realm).cloned() {
+                let net = r.st.borrow().net.clone();
+                net.borrow_mut().preload(env, reqs, now);
+            }
+        }
     }
 
     /// Sends one script request and runs its completion as a task.

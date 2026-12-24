@@ -140,6 +140,8 @@ pub(crate) enum ToContent {
 #[serde(rename_all = "snake_case")]
 pub(crate) enum EnvCall {
     Fetch(Box<Request>),
+    /// `GET`s to send side by side (a page's subresources); the broker may decline.
+    FetchAll(Vec<Request>),
     Now,
     Random,
     Secret {
@@ -170,6 +172,8 @@ pub(crate) enum EnvCall {
 #[serde(rename_all = "snake_case")]
 pub(crate) enum EnvReply {
     Fetch(Result<Response, NetError>),
+    /// The answers in order, or `None`: declined (ask one by one).
+    FetchAll(Option<Vec<Result<Response, NetError>>>),
     Num(Result<u64, NetError>),
     Secret(Result<String, NetError>),
     File(Result<pageon_env::StagedFile, NetError>),

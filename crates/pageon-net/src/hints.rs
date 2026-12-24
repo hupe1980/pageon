@@ -59,6 +59,103 @@ pub fn hints(html: &str, link_header: Option<&str>, base: &Url) -> Vec<Url> {
     out
 }
 
+/// A subresource the parser will fetch: a stylesheet or an external script.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Preload {
+    /// Its URL, resolved against the document's `<base href>`.
+    pub url: Url,
+    /// [`crate::Dest::Style`] or [`crate::Dest::Script`].
+    pub dest: crate::Dest,
+    /// A module script (`type=module`): fetched in CORS mode.
+    pub module: bool,
+}
+
+/// Elements whose content is text, not markup (`noscript` too while scripts run).
+const RAW: [&str; 9] = [
+    "script", "style", "textarea", "title", "xmp", "iframe", "noembed", "noframes", "template",
+];
+
+/// The stylesheets (`<link rel=stylesheet>`, not alternate) and scripts (classic, not
+/// `nomodule`, and module) a document's parser will fetch, in order: the requests it is
+/// worth sending before parsing. Comments, `<template>` and the content of raw-text elements
+/// are skipped, so a miss costs a request the page would not have sent only for odd markup.
+pub fn preloads(html: &str, url: &Url, scripting: bool) -> Vec<Preload> {
+    let lower = html.to_ascii_lowercase();
+    let mut base = url.clone();
+    let mut based = false;
+    let mut out = Vec::new();
+    let mut at = 0;
+    while let Some(i) = lower[at..].find('<') {
+        let start = at + i + 1;
+        if lower[start..].starts_with("!--") {
+            at = lower[start..]
+                .find("-->")
+                .map_or(lower.len(), |e| start + e + 3);
+            continue;
+        }
+        let Some(close) = lower[start..].find('>') else {
+            break;
+        };
+        let tag = &html[start..start + close];
+        at = start + close + 1;
+        let name_end = tag
+            .find(|c: char| c.is_ascii_whitespace() || c == '/')
+            .unwrap_or(tag.len());
+        let name = tag[..name_end].to_ascii_lowercase();
+        let a: Vec<(String, String)> = attributes(&tag[name_end..]).collect();
+        let get = |k: &str| a.iter().find(|(n, _)| n == k).map(|(_, v)| v.as_str());
+        match name.as_str() {
+            "base" if !based => {
+                if let Some(u) = get("href").and_then(|h| url.join(h.trim()).ok()) {
+                    base = u;
+                    based = true;
+                }
+            }
+            "link" => {
+                let rel = get("rel").unwrap_or_default().to_ascii_lowercase();
+                if rel.split_ascii_whitespace().any(|t| t == "stylesheet")
+                    && !rel.contains("alternate")
+                    && let Some(u) = get("href").and_then(|h| base.join(h.trim()).ok())
+                {
+                    out.push(Preload {
+                        url: u,
+                        dest: crate::Dest::Style,
+                        module: false,
+                    });
+                }
+            }
+            "script" if scripting => {
+                let ty = get("type").map(|t| t.trim().to_ascii_lowercase());
+                let module = ty.as_deref() == Some("module");
+                let classic = match ty.as_deref() {
+                    None | Some("") => true,
+                    Some(t) => {
+                        let essence = t.split(';').next().unwrap_or_default().trim();
+                        essence.ends_with("javascript") || essence.ends_with("ecmascript")
+                    }
+                };
+                if (module || (classic && get("nomodule").is_none()))
+                    && let Some(u) = get("src").and_then(|s| base.join(s.trim()).ok())
+                {
+                    out.push(Preload {
+                        url: u,
+                        dest: crate::Dest::Script,
+                        module,
+                    });
+                }
+            }
+            _ => {}
+        }
+        if (RAW.contains(&name.as_str()) || (scripting && name == "noscript"))
+            && !tag.ends_with('/')
+        {
+            let end = format!("</{name}");
+            at = lower[at..].find(&end).map_or(lower.len(), |e| at + e);
+        }
+    }
+    out
+}
+
 /// Attributes of a start tag's text after its name: `name=value`, quoted or not.
 fn attributes(s: &str) -> impl Iterator<Item = (String, String)> + '_ {
     let mut rest = s;
@@ -152,6 +249,42 @@ mod tests {
                 "https://cdn.test/x.js",
                 "https://fonts.test/",
                 "https://js.test/a.js",
+            ]
+        );
+    }
+
+    #[test]
+    fn preloads_are_what_the_parser_fetches() {
+        let base = Url::parse("https://a.test/p/").unwrap_or_else(|e| panic!("{e}"));
+        let html = r#"<head><base href="/b/">
+            <link rel=stylesheet href=s.css><link rel="alternate stylesheet" href=alt.css>
+            <!-- <script src=commented.js></script> -->
+            <script src=c.js></script><script type=module src=m.js></script>
+            <script nomodule src=legacy.js></script><script type=text/x-template src=t.js>
+            </script><script>document.write('<script src=w.js><\/script>')</script>
+            <template><link rel=stylesheet href=tpl.css></template>
+            <noscript><link rel=stylesheet href=ns.css></noscript>
+            <textarea><script src=ta.js></script></textarea>"#;
+        let got = |scripting| -> Vec<String> {
+            preloads(html, &base, scripting)
+                .into_iter()
+                .map(|p| format!("{} {:?} {}", p.url, p.dest, p.module))
+                .collect()
+        };
+        assert_eq!(
+            got(true),
+            [
+                "https://a.test/b/s.css Style false",
+                "https://a.test/b/c.js Script false",
+                "https://a.test/b/m.js Script true",
+            ]
+        );
+        // Without scripts nothing is run, and `<noscript>` holds markup.
+        assert_eq!(
+            got(false),
+            [
+                "https://a.test/b/s.css Style false",
+                "https://a.test/b/ns.css Style false",
             ]
         );
     }

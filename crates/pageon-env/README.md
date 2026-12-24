@@ -15,11 +15,15 @@ site, cross-site navigation and URL; fresh reuse, `ETag`/`Last-Modified` validat
 `stale-while-revalidate`, `Vary` and `No-Vary-Search`. A session keeps one on its virtual clock,
 so replays see the same hits. `Live::with_state_dir` persists the live one.
 
+`Env::fetch_all` sends several requests at once: `Live` runs their exchanges side by side,
+`Recording` logs them in order, and the default asks one by one, so a custom `Env` need not
+implement it.
+
 A custom synchronous `Env` can use `command_remaining()` to shorten blocking waits.
 Pass that duration explicitly to worker threads. A cancelled sandbox marks the active
 recording incomplete, so strict replay rejects it.
 
-`Live` builds its transport on first use, so file reads need no CA bundle. A setup failure returns `NetError::Network`. After correcting the system trust store, create a new `Live`. Connections are reused only within one address grant and top-level site.
+`Live` builds its transport on first use, so file reads need no CA bundle. A setup failure (an unreadable `SSL_CERT_FILE`) returns `NetError::Network`; after fixing it, create a new `Live`. Connections are reused only within one address grant and top-level site.
 
 Set `Request::loopback_only` only for an authorized literal loopback URL or `localhost`.
 The live transport connects directly, never through a proxy, and pins localhost to loopback

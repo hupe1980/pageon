@@ -154,7 +154,10 @@ impl Dom {
         });
         self.shadow.insert(host, root);
         // The host's children in the flat tree are now its shadow tree's.
-        self.log_style(crate::StyleChange::Children { parent: host });
+        self.log_style(crate::StyleChange::Children {
+            parent: host,
+            around: None,
+        });
         Ok(root)
     }
 

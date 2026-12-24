@@ -10,9 +10,20 @@ All notable changes to this project are documented here. The format follows
 
 - HTTPS trusts the bundled Mozilla roots for both identities, as Chrome ships its own store; `SSL_CERT_FILE` names a PEM bundle to trust instead (a corporate CA). The system keychain is no longer consulted.
 - macOS builds and wheels require macOS 13 or later.
+- Navigations to `http://` on a public host name try `https://` first and fall back to `http://` when that cannot connect, as Chrome's HTTPS-Upgrades. Addresses, `localhost`, reserved names and other ports load as given.
+- A script's long tasks may run for 10 s (was 2 s) before they are stopped, so heavy application bundles finish.
+
+### Fixed
+
+- A form a script posts into a named iframe no longer navigates the page (an ad loader made such news articles fail to load); a link or form target no frame has opens a new window.
+- Whole-page and main-content Markdown keep content that overflows a box with no height of its own, such as a sidebar of absolutely positioned panels.
+- A page that loads the same stylesheet text twice no longer crashes styling.
+- Element boxes include CSS transforms, as `getBoundingClientRect` does: content centred with `translateX(-50%)` no longer counts as off screen, so it is visible to Markdown, actions and scripts.
 
 ### Performance
 
+- A page's stylesheets and scripts, a module's imports and the `fetch()` calls a script starts together now load side by side instead of one after another: a page with thirteen subresources each 400 ms away loads in four round trips instead of fourteen. Each request is still built and judged as before (policy, cookies, cache, CORS, receipts).
+- Appending or removing a child restyles its neighbours and later siblings, not every element under its parent: a table component that measures a probe under `<body>` styled 194,000 elements instead of 884,000.
 - Processes start with a third fewer instructions and half the page faults: the binary no longer links CoreFoundation and Security (549 system images loaded at start, now 84) and uses macOS 13's chained fixups. A sandboxed one-shot fetch finishes about 2.4 ms sooner.
 
 - Pages start their JavaScript from a V8 startup snapshot built into the binary: creating a document's or frame's context takes 0.4 ms instead of 1.4 ms, and warm opens of pages with scripts take a third to a half less time (catalog 3.7 → 2.5 ms). The binary grows by 1.3 MB.

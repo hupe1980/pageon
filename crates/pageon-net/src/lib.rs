@@ -542,6 +542,11 @@ pub struct Net {
     log: Vec<RequestEntry>,
     /// IndexedDB databases per origin: name → structured-clone snapshot.
     idb: BTreeMap<String, BTreeMap<String, Vec<u8>>>,
+    /// Answers sent ahead by [`Net::preload`], each kept for the one identical request.
+    pub(crate) preloaded: Vec<(
+        pageon_env::Request,
+        Result<pageon_env::Response, pageon_env::NetError>,
+    )>,
 }
 
 impl Net {
@@ -550,6 +555,8 @@ impl Net {
         self.generation += 1;
         client.generation = self.generation;
         client.frame_id = frame;
+        // The frame's previous document is gone, and with it the requests it would send.
+        self.preloaded.retain(|(r, _)| r.source.frame != frame);
     }
 
     /// The `Content-Usage` preferences robots.txt states for `url`, when it was read.
@@ -570,6 +577,16 @@ impl Net {
         now: u64,
     ) -> Result<Fetched, FetchError> {
         fetch::fetch(self, env, req, now)
+    }
+
+    /// Sends the first hop of these `GET`s side by side, ahead of the fetches that will ask
+    /// for them (a document's stylesheets and scripts, a level of module imports, the page's
+    /// queued `fetch()`es). Each is built as [`Net::fetch`] would build it, past the same
+    /// egress, cookie, cache and CORS rules; an answer is kept only for a later request that
+    /// is byte-for-byte the same (cookies changed in between: it is sent again). Requests
+    /// that need a preflight, robots.txt or another method are left to their fetch.
+    pub fn preload(&mut self, env: &dyn pageon_env::Env, reqs: Vec<FetchRequest>, now: u64) {
+        fetch::preload(self, env, reqs, now);
     }
 
     /// Hints that `client`'s document will soon request these URLs (its stylesheets, scripts,

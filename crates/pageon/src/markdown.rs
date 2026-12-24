@@ -430,6 +430,28 @@ impl Md<'_> {
         shown(self.layout, self.tree, id)
     }
 
+    /// A box with no area that clips nothing (`overflow: visible`): what overflows it is
+    /// painted (absolutely positioned children, floats), so its child elements decide. Its
+    /// own text is read only where it has an area of its own.
+    fn through(&self, id: NodeId) -> bool {
+        let Some(l) = self.layout else { return false };
+        self.revealed == 0
+            && !self.skip.contains(&id)
+            && l.box_of(id).is_some_and(|r| r.area() < 1.0)
+            && l.style(id, "opacity")
+                .and_then(|o| o.parse::<f32>().ok())
+                .unwrap_or(1.0)
+                > 0.01
+            && !matches!(
+                l.style(id, "visibility").as_deref(),
+                Some("hidden" | "collapse")
+            )
+            && ["overflow-x", "overflow-y"]
+                .iter()
+                .all(|p| l.style(id, p).as_deref() == Some("visible"))
+            && !l.clipped(id)
+    }
+
     /// Hidden `role=tabpanel` elements that a shown `role=tab` controls (`aria-controls`) or
     /// labels (`aria-labelledby`): content behind tabs, as a person reads it by clicking.
     /// A hidden panel no visible tab opens stays out (hidden text is an injection carrier).
@@ -507,7 +529,27 @@ impl Md<'_> {
             self.revealed -= 1;
             return;
         }
-        if self.skipped(&tag) || !self.shown(id) {
+        if self.skipped(&tag) {
+            return;
+        }
+        if !self.shown(id) {
+            if self.through(id) {
+                self.flush();
+                for c in self.dom.children(id).collect::<Vec<_>>() {
+                    match self.dom.get(c).map(|n| &n.data) {
+                        Some(NodeData::Text(t)) => {
+                            if self
+                                .layout
+                                .is_some_and(|l| l.visibility(c) == Visibility::Visible)
+                            {
+                                self.line.push_str(&escape(t));
+                            }
+                        }
+                        _ => self.node(c, depth),
+                    }
+                }
+                self.flush();
+            }
             return;
         }
         match tag.as_str() {
