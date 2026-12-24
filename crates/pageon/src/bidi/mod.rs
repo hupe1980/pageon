@@ -282,6 +282,13 @@ impl<'s, E: Env> Session<'s, E> {
             }
         };
         let id = msg.get("id").cloned().unwrap_or(Json::Null);
+        if let Some(note) = msg
+            .get("method")
+            .and_then(Json::as_str)
+            .and_then(crate::policy::protocol_note)
+        {
+            self.cdp.note(note);
+        }
         let (Some(_), Some(method)) = (id.as_u64(), msg.get("method").and_then(Json::as_str))
         else {
             self.error(

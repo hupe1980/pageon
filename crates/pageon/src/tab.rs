@@ -228,6 +228,23 @@ impl fmt::Display for Direction {
 }
 
 impl Action {
+    /// Whether the action is a person's input to the page as HTML's activation counts it (a
+    /// press, a key, typing), or otherwise acts through the page (a script, a tool): writes
+    /// after it may be the agent's effects. Looking, scrolling, waiting and navigating are not.
+    pub fn activates(&self) -> bool {
+        match self {
+            Action::WithDialog(inner, _) => inner.activates(),
+            Action::HoverAt(..)
+            | Action::Hover(_)
+            | Action::Wait(_)
+            | Action::Goto(_)
+            | Action::Back
+            | Action::Forward
+            | Action::Scroll { .. } => false,
+            _ => true,
+        }
+    }
+
     /// Decode both wire representations identically at the broker and in the page.
     pub(crate) fn from_wire(value: &serde_json::Value) -> Result<Self, String> {
         match value {
@@ -2188,6 +2205,9 @@ impl<'s, E: Env> Tab<'s, E> {
     }
 
     fn act_inner(&mut self, action: Action, person: bool) -> Result<Outcome, ActionError> {
+        if action.activates() {
+            self.session.env().note(pageon_env::Note::Acted);
+        }
         // A challenge widget is a person's to answer (D117): the agent's input never reaches one.
         if !person && let Some(p) = self.widget_target(&action) {
             return Err(ActionError::ChallengeWidget(p.into()));

@@ -1181,6 +1181,9 @@ impl<E: Env> Sandbox<E> {
     ) -> Result<Vec<String>, SandboxError> {
         let parsed: serde_json::Value = serde_json::from_str(message).unwrap_or_default();
         let method = parsed["method"].as_str().unwrap_or_default().to_string();
+        if let Some(note) = crate::policy::protocol_note(&method) {
+            self.env.note(note);
+        }
         let mut message = message.to_string();
         // HttpOnly cookies are the broker's: writes are kept here, reads merged (P-04).
         match method.as_str() {
@@ -1276,6 +1279,9 @@ impl<E: Env> Sandbox<E> {
     ) -> Result<Vec<String>, SandboxError> {
         let parsed: serde_json::Value = serde_json::from_str(message).unwrap_or_default();
         let method = parsed["method"].as_str().unwrap_or_default().to_string();
+        if let Some(note) = crate::policy::protocol_note(&method) {
+            self.env.note(note);
+        }
         let filter = parsed["params"]["filter"].clone();
         // The broker's HttpOnly cookies, as BiDi cookies matching the request's filter.
         let ours = |jar: &BrokerJar| -> Vec<(pageon_net::cookie::Cookie, serde_json::Value)> {
@@ -1355,6 +1361,10 @@ impl<E: Env> Sandbox<E> {
         action: Action,
         person: bool,
     ) -> Result<Outcome, ActionError> {
+        // The broker's own record: the content process cannot claim the agent never acted.
+        if action.activates() {
+            self.env.note(pageon_env::Note::Acted);
+        }
         let r: Result<Result<Outcome, ActionError>, SandboxError> = self.call(Op::Act {
             tab: id,
             action,
@@ -1495,6 +1505,9 @@ impl<E: Env> Sandbox<E> {
 
     /// Adds cookies and `localStorage` to the content process's session.
     pub fn set_storage_state(&mut self, state: &StorageState) -> Result<(), SandboxError> {
+        if !state.cookies.is_empty() || !state.origins.is_empty() {
+            self.env.note(pageon_env::Note::Identity);
+        }
         // HttpOnly cookies stay in the broker; the rest goes to the content process.
         let (ours, theirs): (Vec<_>, Vec<_>) =
             state.cookies.iter().cloned().partition(|c| c.http_only);

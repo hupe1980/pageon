@@ -638,6 +638,10 @@ impl<E: Env> Recording<E> {
 }
 
 impl<E: Env> Env for Recording<E> {
+    fn note(&self, note: crate::Note) {
+        self.inner.note(note)
+    }
+
     fn fetch(&self, req: &Request) -> Result<Response, NetError> {
         if self.off() && !self.replaying() {
             return self.inner.fetch(req);

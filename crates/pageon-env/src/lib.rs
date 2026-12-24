@@ -334,8 +334,22 @@ pub fn next_ticket() -> u64 {
     NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
 }
 
+/// What the session tells its environment about the agent, for the write policy.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Note {
+    /// The agent acted on a page as a person's input would (a click, a key, typing, a script
+    /// it ran, a tool it called): writes from now on may be its effects.
+    Acted,
+    /// The user's identity entered the session (imported cookies and storage).
+    Identity,
+}
+
 /// The single source of network responses, time and randomness.
 pub trait Env {
+    /// Takes note of what the agent did; the write policy reads it. Default: ignored.
+    fn note(&self, note: Note) {
+        let _ = note;
+    }
     /// Performs one exchange (redirects are not followed).
     fn fetch(&self, req: &Request) -> Result<Response, NetError>;
     /// Performs the exchanges, side by side where the environment can (a page's
@@ -444,6 +458,10 @@ pub mod b64 {
 }
 
 impl<E: Env + ?Sized> Env for Box<E> {
+    fn note(&self, note: Note) {
+        (**self).note(note)
+    }
+
     fn fetch(&self, req: &Request) -> Result<Response, NetError> {
         (**self).fetch(req)
     }
@@ -502,6 +520,10 @@ impl<E: Env + ?Sized> Env for Box<E> {
 }
 
 impl<E: Env + ?Sized> Env for &E {
+    fn note(&self, note: Note) {
+        (**self).note(note)
+    }
+
     fn fetch(&self, req: &Request) -> Result<Response, NetError> {
         (**self).fetch(req)
     }

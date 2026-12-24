@@ -64,7 +64,7 @@ For a trusted local app, use `Browser(private_network="loopback", origins=["http
 
 | Argument | |
 | --- | --- |
-| `origins`, `read_origins` | Omit both for public reads. Empty lists deny network access unless other grants remain. Live writes need an origin and either `approve=True` or a guard |
+| `origins`, `read_origins` | Omit both for public reads. Empty lists deny network access unless other grants remain. The agent's live writes need an origin and either `approve=True` or a guard ([a page's own writes](@/docs/security.md#page-writes) before it acts are sent) |
 | `secrets` | `["name@https://origin"]`; values from `PAGEON_SECRET_<NAME>` |
 | `files` | `{"cv": ("./cv.pdf", ["https://jobs.example"])}`: files the agent may upload by name |
 | `guard` | A [guard](@/docs/security.md#guard) command |

@@ -258,6 +258,11 @@ impl<'s, E: Env> Session<'s, E> {
             .collect()
     }
 
+    /// Tells the session's write policy what the client did.
+    pub(crate) fn note(&self, note: pageon_env::Note) {
+        self.session.env().note(note);
+    }
+
     /// Handles one client message and returns the messages to send, in order.
     pub fn handle(&mut self, message: &str) -> Vec<String> {
         let msg: Json = match serde_json::from_str(message) {
@@ -272,6 +277,9 @@ impl<'s, E: Env> Session<'s, E> {
         };
         let id = msg.get("id").cloned().unwrap_or(Json::Null);
         let method = msg.get("method").and_then(Json::as_str).unwrap_or_default();
+        if let Some(note) = crate::policy::protocol_note(method) {
+            self.note(note);
+        }
         let params = msg.get("params").cloned().unwrap_or_else(|| json!({}));
         let session = msg
             .get("sessionId")

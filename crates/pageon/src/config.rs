@@ -141,6 +141,8 @@ pub struct Config {
     guard: Option<Guard>,
     approver: Option<Approver>,
     hold_writes: bool,
+    /// A page's own background writes may leave (spec 118); off for crawls, which only read.
+    page_writes: bool,
     cross_site_writes: bool,
     rules: Option<(Rc<crate::RequestRules>, crate::RulesMode)>,
     record: Option<PathBuf>,
@@ -166,6 +168,7 @@ impl Default for Config {
             guard: None,
             approver: None,
             hold_writes: false,
+            page_writes: true,
             cross_site_writes: false,
             rules: None,
             record: None,
@@ -487,6 +490,11 @@ impl Config {
         archive: Option<Rc<crate::crawl::warc::Archive>>,
         job: impl FnOnce(&dyn Env) -> T,
     ) -> Result<T, ConfigError> {
+        if self.page_writes {
+            let mut quiet = self.clone();
+            quiet.page_writes = false;
+            return quiet.run_crawl(sandbox, archive, job);
+        }
         self.validate_rules(sandbox)?;
         let Some(archive) = archive else {
             return self.run_with(false, |env, _| job(env));
@@ -609,7 +617,9 @@ impl Config {
         let rules = self.rules.as_ref().map(|(pack, mode)| {
             Rc::new(crate::request_rules::SessionRules::new(pack.clone(), *mode))
         });
-        let mut policy = Policy::scoped(base, scope);
+        let mut policy = Policy::scoped(base, scope).hold_background_writes(
+            !self.page_writes || !secrets.is_empty() || self.passkeys.is_some(),
+        );
         policy.rules = rules.clone();
         if let Some(a) = &self.approver {
             let a = a.clone();

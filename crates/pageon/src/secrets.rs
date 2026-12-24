@@ -372,6 +372,10 @@ impl<E: Env> Secrets<E> {
 }
 
 impl<E: Env> Env for Secrets<E> {
+    fn note(&self, note: pageon_env::Note) {
+        self.inner.note(note)
+    }
+
     fn fetch(&self, req: &Request) -> Result<Response, NetError> {
         match self.checked(req)? {
             Some(labelled) => self.inner.fetch(&labelled),

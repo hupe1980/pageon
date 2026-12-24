@@ -93,7 +93,7 @@ the server configuration. See [network access](@/docs/security.md#the-private-ne
 
 ## Tools
 
-Call `browser_tabs` with `{"action":"list"}` to inspect `structuredContent.permissions`. Live writes need an explicit origin and an approver or guard.
+Call `browser_tabs` with `{"action":"list"}` to inspect `structuredContent.permissions`. The agent's live writes need an explicit origin and an approver or guard; a page's own writes before the agent acts are [sent](@/docs/security.md#page-writes).
 
 `browser_find {"query":"product 7"}` counts elements named by all the words apart from those matched only through the text before them, and partial matches. Check the first result and its flags before acting. Use [section search](@/docs/views.md#search-one-section) to narrow the results.
 

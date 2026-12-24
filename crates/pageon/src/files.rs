@@ -93,6 +93,10 @@ pub fn mime_type(name: &str) -> &'static str {
 }
 
 impl<E: Env> Env for Files<E> {
+    fn note(&self, note: pageon_env::Note) {
+        self.inner.note(note)
+    }
+
     fn fetch(&self, req: &Request) -> Result<Response, NetError> {
         self.inner.fetch(req)
     }

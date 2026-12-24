@@ -146,6 +146,9 @@ impl<E: Env> Session<E> {
 
     /// Adds a state's cookies and `localStorage`.
     pub fn set_storage_state(&self, state: &StorageState) {
+        if !state.cookies.is_empty() || !state.origins.is_empty() {
+            self.env.note(pageon_env::Note::Identity);
+        }
         self.net.borrow_mut().set_storage_state(state);
     }
 

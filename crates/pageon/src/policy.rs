@@ -224,6 +224,31 @@ pub(crate) fn origin_allowed(patterns: &[String], url: &str) -> bool {
         .any(|p| p.matches(&u))
 }
 
+/// What an automation client's command tells the write policy: CDP and WebDriver BiDi input,
+/// scripts and file uploads act on the page ([`pageon_env::Note::Acted`]); cookies the client
+/// sets may be the user's ([`pageon_env::Note::Identity`]).
+pub(crate) fn protocol_note(method: &str) -> Option<pageon_env::Note> {
+    use pageon_env::Note;
+    match method {
+        "Network.setCookie" | "Network.setCookies" | "Storage.setCookies" | "storage.setCookie" => {
+            Some(Note::Identity)
+        }
+        "Runtime.evaluate"
+        | "Runtime.callFunctionOn"
+        | "Runtime.runScript"
+        | "Page.addScriptToEvaluateOnNewDocument"
+        | "DOM.setFileInputFiles"
+        | "Pageon.act"
+        | "script.evaluate"
+        | "script.callFunction"
+        | "script.addPreloadScript"
+        | "input.setFiles"
+        | "pageon:act" => Some(Note::Acted),
+        m if m.starts_with("Input.") || m.starts_with("input.") => Some(Note::Acted),
+        _ => None,
+    }
+}
+
 /// Decides whether a write may leave.
 type Approver = Box<dyn Fn(&Effect) -> bool>;
 
@@ -261,6 +286,11 @@ pub struct Policy<E: Env> {
     cross_site: bool,
     /// Begun reads, noted as read when they arrive.
     begun: std::cell::RefCell<std::collections::HashMap<u64, Request>>,
+    /// The agent has acted on a page ([`pageon_env::Note::Acted`]).
+    acted: std::cell::Cell<bool>,
+    /// Background writes are held: the session carries the user's identity (a vault,
+    /// passkeys, imported state), or it is a crawl.
+    identity: std::cell::Cell<bool>,
 }
 
 /// Most `read-from:` labels a write carries before `read-from:+N`.
@@ -289,7 +319,35 @@ impl<E: Env> Policy<E> {
             read: std::cell::RefCell::default(),
             cross_site: false,
             begun: std::cell::RefCell::default(),
+            acted: std::cell::Cell::new(false),
+            identity: std::cell::Cell::new(false),
         }
+    }
+
+    /// Holds a page's background writes as the agent's are: for a session that carries the
+    /// user's identity (a vault, passkeys) and for crawls, which only read. Imported state
+    /// holds them too, through [`pageon_env::Note::Identity`].
+    pub fn hold_background_writes(self, hold: bool) -> Self {
+        if hold {
+            self.identity.set(true);
+        }
+        self
+    }
+
+    /// A page's own write that no agent input can have caused: the page sent it to its own
+    /// site, before the agent first acted, in a session without the user's identity, carrying
+    /// no secret. Like a browser tab nobody has touched, the page may send it.
+    fn background(&self, req: &Request, u: &Url) -> bool {
+        !self.acted.get()
+            && !self.identity.get()
+            && !req.source.origin.is_empty()
+            && !req.source.site.is_empty()
+            && !req
+                .labels
+                .iter()
+                .any(|l| l.starts_with("secret:") || l == "lookahead")
+            && Url::parse(&req.source.site)
+                .is_ok_and(|top| pageon_net::site::site(&top) == pageon_net::site::site(u))
     }
 
     /// Refuses a write to a site after the agent read another site's content (a page, a
@@ -439,7 +497,8 @@ impl<E: Env> Policy<E> {
                 _ => {}
             }
         }
-        if write && self.scope.require_write_grant {
+        let background = write && !held && self.background(req, &u);
+        if write && self.scope.require_write_grant && !background {
             if !rw {
                 return Some("policy: writes are held without an explicit --origin".into());
             }
@@ -457,6 +516,9 @@ impl<E: Env> Policy<E> {
         let mut labels = req.labels.clone();
         if first {
             labels.push("first-contact".into());
+        }
+        if background {
+            labels.push("background".into());
         }
         // The sites whose content the agent read, other than this write's own.
         let read_from: Vec<String> = if write {
@@ -592,6 +654,14 @@ pub(crate) fn is_held(reason: &str) -> bool {
 }
 
 impl<E: Env> Env for Policy<E> {
+    fn note(&self, note: pageon_env::Note) {
+        match note {
+            pageon_env::Note::Acted => self.acted.set(true),
+            pageon_env::Note::Identity => self.identity.set(true),
+        }
+        self.inner.note(note);
+    }
+
     fn fetch(&self, req: &Request) -> Result<Response, NetError> {
         // Re-running recorded steps (a reset, a replay): answers come from the recording and
         // nothing leaves the machine, so there is nothing to decide or approve.

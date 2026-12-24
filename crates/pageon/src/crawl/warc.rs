@@ -260,6 +260,10 @@ impl<E: Env> Warc<E> {
 }
 
 impl<E: Env> Env for Warc<E> {
+    fn note(&self, note: pageon_env::Note) {
+        self.inner.note(note)
+    }
+
     fn fetch(&self, req: &Request) -> Result<Response, NetError> {
         let r = self.inner.fetch(req);
         self.keep(req, &r);

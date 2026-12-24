@@ -395,6 +395,10 @@ fn attestation_none(auth: &[u8]) -> Vec<u8> {
 }
 
 impl<E: Env> Env for Passkeys<E> {
+    fn note(&self, note: pageon_env::Note) {
+        self.inner.note(note)
+    }
+
     fn fetch(&self, req: &Request) -> Result<Response, NetError> {
         self.inner.fetch(req)
     }
