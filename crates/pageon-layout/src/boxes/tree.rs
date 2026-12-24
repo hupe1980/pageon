@@ -714,6 +714,9 @@ pub(crate) struct Book {
     /// The layout children placed boxes had before: a box no layout lists again may keep a
     /// layout parent that does not hold it.
     pub(crate) orphans: Vec<BoxId>,
+    /// Elements the styler restyled since the previous build without layout damage (a new
+    /// color, background, shadow, opacity): their boxes keep their style tokens.
+    pub(crate) repainted: foldhash::HashSet<NodeId>,
 }
 
 /// The node itself changed (attributes, children, text, state, styles).
@@ -972,6 +975,21 @@ impl Tree {
         }
         book.placed.clear();
         book.orphans.clear();
+        book.repainted.clear();
+        if let Some(d) = b.damage.filter(|d| d.is_known()) {
+            let relaid: foldhash::HashSet<NodeId> = d
+                .restyled()
+                .iter()
+                .filter(|c| c.layout)
+                .map(|c| c.element)
+                .collect();
+            book.repainted.extend(
+                d.restyled()
+                    .iter()
+                    .filter(|c| !c.layout && !relaid.contains(&c.element))
+                    .map(|c| c.element),
+            );
+        }
         book.reused = 0;
         book.adopted_elements = 0;
         // Unchanged subtrees are adopted when what changed is known and nothing else the
@@ -1531,18 +1549,26 @@ fn sig_children(n: &Node, mut f: impl FnMut(BoxId)) {
 }
 
 /// Gives each box a style token ([`Node::style_token`]): its previous one while its style
-/// has the same values as the previous build's, else a new one (this build's epoch and the
+/// has the same values as the previous build's or changed only in what layout does not read
+/// (Stylo's restyle damage: repaint, stacking contexts), else a new one (this build's epoch and the
 /// box's id: unique). Runs again harmlessly (the same tokens come out).
 fn style_tokens(tree: &mut Tree) {
     let epoch = tree.epoch;
     for &id in &tree.book.placed {
+        // The styler found no layout damage in the restyle of its element (a pseudo-element's
+        // is its element's).
+        let element = match tree.nodes[id].kind {
+            Kind::Pseudo => tree.nodes[id].parent.and_then(|p| tree.nodes[p].dom),
+            _ => tree.nodes[id].dom,
+        };
+        let repainted = element.is_some_and(|e| tree.book.repainted.contains(&e));
         let n = &mut tree.nodes[id];
         if n.kind == Kind::Vacant {
             continue;
         }
         let same = n.style_token != 0
             && match (&n.style, &n.prev_style) {
-                (Some(a), Some(b)) => same_values(a, b),
+                (Some(a), Some(b)) => repainted || same_values(a, b),
                 _ => false,
             };
         if !same {
@@ -1554,9 +1580,21 @@ fn style_tokens(tree: &mut Tree) {
     }
 }
 
+/// A style's flags without those only paint reads (author-specified colors, backgrounds and
+/// shadows, being under `opacity: 0`).
+fn layout_flags(s: &ComputedValues) -> style::computed_value_flags::ComputedValueFlags {
+    use style::computed_value_flags::ComputedValueFlags as F;
+    s.flags
+        - (F::HAS_AUTHOR_OR_USER_SPECIFIED_TEXT_COLOR
+            | F::HAS_AUTHOR_OR_USER_SPECIFIED_BORDER_BACKGROUND
+            | F::HAS_AUTHOR_OR_USER_SPECIFIED_TEXT_SHADOW
+            | F::IS_IN_OPACITY_ZERO_SUBTREE)
+}
+
 /// Whether two styles have the same values for layout: struct by struct, by pointer first
-/// (Stylo shares unchanged structs), then by value. `color` is left out: layout does not read
-/// it (text is shaped with box ids for brushes; paint reads colors from the styles it has).
+/// (Stylo shares unchanged structs), then by value. What layout does not read is left out:
+/// `color` and border colors (text is shaped with box ids for brushes; paint reads colors
+/// from the styles it has), backgrounds, outlines and effects.
 fn same_values(a: &ComputedValues, b: &ComputedValues) -> bool {
     let (ta, tb) = (a.get_inherited_text(), b.get_inherited_text());
     let text = std::ptr::eq(ta, tb)
@@ -1566,15 +1604,27 @@ fn same_values(a: &ComputedValues, b: &ComputedValues) -> bool {
             t.color = tb.color;
             t == *tb
         });
+    // Border colors are painted only (Stylo counts them as layout damage).
+    let (ba, bb) = (a.get_border(), b.get_border());
+    let border = std::ptr::eq(ba, bb) || ba == bb || {
+        let mut x = ba.clone();
+        x.border_top_color = bb.border_top_color.clone();
+        x.border_right_color = bb.border_right_color.clone();
+        x.border_bottom_color = bb.border_bottom_color.clone();
+        x.border_left_color = bb.border_left_color.clone();
+        x == *bb
+    };
     macro_rules! same {
         ($($get:ident),*) => {
             $((std::ptr::eq(a.$get(), b.$get()) || a.$get() == b.$get()))&&*
         };
     }
+    // Backgrounds, outlines and effects (opacity, shadows, filters) are painted only.
     std::ptr::eq(a, b)
         || (text
+            && border
             && a.writing_mode == b.writing_mode
-            && a.flags == b.flags
+            && layout_flags(a) == layout_flags(b)
             && a.effective_zoom == b.effective_zoom
             && same!(
                 get_box,
@@ -1583,20 +1633,16 @@ fn same_values(a: &ComputedValues, b: &ComputedValues) -> bool {
                 get_inherited_box,
                 get_margin,
                 get_padding,
-                get_border,
                 get_text,
                 get_list,
                 get_table,
                 get_inherited_table,
                 get_column,
                 get_counters,
-                get_effects,
                 get_ui,
                 get_inherited_ui,
                 get_svg,
-                get_inherited_svg,
-                get_outline,
-                get_background
+                get_inherited_svg
             ))
 }
 

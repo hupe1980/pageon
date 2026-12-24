@@ -570,6 +570,51 @@ fn a_subtree_changed_outside_the_document_comes_back_changed() {
     }
 }
 
+/// A change that only repaints (colors, background, border color, opacity) lays nothing out
+/// again: no box starts empty and no text is shaped again, and the result still equals a
+/// fresh layout, box for box and pixel for pixel.
+#[test]
+fn a_paint_only_change_lays_nothing_out_again() {
+    let mut dom = parse_document(
+        "<style>.a{background:red;border:2px solid blue}.b{background:green;border:2px solid \
+         black;color:white;opacity:.5}</style><main><p id=p class=a>Some <em>styled</em> \
+         text that wraps a little.</p><p>More text.</p></main>",
+        ParseOptions::default(),
+    );
+    let p = elements(&dom)
+        .into_iter()
+        .find(|&id| dom.get(id).and_then(|n| n.attr("id")) == Some("p"))
+        .unwrap_or_else(|| panic!("no #p"));
+    let vp = Viewport::default();
+    let mut styler = pageon_style::Styler::with_metrics(
+        vp.width as f32,
+        vp.height as f32,
+        "about:blank",
+        pageon_layout::font_metrics(),
+    );
+    let mut damage = pageon_layout::Damage::default();
+    sync_into(&mut styler, &mut dom, &mut damage);
+    let opts = LayoutOptions {
+        styles: Some(&styler),
+        ..LayoutOptions::default()
+    };
+    let first = Layout::again(&dom, vp, &[], None, &opts, None);
+    damage.reset();
+    let _ = dom.set_attr(p, "class", "b");
+    sync_into(&mut styler, &mut dom, &mut damage);
+    let opts = LayoutOptions {
+        styles: Some(&styler),
+        damage: Some(&damage),
+        ..LayoutOptions::default()
+    };
+    let mut again = Layout::again(&dom, vp, &[], None, &opts, Some(first));
+    let stats = again.reuse_stats();
+    assert_eq!((stats.fresh, stats.shaped), (0, 0), "{stats:?}");
+    let mut fresh = Layout::with_options(&dom, vp, &[], None, &opts);
+    same(&dom, &fresh, &again, "repaint", "class b");
+    assert!(pixels(&mut again) == pixels(&mut fresh), "pixels differ");
+}
+
 /// Box ids stay bounded by the largest tree under churn (inserts and removals).
 #[test]
 fn box_ids_stay_bounded_under_churn() {
