@@ -92,10 +92,15 @@ fn tree() -> (Tree, [BoxId; 4]) {
     }
     let t = Tree {
         nodes,
+        ids: Default::default(),
+        epoch: 1,
+        stats: Default::default(),
+        floated: Vec::new(),
         by_dom,
         images: None,
         wanted: Vec::new(),
         applied: 0,
+        looked_up: Default::default(),
         base: None,
     };
     super::prepare(&t);

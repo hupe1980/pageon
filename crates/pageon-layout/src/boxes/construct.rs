@@ -21,8 +21,8 @@ use super::replaced::is_inline_box_element;
 use super::table::build_table_context;
 use super::text_transform::{CaseTransform, TextTransformer};
 use super::tree::{
-    BoxId, ControlText, InlineItem, InlineItemKind, Kind, ListItemLayout, ListItemLayoutPosition,
-    Marker, Node, Special, TextBrush, TextLayout, Tree,
+    BoxId, ControlText, InlineItem, InlineItemKind, Key, Kind, ListItemLayout,
+    ListItemLayoutPosition, Marker, Node, Special, TextBrush, TextLayout, Tree,
 };
 
 /// The text a pseudo-element's `content` generates (strings only).
@@ -56,7 +56,7 @@ pub(crate) enum NodeKind {
 
 pub(crate) fn kind(n: &Node) -> NodeKind {
     match n.kind {
-        Kind::Document => NodeKind::Document,
+        Kind::Document | Kind::Vacant => NodeKind::Document,
         Kind::Element => NodeKind::Element,
         Kind::Anonymous | Kind::Pseudo => NodeKind::AnonymousBlock,
         Kind::Text => NodeKind::Text,
@@ -149,6 +149,8 @@ pub(crate) struct Construct<'a> {
     pub(crate) layouts: &'a mut LayoutContext<TextBrush>,
     /// Inline roots whose Parley layout is built once every box is constructed.
     deferred: Vec<BoxId>,
+    /// Anonymous blocks made so far per container (their ids are kept by order).
+    anonymous: foldhash::HashMap<BoxId, u32>,
 }
 
 /// The layout children being collected, and the open anonymous block (if any).
@@ -228,7 +230,20 @@ impl<'a> Construct<'a> {
             fonts,
             layouts,
             deferred: Vec::new(),
+            anonymous: foldhash::HashMap::default(),
         }
+    }
+
+    /// Adds an anonymous block of `container`, under the id its order had before.
+    fn place_anonymous(&mut self, container: BoxId) -> BoxId {
+        let count = self.anonymous.entry(container).or_insert(0);
+        let key = Key::Child(container, 16 + *count);
+        *count += 1;
+        let id = self.tree.place_new(key, Kind::Anonymous, None);
+        let n = &mut self.tree[id];
+        n.tag = local_name!("div");
+        n.parent = Some(container);
+        id
     }
 
     /// Constructs every box from the document box down, then builds the inline layouts.
@@ -243,6 +258,7 @@ impl<'a> Construct<'a> {
                 n.after = None;
             }
         }
+        self.tree.finish();
     }
 
     /// The `::before` box of `id`, once construction reached it.
@@ -306,16 +322,44 @@ impl<'a> Construct<'a> {
         *self.tree[id].layout_children.borrow_mut() = Some(children);
     }
 
-    /// Builds the Parley layout of every inline root.
+    /// Builds the Parley layout of every inline root, or takes the previous layout's when
+    /// the root's subtree did not change (same id and signature: the same text, styles and
+    /// boxes, so the same shaping).
     fn resolve_deferred_tasks(&mut self) {
+        super::tree::sign(self.tree);
         let mut ids = std::mem::take(&mut self.deferred);
         ids.sort_unstable();
         ids.dedup();
         for id in ids {
-            let mut layout = Box::new(TextLayout::default());
-            build_inline_layout_into(self.tree, self.layouts, self.fonts, &mut layout, 1.0, id);
+            let sig = self.tree[id].sig;
             let n = &mut self.tree[id];
-            n.layout.cache.clear();
+            let kept = n
+                .prev_inline
+                .take()
+                .filter(|_| n.prev_kind != Kind::Vacant && n.prev_sig == sig);
+            let layout = match kept {
+                Some(mut layout) => {
+                    self.tree.stats.kept += 1;
+                    // Document-space unions: the root may have moved.
+                    layout.span_bounds = std::cell::OnceCell::new();
+                    layout
+                }
+                None => {
+                    self.tree.stats.shaped += 1;
+                    let mut layout = Box::new(TextLayout::default());
+                    build_inline_layout_into(
+                        self.tree,
+                        self.layouts,
+                        self.fonts,
+                        &mut layout,
+                        1.0,
+                        id,
+                    );
+                    layout
+                }
+            };
+            let n = &mut self.tree[id];
+            n.layout.clear();
             n.inline_layout = Some(layout);
         }
     }
@@ -372,14 +416,10 @@ impl<'a> Construct<'a> {
             .primary_styles()
             .cloned()
             .unwrap_or_else(|| panic!("anonymous block in a box without style"));
-        let mut n = Node::new(0, Kind::Anonymous, None);
-        n.tag = local_name!("div");
+        let id = self.place_anonymous(container);
+        let n = &mut self.tree[id];
         n.style = Some(self.styler.anonymous_style(&parent_style));
-        n.parent = Some(container);
         n.layout_parent.set(Some(container));
-        let id = self.tree.nodes.len();
-        n.id = id;
-        self.tree.nodes.push(n);
         out.children.push(id);
         out.anonymous_block_id = Some(id);
         id
@@ -460,14 +500,10 @@ impl<'a> Construct<'a> {
             .primary_styles()
             .cloned()
             .unwrap_or_else(|| panic!("an anonymous table part in a box without style"));
-        let mut n = Node::new(0, Kind::Anonymous, None);
-        n.tag = local_name!("div");
+        let id = self.place_anonymous(parent);
+        let n = &mut self.tree[id];
         n.style = Some(self.styler.anonymous_table_style(&parent_style, row));
-        n.parent = Some(parent);
-        n.children = std::mem::take(run);
-        let id = self.tree.nodes.len();
-        n.id = id;
-        self.tree.nodes.push(n);
+        n.children.append(run);
         if !row {
             // The anonymous row's content goes in an anonymous cell.
             self.wrap_table_runs(id, true);
@@ -1199,6 +1235,6 @@ fn build_inline_layout_recursive(
             let text = transformer.transform(&n.text, parent_transform, builder);
             builder.push_text(text);
         }
-        Kind::Document => {}
+        Kind::Document | Kind::Vacant => {}
     }
 }

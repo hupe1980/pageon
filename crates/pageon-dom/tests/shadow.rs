@@ -78,6 +78,12 @@ fn slots_take_their_nodes() {
     assert!(dom.assigned_nodes(fs, false).is_empty());
     assert_eq!(dom.assigned_slot(title), Some(ts));
     assert_eq!(dom.assigned_slot(lost), None);
+    // The one-walk map agrees with `assigned_slot` for every child.
+    let all = dom.slot_assignments(card);
+    for c in dom.children(card) {
+        let found = all.iter().find(|(n, _)| *n == c).map(|&(_, s)| s);
+        assert_eq!(found, dom.assigned_slot(c), "{c:?}");
+    }
     // Flattened: an empty slot gives its fallback.
     let fallback = dom.assigned_nodes(fs, true);
     assert_eq!(fallback.len(), 1);

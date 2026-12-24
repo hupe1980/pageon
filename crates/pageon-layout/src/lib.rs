@@ -35,6 +35,7 @@ use boxes::tree::{BoxId, Special, Tree};
 use pageon_dom::{Dom, NodeId};
 
 pub use actionability::Visibility;
+pub use boxes::tree::ReuseStats;
 pub use images::{Images, MAX_BYTES as MAX_IMAGE_BYTES, MAX_SIDE as MAX_IMAGE_SIDE};
 pub use media::{css_supports, media_query};
 pub use metrics::font_metrics;
@@ -143,6 +144,9 @@ pub struct LayoutOptions<'a> {
     /// Compute styles only, no boxes: enough for computed style values that do not depend on
     /// layout ([`Layout::style`]); boxes need a full layout ([`Layout::has_boxes`]).
     pub styles_only: bool,
+    /// Lay out from scratch, without taking over the previous layout's state for unchanged
+    /// boxes ([`Layout::again`]). The result is the same; tests compare the two.
+    pub fresh: bool,
 }
 
 /// The document's author sheets in cascade order (`<style>`, loaded `<link>`, adopted), each
@@ -216,6 +220,9 @@ pub struct Layout {
     error: Option<String>,
     /// Laid out (not only styled).
     boxes: bool,
+    /// A styles-only layout keeps the last laid-out tree (and its viewport) for the next
+    /// layout to take over: reading a style between two layouts costs nothing then.
+    held: Option<(Tree, Viewport)>,
 }
 
 impl std::fmt::Debug for Layout {
@@ -284,9 +291,24 @@ impl Layout {
             .unwrap_or("about:blank")
             .to_string();
         let mut own = None;
-        let (recycle, prev_own) = match prev {
-            Some(p) => (Some(p.tree), p.own),
-            None => (None, None),
+        // The last laid-out tree (a styles-only layout holds it), and the last styles-only
+        // tree. A failed layout is not held: it leaves nothing to take over.
+        let (laid, styled, prev_own) = match prev {
+            Some(p) if p.boxes => (
+                p.error.is_none().then_some((p.tree, p.viewport)),
+                None,
+                p.own,
+            ),
+            Some(p) => (p.held, Some(p.tree), p.own),
+            None => (None, None, None),
+        };
+        // Another viewport leaves nothing to take over either (ids still kept).
+        let reuse =
+            !opts.fresh && !opts.styles_only && laid.as_ref().is_some_and(|(_, v)| *v == viewport);
+        let (recycle, held) = if opts.styles_only {
+            (styled, laid)
+        } else {
+            (laid.map(|(t, _)| t).or(styled), None)
         };
         if opts.styles.is_none() {
             let mut kept = prev_own
@@ -326,6 +348,7 @@ impl Layout {
             .unwrap_or_else(|| unreachable!("a styler was made above"));
         let build = boxes::tree::Build {
             recycle: std::cell::RefCell::new(recycle),
+            reuse,
             styler,
             images: opts.images,
             redact: opts.redact,
@@ -335,7 +358,9 @@ impl Layout {
         };
         let built = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
             if opts.styles_only {
-                return Tree::build(dom, &build);
+                let mut tree = Tree::build(dom, &build);
+                tree.finish();
+                return tree;
             }
             let mut tree = boxes::lay_out(dom, &build);
             // Decoded images now: the URLs a page wants are known right after layout.
@@ -374,6 +399,7 @@ impl Layout {
             clippers: std::cell::OnceCell::new(),
             error,
             boxes: !opts.styles_only,
+            held,
         };
         if l.boxes {
             l.apply_scroll(opts.scroll);
@@ -406,6 +432,19 @@ impl Layout {
                 _ => node.layout.scroll = kurbo::Vec2::new(f64::from(x), f64::from(y)),
             }
         }
+    }
+
+    /// What this layout took over from the previous one ([`Layout::again`]): boxes whose
+    /// layout state was reused or laid out fresh, inline formatting contexts shaped or kept.
+    pub fn reuse_stats(&self) -> ReuseStats {
+        self.tree.stats
+    }
+
+    /// Box ids the layout keeps for the next one (by key and free): bounded by the largest
+    /// tree so far. For tests.
+    #[doc(hidden)]
+    pub fn box_ids_held(&self) -> usize {
+        self.tree.ids.held()
     }
 
     /// Whether this layout has boxes (it was not made with [`LayoutOptions::styles_only`]).
@@ -717,5 +756,115 @@ impl Layout {
             return None;
         }
         boxes::resolved::value(&self.tree, b, property).filter(|v| !v.is_empty())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A failed layout leaves nothing to take over: the next one starts fresh.
+    #[test]
+    fn no_reuse_after_a_failed_layout() {
+        let dom =
+            pageon_dom::parse_document("<p>one</p><p>two</p>", pageon_dom::ParseOptions::default());
+        let vp = Viewport::default();
+        let mut styler = pageon_style::Styler::with_metrics(
+            vp.width as f32,
+            vp.height as f32,
+            "about:blank",
+            font_metrics(),
+        );
+        styler.restyle_all_with(&dom, pageon_style::Page::default());
+        let opts = LayoutOptions {
+            styles: Some(&styler),
+            ..LayoutOptions::default()
+        };
+        // Control: an unchanged document is taken over.
+        let first = Layout::again(&dom, vp, &[], None, &opts, None);
+        let mut failed = Layout::again(&dom, vp, &[], None, &opts, Some(first));
+        assert!(failed.reuse_stats().reused > 0);
+        failed.error = Some("layout failed: injected".into());
+        let next = Layout::again(&dom, vp, &[], None, &opts, Some(failed));
+        assert!(next.error().is_none());
+        assert_eq!(next.reuse_stats().reused, 0);
+        assert!(next.reuse_stats().fresh > 0);
+    }
+
+    /// A style read between two layouts (a styles-only layout) does not cost the next
+    /// layout its take-over.
+    #[test]
+    fn a_styles_only_layout_keeps_the_take_over() {
+        let dom =
+            pageon_dom::parse_document("<p>one</p><p>two</p>", pageon_dom::ParseOptions::default());
+        let vp = Viewport::default();
+        let mut styler = pageon_style::Styler::with_metrics(
+            vp.width as f32,
+            vp.height as f32,
+            "about:blank",
+            font_metrics(),
+        );
+        styler.restyle_all_with(&dom, pageon_style::Page::default());
+        let opts = LayoutOptions {
+            styles: Some(&styler),
+            ..LayoutOptions::default()
+        };
+        let styles_only = LayoutOptions {
+            styles_only: true,
+            ..opts
+        };
+        let first = Layout::again(&dom, vp, &[], None, &opts, None);
+        let styled = Layout::again(&dom, vp, &[], None, &styles_only, Some(first));
+        let styled = Layout::again(&dom, vp, &[], None, &styles_only, Some(styled));
+        let next = Layout::again(&dom, vp, &[], None, &opts, Some(styled));
+        assert!(next.reuse_stats().reused > 0);
+        assert_eq!(next.reuse_stats().fresh, 0);
+    }
+
+    /// A restyle of every element that leaves layout's values alone (a color on the root)
+    /// takes the boxes over: styles are compared by their structs, not their address.
+    #[test]
+    fn a_paint_only_restyle_of_the_root_takes_the_boxes_over() {
+        let mut dom =
+            pageon_dom::parse_document("<p>one</p><p>two</p>", pageon_dom::ParseOptions::default());
+        let vp = Viewport::default();
+        let mut styler = pageon_style::Styler::with_metrics(
+            vp.width as f32,
+            vp.height as f32,
+            "about:blank",
+            font_metrics(),
+        );
+        styler.restyle_all_with(&dom, pageon_style::Page::default());
+        let first = Layout::again(
+            &dom,
+            vp,
+            &[],
+            None,
+            &LayoutOptions {
+                styles: Some(&styler),
+                ..LayoutOptions::default()
+            },
+            None,
+        );
+        let html = dom
+            .children(dom.root())
+            .find(|&id| dom.get(id).is_some_and(|n| n.is_html("html")))
+            .unwrap_or_else(|| unreachable!("parsed documents have <html>"));
+        let _ = dom.set_attr(html, "style", "color:#c03");
+        styler.restyle_all_with(&dom, pageon_style::Page::default());
+        let next = Layout::again(
+            &dom,
+            vp,
+            &[],
+            None,
+            &LayoutOptions {
+                styles: Some(&styler),
+                ..LayoutOptions::default()
+            },
+            Some(first),
+        );
+        let stats = next.reuse_stats();
+        assert!(stats.reused > 0, "{stats:?}");
+        assert!(stats.kept > 0, "{stats:?}");
     }
 }

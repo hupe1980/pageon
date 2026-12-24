@@ -550,7 +550,7 @@ impl<'dom> Painter<'dom> {
                 // (they should always be rendered as part of an inline layout)
                 // unreachable!()
             }
-            Kind::Document => {}
+            Kind::Document | Kind::Vacant => {}
         }
     }
 

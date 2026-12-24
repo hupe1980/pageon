@@ -296,7 +296,13 @@ pub struct Dom {
     popovers: Vec<NodeId>,
     /// Changes styles depend on, since the style system last took them.
     style_log: Vec<StyleChange>,
+    /// Nodes created since the style system last took the changes (`None`: more than
+    /// [`CREATED_MAX`], or a new document).
+    created: Option<Vec<NodeId>>,
 }
+
+/// Most created nodes listed between two takes; past it the style system looks at all.
+const CREATED_MAX: usize = 1 << 16;
 
 /// A change styles depend on, logged for the style system ([`Dom::take_style_changes`]).
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -326,6 +332,11 @@ pub enum StyleChange {
     Sheets,
     /// More changes than are kept: everything is restyled.
     All,
+    /// The nodes created since the last take (last in the log [`Dom::take_style_changes`]
+    /// returns; a node can be gone again).
+    Created(Vec<NodeId>),
+    /// More nodes were created than are listed: any node may be new.
+    CreatedMany,
 }
 
 /// Most style changes kept; past it the log is [`StyleChange::All`].
@@ -411,6 +422,7 @@ impl Dom {
             observing: false,
             mutations: Vec::new(),
             style_log: vec![StyleChange::All],
+            created: None,
             changes: 0,
             shadow: foldhash::HashMap::default(),
             scopes: foldhash::HashMap::default(),
@@ -478,6 +490,18 @@ impl Dom {
 
     /// Creates a detached node.
     pub fn create(&mut self, data: NodeData) -> NodeId {
+        let id = self.create_node(data);
+        if let Some(created) = &mut self.created {
+            if created.len() < CREATED_MAX {
+                created.push(id);
+            } else {
+                self.created = None;
+            }
+        }
+        id
+    }
+
+    fn create_node(&mut self, data: NodeData) -> NodeId {
         let node = Node {
             parent: None,
             first_child: None,
@@ -860,9 +884,16 @@ impl Dom {
     }
 
     /// The changes styles depend on since the last call (a new document starts with
-    /// [`StyleChange::All`]).
+    /// [`StyleChange::All`]), ending with the nodes created since ([`StyleChange::Created`],
+    /// absent when none was).
     pub fn take_style_changes(&mut self) -> Vec<StyleChange> {
-        std::mem::take(&mut self.style_log)
+        let mut log = std::mem::take(&mut self.style_log);
+        match self.created.replace(Vec::new()) {
+            Some(created) if created.is_empty() => {}
+            Some(created) => log.push(StyleChange::Created(created)),
+            None => log.push(StyleChange::CreatedMany),
+        }
+        log
     }
 
     /// Whether `id` is a `<style>` or `<link>`.
@@ -1021,10 +1052,30 @@ mod style_log {
         for i in 0..10_000 {
             let _ = dom.set_attr(el, "data-i", &i.to_string());
         }
-        assert_eq!(dom.take_style_changes(), vec![StyleChange::All]);
+        assert_eq!(
+            dom.take_style_changes(),
+            vec![StyleChange::All, StyleChange::Created(vec![el])]
+        );
         let _ = dom.set_attr(el, "class", "a");
         let last = dom.take_style_changes();
         assert_eq!(last.len(), 1, "{last:?}");
+    }
+
+    /// Created nodes come last in the log, listed up to a bound and then as "many".
+    #[test]
+    fn created_nodes_are_listed() {
+        let mut dom = Dom::new();
+        assert!(dom.take_style_changes().contains(&StyleChange::CreatedMany));
+        assert!(dom.take_style_changes().is_empty());
+        let t = dom.create(NodeData::Text("x".into()));
+        assert_eq!(
+            dom.take_style_changes(),
+            vec![StyleChange::Created(vec![t])]
+        );
+        for _ in 0..=CREATED_MAX {
+            let _ = dom.create(NodeData::Text("x".into()));
+        }
+        assert_eq!(dom.take_style_changes(), vec![StyleChange::CreatedMany]);
     }
 
     /// A host cannot be inserted into its own shadow tree (a cycle in the flat tree).

@@ -286,6 +286,52 @@ impl Dom {
         })
     }
 
+    /// Each of a host's children with the slot it is assigned to ([`Dom::assigned_slot`]),
+    /// in one walk of the shadow tree.
+    pub fn slot_assignments(&self, host: NodeId) -> Vec<(NodeId, NodeId)> {
+        let Some(root) = self.shadow_root(host) else {
+            return Vec::new();
+        };
+        if !matches!(
+            self.get(root).map(|n| &n.data),
+            Some(NodeData::ShadowRoot {
+                slot_assignment: SlotAssignment::Named,
+                ..
+            })
+        ) {
+            return Vec::new();
+        }
+        // Slottable children and their names; the shadow tree is walked only for those,
+        // and only until each name has found its first slot in tree order.
+        let mut wanted: Vec<(NodeId, &str, Option<NodeId>)> = self
+            .children(host)
+            .filter(|&c| self.slottable(c))
+            .map(|c| (c, self.slottable_name(c), None))
+            .collect();
+        if wanted.is_empty() {
+            return Vec::new();
+        }
+        let mut open = wanted.len();
+        for e in self.traverse(root) {
+            if let crate::Edge::Enter(s) = e
+                && self.is_slot(s)
+            {
+                let name = self.slot_name(s);
+                for w in wanted.iter_mut().filter(|w| w.2.is_none() && w.1 == name) {
+                    w.2 = Some(s);
+                    open -= 1;
+                }
+                if open == 0 {
+                    break;
+                }
+            }
+        }
+        wanted
+            .into_iter()
+            .filter_map(|(c, _, s)| Some((c, s?)))
+            .collect()
+    }
+
     /// A slot's assigned nodes (`assignedNodes()`); with `flatten`, slots among them are
     /// replaced by their own assigned nodes, and an unassigned slot by its fallback.
     pub fn assigned_nodes(&self, slot: NodeId, flatten: bool) -> Vec<NodeId> {
