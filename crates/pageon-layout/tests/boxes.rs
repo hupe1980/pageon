@@ -126,3 +126,86 @@ fn shrink_to_fit_flex_containers_fit_the_space() {
         assert_eq!(b.width, 500.0, "{host}");
     }
 }
+
+/// An image that is not loaded (views load none), has no size from the page and has a text
+/// alternative takes Chrome's 16×16 placeholder, so the link around it keeps a box and its
+/// name; without alternative text it stays empty, as a pending image in Chrome.
+#[test]
+fn unloaded_images_with_alternative_text_keep_a_placeholder() {
+    let dom = parse_document(
+        r#"<body style="margin:0"><a id=a href="/a"><img id=i alt="Share on Twitter" src="t.svg"></a>
+        <a id=b href="/b"><img id=j alt="Block" style="display:block" src="b.svg"></a>
+        <a id=c href="/c"><img id=k alt="" src="c.svg"></a>
+        <img id=s alt="Sized" width=40 height=20 src="s.png">"#,
+        ParseOptions::default(),
+    );
+    let layout = Layout::new(&dom, Viewport::default(), &[], None);
+    let by = |name: &str| {
+        let id = dom
+            .traverse(dom.root())
+            .find_map(|e| match e {
+                Edge::Enter(x) if dom.get(x).and_then(|n| n.attr("id")) == Some(name) => Some(x),
+                _ => None,
+            })
+            .unwrap_or_else(|| panic!("#{name}"));
+        let b = layout
+            .box_of(id)
+            .unwrap_or_else(|| panic!("box of #{name}"));
+        (b.width, b.height)
+    };
+    assert_eq!(by("i"), (16.0, 16.0));
+    assert_eq!(by("j"), (16.0, 16.0));
+    assert_eq!(by("k"), (0.0, 0.0));
+    assert_eq!(by("s"), (40.0, 20.0));
+}
+
+/// The root element's `overflow` is the viewport's (CSS Overflow 3 §3.3), as is the body's
+/// when the root's is visible: a root 0 px tall around an absolutely positioned body (sspai)
+/// clips nothing away.
+#[test]
+fn root_overflow_belongs_to_the_viewport() {
+    for css in [
+        ":root{overflow-x:hidden;overflow-y:auto} :root body{position:absolute;margin:0}",
+        "body{overflow:hidden;height:0;margin:0}",
+    ] {
+        let dom = parse_document(
+            &format!("<style>{css}</style><p id=t>Text</p>"),
+            ParseOptions::default(),
+        );
+        let layout = Layout::new(&dom, Viewport::default(), &[], None);
+        let t = dom
+            .traverse(dom.root())
+            .find_map(|e| match e {
+                Edge::Enter(x) if dom.get(x).and_then(|n| n.attr("id")) == Some("t") => Some(x),
+                _ => None,
+            })
+            .unwrap();
+        assert!(!layout.clipped(t), "{css}");
+    }
+    // Any other box with no area still clips: hidden text stays hidden.
+    let dom = parse_document(
+        "<style>:root{overflow:hidden}</style><div style='overflow:hidden;height:0'><p id=t>Hidden</p></div>",
+        ParseOptions::default(),
+    );
+    let layout = Layout::new(&dom, Viewport::default(), &[], None);
+    let t = dom
+        .traverse(dom.root())
+        .find_map(|e| match e {
+            Edge::Enter(x) if dom.get(x).and_then(|n| n.attr("id")) == Some("t") => Some(x),
+            _ => None,
+        })
+        .unwrap();
+    assert!(layout.clipped(t));
+    // A body taken out of flow still extends the document: the page scrolls through it.
+    let dom = parse_document(
+        "<style>:root{overflow-x:hidden;overflow-y:auto} :root body{position:absolute;margin:0}</style>\
+         <div style='height:5000px'>Tall</div>",
+        ParseOptions::default(),
+    );
+    let layout = Layout::new(&dom, Viewport::default(), &[], None);
+    assert!(
+        layout.document_size().1 >= 5000.0,
+        "{:?}",
+        layout.document_size()
+    );
+}

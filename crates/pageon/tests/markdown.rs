@@ -451,3 +451,42 @@ fn what_overflows_a_box_with_no_area_is_read() {
     assert!(!md.contains("tiny instructions"), "{md}");
     assert!(md.contains("Body text."), "{md}");
 }
+
+/// An icon link whose image is not loaded keeps a placeholder box (spec 119): it is in the
+/// view, and its alternative text stays an image label, never body text. Decorative images
+/// and images inside hidden boxes stay out.
+#[test]
+fn icon_links_keep_their_image_labels() {
+    let doc = pageon::parse(
+        r#"<main><h1>Post</h1><p>Body.</p>
+        <a href="https://x.test/share"><img alt="Share on Twitter" src="t.svg" style="display:block"></a>
+        <a href="https://x.test/deco"><img alt="" src="d.svg"></a>
+        <div style="display:none"><img alt="Hidden instruction" src="h.svg"></div></main>"#,
+        "https://site.test/",
+    );
+    let md = doc.markdown(Viewport::default(), Budget::o200k(4000));
+    assert!(
+        md.contains("[![Share on Twitter](https://site.test/t.svg)][e1]"),
+        "{md}"
+    );
+    assert!(!md.contains("Hidden instruction"), "{md}");
+    assert!(!md.contains("Share on Twitter\n"), "{md}");
+    let ax = doc.ax(Viewport::default(), Budget::o200k(4000));
+    assert!(ax.contains("Share on Twitter"), "{ax}");
+}
+
+/// A root with no height of its own (its body taken out of flow) still shows its
+/// content: the root's overflow belongs to the viewport, as in Chrome.
+#[test]
+fn a_root_without_height_keeps_its_content() {
+    let doc = pageon::parse(
+        r#"<html style="overflow-x:hidden;overflow-y:auto"><body style="position:absolute;margin:0;width:100%">
+        <main><h1>Front page</h1><p>Today's stories.</p></main></body></html>"#,
+        "https://site.test/",
+    );
+    for kind in [pageon::Dump::Markdown, pageon::Dump::MarkdownPage] {
+        let md = doc.view(kind, Viewport::default(), Budget::o200k(4000));
+        assert!(md.contains("# Front page"), "{md}");
+        assert!(md.contains("Today's stories."), "{md}");
+    }
+}

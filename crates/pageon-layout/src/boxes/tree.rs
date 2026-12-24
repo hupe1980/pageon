@@ -358,6 +358,8 @@ pub(crate) struct Node {
     /// For a hoisted box: the box whose `hoisted_children` holds it.
     pub(crate) oof_containing_block: Cell<Option<BoxId>>,
     pub(crate) flags: Flags,
+    /// An image not loaded that has a text alternative: a placeholder when unsized.
+    pub(crate) named_image: bool,
     pub(crate) special: Special,
     /// An inline root's layout.
     pub(crate) inline_layout: Option<Box<TextLayout>>,
@@ -431,6 +433,7 @@ impl Node {
             hoisted_children: RefCell::new(Vec::new()),
             oof_containing_block: Cell::new(None),
             flags: Flags::default(),
+            named_image: false,
             special: Special::None,
             inline_layout: None,
             list_item: None,
@@ -489,6 +492,7 @@ impl Node {
             hoisted_children,
             oof_containing_block,
             flags,
+            named_image,
             special,
             inline_layout,
             list_item,
@@ -550,6 +554,7 @@ impl Node {
         layout_parent.set(None);
         *layout_children.get_mut() = None;
         *flags = Flags::default();
+        *named_image = false;
         *list_item = None;
         *paint_children.get_mut() = None;
         *stacking_context = std::cell::OnceCell::new();
@@ -1394,6 +1399,9 @@ impl Tree {
                         .push((local_name!("alt"), redact(alt, b.redact)));
                 }
                 let image = image_url(node).and_then(|s| self.image(&s));
+                if image.is_none() && node.attr("alt").is_some_and(|a| !a.trim().is_empty()) {
+                    self.nodes[me].named_image = true;
+                }
                 self.nodes[me].special = Special::Image(image);
             }
             "input" => {

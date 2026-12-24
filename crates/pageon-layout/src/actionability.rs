@@ -52,6 +52,27 @@ fn clips_everything(clip: &str, clip_path: &str) -> bool {
 }
 
 impl Layout {
+    /// Whether `n`'s `overflow` is the viewport's: the root element's, or the body's when the
+    /// root's is `visible` on both axes.
+    fn propagates_overflow(&self, n: &crate::boxes::tree::Node) -> bool {
+        use style::values::computed::Overflow;
+        let parent = n.parent.map(|p| &self.tree[p]);
+        let is_root =
+            n.tag == html5ever::local_name!("html") && parent.is_none_or(|p| !p.is_element());
+        if is_root {
+            return true;
+        }
+        let Some(p) = parent.filter(|p| {
+            n.tag == html5ever::local_name!("body") && p.tag == html5ever::local_name!("html")
+        }) else {
+            return false;
+        };
+        p.primary_styles().is_some_and(|ps| {
+            let b = ps.get_box();
+            b.overflow_x == Overflow::Visible && b.overflow_y == Overflow::Visible
+        })
+    }
+
     fn clippers(&self) -> &foldhash::HashMap<BoxId, Clip> {
         self.clippers.get_or_init(|| {
             use style::values::computed::Overflow;
@@ -69,18 +90,28 @@ impl Layout {
                     // took a fifth of capture on long pages.
                     let s = n.primary_styles()?;
                     let b = s.get_box();
+                    // The root element's overflow (and the body's, when the root's is
+                    // visible) applies to the viewport, not to its own box (CSS Overflow 3
+                    // §3.3): a root 0 px tall around an absolutely positioned body hides
+                    // nothing.
+                    let viewport = self.propagates_overflow(n);
+                    let (ox, oy) = if viewport {
+                        (Overflow::Visible, Overflow::Visible)
+                    } else {
+                        (b.overflow_x, b.overflow_y)
+                    };
                     let shaped = matches!(s.get_effects().clip, ClipRectOrAuto::Rect(_))
                         || !matches!(s.slow_clone_clip_path(), ClipPath::None);
                     let c = Clip {
-                        x: cut(b.overflow_x),
-                        y: cut(b.overflow_y),
+                        x: cut(ox),
+                        y: cut(oy),
                         all: shaped
                             && clips_everything(
                                 &self.style(id, "clip").unwrap_or_default(),
                                 &self.style(id, "clip-path").unwrap_or_default(),
                             ),
-                        scroll_x: scroll(b.overflow_x),
-                        scroll_y: scroll(b.overflow_y),
+                        scroll_x: scroll(ox),
+                        scroll_y: scroll(oy),
                     };
                     (c.x || c.y || c.all || c.scroll_x || c.scroll_y).then_some((n.id, c))
                 })
@@ -212,7 +243,9 @@ impl Layout {
             .filter_map(|c| self.tree[c].primary_styles())
             .map(|st| st.get_effects().opacity)
             .product();
-        if opacity <= 0.01 || rect.area() < 1.0 {
+        // The root's (and a body's propagated) overflow is the viewport's: content past
+        // a box with no area of its own is still on the page.
+        if opacity <= 0.01 || (rect.area() < 1.0 && !self.propagates_overflow(node)) {
             return Visibility::Hidden;
         }
         Visibility::Visible

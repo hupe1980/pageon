@@ -19,6 +19,8 @@ All notable changes to this project are documented here. The format follows
 
 ### Fixed
 
+- Pages whose root has no height of its own (`:root body{position:absolute}` with `:root{overflow-y:auto}`, sspai.com) read whole again: the root's overflow, and a body's that propagates, belong to the viewport and clip nothing; absolutely positioned boxes with no positioned ancestor extend the page, so `--whole-page` scrolls through them; and a root with no area no longer hides its content from Markdown.
+- Icon links whose image has a text alternative but no size from the page (`<a><img alt="Share on Twitter" src="x.svg"></a>`) are no longer hidden: views load no images, and such an image now takes a 16×16 placeholder, as in Chrome, so the link stays in Markdown and the agent view and can be clicked.
 - `<video>` and `<audio>` have the playback members (`canPlayType`, `play`, `pause`, `paused`, `readyState`, `currentTime`, `volume`, `muted`, …) and answer as a browser without the codec, so video players fall back instead of throwing.
 - Setting `document.domain` to the page's host or a parent domain no longer throws: it changes nothing, as on Chrome's origin-keyed pages. Other values are still a SecurityError.
 - A host name the resolver returns an address for twice (once per socket type) is dialed at each address once.

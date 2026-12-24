@@ -69,10 +69,35 @@ fn lay_out_with(
             layouts,
         };
         taffy::compute_root_layout(&mut pass, taffy::NodeId::from(root), available);
+        icb_overflow(pass.tree, root);
         forget_unreached(pass.tree);
         round(pass.tree, root);
     }
     tree
+}
+
+/// Adds the `position: absolute` boxes the initial containing block holds (no positioned
+/// ancestor: an absolutely positioned body, a banner at `top: 3000px`) to the root's
+/// scrollable overflow, so the page scrolls through them as in Chrome. Taffy places them
+/// without counting them. `position: fixed` boxes stay with the viewport.
+fn icb_overflow(tree: &mut Tree, root: BoxId) {
+    let hoisted = tree[root].hoisted_children.borrow().clone();
+    let mut grown = tree[root].layout.unrounded.scrollable_overflow_rect.rect();
+    for h in hoisted {
+        let fixed = tree[h]
+            .primary_styles()
+            .is_some_and(|s| s.slow_clone_position() == style::computed_values::position::T::Fixed);
+        if fixed {
+            continue;
+        }
+        let l = &tree[h].layout.unrounded;
+        let o = l.scrollable_overflow_rect.rect();
+        grown.right = grown.right.max(l.location.x + l.size.width.max(o.right));
+        grown.bottom = grown.bottom.max(l.location.y + l.size.height.max(o.bottom));
+    }
+    let l = &mut tree[root].layout.unrounded;
+    l.scrollable_overflow_rect =
+        taffy::ScrollableOverflow::new(grown, l.scrollable_overflow_rect.is_reversed());
 }
 
 /// Gives each box whose subtree did not change since `prev` (same id and signature) the
