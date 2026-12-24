@@ -115,7 +115,20 @@ pub struct Styler {
     /// What the shadow sheets were last read from: the shadow roots and the loaded linked
     /// sheets. Unchanged, with no sheet change logged, they are not read again.
     shadow_inputs: u64,
+    /// Presentational hints per node, made at most once per restyle (Stylo borrows them for
+    /// the pass); kept between restyles so a restyle does not allocate one per node.
+    hint_cells: Vec<HintCell>,
+    /// The node each slot is for (by index): handles are made from these, not from the
+    /// document's far larger slots.
+    ids: Vec<NodeId>,
+    /// The cells the last restyle filled: emptied before the next.
+    hints_filled: Vec<u32>,
 }
+
+/// One node's presentational hints for a restyle.
+pub(crate) type HintCell = std::cell::OnceCell<
+    Vec<Arc<style::shared_lock::Locked<style::properties::PropertyDeclarationBlock>>>,
+>;
 
 /// A shadow root's styles: its sheets (`<style>`, loaded `<link>`, adopted) by hash, and their
 /// cascade data.
@@ -299,6 +312,9 @@ impl Styler {
             defined: Vec::new(),
             shadows: std::collections::HashMap::new(),
             shadow_inputs: 0,
+            hint_cells: Vec::new(),
+            ids: Vec::new(),
+            hints_filled: Vec::new(),
         };
         for css in [HTML_CSS, UA_CSS] {
             let sheet = s.sheet(css, Origin::UserAgent);
@@ -347,42 +363,63 @@ impl Styler {
         self.defined = page.defined.to_vec();
         self.sync_shadows(dom, page.linked);
         let elements = self.refresh(dom);
-        self.traverse(dom, &elements, &[], &[], true)
+        self.traverse(dom, &elements, &[], &[], None, true)
     }
 
     /// Runs Stylo's traversal: over everything (`all`), or down to `elements` (their
-    /// snapshots say what to restyle).
+    /// snapshots say what to restyle). `created`: the nodes that may be new since the last
+    /// restyle (`None`: any node).
     fn traverse(
         &mut self,
         dom: &Dom,
         elements: &[NodeId],
         hinted: &[NodeId],
         inline: &[NodeId],
+        created: Option<&[NodeId]>,
         all: bool,
     ) -> Restyled {
-        // Every node has a slot of its own: a node the log did not name (one inside a nested
-        // shadow tree, say) gets a fresh one and is styled.
+        // Every node has a slot of its own: a new node (one the log did not name, inside a
+        // nested shadow tree, say) gets a fresh one and is styled.
         let mut elements = elements.to_vec();
         let bound = dom.index_bound();
         if self.slots.len() < bound {
             self.slots.resize_with(bound, Slot::default);
         }
-        for i in 0..bound {
-            if let Some(id) = dom.node_at(i)
-                && self.ensure_slot(id)
-            {
-                self.refresh_one(dom, id);
+        self.ids.resize(self.slots.len(), dom.root());
+        let mut fresh = |s: &mut Self, id: NodeId| {
+            if s.ensure_slot(id) {
+                s.refresh_one(dom, id);
                 if dom.get(id).is_some_and(|n| n.local_name().is_some()) {
                     elements.push(id);
                 }
             }
+        };
+        match created {
+            Some(created) => {
+                for &id in created.iter().filter(|&&id| dom.get(id).is_some()) {
+                    fresh(self, id);
+                }
+            }
+            None => {
+                for i in 0..bound {
+                    if let Some(id) = dom.node_at(i) {
+                        fresh(self, id);
+                    }
+                }
+            }
+        }
+        if self.hint_cells.len() < self.slots.len() {
+            self.hint_cells
+                .resize_with(self.slots.len(), HintCell::default);
+        }
+        for i in std::mem::take(&mut self.hints_filled) {
+            self.hint_cells[i as usize].take();
         }
         let elements = &elements[..];
         // Slotted nodes and their slots, once per restyle.
         let assigned: std::collections::HashMap<NodeId, NodeId> = dom
             .shadow_hosts()
-            .flat_map(|(host, _)| dom.children(host).collect::<Vec<_>>())
-            .filter_map(|c| dom.assigned_slot(c).map(|s| (c, s)))
+            .flat_map(|(host, _)| dom.slot_assignments(host))
             .collect();
         style::thread_state::enter(ThreadState::LAYOUT);
         let guards = StylesheetGuards {
@@ -396,14 +433,10 @@ impl Styler {
             handles: std::cell::OnceCell::new(),
             shadows: &self.shadows,
             assigned: &assigned,
-            hints: (0..self.slots.len()).map(|_| Default::default()).collect(),
+            hints: &self.hint_cells,
+            hints_filled: std::cell::RefCell::new(Vec::new()),
         };
-        let handles: Vec<Handle<'_>> = (0..self.slots.len())
-            .map(|i| Handle {
-                t: &tree,
-                id: dom.node_at(i).unwrap_or_else(|| dom.root()),
-            })
-            .collect();
+        let handles: Vec<Handle<'_>> = self.ids.iter().map(|&id| Handle { t: &tree, id }).collect();
         let _ = tree.handles.set(&handles);
         let Some(root) = root_element(&tree) else {
             style::thread_state::exit(ThreadState::LAYOUT);
@@ -461,6 +494,7 @@ impl Styler {
             style::driver::traverse_dom(&traversal, token, None);
         }
         style::thread_state::exit(ThreadState::LAYOUT);
+        self.hints_filled = tree.hints_filled.take();
         Restyled {
             styled: count.get(),
         }
@@ -604,7 +638,10 @@ impl Styler {
                     }
                 }
                 // Sheets are compared by text in `set_sheets`.
-                StyleChange::Sheets | StyleChange::All => {}
+                StyleChange::Sheets
+                | StyleChange::All
+                | StyleChange::Created(_)
+                | StyleChange::CreatedMany => {}
             }
         }
         for sel in selects {
@@ -616,11 +653,30 @@ impl Styler {
             }
         }
         self.snapshot(dom, changes, &snapped);
+        // Nodes created since the last sync: listed, or any.
+        let created: Option<Vec<NodeId>> = if changes
+            .iter()
+            .any(|c| matches!(c, StyleChange::CreatedMany))
+        {
+            None
+        } else {
+            Some(
+                changes
+                    .iter()
+                    .filter_map(|c| match c {
+                        StyleChange::Created(ids) => Some(ids.iter().copied()),
+                        _ => None,
+                    })
+                    .flatten()
+                    .collect(),
+            )
+        };
         let r = self.traverse(
             dom,
             &[&snapped[..], &fresh[..]].concat(),
             &hinted,
             &inline,
+            created.as_deref(),
             false,
         );
         for &id in &snapped {
@@ -672,6 +728,10 @@ impl Styler {
         }
         *slot = Slot::default();
         slot.generation.set(Some(id.generation()));
+        if self.ids.len() <= i {
+            self.ids.resize(i + 1, id);
+        }
+        self.ids[i] = id;
         true
     }
 

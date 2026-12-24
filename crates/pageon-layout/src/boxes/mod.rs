@@ -48,6 +48,10 @@ fn lay_out_with(
 ) -> Tree {
     let mut tree = Tree::build(dom, build);
     construct::Construct::new(&mut tree, build.styler, fonts, layouts).run();
+    let floated = float_dependent(&tree);
+    let prev_floated = std::mem::take(&mut tree.floated);
+    let kept = take_over(&mut tree, &floated, &prev_floated);
+    tree.floated = floated;
     // Layout starts at the root element.
     let root = tree[tree.root()]
         .children
@@ -65,9 +69,205 @@ fn lay_out_with(
             layouts,
         };
         taffy::compute_root_layout(&mut pass, taffy::NodeId::from(root), available);
+        restore(pass.tree, kept);
         taffy::round_layout(&mut pass, taffy::NodeId::from(root));
     }
     tree
+}
+
+/// Gives each box whose subtree did not change since `prev` (same id and signature) the
+/// layout state it had there: Taffy's cache and results, grid details, the out-of-flow boxes
+/// it holds, a text control's laid-out text and a legend's overlap. Taffy then answers
+/// unchanged subtrees from their caches; their descendants keep their results. A box whose
+/// layout depends on floats outside it, now or in `prev`, starts empty (Taffy's cache key
+/// has no float context), and so do its layout ancestors: a cached ancestor would never lay it out.
+fn take_over(tree: &mut Tree, floats: &[bool], prev_floats: &[bool]) -> Vec<Kept> {
+    let mut kept = Vec::new();
+    let len = tree.nodes.len();
+    let mut keep: Vec<bool> = (0..len)
+        .map(|id| {
+            let n = &tree.nodes[id];
+            n.is_element()
+                && n.kind != Kind::Vacant
+                && n.sig != 0
+                && n.prev_kind == n.kind
+                && n.prev_sig == n.sig
+                && !floats[id]
+                && !prev_floats.get(id).copied().unwrap_or(false)
+        })
+        .collect();
+    for id in 0..len {
+        let n = &tree.nodes[id];
+        if keep[id] || !n.is_element() || n.kind == Kind::Vacant {
+            continue;
+        }
+        let mut up = n.layout_parent.get();
+        while let Some(p) = up.filter(|&p| keep[p]) {
+            keep[p] = false;
+            up = tree.nodes[p].layout_parent.get();
+        }
+    }
+    for (id, &keep) in keep.iter().enumerate() {
+        let n = &mut tree.nodes[id];
+        let before = std::mem::replace(&mut n.prev_special, tree::Special::None);
+        n.prev_style = None;
+        if n.kind == Kind::Vacant {
+            continue;
+        }
+        // Scroll offsets come from the page's; results start empty, as a fresh box's:
+        // layout sets them unless an ancestor's final layout comes from the cache
+        // ([`restore`]).
+        n.layout.scroll = kurbo::Vec2::ZERO;
+        n.layout.hit.set(false);
+        n.layout.performed = false;
+        n.layout.layout = taffy::Layout::new();
+        let unrounded = std::mem::replace(&mut n.layout.unrounded, taffy::Layout::new());
+        let detailed =
+            std::mem::replace(&mut n.detailed_layout_info, taffy::DetailedLayoutInfo::None);
+        let hoisted = std::mem::take(n.hoisted_children.get_mut());
+        let containing_block = n.oof_containing_block.replace(None);
+        if !keep {
+            n.layout.clear();
+            if n.is_element() {
+                tree.stats.fresh += 1;
+            }
+            continue;
+        }
+        kept.push(Kept {
+            id,
+            unrounded,
+            detailed,
+            hoisted,
+            containing_block,
+        });
+        match (&mut n.special, before) {
+            (tree::Special::TextInput(new), tree::Special::TextInput(mut old)) => {
+                new.layout = std::mem::take(&mut old.layout);
+            }
+            (
+                tree::Special::Legend { overlap, .. },
+                tree::Special::Legend {
+                    overlap: before, ..
+                },
+            ) => *overlap = before,
+            // The grid a table's layout computed: paint draws collapsed borders from it.
+            (tree::Special::Table(new), tree::Special::Table(old)) => {
+                *new.computed_grid_info.borrow_mut() = old.computed_grid_info.take();
+            }
+            _ => {}
+        }
+        tree.stats.reused += 1;
+    }
+    kept
+}
+
+/// A taken-over box's results from the previous layout.
+struct Kept {
+    id: BoxId,
+    unrounded: taffy::Layout,
+    detailed: taffy::DetailedLayoutInfo<style::Atom>,
+    hoisted: Vec<BoxId>,
+    containing_block: Option<BoxId>,
+}
+
+/// Gives taken-over boxes their previous results back where this layout did not lay them
+/// out: below a box whose final layout came from the cache. A box answered from the cache
+/// itself keeps what its own layout made (its grid details, the out-of-flow boxes it holds);
+/// its place is its parent's to set. Elsewhere a box keeps what this layout gave it, as in a
+/// fresh layout (nothing, when layout did not reach it).
+fn restore(tree: &mut Tree, kept: Vec<Kept>) {
+    if kept.is_empty() {
+        return;
+    }
+    let len = tree.nodes.len();
+    // A hoisted out-of-flow box is placed by its containing block: by this layout's when that
+    // one laid it out, else by the previous layout's.
+    let mut placed_by = vec![None; len];
+    for k in &kept {
+        placed_by[k.id] = k.containing_block;
+    }
+    let mut covered = vec![false; len];
+    let mut stack = vec![tree.root()];
+    while let Some(p) = stack.pop() {
+        let below = covered[p] || tree.nodes[p].layout.hit.get();
+        for &c in tree.nodes[p].layout_children.borrow().iter().flatten() {
+            covered[c] = match (tree.nodes[c].oof_containing_block.get(), placed_by[c]) {
+                (Some(_), _) => false,
+                (None, Some(cb)) => covered[cb] || tree.nodes[cb].layout.hit.get(),
+                (None, None) => below,
+            };
+            stack.push(c);
+        }
+    }
+    for k in kept {
+        let n = &mut tree.nodes[k.id];
+        let own = covered[k.id] || n.layout.hit.get();
+        if covered[k.id] {
+            n.layout.unrounded = k.unrounded;
+            n.oof_containing_block.set(k.containing_block);
+        }
+        if own {
+            n.detailed_layout_info = k.detailed;
+            *n.hoisted_children.get_mut() = k.hoisted;
+        }
+    }
+}
+
+/// Whether layout lays the box out with block layout or as an inline formatting context:
+/// the boxes whose children share a block formatting context (the layout pass's dispatch).
+fn block_layout(n: &Node) -> bool {
+    n.kind == Kind::Document
+        || (n.flags.inline_root && !n.flags.table_root)
+        || (!n.flags.table_root
+            && matches!(
+                layout::taffy_display(n),
+                taffy::Display::Block | taffy::Display::FlowRoot
+            ))
+}
+
+/// Boxes laid out inside a block formatting context they share with floats: Taffy hands
+/// them that context (laid out with block layout or inline, in flow, not starting their
+/// own), so their layout depends on floats outside their subtree.
+fn float_dependent(tree: &Tree) -> Vec<bool> {
+    use style::values::computed::Overflow;
+    let len = tree.nodes.len();
+    // Each box's formatting context: the box that started it.
+    let mut context = vec![usize::MAX; len];
+    let mut inherits = vec![false; len];
+    let mut has_floats = vec![false; len];
+    let root = tree.root();
+    context[root] = root;
+    let mut stack = vec![root];
+    while let Some(p) = stack.pop() {
+        let parent = &tree.nodes[p];
+        let flow_parent = block_layout(parent);
+        let children = parent.layout_children.borrow().clone().unwrap_or_default();
+        for c in children {
+            let n = &tree.nodes[c];
+            let starts_own = n.is_out_of_flow()
+                || !block_layout(n)
+                || (!n.flags.inline_root && layout::taffy_display(n) == taffy::Display::FlowRoot)
+                || n.primary_styles().is_none_or(|s| {
+                    let b = s.get_box();
+                    !matches!(b.overflow_x, Overflow::Visible | Overflow::Clip)
+                        || !matches!(b.overflow_y, Overflow::Visible | Overflow::Clip)
+                        || !b.contain.is_empty()
+                });
+            let inherit = flow_parent && !starts_own;
+            inherits[c] = inherit;
+            context[c] = if inherit { context[p] } else { c };
+            if flow_parent
+                && n.primary_styles()
+                    .is_some_and(|s| s.get_box().float != style::computed_values::float::T::None)
+            {
+                has_floats[context[p]] = true;
+            }
+            stack.push(c);
+        }
+    }
+    (0..len)
+        .map(|i| inherits[i] && context[i] != usize::MAX && has_floats[context[i]])
+        .collect()
 }
 
 /// The box a box's location is relative to: its containing block when it is hoisted out of

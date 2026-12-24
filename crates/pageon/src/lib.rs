@@ -788,6 +788,7 @@ impl Document {
             scroll: &self.js.scroll.elements,
             styles_only: false,
             styles: None,
+            fresh: false,
         };
         let l = Rc::new(Layout::again(
             &self.dom,

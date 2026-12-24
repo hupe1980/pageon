@@ -76,7 +76,7 @@ impl Layout {
                         stack.extend(node.before);
                     }
                 }
-                Kind::Document => {}
+                Kind::Document | Kind::Vacant => {}
             }
         }
         out

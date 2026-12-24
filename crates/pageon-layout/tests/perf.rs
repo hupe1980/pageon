@@ -87,3 +87,72 @@ fn profile_snapshot_styles() {
         );
     }
 }
+
+/// A page that changes one element and reads geometry, again and again (a script measuring
+/// in a loop): each layout takes the previous one's unchanged boxes over.
+#[test]
+#[ignore = "timing; run in release"]
+fn mutate_and_measure_loop() {
+    use pageon_dom::{Edge, NodeData};
+    use pageon_layout::LayoutOptions;
+    let mut html = String::from("<main>");
+    for i in 0..1000 {
+        html.push_str(&format!(
+            "<section><h3>Item {i}</h3><p>Some text for item {i} that wraps a little.</p>\
+             <ul><li>a</li><li>b</li></ul></section>"
+        ));
+    }
+    html.push_str("</main><div id=probe>0</div>");
+    let mut dom = parse_document(&html, ParseOptions::default());
+    let probe = dom
+        .traverse(dom.root())
+        .find_map(|e| match e {
+            Edge::Enter(id) if dom.get(id)?.attr("id") == Some("probe") => Some(id),
+            _ => None,
+        })
+        .unwrap_or_else(|| panic!("no probe"));
+    let elements = dom
+        .traverse(dom.root())
+        .filter(|e| matches!(e, Edge::Enter(id) if matches!(dom.get(*id).map(|n| &n.data), Some(NodeData::Element { .. }))))
+        .count();
+    let vp = Viewport::default();
+    let mut styler = pageon_style::Styler::with_metrics(
+        vp.width as f32,
+        vp.height as f32,
+        "about:blank",
+        pageon_layout::font_metrics(),
+    );
+    let changes = dom.take_style_changes();
+    styler.sync(&dom, &changes, pageon_style::Page::default());
+    let mut prev: Option<Layout> = None;
+    let iterations = 1000;
+    let mut first = 0.0;
+    let start = std::time::Instant::now();
+    for i in 0..iterations {
+        let t = std::time::Instant::now();
+        let text = dom
+            .children(probe)
+            .next()
+            .unwrap_or_else(|| panic!("no text"));
+        let _ = dom.set_text(text, &i.to_string());
+        let changes = dom.take_style_changes();
+        styler.sync(&dom, &changes, pageon_style::Page::default());
+        let opts = LayoutOptions {
+            styles: Some(&styler),
+            ..LayoutOptions::default()
+        };
+        let l = Layout::again(&dom, vp, &[], None, &opts, prev.take());
+        std::hint::black_box(l.box_of(probe));
+        if i == 0 {
+            first = t.elapsed().as_secs_f64() * 1000.0;
+        }
+        prev = Some(l);
+    }
+    let total = start.elapsed().as_secs_f64() * 1000.0;
+    let s = prev.map(|l| l.reuse_stats()).unwrap_or_default();
+    println!(
+        "{elements} elements: first {first:.2} ms, {iterations} mutate+measure {total:.0} ms \
+         ({:.3} ms each); last: {s:?}",
+        total / f64::from(iterations)
+    );
+}

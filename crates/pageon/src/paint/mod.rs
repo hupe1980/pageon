@@ -365,6 +365,7 @@ impl Document {
             scroll: &self.js.scroll.elements,
             styles_only: false,
             styles: None,
+            fresh: false,
         };
         let mut l = Layout::with_options(
             &self.dom,

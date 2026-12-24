@@ -126,7 +126,9 @@ pub(crate) struct Tree<'a> {
     pub(crate) assigned: &'a std::collections::HashMap<NodeId, NodeId>,
     /// Each element's presentational hints, made once per restyle: Stylo borrows them for the
     /// rest of the pass.
-    pub(crate) hints: Vec<std::cell::OnceCell<Vec<Arc<Locked<PropertyDeclarationBlock>>>>>,
+    pub(crate) hints: &'a [crate::HintCell],
+    /// The hint cells this restyle filled.
+    pub(crate) hints_filled: std::cell::RefCell<Vec<u32>>,
 }
 
 /// One node's handle: its tree and id.
@@ -955,6 +957,7 @@ impl<'a> TElement for N<'a> {
             return;
         };
         let blocks = cell.get_or_init(|| {
+            t.hints_filled.borrow_mut().push(self.id.index());
             let mut blocks = Vec::new();
             crate::hints::push(self, t.guard, &mut |decl: PropertyDeclaration| {
                 blocks.push(Arc::new(

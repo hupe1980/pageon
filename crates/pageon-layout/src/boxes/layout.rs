@@ -184,7 +184,7 @@ impl Pass<'_> {
 
         match node.kind {
             // Text is laid out in its inline formatting context, never alone.
-            Kind::Text => taffy::LayoutOutput::HIDDEN,
+            Kind::Text | Kind::Vacant => taffy::LayoutOutput::HIDDEN,
             Kind::Document => compute_block_layout(self, node_id, inputs, None),
             Kind::Element | Kind::Anonymous | Kind::Pseudo => {
                 let tag = node.tag.clone();
@@ -563,7 +563,7 @@ impl taffy::CacheTree for Pass<'_> {
         node_id: NodeId,
         inputs: &taffy::LayoutInput,
     ) -> Option<taffy::LayoutOutput> {
-        self.node(node_id).layout.cache.get(inputs)
+        self.node(node_id).layout.cached(inputs)
     }
 
     #[inline]
@@ -573,12 +573,27 @@ impl taffy::CacheTree for Pass<'_> {
         inputs: &taffy::LayoutInput,
         output: taffy::LayoutOutput,
     ) {
-        self.node_mut(node_id).layout.cache.store(inputs, output);
+        let n = self.node_mut(node_id);
+        let lines = n.inline_layout.is_some() || matches!(n.special, Special::TextInput(_));
+        n.layout.store(inputs, output, lines);
+        // Measuring re-broke the box's lines: its ancestors' cached final layouts would never
+        // lay it out again, so they do not count either until laid out.
+        if lines && inputs.run_mode == taffy::RunMode::ComputeSize {
+            let mut up = n.layout_parent.get();
+            while let Some(p) = up {
+                let p = &mut self.tree.nodes[p];
+                if p.layout.remeasured {
+                    break;
+                }
+                p.layout.remeasured = true;
+                up = p.layout_parent.get();
+            }
+        }
     }
 
     #[inline]
     fn cache_clear(&mut self, node_id: NodeId) {
-        self.node_mut(node_id).layout.cache.clear();
+        self.node_mut(node_id).layout.clear();
     }
 }
 
