@@ -33,7 +33,11 @@ fn robots_txt_fails_closed_and_decodes_paths() {
     ));
     chain.push(html("https://enc.test/%70rivate", "<p>secret</p>"));
     let session = Session::new(Replay::new(site(chain)));
-    let refused = |url: &str| match session.open(url, LoadOptions::default()) {
+    let respect = LoadOptions {
+        robots: true,
+        ..LoadOptions::default()
+    };
+    let refused = |url: &str| match session.open(url, respect.clone()) {
         Err(LoadError::Blocked { reason, .. }) => reason,
         Ok(_) => panic!("{url} was opened"),
         Err(e) => panic!("{url}: {e}"),

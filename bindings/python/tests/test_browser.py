@@ -800,7 +800,7 @@ def test_replaced_edit_requires_reselection(shop: Path, count: int, kind: str, b
 
 
 def test_request_ceiling_is_shared_across_tabs(shop: Path) -> None:
-    with Browser(replay=shop, max_requests=2, binary=BIN) as browser:
+    with Browser(replay=shop, max_requests=2, robots="respect", binary=BIN) as browser:
         browser.open("https://shop.test/")
         with pytest.raises(ActionError) as err:
             browser.new_tab("https://shop.test/login")
@@ -823,7 +823,7 @@ def test_payload_ceiling_counts_utf8_bytes_across_tabs(shop: Path) -> None:
         assert browser.usage == {
             "state": "active",
             "payload_bytes": {"used": 3, "limit": 3},
-            "requests": {"used": 2, "limit": 10_000},
+            "requests": {"used": 1, "limit": 10_000},
             "socket_bytes": 0,
         }
         assert browser.tabs == [tab]
@@ -892,7 +892,7 @@ def test_request_rules_never_grant_access_or_approve_a_blocked_write(tmp_path: P
                 with pytest.raises(ActionError):
                     browser.open(origin)
                 assert browser.usage["rules"]["matched"] == 0
-            with Browser(**options) as browser:
+            with Browser(**options, robots="respect") as browser:
                 with pytest.raises(ActionError) as denied:
                     browser.open(origin)
                 assert denied.value.kind == "request_rule_blocked"

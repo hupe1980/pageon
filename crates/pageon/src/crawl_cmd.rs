@@ -29,6 +29,8 @@ pub struct Ask {
     pub extract: Option<serde_json::Value>,
     pub json: bool,
     pub sandbox: bool,
+    /// Respect robots.txt (off only for an explicit `--robots ignore`).
+    pub robots: bool,
 }
 
 /// `10m`, `90s`, `2h`, `1h30m` or seconds.
@@ -110,6 +112,7 @@ pub fn run(ask: Ask, config: &pageon::Config, load: pageon::LoadOptions) -> Exit
         replace: ask.replace,
         map: ask.map,
         load,
+        robots: ask.robots,
         query: ask.query,
         external: ask.external,
         warc: ask.warc,

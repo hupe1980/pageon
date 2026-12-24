@@ -56,4 +56,5 @@ cloaking and injection live, so agents see what people see.
 Sites state AI usage preferences with `Content-Usage` (IETF aipref), in a header or robots.txt
 (`Content-Usage: train-ai=n`). pageon shows them as given (`usage:"train-ai=n"` in the view
 header, `usage train-ai=n` in the status line) and enforces nothing: it neither trains models
-nor builds search indexes. If you collect data with pageon, honour them.
+nor builds search indexes. robots.txt rules are read in crawls and with `--robots respect`. If
+you collect data with pageon, honour them.

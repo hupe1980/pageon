@@ -12,6 +12,7 @@ All notable changes to this project are documented here. The format follows
 - macOS builds and wheels require macOS 13 or later.
 - Navigations to `http://` on a public host name try `https://` first and fall back to `http://` when that cannot connect, as Chrome's HTTPS-Upgrades. Addresses, `localhost`, reserved names and other ports load as given.
 - A script's long tasks may run for 10 s (was 2 s) before they are stopped, so heavy application bundles finish.
+- Single pages no longer check robots.txt by default, as browsers and other agent browsers do: robots.txt addresses crawlers. `--robots respect` (Python `robots="respect"`, `LoadOptions::robots`) turns the check on. Crawls still respect it by default; an explicit `--robots ignore` now applies to them too (`CrawlOptions::robots`, WARC `robots: ignore`), and `browser_crawl`'s arguments cannot turn it off.
 
 ### Fixed
 
@@ -19,6 +20,7 @@ All notable changes to this project are documented here. The format follows
 - Whole-page and main-content Markdown keep content that overflows a box with no height of its own, such as a sidebar of absolutely positioned panels.
 - A page that loads the same stylesheet text twice no longer crashes styling.
 - Element boxes include CSS transforms, as `getBoundingClientRect` does: content centred with `translateX(-50%)` no longer counts as off screen, so it is visible to Markdown, actions and scripts.
+- An inline-flex, floated or absolutely positioned flex container whose content is wider than the space now fits the space, as in Chrome, instead of growing to its content's width. Link columns such as Netflix's footer are no longer laid out past the viewport and dropped from Markdown.
 
 ### Performance
 

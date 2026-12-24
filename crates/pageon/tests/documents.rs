@@ -454,13 +454,17 @@ fn markdown_renditions_only_when_asked_and_usage_is_shown() {
             .unwrap_or_default()
             .contains("markdown")
     );
-    // robots.txt's rule, by path, when the response says nothing.
+    // robots.txt's rule, by path, when the response says nothing (robots.txt is read).
+    let robots = LoadOptions {
+        robots: true,
+        ..LoadOptions::default()
+    };
     let doc = s
-        .load("https://blog.test/open/page", LoadOptions::default())
+        .load("https://blog.test/open/page", robots.clone())
         .unwrap_or_else(|e| panic!("{e}"));
     assert_eq!(doc.content_usage(), Some("train-ai=y"));
     let mut tab = s
-        .open("https://blog.test/open/page", LoadOptions::default())
+        .open("https://blog.test/open/page", robots)
         .unwrap_or_else(|e| panic!("{e}"));
     assert!(
         tab.observe()

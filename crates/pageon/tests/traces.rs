@@ -287,7 +287,7 @@ fn check_trace_secret(send_secret: bool) {
     let last = log.steps.len() - 1;
     let replay = Recording::resume(log.clone(), last, Replay::new(log.clone()), true);
     if send_secret {
-        assert!(matches!(replay, Err(e) if e == "exchange 2: insufficient request identity"));
+        assert!(matches!(replay, Err(e) if e == "exchange 1: insufficient request identity"));
         return;
     }
     let again = replay.unwrap();

@@ -203,7 +203,7 @@ pageon crawl https://docs.example/ --external --warc         # linked sites one 
 pageon crawl https://shop.example/ --extract @schema.json    # records of every page in data.jsonl
 ```
 
-Saves one site as Markdown, politely and within limits (`--limit` 100, `--depth` 3, `--time 10m`). robots.txt always applies to crawls, and pageon identifies as `pageon-crawler`. `--robots ignore`, `--profile chrome`, `--state`, `--secret`, `--file`, `--passkeys` and `--replay` are refused. `--query WORDS` visits the most relevant pages first and orders the index. `--external` also saves linked pages of other sites (one hop, each with its own robots.txt). `--warc` writes a WARC/1.1 archive under `warc/`. `--extract SCHEMA` writes [records](@/docs/crawl.md#extract-records) to `data.jsonl`. Progress goes to stderr, then the summary line goes to stdout (`--json`: the summary object). When the site refused pages, the ways forward follow on stderr. See [Crawl a site](@/docs/crawl.md).
+Saves one site as Markdown, politely and within limits (`--limit` 100, `--depth` 3, `--time 10m`). Crawls respect robots.txt unless you pass `--robots ignore`, and identify as `pageon-crawler`. `--profile chrome`, `--state`, `--secret`, `--file`, `--passkeys` and `--replay` are refused. `--query WORDS` visits the most relevant pages first and orders the index. `--external` also saves linked pages of other sites (one hop, each with its own robots.txt). `--warc` writes a WARC/1.1 archive under `warc/`. `--extract SCHEMA` writes [records](@/docs/crawl.md#extract-records) to `data.jsonl`. Progress goes to stderr, then the summary line goes to stdout (`--json`: the summary object). When the site refused pages, the ways forward follow on stderr. See [Crawl a site](@/docs/crawl.md).
 
 ## Options shared by fetch, open, replay, mcp, cdp and workflow run
 
@@ -230,7 +230,8 @@ Saves one site as Markdown, politely and within limits (`--limit` 100, `--depth`
 | `--profile chrome` · `--platform windows` | One coherent Chrome, on this machine's platform or another |
 | `--passkeys FILE` | Sign in with [passkeys](@/docs/secrets.md#passkeys) held by the broker |
 | `--cross-site-writes refuse` | Refuse writes to a site after reading another, unless approved ([cross-site writes](@/docs/security.md#cross-site-writes)) |
-| `--robots ignore` | Skip robots.txt, for sessions a person directs |
+| `--robots respect` | Honour robots.txt for single pages too (crawls do by default) |
+| `--robots ignore` | Crawls skip robots.txt too |
 | `--timeout SECS` · `--max-bytes BYTES` | Network limits; `fetch` gives the whole page `--timeout` and answers with what loaded by then |
 
 ## Exit codes

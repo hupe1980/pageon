@@ -21,6 +21,7 @@ const ARGS: &[&str] = &[
 pub(crate) struct Setup {
     pub(crate) config: crate::Config,
     pub(crate) dir: PathBuf,
+    pub(crate) robots: bool,
 }
 
 impl Setup {
@@ -29,6 +30,7 @@ impl Setup {
         Ready {
             config: self.config,
             dir: self.dir,
+            robots: self.robots,
             sandbox,
             load: LoadOptions {
                 allow_private_network: load.allow_private_network,
@@ -46,6 +48,7 @@ pub(crate) struct Ready {
     dir: PathBuf,
     sandbox: Option<SandboxOptions>,
     load: LoadOptions,
+    robots: bool,
 }
 
 /// `$XDG_CACHE_HOME/pageon/crawls`, else `~/.cache/pageon/crawls`.
@@ -148,6 +151,7 @@ pub(super) fn call(
         replace: false,
         map: args["map"].as_bool().unwrap_or(false),
         load: ready.load.clone(),
+        robots: ready.robots,
         query: args["query"].as_str().map(str::to_string),
         external: args["external"].as_bool().unwrap_or(false),
         warc: args["warc"].as_bool().unwrap_or(false),

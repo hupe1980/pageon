@@ -834,10 +834,7 @@ fn us3_mixed_content_is_blocked() {
         .filter(|r| matches!(&r.outcome, Outcome::Blocked(w) if w.contains("mixed content")))
         .count();
     assert_eq!(mixed, 4, "{}", doc.dump(pageon::Dump::Requests));
-    assert_eq!(
-        env.urls(),
-        ["GET https://a.test/robots.txt", "GET https://a.test/"]
-    );
+    assert_eq!(env.urls(), ["GET https://a.test/"]);
 }
 
 // ----- honest headers -----

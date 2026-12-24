@@ -32,12 +32,15 @@ pub struct Archive {
     written: Cell<u64>,
     full: Cell<bool>,
     error: RefCell<Option<String>>,
+    obey: bool,
 }
 
 impl Archive {
-    /// An archive in `dir` (created on the first record), at most `cap` bytes.
-    pub fn new(dir: &Path, cap: u64) -> Rc<Self> {
+    /// An archive in `dir` (created on the first record), at most `cap` bytes; `obey` says
+    /// whether the crawl respected robots.txt.
+    pub fn new(dir: &Path, cap: u64, obey: bool) -> Rc<Self> {
         Rc::new(Self {
+            obey,
             dir: dir.to_path_buf(),
             cap,
             path: RefCell::new(None),
@@ -87,8 +90,9 @@ impl Archive {
                     *self.file.borrow_mut() = Some(f);
                     *self.path.borrow_mut() = Some(path.clone());
                     let fields = format!(
-                        "software: pageon/{}\r\nformat: WARC File Format 1.1\r\nconformsTo: http://iipc.github.io/warc-specifications/specifications/warc-format/warc-1.1/\r\nrobots: obey\r\nhttp-header-user-agent: {user_agent}\r\ndescription: response bodies are stored after content decoding (Content-Encoding removed); request headers are those given to pageon's network layer, signatures and cookie values removed\r\n",
-                        env!("CARGO_PKG_VERSION")
+                        "software: pageon/{}\r\nformat: WARC File Format 1.1\r\nconformsTo: http://iipc.github.io/warc-specifications/specifications/warc-format/warc-1.1/\r\nrobots: {}\r\nhttp-header-user-agent: {user_agent}\r\ndescription: response bodies are stored after content decoding (Content-Encoding removed); request headers are those given to pageon's network layer, signatures and cookie values removed\r\n",
+                        env!("CARGO_PKG_VERSION"),
+                        if self.obey { "obey" } else { "ignore" }
                     );
                     let file_name = path
                         .file_name()
@@ -493,7 +497,7 @@ mod tests {
     #[test]
     fn records_pair_redact_and_respect_the_cache() {
         let dir = tmp("records");
-        let archive = Archive::new(&dir, MAX_ARCHIVE_BYTES);
+        let archive = Archive::new(&dir, MAX_ARCHIVE_BYTES, true);
         let res = Response {
             status: 200,
             headers: vec![
@@ -578,7 +582,7 @@ mod tests {
     #[test]
     fn the_archive_stops_at_its_limit() {
         let dir = tmp("cap");
-        let archive = Archive::new(&dir, 2_000);
+        let archive = Archive::new(&dir, 2_000, true);
         let env = Warc::new(
             Fixed(Response {
                 status: 200,

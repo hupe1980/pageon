@@ -1,8 +1,8 @@
 //! Polite site crawls (`pageon crawl`, MCP `browser_crawl`, Python `Browser.crawl`): one
 //! origin under a path prefix, read into Markdown files, an index and a JSONL manifest.
 //!
-//! Politeness is fixed, not an option: robots.txt for `pageon-crawler` (else `pageon`, else
-//! `*`) before every request, one page request at a time, a per-host delay of at least 0.5 s
+//! Polite by default: robots.txt for `pageon-crawler` (else `pageon`, else `*`) before every
+//! request unless the operator turns it off, one page request at a time, a per-host delay of at least 0.5 s
 //! (`Crawl-delay`, twice the latency), `Retry-After` and back-off, and a host given up after
 //! five failures in a row, three payment requests or a bot challenge. Crawls identify as
 //! `pageon-crawler` and sign only with a crawler identity. Pages load in the sandbox with the
@@ -85,9 +85,12 @@ pub struct CrawlOptions {
     /// Only list URLs, write nothing: the start page's links (loaded once) and its
     /// same-origin frames', then those `llms.txt` and sitemaps name.
     pub map: bool,
-    /// Load options: private network and loopback come from the session; robots.txt and
-    /// Markdown preference are always on.
+    /// Load options: private network and loopback come from the session; Markdown preference
+    /// is always on.
     pub load: LoadOptions,
+    /// Respect robots.txt (rules, `Crawl-delay`, its sitemaps). On by default; the operator may
+    /// turn it off (`--robots ignore`), an agent cannot.
+    pub robots: bool,
     /// Visit the URLs most relevant to this query first (BM25 over link texts, `llms.txt`
     /// descriptions and URL words) and order the index by relevance.
     pub query: Option<String>,
@@ -115,6 +118,7 @@ impl Default for CrawlOptions {
             replace: false,
             map: false,
             load: LoadOptions::default(),
+            robots: true,
             query: None,
             external: false,
             warc: false,
@@ -354,9 +358,13 @@ pub fn crawl(
         .clone()
         .profile(crate::Profile::Crawler)
         .hold_writes(true);
-    let archive = options
-        .warc
-        .then(|| warc::Archive::new(&options.out.join("warc"), warc::MAX_ARCHIVE_BYTES));
+    let archive = options.warc.then(|| {
+        warc::Archive::new(
+            &options.out.join("warc"),
+            warc::MAX_ARCHIVE_BYTES,
+            options.robots,
+        )
+    });
     let a = archive.as_deref();
     let r = config.run_crawl(sandbox.is_some(), archive.clone(), |env| match sandbox {
         Some(opts) => {
@@ -485,11 +493,23 @@ pub fn run(
     };
     // A replayed crawl reports the recording's profile; the rules are the crawler's anyway.
     let tokens = crate::Profile::Crawler.robots_tokens();
-    let (robots, hints) = discover::robots(env, scope.origin(), tokens, &reach)
+    let obey = o.robots;
+    let rules =
+        |origin: &str| -> Result<(pageon_net::Robots, pageon_net::robots::CrawlHints), String> {
+            if obey {
+                discover::robots(env, origin, tokens, &reach)
+            } else {
+                Ok((
+                    pageon_net::Robots::AllowAll,
+                    pageon_net::robots::CrawlHints::default(),
+                ))
+            }
+        };
+    let (robots, hints) = rules(scope.origin())
         .map_err(|why| CrawlError::Policy(format!("{}: {why}", scope.origin())))?;
     if let Some(why) = discover::disallowed(&robots, &start) {
         return Err(CrawlError::Start(format!(
-            "{start}: {why}\n  robots.txt always applies to crawls; open single pages with `pageon fetch`"
+            "{start}: {why}\n  {ROBOTS_HINT}"
         )));
     }
     let local = start
@@ -624,7 +644,7 @@ pub fn run(
         let origin = scope::origin(&url);
         if external && !sites.contains_key(&origin) {
             // A site seen for the first time: its own robots.txt, its own pacing.
-            let site = match discover::robots(env, &origin, tokens, &reach) {
+            let site = match rules(&origin) {
                 Err(why) => Err((Outcome::Blocked, format!("the session's policy: {why}"))),
                 Ok((r, h)) => {
                     let local = url.host().is_some_and(|h| pageon_env::is_private_host(&h));
@@ -935,13 +955,14 @@ pub fn run(
     Ok(s)
 }
 
+/// The way forward when robots.txt disallows pages.
+const ROBOTS_HINT: &str = "the site can allow pageon-crawler in robots.txt; an operator may crawl anyway with `--robots ignore`";
+
 /// Why the start page failed, with the ways forward a refusal has.
 fn start_failed(url: &str, reason: &str, outcome: Outcome) -> String {
     let mut m = format!("{url}: {reason}");
     let hint = match outcome {
-        Outcome::Robots => {
-            "robots.txt always applies to crawls; open single pages with `pageon fetch`"
-        }
+        Outcome::Robots => ROBOTS_HINT,
         Outcome::Blocked => {
             "the site refuses crawlers: sign crawls (`pageon identity new --crawler`), ask the site to allow pageon-crawler, or read the pages you need with `pageon fetch`"
         }
@@ -981,7 +1002,9 @@ fn guidance(s: &Summary) -> Vec<String> {
         );
     }
     if n("robots") > 0 {
-        g.push("robots.txt disallows some pages for pageon-crawler; crawls always respect it (the site can add an Allow rule for pageon-crawler)".into());
+        g.push(format!(
+            "robots.txt disallows some pages for pageon-crawler; {ROBOTS_HINT}"
+        ));
     }
     if n("payment") > 0 {
         g.push("the site charges crawlers (see price in the manifest); pageon never pays".into());
@@ -1124,7 +1147,7 @@ impl Crawl<'_> {
     ) -> Result<CrawlFacts, (Outcome, String)> {
         let options = |scripts: bool| LoadOptions {
             scripts,
-            robots: true,
+            robots: self.o.robots,
             prefer_markdown: true,
             ..self.o.load.clone()
         };

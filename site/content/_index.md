@@ -59,7 +59,7 @@ link = "@/docs/platform.md"
 [[extra.features]]
 icon = "M4 4h16v16H4zM8 8h8M8 12h8M8 16h5"
 title = "Site crawls"
-text = "Save a site's docs as Markdown files for an agent, most relevant pages first. robots.txt always applies, and `--warc` keeps a web archive."
+text = "Save a site's docs as Markdown files for an agent, most relevant pages first. It respects robots.txt, and `--warc` keeps a web archive."
 link = "@/docs/crawl.md"
 
 [[extra.features]]
@@ -188,7 +188,7 @@ a = "Playwright can connect to pageon over the Chrome DevTools Protocol (CDP). p
 
 [[extra.faq]]
 q = "Can pageon crawl a website into Markdown for an LLM?"
-a = "Yes. pageon crawl URL saves one site as Markdown files with an index and a manifest. Add --query to save the most relevant pages first. It always respects robots.txt and paces its requests."
+a = "Yes. pageon crawl URL saves one site as Markdown files with an index and a manifest. Add --query to save the most relevant pages first. It respects robots.txt and paces its requests."
 
 [[extra.faq]]
 q = "Can pageon extract structured data without an LLM?"

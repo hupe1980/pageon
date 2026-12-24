@@ -122,7 +122,7 @@ enum Command {
     ///   pageon crawl localhost:3000 --local
     ///
     /// Writes <out>/pages/…md, <out>/index.md and <out>/manifest.jsonl (one line per URL).
-    /// Crawls identify as pageon-crawler, always respect robots.txt (Crawl-delay included),
+    /// Crawls identify as pageon-crawler, respect robots.txt (Crawl-delay included; --robots ignore turns it off),
     /// wait at least 0.5 s between requests to a site, back off on 429/503 and never submit
     /// forms. A recrawl with --state-dir revalidates instead of downloading again.
     #[command(verbatim_doc_comment)]
@@ -719,10 +719,10 @@ struct SessionArgs {
     /// name another, e.g. `agent-browser-auth`).
     #[arg(long, value_name = "TAG", env = "PAGEON_SIGNATURE_TAG")]
     signature_tag: Option<String>,
-    /// Whether to honour robots.txt for the pages the agent opens. `ignore` is for sessions a
-    /// person directs.
-    #[arg(long, value_enum, value_name = "POLICY", default_value_t = RobotsArg::Respect)]
-    robots: RobotsArg,
+    /// Whether to honour robots.txt: single pages ignore it by default, like a browser; crawls
+    /// respect it unless this says `ignore`.
+    #[arg(long, value_enum, value_name = "POLICY")]
+    robots: Option<RobotsArg>,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, ValueEnum)]
@@ -768,7 +768,7 @@ enum PlatformArg {
 enum RobotsArg {
     /// Honour robots.txt (RFC 9309, product token `pageon`).
     Respect,
-    /// Do not check it (a session a person directs).
+    /// Do not check it (the default for single pages; crawls too when given).
     Ignore,
 }
 
@@ -1043,7 +1043,7 @@ fn prepare_with_output(s: &SessionArgs, output: Option<&mut Output>) -> Result<P
             } else {
                 pageon::Loopback::None
             },
-            robots: s.robots == RobotsArg::Respect,
+            robots: s.robots == Some(RobotsArg::Respect),
             ..LoadOptions::default()
         },
         config,
@@ -1057,11 +1057,6 @@ fn crawl(ask: crawl_cmd::Ask, s: &SessionArgs) -> ExitCode {
         eprintln!("error: {m}");
         ExitCode::from(2)
     };
-    if s.robots == RobotsArg::Ignore {
-        return refuse(
-            "robots.txt always applies to crawls\n  open single pages you choose with `pageon fetch <url> --robots ignore`",
-        );
-    }
     if s.profile == ProfileArg::Chrome {
         return refuse("a crawl identifies as pageon's crawler\n  drop --profile chrome");
     }
@@ -1082,6 +1077,10 @@ fn crawl(ask: crawl_cmd::Ask, s: &SessionArgs) -> ExitCode {
     let prepared = match prepare(s) {
         Ok(p) => p,
         Err(code) => return code,
+    };
+    let ask = crawl_cmd::Ask {
+        robots: s.robots != Some(RobotsArg::Ignore),
+        ..ask
     };
     crawl_cmd::run(ask, &prepared.config, prepared.options)
 }
@@ -2142,6 +2141,7 @@ fn mcp(
         sign_ins,
         crawl_dir,
         crawl_identity,
+        crawl_robots: s.robots != Some(RobotsArg::Ignore),
         approvals,
         tools,
         ..pageon::mcp::McpOptions::default()
@@ -2637,6 +2637,7 @@ fn run(mut cli: Cli, output: &mut Output, startup: Vec<std::ffi::OsString>) -> E
                     extract,
                     json,
                     sandbox: !session.no_sandbox,
+                    robots: true,
                 },
                 &session,
             );

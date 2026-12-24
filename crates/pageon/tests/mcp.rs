@@ -1693,7 +1693,14 @@ fn failed_opens_preserve_refs_form_and_history() {
         ]),
     );
     for sandbox in [true, false] {
-        let mut extra = vec!["--origin", "https://a.test", "--origin", "http://127.0.0.1"];
+        let mut extra = vec![
+            "--origin",
+            "https://a.test",
+            "--origin",
+            "http://127.0.0.1",
+            "--robots",
+            "respect",
+        ];
         if !sandbox {
             extra.push("--no-sandbox");
         }
@@ -2380,7 +2387,7 @@ fn usage_only_returns_broker_counters() {
         let r = s.request("tools/call", query);
         let sc = &r["result"]["structuredContent"];
         let expected = if sandbox {
-            json!({"state":"active","requests":{"used":2,"limit":10000},"payload_bytes":{"used":3,"limit":3},"socket_bytes":0})
+            json!({"state":"active","requests":{"used":1,"limit":10000},"payload_bytes":{"used":3,"limit":3},"socket_bytes":0})
         } else {
             json!({"state":"unavailable"})
         };

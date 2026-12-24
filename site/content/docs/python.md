@@ -167,7 +167,7 @@ shop = browser.crawl("https://shop.example/", extract={"items": "article", "fiel
 list(shop.extracted())                                # [{"url", "data"}], also in shop.data (data.jsonl)
 ```
 
-Files land under `Browser(crawl_dir=…)` (default `~/.cache/pageon/crawls/<host>`); `crawl_identity=` signs crawls with a [crawler identity](@/docs/crawl.md#identity). robots.txt always applies. See [Crawl a site](@/docs/crawl.md).
+Files land under `Browser(crawl_dir=…)` (default `~/.cache/pageon/crawls/<host>`); `crawl_identity=` signs crawls with a [crawler identity](@/docs/crawl.md#identity). robots.txt applies unless `Browser(robots="ignore")`. See [Crawl a site](@/docs/crawl.md).
 
 ## Without a browser
 

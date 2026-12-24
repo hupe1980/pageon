@@ -4,7 +4,7 @@ the rest of the command line to the harness's own runner, so scoring and evidenc
 harness's, unchanged.
 
 The provider runs ``pageon fetch URL --dump markdown`` with pageon's defaults (agent
-profile, robots.txt respected) and returns the Markdown as cleaned content.
+profile) and returns the Markdown as cleaned content.
 """
 
 from __future__ import annotations

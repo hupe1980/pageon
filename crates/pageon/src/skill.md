@@ -83,7 +83,7 @@ For live sandboxed actions, inspect `receipt` in the JSON reply. If dispatch is 
 
 ## Reading a whole site?
 
-`pageon crawl URL` saves the site under the URL's directory as Markdown files (`./host/pages/…`, `index.md`, `manifest.jsonl`). Use it instead of opening page after page, then read the files you need. robots.txt always applies. `--query "topic words"` saves the most relevant pages first and lists them best match first, useful with a small `--limit`. `--map` lists the URLs only.
+`pageon crawl URL` saves the site under the URL's directory as Markdown files (`./host/pages/…`, `index.md`, `manifest.jsonl`). Use it instead of opening page after page, then read the files you need. robots.txt applies. `--query "topic words"` saves the most relevant pages first and lists them best match first, useful with a small `--limit`. `--map` lists the URLs only.
 
 ## Building a site?
 

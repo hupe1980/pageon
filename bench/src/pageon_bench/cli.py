@@ -457,7 +457,7 @@ def main(argv: list[str] | None = None) -> int:
     c.add_argument(
         "--no-browser-profile",
         action="store_true",
-        help="skip the pageon-browser row (--profile chrome --robots ignore; needs the chrome feature)",
+        help="skip the pageon-browser row (--profile chrome; needs the chrome feature)",
     )
     c.set_defaults(fn=cmd_webstone)
 

@@ -30,11 +30,11 @@ RESTRICTED = "access-restricted"
 TRACKS = {"web": "static", "challenge": "popular", "risk_control": RESTRICTED}
 #: Why a task failed, in the order the report lists them.
 CAUSES = ("refused", "robots", "timeout", "engine error", "empty content", "wrong region")
-#: pageon's rows: its defaults (an agent that says so and honours robots.txt), and the browser
-#: profile a person's visit uses (Chrome 159 at every layer; robots.txt is for crawlers).
+#: pageon's rows: its defaults (an agent that says so), and the browser profile a person's
+#: visit uses (Chrome 159 at every layer). Neither checks robots.txt, which is for crawlers.
 PAGEON = {
     "pageon": [],
-    "pageon-browser": ["--profile", "chrome", "--robots", "ignore"],
+    "pageon-browser": ["--profile", "chrome"],
 }
 
 
@@ -277,7 +277,7 @@ def run(
         "date": datetime.now(UTC).date().isoformat(),
         "host": f"{platform.system()} {platform.machine()}",
         "pageon": version,
-        # Each pageon row's flags on top of the defaults (agent profile, robots.txt respected);
+        # Each pageon row's flags on top of the defaults (agent profile);
         # every row asks for the whole page (`--whole-page --budget`), as the harness scores
         # whole pages.
         "budget": "whole page",

@@ -283,7 +283,7 @@ class Browser:
         cross_site_writes: str = "allow",
         identity: str | os.PathLike[str] | None = None,
         passkeys: str | os.PathLike[str] | None = None,
-        robots: str = "respect",
+        robots: str | None = None,
         guard: str | None = None,
         allow_javascript_exec: bool = False,
         sign_ins: Iterable[str | os.PathLike[str]] = (),
@@ -303,9 +303,9 @@ class Browser:
             str(budget),
             "--profile",
             profile,
-            "--robots",
-            robots,
         ]
+        if robots is not None:
+            args += ["--robots", robots]
         if rules_mode is not None:
             if request_rules is None or rules_mode not in ("report", "block"):
                 raise ValueError("rules_mode requires request_rules and must be report or block")
@@ -471,8 +471,9 @@ class Browser:
         on_progress: Callable[[dict[str, Any]], None] | None = None,
     ) -> CrawlResult:
         """Saves one site (the URL's origin, under its directory) as Markdown files, politely:
-        robots.txt always applies, one request at a time, at least 0.5 s apart. The files land
-        in the browser's crawl directory (``crawl_dir``); a recrawl reports what changed.
+        robots.txt applies unless the browser was started with ``robots="ignore"``; one request
+        at a time, at least 0.5 s apart. The files land in the browser's crawl directory
+        (``crawl_dir``); a recrawl reports what changed.
 
         ``query`` visits the most relevant pages first and orders the index; ``external`` also
         saves linked pages of other sites, one hop; ``warc`` archives every exchange;

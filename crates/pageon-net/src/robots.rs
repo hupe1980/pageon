@@ -205,7 +205,7 @@ fn select<'a>(parsed: &'a Parsed, tokens: &[&str]) -> Vec<&'a Group> {
 }
 
 /// What a crawler reads from robots.txt besides the rules.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, Default, PartialEq)]
 pub struct CrawlHints {
     /// The `Crawl-delay` of the group that applies, in seconds.
     pub crawl_delay: Option<f64>,

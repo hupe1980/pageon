@@ -1,6 +1,6 @@
 +++
 title = "Identity and robots.txt"
-description = "pageon says it is an agent: honest user agent, robots.txt, Web Bot Auth signatures, refusals reported instead of CAPTCHAs solved."
+description = "pageon says it is an agent: honest user agent, Web Bot Auth signatures, robots.txt for crawls, refusals reported instead of CAPTCHAs solved."
 weight = 32
 [extra]
 seo_title = "Agent identity, Web Bot Auth and robots.txt"
@@ -8,13 +8,13 @@ group = "Safety"
 nav = "Identity"
 +++
 
-By default, pageon identifies itself as an agent and respects robots.txt. A site can verify signed requests through Web Bot Auth.
+By default, pageon identifies itself as an agent. A site can verify signed requests through Web Bot Auth. Crawls respect robots.txt by default; single pages do not check it unless asked to.
 
 ## Robots policy
 
-The default user agent includes `pageon` and `navigator.webdriver` is true. The robots.txt product token is `pageon`. DNS, connection, TLS, timeout and HTTP 5xx failures during the check stop the document request.
+robots.txt (RFC 9309) addresses crawlers. Like a browser, pageon does not check it when an agent opens a page a person asked for. A [crawl](@/docs/crawl.md) checks it, as `pageon-crawler`, unless the operator passes `--robots ignore`.
 
-For an authorized test on your own site, start a session with `--robots ignore` or Python `Browser(robots="ignore")`. This skips the rules lookup. Private-network permissions and site challenges still apply.
+To honour it for single pages too, start a session with `--robots respect` or Python `Browser(robots="respect")`. The product token is then `pageon`. DNS, connection, TLS, timeout and HTTP 5xx failures during the check stop the document request.
 
 ## Handling a refusal
 

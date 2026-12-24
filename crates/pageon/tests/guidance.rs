@@ -32,7 +32,7 @@ fn permission_hints_use_the_callers_vocabulary() {
         (
             blocked("https://x.test", "robots.txt disallows"),
             "--robots ignore",
-            "robots=\"ignore\"",
+            "robots=\"respect\"",
             "LoadOptions::robots",
         ),
         (

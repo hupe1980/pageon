@@ -96,3 +96,33 @@ fn boxes_include_transforms() {
     let s = by("s");
     assert_eq!((s.x, s.y, s.width, s.height), (50.0, 275.0, 200.0, 100.0));
 }
+
+/// inline-flex, floated and absolutely positioned flex containers whose content is wider than
+/// the space are `max(min-content, min(max-content, space))` wide, as in Chrome (a Netflix
+/// footer's fourth link column was laid out past the viewport).
+#[test]
+fn shrink_to_fit_flex_containers_fit_the_space() {
+    let words = "word ".repeat(60);
+    for host in [
+        "display:inline-flex",
+        "display:flex;float:left",
+        "display:flex;position:absolute",
+    ] {
+        let dom = parse_document(
+            &format!(
+                "<body style='margin:0'><div style='width:500px;position:relative'><div id=f style='{host}'><div>{words}</div></div></div>"
+            ),
+            ParseOptions::default(),
+        );
+        let layout = Layout::new(&dom, Viewport::default(), &[], None);
+        let f = dom
+            .traverse(dom.root())
+            .find_map(|e| match e {
+                Edge::Enter(x) if dom.get(x).and_then(|n| n.attr("id")) == Some("f") => Some(x),
+                _ => None,
+            })
+            .unwrap_or_else(|| panic!("#f"));
+        let b = layout.box_of(f).unwrap_or_else(|| panic!("{host}: no box"));
+        assert_eq!(b.width, 500.0, "{host}");
+    }
+}

@@ -25,7 +25,7 @@ Start with `pageon fetch URL --dump errors` and test the actions your agent need
 
 ## What happens when a site refuses access?
 
-Inspect the [refusal kind](@/docs/identity.md#handling-a-refusal). For a challenge, ask a person to take over the live tab. pageon respects robots.txt by default.
+Inspect the [refusal kind](@/docs/identity.md#handling-a-refusal). For a challenge, ask a person to take over the live tab. robots.txt blocks a page only in a crawl or with `--robots respect`.
 
 ## Does pageon solve CAPTCHAs?
 

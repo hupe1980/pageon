@@ -269,11 +269,8 @@ fn redirect_rechecks_each_destination_without_an_extra_request() {
             assert!(result.is_err());
         })
         .unwrap();
-    // The ordinary robots preflight and first hop are the only allowed reads.
-    assert_eq!(
-        base.urls(),
-        ["GET https://shop.test/robots.txt", "GET https://shop.test/"]
-    );
+    // The first hop is the only allowed read.
+    assert_eq!(base.urls(), ["GET https://shop.test/"]);
 }
 
 #[test]

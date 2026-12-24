@@ -1,6 +1,6 @@
 +++
 title = "Crawl a site"
-description = "Crawl a website to Markdown files for an LLM with pageon crawl: robots.txt always respected, most relevant pages first, recrawls, records and WARC."
+description = "Crawl a website to Markdown files for an LLM with pageon crawl: robots.txt respected, most relevant pages first, recrawls, records and WARC."
 weight = 26
 [extra]
 seo_title = "Web crawler for LLMs: crawl a site to Markdown"
@@ -87,7 +87,7 @@ pageon crawl https://shop.example/catalog/ --extract '{"items": "article", "fiel
 
 Politeness is not optional for a crawl:
 
-- **robots.txt always applies.** The product token is `pageon-crawler`. If no group names it, the crawl uses `pageon`, then `*`. `Crawl-delay` is honoured, and a delay above 30 s stops the crawl. If robots.txt cannot be read (5xx, 429, network), the crawl stops before any page. `--robots ignore` is refused.
+- **robots.txt applies.** The product token is `pageon-crawler`. If no group names it, the crawl uses `pageon`, then `*`. `Crawl-delay` is honoured, and a delay above 30 s stops the crawl. If robots.txt cannot be read (5xx, 429, network), the crawl stops before any page. The operator can crawl anyway with `--robots ignore` (Python `Browser(robots="ignore")`); the WARC then says `robots: ignore`. An agent cannot turn it off through `browser_crawl`.
 - **One request at a time** per site, at least 0.5 s apart (no minimum on loopback hosts).
 - **Back-off:** 429 and 503 wait for `Retry-After`, otherwise doubling up to 60 s. A `Retry-After` above 10 minutes, five failures in a row, three payment requests or a challenge stops the crawl.
 - **`Content-Usage: ai-use=n`** (in a response header or robots.txt) means the page is not saved.
@@ -137,7 +137,7 @@ Run the same command again into the same directory. The HTTP cache revalidates u
 
 The crawl reports a refusal and never works around it. When pages were skipped, the summary is followed by lines on stderr naming the ways forward:
 
-- **robots.txt disallows pages:** ask the site to allow `User-agent: pageon-crawler`. Crawls always respect robots.txt.
+- **robots.txt disallows pages:** ask the site to allow `User-agent: pageon-crawler`, or, if you may, crawl with `--robots ignore`.
 - **Blocked or challenged:** sign crawls with a crawler identity so the site can verify pageon, or ask the site to allow the crawler. For a page you choose yourself, use `pageon fetch` or a session. A person can take over a challenge.
 - **Payment (402):** the manifest names the price. pageon never pays.
 

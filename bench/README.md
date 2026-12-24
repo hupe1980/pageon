@@ -27,7 +27,7 @@ If either engine fails, the command exits nonzero and keeps the other result. Ch
 
 ## Score live fetching on Webstone
 
-`webstone` runs LexBench-Web-Fetch (532 tasks, the harness's `category-balanced` set) through the [Webstone](https://github.com/lexmount/webstone) harness at a pinned commit, scored by the harness's own code with no model judge. pageon runs twice beside Chromium on the same host and day: `pageon` with its defaults (an agent that says so and honours robots.txt), and `pageon-browser` as a person's visit (`--profile chrome --robots ignore`: Chrome 159 at every layer, and no robots.txt check, which is for crawlers). Both rows read the whole page (`fetch --dump markdown --whole-page`, scrolled through, navigation and footer kept), as the harness scores whole pages. It reads live sites and needs Node, uv and a pageon built with the `chrome` feature.
+`webstone` runs LexBench-Web-Fetch (532 tasks, the harness's `category-balanced` set) through the [Webstone](https://github.com/lexmount/webstone) harness at a pinned commit, scored by the harness's own code with no model judge. pageon runs twice beside Chromium on the same host and day: `pageon` with its defaults (an agent that says so), and `pageon-browser` as a person's visit (`--profile chrome`: Chrome 159 at every layer). Neither checks robots.txt, which is for crawlers. Both rows read the whole page (`fetch --dump markdown --whole-page`, scrolled through, navigation and footer kept), as the harness scores whole pages. It reads live sites and needs Node, uv and a pageon built with the `chrome` feature.
 
 ```sh
 cargo build --release -p pageon --features chrome

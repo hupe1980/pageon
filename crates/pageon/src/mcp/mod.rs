@@ -683,6 +683,9 @@ pub struct McpOptions {
     pub crawl_dir: Option<std::path::PathBuf>,
     /// The crawler identity `browser_crawl` signs with (`pageon identity new --crawler`).
     pub crawl_identity: Option<std::path::PathBuf>,
+    /// Whether `browser_crawl` respects robots.txt (default on; only the operator turns it
+    /// off, never the agent's arguments).
+    pub crawl_robots: bool,
     /// Ask the client's user about each write the policy holds (form elicitation); its
     /// [`ClientApprovals::approver`] must be the session's approver.
     pub approvals: Option<ClientApprovals>,
@@ -713,6 +716,7 @@ impl Default for McpOptions {
             sign_ins: Vec::new(),
             crawl_dir: None,
             crawl_identity: None,
+            crawl_robots: true,
             approvals: None,
             tools: Tools::default(),
         }
@@ -736,6 +740,7 @@ pub fn serve_with(
     let crawls = crawl::Setup {
         config: config.for_crawls(options.crawl_identity.clone()),
         dir: options.crawl_dir.clone().unwrap_or_else(crawl::default_dir),
+        robots: options.crawl_robots,
     };
     config
         .run_agent(options.sandbox, |env, rules| {

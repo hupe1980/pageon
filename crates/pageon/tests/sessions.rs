@@ -1097,7 +1097,17 @@ fn robots_policy_is_independent_of_network_access() {
     let denied = pageon(&dir, &["fetch", &url, "--robots", "ignore"]);
     assert!(!denied.status.success());
     assert!(requests().is_empty());
-    let refused = pageon(&dir, &["fetch", &url, "--private-network", "allow"]);
+    let refused = pageon(
+        &dir,
+        &[
+            "fetch",
+            &url,
+            "--private-network",
+            "allow",
+            "--robots",
+            "respect",
+        ],
+    );
     assert!(!refused.status.success(), "{}", out(&refused));
     assert_eq!(requests(), ["/robots.txt"]);
     ok(&pageon(

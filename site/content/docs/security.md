@@ -202,7 +202,7 @@ A rule cannot grant access. A blocked redirect can leave an earlier hop already 
 The broker checks HTTP and HTTPS requests, redirect hops, beacons and new
 WebSocket and event-stream connections. Cached responses and messages on an
 existing connection have no new destination to match. Rules do not hide page elements.
-Blocking a required robots check also stops the navigation.
+Blocking a required robots check (`--robots respect`) also stops the navigation.
 
 Inspect `usage.rules` for `mode`, `matched`, `blocked` and up to eight entries in
 `top`. Each gives a zero-based rule `index` and `count`. Exact paths take precedence
@@ -395,7 +395,7 @@ built-ins cannot change what a client computes.
 A [crawl](@/docs/crawl.md) runs with the session's origin sets, guard, request rules and sandbox, and adds limits of its own:
 
 - **Reads only.** Every write is held, and crawls take no secrets, files, passkeys or saved state.
-- **Polite by construction.** robots.txt always applies, with one request at a time and back-off. No option turns these off.
+- **Polite by default.** robots.txt applies unless the operator passes `--robots ignore`; an agent's `browser_crawl` arguments cannot change that. One request at a time and back-off always apply.
 - **Its own identity.** It uses the `pageon-crawler` user agent and a crawler-purpose signing key, so a site can tell crawls apart from sessions.
 - **Bounded input.** Sitemaps are capped at 50 MB decoded, 50,000 URLs and 10 files. The frontier holds 50,000 URLs and a page yields 2,000 links.
 - **Contained output.** The directory is created 0700 and files 0600. Symlinked or foreign directories are refused, and file names are sanitized under `pages/`. Each page is marked `content: untrusted web page`. MCP clients choose no paths.

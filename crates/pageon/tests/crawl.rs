@@ -402,7 +402,7 @@ fn the_output_directory_is_never_someone_elses() {
 }
 
 #[test]
-fn robots_txt_binds_every_discovery_path_and_cannot_be_ignored() {
+fn robots_txt_binds_every_discovery_path_unless_the_operator_ignores_it() {
     let site = Site::new(|p, _| {
         match p {
         "/robots.txt" => (
@@ -430,10 +430,6 @@ fn robots_txt_binds_every_discovery_path_and_cannot_be_ignored() {
     let dir = tmp("robots");
     let d = dir.to_string_lossy().into_owned();
     let start = format!("{}/docs/", site.base);
-    let (code, _, err) = crawl(&[&start, "--out", &d, "--robots", "ignore"]);
-    assert_eq!(code, 2, "--robots ignore is refused for crawls");
-    assert!(err.contains("pageon fetch"), "{err}");
-    assert!(site.hits().is_empty(), "refused before any request");
     let (code, s, err) = crawl(&[&start, "--out", &d]);
     assert_eq!(code, 0, "{err}");
     let paths = site.paths();
@@ -471,6 +467,21 @@ fn robots_txt_binds_every_discovery_path_and_cannot_be_ignored() {
         "at most two connections"
     );
     let _ = std::fs::remove_dir_all(&dir);
+
+    // The operator may crawl anyway: robots.txt is then not even read.
+    site.clear();
+    let ignored = tmp("robots-ignored");
+    let i = ignored.to_string_lossy().into_owned();
+    let (code, s, err) = crawl(&[&start, "--out", &i, "--robots", "ignore"]);
+    assert_eq!(code, 0, "{err}");
+    let paths = site.paths();
+    assert!(!paths.iter().any(|p| p == "/robots.txt"), "{paths:?}");
+    assert!(
+        paths.contains(&"/docs/private/link".to_string()),
+        "{paths:?}"
+    );
+    assert_eq!(s["skipped"]["robots"].as_u64().unwrap_or(0), 0, "{s:#}");
+    let _ = std::fs::remove_dir_all(&ignored);
 
     // A site whose robots.txt fails is not crawled at all.
     let down = Site::new(|p, _| match p {

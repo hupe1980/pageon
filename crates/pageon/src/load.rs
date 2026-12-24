@@ -28,7 +28,8 @@ pub struct LoadOptions {
     /// How `alert`/`confirm`/`prompt` are answered (they never block).
     pub dialogs: DialogPolicy,
     /// Respect robots.txt (RFC 9309, product token `pageon`) for the tab's top-level
-    /// documents. On by default; turn it off for a session a person directs.
+    /// documents. Off by default, like browsers: robots.txt addresses crawlers, and a crawl
+    /// ([`crate::crawl`]) respects it unless told otherwise.
     pub robots: bool,
     /// Let the caller open `file:` URLs as top-level pages. On by default (an operator naming a
     /// file); the agent-facing servers turn it off unless started with `--allow-files`, so a
@@ -75,7 +76,7 @@ impl Default for LoadOptions {
             allow_private_network: false,
             loopback: Default::default(),
             dialogs: DialogPolicy::Dismiss,
-            robots: true,
+            robots: false,
             allow_files: true,
             prefer_markdown: false,
             init_scripts: Vec::new(),

@@ -160,6 +160,56 @@ impl Pass<'_> {
         output
     }
 
+    /// A flex container whose width is not given (inline-flex, a floated or absolutely
+    /// positioned flex container, a flex item that is not stretched) fits its content into the
+    /// space: `max(min-content, min(max-content, available))` (CSS Sizing 3 §5.2). Taffy keeps a
+    /// single line's max-content width even when it is wider than the space, so the
+    /// container is laid out again at the clamped width.
+    fn compute_flex_fit(
+        &mut self,
+        node_id: NodeId,
+        inputs: taffy::tree::LayoutInput,
+    ) -> taffy::tree::LayoutOutput {
+        let output = compute_flexbox_layout(self, node_id, inputs);
+        let (None, AvailableSpace::Definite(space)) =
+            (inputs.known_dimensions.width, inputs.available_space.width)
+        else {
+            return output;
+        };
+        if output.size.width <= space + 0.5 {
+            return output;
+        }
+        let min_content = compute_flexbox_layout(
+            self,
+            node_id,
+            taffy::tree::LayoutInput {
+                run_mode: RunMode::ComputeSize,
+                available_space: Size {
+                    width: AvailableSpace::MinContent,
+                    ..inputs.available_space
+                },
+                ..inputs
+            },
+        )
+        .size
+        .width;
+        let width = space.max(min_content);
+        if width >= output.size.width {
+            return output;
+        }
+        compute_flexbox_layout(
+            self,
+            node_id,
+            taffy::tree::LayoutInput {
+                known_dimensions: Size {
+                    width: Some(width),
+                    ..inputs.known_dimensions
+                },
+                ..inputs
+            },
+        )
+    }
+
     fn dispatch_child_layout(
         &mut self,
         node_id: NodeId,
@@ -415,7 +465,7 @@ impl Pass<'_> {
                 match taffy_display(node) {
                     Display::Block => compute_block_layout(self, node_id, inputs, block_ctx),
                     Display::FlowRoot => compute_block_layout(self, node_id, inputs, None),
-                    Display::Flex => compute_flexbox_layout(self, node_id, inputs),
+                    Display::Flex => self.compute_flex_fit(node_id, inputs),
                     // Grid lanes stay off in Stylo: a grid if it ever arrives.
                     Display::Grid | Display::GridLanes => {
                         compute_grid_layout(self, node_id, inputs)

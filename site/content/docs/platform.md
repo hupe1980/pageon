@@ -70,6 +70,6 @@ recorded session instead).
 
 ## Honest identity
 
-By default `navigator.webdriver` is `true`, the user agent names pageon, and robots.txt is
-honoured. See
+By default `navigator.webdriver` is `true` and the user agent names pageon. Crawls honour
+robots.txt. See
 [identity](@/docs/identity.md).

@@ -178,15 +178,7 @@ fn http_requests_carry_no_signature_and_pages_cannot_forge_one() {
         }
         let seen = seen.lock().unwrap_or_else(|e| e.into_inner()).clone();
         let paths: Vec<&str> = seen.iter().map(|(p, _)| p.as_str()).collect();
-        for p in [
-            "/robots.txt",
-            "/",
-            "/home",
-            "/s.css",
-            "/a.js",
-            "/frame",
-            "/api",
-        ] {
+        for p in ["/", "/home", "/s.css", "/a.js", "/frame", "/api"] {
             assert!(
                 paths.contains(&p),
                 "caged={caged}: {p} missing from {paths:?}"
@@ -486,11 +478,15 @@ fn robots_site() -> pageon_env::Log {
 }
 
 #[test]
-fn robots_txt_is_honoured_for_the_pages_an_agent_opens() {
+fn robots_txt_is_honoured_for_the_pages_an_agent_opens_when_asked() {
+    let respect = || LoadOptions {
+        robots: true,
+        ..LoadOptions::default()
+    };
     let cap = Capture::new(robots_site());
     let session = Session::new(&cap);
     let err = session
-        .open("https://site.test/private/x", LoadOptions::default())
+        .open("https://site.test/private/x", respect())
         .err()
         .unwrap_or_else(|| panic!("a disallowed page loaded"));
     let LoadError::Blocked { reason, .. } = &err else {
@@ -511,11 +507,7 @@ fn robots_txt_is_honoured_for_the_pages_an_agent_opens() {
         "the page was requested: {:?}",
         cap.urls()
     );
-    assert!(
-        session
-            .open("https://site.test/public", LoadOptions::default())
-            .is_ok()
-    );
+    assert!(session.open("https://site.test/public", respect()).is_ok());
     // robots.txt is fetched once per origin per session.
     let robots = cap
         .urls()
@@ -523,9 +515,9 @@ fn robots_txt_is_honoured_for_the_pages_an_agent_opens() {
         .filter(|u| u.ends_with("/robots.txt"))
         .count();
     assert_eq!(robots, 1, "{:?}", cap.urls());
-    // A followed link is checked too; a person-directed session can turn it off.
+    // A followed link is checked too.
     let mut tab = session
-        .open("https://site.test/", LoadOptions::default())
+        .open("https://site.test/", respect())
         .unwrap_or_else(|e| panic!("{e}"));
     let link = find(&tab.observe(), "link", "Secret");
     let e = tab.act(pageon::Action::Click(link)).err();
@@ -533,12 +525,15 @@ fn robots_txt_is_honoured_for_the_pages_an_agent_opens() {
         matches!(&e, Some(pageon::ActionError::Navigation(LoadError::Blocked { reason, .. })) if reason.starts_with("robots.txt")),
         "{e:?}"
     );
-    let ignore = LoadOptions {
-        robots: false,
-        ..LoadOptions::default()
-    };
-    let other = Session::new(pageon::Replay::new(robots_site()));
-    assert!(other.open("https://site.test/private/x", ignore).is_ok());
+    // By default, as in a browser, robots.txt is not read for single pages.
+    let cap = Capture::new(robots_site());
+    let other = Session::new(&cap);
+    assert!(
+        other
+            .open("https://site.test/private/x", LoadOptions::default())
+            .is_ok()
+    );
+    assert_eq!(cap.urls(), ["GET https://site.test/private/x"]);
 }
 
 /// An environment that says it is `profile`: what scripts and servers see follows it.
@@ -669,13 +664,13 @@ fn robots_transport_failure_stops_before_document_and_allows_retry() {
             Ok(1)
         }
     }
+    let respect = || LoadOptions {
+        robots: true,
+        ..LoadOptions::default()
+    };
     let offline = Offline(std::cell::Cell::new(0));
     let session = Session::new(&offline);
-    let open = || {
-        session
-            .open("https://site.test/private", LoadOptions::default())
-            .err()
-    };
+    let open = || session.open("https://site.test/private", respect()).err();
     let first = open();
     assert!(matches!(first, Some(LoadError::Network(_))), "{first:?}");
     assert_eq!(open(), Some(LoadError::Timeout(3)));
@@ -689,7 +684,7 @@ fn robots_transport_failure_stops_before_document_and_allows_retry() {
     )]));
     let session = Session::new(&cap);
     assert!(matches!(
-        session.open("https://site.test/private", LoadOptions::default()),
+        session.open("https://site.test/private", respect()),
         Err(LoadError::Blocked { .. })
     ));
     assert_eq!(cap.urls(), ["GET https://site.test/robots.txt"]);

@@ -101,7 +101,7 @@ impl Fix {
             Self::Loopback if surface == Cli => "use --local for one trusted development server or --private-network loopback for multiple local ports".into(),
             Self::Loopback => option("--private-network loopback for a trusted local app", "use Browser(private_network=\"loopback\") for a trusted local app", "set LoadOptions::loopback to Loopback::Any for a trusted local app"),
             Self::Private => option("--origin ORIGIN --private-network allow for a trusted app only", "for a trusted app, use Browser(origins=[\"ORIGIN\"], private_network=True)", "restrict access with Config::origin before enabling LoadOptions::allow_private_network"),
-            Self::Robots => option("--robots ignore only for a visit directed by a person", "only for a visit directed by a person, use Browser(robots=\"ignore\")", "only for a visit directed by a person, set LoadOptions::robots to false"),
+            Self::Robots => option("--robots ignore (the default) if a person directs the visit", "drop robots=\"respect\" if a person directs the visit", "leave LoadOptions::robots off if a person directs the visit"),
             Self::Write => option("--origin ORIGIN and an approver or guard for authorized writes", "for authorized writes, use Browser(origins=[\"ORIGIN\"], approve=True) or configure a guard", "pair Config::origin with Config::approver or Config::guard for authorized writes"),
             Self::Origin => option("--read-origin ORIGIN if the task needs read access", "for authorized reads, use Browser(read_origins=[\"ORIGIN\"])", "use Config::read_origin for authorized reads"),
             Self::Timeout => option("--timeout SECS", "check the server response time and retry the read", "adjust Config::timeout"),

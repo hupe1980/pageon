@@ -130,7 +130,7 @@ class PageonEnv(BrowserEnv):
         record: str | os.PathLike[str] | None = None,
         profile: str = "agent",
         identity: str | os.PathLike[str] | None = None,
-        robots: str = "respect",
+        robots: str | None = None,
         binary: str | os.PathLike[str] | None = None,
         **ignored: Any,
     ) -> None:
@@ -152,7 +152,9 @@ class PageonEnv(BrowserEnv):
             raise TypeError(f"PageonEnv got unexpected arguments: {', '.join(unknown)}")
         if ignored:
             logger.debug("pageon ignores Chromium-only arguments: %s", ", ".join(sorted(ignored)))
-        self._args = [_binary(binary), "cdp", "--port", "0", "--profile", profile, "--robots", robots]
+        self._args = [_binary(binary), "cdp", "--port", "0", "--profile", profile]
+        if robots is not None:
+            self._args += ["--robots", robots]
         if not sandbox:
             self._args.append("--no-sandbox")
         if private_network:

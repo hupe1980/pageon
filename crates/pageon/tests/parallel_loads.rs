@@ -108,16 +108,16 @@ fn overlapped(extra: &[&str]) {
         "{stdout}\n{}",
         String::from_utf8_lossy(&out.stderr)
     );
-    // robots.txt and thirteen subresources, each delayed: 5.6 s one after another; four
-    // rounds side by side (robots.txt, the document's seven, the module's three imports,
-    // the script's three fetches).
+    // The document and thirteen subresources, each delayed: 5.6 s one after another; four
+    // rounds side by side (the document, its seven, the module's three imports, the script's
+    // three fetches).
     assert!(took < Duration::from_millis(3000), "took {took:?}");
     let seen = seen.lock().map(|c| c.clone()).unwrap_or_default();
     assert!(
         seen.values().all(|&n| n == 1),
         "sent more than once: {seen:?}"
     );
-    assert_eq!(seen.len(), 15, "{seen:?}");
+    assert_eq!(seen.len(), 14, "{seen:?}");
 }
 
 #[test]
