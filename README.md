@@ -34,6 +34,7 @@ step 1
 - **Bound browser work.** Set [session limits on requests and data](https://hupe1980.github.io/pageon/docs/security/#sandbox-limits). On Linux, Rust hosts can [set one budget for the renderer and its forks](https://hupe1980.github.io/pageon/docs/rust/#renderer-memory-on-linux) with a delegated cgroup v2 directory.
 - **Reproduce failures.** Inspect script locations with `pageon view errors`, then [replay a recording offline](https://hupe1980.github.io/pageon/docs/replay/). Replay checks request order, body bytes, selected headers and the originating frame.
 - **Audit a site.** Find unnamed controls and covered targets with `pageon audit URL`.
+- **Read pages and documents as Markdown.** `pageon fetch URL --dump markdown` reads a page, a PDF or a Word file; `--whole-page` scrolls first so lazy content loads. pageon's own PDF reader follows tagged structure and multi-column layout ([documents](https://hupe1980.github.io/pageon/docs/documents/)).
 - **Crawl a site politely.** `pageon crawl URL` saves a site as Markdown files, most relevant pages first with `--query`, always within robots.txt. A recrawl reports what changed; `--warc` keeps a web archive ([crawl](https://hupe1980.github.io/pageon/docs/crawl/)).
 - **Extract structured data.** `pageon extract SCHEMA` turns repeated items into typed JSON records with CSS selectors, no model call; `ref` fields stay clickable. `view data` returns metadata and JSON-LD ([extract](https://hupe1980.github.io/pageon/docs/extract/)).
 

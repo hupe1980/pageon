@@ -1,6 +1,6 @@
 +++
 title = "pageon – Rust browser engine for AI agents"
-description = "pageon is a Rust browser engine for AI agents: find controls, verify actions, crawl sites to Markdown and replay sessions offline from MCP, Python or the CLI."
+description = "pageon, a Rust browser engine for AI agents: find controls, verify actions, read pages, PDFs and Word files as Markdown, crawl sites, replay offline."
 template = "index.html"
 
 [extra]
@@ -61,6 +61,12 @@ icon = "M4 4h16v16H4zM8 8h8M8 12h8M8 16h5"
 title = "Site crawls"
 text = "Save a site's docs as Markdown files for an agent, most relevant pages first. robots.txt always applies, and `--warc` keeps a web archive."
 link = "@/docs/crawl.md"
+
+[[extra.features]]
+icon = "M6 2h9l5 5v15H6zM14 2v6h6M9 13h8M9 17h6"
+title = "PDFs and Word documents"
+text = "Read PDFs and `.docx` files as pages, with headings, lists, tables and links in reading order. Tagged and two-column PDFs included."
+link = "@/docs/documents.md"
 
 [[extra.features]]
 icon = "M4 6h16M4 12h16M4 18h10M18 16l2 2 3-4"
@@ -187,6 +193,10 @@ a = "Yes. pageon crawl URL saves one site as Markdown files with an index and a 
 [[extra.faq]]
 q = "Can pageon extract structured data without an LLM?"
 a = "Yes. pageon extract takes a schema of CSS selectors and returns typed JSON records (text, number, URL or a clickable ref) for every visible item. view data returns the page's metadata and JSON-LD. crawl --extract does the same for every page of a site."
+
+[[extra.faq]]
+q = "Can pageon convert a PDF or Word document to Markdown?"
+a = "Yes. pageon fetch URL --dump markdown reads a PDF or .docx file like a page: headings, lists, tables, links and figure text in reading order, with running headers and page numbers listed once. Its own PDF reader handles tagged PDFs, multi-column papers and embedded fonts."
 
 [[extra.faq]]
 q = "What does offline replay do?"

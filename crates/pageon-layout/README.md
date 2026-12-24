@@ -16,7 +16,8 @@ styles without boxes. Layout and canvas use bundled fonts without consulting the
 With `LayoutOptions::damage` (what the document's style log and the styler's restyle report
 changed since then), subtrees with no change are taken over whole instead of being built again.
 Unchanged text keeps its shaping, unchanged boxes keep Taffy's cache, and rounding to pixels
-redoes only what moved. A page that changes one element and measures, 1,000 times over 6,000
+redoes only what moved. An element restyled only in paint (colours, backgrounds, shadows,
+opacity) keeps its boxes and layout. A page that changes one element and measures, 1,000 times over 6,000
 elements, takes 0.18 ms per step. An oracle test compares every step with a fresh layout, box
 for box and pixel for pixel.
 Liberation matches the metrics of Arial, Times New Roman and Courier New. IBM Plex Sans Arabic,
