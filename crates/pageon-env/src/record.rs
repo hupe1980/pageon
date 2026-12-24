@@ -50,6 +50,9 @@ fn is_zero(n: &u64) -> bool {
     *n == 0
 }
 
+/// The error of an exchange whose request was still on its way when the recording ended.
+pub(crate) const NOT_ANSWERED: &str = "not answered";
+
 fn text_or_base64(bytes: &[u8]) -> (Option<String>, Option<String>) {
     if bytes.is_empty() {
         return (None, None);
@@ -87,6 +90,11 @@ impl Exchange {
             cache: r.cache,
             ms: 0,
         }
+    }
+
+    /// Whether its request was still on its way when the recording ended.
+    pub(crate) fn pending(&self) -> bool {
+        self.status == 0 && self.error.as_deref() == Some(NOT_ANSWERED)
     }
 
     /// The response this exchange recorded.
@@ -589,7 +597,7 @@ impl<E: Env> Recording<E> {
             },
             request_body,
             request_body_base64,
-            error: Some("not answered".into()),
+            error: Some(NOT_ANSWERED.into()),
             ..Exchange::default()
         });
         Some(log.exchanges.len() - 1)
@@ -710,7 +718,20 @@ impl<E: Env> Env for Recording<E> {
         if self.off() && !self.replaying() {
             return self.inner.begin(req, now_ms);
         }
-        if self.resume.borrow().is_some() {
+        if let Some(r) = self.resume.borrow_mut().as_mut() {
+            // A request that had no answer when the recording ended has none now either.
+            let log = self.log.borrow();
+            let pending = r.serve
+                && self.divergence.borrow().is_none()
+                && r.next < log.steps[r.checked].at.exchanges
+                && log
+                    .exchanges
+                    .get(r.next)
+                    .is_some_and(|ex| ex.pending() && ex.check_request(req).is_ok());
+            if pending {
+                r.next += 1;
+                return Some(crate::Begun::Ticket(crate::next_ticket()));
+            }
             return None;
         }
         match self.inner.begin(req, now_ms)? {
@@ -1219,7 +1240,7 @@ mod steps_tests {
     /// What the recorder writes, it reads: a request that sent a header its response varies
     /// on (Next.js `RSC`, `X-Requested-With`), and one still on its way at the end.
     #[test]
-    fn every_recording_made_is_one_that_loads() {
+    fn varied_headers_and_pending_requests_replay() {
         struct Pending;
         impl Env for Pending {
             fn fetch(&self, _: &Request) -> Result<Response, NetError> {
@@ -1256,6 +1277,13 @@ mod steps_tests {
         assert_eq!(log.exchanges.len(), 2);
         let r = Recording::resume(log, 0, Nothing, true).unwrap();
         assert_eq!(r.fetch(&rsc).unwrap().body, b"flight");
+        // The request that had no answer has none in the replay: it stays on its way.
+        assert!(matches!(
+            r.begin(&late, 1000),
+            Some(crate::Begun::Ticket(_))
+        ));
+        assert!(r.arrivals(1000, 5000).answers.is_empty());
+        assert!(r.divergence().is_none());
         // The same request without the header is another one.
         let r = Recording::resume(rec.log(), 0, Nothing, true).unwrap();
         assert!(

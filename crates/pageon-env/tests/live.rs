@@ -281,6 +281,22 @@ fn a_navigation_waits_for_a_slow_server() {
         Err(NetError::Timeout(d)) if d == Duration::from_millis(200)
     ));
 
+    // A frame holds the page around it: it is given up after 5 s, whatever `idle` allows.
+    let patient = Live::new(pageon_env::Limits {
+        timeout: Duration::from_secs(30),
+        idle: Duration::from_secs(15),
+        ..pageon_env::Limits::default()
+    });
+    let mut frame = allowed(&format!(
+        "http://127.0.0.1:{}/",
+        slow_once(Duration::from_secs(8))
+    ));
+    frame.source.destination = "iframe".into();
+    assert!(matches!(
+        patient.fetch(&frame),
+        Err(NetError::Timeout(d)) if d == Duration::from_secs(5)
+    ));
+
     // A server that never answers a navigation fails it at the timeout, which the error names.
     let never = Live::new(pageon_env::Limits {
         timeout: Duration::from_millis(400),

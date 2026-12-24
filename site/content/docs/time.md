@@ -40,7 +40,8 @@ Three things depend on the world rather than the page:
   but wait for answers, pageon waits for real and the page's clock moves on as long, so a slow
   response holds up only what needs it: timers, other scripts and other responses go on. The
   settle window bounds the page's timers, not its network. A request still on its way after 5 s
-  no longer holds the page up; it is listed under `errors` and arrives later if it comes. A
+  no longer holds the page up; it is listed under `errors` and arrives later if it comes. A frame's document
+  is waited for while it loads, so one whose server sends nothing for 5 s fails with a timeout. A
   recording keeps how long each answer took on the page's clock, and a replay delivers it as
   late, so replays agree.
 - **Realtime connections.** With a `WebSocket` or `EventSource` open, an action that sent a frame

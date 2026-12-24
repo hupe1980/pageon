@@ -378,6 +378,10 @@ impl Env for Replay {
             return None;
         }
         let (r, ms) = match self.find(req) {
+            // A request that had no answer when the recording ended has none now either.
+            Ok(i) if self.log.exchanges[i].pending() => {
+                return Some(crate::Begun::Ticket(crate::next_ticket()));
+            }
             Ok(i) => (self.log.exchanges[i].response(), self.log.exchanges[i].ms),
             Err(e) => (Err(e), 0),
         };

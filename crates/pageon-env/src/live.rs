@@ -11,6 +11,11 @@ use pageon_transport::{Config, Grant, Route, Transport};
 use crate::cache::{Cache, Key, Lookup};
 use crate::{CacheUse, Env, Identity, Limits, NetError, Platform, Profile, Request, Response};
 
+/// How long a frame's document may take to start answering. A frame holds the view of the
+/// page around it while it loads, so one that sends nothing is given up as soon as any other
+/// request the page is read without (5 s), not after [`Limits::idle`].
+const FRAME_HEAD: Duration = Duration::from_secs(5);
+
 /// Real network, real clock, real randomness.
 ///
 /// Every connection goes through one [`Transport`]: addresses are vetted when they are
@@ -566,10 +571,10 @@ impl Live {
             key,
             validating,
             limits,
-            head: if req.source.destination == "document" {
-                limits.timeout
-            } else {
-                limits.timeout.min(limits.idle)
+            head: match req.source.destination.as_str() {
+                "document" => limits.timeout,
+                "iframe" | "frame" => limits.timeout.min(limits.idle).min(FRAME_HEAD),
+                _ => limits.timeout.min(limits.idle),
             },
         }))
     }
