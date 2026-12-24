@@ -53,6 +53,9 @@ decide what an agent sees and what a page can do, and reuses proven components f
   the page process and outside the model.
 - **Bindings from standards.** The DOM surface is generated from the specifications' WebIDL;
   hand-written members are listed and checked at compile time.
+- **Start from a snapshot.** Every page's JavaScript context starts from a V8 snapshot built
+  into the binary, with the interfaces already installed; per-page state (clock, seed, origin)
+  is attached after.
 
 ## What pages can use
 

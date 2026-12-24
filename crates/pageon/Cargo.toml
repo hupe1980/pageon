@@ -54,6 +54,9 @@ mimalloc = { version = "0.1.52", default-features = false }
 # HTTP/2 through BoringSSL. Off by default (needs cmake, clang and git to build).
 chrome = ["pageon-env/chrome"]
 
+[build-dependencies]
+pageon-js.workspace = true
+
 [dev-dependencies]
 insta = "1"
 assert_cmd = "2"

@@ -481,6 +481,7 @@ fn serve_on(input: Box<dyn BufRead>, output: Box<dyn Write>) -> Result<(), Strin
 /// the cage does not pass `HOME` on).
 pub fn probe(home: &str) -> String {
     let mut out = Vec::new();
+    crate::scripts::startup_snapshot();
     let mut engine = pageon_js::Engine::new(0, 1, pageon_js::Limits::default());
     let dom = pageon_dom::parse_document("<p>x</p>", pageon_dom::ParseOptions::default());
     let realm = engine.add_realm(

@@ -23,6 +23,7 @@ mod indexeddb;
 pub mod realm;
 mod select;
 mod serialize;
+pub mod snapshot;
 mod streams;
 
 pub use dom::editing::Clip;

@@ -27,6 +27,15 @@ Unhandled promise rejections appear in page errors.
 `idl/allowlist.toml`. It builds V8 templates, inheritance, brand checks, argument
 conversions, reflected attributes, event handlers and constants.
 
+## Startup snapshot
+
+`snapshot::create()` builds a V8 startup snapshot: every interface template and one Window
+context with the interfaces and the platform prelude in it, with no per-realm state. `pageon`
+makes it at build time and installs it with `snapshot::install`; a document's context then
+starts from it in 0.4 ms instead of 1.4 ms. The generator emits the external-reference table
+(`generated::external_refs`); hand-written callbacks are listed beside `dom::hooks::template`.
+Without an installed snapshot engines build everything per isolate, as before.
+
 `idl/SOURCE` names where each file comes from. `webmcp.idl` is the WebMCP draft's IDL at
 the pinned commit, verbatim: xtask's `webmcp_idl_is_the_pinned_draft` checks its SHA-256, and
 `scripts/webmcp-drift.sh` shows what the draft changed since (`cargo xtask webmcp-idl FILE`

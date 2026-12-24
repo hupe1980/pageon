@@ -311,6 +311,7 @@ fn realm(
         None => {
             let now = env.now_ms()?;
             let seed = env.random_u64()?;
+            startup_snapshot();
             let e = Rc::new(RefCell::new(Engine::new(now, seed, Limits::default())));
             if let Some((p, _)) = start.page {
                 // Every opaque origin is its own: its engine is never shared.
@@ -629,4 +630,13 @@ pub(crate) fn start_live(
         dom,
         load_pending: std::cell::Cell::new(false),
     })
+}
+
+/// Starts engines from the V8 startup snapshot this build embeds (made by build.rs; empty in
+/// a cross build, where engines build everything as before).
+pub(crate) fn startup_snapshot() {
+    static BLOB: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/v8.snap"));
+    if !BLOB.is_empty() {
+        pageon_js::snapshot::install(BLOB);
+    }
 }

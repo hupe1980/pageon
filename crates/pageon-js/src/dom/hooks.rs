@@ -6,6 +6,114 @@ use crate::generated::Iface;
 use crate::realm::{Coll, Slot};
 
 /// Adds the interceptors of an interface to its template.
+/// The callbacks [`template`] installs, for the startup snapshot's external references
+/// (kept beside `template`: a callback added there without an entry here fails the snapshot
+/// test).
+pub(crate) fn external_refs(out: &mut Vec<v8::ExternalReference>) {
+    use v8::{ExternalReference as R, MapFnTo};
+    out.extend([
+        R {
+            indexed_getter: indexed_get.map_fn_to(),
+        },
+        R {
+            indexed_getter: form_indexed.map_fn_to(),
+        },
+        R {
+            indexed_getter: crate::frames::window::indexed.map_fn_to(),
+        },
+        R {
+            named_getter: collection_named.map_fn_to(),
+        },
+        R {
+            named_getter: attr_get.map_fn_to(),
+        },
+        R {
+            named_getter: window_named.map_fn_to(),
+        },
+        R {
+            named_getter: style_get.map_fn_to(),
+        },
+        R {
+            named_setter: style_set.map_fn_to(),
+        },
+        R {
+            named_query: style_query.map_fn_to(),
+        },
+        R {
+            named_getter: storage_get.map_fn_to(),
+        },
+        R {
+            named_setter: storage_set.map_fn_to(),
+        },
+        R {
+            named_query: storage_query.map_fn_to(),
+        },
+        R {
+            named_deleter: storage_delete.map_fn_to(),
+        },
+        R {
+            enumerator: storage_keys.map_fn_to(),
+        },
+        R {
+            named_getter: data_get.map_fn_to(),
+        },
+        R {
+            named_setter: data_set.map_fn_to(),
+        },
+        R {
+            named_query: data_query.map_fn_to(),
+        },
+        R {
+            named_deleter: data_delete.map_fn_to(),
+        },
+        R {
+            enumerator: data_keys.map_fn_to(),
+        },
+        R {
+            function: notification_permission.map_fn_to(),
+        },
+        R {
+            function: crate::dom::workers::worker_post_message.map_fn_to(),
+        },
+        R {
+            function: crate::dom::workers::global_post_message.map_fn_to(),
+        },
+        R {
+            function: crate::dom::message_port::post_message_any.map_fn_to(),
+        },
+        R {
+            function: crate::dom::document_write::write.map_fn_to(),
+        },
+        R {
+            function: crate::dom::document_write::writeln.map_fn_to(),
+        },
+        R {
+            function: crate::dom::popover::toggle_popover_any.map_fn_to(),
+        },
+        R {
+            function: crate::dom::editing::set_range_text_any.map_fn_to(),
+        },
+        R {
+            function: crate::dom::timing::measure_any.map_fn_to(),
+        },
+        R {
+            function: crate::dom::data_transfer_item_list::add_any.map_fn_to(),
+        },
+        R {
+            function: crate::frames::window_post_any.map_fn_to(),
+        },
+        R {
+            function: crate::dom::html::select_options::add_any.map_fn_to(),
+        },
+        R {
+            function: crate::dom::html::select_options::remove_any.map_fn_to(),
+        },
+        R {
+            function: cv::illegal_constructor.map_fn_to(),
+        },
+    ]);
+}
+
 pub fn template(
     scope: &mut v8::PinScope<'_, '_, ()>,
     iface: Iface,

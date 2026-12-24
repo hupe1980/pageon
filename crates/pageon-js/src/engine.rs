@@ -208,7 +208,7 @@ extern "C" fn near_heap_limit(
     current + (64 << 20)
 }
 
-fn platform() {
+pub(crate) fn platform() {
     static INIT: OnceLock<()> = OnceLock::new();
     INIT.get_or_init(|| {
         v8::V8::set_flags_from_string("--single-threaded --stack-size=900");
@@ -431,7 +431,7 @@ const PRELUDE: &str = r#"(() => {
         });
       }
     };
-    if (globalThis.Element && globalThis.Document && globalThis.performance) {
+    if (globalThis.Element && globalThis.Document && 'performance' in globalThis) {
       lazy(globalThis, ['Animation', 'AnimationEffect', 'KeyframeEffect', 'AnimationTimeline',
         'DocumentTimeline', 'AnimationPlaybackEvent']);
       lazy(Element.prototype, ['animate', 'getAnimations']);
@@ -538,7 +538,13 @@ impl Engine {
     /// with `seed`, both from the environment.
     pub fn new(now_ms: u64, seed: u64, limits: Limits) -> Self {
         platform();
-        let params = v8::CreateParams::default().heap_limits(0, limits.heap);
+        let mut params = v8::CreateParams::default().heap_limits(0, limits.heap);
+        let blob = crate::snapshot::blob();
+        if let Some(blob) = blob {
+            params = params
+                .snapshot_blob(blob.into())
+                .external_references(crate::snapshot::refs().into());
+        }
         let mut isolate = v8::Isolate::new(params);
         isolate.set_microtasks_policy(v8::MicrotasksPolicy::Explicit);
         isolate.set_promise_reject_callback(promise_rejected);
@@ -549,8 +555,14 @@ impl Engine {
         let templates = {
             let hs = std::pin::pin!(v8::HandleScope::new(&mut isolate));
             let hs = &mut hs.init();
-            crate::generated::templates(hs)
+            match blob {
+                Some(_) => crate::snapshot::templates(hs),
+                None => crate::generated::templates(hs),
+            }
         };
+        if blob.is_some() {
+            isolate.set_slot(FromSnapshot);
+        }
         let handle = isolate.thread_safe_handle();
         let isolate = share(isolate);
         static NEXT_ENGINE: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
@@ -2231,20 +2243,34 @@ pub(crate) fn build_context(
     secure: bool,
 ) -> (v8::Global<v8::Context>, v8::Global<v8::Context>, u32) {
     let worker = realm.worker.is_some();
-    let global_iface = if worker {
-        crate::generated::Iface::DedicatedWorkerGlobalScope
+    // A document's main world starts from the startup snapshot when the isolate has one: the
+    // interfaces, the host seam and the prelude are already in it.
+    let snapped = !worker && world == 0 && hs.get_slot::<FromSnapshot>().is_some();
+    let context = if snapped {
+        v8::Context::from_snapshot(hs, WINDOW_CONTEXT, v8::ContextOptions::default())
     } else {
-        crate::generated::Iface::Window
+        None
     };
-    let window = v8::Local::new(hs, &templates[global_iface as usize]);
-    let global_template = window.instance_template(hs);
-    let context = v8::Context::new(
-        hs,
-        v8::ContextOptions {
-            global_template: Some(global_template),
-            ..Default::default()
-        },
-    );
+    let (context, filled) = match context {
+        Some(c) => (c, true),
+        None => {
+            let global_iface = if worker {
+                crate::generated::Iface::DedicatedWorkerGlobalScope
+            } else {
+                crate::generated::Iface::Window
+            };
+            let window = v8::Local::new(hs, &templates[global_iface as usize]);
+            let global_template = window.instance_template(hs);
+            let c = v8::Context::new(
+                hs,
+                v8::ContextOptions {
+                    global_template: Some(global_template),
+                    ..Default::default()
+                },
+            );
+            (c, false)
+        }
+    };
     let scope = &mut v8::ContextScope::new(hs, context);
     // The documents of an engine share an origin, so their main worlds share a security
     // token and reach each other's windows; isolated worlds keep their own.
@@ -2265,21 +2291,22 @@ pub(crate) fn build_context(
     }
     let global = context.global(scope);
     let key = crate::realm::register(scope, global, realm.clone(), world);
-    if worker {
-        crate::generated::expose_worker(scope, global, templates);
-        crate::cv::expose(
-            scope,
-            global,
-            &templates[crate::generated::Iface::DedicatedWorkerGlobalScope as usize],
-            "DedicatedWorkerGlobalScope",
-        );
-        // No nested workers.
-        if let Some(k) = v8::String::new(scope, "Worker") {
-            let _ = global.delete(scope, k.into());
+    if !filled {
+        if worker {
+            crate::generated::expose_worker(scope, global, templates);
+            crate::cv::expose(
+                scope,
+                global,
+                &templates[crate::generated::Iface::DedicatedWorkerGlobalScope as usize],
+                "DedicatedWorkerGlobalScope",
+            );
+            // No nested workers.
+            if let Some(k) = v8::String::new(scope, "Worker") {
+                let _ = global.delete(scope, k.into());
+            }
+        } else {
+            fill_window(scope, global, templates);
         }
-    } else {
-        crate::generated::expose(scope, global, templates);
-        crate::dom::window::install_extras(scope, global);
     }
     if !ua_data {
         hide(scope, global, "Navigator", "userAgentData");
@@ -2310,53 +2337,8 @@ pub(crate) fn build_context(
             }
         }
     }
-    // The clock and RNG seam, then the prelude that rebinds Date and Math.random to it.
-    let host = v8::Object::new(scope);
-    if let (Some(k), Some(func)) = (
-        v8::String::new(scope, "now"),
-        v8::Function::new(scope, host_now),
-    ) {
-        host.set(scope, k.into(), func.into());
-    }
-    if let (Some(k), Some(func)) = (
-        v8::String::new(scope, "random"),
-        v8::Function::new(scope, host_random),
-    ) {
-        host.set(scope, k.into(), func.into());
-    }
-    if let (Some(k), Some(func)) = (
-        v8::String::new(scope, "streams"),
-        v8::Function::new(scope, crate::streams::load),
-    ) {
-        host.set(scope, k.into(), func.into());
-    }
-    if let (Some(k), Some(func)) = (
-        v8::String::new(scope, "idb"),
-        v8::Function::new(scope, crate::indexeddb::load),
-    ) {
-        host.set(scope, k.into(), func.into());
-    }
-    if let (Some(k), Some(func)) = (
-        v8::String::new(scope, "platform"),
-        v8::Function::new(scope, platform_load),
-    ) {
-        host.set(scope, k.into(), func.into());
-    }
-    if let (Some(k), Some(func)) = (
-        v8::String::new(scope, "passkey"),
-        v8::Function::new(scope, crate::dom::credentials::host_call),
-    ) {
-        host.set(scope, k.into(), func.into());
-    }
-    if let Some(k) = v8::String::new(scope, "__pageon") {
-        global.set(scope, k.into(), host.into());
-    }
-    {
-        v8::tc_scope!(let tc, scope);
-        if let Some(src) = v8::String::new(tc, PRELUDE) {
-            let ran = v8::Script::compile(tc, src, None).and_then(|s| s.run(tc));
-            debug_assert!(ran.is_some(), "the prelude must run");
-        }
+    if !filled {
+        fill_seam(scope, global);
     }
     // Two handles, made while the isolate is locked: the engine's and the realm's.
     (
@@ -2364,6 +2346,77 @@ pub(crate) fn build_context(
         v8::Global::new(scope, context),
         key,
     )
+}
+
+/// Marks an isolate created from the startup snapshot.
+pub(crate) struct FromSnapshot;
+
+/// The snapshot's index of the filled Window context.
+pub(crate) const WINDOW_CONTEXT: usize = 0;
+
+/// Puts a window's interfaces on its global: the part of a document's context that holds no
+/// per-realm state, so the startup snapshot can hold it.
+pub(crate) fn fill_window(
+    scope: &mut v8::PinScope<'_, '_>,
+    global: v8::Local<'_, v8::Object>,
+    templates: &[v8::Global<v8::FunctionTemplate>],
+) {
+    crate::generated::expose(scope, global, templates);
+    crate::dom::window::install_extras(scope, global);
+}
+
+/// The clock and RNG seam, then the prelude that rebinds `Date` and `Math.random` to it. The
+/// host functions read the realm's clock and seed when called, so the seam holds no state.
+pub(crate) fn fill_seam(scope: &mut v8::PinScope<'_, '_>, global: v8::Local<'_, v8::Object>) {
+    let host = v8::Object::new(scope);
+    for (name, func) in [
+        ("now", v8::Function::new(scope, host_now)),
+        ("random", v8::Function::new(scope, host_random)),
+        ("streams", v8::Function::new(scope, crate::streams::load)),
+        ("idb", v8::Function::new(scope, crate::indexeddb::load)),
+        ("platform", v8::Function::new(scope, platform_load)),
+        (
+            "passkey",
+            v8::Function::new(scope, crate::dom::credentials::host_call),
+        ),
+    ] {
+        if let (Some(k), Some(func)) = (v8::String::new(scope, name), func) {
+            host.set(scope, k.into(), func.into());
+        }
+    }
+    if let Some(k) = v8::String::new(scope, "__pageon") {
+        global.set(scope, k.into(), host.into());
+    }
+    v8::tc_scope!(let tc, scope);
+    if let Some(src) = v8::String::new(tc, PRELUDE) {
+        let ran = v8::Script::compile(tc, src, None).and_then(|s| s.run(tc));
+        debug_assert!(ran.is_some(), "the prelude must run");
+    }
+}
+
+/// The host seam's callbacks, for the startup snapshot's external references.
+pub(crate) fn seam_refs(out: &mut Vec<v8::ExternalReference>) {
+    use v8::{ExternalReference as R, MapFnTo};
+    out.extend([
+        R {
+            function: host_now.map_fn_to(),
+        },
+        R {
+            function: host_random.map_fn_to(),
+        },
+        R {
+            function: crate::streams::load.map_fn_to(),
+        },
+        R {
+            function: crate::indexeddb::load.map_fn_to(),
+        },
+        R {
+            function: platform_load.map_fn_to(),
+        },
+        R {
+            function: crate::dom::credentials::host_call.map_fn_to(),
+        },
+    ]);
 }
 
 /// A realm's state for a document (or a worker), before it has a context.

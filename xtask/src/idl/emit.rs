@@ -56,6 +56,8 @@ struct Gen<'m> {
     alts: std::collections::BTreeMap<(String, String), Vec<Alt>>,
     out: String,
     errors: Vec<String>,
+    /// Every callback emitted, in emission order: the startup snapshot's external references.
+    callbacks: Vec<String>,
 }
 
 fn is_scalar_reflect(t: &Ty) -> bool {
@@ -444,6 +446,7 @@ impl Gen<'_> {
     }
 
     fn callback(&mut self, fname: &str, body: &str) {
+        self.callbacks.push(fname.to_string());
         let _ = write!(
             self.out,
             "#[allow(non_snake_case, unused_variables, clippy::let_unit_value, clippy::unit_arg)]\nfn {fname}(scope: &mut v8::PinScope, args: v8::FunctionCallbackArguments, mut rv: v8::ReturnValue) {{\n    cv::call(scope, &args, &mut rv, |cx, args| {{\n{body}    }});\n}}\n\n"
@@ -991,6 +994,17 @@ impl Gen<'_> {
             }
         }
         self.emit_dicts();
+        let refs: String = self
+            .callbacks
+            .iter()
+            .map(|f| {
+                format!("    out.push(v8::ExternalReference {{ function: {f}.map_fn_to() }});\n")
+            })
+            .collect();
+        let _ = write!(
+            self.out,
+            "/// Every generated callback, for the startup snapshot's external references.\npub fn external_refs(out: &mut Vec<v8::ExternalReference>) {{\n{refs}}}\n\n"
+        );
         let _ = write!(
             self.out,
             "/// Builds every interface template, in `Iface` order.\npub fn templates(scope: &mut v8::PinScope<'_, '_, ()>) -> Vec<v8::Global<v8::FunctionTemplate>> {{\n    let mut out: Vec<v8::Global<v8::FunctionTemplate>> = Vec::with_capacity(Iface::ALL.len());\n{install}    out\n}}\n\n/// Puts interface objects and namespaces on a new global.\npub fn expose(scope: &mut v8::PinScope<'_, '_>, global: v8::Local<'_, v8::Object>, t: &[v8::Global<v8::FunctionTemplate>]) {{\n{expose}}}\n\n/// Puts the interfaces exposed to dedicated workers on a worker's global.\npub fn expose_worker(scope: &mut v8::PinScope<'_, '_>, global: v8::Local<'_, v8::Object>, t: &[v8::Global<v8::FunctionTemplate>]) {{\n{expose_worker}}}\n"
@@ -1118,6 +1132,7 @@ pub fn generate(model: &Model, allow: &Allow) -> Result<String, Vec<String>> {
         alts: std::collections::BTreeMap::new(),
         out: String::new(),
         errors: Vec::new(),
+        callbacks: Vec::new(),
     };
     g.run();
     if g.errors.is_empty() {

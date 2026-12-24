@@ -6,6 +6,10 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Performance
+
+- Pages start their JavaScript from a V8 startup snapshot built into the binary: creating a document's or frame's context takes 0.4 ms instead of 1.4 ms, and warm opens of pages with scripts take a third to a half less time (catalog 3.7 → 2.5 ms). The binary grows by 1.3 MB.
+
 ## [0.11.0] - 2026-12-24
 
 ### Breaking changes
