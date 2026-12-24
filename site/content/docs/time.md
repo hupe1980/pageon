@@ -35,7 +35,7 @@ it keeps everything it served; replaying, it serves only the recording. That is 
 Three things depend on the world rather than the page:
 
 - **Network answers.** Requests, reads and writes alike, go out side by side (a write is sent
-  exactly once), and each answer is delivered as it arrives,
+  exactly once; a document's frames are requested together), and each answer is delivered as it arrives,
   in the order answers came, not the order requests were made. While the page has nothing to do
   but wait for answers, pageon waits for real and the page's clock moves on as long, so a slow
   response holds up only what needs it: timers, other scripts and other responses go on. The

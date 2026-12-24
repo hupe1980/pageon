@@ -22,6 +22,7 @@ fn delay(path: &str) -> Duration {
         "/late" => Duration::from_secs(7),
         p if p.starts_with("/n?") => Duration::from_millis(50),
         p if p.starts_with("/w?") => Duration::from_millis(600),
+        p if p.starts_with("/frame?") => Duration::from_millis(600),
         _ => Duration::ZERO,
     }
 }
@@ -44,6 +45,7 @@ fn body(path: &str, page: &'static str) -> (&'static str, &'static str) {
             "<title>other</title><p>the next page</p><script>fetch('/never')</script>",
         ),
         "/y.js" => ("text/javascript", "export const y = 'Y';"),
+        p if p.starts_with("/frame?") => ("text/html", "<p>framed</p>"),
         _ => ("text/plain", "data"),
     }
 }
@@ -272,4 +274,34 @@ fn a_page_s_writes_do_not_wait_in_line() {
         "each write is sent once"
     );
     assert!(took < Duration::from_secs(3), "took {took:?}");
+}
+
+/// A page's frames are requested side by side: four frames that take 600 ms each cost about
+/// one such wait, not four.
+#[test]
+fn a_page_s_frames_are_requested_side_by_side() {
+    const PAGE: &str = concat!(
+        "<title>t</title><p>page</p>",
+        "<iframe src='/frame?1'></iframe><iframe src='/frame?2'></iframe>",
+        "<iframe src='/frame?3'></iframe><iframe src='/frame?4'></iframe>"
+    );
+    fetch("<title>warm</title>", &[]);
+    let (text, took) = fetch(PAGE, &["--dump", "requests"]);
+    assert_eq!(text.matches("GET 200 frame").count(), 4, "{text}");
+    assert!(took < Duration::from_millis(1800), "took {took:?}\n{text}");
+}
+
+/// Sending frames ahead keeps the frame limit: of twenty frames, sixteen are requested.
+#[test]
+fn frames_past_the_limit_are_not_requested_ahead() {
+    const PAGE: &str = concat!(
+        "<title>t</title>",
+        "<iframe src='/frame?a1'></iframe><iframe src='/frame?a2'></iframe><iframe src='/frame?a3'></iframe><iframe src='/frame?a4'></iframe>",
+        "<iframe src='/frame?a5'></iframe><iframe src='/frame?a6'></iframe><iframe src='/frame?a7'></iframe><iframe src='/frame?a8'></iframe>",
+        "<iframe src='/frame?a9'></iframe><iframe src='/frame?b1'></iframe><iframe src='/frame?b2'></iframe><iframe src='/frame?b3'></iframe>",
+        "<iframe src='/frame?b4'></iframe><iframe src='/frame?b5'></iframe><iframe src='/frame?b6'></iframe><iframe src='/frame?b7'></iframe>",
+        "<iframe src='/frame?b8'></iframe><iframe src='/frame?b9'></iframe><iframe src='/frame?c1'></iframe><iframe src='/frame?c2'></iframe>"
+    );
+    let (text, _) = fetch(PAGE, &["--dump", "requests"]);
+    assert_eq!(text.matches(" frame http").count(), 16, "{text}");
 }

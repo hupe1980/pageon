@@ -7,7 +7,7 @@ use std::rc::Rc;
 
 use pageon_dom::{Edge, NodeId};
 use pageon_env::Env;
-use pageon_net::{Client, Net};
+use pageon_net::{Client, Dest, FetchRequest, Net};
 use url::Url;
 
 use crate::{Document, LoadOptions};
@@ -198,6 +198,36 @@ fn iframes(doc: &Document) -> Vec<NodeId> {
     out
 }
 
+/// Sends the requests for these `<iframe>`s' documents side by side, ahead of the loads that
+/// take their answers one frame at a time: the frames of a document then cost the slowest
+/// one's wait, not the sum. One frame gains nothing from going early.
+fn send_ahead(doc: &Document, owners: &[NodeId], parent: &Parent<'_>, loading: Loading<'_>) {
+    let (Some(env), Some(client)) = (loading.env, parent.client) else {
+        return;
+    };
+    let base = parent.base.map(|b| doc.dom().base_url(b));
+    let reqs: Vec<FetchRequest> = owners
+        .iter()
+        .filter_map(|&o| doc.dom().get(o))
+        .filter(|n| n.attr("srcdoc").is_none())
+        .filter_map(|n| base.as_ref()?.join(n.attr("src")?.trim()).ok())
+        .filter(|u| matches!(u.scheme(), "http" | "https"))
+        .filter(|u| !parent.chain.iter().any(|c| c == u.as_str()))
+        .take(MAX_FRAMES)
+        .map(|u| {
+            let mut r = FetchRequest::subresource(u, Dest::Frame, client.clone());
+            r.max_redirects = loading.options.max_redirects;
+            r
+        })
+        .collect();
+    if reqs.len() < 2 {
+        return;
+    }
+    if let Ok(now) = env.now_ms() {
+        loading.net.borrow_mut().preload(env, reqs, now);
+    }
+}
+
 /// Loads the frames of `root` and of its frames, level by level. With a `page` (a load whose
 /// scripts run), each frame is placed in the page's frame tree and its scripts run in the
 /// engine of its origin; afterwards scriptless documents of an origin that runs scripts join
@@ -234,18 +264,38 @@ pub(crate) fn load_all(
             chain.push(doc.final_url().to_string());
             let parent_context = doc.context;
             let mut frames = Vec::new();
-            for owner in iframes(doc) {
-                // A frame a script already gave its `about:blank` document (the engine made
-                // it as the script asked) is not loaded again.
-                if page.is_some_and(|p| {
-                    p.frames
-                        .borrow()
-                        .entries
-                        .iter()
-                        .any(|e| e.owner == Some(owner) && e.parent == Some(parent_context))
-                }) {
-                    continue;
-                }
+            // A frame a script already gave its `about:blank` document (the engine made
+            // it as the script asked) is not loaded again.
+            let owners: Vec<NodeId> = iframes(doc)
+                .into_iter()
+                .filter(|&owner| {
+                    !page.is_some_and(|p| {
+                        p.frames
+                            .borrow()
+                            .entries
+                            .iter()
+                            .any(|e| e.owner == Some(owner) && e.parent == Some(parent_context))
+                    })
+                })
+                .collect();
+            send_ahead(
+                doc,
+                &owners,
+                &Parent {
+                    origin: &parent_origin,
+                    base: base.as_ref(),
+                    client: client.as_ref(),
+                    chain: &chain,
+                    context: parent_context,
+                },
+                Loading {
+                    env,
+                    net,
+                    options: &options,
+                    page,
+                },
+            );
+            for owner in owners {
                 frames.push(load_one(
                     doc,
                     owner,
@@ -573,6 +623,23 @@ pub(crate) fn load_inserted(
     let chain = vec![root.final_url().to_string()];
     let mut count = root.frames.len();
     let mut loaded = Vec::new();
+    send_ahead(
+        root,
+        &wanted,
+        &Parent {
+            origin: &origin,
+            base: base.as_ref(),
+            client: client.as_ref(),
+            chain: &chain,
+            context: root.context,
+        },
+        Loading {
+            env: Some(env),
+            net,
+            options,
+            page: Some(page),
+        },
+    );
     for owner in wanted {
         let frame = load_one(
             root,
