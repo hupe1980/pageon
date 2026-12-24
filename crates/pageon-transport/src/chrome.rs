@@ -64,15 +64,17 @@ pub struct Tls {
 }
 
 impl Tls {
-    /// Builds the connector. `extra_roots` (DER) are trusted besides the web PKI roots.
-    pub fn new(data: &'static ChromeTls, extra_roots: &[Vec<u8>]) -> Result<Self, String> {
+    /// Builds the connector. `roots` (DER), when not empty, replace the web PKI roots.
+    pub fn new(data: &'static ChromeTls, roots: &[Vec<u8>]) -> Result<Self, String> {
         let e = |e: boring::error::ErrorStack| e.to_string();
         let mut b = SslConnector::builder(SslMethod::tls()).map_err(e)?;
         let mut store = X509StoreBuilder::new().map_err(e)?;
-        for c in ROOTS.iter() {
-            store.add_cert(c).map_err(e)?;
+        if roots.is_empty() {
+            for c in ROOTS.iter() {
+                store.add_cert(c).map_err(e)?;
+            }
         }
-        for der in extra_roots {
+        for der in roots {
             store.add_cert(X509::from_der(der).map_err(e)?).map_err(e)?;
         }
         b.set_cert_store(store.build());

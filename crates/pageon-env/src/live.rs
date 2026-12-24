@@ -173,7 +173,7 @@ impl Live {
         live
     }
 
-    /// Trusts only these root certificates (DER) instead of the system's: a local TLS server
+    /// Trusts only these root certificates (DER) instead of the bundled ones: a local TLS server
     /// with a test certificate.
     #[doc(hidden)]
     pub fn trusting_only(mut self, roots: Vec<Vec<u8>>) -> Self {
@@ -238,15 +238,11 @@ impl Live {
                         _ => pageon_transport::Identity::Agent,
                     },
                     proxy: self.proxy.clone(),
-                    extra_roots: self.roots.clone(),
+                    roots: self.roots.clone(),
                     max_body: self.limits.max_bytes,
                 })
                 .map(Arc::new)
-                .map_err(|e| {
-                    NetError::Network(format!(
-                        "could not set up TLS ({e}). Check the system CA certificates"
-                    ))
-                })
+                .map_err(|e| NetError::Network(format!("could not set up TLS: {e}")))
             })
             .as_ref()
             .map_err(Clone::clone)

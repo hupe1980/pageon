@@ -10,7 +10,7 @@ Install from [PyPI](https://pypi.org/project/pageon/) with CPython 3.11 or newer
 python -m pip install pageon
 ```
 
-Wheels include the matching browser for Apple silicon on macOS 11+ and Linux x86-64 or ARM64 with glibc 2.35+.
+Wheels include the matching browser for Apple silicon on macOS 13+ and Linux x86-64 or ARM64 with glibc 2.35+.
 
 For a source install, build the CLI and bindings from the same checkout.
 

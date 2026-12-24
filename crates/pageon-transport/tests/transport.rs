@@ -56,7 +56,7 @@ fn transport(identity: Identity) -> Transport {
     Transport::new(Config {
         identity,
         proxy: None,
-        extra_roots: ca(),
+        roots: ca(),
         max_body: 1 << 20,
     })
     .unwrap()
@@ -368,11 +368,11 @@ async fn an_untrusted_certificate_fails_directly_and_through_a_proxy() {
     for identity in identities() {
         let (site, tally) = h2_server(b"x", None).await;
         let url = format!("https://localhost:{site}/");
-        // Not the test CA: the system's roots only.
+        // Not the test CA: the bundled roots only.
         let untrusting = Transport::new(Config {
             identity,
             proxy: None,
-            extra_roots: Vec::new(),
+            roots: Vec::new(),
             max_body: 1 << 20,
         })
         .unwrap();
@@ -390,7 +390,7 @@ async fn an_untrusted_certificate_fails_directly_and_through_a_proxy() {
             proxy: Some(
                 pageon_transport::Proxy::all(&format!("https://localhost:{proxy}")).unwrap(),
             ),
-            extra_roots: Vec::new(),
+            roots: Vec::new(),
             max_body: 1 << 20,
         })
         .unwrap();
@@ -408,7 +408,7 @@ async fn an_untrusted_certificate_fails_directly_and_through_a_proxy() {
                 pageon_transport::Proxy::all(&format!("http://127.0.0.1:{}", http_proxy().await))
                     .unwrap(),
             ),
-            extra_roots: Vec::new(),
+            roots: Vec::new(),
             max_body: 1 << 20,
         })
         .unwrap();
@@ -461,7 +461,7 @@ async fn an_expired_certificate_fails() {
         let t = Transport::new(Config {
             identity,
             proxy: None,
-            extra_roots: root.clone(),
+            roots: root.clone(),
             max_body: 1 << 20,
         })
         .unwrap();
@@ -815,7 +815,7 @@ fn proxied(identity: Identity, url: String) -> Transport {
     Transport::new(Config {
         identity,
         proxy: Some(pageon_transport::Proxy::all(&url).unwrap()),
-        extra_roots: ca(),
+        roots: ca(),
         max_body: 1 << 20,
     })
     .unwrap()
@@ -877,4 +877,67 @@ async fn a_socks5_proxy_never_gets_a_vetted_out_address() {
         .err()
         .unwrap();
     assert!(matches!(e, Error::Blocked(_)), "{e:?}");
+}
+
+/// Without roots of its own a transport trusts the bundled web PKI roots, or instead the PEM
+/// bundle `SSL_CERT_FILE` names. The variable is read per process, so the trusting half runs
+/// in a child of this test binary.
+#[tokio::test]
+async fn ssl_cert_file_replaces_the_bundled_roots() {
+    const CHILD: &str = "PAGEON_TEST_CERT_FILE_CHILD";
+    let child = std::env::var_os(CHILD).is_some();
+    if !child && std::env::var_os("SSL_CERT_FILE").is_some() {
+        return; // the operator's own bundle decides; nothing to compare
+    }
+    let l = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let port = l.local_addr().unwrap().port();
+    let acceptor = acceptor(&[b"h2"]);
+    tokio::spawn(async move {
+        while let Ok((s, _)) = l.accept().await {
+            let a = acceptor.clone();
+            tokio::spawn(async move {
+                let _ = a.accept(s).await;
+            });
+        }
+    });
+    for identity in identities() {
+        let t = Transport::new(Config {
+            identity,
+            proxy: None,
+            roots: Vec::new(),
+            max_body: 1 << 20,
+        })
+        .unwrap();
+        let r = t
+            .send(get(format!("https://localhost:{port}/")), &route(""))
+            .await;
+        match r {
+            // The handshake passed; the server then hung up.
+            Err(Error::Tls(e)) if child => panic!("{identity:?}: {e}"),
+            _ if child => {}
+            Err(Error::Tls(e)) => assert!(e.to_lowercase().contains("issuer"), "{identity:?}: {e}"),
+            other => panic!("{identity:?}: the test CA was trusted: {:?}", other.err()),
+        }
+    }
+    if child {
+        return;
+    }
+    let run = |file: std::path::PathBuf| {
+        std::process::Command::new(std::env::current_exe().unwrap())
+            .args(["--exact", "ssl_cert_file_replaces_the_bundled_roots"])
+            .env(CHILD, "1")
+            .env("SSL_CERT_FILE", file)
+            .output()
+            .unwrap()
+    };
+    let out = run(fixture("ca.pem"));
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stdout)
+    );
+    // A file with no certificate fails at setup, not silently with no roots.
+    let out = run(fixture("key.pem"));
+    assert!(!out.status.success());
+    assert!(String::from_utf8_lossy(&out.stdout).contains("SSL_CERT_FILE"));
 }

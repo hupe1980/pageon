@@ -5,7 +5,7 @@ WebSockets and socket counters. It speaks as one of two identities:
 
 | Identity | TLS | HTTP/2 |
 | --- | --- | --- |
-| `Agent` (default) | rustls with the platform verifier | 1 MiB stream window, 4 MiB connection window, no push |
+| `Agent` (default) | rustls with the Mozilla roots (`webpki-roots`) | 1 MiB stream window, 4 MiB connection window, no push |
 | `Chrome` (feature `chrome`) | BoringSSL (`boring`) with Chrome 159's ClientHello (JA4 `t13d1517h2_8daaf6152771_cb7bf5808d99`) | Chrome's settings, order, windows and HEADERS priority (Akamai `1:65536;2:0;4:6291456;6:262144\|15663105\|0\|m,a,s,p`) |
 
 It knows nothing of Fetch, cookies or policy: `pageon-env` decides what may be sent and with
@@ -17,6 +17,9 @@ which headers. The transport decides how:
 - **Reuse.** A connection, a TLS session and a DNS answer are reused only under an identical
   `Route` (grant and top-level site) and origin. At most 6 connections per origin, 64 in all,
   idle for at most 90 s.
+- **Roots.** Both identities trust the bundled Mozilla roots, as Chrome ships its own store:
+  verification is the same on every machine and loads no system framework. `SSL_CERT_FILE`
+  names a PEM bundle to trust instead (a corporate CA).
 - **Preconnect.** `Transport::preconnect` opens and pools a connection ahead of its first
   request, under the same vetting, proxy and route; a request started meanwhile waits for it.
 - **Retries.** A request that may have reached the server is never resent. A `GET`, `HEAD` or

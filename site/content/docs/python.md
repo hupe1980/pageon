@@ -20,7 +20,7 @@ python -m pip install pageon
 
 | System | Wheel platform |
 | --- | --- |
-| macOS 11+ on Apple silicon | `macosx_11_0_arm64` |
+| macOS 13+ on Apple silicon | `macosx_13_0_arm64` |
 | Linux x86-64 with glibc 2.35+ | `manylinux_2_35_x86_64` |
 | Linux ARM64 with glibc 2.35+ | `manylinux_2_35_aarch64` |
 
@@ -35,7 +35,7 @@ python -m pip install ./bindings/python
 
 `Browser()` checks `binary=`, `PAGEON_BIN`, the Python environment’s scripts directory and then `PATH`. A version mismatch produces a warning during startup.
 
-If HTTP setup fails on minimal Linux, install the distribution’s CA certificates, check proxy settings and restart the browser. Local files work without a system CA bundle.
+pageon trusts its bundled Mozilla roots. Behind a TLS-inspecting proxy, set `SSL_CERT_FILE` to a PEM bundle with its CA before starting the browser.
 
 ## A session
 

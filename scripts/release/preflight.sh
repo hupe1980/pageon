@@ -45,6 +45,14 @@ if ! git merge-base --is-ancestor "$tagged" "$main"; then
   exit 1
 fi
 
+# The bundled trust roots follow Mozilla's distrust decisions only as current as these crates.
+stale="$(cargo update --dry-run -p webpki-roots -p webpki-root-certs 2>&1 | grep -E 'Updating webpki-root' || true)"
+if [ -n "$stale" ]; then
+  echo "preflight: newer trust roots are published; run cargo update -p webpki-roots -p webpki-root-certs" >&2
+  echo "$stale" >&2
+  exit 1
+fi
+
 if ! "$here/changelog-section.sh" "$version" >/dev/null; then
   echo "preflight: CHANGELOG.md has no notes for $version" >&2
   exit 1

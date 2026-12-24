@@ -6,7 +6,14 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Changed
+
+- HTTPS trusts the bundled Mozilla roots for both identities, as Chrome ships its own store; `SSL_CERT_FILE` names a PEM bundle to trust instead (a corporate CA). The system keychain is no longer consulted.
+- macOS builds and wheels require macOS 13 or later.
+
 ### Performance
+
+- Processes start with a third fewer instructions and half the page faults: the binary no longer links CoreFoundation and Security (549 system images loaded at start, now 84) and uses macOS 13's chained fixups. A sandboxed one-shot fetch finishes about 2.4 ms sooner.
 
 - Pages start their JavaScript from a V8 startup snapshot built into the binary: creating a document's or frame's context takes 0.4 ms instead of 1.4 ms, and warm opens of pages with scripts take a third to a half less time (catalog 3.7 → 2.5 ms). The binary grows by 1.3 MB.
 

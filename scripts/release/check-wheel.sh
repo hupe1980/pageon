@@ -24,7 +24,7 @@ if target:
     expected = {
         "x86_64-unknown-linux-gnu": ("Linux", "x86_64", "manylinux_2_35_x86_64"),
         "aarch64-unknown-linux-gnu": ("Linux", "aarch64", "manylinux_2_35_aarch64"),
-        "aarch64-apple-darwin": ("Darwin", "arm64", "macosx_11_0_arm64"),
+        "aarch64-apple-darwin": ("Darwin", "arm64", "macosx_13_0_arm64"),
     }
     actual = (platform.system(), platform.machine(), tag.split("-")[-1])
     if expected.get(target) != actual:

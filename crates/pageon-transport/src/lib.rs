@@ -109,8 +109,9 @@ pub struct Config {
     pub identity: Identity,
     /// A proxy for public and private grants (never for loopback).
     pub proxy: Option<Proxy>,
-    /// Extra trusted roots (DER), for tests with a local certificate.
-    pub extra_roots: Vec<Vec<u8>>,
+    /// Trusted roots (DER) instead of the bundled web PKI roots; empty: those, or the PEM
+    /// bundle `SSL_CERT_FILE` names.
+    pub roots: Vec<Vec<u8>>,
     /// Largest decoded body.
     pub max_body: u64,
 }
@@ -120,7 +121,7 @@ impl Default for Config {
         Self {
             identity: Identity::Agent,
             proxy: Proxy::from_env(),
-            extra_roots: Vec::new(),
+            roots: Vec::new(),
             max_body: 64 << 20,
         }
     }
@@ -187,7 +188,7 @@ impl Transport {
     /// A transport. Fails only when TLS cannot be configured.
     pub fn new(config: Config) -> Result<Self, Error> {
         Ok(Self {
-            tls: tls::Tls::new(config.identity, &config.extra_roots)?,
+            tls: tls::Tls::new(config.identity, &config.roots)?,
             pool: pool::Pool::default(),
             dns: dns::Resolver::default(),
             counters: Arc::default(),

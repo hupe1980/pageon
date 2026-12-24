@@ -107,30 +107,51 @@ fn tls_error(e: impl std::fmt::Display) -> Error {
     Error::Tls(e.to_string())
 }
 
+/// The certificates of a PEM bundle, as OpenSSL reads `SSL_CERT_FILE`.
+fn cert_file(path: &std::path::Path) -> Result<Vec<Vec<u8>>, Error> {
+    use rustls::pki_types::{CertificateDer, pem::PemObject};
+    let fail =
+        |e: &dyn std::fmt::Display| Error::Tls(format!("SSL_CERT_FILE {}: {e}", path.display()));
+    let certs = CertificateDer::pem_file_iter(path)
+        .map_err(|e| fail(&e))?
+        .map(|c| c.map(|c| c.to_vec()))
+        .collect::<Result<Vec<_>, _>>()
+        .map_err(|e| fail(&e))?;
+    if certs.is_empty() {
+        return Err(fail(&"no certificates"));
+    }
+    Ok(certs)
+}
+
 impl Tls {
-    pub fn new(identity: Identity, extra_roots: &[Vec<u8>]) -> Result<Self, Error> {
+    /// `roots` (DER) replace the bundled web PKI roots when not empty; when empty, the
+    /// PEM bundle `SSL_CERT_FILE` names does, if set.
+    pub fn new(identity: Identity, roots: &[Vec<u8>]) -> Result<Self, Error> {
+        let file;
+        let roots = match std::env::var_os("SSL_CERT_FILE") {
+            Some(path) if roots.is_empty() => {
+                file = cert_file(std::path::Path::new(&path))?;
+                &file[..]
+            }
+            _ => roots,
+        };
         match identity {
             Identity::Agent => {
                 let provider = Arc::new(rustls::crypto::aws_lc_rs::default_provider());
-                let builder = rustls::ClientConfig::builder_with_provider(provider.clone())
+                let mut store = rustls::RootCertStore::empty();
+                if roots.is_empty() {
+                    store.extend(webpki_roots::TLS_SERVER_ROOTS.iter().cloned());
+                }
+                for der in roots {
+                    store
+                        .add(rustls::pki_types::CertificateDer::from(der.clone()))
+                        .map_err(tls_error)?;
+                }
+                let config = rustls::ClientConfig::builder_with_provider(provider)
                     .with_safe_default_protocol_versions()
-                    .map_err(tls_error)?;
-                let config = if extra_roots.is_empty() {
-                    let v = rustls_platform_verifier::Verifier::new(provider).map_err(tls_error)?;
-                    builder
-                        .dangerous()
-                        .with_custom_certificate_verifier(Arc::new(v))
-                        .with_no_client_auth()
-                } else {
-                    // Tests: a local CA instead of the platform's roots.
-                    let mut roots = rustls::RootCertStore::empty();
-                    for der in extra_roots {
-                        roots
-                            .add(rustls::pki_types::CertificateDer::from(der.clone()))
-                            .map_err(tls_error)?;
-                    }
-                    builder.with_root_certificates(roots).with_no_client_auth()
-                };
+                    .map_err(tls_error)?
+                    .with_root_certificates(store)
+                    .with_no_client_auth();
                 Ok(Self::Agent {
                     base: Arc::new(config),
                     routes: Mutex::default(),
@@ -138,8 +159,7 @@ impl Tls {
             }
             #[cfg(feature = "chrome")]
             Identity::Chrome => Ok(Self::Chrome(
-                crate::chrome::Tls::new(&crate::profile::CHROME, extra_roots)
-                    .map_err(Error::Tls)?,
+                crate::chrome::Tls::new(&crate::profile::CHROME, roots).map_err(Error::Tls)?,
             )),
         }
     }
