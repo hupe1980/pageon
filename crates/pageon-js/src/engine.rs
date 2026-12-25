@@ -3,7 +3,6 @@
 use std::cell::RefCell;
 use std::rc::Rc;
 use std::sync::OnceLock;
-use std::sync::mpsc;
 use std::time::Duration;
 
 use pageon_dom::{Dom, NodeId};
@@ -21,7 +20,8 @@ use crate::{PageError, PageErrorKind};
 /// Limits on page scripts.
 #[derive(Debug, Clone, Copy)]
 pub struct Limits {
-    /// Wall time one task (script, timer, event) may run.
+    /// Wall time one task (script, timer, event) may run. A task over it is ended within an
+    /// eighth of the limit more.
     pub task: Duration,
     /// JavaScript heap limit in bytes.
     pub heap: usize,
@@ -255,6 +255,8 @@ pub struct Engine {
     /// The security token of the engine's main-world contexts (one origin per engine).
     token: Option<v8::Global<v8::Value>>,
     handle: v8::IsolateHandle,
+    /// Started with the first task.
+    watchdog: Option<crate::watchdog::Watchdog>,
     // Last: handles above are released before the isolate goes.
     isolate: v8::SharedIsolate,
 }
@@ -600,6 +602,7 @@ impl Engine {
             handles: Default::default(),
             next_handle: 0,
             token: None,
+            watchdog: None,
         }
     }
 
@@ -810,24 +813,23 @@ impl Engine {
 
     /// Runs `f` with the time-limit watchdog armed; returns whether it terminated the task.
     pub(crate) fn guarded<T>(&mut self, f: impl FnOnce(&mut Self) -> T) -> (T, bool) {
+        CURRENT.with(|c| *c.borrow_mut() = Some((self.handle.clone(), self.memory_hit.clone())));
         let handle = self.handle.clone();
-        CURRENT.with(|c| *c.borrow_mut() = Some((handle.clone(), self.memory_hit.clone())));
-        let (tx, rx) = mpsc::channel::<()>();
         let limit = self.limits.task;
-        let (r, fired) = std::thread::scope(|s| {
-            let watchdog = s.spawn(move || {
-                if let Err(mpsc::RecvTimeoutError::Timeout) = rx.recv_timeout(limit) {
-                    handle.terminate_execution();
-                    true
-                } else {
-                    false
-                }
-            });
-            let r = f(self);
-            self.adopt();
-            drop(tx);
-            (r, watchdog.join().unwrap_or(false))
+        if self.watchdog.as_ref().is_some_and(|w| !w.alive()) {
+            std::mem::forget(self.watchdog.take());
+        }
+        let watchdog = self.watchdog.get_or_insert_with(|| {
+            // No thread, no time limit: no task runs without one.
+            crate::watchdog::Watchdog::new(limit, move || {
+                handle.terminate_execution();
+            })
+            .unwrap_or_else(|e| panic!("cannot start the watchdog thread: {e}"))
         });
+        let armed = watchdog.arm();
+        let r = f(self);
+        self.adopt();
+        let fired = self.watchdog.as_ref().is_some_and(|w| w.disarm(armed));
         let locker = self.isolate.lock();
         if fired || locker.is_execution_terminating() {
             locker.cancel_terminate_execution();

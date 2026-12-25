@@ -25,6 +25,8 @@ mod select;
 mod serialize;
 pub mod snapshot;
 mod streams;
+mod watchdog;
+pub use watchdog::forked;
 
 pub use dom::editing::Clip;
 pub use dom::input::{Button, ClickKind, DragKind, Dragged, Mods, agent_chord, chord, key_name};

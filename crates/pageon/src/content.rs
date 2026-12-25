@@ -93,8 +93,10 @@ fn lookahead(
     // inheritable again (this process never spawns programs, so nothing is lost).
     #[cfg(target_os = "linux")]
     inherit_all(4096, 1 << 48);
-    // SAFETY: the content process has one thread here (single-threaded V8 platform, the
-    // watchdog only lives while a script runs), so the child is a complete copy.
+    // SAFETY: the content process runs its engine on this thread (single-threaded V8
+    // platform). Its only other thread is the script watchdog, which sleeps here (no task
+    // is armed at the command loop), holds no lock and allocates nothing; the child has no
+    // such thread and is told so, and starts its own with its first task.
     let pid = unsafe { libc::fork() };
     if pid < 0 {
         return Err(format!(
@@ -103,6 +105,7 @@ fn lookahead(
         ));
     }
     if pid == 0 {
+        pageon_js::forked();
         let mut result = crate::Lookahead::default();
         for a in actions {
             match tab.act(a) {
