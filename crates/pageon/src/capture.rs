@@ -9,6 +9,7 @@
 
 use foldhash::HashMap;
 use std::collections::BTreeMap;
+use std::rc::Rc;
 
 use pageon_agent::capture::{
     AxNode as CAxNode, AxProperty, AxValue, DocRef, DocumentSnapshot, DomSnapshot, Frame as CFrame,
@@ -110,7 +111,7 @@ impl Strings {
 /// The layout facts of one element, as the views read them.
 struct Facts {
     bounds: [f64; 4],
-    styles: std::rc::Rc<[String; 8]>,
+    styles: Rc<[String; 8]>,
     clipped: bool,
     paint: i64,
     /// A scroll container's `[scrollLeft, scrollTop, scrollWidth, scrollHeight]`.
@@ -142,14 +143,94 @@ pub(crate) fn content_size(layout: &Layout, owner: NodeId) -> Option<Viewport> {
     })
 }
 
-/// Builds the capture of `doc` at `viewport`; also returns whether layout failed anywhere.
-pub(crate) fn build(doc: &Document, viewport: Viewport) -> (Capture, bool) {
+/// What a capture is made from: equal keys, equal captures.
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) struct Key {
+    viewport: Viewport,
+    frames: Vec<FrameKey>,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+struct FrameKey {
+    parent: Option<usize>,
+    owner: Option<NodeId>,
+    url: String,
+    origin: String,
+    failed: bool,
+    document: Option<DocumentKey>,
+}
+
+/// The layout stands for the sheets, images, sizes, scroll positions and pointer states it was
+/// made from.
+#[derive(Debug, Clone, PartialEq)]
+struct DocumentKey {
+    nav: u32,
+    edits: u64,
+    layout: u64,
+    scroll: (f32, f32),
+    modals: Vec<NodeId>,
+    focused: Option<NodeId>,
+    drop_targets: Vec<NodeId>,
+}
+
+impl Key {
+    pub(crate) fn of(doc: &Document, viewport: Viewport) -> Self {
+        let mut layouts = Vec::new();
+        let frames = entries(doc)
+            .into_iter()
+            .map(|e| {
+                let layout = e.doc.map(|d| d.layout(viewport_of(&e, &layouts, viewport)));
+                let document = e.doc.zip(layout.as_ref()).map(|(d, l)| DocumentKey {
+                    nav: d.nav,
+                    edits: d.dom().edits(),
+                    layout: l.serial(),
+                    scroll: l.viewport_scroll(),
+                    modals: d.modals().to_vec(),
+                    focused: d.focused(),
+                    drop_targets: d.drop_targets().to_vec(),
+                });
+                layouts.push(layout);
+                FrameKey {
+                    parent: e.parent,
+                    owner: e.owner,
+                    url: e.url,
+                    origin: e.origin,
+                    failed: e.failed,
+                    document,
+                }
+            })
+            .collect();
+        Self { viewport, frames }
+    }
+}
+
+/// Whether two captures say the same.
+pub(crate) fn same(a: &Capture, b: &Capture) -> bool {
+    serde_json::to_string(a).ok() == serde_json::to_string(b).ok()
+}
+
+/// The viewport of a frame: its owner's content box in the layout of its parent.
+fn viewport_of(e: &Entry<'_>, layouts: &[Option<Rc<Layout>>], top: Viewport) -> Viewport {
+    match (e.parent, e.owner) {
+        (Some(p), Some(o)) => layouts[p]
+            .as_ref()
+            .and_then(|l| content_size(l, o))
+            .unwrap_or(Viewport {
+                width: 300,
+                height: 150,
+            }),
+        _ => top,
+    }
+}
+
+/// Builds the capture of `doc` at `viewport`.
+pub(crate) fn build(doc: &Document, viewport: Viewport) -> Capture {
     let frames = entries(doc);
     let mut strings = Strings::default();
     let mut documents = Vec::new();
     let mut out_frames = Vec::new();
     let mut title = String::new();
-    let mut layouts: Vec<Option<std::rc::Rc<Layout>>> = Vec::new();
+    let mut layouts: Vec<Option<Rc<Layout>>> = Vec::new();
     let mut layout_failed = false;
     for (fi, entry) in frames.iter().enumerate() {
         let frame_id = format!("F{fi}");
@@ -173,17 +254,7 @@ pub(crate) fn build(doc: &Document, viewport: Viewport) -> (Capture, bool) {
             });
             continue;
         };
-        let vp = match (entry.parent, entry.owner) {
-            (Some(p), Some(o)) => layouts[p]
-                .as_ref()
-                .and_then(|l| content_size(l, o))
-                .unwrap_or(Viewport {
-                    width: 300,
-                    height: 150,
-                }),
-            _ => viewport,
-        };
-        let layout = fdoc.layout(vp);
+        let layout = fdoc.layout(viewport_of(entry, &layouts, viewport));
         let usable = layout.error().is_none();
         layout_failed |= !usable;
         let interaction = pageon_ax::Interaction {
@@ -256,7 +327,7 @@ pub(crate) fn build(doc: &Document, viewport: Viewport) -> (Capture, bool) {
             .collect();
         extras.insert("challenge".to_string(), list.join(","));
     }
-    let capture = Capture {
+    Capture {
         schema: SCHEMA,
         url: doc.final_url().to_string(),
         title,
@@ -287,8 +358,7 @@ pub(crate) fn build(doc: &Document, viewport: Viewport) -> (Capture, bool) {
             nav_counter: doc.nav,
             ..Meta::default()
         },
-    };
-    (capture, layout_failed)
+    }
 }
 
 use pageon_agent::Capture;
@@ -434,7 +504,7 @@ fn document(
 fn element_facts(
     l: &Layout,
     id: NodeId,
-    read: &mut impl FnMut(NodeId) -> Option<std::rc::Rc<[String; 8]>>,
+    read: &mut impl FnMut(NodeId) -> Option<Rc<[String; 8]>>,
 ) -> Option<Facts> {
     if l.css_visibility(id) == pageon_layout::Visibility::NotRendered {
         return None;

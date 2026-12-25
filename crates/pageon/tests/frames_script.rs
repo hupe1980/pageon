@@ -353,7 +353,7 @@ fn replacing_only_the_child_document_invalidates_its_targets() {
     };
     let first = load();
     let second = load();
-    let mut capture = first.capture(Default::default());
+    let mut capture = std::rc::Rc::unwrap_or_clone(first.capture(Default::default()));
     let mut episode = Episode::new(Budget::o200k(4000), Mode::Full);
     let view = episode.observe(&capture);
     let parent = find(&view, "button", "Parent");

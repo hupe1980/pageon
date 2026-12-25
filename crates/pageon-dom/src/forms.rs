@@ -67,6 +67,7 @@ impl Dom {
 
     /// The internals of an element, for changes.
     pub fn internals_mut(&mut self, id: NodeId) -> &mut Internals {
+        self.changes += 1;
         self.internals.entry(id).or_default()
     }
 

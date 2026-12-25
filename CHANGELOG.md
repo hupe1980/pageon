@@ -10,6 +10,7 @@ All notable changes to this project are documented here. The format follows
 
 - `pageon_dom::Dom::get_mut` is no longer public; use the setters. `StyleChange::Children` names the child.
 - `Document::dom_mut` detaches the document from its page's scripts: from then on it is the holder's own.
+- `Document::capture` returns an `Rc<Capture>`: the same one while the page has not changed.
 
 ### Added
 
@@ -27,6 +28,7 @@ All notable changes to this project are documented here. The format follows
 - Pages take about 7 % less CPU on nine recorded sites (up to 15 % on github.com): `getElementById`, `window[name]`, id selectors and `compareDocumentPosition` no longer walk the document, and calls from scripts reach it faster.
 - The next page of a site runs the scripts it shares with the pages before it from compiled code: on nine recorded sites a second visit takes about 18 % less CPU, a third 24 %.
 - A page is laid out once: views read the layout the page's scripts measure with. Opening the nine sites takes about 6 % less CPU (up to 11 %), an action in a session about 29 % less (up to 46 %), and memory falls by up to 17 %.
+- The page is captured for the agent once per state, not again to find an action's target and to write its reply: an action takes about another 34 % less CPU (up to 50 %).
 - `pageon fetch` exits once its output is written, without freeing the page first.
 
 ### Fixed

@@ -311,7 +311,7 @@ fn episodes_diff_native_observations() {
 #[test]
 fn layout_failure_is_stated() {
     let doc = pageon::parse("<p>x</p>", "https://a.test/");
-    let mut cap = doc.capture(Viewport::default());
+    let mut cap = std::rc::Rc::unwrap_or_clone(doc.capture(Viewport::default()));
     // A capture marked as built without geometry announces it in the header.
     cap.extras.insert("layout".into(), "unavailable".into());
     let text = pageon_agent::ax(&cap, Budget::o200k(4000));

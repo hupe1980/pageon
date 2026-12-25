@@ -643,6 +643,7 @@ pub(crate) fn fetch(
         source,
         usage,
         laid_out: std::cell::RefCell::default(),
+        captured: std::cell::RefCell::default(),
     })))
 }
 

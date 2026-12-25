@@ -155,6 +155,8 @@ pub struct Document {
     /// The last layout and the hash of what it was made from: views and actions between
     /// changes share it, and a changed page reuses its parsed sheets.
     pub(crate) laid_out: std::cell::RefCell<Option<(u64, Rc<Layout>)>>,
+    /// The last capture and what it was made from: actions and views between changes share it.
+    pub(crate) captured: std::cell::RefCell<Option<(capture::Key, Rc<Capture>)>>,
 }
 
 /// A document whose scripts keep running (in a tab): its engine, realm and live DOM.
@@ -472,6 +474,7 @@ pub(crate) fn parse_without_frames(html: &str, base_url: &str) -> Document {
         source: None,
         usage: None,
         laid_out: std::cell::RefCell::default(),
+        captured: std::cell::RefCell::default(),
     }
 }
 
@@ -696,9 +699,22 @@ impl Document {
 
     /// The page state the agent views read (DOM, layout and accessibility tree of every frame),
     /// laid out at `viewport`. Feed it to an [`Episode`] for refs that persist across steps and
-    /// for diffs.
-    pub fn capture(&self, viewport: Viewport) -> Capture {
-        capture::build(self, viewport).0
+    /// for diffs. Asked again of an unchanged page, it is the same one.
+    pub fn capture(&self, viewport: Viewport) -> Rc<Capture> {
+        let key = capture::Key::of(self, viewport);
+        let kept = self.captured.borrow_mut().take();
+        let c = match kept.filter(|(k, _)| *k == key) {
+            Some((_, c)) => {
+                debug_assert!(
+                    capture::same(&c, &capture::build(self, viewport)),
+                    "a kept capture is not the page's"
+                );
+                c
+            }
+            None => Rc::new(capture::build(self, viewport)),
+        };
+        *self.captured.borrow_mut() = Some((key, c.clone()));
+        c
     }
 
     /// The agent view: landmarks, headings, quoted text and actionable elements with refs, cut to

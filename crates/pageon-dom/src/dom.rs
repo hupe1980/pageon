@@ -295,7 +295,7 @@ pub struct Dom {
     /// Live ranges and the selection (see [`crate::ranges`]).
     pub(crate) ranges: crate::ranges::Ranges,
     /// Mutable accesses so far (see [`Dom::changes`]).
-    changes: u64,
+    pub(crate) changes: u64,
     /// Those of `changes` that only point elsewhere.
     pub(crate) pointings: u64,
     /// Open popovers, in the order they were shown.

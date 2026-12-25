@@ -1401,7 +1401,11 @@ fn doc_at<'a>(root: &'a mut Document, path: &[usize]) -> Option<&'a mut Document
 /// Copies the live state of every document (DOM, modals, focus, errors) into its snapshot.
 pub(crate) fn refresh(doc: &mut Document) {
     if let Some(live) = &doc.live {
-        doc.dom = live.dom.borrow().clone();
+        let dom = live.dom.borrow();
+        if dom.changes() != doc.dom.changes() {
+            doc.dom = dom.clone();
+        }
+        drop(dom);
         let engine = live.engine.borrow();
         if let Some(r) = engine.realm(live.realm) {
             let st = r.st.borrow();

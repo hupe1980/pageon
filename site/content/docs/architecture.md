@@ -54,7 +54,8 @@ decide what an agent sees and what a page can do, and reuses proven components f
   lay out only what changed: unchanged subtrees, shaped text and layout results carry over
   between layouts. A stylesheet change restyles only the elements its rules can reach; a changed
   `@keyframes` restyles the page. The agent's views read that same layout, so a page is laid out
-  once. Tests compare each step with a fresh layout.
+  once, and they share one capture of the page until it changes. Tests compare each step with a
+  fresh layout.
 - **Safety in code, not in prompts.** Policy, secrets and approvals live in the broker, outside
   the page process and outside the model.
 - **Bindings from standards.** The DOM surface is generated from the specifications' WebIDL;

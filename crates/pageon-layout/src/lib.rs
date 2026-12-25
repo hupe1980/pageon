@@ -325,6 +325,8 @@ pub const CONTAINER_ROUNDS: usize = 8;
 
 /// A laid-out document.
 pub struct Layout {
+    /// Which layout this is, of all this process made.
+    serial: u64,
     tree: Tree,
     own: Option<Own>,
     viewport: Viewport,
@@ -424,6 +426,12 @@ impl Layout {
             l = Self::once(dom, viewport, stylesheets, base_url, opts, Some(l));
         }
         l
+    }
+
+    /// Which layout this is: no other has the number, and only the viewport's scroll position
+    /// ([`Layout::viewport_scroll`]) changes on a layout that keeps it.
+    pub fn serial(&self) -> u64 {
+        self.serial
     }
 
     /// The content box of a query container; none when it has no box.
@@ -541,7 +549,9 @@ impl Layout {
             })
             .map(|n| n.id)
             .collect();
+        static MADE: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
         let mut l = Self {
+            serial: MADE.fetch_add(1, std::sync::atomic::Ordering::Relaxed),
             tree,
             own,
             viewport,
