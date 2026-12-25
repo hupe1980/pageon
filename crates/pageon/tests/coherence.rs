@@ -11,7 +11,11 @@ use pageon::{LoadOptions, Replay, Sandbox, SandboxOptions, Session};
 const CHECKS: &str = r#"<!doctype html><title>checks</title><div id=box>box</div><button id=b>Go</button><pre id=out>running</pre><script>
 const results = {};
 const ok = (name, cond, detail) => { results[name] = cond ? true : String(detail); };
-const done = () => { out.textContent = JSON.stringify(results); };
+// The line holds the count and what failed: a view cuts a long text.
+const done = () => {
+  const bad = Object.fromEntries(Object.entries(results).filter(([, v]) => v !== true));
+  out.textContent = JSON.stringify({ checks: Object.keys(results).length, ...bad });
+};
 (async () => {
   // A dialog that leaves after its exit animation (the pattern UI libraries use).
   const a = box.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 300, fill: 'forwards' });
@@ -74,6 +78,41 @@ const done = () => { out.textContent = JSON.stringify(results); };
   st.cancel();
   box.style.opacity = '';
   ok('timing', box.animate([], { duration: 50, delay: 10 }).effect.getComputedTiming().endTime === 60, 'endTime');
+
+  // Text tracks: a player adds its caption tracks and listens for changes while it sets up.
+  const video = document.createElement('video');
+  const tl = video.textTracks;
+  let added = null;
+  let trackChanges = 0;
+  tl.addEventListener('addtrack', (e) => { added = e.track; });
+  tl.addEventListener('change', () => { trackChanges += 1; });
+  const tt = video.addTextTrack('captions', 'English', 'en');
+  ok('text track listed', tl === video.textTracks && tl.length === 1 && tl[0] === tt && Array.from(tl)[0] === tt && tl instanceof TextTrackList && 'length' in tl, tl.length);
+  ok('text track values', tt.kind === 'captions' && tt.label === 'English' && tt.language === 'en' && tt.mode === 'hidden' && tt instanceof TextTrack, tt.mode);
+  const c2 = new VTTCue(5, 6, 'cue-text-two');
+  const c1 = new VTTCue(1, 2, 'one');
+  tt.addCue(c2);
+  tt.addCue(c1);
+  ok('cues in time order', tt.cues.length === 2 && tt.cues[0] === c1 && c1.track === tt && tt.activeCues.length === 0, tt.cues.length);
+  tt.removeCue(c1);
+  tt.mode = 'showing';
+  tt.mode = 'nonsense';
+  let badKind = '';
+  try { video.addTextTrack('lyrics'); } catch (e) { badKind = e.name; }
+  await new Promise((r) => setTimeout(r, 1));
+  ok('text track events', added === tt && trackChanges === 1 && tt.mode === 'showing' && tt.cues.length === 1 && c1.track === null, trackChanges);
+  // A `<track>` element has an unloaded track, listed before the ones script adds.
+  const marked = document.createElement('track');
+  marked.setAttribute('kind', 'chapters');
+  marked.setAttribute('srclang', 'de');
+  marked.src = '/captions.vtt';
+  video.append(marked);
+  document.body.append(video);
+  ok('track element has a track', marked.track === marked.track && marked.track.mode === 'disabled' && marked.kind === 'chapters' && marked.track.language === 'de' && marked.track.cues === null && marked.readyState === 0 && video.textTracks.length === 2 && video.textTracks[0] === marked.track && video.textTracks[1] === tt, video.textTracks.length);
+  // A write through an element stays on that element.
+  const first = document.createElement('video');
+  ok('own write stays own', (() => { const d = document.createElement('div'); d.getAnimations = 1; return typeof document.createElement('div').getAnimations === 'function'; })() && first.textTracks.length === 0, 'shared');
+  ok('unknown track kind throws', badKind === 'TypeError' && document.createElement('audio').textTracks.length === 0, badKind);
 
   // The scheduler: priorities, continuations, delays, aborts and priority changes.
   const order = [];
@@ -163,7 +202,7 @@ fn results(text: &str) -> serde_json::Map<String, serde_json::Value> {
 
 fn failed(r: &serde_json::Map<String, serde_json::Value>) -> Vec<String> {
     r.iter()
-        .filter(|(_, v)| **v != serde_json::Value::Bool(true))
+        .filter(|(k, _)| *k != "checks")
         .map(|(k, v)| format!("{k}: {v}"))
         .collect()
 }
@@ -178,7 +217,7 @@ fn out_of(view: &str) -> String {
         .unwrap_or_else(|| panic!("no output line: {view}"))
 }
 
-const EXPECTED: usize = 38;
+const EXPECTED: usize = 45;
 
 #[test]
 fn the_platform_checks_pass_in_process() {
@@ -203,7 +242,7 @@ fn the_platform_checks_pass_in_process() {
         .unwrap_or_else(|e| panic!("{e}"));
     let r = results(&out_of(&tab.observe_full()));
     assert!(only_zone(&r).is_empty(), "{:#?}", only_zone(&r));
-    assert_eq!(r.len(), EXPECTED, "{r:#?}");
+    assert_eq!(r["checks"], EXPECTED, "{r:#?}");
     // The beacon is a request like any other: sent, and logged; the private one is refused.
     let beacon = env.headers("POST", "https://c.test/collect");
     assert!(
@@ -212,6 +251,13 @@ fn the_platform_checks_pass_in_process() {
             .any(|(k, v)| k == "content-type" && v.starts_with("text/plain")),
         "{beacon:?}"
     );
+    // A text track is script data: its file is not fetched and its cue text is in no view.
+    assert!(
+        !env.urls().iter().any(|u| u.contains("captions.vtt")),
+        "{:?}",
+        env.urls()
+    );
+    assert!(!tab.observe_full().contains("cue-text"));
     assert!(
         !env.urls().iter().any(|u| u.contains("127.0.0.1")),
         "{:?}",
@@ -249,7 +295,7 @@ fn the_platform_checks_pass_caged() {
         &sb.observe_tab(t, true).unwrap_or_else(|e| panic!("{e}")),
     ));
     assert!(failed(&r).is_empty(), "{:#?}", failed(&r));
-    assert_eq!(r.len(), EXPECTED, "{r:#?}");
+    assert_eq!(r["checks"], EXPECTED, "{r:#?}");
 }
 
 #[test]

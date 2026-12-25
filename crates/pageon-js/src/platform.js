@@ -1,6 +1,6 @@
 // Platform APIs that are script on the virtual clock: Web Animations (timing, events and
-// promises; styles are not interpolated between keyframes), the Prioritized Task Scheduling
-// API, and navigator.sendBeacon (a POST through the page's own fetch, so the egress policy,
+// promises; styles are not interpolated between keyframes), media text tracks, the Prioritized
+// Task Scheduling API, and navigator.sendBeacon (a POST through the page's own fetch, so the egress policy,
 // guard and recording see it like any write). Evaluated on first use: the prelude installs
 // stubs that call it with the page's original fetch.
 ((fetch) => {
@@ -355,6 +355,159 @@
       get() { return timeline; }, configurable: true, enumerable: true,
     });
     for (const C of [Animation, AnimationEffect, KeyframeEffect, AnimationTimeline, DocumentTimeline, AnimationPlaybackEvent]) {
+      define(globalThis, C.name, C);
+    }
+  }
+
+  // ----- Text tracks -----
+  // A media element has no pipeline here, so a track only holds what script puts in it: players
+  // add their caption tracks and listen for `change` while they set up.
+  if (globalThis.HTMLMediaElement) {
+    const KINDS = ['subtitles', 'captions', 'descriptions', 'chapters', 'metadata'];
+    const MODES = ['disabled', 'hidden', 'showing'];
+    // An array-like, read-only view of `items`: indexed, iterable, with `length`.
+    const view = (o, items) => new Proxy(o, {
+      get(t, k) {
+        if (k === 'length') return items.length;
+        if (k === Symbol.iterator) return () => items[Symbol.iterator]();
+        if (typeof k === 'string' && /^\d+$/.test(k)) return items[k];
+        return Reflect.get(t, k);
+      },
+      has: (t, k) => k === 'length' || (typeof k === 'string' && /^\d+$/.test(k) ? k < items.length : k in t),
+    });
+    const fire = (list, type, track) => setTimeout(() => {
+      const e = new Event(type);
+      if (track) Object.defineProperty(e, 'track', { value: track, enumerable: true });
+      list.dispatchEvent(e);
+    }, 0);
+
+    class TextTrackCue {
+      constructor() { throw new TypeError('Illegal constructor'); }
+    }
+    Object.assign(TextTrackCue.prototype, listening);
+    class VTTCue extends TextTrackCue {
+      constructor(startTime, endTime, text) {
+        if (arguments.length < 3) throw new TypeError('VTTCue needs a start time, an end time and a text.');
+        const cue = Object.create(new.target.prototype);
+        hidden(cue, { __listeners: new Map(), __track: null });
+        Object.assign(cue, {
+          id: '', startTime: Number(startTime), endTime: Number(endTime), text: String(text),
+          pauseOnExit: false, onenter: null, onexit: null,
+        });
+        return cue;
+      }
+      get track() { return this.__track; }
+    }
+    class TextTrackCueList {
+      constructor() { throw new TypeError('Illegal constructor'); }
+      getCueById(id) { return [...this].find((c) => id !== '' && c.id === String(id)) || null; }
+    }
+    const cueList = (items) => view(Object.create(TextTrackCueList.prototype), items);
+
+    class TextTrack {
+      constructor() { throw new TypeError('Illegal constructor'); }
+      get kind() { return this.__kind; }
+      get label() { return this.__label; }
+      get language() { return this.__language; }
+      get id() { return ''; }
+      get inBandMetadataTrackDispatchType() { return ''; }
+      get mode() { return this.__mode; }
+      set mode(m) {
+        if (!MODES.includes(m) || m === this.__mode) return;
+        define(this, '__mode', m);
+        if (this.__list) fire(this.__list, 'change');
+      }
+      get cues() { return this.__mode === 'disabled' ? null : this.__view; }
+      // Nothing plays, so no cue is ever active.
+      get activeCues() { return this.__mode === 'disabled' ? null : this.__active; }
+      addCue(cue) {
+        if (!(cue instanceof TextTrackCue)) throw new TypeError('addCue needs a TextTrackCue.');
+        if (cue.__track) cue.__track.removeCue(cue);
+        const at = this.__cues.findIndex((c) => c.startTime > cue.startTime);
+        this.__cues.splice(at < 0 ? this.__cues.length : at, 0, cue);
+        define(cue, '__track', this);
+      }
+      removeCue(cue) {
+        const at = this.__cues.indexOf(cue);
+        if (at < 0) throw new DOMException('The cue is not in this track.', 'NotFoundError');
+        this.__cues.splice(at, 1);
+        define(cue, '__track', null);
+      }
+    }
+    Object.assign(TextTrack.prototype, listening);
+    TextTrack.prototype.oncuechange = null;
+
+    class TextTrackList {
+      constructor() { throw new TypeError('Illegal constructor'); }
+      getTrackById() { return null; }
+    }
+    Object.assign(TextTrackList.prototype, listening);
+    Object.assign(TextTrackList.prototype, { onchange: null, onaddtrack: null, onremovetrack: null });
+
+    const make = (kind, label, language, mode, list) => {
+      const cues = [];
+      const t = Object.create(TextTrack.prototype);
+      hidden(t, {
+        __listeners: new Map(), __kind: kind, __label: String(label), __language: String(language),
+        __mode: mode, __cues: cues, __view: cueList(cues), __active: cueList([]), __list: list,
+      });
+      return t;
+    };
+    const lists = new WeakMap();
+    const listOf = (el) => {
+      let l = lists.get(el);
+      if (!l) {
+        const o = Object.create(TextTrackList.prototype);
+        hidden(o, { __listeners: new Map(), __tracks: [], __added: [] });
+        l = view(o, o.__tracks);
+        lists.set(el, l);
+      }
+      // A `<track>` child has a track too: listed first, never loaded.
+      const marked = [...el.children].filter((c) => c.localName === 'track').map((c) => {
+        const t = c.track;
+        define(t, '__list', l);
+        return t;
+      });
+      l.__tracks.splice(0, l.__tracks.length, ...marked, ...l.__added);
+      return l;
+    };
+    Object.defineProperty(HTMLMediaElement.prototype, 'textTracks', {
+      get() { return listOf(this); }, configurable: true, enumerable: true,
+    });
+    hidden(HTMLMediaElement.prototype, {
+      addTextTrack(kind, label = '', language = '') {
+        if (!KINDS.includes(kind)) {
+          throw new TypeError(`The provided value '${kind}' is not a valid enum value of type TextTrackKind.`);
+        }
+        const list = listOf(this);
+        const t = make(kind, label, language, 'hidden', list);
+        list.__added.push(t);
+        list.__tracks.push(t);
+        fire(list, 'addtrack', t);
+        return t;
+      },
+    });
+    if (globalThis.HTMLTrackElement) {
+      const kindOf = (el) => {
+        const k = el.getAttribute('kind');
+        return k === null || k === '' ? 'subtitles' : KINDS.includes(k.toLowerCase()) ? k.toLowerCase() : 'metadata';
+      };
+      const trackOf = new WeakMap();
+      const accessor = (name, get, set) => Object.defineProperty(HTMLTrackElement.prototype, name, {
+        get, set, configurable: true, enumerable: true,
+      });
+      accessor('track', function () {
+        let t = trackOf.get(this);
+        if (!t) {
+          t = make(kindOf(this), this.getAttribute('label') || '', this.getAttribute('srclang') || '', 'disabled', null);
+          trackOf.set(this, t);
+        }
+        return t;
+      });
+      accessor('kind', function () { return kindOf(this); }, function (v) { this.setAttribute('kind', v); });
+      accessor('readyState', () => 0);
+    }
+    for (const C of [TextTrack, TextTrackList, TextTrackCue, TextTrackCueList, VTTCue]) {
       define(globalThis, C.name, C);
     }
   }

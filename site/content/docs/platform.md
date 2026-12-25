@@ -63,7 +63,7 @@ shared, service and nested workers, transferring anything but `ArrayBuffer`s, IM
 back to `history`), `document.write` after the page has loaded (it throws), `FontFace` (`document.fonts` reports
 the bundled fonts as loaded), `DOMMatrix`,
 image sizes before painting (`naturalWidth`, `decode`; views load no images: an image the page gives no size takes a 16×16 placeholder when it has a text alternative, as Chrome shows one, so an icon link keeps its box and name, and none otherwise), media playback (`<video>` and `<audio>`
-answer as a browser without the codec: `canPlayType()` is `""` and `play()` rejects), XML parsing (`DOMParser`
+answer as a browser without the codec: `canPlayType()` is `""` and `play()` rejects; `textTracks` and `addTextTrack()` hold the tracks and cues a player adds, a `<track>` element has an unloaded track, and no cue becomes active), XML parsing (`DOMParser`
 takes HTML only), canvas images and gradients, WebGL,
 Web Audio, showing notifications, WebRTC and WebTransport, HTTP/3.
 For automation clients: WebDriver classic and request interception (use origin sets or a

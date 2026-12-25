@@ -8,6 +8,7 @@ All notable changes to this project are documented here. The format follows
 
 ### Added
 
+- **Media elements have text tracks.** `video.textTracks`, `addTextTrack()`, `TextTrack`, `TextTrackList` and `VTTCue`: a player that adds its caption tracks while it sets up no longer fails on a missing list. Tracks hold the cues script gives them; nothing plays, so no cue becomes active; a `<track>` element has a track that is listed and never loaded.
 - **An animation's start time can be set.** `Animation.startTime` had no setter, so the assignment threw in strict code. Framer Motion assigns it on every animation it starts, and the throw kept its finish handler from writing the final style: sections that fade in on scroll stayed invisible and were left out of the page. Assigning a time re-times the animation, `null` holds it, and a finished animation starts again unless the new time still lies past its end. A finished animation keeps its start time, and `Animation.timeline` can be assigned.
 - Canvas pixels can be read and written: `createImageData`, `getImageData`, `putImageData` and `ImageData` (straight RGBA, 8 bits a channel, sRGB; at most 16384 pixels a side and 64 MiB, a `RangeError` beyond). A page that touches pixels in a layout effect, such as an animated logo, no longer fails there and replaces its content with an error view.
 

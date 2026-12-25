@@ -431,7 +431,7 @@ const PRELUDE: &str = r#"(() => {
       Object.defineProperty(PublicKeyCredential, name, { value: statics[name], writable: true, configurable: true });
     }
   }
-  // Web Animations, the scheduler and sendBeacon: loaded on first use (see platform.js).
+  // Web Animations, text tracks, the scheduler and sendBeacon: loaded on first use (see platform.js).
   {
     const fetch0 = globalThis.fetch;
     let loaded = false;
@@ -442,7 +442,7 @@ const PRELUDE: &str = r#"(() => {
           configurable: true,
           enumerable: o !== globalThis,
           get() { load(); return Reflect.get(o, n, this); },
-          set(v) { load(); Object.defineProperty(o, n, { value: v, writable: true, configurable: true }); },
+          set(v) { load(); Reflect.set(o, n, v, this); },
         });
       }
     };
@@ -451,6 +451,11 @@ const PRELUDE: &str = r#"(() => {
         'DocumentTimeline', 'AnimationPlaybackEvent']);
       lazy(Element.prototype, ['animate', 'getAnimations']);
       lazy(Document.prototype, ['getAnimations', 'timeline']);
+    }
+    if (globalThis.HTMLMediaElement) {
+      lazy(globalThis, ['TextTrack', 'TextTrackList', 'TextTrackCue', 'TextTrackCueList', 'VTTCue']);
+      lazy(HTMLMediaElement.prototype, ['textTracks', 'addTextTrack']);
+      if (globalThis.HTMLTrackElement) lazy(HTMLTrackElement.prototype, ['track', 'kind', 'readyState']);
     }
     if (globalThis.setTimeout && globalThis.AbortController) {
       lazy(globalThis, ['scheduler', 'Scheduler', 'TaskController', 'TaskSignal', 'TaskPriorityChangeEvent']);
