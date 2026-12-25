@@ -75,6 +75,8 @@ pub struct Ext {
     pub put_forwards: Option<String>,
     /// `[LegacyNullToEmptyString]`.
     pub null_to_empty: bool,
+    /// `[EnforceRange]`.
+    pub enforce_range: bool,
     /// `[Global]`.
     pub global: bool,
     /// `[Exposed=…]` names Window (or `*`).
@@ -105,6 +107,8 @@ pub struct Arg {
     pub variadic: bool,
     /// `[LegacyNullToEmptyString]` on the argument type.
     pub null_to_empty: bool,
+    /// `[EnforceRange]` on the argument type: an integer out of range throws.
+    pub enforce_range: bool,
 }
 
 /// An interface member.
@@ -277,6 +281,7 @@ fn ext(list: &Option<ExtendedAttributeList<'_>>) -> Ext {
                 "ReflectNonNegative" => e.reflect_non_negative = true,
                 "PageonObservable" => e.observable = true,
                 "LegacyNullToEmptyString" => e.null_to_empty = true,
+                "EnforceRange" => e.enforce_range = true,
                 "Global" => e.global = true,
                 "LegacyUnforgeable" => e.unforgeable = true,
                 _ => {}
@@ -450,14 +455,20 @@ fn args(list: &weedle::argument::ArgumentList<'_>) -> Vec<Arg> {
     list.list
         .iter()
         .map(|a| match a {
-            Argument::Single(s) => Arg {
-                name: s.identifier.0.to_string(),
-                ty: ty(&s.type_.type_),
-                optional: s.optional.is_some(),
-                default: s.default.map(|d| default(&d.value)),
-                variadic: false,
-                null_to_empty: ext(&s.type_.attributes).null_to_empty,
-            },
+            Argument::Single(s) => {
+                let e = ext(&s.type_.attributes);
+                Arg {
+                    name: s.identifier.0.to_string(),
+                    ty: ty(&s.type_.type_),
+                    optional: s.optional.is_some(),
+                    default: s.default.map(|d| default(&d.value)),
+                    variadic: false,
+                    null_to_empty: e.null_to_empty,
+                    // Written before the argument, where the grammar takes it as the
+                    // argument's own, or after `optional`, as the type's.
+                    enforce_range: e.enforce_range || ext(&s.attributes).enforce_range,
+                }
+            }
             Argument::Variadic(v) => Arg {
                 name: v.identifier.0.to_string(),
                 ty: ty(&v.type_),
@@ -465,6 +476,7 @@ fn args(list: &weedle::argument::ArgumentList<'_>) -> Vec<Arg> {
                 default: None,
                 variadic: true,
                 null_to_empty: false,
+                enforce_range: false,
             },
         })
         .collect()

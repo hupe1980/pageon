@@ -52,13 +52,20 @@ struct Gen<'m> {
     dicts: BTreeSet<String>,
     /// Overloads told apart by argument count: (owner, operation) → the other overloads.
     /// Overload alternatives: arguments, and the (position, interface) that selects it when
-    /// it has as many required arguments as the main one (`FormData.append(name, blob, …)`).
+    /// it has no more required arguments than the main one (`FormData.append(name, blob, …)`).
     alts: std::collections::BTreeMap<(String, String), Vec<Alt>>,
     out: String,
     errors: Vec<String>,
     /// Every callback emitted, in emission order: the startup snapshot's external references.
     callbacks: Vec<String>,
 }
+
+/// Interfaces whose objects script alone holds: their state is on the wrapper itself, nothing
+/// native keeps them, and implementations take and return the wrapper as a `Value` (`this`
+/// and arguments are checked to be of the interface first). `ImageData` is megabytes an
+/// object and made once a frame, so it must be collected with its last script reference;
+/// every other object is rooted in its realm's slab for the realm's life.
+const SCRIPT_HELD: &[&str] = &["ImageData"];
 
 fn is_scalar_reflect(t: &Ty) -> bool {
     match t {
@@ -69,7 +76,7 @@ fn is_scalar_reflect(t: &Ty) -> bool {
 }
 
 /// An overload alternative: its arguments, and the (position, interface) that selects it when
-/// it has as many required arguments as the main one.
+/// it has no more required arguments than the main one.
 type Alt = (Vec<Arg>, Option<(usize, String)>);
 
 impl Gen<'_> {
@@ -178,7 +185,7 @@ impl Gen<'_> {
     }
 
     /// Rust type and converter for an argument type.
-    fn conv(&mut self, t: &Ty, nte: bool, ctx: &str) -> (String, String) {
+    fn conv(&mut self, t: &Ty, nte: bool, enforce: bool, ctx: &str) -> (String, String) {
         let t = self.model.resolve(t);
         match &t {
             Ty::Str if nte => ("String".into(), "cv::string_nte(cx, v)?".into()),
@@ -186,7 +193,8 @@ impl Gen<'_> {
             Ty::Bool => ("bool".into(), "cv::boolean(cx, v)".into()),
             Ty::Int(bits, signed) => {
                 let r = format!("{}{bits}", if *signed { "i" } else { "u" });
-                (r.clone(), format!("cv::int::<{r}>(cx, v)?"))
+                let f = if enforce { "int_enforced" } else { "int" };
+                (r.clone(), format!("cv::{f}::<{r}>(cx, v)?"))
             }
             Ty::Float(restricted) => ("f64".into(), format!("cv::float(cx, v, {restricted})?")),
             Ty::Any | Ty::Object | Ty::Buffer => ("Value".into(), "cv::value(cx, v)".into()),
@@ -196,6 +204,10 @@ impl Gen<'_> {
             {
                 ("Value".into(), "cv::value(cx, v)".into())
             }
+            Ty::Named(n) if self.included.contains(n) && SCRIPT_HELD.contains(&n.as_str()) => (
+                "Value".into(),
+                format!("{{ cv::obj(cx, v, Iface::{n})?; cv::value(cx, v) }}"),
+            ),
             Ty::Named(n) if self.included.contains(n) && !self.model.callbacks.contains(n) => {
                 ("Obj".into(), format!("cv::obj(cx, v, Iface::{n})?"))
             }
@@ -214,14 +226,14 @@ impl Gen<'_> {
                 if matches!(inner, Ty::Named(ref n) if self.model.callbacks.contains(n)) {
                     return ("Option<Value>".into(), "cv::opt_value(cx, v)".into());
                 }
-                let (rt, c) = self.conv(&inner, nte, ctx);
+                let (rt, c) = self.conv(&inner, nte, enforce, ctx);
                 (
                     format!("Option<{rt}>"),
                     format!("if v.is_null_or_undefined() {{ None }} else {{ Some({c}) }}"),
                 )
             }
             Ty::Seq(i) => {
-                let (rt, c) = self.conv(i, false, ctx);
+                let (rt, c) = self.conv(i, false, false, ctx);
                 (
                     format!("Vec<{rt}>"),
                     format!("cv::seq(cx, v, |cx, v| Ok({c}))?"),
@@ -330,6 +342,9 @@ impl Gen<'_> {
                 }
             }
             Ty::Any | Ty::Object | Ty::Buffer => "Value".into(),
+            Ty::Named(n) if self.included.contains(n) && SCRIPT_HELD.contains(&n.as_str()) => {
+                "Value".into()
+            }
             // A callback interface with constants is also an interface object; its values
             // are still callbacks.
             Ty::Named(n) if self.included.contains(n) && !self.model.callbacks.contains(n) => {
@@ -399,7 +414,7 @@ impl Gen<'_> {
         let mut names = Vec::new();
         for (i, a) in args.iter().enumerate() {
             let var = format!("a{i}");
-            let (rust, conv) = self.conv(&a.ty, a.null_to_empty, ctx);
+            let (rust, conv) = self.conv(&a.ty, a.null_to_empty, a.enforce_range, ctx);
             if a.variadic {
                 let _ = writeln!(
                     code,
@@ -440,6 +455,11 @@ impl Gen<'_> {
             "let this = Obj::Window;".into()
         } else if iface.namespace {
             "let this = Obj::Window; let _ = this;".into()
+        } else if SCRIPT_HELD.contains(&iface.name.as_str()) {
+            format!(
+                "cx.this(args, Iface::{})?; let this = cx.keep(args.this().into());",
+                iface.name
+            )
         } else {
             format!("let this = cx.this(args, Iface::{})?;", iface.name)
         }
@@ -531,7 +551,13 @@ impl Gen<'_> {
                 );
                 let f = format!("op__{prefix}");
                 self.callback(&f, &body);
-                let length = args.iter().filter(|a| !a.optional && !a.variadic).count();
+                // `length`: the fewest arguments any overload takes.
+                let length = alts
+                    .iter()
+                    .map(|(a, _)| required(a))
+                    .chain([required(args)])
+                    .min()
+                    .unwrap_or(0);
                 Some((name.clone(), Some(f), None, length))
             }
             (
@@ -573,7 +599,7 @@ impl Gen<'_> {
                 };
                 self.callback(&getter, &get_body);
                 let set = if !*readonly {
-                    let (rust, conv) = self.conv(ty, ext.null_to_empty, &ctx);
+                    let (rust, conv) = self.conv(ty, ext.null_to_empty, false, &ctx);
                     let body = match how {
                         Impl::Hand if ext.reflect.is_some() && ext.reflect_setter => {
                             format!(
@@ -639,7 +665,7 @@ impl Gen<'_> {
                 }
                 let field = snake(name);
                 let ctx = format!("{d}.{name}");
-                let (rust, conv) = self.conv(ty, false, &ctx);
+                let (rust, conv) = self.conv(ty, false, false, &ctx);
                 let arg = Arg {
                     name: name.clone(),
                     ty: ty.clone(),
@@ -647,6 +673,7 @@ impl Gen<'_> {
                     default: def.clone(),
                     variadic: false,
                     null_to_empty: false,
+                    enforce_range: false,
                 };
                 let dflt_expr = if rust == "Value" {
                     None
@@ -909,10 +936,57 @@ impl Gen<'_> {
                     } else if let Member::Ctor { args, .. } = &c.member {
                         let ctx = format!("{i} constructor");
                         let (code, names) = self.args_code(args, &ctx);
+                        // A second constructor that starts with a buffer where the first
+                        // starts with a number is chosen by that argument being a typed array
+                        // of the buffer's kinds (`new ImageData(sw, sh)` /
+                        // `new ImageData(data, sw)`), and is `constructor_<arguments>`; any
+                        // other value, objects included, is converted to the number.
+                        let made = if SCRIPT_HELD.contains(&i.as_str()) {
+                            ("Value", "constructed_value")
+                        } else {
+                            ("Obj", "constructed")
+                        };
+                        let mut dispatch = String::new();
+                        let number = |t: &Ty| matches!(self.model.resolve(t), Ty::Int(..));
+                        let buffer = |t: &Ty| match self.model.resolve(t) {
+                            Ty::Buffer => true,
+                            Ty::Union(m) => m.iter().any(|t| matches!(t, Ty::Buffer)),
+                            _ => false,
+                        };
+                        let other: Vec<Vec<Arg>> = iface
+                            .members
+                            .iter()
+                            .filter_map(|m| match &m.member {
+                                Member::Ctor { args: b, .. }
+                                    if args.first().is_some_and(|x| number(&x.ty))
+                                        && b.first().is_some_and(|x| buffer(&x.ty)) =>
+                                {
+                                    Some(b.clone())
+                                }
+                                _ => None,
+                            })
+                            .collect();
+                        for alt in &other {
+                            let (alt_code, alt_names) = self.args_code(alt, &ctx);
+                            let f = std::iter::once("constructor".to_string())
+                                .chain(alt.iter().map(|a| snake(&a.name)))
+                                .collect::<Vec<_>>()
+                                .join("_");
+                            let _ = write!(
+                                dispatch,
+                                "        if args.get(0).is_uint8_clamped_array() || args.get(0).is_float16_array() {{\n{alt_code}        let r: {} = crate::dom::{}::{f}(cx, {})?;\n        return cx.{}(args, r);\n        }}\n",
+                                made.0,
+                                snake(&c.owner),
+                                alt_names.join(", "),
+                                made.1
+                            );
+                        }
                         let body = format!(
-                            "        if args.new_target().is_undefined() {{ return Err(cv::Error::Type(\"Failed to construct '{i}': Please use the 'new' operator.\".into())); }}\n{code}        let r: Obj = crate::dom::{}::constructor(cx, {})?;\n        cx.constructed(args, r)\n",
+                            "        if args.new_target().is_undefined() {{ return Err(cv::Error::Type(\"Failed to construct '{i}': Please use the 'new' operator.\".into())); }}\n{dispatch}{code}        let r: {} = crate::dom::{}::constructor(cx, {})?;\n        cx.{}(args, r)\n",
+                            made.0,
                             snake(&c.owner),
-                            names.join(", ")
+                            names.join(", "),
+                            made.1
                         );
                         self.callback(&format!("ctor__{i}"), &body);
                     }
@@ -1075,8 +1149,10 @@ fn merge_overloads(
                 iface.members.remove(j);
                 continue;
             }
-            // Same arity, told apart by an interface-typed argument where the other takes
-            // something else (`append(name, value)` / `append(name, blob, filename)`).
+            // No more required arguments than the first, told apart by an interface-typed
+            // argument where the other takes something else (`append(name, value)` /
+            // `append(name, blob, filename)`, `createImageData(sw, sh)` /
+            // `createImageData(imageData)`).
             let by = b
                 .iter()
                 .enumerate()
@@ -1093,7 +1169,7 @@ fn merge_overloads(
                     _ => None,
                 });
             if let Some(by) = by
-                && required(b) == required(&a)
+                && required(b) <= required(&a)
                 && !b.iter().any(|x| absent(&x.ty))
             {
                 alts.push((owner, name, (b.clone(), Some(by))));

@@ -1,7 +1,7 @@
 //! Canvas 2D: the drawing subset pages use (rects, paths, arcs, fill, stroke, transforms,
-//! styles), rasterized for real with tiny-skia, and read back as PNG by `toDataURL`. Text,
-//! images, gradients and `getImageData` are absent, and screenshots do not show canvases yet
-//! (their notes say so).
+//! styles, text with the bundled fonts), rasterized for real with tiny-skia, and read back as
+//! PNG by `toDataURL` or as pixels (`getImageData`, `putImageData`, `ImageData`: straight
+//! RGBA, 8 bits a channel, sRGB). Images and gradients are absent.
 
 use std::collections::HashMap;
 
@@ -1096,5 +1096,356 @@ pub mod text_metrics {
     /// Text is measured from its alphabetic baseline.
     pub fn get_alphabetic_baseline(cx: &mut Cx<'_, '_, '_>, this: Obj) -> R<f64> {
         m(cx, this).map(|_| 0.0)
+    }
+}
+
+/// The longest side of an `ImageData`, in pixels.
+const MAX_IMAGE_DATA_SIDE: u32 = 16_384;
+/// The most pixel bytes (`width * height * 4`) an `ImageData` holds.
+const MAX_IMAGE_DATA_BYTES: usize = 64 << 20;
+
+/// The byte length of a `w`×`h` `ImageData`, checked before anything is allocated:
+/// `IndexSizeError` without area, `RangeError` beyond the limit.
+fn image_data_len(w: u32, h: u32) -> R<usize> {
+    if w == 0 || h == 0 {
+        return Err(Error::dom(
+            "IndexSizeError",
+            "The source width or height is zero.",
+        ));
+    }
+    usize::try_from(w)
+        .ok()
+        .zip(usize::try_from(h).ok())
+        .and_then(|(w, h)| w.checked_mul(h)?.checked_mul(4))
+        .filter(|n| {
+            w <= MAX_IMAGE_DATA_SIDE && h <= MAX_IMAGE_DATA_SIDE && *n <= MAX_IMAGE_DATA_BYTES
+        })
+        .ok_or_else(|| {
+            Error::Range(format!(
+                "An ImageData of {w}×{h} pixels is larger than the limit ({MAX_IMAGE_DATA_SIDE} pixels a side, {} MiB).",
+                MAX_IMAGE_DATA_BYTES >> 20
+            ))
+        })
+}
+
+/// Where an `ImageData` wrapper keeps its `Uint8ClampedArray`.
+fn pixels_key<'s>(cx: &Cx<'_, 's, '_>) -> v8::Local<'s, v8::Private> {
+    let name = v8::String::new(cx.scope, "pageon.imageData");
+    v8::Private::for_api(cx.scope, name)
+}
+
+/// An `ImageData` of `w`×`h` over `array` (a `Uint8ClampedArray` of `w * h * 4` bytes).
+///
+/// Unlike every other platform object, an `ImageData` is held by script alone: its wrapper
+/// is not kept in the realm's slab and its array is a private property of the wrapper, so
+/// both are collected with the last script reference. It is megabytes an object and pages
+/// make one a frame (`getImageData` in an animation), which a realm cannot keep for its
+/// life; and the isolate is a shared one, where V8 has no weak handles to keep it by. The
+/// slab holds only the size, one entry for all objects of that size.
+fn image_data(
+    cx: &mut Cx<'_, '_, '_>,
+    w: u32,
+    h: u32,
+    array: v8::Local<'_, v8::Value>,
+) -> R<Value> {
+    let size = cx.st().image_size(w, h);
+    let o = cx.instance(Iface::ImageData, size, 0);
+    let key = pixels_key(cx);
+    o.set_private(cx.scope, key, array)
+        .ok_or(Error::Terminated)?;
+    Ok(cx.keep(o.into()))
+}
+
+/// An `ImageData` over `bytes` (`w * h * 4` of them), which become its array.
+fn image_data_from(cx: &mut Cx<'_, '_, '_>, w: u32, h: u32, bytes: Vec<u8>) -> R<Value> {
+    let len = bytes.len();
+    let store = v8::ArrayBuffer::new_backing_store_from_vec(bytes).make_shared();
+    let ab = v8::ArrayBuffer::with_backing_store(cx.scope, &store);
+    let array = v8::Uint8ClampedArray::new(cx.scope, ab, 0, len).ok_or(Error::Terminated)?;
+    image_data(cx, w, h, array.into())
+}
+
+/// A zeroed (transparent black) `ImageData`.
+fn blank_image_data(cx: &mut Cx<'_, '_, '_>, w: u32, h: u32) -> R<Value> {
+    let len = image_data_len(w, h)?;
+    image_data_from(cx, w, h, vec![0; len])
+}
+
+/// An `ImageData`'s width, height and array.
+fn image_data_of<'s>(
+    cx: &mut Cx<'_, 's, '_>,
+    this: &Value,
+) -> R<(u32, u32, v8::Local<'s, v8::Value>)> {
+    let illegal = || Error::Type("Illegal invocation".into());
+    let local = cx.local(this);
+    let size = cv::unwrap_obj(cx, local, Iface::ImageData)?;
+    let Slot::ImageData(w, h) = crate::dom::collections::slot(cx, size)? else {
+        return Err(illegal());
+    };
+    let key = pixels_key(cx);
+    let array = v8::Local::<v8::Object>::try_from(local)
+        .ok()
+        .and_then(|o| o.get_private(cx.scope, key))
+        .filter(|a| a.is_array_buffer_view())
+        .ok_or_else(illegal)?;
+    Ok((w, h, array))
+}
+
+/// Whether the canvas has pixels: with a zero `width` or `height` it has none (the bitmap
+/// kept for it is a placeholder).
+fn has_area(cx: &Cx<'_, '_, '_>, this: Obj) -> R<bool> {
+    let (w, h) = size(cx, element(cx, this)?);
+    Ok(w > 0 && h > 0)
+}
+
+/// `CanvasImageData`: pixels read and written as straight RGBA; the bitmap is premultiplied.
+pub mod canvas_image_data {
+    use super::*;
+    use crate::generated::ImageDataSettings;
+
+    pub fn create_image_data(
+        cx: &mut Cx<'_, '_, '_>,
+        _this: Obj,
+        sw: i32,
+        sh: i32,
+        _settings: ImageDataSettings,
+    ) -> R<Value> {
+        blank_image_data(cx, sw.unsigned_abs(), sh.unsigned_abs())
+    }
+
+    /// `createImageData(imageData)`: a blank one of the same size.
+    pub fn create_image_data_image_data(
+        cx: &mut Cx<'_, '_, '_>,
+        _this: Obj,
+        image_data: Value,
+    ) -> R<Value> {
+        let (w, h, _) = image_data_of(cx, &image_data)?;
+        blank_image_data(cx, w, h)
+    }
+
+    pub fn get_image_data(
+        cx: &mut Cx<'_, '_, '_>,
+        this: Obj,
+        sx: i32,
+        sy: i32,
+        sw: i32,
+        sh: i32,
+        _settings: ImageDataSettings,
+    ) -> R<Value> {
+        let (w, h) = (sw.unsigned_abs(), sh.unsigned_abs());
+        let len = image_data_len(w, h)?;
+        // A negative size extends the rectangle the other way.
+        let x0 = i64::from(sx) + i64::from(sw.min(0));
+        let y0 = i64::from(sy) + i64::from(sh.min(0));
+        let mut out = vec![0u8; len];
+        if !has_area(cx, this)? {
+            return image_data_from(cx, w, h, out);
+        }
+        with(cx, this, |c| {
+            let Some(p) = c.pixmap.as_ref() else { return };
+            let (cw, ch) = (i64::from(p.width()), i64::from(p.height()));
+            let src = p.data();
+            // The part of the rectangle on the canvas, in canvas coordinates; the rest
+            // stays transparent black.
+            let (left, right) = (x0.max(0), (x0 + i64::from(w)).min(cw));
+            let (top, bottom) = (y0.max(0), (y0 + i64::from(h)).min(ch));
+            if left >= right || top >= bottom {
+                return;
+            }
+            let n = ((right - left) * 4) as usize;
+            for y in top..bottom {
+                let s = ((y * cw + left) * 4) as usize;
+                let d = (((y - y0) * i64::from(w) + (left - x0)) * 4) as usize;
+                let (Some(from), Some(to)) = (src.get(s..s + n), out.get_mut(d..d + n)) else {
+                    return;
+                };
+                for (f, t) in from
+                    .as_chunks::<4>()
+                    .0
+                    .iter()
+                    .zip(to.as_chunks_mut::<4>().0)
+                {
+                    let a = u32::from(f[3]);
+                    if a == 255 {
+                        t.copy_from_slice(f);
+                    } else if a != 0 {
+                        let un = |v: u8| ((u32::from(v) * 255 + a / 2) / a).min(255) as u8;
+                        t.copy_from_slice(&[un(f[0]), un(f[1]), un(f[2]), f[3]]);
+                    }
+                }
+            }
+        })?;
+        image_data_from(cx, w, h, out)
+    }
+
+    /// `putImageData`: replaces pixels, whatever the transform, alpha and compositing; the
+    /// dirty rectangle (all of the image when absent) limits what is written.
+    #[allow(clippy::too_many_arguments)]
+    pub fn put_image_data(
+        cx: &mut Cx<'_, '_, '_>,
+        this: Obj,
+        image_data: Value,
+        dx: i32,
+        dy: i32,
+        dirty_x: Option<i32>,
+        dirty_y: Option<i32>,
+        dirty_width: Option<i32>,
+        dirty_height: Option<i32>,
+    ) -> R<()> {
+        let (w, h, array) = image_data_of(cx, &image_data)?;
+        let (iw, ih) = (i64::from(w), i64::from(h));
+        let (mut x, mut y, mut dw, mut dh) = match (dirty_x, dirty_y, dirty_width, dirty_height) {
+            (None, None, None, None) => (0, 0, iw, ih),
+            (Some(x), Some(y), Some(w), Some(h)) => {
+                (i64::from(x), i64::from(y), i64::from(w), i64::from(h))
+            }
+            _ => {
+                return Err(Error::Type(
+                    "Failed to execute 'putImageData' on 'CanvasRenderingContext2D': Valid arities are: [3, 7].".into(),
+                ));
+            }
+        };
+        // A detached or resized buffer no longer holds the image.
+        let detached = || Error::dom("InvalidStateError", "The source data has been detached.");
+        let view = v8::Local::<v8::ArrayBufferView>::try_from(array).map_err(|_| detached())?;
+        if image_data_len(w, h).ok() != Some(view.byte_length()) {
+            return Err(detached());
+        }
+        if dw < 0 {
+            x += dw;
+            dw = -dw;
+        }
+        if dh < 0 {
+            y += dh;
+            dh = -dh;
+        }
+        if x < 0 {
+            dw += x;
+            x = 0;
+        }
+        if y < 0 {
+            dh += y;
+            y = 0;
+        }
+        dw = dw.min(iw - x);
+        dh = dh.min(ih - y);
+        if dw <= 0 || dh <= 0 || !has_area(cx, this)? {
+            return Ok(());
+        }
+        let mut src = vec![0u8; view.byte_length()];
+        if view.copy_contents(&mut src) != src.len() {
+            return Err(detached());
+        }
+        with(cx, this, |c| {
+            let Some(p) = c.pixmap.as_mut() else { return };
+            let (cw, ch) = (i64::from(p.width()), i64::from(p.height()));
+            let dst = p.data_mut();
+            // The dirty rectangle's part on the canvas, in image coordinates.
+            let (dx, dy) = (i64::from(dx), i64::from(dy));
+            let (left, right) = (x.max(-dx), (x + dw).min(cw - dx));
+            let (top, bottom) = (y.max(-dy), (y + dh).min(ch - dy));
+            if left >= right || top >= bottom {
+                return;
+            }
+            let n = ((right - left) * 4) as usize;
+            for row in top..bottom {
+                let s = ((row * iw + left) * 4) as usize;
+                let d = (((row + dy) * cw + left + dx) * 4) as usize;
+                let (Some(from), Some(to)) = (src.get(s..s + n), dst.get_mut(d..d + n)) else {
+                    return;
+                };
+                for (f, t) in from
+                    .as_chunks::<4>()
+                    .0
+                    .iter()
+                    .zip(to.as_chunks_mut::<4>().0)
+                {
+                    let a = u32::from(f[3]);
+                    if a == 255 {
+                        t.copy_from_slice(f);
+                    } else {
+                        let pre = |v: u8| ((u32::from(v) * a + 127) / 255) as u8;
+                        t.copy_from_slice(&[pre(f[0]), pre(f[1]), pre(f[2]), f[3]]);
+                    }
+                }
+            }
+        })
+    }
+}
+
+/// `ImageData`.
+pub mod image_data {
+    use super::*;
+    use crate::generated::ImageDataSettings;
+
+    pub fn constructor(
+        cx: &mut Cx<'_, '_, '_>,
+        sw: u32,
+        sh: u32,
+        _settings: ImageDataSettings,
+    ) -> R<Value> {
+        blank_image_data(cx, sw, sh)
+    }
+
+    /// `new ImageData(data, sw[, sh])`: the object keeps that very array.
+    pub fn constructor_data_sw_sh_settings(
+        cx: &mut Cx<'_, '_, '_>,
+        data: Value,
+        sw: u32,
+        sh: Option<u32>,
+        _settings: ImageDataSettings,
+    ) -> R<Value> {
+        let local = cx.local(&data);
+        let Ok(array) = v8::Local::<v8::Uint8ClampedArray>::try_from(local) else {
+            return Err(Error::Type(
+                "Failed to construct 'ImageData': parameter 1 is not of type 'Uint8ClampedArray'."
+                    .into(),
+            ));
+        };
+        let len = array.byte_length();
+        if len == 0 || len % 4 != 0 {
+            return Err(Error::dom(
+                "InvalidStateError",
+                "The input data length is not a non-zero multiple of 4.",
+            ));
+        }
+        let pixels = len / 4;
+        let width = usize::try_from(sw).unwrap_or(usize::MAX);
+        if width == 0 {
+            return Err(Error::dom("IndexSizeError", "The source width is zero."));
+        }
+        if pixels % width != 0 {
+            return Err(Error::dom(
+                "IndexSizeError",
+                "The input data length is not a multiple of (4 * width).",
+            ));
+        }
+        let height = u32::try_from(pixels / width).unwrap_or(u32::MAX);
+        if sh.is_some_and(|sh| sh != height) {
+            return Err(Error::dom(
+                "IndexSizeError",
+                "The input data length is not equal to (4 * width * height).",
+            ));
+        }
+        image_data_len(sw, height)?;
+        image_data(cx, sw, height, local)
+    }
+
+    pub fn get_width(cx: &mut Cx<'_, '_, '_>, this: Value) -> R<u32> {
+        Ok(image_data_of(cx, &this)?.0)
+    }
+
+    pub fn get_height(cx: &mut Cx<'_, '_, '_>, this: Value) -> R<u32> {
+        Ok(image_data_of(cx, &this)?.1)
+    }
+
+    /// The same array on every read.
+    pub fn get_data(cx: &mut Cx<'_, '_, '_>, this: Value) -> R<Value> {
+        let array = image_data_of(cx, &this)?.2;
+        Ok(cx.keep(array))
+    }
+
+    pub fn get_color_space(_cx: &mut Cx<'_, '_, '_>, _this: Value) -> R<String> {
+        Ok("srgb".into())
     }
 }

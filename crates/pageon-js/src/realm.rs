@@ -316,6 +316,9 @@ pub enum Coll {
 /// A non-node object.
 #[derive(Debug, Clone)]
 pub enum Slot {
+    /// An `ImageData` size: width and height. One entry for every object of that size; the
+    /// pixels are on each wrapper, which nothing here keeps (see `dom::canvas`).
+    ImageData(u32, u32),
     /// A canvas `TextMetrics`.
     TextMetrics(pageon_layout::CanvasTextMetrics),
     /// An event.
@@ -526,6 +529,8 @@ pub struct State {
     pub wrappers: HashMap<(u32, NodeId), v8::Global<v8::Object>>,
     /// Non-node objects.
     pub slab: Vec<SlabEntry>,
+    /// The slab entry of each `ImageData` size.
+    pub image_sizes: HashMap<(u32, u32), u32>,
     /// `[SameObject]` attributes: (node, attribute) → slab id.
     pub same: HashMap<(NodeId, &'static str), u32>,
     /// Window-level `[SameObject]` attributes.
@@ -700,6 +705,16 @@ impl State {
             slot,
             wrappers: Vec::new(),
         });
+        id
+    }
+
+    /// The slab entry all `ImageData` objects of a size share.
+    pub fn image_size(&mut self, w: u32, h: u32) -> u32 {
+        if let Some(id) = self.image_sizes.get(&(w, h)) {
+            return *id;
+        }
+        let id = self.alloc(Iface::ImageData, Slot::ImageData(w, h));
+        self.image_sizes.insert((w, h), id);
         id
     }
 

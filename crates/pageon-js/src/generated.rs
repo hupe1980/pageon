@@ -92,6 +92,8 @@ pub enum Iface {
     History,
     /// `IdleDeadline`.
     IdleDeadline,
+    /// `ImageData`.
+    ImageData,
     /// `IntersectionObserver`.
     IntersectionObserver,
     /// `IntersectionObserverEntry`.
@@ -516,7 +518,7 @@ pub enum Iface {
 
 impl Iface {
     /// All interfaces.
-    pub const ALL: &'static [Iface] = &[Iface::AbortController, Iface::AbstractRange, Iface::AuthenticatorResponse, Iface::Blob, Iface::CSS, Iface::CSSRule, Iface::CSSRuleList, Iface::CSSStyleDeclaration, Iface::CSSStyleProperties, Iface::CanvasRenderingContext2D, Iface::CaretPosition, Iface::Credential, Iface::CredentialsContainer, Iface::Crypto, Iface::CryptoKey, Iface::CustomElementRegistry, Iface::CustomStateSet, Iface::DOMException, Iface::DOMImplementation, Iface::DOMParser, Iface::DOMRectList, Iface::DOMRectReadOnly, Iface::DOMStringMap, Iface::DOMTokenList, Iface::DataTransfer, Iface::DataTransferItem, Iface::DataTransferItemList, Iface::ElementInternals, Iface::Event, Iface::EventTarget, Iface::File, Iface::FileList, Iface::FileReader, Iface::FontFaceSet, Iface::FormData, Iface::HTMLCollection, Iface::HTMLFormControlsCollection, Iface::HTMLOptionsCollection, Iface::Headers, Iface::History, Iface::IdleDeadline, Iface::IntersectionObserver, Iface::IntersectionObserverEntry, Iface::Location, Iface::MediaQueryList, Iface::MediaQueryListEvent, Iface::MessageChannel, Iface::MessageEvent, Iface::MessagePort, Iface::MimeType, Iface::MimeTypeArray, Iface::ModelContext, Iface::MutationObserver, Iface::MutationRecord, Iface::NamedNodeMap, Iface::Navigator, Iface::NavigatorUAData, Iface::Node, Iface::NodeFilter, Iface::NodeIterator, Iface::NodeList, Iface::Notification, Iface::Performance, Iface::PerformanceEntry, Iface::PerformanceMark, Iface::PerformanceMeasure, Iface::PerformanceObserver, Iface::PerformanceObserverEntryList, Iface::PermissionStatus, Iface::Permissions, Iface::Plugin, Iface::PluginArray, Iface::PopStateEvent, Iface::ProgressEvent, Iface::PromiseRejectionEvent, Iface::PublicKeyCredential, Iface::RadioNodeList, Iface::Range, Iface::Request, Iface::ResizeObserver, Iface::ResizeObserverEntry, Iface::ResizeObserverSize, Iface::Response, Iface::Screen, Iface::ScreenOrientation, Iface::Selection, Iface::StaticRange, Iface::Storage, Iface::StyleSheet, Iface::StyleSheetList, Iface::SubmitEvent, Iface::SubtleCrypto, Iface::TextDecoder, Iface::TextEncoder, Iface::TextMetrics, Iface::ToggleEvent, Iface::Tool, Iface::ToolActivatedEvent, Iface::ToolCancelEvent, Iface::ToolManager, Iface::TreeWalker, Iface::UIEvent, Iface::URL, Iface::URLSearchParams, Iface::UserActivation, Iface::ValidityState, Iface::VisualViewport, Iface::WebSocket, Iface::Window, Iface::Worker, Iface::WorkerGlobalScope, Iface::WorkerLocation, Iface::WorkerNavigator, Iface::XMLHttpRequestEventTarget, Iface::XMLSerializer, Iface::console, Iface::AbortSignal, Iface::Attr, Iface::AuthenticatorAssertionResponse, Iface::AuthenticatorAttestationResponse, Iface::CSSStyleSheet, Iface::CharacterData, Iface::Clipboard, Iface::ClipboardEvent, Iface::CloseEvent, Iface::Comment, Iface::CustomEvent, Iface::DOMRect, Iface::DedicatedWorkerGlobalScope, Iface::Document, Iface::DocumentFragment, Iface::DocumentType, Iface::Element, Iface::ErrorEvent, Iface::EventSource, Iface::FocusEvent, Iface::HTMLElement, Iface::HTMLEmbedElement, Iface::HTMLFieldSetElement, Iface::HTMLFontElement, Iface::HTMLFormElement, Iface::HTMLFrameElement, Iface::HTMLFrameSetElement, Iface::HTMLHRElement, Iface::HTMLHeadElement, Iface::HTMLHeadingElement, Iface::HTMLHtmlElement, Iface::HTMLIFrameElement, Iface::HTMLImageElement, Iface::HTMLInputElement, Iface::HTMLLIElement, Iface::HTMLLabelElement, Iface::HTMLLegendElement, Iface::HTMLLinkElement, Iface::HTMLMapElement, Iface::HTMLMarqueeElement, Iface::HTMLMediaElement, Iface::HTMLMenuElement, Iface::HTMLMetaElement, Iface::HTMLMeterElement, Iface::HTMLModElement, Iface::HTMLOListElement, Iface::HTMLObjectElement, Iface::HTMLOptGroupElement, Iface::HTMLOptionElement, Iface::HTMLOutputElement, Iface::HTMLParagraphElement, Iface::HTMLParamElement, Iface::HTMLPictureElement, Iface::HTMLPreElement, Iface::HTMLProgressElement, Iface::HTMLQuoteElement, Iface::HTMLScriptElement, Iface::HTMLSelectElement, Iface::HTMLSelectedContentElement, Iface::HTMLSlotElement, Iface::HTMLSourceElement, Iface::HTMLSpanElement, Iface::HTMLStyleElement, Iface::HTMLTableCaptionElement, Iface::HTMLTableCellElement, Iface::HTMLTableColElement, Iface::HTMLTableElement, Iface::HTMLTableRowElement, Iface::HTMLTableSectionElement, Iface::HTMLTemplateElement, Iface::HTMLTextAreaElement, Iface::HTMLTimeElement, Iface::HTMLTitleElement, Iface::HTMLTrackElement, Iface::HTMLUListElement, Iface::HTMLUnknownElement, Iface::HTMLVideoElement, Iface::InputEvent, Iface::KeyboardEvent, Iface::MouseEvent, Iface::PointerEvent, Iface::SVGElement, Iface::SVGGradientElement, Iface::SVGGraphicsElement, Iface::SVGImageElement, Iface::SVGLinearGradientElement, Iface::SVGMarkerElement, Iface::SVGMetadataElement, Iface::SVGPatternElement, Iface::SVGRadialGradientElement, Iface::SVGSVGElement, Iface::SVGStopElement, Iface::SVGStyleElement, Iface::SVGSwitchElement, Iface::SVGSymbolElement, Iface::SVGTextContentElement, Iface::SVGTextPathElement, Iface::SVGTextPositioningElement, Iface::SVGTitleElement, Iface::SVGUseElement, Iface::SVGViewElement, Iface::ShadowRoot, Iface::Text, Iface::WheelEvent, Iface::XMLHttpRequest, Iface::DragEvent, Iface::HTMLAnchorElement, Iface::HTMLAreaElement, Iface::HTMLAudioElement, Iface::HTMLBRElement, Iface::HTMLBaseElement, Iface::HTMLBodyElement, Iface::HTMLButtonElement, Iface::HTMLCanvasElement, Iface::HTMLDListElement, Iface::HTMLDataElement, Iface::HTMLDataListElement, Iface::HTMLDetailsElement, Iface::HTMLDialogElement, Iface::HTMLDirectoryElement, Iface::HTMLDivElement, Iface::SVGAElement, Iface::SVGDefsElement, Iface::SVGDescElement, Iface::SVGForeignObjectElement, Iface::SVGGElement, Iface::SVGGeometryElement, Iface::SVGLineElement, Iface::SVGPolygonElement, Iface::SVGPolylineElement, Iface::SVGRectElement, Iface::SVGTSpanElement, Iface::SVGTextElement, Iface::SVGCircleElement, Iface::SVGEllipseElement];
+    pub const ALL: &'static [Iface] = &[Iface::AbortController, Iface::AbstractRange, Iface::AuthenticatorResponse, Iface::Blob, Iface::CSS, Iface::CSSRule, Iface::CSSRuleList, Iface::CSSStyleDeclaration, Iface::CSSStyleProperties, Iface::CanvasRenderingContext2D, Iface::CaretPosition, Iface::Credential, Iface::CredentialsContainer, Iface::Crypto, Iface::CryptoKey, Iface::CustomElementRegistry, Iface::CustomStateSet, Iface::DOMException, Iface::DOMImplementation, Iface::DOMParser, Iface::DOMRectList, Iface::DOMRectReadOnly, Iface::DOMStringMap, Iface::DOMTokenList, Iface::DataTransfer, Iface::DataTransferItem, Iface::DataTransferItemList, Iface::ElementInternals, Iface::Event, Iface::EventTarget, Iface::File, Iface::FileList, Iface::FileReader, Iface::FontFaceSet, Iface::FormData, Iface::HTMLCollection, Iface::HTMLFormControlsCollection, Iface::HTMLOptionsCollection, Iface::Headers, Iface::History, Iface::IdleDeadline, Iface::ImageData, Iface::IntersectionObserver, Iface::IntersectionObserverEntry, Iface::Location, Iface::MediaQueryList, Iface::MediaQueryListEvent, Iface::MessageChannel, Iface::MessageEvent, Iface::MessagePort, Iface::MimeType, Iface::MimeTypeArray, Iface::ModelContext, Iface::MutationObserver, Iface::MutationRecord, Iface::NamedNodeMap, Iface::Navigator, Iface::NavigatorUAData, Iface::Node, Iface::NodeFilter, Iface::NodeIterator, Iface::NodeList, Iface::Notification, Iface::Performance, Iface::PerformanceEntry, Iface::PerformanceMark, Iface::PerformanceMeasure, Iface::PerformanceObserver, Iface::PerformanceObserverEntryList, Iface::PermissionStatus, Iface::Permissions, Iface::Plugin, Iface::PluginArray, Iface::PopStateEvent, Iface::ProgressEvent, Iface::PromiseRejectionEvent, Iface::PublicKeyCredential, Iface::RadioNodeList, Iface::Range, Iface::Request, Iface::ResizeObserver, Iface::ResizeObserverEntry, Iface::ResizeObserverSize, Iface::Response, Iface::Screen, Iface::ScreenOrientation, Iface::Selection, Iface::StaticRange, Iface::Storage, Iface::StyleSheet, Iface::StyleSheetList, Iface::SubmitEvent, Iface::SubtleCrypto, Iface::TextDecoder, Iface::TextEncoder, Iface::TextMetrics, Iface::ToggleEvent, Iface::Tool, Iface::ToolActivatedEvent, Iface::ToolCancelEvent, Iface::ToolManager, Iface::TreeWalker, Iface::UIEvent, Iface::URL, Iface::URLSearchParams, Iface::UserActivation, Iface::ValidityState, Iface::VisualViewport, Iface::WebSocket, Iface::Window, Iface::Worker, Iface::WorkerGlobalScope, Iface::WorkerLocation, Iface::WorkerNavigator, Iface::XMLHttpRequestEventTarget, Iface::XMLSerializer, Iface::console, Iface::AbortSignal, Iface::Attr, Iface::AuthenticatorAssertionResponse, Iface::AuthenticatorAttestationResponse, Iface::CSSStyleSheet, Iface::CharacterData, Iface::Clipboard, Iface::ClipboardEvent, Iface::CloseEvent, Iface::Comment, Iface::CustomEvent, Iface::DOMRect, Iface::DedicatedWorkerGlobalScope, Iface::Document, Iface::DocumentFragment, Iface::DocumentType, Iface::Element, Iface::ErrorEvent, Iface::EventSource, Iface::FocusEvent, Iface::HTMLElement, Iface::HTMLEmbedElement, Iface::HTMLFieldSetElement, Iface::HTMLFontElement, Iface::HTMLFormElement, Iface::HTMLFrameElement, Iface::HTMLFrameSetElement, Iface::HTMLHRElement, Iface::HTMLHeadElement, Iface::HTMLHeadingElement, Iface::HTMLHtmlElement, Iface::HTMLIFrameElement, Iface::HTMLImageElement, Iface::HTMLInputElement, Iface::HTMLLIElement, Iface::HTMLLabelElement, Iface::HTMLLegendElement, Iface::HTMLLinkElement, Iface::HTMLMapElement, Iface::HTMLMarqueeElement, Iface::HTMLMediaElement, Iface::HTMLMenuElement, Iface::HTMLMetaElement, Iface::HTMLMeterElement, Iface::HTMLModElement, Iface::HTMLOListElement, Iface::HTMLObjectElement, Iface::HTMLOptGroupElement, Iface::HTMLOptionElement, Iface::HTMLOutputElement, Iface::HTMLParagraphElement, Iface::HTMLParamElement, Iface::HTMLPictureElement, Iface::HTMLPreElement, Iface::HTMLProgressElement, Iface::HTMLQuoteElement, Iface::HTMLScriptElement, Iface::HTMLSelectElement, Iface::HTMLSelectedContentElement, Iface::HTMLSlotElement, Iface::HTMLSourceElement, Iface::HTMLSpanElement, Iface::HTMLStyleElement, Iface::HTMLTableCaptionElement, Iface::HTMLTableCellElement, Iface::HTMLTableColElement, Iface::HTMLTableElement, Iface::HTMLTableRowElement, Iface::HTMLTableSectionElement, Iface::HTMLTemplateElement, Iface::HTMLTextAreaElement, Iface::HTMLTimeElement, Iface::HTMLTitleElement, Iface::HTMLTrackElement, Iface::HTMLUListElement, Iface::HTMLUnknownElement, Iface::HTMLVideoElement, Iface::InputEvent, Iface::KeyboardEvent, Iface::MouseEvent, Iface::PointerEvent, Iface::SVGElement, Iface::SVGGradientElement, Iface::SVGGraphicsElement, Iface::SVGImageElement, Iface::SVGLinearGradientElement, Iface::SVGMarkerElement, Iface::SVGMetadataElement, Iface::SVGPatternElement, Iface::SVGRadialGradientElement, Iface::SVGSVGElement, Iface::SVGStopElement, Iface::SVGStyleElement, Iface::SVGSwitchElement, Iface::SVGSymbolElement, Iface::SVGTextContentElement, Iface::SVGTextPathElement, Iface::SVGTextPositioningElement, Iface::SVGTitleElement, Iface::SVGUseElement, Iface::SVGViewElement, Iface::ShadowRoot, Iface::Text, Iface::WheelEvent, Iface::XMLHttpRequest, Iface::DragEvent, Iface::HTMLAnchorElement, Iface::HTMLAreaElement, Iface::HTMLAudioElement, Iface::HTMLBRElement, Iface::HTMLBaseElement, Iface::HTMLBodyElement, Iface::HTMLButtonElement, Iface::HTMLCanvasElement, Iface::HTMLDListElement, Iface::HTMLDataElement, Iface::HTMLDataListElement, Iface::HTMLDetailsElement, Iface::HTMLDialogElement, Iface::HTMLDirectoryElement, Iface::HTMLDivElement, Iface::SVGAElement, Iface::SVGDefsElement, Iface::SVGDescElement, Iface::SVGForeignObjectElement, Iface::SVGGElement, Iface::SVGGeometryElement, Iface::SVGLineElement, Iface::SVGPolygonElement, Iface::SVGPolylineElement, Iface::SVGRectElement, Iface::SVGTSpanElement, Iface::SVGTextElement, Iface::SVGCircleElement, Iface::SVGEllipseElement];
 
     /// The interface name.
     pub fn name(self) -> &'static str {
@@ -562,6 +564,7 @@ impl Iface {
             Iface::Headers => "Headers",
             Iface::History => "History",
             Iface::IdleDeadline => "IdleDeadline",
+            Iface::ImageData => "ImageData",
             Iface::IntersectionObserver => "IntersectionObserver",
             Iface::IntersectionObserverEntry => "IntersectionObserverEntry",
             Iface::Location => "Location",
@@ -819,6 +822,7 @@ impl Iface {
             Iface::Headers => None,
             Iface::History => None,
             Iface::IdleDeadline => None,
+            Iface::ImageData => None,
             Iface::IntersectionObserver => None,
             Iface::IntersectionObserverEntry => None,
             Iface::Location => None,
@@ -1692,6 +1696,63 @@ fn op__CanvasRenderingContext2D__measureText(scope: &mut v8::PinScope, args: v8:
         if args.length() <= 0 { return Err(cv::Error::args("CanvasRenderingContext2D.measureText", 0)); }
         let a0: String = { let v = args.get(0); cv::string(cx, v)? };
         let r: Obj = crate::dom::canvas_text::measure_text(cx, this, a0)?;
+        cx.ret(r)
+    });
+}
+
+#[allow(non_snake_case, unused_variables, clippy::let_unit_value, clippy::unit_arg)]
+fn op__CanvasRenderingContext2D__createImageData(scope: &mut v8::PinScope, args: v8::FunctionCallbackArguments, mut rv: v8::ReturnValue) {
+    cv::call(scope, &args, &mut rv, |cx, args| {
+        let this = cx.this(args, Iface::CanvasRenderingContext2D)?;
+        if args.length() >= 1 && cv::obj(cx, args.get(0), Iface::ImageData).is_ok() {
+        if args.length() <= 0 { return Err(cv::Error::args("CanvasRenderingContext2D.createImageData", 0)); }
+        let a0: Value = { let v = args.get(0); { cv::obj(cx, v, Iface::ImageData)?; cv::value(cx, v) } };
+        let r: Value = crate::dom::canvas_image_data::create_image_data_image_data(cx, this, a0)?;
+        return cx.ret(r);
+        }
+        if args.length() <= 0 { return Err(cv::Error::args("CanvasRenderingContext2D.createImageData", 0)); }
+        let a0: i32 = { let v = args.get(0); cv::int_enforced::<i32>(cx, v)? };
+        if args.length() <= 1 { return Err(cv::Error::args("CanvasRenderingContext2D.createImageData", 1)); }
+        let a1: i32 = { let v = args.get(1); cv::int_enforced::<i32>(cx, v)? };
+        let a2: ImageDataSettings = { let v = args.get(2); if v.is_undefined() { ImageDataSettings::default() } else { dict_image_data_settings(cx, v)? } };
+        let r: Value = crate::dom::canvas_image_data::create_image_data(cx, this, a0, a1, a2)?;
+        cx.ret(r)
+    });
+}
+
+#[allow(non_snake_case, unused_variables, clippy::let_unit_value, clippy::unit_arg)]
+fn op__CanvasRenderingContext2D__getImageData(scope: &mut v8::PinScope, args: v8::FunctionCallbackArguments, mut rv: v8::ReturnValue) {
+    cv::call(scope, &args, &mut rv, |cx, args| {
+        let this = cx.this(args, Iface::CanvasRenderingContext2D)?;
+        if args.length() <= 0 { return Err(cv::Error::args("CanvasRenderingContext2D.getImageData", 0)); }
+        let a0: i32 = { let v = args.get(0); cv::int_enforced::<i32>(cx, v)? };
+        if args.length() <= 1 { return Err(cv::Error::args("CanvasRenderingContext2D.getImageData", 1)); }
+        let a1: i32 = { let v = args.get(1); cv::int_enforced::<i32>(cx, v)? };
+        if args.length() <= 2 { return Err(cv::Error::args("CanvasRenderingContext2D.getImageData", 2)); }
+        let a2: i32 = { let v = args.get(2); cv::int_enforced::<i32>(cx, v)? };
+        if args.length() <= 3 { return Err(cv::Error::args("CanvasRenderingContext2D.getImageData", 3)); }
+        let a3: i32 = { let v = args.get(3); cv::int_enforced::<i32>(cx, v)? };
+        let a4: ImageDataSettings = { let v = args.get(4); if v.is_undefined() { ImageDataSettings::default() } else { dict_image_data_settings(cx, v)? } };
+        let r: Value = crate::dom::canvas_image_data::get_image_data(cx, this, a0, a1, a2, a3, a4)?;
+        cx.ret(r)
+    });
+}
+
+#[allow(non_snake_case, unused_variables, clippy::let_unit_value, clippy::unit_arg)]
+fn op__CanvasRenderingContext2D__putImageData(scope: &mut v8::PinScope, args: v8::FunctionCallbackArguments, mut rv: v8::ReturnValue) {
+    cv::call(scope, &args, &mut rv, |cx, args| {
+        let this = cx.this(args, Iface::CanvasRenderingContext2D)?;
+        if args.length() <= 0 { return Err(cv::Error::args("CanvasRenderingContext2D.putImageData", 0)); }
+        let a0: Value = { let v = args.get(0); { cv::obj(cx, v, Iface::ImageData)?; cv::value(cx, v) } };
+        if args.length() <= 1 { return Err(cv::Error::args("CanvasRenderingContext2D.putImageData", 1)); }
+        let a1: i32 = { let v = args.get(1); cv::int_enforced::<i32>(cx, v)? };
+        if args.length() <= 2 { return Err(cv::Error::args("CanvasRenderingContext2D.putImageData", 2)); }
+        let a2: i32 = { let v = args.get(2); cv::int_enforced::<i32>(cx, v)? };
+        let a3: Option<i32> = { let v = args.get(3); if v.is_undefined() { None } else { Some(cv::int_enforced::<i32>(cx, v)?) } };
+        let a4: Option<i32> = { let v = args.get(4); if v.is_undefined() { None } else { Some(cv::int_enforced::<i32>(cx, v)?) } };
+        let a5: Option<i32> = { let v = args.get(5); if v.is_undefined() { None } else { Some(cv::int_enforced::<i32>(cx, v)?) } };
+        let a6: Option<i32> = { let v = args.get(6); if v.is_undefined() { None } else { Some(cv::int_enforced::<i32>(cx, v)?) } };
+        let r: () = crate::dom::canvas_image_data::put_image_data(cx, this, a0, a1, a2, a3, a4, a5, a6)?;
         cx.ret(r)
     });
 }
@@ -4588,6 +4649,66 @@ fn get__IdleDeadline__didTimeout(scope: &mut v8::PinScope, args: v8::FunctionCal
         let this = cx.this(args, Iface::IdleDeadline)?;
         let r: bool = crate::dom::idle_deadline::get_did_timeout(cx, this)?;
         cx.ret(r)
+    });
+}
+
+#[allow(non_snake_case, unused_variables, clippy::let_unit_value, clippy::unit_arg)]
+fn get__ImageData__width(scope: &mut v8::PinScope, args: v8::FunctionCallbackArguments, mut rv: v8::ReturnValue) {
+    cv::call(scope, &args, &mut rv, |cx, args| {
+        cx.this(args, Iface::ImageData)?; let this = cx.keep(args.this().into());
+        let r: u32 = crate::dom::image_data::get_width(cx, this)?;
+        cx.ret(r)
+    });
+}
+
+#[allow(non_snake_case, unused_variables, clippy::let_unit_value, clippy::unit_arg)]
+fn get__ImageData__height(scope: &mut v8::PinScope, args: v8::FunctionCallbackArguments, mut rv: v8::ReturnValue) {
+    cv::call(scope, &args, &mut rv, |cx, args| {
+        cx.this(args, Iface::ImageData)?; let this = cx.keep(args.this().into());
+        let r: u32 = crate::dom::image_data::get_height(cx, this)?;
+        cx.ret(r)
+    });
+}
+
+#[allow(non_snake_case, unused_variables, clippy::let_unit_value, clippy::unit_arg)]
+fn get__ImageData__data(scope: &mut v8::PinScope, args: v8::FunctionCallbackArguments, mut rv: v8::ReturnValue) {
+    cv::call(scope, &args, &mut rv, |cx, args| {
+        cx.this(args, Iface::ImageData)?; let this = cx.keep(args.this().into());
+        let r: Value = crate::dom::image_data::get_data(cx, this)?;
+        cx.ret(r)
+    });
+}
+
+#[allow(non_snake_case, unused_variables, clippy::let_unit_value, clippy::unit_arg)]
+fn get__ImageData__colorSpace(scope: &mut v8::PinScope, args: v8::FunctionCallbackArguments, mut rv: v8::ReturnValue) {
+    cv::call(scope, &args, &mut rv, |cx, args| {
+        cx.this(args, Iface::ImageData)?; let this = cx.keep(args.this().into());
+        let r: String = crate::dom::image_data::get_color_space(cx, this)?;
+        cx.ret(r)
+    });
+}
+
+#[allow(non_snake_case, unused_variables, clippy::let_unit_value, clippy::unit_arg)]
+fn ctor__ImageData(scope: &mut v8::PinScope, args: v8::FunctionCallbackArguments, mut rv: v8::ReturnValue) {
+    cv::call(scope, &args, &mut rv, |cx, args| {
+        if args.new_target().is_undefined() { return Err(cv::Error::Type("Failed to construct 'ImageData': Please use the 'new' operator.".into())); }
+        if args.get(0).is_uint8_clamped_array() || args.get(0).is_float16_array() {
+        if args.length() <= 0 { return Err(cv::Error::args("ImageData constructor", 0)); }
+        let a0: Value = { let v = args.get(0); cv::value(cx, v) };
+        if args.length() <= 1 { return Err(cv::Error::args("ImageData constructor", 1)); }
+        let a1: u32 = { let v = args.get(1); cv::int::<u32>(cx, v)? };
+        let a2: Option<u32> = { let v = args.get(2); if v.is_undefined() { None } else { Some(cv::int::<u32>(cx, v)?) } };
+        let a3: ImageDataSettings = { let v = args.get(3); if v.is_undefined() { ImageDataSettings::default() } else { dict_image_data_settings(cx, v)? } };
+        let r: Value = crate::dom::image_data::constructor_data_sw_sh_settings(cx, a0, a1, a2, a3)?;
+        return cx.constructed_value(args, r);
+        }
+        if args.length() <= 0 { return Err(cv::Error::args("ImageData constructor", 0)); }
+        let a0: u32 = { let v = args.get(0); cv::int::<u32>(cx, v)? };
+        if args.length() <= 1 { return Err(cv::Error::args("ImageData constructor", 1)); }
+        let a1: u32 = { let v = args.get(1); cv::int::<u32>(cx, v)? };
+        let a2: ImageDataSettings = { let v = args.get(2); if v.is_undefined() { ImageDataSettings::default() } else { dict_image_data_settings(cx, v)? } };
+        let r: Value = crate::dom::image_data::constructor(cx, a0, a1, a2)?;
+        cx.constructed_value(args, r)
     });
 }
 
@@ -13092,7 +13213,7 @@ fn op__AbortSignal__static_abort(scope: &mut v8::PinScope, args: v8::FunctionCal
 fn op__AbortSignal__static_timeout(scope: &mut v8::PinScope, args: v8::FunctionCallbackArguments, mut rv: v8::ReturnValue) {
     cv::call(scope, &args, &mut rv, |cx, args| {
         if args.length() <= 0 { return Err(cv::Error::args("AbortSignal.timeout", 0)); }
-        let a0: u64 = { let v = args.get(0); cv::int::<u64>(cx, v)? };
+        let a0: u64 = { let v = args.get(0); cv::int_enforced::<u64>(cx, v)? };
         let r: Obj = crate::dom::abort_signal::timeout(cx, a0)?;
         cx.ret(r)
     });
@@ -32379,6 +32500,35 @@ fn dict_idle_request_options(cx: &mut Cx<'_, '_, '_>, v: v8::Local<'_, v8::Value
     Ok(d)
 }
 
+/// The `ImageDataSettings` dictionary.
+#[derive(Debug, Clone)]
+#[allow(missing_docs)]
+pub struct ImageDataSettings {
+    /// `colorSpace`.
+    pub color_space: Option<String>,
+    /// `pixelFormat`.
+    pub pixel_format: String,
+}
+
+impl Default for ImageDataSettings {
+    fn default() -> Self {
+        Self {
+            color_space: None,
+            pixel_format: "rgba-unorm8".to_string(),
+        }
+    }
+}
+
+#[allow(unused_variables, unused_mut, clippy::all)]
+fn dict_image_data_settings(cx: &mut Cx<'_, '_, '_>, v: v8::Local<'_, v8::Value>) -> R<ImageDataSettings> {
+    let mut d = ImageDataSettings::default();
+    if v.is_null_or_undefined() { return Ok(d); }
+    let obj = cv::object(cx, v, "ImageDataSettings")?;
+    { let v = cv::get(cx, obj, "colorSpace")?; if !v.is_undefined() { d.color_space = Some(cv::string(cx, v)?); } }
+    { let v = cv::get(cx, obj, "pixelFormat")?; if !v.is_undefined() { d.pixel_format = cv::string(cx, v)?; } }
+    Ok(d)
+}
+
 /// The `ImportNodeOptions` dictionary.
 #[derive(Debug, Clone)]
 #[allow(missing_docs)]
@@ -34499,6 +34649,9 @@ pub fn external_refs(out: &mut Vec<v8::ExternalReference>) {
     out.push(v8::ExternalReference { function: op__CanvasRenderingContext2D__fillText.map_fn_to() });
     out.push(v8::ExternalReference { function: op__CanvasRenderingContext2D__strokeText.map_fn_to() });
     out.push(v8::ExternalReference { function: op__CanvasRenderingContext2D__measureText.map_fn_to() });
+    out.push(v8::ExternalReference { function: op__CanvasRenderingContext2D__createImageData.map_fn_to() });
+    out.push(v8::ExternalReference { function: op__CanvasRenderingContext2D__getImageData.map_fn_to() });
+    out.push(v8::ExternalReference { function: op__CanvasRenderingContext2D__putImageData.map_fn_to() });
     out.push(v8::ExternalReference { function: get__CanvasRenderingContext2D__lineWidth.map_fn_to() });
     out.push(v8::ExternalReference { function: set__CanvasRenderingContext2D__lineWidth.map_fn_to() });
     out.push(v8::ExternalReference { function: get__CanvasRenderingContext2D__font.map_fn_to() });
@@ -34782,6 +34935,11 @@ pub fn external_refs(out: &mut Vec<v8::ExternalReference>) {
     out.push(v8::ExternalReference { function: op__History__replaceState.map_fn_to() });
     out.push(v8::ExternalReference { function: op__IdleDeadline__timeRemaining.map_fn_to() });
     out.push(v8::ExternalReference { function: get__IdleDeadline__didTimeout.map_fn_to() });
+    out.push(v8::ExternalReference { function: get__ImageData__width.map_fn_to() });
+    out.push(v8::ExternalReference { function: get__ImageData__height.map_fn_to() });
+    out.push(v8::ExternalReference { function: get__ImageData__data.map_fn_to() });
+    out.push(v8::ExternalReference { function: get__ImageData__colorSpace.map_fn_to() });
+    out.push(v8::ExternalReference { function: ctor__ImageData.map_fn_to() });
     out.push(v8::ExternalReference { function: get__IntersectionObserver__root.map_fn_to() });
     out.push(v8::ExternalReference { function: get__IntersectionObserver__rootMargin.map_fn_to() });
     out.push(v8::ExternalReference { function: get__IntersectionObserver__thresholds.map_fn_to() });
@@ -37752,6 +37910,9 @@ pub fn templates(scope: &mut v8::PinScope<'_, '_, ()>) -> Vec<v8::Global<v8::Fun
         cv::method(scope, proto.into(), "fillText", op__CanvasRenderingContext2D__fillText, 3);
         cv::method(scope, proto.into(), "strokeText", op__CanvasRenderingContext2D__strokeText, 3);
         cv::method(scope, proto.into(), "measureText", op__CanvasRenderingContext2D__measureText, 1);
+        cv::method(scope, proto.into(), "createImageData", op__CanvasRenderingContext2D__createImageData, 1);
+        cv::method(scope, proto.into(), "getImageData", op__CanvasRenderingContext2D__getImageData, 4);
+        cv::method(scope, proto.into(), "putImageData", op__CanvasRenderingContext2D__putImageData, 3);
         cv::accessor(scope, proto, "lineWidth", get__CanvasRenderingContext2D__lineWidth, Some(set__CanvasRenderingContext2D__lineWidth.map_fn_to()));
         cv::accessor(scope, proto, "font", get__CanvasRenderingContext2D__font, Some(set__CanvasRenderingContext2D__font.map_fn_to()));
         cv::accessor(scope, proto, "textAlign", get__CanvasRenderingContext2D__textAlign, Some(set__CanvasRenderingContext2D__textAlign.map_fn_to()));
@@ -38239,6 +38400,18 @@ pub fn templates(scope: &mut v8::PinScope<'_, '_, ()>) -> Vec<v8::Global<v8::Fun
         cv::method(scope, proto.into(), "timeRemaining", op__IdleDeadline__timeRemaining, 0);
         cv::accessor(scope, proto, "didTimeout", get__IdleDeadline__didTimeout, None);
         crate::dom::hooks::template(scope, Iface::IdleDeadline, f);
+        out.push(v8::Global::new(scope, f));
+    }
+    { // ImageData
+        let f = cv::interface(scope, "ImageData", ctor__ImageData);
+        let inst = f.instance_template(scope);
+        inst.set_internal_field_count(cv::FIELDS);
+        let proto = f.prototype_template(scope);
+        cv::accessor(scope, proto, "width", get__ImageData__width, None);
+        cv::accessor(scope, proto, "height", get__ImageData__height, None);
+        cv::accessor(scope, proto, "data", get__ImageData__data, None);
+        cv::accessor(scope, proto, "colorSpace", get__ImageData__colorSpace, None);
+        crate::dom::hooks::template(scope, Iface::ImageData, f);
         out.push(v8::Global::new(scope, f));
     }
     { // IntersectionObserver
@@ -42053,6 +42226,7 @@ pub fn expose(scope: &mut v8::PinScope<'_, '_>, global: v8::Local<'_, v8::Object
     cv::expose(scope, global, &t[Iface::Headers as usize], "Headers");
     cv::expose(scope, global, &t[Iface::History as usize], "History");
     cv::expose(scope, global, &t[Iface::IdleDeadline as usize], "IdleDeadline");
+    cv::expose(scope, global, &t[Iface::ImageData as usize], "ImageData");
     cv::expose(scope, global, &t[Iface::IntersectionObserver as usize], "IntersectionObserver");
     cv::expose(scope, global, &t[Iface::IntersectionObserverEntry as usize], "IntersectionObserverEntry");
     cv::expose(scope, global, &t[Iface::Location as usize], "Location");
@@ -42279,6 +42453,7 @@ pub fn expose_worker(scope: &mut v8::PinScope<'_, '_>, global: v8::Local<'_, v8:
     cv::expose(scope, global, &t[Iface::FontFaceSet as usize], "FontFaceSet");
     cv::expose(scope, global, &t[Iface::FormData as usize], "FormData");
     cv::expose(scope, global, &t[Iface::Headers as usize], "Headers");
+    cv::expose(scope, global, &t[Iface::ImageData as usize], "ImageData");
     cv::expose(scope, global, &t[Iface::MessageChannel as usize], "MessageChannel");
     cv::expose(scope, global, &t[Iface::MessageEvent as usize], "MessageEvent");
     cv::expose(scope, global, &t[Iface::MessagePort as usize], "MessagePort");

@@ -2557,6 +2557,7 @@ pub(crate) fn new_realm(
             origin: cfg.origin,
             wrappers: Default::default(),
             slab: Vec::new(),
+            image_sizes: Default::default(),
             same: Default::default(),
             window_same: Default::default(),
             notifications_denied: false,

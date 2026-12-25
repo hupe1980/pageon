@@ -252,8 +252,28 @@ impl<'s> Cx<'_, 's, '_> {
     /// Returns what a constructor made, with the prototype of `new.target` when a class
     /// extends the interface (`class Bus extends EventTarget`).
     pub fn constructed(&mut self, args: &v8::FunctionCallbackArguments, obj: Obj) -> R<Out> {
-        if let Ok(nt) = v8::Local::<v8::Object>::try_from(args.new_target()) {
+        if args.new_target().is_object() {
             let o = self.wrap(obj);
+            self.subclass(args, o);
+        }
+        self.ret(obj)
+    }
+
+    /// [`Self::constructed`] for an interface whose wrapper the implementation makes itself
+    /// (`ImageData`).
+    pub fn constructed_value(
+        &mut self,
+        args: &v8::FunctionCallbackArguments,
+        made: Value,
+    ) -> R<Out> {
+        if let Ok(o) = v8::Local::<v8::Object>::try_from(self.local(&made)) {
+            self.subclass(args, o);
+        }
+        self.ret(made)
+    }
+
+    fn subclass(&mut self, args: &v8::FunctionCallbackArguments, o: v8::Local<'_, v8::Object>) {
+        if let Ok(nt) = v8::Local::<v8::Object>::try_from(args.new_target()) {
             let key = self.str("prototype");
             if let Some(proto) = nt.get(self.scope, key.into()).filter(|p| p.is_object())
                 && o.get_prototype(self.scope)
@@ -262,7 +282,6 @@ impl<'s> Cx<'_, 's, '_> {
                 let _ = o.set_prototype(self.scope, proto);
             }
         }
-        self.ret(obj)
     }
 
     /// Returns an already converted value.
@@ -393,7 +412,7 @@ impl<'s> Cx<'_, 's, '_> {
         }
     }
 
-    fn instance(&mut self, iface: Iface, a: u32, b: u32) -> v8::Local<'s, v8::Object> {
+    pub(crate) fn instance(&mut self, iface: Iface, a: u32, b: u32) -> v8::Local<'s, v8::Object> {
         let t = v8::Local::new(self.scope, &self.realm.templates[iface as usize]);
         let inst = t.instance_template(self.scope);
         let o = inst
@@ -985,12 +1004,19 @@ fn number(cx: &mut Cx<'_, '_, '_>, v: v8::Local<'_, v8::Value>) -> R<f64> {
 pub trait IdlInt: Sized {
     /// From an already truncated finite number.
     fn wrap(x: f64) -> Self;
+    /// The least and greatest value; 64-bit types stop at ±(2^53 − 1), as WebIDL's.
+    fn range() -> (f64, f64);
 }
 
 macro_rules! idl_int {
     ($($t:ty),*) => {$(impl IdlInt for $t {
         #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
         fn wrap(x: f64) -> Self { (x as i128) as $t }
+        #[allow(clippy::cast_precision_loss)]
+        fn range() -> (f64, f64) {
+            const SAFE: f64 = 9_007_199_254_740_991.0;
+            ((<$t>::MIN as f64).max(-SAFE), (<$t>::MAX as f64).min(SAFE))
+        }
     })*};
 }
 idl_int!(i8, u8, i16, u16, i32, u32, i64, u64);
@@ -999,6 +1025,23 @@ idl_int!(i8, u8, i16, u16, i32, u32, i64, u64);
 pub fn int<T: IdlInt>(cx: &mut Cx<'_, '_, '_>, v: v8::Local<'_, v8::Value>) -> R<T> {
     let n = number(cx, v)?;
     Ok(T::wrap(if n.is_finite() { n.trunc() } else { 0.0 }))
+}
+
+/// An `[EnforceRange]` integer: a value that is not finite, or outside the type's range once
+/// truncated, throws a `TypeError` instead of wrapping around.
+pub fn int_enforced<T: IdlInt>(cx: &mut Cx<'_, '_, '_>, v: v8::Local<'_, v8::Value>) -> R<T> {
+    let n = number(cx, v)?;
+    if !n.is_finite() {
+        return Err(Error::Type("The provided value is non-finite.".into()));
+    }
+    let n = n.trunc();
+    let (min, max) = T::range();
+    if n < min || n > max {
+        return Err(Error::Type(format!(
+            "The provided value ({n}) is outside the range of its type ({min} to {max})."
+        )));
+    }
+    Ok(T::wrap(n))
 }
 
 /// `double` (restricted: non-finite values throw) and `unrestricted double`.

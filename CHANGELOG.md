@@ -6,9 +6,14 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- Canvas pixels can be read and written: `createImageData`, `getImageData`, `putImageData` and `ImageData` (straight RGBA, 8 bits a channel, sRGB; at most 16384 pixels a side and 64 MiB, a `RangeError` beyond). A page that touches pixels in a layout effect, such as an animated logo, no longer fails there and replaces its content with an error view.
+
 ### Changed
 
 - Markdown: a list item that holds blocks (a result card: labels, a title, a description) keeps a line for each, the first after the marker and the rest indented under the item; a list, code block or table inside such an item keeps its form. Before, the item was one run-on line. Headings in an item carry no `#` marks, and continuation lines sit under the item's text (three columns under `1.`). An item whose content is one line reads as before, whatever wraps it.
+- Integer arguments the standard marks `[EnforceRange]` throw a `TypeError` for `NaN`, infinities and values out of range instead of wrapping: the canvas pixel calls and `AbortSignal.timeout()`.
 - A page's own writes leave before the agent first acts: a `POST` a page sends to its own site (a feed loading its next items, a GraphQL query) is no longer held when the agent has not clicked, typed, run a script or called a tool yet and the session carries no vault, passkeys or imported state. Scrolling, waiting and navigating are not acting. From the first action on, and in crawls, every write is held as before; guards and approvers see these writes labelled `background`. Pages such as qq.com kept their feed only until the agent scrolled.
 - HTTPS trusts the bundled Mozilla roots for both identities, as Chrome ships its own store; `SSL_CERT_FILE` names a PEM bundle to trust instead (a corporate CA). The system keychain is no longer consulted.
 - macOS builds and wheels require macOS 13 or later.

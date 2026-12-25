@@ -495,7 +495,7 @@ members = ["length", "item"]
 members = ["log", "info", "warn", "error", "debug", "trace", "dir", "assert", "group", "groupCollapsed", "groupEnd", "table", "count", "time", "timeEnd"]
 
 # Canvas 2D: the drawing subset pages use, rasterized for real (tiny-skia), text included
-# (the bundled fonts). Images, gradients and pixel readback are absent.
+# (the bundled fonts), pixels read and written (`ImageData`). Images and gradients are absent.
 [HTMLCanvasElement]
 members = ["width", "height", "getContext", "toDataURL"]
 
@@ -517,6 +517,12 @@ members = [
   "fontBoundingBoxDescent", "actualBoundingBoxAscent", "actualBoundingBoxDescent",
   "emHeightAscent", "emHeightDescent", "alphabeticBaseline",
 ]
+
+[CanvasImageData]
+members = ["createImageData", "getImageData", "putImageData"]
+
+[ImageData]
+members = ["constructor", "width", "height", "data", "colorSpace"]
 
 [CanvasTransform]
 members = ["scale", "rotate", "translate", "transform", "resetTransform"]

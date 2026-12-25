@@ -21,7 +21,7 @@ and `pageon fetch URL --dump errors` names what a page tried to use.
 | Editing | `Selection` and live `Range`s, `contenteditable` with the browser's edits through `beforeinput`/`input` (typing, Enter, Backspace and Delete by character or word, paste, cut), caret keys, text-field selection (`selectionStart`, `setSelectionRange`, `setRangeText`), `caretPositionFromPoint` and range rectangles from layout, `execCommand` for the editing commands (`insertText`, `delete`, `insertParagraph`, …; formatting commands return `false`). Editors such as ProseMirror, Lexical and Quill work |
 | Forms | Every control as form state, named access (`form.email`, `form.elements.plan.value` for radio groups, `form[0]`), `action`/`method`/`enctype`, `valueAsNumber`, constraint validation with Chrome's messages, `:invalid`/`:user-invalid`, form-associated custom elements, `FormData`, multipart submission |
 | Popovers | The Popover API (`popover`, `showPopover`/`hidePopover`/`togglePopover`, `beforetoggle` and `toggle`), `popovertarget` buttons, Escape and outside clicks close open popovers, `:popover-open`; views show only open ones |
-| Canvas | 2D drawing and text (`font`, `textAlign`, `textBaseline`, `measureText`, `fillText`, `strokeText`) with the bundled fonts, so metrics are the same everywhere; canvases appear in screenshots |
+| Canvas | 2D drawing and text (`font`, `textAlign`, `textBaseline`, `measureText`, `fillText`, `strokeText`) with the bundled fonts, so metrics are the same everywhere; pixels read and written as straight RGBA (`createImageData`, `getImageData`, `putImageData`, `ImageData`; sRGB, 8 bits a channel, at most 16384 pixels a side and 64 MiB); canvases appear in screenshots |
 | Stylesheets | `document.styleSheets`, `style.sheet` and `link.sheet`, `cssRules`, `insertRule`/`deleteRule`: rules a script inserts (styled-components, emotion) reach layout. Inserted `<link>` stylesheets, `preload` and `modulepreload` load and fire `load` or `error`. A `<link>`'s rules are not readable |
 | Web components | Shadow DOM (open, closed, declarative), slots, custom elements, `ElementInternals`, adopted stylesheets |
 | Frames and messaging | Same- and cross-origin iframes, also those scripts create (an `about:blank` window at once, then the `src` loads after the task; a sandbox without `allow-same-origin` gives an opaque, cross-origin window), a page's `load` after its frames, `postMessage`, `contentWindow`/`contentDocument` across same-origin frames, `<iframe sandbox>` (`allow-same-origin`, `-scripts`, `-forms`, `-popups`, `-modals`), `MessageChannel` within a document (ports are not transferable) |
@@ -64,7 +64,7 @@ back to `history`), `document.write` after the page has loaded (it throws), `Fon
 the bundled fonts as loaded), `DOMMatrix`,
 image sizes before painting (`naturalWidth`, `decode`; views load no images: an image the page gives no size takes a 16×16 placeholder when it has a text alternative, as Chrome shows one, so an icon link keeps its box and name, and none otherwise), media playback (`<video>` and `<audio>`
 answer as a browser without the codec: `canPlayType()` is `""` and `play()` rejects), XML parsing (`DOMParser`
-takes HTML only), canvas images, gradients and readback, WebGL,
+takes HTML only), canvas images and gradients, WebGL,
 Web Audio, showing notifications, WebRTC and WebTransport, HTTP/3.
 For automation clients: WebDriver classic and request interception (use origin sets or a
 recorded session instead).

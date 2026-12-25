@@ -98,6 +98,81 @@ const blank = document.createElement('canvas');
 ok('toDataURL of a fresh canvas', blank.toDataURL('image/jpeg').startsWith('data:image/png;base64,'), 'type');
 blank.width = 0;
 ok('toDataURL without area', blank.toDataURL() === 'data:,', blank.toDataURL());
+// Canvas pixels.
+{
+  const cv = document.createElement('canvas'); cv.width = 20; cv.height = 10;
+  const g = cv.getContext('2d');
+  const name = (fn) => { try { fn(); return 'none'; } catch (e) { return e.name; } };
+  const made = g.createImageData(3, -2);
+  ok('createImageData', made instanceof ImageData && made.width === 3 && made.height === 2 && made.data instanceof Uint8ClampedArray && made.data.length === 24 && made.data.every(v => v === 0) && made.colorSpace === 'srgb', [made.width, made.height, made.data.length]);
+  ok('data is one array', made.data === made.data, 'another array');
+  made.data.fill(9);
+  const like = g.createImageData(made);
+  ok('createImageData(imagedata)', like !== made && like.width === 3 && like.height === 2 && like.data.every(v => v === 0), [...like.data]);
+  g.fillStyle = 'rgba(255,0,0,0.5)'; g.fillRect(0, 0, 4, 4);
+  g.fillStyle = '#0080ff'; g.fillRect(4, 0, 4, 4);
+  const read = g.getImageData(3, 0, 2, 1).data;
+  ok('getImageData is straight RGBA', read[0] >= 254 && read[1] === 0 && read[2] === 0 && Math.abs(read[3] - 128) <= 1 && [...read.slice(4)].join() === '0,128,255,255', [...read]);
+  const edge = g.getImageData(-1, -1, 2, 2).data;
+  ok('getImageData outside the canvas', [...edge.slice(0, 12)].every(v => v === 0) && edge[12] >= 254 && Math.abs(edge[15] - 128) <= 1, [...edge]);
+  const back = g.getImageData(5, 1, -2, -1).data;
+  ok('getImageData negative size', read.join() === back.join(), [...back]);
+  const far = g.getImageData(100, 100, 1, 1).data;
+  ok('getImageData far outside', far.join() === '0,0,0,0', [...far]);
+  // Written as given, whatever the drawing state.
+  const src = new ImageData(new Uint8ClampedArray([1, 2, 3, 255, 250, 128, 7, 255, 9, 8, 7, 255, 0, 255, 0, 255]), 2);
+  g.save(); g.translate(5, 5); g.scale(3, 3); g.globalAlpha = 0.25; g.globalCompositeOperation = 'destination-over';
+  g.putImageData(src, 10, 2);
+  g.restore();
+  const round = g.getImageData(10, 2, 2, 2).data;
+  ok('putImageData round-trips', round.join() === src.data.join(), [...round]);
+  ok('putImageData ignores the transform', g.getImageData(12, 2, 1, 1).data.join() === '0,0,0,0' && g.getImageData(35, 11, 1, 1).data.join() === '0,0,0,0', 'moved');
+  const half = new ImageData(new Uint8ClampedArray([200, 100, 50, 128]), 1, 1);
+  g.putImageData(half, 0, 9);
+  const h2 = g.getImageData(0, 9, 1, 1).data;
+  ok('putImageData replaces with alpha', Math.abs(h2[0] - 200) <= 1 && Math.abs(h2[1] - 100) <= 1 && Math.abs(h2[2] - 50) <= 1 && h2[3] === 128, [...h2]);
+  g.clearRect(0, 0, 20, 10);
+  const red = new ImageData(4, 4); for (let i = 0; i < red.data.length; i += 4) { red.data[i] = 255; red.data[i + 3] = 255; }
+  g.putImageData(red, 2, 2, 1, 1, 2, 2);
+  const all = g.getImageData(0, 0, 20, 10).data;
+  let lit = []; for (let i = 0; i < all.length; i += 4) if (all[i + 3]) lit.push((i / 4) % 20 + ':' + Math.floor(i / 80));
+  ok('dirty rectangle', lit.join() === '3:3,4:3,3:4,4:4', lit.join());
+  g.clearRect(0, 0, 20, 10);
+  g.putImageData(red, -2, -2, 3, 3, -2, -2); g.putImageData(red, 18, 8); g.putImageData(red, 0, 0, 9, 9, 5, 5);
+  const clip = g.getImageData(0, 0, 20, 10).data;
+  lit = []; for (let i = 0; i < clip.length; i += 4) if (clip[i + 3]) lit.push((i / 4) % 20 + ':' + Math.floor(i / 80));
+  ok('dirty rectangle normalised and clipped', lit.join() === '0:0,18:8,19:8,18:9,19:9', lit.join());
+  const sized = new ImageData(new Uint8ClampedArray(24), 2, 3), kept = new Uint8ClampedArray(8);
+  ok('ImageData constructors', red.width === 4 && red.height === 4 && red.data.length === 64 && sized.height === 3 && new ImageData(kept, 1).data === kept && new ImageData(kept, 1).height === 2, sized.height);
+  const zero = [name(() => g.createImageData(0, 1)), name(() => g.getImageData(0, 0, 1, 0)), name(() => new ImageData(0, 1)), name(() => new ImageData(kept, 0))];
+  ok('zero sizes', zero.every(n => n === 'IndexSizeError'), zero);
+  const bad = [name(() => new ImageData(new Uint8ClampedArray(6), 1)), name(() => new ImageData(new Uint8ClampedArray(0), 1)), name(() => new ImageData(kept, 3)), name(() => new ImageData(kept, 1, 3)), name(() => new ImageData(new Uint8Array(8), 1)), typeof Float16Array === 'function' ? name(() => new ImageData(new Float16Array(8), 1)) : 'TypeError'];
+  ok('array lengths', bad.join() === 'InvalidStateError,InvalidStateError,IndexSizeError,IndexSizeError,IndexSizeError,TypeError', bad);
+  const big = [name(() => new ImageData(100000, 100000)), name(() => g.createImageData(16385, 1)), name(() => g.getImageData(0, 0, 8192, 8192)), name(() => g.createImageData(4096, 4096).data.length)];
+  ok('size limit', big.join() === 'RangeError,RangeError,RangeError,none', big);
+  // Only a Uint8ClampedArray selects the array constructor: other objects are numbers.
+  const boxed = new ImageData(new Number(2), { valueOf() { return 3; } });
+  ok('constructor numbers as objects', boxed.width === 2 && boxed.height === 3 && boxed.data.length === 24, [boxed.width, boxed.height]);
+  class Frame extends ImageData { get area() { return this.width * this.height; } }
+  const frame = new Frame(kept, 2);
+  ok('ImageData subclass', frame instanceof Frame && frame instanceof ImageData && frame.area === 2 && frame.data === kept, frame.area);
+  ok('ImageData receiver', name(() => Object.create(ImageData.prototype).width) === 'TypeError' && name(() => Object.getOwnPropertyDescriptor(ImageData.prototype, 'data').get.call(g)) === 'TypeError', 'accepted');
+  // [EnforceRange]: out of range and non-finite numbers throw; fractions are truncated.
+  const range = [name(() => g.putImageData(red, 4294967296, 0)), name(() => g.createImageData(4294967396, 1)), name(() => g.getImageData(NaN, 0, 1, 1)), name(() => g.getImageData(0, 0, Infinity, 1)), name(() => g.putImageData(red, 0, 0, 0, 0, 1, -2147483649)), name(() => g.createImageData(2147483648, 1))];
+  ok('EnforceRange', range.every(n => n === 'TypeError') && g.createImageData(1.9, -1.9).width === 1 && name(() => g.createImageData(-2147483648, 1)) === 'RangeError', range);
+  ok('createImageData.length', g.createImageData.length === 1 && g.getImageData.length === 4 && g.putImageData.length === 3, g.createImageData.length);
+  // A canvas without area has no pixels.
+  const none = document.createElement('canvas'); none.width = 0;
+  const ng = none.getContext('2d');
+  ng.fillStyle = '#f00'; ng.fillRect(0, 0, 5, 5); ng.putImageData(red, 0, 0);
+  const nothing = ng.getImageData(0, 0, 2, 1);
+  ok('canvas without area', nothing.width === 2 && nothing.data.join() === '0,0,0,0,0,0,0,0' && name(() => ng.putImageData({}, 0, 0)) === 'TypeError', [...nothing.data]);
+  none.width = 2; ng.putImageData(red, 0, 0);
+  ok('canvas with area again', ng.getImageData(0, 0, 1, 1).data.join() === '255,0,0,255', 'no pixel');
+  const gone = new ImageData(1, 1); structuredClone(gone.data.buffer, { transfer: [gone.data.buffer] });
+  ok('detached pixels', name(() => g.putImageData(gone, 0, 0)) === 'InvalidStateError' && name(() => g.putImageData(gone, 0, 0, 0, 0, 0, 0)) === 'InvalidStateError', 'written');
+  ok('putImageData arguments', name(() => g.putImageData({}, 0, 0)) === 'TypeError' && name(() => g.putImageData(red, 0, 0, 1)) === 'TypeError', 'accepted');
+}
 // select.add and remove, and measure's options.
 const sel = document.createElement('select');
 sel.add(new Option('a')); sel.add(new Option('c'));
@@ -159,7 +234,7 @@ fn failed(r: &serde_json::Map<String, serde_json::Value>) -> Vec<String> {
         .collect()
 }
 
-const EXPECTED: usize = 55;
+const EXPECTED: usize = 80;
 
 fn log() -> pageon_env::Log {
     site(vec![html("https://p.test/", CHECKS)])

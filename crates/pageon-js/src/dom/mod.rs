@@ -45,9 +45,10 @@ mod xml;
 
 pub use crate::frames::{htmli_frame_element, message_event};
 pub use canvas::{
-    canvas_compositing, canvas_draw_path, canvas_fill_stroke_styles, canvas_path,
-    canvas_path_drawing_styles, canvas_rect, canvas_rendering_context2_d, canvas_state,
-    canvas_text, canvas_text_drawing_styles, canvas_transform, html_canvas_element, text_metrics,
+    canvas_compositing, canvas_draw_path, canvas_fill_stroke_styles, canvas_image_data,
+    canvas_path, canvas_path_drawing_styles, canvas_rect, canvas_rendering_context2_d,
+    canvas_state, canvas_text, canvas_text_drawing_styles, canvas_transform, html_canvas_element,
+    image_data, text_metrics,
 };
 pub use collections::{
     attr, css_style_declaration, css_style_properties, dom_rect, dom_rect_list, dom_rect_read_only,
