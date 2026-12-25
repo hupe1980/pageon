@@ -11,6 +11,7 @@ pub fn v8_version() -> &'static str {
     v8::V8::get_version()
 }
 
+mod code;
 mod cv;
 mod dom;
 mod engine;

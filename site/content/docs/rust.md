@@ -59,6 +59,9 @@ by the process that owns the `Live`. A `Response` says whether it came from ther
 (`cache: CacheUse::Fresh` or `Revalidated`), and the request list shows `(cache)` or
 `(revalidated)`.
 
+A session also keeps the compiled code of the scripts its pages ran, up to 32 MB in memory. Read
+the pages of a site in one session: the next page does not compile the shared scripts again.
+
 ## Embedding a configured browser
 
 `pageon::Config` is the session the `pageon` binary assembles from its flags: origin sets,

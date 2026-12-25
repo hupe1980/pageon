@@ -45,6 +45,15 @@ impl Page {
         self.engines.borrow().get(origin).cloned()
     }
 
+    /// Keeps the compiled scripts of the page for the next one of its site.
+    pub(crate) fn keep_code(&self, cache: &mut pageon_net::code::CodeCache) {
+        for e in self.engines.borrow().values() {
+            if let Ok(mut e) = e.try_borrow_mut() {
+                e.keep_code(cache);
+            }
+        }
+    }
+
     /// Delivers messages between engines: every engine with mail settles (within `window`
     /// ms), until none has mail or [`MAX_PUMP`] rounds have run.
     pub(crate) fn pump(&self, env: &dyn Env, window: f64) {

@@ -1477,6 +1477,13 @@ fn disabled(doc: &Document, id: NodeId) -> bool {
 impl<E: Env> Drop for Tab<'_, E> {
     fn drop(&mut self) {
         self.close_streams();
+        let origin = crate::frames::origin_of(&self.doc.final_url);
+        let code = &mut self.session.net().borrow_mut().code;
+        if code.closing(&origin)
+            && let Some(page) = &self.doc.page
+        {
+            page.keep_code(code);
+        }
     }
 }
 
@@ -1532,6 +1539,7 @@ impl<'s, E: Env> Tab<'s, E> {
             keep: true,
             ..Start::default()
         };
+        session.keep_code(&crate::frames::origin_of(input));
         let loaded = crate::load::open(input, session.env(), net, options.clone(), start);
         let requests = net.borrow_mut().take_log();
         let mut doc = match loaded? {
@@ -1539,6 +1547,7 @@ impl<'s, E: Env> Tab<'s, E> {
             Loaded::Download(d) => return Err(LoadError::UnsupportedContentType(d.content_type)),
         };
         session.seen(doc.loaded_at);
+        session.shows(&doc);
         doc.summary.requests = requests.len();
         doc.summary.blocked = requests
             .iter()
@@ -4224,6 +4233,7 @@ impl<'s, E: Env> Tab<'s, E> {
             preloaded,
             ..Default::default()
         };
+        self.session.keep_code(&crate::frames::origin_of(&nav.url));
         let loaded = crate::load::open(
             &nav.url,
             self.session.env(),
@@ -4266,6 +4276,7 @@ impl<'s, E: Env> Tab<'s, E> {
                     }
                 }
                 self.session.seen(doc.loaded_at);
+                self.session.shows(&doc);
                 let mut doc = *doc;
                 doc.set_images(self.images.clone());
                 out.http_status = doc.http_status();

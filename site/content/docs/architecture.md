@@ -32,7 +32,7 @@ decide what an agent sees and what a page can do, and reuses proven components f
 | `pageon-layout` | pageon's box tree laid out with Taffy and Parley on bundled fonts, visibility, cover, hit-testing, paint |
 | `pageon-ax` | Roles (HTML-AAM, ARIA), names (AccName 1.2), states |
 | `pageon-agent` | The `ax` view: refs, quoting, marks, budgets, diffs |
-| `pageon-net` | Fetch, CORS, cookies (RFC 6265bis, PSL, CHIPS), storage, the session's HTTP cache, preconnect hints, preloads sent side by side, HTTPS-Upgrades, the egress policy, the request log |
+| `pageon-net` | Fetch, CORS, cookies (RFC 6265bis, PSL, CHIPS), storage, the session's HTTP cache and compiled scripts, preconnect hints, preloads sent side by side, HTTPS-Upgrades, the egress policy, the request log |
 | `pageon-pdf` | PDFs read in the content process: content streams, fonts to Unicode, tagged reading order, columns, hidden text, bounded per page |
 | `pageon-dom` | The document model, parsing and serialization |
 | `pageon-env` | The single seam for network, clock and randomness: live, recorded, replayed; the persistent HTTP cache |

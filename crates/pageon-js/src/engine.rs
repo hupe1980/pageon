@@ -255,10 +255,11 @@ pub struct Engine {
     /// The security token of the engine's main-world contexts (one origin per engine).
     token: Option<v8::Global<v8::Value>>,
     handle: v8::IsolateHandle,
+    pub(crate) code: crate::code::Code,
     /// Started with the first task.
     watchdog: Option<crate::watchdog::Watchdog>,
     // Last: handles above are released before the isolate goes.
-    isolate: v8::SharedIsolate,
+    pub(crate) isolate: v8::SharedIsolate,
 }
 
 /// Turns a new isolate into one that is entered only while locked.
@@ -608,6 +609,7 @@ impl Engine {
             handles: Default::default(),
             next_handle: 0,
             token: None,
+            code: Default::default(),
             watchdog: None,
         }
     }
@@ -876,6 +878,8 @@ impl Engine {
         let (_, fired) = self.guarded(|e| {
             let (ctx, r) = (&e.realms[realm].0, e.realms[realm].1.clone());
             r.st.borrow_mut().current_script = script;
+            let net = r.st.borrow().net.clone();
+            let kept = e.code.find(&mut net.borrow_mut().code, false, source);
             let mut locker = e.isolate.lock();
             let hs = std::pin::pin!(v8::HandleScope::new(&mut *locker));
             let hs = &mut hs.init();
@@ -905,7 +909,9 @@ impl Engine {
                     false,
                     None,
                 );
-                let ok = v8::Script::compile(tc, code, Some(&origin))
+                let ok = e
+                    .code
+                    .script(tc, code, &origin, kept.as_deref())
                     .and_then(|s| s.run(tc))
                     .is_some();
                 if !ok

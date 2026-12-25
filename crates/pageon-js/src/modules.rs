@@ -730,7 +730,13 @@ impl Engine {
         json: bool,
         inline: bool,
     ) -> Result<Requests, (PageErrorKind, String)> {
+        // Taken out while the engine runs.
+        let mut code = std::mem::take(&mut self.code);
         let out = self.with_cx(realm, |cx| {
+            let net = cx.realm.st.borrow().net.clone();
+            let kept = (!json)
+                .then(|| code.find(&mut net.borrow_mut().code, true, text))
+                .flatten();
             let scope = &mut *cx.scope;
             v8::tc_scope!(let tc, scope);
             let name = v8::String::new(tc, url).ok_or((PageErrorKind::Load, "bad URL".into()))?;
@@ -765,8 +771,7 @@ impl Engine {
                     true,
                     None,
                 );
-                let mut source = v8::script_compiler::Source::new(src, Some(&origin));
-                match v8::script_compiler::compile_module(tc, &mut source) {
+                match code.module(tc, src, &origin, kept.as_deref()) {
                     Some(m) => (m, None),
                     None => {
                         let err = tc.exception().map(|ex| {
@@ -807,6 +812,7 @@ impl Engine {
             });
             Ok(requests)
         });
+        self.code = code;
         out.unwrap_or_else(|| Err((PageErrorKind::Load, "the document is gone".into())))
     }
 

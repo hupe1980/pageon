@@ -30,6 +30,8 @@ pub struct Session<E: Env> {
     /// Secret values typed so far in any tab, with their handles: redacted from everything the
     /// session reports, also after the tab that typed them closed.
     secrets: RefCell<Vec<(String, String)>>,
+    /// The pages open in its tabs, by origin.
+    pages: RefCell<Vec<(String, std::rc::Weak<crate::frames::Page>)>>,
     /// The session clipboard: one for every tab, never the host's.
     clipboard: RefCell<Option<pageon_js::Clip>>,
 }
@@ -48,6 +50,7 @@ impl<E: Env> Session<E> {
             net: Rc::new(RefCell::new(Net::default())),
             now: Cell::new(0),
             secrets: RefCell::default(),
+            pages: RefCell::default(),
             clipboard: RefCell::default(),
         }
     }
@@ -192,6 +195,27 @@ impl<E: Env> Session<E> {
         &self.net
     }
 
+    /// Notes the page a tab now shows.
+    pub(crate) fn shows(&self, doc: &Document) {
+        let mut pages = self.pages.borrow_mut();
+        pages.retain(|(_, p)| p.strong_count() > 0);
+        if let Some(page) = &doc.page {
+            let origin = crate::frames::origin_of(&doc.final_url);
+            pages.push((origin, Rc::downgrade(page)));
+        }
+    }
+
+    /// Before a page of `origin` loads: keeps the scripts its open pages compiled.
+    pub(crate) fn keep_code(&self, origin: &str) {
+        for (o, page) in &*self.pages.borrow() {
+            if o == origin
+                && let Some(page) = page.upgrade()
+            {
+                page.keep_code(&mut self.net.borrow_mut().code);
+            }
+        }
+    }
+
     /// The latest virtual time seen (ms since the Unix epoch).
     pub(crate) fn now_ms(&self) -> u64 {
         self.now.get()
@@ -199,5 +223,152 @@ impl<E: Env> Session<E> {
 
     pub(crate) fn seen(&self, now: u64) {
         self.now.set(self.now.get().max(now));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::tab::Action;
+    use pageon_env::{Exchange, Log, Replay};
+
+    /// `body` as a script long enough to be kept.
+    fn long(body: &str) -> String {
+        format!("{body}\n//{}", "x".repeat(pageon_net::code::MIN_TEXT))
+    }
+
+    fn session(files: &[(&str, &str)]) -> Session<Replay> {
+        let exchanges = files.iter().map(|(url, body)| {
+            let kind = if url.contains(".js") {
+                "text/javascript"
+            } else {
+                "text/html"
+            };
+            Exchange {
+                method: "GET".into(),
+                url: (*url).into(),
+                status: 200,
+                headers: vec![("content-type".into(), kind.into())],
+                body: Some((*body).into()),
+                ..Exchange::default()
+            }
+        });
+        // A recording answers each request once.
+        let exchanges = exchanges.flat_map(|x| std::iter::repeat_n(x, 4)).collect();
+        Session::new(Replay::new(Log {
+            exchanges,
+            clock: (0..256).map(|i| 1_800_000_000_000 + i * 1000).collect(),
+            random: (1..=64).collect(),
+            ..Log::default()
+        }))
+    }
+
+    /// The page's text and errors after opening `urls` in one tab, and the scripts that ran
+    /// from the cache on the way.
+    fn visit(session: &Session<Replay>, urls: &[&str]) -> (String, Vec<String>, usize) {
+        let before = session.net.borrow().code.hits();
+        let mut tab = session
+            .open(urls[0], LoadOptions::default())
+            .unwrap_or_else(|e| panic!("{e}"));
+        let mut errors = tab
+            .document()
+            .errors()
+            .iter()
+            .map(ToString::to_string)
+            .collect::<Vec<_>>();
+        for u in &urls[1..] {
+            let out = tab
+                .act(Action::Goto((*u).to_string()))
+                .unwrap_or_else(|e| panic!("{e}"));
+            errors = out.errors.iter().map(ToString::to_string).collect();
+        }
+        let text = tab.document().dump(crate::Dump::Markdown);
+        drop(tab);
+        (text, errors, session.net.borrow().code.hits() - before)
+    }
+
+    #[test]
+    fn the_next_page_of_a_site_runs_kept_code() {
+        let app = long(
+            "function say(t) { document.body.append(t) }\nsay('app of ' + location.pathname);",
+        );
+        let module = long("import { b } from '/b.js'; document.body.append(b(1));");
+        let b = long("export const b = (n) => 'module ' + (n + 1);");
+        let fail = long("function f() {\n  null.x;\n}\nf();");
+        let page = |head: &str| {
+            format!(
+                "<!doctype html>{head}<body><script src=/app.js></script>\
+                 <script>{fail}</script><script type=module src=/m.js></script>"
+            )
+        };
+        // The same inline script stands on another line of the second page.
+        let (one, two) = (page(""), page("\n\n\n"));
+        let files = [
+            ("https://a.test/1", one.as_str()),
+            ("https://a.test/2", &two),
+            ("https://a.test/app.js", &app),
+            ("https://a.test/m.js", &module),
+            ("https://a.test/b.js", &b),
+        ];
+        let fresh = visit(&session(&files), &["https://a.test/2"]);
+        assert!(
+            fresh.0.contains("app of /2") && fresh.0.contains("module 2"),
+            "{fresh:?}"
+        );
+        assert!(fresh.1[0].contains(":5:"), "{:?}", fresh.1);
+        let s = session(&files);
+        let second = visit(&s, &["https://a.test/1", "https://a.test/2"]);
+        assert_eq!((&second.0, &second.1), (&fresh.0, &fresh.1));
+        assert_eq!((fresh.2, second.2), (0, 4));
+
+        // A second tab while the first stays open.
+        let s = session(&files);
+        let first = s.open("https://a.test/1", LoadOptions::default());
+        assert!(first.is_ok());
+        assert_eq!(visit(&s, &["https://a.test/2"]).2, 4);
+
+        // A tab per page, as in a crawl: the first page's code is not worth keeping yet.
+        let s = session(&files);
+        let hits = ["1", "2", "1", "2"].map(|p| visit(&s, &[&format!("https://a.test/{p}")]).2);
+        assert_eq!(hits, [0, 0, 4, 4]);
+    }
+
+    #[test]
+    fn changed_text_runs_and_other_sites_share_nothing() {
+        let (old, new) = (
+            long("document.body.append('old')"),
+            long("document.body.append('new')"),
+        );
+        assert_eq!(old.len(), new.len());
+        let lib = "<!doctype html><body><script src=https://cdn.test/lib.js></script>";
+        let framed = "<!doctype html><body><iframe src=https://f.test/></iframe>";
+        let inline = |s: &str| format!("<!doctype html><body><script>{s}</script>");
+        let (v1, v2) = (inline(&old), inline(&new));
+        let shared = long("document.body.append('lib')");
+        let frame = inline(&long("document.body.append('frame')"));
+        let sandboxed = "<!doctype html><body><iframe sandbox=allow-scripts src=https://a.test/1>\
+             </iframe>";
+        let s = session(&[
+            ("https://a.test/1", &v1),
+            ("https://a.test/2", &v2),
+            ("https://a.test/lib", lib),
+            ("https://a.test/frame", framed),
+            ("https://a.test/box", sandboxed),
+            ("https://b.test/lib", lib),
+            ("https://b.test/frame", framed),
+            ("https://f.test/", &frame),
+            ("https://cdn.test/lib.js", &shared),
+        ]);
+        let (text, _, hits) = visit(&s, &["https://a.test/1", "https://a.test/2"]);
+        assert!(text.contains("new") && !text.contains("old"), "{text}");
+        assert_eq!(hits, 0);
+        // The site's own second use is a hit; another site's first is not, nor a frame's there.
+        let twice = |u| visit(&s, &[u, u]).2;
+        assert_eq!(twice("https://a.test/lib"), 1);
+        assert_eq!(visit(&s, &["https://b.test/lib"]).2, 0);
+        assert_eq!(twice("https://a.test/frame"), 1);
+        assert_eq!(visit(&s, &["https://b.test/frame"]).2, 0);
+        // An opaque origin neither keeps nor uses code.
+        assert_eq!(twice("https://a.test/box"), 0);
     }
 }

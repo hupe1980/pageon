@@ -337,6 +337,8 @@ fn realm(
             startup_snapshot();
             let e = Rc::new(RefCell::new(Engine::new(now, seed, Limits::default())));
             if let Some((p, _)) = start.page {
+                let top = p.frames.borrow().entries[0].origin.clone();
+                e.borrow_mut().share_code(&top, origin);
                 // Every opaque origin is its own: its engine is never shared.
                 let key = if origin == "null" {
                     format!("null#{}", p.engines.borrow().len())

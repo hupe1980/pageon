@@ -32,6 +32,7 @@
 //! ```
 
 pub mod aipref;
+pub mod code;
 pub mod cookie;
 mod fetch;
 pub mod hints;
@@ -558,6 +559,8 @@ pub struct Net {
     generation: u64,
     jar: cookie::Jar,
     pub(crate) cache: pageon_env::cache::Cache,
+    /// Compiled scripts, for the next page of a site.
+    pub code: code::CodeCache,
     local: HashMap<String, Storage>,
     session: HashMap<String, Storage>,
     /// Whether requests may reach the private network (default: no).

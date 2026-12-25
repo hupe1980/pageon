@@ -368,6 +368,10 @@ The HTTP cache kept with `--state-dir` is written by the broker only, never by t
 renderer. Its file is readable by you alone, a damaged or foreign file is ignored, and a
 directory others can write to is refused.
 
+Compiled scripts are kept in the renderer's memory for one session, never on disk. They are
+found by a SHA-256 of the whole script and separated by top-level and script origin, so a
+site cannot tell by timing what another site loaded. Opaque origins use none.
+
 ## HTTPS and certificates
 
 pageon verifies every HTTPS certificate against its bundled Mozilla roots, in both profiles, and never reads the system keychain. To trust a corporate CA, set `SSL_CERT_FILE` to a PEM bundle; it replaces the bundled roots.

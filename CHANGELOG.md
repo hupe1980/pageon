@@ -22,6 +22,7 @@ All notable changes to this project are documented here. The format follows
 ### Changed
 
 - Pages take about 7 % less CPU on nine recorded sites (up to 15 % on github.com): `getElementById`, `window[name]`, id selectors and `compareDocumentPosition` no longer walk the document, and calls from scripts reach it faster.
+- The next page of a site runs the scripts it shares with the pages before it from compiled code: on nine recorded sites a second visit takes about 18 % less CPU, a third 24 %.
 - `pageon fetch` exits once its output is written, without freeing the page first.
 
 ### Fixed
