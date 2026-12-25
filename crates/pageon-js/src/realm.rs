@@ -1050,7 +1050,7 @@ impl Realm {
     /// from styles computed on the document itself, brought up to date from its change log;
     /// `None` for shorthands.
     pub fn computed(&self, id: NodeId, property: &str) -> Option<String> {
-        let worked = self.sync_styles()?;
+        let worked = self.current_styles()?;
         self.note(|c| {
             c.asks += 1;
             c.hits += u32::from(!worked);
@@ -1067,7 +1067,7 @@ impl Realm {
         pseudo: pageon_style::Pseudo,
         property: &str,
     ) -> Option<String> {
-        self.sync_styles()?;
+        self.current_styles()?;
         let dom = self.dom.borrow();
         let st = self.st.borrow();
         let styler = &st.styler.as_ref()?.styler;
@@ -1195,6 +1195,45 @@ impl Realm {
             );
     }
 
+    /// [`Self::sync_styles`], and a layout when rules ask for the size of containers that may
+    /// have changed.
+    fn current_styles(&self) -> Option<bool> {
+        let worked = self.sync_styles()?;
+        if self.containers_unsettled() {
+            self.laid_out(false);
+        }
+        Some(worked)
+    }
+
+    fn containers_unsettled(&self) -> bool {
+        self.st
+            .borrow()
+            .styler
+            .as_ref()
+            .is_some_and(|s| s.styler.asks_containers() && !s.damage.is_empty())
+    }
+
+    /// Restyles the content of query containers `l` gave another size; whether there were any.
+    fn resize_containers(&self, l: &Layout) -> bool {
+        let dom = self.dom.borrow();
+        let mut st = self.st.borrow_mut();
+        let st = &mut *st;
+        let Some(s) = st.styler.as_mut().filter(|s| s.styler.asks_containers()) else {
+            return false;
+        };
+        let Some(r) = s.styler.resize_containers(&dom, |id| l.container_size(id)) else {
+            return false;
+        };
+        s.damage.record_restyle(&r.changed);
+        st.animations.started.extend(r.started);
+        st.reshaped += u64::from(r.changed.iter().any(|c| c.layout));
+        self.note(|c| {
+            c.restyles += 1;
+            c.styled += r.styled as u64;
+        });
+        true
+    }
+
     /// The current layout of the document (rebuilt after mutations).
     pub fn layout(&self) -> Rc<Layout> {
         self.laid_out(false)
@@ -1225,7 +1264,24 @@ impl Realm {
         // Styles first (they take the document's change log), then the layout with them.
         drop(st);
         let native = self.sync_styles().is_some();
+        let styles_only = styles_only && !self.containers_unsettled();
+        let mut l = self.lay_out(styles_only, native, key);
+        if !styles_only && native {
+            for _ in 0..pageon_layout::CONTAINER_ROUNDS {
+                if !self.resize_containers(&l) {
+                    break;
+                }
+                drop(l);
+                l = self.lay_out(false, true, key);
+            }
+        }
+        l
+    }
+
+    /// The layout of the styles as they are.
+    fn lay_out(&self, styles_only: bool, native: bool, key: (u64, u64)) -> Rc<Layout> {
         let mut st = self.st.borrow_mut();
+        let (vx, vy) = st.scroll.viewport;
         // Nothing a layout reads changed (an attribute no selector or layout reads, a node
         // outside the rendered tree): the last layout stands.
         let unchanged = st.styler.as_ref().is_some_and(|s| s.damage.is_empty());

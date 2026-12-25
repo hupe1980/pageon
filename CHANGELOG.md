@@ -16,6 +16,7 @@ All notable changes to this project are documented here. The format follows
 - `:hover`, `:active`, `:focus`, `:focus-within` and `:target` in stylesheets: a menu that a stylesheet opens on hover opens when the agent hovers it.
 - CSS animations and transitions: elements show where they end, and `animationstart`, `animationend`, `transitionrun`, `transitionstart` and `transitionend` fire on the virtual clock. Dialogs and toasts that wait for them now close.
 - `getComputedStyle(element, "::before")` and `"::after"` answer for the pseudo-element, where many pages keep the name of their breakpoint.
+- Container queries: `@container` rules match the size their container is laid out with, so components show the variant that fits. `container`, `container-name` and `container-type` apply, with size containment.
 - `:indeterminate`, `:default`, `:in-range`, `:out-of-range` and `:lang()`, and `HTMLInputElement.indeterminate`. An indeterminate checkbox shows as `mixed`.
 
 ### Changed

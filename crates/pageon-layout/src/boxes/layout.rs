@@ -25,7 +25,7 @@ use super::replaced::{
     IntrinsicSizes, ReplacedContext, compute_replaced_layout, is_replaced_element,
 };
 use super::table::TableTreeWrapper;
-use super::tree::{BoxId, Kind, Node, Special, TextBrush, Tree};
+use super::tree::{BoxId, Kind, Node, SizeContainer, Special, TextBrush, Tree};
 use crate::images::Decoded;
 
 /// The default object size of replaced elements.
@@ -156,6 +156,29 @@ impl Pass<'_> {
         inputs: taffy::tree::LayoutInput,
         block_ctx: Option<&mut BlockContext<'_>>,
     ) -> taffy::tree::LayoutOutput {
+        let mut inputs = inputs;
+        let container = self.node(node_id).size_container();
+        let block_ctx = if container.is_some() {
+            // A formatting context of its own, sized without its content.
+            inputs.vertical_margins_are_collapsible = taffy::Line::FALSE;
+            let style = self.node(node_id).layout_style();
+            let empty = |inputs: taffy::LayoutInput| {
+                let inputs = taffy::LayoutInput {
+                    run_mode: RunMode::ComputeSize,
+                    ..inputs
+                };
+                compute_leaf_layout(inputs, &style, resolve_calc_value, |_, _| Size::ZERO).size
+            };
+            if inputs.known_dimensions.width.is_none() {
+                inputs.known_dimensions.width = Some(empty(inputs).width);
+            }
+            if container == Some(SizeContainer::Both) && inputs.known_dimensions.height.is_none() {
+                inputs.known_dimensions.height = Some(empty(inputs).height);
+            }
+            None
+        } else {
+            block_ctx
+        };
         let mut output = self.dispatch_child_layout(node_id, inputs, block_ctx);
         if inputs.run_mode == RunMode::PerformLayout {
             compute_oof_layout(self, node_id, &mut output);
@@ -512,7 +535,10 @@ pub(crate) fn taffy_display(node: &Node) -> Display {
             {
                 Display::FlowRoot
             } else {
-                stylo_taffy::convert::display(display)
+                match stylo_taffy::convert::display(display) {
+                    Display::Block if node.size_container().is_some() => Display::FlowRoot,
+                    display => display,
+                }
             }
         })
         .unwrap_or(Display::Block)

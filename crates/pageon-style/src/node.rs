@@ -141,6 +141,8 @@ pub(crate) struct Tree<'a> {
     /// The element whose language was asked for last, and the answer: sheets ask for one
     /// element many times (a rule per language).
     pub(crate) language: std::cell::Cell<Option<(NodeId, Option<&'a str>)>>,
+    /// The containers' sizes; those asked for are noted here.
+    pub(crate) containers: &'a crate::Containers,
 }
 
 impl<'a> Tree<'a> {
@@ -937,7 +939,12 @@ impl<'a> TElement for N<'a> {
         &self,
         _display: &style::values::specified::Display,
     ) -> euclid::default::Size2D<Option<app_units::Au>> {
-        Default::default()
+        self.t
+            .containers
+            .borrow_mut()
+            .entry(self.id)
+            .or_default()
+            .size
     }
 
     fn each_custom_state<F>(&self, _callback: F)

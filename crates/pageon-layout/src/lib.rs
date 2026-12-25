@@ -294,7 +294,34 @@ struct Own {
     styler: pageon_style::Styler,
     viewport: Viewport,
     base: String,
+    /// The styles follow the containers of the layout before: they are laid out as they are.
+    current: bool,
 }
+
+impl Own {
+    fn restyle(&mut self, dom: &Dom, stylesheets: &[Stylesheet], opts: &LayoutOptions<'_>) {
+        let sheets = author_sheets(dom, stylesheets, &self.base);
+        self.styler.set_sheets(
+            &sheets
+                .iter()
+                .map(|(h, s, m)| (*h, s.as_str(), m.as_str()))
+                .collect::<Vec<_>>(),
+        );
+        let linked: Vec<(NodeId, &str)> = stylesheets.iter().map(|s| (s.link, s.css())).collect();
+        self.styler.restyle_all_with(
+            dom,
+            pageon_style::Page {
+                top_layer: opts.modals,
+                defined: opts.defined,
+                linked: &linked,
+            },
+        );
+    }
+}
+
+/// How often one layout follows the sizes of query containers: a round settles one level of
+/// nesting.
+pub const CONTAINER_ROUNDS: usize = 8;
 
 /// A laid-out document.
 pub struct Layout {
@@ -380,6 +407,47 @@ impl Layout {
         opts: &LayoutOptions<'_>,
         prev: Option<Layout>,
     ) -> Self {
+        let mut l = Self::once(dom, viewport, stylesheets, base_url, opts, prev);
+        for _ in 0..CONTAINER_ROUNDS {
+            let Some(mut own) = l.own.take_if(|o| l.boxes && o.styler.asks_containers()) else {
+                break;
+            };
+            own.current = own
+                .styler
+                .resize_containers(dom, |id| l.container_size(id))
+                .is_some();
+            let more = own.current;
+            l.own = Some(own);
+            if !more {
+                break;
+            }
+            l = Self::once(dom, viewport, stylesheets, base_url, opts, Some(l));
+        }
+        l
+    }
+
+    /// The content box of a query container; none when it has no box.
+    pub fn container_size(&self, id: NodeId) -> Option<(f32, f32)> {
+        let node = &self.tree[self.bx(id)?];
+        node.size_container()?;
+        let display = node.primary_styles()?.slow_clone_display();
+        if display.is_none() || display.is_contents() || display.is_inline_flow() {
+            return None;
+        }
+        let l = node.unrounded_layout();
+        let w = l.size.width - l.border.left - l.border.right - l.padding.left - l.padding.right;
+        let h = l.size.height - l.border.top - l.border.bottom - l.padding.top - l.padding.bottom;
+        Some((w.max(0.0), h.max(0.0)))
+    }
+
+    fn once(
+        dom: &Dom,
+        viewport: Viewport,
+        stylesheets: &[Stylesheet],
+        base_url: Option<&str>,
+        opts: &LayoutOptions<'_>,
+        prev: Option<Layout>,
+    ) -> Self {
         let base = base_url
             .filter(|u| {
                 u.starts_with("http://") || u.starts_with("https://") || u.starts_with("file://")
@@ -418,24 +486,11 @@ impl Layout {
                     ),
                     viewport,
                     base: base.clone(),
+                    current: false,
                 });
-            let sheets = author_sheets(dom, stylesheets, &base);
-            kept.styler.set_sheets(
-                &sheets
-                    .iter()
-                    .map(|(h, s, m)| (*h, s.as_str(), m.as_str()))
-                    .collect::<Vec<_>>(),
-            );
-            let linked: Vec<(NodeId, &str)> =
-                stylesheets.iter().map(|s| (s.link, s.css())).collect();
-            kept.styler.restyle_all_with(
-                dom,
-                pageon_style::Page {
-                    top_layer: opts.modals,
-                    defined: opts.defined,
-                    linked: &linked,
-                },
-            );
+            if !std::mem::take(&mut kept.current) {
+                kept.restyle(dom, stylesheets, opts);
+            }
             own = Some(kept);
         }
         let styler = opts

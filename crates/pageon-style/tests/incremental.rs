@@ -94,6 +94,9 @@ const POOL: &[&str] = &[
     ":indeterminate + label { color: rgb(4, 4, 4) } :checked ~ p { visibility: hidden } :default { z-index: 14 }",
     ":read-write { color: rgb(6, 6, 6) } p:read-only { opacity: .8 } :placeholder-shown { float: right } details[open]:open { z-index: 15 }",
     ":in-range { opacity: .9 } :out-of-range { opacity: .4 } :nth-child(1 of :hover) { font-weight: 900 }",
+    "div, ul, .a { container-type: inline-size } @container (min-width: 500px) { * { z-index: 31 } p { display: none } }",
+    "section, li { container: c / size } @container c (min-height: 60px) { * { width: 10px } div { container-type: size } }",
+    "@container (width < 400px) { .a, li { color: rgb(9, 9, 9) } *::before { content: 'x' } }",
 ];
 
 /// What a sheet can grow by: rules, and text that changes how the end of the sheet before it
@@ -341,6 +344,14 @@ fn styles_from_the_change_log_equal_a_fresh_styling() {
             let mut fresh = Styler::new(1280.0, 720.0, "about:blank");
             fresh.set_sheets(&all);
             fresh.restyle_all(&dom);
+            // Containers of any size, another on each step, as if laid out.
+            let size = |id: NodeId| {
+                let n = id.index() as usize * 7 + step;
+                (!n.is_multiple_of(5)).then_some(((n % 11) as f32 * 100.0, (n % 3) as f32 * 50.0))
+            };
+            for styler in [&mut kept, &mut fresh] {
+                while styler.resize_containers(&dom, size).is_some() {}
+            }
             for id in elements(&dom) {
                 for p in PROPERTIES {
                     let a = fresh.value(&dom, id, p);
@@ -355,6 +366,39 @@ fn styles_from_the_change_log_equal_a_fresh_styling() {
             }
         }
     }
+}
+
+/// An element moved among its siblings is matched again: others stand after it.
+#[test]
+fn a_moved_element_is_an_anchor_too() {
+    let mut dom = parse_document(
+        "<style>b:has(~ i) { z-index: 1 } b:has(+ i) { opacity: .5 }</style><p><i></i><b></b></p>",
+        ParseOptions::default(),
+    );
+    let find = |dom: &Dom, tag: &str| {
+        elements(dom)
+            .into_iter()
+            .find(|&e| dom.get(e).and_then(|n| n.local_name()) == Some(tag))
+            .unwrap_or_else(|| panic!("{tag}"))
+    };
+    let (p, i, b) = (find(&dom, "p"), find(&dom, "i"), find(&dom, "b"));
+    let mut styler = Styler::new(800.0, 600.0, "about:blank");
+    let texts = sheets(&dom);
+    styler.set_sheets(
+        &texts
+            .iter()
+            .map(|s| (pageon_style::text_hash(s), s.as_str(), ""))
+            .collect::<Vec<_>>(),
+    );
+    let first = dom.take_style_changes();
+    styler.sync(&dom, &first, pageon_style::Page::default());
+    assert_eq!(styler.value(&dom, b, "z-index").as_deref(), Some("auto"));
+    let _ = dom.detach(b);
+    let _ = dom.insert_before(p, b, i);
+    let changes = dom.take_style_changes();
+    styler.sync(&dom, &changes, pageon_style::Page::default());
+    assert_eq!(styler.value(&dom, b, "z-index").as_deref(), Some("1"));
+    assert_eq!(styler.value(&dom, b, "opacity").as_deref(), Some("0.5"));
 }
 
 /// A restyle reports the elements it gave new styles, and whether layout can differ; what

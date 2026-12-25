@@ -1,6 +1,7 @@
 //! CSS styling of pageon's document with Stylo, directly on its tree: style data is kept beside
 //! the nodes (by node id), so nothing is copied into a second tree.
 
+mod containers;
 mod ends;
 mod has;
 mod hints;
@@ -33,7 +34,9 @@ use style::selector_parser::{PseudoElement, RestyleDamage, SnapshotMap};
 use style::servo::media_features::PointerCapabilities;
 use style::servo_arc::Arc;
 use style::shared_lock::{SharedRwLock, StylesheetGuards};
-use style::stylesheets::{AllowImportRules, DocumentStyleSheet, Origin, Stylesheet, UrlExtraData};
+use style::stylesheets::{
+    AllowImportRules, DocumentStyleSheet, Origin, Stylesheet, StylesheetContents, UrlExtraData,
+};
 use style::stylist::{RuleInclusion, Stylist};
 use style::thread_state::ThreadState;
 use style::traversal::{DomTraversal, recalc_style_at};
@@ -197,7 +200,20 @@ pub struct Styler {
     ids: Vec<NodeId>,
     /// The cells the last restyle filled: emptied before the next.
     hints_filled: Vec<u32>,
+    /// The containers rules asked the size of, with their content box in the last layout.
+    containers: Containers,
 }
+
+/// A query container some rule asked, or an element that became one.
+#[derive(Default)]
+struct Container {
+    /// The content box rules were answered with.
+    size: euclid::default::Size2D<Option<app_units::Au>>,
+    /// Its content was matched when it was another container, or none.
+    rematch: bool,
+}
+
+type Containers = std::cell::RefCell<std::collections::HashMap<NodeId, Container>>;
 
 /// One node's presentational hints for a restyle.
 pub(crate) type HintCell = std::cell::OnceCell<
@@ -219,7 +235,7 @@ pub fn prefs() {
         // Stylo 0.26 split the old `layout.unimplemented` switch into one pref per feature; these
         // are the features it (and the columns, flexbox-balance and variable-fonts prefs) turned
         // on, plus the `word-break: break-word` and `font-variant-caps` values Chrome has. Grid is
-        // always on. Container queries and writing modes stay off: layout has neither.
+        // always on. Writing modes stay off: layout has none.
         macro_rules! on {
             ($($pref:tt),* $(,)?) => { $(style_config::set_pref!($pref, true);)* };
         }
@@ -230,6 +246,7 @@ pub fn prefs() {
             "layout.css.basic-shape-shape.enabled",
             "layout.css.columns.enabled",
             "layout.css.contain.enabled",
+            "layout.css.container-queries.enabled",
             "layout.css.content.alt-text.enabled",
             "layout.css.corner-shape.enabled",
             "layout.css.counters.enabled",
@@ -286,17 +303,30 @@ fn media_list(media: &str, url: &UrlExtraData) -> MediaList {
 }
 
 fn parse(css: &str, media: &str, url: &UrlExtraData, origin: Origin) -> DocumentStyleSheet {
-    DocumentStyleSheet(Arc::new(Stylesheet::from_str(
-        css,
+    let css = containers::marked(css);
+    let mut contents = StylesheetContents::from_str(
+        &css,
         url.clone(),
         origin,
-        Arc::new(GUARD.wrap(media_list(media, url))),
-        GUARD.clone(),
+        &GUARD,
         None,
         None,
         QuirksMode::NoQuirks,
         AllowImportRules::Yes,
-    )))
+        None,
+    );
+    if matches!(css, std::borrow::Cow::Owned(_))
+        && let Some(rules) = containers::placed(&contents.rules, &GUARD.read(), url)
+        && let Some(contents) = Arc::get_mut(&mut contents)
+    {
+        contents.rules = rules;
+    }
+    DocumentStyleSheet(Arc::new(Stylesheet {
+        contents: GUARD.wrap(contents),
+        shared_lock: GUARD.clone(),
+        media: Arc::new(GUARD.wrap(media_list(media, url))),
+        disabled: false.into(),
+    }))
 }
 
 /// [`parsed`], or a copy of its own when `used` already holds that sheet: a document may
@@ -415,6 +445,7 @@ impl Styler {
             hint_cells: Vec::new(),
             ids: Vec::new(),
             hints_filled: Vec::new(),
+            containers: Default::default(),
         };
         for css in [HTML_CSS, UA_CSS] {
             let sheet = s.sheet(css, Origin::UserAgent);
@@ -978,6 +1009,56 @@ impl Styler {
         r
     }
 
+    /// Whether some rule asked for the size of a container (`@container`): styles then
+    /// depend on layout.
+    pub fn asks_containers(&self) -> bool {
+        !self.containers.borrow().is_empty()
+    }
+
+    /// Restyles the content of the containers whose size (`size`: the content box a layout
+    /// gave them) is not what rules were answered; `None` when all are up to date.
+    pub fn resize_containers(
+        &mut self,
+        dom: &Dom,
+        size: impl Fn(NodeId) -> Option<(f32, f32)>,
+    ) -> Option<Restyled> {
+        let mut resized = Vec::new();
+        self.containers.get_mut().retain(|&id, known| {
+            let there = dom.get(id).is_some();
+            let now = size(id)
+                .filter(|_| there)
+                .map_or_else(Default::default, |(w, h)| {
+                    euclid::default::Size2D::new(
+                        Some(app_units::Au::from_f32_px(w)),
+                        Some(app_units::Au::from_f32_px(h)),
+                    )
+                });
+            if there && (known.size != now || std::mem::take(&mut known.rematch)) {
+                *known = Container {
+                    size: now,
+                    rematch: false,
+                };
+                resized.push(id);
+            }
+            there
+        });
+        if resized.is_empty() {
+            return None;
+        }
+        resized.sort_unstable();
+        let mut r = self.traverse(
+            dom,
+            &[],
+            &resized,
+            &[],
+            Some(&[]),
+            Some((&[], &States::new())),
+        );
+        // The page was not shown with the styles before: nothing moves from them.
+        r.started.retain(|s| !s.transition);
+        Some(r)
+    }
+
     /// Whether an element, or its `::before` or `::after`, is rendered and still has the
     /// animation `name` (`None`: is rendered).
     pub fn animates(&self, id: NodeId, pseudo: Option<Pseudo>, name: Option<&str>) -> bool {
@@ -1386,6 +1467,7 @@ impl Styler {
             hints,
             hints_filled: std::cell::RefCell::new(Vec::new()),
             language: std::cell::Cell::new(None),
+            containers: &self.containers,
         }
     }
 
@@ -1425,7 +1507,7 @@ impl Styler {
         let local = name.local.clone();
         let style_attribute = node.attr("style").map(|css| {
             Arc::new(self.guard.wrap(style::properties::parse_style_attribute(
-                css,
+                &containers::marked(css),
                 &self.url,
                 None,
                 QuirksMode::NoQuirks,
@@ -1714,6 +1796,12 @@ impl<'dom> DomTraversal<N<'dom>> for Recalc<'_> {
                 });
             }
             let pseudo = ends::settle_pseudos(el, context, &mut data, &pseudos, self.started);
+            if let (Some(old), Some(new)) = (&old, data.styles.get_primary())
+                && container_changed(old, new)
+            {
+                let mut containers = el.t.containers.borrow_mut();
+                containers.entry(el.id).or_default().rematch = true;
+            }
             // Stylo's damage for what changed (pseudo-elements included); read once and
             // cleared, as Servo's layout does: else Stylo visits the element on every
             // traversal that passes its parent.
@@ -1812,6 +1900,19 @@ impl Author {
                 .iter()
                 .any(|r| has_at_rule(&css[self.len..], r))
     }
+}
+
+/// Queries of the element's content can find another container than before. That it stopped
+/// being one is Stylo's to follow.
+fn container_changed(old: &ComputedValues, new: &ComputedValues) -> bool {
+    if std::ptr::eq(old, new) {
+        return false;
+    }
+    let (a, b) = (old.get_box(), new.get_box());
+    let (from, to) = (a.get_container_type(), b.get_container_type());
+    a.get_container_name() != b.get_container_name()
+        || to.is_size_container_type()
+            && (from != to || a.get_display().is_contents() != b.get_display().is_contents())
 }
 
 /// `css` names the at-rule `name` (ASCII case-insensitive).

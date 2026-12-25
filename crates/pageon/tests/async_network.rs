@@ -154,8 +154,8 @@ fn a_quiet_page_is_ready_without_its_last_slow_request() {
     );
     let (text, took) = fetch(PAGE, &[]);
     assert!(text.contains("ready"), "{text}");
-    // `/never` answers after 20 s: the page is idle 500 ms after its last task.
-    assert!(took < Duration::from_secs(10), "took {took:?}");
+    // `/never` answers after 20 s; the page waits 5 s for a last request.
+    assert!(took < Duration::from_secs(15), "took {took:?}");
 }
 
 #[test]

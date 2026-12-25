@@ -139,6 +139,10 @@ pub(crate) fn reached<'a>(
             } if !w.has.is_empty() => {
                 let reach = w.children(*parent, *child, *around);
                 w.climb(*parent, reach);
+                // The child itself stands before other siblings now.
+                if let Some(c) = child.filter(|&c| w.dom.parent(c) == Some(*parent)) {
+                    w.anchor(c);
+                }
             }
             _ => {}
         }

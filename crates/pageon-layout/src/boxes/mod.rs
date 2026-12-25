@@ -402,6 +402,7 @@ fn float_dependent(tree: &Tree) -> Vec<bool> {
             let n = &tree.nodes[c];
             let starts_own = n.is_out_of_flow()
                 || !block_layout(n)
+                || n.size_container().is_some()
                 || (!n.flags.inline_root && layout::taffy_display(n) == taffy::Display::FlowRoot)
                 || n.primary_styles().is_none_or(|s| {
                     let b = s.get_box();

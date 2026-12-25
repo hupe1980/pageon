@@ -324,6 +324,15 @@ pub(crate) struct Flags {
     pub(crate) collapsed_cell: bool,
 }
 
+/// The axes a query container's size is independent of its content on.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum SizeContainer {
+    /// `container-type: inline-size`.
+    Inline,
+    /// `container-type: size`.
+    Both,
+}
+
 /// A box.
 pub(crate) struct Node {
     pub(crate) id: BoxId,
@@ -611,6 +620,25 @@ impl Node {
                 self.attr(&local_name!("type")),
                 Some("button" | "submit" | "reset")
             )
+    }
+
+    /// The axes on which the box is a query container: its size there does not depend on its
+    /// content. Replaced elements and tables keep theirs.
+    pub(crate) fn size_container(&self) -> Option<SizeContainer> {
+        use style::values::computed::ContainerType;
+        let kind = *self.primary_styles()?.get_box().get_container_type();
+        if kind.is_normal()
+            || self.flags.table_root
+            || super::replaced::is_replaced_element(&self.tag)
+        {
+            None
+        } else if kind.intersects(ContainerType::SIZE) {
+            Some(SizeContainer::Both)
+        } else if kind.intersects(ContainerType::INLINE_SIZE) {
+            Some(SizeContainer::Inline)
+        } else {
+            None
+        }
     }
 
     pub(crate) fn is_element(&self) -> bool {
