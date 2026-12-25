@@ -1055,6 +1055,13 @@ impl Engine {
     pub fn settle(&mut self, window_ms: f64, env: &dyn pageon_env::Env) -> Settled {
         let start = self.shared.borrow().now;
         let mut s = self.run_loop(window_ms, env);
+        if self.imports_wanted() && !self.exhausted() {
+            let left = (start + window_ms - self.shared.borrow().now).max(0.0);
+            let more = self.run_loop(left, env);
+            s.tasks += more.tasks;
+            s.pending = more.pending;
+            s.pending_requests = more.pending_requests;
+        }
         let reply = {
             let mut sh = self.shared.borrow_mut();
             std::mem::take(&mut sh.streams.sent) && !sh.streams.open.is_empty()
@@ -1091,6 +1098,18 @@ impl Engine {
         }
         drop(sh);
         s
+    }
+
+    /// Restyles the documents whose stylesheets changed, as the next view would; whether they
+    /// name sheets by `@import` that are not loaded yet.
+    fn imports_wanted(&self) -> bool {
+        for (_, r) in &self.realms {
+            let changed = r.dom.try_borrow().is_ok_and(|d| d.sheets_changed());
+            if changed {
+                let _ = r.sync_styles();
+            }
+        }
+        !self.shared.borrow().scripts.is_empty()
     }
 
     fn run_loop(&mut self, window_ms: f64, env: &dyn pageon_env::Env) -> Settled {

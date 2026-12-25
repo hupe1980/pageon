@@ -41,6 +41,7 @@ pub use images::{Images, MAX_BYTES as MAX_IMAGE_BYTES, MAX_SIDE as MAX_IMAGE_SID
 pub use intersection::{Bounds, Intersection, Margin};
 pub use media::{css_supports, media_query};
 pub use metrics::font_metrics;
+pub use pageon_style::imports;
 pub use paint::Pixmap;
 
 /// The viewport in CSS pixels (scroll position 0,0).
@@ -247,7 +248,12 @@ impl Damage {
 /// The document's author sheets in cascade order (`<style>`, loaded `<link>`, adopted), each
 /// with its [`pageon_style::sheet_hash`], text and `media` attribute (a print sheet applies only
 /// to print, `(max-width: 600px)` only to narrow viewports).
-pub fn author_sheets(dom: &Dom, loaded: &[Stylesheet]) -> Vec<(u64, String, String)> {
+pub fn author_sheets(
+    dom: &Dom,
+    loaded: &[Stylesheet],
+    document: &str,
+) -> Vec<(u64, String, String)> {
+    use pageon_style::imports::placed;
     let mut out = Vec::new();
     for e in dom.traverse(dom.root()) {
         let pageon_dom::Edge::Enter(id) = e else {
@@ -267,20 +273,13 @@ pub fn author_sheets(dom: &Dom, loaded: &[Stylesheet]) -> Vec<(u64, String, Stri
                 },
                 str::to_string,
             );
+            let text = placed(&text, document, dom).into_owned();
             out.push((pageon_style::sheet_hash(&text, &media), text, media));
         } else if n.is_html("link") {
-            if let Some(css) = dom.cssom_text(id) {
-                out.push((
-                    pageon_style::sheet_hash(css, &media),
-                    css.to_string(),
-                    media,
-                ));
-            } else if let Some(s) = loaded.iter().find(|s| s.link == id) {
-                out.push((
-                    pageon_style::sheet_hash(s.css(), &media),
-                    s.css().to_string(),
-                    media,
-                ));
+            let loaded = || loaded.iter().find(|s| s.link == id).map(Stylesheet::css);
+            if let Some(css) = dom.cssom_text(id).or_else(loaded) {
+                let css = placed(css, document, dom).into_owned();
+                out.push((pageon_style::sheet_hash(&css, &media), css, media));
             }
         }
     }
@@ -420,7 +419,7 @@ impl Layout {
                     viewport,
                     base: base.clone(),
                 });
-            let sheets = author_sheets(dom, stylesheets);
+            let sheets = author_sheets(dom, stylesheets, &base);
             kept.styler.set_sheets(
                 &sheets
                     .iter()

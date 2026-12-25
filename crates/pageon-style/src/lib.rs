@@ -4,6 +4,7 @@
 mod ends;
 mod has;
 mod hints;
+pub mod imports;
 mod node;
 mod state;
 
@@ -1519,13 +1520,15 @@ impl Styler {
                         },
                         str::to_string,
                     );
+                    let text = imports::placed(&text, self.url.as_str(), dom).into_owned();
                     texts.push((text, media));
                 } else if n.is_html("link")
                     && let Some(css) = dom
                         .cssom_text(id)
                         .or_else(|| linked.iter().find(|(l, _)| *l == id).map(|(_, c)| *c))
                 {
-                    texts.push((css.to_string(), media));
+                    let css = imports::placed(css, self.url.as_str(), dom);
+                    texts.push((css.into_owned(), media));
                 }
             }
             texts.extend(dom.adopted(root).iter().map(|t| (t.clone(), String::new())));

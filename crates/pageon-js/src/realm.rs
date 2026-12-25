@@ -1130,7 +1130,7 @@ impl Realm {
         let defined = st.custom.defined();
         let styles = st.styler.as_mut()?;
         if fresh || sheets_may_differ || styles.loaded != st.stylesheets.len() {
-            styles.sheets = pageon_layout::author_sheets(&dom, &st.stylesheets);
+            styles.sheets = pageon_layout::author_sheets(&dom, &st.stylesheets, &st.url);
             styles.loaded = st.stylesheets.len();
         }
         let texts: Vec<(u64, &str, &str)> = styles
@@ -1160,6 +1160,10 @@ impl Realm {
         styles.damage.record_restyle(&restyled.changed);
         st.animations.started.extend(restyled.started);
         st.reshaped += u64::from(restyled.changed.iter().any(|c| c.layout));
+        let imports = dom.take_imports();
+        if !imports.is_empty() {
+            self.load_imports(imports);
+        }
         let worked = restyled.full.is_some() || !changes.is_empty();
         if worked {
             self.note(|c| {
@@ -1175,6 +1179,20 @@ impl Realm {
             });
         }
         Some(worked)
+    }
+
+    /// Queues the loads of sheets named by `@import`.
+    pub(crate) fn load_imports(&self, urls: Vec<String>) {
+        self.shared
+            .borrow_mut()
+            .scripts
+            .extend(
+                urls.into_iter()
+                    .map(|url| crate::modules::ScriptJob::Sheet {
+                        realm: self.id,
+                        url,
+                    }),
+            );
     }
 
     /// The current layout of the document (rebuilt after mutations).

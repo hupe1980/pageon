@@ -123,6 +123,13 @@ pub enum ScriptJob {
         /// The element.
         node: NodeId,
     },
+    /// A sheet named by an `@import`.
+    Sheet {
+        /// Realm.
+        realm: usize,
+        /// Its URL.
+        url: String,
+    },
     /// A `Worker` to start: its handle in the owner realm.
     Worker {
         /// The realm that created it.
@@ -611,6 +618,21 @@ fn link_kind(rel: &str, as_: Option<&str>) -> Option<(bool, Dest, bool)> {
     }
 }
 
+/// The text of a loaded stylesheet and the URL it came from; `None` when it did not load.
+fn style_text(f: &pageon_net::Fetched) -> Option<(String, Url)> {
+    if !(200..300).contains(&f.status) {
+        return None;
+    }
+    let charset = f
+        .headers
+        .iter()
+        .find(|(k, _)| k.eq_ignore_ascii_case("content-type"))
+        .and_then(|(_, v)| pageon_dom::encoding::charset_param(v))
+        .unwrap_or("utf-8");
+    let css = pageon_dom::encoding::decode(&f.body, Some(charset)).0;
+    Some((css, f.url.clone()))
+}
+
 /// A fetched script body.
 struct Body {
     text: String,
@@ -1057,9 +1079,47 @@ impl Engine {
                 } => self.run_import(realm, &url, json, resolver, env),
                 ScriptJob::Worker { owner, handle } => self.start_worker(owner, handle, env),
                 ScriptJob::Link { realm, node } => self.run_link(realm, node, env),
+                ScriptJob::Sheet { realm, url } => self.run_import_rule(realm, url, env),
             }
         }
         n
+    }
+
+    /// Loads a sheet named by an `@import`; layout applies it in the place of the rule.
+    fn run_import_rule(&mut self, realm: usize, url: String, env: &dyn pageon_env::Env) {
+        let Some(r) = self.realm(realm).cloned() else {
+            return;
+        };
+        let css = Url::parse(&url).ok().map(|u| {
+            let (net, client) = {
+                let st = r.st.borrow();
+                (st.net.clone(), st.client.clone())
+            };
+            let req = FetchRequest::subresource(u, Dest::Style, client);
+            let now = self.shared.borrow().now as u64;
+            let res = net.borrow_mut().fetch_or_wait(env, req, now);
+            res.map(|f| f.ok().and_then(|f| style_text(&f)))
+        });
+        let css = match css {
+            Some(Err(ticket)) => {
+                self.park(ticket, Parked::Script(ScriptJob::Sheet { realm, url }));
+                return;
+            }
+            Some(Ok(css)) => css,
+            None => None,
+        };
+        let css = css.map_or_else(String::new, |(css, at)| {
+            pageon_style::imports::imported(&css, &at)
+        });
+        let deeper = {
+            let mut dom = r.dom.borrow_mut();
+            // What it imports itself is asked for now, not after the next restyle.
+            pageon_style::imports::placed(&css, &url, &dom);
+            dom.set_import(url, css);
+            dom.take_imports()
+        };
+        r.load_imports(deeper);
+        r.st.borrow_mut().mutations += 1;
     }
 
     /// Loads an inserted `<link>` through the page's network path and fires `load` or
@@ -1107,16 +1167,15 @@ impl Engine {
         };
         match res {
             Ok(f) if (200..300).contains(&f.status) => {
-                if sheet {
-                    let charset = f
-                        .headers
-                        .iter()
-                        .find(|(k, _)| k.eq_ignore_ascii_case("content-type"))
-                        .and_then(|(_, v)| pageon_dom::encoding::charset_param(v))
-                        .unwrap_or("utf-8")
-                        .to_string();
-                    let css = pageon_dom::encoding::decode(&f.body, Some(&charset)).0;
-                    r.dom.borrow_mut().set_cssom_text(node, Some(css));
+                if sheet && let Some((css, at)) = style_text(&f) {
+                    let css = pageon_style::imports::absolute(&css, &at).into_owned();
+                    let imports = {
+                        let mut dom = r.dom.borrow_mut();
+                        pageon_style::imports::placed(&css, at.as_str(), &dom);
+                        dom.set_cssom_text(node, Some(css));
+                        dom.take_imports()
+                    };
+                    r.load_imports(imports);
                 }
                 self.fire(realm, Target::Node(node), "load", false);
             }

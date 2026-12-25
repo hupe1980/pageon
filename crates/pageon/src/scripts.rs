@@ -65,10 +65,19 @@ struct Run<'e> {
 impl Run<'_> {
     /// Fetches stylesheets parsed so far (scripts may read styles and geometry).
     fn sync_stylesheets(&mut self) {
+        let mut styles = Vec::new();
         let links: Vec<(NodeId, String)> = {
             let dom = self.dom.borrow();
             dom.traverse(dom.root())
                 .filter_map(|e| match e {
+                    pageon_dom::Edge::Enter(id)
+                        if dom.get(id).is_some_and(|n| n.is_html("style")) =>
+                    {
+                        if self.sheets_seen.insert(id) {
+                            styles.push(id);
+                        }
+                        None
+                    }
                     // Links a script inserted are loaded by the engine.
                     pageon_dom::Edge::Enter(id)
                         if !self.sheets_seen.contains(&id) && dom.cssom_text(id).is_none() =>
@@ -84,9 +93,10 @@ impl Run<'_> {
                 })
                 .collect()
         };
-        if links.is_empty() {
+        if links.is_empty() && styles.is_empty() {
             return;
         }
+        let loaded = self.stylesheets.len();
         for (id, href) in links {
             self.sheets_seen.insert(id);
             let base = self.dom.borrow().base_url(&self.base);
@@ -104,6 +114,7 @@ impl Run<'_> {
                         .and_then(encoding::charset_param)
                         .unwrap_or("utf-8");
                     let (css, _) = encoding::decode(&r.body, Some(charset));
+                    let css = pageon_layout::imports::absolute(&css, &r.url);
                     self.stylesheets.push(Stylesheet::new(id, css));
                     self.sheet_events.push((id, true));
                 }
@@ -112,6 +123,18 @@ impl Run<'_> {
                     self.sheet_events.push((id, false));
                 }
             }
+        }
+        let imported = crate::load::fetch_imports(
+            &mut self.dom.borrow_mut(),
+            &styles,
+            &self.stylesheets[loaded..],
+            &self.client,
+            self.env,
+            &self.net,
+            self.now,
+        );
+        if self.stylesheets.len() == loaded && !imported {
+            return;
         }
         if let Some(r) = self.engine.borrow().realm(self.realm).cloned() {
             let mut st = r.st.borrow_mut();
@@ -455,10 +478,10 @@ pub(crate) fn run(
         run = Some(begin(&dom)?);
     }
     let Some(mut r) = run else {
-        let dom =
+        let mut dom =
             Rc::try_unwrap(dom).map_or_else(|shared| shared.borrow().clone(), RefCell::into_inner);
         let (stylesheets, stylesheets_failed) =
-            crate::load::fetch_stylesheets(&dom, client, env, net, now);
+            crate::load::fetch_stylesheets(&mut dom, client, env, net, now);
         return Ok(Ran {
             dom,
             stylesheets,

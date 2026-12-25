@@ -46,8 +46,7 @@ impl Sheets {
     }
 }
 
-/// Splits CSS into top-level rules (statements up to `;` or a block), dropping `@import`
-/// statements as constructed sheets do.
+/// Splits CSS into top-level rules (statements up to `;` or a block).
 fn split(css: &str) -> Vec<String> {
     let b = css.as_bytes();
     let mut out = Vec::new();
@@ -84,13 +83,13 @@ fn split(css: &str) -> Vec<String> {
     if !rest.is_empty() {
         out.push(rest.to_string());
     }
-    out.retain(|r| {
-        !r.is_empty()
-            && !r
-                .get(..7)
-                .is_some_and(|p| p.eq_ignore_ascii_case("@import"))
-    });
+    out.retain(|r| !r.is_empty());
     out
+}
+
+fn is_import(rule: &str) -> bool {
+    rule.get(..7)
+        .is_some_and(|p| p.eq_ignore_ascii_case("@import"))
 }
 
 fn sheet_of(cx: &mut Cx<'_, '_, '_>, this: Obj) -> R<usize> {
@@ -441,7 +440,10 @@ pub mod css_style_sheet {
                 "Failed to execute 'replaceSync' on 'CSSStyleSheet': Can't call replaceSync on non-constructed CSSStyleSheets.",
             ));
         }
-        set_rules(cx, sheet, split(&text))
+        // A constructed sheet has no imports.
+        let mut rules = split(&text);
+        rules.retain(|r| !is_import(r));
+        set_rules(cx, sheet, rules)
     }
 
     pub fn replace(cx: &mut Cx<'_, '_, '_>, this: Obj, text: String) -> R<Value> {
@@ -458,11 +460,7 @@ pub mod css_style_sheet {
         let sheet = sheet_of(cx, this)?;
         readable(cx, sheet, "execute 'insertRule' on 'CSSStyleSheet'")?;
         let parsed = split(&rule);
-        if rule
-            .trim_start()
-            .get(..7)
-            .is_some_and(|p| p.eq_ignore_ascii_case("@import"))
-        {
+        if is_import(rule.trim_start()) {
             return Err(Error::dom(
                 "SyntaxError",
                 "Failed to execute 'insertRule' on 'CSSStyleSheet': Can't insert @import rules into a constructed stylesheet.",
@@ -676,10 +674,11 @@ mod tests {
     use super::split;
 
     #[test]
-    fn splits_top_level_rules_and_drops_imports() {
+    fn splits_top_level_rules() {
         assert_eq!(
             split("@import url(x.css); p { color: red } @media (x) { a { b: c } } /* } */ q{}"),
             vec![
+                "@import url(x.css);",
                 "p { color: red }",
                 "@media (x) { a { b: c } }",
                 "/* } */ q{}"

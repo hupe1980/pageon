@@ -284,6 +284,10 @@ pub struct Dom {
     /// The rules of `<style>` elements a script changed through the CSSOM (`insertRule`),
     /// which layout applies instead of the element's text.
     pub(crate) cssom: foldhash::HashMap<NodeId, String>,
+    /// Sheets named by `@import`, by URL (`None`: asked for, not here yet).
+    pub(crate) imports: foldhash::HashMap<String, Option<String>>,
+    /// Imports a sheet names that were not asked for yet.
+    pub(crate) wanted_imports: std::cell::RefCell<Vec<String>>,
     /// The document was parsed with scripting on, so `<noscript>` content is not rendered.
     pub(crate) scripting: bool,
     /// The source line (1-based) of each parsed `<script>`'s start tag.
@@ -297,7 +301,7 @@ pub struct Dom {
     /// Open popovers, in the order they were shown.
     popovers: Vec<NodeId>,
     /// Changes styles depend on, since the style system last took them.
-    style_log: Vec<StyleChange>,
+    pub(crate) style_log: Vec<StyleChange>,
     /// Nodes created since the style system last took the changes (`None`: more than
     /// [`CREATED_MAX`], or a new document).
     created: Option<Vec<NodeId>>,
@@ -445,6 +449,8 @@ impl Dom {
             internals: foldhash::HashMap::default(),
             adopted: foldhash::HashMap::default(),
             cssom: foldhash::HashMap::default(),
+            imports: foldhash::HashMap::default(),
+            wanted_imports: std::cell::RefCell::default(),
             scripting: false,
             script_lines: foldhash::HashMap::default(),
             ranges: crate::ranges::Ranges::default(),

@@ -25,6 +25,7 @@ All notable changes to this project are documented here. The format follows
 
 ### Fixed
 
+- Stylesheets named by `@import` load and apply, with their `layer`, `supports()` and media conditions; they were never requested.
 - Content that fades in with a CSS animation is in the view and in Markdown; it was read as invisible.
 - `getComputedStyle` and layout read the new value of a property with a `transition`; they kept the old one.
 - `:scope` in `querySelector`, `querySelectorAll`, `matches` and `closest` is the element asked.

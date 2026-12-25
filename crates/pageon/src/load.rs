@@ -588,11 +588,11 @@ pub(crate) fn fetch(
         live = ran.live.map(Rc::new);
         (ran.dom, ran.stylesheets, ran.stylesheets_failed)
     } else {
-        let dom = match &converted {
+        let mut dom = match &converted {
             Some((h, _, _)) => pageon_dom::parse_document(h, ParseOptions::default()),
             None => pageon_dom::parse_document(&text, ParseOptions::default()),
         };
-        let (sheets, failed) = fetch_stylesheets(&dom, &client, env, net, started);
+        let (sheets, failed) = fetch_stylesheets(&mut dom, &client, env, net, started);
         (dom, sheets, failed)
     };
     let end = env.now_ms()?;
@@ -649,7 +649,7 @@ pub(crate) fn fetch(
 /// Fetches `<link rel=stylesheet href>` in document order through `net` (recorded and
 /// replayed with the page). Failures are counted, never fatal.
 pub(crate) fn fetch_stylesheets(
-    dom: &pageon_dom::Dom,
+    dom: &mut pageon_dom::Dom,
     client: &Client,
     env: &dyn Env,
     net: &Rc<RefCell<Net>>,
@@ -657,12 +657,16 @@ pub(crate) fn fetch_stylesheets(
 ) -> (Vec<pageon_layout::Stylesheet>, usize) {
     let base = &dom.base_url(&client.url);
     let mut sheets = Vec::new();
+    let mut styles = Vec::new();
     let mut failed = 0;
     for edge in dom.traverse(dom.root()) {
         let pageon_dom::Edge::Enter(id) = edge else {
             continue;
         };
         let Some(node) = dom.get(id) else { continue };
+        if node.is_html("style") {
+            styles.push(id);
+        }
         if !node.is_html("link") {
             continue;
         }
@@ -682,12 +686,74 @@ pub(crate) fn fetch_stylesheets(
                     .and_then(encoding::charset_param)
                     .unwrap_or("utf-8");
                 let (css, _) = encoding::decode(&r.body, Some(charset));
+                let css = pageon_layout::imports::absolute(&css, &r.url);
                 sheets.push(pageon_layout::Stylesheet::new(id, css));
             }
             _ => failed += 1,
         }
     }
+    fetch_imports(dom, &styles, &sheets, client, env, net, now);
     (sheets, failed)
+}
+
+/// Loads what `styles` (`<style>` elements) and `sheets` import, and what that imports, each
+/// level at the same time. Whether anything was asked for.
+pub(crate) fn fetch_imports(
+    dom: &mut pageon_dom::Dom,
+    styles: &[pageon_dom::NodeId],
+    sheets: &[pageon_layout::Stylesheet],
+    client: &Client,
+    env: &dyn Env,
+    net: &Rc<RefCell<Net>>,
+    now: u64,
+) -> bool {
+    use pageon_layout::imports::{imported, placed};
+    let document = client.url.as_str();
+    for &id in styles {
+        let text: String = dom
+            .children(id)
+            .filter_map(|c| match dom.get(c).map(|n| &n.data) {
+                Some(pageon_dom::NodeData::Text(t)) => Some(t.as_str()),
+                _ => None,
+            })
+            .collect();
+        placed(&text, document, dom);
+    }
+    for s in sheets {
+        placed(s.css(), document, dom);
+    }
+    let mut any = false;
+    loop {
+        let level: Vec<(String, FetchRequest)> = dom
+            .take_imports()
+            .into_iter()
+            .filter_map(|u| {
+                let req =
+                    FetchRequest::subresource(Url::parse(&u).ok()?, Dest::Style, client.clone());
+                Some((u, req))
+            })
+            .collect();
+        if level.is_empty() {
+            return any;
+        }
+        any = true;
+        let ahead = level.iter().map(|(_, r)| r.clone()).collect();
+        net.borrow_mut().preload(env, ahead, now);
+        for (url, req) in level {
+            let css = match net.borrow_mut().fetch(env, req, now) {
+                Ok(r) if (200..300).contains(&r.status) => {
+                    let charset = r
+                        .header("content-type")
+                        .and_then(encoding::charset_param)
+                        .unwrap_or("utf-8");
+                    imported(&encoding::decode(&r.body, Some(charset)).0, &r.url)
+                }
+                _ => String::new(),
+            };
+            placed(&css, document, dom);
+            dom.set_import(url, css);
+        }
+    }
 }
 
 /// A non-HTML document as HTML, with its page count (PDFs): `None` when it cannot be read.

@@ -196,7 +196,7 @@ fn sync(styler: &mut pageon_style::Styler, dom: &mut Dom) {
 
 /// [`sync`], recording what changed for the next layout as the realm does.
 fn sync_into(styler: &mut pageon_style::Styler, dom: &mut Dom, damage: &mut pageon_layout::Damage) {
-    let sheets = pageon_layout::author_sheets(dom, &[]);
+    let sheets = pageon_layout::author_sheets(dom, &[], "about:blank");
     styler.set_sheets(
         &sheets
             .iter()

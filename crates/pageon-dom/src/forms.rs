@@ -9,6 +9,9 @@ use std::collections::HashMap;
 
 use crate::{Dom, Edge, NodeId};
 
+/// Most sheets `@import` loads for one document.
+pub const MAX_IMPORTS: usize = 256;
+
 /// The validity flags of a control (`ValidityState`).
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 #[allow(missing_docs)] // HTML's names
@@ -143,6 +146,41 @@ impl Dom {
     /// Every `<style>`'s CSSOM rules.
     pub fn cssom_texts(&self) -> impl Iterator<Item = &str> + '_ {
         self.cssom.values().map(String::as_str)
+    }
+
+    /// The sheet an `@import` names, once it is loaded (empty when it could not be). A URL
+    /// not seen before is noted for [`Dom::take_imports`].
+    pub fn import(&self, url: &str) -> Option<&str> {
+        let found = self.imports.get(url);
+        if found.is_none() {
+            let mut wanted = self.wanted_imports.borrow_mut();
+            if wanted.len() < MAX_IMPORTS && !wanted.iter().any(|w| w == url) {
+                wanted.push(url.to_string());
+            }
+        }
+        found?.as_deref()
+    }
+
+    /// The imports to load, each once, at most [`MAX_IMPORTS`] per document.
+    pub fn take_imports(&mut self) -> Vec<String> {
+        let mut wanted = self.wanted_imports.take();
+        wanted.truncate(MAX_IMPORTS - self.imports.len());
+        self.imports
+            .extend(wanted.iter().map(|url| (url.clone(), None)));
+        wanted
+    }
+
+    /// Keeps the sheet loaded from `url` (empty when it could not be).
+    pub fn set_import(&mut self, url: String, css: String) {
+        self.log_style(crate::StyleChange::Sheets);
+        self.imports.insert(url, Some(css));
+    }
+
+    /// Whether the stylesheets may have changed since the style system last looked.
+    pub fn sheets_changed(&self) -> bool {
+        self.style_log
+            .iter()
+            .any(|c| matches!(c, crate::StyleChange::Sheets | crate::StyleChange::All))
     }
 
     /// Sets (or, with `None`, clears) the CSSOM rules of a `<style>`.
