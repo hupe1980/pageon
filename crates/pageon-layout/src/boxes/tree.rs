@@ -3,6 +3,7 @@
 //! cache and results, inline layouts) lives on its nodes.
 
 use foldhash::{HashMap, HashMapExt as _};
+use std::borrow::Cow;
 use std::cell::{Cell, RefCell};
 
 use html5ever::{LocalName, local_name};
@@ -843,11 +844,13 @@ const ATTRS: [&str; 15] = [
     "value", "colspan", "rowspan", "span", "viewBox",
 ];
 
-pub(crate) fn redact(text: &str, secrets: &[String]) -> String {
-    let mut out = text.to_string();
+pub(crate) fn redact<'a>(text: &'a str, secrets: &[String]) -> Cow<'a, str> {
+    let mut out = Cow::Borrowed(text);
     for s in secrets.iter().filter(|s| !s.is_empty()) {
         if out.contains(s.as_str()) {
-            out = out.replace(s.as_str(), &"•".repeat(s.chars().count()));
+            out = out
+                .replace(s.as_str(), &"•".repeat(s.chars().count()))
+                .into();
         }
     }
     out
@@ -1265,7 +1268,12 @@ impl Tree {
                     attrs
                         .iter()
                         .filter(|a| ATTRS.contains(&&*a.qual_name().local))
-                        .map(|a| (a.qual_name().local.clone(), redact(&a.value, b.redact))),
+                        .map(|a| {
+                            (
+                                a.qual_name().local.clone(),
+                                redact(&a.value, b.redact).into_owned(),
+                            )
+                        }),
                 );
                 // `open` on <details> decides whether its text is shown.
                 if local == local_name!("details") && node.attr("open").is_some() {
@@ -1324,7 +1332,7 @@ impl Tree {
                     if let Some(value) = value {
                         let tid = self.place_new(Key::Child(me, 3), Kind::Text, None);
                         let tn = &mut self.nodes[tid];
-                        tn.text = redact(&value, b.redact);
+                        tn.text = redact(&value, b.redact).into_owned();
                         tn.parent = Some(me);
                         self.nodes[me].children.push(tid);
                     }
@@ -1358,7 +1366,6 @@ impl Tree {
                     .as_ref()
                     .map(|st| crate::inline_svg::root_attrs(st))
                     .unwrap_or_default();
-                let secrets = b.redact;
                 let mut find = |want: &str| {
                     let mut ids = b.ids.borrow_mut();
                     ids.get_or_insert_with(|| {
@@ -1375,13 +1382,9 @@ impl Tree {
                     .get(want)
                     .copied()
                 };
-                if let Some(svg) = crate::inline_svg::InlineSvg::new(
-                    dom,
-                    id,
-                    &root,
-                    &|t| redact(t, secrets),
-                    &mut find,
-                ) {
+                if let Some(svg) =
+                    crate::inline_svg::InlineSvg::new(dom, id, &root, b.redact, &mut find)
+                {
                     self.nodes[me].special = Special::Svg(svg);
                 }
             }
@@ -1396,7 +1399,7 @@ impl Tree {
                 {
                     self.nodes[me]
                         .attrs
-                        .push((local_name!("alt"), redact(alt, b.redact)));
+                        .push((local_name!("alt"), redact(alt, b.redact).into_owned()));
                 }
                 let image = image_url(node).and_then(|s| self.image(&s));
                 if image.is_none() && node.attr("alt").is_some_and(|a| !a.trim().is_empty()) {
@@ -1423,7 +1426,7 @@ impl Tree {
                             .and_then(|c| c.value.clone())
                             .or_else(|| node.attr("value").map(str::to_string))
                             .unwrap_or_default();
-                        let mut text = redact(&value, b.redact);
+                        let mut text = redact(&value, b.redact).into_owned();
                         if lower.as_deref() == Some("password") {
                             text = "•".repeat(text.chars().count());
                         }
@@ -1447,7 +1450,7 @@ impl Tree {
                         .collect()
                 });
                 self.nodes[me].special = Special::TextInput(Box::new(ControlText {
-                    text: redact(&value, b.redact),
+                    text: redact(&value, b.redact).into_owned(),
                     multiline: true,
                     layout: parley::Layout::new(),
                     scroll: 0.0,

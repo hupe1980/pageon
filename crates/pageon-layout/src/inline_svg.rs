@@ -11,6 +11,7 @@ use std::rc::Rc;
 
 use pageon_dom::{Dom, Edge, Namespace, NodeData, NodeId};
 
+use crate::boxes::tree::redact;
 use crate::images::Decoded;
 
 /// Elements written out per `<svg>`; a bigger subtree is not painted.
@@ -28,17 +29,17 @@ pub(crate) struct InlineSvg {
 
 impl InlineSvg {
     /// The `<svg>` element `svg` as markup; `root` sets attributes of the root element from
-    /// its computed style (`color`, and `fill` and `stroke` set by page CSS), `redact` masks
-    /// secrets in attribute values and text, `find` finds an element by id.
+    /// its computed style (`color`, and `fill` and `stroke` set by page CSS), `secrets` are
+    /// masked in attribute values and text, `find` finds an element by id.
     pub(crate) fn new(
         dom: &Dom,
         svg: NodeId,
         root: &[(&str, String)],
-        redact: &dyn Fn(&str) -> String,
+        secrets: &[String],
         find: &mut dyn FnMut(&str) -> Option<NodeId>,
     ) -> Option<Rc<Self>> {
         Some(Rc::new(Self {
-            markup: markup(dom, svg, root, redact, find)?,
+            markup: markup(dom, svg, root, secrets, find)?,
             tree: OnceCell::new(),
         }))
     }
@@ -114,7 +115,7 @@ fn markup(
     dom: &Dom,
     svg: NodeId,
     root: &[(&str, String)],
-    redact: &dyn Fn(&str) -> String,
+    secrets: &[String],
     find: &mut dyn FnMut(&str) -> Option<NodeId>,
 ) -> Option<String> {
     let mut out = String::new();
@@ -122,7 +123,7 @@ fn markup(
     let mut ids = Vec::new();
     let mut refs = Vec::new();
     write_tree(
-        dom, svg, &mut out, &mut count, &mut ids, &mut refs, redact, root,
+        dom, svg, &mut out, &mut count, &mut ids, &mut refs, secrets, root,
     )?;
     // Copy in what `<use>` names but the subtree lacks, following those copies' own `<use>`s.
     let mut defs = String::new();
@@ -143,7 +144,7 @@ fn markup(
             &mut count,
             &mut ids,
             &mut refs,
-            redact,
+            secrets,
             &[],
         )?;
     }
@@ -163,7 +164,7 @@ fn write_tree(
     count: &mut usize,
     ids: &mut Vec<String>,
     refs: &mut Vec<String>,
-    redact: &dyn Fn(&str) -> String,
+    secrets: &[String],
     root_attrs: &[(&str, String)],
 ) -> Option<()> {
     for edge in dom.traverse(root) {
@@ -188,13 +189,15 @@ fn write_tree(
                             );
                         }
                         for (k, v) in overrides {
-                            let _ = write!(out, " {k}=\"{}\"", escape(v));
+                            let _ = write!(out, " {k}=\"");
+                            push_escaped(out, v);
+                            out.push('"');
                         }
                         for a in attrs {
                             let local = a.local_name();
-                            let qualified = match a.namespace() {
-                                Namespace::Xlink => format!("xlink:{local}"),
-                                Namespace::None => local.to_string(),
+                            let prefix = match a.namespace() {
+                                Namespace::Xlink => "xlink:",
+                                Namespace::None => "",
                                 // xmlns declarations are written above; others usvg ignores.
                                 _ => continue,
                             };
@@ -209,11 +212,16 @@ fn write_tree(
                             {
                                 refs.push(id.to_string());
                             }
-                            let _ = write!(out, " {qualified}=\"{}\"", escape(&redact(&a.value)));
+                            out.push(' ');
+                            out.push_str(prefix);
+                            out.push_str(local);
+                            out.push_str("=\"");
+                            push_escaped(out, &redact(&a.value, secrets));
+                            out.push('"');
                         }
                         out.push('>');
                     }
-                    NodeData::Text(t) => out.push_str(&escape(&redact(t))),
+                    NodeData::Text(t) => push_escaped(out, &redact(t, secrets)),
                     _ => {}
                 }
             }
@@ -229,26 +237,44 @@ fn write_tree(
     Some(())
 }
 
-/// Text for XML attribute values and character data.
-fn escape(s: &str) -> String {
-    let mut out = String::with_capacity(s.len());
-    for c in s.chars() {
-        match c {
-            '&' => out.push_str("&amp;"),
-            '<' => out.push_str("&lt;"),
-            '>' => out.push_str("&gt;"),
-            '"' => out.push_str("&quot;"),
+/// Appends `s` as XML attribute value or character data: whole runs that need no escape.
+fn push_escaped(out: &mut String, s: &str) {
+    let mut from = 0;
+    for (i, b) in s.bytes().enumerate() {
+        let with = match b {
+            b'&' => "&amp;",
+            b'<' => "&lt;",
+            b'>' => "&gt;",
+            b'"' => "&quot;",
             // Not allowed in XML 1.0.
-            c if (c as u32) < 0x20 && !matches!(c, '\t' | '\n' | '\r') => {}
-            c => out.push(c),
-        }
+            0..0x20 if !matches!(b, b'\t' | b'\n' | b'\r') => "",
+            _ => continue,
+        };
+        // Every matched byte is ASCII, so both cuts are character boundaries.
+        out.push_str(&s[from..i]);
+        out.push_str(with);
+        from = i + 1;
     }
-    out
+    out.push_str(&s[from..]);
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn escapes_whole_runs() {
+        for (text, want) in [
+            ("", ""),
+            ("M0 0h24v24", "M0 0h24v24"),
+            ("<é&\"ü>", "&lt;é&amp;&quot;ü&gt;"),
+            ("a\u{1}b\tc\u{b}", "ab\tc"),
+        ] {
+            let mut out = "x".to_string();
+            push_escaped(&mut out, text);
+            assert_eq!(out, format!("x{want}"), "{text:?}");
+        }
+    }
 
     fn svg_of(html: &str) -> (Dom, NodeId) {
         let dom = pageon_dom::parse_document(html, pageon_dom::ParseOptions::default());
@@ -262,8 +288,8 @@ mod tests {
         (dom, svg)
     }
 
-    fn new(dom: &Dom, svg: NodeId, redact: &dyn Fn(&str) -> String) -> Option<Rc<InlineSvg>> {
-        InlineSvg::new(dom, svg, &[], redact, &mut |_| None)
+    fn new(dom: &Dom, svg: NodeId, secrets: &[String]) -> Option<Rc<InlineSvg>> {
+        InlineSvg::new(dom, svg, &[], secrets, &mut |_| None)
     }
 
     #[test]
@@ -271,7 +297,7 @@ mod tests {
         let (dom, svg) = svg_of(
             r#"<svg><text x="1" y="9" data-x="hunter2&quot;>">hunter2 &lt;b&gt; &amp;</text></svg>"#,
         );
-        let s = new(&dom, svg, &|t: &str| t.replace("hunter2", "•••••••")).expect("svg");
+        let s = new(&dom, svg, &["hunter2".to_string()]).expect("svg");
         assert!(!s.markup.contains("hunter2"), "{}", s.markup);
         assert!(
             s.markup.contains(r#"data-x="•••••••&quot;&gt;""#),
@@ -286,9 +312,9 @@ mod tests {
     fn oversized_subtrees_and_boxes_are_bounded() {
         let many = format!("<svg>{}</svg>", "<g></g>".repeat(MAX_ELEMENTS + 1));
         let (dom, svg) = svg_of(&many);
-        assert!(new(&dom, svg, &|t: &str| t.to_string()).is_none());
+        assert!(new(&dom, svg, &[]).is_none());
         let (dom, svg) = svg_of(r#"<svg viewBox="0 0 1 1"><rect width="1" height="1"/></svg>"#);
-        let s = new(&dom, svg, &|t: &str| t.to_string()).expect("svg");
+        let s = new(&dom, svg, &[]).expect("svg");
         // Layout keeps markup only: nothing is parsed until the box is painted.
         assert!(s.tree.get().is_none());
         // A box far beyond the image limits is drawn at a lower resolution, within them.
@@ -315,7 +341,7 @@ mod tests {
             let (dom, svg) = svg_of(&format!(
                 r#"<svg width="4" height="4"><image href="{href}" width="4" height="4"/></svg>"#
             ));
-            let s = new(&dom, svg, &|t: &str| t.to_string()).expect("svg");
+            let s = new(&dom, svg, &[]).expect("svg");
             let (img, _) = s.raster(4.0, 4.0).expect("raster");
             let crate::images::Decoded::Raster { rgba, .. } = img else {
                 panic!("failed")
