@@ -21,7 +21,8 @@ which headers. The transport decides how:
   verification is the same on every machine and loads no system framework. `SSL_CERT_FILE`
   names a PEM bundle to trust instead (a corporate CA).
 - **Preconnect.** `Transport::preconnect` opens and pools a connection ahead of its first
-  request, under the same vetting, proxy and route; a request started meanwhile waits for it.
+  request, under the same vetting, proxy and route; a request started meanwhile waits for it
+  for a second, then opens its own connection. A connection opened ahead gives up after 10 s.
 - **Retries.** A request that may have reached the server is never resent. A `GET`, `HEAD` or
   `OPTIONS` without a body is resent once on a fresh connection when a pooled one turns out
   closed before any response byte.

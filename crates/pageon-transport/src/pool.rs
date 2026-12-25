@@ -464,6 +464,12 @@ fn key(target: &Target, route: &Route) -> Key {
     }
 }
 
+/// How long a request waits for a connection being opened ahead before it opens its own:
+/// past a healthy handshake, before the first retransmission backoff ends.
+const WARM_WAIT: std::time::Duration = std::time::Duration::from_secs(1);
+/// How long a connection opened ahead may take to open (Go's handshake limit is 10 s).
+const WARM_LIMIT: std::time::Duration = std::time::Duration::from_secs(10);
+
 /// Sends on a pooled connection when one is ready, else on a new one it then pools.
 pub(crate) async fn send(t: &Transport, req: Request, route: &Route) -> Result<Response, Error> {
     let target = Target::parse(&req.url)?;
@@ -471,8 +477,12 @@ pub(crate) async fn send(t: &Transport, req: Request, route: &Route) -> Result<R
     let resend = matches!(req.method.as_str(), "GET" | "HEAD" | "OPTIONS") && req.body.is_empty();
     // A connection to this origin is being opened ahead: wait for it instead of opening a
     // second one.
-    if let Some(mut opened) = t.pool.warming(&key) {
-        let _ = opened.changed().await;
+    // Not for long: one whose handshake stalls (a lost packet, a dead path) must not hold
+    // every request to its origin. Past `WARM_WAIT` the request opens its own.
+    if !t.pool.has(&key)
+        && let Some(mut opened) = t.pool.warming(&key)
+    {
+        let _ = tokio::time::timeout(WARM_WAIT, opened.changed()).await;
     }
     if let Some((sender, proxied)) = t.pool.take(&key) {
         let h2 = matches!(sender, Sender::H2(_));
@@ -524,8 +534,14 @@ pub(crate) async fn warm(t: &Transport, url: &str, route: &Route) -> Result<(), 
             _done: done,
         }
     };
-    let (io, proxied) = open(t, &target, route, &["h2", "http/1.1"], false).await?;
-    let sender = handshake(t, io).await?;
+    // Nothing waits for the result, so nothing else would end a handshake that never does.
+    let opening = async {
+        let (io, proxied) = open(t, &target, route, &["h2", "http/1.1"], false).await?;
+        Ok::<_, Error>((handshake(t, io).await?, proxied))
+    };
+    let (sender, proxied) = tokio::time::timeout(WARM_LIMIT, opening)
+        .await
+        .map_err(|_| Error::Network("preconnect timed out".into()))??;
     t.pool.put(key, sender, proxied);
     Ok(())
 }

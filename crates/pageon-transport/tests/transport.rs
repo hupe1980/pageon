@@ -268,6 +268,58 @@ async fn a_preconnected_connection_carries_the_first_request() {
     assert!(t.preconnect(&url, &public).await.is_err());
 }
 
+/// A connection opened ahead whose handshake never finishes (a lost packet, a dead path) held
+/// every request to its origin until the request's own limit.
+#[tokio::test]
+async fn a_stalled_preconnect_does_not_hold_its_origin_s_requests() {
+    let l = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let port = l.local_addr().unwrap().port();
+    let accepts = Arc::new(AtomicUsize::new(0));
+    let n = accepts.clone();
+    let acceptor = acceptor(&[b"h2"]);
+    tokio::spawn(async move {
+        // The first connection is accepted and never answered.
+        let mut silent = Vec::new();
+        loop {
+            let Ok((s, _)) = l.accept().await else { return };
+            if n.fetch_add(1, Ordering::Relaxed) == 0 {
+                silent.push(s);
+                continue;
+            }
+            let acceptor = acceptor.clone();
+            tokio::spawn(async move {
+                let Ok(tls) = acceptor.accept(s).await else {
+                    return;
+                };
+                let mut conn = http2::server::handshake(tls).await.unwrap();
+                while let Some(Ok((_req, mut respond))) = conn.accept().await {
+                    let head = http::Response::builder().body(()).unwrap();
+                    let mut send = respond.send_response(head, false).unwrap();
+                    send.send_data(Bytes::from_static(b"own"), true).unwrap();
+                }
+            });
+        }
+    });
+    let t = Arc::new(transport(Identity::Agent));
+    let url = format!("https://localhost:{port}/");
+    let warm = tokio::spawn({
+        let (t, url) = (t.clone(), url.clone());
+        async move { t.preconnect(&url, &route("")).await }
+    });
+    tokio::time::sleep(Duration::from_millis(100)).await;
+    for _ in 0..2 {
+        let r = tokio::time::timeout(Duration::from_secs(4), t.send(get(url.clone()), &route("")))
+            .await
+            .expect("sent on a connection of its own")
+            .unwrap();
+        assert_eq!(drain(r).await.unwrap(), b"own");
+    }
+    // The stalled one and the request's own, which the second request shares.
+    assert_eq!(accepts.load(Ordering::Relaxed), 2);
+    // The connection opened ahead gives up by itself.
+    assert!(warm.await.unwrap().is_err());
+}
+
 #[tokio::test]
 async fn bodies_are_decoded_and_capped() {
     use std::io::Write as _;
