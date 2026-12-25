@@ -3,7 +3,7 @@ title = "Rust API"
 description = "Embed pageon in Rust. Open a tab, inspect controls, act by reference and choose how the browser handles network access and replay."
 weight = 15
 [extra]
-seo_title = "Rust API: embed the browser engine"
+seo_title = "Headless browser library for Rust and AI agents"
 group = "Interfaces"
 nav = "Rust API"
 +++
@@ -35,7 +35,7 @@ A session holds cookies and storage across its tabs. `tab.screenshot(...)`, `tab
 
 Web pages never load `file:` URLs. Top-level `file:` loads are allowed by default, for your own
 code; when an agent picks the URLs, set `LoadOptions { allow_files: false, .. }` as `pageon mcp`
-does. Validate a single origin with `pageon::check_origin`. Both policy builders reject invalid lists. Propagate errors with `?`.
+does. Set `robots: true` to check robots.txt for single pages (off by default). Validate a single origin with `pageon::check_origin`. Both policy builders reject invalid lists. Propagate errors with `?`.
 
 ## The environment
 
@@ -90,7 +90,7 @@ What pageon defends against, and every known gap, is in
 ## Crawl a site
 
 `pageon::crawl::crawl` runs a [crawl](@/docs/crawl.md) over a configured stack. It always identifies as
-`pageon-crawler`, respects robots.txt and holds writes:
+`pageon-crawler` and holds writes. It respects robots.txt unless `CrawlOptions::robots` is `false`:
 
 ```rust
 use std::sync::atomic::AtomicBool;
@@ -249,12 +249,16 @@ An inline host callback must still return before the broker can finish the
 command. Use [bounded decision channels](@/docs/rust.md#host-approvals) for slow
 guards and approvals. Check the destination before retrying an interrupted write.
 
+## Embed the MCP server
+
 `McpOptions::tools` picks the tools the client sees (default `Tools::default()`, the `core`
 set; `Tools::parse("core,crawl")` or `Tools::all()`).
 
 When embedding MCP, set `McpOptions.max_requests` to `Some(100)` and
 `max_payload_bytes` to `Some(8 << 20)` for 100 requests and 8 MiB of payload.
 Either option requires sandbox mode.
+
+## Find out why a sandbox stopped
 
 After a command fails, call `sandbox.stop_report()`. A recoverable error leaves
 the report empty. A terminal failure preserves the first cause and session totals
@@ -298,6 +302,6 @@ println!("{}", sandbox.receipt());
 
 Replace the example paths with your binary and an empty cgroup v2 parent delegated to the service. Run the host in a separate subgroup under the same delegation. A relative path starts at the host’s cgroup. Procage enables the memory controller for child groups and disables swap for each run. The parent must allow both operations.
 
-For embedded MCP, set `McpOptions::sandbox_options` and keep `sandbox` enabled. An unavailable limit fails startup. After a renderer error, `sandbox.memory_limit_reached()` reports whether the kernel ended this run for hitting its own limit. Check the effect of any interrupted write before retrying.
+For embedded MCP, set `McpOptions::sandbox_options` with `lookahead: true` (without it `browser_lookahead` fails) and keep `sandbox` enabled. An unavailable limit fails startup. After a renderer error, `sandbox.memory_limit_reached()` reports whether the kernel ended this run for hitting its own limit. Check the effect of any interrupted write before retrying.
 
 `cargo doc --open -p pageon` builds the API reference.

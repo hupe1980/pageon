@@ -72,7 +72,7 @@ finding and token count. Every session option applies (`--origin`, `--identity`,
 
 ## On real sites
 
-Eight public sites, audited on 2026-11-16. All score high; the findings are still concrete:
+Eight public sites, audited on 2026-11-16:
 
 | Site | Score | What it found |
 | --- | --- | --- |

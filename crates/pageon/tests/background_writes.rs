@@ -1,4 +1,4 @@
-//! A page's own background writes (spec 118): before the agent first acts, in a session without
+//! A page's own background writes: before the agent first acts, in a session without
 //! the user's identity, a page may send writes to its own site, as an untouched browser tab
 //! does. Writes after the agent acts, to other sites, or carrying the user's identity stay held.
 

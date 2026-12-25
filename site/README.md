@@ -17,7 +17,7 @@ python3 check.py  # Python 3.11+, checks metadata and sitemap after build
 | `content/docs/*.md` | Guides ordered by `extra.group` in `config.toml`, then by `weight` |
 | `templates/` | `base.html` (head, SEO metadata, nav), `index.html`, `page.html`, `section.html` |
 | `sass/main.scss` | All styles, light and dark |
-| `static/` | `site.js` (theme, copy, tabs, search), the logo, `og.png` |
+| `static/` | `site.js` (theme, copy, tabs, search), the logo, `og.png`, `llms.txt` (one line per docs page; `check.py` compares it with the front matter) |
 | `og/og.html` | From the repository root, render the social card with `pageon fetch site/og/og.html --allow-files --screenshot site/static/og.png` |
 
 `.github/workflows/site.yml` checks site changes and deploys from `main` to GitHub Pages.

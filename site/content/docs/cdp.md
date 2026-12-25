@@ -57,7 +57,7 @@ await page.getByLabel('Email').fill('ann@example.com');
 await page.frameLocator('#payment').getByLabel('Card').fill('4242 4242 4242 4242');
 ```
 
-## What works
+## Which Puppeteer and Playwright features work
 
 The CDP subset Puppeteer and Playwright use: targets and frames (same- and cross-origin),
 navigation and history, evaluate and handles, selectors, locators and auto-waiting, trusted
@@ -85,7 +85,7 @@ it. See [WebMCP](@/docs/webmcp.md#for-automation-clients).
 Methods pageon lacks fail at once with what to use instead, for example request interception
 (use `--origin` or a recorded session).
 
-## Time
+## How timers and waits behave
 
 Pages run on a virtual clock. While the client awaits a promise, the page's time runs ahead to
 the next due task, so a 5-second timer resolves immediately. A client that polls sees time pass

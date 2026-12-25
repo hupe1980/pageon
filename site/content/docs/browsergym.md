@@ -38,8 +38,8 @@ obs, reward, done, *_ = env.step("click('e1')")
 `upload_file(bid, name)` uploads a file staged with `PageonEnv(files={"cv": (path, [origin])})`
 by name, never a path (on a drop zone, it drops it there). `drag_and_drop(from_bid, to_bid)`
 drags as a person does. `scroll(dx, dy)` scrolls with the wheel where the pointer is, as in
-Chromium. Actions pageon cannot perform (coordinates, `dblclick`) raise an error that names the
-action.
+Chromium. Unsupported actions raise an error that says what to use instead: coordinate (`mouse_*`) actions,
+`dblclick`, `focus`, `check`, `uncheck` and the tab actions (an environment has one tab).
 
 MiniWoB's tasks are local files, so the environment lets pages open `file:` URLs by default;
 pass `allow_files=False` (with `gym.make(..., allow_files=False)`) for tasks on the web.

@@ -354,11 +354,12 @@ enum Command {
     /// Serve a sandboxed browser over the Chrome DevTools Protocol and WebDriver BiDi, for
     /// Puppeteer, Playwright and BiDi clients. Tested with puppeteer-core 26.3.0 and playwright-core 1.66.1.
     ///
-    /// Connect with:
-    ///   puppeteer.connect({ browserURL: 'http://127.0.0.1:9222' })
-    ///   chromium.connectOverCDP('http://127.0.0.1:9222')
-    ///   puppeteer.connect({ browserWSEndpoint: 'ws://127.0.0.1:9222/session',
+    /// Connect with the ws:// URLs it prints (they hold a per-run secret):
+    ///   puppeteer.connect({ browserWSEndpoint: 'ws://127.0.0.1:9222/devtools/browser/<secret>' })
+    ///   chromium.connectOverCDP('ws://127.0.0.1:9222/devtools/browser/<secret>')
+    ///   puppeteer.connect({ browserWSEndpoint: 'ws://127.0.0.1:9222/session/<secret>',
     ///                       protocol: 'webDriverBiDi' })
+    /// Clients that connect to http://127.0.0.1:9222 need --discovery.
     ///
     /// pageon implements the CDP subset Puppeteer and Playwright use: pages, frames and
     /// navigation, evaluate and handles, selectors, locators and waiting, clicks and typing,

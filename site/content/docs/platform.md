@@ -57,17 +57,19 @@ An inline `<img>` with nonempty `alt` and no source shows a square marker and it
 
 Pageon ignores CSS `content-visibility`. Controls inside a subtree marked `content-visibility: hidden` can still appear in views and receive action refs.
 
-`BroadcastChannel`, frames of frames that scripts create, a frame's own navigations, `blob:` URLs outside worker scripts,
-shared, service and nested workers, transferring anything but `ArrayBuffer`s, IME composition, undo (`historyUndo`) and formatting commands, `designMode`,
-`ClipboardItem`, `PasswordCredential` and `FederatedCredential`, the Navigation API (routers fall
-back to `history`), `document.write` after the page has loaded (it throws), `FontFace` (`document.fonts` reports
-the bundled fonts as loaded), `DOMMatrix`,
-image sizes before painting (`naturalWidth`, `decode`; views load no images: an image the page gives no size takes a 16×16 placeholder when it has a text alternative, as Chrome shows one, so an icon link keeps its box and name, and none otherwise), media playback (`<video>` and `<audio>`
-answer as a browser without the codec: `canPlayType()` is `""` and `play()` rejects; `textTracks` and `addTextTrack()` hold the tracks and cues a player adds, a `<track>` element has an unloaded track, and no cue becomes active), XML parsing (`DOMParser`
-takes HTML only), canvas images and gradients, WebGL,
-Web Audio, showing notifications, WebRTC and WebTransport, HTTP/3.
-For automation clients: WebDriver classic and request interception (use origin sets or a
-recorded session instead).
+These are missing too:
+
+- **Workers and messaging:** shared, service and nested workers, `BroadcastChannel`, transferring anything but `ArrayBuffer`s.
+- **Frames:** frames of frames that scripts create, a frame's own navigations, `blob:` URLs outside worker scripts.
+- **Editing and clipboard:** IME composition, undo (`historyUndo`), formatting commands, `designMode`, `ClipboardItem`.
+- **Documents:** `document.write` after the page has loaded (it throws), XML parsing (`DOMParser` takes HTML only), the Navigation API (routers fall back to `history`).
+- **Fonts and geometry:** `FontFace` (`document.fonts` reports the bundled fonts as loaded), `DOMMatrix`.
+- **Images:** views load none, so sizes are unknown before painting (`naturalWidth`, `decode`). An image without a size takes a 16×16 placeholder when it has a text alternative, as in Chrome, and no space otherwise.
+- **Media playback:** `<video>` and `<audio>` answer as a browser without the codec: `canPlayType()` is `""` and `play()` rejects. `textTracks` and `addTextTrack()` hold the tracks and cues a player adds, but no cue becomes active and a `<track>` file is never loaded.
+- **Graphics and audio:** canvas images and gradients, WebGL, Web Audio.
+- **Credentials and notifications:** `PasswordCredential`, `FederatedCredential`, showing notifications.
+- **Network:** WebRTC, WebTransport, HTTP/3.
+- **Automation:** WebDriver classic and request interception (use origin sets or a recorded session instead).
 
 ## Honest identity
 

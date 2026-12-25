@@ -66,7 +66,8 @@ error says which and what to do instead.
 
 The page runs on a [virtual clock](@/docs/time.md): after an action pageon runs it until it is
 idle or a time window passes, then reports how it settled. A 5-second spinner settles in
-milliseconds of wall time. Pages with open realtime connections also get
+milliseconds of wall time. A request still unanswered after 5 s does not hold the page up; it is
+listed under `errors`. Pages with open realtime connections also get
 [real time](@/docs/time.md#when-real-time-passes).
 
 ## Outcomes
@@ -200,6 +201,8 @@ When an action cannot be done, the error has a kind and guidance the model can f
 | `no_such_option` | use one of: Small, Medium, Large |
 | `navigation` | the page did not load: why, and what to try |
 | `secret` | bind the secret to this page's origin |
+| `password_requires_secret` | type the password as `secret://NAME`, with a configured secret |
+| `no_page` | open a page first |
 | `file` | stage the file for this site (`--file NAME@ORIGIN=PATH`) |
 | `tool` | the page's tool failed: its message, quoted |
 | `script` | an `eval` (the toolsets' `javascript_exec`) threw: its message, quoted |

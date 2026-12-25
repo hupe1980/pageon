@@ -44,15 +44,16 @@ decide what an agent sees and what a page can do, and reuses proven components f
   feature detection works. No stubs that pretend.
 - **One seam for nondeterminism.** Network, time and randomness come only through `Env`, and a
   lint enforces it. That is what makes byte-identical replay, reset and offline tests possible.
-- **Single-threaded content process.** One V8 platform thread, inline styling, no async runtime
-  inside the page process: simple to sandbox, and safe to fork for lookahead.
-- **A JavaScript tier that fits one thread.** With one thread, V8's optimizing compilers run on
-  the page's own thread. Its top tier (TurboFan) rarely wins its compile time back within a
-  page's life, so pageon stops at Maglev, the fast mid-tier: a script-heavy front page needs
-  half the CPU time, and a numeric loop runs at most 15 % slower.
+- **One thread runs the page.** Scripts, style and layout share one thread, with no async runtime
+  in the page process: simple to sandbox, and safe to fork for lookahead. The only other thread
+  stops scripts that run too long.
+- **A JavaScript tier that fits one thread.** V8 compiles on the page's own thread, so pageon
+  stops at Maglev, the mid-tier optimizer. TurboFan, the top tier, rarely wins its compile time
+  back within a page's life. Long numeric loops run up to 15 % slower.
 - **Layout that keeps up with scripts.** Pages that change themselves and measure in a loop
   lay out only what changed: unchanged subtrees, shaped text and layout results carry over
-  between layouts, checked against a fresh layout on every step in tests.
+  between layouts. A stylesheet change restyles only the elements its rules can reach; a changed
+  `@keyframes` restyles the page. Tests compare each step with a fresh layout.
 - **Safety in code, not in prompts.** Policy, secrets and approvals live in the broker, outside
   the page process and outside the model.
 - **Bindings from standards.** The DOM surface is generated from the specifications' WebIDL;

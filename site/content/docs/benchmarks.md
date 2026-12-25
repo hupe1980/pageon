@@ -7,7 +7,7 @@ seo_title = "Browser engine benchmarks: speed, tokens, MiniWoB++"
 group = "Reference"
 +++
 
-On the fixtures below, a fresh pageon process prints a recorded page's agent view in 23 to 94 ms with 34 to 81 MiB peak memory. Every measurement comes with the command that reproduces it.
+On the three fixtures below, a fresh pageon 0.8.0 process on Linux x86_64 prints a recorded page's agent view in 23 to 94 ms (median) with 34 to 81 MiB peak memory. Each section gives the command to repeat its measurement.
 
 ## Local task checks
 

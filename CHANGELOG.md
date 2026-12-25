@@ -6,59 +6,59 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.12.0] - 2026-12-25
+
+### Breaking changes
+
+- Single pages no longer check robots.txt by default, as in browsers. `--robots respect` (Python `robots="respect"`, `LoadOptions::robots`) turns the check on. Crawls respect it by default; `--robots ignore` (`CrawlOptions::robots`) now works for them too, but not from `browser_crawl`.
+- `SandboxOptions::lookahead` (default off; `pageon mcp`, shell sessions and Python turn it on) decides whether the content process may fork. One-shot commands and crawls deny it, and `lookahead_tab` fails without it.
+- A page's own writes to its own site are sent before the agent first acts, if the session has no vault, passkeys or imported state. Guards and approvers see them labelled `background`. After the first action, and in crawls, every write is held as before.
+- HTTPS trusts the bundled Mozilla roots, not the system keychain. `SSL_CERT_FILE` names a PEM bundle to use instead, such as a corporate CA.
+- `http://` navigations to public hosts try `https://` first and fall back when it cannot connect, as Chrome does.
+- macOS builds and wheels require macOS 13.
+
 ### Added
 
-- `pageon fetch URL --dump layouts` says what made a page compute styles and layouts: one line per cause (`offsetWidth`, `getComputedStyle`, `IntersectionObserver`, `scrollTo`, …) with how often it asked, how many asks nothing had changed for, and the restyles (by reason: new styler, changed sheets, top layer, change log) and layouts the rest cost.
-- **Media elements have text tracks.** `video.textTracks`, `addTextTrack()`, `TextTrack`, `TextTrackList` and `VTTCue`: a player that adds its caption tracks while it sets up no longer fails on a missing list. Tracks hold the cues script gives them; nothing plays, so no cue becomes active; a `<track>` element has a track that is listed and never loaded.
-- **An animation's start time can be set.** `Animation.startTime` had no setter, so the assignment threw in strict code. Framer Motion assigns it on every animation it starts, and the throw kept its finish handler from writing the final style: sections that fade in on scroll stayed invisible and were left out of the page. Assigning a time re-times the animation, `null` holds it, and a finished animation starts again unless the new time still lies past its end. A finished animation keeps its start time, and `Animation.timeline` can be assigned.
-- Canvas pixels can be read and written: `createImageData`, `getImageData`, `putImageData` and `ImageData` (straight RGBA, 8 bits a channel, sRGB; at most 16384 pixels a side and 64 MiB, a `RangeError` beyond). A page that touches pixels in a layout effect, such as an animated logo, no longer fails there and replaces its content with an error view.
+- `pageon fetch URL --dump layouts` lists what made a page compute styles and layouts, and how often.
+- `--dump requests` ends each line with the request's duration and when it was sent.
+- Web Animations: `Animation.startTime` and `timeline` can be set. Sections that Framer Motion fades in on scroll now appear.
+- Canvas pixels: `createImageData`, `getImageData`, `putImageData` and `ImageData`.
+- Media elements: `canPlayType`, `play`, `pause` and the playback state, answering as a browser without the codec; `textTracks`, `addTextTrack()` and `VTTCue`.
+- `IntersectionObserver`: `scrollMargin`.
 
 ### Changed
 
-- **Breaking:** the content process may fork only when the sandbox offers lookahead: `SandboxOptions::lookahead` (default off; the MCP server turns it on for `browser_lookahead`). One-shot commands and crawls get a cage that denies fork, so a page process there can start no other process, and procage no longer looks for leftover processes when it ends. On macOS the cage also skips procage's link check, which guards protected files under other names; this cage writes nothing and reads only system libraries and its own binary. A caged fetch of a 1 KB page takes 12.6 ms instead of 13.9 ms (median of 80 runs; system time 5.5 → 4.3 ms).
-- A stylesheet change restyles only what its rules can reach. Adding, editing or removing a sheet used to restyle every element and rebuild every box; now sheets are matched in order to the last ones, a sheet that stayed keeps its parsed form, a sheet that grew at its end (a CSS-in-JS library inserting rules) gets only the new rules parsed, and Stylo's stylesheet invalidation (as in Firefox) decides which elements to restyle. On nine replayed sites, with identical output: elements styled per load fell by half on bbc.com (5,141 → 2,586), by a quarter on github.com and by a fifth on figma.com; CPU time fell about 6 % on figma.com and 4 % on bbc.com. A sheet that holds `@keyframes` still restyles everything, because Stylo's Servo mode cannot tell which animation names are used; that keeps most of mui.com's gain out of reach (18,844 → 16,450).
-- Markdown: a list item that holds blocks (a result card: labels, a title, a description) keeps a line for each, the first after the marker and the rest indented under the item; a list, code block or table inside such an item keeps its form. Before, the item was one run-on line. Headings in an item carry no `#` marks, and continuation lines sit under the item's text (three columns under `1.`). An item whose content is one line reads as before, whatever wraps it.
-- Integer arguments the standard marks `[EnforceRange]` throw a `TypeError` for `NaN`, infinities and values out of range instead of wrapping: the canvas pixel calls and `AbortSignal.timeout()`.
-- A page's own writes leave before the agent first acts: a `POST` a page sends to its own site (a feed loading its next items, a GraphQL query) is no longer held when the agent has not clicked, typed, run a script or called a tool yet and the session carries no vault, passkeys or imported state. Scrolling, waiting and navigating are not acting. From the first action on, and in crawls, every write is held as before; guards and approvers see these writes labelled `background`. Pages such as qq.com kept their feed only until the agent scrolled.
-- HTTPS trusts the bundled Mozilla roots for both identities, as Chrome ships its own store; `SSL_CERT_FILE` names a PEM bundle to trust instead (a corporate CA). The system keychain is no longer consulted.
-- macOS builds and wheels require macOS 13 or later.
-- Navigations to `http://` on a public host name try `https://` first and fall back to `http://` when that cannot connect, as Chrome's HTTPS-Upgrades. Addresses, `localhost`, reserved names and other ports load as given.
-- A script's long tasks may run for 10 s (was 2 s) before they are stopped, so heavy application bundles finish.
-- Single pages no longer check robots.txt by default, as browsers and other agent browsers do: robots.txt addresses crawlers. `--robots respect` (Python `robots="respect"`, `LoadOptions::robots`) turns the check on. Crawls still respect it by default; an explicit `--robots ignore` now applies to them too (`CrawlOptions::robots`, WARC `robots: ignore`), and `browser_crawl`'s arguments cannot turn it off.
-- Network answers are delivered as they arrive, not in the order requests were made: a slow response holds up only what needs it. `fetch()` and XHR complete in arrival order; scripts a page inserts run as soon as they load (HTML's "force async"; `script.async` now reads `true` for them), and only those set `async = false` keep insertion order. While a page waits only for the network its clock moves on in real time, so timers keep their meaning. The settle window bounds timers, not the network: a request gets 5 s, then the page is read without it and the straggler is listed under `errors`. Recordings keep each answer's delay on the page's clock (`ms`), and replays deliver it as late; older recordings replay as before. At most 256 requests are on their way at once.
-- A page's writes no longer wait in line: `fetch()` and XHR `POST`s go out side by side like reads, each sent exactly once, and the page keeps running until their answers come. Before, every write held the page until its answer came; qq.com's first view loads in 3.5 s instead of 17–20 s. Policy, guards, approvals and action receipts see each write as before.
-- Script-heavy pages need up to half the CPU time: V8's top optimizing tier (TurboFan) is off and Maglev is the top tier. In the single-threaded page process TurboFan compiled on the page's own thread, and on a news front page that was half of all CPU time for 2 % of the time spent in the code it made (qq.com replayed offline: 1.40 s → 0.75 s; four other sites unchanged; a numeric loop at most 15 % slower).
-- Pages that run many short tasks open faster: the script time limit is kept by one watchdog thread for a page's engine, armed with two atomic writes a task. Before, every task (script, timer, event, callback) started and joined a thread of its own, which was up to a third of a page's CPU samples (yahoo.com replayed offline: 0.87 s → 0.66 s, system time 0.2 s → 0.03 s; qq.com and three other sites 2–5 %). A task is still ended after 10 s, now within an eighth more.
-- A frame whose server sends nothing is given up after 5 s instead of 15: a frame holds the view of the page around it while it loads, and every other request a page is read without was already waited for 5 s at most (sina.com.cn waited 15 of its 24 s on one hidden storage frame). The error names the 5 s; a frame that answers in time, and a navigation to a slow server, are unchanged.
-- A document's frames are requested side by side: their documents cost the slowest frame's wait, not the sum (qq.com: five frames in 1.3 s instead of about 3 s). They still load and run in document order.
-- `--dump requests` is a waterfall: each line ends with how long the request took and when it was sent (`· 348 ms at 0.53 s`).
-- A request fails after 15 s without progress (connecting, waiting for the server, or between body chunks); one that keeps receiving may use the whole `--timeout`. A page's own navigation waits for its response head for the whole `--timeout`: a server that renders for 16 s is slow, not stalled.
+- Network answers reach the page as they arrive, not in request order. Inserted scripts run when they load unless `async` is `false`. Recordings keep each answer's delay; older recordings still replay.
+- The settle window bounds timers, not the network: a request, or a frame whose server sends nothing, gets 5 s, then the page is read without it and the request is listed under `errors`.
+- A request fails after 15 s without progress; one that keeps receiving may use the whole `--timeout`, as may a navigation's response head.
+- A script task may run for 10 s (was 2 s).
+- Markdown list items that hold blocks, such as result cards, keep a line for each block. Headings inside items carry no `#`.
+- Canvas pixel calls and `AbortSignal.timeout()` throw a `TypeError` for integers out of range.
 
 ### Fixed
 
-- **`IntersectionObserver` reports what a browser would.** `rootMargin` was stored and never applied, so a lazy loader that asks for "200px early" loaded late and a scroll-spy's negative margin did nothing. Now it moves the root's edges (also in percent), and `scrollMargin` those of scrolling boxes. `isIntersecting` is false below the smallest threshold; boxes that scroll or clip between target and root cut the target, so slides outside a carousel no longer count as visible; an element root is its padding box and sees only targets inside it. A margin that is not lengths or percentages throws a `SyntaxError`, a threshold that is not a number a `TypeError`. All observers are evaluated before the first callback runs, so a callback that changes the page costs the others no layout. Checked against web-platform-tests' numbers.
-- A connection opened ahead of its first request (preconnect) no longer holds its origin's requests when its handshake stalls: a request waits for it for a second, then opens its own, and the stalled one gives up after 10 s. Before, every request to that origin waited on it until its own 15 s limit, for as long as the session lived (seen on sina.com.cn over a lossy path: seven scripts on two hosts failing together at 15 s).
-- Markdown: a link with no area of its own around floated or positioned blocks (a result card on nintendo.com) keeps its target on its heading or first line; before, its text was read and its target lost. A card whose only content is an image keeps its target too. Code and table rows under a list item are kept or dropped whole when a view is cut to its budget.
-- Markdown: text a page does not render inside a code block (`display: none`, `visibility: hidden`) stays out of the view, and a card link around a code block no longer puts its link on the fence, which let the code's lines out of it.
-- Recordings of pages whose requests send a header their response varies on (Next.js `RSC`, `X-Requested-With`, Turbo), or that end with a request still on its way, load: they were written and then refused on replay ("insufficient request identity"; figma.com, github.com, yahoo.com). Such a header is now fingerprinted by whether it was sent, never by its value, and an unanswered request is recorded whole and stays unanswered in the replay.
-- Pages whose root has no height of its own (`:root body{position:absolute}` with `:root{overflow-y:auto}`, sspai.com) read whole again: the root's overflow, and a body's that propagates, belong to the viewport and clip nothing; absolutely positioned boxes with no positioned ancestor extend the page, so `--whole-page` scrolls through them; and a root with no area no longer hides its content from Markdown.
-- Icon links whose image has a text alternative but no size from the page (`<a><img alt="Share on Twitter" src="x.svg"></a>`) are no longer hidden: views load no images, and such an image now takes a 16×16 placeholder, as in Chrome, so the link stays in Markdown and the agent view and can be clicked.
-- `<video>` and `<audio>` have the playback members (`canPlayType`, `play`, `pause`, `paused`, `readyState`, `currentTime`, `volume`, `muted`, …) and answer as a browser without the codec, so video players fall back instead of throwing.
-- Setting `document.domain` to the page's host or a parent domain no longer throws: it changes nothing, as on Chrome's origin-keyed pages. Other values are still a SecurityError.
-- A host name the resolver returns an address for twice (once per socket type) is dialed at each address once.
-- A form a script posts into a named iframe no longer navigates the page (an ad loader made such news articles fail to load); a link or form target no frame has opens a new window.
-- Whole-page and main-content Markdown keep content that overflows a box with no height of its own, such as a sidebar of absolutely positioned panels.
+- `IntersectionObserver` applies `rootMargin`, clips targets by the scrolling and clipping boxes around them, and reports `isIntersecting` only from the smallest threshold. Invalid margins and thresholds throw.
+- Markdown keeps the link target of cards built from floated or positioned blocks or a single image, and content that overflows a box with no height. Text hidden inside code blocks stays out.
+- Pages whose root has no height of its own are read whole.
+- Icon links whose image has alternative text but no size stay visible and clickable.
+- Element boxes include CSS transforms, so content centred with `translateX(-50%)` counts as on screen.
+- Inline-flex, floated and absolutely positioned flex containers fit the available width.
+- A stalled preconnect no longer holds its origin's requests for longer than a second.
+- Recordings load again when requests vary on headers such as `RSC` or `X-Requested-With`, or end with a request still open.
+- Setting `document.domain` to the page's host or a parent domain does nothing instead of throwing.
+- A form posted into a named iframe no longer navigates the page.
 - A page that loads the same stylesheet text twice no longer crashes styling.
-- Element boxes include CSS transforms, as `getBoundingClientRect` does: content centred with `translateX(-50%)` no longer counts as off screen, so it is visible to Markdown, actions and scripts.
-- An inline-flex, floated or absolutely positioned flex container whose content is wider than the space now fits the space, as in Chrome, instead of growing to its content's width. Link columns such as Netflix's footer are no longer laid out past the viewport and dropped from Markdown.
+- A host whose address the resolver returns twice is dialed once per address.
 
 ### Performance
 
-- A page's stylesheets and scripts, a module's imports and the `fetch()` calls a script starts together now load side by side instead of one after another: a page with thirteen subresources each 400 ms away loads in four round trips instead of fourteen. Each request is still built and judged as before (policy, cookies, cache, CORS, receipts).
-- Appending or removing a child restyles its neighbours and later siblings, not every element under its parent: a table component that measures a probe under `<body>` styled 194,000 elements instead of 884,000.
-- Processes start with a third fewer instructions and half the page faults: the binary no longer links CoreFoundation and Security (549 system images loaded at start, now 84) and uses macOS 13's chained fixups. A sandboxed one-shot fetch finishes about 2.4 ms sooner.
-
-- Pages start their JavaScript from a V8 startup snapshot built into the binary: creating a document's or frame's context takes 0.4 ms instead of 1.4 ms, and warm opens of pages with scripts take a third to a half less time (catalog 3.7 → 2.5 ms). The binary grows by 1.3 MB.
+- Stylesheets, scripts, module imports, frames and a script's `fetch()` calls load side by side, and `POST`s no longer wait in line. qq.com's first view takes 3.5 s instead of 17–20 s.
+- V8's Maglev is the top compiler tier; TurboFan is off. qq.com replays in 0.75 s of CPU instead of 1.40 s; a numeric loop can be 15 % slower.
+- One watchdog thread keeps the script time limit instead of a thread per task (yahoo.com replay: 0.87 s → 0.66 s).
+- Pages start from a V8 startup snapshot. A context takes 0.4 ms instead of 1.4 ms; the binary grows by 1.3 MB.
+- A stylesheet change restyles only the elements it can reach (half as many on bbc.com), and a child added or removed restyles only its neighbours and later siblings.
+- Observers share one layout, unchanged stylesheets are not read again, and inline SVGs are written without copies: 10 % fewer instructions on github.com and mui.com replays, 2–4 % on three other sites.
+- Processes start faster: the binary no longer links CoreFoundation and Security, and one-shot commands skip checks their cage does not need. A sandboxed fetch of a 1 KB page takes 12.6 ms (macOS, Apple silicon).
 
 ## [0.11.0] - 2026-12-24
 
@@ -514,7 +514,8 @@ The first release.
   `2026-07-28` and earlier), CDP for Puppeteer and Playwright, WebDriver BiDi, a Python package
   with a BrowserGym backend, and the Rust crates.
 
-[Unreleased]: https://github.com/hupe1980/pageon/compare/v0.11.0...HEAD
+[Unreleased]: https://github.com/hupe1980/pageon/compare/v0.12.0...HEAD
+[0.12.0]: https://github.com/hupe1980/pageon/compare/v0.11.0...v0.12.0
 [0.11.0]: https://github.com/hupe1980/pageon/compare/v0.10.0...v0.11.0
 [0.10.0]: https://github.com/hupe1980/pageon/compare/v0.9.0...v0.10.0
 [0.9.0]: https://github.com/hupe1980/pageon/compare/v0.8.0...v0.9.0

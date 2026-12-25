@@ -15,7 +15,7 @@ pageon crawl https://docs.example/guide/
 ```
 
 ```text
-crawled https://docs.example/guide/ — 34 saved (12 changed), 5 skipped, 0 failed in 41 s (done); manifest ./docs.example/manifest.jsonl
+crawled https://docs.example/guide/ — 34 saved (12 changed, 22 same), 5 skipped, 0 failed in 41 s (done); manifest ./docs.example/manifest.jsonl
 ```
 
 ## Scope
@@ -47,7 +47,7 @@ pageon crawl https://docs.example/ --query "rate limits" --limit 30
 ```
 
 ```text
-crawled https://docs.example/ — 30 saved, 2 skipped, 0 failed in 22 s (limit)
+crawled https://docs.example/ — 30 saved, 2 skipped, 0 failed in 22 s (page limit)
 best matches:
    7.41  pages/api/rate-limits.md  https://docs.example/api/rate-limits
    4.02  pages/api/errors.md  https://docs.example/api/errors
@@ -85,12 +85,12 @@ pageon crawl https://shop.example/catalog/ --extract '{"items": "article", "fiel
 
 ## Politeness
 
-Politeness is not optional for a crawl:
+Every crawl follows these rules:
 
 - **robots.txt applies.** The product token is `pageon-crawler`. If no group names it, the crawl uses `pageon`, then `*`. `Crawl-delay` is honoured, and a delay above 30 s stops the crawl. If robots.txt cannot be read (5xx, 429, network), the crawl stops before any page. The operator can crawl anyway with `--robots ignore` (Python `Browser(robots="ignore")`); the WARC then says `robots: ignore`. An agent cannot turn it off through `browser_crawl`.
 - **One request at a time** per site, at least 0.5 s apart (no minimum on loopback hosts).
 - **Back-off:** 429 and 503 wait for `Retry-After`, otherwise doubling up to 60 s. A `Retry-After` above 10 minutes, five failures in a row, three payment requests or a challenge stops the crawl.
-- **`Content-Usage: ai-use=n`** (in a response header or robots.txt) means the page is not saved.
+- **`Content-Usage: ai-use=n`** (in a response header or robots.txt) means the page is not saved. The start page is the exception: you named it.
 - **No disguise:** a crawl always uses the crawler user agent `pageon-crawler/<version> (crawler; +<this page>)`. `--profile chrome` is refused.
 
 ## Identity
@@ -145,7 +145,7 @@ Exit codes: 0 when the crawl ran (whatever its end reason), 2 for a refused comm
 
 ## MCP and Python
 
-The MCP server offers `browser_crawl` with the same options except paths. Pages go to `--crawl-dir` (default `$XDG_CACHE_HOME/pageon/crawls/<host>`), and the result is a short summary with the directory, never the pages. `--crawl-identity FILE` signs the server's crawls. When the server limits origins, the site must be in its `--origin` or `--read-origin` list.
+Start the MCP server with `pageon mcp --tools core,crawl` to offer `browser_crawl`. It takes the same options except paths, and runs for at most one hour. Pages go to `--crawl-dir` (default `$XDG_CACHE_HOME/pageon/crawls/<host>`), and the result is a short summary with the directory, never the pages. `--crawl-identity FILE` signs the server's crawls. When the server limits origins, the site must be in its `--origin` or `--read-origin` list.
 
 ```python
 from pageon import Browser

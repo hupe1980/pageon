@@ -122,6 +122,12 @@ def check():
     sitemap = {node.text for node in ET.parse(PUBLIC / "sitemap.xml").iterfind(".//{*}loc")}
     if BASE not in urls or urls != sitemap:
         raise SystemExit(f"check site root and sitemap entries: {sorted(urls ^ sitemap)}")
+    llms = (PUBLIC / "llms.txt").read_text()
+    for path in sorted((SITE / "content/docs").glob("*.md")):
+        meta = tomllib.loads(path.read_text().split("+++")[1])
+        entry = f"]({BASE}docs/{path.stem}/): {meta['description']}\n"
+        if path.stem != "_index" and entry not in llms:
+            raise SystemExit(f"static/llms.txt: missing or outdated entry for {path.name}")
     print(f"Checked metadata and sitemap for {len(urls)} pages")
 
 

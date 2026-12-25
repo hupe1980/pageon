@@ -36,7 +36,7 @@ uv run --locked playwright install chromium
 uv run --locked pageon-bench webstone --pageon ../target/release/pageon
 ```
 
-The run goes to `runs/webstone-<date>/`. `run.json` holds the versions, host and each row's flags. `tasks.jsonl` has one line per task and engine with the URL, verdict, cause and timing; headers, cookies and bodies are never kept. `summary.md` lists every category and both totals, with and without the access-restricted (bot-protected) tasks. Failures are grouped by cause (refused, robots, timeout, engine error, empty content, wrong region), and for each pageon row the tasks another engine passed are ranked. Tasks the pinned harness's own preflight refuses for every engine (16 image and video tasks in this edition) are left out and listed in `run.json`. `--no-browser-profile` skips the second row; `--cases ID,…` runs a subset, which is no headline result. The harness scores every answer in Python under one lock, about 20 s of CPU a task on whole pages, so the tasks run in 6 harness processes side by side (`--shards N`). Shards run side by side, but a shard holding the largest live documentation pages still takes hours, so a full run is bounded by its slowest shard.
+The run goes to `runs/webstone-<date>/`. `run.json` holds the versions, host and each row's flags. `tasks.jsonl` has one line per task and engine with the URL, verdict, cause and timing; headers, cookies and bodies are never kept. `summary.md` lists every category and both totals, with and without the access-restricted (bot-protected) tasks. Failures are grouped by cause (refused, robots, timeout, engine error, empty content, wrong region), and for each pageon row the tasks another engine passed are ranked. Tasks the pinned harness's own preflight refuses for every engine (16 image and video tasks in this edition) are left out and listed in `run.json`. `--no-browser-profile` skips the second row; `--cases ID,…` runs a subset, which is no headline result. The harness scores every answer in Python under one lock, about 20 s of CPU a task on whole pages, so the tasks run in 6 harness processes side by side (`--shards N`). A shard with the largest documentation pages can take hours, and the slowest shard bounds the run.
 
 ## Measure sandbox startup
 
@@ -236,6 +236,8 @@ PAGEON_TEST_CHROMIUM=1 PAGEON_TEST_MINIWOB=1 uv run --locked --extra baselines p
 | `corpus` | Rebuild the constructed corpus from `fixtures/` |
 | `paint-parity [--out PATH]` | Compare screenshots with Chromium and write Markdown to stdout or a file |
 | `fidelity` | Check the baseline reproductions against their reference implementations |
+| `revisit` | First view cold and warm from the state directory's HTTP cache |
+| `geometry-oracle`, `scroll-oracle` | Refresh Chromium's reference values for the layout tests |
 
 ## Development
 

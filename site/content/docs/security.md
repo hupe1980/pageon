@@ -8,7 +8,7 @@ group = "Safety"
 nav = "Security model"
 +++
 
-pageon enforces an agent's limits in code, not in prompts: pages run in a sandboxed process, and a broker checks every request against the origins, secrets and approvals you configure. Treat page content as untrusted, even when it looks like an instruction. The sandbox limits the page process. The broker enforces the access rules you configure, even if a model follows a malicious prompt.
+pageon enforces an agent's limits in code, not in prompts: pages run in a sandboxed process, and a broker checks every request against the origins, secrets and approvals you configure. This holds even if a model follows a malicious prompt. Treat page content as untrusted, even when it looks like an instruction.
 
 ## Password entry
 
@@ -28,14 +28,12 @@ broker        network · origin policy · vault · guard · recorder
 page process  DOM · V8 · layout   [sandboxed]
 ```
 
-If the broker reports a malformed JSON message, use the error category and line and column when available to diagnose it. The decoder omits message contents. Avoid attaching raw protocol traffic to bug reports because it can contain credentials and page data.
-
 By default, [procage](https://github.com/hupe1980/procage) runs the page in a separate process. The broker handles network requests and file access for the page. The sandbox blocks direct network connections, file writes and launching other programs.
 
 - **Linux** uses Landlock and seccomp. The process can read its binary and selected runtime libraries from standard glibc locations. Check the sandbox receipt for the Landlock ABI and tier. T1 gives each run its own PID namespace. T2 runs without one.
 - **macOS** uses Seatbelt. The process can read its binary, the root directory listing, system libraries and system settings needed at startup. It can execute its own binary again. The compiled profile is kept in `~/.cache/pageon/procage-profiles` (`$XDG_CACHE_HOME/pageon` when set), so one-shot commands skip the compile; procage creates the directory for you alone, refuses one that others can write, and no sandboxed page can write it.
 
-Lookahead runs in a fork of the page process, so only sandboxes that offer it let the page process fork: the MCP server's (`browser_lookahead`). One-shot commands, crawls and Rust hosts that leave `SandboxOptions::lookahead` off deny fork, so a page process there cannot start another process at all. If the process exits during a lookahead, the session is broken. Start a new session and check the last action’s effects before retrying a write.
+[Lookahead](@/docs/lookahead.md) runs in a fork of the page process, so sessions that offer it allow fork: `pageon mcp`, shell sessions (`pageon open`) and the Python package. Everywhere else the sandbox denies fork: one-shot commands, crawls, the CDP and BiDi servers, and Rust hosts that leave `SandboxOptions::lookahead` off. If the process exits during a lookahead, the session is broken. Start a new session and check the last action’s effects before retrying a write.
 
 Use `--no-sandbox` only to debug trusted pages. They run in your process with your permissions.
 
@@ -135,8 +133,7 @@ them; `socket_bytes` shows what actually arrived:
 | chrome | Chrome's 6 MiB window + 64 KiB | the same | 97 MiB |
 
 The operating system's socket buffers come on top, typically up to 4 MiB (macOS)
-or 6 MiB (Linux) per connection. A loopback test offering 64 MiB to an unpolled
-event stream measured at most 0.69 MiB uncharged, socket buffers included.
+or 6 MiB (Linux) per connection.
 
 The payload allowance does not cap process memory. On Linux, Rust hosts can [require a renderer memory limit](@/docs/rust.md#renderer-memory-on-linux) across tabs and preview forks. It requires a delegated cgroup v2 parent. macOS, in-process MCP and hosts without delegation reject that option. The broker needs its own resource controls.
 
@@ -146,7 +143,9 @@ destination before retrying.** A server can complete the action without sending 
 
 Rust hosts can [lower the limits](@/docs/rust.md#the-sandbox).
 
-## Origin sets
+## Limit which sites an agent can reach {#origin-sets}
+
+`--origin` allows reads, and writes that an approver or guard accepts; `--read-origin` allows reads only. With either set, every other origin is refused.
 
 ```sh
 pageon mcp --origin https://shop.example --read-origin https://cdn.shop.example --approve
@@ -165,9 +164,8 @@ Use `--deny-network` for file-only tasks. Local file permissions and private-net
 
 ### A page's own writes {#page-writes}
 
-Pages send writes nobody asked for: a news feed that loads its next items with a `POST`, a
-GraphQL query, analytics. A browser tab nobody has touched sends them too. pageon lets such a
-write leave when all of these hold:
+Pages send writes on their own: a feed that loads its next items with a `POST`, a GraphQL query,
+analytics. pageon sends such a write when all of these hold:
 
 - the page's script sent it to the page's own site (`news.example` → `api.news.example`);
 - the agent has not acted yet in this session: no click, key, typing, upload, script
@@ -177,10 +175,9 @@ write leave when all of these hold:
   state (`--state`, CDP or BiDi cookies);
 - it is not a crawl.
 
-From the agent's first action on, every write is held as before. The broker keeps that record,
-so a compromised page process cannot claim the agent never acted. An approver or guard you
-configure still sees these writes, labelled `background`. Without that rule, pages such as
-qq.com removed their feed when the agent scrolled: the feed reloads itself with a `POST`.
+From the agent's first action on, every write needs a grant and a decision. The broker keeps that
+record, so a compromised page process cannot claim the agent never acted. An approver or guard you
+configure still sees these writes, labelled `background`.
 
 Realtime connections follow the same classes. Opening a `WebSocket` or an `EventSource` is a
 read; every frame a page sends over a WebSocket is a write (`SEND`), so a read-only origin can
@@ -337,7 +334,7 @@ providers there, and keep sites that hold other people's content (forums, shared
 the read-only set (`--read-origin`). A third-party frame counts as a read, since its text reaches
 the agent; with origin sets, content from outside them never loads.
 
-## The private network
+## Access localhost and private networks {#the-private-network}
 
 By default, pageon blocks private, loopback and link-local destinations, including cloud
 metadata addresses. For a trusted local app, restrict the session to its origin.
@@ -365,11 +362,17 @@ policy would let the read through without asking: inside the origin sets, past r
 rules, and, with a guard, to origins already contacted. It follows the same address and proxy
 rules, and nothing is sent on it until the page makes a request. In the sandbox, the broker
 applies the command's network grant and opens at most 16 per command. `103 Early Hints` are
-not acted on: they arrive below the policy, so pageon uses the final response's `Link` header.
+ignored; the final response's `Link` header counts.
 
 The HTTP cache kept with `--state-dir` is written by the broker only, never by the sandboxed
 renderer. Its file is readable by you alone, a damaged or foreign file is ignored, and a
 directory others can write to is refused.
+
+## HTTPS and certificates
+
+pageon verifies every HTTPS certificate against its bundled Mozilla roots, in both profiles, and never reads the system keychain. To trust a corporate CA, set `SSL_CERT_FILE` to a PEM bundle; it replaces the bundled roots.
+
+A navigation to `http://` on a public host name tries `https://` first and falls back to `http://` when that cannot connect. IP addresses, `localhost`, reserved names and explicit ports load as given.
 
 ## Local files
 

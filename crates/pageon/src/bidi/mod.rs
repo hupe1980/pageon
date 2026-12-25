@@ -163,7 +163,7 @@ const SILENT: &[&str] = &[
 const UNSUPPORTED: &[(&str, &str)] = &[
     (
         "network.",
-        "request interception is not available; limit where requests go with pageon's egress policy (--origin, --approve) or decide per request with --guard COMMAND",
+        "request interception is not available; limit where requests go with pageon's egress policy (--origin, --read-origin) or decide per request with --guard COMMAND",
     ),
     (
         "browser.createUserContext",

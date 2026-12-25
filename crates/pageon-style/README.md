@@ -5,7 +5,7 @@ document. Style data sits beside the nodes, keyed by node id, so no second tree 
 
 ```rust
 let mut styler = Styler::new(1280.0, 720.0, "https://example.com/");
-styler.set_sheets(&[(text_hash(css), css)]);
+styler.set_sheets(&[(sheet_hash(css, ""), css, "")]); // hash, text, media
 styler.sync(&dom, &dom.take_style_changes(), Page::default());
 styler.value(&dom, id, "display");     // "block"
 ```

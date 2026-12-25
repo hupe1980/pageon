@@ -21,7 +21,7 @@ about where you are. (A program embedding the Rust library keeps its process's t
 
 After every action pageon runs the page until it is idle (timers, requests and microtasks done)
 or a time window passes, then reports how it settled (`settled idle after 120 ms`). `wait 500`
-lets 500 ms of page time pass.
+lets 500 ms of page time pass. A script task that runs for 10 s of real time is stopped.
 
 ## One seam for the outside world
 
@@ -34,16 +34,13 @@ it keeps everything it served; replaying, it serves only the recording. That is 
 
 Three things depend on the world rather than the page:
 
-- **Network answers.** Requests, reads and writes alike, go out side by side (a write is sent
-  exactly once; a document's frames are requested together), and each answer is delivered as it arrives,
-  in the order answers came, not the order requests were made. While the page has nothing to do
-  but wait for answers, pageon waits for real and the page's clock moves on as long, so a slow
-  response holds up only what needs it: timers, other scripts and other responses go on. The
-  settle window bounds the page's timers, not its network. A request still on its way after 5 s
-  no longer holds the page up; it is listed under `errors` and arrives later if it comes. A frame's document
-  is waited for while it loads, so one whose server sends nothing for 5 s fails with a timeout. A
-  recording keeps how long each answer took on the page's clock, and a replay delivers it as
-  late, so replays agree.
+- **Network answers.** Requests go out side by side, each write exactly once, and answers are
+  delivered in the order they arrive. While the page only waits for the network, its clock moves
+  in real time, so a slow response holds up only what needs it. After 5 s the page is read
+  without a request that is still open: it is listed under `errors` and arrives later if it comes.
+  A frame whose server sends nothing for 5 s, and any other request without progress for 15 s,
+  fails with a timeout. The page's own navigation may wait for its response for the whole
+  `--timeout`. A recording keeps each answer's delay, and a replay delivers it as late.
 - **Realtime connections.** With a `WebSocket` or `EventSource` open, an action that sent a frame
   waits up to one real second for the first reply, and `wait` lets real time pass until a message
   arrives. Messages are delivered at the virtual time they arrived, so a replay delivers them at

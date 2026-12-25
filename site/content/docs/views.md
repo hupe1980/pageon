@@ -87,14 +87,14 @@ When space runs short, the AX view favors modal dialogs and visible controls, th
 
 This region has 12 omitted items. The final omission line already includes them. Scroll to the region or request a larger budget to inspect those items. Navigation inside `main` stays with the article.
 
-AX format 2 adds these regional counts. The number in `@page v1` identifies the observation and changes as you interact with the page.
+The number in `@page v1` identifies the observation and changes as you interact with the page.
 
 ## Detail levels
 
 `full` (the default) shows everything above. `compact` keeps every element, landmark,
 heading, alert, status line and frame, and leaves out text runs; the header ends in
-`detail:compact`. On the real pages of pageon's corpus it is 27 % smaller at the median and
-80 % smaller on documentation; the model reads text with the `markdown` view when it needs it.
+`detail:compact`. It saves the most on text-heavy pages such as documentation; read
+the text with the `markdown` view when you need it.
 
 ## Finding elements
 
@@ -159,12 +159,16 @@ Apply the diff to the matching version of the previous view. If you missed a ste
 | `markdown` | Reading: the main content, visible text only; links carry refs |
 | `text` | Plain readable text |
 | `data` | [Metadata and JSON-LD](@/docs/extract.md) as JSON; with a schema, [records](@/docs/extract.md#extract-with-a-schema) |
-| `errors`, `requests` | Debugging: script errors; every request and why any was blocked |
+| `errors`, `console`, `requests` | Debugging: script errors; console messages; every request, how long it took and why any was blocked |
 | Screenshots | Vision models; [set-of-marks](@/docs/screenshots.md) labels use the same refs |
 
 ## Reading links
 
-`pageon view markdown` returns the main content, including the panels behind a page's tabs (a hidden `role=tabpanel` that a visible tab opens); hidden text no visible control opens stays out. In `[Guide][e7]`, the label `e7` identifies the same link as in the agent view. Run `pageon click e7` in that tab. A one-shot `fetch --dump markdown` has no tab to act in afterwards, so it writes standard links, `[Guide](https://example.com/guide)`, instead. `fetch --dump markdown --whole-page` reads the whole page: it scrolls through it first, a page at a time (up to 50, within `--timeout`), so sections that load as they come into view are there, and keeps navigation, header, footer and asides, for when the site around the text matters (its menus, its footer links). A card, a link around an image, a heading and a description, keeps its blocks: its heading carries the link (`### [Dashboard](https://…)`). A list item that holds several blocks keeps a line for each, indented under the item.
+`pageon view markdown` returns the main content, including the panels behind a page's tabs (a hidden `role=tabpanel` that a visible tab opens); hidden text no visible control opens stays out. In `[Guide][e7]`, the label `e7` identifies the same link as in the agent view. Run `pageon click e7` in that tab. A one-shot `fetch --dump markdown` has no tab to act in afterwards, so it writes standard links, `[Guide](https://example.com/guide)`, instead.
+
+To include lazy sections, navigation, header, footer and asides, use `fetch --dump markdown --whole-page`. It scrolls through the page first, up to 50 screens within `--timeout`.
+
+A card, a link around an image, a heading and a description, keeps its blocks: its heading carries the link (`### [Dashboard](https://…)`). A list item that holds several blocks keeps a line for each, indented under the item.
 
 Use `pageon view markdown --links` to export links to a Markdown reader. For example, the body and definitions might look like this.
 

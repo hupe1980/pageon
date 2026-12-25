@@ -3,7 +3,7 @@ title = "Workflows"
 description = "Compile a solved browser task into a workflow that reruns without a model, stops where the site drifted, renews sign-ins and exports as a Playwright test."
 weight = 42
 [extra]
-seo_title = "Workflows: rerun browser tasks without a model, export to Playwright"
+seo_title = "Rerun browser tasks without an LLM, export to Playwright"
 group = "Reproducible sessions"
 +++
 
@@ -72,7 +72,8 @@ fails stops the run at that step as `drifted`, with the evidence: `check failed:
 
 After a drift the tab stays where the run stopped. Finish the task by hand (or let the agent),
 then save: the session compiles into the repaired workflow. Over MCP that is
-`browser_workflow_run` then `browser_workflow_save`; in Python `tab.workflow_run(...)` and
+`browser_workflow_run` then `browser_workflow_save` (start the server with
+`--tools core,workflow`); in Python `tab.workflow_run(...)` and
 `tab.workflow_save()`. Workflows travel as JSON in tool arguments; the server never reads or
 writes files a model names.
 

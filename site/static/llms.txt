@@ -1,0 +1,55 @@
+# pageon
+
+> pageon is an open-source headless browser engine written in Rust for AI agents. It runs JavaScript with V8 in a sandbox, without Chromium, and gives a model token-budgeted page views with stable element refs, checked actions, site crawls to Markdown and offline replay. Use it over MCP, the CLI, Python, Rust, CDP or WebDriver BiDi. It runs on Linux and macOS and is licensed MIT OR Apache-2.0.
+
+## Start
+
+- [Quick start](https://hupe1980.github.io/pageon/docs/quick-start/): Install the pageon CLI, select Express shipping on a sample checkout and verify the result offline. Then connect your agent over MCP.
+
+## Interfaces
+
+- [Command line](https://hupe1980.github.io/pageon/docs/cli/): Drive a sandboxed browser from the shell with the pageon CLI: named sessions, fetch, crawl, screenshots, dialogs, JSON output and exit codes for scripts.
+- [MCP server](https://hupe1980.github.io/pageon/docs/mcp/): Connect Claude Code, Claude Desktop or Cursor to the pageon MCP server for browser automation: permissions, browser tools, tabs, approvals and tracing.
+- [Python](https://hupe1980.github.io/pageon/docs/python/): Automate a sandboxed browser from Python with pageon’s Browser and Tab: read controls, act by ref, handle dialogs, check typed results and crawl sites.
+- [Puppeteer & Playwright](https://hupe1980.github.io/pageon/docs/cdp/): Run existing Puppeteer and Playwright code on pageon over the Chrome DevTools Protocol: locators, clicks, drags, uploads and screenshots, in a sandbox.
+- [WebDriver BiDi](https://hupe1980.github.io/pageon/docs/bidi/): WebDriver BiDi on pageon: Puppeteer's BiDi mode and plain BiDi clients drive a sandboxed page, with pageon:observe and pageon:act for agents.
+- [Rust API](https://hupe1980.github.io/pageon/docs/rust/): Embed pageon in Rust. Open a tab, inspect controls, act by reference and choose how the browser handles network access and replay.
+- [BrowserGym & AgentLab](https://hupe1980.github.io/pageon/docs/browsergym/): Run BrowserGym tasks and AgentLab agents on pageon instead of Chromium: register the backend in one line and try a MiniWoB++ task with typed actions.
+- [Claude & OpenAI browser tools](https://hupe1980.github.io/pageon/docs/toolsets/): Run Anthropic's browser and computer toolsets and OpenAI's computer tool on pageon: declare one tool, hand pageon the model's calls, return its results.
+
+## Working with pages
+
+- [The agent view](https://hupe1980.github.io/pageon/docs/views/): Read a page as a compact accessibility outline with refs, find controls by name or heading, follow Markdown links and get diffs after each action.
+- [Actions and outcomes](https://hupe1980.github.io/pageon/docs/actions/): Click, type, upload files and scroll with pageon. Learn how to check the result, handle dialogs and recover from failed browser actions.
+- [Screenshots and set-of-marks](https://hupe1980.github.io/pageon/docs/screenshots/): Take viewport, full-page and element screenshots with pageon, label controls with refs (set-of-marks) for vision models, and mask third-party frames.
+- [WebMCP page tools](https://hupe1980.github.io/pageon/docs/webmcp/): Tools pages declare with WebMCP's window.toolManager are listed first in the agent's view, with their provenance, and called as actions.
+- [Time and determinism](https://hupe1980.github.io/pageon/docs/time/): How pageon runs pages on a virtual clock so actions settle in milliseconds, when real time still passes, and why every session can be replayed exactly.
+- [PDFs, Word, Markdown and text](https://hupe1980.github.io/pageon/docs/documents/): Read PDFs, Word documents, Markdown, llms.txt and plain text as pages. Follow links by reference and inspect headings without running document scripts.
+- [Crawl a site](https://hupe1980.github.io/pageon/docs/crawl/): Crawl a website to Markdown files for an LLM with pageon crawl: robots.txt respected, most relevant pages first, recrawls, records and WARC.
+- [Structured data and extraction](https://hupe1980.github.io/pageon/docs/extract/): Extract structured data from web pages as typed JSON with CSS selectors: metadata, JSON-LD and repeated records, with refs to act on, no model call.
+
+## Safety
+
+- [Security model](https://hupe1980.github.io/pageon/docs/security/): Learn how pageon isolates pages, checks network requests and handles credentials. Set limits on which sites an agent can reach and what it can send.
+- [Secrets](https://hupe1980.github.io/pageon/docs/secrets/): Sign an AI agent in without putting passwords in prompts: origin-bound secret handles, TOTP one-time codes and broker-held passkeys in pageon.
+- [Identity and robots.txt](https://hupe1980.github.io/pageon/docs/identity/): pageon says it is an agent: honest user agent, Web Bot Auth signatures, robots.txt for crawls, refusals reported instead of CAPTCHAs solved.
+- [The viewer](https://hupe1980.github.io/pageon/docs/viewer/): Watch an agent's session step by step, pause it, and approve or deny the writes it is about to send, in a page the session serves on loopback.
+
+## Reproducible sessions
+
+- [Record, replay and reset](https://hupe1980.github.io/pageon/docs/replay/): Record browser responses and actions, replay a session offline, compare results with a live site and reset to a recorded step.
+- [Preview actions offline](https://hupe1980.github.io/pageon/docs/lookahead/): Preview browser actions on a sandboxed copy of the page with pageon lookahead: see predicted changes, held writes and missing resources before acting.
+- [Workflows](https://hupe1980.github.io/pageon/docs/workflows/): Compile a solved browser task into a workflow that reruns without a model, stops where the site drifted, renews sign-ins and exports as a Playwright test.
+
+## Reference
+
+- [Agent readiness audit](https://hupe1980.github.io/pageon/docs/audit/): Run pageon audit to find unnamed controls, blocked clicks and costly page views. See which fixes help browser agents complete tasks.
+- [Benchmarks](https://hupe1980.github.io/pageon/docs/benchmarks/): pageon benchmark results: startup time, memory and tokens on recorded pages, engine conformance against Chromium, and a MiniWoB++ study versus Playwright MCP.
+- [Architecture](https://hupe1980.github.io/pageon/docs/architecture/): Follow a page from HTML parsing through V8, layout and accessibility to the agent view. See how sandboxed requests and replay work.
+- [FAQ](https://hupe1980.github.io/pageon/docs/faq/): Answers on pageon versus Playwright MCP and headless Chrome, site compatibility, login, CAPTCHAs, credentials, replay, Playwright tests and platforms.
+- [Web platform](https://hupe1980.github.io/pageon/docs/platform/): What pages can use on pageon: scripts and modules, the DOM and CSS, forms, web components, frames, networking, streams, Web Crypto, files and drag and drop.
+
+## Optional
+
+- [Source code](https://github.com/hupe1980/pageon): the repository, issues and releases
+- [Changelog](https://github.com/hupe1980/pageon/blob/main/CHANGELOG.md): changes by version

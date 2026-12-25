@@ -21,11 +21,15 @@ Yes. Record the session, compile it into a [workflow](@/docs/workflows.md) and e
 
 ## Will my site work?
 
-Start with `pageon fetch URL --dump errors` and test the actions your agent needs. pageon supports forms, JavaScript apps, web components and WebSockets. Sites that rely on service workers or canvas readback can fail. Check [web platform support](@/docs/platform.md) for details.
+Start with `pageon fetch URL --dump errors` and test the actions your agent needs. pageon supports forms, JavaScript apps, web components and WebSockets. Sites that rely on service workers, WebGL or video playback can fail. Check [web platform support](@/docs/platform.md) for details.
 
 ## What happens when a site refuses access?
 
 Inspect the [refusal kind](@/docs/identity.md#handling-a-refusal). For a challenge, ask a person to take over the live tab. robots.txt blocks a page only in a crawl or with `--robots respect`.
+
+## Does pageon respect robots.txt?
+
+Crawls do by default; `--robots ignore` turns it off. Single pages do not check robots.txt, like a browser, unless you pass `--robots respect`. See [identity](@/docs/identity.md).
 
 ## Does pageon solve CAPTCHAs?
 
@@ -41,7 +45,7 @@ Bind a [secret](@/docs/secrets.md) to its intended origin and pass its handle, s
 
 ## Which platforms are supported?
 
-pageon runs on Linux (x86_64 and arm64) and macOS (Apple silicon).
+pageon runs on Linux (x86_64 and arm64) and macOS 13 or later (Apple silicon).
 
 ## How do I contribute?
 

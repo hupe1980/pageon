@@ -15,9 +15,9 @@ site, cross-site navigation and URL; fresh reuse, `ETag`/`Last-Modified` validat
 `stale-while-revalidate`, `Vary` and `No-Vary-Search`. A session keeps one on its virtual clock,
 so replays see the same hits. `Live::with_state_dir` persists the live one.
 
-`Env::fetch_all` sends several requests at once: `Live` runs their exchanges side by side,
-`Recording` logs them in order, and the default asks one by one, so a custom `Env` need not
-implement it.
+`Env::begin` starts an exchange without waiting, and `Env::arrivals` returns the answers as they
+come in. `Env::fetch_all` sends several requests and returns all answers in order. A custom `Env`
+needs none of these: by default the engine falls back to `Env::fetch`, one request at a time.
 
 A custom synchronous `Env` can use `command_remaining()` to shorten blocking waits.
 Pass that duration explicitly to worker threads. A cancelled sandbox marks the active

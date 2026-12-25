@@ -26,7 +26,7 @@ export PATH="$PWD/target/release:$PATH"
 pageon --version
 ```
 
-Supported systems are Linux (x86_64 or arm64) and macOS (Apple silicon). The [sandbox](@/docs/security.md) runs by default.
+Supported systems are Linux (x86_64 or arm64) and macOS 13 or later (Apple silicon). The [sandbox](@/docs/security.md) runs by default.
 
 ## Verify a checkout offline
 

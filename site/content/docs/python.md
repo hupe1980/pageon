@@ -73,6 +73,7 @@ For a trusted local app, use `Browser(private_network="loopback", origins=["http
 | `budget` | [View budget](@/docs/views.md#budgets) in tokens. AX summaries count omitted items in each navigation region. |
 | `private_network` | `False` by default, `"loopback"` for local apps, `True` for the whole private network |
 | `sandbox`, `binary` | Process settings |
+| `dialogs` | How page dialogs are answered when an action gives no `dialog=`: `"dismiss"` (default) or `"accept"` |
 | `state_dir` | Directory that keeps the HTTP cache across sessions (fresh responses reused, stale ones validated); not with `replay` |
 | `proxy` | `http://`, `https://`, `socks5://` or `socks5h://` URL for every request, WebSocket and event stream; `HTTP_PROXY`, `HTTPS_PROXY`, `ALL_PROXY` and `NO_PROXY` apply without it |
 | `allow_files` | Let the agent open `file:` pages (off by default) |
@@ -130,7 +131,7 @@ send, `run(response_content)` returns the results to send back. See
 | `call_tool(name, **arguments)` | The result of a page's [WebMCP](@/docs/webmcp.md) tool |
 | `workflow_save()`, `workflow_run(workflow, **params)` | [Workflows](@/docs/workflows.md) |
 | `playwright_test()` | This session as a [Playwright test](@/docs/workflows.md#export-to-playwright) (a string) |
-| `takeover(reason)` | Waits while a person uses a live view |
+| `takeover(reason, timeout_s=600, on_url=None)` | Waits while a person uses a live view; `on_url` gets its URL (printed by default) |
 | `close()` | Closes the tab |
 
 ## Several tabs

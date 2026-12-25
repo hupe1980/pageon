@@ -30,7 +30,7 @@ with Browser(origins=["https://shop.example"]) as browser:
     ts = browser.toolset("browser_toolset_20260801")
     messages = [{"role": "user", "content": "Find the cheapest blue mug on shop.example"}]
     while True:
-        r = client.messages.create(model="claude-opus-5-5", max_tokens=16000,
+        r = client.messages.create(model="claude-opus-5-6", max_tokens=16000,
                                    tools=[ts.definition], messages=messages)
         messages.append({"role": "assistant", "content": r.content})
         if r.stop_reason != "tool_use":

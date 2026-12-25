@@ -452,7 +452,7 @@ fn what_overflows_a_box_with_no_area_is_read() {
     assert!(md.contains("Body text."), "{md}");
 }
 
-/// An icon link whose image is not loaded keeps a placeholder box (spec 119): it is in the
+/// An icon link whose image is not loaded keeps a placeholder box: it is in the
 /// view, and its alternative text stays an image label, never body text. Decorative images
 /// and images inside hidden boxes stay out.
 #[test]

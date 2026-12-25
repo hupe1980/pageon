@@ -16,7 +16,7 @@ It speaks MCP `2026-07-28` (every request carries its own version and capabiliti
 `server/discover` replaces the handshake) and the `initialize` revisions from `2024-11-05` to
 `2025-11-25`, in the same process. Clients pick by what they send; nothing to configure.
 
-## Add it to your host
+## Add pageon to Claude Code, Claude Desktop or Cursor
 
 ```sh
 # Claude Code
@@ -67,6 +67,8 @@ the client's `params._meta.traceparent`. Spans carry no arguments, results or pa
 collector that is down costs a call nothing.
 
 ## Limits and permissions
+
+The operator sets limits and permissions when starting the server; the agent cannot change them.
 
 Use the optional `dialog` string on `browser_click`, `browser_type`, `browser_select`, `browser_press`, `browser_paste` and `browser_call_tool`. The session default is dismissal. For passwords use `browser_type` with a configured `secret://NAME`. On `password_requires_secret`, retry with that handle.
 
@@ -167,7 +169,7 @@ one as a tab, so nothing loads that the agent did not choose. `browser_reset` an
   returns a prediction. Check `pending` for held writes and `unavailable` for missing resources. See
   [lookahead](@/docs/lookahead.md).
 
-## Cost
+## What each call costs in tokens and time
 
 Every reply carries `structuredContent.cost`: `tokens` (o200k, of the reply text), `wall_ms`
 and `virtual_ms` (the page's clock while it settled). Recordings keep it per step:

@@ -363,7 +363,7 @@ def _namespace(env: PageonEnv) -> dict[str, Any]:
 
     def unsupported(name: str, instead: str) -> Any:
         def f(*_args: Any, **_kwargs: Any) -> None:
-            raise _Unsupported(f"{name} is not supported by pageon yet; {instead}")
+            raise _Unsupported(f"{name} is not supported by pageon; {instead}")
 
         return f
 

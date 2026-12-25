@@ -76,7 +76,7 @@ Use `Browser(request_rules="rules.json")` to count matching requests.
 Read `browser.usage["rules"]` to see which rules matched. Add `rules_mode="block"`
 to refuse matches in a fresh live session. See the [JSON format and limits](https://hupe1980.github.io/pageon/docs/security/#request-rules).
 
-## Write receipts
+## Session limits and write receipts
 
 Use `Browser(max_requests=100, max_payload_bytes=8 << 20)` to share 100 attempts
 and 8 MiB of payload across tabs. Read `browser.usage` without taking a page step.

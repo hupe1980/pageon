@@ -223,7 +223,7 @@ pub(crate) fn platform() {
         // a page's life: on a news front page it was half of all CPU time for 2 % of the
         // time spent in the code it made. Maglev compiles about ten times faster; a
         // numeric loop runs at most 15 % slower without TurboFan, and ten times slower
-        // without Maglev (measured 2026-12-24, spec 122).
+        // without Maglev.
         v8::V8::set_flags_from_string("--single-threaded --no-turbofan --stack-size=900");
         let p = v8::new_single_threaded_default_platform(false).make_shared();
         v8::V8::initialize_platform(p);

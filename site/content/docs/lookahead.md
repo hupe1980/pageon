@@ -45,5 +45,6 @@ A branch has at most ten seconds of work within the command budget. A cooperativ
 stop returns `timed_out`. An unresponsive branch can end the session. Even offline
 lookups count toward the [sandbox request limit](@/docs/security.md#sandbox-limits).
 
-Lookahead requires the default sandbox. To return to an earlier step, use
-[reset](@/docs/replay.md#reset-to-a-step).
+Lookahead requires the sandbox. `pageon mcp`, shell sessions (`pageon open`) and Python offer it.
+A Rust host turns it on with `SandboxOptions { lookahead: true, ..Default::default() }`. To return to an earlier
+step, use [reset](@/docs/replay.md#reset-to-a-step).

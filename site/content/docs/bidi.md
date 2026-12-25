@@ -35,7 +35,7 @@ Any WebSocket client can speak it:
 | `browser` | `close`, `getUserContexts`, `getClientWindows` |
 | `browsingContext` | `getTree`, `create`, `close`, `activate`, `navigate`, `reload`, `traverseHistory`, `captureScreenshot`, `setViewport`, `locateNodes` (css, context) |
 | `script` | `evaluate`, `callFunction`, `disown`, `getRealms`, `addPreloadScript` (with `contexts` and `sandbox`), `removePreloadScript`, with the spec's value serialization |
-| `input` | `performActions`, `releaseActions` |
+| `input` | `performActions`, `releaseActions`, `setFiles` (files staged with `--file`) |
 | `storage` | `getCookies`, `setCookie`, `deleteCookies` |
 | `pageon:` | `pageon:observe {context}`, `pageon:act {context, action}` |
 

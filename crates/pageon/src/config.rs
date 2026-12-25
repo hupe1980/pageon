@@ -141,7 +141,7 @@ pub struct Config {
     guard: Option<Guard>,
     approver: Option<Approver>,
     hold_writes: bool,
-    /// A page's own background writes may leave (spec 118); off for crawls, which only read.
+    /// A page's own background writes may leave; off for crawls, which only read.
     page_writes: bool,
     cross_site_writes: bool,
     rules: Option<(Rc<crate::RequestRules>, crate::RulesMode)>,

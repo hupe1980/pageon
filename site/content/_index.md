@@ -1,6 +1,6 @@
 +++
-title = "pageon – Rust browser engine for AI agents"
-description = "pageon, a Rust browser engine for AI agents: find controls, verify actions, read pages, PDFs and Word files as Markdown, crawl sites, replay offline."
+title = "pageon – headless browser for AI agents, in Rust"
+description = "pageon, a headless browser for AI agents: find controls, verify actions, read pages, PDFs and Word files as Markdown, crawl sites, replay offline."
 template = "index.html"
 
 [extra]
@@ -59,7 +59,7 @@ link = "@/docs/platform.md"
 [[extra.features]]
 icon = "M4 4h16v16H4zM8 8h8M8 12h8M8 16h5"
 title = "Site crawls"
-text = "Save a site's docs as Markdown files for an agent, most relevant pages first. It respects robots.txt, and `--warc` keeps a web archive."
+text = "Save a site's docs as Markdown files for an agent, most relevant pages first. It respects robots.txt by default, and `--warc` keeps a web archive."
 link = "@/docs/crawl.md"
 
 [[extra.features]]
@@ -172,7 +172,11 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 
 [[extra.faq]]
 q = "What is pageon?"
-a = "pageon is an open-source browser engine written in Rust for AI agents. It runs JavaScript with V8 and supplies its own DOM, layout and accessibility views without Chromium."
+a = "pageon is an open-source headless browser engine written in Rust for AI agents. It runs JavaScript with V8 and supplies its own DOM, layout and accessibility views without Chromium."
+
+[[extra.faq]]
+q = "Do I need Chrome or Chromium to run pageon?"
+a = "No. pageon is one binary with its own browser engine. It downloads no browser."
 
 [[extra.faq]]
 q = "How do I connect an agent?"
@@ -188,7 +192,7 @@ a = "Playwright can connect to pageon over the Chrome DevTools Protocol (CDP). p
 
 [[extra.faq]]
 q = "Can pageon crawl a website into Markdown for an LLM?"
-a = "Yes. pageon crawl URL saves one site as Markdown files with an index and a manifest. Add --query to save the most relevant pages first. It respects robots.txt and paces its requests."
+a = "Yes. pageon crawl URL saves one site as Markdown files with an index and a manifest. Add --query to save the most relevant pages first. It respects robots.txt by default and paces its requests."
 
 [[extra.faq]]
 q = "Can pageon extract structured data without an LLM?"
@@ -204,7 +208,7 @@ a = "pageon rebuilds a session from recorded responses so you can repeat a seque
 
 [[extra.faq]]
 q = "Which platforms does pageon support?"
-a = "Linux on x86_64 and arm64, and macOS on Apple silicon."
+a = "Linux on x86_64 and arm64, and macOS 13 or later on Apple silicon."
 
 [[extra.faq]]
 q = "What happens when a site requests a CAPTCHA?"

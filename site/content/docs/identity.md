@@ -14,7 +14,7 @@ By default, pageon identifies itself as an agent. A site can verify signed reque
 
 robots.txt (RFC 9309) addresses crawlers. Like a browser, pageon does not check it when an agent opens a page a person asked for. A [crawl](@/docs/crawl.md) checks it, as `pageon-crawler`, unless the operator passes `--robots ignore`.
 
-To honour it for single pages too, start a session with `--robots respect` or Python `Browser(robots="respect")`. The product token is then `pageon`. DNS, connection, TLS, timeout and HTTP 5xx failures during the check stop the document request.
+To honour it for single pages too, start a session with `--robots respect` or Python `Browser(robots="respect")`. The product token is then `pageon`. If robots.txt cannot be read (DNS, connection, TLS, timeout, HTTP 429 or 5xx), the page is not requested.
 
 ## Handling a refusal
 
@@ -69,9 +69,9 @@ never signs where you did not configure it.
 
 ## Browser compatibility
 
-The optional Chrome profile requires a build with the `chrome` feature. Pageon still runs its own engine. Use the live viewer for supervision. Neither setting guarantees acceptance by a site.
+Some sites only work with a mainstream browser. `--profile chrome` presents one, on pageon's own engine; it does not guarantee that a site accepts you. Release binaries and wheels include it.
 
-Some sites only work with a mainstream browser. `--profile chrome` is one pinned Chrome version
+The profile is one pinned Chrome version
 (159.0.8154.113, checked field by field against a captured ClientHello),
 coherent where it is a protocol (the TLS ClientHello, HTTP/2 settings, headers, client hints,
 `navigator.userAgent` and `userAgentData`, and `navigator.webdriver` false). Everything else

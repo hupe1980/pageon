@@ -3,7 +3,7 @@ title = "Command line"
 description = "Drive a sandboxed browser from the shell with the pageon CLI: named sessions, fetch, crawl, screenshots, dialogs, JSON output and exit codes for scripts."
 weight = 10
 [extra]
-seo_title = "Headless browser CLI for agents: sessions, fetch, JSON output"
+seo_title = "Headless browser CLI for AI agents and scripts"
 group = "Interfaces"
 nav = "Command line"
 +++
@@ -56,7 +56,7 @@ cookies and storage. Each command is the [MCP tool](@/docs/mcp.md) of the same n
 reply. `--save-state` and `--record` are written when the session closes, by `close` or after
 `--idle`.
 
-A bare domain such as `example.com` uses HTTPS. A loopback host such as `localhost:3000` uses HTTP and still requires explicit private network access. A relative file path is resolved from the invoking directory. A failed first load ends its session. Failed replacement loads leave the earlier tab available. With an open tab, conflicting startup options return exit 2 and preserve the tab. Close the session and retry the command to apply them. If all tabs are closed, pageon can restart an empty session automatically. Close it explicitly before changing request rules.
+A bare domain such as `example.com` uses HTTPS. An `http://` URL on a public host tries `https://` first and falls back to `http://` when that cannot connect. A loopback host such as `localhost:3000` uses HTTP and still requires explicit private network access. A relative file path is resolved from the invoking directory. A failed first load ends its session. Failed replacement loads leave the earlier tab available. With an open tab, conflicting startup options return exit 2 and preserve the tab. Close the session and retry the command to apply them. If all tabs are closed, pageon can restart an empty session automatically. Close it explicitly before changing request rules.
 
 Use `pageon open URL --request-rules rules.json` to count matches, then inspect
 `pageon usage --json`. To [block matching requests](@/docs/security.md#request-rules),
@@ -155,7 +155,7 @@ pageon fetch https://shop.example --dump markdown --whole-page  # scrolled throu
 | `errors` | Script errors of the page and its frames |
 | `console` | Recent page messages and exceptions within the token budget |
 | `requests` | Every request, with blocked ones and the reason, how long each took and when it was sent (`· 348 ms at 0.53 s`): a waterfall for finding what a slow page waits on |
-| `layouts` | What made the page compute styles and layouts, one line per cause (`offsetWidth`, `getComputedStyle`, `IntersectionObserver`, …): how often it asked, how many asks were answered from what was at hand, and the restyles (by reason: new styler, changed sheets, top layer, change log) and layouts the rest cost |
+| `layouts` | What made the page compute styles and layouts, one line per cause (`offsetWidth`, `getComputedStyle`, `IntersectionObserver`, …): how often it asked, how many asks needed no work, and the restyles and layouts the rest cost |
 
 Screenshot options: `--screenshot FILE` (`.png`, `.jpg`), `--full-page`, `--marks`
 (set-of-marks, legend on stdout), `--crop REF` (one element, with provenance), `--scale`,
@@ -165,7 +165,7 @@ Screenshot options: `--screenshot FILE` (`.png`, `.jpg`), `--full-page`, `--mark
 | --- | --- |
 | `fetch` | `--dump`, `--extract SCHEMA` ([records](@/docs/extract.md#extract-with-a-schema) instead of a dump), `--act`, `--expect`, `--viewport WxH`, `--prefer-markdown`, `--whole-page` (with `--dump markdown`: scrolled through first so lazy content loads, with navigation, header, footer and asides), `--approve`, screenshot options |
 | `replay` | `--to N`, `--live`, `--approve`, `--trace FILE`, `--report` (what each step cost) |
-| `mcp` | `--http [PORT]`, `--allow-origin`, `--otlp URL`, `--detail full\|compact`, `--allow-javascript-exec`, `--ui`, `--approve` (viewer) or `--approve=client` ([the MCP client asks](@/docs/security.md#in-the-mcp-client)), `--sign-in FILE` |
+| `mcp` | `--http [PORT]`, `--allow-origin`, `--otlp URL`, `--detail full\|compact`, `--allow-javascript-exec`, `--tools SET` ([tool groups](@/docs/mcp.md#tools)), `--crawl-dir DIR`, `--crawl-identity FILE`, `--ui`, `--approve` (viewer) or `--approve=client` ([the MCP client asks](@/docs/security.md#in-the-mcp-client)), `--sign-in FILE` |
 | `workflow run` | `--param NAME=VALUE`, `--approve` |
 | `workflow export` | `-o FILE` (default stdout); `-` reads the workflow from stdin |
 | `cdp` | `--port`, `--allow-origin`, `--discovery` |
@@ -204,7 +204,7 @@ pageon crawl https://docs.example/ --external --warc         # linked sites one 
 pageon crawl https://shop.example/ --extract @schema.json    # records of every page in data.jsonl
 ```
 
-Saves one site as Markdown, politely and within limits (`--limit` 100, `--depth` 3, `--time 10m`). Crawls respect robots.txt unless you pass `--robots ignore`, and identify as `pageon-crawler`. `--profile chrome`, `--state`, `--secret`, `--file`, `--passkeys` and `--replay` are refused. `--query WORDS` visits the most relevant pages first and orders the index. `--external` also saves linked pages of other sites (one hop, each with its own robots.txt). `--warc` writes a WARC/1.1 archive under `warc/`. `--extract SCHEMA` writes [records](@/docs/crawl.md#extract-records) to `data.jsonl`. Progress goes to stderr, then the summary line goes to stdout (`--json`: the summary object). When the site refused pages, the ways forward follow on stderr. See [Crawl a site](@/docs/crawl.md).
+Saves one site as Markdown, politely and within limits (`--limit` 100, `--depth` 3, `--time 10m`). Crawls respect robots.txt unless you pass `--robots ignore`, and identify as `pageon-crawler`. `--profile chrome`, `--state`, `--save-state`, `--secret`, `--file`, `--passkeys` and `--replay` are refused. `--query WORDS` visits the most relevant pages first and orders the index. `--external` also saves linked pages of other sites (one hop, each with its own robots.txt). `--warc` writes a WARC/1.1 archive under `warc/`. `--extract SCHEMA` writes [records](@/docs/crawl.md#extract-records) to `data.jsonl`. Progress goes to stderr, then the summary line goes to stdout (`--json`: the summary object). When the site refused pages, the ways forward follow on stderr. See [Crawl a site](@/docs/crawl.md).
 
 ## Options shared by fetch, open, replay, mcp, cdp and workflow run
 
@@ -214,7 +214,7 @@ Saves one site as Markdown, politely and within limits (`--limit` 100, `--depth`
 | `--no-js` | Do not run the page's scripts |
 | `--no-sandbox` | Run the page in-process (it then runs with your rights) |
 | `--deny-network` | Deny network requests from the page. File access is controlled separately |
-| `--origin ORIGIN` | Grant a destination for reads and eligible writes. Live writes also need an approver or guard. Repeat for more origins |
+| `--origin ORIGIN` | Grant a destination for reads and eligible writes. The agent's live writes also need an approver or guard; [a page's own writes](@/docs/security.md#page-writes) before the agent acts do not. Repeat for more origins |
 | `--read-origin ORIGIN` | An origin the task may only read |
 | `--approve` | Ask on the terminal before every write (`fetch`, `replay --live`, `workflow run`) |
 | `--guard COMMAND` | Ask a program about requests ([guard](@/docs/security.md#guard)) |
@@ -224,16 +224,17 @@ Saves one site as Markdown, politely and within limits (`--limit` 100, `--depth`
 | `--record FILE` · `--replay FILE` | Record the session; serve it again offline |
 | `--private-network loopback` | Allow localhost and literal loopback IPs. Combine with `--origin` to restrict the port. |
 | `--private-network allow` | Also allow private and link-local addresses. The default is `deny`. |
-| `--allow-files` | Let agents open `file:` pages (`mcp`, `cdp`, `bidi` refuse them by default) |
+| `--allow-files` | Let agents open `file:` pages (`open`, `mcp`, `cdp` and `bidi` refuse them by default) |
 | `--state-dir DIR` | Keep the HTTP cache in this directory across runs: revisits reuse fresh responses and validate stale ones (`304`) instead of downloading them again. Created readable by you only; one cache per profile; ignored by replays. Entries are partitioned as in Chrome: by top-level site, frame site, and whether another site started the navigation. A response with `No-Vary-Search` also serves links that differ only in the parameters it names, such as `utm_source` |
-| `--proxy URL` | Send requests, WebSockets and event streams through a proxy: `http://`, `https://`, `socks5://` (pageon resolves and vets names) or `socks5h://` (the proxy resolves); credentials go in the URL. `HTTP_PROXY`, `HTTPS_PROXY`, `ALL_PROXY` and `NO_PROXY` apply otherwise. HTTPS trusts the bundled Mozilla roots; `SSL_CERT_FILE` names a PEM bundle to trust instead |
+| `--proxy URL` | Send requests, WebSockets and event streams through a proxy: `http://`, `https://`, `socks5://` (pageon resolves and vets names) or `socks5h://` (the proxy resolves); credentials go in the URL. `HTTP_PROXY`, `HTTPS_PROXY`, `ALL_PROXY` and `NO_PROXY` apply otherwise. |
+| `SSL_CERT_FILE` (environment) | A PEM bundle to trust instead of the bundled Mozilla roots, for example a corporate CA. The system keychain is not used |
 | `--identity FILE` · `--signature-tag TAG` | Sign every request, with a tag ([identity](@/docs/identity.md)). `crawl` takes a crawler identity (`identity new --crawler`) |
 | `--profile chrome` · `--platform windows` | One coherent Chrome, on this machine's platform or another |
 | `--passkeys FILE` | Sign in with [passkeys](@/docs/secrets.md#passkeys) held by the broker |
 | `--cross-site-writes refuse` | Refuse writes to a site after reading another, unless approved ([cross-site writes](@/docs/security.md#cross-site-writes)) |
 | `--robots respect` | Honour robots.txt for single pages too (crawls do by default) |
 | `--robots ignore` | Crawls skip robots.txt too |
-| `--timeout SECS` · `--max-bytes BYTES` | Network limits; `fetch` gives the whole page `--timeout` and answers with what loaded by then. A request without progress for 15 s fails (a frame's document: 5 s without a response head); the page's own navigation waits for its response head for the whole `--timeout` |
+| `--timeout SECS` · `--max-bytes BYTES` | Network limits: 30 s per request and 50 MiB per response by default. `fetch` gives the whole page `--timeout` and answers with what loaded by then. A request without progress for 15 s fails (a frame's document: 5 s without a response head); the page's own navigation waits for its response head for the whole `--timeout` |
 
 ## Exit codes
 

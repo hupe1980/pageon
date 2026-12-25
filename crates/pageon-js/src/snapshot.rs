@@ -3,7 +3,7 @@
 //! [`create`] and hands it back with [`install`] before the first engine starts; engines then
 //! start from it instead of building all of that per isolate and per document. It holds no
 //! per-realm state: the clock, seed, document, origin and security token are attached after
-//! a context starts. Without an installed blob engines build everything as before.
+//! a context starts. Without an installed blob, engines build everything per isolate.
 
 use std::sync::OnceLock;
 
