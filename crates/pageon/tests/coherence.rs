@@ -37,6 +37,42 @@ const done = () => { out.textContent = JSON.stringify(results); };
   ok('infinite finish throws', threw === 'InvalidStateError', threw);
   inf.cancel();
   ok('timeline', typeof document.timeline.currentTime === 'number', document.timeline.currentTime);
+
+  // A start time can be assigned: libraries re-time animations to one shared instant.
+  const st = box.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 300 });
+  let revealed = 0;
+  st.onfinish = () => { revealed += 1; box.style.opacity = '1'; };
+  st.startTime = document.timeline.currentTime - 250;
+  st.startTime = document.timeline.currentTime - 100;
+  ok('startTime moves currentTime', st.currentTime === 100 && st.playState === 'running', st.currentTime + ' ' + st.playState);
+  const s0 = performance.now();
+  await st.finished;
+  ok('re-timed finish', Math.round(performance.now() - s0) === 200, performance.now() - s0);
+  await new Promise((r) => setTimeout(r, 0));
+  ok('re-timed finish event', revealed === 1 && box.style.opacity === '1', revealed);
+  // Re-timed to an instant still past its end, it stays finished: no second event.
+  const same = st.finished;
+  st.startTime = document.timeline.currentTime - 1000;
+  await new Promise((r) => setTimeout(r, 1));
+  ok('finished stays finished', revealed === 1 && st.finished === same && st.playState === 'finished', revealed + ' ' + st.playState);
+  ok('finished keeps a start time', typeof st.startTime === 'number', st.startTime);
+  const again = st.finished;
+  st.startTime = document.timeline.currentTime;
+  ok('finished animation restarts', st.playState === 'running' && st.finished !== again && st.currentTime === 0, st.playState);
+  st.startTime = document.timeline.currentTime - 290;
+  st.startTime = undefined;
+  await new Promise((r) => setTimeout(r, 20));
+  ok('null start time holds', st.playState === 'paused' && st.startTime === null && st.currentTime === 290, st.playState);
+  let badStart = '';
+  try { st.startTime = NaN; } catch (e) { badStart = e.name; }
+  ok('non-finite start time throws', badStart === 'TypeError', badStart);
+  let badTimeline = '';
+  try { st.timeline = {}; } catch (e) { badTimeline = e.name; }
+  const other = new DocumentTimeline();
+  st.timeline = other;
+  ok('timeline assignable', badTimeline === 'TypeError' && st.timeline === other, badTimeline);
+  st.cancel();
+  box.style.opacity = '';
   ok('timing', box.animate([], { duration: 50, delay: 10 }).effect.getComputedTiming().endTime === 60, 'endTime');
 
   // The scheduler: priorities, continuations, delays, aborts and priority changes.
@@ -142,7 +178,7 @@ fn out_of(view: &str) -> String {
         .unwrap_or_else(|| panic!("no output line: {view}"))
 }
 
-const EXPECTED: usize = 29;
+const EXPECTED: usize = 38;
 
 #[test]
 fn the_platform_checks_pass_in_process() {

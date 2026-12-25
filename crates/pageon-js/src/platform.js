@@ -162,13 +162,53 @@
         if (e) define(e, '__animation', this);
       }
       get timeline() { return this.__timeline; }
+      set timeline(t) {
+        // No timeline holds the animation where it is.
+        if (t == null) {
+          if (this.__state === 'running') this.pause();
+          return;
+        }
+        if (!(t instanceof AnimationTimeline)) throw new TypeError('timeline must be an AnimationTimeline.');
+        define(this, '__timeline', t);
+        this.__update();
+      }
       get playState() { return this.__state; }
       get pending() { return false; }
       get ready() { return Promise.resolve(this); }
       get finished() { return this.__finished; }
       get playbackRate() { return this.__rate; }
       set playbackRate(r) { this.updatePlaybackRate(r); }
-      get startTime() { return this.__state === 'running' ? this.__start : null; }
+      get startTime() { return this.__state === 'running' || this.__state === 'finished' ? this.__start : null; }
+      set startTime(t) {
+        // Web Animations, "setting the start time of an animation": libraries re-time
+        // a batch of animations to one shared instant this way.
+        const prev = this.currentTime;
+        if (t == null) {
+          this.__clear();
+          if (this.__state === 'running' || this.__state === 'finished') {
+            if (this.__state === 'finished') this.__promises();
+            define(this, '__hold', prev);
+            define(this, '__state', prev === null ? 'idle' : 'paused');
+          }
+          return;
+        }
+        t = Number(t);
+        if (!Number.isFinite(t)) throw new TypeError('startTime must be a finite number.');
+        if (this.__state === 'finished') {
+          // Still past its end: it stays finished, with the same promise and no second event.
+          const cur = (this.__timeline.currentTime - t) * this.__rate;
+          if (this.__rate > 0 ? cur >= this.__end() : this.__rate < 0 && cur <= 0) {
+            define(this, '__start', t);
+            return;
+          }
+          this.__promises();
+        }
+        define(this, '__start', t);
+        define(this, '__hold', this.__rate ? null : prev);
+        define(this, '__state', 'running');
+        live.add(this);
+        this.__update();
+      }
       get currentTime() {
         if (this.__state === 'idle') return null;
         if (this.__hold !== null) return this.__hold;
@@ -203,6 +243,7 @@
         this.__clear();
         const end = this.__end();
         define(this, '__hold', this.__rate >= 0 ? end : 0);
+        if (this.__rate) define(this, '__start', this.__timeline.currentTime - this.__hold / this.__rate);
         define(this, '__state', 'finished');
         const fill = this.__effect ? this.__effect.__timing.fill : 'none';
         if (fill !== 'forwards' && fill !== 'both') live.delete(this);
