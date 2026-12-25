@@ -397,13 +397,16 @@ pub(crate) fn property(cx: &Cx<'_, '_, '_>, d: Decl, name: &str) -> String {
             .map(|(_, v, _)| v)
             .unwrap_or_default(),
         Decl::Computed(n) if pageon_layout::Layout::needs_boxes(name) => {
+            let _c = crate::realm::cause("getComputedStyle (used value)");
             cx.realm.layout().style(n, name).unwrap_or_default()
         }
-        Decl::Computed(n) => cx
-            .realm
-            .computed(n, name)
-            .or_else(|| cx.realm.styles().style(n, name))
-            .unwrap_or_default(),
+        Decl::Computed(n) => {
+            let _c = crate::realm::cause("getComputedStyle");
+            cx.realm
+                .computed(n, name)
+                .or_else(|| cx.realm.styles().style(n, name))
+                .unwrap_or_default()
+        }
     }
 }
 

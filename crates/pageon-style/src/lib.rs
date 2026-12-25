@@ -97,6 +97,20 @@ pub struct Restyled {
     /// Elements whose styles were replaced, in traversal order: what a layout has to look at
     /// again (Stylo's restyle damage, read and cleared once per restyle).
     pub changed: Vec<Changed>,
+    /// Why every element was restyled (`None`: only what the changes reach).
+    pub full: Option<Full>,
+}
+
+/// Why a restyle took every element instead of what the changes reach.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Full {
+    /// The author sheets differ from the last restyle's (or the styler is new).
+    Sheets,
+    /// The top layer (open modal dialogs) changed.
+    TopLayer,
+    /// The change log says so ([`StyleChange::All`]: a new document, or more changes than it
+    /// keeps).
+    Log,
 }
 
 /// An element whose styles a restyle replaced.
@@ -534,6 +548,7 @@ impl Styler {
         Restyled {
             styled: count.get(),
             changed: changed.into_inner(),
+            full: None,
         }
     }
 
@@ -636,12 +651,21 @@ impl Styler {
         } else {
             Vec::new()
         };
-        if self.all
-            || self.top_layer != page.top_layer
-            || changes.iter().any(|c| matches!(c, StyleChange::All))
-        {
+        let full = if self.all {
+            Some(Full::Sheets)
+        } else if self.top_layer != page.top_layer {
+            Some(Full::TopLayer)
+        } else if changes.iter().any(|c| matches!(c, StyleChange::All)) {
+            Some(Full::Log)
+        } else {
+            None
+        };
+        if full.is_some() {
             self.all = false;
-            return self.restyle_all_with(dom, page);
+            return Restyled {
+                full,
+                ..self.restyle_all_with(dom, page)
+            };
         }
         // Custom elements defined since the last sync change state like any other.
         let newly: Vec<StyleChange> = page

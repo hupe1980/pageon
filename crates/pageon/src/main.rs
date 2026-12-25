@@ -802,6 +802,9 @@ enum DumpArg {
     Console,
     /// Every request of the load (frames, scripts, fetch, XHR), with blocked ones and why.
     Requests,
+    /// What made the page compute styles and layouts (`offsetWidth`, `IntersectionObserver`,
+    /// …): asks, cache hits, restyles (full ones by reason) and layouts per cause.
+    Layouts,
     /// What the page says about itself: metadata, feeds and JSON-LD, as JSON.
     Data,
 }
@@ -851,6 +854,7 @@ fn dump_kind(d: DumpArg) -> Dump {
         DumpArg::Console => Dump::Console,
         DumpArg::Errors => Dump::Errors,
         DumpArg::Requests => Dump::Requests,
+        DumpArg::Layouts => Dump::Layouts,
         DumpArg::Data => Dump::Data,
     }
 }

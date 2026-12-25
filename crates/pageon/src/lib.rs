@@ -422,6 +422,9 @@ pub enum Dump {
     Errors,
     /// Recent console messages and script errors from a live tab.
     Console,
+    /// What asked for styles and layouts (`offsetWidth`, `IntersectionObserver`, …) in a live
+    /// tab, and what each ask cost: a table, the most computing cause first.
+    Layouts,
     /// What the page says about itself: metadata, feeds and JSON-LD (see [`data::page_data`]).
     Data,
 }
@@ -573,6 +576,7 @@ impl Document {
             }
             // Only the live tab has the vault context to redact console messages.
             Dump::Console => "console requires a live tab".into(),
+            Dump::Layouts => "layouts requires a live tab".into(),
             Dump::Data => data::page_data(self, Budget::o200k(4000)).to_string(),
             Dump::Errors => {
                 let mut out = Vec::new();

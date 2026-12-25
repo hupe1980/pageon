@@ -258,10 +258,12 @@ pub mod window {
     }
 
     pub fn get_scroll_x(cx: &mut Cx<'_, '_, '_>, _this: Obj) -> R<f64> {
+        let _c = crate::realm::cause("scrollX");
         Ok(crate::dom::scroll::offset(cx, crate::dom::scroll::Scroller::Viewport).0)
     }
 
     pub fn get_scroll_y(cx: &mut Cx<'_, '_, '_>, _this: Obj) -> R<f64> {
+        let _c = crate::realm::cause("scrollY");
         Ok(crate::dom::scroll::offset(cx, crate::dom::scroll::Scroller::Viewport).1)
     }
 
@@ -274,6 +276,7 @@ pub mod window {
     }
 
     fn to(cx: &mut Cx<'_, '_, '_>, x: Option<f64>, y: Option<f64>, by: bool) -> R<Value> {
+        let _c = crate::realm::cause("scrollTo");
         use crate::dom::scroll::{Scroller, offset, set};
         let finite = |v: f64| if v.is_finite() { v } else { 0.0 };
         let (ox, oy) = offset(cx, Scroller::Viewport);

@@ -536,6 +536,7 @@ fn px(cx: &Cx<'_, '_, '_>, n: NodeId, prop: &str) -> f64 {
 
 /// The content box (in the border box) and the border box size; zero for unrendered elements.
 fn boxes(cx: &Cx<'_, '_, '_>, n: NodeId) -> ([f64; 4], (f64, f64)) {
+    let _c = crate::realm::cause("ResizeObserver");
     let rendered = cx.realm.layout().visibility(n) != pageon_layout::Visibility::NotRendered;
     let Some(r) = rendered
         .then(|| crate::dom::elements::rect(cx, n))

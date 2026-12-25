@@ -16,6 +16,66 @@ thread_local! {
     /// (context slots use weak handles, which shared isolates do not support).
     static REALMS: RefCell<HashMap<u32, Rc<Realm>>> = RefCell::new(HashMap::new());
     static NEXT_KEY: std::cell::Cell<u32> = const { std::cell::Cell::new(1) };
+    /// What asks for styles or a layout now (see [`cause`]).
+    static CAUSE: std::cell::Cell<&'static str> = const { std::cell::Cell::new("other") };
+}
+
+/// Names the script-visible API or internal step that asks for styles or a layout until the
+/// guard drops (the innermost name counts): [`Realm::layout_causes`] says what each cost.
+pub(crate) fn cause(name: &'static str) -> CauseGuard {
+    CauseGuard(CAUSE.replace(name))
+}
+
+/// Restores the cause before it (see [`cause`]).
+pub(crate) struct CauseGuard(&'static str);
+
+impl Drop for CauseGuard {
+    fn drop(&mut self) {
+        CAUSE.set(self.0);
+    }
+}
+
+/// What one cause (`offsetWidth`, `IntersectionObserver`, …) asked of styles and layout.
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+pub struct LayoutCause {
+    /// Times it asked for styles or a layout.
+    pub asks: u32,
+    /// Asks answered with what was at hand: nothing had changed.
+    pub hits: u32,
+    /// Asks answered with the last layout after a restyle found nothing a layout reads.
+    pub kept: u32,
+    /// Styles computed without boxes.
+    pub styles: u32,
+    /// Layouts computed (boxes).
+    pub layouts: u32,
+    /// Restyles of what the changes reach.
+    pub restyles: u32,
+    /// Restyles of every element, by reason: a new styler (the first, or another viewport),
+    /// other author sheets, another top layer, a change log that says "all".
+    pub full: [u32; 4],
+    /// Elements whose style those restyles computed.
+    pub styled: u64,
+}
+
+impl LayoutCause {
+    /// Styles and layouts computed: what the cause cost.
+    pub fn computed(&self) -> u32 {
+        self.styles + self.layouts + self.restyles + self.full.iter().sum::<u32>()
+    }
+
+    /// Adds another count of the same cause.
+    pub fn add(&mut self, o: &Self) {
+        self.asks += o.asks;
+        self.hits += o.hits;
+        self.kept += o.kept;
+        self.styles += o.styles;
+        self.layouts += o.layouts;
+        self.restyles += o.restyles;
+        for (a, b) in self.full.iter_mut().zip(o.full) {
+            *a += b;
+        }
+        self.styled += o.styled;
+    }
 }
 
 fn realm_key<'s>(scope: &v8::PinScope<'s, '_>) -> v8::Local<'s, v8::Private> {
@@ -936,6 +996,10 @@ pub struct Realm {
     pub worlds: RefCell<Vec<World>>,
     /// A dedicated worker's global, linked to its `Worker` in the realm that created it.
     pub worker: Option<crate::dom::workers::Link>,
+    /// What asked for styles and layouts, and what it got (a diagnostic).
+    pub causes: RefCell<Vec<(&'static str, LayoutCause)>>,
+    /// The entry of `causes` counted last.
+    pub last_cause: std::cell::Cell<usize>,
 }
 
 /// One context of a realm.
@@ -979,20 +1043,45 @@ impl Realm {
     /// from styles computed on the document itself, brought up to date from its change log;
     /// `None` for shorthands.
     pub fn computed(&self, id: NodeId, property: &str) -> Option<String> {
-        if !self.sync_styles() {
-            return None;
-        }
+        let worked = self.sync_styles()?;
+        self.note(|c| {
+            c.asks += 1;
+            c.hits += u32::from(!worked);
+        });
         let dom = self.dom.borrow();
         let st = self.st.borrow();
         st.styler.as_ref()?.styler.value(&dom, id, property)
     }
 
-    /// Brings the styles computed on the document up to date with its changes (made on first
-    /// use). Whether the document has them (not while it is borrowed for a change).
-    fn sync_styles(&self) -> bool {
-        let Ok(mut dom) = self.dom.try_borrow_mut() else {
-            return false;
+    /// Counts for the current [`cause`].
+    fn note(&self, f: impl FnOnce(&mut LayoutCause)) {
+        let name = CAUSE.get();
+        let mut causes = self.causes.borrow_mut();
+        // Asks come in runs of one cause (an observer's targets): the last entry first.
+        let last = self.last_cause.get();
+        let at = if causes
+            .get(last)
+            .is_some_and(|(n, _)| std::ptr::eq(*n, name))
+        {
+            last
+        } else {
+            causes
+                .iter()
+                .position(|(n, _)| *n == name)
+                .unwrap_or_else(|| {
+                    causes.push((name, LayoutCause::default()));
+                    causes.len() - 1
+                })
         };
+        self.last_cause.set(at);
+        f(&mut causes[at].1);
+    }
+
+    /// Brings the styles computed on the document up to date with its changes (made on first
+    /// use). Whether anything was restyled; `None` when the document has no styles (while it
+    /// is borrowed for a change).
+    fn sync_styles(&self) -> Option<bool> {
+        let mut dom = self.dom.try_borrow_mut().ok()?;
         let changes = dom.take_style_changes();
         let mut st = self.st.borrow_mut();
         let st = &mut *st;
@@ -1018,9 +1107,7 @@ impl Realm {
             });
         }
         let defined = st.custom.defined();
-        let Some(styles) = st.styler.as_mut() else {
-            return false;
-        };
+        let styles = st.styler.as_mut()?;
         if fresh || sheets_may_differ || styles.loaded != st.stylesheets.len() {
             styles.sheets = pageon_layout::author_sheets(&dom, &st.stylesheets);
             styles.loaded = st.stylesheets.len();
@@ -1050,7 +1137,18 @@ impl Realm {
             },
         );
         styles.damage.record_restyle(&restyled.changed);
-        true
+        let worked = restyled.full.is_some() || !changes.is_empty();
+        if worked {
+            self.note(|c| {
+                match restyled.full {
+                    None => c.restyles += 1,
+                    Some(_) if fresh => c.full[0] += 1,
+                    Some(why) => c.full[1 + why as usize] += 1,
+                }
+                c.styled += restyled.styled as u64;
+            });
+        }
+        Some(worked)
     }
 
     /// The current layout of the document (rebuilt after mutations).
@@ -1074,11 +1172,15 @@ impl Realm {
         {
             let l = l.clone();
             l.set_viewport_scroll(vx as f32, vy as f32);
+            self.note(|c| {
+                c.asks += 1;
+                c.hits += 1;
+            });
             return l;
         }
         // Styles first (they take the document's change log), then the layout with them.
         drop(st);
-        let native = self.sync_styles();
+        let native = self.sync_styles().is_some();
         let mut st = self.st.borrow_mut();
         // Nothing a layout reads changed (an attribute no selector or layout reads, a node
         // outside the rendered tree): the last layout stands.
@@ -1094,8 +1196,20 @@ impl Realm {
             let l = l.clone();
             drop(st);
             l.set_viewport_scroll(vx as f32, vy as f32);
+            self.note(|c| {
+                c.asks += 1;
+                c.kept += 1;
+            });
             return l;
         }
+        self.note(|c| {
+            c.asks += 1;
+            if styles_only {
+                c.styles += 1;
+            } else {
+                c.layouts += 1;
+            }
+        });
         let dom = self.dom.borrow();
         st.scroll.elements.retain(|&id, _| dom.get(id).is_some());
         let offsets: Vec<(NodeId, f64, f64)> = st

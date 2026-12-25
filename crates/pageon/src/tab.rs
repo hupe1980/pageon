@@ -1847,6 +1847,9 @@ impl<'s, E: Env> Tab<'s, E> {
         if kind == crate::Dump::Console {
             return self.console_view(budget);
         }
+        if kind == crate::Dump::Layouts {
+            return self.layouts_view();
+        }
         if kind == crate::Dump::Errors {
             let mut messages = Vec::new();
             for (frame, doc) in crate::capture::frame_documents(&self.doc)
@@ -1902,6 +1905,67 @@ impl<'s, E: Env> Tab<'s, E> {
         }
         safe.source = self.redact(safe.source);
         safe.to_string()
+    }
+
+    /// What asked for styles and layouts in the page's documents, and what each ask cost.
+    fn layouts_view(&self) -> String {
+        let mut all: Vec<(&'static str, pageon_js::LayoutCause)> = Vec::new();
+        let mut seen = std::collections::HashSet::new();
+        for doc in crate::capture::frame_documents(&self.doc)
+            .into_iter()
+            .flatten()
+        {
+            if let Some(live) = &doc.live
+                && seen.insert(Rc::as_ptr(&live.engine))
+            {
+                for (name, c) in live.engine.borrow().layout_causes() {
+                    match all.iter_mut().find(|(n, _)| *n == name) {
+                        Some((_, a)) => a.add(&c),
+                        None => all.push((name, c)),
+                    }
+                }
+            }
+        }
+        all.sort_by_key(|(n, c)| (std::cmp::Reverse((c.computed(), c.asks)), *n));
+        let mut total = pageon_js::LayoutCause::default();
+        for (_, c) in &all {
+            total.add(c);
+        }
+        all.push(("total", total));
+        let mut out = format!(
+            "{:<30} {:>8} {:>8} {:>6} {:>6} {:>7} {:>8} {:>5} {:>6} {:>5} {:>5} {:>9}\n",
+            "cause",
+            "asks",
+            "hits",
+            "kept",
+            "styles",
+            "layouts",
+            "restyles",
+            "f:new",
+            "sheets",
+            "top",
+            "log",
+            "styled"
+        );
+        for (name, c) in all {
+            out.push_str(&format!(
+                "{:<30} {:>8} {:>8} {:>6} {:>6} {:>7} {:>8} {:>5} {:>6} {:>5} {:>5} {:>9}\n",
+                name,
+                c.asks,
+                c.hits,
+                c.kept,
+                c.styles,
+                c.layouts,
+                c.restyles,
+                c.full[0],
+                c.full[1],
+                c.full[2],
+                c.full[3],
+                c.styled
+            ));
+        }
+        out.truncate(out.trim_end().len());
+        out
     }
 
     /// A snapshot. Reading it never advances the toolset or action cursor.

@@ -78,6 +78,7 @@ pub mod document {
         y: f64,
         _options: crate::generated::CaretPositionFromPointOptions,
     ) -> R<Option<Obj>> {
+        let _c = crate::realm::cause("caretPositionFromPoint");
         if doc_of(cx, this) != cx.dom().root() {
             return Ok(None);
         }
@@ -640,6 +641,7 @@ pub mod document_or_shadow_root {
         x: f64,
         y: f64,
     ) -> R<Option<Obj>> {
+        let _c = crate::realm::cause("elementFromPoint");
         let root = this.node()?;
         let hit = cx.realm.layout().element_at(x as f32, y as f32);
         Ok(hit.map(|id| Obj::Node(crate::dom::shadow::retarget(&cx.dom(), id, root))))
@@ -648,6 +650,7 @@ pub mod document_or_shadow_root {
     /// Approximate the paint stack by the hit and its flattened ancestors.
     /// Overlapping siblings underneath the hit are not included.
     pub fn elements_from_point(cx: &mut Cx<'_, '_, '_>, this: Obj, x: f64, y: f64) -> R<Vec<Obj>> {
+        let _c = crate::realm::cause("elementsFromPoint");
         let root = this.node()?;
         let mut hit = cx.realm.layout().element_at(x as f32, y as f32);
         let dom = cx.dom();

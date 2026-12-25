@@ -529,6 +529,7 @@ pub mod element {
         this: Obj,
         o: crate::generated::CheckVisibilityOptions,
     ) -> R<bool> {
+        let _c = crate::realm::cause("checkVisibility");
         let id = this.node()?;
         let layout = cx.realm.layout();
         if layout.visibility(id) == pageon_layout::Visibility::NotRendered {
@@ -569,6 +570,7 @@ pub mod element {
         this: Obj,
         arg: crate::cv::OrBool<crate::generated::ScrollIntoViewOptions>,
     ) -> R<Value> {
+        let _c = crate::realm::cause("scrollIntoView");
         let id = this.node()?;
         let (block, inline) = match &arg {
             crate::cv::OrBool::Bool(false) => ("end".to_string(), "nearest".to_string()),
@@ -586,6 +588,7 @@ pub mod element {
         y: Option<f64>,
         by: bool,
     ) -> R<Value> {
+        let _c = crate::realm::cause("scrollTo");
         let id = this.node()?;
         let s = crate::dom::scroll::scroller_of(cx, id);
         let (ox, oy) = crate::dom::scroll::offset(cx, s);
@@ -621,11 +624,13 @@ pub mod element {
     }
 
     pub fn get_bounding_client_rect(cx: &mut Cx<'_, '_, '_>, this: Obj) -> R<Obj> {
+        let _c = crate::realm::cause("getBoundingClientRect");
         let r = rect(cx, this.node()?);
         Ok(rect_obj(cx, r))
     }
 
     pub fn get_client_rects(cx: &mut Cx<'_, '_, '_>, this: Obj) -> R<Obj> {
+        let _c = crate::realm::cause("getClientRects");
         let r = rect(cx, this.node()?).map(|r| {
             vec![[
                 f64::from(r.x),
@@ -651,6 +656,7 @@ pub mod element {
     }
 
     pub fn get_client_width(cx: &mut Cx<'_, '_, '_>, this: Obj) -> R<i32> {
+        let _c = crate::realm::cause("clientWidth");
         let id = this.node()?;
         if is_root_element(cx, id) {
             return Ok(viewport(cx).0);
@@ -665,6 +671,7 @@ pub mod element {
     }
 
     pub fn get_client_height(cx: &mut Cx<'_, '_, '_>, this: Obj) -> R<i32> {
+        let _c = crate::realm::cause("clientHeight");
         let id = this.node()?;
         if is_root_element(cx, id) {
             return Ok(viewport(cx).1);
@@ -688,6 +695,7 @@ pub mod element {
     /// not depend on layout, so no layout runs); 0 for an element without a box or with an
     /// inline one, as in browsers.
     fn border_inset(cx: &Cx<'_, '_, '_>, id: NodeId, prop: &str) -> i32 {
+        let _c = crate::realm::cause("clientTop");
         let styles = cx.realm.styles();
         match styles.style(id, "display").as_deref() {
             None | Some("none" | "contents" | "inline") => 0,
@@ -701,6 +709,7 @@ pub mod element {
     /// The content size: the client size plus how far it scrolls (the document's size for the
     /// document element).
     pub fn get_scroll_width(cx: &mut Cx<'_, '_, '_>, this: Obj) -> R<i32> {
+        let _c = crate::realm::cause("scrollWidth");
         let id = this.node()?;
         let s = crate::dom::scroll::scroller_of(cx, id);
         let (mx, _) = crate::dom::scroll::range(cx, s);
@@ -708,6 +717,7 @@ pub mod element {
     }
 
     pub fn get_scroll_height(cx: &mut Cx<'_, '_, '_>, this: Obj) -> R<i32> {
+        let _c = crate::realm::cause("scrollHeight");
         let id = this.node()?;
         let s = crate::dom::scroll::scroller_of(cx, id);
         let (_, my) = crate::dom::scroll::range(cx, s);
@@ -715,11 +725,13 @@ pub mod element {
     }
 
     pub fn get_scroll_top(cx: &mut Cx<'_, '_, '_>, this: Obj) -> R<f64> {
+        let _c = crate::realm::cause("scrollTop");
         let s = crate::dom::scroll::scroller_of(cx, this.node()?);
         Ok(crate::dom::scroll::offset(cx, s).1)
     }
 
     pub fn set_scroll_top(cx: &mut Cx<'_, '_, '_>, this: Obj, v: f64) -> R<()> {
+        let _c = crate::realm::cause("scrollTop=");
         let s = crate::dom::scroll::scroller_of(cx, this.node()?);
         let (x, _) = crate::dom::scroll::offset(cx, s);
         crate::dom::scroll::set(cx, s, x, finite(v));
@@ -727,11 +739,13 @@ pub mod element {
     }
 
     pub fn get_scroll_left(cx: &mut Cx<'_, '_, '_>, this: Obj) -> R<f64> {
+        let _c = crate::realm::cause("scrollLeft");
         let s = crate::dom::scroll::scroller_of(cx, this.node()?);
         Ok(crate::dom::scroll::offset(cx, s).0)
     }
 
     pub fn set_scroll_left(cx: &mut Cx<'_, '_, '_>, this: Obj, v: f64) -> R<()> {
+        let _c = crate::realm::cause("scrollLeft=");
         let s = crate::dom::scroll::scroller_of(cx, this.node()?);
         let (_, y) = crate::dom::scroll::offset(cx, s);
         crate::dom::scroll::set(cx, s, finite(v), y);
@@ -979,6 +993,7 @@ pub mod html_element {
     }
 
     pub fn get_offset_parent(cx: &mut Cx<'_, '_, '_>, this: Obj) -> R<Option<Obj>> {
+        let _c = crate::realm::cause("offsetParent");
         Ok(offset_parent(cx, this.node()?).map(Obj::Node))
     }
 
@@ -1004,18 +1019,22 @@ pub mod html_element {
     }
 
     pub fn get_offset_top(cx: &mut Cx<'_, '_, '_>, this: Obj) -> R<i32> {
+        let _c = crate::realm::cause("offsetTop");
         Ok(offset(cx, this.node()?).1.round() as i32)
     }
 
     pub fn get_offset_left(cx: &mut Cx<'_, '_, '_>, this: Obj) -> R<i32> {
+        let _c = crate::realm::cause("offsetLeft");
         Ok(offset(cx, this.node()?).0.round() as i32)
     }
 
     pub fn get_offset_width(cx: &mut Cx<'_, '_, '_>, this: Obj) -> R<i32> {
+        let _c = crate::realm::cause("offsetWidth");
         Ok(rect(cx, this.node()?).map_or(0, |r| r.width.round() as i32))
     }
 
     pub fn get_offset_height(cx: &mut Cx<'_, '_, '_>, this: Obj) -> R<i32> {
+        let _c = crate::realm::cause("offsetHeight");
         Ok(rect(cx, this.node()?).map_or(0, |r| r.height.round() as i32))
     }
 }
@@ -1127,6 +1146,7 @@ pub mod svg_graphics_element {
         this: Obj,
         _o: crate::generated::SVGBoundingBoxOptions,
     ) -> R<Obj> {
+        let _c = crate::realm::cause("getBBox");
         let r = rect(cx, this.node()?).map_or([0.0; 4], |r| {
             [0.0, 0.0, f64::from(r.width), f64::from(r.height)]
         });

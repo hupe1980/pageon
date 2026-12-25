@@ -733,6 +733,7 @@ pub(crate) fn sel_ctx(cx: &Cx<'_, '_, '_>) -> (Option<NodeId>, Vec<NodeId>) {
 
 /// The left edge of an element's box (0 without a box).
 pub(crate) fn elements_rect_x(cx: &Cx<'_, '_, '_>, n: NodeId) -> f64 {
+    let _c = crate::realm::cause("MouseEvent.offsetX");
     cx.realm
         .layout()
         .client_rect(n)
@@ -741,6 +742,7 @@ pub(crate) fn elements_rect_x(cx: &Cx<'_, '_, '_>, n: NodeId) -> f64 {
 
 /// The top edge of an element's box (0 without a box).
 pub(crate) fn elements_rect_y(cx: &Cx<'_, '_, '_>, n: NodeId) -> f64 {
+    let _c = crate::realm::cause("MouseEvent.offsetY");
     cx.realm
         .layout()
         .client_rect(n)

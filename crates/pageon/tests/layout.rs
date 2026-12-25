@@ -203,3 +203,45 @@ fn the_base_url_resolves_scripts_sheets_and_links() {
     let links = doc.markdown_links(Viewport::default(), pageon::Budget::o200k(4000));
     assert!(links.contains("https://a.test/app/next"), "{links}");
 }
+
+/// `--dump layouts` names what made the page compute layouts: a read of a size after a change
+/// costs one layout under its own name; a second read with nothing changed is answered from
+/// what is at hand.
+#[test]
+fn the_layouts_dump_names_each_cause() {
+    let log = common::site(vec![common::html(
+        "https://causes.test/",
+        "<!doctype html><div id=a>a</div><script>\
+         a.style.width = '10px'; a.offsetWidth; a.offsetWidth;\
+         a.style.width = '20px'; a.getBoundingClientRect();\
+         </script>",
+    )]);
+    let env = pageon::Replay::new(log);
+    let s = pageon::Session::new(&env);
+    let tab = s
+        .open("https://causes.test/", pageon::LoadOptions::default())
+        .unwrap_or_else(|e| panic!("{e}"));
+    let v = tab.view(
+        pageon::Dump::Layouts,
+        pageon::Viewport::default(),
+        pageon::Budget::o200k(4000),
+    );
+    let row = |name: &str| -> Vec<u64> {
+        v.lines()
+            .find(|l| l.split_whitespace().next() == Some(name))
+            .unwrap_or_else(|| panic!("no {name}: {v}"))
+            .split_whitespace()
+            .skip(1)
+            .map(|n| n.parse().unwrap_or_else(|e| panic!("{e}: {v}")))
+            .collect()
+    };
+    // asks hits kept styles layouts …
+    let w = row("offsetWidth");
+    assert_eq!((w[0], w[1], w[4]), (2, 1, 1), "{v}");
+    let r = row("getBoundingClientRect");
+    assert_eq!((r[0], r[1], r[4]), (1, 0, 1), "{v}");
+    assert!(
+        v.lines().last().is_some_and(|l| l.starts_with("total")),
+        "{v}"
+    );
+}

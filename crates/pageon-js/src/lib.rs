@@ -37,7 +37,7 @@ pub use dom::webmcp::{Api as ToolApi, READY_TIMEOUT_MS, ToolInfo};
 pub use engine::{Engine, Limits, RealmConfig, ScrollOffsets, Settled};
 pub use eval::{Arg, Handle, PromiseState, Thrown};
 pub use modules::{ScriptKind, script_kind};
-pub use realm::{Dialog, MAX_PER_ACTION, NavRequest, Target};
+pub use realm::{Dialog, LayoutCause, MAX_PER_ACTION, NavRequest, Target};
 pub use serialize::{Depth, LocalKey, LocalValue};
 
 /// A CSS selector list matched as `querySelectorAll` matches it (Stylo's parser), for hosts

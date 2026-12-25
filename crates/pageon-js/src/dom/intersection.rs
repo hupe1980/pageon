@@ -245,6 +245,7 @@ pub mod intersection_observer_entry {
 
 /// The intersection of a target with the root (the viewport, or an element's box).
 fn compute(cx: &Cx<'_, '_, '_>, root: Option<NodeId>, target: NodeId, time: f64) -> EntryData {
+    let _c = crate::realm::cause("IntersectionObserver");
     let as_rect = |r: pageon_layout::Rect| {
         [
             f64::from(r.x),

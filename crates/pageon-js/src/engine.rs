@@ -1493,6 +1493,7 @@ impl Engine {
         if self.exhausted() || realm >= self.realms.len() {
             return None;
         }
+        let _c = crate::realm::cause("input");
         let (out, fired) = self.guarded(|e| e.with_cx(realm, f));
         self.terminated(fired, what);
         out.and_then(Result::ok)
@@ -2151,6 +2152,22 @@ impl Engine {
         self.realm(realm).map_or(0, |r| r.st.borrow().layouts)
     }
 
+    /// What asked for styles and layouts in every document of the page, and what each ask
+    /// cost: the most computing cause first.
+    pub fn layout_causes(&self) -> Vec<(&'static str, crate::LayoutCause)> {
+        let mut all: Vec<(&'static str, crate::LayoutCause)> = Vec::new();
+        for (_, realm) in &self.realms {
+            for (name, c) in realm.causes.borrow().iter() {
+                match all.iter_mut().find(|(n, _)| n == name) {
+                    Some((_, a)) => a.add(c),
+                    None => all.push((name, *c)),
+                }
+            }
+        }
+        all.sort_by_key(|(n, c)| (std::cmp::Reverse((c.computed(), c.asks)), *n));
+        all
+    }
+
     /// Whether script changed an iframe in a realm since the last call (frames must be loaded).
     pub fn take_frames_changed(&mut self, realm: usize) -> bool {
         self.realm(realm)
@@ -2645,6 +2662,8 @@ pub(crate) fn new_realm(
         shared,
         worlds: RefCell::new(Vec::new()),
         worker,
+        causes: RefCell::new(Vec::new()),
+        last_cause: std::cell::Cell::new(0),
     })
 }
 

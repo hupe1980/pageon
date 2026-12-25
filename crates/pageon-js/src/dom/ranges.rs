@@ -432,6 +432,7 @@ pub(crate) fn text(dom: &Dom, s: Boundary, e: Boundary) -> String {
 /// The client rectangles of a range: its text from layout, and the border boxes of the
 /// elements it contains whose parents it does not.
 pub(crate) fn rects(cx: &Cx<'_, '_, '_>, s: Boundary, e: Boundary) -> Vec<pageon_layout::Rect> {
+    let _c = crate::realm::cause("Range rects");
     let layout = cx.realm.layout();
     let dom = cx.dom();
     let mut out = Vec::new();
