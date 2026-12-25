@@ -1,5 +1,6 @@
 //! CSS selectors over pageon-dom: Stylo's parser and pseudo-classes, `selectors`' matching.
 
+use std::cell::RefCell;
 use std::ptr::NonNull;
 
 use pageon_dom::{Dom, Edge, NodeData, NodeId};
@@ -8,11 +9,12 @@ use selectors::matching::{
     ElementSelectorFlags, MatchingContext, MatchingForInvalidation, MatchingMode,
     NeedsSelectorFlags, QuirksMode, SelectorCaches,
 };
+use selectors::parser::{Combinator, Component};
 use selectors::{OpaqueElement, SelectorList};
 use style::selector_parser::{NonTSPseudoClass, PseudoElement, SelectorImpl, SelectorParser};
 use style::stylesheets::UrlExtraData;
 use style::values::AtomString;
-use style::{CaseSensitivityExt, LocalName, Namespace};
+use style::{LocalName, Namespace};
 
 use crate::cv::{Error, R};
 
@@ -95,11 +97,7 @@ impl selectors::Element for El<'_> {
     type Impl = SelectorImpl;
 
     fn opaque(&self) -> OpaqueElement {
-        let key = ((self.id.index() as usize) << 1 | 1).max(1);
-        NonNull::new(std::ptr::without_provenance_mut::<()>(key)).map_or_else(
-            || OpaqueElement::from_ptr(NonNull::<()>::dangling()),
-            OpaqueElement::from_ptr,
-        )
+        opaque(self.id)
     }
 
     fn parent_element(&self) -> Option<Self> {
@@ -286,13 +284,13 @@ impl selectors::Element for El<'_> {
 
     fn has_id(&self, id: &style::values::AtomIdent, cs: CaseSensitivity) -> bool {
         self.attr("id")
-            .is_some_and(|v| cs.eq_atom(&style::Atom::from(v), id))
+            .is_some_and(|v| cs.eq(v.as_bytes(), id.0.as_bytes()))
     }
 
     fn has_class(&self, name: &style::values::AtomIdent, cs: CaseSensitivity) -> bool {
         self.attr("class").is_some_and(|c| {
             c.split_ascii_whitespace()
-                .any(|v| cs.eq_atom(&style::Atom::from(v), name))
+                .any(|v| cs.eq(v.as_bytes(), name.0.as_bytes()))
         })
     }
 
@@ -332,52 +330,264 @@ impl selectors::Element for El<'_> {
 }
 
 /// A parsed selector list.
+#[derive(Clone)]
 pub struct Selectors(SelectorList<SelectorImpl>);
+
+/// Most parsed selector lists kept for the next call with the same text.
+const KEPT: usize = 256;
+/// Longest text kept.
+const KEPT_LEN: usize = 1024;
+
+thread_local! {
+    /// Parsed lists by text. What a selector means does not depend on the page.
+    static PARSED: RefCell<foldhash::HashMap<Box<str>, Selectors>> = RefCell::default();
+    static ABOUT_BLANK: Option<UrlExtraData> =
+        url::Url::parse("about:blank").ok().map(UrlExtraData::from);
+}
 
 /// Parses a selector list; invalid input is a `SyntaxError`.
 pub fn parse(selector: &str) -> R<Selectors> {
-    let url =
-        UrlExtraData::from(url::Url::parse("about:blank").map_err(|e| Error::Type(e.to_string()))?);
-    SelectorParser::parse_author_origin_no_namespace(selector, &url)
+    if let Some(kept) = PARSED.with_borrow(|p| p.get(selector).cloned()) {
+        return Ok(kept);
+    }
+    let parsed = ABOUT_BLANK
+        .with(|url| SelectorParser::parse_author_origin_no_namespace(selector, url.as_ref()?).ok())
         .map(Selectors)
-        .map_err(|_| {
+        .ok_or_else(|| {
             Error::dom(
                 "SyntaxError",
                 format!("'{selector}' is not a valid selector."),
             )
-        })
+        })?;
+    if selector.len() <= KEPT_LEN {
+        PARSED.with_borrow_mut(|p| {
+            if p.len() >= KEPT {
+                p.clear();
+            }
+            p.insert(selector.into(), parsed.clone());
+        });
+    }
+    Ok(parsed)
+}
+
+/// Where a query looks.
+enum Start {
+    /// At every element below a node.
+    Below(NodeId),
+    /// At these elements.
+    These(Vec<NodeId>),
 }
 
 impl Selectors {
-    /// Whether element `id` matches.
-    pub fn matches(&self, dom: &Dom, id: NodeId, cx: Ctx<'_>) -> bool {
-        if !El::is_element(dom, id) {
-            return false;
-        }
+    /// Runs `f` with the one matching context of a query. `:scope` is `scope`, or the root
+    /// element when that is not an element.
+    fn matching<T>(
+        &self,
+        dom: &Dom,
+        scope: NodeId,
+        f: impl FnOnce(&mut MatchingContext<'_, SelectorImpl>) -> T,
+    ) -> T {
         let mut caches = SelectorCaches::default();
         let mut mc = MatchingContext::new(
             MatchingMode::Normal,
             None,
             &mut caches,
-            QuirksMode::NoQuirks,
+            match dom.quirks_mode {
+                pageon_dom::QuirksMode::Quirks => QuirksMode::Quirks,
+                pageon_dom::QuirksMode::LimitedQuirks => QuirksMode::LimitedQuirks,
+                pageon_dom::QuirksMode::NoQuirks => QuirksMode::NoQuirks,
+            },
             NeedsSelectorFlags::No,
             MatchingForInvalidation::No,
         );
-        selectors::matching::matches_selector_list(&self.0, El { dom, id, cx }, &mut mc)
+        mc.scope_element = El::is_element(dom, scope).then(|| opaque(scope));
+        f(&mut mc)
+    }
+
+    /// Whether element `id` matches; `:scope` is `scope`.
+    pub fn matches(&self, dom: &Dom, id: NodeId, scope: NodeId, cx: Ctx<'_>) -> bool {
+        El::is_element(dom, id)
+            && self.matching(dom, scope, |mc| {
+                selectors::matching::matches_selector_list(&self.0, El { dom, id, cx }, mc)
+            })
+    }
+
+    /// The nearest of `id` and its ancestors that matches; `:scope` is `id`.
+    pub fn closest(&self, dom: &Dom, id: NodeId, cx: Ctx<'_>) -> Option<NodeId> {
+        self.matching(dom, id, |mc| {
+            std::iter::successors(Some(id), |&n| dom.parent(n))
+                .filter(|&n| El::is_element(dom, n))
+                .find(|&id| {
+                    selectors::matching::matches_selector_list(&self.0, El { dom, id, cx }, mc)
+                })
+        })
     }
 
     /// Matching descendants of `root` in tree order (`first`: stop at the first).
     pub fn query(&self, dom: &Dom, root: NodeId, cx: Ctx<'_>, first: bool) -> Vec<NodeId> {
         let mut out = Vec::new();
-        for e in dom.traverse(root) {
-            let Edge::Enter(id) = e else { continue };
-            if id != root && self.matches(dom, id, cx) {
-                out.push(id);
-                if first {
-                    break;
+        self.matching(dom, root, |mc| {
+            // Whether the query goes on after `id`.
+            let mut look = |id: NodeId| {
+                if El::is_element(dom, id)
+                    && selectors::matching::matches_selector_list(&self.0, El { dom, id, cx }, mc)
+                {
+                    out.push(id);
+                }
+                !first || out.is_empty()
+            };
+            match self.start(dom, root) {
+                Start::These(ids) => {
+                    let _ = ids.into_iter().all(look);
+                }
+                Start::Below(from) => {
+                    let _ = dom.traverse(from).all(|e| match e {
+                        Edge::Enter(id) if id != from => look(id),
+                        _ => true,
+                    });
+                }
+            }
+        });
+        out
+    }
+
+    /// An id in the selector says where matches can be: on the elements that carry it, or
+    /// below the one that does. Not in quirks mode, where ids ignore case.
+    fn start(&self, dom: &Dom, root: NodeId) -> Start {
+        let everywhere = Start::Below(root);
+        let [selector] = self.0.slice() else {
+            return everywhere;
+        };
+        if dom.quirks_mode == pageon_dom::QuirksMode::Quirks {
+            return everywhere;
+        }
+        let mut compound = selector.iter();
+        let mut subject = true;
+        loop {
+            let mut id = None;
+            for c in &mut compound {
+                if let Component::ID(v) = c {
+                    id = Some(v);
+                }
+            }
+            if let Some(id) = id {
+                if subject {
+                    return dom.all_by_id(root, &id.0).map_or(everywhere, Start::These);
+                }
+                // The element may be outside `root`: a selector is matched against the tree.
+                let Some(top) = std::iter::once(root).chain(dom.ancestors(root)).last() else {
+                    return everywhere;
+                };
+                return match dom.all_by_id(top, &id.0).as_deref() {
+                    _ if dom.get(top).and_then(|n| n.attr("id")) == Some(&*id.0) => everywhere,
+                    Some([]) => Start::These(Vec::new()),
+                    Some(&[one]) if dom.is_inclusive_ancestor(one, root) => everywhere,
+                    Some(&[one]) if dom.is_inclusive_ancestor(root, one) => Start::Below(one),
+                    Some([_]) => Start::These(Vec::new()),
+                    _ => everywhere,
+                };
+            }
+            match compound.next_sequence() {
+                Some(Combinator::Child | Combinator::Descendant) => subject = false,
+                _ => return everywhere,
+            }
+        }
+    }
+}
+
+fn opaque(id: NodeId) -> OpaqueElement {
+    let key = ((id.index() as usize) << 1 | 1).max(1);
+    NonNull::new(std::ptr::without_provenance_mut::<()>(key)).map_or_else(
+        || OpaqueElement::from_ptr(NonNull::<()>::dangling()),
+        OpaqueElement::from_ptr,
+    )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use pageon_dom::{ParseOptions, parse_document};
+
+    const NONE: Ctx<'static> = Ctx {
+        focused: None,
+        modals: &[],
+    };
+
+    /// A query answers as asking each descendant does, wherever it starts.
+    #[test]
+    fn queries_equal_asking_every_element() {
+        let body = "<div id=a class='x Y'><p id=b class=x><i id=d></i><i class=y></i></p>\
+             <p id=dup><b id=c>1</b></p></div><ul id=e><li class=x><li id=dup class=Y><b>2</b></ul>";
+        for doctype in ["<!doctype html>", ""] {
+            let dom = parse_document(&format!("{doctype}{body}"), ParseOptions::default());
+            let all: Vec<NodeId> = (0..dom.index_bound())
+                .filter_map(|i| dom.node_at(i))
+                .collect();
+            for selector in [
+                "#a",
+                "#A",
+                "#dup",
+                "#none",
+                "p#dup",
+                "#a .x",
+                "#a > p > i",
+                "#dup b",
+                "#none b",
+                "#b ~ p b",
+                "#b + #dup b",
+                "#a, #e",
+                ".x",
+                ".X",
+                ".y",
+                "li.y b",
+                "b, i, p",
+                ":scope > p",
+                ":scope .x",
+                ":scope",
+                "#a :scope i",
+                "p:not(#b)",
+                ":is(#a, #e) b",
+                "li:nth-child(2)",
+                "[id]",
+                "*",
+                "#e > :first-child",
+                "html #a b",
+            ] {
+                let s = parse(selector).unwrap_or_else(|_| panic!("{selector}"));
+                for &root in &all {
+                    let each: Vec<NodeId> = dom
+                        .traverse(root)
+                        .filter_map(|e| match e {
+                            Edge::Enter(n) if n != root && s.matches(&dom, n, root, NONE) => {
+                                Some(n)
+                            }
+                            _ => None,
+                        })
+                        .collect();
+                    assert_eq!(
+                        s.query(&dom, root, NONE, false),
+                        each,
+                        "{selector} {root:?}"
+                    );
+                    assert_eq!(
+                        s.query(&dom, root, NONE, true),
+                        each.first().copied().into_iter().collect::<Vec<_>>(),
+                        "{selector} first"
+                    );
                 }
             }
         }
-        out
+    }
+
+    #[test]
+    fn kept_selectors_are_bounded() {
+        for i in 0..1000 {
+            assert!(parse(&format!(".c{i}")).is_ok());
+        }
+        assert!(parse(&format!(".{}", "x".repeat(2000))).is_ok());
+        PARSED.with_borrow(|p| {
+            assert!(p.len() <= KEPT);
+            assert!(p.keys().all(|k| k.len() <= KEPT_LEN));
+        });
     }
 }

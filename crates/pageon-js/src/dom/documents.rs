@@ -744,17 +744,7 @@ pub mod non_element_parent_node {
         }
         let root = this.node()?;
         let dom = cx.dom();
-        Ok(dom
-            .traverse(root)
-            .find_map(|e| match e {
-                pageon_dom::Edge::Enter(n)
-                    if n != root && dom.get(n).and_then(|x| x.attr("id")) == Some(id.as_str()) =>
-                {
-                    Some(n)
-                }
-                _ => None,
-            })
-            .map(Obj::Node))
+        Ok(dom.find_by_id(root, &id).map(Obj::Node))
     }
 }
 

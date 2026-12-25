@@ -171,6 +171,13 @@ fn listeners_and_observers_get_their_own_worlds_objects() {
             })
             .unwrap_or_else(|| panic!("#b"))
     };
+    // A handler set in one world is not the other's.
+    let handler = "String(document.getElementById('b').onclick)";
+    assert_eq!(eval(&mut e, main, handler), json!("null"));
+    assert_eq!(
+        eval(&mut e, w, handler),
+        json!("() => log.push('world handler')")
+    );
     e.click(main, node, None);
     eval(
         &mut e,

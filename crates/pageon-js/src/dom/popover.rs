@@ -160,10 +160,7 @@ fn invoker_target(cx: &Cx<'_, '_, '_>, el: NodeId) -> Option<(NodeId, String)> {
         .map(str::to_ascii_lowercase)
         .filter(|a| a == "show" || a == "hide")
         .unwrap_or_else(|| "toggle".into());
-    let target = dom.traverse(dom.root()).find_map(|e| match e {
-        pageon_dom::Edge::Enter(t) if dom.get(t).and_then(|x| x.attr("id")) == Some(id) => Some(t),
-        _ => None,
-    })?;
+    let target = dom.find_by_id(dom.root(), id)?;
     drop(dom);
     state(cx, target).map(|_| (target, action))
 }
@@ -231,17 +228,7 @@ pub mod popover_target_attributes {
             .and_then(|n| n.attr("popovertarget").map(str::to_string));
         let Some(want) = want else { return Ok(None) };
         let dom = cx.dom();
-        Ok(dom
-            .traverse(dom.root())
-            .find_map(|e| match e {
-                pageon_dom::Edge::Enter(t)
-                    if dom.get(t).and_then(|x| x.attr("id")) == Some(want.as_str()) =>
-                {
-                    Some(t)
-                }
-                _ => None,
-            })
-            .map(Obj::Node))
+        Ok(dom.find_by_id(dom.root(), &want).map(Obj::Node))
     }
 
     pub fn set_popover_target_element(cx: &mut Cx<'_, '_, '_>, this: Obj, v: Option<Obj>) -> R<()> {

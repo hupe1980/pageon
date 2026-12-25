@@ -6,6 +6,20 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Breaking changes
+
+- `pageon_dom::Dom::get_mut` is no longer public; use the setters.
+
+### Changed
+
+- Pages take about 7 % less CPU on nine recorded sites (up to 15 % on github.com): `getElementById`, `window[name]`, id selectors and `compareDocumentPosition` no longer walk the document, and calls from scripts reach it faster.
+- `pageon fetch` exits once its output is written, without freeing the page first.
+
+### Fixed
+
+- `:scope` in `querySelector`, `querySelectorAll`, `matches` and `closest` is the element asked.
+- Class and id selectors ignore case in quirks mode documents.
+
 ## [0.12.0] - 2026-12-25
 
 ### Breaking changes

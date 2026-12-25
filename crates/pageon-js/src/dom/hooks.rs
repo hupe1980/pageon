@@ -389,8 +389,7 @@ fn with_cx<T>(
     iface: Iface,
     f: impl FnOnce(&mut Cx<'_, '_, '_>, Obj) -> Option<T>,
 ) -> Option<T> {
-    let realm = crate::realm::current(scope)?;
-    let world = crate::realm::current_world(scope);
+    let (realm, world) = crate::realm::current(scope)?;
     let mut cx = Cx {
         scope,
         realm,
@@ -510,8 +509,7 @@ fn with_cx_any<T>(
     this: v8::Local<'_, v8::Object>,
     f: impl FnOnce(&mut Cx<'_, '_, '_>, Obj, Iface) -> Option<T>,
 ) -> Option<T> {
-    let realm = crate::realm::current(scope)?;
-    let world = crate::realm::current_world(scope);
+    let (realm, world) = crate::realm::current(scope)?;
     let mut cx = Cx {
         scope,
         realm,
@@ -868,10 +866,9 @@ fn window_named<'s>(
     let Some(name) = key_string(scope, key).filter(|n| !n.is_empty()) else {
         return v8::Intercepted::kNo;
     };
-    let Some(realm) = crate::realm::current(scope) else {
+    let Some((realm, world)) = crate::realm::current(scope) else {
         return v8::Intercepted::kNo;
     };
-    let world = crate::realm::current_world(scope);
     let mut cx = Cx {
         scope,
         realm,
@@ -883,29 +880,13 @@ fn window_named<'s>(
     }
     let found = {
         let dom = cx.realm.dom.borrow();
-        let by_id = dom.traverse(dom.root()).find_map(|e| match e {
-            pageon_dom::Edge::Enter(n)
-                if dom.get(n).and_then(|x| x.attr("id")) == Some(name.as_str()) =>
-            {
-                Some(n)
-            }
-            _ => None,
-        });
-        by_id.or_else(|| {
-            dom.traverse(dom.root()).find_map(|e| match e {
-                pageon_dom::Edge::Enter(n)
-                    if dom.get(n).is_some_and(|x| {
-                        x.attr("name") == Some(name.as_str())
-                            && ["a", "embed", "form", "iframe", "img", "object"]
-                                .iter()
-                                .any(|t| x.is_html(t))
-                    }) =>
-                {
-                    Some(n)
-                }
-                _ => None,
-            })
-        })
+        let named = |n: &pageon_dom::Node| {
+            ["a", "embed", "form", "iframe", "img", "object"]
+                .iter()
+                .any(|t| n.is_html(t))
+        };
+        dom.find_by_id(dom.root(), &name)
+            .or_else(|| dom.find_by_name(dom.root(), &name, named))
     };
     let Some(node) = found else {
         return v8::Intercepted::kNo;

@@ -1490,9 +1490,13 @@ impl<E: Env> Sandbox<E> {
 
     /// Closes tab `id`.
     pub fn close_tab(&mut self, id: u32) {
+        self.end_tab(id, false);
+    }
+
+    fn end_tab(&mut self, id: u32, exit: bool) {
         self.tabs.remove(&id);
         if self.broken.is_none() {
-            let _: Result<serde_json::Value, _> = self.call(Op::Close { tab: id });
+            let _: Result<serde_json::Value, _> = self.call(Op::Close { tab: id, exit });
         }
     }
 
@@ -1649,6 +1653,15 @@ impl<E: Env> RemoteTab<'_, E> {
     /// The page's status line, HTTP status and the site's refusal.
     pub fn status(&mut self) -> Result<(String, u16, Option<crate::Refusal>), SandboxError> {
         self.sandbox.status_tab(self.id)
+    }
+}
+
+impl<E: Env> RemoteTab<'_, E> {
+    /// Ends the page when its sandbox is about to end (see [`Tab::leave`](crate::Tab::leave)).
+    pub fn leave(self) {
+        let mut tab = std::mem::ManuallyDrop::new(self);
+        let id = tab.id;
+        tab.sandbox.end_tab(id, true);
     }
 }
 
@@ -1815,7 +1828,7 @@ impl Serving {
             | Op::Screenshot { tab: t, .. }
             | Op::Crop { tab: t, .. }
             | Op::Url { tab: t }
-            | Op::Close { tab: t } => Self {
+            | Op::Close { tab: t, .. } => Self {
                 allow_private: tabs.get(t).is_some_and(|p| p.0),
                 loopback: tab(t).1,
                 ..Self::default()

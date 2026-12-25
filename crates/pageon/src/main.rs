@@ -1486,6 +1486,7 @@ fn fetch(env: &dyn Env, f: Fetch<'_>, output: &mut Output) -> Result<Printed, Ex
                 };
                 text.push_str(&painted(img, path)?);
             }
+            tab.leave();
             (text, code, refusal)
         };
         if f.session.save_state.is_some() {
@@ -1543,7 +1544,7 @@ fn fetch(env: &dyn Env, f: Fetch<'_>, output: &mut Output) -> Result<Printed, Ex
     }
     let status = tab.status();
     let refusal = tab.document().refusal().cloned();
-    drop(tab);
+    tab.leave();
     save_state(f.session, &session.storage_state())?;
     Ok((text, status, refusal))
 }

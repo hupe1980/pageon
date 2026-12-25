@@ -12,9 +12,10 @@ use crate::generated::Iface;
 use crate::{PageError, PageErrorKind};
 
 thread_local! {
-    /// Live realms by key: a context finds its realm through a private property of its global
-    /// (context slots use weak handles, which shared isolates do not support).
-    static REALMS: RefCell<HashMap<u32, Rc<Realm>>> = RefCell::new(HashMap::new());
+    /// Live contexts' realms and worlds by key: a context finds its entry through a private
+    /// property of its global (context slots use weak handles, which shared isolates do not
+    /// support).
+    static REALMS: RefCell<foldhash::HashMap<u32, (Rc<Realm>, u32)>> = RefCell::default();
     static NEXT_KEY: std::cell::Cell<u32> = const { std::cell::Cell::new(1) };
     /// What asks for styles or a layout now (see [`cause`]).
     static CAUSE: std::cell::Cell<&'static str> = const { std::cell::Cell::new("other") };
@@ -79,14 +80,32 @@ impl LayoutCause {
     }
 }
 
-fn realm_key<'s>(scope: &v8::PinScope<'s, '_>) -> v8::Local<'s, v8::Private> {
+/// The private property a window's global holds its registry key in, kept by the isolate:
+/// making the name again for each call cost more than the lookup itself.
+struct Key(v8::Global<v8::Private>);
+
+/// Readies an isolate for [`register`].
+pub(crate) fn prepare(scope: &mut v8::PinScope<'_, '_, ()>) {
     let name = v8::String::new(scope, "pageon.realm");
-    v8::Private::for_api(scope, name)
+    let key = v8::Private::for_api(scope, name);
+    let key = Key(v8::Global::new(scope, key));
+    scope.set_slot(key);
 }
 
-fn world_key<'s>(scope: &v8::PinScope<'s, '_>) -> v8::Local<'s, v8::Private> {
-    let name = v8::String::new(scope, "pageon.world");
-    v8::Private::for_api(scope, name)
+/// The registry key a global holds (`None`: not a global of an engine).
+fn key_of(scope: &v8::PinScope<'_, '_>, global: v8::Local<'_, v8::Object>) -> Option<u32> {
+    let key = v8::Local::new(scope, &scope.get_slot::<Key>()?.0);
+    let v = global.get_private(scope, key)?;
+    v.is_uint32().then(|| v.uint32_value(scope)).flatten()
+}
+
+/// The realm and world of the context with this global.
+fn entry(
+    scope: &v8::PinScope<'_, '_>,
+    global: v8::Local<'_, v8::Object>,
+) -> Option<(Rc<Realm>, u32)> {
+    let key = key_of(scope, global)?;
+    REALMS.with(|r| r.borrow().get(&key).cloned())
 }
 
 /// The most isolated worlds one document may have.
@@ -100,21 +119,18 @@ pub(crate) fn register(
     realm: Rc<Realm>,
     world: u32,
 ) -> u32 {
-    let key = NEXT_KEY.with(|k| {
+    let id = NEXT_KEY.with(|k| {
         let v = k.get();
         k.set(v.wrapping_add(1).max(1));
         v
     });
-    REALMS.with(|r| r.borrow_mut().insert(key, realm));
-    let private = realm_key(scope);
-    let value = v8::Integer::new_from_unsigned(scope, key);
-    global.set_private(scope, private, value.into());
-    if world > 0 {
-        let private = world_key(scope);
-        let value = v8::Integer::new_from_unsigned(scope, world);
-        global.set_private(scope, private, value.into());
+    REALMS.with(|r| r.borrow_mut().insert(id, (realm, world)));
+    if let Some(key) = scope.get_slot::<Key>() {
+        let key = v8::Local::new(scope, &key.0);
+        let value = v8::Integer::new_from_unsigned(scope, id);
+        global.set_private(scope, key, value.into());
     }
-    key
+    id
 }
 
 /// The world of a context, by its global (0: the main world).
@@ -122,17 +138,7 @@ pub(crate) fn world_of_global(
     scope: &v8::PinScope<'_, '_>,
     global: v8::Local<'_, v8::Object>,
 ) -> u32 {
-    global
-        .get_private(scope, world_key(scope))
-        .filter(|v| v.is_uint32())
-        .and_then(|v| v.uint32_value(scope))
-        .unwrap_or(0)
-}
-
-/// The world of the current context.
-pub fn current_world(scope: &v8::PinScope<'_, '_>) -> u32 {
-    let global = scope.get_current_context().global(scope);
-    world_of_global(scope, global)
+    entry(scope, global).map_or(0, |(_, world)| world)
 }
 
 /// Forgets a realm (its engine is going).
@@ -144,21 +150,13 @@ pub(crate) fn unregister(key: u32) {
 /// function of another realm, as the sender of `postMessage` is.
 pub fn entered(scope: &v8::PinScope<'_, '_>) -> Option<Rc<Realm>> {
     let context = scope.get_entered_or_microtask_context();
-    let global = context.global(scope);
-    let key = global
-        .get_private(scope, realm_key(scope))?
-        .uint32_value(scope)?;
-    REALMS.with(|r| r.borrow().get(&key).cloned())
+    entry(scope, context.global(scope)).map(|(realm, _)| realm)
 }
 
-/// The realm of the current context.
-pub fn current(scope: &v8::PinScope<'_, '_>) -> Option<Rc<Realm>> {
+/// The realm and world of the current context.
+pub fn current(scope: &v8::PinScope<'_, '_>) -> Option<(Rc<Realm>, u32)> {
     let context = scope.get_current_context();
-    let global = context.global(scope);
-    let key = global
-        .get_private(scope, realm_key(scope))?
-        .uint32_value(scope)?;
-    REALMS.with(|r| r.borrow().get(&key).cloned())
+    entry(scope, context.global(scope))
 }
 
 /// The engine realm whose global (window) `o` is, if it is one.
@@ -166,12 +164,7 @@ pub(crate) fn of_global(
     scope: &v8::PinScope<'_, '_>,
     o: v8::Local<'_, v8::Object>,
 ) -> Option<usize> {
-    let key = o.get_private(scope, realm_key(scope))?;
-    if !key.is_uint32() {
-        return None;
-    }
-    let key = key.uint32_value(scope)?;
-    REALMS.with(|r| r.borrow().get(&key).map(|r| r.id))
+    entry(scope, o).map(|(realm, _)| realm.id)
 }
 
 /// An event target.

@@ -1487,6 +1487,13 @@ impl<'s, E: Env> Tab<'s, E> {
         self.intercept_drags = on;
     }
 
+    /// Ends the page when the process is about to end: its connections close, its memory is
+    /// left to the exit (freeing a large page takes a few percent of a one-shot open).
+    pub fn leave(self) {
+        self.close_streams();
+        std::mem::forget(self);
+    }
+
     /// Closes the realtime connections of the page's documents (it is going away).
     fn close_streams(&self) {
         let env = self.session.env();

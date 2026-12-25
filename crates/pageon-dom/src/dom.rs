@@ -299,6 +299,8 @@ pub struct Dom {
     /// Nodes created since the style system last took the changes (`None`: more than
     /// [`CREATED_MAX`], or a new document).
     created: Option<Vec<NodeId>>,
+    /// Nodes by `id` and `name`.
+    pub(crate) index: crate::index::Index,
 }
 
 /// Most created nodes listed between two takes; past it the style system looks at all.
@@ -437,6 +439,7 @@ impl Dom {
             script_lines: foldhash::HashMap::default(),
             ranges: crate::ranges::Ranges::default(),
             popovers: Vec::new(),
+            index: crate::index::Index::default(),
         };
         dom.root = dom.create(NodeData::Document);
         dom
@@ -514,7 +517,7 @@ impl Dom {
             next_sibling: None,
             data,
         };
-        match self.free.pop() {
+        let id = match self.free.pop() {
             Some(i) => {
                 let slot = &mut self.slots[i as usize];
                 slot.node = Some(node);
@@ -535,7 +538,11 @@ impl Dom {
                     generation: 0,
                 }
             }
+        };
+        if let Some(node) = self.slots[id.index as usize].node.as_ref() {
+            self.index.node(id, &node.data, true);
         }
+        id
     }
 
     /// The node behind a handle, or `None` if it was removed.
@@ -561,8 +568,9 @@ impl Dom {
         })
     }
 
-    /// Mutable access to a node.
-    pub fn get_mut(&mut self, id: NodeId) -> Option<&mut Node> {
+    /// Mutable access to a node (attributes change through [`Dom::set_attr`], which keeps the
+    /// index).
+    pub(crate) fn get_mut(&mut self, id: NodeId) -> Option<&mut Node> {
         // A caller may change anything: styles of the node are recomputed.
         self.log_style(StyleChange::State { element: id });
         self.raw_mut(id)
@@ -791,6 +799,7 @@ impl Dom {
             };
             slot.generation = slot.generation.wrapping_add(1);
             self.free.push(n.index);
+            self.index.node(n, &node.data, false);
             let mut c = node.first_child;
             while let Some(k) = c {
                 stack.push(k);
@@ -822,6 +831,9 @@ impl Dom {
                 None => attrs.push(Attribute::new(local, value)),
             }
         }
+        if element {
+            self.index.changed(id, local, old.as_deref(), Some(value));
+        }
         if element && old.as_deref() != Some(value) && self.is_sheet(id) {
             self.log_style(StyleChange::Sheets);
         }
@@ -852,6 +864,7 @@ impl Dom {
         {
             old = Some(attrs.remove(i).value);
         }
+        self.index.changed(id, local, old.as_deref(), None);
         if old.is_some() && self.is_sheet(id) {
             self.log_style(StyleChange::Sheets);
         }

@@ -174,10 +174,9 @@ impl Dom {
                 Position::After
             });
         }
-        Some(if self.index_of(pa[common]) < self.index_of(pb[common]) {
-            Position::Before
-        } else {
-            Position::After
+        Some(match self.sibling_order(pa[common], pb[common]) {
+            Ordering::Less => Position::Before,
+            _ => Position::After,
         })
     }
 

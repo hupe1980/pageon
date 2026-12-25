@@ -86,6 +86,9 @@ pub(crate) enum Op {
     },
     Close {
         tab: u32,
+        /// The process ends next: the page's memory is left to that.
+        #[serde(default)]
+        exit: bool,
     },
     /// Drop every tab and start a fresh session (a reset).
     Clear,

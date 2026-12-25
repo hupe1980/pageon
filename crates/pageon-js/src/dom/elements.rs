@@ -325,15 +325,7 @@ pub mod element {
             focused,
             modals: &modals,
         };
-        let dom = cx.dom();
-        let mut cur = Some(this.node()?);
-        while let Some(c) = cur {
-            if s.matches(&dom, c, ctx) {
-                return Ok(Some(Obj::Node(c)));
-            }
-            cur = dom.parent(c);
-        }
-        Ok(None)
+        Ok(s.closest(&cx.dom(), this.node()?, ctx).map(Obj::Node))
     }
 
     pub fn matches(cx: &mut Cx<'_, '_, '_>, this: Obj, selector: String) -> R<bool> {
@@ -343,7 +335,8 @@ pub mod element {
             focused,
             modals: &modals,
         };
-        Ok(s.matches(&cx.dom(), this.node()?, ctx))
+        let id = this.node()?;
+        Ok(s.matches(&cx.dom(), id, id, ctx))
     }
 
     pub fn webkit_matches_selector(

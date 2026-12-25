@@ -575,6 +575,7 @@ impl Engine {
         let templates = {
             let hs = std::pin::pin!(v8::HandleScope::new(&mut isolate));
             let hs = &mut hs.init();
+            crate::realm::prepare(hs);
             match blob {
                 Some(_) => crate::snapshot::templates(hs),
                 None => crate::generated::templates(hs),
@@ -2672,7 +2673,7 @@ fn host_now(
     _args: v8::FunctionCallbackArguments,
     mut rv: v8::ReturnValue,
 ) {
-    if let Some(r) = crate::realm::current(scope) {
+    if let Some((r, _)) = crate::realm::current(scope) {
         rv.set_double(r.shared.borrow().now);
     }
 }
@@ -2682,7 +2683,7 @@ fn host_random(
     _args: v8::FunctionCallbackArguments,
     mut rv: v8::ReturnValue,
 ) {
-    if let Some(r) = crate::realm::current(scope) {
+    if let Some((r, _)) = crate::realm::current(scope) {
         rv.set_double(r.shared.borrow_mut().random());
     }
 }

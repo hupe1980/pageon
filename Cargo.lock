@@ -2466,6 +2466,7 @@ dependencies = [
  "base64 0.23.1",
  "chacha20",
  "encoding_rs",
+ "foldhash",
  "html5ever",
  "icu_segmenter",
  "p256",

@@ -411,16 +411,20 @@ impl TreeSink for Sink {
 
     fn add_attrs_if_missing(&self, target: &NodeId, new_attrs: Vec<HtmlAttribute>) {
         let mut dom = self.dom.borrow_mut();
+        let dom = &mut *dom;
+        let mut added = Vec::new();
         if let Some(NodeData::Element {
             attrs: existing, ..
         }) = dom.get_mut(*target).map(|n| &mut n.data)
         {
             let names: HashSet<QualName> = existing.iter().map(|a| a.name.clone()).collect();
-            existing.extend(
-                attrs(new_attrs)
-                    .into_iter()
-                    .filter(|a| !names.contains(&a.name)),
-            );
+            added = attrs(new_attrs);
+            added.retain(|a| !names.contains(&a.name));
+            existing.extend(added.iter().cloned());
+        }
+        for a in added.iter().filter(|a| a.name.ns.is_empty()) {
+            dom.index
+                .changed(*target, &a.name.local, None, Some(&a.value));
         }
     }
 

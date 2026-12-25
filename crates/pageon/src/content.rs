@@ -352,7 +352,11 @@ fn serve_on(input: Box<dyn BufRead>, output: Box<dyn Write>) -> Result<(), Strin
     loop {
         let msg = match protocol::recv::<ToContent>(&mut *channel.input.borrow_mut()) {
             Ok(m) => m,
-            Err(ProtocolError::Closed) => return Ok(()),
+            Err(ProtocolError::Closed) => {
+                // The broker is gone, and this process with it: nothing is freed first.
+                tabs.into_values().for_each(Tab::leave);
+                return Ok(());
+            }
             Err(e) => return Err(e.to_string()),
         };
         let ToContent::Cmd { id, op } = msg else {
@@ -462,8 +466,11 @@ fn serve_on(input: Box<dyn BufRead>, output: Box<dyn Write>) -> Result<(), Strin
                 .get(&tab)
                 .map(|t| json(&(t.url(), t.title())))
                 .ok_or_else(|| no_tab(tab)),
-            Op::Close { tab } => {
-                tabs.remove(&tab);
+            Op::Close { tab, exit } => {
+                match tabs.remove(&tab) {
+                    Some(t) if exit => t.leave(),
+                    t => drop(t),
+                }
                 Ok(serde_json::Value::Null)
             }
             Op::GetState => Ok(json(&session.storage_state())),

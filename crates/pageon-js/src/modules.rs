@@ -338,7 +338,7 @@ pub(crate) fn resolve_hook<'s>(
     referrer: v8::Local<'s, v8::Module>,
 ) -> Option<v8::Local<'s, v8::Module>> {
     v8::callback_scope!(unsafe scope, context);
-    let realm = crate::realm::current(scope)?;
+    let (realm, _) = crate::realm::current(scope)?;
     let spec = specifier.to_rust_string_lossy(scope);
     let json = match attr_type(scope, attrs, 3) {
         Ok(t) => t.is_some(),
@@ -377,7 +377,7 @@ fn json_steps<'s>(
     module: v8::Local<'_, v8::Module>,
 ) -> Option<v8::Local<'s, v8::Value>> {
     v8::callback_scope!(unsafe scope, context);
-    let realm = crate::realm::current(scope)?;
+    let (realm, _) = crate::realm::current(scope)?;
     let value = {
         let st = realm.st.borrow();
         let r = record_of(&st.modules, scope, module)?;
@@ -400,7 +400,7 @@ pub(crate) extern "C" fn import_meta_hook(
     let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
         v8::callback_scope!(unsafe scope, context);
         v8::scope!(let scope, scope);
-        let Some(realm) = crate::realm::current(scope) else {
+        let Some((realm, _)) = crate::realm::current(scope) else {
             return;
         };
         let url = {
@@ -429,7 +429,7 @@ fn meta_resolve(
     args: v8::FunctionCallbackArguments,
     mut rv: v8::ReturnValue,
 ) {
-    let Some(realm) = crate::realm::current(scope) else {
+    let Some((realm, _)) = crate::realm::current(scope) else {
         return;
     };
     let module_url = args.data().to_rust_string_lossy(scope);
@@ -456,7 +456,7 @@ pub(crate) fn dynamic_import_hook<'s>(
     specifier: v8::Local<'s, v8::String>,
     attrs: v8::Local<'s, v8::FixedArray>,
 ) -> Option<v8::Local<'s, v8::Promise>> {
-    let realm = crate::realm::current(scope)?;
+    let (realm, _) = crate::realm::current(scope)?;
     let resolver = v8::PromiseResolver::new(scope)?;
     let promise = resolver.get_promise(scope);
     let spec = specifier.to_rust_string_lossy(scope);

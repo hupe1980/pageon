@@ -664,10 +664,9 @@ pub fn call<F>(
 ) where
     F: FnOnce(&mut Cx<'_, '_, '_>, &v8::FunctionCallbackArguments) -> R<Out>,
 {
-    let Some(realm) = crate::realm::current(scope) else {
+    let Some((realm, world)) = crate::realm::current(scope) else {
         return;
     };
-    let world = crate::realm::current_world(scope);
     let mut cx = Cx {
         scope,
         realm,

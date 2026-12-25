@@ -587,10 +587,7 @@ pub(crate) fn activate(cx: &mut Cx<'_, '_, '_>, el: NodeId) -> R<()> {
 fn label_control(cx: &Cx<'_, '_, '_>, label: NodeId) -> Option<NodeId> {
     let dom = cx.dom();
     if let Some(id) = dom.get(label)?.attr("for") {
-        return dom.traverse(dom.root()).find_map(|e| match e {
-            Edge::Enter(n) if dom.get(n).and_then(|x| x.attr("id")) == Some(id) => Some(n),
-            _ => None,
-        });
+        return dom.find_by_id(dom.root(), id);
     }
     dom.traverse(label).find_map(|e| match e {
         Edge::Enter(n)

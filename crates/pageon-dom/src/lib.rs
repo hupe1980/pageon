@@ -17,6 +17,7 @@ mod dom;
 mod dump;
 pub mod encoding;
 pub mod forms;
+mod index;
 mod parser;
 mod ranges;
 mod serialize;

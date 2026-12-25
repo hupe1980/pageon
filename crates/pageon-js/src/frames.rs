@@ -680,8 +680,7 @@ fn with_realm<T>(
     scope: &mut v8::PinScope<'_, '_>,
     f: impl FnOnce(&mut Cx<'_, '_, '_>) -> T,
 ) -> Option<T> {
-    let realm = crate::realm::current(scope)?;
-    let world = crate::realm::current_world(scope);
+    let (realm, world) = crate::realm::current(scope)?;
     let mut cx = Cx {
         scope,
         realm,

@@ -15,6 +15,7 @@ categories = ["web-programming"]
 v8 = "=158.1.0"
 selectors = "0.44"
 html5ever = "0.40"
+foldhash.workspace = true
 style = { package = "stylo", version = "0.26" }
 url = "2"
 tiny-skia = "0.12"

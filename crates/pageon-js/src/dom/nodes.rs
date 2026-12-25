@@ -405,29 +405,15 @@ pub mod node {
             return Ok(0);
         }
         let dom = cx.dom();
-        let root = |mut n: NodeId| {
-            while let Some(p) = dom.parent(n) {
-                n = p;
-            }
-            n
-        };
-        if root(a) != root(b) {
-            return Ok(1 | 32 | if a.index() < b.index() { 4 } else { 2 });
-        }
-        if dom.is_inclusive_ancestor(b, a) {
-            return Ok(8 | 2); // other contains this, and precedes it
-        }
-        if dom.is_inclusive_ancestor(a, b) {
-            return Ok(16 | 4); // other is contained by this, and follows it
-        }
-        let order: Vec<NodeId> = dom
-            .traverse(root(a))
-            .filter_map(|e| match e {
-                pageon_dom::Edge::Enter(n) if n == a || n == b => Some(n),
-                _ => None,
-            })
-            .collect();
-        Ok(if order.first() == Some(&b) { 2 } else { 4 })
+        Ok(match dom.tree_order(a, b) {
+            None => 1 | 32 | if a.index() < b.index() { 4 } else { 2 },
+            // `other` contains this, and precedes it.
+            _ if dom.is_inclusive_ancestor(b, a) => 8 | 2,
+            // `other` is contained by this, and follows it.
+            _ if dom.is_inclusive_ancestor(a, b) => 16 | 4,
+            Some(std::cmp::Ordering::Greater) => 2,
+            Some(_) => 4,
+        })
     }
 
     pub fn contains(cx: &mut Cx<'_, '_, '_>, this: Obj, other: Option<Obj>) -> R<bool> {

@@ -1,0 +1,100 @@
+//! Lookups by id, name and selector, as scripts see them.
+
+mod common;
+
+use common::*;
+use pageon::{LoadOptions, Replay};
+use serde_json::{Value, json};
+
+/// Loads `body` under `doctype` and returns what the script's expression gives as JSON.
+fn run(doctype: &str, body: &str, script: &str) -> Value {
+    let page = format!(
+        "{doctype}{body}<pre id=out></pre><script>
+document.getElementById('out').textContent = JSON.stringify((() => {{ {script} }})());
+</script>"
+    );
+    let env = Replay::new(site(vec![html("https://look.test/", &page)]));
+    let doc = pageon::load("https://look.test/", &env, LoadOptions::default())
+        .unwrap_or_else(|e| panic!("{e}"));
+    serde_json::from_str(&text_of(&doc, "out"))
+        .unwrap_or_else(|e| panic!("{e}: {:?}", doc.errors()))
+}
+
+#[test]
+fn scope_is_the_element_asked() {
+    let v = run(
+        "<!doctype html>",
+        "<ul id=u><li id=a class=x><ul><li id=b class=x></ul></ul>",
+        "const u = document.getElementById('u'), a = document.getElementById('a');
+         return [
+            [...u.querySelectorAll(':scope > .x')].map((e) => e.id),
+            a.querySelector(':scope .x').id,
+            a.matches(':scope.x'),
+            a.closest(':scope').id,
+            document.querySelector(':scope > body').localName,
+         ]",
+    );
+    assert_eq!(v, json!([["a"], "b", true, "a", "body"]));
+}
+
+#[test]
+fn names_ignore_case_only_in_quirks_mode() {
+    let script = "return [document.querySelectorAll('.foo').length, document.querySelectorAll('#BAR').length, document.getElementById('BAR') === null]";
+    let body = "<p class=Foo id=bar>x</p>";
+    assert_eq!(run("<!doctype html>", body, script), json!([0, 0, true]));
+    assert_eq!(run("", body, script), json!([1, 1, true]));
+}
+
+#[test]
+fn lookups_follow_the_document() {
+    let v = run(
+        "<!doctype html>",
+        "<div id=box><p id=x>1</p></div><form name=f></form>",
+        "const id = () => document.getElementById('x')?.textContent ?? null;
+         const out = [id(), typeof window.x, typeof window.f, typeof window.g];
+         const n = document.createElement('p'); n.id = 'x'; n.textContent = '2';
+         out.push(id());
+         document.body.prepend(n); out.push(id());
+         n.id = 'g'; out.push(id(), typeof window.g);
+         document.getElementById('box').remove(); out.push(id(), typeof window.x);
+         const t = document.createElement('template'); t.innerHTML = '<b id=x>in a template</b>';
+         document.body.append(t); out.push(id(), t.content.getElementById('x').textContent);
+         const host = document.createElement('div'); document.body.append(host);
+         host.attachShadow({mode: 'open'}).innerHTML = '<i id=x>in a shadow tree</i>';
+         out.push(id(), host.shadowRoot.getElementById('x').textContent, host.shadowRoot.querySelector('#x').localName);
+         return out",
+    );
+    assert_eq!(
+        v,
+        json!([
+            "1",
+            "object",
+            "object",
+            "undefined",
+            "1",
+            "2",
+            "1",
+            "object",
+            null,
+            "undefined",
+            null,
+            "in a template",
+            null,
+            "in a shadow tree",
+            "i"
+        ])
+    );
+}
+
+#[test]
+fn document_positions() {
+    let v = run(
+        "<!doctype html>",
+        "<div id=a><i id=b></i><i id=c></i><i id=d></i></div><p id=e></p>",
+        "const by = (i) => document.getElementById(i);
+         const at = (x, y) => by(x).compareDocumentPosition(by(y));
+         return [at('a', 'a'), at('a', 'b'), at('b', 'a'), at('b', 'd'), at('d', 'b'), at('d', 'e'), at('e', 'c'),
+            by('a').compareDocumentPosition(document.createElement('b')) & 1]",
+    );
+    assert_eq!(v, json!([0, 20, 10, 4, 2, 4, 2, 1]));
+}

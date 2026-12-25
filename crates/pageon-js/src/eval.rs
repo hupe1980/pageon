@@ -477,7 +477,7 @@ fn binding_called(
     args: v8::FunctionCallbackArguments,
     _rv: v8::ReturnValue,
 ) {
-    let Some(r) = crate::realm::current(scope) else {
+    let Some((r, _)) = crate::realm::current(scope) else {
         return;
     };
     let name = args.data().to_rust_string_lossy(scope);
