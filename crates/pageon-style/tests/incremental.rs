@@ -60,6 +60,69 @@ fn sheets(dom: &Dom) -> Vec<String> {
         .collect()
 }
 
+/// Sheets a page adds, edits, moves and removes while it runs: rules Stylo's stylesheet
+/// invalidation indexes, and ones it gives up on (`:has()`, layer order, `@keyframes`).
+const POOL: &[&str] = &[
+    "* { z-index: 2 }",
+    "div:has(> span) { color: rgb(1, 2, 3) }",
+    "@layer base { .a { font-weight: 700 } } @layer top { .a { font-weight: 100 } }",
+    "@layer top, base;",
+    "@media (min-width: 600px) { li { text-align: center } }",
+    ":root { --c: rgb(9, 9, 9) } p { color: var(--c) }",
+    "@keyframes spin { to { opacity: .2 } } .a { animation-name: spin }",
+    "@font-face { font-family: X; src: url(x.woff) } body { visibility: hidden }",
+    ".a + * { float: right }",
+    "#main { background-color: red } li:first-child { display: none }",
+];
+
+/// What a sheet can grow by: rules, and text that changes how the end of the sheet before it
+/// parses (an unclosed block or comment, a string, a namespace), so that it must not be parsed
+/// on its own.
+const TAILS: &[&str] = &[
+    " .a { color: rgb(5, 6, 7) }",
+    " @keyframes grow { to { opacity: .5 } } li { animation-name: grow }",
+    " @layer base { li { font-weight: 300 } }",
+    " p:has(+ div) { display: none }",
+    " #main { visibility: hidden",
+    " /* unclosed",
+    " } li { float: left }",
+    " div::after { content: '{' } div { z-index: 7 }",
+    " @import url(x.css); li { color: red }",
+];
+
+/// Changes the sheets beside the document's own; what changed.
+fn edit_sheets(extra: &mut Vec<String>, rng: &mut Rng) -> String {
+    let pick = POOL[rng.below(POOL.len())].to_string();
+    match (rng.below(5), extra.len()) {
+        (0, _) | (_, 0) => {
+            let at = rng.below(extra.len() + 1);
+            extra.insert(at, pick);
+            format!("sheet added at {at}")
+        }
+        (4, n) => {
+            let at = rng.below(n);
+            let tail = TAILS[rng.below(TAILS.len())];
+            extra[at].push_str(tail);
+            format!("sheet {at} grew by {tail:?}")
+        }
+        (1, n) => {
+            let at = rng.below(n);
+            extra.remove(at);
+            format!("sheet {at} removed")
+        }
+        (2, n) => {
+            let at = rng.below(n);
+            extra[at] = pick;
+            format!("sheet {at} edited")
+        }
+        (_, n) => {
+            let (a, b) = (rng.below(n), rng.below(n));
+            extra.swap(a, b);
+            format!("sheets {a} and {b} swapped")
+        }
+    }
+}
+
 fn mutate(dom: &mut Dom, rng: &mut Rng, classes: &[String]) -> String {
     let skip = ["html", "head", "body", "style"];
     let els: Vec<NodeId> = elements(dom)
@@ -195,16 +258,26 @@ fn styles_from_the_change_log_equal_a_fresh_styling() {
         let first = dom.take_style_changes();
         kept.sync(&dom, &first, pageon_style::Page::default());
         let mut rng = Rng(page.len() as u64 + seed);
+        let mut extra: Vec<String> = Vec::new();
         for step in 0..40 {
-            let what = mutate(&mut dom, &mut rng, &classes);
+            let mut what = mutate(&mut dom, &mut rng, &classes);
+            // Half the steps also change sheets: some before the document's, some after.
+            if rng.below(2) == 0 {
+                what = format!("{what}, {}", edit_sheets(&mut extra, &mut rng));
+            }
+            let half = extra.len() / 2;
+            let all: Vec<(u64, &str, &str)> = extra[..half]
+                .iter()
+                .map(String::as_str)
+                .chain(css.iter().copied())
+                .chain(extra[half..].iter().map(String::as_str))
+                .map(|s| (pageon_style::text_hash(s), s, ""))
+                .collect();
+            kept.set_sheets(&all);
             let changes = dom.take_style_changes();
             kept.sync(&dom, &changes, pageon_style::Page::default());
             let mut fresh = Styler::new(1280.0, 720.0, "about:blank");
-            fresh.set_sheets(
-                &css.iter()
-                    .map(|s| (pageon_style::text_hash(s), *s, ""))
-                    .collect::<Vec<_>>(),
-            );
+            fresh.set_sheets(&all);
             fresh.restyle_all(&dom);
             for id in elements(&dom) {
                 for p in PROPERTIES {
@@ -317,4 +390,44 @@ fn a_new_child_restyles_its_neighbours_not_the_parent() {
         styler.value(&dom, last, "color").as_deref(),
         Some("rgb(255, 0, 0)")
     );
+}
+
+/// A sheet that grew at its end styles as the whole sheet would: rules appended after a
+/// complete rule are styled on their own (only what they reach is restyled); text that
+/// continues an unclosed block, comment or string is not split off.
+#[test]
+fn a_grown_sheet_styles_as_one_sheet() {
+    let html = "<ul><li id=only>a</li><li>b</li><li>c</li></ul><p>p</p><div>d</div>";
+    let cases = [
+        ("li { color: red }", " #only { float: left }"),
+        ("#main { visibility: hidden", " } li { float: left }"),
+        ("li { color: red } /* note", " */ li { float: left }"),
+        ("div::after { content: '", "' } li { float: left }"),
+        ("li { color: red }", " @layer x { li { float: left } }"),
+    ];
+    for (base, tail) in cases {
+        let mut dom = parse_document(html, ParseOptions::default());
+        let grown = format!("{base}{tail}");
+        let mut kept = Styler::new(1280.0, 720.0, "about:blank");
+        kept.set_sheets(&[(pageon_style::text_hash(base), base, "")]);
+        let first = dom.take_style_changes();
+        kept.sync(&dom, &first, pageon_style::Page::default());
+        kept.set_sheets(&[(pageon_style::text_hash(&grown), &grown, "")]);
+        let r = kept.sync(&dom, &[], pageon_style::Page::default());
+        let mut fresh = Styler::new(1280.0, 720.0, "about:blank");
+        fresh.set_sheets(&[(pageon_style::text_hash(&grown), &grown, "")]);
+        fresh.restyle_all(&dom);
+        for id in elements(&dom) {
+            for p in PROPERTIES {
+                assert_eq!(
+                    fresh.value(&dom, id, p),
+                    kept.value(&dom, id, p),
+                    "{base:?} + {tail:?}: {p} of {id:?}"
+                );
+            }
+        }
+        if tail == " #only { float: left }" {
+            assert!(r.full.is_none() && r.changed.len() == 1, "{r:?}");
+        }
+    }
 }

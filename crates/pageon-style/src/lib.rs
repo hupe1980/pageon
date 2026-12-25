@@ -104,8 +104,8 @@ pub struct Restyled {
 /// Why a restyle took every element instead of what the changes reach.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Full {
-    /// The author sheets differ from the last restyle's (or the styler is new).
-    Sheets,
+    /// The styler is new: nothing was styled before.
+    New,
     /// The top layer (open modal dialogs) changed.
     TopLayer,
     /// The change log says so ([`StyleChange::All`]: a new document, or more changes than it
@@ -130,9 +130,9 @@ pub struct Styler {
     snapshots: SnapshotMap,
     slots: Vec<Slot>,
     url: UrlExtraData,
-    /// The author sheets in cascade order, by the hash of their text.
-    authors: Vec<(u64, DocumentStyleSheet)>,
-    /// The sheets or the top layer changed: the next sync restyles everything.
+    /// The author sheets in cascade order.
+    authors: Vec<Author>,
+    /// The styler is new: the next sync restyles everything.
     all: bool,
     top_layer: Vec<NodeId>,
     defined: Vec<NodeId>,
@@ -374,30 +374,93 @@ impl Styler {
     }
 
     /// The document's author sheets in cascade order: each with a hash of its text and media
-    /// ([`sheet_hash`]), its text and its media list (`""` for all media). Unchanged sheets
-    /// keep their parsed sheet.
-    pub fn set_sheets(&mut self, sheets: &[(u64, &str, &str)]) {
+    /// ([`sheet_hash`]), its text and its media list (`""` for all media). Whether any sheet
+    /// changed.
+    ///
+    /// Sheets are matched in order to the last ones: a sheet that stayed keeps its parsed
+    /// sheet, and a sheet that grew at its end (a CSS-in-JS library inserting rules) keeps it
+    /// and gets the new rules as a sheet of their own. Only sheets that left are removed and
+    /// only new rules are added, so Stylo's stylesheet invalidation restyles the elements they
+    /// can reach (all of them for rules it cannot index, a change of layer order, a
+    /// `@keyframes`), as Firefox does.
+    pub fn set_sheets(&mut self, sheets: &[(u64, &str, &str)]) -> bool {
         if sheets.len() == self.authors.len()
-            && sheets
-                .iter()
-                .zip(&self.authors)
-                .all(|((h, _, _), (a, _))| h == a)
+            && sheets.iter().zip(&self.authors).all(|(s, a)| s.0 == a.hash)
         {
-            return;
+            return false;
         }
-        self.all = true;
-        let old = std::mem::take(&mut self.authors);
-        for (_, sheet) in old {
-            self.stylist.remove_stylesheet(sheet, &self.guard.read());
+        let pairs = matched(&self.authors, sheets);
+        let guard = self.guard.read();
+        let mut old: Vec<Option<Author>> = std::mem::take(&mut self.authors)
+            .into_iter()
+            .map(Some)
+            .collect();
+        let paired: Vec<Option<(usize, bool)>> = {
+            let mut p = vec![None; sheets.len()];
+            for &(i, j, exact) in &pairs {
+                p[j] = Some((i, exact));
+            }
+            p
+        };
+        // Sheets that left.
+        let kept: std::collections::HashSet<usize> = pairs.iter().map(|p| p.0).collect();
+        for (i, a) in old.iter_mut().enumerate() {
+            if !kept.contains(&i)
+                && let Some(a) = a.take()
+            {
+                for c in a.chunks {
+                    self.stylist.remove_stylesheet(c, &guard);
+                }
+            }
         }
-        let mut used = Vec::with_capacity(sheets.len());
-        for &(h, css, media) in sheets {
-            let sheet = parsed_unique(css, media, &self.url, &used);
-            used.push(sheet.clone());
-            self.stylist
-                .append_stylesheet(sheet.clone(), &self.guard.read());
-            self.authors.push((h, sheet));
+        // The sheets in their new order; `true` marks a chunk that is not in the stylist yet.
+        let mut used: Vec<DocumentStyleSheet> = old
+            .iter()
+            .flatten()
+            .flat_map(|a| a.chunks.iter().cloned())
+            .collect();
+        let mut order: Vec<(DocumentStyleSheet, bool)> = Vec::new();
+        let mut authors = Vec::with_capacity(sheets.len());
+        for (j, &(h, css, media)) in sheets.iter().enumerate() {
+            let (mut author, rest) =
+                match paired[j].and_then(|(i, exact)| Some((old[i].take()?, exact))) {
+                    Some((a, true)) => (a, ""),
+                    Some((a, false)) => {
+                        let rest = &css[a.len..];
+                        (a, rest)
+                    }
+                    None => (Author::new(h, css, media), css),
+                };
+            order.extend(author.chunks.iter().map(|c| (c.clone(), false)));
+            if !rest.is_empty() || author.chunks.is_empty() {
+                let chunk = parsed_unique(rest, media, &self.url, &used);
+                used.push(chunk.clone());
+                order.push((chunk.clone(), true));
+                author.chunks.push(chunk);
+            }
+            author.grown(h, css);
+            authors.push(author);
         }
+        // New chunks go before the next chunk that was there: kept chunks keep their order.
+        let mut next: Option<DocumentStyleSheet> = None;
+        let mut before = vec![None; order.len()];
+        for (k, (c, new)) in order.iter().enumerate().rev() {
+            before[k] = next.clone();
+            if !new {
+                next = Some(c.clone());
+            }
+        }
+        for ((c, new), b) in order.into_iter().zip(before) {
+            if new {
+                match b {
+                    Some(b) => self.stylist.insert_stylesheet_before(c, b, &guard),
+                    None => self.stylist.append_stylesheet(c, &guard),
+                }
+            }
+        }
+        drop(guard);
+        self.authors = authors;
+        true
     }
 
     /// Styles every element of `dom` (all of them restyled).
@@ -652,7 +715,7 @@ impl Styler {
             Vec::new()
         };
         let full = if self.all {
-            Some(Full::Sheets)
+            Some(Full::New)
         } else if self.top_layer != page.top_layer {
             Some(Full::TopLayer)
         } else if changes.iter().any(|c| matches!(c, StyleChange::All)) {
@@ -1353,6 +1416,155 @@ impl<'dom> DomTraversal<N<'dom>> for Recalc<'_> {
 // The traversal runs on one thread: the slots' cells are never shared across threads.
 #[allow(unsafe_code)]
 unsafe impl Sync for Recalc<'_> {}
+
+/// One author sheet: what it was matched by, and its parsed chunks in cascade order (the
+/// sheet, then rules appended to it later).
+struct Author {
+    /// [`sheet_hash`] of its text and media.
+    hash: u64,
+    /// Its text's length and [`text_hash`], and its first bytes: a later text that starts with
+    /// it grew at its end.
+    len: usize,
+    text: u64,
+    head: [u8; 16],
+    media: String,
+    /// Its text ends between rules (outside any block, comment or string) and declares no
+    /// namespace: rules appended to it parse alike in a sheet of their own.
+    open: bool,
+    chunks: Vec<DocumentStyleSheet>,
+}
+
+impl Author {
+    fn new(hash: u64, css: &str, media: &str) -> Self {
+        let mut a = Self {
+            hash,
+            len: 0,
+            text: 0,
+            head: [0; 16],
+            media: media.to_string(),
+            open: false,
+            chunks: Vec::new(),
+        };
+        a.grown(hash, css);
+        a
+    }
+
+    /// Takes `css` as its text now.
+    fn grown(&mut self, hash: u64, css: &str) {
+        self.hash = hash;
+        self.len = css.len();
+        self.text = text_hash(css);
+        self.head = [0; 16];
+        let n = css.len().min(16);
+        self.head[..n].copy_from_slice(&css.as_bytes()[..n]);
+        self.open = ends_between_rules(css) && !has_at_rule(css, "@namespace");
+    }
+
+    /// `css` is this sheet's text with rules appended.
+    fn grew_into(&self, css: &str, media: &str) -> bool {
+        self.open
+            && self.chunks.len() < 32
+            && self.len < css.len()
+            && media == self.media
+            && css.as_bytes()[..self.len.min(16)] == self.head[..self.len.min(16)]
+            && css.is_char_boundary(self.len)
+            && text_hash(&css[..self.len]) == self.text
+            && !["@import", "@charset", "@namespace"]
+                .iter()
+                .any(|r| has_at_rule(&css[self.len..], r))
+    }
+}
+
+/// `css` names the at-rule `name` (ASCII case-insensitive).
+fn has_at_rule(css: &str, name: &str) -> bool {
+    css.as_bytes()
+        .windows(name.len())
+        .any(|w| w.eq_ignore_ascii_case(name.as_bytes()))
+}
+
+/// `css` ends outside any block, comment or string.
+fn ends_between_rules(css: &str) -> bool {
+    let b = css.as_bytes();
+    let (mut depth, mut i) = (0i64, 0);
+    while i < b.len() {
+        match b[i] {
+            b'{' => depth += 1,
+            b'}' => depth -= 1,
+            b'\\' => i += 1,
+            b'/' if b.get(i + 1) == Some(&b'*') => match css[i + 2..].find("*/") {
+                Some(end) => i += end + 3,
+                None => return false,
+            },
+            q @ (b'"' | b'\'') => {
+                i += 1;
+                while i < b.len() && b[i] != q {
+                    if b[i] == b'\\' {
+                        i += 1;
+                    } else if b[i] == b'\n' {
+                        break;
+                    }
+                    i += 1;
+                }
+                if i >= b.len() {
+                    return false;
+                }
+            }
+            _ => {}
+        }
+        if depth < 0 {
+            return false;
+        }
+        i += 1;
+    }
+    depth == 0
+}
+
+/// The last sheets matched in order to the new ones (the most matches, a sheet that stayed
+/// before one that grew): `(old, new, stayed)`.
+fn matched(old: &[Author], new: &[(u64, &str, &str)]) -> Vec<(usize, usize, bool)> {
+    let (n, m) = (old.len(), new.len());
+    let rel = |i: usize, j: usize| -> u32 {
+        let (h, css, media) = new[j];
+        if old[i].hash == h {
+            2
+        } else if old[i].grew_into(css, media) {
+            1
+        } else {
+            0
+        }
+    };
+    let mut r = vec![0u32; n * m];
+    for i in 0..n {
+        for j in 0..m {
+            r[i * m + j] = rel(i, j);
+        }
+    }
+    // best[i][j]: the most weight matching old[i..] to new[j..].
+    let mut best = vec![0u32; (n + 1) * (m + 1)];
+    let at = |i: usize, j: usize| i * (m + 1) + j;
+    for i in (0..n).rev() {
+        for j in (0..m).rev() {
+            let w = r[i * m + j];
+            let take = if w > 0 { w + best[at(i + 1, j + 1)] } else { 0 };
+            best[at(i, j)] = take.max(best[at(i + 1, j)]).max(best[at(i, j + 1)]);
+        }
+    }
+    let mut out = Vec::new();
+    let (mut i, mut j) = (0, 0);
+    while i < n && j < m {
+        let w = r[i * m + j];
+        if w > 0 && best[at(i, j)] == w + best[at(i + 1, j + 1)] {
+            out.push((i, j, w == 2));
+            i += 1;
+            j += 1;
+        } else if best[at(i + 1, j)] >= best[at(i, j + 1)] {
+            i += 1;
+        } else {
+            j += 1;
+        }
+    }
+    out
+}
 
 /// The hash [`Styler::set_sheets`] compares: the text's [`text_hash`], and the media list's when
 /// there is one.

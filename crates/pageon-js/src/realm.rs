@@ -50,8 +50,9 @@ pub struct LayoutCause {
     pub layouts: u32,
     /// Restyles of what the changes reach.
     pub restyles: u32,
-    /// Restyles of every element, by reason: a new styler (the first, or another viewport),
-    /// other author sheets, another top layer, a change log that says "all".
+    /// Restyles by reason: of every element for a new styler (the first, or another
+    /// viewport); of what changed author sheets reach (Stylo's stylesheet invalidation); of
+    /// every element for another top layer, or a change log that says "all".
     pub full: [u32; 4],
     /// Elements whose style those restyles computed.
     pub styled: u64,
@@ -1117,7 +1118,7 @@ impl Realm {
             .iter()
             .map(|(h, t, m)| (*h, t.as_str(), m.as_str()))
             .collect();
-        styles.styler.set_sheets(&texts);
+        let resheeted = styles.styler.set_sheets(&texts);
         // A styler made now restyles everything; the log before it is not needed.
         let changes = if fresh {
             vec![pageon_dom::StyleChange::All]
@@ -1141,9 +1142,12 @@ impl Realm {
         if worked {
             self.note(|c| {
                 match restyled.full {
+                    Some(pageon_style::Full::New) => c.full[0] += 1,
+                    Some(pageon_style::Full::TopLayer) => c.full[2] += 1,
+                    Some(pageon_style::Full::Log) if fresh => c.full[0] += 1,
+                    Some(pageon_style::Full::Log) => c.full[3] += 1,
+                    None if resheeted => c.full[1] += 1,
                     None => c.restyles += 1,
-                    Some(_) if fresh => c.full[0] += 1,
-                    Some(why) => c.full[1 + why as usize] += 1,
                 }
                 c.styled += restyled.styled as u64;
             });

@@ -155,7 +155,7 @@ pageon fetch https://shop.example --dump markdown --whole-page  # scrolled throu
 | `errors` | Script errors of the page and its frames |
 | `console` | Recent page messages and exceptions within the token budget |
 | `requests` | Every request, with blocked ones and the reason, how long each took and when it was sent (`· 348 ms at 0.53 s`): a waterfall for finding what a slow page waits on |
-| `layouts` | What made the page compute styles and layouts, one line per cause (`offsetWidth`, `getComputedStyle`, `IntersectionObserver`, …): how often it asked, how many asks were answered from what was at hand, and the restyles (full ones by reason) and layouts the rest cost |
+| `layouts` | What made the page compute styles and layouts, one line per cause (`offsetWidth`, `getComputedStyle`, `IntersectionObserver`, …): how often it asked, how many asks were answered from what was at hand, and the restyles (by reason: new styler, changed sheets, top layer, change log) and layouts the rest cost |
 
 Screenshot options: `--screenshot FILE` (`.png`, `.jpg`), `--full-page`, `--marks`
 (set-of-marks, legend on stdout), `--crop REF` (one element, with provenance), `--scale`,
