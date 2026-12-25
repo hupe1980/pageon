@@ -2,6 +2,7 @@
 //! named after the interface or mixin that declares the members (the generated code calls
 //! `crate::dom::<owner>::<member>`).
 
+pub mod animations;
 pub(crate) mod basics;
 pub mod blobs;
 mod canvas;
@@ -44,6 +45,7 @@ pub mod workers;
 mod xml;
 
 pub use crate::frames::{htmli_frame_element, message_event};
+pub use animations::{animation_event, transition_event};
 pub use canvas::{
     canvas_compositing, canvas_draw_path, canvas_fill_stroke_styles, canvas_image_data,
     canvas_path, canvas_path_drawing_styles, canvas_rect, canvas_rendering_context2_d,

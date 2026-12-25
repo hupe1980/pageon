@@ -56,6 +56,16 @@ pub(crate) struct Slot {
     /// element moved, or under a parent restyled while it was elsewhere, is styled again).
     pub(crate) styled_under: Cell<Option<NodeId>>,
     pub(crate) inherited_from: Cell<usize>,
+    /// Where its animations end.
+    pub(crate) end: std::cell::RefCell<Option<crate::ends::End>>,
+}
+
+impl Slot {
+    /// Drops the element's styles.
+    pub(crate) fn unstyle(&self) {
+        self.has_data.set(false);
+        *self.data.borrow_mut() = ElementData::default();
+    }
 }
 
 /// State pageon's user-agent sheet matches as attributes.
@@ -106,6 +116,7 @@ impl Default for Slot {
             state: ElementState::empty(),
             markers: Markers::default(),
             styled_under: Cell::new(None),
+            end: Default::default(),
             inherited_from: Cell::new(0),
         }
     }
@@ -778,9 +789,7 @@ impl<'a> TElement for N<'a> {
     }
 
     unsafe fn clear_data(&self) {
-        let s = self.slot();
-        s.has_data.set(false);
-        *s.data.borrow_mut() = ElementData::default();
+        self.slot().unstyle();
     }
 
     fn has_data(&self) -> bool {
@@ -802,10 +811,9 @@ impl<'a> TElement for N<'a> {
     }
 
     fn may_have_animations(&self) -> bool {
-        false
+        self.slot().end.borrow().is_some()
     }
 
-    /// pageon runs no CSS animations: computed styles are the end state.
     fn set_may_have_animations(&self) {}
 
     fn has_animations(&self, _context: &SharedStyleContext) -> bool {
@@ -832,7 +840,7 @@ impl<'a> TElement for N<'a> {
         &self,
         _context: &SharedStyleContext,
     ) -> Option<Arc<Locked<PropertyDeclarationBlock>>> {
-        None
+        self.slot().end.borrow().as_ref().map(|e| e.block.clone())
     }
 
     fn transition_rule(

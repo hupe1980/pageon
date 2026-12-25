@@ -255,6 +255,8 @@ pub struct EventData {
     pub tool: String,
     /// `ToggleEvent.oldState` and `newState`.
     pub toggle: (String, String),
+    /// `AnimationEvent`, `TransitionEvent`.
+    pub animation: Option<Box<AnimationInfo>>,
     /// `ToggleEvent.source`: the element that showed or hid the popover.
     pub source: Option<NodeId>,
     /// The path of the current dispatch (for `composedPath()`).
@@ -279,6 +281,17 @@ pub struct EventData {
     pub ranges: Vec<(pageon_dom::Boundary, pageon_dom::Boundary)>,
     /// `InputEvent`: `inputType`, `data`, `isComposing`.
     pub input_kind: Option<Box<(String, Option<String>, bool)>>,
+}
+
+/// `AnimationEvent` and `TransitionEvent` fields.
+#[derive(Debug, Clone, Default)]
+pub struct AnimationInfo {
+    /// `animationName` or `propertyName`.
+    pub name: String,
+    /// `elapsedTime` (seconds).
+    pub elapsed: f64,
+    /// `pseudoElement`.
+    pub pseudo: String,
 }
 
 /// Mouse and keyboard event fields.
@@ -400,7 +413,7 @@ pub enum Slot {
     /// `element.style`.
     Style(NodeId),
     /// `getComputedStyle(element)`.
-    Computed(NodeId),
+    Computed(NodeId, Option<pageon_style::Pseudo>),
     /// A static `NodeList` (`querySelectorAll`).
     Static(Vec<NodeId>),
     /// `childNodes` (live).
@@ -593,6 +606,8 @@ pub struct State {
     pub notifications_denied: bool,
     /// Listeners per target.
     pub listeners: HashMap<Target, Vec<Listener>>,
+    /// CSS animations and transitions with events to come.
+    pub animations: crate::dom::animations::Animations,
     /// Event handler IDL attributes: (world, target, event type) → callback.
     pub handlers: HashMap<(u32, Target, String), Handler>,
     /// The script element being run.
@@ -1014,7 +1029,7 @@ impl std::fmt::Debug for Realm {
 
 /// A realm's styles computed on the document itself.
 pub struct Styles {
-    styler: pageon_style::Styler,
+    pub(crate) styler: pageon_style::Styler,
     viewport: Viewport,
     /// The author sheets in cascade order with their hashes, and how many loaded sheets they
     /// were built with.
@@ -1045,6 +1060,20 @@ impl Realm {
         st.styler.as_ref()?.styler.value(&dom, id, property)
     }
 
+    /// [`Self::computed`] of an element's `::before` or `::after`.
+    pub fn computed_pseudo(
+        &self,
+        id: NodeId,
+        pseudo: pageon_style::Pseudo,
+        property: &str,
+    ) -> Option<String> {
+        self.sync_styles()?;
+        let dom = self.dom.borrow();
+        let st = self.st.borrow();
+        let styler = &st.styler.as_ref()?.styler;
+        styler.pseudo_value(&dom, id, pseudo, property)
+    }
+
     /// Counts for the current [`cause`].
     fn note(&self, f: impl FnOnce(&mut LayoutCause)) {
         let name = CAUSE.get();
@@ -1072,7 +1101,7 @@ impl Realm {
     /// Brings the styles computed on the document up to date with its changes (made on first
     /// use). Whether anything was restyled; `None` when the document has no styles (while it
     /// is borrowed for a change).
-    fn sync_styles(&self) -> Option<bool> {
+    pub(crate) fn sync_styles(&self) -> Option<bool> {
         let mut dom = self.dom.try_borrow_mut().ok()?;
         let changes = dom.take_style_changes();
         let mut st = self.st.borrow_mut();
@@ -1129,6 +1158,7 @@ impl Realm {
             },
         );
         styles.damage.record_restyle(&restyled.changed);
+        st.animations.started.extend(restyled.started);
         st.reshaped += u64::from(restyled.changed.iter().any(|c| c.layout));
         let worked = restyled.full.is_some() || !changes.is_empty();
         if worked {

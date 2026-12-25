@@ -55,6 +55,12 @@ members = ["constructor", "submitter", "agentInvoked", "respondWith"]
 [ToggleEvent]
 members = ["constructor", "oldState", "newState", "source"]
 
+[AnimationEvent]
+members = ["constructor", "animationName", "elapsedTime", "pseudoElement"]
+
+[TransitionEvent]
+members = ["constructor", "propertyName", "elapsedTime", "pseudoElement"]
+
 [PopoverTargetAttributes]
 members = ["popoverTargetElement", "popoverTargetAction"]
 

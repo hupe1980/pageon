@@ -13,7 +13,7 @@ use crate::generated::{
 };
 use crate::realm::{EventData, InputData, Listener, Slot, Target};
 
-fn ev<T>(cx: &Cx<'_, '_, '_>, this: Obj, f: impl FnOnce(&EventData) -> T) -> R<T> {
+pub(super) fn ev<T>(cx: &Cx<'_, '_, '_>, this: Obj, f: impl FnOnce(&EventData) -> T) -> R<T> {
     let id = this.slab()?;
     match cx.realm.st.borrow().slot(id) {
         Some(Slot::Event(e)) => Ok(f(e)),
@@ -42,7 +42,7 @@ pub(crate) fn now(cx: &Cx<'_, '_, '_>) -> f64 {
     sh.now - sh.origin
 }
 
-fn base(cx: &Cx<'_, '_, '_>, ty: String, init: &EventInit) -> EventData {
+pub(super) fn base(cx: &Cx<'_, '_, '_>, ty: String, init: &EventInit) -> EventData {
     EventData {
         ty,
         bubbles: init.bubbles,
@@ -96,6 +96,7 @@ pub mod event_target {
         };
         let cb_local = cx.local(&cb);
         let mut st = cx.st();
+        super::super::animations::listens(&mut st, &ty);
         let list = st.listeners.entry(t).or_default();
         let exists = list.iter().any(|l| {
             !l.removed.get() && l.handler.is_none() && l.ty == ty && l.capture == capture && {

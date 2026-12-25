@@ -269,13 +269,13 @@ pub mod dom_token_list {
 #[derive(Clone, Copy)]
 pub(crate) enum Decl {
     Inline(NodeId),
-    Computed(NodeId),
+    Computed(NodeId, Option<pageon_style::Pseudo>),
 }
 
 pub(crate) fn decl(cx: &Cx<'_, '_, '_>, this: Obj) -> R<Decl> {
     match slot(cx, this)? {
         Slot::Style(n) => Ok(Decl::Inline(n)),
-        Slot::Computed(n) => Ok(Decl::Computed(n)),
+        Slot::Computed(n, p) => Ok(Decl::Computed(n, p)),
         _ => Err(Error::Type("Illegal invocation".into())),
     }
 }
@@ -396,11 +396,15 @@ pub(crate) fn property(cx: &Cx<'_, '_, '_>, d: Decl, name: &str) -> String {
             .find(|(p, _, _)| p == name)
             .map(|(_, v, _)| v)
             .unwrap_or_default(),
-        Decl::Computed(n) if pageon_layout::Layout::needs_boxes(name) => {
+        Decl::Computed(n, Some(p)) => {
+            let _c = crate::realm::cause("getComputedStyle");
+            cx.realm.computed_pseudo(n, p, name).unwrap_or_default()
+        }
+        Decl::Computed(n, None) if pageon_layout::Layout::needs_boxes(name) => {
             let _c = crate::realm::cause("getComputedStyle (used value)");
             cx.realm.layout().style(n, name).unwrap_or_default()
         }
-        Decl::Computed(n) => {
+        Decl::Computed(n, None) => {
             let _c = crate::realm::cause("getComputedStyle");
             cx.realm
                 .computed(n, name)
@@ -437,7 +441,7 @@ pub mod css_style_declaration {
     pub fn get_css_text(cx: &mut Cx<'_, '_, '_>, this: Obj) -> R<String> {
         match decl(cx, this)? {
             Decl::Inline(n) => Ok(serialize_style(&inline_decls(cx, n))),
-            Decl::Computed(_) => Ok(String::new()),
+            Decl::Computed(..) => Ok(String::new()),
         }
     }
 
@@ -451,7 +455,7 @@ pub mod css_style_declaration {
     pub fn get_length(cx: &mut Cx<'_, '_, '_>, this: Obj) -> R<u32> {
         match decl(cx, this)? {
             Decl::Inline(n) => Ok(u32::try_from(inline_decls(cx, n).len()).unwrap_or(0)),
-            Decl::Computed(_) => Ok(0),
+            Decl::Computed(..) => Ok(0),
         }
     }
 
@@ -461,7 +465,7 @@ pub mod css_style_declaration {
                 .get(i as usize)
                 .map(|(p, _, _)| p.clone())
                 .unwrap_or_default()),
-            Decl::Computed(_) => Ok(String::new()),
+            Decl::Computed(..) => Ok(String::new()),
         }
     }
 

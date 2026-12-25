@@ -1273,6 +1273,7 @@ pub fn handler_set(cx: &mut Cx<'_, '_, '_>, this: Obj, event: &str, v: Option<Va
     let mut st = cx.st();
     match v {
         Some(f) => {
+            crate::dom::animations::listens(&mut st, event);
             // Its place among the listeners is where it is first set.
             let list = st.listeners.entry(t).or_default();
             if !list.iter().any(|l| l.handler == Some(w) && l.ty == event) {

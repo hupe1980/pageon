@@ -2215,7 +2215,9 @@ impl Engine {
 
 fn run_timer(cx: &mut Cx<'_, '_, '_>, t: &Timer) {
     let f = cx.local(&t.cb);
-    if f.is_function() {
+    if f.is_undefined() {
+        crate::dom::animations::fire(cx, t.id);
+    } else if f.is_function() {
         // A timer runs in the world that set it (`this` is that world's window).
         let world = cx.world_of(&t.cb);
         cx.in_world(world, |cx| {
@@ -2348,6 +2350,7 @@ fn notify(cx: &mut Cx<'_, '_, '_>, render_now: bool) {
         // HTML's rendering update order: scroll events, then intersection observations.
         let slots = crate::dom::shadow::deliver_slotchange(cx);
         let scrolled = crate::dom::scroll::deliver(cx);
+        crate::dom::animations::deliver(cx, render);
         let intersections = crate::dom::intersection::deliver(cx, render);
         let media = crate::dom::platform::deliver_media(cx);
         let resized = crate::dom::platform::deliver_resize(cx, resize_pass, render);
@@ -2590,6 +2593,7 @@ pub(crate) fn new_realm(
             window_same: Default::default(),
             notifications_denied: false,
             listeners: Default::default(),
+            animations: Default::default(),
             handlers: Default::default(),
             current_script: None,
             written: None,

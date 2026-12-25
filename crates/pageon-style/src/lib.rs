@@ -1,6 +1,7 @@
 //! CSS styling of pageon's document with Stylo, directly on its tree: style data is kept beside
 //! the nodes (by node id), so nothing is copied into a second tree.
 
+mod ends;
 mod has;
 mod hints;
 mod node;
@@ -12,7 +13,7 @@ use pageon_dom::{Dom, Edge, NodeData, NodeId, StyleChange};
 use selectors::matching::ElementSelectorFlags;
 use style::context::{
     QuirksMode, RegisteredSpeculativePainter, RegisteredSpeculativePainters, SharedStyleContext,
-    StyleContext,
+    StyleContext, ThreadLocalStyleContext,
 };
 use style::device::Device;
 use style::device::servo::{FontMetricsProvider, MediaData};
@@ -27,12 +28,12 @@ use style::properties::style_structs::Font;
 use style::queries::values::{
     PrefersColorScheme, PrefersContrast, PrefersReducedMotion, PrefersReducedTransparency,
 };
-use style::selector_parser::{RestyleDamage, SnapshotMap};
+use style::selector_parser::{PseudoElement, RestyleDamage, SnapshotMap};
 use style::servo::media_features::PointerCapabilities;
 use style::servo_arc::Arc;
 use style::shared_lock::{SharedRwLock, StylesheetGuards};
 use style::stylesheets::{AllowImportRules, DocumentStyleSheet, Origin, Stylesheet, UrlExtraData};
-use style::stylist::Stylist;
+use style::stylist::{RuleInclusion, Stylist};
 use style::thread_state::ThreadState;
 use style::traversal::{DomTraversal, recalc_style_at};
 use style::traversal_flags::TraversalFlags;
@@ -40,6 +41,7 @@ use style::values::computed::font::QueryFontMetricsFlags;
 use style::values::computed::{CSSPixelLength, Length, font::GenericFontFamily};
 use style_dom::ElementState;
 
+pub use ends::Started;
 use node::{Handle, N, Slot, Tree};
 pub use state::matches_pseudo_class;
 
@@ -104,6 +106,8 @@ pub struct Restyled {
     /// Elements whose styles were replaced, in traversal order: what a layout has to look at
     /// again (Stylo's restyle damage, read and cleared once per restyle).
     pub changed: Vec<Changed>,
+    /// The animations and transitions that started.
+    pub started: Vec<Started>,
     /// Why every element was restyled (`None`: only what the changes reach).
     pub full: Option<Full>,
 }
@@ -118,6 +122,34 @@ pub enum Full {
     /// The change log says so ([`StyleChange::All`]: a new document, or more changes than it
     /// keeps).
     Log,
+}
+
+/// A pseudo-element that generates content.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Pseudo {
+    /// `::before`
+    Before,
+    /// `::after`
+    After,
+}
+
+impl Pseudo {
+    const ALL: [Self; 2] = [Self::Before, Self::After];
+
+    fn selector(self) -> PseudoElement {
+        match self {
+            Self::Before => PseudoElement::Before,
+            Self::After => PseudoElement::After,
+        }
+    }
+
+    /// Its selector.
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Before => "::before",
+            Self::After => "::after",
+        }
+    }
 }
 
 /// An element whose styles a restyle replaced.
@@ -555,33 +587,41 @@ impl Styler {
         }
         let elements = &elements[..];
         // Slotted nodes and their slots, once per restyle.
-        let assigned: std::collections::HashMap<NodeId, NodeId> = dom
-            .shadow_hosts()
-            .flat_map(|(host, _)| dom.slot_assignments(host))
-            .collect();
+        let assigned = assigned(dom);
+        // A host's child in no slot is not rendered: it has no style.
+        for (host, _) in dom.shadow_hosts() {
+            for child in dom.children(host).filter(|c| !assigned.contains_key(c)) {
+                let styled = |id: NodeId| {
+                    self.slots
+                        .get(id.index() as usize)
+                        .filter(|s| s.generation.get() == Some(id.generation()) && s.has_data.get())
+                };
+                if styled(child).is_none() {
+                    continue;
+                }
+                for e in dom.traverse(child) {
+                    if let Edge::Enter(id) = e
+                        && let Some(s) = styled(id)
+                    {
+                        s.unstyle();
+                    }
+                }
+            }
+        }
         style::thread_state::enter(ThreadState::LAYOUT);
         let guards = StylesheetGuards {
             author: &self.guard.read(),
             ua_or_user: &self.guard.read(),
         };
-        let tree = Tree {
-            dom,
-            slots: &self.slots,
-            guard: &self.guard,
-            handles: std::cell::OnceCell::new(),
-            shadows: &self.shadows,
-            assigned: &assigned,
-            hints: &self.hint_cells,
-            hints_filled: std::cell::RefCell::new(Vec::new()),
-            language: std::cell::Cell::new(None),
-        };
+        let resheeted = std::mem::take(&mut self.resheeted);
+        let tree = self.tree(dom, &assigned, &self.hint_cells);
         let handles: Vec<Handle<'_>> = self.ids.iter().map(|&id| Handle { t: &tree, id }).collect();
         let _ = tree.handles.set(&handles);
         let Some(root) = root_element(&tree) else {
             style::thread_state::exit(ThreadState::LAYOUT);
             return Restyled::default();
         };
-        std::mem::take(&mut self.resheeted).process_style(root, Some(&self.snapshots));
+        resheeted.process_style(root, Some(&self.snapshots));
         if let Some((changes, states)) = changes {
             // Sheets of the document and of its shadow trees.
             let mut sheets = Vec::new();
@@ -623,33 +663,28 @@ impl Styler {
                 s.dirty_descendants.set(true);
             }
         }
-        let context = SharedStyleContext {
-            traversal_flags: TraversalFlags::empty(),
-            stylist: &self.stylist,
-            options: GLOBAL_STYLE_DATA.options.clone(),
-            guards,
-            visited_styles_enabled: false,
-            animations: Default::default(),
-            current_time_for_animations: 0.0,
-            snapshot_map: &self.snapshots,
-            registered_speculative_painters: &NoPainters,
-        };
+        let context = self.context(guards);
         let count = Cell::new(0usize);
         let changed = std::cell::RefCell::new(Vec::new());
+        let started = std::cell::RefCell::new(Vec::new());
         let traversal = Recalc {
             context,
             count: &count,
             changed: &changed,
+            started: &started,
+            noted: Default::default(),
         };
         let token = Recalc::pre_traverse(root, traversal.shared_context());
         if token.should_traverse() {
             style::driver::traverse_dom(&traversal, token, None);
         }
         style::thread_state::exit(ThreadState::LAYOUT);
-        self.hints_filled = tree.hints_filled.take();
+        let filled = tree.hints_filled.take();
+        self.hints_filled = filled;
         Restyled {
             styled: count.get(),
             changed: changed.into_inner(),
+            started: started.into_inner(),
             full: None,
         }
     }
@@ -940,6 +975,31 @@ impl Styler {
         }
         self.snapshots.clear();
         r
+    }
+
+    /// Whether an element, or its `::before` or `::after`, is rendered and still has the
+    /// animation `name` (`None`: is rendered).
+    pub fn animates(&self, id: NodeId, pseudo: Option<Pseudo>, name: Option<&str>) -> bool {
+        let Some(slot) = self
+            .slots
+            .get(id.index() as usize)
+            .filter(|s| s.generation.get() == Some(id.generation()) && s.has_data.get())
+        else {
+            return false;
+        };
+        let data = slot.data.borrow();
+        let style = match pseudo {
+            Some(p) => data.styles.pseudos.get(&p.selector()),
+            None => data.styles.get_primary(),
+        };
+        style.is_some_and(|s| {
+            !s.get_box().get_display().is_none()
+                && name.is_none_or(|n| {
+                    s.get_ui()
+                        .animation_name_iter()
+                        .any(|a| a.as_atom().is_some_and(|a| **a == *n))
+                })
+        })
     }
 
     /// Brings the stylist up to its sheets, and the states they read. The states read before.
@@ -1251,7 +1311,98 @@ impl Styler {
     /// The computed value of a longhand or custom property (`display`, `--accent`), serialized;
     /// `None` for shorthands (their value is built from layout's resolved values).
     pub fn value(&self, dom: &Dom, id: NodeId, property: &str) -> Option<String> {
-        let style = self.style(dom, id)?;
+        Self::serialize(&*self.style(dom, id)?, property)
+    }
+
+    /// [`Self::value`] of an element's `::before` or `::after`, generated or not.
+    pub fn pseudo_value(
+        &self,
+        dom: &Dom,
+        id: NodeId,
+        pseudo: Pseudo,
+        property: &str,
+    ) -> Option<String> {
+        let element = self.style(dom, id)?;
+        let slot = self.slots.get(id.index() as usize)?;
+        if let Some(style) = slot.data.borrow().styles.pseudos.get(&pseudo.selector()) {
+            return Self::serialize(style, property);
+        }
+        // Not generated: no rule gives it content, or it is not displayed.
+        if let Some(style) = self.undisplayed(dom, id, pseudo) {
+            return Self::serialize(&style, property);
+        }
+        match property {
+            "content" => Some("none".into()),
+            "display" => Some("inline".into()),
+            _ => Self::serialize(&self.anonymous_style(&element), property),
+        }
+    }
+
+    /// The style of a pseudo-element that generates nothing, if any rule matches it. Styles
+    /// drop those, so it is matched on demand.
+    fn undisplayed(&self, dom: &Dom, id: NodeId, pseudo: Pseudo) -> Option<Arc<ComputedValues>> {
+        let assigned = assigned(dom);
+        let guards = StylesheetGuards {
+            author: &self.guard.read(),
+            ua_or_user: &self.guard.read(),
+        };
+        let hints: Vec<HintCell> = std::iter::repeat_with(HintCell::default)
+            .take(self.slots.len())
+            .collect();
+        let tree = self.tree(dom, &assigned, &hints);
+        let handles: Vec<Handle<'_>> = self.ids.iter().map(|&id| Handle { t: &tree, id }).collect();
+        let _ = tree.handles.set(&handles);
+        let shared = self.context(guards);
+        style::thread_state::enter(ThreadState::LAYOUT);
+        let mut thread_local = ThreadLocalStyleContext::new();
+        let styles = style::traversal::resolve_style(
+            &mut StyleContext {
+                shared: &shared,
+                thread_local: &mut thread_local,
+            },
+            N(handles.get(id.index() as usize)?),
+            RuleInclusion::All,
+            Some(&pseudo.selector()),
+            None,
+        );
+        style::thread_state::exit(ThreadState::LAYOUT);
+        styles.pseudos.get(&pseudo.selector()).cloned()
+    }
+
+    fn tree<'a>(
+        &'a self,
+        dom: &'a Dom,
+        assigned: &'a std::collections::HashMap<NodeId, NodeId>,
+        hints: &'a [HintCell],
+    ) -> Tree<'a> {
+        Tree {
+            dom,
+            slots: &self.slots,
+            guard: &self.guard,
+            handles: std::cell::OnceCell::new(),
+            shadows: &self.shadows,
+            assigned,
+            hints,
+            hints_filled: std::cell::RefCell::new(Vec::new()),
+            language: std::cell::Cell::new(None),
+        }
+    }
+
+    fn context<'a>(&'a self, guards: StylesheetGuards<'a>) -> SharedStyleContext<'a> {
+        SharedStyleContext {
+            traversal_flags: TraversalFlags::empty(),
+            stylist: &self.stylist,
+            options: GLOBAL_STYLE_DATA.options.clone(),
+            guards,
+            visited_styles_enabled: false,
+            animations: Default::default(),
+            current_time_for_animations: 0.0,
+            snapshot_map: &self.snapshots,
+            registered_speculative_painters: &NoPainters,
+        }
+    }
+
+    fn serialize(style: &ComputedValues, property: &str) -> Option<String> {
         let p = style::properties::PropertyId::parse_enabled_for_all_content(property).ok()?;
         match p.as_shorthand() {
             Ok(_) => None,
@@ -1474,6 +1625,13 @@ fn parent_style(el: N<'_>) -> usize {
         .unwrap_or(0)
 }
 
+/// Each slotted node's slot.
+fn assigned(dom: &Dom) -> std::collections::HashMap<NodeId, NodeId> {
+    dom.shadow_hosts()
+        .flat_map(|(host, _)| dom.slot_assignments(host))
+        .collect()
+}
+
 fn root_element<'a>(tree: &'a Tree<'a>) -> Option<N<'a>> {
     let handles = tree.handles.get()?;
     let doc = N(&handles[tree.dom.root().index() as usize]);
@@ -1511,6 +1669,9 @@ struct Recalc<'a> {
     context: SharedStyleContext<'a>,
     count: &'a Cell<usize>,
     changed: &'a std::cell::RefCell<Vec<Changed>>,
+    started: &'a std::cell::RefCell<Vec<Started>>,
+    /// The children the element in hand passed on.
+    noted: std::cell::RefCell<Vec<NodeId>>,
 }
 
 // Stylo's traversal is driven through its trait; data is reached through the slots' safe API.
@@ -1519,7 +1680,7 @@ impl<'dom> DomTraversal<N<'dom>> for Recalc<'_> {
         &self,
         context: &mut StyleContext<N<'dom>>,
         node: N<'dom>,
-        note_child: F,
+        mut note_child: F,
     ) {
         if let Some(el) = node.as_element() {
             #[allow(unsafe_code)]
@@ -1529,7 +1690,27 @@ impl<'dom> DomTraversal<N<'dom>> for Recalc<'_> {
                 .styles
                 .get_primary()
                 .map(|p| std::ptr::from_ref::<ComputedValues>(p));
-            recalc_style_at(self, context, el, &mut data, note_child);
+            let styles = &data.styles;
+            let old = styles.get_primary().cloned();
+            let pseudos = Pseudo::ALL.map(|p| styles.pseudos.get(&p.selector()).cloned());
+            let mut noted = self.noted.borrow_mut();
+            noted.clear();
+            recalc_style_at(self, context, el, &mut data, |n| {
+                noted.push(n.id);
+                note_child(n);
+            });
+            if ends::settle(el, context.shared, &mut data, old.as_deref(), self.started) {
+                // The element is not a candidate to share its first style with itself.
+                context.thread_local.sharing_cache.clear();
+                // Children the first pass passed on are not passed on again.
+                let noted: std::collections::HashSet<NodeId> = noted.iter().copied().collect();
+                recalc_style_at(self, context, el, &mut data, |n| {
+                    if !noted.contains(&n.id) {
+                        note_child(n);
+                    }
+                });
+            }
+            let pseudo = ends::settle_pseudos(el, context, &mut data, &pseudos, self.started);
             // Stylo's damage for what changed (pseudo-elements included); read once and
             // cleared, as Servo's layout does: else Stylo visits the element on every
             // traversal that passes its parent.
@@ -1537,10 +1718,12 @@ impl<'dom> DomTraversal<N<'dom>> for Recalc<'_> {
                 .styles
                 .get_primary()
                 .map(|p| std::ptr::from_ref::<ComputedValues>(p));
-            if before != after || !data.damage.is_empty() {
+            if before != after || pseudo || !data.damage.is_empty() {
                 self.changed.borrow_mut().push(Changed {
                     element: el.id,
-                    layout: before.is_none() || data.damage.contains(RestyleDamage::RELAYOUT),
+                    layout: before.is_none()
+                        || pseudo
+                        || data.damage.contains(RestyleDamage::RELAYOUT),
                 });
             }
             data.clear_restyle_flags_and_damage();

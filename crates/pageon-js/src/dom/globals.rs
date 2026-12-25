@@ -218,10 +218,17 @@ pub mod window {
         cx: &mut Cx<'_, '_, '_>,
         _this: Obj,
         el: Obj,
-        _pseudo: Option<Option<String>>,
+        pseudo: Option<Option<String>>,
     ) -> R<Obj> {
         let id = el.node()?;
-        Ok(cx.alloc(Iface::CSSStyleProperties, Slot::Computed(id)))
+        let pseudo = pseudo
+            .flatten()
+            .and_then(|p| match &*p.to_ascii_lowercase() {
+                "::before" | ":before" => Some(pageon_style::Pseudo::Before),
+                "::after" | ":after" => Some(pageon_style::Pseudo::After),
+                _ => None,
+            });
+        Ok(cx.alloc(Iface::CSSStyleProperties, Slot::Computed(id, pseudo)))
     }
 
     pub fn get_inner_width(cx: &mut Cx<'_, '_, '_>, _this: Obj) -> R<i32> {

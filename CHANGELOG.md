@@ -14,6 +14,8 @@ All notable changes to this project are documented here. The format follows
 
 - `:has()` and `:nth-child(… of …)` in script selectors and stylesheets. Before, such a rule was dropped and such a query threw a `SyntaxError`.
 - `:hover`, `:active`, `:focus`, `:focus-within` and `:target` in stylesheets: a menu that a stylesheet opens on hover opens when the agent hovers it.
+- CSS animations and transitions: elements show where they end, and `animationstart`, `animationend`, `transitionrun`, `transitionstart` and `transitionend` fire on the virtual clock. Dialogs and toasts that wait for them now close.
+- `getComputedStyle(element, "::before")` and `"::after"` answer for the pseudo-element, where many pages keep the name of their breakpoint.
 - `:indeterminate`, `:default`, `:in-range`, `:out-of-range` and `:lang()`, and `HTMLInputElement.indeterminate`. An indeterminate checkbox shows as `mixed`.
 
 ### Changed
@@ -23,6 +25,8 @@ All notable changes to this project are documented here. The format follows
 
 ### Fixed
 
+- Content that fades in with a CSS animation is in the view and in Markdown; it was read as invisible.
+- `getComputedStyle` and layout read the new value of a property with a `transition`; they kept the old one.
 - `:scope` in `querySelector`, `querySelectorAll`, `matches` and `closest` is the element asked.
 - Class and id selectors ignore case in quirks mode documents.
 - `:checked`, `:placeholder-shown`, `:disabled`, `:read-write` and `:defined` in `querySelector` and `matches` read the live state, not the markup.

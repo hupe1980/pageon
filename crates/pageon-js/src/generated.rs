@@ -212,6 +212,8 @@ pub enum Iface {
     ToolCancelEvent,
     /// `ToolManager`.
     ToolManager,
+    /// `TransitionEvent`.
+    TransitionEvent,
     /// `TreeWalker`.
     TreeWalker,
     /// `UIEvent`.
@@ -246,6 +248,8 @@ pub enum Iface {
     console,
     /// `AbortSignal`.
     AbortSignal,
+    /// `AnimationEvent`.
+    AnimationEvent,
     /// `Attr`.
     Attr,
     /// `AuthenticatorAssertionResponse`.
@@ -518,7 +522,7 @@ pub enum Iface {
 
 impl Iface {
     /// All interfaces.
-    pub const ALL: &'static [Iface] = &[Iface::AbortController, Iface::AbstractRange, Iface::AuthenticatorResponse, Iface::Blob, Iface::CSS, Iface::CSSRule, Iface::CSSRuleList, Iface::CSSStyleDeclaration, Iface::CSSStyleProperties, Iface::CanvasRenderingContext2D, Iface::CaretPosition, Iface::Credential, Iface::CredentialsContainer, Iface::Crypto, Iface::CryptoKey, Iface::CustomElementRegistry, Iface::CustomStateSet, Iface::DOMException, Iface::DOMImplementation, Iface::DOMParser, Iface::DOMRectList, Iface::DOMRectReadOnly, Iface::DOMStringMap, Iface::DOMTokenList, Iface::DataTransfer, Iface::DataTransferItem, Iface::DataTransferItemList, Iface::ElementInternals, Iface::Event, Iface::EventTarget, Iface::File, Iface::FileList, Iface::FileReader, Iface::FontFaceSet, Iface::FormData, Iface::HTMLCollection, Iface::HTMLFormControlsCollection, Iface::HTMLOptionsCollection, Iface::Headers, Iface::History, Iface::IdleDeadline, Iface::ImageData, Iface::IntersectionObserver, Iface::IntersectionObserverEntry, Iface::Location, Iface::MediaQueryList, Iface::MediaQueryListEvent, Iface::MessageChannel, Iface::MessageEvent, Iface::MessagePort, Iface::MimeType, Iface::MimeTypeArray, Iface::ModelContext, Iface::MutationObserver, Iface::MutationRecord, Iface::NamedNodeMap, Iface::Navigator, Iface::NavigatorUAData, Iface::Node, Iface::NodeFilter, Iface::NodeIterator, Iface::NodeList, Iface::Notification, Iface::Performance, Iface::PerformanceEntry, Iface::PerformanceMark, Iface::PerformanceMeasure, Iface::PerformanceObserver, Iface::PerformanceObserverEntryList, Iface::PermissionStatus, Iface::Permissions, Iface::Plugin, Iface::PluginArray, Iface::PopStateEvent, Iface::ProgressEvent, Iface::PromiseRejectionEvent, Iface::PublicKeyCredential, Iface::RadioNodeList, Iface::Range, Iface::Request, Iface::ResizeObserver, Iface::ResizeObserverEntry, Iface::ResizeObserverSize, Iface::Response, Iface::Screen, Iface::ScreenOrientation, Iface::Selection, Iface::StaticRange, Iface::Storage, Iface::StyleSheet, Iface::StyleSheetList, Iface::SubmitEvent, Iface::SubtleCrypto, Iface::TextDecoder, Iface::TextEncoder, Iface::TextMetrics, Iface::ToggleEvent, Iface::Tool, Iface::ToolActivatedEvent, Iface::ToolCancelEvent, Iface::ToolManager, Iface::TreeWalker, Iface::UIEvent, Iface::URL, Iface::URLSearchParams, Iface::UserActivation, Iface::ValidityState, Iface::VisualViewport, Iface::WebSocket, Iface::Window, Iface::Worker, Iface::WorkerGlobalScope, Iface::WorkerLocation, Iface::WorkerNavigator, Iface::XMLHttpRequestEventTarget, Iface::XMLSerializer, Iface::console, Iface::AbortSignal, Iface::Attr, Iface::AuthenticatorAssertionResponse, Iface::AuthenticatorAttestationResponse, Iface::CSSStyleSheet, Iface::CharacterData, Iface::Clipboard, Iface::ClipboardEvent, Iface::CloseEvent, Iface::Comment, Iface::CustomEvent, Iface::DOMRect, Iface::DedicatedWorkerGlobalScope, Iface::Document, Iface::DocumentFragment, Iface::DocumentType, Iface::Element, Iface::ErrorEvent, Iface::EventSource, Iface::FocusEvent, Iface::HTMLElement, Iface::HTMLEmbedElement, Iface::HTMLFieldSetElement, Iface::HTMLFontElement, Iface::HTMLFormElement, Iface::HTMLFrameElement, Iface::HTMLFrameSetElement, Iface::HTMLHRElement, Iface::HTMLHeadElement, Iface::HTMLHeadingElement, Iface::HTMLHtmlElement, Iface::HTMLIFrameElement, Iface::HTMLImageElement, Iface::HTMLInputElement, Iface::HTMLLIElement, Iface::HTMLLabelElement, Iface::HTMLLegendElement, Iface::HTMLLinkElement, Iface::HTMLMapElement, Iface::HTMLMarqueeElement, Iface::HTMLMediaElement, Iface::HTMLMenuElement, Iface::HTMLMetaElement, Iface::HTMLMeterElement, Iface::HTMLModElement, Iface::HTMLOListElement, Iface::HTMLObjectElement, Iface::HTMLOptGroupElement, Iface::HTMLOptionElement, Iface::HTMLOutputElement, Iface::HTMLParagraphElement, Iface::HTMLParamElement, Iface::HTMLPictureElement, Iface::HTMLPreElement, Iface::HTMLProgressElement, Iface::HTMLQuoteElement, Iface::HTMLScriptElement, Iface::HTMLSelectElement, Iface::HTMLSelectedContentElement, Iface::HTMLSlotElement, Iface::HTMLSourceElement, Iface::HTMLSpanElement, Iface::HTMLStyleElement, Iface::HTMLTableCaptionElement, Iface::HTMLTableCellElement, Iface::HTMLTableColElement, Iface::HTMLTableElement, Iface::HTMLTableRowElement, Iface::HTMLTableSectionElement, Iface::HTMLTemplateElement, Iface::HTMLTextAreaElement, Iface::HTMLTimeElement, Iface::HTMLTitleElement, Iface::HTMLTrackElement, Iface::HTMLUListElement, Iface::HTMLUnknownElement, Iface::HTMLVideoElement, Iface::InputEvent, Iface::KeyboardEvent, Iface::MouseEvent, Iface::PointerEvent, Iface::SVGElement, Iface::SVGGradientElement, Iface::SVGGraphicsElement, Iface::SVGImageElement, Iface::SVGLinearGradientElement, Iface::SVGMarkerElement, Iface::SVGMetadataElement, Iface::SVGPatternElement, Iface::SVGRadialGradientElement, Iface::SVGSVGElement, Iface::SVGStopElement, Iface::SVGStyleElement, Iface::SVGSwitchElement, Iface::SVGSymbolElement, Iface::SVGTextContentElement, Iface::SVGTextPathElement, Iface::SVGTextPositioningElement, Iface::SVGTitleElement, Iface::SVGUseElement, Iface::SVGViewElement, Iface::ShadowRoot, Iface::Text, Iface::WheelEvent, Iface::XMLHttpRequest, Iface::DragEvent, Iface::HTMLAnchorElement, Iface::HTMLAreaElement, Iface::HTMLAudioElement, Iface::HTMLBRElement, Iface::HTMLBaseElement, Iface::HTMLBodyElement, Iface::HTMLButtonElement, Iface::HTMLCanvasElement, Iface::HTMLDListElement, Iface::HTMLDataElement, Iface::HTMLDataListElement, Iface::HTMLDetailsElement, Iface::HTMLDialogElement, Iface::HTMLDirectoryElement, Iface::HTMLDivElement, Iface::SVGAElement, Iface::SVGDefsElement, Iface::SVGDescElement, Iface::SVGForeignObjectElement, Iface::SVGGElement, Iface::SVGGeometryElement, Iface::SVGLineElement, Iface::SVGPolygonElement, Iface::SVGPolylineElement, Iface::SVGRectElement, Iface::SVGTSpanElement, Iface::SVGTextElement, Iface::SVGCircleElement, Iface::SVGEllipseElement];
+    pub const ALL: &'static [Iface] = &[Iface::AbortController, Iface::AbstractRange, Iface::AuthenticatorResponse, Iface::Blob, Iface::CSS, Iface::CSSRule, Iface::CSSRuleList, Iface::CSSStyleDeclaration, Iface::CSSStyleProperties, Iface::CanvasRenderingContext2D, Iface::CaretPosition, Iface::Credential, Iface::CredentialsContainer, Iface::Crypto, Iface::CryptoKey, Iface::CustomElementRegistry, Iface::CustomStateSet, Iface::DOMException, Iface::DOMImplementation, Iface::DOMParser, Iface::DOMRectList, Iface::DOMRectReadOnly, Iface::DOMStringMap, Iface::DOMTokenList, Iface::DataTransfer, Iface::DataTransferItem, Iface::DataTransferItemList, Iface::ElementInternals, Iface::Event, Iface::EventTarget, Iface::File, Iface::FileList, Iface::FileReader, Iface::FontFaceSet, Iface::FormData, Iface::HTMLCollection, Iface::HTMLFormControlsCollection, Iface::HTMLOptionsCollection, Iface::Headers, Iface::History, Iface::IdleDeadline, Iface::ImageData, Iface::IntersectionObserver, Iface::IntersectionObserverEntry, Iface::Location, Iface::MediaQueryList, Iface::MediaQueryListEvent, Iface::MessageChannel, Iface::MessageEvent, Iface::MessagePort, Iface::MimeType, Iface::MimeTypeArray, Iface::ModelContext, Iface::MutationObserver, Iface::MutationRecord, Iface::NamedNodeMap, Iface::Navigator, Iface::NavigatorUAData, Iface::Node, Iface::NodeFilter, Iface::NodeIterator, Iface::NodeList, Iface::Notification, Iface::Performance, Iface::PerformanceEntry, Iface::PerformanceMark, Iface::PerformanceMeasure, Iface::PerformanceObserver, Iface::PerformanceObserverEntryList, Iface::PermissionStatus, Iface::Permissions, Iface::Plugin, Iface::PluginArray, Iface::PopStateEvent, Iface::ProgressEvent, Iface::PromiseRejectionEvent, Iface::PublicKeyCredential, Iface::RadioNodeList, Iface::Range, Iface::Request, Iface::ResizeObserver, Iface::ResizeObserverEntry, Iface::ResizeObserverSize, Iface::Response, Iface::Screen, Iface::ScreenOrientation, Iface::Selection, Iface::StaticRange, Iface::Storage, Iface::StyleSheet, Iface::StyleSheetList, Iface::SubmitEvent, Iface::SubtleCrypto, Iface::TextDecoder, Iface::TextEncoder, Iface::TextMetrics, Iface::ToggleEvent, Iface::Tool, Iface::ToolActivatedEvent, Iface::ToolCancelEvent, Iface::ToolManager, Iface::TransitionEvent, Iface::TreeWalker, Iface::UIEvent, Iface::URL, Iface::URLSearchParams, Iface::UserActivation, Iface::ValidityState, Iface::VisualViewport, Iface::WebSocket, Iface::Window, Iface::Worker, Iface::WorkerGlobalScope, Iface::WorkerLocation, Iface::WorkerNavigator, Iface::XMLHttpRequestEventTarget, Iface::XMLSerializer, Iface::console, Iface::AbortSignal, Iface::AnimationEvent, Iface::Attr, Iface::AuthenticatorAssertionResponse, Iface::AuthenticatorAttestationResponse, Iface::CSSStyleSheet, Iface::CharacterData, Iface::Clipboard, Iface::ClipboardEvent, Iface::CloseEvent, Iface::Comment, Iface::CustomEvent, Iface::DOMRect, Iface::DedicatedWorkerGlobalScope, Iface::Document, Iface::DocumentFragment, Iface::DocumentType, Iface::Element, Iface::ErrorEvent, Iface::EventSource, Iface::FocusEvent, Iface::HTMLElement, Iface::HTMLEmbedElement, Iface::HTMLFieldSetElement, Iface::HTMLFontElement, Iface::HTMLFormElement, Iface::HTMLFrameElement, Iface::HTMLFrameSetElement, Iface::HTMLHRElement, Iface::HTMLHeadElement, Iface::HTMLHeadingElement, Iface::HTMLHtmlElement, Iface::HTMLIFrameElement, Iface::HTMLImageElement, Iface::HTMLInputElement, Iface::HTMLLIElement, Iface::HTMLLabelElement, Iface::HTMLLegendElement, Iface::HTMLLinkElement, Iface::HTMLMapElement, Iface::HTMLMarqueeElement, Iface::HTMLMediaElement, Iface::HTMLMenuElement, Iface::HTMLMetaElement, Iface::HTMLMeterElement, Iface::HTMLModElement, Iface::HTMLOListElement, Iface::HTMLObjectElement, Iface::HTMLOptGroupElement, Iface::HTMLOptionElement, Iface::HTMLOutputElement, Iface::HTMLParagraphElement, Iface::HTMLParamElement, Iface::HTMLPictureElement, Iface::HTMLPreElement, Iface::HTMLProgressElement, Iface::HTMLQuoteElement, Iface::HTMLScriptElement, Iface::HTMLSelectElement, Iface::HTMLSelectedContentElement, Iface::HTMLSlotElement, Iface::HTMLSourceElement, Iface::HTMLSpanElement, Iface::HTMLStyleElement, Iface::HTMLTableCaptionElement, Iface::HTMLTableCellElement, Iface::HTMLTableColElement, Iface::HTMLTableElement, Iface::HTMLTableRowElement, Iface::HTMLTableSectionElement, Iface::HTMLTemplateElement, Iface::HTMLTextAreaElement, Iface::HTMLTimeElement, Iface::HTMLTitleElement, Iface::HTMLTrackElement, Iface::HTMLUListElement, Iface::HTMLUnknownElement, Iface::HTMLVideoElement, Iface::InputEvent, Iface::KeyboardEvent, Iface::MouseEvent, Iface::PointerEvent, Iface::SVGElement, Iface::SVGGradientElement, Iface::SVGGraphicsElement, Iface::SVGImageElement, Iface::SVGLinearGradientElement, Iface::SVGMarkerElement, Iface::SVGMetadataElement, Iface::SVGPatternElement, Iface::SVGRadialGradientElement, Iface::SVGSVGElement, Iface::SVGStopElement, Iface::SVGStyleElement, Iface::SVGSwitchElement, Iface::SVGSymbolElement, Iface::SVGTextContentElement, Iface::SVGTextPathElement, Iface::SVGTextPositioningElement, Iface::SVGTitleElement, Iface::SVGUseElement, Iface::SVGViewElement, Iface::ShadowRoot, Iface::Text, Iface::WheelEvent, Iface::XMLHttpRequest, Iface::DragEvent, Iface::HTMLAnchorElement, Iface::HTMLAreaElement, Iface::HTMLAudioElement, Iface::HTMLBRElement, Iface::HTMLBaseElement, Iface::HTMLBodyElement, Iface::HTMLButtonElement, Iface::HTMLCanvasElement, Iface::HTMLDListElement, Iface::HTMLDataElement, Iface::HTMLDataListElement, Iface::HTMLDetailsElement, Iface::HTMLDialogElement, Iface::HTMLDirectoryElement, Iface::HTMLDivElement, Iface::SVGAElement, Iface::SVGDefsElement, Iface::SVGDescElement, Iface::SVGForeignObjectElement, Iface::SVGGElement, Iface::SVGGeometryElement, Iface::SVGLineElement, Iface::SVGPolygonElement, Iface::SVGPolylineElement, Iface::SVGRectElement, Iface::SVGTSpanElement, Iface::SVGTextElement, Iface::SVGCircleElement, Iface::SVGEllipseElement];
 
     /// The interface name.
     pub fn name(self) -> &'static str {
@@ -624,6 +628,7 @@ impl Iface {
             Iface::ToolActivatedEvent => "ToolActivatedEvent",
             Iface::ToolCancelEvent => "ToolCancelEvent",
             Iface::ToolManager => "ToolManager",
+            Iface::TransitionEvent => "TransitionEvent",
             Iface::TreeWalker => "TreeWalker",
             Iface::UIEvent => "UIEvent",
             Iface::URL => "URL",
@@ -641,6 +646,7 @@ impl Iface {
             Iface::XMLSerializer => "XMLSerializer",
             Iface::console => "console",
             Iface::AbortSignal => "AbortSignal",
+            Iface::AnimationEvent => "AnimationEvent",
             Iface::Attr => "Attr",
             Iface::AuthenticatorAssertionResponse => "AuthenticatorAssertionResponse",
             Iface::AuthenticatorAttestationResponse => "AuthenticatorAttestationResponse",
@@ -882,6 +888,7 @@ impl Iface {
             Iface::ToolActivatedEvent => Some(Iface::Event),
             Iface::ToolCancelEvent => Some(Iface::Event),
             Iface::ToolManager => Some(Iface::EventTarget),
+            Iface::TransitionEvent => Some(Iface::Event),
             Iface::TreeWalker => None,
             Iface::UIEvent => Some(Iface::Event),
             Iface::URL => None,
@@ -899,6 +906,7 @@ impl Iface {
             Iface::XMLSerializer => None,
             Iface::console => None,
             Iface::AbortSignal => Some(Iface::EventTarget),
+            Iface::AnimationEvent => Some(Iface::Event),
             Iface::Attr => Some(Iface::Node),
             Iface::AuthenticatorAssertionResponse => Some(Iface::AuthenticatorResponse),
             Iface::AuthenticatorAttestationResponse => Some(Iface::AuthenticatorResponse),
@@ -8641,6 +8649,45 @@ fn set__ToolManager__ontoolcancel(scope: &mut v8::PinScope, args: v8::FunctionCa
 }
 
 #[allow(non_snake_case, unused_variables, clippy::let_unit_value, clippy::unit_arg)]
+fn get__TransitionEvent__propertyName(scope: &mut v8::PinScope, args: v8::FunctionCallbackArguments, mut rv: v8::ReturnValue) {
+    cv::call(scope, &args, &mut rv, |cx, args| {
+        let this = cx.this(args, Iface::TransitionEvent)?;
+        let r: String = crate::dom::transition_event::get_property_name(cx, this)?;
+        cx.ret(r)
+    });
+}
+
+#[allow(non_snake_case, unused_variables, clippy::let_unit_value, clippy::unit_arg)]
+fn get__TransitionEvent__elapsedTime(scope: &mut v8::PinScope, args: v8::FunctionCallbackArguments, mut rv: v8::ReturnValue) {
+    cv::call(scope, &args, &mut rv, |cx, args| {
+        let this = cx.this(args, Iface::TransitionEvent)?;
+        let r: f64 = crate::dom::transition_event::get_elapsed_time(cx, this)?;
+        cx.ret(r)
+    });
+}
+
+#[allow(non_snake_case, unused_variables, clippy::let_unit_value, clippy::unit_arg)]
+fn get__TransitionEvent__pseudoElement(scope: &mut v8::PinScope, args: v8::FunctionCallbackArguments, mut rv: v8::ReturnValue) {
+    cv::call(scope, &args, &mut rv, |cx, args| {
+        let this = cx.this(args, Iface::TransitionEvent)?;
+        let r: String = crate::dom::transition_event::get_pseudo_element(cx, this)?;
+        cx.ret(r)
+    });
+}
+
+#[allow(non_snake_case, unused_variables, clippy::let_unit_value, clippy::unit_arg)]
+fn ctor__TransitionEvent(scope: &mut v8::PinScope, args: v8::FunctionCallbackArguments, mut rv: v8::ReturnValue) {
+    cv::call(scope, &args, &mut rv, |cx, args| {
+        if args.new_target().is_undefined() { return Err(cv::Error::Type("Failed to construct 'TransitionEvent': Please use the 'new' operator.".into())); }
+        if args.length() <= 0 { return Err(cv::Error::args("TransitionEvent constructor", 0)); }
+        let a0: String = { let v = args.get(0); cv::string(cx, v)? };
+        let a1: TransitionEventInit = { let v = args.get(1); if v.is_undefined() { TransitionEventInit::default() } else { dict_transition_event_init(cx, v)? } };
+        let r: Obj = crate::dom::transition_event::constructor(cx, a0, a1)?;
+        cx.constructed(args, r)
+    });
+}
+
+#[allow(non_snake_case, unused_variables, clippy::let_unit_value, clippy::unit_arg)]
 fn get__TreeWalker__root(scope: &mut v8::PinScope, args: v8::FunctionCallbackArguments, mut rv: v8::ReturnValue) {
     cv::call(scope, &args, &mut rv, |cx, args| {
         let this = cx.this(args, Iface::TreeWalker)?;
@@ -10078,6 +10125,158 @@ fn get__Window__toolManager(scope: &mut v8::PinScope, args: v8::FunctionCallback
         let this = Obj::Window;
         let r: Obj = crate::dom::window::get_tool_manager(cx, this)?;
         cx.ret(r)
+    });
+}
+
+#[allow(non_snake_case, unused_variables, clippy::let_unit_value, clippy::unit_arg)]
+fn get__Window__onanimationstart(scope: &mut v8::PinScope, args: v8::FunctionCallbackArguments, mut rv: v8::ReturnValue) {
+    cv::call(scope, &args, &mut rv, |cx, args| {
+        let this = Obj::Window;
+        let r = cv::handler_get(cx, this, "animationstart")?;
+        cx.ret(r)
+    });
+}
+
+#[allow(non_snake_case, unused_variables, clippy::let_unit_value, clippy::unit_arg)]
+fn set__Window__onanimationstart(scope: &mut v8::PinScope, args: v8::FunctionCallbackArguments, mut rv: v8::ReturnValue) {
+    cv::call(scope, &args, &mut rv, |cx, args| {
+        let this = Obj::Window;
+        let v = cv::opt_value(cx, args.get(0));
+        cv::handler_set(cx, this, "animationstart", v)?;
+        cx.ret(())
+    });
+}
+
+#[allow(non_snake_case, unused_variables, clippy::let_unit_value, clippy::unit_arg)]
+fn get__Window__onanimationiteration(scope: &mut v8::PinScope, args: v8::FunctionCallbackArguments, mut rv: v8::ReturnValue) {
+    cv::call(scope, &args, &mut rv, |cx, args| {
+        let this = Obj::Window;
+        let r = cv::handler_get(cx, this, "animationiteration")?;
+        cx.ret(r)
+    });
+}
+
+#[allow(non_snake_case, unused_variables, clippy::let_unit_value, clippy::unit_arg)]
+fn set__Window__onanimationiteration(scope: &mut v8::PinScope, args: v8::FunctionCallbackArguments, mut rv: v8::ReturnValue) {
+    cv::call(scope, &args, &mut rv, |cx, args| {
+        let this = Obj::Window;
+        let v = cv::opt_value(cx, args.get(0));
+        cv::handler_set(cx, this, "animationiteration", v)?;
+        cx.ret(())
+    });
+}
+
+#[allow(non_snake_case, unused_variables, clippy::let_unit_value, clippy::unit_arg)]
+fn get__Window__onanimationend(scope: &mut v8::PinScope, args: v8::FunctionCallbackArguments, mut rv: v8::ReturnValue) {
+    cv::call(scope, &args, &mut rv, |cx, args| {
+        let this = Obj::Window;
+        let r = cv::handler_get(cx, this, "animationend")?;
+        cx.ret(r)
+    });
+}
+
+#[allow(non_snake_case, unused_variables, clippy::let_unit_value, clippy::unit_arg)]
+fn set__Window__onanimationend(scope: &mut v8::PinScope, args: v8::FunctionCallbackArguments, mut rv: v8::ReturnValue) {
+    cv::call(scope, &args, &mut rv, |cx, args| {
+        let this = Obj::Window;
+        let v = cv::opt_value(cx, args.get(0));
+        cv::handler_set(cx, this, "animationend", v)?;
+        cx.ret(())
+    });
+}
+
+#[allow(non_snake_case, unused_variables, clippy::let_unit_value, clippy::unit_arg)]
+fn get__Window__onanimationcancel(scope: &mut v8::PinScope, args: v8::FunctionCallbackArguments, mut rv: v8::ReturnValue) {
+    cv::call(scope, &args, &mut rv, |cx, args| {
+        let this = Obj::Window;
+        let r = cv::handler_get(cx, this, "animationcancel")?;
+        cx.ret(r)
+    });
+}
+
+#[allow(non_snake_case, unused_variables, clippy::let_unit_value, clippy::unit_arg)]
+fn set__Window__onanimationcancel(scope: &mut v8::PinScope, args: v8::FunctionCallbackArguments, mut rv: v8::ReturnValue) {
+    cv::call(scope, &args, &mut rv, |cx, args| {
+        let this = Obj::Window;
+        let v = cv::opt_value(cx, args.get(0));
+        cv::handler_set(cx, this, "animationcancel", v)?;
+        cx.ret(())
+    });
+}
+
+#[allow(non_snake_case, unused_variables, clippy::let_unit_value, clippy::unit_arg)]
+fn get__Window__ontransitionrun(scope: &mut v8::PinScope, args: v8::FunctionCallbackArguments, mut rv: v8::ReturnValue) {
+    cv::call(scope, &args, &mut rv, |cx, args| {
+        let this = Obj::Window;
+        let r = cv::handler_get(cx, this, "transitionrun")?;
+        cx.ret(r)
+    });
+}
+
+#[allow(non_snake_case, unused_variables, clippy::let_unit_value, clippy::unit_arg)]
+fn set__Window__ontransitionrun(scope: &mut v8::PinScope, args: v8::FunctionCallbackArguments, mut rv: v8::ReturnValue) {
+    cv::call(scope, &args, &mut rv, |cx, args| {
+        let this = Obj::Window;
+        let v = cv::opt_value(cx, args.get(0));
+        cv::handler_set(cx, this, "transitionrun", v)?;
+        cx.ret(())
+    });
+}
+
+#[allow(non_snake_case, unused_variables, clippy::let_unit_value, clippy::unit_arg)]
+fn get__Window__ontransitionstart(scope: &mut v8::PinScope, args: v8::FunctionCallbackArguments, mut rv: v8::ReturnValue) {
+    cv::call(scope, &args, &mut rv, |cx, args| {
+        let this = Obj::Window;
+        let r = cv::handler_get(cx, this, "transitionstart")?;
+        cx.ret(r)
+    });
+}
+
+#[allow(non_snake_case, unused_variables, clippy::let_unit_value, clippy::unit_arg)]
+fn set__Window__ontransitionstart(scope: &mut v8::PinScope, args: v8::FunctionCallbackArguments, mut rv: v8::ReturnValue) {
+    cv::call(scope, &args, &mut rv, |cx, args| {
+        let this = Obj::Window;
+        let v = cv::opt_value(cx, args.get(0));
+        cv::handler_set(cx, this, "transitionstart", v)?;
+        cx.ret(())
+    });
+}
+
+#[allow(non_snake_case, unused_variables, clippy::let_unit_value, clippy::unit_arg)]
+fn get__Window__ontransitionend(scope: &mut v8::PinScope, args: v8::FunctionCallbackArguments, mut rv: v8::ReturnValue) {
+    cv::call(scope, &args, &mut rv, |cx, args| {
+        let this = Obj::Window;
+        let r = cv::handler_get(cx, this, "transitionend")?;
+        cx.ret(r)
+    });
+}
+
+#[allow(non_snake_case, unused_variables, clippy::let_unit_value, clippy::unit_arg)]
+fn set__Window__ontransitionend(scope: &mut v8::PinScope, args: v8::FunctionCallbackArguments, mut rv: v8::ReturnValue) {
+    cv::call(scope, &args, &mut rv, |cx, args| {
+        let this = Obj::Window;
+        let v = cv::opt_value(cx, args.get(0));
+        cv::handler_set(cx, this, "transitionend", v)?;
+        cx.ret(())
+    });
+}
+
+#[allow(non_snake_case, unused_variables, clippy::let_unit_value, clippy::unit_arg)]
+fn get__Window__ontransitioncancel(scope: &mut v8::PinScope, args: v8::FunctionCallbackArguments, mut rv: v8::ReturnValue) {
+    cv::call(scope, &args, &mut rv, |cx, args| {
+        let this = Obj::Window;
+        let r = cv::handler_get(cx, this, "transitioncancel")?;
+        cx.ret(r)
+    });
+}
+
+#[allow(non_snake_case, unused_variables, clippy::let_unit_value, clippy::unit_arg)]
+fn set__Window__ontransitioncancel(scope: &mut v8::PinScope, args: v8::FunctionCallbackArguments, mut rv: v8::ReturnValue) {
+    cv::call(scope, &args, &mut rv, |cx, args| {
+        let this = Obj::Window;
+        let v = cv::opt_value(cx, args.get(0));
+        cv::handler_set(cx, this, "transitioncancel", v)?;
+        cx.ret(())
     });
 }
 
@@ -13285,6 +13484,45 @@ fn set__AbortSignal__onabort(scope: &mut v8::PinScope, args: v8::FunctionCallbac
 }
 
 #[allow(non_snake_case, unused_variables, clippy::let_unit_value, clippy::unit_arg)]
+fn get__AnimationEvent__animationName(scope: &mut v8::PinScope, args: v8::FunctionCallbackArguments, mut rv: v8::ReturnValue) {
+    cv::call(scope, &args, &mut rv, |cx, args| {
+        let this = cx.this(args, Iface::AnimationEvent)?;
+        let r: String = crate::dom::animation_event::get_animation_name(cx, this)?;
+        cx.ret(r)
+    });
+}
+
+#[allow(non_snake_case, unused_variables, clippy::let_unit_value, clippy::unit_arg)]
+fn get__AnimationEvent__elapsedTime(scope: &mut v8::PinScope, args: v8::FunctionCallbackArguments, mut rv: v8::ReturnValue) {
+    cv::call(scope, &args, &mut rv, |cx, args| {
+        let this = cx.this(args, Iface::AnimationEvent)?;
+        let r: f64 = crate::dom::animation_event::get_elapsed_time(cx, this)?;
+        cx.ret(r)
+    });
+}
+
+#[allow(non_snake_case, unused_variables, clippy::let_unit_value, clippy::unit_arg)]
+fn get__AnimationEvent__pseudoElement(scope: &mut v8::PinScope, args: v8::FunctionCallbackArguments, mut rv: v8::ReturnValue) {
+    cv::call(scope, &args, &mut rv, |cx, args| {
+        let this = cx.this(args, Iface::AnimationEvent)?;
+        let r: String = crate::dom::animation_event::get_pseudo_element(cx, this)?;
+        cx.ret(r)
+    });
+}
+
+#[allow(non_snake_case, unused_variables, clippy::let_unit_value, clippy::unit_arg)]
+fn ctor__AnimationEvent(scope: &mut v8::PinScope, args: v8::FunctionCallbackArguments, mut rv: v8::ReturnValue) {
+    cv::call(scope, &args, &mut rv, |cx, args| {
+        if args.new_target().is_undefined() { return Err(cv::Error::Type("Failed to construct 'AnimationEvent': Please use the 'new' operator.".into())); }
+        if args.length() <= 0 { return Err(cv::Error::args("AnimationEvent constructor", 0)); }
+        let a0: String = { let v = args.get(0); cv::string(cx, v)? };
+        let a1: AnimationEventInit = { let v = args.get(1); if v.is_undefined() { AnimationEventInit::default() } else { dict_animation_event_init(cx, v)? } };
+        let r: Obj = crate::dom::animation_event::constructor(cx, a0, a1)?;
+        cx.constructed(args, r)
+    });
+}
+
+#[allow(non_snake_case, unused_variables, clippy::let_unit_value, clippy::unit_arg)]
 fn get__Attr__namespaceURI(scope: &mut v8::PinScope, args: v8::FunctionCallbackArguments, mut rv: v8::ReturnValue) {
     cv::call(scope, &args, &mut rv, |cx, args| {
         let this = cx.this(args, Iface::Attr)?;
@@ -14777,6 +15015,158 @@ fn op__Document__querySelectorAll(scope: &mut v8::PinScope, args: v8::FunctionCa
         let a0: String = { let v = args.get(0); cv::string(cx, v)? };
         let r: Obj = crate::dom::parent_node::query_selector_all(cx, this, a0)?;
         cx.ret(r)
+    });
+}
+
+#[allow(non_snake_case, unused_variables, clippy::let_unit_value, clippy::unit_arg)]
+fn get__Document__onanimationstart(scope: &mut v8::PinScope, args: v8::FunctionCallbackArguments, mut rv: v8::ReturnValue) {
+    cv::call(scope, &args, &mut rv, |cx, args| {
+        let this = cx.this(args, Iface::Document)?;
+        let r = cv::handler_get(cx, this, "animationstart")?;
+        cx.ret(r)
+    });
+}
+
+#[allow(non_snake_case, unused_variables, clippy::let_unit_value, clippy::unit_arg)]
+fn set__Document__onanimationstart(scope: &mut v8::PinScope, args: v8::FunctionCallbackArguments, mut rv: v8::ReturnValue) {
+    cv::call(scope, &args, &mut rv, |cx, args| {
+        let this = cx.this(args, Iface::Document)?;
+        let v = cv::opt_value(cx, args.get(0));
+        cv::handler_set(cx, this, "animationstart", v)?;
+        cx.ret(())
+    });
+}
+
+#[allow(non_snake_case, unused_variables, clippy::let_unit_value, clippy::unit_arg)]
+fn get__Document__onanimationiteration(scope: &mut v8::PinScope, args: v8::FunctionCallbackArguments, mut rv: v8::ReturnValue) {
+    cv::call(scope, &args, &mut rv, |cx, args| {
+        let this = cx.this(args, Iface::Document)?;
+        let r = cv::handler_get(cx, this, "animationiteration")?;
+        cx.ret(r)
+    });
+}
+
+#[allow(non_snake_case, unused_variables, clippy::let_unit_value, clippy::unit_arg)]
+fn set__Document__onanimationiteration(scope: &mut v8::PinScope, args: v8::FunctionCallbackArguments, mut rv: v8::ReturnValue) {
+    cv::call(scope, &args, &mut rv, |cx, args| {
+        let this = cx.this(args, Iface::Document)?;
+        let v = cv::opt_value(cx, args.get(0));
+        cv::handler_set(cx, this, "animationiteration", v)?;
+        cx.ret(())
+    });
+}
+
+#[allow(non_snake_case, unused_variables, clippy::let_unit_value, clippy::unit_arg)]
+fn get__Document__onanimationend(scope: &mut v8::PinScope, args: v8::FunctionCallbackArguments, mut rv: v8::ReturnValue) {
+    cv::call(scope, &args, &mut rv, |cx, args| {
+        let this = cx.this(args, Iface::Document)?;
+        let r = cv::handler_get(cx, this, "animationend")?;
+        cx.ret(r)
+    });
+}
+
+#[allow(non_snake_case, unused_variables, clippy::let_unit_value, clippy::unit_arg)]
+fn set__Document__onanimationend(scope: &mut v8::PinScope, args: v8::FunctionCallbackArguments, mut rv: v8::ReturnValue) {
+    cv::call(scope, &args, &mut rv, |cx, args| {
+        let this = cx.this(args, Iface::Document)?;
+        let v = cv::opt_value(cx, args.get(0));
+        cv::handler_set(cx, this, "animationend", v)?;
+        cx.ret(())
+    });
+}
+
+#[allow(non_snake_case, unused_variables, clippy::let_unit_value, clippy::unit_arg)]
+fn get__Document__onanimationcancel(scope: &mut v8::PinScope, args: v8::FunctionCallbackArguments, mut rv: v8::ReturnValue) {
+    cv::call(scope, &args, &mut rv, |cx, args| {
+        let this = cx.this(args, Iface::Document)?;
+        let r = cv::handler_get(cx, this, "animationcancel")?;
+        cx.ret(r)
+    });
+}
+
+#[allow(non_snake_case, unused_variables, clippy::let_unit_value, clippy::unit_arg)]
+fn set__Document__onanimationcancel(scope: &mut v8::PinScope, args: v8::FunctionCallbackArguments, mut rv: v8::ReturnValue) {
+    cv::call(scope, &args, &mut rv, |cx, args| {
+        let this = cx.this(args, Iface::Document)?;
+        let v = cv::opt_value(cx, args.get(0));
+        cv::handler_set(cx, this, "animationcancel", v)?;
+        cx.ret(())
+    });
+}
+
+#[allow(non_snake_case, unused_variables, clippy::let_unit_value, clippy::unit_arg)]
+fn get__Document__ontransitionrun(scope: &mut v8::PinScope, args: v8::FunctionCallbackArguments, mut rv: v8::ReturnValue) {
+    cv::call(scope, &args, &mut rv, |cx, args| {
+        let this = cx.this(args, Iface::Document)?;
+        let r = cv::handler_get(cx, this, "transitionrun")?;
+        cx.ret(r)
+    });
+}
+
+#[allow(non_snake_case, unused_variables, clippy::let_unit_value, clippy::unit_arg)]
+fn set__Document__ontransitionrun(scope: &mut v8::PinScope, args: v8::FunctionCallbackArguments, mut rv: v8::ReturnValue) {
+    cv::call(scope, &args, &mut rv, |cx, args| {
+        let this = cx.this(args, Iface::Document)?;
+        let v = cv::opt_value(cx, args.get(0));
+        cv::handler_set(cx, this, "transitionrun", v)?;
+        cx.ret(())
+    });
+}
+
+#[allow(non_snake_case, unused_variables, clippy::let_unit_value, clippy::unit_arg)]
+fn get__Document__ontransitionstart(scope: &mut v8::PinScope, args: v8::FunctionCallbackArguments, mut rv: v8::ReturnValue) {
+    cv::call(scope, &args, &mut rv, |cx, args| {
+        let this = cx.this(args, Iface::Document)?;
+        let r = cv::handler_get(cx, this, "transitionstart")?;
+        cx.ret(r)
+    });
+}
+
+#[allow(non_snake_case, unused_variables, clippy::let_unit_value, clippy::unit_arg)]
+fn set__Document__ontransitionstart(scope: &mut v8::PinScope, args: v8::FunctionCallbackArguments, mut rv: v8::ReturnValue) {
+    cv::call(scope, &args, &mut rv, |cx, args| {
+        let this = cx.this(args, Iface::Document)?;
+        let v = cv::opt_value(cx, args.get(0));
+        cv::handler_set(cx, this, "transitionstart", v)?;
+        cx.ret(())
+    });
+}
+
+#[allow(non_snake_case, unused_variables, clippy::let_unit_value, clippy::unit_arg)]
+fn get__Document__ontransitionend(scope: &mut v8::PinScope, args: v8::FunctionCallbackArguments, mut rv: v8::ReturnValue) {
+    cv::call(scope, &args, &mut rv, |cx, args| {
+        let this = cx.this(args, Iface::Document)?;
+        let r = cv::handler_get(cx, this, "transitionend")?;
+        cx.ret(r)
+    });
+}
+
+#[allow(non_snake_case, unused_variables, clippy::let_unit_value, clippy::unit_arg)]
+fn set__Document__ontransitionend(scope: &mut v8::PinScope, args: v8::FunctionCallbackArguments, mut rv: v8::ReturnValue) {
+    cv::call(scope, &args, &mut rv, |cx, args| {
+        let this = cx.this(args, Iface::Document)?;
+        let v = cv::opt_value(cx, args.get(0));
+        cv::handler_set(cx, this, "transitionend", v)?;
+        cx.ret(())
+    });
+}
+
+#[allow(non_snake_case, unused_variables, clippy::let_unit_value, clippy::unit_arg)]
+fn get__Document__ontransitioncancel(scope: &mut v8::PinScope, args: v8::FunctionCallbackArguments, mut rv: v8::ReturnValue) {
+    cv::call(scope, &args, &mut rv, |cx, args| {
+        let this = cx.this(args, Iface::Document)?;
+        let r = cv::handler_get(cx, this, "transitioncancel")?;
+        cx.ret(r)
+    });
+}
+
+#[allow(non_snake_case, unused_variables, clippy::let_unit_value, clippy::unit_arg)]
+fn set__Document__ontransitioncancel(scope: &mut v8::PinScope, args: v8::FunctionCallbackArguments, mut rv: v8::ReturnValue) {
+    cv::call(scope, &args, &mut rv, |cx, args| {
+        let this = cx.this(args, Iface::Document)?;
+        let v = cv::opt_value(cx, args.get(0));
+        cv::handler_set(cx, this, "transitioncancel", v)?;
+        cx.ret(())
     });
 }
 
@@ -18776,6 +19166,158 @@ fn get__HTMLElement__style(scope: &mut v8::PinScope, args: v8::FunctionCallbackA
 fn set__HTMLElement__style(scope: &mut v8::PinScope, args: v8::FunctionCallbackArguments, mut rv: v8::ReturnValue) {
     cv::call(scope, &args, &mut rv, |cx, args| {
         cv::put_forwards(cx, args, "style", "cssText")?;
+        cx.ret(())
+    });
+}
+
+#[allow(non_snake_case, unused_variables, clippy::let_unit_value, clippy::unit_arg)]
+fn get__HTMLElement__onanimationstart(scope: &mut v8::PinScope, args: v8::FunctionCallbackArguments, mut rv: v8::ReturnValue) {
+    cv::call(scope, &args, &mut rv, |cx, args| {
+        let this = cx.this(args, Iface::HTMLElement)?;
+        let r = cv::handler_get(cx, this, "animationstart")?;
+        cx.ret(r)
+    });
+}
+
+#[allow(non_snake_case, unused_variables, clippy::let_unit_value, clippy::unit_arg)]
+fn set__HTMLElement__onanimationstart(scope: &mut v8::PinScope, args: v8::FunctionCallbackArguments, mut rv: v8::ReturnValue) {
+    cv::call(scope, &args, &mut rv, |cx, args| {
+        let this = cx.this(args, Iface::HTMLElement)?;
+        let v = cv::opt_value(cx, args.get(0));
+        cv::handler_set(cx, this, "animationstart", v)?;
+        cx.ret(())
+    });
+}
+
+#[allow(non_snake_case, unused_variables, clippy::let_unit_value, clippy::unit_arg)]
+fn get__HTMLElement__onanimationiteration(scope: &mut v8::PinScope, args: v8::FunctionCallbackArguments, mut rv: v8::ReturnValue) {
+    cv::call(scope, &args, &mut rv, |cx, args| {
+        let this = cx.this(args, Iface::HTMLElement)?;
+        let r = cv::handler_get(cx, this, "animationiteration")?;
+        cx.ret(r)
+    });
+}
+
+#[allow(non_snake_case, unused_variables, clippy::let_unit_value, clippy::unit_arg)]
+fn set__HTMLElement__onanimationiteration(scope: &mut v8::PinScope, args: v8::FunctionCallbackArguments, mut rv: v8::ReturnValue) {
+    cv::call(scope, &args, &mut rv, |cx, args| {
+        let this = cx.this(args, Iface::HTMLElement)?;
+        let v = cv::opt_value(cx, args.get(0));
+        cv::handler_set(cx, this, "animationiteration", v)?;
+        cx.ret(())
+    });
+}
+
+#[allow(non_snake_case, unused_variables, clippy::let_unit_value, clippy::unit_arg)]
+fn get__HTMLElement__onanimationend(scope: &mut v8::PinScope, args: v8::FunctionCallbackArguments, mut rv: v8::ReturnValue) {
+    cv::call(scope, &args, &mut rv, |cx, args| {
+        let this = cx.this(args, Iface::HTMLElement)?;
+        let r = cv::handler_get(cx, this, "animationend")?;
+        cx.ret(r)
+    });
+}
+
+#[allow(non_snake_case, unused_variables, clippy::let_unit_value, clippy::unit_arg)]
+fn set__HTMLElement__onanimationend(scope: &mut v8::PinScope, args: v8::FunctionCallbackArguments, mut rv: v8::ReturnValue) {
+    cv::call(scope, &args, &mut rv, |cx, args| {
+        let this = cx.this(args, Iface::HTMLElement)?;
+        let v = cv::opt_value(cx, args.get(0));
+        cv::handler_set(cx, this, "animationend", v)?;
+        cx.ret(())
+    });
+}
+
+#[allow(non_snake_case, unused_variables, clippy::let_unit_value, clippy::unit_arg)]
+fn get__HTMLElement__onanimationcancel(scope: &mut v8::PinScope, args: v8::FunctionCallbackArguments, mut rv: v8::ReturnValue) {
+    cv::call(scope, &args, &mut rv, |cx, args| {
+        let this = cx.this(args, Iface::HTMLElement)?;
+        let r = cv::handler_get(cx, this, "animationcancel")?;
+        cx.ret(r)
+    });
+}
+
+#[allow(non_snake_case, unused_variables, clippy::let_unit_value, clippy::unit_arg)]
+fn set__HTMLElement__onanimationcancel(scope: &mut v8::PinScope, args: v8::FunctionCallbackArguments, mut rv: v8::ReturnValue) {
+    cv::call(scope, &args, &mut rv, |cx, args| {
+        let this = cx.this(args, Iface::HTMLElement)?;
+        let v = cv::opt_value(cx, args.get(0));
+        cv::handler_set(cx, this, "animationcancel", v)?;
+        cx.ret(())
+    });
+}
+
+#[allow(non_snake_case, unused_variables, clippy::let_unit_value, clippy::unit_arg)]
+fn get__HTMLElement__ontransitionrun(scope: &mut v8::PinScope, args: v8::FunctionCallbackArguments, mut rv: v8::ReturnValue) {
+    cv::call(scope, &args, &mut rv, |cx, args| {
+        let this = cx.this(args, Iface::HTMLElement)?;
+        let r = cv::handler_get(cx, this, "transitionrun")?;
+        cx.ret(r)
+    });
+}
+
+#[allow(non_snake_case, unused_variables, clippy::let_unit_value, clippy::unit_arg)]
+fn set__HTMLElement__ontransitionrun(scope: &mut v8::PinScope, args: v8::FunctionCallbackArguments, mut rv: v8::ReturnValue) {
+    cv::call(scope, &args, &mut rv, |cx, args| {
+        let this = cx.this(args, Iface::HTMLElement)?;
+        let v = cv::opt_value(cx, args.get(0));
+        cv::handler_set(cx, this, "transitionrun", v)?;
+        cx.ret(())
+    });
+}
+
+#[allow(non_snake_case, unused_variables, clippy::let_unit_value, clippy::unit_arg)]
+fn get__HTMLElement__ontransitionstart(scope: &mut v8::PinScope, args: v8::FunctionCallbackArguments, mut rv: v8::ReturnValue) {
+    cv::call(scope, &args, &mut rv, |cx, args| {
+        let this = cx.this(args, Iface::HTMLElement)?;
+        let r = cv::handler_get(cx, this, "transitionstart")?;
+        cx.ret(r)
+    });
+}
+
+#[allow(non_snake_case, unused_variables, clippy::let_unit_value, clippy::unit_arg)]
+fn set__HTMLElement__ontransitionstart(scope: &mut v8::PinScope, args: v8::FunctionCallbackArguments, mut rv: v8::ReturnValue) {
+    cv::call(scope, &args, &mut rv, |cx, args| {
+        let this = cx.this(args, Iface::HTMLElement)?;
+        let v = cv::opt_value(cx, args.get(0));
+        cv::handler_set(cx, this, "transitionstart", v)?;
+        cx.ret(())
+    });
+}
+
+#[allow(non_snake_case, unused_variables, clippy::let_unit_value, clippy::unit_arg)]
+fn get__HTMLElement__ontransitionend(scope: &mut v8::PinScope, args: v8::FunctionCallbackArguments, mut rv: v8::ReturnValue) {
+    cv::call(scope, &args, &mut rv, |cx, args| {
+        let this = cx.this(args, Iface::HTMLElement)?;
+        let r = cv::handler_get(cx, this, "transitionend")?;
+        cx.ret(r)
+    });
+}
+
+#[allow(non_snake_case, unused_variables, clippy::let_unit_value, clippy::unit_arg)]
+fn set__HTMLElement__ontransitionend(scope: &mut v8::PinScope, args: v8::FunctionCallbackArguments, mut rv: v8::ReturnValue) {
+    cv::call(scope, &args, &mut rv, |cx, args| {
+        let this = cx.this(args, Iface::HTMLElement)?;
+        let v = cv::opt_value(cx, args.get(0));
+        cv::handler_set(cx, this, "transitionend", v)?;
+        cx.ret(())
+    });
+}
+
+#[allow(non_snake_case, unused_variables, clippy::let_unit_value, clippy::unit_arg)]
+fn get__HTMLElement__ontransitioncancel(scope: &mut v8::PinScope, args: v8::FunctionCallbackArguments, mut rv: v8::ReturnValue) {
+    cv::call(scope, &args, &mut rv, |cx, args| {
+        let this = cx.this(args, Iface::HTMLElement)?;
+        let r = cv::handler_get(cx, this, "transitioncancel")?;
+        cx.ret(r)
+    });
+}
+
+#[allow(non_snake_case, unused_variables, clippy::let_unit_value, clippy::unit_arg)]
+fn set__HTMLElement__ontransitioncancel(scope: &mut v8::PinScope, args: v8::FunctionCallbackArguments, mut rv: v8::ReturnValue) {
+    cv::call(scope, &args, &mut rv, |cx, args| {
+        let this = cx.this(args, Iface::HTMLElement)?;
+        let v = cv::opt_value(cx, args.get(0));
+        cv::handler_set(cx, this, "transitioncancel", v)?;
         cx.ret(())
     });
 }
@@ -27178,6 +27720,158 @@ fn ctor__PointerEvent(scope: &mut v8::PinScope, args: v8::FunctionCallbackArgume
 }
 
 #[allow(non_snake_case, unused_variables, clippy::let_unit_value, clippy::unit_arg)]
+fn get__SVGElement__onanimationstart(scope: &mut v8::PinScope, args: v8::FunctionCallbackArguments, mut rv: v8::ReturnValue) {
+    cv::call(scope, &args, &mut rv, |cx, args| {
+        let this = cx.this(args, Iface::SVGElement)?;
+        let r = cv::handler_get(cx, this, "animationstart")?;
+        cx.ret(r)
+    });
+}
+
+#[allow(non_snake_case, unused_variables, clippy::let_unit_value, clippy::unit_arg)]
+fn set__SVGElement__onanimationstart(scope: &mut v8::PinScope, args: v8::FunctionCallbackArguments, mut rv: v8::ReturnValue) {
+    cv::call(scope, &args, &mut rv, |cx, args| {
+        let this = cx.this(args, Iface::SVGElement)?;
+        let v = cv::opt_value(cx, args.get(0));
+        cv::handler_set(cx, this, "animationstart", v)?;
+        cx.ret(())
+    });
+}
+
+#[allow(non_snake_case, unused_variables, clippy::let_unit_value, clippy::unit_arg)]
+fn get__SVGElement__onanimationiteration(scope: &mut v8::PinScope, args: v8::FunctionCallbackArguments, mut rv: v8::ReturnValue) {
+    cv::call(scope, &args, &mut rv, |cx, args| {
+        let this = cx.this(args, Iface::SVGElement)?;
+        let r = cv::handler_get(cx, this, "animationiteration")?;
+        cx.ret(r)
+    });
+}
+
+#[allow(non_snake_case, unused_variables, clippy::let_unit_value, clippy::unit_arg)]
+fn set__SVGElement__onanimationiteration(scope: &mut v8::PinScope, args: v8::FunctionCallbackArguments, mut rv: v8::ReturnValue) {
+    cv::call(scope, &args, &mut rv, |cx, args| {
+        let this = cx.this(args, Iface::SVGElement)?;
+        let v = cv::opt_value(cx, args.get(0));
+        cv::handler_set(cx, this, "animationiteration", v)?;
+        cx.ret(())
+    });
+}
+
+#[allow(non_snake_case, unused_variables, clippy::let_unit_value, clippy::unit_arg)]
+fn get__SVGElement__onanimationend(scope: &mut v8::PinScope, args: v8::FunctionCallbackArguments, mut rv: v8::ReturnValue) {
+    cv::call(scope, &args, &mut rv, |cx, args| {
+        let this = cx.this(args, Iface::SVGElement)?;
+        let r = cv::handler_get(cx, this, "animationend")?;
+        cx.ret(r)
+    });
+}
+
+#[allow(non_snake_case, unused_variables, clippy::let_unit_value, clippy::unit_arg)]
+fn set__SVGElement__onanimationend(scope: &mut v8::PinScope, args: v8::FunctionCallbackArguments, mut rv: v8::ReturnValue) {
+    cv::call(scope, &args, &mut rv, |cx, args| {
+        let this = cx.this(args, Iface::SVGElement)?;
+        let v = cv::opt_value(cx, args.get(0));
+        cv::handler_set(cx, this, "animationend", v)?;
+        cx.ret(())
+    });
+}
+
+#[allow(non_snake_case, unused_variables, clippy::let_unit_value, clippy::unit_arg)]
+fn get__SVGElement__onanimationcancel(scope: &mut v8::PinScope, args: v8::FunctionCallbackArguments, mut rv: v8::ReturnValue) {
+    cv::call(scope, &args, &mut rv, |cx, args| {
+        let this = cx.this(args, Iface::SVGElement)?;
+        let r = cv::handler_get(cx, this, "animationcancel")?;
+        cx.ret(r)
+    });
+}
+
+#[allow(non_snake_case, unused_variables, clippy::let_unit_value, clippy::unit_arg)]
+fn set__SVGElement__onanimationcancel(scope: &mut v8::PinScope, args: v8::FunctionCallbackArguments, mut rv: v8::ReturnValue) {
+    cv::call(scope, &args, &mut rv, |cx, args| {
+        let this = cx.this(args, Iface::SVGElement)?;
+        let v = cv::opt_value(cx, args.get(0));
+        cv::handler_set(cx, this, "animationcancel", v)?;
+        cx.ret(())
+    });
+}
+
+#[allow(non_snake_case, unused_variables, clippy::let_unit_value, clippy::unit_arg)]
+fn get__SVGElement__ontransitionrun(scope: &mut v8::PinScope, args: v8::FunctionCallbackArguments, mut rv: v8::ReturnValue) {
+    cv::call(scope, &args, &mut rv, |cx, args| {
+        let this = cx.this(args, Iface::SVGElement)?;
+        let r = cv::handler_get(cx, this, "transitionrun")?;
+        cx.ret(r)
+    });
+}
+
+#[allow(non_snake_case, unused_variables, clippy::let_unit_value, clippy::unit_arg)]
+fn set__SVGElement__ontransitionrun(scope: &mut v8::PinScope, args: v8::FunctionCallbackArguments, mut rv: v8::ReturnValue) {
+    cv::call(scope, &args, &mut rv, |cx, args| {
+        let this = cx.this(args, Iface::SVGElement)?;
+        let v = cv::opt_value(cx, args.get(0));
+        cv::handler_set(cx, this, "transitionrun", v)?;
+        cx.ret(())
+    });
+}
+
+#[allow(non_snake_case, unused_variables, clippy::let_unit_value, clippy::unit_arg)]
+fn get__SVGElement__ontransitionstart(scope: &mut v8::PinScope, args: v8::FunctionCallbackArguments, mut rv: v8::ReturnValue) {
+    cv::call(scope, &args, &mut rv, |cx, args| {
+        let this = cx.this(args, Iface::SVGElement)?;
+        let r = cv::handler_get(cx, this, "transitionstart")?;
+        cx.ret(r)
+    });
+}
+
+#[allow(non_snake_case, unused_variables, clippy::let_unit_value, clippy::unit_arg)]
+fn set__SVGElement__ontransitionstart(scope: &mut v8::PinScope, args: v8::FunctionCallbackArguments, mut rv: v8::ReturnValue) {
+    cv::call(scope, &args, &mut rv, |cx, args| {
+        let this = cx.this(args, Iface::SVGElement)?;
+        let v = cv::opt_value(cx, args.get(0));
+        cv::handler_set(cx, this, "transitionstart", v)?;
+        cx.ret(())
+    });
+}
+
+#[allow(non_snake_case, unused_variables, clippy::let_unit_value, clippy::unit_arg)]
+fn get__SVGElement__ontransitionend(scope: &mut v8::PinScope, args: v8::FunctionCallbackArguments, mut rv: v8::ReturnValue) {
+    cv::call(scope, &args, &mut rv, |cx, args| {
+        let this = cx.this(args, Iface::SVGElement)?;
+        let r = cv::handler_get(cx, this, "transitionend")?;
+        cx.ret(r)
+    });
+}
+
+#[allow(non_snake_case, unused_variables, clippy::let_unit_value, clippy::unit_arg)]
+fn set__SVGElement__ontransitionend(scope: &mut v8::PinScope, args: v8::FunctionCallbackArguments, mut rv: v8::ReturnValue) {
+    cv::call(scope, &args, &mut rv, |cx, args| {
+        let this = cx.this(args, Iface::SVGElement)?;
+        let v = cv::opt_value(cx, args.get(0));
+        cv::handler_set(cx, this, "transitionend", v)?;
+        cx.ret(())
+    });
+}
+
+#[allow(non_snake_case, unused_variables, clippy::let_unit_value, clippy::unit_arg)]
+fn get__SVGElement__ontransitioncancel(scope: &mut v8::PinScope, args: v8::FunctionCallbackArguments, mut rv: v8::ReturnValue) {
+    cv::call(scope, &args, &mut rv, |cx, args| {
+        let this = cx.this(args, Iface::SVGElement)?;
+        let r = cv::handler_get(cx, this, "transitioncancel")?;
+        cx.ret(r)
+    });
+}
+
+#[allow(non_snake_case, unused_variables, clippy::let_unit_value, clippy::unit_arg)]
+fn set__SVGElement__ontransitioncancel(scope: &mut v8::PinScope, args: v8::FunctionCallbackArguments, mut rv: v8::ReturnValue) {
+    cv::call(scope, &args, &mut rv, |cx, args| {
+        let this = cx.this(args, Iface::SVGElement)?;
+        let v = cv::opt_value(cx, args.get(0));
+        cv::handler_set(cx, this, "transitioncancel", v)?;
+        cx.ret(())
+    });
+}
+
+#[allow(non_snake_case, unused_variables, clippy::let_unit_value, clippy::unit_arg)]
 fn get__SVGElement__onabort(scope: &mut v8::PinScope, args: v8::FunctionCallbackArguments, mut rv: v8::ReturnValue) {
     cv::call(scope, &args, &mut rv, |cx, args| {
         let this = cx.this(args, Iface::SVGElement)?;
@@ -31802,6 +32496,51 @@ fn dict_add_event_listener_options(cx: &mut Cx<'_, '_, '_>, v: v8::Local<'_, v8:
     Ok(d)
 }
 
+/// The `AnimationEventInit` dictionary.
+#[derive(Debug, Clone)]
+#[allow(missing_docs)]
+pub struct AnimationEventInit {
+    /// `animationName`.
+    pub animation_name: String,
+    /// `bubbles`.
+    pub bubbles: bool,
+    /// `cancelable`.
+    pub cancelable: bool,
+    /// `composed`.
+    pub composed: bool,
+    /// `elapsedTime`.
+    pub elapsed_time: f64,
+    /// `pseudoElement`.
+    pub pseudo_element: String,
+}
+
+impl Default for AnimationEventInit {
+    fn default() -> Self {
+        Self {
+            animation_name: "".to_string(),
+            bubbles: false,
+            cancelable: false,
+            composed: false,
+            elapsed_time: 0.0,
+            pseudo_element: "".to_string(),
+        }
+    }
+}
+
+#[allow(unused_variables, unused_mut, clippy::all)]
+fn dict_animation_event_init(cx: &mut Cx<'_, '_, '_>, v: v8::Local<'_, v8::Value>) -> R<AnimationEventInit> {
+    let mut d = AnimationEventInit::default();
+    if v.is_null_or_undefined() { return Ok(d); }
+    let obj = cv::object(cx, v, "AnimationEventInit")?;
+    { let v = cv::get(cx, obj, "animationName")?; if !v.is_undefined() { d.animation_name = cv::string(cx, v)?; } }
+    { let v = cv::get(cx, obj, "bubbles")?; if !v.is_undefined() { d.bubbles = cv::boolean(cx, v); } }
+    { let v = cv::get(cx, obj, "cancelable")?; if !v.is_undefined() { d.cancelable = cv::boolean(cx, v); } }
+    { let v = cv::get(cx, obj, "composed")?; if !v.is_undefined() { d.composed = cv::boolean(cx, v); } }
+    { let v = cv::get(cx, obj, "elapsedTime")?; if !v.is_undefined() { d.elapsed_time = cv::float(cx, v, true)?; } }
+    { let v = cv::get(cx, obj, "pseudoElement")?; if !v.is_undefined() { d.pseudo_element = cv::string(cx, v)?; } }
+    Ok(d)
+}
+
 /// The `AssignedNodesOptions` dictionary.
 #[derive(Debug, Clone)]
 #[allow(missing_docs)]
@@ -34328,6 +35067,51 @@ fn dict_natural_language_properties(cx: &mut Cx<'_, '_, '_>, v: v8::Local<'_, v8
     Ok(d)
 }
 
+/// The `TransitionEventInit` dictionary.
+#[derive(Debug, Clone)]
+#[allow(missing_docs)]
+pub struct TransitionEventInit {
+    /// `bubbles`.
+    pub bubbles: bool,
+    /// `cancelable`.
+    pub cancelable: bool,
+    /// `composed`.
+    pub composed: bool,
+    /// `elapsedTime`.
+    pub elapsed_time: f64,
+    /// `propertyName`.
+    pub property_name: String,
+    /// `pseudoElement`.
+    pub pseudo_element: String,
+}
+
+impl Default for TransitionEventInit {
+    fn default() -> Self {
+        Self {
+            bubbles: false,
+            cancelable: false,
+            composed: false,
+            elapsed_time: 0.0,
+            property_name: "".to_string(),
+            pseudo_element: "".to_string(),
+        }
+    }
+}
+
+#[allow(unused_variables, unused_mut, clippy::all)]
+fn dict_transition_event_init(cx: &mut Cx<'_, '_, '_>, v: v8::Local<'_, v8::Value>) -> R<TransitionEventInit> {
+    let mut d = TransitionEventInit::default();
+    if v.is_null_or_undefined() { return Ok(d); }
+    let obj = cv::object(cx, v, "TransitionEventInit")?;
+    { let v = cv::get(cx, obj, "bubbles")?; if !v.is_undefined() { d.bubbles = cv::boolean(cx, v); } }
+    { let v = cv::get(cx, obj, "cancelable")?; if !v.is_undefined() { d.cancelable = cv::boolean(cx, v); } }
+    { let v = cv::get(cx, obj, "composed")?; if !v.is_undefined() { d.composed = cv::boolean(cx, v); } }
+    { let v = cv::get(cx, obj, "elapsedTime")?; if !v.is_undefined() { d.elapsed_time = cv::float(cx, v, true)?; } }
+    { let v = cv::get(cx, obj, "propertyName")?; if !v.is_undefined() { d.property_name = cv::string(cx, v)?; } }
+    { let v = cv::get(cx, obj, "pseudoElement")?; if !v.is_undefined() { d.pseudo_element = cv::string(cx, v)?; } }
+    Ok(d)
+}
+
 /// The `UIEventInit` dictionary.
 #[derive(Debug, Clone)]
 #[allow(missing_docs)]
@@ -35369,6 +36153,10 @@ pub fn external_refs(out: &mut Vec<v8::ExternalReference>) {
     out.push(v8::ExternalReference { function: set__ToolManager__ontoolactivated.map_fn_to() });
     out.push(v8::ExternalReference { function: get__ToolManager__ontoolcancel.map_fn_to() });
     out.push(v8::ExternalReference { function: set__ToolManager__ontoolcancel.map_fn_to() });
+    out.push(v8::ExternalReference { function: get__TransitionEvent__propertyName.map_fn_to() });
+    out.push(v8::ExternalReference { function: get__TransitionEvent__elapsedTime.map_fn_to() });
+    out.push(v8::ExternalReference { function: get__TransitionEvent__pseudoElement.map_fn_to() });
+    out.push(v8::ExternalReference { function: ctor__TransitionEvent.map_fn_to() });
     out.push(v8::ExternalReference { function: get__TreeWalker__root.map_fn_to() });
     out.push(v8::ExternalReference { function: get__TreeWalker__whatToShow.map_fn_to() });
     out.push(v8::ExternalReference { function: get__TreeWalker__filter.map_fn_to() });
@@ -35516,6 +36304,22 @@ pub fn external_refs(out: &mut Vec<v8::ExternalReference>) {
     out.push(v8::ExternalReference { function: op__Window__cancelIdleCallback.map_fn_to() });
     out.push(v8::ExternalReference { function: op__Window__getSelection.map_fn_to() });
     out.push(v8::ExternalReference { function: get__Window__toolManager.map_fn_to() });
+    out.push(v8::ExternalReference { function: get__Window__onanimationstart.map_fn_to() });
+    out.push(v8::ExternalReference { function: set__Window__onanimationstart.map_fn_to() });
+    out.push(v8::ExternalReference { function: get__Window__onanimationiteration.map_fn_to() });
+    out.push(v8::ExternalReference { function: set__Window__onanimationiteration.map_fn_to() });
+    out.push(v8::ExternalReference { function: get__Window__onanimationend.map_fn_to() });
+    out.push(v8::ExternalReference { function: set__Window__onanimationend.map_fn_to() });
+    out.push(v8::ExternalReference { function: get__Window__onanimationcancel.map_fn_to() });
+    out.push(v8::ExternalReference { function: set__Window__onanimationcancel.map_fn_to() });
+    out.push(v8::ExternalReference { function: get__Window__ontransitionrun.map_fn_to() });
+    out.push(v8::ExternalReference { function: set__Window__ontransitionrun.map_fn_to() });
+    out.push(v8::ExternalReference { function: get__Window__ontransitionstart.map_fn_to() });
+    out.push(v8::ExternalReference { function: set__Window__ontransitionstart.map_fn_to() });
+    out.push(v8::ExternalReference { function: get__Window__ontransitionend.map_fn_to() });
+    out.push(v8::ExternalReference { function: set__Window__ontransitionend.map_fn_to() });
+    out.push(v8::ExternalReference { function: get__Window__ontransitioncancel.map_fn_to() });
+    out.push(v8::ExternalReference { function: set__Window__ontransitioncancel.map_fn_to() });
     out.push(v8::ExternalReference { function: get__Window__onabort.map_fn_to() });
     out.push(v8::ExternalReference { function: set__Window__onabort.map_fn_to() });
     out.push(v8::ExternalReference { function: get__Window__onauxclick.map_fn_to() });
@@ -35848,6 +36652,10 @@ pub fn external_refs(out: &mut Vec<v8::ExternalReference>) {
     out.push(v8::ExternalReference { function: op__AbortSignal__throwIfAborted.map_fn_to() });
     out.push(v8::ExternalReference { function: get__AbortSignal__onabort.map_fn_to() });
     out.push(v8::ExternalReference { function: set__AbortSignal__onabort.map_fn_to() });
+    out.push(v8::ExternalReference { function: get__AnimationEvent__animationName.map_fn_to() });
+    out.push(v8::ExternalReference { function: get__AnimationEvent__elapsedTime.map_fn_to() });
+    out.push(v8::ExternalReference { function: get__AnimationEvent__pseudoElement.map_fn_to() });
+    out.push(v8::ExternalReference { function: ctor__AnimationEvent.map_fn_to() });
     out.push(v8::ExternalReference { function: get__Attr__namespaceURI.map_fn_to() });
     out.push(v8::ExternalReference { function: get__Attr__prefix.map_fn_to() });
     out.push(v8::ExternalReference { function: get__Attr__localName.map_fn_to() });
@@ -35996,6 +36804,22 @@ pub fn external_refs(out: &mut Vec<v8::ExternalReference>) {
     out.push(v8::ExternalReference { function: op__Document__replaceChildren.map_fn_to() });
     out.push(v8::ExternalReference { function: op__Document__querySelector.map_fn_to() });
     out.push(v8::ExternalReference { function: op__Document__querySelectorAll.map_fn_to() });
+    out.push(v8::ExternalReference { function: get__Document__onanimationstart.map_fn_to() });
+    out.push(v8::ExternalReference { function: set__Document__onanimationstart.map_fn_to() });
+    out.push(v8::ExternalReference { function: get__Document__onanimationiteration.map_fn_to() });
+    out.push(v8::ExternalReference { function: set__Document__onanimationiteration.map_fn_to() });
+    out.push(v8::ExternalReference { function: get__Document__onanimationend.map_fn_to() });
+    out.push(v8::ExternalReference { function: set__Document__onanimationend.map_fn_to() });
+    out.push(v8::ExternalReference { function: get__Document__onanimationcancel.map_fn_to() });
+    out.push(v8::ExternalReference { function: set__Document__onanimationcancel.map_fn_to() });
+    out.push(v8::ExternalReference { function: get__Document__ontransitionrun.map_fn_to() });
+    out.push(v8::ExternalReference { function: set__Document__ontransitionrun.map_fn_to() });
+    out.push(v8::ExternalReference { function: get__Document__ontransitionstart.map_fn_to() });
+    out.push(v8::ExternalReference { function: set__Document__ontransitionstart.map_fn_to() });
+    out.push(v8::ExternalReference { function: get__Document__ontransitionend.map_fn_to() });
+    out.push(v8::ExternalReference { function: set__Document__ontransitionend.map_fn_to() });
+    out.push(v8::ExternalReference { function: get__Document__ontransitioncancel.map_fn_to() });
+    out.push(v8::ExternalReference { function: set__Document__ontransitioncancel.map_fn_to() });
     out.push(v8::ExternalReference { function: get__Document__onabort.map_fn_to() });
     out.push(v8::ExternalReference { function: set__Document__onabort.map_fn_to() });
     out.push(v8::ExternalReference { function: get__Document__onauxclick.map_fn_to() });
@@ -36412,6 +37236,22 @@ pub fn external_refs(out: &mut Vec<v8::ExternalReference>) {
     out.push(v8::ExternalReference { function: get__HTMLElement__offsetHeight.map_fn_to() });
     out.push(v8::ExternalReference { function: get__HTMLElement__style.map_fn_to() });
     out.push(v8::ExternalReference { function: set__HTMLElement__style.map_fn_to() });
+    out.push(v8::ExternalReference { function: get__HTMLElement__onanimationstart.map_fn_to() });
+    out.push(v8::ExternalReference { function: set__HTMLElement__onanimationstart.map_fn_to() });
+    out.push(v8::ExternalReference { function: get__HTMLElement__onanimationiteration.map_fn_to() });
+    out.push(v8::ExternalReference { function: set__HTMLElement__onanimationiteration.map_fn_to() });
+    out.push(v8::ExternalReference { function: get__HTMLElement__onanimationend.map_fn_to() });
+    out.push(v8::ExternalReference { function: set__HTMLElement__onanimationend.map_fn_to() });
+    out.push(v8::ExternalReference { function: get__HTMLElement__onanimationcancel.map_fn_to() });
+    out.push(v8::ExternalReference { function: set__HTMLElement__onanimationcancel.map_fn_to() });
+    out.push(v8::ExternalReference { function: get__HTMLElement__ontransitionrun.map_fn_to() });
+    out.push(v8::ExternalReference { function: set__HTMLElement__ontransitionrun.map_fn_to() });
+    out.push(v8::ExternalReference { function: get__HTMLElement__ontransitionstart.map_fn_to() });
+    out.push(v8::ExternalReference { function: set__HTMLElement__ontransitionstart.map_fn_to() });
+    out.push(v8::ExternalReference { function: get__HTMLElement__ontransitionend.map_fn_to() });
+    out.push(v8::ExternalReference { function: set__HTMLElement__ontransitionend.map_fn_to() });
+    out.push(v8::ExternalReference { function: get__HTMLElement__ontransitioncancel.map_fn_to() });
+    out.push(v8::ExternalReference { function: set__HTMLElement__ontransitioncancel.map_fn_to() });
     out.push(v8::ExternalReference { function: get__HTMLElement__onabort.map_fn_to() });
     out.push(v8::ExternalReference { function: set__HTMLElement__onabort.map_fn_to() });
     out.push(v8::ExternalReference { function: get__HTMLElement__onauxclick.map_fn_to() });
@@ -37318,6 +38158,22 @@ pub fn external_refs(out: &mut Vec<v8::ExternalReference>) {
     out.push(v8::ExternalReference { function: get__PointerEvent__pointerType.map_fn_to() });
     out.push(v8::ExternalReference { function: get__PointerEvent__isPrimary.map_fn_to() });
     out.push(v8::ExternalReference { function: ctor__PointerEvent.map_fn_to() });
+    out.push(v8::ExternalReference { function: get__SVGElement__onanimationstart.map_fn_to() });
+    out.push(v8::ExternalReference { function: set__SVGElement__onanimationstart.map_fn_to() });
+    out.push(v8::ExternalReference { function: get__SVGElement__onanimationiteration.map_fn_to() });
+    out.push(v8::ExternalReference { function: set__SVGElement__onanimationiteration.map_fn_to() });
+    out.push(v8::ExternalReference { function: get__SVGElement__onanimationend.map_fn_to() });
+    out.push(v8::ExternalReference { function: set__SVGElement__onanimationend.map_fn_to() });
+    out.push(v8::ExternalReference { function: get__SVGElement__onanimationcancel.map_fn_to() });
+    out.push(v8::ExternalReference { function: set__SVGElement__onanimationcancel.map_fn_to() });
+    out.push(v8::ExternalReference { function: get__SVGElement__ontransitionrun.map_fn_to() });
+    out.push(v8::ExternalReference { function: set__SVGElement__ontransitionrun.map_fn_to() });
+    out.push(v8::ExternalReference { function: get__SVGElement__ontransitionstart.map_fn_to() });
+    out.push(v8::ExternalReference { function: set__SVGElement__ontransitionstart.map_fn_to() });
+    out.push(v8::ExternalReference { function: get__SVGElement__ontransitionend.map_fn_to() });
+    out.push(v8::ExternalReference { function: set__SVGElement__ontransitionend.map_fn_to() });
+    out.push(v8::ExternalReference { function: get__SVGElement__ontransitioncancel.map_fn_to() });
+    out.push(v8::ExternalReference { function: set__SVGElement__ontransitioncancel.map_fn_to() });
     out.push(v8::ExternalReference { function: get__SVGElement__onabort.map_fn_to() });
     out.push(v8::ExternalReference { function: set__SVGElement__onabort.map_fn_to() });
     out.push(v8::ExternalReference { function: get__SVGElement__onauxclick.map_fn_to() });
@@ -37877,6 +38733,8 @@ pub fn templates(scope: &mut v8::PinScope<'_, '_, ()>) -> Vec<v8::Global<v8::Fun
         cv::constant(scope, f, proto, "PAGE_RULE", 6 as f64);
         cv::constant(scope, f, proto, "MARGIN_RULE", 9 as f64);
         cv::constant(scope, f, proto, "NAMESPACE_RULE", 10 as f64);
+        cv::constant(scope, f, proto, "KEYFRAMES_RULE", 7 as f64);
+        cv::constant(scope, f, proto, "KEYFRAME_RULE", 8 as f64);
         cv::constant(scope, f, proto, "SUPPORTS_RULE", 12 as f64);
         crate::dom::hooks::template(scope, Iface::CSSRule, f);
         out.push(v8::Global::new(scope, f));
@@ -39332,6 +40190,18 @@ pub fn templates(scope: &mut v8::PinScope<'_, '_, ()>) -> Vec<v8::Global<v8::Fun
         crate::dom::hooks::template(scope, Iface::ToolManager, f);
         out.push(v8::Global::new(scope, f));
     }
+    { // TransitionEvent
+        let f = cv::interface(scope, "TransitionEvent", ctor__TransitionEvent);
+        f.inherit(v8::Local::new(scope, &out[Iface::Event as usize]));
+        let inst = f.instance_template(scope);
+        inst.set_internal_field_count(cv::FIELDS);
+        let proto = f.prototype_template(scope);
+        cv::accessor(scope, proto, "propertyName", get__TransitionEvent__propertyName, None);
+        cv::accessor(scope, proto, "elapsedTime", get__TransitionEvent__elapsedTime, None);
+        cv::accessor(scope, proto, "pseudoElement", get__TransitionEvent__pseudoElement, None);
+        crate::dom::hooks::template(scope, Iface::TransitionEvent, f);
+        out.push(v8::Global::new(scope, f));
+    }
     { // TreeWalker
         let f = cv::interface(scope, "TreeWalker", cv::illegal_constructor);
         let inst = f.instance_template(scope);
@@ -39529,6 +40399,14 @@ pub fn templates(scope: &mut v8::PinScope<'_, '_, ()>) -> Vec<v8::Global<v8::Fun
         cv::method(scope, inst.into(), "cancelIdleCallback", op__Window__cancelIdleCallback, 1);
         cv::method(scope, inst.into(), "getSelection", op__Window__getSelection, 0);
         cv::accessor(scope, inst, "toolManager", get__Window__toolManager, None);
+        cv::accessor(scope, inst, "onanimationstart", get__Window__onanimationstart, Some(set__Window__onanimationstart.map_fn_to()));
+        cv::accessor(scope, inst, "onanimationiteration", get__Window__onanimationiteration, Some(set__Window__onanimationiteration.map_fn_to()));
+        cv::accessor(scope, inst, "onanimationend", get__Window__onanimationend, Some(set__Window__onanimationend.map_fn_to()));
+        cv::accessor(scope, inst, "onanimationcancel", get__Window__onanimationcancel, Some(set__Window__onanimationcancel.map_fn_to()));
+        cv::accessor(scope, inst, "ontransitionrun", get__Window__ontransitionrun, Some(set__Window__ontransitionrun.map_fn_to()));
+        cv::accessor(scope, inst, "ontransitionstart", get__Window__ontransitionstart, Some(set__Window__ontransitionstart.map_fn_to()));
+        cv::accessor(scope, inst, "ontransitionend", get__Window__ontransitionend, Some(set__Window__ontransitionend.map_fn_to()));
+        cv::accessor(scope, inst, "ontransitioncancel", get__Window__ontransitioncancel, Some(set__Window__ontransitioncancel.map_fn_to()));
         cv::accessor(scope, inst, "onabort", get__Window__onabort, Some(set__Window__onabort.map_fn_to()));
         cv::accessor(scope, inst, "onauxclick", get__Window__onauxclick, Some(set__Window__onauxclick.map_fn_to()));
         cv::accessor(scope, inst, "onbeforeinput", get__Window__onbeforeinput, Some(set__Window__onbeforeinput.map_fn_to()));
@@ -39805,6 +40683,18 @@ pub fn templates(scope: &mut v8::PinScope<'_, '_, ()>) -> Vec<v8::Global<v8::Fun
         crate::dom::hooks::template(scope, Iface::AbortSignal, f);
         out.push(v8::Global::new(scope, f));
     }
+    { // AnimationEvent
+        let f = cv::interface(scope, "AnimationEvent", ctor__AnimationEvent);
+        f.inherit(v8::Local::new(scope, &out[Iface::Event as usize]));
+        let inst = f.instance_template(scope);
+        inst.set_internal_field_count(cv::FIELDS);
+        let proto = f.prototype_template(scope);
+        cv::accessor(scope, proto, "animationName", get__AnimationEvent__animationName, None);
+        cv::accessor(scope, proto, "elapsedTime", get__AnimationEvent__elapsedTime, None);
+        cv::accessor(scope, proto, "pseudoElement", get__AnimationEvent__pseudoElement, None);
+        crate::dom::hooks::template(scope, Iface::AnimationEvent, f);
+        out.push(v8::Global::new(scope, f));
+    }
     { // Attr
         let f = cv::interface(scope, "Attr", cv::illegal_constructor);
         f.inherit(v8::Local::new(scope, &out[Iface::Node as usize]));
@@ -40044,6 +40934,14 @@ pub fn templates(scope: &mut v8::PinScope<'_, '_, ()>) -> Vec<v8::Global<v8::Fun
         cv::method(scope, proto.into(), "replaceChildren", op__Document__replaceChildren, 0);
         cv::method(scope, proto.into(), "querySelector", op__Document__querySelector, 1);
         cv::method(scope, proto.into(), "querySelectorAll", op__Document__querySelectorAll, 1);
+        cv::accessor(scope, proto, "onanimationstart", get__Document__onanimationstart, Some(set__Document__onanimationstart.map_fn_to()));
+        cv::accessor(scope, proto, "onanimationiteration", get__Document__onanimationiteration, Some(set__Document__onanimationiteration.map_fn_to()));
+        cv::accessor(scope, proto, "onanimationend", get__Document__onanimationend, Some(set__Document__onanimationend.map_fn_to()));
+        cv::accessor(scope, proto, "onanimationcancel", get__Document__onanimationcancel, Some(set__Document__onanimationcancel.map_fn_to()));
+        cv::accessor(scope, proto, "ontransitionrun", get__Document__ontransitionrun, Some(set__Document__ontransitionrun.map_fn_to()));
+        cv::accessor(scope, proto, "ontransitionstart", get__Document__ontransitionstart, Some(set__Document__ontransitionstart.map_fn_to()));
+        cv::accessor(scope, proto, "ontransitionend", get__Document__ontransitionend, Some(set__Document__ontransitionend.map_fn_to()));
+        cv::accessor(scope, proto, "ontransitioncancel", get__Document__ontransitioncancel, Some(set__Document__ontransitioncancel.map_fn_to()));
         cv::accessor(scope, proto, "onabort", get__Document__onabort, Some(set__Document__onabort.map_fn_to()));
         cv::accessor(scope, proto, "onauxclick", get__Document__onauxclick, Some(set__Document__onauxclick.map_fn_to()));
         cv::accessor(scope, proto, "onbeforeinput", get__Document__onbeforeinput, Some(set__Document__onbeforeinput.map_fn_to()));
@@ -40363,6 +41261,14 @@ pub fn templates(scope: &mut v8::PinScope<'_, '_, ()>) -> Vec<v8::Global<v8::Fun
         cv::accessor(scope, proto, "offsetWidth", get__HTMLElement__offsetWidth, None);
         cv::accessor(scope, proto, "offsetHeight", get__HTMLElement__offsetHeight, None);
         cv::accessor(scope, proto, "style", get__HTMLElement__style, Some(set__HTMLElement__style.map_fn_to()));
+        cv::accessor(scope, proto, "onanimationstart", get__HTMLElement__onanimationstart, Some(set__HTMLElement__onanimationstart.map_fn_to()));
+        cv::accessor(scope, proto, "onanimationiteration", get__HTMLElement__onanimationiteration, Some(set__HTMLElement__onanimationiteration.map_fn_to()));
+        cv::accessor(scope, proto, "onanimationend", get__HTMLElement__onanimationend, Some(set__HTMLElement__onanimationend.map_fn_to()));
+        cv::accessor(scope, proto, "onanimationcancel", get__HTMLElement__onanimationcancel, Some(set__HTMLElement__onanimationcancel.map_fn_to()));
+        cv::accessor(scope, proto, "ontransitionrun", get__HTMLElement__ontransitionrun, Some(set__HTMLElement__ontransitionrun.map_fn_to()));
+        cv::accessor(scope, proto, "ontransitionstart", get__HTMLElement__ontransitionstart, Some(set__HTMLElement__ontransitionstart.map_fn_to()));
+        cv::accessor(scope, proto, "ontransitionend", get__HTMLElement__ontransitionend, Some(set__HTMLElement__ontransitionend.map_fn_to()));
+        cv::accessor(scope, proto, "ontransitioncancel", get__HTMLElement__ontransitioncancel, Some(set__HTMLElement__ontransitioncancel.map_fn_to()));
         cv::accessor(scope, proto, "onabort", get__HTMLElement__onabort, Some(set__HTMLElement__onabort.map_fn_to()));
         cv::accessor(scope, proto, "onauxclick", get__HTMLElement__onauxclick, Some(set__HTMLElement__onauxclick.map_fn_to()));
         cv::accessor(scope, proto, "onbeforeinput", get__HTMLElement__onbeforeinput, Some(set__HTMLElement__onbeforeinput.map_fn_to()));
@@ -41438,6 +42344,14 @@ pub fn templates(scope: &mut v8::PinScope<'_, '_, ()>) -> Vec<v8::Global<v8::Fun
         let inst = f.instance_template(scope);
         inst.set_internal_field_count(cv::FIELDS);
         let proto = f.prototype_template(scope);
+        cv::accessor(scope, proto, "onanimationstart", get__SVGElement__onanimationstart, Some(set__SVGElement__onanimationstart.map_fn_to()));
+        cv::accessor(scope, proto, "onanimationiteration", get__SVGElement__onanimationiteration, Some(set__SVGElement__onanimationiteration.map_fn_to()));
+        cv::accessor(scope, proto, "onanimationend", get__SVGElement__onanimationend, Some(set__SVGElement__onanimationend.map_fn_to()));
+        cv::accessor(scope, proto, "onanimationcancel", get__SVGElement__onanimationcancel, Some(set__SVGElement__onanimationcancel.map_fn_to()));
+        cv::accessor(scope, proto, "ontransitionrun", get__SVGElement__ontransitionrun, Some(set__SVGElement__ontransitionrun.map_fn_to()));
+        cv::accessor(scope, proto, "ontransitionstart", get__SVGElement__ontransitionstart, Some(set__SVGElement__ontransitionstart.map_fn_to()));
+        cv::accessor(scope, proto, "ontransitionend", get__SVGElement__ontransitionend, Some(set__SVGElement__ontransitionend.map_fn_to()));
+        cv::accessor(scope, proto, "ontransitioncancel", get__SVGElement__ontransitioncancel, Some(set__SVGElement__ontransitioncancel.map_fn_to()));
         cv::accessor(scope, proto, "onabort", get__SVGElement__onabort, Some(set__SVGElement__onabort.map_fn_to()));
         cv::accessor(scope, proto, "onauxclick", get__SVGElement__onauxclick, Some(set__SVGElement__onauxclick.map_fn_to()));
         cv::accessor(scope, proto, "onbeforeinput", get__SVGElement__onbeforeinput, Some(set__SVGElement__onbeforeinput.map_fn_to()));
@@ -42320,6 +43234,7 @@ pub fn expose(scope: &mut v8::PinScope<'_, '_>, global: v8::Local<'_, v8::Object
     cv::expose(scope, global, &t[Iface::ToolActivatedEvent as usize], "ToolActivatedEvent");
     cv::expose(scope, global, &t[Iface::ToolCancelEvent as usize], "ToolCancelEvent");
     cv::expose(scope, global, &t[Iface::ToolManager as usize], "ToolManager");
+    cv::expose(scope, global, &t[Iface::TransitionEvent as usize], "TransitionEvent");
     cv::expose(scope, global, &t[Iface::TreeWalker as usize], "TreeWalker");
     cv::expose(scope, global, &t[Iface::UIEvent as usize], "UIEvent");
     cv::expose(scope, global, &t[Iface::URL as usize], "URL");
@@ -42334,6 +43249,7 @@ pub fn expose(scope: &mut v8::PinScope<'_, '_>, global: v8::Local<'_, v8::Object
     cv::expose(scope, global, &t[Iface::XMLSerializer as usize], "XMLSerializer");
     cv::expose_namespace(scope, global, &t[Iface::console as usize], "console");
     cv::expose(scope, global, &t[Iface::AbortSignal as usize], "AbortSignal");
+    cv::expose(scope, global, &t[Iface::AnimationEvent as usize], "AnimationEvent");
     cv::expose(scope, global, &t[Iface::Attr as usize], "Attr");
     cv::expose(scope, global, &t[Iface::AuthenticatorAssertionResponse as usize], "AuthenticatorAssertionResponse");
     cv::expose(scope, global, &t[Iface::AuthenticatorAttestationResponse as usize], "AuthenticatorAttestationResponse");
