@@ -171,6 +171,14 @@ fn destination(url: &str) -> String {
         .replace(')', "%29")
 }
 
+/// A line without its quote and list-item lead: where a code fence or a table row starts.
+/// Page text cannot start one: it is escaped, and a fence is longer than any run of
+/// backticks in its code.
+fn bare(line: &str) -> &str {
+    line.trim_end()
+        .trim_start_matches(|c: char| matches!(c, ' ' | '>' | '-' | '.') || c.is_ascii_digit())
+}
+
 // Offsets partition the body without changing whitespace. Keep links, fenced
 // code and table rows atomic. Fitting only ever removes whole pieces.
 fn boundaries(body: &str, width: usize) -> Vec<usize> {
@@ -178,14 +186,14 @@ fn boundaries(body: &str, width: usize) -> Vec<usize> {
     let mut offset = 0;
     let mut fence = "";
     for line in body.split_inclusive('\n') {
-        let marker = line.trim_end();
+        let marker = bare(line);
         if !fence.is_empty() {
             if marker == fence {
                 fence = "";
             }
-        } else if marker.trim_start_matches("> ").starts_with("```") {
+        } else if marker.starts_with("```") {
             fence = marker;
-        } else if !line.starts_with('|') && line.len() > width {
+        } else if !marker.starts_with('|') && line.len() > width {
             let mut start = 0;
             let mut space = 0;
             let mut link = false;
@@ -510,6 +518,24 @@ impl Md<'_> {
         }
     }
 
+    /// The children of a box with no area (see `through`): its child elements decide, and
+    /// its own text is read only where it has an area of its own.
+    fn overflow(&mut self, id: NodeId, depth: usize) {
+        for c in self.dom.children(id).collect::<Vec<_>>() {
+            match self.dom.get(c).map(|n| &n.data) {
+                Some(NodeData::Text(t)) => {
+                    if self
+                        .layout
+                        .is_some_and(|l| l.visibility(c) == Visibility::Visible)
+                    {
+                        self.line.push_str(&escape(t));
+                    }
+                }
+                _ => self.node(c, depth),
+            }
+        }
+    }
+
     fn node(&mut self, id: NodeId, depth: usize) {
         let Some(n) = self.dom.get(id) else { return };
         match &n.data {
@@ -534,21 +560,18 @@ impl Md<'_> {
         }
         if !self.shown(id) {
             if self.through(id) {
-                self.flush();
-                for c in self.dom.children(id).collect::<Vec<_>>() {
-                    match self.dom.get(c).map(|n| &n.data) {
-                        Some(NodeData::Text(t)) => {
-                            if self
-                                .layout
-                                .is_some_and(|l| l.visibility(c) == Visibility::Visible)
-                            {
-                                self.line.push_str(&escape(t));
-                            }
-                        }
-                        _ => self.node(c, depth),
-                    }
+                // A link with no area of its own around floated or positioned blocks is
+                // still a card: its heading or first line carries the target.
+                if tag == "a"
+                    && self.attr(id, "aria-hidden") != Some("true")
+                    && self.holds_blocks(id)
+                {
+                    self.card(id, depth);
+                } else {
+                    self.flush();
+                    self.overflow(id, depth);
+                    self.flush();
                 }
-                self.flush();
             }
             return;
         }
@@ -570,7 +593,7 @@ impl Md<'_> {
             }
             "pre" => {
                 self.flush();
-                let text = self.dom.text(id).replace('\0', "�");
+                let text = self.code(id).replace('\0', "�");
                 let longest = text.split(|c| c != '`').map(str::len).max().unwrap_or(0);
                 let fence = "`".repeat(3.max(longest + 1));
                 let _ = write!(
@@ -624,31 +647,68 @@ impl Md<'_> {
         }
     }
 
+    /// The text of a code block, without what the page does not render in it.
+    fn code(&self, id: NodeId) -> String {
+        let mut out = String::new();
+        let mut inside = None;
+        for e in self.dom.traverse(id).skip(1) {
+            match e {
+                Edge::Enter(d) if inside.is_none() => match self.dom.get(d).map(|n| &n.data) {
+                    Some(NodeData::Text(t)) => out.push_str(t),
+                    Some(NodeData::Element { .. }) => {
+                        let unrendered = match self.layout {
+                            Some(l) if self.revealed == 0 => {
+                                l.visibility(d) == Visibility::NotRendered
+                                    || matches!(
+                                        l.style(d, "visibility").as_deref(),
+                                        Some("hidden" | "collapse")
+                                    )
+                            }
+                            _ => !self.shown(d),
+                        };
+                        if unrendered
+                            || matches!(self.tag(d), "script" | "style" | "template" | "noscript")
+                        {
+                            inside = Some(d);
+                        }
+                    }
+                    _ => {}
+                },
+                Edge::Leave(d) if inside == Some(d) => inside = None,
+                _ => {}
+            }
+        }
+        out
+    }
+
+    /// Whether an element starts a block of its own.
+    fn is_block(&self, id: NodeId) -> bool {
+        let t = self.tag(id);
+        BLOCKS.contains(&t)
+            || matches!(
+                t,
+                "pre"
+                    | "table"
+                    | "ul"
+                    | "ol"
+                    | "menu"
+                    | "blockquote"
+                    | "hr"
+                    | "h1"
+                    | "h2"
+                    | "h3"
+                    | "h4"
+                    | "h5"
+                    | "h6"
+            )
+    }
+
     /// Whether an element contains a block that inline rendering would flatten.
     fn holds_blocks(&self, id: NodeId) -> bool {
-        self.dom.traverse(id).skip(1).any(|e| match e {
-            Edge::Enter(d) => {
-                let t = self.tag(d);
-                BLOCKS.contains(&t)
-                    || matches!(
-                        t,
-                        "pre"
-                            | "table"
-                            | "ul"
-                            | "ol"
-                            | "menu"
-                            | "blockquote"
-                            | "hr"
-                            | "h1"
-                            | "h2"
-                            | "h3"
-                            | "h4"
-                            | "h5"
-                            | "h6"
-                    )
-            }
-            Edge::Leave(_) => false,
-        })
+        self.dom
+            .traverse(id)
+            .skip(1)
+            .any(|e| matches!(e, Edge::Enter(d) if self.is_block(d)))
     }
 
     /// Inline Markdown of an element's content.
@@ -744,19 +804,43 @@ impl Md<'_> {
 
     /// A link around blocks (a card: image, heading, description): the blocks keep their
     /// structure and the card's heading, else its first paragraph of text, carries the link,
-    /// so the target is not lost.
+    /// so the target is not lost. A card with no area of its own (floated or positioned
+    /// blocks) is read like any such box: its child elements only.
     fn card(&mut self, id: NodeId, depth: usize) {
         self.flush();
         let saved = std::mem::take(&mut self.out);
-        self.block(id, depth);
+        if self.shown(id) {
+            self.block(id, depth);
+        } else {
+            self.overflow(id, depth);
+        }
         self.flush();
         let inner = std::mem::replace(&mut self.out, saved);
         let mut lines: Vec<String> = inner.lines().map(str::to_string).collect();
-        let plain = |l: &str| !l.is_empty() && !l.contains('\0') && !l.starts_with("![");
-        let at = lines
+        // Code and table rows never carry the link: a linked fence would let code out.
+        let mut fence = String::new();
+        let text: Vec<bool> = lines
             .iter()
-            .position(|l| l.starts_with('#') && plain(l))
-            .or_else(|| lines.iter().position(|l| plain(l)));
+            .map(|l| {
+                let b = bare(l);
+                if !fence.is_empty() {
+                    if b == fence {
+                        fence.clear();
+                    }
+                    return false;
+                }
+                if b.starts_with("```") {
+                    fence = b.to_string();
+                    return false;
+                }
+                !l.is_empty() && !l.contains('\0') && !b.starts_with('|')
+            })
+            .collect();
+        let plain = |i: usize| text[i] && !lines[i].starts_with("![");
+        let at = (0..lines.len())
+            .find(|&i| lines[i].starts_with('#') && plain(i))
+            .or_else(|| (0..lines.len()).find(|&i| plain(i)))
+            .or_else(|| (0..lines.len()).find(|&i| text[i]));
         if let Some(i) = at {
             let (marks, text) = match lines[i].find("# ") {
                 Some(k) if lines[i][..k].chars().all(|c| c == '#') => {
@@ -799,6 +883,14 @@ impl Md<'_> {
             n += 1;
             let marker = if ordered { format!("{n}.") } else { "-".into() };
             let indent = "  ".repeat(depth);
+            let under = " ".repeat(marker.len() + 1);
+            let Some(one) = self.item_blocks(
+                li,
+                &format!("{indent}{marker} "),
+                &format!("{indent}{under}"),
+            ) else {
+                continue;
+            };
             // Text first, then nested lists.
             let mut text = String::new();
             let mut nested = Vec::new();
@@ -818,13 +910,97 @@ impl Md<'_> {
                     text.push(' ');
                 }
             }
-            let text = text.split_whitespace().collect::<Vec<_>>().join(" ");
+            let mut text = text.split_whitespace().collect::<Vec<_>>().join(" ");
+            if text.is_empty() {
+                // Content only block rendering reaches (a card link with no area).
+                text = one;
+            }
             let _ = writeln!(self.out, "{indent}{marker} {text}");
             for l in nested {
                 let o = self.tag(l) == "ol";
                 self.list(l, o, depth + 1);
             }
         }
+    }
+
+    /// An item that holds blocks (a card: labels, title, description) keeps a line for each:
+    /// the first after the marker, the rest indented under the item. Headings lose their
+    /// marks, as in an item without blocks. `None` when the item was written; otherwise the
+    /// item's content is at most one line, which is returned and left to the caller.
+    fn item_blocks(&mut self, li: NodeId, first: &str, rest: &str) -> Option<String> {
+        let kids = self.dom.children(li).collect::<Vec<_>>();
+        if !kids.iter().any(|&c| {
+            !matches!(self.tag(c), "ul" | "ol") && (self.is_block(c) || self.holds_blocks(c))
+        }) {
+            return Some(String::new());
+        }
+        let saved = std::mem::take(&mut self.out);
+        for c in kids {
+            // Inline children stay apart, as in an item without blocks.
+            let element = self
+                .dom
+                .get(c)
+                .is_some_and(|x| matches!(x.data, NodeData::Element { .. }));
+            if element {
+                self.line.push(' ');
+            }
+            self.node(c, 0);
+            if element {
+                self.line.push(' ');
+            }
+        }
+        self.flush();
+        let inner = std::mem::replace(&mut self.out, saved);
+        let unmarked = |l: &str| -> String {
+            let text = l.trim_start_matches('#');
+            match text.strip_prefix(' ') {
+                Some(t) if text.len() < l.len() => t.to_string(),
+                _ => l.to_string(),
+            }
+        };
+        let mut lines = inner.lines().filter(|l| !l.is_empty());
+        let one = lines.next().map(unmarked).unwrap_or_default();
+        if lines.next().is_none() {
+            return Some(one);
+        }
+        // A rule, a table or a quote ends only at a blank line.
+        let apart = |l: &str| l == "---" || l.starts_with('|') || l.starts_with('>');
+        let mut lead = first;
+        let mut fence = "";
+        let mut blank = false;
+        let mut last = "";
+        for l in inner.lines() {
+            let b = bare(l);
+            if !fence.is_empty() {
+                // Inside a code block: every line is code, blank ones too.
+                if b == fence {
+                    fence = "";
+                }
+                if l.is_empty() {
+                    self.out.push('\n');
+                } else {
+                    let _ = writeln!(self.out, "{rest}{l}");
+                }
+                continue;
+            }
+            if l.is_empty() {
+                blank = true;
+                continue;
+            }
+            if blank && (apart(last) || apart(l)) && !last.is_empty() {
+                self.out.push('\n');
+            }
+            blank = false;
+            last = l;
+            if b.starts_with("```") {
+                fence = b;
+                let _ = writeln!(self.out, "{lead}{l}");
+            } else {
+                let _ = writeln!(self.out, "{lead}{}", unmarked(l));
+            }
+            lead = rest;
+        }
+        None
     }
 
     fn table(&mut self, id: NodeId) {

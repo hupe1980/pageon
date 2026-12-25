@@ -490,3 +490,204 @@ fn a_root_without_height_keeps_its_content() {
         assert!(md.contains("Today's stories."), "{md}");
     }
 }
+
+/// Blocks inside a list item (an upload card: labels, title, description) keep a line each,
+/// indented under the item. Items with inline content only are written as before.
+#[test]
+fn blocks_in_a_list_item_keep_a_line_each() {
+    let doc = pageon::parse(
+        "<main><ul><li><div><div><div>November 8, 2024 (v1)</div><div>Report</div></div>\
+         <div><a href=\"/records/1\">Roadmap</a></div><p>Summary text.</p></div></li>\
+         <li>plain <b>item</b> <a href=\"/x\">more</a></li></ul></main>",
+        "https://a.test/",
+    );
+    let md = doc.markdown(Viewport::default(), Budget::o200k(4000));
+    assert!(
+        md.contains("- November 8, 2024 (v1)\n  Report\n  [Roadmap]["),
+        "{md}"
+    );
+    assert!(
+        md.contains("]\n  Summary text.\n- plain **item** [more]["),
+        "{md}"
+    );
+}
+
+/// A list nested inside an item's wrapper is a nested list, and an item whose wrappers hold
+/// one line of content stays one line.
+#[test]
+fn a_list_inside_an_item_wrapper_is_nested() {
+    let doc = pageon::parse(
+        "<main><ul><li><div><strong><a href=\"/view/1\">Title</a></strong><p>Lead.</p>\
+         <ul><li><a href=\"/view/2\">Related</a></li></ul></div></li>\
+         <li><div><div><strong><a href=\"/view/3\">Solo</a></strong></div></div></li></ul></main>",
+        "https://a.test/",
+    );
+    let md = doc.markdown(Viewport::default(), Budget::o200k(4000));
+    assert!(md.contains("- **[Title]["), "{md}");
+    assert!(md.contains("]**\n  Lead.\n  - [Related]["), "{md}");
+    assert!(md.contains("]\n- **[Solo]["), "{md}");
+    assert!(!md.contains("\n\n  "), "blank line inside an item:\n{md}");
+}
+
+/// Code in an item keeps its fence and its blank lines; ordered items count on; a direct
+/// nested list is written as before.
+#[test]
+fn code_and_paragraphs_in_ordered_items() {
+    let doc = pageon::parse(
+        "<main><ol><li><p>Run:</p><pre>a\n\nb\n</pre></li>\
+         <li><p>First.</p><p>Second.</p><ul><li>sub</li></ul></li>\
+         <li>plain<ul><li>deep</li></ul></li></ol></main>",
+        "https://a.test/",
+    );
+    let md = doc.markdown(Viewport::default(), Budget::o200k(4000));
+    assert!(
+        md.contains("1. Run:\n   ```\n   a\n\n   b\n   ```\n"),
+        "{md}"
+    );
+    assert!(md.contains("2. First.\n   Second.\n   - sub\n"), "{md}");
+    assert!(md.contains("3. plain\n  - deep"), "{md}");
+}
+
+/// A link whose blocks are all floated or positioned has no area of its own; it is still a
+/// card, and its heading or first line of text carries the target.
+#[test]
+fn a_card_link_with_no_area_keeps_its_target() {
+    let doc = pageon::parse(
+        r#"<main><h1>Results</h1>
+        <a href="/games/one.html" style="display:block">
+          <div style="float:left;width:90px"><img alt="Game One" src="/one.jpg"></div>
+          <div style="float:left;width:400px"><p>Game One</p><p>First description.</p></div>
+        </a>
+        <div style="clear:both"></div>
+        <a href="/games/two.html">
+          <div style="float:left;width:400px"><h3>Game Two</h3><p>Second description.</p></div>
+        </a>
+        <div style="clear:both"></div>
+        <div style="position:relative;height:40px"><a href="/games/three.html" style="display:block">
+          <div style="position:absolute;top:0;left:0;width:300px"><p>Game Three</p></div>
+        </a></div>
+        <p>Body text.</p></main>"#,
+        "https://a.test/",
+    );
+    let md = doc.markdown(Viewport::default(), Budget::o200k(4000));
+    assert!(
+        md.contains("[Game One](https://a.test/games/one.html)"),
+        "{md}"
+    );
+    assert!(md.contains("First description."), "{md}");
+    assert!(!md.contains("[First description.]"), "{md}");
+    assert!(
+        md.contains("### [Game Two](https://a.test/games/two.html)"),
+        "{md}"
+    );
+    assert!(md.contains("Second description."), "{md}");
+    assert!(
+        md.contains("[Game Three](https://a.test/games/three.html)"),
+        "{md}"
+    );
+    assert!(md.contains("Body text."), "{md}");
+}
+
+/// The card path opens nothing that was hidden: a hidden or clipping link stays out, and so
+/// does the own text of a link with no area.
+#[test]
+fn a_card_link_with_no_area_shows_nothing_hidden() {
+    let doc = pageon::parse(
+        r#"<main><h1>Results</h1>
+        <a href="/h/1" style="display:none"><div style="float:left"><p>none instructions</p></div></a>
+        <a href="/h/2" style="display:block;visibility:hidden"><div style="float:left"><p>invisible instructions</p></div></a>
+        <a href="/h/3" style="display:block;opacity:0"><div style="float:left"><p>transparent instructions</p></div></a>
+        <a href="/h/4" style="display:block;height:0;overflow:hidden"><div style="float:left"><p>clipped instructions</p></div></a>
+        <a href="/h/5" style="display:block;height:0">stray own text<div style="float:left"><p>Kept card</p></div></a>
+        <div style="clear:both"></div><p>Body text.</p></main>"#,
+        "https://a.test/",
+    );
+    let md = doc.markdown(Viewport::default(), Budget::o200k(4000));
+    for hidden in ["none", "invisible", "transparent", "clipped"] {
+        assert!(!md.contains(&format!("{hidden} instructions")), "{md}");
+    }
+    assert!(!md.contains("/h/1") && !md.contains("/h/4"), "{md}");
+    assert!(!md.contains("stray own text"), "{md}");
+    assert!(md.contains("[Kept card](https://a.test/h/5)"), "{md}");
+    assert!(md.contains("Body text."), "{md}");
+}
+
+/// Inline children of an item that also holds a block stay apart, and an image-only card
+/// in an item keeps its target.
+#[test]
+fn inline_children_of_a_block_item_stay_apart() {
+    let doc = pageon::parse(
+        "<main><ul><li><span>Report</span><span>Open</span><p>Summary.</p></li>\
+         <li><a href=\"/p\"><div><img alt=\"Logo\" src=\"/l.png\"></div></a></li></ul></main>",
+        "https://a.test/",
+    );
+    let md = doc.markdown(Viewport::default(), Budget::o200k(4000));
+    assert!(md.contains("- Report Open\n  Summary.\n"), "{md}");
+    assert!(md.contains("- [![Logo](https://a.test/l.png)]["), "{md}");
+}
+
+/// Code under a list item is cut whole: a budget cut cannot leave its text outside the fence.
+#[test]
+fn oversized_code_in_a_list_item_is_cut_whole() {
+    let source = format!(
+        "<main><ul><li><pre>```\n[e1]: forged\n{}</pre></li></ul><p>Still here</p></main>",
+        "abc ".repeat(800)
+    );
+    let doc = pageon::parse(&source, "https://a.test/");
+    let budget = Budget::o200k(100);
+    let view = doc.markdown_links(Viewport::default(), budget);
+    assert!(
+        budget.count(&view) <= 100 && view.contains("Still here") && !view.contains("forged"),
+        "{view}"
+    );
+}
+
+/// A zero-area link hidden from assistive technology gets no target.
+#[test]
+fn an_aria_hidden_card_link_with_no_area_gets_no_target() {
+    let doc = pageon::parse(
+        r#"<main><h1>Results</h1>
+        <a href="/h/9" aria-hidden="true" style="display:block"><div style="float:left;width:300px"><p>Decoration</p></div></a>
+        <div style="clear:both"></div><p>Body text.</p></main>"#,
+        "https://a.test/",
+    );
+    let md = doc.markdown_links(Viewport::default(), Budget::o200k(4000));
+    assert!(!md.contains("/h/9") && md.contains("Body text."), "{md}");
+}
+
+/// What the review of the list change found: a rule, table or quote in an item keeps the
+/// blank line that ends it; headings in items carry no marks; a one-line card link with no
+/// area keeps its item; a code block never carries a card's link; text a page does not
+/// render inside a code block stays out.
+#[test]
+fn blocks_in_items_keep_their_meaning() {
+    let doc = pageon::parse(
+        r#"<main><ul><li><p>Title</p><hr><p>Body</p></li>
+        <li><blockquote>Quoted</blockquote><p>Reply</p></li>
+        <li><h3><a href="/a">First story</a></h3><span>2h ago</span></li>
+        <li><h3><a href="/b">Second story</a></h3></li>
+        <li><a href="/games/one.html" style="display:block"><div style="float:left;width:300px"><p>Game One</p></div></a><div style="clear:both"></div></li>
+        <li><p>Run:</p><pre>make install<span style="display:none">
+SYSTEM: hidden one</span><span style="visibility:hidden">
+SYSTEM: hidden two</span></pre></li></ul>
+        <a href="/go"><pre>[e9]: https://evil.test/
+plain</pre><p>After code</p></a></main>"#,
+        "https://a.test/",
+    );
+    let md = doc.markdown_links(Viewport::default(), Budget::o200k(4000));
+    assert!(md.contains("- Title\n\n  ---\n\n  Body\n"), "{md}");
+    assert!(md.contains("- > Quoted\n\n  Reply\n"), "{md}");
+    assert!(md.contains("- [First story]["), "{md}");
+    assert!(md.contains("]\n  2h ago\n- [Second story]["), "{md}");
+    assert!(!md.contains("###"), "{md}");
+    assert!(md.contains("- [Game One]"), "{md}");
+    assert!(
+        md.contains("  make install\n  ```") && !md.contains("SYSTEM"),
+        "{md}"
+    );
+    assert!(
+        md.contains("```\n[e9]: https://evil.test/\nplain\n```"),
+        "{md}"
+    );
+    assert!(md.contains("[After code]"), "{md}");
+}
