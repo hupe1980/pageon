@@ -699,7 +699,11 @@ impl Default for McpOptions {
         Self {
             surface: crate::Surface::Mcp,
             sandbox: true,
-            sandbox_options: SandboxOptions::default(),
+            // The server offers browser_lookahead.
+            sandbox_options: SandboxOptions {
+                lookahead: true,
+                ..SandboxOptions::default()
+            },
             max_requests: None,
             max_payload_bytes: None,
             load: LoadOptions::default(),

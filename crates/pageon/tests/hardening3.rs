@@ -68,6 +68,7 @@ fn sandbox<E: pageon::Env>(env: E) -> pageon::Sandbox<E> {
     pageon::Sandbox::new(
         env,
         pageon::SandboxOptions {
+            lookahead: true,
             program: Some(env!("CARGO_BIN_EXE_pageon").into()),
             ..pageon::SandboxOptions::default()
         },
@@ -278,6 +279,7 @@ fn a_silent_content_process_times_out() {
     let mut sb = pageon::Sandbox::new(
         &env,
         pageon::SandboxOptions {
+            lookahead: true,
             program: Some(env!("CARGO_BIN_EXE_pageon").into()),
             ..pageon::SandboxOptions::default()
         },

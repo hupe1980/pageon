@@ -166,6 +166,7 @@ fn tools_are_called_as_actions() {
             Sandbox::new(
                 &replay,
                 SandboxOptions {
+                    lookahead: true,
                     program: Some(env!("CARGO_BIN_EXE_pageon").into()),
                     ..SandboxOptions::default()
                 },
@@ -358,6 +359,7 @@ fn tool_calls_record_replay_compile_and_look_ahead() {
     let mut sb = Sandbox::new(
         &replay,
         SandboxOptions {
+            lookahead: true,
             program: Some(env!("CARGO_BIN_EXE_pageon").into()),
             ..SandboxOptions::default()
         },

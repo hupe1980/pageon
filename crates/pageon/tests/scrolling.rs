@@ -123,6 +123,7 @@ fn drive(url: &str, steps: &[&str], caged: bool) -> (Vec<String>, String) {
         let mut sb = Sandbox::new(
             &env,
             SandboxOptions {
+                lookahead: true,
                 program: Some(env!("CARGO_BIN_EXE_pageon").into()),
                 ..SandboxOptions::default()
             },
@@ -302,6 +303,7 @@ fn scroll_sessions_replay() {
             let mut sb = Sandbox::new(
                 &again,
                 SandboxOptions {
+                    lookahead: true,
                     program: Some(env!("CARGO_BIN_EXE_pageon").into()),
                     ..SandboxOptions::default()
                 },
@@ -372,6 +374,7 @@ fn a_lookahead_scrolls_on_the_fork_only() {
     let mut sb = Sandbox::new(
         &env,
         SandboxOptions {
+            lookahead: true,
             program: Some(env!("CARGO_BIN_EXE_pageon").into()),
             ..SandboxOptions::default()
         },

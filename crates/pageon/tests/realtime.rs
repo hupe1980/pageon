@@ -267,6 +267,7 @@ fn caged<E: pageon::Env>(env: E) -> Sandbox<E> {
     Sandbox::new(
         env,
         SandboxOptions {
+            lookahead: true,
             program: Some(env!("CARGO_BIN_EXE_pageon").into()),
             ..SandboxOptions::default()
         },

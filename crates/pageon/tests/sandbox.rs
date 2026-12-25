@@ -10,6 +10,7 @@ use pageon_env::Log;
 
 fn options() -> SandboxOptions {
     SandboxOptions {
+        lookahead: true,
         program: Some(env!("CARGO_BIN_EXE_pageon").into()),
         ..SandboxOptions::default()
     }
@@ -497,6 +498,7 @@ fn required_run_memory_never_falls_back() {
         ("/private-missing-cgroup", 256),
     ] {
         let options = SandboxOptions {
+            lookahead: true,
             run_memory: Some(pageon::RunMemoryLimit {
                 cgroup: parent.into(),
                 mib,
@@ -517,6 +519,7 @@ fn in_process_mcp_refuses_required_run_memory() {
     let opts = pageon::mcp::McpOptions {
         sandbox: false,
         sandbox_options: SandboxOptions {
+            lookahead: true,
             run_memory: Some(pageon::RunMemoryLimit {
                 cgroup: "..".into(),
                 mib: 256,
@@ -555,6 +558,7 @@ fn delegated_run_memory_covers_forks_and_only_its_own_run() {
         let sandbox = Sandbox::new(
             Replay::new(site(vec![html(url, body)])),
             SandboxOptions {
+                lookahead: true,
                 run_memory: Some(pageon::RunMemoryLimit {
                     cgroup: parent.clone(),
                     mib: 200,
@@ -772,5 +776,32 @@ fn wrapped_caption_respects_session_deadline_and_cleanup() {
             .observe()
             .unwrap()
             .contains("Independent")
+    );
+}
+
+/// A sandbox started without lookahead denies its content process fork: pages load and act
+/// as before, and a lookahead is refused by name instead of failing inside the cage.
+#[test]
+fn without_lookahead_the_content_process_may_not_fork() {
+    let url = "https://shop.test/";
+    let mut sb = Sandbox::new(
+        Replay::new(site(vec![html(
+            url,
+            "<button onclick=\"this.textContent='Done'\">Go</button>",
+        )])),
+        SandboxOptions {
+            lookahead: false,
+            ..options()
+        },
+    )
+    .unwrap();
+    let mut tab = sb.open(url, LoadOptions::default()).unwrap();
+    tab.observe().unwrap();
+    tab.act(Action::Click("e1".into())).unwrap();
+    assert!(tab.observe().unwrap().contains("Done"));
+    let refused = tab.lookahead(vec![Action::Click("e1".into())]).unwrap_err();
+    assert!(
+        refused.to_string().contains("without lookahead"),
+        "{refused}"
     );
 }

@@ -195,7 +195,8 @@ reasons safe to show the agent.
 
 `Sandbox::new(env, SandboxOptions::default())` starts a caged content process; its tabs
 (`RemoteTab`) have the same API, and the broker keeps the environment. `lookahead` forks the page
-to try actions offline. Call `sandbox.allow_live_lookahead(true)` before opening a tab only if you accept real read requests during previews.
+to try actions offline; it needs `SandboxOptions { lookahead: true, .. }`, since by default the cage
+denies the content process fork (it starts and ends faster, and can start nothing). Call `sandbox.allow_live_lookahead(true)` before opening a tab only if you accept real read requests during previews.
 
 Set limits before opening the first tab. This example gives each command five seconds
 and the sandbox 100 request attempts and 8 MiB of payload across all tabs.

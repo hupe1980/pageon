@@ -63,6 +63,9 @@ pub struct SandboxOptions {
     pub command_timeout: std::time::Duration,
     /// Require aggregate memory enforcement. Unsupported hosts reject startup.
     pub run_memory: Option<RunMemoryLimit>,
+    /// The content process may fork, for [`Sandbox::lookahead_tab`] (default off: the cage
+    /// denies fork, and the content process starts and ends faster).
+    pub lookahead: bool,
 }
 
 impl Default for SandboxOptions {
@@ -71,6 +74,7 @@ impl Default for SandboxOptions {
             program: None,
             run_memory: None,
             command_timeout: std::time::Duration::from_secs(60),
+            lookahead: false,
         }
     }
 }
@@ -260,6 +264,8 @@ pub struct Sandbox<E: Env> {
     /// stopped at.
     branch: Option<Branch>,
     live_preview: bool,
+    /// The content process may fork ([`SandboxOptions::lookahead`]).
+    lookahead: bool,
     /// Each open tab's private-network setting (from the `open` the broker sent).
     tabs: std::collections::HashMap<u32, (bool, pageon_env::Loopback)>,
     /// What the command being served allows.
@@ -364,12 +370,12 @@ fn content_error(e: protocol::ProtocolError) -> String {
     }
 }
 
-/// Only the content program and its runtime may be loaded.
-fn policy(program: &AbsPath) -> Result<Policy, SandboxError> {
+/// Only the content program and its runtime may be loaded; it forks only for lookahead.
+fn policy(program: &AbsPath, fork: bool) -> Result<Policy, SandboxError> {
     let mut p = Policy::default();
     p.base = Base::None;
     p.net = Network::None;
-    p.process.fork = true;
+    p.process.fork = fork;
     #[cfg(target_os = "macos")]
     {
         use procage::policy::seatbelt::{Effect, Filter, Layer, Operation, Rule};
@@ -467,6 +473,12 @@ impl<E: Env> Sandbox<E> {
         let lower = procage::policy::lower::LowerOptions::default()
             .allow(procage::policy::lower::Construct::FsLiteral);
         let cage_options = CageOptions::default().with_lower(lower);
+        // The link check guards protected files a cage could reach under another name. This
+        // cage writes nothing and reads only system libraries and its own binary (macOS):
+        // nothing to guard, and the walk costs ~0.6 ms a start. Turn it back on if the policy
+        // ever grants a user directory (D124).
+        #[cfg(target_os = "macos")]
+        let cage_options = cage_options.with_link_audit(procage::LinkAudit::Off);
         #[cfg(target_os = "linux")]
         let cage_options = match &options.run_memory {
             Some(limit) => {
@@ -479,7 +491,7 @@ impl<E: Env> Sandbox<E> {
             .run_memory
             .as_ref()
             .map(|limit| u64::from(limit.mib) << 20);
-        let mut policy = policy(&abs)?;
+        let mut policy = policy(&abs, options.lookahead)?;
         policy.limits.run_memory_bytes = run_memory_bytes;
         // Procage errors can contain the host's delegated directory.
         let cage_error = |error: &dyn fmt::Display| {
@@ -581,6 +593,7 @@ impl<E: Env> Sandbox<E> {
             run_memory_bytes,
             branch: None,
             live_preview: false,
+            lookahead: options.lookahead,
             tabs: std::collections::HashMap::new(),
             serving: Serving::default(),
             receipts: Default::default(),
@@ -1093,6 +1106,13 @@ impl<E: Env> Sandbox<E> {
         id: u32,
         actions: Vec<Action>,
     ) -> Result<Lookahead, SandboxError> {
+        if !self.lookahead {
+            return Err(SandboxError::Protocol(
+                "this sandbox was started without lookahead (SandboxOptions::lookahead): its \
+                 content process may not fork"
+                    .into(),
+            ));
+        }
         if self.env.recorder().is_some_and(|r| r.replaying()) {
             return Err(SandboxError::Protocol(
                 "a lookahead cannot run while the session is being re-run (a reset or replay)"
@@ -2259,6 +2279,32 @@ preview unavailable: the branch needed an unavailable resource",
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The macOS cage runs without procage's link check (D124): that is sound only while it
+    /// grants no write and reads nothing beyond system libraries and its own binary. Fork is
+    /// granted only for lookahead.
+    #[test]
+    fn the_cage_writes_nothing_and_forks_only_for_lookahead() {
+        let program = AbsPath::new("/opt/pageon/bin/pageon").unwrap();
+        for fork in [false, true] {
+            let p = policy(&program, fork).unwrap();
+            assert_eq!(p.process.fork, fork);
+            for rule in &p.fs {
+                assert!(
+                    matches!(rule.access, Access::Read | Access::Exec),
+                    "{rule:?}"
+                );
+                let allowed = match &rule.target {
+                    FsTarget::Literal(path) => path == &program || cfg!(target_os = "linux"),
+                    FsTarget::Subpath(path) => {
+                        ["/System/Library", "/usr/lib"].contains(&path.to_string().as_str())
+                    }
+                    _ => false,
+                };
+                assert!(allowed, "{rule:?}");
+            }
+        }
+    }
 
     #[test]
     fn exact_deadline_is_expired() {

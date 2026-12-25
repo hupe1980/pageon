@@ -35,7 +35,7 @@ By default, [procage](https://github.com/hupe1980/procage) runs the page in a se
 - **Linux** uses Landlock and seccomp. The process can read its binary and selected runtime libraries from standard glibc locations. Check the sandbox receipt for the Landlock ABI and tier. T1 gives each run its own PID namespace. T2 runs without one.
 - **macOS** uses Seatbelt. The process can read its binary, the root directory listing, system libraries and system settings needed at startup. It can execute its own binary again. The compiled profile is kept in `~/.cache/pageon/procage-profiles` (`$XDG_CACHE_HOME/pageon` when set), so one-shot commands skip the compile; procage creates the directory for you alone, refuses one that others can write, and no sandboxed page can write it.
 
-Lookahead runs in a fork of the page process. If the process exits, the session is broken. Start a new session and check the last action’s effects before retrying a write.
+Lookahead runs in a fork of the page process, so only sandboxes that offer it let the page process fork: the MCP server's (`browser_lookahead`). One-shot commands, crawls and Rust hosts that leave `SandboxOptions::lookahead` off deny fork, so a page process there cannot start another process at all. If the process exits during a lookahead, the session is broken. Start a new session and check the last action’s effects before retrying a write.
 
 Use `--no-sandbox` only to debug trusted pages. They run in your process with your permissions.
 
