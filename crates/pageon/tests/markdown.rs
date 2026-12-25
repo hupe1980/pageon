@@ -515,6 +515,18 @@ fn blocks_in_a_list_item_keep_a_line_each() {
 /// A list nested inside an item's wrapper is a nested list, and an item whose wrappers hold
 /// one line of content stays one line.
 #[test]
+fn items_with_nothing_to_read_are_left_out() {
+    let doc = pageon::parse(
+        "<main><p>Before</p><ul><li><a href=\"#1\"></a></li><li><ul><li></li></ul></li></ul>\
+         <ol><li>one</li><li><b></b></li><li>two</li></ol><ul><li><ul><li>deep</li></ul></li></ul></main>",
+        "https://a.test/",
+    );
+    let md = doc.markdown(Viewport::default(), Budget::o200k(4000));
+    let body = md.split_once("Before").map_or("", |(_, b)| b.trim());
+    assert_eq!(body, "1. one\n2. two\n\n- \n  - deep", "{md}");
+}
+
+#[test]
 fn a_list_inside_an_item_wrapper_is_nested() {
     let doc = pageon::parse(
         "<main><ul><li><div><strong><a href=\"/view/1\">Title</a></strong><p>Lead.</p>\

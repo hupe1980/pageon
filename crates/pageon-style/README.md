@@ -12,7 +12,8 @@ styler.value(&dom, id, "display");     // "block"
 
 `sync` reads the document's change log: changed attributes get a snapshot of their values
 before, so Stylo restyles only the elements a change can affect; inserted elements are styled;
-siblings are restyled when the parent's selectors depend on position. Form pseudo-classes
+siblings are restyled when the parent's selectors depend on position; a change a `:has()`
+mentions restyles the elements that `:has()` was asked of. Form pseudo-classes
 (`:invalid`, `:user-invalid`, `:required`, `:placeholder-shown`, `:read-write`), `:state()`,
 `:popover-open`, `:modal` and `:defined` match from pageon's own state.
 

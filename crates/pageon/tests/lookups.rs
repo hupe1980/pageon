@@ -98,3 +98,39 @@ fn document_positions() {
     );
     assert_eq!(v, json!([0, 20, 10, 4, 2, 4, 2, 1]));
 }
+
+#[test]
+fn has_and_nth_of_select_and_style() {
+    let v = run(
+        "<!doctype html>",
+        "<style>.card:has(img) { color: rgb(1, 2, 3) } p:has(+ .n) { display: none }
+          .menu:has(:checked) ~ p { float: left } li:nth-child(1 of .on) { float: right }</style>
+         <div class=card id=c><img alt=x></div><p id=p>a</p><p class=n id=n>b</p>
+         <div class=menu><input type=checkbox id=i></div><p id=q>c</p>
+         <ul><li id=l>1<li class=on id=m>2</ul>",
+        "const css = (id, p) => getComputedStyle(document.getElementById(id))[p];
+         const all = () => [css('c', 'color'), css('p', 'display'), css('q', 'float'), css('l', 'float'), css('m', 'float')];
+         const out = [
+            document.querySelector('div:has(> img)').id,
+            document.querySelector(':nth-child(1 of .on)').id,
+            CSS.supports('selector(:has(a))'),
+            all(),
+         ];
+         document.querySelector('img').remove();
+         document.getElementById('n').className = '';
+         document.getElementById('i').checked = true;
+         document.getElementById('l').className = 'on';
+         out.push(all());
+         return out",
+    );
+    assert_eq!(
+        v,
+        json!([
+            "c",
+            "m",
+            true,
+            ["rgb(1, 2, 3)", "none", "none", "none", "right"],
+            ["rgb(0, 0, 0)", "block", "left", "right", "none"]
+        ])
+    );
+}

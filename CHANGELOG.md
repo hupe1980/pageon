@@ -8,7 +8,11 @@ All notable changes to this project are documented here. The format follows
 
 ### Breaking changes
 
-- `pageon_dom::Dom::get_mut` is no longer public; use the setters.
+- `pageon_dom::Dom::get_mut` is no longer public; use the setters. `StyleChange::Children` names the child.
+
+### Added
+
+- `:has()` and `:nth-child(… of …)` in script selectors and stylesheets. Before, such a rule was dropped and such a query threw a `SyntaxError`.
 
 ### Changed
 
@@ -19,6 +23,7 @@ All notable changes to this project are documented here. The format follows
 
 - `:scope` in `querySelector`, `querySelectorAll`, `matches` and `closest` is the element asked.
 - Class and id selectors ignore case in quirks mode documents.
+- Markdown leaves out list items with nothing to read, such as a carousel's dots.
 
 ## [0.12.0] - 2026-12-25
 

@@ -73,6 +73,14 @@ const POOL: &[&str] = &[
     "@font-face { font-family: X; src: url(x.woff) } body { visibility: hidden }",
     ".a + * { float: right }",
     "#main { background-color: red } li:first-child { display: none }",
+    ".a:has(span) b { opacity: .3 } :has(> #x) + * { text-align: right }",
+    "body:has(input:checked) li { color: rgb(7, 7, 7) } ul:has(:not(li)) { float: left }",
+    "*:has(+ .a) { z-index: 4 } *:has(~ #main) { font-weight: 200 }",
+    "div:has(> .a + *) { visibility: hidden } :has(p:empty) > * { opacity: .7 }",
+    "ul:has(> :last-child:not(.a)) { background-color: blue } :not(:has(*)) { z-index: 5 }",
+    "div:has(:is(.a b, #x > *)) { text-align: center } body:has([popover]:popover-open) p { float: left }",
+    "li:nth-child(1 of .a) { color: rgb(8, 8, 8) } :nth-child(odd of :has(b)) { opacity: .6 }",
+    ":nth-last-child(2 of .a, #main) { visibility: hidden } :has(> [style]) { z-index: 9 }",
 ];
 
 /// What a sheet can grow by: rules, and text that changes how the end of the sheet before it
@@ -83,6 +91,7 @@ const TAILS: &[&str] = &[
     " @keyframes grow { to { opacity: .5 } } li { animation-name: grow }",
     " @layer base { li { font-weight: 300 } }",
     " p:has(+ div) { display: none }",
+    " *:has(.a > *) ~ * { color: rgb(4, 4, 4) }",
     " #main { visibility: hidden",
     " /* unclosed",
     " } li { float: left }",
@@ -227,7 +236,7 @@ fn styles_from_the_change_log_equal_a_fresh_styling() {
         "shadow".into(),
         "<style>my-card{--c:green} my-card::part(t){font-weight:700}</style>\
          <my-card class=a><template shadowrootmode=open><style>:host{display:block} \
-         ::slotted(p){color:red} .x{color:var(--c)} b{float:left}</style><b class=x part=t>s</b>\
+         ::slotted(p){color:red} :host(:has(.a)){z-index:6} i:has(+ *){opacity:.4} b:has(*){color:blue} .x{color:var(--c)} b{float:left}</style><b class=x part=t>s</b>\
          <slot></slot><i>in</i></template><p>slotted</p><span slot=none>lost</span></my-card>"
             .into(),
     ));
@@ -430,4 +439,55 @@ fn a_grown_sheet_styles_as_one_sheet() {
             assert!(r.full.is_none() && r.changed.len() == 1, "{r:?}");
         }
     }
+}
+
+/// Under a `:has()` rule, a change its argument mentions restyles the anchors above it, and
+/// any other change restyles none of them.
+#[test]
+fn only_changes_an_argument_mentions_restyle_anchors() {
+    let rows: String = (0..300)
+        .map(|i| format!("<div class=row><span>{i}</span><b>x</b></div>"))
+        .collect();
+    let mut dom = parse_document(
+        &format!(
+            "<style>main:has(.on) .row{{color:red}} .row:has(> .on){{opacity:.5}}</style>\
+             <main>{rows}</main>"
+        ),
+        ParseOptions::default(),
+    );
+    let mut styler = Styler::new(800.0, 600.0, "about:blank");
+    let texts = sheets(&dom);
+    styler.set_sheets(
+        &texts
+            .iter()
+            .map(|s| (pageon_style::text_hash(s), s.as_str(), ""))
+            .collect::<Vec<_>>(),
+    );
+    let mut sync = |dom: &mut Dom| {
+        let changes = dom.take_style_changes();
+        styler
+            .sync(dom, &changes, pageon_style::Page::default())
+            .styled
+    };
+    sync(&mut dom);
+    let spans: Vec<NodeId> = elements(&dom)
+        .into_iter()
+        .filter(|&e| dom.get(e).is_some_and(|n| n.is_html("span")))
+        .collect();
+    // Not mentioned: a class, an attribute, an element that comes and goes.
+    let _ = dom.set_attr(spans[7], "class", "off");
+    assert!(sync(&mut dom) <= 8);
+    let _ = dom.set_attr(spans[7], "data-x", "1");
+    assert!(sync(&mut dom) <= 8);
+    let (row, before) = (dom.parent(spans[7]).unwrap(), dom.parent(spans[8]).unwrap());
+    let _ = dom.append(before, spans[7]);
+    assert!(sync(&mut dom) <= 8);
+    let _ = dom.append(row, spans[7]);
+    assert!(sync(&mut dom) <= 8);
+    // Mentioned: the main element's rows, once for any number of changes.
+    for &s in &spans[..100] {
+        let _ = dom.set_attr(s, "class", "on");
+    }
+    let n = sync(&mut dom);
+    assert!((300..=910).contains(&n), "restyled {n} elements");
 }

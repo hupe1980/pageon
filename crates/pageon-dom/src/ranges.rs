@@ -288,6 +288,7 @@ impl Dom {
         if let Some(parent) = self.parent(id) {
             self.log_style(crate::StyleChange::Children {
                 parent,
+                child: None,
                 around: Some((None, None)),
             });
             if self.get(parent).is_some_and(|n| n.is_html("style")) {

@@ -350,6 +350,7 @@ pub fn parse(selector: &str) -> R<Selectors> {
     if let Some(kept) = PARSED.with_borrow(|p| p.get(selector).cloned()) {
         return Ok(kept);
     }
+    pageon_style::prefs();
     let parsed = ABOUT_BLANK
         .with(|url| SelectorParser::parse_author_origin_no_namespace(selector, url.as_ref()?).ok())
         .map(Selectors)

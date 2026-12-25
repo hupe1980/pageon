@@ -1,6 +1,7 @@
 //! CSS styling of pageon's document with Stylo, directly on its tree: style data is kept beside
 //! the nodes (by node id), so nothing is copied into a second tree.
 
+mod has;
 mod hints;
 mod node;
 
@@ -190,9 +191,11 @@ pub fn prefs() {
             "layout.css.font-variant-caps.all-values.enabled",
             "layout.css.font-variations.enabled",
             "layout.css.forced-color-adjust.enabled",
+            "layout.css.has-selector.enabled",
             "layout.css.masking.enabled",
             "layout.css.math-properties.enabled",
             "layout.css.motion-path.enabled",
+            "layout.css.nth-child-of.enabled",
             "layout.css.overscroll-behavior.enabled",
             "layout.css.progress-function.enabled",
             "layout.css.scroll-behavior.enabled",
@@ -479,11 +482,11 @@ impl Styler {
         self.defined = page.defined.to_vec();
         self.sync_shadows(dom, page.linked);
         let elements = self.refresh(dom);
-        self.traverse(dom, &elements, &[], &[], None, true)
+        self.traverse(dom, &elements, &[], &[], None, None)
     }
 
-    /// Runs Stylo's traversal: over everything (`all`), or down to `elements` (their
-    /// snapshots say what to restyle). `created`: the nodes that may be new since the last
+    /// Runs Stylo's traversal: over everything, or down to what `changes` reach and to
+    /// `elements` (their snapshots say what to restyle). `created`: the nodes that may be new since the last
     /// restyle (`None`: any node).
     fn traverse(
         &mut self,
@@ -492,7 +495,7 @@ impl Styler {
         hinted: &[NodeId],
         inline: &[NodeId],
         created: Option<&[NodeId]>,
-        all: bool,
+        changes: Option<&[StyleChange]>,
     ) -> Restyled {
         // Every node has a slot of its own: a new node (one the log did not name, inside a
         // nested shadow tree, say) gets a fresh one and is styled.
@@ -561,15 +564,13 @@ impl Styler {
         self.stylist
             .flush(&guards)
             .process_style(root, Some(&self.snapshots));
-        if all {
-            if let Some(mut data) = root.mutate_data() {
-                data.hint |= RestyleHint::restyle_subtree();
-            }
-            // Every element is walked.
-            for s in &self.slots {
-                s.dirty_descendants.set(true);
-            }
-        } else {
+        if let Some(changes) = changes {
+            // Sheets of the document and of its shadow trees.
+            let mut sheets = Vec::new();
+            self.stylist
+                .for_each_cascade_data_with_scope(root, |d, _| sheets.push(d));
+            sheets.extend(self.shadows.values().map(|s| &*s.styles.data));
+            let reached = has::reached(root, sheets.into_iter(), changes);
             for &id in elements {
                 N(&handles[id.index() as usize]).mark_ancestors_dirty();
             }
@@ -580,13 +581,28 @@ impl Styler {
                 }
                 n.mark_ancestors_dirty();
             }
+            for &id in &reached.selves {
+                let n = N(&handles[id.index() as usize]);
+                if let Some(mut data) = n.mutate_data() {
+                    data.hint |= RestyleHint::RESTYLE_SELF;
+                }
+                n.mark_ancestors_dirty();
+            }
             // Subtrees restyled in full (siblings that depend on position, changed state).
-            for &id in hinted {
+            for &id in hinted.iter().chain(&reached.subtrees) {
                 let n = N(&handles[id.index() as usize]);
                 if let Some(mut data) = n.mutate_data() {
                     data.hint |= RestyleHint::restyle_subtree();
                 }
                 n.mark_ancestors_dirty();
+            }
+        } else {
+            if let Some(mut data) = root.mutate_data() {
+                data.hint |= RestyleHint::restyle_subtree();
+            }
+            // Every element is walked.
+            for s in &self.slots {
+                s.dirty_descendants.set(true);
             }
         }
         let context = SharedStyleContext {
@@ -768,7 +784,7 @@ impl Styler {
                         inline.push(*element);
                     }
                 }
-                StyleChange::Children { parent, around } => {
+                StyleChange::Children { parent, around, .. } => {
                     if dom.get(*parent).is_none() {
                         continue;
                     }
@@ -879,7 +895,7 @@ impl Styler {
             &hinted,
             &inline,
             created.as_deref(),
-            false,
+            Some(changes),
         );
         for &id in &snapped {
             if let Some(s) = self.slots.get(id.index() as usize) {

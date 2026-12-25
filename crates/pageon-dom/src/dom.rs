@@ -322,6 +322,8 @@ pub enum StyleChange {
     Children {
         /// The parent.
         parent: NodeId,
+        /// The child (`None`: a text change, or all children at once).
+        child: Option<NodeId>,
         /// The siblings on either side of the change, as it happened (`None`: not known, as
         /// when a shadow root replaces the host's children; `Some((None, None))`: a text
         /// change, which moves no element). Sibling and edge selectors restyle only these.
@@ -667,6 +669,7 @@ impl Dom {
         self.ranges_before_remove(id, parent);
         self.log_style(StyleChange::Children {
             parent,
+            child: Some(id),
             around: Some((prev, next)),
         });
         if self.holds_sheets(id) {
@@ -717,6 +720,7 @@ impl Dom {
         self.ranges_after_insert(child);
         self.log_style(StyleChange::Children {
             parent,
+            child: Some(child),
             around: Some((last, None)),
         });
         if self.holds_sheets(child) {
@@ -766,6 +770,7 @@ impl Dom {
         self.ranges_after_insert(child);
         self.log_style(StyleChange::Children {
             parent,
+            child: Some(child),
             around: Some((prev, Some(reference))),
         });
         if self.holds_sheets(child) {

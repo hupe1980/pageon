@@ -915,10 +915,16 @@ impl Md<'_> {
                 // Content only block rendering reaches (a card link with no area).
                 text = one;
             }
+            let before = self.out.len();
             let _ = writeln!(self.out, "{indent}{marker} {text}");
+            let written = self.out.len();
             for l in nested {
                 let o = self.tag(l) == "ol";
                 self.list(l, o, depth + 1);
+            }
+            // Nothing to read (a carousel's dots).
+            if text.is_empty() && self.out.len() == written {
+                self.out.truncate(before);
             }
         }
     }
