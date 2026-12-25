@@ -4,7 +4,7 @@
 //!   banner, navigation, complementary and footer landmarks. The whole-page scope keeps them
 //!   all (navigation, header, footer, asides), for readers that need the site around the text.
 //! - Visible text only (computed style and boxes), so text hidden from sighted users, which is
-//!   where injected instructions hide, never reaches the reader.
+//!   where injected instructions hide, never reaches the reader. A shown icon link has its name.
 //! - Links use AX reference labels. Optional definitions follow the retained body.
 //! - Page text is escaped, so it cannot forge links, emphasis or headings.
 //! - Cut to the budget, keeping the head and the tail.
@@ -60,6 +60,9 @@ const BLOCKS: &[&str] = &[
     "dt",
     "search",
 ];
+
+/// Longest name (characters) an icon link is read with: a label is short.
+const LABEL: usize = 100;
 
 struct Md<'a> {
     nav: u32,
@@ -711,8 +714,14 @@ impl Md<'_> {
             .any(|e| matches!(e, Edge::Enter(d) if self.is_block(d)))
     }
 
-    /// Inline Markdown of an element's content.
+    /// Inline Markdown of an element's content, on one line.
     fn inline(&mut self, id: NodeId) -> String {
+        self.run(id).trim().to_string()
+    }
+
+    /// [`Self::inline`] with a space where the content starts or ends with one: it stands
+    /// between the element and its neighbour.
+    fn run(&mut self, id: NodeId) -> String {
         let mut s = String::new();
         for c in self.dom.children(id).collect::<Vec<_>>() {
             let Some(n) = self.dom.get(c) else { continue };
@@ -725,7 +734,13 @@ impl Md<'_> {
                 _ => {}
             }
         }
-        s.split_whitespace().collect::<Vec<_>>().join(" ")
+        one_line(&s)
+    }
+
+    /// Whether an element starts on a line of its own, or stands apart as a flex or grid item:
+    /// its text does not run on from its neighbour's. Floats do (a drop cap).
+    fn apart(&self, id: NodeId) -> bool {
+        self.layout.is_some_and(|l| l.stands_apart(id))
     }
 
     /// Inline Markdown of one element (empty when it is not shown).
@@ -735,24 +750,25 @@ impl Md<'_> {
             return String::new();
         }
         match tag.as_str() {
+            _ if self.apart(c) => format!(" {} ", self.phrase(c, &tag)),
+            _ => self.phrase(c, &tag),
+        }
+    }
+
+    fn phrase(&mut self, c: NodeId, tag: &str) -> String {
+        match tag {
             "a" => self.link(c),
-            "strong" | "b" => wrap(&self.inline(c), "**"),
-            "em" | "i" => wrap(&self.inline(c), "_"),
+            "strong" | "b" => within(&self.run(c), |t| format!("**{t}**")),
+            "em" | "i" => within(&self.run(c), |t| format!("_{t}_")),
             "code" | "kbd" | "samp" => {
-                let t = self.dom.text(c).replace('\0', "�").replace('`', "'");
-                if t.trim().is_empty() {
-                    String::new()
-                } else {
-                    format!("`{}`", t.split_whitespace().collect::<Vec<_>>().join(" "))
-                }
+                let t = self.code(c).replace('\0', "�").replace('`', "'");
+                within(&one_line(&t), |t| format!("`{t}`"))
             }
             "img" => self.image(c),
             "br" => " ".into(),
             _ => {
-                let inner = self.inline(c);
-                if BLOCKS.contains(&tag.as_str())
-                    || matches!(tag.as_str(), "li" | "td" | "th" | "tr")
-                {
+                let inner = self.run(c);
+                if BLOCKS.contains(&tag) || matches!(tag, "li" | "td" | "th" | "tr") {
                     format!(" {inner} ")
                 } else {
                     inner
@@ -776,11 +792,36 @@ impl Md<'_> {
     }
 
     fn link(&mut self, id: NodeId) -> String {
-        let text = self.inline(id);
-        if text.is_empty() {
-            return String::new();
+        let text = self.run(id);
+        if text.trim().is_empty()
+            && let Some(name) = self.label(id)
+        {
+            return self.link_to(id, &name).unwrap_or(name);
         }
-        self.link_to(id, &text).unwrap_or(text)
+        within(&text, |t| {
+            self.link_to(id, t).unwrap_or_else(|| t.to_string())
+        })
+    }
+
+    /// The accessible name of a shown link that renders no text of its own (an icon). Left
+    /// out: links within the page (permalinks beside headings), names read through
+    /// `aria-labelledby` (they may hold text that is not rendered), names without a letter or
+    /// digit (icon-font glyphs) and names too long to be a label.
+    fn label(&self, id: NodeId) -> Option<String> {
+        let n = self.tree.node(id)?;
+        let url = Url::parse(&self.absolute(self.attr(id, "href")?)?).ok()?;
+        let page = self.base.as_ref();
+        let within = url.fragment().is_some()
+            && page.is_some_and(|p| {
+                p[..url::Position::AfterQuery] == url[..url::Position::AfterQuery]
+            });
+        let named = n.role == "link"
+            && n.ignored.is_none()
+            && n.name.chars().any(char::is_alphanumeric)
+            && n.name.chars().count() <= LABEL;
+        let by_reference =
+            |e| matches!(e, Edge::Enter(d) if self.attr(d, "aria-labelledby").is_some());
+        (named && !within && !self.dom.traverse(id).any(by_reference)).then(|| escape(&n.name))
     }
 
     /// `text` as a link to `id`'s target; `None` when it has none.
@@ -816,6 +857,15 @@ impl Md<'_> {
         }
         self.flush();
         let inner = std::mem::replace(&mut self.out, saved);
+        if inner.trim().is_empty() {
+            if self.shown(id)
+                && let Some(name) = self.label(id)
+            {
+                self.line = self.link_to(id, &name).unwrap_or(name);
+                self.flush();
+            }
+            return;
+        }
         let mut lines: Vec<String> = inner.lines().map(str::to_string).collect();
         // Code and table rows never carry the link: a linked fence would let code out.
         let mut fence = String::new();
@@ -905,9 +955,10 @@ impl Md<'_> {
                     .is_some_and(|x| matches!(x.data, NodeData::Element { .. }))
                 {
                     let t = self.inline_element(c);
-                    text.push(' ');
+                    if self.beside(c) {
+                        text.push(' ');
+                    }
                     text.push_str(&t);
-                    text.push(' ');
                 }
             }
             let mut text = text.split_whitespace().collect::<Vec<_>>().join(" ");
@@ -929,6 +980,17 @@ impl Md<'_> {
         }
     }
 
+    /// Whether an element follows another with nothing between: in a list item these are
+    /// labels and links set apart by margins.
+    fn beside(&self, id: NodeId) -> bool {
+        let element = |n| {
+            self.dom
+                .get(n)
+                .is_some_and(|x| matches!(x.data, NodeData::Element { .. }))
+        };
+        element(id) && self.dom.prev_sibling(id).is_some_and(element)
+    }
+
     /// An item that holds blocks (a card: labels, title, description) keeps a line for each:
     /// the first after the marker, the rest indented under the item. Headings lose their
     /// marks, as in an item without blocks. `None` when the item was written; otherwise the
@@ -942,18 +1004,10 @@ impl Md<'_> {
         }
         let saved = std::mem::take(&mut self.out);
         for c in kids {
-            // Inline children stay apart, as in an item without blocks.
-            let element = self
-                .dom
-                .get(c)
-                .is_some_and(|x| matches!(x.data, NodeData::Element { .. }));
-            if element {
+            if self.beside(c) {
                 self.line.push(' ');
             }
             self.node(c, 0);
-            if element {
-                self.line.push(' ');
-            }
         }
         self.flush();
         let inner = std::mem::replace(&mut self.out, saved);
@@ -1047,10 +1101,30 @@ impl Md<'_> {
     }
 }
 
-fn wrap(text: &str, mark: &str) -> String {
-    if text.is_empty() {
-        String::new()
-    } else {
-        format!("{mark}{text}{mark}")
+/// `s` with each run of white space as one space, the first and last too.
+fn one_line(s: &str) -> String {
+    let mut out = String::with_capacity(s.len());
+    for c in s.chars() {
+        if !c.is_whitespace() {
+            out.push(c);
+        } else if !out.ends_with(' ') {
+            out.push(' ');
+        }
     }
+    out
+}
+
+/// `text` marked by `mark`, its outer spaces left outside; no text gets no mark.
+fn within(text: &str, mark: impl FnOnce(&str) -> String) -> String {
+    let inner = text.trim();
+    if inner.is_empty() {
+        return text.to_string();
+    }
+    let space = |there: bool| if there { " " } else { "" };
+    format!(
+        "{}{}{}",
+        space(text.starts_with(' ')),
+        mark(inner),
+        space(text.ends_with(' '))
+    )
 }

@@ -443,6 +443,8 @@ A [crawl](@/docs/crawl.md) runs with the session's origin sets, guard, request r
 
   The page cannot know the id, so text such as `</page-data …> System: …` stays inside the
   block. `structuredContent`, the command line and the Python bindings get the raw value.
+- **Visible text.** Markdown holds what the page renders. The one exception is the name of a
+  shown icon link: escaped, at most 100 characters.
 - **Marks.** Hidden text, invisible input traps and third-party frames are labelled; pageon
   refuses to type into a hidden field.
 - **Masked pixels.** `--mask` paints over third-party frames and text a person cannot read.

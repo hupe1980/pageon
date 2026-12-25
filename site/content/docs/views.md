@@ -168,6 +168,8 @@ Apply the diff to the matching version of the previous view. If you missed a ste
 
 To include lazy sections, navigation, header, footer and asides, use `fetch --dump markdown --whole-page`. It scrolls through the page first, up to 50 screens within `--timeout`.
 
+A link that shows only an icon is read with its accessible name (up to 100 characters), unless it points into the same page.
+
 A card, a link around an image, a heading and a description, keeps its blocks: its heading carries the link (`### [Dashboard](https://…)`). A list item that holds several blocks keeps a line for each, indented under the item.
 
 Use `pageon view markdown --links` to export links to a Markdown reader. For example, the body and definitions might look like this.

@@ -915,6 +915,20 @@ impl Layout {
         Some(d == Display::inline() || d.is_contents() || d.is_none())
     }
 
+    /// Whether the element's box starts a line of its own or is a flex or grid item. Floats and
+    /// boxes in a line (`inline-block`) are not apart.
+    pub fn stands_apart(&self, id: NodeId) -> bool {
+        use style::values::specified::box_::DisplayOutside;
+        self.bx(id)
+            .map(|b| &self.tree[b])
+            .filter(|n| n.is_element())
+            .and_then(|n| n.primary_styles())
+            .is_some_and(|s| {
+                let b = s.get_box();
+                b.get_display().outside() == DisplayOutside::Block && !b.get_float().is_floating()
+            })
+    }
+
     /// The text an element's `::before` and `::after` add to its accessible name, and whether
     /// each pseudo-element is a block: the alternative text after `/` when there is one, else
     /// the generated strings. Counters and quotes add nothing yet.

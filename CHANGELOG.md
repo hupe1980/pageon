@@ -34,6 +34,9 @@ All notable changes to this project are documented here. The format follows
 - `:checked`, `:placeholder-shown`, `:disabled`, `:read-write` and `:defined` in `querySelector` and `matches` read the live state, not the markup.
 - A drop-down shows the right option after a script changes an option's `disabled` or `selected` attribute.
 - Markdown leaves out list items with nothing to read, such as a carousel's dots.
+- Markdown keeps the space at the edge of an element (`<b>bold </b>next` read "boldnext"), sets flex and grid items apart ("Rust 90.8%", not "Rust90.8%"), and puts no space before punctuation in list items.
+- Icon links are in Markdown with their accessible name; they were missing with their target, on some sites the whole navigation.
+- Inline code in Markdown leaves out text the page does not render.
 
 ## [0.12.0] - 2026-12-25
 
