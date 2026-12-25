@@ -446,7 +446,36 @@ members = ["brands", "mobile", "platform", "getHighEntropyValues", "toJSON"]
 [Performance]
 members = [
   "now", "timeOrigin", "mark", "clearMarks", "clearMeasures", "getEntries",
-  "getEntriesByType", "getEntriesByName",
+  "getEntriesByType", "getEntriesByName", "timing", "navigation",
+]
+
+[PerformanceTiming]
+members = [
+  "navigationStart",
+  "unloadEventStart", "unloadEventEnd",
+  "redirectStart", "redirectEnd", "fetchStart", "domainLookupStart", "domainLookupEnd", "connectStart",
+  "connectEnd", "secureConnectionStart", "requestStart", "responseStart", "responseEnd",
+  "domLoading", "domInteractive", "domContentLoadedEventStart", "domContentLoadedEventEnd",
+  "domComplete", "loadEventStart", "loadEventEnd", "toJSON",
+]
+
+[PerformanceNavigation]
+members = ["type", "redirectCount", "toJSON"]
+
+[PerformanceResourceTiming]
+members = [
+  "initiatorType", "nextHopProtocol", "workerStart",
+  "redirectStart", "redirectEnd", "fetchStart", "domainLookupStart", "domainLookupEnd", "connectStart",
+  "connectEnd", "secureConnectionStart", "requestStart", "responseStart", "responseEnd",
+  "transferSize", "encodedBodySize", "decodedBodySize", "toJSON",
+]
+
+[PerformanceNavigationTiming]
+members = [
+  "unloadEventStart", "unloadEventEnd",
+  "domInteractive", "domContentLoadedEventStart", "domContentLoadedEventEnd",
+  "domComplete", "loadEventStart", "loadEventEnd",
+  "type", "redirectCount", "toJSON",
 ]
 
 [PerformanceEntry]

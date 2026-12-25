@@ -617,6 +617,8 @@ pub struct State {
     pub written: Option<String>,
     /// `document.readyState`.
     pub ready_state: &'static str,
+    /// When the document reached its milestones (`performance.timing`).
+    pub milestones: crate::dom::navigation_timing::Milestones,
     /// Mutations so far (invalidates the layout cache).
     pub mutations: u64,
     /// Live collections' items as of a document version (`Dom::changes`): reading `length`

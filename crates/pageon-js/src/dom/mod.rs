@@ -21,6 +21,7 @@ mod html;
 pub(crate) mod input;
 pub(crate) mod internals;
 pub(crate) mod intersection;
+pub(crate) mod navigation_timing;
 pub(crate) mod net;
 mod nodes;
 pub(crate) mod observers;
@@ -113,6 +114,10 @@ pub use credentials::{
 pub use dnd::{data_transfer, data_transfer_item, data_transfer_item_list};
 pub use editing::{clipboard, clipboard_event, element_content_editable, navigator};
 pub use internals::{aria_mixin, custom_state_set, element_internals};
+pub use navigation_timing::{
+    performance_navigation, performance_navigation_timing, performance_resource_timing,
+    performance_timing,
+};
 pub use net::{
     abort_controller, abort_signal, body, headers, progress_event, request, response,
     xml_http_request,

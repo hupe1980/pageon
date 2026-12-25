@@ -128,7 +128,7 @@ async function main() {
   check('measure with options', mo.duration === 5 && mo.detail === 'd');
   check('getEntriesByType', performance.getEntriesByType('mark').length === 2 && performance.getEntriesByName('a-b').length === 1);
   check('a missing mark is a SyntaxError', throws(() => performance.measure('x', 'nope'), 'SyntaxError'));
-  check('supportedEntryTypes', PerformanceObserver.supportedEntryTypes.join() === 'mark,measure');
+  check('supportedEntryTypes', PerformanceObserver.supportedEntryTypes.join() === 'mark,measure,navigation');
   const seen = [];
   new PerformanceObserver((list) => { for (const e of list.getEntries()) seen.push(e.name); }).observe({ type: 'mark', buffered: true });
   performance.clearMarks('b');

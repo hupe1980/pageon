@@ -9,7 +9,7 @@
 //! - Page text is escaped, so it cannot forge links, emphasis or headings.
 //! - Cut to the budget, keeping the head and the tail.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::fmt::Write as _;
 
 use pageon_ax::Tree;
@@ -73,11 +73,13 @@ struct Md<'a> {
     refs: HashMap<i64, String>,
     episode: Option<&'a pageon_agent::Episode>,
     definitions: Option<HashMap<String, String>>,
-    skip: Vec<NodeId>,
+    skip: HashSet<NodeId>,
     /// Hidden tab panels a shown tab controls: a person opens them with one click.
-    panels: std::collections::HashSet<NodeId>,
+    panels: HashSet<NodeId>,
     /// Inside such a panel: layout says hidden, the `hidden` attribute decides.
     revealed: usize,
+    /// Inside a panel that only a clip hides, such as a carousel's next slide.
+    slid: usize,
     /// The whole page: landmarks and `<nav>` stay.
     whole: bool,
     out: String,
@@ -130,18 +132,19 @@ pub(crate) fn render(
         refs,
         episode,
         definitions: (links == Links::Definitions).then(HashMap::new),
-        skip: Vec::new(),
-        panels: std::collections::HashSet::new(),
+        skip: HashSet::new(),
+        panels: HashSet::new(),
         revealed: 0,
+        slid: 0,
         whole,
         out: String::new(),
         line: String::new(),
     };
     md.panels = md.tab_panels();
     let (root, skip) = if whole {
-        (Some(dom.root()), Vec::new())
+        (Some(dom.root()), HashSet::new())
     } else {
-        main_content(dom, &tree)
+        main_content(&md)
     };
     md.skip = skip;
     if let Some(root) = root {
@@ -269,7 +272,7 @@ fn fit(
             (&body[..ends[n.div_ceil(2)]], &body[ends[count - n / 2]..])
         };
         let mut urls = String::new();
-        let mut seen = std::collections::HashSet::new();
+        let mut seen = HashSet::new();
         for (i, part) in [head.trim_end(), tail.trim_start()].into_iter().enumerate() {
             if i == 1 && n != count {
                 let _ = write!(
@@ -334,7 +337,8 @@ fn fit(
 }
 
 /// The main-content root, and subtrees to leave out.
-fn main_content(dom: &Dom, tree: &Tree) -> (Option<NodeId>, Vec<NodeId>) {
+fn main_content(md: &Md<'_>) -> (Option<NodeId>, HashSet<NodeId>) {
+    let (dom, tree) = (md.dom, md.tree);
     let rendered = |n: &pageon_ax::AxNode| {
         n.ignored
             .is_none_or(|i| i == pageon_ax::Ignored::Presentational)
@@ -347,32 +351,40 @@ fn main_content(dom: &Dom, tree: &Tree) -> (Option<NodeId>, Vec<NodeId>) {
             .collect::<Vec<_>>()
     };
     if let Some(&main) = by_role("main").first() {
-        return (Some(main), Vec::new());
-    }
-    let articles = by_role("article");
-    if articles.len() == 1 {
-        return (Some(articles[0]), Vec::new());
+        return (Some(main), HashSet::new());
     }
     let body = dom.traverse(dom.root()).find_map(|e| match e {
         Edge::Enter(id) if dom.get(id).is_some_and(|n| n.is_html("body")) => Some(id),
         _ => None,
     });
-    let skip = tree
+    let skip: HashSet<_> = tree
         .nodes()
         .iter()
         .filter(|n| CHROME.contains(&n.role))
         .map(|n| n.dom)
         .collect();
-    (body.or(Some(dom.root())), skip)
+    let root = body.unwrap_or(dom.root());
+    // The page's one article, unless most of the text is elsewhere: a home page may mark only
+    // its lead story.
+    if let [article] = by_role("article")[..]
+        && md.weight(article, &skip) * 4 >= md.weight(root, &skip)
+    {
+        return (Some(article), HashSet::new());
+    }
+    (Some(root), skip)
 }
 
 /// Escapes Markdown syntax in page text.
 /// Whether an element's own content is shown to a sighted reader (its ancestors decide too).
 /// Without a usable layout, only what the accessibility tree marks not rendered is hidden.
 pub(crate) fn shown(layout: Option<&Layout>, tree: &Tree, id: NodeId) -> bool {
+    // Clipped away (`overflow: hidden`, `clip`): no one sees it.
+    !layout.is_some_and(|l| l.clipped(id)) && rendered(layout, tree, id)
+}
+
+/// [`shown`], but for clipping.
+fn rendered(layout: Option<&Layout>, tree: &Tree, id: NodeId) -> bool {
     match layout {
-        // Clipped away (`overflow: hidden`, `clip`): no one sees it.
-        Some(l) if l.clipped(id) => false,
         Some(l) => match l.visibility(id) {
             Visibility::Visible => true,
             Visibility::NotRendered => false,
@@ -429,10 +441,32 @@ impl Md<'_> {
         self.dom.get(id).and_then(|n| n.attr(k))
     }
 
+    /// Characters of shown text under `id`, outside the subtrees of `skip`.
+    fn weight(&self, id: NodeId, skip: &HashSet<NodeId>) -> usize {
+        self.dom
+            .children(id)
+            .map(|c| match self.dom.get(c).map(|n| &n.data) {
+                Some(NodeData::Text(t)) => t.split_whitespace().map(|w| w.chars().count()).sum(),
+                Some(NodeData::Element { .. }) => {
+                    let read = !skip.contains(&c)
+                        && !self.skipped(self.tag(c))
+                        && (self.shown(c) || self.through(c));
+                    if read { self.weight(c, skip) } else { 0 }
+                }
+                _ => 0,
+            })
+            .sum()
+    }
+
     /// Whether the element's content is shown to a sighted reader.
     fn shown(&self, id: NodeId) -> bool {
         if self.skip.contains(&id) {
             return false;
+        }
+        if self.slid > 0 {
+            // It renders as it will in view; text for screen readers sits in a 1 px box.
+            let seen = |l: &Layout| l.box_of(id).is_none_or(|r| r.width > 1.0 && r.height > 1.0);
+            return self.layout.is_some_and(seen) && rendered(self.layout, self.tree, id);
         }
         if self.revealed > 0 {
             return self.attr(id, "aria-hidden") != Some("true")
@@ -466,8 +500,8 @@ impl Md<'_> {
     /// Hidden `role=tabpanel` elements that a shown `role=tab` controls (`aria-controls`) or
     /// labels (`aria-labelledby`): content behind tabs, as a person reads it by clicking.
     /// A hidden panel no visible tab opens stays out (hidden text is an injection carrier).
-    fn tab_panels(&self) -> std::collections::HashSet<NodeId> {
-        let mut tabs = std::collections::HashSet::new();
+    fn tab_panels(&self) -> HashSet<NodeId> {
+        let mut tabs = HashSet::new();
         let mut panels = Vec::new();
         for e in self.dom.traverse(self.dom.root()) {
             let Edge::Enter(id) = e else { continue };
@@ -484,7 +518,13 @@ impl Md<'_> {
                         tabs.insert(format!("controls:{c}"));
                     }
                 }
-                Some("tabpanel") if !shown(self.layout, self.tree, id) => panels.push(id),
+                // Also one that peeks in beside the current one: its text may be cut off.
+                Some("tabpanel")
+                    if self.attr(id, "aria-hidden") == Some("true")
+                        || !shown(self.layout, self.tree, id) =>
+                {
+                    panels.push(id);
+                }
                 _ => {}
             }
         }
@@ -500,6 +540,17 @@ impl Md<'_> {
                         .any(|l| tabs.contains(l))
             })
             .collect()
+    }
+
+    /// Reads what follows as the content of panel `id`; returns the state to restore after.
+    fn enter_panel(&mut self, id: NodeId) -> (usize, usize) {
+        let outside = (self.revealed, self.slid);
+        if self.revealed == 0 && self.layout.is_some() && rendered(self.layout, self.tree, id) {
+            self.slid += 1;
+        } else {
+            self.revealed += 1;
+        }
+        outside
     }
 
     fn flush(&mut self) {
@@ -552,10 +603,10 @@ impl Md<'_> {
         let tag = self.tag(id).to_string();
         if self.panels.contains(&id) && !self.skip.contains(&id) {
             self.flush();
-            self.revealed += 1;
+            let outside = self.enter_panel(id);
             self.block(id, depth);
             self.flush();
-            self.revealed -= 1;
+            (self.revealed, self.slid) = outside;
             return;
         }
         if self.skipped(&tag) {
@@ -927,8 +978,14 @@ impl Md<'_> {
     fn list(&mut self, id: NodeId, ordered: bool, depth: usize) {
         let mut n = 0;
         for li in self.dom.children(id).collect::<Vec<_>>() {
-            if self.tag(li) != "li" || !self.shown(li) {
+            // A slide behind its tab, as in a carousel.
+            let panel = self.panels.contains(&li) && !self.skip.contains(&li);
+            if self.tag(li) != "li" || !(panel || self.shown(li)) {
                 continue;
+            }
+            let outside = (self.revealed, self.slid);
+            if panel {
+                self.enter_panel(li);
             }
             n += 1;
             let marker = if ordered { format!("{n}.") } else { "-".into() };
@@ -939,6 +996,7 @@ impl Md<'_> {
                 &format!("{indent}{marker} "),
                 &format!("{indent}{under}"),
             ) else {
+                (self.revealed, self.slid) = outside;
                 continue;
             };
             // Text first, then nested lists.
@@ -977,6 +1035,7 @@ impl Md<'_> {
             if text.is_empty() && self.out.len() == written {
                 self.out.truncate(before);
             }
+            (self.revealed, self.slid) = outside;
         }
     }
 

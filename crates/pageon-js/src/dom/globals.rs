@@ -901,6 +901,24 @@ pub mod performance {
         Ok(cx.realm.shared.borrow().origin)
     }
 
+    pub fn get_timing(cx: &mut Cx<'_, '_, '_>, _this: Obj) -> R<Obj> {
+        Ok(super::super::window_same(
+            cx,
+            "performance.timing",
+            Iface::PerformanceTiming,
+            Slot::Performance,
+        ))
+    }
+
+    pub fn get_navigation(cx: &mut Cx<'_, '_, '_>, _this: Obj) -> R<Obj> {
+        Ok(super::super::window_same(
+            cx,
+            "performance.navigation",
+            Iface::PerformanceNavigation,
+            Slot::Performance,
+        ))
+    }
+
     pub fn mark(
         cx: &mut Cx<'_, '_, '_>,
         _this: Obj,

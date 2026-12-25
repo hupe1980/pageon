@@ -50,14 +50,14 @@ fn selectors(response: &[(String, String)]) -> Option<Vec<String>> {
     {
         for field in vary.split(',') {
             let name = field.trim().to_ascii_lowercase();
-            if name.is_empty() {
+            // `*` names no header: such an answer is compared like one without `Vary`.
+            if name.is_empty() || name == "*" {
                 continue;
             }
-            // `*` matches no stored response; a name must be an HTTP token.
+            // A name must be an HTTP token.
             if !name
                 .bytes()
                 .all(|b| b.is_ascii_alphanumeric() || b"!#$%&'*+-.^_`|~".contains(&b))
-                || name == "*"
             {
                 return None;
             }
@@ -500,7 +500,7 @@ mod tests {
         b.headers[0].1 = "https://b.test".into();
         assert_ne!(identity(&a, &resp), identity(&b, &resp));
         // `*` and malformed names are refused.
-        assert_eq!(selectors(&vary("*")), None);
+        assert_eq!(selectors(&vary("*")), selectors(&[]));
         assert_eq!(selectors(&vary("a b")), None);
     }
 }

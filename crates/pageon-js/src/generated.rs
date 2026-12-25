@@ -144,10 +144,16 @@ pub enum Iface {
     PerformanceMark,
     /// `PerformanceMeasure`.
     PerformanceMeasure,
+    /// `PerformanceNavigation`.
+    PerformanceNavigation,
     /// `PerformanceObserver`.
     PerformanceObserver,
     /// `PerformanceObserverEntryList`.
     PerformanceObserverEntryList,
+    /// `PerformanceResourceTiming`.
+    PerformanceResourceTiming,
+    /// `PerformanceTiming`.
+    PerformanceTiming,
     /// `PermissionStatus`.
     PermissionStatus,
     /// `Permissions`.
@@ -408,6 +414,8 @@ pub enum Iface {
     KeyboardEvent,
     /// `MouseEvent`.
     MouseEvent,
+    /// `PerformanceNavigationTiming`.
+    PerformanceNavigationTiming,
     /// `PointerEvent`.
     PointerEvent,
     /// `SVGElement`.
@@ -522,7 +530,7 @@ pub enum Iface {
 
 impl Iface {
     /// All interfaces.
-    pub const ALL: &'static [Iface] = &[Iface::AbortController, Iface::AbstractRange, Iface::AuthenticatorResponse, Iface::Blob, Iface::CSS, Iface::CSSRule, Iface::CSSRuleList, Iface::CSSStyleDeclaration, Iface::CSSStyleProperties, Iface::CanvasRenderingContext2D, Iface::CaretPosition, Iface::Credential, Iface::CredentialsContainer, Iface::Crypto, Iface::CryptoKey, Iface::CustomElementRegistry, Iface::CustomStateSet, Iface::DOMException, Iface::DOMImplementation, Iface::DOMParser, Iface::DOMRectList, Iface::DOMRectReadOnly, Iface::DOMStringMap, Iface::DOMTokenList, Iface::DataTransfer, Iface::DataTransferItem, Iface::DataTransferItemList, Iface::ElementInternals, Iface::Event, Iface::EventTarget, Iface::File, Iface::FileList, Iface::FileReader, Iface::FontFaceSet, Iface::FormData, Iface::HTMLCollection, Iface::HTMLFormControlsCollection, Iface::HTMLOptionsCollection, Iface::Headers, Iface::History, Iface::IdleDeadline, Iface::ImageData, Iface::IntersectionObserver, Iface::IntersectionObserverEntry, Iface::Location, Iface::MediaQueryList, Iface::MediaQueryListEvent, Iface::MessageChannel, Iface::MessageEvent, Iface::MessagePort, Iface::MimeType, Iface::MimeTypeArray, Iface::ModelContext, Iface::MutationObserver, Iface::MutationRecord, Iface::NamedNodeMap, Iface::Navigator, Iface::NavigatorUAData, Iface::Node, Iface::NodeFilter, Iface::NodeIterator, Iface::NodeList, Iface::Notification, Iface::Performance, Iface::PerformanceEntry, Iface::PerformanceMark, Iface::PerformanceMeasure, Iface::PerformanceObserver, Iface::PerformanceObserverEntryList, Iface::PermissionStatus, Iface::Permissions, Iface::Plugin, Iface::PluginArray, Iface::PopStateEvent, Iface::ProgressEvent, Iface::PromiseRejectionEvent, Iface::PublicKeyCredential, Iface::RadioNodeList, Iface::Range, Iface::Request, Iface::ResizeObserver, Iface::ResizeObserverEntry, Iface::ResizeObserverSize, Iface::Response, Iface::Screen, Iface::ScreenOrientation, Iface::Selection, Iface::StaticRange, Iface::Storage, Iface::StyleSheet, Iface::StyleSheetList, Iface::SubmitEvent, Iface::SubtleCrypto, Iface::TextDecoder, Iface::TextEncoder, Iface::TextMetrics, Iface::ToggleEvent, Iface::Tool, Iface::ToolActivatedEvent, Iface::ToolCancelEvent, Iface::ToolManager, Iface::TransitionEvent, Iface::TreeWalker, Iface::UIEvent, Iface::URL, Iface::URLSearchParams, Iface::UserActivation, Iface::ValidityState, Iface::VisualViewport, Iface::WebSocket, Iface::Window, Iface::Worker, Iface::WorkerGlobalScope, Iface::WorkerLocation, Iface::WorkerNavigator, Iface::XMLHttpRequestEventTarget, Iface::XMLSerializer, Iface::console, Iface::AbortSignal, Iface::AnimationEvent, Iface::Attr, Iface::AuthenticatorAssertionResponse, Iface::AuthenticatorAttestationResponse, Iface::CSSStyleSheet, Iface::CharacterData, Iface::Clipboard, Iface::ClipboardEvent, Iface::CloseEvent, Iface::Comment, Iface::CustomEvent, Iface::DOMRect, Iface::DedicatedWorkerGlobalScope, Iface::Document, Iface::DocumentFragment, Iface::DocumentType, Iface::Element, Iface::ErrorEvent, Iface::EventSource, Iface::FocusEvent, Iface::HTMLElement, Iface::HTMLEmbedElement, Iface::HTMLFieldSetElement, Iface::HTMLFontElement, Iface::HTMLFormElement, Iface::HTMLFrameElement, Iface::HTMLFrameSetElement, Iface::HTMLHRElement, Iface::HTMLHeadElement, Iface::HTMLHeadingElement, Iface::HTMLHtmlElement, Iface::HTMLIFrameElement, Iface::HTMLImageElement, Iface::HTMLInputElement, Iface::HTMLLIElement, Iface::HTMLLabelElement, Iface::HTMLLegendElement, Iface::HTMLLinkElement, Iface::HTMLMapElement, Iface::HTMLMarqueeElement, Iface::HTMLMediaElement, Iface::HTMLMenuElement, Iface::HTMLMetaElement, Iface::HTMLMeterElement, Iface::HTMLModElement, Iface::HTMLOListElement, Iface::HTMLObjectElement, Iface::HTMLOptGroupElement, Iface::HTMLOptionElement, Iface::HTMLOutputElement, Iface::HTMLParagraphElement, Iface::HTMLParamElement, Iface::HTMLPictureElement, Iface::HTMLPreElement, Iface::HTMLProgressElement, Iface::HTMLQuoteElement, Iface::HTMLScriptElement, Iface::HTMLSelectElement, Iface::HTMLSelectedContentElement, Iface::HTMLSlotElement, Iface::HTMLSourceElement, Iface::HTMLSpanElement, Iface::HTMLStyleElement, Iface::HTMLTableCaptionElement, Iface::HTMLTableCellElement, Iface::HTMLTableColElement, Iface::HTMLTableElement, Iface::HTMLTableRowElement, Iface::HTMLTableSectionElement, Iface::HTMLTemplateElement, Iface::HTMLTextAreaElement, Iface::HTMLTimeElement, Iface::HTMLTitleElement, Iface::HTMLTrackElement, Iface::HTMLUListElement, Iface::HTMLUnknownElement, Iface::HTMLVideoElement, Iface::InputEvent, Iface::KeyboardEvent, Iface::MouseEvent, Iface::PointerEvent, Iface::SVGElement, Iface::SVGGradientElement, Iface::SVGGraphicsElement, Iface::SVGImageElement, Iface::SVGLinearGradientElement, Iface::SVGMarkerElement, Iface::SVGMetadataElement, Iface::SVGPatternElement, Iface::SVGRadialGradientElement, Iface::SVGSVGElement, Iface::SVGStopElement, Iface::SVGStyleElement, Iface::SVGSwitchElement, Iface::SVGSymbolElement, Iface::SVGTextContentElement, Iface::SVGTextPathElement, Iface::SVGTextPositioningElement, Iface::SVGTitleElement, Iface::SVGUseElement, Iface::SVGViewElement, Iface::ShadowRoot, Iface::Text, Iface::WheelEvent, Iface::XMLHttpRequest, Iface::DragEvent, Iface::HTMLAnchorElement, Iface::HTMLAreaElement, Iface::HTMLAudioElement, Iface::HTMLBRElement, Iface::HTMLBaseElement, Iface::HTMLBodyElement, Iface::HTMLButtonElement, Iface::HTMLCanvasElement, Iface::HTMLDListElement, Iface::HTMLDataElement, Iface::HTMLDataListElement, Iface::HTMLDetailsElement, Iface::HTMLDialogElement, Iface::HTMLDirectoryElement, Iface::HTMLDivElement, Iface::SVGAElement, Iface::SVGDefsElement, Iface::SVGDescElement, Iface::SVGForeignObjectElement, Iface::SVGGElement, Iface::SVGGeometryElement, Iface::SVGLineElement, Iface::SVGPolygonElement, Iface::SVGPolylineElement, Iface::SVGRectElement, Iface::SVGTSpanElement, Iface::SVGTextElement, Iface::SVGCircleElement, Iface::SVGEllipseElement];
+    pub const ALL: &'static [Iface] = &[Iface::AbortController, Iface::AbstractRange, Iface::AuthenticatorResponse, Iface::Blob, Iface::CSS, Iface::CSSRule, Iface::CSSRuleList, Iface::CSSStyleDeclaration, Iface::CSSStyleProperties, Iface::CanvasRenderingContext2D, Iface::CaretPosition, Iface::Credential, Iface::CredentialsContainer, Iface::Crypto, Iface::CryptoKey, Iface::CustomElementRegistry, Iface::CustomStateSet, Iface::DOMException, Iface::DOMImplementation, Iface::DOMParser, Iface::DOMRectList, Iface::DOMRectReadOnly, Iface::DOMStringMap, Iface::DOMTokenList, Iface::DataTransfer, Iface::DataTransferItem, Iface::DataTransferItemList, Iface::ElementInternals, Iface::Event, Iface::EventTarget, Iface::File, Iface::FileList, Iface::FileReader, Iface::FontFaceSet, Iface::FormData, Iface::HTMLCollection, Iface::HTMLFormControlsCollection, Iface::HTMLOptionsCollection, Iface::Headers, Iface::History, Iface::IdleDeadline, Iface::ImageData, Iface::IntersectionObserver, Iface::IntersectionObserverEntry, Iface::Location, Iface::MediaQueryList, Iface::MediaQueryListEvent, Iface::MessageChannel, Iface::MessageEvent, Iface::MessagePort, Iface::MimeType, Iface::MimeTypeArray, Iface::ModelContext, Iface::MutationObserver, Iface::MutationRecord, Iface::NamedNodeMap, Iface::Navigator, Iface::NavigatorUAData, Iface::Node, Iface::NodeFilter, Iface::NodeIterator, Iface::NodeList, Iface::Notification, Iface::Performance, Iface::PerformanceEntry, Iface::PerformanceMark, Iface::PerformanceMeasure, Iface::PerformanceNavigation, Iface::PerformanceObserver, Iface::PerformanceObserverEntryList, Iface::PerformanceResourceTiming, Iface::PerformanceTiming, Iface::PermissionStatus, Iface::Permissions, Iface::Plugin, Iface::PluginArray, Iface::PopStateEvent, Iface::ProgressEvent, Iface::PromiseRejectionEvent, Iface::PublicKeyCredential, Iface::RadioNodeList, Iface::Range, Iface::Request, Iface::ResizeObserver, Iface::ResizeObserverEntry, Iface::ResizeObserverSize, Iface::Response, Iface::Screen, Iface::ScreenOrientation, Iface::Selection, Iface::StaticRange, Iface::Storage, Iface::StyleSheet, Iface::StyleSheetList, Iface::SubmitEvent, Iface::SubtleCrypto, Iface::TextDecoder, Iface::TextEncoder, Iface::TextMetrics, Iface::ToggleEvent, Iface::Tool, Iface::ToolActivatedEvent, Iface::ToolCancelEvent, Iface::ToolManager, Iface::TransitionEvent, Iface::TreeWalker, Iface::UIEvent, Iface::URL, Iface::URLSearchParams, Iface::UserActivation, Iface::ValidityState, Iface::VisualViewport, Iface::WebSocket, Iface::Window, Iface::Worker, Iface::WorkerGlobalScope, Iface::WorkerLocation, Iface::WorkerNavigator, Iface::XMLHttpRequestEventTarget, Iface::XMLSerializer, Iface::console, Iface::AbortSignal, Iface::AnimationEvent, Iface::Attr, Iface::AuthenticatorAssertionResponse, Iface::AuthenticatorAttestationResponse, Iface::CSSStyleSheet, Iface::CharacterData, Iface::Clipboard, Iface::ClipboardEvent, Iface::CloseEvent, Iface::Comment, Iface::CustomEvent, Iface::DOMRect, Iface::DedicatedWorkerGlobalScope, Iface::Document, Iface::DocumentFragment, Iface::DocumentType, Iface::Element, Iface::ErrorEvent, Iface::EventSource, Iface::FocusEvent, Iface::HTMLElement, Iface::HTMLEmbedElement, Iface::HTMLFieldSetElement, Iface::HTMLFontElement, Iface::HTMLFormElement, Iface::HTMLFrameElement, Iface::HTMLFrameSetElement, Iface::HTMLHRElement, Iface::HTMLHeadElement, Iface::HTMLHeadingElement, Iface::HTMLHtmlElement, Iface::HTMLIFrameElement, Iface::HTMLImageElement, Iface::HTMLInputElement, Iface::HTMLLIElement, Iface::HTMLLabelElement, Iface::HTMLLegendElement, Iface::HTMLLinkElement, Iface::HTMLMapElement, Iface::HTMLMarqueeElement, Iface::HTMLMediaElement, Iface::HTMLMenuElement, Iface::HTMLMetaElement, Iface::HTMLMeterElement, Iface::HTMLModElement, Iface::HTMLOListElement, Iface::HTMLObjectElement, Iface::HTMLOptGroupElement, Iface::HTMLOptionElement, Iface::HTMLOutputElement, Iface::HTMLParagraphElement, Iface::HTMLParamElement, Iface::HTMLPictureElement, Iface::HTMLPreElement, Iface::HTMLProgressElement, Iface::HTMLQuoteElement, Iface::HTMLScriptElement, Iface::HTMLSelectElement, Iface::HTMLSelectedContentElement, Iface::HTMLSlotElement, Iface::HTMLSourceElement, Iface::HTMLSpanElement, Iface::HTMLStyleElement, Iface::HTMLTableCaptionElement, Iface::HTMLTableCellElement, Iface::HTMLTableColElement, Iface::HTMLTableElement, Iface::HTMLTableRowElement, Iface::HTMLTableSectionElement, Iface::HTMLTemplateElement, Iface::HTMLTextAreaElement, Iface::HTMLTimeElement, Iface::HTMLTitleElement, Iface::HTMLTrackElement, Iface::HTMLUListElement, Iface::HTMLUnknownElement, Iface::HTMLVideoElement, Iface::InputEvent, Iface::KeyboardEvent, Iface::MouseEvent, Iface::PerformanceNavigationTiming, Iface::PointerEvent, Iface::SVGElement, Iface::SVGGradientElement, Iface::SVGGraphicsElement, Iface::SVGImageElement, Iface::SVGLinearGradientElement, Iface::SVGMarkerElement, Iface::SVGMetadataElement, Iface::SVGPatternElement, Iface::SVGRadialGradientElement, Iface::SVGSVGElement, Iface::SVGStopElement, Iface::SVGStyleElement, Iface::SVGSwitchElement, Iface::SVGSymbolElement, Iface::SVGTextContentElement, Iface::SVGTextPathElement, Iface::SVGTextPositioningElement, Iface::SVGTitleElement, Iface::SVGUseElement, Iface::SVGViewElement, Iface::ShadowRoot, Iface::Text, Iface::WheelEvent, Iface::XMLHttpRequest, Iface::DragEvent, Iface::HTMLAnchorElement, Iface::HTMLAreaElement, Iface::HTMLAudioElement, Iface::HTMLBRElement, Iface::HTMLBaseElement, Iface::HTMLBodyElement, Iface::HTMLButtonElement, Iface::HTMLCanvasElement, Iface::HTMLDListElement, Iface::HTMLDataElement, Iface::HTMLDataListElement, Iface::HTMLDetailsElement, Iface::HTMLDialogElement, Iface::HTMLDirectoryElement, Iface::HTMLDivElement, Iface::SVGAElement, Iface::SVGDefsElement, Iface::SVGDescElement, Iface::SVGForeignObjectElement, Iface::SVGGElement, Iface::SVGGeometryElement, Iface::SVGLineElement, Iface::SVGPolygonElement, Iface::SVGPolylineElement, Iface::SVGRectElement, Iface::SVGTSpanElement, Iface::SVGTextElement, Iface::SVGCircleElement, Iface::SVGEllipseElement];
 
     /// The interface name.
     pub fn name(self) -> &'static str {
@@ -594,8 +602,11 @@ impl Iface {
             Iface::PerformanceEntry => "PerformanceEntry",
             Iface::PerformanceMark => "PerformanceMark",
             Iface::PerformanceMeasure => "PerformanceMeasure",
+            Iface::PerformanceNavigation => "PerformanceNavigation",
             Iface::PerformanceObserver => "PerformanceObserver",
             Iface::PerformanceObserverEntryList => "PerformanceObserverEntryList",
+            Iface::PerformanceResourceTiming => "PerformanceResourceTiming",
+            Iface::PerformanceTiming => "PerformanceTiming",
             Iface::PermissionStatus => "PermissionStatus",
             Iface::Permissions => "Permissions",
             Iface::Plugin => "Plugin",
@@ -726,6 +737,7 @@ impl Iface {
             Iface::InputEvent => "InputEvent",
             Iface::KeyboardEvent => "KeyboardEvent",
             Iface::MouseEvent => "MouseEvent",
+            Iface::PerformanceNavigationTiming => "PerformanceNavigationTiming",
             Iface::PointerEvent => "PointerEvent",
             Iface::SVGElement => "SVGElement",
             Iface::SVGGradientElement => "SVGGradientElement",
@@ -854,8 +866,11 @@ impl Iface {
             Iface::PerformanceEntry => None,
             Iface::PerformanceMark => Some(Iface::PerformanceEntry),
             Iface::PerformanceMeasure => Some(Iface::PerformanceEntry),
+            Iface::PerformanceNavigation => None,
             Iface::PerformanceObserver => None,
             Iface::PerformanceObserverEntryList => None,
+            Iface::PerformanceResourceTiming => Some(Iface::PerformanceEntry),
+            Iface::PerformanceTiming => None,
             Iface::PermissionStatus => Some(Iface::EventTarget),
             Iface::Permissions => None,
             Iface::Plugin => None,
@@ -986,6 +1001,7 @@ impl Iface {
             Iface::InputEvent => Some(Iface::UIEvent),
             Iface::KeyboardEvent => Some(Iface::UIEvent),
             Iface::MouseEvent => Some(Iface::UIEvent),
+            Iface::PerformanceNavigationTiming => Some(Iface::PerformanceResourceTiming),
             Iface::PointerEvent => Some(Iface::MouseEvent),
             Iface::SVGElement => Some(Iface::Element),
             Iface::SVGGradientElement => Some(Iface::SVGElement),
@@ -6351,6 +6367,24 @@ fn get__Performance__timeOrigin(scope: &mut v8::PinScope, args: v8::FunctionCall
 }
 
 #[allow(non_snake_case, unused_variables, clippy::let_unit_value, clippy::unit_arg)]
+fn get__Performance__timing(scope: &mut v8::PinScope, args: v8::FunctionCallbackArguments, mut rv: v8::ReturnValue) {
+    cv::call(scope, &args, &mut rv, |cx, args| {
+        let this = cx.this(args, Iface::Performance)?;
+        let r: Obj = crate::dom::performance::get_timing(cx, this)?;
+        cx.ret(r)
+    });
+}
+
+#[allow(non_snake_case, unused_variables, clippy::let_unit_value, clippy::unit_arg)]
+fn get__Performance__navigation(scope: &mut v8::PinScope, args: v8::FunctionCallbackArguments, mut rv: v8::ReturnValue) {
+    cv::call(scope, &args, &mut rv, |cx, args| {
+        let this = cx.this(args, Iface::Performance)?;
+        let r: Obj = crate::dom::performance::get_navigation(cx, this)?;
+        cx.ret(r)
+    });
+}
+
+#[allow(non_snake_case, unused_variables, clippy::let_unit_value, clippy::unit_arg)]
 fn op__Performance__getEntries(scope: &mut v8::PinScope, args: v8::FunctionCallbackArguments, mut rv: v8::ReturnValue) {
     cv::call(scope, &args, &mut rv, |cx, args| {
         let this = cx.this(args, Iface::Performance)?;
@@ -6379,6 +6413,25 @@ fn op__Performance__getEntriesByName(scope: &mut v8::PinScope, args: v8::Functio
         let a1: Option<String> = { let v = args.get(1); if v.is_undefined() { None } else { Some(cv::string(cx, v)?) } };
         let r: Vec<Obj> = crate::dom::performance::get_entries_by_name(cx, this, a0, a1)?;
         cx.ret(r)
+    });
+}
+
+#[allow(non_snake_case, unused_variables, clippy::let_unit_value, clippy::unit_arg)]
+fn get__Performance__onresourcetimingbufferfull(scope: &mut v8::PinScope, args: v8::FunctionCallbackArguments, mut rv: v8::ReturnValue) {
+    cv::call(scope, &args, &mut rv, |cx, args| {
+        let this = cx.this(args, Iface::Performance)?;
+        let r = cv::handler_get(cx, this, "resourcetimingbufferfull")?;
+        cx.ret(r)
+    });
+}
+
+#[allow(non_snake_case, unused_variables, clippy::let_unit_value, clippy::unit_arg)]
+fn set__Performance__onresourcetimingbufferfull(scope: &mut v8::PinScope, args: v8::FunctionCallbackArguments, mut rv: v8::ReturnValue) {
+    cv::call(scope, &args, &mut rv, |cx, args| {
+        let this = cx.this(args, Iface::Performance)?;
+        let v = cv::opt_value(cx, args.get(0));
+        cv::handler_set(cx, this, "resourcetimingbufferfull", v)?;
+        cx.ret(())
     });
 }
 
@@ -6490,6 +6543,33 @@ fn get__PerformanceMeasure__detail(scope: &mut v8::PinScope, args: v8::FunctionC
 }
 
 #[allow(non_snake_case, unused_variables, clippy::let_unit_value, clippy::unit_arg)]
+fn get__PerformanceNavigation__type(scope: &mut v8::PinScope, args: v8::FunctionCallbackArguments, mut rv: v8::ReturnValue) {
+    cv::call(scope, &args, &mut rv, |cx, args| {
+        let this = cx.this(args, Iface::PerformanceNavigation)?;
+        let r: u16 = crate::dom::performance_navigation::get_type_(cx, this)?;
+        cx.ret(r)
+    });
+}
+
+#[allow(non_snake_case, unused_variables, clippy::let_unit_value, clippy::unit_arg)]
+fn get__PerformanceNavigation__redirectCount(scope: &mut v8::PinScope, args: v8::FunctionCallbackArguments, mut rv: v8::ReturnValue) {
+    cv::call(scope, &args, &mut rv, |cx, args| {
+        let this = cx.this(args, Iface::PerformanceNavigation)?;
+        let r: u16 = crate::dom::performance_navigation::get_redirect_count(cx, this)?;
+        cx.ret(r)
+    });
+}
+
+#[allow(non_snake_case, unused_variables, clippy::let_unit_value, clippy::unit_arg)]
+fn op__PerformanceNavigation__toJSON(scope: &mut v8::PinScope, args: v8::FunctionCallbackArguments, mut rv: v8::ReturnValue) {
+    cv::call(scope, &args, &mut rv, |cx, args| {
+        let this = cx.this(args, Iface::PerformanceNavigation)?;
+        let r: Value = crate::dom::performance_navigation::to_json(cx, this)?;
+        cx.ret(r)
+    });
+}
+
+#[allow(non_snake_case, unused_variables, clippy::let_unit_value, clippy::unit_arg)]
 fn op__PerformanceObserver__observe(scope: &mut v8::PinScope, args: v8::FunctionCallbackArguments, mut rv: v8::ReturnValue) {
     cv::call(scope, &args, &mut rv, |cx, args| {
         let this = cx.this(args, Iface::PerformanceObserver)?;
@@ -6556,6 +6636,366 @@ fn op__PerformanceObserverEntryList__getEntriesByName(scope: &mut v8::PinScope, 
         let a0: String = { let v = args.get(0); cv::string(cx, v)? };
         let a1: Option<String> = { let v = args.get(1); if v.is_undefined() { None } else { Some(cv::string(cx, v)?) } };
         let r: Vec<Obj> = crate::dom::performance_observer_entry_list::get_entries_by_name(cx, this, a0, a1)?;
+        cx.ret(r)
+    });
+}
+
+#[allow(non_snake_case, unused_variables, clippy::let_unit_value, clippy::unit_arg)]
+fn get__PerformanceResourceTiming__initiatorType(scope: &mut v8::PinScope, args: v8::FunctionCallbackArguments, mut rv: v8::ReturnValue) {
+    cv::call(scope, &args, &mut rv, |cx, args| {
+        let this = cx.this(args, Iface::PerformanceResourceTiming)?;
+        let r: String = crate::dom::performance_resource_timing::get_initiator_type(cx, this)?;
+        cx.ret(r)
+    });
+}
+
+#[allow(non_snake_case, unused_variables, clippy::let_unit_value, clippy::unit_arg)]
+fn get__PerformanceResourceTiming__nextHopProtocol(scope: &mut v8::PinScope, args: v8::FunctionCallbackArguments, mut rv: v8::ReturnValue) {
+    cv::call(scope, &args, &mut rv, |cx, args| {
+        let this = cx.this(args, Iface::PerformanceResourceTiming)?;
+        let r: String = crate::dom::performance_resource_timing::get_next_hop_protocol(cx, this)?;
+        cx.ret(r)
+    });
+}
+
+#[allow(non_snake_case, unused_variables, clippy::let_unit_value, clippy::unit_arg)]
+fn get__PerformanceResourceTiming__workerStart(scope: &mut v8::PinScope, args: v8::FunctionCallbackArguments, mut rv: v8::ReturnValue) {
+    cv::call(scope, &args, &mut rv, |cx, args| {
+        let this = cx.this(args, Iface::PerformanceResourceTiming)?;
+        let r: f64 = crate::dom::performance_resource_timing::get_worker_start(cx, this)?;
+        cx.ret(r)
+    });
+}
+
+#[allow(non_snake_case, unused_variables, clippy::let_unit_value, clippy::unit_arg)]
+fn get__PerformanceResourceTiming__redirectStart(scope: &mut v8::PinScope, args: v8::FunctionCallbackArguments, mut rv: v8::ReturnValue) {
+    cv::call(scope, &args, &mut rv, |cx, args| {
+        let this = cx.this(args, Iface::PerformanceResourceTiming)?;
+        let r: f64 = crate::dom::performance_resource_timing::get_redirect_start(cx, this)?;
+        cx.ret(r)
+    });
+}
+
+#[allow(non_snake_case, unused_variables, clippy::let_unit_value, clippy::unit_arg)]
+fn get__PerformanceResourceTiming__redirectEnd(scope: &mut v8::PinScope, args: v8::FunctionCallbackArguments, mut rv: v8::ReturnValue) {
+    cv::call(scope, &args, &mut rv, |cx, args| {
+        let this = cx.this(args, Iface::PerformanceResourceTiming)?;
+        let r: f64 = crate::dom::performance_resource_timing::get_redirect_end(cx, this)?;
+        cx.ret(r)
+    });
+}
+
+#[allow(non_snake_case, unused_variables, clippy::let_unit_value, clippy::unit_arg)]
+fn get__PerformanceResourceTiming__fetchStart(scope: &mut v8::PinScope, args: v8::FunctionCallbackArguments, mut rv: v8::ReturnValue) {
+    cv::call(scope, &args, &mut rv, |cx, args| {
+        let this = cx.this(args, Iface::PerformanceResourceTiming)?;
+        let r: f64 = crate::dom::performance_resource_timing::get_fetch_start(cx, this)?;
+        cx.ret(r)
+    });
+}
+
+#[allow(non_snake_case, unused_variables, clippy::let_unit_value, clippy::unit_arg)]
+fn get__PerformanceResourceTiming__domainLookupStart(scope: &mut v8::PinScope, args: v8::FunctionCallbackArguments, mut rv: v8::ReturnValue) {
+    cv::call(scope, &args, &mut rv, |cx, args| {
+        let this = cx.this(args, Iface::PerformanceResourceTiming)?;
+        let r: f64 = crate::dom::performance_resource_timing::get_domain_lookup_start(cx, this)?;
+        cx.ret(r)
+    });
+}
+
+#[allow(non_snake_case, unused_variables, clippy::let_unit_value, clippy::unit_arg)]
+fn get__PerformanceResourceTiming__domainLookupEnd(scope: &mut v8::PinScope, args: v8::FunctionCallbackArguments, mut rv: v8::ReturnValue) {
+    cv::call(scope, &args, &mut rv, |cx, args| {
+        let this = cx.this(args, Iface::PerformanceResourceTiming)?;
+        let r: f64 = crate::dom::performance_resource_timing::get_domain_lookup_end(cx, this)?;
+        cx.ret(r)
+    });
+}
+
+#[allow(non_snake_case, unused_variables, clippy::let_unit_value, clippy::unit_arg)]
+fn get__PerformanceResourceTiming__connectStart(scope: &mut v8::PinScope, args: v8::FunctionCallbackArguments, mut rv: v8::ReturnValue) {
+    cv::call(scope, &args, &mut rv, |cx, args| {
+        let this = cx.this(args, Iface::PerformanceResourceTiming)?;
+        let r: f64 = crate::dom::performance_resource_timing::get_connect_start(cx, this)?;
+        cx.ret(r)
+    });
+}
+
+#[allow(non_snake_case, unused_variables, clippy::let_unit_value, clippy::unit_arg)]
+fn get__PerformanceResourceTiming__connectEnd(scope: &mut v8::PinScope, args: v8::FunctionCallbackArguments, mut rv: v8::ReturnValue) {
+    cv::call(scope, &args, &mut rv, |cx, args| {
+        let this = cx.this(args, Iface::PerformanceResourceTiming)?;
+        let r: f64 = crate::dom::performance_resource_timing::get_connect_end(cx, this)?;
+        cx.ret(r)
+    });
+}
+
+#[allow(non_snake_case, unused_variables, clippy::let_unit_value, clippy::unit_arg)]
+fn get__PerformanceResourceTiming__secureConnectionStart(scope: &mut v8::PinScope, args: v8::FunctionCallbackArguments, mut rv: v8::ReturnValue) {
+    cv::call(scope, &args, &mut rv, |cx, args| {
+        let this = cx.this(args, Iface::PerformanceResourceTiming)?;
+        let r: f64 = crate::dom::performance_resource_timing::get_secure_connection_start(cx, this)?;
+        cx.ret(r)
+    });
+}
+
+#[allow(non_snake_case, unused_variables, clippy::let_unit_value, clippy::unit_arg)]
+fn get__PerformanceResourceTiming__requestStart(scope: &mut v8::PinScope, args: v8::FunctionCallbackArguments, mut rv: v8::ReturnValue) {
+    cv::call(scope, &args, &mut rv, |cx, args| {
+        let this = cx.this(args, Iface::PerformanceResourceTiming)?;
+        let r: f64 = crate::dom::performance_resource_timing::get_request_start(cx, this)?;
+        cx.ret(r)
+    });
+}
+
+#[allow(non_snake_case, unused_variables, clippy::let_unit_value, clippy::unit_arg)]
+fn get__PerformanceResourceTiming__responseStart(scope: &mut v8::PinScope, args: v8::FunctionCallbackArguments, mut rv: v8::ReturnValue) {
+    cv::call(scope, &args, &mut rv, |cx, args| {
+        let this = cx.this(args, Iface::PerformanceResourceTiming)?;
+        let r: f64 = crate::dom::performance_resource_timing::get_response_start(cx, this)?;
+        cx.ret(r)
+    });
+}
+
+#[allow(non_snake_case, unused_variables, clippy::let_unit_value, clippy::unit_arg)]
+fn get__PerformanceResourceTiming__responseEnd(scope: &mut v8::PinScope, args: v8::FunctionCallbackArguments, mut rv: v8::ReturnValue) {
+    cv::call(scope, &args, &mut rv, |cx, args| {
+        let this = cx.this(args, Iface::PerformanceResourceTiming)?;
+        let r: f64 = crate::dom::performance_resource_timing::get_response_end(cx, this)?;
+        cx.ret(r)
+    });
+}
+
+#[allow(non_snake_case, unused_variables, clippy::let_unit_value, clippy::unit_arg)]
+fn get__PerformanceResourceTiming__transferSize(scope: &mut v8::PinScope, args: v8::FunctionCallbackArguments, mut rv: v8::ReturnValue) {
+    cv::call(scope, &args, &mut rv, |cx, args| {
+        let this = cx.this(args, Iface::PerformanceResourceTiming)?;
+        let r: u64 = crate::dom::performance_resource_timing::get_transfer_size(cx, this)?;
+        cx.ret(r)
+    });
+}
+
+#[allow(non_snake_case, unused_variables, clippy::let_unit_value, clippy::unit_arg)]
+fn get__PerformanceResourceTiming__encodedBodySize(scope: &mut v8::PinScope, args: v8::FunctionCallbackArguments, mut rv: v8::ReturnValue) {
+    cv::call(scope, &args, &mut rv, |cx, args| {
+        let this = cx.this(args, Iface::PerformanceResourceTiming)?;
+        let r: u64 = crate::dom::performance_resource_timing::get_encoded_body_size(cx, this)?;
+        cx.ret(r)
+    });
+}
+
+#[allow(non_snake_case, unused_variables, clippy::let_unit_value, clippy::unit_arg)]
+fn get__PerformanceResourceTiming__decodedBodySize(scope: &mut v8::PinScope, args: v8::FunctionCallbackArguments, mut rv: v8::ReturnValue) {
+    cv::call(scope, &args, &mut rv, |cx, args| {
+        let this = cx.this(args, Iface::PerformanceResourceTiming)?;
+        let r: u64 = crate::dom::performance_resource_timing::get_decoded_body_size(cx, this)?;
+        cx.ret(r)
+    });
+}
+
+#[allow(non_snake_case, unused_variables, clippy::let_unit_value, clippy::unit_arg)]
+fn op__PerformanceResourceTiming__toJSON(scope: &mut v8::PinScope, args: v8::FunctionCallbackArguments, mut rv: v8::ReturnValue) {
+    cv::call(scope, &args, &mut rv, |cx, args| {
+        let this = cx.this(args, Iface::PerformanceResourceTiming)?;
+        let r: Value = crate::dom::performance_resource_timing::to_json(cx, this)?;
+        cx.ret(r)
+    });
+}
+
+#[allow(non_snake_case, unused_variables, clippy::let_unit_value, clippy::unit_arg)]
+fn get__PerformanceTiming__navigationStart(scope: &mut v8::PinScope, args: v8::FunctionCallbackArguments, mut rv: v8::ReturnValue) {
+    cv::call(scope, &args, &mut rv, |cx, args| {
+        let this = cx.this(args, Iface::PerformanceTiming)?;
+        let r: u64 = crate::dom::performance_timing::get_navigation_start(cx, this)?;
+        cx.ret(r)
+    });
+}
+
+#[allow(non_snake_case, unused_variables, clippy::let_unit_value, clippy::unit_arg)]
+fn get__PerformanceTiming__unloadEventStart(scope: &mut v8::PinScope, args: v8::FunctionCallbackArguments, mut rv: v8::ReturnValue) {
+    cv::call(scope, &args, &mut rv, |cx, args| {
+        let this = cx.this(args, Iface::PerformanceTiming)?;
+        let r: u64 = crate::dom::performance_timing::get_unload_event_start(cx, this)?;
+        cx.ret(r)
+    });
+}
+
+#[allow(non_snake_case, unused_variables, clippy::let_unit_value, clippy::unit_arg)]
+fn get__PerformanceTiming__unloadEventEnd(scope: &mut v8::PinScope, args: v8::FunctionCallbackArguments, mut rv: v8::ReturnValue) {
+    cv::call(scope, &args, &mut rv, |cx, args| {
+        let this = cx.this(args, Iface::PerformanceTiming)?;
+        let r: u64 = crate::dom::performance_timing::get_unload_event_end(cx, this)?;
+        cx.ret(r)
+    });
+}
+
+#[allow(non_snake_case, unused_variables, clippy::let_unit_value, clippy::unit_arg)]
+fn get__PerformanceTiming__redirectStart(scope: &mut v8::PinScope, args: v8::FunctionCallbackArguments, mut rv: v8::ReturnValue) {
+    cv::call(scope, &args, &mut rv, |cx, args| {
+        let this = cx.this(args, Iface::PerformanceTiming)?;
+        let r: u64 = crate::dom::performance_timing::get_redirect_start(cx, this)?;
+        cx.ret(r)
+    });
+}
+
+#[allow(non_snake_case, unused_variables, clippy::let_unit_value, clippy::unit_arg)]
+fn get__PerformanceTiming__redirectEnd(scope: &mut v8::PinScope, args: v8::FunctionCallbackArguments, mut rv: v8::ReturnValue) {
+    cv::call(scope, &args, &mut rv, |cx, args| {
+        let this = cx.this(args, Iface::PerformanceTiming)?;
+        let r: u64 = crate::dom::performance_timing::get_redirect_end(cx, this)?;
+        cx.ret(r)
+    });
+}
+
+#[allow(non_snake_case, unused_variables, clippy::let_unit_value, clippy::unit_arg)]
+fn get__PerformanceTiming__fetchStart(scope: &mut v8::PinScope, args: v8::FunctionCallbackArguments, mut rv: v8::ReturnValue) {
+    cv::call(scope, &args, &mut rv, |cx, args| {
+        let this = cx.this(args, Iface::PerformanceTiming)?;
+        let r: u64 = crate::dom::performance_timing::get_fetch_start(cx, this)?;
+        cx.ret(r)
+    });
+}
+
+#[allow(non_snake_case, unused_variables, clippy::let_unit_value, clippy::unit_arg)]
+fn get__PerformanceTiming__domainLookupStart(scope: &mut v8::PinScope, args: v8::FunctionCallbackArguments, mut rv: v8::ReturnValue) {
+    cv::call(scope, &args, &mut rv, |cx, args| {
+        let this = cx.this(args, Iface::PerformanceTiming)?;
+        let r: u64 = crate::dom::performance_timing::get_domain_lookup_start(cx, this)?;
+        cx.ret(r)
+    });
+}
+
+#[allow(non_snake_case, unused_variables, clippy::let_unit_value, clippy::unit_arg)]
+fn get__PerformanceTiming__domainLookupEnd(scope: &mut v8::PinScope, args: v8::FunctionCallbackArguments, mut rv: v8::ReturnValue) {
+    cv::call(scope, &args, &mut rv, |cx, args| {
+        let this = cx.this(args, Iface::PerformanceTiming)?;
+        let r: u64 = crate::dom::performance_timing::get_domain_lookup_end(cx, this)?;
+        cx.ret(r)
+    });
+}
+
+#[allow(non_snake_case, unused_variables, clippy::let_unit_value, clippy::unit_arg)]
+fn get__PerformanceTiming__connectStart(scope: &mut v8::PinScope, args: v8::FunctionCallbackArguments, mut rv: v8::ReturnValue) {
+    cv::call(scope, &args, &mut rv, |cx, args| {
+        let this = cx.this(args, Iface::PerformanceTiming)?;
+        let r: u64 = crate::dom::performance_timing::get_connect_start(cx, this)?;
+        cx.ret(r)
+    });
+}
+
+#[allow(non_snake_case, unused_variables, clippy::let_unit_value, clippy::unit_arg)]
+fn get__PerformanceTiming__connectEnd(scope: &mut v8::PinScope, args: v8::FunctionCallbackArguments, mut rv: v8::ReturnValue) {
+    cv::call(scope, &args, &mut rv, |cx, args| {
+        let this = cx.this(args, Iface::PerformanceTiming)?;
+        let r: u64 = crate::dom::performance_timing::get_connect_end(cx, this)?;
+        cx.ret(r)
+    });
+}
+
+#[allow(non_snake_case, unused_variables, clippy::let_unit_value, clippy::unit_arg)]
+fn get__PerformanceTiming__secureConnectionStart(scope: &mut v8::PinScope, args: v8::FunctionCallbackArguments, mut rv: v8::ReturnValue) {
+    cv::call(scope, &args, &mut rv, |cx, args| {
+        let this = cx.this(args, Iface::PerformanceTiming)?;
+        let r: u64 = crate::dom::performance_timing::get_secure_connection_start(cx, this)?;
+        cx.ret(r)
+    });
+}
+
+#[allow(non_snake_case, unused_variables, clippy::let_unit_value, clippy::unit_arg)]
+fn get__PerformanceTiming__requestStart(scope: &mut v8::PinScope, args: v8::FunctionCallbackArguments, mut rv: v8::ReturnValue) {
+    cv::call(scope, &args, &mut rv, |cx, args| {
+        let this = cx.this(args, Iface::PerformanceTiming)?;
+        let r: u64 = crate::dom::performance_timing::get_request_start(cx, this)?;
+        cx.ret(r)
+    });
+}
+
+#[allow(non_snake_case, unused_variables, clippy::let_unit_value, clippy::unit_arg)]
+fn get__PerformanceTiming__responseStart(scope: &mut v8::PinScope, args: v8::FunctionCallbackArguments, mut rv: v8::ReturnValue) {
+    cv::call(scope, &args, &mut rv, |cx, args| {
+        let this = cx.this(args, Iface::PerformanceTiming)?;
+        let r: u64 = crate::dom::performance_timing::get_response_start(cx, this)?;
+        cx.ret(r)
+    });
+}
+
+#[allow(non_snake_case, unused_variables, clippy::let_unit_value, clippy::unit_arg)]
+fn get__PerformanceTiming__responseEnd(scope: &mut v8::PinScope, args: v8::FunctionCallbackArguments, mut rv: v8::ReturnValue) {
+    cv::call(scope, &args, &mut rv, |cx, args| {
+        let this = cx.this(args, Iface::PerformanceTiming)?;
+        let r: u64 = crate::dom::performance_timing::get_response_end(cx, this)?;
+        cx.ret(r)
+    });
+}
+
+#[allow(non_snake_case, unused_variables, clippy::let_unit_value, clippy::unit_arg)]
+fn get__PerformanceTiming__domLoading(scope: &mut v8::PinScope, args: v8::FunctionCallbackArguments, mut rv: v8::ReturnValue) {
+    cv::call(scope, &args, &mut rv, |cx, args| {
+        let this = cx.this(args, Iface::PerformanceTiming)?;
+        let r: u64 = crate::dom::performance_timing::get_dom_loading(cx, this)?;
+        cx.ret(r)
+    });
+}
+
+#[allow(non_snake_case, unused_variables, clippy::let_unit_value, clippy::unit_arg)]
+fn get__PerformanceTiming__domInteractive(scope: &mut v8::PinScope, args: v8::FunctionCallbackArguments, mut rv: v8::ReturnValue) {
+    cv::call(scope, &args, &mut rv, |cx, args| {
+        let this = cx.this(args, Iface::PerformanceTiming)?;
+        let r: u64 = crate::dom::performance_timing::get_dom_interactive(cx, this)?;
+        cx.ret(r)
+    });
+}
+
+#[allow(non_snake_case, unused_variables, clippy::let_unit_value, clippy::unit_arg)]
+fn get__PerformanceTiming__domContentLoadedEventStart(scope: &mut v8::PinScope, args: v8::FunctionCallbackArguments, mut rv: v8::ReturnValue) {
+    cv::call(scope, &args, &mut rv, |cx, args| {
+        let this = cx.this(args, Iface::PerformanceTiming)?;
+        let r: u64 = crate::dom::performance_timing::get_dom_content_loaded_event_start(cx, this)?;
+        cx.ret(r)
+    });
+}
+
+#[allow(non_snake_case, unused_variables, clippy::let_unit_value, clippy::unit_arg)]
+fn get__PerformanceTiming__domContentLoadedEventEnd(scope: &mut v8::PinScope, args: v8::FunctionCallbackArguments, mut rv: v8::ReturnValue) {
+    cv::call(scope, &args, &mut rv, |cx, args| {
+        let this = cx.this(args, Iface::PerformanceTiming)?;
+        let r: u64 = crate::dom::performance_timing::get_dom_content_loaded_event_end(cx, this)?;
+        cx.ret(r)
+    });
+}
+
+#[allow(non_snake_case, unused_variables, clippy::let_unit_value, clippy::unit_arg)]
+fn get__PerformanceTiming__domComplete(scope: &mut v8::PinScope, args: v8::FunctionCallbackArguments, mut rv: v8::ReturnValue) {
+    cv::call(scope, &args, &mut rv, |cx, args| {
+        let this = cx.this(args, Iface::PerformanceTiming)?;
+        let r: u64 = crate::dom::performance_timing::get_dom_complete(cx, this)?;
+        cx.ret(r)
+    });
+}
+
+#[allow(non_snake_case, unused_variables, clippy::let_unit_value, clippy::unit_arg)]
+fn get__PerformanceTiming__loadEventStart(scope: &mut v8::PinScope, args: v8::FunctionCallbackArguments, mut rv: v8::ReturnValue) {
+    cv::call(scope, &args, &mut rv, |cx, args| {
+        let this = cx.this(args, Iface::PerformanceTiming)?;
+        let r: u64 = crate::dom::performance_timing::get_load_event_start(cx, this)?;
+        cx.ret(r)
+    });
+}
+
+#[allow(non_snake_case, unused_variables, clippy::let_unit_value, clippy::unit_arg)]
+fn get__PerformanceTiming__loadEventEnd(scope: &mut v8::PinScope, args: v8::FunctionCallbackArguments, mut rv: v8::ReturnValue) {
+    cv::call(scope, &args, &mut rv, |cx, args| {
+        let this = cx.this(args, Iface::PerformanceTiming)?;
+        let r: u64 = crate::dom::performance_timing::get_load_event_end(cx, this)?;
+        cx.ret(r)
+    });
+}
+
+#[allow(non_snake_case, unused_variables, clippy::let_unit_value, clippy::unit_arg)]
+fn op__PerformanceTiming__toJSON(scope: &mut v8::PinScope, args: v8::FunctionCallbackArguments, mut rv: v8::ReturnValue) {
+    cv::call(scope, &args, &mut rv, |cx, args| {
+        let this = cx.this(args, Iface::PerformanceTiming)?;
+        let r: Value = crate::dom::performance_timing::to_json(cx, this)?;
         cx.ret(r)
     });
 }
@@ -27681,6 +28121,105 @@ fn ctor__MouseEvent(scope: &mut v8::PinScope, args: v8::FunctionCallbackArgument
 }
 
 #[allow(non_snake_case, unused_variables, clippy::let_unit_value, clippy::unit_arg)]
+fn get__PerformanceNavigationTiming__unloadEventStart(scope: &mut v8::PinScope, args: v8::FunctionCallbackArguments, mut rv: v8::ReturnValue) {
+    cv::call(scope, &args, &mut rv, |cx, args| {
+        let this = cx.this(args, Iface::PerformanceNavigationTiming)?;
+        let r: f64 = crate::dom::performance_navigation_timing::get_unload_event_start(cx, this)?;
+        cx.ret(r)
+    });
+}
+
+#[allow(non_snake_case, unused_variables, clippy::let_unit_value, clippy::unit_arg)]
+fn get__PerformanceNavigationTiming__unloadEventEnd(scope: &mut v8::PinScope, args: v8::FunctionCallbackArguments, mut rv: v8::ReturnValue) {
+    cv::call(scope, &args, &mut rv, |cx, args| {
+        let this = cx.this(args, Iface::PerformanceNavigationTiming)?;
+        let r: f64 = crate::dom::performance_navigation_timing::get_unload_event_end(cx, this)?;
+        cx.ret(r)
+    });
+}
+
+#[allow(non_snake_case, unused_variables, clippy::let_unit_value, clippy::unit_arg)]
+fn get__PerformanceNavigationTiming__domInteractive(scope: &mut v8::PinScope, args: v8::FunctionCallbackArguments, mut rv: v8::ReturnValue) {
+    cv::call(scope, &args, &mut rv, |cx, args| {
+        let this = cx.this(args, Iface::PerformanceNavigationTiming)?;
+        let r: f64 = crate::dom::performance_navigation_timing::get_dom_interactive(cx, this)?;
+        cx.ret(r)
+    });
+}
+
+#[allow(non_snake_case, unused_variables, clippy::let_unit_value, clippy::unit_arg)]
+fn get__PerformanceNavigationTiming__domContentLoadedEventStart(scope: &mut v8::PinScope, args: v8::FunctionCallbackArguments, mut rv: v8::ReturnValue) {
+    cv::call(scope, &args, &mut rv, |cx, args| {
+        let this = cx.this(args, Iface::PerformanceNavigationTiming)?;
+        let r: f64 = crate::dom::performance_navigation_timing::get_dom_content_loaded_event_start(cx, this)?;
+        cx.ret(r)
+    });
+}
+
+#[allow(non_snake_case, unused_variables, clippy::let_unit_value, clippy::unit_arg)]
+fn get__PerformanceNavigationTiming__domContentLoadedEventEnd(scope: &mut v8::PinScope, args: v8::FunctionCallbackArguments, mut rv: v8::ReturnValue) {
+    cv::call(scope, &args, &mut rv, |cx, args| {
+        let this = cx.this(args, Iface::PerformanceNavigationTiming)?;
+        let r: f64 = crate::dom::performance_navigation_timing::get_dom_content_loaded_event_end(cx, this)?;
+        cx.ret(r)
+    });
+}
+
+#[allow(non_snake_case, unused_variables, clippy::let_unit_value, clippy::unit_arg)]
+fn get__PerformanceNavigationTiming__domComplete(scope: &mut v8::PinScope, args: v8::FunctionCallbackArguments, mut rv: v8::ReturnValue) {
+    cv::call(scope, &args, &mut rv, |cx, args| {
+        let this = cx.this(args, Iface::PerformanceNavigationTiming)?;
+        let r: f64 = crate::dom::performance_navigation_timing::get_dom_complete(cx, this)?;
+        cx.ret(r)
+    });
+}
+
+#[allow(non_snake_case, unused_variables, clippy::let_unit_value, clippy::unit_arg)]
+fn get__PerformanceNavigationTiming__loadEventStart(scope: &mut v8::PinScope, args: v8::FunctionCallbackArguments, mut rv: v8::ReturnValue) {
+    cv::call(scope, &args, &mut rv, |cx, args| {
+        let this = cx.this(args, Iface::PerformanceNavigationTiming)?;
+        let r: f64 = crate::dom::performance_navigation_timing::get_load_event_start(cx, this)?;
+        cx.ret(r)
+    });
+}
+
+#[allow(non_snake_case, unused_variables, clippy::let_unit_value, clippy::unit_arg)]
+fn get__PerformanceNavigationTiming__loadEventEnd(scope: &mut v8::PinScope, args: v8::FunctionCallbackArguments, mut rv: v8::ReturnValue) {
+    cv::call(scope, &args, &mut rv, |cx, args| {
+        let this = cx.this(args, Iface::PerformanceNavigationTiming)?;
+        let r: f64 = crate::dom::performance_navigation_timing::get_load_event_end(cx, this)?;
+        cx.ret(r)
+    });
+}
+
+#[allow(non_snake_case, unused_variables, clippy::let_unit_value, clippy::unit_arg)]
+fn get__PerformanceNavigationTiming__type(scope: &mut v8::PinScope, args: v8::FunctionCallbackArguments, mut rv: v8::ReturnValue) {
+    cv::call(scope, &args, &mut rv, |cx, args| {
+        let this = cx.this(args, Iface::PerformanceNavigationTiming)?;
+        let r: String = crate::dom::performance_navigation_timing::get_type_(cx, this)?;
+        cx.ret(r)
+    });
+}
+
+#[allow(non_snake_case, unused_variables, clippy::let_unit_value, clippy::unit_arg)]
+fn get__PerformanceNavigationTiming__redirectCount(scope: &mut v8::PinScope, args: v8::FunctionCallbackArguments, mut rv: v8::ReturnValue) {
+    cv::call(scope, &args, &mut rv, |cx, args| {
+        let this = cx.this(args, Iface::PerformanceNavigationTiming)?;
+        let r: u16 = crate::dom::performance_navigation_timing::get_redirect_count(cx, this)?;
+        cx.ret(r)
+    });
+}
+
+#[allow(non_snake_case, unused_variables, clippy::let_unit_value, clippy::unit_arg)]
+fn op__PerformanceNavigationTiming__toJSON(scope: &mut v8::PinScope, args: v8::FunctionCallbackArguments, mut rv: v8::ReturnValue) {
+    cv::call(scope, &args, &mut rv, |cx, args| {
+        let this = cx.this(args, Iface::PerformanceNavigationTiming)?;
+        let r: Value = crate::dom::performance_navigation_timing::to_json(cx, this)?;
+        cx.ret(r)
+    });
+}
+
+#[allow(non_snake_case, unused_variables, clippy::let_unit_value, clippy::unit_arg)]
 fn get__PointerEvent__pointerId(scope: &mut v8::PinScope, args: v8::FunctionCallbackArguments, mut rv: v8::ReturnValue) {
     cv::call(scope, &args, &mut rv, |cx, args| {
         let this = cx.this(args, Iface::PointerEvent)?;
@@ -35923,9 +36462,13 @@ pub fn external_refs(out: &mut Vec<v8::ExternalReference>) {
     out.push(v8::ExternalReference { function: set__Notification__onclose.map_fn_to() });
     out.push(v8::ExternalReference { function: op__Performance__now.map_fn_to() });
     out.push(v8::ExternalReference { function: get__Performance__timeOrigin.map_fn_to() });
+    out.push(v8::ExternalReference { function: get__Performance__timing.map_fn_to() });
+    out.push(v8::ExternalReference { function: get__Performance__navigation.map_fn_to() });
     out.push(v8::ExternalReference { function: op__Performance__getEntries.map_fn_to() });
     out.push(v8::ExternalReference { function: op__Performance__getEntriesByType.map_fn_to() });
     out.push(v8::ExternalReference { function: op__Performance__getEntriesByName.map_fn_to() });
+    out.push(v8::ExternalReference { function: get__Performance__onresourcetimingbufferfull.map_fn_to() });
+    out.push(v8::ExternalReference { function: set__Performance__onresourcetimingbufferfull.map_fn_to() });
     out.push(v8::ExternalReference { function: op__Performance__mark.map_fn_to() });
     out.push(v8::ExternalReference { function: op__Performance__clearMarks.map_fn_to() });
     out.push(v8::ExternalReference { function: op__Performance__clearMeasures.map_fn_to() });
@@ -35937,6 +36480,9 @@ pub fn external_refs(out: &mut Vec<v8::ExternalReference>) {
     out.push(v8::ExternalReference { function: get__PerformanceMark__detail.map_fn_to() });
     out.push(v8::ExternalReference { function: ctor__PerformanceMark.map_fn_to() });
     out.push(v8::ExternalReference { function: get__PerformanceMeasure__detail.map_fn_to() });
+    out.push(v8::ExternalReference { function: get__PerformanceNavigation__type.map_fn_to() });
+    out.push(v8::ExternalReference { function: get__PerformanceNavigation__redirectCount.map_fn_to() });
+    out.push(v8::ExternalReference { function: op__PerformanceNavigation__toJSON.map_fn_to() });
     out.push(v8::ExternalReference { function: op__PerformanceObserver__observe.map_fn_to() });
     out.push(v8::ExternalReference { function: op__PerformanceObserver__disconnect.map_fn_to() });
     out.push(v8::ExternalReference { function: op__PerformanceObserver__takeRecords.map_fn_to() });
@@ -35944,6 +36490,46 @@ pub fn external_refs(out: &mut Vec<v8::ExternalReference>) {
     out.push(v8::ExternalReference { function: op__PerformanceObserverEntryList__getEntries.map_fn_to() });
     out.push(v8::ExternalReference { function: op__PerformanceObserverEntryList__getEntriesByType.map_fn_to() });
     out.push(v8::ExternalReference { function: op__PerformanceObserverEntryList__getEntriesByName.map_fn_to() });
+    out.push(v8::ExternalReference { function: get__PerformanceResourceTiming__initiatorType.map_fn_to() });
+    out.push(v8::ExternalReference { function: get__PerformanceResourceTiming__nextHopProtocol.map_fn_to() });
+    out.push(v8::ExternalReference { function: get__PerformanceResourceTiming__workerStart.map_fn_to() });
+    out.push(v8::ExternalReference { function: get__PerformanceResourceTiming__redirectStart.map_fn_to() });
+    out.push(v8::ExternalReference { function: get__PerformanceResourceTiming__redirectEnd.map_fn_to() });
+    out.push(v8::ExternalReference { function: get__PerformanceResourceTiming__fetchStart.map_fn_to() });
+    out.push(v8::ExternalReference { function: get__PerformanceResourceTiming__domainLookupStart.map_fn_to() });
+    out.push(v8::ExternalReference { function: get__PerformanceResourceTiming__domainLookupEnd.map_fn_to() });
+    out.push(v8::ExternalReference { function: get__PerformanceResourceTiming__connectStart.map_fn_to() });
+    out.push(v8::ExternalReference { function: get__PerformanceResourceTiming__connectEnd.map_fn_to() });
+    out.push(v8::ExternalReference { function: get__PerformanceResourceTiming__secureConnectionStart.map_fn_to() });
+    out.push(v8::ExternalReference { function: get__PerformanceResourceTiming__requestStart.map_fn_to() });
+    out.push(v8::ExternalReference { function: get__PerformanceResourceTiming__responseStart.map_fn_to() });
+    out.push(v8::ExternalReference { function: get__PerformanceResourceTiming__responseEnd.map_fn_to() });
+    out.push(v8::ExternalReference { function: get__PerformanceResourceTiming__transferSize.map_fn_to() });
+    out.push(v8::ExternalReference { function: get__PerformanceResourceTiming__encodedBodySize.map_fn_to() });
+    out.push(v8::ExternalReference { function: get__PerformanceResourceTiming__decodedBodySize.map_fn_to() });
+    out.push(v8::ExternalReference { function: op__PerformanceResourceTiming__toJSON.map_fn_to() });
+    out.push(v8::ExternalReference { function: get__PerformanceTiming__navigationStart.map_fn_to() });
+    out.push(v8::ExternalReference { function: get__PerformanceTiming__unloadEventStart.map_fn_to() });
+    out.push(v8::ExternalReference { function: get__PerformanceTiming__unloadEventEnd.map_fn_to() });
+    out.push(v8::ExternalReference { function: get__PerformanceTiming__redirectStart.map_fn_to() });
+    out.push(v8::ExternalReference { function: get__PerformanceTiming__redirectEnd.map_fn_to() });
+    out.push(v8::ExternalReference { function: get__PerformanceTiming__fetchStart.map_fn_to() });
+    out.push(v8::ExternalReference { function: get__PerformanceTiming__domainLookupStart.map_fn_to() });
+    out.push(v8::ExternalReference { function: get__PerformanceTiming__domainLookupEnd.map_fn_to() });
+    out.push(v8::ExternalReference { function: get__PerformanceTiming__connectStart.map_fn_to() });
+    out.push(v8::ExternalReference { function: get__PerformanceTiming__connectEnd.map_fn_to() });
+    out.push(v8::ExternalReference { function: get__PerformanceTiming__secureConnectionStart.map_fn_to() });
+    out.push(v8::ExternalReference { function: get__PerformanceTiming__requestStart.map_fn_to() });
+    out.push(v8::ExternalReference { function: get__PerformanceTiming__responseStart.map_fn_to() });
+    out.push(v8::ExternalReference { function: get__PerformanceTiming__responseEnd.map_fn_to() });
+    out.push(v8::ExternalReference { function: get__PerformanceTiming__domLoading.map_fn_to() });
+    out.push(v8::ExternalReference { function: get__PerformanceTiming__domInteractive.map_fn_to() });
+    out.push(v8::ExternalReference { function: get__PerformanceTiming__domContentLoadedEventStart.map_fn_to() });
+    out.push(v8::ExternalReference { function: get__PerformanceTiming__domContentLoadedEventEnd.map_fn_to() });
+    out.push(v8::ExternalReference { function: get__PerformanceTiming__domComplete.map_fn_to() });
+    out.push(v8::ExternalReference { function: get__PerformanceTiming__loadEventStart.map_fn_to() });
+    out.push(v8::ExternalReference { function: get__PerformanceTiming__loadEventEnd.map_fn_to() });
+    out.push(v8::ExternalReference { function: op__PerformanceTiming__toJSON.map_fn_to() });
     out.push(v8::ExternalReference { function: get__PermissionStatus__state.map_fn_to() });
     out.push(v8::ExternalReference { function: get__PermissionStatus__name.map_fn_to() });
     out.push(v8::ExternalReference { function: get__PermissionStatus__onchange.map_fn_to() });
@@ -38154,6 +38740,17 @@ pub fn external_refs(out: &mut Vec<v8::ExternalReference>) {
     out.push(v8::ExternalReference { function: get__MouseEvent__offsetX.map_fn_to() });
     out.push(v8::ExternalReference { function: get__MouseEvent__offsetY.map_fn_to() });
     out.push(v8::ExternalReference { function: ctor__MouseEvent.map_fn_to() });
+    out.push(v8::ExternalReference { function: get__PerformanceNavigationTiming__unloadEventStart.map_fn_to() });
+    out.push(v8::ExternalReference { function: get__PerformanceNavigationTiming__unloadEventEnd.map_fn_to() });
+    out.push(v8::ExternalReference { function: get__PerformanceNavigationTiming__domInteractive.map_fn_to() });
+    out.push(v8::ExternalReference { function: get__PerformanceNavigationTiming__domContentLoadedEventStart.map_fn_to() });
+    out.push(v8::ExternalReference { function: get__PerformanceNavigationTiming__domContentLoadedEventEnd.map_fn_to() });
+    out.push(v8::ExternalReference { function: get__PerformanceNavigationTiming__domComplete.map_fn_to() });
+    out.push(v8::ExternalReference { function: get__PerformanceNavigationTiming__loadEventStart.map_fn_to() });
+    out.push(v8::ExternalReference { function: get__PerformanceNavigationTiming__loadEventEnd.map_fn_to() });
+    out.push(v8::ExternalReference { function: get__PerformanceNavigationTiming__type.map_fn_to() });
+    out.push(v8::ExternalReference { function: get__PerformanceNavigationTiming__redirectCount.map_fn_to() });
+    out.push(v8::ExternalReference { function: op__PerformanceNavigationTiming__toJSON.map_fn_to() });
     out.push(v8::ExternalReference { function: get__PointerEvent__pointerId.map_fn_to() });
     out.push(v8::ExternalReference { function: get__PointerEvent__pointerType.map_fn_to() });
     out.push(v8::ExternalReference { function: get__PointerEvent__isPrimary.map_fn_to() });
@@ -39663,9 +40260,12 @@ pub fn templates(scope: &mut v8::PinScope<'_, '_, ()>) -> Vec<v8::Global<v8::Fun
         let proto = f.prototype_template(scope);
         cv::method(scope, proto.into(), "now", op__Performance__now, 0);
         cv::accessor(scope, proto, "timeOrigin", get__Performance__timeOrigin, None);
+        cv::accessor(scope, proto, "timing", get__Performance__timing, None);
+        cv::accessor(scope, proto, "navigation", get__Performance__navigation, None);
         cv::method(scope, proto.into(), "getEntries", op__Performance__getEntries, 0);
         cv::method(scope, proto.into(), "getEntriesByType", op__Performance__getEntriesByType, 1);
         cv::method(scope, proto.into(), "getEntriesByName", op__Performance__getEntriesByName, 1);
+        cv::accessor(scope, proto, "onresourcetimingbufferfull", get__Performance__onresourcetimingbufferfull, Some(set__Performance__onresourcetimingbufferfull.map_fn_to()));
         cv::method(scope, proto.into(), "mark", op__Performance__mark, 1);
         cv::method(scope, proto.into(), "clearMarks", op__Performance__clearMarks, 0);
         cv::method(scope, proto.into(), "clearMeasures", op__Performance__clearMeasures, 0);
@@ -39705,6 +40305,21 @@ pub fn templates(scope: &mut v8::PinScope<'_, '_, ()>) -> Vec<v8::Global<v8::Fun
         crate::dom::hooks::template(scope, Iface::PerformanceMeasure, f);
         out.push(v8::Global::new(scope, f));
     }
+    { // PerformanceNavigation
+        let f = cv::interface(scope, "PerformanceNavigation", cv::illegal_constructor);
+        let inst = f.instance_template(scope);
+        inst.set_internal_field_count(cv::FIELDS);
+        let proto = f.prototype_template(scope);
+        cv::constant(scope, f, proto, "TYPE_NAVIGATE", 0 as f64);
+        cv::constant(scope, f, proto, "TYPE_RELOAD", 1 as f64);
+        cv::constant(scope, f, proto, "TYPE_BACK_FORWARD", 2 as f64);
+        cv::constant(scope, f, proto, "TYPE_RESERVED", 255 as f64);
+        cv::accessor(scope, proto, "type", get__PerformanceNavigation__type, None);
+        cv::accessor(scope, proto, "redirectCount", get__PerformanceNavigation__redirectCount, None);
+        cv::method(scope, proto.into(), "toJSON", op__PerformanceNavigation__toJSON, 0);
+        crate::dom::hooks::template(scope, Iface::PerformanceNavigation, f);
+        out.push(v8::Global::new(scope, f));
+    }
     { // PerformanceObserver
         let f = cv::interface(scope, "PerformanceObserver", ctor__PerformanceObserver);
         let inst = f.instance_template(scope);
@@ -39725,6 +40340,63 @@ pub fn templates(scope: &mut v8::PinScope<'_, '_, ()>) -> Vec<v8::Global<v8::Fun
         cv::method(scope, proto.into(), "getEntriesByType", op__PerformanceObserverEntryList__getEntriesByType, 1);
         cv::method(scope, proto.into(), "getEntriesByName", op__PerformanceObserverEntryList__getEntriesByName, 1);
         crate::dom::hooks::template(scope, Iface::PerformanceObserverEntryList, f);
+        out.push(v8::Global::new(scope, f));
+    }
+    { // PerformanceResourceTiming
+        let f = cv::interface(scope, "PerformanceResourceTiming", cv::illegal_constructor);
+        f.inherit(v8::Local::new(scope, &out[Iface::PerformanceEntry as usize]));
+        let inst = f.instance_template(scope);
+        inst.set_internal_field_count(cv::FIELDS);
+        let proto = f.prototype_template(scope);
+        cv::accessor(scope, proto, "initiatorType", get__PerformanceResourceTiming__initiatorType, None);
+        cv::accessor(scope, proto, "nextHopProtocol", get__PerformanceResourceTiming__nextHopProtocol, None);
+        cv::accessor(scope, proto, "workerStart", get__PerformanceResourceTiming__workerStart, None);
+        cv::accessor(scope, proto, "redirectStart", get__PerformanceResourceTiming__redirectStart, None);
+        cv::accessor(scope, proto, "redirectEnd", get__PerformanceResourceTiming__redirectEnd, None);
+        cv::accessor(scope, proto, "fetchStart", get__PerformanceResourceTiming__fetchStart, None);
+        cv::accessor(scope, proto, "domainLookupStart", get__PerformanceResourceTiming__domainLookupStart, None);
+        cv::accessor(scope, proto, "domainLookupEnd", get__PerformanceResourceTiming__domainLookupEnd, None);
+        cv::accessor(scope, proto, "connectStart", get__PerformanceResourceTiming__connectStart, None);
+        cv::accessor(scope, proto, "connectEnd", get__PerformanceResourceTiming__connectEnd, None);
+        cv::accessor(scope, proto, "secureConnectionStart", get__PerformanceResourceTiming__secureConnectionStart, None);
+        cv::accessor(scope, proto, "requestStart", get__PerformanceResourceTiming__requestStart, None);
+        cv::accessor(scope, proto, "responseStart", get__PerformanceResourceTiming__responseStart, None);
+        cv::accessor(scope, proto, "responseEnd", get__PerformanceResourceTiming__responseEnd, None);
+        cv::accessor(scope, proto, "transferSize", get__PerformanceResourceTiming__transferSize, None);
+        cv::accessor(scope, proto, "encodedBodySize", get__PerformanceResourceTiming__encodedBodySize, None);
+        cv::accessor(scope, proto, "decodedBodySize", get__PerformanceResourceTiming__decodedBodySize, None);
+        cv::method(scope, proto.into(), "toJSON", op__PerformanceResourceTiming__toJSON, 0);
+        crate::dom::hooks::template(scope, Iface::PerformanceResourceTiming, f);
+        out.push(v8::Global::new(scope, f));
+    }
+    { // PerformanceTiming
+        let f = cv::interface(scope, "PerformanceTiming", cv::illegal_constructor);
+        let inst = f.instance_template(scope);
+        inst.set_internal_field_count(cv::FIELDS);
+        let proto = f.prototype_template(scope);
+        cv::accessor(scope, proto, "navigationStart", get__PerformanceTiming__navigationStart, None);
+        cv::accessor(scope, proto, "unloadEventStart", get__PerformanceTiming__unloadEventStart, None);
+        cv::accessor(scope, proto, "unloadEventEnd", get__PerformanceTiming__unloadEventEnd, None);
+        cv::accessor(scope, proto, "redirectStart", get__PerformanceTiming__redirectStart, None);
+        cv::accessor(scope, proto, "redirectEnd", get__PerformanceTiming__redirectEnd, None);
+        cv::accessor(scope, proto, "fetchStart", get__PerformanceTiming__fetchStart, None);
+        cv::accessor(scope, proto, "domainLookupStart", get__PerformanceTiming__domainLookupStart, None);
+        cv::accessor(scope, proto, "domainLookupEnd", get__PerformanceTiming__domainLookupEnd, None);
+        cv::accessor(scope, proto, "connectStart", get__PerformanceTiming__connectStart, None);
+        cv::accessor(scope, proto, "connectEnd", get__PerformanceTiming__connectEnd, None);
+        cv::accessor(scope, proto, "secureConnectionStart", get__PerformanceTiming__secureConnectionStart, None);
+        cv::accessor(scope, proto, "requestStart", get__PerformanceTiming__requestStart, None);
+        cv::accessor(scope, proto, "responseStart", get__PerformanceTiming__responseStart, None);
+        cv::accessor(scope, proto, "responseEnd", get__PerformanceTiming__responseEnd, None);
+        cv::accessor(scope, proto, "domLoading", get__PerformanceTiming__domLoading, None);
+        cv::accessor(scope, proto, "domInteractive", get__PerformanceTiming__domInteractive, None);
+        cv::accessor(scope, proto, "domContentLoadedEventStart", get__PerformanceTiming__domContentLoadedEventStart, None);
+        cv::accessor(scope, proto, "domContentLoadedEventEnd", get__PerformanceTiming__domContentLoadedEventEnd, None);
+        cv::accessor(scope, proto, "domComplete", get__PerformanceTiming__domComplete, None);
+        cv::accessor(scope, proto, "loadEventStart", get__PerformanceTiming__loadEventStart, None);
+        cv::accessor(scope, proto, "loadEventEnd", get__PerformanceTiming__loadEventEnd, None);
+        cv::method(scope, proto.into(), "toJSON", op__PerformanceTiming__toJSON, 0);
+        crate::dom::hooks::template(scope, Iface::PerformanceTiming, f);
         out.push(v8::Global::new(scope, f));
     }
     { // PermissionStatus
@@ -42326,6 +42998,26 @@ pub fn templates(scope: &mut v8::PinScope<'_, '_, ()>) -> Vec<v8::Global<v8::Fun
         crate::dom::hooks::template(scope, Iface::MouseEvent, f);
         out.push(v8::Global::new(scope, f));
     }
+    { // PerformanceNavigationTiming
+        let f = cv::interface(scope, "PerformanceNavigationTiming", cv::illegal_constructor);
+        f.inherit(v8::Local::new(scope, &out[Iface::PerformanceResourceTiming as usize]));
+        let inst = f.instance_template(scope);
+        inst.set_internal_field_count(cv::FIELDS);
+        let proto = f.prototype_template(scope);
+        cv::accessor(scope, proto, "unloadEventStart", get__PerformanceNavigationTiming__unloadEventStart, None);
+        cv::accessor(scope, proto, "unloadEventEnd", get__PerformanceNavigationTiming__unloadEventEnd, None);
+        cv::accessor(scope, proto, "domInteractive", get__PerformanceNavigationTiming__domInteractive, None);
+        cv::accessor(scope, proto, "domContentLoadedEventStart", get__PerformanceNavigationTiming__domContentLoadedEventStart, None);
+        cv::accessor(scope, proto, "domContentLoadedEventEnd", get__PerformanceNavigationTiming__domContentLoadedEventEnd, None);
+        cv::accessor(scope, proto, "domComplete", get__PerformanceNavigationTiming__domComplete, None);
+        cv::accessor(scope, proto, "loadEventStart", get__PerformanceNavigationTiming__loadEventStart, None);
+        cv::accessor(scope, proto, "loadEventEnd", get__PerformanceNavigationTiming__loadEventEnd, None);
+        cv::accessor(scope, proto, "type", get__PerformanceNavigationTiming__type, None);
+        cv::accessor(scope, proto, "redirectCount", get__PerformanceNavigationTiming__redirectCount, None);
+        cv::method(scope, proto.into(), "toJSON", op__PerformanceNavigationTiming__toJSON, 0);
+        crate::dom::hooks::template(scope, Iface::PerformanceNavigationTiming, f);
+        out.push(v8::Global::new(scope, f));
+    }
     { // PointerEvent
         let f = cv::interface(scope, "PointerEvent", ctor__PointerEvent);
         f.inherit(v8::Local::new(scope, &out[Iface::MouseEvent as usize]));
@@ -43200,8 +43892,11 @@ pub fn expose(scope: &mut v8::PinScope<'_, '_>, global: v8::Local<'_, v8::Object
     cv::expose(scope, global, &t[Iface::PerformanceEntry as usize], "PerformanceEntry");
     cv::expose(scope, global, &t[Iface::PerformanceMark as usize], "PerformanceMark");
     cv::expose(scope, global, &t[Iface::PerformanceMeasure as usize], "PerformanceMeasure");
+    cv::expose(scope, global, &t[Iface::PerformanceNavigation as usize], "PerformanceNavigation");
     cv::expose(scope, global, &t[Iface::PerformanceObserver as usize], "PerformanceObserver");
     cv::expose(scope, global, &t[Iface::PerformanceObserverEntryList as usize], "PerformanceObserverEntryList");
+    cv::expose(scope, global, &t[Iface::PerformanceResourceTiming as usize], "PerformanceResourceTiming");
+    cv::expose(scope, global, &t[Iface::PerformanceTiming as usize], "PerformanceTiming");
     cv::expose(scope, global, &t[Iface::PermissionStatus as usize], "PermissionStatus");
     cv::expose(scope, global, &t[Iface::Permissions as usize], "Permissions");
     cv::expose(scope, global, &t[Iface::Plugin as usize], "Plugin");
@@ -43330,6 +44025,7 @@ pub fn expose(scope: &mut v8::PinScope<'_, '_>, global: v8::Local<'_, v8::Object
     cv::expose(scope, global, &t[Iface::InputEvent as usize], "InputEvent");
     cv::expose(scope, global, &t[Iface::KeyboardEvent as usize], "KeyboardEvent");
     cv::expose(scope, global, &t[Iface::MouseEvent as usize], "MouseEvent");
+    cv::expose(scope, global, &t[Iface::PerformanceNavigationTiming as usize], "PerformanceNavigationTiming");
     cv::expose(scope, global, &t[Iface::PointerEvent as usize], "PointerEvent");
     cv::expose(scope, global, &t[Iface::SVGElement as usize], "SVGElement");
     cv::expose(scope, global, &t[Iface::SVGGradientElement as usize], "SVGGradientElement");
@@ -43415,6 +44111,7 @@ pub fn expose_worker(scope: &mut v8::PinScope<'_, '_>, global: v8::Local<'_, v8:
     cv::expose(scope, global, &t[Iface::PerformanceMeasure as usize], "PerformanceMeasure");
     cv::expose(scope, global, &t[Iface::PerformanceObserver as usize], "PerformanceObserver");
     cv::expose(scope, global, &t[Iface::PerformanceObserverEntryList as usize], "PerformanceObserverEntryList");
+    cv::expose(scope, global, &t[Iface::PerformanceResourceTiming as usize], "PerformanceResourceTiming");
     cv::expose(scope, global, &t[Iface::PermissionStatus as usize], "PermissionStatus");
     cv::expose(scope, global, &t[Iface::Permissions as usize], "Permissions");
     cv::expose(scope, global, &t[Iface::ProgressEvent as usize], "ProgressEvent");

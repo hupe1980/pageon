@@ -312,6 +312,24 @@ fn platform_load(
     }
 }
 
+/// Geometry Interfaces (`DOMMatrix`, `DOMPoint`, `DOMQuad`), evaluated on first use.
+const GEOMETRY: &str = include_str!("geometry.js");
+
+/// `host.geometry()`: evaluates [`GEOMETRY`] in the current context and returns its classes.
+fn geometry_load(
+    scope: &mut v8::PinScope,
+    _args: v8::FunctionCallbackArguments,
+    mut rv: v8::ReturnValue,
+) {
+    let Some(src) = v8::String::new(scope, GEOMETRY) else {
+        return;
+    };
+    v8::tc_scope!(let tc, scope);
+    if let Some(o) = v8::Script::compile(tc, src, None).and_then(|s| s.run(tc)) {
+        rv.set(o);
+    }
+}
+
 const PRELUDE: &str = r#"(() => {
   const host = globalThis.__pageon;
   delete globalThis.__pageon;
@@ -481,6 +499,20 @@ const PRELUDE: &str = r#"(() => {
       });
     }
   }
+  // Geometry interfaces: loaded on first use (see geometry.js).
+  {
+    const names = ['DOMPointReadOnly', 'DOMPoint', 'DOMQuad', 'DOMMatrixReadOnly', 'DOMMatrix',
+      ...(globalThis.Element ? ['WebKitCSSMatrix'] : [])];
+    const settle = (n, v) => Object.defineProperty(globalThis, n, { value: v, writable: true, configurable: true });
+    let all = null;
+    for (const n of names) {
+      Object.defineProperty(globalThis, n, {
+        configurable: true,
+        get() { if (!all) { all = host.geometry(); for (const k of names) settle(k, all[k]); } return all[n]; },
+        set(v) { settle(n, v); },
+      });
+    }
+  }
   // Streams: loaded on first use (see streams.rs).
   let streams = null;
   const loadStreams = () => {
@@ -549,7 +581,7 @@ const PRELUDE: &str = r#"(() => {
     });
   }
   if (globalThis.PerformanceObserver) {
-    const types = Object.freeze(['mark', 'measure']);
+    const types = Object.freeze(['mark', 'measure', 'navigation']);
     Object.defineProperty(PerformanceObserver, 'supportedEntryTypes', { get() { return types; }, configurable: true, enumerable: true });
   }
 })();"#;
@@ -984,7 +1016,15 @@ impl Engine {
         let Some(r) = self.realm(realm).cloned() else {
             return;
         };
-        r.st.borrow_mut().ready_state = state;
+        let now = {
+            let sh = r.shared.borrow();
+            sh.now - sh.origin
+        };
+        {
+            let mut st = r.st.borrow_mut();
+            st.ready_state = state;
+            crate::dom::navigation_timing::state(&mut st.milestones, state, now);
+        }
         let root = r.dom.borrow().root();
         self.fire(realm, Target::Node(root), "readystatechange", false);
     }
@@ -996,7 +1036,22 @@ impl Engine {
         }
         let (_, fired) = self.guarded(|e| {
             e.with_cx(realm, |cx| {
+                use crate::dom::navigation_timing as timing;
+                let own = match ty {
+                    "DOMContentLoaded" => true,
+                    "load" => matches!(target, Target::Window),
+                    _ => false,
+                };
+                if own {
+                    timing::event(cx, ty, false);
+                }
                 let _ = crate::dom::event_target::fire(cx, target, ty, bubbles, false);
+                if own {
+                    timing::event(cx, ty, true);
+                    if ty == "load" {
+                        timing::loaded(cx);
+                    }
+                }
             });
         });
         self.terminated(fired, ty);
@@ -2552,6 +2607,7 @@ pub(crate) fn fill_seam(scope: &mut v8::PinScope<'_, '_>, global: v8::Local<'_, 
         ("streams", v8::Function::new(scope, crate::streams::load)),
         ("idb", v8::Function::new(scope, crate::indexeddb::load)),
         ("platform", v8::Function::new(scope, platform_load)),
+        ("geometry", v8::Function::new(scope, geometry_load)),
         (
             "passkey",
             v8::Function::new(scope, crate::dom::credentials::host_call),
@@ -2591,6 +2647,9 @@ pub(crate) fn seam_refs(out: &mut Vec<v8::ExternalReference>) {
             function: platform_load.map_fn_to(),
         },
         R {
+            function: geometry_load.map_fn_to(),
+        },
+        R {
             function: crate::dom::credentials::host_call.map_fn_to(),
         },
     ]);
@@ -2623,6 +2682,7 @@ pub(crate) fn new_realm(
             current_script: None,
             written: None,
             ready_state: "loading",
+            milestones: Default::default(),
             mutations: 0,
             collections: std::collections::HashMap::new(),
             layout: None,

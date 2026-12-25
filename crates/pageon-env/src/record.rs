@@ -1222,10 +1222,10 @@ mod steps_tests {
 
     #[test]
     fn insufficient_identity_fails_before_playback() {
-        // `*` and names that are not HTTP tokens are refused. Other names (`Cookie`,
-        // `X-Private`) are selectors by name only: whether a request sent them, never what
+        // Names that are not HTTP tokens are refused. Other names (`Cookie`, `X-Private`)
+        // are selectors by name only: whether a request sent them, never what
         // it sent (`replay::tests`).
-        for vary in ["*", "Accept, *", "Bad Name", "Origin, a/b"] {
+        for vary in ["Bad Name", "Origin, a/b", "*, a b"] {
             let mut log = recorded();
             log.exchanges[0].headers.push(("Vary".into(), vary.into()));
             assert!(Recording::resume(log, 1, Nothing, true).is_err(), "{vary}");
@@ -1238,7 +1238,7 @@ mod steps_tests {
     }
 
     /// What the recorder writes, it reads: a request that sent a header its response varies
-    /// on (Next.js `RSC`, `X-Requested-With`), and one still on its way at the end.
+    /// on (Next.js `RSC`, `X-Requested-With`, and `*`), and one still on its way at the end.
     #[test]
     fn varied_headers_and_pending_requests_replay() {
         struct Pending;
@@ -1246,7 +1246,7 @@ mod steps_tests {
             fn fetch(&self, _: &Request) -> Result<Response, NetError> {
                 Ok(Response {
                     status: 200,
-                    headers: vec![("vary".into(), "RSC, X-Requested-With".into())],
+                    headers: vec![("vary".into(), "RSC, X-Requested-With, *".into())],
                     body: b"flight".to_vec(),
                     cache: crate::CacheUse::Network,
                 })

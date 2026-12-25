@@ -793,3 +793,66 @@ fn icon_links_carry_their_name() {
         assert!(!md.contains(out), "{out} is read:\n{md}");
     }
 }
+
+#[test]
+fn a_lone_teaser_is_not_the_page() {
+    let read = |body: &str| {
+        let log = log(vec![html("https://n.test/", body)]);
+        pageon::load("https://n.test/", &Replay::new(log), Default::default())
+            .unwrap_or_else(|e| panic!("{e}"))
+            .markdown(Viewport::default(), Budget::o200k(4000))
+    };
+    let stories: String = (0..20)
+        .map(|i| format!("<li><a href=/{i}>Story number {i} of the day</a></li>"))
+        .collect();
+    let lead = "<article><h2>Lead story</h2><p>Its first line.</p></article>";
+    let home = read(&format!(
+        "<nav>Sections</nav><div>{lead}<ul>{stories}</ul></div>"
+    ));
+    assert!(
+        home.contains("Lead story") && home.contains("Story number 19"),
+        "{home}"
+    );
+    assert!(!home.contains("Sections"), "{home}");
+    // An article with a list of other stories beside it stays the article.
+    let text = "<p>A paragraph of the article that says something at length.</p>".repeat(10);
+    let page = read(&format!(
+        "<article><h1>Title</h1>{text}</article><ul>{stories}</ul>"
+    ));
+    assert!(
+        page.contains("# Title") && !page.contains("Story number"),
+        "{page}"
+    );
+    // Text no one sees does not count.
+    let page = read(&format!(
+        "{lead}<div style='display:none'><ul>{stories}</ul></div><p>Other.</p>"
+    ));
+    assert!(
+        page.contains("Lead story") && !page.contains("Other."),
+        "{page}"
+    );
+}
+
+#[test]
+fn slides_behind_their_tabs_are_read() {
+    let slide = |n: u32, style: &str| {
+        format!(
+            "<li role=tabpanel id=s{n} aria-labelledby=t{n} style='{style}'><a href=/{n} aria-label='Open {n}'><p aria-hidden=true>Slide {n}</p><p style='display: none'>unseen</p></a></li>"
+        )
+    };
+    let body = format!(
+        "<style>ul {{ position: relative; overflow: hidden; width: 300px; height: 50px }}
+         li {{ position: absolute; width: 300px }}</style>
+         <main><ul>{}{}{}</ul><a role=tab id=t1 href=#s1>1</a><a role=tab id=t2 href=#s2>2</a></main>",
+        slide(1, ""),
+        slide(2, "left: 280px; padding-left: 50px' aria-hidden='true"),
+        slide(3, "left: 600px"),
+    );
+    let log = log(vec![html("https://n.test/", &body)]);
+    let md = pageon::load("https://n.test/", &Replay::new(log), Default::default())
+        .unwrap_or_else(|e| panic!("{e}"))
+        .markdown(Viewport::default(), Budget::o200k(4000));
+    // No tab opens the third: it stays hidden text.
+    assert!(md.contains("Slide 1") && md.contains("Slide 2"), "{md}");
+    assert!(!md.contains("Slide 3") && !md.contains("unseen"), "{md}");
+}

@@ -76,7 +76,7 @@ Selectors whose values are public are compared by value: `Accept-Language`,
 metadata fields `Sec-Fetch-Site`, `Sec-Fetch-Mode` and `Sec-Fetch-Dest`. Any other field
 a response varies on (`Cookie`, Next.js's `RSC`, `X-Requested-With`) is compared by whether
 the request sent it, never by what it sent: its value is not fingerprinted and not stored.
-`Vary: *` and malformed field names are refused.
+`Vary: *` names no field and adds nothing to compare. Malformed field names are refused.
 The comparison covers headers at the engine's fetch boundary.
 A response from a live server can still differ.
 

@@ -1,19 +1,19 @@
 //! User Timing (`performance.mark`, `measure`) and the Performance Timeline
-//! (`getEntries*`, `PerformanceObserver`) for `mark` and `measure` entries, on the virtual
-//! clock. Other entry types (`navigation`, `resource`, `paint`, …) are not recorded, and
-//! observing them observes nothing.
+//! (`getEntries*`, `PerformanceObserver`) for `mark`, `measure` and `navigation` entries, on the
+//! virtual clock. Other entry types (`resource`, `paint`, …) are not recorded, and observing
+//! them observes nothing.
 
 use crate::cv::{Cx, Error, Obj, R, Value};
 use crate::generated::{Iface, PerformanceMarkOptions, PerformanceObserverInit};
 use crate::realm::Slot;
 
 /// The entry types pageon records.
-pub const SUPPORTED: [&str; 2] = ["mark", "measure"];
+pub const SUPPORTED: [&str; 3] = ["mark", "measure", "navigation"];
 
-/// A `PerformanceMark` or `PerformanceMeasure`.
+/// A `PerformanceMark`, `PerformanceMeasure` or `PerformanceNavigationTiming`.
 #[derive(Debug, Clone)]
 pub struct Entry {
-    /// `mark` or `measure`.
+    /// `mark`, `measure` or `navigation`.
     pub kind: &'static str,
     /// `name`.
     pub name: String,
@@ -61,8 +61,14 @@ fn clone_detail(cx: &mut Cx<'_, '_, '_>, detail: Option<Value>) -> R<Option<Valu
 fn record(cx: &mut Cx<'_, '_, '_>, iface: Iface, e: Entry) -> Obj {
     let kind = e.kind;
     let id = cx.st().alloc(iface, Slot::PerfEntry(Box::new(e)));
+    cx.st().timing.push(id);
+    hand_to_observers(cx, id, kind);
+    Obj::Slab(id)
+}
+
+/// Hands an entry to the observers of its type.
+pub(crate) fn hand_to_observers(cx: &Cx<'_, '_, '_>, id: u32, kind: &str) {
     let mut st = cx.st();
-    st.timing.push(id);
     let observers = st.perf_observers.clone();
     for o in observers {
         if let Some(Slot::PerfObserver(d)) = st.slot_mut(o)
@@ -71,15 +77,15 @@ fn record(cx: &mut Cx<'_, '_, '_>, iface: Iface, e: Entry) -> Obj {
             d.buffer.push(id);
         }
     }
-    Obj::Slab(id)
 }
 
 /// Entries on the timeline, by start time, filtered.
 fn entries(cx: &Cx<'_, '_, '_>, name: Option<&str>, kind: Option<&str>) -> Vec<Obj> {
+    let navigation = crate::dom::navigation_timing::entry(cx);
     let st = cx.st();
-    let mut out: Vec<(f64, u32)> = st
-        .timing
+    let mut out: Vec<(f64, u32)> = navigation
         .iter()
+        .chain(&st.timing)
         .filter_map(|&id| match st.slot(id) {
             Some(Slot::PerfEntry(e))
                 if name.is_none_or(|n| e.name == n) && kind.is_none_or(|k| e.kind == k) =>
@@ -93,7 +99,6 @@ fn entries(cx: &Cx<'_, '_, '_>, name: Option<&str>, kind: Option<&str>) -> Vec<O
     out.into_iter().map(|(_, id)| Obj::Slab(id)).collect()
 }
 
-/// The start time of the latest mark named `name`.
 /// The `PerformanceTiming` attributes, which `measure` takes as mark names (User Timing).
 const TIMING: [&str; 21] = [
     "navigationStart",
@@ -119,14 +124,16 @@ const TIMING: [&str; 21] = [
     "loadEventEnd",
 ];
 
+/// The start time of the latest mark named `name`, or a navigation's timing point.
 fn mark_time(cx: &Cx<'_, '_, '_>, name: &str) -> R<f64> {
     let st = cx.st();
     let mark = st.timing.iter().rev().find_map(|&id| match st.slot(id) {
         Some(Slot::PerfEntry(e)) if e.kind == "mark" && e.name == name => Some(e.start),
         _ => None,
     });
-    // A navigation's timing points: the network takes no page time, so they are the origin.
-    mark.or_else(|| TIMING.contains(&name).then_some(0.0))
+    drop(st);
+    let point = || crate::dom::navigation_timing::point(cx, name).unwrap_or(0.0);
+    mark.or_else(|| TIMING.contains(&name).then(point))
         .ok_or_else(|| {
             Error::dom(
                 "SyntaxError",
@@ -319,7 +326,11 @@ pub mod performance_entry {
     }
 
     pub fn get_duration(cx: &mut Cx<'_, '_, '_>, this: Obj) -> R<f64> {
-        entry(cx, this, |e| e.duration)
+        let (kind, own) = entry(cx, this, |e| (e.kind, e.duration))?;
+        Ok(match kind {
+            "navigation" => crate::dom::navigation_timing::duration(cx),
+            _ => own,
+        })
     }
 
     pub fn to_json(cx: &mut Cx<'_, '_, '_>, this: Obj) -> R<Value> {
@@ -423,6 +434,7 @@ pub mod performance_observer {
         let buffered = if o.buffered.unwrap_or(false) && o.type_.is_some() {
             types
                 .iter()
+                .filter(|t| *t != "navigation" || crate::dom::navigation_timing::done(cx))
                 .flat_map(|t| entries(cx, None, Some(t)))
                 .filter_map(|e| e.slab().ok())
                 .collect()

@@ -17,6 +17,8 @@ All notable changes to this project are documented here. The format follows
 - CSS animations and transitions: elements show where they end, and `animationstart`, `animationend`, `transitionrun`, `transitionstart` and `transitionend` fire on the virtual clock. Dialogs and toasts that wait for them now close.
 - `getComputedStyle(element, "::before")` and `"::after"` answer for the pseudo-element, where many pages keep the name of their breakpoint.
 - Container queries: `@container` rules match the size their container is laid out with, so components show the variant that fits. `container`, `container-name` and `container-type` apply, with size containment.
+- `performance.timing`, `performance.navigation` and the `navigation` entry, on the page's clock; analytics beacons that read them no longer throw.
+- `DOMMatrix`, `DOMPoint` and `DOMQuad` (`WebKitCSSMatrix`), which carousels and drag code use.
 - `:indeterminate`, `:default`, `:in-range`, `:out-of-range` and `:lang()`, and `HTMLInputElement.indeterminate`. An indeterminate checkbox shows as `mixed`.
 
 ### Changed
@@ -37,6 +39,9 @@ All notable changes to this project are documented here. The format follows
 - Markdown leaves out list items with nothing to read, such as a carousel's dots.
 - Markdown keeps the space at the edge of an element (`<b>bold </b>next` read "boldnext"), sets flex and grid items apart ("Rust 90.8%", not "Rust90.8%"), and puts no space before punctuation in list items.
 - Icon links are in Markdown with their accessible name; they were missing with their target, on some sites the whole navigation.
+- Markdown of a home page that marks only its lead story as `<article>` is the page, not that one story.
+- Markdown reads a carousel's slides behind their tabs when they are list items.
+- A recording with a `Vary: *` response replays; it was refused.
 - Inline code in Markdown leaves out text the page does not render.
 
 ## [0.12.0] - 2026-12-25
