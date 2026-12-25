@@ -1309,7 +1309,7 @@ pub(crate) fn select_text(cx: &mut Cx<'_, '_, '_>, el: NodeId, text: &str) -> R<
     let (a, b) = (at(i, false), at(i + needle.len(), true));
     let host = editing_host(&cx.dom(), el);
     if let Some(h) = host
-        && cx.st().focused != Some(h)
+        && cx.dom().focused() != Some(h)
     {
         crate::dom::event_target::move_focus(cx, Some(h))?;
     }
@@ -1484,7 +1484,7 @@ fn selection_clip(cx: &mut Cx<'_, '_, '_>, focus: Option<NodeId>) -> Option<Clip
 }
 
 fn clipboard_target(cx: &Cx<'_, '_, '_>) -> Option<NodeId> {
-    let focused = cx.st().focused.filter(|&f| cx.dom().get(f).is_some());
+    let focused = cx.dom().focused().filter(|&f| cx.dom().get(f).is_some());
     focused
         .or_else(|| {
             current(cx).map(|(s, _, _, _)| {
@@ -1552,7 +1552,7 @@ pub(crate) fn copy(cx: &mut Cx<'_, '_, '_>, cut: bool) -> R<()> {
     let Some(target) = clipboard_target(cx) else {
         return Ok(());
     };
-    let focus = cx.st().focused;
+    let focus = cx.dom().focused();
     let (go, dt) = clipboard_event(
         cx,
         target,
@@ -1616,7 +1616,7 @@ const COMMANDS: &[&str] = &[
 ];
 
 fn focused_editable(cx: &Cx<'_, '_, '_>) -> Option<NodeId> {
-    let f = cx.st().focused.filter(|&f| cx.dom().get(f).is_some())?;
+    let f = cx.dom().focused().filter(|&f| cx.dom().get(f).is_some())?;
     place(cx, f).map(|_| f)
 }
 
@@ -1632,7 +1632,7 @@ pub(crate) fn exec(cx: &mut Cx<'_, '_, '_>, command: &str, value: &str) -> R<boo
             Ok(true)
         }
         "selectall" => {
-            let f = cx.st().focused;
+            let f = cx.dom().focused();
             select_all(cx, f)?;
             Ok(true)
         }

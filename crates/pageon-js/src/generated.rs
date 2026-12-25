@@ -22441,6 +22441,26 @@ fn set__HTMLInputElement__formTarget(scope: &mut v8::PinScope, args: v8::Functio
 }
 
 #[allow(non_snake_case, unused_variables, clippy::let_unit_value, clippy::unit_arg)]
+fn get__HTMLInputElement__indeterminate(scope: &mut v8::PinScope, args: v8::FunctionCallbackArguments, mut rv: v8::ReturnValue) {
+    cv::call(scope, &args, &mut rv, |cx, args| {
+        let this = cx.this(args, Iface::HTMLInputElement)?;
+        let r: bool = crate::dom::html_input_element::get_indeterminate(cx, this)?;
+        cx.ret(r)
+    });
+}
+
+#[allow(non_snake_case, unused_variables, clippy::let_unit_value, clippy::unit_arg)]
+fn set__HTMLInputElement__indeterminate(scope: &mut v8::PinScope, args: v8::FunctionCallbackArguments, mut rv: v8::ReturnValue) {
+    cv::call(scope, &args, &mut rv, |cx, args| {
+        let this = cx.this(args, Iface::HTMLInputElement)?;
+        let v = args.get(0);
+        let a0: bool = cv::boolean(cx, v);
+        crate::dom::html_input_element::set_indeterminate(cx, this, a0)?;
+        cx.ret(())
+    });
+}
+
+#[allow(non_snake_case, unused_variables, clippy::let_unit_value, clippy::unit_arg)]
 fn get__HTMLInputElement__max(scope: &mut v8::PinScope, args: v8::FunctionCallbackArguments, mut rv: v8::ReturnValue) {
     cv::call(scope, &args, &mut rv, |cx, args| {
         let this = cx.this(args, Iface::HTMLInputElement)?;
@@ -36784,6 +36804,8 @@ pub fn external_refs(out: &mut Vec<v8::ExternalReference>) {
     out.push(v8::ExternalReference { function: set__HTMLInputElement__formNoValidate.map_fn_to() });
     out.push(v8::ExternalReference { function: get__HTMLInputElement__formTarget.map_fn_to() });
     out.push(v8::ExternalReference { function: set__HTMLInputElement__formTarget.map_fn_to() });
+    out.push(v8::ExternalReference { function: get__HTMLInputElement__indeterminate.map_fn_to() });
+    out.push(v8::ExternalReference { function: set__HTMLInputElement__indeterminate.map_fn_to() });
     out.push(v8::ExternalReference { function: get__HTMLInputElement__max.map_fn_to() });
     out.push(v8::ExternalReference { function: set__HTMLInputElement__max.map_fn_to() });
     out.push(v8::ExternalReference { function: get__HTMLInputElement__maxLength.map_fn_to() });
@@ -40664,6 +40686,7 @@ pub fn templates(scope: &mut v8::PinScope<'_, '_, ()>) -> Vec<v8::Global<v8::Fun
         cv::accessor(scope, proto, "files", get__HTMLInputElement__files, Some(set__HTMLInputElement__files.map_fn_to()));
         cv::accessor(scope, proto, "formNoValidate", get__HTMLInputElement__formNoValidate, Some(set__HTMLInputElement__formNoValidate.map_fn_to()));
         cv::accessor(scope, proto, "formTarget", get__HTMLInputElement__formTarget, Some(set__HTMLInputElement__formTarget.map_fn_to()));
+        cv::accessor(scope, proto, "indeterminate", get__HTMLInputElement__indeterminate, Some(set__HTMLInputElement__indeterminate.map_fn_to()));
         cv::accessor(scope, proto, "max", get__HTMLInputElement__max, Some(set__HTMLInputElement__max.map_fn_to()));
         cv::accessor(scope, proto, "maxLength", get__HTMLInputElement__maxLength, Some(set__HTMLInputElement__maxLength.map_fn_to()));
         cv::accessor(scope, proto, "min", get__HTMLInputElement__min, Some(set__HTMLInputElement__min.map_fn_to()));

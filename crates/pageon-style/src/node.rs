@@ -65,8 +65,6 @@ pub(crate) struct Markers {
     pub(crate) popover_open: bool,
     pub(crate) scripting: bool,
     pub(crate) top_layer: bool,
-    /// A custom element whose definition ran (`:defined`).
-    pub(crate) defined: bool,
 }
 
 impl Markers {
@@ -129,6 +127,22 @@ pub(crate) struct Tree<'a> {
     pub(crate) hints: &'a [crate::HintCell],
     /// The hint cells this restyle filled.
     pub(crate) hints_filled: std::cell::RefCell<Vec<u32>>,
+    /// The element whose language was asked for last, and the answer: sheets ask for one
+    /// element many times (a rule per language).
+    pub(crate) language: std::cell::Cell<Option<(NodeId, Option<&'a str>)>>,
+}
+
+impl<'a> Tree<'a> {
+    fn language(&self, id: NodeId) -> Option<&'a str> {
+        if let Some((of, l)) = self.language.get()
+            && of == id
+        {
+            return l;
+        }
+        let l = crate::state::language(self.dom, id);
+        self.language.set(Some((id, l)));
+        l
+    }
 }
 
 /// One node's handle: its tree and id.
@@ -499,98 +513,15 @@ impl Element for N<'_> {
         pseudo_class: &NonTSPseudoClass,
         _context: &mut MatchingContext<Self::Impl>,
     ) -> bool {
-        let state = self.slot().state;
-        let dom = self.t.dom;
-        let id = self.id;
-        let form_control = || {
-            ["input", "select", "textarea"]
-                .iter()
-                .any(|t| crate::node::is(self, t))
-        };
-        // Validity as constraint validation sees it: forms and fieldsets by their controls;
-        // elements barred from validation are neither valid nor invalid.
-        let invalid = || -> Option<bool> {
-            if crate::node::is(self, "form") || crate::node::is(self, "fieldset") {
-                Some(pageon_dom::forms::has_invalid(dom, id))
-            } else if pageon_dom::forms::barred(dom, id) {
-                None
-            } else {
-                Some(!pageon_dom::forms::validity(dom, id).valid())
-            }
-        };
-        let user =
-            || dom.control(id).is_some_and(|c| c.user_validity) && !crate::node::is(self, "form");
-        let text_value = || {
-            dom.control(id)
-                .and_then(|c| c.value.clone())
-                .or_else(|| self.attr("value").map(str::to_string))
-                .unwrap_or_default()
-        };
-        match pseudo_class {
-            NonTSPseudoClass::Active => state.contains(ElementState::ACTIVE),
-            NonTSPseudoClass::AnyLink => state.intersects(ElementState::VISITED_OR_UNVISITED),
-            NonTSPseudoClass::Checked => state.contains(ElementState::CHECKED),
-            NonTSPseudoClass::Disabled => state.contains(ElementState::DISABLED),
-            NonTSPseudoClass::Enabled => state.contains(ElementState::ENABLED),
-            NonTSPseudoClass::Focus => state.contains(ElementState::FOCUS),
-            NonTSPseudoClass::Hover => state.contains(ElementState::HOVER),
-            NonTSPseudoClass::Link => state.contains(ElementState::UNVISITED),
-            NonTSPseudoClass::PopoverOpen => dom.popover_open(id),
-            NonTSPseudoClass::Modal => self.slot().markers.top_layer,
-            NonTSPseudoClass::MozTableBorderNonzero => {
-                crate::node::is(self, "table") && self.attr("border").is_some_and(border_nonzero)
-            }
-            NonTSPseudoClass::Open => {
-                (crate::node::is(self, "details") || crate::node::is(self, "dialog"))
-                    && self.attr("open").is_some()
-            }
-            NonTSPseudoClass::Valid => invalid() == Some(false),
-            NonTSPseudoClass::Invalid => invalid() == Some(true),
-            NonTSPseudoClass::UserValid => user() && invalid() == Some(false),
-            NonTSPseudoClass::UserInvalid => user() && invalid() == Some(true),
-            NonTSPseudoClass::Required => form_control() && self.attr("required").is_some(),
-            NonTSPseudoClass::Optional => form_control() && self.attr("required").is_none(),
-            NonTSPseudoClass::PlaceholderShown => {
-                (crate::node::is(self, "input") || crate::node::is(self, "textarea"))
-                    && self.attr("placeholder").is_some()
-                    && text_value().is_empty()
-            }
-            NonTSPseudoClass::ReadWrite | NonTSPseudoClass::ReadOnly => {
-                let editable = ((crate::node::is(self, "input")
-                    || crate::node::is(self, "textarea"))
-                    && self.attr("readonly").is_none()
-                    && !state.contains(ElementState::DISABLED))
-                    || self
-                        .attr("contenteditable")
-                        .is_some_and(|v| v.is_empty() || v.eq_ignore_ascii_case("true"));
-                editable == matches!(pseudo_class, NonTSPseudoClass::ReadWrite)
-            }
-            NonTSPseudoClass::CustomState(name) => dom
-                .internals(id)
-                .is_some_and(|i| i.states.iter().any(|s| s.as_str() == &*name.0)),
-            NonTSPseudoClass::Defined => {
-                self.slot().markers.defined
-                    || self
-                        .element()
-                        .is_none_or(|(n, _)| !pageon_dom::is_custom_name(&n.local))
-            }
-            NonTSPseudoClass::FocusWithin
-            | NonTSPseudoClass::FocusVisible
-            | NonTSPseudoClass::Fullscreen
-            | NonTSPseudoClass::Indeterminate
-            | NonTSPseudoClass::Lang(_)
-            | NonTSPseudoClass::MozInert
-            | NonTSPseudoClass::MozTopmostModal
-            | NonTSPseudoClass::Target
-            | NonTSPseudoClass::Visited
-            | NonTSPseudoClass::Autofill
-            | NonTSPseudoClass::Default
-            | NonTSPseudoClass::InRange
-            | NonTSPseudoClass::OutOfRange
-            | NonTSPseudoClass::MozMeterOptimum
-            | NonTSPseudoClass::MozMeterSubOptimum
-            | NonTSPseudoClass::MozMeterSubSubOptimum => false,
+        if let NonTSPseudoClass::Lang(range) = pseudo_class {
+            return self.match_element_lang(None, range);
         }
+        let state = pseudo_class.state_flag();
+        if state.is_empty() {
+            let page = crate::Page::default();
+            return crate::matches_pseudo_class(self.t.dom, self.id, page, pseudo_class);
+        }
+        self.slot().state.intersects(state)
     }
 
     fn match_pseudo_element(
@@ -928,15 +859,25 @@ impl<'a> TElement for N<'a> {
     }
 
     fn lang_attr(&self) -> Option<style::selector_parser::AttrValue> {
-        None
+        self.attr("xml:lang")
+            .or_else(|| self.attr("lang"))
+            .map(style::selector_parser::AttrValue::from)
     }
 
     fn match_element_lang(
         &self,
-        _override_lang: Option<Option<style::selector_parser::AttrValue>>,
-        _value: &style::selector_parser::Lang,
+        override_lang: Option<Option<style::selector_parser::AttrValue>>,
+        value: &style::selector_parser::Lang,
     ) -> bool {
-        false
+        match override_lang {
+            Some(lang) => {
+                lang.is_some_and(|l| style::selector_parser::extended_filtering(&l, value))
+            }
+            None => self
+                .t
+                .language(self.id)
+                .is_some_and(|l| style::selector_parser::extended_filtering(l, value)),
+        }
     }
 
     fn is_html_document_body_element(&self) -> bool {

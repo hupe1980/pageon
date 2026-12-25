@@ -614,10 +614,11 @@ pub mod parent_node {
 
     pub fn query_selector(cx: &mut Cx<'_, '_, '_>, this: Obj, selector: String) -> R<Option<Obj>> {
         let s = crate::select::parse(&selector)?;
-        let (focused, modals) = super::super::sel_ctx(cx);
-        let ctx = crate::select::Ctx {
-            focused,
-            modals: &modals,
+        let (modals, defined) = super::super::sel_ctx(cx, &selector);
+        let ctx = pageon_style::Page {
+            top_layer: &modals,
+            defined: &defined,
+            linked: &[],
         };
         Ok(s.query(&cx.dom(), this.node()?, ctx, true)
             .first()
@@ -627,10 +628,11 @@ pub mod parent_node {
 
     pub fn query_selector_all(cx: &mut Cx<'_, '_, '_>, this: Obj, selector: String) -> R<Obj> {
         let s = crate::select::parse(&selector)?;
-        let (focused, modals) = super::super::sel_ctx(cx);
-        let ctx = crate::select::Ctx {
-            focused,
-            modals: &modals,
+        let (modals, defined) = super::super::sel_ctx(cx, &selector);
+        let ctx = pageon_style::Page {
+            top_layer: &modals,
+            defined: &defined,
+            linked: &[],
         };
         let found = s.query(&cx.dom(), this.node()?, ctx, false);
         Ok(cx.alloc(Iface::NodeList, Slot::Static(found)))

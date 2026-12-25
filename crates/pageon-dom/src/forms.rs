@@ -285,6 +285,14 @@ pub fn disabled(dom: &Dom, id: NodeId) -> bool {
     false
 }
 
+/// A control whose value the user can change (`:read-write` on controls).
+pub fn read_write(dom: &Dom, id: NodeId) -> bool {
+    let Some(n) = dom.get(id) else { return false };
+    (n.is_html("textarea") || (n.is_html("input") && readonly_applies(&input_type(dom, id))))
+        && n.attr("readonly").is_none()
+        && !disabled(dom, id)
+}
+
 /// Barred from constraint validation (`willValidate` false).
 pub fn barred(dom: &Dom, id: NodeId) -> bool {
     let Some(n) = dom.get(id) else { return true };

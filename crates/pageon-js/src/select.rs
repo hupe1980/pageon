@@ -4,6 +4,7 @@ use std::cell::RefCell;
 use std::ptr::NonNull;
 
 use pageon_dom::{Dom, Edge, NodeData, NodeId};
+use pageon_style::Page;
 use selectors::attr::{AttrSelectorOperation, CaseSensitivity, NamespaceConstraint};
 use selectors::matching::{
     ElementSelectorFlags, MatchingContext, MatchingForInvalidation, MatchingMode,
@@ -18,20 +19,11 @@ use style::{LocalName, Namespace};
 
 use crate::cv::{Error, R};
 
-/// State the pseudo-classes read.
-#[derive(Debug, Clone, Copy)]
-pub struct Ctx<'a> {
-    /// The focused element.
-    pub focused: Option<NodeId>,
-    /// Open modal dialogs.
-    pub modals: &'a [NodeId],
-}
-
 #[derive(Clone, Copy)]
 struct El<'a> {
     dom: &'a Dom,
     id: NodeId,
-    cx: Ctx<'a>,
+    cx: Page<'a>,
 }
 
 impl std::fmt::Debug for El<'_> {
@@ -64,32 +56,6 @@ impl<'a> El<'a> {
 
     fn is(&self, local: &str) -> bool {
         self.node().is_some_and(|n| n.is_html(local))
-    }
-
-    fn checked(&self) -> bool {
-        (self.is("input")
-            && self.attr("type").is_some_and(|t| {
-                t.eq_ignore_ascii_case("checkbox") || t.eq_ignore_ascii_case("radio")
-            })
-            && self.attr("checked").is_some())
-            || (self.is("option") && self.attr("selected").is_some())
-    }
-
-    fn disabled(&self) -> bool {
-        if pageon_dom::forms::is_form_associated(self.dom, self.id) {
-            return pageon_dom::forms::disabled(self.dom, self.id);
-        }
-        let form = [
-            "button", "input", "select", "textarea", "optgroup", "option", "fieldset",
-        ]
-        .iter()
-        .any(|t| self.is(t));
-        form && (self.attr("disabled").is_some()
-            || std::iter::successors(self.dom.parent(self.id), |&p| self.dom.parent(p)).any(|p| {
-                self.dom
-                    .get(p)
-                    .is_some_and(|n| n.is_html("fieldset") && n.attr("disabled").is_some())
-            }))
     }
 }
 
@@ -193,75 +159,7 @@ impl selectors::Element for El<'_> {
         pc: &NonTSPseudoClass,
         _: &mut MatchingContext<'_, Self::Impl>,
     ) -> bool {
-        match pc {
-            NonTSPseudoClass::Checked => self.checked(),
-            NonTSPseudoClass::Disabled => self.disabled(),
-            NonTSPseudoClass::Enabled => {
-                [
-                    "button", "input", "select", "textarea", "optgroup", "option", "fieldset",
-                ]
-                .iter()
-                .any(|t| self.is(t))
-                    && !self.disabled()
-            }
-            NonTSPseudoClass::AnyLink | NonTSPseudoClass::Link => {
-                (self.is("a") || self.is("area")) && self.attr("href").is_some()
-            }
-            NonTSPseudoClass::Focus | NonTSPseudoClass::FocusVisible => {
-                self.cx.focused == Some(self.id)
-            }
-            NonTSPseudoClass::FocusWithin => self
-                .cx
-                .focused
-                .is_some_and(|f| self.dom.is_inclusive_ancestor(self.id, f)),
-            NonTSPseudoClass::Required => {
-                (self.is("input") || self.is("select") || self.is("textarea"))
-                    && self.attr("required").is_some()
-            }
-            NonTSPseudoClass::Optional => {
-                (self.is("input") || self.is("select") || self.is("textarea"))
-                    && self.attr("required").is_none()
-            }
-            NonTSPseudoClass::Valid | NonTSPseudoClass::Invalid => {
-                use pageon_dom::forms;
-                let invalid = if self.is("form") || self.is("fieldset") {
-                    Some(forms::has_invalid(self.dom, self.id))
-                } else {
-                    (!forms::barred(self.dom, self.id))
-                        .then(|| !forms::validity(self.dom, self.id).valid())
-                };
-                invalid.is_some_and(|i| i == matches!(pc, NonTSPseudoClass::Invalid))
-            }
-            NonTSPseudoClass::UserInvalid => pageon_dom::forms::user_invalid(self.dom, self.id),
-            NonTSPseudoClass::UserValid => {
-                use pageon_dom::forms;
-                self.dom.control(self.id).is_some_and(|c| c.user_validity)
-                    && !forms::barred(self.dom, self.id)
-                    && forms::validity(self.dom, self.id).valid()
-            }
-            NonTSPseudoClass::CustomState(state) => {
-                let name = state.0.to_string();
-                self.dom
-                    .internals(self.id)
-                    .is_some_and(|i| i.states.contains(&name))
-            }
-            NonTSPseudoClass::ReadOnly => {
-                !(self.is("input") || self.is("textarea")) || self.attr("readonly").is_some()
-            }
-            NonTSPseudoClass::ReadWrite => {
-                (self.is("input") || self.is("textarea")) && self.attr("readonly").is_none()
-            }
-            NonTSPseudoClass::PlaceholderShown => {
-                self.attr("placeholder").is_some() && self.attr("value").is_none_or(str::is_empty)
-            }
-            NonTSPseudoClass::Modal => self.cx.modals.contains(&self.id),
-            NonTSPseudoClass::PopoverOpen => self.dom.popover_open(self.id),
-            NonTSPseudoClass::Open => {
-                (self.is("details") || self.is("dialog")) && self.attr("open").is_some()
-            }
-            NonTSPseudoClass::Defined => true,
-            _ => false,
-        }
+        pageon_style::matches_pseudo_class(self.dom, self.id, self.cx, pc)
     }
 
     fn match_pseudo_element(
@@ -406,7 +304,7 @@ impl Selectors {
     }
 
     /// Whether element `id` matches; `:scope` is `scope`.
-    pub fn matches(&self, dom: &Dom, id: NodeId, scope: NodeId, cx: Ctx<'_>) -> bool {
+    pub fn matches(&self, dom: &Dom, id: NodeId, scope: NodeId, cx: Page<'_>) -> bool {
         El::is_element(dom, id)
             && self.matching(dom, scope, |mc| {
                 selectors::matching::matches_selector_list(&self.0, El { dom, id, cx }, mc)
@@ -414,7 +312,7 @@ impl Selectors {
     }
 
     /// The nearest of `id` and its ancestors that matches; `:scope` is `id`.
-    pub fn closest(&self, dom: &Dom, id: NodeId, cx: Ctx<'_>) -> Option<NodeId> {
+    pub fn closest(&self, dom: &Dom, id: NodeId, cx: Page<'_>) -> Option<NodeId> {
         self.matching(dom, id, |mc| {
             std::iter::successors(Some(id), |&n| dom.parent(n))
                 .filter(|&n| El::is_element(dom, n))
@@ -425,7 +323,7 @@ impl Selectors {
     }
 
     /// Matching descendants of `root` in tree order (`first`: stop at the first).
-    pub fn query(&self, dom: &Dom, root: NodeId, cx: Ctx<'_>, first: bool) -> Vec<NodeId> {
+    pub fn query(&self, dom: &Dom, root: NodeId, cx: Page<'_>, first: bool) -> Vec<NodeId> {
         let mut out = Vec::new();
         self.matching(dom, root, |mc| {
             // Whether the query goes on after `id`.
@@ -509,9 +407,10 @@ mod tests {
     use super::*;
     use pageon_dom::{ParseOptions, parse_document};
 
-    const NONE: Ctx<'static> = Ctx {
-        focused: None,
-        modals: &[],
+    const NONE: Page<'static> = Page {
+        top_layer: &[],
+        defined: &[],
+        linked: &[],
     };
 
     /// A query answers as asking each descendant does, wherever it starts.

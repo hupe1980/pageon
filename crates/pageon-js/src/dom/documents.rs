@@ -683,7 +683,7 @@ pub mod document_or_shadow_root {
     /// root, the focused element in its tree (or a host within it).
     pub fn get_active_element(cx: &mut Cx<'_, '_, '_>, this: Obj) -> R<Option<Obj>> {
         let me = this.node()?;
-        let focused = cx.st().focused;
+        let focused = cx.dom().focused();
         let dom = cx.dom();
         if dom.root() == me {
             return Ok(focused

@@ -1617,7 +1617,7 @@ impl Engine {
         self.activate(realm);
         self.input(realm, "focus", |cx| {
             crate::dom::event_target::move_focus(cx, Some(node))?;
-            Ok(cx.st().focused == Some(node) && crate::dom::input::editable(cx, node).is_some())
+            Ok(cx.dom().focused() == Some(node) && crate::dom::input::editable(cx, node).is_some())
         })
         .unwrap_or(false)
     }
@@ -1720,7 +1720,7 @@ impl Engine {
                 crate::dom::event_target::move_focus(cx, Some(n))?;
                 crate::dom::editing::caret_to_end(cx, n)?;
             }
-            let focused = cx.st().focused;
+            let focused = cx.dom().focused();
             let editable = focused.is_some_and(|f| crate::dom::input::editable(cx, f).is_some());
             crate::dom::input::paste_text(cx, text)?;
             Ok(editable)
@@ -1748,13 +1748,13 @@ impl Engine {
 
     /// The focused element of a realm, if any.
     pub fn focused(&self, realm: usize) -> Option<NodeId> {
-        self.realm(realm).and_then(|r| r.st.borrow().focused)
+        self.realm(realm).and_then(|r| r.dom.borrow().focused())
     }
 
     /// Whether the focused element of a realm takes text.
     pub fn focused_editable(&self, realm: usize) -> bool {
         self.realm(realm).is_some_and(|r| {
-            let focused = r.st.borrow().focused;
+            let focused = r.dom.borrow().focused();
             focused.is_some_and(|f| {
                 let dom = r.dom.borrow();
                 dom.get(f).is_some_and(|n| {
@@ -2031,7 +2031,7 @@ impl Engine {
     pub fn focus_seq(&self, realm: usize) -> u64 {
         self.realm(realm).map_or(0, |r| {
             let st = r.st.borrow();
-            if st.focused.is_some() {
+            if r.dom.borrow().focused().is_some() {
                 st.focus_seq
             } else {
                 0
@@ -2066,11 +2066,16 @@ impl Engine {
         }
     }
 
-    /// Changes to this engine's documents so far (see `Dom::changes`).
-    pub fn dom_changes(&self) -> u64 {
+    /// Changes to this engine's documents so far: edits (`Dom::edits`), and restyles that a
+    /// layout shows. Focus or the pointer elsewhere is a change only when a stylesheet makes
+    /// one of it (a menu that opens while it is hovered).
+    pub fn page_changes(&self) -> u64 {
         self.realms
             .iter()
-            .map(|(_, r)| r.dom.try_borrow().map_or(0, |d| d.changes()))
+            .map(|(_, r)| {
+                let _ = r.layout();
+                r.dom.try_borrow().map_or(0, |d| d.edits()) + r.st.borrow().reshaped
+            })
             .sum()
     }
 
@@ -2595,10 +2600,10 @@ pub(crate) fn new_realm(
             viewport: cfg.viewport,
             stylesheets: cfg.stylesheets,
             modals: Vec::new(),
-            focused: None,
             navigator: cfg.navigator,
             frames_changed: false,
             layouts: 0,
+            reshaped: 0,
             started_scripts: Default::default(),
             force_async: Default::default(),
             dialog_return: Default::default(),
@@ -2624,7 +2629,6 @@ pub(crate) fn new_realm(
             popups_more: 0,
             requests_made: 0,
             modules_loaded: 0,
-            hovered: None,
             pressed: None,
             mods: Default::default(),
             timing: Vec::new(),

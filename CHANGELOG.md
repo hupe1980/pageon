@@ -13,6 +13,8 @@ All notable changes to this project are documented here. The format follows
 ### Added
 
 - `:has()` and `:nth-child(… of …)` in script selectors and stylesheets. Before, such a rule was dropped and such a query threw a `SyntaxError`.
+- `:hover`, `:active`, `:focus`, `:focus-within` and `:target` in stylesheets: a menu that a stylesheet opens on hover opens when the agent hovers it.
+- `:indeterminate`, `:default`, `:in-range`, `:out-of-range` and `:lang()`, and `HTMLInputElement.indeterminate`. An indeterminate checkbox shows as `mixed`.
 
 ### Changed
 
@@ -23,6 +25,8 @@ All notable changes to this project are documented here. The format follows
 
 - `:scope` in `querySelector`, `querySelectorAll`, `matches` and `closest` is the element asked.
 - Class and id selectors ignore case in quirks mode documents.
+- `:checked`, `:placeholder-shown`, `:disabled`, `:read-write` and `:defined` in `querySelector` and `matches` read the live state, not the markup.
+- A drop-down shows the right option after a script changes an option's `disabled` or `selected` attribute.
 - Markdown leaves out list items with nothing to read, such as a carousel's dots.
 
 ## [0.12.0] - 2026-12-25

@@ -230,24 +230,16 @@ const PAGE: f64 = 0.875;
 pub(crate) fn to_fragment(cx: &Cx<'_, '_, '_>, fragment: &str) -> bool {
     let decoded = percent_decode(fragment);
     if decoded.is_empty() || decoded.eq_ignore_ascii_case("top") {
+        cx.dom_mut().point(pageon_dom::Pointed::Target, None);
         return set(cx, Scroller::Viewport, 0.0, 0.0);
     }
     let target = {
         let dom = cx.dom();
-        let by = |attr: &str, tag: Option<&str>| {
-            dom.traverse(dom.root()).find_map(|e| match e {
-                pageon_dom::Edge::Enter(n)
-                    if dom.get(n).is_some_and(|x| {
-                        x.attr(attr) == Some(decoded.as_str()) && tag.is_none_or(|t| x.is_html(t))
-                    }) =>
-                {
-                    Some(n)
-                }
-                _ => None,
-            })
-        };
-        by("id", None).or_else(|| by("name", Some("a")))
+        let root = dom.root();
+        dom.find_by_id(root, &decoded)
+            .or_else(|| dom.find_by_name(root, &decoded, |n| n.is_html("a")))
     };
+    cx.dom_mut().point(pageon_dom::Pointed::Target, target);
     target.is_some_and(|t| into_view(cx, t, "start", "nearest", false))
 }
 

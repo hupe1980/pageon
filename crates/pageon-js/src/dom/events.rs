@@ -476,8 +476,10 @@ pub mod event_target {
             )
         };
         let before = crate::dom::html_input_element::checked(cx, el);
+        let mixed = checkbox && cx.dom().control(el).is_some_and(|c| c.indeterminate);
         if checkbox {
             crate::dom::html_input_element::set_checked_state(cx, el, !before);
+            cx.dom_mut().control_mut(el).indeterminate = false;
         } else if radio {
             crate::dom::html_input_element::set_checked_state(cx, el, true);
         }
@@ -511,6 +513,7 @@ pub mod event_target {
         let ok = dispatch(cx, Target::Node(el), e)?;
         if !ok && (checkbox || radio) {
             crate::dom::html_input_element::set_checked_state(cx, el, before);
+            cx.dom_mut().control_mut(el).indeterminate = mixed;
         } else if checkbox || radio {
             fire(cx, Target::Node(el), "input", true, false)?;
             fire(cx, Target::Node(el), "change", true, false)?;
@@ -523,11 +526,11 @@ pub mod event_target {
 
     /// Moves focus, firing `blur`/`focusout` and `focus`/`focusin`.
     pub fn move_focus(cx: &mut Cx<'_, '_, '_>, to: Option<NodeId>) -> R<()> {
-        let from = cx.st().focused;
+        let from = cx.dom().focused();
         if from == to {
             return Ok(());
         }
-        cx.st().focused = to;
+        cx.dom_mut().point(pageon_dom::Pointed::Focus, to);
         cx.st().focus_seq = crate::realm::next_focus_seq();
         let focus_event =
             |cx: &mut Cx<'_, '_, '_>, ty: &str, bubbles: bool, related: Option<NodeId>| {

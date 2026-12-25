@@ -292,6 +292,8 @@ pub struct Dom {
     pub(crate) ranges: crate::ranges::Ranges,
     /// Mutable accesses so far (see [`Dom::changes`]).
     changes: u64,
+    /// Those of `changes` that only point elsewhere.
+    pub(crate) pointings: u64,
     /// Open popovers, in the order they were shown.
     popovers: Vec<NodeId>,
     /// Changes styles depend on, since the style system last took them.
@@ -299,6 +301,7 @@ pub struct Dom {
     /// Nodes created since the style system last took the changes (`None`: more than
     /// [`CREATED_MAX`], or a new document).
     created: Option<Vec<NodeId>>,
+    pub(crate) pointing: crate::pointed::Pointing,
     /// Nodes by `id` and `name`.
     pub(crate) index: crate::index::Index,
 }
@@ -335,6 +338,8 @@ pub enum StyleChange {
         /// The element.
         element: NodeId,
     },
+    /// Another element is hovered, pressed, focused or the target.
+    Pointed,
     /// Stylesheets may have changed: a `<style>` or `<link>` came, went or changed, a
     /// script changed a sheet through the CSSOM, or adopted sheets were set.
     Sheets,
@@ -395,6 +400,8 @@ pub struct ControlState {
     pub checked: Option<bool>,
     /// The current selectedness (`option`).
     pub selected: Option<bool>,
+    /// Neither checked nor unchecked to the eye (a checkbox's `indeterminate`).
+    pub indeterminate: bool,
     /// The selection in the value: start, end (UTF-16) and direction; `None` is a caret at
     /// the end.
     pub selection: Option<(u32, u32, crate::Direction)>,
@@ -432,6 +439,7 @@ impl Dom {
             style_log: vec![StyleChange::All],
             created: None,
             changes: 0,
+            pointings: 0,
             shadow: foldhash::HashMap::default(),
             scopes: foldhash::HashMap::default(),
             internals: foldhash::HashMap::default(),
@@ -441,6 +449,7 @@ impl Dom {
             script_lines: foldhash::HashMap::default(),
             ranges: crate::ranges::Ranges::default(),
             popovers: Vec::new(),
+            pointing: [None; 4],
             index: crate::index::Index::default(),
         };
         dom.root = dom.create(NodeData::Document);
@@ -490,6 +499,11 @@ impl Dom {
     /// access counts, so it may grow without a visible change, never the reverse).
     pub fn changes(&self) -> u64 {
         self.changes
+    }
+
+    /// [`Self::changes`] without those that only point elsewhere ([`Self::point`]).
+    pub fn edits(&self) -> u64 {
+        self.changes - self.pointings
     }
 
     /// The document node.
@@ -666,6 +680,7 @@ impl Dom {
             (n.parent, n.prev_sibling, n.next_sibling)
         };
         let Some(parent) = parent else { return Ok(()) };
+        self.point_away(id);
         self.ranges_before_remove(id, parent);
         self.log_style(StyleChange::Children {
             parent,

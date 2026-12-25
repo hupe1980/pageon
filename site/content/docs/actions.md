@@ -27,7 +27,7 @@ Use `--dialog accept` for a known confirmation or pass plain text for a prompt. 
 | Hold a key (ms of virtual time, with key repeat) | `hold shift 2000` |
 | Select options by value or label, or text in any element | `select e7 Germany` · `select e5 quick brown` |
 | Paste text into an element, or at the focused caret | `paste e9 Thanks for the review` · `paste "text"` |
-| Hover | `hover e2` · `hover 120,40` |
+| Hover, which also opens menus that a stylesheet opens (`:hover`) | `hover e2` · `hover 120,40` |
 | Drag an element onto another | `drag e3 e7` |
 | Scroll the page, a container, what is at a point, or to an element | `scroll down` · `scroll down 300` · `scroll e5 down` · `scroll 640,380 down 300` · `scroll e12` |
 | Let time pass | `wait 500` |
@@ -106,7 +106,7 @@ an action that sent a request or changed the page is `ok`.
 
 When an action changed nothing at all, the outcome says so (`no_effect: true` in JSON,
 `outcome.no_effect` in Python): no navigation, request, dialog, popup, download, DOM change,
-console message or due timer, and focus did not leave the page. Try another control rather
+change to the layout, console message or due timer, and focus did not leave the page. Try another control rather
 than repeating it:
 
 ```text

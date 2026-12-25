@@ -1407,7 +1407,7 @@ pub(crate) fn refresh(doc: &mut Document) {
             let st = r.st.borrow();
             doc.js.modals.clone_from(&st.modals);
             doc.js.defined = st.custom.defined();
-            doc.js.focused = st.focused;
+            doc.js.focused = doc.dom.focused();
         }
         doc.js.drop_targets = engine.drop_targets(live.realm);
         doc.js.scroll = crate::Scroll::of(&engine, live.realm);
@@ -2318,7 +2318,7 @@ impl<'s, E: Env> Tab<'s, E> {
             e.borrow_mut().begin_action();
         }
         let changes = |es: &[Rc<std::cell::RefCell<pageon_js::Engine>>]| -> u64 {
-            es.iter().map(|e| e.borrow().dom_changes()).sum()
+            es.iter().map(|e| e.borrow().page_changes()).sum()
         };
         let changed_before = changes(&engines);
         self.push_clipboard();

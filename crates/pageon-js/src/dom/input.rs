@@ -229,6 +229,11 @@ fn mouse(
         // A press outside an open auto popover closes it (light dismiss).
         crate::dom::popover::light_dismiss(cx, el)?;
     }
+    match ty {
+        "mousedown" => cx.dom_mut().point(pageon_dom::Pointed::Press, Some(el)),
+        "mouseup" => cx.dom_mut().point(pageon_dom::Pointed::Press, None),
+        _ => {}
+    }
     let pointer = ty.starts_with("pointer");
     let bubbles = !ty.ends_with("enter") && !ty.ends_with("leave");
     let cancelable = bubbles && !ty.ends_with("move") || ty == "mousemove" || ty == "pointermove";
@@ -328,14 +333,14 @@ fn target_at(cx: &Cx<'_, '_, '_>, el: NodeId, point: Option<(f64, f64)>) -> (Nod
 /// element, `over`/`enter` and `move` on the new one.
 pub fn hover(cx: &mut Cx<'_, '_, '_>, el: NodeId, point: Option<(f64, f64)>) -> R<()> {
     let (el, p) = target_at(cx, el, point);
-    let prev = cx.st().hovered;
+    let prev = cx.dom().pointed(pageon_dom::Pointed::Hover);
     if prev != Some(el) {
         if let Some(old) = prev.filter(|&o| cx.dom().get(o).is_some()) {
             for ty in ["pointerout", "pointerleave", "mouseout", "mouseleave"] {
                 mouse(cx, old, ty, p, Some(el))?;
             }
         }
-        cx.st().hovered = Some(el);
+        cx.dom_mut().point(pageon_dom::Pointed::Hover, Some(el));
         for ty in ["pointerover", "pointerenter", "mouseover", "mouseenter"] {
             mouse(cx, el, ty, p, prev)?;
         }
@@ -1213,8 +1218,8 @@ pub fn press(cx: &mut Cx<'_, '_, '_>, key: &str) -> R<()> {
 
 /// The element key events go to: the focused element, else the body.
 fn key_target(cx: &Cx<'_, '_, '_>) -> Option<NodeId> {
-    cx.st()
-        .focused
+    cx.dom()
+        .focused()
         .filter(|&f| cx.dom().get(f).is_some())
         .or_else(|| {
             let dom = cx.dom();
@@ -1306,7 +1311,7 @@ pub fn key_hold(cx: &mut Cx<'_, '_, '_>, mods: Mods, key: &str, down: bool, repe
 /// Types text into the focused element at its end, as keystrokes (no clearing first);
 /// `false` when nothing editable is focused (the keys then go to the body).
 pub fn type_focused(cx: &mut Cx<'_, '_, '_>, text: &str) -> R<bool> {
-    let focused = cx.st().focused.filter(|&f| cx.dom().get(f).is_some());
+    let focused = cx.dom().focused().filter(|&f| cx.dom().get(f).is_some());
     let Some(el) = focused.filter(|&f| editable(cx, f).is_some()) else {
         for ch in text.chars() {
             press(
@@ -1333,8 +1338,8 @@ pub fn type_focused(cx: &mut Cx<'_, '_, '_>, text: &str) -> R<bool> {
 /// in the realm's state.
 fn press_key(cx: &mut Cx<'_, '_, '_>, key: &str) -> R<()> {
     let target = cx
-        .st()
-        .focused
+        .dom()
+        .focused()
         .filter(|&f| cx.dom().get(f).is_some())
         .or_else(|| {
             let dom = cx.dom();
@@ -1692,7 +1697,7 @@ fn drag_event(
 pub fn pointer_down(cx: &mut Cx<'_, '_, '_>, el: NodeId, point: (f64, f64)) -> R<()> {
     cx.st().drag = None;
     // A press where the pointer already is moves nothing (no extra `mousemove`).
-    if cx.st().hovered != Some(el) {
+    if cx.dom().pointed(pageon_dom::Pointed::Hover) != Some(el) {
         hover(cx, el, Some(point))?;
     }
     cx.st().pressed = Some(Press {

@@ -9,7 +9,7 @@ pub enum Checked {
     False,
     /// Checked.
     True,
-    /// Partially checked (`aria-checked="mixed"`).
+    /// Partially checked (`aria-checked="mixed"`, or an `indeterminate` checkbox).
     Mixed,
 }
 
@@ -142,6 +142,12 @@ pub(crate) fn states(dom: &Dom, id: NodeId, role: &str) -> States {
                 Some(v) if v == "true" => Checked::True,
                 Some(v) if v == "mixed" && role != "radio" && role != "switch" => Checked::Mixed,
                 Some(v) if v == "false" => Checked::False,
+                _ if role == "checkbox"
+                    && n.is_html("input")
+                    && dom.control(id).is_some_and(|c| c.indeterminate) =>
+                {
+                    Checked::Mixed
+                }
                 _ if n.is_html("input")
                     && dom
                         .control(id)

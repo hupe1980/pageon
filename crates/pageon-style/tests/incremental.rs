@@ -1,7 +1,7 @@
 //! Styles brought up to date from the document's change log equal a fresh styling, after
 //! random changes to every geometry fixture.
 
-use pageon_dom::{Dom, Edge, NodeData, NodeId, ParseOptions, parse_document};
+use pageon_dom::{Dom, Edge, NodeData, NodeId, ParseOptions, Pointed, parse_document};
 use pageon_style::Styler;
 
 const PROPERTIES: &[&str] = &[
@@ -81,6 +81,14 @@ const POOL: &[&str] = &[
     "div:has(:is(.a b, #x > *)) { text-align: center } body:has([popover]:popover-open) p { float: left }",
     "li:nth-child(1 of .a) { color: rgb(8, 8, 8) } :nth-child(odd of :has(b)) { opacity: .6 }",
     ":nth-last-child(2 of .a, #main) { visibility: hidden } :has(> [style]) { z-index: 9 }",
+    "li:hover > * { color: rgb(1, 1, 1) } :hover + * { float: left } :active { opacity: .1 }",
+    ":focus-within { background-color: green } :focus ~ * { z-index: 11 } div:has(:hover) { opacity: .2 }",
+    ":target { color: rgb(2, 2, 2) } :lang(de) { text-align: right } :not(:lang(de)) > b { z-index: 12 }",
+    ":disabled { opacity: .3 } :enabled + * { color: rgb(3, 3, 3) } fieldset:disabled label { float: right }",
+    "form:invalid { background-color: red } :valid { z-index: 13 } :required { font-weight: 800 } :optional { float: left }",
+    ":indeterminate + label { color: rgb(4, 4, 4) } :checked ~ p { visibility: hidden } :default { z-index: 14 }",
+    ":read-write { color: rgb(6, 6, 6) } p:read-only { opacity: .8 } :placeholder-shown { float: right } details[open]:open { z-index: 15 }",
+    ":in-range { opacity: .9 } :out-of-range { opacity: .4 } :nth-child(1 of :hover) { font-weight: 900 }",
 ];
 
 /// What a sheet can grow by: rules, and text that changes how the end of the sheet before it
@@ -146,8 +154,39 @@ fn mutate(dom: &mut Dom, rng: &mut Rng, classes: &[String]) -> String {
         return String::new();
     }
     let el = els[rng.below(els.len())];
-    let kind = rng.below(9);
+    let kind = rng.below(15);
     match kind {
+        9..=11 => {
+            let how = [
+                Pointed::Hover,
+                Pointed::Focus,
+                Pointed::Target,
+                Pointed::Press,
+            ];
+            let to = (rng.below(5) > 0).then_some(el);
+            dom.point(how[rng.below(4)], to);
+        }
+        12 => {
+            let names = [
+                "disabled",
+                "required",
+                "open",
+                "readonly",
+                "checked",
+                "lang",
+                "contenteditable",
+                "placeholder",
+                "min",
+            ];
+            let name = names[rng.below(names.len())];
+            if dom.get(el).is_some_and(|n| n.attr(name).is_some()) {
+                let _ = dom.remove_attr(el, name);
+            } else {
+                let _ = dom.set_attr(el, name, if name == "lang" { "de-AT" } else { "" });
+            }
+        }
+        13 => dom.control_mut(el).indeterminate = rng.below(2) == 0,
+        14 => dom.control_mut(el).value = Some(["", "x", "7"][rng.below(3)].into()),
         0 => {
             let c = classes
                 .get(rng.below(classes.len()))
@@ -232,6 +271,15 @@ fn styles_from_the_change_log_equal_a_fresh_styling() {
         })
         .collect();
     sources.push(("selectors".into(), extra.into()));
+    sources.push((
+        "form".into(),
+        "<style>:focus{z-index:21} a:hover{color:red}</style><form id=x><fieldset><legend><input></legend>\
+         <input required><label>r</label><input type=number min=1 max=5 value=3><label>n</label>\
+         <input type=radio name=g><label>g</label><input type=radio name=g checked><label>h</label></fieldset>\
+         <input type=checkbox><label>c</label><select><optgroup><option>1<option>2</optgroup></select>\
+         <textarea placeholder=t></textarea><button>go</button><details><summary>s</summary><p>d</p></details></form>\
+         <ul lang=de><li><a href=a>a</a><ul><li><b>deep</b></ul><li><p contenteditable>e<b>f</b></p></ul>".into(),
+    ));
     sources.push((
         "shadow".into(),
         "<style>my-card{--c:green} my-card::part(t){font-weight:700}</style>\
@@ -490,4 +538,30 @@ fn only_changes_an_argument_mentions_restyle_anchors() {
     }
     let n = sync(&mut dom);
     assert!((300..=910).contains(&n), "restyled {n} elements");
+}
+
+/// A state restyles what a sheet's selectors read of it, and nothing when none does.
+#[test]
+fn a_state_no_sheet_reads_restyles_nothing() {
+    let rows = "<li><a href=x>x</a></li>".repeat(300);
+    let mut dom = parse_document(&format!("<ul>{rows}</ul>"), ParseOptions::default());
+    let links: Vec<NodeId> = elements(&dom)
+        .into_iter()
+        .filter(|&e| dom.get(e).is_some_and(|n| n.is_html("a")))
+        .collect();
+    let mut hover = |css: &str| {
+        let mut styler = Styler::new(800.0, 600.0, "about:blank");
+        styler.set_sheets(&[(pageon_style::text_hash(css), css, "")]);
+        dom.point(Pointed::Hover, Some(links[0]));
+        let changes = dom.take_style_changes();
+        styler.sync(&dom, &changes, pageon_style::Page::default());
+        dom.point(Pointed::Hover, Some(links[200]));
+        let changes = dom.take_style_changes();
+        styler
+            .sync(&dom, &changes, pageon_style::Page::default())
+            .changed
+            .len()
+    };
+    assert_eq!(hover("a { color: red }"), 0);
+    assert_eq!(hover("a:hover { color: red }"), 2);
 }

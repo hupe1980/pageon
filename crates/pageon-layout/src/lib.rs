@@ -187,7 +187,7 @@ impl Damage {
                 StyleChange::Children { parent, .. } => self.nodes.push(*parent),
                 StyleChange::Created(ids) => self.nodes.extend_from_slice(ids),
                 // Sheets reach the layout through the styles they change.
-                StyleChange::Sheets | StyleChange::CreatedMany => {}
+                StyleChange::Sheets | StyleChange::Pointed | StyleChange::CreatedMany => {}
                 StyleChange::All => self.unknown(),
             }
         }

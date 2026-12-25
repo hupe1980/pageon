@@ -263,7 +263,7 @@ members = ["style"]
 
 [HTMLInputElement]
 members = [
-  "valueAsNumber", "files", "value", "checked", "defaultValue", "type", "select", "form", "labels", "willValidate",
+  "valueAsNumber", "files", "value", "checked", "indeterminate", "defaultValue", "type", "select", "form", "labels", "willValidate",
   "validity", "validationMessage", "checkValidity", "reportValidity", "setCustomValidity",
   "selectionStart", "selectionEnd", "selectionDirection", "setSelectionRange",
 ]

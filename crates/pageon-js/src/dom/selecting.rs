@@ -351,7 +351,7 @@ pub mod selection {
 
     pub fn to_string(cx: &mut Cx<'_, '_, '_>, _this: Obj) -> R<String> {
         // A focused text control's selected text, as browsers report it.
-        let focused = cx.st().focused;
+        let focused = cx.dom().focused();
         if let Some(f) = focused
             && let Some(t) = crate::dom::editing::control_selected_text(cx, f)
         {

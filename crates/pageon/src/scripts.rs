@@ -535,7 +535,11 @@ pub(crate) fn run(
         .realm(realm)
         .map(|x| {
             let st = x.st.borrow();
-            (st.modals.clone(), st.custom.defined(), st.focused)
+            (
+                st.modals.clone(),
+                st.custom.defined(),
+                x.dom.borrow().focused(),
+            )
         })
         .unwrap_or_default();
     let drop_targets = e.drop_targets(realm);

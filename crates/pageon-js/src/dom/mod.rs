@@ -518,15 +518,6 @@ pub(crate) fn detach(cx: &Cx<'_, '_, '_>, node: NodeId) -> R<()> {
     }
     crate::dom::traversal::pre_removing(cx, node);
     cx.dom_mut().detach(node).map_err(|_| gone())?;
-    let mut st = cx.st();
-    if st.focused.is_some_and(|f| {
-        !cx.realm
-            .dom
-            .borrow()
-            .is_inclusive_ancestor(cx.realm.dom.borrow().root(), f)
-    }) {
-        st.focused = None;
-    }
     Ok(())
 }
 
@@ -726,9 +717,14 @@ pub(crate) fn namespace_url(ns: Option<pageon_dom::Namespace>) -> &'static str {
 }
 
 /// The selector matching context of a realm.
-pub(crate) fn sel_ctx(cx: &Cx<'_, '_, '_>) -> (Option<NodeId>, Vec<NodeId>) {
+pub(crate) fn sel_ctx(cx: &Cx<'_, '_, '_>, selector: &str) -> (Vec<NodeId>, Vec<NodeId>) {
     let st = cx.realm.st.borrow();
-    (st.focused, st.modals.clone())
+    let defined = if selector.contains(":defined") {
+        st.custom.defined()
+    } else {
+        Vec::new()
+    };
+    (st.modals.clone(), defined)
 }
 
 /// The left edge of an element's box (0 without a box).

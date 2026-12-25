@@ -320,20 +320,22 @@ pub mod element {
 
     pub fn closest(cx: &mut Cx<'_, '_, '_>, this: Obj, selector: String) -> R<Option<Obj>> {
         let s = crate::select::parse(&selector)?;
-        let (focused, modals) = super::super::sel_ctx(cx);
-        let ctx = crate::select::Ctx {
-            focused,
-            modals: &modals,
+        let (modals, defined) = super::super::sel_ctx(cx, &selector);
+        let ctx = pageon_style::Page {
+            top_layer: &modals,
+            defined: &defined,
+            linked: &[],
         };
         Ok(s.closest(&cx.dom(), this.node()?, ctx).map(Obj::Node))
     }
 
     pub fn matches(cx: &mut Cx<'_, '_, '_>, this: Obj, selector: String) -> R<bool> {
         let s = crate::select::parse(&selector)?;
-        let (focused, modals) = super::super::sel_ctx(cx);
-        let ctx = crate::select::Ctx {
-            focused,
-            modals: &modals,
+        let (modals, defined) = super::super::sel_ctx(cx, &selector);
+        let ctx = pageon_style::Page {
+            top_layer: &modals,
+            defined: &defined,
+            linked: &[],
         };
         let id = this.node()?;
         Ok(s.matches(&cx.dom(), id, id, ctx))
@@ -1122,7 +1124,7 @@ pub mod html_or_svg_or_math_ml_element {
 
     pub fn blur(cx: &mut Cx<'_, '_, '_>, this: Obj) -> R<()> {
         let id = this.node()?;
-        if cx.st().focused == Some(id) {
+        if cx.dom().focused() == Some(id) {
             crate::dom::event_target::move_focus(cx, None)?;
         }
         Ok(())

@@ -221,6 +221,17 @@ pub mod html_input_element {
             .map_err(|_| gone())
     }
 
+    pub fn get_indeterminate(cx: &mut Cx<'_, '_, '_>, this: Obj) -> R<bool> {
+        let id = this.node()?;
+        Ok(cx.dom().control(id).is_some_and(|c| c.indeterminate))
+    }
+
+    pub fn set_indeterminate(cx: &mut Cx<'_, '_, '_>, this: Obj, v: bool) -> R<()> {
+        let id = this.node()?;
+        cx.dom_mut().control_mut(id).indeterminate = v;
+        Ok(())
+    }
+
     pub fn get_checked(cx: &mut Cx<'_, '_, '_>, this: Obj) -> R<bool> {
         Ok(checked(cx, this.node()?))
     }

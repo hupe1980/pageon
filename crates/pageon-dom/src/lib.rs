@@ -19,10 +19,13 @@ pub mod encoding;
 pub mod forms;
 mod index;
 mod parser;
+mod pointed;
 mod ranges;
 mod serialize;
 mod shadow;
 mod sink;
+
+pub use pointed::Pointed;
 
 pub use dom::{
     Attribute, Children, ControlState, Dom, DomError, Edge, Mutation, Namespace, Node, NodeData,

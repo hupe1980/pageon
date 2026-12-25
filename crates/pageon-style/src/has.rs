@@ -68,6 +68,7 @@ pub(crate) fn reached<'a>(
     root: N<'a>,
     sheets: impl Iterator<Item = &'a CascadeData>,
     changes: &[StyleChange],
+    states: &crate::States,
 ) -> Reached {
     let sheets: Vec<&CascadeData> = sheets.collect();
     let mut w = Walk {
@@ -96,8 +97,28 @@ pub(crate) fn reached<'a>(
             })
             .collect();
     }
+    for (&id, &before) in states {
+        let diff = root.with(id).slot().state ^ before;
+        if diff.is_empty() {
+            continue;
+        }
+        if sheets.iter().any(|s| s.has_nth_of_state_dependency(diff))
+            && let Some(p) = w.dom.parent(id)
+        {
+            w.subtree(p);
+        }
+        if w.has.iter().any(|s| has_states(s)) {
+            w.climb_from(id, Reach::UNKNOWN);
+        }
+    }
     for c in changes {
         match c {
+            StyleChange::State { element } => {
+                // Custom states are not among the states.
+                if w.has.iter().any(|s| has_custom_states(s)) {
+                    w.climb_from(*element, Reach::UNKNOWN);
+                }
+            }
             StyleChange::Attribute { element, name, old } => {
                 if w.dom.get(*element).is_none() {
                     continue;
@@ -110,11 +131,6 @@ pub(crate) fn reached<'a>(
                 }
                 let reach = w.attribute(name, old.as_deref(), now);
                 w.climb_from(*element, reach);
-            }
-            StyleChange::State { element } => {
-                if w.has.iter().any(|s| has_states(s)) {
-                    w.climb_from(*element, Reach::UNKNOWN);
-                }
             }
             StyleChange::Children {
                 parent,
@@ -156,9 +172,16 @@ fn words_changed<'s>(old: Option<&'s str>, now: Option<&'s str>) -> impl Iterato
     gone.into_iter().chain(new)
 }
 
+fn has_custom_states(sheet: &CascadeData) -> bool {
+    !sheet
+        .relative_selector_invalidation_map()
+        .custom_state_affecting_selectors
+        .is_empty()
+}
+
 fn has_states(sheet: &CascadeData) -> bool {
     let map = sheet.relative_selector_invalidation_map();
-    !map.state_affecting_selectors.is_empty() || !map.custom_state_affecting_selectors.is_empty()
+    !map.state_affecting_selectors.is_empty() || has_custom_states(sheet)
 }
 
 /// Whether a pseudo-class can tell the element from another (`:checked`, `:invalid`, `:open`).

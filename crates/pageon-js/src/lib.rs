@@ -41,7 +41,7 @@ pub use realm::{Dialog, LayoutCause, MAX_PER_ACTION, NavRequest, Target};
 pub use serialize::{Depth, LocalKey, LocalValue};
 
 /// A CSS selector list matched as `querySelectorAll` matches it (Stylo's parser), for hosts
-/// that read a document without scripts: no element is focused and no dialog is modal.
+/// that read a document without scripts: no dialog is modal.
 pub struct Selector(select::Selectors);
 
 impl Selector {
@@ -60,11 +60,8 @@ impl Selector {
         root: pageon_dom::NodeId,
         first: bool,
     ) -> Vec<pageon_dom::NodeId> {
-        let cx = select::Ctx {
-            focused: None,
-            modals: &[],
-        };
-        self.0.query(dom, root, cx, first)
+        self.0
+            .query(dom, root, pageon_style::Page::default(), first)
     }
 }
 

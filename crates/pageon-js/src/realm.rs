@@ -626,14 +626,14 @@ pub struct State {
     pub styler: Option<Styles>,
     /// Open modal dialogs, in the order they were opened.
     pub modals: Vec<NodeId>,
-    /// The focused element.
-    pub focused: Option<NodeId>,
     /// What `navigator` says: the session's identity profile.
     pub navigator: pageon_env::Navigator,
     /// Whether script changed an `<iframe>` (frames must be (re)loaded).
     pub frames_changed: bool,
     /// Layouts computed for this document's scripts (geometry reads after changes).
     pub layouts: u32,
+    /// Restyles that gave an element styles a layout reads.
+    pub reshaped: u64,
     /// Script elements that must not run (inserted through markup, or already run).
     pub started_scripts: std::collections::HashSet<NodeId>,
     /// Script elements whose "force async" flag is set: made by `createElement`, `async`
@@ -687,8 +687,6 @@ pub struct State {
     pub requests_made: u32,
     /// Module fetch count for this document.
     pub modules_loaded: u32,
-    /// The element under the pointer.
-    pub hovered: Option<NodeId>,
     /// The pointer's button is held (pressed on this element, at this point).
     pub pressed: Option<crate::dom::input::Press>,
     /// An HTML drag and drop in progress.
@@ -1131,6 +1129,7 @@ impl Realm {
             },
         );
         styles.damage.record_restyle(&restyled.changed);
+        st.reshaped += u64::from(restyled.changed.iter().any(|c| c.layout));
         let worked = restyled.full.is_some() || !changes.is_empty();
         if worked {
             self.note(|c| {

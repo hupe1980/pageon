@@ -4,6 +4,7 @@
 mod has;
 mod hints;
 mod node;
+mod state;
 
 use std::cell::Cell;
 
@@ -19,6 +20,7 @@ use style::dom::{TElement, TNode};
 use style::font_metrics::FontMetrics;
 use style::global_style_data::GLOBAL_STYLE_DATA;
 use style::invalidation::element::restyle_hints::RestyleHint;
+use style::invalidation::stylesheets::StylesheetInvalidationSet;
 use style::media_queries::{MediaList, MediaType};
 use style::properties::ComputedValues;
 use style::properties::style_structs::Font;
@@ -39,6 +41,7 @@ use style::values::computed::{CSSPixelLength, Length, font::GenericFontFamily};
 use style_dom::ElementState;
 
 use node::{Handle, N, Slot, Tree};
+pub use state::matches_pseudo_class;
 
 /// pageon's user-agent sheet, beside the engine's default one: form controls, the top layer,
 /// popovers and other things pageon renders its own way.
@@ -90,6 +93,9 @@ pub struct Page<'a> {
     pub linked: &'a [(NodeId, &'a str)],
 }
 
+/// Elements' states before a change.
+type States = std::collections::HashMap<NodeId, ElementState>;
+
 /// What one restyle did.
 #[derive(Debug, Default, Clone)]
 pub struct Restyled {
@@ -137,6 +143,14 @@ pub struct Styler {
     all: bool,
     top_layer: Vec<NodeId>,
     defined: Vec<NodeId>,
+    /// The states some sheet reads.
+    reads: ElementState,
+    /// Elements whose state can change without a change to them.
+    controls: std::collections::HashSet<NodeId>,
+    /// The elements pointed at, with their ancestors, when last looked at.
+    pointed: Vec<NodeId>,
+    /// What the last sheet changes can reach, until the next traversal.
+    resheeted: StylesheetInvalidationSet,
     /// Each shadow root's sheets and their cascade data.
     shadows: std::collections::HashMap<NodeId, ShadowStyles>,
     /// What the shadow sheets were last read from: the shadow roots and the loaded linked
@@ -359,6 +373,10 @@ impl Styler {
             all: true,
             top_layer: Vec::new(),
             defined: Vec::new(),
+            reads: ElementState::empty(),
+            controls: std::collections::HashSet::new(),
+            pointed: Vec::new(),
+            resheeted: StylesheetInvalidationSet::new(),
             shadows: std::collections::HashMap::new(),
             shadow_inputs: 0,
             hint_cells: Vec::new(),
@@ -481,6 +499,7 @@ impl Styler {
         self.top_layer = page.top_layer.to_vec();
         self.defined = page.defined.to_vec();
         self.sync_shadows(dom, page.linked);
+        self.flush();
         let elements = self.refresh(dom);
         self.traverse(dom, &elements, &[], &[], None, None)
     }
@@ -495,7 +514,7 @@ impl Styler {
         hinted: &[NodeId],
         inline: &[NodeId],
         created: Option<&[NodeId]>,
-        changes: Option<&[StyleChange]>,
+        changes: Option<(&[StyleChange], &States)>,
     ) -> Restyled {
         // Every node has a slot of its own: a new node (one the log did not name, inside a
         // nested shadow tree, say) gets a fresh one and is styled.
@@ -554,6 +573,7 @@ impl Styler {
             assigned: &assigned,
             hints: &self.hint_cells,
             hints_filled: std::cell::RefCell::new(Vec::new()),
+            language: std::cell::Cell::new(None),
         };
         let handles: Vec<Handle<'_>> = self.ids.iter().map(|&id| Handle { t: &tree, id }).collect();
         let _ = tree.handles.set(&handles);
@@ -561,16 +581,14 @@ impl Styler {
             style::thread_state::exit(ThreadState::LAYOUT);
             return Restyled::default();
         };
-        self.stylist
-            .flush(&guards)
-            .process_style(root, Some(&self.snapshots));
-        if let Some(changes) = changes {
+        std::mem::take(&mut self.resheeted).process_style(root, Some(&self.snapshots));
+        if let Some((changes, states)) = changes {
             // Sheets of the document and of its shadow trees.
             let mut sheets = Vec::new();
             self.stylist
                 .for_each_cascade_data_with_scope(root, |d, _| sheets.push(d));
             sheets.extend(self.shadows.values().map(|s| &*s.styles.data));
-            let reached = has::reached(root, sheets.into_iter(), changes);
+            let reached = has::reached(root, sheets.into_iter(), changes, states);
             for &id in elements {
                 N(&handles[id.index() as usize]).mark_ancestors_dirty();
             }
@@ -762,7 +780,12 @@ impl Styler {
         self.defined = page.defined.to_vec();
         let changes: Vec<StyleChange> = changes.iter().cloned().chain(newly).collect();
         let changes = &changes[..];
-        let mut snapped: Vec<NodeId> = Vec::new();
+        let states = self.restate(dom, changes);
+        let mut snapped: Vec<NodeId> = states
+            .iter()
+            .filter(|(id, old)| self.slots[id.index() as usize].state != **old)
+            .map(|(&id, _)| id)
+            .collect();
         let mut fresh: Vec<NodeId> = Vec::new();
         let mut hinted: Vec<NodeId> = Vec::new();
         // Elements whose inline style changed: their declarations, not their matching.
@@ -782,6 +805,17 @@ impl Styler {
                     }
                     if name == "style" && !inline.contains(element) {
                         inline.push(*element);
+                    }
+                    // Which option a select shows follows these.
+                    if matches!(&**name, "selected" | "disabled" | "multiple") {
+                        self.select_changed(dom, *element, &mut selects);
+                    }
+                    // Read by everything inside (`:lang()`, `:read-write`).
+                    if matches!(&**name, "lang" | "xml:lang" | "contenteditable") {
+                        self.restate_inside(dom, *element);
+                        if !hinted.contains(element) {
+                            hinted.push(*element);
+                        }
                     }
                 }
                 StyleChange::Children { parent, around, .. } => {
@@ -815,6 +849,7 @@ impl Styler {
                             && !hinted.contains(&child)
                         {
                             hinted.push(child);
+                            self.restate_inside(dom, child);
                         }
                         // New here, or never styled (it was in a subtree not rendered): its
                         // subtree too. Below a child styled before, anything new was logged
@@ -857,6 +892,7 @@ impl Styler {
                 }
                 // Sheets are compared by text in `set_sheets`.
                 StyleChange::Sheets
+                | StyleChange::Pointed
                 | StyleChange::All
                 | StyleChange::Created(_)
                 | StyleChange::CreatedMany => {}
@@ -870,7 +906,7 @@ impl Styler {
                 hinted.push(host);
             }
         }
-        self.snapshot(dom, changes, &snapped);
+        self.snapshot(dom, changes, &snapped, &states);
         // Nodes created since the last sync: listed, or any.
         let created: Option<Vec<NodeId>> = if changes
             .iter()
@@ -895,7 +931,7 @@ impl Styler {
             &hinted,
             &inline,
             created.as_deref(),
-            Some(changes),
+            Some((changes, &states)),
         );
         for &id in &snapped {
             if let Some(s) = self.slots.get(id.index() as usize) {
@@ -904,6 +940,101 @@ impl Styler {
         }
         self.snapshots.clear();
         r
+    }
+
+    /// Brings the stylist up to its sheets, and the states they read. The states read before.
+    fn flush(&mut self) -> ElementState {
+        let guard = self.guard.read();
+        // Nothing is left behind: every flush is followed by a traversal.
+        self.resheeted = self.stylist.flush(&StylesheetGuards::same(&guard));
+        let before = self.reads;
+        self.reads = state::KNOWN
+            .iter()
+            .copied()
+            .filter(|&s| {
+                self.stylist
+                    .iter_origins()
+                    .map(|(d, _)| d)
+                    .chain(self.shadows.values().map(|s| &*s.styles.data))
+                    .any(|d| d.has_state_dependency(s))
+            })
+            .collect();
+        before
+    }
+
+    /// The state of an element, as the sheets read it.
+    fn state_of(&self, dom: &Dom, id: NodeId) -> ElementState {
+        let page = Page {
+            top_layer: &self.top_layer,
+            defined: &self.defined,
+            linked: &[],
+        };
+        state::state(dom, id, page, self.reads)
+    }
+
+    /// Updates the state of every element `changes` can give another one. Those looked at,
+    /// with their state before.
+    fn restate(&mut self, dom: &Dom, changes: &[StyleChange]) -> States {
+        let read_before = self.flush();
+        let mut look: Vec<NodeId> = Vec::new();
+        let (mut others, mut pointed) = (false, false);
+        for c in changes {
+            match c {
+                StyleChange::Attribute { element, .. } | StyleChange::State { element } => {
+                    look.push(*element);
+                    others = true;
+                }
+                StyleChange::Children { .. } => others = true,
+                StyleChange::Pointed => pointed = true,
+                _ => {}
+            }
+        }
+        if pointed {
+            // The elements before, wherever they are now, and those now.
+            look.append(&mut self.pointed);
+            self.pointed = pointed_at(dom);
+            look.extend_from_slice(&self.pointed);
+        }
+        if others {
+            self.controls.retain(|&c| dom.get(c).is_some());
+            look.extend(self.controls.iter().copied());
+        }
+        let mut before = States::default();
+        for id in look {
+            let known = |s: &Slot| s.generation.get() == Some(id.generation());
+            if before.contains_key(&id) || !self.slots.get(id.index() as usize).is_some_and(known) {
+                continue;
+            }
+            let now = self.state_of(dom, id);
+            let slot = &mut self.slots[id.index() as usize];
+            // A state no sheet read before did not change: the sheets did.
+            before.insert(id, (slot.state & read_before) | (now & !read_before));
+            slot.state = now;
+        }
+        if self.reads != read_before {
+            for i in 0..self.slots.len() {
+                if let Some(id) = dom.node_at(i)
+                    && self.slots[i].generation.get() == Some(id.generation())
+                {
+                    self.slots[i].state = self.state_of(dom, id);
+                }
+            }
+        }
+        before
+    }
+
+    /// Updates the states of `top` and everything inside it.
+    fn restate_inside(&mut self, dom: &Dom, top: NodeId) {
+        for e in dom.traverse(top) {
+            if let Edge::Enter(id) = e
+                && self
+                    .slots
+                    .get(id.index() as usize)
+                    .is_some_and(|s| s.generation.get() == Some(id.generation()))
+            {
+                self.slots[id.index() as usize].state = self.state_of(dom, id);
+            }
+        }
     }
 
     /// When `at` is or is inside a `<select>`: its options' markers refreshed and the select
@@ -955,7 +1086,13 @@ impl Styler {
 
     /// Snapshots of `elements`' attributes before `changes` (the earliest old value of each
     /// name), for Stylo's invalidation; their matching data refreshed.
-    fn snapshot(&mut self, dom: &Dom, changes: &[StyleChange], elements: &[NodeId]) {
+    fn snapshot(
+        &mut self,
+        dom: &Dom,
+        changes: &[StyleChange],
+        elements: &[NodeId],
+        states: &States,
+    ) {
         use style::attr::AttrValue;
         use style::selector_parser::{ServoElementSnapshot, SnapshotFlags};
         for &id in elements {
@@ -966,6 +1103,7 @@ impl Styler {
                 .map(|a| (a.qual_name().local.to_string(), Some(a.value.clone())))
                 .collect();
             let mut snap = ServoElementSnapshot::new();
+            snap.state = states.get(&id).copied();
             let mut seen: Vec<&str> = Vec::new();
             for c in changes {
                 let StyleChange::Attribute { element, name, old } = c else {
@@ -1154,7 +1292,19 @@ impl Styler {
             .map(|c| c.split_ascii_whitespace().map(style::Atom::from).collect())
             .unwrap_or_default();
         slot.style_attribute = style_attribute;
-        slot.state = state(dom, id, &local);
+        if state::controlled(&local) {
+            self.controls.insert(id);
+        }
+        slot.state = state::state(
+            dom,
+            id,
+            Page {
+                top_layer: &self.top_layer,
+                defined: &self.defined,
+                linked: &[],
+            },
+            self.reads,
+        );
         let shown = &*local == "option"
             && match shown {
                 Some(s) => s.contains(&id),
@@ -1168,7 +1318,6 @@ impl Styler {
             popover_open: dom.popover_open(id),
             scripting: &*local == "noscript" && dom.scripting(),
             top_layer: self.top_layer.contains(&id),
-            defined: self.defined.contains(&id),
         };
     }
 
@@ -1176,6 +1325,7 @@ impl Styler {
     /// other live element's); the elements.
     fn refresh(&mut self, dom: &Dom) -> Vec<NodeId> {
         let mut elements = Vec::new();
+        self.pointed = pointed_at(dom);
         let bound = dom.index_bound();
         if self.slots.len() < bound {
             self.slots.resize_with(bound, Slot::default);
@@ -1264,34 +1414,16 @@ fn shadow_inputs(dom: &Dom, linked: &[(NodeId, &str)]) -> u64 {
     h.finish()
 }
 
-/// The element states pages match on that the document knows (links, enabled and disabled
-/// controls, checked boxes).
-fn state(dom: &Dom, id: NodeId, local: &str) -> ElementState {
-    let Some(node) = dom.get(id) else {
-        return ElementState::empty();
-    };
-    let mut s = ElementState::empty();
-    if matches!(local, "a" | "area") && node.attr("href").is_some() {
-        s |= ElementState::UNVISITED;
-    }
-    if matches!(
-        local,
-        "input" | "button" | "select" | "textarea" | "option" | "optgroup" | "fieldset"
-    ) {
-        if node.attr("disabled").is_some() {
-            s |= ElementState::DISABLED;
-        } else {
-            s |= ElementState::ENABLED;
-        }
-    }
-    let checked = dom
-        .control(id)
-        .and_then(|c| c.checked)
-        .unwrap_or_else(|| local == "input" && node.attr("checked").is_some());
-    if checked {
-        s |= ElementState::CHECKED;
-    }
-    s
+/// The elements hovered, pressed, focused and targeted, with their ancestors.
+fn pointed_at(dom: &Dom) -> Vec<NodeId> {
+    let mut all: Vec<NodeId> = pageon_dom::Pointed::ALL
+        .into_iter()
+        .filter_map(|how| dom.pointed(how))
+        .flat_map(|n| std::iter::successors(Some(n), |&n| dom.flat_parent(n)))
+        .collect();
+    all.sort_unstable();
+    all.dedup();
+    all
 }
 
 /// The `<option>`s a `<select>` shows as chosen: its selected ones; for a drop-down with none,
