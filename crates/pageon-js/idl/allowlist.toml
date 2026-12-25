@@ -692,7 +692,7 @@ members = ["assignedNodes", "assignedElements"]
 members = ["define", "get", "getName", "whenDefined", "upgrade"]
 
 [IntersectionObserver]
-members = ["constructor", "root", "rootMargin", "thresholds", "observe", "unobserve", "disconnect", "takeRecords"]
+members = ["constructor", "root", "rootMargin", "scrollMargin", "thresholds", "observe", "unobserve", "disconnect", "takeRecords"]
 
 [IntersectionObserverEntry]
 members = [

@@ -1,9 +1,11 @@
 //! `IntersectionObserver` (W3C Intersection Observer) against pageon's layout. At the end of
 //! each task, after scroll events, targets are re-evaluated when they are new or when the
-//! layout or a scroll position changed; an entry is queued when a target's threshold index or
-//! `isIntersecting` changed (the spec's "update intersection observations" steps).
+//! layout or a scroll position changed; an entry is queued when a target's threshold index
+//! changed (the spec's "update intersection observations" steps). All observers are evaluated
+//! before the first callback runs: a callback that changes the page costs the others no layout.
 
 use pageon_dom::NodeId;
+use pageon_layout::{Bounds, Margin};
 
 use crate::cv::{self, Cx, Error, Obj, R, Value};
 use crate::generated::{Iface, IntersectionObserverInit};
@@ -14,14 +16,15 @@ use crate::realm::Slot;
 pub struct IoData {
     callback: Value,
     root: Option<NodeId>,
-    root_margin: String,
+    root_margin: Margin,
+    scroll_margin: Margin,
     thresholds: Vec<f64>,
     targets: Vec<NodeId>,
     /// Targets observed since the last notification.
     fresh: Vec<NodeId>,
     queue: Vec<u32>,
-    /// Per target: the last threshold index and `isIntersecting`.
-    state: std::collections::HashMap<NodeId, (i64, bool)>,
+    /// Per target: the last threshold index.
+    state: std::collections::HashMap<NodeId, usize>,
     /// (mutations, scroll moves) at the last evaluation.
     seen: (u64, u64),
 }
@@ -116,26 +119,34 @@ pub mod intersection_observer {
                 }
             }
         };
+        if thresholds.iter().any(|t| !t.is_finite()) {
+            return Err(Error::Type(
+                "Failed to construct 'IntersectionObserver': The provided double value is non-finite.".into(),
+            ));
+        }
         if thresholds.iter().any(|t| !(0.0..=1.0).contains(t)) {
             return Err(Error::Range(
                 "Failed to construct 'IntersectionObserver': Threshold values must be numbers between 0 and 1".into(),
             ));
         }
         thresholds.sort_by(f64::total_cmp);
-        let margin = init.root_margin.split_whitespace().collect::<Vec<_>>();
-        let root_margin = match margin.as_slice() {
-            [a] => format!("{a} {a} {a} {a}"),
-            [a, b] => format!("{a} {b} {a} {b}"),
-            [a, b, c] => format!("{a} {b} {c} {b}"),
-            [a, b, c, d] => format!("{a} {b} {c} {d}"),
-            _ => "0px 0px 0px 0px".into(),
+        let margin = |name: &str, text: &str| {
+            Margin::parse(text).ok_or_else(|| {
+                Error::dom(
+                    "SyntaxError",
+                    format!("Failed to construct 'IntersectionObserver': {name} must be specified in pixels or percent."),
+                )
+            })
         };
+        let root_margin = margin("rootMargin", &init.root_margin)?;
+        let scroll_margin = margin("scrollMargin", &init.scroll_margin)?;
         Ok(cx.alloc(
             Iface::IntersectionObserver,
             Slot::Intersection(Box::new(IoData {
                 callback,
                 root,
                 root_margin,
+                scroll_margin,
                 thresholds,
                 targets: Vec::new(),
                 fresh: Vec::new(),
@@ -157,7 +168,12 @@ pub mod intersection_observer {
 
     pub fn get_root_margin(cx: &mut Cx<'_, '_, '_>, this: Obj) -> R<String> {
         let id = io(cx, this)?;
-        Ok(with_io(cx, id, |o| o.root_margin.clone()).unwrap_or_default())
+        Ok(with_io(cx, id, |o| o.root_margin.to_string()).unwrap_or_default())
+    }
+
+    pub fn get_scroll_margin(cx: &mut Cx<'_, '_, '_>, this: Obj) -> R<String> {
+        let id = io(cx, this)?;
+        Ok(with_io(cx, id, |o| o.scroll_margin.to_string()).unwrap_or_default())
     }
 
     pub fn get_thresholds(cx: &mut Cx<'_, '_, '_>, this: Obj) -> R<Vec<f64>> {
@@ -243,73 +259,54 @@ pub mod intersection_observer_entry {
     }
 }
 
-/// The intersection of a target with the root (the viewport, or an element's box).
-fn compute(cx: &Cx<'_, '_, '_>, root: Option<NodeId>, target: NodeId, time: f64) -> EntryData {
-    let _c = crate::realm::cause("IntersectionObserver");
-    let as_rect = |r: pageon_layout::Rect| {
-        [
-            f64::from(r.x),
-            f64::from(r.y),
-            f64::from(r.width),
-            f64::from(r.height),
-        ]
+/// A `DOMRect`'s x, y, width and height.
+fn xywh(b: Bounds) -> [f64; 4] {
+    [b.x0, b.y0, b.x1 - b.x0, b.y1 - b.y0]
+}
+
+/// The entry of a target and its threshold index: the first threshold above the visible part's
+/// ratio (or their count), 0 when nothing of the target touches the root.
+///
+/// `isIntersecting` needs the smallest threshold, as in browsers
+/// (web-platform-tests `isIntersecting-threshold.html`): half a target is not "intersecting"
+/// for an observer that asked for all of it.
+fn evaluate(
+    root_bounds: Option<Bounds>,
+    found: Option<pageon_layout::Intersection>,
+    thresholds: &[f64],
+    target: NodeId,
+    time: f64,
+) -> (EntryData, usize) {
+    let mut e = EntryData {
+        time,
+        root_bounds: Some([0.0; 4]),
+        bounding: [0.0; 4],
+        intersection: [0.0; 4],
+        intersecting: false,
+        ratio: 0.0,
+        target,
     };
-    let root_bounds = match root {
-        Some(r) => crate::dom::elements::rect(cx, r).map(as_rect),
-        None => {
-            let v = cx.realm.st.borrow().viewport;
-            Some([0.0, 0.0, f64::from(v.width), f64::from(v.height)])
-        }
+    let Some(i) = found else {
+        return (e, 0);
     };
-    // A target that is not rendered (`display: none`, or inside such a subtree) has no box
-    // and never intersects.
-    let rendered = cx.realm.layout().visibility(target) != pageon_layout::Visibility::NotRendered;
-    let bounding = if rendered {
-        crate::dom::elements::rect(cx, target).map(as_rect)
-    } else {
-        None
+    e.root_bounds = root_bounds.map(xywh);
+    e.bounding = xywh(i.target);
+    let Some(visible) = i.visible else {
+        return (e, 0);
     };
-    let (intersection, intersecting) = match (bounding, root_bounds) {
-        (Some(b), Some(r)) => {
-            let x0 = b[0].max(r[0]);
-            let y0 = b[1].max(r[1]);
-            let x1 = (b[0] + b[2]).min(r[0] + r[2]);
-            let y1 = (b[1] + b[3]).min(r[1] + r[3]);
-            if x1 >= x0 && y1 >= y0 {
-                ([x0, y0, x1 - x0, y1 - y0], true)
-            } else {
-                ([0.0; 4], false)
-            }
-        }
-        _ => ([0.0; 4], false),
-    };
-    let b = bounding.unwrap_or([0.0; 4]);
-    let area = b[2] * b[3];
-    let ratio = if !intersecting {
-        0.0
-    } else if area > 0.0 {
-        (intersection[2] * intersection[3] / area).clamp(0.0, 1.0)
+    e.intersection = xywh(visible);
+    let area = i.target.area();
+    e.ratio = if area > 0.0 {
+        (visible.area() / area).clamp(0.0, 1.0)
     } else {
         1.0
     };
-    EntryData {
-        time,
-        root_bounds,
-        bounding: b,
-        intersection,
-        intersecting,
-        ratio,
-        target,
-    }
-}
-
-/// The spec's threshold index: the first threshold above the ratio, or their count.
-fn threshold_index(thresholds: &[f64], ratio: f64) -> i64 {
-    let i = thresholds
+    let index = thresholds
         .iter()
-        .position(|&t| t > ratio)
+        .position(|&t| t > e.ratio)
         .unwrap_or(thresholds.len());
-    i64::try_from(i).unwrap_or(i64::MAX)
+    e.intersecting = index > 0;
+    (e, index)
 }
 
 /// The frame (1/60 s) of a virtual time in milliseconds (frame 0 is never a last update's).
@@ -367,9 +364,13 @@ pub(crate) fn deliver(cx: &mut Cx<'_, '_, '_>, render: bool) -> R<bool> {
         let sh = cx.realm.shared.borrow();
         sh.now - sh.origin
     };
-    let mut ran = false;
-    for id in observers {
-        let Some((root, due, thresholds)) = with_io(cx, id, |o| {
+    // Taken once: nothing below runs script until every observer is evaluated.
+    let layout = {
+        let _c = crate::realm::cause("IntersectionObserver");
+        cx.realm.layout()
+    };
+    for &id in &observers {
+        let Some((root, margins, due, thresholds)) = with_io(cx, id, |o| {
             let due: Vec<NodeId> = if o.seen == now {
                 std::mem::take(&mut o.fresh)
             } else {
@@ -377,19 +378,23 @@ pub(crate) fn deliver(cx: &mut Cx<'_, '_, '_>, render: bool) -> R<bool> {
                 o.targets.clone()
             };
             o.seen = now;
-            (o.root, due, o.thresholds.clone())
+            (
+                o.root,
+                (o.root_margin, o.scroll_margin),
+                due,
+                o.thresholds.clone(),
+            )
         }) else {
             continue;
         };
+        let bounds = layout.root_bounds(root, &margins.0);
         for t in due {
             if cx.dom().get(t).is_none() {
                 continue;
             }
-            let e = compute(cx, root, t, time);
-            let now_state = (threshold_index(&thresholds, e.ratio), e.intersecting);
-            let changed = with_io(cx, id, |o| o.state.insert(t, now_state) != Some(now_state))
-                .unwrap_or(false);
-            if !changed {
+            let found = bounds.and_then(|b| layout.intersection(root, b, &margins.1, t));
+            let (e, index) = evaluate(bounds, found, &thresholds, t, time);
+            if with_io(cx, id, |o| o.state.insert(t, index)) == Some(Some(index)) {
                 continue;
             }
             let e = cx.alloc(Iface::IntersectionObserverEntry, Slot::IoEntry(Box::new(e)));
@@ -397,6 +402,10 @@ pub(crate) fn deliver(cx: &mut Cx<'_, '_, '_>, render: bool) -> R<bool> {
                 with_io(cx, id, |o| o.queue.push(e));
             }
         }
+    }
+    drop(layout);
+    let mut ran = false;
+    for id in observers {
         let Some((callback, queue)) = with_io(cx, id, |o| {
             (o.callback.clone(), std::mem::take(&mut o.queue))
         }) else {

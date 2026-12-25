@@ -526,25 +526,21 @@ fn with_ro<T>(cx: &Cx<'_, '_, '_>, id: u32, f: impl FnOnce(&mut ResizeData) -> T
     }
 }
 
-fn px(cx: &Cx<'_, '_, '_>, n: NodeId, prop: &str) -> f64 {
-    cx.realm
-        .layout()
-        .style(n, prop)
-        .and_then(|v| v.trim_end_matches("px").parse::<f64>().ok())
-        .unwrap_or(0.0)
-}
-
 /// The content box (in the border box) and the border box size; zero for unrendered elements.
 fn boxes(cx: &Cx<'_, '_, '_>, n: NodeId) -> ([f64; 4], (f64, f64)) {
     let _c = crate::realm::cause("ResizeObserver");
-    let rendered = cx.realm.layout().visibility(n) != pageon_layout::Visibility::NotRendered;
-    let Some(r) = rendered
-        .then(|| crate::dom::elements::rect(cx, n))
-        .flatten()
-    else {
+    let layout = cx.realm.layout();
+    let rendered = layout.css_visibility(n) != pageon_layout::Visibility::NotRendered;
+    let Some(r) = rendered.then(|| layout.client_rect(n)).flatten() else {
         return ([0.0; 4], (0.0, 0.0));
     };
     let (w, h) = (f64::from(r.width), f64::from(r.height));
+    let px = |prop| {
+        layout
+            .style(n, prop)
+            .and_then(|v| v.trim_end_matches("px").parse::<f64>().ok())
+            .unwrap_or(0.0)
+    };
     let [pl, pr, pt, pb, bl, br, bt, bb] = [
         "padding-left",
         "padding-right",
@@ -555,7 +551,7 @@ fn boxes(cx: &Cx<'_, '_, '_>, n: NodeId) -> ([f64; 4], (f64, f64)) {
         "border-top-width",
         "border-bottom-width",
     ]
-    .map(|p| px(cx, n, p));
+    .map(px);
     let cw = (w - pl - pr - bl - br).max(0.0);
     let ch = (h - pt - pb - bt - bb).max(0.0);
     ([pl, pt, cw, ch], (w, h))

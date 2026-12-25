@@ -24,11 +24,25 @@ pub(crate) struct Clip {
     /// `overflow-y` hidden or clip.
     y: bool,
     /// `clip: rect(…)` or `clip-path: inset(…)` that leaves nothing: the element itself.
-    all: bool,
+    pub(crate) all: bool,
     /// `overflow-x` auto or scroll: a person scrolls any of the content into the box.
     scroll_x: bool,
     /// `overflow-y` auto or scroll.
     scroll_y: bool,
+    /// A scroll container: `overflow` other than `visible` and `clip`.
+    pub(crate) scrolls: bool,
+}
+
+impl Clip {
+    /// Content outside the box is not shown horizontally (scrolling may show it).
+    pub(crate) fn cuts_x(&self) -> bool {
+        self.x || self.scroll_x
+    }
+
+    /// Content outside the box is not shown vertically.
+    pub(crate) fn cuts_y(&self) -> bool {
+        self.y || self.scroll_y
+    }
 }
 
 /// Whether a computed `clip`/`clip-path` leaves no visible area.
@@ -73,48 +87,56 @@ impl Layout {
         })
     }
 
+    /// How a box clips; `None` when it does not.
+    pub(crate) fn clip_of(&self, n: &crate::boxes::tree::Node) -> Option<Clip> {
+        use style::values::computed::Overflow;
+        use style::values::computed::basic_shape::ClipPath;
+        use style::values::generics::ClipRectOrAuto;
+        if n.kind != Kind::Element {
+            return None;
+        }
+        let cut = |o: Overflow| matches!(o, Overflow::Hidden | Overflow::Clip);
+        let scroll = |o: Overflow| matches!(o, Overflow::Auto | Overflow::Scroll);
+        let id = n.dom?;
+        // Typed reads: serializing every element's overflow and clip to strings took a fifth
+        // of capture on long pages.
+        let s = n.primary_styles()?;
+        let b = s.get_box();
+        let (mut ox, mut oy) = (b.overflow_x, b.overflow_y);
+        // The root element's overflow (and the body's, when the root's is visible) applies to
+        // the viewport, not to its own box (CSS Overflow 3 §3.3): a root 0 px tall around an
+        // absolutely positioned body hides nothing. Inline boxes and `display: contents` do
+        // not clip (`overflow` does not apply to them).
+        if (ox, oy) != (Overflow::Visible, Overflow::Visible)
+            && (self.propagates_overflow(n)
+                || b.display.is_contents()
+                || crate::boxes::is_non_atomic_inline(n))
+        {
+            (ox, oy) = (Overflow::Visible, Overflow::Visible);
+        }
+        let shaped = matches!(s.get_effects().clip, ClipRectOrAuto::Rect(_))
+            || !matches!(s.slow_clone_clip_path(), ClipPath::None);
+        let c = Clip {
+            x: cut(ox),
+            y: cut(oy),
+            all: shaped
+                && clips_everything(
+                    &self.style(id, "clip").unwrap_or_default(),
+                    &self.style(id, "clip-path").unwrap_or_default(),
+                ),
+            scroll_x: scroll(ox),
+            scroll_y: scroll(oy),
+            scrolls: ox == Overflow::Hidden || scroll(ox) || scroll(oy),
+        };
+        (c.x || c.y || c.all || c.scroll_x || c.scroll_y).then_some(c)
+    }
+
     fn clippers(&self) -> &foldhash::HashMap<BoxId, Clip> {
         self.clippers.get_or_init(|| {
-            use style::values::computed::Overflow;
-            use style::values::computed::basic_shape::ClipPath;
-            use style::values::generics::ClipRectOrAuto;
-            let cut = |o: Overflow| matches!(o, Overflow::Hidden | Overflow::Clip);
-            let scroll = |o: Overflow| matches!(o, Overflow::Auto | Overflow::Scroll);
             self.tree
                 .nodes
                 .iter()
-                .filter(|n| n.kind == Kind::Element)
-                .filter_map(|n| {
-                    let id = n.dom?;
-                    // Typed reads: serializing every element's overflow and clip to strings
-                    // took a fifth of capture on long pages.
-                    let s = n.primary_styles()?;
-                    let b = s.get_box();
-                    // The root element's overflow (and the body's, when the root's is
-                    // visible) applies to the viewport, not to its own box (CSS Overflow 3
-                    // §3.3): a root 0 px tall around an absolutely positioned body hides
-                    // nothing.
-                    let viewport = self.propagates_overflow(n);
-                    let (ox, oy) = if viewport {
-                        (Overflow::Visible, Overflow::Visible)
-                    } else {
-                        (b.overflow_x, b.overflow_y)
-                    };
-                    let shaped = matches!(s.get_effects().clip, ClipRectOrAuto::Rect(_))
-                        || !matches!(s.slow_clone_clip_path(), ClipPath::None);
-                    let c = Clip {
-                        x: cut(ox),
-                        y: cut(oy),
-                        all: shaped
-                            && clips_everything(
-                                &self.style(id, "clip").unwrap_or_default(),
-                                &self.style(id, "clip-path").unwrap_or_default(),
-                            ),
-                        scroll_x: scroll(ox),
-                        scroll_y: scroll(oy),
-                    };
-                    (c.x || c.y || c.all || c.scroll_x || c.scroll_y).then_some((n.id, c))
-                })
+                .filter_map(|n| Some((n.id, self.clip_of(n)?)))
                 .collect()
         })
     }

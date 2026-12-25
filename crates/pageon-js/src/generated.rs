@@ -4731,6 +4731,15 @@ fn get__IntersectionObserver__rootMargin(scope: &mut v8::PinScope, args: v8::Fun
 }
 
 #[allow(non_snake_case, unused_variables, clippy::let_unit_value, clippy::unit_arg)]
+fn get__IntersectionObserver__scrollMargin(scope: &mut v8::PinScope, args: v8::FunctionCallbackArguments, mut rv: v8::ReturnValue) {
+    cv::call(scope, &args, &mut rv, |cx, args| {
+        let this = cx.this(args, Iface::IntersectionObserver)?;
+        let r: String = crate::dom::intersection_observer::get_scroll_margin(cx, this)?;
+        cx.ret(r)
+    });
+}
+
+#[allow(non_snake_case, unused_variables, clippy::let_unit_value, clippy::unit_arg)]
 fn get__IntersectionObserver__thresholds(scope: &mut v8::PinScope, args: v8::FunctionCallbackArguments, mut rv: v8::ReturnValue) {
     cv::call(scope, &args, &mut rv, |cx, args| {
         let this = cx.this(args, Iface::IntersectionObserver)?;
@@ -34942,6 +34951,7 @@ pub fn external_refs(out: &mut Vec<v8::ExternalReference>) {
     out.push(v8::ExternalReference { function: ctor__ImageData.map_fn_to() });
     out.push(v8::ExternalReference { function: get__IntersectionObserver__root.map_fn_to() });
     out.push(v8::ExternalReference { function: get__IntersectionObserver__rootMargin.map_fn_to() });
+    out.push(v8::ExternalReference { function: get__IntersectionObserver__scrollMargin.map_fn_to() });
     out.push(v8::ExternalReference { function: get__IntersectionObserver__thresholds.map_fn_to() });
     out.push(v8::ExternalReference { function: op__IntersectionObserver__observe.map_fn_to() });
     out.push(v8::ExternalReference { function: op__IntersectionObserver__unobserve.map_fn_to() });
@@ -38421,6 +38431,7 @@ pub fn templates(scope: &mut v8::PinScope<'_, '_, ()>) -> Vec<v8::Global<v8::Fun
         let proto = f.prototype_template(scope);
         cv::accessor(scope, proto, "root", get__IntersectionObserver__root, None);
         cv::accessor(scope, proto, "rootMargin", get__IntersectionObserver__rootMargin, None);
+        cv::accessor(scope, proto, "scrollMargin", get__IntersectionObserver__scrollMargin, None);
         cv::accessor(scope, proto, "thresholds", get__IntersectionObserver__thresholds, None);
         cv::method(scope, proto.into(), "observe", op__IntersectionObserver__observe, 1);
         cv::method(scope, proto.into(), "unobserve", op__IntersectionObserver__unobserve, 1);
