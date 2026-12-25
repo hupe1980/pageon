@@ -15,6 +15,10 @@ const PROPERTIES: &[&str] = &[
     "float",
     "text-align",
     "z-index",
+    "width",
+    "height",
+    "margin-left",
+    "border-top-width",
 ];
 
 struct Rng(u64);
@@ -185,12 +189,28 @@ fn mutate(dom: &mut Dom, rng: &mut Rng, classes: &[String]) -> String {
                 "contenteditable",
                 "placeholder",
                 "min",
+                "hidden",
+                "width",
+                "height",
+                "align",
+                "bgcolor",
+                "border",
+                "hspace",
+                "type",
             ];
             let name = names[rng.below(names.len())];
+            let value = match name {
+                "lang" => "de-AT",
+                "width" | "height" | "border" | "hspace" => "7",
+                "align" => "right",
+                "bgcolor" => "#f00",
+                "type" => "image",
+                _ => "",
+            };
             if dom.get(el).is_some_and(|n| n.attr(name).is_some()) {
                 let _ = dom.remove_attr(el, name);
             } else {
-                let _ = dom.set_attr(el, name, if name == "lang" { "de-AT" } else { "" });
+                let _ = dom.set_attr(el, name, value);
             }
         }
         13 => dom.control_mut(el).indeterminate = rng.below(2) == 0,

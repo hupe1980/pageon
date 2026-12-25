@@ -3,7 +3,7 @@
 //! and hands it to a person (takeover); it never operates one for the agent.
 
 use pageon_dom::{Edge, NodeId};
-use pageon_layout::Layout;
+use pageon_layout::{Layout, Viewport};
 use serde::{Deserialize, Serialize};
 use url::Url;
 
@@ -91,10 +91,10 @@ pub(crate) fn provider(url: &str) -> Option<&'static str> {
     })
 }
 
-/// The widgets in `doc` and its frames, one per vendor, in the order found. `layout` is the
-/// document's layout: a widget frame needs a person only when it is rendered on the page.
-pub fn detect(doc: &Document, layout: Option<&Layout>) -> Vec<Challenge> {
-    let mut found = widgets(doc, layout);
+/// The widgets in `doc` and its frames, one per vendor, in the order found. A widget frame needs
+/// a person only when it is rendered on the page at `viewport`.
+pub fn detect(doc: &Document, viewport: Viewport) -> Vec<Challenge> {
+    let mut found = widgets(doc, viewport);
     let mut solved = Vec::new();
     responses(doc, 0, &mut solved);
     for c in &mut found {
@@ -110,7 +110,7 @@ pub(crate) fn tokens(doc: &Document) -> Vec<String> {
     found.into_iter().map(|(_, v)| v).collect()
 }
 
-fn widgets(doc: &Document, layout: Option<&Layout>) -> Vec<Challenge> {
+fn widgets(doc: &Document, viewport: Viewport) -> Vec<Challenge> {
     let mut found: Vec<Challenge> = Vec::new();
     let mut add = |c: Challenge| match found.iter_mut().find(|f| f.provider == c.provider) {
         Some(f) => {
@@ -122,11 +122,11 @@ fn widgets(doc: &Document, layout: Option<&Layout>) -> Vec<Challenge> {
         }
         None => found.push(c),
     };
-    walk(doc, layout, 0, &mut add);
+    walk(doc, Some(viewport), 0, &mut add);
     found
 }
 
-fn walk(doc: &Document, layout: Option<&Layout>, depth: usize, add: &mut impl FnMut(Challenge)) {
+fn walk(doc: &Document, viewport: Option<Viewport>, depth: usize, add: &mut impl FnMut(Challenge)) {
     let base = Url::parse(doc.final_url()).ok();
     let dom = doc.dom();
     for e in dom.traverse(dom.root()) {
@@ -152,7 +152,8 @@ fn walk(doc: &Document, layout: Option<&Layout>, depth: usize, add: &mut impl Fn
     }
     for f in doc.frames() {
         if let Some(p) = provider(f.url()) {
-            let person = !invisible(f.url()) && shown(layout, f.owner());
+            let person =
+                !invisible(f.url()) && viewport.is_none_or(|v| shown(&doc.layout(v), f.owner()));
             add(Challenge {
                 provider: p.into(),
                 person,
@@ -161,7 +162,7 @@ fn walk(doc: &Document, layout: Option<&Layout>, depth: usize, add: &mut impl Fn
                 grant: None,
             });
         }
-        // Frames inside frames (a sign-in form embedded by its site): no layout of theirs here.
+        // Frames inside frames (a sign-in form embedded by its site): not laid out here, they count as shown.
         if depth < 3
             && let Some(child) = f.document()
         {
@@ -236,9 +237,8 @@ fn invisible(url: &str) -> bool {
 }
 
 /// The `<iframe>` is rendered on the page: a box of at least 10 × 10 px that is not moved
-/// off the page and not hidden. Without a layout, a frame counts as shown.
-fn shown(layout: Option<&Layout>, owner: NodeId) -> bool {
-    let Some(l) = layout else { return true };
+/// off the page and not hidden.
+fn shown(l: &Layout, owner: NodeId) -> bool {
     let Some(r) = l.box_of(owner) else {
         return false;
     };

@@ -1241,6 +1241,18 @@ impl Realm {
         self.laid_out(false)
     }
 
+    /// The current layout for `snapshot`, a copy of the document, at `viewport`; `None` when the
+    /// document changed since or is laid out at another size.
+    pub fn layout_of(&self, snapshot: &Dom, viewport: Viewport) -> Option<Rc<Layout>> {
+        if self.dom.try_borrow().ok()?.changes() != snapshot.changes()
+            || self.st.try_borrow().ok()?.viewport != viewport
+        {
+            return None;
+        }
+        let _cause = cause("view");
+        Some(self.laid_out(false))
+    }
+
     /// The document's current styles, without boxes unless a layout is at hand: for computed
     /// style values that do not depend on layout ([`Layout::needs_boxes`]).
     pub fn styles(&self) -> Rc<Layout> {

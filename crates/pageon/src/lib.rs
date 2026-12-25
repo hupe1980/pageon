@@ -748,8 +748,21 @@ impl Document {
         Some((frame, id))
     }
 
+    fn live_layout(&self, viewport: Viewport) -> Option<Rc<Layout>> {
+        // Images change sizes; scripts lay out without them.
+        let live = self.live.as_ref().filter(|_| self.images.is_none())?;
+        let engine = live.engine.try_borrow().ok()?;
+        engine.realm(live.realm)?.layout_of(&self.dom, viewport)
+    }
+
     /// Styles and lays out the document at `viewport` (stylesheets loaded with the page apply).
+    /// While its scripts run and have not changed it, this is the layout they measure with.
     pub fn layout(&self, viewport: Viewport) -> Rc<Layout> {
+        if let Some(l) = self.live_layout(viewport) {
+            // Kept twice, the scripts' next layout could not take this one over.
+            self.laid_out.borrow_mut().take();
+            return l;
+        }
         let key = {
             use std::hash::{Hash, Hasher};
             let mut h = std::collections::hash_map::DefaultHasher::new();
@@ -829,8 +842,10 @@ impl Document {
         &self.dom
     }
 
-    /// Mutable access to the document model.
+    /// Mutable access to the document model. The document is its holder's from then on: the
+    /// page's scripts no longer see or change it.
     pub fn dom_mut(&mut self) -> &mut Dom {
+        self.live = None;
         self.laid_out.get_mut().take();
         &mut self.dom
     }

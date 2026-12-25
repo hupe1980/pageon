@@ -742,7 +742,10 @@ def test_receipt_recovery(surface: str, case: str) -> None:
                 assert receipt["dispatch"] == "unknown"
                 assert receipt["verification"] == "unknown"
                 assert receipt["advice"] == "inspect"
-                assert len(posts) == 1
+                # The request over the ceiling cancels the write in flight: "unknown" is true
+                # whether it had left or not. It is never sent twice.
+                sent = (0, 1) if case == "ceiling" else (1,)
+                assert len(posts) in sent
                 before = len(calls)
                 if limited:
                     for _ in range(2):
@@ -755,7 +758,7 @@ def test_receipt_recovery(surface: str, case: str) -> None:
                 )
                 assert "NEVERSTORE" not in str(detail)
                 assert detail["requests"][0]["dispatch"] == "unknown"
-                assert len(calls) == before and len(posts) == 1
+                assert len(calls) == before and len(posts) in sent
                 if limited:
                     return
                 assert action("e3")["verification"] == "unknown"

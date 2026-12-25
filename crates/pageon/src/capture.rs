@@ -240,8 +240,7 @@ pub(crate) fn build(doc: &Document, viewport: Viewport) -> (Capture, bool) {
     }
     // Challenge widgets: `turnstile`, `turnstile(cleared)` once solved, or
     // `recaptcha(no-person-yet)` for one with nothing to do.
-    let top = layouts.first().and_then(|l| l.as_deref());
-    let widgets = crate::challenge::detect(doc, top);
+    let widgets = crate::challenge::detect(doc, viewport);
     if !widgets.is_empty() {
         let list: Vec<String> = widgets
             .iter()

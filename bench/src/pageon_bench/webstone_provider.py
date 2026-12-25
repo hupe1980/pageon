@@ -218,6 +218,11 @@ def export(run_dir, out, dataset) -> int:
 
 
 def register() -> None:
+    from lexbench_webfetch import stable_tasks
+
+    from pageon_bench.webstone import LinearRe
+
+    stable_tasks.re = LinearRe()
     if TYPE not in PROVIDERS:
         PROVIDERS.register(TYPE, ("pageon_bench.webstone_provider", "PageonProvider"))
 

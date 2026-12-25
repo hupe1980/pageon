@@ -9,6 +9,7 @@ All notable changes to this project are documented here. The format follows
 ### Breaking changes
 
 - `pageon_dom::Dom::get_mut` is no longer public; use the setters. `StyleChange::Children` names the child.
+- `Document::dom_mut` detaches the document from its page's scripts: from then on it is the holder's own.
 
 ### Added
 
@@ -25,6 +26,7 @@ All notable changes to this project are documented here. The format follows
 
 - Pages take about 7 % less CPU on nine recorded sites (up to 15 % on github.com): `getElementById`, `window[name]`, id selectors and `compareDocumentPosition` no longer walk the document, and calls from scripts reach it faster.
 - The next page of a site runs the scripts it shares with the pages before it from compiled code: on nine recorded sites a second visit takes about 18 % less CPU, a third 24 %.
+- A page is laid out once: views read the layout the page's scripts measure with. Opening the nine sites takes about 6 % less CPU (up to 11 %), an action in a session about 29 % less (up to 46 %), and memory falls by up to 17 %.
 - `pageon fetch` exits once its output is written, without freeing the page first.
 
 ### Fixed
@@ -35,6 +37,7 @@ All notable changes to this project are documented here. The format follows
 - `:scope` in `querySelector`, `querySelectorAll`, `matches` and `closest` is the element asked.
 - Class and id selectors ignore case in quirks mode documents.
 - `:checked`, `:placeholder-shown`, `:disabled`, `:read-write` and `:defined` in `querySelector` and `matches` read the live state, not the markup.
+- Changing `hidden`, `width`, `align`, `bgcolor` or another legacy style attribute applies after the page has measured itself; scripts kept reading the old style.
 - A drop-down shows the right option after a script changes an option's `disabled` or `selected` attribute.
 - Markdown leaves out list items with nothing to read, such as a carousel's dots.
 - Markdown keeps the space at the edge of an element (`<b>bold </b>next` read "boldnext"), sets flex and grid items apart ("Rust 90.8%", not "Rust90.8%"), and puts no space before punctuation in list items.

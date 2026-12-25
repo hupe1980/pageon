@@ -68,6 +68,27 @@ fn parse_svg_size(value: &str) -> Option<LengthPercentage> {
     Some(LengthPercentage::Length(length))
 }
 
+/// Whether [`push`] reads the attribute: an element whose own changed is matched again.
+/// `lang` restyles its whole subtree already.
+pub(crate) fn reads(name: &str) -> bool {
+    matches!(
+        name,
+        "hidden"
+            | "width"
+            | "height"
+            | "align"
+            | "bgcolor"
+            | "border"
+            | "hspace"
+            | "vspace"
+            | "marginwidth"
+            | "marginheight"
+            | "leftmargin"
+            | "topmargin"
+            | "type"
+    )
+}
+
 pub(crate) fn push(n: &N<'_>, _guard: &SharedRwLock, push: &mut dyn FnMut(PropertyDeclaration)) {
     let Some((q, attrs)) = element(n) else {
         return;

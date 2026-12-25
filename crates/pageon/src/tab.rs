@@ -1657,8 +1657,7 @@ impl<'s, E: Env> Tab<'s, E> {
             }
         }
         self.challenge_tokens = crate::challenge::tokens(&self.doc);
-        let layout = self.doc.layout(Viewport::default());
-        let mut found = crate::challenge::detect(&self.doc, Some(&layout));
+        let mut found = crate::challenge::detect(&self.doc, Viewport::default());
         for c in &mut found {
             c.grant = self
                 .refused_vendors

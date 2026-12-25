@@ -15,6 +15,7 @@ from __future__ import annotations
 import json
 import os
 import platform
+import re
 import subprocess
 from collections import Counter, defaultdict
 from datetime import UTC, datetime
@@ -59,6 +60,23 @@ FIELDS = (
 # The harness's own Chromium baseline needs its `headless-eval` extra; every `uv` call names it,
 # or `uv run` would sync it away again.
 UV = ("--frozen", "--extra", "headless-eval")
+
+#: A pattern of the scorer that takes cubic time on long runs of spaces (padded tables): one answer
+#: then holds the interpreter lock for hours. The second finds the same matches in linear time: it
+#: starts only where a run starts, as a later start in the run ends at the same place.
+SLOW_BREAK = r"(?: {2,}|\\{1,2})[ \t]*\n"
+FAST_BREAK = r"(?:(?<! ) {2,}+|\\{1,2})[ \t]*+\n"
+
+
+class LinearRe:
+    """The ``re`` module with ``SLOW_BREAK`` replaced by its equal."""
+
+    def __getattr__(self, name):
+        return getattr(re, name)
+
+    @staticmethod
+    def sub(pattern, *args, **kwargs):
+        return re.sub(FAST_BREAK if pattern == SLOW_BREAK else pattern, *args, **kwargs)
 
 
 def scrub(record: dict, passed: bool, track: str | None) -> dict:
@@ -286,6 +304,8 @@ def run(
         "default": cases is None,
         "cases": cases,
         "harness": HARNESS_REV,
+        # The harness's scoring with one pattern run in linear time; it finds the same matches.
+        "replaced_patterns": {SLOW_BREAK: FAST_BREAK},
         "dataset": {"name": DATASET, "revision": DATASET_REVISION},
         "chromium": chromium and Path(chromium).name,
         "timeout_s": timeout,

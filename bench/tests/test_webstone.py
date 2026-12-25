@@ -100,3 +100,20 @@ def test_tasks_the_harness_refuses_are_named_beside_the_totals():
     refused = {"tasks": ["x", "y"], "reasons": ["resource evidence binding is missing"]}
     md = webstone.markdown(s, {"unrunnable": refused})
     assert "2 tasks the pinned harness refuses for every engine (resource evidence binding is missing)" in md
+
+
+def test_the_linear_line_break_pattern_finds_the_same_matches():
+    import random
+    import re
+    import time
+
+    from pageon_bench.webstone import FAST_BREAK, SLOW_BREAK, LinearRe
+
+    rnd = random.Random(1)
+    for _ in range(100_000):
+        text = "".join(rnd.choice("  \t\\\nab|") for _ in range(rnd.randrange(24)))
+        assert re.sub(SLOW_BREAK, "#", text) == LinearRe.sub(SLOW_BREAK, "#", text), repr(text)
+        assert [m.span() for m in re.finditer(SLOW_BREAK, text)] == [m.span() for m in re.finditer(FAST_BREAK, text)]
+    started = time.monotonic()
+    LinearRe().sub(SLOW_BREAK, "#", (" " * 100_000 + "|") * 5)
+    assert time.monotonic() - started < 1

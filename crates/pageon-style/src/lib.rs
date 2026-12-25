@@ -671,7 +671,16 @@ impl Styler {
                 }
                 n.mark_ancestors_dirty();
             }
-            for &id in &reached.selves {
+            // No selector names a presentational hint, so Stylo's invalidation misses them.
+            let hints = changes.iter().filter_map(|c| match c {
+                StyleChange::Attribute { element, name, .. }
+                    if hints::reads(name) && dom.get(*element).is_some() =>
+                {
+                    Some(element)
+                }
+                _ => None,
+            });
+            for &id in reached.selves.iter().chain(hints) {
                 let n = N(&handles[id.index() as usize]);
                 if let Some(mut data) = n.mutate_data() {
                     data.hint |= RestyleHint::RESTYLE_SELF;
