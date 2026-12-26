@@ -528,8 +528,11 @@ pub mod style_sheet {
         }
     }
 
-    pub fn get_owner_node(cx: &mut Cx<'_, '_, '_>, this: Obj) -> R<Option<Obj>> {
-        Ok(owner(cx, this)?.map(|(n, _)| Obj::Node(n)))
+    pub fn get_owner_node(cx: &mut Cx<'_, '_, '_>, this: Obj) -> R<Option<Value>> {
+        Ok(owner(cx, this)?.map(|(n, _)| {
+            let w = cx.wrap(Obj::Node(n));
+            cx.keep(w.into())
+        }))
     }
 
     pub fn get_title(cx: &mut Cx<'_, '_, '_>, this: Obj) -> R<Option<String>> {

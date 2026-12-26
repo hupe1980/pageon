@@ -75,3 +75,49 @@ document.getElementById('out').textContent = primes + ' ' + sum;
         .unwrap_or_else(|e| panic!("{e}"));
     assert_eq!(text_of(tab.document(), "out"), "17984 100000");
 }
+
+#[test]
+fn wasm_compiles_from_a_response() {
+    const PAGE: &str = r##"<!doctype html><pre id=out>running</pre><script>
+const why = async (p) => { try { await p; return 'none'; } catch (e) { return e.constructor.name + ': ' + e.message.split(': ')[1]; } };
+(async () => {
+  const { instance, module } = await WebAssembly.instantiateStreaming(fetch('/add.wasm'));
+  const compiled = await WebAssembly.compileStreaming(fetch('/add.wasm'));
+  document.getElementById('out').textContent = JSON.stringify([instance.exports.add(2, 3), module instanceof WebAssembly.Module,
+    WebAssembly.Module.exports(compiled)[0].name, await why(WebAssembly.compileStreaming(fetch('/text'))),
+    await why(WebAssembly.compileStreaming(fetch('/none'))), await why(WebAssembly.compileStreaming(1))]);
+})();
+</script>"##;
+    const ADD: &[u8] = &[
+        0, 97, 115, 109, 1, 0, 0, 0, 1, 7, 1, 96, 2, 127, 127, 1, 127, 3, 2, 1, 0, 7, 7, 1, 3, 97,
+        100, 100, 0, 0, 10, 9, 1, 7, 0, 32, 0, 32, 1, 106, 11,
+    ];
+    let wasm = || bytes("https://p.test/add.wasm", "application/wasm", ADD);
+    let env = Replay::new(site(vec![
+        html("https://p.test/", PAGE),
+        wasm(),
+        wasm(),
+        page(
+            "https://p.test/text",
+            200,
+            &[("content-type", "text/plain")],
+            "x",
+        ),
+        page(
+            "https://p.test/none",
+            404,
+            &[("content-type", "application/wasm")],
+            "",
+        ),
+    ]));
+    let s = Session::new(&env);
+    let tab = s
+        .open("https://p.test/", LoadOptions::default())
+        .unwrap_or_else(|e| panic!("{e}"));
+    assert_eq!(
+        text_of(tab.document(), "out"),
+        "[5,true,\"add\",\"TypeError: Incorrect response MIME type. Expected 'application/wasm'.\",\
+         \"TypeError: HTTP status code is not ok\",\
+         \"TypeError: An argument must be provided, which must be a Response or Promise<Response> object\"]"
+    );
+}

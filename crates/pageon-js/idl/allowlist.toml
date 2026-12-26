@@ -98,7 +98,7 @@ members = [
   "URL", "documentURI", "compatMode", "characterSet", "charset", "inputEncoding", "contentType",
   "doctype", "documentElement", "getElementsByTagName", "getElementsByTagNameNS",
   "getElementsByClassName", "createElement", "createElementNS", "createDocumentFragment",
-  "createTextNode", "createComment", "importNode", "adoptNode", "createEvent", "modelContext",
+  "createTextNode", "createCDATASection", "createComment", "createProcessingInstruction", "importNode", "adoptNode", "createEvent", "modelContext",
   "location", "domain", "referrer", "lastModified", "readyState", "title", "dir", "body", "head",
   "images", "links", "forms", "scripts", "getElementsByName", "currentScript", "defaultView",
   "hasFocus", "implementation", "cookie", "createTreeWalker", "createNodeIterator",
@@ -108,7 +108,7 @@ members = [
 ]
 
 [DOMImplementation]
-members = ["createHTMLDocument", "hasFeature"]
+members = ["createDocumentType", "createDocument", "createHTMLDocument", "hasFeature"]
 
 [NamedNodeMap]
 members = ["length", "item", "getNamedItem", "getNamedItemNS"]
@@ -253,6 +253,18 @@ members = ["constructor", "wholeText", "splitText"]
 
 [Comment]
 members = ["constructor"]
+
+[CDATASection]
+members = []
+
+[ProcessingInstruction]
+members = ["target"]
+
+[XMLDocument]
+members = []
+
+[HTMLDocument]
+members = []
 
 [HTMLElement]
 members = [
@@ -614,7 +626,7 @@ members = []
 members = [
   "constructor", "readyState", "open", "setRequestHeader", "timeout", "withCredentials", "send",
   "abort", "responseURL", "status", "statusText", "getResponseHeader", "getAllResponseHeaders",
-  "overrideMimeType", "responseType", "response", "responseText",
+  "overrideMimeType", "responseType", "response", "responseText", "responseXML",
 ]
 
 [ProgressEvent]

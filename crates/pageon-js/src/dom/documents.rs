@@ -58,6 +58,16 @@ fn valid_name(name: &str) -> R<()> {
     }
 }
 
+/// The name `createElementNS` gives an element.
+pub(crate) fn qualified(ns: Option<&str>, qname: &str) -> html5ever::QualName {
+    let (prefix, local) = match qname.split_once(':') {
+        Some((p, l)) => (Some(p.into()), l),
+        None => (None, qname),
+    };
+    let ns = html5ever::Namespace::from(ns.unwrap_or_default());
+    html5ever::QualName::new(prefix, ns, local.into())
+}
+
 /// `Document`.
 pub mod document {
     pub fn create_range(cx: &mut Cx<'_, '_, '_>, this: Obj) -> R<Obj> {
@@ -218,8 +228,9 @@ pub mod document {
         get_character_set(cx, this)
     }
 
-    pub fn get_content_type(_cx: &mut Cx<'_, '_, '_>, _this: Obj) -> R<String> {
-        Ok("text/html".into())
+    pub fn get_content_type(cx: &mut Cx<'_, '_, '_>, this: Obj) -> R<String> {
+        let doc = doc_of(cx, this);
+        Ok(cx.dom().content_type(doc).unwrap_or("text/html").into())
     }
 
     pub fn get_doctype(cx: &mut Cx<'_, '_, '_>, this: Obj) -> R<Option<Obj>> {
@@ -265,11 +276,25 @@ pub mod document {
 
     pub fn create_element(
         cx: &mut Cx<'_, '_, '_>,
-        _this: Obj,
+        this: Obj,
         local: String,
         _options: String,
     ) -> R<Obj> {
         valid_name(&local)?;
+        // An XML document keeps the case; only XHTML makes HTML elements.
+        let doc = doc_of(cx, this);
+        let xml = cx
+            .dom()
+            .content_type(doc)
+            .map(|t| t == "application/xhtml+xml");
+        if let Some(xhtml) = xml {
+            let ns = if xhtml { ns!(html) } else { ns!() };
+            return Ok(Obj::Node(super::create_element(
+                &mut cx.dom_mut(),
+                ns,
+                &local,
+            )));
+        }
         let local = local.to_ascii_lowercase();
         let el = super::create_element(&mut cx.dom_mut(), ns!(html), &local);
         if local == "script" {
@@ -288,19 +313,9 @@ pub mod document {
         _options: String,
     ) -> R<Obj> {
         valid_name(&qname)?;
-        let local = qname.rsplit(':').next().unwrap_or(&qname).to_string();
-        let namespace = match ns.as_deref() {
-            Some("http://www.w3.org/1999/xhtml") => ns!(html),
-            Some("http://www.w3.org/2000/svg") => ns!(svg),
-            Some("http://www.w3.org/1998/Math/MathML") => ns!(mathml),
-            Some(other) => html5ever::Namespace::from(other),
-            None => ns!(),
-        };
-        Ok(Obj::Node(super::create_element(
-            &mut cx.dom_mut(),
-            namespace,
-            &local,
-        )))
+        let name = qualified(ns.as_deref(), &qname);
+        let el = crate::dom::create_named(&mut cx.dom_mut(), name, Vec::new());
+        Ok(Obj::Node(el))
     }
 
     pub fn create_document_fragment(cx: &mut Cx<'_, '_, '_>, _this: Obj) -> R<Obj> {
@@ -309,6 +324,35 @@ pub mod document {
 
     pub fn create_text_node(cx: &mut Cx<'_, '_, '_>, _this: Obj, data: String) -> R<Obj> {
         Ok(Obj::Node(cx.dom_mut().create(NodeData::Text(data))))
+    }
+
+    /// Only XML documents hold CDATA sections; pageon keeps them as the text they are.
+    pub fn create_cdata_section(cx: &mut Cx<'_, '_, '_>, this: Obj, data: String) -> R<Obj> {
+        let doc = doc_of(cx, this);
+        if cx.dom().content_type(doc).is_none() {
+            return Err(Error::dom(
+                "NotSupportedError",
+                "Failed to execute 'createCDATASection' on 'Document': This operation is not supported for HTML documents.",
+            ));
+        }
+        create_text_node(cx, this, data)
+    }
+
+    pub fn create_processing_instruction(
+        cx: &mut Cx<'_, '_, '_>,
+        _this: Obj,
+        target: String,
+        data: String,
+    ) -> R<Obj> {
+        valid_name(&target)?;
+        if data.contains("?>") {
+            return Err(Error::dom(
+                "InvalidCharacterError",
+                "Failed to execute 'createProcessingInstruction' on 'Document': The data provided contains '?>'.",
+            ));
+        }
+        let data = NodeData::ProcessingInstruction { target, data };
+        Ok(Obj::Node(cx.dom_mut().create(data)))
     }
 
     pub fn create_comment(cx: &mut Cx<'_, '_, '_>, _this: Obj, data: String) -> R<Obj> {
@@ -767,6 +811,53 @@ pub mod dom_implementation {
             .unwrap_or_default();
         let html = format!("<!DOCTYPE html><html><head>{t}</head><body></body></html>");
         Ok(Obj::Node(crate::dom::basics::inert_document(cx, &html)))
+    }
+
+    pub fn create_document_type(
+        cx: &mut Cx<'_, '_, '_>,
+        _this: Obj,
+        name: String,
+        public_id: String,
+        system_id: String,
+    ) -> R<Obj> {
+        let data = NodeData::Doctype {
+            name,
+            public_id,
+            system_id,
+        };
+        Ok(Obj::Node(cx.dom_mut().create(data)))
+    }
+
+    /// `createDocument(namespace, name, doctype)`: an XML document with a root element when
+    /// it is given a name.
+    pub fn create_document(
+        cx: &mut Cx<'_, '_, '_>,
+        _this: Obj,
+        ns: Option<String>,
+        name: String,
+        doctype: Option<Obj>,
+    ) -> R<Obj> {
+        if !name.is_empty() {
+            valid_name(&name)?;
+        }
+        let ty = match ns.as_deref() {
+            Some("http://www.w3.org/1999/xhtml") => "application/xhtml+xml",
+            Some("http://www.w3.org/2000/svg") => "image/svg+xml",
+            _ => "application/xml",
+        };
+        let doctype = doctype.map(|d| d.node()).transpose()?;
+        let mut dom = cx.dom_mut();
+        let doc = dom.create_xml_document(ty);
+        if let Some(d) = doctype {
+            let _ = dom.detach(d);
+            let _ = dom.append(doc, d);
+        }
+        if !name.is_empty() {
+            let q = qualified(ns.as_deref(), &name);
+            let root = crate::dom::create_named(&mut dom, q, Vec::new());
+            let _ = dom.append(doc, root);
+        }
+        Ok(Obj::Node(doc))
     }
 
     /// Historical; always `true`, as the DOM standard says.

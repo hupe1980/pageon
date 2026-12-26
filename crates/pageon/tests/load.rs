@@ -36,15 +36,21 @@ fn follows_redirects_and_reports_the_final_url() {
 }
 
 #[test]
-fn redirect_loops_and_chains_are_errors() {
+fn a_redirect_back_is_followed() {
+    // The second answer differs: a cookie set on the way, a login check.
     let env = replay(vec![
         redirect("https://a.test/", "https://b.test/"),
         redirect("https://b.test/", "https://a.test/"),
+        page("https://a.test/", 200, &[], "<p>Welcome</p>"),
     ]);
-    assert!(matches!(
-        load("https://a.test/", &env, LoadOptions::default()),
-        Err(LoadError::RedirectLoop(_))
-    ));
+    let doc =
+        load("https://a.test/", &env, LoadOptions::default()).unwrap_or_else(|e| panic!("{e}"));
+    assert_eq!(doc.final_url(), "https://a.test/");
+    assert!(doc.dump(Dump::Text).contains("Welcome"));
+}
+
+#[test]
+fn endless_redirects_are_errors() {
     let hops: Vec<_> = (0..25)
         .map(|i| {
             redirect(

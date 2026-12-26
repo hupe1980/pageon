@@ -201,3 +201,20 @@ fn a_page_that_animates_for_ever_settles() {
     let ends: u32 = ends.and_then(|n| n.parse().ok()).unwrap_or_default();
     assert!((2..100).contains(&ends), "{obs}");
 }
+
+/// An element shown for the first time and changed in the same task: its first style and its
+/// animation's end come in one pass.
+#[test]
+fn an_element_changed_as_it_is_first_shown_animates() {
+    let page = format!(
+        "<!doctype html><style>{KEYFRAMES} .card {{ animation: in 1s }}</style>
+        <div id=box style='display: none'><p id=card>Fresh story</p></div>
+        <script>
+          getComputedStyle(box).display;
+          setTimeout(() => {{ box.style.display = 'block'; card.className = 'card' }});
+        </script>"
+    );
+    let session = Session::new(Replay::new(site(vec![html("https://a.test/", &page)])));
+    let (_, obs) = open(&session, "https://a.test/");
+    assert!(obs.contains("\"Fresh story\""), "{obs}");
+}

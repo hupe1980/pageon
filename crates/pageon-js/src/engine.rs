@@ -2,7 +2,8 @@
 
 use std::cell::RefCell;
 use std::rc::Rc;
-use std::sync::OnceLock;
+use std::sync::atomic::{AtomicBool, Ordering::SeqCst};
+use std::sync::{Arc, OnceLock};
 use std::time::Duration;
 
 use pageon_dom::{Dom, NodeId};
@@ -215,6 +216,57 @@ extern "C" fn near_heap_limit(
     current + (64 << 20)
 }
 
+/// Where the watchdog found a task that ran too long (in the isolate's slot).
+#[derive(Default)]
+struct Overrun {
+    /// Set by the watchdog with its interrupt. An interrupt V8 only runs in a later task finds
+    /// it unset, and ends nothing.
+    wanted: Arc<AtomicBool>,
+    /// The first document's context: a stack is only read inside one (any will do).
+    context: Option<v8::Global<v8::Context>>,
+    /// Script, line and column (1-based) of the innermost frame that has a name.
+    at: Option<(String, u32, u32)>,
+}
+
+/// Called by V8 on the engine's thread, between two steps of the running script: notes where it
+/// is, and ends it.
+#[allow(unsafe_code)]
+unsafe extern "C" fn overrun(isolate: v8::UnsafeRawIsolatePtr, _data: *mut std::ffi::c_void) {
+    // Nothing may unwind out of a V8 callback.
+    let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        // SAFETY: V8 passes the isolate that runs this callback, for the time it runs.
+        let mut isolate = unsafe { v8::Isolate::from_raw_isolate_ptr(isolate) };
+        if !isolate
+            .get_slot::<Overrun>()
+            .is_some_and(|o| o.wanted.swap(false, SeqCst))
+        {
+            return;
+        }
+        let context = isolate
+            .get_slot::<Overrun>()
+            .and_then(|o| o.context.clone());
+        let at = context.and_then(|context| {
+            v8::callback_scope!(unsafe scope, &mut isolate);
+            let context = v8::Local::new(scope, context);
+            let scope = &v8::ContextScope::new(scope, context);
+            v8::StackTrace::current_stack_trace(scope, 32).and_then(|t| {
+                (0..t.get_frame_count()).find_map(|i| {
+                    let f = t.get_frame(scope, i)?;
+                    let name = f.get_script_name_or_source_url(scope)?;
+                    let name = name.to_rust_string_lossy(scope);
+                    let line = u32::try_from(f.get_line_number()).unwrap_or(0);
+                    let column = u32::try_from(f.get_column()).unwrap_or(0);
+                    (!name.is_empty()).then_some((name, line, column))
+                })
+            })
+        });
+        if let Some(o) = isolate.get_slot_mut::<Overrun>() {
+            o.at = at;
+        }
+        isolate.terminate_execution();
+    }));
+}
+
 pub(crate) fn platform() {
     static INIT: OnceLock<()> = OnceLock::new();
     INIT.get_or_init(|| {
@@ -327,6 +379,59 @@ fn geometry_load(
     v8::tc_scope!(let tc, scope);
     if let Some(o) = v8::Script::compile(tc, src, None).and_then(|s| s.run(tc)) {
         rv.set(o);
+    }
+}
+
+/// `WebAssembly.compileStreaming` and `instantiateStreaming`: from a response, compiled once it
+/// is whole.
+const STREAMING: &str = r#"(async (instantiate, source, imports) => {
+  const name = instantiate ? 'instantiateStreaming' : 'compileStreaming';
+  const fail = (why) => new TypeError(`Failed to execute '${name}' on 'WebAssembly': ${why}`);
+  const r = await source;
+  if (!(r instanceof Response)) throw fail('An argument must be provided, which must be a Response or Promise<Response> object');
+  if (!r.ok) throw fail('HTTP status code is not ok');
+  const type = (r.headers.get('content-type') || '').trim().toLowerCase();
+  if (type !== 'application/wasm') throw fail("Incorrect response MIME type. Expected 'application/wasm'.");
+  const bytes = await r.arrayBuffer();
+  return instantiate ? WebAssembly.instantiate(bytes, imports) : WebAssembly.compile(bytes);
+})"#;
+
+/// Calls [`STREAMING`].
+fn wasm_streaming(
+    scope: &mut v8::PinScope,
+    args: v8::FunctionCallbackArguments,
+    mut rv: v8::ReturnValue,
+) {
+    let Some(src) = v8::String::new(scope, STREAMING) else {
+        return;
+    };
+    let run = v8::Script::compile(scope, src, None).and_then(|s| s.run(scope));
+    if let Some(f) = run.and_then(|f| f.try_cast::<v8::Function>().ok()) {
+        let this = v8::undefined(scope).into();
+        let args = [args.data(), args.get(0), args.get(1)];
+        if let Some(v) = f.call(scope, this, &args) {
+            rv.set(v);
+        }
+    }
+}
+
+/// Gives a context's `WebAssembly` its streaming functions. V8 adds the object to a context
+/// made from the startup snapshot, so they cannot be in the snapshot.
+fn add_wasm_streaming(scope: &mut v8::PinScope, global: v8::Local<v8::Object>) {
+    let wasm = v8::String::new(scope, "WebAssembly")
+        .and_then(|k| global.get(scope, k.into()))
+        .and_then(|v| v.try_cast::<v8::Object>().ok());
+    let Some(wasm) = wasm else { return };
+    for (name, instantiate) in [("compileStreaming", false), ("instantiateStreaming", true)] {
+        let data = v8::Boolean::new(scope, instantiate).into();
+        let f = v8::Function::builder(wasm_streaming)
+            .data(data)
+            .length(1)
+            .build(scope);
+        if let (Some(f), Some(k)) = (f, v8::String::new(scope, name)) {
+            f.set_name(k);
+            wasm.set(scope, k.into(), f.into());
+        }
     }
 }
 
@@ -617,6 +722,7 @@ impl Engine {
         if blob.is_some() {
             isolate.set_slot(FromSnapshot);
         }
+        isolate.set_slot(Overrun::default());
         let handle = isolate.thread_safe_handle();
         let isolate = share(isolate);
         static NEXT_ENGINE: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
@@ -686,6 +792,9 @@ impl Engine {
             index: id,
         });
         self.shared.borrow_mut().realms.push(Rc::downgrade(&realm));
+        if let Some(o) = self.isolate.lock().get_slot_mut::<Overrun>() {
+            o.context.get_or_insert_with(|| g.clone());
+        }
         self.realms.push((g, realm));
         id
     }
@@ -859,18 +968,29 @@ impl Engine {
         if self.watchdog.as_ref().is_some_and(|w| !w.alive()) {
             std::mem::forget(self.watchdog.take());
         }
+        let isolate = &self.isolate;
         let watchdog = self.watchdog.get_or_insert_with(|| {
+            let wanted = isolate
+                .lock()
+                .get_slot::<Overrun>()
+                .map(|o| o.wanted.clone())
+                .unwrap_or_default();
             // No thread, no time limit: no task runs without one.
             crate::watchdog::Watchdog::new(limit, move || {
-                handle.terminate_execution();
+                wanted.store(true, SeqCst);
+                handle.request_interrupt(overrun, std::ptr::null_mut());
             })
             .unwrap_or_else(|e| panic!("cannot start the watchdog thread: {e}"))
         });
+        self.shared.borrow_mut().clock_reads = 0;
         let armed = watchdog.arm();
         let r = f(self);
         self.adopt();
         let fired = self.watchdog.as_ref().is_some_and(|w| w.disarm(armed));
-        let locker = self.isolate.lock();
+        let mut locker = self.isolate.lock();
+        if fired && let Some(o) = locker.get_slot_mut::<Overrun>() {
+            o.wanted.store(false, SeqCst);
+        }
         if fired || locker.is_execution_terminating() {
             locker.cancel_terminate_execution();
         }
@@ -893,11 +1013,20 @@ impl Engine {
                 );
             }
         } else if fired {
+            let at = self
+                .isolate
+                .lock()
+                .get_slot_mut::<Overrun>()
+                .and_then(|o| o.at.take());
+            let (source, line, column) = at.unwrap_or_else(|| (source.into(), 0, 0));
             self.report(
                 PageErrorKind::TimeLimit,
                 "script terminated: time limit",
                 source,
             );
+            if let Some(e) = self.shared.borrow_mut().errors.last_mut() {
+                (e.line, e.column) = (line, column);
+            }
         }
     }
 
@@ -1173,6 +1302,29 @@ impl Engine {
         !self.shared.borrow().scripts.is_empty()
     }
 
+    /// Finishes the WebAssembly modules being compiled (`WebAssembly.compile`): V8 does that in
+    /// tasks of its platform, which has no thread but this one. Whether there were any.
+    fn finish_wasm(&mut self) -> bool {
+        if !self.isolate.lock().has_pending_background_tasks() {
+            return false;
+        }
+        let (ran, fired) = self.guarded(|e| {
+            let platform = v8::V8::get_current_platform();
+            let mut isolate = e.isolate.lock();
+            let mut ran = false;
+            while isolate.has_pending_background_tasks()
+                && v8::Platform::pump_message_loop(&platform, &isolate, false)
+            {
+                ran = true;
+            }
+            isolate.perform_microtask_checkpoint();
+            ran
+        });
+        report_rejections(&self.shared);
+        self.terminated(fired, "wasm");
+        ran
+    }
+
     fn run_loop(&mut self, window_ms: f64, env: &dyn pageon_env::Env) -> Settled {
         let start = self.shared.borrow().now;
         let deadline = start + window_ms;
@@ -1191,6 +1343,10 @@ impl Engine {
             let ran = self.run_scripts(env);
             if ran > 0 {
                 tasks += ran;
+                continue;
+            }
+            if self.finish_wasm() {
+                tasks += 1;
                 continue;
             }
             // Messages posted to this engine's documents, in posting order.
@@ -2572,6 +2728,7 @@ pub(crate) fn build_context(
     if !filled {
         fill_seam(scope, global);
     }
+    add_wasm_streaming(scope, global);
     // Two handles, made while the isolate is locked: the engine's and the realm's.
     (
         v8::Global::new(scope, context),
@@ -2767,7 +2924,7 @@ fn host_now(
     mut rv: v8::ReturnValue,
 ) {
     if let Some((r, _)) = crate::realm::current(scope) {
-        rv.set_double(r.shared.borrow().now);
+        rv.set_double(r.shared.borrow_mut().read_clock());
     }
 }
 

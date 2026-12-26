@@ -114,7 +114,7 @@ pub mod dom_parser {
         Ok(cx.alloc(Iface::DOMParser, Slot::Serializer))
     }
 
-    /// `parseFromString(string, 'text/html')`: an inert document. pageon parses no XML yet.
+    /// `parseFromString(string, type)`: an inert document.
     pub fn parse_from_string(
         cx: &mut Cx<'_, '_, '_>,
         _this: Obj,
@@ -124,12 +124,7 @@ pub mod dom_parser {
         match ty.as_str() {
             "text/html" => Ok(Obj::Node(inert_document(cx, &text))),
             "text/xml" | "application/xml" | "application/xhtml+xml" | "image/svg+xml" => {
-                Err(Error::dom(
-                    "NotSupportedError",
-                    format!(
-                        "Failed to execute 'parseFromString' on 'DOMParser': pageon does not parse {ty} yet; only text/html."
-                    ),
-                ))
+                Ok(Obj::Node(crate::dom::xml::parse(cx, &text, &ty)))
             }
             _ => Err(Error::Type(format!(
                 "Failed to execute 'parseFromString' on 'DOMParser': The provided value '{ty}' is not a valid enum value of type DOMParserSupportedType."

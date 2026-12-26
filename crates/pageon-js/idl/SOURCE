@@ -21,3 +21,4 @@ WebMCP file that is not verbatim: the members are restated as a `partial interfa
 so they extend the current draft's interface, and the definitions the current draft still has
 (`ToolAnnotations`, `ToolExecuteCallback`) are not repeated. Removed when Chrome stable stops
 serving the legacy API.
+browsers.idl: written for pageon, the interfaces browsers have beyond the specifications.

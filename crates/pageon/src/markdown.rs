@@ -80,6 +80,8 @@ struct Md<'a> {
     revealed: usize,
     /// Inside a panel that only a clip hides, such as a carousel's next slide.
     slid: usize,
+    /// Where a table of only a header ended, and its width.
+    header: Option<(usize, usize)>,
     /// The whole page: landmarks and `<nav>` stay.
     whole: bool,
     out: String,
@@ -136,6 +138,7 @@ pub(crate) fn render(
         panels: HashSet::new(),
         revealed: 0,
         slid: 0,
+        header: None,
         whole,
         out: String::new(),
         line: String::new(),
@@ -627,6 +630,17 @@ impl Md<'_> {
                     self.flush();
                 }
             }
+            return;
+        }
+        if matches!(self.attr(id, "role"), Some("grid" | "treegrid" | "table"))
+            && tag != "table"
+            && let Some(rows) = self.grid(id)
+        {
+            self.flush();
+            // Its columns past the edge are read: a person scrolls to them.
+            self.slid += 1;
+            self.rows(&rows);
+            self.slid -= 1;
             return;
         }
         match tag.as_str() {
@@ -1123,7 +1137,7 @@ impl Md<'_> {
     }
 
     fn table(&mut self, id: NodeId) {
-        let rows: Vec<NodeId> = self
+        let rows: Vec<Vec<NodeId>> = self
             .dom
             .traverse(id)
             .filter_map(|e| match e {
@@ -1131,32 +1145,99 @@ impl Md<'_> {
                 _ => None,
             })
             .filter(|&r| self.shown(r))
+            .map(|r| {
+                self.dom
+                    .children(r)
+                    .filter(|&c| matches!(self.tag(c), "td" | "th") && self.shown(c))
+                    .collect()
+            })
             .collect();
-        let mut cells: Vec<Vec<String>> = Vec::new();
-        for r in rows {
-            let shown: Vec<NodeId> = self
-                .dom
-                .children(r)
-                .filter(|&c| matches!(self.tag(c), "td" | "th") && self.shown(c))
-                .collect();
-            let row: Vec<String> = shown.into_iter().map(|c| self.inline(c)).collect();
-            if !row.is_empty() {
-                cells.push(row);
+        self.rows(&rows);
+    }
+
+    /// The rows of an ARIA grid or table (`role=row` with cells): in the order of their
+    /// `aria-rowindex`, the parts of a row split over containers (pinned columns) joined.
+    /// `None` when it is not tabular, or shows text outside its cells.
+    fn grid(&self, id: NodeId) -> Option<Vec<Vec<NodeId>>> {
+        let index = |n: NodeId, k: &str| self.attr(n, k).and_then(|v| v.parse::<u32>().ok());
+        let mut rows: Vec<(Option<u32>, Vec<NodeId>)> = Vec::new();
+        let mut open = vec![(id, None)];
+        // In document order: the last child is taken last.
+        while let Some((n, row)) = open.pop() {
+            let mut inside = row;
+            match self.attr(n, "role") {
+                Some("row") if self.shown(n) => {
+                    let at = index(n, "aria-rowindex");
+                    let part = at.and_then(|_| rows.iter().position(|r| r.0 == at));
+                    inside = Some(part.unwrap_or(rows.len()));
+                    if part.is_none() {
+                        rows.push((at, Vec::new()));
+                    }
+                }
+                Some("gridcell" | "cell" | "columnheader" | "rowheader") => {
+                    if let Some(r) = row
+                        && rendered(self.layout, self.tree, n)
+                    {
+                        rows[r].1.push(n);
+                    }
+                    continue;
+                }
+                _ => {}
+            }
+            let kids: Vec<_> = self.dom.children(n).collect();
+            open.extend(kids.into_iter().rev().map(|c| (c, inside)));
+        }
+        rows.retain(|r| !r.1.is_empty());
+        let width = rows.iter().map(|r| r.1.len()).max().unwrap_or(0);
+        if rows.len() < 2 || width < 2 {
+            return None;
+        }
+        let cells: HashSet<NodeId> = rows.iter().flat_map(|r| r.1.iter().copied()).collect();
+        let skip: HashSet<NodeId> = cells.union(&self.skip).copied().collect();
+        if self.weight(id, &skip) > 0 {
+            return None;
+        }
+        if rows.iter().all(|r| r.0.is_some()) {
+            rows.sort_by_key(|r| r.0);
+        }
+        for (_, row) in &mut rows {
+            if row.iter().all(|&c| index(c, "aria-colindex").is_some()) {
+                row.sort_by_key(|&c| index(c, "aria-colindex"));
             }
         }
+        Some(rows.into_iter().map(|r| r.1).collect())
+    }
+
+    /// Writes rows as a table, the first as its header. Libraries with a fixed header build
+    /// two tables, one of the header alone: the second goes on where the first ends.
+    fn rows(&mut self, rows: &[Vec<NodeId>]) {
+        let header = |c: &NodeId| self.tag(*c) == "th";
+        let heads = rows.len() == 1 && rows[0].iter().all(header);
+        let headless = !rows.iter().flatten().any(header);
+        let cells: Vec<Vec<String>> = rows
+            .iter()
+            .filter(|r| !r.is_empty())
+            .map(|r| r.iter().map(|&c| self.inline(c)).collect())
+            .collect();
         let width = cells.iter().map(Vec::len).max().unwrap_or(0);
         if width == 0 {
             return;
+        }
+        let goes_on = headless && self.header == Some((self.out.len(), width));
+        if goes_on {
+            // Without the blank line that ended the header.
+            self.out.pop();
         }
         for (i, row) in cells.iter().enumerate() {
             let mut padded = row.clone();
             padded.resize(width, String::new());
             let _ = writeln!(self.out, "| {} |", padded.join(" | "));
-            if i == 0 {
+            if i == 0 && !goes_on {
                 let _ = writeln!(self.out, "|{}", " --- |".repeat(width));
             }
         }
         self.out.push('\n');
+        self.header = heads.then_some((self.out.len(), width));
     }
 }
 

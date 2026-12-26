@@ -28,10 +28,13 @@ fn kinds(doc: &Document) -> Vec<PageErrorKind> {
 
 #[test]
 fn endless_loop_hits_the_time_limit() {
-    let (doc, secs) = load("<script>while (true) {}</script><p id=after>after</p>");
+    let (doc, secs) = load(
+        "<script>function spin() {\n  while (true) {}\n}\nspin()</script><p id=after>after</p>",
+    );
     // One task may run 10 s (heavy application bundles need several).
     assert!((10.0..12.0).contains(&secs), "{secs:.1} s");
     assert_eq!(kinds(&doc), [PageErrorKind::TimeLimit]);
+    assert_eq!(doc.errors()[0].line, 2, "{}: where it was", doc.errors()[0]);
     assert!(
         doc.dump(pageon::Dump::Html).contains("after"),
         "parsing continued after the script"
@@ -81,4 +84,26 @@ fn a_load_after_a_terminated_one_works() {
     let (doc, _) = load("<script>document.title = 'fine'</script>");
     assert!(doc.errors().is_empty(), "{:?}", doc.errors());
     assert!(doc.dump(pageon::Dump::Html).contains("<title>fine</title>"));
+}
+
+/// Analytics code makes ids by counting how long the clock takes to move. It moves with the
+/// reads, not with the machine, so every run counts the same.
+#[test]
+fn a_script_waiting_for_the_clock_goes_on() {
+    let body = "<p id=out></p><script>
+        let n = 0, m = 0;
+        for (const t = 1 * new Date(); t === 1 * new Date();) n++;
+        for (const t = performance.now(); performance.now() === t;) m++;
+        document.getElementById('out').textContent = n + ' ' + m;
+        </script>";
+    let read = || {
+        let (doc, _) = load(body);
+        assert!(doc.errors().is_empty(), "{:?}", doc.errors());
+        text_of(&doc, "out")
+    };
+    let first = read();
+    // Past the reads that are free, each one moves it.
+    let first_loop = first.split(' ').next().and_then(|n| n.parse::<u32>().ok());
+    assert!(first_loop.is_some_and(|n| n > 0), "{first}");
+    assert_eq!(first, read());
 }

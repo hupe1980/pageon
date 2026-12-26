@@ -17,13 +17,14 @@ pub mod node {
             return Iface::Node;
         };
         match &n.data {
-            NodeData::Document => Iface::Document,
+            NodeData::Document if dom.content_type(id).is_some() => Iface::XMLDocument,
+            NodeData::Document => Iface::HTMLDocument,
             NodeData::DocumentFragment => Iface::DocumentFragment,
             NodeData::ShadowRoot { .. } => Iface::ShadowRoot,
             NodeData::Doctype { .. } => Iface::DocumentType,
             NodeData::Text(_) => Iface::Text,
             NodeData::Comment(_) => Iface::Comment,
-            NodeData::ProcessingInstruction { .. } => Iface::CharacterData,
+            NodeData::ProcessingInstruction { .. } => Iface::ProcessingInstruction,
             NodeData::Element { .. } => {
                 if n.namespace() == Some(pageon_dom::Namespace::Svg) {
                     return svg_iface(n.local_name().unwrap_or_default());
@@ -782,6 +783,18 @@ pub mod text {
             cur = dom.next_sibling(c);
         }
         Ok(s)
+    }
+}
+
+/// `Comment`.
+pub mod processing_instruction {
+    use super::*;
+
+    pub fn get_target(cx: &mut Cx<'_, '_, '_>, this: Obj) -> R<String> {
+        match cx.dom().get(this.node()?).map(|n| &n.data) {
+            Some(NodeData::ProcessingInstruction { target, .. }) => Ok(target.clone()),
+            _ => Err(Error::Type("Illegal invocation".into())),
+        }
     }
 }
 

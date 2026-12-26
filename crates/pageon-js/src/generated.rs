@@ -294,6 +294,8 @@ pub enum Iface {
     EventSource,
     /// `FocusEvent`.
     FocusEvent,
+    /// `HTMLDocument`.
+    HTMLDocument,
     /// `HTMLElement`.
     HTMLElement,
     /// `HTMLEmbedElement`.
@@ -418,6 +420,8 @@ pub enum Iface {
     PerformanceNavigationTiming,
     /// `PointerEvent`.
     PointerEvent,
+    /// `ProcessingInstruction`.
+    ProcessingInstruction,
     /// `SVGElement`.
     SVGElement,
     /// `SVGGradientElement`.
@@ -464,8 +468,12 @@ pub enum Iface {
     Text,
     /// `WheelEvent`.
     WheelEvent,
+    /// `XMLDocument`.
+    XMLDocument,
     /// `XMLHttpRequest`.
     XMLHttpRequest,
+    /// `CDATASection`.
+    CDATASection,
     /// `DragEvent`.
     DragEvent,
     /// `HTMLAnchorElement`.
@@ -530,7 +538,7 @@ pub enum Iface {
 
 impl Iface {
     /// All interfaces.
-    pub const ALL: &'static [Iface] = &[Iface::AbortController, Iface::AbstractRange, Iface::AuthenticatorResponse, Iface::Blob, Iface::CSS, Iface::CSSRule, Iface::CSSRuleList, Iface::CSSStyleDeclaration, Iface::CSSStyleProperties, Iface::CanvasRenderingContext2D, Iface::CaretPosition, Iface::Credential, Iface::CredentialsContainer, Iface::Crypto, Iface::CryptoKey, Iface::CustomElementRegistry, Iface::CustomStateSet, Iface::DOMException, Iface::DOMImplementation, Iface::DOMParser, Iface::DOMRectList, Iface::DOMRectReadOnly, Iface::DOMStringMap, Iface::DOMTokenList, Iface::DataTransfer, Iface::DataTransferItem, Iface::DataTransferItemList, Iface::ElementInternals, Iface::Event, Iface::EventTarget, Iface::File, Iface::FileList, Iface::FileReader, Iface::FontFaceSet, Iface::FormData, Iface::HTMLCollection, Iface::HTMLFormControlsCollection, Iface::HTMLOptionsCollection, Iface::Headers, Iface::History, Iface::IdleDeadline, Iface::ImageData, Iface::IntersectionObserver, Iface::IntersectionObserverEntry, Iface::Location, Iface::MediaQueryList, Iface::MediaQueryListEvent, Iface::MessageChannel, Iface::MessageEvent, Iface::MessagePort, Iface::MimeType, Iface::MimeTypeArray, Iface::ModelContext, Iface::MutationObserver, Iface::MutationRecord, Iface::NamedNodeMap, Iface::Navigator, Iface::NavigatorUAData, Iface::Node, Iface::NodeFilter, Iface::NodeIterator, Iface::NodeList, Iface::Notification, Iface::Performance, Iface::PerformanceEntry, Iface::PerformanceMark, Iface::PerformanceMeasure, Iface::PerformanceNavigation, Iface::PerformanceObserver, Iface::PerformanceObserverEntryList, Iface::PerformanceResourceTiming, Iface::PerformanceTiming, Iface::PermissionStatus, Iface::Permissions, Iface::Plugin, Iface::PluginArray, Iface::PopStateEvent, Iface::ProgressEvent, Iface::PromiseRejectionEvent, Iface::PublicKeyCredential, Iface::RadioNodeList, Iface::Range, Iface::Request, Iface::ResizeObserver, Iface::ResizeObserverEntry, Iface::ResizeObserverSize, Iface::Response, Iface::Screen, Iface::ScreenOrientation, Iface::Selection, Iface::StaticRange, Iface::Storage, Iface::StyleSheet, Iface::StyleSheetList, Iface::SubmitEvent, Iface::SubtleCrypto, Iface::TextDecoder, Iface::TextEncoder, Iface::TextMetrics, Iface::ToggleEvent, Iface::Tool, Iface::ToolActivatedEvent, Iface::ToolCancelEvent, Iface::ToolManager, Iface::TransitionEvent, Iface::TreeWalker, Iface::UIEvent, Iface::URL, Iface::URLSearchParams, Iface::UserActivation, Iface::ValidityState, Iface::VisualViewport, Iface::WebSocket, Iface::Window, Iface::Worker, Iface::WorkerGlobalScope, Iface::WorkerLocation, Iface::WorkerNavigator, Iface::XMLHttpRequestEventTarget, Iface::XMLSerializer, Iface::console, Iface::AbortSignal, Iface::AnimationEvent, Iface::Attr, Iface::AuthenticatorAssertionResponse, Iface::AuthenticatorAttestationResponse, Iface::CSSStyleSheet, Iface::CharacterData, Iface::Clipboard, Iface::ClipboardEvent, Iface::CloseEvent, Iface::Comment, Iface::CustomEvent, Iface::DOMRect, Iface::DedicatedWorkerGlobalScope, Iface::Document, Iface::DocumentFragment, Iface::DocumentType, Iface::Element, Iface::ErrorEvent, Iface::EventSource, Iface::FocusEvent, Iface::HTMLElement, Iface::HTMLEmbedElement, Iface::HTMLFieldSetElement, Iface::HTMLFontElement, Iface::HTMLFormElement, Iface::HTMLFrameElement, Iface::HTMLFrameSetElement, Iface::HTMLHRElement, Iface::HTMLHeadElement, Iface::HTMLHeadingElement, Iface::HTMLHtmlElement, Iface::HTMLIFrameElement, Iface::HTMLImageElement, Iface::HTMLInputElement, Iface::HTMLLIElement, Iface::HTMLLabelElement, Iface::HTMLLegendElement, Iface::HTMLLinkElement, Iface::HTMLMapElement, Iface::HTMLMarqueeElement, Iface::HTMLMediaElement, Iface::HTMLMenuElement, Iface::HTMLMetaElement, Iface::HTMLMeterElement, Iface::HTMLModElement, Iface::HTMLOListElement, Iface::HTMLObjectElement, Iface::HTMLOptGroupElement, Iface::HTMLOptionElement, Iface::HTMLOutputElement, Iface::HTMLParagraphElement, Iface::HTMLParamElement, Iface::HTMLPictureElement, Iface::HTMLPreElement, Iface::HTMLProgressElement, Iface::HTMLQuoteElement, Iface::HTMLScriptElement, Iface::HTMLSelectElement, Iface::HTMLSelectedContentElement, Iface::HTMLSlotElement, Iface::HTMLSourceElement, Iface::HTMLSpanElement, Iface::HTMLStyleElement, Iface::HTMLTableCaptionElement, Iface::HTMLTableCellElement, Iface::HTMLTableColElement, Iface::HTMLTableElement, Iface::HTMLTableRowElement, Iface::HTMLTableSectionElement, Iface::HTMLTemplateElement, Iface::HTMLTextAreaElement, Iface::HTMLTimeElement, Iface::HTMLTitleElement, Iface::HTMLTrackElement, Iface::HTMLUListElement, Iface::HTMLUnknownElement, Iface::HTMLVideoElement, Iface::InputEvent, Iface::KeyboardEvent, Iface::MouseEvent, Iface::PerformanceNavigationTiming, Iface::PointerEvent, Iface::SVGElement, Iface::SVGGradientElement, Iface::SVGGraphicsElement, Iface::SVGImageElement, Iface::SVGLinearGradientElement, Iface::SVGMarkerElement, Iface::SVGMetadataElement, Iface::SVGPatternElement, Iface::SVGRadialGradientElement, Iface::SVGSVGElement, Iface::SVGStopElement, Iface::SVGStyleElement, Iface::SVGSwitchElement, Iface::SVGSymbolElement, Iface::SVGTextContentElement, Iface::SVGTextPathElement, Iface::SVGTextPositioningElement, Iface::SVGTitleElement, Iface::SVGUseElement, Iface::SVGViewElement, Iface::ShadowRoot, Iface::Text, Iface::WheelEvent, Iface::XMLHttpRequest, Iface::DragEvent, Iface::HTMLAnchorElement, Iface::HTMLAreaElement, Iface::HTMLAudioElement, Iface::HTMLBRElement, Iface::HTMLBaseElement, Iface::HTMLBodyElement, Iface::HTMLButtonElement, Iface::HTMLCanvasElement, Iface::HTMLDListElement, Iface::HTMLDataElement, Iface::HTMLDataListElement, Iface::HTMLDetailsElement, Iface::HTMLDialogElement, Iface::HTMLDirectoryElement, Iface::HTMLDivElement, Iface::SVGAElement, Iface::SVGDefsElement, Iface::SVGDescElement, Iface::SVGForeignObjectElement, Iface::SVGGElement, Iface::SVGGeometryElement, Iface::SVGLineElement, Iface::SVGPolygonElement, Iface::SVGPolylineElement, Iface::SVGRectElement, Iface::SVGTSpanElement, Iface::SVGTextElement, Iface::SVGCircleElement, Iface::SVGEllipseElement];
+    pub const ALL: &'static [Iface] = &[Iface::AbortController, Iface::AbstractRange, Iface::AuthenticatorResponse, Iface::Blob, Iface::CSS, Iface::CSSRule, Iface::CSSRuleList, Iface::CSSStyleDeclaration, Iface::CSSStyleProperties, Iface::CanvasRenderingContext2D, Iface::CaretPosition, Iface::Credential, Iface::CredentialsContainer, Iface::Crypto, Iface::CryptoKey, Iface::CustomElementRegistry, Iface::CustomStateSet, Iface::DOMException, Iface::DOMImplementation, Iface::DOMParser, Iface::DOMRectList, Iface::DOMRectReadOnly, Iface::DOMStringMap, Iface::DOMTokenList, Iface::DataTransfer, Iface::DataTransferItem, Iface::DataTransferItemList, Iface::ElementInternals, Iface::Event, Iface::EventTarget, Iface::File, Iface::FileList, Iface::FileReader, Iface::FontFaceSet, Iface::FormData, Iface::HTMLCollection, Iface::HTMLFormControlsCollection, Iface::HTMLOptionsCollection, Iface::Headers, Iface::History, Iface::IdleDeadline, Iface::ImageData, Iface::IntersectionObserver, Iface::IntersectionObserverEntry, Iface::Location, Iface::MediaQueryList, Iface::MediaQueryListEvent, Iface::MessageChannel, Iface::MessageEvent, Iface::MessagePort, Iface::MimeType, Iface::MimeTypeArray, Iface::ModelContext, Iface::MutationObserver, Iface::MutationRecord, Iface::NamedNodeMap, Iface::Navigator, Iface::NavigatorUAData, Iface::Node, Iface::NodeFilter, Iface::NodeIterator, Iface::NodeList, Iface::Notification, Iface::Performance, Iface::PerformanceEntry, Iface::PerformanceMark, Iface::PerformanceMeasure, Iface::PerformanceNavigation, Iface::PerformanceObserver, Iface::PerformanceObserverEntryList, Iface::PerformanceResourceTiming, Iface::PerformanceTiming, Iface::PermissionStatus, Iface::Permissions, Iface::Plugin, Iface::PluginArray, Iface::PopStateEvent, Iface::ProgressEvent, Iface::PromiseRejectionEvent, Iface::PublicKeyCredential, Iface::RadioNodeList, Iface::Range, Iface::Request, Iface::ResizeObserver, Iface::ResizeObserverEntry, Iface::ResizeObserverSize, Iface::Response, Iface::Screen, Iface::ScreenOrientation, Iface::Selection, Iface::StaticRange, Iface::Storage, Iface::StyleSheet, Iface::StyleSheetList, Iface::SubmitEvent, Iface::SubtleCrypto, Iface::TextDecoder, Iface::TextEncoder, Iface::TextMetrics, Iface::ToggleEvent, Iface::Tool, Iface::ToolActivatedEvent, Iface::ToolCancelEvent, Iface::ToolManager, Iface::TransitionEvent, Iface::TreeWalker, Iface::UIEvent, Iface::URL, Iface::URLSearchParams, Iface::UserActivation, Iface::ValidityState, Iface::VisualViewport, Iface::WebSocket, Iface::Window, Iface::Worker, Iface::WorkerGlobalScope, Iface::WorkerLocation, Iface::WorkerNavigator, Iface::XMLHttpRequestEventTarget, Iface::XMLSerializer, Iface::console, Iface::AbortSignal, Iface::AnimationEvent, Iface::Attr, Iface::AuthenticatorAssertionResponse, Iface::AuthenticatorAttestationResponse, Iface::CSSStyleSheet, Iface::CharacterData, Iface::Clipboard, Iface::ClipboardEvent, Iface::CloseEvent, Iface::Comment, Iface::CustomEvent, Iface::DOMRect, Iface::DedicatedWorkerGlobalScope, Iface::Document, Iface::DocumentFragment, Iface::DocumentType, Iface::Element, Iface::ErrorEvent, Iface::EventSource, Iface::FocusEvent, Iface::HTMLDocument, Iface::HTMLElement, Iface::HTMLEmbedElement, Iface::HTMLFieldSetElement, Iface::HTMLFontElement, Iface::HTMLFormElement, Iface::HTMLFrameElement, Iface::HTMLFrameSetElement, Iface::HTMLHRElement, Iface::HTMLHeadElement, Iface::HTMLHeadingElement, Iface::HTMLHtmlElement, Iface::HTMLIFrameElement, Iface::HTMLImageElement, Iface::HTMLInputElement, Iface::HTMLLIElement, Iface::HTMLLabelElement, Iface::HTMLLegendElement, Iface::HTMLLinkElement, Iface::HTMLMapElement, Iface::HTMLMarqueeElement, Iface::HTMLMediaElement, Iface::HTMLMenuElement, Iface::HTMLMetaElement, Iface::HTMLMeterElement, Iface::HTMLModElement, Iface::HTMLOListElement, Iface::HTMLObjectElement, Iface::HTMLOptGroupElement, Iface::HTMLOptionElement, Iface::HTMLOutputElement, Iface::HTMLParagraphElement, Iface::HTMLParamElement, Iface::HTMLPictureElement, Iface::HTMLPreElement, Iface::HTMLProgressElement, Iface::HTMLQuoteElement, Iface::HTMLScriptElement, Iface::HTMLSelectElement, Iface::HTMLSelectedContentElement, Iface::HTMLSlotElement, Iface::HTMLSourceElement, Iface::HTMLSpanElement, Iface::HTMLStyleElement, Iface::HTMLTableCaptionElement, Iface::HTMLTableCellElement, Iface::HTMLTableColElement, Iface::HTMLTableElement, Iface::HTMLTableRowElement, Iface::HTMLTableSectionElement, Iface::HTMLTemplateElement, Iface::HTMLTextAreaElement, Iface::HTMLTimeElement, Iface::HTMLTitleElement, Iface::HTMLTrackElement, Iface::HTMLUListElement, Iface::HTMLUnknownElement, Iface::HTMLVideoElement, Iface::InputEvent, Iface::KeyboardEvent, Iface::MouseEvent, Iface::PerformanceNavigationTiming, Iface::PointerEvent, Iface::ProcessingInstruction, Iface::SVGElement, Iface::SVGGradientElement, Iface::SVGGraphicsElement, Iface::SVGImageElement, Iface::SVGLinearGradientElement, Iface::SVGMarkerElement, Iface::SVGMetadataElement, Iface::SVGPatternElement, Iface::SVGRadialGradientElement, Iface::SVGSVGElement, Iface::SVGStopElement, Iface::SVGStyleElement, Iface::SVGSwitchElement, Iface::SVGSymbolElement, Iface::SVGTextContentElement, Iface::SVGTextPathElement, Iface::SVGTextPositioningElement, Iface::SVGTitleElement, Iface::SVGUseElement, Iface::SVGViewElement, Iface::ShadowRoot, Iface::Text, Iface::WheelEvent, Iface::XMLDocument, Iface::XMLHttpRequest, Iface::CDATASection, Iface::DragEvent, Iface::HTMLAnchorElement, Iface::HTMLAreaElement, Iface::HTMLAudioElement, Iface::HTMLBRElement, Iface::HTMLBaseElement, Iface::HTMLBodyElement, Iface::HTMLButtonElement, Iface::HTMLCanvasElement, Iface::HTMLDListElement, Iface::HTMLDataElement, Iface::HTMLDataListElement, Iface::HTMLDetailsElement, Iface::HTMLDialogElement, Iface::HTMLDirectoryElement, Iface::HTMLDivElement, Iface::SVGAElement, Iface::SVGDefsElement, Iface::SVGDescElement, Iface::SVGForeignObjectElement, Iface::SVGGElement, Iface::SVGGeometryElement, Iface::SVGLineElement, Iface::SVGPolygonElement, Iface::SVGPolylineElement, Iface::SVGRectElement, Iface::SVGTSpanElement, Iface::SVGTextElement, Iface::SVGCircleElement, Iface::SVGEllipseElement];
 
     /// The interface name.
     pub fn name(self) -> &'static str {
@@ -677,6 +685,7 @@ impl Iface {
             Iface::ErrorEvent => "ErrorEvent",
             Iface::EventSource => "EventSource",
             Iface::FocusEvent => "FocusEvent",
+            Iface::HTMLDocument => "HTMLDocument",
             Iface::HTMLElement => "HTMLElement",
             Iface::HTMLEmbedElement => "HTMLEmbedElement",
             Iface::HTMLFieldSetElement => "HTMLFieldSetElement",
@@ -739,6 +748,7 @@ impl Iface {
             Iface::MouseEvent => "MouseEvent",
             Iface::PerformanceNavigationTiming => "PerformanceNavigationTiming",
             Iface::PointerEvent => "PointerEvent",
+            Iface::ProcessingInstruction => "ProcessingInstruction",
             Iface::SVGElement => "SVGElement",
             Iface::SVGGradientElement => "SVGGradientElement",
             Iface::SVGGraphicsElement => "SVGGraphicsElement",
@@ -762,7 +772,9 @@ impl Iface {
             Iface::ShadowRoot => "ShadowRoot",
             Iface::Text => "Text",
             Iface::WheelEvent => "WheelEvent",
+            Iface::XMLDocument => "XMLDocument",
             Iface::XMLHttpRequest => "XMLHttpRequest",
+            Iface::CDATASection => "CDATASection",
             Iface::DragEvent => "DragEvent",
             Iface::HTMLAnchorElement => "HTMLAnchorElement",
             Iface::HTMLAreaElement => "HTMLAreaElement",
@@ -941,6 +953,7 @@ impl Iface {
             Iface::ErrorEvent => Some(Iface::Event),
             Iface::EventSource => Some(Iface::EventTarget),
             Iface::FocusEvent => Some(Iface::UIEvent),
+            Iface::HTMLDocument => Some(Iface::Document),
             Iface::HTMLElement => Some(Iface::Element),
             Iface::HTMLEmbedElement => Some(Iface::HTMLElement),
             Iface::HTMLFieldSetElement => Some(Iface::HTMLElement),
@@ -1003,6 +1016,7 @@ impl Iface {
             Iface::MouseEvent => Some(Iface::UIEvent),
             Iface::PerformanceNavigationTiming => Some(Iface::PerformanceResourceTiming),
             Iface::PointerEvent => Some(Iface::MouseEvent),
+            Iface::ProcessingInstruction => Some(Iface::CharacterData),
             Iface::SVGElement => Some(Iface::Element),
             Iface::SVGGradientElement => Some(Iface::SVGElement),
             Iface::SVGGraphicsElement => Some(Iface::SVGElement),
@@ -1026,7 +1040,9 @@ impl Iface {
             Iface::ShadowRoot => Some(Iface::DocumentFragment),
             Iface::Text => Some(Iface::CharacterData),
             Iface::WheelEvent => Some(Iface::MouseEvent),
+            Iface::XMLDocument => Some(Iface::Document),
             Iface::XMLHttpRequest => Some(Iface::XMLHttpRequestEventTarget),
+            Iface::CDATASection => Some(Iface::Text),
             Iface::DragEvent => Some(Iface::MouseEvent),
             Iface::HTMLAnchorElement => Some(Iface::HTMLElement),
             Iface::HTMLAreaElement => Some(Iface::HTMLElement),
@@ -2260,6 +2276,35 @@ fn ctor__DOMException(scope: &mut v8::PinScope, args: v8::FunctionCallbackArgume
         let a1: String = { let v = args.get(1); if v.is_undefined() { "Error".to_string() } else { cv::string(cx, v)? } };
         let r: Obj = crate::dom::dom_exception::constructor(cx, a0, a1)?;
         cx.constructed(args, r)
+    });
+}
+
+#[allow(non_snake_case, unused_variables, clippy::let_unit_value, clippy::unit_arg)]
+fn op__DOMImplementation__createDocumentType(scope: &mut v8::PinScope, args: v8::FunctionCallbackArguments, mut rv: v8::ReturnValue) {
+    cv::call(scope, &args, &mut rv, |cx, args| {
+        let this = cx.this(args, Iface::DOMImplementation)?;
+        if args.length() <= 0 { return Err(cv::Error::args("DOMImplementation.createDocumentType", 0)); }
+        let a0: String = { let v = args.get(0); cv::string(cx, v)? };
+        if args.length() <= 1 { return Err(cv::Error::args("DOMImplementation.createDocumentType", 1)); }
+        let a1: String = { let v = args.get(1); cv::string(cx, v)? };
+        if args.length() <= 2 { return Err(cv::Error::args("DOMImplementation.createDocumentType", 2)); }
+        let a2: String = { let v = args.get(2); cv::string(cx, v)? };
+        let r: Obj = crate::dom::dom_implementation::create_document_type(cx, this, a0, a1, a2)?;
+        cx.ret(r)
+    });
+}
+
+#[allow(non_snake_case, unused_variables, clippy::let_unit_value, clippy::unit_arg)]
+fn op__DOMImplementation__createDocument(scope: &mut v8::PinScope, args: v8::FunctionCallbackArguments, mut rv: v8::ReturnValue) {
+    cv::call(scope, &args, &mut rv, |cx, args| {
+        let this = cx.this(args, Iface::DOMImplementation)?;
+        if args.length() <= 0 { return Err(cv::Error::args("DOMImplementation.createDocument", 0)); }
+        let a0: Option<String> = { let v = args.get(0); if v.is_null_or_undefined() { None } else { Some(cv::string(cx, v)?) } };
+        if args.length() <= 1 { return Err(cv::Error::args("DOMImplementation.createDocument", 1)); }
+        let a1: String = { let v = args.get(1); cv::string(cx, v)? };
+        let a2: Option<Obj> = { let v = args.get(2); if v.is_undefined() { None } else { if v.is_null_or_undefined() { None } else { Some(cv::obj(cx, v, Iface::DocumentType)?) } } };
+        let r: Obj = crate::dom::dom_implementation::create_document(cx, this, a0, a1, a2)?;
+        cx.ret(r)
     });
 }
 
@@ -8466,7 +8511,7 @@ fn get__StyleSheet__href(scope: &mut v8::PinScope, args: v8::FunctionCallbackArg
 fn get__StyleSheet__ownerNode(scope: &mut v8::PinScope, args: v8::FunctionCallbackArguments, mut rv: v8::ReturnValue) {
     cv::call(scope, &args, &mut rv, |cx, args| {
         let this = cx.this(args, Iface::StyleSheet)?;
-        let r: Option<Obj> = crate::dom::style_sheet::get_owner_node(cx, this)?;
+        let r: Option<Value> = crate::dom::style_sheet::get_owner_node(cx, this)?;
         cx.ret(r)
     });
 }
@@ -14812,12 +14857,36 @@ fn op__Document__createTextNode(scope: &mut v8::PinScope, args: v8::FunctionCall
 }
 
 #[allow(non_snake_case, unused_variables, clippy::let_unit_value, clippy::unit_arg)]
+fn op__Document__createCDATASection(scope: &mut v8::PinScope, args: v8::FunctionCallbackArguments, mut rv: v8::ReturnValue) {
+    cv::call(scope, &args, &mut rv, |cx, args| {
+        let this = cx.this(args, Iface::Document)?;
+        if args.length() <= 0 { return Err(cv::Error::args("Document.createCDATASection", 0)); }
+        let a0: String = { let v = args.get(0); cv::string(cx, v)? };
+        let r: Obj = crate::dom::document::create_cdata_section(cx, this, a0)?;
+        cx.ret(r)
+    });
+}
+
+#[allow(non_snake_case, unused_variables, clippy::let_unit_value, clippy::unit_arg)]
 fn op__Document__createComment(scope: &mut v8::PinScope, args: v8::FunctionCallbackArguments, mut rv: v8::ReturnValue) {
     cv::call(scope, &args, &mut rv, |cx, args| {
         let this = cx.this(args, Iface::Document)?;
         if args.length() <= 0 { return Err(cv::Error::args("Document.createComment", 0)); }
         let a0: String = { let v = args.get(0); cv::string(cx, v)? };
         let r: Obj = crate::dom::document::create_comment(cx, this, a0)?;
+        cx.ret(r)
+    });
+}
+
+#[allow(non_snake_case, unused_variables, clippy::let_unit_value, clippy::unit_arg)]
+fn op__Document__createProcessingInstruction(scope: &mut v8::PinScope, args: v8::FunctionCallbackArguments, mut rv: v8::ReturnValue) {
+    cv::call(scope, &args, &mut rv, |cx, args| {
+        let this = cx.this(args, Iface::Document)?;
+        if args.length() <= 0 { return Err(cv::Error::args("Document.createProcessingInstruction", 0)); }
+        let a0: String = { let v = args.get(0); cv::string(cx, v)? };
+        if args.length() <= 1 { return Err(cv::Error::args("Document.createProcessingInstruction", 1)); }
+        let a1: String = { let v = args.get(1); cv::string(cx, v)? };
+        let r: Obj = crate::dom::document::create_processing_instruction(cx, this, a0, a1)?;
         cx.ret(r)
     });
 }
@@ -28259,6 +28328,15 @@ fn ctor__PointerEvent(scope: &mut v8::PinScope, args: v8::FunctionCallbackArgume
 }
 
 #[allow(non_snake_case, unused_variables, clippy::let_unit_value, clippy::unit_arg)]
+fn get__ProcessingInstruction__target(scope: &mut v8::PinScope, args: v8::FunctionCallbackArguments, mut rv: v8::ReturnValue) {
+    cv::call(scope, &args, &mut rv, |cx, args| {
+        let this = cx.this(args, Iface::ProcessingInstruction)?;
+        let r: String = crate::dom::processing_instruction::get_target(cx, this)?;
+        cx.ret(r)
+    });
+}
+
+#[allow(non_snake_case, unused_variables, clippy::let_unit_value, clippy::unit_arg)]
 fn get__SVGElement__onanimationstart(scope: &mut v8::PinScope, args: v8::FunctionCallbackArguments, mut rv: v8::ReturnValue) {
     cv::call(scope, &args, &mut rv, |cx, args| {
         let this = cx.this(args, Iface::SVGElement)?;
@@ -31042,6 +31120,15 @@ fn get__XMLHttpRequest__responseText(scope: &mut v8::PinScope, args: v8::Functio
     cv::call(scope, &args, &mut rv, |cx, args| {
         let this = cx.this(args, Iface::XMLHttpRequest)?;
         let r: String = crate::dom::xml_http_request::get_response_text(cx, this)?;
+        cx.ret(r)
+    });
+}
+
+#[allow(non_snake_case, unused_variables, clippy::let_unit_value, clippy::unit_arg)]
+fn get__XMLHttpRequest__responseXML(scope: &mut v8::PinScope, args: v8::FunctionCallbackArguments, mut rv: v8::ReturnValue) {
+    cv::call(scope, &args, &mut rv, |cx, args| {
+        let this = cx.this(args, Iface::XMLHttpRequest)?;
+        let r: Option<Obj> = crate::dom::xml_http_request::get_response_xml(cx, this)?;
         cx.ret(r)
     });
 }
@@ -36049,6 +36136,8 @@ pub fn external_refs(out: &mut Vec<v8::ExternalReference>) {
     out.push(v8::ExternalReference { function: get__DOMException__message.map_fn_to() });
     out.push(v8::ExternalReference { function: get__DOMException__code.map_fn_to() });
     out.push(v8::ExternalReference { function: ctor__DOMException.map_fn_to() });
+    out.push(v8::ExternalReference { function: op__DOMImplementation__createDocumentType.map_fn_to() });
+    out.push(v8::ExternalReference { function: op__DOMImplementation__createDocument.map_fn_to() });
     out.push(v8::ExternalReference { function: op__DOMImplementation__createHTMLDocument.map_fn_to() });
     out.push(v8::ExternalReference { function: op__DOMImplementation__hasFeature.map_fn_to() });
     out.push(v8::ExternalReference { function: op__DOMParser__parseFromString.map_fn_to() });
@@ -37326,7 +37415,9 @@ pub fn external_refs(out: &mut Vec<v8::ExternalReference>) {
     out.push(v8::ExternalReference { function: op__Document__createElementNS.map_fn_to() });
     out.push(v8::ExternalReference { function: op__Document__createDocumentFragment.map_fn_to() });
     out.push(v8::ExternalReference { function: op__Document__createTextNode.map_fn_to() });
+    out.push(v8::ExternalReference { function: op__Document__createCDATASection.map_fn_to() });
     out.push(v8::ExternalReference { function: op__Document__createComment.map_fn_to() });
+    out.push(v8::ExternalReference { function: op__Document__createProcessingInstruction.map_fn_to() });
     out.push(v8::ExternalReference { function: op__Document__importNode.map_fn_to() });
     out.push(v8::ExternalReference { function: op__Document__adoptNode.map_fn_to() });
     out.push(v8::ExternalReference { function: op__Document__createEvent.map_fn_to() });
@@ -38755,6 +38846,7 @@ pub fn external_refs(out: &mut Vec<v8::ExternalReference>) {
     out.push(v8::ExternalReference { function: get__PointerEvent__pointerType.map_fn_to() });
     out.push(v8::ExternalReference { function: get__PointerEvent__isPrimary.map_fn_to() });
     out.push(v8::ExternalReference { function: ctor__PointerEvent.map_fn_to() });
+    out.push(v8::ExternalReference { function: get__ProcessingInstruction__target.map_fn_to() });
     out.push(v8::ExternalReference { function: get__SVGElement__onanimationstart.map_fn_to() });
     out.push(v8::ExternalReference { function: set__SVGElement__onanimationstart.map_fn_to() });
     out.push(v8::ExternalReference { function: get__SVGElement__onanimationiteration.map_fn_to() });
@@ -39047,6 +39139,7 @@ pub fn external_refs(out: &mut Vec<v8::ExternalReference>) {
     out.push(v8::ExternalReference { function: set__XMLHttpRequest__responseType.map_fn_to() });
     out.push(v8::ExternalReference { function: get__XMLHttpRequest__response.map_fn_to() });
     out.push(v8::ExternalReference { function: get__XMLHttpRequest__responseText.map_fn_to() });
+    out.push(v8::ExternalReference { function: get__XMLHttpRequest__responseXML.map_fn_to() });
     out.push(v8::ExternalReference { function: ctor__XMLHttpRequest.map_fn_to() });
     out.push(v8::ExternalReference { function: get__DragEvent__dataTransfer.map_fn_to() });
     out.push(v8::ExternalReference { function: ctor__DragEvent.map_fn_to() });
@@ -39533,6 +39626,8 @@ pub fn templates(scope: &mut v8::PinScope<'_, '_, ()>) -> Vec<v8::Global<v8::Fun
         let inst = f.instance_template(scope);
         inst.set_internal_field_count(cv::FIELDS);
         let proto = f.prototype_template(scope);
+        cv::method(scope, proto.into(), "createDocumentType", op__DOMImplementation__createDocumentType, 3);
+        cv::method(scope, proto.into(), "createDocument", op__DOMImplementation__createDocument, 2);
         cv::method(scope, proto.into(), "createHTMLDocument", op__DOMImplementation__createHTMLDocument, 0);
         cv::method(scope, proto.into(), "hasFeature", op__DOMImplementation__hasFeature, 0);
         crate::dom::hooks::template(scope, Iface::DOMImplementation, f);
@@ -41551,7 +41646,9 @@ pub fn templates(scope: &mut v8::PinScope<'_, '_, ()>) -> Vec<v8::Global<v8::Fun
         cv::method(scope, proto.into(), "createElementNS", op__Document__createElementNS, 2);
         cv::method(scope, proto.into(), "createDocumentFragment", op__Document__createDocumentFragment, 0);
         cv::method(scope, proto.into(), "createTextNode", op__Document__createTextNode, 1);
+        cv::method(scope, proto.into(), "createCDATASection", op__Document__createCDATASection, 1);
         cv::method(scope, proto.into(), "createComment", op__Document__createComment, 1);
+        cv::method(scope, proto.into(), "createProcessingInstruction", op__Document__createProcessingInstruction, 2);
         cv::method(scope, proto.into(), "importNode", op__Document__importNode, 1);
         cv::method(scope, proto.into(), "adoptNode", op__Document__adoptNode, 1);
         cv::method(scope, proto.into(), "createEvent", op__Document__createEvent, 1);
@@ -41901,6 +41998,15 @@ pub fn templates(scope: &mut v8::PinScope<'_, '_, ()>) -> Vec<v8::Global<v8::Fun
         let proto = f.prototype_template(scope);
         cv::accessor(scope, proto, "relatedTarget", get__FocusEvent__relatedTarget, None);
         crate::dom::hooks::template(scope, Iface::FocusEvent, f);
+        out.push(v8::Global::new(scope, f));
+    }
+    { // HTMLDocument
+        let f = cv::interface(scope, "HTMLDocument", cv::illegal_constructor);
+        f.inherit(v8::Local::new(scope, &out[Iface::Document as usize]));
+        let inst = f.instance_template(scope);
+        inst.set_internal_field_count(cv::FIELDS);
+        let proto = f.prototype_template(scope);
+        crate::dom::hooks::template(scope, Iface::HTMLDocument, f);
         out.push(v8::Global::new(scope, f));
     }
     { // HTMLElement
@@ -43030,6 +43136,16 @@ pub fn templates(scope: &mut v8::PinScope<'_, '_, ()>) -> Vec<v8::Global<v8::Fun
         crate::dom::hooks::template(scope, Iface::PointerEvent, f);
         out.push(v8::Global::new(scope, f));
     }
+    { // ProcessingInstruction
+        let f = cv::interface(scope, "ProcessingInstruction", cv::illegal_constructor);
+        f.inherit(v8::Local::new(scope, &out[Iface::CharacterData as usize]));
+        let inst = f.instance_template(scope);
+        inst.set_internal_field_count(cv::FIELDS);
+        let proto = f.prototype_template(scope);
+        cv::accessor(scope, proto, "target", get__ProcessingInstruction__target, None);
+        crate::dom::hooks::template(scope, Iface::ProcessingInstruction, f);
+        out.push(v8::Global::new(scope, f));
+    }
     { // SVGElement
         let f = cv::interface(scope, "SVGElement", cv::illegal_constructor);
         f.inherit(v8::Local::new(scope, &out[Iface::Element as usize]));
@@ -43408,6 +43524,15 @@ pub fn templates(scope: &mut v8::PinScope<'_, '_, ()>) -> Vec<v8::Global<v8::Fun
         crate::dom::hooks::template(scope, Iface::WheelEvent, f);
         out.push(v8::Global::new(scope, f));
     }
+    { // XMLDocument
+        let f = cv::interface(scope, "XMLDocument", cv::illegal_constructor);
+        f.inherit(v8::Local::new(scope, &out[Iface::Document as usize]));
+        let inst = f.instance_template(scope);
+        inst.set_internal_field_count(cv::FIELDS);
+        let proto = f.prototype_template(scope);
+        crate::dom::hooks::template(scope, Iface::XMLDocument, f);
+        out.push(v8::Global::new(scope, f));
+    }
     { // XMLHttpRequest
         let f = cv::interface(scope, "XMLHttpRequest", ctor__XMLHttpRequest);
         f.inherit(v8::Local::new(scope, &out[Iface::XMLHttpRequestEventTarget as usize]));
@@ -43436,7 +43561,17 @@ pub fn templates(scope: &mut v8::PinScope<'_, '_, ()>) -> Vec<v8::Global<v8::Fun
         cv::accessor(scope, proto, "responseType", get__XMLHttpRequest__responseType, Some(set__XMLHttpRequest__responseType.map_fn_to()));
         cv::accessor(scope, proto, "response", get__XMLHttpRequest__response, None);
         cv::accessor(scope, proto, "responseText", get__XMLHttpRequest__responseText, None);
+        cv::accessor(scope, proto, "responseXML", get__XMLHttpRequest__responseXML, None);
         crate::dom::hooks::template(scope, Iface::XMLHttpRequest, f);
+        out.push(v8::Global::new(scope, f));
+    }
+    { // CDATASection
+        let f = cv::interface(scope, "CDATASection", cv::illegal_constructor);
+        f.inherit(v8::Local::new(scope, &out[Iface::Text as usize]));
+        let inst = f.instance_template(scope);
+        inst.set_internal_field_count(cv::FIELDS);
+        let proto = f.prototype_template(scope);
+        crate::dom::hooks::template(scope, Iface::CDATASection, f);
         out.push(v8::Global::new(scope, f));
     }
     { // DragEvent
@@ -43963,6 +44098,7 @@ pub fn expose(scope: &mut v8::PinScope<'_, '_>, global: v8::Local<'_, v8::Object
     cv::expose(scope, global, &t[Iface::ErrorEvent as usize], "ErrorEvent");
     cv::expose(scope, global, &t[Iface::EventSource as usize], "EventSource");
     cv::expose(scope, global, &t[Iface::FocusEvent as usize], "FocusEvent");
+    cv::expose(scope, global, &t[Iface::HTMLDocument as usize], "HTMLDocument");
     cv::expose(scope, global, &t[Iface::HTMLElement as usize], "HTMLElement");
     cv::expose(scope, global, &t[Iface::HTMLEmbedElement as usize], "HTMLEmbedElement");
     cv::expose(scope, global, &t[Iface::HTMLFieldSetElement as usize], "HTMLFieldSetElement");
@@ -44027,6 +44163,7 @@ pub fn expose(scope: &mut v8::PinScope<'_, '_>, global: v8::Local<'_, v8::Object
     cv::expose(scope, global, &t[Iface::MouseEvent as usize], "MouseEvent");
     cv::expose(scope, global, &t[Iface::PerformanceNavigationTiming as usize], "PerformanceNavigationTiming");
     cv::expose(scope, global, &t[Iface::PointerEvent as usize], "PointerEvent");
+    cv::expose(scope, global, &t[Iface::ProcessingInstruction as usize], "ProcessingInstruction");
     cv::expose(scope, global, &t[Iface::SVGElement as usize], "SVGElement");
     cv::expose(scope, global, &t[Iface::SVGGradientElement as usize], "SVGGradientElement");
     cv::expose(scope, global, &t[Iface::SVGGraphicsElement as usize], "SVGGraphicsElement");
@@ -44050,7 +44187,9 @@ pub fn expose(scope: &mut v8::PinScope<'_, '_>, global: v8::Local<'_, v8::Object
     cv::expose(scope, global, &t[Iface::ShadowRoot as usize], "ShadowRoot");
     cv::expose(scope, global, &t[Iface::Text as usize], "Text");
     cv::expose(scope, global, &t[Iface::WheelEvent as usize], "WheelEvent");
+    cv::expose(scope, global, &t[Iface::XMLDocument as usize], "XMLDocument");
     cv::expose(scope, global, &t[Iface::XMLHttpRequest as usize], "XMLHttpRequest");
+    cv::expose(scope, global, &t[Iface::CDATASection as usize], "CDATASection");
     cv::expose(scope, global, &t[Iface::DragEvent as usize], "DragEvent");
     cv::expose(scope, global, &t[Iface::HTMLAnchorElement as usize], "HTMLAnchorElement");
     cv::expose(scope, global, &t[Iface::HTMLAreaElement as usize], "HTMLAreaElement");

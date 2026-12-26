@@ -107,7 +107,7 @@ async function main() {
   check('the parsed document has its own body', pd.body.firstChild.id === 'x' && pd.getElementById('x').firstChild.data === 'hi' && document.getElementById('x') === null);
   check('querySelector works in it', pd.querySelectorAll('script, img').length === 2);
   check('ownerDocument is the parsed one', pd.getElementById('x').ownerDocument === pd);
-  check('XML types reject NotSupportedError', throws(() => new DOMParser().parseFromString('<a/>', 'application/xml'), 'NotSupportedError'));
+check('unknown types reject TypeError', throws(() => new DOMParser().parseFromString('<a/>', 'text/plain'), 'TypeError'));
   const hd = document.implementation.createHTMLDocument('New');
   check('createHTMLDocument', hd.title === 'New' && hd.body !== null && hd.body !== document.body);
 

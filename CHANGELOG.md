@@ -11,6 +11,7 @@ All notable changes to this project are documented here. The format follows
 - `pageon_dom::Dom::get_mut` is no longer public; use the setters. `StyleChange::Children` names the child.
 - `Document::dom_mut` detaches the document from its page's scripts: from then on it is the holder's own.
 - `Document::capture` returns an `Rc<Capture>`: the same one while the page has not changed.
+- `LoadError::RedirectLoop` is gone: a redirect back to an address seen before is followed, as in browsers. More than 20 redirects are still an error.
 
 ### Added
 
@@ -22,9 +23,14 @@ All notable changes to this project are documented here. The format follows
 - `performance.timing`, `performance.navigation` and the `navigation` entry, on the page's clock; analytics beacons that read them no longer throw.
 - `DOMMatrix`, `DOMPoint` and `DOMQuad` (`WebKitCSSMatrix`), which carousels and drag code use.
 - `:indeterminate`, `:default`, `:in-range`, `:out-of-range` and `:lang()`, and `HTMLInputElement.indeterminate`. An indeterminate checkbox shows as `mixed`.
+- XML in `DOMParser`, `XMLHttpRequest.responseXML`, `createDocument` and `createProcessingInstruction`, with namespaces, prefixes and entities; `XMLHttpRequest` answers as `blob` and `document`.
+- The interfaces `HTMLDocument`, `XMLDocument`, `CDATASection` and `ProcessingInstruction`.
+- `WebAssembly.compileStreaming` and `instantiateStreaming`.
+- Grids built of `role="grid"`, `row` and `gridcell` are tables in Markdown, with the columns past their edge.
 
 ### Changed
 
+- A script stopped by the time limit is reported with its source, line and column.
 - Pages take about 7 % less CPU on nine recorded sites (up to 15 % on github.com): `getElementById`, `window[name]`, id selectors and `compareDocumentPosition` no longer walk the document, and calls from scripts reach it faster.
 - The next page of a site runs the scripts it shares with the pages before it from compiled code: on nine recorded sites a second visit takes about 18 % less CPU, a third 24 %.
 - A page is laid out once: views read the layout the page's scripts measure with. Opening the nine sites takes about 6 % less CPU (up to 11 %), an action in a session about 29 % less (up to 46 %), and memory falls by up to 17 %.
@@ -33,6 +39,12 @@ All notable changes to this project are documented here. The format follows
 
 ### Fixed
 
+- Scripts that wait in a loop for `Date` or `performance.now()` to change go on; they ran into the time limit.
+- `WebAssembly.compile` and `instantiate` settle; their promises stayed pending.
+- `innerText` follows CSS as the HTML standard says: hidden text is left out, blocks and paragraphs break lines, and an element that is not rendered (`<script type="application/json">`) gives its text. Next.js sites that read their data this way open.
+- Debug builds no longer stop on an element that changes as it is first shown and animates.
+- `setAttributeNS`, `getAttributeNS`, `hasAttributeNS` and `removeAttributeNS` keep to the namespace; `createElementNS` keeps the prefix.
+- A table whose header is a table of its own (Ant Design with a fixed header) is one table in Markdown.
 - Stylesheets named by `@import` load and apply, with their `layer`, `supports()` and media conditions; they were never requested.
 - Content that fades in with a CSS animation is in the view and in Markdown; it was read as invisible.
 - `getComputedStyle` and layout read the new value of a property with a `transition`; they kept the old one.

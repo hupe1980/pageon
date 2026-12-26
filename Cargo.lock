@@ -2476,6 +2476,7 @@ dependencies = [
  "pageon-net",
  "pageon-style",
  "rand_core 0.10.1",
+ "roxmltree",
  "selectors",
  "serde",
  "serde_json",

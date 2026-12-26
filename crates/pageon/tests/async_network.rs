@@ -122,6 +122,8 @@ fn a_slow_script_holds_up_neither_timers_nor_other_scripts() {
         "for (const u of ['/slow.js', '/fast.js']) { const s = document.createElement('script'); s.src = u; document.head.append(s); }",
         "setTimeout(() => out('timer'), 300);</script>"
     );
+    // The first start of a fresh binary is slow on its own.
+    fetch("<title>warm</title>", &[]);
     let (text, took) = fetch(PAGE, &[]);
     assert_eq!(
         words(&text, &["slow", "fast", "timer"]),

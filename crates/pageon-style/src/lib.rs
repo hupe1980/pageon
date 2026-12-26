@@ -1796,6 +1796,12 @@ impl<'dom> DomTraversal<N<'dom>> for Recalc<'_> {
             if ends::settle(el, context.shared, &mut data, old.as_deref(), self.started) {
                 // The element is not a candidate to share its first style with itself.
                 context.thread_local.sharing_cache.clear();
+                // What changed on an element before its first style has nothing to restyle.
+                #[allow(unsafe_code)]
+                // SAFETY: as above; it sets a flag of the element's slot.
+                unsafe {
+                    el.set_handled_snapshot();
+                }
                 // Children the first pass passed on are not passed on again.
                 let noted: std::collections::HashSet<NodeId> = noted.iter().copied().collect();
                 recalc_style_at(self, context, el, &mut data, |n| {

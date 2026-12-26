@@ -30,8 +30,6 @@ pub enum LoadError {
     UnsupportedFile(String, String),
     /// More than the allowed number of redirects.
     TooManyRedirects(Vec<String>),
-    /// A redirect led back to a URL already visited.
-    RedirectLoop(Vec<String>),
     /// Replay: the recording has no entry for a request.
     ReplayMiss(String),
     /// A local file could not be read.
@@ -179,7 +177,7 @@ impl LoadError {
             Self::UnsupportedContentType(_) | Self::UnsupportedFile(_, _) => {
                 "pageon reads HTML, PDF, Word (.docx), Markdown and plain text; open other files with a dedicated tool".into()
             }
-            Self::TooManyRedirects(_) | Self::RedirectLoop(_) => {
+            Self::TooManyRedirects(_) => {
                 "open the last URL of the chain directly, or report the loop to the site".into()
             }
             Self::ReplayMiss(_) => Fix::Record.render(surface),
@@ -222,7 +220,6 @@ impl fmt::Display for LoadError {
             }
             Self::UnsupportedContentType(m) => write!(f, "content type {m} is not a web page"),
             Self::TooManyRedirects(c) => write!(f, "more than 20 redirects: {}", c.join(" → ")),
-            Self::RedirectLoop(c) => write!(f, "redirect loop: {}", c.join(" → ")),
             Self::ReplayMiss(what) => write!(f, "no recorded {what}"),
             Self::NoSuchFile(path) => write!(f, "no such file: {path}"),
             Self::Io(m) => write!(f, "could not read the file: {m}"),
@@ -261,7 +258,6 @@ impl From<pageon_net::FetchError> for LoadError {
                 url,
                 reason: reason.to_string(),
             },
-            F::RedirectLoop(c) => Self::RedirectLoop(c),
             F::TooManyRedirects(c) => Self::TooManyRedirects(c),
             F::Redirect(m) | F::Cors(m) => Self::Network(m),
             F::Network(n) => n.into(),

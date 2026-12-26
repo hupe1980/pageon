@@ -391,7 +391,11 @@ fn progress_does_not_renew_a_command() {
         log.exchanges.push(redirect(&url(n), &url(n + 1)));
     }
     log.exchanges.push(page(&url(8), 200, &[], "done"));
+    log.exchanges.push(page(&url(9), 200, &[], "ready"));
     let mut sb = Sandbox::new(Slow(Replay::new(log), Default::default()), options()).unwrap();
+    // The process has started before the limit applies: on a busy machine that takes longer.
+    sb.open_tab(&url(9), LoadOptions::default()).unwrap();
+    sb.env().1.set(0);
     sb.set_command_timeout(Duration::from_millis(300));
     let start = Instant::now();
     let result = sb.open_tab(&url(0), LoadOptions::default());

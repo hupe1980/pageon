@@ -418,8 +418,6 @@ pub enum FetchError {
     },
     /// CORS refused the response (or the preflight).
     Cors(String),
-    /// The same URL came back in a redirect chain.
-    RedirectLoop(Vec<String>),
     /// More redirects than allowed.
     TooManyRedirects(Vec<String>),
     /// Any other redirect failure (`redirect: "error"`, a bad `Location`).
@@ -433,7 +431,6 @@ impl fmt::Display for FetchError {
         match self {
             Self::Blocked { url, reason } => write!(f, "blocked {url}: {reason}"),
             Self::Cors(m) => write!(f, "CORS: {m}"),
-            Self::RedirectLoop(c) => write!(f, "redirect loop: {}", c.join(" → ")),
             Self::TooManyRedirects(c) => write!(f, "too many redirects ({})", c.len() - 1),
             Self::Redirect(m) => write!(f, "redirect: {m}"),
             Self::Network(e) => write!(f, "{e}"),

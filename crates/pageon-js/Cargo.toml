@@ -12,6 +12,7 @@ keywords = ["javascript", "v8", "webidl", "dom", "browser"]
 categories = ["web-programming"]
 
 [dependencies]
+roxmltree = "0.21"
 v8 = "=158.1.0"
 selectors = "0.44"
 html5ever = "0.40"

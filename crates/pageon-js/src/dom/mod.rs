@@ -18,6 +18,7 @@ mod events;
 mod fonts;
 mod globals;
 mod html;
+mod inner_text;
 pub(crate) mod input;
 pub(crate) mod internals;
 pub(crate) mod intersection;
@@ -85,7 +86,7 @@ pub use html::{
 pub use intersection::{intersection_observer, intersection_observer_entry};
 pub use nodes::{
     character_data, child_node, comment, document_fragment, node, non_document_type_child_node,
-    parent_node, text,
+    parent_node, processing_instruction, text,
 };
 pub use observers::{mutation_observer, mutation_record};
 pub use platform::{
@@ -147,7 +148,7 @@ pub mod hooks;
 pub(crate) use canvas::Canvases;
 
 use html5ever::{LocalName, QualName, ns};
-use pageon_dom::{Dom, Edge, NodeData, NodeId, ParseOptions};
+use pageon_dom::{Attribute, Dom, Edge, NodeData, NodeId, ParseOptions};
 
 use crate::cv::{Cx, Error, Obj, R};
 use crate::generated::Iface;
@@ -251,11 +252,17 @@ pub(crate) fn create_element(
     namespace: html5ever::Namespace,
     local: &str,
 ) -> NodeId {
-    let is_template = namespace == ns!(html) && local == "template";
+    let name = QualName::new(None, namespace, LocalName::from(local));
+    create_named(dom, name, Vec::new())
+}
+
+/// Creates a detached element with a qualified name.
+pub(crate) fn create_named(dom: &mut Dom, name: QualName, attrs: Vec<Attribute>) -> NodeId {
+    let is_template = name.ns == ns!(html) && &*name.local == "template";
     let template_contents = is_template.then(|| dom.create(NodeData::DocumentFragment));
     dom.create(NodeData::Element {
-        name: QualName::new(None, namespace, LocalName::from(local)),
-        attrs: Vec::new(),
+        name,
+        attrs,
         template_contents,
         mathml_annotation_xml_integration_point: false,
     })
@@ -602,11 +609,20 @@ pub(crate) fn collect(dom: &Dom, c: &Coll) -> Vec<NodeId> {
                 .filter(|&n| {
                     name == "*"
                         || dom.get(n).is_some_and(|x| {
-                            let local = x.local_name().unwrap_or_default();
-                            if x.namespace() == Some(pageon_dom::Namespace::Html) {
-                                local == lower
+                            let NodeData::Element { name: q, .. } = &x.data else {
+                                return false;
+                            };
+                            let name = if x.namespace() == Some(pageon_dom::Namespace::Html) {
+                                &lower
                             } else {
-                                local == name
+                                name
+                            };
+                            match &q.prefix {
+                                Some(p) => {
+                                    name.strip_prefix(&**p).and_then(|n| n.strip_prefix(':'))
+                                        == Some(&*q.local)
+                                }
+                                None => *q.local == **name,
                             }
                         })
                 })
@@ -618,8 +634,8 @@ pub(crate) fn collect(dom: &Dom, c: &Coll) -> Vec<NodeId> {
                 dom.get(n).is_some_and(|x| {
                     let ns_ok = match ns.as_deref() {
                         Some("*") => true,
-                        Some(u) => namespace_url(x.namespace()) == u,
-                        None => x.namespace().is_none(),
+                        Some(u) => x.namespace_url() == u,
+                        None => x.namespace_url().is_empty(),
                     };
                     ns_ok && (local == "*" || x.local_name() == Some(local.as_str()))
                 })
@@ -710,16 +726,6 @@ pub(crate) fn collect(dom: &Dom, c: &Coll) -> Vec<NodeId> {
                 _ => false,
             })
             .collect(),
-    }
-}
-
-/// The namespace URL of a pageon namespace.
-pub(crate) fn namespace_url(ns: Option<pageon_dom::Namespace>) -> &'static str {
-    match ns {
-        Some(pageon_dom::Namespace::Html) => "http://www.w3.org/1999/xhtml",
-        Some(pageon_dom::Namespace::Svg) => "http://www.w3.org/2000/svg",
-        Some(pageon_dom::Namespace::MathMl) => "http://www.w3.org/1998/Math/MathML",
-        _ => "",
     }
 }
 

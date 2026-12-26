@@ -97,6 +97,14 @@ impl Attribute {
         }
     }
 
+    /// A new attribute with a qualified name.
+    pub fn named(name: QualName, value: impl Into<String>) -> Self {
+        Self {
+            name,
+            value: value.into(),
+        }
+    }
+
     /// The local name.
     pub fn local_name(&self) -> &str {
         &self.name.local
@@ -206,6 +214,14 @@ impl Node {
         }
     }
 
+    /// The URL of the element's namespace, of any namespace (empty: none).
+    pub fn namespace_url(&self) -> &str {
+        match &self.data {
+            NodeData::Element { name, .. } => &name.ns,
+            _ => "",
+        }
+    }
+
     /// An attribute value by local name (no namespace).
     pub fn attr(&self, local: &str) -> Option<&str> {
         match &self.data {
@@ -215,6 +231,14 @@ impl Node {
                 .map(|a| a.value.as_str()),
             _ => None,
         }
+    }
+
+    /// An attribute value by namespace (empty: none) and local name.
+    pub fn attr_ns(&self, ns: &str, local: &str) -> Option<&str> {
+        self.attrs()
+            .iter()
+            .find(|a| *a.name.ns == *ns && *a.name.local == *local)
+            .map(|a| a.value.as_str())
     }
 
     /// The attributes (empty for non-elements).
@@ -292,6 +316,8 @@ pub struct Dom {
     pub(crate) scripting: bool,
     /// The source line (1-based) of each parsed `<script>`'s start tag.
     pub(crate) script_lines: foldhash::HashMap<NodeId, u32>,
+    /// The content types of XML documents scripts made ([`Dom::content_type`]).
+    pub(crate) content_types: foldhash::HashMap<NodeId, String>,
     /// Live ranges and the selection (see [`crate::ranges`]).
     pub(crate) ranges: crate::ranges::Ranges,
     /// Mutable accesses so far (see [`Dom::changes`]).
@@ -446,6 +472,7 @@ impl Dom {
             pointings: 0,
             shadow: foldhash::HashMap::default(),
             scopes: foldhash::HashMap::default(),
+            content_types: foldhash::HashMap::default(),
             internals: foldhash::HashMap::default(),
             adopted: foldhash::HashMap::default(),
             cssom: foldhash::HashMap::default(),
@@ -510,6 +537,18 @@ impl Dom {
     /// [`Self::changes`] without those that only point elsewhere ([`Self::point`]).
     pub fn edits(&self) -> u64 {
         self.changes - self.pointings
+    }
+
+    /// The content type of an XML document a script made; `None` for HTML documents.
+    pub fn content_type(&self, document: NodeId) -> Option<&str> {
+        self.content_types.get(&document).map(String::as_str)
+    }
+
+    /// Creates a detached XML document.
+    pub fn create_xml_document(&mut self, content_type: &str) -> NodeId {
+        let id = self.create(NodeData::Document);
+        self.content_types.insert(id, content_type.into());
+        id
     }
 
     /// The document node.
@@ -657,6 +696,13 @@ impl Dom {
     /// one of the host of the shadow tree `b` is in (and so on outwards). Inserting `a` under
     /// `b` would make a cycle in the flat tree.
     pub fn is_host_including_ancestor(&self, a: NodeId, b: NodeId) -> bool {
+        // Text and comments hold nothing.
+        if matches!(
+            self.get(a).map(|n| &n.data),
+            Some(NodeData::Text(_) | NodeData::Comment(_))
+        ) {
+            return a == b;
+        }
         let mut cur = Some(b);
         while let Some(c) = cur {
             if c == a {
@@ -845,19 +891,35 @@ impl Dom {
 
     /// Sets (or replaces) an attribute with no namespace.
     pub fn set_attr(&mut self, id: NodeId, local: &str, value: &str) -> Result<(), DomError> {
+        self.set_attr_named(
+            id,
+            QualName::new(None, html5ever::ns!(), local.into()),
+            value,
+        )
+    }
+
+    /// Sets (or replaces) the attribute of the name's namespace and local name.
+    pub fn set_attr_named(
+        &mut self,
+        id: NodeId,
+        name: QualName,
+        value: &str,
+    ) -> Result<(), DomError> {
+        let plain = name.ns.is_empty();
+        let local = &*name.local.clone();
         let mut old = None;
         let mut element = false;
         if let NodeData::Element { attrs, .. } = &mut self.node_mut(id)?.data {
             element = true;
             match attrs
                 .iter_mut()
-                .find(|a| a.name.ns.is_empty() && &*a.name.local == local)
+                .find(|a| a.name.ns == name.ns && a.name.local == name.local)
             {
                 Some(a) => old = Some(std::mem::replace(&mut a.value, value.to_string())),
-                None => attrs.push(Attribute::new(local, value)),
+                None => attrs.push(Attribute::named(name, value)),
             }
         }
-        if element {
+        if element && plain {
             self.index.changed(id, local, old.as_deref(), Some(value));
         }
         if element && old.as_deref() != Some(value) && self.is_sheet(id) {
@@ -882,15 +944,22 @@ impl Dom {
 
     /// Removes an attribute with no namespace.
     pub fn remove_attr(&mut self, id: NodeId, local: &str) -> Result<(), DomError> {
+        self.remove_attr_ns(id, "", local)
+    }
+
+    /// Removes the attribute of a namespace and local name.
+    pub fn remove_attr_ns(&mut self, id: NodeId, ns: &str, local: &str) -> Result<(), DomError> {
         let mut old = None;
         if let NodeData::Element { attrs, .. } = &mut self.node_mut(id)?.data
             && let Some(i) = attrs
                 .iter()
-                .position(|a| a.name.ns.is_empty() && &*a.name.local == local)
+                .position(|a| *a.name.ns == *ns && &*a.name.local == local)
         {
             old = Some(attrs.remove(i).value);
         }
-        self.index.changed(id, local, old.as_deref(), None);
+        if ns.is_empty() {
+            self.index.changed(id, local, old.as_deref(), None);
+        }
         if old.is_some() && self.is_sheet(id) {
             self.log_style(StyleChange::Sheets);
         }

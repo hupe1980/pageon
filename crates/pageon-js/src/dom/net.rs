@@ -93,6 +93,11 @@ pub struct XhrData {
     response: Option<Fetched>,
     failed: bool,
     response_type: String,
+    /// `overrideMimeType`.
+    mime: Option<String>,
+    /// The response as an object (JSON, a buffer, a blob, a document), once asked for: the
+    /// same one each time.
+    object: Option<(Value, Option<Obj>)>,
     with_credentials: bool,
     timeout: u32,
 }
@@ -1516,13 +1521,19 @@ pub mod xml_http_request {
         let id = this.slab()?;
         unqueue(cx, id);
         with(cx, this, |x| {
-            let keep = (x.response_type.clone(), x.with_credentials, x.timeout);
+            let keep = (
+                x.response_type.clone(),
+                x.with_credentials,
+                x.timeout,
+                x.mime.take(),
+            );
             *x = XhrData {
                 method,
                 url: Some(u),
                 response_type: keep.0,
                 with_credentials: keep.1,
                 timeout: keep.2,
+                mime: keep.3,
                 ..XhrData::default()
             };
             Ok(())
@@ -1769,9 +1780,11 @@ pub mod xml_http_request {
         })
     }
 
-    pub fn override_mime_type(_cx: &mut Cx<'_, '_, '_>, _this: Obj, _mime: String) -> R<()> {
-        // Bodies are decoded as UTF-8 text or parsed as JSON; the MIME type changes neither.
-        Ok(())
+    pub fn override_mime_type(cx: &mut Cx<'_, '_, '_>, this: Obj, mime: String) -> R<()> {
+        with(cx, this, |x| {
+            x.mime = Some(mime);
+            Ok(())
+        })
     }
 
     pub fn get_response_type(cx: &mut Cx<'_, '_, '_>, this: Obj) -> R<String> {
@@ -1779,14 +1792,11 @@ pub mod xml_http_request {
     }
 
     pub fn set_response_type(cx: &mut Cx<'_, '_, '_>, this: Obj, v: String) -> R<()> {
-        if !matches!(v.as_str(), "" | "text" | "json" | "arraybuffer") {
-            // `blob` and `document` responses are not supported (absent `Blob`, no XML).
-            let url = with(cx, this, |x| Ok(x.url.as_ref().map(ToString::to_string)))?;
-            cx.realm.shared.borrow_mut().error(
-                crate::PageErrorKind::Unsupported,
-                format!("XMLHttpRequest responseType {v:?} is not supported"),
-                url.unwrap_or_default(),
-            );
+        // An unknown value of the enumeration is ignored.
+        if !matches!(
+            v.as_str(),
+            "" | "text" | "json" | "arraybuffer" | "blob" | "document"
+        ) {
             return Ok(());
         }
         with(cx, this, |x| {
@@ -1833,25 +1843,111 @@ pub mod xml_http_request {
                 };
                 Ok(cv::string_value(cx, &s.unwrap_or_default()))
             }
-            _ if state < 4 || body.is_none() => Ok(cv::null(cx)),
+            _ if state < 4 => Ok(cv::null(cx)),
+            _ => Ok(object(cx, this, &ty, body)?.0),
+        }
+    }
+
+    pub fn get_response_xml(cx: &mut Cx<'_, '_, '_>, this: Obj) -> R<Option<Obj>> {
+        let (ty, body, state) = with(cx, this, |x| {
+            Ok((
+                x.response_type.clone(),
+                x.response.as_ref().map(|f| f.body.clone()),
+                x.state,
+            ))
+        })?;
+        if !matches!(ty.as_str(), "" | "document") {
+            return Err(Error::dom(
+                "InvalidStateError",
+                "responseXML is only available if responseType is '' or 'document'.",
+            ));
+        }
+        if state < 4 {
+            return Ok(None);
+        }
+        Ok(object(cx, this, &ty, body)?.1)
+    }
+
+    /// The final MIME type: `overrideMimeType`, else the response's.
+    fn mime(cx: &Cx<'_, '_, '_>, this: Obj) -> R<String> {
+        with(cx, this, |x| {
+            let header = x.response.as_ref().and_then(|f| f.header("content-type"));
+            Ok(x.mime
+                .as_deref()
+                .or(header)
+                .unwrap_or("text/xml")
+                .to_ascii_lowercase())
+        })
+    }
+
+    fn object(
+        cx: &mut Cx<'_, '_, '_>,
+        this: Obj,
+        ty: &str,
+        body: Option<Vec<u8>>,
+    ) -> R<(Value, Option<Obj>)> {
+        let Some(body) = body else {
+            return Ok((cv::null(cx), None));
+        };
+        if let Some(v) = with(cx, this, |x| Ok(x.object.clone()))? {
+            return Ok(v);
+        }
+        let mut document = None;
+        let v = match ty {
             "json" => {
-                let text = cx.str(&utf8(&body.unwrap_or_default()));
+                let text = cx.str(&utf8(&body));
                 let scope = &mut *cx.scope;
                 v8::tc_scope!(let tc, scope);
-                Ok(match v8::json::parse(tc, text) {
+                match v8::json::parse(tc, text) {
                     Some(v) => v8::Global::new(tc, v),
                     None => {
                         let n = v8::null(tc);
                         v8::Global::new(tc, v8::Local::<v8::Value>::from(n))
                     }
-                })
+                }
             }
-            _ => {
-                let bytes = body.unwrap_or_default();
-                let store = v8::ArrayBuffer::new_backing_store_from_vec(bytes).make_shared();
+            "arraybuffer" => {
+                let store = v8::ArrayBuffer::new_backing_store_from_vec(body).make_shared();
                 let ab = v8::ArrayBuffer::with_backing_store(cx.scope, &store);
-                Ok(cx.keep(ab.into()))
+                cx.keep(ab.into())
             }
-        }
+            "blob" => {
+                let data = crate::dom::blobs::BlobData {
+                    bytes: body.into(),
+                    content_type: mime(cx, this)?,
+                    file: None,
+                };
+                let o = crate::dom::blobs::wrap(cx, std::rc::Rc::new(data));
+                let w = cx.wrap(o);
+                cx.keep(w.into())
+            }
+            // A document: XML, or HTML when one was asked for.
+            _ => {
+                let mime = mime(cx, this)?;
+                let essence = mime.split(';').next().unwrap_or_default().trim();
+                let doc = if essence == "text/html" && ty == "document" {
+                    crate::dom::basics::inert_document(cx, &utf8(&body))
+                } else if matches!(essence, "text/xml" | "application/xml")
+                    || essence.ends_with("+xml")
+                {
+                    let doc = crate::dom::xml::parse(cx, &utf8(&body), essence);
+                    if crate::dom::xml::failed(&cx.dom(), doc) {
+                        return Ok((cv::null(cx), None));
+                    }
+                    doc
+                } else {
+                    return Ok((cv::null(cx), None));
+                };
+                document = Some(Obj::Node(doc));
+                let w = cx.wrap(Obj::Node(doc));
+                cx.keep(w.into())
+            }
+        };
+        let v = (v, document);
+        with(cx, this, |x| {
+            x.object = Some(v.clone());
+            Ok(())
+        })?;
+        Ok(v)
     }
 }

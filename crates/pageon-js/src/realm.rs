@@ -882,6 +882,8 @@ pub struct Shared {
     pub stragglers: std::collections::HashSet<String>,
     /// Virtual time in ms since the Unix epoch.
     pub now: f64,
+    /// Times the running task's scripts read the clock ([`Shared::read_clock`]).
+    pub clock_reads: u32,
     /// The time origin (`performance.timeOrigin`).
     pub origin: f64,
     /// xorshift64* state for `Math.random`.
@@ -931,7 +933,24 @@ pub struct Shared {
     pub error_realms: Vec<usize>,
 }
 
+/// Clock reads of one task that leave the clock alone.
+const FREE_READS: u32 = 10_000;
+
+/// How far each further read moves the clock (ms; exact in binary).
+const READ_STEP: f64 = 1.0 / 128.0;
+
 impl Shared {
+    /// The time, for a script that asks. The clock stands still while a task runs, except for
+    /// one that keeps reading it: scripts wait for the next tick in a loop (analytics
+    /// libraries make ids so). Counted, not timed: a replay reads the same times.
+    pub fn read_clock(&mut self) -> f64 {
+        self.clock_reads = self.clock_reads.saturating_add(1);
+        if self.clock_reads > FREE_READS {
+            self.now += READ_STEP;
+        }
+        self.now
+    }
+
     /// Attributes the errors recorded since the last call to `realm`.
     pub fn tag_errors(&mut self, realm: usize) {
         let n = self.errors.len();
@@ -1060,6 +1079,17 @@ impl Realm {
         let dom = self.dom.borrow();
         let st = self.st.borrow();
         st.styler.as_ref()?.styler.value(&dom, id, property)
+    }
+
+    /// Reads the document with its current styles; `None` when it has none.
+    pub(crate) fn with_styles<R>(
+        &self,
+        read: impl FnOnce(&pageon_dom::Dom, &pageon_style::Styler) -> R,
+    ) -> Option<R> {
+        self.current_styles()?;
+        let dom = self.dom.borrow();
+        let st = self.st.borrow();
+        Some(read(&dom, &st.styler.as_ref()?.styler))
     }
 
     /// [`Self::computed`] of an element's `::before` or `::after`.

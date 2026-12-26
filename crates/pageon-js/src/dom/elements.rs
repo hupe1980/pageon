@@ -91,9 +91,9 @@ pub mod element {
     }
 
     pub fn get_namespace_uri(cx: &mut Cx<'_, '_, '_>, this: Obj) -> R<Option<String>> {
-        let ns =
-            super::super::namespace_url(cx.dom().get(this.node()?).and_then(|n| n.namespace()));
-        Ok((!ns.is_empty()).then(|| ns.to_string()))
+        let dom = cx.dom();
+        let ns = dom.get(this.node()?).map(|n| n.namespace_url());
+        Ok(ns.filter(|u| !u.is_empty()).map(str::to_string))
     }
 
     pub fn get_prefix(cx: &mut Cx<'_, '_, '_>, this: Obj) -> R<Option<String>> {
@@ -201,13 +201,13 @@ pub mod element {
     pub fn get_attribute_ns(
         cx: &mut Cx<'_, '_, '_>,
         this: Obj,
-        _ns: Option<String>,
+        ns: Option<String>,
         local: String,
     ) -> R<Option<String>> {
         Ok(cx
             .dom()
             .get(this.node()?)
-            .and_then(|n| n.attr(&local))
+            .and_then(|n| n.attr_ns(ns.as_deref().unwrap_or_default(), &local))
             .map(str::to_string))
     }
 
@@ -224,14 +224,14 @@ pub mod element {
     pub fn set_attribute_ns(
         cx: &mut Cx<'_, '_, '_>,
         this: Obj,
-        _ns: Option<String>,
+        ns: Option<String>,
         name: String,
         value: String,
     ) -> R<()> {
         valid_name(&name)?;
-        let local = name.rsplit(':').next().unwrap_or(&name).to_string();
+        let name = super::super::documents::qualified(ns.as_deref(), &name);
         cx.dom_mut()
-            .set_attr(this.node()?, &local, &value)
+            .set_attr_named(this.node()?, name, &value)
             .map_err(|_| gone())
     }
 
@@ -270,11 +270,11 @@ pub mod element {
     pub fn remove_attribute_ns(
         cx: &mut Cx<'_, '_, '_>,
         this: Obj,
-        _ns: Option<String>,
+        ns: Option<String>,
         local: String,
     ) -> R<()> {
         cx.dom_mut()
-            .remove_attr(this.node()?, &local)
+            .remove_attr_ns(this.node()?, ns.as_deref().unwrap_or_default(), &local)
             .map_err(|_| gone())
     }
 
@@ -309,13 +309,13 @@ pub mod element {
     pub fn has_attribute_ns(
         cx: &mut Cx<'_, '_, '_>,
         this: Obj,
-        _ns: Option<String>,
+        ns: Option<String>,
         local: String,
     ) -> R<bool> {
-        Ok(cx
-            .dom()
-            .get(this.node()?)
-            .is_some_and(|n| n.attr(&local).is_some()))
+        Ok(cx.dom().get(this.node()?).is_some_and(|n| {
+            n.attr_ns(ns.as_deref().unwrap_or_default(), &local)
+                .is_some()
+        }))
     }
 
     pub fn closest(cx: &mut Cx<'_, '_, '_>, this: Obj, selector: String) -> R<Option<Obj>> {
@@ -779,7 +779,7 @@ pub mod html_element {
     }
 
     pub fn get_inner_text(cx: &mut Cx<'_, '_, '_>, this: Obj) -> R<String> {
-        Ok(cx.dom().text(this.node()?))
+        Ok(crate::dom::inner_text::read(cx, this.node()?))
     }
 
     pub fn set_inner_text(cx: &mut Cx<'_, '_, '_>, this: Obj, v: String) -> R<()> {

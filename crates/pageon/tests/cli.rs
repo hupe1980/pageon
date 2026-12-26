@@ -97,10 +97,12 @@ fn exit_codes_and_guidance() {
         ("miss", log(vec![]), 5, "--record"),
         (
             "loop",
-            log(vec![
-                redirect("https://a.test/", "https://a.test/b"),
-                redirect("https://a.test/b", "https://a.test/"),
-            ]),
+            log((0..22)
+                .map(|n| match n % 2 {
+                    0 => redirect("https://a.test/", "https://a.test/b"),
+                    _ => redirect("https://a.test/b", "https://a.test/"),
+                })
+                .collect()),
             3,
             "report the loop",
         ),

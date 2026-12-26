@@ -1147,9 +1147,6 @@ fn main(
             }
             if downgrade.as_ref() == Some(&next) {
                 plain.push(next.clone());
-            } else if chain.contains(&next.to_string()) {
-                chain.push(next.to_string());
-                return Err(FetchError::RedirectLoop(chain));
             }
             chain.push(next.to_string());
             if chain.len() > req.max_redirects + 1 {

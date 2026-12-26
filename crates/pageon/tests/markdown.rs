@@ -856,3 +856,71 @@ fn slides_behind_their_tabs_are_read() {
     assert!(md.contains("Slide 1") && md.contains("Slide 2"), "{md}");
     assert!(!md.contains("Slide 3") && !md.contains("unseen"), "{md}");
 }
+
+fn markdown_of(body: &str) -> String {
+    let log = log(vec![html("https://n.test/", body)]);
+    pageon::load("https://n.test/", &Replay::new(log), Default::default())
+        .unwrap_or_else(|e| panic!("{e}"))
+        .markdown(Viewport::default(), Budget::o200k(4000))
+}
+
+#[test]
+fn aria_grids_are_tables() {
+    // Pinned columns in a container of their own, rows out of order, a column past the edge.
+    let row = |i: u32, cells: &str| {
+        format!(
+            "<div role=row aria-rowindex={i} style='position:relative;height:20px'>{cells}</div>"
+        )
+    };
+    let cell = |role: &str, i: u32, text: &str| {
+        format!(
+            "<div role={role} aria-colindex={i} style='position:absolute;left:{}px;width:100px'><div>{text}</div></div>",
+            (i - 1) * 100
+        )
+    };
+    let body = format!(
+        "<div role=grid style='width:250px;overflow:hidden'><div>{}{}{}</div><div>{}{}{}</div></div><p>After</p>",
+        row(1, &cell("columnheader", 1, "Id")),
+        row(3, &cell("gridcell", 1, "2")),
+        row(2, &cell("gridcell", 1, "1")),
+        row(
+            1,
+            &(cell("columnheader", 4, "Mail") + &cell("columnheader", 2, "Name"))
+        ),
+        row(
+            3,
+            &(cell("gridcell", 4, "b@x") + &cell("gridcell", 2, "Bo"))
+        ),
+        row(
+            2,
+            &(cell("gridcell", 4, "a@x") + &cell("gridcell", 2, "<a href=/a>Al</a>"))
+        ),
+    );
+    let md = markdown_of(&body);
+    assert!(
+        md.contains("| Id | Name | Mail |\n| --- | --- | --- |\n| 1 | [Al][e2] | a@x |\n| 2 | Bo | b@x |\n\nAfter"),
+        "{md}"
+    );
+    // Hidden cells stay out; a grid that shows more than its cells keeps its blocks.
+    let md = markdown_of(&body.replace("<div>Bo</div>", "<div style='visibility:hidden'>Bo</div>"));
+    assert!(!md.contains("Bo"), "{md}");
+    let hidden = body.replace("100px'><div>Bo", "100px;visibility:hidden'><div>Bo");
+    assert_ne!(hidden, body);
+    let md = markdown_of(&hidden);
+    assert!(!md.contains("Bo") && md.contains("b@x"), "{md}");
+    let md = markdown_of(&body.replace("<div role=grid", "<div role=grid><h2>Group</h2><div"));
+    assert!(md.contains("## Group"), "{md}");
+}
+
+#[test]
+fn a_header_in_a_table_of_its_own_heads_the_next() {
+    let md = markdown_of(
+        "<div><table><thead><tr><th>A<th>B</table></div><div><table><tr><td>1<td>2<tr><td>3<td>4</table></div>
+         <table><tr><th>C<th>D</table><p>Between</p><table><tr><td>5<td>6</table>",
+    );
+    assert!(
+        md.contains("| A | B |\n| --- | --- |\n| 1 | 2 |\n| 3 | 4 |\n"),
+        "{md}"
+    );
+    assert!(md.contains("| 5 | 6 |\n| --- | --- |"), "{md}");
+}

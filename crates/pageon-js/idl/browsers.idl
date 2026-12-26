@@ -1,0 +1,5 @@
+// Interfaces every browser has and no specification defines. HTML folds `HTMLDocument` into
+// `Document`; Chrome, Firefox and Safari keep it as the interface of HTML documents.
+[Exposed=Window]
+interface HTMLDocument : Document {
+};
