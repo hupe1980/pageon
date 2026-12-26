@@ -39,7 +39,8 @@ what was masked.
 
 ## What is painted
 
-Boxes, text, images (PNG, JPEG, GIF, WebP, JPEG XL, SVG), canvases, inline `<svg>` icons and frames.
+Boxes, text, images (PNG, JPEG, GIF, WebP, JPEG XL, SVG), canvases, inline `<svg>` and frames. SVGs are
+sharp at any `--scale`.
 
 - **Inline SVG colours.** `currentColor` and a `fill` or `stroke` set on the `<svg>` by the
   page's CSS apply, and `<use>` reaches symbols anywhere in the document (icon sprite sheets).
@@ -49,7 +50,7 @@ Boxes, text, images (PNG, JPEG, GIF, WebP, JPEG XL, SVG), canvases, inline `<svg
   neither is 300×150. As a flex item, a `viewBox`-only `<svg>` starts from 300 px wide where
   Chromium fills the row.
 - **Not painted:** video, `<object>`, `<embed>` and characters the [bundled fonts](@/docs/platform.md#which-fonts-does-pageon-use)
-  lack (some CJK and emoji), and shadows drawn on a canvas. The notes say so.
+  lack (some CJK and emoji). The notes say so.
 
 Text laid over a canvas in no colour, as PDF.js does so that it can be selected, is
 `hidden-text` in the views. To read a PDF, [open the file itself](@/docs/documents.md).

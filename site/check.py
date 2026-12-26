@@ -125,9 +125,13 @@ def check():
     llms = (PUBLIC / "llms.txt").read_text()
     for path in sorted((SITE / "content/docs").glob("*.md")):
         meta = tomllib.loads(path.read_text().split("+++")[1])
-        entry = f"]({BASE}docs/{path.stem}/): {meta['description']}\n"
-        if path.stem != "_index" and entry not in llms:
+        if path.stem == "_index":
+            continue
+        entry = f"]({BASE}docs/{path.stem}/index.md): {meta['description']}\n"
+        if entry not in llms:
             raise SystemExit(f"static/llms.txt: missing or outdated entry for {path.name}")
+        if not (PUBLIC / "docs" / path.stem / "index.md").is_file():
+            raise SystemExit(f"run markdown.py: no Markdown for {path.name}")
     print(f"Checked metadata and sitemap for {len(urls)} pages")
 
 

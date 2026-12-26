@@ -2,6 +2,8 @@
 
 {% block body_class %}doc{% endblock %}
 
+{% block alternate %}<link rel="alternate" type="text/markdown" href="{{ page.permalink }}index.md">{% endblock %}
+
 {% block jsonld %}
 <script type="application/ld+json">
 {
@@ -48,6 +50,7 @@
         {% if page.higher %}<a class="pager__next" href="{{ page.higher.permalink }}"><small>Next</small>{{ page.higher.title }}</a>{% endif %}
       </nav>
       <a class="edit" href="{{ config.extra.edit_base }}{{ page.relative_path }}" rel="noopener">Edit this page on GitHub</a>
+      <a class="edit" href="{{ page.permalink }}index.md">Read as Markdown</a>
     </footer>
   </article>
   {% if page.toc | length > 0 %}

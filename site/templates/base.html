@@ -40,6 +40,7 @@
   <meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)">
   <link rel="icon" href="{{ get_url(path='favicon.svg') }}" type="image/svg+xml">
   <link rel="sitemap" type="application/xml" href="{{ get_url(path='sitemap.xml') }}">
+  <link rel="alternate" type="text/plain" title="llms.txt" href="{{ get_url(path='llms.txt') }}">
   <link rel="stylesheet" href="{{ get_url(path='main.css', cachebust=true) }}">
   <script>
     (function () {
@@ -49,6 +50,7 @@
       } catch (e) {}
     })();
   </script>
+  {% block alternate %}{% endblock %}
   {% block jsonld %}{% endblock %}
 </head>
 <body class="{% block body_class %}{% endblock %}">

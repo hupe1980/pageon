@@ -21,7 +21,7 @@ and `pageon fetch URL --dump errors` names what a page tried to use.
 | Editing | `Selection` and live `Range`s, `contenteditable` with the browser's edits through `beforeinput`/`input` (typing, Enter, Backspace and Delete by character or word, paste, cut), caret keys, text-field selection (`selectionStart`, `setSelectionRange`, `setRangeText`), `caretPositionFromPoint` and range rectangles from layout, `execCommand` for the editing commands (`insertText`, `delete`, `insertParagraph`, …; formatting commands return `false`). Editors such as ProseMirror, Lexical and Quill work |
 | Forms | Every control as form state, named access (`form.email`, `form.elements.plan.value` for radio groups, `form[0]`), `action`/`method`/`enctype`, `valueAsNumber`, `stepUp`/`stepDown`, values sanitized by input type, constraint validation with Chrome's messages, `:invalid`/`:user-invalid`, form-associated custom elements, `FormData`, multipart submission |
 | Popovers | The Popover API (`popover`, `showPopover`/`hidePopover`/`togglePopover`, `beforetoggle` and `toggle`), `popovertarget` buttons, Escape and outside clicks close open popovers, `:popover-open`; views show only open ones |
-| Canvas | 2D drawing on `<canvas>` and `OffscreenCanvas`, in pages and workers: transforms, clips, `Path2D`, gradients, patterns, line styles, compositing, hit tests, and canvases and `ImageBitmap`s as images; text with the bundled fonts, so metrics are the same everywhere; `createImageBitmap` from canvases, `ImageData` and blobs; `ImageData` (sRGB, 8 bits a channel, at most 16384 pixels a side and 64 MiB); PNG from `toDataURL` and `toBlob`. The canvases of a page hold at most 256 MiB together; past that they draw nothing and `isContextLost()` is `true` |
+| Canvas | 2D drawing on `<canvas>` and `OffscreenCanvas`, in pages and workers: transforms, clips, `Path2D`, gradients, patterns, line styles, shadows, compositing, hit tests, and canvases and `ImageBitmap`s as images; text with the bundled fonts, so metrics are the same everywhere; `createImageBitmap` from canvases, `ImageData` and blobs; `ImageData` (sRGB, 8 bits a channel, at most 16384 pixels a side and 64 MiB); PNG from `toDataURL` and `toBlob`. The canvases of a page hold at most 256 MiB together; past that they draw nothing and `isContextLost()` is `true` |
 | Stylesheets | `document.styleSheets`, `style.sheet` and `link.sheet`, `cssRules`, `insertRule`/`deleteRule`: rules a script inserts (styled-components, emotion) reach layout. Sheets named by `@import` load with the sheet that names them, also in sheets a script adds. `@container` size queries follow the layout, also when a script resizes the container; container units (`cqw`, `cqi`) are not supported. Inserted `<link>` stylesheets, `preload` and `modulepreload` load and fire `load` or `error`. A `<link>`'s rules are not readable |
 | Web components | Shadow DOM (open, closed, declarative), slots, custom elements, `ElementInternals`, adopted stylesheets |
 | Frames and messaging | Same- and cross-origin iframes, also those scripts create (an `about:blank` window at once, then the `src` loads after the task; a sandbox without `allow-same-origin` gives an opaque, cross-origin window), a page's `load` after its frames, `postMessage`, `contentWindow`/`contentDocument` across same-origin frames, `<iframe sandbox>` (`allow-same-origin`, `-scripts`, `-forms`, `-popups`, `-modals`), `MessageChannel` within a document (ports are not transferable) |
@@ -55,7 +55,7 @@ An inline `<img>` with nonempty `alt` and no source shows a square marker and it
 
 ## Not supported
 
-Pageon ignores CSS `content-visibility`. Controls inside a subtree marked `content-visibility: hidden` can still appear in views and receive action refs.
+pageon ignores CSS `content-visibility`. Controls inside a subtree marked `content-visibility: hidden` can still appear in views and receive action refs.
 
 These are missing too:
 
@@ -66,7 +66,8 @@ These are missing too:
 - **Fonts:** pages are laid out and drawn with the [bundled fonts](#which-fonts-does-pageon-use). `document.fonts` reports them as loaded, a `FontFace` with a URL too; one made from bytes does not load, so that PDF.js draws its letters as shapes.
 - **Images:** views load none, so sizes are unknown before painting (`naturalWidth`, `decode`). An image without a size takes a 16×16 placeholder when it has a text alternative, as in Chrome, and no space otherwise.
 - **Media playback:** `<video>` and `<audio>` answer as a browser without the codec: `canPlayType()` is `""` and `play()` rejects. `textTracks` and `addTextTrack()` hold the tracks and cues a player adds, but no cue becomes active and a `<track>` file is never loaded.
-- **Graphics and audio:** `<img>` and `<video>` drawn on a canvas (they draw nothing), shadows (left out; a screenshot's notes say so) and `filter` on a canvas, WebGL, Web Audio.
+- **SVG:** `<use>` that points into another file (`sprite.svg#icon`): the icon is not painted. Sprites in the page itself work.
+- **Graphics and audio:** `<img>` and `<video>` drawn on a canvas (they draw nothing), `filter` on a canvas, WebGL, Web Audio.
 - **Credentials and notifications:** `PasswordCredential`, `FederatedCredential`, showing notifications.
 - **Network:** WebRTC, WebTransport, HTTP/3.
 - **Automation:** WebDriver classic and request interception (use origin sets or a recorded session instead).

@@ -37,7 +37,7 @@ Use `--dialog accept` for a known confirmation or pass plain text for a prompt. 
 
 ## Recover from input errors
 
-Pageon checks every key in a sequence before sending the first one. If `pageon press "Tab Enterr"` suggests `Enter`, retry with `pageon press "Tab Enter"`. Focus stayed where it was. Use `+` for the plus key and `ctrl++` for Control and plus together.
+pageon checks every key in a sequence before sending the first one. If `pageon press "Tab Enterr"` suggests `Enter`, retry with `pageon press "Tab Enter"`. Focus stayed where it was. Use `+` for the plus key and `ctrl++` for Control and plus together.
 
 To replace a textbox value use `type e4 Alice`. On ordinary text, `select` highlights an existing substring. On a dropdown it selects an option.
 

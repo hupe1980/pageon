@@ -193,7 +193,7 @@ An `invalid_origin` error names the list and zero-based index. Check `pageon tab
 
 ## Block ads and trackers
 
-`--block FILE` refuses the requests that an ad block list names. Pageon reads the syntax of Adblock Plus, in which [EasyList and EasyPrivacy](https://easylist.to) are written:
+`--block FILE` refuses the requests that an ad block list names. pageon reads the syntax of Adblock Plus, in which [EasyList and EasyPrivacy](https://easylist.to) are written:
 
 ```sh
 curl -O https://easylist.to/easylist/easylist.txt
@@ -205,7 +205,7 @@ pageon mcp --block easylist.txt --block easyprivacy.txt
 - **Pages the agent opens are never refused**, also when a click leads to an advertiser.
 - **A list can only refuse.** Its exceptions (`@@`) apply to its own rules, never to [origin sets](#origin-sets) or approvals. It is asked after the origin sets, and before the guard and the approver.
 - **What was refused is said.** `pageon view requests` shows each one with its rule: `blocked (filter: ||ads.example^)`. Outcomes count them.
-- Pageon ships no list and downloads none. A file that is no list ends the command before the first request.
+- pageon ships no list and downloads none. A file that is no list ends the command before the first request.
 - Rules that hide elements (`##.ad`) are not read: ads a site serves itself stay in the page.
 
 The option works for `fetch`, `open`, `mcp`, `crawl` and [Python](@/docs/python.md) (`Browser(block="easylist.txt")`). In Rust, write a [filter of your own](@/docs/rust.md#filter-requests).

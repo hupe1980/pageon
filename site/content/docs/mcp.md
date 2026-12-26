@@ -116,9 +116,9 @@ each connection. The default is `core`. Name sets, groups or single tools, comma
 
 | `--tools` | Tools | o200k tokens of `tools/list` |
 | --- | --- | --- |
-| `read` | 6 | 865 |
-| `core` | 23 | 2,605 |
-| `all` | 26 | 3,087 |
+| `read` | 6 | 884 |
+| `core` | 23 | 2,607 |
+| `all` | 26 | 3,086 |
 
 A call to a tool outside the set fails before it runs, naming the value that adds it
 (`--tools core,crawl`). The server's instructions mention only listed tools. The command line

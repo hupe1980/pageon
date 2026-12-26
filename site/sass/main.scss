@@ -238,6 +238,7 @@ pre:hover[data-lang]::before { opacity: 0; }
 .pager small { display: block; color: var(--fg-mute); font-weight: 500; font-size: .8rem; }
 .pager__next { text-align: right; margin-left: auto; }
 .edit { display: inline-block; margin-top: 1.25rem; font-size: .9rem; color: var(--fg-mute); }
+.edit + .edit { margin-left: 1.25rem; }
 .toc { position: sticky; top: 4.5rem; align-self: start; padding: 2rem 0; font-size: .88rem; }
 .toc p { margin: 0 0 .5rem; font: 700 .74rem var(--mono); text-transform: uppercase; letter-spacing: .08em; color: var(--fg-mute); }
 .toc ul { list-style: none; margin: 0; padding: 0; }

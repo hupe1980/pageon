@@ -6,6 +6,8 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.13.0] - 2026-12-26
+
 ### Breaking changes
 
 - `pageon_dom::Dom::get_mut` is no longer public; use the setters. `StyleChange::Children` names the child.
@@ -24,7 +26,7 @@ All notable changes to this project are documented here. The format follows
 - `--block FILE` for every command that opens pages, `block=` in Python and `Config::block` in Rust: requests that an ad block list such as EasyList names are not sent. The `requests` view names the rule.
 - `Config::filter` in Rust: a closure or a `RequestFilter` that refuses requests the policy would allow.
 - `AsyncBrowser` in Python: everything `Browser` does, on asyncio. Cancelling a call leaves the browser usable.
-- Canvas: transforms, clips, `Path2D`, gradients, patterns, dashes and line joins, `ellipse`, `arcTo`, `roundRect`, hit tests, all compositing modes, and `drawImage` with canvases and `ImageBitmap`s. Chart libraries draw, and PDF.js shows its pages. `OffscreenCanvas`, `createImageBitmap`, `ImageBitmap`, `toBlob` and `convertToBlob`, also in workers.
+- Canvas: transforms, clips, `Path2D`, gradients, patterns, dashes and line joins, `ellipse`, `arcTo`, `roundRect`, hit tests, shadows, all compositing modes, and `drawImage` with canvases and `ImageBitmap`s. Chart libraries draw, and PDF.js shows its pages. `OffscreenCanvas`, `createImageBitmap`, `ImageBitmap`, `toBlob` and `convertToBlob`, also in workers.
 - `FontFace`, adding to and listing `document.fonts`, and `fonts` in workers.
 - Python reads records into dataclasses and pydantic models: `tab.extract(Lamp, items="article")`. `local="localhost:3000"` opens an app on this machine. Answers have types, down to the keys of a receipt.
 - `:has()` and `:nth-child(… of …)` in script selectors and stylesheets. Before, such a rule was dropped and such a query threw a `SyntaxError`.
@@ -48,6 +50,8 @@ All notable changes to this project are documented here. The format follows
 
 ### Changed
 
+- SVGs are painted as shapes at the resolution of the screenshot, so they are as sharp as the text beside them at any scale. Masks, filters and patterns look as in Chromium.
+- Pages, canvases and SVGs share one rasterizer, `vello_cpu`: a chart's lines draw 8 times faster, text and images 2 to 5 times, and curves are within a thirtieth of a pixel.
 - A canvas holds a bitmap only once something is drawn on it, and the canvases of a page hold at most 256 MiB together.
 - A script stopped by the time limit is reported with its source, line and column.
 - Pages take about 7 % less CPU on nine recorded sites (up to 15 % on github.com): `getElementById`, `window[name]`, id selectors and `compareDocumentPosition` no longer walk the document, and calls from scripts reach it faster.
@@ -67,70 +71,56 @@ All notable changes to this project are documented here. The format follows
 
 ### Fixed
 
-- Screenshots show what an iframe holds; they showed only its background.
-- Screenshots paint a canvas in the order of the page: also under a transparent layer, as PDF.js, uPlot and maps have, cut by rounded corners, and in frames.
-- An SVG the rasterizer fails on no longer costs the whole screenshot, and scaled images no longer take colour from their opposite edge.
-- Canvas: the transform shapes a line's width, `fillStyle` reads as browsers write colours (`#ff0000` for `red`) and accepts every CSS colour notation, and a new `width` attribute clears the canvas.
-- `createDocument(namespace, null)` makes a document without an element, not one named `null`.
-- `style.setProperty(name, null)` removes the property.
-- Python: after Ctrl+C during a call, every later call returned the answer of the call before it. Ctrl+C no longer ends the browser either.
-- Python: threads that share a browser take turns instead of reading each other's answers, and `~` works in every path.
-- Markdown and `extract` read text that is shown inside an element of `visibility: hidden`, and Markdown grids inside a tab panel no one opened.
-- The `text` view leaves out what the page does not show, as the other views do. It is the default of `pageon fetch`.
-- Elements nested deeper than 513 levels keep their text, as in Chromium. It moved to the element above: `hidden` no longer hid it, and scripts were read as text instead of run.
-- A tree that a script builds thousands of levels deep no longer ends the page's process when it is read as Markdown.
-- Scripts that wait in a loop for `Date` or `performance.now()` to change go on; they ran into the time limit.
-- `WebAssembly.compile` and `instantiate` settle; their promises stayed pending.
-- `innerText` follows CSS as the HTML standard says: hidden text is left out, blocks and paragraphs break lines, and an element that is not rendered (`<script type="application/json">`) gives its text. Next.js sites that read their data this way open.
-- Debug builds no longer stop on an element that changes as it is first shown and animates.
-- `setAttributeNS`, `getAttributeNS`, `hasAttributeNS` and `removeAttributeNS` keep to the namespace; `createElementNS` keeps the prefix.
-- A table whose header is a table of its own (Ant Design with a fixed header) is one table in Markdown.
-- Stylesheets named by `@import` load and apply, with their `layer`, `supports()` and media conditions; they were never requested.
-- Content that fades in with a CSS animation is in the view and in Markdown; it was read as invisible.
-- `getComputedStyle` and layout read the new value of a property with a `transition`; they kept the old one.
-- `:scope` in `querySelector`, `querySelectorAll`, `matches` and `closest` is the element asked.
-- Class and id selectors ignore case in quirks mode documents.
-- `:checked`, `:placeholder-shown`, `:disabled`, `:read-write` and `:defined` in `querySelector` and `matches` read the live state, not the markup.
-- Changing `hidden`, `width`, `align`, `bgcolor` or another legacy style attribute applies after the page has measured itself; scripts kept reading the old style.
-- A drop-down shows the right option after a script changes an option's `disabled` or `selected` attribute.
-- A page with a list of many thousand options opens: the time grew with the square of their number.
-- Errors in workers are listed with the errors of the page that started them.
-- Markdown leaves out list items with nothing to read, such as a carousel's dots.
-- Markdown keeps the space at the edge of an element (`<b>bold </b>next` read "boldnext"), sets flex and grid items apart ("Rust 90.8%", not "Rust90.8%"), and puts no space before punctuation in list items.
-- Icon links are in Markdown with their accessible name; they were missing with their target, on some sites the whole navigation.
-- Markdown of a home page that marks only its lead story as `<article>` is the page, not that one story.
-- Markdown reads a carousel's slides behind their tabs when they are list items.
-- A recording with a `Vary: *` response replays; it was refused.
-- Inline code in Markdown leaves out text the page does not render.
-- A table with a huge `colspan` or `rowspan` no longer makes layout fail. When layout does fail, hidden text is still judged by its styles; before, all of it read as visible.
-- `-webkit-text-fill-color` applies.
-- `position: sticky` boxes stay in view while the page scrolls.
-- A word made of several elements is one word in the view (`con<b>firm</b>ed` read "con firm ed"), and raised cents are not digits of the price in any view (`$4<sup>99</sup>` read "$499" in Markdown).
-- Markdown places table cells that span rows or columns under their headers, reads tables that only lay out the page as text, and keeps the numbers of lists, lists directly inside lists and line breaks in code.
-- `extract` never reads two numbers as one: "4.5 1,234 reviews" gave 451.234.
-- The page of a frame sees a window of the frame's size, and gets `resize` when it changes; it saw the size of the top window.
-- `offsetTop`, `offsetLeft`, `offsetWidth` and `offsetHeight` do not depend on scrolling and transforms.
-- An empty rich text editor has the height of a line, so it can be typed into; `<progress>` and `<meter>` have their size and are painted.
-- A form posted to `http://` is sent once, to the address written; it could be sent twice when the `https://` attempt failed late.
-- BiDi `browsingContext.navigate` answers `invalid argument` to a `javascript:` URL.
+Screenshots:
+
+- Frames show what they hold, not only their background.
+- A canvas is painted in the order of the page, also under a transparent layer (PDF.js, uPlot, maps), in frames and cut by rounded corners.
+- No size a page chooses costs the screenshot: huge borders, dashes, transforms and SVG coordinates never ended, or ended the page's process, and a page of large SVGs took gigabytes. What is left out is in the notes.
+- `background-clip: text` is painted, so gradient headlines show. Inline elements have their background images and rounded corners.
+- `position: sticky` boxes stay in view, `<progress>` and `<meter>` are painted, `-webkit-text-fill-color` applies, backgrounds keep their position under a transform, repeat more than 500 times, and scaled images keep clean edges.
+- `fetch --viewport` with `--screenshot` is refused; the size was ignored.
+
+Views, Markdown and `extract`:
+
+- The `text` view, the default of `pageon fetch`, leaves out what the page does not show, as the other views do.
+- Content that fades in with a CSS animation is read; it counted as invisible. So is text shown inside an element of `visibility: hidden`.
+- A word made of several elements is one word (`con<b>firm</b>ed` read "con firm ed"), and raised cents are no digits of the price (`$4<sup>99</sup>` read "$499" in Markdown). `extract` never reads two numbers as one.
+- Markdown places cells that span rows or columns under their headers, joins a table with a header of its own (Ant Design), and reads tables that only lay out the page as text.
+- Markdown keeps icon links with their accessible name, slides behind their tabs, the numbers of lists, line breaks in code and the space at the edge of an element. Empty list items are left out.
+- A home page that marks only its lead story as `<article>` is read whole.
+- Pages nested thousands of levels deep are read; they lost text or ended the page's process.
+- An empty rich text editor has the height of a line, so it can be typed into.
+
+Pages and scripts:
+
+- `new URLSearchParams(new FormData(form))` holds the form's fields, as every constructor that takes an iterable; forms were sent empty.
+- Aborting a `fetch` rejects its promise at once, and `XMLHttpRequest.timeout` and `abort()` work.
+- `innerText` follows the HTML standard, also for elements that are not rendered. Next.js sites that read their data this way open.
+- Stylesheets named by `@import` load and apply. `getComputedStyle` and layout read the new value of a property with a `transition`, and follow changes of `hidden`, `width` and other legacy attributes.
+- `:checked`, `:disabled` and other state selectors in `querySelector` and `matches` read the live state, and `:scope` is the element asked. Selectors ignore case in quirks mode.
+- Loops that wait for `Date` or `performance.now()` to change go on, and `WebAssembly.compile` and `instantiate` settle.
+- Form controls sanitize values, keep to limits and steps, and select options as browsers do. A page with many thousand options opens.
+- Custom elements, mutation observers, event listeners and handler attributes run when and with what the standards say.
+- A frame sees a window of its own size and gets `resize`. `offsetTop` and its kin do not depend on scrolling and transforms.
+- A change of `location.hash` fires `popstate`, then `hashchange` with both URLs. Reading `url.searchParams` no longer rewrites the URL.
+- Canvas: the transform shapes a line's width, `fillStyle` takes every CSS colour and reads as browsers write it, and a new `width` clears the canvas.
+- `setAttributeNS` and the other namespace methods keep the namespace and prefix; `createDocument(namespace, null)` has no element, and `style.setProperty(name, null)` removes the property.
+- A table with a huge `colspan` or `rowspan` no longer makes layout fail.
+- Errors in workers are listed with the errors of their page.
+
+Sessions and interfaces:
+
+- Python: after Ctrl+C during a call, every later call returned the answer of the call before it. Ctrl+C no longer ends the browser, threads that share one take turns, and `~` works in every path.
+- A form posted to `http://` is sent once; it could be sent twice when the `https://` attempt failed late.
+- On macOS a page's process that is busy ends with its browser.
+- A recording with a `Vary: *` response replays.
 - A passkey file that cannot be read is an error; the session used to start without its passkeys.
-- `URLSearchParams`, `Headers`, `Blob` and other constructors read any iterable: `new URLSearchParams(new FormData(form))` was empty, so forms were sent without their fields. `FormData` gives files as `File` objects when it is iterated.
-- Aborting a `fetch` rejects its promise at once and stops the request; it stayed pending. `XMLHttpRequest.timeout` and `abort()` work.
-- Reading `url.searchParams` no longer rewrites the URL.
-- Mutation observers get their records in the microtask after the change, in the order of their creation.
-- Custom elements: an element made in another's constructor has its own class, attribute and connection callbacks run when the call that caused them returns, moving an element disconnects and connects it, and clones are upgraded.
-- `addEventListener` follows `signal` and `passive`; listeners on a shadow host run at the target phase.
-- `onclick` and other handler attributes see the form and the document, and follow changes of the attribute; `<body onload>` belongs to the window.
-- Clicking a radio button that is checked fires no `change`, and a cancelled click checks the previous one again.
-- Setting a value of the wrong kind on a number, date, time or colour input empties it, and a range input keeps to its limits and steps, as in browsers.
-- Removing the selected option of a drop-down selects the first one.
-- A change of `location.hash` fires `popstate` and then `hashchange` with both URLs; setting the hash it has fires nothing.
-- `isSecureContext` is judged by the host: `http://localhost.example.com` is not secure.
-- Copying or importing a very deep tree no longer overflows the stack.
+- BiDi `browsingContext.navigate` answers `invalid argument` to a `javascript:` URL.
 
 ### Security
 
 - The broker refuses `file:` requests of the page process unless the operator allowed local files.
+- `isSecureContext` is judged by the host: `http://localhost.example.com` is not secure.
 - `Authorization` headers set by a script are dropped when a redirect leaves their origin, and cross-origin redirects must pass the CORS check.
 - A page's own write is sent unasked only when the document that sends it is of the target's site too; a third-party frame could write to the page's site.
 - Calling a page tool over CDP (`WebMCP.invokeTool`) counts as the agent acting, so later writes of the page are held.
@@ -645,7 +635,8 @@ The first release.
   `2026-07-28` and earlier), CDP for Puppeteer and Playwright, WebDriver BiDi, a Python package
   with a BrowserGym backend, and the Rust crates.
 
-[Unreleased]: https://github.com/hupe1980/pageon/compare/v0.12.0...HEAD
+[Unreleased]: https://github.com/hupe1980/pageon/compare/v0.13.0...HEAD
+[0.13.0]: https://github.com/hupe1980/pageon/compare/v0.12.0...v0.13.0
 [0.12.0]: https://github.com/hupe1980/pageon/compare/v0.11.0...v0.12.0
 [0.11.0]: https://github.com/hupe1980/pageon/compare/v0.10.0...v0.11.0
 [0.10.0]: https://github.com/hupe1980/pageon/compare/v0.9.0...v0.10.0

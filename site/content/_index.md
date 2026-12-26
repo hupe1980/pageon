@@ -179,6 +179,10 @@ q = "Do I need Chrome or Chromium to run pageon?"
 a = "No. pageon is one binary with its own browser engine. It downloads no browser."
 
 [[extra.faq]]
+q = "How is pageon different from Playwright MCP?"
+a = "Playwright MCP controls a browser such as Chrome. pageon is the browser: its own Rust engine with an MCP server, compact page views, action receipts, approvals and offline replay. Choose Chrome when you need exact Chrome behavior."
+
+[[extra.faq]]
 q = "How do I connect an agent?"
 a = "Configure your MCP client to launch pageon mcp over stdio. In Python, use pageon.Browser. In a shell, start with pageon open URL."
 
@@ -197,6 +201,10 @@ a = "Yes. pageon crawl URL saves one site as Markdown files with an index and a 
 [[extra.faq]]
 q = "Can pageon extract structured data without an LLM?"
 a = "Yes. pageon extract takes a schema of CSS selectors and returns typed JSON records (text, number, URL or a clickable ref) for every visible item. view data returns the page's metadata and JSON-LD. crawl --extract does the same for every page of a site."
+
+[[extra.faq]]
+q = "Can pageon block ads and trackers?"
+a = "Yes. Pass a list in Adblock Plus syntax, such as EasyList: pageon fetch URL --block easylist.txt. Requests the list names are not sent, so ads do not reach the agent's view."
 
 [[extra.faq]]
 q = "Can pageon convert a PDF or Word document to Markdown?"

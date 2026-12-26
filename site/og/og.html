@@ -14,8 +14,6 @@
   .band { position: absolute; left: 0; top: 0; width: 1280px; height: 10px;
           background: linear-gradient(90deg, #5b4cff, #06b6d4); }
   .brand { position: absolute; left: 88px; top: 92px; display: flex; align-items: center; gap: 22px; }
-  .mark { width: 76px; height: 76px; border-radius: 20px;
-          background: linear-gradient(135deg, #5b4cff, #06b6d4); }
   .name { font-size: 64px; font-weight: 700; letter-spacing: -1px; }
   h1 { position: absolute; left: 88px; top: 220px; margin: 0; width: 1100px;
        font-size: 76px; line-height: 1.08; font-weight: 700; letter-spacing: -2px; }
@@ -28,7 +26,7 @@
 </style>
 <body>
   <div class="band"></div>
-  <div class="brand"><div class="mark"></div><div class="name">pageon</div></div>
+  <div class="brand"><svg width="76" height="76" viewBox="1 1 30 30"><defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#5b4cff"/><stop offset="1" stop-color="#06b6d4"/></linearGradient></defs><rect x="1" y="1" width="30" height="30" rx="8" fill="url(#g)"/><path d="M10 24V8h7a5 5 0 0 1 0 10h-3.5" fill="none" stroke="#fff" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/><circle cx="22.5" cy="23" r="2.4" fill="#fff"/></svg><div class="name">pageon</div></div>
   <h1>The browser engine <em>built for AI agents</em></h1>
   <p>Compact page views with stable refs, typed actions, sandboxed pages, replay and fork.</p>
   <div class="tags"><span>MCP</span><span>Python</span><span>Puppeteer</span><span>Playwright</span><span>WebDriver BiDi</span></div>
