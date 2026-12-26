@@ -1,0 +1,91 @@
+<!doctype html><pre id=o></pre><script>
+// Values and errors, not pixels.
+const facts = [];
+const say = (n, f) => { let v; try { v = f(); } catch (e) { v = `${e.name}: ${e.constructor.name}`; } facts.push(`${n}: ${typeof v === 'string' ? v : JSON.stringify(v)}`); };
+const c = document.createElement('canvas'), g = c.getContext('2d');
+for (const v of ['red', '#abc', '#abcd', '#11223380', 'rgb(1,2,3)', 'rgba(1,2,3,.5)', 'rgb(10% 20% 30% / 25%)', 'hsl(120 50% 50%)', 'hsla(120,50%,50%,.3)', 'hwb(200 10% 20%)', 'hwb(200 10% 20% / .4)', 'transparent', 'currentcolor', 'color(display-p3 1 0 0)', 'color(srgb 1 .5 0)', 'lab(50 20 30)', 'oklch(.6 .1 200 / .5)', 'color-mix(in srgb, red, blue)', ' BLUE ', 'nonsense', '', 'rgb(300,-5,0)', 'light-dark(red, blue)', 'var(--x)', 'inherit', 'red;', 'rgba(0,0,0,.33)', 'rgba(255,0,0,0.999)'])
+  say(`fillStyle ${v}`, () => { g.fillStyle = '#010101'; g.fillStyle = v; return g.fillStyle; });
+say('style number', () => { g.fillStyle = 'red'; g.fillStyle = 5; return g.fillStyle; });
+say('style null', () => { g.fillStyle = null; return g.fillStyle; });
+say('gradient kept', () => { const l = g.createLinearGradient(0, 0, 1, 1); g.strokeStyle = l; return g.strokeStyle === l; });
+say('stop range', () => g.createLinearGradient(0, 0, 1, 1).addColorStop(2, 'red'));
+say('stop colour', () => g.createLinearGradient(0, 0, 1, 1).addColorStop(0, 'nope'));
+say('linear nan', () => g.createLinearGradient(NaN, 0, 1, 1));
+say('radial negative', () => g.createRadialGradient(0, 0, -1, 1, 1, 1));
+say('pattern type', () => g.createPattern(c, 'both'));
+say('pattern null type', () => String(g.createPattern(c, null)));
+say('pattern img', () => g.createPattern(new Image(), 'repeat'));
+say('pattern empty', () => { const e = document.createElement('canvas'); e.width = 0; return g.createPattern(e, 'repeat'); });
+say('pattern bad', () => g.createPattern({}, 'repeat'));
+say('drawImage arity', () => g.drawImage(c, 1));
+say('drawImage arity 6', () => g.drawImage(c, 1, 2, 3, 4, 5));
+say('drawImage img', () => g.drawImage(new Image(), 0, 0));
+say('drawImage bad', () => g.drawImage({}, 0, 0));
+say('drawImage empty', () => { const e = document.createElement('canvas'); e.width = 0; g.drawImage(e, 0, 0); });
+say('arc negative', () => g.arc(0, 0, -1, 0, 1));
+say('ellipse negative', () => g.ellipse(0, 0, 1, -1, 0, 0, 1));
+say('arcTo negative', () => g.arcTo(0, 0, 1, 1, -1));
+say('roundRect negative', () => g.roundRect(0, 0, 9, 9, -1));
+say('roundRect 5', () => g.roundRect(0, 0, 9, 9, [1, 1, 1, 1, 1]));
+say('roundRect 0', () => g.roundRect(0, 0, 9, 9, []));
+say('fill rule', () => g.fill('odd'));
+say('fill null', () => g.fill(null));
+say('clip rule', () => g.clip('x'));
+say('dash odd', () => { g.setLineDash([1, 2, 3]); return g.getLineDash(); });
+say('dash negative', () => { g.setLineDash([1, -2]); return g.getLineDash(); });
+say('dash none', () => { g.setLineDash([]); return g.getLineDash(); });
+for (const [k, vs] of Object.entries({ lineWidth: [3, 0, -1, NaN, '7'], lineCap: ['round', 'x'], lineJoin: ['bevel', 'x'], miterLimit: [4, 0], lineDashOffset: [5, Infinity], globalAlpha: [.5, 2], globalCompositeOperation: ['xor', 'x'], imageSmoothingEnabled: [false], imageSmoothingQuality: ['high', 'x'], shadowColor: ['red', 'x', 'rgba(1,2,3,.5)'], shadowBlur: [3, -1], shadowOffsetX: [-2.5, NaN], shadowOffsetY: [4], textAlign: ['center', 'x'], textBaseline: ['top', 'x'], font: ['bold 12px serif', 'x'] }))
+  for (const v of vs) say(`${k} ${v}`, () => { g[k] = v; return g[k]; });
+g.reset();
+say('after reset', () => [g.lineWidth, g.fillStyle, g.shadowColor, g.font]);
+say('matrix', () => { g.translate(3, 4); g.rotate(.5); g.scale(2, 3); const m = g.getTransform(); return [m instanceof DOMMatrix, ...[m.a, m.b, m.c, m.d, m.e, m.f].map(v => +v.toFixed(6))]; });
+say('setTransform dict', () => { g.setTransform({ a: 2, m42: 5 }); return g.getTransform().toString(); });
+say('setTransform clash', () => g.setTransform({ a: 2, m11: 3 }));
+say('setTransform none', () => { g.setTransform(); return g.getTransform().isIdentity; });
+say('setTransform nan', () => { g.setTransform(NaN, 0, 0, 1, 0, 0); return g.getTransform().isIdentity; });
+say('setTransform two', () => g.setTransform(1, 2));
+say('hit', () => { g.reset(); g.rect(10, 10, 20, 20); return [g.isPointInPath(15, 15), g.isPointInPath(10, 10), g.isPointInPath(30, 30), g.isPointInPath(31, 30), g.isPointInPath(NaN, 1), g.isPointInStroke(10, 15), g.isPointInStroke(10.6, 15), g.isPointInStroke(20, 20)]; });
+say('hit evenodd', () => { g.beginPath(); g.rect(0, 0, 30, 30); g.rect(10, 10, 10, 10); return [g.isPointInPath(15, 15), g.isPointInPath(15, 15, 'evenodd')]; });
+say('hit path', () => { const p = new Path2D(); p.arc(20, 20, 10, 0, 7); g.lineWidth = 6; g.scale(2, 2); return [g.isPointInPath(p, 40, 40), g.isPointInPath(p, 20, 20), g.isPointInStroke(p, 40, 65), g.isPointInStroke(p, 40, 67), g.isPointInStroke(p, 40, 53), g.isPointInStroke(p, 40, 56)]; });
+say('hit open', () => { g.reset(); g.moveTo(0, 0); g.lineTo(20, 0); g.lineTo(20, 20); return [g.isPointInPath(15, 5), g.isPointInPath(5, 15)]; });
+say('attributes', () => { const o = document.createElement('canvas').getContext('2d', { alpha: false }).getContextAttributes(); return [o.alpha, o.colorSpace, o.desynchronized, o.willReadFrequently]; });
+say('opaque', () => { const x = document.createElement('canvas').getContext('2d', { alpha: false }); const a = [...x.getImageData(0, 0, 1, 1).data]; x.fillStyle = 'red'; x.fillRect(0, 0, 5, 5); x.clearRect(0, 0, 2, 2); return [a, [...x.getImageData(0, 0, 1, 1).data], [...x.getImageData(3, 3, 1, 1).data]]; });
+say('same context', () => { const e = document.createElement('canvas'); return e.getContext('2d') === e.getContext('2d'); });
+say('blank after width', () => { const e = document.createElement('canvas'), x = e.getContext('2d'); x.fillRect(0, 0, 9, 9); x.lineWidth = 7; e.width = e.width; return [x.getImageData(1, 1, 1, 1).data[3], x.lineWidth]; });
+say('blank after attribute', () => { const e = document.createElement('canvas'), x = e.getContext('2d'); x.fillRect(0, 0, 9, 9); x.lineWidth = 7; e.setAttribute('width', 50); return [x.getImageData(1, 1, 1, 1).data[3], x.lineWidth]; });
+say('sizes', () => { const e = document.createElement('canvas'); e.setAttribute('width', '-5'); e.setAttribute('height', '12px'); return [e.width, e.height]; });
+say('lost', () => g.isContextLost());
+say('webgl', () => [document.createElement('canvas').getContext('webgpux')]);
+say('offscreen', () => { const o = new OffscreenCanvas(10, 20), x = o.getContext('2d'); x.fillStyle = 'red'; x.fillRect(0, 0, 5, 5); const b = o.transferToImageBitmap(); const y = document.createElement('canvas').getContext('2d'); y.drawImage(b, 0, 0); return [o.width, o.height, x.constructor.name, x.canvas === o, [...y.getImageData(1, 1, 1, 1).data], [...x.getImageData(1, 1, 1, 1).data], b.width, b.height, (b.close(), b.width)]; });
+say('offscreen type', () => new OffscreenCanvas(1, 1).getContext('3d'));
+say('offscreen transfer without context', () => new OffscreenCanvas(1, 1).transferToImageBitmap());
+say('closed bitmap', () => { const o = new OffscreenCanvas(1, 1); o.getContext('2d'); const b = o.transferToImageBitmap(); b.close(); g.drawImage(b, 0, 0); });
+say('lengths', () => ['drawImage', 'fill', 'stroke', 'setTransform', 'isPointInPath', 'roundRect', 'arc', 'ellipse', 'createPattern'].map(k => g[k].length));
+const later = async (n, f) => { let v; try { v = await f(); } catch (e) { v = `${e.name}: ${e.constructor.name}`; } facts.push(`${n}: ${typeof v === 'string' ? v : JSON.stringify(v)}`); };
+const pixels = (b, ...at) => { const x = document.createElement('canvas').getContext('2d'); x.drawImage(b, 0, 0); return at.map(([a, c]) => [...x.getImageData(a, c, 1, 1).data].join()); };
+const slow = (async () => {
+  const s = document.createElement('canvas'); s.width = 4; s.height = 2; const x = s.getContext('2d'); x.fillStyle = 'red'; x.fillRect(0, 0, 2, 1); x.fillStyle = 'blue'; x.fillRect(2, 1, 2, 1);
+  await later('bitmap canvas', async () => { const b = await createImageBitmap(s); return [b.width, b.height, pixels(b, [0, 0], [3, 1], [3, 0])]; });
+  await later('bitmap crop', async () => { const b = await createImageBitmap(s, 2, 1, 4, 3); return [b.width, b.height, pixels(b, [0, 0], [3, 0])]; });
+  await later('bitmap negative', async () => { const b = await createImageBitmap(s, 4, 2, -2, -1); return [b.width, b.height, pixels(b, [0, 0])]; });
+  await later('bitmap flip', async () => { const b = await createImageBitmap(s, { imageOrientation: 'flipY' }); return pixels(b, [0, 1], [3, 0], [0, 0]); });
+  await later('bitmap resize', async () => { const b = await createImageBitmap(s, { resizeWidth: 8, resizeQuality: 'pixelated' }); return [b.width, b.height, pixels(b, [3, 1], [4, 2])]; });
+  await later('bitmap data', async () => { const b = await createImageBitmap(x.getImageData(0, 0, 4, 2)); return pixels(b, [0, 0], [3, 1]); });
+  await later('bitmap blob', async () => { const blob = await new Promise(r => s.toBlob(r)); const b = await createImageBitmap(blob); return [blob.type, b.width, pixels(b, [0, 0], [3, 1])]; });
+  await later('bitmap bad blob', () => createImageBitmap(new Blob(['x'])));
+  await later('bitmap crop zero', () => createImageBitmap(s, 0, 0, 0, 1));
+  await later('bitmap img', () => createImageBitmap(new Image()));
+  await later('bitmap object', () => createImageBitmap({}));
+  await later('bitmap clone', async () => { const b = await createImageBitmap(s); const c = structuredClone(b); const d = structuredClone(b, { transfer: [b] }); return [c.width, d.height, b.width, pixels(d, [0, 0])]; });
+  await later('toBlob empty', () => { const e = document.createElement('canvas'); e.width = 0; return new Promise(r => e.toBlob(r)); });
+  await later('convertToBlob', async () => { const o = new OffscreenCanvas(3, 3); o.getContext('2d').fillRect(0, 0, 1, 1); const b = await o.convertToBlob(); return [b.type, (await createImageBitmap(b)).width]; });
+  await later('convertToBlob empty', () => new OffscreenCanvas(0, 3).convertToBlob());
+  await later('worker', () => new Promise(done => {
+    const w = new Worker(URL.createObjectURL(new Blob([`onmessage = async e => { const o = new OffscreenCanvas(6, 6), x = o.getContext('2d'); x.drawImage(e.data, 0, 0); x.fillStyle = 'lime'; x.fillRect(5, 5, 1, 1); x.translate(2, 3); const b = await createImageBitmap(o); postMessage([b, typeof document, x.getTransform().e, new Path2D('M0 0h9v9z') instanceof Path2D], [b]); }`])));
+    w.onmessage = e => { const [b, d, t, p] = e.data; done([b.width, d, t, p, pixels(b, [0, 0], [5, 5])]); w.terminate(); };
+    createImageBitmap(s).then(b => w.postMessage(b, [b]));
+  }));
+})();
+
+slow.then(() => { document.getElementById('o').textContent = facts.join('\n'); });
+</script>

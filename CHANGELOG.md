@@ -24,6 +24,8 @@ All notable changes to this project are documented here. The format follows
 - `--block FILE` for every command that opens pages, `block=` in Python and `Config::block` in Rust: requests that an ad block list such as EasyList names are not sent. The `requests` view names the rule.
 - `Config::filter` in Rust: a closure or a `RequestFilter` that refuses requests the policy would allow.
 - `AsyncBrowser` in Python: everything `Browser` does, on asyncio. Cancelling a call leaves the browser usable.
+- Canvas: transforms, clips, `Path2D`, gradients, patterns, dashes and line joins, `ellipse`, `arcTo`, `roundRect`, hit tests, all compositing modes, and `drawImage` with canvases and `ImageBitmap`s. Chart libraries draw, and PDF.js shows its pages. `OffscreenCanvas`, `createImageBitmap`, `ImageBitmap`, `toBlob` and `convertToBlob`, also in workers.
+- `FontFace`, adding to and listing `document.fonts`, and `fonts` in workers.
 - Python reads records into dataclasses and pydantic models: `tab.extract(Lamp, items="article")`. `local="localhost:3000"` opens an app on this machine. Answers have types, down to the keys of a receipt.
 - `:has()` and `:nth-child(… of …)` in script selectors and stylesheets. Before, such a rule was dropped and such a query threw a `SyntaxError`.
 - `:hover`, `:active`, `:focus`, `:focus-within` and `:target` in stylesheets: a menu that a stylesheet opens on hover opens when the agent hovers it.
@@ -46,6 +48,7 @@ All notable changes to this project are documented here. The format follows
 
 ### Changed
 
+- A canvas holds a bitmap only once something is drawn on it, and the canvases of a page hold at most 256 MiB together.
 - A script stopped by the time limit is reported with its source, line and column.
 - Pages take about 7 % less CPU on nine recorded sites (up to 15 % on github.com): `getElementById`, `window[name]`, id selectors and `compareDocumentPosition` no longer walk the document, and calls from scripts reach it faster.
 - The next page of a site runs the scripts it shares with the pages before it from compiled code: on nine recorded sites a second visit takes about 18 % less CPU, a third 24 %.
@@ -64,6 +67,12 @@ All notable changes to this project are documented here. The format follows
 
 ### Fixed
 
+- Screenshots show what an iframe holds; they showed only its background.
+- Screenshots paint a canvas in the order of the page: also under a transparent layer, as PDF.js, uPlot and maps have, cut by rounded corners, and in frames.
+- An SVG the rasterizer fails on no longer costs the whole screenshot, and scaled images no longer take colour from their opposite edge.
+- Canvas: the transform shapes a line's width, `fillStyle` reads as browsers write colours (`#ff0000` for `red`) and accepts every CSS colour notation, and a new `width` attribute clears the canvas.
+- `createDocument(namespace, null)` makes a document without an element, not one named `null`.
+- `style.setProperty(name, null)` removes the property.
 - Python: after Ctrl+C during a call, every later call returned the answer of the call before it. Ctrl+C no longer ends the browser either.
 - Python: threads that share a browser take turns instead of reading each other's answers, and `~` works in every path.
 - Markdown and `extract` read text that is shown inside an element of `visibility: hidden`, and Markdown grids inside a tab panel no one opened.

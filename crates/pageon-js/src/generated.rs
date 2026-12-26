@@ -28,6 +28,10 @@ pub enum Iface {
     CSSStyleDeclaration,
     /// `CSSStyleProperties`.
     CSSStyleProperties,
+    /// `CanvasGradient`.
+    CanvasGradient,
+    /// `CanvasPattern`.
+    CanvasPattern,
     /// `CanvasRenderingContext2D`.
     CanvasRenderingContext2D,
     /// `CaretPosition`.
@@ -76,6 +80,8 @@ pub enum Iface {
     FileList,
     /// `FileReader`.
     FileReader,
+    /// `FontFace`.
+    FontFace,
     /// `FontFaceSet`.
     FontFaceSet,
     /// `FormData`.
@@ -94,6 +100,8 @@ pub enum Iface {
     History,
     /// `IdleDeadline`.
     IdleDeadline,
+    /// `ImageBitmap`.
+    ImageBitmap,
     /// `ImageData`.
     ImageData,
     /// `IntersectionObserver`.
@@ -138,6 +146,12 @@ pub enum Iface {
     NodeList,
     /// `Notification`.
     Notification,
+    /// `OffscreenCanvas`.
+    OffscreenCanvas,
+    /// `OffscreenCanvasRenderingContext2D`.
+    OffscreenCanvasRenderingContext2D,
+    /// `Path2D`.
+    Path2D,
     /// `Performance`.
     Performance,
     /// `PerformanceEntry`.
@@ -540,7 +554,7 @@ pub enum Iface {
 
 impl Iface {
     /// All interfaces.
-    pub const ALL: &'static [Iface] = &[Iface::AbortController, Iface::AbstractRange, Iface::AuthenticatorResponse, Iface::Blob, Iface::CSS, Iface::CSSRule, Iface::CSSRuleList, Iface::CSSStyleDeclaration, Iface::CSSStyleProperties, Iface::CanvasRenderingContext2D, Iface::CaretPosition, Iface::Credential, Iface::CredentialsContainer, Iface::Crypto, Iface::CryptoKey, Iface::CustomElementRegistry, Iface::CustomStateSet, Iface::DOMException, Iface::DOMImplementation, Iface::DOMParser, Iface::DOMRectList, Iface::DOMRectReadOnly, Iface::DOMStringMap, Iface::DOMTokenList, Iface::DataTransfer, Iface::DataTransferItem, Iface::DataTransferItemList, Iface::ElementInternals, Iface::Event, Iface::EventTarget, Iface::File, Iface::FileList, Iface::FileReader, Iface::FontFaceSet, Iface::FormData, Iface::HTMLCollection, Iface::HTMLFormControlsCollection, Iface::HTMLOptionsCollection, Iface::HashChangeEvent, Iface::Headers, Iface::History, Iface::IdleDeadline, Iface::ImageData, Iface::IntersectionObserver, Iface::IntersectionObserverEntry, Iface::Location, Iface::MediaQueryList, Iface::MediaQueryListEvent, Iface::MessageChannel, Iface::MessageEvent, Iface::MessagePort, Iface::MimeType, Iface::MimeTypeArray, Iface::ModelContext, Iface::MutationObserver, Iface::MutationRecord, Iface::NamedNodeMap, Iface::Navigator, Iface::NavigatorUAData, Iface::Node, Iface::NodeFilter, Iface::NodeIterator, Iface::NodeList, Iface::Notification, Iface::Performance, Iface::PerformanceEntry, Iface::PerformanceMark, Iface::PerformanceMeasure, Iface::PerformanceNavigation, Iface::PerformanceObserver, Iface::PerformanceObserverEntryList, Iface::PerformanceResourceTiming, Iface::PerformanceTiming, Iface::PermissionStatus, Iface::Permissions, Iface::Plugin, Iface::PluginArray, Iface::PopStateEvent, Iface::ProgressEvent, Iface::PromiseRejectionEvent, Iface::PublicKeyCredential, Iface::RadioNodeList, Iface::Range, Iface::Request, Iface::ResizeObserver, Iface::ResizeObserverEntry, Iface::ResizeObserverSize, Iface::Response, Iface::Screen, Iface::ScreenOrientation, Iface::Selection, Iface::StaticRange, Iface::Storage, Iface::StyleSheet, Iface::StyleSheetList, Iface::SubmitEvent, Iface::SubtleCrypto, Iface::TextDecoder, Iface::TextEncoder, Iface::TextMetrics, Iface::ToggleEvent, Iface::Tool, Iface::ToolActivatedEvent, Iface::ToolCancelEvent, Iface::ToolManager, Iface::TransitionEvent, Iface::TreeWalker, Iface::UIEvent, Iface::URL, Iface::URLSearchParams, Iface::UserActivation, Iface::ValidityState, Iface::VisualViewport, Iface::WebSocket, Iface::Window, Iface::Worker, Iface::WorkerGlobalScope, Iface::WorkerLocation, Iface::WorkerNavigator, Iface::XMLHttpRequestEventTarget, Iface::XMLSerializer, Iface::console, Iface::AbortSignal, Iface::AnimationEvent, Iface::Attr, Iface::AuthenticatorAssertionResponse, Iface::AuthenticatorAttestationResponse, Iface::CSSStyleSheet, Iface::CharacterData, Iface::Clipboard, Iface::ClipboardEvent, Iface::CloseEvent, Iface::Comment, Iface::CustomEvent, Iface::DOMRect, Iface::DedicatedWorkerGlobalScope, Iface::Document, Iface::DocumentFragment, Iface::DocumentType, Iface::Element, Iface::ErrorEvent, Iface::EventSource, Iface::FocusEvent, Iface::HTMLDocument, Iface::HTMLElement, Iface::HTMLEmbedElement, Iface::HTMLFieldSetElement, Iface::HTMLFontElement, Iface::HTMLFormElement, Iface::HTMLFrameElement, Iface::HTMLFrameSetElement, Iface::HTMLHRElement, Iface::HTMLHeadElement, Iface::HTMLHeadingElement, Iface::HTMLHtmlElement, Iface::HTMLIFrameElement, Iface::HTMLImageElement, Iface::HTMLInputElement, Iface::HTMLLIElement, Iface::HTMLLabelElement, Iface::HTMLLegendElement, Iface::HTMLLinkElement, Iface::HTMLMapElement, Iface::HTMLMarqueeElement, Iface::HTMLMediaElement, Iface::HTMLMenuElement, Iface::HTMLMetaElement, Iface::HTMLMeterElement, Iface::HTMLModElement, Iface::HTMLOListElement, Iface::HTMLObjectElement, Iface::HTMLOptGroupElement, Iface::HTMLOptionElement, Iface::HTMLOutputElement, Iface::HTMLParagraphElement, Iface::HTMLParamElement, Iface::HTMLPictureElement, Iface::HTMLPreElement, Iface::HTMLProgressElement, Iface::HTMLQuoteElement, Iface::HTMLScriptElement, Iface::HTMLSelectElement, Iface::HTMLSelectedContentElement, Iface::HTMLSlotElement, Iface::HTMLSourceElement, Iface::HTMLSpanElement, Iface::HTMLStyleElement, Iface::HTMLTableCaptionElement, Iface::HTMLTableCellElement, Iface::HTMLTableColElement, Iface::HTMLTableElement, Iface::HTMLTableRowElement, Iface::HTMLTableSectionElement, Iface::HTMLTemplateElement, Iface::HTMLTextAreaElement, Iface::HTMLTimeElement, Iface::HTMLTitleElement, Iface::HTMLTrackElement, Iface::HTMLUListElement, Iface::HTMLUnknownElement, Iface::HTMLVideoElement, Iface::InputEvent, Iface::KeyboardEvent, Iface::MouseEvent, Iface::PerformanceNavigationTiming, Iface::PointerEvent, Iface::ProcessingInstruction, Iface::SVGElement, Iface::SVGGradientElement, Iface::SVGGraphicsElement, Iface::SVGImageElement, Iface::SVGLinearGradientElement, Iface::SVGMarkerElement, Iface::SVGMetadataElement, Iface::SVGPatternElement, Iface::SVGRadialGradientElement, Iface::SVGSVGElement, Iface::SVGStopElement, Iface::SVGStyleElement, Iface::SVGSwitchElement, Iface::SVGSymbolElement, Iface::SVGTextContentElement, Iface::SVGTextPathElement, Iface::SVGTextPositioningElement, Iface::SVGTitleElement, Iface::SVGUseElement, Iface::SVGViewElement, Iface::ShadowRoot, Iface::Text, Iface::WheelEvent, Iface::XMLDocument, Iface::XMLHttpRequest, Iface::CDATASection, Iface::DragEvent, Iface::HTMLAnchorElement, Iface::HTMLAreaElement, Iface::HTMLAudioElement, Iface::HTMLBRElement, Iface::HTMLBaseElement, Iface::HTMLBodyElement, Iface::HTMLButtonElement, Iface::HTMLCanvasElement, Iface::HTMLDListElement, Iface::HTMLDataElement, Iface::HTMLDataListElement, Iface::HTMLDetailsElement, Iface::HTMLDialogElement, Iface::HTMLDirectoryElement, Iface::HTMLDivElement, Iface::SVGAElement, Iface::SVGDefsElement, Iface::SVGDescElement, Iface::SVGForeignObjectElement, Iface::SVGGElement, Iface::SVGGeometryElement, Iface::SVGLineElement, Iface::SVGPolygonElement, Iface::SVGPolylineElement, Iface::SVGRectElement, Iface::SVGTSpanElement, Iface::SVGTextElement, Iface::SVGCircleElement, Iface::SVGEllipseElement];
+    pub const ALL: &'static [Iface] = &[Iface::AbortController, Iface::AbstractRange, Iface::AuthenticatorResponse, Iface::Blob, Iface::CSS, Iface::CSSRule, Iface::CSSRuleList, Iface::CSSStyleDeclaration, Iface::CSSStyleProperties, Iface::CanvasGradient, Iface::CanvasPattern, Iface::CanvasRenderingContext2D, Iface::CaretPosition, Iface::Credential, Iface::CredentialsContainer, Iface::Crypto, Iface::CryptoKey, Iface::CustomElementRegistry, Iface::CustomStateSet, Iface::DOMException, Iface::DOMImplementation, Iface::DOMParser, Iface::DOMRectList, Iface::DOMRectReadOnly, Iface::DOMStringMap, Iface::DOMTokenList, Iface::DataTransfer, Iface::DataTransferItem, Iface::DataTransferItemList, Iface::ElementInternals, Iface::Event, Iface::EventTarget, Iface::File, Iface::FileList, Iface::FileReader, Iface::FontFace, Iface::FontFaceSet, Iface::FormData, Iface::HTMLCollection, Iface::HTMLFormControlsCollection, Iface::HTMLOptionsCollection, Iface::HashChangeEvent, Iface::Headers, Iface::History, Iface::IdleDeadline, Iface::ImageBitmap, Iface::ImageData, Iface::IntersectionObserver, Iface::IntersectionObserverEntry, Iface::Location, Iface::MediaQueryList, Iface::MediaQueryListEvent, Iface::MessageChannel, Iface::MessageEvent, Iface::MessagePort, Iface::MimeType, Iface::MimeTypeArray, Iface::ModelContext, Iface::MutationObserver, Iface::MutationRecord, Iface::NamedNodeMap, Iface::Navigator, Iface::NavigatorUAData, Iface::Node, Iface::NodeFilter, Iface::NodeIterator, Iface::NodeList, Iface::Notification, Iface::OffscreenCanvas, Iface::OffscreenCanvasRenderingContext2D, Iface::Path2D, Iface::Performance, Iface::PerformanceEntry, Iface::PerformanceMark, Iface::PerformanceMeasure, Iface::PerformanceNavigation, Iface::PerformanceObserver, Iface::PerformanceObserverEntryList, Iface::PerformanceResourceTiming, Iface::PerformanceTiming, Iface::PermissionStatus, Iface::Permissions, Iface::Plugin, Iface::PluginArray, Iface::PopStateEvent, Iface::ProgressEvent, Iface::PromiseRejectionEvent, Iface::PublicKeyCredential, Iface::RadioNodeList, Iface::Range, Iface::Request, Iface::ResizeObserver, Iface::ResizeObserverEntry, Iface::ResizeObserverSize, Iface::Response, Iface::Screen, Iface::ScreenOrientation, Iface::Selection, Iface::StaticRange, Iface::Storage, Iface::StyleSheet, Iface::StyleSheetList, Iface::SubmitEvent, Iface::SubtleCrypto, Iface::TextDecoder, Iface::TextEncoder, Iface::TextMetrics, Iface::ToggleEvent, Iface::Tool, Iface::ToolActivatedEvent, Iface::ToolCancelEvent, Iface::ToolManager, Iface::TransitionEvent, Iface::TreeWalker, Iface::UIEvent, Iface::URL, Iface::URLSearchParams, Iface::UserActivation, Iface::ValidityState, Iface::VisualViewport, Iface::WebSocket, Iface::Window, Iface::Worker, Iface::WorkerGlobalScope, Iface::WorkerLocation, Iface::WorkerNavigator, Iface::XMLHttpRequestEventTarget, Iface::XMLSerializer, Iface::console, Iface::AbortSignal, Iface::AnimationEvent, Iface::Attr, Iface::AuthenticatorAssertionResponse, Iface::AuthenticatorAttestationResponse, Iface::CSSStyleSheet, Iface::CharacterData, Iface::Clipboard, Iface::ClipboardEvent, Iface::CloseEvent, Iface::Comment, Iface::CustomEvent, Iface::DOMRect, Iface::DedicatedWorkerGlobalScope, Iface::Document, Iface::DocumentFragment, Iface::DocumentType, Iface::Element, Iface::ErrorEvent, Iface::EventSource, Iface::FocusEvent, Iface::HTMLDocument, Iface::HTMLElement, Iface::HTMLEmbedElement, Iface::HTMLFieldSetElement, Iface::HTMLFontElement, Iface::HTMLFormElement, Iface::HTMLFrameElement, Iface::HTMLFrameSetElement, Iface::HTMLHRElement, Iface::HTMLHeadElement, Iface::HTMLHeadingElement, Iface::HTMLHtmlElement, Iface::HTMLIFrameElement, Iface::HTMLImageElement, Iface::HTMLInputElement, Iface::HTMLLIElement, Iface::HTMLLabelElement, Iface::HTMLLegendElement, Iface::HTMLLinkElement, Iface::HTMLMapElement, Iface::HTMLMarqueeElement, Iface::HTMLMediaElement, Iface::HTMLMenuElement, Iface::HTMLMetaElement, Iface::HTMLMeterElement, Iface::HTMLModElement, Iface::HTMLOListElement, Iface::HTMLObjectElement, Iface::HTMLOptGroupElement, Iface::HTMLOptionElement, Iface::HTMLOutputElement, Iface::HTMLParagraphElement, Iface::HTMLParamElement, Iface::HTMLPictureElement, Iface::HTMLPreElement, Iface::HTMLProgressElement, Iface::HTMLQuoteElement, Iface::HTMLScriptElement, Iface::HTMLSelectElement, Iface::HTMLSelectedContentElement, Iface::HTMLSlotElement, Iface::HTMLSourceElement, Iface::HTMLSpanElement, Iface::HTMLStyleElement, Iface::HTMLTableCaptionElement, Iface::HTMLTableCellElement, Iface::HTMLTableColElement, Iface::HTMLTableElement, Iface::HTMLTableRowElement, Iface::HTMLTableSectionElement, Iface::HTMLTemplateElement, Iface::HTMLTextAreaElement, Iface::HTMLTimeElement, Iface::HTMLTitleElement, Iface::HTMLTrackElement, Iface::HTMLUListElement, Iface::HTMLUnknownElement, Iface::HTMLVideoElement, Iface::InputEvent, Iface::KeyboardEvent, Iface::MouseEvent, Iface::PerformanceNavigationTiming, Iface::PointerEvent, Iface::ProcessingInstruction, Iface::SVGElement, Iface::SVGGradientElement, Iface::SVGGraphicsElement, Iface::SVGImageElement, Iface::SVGLinearGradientElement, Iface::SVGMarkerElement, Iface::SVGMetadataElement, Iface::SVGPatternElement, Iface::SVGRadialGradientElement, Iface::SVGSVGElement, Iface::SVGStopElement, Iface::SVGStyleElement, Iface::SVGSwitchElement, Iface::SVGSymbolElement, Iface::SVGTextContentElement, Iface::SVGTextPathElement, Iface::SVGTextPositioningElement, Iface::SVGTitleElement, Iface::SVGUseElement, Iface::SVGViewElement, Iface::ShadowRoot, Iface::Text, Iface::WheelEvent, Iface::XMLDocument, Iface::XMLHttpRequest, Iface::CDATASection, Iface::DragEvent, Iface::HTMLAnchorElement, Iface::HTMLAreaElement, Iface::HTMLAudioElement, Iface::HTMLBRElement, Iface::HTMLBaseElement, Iface::HTMLBodyElement, Iface::HTMLButtonElement, Iface::HTMLCanvasElement, Iface::HTMLDListElement, Iface::HTMLDataElement, Iface::HTMLDataListElement, Iface::HTMLDetailsElement, Iface::HTMLDialogElement, Iface::HTMLDirectoryElement, Iface::HTMLDivElement, Iface::SVGAElement, Iface::SVGDefsElement, Iface::SVGDescElement, Iface::SVGForeignObjectElement, Iface::SVGGElement, Iface::SVGGeometryElement, Iface::SVGLineElement, Iface::SVGPolygonElement, Iface::SVGPolylineElement, Iface::SVGRectElement, Iface::SVGTSpanElement, Iface::SVGTextElement, Iface::SVGCircleElement, Iface::SVGEllipseElement];
 
     /// The interface name.
     pub fn name(self) -> &'static str {
@@ -554,6 +568,8 @@ impl Iface {
             Iface::CSSRuleList => "CSSRuleList",
             Iface::CSSStyleDeclaration => "CSSStyleDeclaration",
             Iface::CSSStyleProperties => "CSSStyleProperties",
+            Iface::CanvasGradient => "CanvasGradient",
+            Iface::CanvasPattern => "CanvasPattern",
             Iface::CanvasRenderingContext2D => "CanvasRenderingContext2D",
             Iface::CaretPosition => "CaretPosition",
             Iface::Credential => "Credential",
@@ -578,6 +594,7 @@ impl Iface {
             Iface::File => "File",
             Iface::FileList => "FileList",
             Iface::FileReader => "FileReader",
+            Iface::FontFace => "FontFace",
             Iface::FontFaceSet => "FontFaceSet",
             Iface::FormData => "FormData",
             Iface::HTMLCollection => "HTMLCollection",
@@ -587,6 +604,7 @@ impl Iface {
             Iface::Headers => "Headers",
             Iface::History => "History",
             Iface::IdleDeadline => "IdleDeadline",
+            Iface::ImageBitmap => "ImageBitmap",
             Iface::ImageData => "ImageData",
             Iface::IntersectionObserver => "IntersectionObserver",
             Iface::IntersectionObserverEntry => "IntersectionObserverEntry",
@@ -609,6 +627,9 @@ impl Iface {
             Iface::NodeIterator => "NodeIterator",
             Iface::NodeList => "NodeList",
             Iface::Notification => "Notification",
+            Iface::OffscreenCanvas => "OffscreenCanvas",
+            Iface::OffscreenCanvasRenderingContext2D => "OffscreenCanvasRenderingContext2D",
+            Iface::Path2D => "Path2D",
             Iface::Performance => "Performance",
             Iface::PerformanceEntry => "PerformanceEntry",
             Iface::PerformanceMark => "PerformanceMark",
@@ -823,6 +844,8 @@ impl Iface {
             Iface::CSSRuleList => None,
             Iface::CSSStyleDeclaration => None,
             Iface::CSSStyleProperties => Some(Iface::CSSStyleDeclaration),
+            Iface::CanvasGradient => None,
+            Iface::CanvasPattern => None,
             Iface::CanvasRenderingContext2D => None,
             Iface::CaretPosition => None,
             Iface::Credential => None,
@@ -847,6 +870,7 @@ impl Iface {
             Iface::File => Some(Iface::Blob),
             Iface::FileList => None,
             Iface::FileReader => Some(Iface::EventTarget),
+            Iface::FontFace => None,
             Iface::FontFaceSet => Some(Iface::EventTarget),
             Iface::FormData => None,
             Iface::HTMLCollection => None,
@@ -856,6 +880,7 @@ impl Iface {
             Iface::Headers => None,
             Iface::History => None,
             Iface::IdleDeadline => None,
+            Iface::ImageBitmap => None,
             Iface::ImageData => None,
             Iface::IntersectionObserver => None,
             Iface::IntersectionObserverEntry => None,
@@ -878,6 +903,9 @@ impl Iface {
             Iface::NodeIterator => None,
             Iface::NodeList => None,
             Iface::Notification => Some(Iface::EventTarget),
+            Iface::OffscreenCanvas => Some(Iface::EventTarget),
+            Iface::OffscreenCanvasRenderingContext2D => None,
+            Iface::Path2D => None,
             Iface::Performance => Some(Iface::EventTarget),
             Iface::PerformanceEntry => None,
             Iface::PerformanceMark => Some(Iface::PerformanceEntry),
@@ -1419,7 +1447,7 @@ fn op__CSSStyleDeclaration__setProperty(scope: &mut v8::PinScope, args: v8::Func
         if args.length() <= 0 { return Err(cv::Error::args("CSSStyleDeclaration.setProperty", 0)); }
         let a0: String = { let v = args.get(0); cv::string(cx, v)? };
         if args.length() <= 1 { return Err(cv::Error::args("CSSStyleDeclaration.setProperty", 1)); }
-        let a1: String = { let v = args.get(1); cv::string(cx, v)? };
+        let a1: String = { let v = args.get(1); cv::string_nte(cx, v)? };
         let a2: String = { let v = args.get(2); if v.is_undefined() { "".to_string() } else { cv::string_nte(cx, v)? } };
         let r: () = crate::dom::css_style_declaration::set_property(cx, this, a0, a1, a2)?;
         cx.ret(r)
@@ -1458,10 +1486,42 @@ fn set__CSSStyleProperties__cssFloat(scope: &mut v8::PinScope, args: v8::Functio
 }
 
 #[allow(non_snake_case, unused_variables, clippy::let_unit_value, clippy::unit_arg)]
+fn op__CanvasGradient__addColorStop(scope: &mut v8::PinScope, args: v8::FunctionCallbackArguments, mut rv: v8::ReturnValue) {
+    cv::call(scope, &args, &mut rv, |cx, args| {
+        let this = cx.this(args, Iface::CanvasGradient)?;
+        if args.length() <= 0 { return Err(cv::Error::args("CanvasGradient.addColorStop", 0)); }
+        let a0: f64 = { let v = args.get(0); cv::float(cx, v, true)? };
+        if args.length() <= 1 { return Err(cv::Error::args("CanvasGradient.addColorStop", 1)); }
+        let a1: String = { let v = args.get(1); cv::string(cx, v)? };
+        let r: () = crate::dom::canvas_gradient::add_color_stop(cx, this, a0, a1)?;
+        cx.ret(r)
+    });
+}
+
+#[allow(non_snake_case, unused_variables, clippy::let_unit_value, clippy::unit_arg)]
+fn op__CanvasPattern__setTransform(scope: &mut v8::PinScope, args: v8::FunctionCallbackArguments, mut rv: v8::ReturnValue) {
+    cv::call(scope, &args, &mut rv, |cx, args| {
+        let this = cx.this(args, Iface::CanvasPattern)?;
+        let a0: DOMMatrix2DInit = { let v = args.get(0); if v.is_undefined() { DOMMatrix2DInit::default() } else { dict_dom_matrix2_d_init(cx, v)? } };
+        let r: () = crate::dom::canvas_pattern::set_transform(cx, this, a0)?;
+        cx.ret(r)
+    });
+}
+
+#[allow(non_snake_case, unused_variables, clippy::let_unit_value, clippy::unit_arg)]
 fn get__CanvasRenderingContext2D__canvas(scope: &mut v8::PinScope, args: v8::FunctionCallbackArguments, mut rv: v8::ReturnValue) {
     cv::call(scope, &args, &mut rv, |cx, args| {
         let this = cx.this(args, Iface::CanvasRenderingContext2D)?;
         let r: Obj = crate::dom::canvas_rendering_context2_d::get_canvas(cx, this)?;
+        cx.ret(r)
+    });
+}
+
+#[allow(non_snake_case, unused_variables, clippy::let_unit_value, clippy::unit_arg)]
+fn op__CanvasRenderingContext2D__getContextAttributes(scope: &mut v8::PinScope, args: v8::FunctionCallbackArguments, mut rv: v8::ReturnValue) {
+    cv::call(scope, &args, &mut rv, |cx, args| {
+        let this = cx.this(args, Iface::CanvasRenderingContext2D)?;
+        let r: Value = crate::dom::canvas_settings::get_context_attributes(cx, this)?;
         cx.ret(r)
     });
 }
@@ -1480,6 +1540,24 @@ fn op__CanvasRenderingContext2D__restore(scope: &mut v8::PinScope, args: v8::Fun
     cv::call(scope, &args, &mut rv, |cx, args| {
         let this = cx.this(args, Iface::CanvasRenderingContext2D)?;
         let r: () = crate::dom::canvas_state::restore(cx, this)?;
+        cx.ret(r)
+    });
+}
+
+#[allow(non_snake_case, unused_variables, clippy::let_unit_value, clippy::unit_arg)]
+fn op__CanvasRenderingContext2D__reset(scope: &mut v8::PinScope, args: v8::FunctionCallbackArguments, mut rv: v8::ReturnValue) {
+    cv::call(scope, &args, &mut rv, |cx, args| {
+        let this = cx.this(args, Iface::CanvasRenderingContext2D)?;
+        let r: () = crate::dom::canvas_state::reset(cx, this)?;
+        cx.ret(r)
+    });
+}
+
+#[allow(non_snake_case, unused_variables, clippy::let_unit_value, clippy::unit_arg)]
+fn op__CanvasRenderingContext2D__isContextLost(scope: &mut v8::PinScope, args: v8::FunctionCallbackArguments, mut rv: v8::ReturnValue) {
+    cv::call(scope, &args, &mut rv, |cx, args| {
+        let this = cx.this(args, Iface::CanvasRenderingContext2D)?;
+        let r: bool = crate::dom::canvas_state::is_context_lost(cx, this)?;
         cx.ret(r)
     });
 }
@@ -1543,6 +1621,41 @@ fn op__CanvasRenderingContext2D__transform(scope: &mut v8::PinScope, args: v8::F
 }
 
 #[allow(non_snake_case, unused_variables, clippy::let_unit_value, clippy::unit_arg)]
+fn op__CanvasRenderingContext2D__getTransform(scope: &mut v8::PinScope, args: v8::FunctionCallbackArguments, mut rv: v8::ReturnValue) {
+    cv::call(scope, &args, &mut rv, |cx, args| {
+        let this = cx.this(args, Iface::CanvasRenderingContext2D)?;
+        let r: Value = crate::dom::canvas_transform::get_transform(cx, this)?;
+        cx.ret(r)
+    });
+}
+
+#[allow(non_snake_case, unused_variables, clippy::let_unit_value, clippy::unit_arg)]
+fn op__CanvasRenderingContext2D__setTransform(scope: &mut v8::PinScope, args: v8::FunctionCallbackArguments, mut rv: v8::ReturnValue) {
+    cv::call(scope, &args, &mut rv, |cx, args| {
+        let this = cx.this(args, Iface::CanvasRenderingContext2D)?;
+        if args.length() >= 6 {
+        if args.length() <= 0 { return Err(cv::Error::args("CanvasRenderingContext2D.setTransform", 0)); }
+        let a0: f64 = { let v = args.get(0); cv::float(cx, v, false)? };
+        if args.length() <= 1 { return Err(cv::Error::args("CanvasRenderingContext2D.setTransform", 1)); }
+        let a1: f64 = { let v = args.get(1); cv::float(cx, v, false)? };
+        if args.length() <= 2 { return Err(cv::Error::args("CanvasRenderingContext2D.setTransform", 2)); }
+        let a2: f64 = { let v = args.get(2); cv::float(cx, v, false)? };
+        if args.length() <= 3 { return Err(cv::Error::args("CanvasRenderingContext2D.setTransform", 3)); }
+        let a3: f64 = { let v = args.get(3); cv::float(cx, v, false)? };
+        if args.length() <= 4 { return Err(cv::Error::args("CanvasRenderingContext2D.setTransform", 4)); }
+        let a4: f64 = { let v = args.get(4); cv::float(cx, v, false)? };
+        if args.length() <= 5 { return Err(cv::Error::args("CanvasRenderingContext2D.setTransform", 5)); }
+        let a5: f64 = { let v = args.get(5); cv::float(cx, v, false)? };
+        let r: () = crate::dom::canvas_transform::set_transform_a_b_c_d_e_f(cx, this, a0, a1, a2, a3, a4, a5)?;
+        return cx.ret(r);
+        }
+        let a0: DOMMatrix2DInit = { let v = args.get(0); if v.is_undefined() { DOMMatrix2DInit::default() } else { dict_dom_matrix2_d_init(cx, v)? } };
+        let r: () = crate::dom::canvas_transform::set_transform(cx, this, a0)?;
+        cx.ret(r)
+    });
+}
+
+#[allow(non_snake_case, unused_variables, clippy::let_unit_value, clippy::unit_arg)]
 fn op__CanvasRenderingContext2D__resetTransform(scope: &mut v8::PinScope, args: v8::FunctionCallbackArguments, mut rv: v8::ReturnValue) {
     cv::call(scope, &args, &mut rv, |cx, args| {
         let this = cx.this(args, Iface::CanvasRenderingContext2D)?;
@@ -1592,10 +1705,50 @@ fn set__CanvasRenderingContext2D__globalCompositeOperation(scope: &mut v8::PinSc
 }
 
 #[allow(non_snake_case, unused_variables, clippy::let_unit_value, clippy::unit_arg)]
+fn get__CanvasRenderingContext2D__imageSmoothingEnabled(scope: &mut v8::PinScope, args: v8::FunctionCallbackArguments, mut rv: v8::ReturnValue) {
+    cv::call(scope, &args, &mut rv, |cx, args| {
+        let this = cx.this(args, Iface::CanvasRenderingContext2D)?;
+        let r: bool = crate::dom::canvas_image_smoothing::get_image_smoothing_enabled(cx, this)?;
+        cx.ret(r)
+    });
+}
+
+#[allow(non_snake_case, unused_variables, clippy::let_unit_value, clippy::unit_arg)]
+fn set__CanvasRenderingContext2D__imageSmoothingEnabled(scope: &mut v8::PinScope, args: v8::FunctionCallbackArguments, mut rv: v8::ReturnValue) {
+    cv::call(scope, &args, &mut rv, |cx, args| {
+        let this = cx.this(args, Iface::CanvasRenderingContext2D)?;
+        let v = args.get(0);
+        let a0: bool = cv::boolean(cx, v);
+        crate::dom::canvas_image_smoothing::set_image_smoothing_enabled(cx, this, a0)?;
+        cx.ret(())
+    });
+}
+
+#[allow(non_snake_case, unused_variables, clippy::let_unit_value, clippy::unit_arg)]
+fn get__CanvasRenderingContext2D__imageSmoothingQuality(scope: &mut v8::PinScope, args: v8::FunctionCallbackArguments, mut rv: v8::ReturnValue) {
+    cv::call(scope, &args, &mut rv, |cx, args| {
+        let this = cx.this(args, Iface::CanvasRenderingContext2D)?;
+        let r: String = crate::dom::canvas_image_smoothing::get_image_smoothing_quality(cx, this)?;
+        cx.ret(r)
+    });
+}
+
+#[allow(non_snake_case, unused_variables, clippy::let_unit_value, clippy::unit_arg)]
+fn set__CanvasRenderingContext2D__imageSmoothingQuality(scope: &mut v8::PinScope, args: v8::FunctionCallbackArguments, mut rv: v8::ReturnValue) {
+    cv::call(scope, &args, &mut rv, |cx, args| {
+        let this = cx.this(args, Iface::CanvasRenderingContext2D)?;
+        let v = args.get(0);
+        let a0: String = cv::string(cx, v)?;
+        crate::dom::canvas_image_smoothing::set_image_smoothing_quality(cx, this, a0)?;
+        cx.ret(())
+    });
+}
+
+#[allow(non_snake_case, unused_variables, clippy::let_unit_value, clippy::unit_arg)]
 fn get__CanvasRenderingContext2D__strokeStyle(scope: &mut v8::PinScope, args: v8::FunctionCallbackArguments, mut rv: v8::ReturnValue) {
     cv::call(scope, &args, &mut rv, |cx, args| {
         let this = cx.this(args, Iface::CanvasRenderingContext2D)?;
-        let r: String = crate::dom::canvas_fill_stroke_styles::get_stroke_style(cx, this)?;
+        let r: Value = crate::dom::canvas_fill_stroke_styles::get_stroke_style(cx, this)?;
         cx.ret(r)
     });
 }
@@ -1615,7 +1768,7 @@ fn set__CanvasRenderingContext2D__strokeStyle(scope: &mut v8::PinScope, args: v8
 fn get__CanvasRenderingContext2D__fillStyle(scope: &mut v8::PinScope, args: v8::FunctionCallbackArguments, mut rv: v8::ReturnValue) {
     cv::call(scope, &args, &mut rv, |cx, args| {
         let this = cx.this(args, Iface::CanvasRenderingContext2D)?;
-        let r: String = crate::dom::canvas_fill_stroke_styles::get_fill_style(cx, this)?;
+        let r: Value = crate::dom::canvas_fill_stroke_styles::get_fill_style(cx, this)?;
         cx.ret(r)
     });
 }
@@ -1627,6 +1780,152 @@ fn set__CanvasRenderingContext2D__fillStyle(scope: &mut v8::PinScope, args: v8::
         let v = args.get(0);
         let a0: Value = cv::value(cx, v);
         crate::dom::canvas_fill_stroke_styles::set_fill_style(cx, this, a0)?;
+        cx.ret(())
+    });
+}
+
+#[allow(non_snake_case, unused_variables, clippy::let_unit_value, clippy::unit_arg)]
+fn op__CanvasRenderingContext2D__createLinearGradient(scope: &mut v8::PinScope, args: v8::FunctionCallbackArguments, mut rv: v8::ReturnValue) {
+    cv::call(scope, &args, &mut rv, |cx, args| {
+        let this = cx.this(args, Iface::CanvasRenderingContext2D)?;
+        if args.length() <= 0 { return Err(cv::Error::args("CanvasRenderingContext2D.createLinearGradient", 0)); }
+        let a0: f64 = { let v = args.get(0); cv::float(cx, v, true)? };
+        if args.length() <= 1 { return Err(cv::Error::args("CanvasRenderingContext2D.createLinearGradient", 1)); }
+        let a1: f64 = { let v = args.get(1); cv::float(cx, v, true)? };
+        if args.length() <= 2 { return Err(cv::Error::args("CanvasRenderingContext2D.createLinearGradient", 2)); }
+        let a2: f64 = { let v = args.get(2); cv::float(cx, v, true)? };
+        if args.length() <= 3 { return Err(cv::Error::args("CanvasRenderingContext2D.createLinearGradient", 3)); }
+        let a3: f64 = { let v = args.get(3); cv::float(cx, v, true)? };
+        let r: Obj = crate::dom::canvas_fill_stroke_styles::create_linear_gradient(cx, this, a0, a1, a2, a3)?;
+        cx.ret(r)
+    });
+}
+
+#[allow(non_snake_case, unused_variables, clippy::let_unit_value, clippy::unit_arg)]
+fn op__CanvasRenderingContext2D__createRadialGradient(scope: &mut v8::PinScope, args: v8::FunctionCallbackArguments, mut rv: v8::ReturnValue) {
+    cv::call(scope, &args, &mut rv, |cx, args| {
+        let this = cx.this(args, Iface::CanvasRenderingContext2D)?;
+        if args.length() <= 0 { return Err(cv::Error::args("CanvasRenderingContext2D.createRadialGradient", 0)); }
+        let a0: f64 = { let v = args.get(0); cv::float(cx, v, true)? };
+        if args.length() <= 1 { return Err(cv::Error::args("CanvasRenderingContext2D.createRadialGradient", 1)); }
+        let a1: f64 = { let v = args.get(1); cv::float(cx, v, true)? };
+        if args.length() <= 2 { return Err(cv::Error::args("CanvasRenderingContext2D.createRadialGradient", 2)); }
+        let a2: f64 = { let v = args.get(2); cv::float(cx, v, true)? };
+        if args.length() <= 3 { return Err(cv::Error::args("CanvasRenderingContext2D.createRadialGradient", 3)); }
+        let a3: f64 = { let v = args.get(3); cv::float(cx, v, true)? };
+        if args.length() <= 4 { return Err(cv::Error::args("CanvasRenderingContext2D.createRadialGradient", 4)); }
+        let a4: f64 = { let v = args.get(4); cv::float(cx, v, true)? };
+        if args.length() <= 5 { return Err(cv::Error::args("CanvasRenderingContext2D.createRadialGradient", 5)); }
+        let a5: f64 = { let v = args.get(5); cv::float(cx, v, true)? };
+        let r: Obj = crate::dom::canvas_fill_stroke_styles::create_radial_gradient(cx, this, a0, a1, a2, a3, a4, a5)?;
+        cx.ret(r)
+    });
+}
+
+#[allow(non_snake_case, unused_variables, clippy::let_unit_value, clippy::unit_arg)]
+fn op__CanvasRenderingContext2D__createConicGradient(scope: &mut v8::PinScope, args: v8::FunctionCallbackArguments, mut rv: v8::ReturnValue) {
+    cv::call(scope, &args, &mut rv, |cx, args| {
+        let this = cx.this(args, Iface::CanvasRenderingContext2D)?;
+        if args.length() <= 0 { return Err(cv::Error::args("CanvasRenderingContext2D.createConicGradient", 0)); }
+        let a0: f64 = { let v = args.get(0); cv::float(cx, v, true)? };
+        if args.length() <= 1 { return Err(cv::Error::args("CanvasRenderingContext2D.createConicGradient", 1)); }
+        let a1: f64 = { let v = args.get(1); cv::float(cx, v, true)? };
+        if args.length() <= 2 { return Err(cv::Error::args("CanvasRenderingContext2D.createConicGradient", 2)); }
+        let a2: f64 = { let v = args.get(2); cv::float(cx, v, true)? };
+        let r: Obj = crate::dom::canvas_fill_stroke_styles::create_conic_gradient(cx, this, a0, a1, a2)?;
+        cx.ret(r)
+    });
+}
+
+#[allow(non_snake_case, unused_variables, clippy::let_unit_value, clippy::unit_arg)]
+fn op__CanvasRenderingContext2D__createPattern(scope: &mut v8::PinScope, args: v8::FunctionCallbackArguments, mut rv: v8::ReturnValue) {
+    cv::call(scope, &args, &mut rv, |cx, args| {
+        let this = cx.this(args, Iface::CanvasRenderingContext2D)?;
+        if args.length() <= 0 { return Err(cv::Error::args("CanvasRenderingContext2D.createPattern", 0)); }
+        let a0: Value = { let v = args.get(0); cv::value(cx, v) };
+        if args.length() <= 1 { return Err(cv::Error::args("CanvasRenderingContext2D.createPattern", 1)); }
+        let a1: String = { let v = args.get(1); cv::string_nte(cx, v)? };
+        let r: Option<Obj> = crate::dom::canvas_fill_stroke_styles::create_pattern(cx, this, a0, a1)?;
+        cx.ret(r)
+    });
+}
+
+#[allow(non_snake_case, unused_variables, clippy::let_unit_value, clippy::unit_arg)]
+fn get__CanvasRenderingContext2D__shadowOffsetX(scope: &mut v8::PinScope, args: v8::FunctionCallbackArguments, mut rv: v8::ReturnValue) {
+    cv::call(scope, &args, &mut rv, |cx, args| {
+        let this = cx.this(args, Iface::CanvasRenderingContext2D)?;
+        let r: f64 = crate::dom::canvas_shadow_styles::get_shadow_offset_x(cx, this)?;
+        cx.ret(r)
+    });
+}
+
+#[allow(non_snake_case, unused_variables, clippy::let_unit_value, clippy::unit_arg)]
+fn set__CanvasRenderingContext2D__shadowOffsetX(scope: &mut v8::PinScope, args: v8::FunctionCallbackArguments, mut rv: v8::ReturnValue) {
+    cv::call(scope, &args, &mut rv, |cx, args| {
+        let this = cx.this(args, Iface::CanvasRenderingContext2D)?;
+        let v = args.get(0);
+        let a0: f64 = cv::float(cx, v, false)?;
+        crate::dom::canvas_shadow_styles::set_shadow_offset_x(cx, this, a0)?;
+        cx.ret(())
+    });
+}
+
+#[allow(non_snake_case, unused_variables, clippy::let_unit_value, clippy::unit_arg)]
+fn get__CanvasRenderingContext2D__shadowOffsetY(scope: &mut v8::PinScope, args: v8::FunctionCallbackArguments, mut rv: v8::ReturnValue) {
+    cv::call(scope, &args, &mut rv, |cx, args| {
+        let this = cx.this(args, Iface::CanvasRenderingContext2D)?;
+        let r: f64 = crate::dom::canvas_shadow_styles::get_shadow_offset_y(cx, this)?;
+        cx.ret(r)
+    });
+}
+
+#[allow(non_snake_case, unused_variables, clippy::let_unit_value, clippy::unit_arg)]
+fn set__CanvasRenderingContext2D__shadowOffsetY(scope: &mut v8::PinScope, args: v8::FunctionCallbackArguments, mut rv: v8::ReturnValue) {
+    cv::call(scope, &args, &mut rv, |cx, args| {
+        let this = cx.this(args, Iface::CanvasRenderingContext2D)?;
+        let v = args.get(0);
+        let a0: f64 = cv::float(cx, v, false)?;
+        crate::dom::canvas_shadow_styles::set_shadow_offset_y(cx, this, a0)?;
+        cx.ret(())
+    });
+}
+
+#[allow(non_snake_case, unused_variables, clippy::let_unit_value, clippy::unit_arg)]
+fn get__CanvasRenderingContext2D__shadowBlur(scope: &mut v8::PinScope, args: v8::FunctionCallbackArguments, mut rv: v8::ReturnValue) {
+    cv::call(scope, &args, &mut rv, |cx, args| {
+        let this = cx.this(args, Iface::CanvasRenderingContext2D)?;
+        let r: f64 = crate::dom::canvas_shadow_styles::get_shadow_blur(cx, this)?;
+        cx.ret(r)
+    });
+}
+
+#[allow(non_snake_case, unused_variables, clippy::let_unit_value, clippy::unit_arg)]
+fn set__CanvasRenderingContext2D__shadowBlur(scope: &mut v8::PinScope, args: v8::FunctionCallbackArguments, mut rv: v8::ReturnValue) {
+    cv::call(scope, &args, &mut rv, |cx, args| {
+        let this = cx.this(args, Iface::CanvasRenderingContext2D)?;
+        let v = args.get(0);
+        let a0: f64 = cv::float(cx, v, false)?;
+        crate::dom::canvas_shadow_styles::set_shadow_blur(cx, this, a0)?;
+        cx.ret(())
+    });
+}
+
+#[allow(non_snake_case, unused_variables, clippy::let_unit_value, clippy::unit_arg)]
+fn get__CanvasRenderingContext2D__shadowColor(scope: &mut v8::PinScope, args: v8::FunctionCallbackArguments, mut rv: v8::ReturnValue) {
+    cv::call(scope, &args, &mut rv, |cx, args| {
+        let this = cx.this(args, Iface::CanvasRenderingContext2D)?;
+        let r: String = crate::dom::canvas_shadow_styles::get_shadow_color(cx, this)?;
+        cx.ret(r)
+    });
+}
+
+#[allow(non_snake_case, unused_variables, clippy::let_unit_value, clippy::unit_arg)]
+fn set__CanvasRenderingContext2D__shadowColor(scope: &mut v8::PinScope, args: v8::FunctionCallbackArguments, mut rv: v8::ReturnValue) {
+    cv::call(scope, &args, &mut rv, |cx, args| {
+        let this = cx.this(args, Iface::CanvasRenderingContext2D)?;
+        let v = args.get(0);
+        let a0: String = cv::string(cx, v)?;
+        crate::dom::canvas_shadow_styles::set_shadow_color(cx, this, a0)?;
         cx.ret(())
     });
 }
@@ -1695,6 +1994,13 @@ fn op__CanvasRenderingContext2D__beginPath(scope: &mut v8::PinScope, args: v8::F
 fn op__CanvasRenderingContext2D__fill(scope: &mut v8::PinScope, args: v8::FunctionCallbackArguments, mut rv: v8::ReturnValue) {
     cv::call(scope, &args, &mut rv, |cx, args| {
         let this = cx.this(args, Iface::CanvasRenderingContext2D)?;
+        if args.length() >= 1 && cv::obj(cx, args.get(0), Iface::Path2D).is_ok() {
+        if args.length() <= 0 { return Err(cv::Error::args("CanvasRenderingContext2D.fill", 0)); }
+        let a0: Obj = { let v = args.get(0); cv::obj(cx, v, Iface::Path2D)? };
+        let a1: String = { let v = args.get(1); if v.is_undefined() { "nonzero".to_string() } else { cv::string(cx, v)? } };
+        let r: () = crate::dom::canvas_draw_path::fill_path_fill_rule(cx, this, a0, a1)?;
+        return cx.ret(r);
+        }
         let a0: String = { let v = args.get(0); if v.is_undefined() { "nonzero".to_string() } else { cv::string(cx, v)? } };
         let r: () = crate::dom::canvas_draw_path::fill(cx, this, a0)?;
         cx.ret(r)
@@ -1705,7 +2011,73 @@ fn op__CanvasRenderingContext2D__fill(scope: &mut v8::PinScope, args: v8::Functi
 fn op__CanvasRenderingContext2D__stroke(scope: &mut v8::PinScope, args: v8::FunctionCallbackArguments, mut rv: v8::ReturnValue) {
     cv::call(scope, &args, &mut rv, |cx, args| {
         let this = cx.this(args, Iface::CanvasRenderingContext2D)?;
-        let r: () = crate::dom::canvas_draw_path::stroke(cx, this)?;
+        let a0: Option<Obj> = { let v = args.get(0); if v.is_undefined() { None } else { Some(cv::obj(cx, v, Iface::Path2D)?) } };
+        let r: () = crate::dom::canvas_draw_path::stroke(cx, this, a0)?;
+        cx.ret(r)
+    });
+}
+
+#[allow(non_snake_case, unused_variables, clippy::let_unit_value, clippy::unit_arg)]
+fn op__CanvasRenderingContext2D__clip(scope: &mut v8::PinScope, args: v8::FunctionCallbackArguments, mut rv: v8::ReturnValue) {
+    cv::call(scope, &args, &mut rv, |cx, args| {
+        let this = cx.this(args, Iface::CanvasRenderingContext2D)?;
+        if args.length() >= 1 && cv::obj(cx, args.get(0), Iface::Path2D).is_ok() {
+        if args.length() <= 0 { return Err(cv::Error::args("CanvasRenderingContext2D.clip", 0)); }
+        let a0: Obj = { let v = args.get(0); cv::obj(cx, v, Iface::Path2D)? };
+        let a1: String = { let v = args.get(1); if v.is_undefined() { "nonzero".to_string() } else { cv::string(cx, v)? } };
+        let r: () = crate::dom::canvas_draw_path::clip_path_fill_rule(cx, this, a0, a1)?;
+        return cx.ret(r);
+        }
+        let a0: String = { let v = args.get(0); if v.is_undefined() { "nonzero".to_string() } else { cv::string(cx, v)? } };
+        let r: () = crate::dom::canvas_draw_path::clip(cx, this, a0)?;
+        cx.ret(r)
+    });
+}
+
+#[allow(non_snake_case, unused_variables, clippy::let_unit_value, clippy::unit_arg)]
+fn op__CanvasRenderingContext2D__isPointInPath(scope: &mut v8::PinScope, args: v8::FunctionCallbackArguments, mut rv: v8::ReturnValue) {
+    cv::call(scope, &args, &mut rv, |cx, args| {
+        let this = cx.this(args, Iface::CanvasRenderingContext2D)?;
+        if args.length() >= 3 && cv::obj(cx, args.get(0), Iface::Path2D).is_ok() {
+        if args.length() <= 0 { return Err(cv::Error::args("CanvasRenderingContext2D.isPointInPath", 0)); }
+        let a0: Obj = { let v = args.get(0); cv::obj(cx, v, Iface::Path2D)? };
+        if args.length() <= 1 { return Err(cv::Error::args("CanvasRenderingContext2D.isPointInPath", 1)); }
+        let a1: f64 = { let v = args.get(1); cv::float(cx, v, false)? };
+        if args.length() <= 2 { return Err(cv::Error::args("CanvasRenderingContext2D.isPointInPath", 2)); }
+        let a2: f64 = { let v = args.get(2); cv::float(cx, v, false)? };
+        let a3: String = { let v = args.get(3); if v.is_undefined() { "nonzero".to_string() } else { cv::string(cx, v)? } };
+        let r: bool = crate::dom::canvas_draw_path::is_point_in_path_path_x_y_fill_rule(cx, this, a0, a1, a2, a3)?;
+        return cx.ret(r);
+        }
+        if args.length() <= 0 { return Err(cv::Error::args("CanvasRenderingContext2D.isPointInPath", 0)); }
+        let a0: f64 = { let v = args.get(0); cv::float(cx, v, false)? };
+        if args.length() <= 1 { return Err(cv::Error::args("CanvasRenderingContext2D.isPointInPath", 1)); }
+        let a1: f64 = { let v = args.get(1); cv::float(cx, v, false)? };
+        let a2: String = { let v = args.get(2); if v.is_undefined() { "nonzero".to_string() } else { cv::string(cx, v)? } };
+        let r: bool = crate::dom::canvas_draw_path::is_point_in_path(cx, this, a0, a1, a2)?;
+        cx.ret(r)
+    });
+}
+
+#[allow(non_snake_case, unused_variables, clippy::let_unit_value, clippy::unit_arg)]
+fn op__CanvasRenderingContext2D__isPointInStroke(scope: &mut v8::PinScope, args: v8::FunctionCallbackArguments, mut rv: v8::ReturnValue) {
+    cv::call(scope, &args, &mut rv, |cx, args| {
+        let this = cx.this(args, Iface::CanvasRenderingContext2D)?;
+        if args.length() >= 3 {
+        if args.length() <= 0 { return Err(cv::Error::args("CanvasRenderingContext2D.isPointInStroke", 0)); }
+        let a0: Obj = { let v = args.get(0); cv::obj(cx, v, Iface::Path2D)? };
+        if args.length() <= 1 { return Err(cv::Error::args("CanvasRenderingContext2D.isPointInStroke", 1)); }
+        let a1: f64 = { let v = args.get(1); cv::float(cx, v, false)? };
+        if args.length() <= 2 { return Err(cv::Error::args("CanvasRenderingContext2D.isPointInStroke", 2)); }
+        let a2: f64 = { let v = args.get(2); cv::float(cx, v, false)? };
+        let r: bool = crate::dom::canvas_draw_path::is_point_in_stroke_path_x_y(cx, this, a0, a1, a2)?;
+        return cx.ret(r);
+        }
+        if args.length() <= 0 { return Err(cv::Error::args("CanvasRenderingContext2D.isPointInStroke", 0)); }
+        let a0: f64 = { let v = args.get(0); cv::float(cx, v, false)? };
+        if args.length() <= 1 { return Err(cv::Error::args("CanvasRenderingContext2D.isPointInStroke", 1)); }
+        let a1: f64 = { let v = args.get(1); cv::float(cx, v, false)? };
+        let r: bool = crate::dom::canvas_draw_path::is_point_in_stroke(cx, this, a0, a1)?;
         cx.ret(r)
     });
 }
@@ -1749,6 +2121,27 @@ fn op__CanvasRenderingContext2D__measureText(scope: &mut v8::PinScope, args: v8:
         if args.length() <= 0 { return Err(cv::Error::args("CanvasRenderingContext2D.measureText", 0)); }
         let a0: String = { let v = args.get(0); cv::string(cx, v)? };
         let r: Obj = crate::dom::canvas_text::measure_text(cx, this, a0)?;
+        cx.ret(r)
+    });
+}
+
+#[allow(non_snake_case, unused_variables, clippy::let_unit_value, clippy::unit_arg)]
+fn op__CanvasRenderingContext2D__drawImage(scope: &mut v8::PinScope, args: v8::FunctionCallbackArguments, mut rv: v8::ReturnValue) {
+    cv::call(scope, &args, &mut rv, |cx, args| {
+        let this = cx.this(args, Iface::CanvasRenderingContext2D)?;
+        if args.length() <= 0 { return Err(cv::Error::args("CanvasRenderingContext2D.drawImage", 0)); }
+        let a0: Value = { let v = args.get(0); cv::value(cx, v) };
+        if args.length() <= 1 { return Err(cv::Error::args("CanvasRenderingContext2D.drawImage", 1)); }
+        let a1: f64 = { let v = args.get(1); cv::float(cx, v, false)? };
+        if args.length() <= 2 { return Err(cv::Error::args("CanvasRenderingContext2D.drawImage", 2)); }
+        let a2: f64 = { let v = args.get(2); cv::float(cx, v, false)? };
+        let a3: Option<f64> = { let v = args.get(3); if v.is_undefined() { None } else { Some(cv::float(cx, v, false)?) } };
+        let a4: Option<f64> = { let v = args.get(4); if v.is_undefined() { None } else { Some(cv::float(cx, v, false)?) } };
+        let a5: Option<f64> = { let v = args.get(5); if v.is_undefined() { None } else { Some(cv::float(cx, v, false)?) } };
+        let a6: Option<f64> = { let v = args.get(6); if v.is_undefined() { None } else { Some(cv::float(cx, v, false)?) } };
+        let a7: Option<f64> = { let v = args.get(7); if v.is_undefined() { None } else { Some(cv::float(cx, v, false)?) } };
+        let a8: Option<f64> = { let v = args.get(8); if v.is_undefined() { None } else { Some(cv::float(cx, v, false)?) } };
+        let r: () = crate::dom::canvas_draw_image::draw_image(cx, this, a0, a1, a2, a3, a4, a5, a6, a7, a8)?;
         cx.ret(r)
     });
 }
@@ -1826,6 +2219,106 @@ fn set__CanvasRenderingContext2D__lineWidth(scope: &mut v8::PinScope, args: v8::
         let v = args.get(0);
         let a0: f64 = cv::float(cx, v, false)?;
         crate::dom::canvas_path_drawing_styles::set_line_width(cx, this, a0)?;
+        cx.ret(())
+    });
+}
+
+#[allow(non_snake_case, unused_variables, clippy::let_unit_value, clippy::unit_arg)]
+fn get__CanvasRenderingContext2D__lineCap(scope: &mut v8::PinScope, args: v8::FunctionCallbackArguments, mut rv: v8::ReturnValue) {
+    cv::call(scope, &args, &mut rv, |cx, args| {
+        let this = cx.this(args, Iface::CanvasRenderingContext2D)?;
+        let r: String = crate::dom::canvas_path_drawing_styles::get_line_cap(cx, this)?;
+        cx.ret(r)
+    });
+}
+
+#[allow(non_snake_case, unused_variables, clippy::let_unit_value, clippy::unit_arg)]
+fn set__CanvasRenderingContext2D__lineCap(scope: &mut v8::PinScope, args: v8::FunctionCallbackArguments, mut rv: v8::ReturnValue) {
+    cv::call(scope, &args, &mut rv, |cx, args| {
+        let this = cx.this(args, Iface::CanvasRenderingContext2D)?;
+        let v = args.get(0);
+        let a0: String = cv::string(cx, v)?;
+        crate::dom::canvas_path_drawing_styles::set_line_cap(cx, this, a0)?;
+        cx.ret(())
+    });
+}
+
+#[allow(non_snake_case, unused_variables, clippy::let_unit_value, clippy::unit_arg)]
+fn get__CanvasRenderingContext2D__lineJoin(scope: &mut v8::PinScope, args: v8::FunctionCallbackArguments, mut rv: v8::ReturnValue) {
+    cv::call(scope, &args, &mut rv, |cx, args| {
+        let this = cx.this(args, Iface::CanvasRenderingContext2D)?;
+        let r: String = crate::dom::canvas_path_drawing_styles::get_line_join(cx, this)?;
+        cx.ret(r)
+    });
+}
+
+#[allow(non_snake_case, unused_variables, clippy::let_unit_value, clippy::unit_arg)]
+fn set__CanvasRenderingContext2D__lineJoin(scope: &mut v8::PinScope, args: v8::FunctionCallbackArguments, mut rv: v8::ReturnValue) {
+    cv::call(scope, &args, &mut rv, |cx, args| {
+        let this = cx.this(args, Iface::CanvasRenderingContext2D)?;
+        let v = args.get(0);
+        let a0: String = cv::string(cx, v)?;
+        crate::dom::canvas_path_drawing_styles::set_line_join(cx, this, a0)?;
+        cx.ret(())
+    });
+}
+
+#[allow(non_snake_case, unused_variables, clippy::let_unit_value, clippy::unit_arg)]
+fn get__CanvasRenderingContext2D__miterLimit(scope: &mut v8::PinScope, args: v8::FunctionCallbackArguments, mut rv: v8::ReturnValue) {
+    cv::call(scope, &args, &mut rv, |cx, args| {
+        let this = cx.this(args, Iface::CanvasRenderingContext2D)?;
+        let r: f64 = crate::dom::canvas_path_drawing_styles::get_miter_limit(cx, this)?;
+        cx.ret(r)
+    });
+}
+
+#[allow(non_snake_case, unused_variables, clippy::let_unit_value, clippy::unit_arg)]
+fn set__CanvasRenderingContext2D__miterLimit(scope: &mut v8::PinScope, args: v8::FunctionCallbackArguments, mut rv: v8::ReturnValue) {
+    cv::call(scope, &args, &mut rv, |cx, args| {
+        let this = cx.this(args, Iface::CanvasRenderingContext2D)?;
+        let v = args.get(0);
+        let a0: f64 = cv::float(cx, v, false)?;
+        crate::dom::canvas_path_drawing_styles::set_miter_limit(cx, this, a0)?;
+        cx.ret(())
+    });
+}
+
+#[allow(non_snake_case, unused_variables, clippy::let_unit_value, clippy::unit_arg)]
+fn op__CanvasRenderingContext2D__setLineDash(scope: &mut v8::PinScope, args: v8::FunctionCallbackArguments, mut rv: v8::ReturnValue) {
+    cv::call(scope, &args, &mut rv, |cx, args| {
+        let this = cx.this(args, Iface::CanvasRenderingContext2D)?;
+        if args.length() <= 0 { return Err(cv::Error::args("CanvasRenderingContext2D.setLineDash", 0)); }
+        let a0: Vec<f64> = { let v = args.get(0); cv::seq(cx, v, |cx, v| Ok(cv::float(cx, v, false)?))? };
+        let r: () = crate::dom::canvas_path_drawing_styles::set_line_dash(cx, this, a0)?;
+        cx.ret(r)
+    });
+}
+
+#[allow(non_snake_case, unused_variables, clippy::let_unit_value, clippy::unit_arg)]
+fn op__CanvasRenderingContext2D__getLineDash(scope: &mut v8::PinScope, args: v8::FunctionCallbackArguments, mut rv: v8::ReturnValue) {
+    cv::call(scope, &args, &mut rv, |cx, args| {
+        let this = cx.this(args, Iface::CanvasRenderingContext2D)?;
+        let r: Vec<f64> = crate::dom::canvas_path_drawing_styles::get_line_dash(cx, this)?;
+        cx.ret(r)
+    });
+}
+
+#[allow(non_snake_case, unused_variables, clippy::let_unit_value, clippy::unit_arg)]
+fn get__CanvasRenderingContext2D__lineDashOffset(scope: &mut v8::PinScope, args: v8::FunctionCallbackArguments, mut rv: v8::ReturnValue) {
+    cv::call(scope, &args, &mut rv, |cx, args| {
+        let this = cx.this(args, Iface::CanvasRenderingContext2D)?;
+        let r: f64 = crate::dom::canvas_path_drawing_styles::get_line_dash_offset(cx, this)?;
+        cx.ret(r)
+    });
+}
+
+#[allow(non_snake_case, unused_variables, clippy::let_unit_value, clippy::unit_arg)]
+fn set__CanvasRenderingContext2D__lineDashOffset(scope: &mut v8::PinScope, args: v8::FunctionCallbackArguments, mut rv: v8::ReturnValue) {
+    cv::call(scope, &args, &mut rv, |cx, args| {
+        let this = cx.this(args, Iface::CanvasRenderingContext2D)?;
+        let v = args.get(0);
+        let a0: f64 = cv::float(cx, v, false)?;
+        crate::dom::canvas_path_drawing_styles::set_line_dash_offset(cx, this, a0)?;
         cx.ret(())
     });
 }
@@ -1964,6 +2457,25 @@ fn op__CanvasRenderingContext2D__bezierCurveTo(scope: &mut v8::PinScope, args: v
 }
 
 #[allow(non_snake_case, unused_variables, clippy::let_unit_value, clippy::unit_arg)]
+fn op__CanvasRenderingContext2D__arcTo(scope: &mut v8::PinScope, args: v8::FunctionCallbackArguments, mut rv: v8::ReturnValue) {
+    cv::call(scope, &args, &mut rv, |cx, args| {
+        let this = cx.this(args, Iface::CanvasRenderingContext2D)?;
+        if args.length() <= 0 { return Err(cv::Error::args("CanvasRenderingContext2D.arcTo", 0)); }
+        let a0: f64 = { let v = args.get(0); cv::float(cx, v, false)? };
+        if args.length() <= 1 { return Err(cv::Error::args("CanvasRenderingContext2D.arcTo", 1)); }
+        let a1: f64 = { let v = args.get(1); cv::float(cx, v, false)? };
+        if args.length() <= 2 { return Err(cv::Error::args("CanvasRenderingContext2D.arcTo", 2)); }
+        let a2: f64 = { let v = args.get(2); cv::float(cx, v, false)? };
+        if args.length() <= 3 { return Err(cv::Error::args("CanvasRenderingContext2D.arcTo", 3)); }
+        let a3: f64 = { let v = args.get(3); cv::float(cx, v, false)? };
+        if args.length() <= 4 { return Err(cv::Error::args("CanvasRenderingContext2D.arcTo", 4)); }
+        let a4: f64 = { let v = args.get(4); cv::float(cx, v, false)? };
+        let r: () = crate::dom::canvas_path::arc_to(cx, this, a0, a1, a2, a3, a4)?;
+        cx.ret(r)
+    });
+}
+
+#[allow(non_snake_case, unused_variables, clippy::let_unit_value, clippy::unit_arg)]
 fn op__CanvasRenderingContext2D__rect(scope: &mut v8::PinScope, args: v8::FunctionCallbackArguments, mut rv: v8::ReturnValue) {
     cv::call(scope, &args, &mut rv, |cx, args| {
         let this = cx.this(args, Iface::CanvasRenderingContext2D)?;
@@ -1976,6 +2488,24 @@ fn op__CanvasRenderingContext2D__rect(scope: &mut v8::PinScope, args: v8::Functi
         if args.length() <= 3 { return Err(cv::Error::args("CanvasRenderingContext2D.rect", 3)); }
         let a3: f64 = { let v = args.get(3); cv::float(cx, v, false)? };
         let r: () = crate::dom::canvas_path::rect(cx, this, a0, a1, a2, a3)?;
+        cx.ret(r)
+    });
+}
+
+#[allow(non_snake_case, unused_variables, clippy::let_unit_value, clippy::unit_arg)]
+fn op__CanvasRenderingContext2D__roundRect(scope: &mut v8::PinScope, args: v8::FunctionCallbackArguments, mut rv: v8::ReturnValue) {
+    cv::call(scope, &args, &mut rv, |cx, args| {
+        let this = cx.this(args, Iface::CanvasRenderingContext2D)?;
+        if args.length() <= 0 { return Err(cv::Error::args("CanvasRenderingContext2D.roundRect", 0)); }
+        let a0: f64 = { let v = args.get(0); cv::float(cx, v, false)? };
+        if args.length() <= 1 { return Err(cv::Error::args("CanvasRenderingContext2D.roundRect", 1)); }
+        let a1: f64 = { let v = args.get(1); cv::float(cx, v, false)? };
+        if args.length() <= 2 { return Err(cv::Error::args("CanvasRenderingContext2D.roundRect", 2)); }
+        let a2: f64 = { let v = args.get(2); cv::float(cx, v, false)? };
+        if args.length() <= 3 { return Err(cv::Error::args("CanvasRenderingContext2D.roundRect", 3)); }
+        let a3: f64 = { let v = args.get(3); cv::float(cx, v, false)? };
+        let a4: Value = { let v = args.get(4); if v.is_undefined() { cv::number_value(cx, 0 as f64) } else { cv::value(cx, v) } };
+        let r: () = crate::dom::canvas_path::round_rect(cx, this, a0, a1, a2, a3, a4)?;
         cx.ret(r)
     });
 }
@@ -1996,6 +2526,30 @@ fn op__CanvasRenderingContext2D__arc(scope: &mut v8::PinScope, args: v8::Functio
         let a4: f64 = { let v = args.get(4); cv::float(cx, v, false)? };
         let a5: bool = { let v = args.get(5); if v.is_undefined() { false } else { cv::boolean(cx, v) } };
         let r: () = crate::dom::canvas_path::arc(cx, this, a0, a1, a2, a3, a4, a5)?;
+        cx.ret(r)
+    });
+}
+
+#[allow(non_snake_case, unused_variables, clippy::let_unit_value, clippy::unit_arg)]
+fn op__CanvasRenderingContext2D__ellipse(scope: &mut v8::PinScope, args: v8::FunctionCallbackArguments, mut rv: v8::ReturnValue) {
+    cv::call(scope, &args, &mut rv, |cx, args| {
+        let this = cx.this(args, Iface::CanvasRenderingContext2D)?;
+        if args.length() <= 0 { return Err(cv::Error::args("CanvasRenderingContext2D.ellipse", 0)); }
+        let a0: f64 = { let v = args.get(0); cv::float(cx, v, false)? };
+        if args.length() <= 1 { return Err(cv::Error::args("CanvasRenderingContext2D.ellipse", 1)); }
+        let a1: f64 = { let v = args.get(1); cv::float(cx, v, false)? };
+        if args.length() <= 2 { return Err(cv::Error::args("CanvasRenderingContext2D.ellipse", 2)); }
+        let a2: f64 = { let v = args.get(2); cv::float(cx, v, false)? };
+        if args.length() <= 3 { return Err(cv::Error::args("CanvasRenderingContext2D.ellipse", 3)); }
+        let a3: f64 = { let v = args.get(3); cv::float(cx, v, false)? };
+        if args.length() <= 4 { return Err(cv::Error::args("CanvasRenderingContext2D.ellipse", 4)); }
+        let a4: f64 = { let v = args.get(4); cv::float(cx, v, false)? };
+        if args.length() <= 5 { return Err(cv::Error::args("CanvasRenderingContext2D.ellipse", 5)); }
+        let a5: f64 = { let v = args.get(5); cv::float(cx, v, false)? };
+        if args.length() <= 6 { return Err(cv::Error::args("CanvasRenderingContext2D.ellipse", 6)); }
+        let a6: f64 = { let v = args.get(6); cv::float(cx, v, false)? };
+        let a7: bool = { let v = args.get(7); if v.is_undefined() { false } else { cv::boolean(cx, v) } };
+        let r: () = crate::dom::canvas_path::ellipse(cx, this, a0, a1, a2, a3, a4, a5, a6, a7)?;
         cx.ret(r)
     });
 }
@@ -2314,7 +2868,7 @@ fn op__DOMImplementation__createDocument(scope: &mut v8::PinScope, args: v8::Fun
         if args.length() <= 0 { return Err(cv::Error::args("DOMImplementation.createDocument", 0)); }
         let a0: Option<String> = { let v = args.get(0); if v.is_null_or_undefined() { None } else { Some(cv::string(cx, v)?) } };
         if args.length() <= 1 { return Err(cv::Error::args("DOMImplementation.createDocument", 1)); }
-        let a1: String = { let v = args.get(1); cv::string(cx, v)? };
+        let a1: String = { let v = args.get(1); cv::string_nte(cx, v)? };
         let a2: Option<Obj> = { let v = args.get(2); if v.is_undefined() { None } else { if v.is_null_or_undefined() { None } else { Some(cv::obj(cx, v, Iface::DocumentType)?) } } };
         let r: Obj = crate::dom::dom_implementation::create_document(cx, this, a0, a1, a2)?;
         cx.ret(r)
@@ -4236,6 +4790,345 @@ fn ctor__FileReader(scope: &mut v8::PinScope, args: v8::FunctionCallbackArgument
 }
 
 #[allow(non_snake_case, unused_variables, clippy::let_unit_value, clippy::unit_arg)]
+fn get__FontFace__family(scope: &mut v8::PinScope, args: v8::FunctionCallbackArguments, mut rv: v8::ReturnValue) {
+    cv::call(scope, &args, &mut rv, |cx, args| {
+        let this = cx.this(args, Iface::FontFace)?;
+        let r: String = crate::dom::font_face::get_family(cx, this)?;
+        cx.ret(r)
+    });
+}
+
+#[allow(non_snake_case, unused_variables, clippy::let_unit_value, clippy::unit_arg)]
+fn set__FontFace__family(scope: &mut v8::PinScope, args: v8::FunctionCallbackArguments, mut rv: v8::ReturnValue) {
+    cv::call(scope, &args, &mut rv, |cx, args| {
+        let this = cx.this(args, Iface::FontFace)?;
+        let v = args.get(0);
+        let a0: String = cv::string(cx, v)?;
+        crate::dom::font_face::set_family(cx, this, a0)?;
+        cx.ret(())
+    });
+}
+
+#[allow(non_snake_case, unused_variables, clippy::let_unit_value, clippy::unit_arg)]
+fn get__FontFace__style(scope: &mut v8::PinScope, args: v8::FunctionCallbackArguments, mut rv: v8::ReturnValue) {
+    cv::call(scope, &args, &mut rv, |cx, args| {
+        let this = cx.this(args, Iface::FontFace)?;
+        let r: String = crate::dom::font_face::get_style(cx, this)?;
+        cx.ret(r)
+    });
+}
+
+#[allow(non_snake_case, unused_variables, clippy::let_unit_value, clippy::unit_arg)]
+fn set__FontFace__style(scope: &mut v8::PinScope, args: v8::FunctionCallbackArguments, mut rv: v8::ReturnValue) {
+    cv::call(scope, &args, &mut rv, |cx, args| {
+        let this = cx.this(args, Iface::FontFace)?;
+        let v = args.get(0);
+        let a0: String = cv::string(cx, v)?;
+        crate::dom::font_face::set_style(cx, this, a0)?;
+        cx.ret(())
+    });
+}
+
+#[allow(non_snake_case, unused_variables, clippy::let_unit_value, clippy::unit_arg)]
+fn get__FontFace__weight(scope: &mut v8::PinScope, args: v8::FunctionCallbackArguments, mut rv: v8::ReturnValue) {
+    cv::call(scope, &args, &mut rv, |cx, args| {
+        let this = cx.this(args, Iface::FontFace)?;
+        let r: String = crate::dom::font_face::get_weight(cx, this)?;
+        cx.ret(r)
+    });
+}
+
+#[allow(non_snake_case, unused_variables, clippy::let_unit_value, clippy::unit_arg)]
+fn set__FontFace__weight(scope: &mut v8::PinScope, args: v8::FunctionCallbackArguments, mut rv: v8::ReturnValue) {
+    cv::call(scope, &args, &mut rv, |cx, args| {
+        let this = cx.this(args, Iface::FontFace)?;
+        let v = args.get(0);
+        let a0: String = cv::string(cx, v)?;
+        crate::dom::font_face::set_weight(cx, this, a0)?;
+        cx.ret(())
+    });
+}
+
+#[allow(non_snake_case, unused_variables, clippy::let_unit_value, clippy::unit_arg)]
+fn get__FontFace__stretch(scope: &mut v8::PinScope, args: v8::FunctionCallbackArguments, mut rv: v8::ReturnValue) {
+    cv::call(scope, &args, &mut rv, |cx, args| {
+        let this = cx.this(args, Iface::FontFace)?;
+        let r: String = crate::dom::font_face::get_stretch(cx, this)?;
+        cx.ret(r)
+    });
+}
+
+#[allow(non_snake_case, unused_variables, clippy::let_unit_value, clippy::unit_arg)]
+fn set__FontFace__stretch(scope: &mut v8::PinScope, args: v8::FunctionCallbackArguments, mut rv: v8::ReturnValue) {
+    cv::call(scope, &args, &mut rv, |cx, args| {
+        let this = cx.this(args, Iface::FontFace)?;
+        let v = args.get(0);
+        let a0: String = cv::string(cx, v)?;
+        crate::dom::font_face::set_stretch(cx, this, a0)?;
+        cx.ret(())
+    });
+}
+
+#[allow(non_snake_case, unused_variables, clippy::let_unit_value, clippy::unit_arg)]
+fn get__FontFace__unicodeRange(scope: &mut v8::PinScope, args: v8::FunctionCallbackArguments, mut rv: v8::ReturnValue) {
+    cv::call(scope, &args, &mut rv, |cx, args| {
+        let this = cx.this(args, Iface::FontFace)?;
+        let r: String = crate::dom::font_face::get_unicode_range(cx, this)?;
+        cx.ret(r)
+    });
+}
+
+#[allow(non_snake_case, unused_variables, clippy::let_unit_value, clippy::unit_arg)]
+fn set__FontFace__unicodeRange(scope: &mut v8::PinScope, args: v8::FunctionCallbackArguments, mut rv: v8::ReturnValue) {
+    cv::call(scope, &args, &mut rv, |cx, args| {
+        let this = cx.this(args, Iface::FontFace)?;
+        let v = args.get(0);
+        let a0: String = cv::string(cx, v)?;
+        crate::dom::font_face::set_unicode_range(cx, this, a0)?;
+        cx.ret(())
+    });
+}
+
+#[allow(non_snake_case, unused_variables, clippy::let_unit_value, clippy::unit_arg)]
+fn get__FontFace__featureSettings(scope: &mut v8::PinScope, args: v8::FunctionCallbackArguments, mut rv: v8::ReturnValue) {
+    cv::call(scope, &args, &mut rv, |cx, args| {
+        let this = cx.this(args, Iface::FontFace)?;
+        let r: String = crate::dom::font_face::get_feature_settings(cx, this)?;
+        cx.ret(r)
+    });
+}
+
+#[allow(non_snake_case, unused_variables, clippy::let_unit_value, clippy::unit_arg)]
+fn set__FontFace__featureSettings(scope: &mut v8::PinScope, args: v8::FunctionCallbackArguments, mut rv: v8::ReturnValue) {
+    cv::call(scope, &args, &mut rv, |cx, args| {
+        let this = cx.this(args, Iface::FontFace)?;
+        let v = args.get(0);
+        let a0: String = cv::string(cx, v)?;
+        crate::dom::font_face::set_feature_settings(cx, this, a0)?;
+        cx.ret(())
+    });
+}
+
+#[allow(non_snake_case, unused_variables, clippy::let_unit_value, clippy::unit_arg)]
+fn get__FontFace__variationSettings(scope: &mut v8::PinScope, args: v8::FunctionCallbackArguments, mut rv: v8::ReturnValue) {
+    cv::call(scope, &args, &mut rv, |cx, args| {
+        let this = cx.this(args, Iface::FontFace)?;
+        let r: String = crate::dom::font_face::get_variation_settings(cx, this)?;
+        cx.ret(r)
+    });
+}
+
+#[allow(non_snake_case, unused_variables, clippy::let_unit_value, clippy::unit_arg)]
+fn set__FontFace__variationSettings(scope: &mut v8::PinScope, args: v8::FunctionCallbackArguments, mut rv: v8::ReturnValue) {
+    cv::call(scope, &args, &mut rv, |cx, args| {
+        let this = cx.this(args, Iface::FontFace)?;
+        let v = args.get(0);
+        let a0: String = cv::string(cx, v)?;
+        crate::dom::font_face::set_variation_settings(cx, this, a0)?;
+        cx.ret(())
+    });
+}
+
+#[allow(non_snake_case, unused_variables, clippy::let_unit_value, clippy::unit_arg)]
+fn get__FontFace__display(scope: &mut v8::PinScope, args: v8::FunctionCallbackArguments, mut rv: v8::ReturnValue) {
+    cv::call(scope, &args, &mut rv, |cx, args| {
+        let this = cx.this(args, Iface::FontFace)?;
+        let r: String = crate::dom::font_face::get_display(cx, this)?;
+        cx.ret(r)
+    });
+}
+
+#[allow(non_snake_case, unused_variables, clippy::let_unit_value, clippy::unit_arg)]
+fn set__FontFace__display(scope: &mut v8::PinScope, args: v8::FunctionCallbackArguments, mut rv: v8::ReturnValue) {
+    cv::call(scope, &args, &mut rv, |cx, args| {
+        let this = cx.this(args, Iface::FontFace)?;
+        let v = args.get(0);
+        let a0: String = cv::string(cx, v)?;
+        crate::dom::font_face::set_display(cx, this, a0)?;
+        cx.ret(())
+    });
+}
+
+#[allow(non_snake_case, unused_variables, clippy::let_unit_value, clippy::unit_arg)]
+fn get__FontFace__ascentOverride(scope: &mut v8::PinScope, args: v8::FunctionCallbackArguments, mut rv: v8::ReturnValue) {
+    cv::call(scope, &args, &mut rv, |cx, args| {
+        let this = cx.this(args, Iface::FontFace)?;
+        let r: String = crate::dom::font_face::get_ascent_override(cx, this)?;
+        cx.ret(r)
+    });
+}
+
+#[allow(non_snake_case, unused_variables, clippy::let_unit_value, clippy::unit_arg)]
+fn set__FontFace__ascentOverride(scope: &mut v8::PinScope, args: v8::FunctionCallbackArguments, mut rv: v8::ReturnValue) {
+    cv::call(scope, &args, &mut rv, |cx, args| {
+        let this = cx.this(args, Iface::FontFace)?;
+        let v = args.get(0);
+        let a0: String = cv::string(cx, v)?;
+        crate::dom::font_face::set_ascent_override(cx, this, a0)?;
+        cx.ret(())
+    });
+}
+
+#[allow(non_snake_case, unused_variables, clippy::let_unit_value, clippy::unit_arg)]
+fn get__FontFace__descentOverride(scope: &mut v8::PinScope, args: v8::FunctionCallbackArguments, mut rv: v8::ReturnValue) {
+    cv::call(scope, &args, &mut rv, |cx, args| {
+        let this = cx.this(args, Iface::FontFace)?;
+        let r: String = crate::dom::font_face::get_descent_override(cx, this)?;
+        cx.ret(r)
+    });
+}
+
+#[allow(non_snake_case, unused_variables, clippy::let_unit_value, clippy::unit_arg)]
+fn set__FontFace__descentOverride(scope: &mut v8::PinScope, args: v8::FunctionCallbackArguments, mut rv: v8::ReturnValue) {
+    cv::call(scope, &args, &mut rv, |cx, args| {
+        let this = cx.this(args, Iface::FontFace)?;
+        let v = args.get(0);
+        let a0: String = cv::string(cx, v)?;
+        crate::dom::font_face::set_descent_override(cx, this, a0)?;
+        cx.ret(())
+    });
+}
+
+#[allow(non_snake_case, unused_variables, clippy::let_unit_value, clippy::unit_arg)]
+fn get__FontFace__lineGapOverride(scope: &mut v8::PinScope, args: v8::FunctionCallbackArguments, mut rv: v8::ReturnValue) {
+    cv::call(scope, &args, &mut rv, |cx, args| {
+        let this = cx.this(args, Iface::FontFace)?;
+        let r: String = crate::dom::font_face::get_line_gap_override(cx, this)?;
+        cx.ret(r)
+    });
+}
+
+#[allow(non_snake_case, unused_variables, clippy::let_unit_value, clippy::unit_arg)]
+fn set__FontFace__lineGapOverride(scope: &mut v8::PinScope, args: v8::FunctionCallbackArguments, mut rv: v8::ReturnValue) {
+    cv::call(scope, &args, &mut rv, |cx, args| {
+        let this = cx.this(args, Iface::FontFace)?;
+        let v = args.get(0);
+        let a0: String = cv::string(cx, v)?;
+        crate::dom::font_face::set_line_gap_override(cx, this, a0)?;
+        cx.ret(())
+    });
+}
+
+#[allow(non_snake_case, unused_variables, clippy::let_unit_value, clippy::unit_arg)]
+fn get__FontFace__status(scope: &mut v8::PinScope, args: v8::FunctionCallbackArguments, mut rv: v8::ReturnValue) {
+    cv::call(scope, &args, &mut rv, |cx, args| {
+        let this = cx.this(args, Iface::FontFace)?;
+        let r: String = crate::dom::font_face::get_status(cx, this)?;
+        cx.ret(r)
+    });
+}
+
+#[allow(non_snake_case, unused_variables, clippy::let_unit_value, clippy::unit_arg)]
+fn op__FontFace__load(scope: &mut v8::PinScope, args: v8::FunctionCallbackArguments, mut rv: v8::ReturnValue) {
+    cv::call(scope, &args, &mut rv, |cx, args| {
+        let this = cx.this(args, Iface::FontFace)?;
+        let r: Value = crate::dom::font_face::load(cx, this)?;
+        cx.ret(r)
+    });
+}
+
+#[allow(non_snake_case, unused_variables, clippy::let_unit_value, clippy::unit_arg)]
+fn get__FontFace__loaded(scope: &mut v8::PinScope, args: v8::FunctionCallbackArguments, mut rv: v8::ReturnValue) {
+    cv::call(scope, &args, &mut rv, |cx, args| {
+        let this = cx.this(args, Iface::FontFace)?;
+        let r: Value = crate::dom::font_face::get_loaded(cx, this)?;
+        cx.ret(r)
+    });
+}
+
+#[allow(non_snake_case, unused_variables, clippy::let_unit_value, clippy::unit_arg)]
+fn ctor__FontFace(scope: &mut v8::PinScope, args: v8::FunctionCallbackArguments, mut rv: v8::ReturnValue) {
+    cv::call(scope, &args, &mut rv, |cx, args| {
+        if args.new_target().is_undefined() { return Err(cv::Error::Type("Failed to construct 'FontFace': Please use the 'new' operator.".into())); }
+        if args.length() <= 0 { return Err(cv::Error::args("FontFace constructor", 0)); }
+        let a0: String = { let v = args.get(0); cv::string(cx, v)? };
+        if args.length() <= 1 { return Err(cv::Error::args("FontFace constructor", 1)); }
+        let a1: Value = { let v = args.get(1); cv::value(cx, v) };
+        let a2: FontFaceDescriptors = { let v = args.get(2); if v.is_undefined() { FontFaceDescriptors::default() } else { dict_font_face_descriptors(cx, v)? } };
+        let r: Obj = crate::dom::font_face::constructor(cx, a0, a1, a2)?;
+        cx.constructed(args, r)
+    });
+}
+
+#[allow(non_snake_case, unused_variables, clippy::let_unit_value, clippy::unit_arg)]
+fn iter_Entries__FontFaceSet(scope: &mut v8::PinScope, args: v8::FunctionCallbackArguments, mut rv: v8::ReturnValue) {
+    cv::call(scope, &args, &mut rv, |cx, args| {
+        let this = cx.this(args, Iface::FontFaceSet)?;
+        let p = crate::dom::font_face_set::pairs(cx, this)?;
+        let r = cv::iterator(cx, p, cv::Iter::Entries)?;
+        cx.ret(r)
+    });
+}
+
+#[allow(non_snake_case, unused_variables, clippy::let_unit_value, clippy::unit_arg)]
+fn iter_Values__FontFaceSet(scope: &mut v8::PinScope, args: v8::FunctionCallbackArguments, mut rv: v8::ReturnValue) {
+    cv::call(scope, &args, &mut rv, |cx, args| {
+        let this = cx.this(args, Iface::FontFaceSet)?;
+        let p = crate::dom::font_face_set::pairs(cx, this)?;
+        let r = cv::iterator(cx, p, cv::Iter::Values)?;
+        cx.ret(r)
+    });
+}
+
+#[allow(non_snake_case, unused_variables, clippy::let_unit_value, clippy::unit_arg)]
+fn iter_forEach__FontFaceSet(scope: &mut v8::PinScope, args: v8::FunctionCallbackArguments, mut rv: v8::ReturnValue) {
+    cv::call(scope, &args, &mut rv, |cx, args| {
+        let this = cx.this(args, Iface::FontFaceSet)?;
+        let p = crate::dom::font_face_set::pairs(cx, this)?;
+        cv::for_each(cx, args, p)?;
+        cx.ret(())
+    });
+}
+
+#[allow(non_snake_case, unused_variables, clippy::let_unit_value, clippy::unit_arg)]
+fn set_size__FontFaceSet(scope: &mut v8::PinScope, args: v8::FunctionCallbackArguments, mut rv: v8::ReturnValue) {
+    cv::call(scope, &args, &mut rv, |cx, args| {
+        let this = cx.this(args, Iface::FontFaceSet)?;
+        let r = crate::dom::font_face_set::set_size(cx, this)?;
+        cx.ret(r)
+    });
+}
+
+#[allow(non_snake_case, unused_variables, clippy::let_unit_value, clippy::unit_arg)]
+fn set_has__FontFaceSet(scope: &mut v8::PinScope, args: v8::FunctionCallbackArguments, mut rv: v8::ReturnValue) {
+    cv::call(scope, &args, &mut rv, |cx, args| {
+        let this = cx.this(args, Iface::FontFaceSet)?;
+        let v = cv::obj(cx, args.get(0), Iface::FontFace)?;
+        let r = crate::dom::font_face_set::set_has(cx, this, v)?;
+        cx.ret(r)
+    });
+}
+
+#[allow(non_snake_case, unused_variables, clippy::let_unit_value, clippy::unit_arg)]
+fn set_add__FontFaceSet(scope: &mut v8::PinScope, args: v8::FunctionCallbackArguments, mut rv: v8::ReturnValue) {
+    cv::call(scope, &args, &mut rv, |cx, args| {
+        let this = cx.this(args, Iface::FontFaceSet)?;
+        let v = cv::obj(cx, args.get(0), Iface::FontFace)?;
+        crate::dom::font_face_set::set_add(cx, this, v)?;
+        cx.ret(this)
+    });
+}
+
+#[allow(non_snake_case, unused_variables, clippy::let_unit_value, clippy::unit_arg)]
+fn set_delete__FontFaceSet(scope: &mut v8::PinScope, args: v8::FunctionCallbackArguments, mut rv: v8::ReturnValue) {
+    cv::call(scope, &args, &mut rv, |cx, args| {
+        let this = cx.this(args, Iface::FontFaceSet)?;
+        let v = cv::obj(cx, args.get(0), Iface::FontFace)?;
+        let r = crate::dom::font_face_set::set_delete(cx, this, v)?;
+        cx.ret(r)
+    });
+}
+
+#[allow(non_snake_case, unused_variables, clippy::let_unit_value, clippy::unit_arg)]
+fn set_clear__FontFaceSet(scope: &mut v8::PinScope, args: v8::FunctionCallbackArguments, mut rv: v8::ReturnValue) {
+    cv::call(scope, &args, &mut rv, |cx, args| {
+        let this = cx.this(args, Iface::FontFaceSet)?;
+        crate::dom::font_face_set::set_clear(cx, this)?;
+        cx.ret(())
+    });
+}
+
+#[allow(non_snake_case, unused_variables, clippy::let_unit_value, clippy::unit_arg)]
 fn get__FontFaceSet__onloading(scope: &mut v8::PinScope, args: v8::FunctionCallbackArguments, mut rv: v8::ReturnValue) {
     cv::call(scope, &args, &mut rv, |cx, args| {
         let this = cx.this(args, Iface::FontFaceSet)?;
@@ -4792,6 +5685,33 @@ fn get__IdleDeadline__didTimeout(scope: &mut v8::PinScope, args: v8::FunctionCal
     cv::call(scope, &args, &mut rv, |cx, args| {
         let this = cx.this(args, Iface::IdleDeadline)?;
         let r: bool = crate::dom::idle_deadline::get_did_timeout(cx, this)?;
+        cx.ret(r)
+    });
+}
+
+#[allow(non_snake_case, unused_variables, clippy::let_unit_value, clippy::unit_arg)]
+fn get__ImageBitmap__width(scope: &mut v8::PinScope, args: v8::FunctionCallbackArguments, mut rv: v8::ReturnValue) {
+    cv::call(scope, &args, &mut rv, |cx, args| {
+        let this = cx.this(args, Iface::ImageBitmap)?;
+        let r: u32 = crate::dom::image_bitmap::get_width(cx, this)?;
+        cx.ret(r)
+    });
+}
+
+#[allow(non_snake_case, unused_variables, clippy::let_unit_value, clippy::unit_arg)]
+fn get__ImageBitmap__height(scope: &mut v8::PinScope, args: v8::FunctionCallbackArguments, mut rv: v8::ReturnValue) {
+    cv::call(scope, &args, &mut rv, |cx, args| {
+        let this = cx.this(args, Iface::ImageBitmap)?;
+        let r: u32 = crate::dom::image_bitmap::get_height(cx, this)?;
+        cx.ret(r)
+    });
+}
+
+#[allow(non_snake_case, unused_variables, clippy::let_unit_value, clippy::unit_arg)]
+fn op__ImageBitmap__close(scope: &mut v8::PinScope, args: v8::FunctionCallbackArguments, mut rv: v8::ReturnValue) {
+    cv::call(scope, &args, &mut rv, |cx, args| {
+        let this = cx.this(args, Iface::ImageBitmap)?;
+        let r: () = crate::dom::image_bitmap::close(cx, this)?;
         cx.ret(r)
     });
 }
@@ -6465,6 +7385,1367 @@ fn set__Notification__onclose(scope: &mut v8::PinScope, args: v8::FunctionCallba
         let v = cv::opt_value(cx, args.get(0));
         cv::handler_set(cx, this, "close", v)?;
         cx.ret(())
+    });
+}
+
+#[allow(non_snake_case, unused_variables, clippy::let_unit_value, clippy::unit_arg)]
+fn get__OffscreenCanvas__width(scope: &mut v8::PinScope, args: v8::FunctionCallbackArguments, mut rv: v8::ReturnValue) {
+    cv::call(scope, &args, &mut rv, |cx, args| {
+        let this = cx.this(args, Iface::OffscreenCanvas)?;
+        let r: u64 = crate::dom::offscreen_canvas::get_width(cx, this)?;
+        cx.ret(r)
+    });
+}
+
+#[allow(non_snake_case, unused_variables, clippy::let_unit_value, clippy::unit_arg)]
+fn set__OffscreenCanvas__width(scope: &mut v8::PinScope, args: v8::FunctionCallbackArguments, mut rv: v8::ReturnValue) {
+    cv::call(scope, &args, &mut rv, |cx, args| {
+        let this = cx.this(args, Iface::OffscreenCanvas)?;
+        let v = args.get(0);
+        let a0: u64 = cv::int::<u64>(cx, v)?;
+        crate::dom::offscreen_canvas::set_width(cx, this, a0)?;
+        cx.ret(())
+    });
+}
+
+#[allow(non_snake_case, unused_variables, clippy::let_unit_value, clippy::unit_arg)]
+fn get__OffscreenCanvas__height(scope: &mut v8::PinScope, args: v8::FunctionCallbackArguments, mut rv: v8::ReturnValue) {
+    cv::call(scope, &args, &mut rv, |cx, args| {
+        let this = cx.this(args, Iface::OffscreenCanvas)?;
+        let r: u64 = crate::dom::offscreen_canvas::get_height(cx, this)?;
+        cx.ret(r)
+    });
+}
+
+#[allow(non_snake_case, unused_variables, clippy::let_unit_value, clippy::unit_arg)]
+fn set__OffscreenCanvas__height(scope: &mut v8::PinScope, args: v8::FunctionCallbackArguments, mut rv: v8::ReturnValue) {
+    cv::call(scope, &args, &mut rv, |cx, args| {
+        let this = cx.this(args, Iface::OffscreenCanvas)?;
+        let v = args.get(0);
+        let a0: u64 = cv::int::<u64>(cx, v)?;
+        crate::dom::offscreen_canvas::set_height(cx, this, a0)?;
+        cx.ret(())
+    });
+}
+
+#[allow(non_snake_case, unused_variables, clippy::let_unit_value, clippy::unit_arg)]
+fn op__OffscreenCanvas__getContext(scope: &mut v8::PinScope, args: v8::FunctionCallbackArguments, mut rv: v8::ReturnValue) {
+    cv::call(scope, &args, &mut rv, |cx, args| {
+        let this = cx.this(args, Iface::OffscreenCanvas)?;
+        if args.length() <= 0 { return Err(cv::Error::args("OffscreenCanvas.getContext", 0)); }
+        let a0: String = { let v = args.get(0); cv::string(cx, v)? };
+        let a1: Value = { let v = args.get(1); if v.is_undefined() { cv::null(cx) } else { cv::value(cx, v) } };
+        let r: Option<Obj> = crate::dom::offscreen_canvas::get_context(cx, this, a0, a1)?;
+        cx.ret(r)
+    });
+}
+
+#[allow(non_snake_case, unused_variables, clippy::let_unit_value, clippy::unit_arg)]
+fn op__OffscreenCanvas__transferToImageBitmap(scope: &mut v8::PinScope, args: v8::FunctionCallbackArguments, mut rv: v8::ReturnValue) {
+    cv::call(scope, &args, &mut rv, |cx, args| {
+        let this = cx.this(args, Iface::OffscreenCanvas)?;
+        let r: Obj = crate::dom::offscreen_canvas::transfer_to_image_bitmap(cx, this)?;
+        cx.ret(r)
+    });
+}
+
+#[allow(non_snake_case, unused_variables, clippy::let_unit_value, clippy::unit_arg)]
+fn op__OffscreenCanvas__convertToBlob(scope: &mut v8::PinScope, args: v8::FunctionCallbackArguments, mut rv: v8::ReturnValue) {
+    cv::call(scope, &args, &mut rv, |cx, args| {
+        let this = cx.this(args, Iface::OffscreenCanvas)?;
+        let a0: ImageEncodeOptions = { let v = args.get(0); if v.is_undefined() { ImageEncodeOptions::default() } else { dict_image_encode_options(cx, v)? } };
+        let r: Value = crate::dom::offscreen_canvas::convert_to_blob(cx, this, a0)?;
+        cx.ret(r)
+    });
+}
+
+#[allow(non_snake_case, unused_variables, clippy::let_unit_value, clippy::unit_arg)]
+fn get__OffscreenCanvas__oncontextlost(scope: &mut v8::PinScope, args: v8::FunctionCallbackArguments, mut rv: v8::ReturnValue) {
+    cv::call(scope, &args, &mut rv, |cx, args| {
+        let this = cx.this(args, Iface::OffscreenCanvas)?;
+        let r = cv::handler_get(cx, this, "contextlost")?;
+        cx.ret(r)
+    });
+}
+
+#[allow(non_snake_case, unused_variables, clippy::let_unit_value, clippy::unit_arg)]
+fn set__OffscreenCanvas__oncontextlost(scope: &mut v8::PinScope, args: v8::FunctionCallbackArguments, mut rv: v8::ReturnValue) {
+    cv::call(scope, &args, &mut rv, |cx, args| {
+        let this = cx.this(args, Iface::OffscreenCanvas)?;
+        let v = cv::opt_value(cx, args.get(0));
+        cv::handler_set(cx, this, "contextlost", v)?;
+        cx.ret(())
+    });
+}
+
+#[allow(non_snake_case, unused_variables, clippy::let_unit_value, clippy::unit_arg)]
+fn get__OffscreenCanvas__oncontextrestored(scope: &mut v8::PinScope, args: v8::FunctionCallbackArguments, mut rv: v8::ReturnValue) {
+    cv::call(scope, &args, &mut rv, |cx, args| {
+        let this = cx.this(args, Iface::OffscreenCanvas)?;
+        let r = cv::handler_get(cx, this, "contextrestored")?;
+        cx.ret(r)
+    });
+}
+
+#[allow(non_snake_case, unused_variables, clippy::let_unit_value, clippy::unit_arg)]
+fn set__OffscreenCanvas__oncontextrestored(scope: &mut v8::PinScope, args: v8::FunctionCallbackArguments, mut rv: v8::ReturnValue) {
+    cv::call(scope, &args, &mut rv, |cx, args| {
+        let this = cx.this(args, Iface::OffscreenCanvas)?;
+        let v = cv::opt_value(cx, args.get(0));
+        cv::handler_set(cx, this, "contextrestored", v)?;
+        cx.ret(())
+    });
+}
+
+#[allow(non_snake_case, unused_variables, clippy::let_unit_value, clippy::unit_arg)]
+fn ctor__OffscreenCanvas(scope: &mut v8::PinScope, args: v8::FunctionCallbackArguments, mut rv: v8::ReturnValue) {
+    cv::call(scope, &args, &mut rv, |cx, args| {
+        if args.new_target().is_undefined() { return Err(cv::Error::Type("Failed to construct 'OffscreenCanvas': Please use the 'new' operator.".into())); }
+        if args.length() <= 0 { return Err(cv::Error::args("OffscreenCanvas constructor", 0)); }
+        let a0: u64 = { let v = args.get(0); cv::int_enforced::<u64>(cx, v)? };
+        if args.length() <= 1 { return Err(cv::Error::args("OffscreenCanvas constructor", 1)); }
+        let a1: u64 = { let v = args.get(1); cv::int_enforced::<u64>(cx, v)? };
+        let r: Obj = crate::dom::offscreen_canvas::constructor(cx, a0, a1)?;
+        cx.constructed(args, r)
+    });
+}
+
+#[allow(non_snake_case, unused_variables, clippy::let_unit_value, clippy::unit_arg)]
+fn get__OffscreenCanvasRenderingContext2D__canvas(scope: &mut v8::PinScope, args: v8::FunctionCallbackArguments, mut rv: v8::ReturnValue) {
+    cv::call(scope, &args, &mut rv, |cx, args| {
+        let this = cx.this(args, Iface::OffscreenCanvasRenderingContext2D)?;
+        let r: Obj = crate::dom::offscreen_canvas_rendering_context2_d::get_canvas(cx, this)?;
+        cx.ret(r)
+    });
+}
+
+#[allow(non_snake_case, unused_variables, clippy::let_unit_value, clippy::unit_arg)]
+fn op__OffscreenCanvasRenderingContext2D__getContextAttributes(scope: &mut v8::PinScope, args: v8::FunctionCallbackArguments, mut rv: v8::ReturnValue) {
+    cv::call(scope, &args, &mut rv, |cx, args| {
+        let this = cx.this(args, Iface::OffscreenCanvasRenderingContext2D)?;
+        let r: Value = crate::dom::canvas_settings::get_context_attributes(cx, this)?;
+        cx.ret(r)
+    });
+}
+
+#[allow(non_snake_case, unused_variables, clippy::let_unit_value, clippy::unit_arg)]
+fn op__OffscreenCanvasRenderingContext2D__save(scope: &mut v8::PinScope, args: v8::FunctionCallbackArguments, mut rv: v8::ReturnValue) {
+    cv::call(scope, &args, &mut rv, |cx, args| {
+        let this = cx.this(args, Iface::OffscreenCanvasRenderingContext2D)?;
+        let r: () = crate::dom::canvas_state::save(cx, this)?;
+        cx.ret(r)
+    });
+}
+
+#[allow(non_snake_case, unused_variables, clippy::let_unit_value, clippy::unit_arg)]
+fn op__OffscreenCanvasRenderingContext2D__restore(scope: &mut v8::PinScope, args: v8::FunctionCallbackArguments, mut rv: v8::ReturnValue) {
+    cv::call(scope, &args, &mut rv, |cx, args| {
+        let this = cx.this(args, Iface::OffscreenCanvasRenderingContext2D)?;
+        let r: () = crate::dom::canvas_state::restore(cx, this)?;
+        cx.ret(r)
+    });
+}
+
+#[allow(non_snake_case, unused_variables, clippy::let_unit_value, clippy::unit_arg)]
+fn op__OffscreenCanvasRenderingContext2D__reset(scope: &mut v8::PinScope, args: v8::FunctionCallbackArguments, mut rv: v8::ReturnValue) {
+    cv::call(scope, &args, &mut rv, |cx, args| {
+        let this = cx.this(args, Iface::OffscreenCanvasRenderingContext2D)?;
+        let r: () = crate::dom::canvas_state::reset(cx, this)?;
+        cx.ret(r)
+    });
+}
+
+#[allow(non_snake_case, unused_variables, clippy::let_unit_value, clippy::unit_arg)]
+fn op__OffscreenCanvasRenderingContext2D__isContextLost(scope: &mut v8::PinScope, args: v8::FunctionCallbackArguments, mut rv: v8::ReturnValue) {
+    cv::call(scope, &args, &mut rv, |cx, args| {
+        let this = cx.this(args, Iface::OffscreenCanvasRenderingContext2D)?;
+        let r: bool = crate::dom::canvas_state::is_context_lost(cx, this)?;
+        cx.ret(r)
+    });
+}
+
+#[allow(non_snake_case, unused_variables, clippy::let_unit_value, clippy::unit_arg)]
+fn op__OffscreenCanvasRenderingContext2D__scale(scope: &mut v8::PinScope, args: v8::FunctionCallbackArguments, mut rv: v8::ReturnValue) {
+    cv::call(scope, &args, &mut rv, |cx, args| {
+        let this = cx.this(args, Iface::OffscreenCanvasRenderingContext2D)?;
+        if args.length() <= 0 { return Err(cv::Error::args("OffscreenCanvasRenderingContext2D.scale", 0)); }
+        let a0: f64 = { let v = args.get(0); cv::float(cx, v, false)? };
+        if args.length() <= 1 { return Err(cv::Error::args("OffscreenCanvasRenderingContext2D.scale", 1)); }
+        let a1: f64 = { let v = args.get(1); cv::float(cx, v, false)? };
+        let r: () = crate::dom::canvas_transform::scale(cx, this, a0, a1)?;
+        cx.ret(r)
+    });
+}
+
+#[allow(non_snake_case, unused_variables, clippy::let_unit_value, clippy::unit_arg)]
+fn op__OffscreenCanvasRenderingContext2D__rotate(scope: &mut v8::PinScope, args: v8::FunctionCallbackArguments, mut rv: v8::ReturnValue) {
+    cv::call(scope, &args, &mut rv, |cx, args| {
+        let this = cx.this(args, Iface::OffscreenCanvasRenderingContext2D)?;
+        if args.length() <= 0 { return Err(cv::Error::args("OffscreenCanvasRenderingContext2D.rotate", 0)); }
+        let a0: f64 = { let v = args.get(0); cv::float(cx, v, false)? };
+        let r: () = crate::dom::canvas_transform::rotate(cx, this, a0)?;
+        cx.ret(r)
+    });
+}
+
+#[allow(non_snake_case, unused_variables, clippy::let_unit_value, clippy::unit_arg)]
+fn op__OffscreenCanvasRenderingContext2D__translate(scope: &mut v8::PinScope, args: v8::FunctionCallbackArguments, mut rv: v8::ReturnValue) {
+    cv::call(scope, &args, &mut rv, |cx, args| {
+        let this = cx.this(args, Iface::OffscreenCanvasRenderingContext2D)?;
+        if args.length() <= 0 { return Err(cv::Error::args("OffscreenCanvasRenderingContext2D.translate", 0)); }
+        let a0: f64 = { let v = args.get(0); cv::float(cx, v, false)? };
+        if args.length() <= 1 { return Err(cv::Error::args("OffscreenCanvasRenderingContext2D.translate", 1)); }
+        let a1: f64 = { let v = args.get(1); cv::float(cx, v, false)? };
+        let r: () = crate::dom::canvas_transform::translate(cx, this, a0, a1)?;
+        cx.ret(r)
+    });
+}
+
+#[allow(non_snake_case, unused_variables, clippy::let_unit_value, clippy::unit_arg)]
+fn op__OffscreenCanvasRenderingContext2D__transform(scope: &mut v8::PinScope, args: v8::FunctionCallbackArguments, mut rv: v8::ReturnValue) {
+    cv::call(scope, &args, &mut rv, |cx, args| {
+        let this = cx.this(args, Iface::OffscreenCanvasRenderingContext2D)?;
+        if args.length() <= 0 { return Err(cv::Error::args("OffscreenCanvasRenderingContext2D.transform", 0)); }
+        let a0: f64 = { let v = args.get(0); cv::float(cx, v, false)? };
+        if args.length() <= 1 { return Err(cv::Error::args("OffscreenCanvasRenderingContext2D.transform", 1)); }
+        let a1: f64 = { let v = args.get(1); cv::float(cx, v, false)? };
+        if args.length() <= 2 { return Err(cv::Error::args("OffscreenCanvasRenderingContext2D.transform", 2)); }
+        let a2: f64 = { let v = args.get(2); cv::float(cx, v, false)? };
+        if args.length() <= 3 { return Err(cv::Error::args("OffscreenCanvasRenderingContext2D.transform", 3)); }
+        let a3: f64 = { let v = args.get(3); cv::float(cx, v, false)? };
+        if args.length() <= 4 { return Err(cv::Error::args("OffscreenCanvasRenderingContext2D.transform", 4)); }
+        let a4: f64 = { let v = args.get(4); cv::float(cx, v, false)? };
+        if args.length() <= 5 { return Err(cv::Error::args("OffscreenCanvasRenderingContext2D.transform", 5)); }
+        let a5: f64 = { let v = args.get(5); cv::float(cx, v, false)? };
+        let r: () = crate::dom::canvas_transform::transform(cx, this, a0, a1, a2, a3, a4, a5)?;
+        cx.ret(r)
+    });
+}
+
+#[allow(non_snake_case, unused_variables, clippy::let_unit_value, clippy::unit_arg)]
+fn op__OffscreenCanvasRenderingContext2D__getTransform(scope: &mut v8::PinScope, args: v8::FunctionCallbackArguments, mut rv: v8::ReturnValue) {
+    cv::call(scope, &args, &mut rv, |cx, args| {
+        let this = cx.this(args, Iface::OffscreenCanvasRenderingContext2D)?;
+        let r: Value = crate::dom::canvas_transform::get_transform(cx, this)?;
+        cx.ret(r)
+    });
+}
+
+#[allow(non_snake_case, unused_variables, clippy::let_unit_value, clippy::unit_arg)]
+fn op__OffscreenCanvasRenderingContext2D__setTransform(scope: &mut v8::PinScope, args: v8::FunctionCallbackArguments, mut rv: v8::ReturnValue) {
+    cv::call(scope, &args, &mut rv, |cx, args| {
+        let this = cx.this(args, Iface::OffscreenCanvasRenderingContext2D)?;
+        if args.length() >= 6 {
+        if args.length() <= 0 { return Err(cv::Error::args("OffscreenCanvasRenderingContext2D.setTransform", 0)); }
+        let a0: f64 = { let v = args.get(0); cv::float(cx, v, false)? };
+        if args.length() <= 1 { return Err(cv::Error::args("OffscreenCanvasRenderingContext2D.setTransform", 1)); }
+        let a1: f64 = { let v = args.get(1); cv::float(cx, v, false)? };
+        if args.length() <= 2 { return Err(cv::Error::args("OffscreenCanvasRenderingContext2D.setTransform", 2)); }
+        let a2: f64 = { let v = args.get(2); cv::float(cx, v, false)? };
+        if args.length() <= 3 { return Err(cv::Error::args("OffscreenCanvasRenderingContext2D.setTransform", 3)); }
+        let a3: f64 = { let v = args.get(3); cv::float(cx, v, false)? };
+        if args.length() <= 4 { return Err(cv::Error::args("OffscreenCanvasRenderingContext2D.setTransform", 4)); }
+        let a4: f64 = { let v = args.get(4); cv::float(cx, v, false)? };
+        if args.length() <= 5 { return Err(cv::Error::args("OffscreenCanvasRenderingContext2D.setTransform", 5)); }
+        let a5: f64 = { let v = args.get(5); cv::float(cx, v, false)? };
+        let r: () = crate::dom::canvas_transform::set_transform_a_b_c_d_e_f(cx, this, a0, a1, a2, a3, a4, a5)?;
+        return cx.ret(r);
+        }
+        let a0: DOMMatrix2DInit = { let v = args.get(0); if v.is_undefined() { DOMMatrix2DInit::default() } else { dict_dom_matrix2_d_init(cx, v)? } };
+        let r: () = crate::dom::canvas_transform::set_transform(cx, this, a0)?;
+        cx.ret(r)
+    });
+}
+
+#[allow(non_snake_case, unused_variables, clippy::let_unit_value, clippy::unit_arg)]
+fn op__OffscreenCanvasRenderingContext2D__resetTransform(scope: &mut v8::PinScope, args: v8::FunctionCallbackArguments, mut rv: v8::ReturnValue) {
+    cv::call(scope, &args, &mut rv, |cx, args| {
+        let this = cx.this(args, Iface::OffscreenCanvasRenderingContext2D)?;
+        let r: () = crate::dom::canvas_transform::reset_transform(cx, this)?;
+        cx.ret(r)
+    });
+}
+
+#[allow(non_snake_case, unused_variables, clippy::let_unit_value, clippy::unit_arg)]
+fn get__OffscreenCanvasRenderingContext2D__globalAlpha(scope: &mut v8::PinScope, args: v8::FunctionCallbackArguments, mut rv: v8::ReturnValue) {
+    cv::call(scope, &args, &mut rv, |cx, args| {
+        let this = cx.this(args, Iface::OffscreenCanvasRenderingContext2D)?;
+        let r: f64 = crate::dom::canvas_compositing::get_global_alpha(cx, this)?;
+        cx.ret(r)
+    });
+}
+
+#[allow(non_snake_case, unused_variables, clippy::let_unit_value, clippy::unit_arg)]
+fn set__OffscreenCanvasRenderingContext2D__globalAlpha(scope: &mut v8::PinScope, args: v8::FunctionCallbackArguments, mut rv: v8::ReturnValue) {
+    cv::call(scope, &args, &mut rv, |cx, args| {
+        let this = cx.this(args, Iface::OffscreenCanvasRenderingContext2D)?;
+        let v = args.get(0);
+        let a0: f64 = cv::float(cx, v, false)?;
+        crate::dom::canvas_compositing::set_global_alpha(cx, this, a0)?;
+        cx.ret(())
+    });
+}
+
+#[allow(non_snake_case, unused_variables, clippy::let_unit_value, clippy::unit_arg)]
+fn get__OffscreenCanvasRenderingContext2D__globalCompositeOperation(scope: &mut v8::PinScope, args: v8::FunctionCallbackArguments, mut rv: v8::ReturnValue) {
+    cv::call(scope, &args, &mut rv, |cx, args| {
+        let this = cx.this(args, Iface::OffscreenCanvasRenderingContext2D)?;
+        let r: String = crate::dom::canvas_compositing::get_global_composite_operation(cx, this)?;
+        cx.ret(r)
+    });
+}
+
+#[allow(non_snake_case, unused_variables, clippy::let_unit_value, clippy::unit_arg)]
+fn set__OffscreenCanvasRenderingContext2D__globalCompositeOperation(scope: &mut v8::PinScope, args: v8::FunctionCallbackArguments, mut rv: v8::ReturnValue) {
+    cv::call(scope, &args, &mut rv, |cx, args| {
+        let this = cx.this(args, Iface::OffscreenCanvasRenderingContext2D)?;
+        let v = args.get(0);
+        let a0: String = cv::string(cx, v)?;
+        crate::dom::canvas_compositing::set_global_composite_operation(cx, this, a0)?;
+        cx.ret(())
+    });
+}
+
+#[allow(non_snake_case, unused_variables, clippy::let_unit_value, clippy::unit_arg)]
+fn get__OffscreenCanvasRenderingContext2D__imageSmoothingEnabled(scope: &mut v8::PinScope, args: v8::FunctionCallbackArguments, mut rv: v8::ReturnValue) {
+    cv::call(scope, &args, &mut rv, |cx, args| {
+        let this = cx.this(args, Iface::OffscreenCanvasRenderingContext2D)?;
+        let r: bool = crate::dom::canvas_image_smoothing::get_image_smoothing_enabled(cx, this)?;
+        cx.ret(r)
+    });
+}
+
+#[allow(non_snake_case, unused_variables, clippy::let_unit_value, clippy::unit_arg)]
+fn set__OffscreenCanvasRenderingContext2D__imageSmoothingEnabled(scope: &mut v8::PinScope, args: v8::FunctionCallbackArguments, mut rv: v8::ReturnValue) {
+    cv::call(scope, &args, &mut rv, |cx, args| {
+        let this = cx.this(args, Iface::OffscreenCanvasRenderingContext2D)?;
+        let v = args.get(0);
+        let a0: bool = cv::boolean(cx, v);
+        crate::dom::canvas_image_smoothing::set_image_smoothing_enabled(cx, this, a0)?;
+        cx.ret(())
+    });
+}
+
+#[allow(non_snake_case, unused_variables, clippy::let_unit_value, clippy::unit_arg)]
+fn get__OffscreenCanvasRenderingContext2D__imageSmoothingQuality(scope: &mut v8::PinScope, args: v8::FunctionCallbackArguments, mut rv: v8::ReturnValue) {
+    cv::call(scope, &args, &mut rv, |cx, args| {
+        let this = cx.this(args, Iface::OffscreenCanvasRenderingContext2D)?;
+        let r: String = crate::dom::canvas_image_smoothing::get_image_smoothing_quality(cx, this)?;
+        cx.ret(r)
+    });
+}
+
+#[allow(non_snake_case, unused_variables, clippy::let_unit_value, clippy::unit_arg)]
+fn set__OffscreenCanvasRenderingContext2D__imageSmoothingQuality(scope: &mut v8::PinScope, args: v8::FunctionCallbackArguments, mut rv: v8::ReturnValue) {
+    cv::call(scope, &args, &mut rv, |cx, args| {
+        let this = cx.this(args, Iface::OffscreenCanvasRenderingContext2D)?;
+        let v = args.get(0);
+        let a0: String = cv::string(cx, v)?;
+        crate::dom::canvas_image_smoothing::set_image_smoothing_quality(cx, this, a0)?;
+        cx.ret(())
+    });
+}
+
+#[allow(non_snake_case, unused_variables, clippy::let_unit_value, clippy::unit_arg)]
+fn get__OffscreenCanvasRenderingContext2D__strokeStyle(scope: &mut v8::PinScope, args: v8::FunctionCallbackArguments, mut rv: v8::ReturnValue) {
+    cv::call(scope, &args, &mut rv, |cx, args| {
+        let this = cx.this(args, Iface::OffscreenCanvasRenderingContext2D)?;
+        let r: Value = crate::dom::canvas_fill_stroke_styles::get_stroke_style(cx, this)?;
+        cx.ret(r)
+    });
+}
+
+#[allow(non_snake_case, unused_variables, clippy::let_unit_value, clippy::unit_arg)]
+fn set__OffscreenCanvasRenderingContext2D__strokeStyle(scope: &mut v8::PinScope, args: v8::FunctionCallbackArguments, mut rv: v8::ReturnValue) {
+    cv::call(scope, &args, &mut rv, |cx, args| {
+        let this = cx.this(args, Iface::OffscreenCanvasRenderingContext2D)?;
+        let v = args.get(0);
+        let a0: Value = cv::value(cx, v);
+        crate::dom::canvas_fill_stroke_styles::set_stroke_style(cx, this, a0)?;
+        cx.ret(())
+    });
+}
+
+#[allow(non_snake_case, unused_variables, clippy::let_unit_value, clippy::unit_arg)]
+fn get__OffscreenCanvasRenderingContext2D__fillStyle(scope: &mut v8::PinScope, args: v8::FunctionCallbackArguments, mut rv: v8::ReturnValue) {
+    cv::call(scope, &args, &mut rv, |cx, args| {
+        let this = cx.this(args, Iface::OffscreenCanvasRenderingContext2D)?;
+        let r: Value = crate::dom::canvas_fill_stroke_styles::get_fill_style(cx, this)?;
+        cx.ret(r)
+    });
+}
+
+#[allow(non_snake_case, unused_variables, clippy::let_unit_value, clippy::unit_arg)]
+fn set__OffscreenCanvasRenderingContext2D__fillStyle(scope: &mut v8::PinScope, args: v8::FunctionCallbackArguments, mut rv: v8::ReturnValue) {
+    cv::call(scope, &args, &mut rv, |cx, args| {
+        let this = cx.this(args, Iface::OffscreenCanvasRenderingContext2D)?;
+        let v = args.get(0);
+        let a0: Value = cv::value(cx, v);
+        crate::dom::canvas_fill_stroke_styles::set_fill_style(cx, this, a0)?;
+        cx.ret(())
+    });
+}
+
+#[allow(non_snake_case, unused_variables, clippy::let_unit_value, clippy::unit_arg)]
+fn op__OffscreenCanvasRenderingContext2D__createLinearGradient(scope: &mut v8::PinScope, args: v8::FunctionCallbackArguments, mut rv: v8::ReturnValue) {
+    cv::call(scope, &args, &mut rv, |cx, args| {
+        let this = cx.this(args, Iface::OffscreenCanvasRenderingContext2D)?;
+        if args.length() <= 0 { return Err(cv::Error::args("OffscreenCanvasRenderingContext2D.createLinearGradient", 0)); }
+        let a0: f64 = { let v = args.get(0); cv::float(cx, v, true)? };
+        if args.length() <= 1 { return Err(cv::Error::args("OffscreenCanvasRenderingContext2D.createLinearGradient", 1)); }
+        let a1: f64 = { let v = args.get(1); cv::float(cx, v, true)? };
+        if args.length() <= 2 { return Err(cv::Error::args("OffscreenCanvasRenderingContext2D.createLinearGradient", 2)); }
+        let a2: f64 = { let v = args.get(2); cv::float(cx, v, true)? };
+        if args.length() <= 3 { return Err(cv::Error::args("OffscreenCanvasRenderingContext2D.createLinearGradient", 3)); }
+        let a3: f64 = { let v = args.get(3); cv::float(cx, v, true)? };
+        let r: Obj = crate::dom::canvas_fill_stroke_styles::create_linear_gradient(cx, this, a0, a1, a2, a3)?;
+        cx.ret(r)
+    });
+}
+
+#[allow(non_snake_case, unused_variables, clippy::let_unit_value, clippy::unit_arg)]
+fn op__OffscreenCanvasRenderingContext2D__createRadialGradient(scope: &mut v8::PinScope, args: v8::FunctionCallbackArguments, mut rv: v8::ReturnValue) {
+    cv::call(scope, &args, &mut rv, |cx, args| {
+        let this = cx.this(args, Iface::OffscreenCanvasRenderingContext2D)?;
+        if args.length() <= 0 { return Err(cv::Error::args("OffscreenCanvasRenderingContext2D.createRadialGradient", 0)); }
+        let a0: f64 = { let v = args.get(0); cv::float(cx, v, true)? };
+        if args.length() <= 1 { return Err(cv::Error::args("OffscreenCanvasRenderingContext2D.createRadialGradient", 1)); }
+        let a1: f64 = { let v = args.get(1); cv::float(cx, v, true)? };
+        if args.length() <= 2 { return Err(cv::Error::args("OffscreenCanvasRenderingContext2D.createRadialGradient", 2)); }
+        let a2: f64 = { let v = args.get(2); cv::float(cx, v, true)? };
+        if args.length() <= 3 { return Err(cv::Error::args("OffscreenCanvasRenderingContext2D.createRadialGradient", 3)); }
+        let a3: f64 = { let v = args.get(3); cv::float(cx, v, true)? };
+        if args.length() <= 4 { return Err(cv::Error::args("OffscreenCanvasRenderingContext2D.createRadialGradient", 4)); }
+        let a4: f64 = { let v = args.get(4); cv::float(cx, v, true)? };
+        if args.length() <= 5 { return Err(cv::Error::args("OffscreenCanvasRenderingContext2D.createRadialGradient", 5)); }
+        let a5: f64 = { let v = args.get(5); cv::float(cx, v, true)? };
+        let r: Obj = crate::dom::canvas_fill_stroke_styles::create_radial_gradient(cx, this, a0, a1, a2, a3, a4, a5)?;
+        cx.ret(r)
+    });
+}
+
+#[allow(non_snake_case, unused_variables, clippy::let_unit_value, clippy::unit_arg)]
+fn op__OffscreenCanvasRenderingContext2D__createConicGradient(scope: &mut v8::PinScope, args: v8::FunctionCallbackArguments, mut rv: v8::ReturnValue) {
+    cv::call(scope, &args, &mut rv, |cx, args| {
+        let this = cx.this(args, Iface::OffscreenCanvasRenderingContext2D)?;
+        if args.length() <= 0 { return Err(cv::Error::args("OffscreenCanvasRenderingContext2D.createConicGradient", 0)); }
+        let a0: f64 = { let v = args.get(0); cv::float(cx, v, true)? };
+        if args.length() <= 1 { return Err(cv::Error::args("OffscreenCanvasRenderingContext2D.createConicGradient", 1)); }
+        let a1: f64 = { let v = args.get(1); cv::float(cx, v, true)? };
+        if args.length() <= 2 { return Err(cv::Error::args("OffscreenCanvasRenderingContext2D.createConicGradient", 2)); }
+        let a2: f64 = { let v = args.get(2); cv::float(cx, v, true)? };
+        let r: Obj = crate::dom::canvas_fill_stroke_styles::create_conic_gradient(cx, this, a0, a1, a2)?;
+        cx.ret(r)
+    });
+}
+
+#[allow(non_snake_case, unused_variables, clippy::let_unit_value, clippy::unit_arg)]
+fn op__OffscreenCanvasRenderingContext2D__createPattern(scope: &mut v8::PinScope, args: v8::FunctionCallbackArguments, mut rv: v8::ReturnValue) {
+    cv::call(scope, &args, &mut rv, |cx, args| {
+        let this = cx.this(args, Iface::OffscreenCanvasRenderingContext2D)?;
+        if args.length() <= 0 { return Err(cv::Error::args("OffscreenCanvasRenderingContext2D.createPattern", 0)); }
+        let a0: Value = { let v = args.get(0); cv::value(cx, v) };
+        if args.length() <= 1 { return Err(cv::Error::args("OffscreenCanvasRenderingContext2D.createPattern", 1)); }
+        let a1: String = { let v = args.get(1); cv::string_nte(cx, v)? };
+        let r: Option<Obj> = crate::dom::canvas_fill_stroke_styles::create_pattern(cx, this, a0, a1)?;
+        cx.ret(r)
+    });
+}
+
+#[allow(non_snake_case, unused_variables, clippy::let_unit_value, clippy::unit_arg)]
+fn get__OffscreenCanvasRenderingContext2D__shadowOffsetX(scope: &mut v8::PinScope, args: v8::FunctionCallbackArguments, mut rv: v8::ReturnValue) {
+    cv::call(scope, &args, &mut rv, |cx, args| {
+        let this = cx.this(args, Iface::OffscreenCanvasRenderingContext2D)?;
+        let r: f64 = crate::dom::canvas_shadow_styles::get_shadow_offset_x(cx, this)?;
+        cx.ret(r)
+    });
+}
+
+#[allow(non_snake_case, unused_variables, clippy::let_unit_value, clippy::unit_arg)]
+fn set__OffscreenCanvasRenderingContext2D__shadowOffsetX(scope: &mut v8::PinScope, args: v8::FunctionCallbackArguments, mut rv: v8::ReturnValue) {
+    cv::call(scope, &args, &mut rv, |cx, args| {
+        let this = cx.this(args, Iface::OffscreenCanvasRenderingContext2D)?;
+        let v = args.get(0);
+        let a0: f64 = cv::float(cx, v, false)?;
+        crate::dom::canvas_shadow_styles::set_shadow_offset_x(cx, this, a0)?;
+        cx.ret(())
+    });
+}
+
+#[allow(non_snake_case, unused_variables, clippy::let_unit_value, clippy::unit_arg)]
+fn get__OffscreenCanvasRenderingContext2D__shadowOffsetY(scope: &mut v8::PinScope, args: v8::FunctionCallbackArguments, mut rv: v8::ReturnValue) {
+    cv::call(scope, &args, &mut rv, |cx, args| {
+        let this = cx.this(args, Iface::OffscreenCanvasRenderingContext2D)?;
+        let r: f64 = crate::dom::canvas_shadow_styles::get_shadow_offset_y(cx, this)?;
+        cx.ret(r)
+    });
+}
+
+#[allow(non_snake_case, unused_variables, clippy::let_unit_value, clippy::unit_arg)]
+fn set__OffscreenCanvasRenderingContext2D__shadowOffsetY(scope: &mut v8::PinScope, args: v8::FunctionCallbackArguments, mut rv: v8::ReturnValue) {
+    cv::call(scope, &args, &mut rv, |cx, args| {
+        let this = cx.this(args, Iface::OffscreenCanvasRenderingContext2D)?;
+        let v = args.get(0);
+        let a0: f64 = cv::float(cx, v, false)?;
+        crate::dom::canvas_shadow_styles::set_shadow_offset_y(cx, this, a0)?;
+        cx.ret(())
+    });
+}
+
+#[allow(non_snake_case, unused_variables, clippy::let_unit_value, clippy::unit_arg)]
+fn get__OffscreenCanvasRenderingContext2D__shadowBlur(scope: &mut v8::PinScope, args: v8::FunctionCallbackArguments, mut rv: v8::ReturnValue) {
+    cv::call(scope, &args, &mut rv, |cx, args| {
+        let this = cx.this(args, Iface::OffscreenCanvasRenderingContext2D)?;
+        let r: f64 = crate::dom::canvas_shadow_styles::get_shadow_blur(cx, this)?;
+        cx.ret(r)
+    });
+}
+
+#[allow(non_snake_case, unused_variables, clippy::let_unit_value, clippy::unit_arg)]
+fn set__OffscreenCanvasRenderingContext2D__shadowBlur(scope: &mut v8::PinScope, args: v8::FunctionCallbackArguments, mut rv: v8::ReturnValue) {
+    cv::call(scope, &args, &mut rv, |cx, args| {
+        let this = cx.this(args, Iface::OffscreenCanvasRenderingContext2D)?;
+        let v = args.get(0);
+        let a0: f64 = cv::float(cx, v, false)?;
+        crate::dom::canvas_shadow_styles::set_shadow_blur(cx, this, a0)?;
+        cx.ret(())
+    });
+}
+
+#[allow(non_snake_case, unused_variables, clippy::let_unit_value, clippy::unit_arg)]
+fn get__OffscreenCanvasRenderingContext2D__shadowColor(scope: &mut v8::PinScope, args: v8::FunctionCallbackArguments, mut rv: v8::ReturnValue) {
+    cv::call(scope, &args, &mut rv, |cx, args| {
+        let this = cx.this(args, Iface::OffscreenCanvasRenderingContext2D)?;
+        let r: String = crate::dom::canvas_shadow_styles::get_shadow_color(cx, this)?;
+        cx.ret(r)
+    });
+}
+
+#[allow(non_snake_case, unused_variables, clippy::let_unit_value, clippy::unit_arg)]
+fn set__OffscreenCanvasRenderingContext2D__shadowColor(scope: &mut v8::PinScope, args: v8::FunctionCallbackArguments, mut rv: v8::ReturnValue) {
+    cv::call(scope, &args, &mut rv, |cx, args| {
+        let this = cx.this(args, Iface::OffscreenCanvasRenderingContext2D)?;
+        let v = args.get(0);
+        let a0: String = cv::string(cx, v)?;
+        crate::dom::canvas_shadow_styles::set_shadow_color(cx, this, a0)?;
+        cx.ret(())
+    });
+}
+
+#[allow(non_snake_case, unused_variables, clippy::let_unit_value, clippy::unit_arg)]
+fn op__OffscreenCanvasRenderingContext2D__clearRect(scope: &mut v8::PinScope, args: v8::FunctionCallbackArguments, mut rv: v8::ReturnValue) {
+    cv::call(scope, &args, &mut rv, |cx, args| {
+        let this = cx.this(args, Iface::OffscreenCanvasRenderingContext2D)?;
+        if args.length() <= 0 { return Err(cv::Error::args("OffscreenCanvasRenderingContext2D.clearRect", 0)); }
+        let a0: f64 = { let v = args.get(0); cv::float(cx, v, false)? };
+        if args.length() <= 1 { return Err(cv::Error::args("OffscreenCanvasRenderingContext2D.clearRect", 1)); }
+        let a1: f64 = { let v = args.get(1); cv::float(cx, v, false)? };
+        if args.length() <= 2 { return Err(cv::Error::args("OffscreenCanvasRenderingContext2D.clearRect", 2)); }
+        let a2: f64 = { let v = args.get(2); cv::float(cx, v, false)? };
+        if args.length() <= 3 { return Err(cv::Error::args("OffscreenCanvasRenderingContext2D.clearRect", 3)); }
+        let a3: f64 = { let v = args.get(3); cv::float(cx, v, false)? };
+        let r: () = crate::dom::canvas_rect::clear_rect(cx, this, a0, a1, a2, a3)?;
+        cx.ret(r)
+    });
+}
+
+#[allow(non_snake_case, unused_variables, clippy::let_unit_value, clippy::unit_arg)]
+fn op__OffscreenCanvasRenderingContext2D__fillRect(scope: &mut v8::PinScope, args: v8::FunctionCallbackArguments, mut rv: v8::ReturnValue) {
+    cv::call(scope, &args, &mut rv, |cx, args| {
+        let this = cx.this(args, Iface::OffscreenCanvasRenderingContext2D)?;
+        if args.length() <= 0 { return Err(cv::Error::args("OffscreenCanvasRenderingContext2D.fillRect", 0)); }
+        let a0: f64 = { let v = args.get(0); cv::float(cx, v, false)? };
+        if args.length() <= 1 { return Err(cv::Error::args("OffscreenCanvasRenderingContext2D.fillRect", 1)); }
+        let a1: f64 = { let v = args.get(1); cv::float(cx, v, false)? };
+        if args.length() <= 2 { return Err(cv::Error::args("OffscreenCanvasRenderingContext2D.fillRect", 2)); }
+        let a2: f64 = { let v = args.get(2); cv::float(cx, v, false)? };
+        if args.length() <= 3 { return Err(cv::Error::args("OffscreenCanvasRenderingContext2D.fillRect", 3)); }
+        let a3: f64 = { let v = args.get(3); cv::float(cx, v, false)? };
+        let r: () = crate::dom::canvas_rect::fill_rect(cx, this, a0, a1, a2, a3)?;
+        cx.ret(r)
+    });
+}
+
+#[allow(non_snake_case, unused_variables, clippy::let_unit_value, clippy::unit_arg)]
+fn op__OffscreenCanvasRenderingContext2D__strokeRect(scope: &mut v8::PinScope, args: v8::FunctionCallbackArguments, mut rv: v8::ReturnValue) {
+    cv::call(scope, &args, &mut rv, |cx, args| {
+        let this = cx.this(args, Iface::OffscreenCanvasRenderingContext2D)?;
+        if args.length() <= 0 { return Err(cv::Error::args("OffscreenCanvasRenderingContext2D.strokeRect", 0)); }
+        let a0: f64 = { let v = args.get(0); cv::float(cx, v, false)? };
+        if args.length() <= 1 { return Err(cv::Error::args("OffscreenCanvasRenderingContext2D.strokeRect", 1)); }
+        let a1: f64 = { let v = args.get(1); cv::float(cx, v, false)? };
+        if args.length() <= 2 { return Err(cv::Error::args("OffscreenCanvasRenderingContext2D.strokeRect", 2)); }
+        let a2: f64 = { let v = args.get(2); cv::float(cx, v, false)? };
+        if args.length() <= 3 { return Err(cv::Error::args("OffscreenCanvasRenderingContext2D.strokeRect", 3)); }
+        let a3: f64 = { let v = args.get(3); cv::float(cx, v, false)? };
+        let r: () = crate::dom::canvas_rect::stroke_rect(cx, this, a0, a1, a2, a3)?;
+        cx.ret(r)
+    });
+}
+
+#[allow(non_snake_case, unused_variables, clippy::let_unit_value, clippy::unit_arg)]
+fn op__OffscreenCanvasRenderingContext2D__beginPath(scope: &mut v8::PinScope, args: v8::FunctionCallbackArguments, mut rv: v8::ReturnValue) {
+    cv::call(scope, &args, &mut rv, |cx, args| {
+        let this = cx.this(args, Iface::OffscreenCanvasRenderingContext2D)?;
+        let r: () = crate::dom::canvas_draw_path::begin_path(cx, this)?;
+        cx.ret(r)
+    });
+}
+
+#[allow(non_snake_case, unused_variables, clippy::let_unit_value, clippy::unit_arg)]
+fn op__OffscreenCanvasRenderingContext2D__fill(scope: &mut v8::PinScope, args: v8::FunctionCallbackArguments, mut rv: v8::ReturnValue) {
+    cv::call(scope, &args, &mut rv, |cx, args| {
+        let this = cx.this(args, Iface::OffscreenCanvasRenderingContext2D)?;
+        if args.length() >= 1 && cv::obj(cx, args.get(0), Iface::Path2D).is_ok() {
+        if args.length() <= 0 { return Err(cv::Error::args("OffscreenCanvasRenderingContext2D.fill", 0)); }
+        let a0: Obj = { let v = args.get(0); cv::obj(cx, v, Iface::Path2D)? };
+        let a1: String = { let v = args.get(1); if v.is_undefined() { "nonzero".to_string() } else { cv::string(cx, v)? } };
+        let r: () = crate::dom::canvas_draw_path::fill_path_fill_rule(cx, this, a0, a1)?;
+        return cx.ret(r);
+        }
+        let a0: String = { let v = args.get(0); if v.is_undefined() { "nonzero".to_string() } else { cv::string(cx, v)? } };
+        let r: () = crate::dom::canvas_draw_path::fill(cx, this, a0)?;
+        cx.ret(r)
+    });
+}
+
+#[allow(non_snake_case, unused_variables, clippy::let_unit_value, clippy::unit_arg)]
+fn op__OffscreenCanvasRenderingContext2D__stroke(scope: &mut v8::PinScope, args: v8::FunctionCallbackArguments, mut rv: v8::ReturnValue) {
+    cv::call(scope, &args, &mut rv, |cx, args| {
+        let this = cx.this(args, Iface::OffscreenCanvasRenderingContext2D)?;
+        let a0: Option<Obj> = { let v = args.get(0); if v.is_undefined() { None } else { Some(cv::obj(cx, v, Iface::Path2D)?) } };
+        let r: () = crate::dom::canvas_draw_path::stroke(cx, this, a0)?;
+        cx.ret(r)
+    });
+}
+
+#[allow(non_snake_case, unused_variables, clippy::let_unit_value, clippy::unit_arg)]
+fn op__OffscreenCanvasRenderingContext2D__clip(scope: &mut v8::PinScope, args: v8::FunctionCallbackArguments, mut rv: v8::ReturnValue) {
+    cv::call(scope, &args, &mut rv, |cx, args| {
+        let this = cx.this(args, Iface::OffscreenCanvasRenderingContext2D)?;
+        if args.length() >= 1 && cv::obj(cx, args.get(0), Iface::Path2D).is_ok() {
+        if args.length() <= 0 { return Err(cv::Error::args("OffscreenCanvasRenderingContext2D.clip", 0)); }
+        let a0: Obj = { let v = args.get(0); cv::obj(cx, v, Iface::Path2D)? };
+        let a1: String = { let v = args.get(1); if v.is_undefined() { "nonzero".to_string() } else { cv::string(cx, v)? } };
+        let r: () = crate::dom::canvas_draw_path::clip_path_fill_rule(cx, this, a0, a1)?;
+        return cx.ret(r);
+        }
+        let a0: String = { let v = args.get(0); if v.is_undefined() { "nonzero".to_string() } else { cv::string(cx, v)? } };
+        let r: () = crate::dom::canvas_draw_path::clip(cx, this, a0)?;
+        cx.ret(r)
+    });
+}
+
+#[allow(non_snake_case, unused_variables, clippy::let_unit_value, clippy::unit_arg)]
+fn op__OffscreenCanvasRenderingContext2D__isPointInPath(scope: &mut v8::PinScope, args: v8::FunctionCallbackArguments, mut rv: v8::ReturnValue) {
+    cv::call(scope, &args, &mut rv, |cx, args| {
+        let this = cx.this(args, Iface::OffscreenCanvasRenderingContext2D)?;
+        if args.length() >= 3 && cv::obj(cx, args.get(0), Iface::Path2D).is_ok() {
+        if args.length() <= 0 { return Err(cv::Error::args("OffscreenCanvasRenderingContext2D.isPointInPath", 0)); }
+        let a0: Obj = { let v = args.get(0); cv::obj(cx, v, Iface::Path2D)? };
+        if args.length() <= 1 { return Err(cv::Error::args("OffscreenCanvasRenderingContext2D.isPointInPath", 1)); }
+        let a1: f64 = { let v = args.get(1); cv::float(cx, v, false)? };
+        if args.length() <= 2 { return Err(cv::Error::args("OffscreenCanvasRenderingContext2D.isPointInPath", 2)); }
+        let a2: f64 = { let v = args.get(2); cv::float(cx, v, false)? };
+        let a3: String = { let v = args.get(3); if v.is_undefined() { "nonzero".to_string() } else { cv::string(cx, v)? } };
+        let r: bool = crate::dom::canvas_draw_path::is_point_in_path_path_x_y_fill_rule(cx, this, a0, a1, a2, a3)?;
+        return cx.ret(r);
+        }
+        if args.length() <= 0 { return Err(cv::Error::args("OffscreenCanvasRenderingContext2D.isPointInPath", 0)); }
+        let a0: f64 = { let v = args.get(0); cv::float(cx, v, false)? };
+        if args.length() <= 1 { return Err(cv::Error::args("OffscreenCanvasRenderingContext2D.isPointInPath", 1)); }
+        let a1: f64 = { let v = args.get(1); cv::float(cx, v, false)? };
+        let a2: String = { let v = args.get(2); if v.is_undefined() { "nonzero".to_string() } else { cv::string(cx, v)? } };
+        let r: bool = crate::dom::canvas_draw_path::is_point_in_path(cx, this, a0, a1, a2)?;
+        cx.ret(r)
+    });
+}
+
+#[allow(non_snake_case, unused_variables, clippy::let_unit_value, clippy::unit_arg)]
+fn op__OffscreenCanvasRenderingContext2D__isPointInStroke(scope: &mut v8::PinScope, args: v8::FunctionCallbackArguments, mut rv: v8::ReturnValue) {
+    cv::call(scope, &args, &mut rv, |cx, args| {
+        let this = cx.this(args, Iface::OffscreenCanvasRenderingContext2D)?;
+        if args.length() >= 3 {
+        if args.length() <= 0 { return Err(cv::Error::args("OffscreenCanvasRenderingContext2D.isPointInStroke", 0)); }
+        let a0: Obj = { let v = args.get(0); cv::obj(cx, v, Iface::Path2D)? };
+        if args.length() <= 1 { return Err(cv::Error::args("OffscreenCanvasRenderingContext2D.isPointInStroke", 1)); }
+        let a1: f64 = { let v = args.get(1); cv::float(cx, v, false)? };
+        if args.length() <= 2 { return Err(cv::Error::args("OffscreenCanvasRenderingContext2D.isPointInStroke", 2)); }
+        let a2: f64 = { let v = args.get(2); cv::float(cx, v, false)? };
+        let r: bool = crate::dom::canvas_draw_path::is_point_in_stroke_path_x_y(cx, this, a0, a1, a2)?;
+        return cx.ret(r);
+        }
+        if args.length() <= 0 { return Err(cv::Error::args("OffscreenCanvasRenderingContext2D.isPointInStroke", 0)); }
+        let a0: f64 = { let v = args.get(0); cv::float(cx, v, false)? };
+        if args.length() <= 1 { return Err(cv::Error::args("OffscreenCanvasRenderingContext2D.isPointInStroke", 1)); }
+        let a1: f64 = { let v = args.get(1); cv::float(cx, v, false)? };
+        let r: bool = crate::dom::canvas_draw_path::is_point_in_stroke(cx, this, a0, a1)?;
+        cx.ret(r)
+    });
+}
+
+#[allow(non_snake_case, unused_variables, clippy::let_unit_value, clippy::unit_arg)]
+fn op__OffscreenCanvasRenderingContext2D__fillText(scope: &mut v8::PinScope, args: v8::FunctionCallbackArguments, mut rv: v8::ReturnValue) {
+    cv::call(scope, &args, &mut rv, |cx, args| {
+        let this = cx.this(args, Iface::OffscreenCanvasRenderingContext2D)?;
+        if args.length() <= 0 { return Err(cv::Error::args("OffscreenCanvasRenderingContext2D.fillText", 0)); }
+        let a0: String = { let v = args.get(0); cv::string(cx, v)? };
+        if args.length() <= 1 { return Err(cv::Error::args("OffscreenCanvasRenderingContext2D.fillText", 1)); }
+        let a1: f64 = { let v = args.get(1); cv::float(cx, v, false)? };
+        if args.length() <= 2 { return Err(cv::Error::args("OffscreenCanvasRenderingContext2D.fillText", 2)); }
+        let a2: f64 = { let v = args.get(2); cv::float(cx, v, false)? };
+        let a3: Option<f64> = { let v = args.get(3); if v.is_undefined() { None } else { Some(cv::float(cx, v, false)?) } };
+        let r: () = crate::dom::canvas_text::fill_text(cx, this, a0, a1, a2, a3)?;
+        cx.ret(r)
+    });
+}
+
+#[allow(non_snake_case, unused_variables, clippy::let_unit_value, clippy::unit_arg)]
+fn op__OffscreenCanvasRenderingContext2D__strokeText(scope: &mut v8::PinScope, args: v8::FunctionCallbackArguments, mut rv: v8::ReturnValue) {
+    cv::call(scope, &args, &mut rv, |cx, args| {
+        let this = cx.this(args, Iface::OffscreenCanvasRenderingContext2D)?;
+        if args.length() <= 0 { return Err(cv::Error::args("OffscreenCanvasRenderingContext2D.strokeText", 0)); }
+        let a0: String = { let v = args.get(0); cv::string(cx, v)? };
+        if args.length() <= 1 { return Err(cv::Error::args("OffscreenCanvasRenderingContext2D.strokeText", 1)); }
+        let a1: f64 = { let v = args.get(1); cv::float(cx, v, false)? };
+        if args.length() <= 2 { return Err(cv::Error::args("OffscreenCanvasRenderingContext2D.strokeText", 2)); }
+        let a2: f64 = { let v = args.get(2); cv::float(cx, v, false)? };
+        let a3: Option<f64> = { let v = args.get(3); if v.is_undefined() { None } else { Some(cv::float(cx, v, false)?) } };
+        let r: () = crate::dom::canvas_text::stroke_text(cx, this, a0, a1, a2, a3)?;
+        cx.ret(r)
+    });
+}
+
+#[allow(non_snake_case, unused_variables, clippy::let_unit_value, clippy::unit_arg)]
+fn op__OffscreenCanvasRenderingContext2D__measureText(scope: &mut v8::PinScope, args: v8::FunctionCallbackArguments, mut rv: v8::ReturnValue) {
+    cv::call(scope, &args, &mut rv, |cx, args| {
+        let this = cx.this(args, Iface::OffscreenCanvasRenderingContext2D)?;
+        if args.length() <= 0 { return Err(cv::Error::args("OffscreenCanvasRenderingContext2D.measureText", 0)); }
+        let a0: String = { let v = args.get(0); cv::string(cx, v)? };
+        let r: Obj = crate::dom::canvas_text::measure_text(cx, this, a0)?;
+        cx.ret(r)
+    });
+}
+
+#[allow(non_snake_case, unused_variables, clippy::let_unit_value, clippy::unit_arg)]
+fn op__OffscreenCanvasRenderingContext2D__drawImage(scope: &mut v8::PinScope, args: v8::FunctionCallbackArguments, mut rv: v8::ReturnValue) {
+    cv::call(scope, &args, &mut rv, |cx, args| {
+        let this = cx.this(args, Iface::OffscreenCanvasRenderingContext2D)?;
+        if args.length() <= 0 { return Err(cv::Error::args("OffscreenCanvasRenderingContext2D.drawImage", 0)); }
+        let a0: Value = { let v = args.get(0); cv::value(cx, v) };
+        if args.length() <= 1 { return Err(cv::Error::args("OffscreenCanvasRenderingContext2D.drawImage", 1)); }
+        let a1: f64 = { let v = args.get(1); cv::float(cx, v, false)? };
+        if args.length() <= 2 { return Err(cv::Error::args("OffscreenCanvasRenderingContext2D.drawImage", 2)); }
+        let a2: f64 = { let v = args.get(2); cv::float(cx, v, false)? };
+        let a3: Option<f64> = { let v = args.get(3); if v.is_undefined() { None } else { Some(cv::float(cx, v, false)?) } };
+        let a4: Option<f64> = { let v = args.get(4); if v.is_undefined() { None } else { Some(cv::float(cx, v, false)?) } };
+        let a5: Option<f64> = { let v = args.get(5); if v.is_undefined() { None } else { Some(cv::float(cx, v, false)?) } };
+        let a6: Option<f64> = { let v = args.get(6); if v.is_undefined() { None } else { Some(cv::float(cx, v, false)?) } };
+        let a7: Option<f64> = { let v = args.get(7); if v.is_undefined() { None } else { Some(cv::float(cx, v, false)?) } };
+        let a8: Option<f64> = { let v = args.get(8); if v.is_undefined() { None } else { Some(cv::float(cx, v, false)?) } };
+        let r: () = crate::dom::canvas_draw_image::draw_image(cx, this, a0, a1, a2, a3, a4, a5, a6, a7, a8)?;
+        cx.ret(r)
+    });
+}
+
+#[allow(non_snake_case, unused_variables, clippy::let_unit_value, clippy::unit_arg)]
+fn op__OffscreenCanvasRenderingContext2D__createImageData(scope: &mut v8::PinScope, args: v8::FunctionCallbackArguments, mut rv: v8::ReturnValue) {
+    cv::call(scope, &args, &mut rv, |cx, args| {
+        let this = cx.this(args, Iface::OffscreenCanvasRenderingContext2D)?;
+        if args.length() >= 1 && cv::obj(cx, args.get(0), Iface::ImageData).is_ok() {
+        if args.length() <= 0 { return Err(cv::Error::args("OffscreenCanvasRenderingContext2D.createImageData", 0)); }
+        let a0: Value = { let v = args.get(0); { cv::obj(cx, v, Iface::ImageData)?; cv::value(cx, v) } };
+        let r: Value = crate::dom::canvas_image_data::create_image_data_image_data(cx, this, a0)?;
+        return cx.ret(r);
+        }
+        if args.length() <= 0 { return Err(cv::Error::args("OffscreenCanvasRenderingContext2D.createImageData", 0)); }
+        let a0: i32 = { let v = args.get(0); cv::int_enforced::<i32>(cx, v)? };
+        if args.length() <= 1 { return Err(cv::Error::args("OffscreenCanvasRenderingContext2D.createImageData", 1)); }
+        let a1: i32 = { let v = args.get(1); cv::int_enforced::<i32>(cx, v)? };
+        let a2: ImageDataSettings = { let v = args.get(2); if v.is_undefined() { ImageDataSettings::default() } else { dict_image_data_settings(cx, v)? } };
+        let r: Value = crate::dom::canvas_image_data::create_image_data(cx, this, a0, a1, a2)?;
+        cx.ret(r)
+    });
+}
+
+#[allow(non_snake_case, unused_variables, clippy::let_unit_value, clippy::unit_arg)]
+fn op__OffscreenCanvasRenderingContext2D__getImageData(scope: &mut v8::PinScope, args: v8::FunctionCallbackArguments, mut rv: v8::ReturnValue) {
+    cv::call(scope, &args, &mut rv, |cx, args| {
+        let this = cx.this(args, Iface::OffscreenCanvasRenderingContext2D)?;
+        if args.length() <= 0 { return Err(cv::Error::args("OffscreenCanvasRenderingContext2D.getImageData", 0)); }
+        let a0: i32 = { let v = args.get(0); cv::int_enforced::<i32>(cx, v)? };
+        if args.length() <= 1 { return Err(cv::Error::args("OffscreenCanvasRenderingContext2D.getImageData", 1)); }
+        let a1: i32 = { let v = args.get(1); cv::int_enforced::<i32>(cx, v)? };
+        if args.length() <= 2 { return Err(cv::Error::args("OffscreenCanvasRenderingContext2D.getImageData", 2)); }
+        let a2: i32 = { let v = args.get(2); cv::int_enforced::<i32>(cx, v)? };
+        if args.length() <= 3 { return Err(cv::Error::args("OffscreenCanvasRenderingContext2D.getImageData", 3)); }
+        let a3: i32 = { let v = args.get(3); cv::int_enforced::<i32>(cx, v)? };
+        let a4: ImageDataSettings = { let v = args.get(4); if v.is_undefined() { ImageDataSettings::default() } else { dict_image_data_settings(cx, v)? } };
+        let r: Value = crate::dom::canvas_image_data::get_image_data(cx, this, a0, a1, a2, a3, a4)?;
+        cx.ret(r)
+    });
+}
+
+#[allow(non_snake_case, unused_variables, clippy::let_unit_value, clippy::unit_arg)]
+fn op__OffscreenCanvasRenderingContext2D__putImageData(scope: &mut v8::PinScope, args: v8::FunctionCallbackArguments, mut rv: v8::ReturnValue) {
+    cv::call(scope, &args, &mut rv, |cx, args| {
+        let this = cx.this(args, Iface::OffscreenCanvasRenderingContext2D)?;
+        if args.length() <= 0 { return Err(cv::Error::args("OffscreenCanvasRenderingContext2D.putImageData", 0)); }
+        let a0: Value = { let v = args.get(0); { cv::obj(cx, v, Iface::ImageData)?; cv::value(cx, v) } };
+        if args.length() <= 1 { return Err(cv::Error::args("OffscreenCanvasRenderingContext2D.putImageData", 1)); }
+        let a1: i32 = { let v = args.get(1); cv::int_enforced::<i32>(cx, v)? };
+        if args.length() <= 2 { return Err(cv::Error::args("OffscreenCanvasRenderingContext2D.putImageData", 2)); }
+        let a2: i32 = { let v = args.get(2); cv::int_enforced::<i32>(cx, v)? };
+        let a3: Option<i32> = { let v = args.get(3); if v.is_undefined() { None } else { Some(cv::int_enforced::<i32>(cx, v)?) } };
+        let a4: Option<i32> = { let v = args.get(4); if v.is_undefined() { None } else { Some(cv::int_enforced::<i32>(cx, v)?) } };
+        let a5: Option<i32> = { let v = args.get(5); if v.is_undefined() { None } else { Some(cv::int_enforced::<i32>(cx, v)?) } };
+        let a6: Option<i32> = { let v = args.get(6); if v.is_undefined() { None } else { Some(cv::int_enforced::<i32>(cx, v)?) } };
+        let r: () = crate::dom::canvas_image_data::put_image_data(cx, this, a0, a1, a2, a3, a4, a5, a6)?;
+        cx.ret(r)
+    });
+}
+
+#[allow(non_snake_case, unused_variables, clippy::let_unit_value, clippy::unit_arg)]
+fn get__OffscreenCanvasRenderingContext2D__lineWidth(scope: &mut v8::PinScope, args: v8::FunctionCallbackArguments, mut rv: v8::ReturnValue) {
+    cv::call(scope, &args, &mut rv, |cx, args| {
+        let this = cx.this(args, Iface::OffscreenCanvasRenderingContext2D)?;
+        let r: f64 = crate::dom::canvas_path_drawing_styles::get_line_width(cx, this)?;
+        cx.ret(r)
+    });
+}
+
+#[allow(non_snake_case, unused_variables, clippy::let_unit_value, clippy::unit_arg)]
+fn set__OffscreenCanvasRenderingContext2D__lineWidth(scope: &mut v8::PinScope, args: v8::FunctionCallbackArguments, mut rv: v8::ReturnValue) {
+    cv::call(scope, &args, &mut rv, |cx, args| {
+        let this = cx.this(args, Iface::OffscreenCanvasRenderingContext2D)?;
+        let v = args.get(0);
+        let a0: f64 = cv::float(cx, v, false)?;
+        crate::dom::canvas_path_drawing_styles::set_line_width(cx, this, a0)?;
+        cx.ret(())
+    });
+}
+
+#[allow(non_snake_case, unused_variables, clippy::let_unit_value, clippy::unit_arg)]
+fn get__OffscreenCanvasRenderingContext2D__lineCap(scope: &mut v8::PinScope, args: v8::FunctionCallbackArguments, mut rv: v8::ReturnValue) {
+    cv::call(scope, &args, &mut rv, |cx, args| {
+        let this = cx.this(args, Iface::OffscreenCanvasRenderingContext2D)?;
+        let r: String = crate::dom::canvas_path_drawing_styles::get_line_cap(cx, this)?;
+        cx.ret(r)
+    });
+}
+
+#[allow(non_snake_case, unused_variables, clippy::let_unit_value, clippy::unit_arg)]
+fn set__OffscreenCanvasRenderingContext2D__lineCap(scope: &mut v8::PinScope, args: v8::FunctionCallbackArguments, mut rv: v8::ReturnValue) {
+    cv::call(scope, &args, &mut rv, |cx, args| {
+        let this = cx.this(args, Iface::OffscreenCanvasRenderingContext2D)?;
+        let v = args.get(0);
+        let a0: String = cv::string(cx, v)?;
+        crate::dom::canvas_path_drawing_styles::set_line_cap(cx, this, a0)?;
+        cx.ret(())
+    });
+}
+
+#[allow(non_snake_case, unused_variables, clippy::let_unit_value, clippy::unit_arg)]
+fn get__OffscreenCanvasRenderingContext2D__lineJoin(scope: &mut v8::PinScope, args: v8::FunctionCallbackArguments, mut rv: v8::ReturnValue) {
+    cv::call(scope, &args, &mut rv, |cx, args| {
+        let this = cx.this(args, Iface::OffscreenCanvasRenderingContext2D)?;
+        let r: String = crate::dom::canvas_path_drawing_styles::get_line_join(cx, this)?;
+        cx.ret(r)
+    });
+}
+
+#[allow(non_snake_case, unused_variables, clippy::let_unit_value, clippy::unit_arg)]
+fn set__OffscreenCanvasRenderingContext2D__lineJoin(scope: &mut v8::PinScope, args: v8::FunctionCallbackArguments, mut rv: v8::ReturnValue) {
+    cv::call(scope, &args, &mut rv, |cx, args| {
+        let this = cx.this(args, Iface::OffscreenCanvasRenderingContext2D)?;
+        let v = args.get(0);
+        let a0: String = cv::string(cx, v)?;
+        crate::dom::canvas_path_drawing_styles::set_line_join(cx, this, a0)?;
+        cx.ret(())
+    });
+}
+
+#[allow(non_snake_case, unused_variables, clippy::let_unit_value, clippy::unit_arg)]
+fn get__OffscreenCanvasRenderingContext2D__miterLimit(scope: &mut v8::PinScope, args: v8::FunctionCallbackArguments, mut rv: v8::ReturnValue) {
+    cv::call(scope, &args, &mut rv, |cx, args| {
+        let this = cx.this(args, Iface::OffscreenCanvasRenderingContext2D)?;
+        let r: f64 = crate::dom::canvas_path_drawing_styles::get_miter_limit(cx, this)?;
+        cx.ret(r)
+    });
+}
+
+#[allow(non_snake_case, unused_variables, clippy::let_unit_value, clippy::unit_arg)]
+fn set__OffscreenCanvasRenderingContext2D__miterLimit(scope: &mut v8::PinScope, args: v8::FunctionCallbackArguments, mut rv: v8::ReturnValue) {
+    cv::call(scope, &args, &mut rv, |cx, args| {
+        let this = cx.this(args, Iface::OffscreenCanvasRenderingContext2D)?;
+        let v = args.get(0);
+        let a0: f64 = cv::float(cx, v, false)?;
+        crate::dom::canvas_path_drawing_styles::set_miter_limit(cx, this, a0)?;
+        cx.ret(())
+    });
+}
+
+#[allow(non_snake_case, unused_variables, clippy::let_unit_value, clippy::unit_arg)]
+fn op__OffscreenCanvasRenderingContext2D__setLineDash(scope: &mut v8::PinScope, args: v8::FunctionCallbackArguments, mut rv: v8::ReturnValue) {
+    cv::call(scope, &args, &mut rv, |cx, args| {
+        let this = cx.this(args, Iface::OffscreenCanvasRenderingContext2D)?;
+        if args.length() <= 0 { return Err(cv::Error::args("OffscreenCanvasRenderingContext2D.setLineDash", 0)); }
+        let a0: Vec<f64> = { let v = args.get(0); cv::seq(cx, v, |cx, v| Ok(cv::float(cx, v, false)?))? };
+        let r: () = crate::dom::canvas_path_drawing_styles::set_line_dash(cx, this, a0)?;
+        cx.ret(r)
+    });
+}
+
+#[allow(non_snake_case, unused_variables, clippy::let_unit_value, clippy::unit_arg)]
+fn op__OffscreenCanvasRenderingContext2D__getLineDash(scope: &mut v8::PinScope, args: v8::FunctionCallbackArguments, mut rv: v8::ReturnValue) {
+    cv::call(scope, &args, &mut rv, |cx, args| {
+        let this = cx.this(args, Iface::OffscreenCanvasRenderingContext2D)?;
+        let r: Vec<f64> = crate::dom::canvas_path_drawing_styles::get_line_dash(cx, this)?;
+        cx.ret(r)
+    });
+}
+
+#[allow(non_snake_case, unused_variables, clippy::let_unit_value, clippy::unit_arg)]
+fn get__OffscreenCanvasRenderingContext2D__lineDashOffset(scope: &mut v8::PinScope, args: v8::FunctionCallbackArguments, mut rv: v8::ReturnValue) {
+    cv::call(scope, &args, &mut rv, |cx, args| {
+        let this = cx.this(args, Iface::OffscreenCanvasRenderingContext2D)?;
+        let r: f64 = crate::dom::canvas_path_drawing_styles::get_line_dash_offset(cx, this)?;
+        cx.ret(r)
+    });
+}
+
+#[allow(non_snake_case, unused_variables, clippy::let_unit_value, clippy::unit_arg)]
+fn set__OffscreenCanvasRenderingContext2D__lineDashOffset(scope: &mut v8::PinScope, args: v8::FunctionCallbackArguments, mut rv: v8::ReturnValue) {
+    cv::call(scope, &args, &mut rv, |cx, args| {
+        let this = cx.this(args, Iface::OffscreenCanvasRenderingContext2D)?;
+        let v = args.get(0);
+        let a0: f64 = cv::float(cx, v, false)?;
+        crate::dom::canvas_path_drawing_styles::set_line_dash_offset(cx, this, a0)?;
+        cx.ret(())
+    });
+}
+
+#[allow(non_snake_case, unused_variables, clippy::let_unit_value, clippy::unit_arg)]
+fn get__OffscreenCanvasRenderingContext2D__font(scope: &mut v8::PinScope, args: v8::FunctionCallbackArguments, mut rv: v8::ReturnValue) {
+    cv::call(scope, &args, &mut rv, |cx, args| {
+        let this = cx.this(args, Iface::OffscreenCanvasRenderingContext2D)?;
+        let r: String = crate::dom::canvas_text_drawing_styles::get_font(cx, this)?;
+        cx.ret(r)
+    });
+}
+
+#[allow(non_snake_case, unused_variables, clippy::let_unit_value, clippy::unit_arg)]
+fn set__OffscreenCanvasRenderingContext2D__font(scope: &mut v8::PinScope, args: v8::FunctionCallbackArguments, mut rv: v8::ReturnValue) {
+    cv::call(scope, &args, &mut rv, |cx, args| {
+        let this = cx.this(args, Iface::OffscreenCanvasRenderingContext2D)?;
+        let v = args.get(0);
+        let a0: String = cv::string(cx, v)?;
+        crate::dom::canvas_text_drawing_styles::set_font(cx, this, a0)?;
+        cx.ret(())
+    });
+}
+
+#[allow(non_snake_case, unused_variables, clippy::let_unit_value, clippy::unit_arg)]
+fn get__OffscreenCanvasRenderingContext2D__textAlign(scope: &mut v8::PinScope, args: v8::FunctionCallbackArguments, mut rv: v8::ReturnValue) {
+    cv::call(scope, &args, &mut rv, |cx, args| {
+        let this = cx.this(args, Iface::OffscreenCanvasRenderingContext2D)?;
+        let r: String = crate::dom::canvas_text_drawing_styles::get_text_align(cx, this)?;
+        cx.ret(r)
+    });
+}
+
+#[allow(non_snake_case, unused_variables, clippy::let_unit_value, clippy::unit_arg)]
+fn set__OffscreenCanvasRenderingContext2D__textAlign(scope: &mut v8::PinScope, args: v8::FunctionCallbackArguments, mut rv: v8::ReturnValue) {
+    cv::call(scope, &args, &mut rv, |cx, args| {
+        let this = cx.this(args, Iface::OffscreenCanvasRenderingContext2D)?;
+        let v = args.get(0);
+        let a0: String = cv::string(cx, v)?;
+        crate::dom::canvas_text_drawing_styles::set_text_align(cx, this, a0)?;
+        cx.ret(())
+    });
+}
+
+#[allow(non_snake_case, unused_variables, clippy::let_unit_value, clippy::unit_arg)]
+fn get__OffscreenCanvasRenderingContext2D__textBaseline(scope: &mut v8::PinScope, args: v8::FunctionCallbackArguments, mut rv: v8::ReturnValue) {
+    cv::call(scope, &args, &mut rv, |cx, args| {
+        let this = cx.this(args, Iface::OffscreenCanvasRenderingContext2D)?;
+        let r: String = crate::dom::canvas_text_drawing_styles::get_text_baseline(cx, this)?;
+        cx.ret(r)
+    });
+}
+
+#[allow(non_snake_case, unused_variables, clippy::let_unit_value, clippy::unit_arg)]
+fn set__OffscreenCanvasRenderingContext2D__textBaseline(scope: &mut v8::PinScope, args: v8::FunctionCallbackArguments, mut rv: v8::ReturnValue) {
+    cv::call(scope, &args, &mut rv, |cx, args| {
+        let this = cx.this(args, Iface::OffscreenCanvasRenderingContext2D)?;
+        let v = args.get(0);
+        let a0: String = cv::string(cx, v)?;
+        crate::dom::canvas_text_drawing_styles::set_text_baseline(cx, this, a0)?;
+        cx.ret(())
+    });
+}
+
+#[allow(non_snake_case, unused_variables, clippy::let_unit_value, clippy::unit_arg)]
+fn op__OffscreenCanvasRenderingContext2D__closePath(scope: &mut v8::PinScope, args: v8::FunctionCallbackArguments, mut rv: v8::ReturnValue) {
+    cv::call(scope, &args, &mut rv, |cx, args| {
+        let this = cx.this(args, Iface::OffscreenCanvasRenderingContext2D)?;
+        let r: () = crate::dom::canvas_path::close_path(cx, this)?;
+        cx.ret(r)
+    });
+}
+
+#[allow(non_snake_case, unused_variables, clippy::let_unit_value, clippy::unit_arg)]
+fn op__OffscreenCanvasRenderingContext2D__moveTo(scope: &mut v8::PinScope, args: v8::FunctionCallbackArguments, mut rv: v8::ReturnValue) {
+    cv::call(scope, &args, &mut rv, |cx, args| {
+        let this = cx.this(args, Iface::OffscreenCanvasRenderingContext2D)?;
+        if args.length() <= 0 { return Err(cv::Error::args("OffscreenCanvasRenderingContext2D.moveTo", 0)); }
+        let a0: f64 = { let v = args.get(0); cv::float(cx, v, false)? };
+        if args.length() <= 1 { return Err(cv::Error::args("OffscreenCanvasRenderingContext2D.moveTo", 1)); }
+        let a1: f64 = { let v = args.get(1); cv::float(cx, v, false)? };
+        let r: () = crate::dom::canvas_path::move_to(cx, this, a0, a1)?;
+        cx.ret(r)
+    });
+}
+
+#[allow(non_snake_case, unused_variables, clippy::let_unit_value, clippy::unit_arg)]
+fn op__OffscreenCanvasRenderingContext2D__lineTo(scope: &mut v8::PinScope, args: v8::FunctionCallbackArguments, mut rv: v8::ReturnValue) {
+    cv::call(scope, &args, &mut rv, |cx, args| {
+        let this = cx.this(args, Iface::OffscreenCanvasRenderingContext2D)?;
+        if args.length() <= 0 { return Err(cv::Error::args("OffscreenCanvasRenderingContext2D.lineTo", 0)); }
+        let a0: f64 = { let v = args.get(0); cv::float(cx, v, false)? };
+        if args.length() <= 1 { return Err(cv::Error::args("OffscreenCanvasRenderingContext2D.lineTo", 1)); }
+        let a1: f64 = { let v = args.get(1); cv::float(cx, v, false)? };
+        let r: () = crate::dom::canvas_path::line_to(cx, this, a0, a1)?;
+        cx.ret(r)
+    });
+}
+
+#[allow(non_snake_case, unused_variables, clippy::let_unit_value, clippy::unit_arg)]
+fn op__OffscreenCanvasRenderingContext2D__quadraticCurveTo(scope: &mut v8::PinScope, args: v8::FunctionCallbackArguments, mut rv: v8::ReturnValue) {
+    cv::call(scope, &args, &mut rv, |cx, args| {
+        let this = cx.this(args, Iface::OffscreenCanvasRenderingContext2D)?;
+        if args.length() <= 0 { return Err(cv::Error::args("OffscreenCanvasRenderingContext2D.quadraticCurveTo", 0)); }
+        let a0: f64 = { let v = args.get(0); cv::float(cx, v, false)? };
+        if args.length() <= 1 { return Err(cv::Error::args("OffscreenCanvasRenderingContext2D.quadraticCurveTo", 1)); }
+        let a1: f64 = { let v = args.get(1); cv::float(cx, v, false)? };
+        if args.length() <= 2 { return Err(cv::Error::args("OffscreenCanvasRenderingContext2D.quadraticCurveTo", 2)); }
+        let a2: f64 = { let v = args.get(2); cv::float(cx, v, false)? };
+        if args.length() <= 3 { return Err(cv::Error::args("OffscreenCanvasRenderingContext2D.quadraticCurveTo", 3)); }
+        let a3: f64 = { let v = args.get(3); cv::float(cx, v, false)? };
+        let r: () = crate::dom::canvas_path::quadratic_curve_to(cx, this, a0, a1, a2, a3)?;
+        cx.ret(r)
+    });
+}
+
+#[allow(non_snake_case, unused_variables, clippy::let_unit_value, clippy::unit_arg)]
+fn op__OffscreenCanvasRenderingContext2D__bezierCurveTo(scope: &mut v8::PinScope, args: v8::FunctionCallbackArguments, mut rv: v8::ReturnValue) {
+    cv::call(scope, &args, &mut rv, |cx, args| {
+        let this = cx.this(args, Iface::OffscreenCanvasRenderingContext2D)?;
+        if args.length() <= 0 { return Err(cv::Error::args("OffscreenCanvasRenderingContext2D.bezierCurveTo", 0)); }
+        let a0: f64 = { let v = args.get(0); cv::float(cx, v, false)? };
+        if args.length() <= 1 { return Err(cv::Error::args("OffscreenCanvasRenderingContext2D.bezierCurveTo", 1)); }
+        let a1: f64 = { let v = args.get(1); cv::float(cx, v, false)? };
+        if args.length() <= 2 { return Err(cv::Error::args("OffscreenCanvasRenderingContext2D.bezierCurveTo", 2)); }
+        let a2: f64 = { let v = args.get(2); cv::float(cx, v, false)? };
+        if args.length() <= 3 { return Err(cv::Error::args("OffscreenCanvasRenderingContext2D.bezierCurveTo", 3)); }
+        let a3: f64 = { let v = args.get(3); cv::float(cx, v, false)? };
+        if args.length() <= 4 { return Err(cv::Error::args("OffscreenCanvasRenderingContext2D.bezierCurveTo", 4)); }
+        let a4: f64 = { let v = args.get(4); cv::float(cx, v, false)? };
+        if args.length() <= 5 { return Err(cv::Error::args("OffscreenCanvasRenderingContext2D.bezierCurveTo", 5)); }
+        let a5: f64 = { let v = args.get(5); cv::float(cx, v, false)? };
+        let r: () = crate::dom::canvas_path::bezier_curve_to(cx, this, a0, a1, a2, a3, a4, a5)?;
+        cx.ret(r)
+    });
+}
+
+#[allow(non_snake_case, unused_variables, clippy::let_unit_value, clippy::unit_arg)]
+fn op__OffscreenCanvasRenderingContext2D__arcTo(scope: &mut v8::PinScope, args: v8::FunctionCallbackArguments, mut rv: v8::ReturnValue) {
+    cv::call(scope, &args, &mut rv, |cx, args| {
+        let this = cx.this(args, Iface::OffscreenCanvasRenderingContext2D)?;
+        if args.length() <= 0 { return Err(cv::Error::args("OffscreenCanvasRenderingContext2D.arcTo", 0)); }
+        let a0: f64 = { let v = args.get(0); cv::float(cx, v, false)? };
+        if args.length() <= 1 { return Err(cv::Error::args("OffscreenCanvasRenderingContext2D.arcTo", 1)); }
+        let a1: f64 = { let v = args.get(1); cv::float(cx, v, false)? };
+        if args.length() <= 2 { return Err(cv::Error::args("OffscreenCanvasRenderingContext2D.arcTo", 2)); }
+        let a2: f64 = { let v = args.get(2); cv::float(cx, v, false)? };
+        if args.length() <= 3 { return Err(cv::Error::args("OffscreenCanvasRenderingContext2D.arcTo", 3)); }
+        let a3: f64 = { let v = args.get(3); cv::float(cx, v, false)? };
+        if args.length() <= 4 { return Err(cv::Error::args("OffscreenCanvasRenderingContext2D.arcTo", 4)); }
+        let a4: f64 = { let v = args.get(4); cv::float(cx, v, false)? };
+        let r: () = crate::dom::canvas_path::arc_to(cx, this, a0, a1, a2, a3, a4)?;
+        cx.ret(r)
+    });
+}
+
+#[allow(non_snake_case, unused_variables, clippy::let_unit_value, clippy::unit_arg)]
+fn op__OffscreenCanvasRenderingContext2D__rect(scope: &mut v8::PinScope, args: v8::FunctionCallbackArguments, mut rv: v8::ReturnValue) {
+    cv::call(scope, &args, &mut rv, |cx, args| {
+        let this = cx.this(args, Iface::OffscreenCanvasRenderingContext2D)?;
+        if args.length() <= 0 { return Err(cv::Error::args("OffscreenCanvasRenderingContext2D.rect", 0)); }
+        let a0: f64 = { let v = args.get(0); cv::float(cx, v, false)? };
+        if args.length() <= 1 { return Err(cv::Error::args("OffscreenCanvasRenderingContext2D.rect", 1)); }
+        let a1: f64 = { let v = args.get(1); cv::float(cx, v, false)? };
+        if args.length() <= 2 { return Err(cv::Error::args("OffscreenCanvasRenderingContext2D.rect", 2)); }
+        let a2: f64 = { let v = args.get(2); cv::float(cx, v, false)? };
+        if args.length() <= 3 { return Err(cv::Error::args("OffscreenCanvasRenderingContext2D.rect", 3)); }
+        let a3: f64 = { let v = args.get(3); cv::float(cx, v, false)? };
+        let r: () = crate::dom::canvas_path::rect(cx, this, a0, a1, a2, a3)?;
+        cx.ret(r)
+    });
+}
+
+#[allow(non_snake_case, unused_variables, clippy::let_unit_value, clippy::unit_arg)]
+fn op__OffscreenCanvasRenderingContext2D__roundRect(scope: &mut v8::PinScope, args: v8::FunctionCallbackArguments, mut rv: v8::ReturnValue) {
+    cv::call(scope, &args, &mut rv, |cx, args| {
+        let this = cx.this(args, Iface::OffscreenCanvasRenderingContext2D)?;
+        if args.length() <= 0 { return Err(cv::Error::args("OffscreenCanvasRenderingContext2D.roundRect", 0)); }
+        let a0: f64 = { let v = args.get(0); cv::float(cx, v, false)? };
+        if args.length() <= 1 { return Err(cv::Error::args("OffscreenCanvasRenderingContext2D.roundRect", 1)); }
+        let a1: f64 = { let v = args.get(1); cv::float(cx, v, false)? };
+        if args.length() <= 2 { return Err(cv::Error::args("OffscreenCanvasRenderingContext2D.roundRect", 2)); }
+        let a2: f64 = { let v = args.get(2); cv::float(cx, v, false)? };
+        if args.length() <= 3 { return Err(cv::Error::args("OffscreenCanvasRenderingContext2D.roundRect", 3)); }
+        let a3: f64 = { let v = args.get(3); cv::float(cx, v, false)? };
+        let a4: Value = { let v = args.get(4); if v.is_undefined() { cv::number_value(cx, 0 as f64) } else { cv::value(cx, v) } };
+        let r: () = crate::dom::canvas_path::round_rect(cx, this, a0, a1, a2, a3, a4)?;
+        cx.ret(r)
+    });
+}
+
+#[allow(non_snake_case, unused_variables, clippy::let_unit_value, clippy::unit_arg)]
+fn op__OffscreenCanvasRenderingContext2D__arc(scope: &mut v8::PinScope, args: v8::FunctionCallbackArguments, mut rv: v8::ReturnValue) {
+    cv::call(scope, &args, &mut rv, |cx, args| {
+        let this = cx.this(args, Iface::OffscreenCanvasRenderingContext2D)?;
+        if args.length() <= 0 { return Err(cv::Error::args("OffscreenCanvasRenderingContext2D.arc", 0)); }
+        let a0: f64 = { let v = args.get(0); cv::float(cx, v, false)? };
+        if args.length() <= 1 { return Err(cv::Error::args("OffscreenCanvasRenderingContext2D.arc", 1)); }
+        let a1: f64 = { let v = args.get(1); cv::float(cx, v, false)? };
+        if args.length() <= 2 { return Err(cv::Error::args("OffscreenCanvasRenderingContext2D.arc", 2)); }
+        let a2: f64 = { let v = args.get(2); cv::float(cx, v, false)? };
+        if args.length() <= 3 { return Err(cv::Error::args("OffscreenCanvasRenderingContext2D.arc", 3)); }
+        let a3: f64 = { let v = args.get(3); cv::float(cx, v, false)? };
+        if args.length() <= 4 { return Err(cv::Error::args("OffscreenCanvasRenderingContext2D.arc", 4)); }
+        let a4: f64 = { let v = args.get(4); cv::float(cx, v, false)? };
+        let a5: bool = { let v = args.get(5); if v.is_undefined() { false } else { cv::boolean(cx, v) } };
+        let r: () = crate::dom::canvas_path::arc(cx, this, a0, a1, a2, a3, a4, a5)?;
+        cx.ret(r)
+    });
+}
+
+#[allow(non_snake_case, unused_variables, clippy::let_unit_value, clippy::unit_arg)]
+fn op__OffscreenCanvasRenderingContext2D__ellipse(scope: &mut v8::PinScope, args: v8::FunctionCallbackArguments, mut rv: v8::ReturnValue) {
+    cv::call(scope, &args, &mut rv, |cx, args| {
+        let this = cx.this(args, Iface::OffscreenCanvasRenderingContext2D)?;
+        if args.length() <= 0 { return Err(cv::Error::args("OffscreenCanvasRenderingContext2D.ellipse", 0)); }
+        let a0: f64 = { let v = args.get(0); cv::float(cx, v, false)? };
+        if args.length() <= 1 { return Err(cv::Error::args("OffscreenCanvasRenderingContext2D.ellipse", 1)); }
+        let a1: f64 = { let v = args.get(1); cv::float(cx, v, false)? };
+        if args.length() <= 2 { return Err(cv::Error::args("OffscreenCanvasRenderingContext2D.ellipse", 2)); }
+        let a2: f64 = { let v = args.get(2); cv::float(cx, v, false)? };
+        if args.length() <= 3 { return Err(cv::Error::args("OffscreenCanvasRenderingContext2D.ellipse", 3)); }
+        let a3: f64 = { let v = args.get(3); cv::float(cx, v, false)? };
+        if args.length() <= 4 { return Err(cv::Error::args("OffscreenCanvasRenderingContext2D.ellipse", 4)); }
+        let a4: f64 = { let v = args.get(4); cv::float(cx, v, false)? };
+        if args.length() <= 5 { return Err(cv::Error::args("OffscreenCanvasRenderingContext2D.ellipse", 5)); }
+        let a5: f64 = { let v = args.get(5); cv::float(cx, v, false)? };
+        if args.length() <= 6 { return Err(cv::Error::args("OffscreenCanvasRenderingContext2D.ellipse", 6)); }
+        let a6: f64 = { let v = args.get(6); cv::float(cx, v, false)? };
+        let a7: bool = { let v = args.get(7); if v.is_undefined() { false } else { cv::boolean(cx, v) } };
+        let r: () = crate::dom::canvas_path::ellipse(cx, this, a0, a1, a2, a3, a4, a5, a6, a7)?;
+        cx.ret(r)
+    });
+}
+
+#[allow(non_snake_case, unused_variables, clippy::let_unit_value, clippy::unit_arg)]
+fn op__Path2D__addPath(scope: &mut v8::PinScope, args: v8::FunctionCallbackArguments, mut rv: v8::ReturnValue) {
+    cv::call(scope, &args, &mut rv, |cx, args| {
+        let this = cx.this(args, Iface::Path2D)?;
+        if args.length() <= 0 { return Err(cv::Error::args("Path2D.addPath", 0)); }
+        let a0: Obj = { let v = args.get(0); cv::obj(cx, v, Iface::Path2D)? };
+        let a1: DOMMatrix2DInit = { let v = args.get(1); if v.is_undefined() { DOMMatrix2DInit::default() } else { dict_dom_matrix2_d_init(cx, v)? } };
+        let r: () = crate::dom::path2_d::add_path(cx, this, a0, a1)?;
+        cx.ret(r)
+    });
+}
+
+#[allow(non_snake_case, unused_variables, clippy::let_unit_value, clippy::unit_arg)]
+fn op__Path2D__closePath(scope: &mut v8::PinScope, args: v8::FunctionCallbackArguments, mut rv: v8::ReturnValue) {
+    cv::call(scope, &args, &mut rv, |cx, args| {
+        let this = cx.this(args, Iface::Path2D)?;
+        let r: () = crate::dom::canvas_path::close_path(cx, this)?;
+        cx.ret(r)
+    });
+}
+
+#[allow(non_snake_case, unused_variables, clippy::let_unit_value, clippy::unit_arg)]
+fn op__Path2D__moveTo(scope: &mut v8::PinScope, args: v8::FunctionCallbackArguments, mut rv: v8::ReturnValue) {
+    cv::call(scope, &args, &mut rv, |cx, args| {
+        let this = cx.this(args, Iface::Path2D)?;
+        if args.length() <= 0 { return Err(cv::Error::args("Path2D.moveTo", 0)); }
+        let a0: f64 = { let v = args.get(0); cv::float(cx, v, false)? };
+        if args.length() <= 1 { return Err(cv::Error::args("Path2D.moveTo", 1)); }
+        let a1: f64 = { let v = args.get(1); cv::float(cx, v, false)? };
+        let r: () = crate::dom::canvas_path::move_to(cx, this, a0, a1)?;
+        cx.ret(r)
+    });
+}
+
+#[allow(non_snake_case, unused_variables, clippy::let_unit_value, clippy::unit_arg)]
+fn op__Path2D__lineTo(scope: &mut v8::PinScope, args: v8::FunctionCallbackArguments, mut rv: v8::ReturnValue) {
+    cv::call(scope, &args, &mut rv, |cx, args| {
+        let this = cx.this(args, Iface::Path2D)?;
+        if args.length() <= 0 { return Err(cv::Error::args("Path2D.lineTo", 0)); }
+        let a0: f64 = { let v = args.get(0); cv::float(cx, v, false)? };
+        if args.length() <= 1 { return Err(cv::Error::args("Path2D.lineTo", 1)); }
+        let a1: f64 = { let v = args.get(1); cv::float(cx, v, false)? };
+        let r: () = crate::dom::canvas_path::line_to(cx, this, a0, a1)?;
+        cx.ret(r)
+    });
+}
+
+#[allow(non_snake_case, unused_variables, clippy::let_unit_value, clippy::unit_arg)]
+fn op__Path2D__quadraticCurveTo(scope: &mut v8::PinScope, args: v8::FunctionCallbackArguments, mut rv: v8::ReturnValue) {
+    cv::call(scope, &args, &mut rv, |cx, args| {
+        let this = cx.this(args, Iface::Path2D)?;
+        if args.length() <= 0 { return Err(cv::Error::args("Path2D.quadraticCurveTo", 0)); }
+        let a0: f64 = { let v = args.get(0); cv::float(cx, v, false)? };
+        if args.length() <= 1 { return Err(cv::Error::args("Path2D.quadraticCurveTo", 1)); }
+        let a1: f64 = { let v = args.get(1); cv::float(cx, v, false)? };
+        if args.length() <= 2 { return Err(cv::Error::args("Path2D.quadraticCurveTo", 2)); }
+        let a2: f64 = { let v = args.get(2); cv::float(cx, v, false)? };
+        if args.length() <= 3 { return Err(cv::Error::args("Path2D.quadraticCurveTo", 3)); }
+        let a3: f64 = { let v = args.get(3); cv::float(cx, v, false)? };
+        let r: () = crate::dom::canvas_path::quadratic_curve_to(cx, this, a0, a1, a2, a3)?;
+        cx.ret(r)
+    });
+}
+
+#[allow(non_snake_case, unused_variables, clippy::let_unit_value, clippy::unit_arg)]
+fn op__Path2D__bezierCurveTo(scope: &mut v8::PinScope, args: v8::FunctionCallbackArguments, mut rv: v8::ReturnValue) {
+    cv::call(scope, &args, &mut rv, |cx, args| {
+        let this = cx.this(args, Iface::Path2D)?;
+        if args.length() <= 0 { return Err(cv::Error::args("Path2D.bezierCurveTo", 0)); }
+        let a0: f64 = { let v = args.get(0); cv::float(cx, v, false)? };
+        if args.length() <= 1 { return Err(cv::Error::args("Path2D.bezierCurveTo", 1)); }
+        let a1: f64 = { let v = args.get(1); cv::float(cx, v, false)? };
+        if args.length() <= 2 { return Err(cv::Error::args("Path2D.bezierCurveTo", 2)); }
+        let a2: f64 = { let v = args.get(2); cv::float(cx, v, false)? };
+        if args.length() <= 3 { return Err(cv::Error::args("Path2D.bezierCurveTo", 3)); }
+        let a3: f64 = { let v = args.get(3); cv::float(cx, v, false)? };
+        if args.length() <= 4 { return Err(cv::Error::args("Path2D.bezierCurveTo", 4)); }
+        let a4: f64 = { let v = args.get(4); cv::float(cx, v, false)? };
+        if args.length() <= 5 { return Err(cv::Error::args("Path2D.bezierCurveTo", 5)); }
+        let a5: f64 = { let v = args.get(5); cv::float(cx, v, false)? };
+        let r: () = crate::dom::canvas_path::bezier_curve_to(cx, this, a0, a1, a2, a3, a4, a5)?;
+        cx.ret(r)
+    });
+}
+
+#[allow(non_snake_case, unused_variables, clippy::let_unit_value, clippy::unit_arg)]
+fn op__Path2D__arcTo(scope: &mut v8::PinScope, args: v8::FunctionCallbackArguments, mut rv: v8::ReturnValue) {
+    cv::call(scope, &args, &mut rv, |cx, args| {
+        let this = cx.this(args, Iface::Path2D)?;
+        if args.length() <= 0 { return Err(cv::Error::args("Path2D.arcTo", 0)); }
+        let a0: f64 = { let v = args.get(0); cv::float(cx, v, false)? };
+        if args.length() <= 1 { return Err(cv::Error::args("Path2D.arcTo", 1)); }
+        let a1: f64 = { let v = args.get(1); cv::float(cx, v, false)? };
+        if args.length() <= 2 { return Err(cv::Error::args("Path2D.arcTo", 2)); }
+        let a2: f64 = { let v = args.get(2); cv::float(cx, v, false)? };
+        if args.length() <= 3 { return Err(cv::Error::args("Path2D.arcTo", 3)); }
+        let a3: f64 = { let v = args.get(3); cv::float(cx, v, false)? };
+        if args.length() <= 4 { return Err(cv::Error::args("Path2D.arcTo", 4)); }
+        let a4: f64 = { let v = args.get(4); cv::float(cx, v, false)? };
+        let r: () = crate::dom::canvas_path::arc_to(cx, this, a0, a1, a2, a3, a4)?;
+        cx.ret(r)
+    });
+}
+
+#[allow(non_snake_case, unused_variables, clippy::let_unit_value, clippy::unit_arg)]
+fn op__Path2D__rect(scope: &mut v8::PinScope, args: v8::FunctionCallbackArguments, mut rv: v8::ReturnValue) {
+    cv::call(scope, &args, &mut rv, |cx, args| {
+        let this = cx.this(args, Iface::Path2D)?;
+        if args.length() <= 0 { return Err(cv::Error::args("Path2D.rect", 0)); }
+        let a0: f64 = { let v = args.get(0); cv::float(cx, v, false)? };
+        if args.length() <= 1 { return Err(cv::Error::args("Path2D.rect", 1)); }
+        let a1: f64 = { let v = args.get(1); cv::float(cx, v, false)? };
+        if args.length() <= 2 { return Err(cv::Error::args("Path2D.rect", 2)); }
+        let a2: f64 = { let v = args.get(2); cv::float(cx, v, false)? };
+        if args.length() <= 3 { return Err(cv::Error::args("Path2D.rect", 3)); }
+        let a3: f64 = { let v = args.get(3); cv::float(cx, v, false)? };
+        let r: () = crate::dom::canvas_path::rect(cx, this, a0, a1, a2, a3)?;
+        cx.ret(r)
+    });
+}
+
+#[allow(non_snake_case, unused_variables, clippy::let_unit_value, clippy::unit_arg)]
+fn op__Path2D__roundRect(scope: &mut v8::PinScope, args: v8::FunctionCallbackArguments, mut rv: v8::ReturnValue) {
+    cv::call(scope, &args, &mut rv, |cx, args| {
+        let this = cx.this(args, Iface::Path2D)?;
+        if args.length() <= 0 { return Err(cv::Error::args("Path2D.roundRect", 0)); }
+        let a0: f64 = { let v = args.get(0); cv::float(cx, v, false)? };
+        if args.length() <= 1 { return Err(cv::Error::args("Path2D.roundRect", 1)); }
+        let a1: f64 = { let v = args.get(1); cv::float(cx, v, false)? };
+        if args.length() <= 2 { return Err(cv::Error::args("Path2D.roundRect", 2)); }
+        let a2: f64 = { let v = args.get(2); cv::float(cx, v, false)? };
+        if args.length() <= 3 { return Err(cv::Error::args("Path2D.roundRect", 3)); }
+        let a3: f64 = { let v = args.get(3); cv::float(cx, v, false)? };
+        let a4: Value = { let v = args.get(4); if v.is_undefined() { cv::number_value(cx, 0 as f64) } else { cv::value(cx, v) } };
+        let r: () = crate::dom::canvas_path::round_rect(cx, this, a0, a1, a2, a3, a4)?;
+        cx.ret(r)
+    });
+}
+
+#[allow(non_snake_case, unused_variables, clippy::let_unit_value, clippy::unit_arg)]
+fn op__Path2D__arc(scope: &mut v8::PinScope, args: v8::FunctionCallbackArguments, mut rv: v8::ReturnValue) {
+    cv::call(scope, &args, &mut rv, |cx, args| {
+        let this = cx.this(args, Iface::Path2D)?;
+        if args.length() <= 0 { return Err(cv::Error::args("Path2D.arc", 0)); }
+        let a0: f64 = { let v = args.get(0); cv::float(cx, v, false)? };
+        if args.length() <= 1 { return Err(cv::Error::args("Path2D.arc", 1)); }
+        let a1: f64 = { let v = args.get(1); cv::float(cx, v, false)? };
+        if args.length() <= 2 { return Err(cv::Error::args("Path2D.arc", 2)); }
+        let a2: f64 = { let v = args.get(2); cv::float(cx, v, false)? };
+        if args.length() <= 3 { return Err(cv::Error::args("Path2D.arc", 3)); }
+        let a3: f64 = { let v = args.get(3); cv::float(cx, v, false)? };
+        if args.length() <= 4 { return Err(cv::Error::args("Path2D.arc", 4)); }
+        let a4: f64 = { let v = args.get(4); cv::float(cx, v, false)? };
+        let a5: bool = { let v = args.get(5); if v.is_undefined() { false } else { cv::boolean(cx, v) } };
+        let r: () = crate::dom::canvas_path::arc(cx, this, a0, a1, a2, a3, a4, a5)?;
+        cx.ret(r)
+    });
+}
+
+#[allow(non_snake_case, unused_variables, clippy::let_unit_value, clippy::unit_arg)]
+fn op__Path2D__ellipse(scope: &mut v8::PinScope, args: v8::FunctionCallbackArguments, mut rv: v8::ReturnValue) {
+    cv::call(scope, &args, &mut rv, |cx, args| {
+        let this = cx.this(args, Iface::Path2D)?;
+        if args.length() <= 0 { return Err(cv::Error::args("Path2D.ellipse", 0)); }
+        let a0: f64 = { let v = args.get(0); cv::float(cx, v, false)? };
+        if args.length() <= 1 { return Err(cv::Error::args("Path2D.ellipse", 1)); }
+        let a1: f64 = { let v = args.get(1); cv::float(cx, v, false)? };
+        if args.length() <= 2 { return Err(cv::Error::args("Path2D.ellipse", 2)); }
+        let a2: f64 = { let v = args.get(2); cv::float(cx, v, false)? };
+        if args.length() <= 3 { return Err(cv::Error::args("Path2D.ellipse", 3)); }
+        let a3: f64 = { let v = args.get(3); cv::float(cx, v, false)? };
+        if args.length() <= 4 { return Err(cv::Error::args("Path2D.ellipse", 4)); }
+        let a4: f64 = { let v = args.get(4); cv::float(cx, v, false)? };
+        if args.length() <= 5 { return Err(cv::Error::args("Path2D.ellipse", 5)); }
+        let a5: f64 = { let v = args.get(5); cv::float(cx, v, false)? };
+        if args.length() <= 6 { return Err(cv::Error::args("Path2D.ellipse", 6)); }
+        let a6: f64 = { let v = args.get(6); cv::float(cx, v, false)? };
+        let a7: bool = { let v = args.get(7); if v.is_undefined() { false } else { cv::boolean(cx, v) } };
+        let r: () = crate::dom::canvas_path::ellipse(cx, this, a0, a1, a2, a3, a4, a5, a6, a7)?;
+        cx.ret(r)
+    });
+}
+
+#[allow(non_snake_case, unused_variables, clippy::let_unit_value, clippy::unit_arg)]
+fn ctor__Path2D(scope: &mut v8::PinScope, args: v8::FunctionCallbackArguments, mut rv: v8::ReturnValue) {
+    cv::call(scope, &args, &mut rv, |cx, args| {
+        if args.new_target().is_undefined() { return Err(cv::Error::Type("Failed to construct 'Path2D': Please use the 'new' operator.".into())); }
+        let a0: Option<Value> = { let v = args.get(0); if v.is_undefined() { None } else { Some(cv::value(cx, v)) } };
+        let r: Obj = crate::dom::path2_d::constructor(cx, a0)?;
+        cx.constructed(args, r)
     });
 }
 
@@ -13048,6 +15329,33 @@ fn op__Window__queueMicrotask(scope: &mut v8::PinScope, args: v8::FunctionCallba
 }
 
 #[allow(non_snake_case, unused_variables, clippy::let_unit_value, clippy::unit_arg)]
+fn op__Window__createImageBitmap(scope: &mut v8::PinScope, args: v8::FunctionCallbackArguments, mut rv: v8::ReturnValue) {
+    cv::call(scope, &args, &mut rv, |cx, args| {
+        let this = Obj::Window;
+        if args.length() >= 5 {
+        if args.length() <= 0 { return Err(cv::Error::args("Window.createImageBitmap", 0)); }
+        let a0: Value = { let v = args.get(0); cv::value(cx, v) };
+        if args.length() <= 1 { return Err(cv::Error::args("Window.createImageBitmap", 1)); }
+        let a1: i32 = { let v = args.get(1); cv::int::<i32>(cx, v)? };
+        if args.length() <= 2 { return Err(cv::Error::args("Window.createImageBitmap", 2)); }
+        let a2: i32 = { let v = args.get(2); cv::int::<i32>(cx, v)? };
+        if args.length() <= 3 { return Err(cv::Error::args("Window.createImageBitmap", 3)); }
+        let a3: i32 = { let v = args.get(3); cv::int::<i32>(cx, v)? };
+        if args.length() <= 4 { return Err(cv::Error::args("Window.createImageBitmap", 4)); }
+        let a4: i32 = { let v = args.get(4); cv::int::<i32>(cx, v)? };
+        let a5: ImageBitmapOptions = { let v = args.get(5); if v.is_undefined() { ImageBitmapOptions::default() } else { dict_image_bitmap_options(cx, v)? } };
+        let r: Value = crate::dom::window_or_worker_global_scope::create_image_bitmap_image_sx_sy_sw_sh_options(cx, this, a0, a1, a2, a3, a4, a5)?;
+        return cx.ret(r);
+        }
+        if args.length() <= 0 { return Err(cv::Error::args("Window.createImageBitmap", 0)); }
+        let a0: Value = { let v = args.get(0); cv::value(cx, v) };
+        let a1: ImageBitmapOptions = { let v = args.get(1); if v.is_undefined() { ImageBitmapOptions::default() } else { dict_image_bitmap_options(cx, v)? } };
+        let r: Value = crate::dom::window_or_worker_global_scope::create_image_bitmap(cx, this, a0, a1)?;
+        cx.ret(r)
+    });
+}
+
+#[allow(non_snake_case, unused_variables, clippy::let_unit_value, clippy::unit_arg)]
 fn op__Window__structuredClone(scope: &mut v8::PinScope, args: v8::FunctionCallbackArguments, mut rv: v8::ReturnValue) {
     cv::call(scope, &args, &mut rv, |cx, args| {
         let this = Obj::Window;
@@ -13339,6 +15647,15 @@ fn set__WorkerGlobalScope__onunhandledrejection(scope: &mut v8::PinScope, args: 
 }
 
 #[allow(non_snake_case, unused_variables, clippy::let_unit_value, clippy::unit_arg)]
+fn get__WorkerGlobalScope__fonts(scope: &mut v8::PinScope, args: v8::FunctionCallbackArguments, mut rv: v8::ReturnValue) {
+    cv::call(scope, &args, &mut rv, |cx, args| {
+        let this = cx.this(args, Iface::WorkerGlobalScope)?;
+        let r: Obj = crate::dom::font_face_source::get_fonts(cx, this)?;
+        cx.ret(r)
+    });
+}
+
+#[allow(non_snake_case, unused_variables, clippy::let_unit_value, clippy::unit_arg)]
 fn op__WorkerGlobalScope__fetch(scope: &mut v8::PinScope, args: v8::FunctionCallbackArguments, mut rv: v8::ReturnValue) {
     cv::call(scope, &args, &mut rv, |cx, args| {
         let this = cx.this(args, Iface::WorkerGlobalScope)?;
@@ -13465,6 +15782,33 @@ fn op__WorkerGlobalScope__queueMicrotask(scope: &mut v8::PinScope, args: v8::Fun
         if args.length() <= 0 { return Err(cv::Error::args("WorkerGlobalScope.queueMicrotask", 0)); }
         let a0: Value = { let v = args.get(0); cv::value(cx, v) };
         let r: () = crate::dom::window_or_worker_global_scope::queue_microtask(cx, this, a0)?;
+        cx.ret(r)
+    });
+}
+
+#[allow(non_snake_case, unused_variables, clippy::let_unit_value, clippy::unit_arg)]
+fn op__WorkerGlobalScope__createImageBitmap(scope: &mut v8::PinScope, args: v8::FunctionCallbackArguments, mut rv: v8::ReturnValue) {
+    cv::call(scope, &args, &mut rv, |cx, args| {
+        let this = cx.this(args, Iface::WorkerGlobalScope)?;
+        if args.length() >= 5 {
+        if args.length() <= 0 { return Err(cv::Error::args("WorkerGlobalScope.createImageBitmap", 0)); }
+        let a0: Value = { let v = args.get(0); cv::value(cx, v) };
+        if args.length() <= 1 { return Err(cv::Error::args("WorkerGlobalScope.createImageBitmap", 1)); }
+        let a1: i32 = { let v = args.get(1); cv::int::<i32>(cx, v)? };
+        if args.length() <= 2 { return Err(cv::Error::args("WorkerGlobalScope.createImageBitmap", 2)); }
+        let a2: i32 = { let v = args.get(2); cv::int::<i32>(cx, v)? };
+        if args.length() <= 3 { return Err(cv::Error::args("WorkerGlobalScope.createImageBitmap", 3)); }
+        let a3: i32 = { let v = args.get(3); cv::int::<i32>(cx, v)? };
+        if args.length() <= 4 { return Err(cv::Error::args("WorkerGlobalScope.createImageBitmap", 4)); }
+        let a4: i32 = { let v = args.get(4); cv::int::<i32>(cx, v)? };
+        let a5: ImageBitmapOptions = { let v = args.get(5); if v.is_undefined() { ImageBitmapOptions::default() } else { dict_image_bitmap_options(cx, v)? } };
+        let r: Value = crate::dom::window_or_worker_global_scope::create_image_bitmap_image_sx_sy_sw_sh_options(cx, this, a0, a1, a2, a3, a4, a5)?;
+        return cx.ret(r);
+        }
+        if args.length() <= 0 { return Err(cv::Error::args("WorkerGlobalScope.createImageBitmap", 0)); }
+        let a0: Value = { let v = args.get(0); cv::value(cx, v) };
+        let a1: ImageBitmapOptions = { let v = args.get(1); if v.is_undefined() { ImageBitmapOptions::default() } else { dict_image_bitmap_options(cx, v)? } };
+        let r: Value = crate::dom::window_or_worker_global_scope::create_image_bitmap(cx, this, a0, a1)?;
         cx.ret(r)
     });
 }
@@ -32820,6 +35164,19 @@ fn op__HTMLCanvasElement__toDataURL(scope: &mut v8::PinScope, args: v8::Function
 }
 
 #[allow(non_snake_case, unused_variables, clippy::let_unit_value, clippy::unit_arg)]
+fn op__HTMLCanvasElement__toBlob(scope: &mut v8::PinScope, args: v8::FunctionCallbackArguments, mut rv: v8::ReturnValue) {
+    cv::call(scope, &args, &mut rv, |cx, args| {
+        let this = cx.this(args, Iface::HTMLCanvasElement)?;
+        if args.length() <= 0 { return Err(cv::Error::args("HTMLCanvasElement.toBlob", 0)); }
+        let a0: Value = { let v = args.get(0); cv::value(cx, v) };
+        let a1: String = { let v = args.get(1); if v.is_undefined() { "image/png".to_string() } else { cv::string(cx, v)? } };
+        let a2: Option<Value> = { let v = args.get(2); if v.is_undefined() { None } else { Some(cv::value(cx, v)) } };
+        let r: () = crate::dom::html_canvas_element::to_blob(cx, this, a0, a1, a2)?;
+        cx.ret(r)
+    });
+}
+
+#[allow(non_snake_case, unused_variables, clippy::let_unit_value, clippy::unit_arg)]
 fn get__HTMLDListElement__compact(scope: &mut v8::PinScope, args: v8::FunctionCallbackArguments, mut rv: v8::ReturnValue) {
     cv::call(scope, &args, &mut rv, |cx, args| {
         let this = cx.this(args, Iface::HTMLDListElement)?;
@@ -33586,6 +35943,75 @@ fn dict_custom_event_init(cx: &mut Cx<'_, '_, '_>, v: v8::Local<'_, v8::Value>) 
     Ok(d)
 }
 
+/// The `DOMMatrix2DInit` dictionary.
+#[derive(Debug, Clone)]
+#[allow(missing_docs)]
+pub struct DOMMatrix2DInit {
+    /// `a`.
+    pub a: Option<f64>,
+    /// `b`.
+    pub b: Option<f64>,
+    /// `c`.
+    pub c: Option<f64>,
+    /// `d`.
+    pub d: Option<f64>,
+    /// `e`.
+    pub e: Option<f64>,
+    /// `f`.
+    pub f: Option<f64>,
+    /// `m11`.
+    pub m11: Option<f64>,
+    /// `m12`.
+    pub m12: Option<f64>,
+    /// `m21`.
+    pub m21: Option<f64>,
+    /// `m22`.
+    pub m22: Option<f64>,
+    /// `m41`.
+    pub m41: Option<f64>,
+    /// `m42`.
+    pub m42: Option<f64>,
+}
+
+impl Default for DOMMatrix2DInit {
+    fn default() -> Self {
+        Self {
+            a: None,
+            b: None,
+            c: None,
+            d: None,
+            e: None,
+            f: None,
+            m11: None,
+            m12: None,
+            m21: None,
+            m22: None,
+            m41: None,
+            m42: None,
+        }
+    }
+}
+
+#[allow(unused_variables, unused_mut, clippy::all)]
+fn dict_dom_matrix2_d_init(cx: &mut Cx<'_, '_, '_>, v: v8::Local<'_, v8::Value>) -> R<DOMMatrix2DInit> {
+    let mut d = DOMMatrix2DInit::default();
+    if v.is_null_or_undefined() { return Ok(d); }
+    let obj = cv::object(cx, v, "DOMMatrix2DInit")?;
+    { let v = cv::get(cx, obj, "a")?; if !v.is_undefined() { d.a = Some(cv::float(cx, v, false)?); } }
+    { let v = cv::get(cx, obj, "b")?; if !v.is_undefined() { d.b = Some(cv::float(cx, v, false)?); } }
+    { let v = cv::get(cx, obj, "c")?; if !v.is_undefined() { d.c = Some(cv::float(cx, v, false)?); } }
+    { let v = cv::get(cx, obj, "d")?; if !v.is_undefined() { d.d = Some(cv::float(cx, v, false)?); } }
+    { let v = cv::get(cx, obj, "e")?; if !v.is_undefined() { d.e = Some(cv::float(cx, v, false)?); } }
+    { let v = cv::get(cx, obj, "f")?; if !v.is_undefined() { d.f = Some(cv::float(cx, v, false)?); } }
+    { let v = cv::get(cx, obj, "m11")?; if !v.is_undefined() { d.m11 = Some(cv::float(cx, v, false)?); } }
+    { let v = cv::get(cx, obj, "m12")?; if !v.is_undefined() { d.m12 = Some(cv::float(cx, v, false)?); } }
+    { let v = cv::get(cx, obj, "m21")?; if !v.is_undefined() { d.m21 = Some(cv::float(cx, v, false)?); } }
+    { let v = cv::get(cx, obj, "m22")?; if !v.is_undefined() { d.m22 = Some(cv::float(cx, v, false)?); } }
+    { let v = cv::get(cx, obj, "m41")?; if !v.is_undefined() { d.m41 = Some(cv::float(cx, v, false)?); } }
+    { let v = cv::get(cx, obj, "m42")?; if !v.is_undefined() { d.m42 = Some(cv::float(cx, v, false)?); } }
+    Ok(d)
+}
+
 /// The `DragEventInit` dictionary.
 #[derive(Debug, Clone)]
 #[allow(missing_docs)]
@@ -33991,6 +36417,67 @@ fn dict_focus_options(cx: &mut Cx<'_, '_, '_>, v: v8::Local<'_, v8::Value>) -> R
     Ok(d)
 }
 
+/// The `FontFaceDescriptors` dictionary.
+#[derive(Debug, Clone)]
+#[allow(missing_docs)]
+pub struct FontFaceDescriptors {
+    /// `ascentOverride`.
+    pub ascent_override: String,
+    /// `descentOverride`.
+    pub descent_override: String,
+    /// `display`.
+    pub display: String,
+    /// `featureSettings`.
+    pub feature_settings: String,
+    /// `lineGapOverride`.
+    pub line_gap_override: String,
+    /// `stretch`.
+    pub stretch: String,
+    /// `style`.
+    pub style: String,
+    /// `unicodeRange`.
+    pub unicode_range: String,
+    /// `variationSettings`.
+    pub variation_settings: String,
+    /// `weight`.
+    pub weight: String,
+}
+
+impl Default for FontFaceDescriptors {
+    fn default() -> Self {
+        Self {
+            ascent_override: "normal".to_string(),
+            descent_override: "normal".to_string(),
+            display: "auto".to_string(),
+            feature_settings: "normal".to_string(),
+            line_gap_override: "normal".to_string(),
+            stretch: "normal".to_string(),
+            style: "normal".to_string(),
+            unicode_range: "U+0-10FFFF".to_string(),
+            variation_settings: "normal".to_string(),
+            weight: "normal".to_string(),
+        }
+    }
+}
+
+#[allow(unused_variables, unused_mut, clippy::all)]
+fn dict_font_face_descriptors(cx: &mut Cx<'_, '_, '_>, v: v8::Local<'_, v8::Value>) -> R<FontFaceDescriptors> {
+    let mut d = FontFaceDescriptors::default();
+    if v.is_null_or_undefined() { return Ok(d); }
+    let obj = cv::object(cx, v, "FontFaceDescriptors")?;
+    { let v = cv::get(cx, obj, "ascentOverride")?; if !v.is_undefined() { d.ascent_override = cv::string(cx, v)?; } }
+    { let v = cv::get(cx, obj, "descentOverride")?; if !v.is_undefined() { d.descent_override = cv::string(cx, v)?; } }
+    { let v = cv::get(cx, obj, "display")?; if !v.is_undefined() { d.display = cv::string(cx, v)?; } }
+    { let v = cv::get(cx, obj, "featureSettings")?; if !v.is_undefined() { d.feature_settings = cv::string(cx, v)?; } }
+    { let v = cv::get(cx, obj, "lineGapOverride")?; if !v.is_undefined() { d.line_gap_override = cv::string(cx, v)?; } }
+    { let v = cv::get(cx, obj, "stretch")?; if !v.is_undefined() { d.stretch = cv::string(cx, v)?; } }
+    { let v = cv::get(cx, obj, "style")?; if !v.is_undefined() { d.style = cv::string(cx, v)?; } }
+    { let v = cv::get(cx, obj, "unicodeRange")?; if !v.is_undefined() { d.unicode_range = cv::string(cx, v)?; } }
+    { let v = cv::get(cx, obj, "variationSettings")?; if !v.is_undefined() { d.variation_settings = cv::string(cx, v)?; } }
+    { let v = cv::get(cx, obj, "weight")?; if !v.is_undefined() { d.weight = cv::string(cx, v)?; } }
+    Ok(d)
+}
+
 /// The `GetRootNodeOptions` dictionary.
 #[derive(Debug, Clone)]
 #[allow(missing_docs)]
@@ -34082,6 +36569,51 @@ fn dict_idle_request_options(cx: &mut Cx<'_, '_, '_>, v: v8::Local<'_, v8::Value
     Ok(d)
 }
 
+/// The `ImageBitmapOptions` dictionary.
+#[derive(Debug, Clone)]
+#[allow(missing_docs)]
+pub struct ImageBitmapOptions {
+    /// `colorSpaceConversion`.
+    pub color_space_conversion: String,
+    /// `imageOrientation`.
+    pub image_orientation: String,
+    /// `premultiplyAlpha`.
+    pub premultiply_alpha: String,
+    /// `resizeHeight`.
+    pub resize_height: Option<u32>,
+    /// `resizeQuality`.
+    pub resize_quality: String,
+    /// `resizeWidth`.
+    pub resize_width: Option<u32>,
+}
+
+impl Default for ImageBitmapOptions {
+    fn default() -> Self {
+        Self {
+            color_space_conversion: "default".to_string(),
+            image_orientation: "from-image".to_string(),
+            premultiply_alpha: "default".to_string(),
+            resize_height: None,
+            resize_quality: "low".to_string(),
+            resize_width: None,
+        }
+    }
+}
+
+#[allow(unused_variables, unused_mut, clippy::all)]
+fn dict_image_bitmap_options(cx: &mut Cx<'_, '_, '_>, v: v8::Local<'_, v8::Value>) -> R<ImageBitmapOptions> {
+    let mut d = ImageBitmapOptions::default();
+    if v.is_null_or_undefined() { return Ok(d); }
+    let obj = cv::object(cx, v, "ImageBitmapOptions")?;
+    { let v = cv::get(cx, obj, "colorSpaceConversion")?; if !v.is_undefined() { d.color_space_conversion = cv::string(cx, v)?; } }
+    { let v = cv::get(cx, obj, "imageOrientation")?; if !v.is_undefined() { d.image_orientation = cv::string(cx, v)?; } }
+    { let v = cv::get(cx, obj, "premultiplyAlpha")?; if !v.is_undefined() { d.premultiply_alpha = cv::string(cx, v)?; } }
+    { let v = cv::get(cx, obj, "resizeHeight")?; if !v.is_undefined() { d.resize_height = Some(cv::int::<u32>(cx, v)?); } }
+    { let v = cv::get(cx, obj, "resizeQuality")?; if !v.is_undefined() { d.resize_quality = cv::string(cx, v)?; } }
+    { let v = cv::get(cx, obj, "resizeWidth")?; if !v.is_undefined() { d.resize_width = Some(cv::int::<u32>(cx, v)?); } }
+    Ok(d)
+}
+
 /// The `ImageDataSettings` dictionary.
 #[derive(Debug, Clone)]
 #[allow(missing_docs)]
@@ -34108,6 +36640,35 @@ fn dict_image_data_settings(cx: &mut Cx<'_, '_, '_>, v: v8::Local<'_, v8::Value>
     let obj = cv::object(cx, v, "ImageDataSettings")?;
     { let v = cv::get(cx, obj, "colorSpace")?; if !v.is_undefined() { d.color_space = Some(cv::string(cx, v)?); } }
     { let v = cv::get(cx, obj, "pixelFormat")?; if !v.is_undefined() { d.pixel_format = cv::string(cx, v)?; } }
+    Ok(d)
+}
+
+/// The `ImageEncodeOptions` dictionary.
+#[derive(Debug, Clone)]
+#[allow(missing_docs)]
+pub struct ImageEncodeOptions {
+    /// `quality`.
+    pub quality: Option<f64>,
+    /// `type`.
+    pub type_: String,
+}
+
+impl Default for ImageEncodeOptions {
+    fn default() -> Self {
+        Self {
+            quality: None,
+            type_: "image/png".to_string(),
+        }
+    }
+}
+
+#[allow(unused_variables, unused_mut, clippy::all)]
+fn dict_image_encode_options(cx: &mut Cx<'_, '_, '_>, v: v8::Local<'_, v8::Value>) -> R<ImageEncodeOptions> {
+    let mut d = ImageEncodeOptions::default();
+    if v.is_null_or_undefined() { return Ok(d); }
+    let obj = cv::object(cx, v, "ImageEncodeOptions")?;
+    { let v = cv::get(cx, obj, "quality")?; if !v.is_undefined() { d.quality = Some(cv::float(cx, v, false)?); } }
+    { let v = cv::get(cx, obj, "type")?; if !v.is_undefined() { d.type_ = cv::string(cx, v)?; } }
     Ok(d)
 }
 
@@ -36264,36 +38825,73 @@ pub fn external_refs(out: &mut Vec<v8::ExternalReference>) {
     out.push(v8::ExternalReference { function: op__CSSStyleDeclaration__removeProperty.map_fn_to() });
     out.push(v8::ExternalReference { function: get__CSSStyleProperties__cssFloat.map_fn_to() });
     out.push(v8::ExternalReference { function: set__CSSStyleProperties__cssFloat.map_fn_to() });
+    out.push(v8::ExternalReference { function: op__CanvasGradient__addColorStop.map_fn_to() });
+    out.push(v8::ExternalReference { function: op__CanvasPattern__setTransform.map_fn_to() });
     out.push(v8::ExternalReference { function: get__CanvasRenderingContext2D__canvas.map_fn_to() });
+    out.push(v8::ExternalReference { function: op__CanvasRenderingContext2D__getContextAttributes.map_fn_to() });
     out.push(v8::ExternalReference { function: op__CanvasRenderingContext2D__save.map_fn_to() });
     out.push(v8::ExternalReference { function: op__CanvasRenderingContext2D__restore.map_fn_to() });
+    out.push(v8::ExternalReference { function: op__CanvasRenderingContext2D__reset.map_fn_to() });
+    out.push(v8::ExternalReference { function: op__CanvasRenderingContext2D__isContextLost.map_fn_to() });
     out.push(v8::ExternalReference { function: op__CanvasRenderingContext2D__scale.map_fn_to() });
     out.push(v8::ExternalReference { function: op__CanvasRenderingContext2D__rotate.map_fn_to() });
     out.push(v8::ExternalReference { function: op__CanvasRenderingContext2D__translate.map_fn_to() });
     out.push(v8::ExternalReference { function: op__CanvasRenderingContext2D__transform.map_fn_to() });
+    out.push(v8::ExternalReference { function: op__CanvasRenderingContext2D__getTransform.map_fn_to() });
+    out.push(v8::ExternalReference { function: op__CanvasRenderingContext2D__setTransform.map_fn_to() });
     out.push(v8::ExternalReference { function: op__CanvasRenderingContext2D__resetTransform.map_fn_to() });
     out.push(v8::ExternalReference { function: get__CanvasRenderingContext2D__globalAlpha.map_fn_to() });
     out.push(v8::ExternalReference { function: set__CanvasRenderingContext2D__globalAlpha.map_fn_to() });
     out.push(v8::ExternalReference { function: get__CanvasRenderingContext2D__globalCompositeOperation.map_fn_to() });
     out.push(v8::ExternalReference { function: set__CanvasRenderingContext2D__globalCompositeOperation.map_fn_to() });
+    out.push(v8::ExternalReference { function: get__CanvasRenderingContext2D__imageSmoothingEnabled.map_fn_to() });
+    out.push(v8::ExternalReference { function: set__CanvasRenderingContext2D__imageSmoothingEnabled.map_fn_to() });
+    out.push(v8::ExternalReference { function: get__CanvasRenderingContext2D__imageSmoothingQuality.map_fn_to() });
+    out.push(v8::ExternalReference { function: set__CanvasRenderingContext2D__imageSmoothingQuality.map_fn_to() });
     out.push(v8::ExternalReference { function: get__CanvasRenderingContext2D__strokeStyle.map_fn_to() });
     out.push(v8::ExternalReference { function: set__CanvasRenderingContext2D__strokeStyle.map_fn_to() });
     out.push(v8::ExternalReference { function: get__CanvasRenderingContext2D__fillStyle.map_fn_to() });
     out.push(v8::ExternalReference { function: set__CanvasRenderingContext2D__fillStyle.map_fn_to() });
+    out.push(v8::ExternalReference { function: op__CanvasRenderingContext2D__createLinearGradient.map_fn_to() });
+    out.push(v8::ExternalReference { function: op__CanvasRenderingContext2D__createRadialGradient.map_fn_to() });
+    out.push(v8::ExternalReference { function: op__CanvasRenderingContext2D__createConicGradient.map_fn_to() });
+    out.push(v8::ExternalReference { function: op__CanvasRenderingContext2D__createPattern.map_fn_to() });
+    out.push(v8::ExternalReference { function: get__CanvasRenderingContext2D__shadowOffsetX.map_fn_to() });
+    out.push(v8::ExternalReference { function: set__CanvasRenderingContext2D__shadowOffsetX.map_fn_to() });
+    out.push(v8::ExternalReference { function: get__CanvasRenderingContext2D__shadowOffsetY.map_fn_to() });
+    out.push(v8::ExternalReference { function: set__CanvasRenderingContext2D__shadowOffsetY.map_fn_to() });
+    out.push(v8::ExternalReference { function: get__CanvasRenderingContext2D__shadowBlur.map_fn_to() });
+    out.push(v8::ExternalReference { function: set__CanvasRenderingContext2D__shadowBlur.map_fn_to() });
+    out.push(v8::ExternalReference { function: get__CanvasRenderingContext2D__shadowColor.map_fn_to() });
+    out.push(v8::ExternalReference { function: set__CanvasRenderingContext2D__shadowColor.map_fn_to() });
     out.push(v8::ExternalReference { function: op__CanvasRenderingContext2D__clearRect.map_fn_to() });
     out.push(v8::ExternalReference { function: op__CanvasRenderingContext2D__fillRect.map_fn_to() });
     out.push(v8::ExternalReference { function: op__CanvasRenderingContext2D__strokeRect.map_fn_to() });
     out.push(v8::ExternalReference { function: op__CanvasRenderingContext2D__beginPath.map_fn_to() });
     out.push(v8::ExternalReference { function: op__CanvasRenderingContext2D__fill.map_fn_to() });
     out.push(v8::ExternalReference { function: op__CanvasRenderingContext2D__stroke.map_fn_to() });
+    out.push(v8::ExternalReference { function: op__CanvasRenderingContext2D__clip.map_fn_to() });
+    out.push(v8::ExternalReference { function: op__CanvasRenderingContext2D__isPointInPath.map_fn_to() });
+    out.push(v8::ExternalReference { function: op__CanvasRenderingContext2D__isPointInStroke.map_fn_to() });
     out.push(v8::ExternalReference { function: op__CanvasRenderingContext2D__fillText.map_fn_to() });
     out.push(v8::ExternalReference { function: op__CanvasRenderingContext2D__strokeText.map_fn_to() });
     out.push(v8::ExternalReference { function: op__CanvasRenderingContext2D__measureText.map_fn_to() });
+    out.push(v8::ExternalReference { function: op__CanvasRenderingContext2D__drawImage.map_fn_to() });
     out.push(v8::ExternalReference { function: op__CanvasRenderingContext2D__createImageData.map_fn_to() });
     out.push(v8::ExternalReference { function: op__CanvasRenderingContext2D__getImageData.map_fn_to() });
     out.push(v8::ExternalReference { function: op__CanvasRenderingContext2D__putImageData.map_fn_to() });
     out.push(v8::ExternalReference { function: get__CanvasRenderingContext2D__lineWidth.map_fn_to() });
     out.push(v8::ExternalReference { function: set__CanvasRenderingContext2D__lineWidth.map_fn_to() });
+    out.push(v8::ExternalReference { function: get__CanvasRenderingContext2D__lineCap.map_fn_to() });
+    out.push(v8::ExternalReference { function: set__CanvasRenderingContext2D__lineCap.map_fn_to() });
+    out.push(v8::ExternalReference { function: get__CanvasRenderingContext2D__lineJoin.map_fn_to() });
+    out.push(v8::ExternalReference { function: set__CanvasRenderingContext2D__lineJoin.map_fn_to() });
+    out.push(v8::ExternalReference { function: get__CanvasRenderingContext2D__miterLimit.map_fn_to() });
+    out.push(v8::ExternalReference { function: set__CanvasRenderingContext2D__miterLimit.map_fn_to() });
+    out.push(v8::ExternalReference { function: op__CanvasRenderingContext2D__setLineDash.map_fn_to() });
+    out.push(v8::ExternalReference { function: op__CanvasRenderingContext2D__getLineDash.map_fn_to() });
+    out.push(v8::ExternalReference { function: get__CanvasRenderingContext2D__lineDashOffset.map_fn_to() });
+    out.push(v8::ExternalReference { function: set__CanvasRenderingContext2D__lineDashOffset.map_fn_to() });
     out.push(v8::ExternalReference { function: get__CanvasRenderingContext2D__font.map_fn_to() });
     out.push(v8::ExternalReference { function: set__CanvasRenderingContext2D__font.map_fn_to() });
     out.push(v8::ExternalReference { function: get__CanvasRenderingContext2D__textAlign.map_fn_to() });
@@ -36305,8 +38903,11 @@ pub fn external_refs(out: &mut Vec<v8::ExternalReference>) {
     out.push(v8::ExternalReference { function: op__CanvasRenderingContext2D__lineTo.map_fn_to() });
     out.push(v8::ExternalReference { function: op__CanvasRenderingContext2D__quadraticCurveTo.map_fn_to() });
     out.push(v8::ExternalReference { function: op__CanvasRenderingContext2D__bezierCurveTo.map_fn_to() });
+    out.push(v8::ExternalReference { function: op__CanvasRenderingContext2D__arcTo.map_fn_to() });
     out.push(v8::ExternalReference { function: op__CanvasRenderingContext2D__rect.map_fn_to() });
+    out.push(v8::ExternalReference { function: op__CanvasRenderingContext2D__roundRect.map_fn_to() });
     out.push(v8::ExternalReference { function: op__CanvasRenderingContext2D__arc.map_fn_to() });
+    out.push(v8::ExternalReference { function: op__CanvasRenderingContext2D__ellipse.map_fn_to() });
     out.push(v8::ExternalReference { function: get__CaretPosition__offsetNode.map_fn_to() });
     out.push(v8::ExternalReference { function: get__CaretPosition__offset.map_fn_to() });
     out.push(v8::ExternalReference { function: op__CaretPosition__getClientRect.map_fn_to() });
@@ -36531,6 +39132,40 @@ pub fn external_refs(out: &mut Vec<v8::ExternalReference>) {
     out.push(v8::ExternalReference { function: get__FileReader__onloadend.map_fn_to() });
     out.push(v8::ExternalReference { function: set__FileReader__onloadend.map_fn_to() });
     out.push(v8::ExternalReference { function: ctor__FileReader.map_fn_to() });
+    out.push(v8::ExternalReference { function: get__FontFace__family.map_fn_to() });
+    out.push(v8::ExternalReference { function: set__FontFace__family.map_fn_to() });
+    out.push(v8::ExternalReference { function: get__FontFace__style.map_fn_to() });
+    out.push(v8::ExternalReference { function: set__FontFace__style.map_fn_to() });
+    out.push(v8::ExternalReference { function: get__FontFace__weight.map_fn_to() });
+    out.push(v8::ExternalReference { function: set__FontFace__weight.map_fn_to() });
+    out.push(v8::ExternalReference { function: get__FontFace__stretch.map_fn_to() });
+    out.push(v8::ExternalReference { function: set__FontFace__stretch.map_fn_to() });
+    out.push(v8::ExternalReference { function: get__FontFace__unicodeRange.map_fn_to() });
+    out.push(v8::ExternalReference { function: set__FontFace__unicodeRange.map_fn_to() });
+    out.push(v8::ExternalReference { function: get__FontFace__featureSettings.map_fn_to() });
+    out.push(v8::ExternalReference { function: set__FontFace__featureSettings.map_fn_to() });
+    out.push(v8::ExternalReference { function: get__FontFace__variationSettings.map_fn_to() });
+    out.push(v8::ExternalReference { function: set__FontFace__variationSettings.map_fn_to() });
+    out.push(v8::ExternalReference { function: get__FontFace__display.map_fn_to() });
+    out.push(v8::ExternalReference { function: set__FontFace__display.map_fn_to() });
+    out.push(v8::ExternalReference { function: get__FontFace__ascentOverride.map_fn_to() });
+    out.push(v8::ExternalReference { function: set__FontFace__ascentOverride.map_fn_to() });
+    out.push(v8::ExternalReference { function: get__FontFace__descentOverride.map_fn_to() });
+    out.push(v8::ExternalReference { function: set__FontFace__descentOverride.map_fn_to() });
+    out.push(v8::ExternalReference { function: get__FontFace__lineGapOverride.map_fn_to() });
+    out.push(v8::ExternalReference { function: set__FontFace__lineGapOverride.map_fn_to() });
+    out.push(v8::ExternalReference { function: get__FontFace__status.map_fn_to() });
+    out.push(v8::ExternalReference { function: op__FontFace__load.map_fn_to() });
+    out.push(v8::ExternalReference { function: get__FontFace__loaded.map_fn_to() });
+    out.push(v8::ExternalReference { function: ctor__FontFace.map_fn_to() });
+    out.push(v8::ExternalReference { function: iter_Entries__FontFaceSet.map_fn_to() });
+    out.push(v8::ExternalReference { function: iter_Values__FontFaceSet.map_fn_to() });
+    out.push(v8::ExternalReference { function: iter_forEach__FontFaceSet.map_fn_to() });
+    out.push(v8::ExternalReference { function: set_size__FontFaceSet.map_fn_to() });
+    out.push(v8::ExternalReference { function: set_has__FontFaceSet.map_fn_to() });
+    out.push(v8::ExternalReference { function: set_add__FontFaceSet.map_fn_to() });
+    out.push(v8::ExternalReference { function: set_delete__FontFaceSet.map_fn_to() });
+    out.push(v8::ExternalReference { function: set_clear__FontFaceSet.map_fn_to() });
     out.push(v8::ExternalReference { function: get__FontFaceSet__onloading.map_fn_to() });
     out.push(v8::ExternalReference { function: set__FontFaceSet__onloading.map_fn_to() });
     out.push(v8::ExternalReference { function: get__FontFaceSet__onloadingdone.map_fn_to() });
@@ -36584,6 +39219,9 @@ pub fn external_refs(out: &mut Vec<v8::ExternalReference>) {
     out.push(v8::ExternalReference { function: op__History__replaceState.map_fn_to() });
     out.push(v8::ExternalReference { function: op__IdleDeadline__timeRemaining.map_fn_to() });
     out.push(v8::ExternalReference { function: get__IdleDeadline__didTimeout.map_fn_to() });
+    out.push(v8::ExternalReference { function: get__ImageBitmap__width.map_fn_to() });
+    out.push(v8::ExternalReference { function: get__ImageBitmap__height.map_fn_to() });
+    out.push(v8::ExternalReference { function: op__ImageBitmap__close.map_fn_to() });
     out.push(v8::ExternalReference { function: get__ImageData__width.map_fn_to() });
     out.push(v8::ExternalReference { function: get__ImageData__height.map_fn_to() });
     out.push(v8::ExternalReference { function: get__ImageData__data.map_fn_to() });
@@ -36757,6 +39395,111 @@ pub fn external_refs(out: &mut Vec<v8::ExternalReference>) {
     out.push(v8::ExternalReference { function: set__Notification__onerror.map_fn_to() });
     out.push(v8::ExternalReference { function: get__Notification__onclose.map_fn_to() });
     out.push(v8::ExternalReference { function: set__Notification__onclose.map_fn_to() });
+    out.push(v8::ExternalReference { function: get__OffscreenCanvas__width.map_fn_to() });
+    out.push(v8::ExternalReference { function: set__OffscreenCanvas__width.map_fn_to() });
+    out.push(v8::ExternalReference { function: get__OffscreenCanvas__height.map_fn_to() });
+    out.push(v8::ExternalReference { function: set__OffscreenCanvas__height.map_fn_to() });
+    out.push(v8::ExternalReference { function: op__OffscreenCanvas__getContext.map_fn_to() });
+    out.push(v8::ExternalReference { function: op__OffscreenCanvas__transferToImageBitmap.map_fn_to() });
+    out.push(v8::ExternalReference { function: op__OffscreenCanvas__convertToBlob.map_fn_to() });
+    out.push(v8::ExternalReference { function: get__OffscreenCanvas__oncontextlost.map_fn_to() });
+    out.push(v8::ExternalReference { function: set__OffscreenCanvas__oncontextlost.map_fn_to() });
+    out.push(v8::ExternalReference { function: get__OffscreenCanvas__oncontextrestored.map_fn_to() });
+    out.push(v8::ExternalReference { function: set__OffscreenCanvas__oncontextrestored.map_fn_to() });
+    out.push(v8::ExternalReference { function: ctor__OffscreenCanvas.map_fn_to() });
+    out.push(v8::ExternalReference { function: get__OffscreenCanvasRenderingContext2D__canvas.map_fn_to() });
+    out.push(v8::ExternalReference { function: op__OffscreenCanvasRenderingContext2D__getContextAttributes.map_fn_to() });
+    out.push(v8::ExternalReference { function: op__OffscreenCanvasRenderingContext2D__save.map_fn_to() });
+    out.push(v8::ExternalReference { function: op__OffscreenCanvasRenderingContext2D__restore.map_fn_to() });
+    out.push(v8::ExternalReference { function: op__OffscreenCanvasRenderingContext2D__reset.map_fn_to() });
+    out.push(v8::ExternalReference { function: op__OffscreenCanvasRenderingContext2D__isContextLost.map_fn_to() });
+    out.push(v8::ExternalReference { function: op__OffscreenCanvasRenderingContext2D__scale.map_fn_to() });
+    out.push(v8::ExternalReference { function: op__OffscreenCanvasRenderingContext2D__rotate.map_fn_to() });
+    out.push(v8::ExternalReference { function: op__OffscreenCanvasRenderingContext2D__translate.map_fn_to() });
+    out.push(v8::ExternalReference { function: op__OffscreenCanvasRenderingContext2D__transform.map_fn_to() });
+    out.push(v8::ExternalReference { function: op__OffscreenCanvasRenderingContext2D__getTransform.map_fn_to() });
+    out.push(v8::ExternalReference { function: op__OffscreenCanvasRenderingContext2D__setTransform.map_fn_to() });
+    out.push(v8::ExternalReference { function: op__OffscreenCanvasRenderingContext2D__resetTransform.map_fn_to() });
+    out.push(v8::ExternalReference { function: get__OffscreenCanvasRenderingContext2D__globalAlpha.map_fn_to() });
+    out.push(v8::ExternalReference { function: set__OffscreenCanvasRenderingContext2D__globalAlpha.map_fn_to() });
+    out.push(v8::ExternalReference { function: get__OffscreenCanvasRenderingContext2D__globalCompositeOperation.map_fn_to() });
+    out.push(v8::ExternalReference { function: set__OffscreenCanvasRenderingContext2D__globalCompositeOperation.map_fn_to() });
+    out.push(v8::ExternalReference { function: get__OffscreenCanvasRenderingContext2D__imageSmoothingEnabled.map_fn_to() });
+    out.push(v8::ExternalReference { function: set__OffscreenCanvasRenderingContext2D__imageSmoothingEnabled.map_fn_to() });
+    out.push(v8::ExternalReference { function: get__OffscreenCanvasRenderingContext2D__imageSmoothingQuality.map_fn_to() });
+    out.push(v8::ExternalReference { function: set__OffscreenCanvasRenderingContext2D__imageSmoothingQuality.map_fn_to() });
+    out.push(v8::ExternalReference { function: get__OffscreenCanvasRenderingContext2D__strokeStyle.map_fn_to() });
+    out.push(v8::ExternalReference { function: set__OffscreenCanvasRenderingContext2D__strokeStyle.map_fn_to() });
+    out.push(v8::ExternalReference { function: get__OffscreenCanvasRenderingContext2D__fillStyle.map_fn_to() });
+    out.push(v8::ExternalReference { function: set__OffscreenCanvasRenderingContext2D__fillStyle.map_fn_to() });
+    out.push(v8::ExternalReference { function: op__OffscreenCanvasRenderingContext2D__createLinearGradient.map_fn_to() });
+    out.push(v8::ExternalReference { function: op__OffscreenCanvasRenderingContext2D__createRadialGradient.map_fn_to() });
+    out.push(v8::ExternalReference { function: op__OffscreenCanvasRenderingContext2D__createConicGradient.map_fn_to() });
+    out.push(v8::ExternalReference { function: op__OffscreenCanvasRenderingContext2D__createPattern.map_fn_to() });
+    out.push(v8::ExternalReference { function: get__OffscreenCanvasRenderingContext2D__shadowOffsetX.map_fn_to() });
+    out.push(v8::ExternalReference { function: set__OffscreenCanvasRenderingContext2D__shadowOffsetX.map_fn_to() });
+    out.push(v8::ExternalReference { function: get__OffscreenCanvasRenderingContext2D__shadowOffsetY.map_fn_to() });
+    out.push(v8::ExternalReference { function: set__OffscreenCanvasRenderingContext2D__shadowOffsetY.map_fn_to() });
+    out.push(v8::ExternalReference { function: get__OffscreenCanvasRenderingContext2D__shadowBlur.map_fn_to() });
+    out.push(v8::ExternalReference { function: set__OffscreenCanvasRenderingContext2D__shadowBlur.map_fn_to() });
+    out.push(v8::ExternalReference { function: get__OffscreenCanvasRenderingContext2D__shadowColor.map_fn_to() });
+    out.push(v8::ExternalReference { function: set__OffscreenCanvasRenderingContext2D__shadowColor.map_fn_to() });
+    out.push(v8::ExternalReference { function: op__OffscreenCanvasRenderingContext2D__clearRect.map_fn_to() });
+    out.push(v8::ExternalReference { function: op__OffscreenCanvasRenderingContext2D__fillRect.map_fn_to() });
+    out.push(v8::ExternalReference { function: op__OffscreenCanvasRenderingContext2D__strokeRect.map_fn_to() });
+    out.push(v8::ExternalReference { function: op__OffscreenCanvasRenderingContext2D__beginPath.map_fn_to() });
+    out.push(v8::ExternalReference { function: op__OffscreenCanvasRenderingContext2D__fill.map_fn_to() });
+    out.push(v8::ExternalReference { function: op__OffscreenCanvasRenderingContext2D__stroke.map_fn_to() });
+    out.push(v8::ExternalReference { function: op__OffscreenCanvasRenderingContext2D__clip.map_fn_to() });
+    out.push(v8::ExternalReference { function: op__OffscreenCanvasRenderingContext2D__isPointInPath.map_fn_to() });
+    out.push(v8::ExternalReference { function: op__OffscreenCanvasRenderingContext2D__isPointInStroke.map_fn_to() });
+    out.push(v8::ExternalReference { function: op__OffscreenCanvasRenderingContext2D__fillText.map_fn_to() });
+    out.push(v8::ExternalReference { function: op__OffscreenCanvasRenderingContext2D__strokeText.map_fn_to() });
+    out.push(v8::ExternalReference { function: op__OffscreenCanvasRenderingContext2D__measureText.map_fn_to() });
+    out.push(v8::ExternalReference { function: op__OffscreenCanvasRenderingContext2D__drawImage.map_fn_to() });
+    out.push(v8::ExternalReference { function: op__OffscreenCanvasRenderingContext2D__createImageData.map_fn_to() });
+    out.push(v8::ExternalReference { function: op__OffscreenCanvasRenderingContext2D__getImageData.map_fn_to() });
+    out.push(v8::ExternalReference { function: op__OffscreenCanvasRenderingContext2D__putImageData.map_fn_to() });
+    out.push(v8::ExternalReference { function: get__OffscreenCanvasRenderingContext2D__lineWidth.map_fn_to() });
+    out.push(v8::ExternalReference { function: set__OffscreenCanvasRenderingContext2D__lineWidth.map_fn_to() });
+    out.push(v8::ExternalReference { function: get__OffscreenCanvasRenderingContext2D__lineCap.map_fn_to() });
+    out.push(v8::ExternalReference { function: set__OffscreenCanvasRenderingContext2D__lineCap.map_fn_to() });
+    out.push(v8::ExternalReference { function: get__OffscreenCanvasRenderingContext2D__lineJoin.map_fn_to() });
+    out.push(v8::ExternalReference { function: set__OffscreenCanvasRenderingContext2D__lineJoin.map_fn_to() });
+    out.push(v8::ExternalReference { function: get__OffscreenCanvasRenderingContext2D__miterLimit.map_fn_to() });
+    out.push(v8::ExternalReference { function: set__OffscreenCanvasRenderingContext2D__miterLimit.map_fn_to() });
+    out.push(v8::ExternalReference { function: op__OffscreenCanvasRenderingContext2D__setLineDash.map_fn_to() });
+    out.push(v8::ExternalReference { function: op__OffscreenCanvasRenderingContext2D__getLineDash.map_fn_to() });
+    out.push(v8::ExternalReference { function: get__OffscreenCanvasRenderingContext2D__lineDashOffset.map_fn_to() });
+    out.push(v8::ExternalReference { function: set__OffscreenCanvasRenderingContext2D__lineDashOffset.map_fn_to() });
+    out.push(v8::ExternalReference { function: get__OffscreenCanvasRenderingContext2D__font.map_fn_to() });
+    out.push(v8::ExternalReference { function: set__OffscreenCanvasRenderingContext2D__font.map_fn_to() });
+    out.push(v8::ExternalReference { function: get__OffscreenCanvasRenderingContext2D__textAlign.map_fn_to() });
+    out.push(v8::ExternalReference { function: set__OffscreenCanvasRenderingContext2D__textAlign.map_fn_to() });
+    out.push(v8::ExternalReference { function: get__OffscreenCanvasRenderingContext2D__textBaseline.map_fn_to() });
+    out.push(v8::ExternalReference { function: set__OffscreenCanvasRenderingContext2D__textBaseline.map_fn_to() });
+    out.push(v8::ExternalReference { function: op__OffscreenCanvasRenderingContext2D__closePath.map_fn_to() });
+    out.push(v8::ExternalReference { function: op__OffscreenCanvasRenderingContext2D__moveTo.map_fn_to() });
+    out.push(v8::ExternalReference { function: op__OffscreenCanvasRenderingContext2D__lineTo.map_fn_to() });
+    out.push(v8::ExternalReference { function: op__OffscreenCanvasRenderingContext2D__quadraticCurveTo.map_fn_to() });
+    out.push(v8::ExternalReference { function: op__OffscreenCanvasRenderingContext2D__bezierCurveTo.map_fn_to() });
+    out.push(v8::ExternalReference { function: op__OffscreenCanvasRenderingContext2D__arcTo.map_fn_to() });
+    out.push(v8::ExternalReference { function: op__OffscreenCanvasRenderingContext2D__rect.map_fn_to() });
+    out.push(v8::ExternalReference { function: op__OffscreenCanvasRenderingContext2D__roundRect.map_fn_to() });
+    out.push(v8::ExternalReference { function: op__OffscreenCanvasRenderingContext2D__arc.map_fn_to() });
+    out.push(v8::ExternalReference { function: op__OffscreenCanvasRenderingContext2D__ellipse.map_fn_to() });
+    out.push(v8::ExternalReference { function: op__Path2D__addPath.map_fn_to() });
+    out.push(v8::ExternalReference { function: op__Path2D__closePath.map_fn_to() });
+    out.push(v8::ExternalReference { function: op__Path2D__moveTo.map_fn_to() });
+    out.push(v8::ExternalReference { function: op__Path2D__lineTo.map_fn_to() });
+    out.push(v8::ExternalReference { function: op__Path2D__quadraticCurveTo.map_fn_to() });
+    out.push(v8::ExternalReference { function: op__Path2D__bezierCurveTo.map_fn_to() });
+    out.push(v8::ExternalReference { function: op__Path2D__arcTo.map_fn_to() });
+    out.push(v8::ExternalReference { function: op__Path2D__rect.map_fn_to() });
+    out.push(v8::ExternalReference { function: op__Path2D__roundRect.map_fn_to() });
+    out.push(v8::ExternalReference { function: op__Path2D__arc.map_fn_to() });
+    out.push(v8::ExternalReference { function: op__Path2D__ellipse.map_fn_to() });
+    out.push(v8::ExternalReference { function: ctor__Path2D.map_fn_to() });
     out.push(v8::ExternalReference { function: op__Performance__now.map_fn_to() });
     out.push(v8::ExternalReference { function: get__Performance__timeOrigin.map_fn_to() });
     out.push(v8::ExternalReference { function: get__Performance__timing.map_fn_to() });
@@ -37434,6 +40177,7 @@ pub fn external_refs(out: &mut Vec<v8::ExternalReference>) {
     out.push(v8::ExternalReference { function: op__Window__setInterval.map_fn_to() });
     out.push(v8::ExternalReference { function: op__Window__clearInterval.map_fn_to() });
     out.push(v8::ExternalReference { function: op__Window__queueMicrotask.map_fn_to() });
+    out.push(v8::ExternalReference { function: op__Window__createImageBitmap.map_fn_to() });
     out.push(v8::ExternalReference { function: op__Window__structuredClone.map_fn_to() });
     out.push(v8::ExternalReference { function: get__Window__crypto.map_fn_to() });
     out.push(v8::ExternalReference { function: op__Window__requestAnimationFrame.map_fn_to() });
@@ -37464,6 +40208,7 @@ pub fn external_refs(out: &mut Vec<v8::ExternalReference>) {
     out.push(v8::ExternalReference { function: set__WorkerGlobalScope__onrejectionhandled.map_fn_to() });
     out.push(v8::ExternalReference { function: get__WorkerGlobalScope__onunhandledrejection.map_fn_to() });
     out.push(v8::ExternalReference { function: set__WorkerGlobalScope__onunhandledrejection.map_fn_to() });
+    out.push(v8::ExternalReference { function: get__WorkerGlobalScope__fonts.map_fn_to() });
     out.push(v8::ExternalReference { function: op__WorkerGlobalScope__fetch.map_fn_to() });
     out.push(v8::ExternalReference { function: get__WorkerGlobalScope__performance.map_fn_to() });
     out.push(v8::ExternalReference { function: get__WorkerGlobalScope__origin.map_fn_to() });
@@ -37476,6 +40221,7 @@ pub fn external_refs(out: &mut Vec<v8::ExternalReference>) {
     out.push(v8::ExternalReference { function: op__WorkerGlobalScope__setInterval.map_fn_to() });
     out.push(v8::ExternalReference { function: op__WorkerGlobalScope__clearInterval.map_fn_to() });
     out.push(v8::ExternalReference { function: op__WorkerGlobalScope__queueMicrotask.map_fn_to() });
+    out.push(v8::ExternalReference { function: op__WorkerGlobalScope__createImageBitmap.map_fn_to() });
     out.push(v8::ExternalReference { function: op__WorkerGlobalScope__structuredClone.map_fn_to() });
     out.push(v8::ExternalReference { function: get__WorkerGlobalScope__crypto.map_fn_to() });
     out.push(v8::ExternalReference { function: get__WorkerLocation__href.map_fn_to() });
@@ -39519,6 +42265,7 @@ pub fn external_refs(out: &mut Vec<v8::ExternalReference>) {
     out.push(v8::ExternalReference { function: set__HTMLCanvasElement__height.map_fn_to() });
     out.push(v8::ExternalReference { function: op__HTMLCanvasElement__getContext.map_fn_to() });
     out.push(v8::ExternalReference { function: op__HTMLCanvasElement__toDataURL.map_fn_to() });
+    out.push(v8::ExternalReference { function: op__HTMLCanvasElement__toBlob.map_fn_to() });
     out.push(v8::ExternalReference { function: get__HTMLDListElement__compact.map_fn_to() });
     out.push(v8::ExternalReference { function: set__HTMLDListElement__compact.map_fn_to() });
     out.push(v8::ExternalReference { function: get__HTMLDataElement__value.map_fn_to() });
@@ -39681,36 +42428,79 @@ pub fn templates(scope: &mut v8::PinScope<'_, '_, ()>) -> Vec<v8::Global<v8::Fun
         crate::dom::hooks::template(scope, Iface::CSSStyleProperties, f);
         out.push(v8::Global::new(scope, f));
     }
+    { // CanvasGradient
+        let f = cv::interface(scope, "CanvasGradient", cv::illegal_constructor);
+        let inst = f.instance_template(scope);
+        inst.set_internal_field_count(cv::FIELDS);
+        let proto = f.prototype_template(scope);
+        cv::method(scope, proto.into(), "addColorStop", op__CanvasGradient__addColorStop, 2);
+        crate::dom::hooks::template(scope, Iface::CanvasGradient, f);
+        out.push(v8::Global::new(scope, f));
+    }
+    { // CanvasPattern
+        let f = cv::interface(scope, "CanvasPattern", cv::illegal_constructor);
+        let inst = f.instance_template(scope);
+        inst.set_internal_field_count(cv::FIELDS);
+        let proto = f.prototype_template(scope);
+        cv::method(scope, proto.into(), "setTransform", op__CanvasPattern__setTransform, 0);
+        crate::dom::hooks::template(scope, Iface::CanvasPattern, f);
+        out.push(v8::Global::new(scope, f));
+    }
     { // CanvasRenderingContext2D
         let f = cv::interface(scope, "CanvasRenderingContext2D", cv::illegal_constructor);
         let inst = f.instance_template(scope);
         inst.set_internal_field_count(cv::FIELDS);
         let proto = f.prototype_template(scope);
         cv::accessor(scope, proto, "canvas", get__CanvasRenderingContext2D__canvas, None);
+        cv::method(scope, proto.into(), "getContextAttributes", op__CanvasRenderingContext2D__getContextAttributes, 0);
         cv::method(scope, proto.into(), "save", op__CanvasRenderingContext2D__save, 0);
         cv::method(scope, proto.into(), "restore", op__CanvasRenderingContext2D__restore, 0);
+        cv::method(scope, proto.into(), "reset", op__CanvasRenderingContext2D__reset, 0);
+        cv::method(scope, proto.into(), "isContextLost", op__CanvasRenderingContext2D__isContextLost, 0);
         cv::method(scope, proto.into(), "scale", op__CanvasRenderingContext2D__scale, 2);
         cv::method(scope, proto.into(), "rotate", op__CanvasRenderingContext2D__rotate, 1);
         cv::method(scope, proto.into(), "translate", op__CanvasRenderingContext2D__translate, 2);
         cv::method(scope, proto.into(), "transform", op__CanvasRenderingContext2D__transform, 6);
+        cv::method(scope, proto.into(), "getTransform", op__CanvasRenderingContext2D__getTransform, 0);
+        cv::method(scope, proto.into(), "setTransform", op__CanvasRenderingContext2D__setTransform, 0);
         cv::method(scope, proto.into(), "resetTransform", op__CanvasRenderingContext2D__resetTransform, 0);
         cv::accessor(scope, proto, "globalAlpha", get__CanvasRenderingContext2D__globalAlpha, Some(set__CanvasRenderingContext2D__globalAlpha.map_fn_to()));
         cv::accessor(scope, proto, "globalCompositeOperation", get__CanvasRenderingContext2D__globalCompositeOperation, Some(set__CanvasRenderingContext2D__globalCompositeOperation.map_fn_to()));
+        cv::accessor(scope, proto, "imageSmoothingEnabled", get__CanvasRenderingContext2D__imageSmoothingEnabled, Some(set__CanvasRenderingContext2D__imageSmoothingEnabled.map_fn_to()));
+        cv::accessor(scope, proto, "imageSmoothingQuality", get__CanvasRenderingContext2D__imageSmoothingQuality, Some(set__CanvasRenderingContext2D__imageSmoothingQuality.map_fn_to()));
         cv::accessor(scope, proto, "strokeStyle", get__CanvasRenderingContext2D__strokeStyle, Some(set__CanvasRenderingContext2D__strokeStyle.map_fn_to()));
         cv::accessor(scope, proto, "fillStyle", get__CanvasRenderingContext2D__fillStyle, Some(set__CanvasRenderingContext2D__fillStyle.map_fn_to()));
+        cv::method(scope, proto.into(), "createLinearGradient", op__CanvasRenderingContext2D__createLinearGradient, 4);
+        cv::method(scope, proto.into(), "createRadialGradient", op__CanvasRenderingContext2D__createRadialGradient, 6);
+        cv::method(scope, proto.into(), "createConicGradient", op__CanvasRenderingContext2D__createConicGradient, 3);
+        cv::method(scope, proto.into(), "createPattern", op__CanvasRenderingContext2D__createPattern, 2);
+        cv::accessor(scope, proto, "shadowOffsetX", get__CanvasRenderingContext2D__shadowOffsetX, Some(set__CanvasRenderingContext2D__shadowOffsetX.map_fn_to()));
+        cv::accessor(scope, proto, "shadowOffsetY", get__CanvasRenderingContext2D__shadowOffsetY, Some(set__CanvasRenderingContext2D__shadowOffsetY.map_fn_to()));
+        cv::accessor(scope, proto, "shadowBlur", get__CanvasRenderingContext2D__shadowBlur, Some(set__CanvasRenderingContext2D__shadowBlur.map_fn_to()));
+        cv::accessor(scope, proto, "shadowColor", get__CanvasRenderingContext2D__shadowColor, Some(set__CanvasRenderingContext2D__shadowColor.map_fn_to()));
         cv::method(scope, proto.into(), "clearRect", op__CanvasRenderingContext2D__clearRect, 4);
         cv::method(scope, proto.into(), "fillRect", op__CanvasRenderingContext2D__fillRect, 4);
         cv::method(scope, proto.into(), "strokeRect", op__CanvasRenderingContext2D__strokeRect, 4);
         cv::method(scope, proto.into(), "beginPath", op__CanvasRenderingContext2D__beginPath, 0);
         cv::method(scope, proto.into(), "fill", op__CanvasRenderingContext2D__fill, 0);
         cv::method(scope, proto.into(), "stroke", op__CanvasRenderingContext2D__stroke, 0);
+        cv::method(scope, proto.into(), "clip", op__CanvasRenderingContext2D__clip, 0);
+        cv::method(scope, proto.into(), "isPointInPath", op__CanvasRenderingContext2D__isPointInPath, 2);
+        cv::method(scope, proto.into(), "isPointInStroke", op__CanvasRenderingContext2D__isPointInStroke, 2);
         cv::method(scope, proto.into(), "fillText", op__CanvasRenderingContext2D__fillText, 3);
         cv::method(scope, proto.into(), "strokeText", op__CanvasRenderingContext2D__strokeText, 3);
         cv::method(scope, proto.into(), "measureText", op__CanvasRenderingContext2D__measureText, 1);
+        cv::method(scope, proto.into(), "drawImage", op__CanvasRenderingContext2D__drawImage, 3);
         cv::method(scope, proto.into(), "createImageData", op__CanvasRenderingContext2D__createImageData, 1);
         cv::method(scope, proto.into(), "getImageData", op__CanvasRenderingContext2D__getImageData, 4);
         cv::method(scope, proto.into(), "putImageData", op__CanvasRenderingContext2D__putImageData, 3);
         cv::accessor(scope, proto, "lineWidth", get__CanvasRenderingContext2D__lineWidth, Some(set__CanvasRenderingContext2D__lineWidth.map_fn_to()));
+        cv::accessor(scope, proto, "lineCap", get__CanvasRenderingContext2D__lineCap, Some(set__CanvasRenderingContext2D__lineCap.map_fn_to()));
+        cv::accessor(scope, proto, "lineJoin", get__CanvasRenderingContext2D__lineJoin, Some(set__CanvasRenderingContext2D__lineJoin.map_fn_to()));
+        cv::accessor(scope, proto, "miterLimit", get__CanvasRenderingContext2D__miterLimit, Some(set__CanvasRenderingContext2D__miterLimit.map_fn_to()));
+        cv::method(scope, proto.into(), "setLineDash", op__CanvasRenderingContext2D__setLineDash, 1);
+        cv::method(scope, proto.into(), "getLineDash", op__CanvasRenderingContext2D__getLineDash, 0);
+        cv::accessor(scope, proto, "lineDashOffset", get__CanvasRenderingContext2D__lineDashOffset, Some(set__CanvasRenderingContext2D__lineDashOffset.map_fn_to()));
         cv::accessor(scope, proto, "font", get__CanvasRenderingContext2D__font, Some(set__CanvasRenderingContext2D__font.map_fn_to()));
         cv::accessor(scope, proto, "textAlign", get__CanvasRenderingContext2D__textAlign, Some(set__CanvasRenderingContext2D__textAlign.map_fn_to()));
         cv::accessor(scope, proto, "textBaseline", get__CanvasRenderingContext2D__textBaseline, Some(set__CanvasRenderingContext2D__textBaseline.map_fn_to()));
@@ -39719,8 +42509,11 @@ pub fn templates(scope: &mut v8::PinScope<'_, '_, ()>) -> Vec<v8::Global<v8::Fun
         cv::method(scope, proto.into(), "lineTo", op__CanvasRenderingContext2D__lineTo, 2);
         cv::method(scope, proto.into(), "quadraticCurveTo", op__CanvasRenderingContext2D__quadraticCurveTo, 4);
         cv::method(scope, proto.into(), "bezierCurveTo", op__CanvasRenderingContext2D__bezierCurveTo, 6);
+        cv::method(scope, proto.into(), "arcTo", op__CanvasRenderingContext2D__arcTo, 5);
         cv::method(scope, proto.into(), "rect", op__CanvasRenderingContext2D__rect, 4);
+        cv::method(scope, proto.into(), "roundRect", op__CanvasRenderingContext2D__roundRect, 4);
         cv::method(scope, proto.into(), "arc", op__CanvasRenderingContext2D__arc, 5);
+        cv::method(scope, proto.into(), "ellipse", op__CanvasRenderingContext2D__ellipse, 7);
         crate::dom::hooks::template(scope, Iface::CanvasRenderingContext2D, f);
         out.push(v8::Global::new(scope, f));
     }
@@ -40100,12 +42893,38 @@ pub fn templates(scope: &mut v8::PinScope<'_, '_, ()>) -> Vec<v8::Global<v8::Fun
         crate::dom::hooks::template(scope, Iface::FileReader, f);
         out.push(v8::Global::new(scope, f));
     }
+    { // FontFace
+        let f = cv::interface(scope, "FontFace", ctor__FontFace);
+        let inst = f.instance_template(scope);
+        inst.set_internal_field_count(cv::FIELDS);
+        let proto = f.prototype_template(scope);
+        cv::accessor(scope, proto, "family", get__FontFace__family, Some(set__FontFace__family.map_fn_to()));
+        cv::accessor(scope, proto, "style", get__FontFace__style, Some(set__FontFace__style.map_fn_to()));
+        cv::accessor(scope, proto, "weight", get__FontFace__weight, Some(set__FontFace__weight.map_fn_to()));
+        cv::accessor(scope, proto, "stretch", get__FontFace__stretch, Some(set__FontFace__stretch.map_fn_to()));
+        cv::accessor(scope, proto, "unicodeRange", get__FontFace__unicodeRange, Some(set__FontFace__unicodeRange.map_fn_to()));
+        cv::accessor(scope, proto, "featureSettings", get__FontFace__featureSettings, Some(set__FontFace__featureSettings.map_fn_to()));
+        cv::accessor(scope, proto, "variationSettings", get__FontFace__variationSettings, Some(set__FontFace__variationSettings.map_fn_to()));
+        cv::accessor(scope, proto, "display", get__FontFace__display, Some(set__FontFace__display.map_fn_to()));
+        cv::accessor(scope, proto, "ascentOverride", get__FontFace__ascentOverride, Some(set__FontFace__ascentOverride.map_fn_to()));
+        cv::accessor(scope, proto, "descentOverride", get__FontFace__descentOverride, Some(set__FontFace__descentOverride.map_fn_to()));
+        cv::accessor(scope, proto, "lineGapOverride", get__FontFace__lineGapOverride, Some(set__FontFace__lineGapOverride.map_fn_to()));
+        cv::accessor(scope, proto, "status", get__FontFace__status, None);
+        cv::method(scope, proto.into(), "load", op__FontFace__load, 0);
+        cv::accessor(scope, proto, "loaded", get__FontFace__loaded, None);
+        crate::dom::hooks::template(scope, Iface::FontFace, f);
+        out.push(v8::Global::new(scope, f));
+    }
     { // FontFaceSet
         let f = cv::interface(scope, "FontFaceSet", cv::illegal_constructor);
         f.inherit(v8::Local::new(scope, &out[Iface::EventTarget as usize]));
         let inst = f.instance_template(scope);
         inst.set_internal_field_count(cv::FIELDS);
         let proto = f.prototype_template(scope);
+        cv::setlike(scope, proto, iter_Entries__FontFaceSet, iter_Values__FontFaceSet, iter_forEach__FontFaceSet, set_size__FontFaceSet, set_has__FontFaceSet);
+        cv::method(scope, proto.into(), "add", set_add__FontFaceSet, 1);
+        cv::method(scope, proto.into(), "delete", set_delete__FontFaceSet, 1);
+        cv::method(scope, proto.into(), "clear", set_clear__FontFaceSet, 0);
         cv::accessor(scope, proto, "onloading", get__FontFaceSet__onloading, Some(set__FontFaceSet__onloading.map_fn_to()));
         cv::accessor(scope, proto, "onloadingdone", get__FontFaceSet__onloadingdone, Some(set__FontFaceSet__onloadingdone.map_fn_to()));
         cv::accessor(scope, proto, "onloadingerror", get__FontFaceSet__onloadingerror, Some(set__FontFaceSet__onloadingerror.map_fn_to()));
@@ -40212,6 +43031,17 @@ pub fn templates(scope: &mut v8::PinScope<'_, '_, ()>) -> Vec<v8::Global<v8::Fun
         cv::method(scope, proto.into(), "timeRemaining", op__IdleDeadline__timeRemaining, 0);
         cv::accessor(scope, proto, "didTimeout", get__IdleDeadline__didTimeout, None);
         crate::dom::hooks::template(scope, Iface::IdleDeadline, f);
+        out.push(v8::Global::new(scope, f));
+    }
+    { // ImageBitmap
+        let f = cv::interface(scope, "ImageBitmap", cv::illegal_constructor);
+        let inst = f.instance_template(scope);
+        inst.set_internal_field_count(cv::FIELDS);
+        let proto = f.prototype_template(scope);
+        cv::accessor(scope, proto, "width", get__ImageBitmap__width, None);
+        cv::accessor(scope, proto, "height", get__ImageBitmap__height, None);
+        cv::method(scope, proto.into(), "close", op__ImageBitmap__close, 0);
+        crate::dom::hooks::template(scope, Iface::ImageBitmap, f);
         out.push(v8::Global::new(scope, f));
     }
     { // ImageData
@@ -40575,6 +43405,112 @@ pub fn templates(scope: &mut v8::PinScope<'_, '_, ()>) -> Vec<v8::Global<v8::Fun
         cv::accessor(scope, proto, "onerror", get__Notification__onerror, Some(set__Notification__onerror.map_fn_to()));
         cv::accessor(scope, proto, "onclose", get__Notification__onclose, Some(set__Notification__onclose.map_fn_to()));
         crate::dom::hooks::template(scope, Iface::Notification, f);
+        out.push(v8::Global::new(scope, f));
+    }
+    { // OffscreenCanvas
+        let f = cv::interface(scope, "OffscreenCanvas", ctor__OffscreenCanvas);
+        f.inherit(v8::Local::new(scope, &out[Iface::EventTarget as usize]));
+        let inst = f.instance_template(scope);
+        inst.set_internal_field_count(cv::FIELDS);
+        let proto = f.prototype_template(scope);
+        cv::accessor(scope, proto, "width", get__OffscreenCanvas__width, Some(set__OffscreenCanvas__width.map_fn_to()));
+        cv::accessor(scope, proto, "height", get__OffscreenCanvas__height, Some(set__OffscreenCanvas__height.map_fn_to()));
+        cv::method(scope, proto.into(), "getContext", op__OffscreenCanvas__getContext, 1);
+        cv::method(scope, proto.into(), "transferToImageBitmap", op__OffscreenCanvas__transferToImageBitmap, 0);
+        cv::method(scope, proto.into(), "convertToBlob", op__OffscreenCanvas__convertToBlob, 0);
+        cv::accessor(scope, proto, "oncontextlost", get__OffscreenCanvas__oncontextlost, Some(set__OffscreenCanvas__oncontextlost.map_fn_to()));
+        cv::accessor(scope, proto, "oncontextrestored", get__OffscreenCanvas__oncontextrestored, Some(set__OffscreenCanvas__oncontextrestored.map_fn_to()));
+        crate::dom::hooks::template(scope, Iface::OffscreenCanvas, f);
+        out.push(v8::Global::new(scope, f));
+    }
+    { // OffscreenCanvasRenderingContext2D
+        let f = cv::interface(scope, "OffscreenCanvasRenderingContext2D", cv::illegal_constructor);
+        let inst = f.instance_template(scope);
+        inst.set_internal_field_count(cv::FIELDS);
+        let proto = f.prototype_template(scope);
+        cv::accessor(scope, proto, "canvas", get__OffscreenCanvasRenderingContext2D__canvas, None);
+        cv::method(scope, proto.into(), "getContextAttributes", op__OffscreenCanvasRenderingContext2D__getContextAttributes, 0);
+        cv::method(scope, proto.into(), "save", op__OffscreenCanvasRenderingContext2D__save, 0);
+        cv::method(scope, proto.into(), "restore", op__OffscreenCanvasRenderingContext2D__restore, 0);
+        cv::method(scope, proto.into(), "reset", op__OffscreenCanvasRenderingContext2D__reset, 0);
+        cv::method(scope, proto.into(), "isContextLost", op__OffscreenCanvasRenderingContext2D__isContextLost, 0);
+        cv::method(scope, proto.into(), "scale", op__OffscreenCanvasRenderingContext2D__scale, 2);
+        cv::method(scope, proto.into(), "rotate", op__OffscreenCanvasRenderingContext2D__rotate, 1);
+        cv::method(scope, proto.into(), "translate", op__OffscreenCanvasRenderingContext2D__translate, 2);
+        cv::method(scope, proto.into(), "transform", op__OffscreenCanvasRenderingContext2D__transform, 6);
+        cv::method(scope, proto.into(), "getTransform", op__OffscreenCanvasRenderingContext2D__getTransform, 0);
+        cv::method(scope, proto.into(), "setTransform", op__OffscreenCanvasRenderingContext2D__setTransform, 0);
+        cv::method(scope, proto.into(), "resetTransform", op__OffscreenCanvasRenderingContext2D__resetTransform, 0);
+        cv::accessor(scope, proto, "globalAlpha", get__OffscreenCanvasRenderingContext2D__globalAlpha, Some(set__OffscreenCanvasRenderingContext2D__globalAlpha.map_fn_to()));
+        cv::accessor(scope, proto, "globalCompositeOperation", get__OffscreenCanvasRenderingContext2D__globalCompositeOperation, Some(set__OffscreenCanvasRenderingContext2D__globalCompositeOperation.map_fn_to()));
+        cv::accessor(scope, proto, "imageSmoothingEnabled", get__OffscreenCanvasRenderingContext2D__imageSmoothingEnabled, Some(set__OffscreenCanvasRenderingContext2D__imageSmoothingEnabled.map_fn_to()));
+        cv::accessor(scope, proto, "imageSmoothingQuality", get__OffscreenCanvasRenderingContext2D__imageSmoothingQuality, Some(set__OffscreenCanvasRenderingContext2D__imageSmoothingQuality.map_fn_to()));
+        cv::accessor(scope, proto, "strokeStyle", get__OffscreenCanvasRenderingContext2D__strokeStyle, Some(set__OffscreenCanvasRenderingContext2D__strokeStyle.map_fn_to()));
+        cv::accessor(scope, proto, "fillStyle", get__OffscreenCanvasRenderingContext2D__fillStyle, Some(set__OffscreenCanvasRenderingContext2D__fillStyle.map_fn_to()));
+        cv::method(scope, proto.into(), "createLinearGradient", op__OffscreenCanvasRenderingContext2D__createLinearGradient, 4);
+        cv::method(scope, proto.into(), "createRadialGradient", op__OffscreenCanvasRenderingContext2D__createRadialGradient, 6);
+        cv::method(scope, proto.into(), "createConicGradient", op__OffscreenCanvasRenderingContext2D__createConicGradient, 3);
+        cv::method(scope, proto.into(), "createPattern", op__OffscreenCanvasRenderingContext2D__createPattern, 2);
+        cv::accessor(scope, proto, "shadowOffsetX", get__OffscreenCanvasRenderingContext2D__shadowOffsetX, Some(set__OffscreenCanvasRenderingContext2D__shadowOffsetX.map_fn_to()));
+        cv::accessor(scope, proto, "shadowOffsetY", get__OffscreenCanvasRenderingContext2D__shadowOffsetY, Some(set__OffscreenCanvasRenderingContext2D__shadowOffsetY.map_fn_to()));
+        cv::accessor(scope, proto, "shadowBlur", get__OffscreenCanvasRenderingContext2D__shadowBlur, Some(set__OffscreenCanvasRenderingContext2D__shadowBlur.map_fn_to()));
+        cv::accessor(scope, proto, "shadowColor", get__OffscreenCanvasRenderingContext2D__shadowColor, Some(set__OffscreenCanvasRenderingContext2D__shadowColor.map_fn_to()));
+        cv::method(scope, proto.into(), "clearRect", op__OffscreenCanvasRenderingContext2D__clearRect, 4);
+        cv::method(scope, proto.into(), "fillRect", op__OffscreenCanvasRenderingContext2D__fillRect, 4);
+        cv::method(scope, proto.into(), "strokeRect", op__OffscreenCanvasRenderingContext2D__strokeRect, 4);
+        cv::method(scope, proto.into(), "beginPath", op__OffscreenCanvasRenderingContext2D__beginPath, 0);
+        cv::method(scope, proto.into(), "fill", op__OffscreenCanvasRenderingContext2D__fill, 0);
+        cv::method(scope, proto.into(), "stroke", op__OffscreenCanvasRenderingContext2D__stroke, 0);
+        cv::method(scope, proto.into(), "clip", op__OffscreenCanvasRenderingContext2D__clip, 0);
+        cv::method(scope, proto.into(), "isPointInPath", op__OffscreenCanvasRenderingContext2D__isPointInPath, 2);
+        cv::method(scope, proto.into(), "isPointInStroke", op__OffscreenCanvasRenderingContext2D__isPointInStroke, 2);
+        cv::method(scope, proto.into(), "fillText", op__OffscreenCanvasRenderingContext2D__fillText, 3);
+        cv::method(scope, proto.into(), "strokeText", op__OffscreenCanvasRenderingContext2D__strokeText, 3);
+        cv::method(scope, proto.into(), "measureText", op__OffscreenCanvasRenderingContext2D__measureText, 1);
+        cv::method(scope, proto.into(), "drawImage", op__OffscreenCanvasRenderingContext2D__drawImage, 3);
+        cv::method(scope, proto.into(), "createImageData", op__OffscreenCanvasRenderingContext2D__createImageData, 1);
+        cv::method(scope, proto.into(), "getImageData", op__OffscreenCanvasRenderingContext2D__getImageData, 4);
+        cv::method(scope, proto.into(), "putImageData", op__OffscreenCanvasRenderingContext2D__putImageData, 3);
+        cv::accessor(scope, proto, "lineWidth", get__OffscreenCanvasRenderingContext2D__lineWidth, Some(set__OffscreenCanvasRenderingContext2D__lineWidth.map_fn_to()));
+        cv::accessor(scope, proto, "lineCap", get__OffscreenCanvasRenderingContext2D__lineCap, Some(set__OffscreenCanvasRenderingContext2D__lineCap.map_fn_to()));
+        cv::accessor(scope, proto, "lineJoin", get__OffscreenCanvasRenderingContext2D__lineJoin, Some(set__OffscreenCanvasRenderingContext2D__lineJoin.map_fn_to()));
+        cv::accessor(scope, proto, "miterLimit", get__OffscreenCanvasRenderingContext2D__miterLimit, Some(set__OffscreenCanvasRenderingContext2D__miterLimit.map_fn_to()));
+        cv::method(scope, proto.into(), "setLineDash", op__OffscreenCanvasRenderingContext2D__setLineDash, 1);
+        cv::method(scope, proto.into(), "getLineDash", op__OffscreenCanvasRenderingContext2D__getLineDash, 0);
+        cv::accessor(scope, proto, "lineDashOffset", get__OffscreenCanvasRenderingContext2D__lineDashOffset, Some(set__OffscreenCanvasRenderingContext2D__lineDashOffset.map_fn_to()));
+        cv::accessor(scope, proto, "font", get__OffscreenCanvasRenderingContext2D__font, Some(set__OffscreenCanvasRenderingContext2D__font.map_fn_to()));
+        cv::accessor(scope, proto, "textAlign", get__OffscreenCanvasRenderingContext2D__textAlign, Some(set__OffscreenCanvasRenderingContext2D__textAlign.map_fn_to()));
+        cv::accessor(scope, proto, "textBaseline", get__OffscreenCanvasRenderingContext2D__textBaseline, Some(set__OffscreenCanvasRenderingContext2D__textBaseline.map_fn_to()));
+        cv::method(scope, proto.into(), "closePath", op__OffscreenCanvasRenderingContext2D__closePath, 0);
+        cv::method(scope, proto.into(), "moveTo", op__OffscreenCanvasRenderingContext2D__moveTo, 2);
+        cv::method(scope, proto.into(), "lineTo", op__OffscreenCanvasRenderingContext2D__lineTo, 2);
+        cv::method(scope, proto.into(), "quadraticCurveTo", op__OffscreenCanvasRenderingContext2D__quadraticCurveTo, 4);
+        cv::method(scope, proto.into(), "bezierCurveTo", op__OffscreenCanvasRenderingContext2D__bezierCurveTo, 6);
+        cv::method(scope, proto.into(), "arcTo", op__OffscreenCanvasRenderingContext2D__arcTo, 5);
+        cv::method(scope, proto.into(), "rect", op__OffscreenCanvasRenderingContext2D__rect, 4);
+        cv::method(scope, proto.into(), "roundRect", op__OffscreenCanvasRenderingContext2D__roundRect, 4);
+        cv::method(scope, proto.into(), "arc", op__OffscreenCanvasRenderingContext2D__arc, 5);
+        cv::method(scope, proto.into(), "ellipse", op__OffscreenCanvasRenderingContext2D__ellipse, 7);
+        crate::dom::hooks::template(scope, Iface::OffscreenCanvasRenderingContext2D, f);
+        out.push(v8::Global::new(scope, f));
+    }
+    { // Path2D
+        let f = cv::interface(scope, "Path2D", ctor__Path2D);
+        let inst = f.instance_template(scope);
+        inst.set_internal_field_count(cv::FIELDS);
+        let proto = f.prototype_template(scope);
+        cv::method(scope, proto.into(), "addPath", op__Path2D__addPath, 1);
+        cv::method(scope, proto.into(), "closePath", op__Path2D__closePath, 0);
+        cv::method(scope, proto.into(), "moveTo", op__Path2D__moveTo, 2);
+        cv::method(scope, proto.into(), "lineTo", op__Path2D__lineTo, 2);
+        cv::method(scope, proto.into(), "quadraticCurveTo", op__Path2D__quadraticCurveTo, 4);
+        cv::method(scope, proto.into(), "bezierCurveTo", op__Path2D__bezierCurveTo, 6);
+        cv::method(scope, proto.into(), "arcTo", op__Path2D__arcTo, 5);
+        cv::method(scope, proto.into(), "rect", op__Path2D__rect, 4);
+        cv::method(scope, proto.into(), "roundRect", op__Path2D__roundRect, 4);
+        cv::method(scope, proto.into(), "arc", op__Path2D__arc, 5);
+        cv::method(scope, proto.into(), "ellipse", op__Path2D__ellipse, 7);
+        crate::dom::hooks::template(scope, Iface::Path2D, f);
         out.push(v8::Global::new(scope, f));
     }
     { // Performance
@@ -41528,6 +44464,7 @@ pub fn templates(scope: &mut v8::PinScope<'_, '_, ()>) -> Vec<v8::Global<v8::Fun
         cv::method(scope, inst.into(), "setInterval", op__Window__setInterval, 1);
         cv::method(scope, inst.into(), "clearInterval", op__Window__clearInterval, 0);
         cv::method(scope, inst.into(), "queueMicrotask", op__Window__queueMicrotask, 1);
+        cv::method(scope, inst.into(), "createImageBitmap", op__Window__createImageBitmap, 1);
         cv::method(scope, inst.into(), "structuredClone", op__Window__structuredClone, 1);
         cv::accessor(scope, inst, "crypto", get__Window__crypto, None);
         cv::method(scope, inst.into(), "requestAnimationFrame", op__Window__requestAnimationFrame, 1);
@@ -41566,6 +44503,7 @@ pub fn templates(scope: &mut v8::PinScope<'_, '_, ()>) -> Vec<v8::Global<v8::Fun
         cv::accessor(scope, proto, "ononline", get__WorkerGlobalScope__ononline, Some(set__WorkerGlobalScope__ononline.map_fn_to()));
         cv::accessor(scope, proto, "onrejectionhandled", get__WorkerGlobalScope__onrejectionhandled, Some(set__WorkerGlobalScope__onrejectionhandled.map_fn_to()));
         cv::accessor(scope, proto, "onunhandledrejection", get__WorkerGlobalScope__onunhandledrejection, Some(set__WorkerGlobalScope__onunhandledrejection.map_fn_to()));
+        cv::accessor(scope, proto, "fonts", get__WorkerGlobalScope__fonts, None);
         cv::method(scope, proto.into(), "fetch", op__WorkerGlobalScope__fetch, 1);
         cv::accessor(scope, proto, "performance", get__WorkerGlobalScope__performance, None);
         cv::accessor(scope, proto, "origin", get__WorkerGlobalScope__origin, None);
@@ -41578,6 +44516,7 @@ pub fn templates(scope: &mut v8::PinScope<'_, '_, ()>) -> Vec<v8::Global<v8::Fun
         cv::method(scope, proto.into(), "setInterval", op__WorkerGlobalScope__setInterval, 1);
         cv::method(scope, proto.into(), "clearInterval", op__WorkerGlobalScope__clearInterval, 0);
         cv::method(scope, proto.into(), "queueMicrotask", op__WorkerGlobalScope__queueMicrotask, 1);
+        cv::method(scope, proto.into(), "createImageBitmap", op__WorkerGlobalScope__createImageBitmap, 1);
         cv::method(scope, proto.into(), "structuredClone", op__WorkerGlobalScope__structuredClone, 1);
         cv::accessor(scope, proto, "crypto", get__WorkerGlobalScope__crypto, None);
         crate::dom::hooks::template(scope, Iface::WorkerGlobalScope, f);
@@ -43977,6 +46916,7 @@ pub fn templates(scope: &mut v8::PinScope<'_, '_, ()>) -> Vec<v8::Global<v8::Fun
         cv::accessor(scope, proto, "height", get__HTMLCanvasElement__height, Some(set__HTMLCanvasElement__height.map_fn_to()));
         cv::method(scope, proto.into(), "getContext", op__HTMLCanvasElement__getContext, 1);
         cv::method(scope, proto.into(), "toDataURL", op__HTMLCanvasElement__toDataURL, 0);
+        cv::method(scope, proto.into(), "toBlob", op__HTMLCanvasElement__toBlob, 1);
         crate::dom::hooks::template(scope, Iface::HTMLCanvasElement, f);
         out.push(v8::Global::new(scope, f));
     }
@@ -44207,6 +47147,8 @@ pub fn expose(scope: &mut v8::PinScope<'_, '_>, global: v8::Local<'_, v8::Object
     cv::expose(scope, global, &t[Iface::CSSRuleList as usize], "CSSRuleList");
     cv::expose(scope, global, &t[Iface::CSSStyleDeclaration as usize], "CSSStyleDeclaration");
     cv::expose(scope, global, &t[Iface::CSSStyleProperties as usize], "CSSStyleProperties");
+    cv::expose(scope, global, &t[Iface::CanvasGradient as usize], "CanvasGradient");
+    cv::expose(scope, global, &t[Iface::CanvasPattern as usize], "CanvasPattern");
     cv::expose(scope, global, &t[Iface::CanvasRenderingContext2D as usize], "CanvasRenderingContext2D");
     cv::expose(scope, global, &t[Iface::CaretPosition as usize], "CaretPosition");
     cv::expose(scope, global, &t[Iface::Credential as usize], "Credential");
@@ -44231,6 +47173,7 @@ pub fn expose(scope: &mut v8::PinScope<'_, '_>, global: v8::Local<'_, v8::Object
     cv::expose(scope, global, &t[Iface::File as usize], "File");
     cv::expose(scope, global, &t[Iface::FileList as usize], "FileList");
     cv::expose(scope, global, &t[Iface::FileReader as usize], "FileReader");
+    cv::expose(scope, global, &t[Iface::FontFace as usize], "FontFace");
     cv::expose(scope, global, &t[Iface::FontFaceSet as usize], "FontFaceSet");
     cv::expose(scope, global, &t[Iface::FormData as usize], "FormData");
     cv::expose(scope, global, &t[Iface::HTMLCollection as usize], "HTMLCollection");
@@ -44240,6 +47183,7 @@ pub fn expose(scope: &mut v8::PinScope<'_, '_>, global: v8::Local<'_, v8::Object
     cv::expose(scope, global, &t[Iface::Headers as usize], "Headers");
     cv::expose(scope, global, &t[Iface::History as usize], "History");
     cv::expose(scope, global, &t[Iface::IdleDeadline as usize], "IdleDeadline");
+    cv::expose(scope, global, &t[Iface::ImageBitmap as usize], "ImageBitmap");
     cv::expose(scope, global, &t[Iface::ImageData as usize], "ImageData");
     cv::expose(scope, global, &t[Iface::IntersectionObserver as usize], "IntersectionObserver");
     cv::expose(scope, global, &t[Iface::IntersectionObserverEntry as usize], "IntersectionObserverEntry");
@@ -44262,6 +47206,9 @@ pub fn expose(scope: &mut v8::PinScope<'_, '_>, global: v8::Local<'_, v8::Object
     cv::expose(scope, global, &t[Iface::NodeIterator as usize], "NodeIterator");
     cv::expose(scope, global, &t[Iface::NodeList as usize], "NodeList");
     cv::expose(scope, global, &t[Iface::Notification as usize], "Notification");
+    cv::expose(scope, global, &t[Iface::OffscreenCanvas as usize], "OffscreenCanvas");
+    cv::expose(scope, global, &t[Iface::OffscreenCanvasRenderingContext2D as usize], "OffscreenCanvasRenderingContext2D");
+    cv::expose(scope, global, &t[Iface::Path2D as usize], "Path2D");
     cv::expose(scope, global, &t[Iface::Performance as usize], "Performance");
     cv::expose(scope, global, &t[Iface::PerformanceEntry as usize], "PerformanceEntry");
     cv::expose(scope, global, &t[Iface::PerformanceMark as usize], "PerformanceMark");
@@ -44465,6 +47412,8 @@ pub fn expose(scope: &mut v8::PinScope<'_, '_>, global: v8::Local<'_, v8::Object
 pub fn expose_worker(scope: &mut v8::PinScope<'_, '_>, global: v8::Local<'_, v8::Object>, t: &[v8::Global<v8::FunctionTemplate>]) {
     cv::expose(scope, global, &t[Iface::AbortController as usize], "AbortController");
     cv::expose(scope, global, &t[Iface::Blob as usize], "Blob");
+    cv::expose(scope, global, &t[Iface::CanvasGradient as usize], "CanvasGradient");
+    cv::expose(scope, global, &t[Iface::CanvasPattern as usize], "CanvasPattern");
     cv::expose(scope, global, &t[Iface::Crypto as usize], "Crypto");
     cv::expose(scope, global, &t[Iface::CryptoKey as usize], "CryptoKey");
     cv::expose(scope, global, &t[Iface::DOMException as usize], "DOMException");
@@ -44474,15 +47423,20 @@ pub fn expose_worker(scope: &mut v8::PinScope<'_, '_>, global: v8::Local<'_, v8:
     cv::expose(scope, global, &t[Iface::File as usize], "File");
     cv::expose(scope, global, &t[Iface::FileList as usize], "FileList");
     cv::expose(scope, global, &t[Iface::FileReader as usize], "FileReader");
+    cv::expose(scope, global, &t[Iface::FontFace as usize], "FontFace");
     cv::expose(scope, global, &t[Iface::FontFaceSet as usize], "FontFaceSet");
     cv::expose(scope, global, &t[Iface::FormData as usize], "FormData");
     cv::expose(scope, global, &t[Iface::Headers as usize], "Headers");
+    cv::expose(scope, global, &t[Iface::ImageBitmap as usize], "ImageBitmap");
     cv::expose(scope, global, &t[Iface::ImageData as usize], "ImageData");
     cv::expose(scope, global, &t[Iface::MessageChannel as usize], "MessageChannel");
     cv::expose(scope, global, &t[Iface::MessageEvent as usize], "MessageEvent");
     cv::expose(scope, global, &t[Iface::MessagePort as usize], "MessagePort");
     cv::expose(scope, global, &t[Iface::NavigatorUAData as usize], "NavigatorUAData");
     cv::expose(scope, global, &t[Iface::Notification as usize], "Notification");
+    cv::expose(scope, global, &t[Iface::OffscreenCanvas as usize], "OffscreenCanvas");
+    cv::expose(scope, global, &t[Iface::OffscreenCanvasRenderingContext2D as usize], "OffscreenCanvasRenderingContext2D");
+    cv::expose(scope, global, &t[Iface::Path2D as usize], "Path2D");
     cv::expose(scope, global, &t[Iface::Performance as usize], "Performance");
     cv::expose(scope, global, &t[Iface::PerformanceEntry as usize], "PerformanceEntry");
     cv::expose(scope, global, &t[Iface::PerformanceMark as usize], "PerformanceMark");

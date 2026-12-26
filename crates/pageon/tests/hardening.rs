@@ -756,6 +756,8 @@ fn a_tree_a_script_builds_as_deep_as_it_likes_is_read() {
         e.append('Bottom')</script>";
     let env = Replay::new(site(vec![html("https://a.test/", page)]));
     let mut sb = sandbox(&env);
+    // Without optimization this takes about a minute, the default limit, on a busy machine.
+    sb.set_command_timeout(std::time::Duration::from_secs(300));
     let mut tab = sb
         .open("https://a.test/", LoadOptions::default())
         .unwrap_or_else(|e| panic!("{e}"));

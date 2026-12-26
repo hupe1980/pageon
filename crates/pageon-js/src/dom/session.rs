@@ -103,8 +103,8 @@ impl v8::ValueSerializerImpl for Delegate {
         scope.throw_exception(e);
     }
 
-    // Of the DOM objects (wrappers with internal fields), blobs, files and exceptions are
-    // cloneable here.
+    // Of the DOM objects (wrappers with internal fields), blobs, files, exceptions and
+    // image bitmaps are cloneable here.
     fn write_host_object<'s>(
         &self,
         scope: &mut v8::PinScope<'s, '_>,
@@ -136,6 +136,14 @@ impl v8::ValueSerializerImpl for Delegate {
                 }
                 return Some(true);
             }
+            Some(Slot::ImageBitmap(Some(b))) => {
+                let (w, h, pixels) = crate::dom::canvas::cloned(&b);
+                out.write_uint32(IMAGE_BITMAP);
+                out.write_uint32(w);
+                out.write_uint32(h);
+                bytes(pixels);
+                return Some(true);
+            }
             Some(Slot::Exception { name, message }) => {
                 out.write_uint32(EXCEPTION);
                 bytes(name.as_bytes());
@@ -157,6 +165,7 @@ impl v8::ValueSerializerImpl for Delegate {
 const BLOB: u32 = 1;
 const FILE: u32 = 2;
 const EXCEPTION: u32 = 3;
+const IMAGE_BITMAP: u32 = 4;
 
 struct Reader;
 
@@ -166,6 +175,12 @@ impl v8::ValueDeserializerImpl for Reader {
         scope: &mut v8::PinScope<'s, '_>,
         from: &dyn v8::ValueDeserializerHelper,
     ) -> Option<v8::Local<'s, v8::Object>> {
+        let (realm, world) = crate::realm::current(scope)?;
+        let mut cx = Cx {
+            scope,
+            realm,
+            world,
+        };
         let bytes = || {
             let mut len = 0;
             from.read_uint64(&mut len)
@@ -196,17 +211,19 @@ impl v8::ValueDeserializerImpl for Reader {
                 name: text()?,
                 message: text()?,
             },
+            (true, IMAGE_BITMAP) => {
+                let (mut w, mut h) = (0, 0);
+                if !(from.read_uint32(&mut w) && from.read_uint32(&mut h)) {
+                    return None;
+                }
+                crate::dom::canvas::from_clone(&cx, w, h, bytes()?)?
+            }
             _ => return None,
-        };
-        let (realm, world) = crate::realm::current(scope)?;
-        let mut cx = Cx {
-            scope,
-            realm,
-            world,
         };
         let iface = match kind {
             BLOB => Iface::Blob,
             FILE => Iface::File,
+            IMAGE_BITMAP => Iface::ImageBitmap,
             _ => Iface::DOMException,
         };
         let obj = cx.alloc(iface, slot);
@@ -625,21 +642,33 @@ pub(crate) fn structured_clone(
     deserialize(cx, &bytes)
 }
 
-/// Serializes `value` for another context, moving the `ArrayBuffer`s in `transfer`: their
-/// bytes travel with the message and the sender's buffers are detached. Anything else in the
-/// list is a `DataCloneError`.
+/// Serializes `value` for another context, moving the `ArrayBuffer`s and `ImageBitmap`s in
+/// `transfer`: their bytes travel with the message and the sender's objects are left empty.
+/// Anything else in the list is a `DataCloneError`.
 pub(crate) fn serialize_transfer(
     cx: &mut Cx<'_, '_, '_>,
     value: &Value,
     transfer: &[Value],
 ) -> R<Vec<u8>> {
     let mut buffers: Vec<v8::Local<'_, v8::ArrayBuffer>> = Vec::with_capacity(transfer.len());
+    let mut pictures: Vec<u32> = Vec::new();
     for t in transfer {
         let v = cx.local(t);
+        if let Some((Obj::Slab(id), Iface::ImageBitmap)) = crate::cv::unwrap_any(cx, v) {
+            let live = matches!(cx.st().slot(id), Some(Slot::ImageBitmap(Some(_))));
+            if !live || pictures.contains(&id) {
+                return Err(Error::dom(
+                    "DataCloneError",
+                    "Failed to execute 'postMessage': an ImageBitmap is detached or listed twice.",
+                ));
+            }
+            pictures.push(id);
+            continue;
+        }
         let Ok(b) = v8::Local::<v8::ArrayBuffer>::try_from(v) else {
             return Err(Error::dom(
                 "DataCloneError",
-                "Failed to execute 'postMessage': pageon transfers only ArrayBuffers.",
+                "Failed to execute 'postMessage': pageon transfers only ArrayBuffers and ImageBitmaps.",
             ));
         };
         if !b.is_detachable() || buffers.iter().any(|o| o.strict_equals(b.into())) {
@@ -653,6 +682,11 @@ pub(crate) fn serialize_transfer(
     let bytes = serialize(cx, value)?;
     for b in buffers {
         let _ = b.detach(None);
+    }
+    for id in pictures {
+        if let Some(Slot::ImageBitmap(b)) = cx.st().slot_mut(id) {
+            *b = None;
+        }
     }
     Ok(bytes)
 }

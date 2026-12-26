@@ -18,6 +18,17 @@ use crate::dom::input::{DragKind, Dragged};
 use crate::realm::{Realm, Shared, State, Target, Timer};
 use crate::{PageError, PageErrorKind};
 
+/// What a canvas with a 2D context shows.
+#[derive(Debug, Clone, Copy)]
+pub struct CanvasPicture<'a> {
+    /// Width, height and premultiplied RGBA; `None` while nothing is drawn on it.
+    pub rgba: Option<(u32, u32, &'a [u8])>,
+    /// It found no room in the memory a page's pictures may hold, and shows nothing.
+    pub lost: bool,
+    /// Something was drawn with a shadow, which is left out.
+    pub shadowed: bool,
+}
+
 /// Limits on page scripts.
 #[derive(Debug, Clone, Copy)]
 pub struct Limits {
@@ -1163,16 +1174,17 @@ impl Engine {
         sh.tag_errors(realm);
     }
 
-    /// The realm's canvas bitmaps: element, width, height, premultiplied RGBA.
-    pub fn canvas_bitmaps(&self, realm: usize) -> Vec<(NodeId, u32, u32, Vec<u8>)> {
-        let Some(r) = self.realm(realm) else {
-            return Vec::new();
-        };
-        let st = r.st.borrow();
-        st.canvases
-            .iter()
-            .filter_map(|(id, c)| c.bitmap().map(|(w, h, d)| (*id, w, h, d.to_vec())))
-            .collect()
+    /// Hands every canvas element with a 2D context to `f`.
+    pub fn each_canvas(&self, realm: usize, mut f: impl FnMut(NodeId, CanvasPicture<'_>)) {
+        let Some(r) = self.realm(realm) else { return };
+        for (id, c) in r.st.borrow().canvases.elements() {
+            let picture = CanvasPicture {
+                rgba: c.picture(),
+                lost: c.lost(),
+                shadowed: c.shadowed(),
+            };
+            f(id, picture);
+        }
     }
 
     /// Starts or ends the parser's time for `document.write`.

@@ -1,0 +1,18 @@
+<!doctype html><pre id=o></pre><script>
+const out=[]; const t=(n,f)=>{try{out.push(n+': '+f())}catch(e){out.push(n+' threw '+e.name)}};
+addEventListener('unhandledrejection',e=>out.push('unhandled '+e.reason.name));
+const url="data:font/woff2,x";
+const F=document.fonts;
+const a=new FontFace('Bytes', new Uint8Array([1,2,3]).buffer), v=new FontFace('View', new Uint8Array([1,2,3])), l=new FontFace('Local','local("No Such Font 77")'), b=new FontFace('Bad','bogus('), n=new FontFace('Named','local("x"), url(a.woff2)',{weight:'700',style:'italic'});
+t('status',()=>[a.status,v.status,b.status,n.status]); t('weight',()=>[n.weight,n.style,n.display,n.unicodeRange,n.family]);
+t('same',()=>a.loaded===a.loaded); t('load same',()=>a.load()===a.loaded);
+t('size0',()=>F.size); t('add',()=>F.add(n)===F); t('twice',()=>{F.add(n);return F.size}); t('has',()=>[F.has(n),F.has(a)]);
+t('spread',()=>[...F].map(x=>x.family)); t('entries',()=>[...F.entries()][0].map(x=>x===n)); t('each',()=>{let r=[];F.forEach((x,y,s)=>r.push(x===n,y===n,s===F));return r});
+t('delete',()=>[F.delete(n),F.delete(n),F.size]); t('clear',()=>{F.add(a);F.clear();return F.size}); t('add string',()=>F.add('x'));
+t('no args',()=>new FontFace('x')); t('tag',()=>String(a)+String(F));
+Promise.allSettled([a.loaded,v.loaded,b.load()]).then(r=>{out.push('settled '+r.map(x=>x.status+' '+(x.reason?.name||x.value?.family)));setTimeout(()=>{out.push('after '+[a.status,v.status]);document.getElementById('o').textContent=out.join('\n')},50)});
+</script>
+<pre id=w></pre><script>
+const w=new Worker(URL.createObjectURL(new Blob([`const f=new FontFace('A',new Uint8Array(3)); fonts.add(f); f.loaded.catch(e=>postMessage([e.name,fonts===self.fonts,fonts.size,typeof document,String(fonts)].join()))`])));
+w.onmessage=e=>document.getElementById("w").textContent=e.data;
+</script>

@@ -99,6 +99,19 @@ impl Images {
     }
 }
 
+/// Decodes a picture (PNG, JPEG, GIF's first frame, WebP, JPEG XL or SVG) within the same limits:
+/// width, height and straight RGBA.
+pub fn decode_image(bytes: &[u8]) -> Result<(u32, u32, Arc<Vec<u8>>), String> {
+    match decode(bytes) {
+        Decoded::Raster {
+            width,
+            height,
+            rgba,
+        } => Ok((width, height, rgba)),
+        Decoded::Failed(why) => Err(why),
+    }
+}
+
 fn decode(bytes: &[u8]) -> Decoded {
     let raster = || -> Result<Decoded, String> {
         if is_jxl(bytes) {
@@ -200,21 +213,38 @@ pub(crate) fn parse_svg(bytes: &[u8]) -> Result<resvg::usvg::Tree, String> {
     resvg::usvg::Tree::from_data(bytes, svg_options(), &resolvers).map_err(|e| e.to_string())
 }
 
-/// Straight RGBA from a premultiplied pixmap.
-pub(crate) fn from_pixmap(pixmap: &resvg::tiny_skia::Pixmap) -> Decoded {
-    let rgba: Vec<u8> = pixmap
-        .pixels()
-        .iter()
-        .flat_map(|p| {
-            let c = p.demultiply();
-            [c.red(), c.green(), c.blue(), c.alpha()]
-        })
-        .collect();
+/// Straight RGBA from premultiplied.
+pub(crate) fn straight(width: u32, height: u32, rgba: &[u8]) -> Decoded {
+    let mut rgba = rgba.to_vec();
+    for p in rgba.as_chunks_mut::<4>().0 {
+        let a = u32::from(p[3]);
+        if a != 0 && a != 255 {
+            for c in &mut p[..3] {
+                *c = ((u32::from(*c) * 255 + a / 2) / a).min(255) as u8;
+            }
+        }
+    }
     Decoded::Raster {
-        width: pixmap.width(),
-        height: pixmap.height(),
+        width,
+        height,
         rgba: Arc::new(rgba),
     }
+}
+
+/// Draws an SVG on `width`×`height` pixels; `None` when the rasterizer fails on it (it panics
+/// on some shapes far outside the picture), so the rest of the page is still painted.
+pub(crate) fn draw_svg(
+    tree: &resvg::usvg::Tree,
+    t: resvg::tiny_skia::Transform,
+    width: u32,
+    height: u32,
+) -> Option<Decoded> {
+    let mut pixmap = resvg::tiny_skia::Pixmap::new(width, height)?;
+    std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        resvg::render(tree, t, &mut pixmap.as_mut());
+    }))
+    .ok()?;
+    Some(straight(width, height, pixmap.data()))
 }
 
 /// Rasterizes an SVG at its natural size (default 300×150, as an `<img>` without sizes).
@@ -226,11 +256,9 @@ fn svg(bytes: &[u8]) -> Result<Decoded, String> {
     if w > MAX_SIDE || h > MAX_SIDE || u64::from(w) * u64::from(h) * 4 > MAX_BYTES {
         return Err(format!("SVG too large ({w}×{h})"));
     }
-    let mut pixmap = resvg::tiny_skia::Pixmap::new(w, h).ok_or("SVG has no area")?;
     let t = resvg::tiny_skia::Transform::from_scale(
         w as f32 / size.width().max(1.0),
         h as f32 / size.height().max(1.0),
     );
-    resvg::render(&tree, t, &mut pixmap.as_mut());
-    Ok(from_pixmap(&pixmap))
+    draw_svg(&tree, t, w, h).ok_or_else(|| "SVG that cannot be drawn".into())
 }

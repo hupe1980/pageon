@@ -366,6 +366,7 @@ members = ["offsetLeft", "offsetTop", "pageLeft", "pageTop", "width", "height", 
 members = [
   "setTimeout", "clearTimeout", "setInterval", "clearInterval", "queueMicrotask", "origin", "btoa",
   "atob", "isSecureContext", "performance", "fetch", "crypto", "structuredClone", "reportError",
+  "createImageBitmap",
 ]
 
 [AnimationFrameProvider]
@@ -541,16 +542,68 @@ members = ["length", "item"]
 [console]
 members = ["log", "info", "warn", "error", "debug", "trace", "dir", "assert", "group", "groupCollapsed", "groupEnd", "table", "count", "time", "timeEnd"]
 
-# Canvas 2D: the drawing subset pages use, rasterized for real (tiny-skia), text included
-# (the bundled fonts), pixels read and written (`ImageData`). Images and gradients are absent.
+# Canvas 2D, rasterized for real (tiny-skia), in documents and workers. Absent, so that pages
+# detect it: `filter`, the text properties past `textBaseline`, `transferControlToOffscreen`.
 [HTMLCanvasElement]
-members = ["width", "height", "getContext", "toDataURL"]
+members = ["width", "height", "getContext", "toDataURL", "toBlob"]
+
+[OffscreenCanvas]
+members = ["constructor", "width", "height", "getContext", "transferToImageBitmap", "convertToBlob"]
 
 [CanvasRenderingContext2D]
 members = ["canvas"]
 
+[OffscreenCanvasRenderingContext2D]
+members = ["canvas"]
+
+[CanvasSettings]
+members = ["getContextAttributes"]
+
 [CanvasState]
-members = ["save", "restore"]
+members = ["save", "restore", "reset", "isContextLost"]
+
+[CanvasTransform]
+members = ["scale", "rotate", "translate", "transform", "getTransform", "setTransform", "resetTransform"]
+
+[CanvasCompositing]
+members = ["globalAlpha", "globalCompositeOperation"]
+
+[CanvasImageSmoothing]
+members = ["imageSmoothingEnabled", "imageSmoothingQuality"]
+
+[CanvasFillStrokeStyles]
+members = [
+  "strokeStyle", "fillStyle", "createLinearGradient", "createRadialGradient", "createConicGradient",
+  "createPattern",
+]
+
+[CanvasGradient]
+members = ["addColorStop"]
+
+[CanvasPattern]
+members = ["setTransform"]
+
+# Kept and noted with the screenshot, not drawn.
+[CanvasShadowStyles]
+members = ["shadowOffsetX", "shadowOffsetY", "shadowBlur", "shadowColor"]
+
+[CanvasRect]
+members = ["clearRect", "fillRect", "strokeRect"]
+
+[CanvasDrawPath]
+members = ["beginPath", "fill", "stroke", "clip", "isPointInPath", "isPointInStroke"]
+
+[CanvasPathDrawingStyles]
+members = ["lineWidth", "lineCap", "lineJoin", "miterLimit", "setLineDash", "getLineDash", "lineDashOffset"]
+
+[CanvasPath]
+members = [
+  "closePath", "moveTo", "lineTo", "quadraticCurveTo", "bezierCurveTo", "arcTo", "rect", "roundRect",
+  "arc", "ellipse",
+]
+
+[Path2D]
+members = ["constructor", "addPath"]
 
 [CanvasText]
 members = ["fillText", "strokeText", "measureText"]
@@ -565,32 +618,17 @@ members = [
   "emHeightAscent", "emHeightDescent", "alphabeticBaseline",
 ]
 
+[CanvasDrawImage]
+members = ["drawImage"]
+
 [CanvasImageData]
 members = ["createImageData", "getImageData", "putImageData"]
 
 [ImageData]
 members = ["constructor", "width", "height", "data", "colorSpace"]
 
-[CanvasTransform]
-members = ["scale", "rotate", "translate", "transform", "resetTransform"]
-
-[CanvasCompositing]
-members = ["globalAlpha", "globalCompositeOperation"]
-
-[CanvasFillStrokeStyles]
-members = ["strokeStyle", "fillStyle"]
-
-[CanvasRect]
-members = ["clearRect", "fillRect", "strokeRect"]
-
-[CanvasDrawPath]
-members = ["beginPath", "fill", "stroke"]
-
-[CanvasPathDrawingStyles]
-members = ["lineWidth"]
-
-[CanvasPath]
-members = ["closePath", "moveTo", "lineTo", "quadraticCurveTo", "bezierCurveTo", "rect", "arc"]
+[ImageBitmap]
+members = ["width", "height", "close"]
 
 # Networking: fetch, XHR, URL, storage. Requests go through pageon-net; responses
 # arrive as tasks while the page settles.
@@ -943,7 +981,7 @@ members = ["authenticatorData", "signature", "userHandle"]
 # Dedicated workers: the global, its location and navigator, the `Worker` handle and the
 # `ErrorEvent` an uncaught worker error fires. `postMessage` (two overloads) is in hooks.rs.
 [WorkerGlobalScope]
-members = ["self", "location", "navigator", "importScripts"]
+members = ["self", "location", "navigator", "importScripts", "fonts"]
 
 [DedicatedWorkerGlobalScope]
 members = ["name", "close"]
@@ -965,4 +1003,11 @@ members = ["constructor", "promise", "reason"]
 
 # CSS Font Loading: the bundled fonts are always loaded, so `ready` is settled and `check` holds.
 [FontFaceSet]
-members = ["load", "check", "ready", "status"]
+members = ["load", "check", "ready", "status", "setlike"]
+
+[FontFace]
+members = [
+  "constructor", "family", "style", "weight", "stretch", "unicodeRange", "featureSettings",
+  "variationSettings", "display", "ascentOverride", "descentOverride", "lineGapOverride", "status",
+  "load", "loaded",
+]

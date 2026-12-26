@@ -798,16 +798,16 @@ pub enum Iter {
 }
 
 /// An iterator over a snapshot of `pairs` (an array iterator: `next`, and iterable itself).
-pub fn iterator(cx: &mut Cx<'_, '_, '_>, pairs: Vec<(String, String)>, kind: Iter) -> R<Value> {
+pub fn iterator<T: IntoOut>(cx: &mut Cx<'_, '_, '_>, pairs: Vec<(T, T)>, kind: Iter) -> R<Value> {
     let items: Vec<v8::Local<v8::Value>> = pairs
         .into_iter()
         .map(|(k, v)| match kind {
             Iter::Entries => {
-                let pair = [cx.str(&k).into(), cx.str(&v).into()];
+                let pair = [cx.js_value(k.into_out()), cx.js_value(v.into_out())];
                 v8::Array::new_with_elements(cx.scope, &pair).into()
             }
-            Iter::Keys => cx.str(&k).into(),
-            Iter::Values => cx.str(&v).into(),
+            Iter::Keys => cx.js_value(k.into_out()),
+            Iter::Values => cx.js_value(v.into_out()),
         })
         .collect();
     let arr = v8::Array::new_with_elements(cx.scope, &items);
@@ -821,10 +821,10 @@ pub fn iterator(cx: &mut Cx<'_, '_, '_>, pairs: Vec<(String, String)>, kind: Ite
 }
 
 /// `forEach(callback, thisArg)` over a snapshot of `pairs`: `callback(value, key, object)`.
-pub fn for_each(
+pub fn for_each<T: IntoOut>(
     cx: &mut Cx<'_, '_, '_>,
     args: &v8::FunctionCallbackArguments,
-    pairs: Vec<(String, String)>,
+    pairs: Vec<(T, T)>,
 ) -> R<()> {
     let Ok(f) = v8::Local::<v8::Function>::try_from(args.get(0)) else {
         return Err(Error::Type(
@@ -834,7 +834,7 @@ pub fn for_each(
     let this_arg = args.get(1);
     let obj: v8::Local<v8::Value> = args.this().into();
     for (k, v) in pairs {
-        let a = [cx.str(&v).into(), cx.str(&k).into(), obj];
+        let a = [cx.js_value(v.into_out()), cx.js_value(k.into_out()), obj];
         // An exception propagates to the caller as is.
         f.call(cx.scope, this_arg, &a).ok_or(Error::Terminated)?;
     }

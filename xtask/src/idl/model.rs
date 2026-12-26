@@ -160,6 +160,8 @@ pub enum Member {
     Setlike {
         /// `readonly setlike`.
         readonly: bool,
+        /// What it holds.
+        of: Ty,
     },
 }
 
@@ -463,10 +465,10 @@ fn args(list: &weedle::argument::ArgumentList<'_>) -> Vec<Arg> {
                     optional: s.optional.is_some(),
                     default: s.default.map(|d| default(&d.value)),
                     variadic: false,
-                    null_to_empty: e.null_to_empty,
                     // Written before the argument, where the grammar takes it as the
                     // argument's own, or after `optional`, as the type's.
                     enforce_range: e.enforce_range || ext(&s.attributes).enforce_range,
+                    null_to_empty: e.null_to_empty || ext(&s.attributes).null_to_empty,
                 }
             }
             Argument::Variadic(v) => Arg {
@@ -570,6 +572,7 @@ fn iface_members(owner: &str, members: &[InterfaceMember<'_>]) -> Vec<Owned> {
             InterfaceMember::Iterable(_) => Member::Iterable,
             InterfaceMember::Setlike(s) => Member::Setlike {
                 readonly: s.readonly.is_some(),
+                of: ty(&s.generics.body.type_),
             },
             InterfaceMember::Stringifier(_) => Member::Op {
                 name: "toString".into(),

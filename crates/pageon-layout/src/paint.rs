@@ -134,8 +134,25 @@ impl Layout {
         if !self.tree[b].is_element() || child.error.is_some() {
             return false;
         }
+        child.paint_tree();
         self.tree[b].special = crate::boxes::tree::Special::SubDocument(Box::new(child));
         true
+    }
+
+    /// Gives the `<canvas>` element `canvas` its picture (premultiplied RGBA), so it is painted
+    /// like an image, in stacking order.
+    pub fn set_picture(&mut self, canvas: NodeId, width: u32, height: u32, rgba: &[u8]) {
+        if let Some(b) = self.bx(canvas).filter(|b| self.tree[*b].is_element()) {
+            let picture = crate::images::straight(width, height, rgba);
+            self.tree[b].special =
+                crate::boxes::tree::Special::Image(Some(style::servo_arc::Arc::new(picture)));
+        }
+    }
+
+    /// Inline `<svg>`s the last paint left out because the rasterizer failed on them.
+    pub fn failed_svgs(&self) -> usize {
+        let failed = |b: &&crate::boxes::tree::Node| matches!(&b.special, crate::boxes::tree::Special::Svg(s) if s.failed());
+        self.tree.nodes.iter().filter(failed).count()
     }
 
     /// Characters laid out with no glyph (the bundled fonts lack some CJK and emoji): they paint

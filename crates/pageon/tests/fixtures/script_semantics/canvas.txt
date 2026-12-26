@@ -1,0 +1,131 @@
+fillStyle red: #ff0000
+fillStyle #abc: #aabbcc
+fillStyle #abcd: rgba(170, 187, 204, 0.867)
+fillStyle #11223380: rgba(17, 34, 51, 0.5)
+fillStyle rgb(1,2,3): #010203
+fillStyle rgba(1,2,3,.5): rgba(1, 2, 3, 0.5)
+fillStyle rgb(10% 20% 30% / 25%): rgba(26, 51, 77, 0.25)
+fillStyle hsl(120 50% 50%): #40bf40
+fillStyle hsla(120,50%,50%,.3): rgba(64, 191, 64, 0.3)
+fillStyle hwb(200 10% 20%): #1a91cc
+fillStyle hwb(200 10% 20% / .4): rgba(26, 145, 204, 0.4)
+fillStyle transparent: rgba(0, 0, 0, 0)
+fillStyle currentcolor: #000000
+fillStyle color(display-p3 1 0 0): color(display-p3 1 0 0)
+fillStyle color(srgb 1 .5 0): color(srgb 1 0.5 0)
+fillStyle lab(50 20 30): lab(50 20 30)
+fillStyle oklch(.6 .1 200 / .5): oklch(0.6 0.1 200 / 0.5)
+fillStyle color-mix(in srgb, red, blue): color(srgb 0.5 0 0.5)
+fillStyle  BLUE : #0000ff
+fillStyle nonsense: #010101
+fillStyle : #010101
+fillStyle rgb(300,-5,0): #ff0000
+fillStyle light-dark(red, blue): #010101
+fillStyle var(--x): #010101
+fillStyle inherit: #010101
+fillStyle red;: #010101
+fillStyle rgba(0,0,0,.33): rgba(0, 0, 0, 0.33)
+fillStyle rgba(255,0,0,0.999): #ff0000
+style number: #ff0000
+style null: #ff0000
+gradient kept: true
+stop range: IndexSizeError: DOMException
+stop colour: SyntaxError: DOMException
+linear nan: TypeError: TypeError
+radial negative: IndexSizeError: DOMException
+pattern type: SyntaxError: DOMException
+pattern null type: [object CanvasPattern]
+pattern img: null
+pattern empty: InvalidStateError: DOMException
+pattern bad: TypeError: TypeError
+drawImage arity: TypeError: TypeError
+drawImage arity 6: TypeError: TypeError
+drawImage img: undefined
+drawImage bad: TypeError: TypeError
+drawImage empty: InvalidStateError: DOMException
+arc negative: IndexSizeError: DOMException
+ellipse negative: IndexSizeError: DOMException
+arcTo negative: IndexSizeError: DOMException
+roundRect negative: RangeError: RangeError
+roundRect 5: RangeError: RangeError
+roundRect 0: RangeError: RangeError
+fill rule: TypeError: TypeError
+fill null: TypeError: TypeError
+clip rule: TypeError: TypeError
+dash odd: [1,2,3,1,2,3]
+dash negative: [1,2,3,1,2,3]
+dash none: []
+lineWidth 3: 3
+lineWidth 0: 3
+lineWidth -1: 3
+lineWidth NaN: 3
+lineWidth 7: 7
+lineCap round: round
+lineCap x: round
+lineJoin bevel: bevel
+lineJoin x: bevel
+miterLimit 4: 4
+miterLimit 0: 4
+lineDashOffset 5: 5
+lineDashOffset Infinity: 5
+globalAlpha 0.5: 0.5
+globalAlpha 2: 0.5
+globalCompositeOperation xor: xor
+globalCompositeOperation x: xor
+imageSmoothingEnabled false: false
+imageSmoothingQuality high: high
+imageSmoothingQuality x: high
+shadowColor red: #ff0000
+shadowColor x: #ff0000
+shadowColor rgba(1,2,3,.5): rgba(1, 2, 3, 0.5)
+shadowBlur 3: 3
+shadowBlur -1: 3
+shadowOffsetX -2.5: -2.5
+shadowOffsetX NaN: -2.5
+shadowOffsetY 4: 4
+textAlign center: center
+textAlign x: center
+textBaseline top: top
+textBaseline x: top
+font bold 12px serif: bold 12px serif
+font x: bold 12px serif
+after reset: [1,"#000000","rgba(0, 0, 0, 0)","10px sans-serif"]
+matrix: [true,1.755165,0.958851,-1.438277,2.632748,3,4]
+setTransform dict: matrix(2, 0, 0, 1, 0, 5)
+setTransform clash: TypeError: TypeError
+setTransform none: true
+setTransform nan: true
+setTransform two: TypeError: TypeError
+hit: [true,true,true,false,false,true,false,false]
+hit evenodd: [true,false]
+hit path: [true,false,true,false,false,true]
+hit open: [true,false]
+attributes: [false,"srgb",false,false]
+opaque: [[0,0,0,0],[0,0,0,255],[255,0,0,255]]
+same context: true
+blank after width: [0,1]
+blank after attribute: [0,1]
+sizes: [300,12]
+lost: false
+webgl: [null]
+offscreen: [10,20,"OffscreenCanvasRenderingContext2D",true,[255,0,0,255],[0,0,0,0],10,20,0]
+offscreen type: TypeError: TypeError
+offscreen transfer without context: InvalidStateError: DOMException
+closed bitmap: InvalidStateError: DOMException
+lengths: [3,0,0,0,2,4,5,7,2]
+bitmap canvas: [4,2,["255,0,0,255","0,0,255,255","0,0,0,0"]]
+bitmap crop: [4,3,["0,0,255,255","0,0,0,0"]]
+bitmap negative: [2,1,["0,0,255,255"]]
+bitmap flip: ["255,0,0,255","0,0,255,255","0,0,0,0"]
+bitmap resize: [8,4,["255,0,0,255","0,0,255,255"]]
+bitmap data: ["255,0,0,255","0,0,255,255"]
+bitmap blob: ["image/png",4,["255,0,0,255","0,0,255,255"]]
+bitmap bad blob: InvalidStateError: DOMException
+bitmap crop zero: RangeError: RangeError
+bitmap img: InvalidStateError: DOMException
+bitmap object: TypeError: TypeError
+bitmap clone: [4,2,0,["255,0,0,255"]]
+toBlob empty: null
+convertToBlob: ["image/png",3]
+convertToBlob empty: IndexSizeError: DOMException
+worker: [6,"undefined",2,true,["255,0,0,255","0,255,0,255"]]

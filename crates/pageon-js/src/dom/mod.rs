@@ -6,7 +6,7 @@ pub mod animations;
 pub(crate) mod basics;
 pub mod blobs;
 pub(crate) mod bodies;
-mod canvas;
+pub mod canvas;
 mod collections;
 pub(crate) mod credentials;
 pub(crate) mod custom_elements;
@@ -16,7 +16,7 @@ mod documents;
 pub(crate) mod editing;
 mod elements;
 mod events;
-mod fonts;
+pub(crate) mod fonts;
 mod globals;
 mod html;
 mod inner_text;
@@ -50,10 +50,12 @@ mod xml;
 pub use crate::frames::{htmli_frame_element, message_event};
 pub use animations::{animation_event, transition_event};
 pub use canvas::{
-    canvas_compositing, canvas_draw_path, canvas_fill_stroke_styles, canvas_image_data,
-    canvas_path, canvas_path_drawing_styles, canvas_rect, canvas_rendering_context2_d,
-    canvas_state, canvas_text, canvas_text_drawing_styles, canvas_transform, html_canvas_element,
-    image_data, text_metrics,
+    canvas_compositing, canvas_draw_image, canvas_draw_path, canvas_fill_stroke_styles,
+    canvas_gradient, canvas_image_data, canvas_image_smoothing, canvas_path,
+    canvas_path_drawing_styles, canvas_pattern, canvas_rect, canvas_rendering_context2_d,
+    canvas_settings, canvas_shadow_styles, canvas_state, canvas_text, canvas_text_drawing_styles,
+    canvas_transform, html_canvas_element, image_bitmap, image_data, offscreen_canvas,
+    offscreen_canvas_rendering_context2_d, path2_d, text_metrics,
 };
 pub use collections::{
     attr, css_style_declaration, css_style_properties, dom_rect, dom_rect_list, dom_rect_read_only,
@@ -72,7 +74,7 @@ pub use events::{
     custom_event, drag_event, event, event_target, focus_event, keyboard_event, mouse_event,
     pointer_event, promise_rejection_event, submit_event, toggle_event, ui_event, wheel_event,
 };
-pub use fonts::{font_face_set, font_face_source};
+pub use fonts::{font_face, font_face_set, font_face_source};
 pub use globals::{
     animation_frame_provider, console, dom_exception, location, navigator_automation_information,
     navigator_cookies, navigator_id, navigator_language, navigator_on_line, navigator_ua,

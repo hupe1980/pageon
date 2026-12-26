@@ -605,6 +605,14 @@ fn to_peniko_image(image: &Decoded, quality: peniko::ImageQuality) -> peniko::Im
     }
 }
 
+/// A decoded image drawn once: its edges do not take colour from the opposite side.
+fn whole_image(image: &Decoded, quality: peniko::ImageQuality) -> peniko::ImageBrush {
+    let mut brush = to_peniko_image(image, quality);
+    brush.sampler.x_extend = peniko::Extend::Pad;
+    brush.sampler.y_extend = peniko::Extend::Pad;
+    brush
+}
+
 /// A decoded image's size in pixels
 fn image_size(image: &Decoded) -> (u32, u32) {
     match image {
@@ -883,7 +891,7 @@ impl ElementCx<'_> {
                     .pre_translate(content.origin().to_vec2())
                     .pre_scale(k);
                 scene.draw_image(
-                    to_peniko_image(&image, peniko::ImageQuality::High).as_ref(),
+                    whole_image(&image, peniko::ImageQuality::High).as_ref(),
                     transform,
                 );
             }
@@ -936,7 +944,7 @@ impl ElementCx<'_> {
                 x_offset.px(),
                 y_offset.px(),
                 |scene| {
-                    scene.draw_image(to_peniko_image(image, quality).as_ref(), transform);
+                    scene.draw_image(whole_image(image, quality).as_ref(), transform);
                 },
             );
         }

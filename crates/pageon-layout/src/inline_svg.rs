@@ -5,7 +5,7 @@
 //! box is painted. Like SVG images, text uses the bundled fonts only and nested images resolve
 //! `data:` URLs only.
 
-use std::cell::OnceCell;
+use std::cell::{Cell, OnceCell};
 use std::fmt::Write as _;
 use std::rc::Rc;
 
@@ -25,6 +25,7 @@ const SUPERSAMPLE: f64 = 2.0;
 pub(crate) struct InlineSvg {
     markup: String,
     tree: OnceCell<Option<resvg::usvg::Tree>>,
+    failed: Cell<bool>,
 }
 
 impl InlineSvg {
@@ -41,7 +42,13 @@ impl InlineSvg {
         Some(Rc::new(Self {
             markup: markup(dom, svg, root, secrets, find)?,
             tree: OnceCell::new(),
+            failed: Cell::new(false),
         }))
+    }
+
+    /// Whether the rasterizer failed on it.
+    pub(crate) fn failed(&self) -> bool {
+        self.failed.get()
     }
 
     /// Rasterized for a content box of `width`×`height` CSS px, fitted inside it and centred
@@ -60,7 +67,6 @@ impl InlineSvg {
             .tree
             .get_or_init(|| crate::images::parse_svg(self.markup.as_bytes()).ok())
             .as_ref()?;
-        let mut pixmap = resvg::tiny_skia::Pixmap::new(w.max(1), h.max(1))?;
         let size = tree.size();
         let (sw, sh) = (f64::from(size.width()), f64::from(size.height()));
         if sw <= 0.0 || sh <= 0.0 {
@@ -71,8 +77,9 @@ impl InlineSvg {
         let t = resvg::tiny_skia::Transform::from_row(
             s as f32, 0.0, 0.0, s as f32, dx as f32, dy as f32,
         );
-        resvg::render(tree, t, &mut pixmap.as_mut());
-        Some((crate::images::from_pixmap(&pixmap), 1.0 / k))
+        let drawn = crate::images::draw_svg(tree, t, w.max(1), h.max(1));
+        self.failed.set(drawn.is_none());
+        Some((drawn?, 1.0 / k))
     }
 }
 

@@ -389,6 +389,31 @@ pub mod visual_viewport {
 /// The `WindowOrWorkerGlobalScope` mixin.
 pub mod window_or_worker_global_scope {
     use super::*;
+    use crate::generated::ImageBitmapOptions;
+
+    pub fn create_image_bitmap(
+        cx: &mut Cx<'_, '_, '_>,
+        _this: Obj,
+        image: Value,
+        options: ImageBitmapOptions,
+    ) -> R<Value> {
+        crate::dom::canvas::create_image_bitmap(cx, &image, None, &options)
+    }
+
+    // The arity is the IDL's.
+    #[allow(clippy::too_many_arguments)]
+    pub fn create_image_bitmap_image_sx_sy_sw_sh_options(
+        cx: &mut Cx<'_, '_, '_>,
+        _this: Obj,
+        image: Value,
+        sx: i32,
+        sy: i32,
+        sw: i32,
+        sh: i32,
+        options: ImageBitmapOptions,
+    ) -> R<Value> {
+        crate::dom::canvas::create_image_bitmap(cx, &image, Some([sx, sy, sw, sh]), &options)
+    }
 
     pub fn get_crypto(cx: &mut Cx<'_, '_, '_>, _this: Obj) -> R<Obj> {
         Ok(super::super::window_same(

@@ -130,3 +130,18 @@ fn a_look_alike_host_is_no_secure_context() {
         assert_eq!(text_of(&doc, "o"), want, "{url}");
     }
 }
+
+/// The drawings of `tests/fixtures/canvas` on pageon's canvas, against Chromium's.
+#[test]
+fn drawings_have_the_pixels_of_chromium() {
+    let scenes = include_str!("fixtures/canvas/scenes.js");
+    let compare = include_str!("fixtures/canvas/compare.js");
+    let chromium = include_str!("fixtures/canvas/chromium.txt").trim_end();
+    let got = written(&format!(
+        "<!doctype html><pre id=o></pre><script>{scenes}\nconst chromium = `{chromium}`.split('\\n');\n{compare}</script>"
+    ));
+    assert_eq!(
+        got.trim_end(),
+        format!("{} scenes", chromium.lines().count())
+    );
+}

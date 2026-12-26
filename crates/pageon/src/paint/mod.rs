@@ -355,8 +355,9 @@ impl Document {
         }
     }
 
-    /// The layout to paint: images, redactions, and frames embedded in their iframes.
-    fn paint_layout(&self, vp: Viewport, redact: &[String]) -> Layout {
+    /// The layout to paint: images, redactions, the pictures of canvases, and frames embedded
+    /// in their iframes.
+    fn paint_layout(&self, vp: Viewport, redact: &[String]) -> (Layout, Canvases) {
         let opts = LayoutOptions {
             modals: &self.js.modals,
             defined: &self.js.defined,
@@ -377,68 +378,42 @@ impl Document {
         );
         let (x, y) = self.js.scroll.viewport;
         l.set_viewport_scroll(x as f32, y as f32);
+        let mut canvases = Canvases::default();
+        self.set_canvases(&mut l, &mut canvases);
         for f in &self.frames {
             let (Some(d), Some((w, h))) = (f.document(), l.content_size(f.owner)) else {
                 continue;
             };
-            let child = d.paint_layout(
+            let (child, inner) = d.paint_layout(
                 Viewport {
                     width: w.round().max(1.0) as u32,
                     height: h.round().max(1.0) as u32,
                 },
                 redact,
             );
+            if l.visibility(f.owner) == Visibility::Visible {
+                canvases.lost += inner.lost;
+                canvases.shadowed += inner.shadowed;
+            }
             l.embed(f.owner, child);
         }
-        l
+        (l, canvases)
     }
 
-    /// Draws the canvases' bitmaps into their boxes, where nothing covers them; returns the
-    /// canvases painted.
-    fn paint_canvases(
-        &self,
-        px: &mut pageon_layout::Pixmap,
-        l: &Layout,
-        area: Rect,
-        scale: f32,
-    ) -> Vec<NodeId> {
-        let Some(live) = &self.live else {
-            return Vec::new();
-        };
-        let bitmaps = live.engine.borrow().canvas_bitmaps(live.realm);
-        let (sx, sy) = l.viewport_scroll();
-        let mut painted = Vec::new();
-        for (id, bw, bh, data) in bitmaps {
-            if l.visibility(id) != Visibility::Visible || bw == 0 || bh == 0 {
-                continue;
+    /// Gives the canvases of this document their pictures and counts what those lack.
+    fn set_canvases(&self, l: &mut Layout, canvases: &mut Canvases) {
+        let Some(live) = &self.live else { return };
+        live.engine.borrow().each_canvas(live.realm, |id, c| {
+            if l.visibility(id) != Visibility::Visible {
+                return;
             }
-            let Some(b) = l.box_of(id) else { continue };
-            // Something on top of it (a dialog, a popover): leave it to the page's paint.
-            let (cx, cy) = (b.x + b.width / 2.0 - sx, b.y + b.height / 2.0 - sy);
-            if l.element_at(cx, cy).is_some_and(|top| top != id) {
-                continue;
+            canvases.drawable.push(id);
+            canvases.lost += usize::from(c.lost);
+            if let Some((width, height, rgba)) = c.rgba {
+                l.set_picture(id, width, height, rgba);
+                canvases.shadowed += usize::from(c.shadowed);
             }
-            let x0 = ((b.x - area.x) * scale).round() as i64;
-            let y0 = ((b.y - area.y) * scale).round() as i64;
-            let w = (b.width * scale).round() as i64;
-            let h = (b.height * scale).round() as i64;
-            for y in y0.max(0)..(y0 + h).min(i64::from(px.height)) {
-                let syi = (((y - y0) as f32 + 0.5) / h as f32 * bh as f32) as u32;
-                for x in x0.max(0)..(x0 + w).min(i64::from(px.width)) {
-                    let sxi = (((x - x0) as f32 + 0.5) / w as f32 * bw as f32) as u32;
-                    let s = ((syi.min(bh - 1) * bw + sxi.min(bw - 1)) * 4) as usize;
-                    let d = ((y as u32 * px.width + x as u32) * 4) as usize;
-                    let a = u32::from(data[s + 3]);
-                    for k in 0..3 {
-                        let dst = u32::from(px.data[d + k]);
-                        px.data[d + k] =
-                            (u32::from(data[s + k]) + dst * (255 - a) / 255).min(255) as u8;
-                    }
-                }
-            }
-            painted.push(id);
-        }
-        painted
+        });
     }
 
     /// Elements painted empty because pageon does not implement them.
@@ -472,6 +447,34 @@ impl Document {
     }
 }
 
+/// What a paint found out about the canvases of a page and its frames.
+#[derive(Default)]
+struct Canvases {
+    /// Those with a 2D context, in the page's own document.
+    drawable: Vec<NodeId>,
+    /// How many show nothing for want of memory.
+    lost: usize,
+    /// How many are painted without their shadows.
+    shadowed: usize,
+}
+
+impl Canvases {
+    fn notes(&self, notes: &mut Vec<String>) {
+        if self.lost > 0 {
+            notes.push(format!(
+                "not painted: {} <canvas> (the page's pictures hold too much memory)",
+                self.lost
+            ));
+        }
+        if self.shadowed > 0 {
+            notes.push(format!(
+                "painted without their shadows: {} <canvas>",
+                self.shadowed
+            ));
+        }
+    }
+}
+
 impl<E: Env> Tab<'_, E> {
     /// Paints the page. The first paint of a tab loads its images (through the session's
     /// network, with policy, recording and replay); from then on they take part in layout.
@@ -499,7 +502,7 @@ impl<E: Env> Tab<'_, E> {
             .map(|(v, _)| v.clone())
             .collect();
         let vp = viewport();
-        let mut layout = self.doc.paint_layout(vp, &redact);
+        let (mut layout, canvases) = self.doc.paint_layout(vp, &redact);
         if let Some(e) = layout.error() {
             return Err(PaintError::Layout(e.to_string()));
         }
@@ -586,7 +589,13 @@ impl<E: Env> Tab<'_, E> {
         });
         let scale = fit_budget(area, o.scale, o.budget, legend.as_deref())?;
         let mut px = layout.paint(area, scale).map_err(PaintError::Layout)?;
-        let canvases = self.doc.paint_canvases(&mut px, &layout, area, scale);
+        canvases.notes(&mut notes);
+        let failed = layout.failed_svgs();
+        if failed > 0 {
+            notes.push(format!(
+                "not painted: {failed} <svg> (they cannot be drawn)"
+            ));
+        }
         if o.mask {
             let m = mask::find(&self.doc, &layout);
             for b in &m.boxes {
@@ -595,7 +604,8 @@ impl<E: Env> Tab<'_, E> {
             notes.extend(m.note());
         }
         marks::draw(&mut px, &marks, area, scale);
-        self.doc.not_painted(&layout, &canvases, &mut notes);
+        self.doc
+            .not_painted(&layout, &canvases.drawable, &mut notes);
         let missing = layout.missing_glyphs();
         if missing > 0 {
             notes.push(format!(

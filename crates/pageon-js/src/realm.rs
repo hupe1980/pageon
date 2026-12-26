@@ -401,8 +401,10 @@ pub enum Slot {
     Event(Box<EventData>),
     /// A plain `EventTarget` (`new EventTarget()`, or a class that extends it).
     Target,
-    /// `document.fonts`.
-    Fonts,
+    /// `document.fonts`: the `FontFace`s added to it.
+    Fonts(Vec<u32>),
+    /// A `FontFace`.
+    FontFace(Box<crate::dom::fonts::Face>),
     /// `classList` and other `DOMTokenList`s: element and attribute.
     TokenList(NodeId, &'static str),
     /// An element's `ValidityState`.
@@ -518,8 +520,18 @@ pub enum Slot {
     Attr(NodeId, String),
     /// `document.implementation`.
     Implementation,
-    /// A canvas's 2D context (by element).
-    Canvas(NodeId),
+    /// A 2D context, by what it draws on.
+    Canvas(crate::dom::canvas::Target),
+    /// An `OffscreenCanvas`: width and height.
+    Offscreen(u64, u64),
+    /// An `ImageBitmap`; `None` once closed or transferred.
+    ImageBitmap(Option<Rc<crate::dom::canvas::Bitmap>>),
+    /// A `Path2D`.
+    Path2D(Box<crate::dom::canvas::Path>),
+    /// A `CanvasGradient`.
+    Gradient(Box<crate::dom::canvas::Gradient>),
+    /// A `CanvasPattern`.
+    Pattern(Box<crate::dom::canvas::Pattern>),
     /// `Headers`: the list and whether script may change it.
     Headers(crate::dom::net::HeaderList),
     /// A `Request`.
@@ -683,7 +695,7 @@ pub struct State {
     pub media: HashMap<NodeId, (bool, f64, f64)>,
     /// `window.name`.
     pub window_name: String,
-    /// Canvas bitmaps and context state, by element.
+    /// Canvases with a context, and the memory pictures may hold.
     pub canvases: crate::dom::Canvases,
     /// Tools the document registered (WebMCP, both APIs: one map), with their provenance.
     pub tools: Vec<crate::dom::webmcp::Registration>,

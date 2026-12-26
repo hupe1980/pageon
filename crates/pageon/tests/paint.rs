@@ -746,3 +746,95 @@ fn full_page_marks_time() {
     eprintln!("full page median {} µs", times[2]);
     assert!(times[2] < 100000);
 }
+
+#[test]
+fn a_screenshot_says_what_a_canvas_lacks() {
+    let url = "https://a.test/";
+    let body = "<body style=margin:0><canvas id=a></canvas><canvas id=b></canvas><canvas id=c></canvas>\
+        <script>const at = id => document.getElementById(id).getContext('2d'); \
+        const a = at('a'); a.shadowColor = 'red'; a.shadowBlur = 4; a.fillRect(0, 0, 9, 9); \
+        const b = at('b'); b.shadowColor = 'red'; b.fillRect(0, 0, 9, 9); \
+        const c = at('c'); c.canvas.width = c.canvas.height = 9000; c.canvas.style = 'width:9px;height:9px'; c.fillRect(0, 0, 9, 9);</script>";
+    let session = Session::new(Replay::new(site(vec![html(url, body)])));
+    let (mut tab, _) = open(&session, url, LoadOptions::default());
+    let shot = shot(&mut tab, ScreenshotOptions::default());
+    assert_eq!(
+        shot.notes,
+        [
+            "not painted: 1 <canvas> (the page's pictures hold too much memory)",
+            "painted without their shadows: 1 <canvas>"
+        ]
+    );
+    let image = decode(&shot.bytes);
+    assert_eq!(image.get_pixel(4, 4).0, [0, 0, 0, 255]);
+}
+
+#[test]
+fn canvases_are_painted_in_the_order_of_the_page() {
+    let url = "https://a.test/";
+    // Under a transparent layer (as pdf.js and chart libraries have), half under a green box,
+    // cut by a rounded corner, and in a frame.
+    let red = "g.fillStyle = 'red'; g.fillRect(0, 0, 100, 100);";
+    let body = format!(
+        "<style>body {{ margin: 0 }} div, canvas, iframe {{ position: absolute; left: 0; top: 0; border: 0 }}</style>\
+         <canvas width=100 height=100 style='border-radius: 50px'></canvas>\
+         <div style='width: 100px; height: 100px; color: transparent'>text</div>\
+         <div style='width: 50px; height: 20px; top: 40px; background: green'></div>\
+         <iframe style='left: 200px; width: 100px; height: 100px' srcdoc=\"<body style=margin:0><canvas width=100 height=100></canvas>\
+         <script>const g = document.querySelector('canvas').getContext('2d'); {red}</script>\"></iframe>\
+         <script>const g = document.querySelector('canvas').getContext('2d'); {red}</script>"
+    );
+    let session = Session::new(Replay::new(site(vec![html(url, &body)])));
+    let (mut tab, _) = open(&session, url, LoadOptions::default());
+    let shot = shot(&mut tab, ScreenshotOptions::default());
+    assert_eq!(shot.notes, Vec::<String>::new());
+    let image = decode(&shot.bytes);
+    let at = |x, y| image.get_pixel(x, y).0;
+    assert_eq!(at(75, 50), [255, 0, 0, 255], "under the transparent layer");
+    assert_eq!(at(25, 50), [0, 128, 0, 255], "under the box");
+    assert_eq!(at(2, 2), [255, 255, 255, 255], "outside the corner");
+    assert_eq!(at(250, 50), [255, 0, 0, 255], "in the frame");
+}
+
+#[test]
+fn an_svg_that_cannot_be_drawn_costs_only_itself() {
+    let url = "https://a.test/";
+    let arcs = "M0 0A1e10 1e10 0 1 1 50 50".repeat(4000);
+    let body = format!(
+        "<body style='margin:0;background:green'><svg width=100 height=100><path d='{arcs}'/></svg>"
+    );
+    let session = Session::new(Replay::new(site(vec![html(url, &body)])));
+    let (mut tab, _) = open(&session, url, LoadOptions::default());
+    let shot = shot(&mut tab, ScreenshotOptions::default());
+    assert_eq!(shot.notes, ["not painted: 1 <svg> (they cannot be drawn)"]);
+    assert_eq!(decode(&shot.bytes).get_pixel(300, 300).0, [0, 128, 0, 255]);
+}
+
+#[test]
+fn a_scaled_picture_keeps_its_edges() {
+    let url = "https://a.test/";
+    let body = "<body style=margin:0><canvas width=4 height=4 style='width:200px;height:200px'></canvas>\
+        <script>const g = document.querySelector('canvas').getContext('2d'); \
+        g.fillStyle = 'red'; g.fillRect(0, 0, 4, 2); g.fillStyle = 'blue'; g.fillRect(0, 2, 4, 2);</script>";
+    let session = Session::new(Replay::new(site(vec![html(url, body)])));
+    let (mut tab, _) = open(&session, url, LoadOptions::default());
+    let shot = shot(&mut tab, ScreenshotOptions::default());
+    let image = decode(&shot.bytes);
+    assert_eq!(image.get_pixel(100, 1).0, [255, 0, 0, 255]);
+    assert_eq!(image.get_pixel(100, 198).0, [0, 0, 255, 255]);
+}
+
+#[test]
+fn frames_are_painted_with_what_they_hold() {
+    let url = "https://a.test/";
+    let inner = "<body style='margin:0;background:yellow'><div style='width:50px;height:50px;background:blue'></div>\
+        <iframe style='border:0;position:absolute;left:60px;top:0' srcdoc='<body style=&quot;margin:0;font:40px sans-serif&quot;>MMMM'></iframe>";
+    let body = format!("<body style=margin:0><iframe style=border:0 srcdoc=\"{inner}\"></iframe>");
+    let session = Session::new(Replay::new(site(vec![html(url, &body)])));
+    let (mut tab, _) = open(&session, url, LoadOptions::default());
+    let image = decode(&shot(&mut tab, ScreenshotOptions::default()).bytes);
+    assert_eq!(image.get_pixel(25, 25).0, [0, 0, 255, 255]);
+    assert_eq!(image.get_pixel(25, 75).0, [255, 255, 0, 255]);
+    let dark = (60..200).any(|x| image.get_pixel(x, 25).0 == [0, 0, 0, 255]);
+    assert!(dark, "the text of the frame in the frame");
+}

@@ -1,0 +1,19 @@
+status: error,error,error,unloaded
+weight: 700,italic,auto,U+0-10FFFF,Named
+same: true
+load same: true
+size0: 0
+add: true
+twice: 1
+has: true,false
+spread: Named
+entries: true,true
+each: true,true,true
+delete: true,false,0
+clear: 0
+add string threw TypeError
+no args threw TypeError
+tag: [object FontFace][object FontFaceSet]
+settled rejected SyntaxError,rejected SyntaxError,rejected SyntaxError
+after error,error
+SyntaxError,true,1,undefined,[object FontFaceSet]

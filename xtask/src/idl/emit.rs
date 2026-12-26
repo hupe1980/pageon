@@ -358,8 +358,8 @@ impl Gen<'_> {
             }
             Ty::Nullable(i) => format!("Option<{}>", self.ret_ty(i, ctx)),
             Ty::Seq(i) => format!("Vec<{}>", self.ret_ty(i, ctx)),
-            // The prelude's stream objects.
-            Ty::Named(n) if n == "ReadableStream" => "Value".into(),
+            // Objects of the prelude.
+            Ty::Named(n) if n == "ReadableStream" || n == "DOMMatrix" => "Value".into(),
             // A promise the hand-written code creates.
             Ty::Other(o) if o.starts_with("Promise") => "Value".into(),
             other => {
@@ -773,7 +773,11 @@ impl Gen<'_> {
             };
             let (i, alts) = merge_overloads(i, model, &self.included);
             for (owner, name, alt) in alts {
-                self.alts.entry((owner, name)).or_default().push(alt);
+                // A mixin's operation comes once per interface that includes it.
+                let known = self.alts.entry((owner, name)).or_default();
+                if !known.iter().any(|a| format!("{a:?}") == format!("{alt:?}")) {
+                    known.push(alt);
+                }
             }
             ifaces.push(i);
         }
@@ -790,7 +794,7 @@ impl Gen<'_> {
                 .cloned();
             for m in iface.members.clone() {
                 let how = self.how(iface, &m);
-                if let Member::Setlike { readonly } = m.member {
+                if let Member::Setlike { readonly, of } = &m.member {
                     if how == Impl::Hand && seen.insert("setlike".into()) {
                         let this = self.this_code(iface);
                         let owner = snake(&m.owner);
@@ -819,10 +823,14 @@ impl Gen<'_> {
                             ));
                             ops.push(("delete", "let r = crate::dom::OWNER::set_delete(cx, this, v)?;\n        cx.ret(r)"));
                         }
+                        let value = match of {
+                            Ty::Named(n) => format!("cv::obj(cx, args.get(0), Iface::{n})?"),
+                            _ => "cv::string(cx, args.get(0))?".into(),
+                        };
                         for (name, call) in &ops {
                             let call = call.replace("OWNER", &owner);
                             let body = format!(
-                                "        {this}\n        let v = cv::string(cx, args.get(0))?;\n        {call}\n"
+                                "        {this}\n        let v = {value};\n        {call}\n"
                             );
                             self.callback(&format!("set_{name}__{i}"), &body);
                         }
@@ -1134,8 +1142,9 @@ fn merge_overloads(
                 && !long.iter().skip(short.len()).any(|x| absent(&x.ty));
             if prefix {
                 let mut merged = long.clone();
-                for arg in merged.iter_mut().skip(short.len()) {
-                    arg.optional = true;
+                for (n, arg) in merged.iter_mut().enumerate() {
+                    // What an earlier merge made optional stays so.
+                    arg.optional |= short.get(n).is_none_or(|x| x.optional);
                 }
                 if let Member::Op { args, .. } = &mut iface.members[i].member {
                     *args = merged;
@@ -1150,10 +1159,9 @@ fn merge_overloads(
                 iface.members.remove(j);
                 continue;
             }
-            // No more required arguments than the first, told apart by an interface-typed
-            // argument where the other takes something else (`append(name, value)` /
-            // `append(name, blob, filename)`, `createImageData(sw, sh)` /
-            // `createImageData(imageData)`).
+            // Told apart by an interface-typed argument where the other takes something else
+            // (`append(name, value)` / `append(name, blob, filename)`, `createImageData(sw, sh)`
+            // / `createImageData(imageData)`, `fill(fillRule)` / `fill(path, fillRule)`).
             let by = b
                 .iter()
                 .enumerate()
@@ -1170,11 +1178,19 @@ fn merge_overloads(
                     _ => None,
                 });
             if let Some(by) = by
-                && required(b) <= required(&a)
                 && !b.iter().any(|x| absent(&x.ty))
             {
                 alts.push((owner, name, (b.clone(), Some(by))));
                 iface.members.remove(j);
+                continue;
+            }
+            // The other way around: the later one takes fewer arguments than the first needs
+            // (`setTransform(a, b, c, d, e, f)` / `setTransform(transform)`).
+            if required(&a) > b.iter().filter(|x| !x.variadic).count()
+                && !a.iter().any(|x| absent(&x.ty))
+            {
+                alts.push((owner, name, (a, None)));
+                iface.members.remove(i);
                 continue;
             }
         }
