@@ -35,7 +35,7 @@ obs, reward, done, *_ = env.step("click('e1')")
   attribute or a variable, runs nothing and comes back in `last_action_error`, so a model that a
   page has hijacked cannot run code on your machine.
 
-`upload_file(bid, name)` uploads a file staged with `PageonEnv(files={"cv": (path, [origin])})`
+`upload_file(bid, name)` uploads a file staged with `PageonEnv(files=[File("cv", path, origin)])`
 by name, never a path (on a drop zone, it drops it there). `drag_and_drop(from_bid, to_bid)`
 drags as a person does. `scroll(dx, dy)` scrolls with the wheel where the pointer is, as in
 Chromium. Unsupported actions raise an error that says what to use instead: coordinate (`mouse_*`) actions,

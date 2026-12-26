@@ -189,7 +189,7 @@ process.
 
 Use an HTTP(S) scheme, host and optional port. A single trailing slash is allowed. `https://*.example.com` includes the apex and subdomains. HTTPS grants cover WSS on the same host and port, HTTP grants cover WS. Credentials, paths, query strings, fragments and overlapping read-only and write grants are rejected before startup. The limit is 256 rules in total and 2,048 UTF-8 bytes per rule.
 
-An `invalid_origin` error names the list and zero-based index. Check `pageon tabs list --json`, MCP `browser_tabs` with `{"action":"list"}` or Python `browser.permissions` for the mode, grant counts and approval settings. Origin strings stay out of this summary.
+An `invalid_origin` error names the list and zero-based index. Check `pageon tabs list --json`, MCP `browser_tabs` with `{"action":"list"}` or Python `browser.permissions()` for the mode, grant counts and approval settings. Origin strings stay out of this summary.
 
 ## Block ads and trackers
 

@@ -22,7 +22,7 @@ baselines = ["browser-use==1.0.2"]
 pageon-bench = "pageon_bench.cli:main"
 
 [dependency-groups]
-dev = ["pytest>=8", "ruff>=0.6"]
+dev = ["pydantic>=2", "pyright>=1.1.414", "pytest>=8", "ruff>=0.6"]
 
 [tool.uv.sources]
 pageon = { path = "../bindings/python", editable = true }

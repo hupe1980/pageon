@@ -22,50 +22,40 @@ python -m pip install ./bindings/python
 
 Set `binary=` or `PAGEON_BIN` to choose a specific executable. Otherwise the client checks the Python environment’s scripts directory before `PATH`. It warns if the versions differ.
 
-For a trusted local server, use `Browser(private_network="loopback", origins=["http://localhost:3000"])`.
+For an app on this machine, use `Browser(local="localhost:3000")`.
 Both `open()` and `new_tab()` accept bare hosts. Use `localhost:3000` for HTTP or supply an explicit HTTPS URL. Local files require `allow_files=True`.
 
-## Try a local page
-
-This example creates a temporary page and switches shipping options without contacting a website.
+## Start here
 
 ```python
-from pathlib import Path
-from tempfile import TemporaryDirectory
-
 from pageon import Browser
 
-with TemporaryDirectory() as folder, Browser(allow_files=True) as browser:
-    page = Path(folder) / "shipping.html"
-    page.write_text(
-        '<label><input type="radio" name="ship">Express</label>'
-        '<label><input type="radio" name="ship" checked>Standard</label>',
-        encoding="utf-8",
-    )
-    tab = browser.open(page.as_uri())
-    print(tab.opened.observation)
-    result = tab.click("e1")
-    print(result.observation)
+with Browser() as browser:
+    tab = browser.open("https://example.com")
+    print(tab.observe())  # what an agent reads, each control with a ref: link e1 "Learn more"
+    print(tab.click("e1").observation)  # the page after the click
 ```
 
-Look for `Express` changing to `checked`. The first observation shows the current budgeted view. Later observations show changes unless you pass `full=True`. Regional counts show where items were omitted. Use references from the current view.
+Each control has a ref such as `e1`. The first observation is the page, later ones say what changed. A failed action raises `ActionError`.
+
+`AsyncBrowser` is the same for asyncio. `tab.extract(Lamp, items="article")` reads records into your [dataclass or pydantic model](https://hupe1980.github.io/pageon/docs/python/#records-from-a-page).
 
 ## Network permissions
 
-Live sessions allow reads by default. Pass `read_origins=["https://docs.example"]` to restrict the destinations or `origins=[]` to deny all page network requests. To submit a form, set `origins=["https://shop.example"]` and `approve=True` or configure a [guard](https://hupe1980.github.io/pageon/docs/security/#guard). Check `browser.permissions` for grant counts and approval settings.
+Live sessions allow reads by default. Pass `read_origins=["https://docs.example"]` to restrict the destinations or `origins=[]` to deny all page network requests. To submit a form, set `origins=["https://shop.example"]` and `approve=True` or configure a [guard](https://hupe1980.github.io/pageon/docs/security/#guard). Check `browser.permissions()` for grant counts and approval settings.
 
 ## Tab operations
 
 | Method | Purpose |
 | --- | --- |
 | `observe(full=False, detail=…)`, `view(kind="markdown", *, links=False, hidden=False)`, `find(query, under=None)` | The agent view (full, compact or what changed); `markdown`, `text`, `errors`, `console`, `requests` (`links=True` adds URL definitions, `hidden=True` what the page does not show; for `[Guide][e7]`, call `tab.click("e7")`); `tab.find("product 7")` ranks complete matches first and accepts an optional section heading |
-| `data()`, `extract(schema)` | Metadata and JSON-LD; typed records from CSS selectors, with `ref` fields to click |
+| `data()`, `extract(Model, items=…)`, `extract_one(Model)` | Metadata and JSON-LD; records as instances of your class, with refs to click |
 | `click`, `type`, `upload`, `press`, `select`, `paste`, `hover`, `drag`, `scroll`, `wait`, `back`, `forward` | Actions; each returns an `Outcome`, or raises `ActionError` with `kind` and `guidance` |
 | `screenshot(marks=…)`, `crop(ref)` | Pixels, with set-of-marks or provenance |
 | `reset(step)` | Go back to a step exactly, sending nothing again |
 | `lookahead(actions)` | Preview offline. Check `pending` for held writes and `unavailable` for missing resources |
-| `call_tool(name, **args)` | Call a tool the page registered (WebMCP) |
-| `workflow_save()`, `workflow_run(wf, **params)` | Compile the session into a workflow; rerun one |
+| `call_tool(name, {...})` | Call a tool the page registered (WebMCP) |
+| `workflow_save()`, `workflow_run(wf, {...})` | Compile the session into a workflow; rerun one |
 | `playwright_test()` | The session as a Playwright test |
 | `takeover(reason)` | A live view for a person (CAPTCHAs, second factors) |
 | `close()` | Close the tab (`browser.new_tab(url)` opens another) |
@@ -77,9 +67,8 @@ Live sessions allow reads by default. Pass `read_origins=["https://docs.example"
 ## Session limits and write receipts
 
 Use `Browser(max_requests=100, max_payload_bytes=8 << 20)` to share 100 attempts
-and 8 MiB of payload across tabs. Read `browser.usage` without taking a page step.
-Set `usage = browser.usage`. If `usage["state"] == "active"`, compare
-`usage["requests"]["used"]` with `usage["requests"]["limit"]`.
+and 8 MiB of payload across tabs. `browser.usage()` reads the counters without a page step: while
+`usage["state"]` is `"active"`, compare `usage["requests"]["used"]` with its `"limit"`.
 
 A terminal failure sets `ActionError.sandbox_stop`
 with the cause, usage and write uncertainty.
@@ -96,7 +85,7 @@ Catch `ActionError` and inspect `kind` and `guidance`. For `invalid_key`, correc
 
 Use `Browser(replay=path)` for offline fixture lookup. To verify the order and context of recorded requests, run `pageon replay path.json` on a v2 recording.
 
-Dialogs are dismissed by default. Use `tab.click(ref, dialog="accept")` for one action. Prompt text can appear in the result and recording, so keep it non-sensitive. Page tools take `dialog_answer=`.
+Dialogs are dismissed by default. Use `tab.click(ref, dialog="accept")` for one action. Prompt text can appear in the result and recording, so keep it non-sensitive.
 
 For saved captures, `episode.resolve(ref, capture)` returns a target with `frame_id`,
 `document_generation` and `backend_node_id`. Keep these together. A replacement needs

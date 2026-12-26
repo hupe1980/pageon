@@ -1,0 +1,198 @@
+"""What a browser is started with."""
+
+from __future__ import annotations
+
+import os
+import shutil
+import sysconfig
+from collections.abc import Iterable
+from dataclasses import dataclass, field
+from ipaddress import ip_address
+from pathlib import Path
+from typing import Literal, TypeAlias
+from urllib.parse import urlsplit
+
+from ._native import PageonError
+
+StrPath: TypeAlias = str | os.PathLike[str]
+
+
+@dataclass(frozen=True)
+class Secret:
+    """A secret the agent types as ``secret://name`` and never sees, only into pages of ``origin``.
+
+    Without ``value`` it is read from ``PAGEON_SECRET_<NAME>``. With ``totp`` the value is the seed
+    of one-time codes. A value given here reaches the browser through its environment, never its
+    arguments.
+    """
+
+    name: str
+    origin: str
+    value: str | None = field(default=None, repr=False)
+    totp: bool = False
+
+
+@dataclass(frozen=True)
+class File:
+    """A file the agent may upload as ``name``, only to pages of ``origins``. It never sees a path."""
+
+    name: str
+    path: StrPath
+    origins: str | Iterable[str]
+
+
+def binary(given: StrPath | None) -> str:
+    """The pageon program: ``given``, ``PAGEON_BIN``, this environment's scripts, then ``PATH``."""
+    found = given if given is not None else os.environ.get("PAGEON_BIN")
+    if found is None:
+        installed = Path(sysconfig.get_path("scripts")) / "pageon"
+        found = installed if installed.is_file() else shutil.which("pageon")
+    if not found:
+        raise PageonError(
+            "the pageon binary was not found\n"
+            "build it (https://hupe1980.github.io/pageon/docs/quick-start/), "
+            "or set PAGEON_BIN to its path"
+        )
+    if not os.path.isfile(found):
+        raise PageonError(f"the pageon binary was not found at {os.fspath(found)}")
+    # A bare relative filename must not trigger a second PATH search in Popen.
+    if not os.access(found, os.X_OK):
+        raise PageonError(f"the pageon binary is not executable at {os.fspath(found)}")
+    return os.path.abspath(found)
+
+
+def _local(target: str) -> str:
+    """The origin of an app on this machine: ``localhost:3000`` or its URL."""
+    url = urlsplit(target if "://" in target else f"http://{target}")
+    host = url.hostname or ""
+    try:
+        here = host == "localhost" or host.endswith(".localhost") or ip_address(host).is_loopback
+    except ValueError:
+        here = False
+    if url.scheme not in ("http", "https") or not here or "@" in url.netloc:
+        raise ValueError('local must name an app on this machine, such as "localhost:3000"')
+    return f"{url.scheme}://{url.netloc}"
+
+
+def _path(path: StrPath) -> str:
+    return os.path.expanduser(path)
+
+
+def _many(paths: StrPath | Iterable[StrPath]) -> list[str]:
+    return [_path(p) for p in ((paths,) if isinstance(paths, (str, os.PathLike)) else paths)]
+
+
+def held(secrets: Iterable[Secret], files: Iterable[File]) -> tuple[list[str], dict[str, str]]:
+    """The arguments that name secrets and files, and the environment with the secrets' values."""
+    args: list[str] = []
+    env: dict[str, str] = {}
+    secrets, files = list(secrets), list(files)
+    if not all(isinstance(s, Secret) for s in secrets):
+        raise TypeError('secrets are values: secrets=[Secret("shop", "https://shop.example")]')
+    if not all(isinstance(f, File) for f in files):
+        raise TypeError('files are values: files=[File("cv", "./cv.pdf", "https://jobs.example")]')
+    for f in files:
+        origins = f.origins if isinstance(f.origins, str) else ",".join(f.origins)
+        args.append(f"--file={f.name}@{origins}={_path(f.path)}")
+    for s in secrets:
+        args.append(f"--secret={s.name}{':totp' if s.totp else ''}@{s.origin}")
+        if s.value is not None:
+            env["PAGEON_SECRET_" + s.name.upper().replace("-", "_").replace(".", "_")] = s.value
+    return args, env
+
+
+def arguments(
+    *,
+    sandbox: bool,
+    dialogs: Literal["dismiss", "accept"],
+    local: str | None,
+    private_network: bool | Literal["loopback"],
+    allow_files: bool,
+    origins: Iterable[str] | None,
+    read_origins: Iterable[str] | None,
+    secrets: Iterable[Secret],
+    files: Iterable[File],
+    state: StrPath | None,
+    save_state: StrPath | None,
+    replay: StrPath | None,
+    record: StrPath | None,
+    budget: int,
+    block: StrPath | Iterable[StrPath],
+    max_requests: int | None,
+    max_payload_bytes: int | None,
+    profile: Literal["agent", "chrome"],
+    platform: str | None,
+    signature_tag: str | None,
+    proxy: str | None,
+    state_dir: StrPath | None,
+    cross_site_writes: Literal["allow", "refuse"],
+    identity: StrPath | None,
+    passkeys: StrPath | None,
+    robots: Literal["respect", "ignore"] | None,
+    guard: str | None,
+    allow_javascript_exec: bool,
+    sign_ins: StrPath | Iterable[StrPath],
+    ui: bool,
+    approve: bool,
+    crawl_dir: StrPath | None,
+    crawl_identity: StrPath | None,
+) -> tuple[list[str], dict[str, str]]:
+    """The arguments and the environment of ``pageon mcp``."""
+    # Python calls every tool; --tools only trims what model clients see.
+    args = ["mcp", "--tools", "all", "--budget", str(budget), "--profile", profile]
+    if not sandbox and (max_requests is not None or max_payload_bytes is not None):
+        raise ValueError("max_requests and max_payload_bytes need the sandbox")
+    if replay is not None and (proxy is not None or state_dir is not None):
+        raise ValueError("proxy and state_dir have no effect on a replayed session")
+    if not isinstance(private_network, bool) and private_network != "loopback":
+        raise ValueError('private_network must be False, True or "loopback"')
+    if local is not None:
+        if private_network or origins is not None:
+            raise ValueError("local already names the origin and the network: leave out origins and private_network")
+        origins, private_network = [_local(local)], "loopback"
+
+    for flag, on in (
+        ("--no-sandbox", not sandbox),
+        ("--allow-files", allow_files),
+        ("--allow-javascript-exec", allow_javascript_exec),
+        ("--ui", ui),
+        ("--approve", approve),
+    ):
+        if on:
+            args.append(flag)
+    origins = None if origins is None else list(origins)
+    read_origins = None if read_origins is None else list(read_origins)
+    if not origins and not read_origins and (origins is not None or read_origins is not None):
+        args.append("--deny-network")
+    values: list[tuple[str, object]] = [
+        ("--dialogs", None if dialogs == "dismiss" else dialogs),
+        ("--private-network", "allow" if private_network is True else private_network or None),
+        ("--max-requests", max_requests),
+        ("--max-payload-bytes", max_payload_bytes),
+        ("--platform", platform),
+        ("--signature-tag", signature_tag),
+        ("--proxy", proxy),
+        ("--cross-site-writes", None if cross_site_writes == "allow" else cross_site_writes),
+        ("--robots", robots),
+        ("--guard", guard),
+    ]
+    paths = {
+        "--state": state,
+        "--save-state": save_state,
+        "--replay": replay,
+        "--record": record,
+        "--state-dir": state_dir,
+        "--identity": identity,
+        "--passkeys": passkeys,
+        "--crawl-dir": crawl_dir,
+        "--crawl-identity": crawl_identity,
+    }
+    values += [(flag, None if path is None else _path(path)) for flag, path in paths.items()]
+    values += [("--block", path) for path in _many(block)]
+    values += [("--sign-in", path) for path in _many(sign_ins)]
+    values += [("--origin", origin) for origin in origins or ()]
+    values += [("--read-origin", origin) for origin in read_origins or ()]
+    # As one argument, so that a value that begins with a dash stays a value.
+    args += [f"{flag}={value}" for flag, value in values if value is not None]
+    held_args, held_env = held(secrets, files)
+    return args + held_args, {**os.environ, **held_env}

@@ -68,9 +68,11 @@ From a file: `pageon fetch URL --extract @schema.json`.
 ```python
 tab = browser.open("https://shop.example/")
 tab.data()["jsonld"]
-products = tab.extract({"items": "article", "fields": {"name": "h2", "add": {"css": "button", "type": "ref"}}})
+products = tab.extract({"fields": {"name": "h2", "add": {"css": "button", "type": "ref"}}}, items="article")
 tab.click(products[2]["add"])
 ```
+
+Python also reads records [into dataclasses and pydantic models](@/docs/python.md#records-from-a-page).
 
 ## While crawling
 

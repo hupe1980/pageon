@@ -73,7 +73,9 @@ signed-in state.
 ## In code
 
 ```python
-Browser(secrets=["shop@https://shop.example"])           # Python; value from PAGEON_SECRET_SHOP
+from pageon import Browser, Secret
+
+Browser(secrets=[Secret("shop", "https://shop.example")])  # the value from PAGEON_SECRET_SHOP, or value=
 Browser(passkeys="~/.config/pageon/passkeys.json")
 ```
 

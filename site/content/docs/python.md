@@ -8,11 +8,11 @@ group = "Interfaces"
 +++
 
 `pip install pageon` gives Python a sandboxed browser for AI agents. The package runs `pageon mcp`
-as a child process behind a small, typed API (`Browser`, `Tab`).
+as a child process behind a small, typed API: `Browser` for scripts and threads, `AsyncBrowser` for asyncio.
 
 ## Install
 
-Use CPython 3.11 or newer. Install pageon in the environment where your agent runs. The platform wheels include the matching browser.
+Use CPython 3.11 or newer; its free-threaded builds have no wheel yet. Install pageon in the environment where your agent runs. The platform wheels include the matching browser.
 
 ```sh
 python -m pip install pageon
@@ -37,36 +37,111 @@ python -m pip install ./bindings/python
 
 pageon trusts its bundled Mozilla roots. Behind a TLS-inspecting proxy, set `SSL_CERT_FILE` to a PEM bundle with its CA before starting the browser.
 
-## A session
+## Start here
 
 ```python
-from pageon import Browser, ActionError
+from pageon import Browser
 
-with Browser(origins=["https://shop.example"], secrets=["shop@https://shop.example"], approve=True) as browser:
-    print(browser.viewer_url)  # approve the submission here
-    tab = browser.open("https://shop.example/login")
-    print(tab.opened.observation)                       # the agent view, with refs
+with Browser() as browser:
+    tab = browser.open("https://example.com")
+    print(tab.observe())  # what an agent reads, each control with a ref: link e1 "Learn more"
+    print(tab.click("e1").observation)  # the page after the click
+```
+
+`tab.observe()` returns the page as an agent reads it, within a token budget, and later only what changed. Each control has a ref such as `e1`. Actions take a ref and return an `Outcome`; an action that fails raises `ActionError`, so a failure never passes for an answer.
+
+## asyncio
+
+`AsyncBrowser` has the same methods, to be awaited:
+
+```python
+import asyncio
+
+from pageon import AsyncBrowser
+
+
+async def title(url: str) -> str:
+    async with AsyncBrowser() as browser:
+        tab = await browser.open(url)
+        data = await tab.data()
+        return str(data["title"])
+
+
+async def main() -> None:
+    urls = ["https://example.com", "https://shop.example/lamps"]
+    print(await asyncio.gather(*(title(url) for url in urls)))
+
+
+asyncio.run(main())
+```
+
+- **One call at a time per browser.** Tasks or threads that share a browser take turns; use several browsers to work in parallel. A callback (`on_url`, `on_progress`, `confirm`) runs during a call and cannot make one. With `AsyncBrowser` it may be async.
+- **Cancelling is safe.** After a timeout, a cancelled task or Ctrl+C the browser goes on. The action may still finish in the page, and the next call waits for it: call `tab.observe()` before you act again.
+- **Notebooks** can await `AsyncBrowser` at the top level. `Browser` works there too and blocks the kernel while it waits.
+
+## Records from a page
+
+Say where each value is, and get instances of your class:
+
+```python
+from dataclasses import dataclass
+from typing import Annotated
+
+from pageon import Browser, Ref, css
+
+
+@dataclass
+class Lamp:
+    name: Annotated[str, css("h2")]
+    price: Annotated[float | None, css(".price")]  # None when a page has no price
+    add: Annotated[Ref, css("button")]
+
+
+with Browser() as browser:
+    tab = browser.open("https://shop.example/lamps")
+    lamps = tab.extract(Lamp, items="article")
+    cheapest = min(lamps, key=lambda lamp: lamp.price or float("inf"))
+    print(cheapest.name, cheapest.price)
+    print(tab.click(cheapest.add).observation)
+```
+
+- A field's type says how it is read: `str` is text, `int` and `float` a number, `Url` an absolute address, `Ref` a ref for `click`. `list[...]` takes every match, and a list of another such class reads nested items.
+- A value that is missing or does not fit raises `ExtractError` with `record` and `field`. `| None` or a default allows a missing one.
+- pydantic models work the same way and validate; pageon does not depend on pydantic.
+- `tab.extract_one(Page)` reads one record from the whole page. Both methods also take a [schema](@/docs/extract.md#extract-with-a-schema) as a dict and then give dicts.
+
+## Sign in and buy
+
+```python
+from pageon import ActionError, Browser, Secret
+
+shop = "https://shop.example"
+with Browser(origins=[shop], secrets=[Secret("shop", shop)], approve=True) as browser:
+    print(browser.viewer_url)  # a person approves the writes here
+    tab = browser.open(f"{shop}/login")
+    print(tab.opened.observation)
     tab.type("e3", "ada")
     out = tab.type("e4", "secret://shop", submit=True)
-    print(out)                                 # ok type e4 … · navigated to …/account
-    print(out.observation)                     # what changed
+    print(out)  # ok type e4 … · navigated to …/account
     try:
         tab.click("e99")
     except ActionError as e:
-        print(e.kind, e.guidance)              # unknown_ref, use a ref from the latest observation
+        print(e.kind, e.guidance)  # unknown_ref, use a ref from the latest observation
 ```
 
 ## Browser options
 
-For a trusted local app, use `Browser(private_network="loopback", origins=["http://localhost:3000"])`. Then `browser.open("localhost:3000")` uses HTTP. Specify the scheme for HTTPS.
+For an app on this machine, use `Browser(local="localhost:3000")`: the session reaches that origin and nothing else. Then `browser.open("localhost:3000")` uses HTTP. Give the scheme for HTTPS.
 
 `Browser(...)` takes the CLI's options as keyword arguments:
 
 | Argument | |
 | --- | --- |
 | `origins`, `read_origins` | Omit both for public reads. Empty lists deny network access unless other grants remain. The agent's live writes need an origin and either `approve=True` or a guard ([a page's own writes](@/docs/security.md#page-writes) before it acts are sent) |
-| `secrets` | `["name@https://origin"]`; values from `PAGEON_SECRET_<NAME>` |
-| `files` | `{"cv": ("./cv.pdf", ["https://jobs.example"])}`: files the agent may upload by name |
+| `local` | An app on this machine (`"localhost:3000"`): grants its origin and loopback |
+| `secrets` | `[Secret("shop", "https://shop.example")]`; the value comes from `PAGEON_SECRET_SHOP` or `value=`, and `totp=True` takes a seed ([secrets](@/docs/secrets.md)) |
+| `files` | `[File("cv", "./cv.pdf", "https://jobs.example")]`: files the agent may upload by name |
+| `block` | [Ad block lists](@/docs/security.md#block-ads-and-trackers): a path or several |
 | `guard` | A [guard](@/docs/security.md#guard) command |
 | `state`, `save_state` | Playwright `storageState` files |
 | `record`, `replay` | Record the session, or serve one offline |
@@ -87,23 +162,20 @@ Use `Browser(max_requests=100, max_payload_bytes=8 << 20)` to set the
 [session limits](@/docs/security.md#sandbox-limits) to 100 requests and 8 MiB of payload.
 
 ```python
-usage = browser.usage
-if usage["state"] == "active":
-    requests = usage["requests"]
+usage = browser.usage()
+requests = usage.get("requests")
+if requests:  # absent once the session has stopped
     print(max(0, requests["limit"] - requests["used"]), "requests left")
 ```
 
 A live stream can spend bytes after the read. Check the state on each snapshot.
-
-`Browser(block="easylist.txt")` refuses the requests that an [ad block list](@/docs/security.md#block-ads-and-trackers)
-names; pass a list of paths for several.
 
 On `ActionError`, inspect `exc.sandbox_stop`. It is `None` for ordinary action errors.
 If set, check `exc.sandbox_stop["kind"]` and `exc.sandbox_stop["dispatch"]` before opening another browser.
 
 For a live sandboxed action, read `outcome.receipt` or the `receipt` attribute on `ActionError` and `ExpectationError`. When available, `browser.receipt(receipt["id"])` returns [individual write decisions](@/docs/actions.md#write-receipts). If dispatch is unknown, check the destination before retrying.
 
-`browser.permissions` returns the mode, origin counts and approval settings without exposing destinations.
+`browser.permissions()` returns the mode, origin counts and approval settings without exposing destinations.
 
 An invalid argument (an origin without its scheme, say) raises `PageonError` with pageon's
 message.
@@ -121,14 +193,15 @@ send, `run(response_content)` returns the results to send back. See
 | `observe(full=False, detail=None)` | The full view on the first call after open, then changes unless `full=True`; `detail="compact"` leaves text runs out |
 | `find(query, limit=20, *, under=None)` | `tab.find("product 7")` lists complete matches first. Use `under` for one unique heading ([finding elements](@/docs/views.md#finding-elements)) |
 | `view(kind="markdown", *, links=False, hidden=False)` | Use `tab.view(links=True)` for [Markdown destinations](@/docs/views.md#reading-links) and `hidden=True` for [what the page does not show](@/docs/views.md#what-the-page-hides). Available kinds include `"markdown"`, `"text"`, `"requests"`, `"errors"` or `"console"` |
-| `data()` · `extract(schema)` | [Metadata and JSON-LD](@/docs/extract.md) as a dict; records from CSS selectors, `ref` fields ready for `click` |
+| `data()` | [Metadata and JSON-LD](@/docs/extract.md) as a dict |
+| `extract(Model, items="article")` · `extract_one(Model)` | [Records](#records-from-a-page): instances of your class |
 | `click`, `type`, `upload(ref, *names)`, `press`, `select`, `paste(text, ref=None)`, `hover`, `drag(ref, to)`, `wait`, `back`, `forward` | An `Outcome`, or raises `ActionError` |
 | `scroll(direction="down", pixels=None, ref=None)` | Scroll the page or the container `ref` (`scroll(None, ref="e12")` brings e12 into view) |
 | `screenshot(marks, full_page, format, mask)`, `crop(ref)` | A `Screenshot` (`.save(path)`, `.legend`) |
 | `reset(step=None)` | Back to a step exactly, sending nothing again |
 | `lookahead(actions)` | What the agent would see after the actions, on a fork |
-| `call_tool(name, **arguments)` | The result of a page's [WebMCP](@/docs/webmcp.md) tool |
-| `workflow_save()`, `workflow_run(workflow, **params)` | [Workflows](@/docs/workflows.md) |
+| `call_tool(name, {...}, origin=None, dialog=None)` | The result of a page's [WebMCP](@/docs/webmcp.md) tool |
+| `workflow_save()`, `workflow_run(workflow, {...})` | [Workflows](@/docs/workflows.md) |
 | `playwright_test()` | This session as a [Playwright test](@/docs/workflows.md#export-to-playwright) (a string) |
 | `takeover(reason, timeout_s=600, on_url=None)` | Waits while a person uses a live view; `on_url` gets its URL (printed by default) |
 | `close()` | Closes the tab |
@@ -165,6 +238,7 @@ focused.top                                           # [{"url", "file", "title"
 browser.crawl("https://docs.example/", external=True, warc=True).warc   # Path of the WARC archive
 shop = browser.crawl("https://shop.example/", extract={"items": "article", "fields": {"name": "h2"}})
 list(shop.extracted())                                # [{"url", "data"}], also in shop.data (data.jsonl)
+# extract= takes a class too: extract=Lamp, items="article"
 ```
 
 Files land under `Browser(crawl_dir=…)` (default `~/.cache/pageon/crawls/<host>`); `crawl_identity=` signs crawls with a [crawler identity](@/docs/crawl.md#identity). robots.txt applies unless `Browser(robots="ignore")`. See [Crawl a site](@/docs/crawl.md).
@@ -193,4 +267,4 @@ Check `tab.opened.refusal` after opening a page and `outcome.refusal` after an a
 
 `tab.opened.observation` is the first view. Use `tab.observe(full=True)` to request it again. If `browser.open()` or `browser.new_tab()` fails before commit, the current tab keeps its form data, refs and history. Use `tab.view("errors")` for script locations. A password literal raises `ActionError` with kind `password_requires_secret`. Pass `tab.type(ref, "secret://shop")` with an origin-bound handle configured on the browser.
 
-Dialogs default to dismissal. Use `tab.click(ref, dialog="accept")` for one action or supply up to 4,096 UTF-8 bytes of non-sensitive text for a prompt. The same keyword works on type, select, press and paste. For page tools, use `dialog_answer=` to keep the answer separate from tool arguments.
+Dialogs default to dismissal. Use `tab.click(ref, dialog="accept")` for one action or supply up to 4,096 UTF-8 bytes of non-sensitive text for a prompt. The same keyword works on type, select, press, paste and `call_tool`.

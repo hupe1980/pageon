@@ -90,8 +90,8 @@ jobs:
       - name: Lint
         working-directory: bench
         run: |
-          uv run ruff check src tests ../bindings/python/python ../bindings/python/tests
-          uv run ruff format --check src tests ../bindings/python/python/pageon/browser.py ../bindings/python/tests
+          uv run ruff check src tests ../bindings/python
+          uv run ruff format --check src tests ../bindings/python
       - name: Tests (no browser, no model)
         working-directory: bench
         run: uv run pytest -q

@@ -13,32 +13,79 @@ Drive the browser itself (the ``pageon`` binary, sandboxed):
     with pageon.Browser() as browser:
         tab = browser.open("https://example.com")
         print(tab.click("e1"))
+
+``AsyncBrowser`` is the same for asyncio.
 """
 
 from __future__ import annotations
 
 from dataclasses import dataclass
 
+from ._async import AsyncBrowser, AsyncTab, AsyncToolset
+from ._extract import ExtractError, Ref, Url, css
 from ._native import Capture, PageonError, __version__, _Episode, ax, count_tokens, cut_head_tail
-from .browser import ActionError, Browser, CrawlResult, ExpectationError, Lookahead, Outcome, Screenshot, Tab
+from ._options import File, Secret
+from ._sync import Browser, Tab, Toolset
+from ._types import (
+    ActionError,
+    Challenge,
+    Check,
+    CrawlResult,
+    CrawlSummary,
+    Decision,
+    ExpectationError,
+    FoundUrl,
+    Lookahead,
+    Outcome,
+    Permissions,
+    Provenance,
+    Receipt,
+    Refusal,
+    SandboxStop,
+    Screenshot,
+    TopPage,
+    Usage,
+)
 
 __all__ = [
     "ActionError",
+    "AsyncBrowser",
+    "AsyncTab",
+    "AsyncToolset",
     "Browser",
     "Capture",
+    "Challenge",
+    "Check",
     "CrawlResult",
+    "CrawlSummary",
+    "Decision",
     "Episode",
     "ExpectationError",
+    "ExtractError",
+    "File",
+    "FoundUrl",
     "Lookahead",
     "Outcome",
     "PageonError",
+    "Permissions",
+    "Provenance",
+    "Receipt",
+    "Ref",
     "RefError",
+    "Refusal",
+    "SandboxStop",
     "Screenshot",
+    "Secret",
     "Tab",
     "Target",
+    "Toolset",
+    "TopPage",
+    "Url",
+    "Usage",
     "__version__",
     "ax",
     "count_tokens",
+    "css",
     "cut_head_tail",
 ]
 
@@ -68,7 +115,7 @@ class RefError(PageonError):
         super().__init__(message)
         self.kind = kind
         self.since_step = since_step
-        self.candidates = candidates or []
+        self.candidates: list[str] = candidates or []
         self.covered_by = covered_by
 
 

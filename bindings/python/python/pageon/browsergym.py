@@ -28,7 +28,7 @@ import os
 import subprocess
 import threading
 import time
-from collections.abc import Iterable, Mapping
+from collections.abc import Iterable
 from pathlib import Path
 from typing import Any
 
@@ -44,7 +44,9 @@ except ImportError as e:  # pragma: no cover - depends on the environment
         f"pageon.browsergym needs BrowserGym ({e.name} is missing): pip install 'pageon[browsergym]'"
     ) from e
 
-from .browser import PageonError, _binary
+from ._native import PageonError
+from ._options import File, Secret, StrPath, held
+from ._options import binary as find_binary
 
 logger = logging.getLogger(__name__)
 
@@ -64,14 +66,6 @@ _IGNORED = (
     "timezone_id",
     "headless",
 )
-
-
-def _file_flags(files: Mapping[str, tuple[str | os.PathLike[str], Iterable[str]]] | None) -> list[str]:
-    """``--file NAME@ORIGIN[,ORIGIN]=PATH`` for each staged file: the agent uploads by name."""
-    out: list[str] = []
-    for name, (path, origins) in (files or {}).items():
-        out += ["--file", f"{name}@{','.join(origins)}={os.fspath(path)}"]
-    return out
 
 
 class _Chat:
@@ -125,13 +119,13 @@ class PageonEnv(BrowserEnv):
         allow_files: bool = True,
         origins: Iterable[str] = (),
         read_origins: Iterable[str] = (),
-        secrets: Iterable[str] = (),
-        files: Mapping[str, tuple[str | os.PathLike[str], Iterable[str]]] | None = None,
-        record: str | os.PathLike[str] | None = None,
+        secrets: Iterable[Secret] = (),
+        files: Iterable[File] = (),
+        record: StrPath | None = None,
         profile: str = "agent",
-        identity: str | os.PathLike[str] | None = None,
+        identity: StrPath | None = None,
         robots: str | None = None,
-        binary: str | os.PathLike[str] | None = None,
+        binary: StrPath | None = None,
         **ignored: Any,
     ) -> None:
         super().__init__(
@@ -152,7 +146,7 @@ class PageonEnv(BrowserEnv):
             raise TypeError(f"PageonEnv got unexpected arguments: {', '.join(unknown)}")
         if ignored:
             logger.debug("pageon ignores Chromium-only arguments: %s", ", ".join(sorted(ignored)))
-        self._args = [_binary(binary), "cdp", "--port", "0", "--profile", profile]
+        self._args = [find_binary(binary), "cdp", "--port", "0", "--profile", profile]
         if robots is not None:
             self._args += ["--robots", robots]
         if not sandbox:
@@ -161,8 +155,9 @@ class PageonEnv(BrowserEnv):
             self._args += ["--private-network", "allow"]
         if allow_files:
             self._args.append("--allow-files")
-        self._args += _file_flags(files)
-        for flag, values in (("--origin", origins), ("--read-origin", read_origins), ("--secret", secrets)):
+        given, self._env = held(secrets, files)
+        self._args += given
+        for flag, values in (("--origin", origins), ("--read-origin", read_origins)):
             for v in values:
                 self._args += [flag, v]
         for flag, path in (("--record", record), ("--identity", identity)):
@@ -177,6 +172,7 @@ class PageonEnv(BrowserEnv):
     def _start(self) -> str:
         self._proc = subprocess.Popen(
             self._args,
+            env={**os.environ, **self._env},
             stdin=subprocess.DEVNULL,
             stdout=subprocess.DEVNULL,
             stderr=subprocess.PIPE,

@@ -10,7 +10,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 import pytest
-from pageon import ActionError, Browser, ExpectationError
+from pageon import ActionError, Browser, ExpectationError, Secret
 from test_browser import BIN
 
 pytestmark = pytest.mark.skipif(BIN is None, reason="build the binary: cargo build -p pageon")
@@ -85,7 +85,7 @@ def test_an_expired_sign_in_renews(portal: str, tmp_path: Path, monkeypatch: pyt
         private_network=True,
         robots="ignore",
         origins=[portal],
-        secrets=[f"shop@{portal}"],
+        secrets=[Secret("shop", portal)],
     )
     with Browser(**common) as browser:
         tab = browser.open(f"{portal}/login")

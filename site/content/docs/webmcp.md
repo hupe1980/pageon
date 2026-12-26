@@ -88,7 +88,7 @@ tool searchFlights {"from": "TXL", "to": "SFO"}
 
 A call is an action like a click: it is recorded, replays, compiles into
 [workflows](@/docs/workflows.md) and can be [looked ahead](@/docs/lookahead.md). Over MCP use
-`browser_call_tool`; in Python `tab.call_tool("searchFlights", **{"from": "TXL", "to": "SFO"})`.
+`browser_call_tool`; in Python `tab.call_tool("searchFlights", {"from": "TXL", "to": "SFO"})`.
 
 ## Hints only tighten
 

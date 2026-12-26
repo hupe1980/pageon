@@ -160,7 +160,7 @@ def worker(binary, case, surface):
                     binary=binary,
                     private_network=True,
                     origins=[origin],
-                    secrets=[handle],
+                    secrets=[pageon.Secret(*handle.split("@", 1))],
                     robots="ignore",
                     guard=guard,
                 )

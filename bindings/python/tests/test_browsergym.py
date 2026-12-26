@@ -25,6 +25,7 @@ from browsergym.utils.obs import (  # noqa: E402
     overlay_som,
     prune_html,
 )
+from pageon import Secret  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[3]
 MINIWOB = ROOT / "bench" / ".cache" / "miniwob" / "miniwob" / "html" / "miniwob"
@@ -134,7 +135,7 @@ def play(task: str, seed: int, **kwargs: object) -> float:
                     finally:
                         probe.close()
                     with patch.dict(os.environ, PAGEON_SECRET_FIXTURE=password):
-                        return play_once(task, seed, secrets=["fixture@" + origin], **kwargs)
+                        return play_once(task, seed, secrets=[Secret("fixture", origin)], **kwargs)
             finally:
                 server.shutdown()
     return play_once(task, seed, **kwargs)

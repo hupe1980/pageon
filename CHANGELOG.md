@@ -17,11 +17,14 @@ All notable changes to this project are documented here. The format follows
 - `LoadError::RedirectLoop` is gone: a redirect back to an address seen before is followed, as in browsers. More than 20 redirects are still an error.
 - `Dump::MarkdownLinks`, `MarkdownInline` and `MarkdownPage` and `Document::markdown_links` are one `Dump::Markdown(MarkdownOptions { links, whole, hidden })`; `Read::Markdown` takes the same options, and `crawl_facts` a `CrawlRead`.
 - Request rules are gone: `--request-rules`, `--rules-mode`, `request_rules=` and `rules_mode=` in Python, `RequestRules` and `RulesMode` in Rust, and `rules` in the session usage. Use `--block FILE` with a list in Adblock Plus syntax: `{"host": "ads.example"}` becomes `||ads.example^`. There is no report mode.
+- Python: `secrets=` takes `Secret` values and `files=` takes `File` values, also in `PageonEnv`; `browser.usage()` and `browser.permissions()` are methods; `call_tool(name, {...}, dialog=…)` and `workflow_run(workflow, {...})` take a mapping; `extract` reads several records (`items=`) and `extract_one` one; an async toolset is awaited. `pageon.browser` is no longer a module: import from `pageon`.
 
 ### Added
 
 - `--block FILE` for every command that opens pages, `block=` in Python and `Config::block` in Rust: requests that an ad block list such as EasyList names are not sent. The `requests` view names the rule.
 - `Config::filter` in Rust: a closure or a `RequestFilter` that refuses requests the policy would allow.
+- `AsyncBrowser` in Python: everything `Browser` does, on asyncio. Cancelling a call leaves the browser usable.
+- Python reads records into dataclasses and pydantic models: `tab.extract(Lamp, items="article")`. `local="localhost:3000"` opens an app on this machine. Answers have types, down to the keys of a receipt.
 - `:has()` and `:nth-child(… of …)` in script selectors and stylesheets. Before, such a rule was dropped and such a query threw a `SyntaxError`.
 - `:hover`, `:active`, `:focus`, `:focus-within` and `:target` in stylesheets: a menu that a stylesheet opens on hover opens when the agent hovers it.
 - CSS animations and transitions: elements show where they end, and `animationstart`, `animationend`, `transitionrun`, `transitionstart` and `transitionend` fire on the virtual clock. Dialogs and toasts that wait for them now close.
@@ -61,6 +64,8 @@ All notable changes to this project are documented here. The format follows
 
 ### Fixed
 
+- Python: after Ctrl+C during a call, every later call returned the answer of the call before it. Ctrl+C no longer ends the browser either.
+- Python: threads that share a browser take turns instead of reading each other's answers, and `~` works in every path.
 - Markdown and `extract` read text that is shown inside an element of `visibility: hidden`, and Markdown grids inside a tab panel no one opened.
 - The `text` view leaves out what the page does not show, as the other views do. It is the default of `pageon fetch`.
 - Elements nested deeper than 513 levels keep their text, as in Chromium. It moved to the element above: `hidden` no longer hid it, and scripts were read as text instead of run.

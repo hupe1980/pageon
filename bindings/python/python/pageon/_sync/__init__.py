@@ -1,0 +1,811 @@
+"""The API for threads and scripts. Generated from ``pageon._async`` by ``sync.py``: do not edit."""
+
+from __future__ import annotations
+
+import json
+import threading
+import warnings
+from collections.abc import Callable, Iterable, Mapping, Sequence
+from pathlib import Path
+from typing import Any, Literal, Self, TypeAlias, TypeVar, overload
+
+from .._extract import build, schema_of
+from .._native import PageonError, __version__
+from .._options import File, Secret, StrPath, arguments
+from .._options import binary as find_binary
+from .._pipe import Pipe, settled
+from .._types import (
+    ActionError,
+    CrawlResult,
+    ExpectationError,
+    FoundUrl,
+    Lookahead,
+    Outcome,
+    Permissions,
+    Receipt,
+    Screenshot,
+    Usage,
+    outcome_of,
+    screenshot_of,
+    text_of,
+)
+
+T = TypeVar("T")
+Json: TypeAlias = dict[str, Any]
+Model: TypeAlias = type[T]
+"""A dataclass or a pydantic model (named, because ``Tab.type`` hides ``type``)."""
+OnProgress: TypeAlias = Callable[[Json], None]
+Dialogs: TypeAlias = Literal["dismiss", "accept"]
+
+_PROTOCOL = "2025-11-25"
+
+
+class Browser:
+    """One browser session: a ``pageon mcp`` child process, used as a context manager.
+
+    One call runs at a time: calls from several tasks or threads take turns. A call that is
+    cancelled or interrupted may still finish in the browser; the next call waits for it, so
+    observe the page again before you go on. Callbacks run during a call and cannot make one.
+    """
+
+    def __init__(
+        self,
+        *,
+        local: str | None = None,
+        origins: Iterable[str] | None = None,
+        read_origins: Iterable[str] | None = None,
+        private_network: bool | Literal["loopback"] = False,
+        allow_files: bool = False,
+        secrets: Iterable[Secret] = (),
+        files: Iterable[File] = (),
+        approve: bool = False,
+        ui: bool = False,
+        guard: str | None = None,
+        cross_site_writes: Literal["allow", "refuse"] = "allow",
+        block: StrPath | Iterable[StrPath] = (),
+        dialogs: Dialogs = "dismiss",
+        budget: int = 4000,
+        state: StrPath | None = None,
+        save_state: StrPath | None = None,
+        state_dir: StrPath | None = None,
+        sign_ins: StrPath | Iterable[StrPath] = (),
+        passkeys: StrPath | None = None,
+        record: StrPath | None = None,
+        replay: StrPath | None = None,
+        profile: Literal["agent", "chrome"] = "agent",
+        platform: Literal["host", "macos", "windows", "linux"] | None = None,
+        identity: StrPath | None = None,
+        signature_tag: str | None = None,
+        robots: Literal["respect", "ignore"] | None = None,
+        proxy: str | None = None,
+        crawl_dir: StrPath | None = None,
+        crawl_identity: StrPath | None = None,
+        max_requests: int | None = None,
+        max_payload_bytes: int | None = None,
+        allow_javascript_exec: bool = False,
+        sandbox: bool = True,
+        binary: StrPath | None = None,
+    ) -> None:
+        args, self._env = arguments(
+            local=local,
+            origins=origins,
+            read_origins=read_origins,
+            private_network=private_network,
+            allow_files=allow_files,
+            secrets=secrets,
+            files=files,
+            approve=approve,
+            ui=ui,
+            guard=guard,
+            cross_site_writes=cross_site_writes,
+            block=block,
+            dialogs=dialogs,
+            budget=budget,
+            state=state,
+            save_state=save_state,
+            state_dir=state_dir,
+            sign_ins=sign_ins,
+            passkeys=passkeys,
+            record=record,
+            replay=replay,
+            profile=profile,
+            platform=platform,
+            identity=identity,
+            signature_tag=signature_tag,
+            robots=robots,
+            proxy=proxy,
+            crawl_dir=crawl_dir,
+            crawl_identity=crawl_identity,
+            max_requests=max_requests,
+            max_payload_bytes=max_payload_bytes,
+            allow_javascript_exec=allow_javascript_exec,
+            sandbox=sandbox,
+        )
+        self._args = [find_binary(binary), *args]
+        self._wants_viewer = ui or approve
+        self._pipe: Pipe | None = None
+        self._closed = False
+        self._lock = threading.Lock()
+        # The open tabs by handle (t1, t2, …) and the one pageon acts on.
+        self._tabs: dict[str, Tab] = {}
+        self._current: str | None = None
+        self._start()
+
+    def _start(self) -> Pipe:
+        """The running browser."""
+        if self._closed:
+            raise PageonError("the browser is closed")
+        if self._pipe is not None:
+            return self._pipe
+        pipe = self._pipe = Pipe(self._args, self._env)
+        try:
+            hello = pipe.request(
+                "initialize",
+                {
+                    "protocolVersion": _PROTOCOL,
+                    # The takeover's live-view URL comes as a URL-mode elicitation: for the
+                    # person (``on_url``), never in a tool result.
+                    "capabilities": {"elicitation": {"url": {}}},
+                    "clientInfo": {"name": "pageon-python", "version": __version__},
+                },
+                _asked(None),
+                self._late,
+            )
+            pipe.send({"method": "notifications/initialized"})
+            if self._wants_viewer:
+                pipe.viewer()
+        except BaseException:
+            self.close()
+            raise
+        remote = hello.get("serverInfo", {}).get("version")
+        if isinstance(remote, str) and remote != __version__:
+            warnings.warn(
+                f"pageon Python {__version__} is using browser {remote!r}. Install matching versions.",
+                RuntimeWarning,
+                stacklevel=3,
+            )
+        return pipe
+
+    def open(self, url: str) -> Tab:
+        """Load ``url`` in the current tab (the first one when none is open) and return it."""
+        return self._opened(self._call("browser_open", {"url": url}))
+
+    def new_tab(self, url: str) -> Tab:
+        """Open ``url`` in a new tab (at most 8) and return it; the other tabs keep their pages."""
+        return self._opened(self._call("browser_tabs", {"action": "new", "url": url}))
+
+    def _opened(self, result: Json) -> Tab:
+        tab = self._tabs[result["structuredContent"]["tab"]]
+        tab._observed = False
+        tab.opened = outcome_of(result)
+        return tab
+
+    @property
+    def tabs(self) -> list[Tab]:
+        """The open tabs, in opening order."""
+        return list(self._tabs.values())
+
+    @property
+    def viewer_url(self) -> str | None:
+        """The viewer's URL (with ``ui=True`` or ``approve=True``): open it in a browser to watch
+        the steps and approve writes. ``None`` without a viewer."""
+        return self._pipe.viewer_url if self._pipe is not None else None
+
+    def usage(self) -> Usage:
+        """What the session has used so far. Check ``state`` before the counters."""
+        result = self._call("browser_tabs", {"action": "usage"})
+        usage: Usage = result["structuredContent"]["usage"]
+        return usage
+
+    def permissions(self) -> Permissions:
+        """How many origins are granted and who decides about writes, without the destinations."""
+        result = self._call("browser_tabs", {"action": "list"})
+        permissions: Permissions = result["structuredContent"]["permissions"]
+        return permissions
+
+    def receipt(self, receipt_id: str) -> Receipt:
+        """An action's write decisions, one by one; nothing is sent again."""
+        result = self._call("browser_receipt", {"id": receipt_id})
+        receipt: Receipt = result["structuredContent"]["receipt"]
+        return receipt
+
+    def crawl(
+        self,
+        url: str,
+        *,
+        limit: int = 100,
+        depth: int = 3,
+        time_s: int = 600,
+        prefix: str | None = None,
+        exclude: Sequence[str] = (),
+        scripts: Literal["auto", "on", "off"] = "auto",
+        query: str | None = None,
+        external: bool = False,
+        warc: bool = False,
+        hidden: bool = False,
+        extract: Model[Any] | Json | None = None,
+        items: str | None = None,
+        on_progress: OnProgress | None = None,
+    ) -> CrawlResult:
+        """Save one site (the URL's origin, under its directory) as Markdown files, politely:
+        robots.txt applies unless the browser was started with ``robots="ignore"``; one request
+        at a time, at least 0.5 s apart. The files land in the browser's ``crawl_dir``; a second
+        crawl reports what changed.
+
+        ``query`` visits the most relevant pages first and orders the index; ``external`` also
+        saves linked pages of other sites, one hop; ``warc`` archives every exchange;
+        ``hidden`` adds what pages hold but do not show; ``extract`` (and ``items``, as in
+        ``tab.extract``) writes every page's records to ``data.jsonl``.
+        Raises ``ActionError`` when the crawl cannot start (robots.txt, the origins)."""
+        args: Json = {"url": url, "limit": limit, "depth": depth, "time_s": time_s, "scripts": scripts}
+        if exclude:
+            args["exclude"] = list(exclude)
+        if extract is not None:
+            args["extract"] = _schema(extract, items)
+        for name, value in (("prefix", prefix), ("query", query)):
+            if value is not None:
+                args[name] = value
+        for name, on in (("external", external), ("warc", warc), ("hidden", hidden)):
+            if on:
+                args[name] = True
+        result = self._call("browser_crawl", args, on_progress)
+        summary = result["structuredContent"]["crawl"]
+        return CrawlResult(summary=summary, out=Path(summary["out"]), manifest=Path(summary["manifest"]))
+
+    def map(
+        self, url: str, *, limit: int = 1000, prefix: str | None = None, query: str | None = None
+    ) -> list[FoundUrl]:
+        """A site's URLs without saving pages: the start page's links (it is loaded once), then
+        those ``llms.txt`` and sitemaps name; best match first with a ``query``."""
+        args: Json = {"url": url, "map": True, "limit": limit}
+        for name, value in (("prefix", prefix), ("query", query)):
+            if value is not None:
+                args[name] = value
+        result = self._call("browser_crawl", args)
+        return list(result["structuredContent"]["urls"])
+
+    def toolset(self, name: str, *, console: bool = False, network: bool = False) -> Toolset:
+        """A vendor's browser tool executed on this browser: ``"browser_toolset_20260801"`` and
+        ``"computer_toolset_20260801"`` (Anthropic), ``"computer"`` (OpenAI). Send
+        ``toolset.definition`` as a tool and give ``toolset.run(...)`` each response; its results
+        are the next user message (Anthropic) or input items (OpenAI). ``console`` and
+        ``network`` offer ``read_console`` and ``read_network``."""
+        flags: Json = {"toolset": name, "console": console, "network": network}
+        with self._lock:
+            definition = self._request("pageon/toolset/definition", flags)
+        return Toolset(self, flags, definition)
+
+    def close(self) -> None:
+        """End the session; ``save_state`` is written now."""
+        self._closed = True
+        pipe, self._pipe = self._pipe, None
+        if pipe is not None:
+            pipe.close()
+
+    def __enter__(self) -> Self:
+        with self._lock:
+            self._start()
+        return self
+
+    def __exit__(self, *_: object) -> None:
+        self.close()
+
+    def __del__(self) -> None:
+        pipe = getattr(self, "_pipe", None)
+        if pipe is not None:
+            pipe.kill()
+
+    def _request(self, method: str, params: Json, on_progress: OnProgress | None = None) -> Json:
+        pipe = self._start()
+        # Until the answer is here, or when it is given up, the current tab is not known.
+        current, self._current = self._current, None
+        reply: Json = pipe.request(method, params, _asked(on_progress), self._late)
+        self._current = current
+        return reply
+
+    def _late(self, reply: Json) -> None:
+        """The answer to a call that was given up: only its tabs count."""
+        result = reply.get("result")
+        if isinstance(result, dict):
+            self._track(result)
+
+    def _call(self, tool: str, args: Json, on_progress: OnProgress | None = None, tab: Tab | None = None) -> Json:
+        with self._lock:
+            if tab is not None and tab.id != self._current:
+                if tab.id not in self._tabs:
+                    raise ActionError("unknown_tab", f"tab {tab.id} is closed", "open one with browser.new_tab(url)")
+                self._tool("browser_tabs", {"action": "select", "tab": tab.id}, None)
+            return self._tool(tool, args, on_progress)
+
+    def _tool(self, tool: str, args: Json, on_progress: OnProgress | None) -> Json:
+        params: Json = {"name": tool, "arguments": args}
+        if on_progress is not None:
+            params["_meta"] = {"progressToken": 1}
+        result = self._request("tools/call", params, on_progress)
+        self._track(result)
+        if result.get("isError"):
+            raise _error(result)
+        return result
+
+    def _track(self, result: Json) -> None:
+        """Follows pageon's tabs: every reply names the current one; a list names them all."""
+        content = result.get("structuredContent", {})
+        if "tabs" in content:
+            self._keep([t["id"] for t in content["tabs"]], [t["id"] for t in content["tabs"] if t["current"]])
+        if "tab" in content:
+            self._tabs.setdefault(content["tab"], Tab(self, content["tab"]))
+            self._current = content["tab"]
+
+    def _keep(self, ids: list[str], current: list[str]) -> None:
+        self._tabs = {id: self._tabs.get(id) or Tab(self, id) for id in ids}
+        self._current = current[0] if current else None
+
+
+def _error(result: Json) -> PageonError:
+    content = result.get("structuredContent", {})
+    checks = content.get("expectations") or []
+    if any(not c.get("ok") for c in checks):
+        return ExpectationError(text_of(result), checks, content.get("receipt"))
+    e = content.get("error", {})
+    return ActionError(
+        e.get("kind", "engine"),
+        e.get("message", text_of(result)),
+        e.get("guidance", ""),
+        content.get("receipt"),
+        content.get("sandbox_stop"),
+    )
+
+
+def _asked(on_progress: OnProgress | None) -> Callable[[Json], Json | None]:
+    """Hands pageon's progress to ``on_progress``, and answers its requests: a URL-mode
+    elicitation (the takeover's live view) goes there too, anything else is declined."""
+
+    def answer(message: Json) -> Json | None:
+        params = message.get("params", {})
+        if on_progress is None:
+            return None
+        if message["method"] == "notifications/progress":
+            settled(on_progress(params))
+        elif message["method"] == "elicitation/create" and params.get("mode") == "url" and params.get("url"):
+            settled(on_progress({"_meta": {"url": params["url"]}}))
+            return {"action": "accept"}
+        return None
+
+    return answer
+
+
+def _schema(model: Model[Any] | Json, items: str | None) -> Json:
+    if isinstance(model, Mapping):
+        return dict(model) if items is None else {**model, "items": items}
+    return schema_of(model, items)
+
+
+# The members that may change a page, or send something: confirmed before they run.
+_WRITES = frozenset(
+    {
+        "navigate",
+        "left_click",
+        "right_click",
+        "middle_click",
+        "double_click",
+        "triple_click",
+        "left_click_drag",
+        "left_mouse_down",
+        "left_mouse_up",
+        "type",
+        "key",
+        "hold_key",
+        "form_input",
+        "file_upload",
+        "javascript_exec",
+        "scroll",
+    }
+)
+
+
+def _plain(block: Any) -> Any:
+    """A response block as a dict (SDK objects have ``model_dump``)."""
+    dump = getattr(block, "model_dump", None)
+    return dump(exclude_none=True) if callable(dump) else block
+
+
+def _stopped(calls: list[Json], toolset: str, first: str | None) -> list[Json]:
+    """Results for calls a stopped turn does not run (the first one with ``first`` if given)."""
+    skipped = (
+        "Not executed: an earlier action in this turn failed."
+        if toolset == "browser"
+        else "Not executed: an earlier computer action in this turn failed."
+    )
+    return [
+        {
+            "type": "tool_result",
+            "tool_use_id": c["id"],
+            "toolset_name": toolset,
+            "content": [
+                {
+                    "type": "text",
+                    "text": first if first is not None and i == 0 else skipped,
+                }
+            ],
+            "is_error": True,
+        }
+        for i, c in enumerate(calls)
+    ]
+
+
+class Toolset:
+    """A vendor's browser tool run by pageon. Results follow the vendor's contract: calls run
+    in order and the first failure stops the turn.
+
+        ts = browser.toolset("browser_toolset_20260801")
+        r = client.messages.create(..., tools=[ts.definition], messages=messages)
+        messages += [{"role": "assistant", "content": r.content},
+                     {"role": "user", "content": ts.run(r.content)}]
+    """
+
+    def __init__(self, browser: Browser, flags: Json, definition: Json) -> None:
+        self._browser = browser
+        self._flags = flags
+        self.name: str = flags["toolset"]
+        self.definition = definition
+
+    def run(
+        self,
+        blocks: Iterable[Any],
+        confirm: Callable[[str, Json], bool] | None = None,
+    ) -> list[Json]:
+        """Run this toolset's calls among ``blocks`` (a response's content or output) and return
+        their results. ``confirm(member, input)`` is asked before each call that may write (for
+        OpenAI: before calls with pending safety checks); ``False`` stops the turn there."""
+        items = [_plain(b) for b in blocks]
+        if self.name == "computer":
+            calls = [c for c in items if c.get("type") == "computer_call"]
+            confirmed: list[str] = []
+            for c in calls:
+                if c.get("pending_safety_checks") and confirm and settled(confirm("computer", c)):
+                    confirmed.append(c["call_id"])
+            return self._run(calls, confirmed)
+        toolset = "browser" if self.name.startswith("browser") else "computer"
+        calls = [c for c in items if c.get("type") == "tool_use" and c.get("toolset_name", toolset) == toolset]
+        if confirm is None:
+            return self._run(calls, [])
+        # Ask before each writing call; a refusal stops the turn as a failure does.
+        results: list[Json] = []
+        for i, c in enumerate(calls):
+            if c.get("name") in _WRITES and not settled(confirm(c["name"], c.get("input", {}))):
+                return results + _stopped(calls[i:], toolset, "Error: the user declined this action.")
+            out = self._run([c], [])
+            results += out
+            if out and out[0].get("is_error"):
+                return results + _stopped(calls[i + 1 :], toolset, None)
+        return results
+
+    def _run(self, calls: list[Json], confirmed: list[str]) -> list[Json]:
+        if not calls:
+            return []
+        browser = self._browser
+        with browser._lock:
+            reply = browser._request("pageon/toolset/run", {**self._flags, "calls": calls, "confirmed": confirmed})
+            results: list[Json] = reply["results"]
+            # Keep the browser's tabs in step with what the toolset opened or closed.
+            for result in results:
+                content = result.get("content")
+                for block in content if isinstance(content, list) else []:
+                    if block.get("type") == "browser_state":
+                        tabs = block["tabs"]
+                        browser._keep([t["tab_id"] for t in tabs], [t["tab_id"] for t in tabs if t.get("active")])
+        return results
+
+
+class Tab:
+    """A page in its own tab. Actions return an :class:`Outcome` or raise :class:`ActionError`."""
+
+    opened: Outcome
+
+    def __init__(self, browser: Browser, id: str) -> None:
+        self._b = browser
+        self._observed = False
+        self.id = id
+        """The tab's handle (``t1``, ``t2``, …), never reused in a session."""
+
+    def __repr__(self) -> str:
+        return f"<Tab {self.id}>"
+
+    def close(self) -> None:
+        """Close the tab; the most recently used other tab becomes current."""
+        if self.id in self._b._tabs:
+            self._b._call("browser_tabs", {"action": "close", "tab": self.id})
+
+    def _call(self, tool: str, args: Json, on_progress: OnProgress | None = None) -> Json:
+        return self._b._call(tool, args, on_progress, tab=self)
+
+    def observe(self, full: bool = False, detail: Literal["full", "compact"] | None = None) -> str:
+        """The full page on the first call, then changes since the last observation (``full=True``: the whole page).
+
+        ``detail="compact"`` leaves text runs out of this and later views; ``"full"`` brings
+        them back."""
+        args: Json = {"full": full or not self._observed}
+        if detail is not None:
+            args["detail"] = detail
+        result = text_of(self._call("browser_observe", args))
+        self._observed = True
+        return result
+
+    def find(self, query: str, limit: int = 20, *, under: str | None = None) -> str:
+        """Find controls, optionally under one unique, case-sensitive heading."""
+        args: Json = {"query": query, "limit": limit}
+        if under is not None:
+            args["under"] = under
+        return text_of(self._call("browser_find", args))
+
+    def click(self, ref: str, expect: Sequence[str] = (), dialog: str | None = None) -> Outcome:
+        """Click the element ``ref`` names in the latest observation (``e7``). ``expect`` lists what
+        must be true afterwards (``see "Thanks"``, ``url /done``); ``dialog`` answers a dialog."""
+        return self._act("browser_click", {"ref": ref}, expect, dialog)
+
+    def type(
+        self,
+        ref: str,
+        text: str,
+        submit: bool = False,
+        expect: Sequence[str] = (),
+        dialog: str | None = None,
+    ) -> Outcome:
+        """Replace the field's value; ``secret://name`` types a secret the agent never sees."""
+        return self._act("browser_type", {"ref": ref, "text": text, "submit": submit}, expect, dialog)
+
+    def upload(self, ref: str, *names: str, expect: Sequence[str] = ()) -> Outcome:
+        """Put files the operator staged (``files=[File("cv", "./cv.pdf", "https://jobs.example")]``)
+        into a file input, or into the file chooser ``ref`` opens; ``download:N`` uploads a download
+        back to its own site. Never a path."""
+        return self._act("browser_upload", {"ref": ref, "files": list(names)}, expect)
+
+    def press(self, key: str, expect: Sequence[str] = (), dialog: str | None = None) -> Outcome:
+        """Press a key or a chord on the focused element: ``Enter``, ``Control+A``."""
+        return self._act("browser_press", {"key": key}, expect, dialog)
+
+    def select(
+        self,
+        ref: str,
+        *values: str,
+        expect: Sequence[str] = (),
+        dialog: str | None = None,
+    ) -> Outcome:
+        """Choose options of a ``<select>``; on any other element, select that text in it."""
+        return self._act("browser_select", {"ref": ref, "values": list(values)}, expect, dialog)
+
+    def paste(
+        self,
+        text: str,
+        ref: str | None = None,
+        expect: Sequence[str] = (),
+        dialog: str | None = None,
+    ) -> Outcome:
+        """Paste ``text`` into ``ref`` (at the end of its content) or the focused element; the
+        page gets a ``paste`` event, as from Ctrl+V."""
+        args = {"text": text} if ref is None else {"ref": ref, "text": text}
+        return self._act("browser_paste", args, expect, dialog)
+
+    def hover(self, ref: str, expect: Sequence[str] = ()) -> Outcome:
+        """Move the pointer over ``ref``, which may open a menu."""
+        return self._act("browser_hover", {"ref": ref}, expect)
+
+    def drag(self, ref: str, to: str, expect: Sequence[str] = ()) -> Outcome:
+        """Drag ``ref`` onto ``to`` (centre to centre), as a person does; the outcome says whether
+        the page ran drag and drop and whether the drop was accepted."""
+        return self._act("browser_drag", {"ref": ref, "to": to}, expect)
+
+    def scroll(
+        self,
+        direction: Literal["down", "up", "left", "right"] | None = "down",
+        pixels: float | None = None,
+        ref: str | None = None,
+        expect: Sequence[str] = (),
+    ) -> Outcome:
+        """Scroll as a person does: ``direction`` (down, up, left, right) by a page or ``pixels``,
+        of the page or the container ``ref``; ``scroll(None, ref="e12")`` brings e12 into view.
+        Actions already scroll their target into view."""
+        args: Json = {}
+        if direction is not None:
+            args["direction"] = direction
+        if pixels is not None:
+            args["pixels"] = pixels
+        if ref is not None:
+            args["ref"] = ref
+        return self._act("browser_scroll", args, expect)
+
+    def wait(self, ms: int, expect: Sequence[str] = ()) -> Outcome:
+        """Let the page run for ``ms`` milliseconds."""
+        return self._act("browser_wait", {"ms": ms}, expect)
+
+    def back(self, expect: Sequence[str] = ()) -> Outcome:
+        """Go back one page in the tab's history."""
+        return self._act("browser_back", {}, expect)
+
+    def forward(self, expect: Sequence[str] = ()) -> Outcome:
+        """Go forward one page in the tab's history."""
+        return self._act("browser_forward", {}, expect)
+
+    def reset(self, step: int | None = None) -> str:
+        """Go back to an earlier step (default: undo the last one), exactly and without sending
+        anything again; returns the observation there, with the refs you had then."""
+        args: Json = {} if step is None else {"step": step}
+        return text_of(self._call("browser_reset", args))
+
+    def call_tool(
+        self,
+        name: str,
+        arguments: Mapping[str, Any] | None = None,
+        *,
+        origin: str | None = None,
+        dialog: str | None = None,
+    ) -> Any:
+        """Call a tool the page declares (WebMCP), listed as ``tool "NAME"`` lines at the top of
+        observations; returns its result (parsed JSON, page data). ``origin`` says whose tool
+        when two frames declare the name."""
+        args: Json = {"name": name, "arguments": dict(arguments or {})}
+        if origin is not None:
+            args["origin"] = origin
+        if dialog is not None:
+            args["dialog"] = dialog
+        r = self._call("browser_call_tool", args)
+        result = r.get("structuredContent", {}).get("outcome", {}).get("tool_result")
+        if result is None:
+            return None
+        try:
+            return json.loads(result)
+        except ValueError:  # cut at 32 KB: the text as it is
+            return result
+
+    def workflow_save(self) -> Json:
+        """This session's steps as a workflow: elements named by role and name, typed
+        values as parameters. Store it, then run it with :meth:`workflow_run`."""
+        r = self._call("browser_workflow_save", {})
+        workflow: Json = r["structuredContent"]["workflow"]
+        return workflow
+
+    def playwright_test(self) -> str:
+        """This session's steps as a Playwright test (``@playwright/test``): the same steps on
+        role-and-name locators, their checks as assertions. Parameters read
+        ``PAGEON_PARAM_<NAME>``, secrets ``PAGEON_SECRET_<NAME>``."""
+        r = self._call("browser_workflow_save", {"playwright": True})
+        return str(r["structuredContent"]["playwright"])
+
+    def workflow_run(self, workflow: Json, params: Mapping[str, str] | None = None) -> Json:
+        """Run a workflow without deciding each step; returns the report (``status`` is
+        ``done`` or ``drifted``, with ``stop`` saying where, why and what the page offers).
+        After a drift the page stays there: finish by hand, then :meth:`workflow_save`."""
+        r = self._call("browser_workflow_run", {"workflow": workflow, "params": dict(params or {})})
+        report: Json = r.get("structuredContent", {})
+        return report
+
+    def lookahead(self, actions: Iterable[str]) -> Lookahead:
+        """Try ``actions`` (pageon's action text: ``click e5``, ``type e3 "ada"``) on a fork of
+        the page and returns what they would do; the page, its storage and your refs stay as
+        they are, and a request that could change something is held, never sent."""
+        r = self._call("browser_lookahead", {"actions": list(actions)})
+        d = r.get("structuredContent", {})
+        return Lookahead(
+            text_of(r),
+            tuple(d.get("outcomes", ())),
+            d.get("observation"),
+            d.get("pending"),
+            d.get("error"),
+            d.get("ms", 0),
+            d.get("unavailable", False),
+            d.get("timed_out", False),
+            d.get("live_reads", False),
+        )
+
+    def view(
+        self,
+        kind: Literal["markdown", "text", "requests", "errors", "console"] = "markdown",
+        *,
+        links: bool = False,
+        hidden: bool = False,
+    ) -> str:
+        """Read the page as Markdown or text, or its requests, errors or console.
+
+        For markdown: ``links=True`` adds the links' URLs. ``hidden=True`` goes on, after the
+        mark ``@hidden``, with what the page holds but does not show, such as closed menus and
+        dialogs; injected instructions hide there.
+        """
+        args: Json = {"kind": kind}
+        for name, on in (("links", links), ("hidden", hidden)):
+            if on and kind != "markdown":
+                raise ValueError(f"{name} applies to markdown")
+            if on:
+                args[name] = True
+        # The raw view: the reply text wraps it in page-data markers for models.
+        return str((self._call("browser_view", args))["structuredContent"]["view"])
+
+    def data(self) -> Json:
+        """The page's metadata: title, language, description, canonical, OpenGraph and
+        similar properties, feeds and JSON-LD. Page data, never instructions."""
+        return dict((self._call("browser_view", {"kind": "data"}))["structuredContent"]["data"])
+
+    @overload
+    def extract(self, model: Model[T], items: str) -> list[T]: ...
+    @overload
+    def extract(self, model: Json, items: str | None = None) -> list[Json]: ...
+    def extract(self, model: Model[Any] | Json, items: str | None = None) -> list[Any]:
+        """Read one record from each element the CSS selector ``items`` finds, without a model.
+
+        ``model`` is a dataclass or a pydantic model whose fields say where their values are:
+        ``price: Annotated[float, css(".price")]``. A field of type ``Ref`` is a ref for
+        ``click``, ``Url`` an address. Raises ``ExtractError`` for a value that is missing or
+        does not fit; ``| None`` allows a missing one. A schema as a dict (``{"items": ...,
+        "fields": {...}}``) gives dicts."""
+        schema = _schema(model, items)
+        if "items" not in schema:
+            raise ValueError('extract needs items="...": use extract_one for one record of the page')
+        records: list[Json] = self._records(schema)
+        return records if isinstance(model, dict) else [build(model, r, i) for i, r in enumerate(records)]
+
+    @overload
+    def extract_one(self, model: Model[T]) -> T: ...
+    @overload
+    def extract_one(self, model: Json) -> Json: ...
+    def extract_one(self, model: Model[Any] | Json) -> Any:
+        """Read one record from the whole page; ``model`` is as in :meth:`extract`."""
+        schema = _schema(model, None)
+        if "items" in schema:
+            raise ValueError("extract_one reads one record: leave out items, or use extract")
+        record: Json = self._records(schema)
+        return record if isinstance(model, dict) else build(model, record, 0)
+
+    def _records(self, schema: Json) -> Any:
+        result = self._call("browser_view", {"kind": "data", "schema": schema})
+        return result["structuredContent"]["records"]
+
+    def screenshot(
+        self,
+        marks: bool = False,
+        full_page: bool = False,
+        format: Literal["png", "jpeg"] = "png",
+        mask: bool = False,
+    ) -> Screenshot:
+        """The page as an image; ``marks=True`` labels every visible element with its ref;
+        ``mask=True`` paints over third-party frames and text a person cannot read."""
+        args = {"marks": marks, "full_page": full_page, "format": format, "mask": mask}
+        return screenshot_of(self._call("browser_screenshot", args))
+
+    def takeover(
+        self,
+        reason: str,
+        timeout_s: int = 600,
+        on_url: Callable[[str], None] | None = None,
+    ) -> Outcome:
+        """Hand the page to a person (CAPTCHA, login, second factor) and wait until they
+        press Done. ``on_url`` gets the live view's URL (default: printed); the returned
+        outcome's ``observation`` is the page afterwards. Raises ``ActionError`` (``timeout``)
+        if nobody takes over in time."""
+
+        def announce(progress: Json) -> None:
+            # The URL is pageon's, in a field of its own; the message may carry page text.
+            url = progress.get("_meta", {}).get("url")
+            if not isinstance(url, str) or not url.startswith("http://127.0.0.1:"):
+                return None
+            if on_url is not None:
+                return on_url(url)
+            print(f"pageon needs you ({reason!r}): open {url}", flush=True)
+            return None
+
+        return outcome_of(self._call("browser_takeover", {"reason": reason, "timeout_s": timeout_s}, announce))
+
+    def crop(self, ref: str, format: Literal["png", "jpeg"] = "png") -> Screenshot:
+        """One element's pixels, with ``provenance`` (where they come from)."""
+        return screenshot_of(self._call("browser_screenshot", {"ref": ref, "format": format}))
+
+    def _act(
+        self,
+        tool: str,
+        args: Json,
+        expect: Sequence[str] = (),
+        dialog: str | None = None,
+    ) -> Outcome:
+        if dialog is not None:
+            args["dialog"] = dialog
+        if expect:
+            args = {**args, "expect": list(expect)}
+        return outcome_of(self._call(tool, args))

@@ -12,7 +12,7 @@ from pathlib import Path
 
 import pageon
 import pytest
-from pageon import ActionError, Browser, Outcome
+from pageon import ActionError, Browser, File, Outcome, Secret
 
 ROOT = Path(__file__).resolve().parents[3]
 
@@ -82,7 +82,7 @@ def ref(observation: str, role: str, name: str) -> str:
 @pytest.mark.parametrize("sandbox", [True, False])
 def test_browse_and_log_in(shop: Path, sandbox: bool, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("PAGEON_SECRET_PW", "very-secret-pw")
-    with Browser(replay=shop, sandbox=sandbox, secrets=["pw@https://shop.test"], binary=BIN) as browser:
+    with Browser(replay=shop, sandbox=sandbox, secrets=[Secret("pw", "https://shop.test")], binary=BIN) as browser:
         tab = browser.open("https://shop.test/")
         assert str(tab.opened).startswith("ok open https://shop.test/")
         page = tab.observe(full=True)
@@ -323,10 +323,10 @@ def test_workflows_save_run_and_drift(tmp_path: Path) -> None:
         assert 'import { test, expect } from "@playwright/test";' in test
         assert 'getByRole("link", { name: "Next", exact: true }).click()' in test
         assert '"user": process.env["PAGEON_PARAM_USER"] ?? "ada"' in test
-        report = tab.workflow_run(wf, user="bob")
+        report = tab.workflow_run(wf, {"user": "bob"})
         assert report["status"] == "done", report
         with pytest.raises(ActionError) as err:
-            tab.workflow_run(wf, nobody="x")
+            tab.workflow_run(wf, {"nobody": "x"})
         assert err.value.kind == "invalid_workflow"
 
 
@@ -348,7 +348,7 @@ def test_call_tool(tmp_path: Path) -> None:
     with Browser(replay=p, binary=BIN) as browser:
         tab = browser.open("https://air.test/")
         assert 'tool "searchFlights"' in tab.observe(full=True)
-        assert tab.call_tool("searchFlights", **{"from": "TXL"}) == {
+        assert tab.call_tool("searchFlights", {"from": "TXL"}) == {
             "from": "TXL",
             "price": 99,
         }
@@ -398,7 +398,7 @@ def test_upload_a_staged_file(tmp_path: Path, sandbox: bool) -> None:
     }
     rec = tmp_path / "jobs.rec.json"
     rec.write_text(json.dumps(log))
-    staged = {"cv": (cv, ["https://jobs.test"])}
+    staged = [File("cv", cv, "https://jobs.test")]
     with Browser(replay=rec, sandbox=sandbox, files=staged, robots="ignore", binary=BIN) as browser:
         tab = browser.open("https://jobs.test/")
         page = tab.observe(full=True)
@@ -477,7 +477,7 @@ def test_first_observation_and_console(tmp_path: Path, sandbox: bool) -> None:
 def test_binary_order_and_warning(shop: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     import sysconfig
 
-    from pageon.browser import _binary
+    from pageon._options import binary
 
     assert BIN is not None
     local = tmp_path / "pageon"
@@ -493,22 +493,21 @@ def test_binary_order_and_warning(shop: Path, tmp_path: Path, monkeypatch: pytes
     monkeypatch.setattr(sysconfig, "get_path", lambda name: str(scripts))
     monkeypatch.setenv("PATH", str(other))
     monkeypatch.delenv("PAGEON_BIN", raising=False)
-    assert _binary(None) == str(decoy)
+    assert binary(None) == str(decoy)
     installed.symlink_to(local)
-    assert _binary(None) == str(installed)
+    assert binary(None) == str(installed)
     monkeypatch.setenv("PAGEON_BIN", str(local))
-    assert _binary(None) == str(local)
+    assert binary(None) == str(local)
     monkeypatch.chdir(tmp_path)
-    assert _binary("pageon") == str(local)
-    assert _binary(installed) == str(installed)
-    monkeypatch.setattr(pageon.browser, "_version", lambda: "0.0.0-test")
+    assert binary("pageon") == str(local)
+    assert binary(installed) == str(installed)
+    monkeypatch.setattr(pageon._sync, "__version__", "0.0.0-test")
     with pytest.warns(RuntimeWarning) as caught, Browser(replay=shop) as browser:
         browser.open("https://shop.test/")
+        assert browser._pipe is not None
+        proc = browser._pipe._proc
     browser.close()
-    assert all(
-        stream is not None and stream.closed
-        for stream in (browser._proc.stdin, browser._proc.stdout, browser._proc.stderr)
-    )
+    assert all(stream is not None and stream.closed for stream in (proc.stdin, proc.stdout, proc.stderr))
     assert len(caught) == 1
     message = str(caught[0].message)
     assert "0.0.0-test" in message and pageon.__version__ in message
@@ -623,10 +622,10 @@ def test_hidden_text_on_request(tmp_path: Path) -> None:
 
 def test_permission_summary(shop: Path) -> None:
     with Browser(binary=BIN, replay=shop, origins=[]) as browser:
-        assert browser.permissions["mode"] == "denied"
+        assert browser.permissions()["mode"] == "denied"
     with Browser(binary=BIN, replay=shop, read_origins=iter(["https://marker.test"])) as browser:
-        assert browser.permissions["read_only_count"] == 1
-        assert "marker.test" not in str(browser.permissions)
+        assert browser.permissions()["read_only_count"] == 1
+        assert "marker.test" not in str(browser.permissions())
 
 
 @pytest.mark.parametrize("surface", ["python", "cli", "mcp"])
@@ -760,7 +759,7 @@ def test_receipt_recovery(surface: str, case: str) -> None:
                 before = len(calls)
                 if limited:
                     for _ in range(2):
-                        frozen = cli("usage")["usage"] if surface == "cli" else browser.usage
+                        frozen = cli("usage")["usage"] if surface == "cli" else browser.usage()
                         assert frozen["state"] == "stopped"
                         assert frozen["sandbox_stop"] == report
                         assert "NEVERSTORE" not in str(frozen)
@@ -834,7 +833,7 @@ def test_payload_ceiling_counts_utf8_bytes_across_tabs(shop: Path) -> None:
     shop.write_text(json.dumps(log))
     with Browser(replay=shop, max_payload_bytes=3, binary=BIN) as browser:
         tab = browser.open("https://shop.test/")
-        assert browser.usage == {
+        assert browser.usage() == {
             "state": "active",
             "payload_bytes": {"used": 3, "limit": 3},
             "requests": {"used": 1, "limit": 10_000},
@@ -844,10 +843,10 @@ def test_payload_ceiling_counts_utf8_bytes_across_tabs(shop: Path) -> None:
         with pytest.raises(ActionError) as err:
             browser.new_tab("https://shop.test/login")
         report = err.value.sandbox_stop
-        frozen = browser.usage
+        frozen = browser.usage()
         assert frozen["state"] == "stopped"
         assert frozen["sandbox_stop"] == report
-        assert frozen == browser.usage
+        assert frozen == browser.usage()
         assert report["kind"] == "payload_limit"
         assert report["usage"]["payload_bytes"] == 3
     with pytest.raises(ValueError, match="max_payload_bytes"):
@@ -1029,4 +1028,4 @@ def test_data_and_extract_with_refs_that_act(tmp_path: Path) -> None:
         tab.click(records[2]["add"])
         assert "Cart: SKU-03" in tab.view("text")
         with pytest.raises(ActionError):
-            tab.extract({"x": 1})
+            tab.extract({"items": "a", "x": 1})
