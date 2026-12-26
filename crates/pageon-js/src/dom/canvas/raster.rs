@@ -1,54 +1,46 @@
-//! What draws: shapes, strokes, text, clips and compositing. Paths are in canvas space.
+//! What draws: shapes, strokes, text, clips, compositing and shadows. Paths are in canvas space.
 
-use std::cell::OnceCell;
+use std::cell::{OnceCell, RefCell};
 
-use kurbo::{BezPath, PathEl, Point, Rect as KRect, Shape as _};
-use tiny_skia::{
-    FilterQuality, Mask, Paint, PathSegment, Pixmap, Rect, Shader, SpreadMode, Stroke, StrokeDash,
-    Transform,
+use kurbo::{BezPath, PathEl, Point, Rect, Shape as _, Vec2};
+use pageon_layout::near;
+use vello_cpu::color::PremulRgba8;
+use vello_cpu::peniko::{Compose, ImageQuality, ImageSampler};
+use vello_cpu::{
+    PaintType, Pixmap, RasterizerSettings, RenderContext, RenderSettings, ResetOptions, Resources,
+    TargetInit,
 };
 
 use super::image::Held;
 use super::paint::Ink;
 use super::*;
 
-/// More dashes than this are drawn as a solid line: no picture tells them apart.
-const MAX_DASHES: f64 = 50_000.0;
-
 /// Where drawing may touch the canvas.
 #[derive(Debug)]
 pub(super) struct Clip {
-    bounds: KRect,
+    bounds: Rect,
     /// All of `bounds` is open: what lies inside needs no mask.
     is_rect: bool,
-    /// One byte a pixel, made when first needed; `None` when there is no memory for it.
-    mask: OnceCell<Option<(Mask, Held)>>,
+    /// How open each pixel is, made when first needed; `None` when there is no memory for it.
+    mask: OnceCell<Option<(Vec<u8>, Held)>>,
 }
 
 impl Clip {
-    fn new(path: &BezPath, rule: FillRule, size: (u32, u32), budget: &Budget) -> Self {
+    fn new(path: &BezPath, rule: Fill, size: (u32, u32), budget: &Budget) -> Self {
         if let Some(r) = as_rect(path) {
             return Self::rect(r);
         }
-        let clip = Self {
+        let Some(mask) = coverage(path, rule, size, budget) else {
+            return Self::rect(Rect::ZERO);
+        };
+        Self {
             bounds: path.control_box(),
             is_rect: false,
-            mask: OnceCell::new(),
-        };
-        let mask = path::flat(path, size).and_then(|p| {
-            let held = budget.hold(size.0, size.1, 1)?;
-            let mut m = Mask::new(size.0, size.1)?;
-            m.fill_path(&p, rule, true, Transform::identity());
-            Some((m, held))
-        });
-        if mask.is_none() {
-            return Self::rect(KRect::ZERO);
+            mask: OnceCell::from(Some(mask)),
         }
-        let _ = clip.mask.set(mask);
-        clip
     }
 
-    fn rect(bounds: KRect) -> Self {
+    fn rect(bounds: Rect) -> Self {
         Self {
             bounds,
             is_rect: true,
@@ -70,10 +62,10 @@ impl Clip {
             let (Some(Some((mine, _))), Some(theirs)) =
                 (self.mask.get_mut(), other.mask(size, budget))
             else {
-                return Rc::new(Self::rect(KRect::ZERO));
+                return Rc::new(Self::rect(Rect::ZERO));
             };
-            for (a, b) in mine.data_mut().iter_mut().zip(theirs.data()) {
-                *a = ((u16::from(*a) * u16::from(*b) + 127) / 255) as u8;
+            for (a, b) in mine.iter_mut().zip(theirs) {
+                *a = part(*a, *b);
             }
             self.is_rect = false;
         }
@@ -81,24 +73,45 @@ impl Clip {
         Rc::new(self)
     }
 
-    fn mask(&self, size: (u32, u32), budget: &Budget) -> Option<&Mask> {
+    fn mask(&self, size: (u32, u32), budget: &Budget) -> Option<&[u8]> {
         self.mask
             .get_or_init(|| {
-                let held = budget.hold(size.0, size.1, 1)?;
-                let mut m = Mask::new(size.0, size.1)?;
-                let all = KRect::new(0.0, 0.0, f64::from(size.0), f64::from(size.1));
-                if let Some(p) = path::raster(&self.bounds.intersect(all).to_path(0.1)) {
-                    m.fill_path(&p, FillRule::Winding, true, Transform::identity());
-                }
-                Some((m, held))
+                let path = self.bounds.intersect(whole(size)).to_path(0.1);
+                coverage(&path, Fill::NonZero, size, budget)
             })
             .as_ref()
-            .map(|(m, _)| m)
+            .map(|(m, _)| &m[..])
     }
 }
 
+/// `a` of `b`, both out of 255.
+fn part(a: u8, b: u8) -> u8 {
+    ((u16::from(a) * u16::from(b) + 127) / 255) as u8
+}
+
+fn whole(size: (u32, u32)) -> Rect {
+    Rect::new(0.0, 0.0, f64::from(size.0), f64::from(size.1))
+}
+
+/// How much of each pixel of a canvas a path covers.
+fn coverage(
+    path: &BezPath,
+    rule: Fill,
+    size: (u32, u32),
+    budget: &Budget,
+) -> Option<(Vec<u8>, Held)> {
+    let path = near::filled(path, size)?;
+    let held = budget.hold(size.0, size.1, 1)?;
+    let mut px = Bitmap::new(budget, size.0, size.1)?;
+    let black = Ink::from(Color::BLACK);
+    render(px.pixels_mut(), Area::of(whole(size))?, |ctx| {
+        black.fill(ctx, &path, rule);
+    });
+    Some((px.pixels().data().iter().map(|p| p.a).collect(), held))
+}
+
 /// The rectangle a path is, when it is one with upright sides.
-fn as_rect(path: &BezPath) -> Option<KRect> {
+fn as_rect(path: &BezPath) -> Option<Rect> {
     let (corners, rest) = path.elements().split_at_checked(4)?;
     let [
         PathEl::MoveTo(a),
@@ -116,66 +129,240 @@ fn as_rect(path: &BezPath) -> Option<KRect> {
     };
     let upright = (a.y == b.y && b.x == c.x && c.y == d.y && d.x == a.x)
         || (a.x == b.x && b.y == c.y && c.x == d.x && d.y == a.y);
-    (ends && upright && a.is_finite() && c.is_finite()).then(|| KRect::from_points(a, c))
+    (ends && upright && a.is_finite() && c.is_finite()).then(|| Rect::from_points(a, c))
+}
+
+/// Whole pixels of a canvas.
+#[derive(Clone, Copy)]
+struct Area {
+    x: u16,
+    y: u16,
+    w: u16,
+    h: u16,
+}
+
+impl Area {
+    /// The pixels a rectangle on the canvas touches; `None` when there are none.
+    fn of(r: Rect) -> Option<Self> {
+        let r = r.expand();
+        (r.x0 < r.x1 && r.y0 < r.y1).then_some(Self {
+            x: r.x0 as u16,
+            y: r.y0 as u16,
+            w: r.width() as u16,
+            h: r.height() as u16,
+        })
+    }
+
+    fn origin(self) -> Vec2 {
+        Vec2::new(f64::from(self.x), f64::from(self.y))
+    }
+
+    fn at_origin(self) -> Self {
+        Self { x: 0, y: 0, ..self }
+    }
+}
+
+/// Draws over an area of a picture; `draw` is in the picture's units.
+fn render(px: &mut Pixmap, area: Area, draw: impl FnOnce(&mut RenderContext)) {
+    thread_local! {
+        /// Kept, as a new one costs more than most shapes.
+        static CONTEXT: RefCell<(RenderContext, Resources)> = RefCell::new((
+            RenderContext::new_with(1, 1, RenderSettings { num_threads: 0, ..Default::default() }),
+            Resources::default(),
+        ));
+    }
+    CONTEXT.with_borrow_mut(|(ctx, resources)| {
+        ctx.reset_with(ResetOptions {
+            size: Some((area.w, area.h)),
+            shrink: false,
+        });
+        ctx.set_transform(Affine::translate(-area.origin()));
+        draw(ctx);
+        ctx.flush();
+        let settings = RasterizerSettings {
+            target_init: TargetInit::SrcOver,
+            offset: (i32::from(area.x), i32::from(area.y)),
+            ..Default::default()
+        };
+        ctx.render_with(&mut *px, resources, settings);
+        // Lets go of the pictures it drew.
+        ctx.reset();
+    });
+}
+
+impl Ink {
+    fn fill(&self, ctx: &mut RenderContext, path: &BezPath, rule: Fill) {
+        ctx.set_paint(self.paint.clone());
+        ctx.set_paint_transform(self.transform);
+        match as_rect(path) {
+            Some(r) => ctx.fill_rect(&r),
+            None => {
+                ctx.set_fill_rule(rule);
+                ctx.fill_path(path);
+            }
+        }
+    }
+}
+
+/// Copies the pixels of one picture to `at` of another, as far as they fit.
+pub(super) fn copy(from: &Pixmap, to: &mut Pixmap, at: (i32, i32)) {
+    let (fw, tw) = (usize::from(from.width()), usize::from(to.width()));
+    let start = |at: i32| at.max(0) as usize;
+    let skip = |at: i32| at.min(0).unsigned_abs() as usize;
+    let ((x, y), (sx, sy)) = ((start(at.0), start(at.1)), (skip(at.0), skip(at.1)));
+    let n = fw.saturating_sub(sx).min(tw.saturating_sub(x));
+    if n == 0 {
+        return;
+    }
+    let rows = from.data().chunks_exact(fw).skip(sy);
+    for (f, t) in rows.zip(to.data_mut().chunks_exact_mut(tw).skip(y)) {
+        t[x..x + n].copy_from_slice(&f[sx..sx + n]);
+    }
+}
+
+/// The pixels a rectangle covers in full, with none in part; `None` where there are others.
+fn block(path: &BezPath, open: Rect) -> Option<Area> {
+    let r = as_rect(path)?.intersect(open);
+    (r.expand() == r).then(|| Area::of(r))?
+}
+
+/// Lays one colour over whole pixels, which needs no rasterizer; without a colour they are cleared.
+fn fill_block(px: &mut Pixmap, area: Area, color: Option<Color>) {
+    let c = color.unwrap_or(Color::TRANSPARENT).premultiply().to_rgba8();
+    let row = usize::from(px.width());
+    let (x, w, h) = (
+        usize::from(area.x),
+        usize::from(area.w),
+        usize::from(area.h),
+    );
+    for row in px
+        .data_mut()
+        .chunks_exact_mut(row)
+        .skip(area.y.into())
+        .take(h)
+    {
+        let to = &mut row[x..x + w];
+        if color.is_none() || c.a == 255 {
+            to.fill(c);
+            continue;
+        }
+        for p in to {
+            let over = |new: u8, old: u8| new + part(old, 255 - c.a);
+            *p = PremulRgba8 {
+                r: over(c.r, p.r),
+                g: over(c.g, p.g),
+                b: over(c.b, p.b),
+                a: over(c.a, p.a),
+            };
+        }
+    }
 }
 
 /// Fills a path on `px`, inside the clip.
 fn cover(
     px: &mut Pixmap,
     path: &BezPath,
-    rule: FillRule,
-    shader: Shader<'_>,
-    blend_mode: BlendMode,
+    rule: Fill,
+    ink: &Ink,
+    mode: BlendMode,
     clip: Option<&Clip>,
     budget: &Budget,
 ) {
-    let size = (px.width(), px.height());
-    let all = KRect::new(0.0, 0.0, f64::from(size.0), f64::from(size.1));
-    let bounds = path.control_box();
-    if !path.is_finite() || bounds.intersect(all).is_zero_area() {
-        return;
-    }
-    let mut rect = as_rect(path);
-    let mut mask = None;
+    let size = (u32::from(px.width()), u32::from(px.height()));
+    let mut open = whole(size);
     if let Some(c) = clip {
-        if c.bounds.intersect(bounds).is_zero_area() {
-            return;
+        open = open.intersect(c.bounds);
+    }
+    let over = mode == BlendMode::default();
+    if let PaintType::Solid(color) = ink.paint
+        && clip.is_none_or(|c| c.is_rect)
+        && let clear = mode == Compose::DestOut.into()
+        && color.components[3] == 1.0
+        && (over || clear)
+        && let Some(area) = block(path, open)
+    {
+        return fill_block(px, area, (!clear).then_some(color));
+    }
+    let Some(path) = near::filled(path, size) else {
+        return;
+    };
+    // These change what is outside of the shape as well.
+    let everywhere = matches!(
+        mode.compose,
+        Compose::Copy | Compose::SrcIn | Compose::SrcOut | Compose::DestIn | Compose::DestAtop
+    );
+    let touched = if everywhere {
+        open
+    } else {
+        // A line without height still has an edge to draw.
+        open.intersect(path.control_box().inflate(1.0, 1.0))
+    };
+    let Some(area) = Area::of(touched) else {
+        return;
+    };
+    let Some(ink) = &ink.near(size) else { return };
+    let sharp = open.expand() == open;
+    let mask = match clip {
+        Some(c) if !c.is_rect || !(over || sharp) => match c.mask(size, budget) {
+            Some(m) => Some(m),
+            None => return,
+        },
+        _ => None,
+    };
+    if over && mask.is_none() {
+        return render(px, area, |ctx| {
+            if !sharp {
+                ctx.push_clip_rect(&open);
+            }
+            ink.fill(ctx, &path, rule);
+            if !sharp {
+                ctx.pop_clip();
+            }
+        });
+    }
+    let (w, h) = (u32::from(area.w), u32::from(area.h));
+    let (Some(mut before), Some(mut after)) =
+        (Bitmap::new(budget, w, h), Bitmap::new(budget, w, h))
+    else {
+        return;
+    };
+    let at = (i32::from(area.x), i32::from(area.y));
+    copy(px, before.pixels_mut(), (-at.0, -at.1));
+    let old = Ink::image(before.share(), ImageSampler::default(), Affine::IDENTITY);
+    render(after.pixels_mut(), area.at_origin(), |ctx| {
+        ctx.set_transform(Affine::IDENTITY);
+        old.fill(ctx, &whole((w, h)).to_path(0.1), Fill::NonZero);
+        if !over {
+            ctx.push_blend_layer(mode);
         }
-        if c.is_rect && c.bounds.contains_rect(bounds) {
-            // All inside.
-        } else if let (true, Some(r)) = (c.is_rect, rect) {
-            rect = Some(r.intersect(c.bounds));
-        } else {
-            mask = c.mask(size, budget);
-            if mask.is_none() {
-                return;
+        ctx.set_transform(Affine::translate(-area.origin()));
+        ink.fill(ctx, &path, rule);
+        if !over {
+            ctx.pop_layer();
+        }
+    });
+    let Some(mask) = mask else {
+        return copy(after.pixels(), px, at);
+    };
+    let (row, x, n) = (size.0 as usize, usize::from(area.x), usize::from(area.w));
+    let masks = mask.chunks_exact(row).skip(usize::from(area.y));
+    let old = px.data_as_u8_slice_mut().chunks_exact_mut(row * 4);
+    let new = after.pixels().data_as_u8_slice().chunks_exact(n * 4);
+    for ((mask, old), new) in masks.zip(old.skip(usize::from(area.y))).zip(new) {
+        let old = old[x * 4..(x + n) * 4].as_chunks_mut::<4>().0;
+        for ((m, o), n) in mask[x..x + n].iter().zip(old).zip(new.as_chunks::<4>().0) {
+            for (o, n) in o.iter_mut().zip(n) {
+                let mix = u16::from(*n) * u16::from(*m) + u16::from(*o) * u16::from(255 - m);
+                *o = ((mix + 127) / 255) as u8;
             }
         }
     }
-    let paint = Paint {
-        shader,
-        blend_mode,
-        anti_alias: true,
-        ..Paint::default()
-    };
-    let none = Transform::identity();
-    if let Some(r) = rect {
-        let r = r.intersect(all);
-        let [x0, y0, x1, y1] = [r.x0, r.y0, r.x1, r.y1].map(|v| v as f32);
-        if let Some(r) = Rect::from_ltrb(x0, y0, x1, y1) {
-            px.fill_rect(r, &paint, none, mask);
-        }
-    } else if let Some(p) = path::flat(path, size) {
-        px.fill_path(&p, &paint, rule, none, mask);
-    }
 }
 
-/// A line to draw.
-enum Line {
-    /// Its outline, to fill.
-    Outline(BezPath),
-    /// Thinner than a pixel: the path itself, and how much of the pixel it covers.
-    Hair(tiny_skia::Path, f32),
+/// Fills a path on a picture that is not a canvas.
+pub(super) fn fill(b: &mut Bitmap, path: &BezPath, ink: &Ink, budget: &Budget) {
+    let mode = BlendMode::default();
+    cover(b.pixels_mut(), path, Fill::NonZero, ink, mode, None, budget);
 }
 
 /// A path without lines of no length, which HTML does not draw (a cap would show them).
@@ -190,190 +377,178 @@ fn lines(path: BezPath) -> BezPath {
 }
 
 impl State {
-    /// The stroke of a path with this state's pen, which the transform shapes; always its
-    /// outline without a canvas `size`.
-    fn line(&self, on_canvas: &BezPath, size: Option<(u32, u32)>) -> Option<Line> {
-        let t = self.transform;
-        if !t.is_finite() || t.determinant().abs() < f64::MIN_POSITIVE || !on_canvas.is_finite() {
-            return None;
-        }
-        let back = t.inverse();
+    /// The outline of a path stroked with this state's pen, which the transform shapes.
+    fn line(&self, on_canvas: &BezPath, size: (u32, u32)) -> Option<BezPath> {
+        self.line_moved(on_canvas, Vec2::ZERO, size)
+    }
+
+    fn line_moved(&self, on_canvas: &BezPath, by: Vec2, size: (u32, u32)) -> Option<BezPath> {
+        let back = self.transform.inverse();
         if !back.is_finite() {
             return None;
         }
+        let pen = kurbo::Stroke {
+            width: self.line_width,
+            join: self.join,
+            miter_limit: self.miter,
+            start_cap: self.cap,
+            end_cap: self.cap,
+            dash_pattern: self.dash.iter().copied().collect(),
+            dash_offset: self.dash_offset,
+        };
         // Drawn where the page's units are, and carried to the canvas after.
         let path = lines(back * on_canvas);
-        let mut p = path::raster(&path)?;
-        let to = affine(t);
-        let scale = tiny_skia::PathStroker::compute_resolution_scale(&to);
-        if let Some(dash) = self.dashes(&path)
-            && let Some(dashed) = p.dash(&dash, scale)
-        {
-            p = dashed;
-        }
-        let [a, b, c, d, ..] = t.as_coeffs();
-        let (x, y) = (self.line_width * a.hypot(b), self.line_width * c.hypot(d));
-        if x < 1.0
-            && y < 1.0
-            && size.is_some_and(|s| path::near(s).contains_rect(on_canvas.control_box()))
-        {
-            return Some(Line::Hair(p.transform(to)?, ((x + y) / 2.0) as f32));
-        }
-        let pen = Stroke {
-            width: self.line_width as f32,
-            miter_limit: self.miter as f32,
-            line_cap: self.cap,
-            line_join: self.join,
-            dash: None,
-        };
-        let outline = p.stroke(&pen, scale)?;
-        Some(Line::Outline(t * from_raster(&outline)))
-    }
-
-    /// The dash pattern; `None` for a solid line, also where there would be too many dashes.
-    fn dashes(&self, path: &BezPath) -> Option<StrokeDash> {
-        let one: f64 = self.dash.iter().sum();
-        if self.dash.is_empty() || one <= 0.0 {
-            return None;
-        }
-        // The control polygon is as long as the path or longer.
-        let (mut length, mut pen, mut start) = (0.0, Point::ZERO, Point::ZERO);
-        let mut to = |from: &mut Point, p: Point| {
-            length += from.distance(p);
-            *from = p;
-        };
-        for el in path.elements() {
-            match *el {
-                PathEl::MoveTo(p) => (pen, start) = (p, p),
-                PathEl::LineTo(p) => to(&mut pen, p),
-                PathEl::QuadTo(c, p) => {
-                    to(&mut pen, c);
-                    to(&mut pen, p);
-                }
-                PathEl::CurveTo(c, d, p) => {
-                    to(&mut pen, c);
-                    to(&mut pen, d);
-                    to(&mut pen, p);
-                }
-                PathEl::ClosePath => to(&mut pen, start),
-            }
-        }
-        let dashes = length / one * self.dash.len() as f64 / 2.0;
-        if !dashes.is_finite() || dashes > MAX_DASHES {
-            return None;
-        }
-        let list = self.dash.iter().map(|v| *v as f32).collect();
-        StrokeDash::new(list, (self.dash_offset % one) as f32)
+        near::stroked(&path, &pen, self.transform.then_translate(by), size)
     }
 }
 
 impl Canvas {
-    /// Fills a path with `ink`, with the state's clip and compositing.
-    pub(super) fn fill(&mut self, budget: &Budget, path: &BezPath, rule: FillRule, ink: Ink<'_>) {
+    /// Fills a path with `ink`, with the state's clip, compositing and shadow.
+    pub(super) fn fill(&mut self, budget: &Budget, path: &BezPath, rule: Fill, ink: &Ink) {
         let mode = self.state.composite.0;
-        self.composite(budget, mode, ink, |px, shader, mode, clip| {
-            cover(px, path, rule, shader, mode, clip, budget);
-        });
-    }
-
-    fn hair(&mut self, budget: &Budget, path: &tiny_skia::Path, width: f32, ink: Ink<'_>) {
-        let cap = self.state.cap;
-        let size = self.size;
-        let mode = self.state.composite.0;
-        self.composite(budget, mode, ink, |px, shader, blend_mode, clip| {
-            let b = path.bounds();
-            let [x0, y0, x1, y1] = [b.left(), b.top(), b.right(), b.bottom()].map(f64::from);
-            let near = KRect::new(x0 - 2.0, y0 - 2.0, x1 + 2.0, y1 + 2.0);
-            let mask = match clip {
-                Some(c) if c.is_rect && c.bounds.contains_rect(near) => None,
-                Some(c) if !c.bounds.overlaps(near) => return,
-                Some(c) => match c.mask(size, budget) {
-                    Some(m) => Some(m),
-                    None => return,
-                },
-                None => None,
-            };
-            let paint = Paint {
-                shader,
-                blend_mode,
-                anti_alias: true,
-                ..Paint::default()
-            };
-            let pen = Stroke {
-                width,
-                line_cap: cap,
-                ..Stroke::default()
-            };
-            px.stroke_path(path, &paint, &pen, Transform::identity(), mask);
-        });
-    }
-
-    /// Runs `draw` on the bitmap. Modes that change pixels outside the shape as well get the
-    /// shape on a layer first, and the layer then goes on all of the canvas.
-    fn composite(
-        &mut self,
-        budget: &Budget,
-        mode: BlendMode,
-        ink: Ink<'_>,
-        draw: impl FnOnce(&mut Pixmap, Shader<'_>, BlendMode, Option<&Clip>),
-    ) {
-        let size = self.size;
-        let outside = self.state.clip.clone();
-        if outside.as_ref().is_some_and(|c| c.bounds.is_zero_area()) {
+        let clip = self.state.clip.clone();
+        let clip = clip.as_deref();
+        if clip.is_some_and(|c| c.bounds.is_zero_area()) || !path.is_finite() {
             return;
         }
-        if self.bitmap(budget).is_none() {
-            return;
+        let open = clip.map_or(whole(self.size), |c| c.bounds);
+        let shadow = self.state.shadow(path, rule, ink, open, self.size, budget);
+        let Some(b) = self.bitmap(budget) else { return };
+        if let Some((path, rule, ink)) = shadow {
+            cover(b.pixels_mut(), &path, rule, &ink, mode, clip, budget);
         }
-        // Where a pattern that does not repeat has pixels.
-        let within = ink
-            .within
-            .map(|p| Clip::new(&p, FillRule::Winding, size, budget));
-        let both = match (within, &outside) {
-            (Some(w), Some(o)) => Some(w.meet(o, size, budget)),
-            (Some(w), None) => Some(Rc::new(w)),
-            (None, o) => o.clone(),
-        };
-        let Some(b) = &mut self.bitmap else { return };
-        if !matches!(
-            mode,
-            BlendMode::Source
-                | BlendMode::SourceIn
-                | BlendMode::SourceOut
-                | BlendMode::DestinationIn
-                | BlendMode::DestinationAtop
-        ) {
-            return draw(b.pixels_mut(), ink.shader, mode, both.as_deref());
-        }
-        let Some(mut layer) = Bitmap::new(budget, size.0, size.1) else {
-            return;
-        };
-        let px = layer.pixels_mut();
-        draw(px, ink.shader, BlendMode::SourceOver, both.as_deref());
-        let shader = tiny_skia::Pattern::new(
-            layer.pixels().as_ref(),
-            SpreadMode::Pad,
-            FilterQuality::Nearest,
-            1.0,
-            Transform::identity(),
-        );
-        let all = KRect::new(0.0, 0.0, f64::from(size.0), f64::from(size.1)).to_path(0.1);
-        let (rule, outside) = (FillRule::Winding, outside.as_deref());
-        cover(b.pixels_mut(), &all, rule, shader, mode, outside, budget);
+        cover(b.pixels_mut(), path, rule, ink, mode, clip, budget);
     }
 }
 
-fn from_raster(p: &tiny_skia::Path) -> BezPath {
-    let f = |p: tiny_skia::Point| Point::new(f64::from(p.x), f64::from(p.y));
-    p.segments()
-        .map(|s| match s {
-            PathSegment::MoveTo(p) => PathEl::MoveTo(f(p)),
-            PathSegment::LineTo(p) => PathEl::LineTo(f(p)),
-            PathSegment::QuadTo(a, p) => PathEl::QuadTo(f(a), f(p)),
-            PathSegment::CubicTo(a, b, p) => PathEl::CurveTo(f(a), f(b), f(p)),
-            PathSegment::Close => PathEl::ClosePath,
-        })
-        .collect()
+/// The largest blur a shadow is drawn with, in pixels: past it nothing of one is left to see.
+const MAX_BLUR: f64 = 1e5;
+
+impl State {
+    /// What to draw below a shape as its shadow, where the canvas is `open`.
+    fn shadow(
+        &self,
+        path: &BezPath,
+        rule: Fill,
+        ink: &Ink,
+        open: Rect,
+        size: (u32, u32),
+        budget: &Budget,
+    ) -> Option<(BezPath, Fill, Ink)> {
+        let (color, blur, x, y) = &self.shadow;
+        let color = paint::srgb(color);
+        if color.components[3] == 0.0 || (*blur, *x, *y) == (0.0, 0.0, 0.0) {
+            return None;
+        }
+        let by = Affine::translate((*x, *y));
+        if let (0.0, PaintType::Solid(c)) = (*blur, &ink.paint) {
+            let ink = Ink::from(color.multiply_alpha(c.components[3]));
+            return Some((by * path, rule, ink));
+        }
+        // HTML: a Gaussian blur of half that size. A wide one is drawn small and stretched.
+        let sigma = drawn_sigma(blur.min(MAX_BLUR) / 2.0);
+        let shrink = (sigma / 2.0).max(1.0).log2().floor().exp2();
+        let reach = (sigma * 3.0).ceil() + shrink;
+        // What can reach the open part, in the shape's place.
+        let from = (open.intersect(whole(size)) - Vec2::new(*x, *y))
+            .inflate(reach, reach)
+            .intersect(path.control_box())
+            .inflate(reach, reach)
+            .expand();
+        if from.is_zero_area() || !(from.width() + from.height()).is_finite() {
+            return None;
+        }
+        let side = |v: f64| (v / shrink).ceil().max(1.0) as u32;
+        let (w, h) = (side(from.width()), side(from.height()));
+        let small = Affine::scale(1.0 / shrink) * Affine::translate(-from.origin().to_vec2());
+        let mut px = Bitmap::new(budget, w, h)?;
+        let shape = near::filled(&(small * path), (w, h))?;
+        let stretched = Ink {
+            transform: small * ink.transform,
+            ..ink.clone()
+        }
+        .near((w, h))?;
+        render(px.pixels_mut(), Area::of(whole((w, h)))?, |ctx| {
+            stretched.fill(ctx, &shape, rule);
+        });
+        // Drawing small and stretching blur a little as well: by a quarter of a pixel, squared.
+        let mut own = sigma / shrink;
+        if shrink > 1.0 {
+            own = (own * own - 0.25).sqrt();
+        }
+        tint(px.pixels_mut(), color, own);
+        let back = by * small.inverse();
+        let sampler = ImageSampler {
+            quality: ImageQuality::Medium,
+            ..Default::default()
+        };
+        let place = back * whole((w, h)).to_path(0.1);
+        Some((place, Fill::NonZero, Ink::image(px.share(), sampler, back)))
+    }
+}
+
+/// The blur browsers draw: from 2 on, three averages of whole pixels, which spread a bit less.
+fn drawn_sigma(sigma: f64) -> f64 {
+    if sigma < 2.0 {
+        return sigma;
+    }
+    let side = (sigma * 3.0 * std::f64::consts::TAU.sqrt() / 4.0 + 0.5).floor();
+    // An even side is centred by a third average that is one longer.
+    let last = side + 1.0 - side % 2.0;
+    ((2.0 * (side * side - 1.0) + last * last - 1.0) / 12.0).sqrt()
+}
+
+/// Turns a picture into its shadow: its alpha, blurred, in one colour.
+fn tint(px: &mut Pixmap, color: Color, sigma: f64) {
+    let mut alpha: Vec<f32> = px.data().iter().map(|p| f32::from(p.a)).collect();
+    if sigma > 0.0 {
+        let reach = (sigma * 3.0).ceil() as usize;
+        let mut kernel: Vec<f32> = (0..=2 * reach)
+            .map(|i| {
+                let d = (i as f64 - reach as f64) / sigma;
+                (-0.5 * d * d).exp() as f32
+            })
+            .collect();
+        let sum: f32 = kernel.iter().sum();
+        kernel.iter_mut().for_each(|k| *k /= sum);
+        let w = usize::from(px.width());
+        // Along the rows, then down the columns: a step to the next pixel, and to the next row.
+        let mut out = vec![0.0_f32; alpha.len()];
+        for (from, to) in alpha.chunks_exact(w).zip(out.chunks_exact_mut(w)) {
+            blur(from, to, &kernel, 1);
+        }
+        alpha.fill(0.0);
+        blur(&out, &mut alpha, &kernel, w);
+    }
+    let [r, g, b, a] = color.premultiply().components;
+    for (p, alpha) in px.data_mut().iter_mut().zip(alpha) {
+        let one = |v: f32| (v * alpha + 0.5) as u8;
+        *p = PremulRgba8 {
+            r: one(r),
+            g: one(g),
+            b: one(b),
+            a: one(a),
+        };
+    }
+}
+
+/// Adds `from`, spread by a kernel over places `step` apart, to `to`; nothing is beyond the ends.
+fn blur(from: &[f32], to: &mut [f32], kernel: &[f32], step: usize) {
+    let reach = kernel.len() / 2;
+    for (i, k) in kernel.iter().enumerate() {
+        let off = i.abs_diff(reach) * step;
+        let Some(rest) = from.len().checked_sub(off) else {
+            continue;
+        };
+        let (from, to) = if i < reach {
+            (&from[..rest], &mut to[off..])
+        } else {
+            (&from[off..], &mut to[..rest])
+        };
+        for (f, t) in from.iter().zip(to) {
+            *t += f * k;
+        }
+    }
 }
 
 /// What a drawing call draws.
@@ -387,7 +562,7 @@ enum Shape {
 /// How it is drawn.
 #[derive(Clone, Copy)]
 enum With {
-    Fill(FillRule),
+    Fill(Fill),
     Stroke,
 }
 
@@ -404,11 +579,9 @@ fn draw(cx: &Cx<'_, '_, '_>, this: Obj, shape: Shape, with: With) -> R<()> {
         With::Fill(_) => s.fill,
         With::Stroke => s.stroke,
     };
-    let Some(ink) = style.shader(&st.slab, s.transform, s.smoothing, s.alpha) else {
+    let Some(ink) = style.ink(&st.slab, s.transform, s.smoothing, s.alpha) else {
         return Ok(());
     };
-    let (color, blur, x, y) = s.shadow;
-    c.shadowed |= color.alpha > 0.0 && (blur, x, y) != (0.0, 0.0, 0.0);
     let user;
     let path = match shape {
         Shape::Current => c.path.elements(),
@@ -417,27 +590,24 @@ fn draw(cx: &Cx<'_, '_, '_>, this: Obj, shape: Shape, with: With) -> R<()> {
             &user
         }
     };
-    match with {
-        With::Fill(rule) => {
-            // Borrowed from the canvas it is drawn on, which drawing leaves alone.
-            let path = path.clone();
-            c.fill(&budget, &path, rule, ink);
-        }
-        With::Stroke => match s.line(path, Some(size)) {
-            Some(Line::Outline(p)) => c.fill(&budget, &p, FillRule::Winding, ink),
-            Some(Line::Hair(p, width)) => c.hair(&budget, &p, width, ink),
-            None => {}
+    let (path, rule) = match with {
+        // Borrowed from the canvas it is drawn on, which drawing leaves alone.
+        With::Fill(rule) => (path.clone(), rule),
+        With::Stroke => match s.line(path, size) {
+            Some(outline) => (outline, Fill::NonZero),
+            None => return Ok(()),
         },
-    }
+    };
+    c.fill(&budget, &path, rule, &ink);
     Ok(())
 }
 
-fn rule(v: &str) -> R<FillRule> {
+fn rule(v: &str) -> R<Fill> {
     match v {
-        "nonzero" => Ok(FillRule::Winding),
-        "evenodd" => Ok(FillRule::EvenOdd),
+        "nonzero" => Ok(Fill::NonZero),
+        "evenodd" => Ok(Fill::EvenOdd),
         _ => Err(Error::Type(format!(
-            "The provided value '{v}' is not a valid enum value of type CanvasFillRule."
+            "The provided value '{v}' is not a valid enum value of type CanvasFill."
         ))),
     }
 }
@@ -465,18 +635,21 @@ pub mod canvas_rect {
         with(cx, this, |c| {
             // A canvas never drawn on is clear.
             let Some(b) = &mut c.bitmap else { return };
-            let (color, mode) = if c.opaque {
-                (tiny_skia::Color::BLACK, BlendMode::Source)
+            let mode = if c.opaque {
+                BlendMode::default()
             } else {
-                (tiny_skia::Color::TRANSPARENT, BlendMode::Clear)
+                Compose::DestOut.into()
             };
+            let path = c.state.transform * rect(x, y, w, h);
+            let clip = c.state.clip.as_deref();
+            let ink = Ink::from(Color::BLACK);
             cover(
                 b.pixels_mut(),
-                &(c.state.transform * rect(x, y, w, h)),
-                FillRule::Winding,
-                Shader::SolidColor(color),
+                &path,
+                Fill::NonZero,
+                &ink,
                 mode,
-                c.state.clip.as_deref(),
+                clip,
                 &budget,
             );
         })
@@ -487,7 +660,7 @@ pub mod canvas_rect {
             return Ok(());
         }
         let path = Shape::User(rect(x, y, w, h));
-        draw(cx, this, path, With::Fill(FillRule::Winding))
+        draw(cx, this, path, With::Fill(Fill::NonZero))
     }
 
     pub fn stroke_rect(
@@ -536,7 +709,7 @@ pub mod canvas_draw_path {
         draw(cx, this, shape, With::Stroke)
     }
 
-    fn clip_to(cx: &Cx<'_, '_, '_>, this: Obj, path: Option<BezPath>, rule: FillRule) -> R<()> {
+    fn clip_to(cx: &Cx<'_, '_, '_>, this: Obj, path: Option<BezPath>, rule: Fill) -> R<()> {
         let budget = cx.st().canvases.budget.clone();
         with(cx, this, |c| {
             let user = path.map(|p| c.state.transform * p);
@@ -592,11 +765,12 @@ pub mod canvas_draw_path {
         })
     }
 
+    /// Stroked around the point only, which is then the origin.
     fn on_line(c: &Canvas, path: &BezPath, x: f64, y: f64) -> bool {
-        match c.state.line(path, None) {
-            Some(Line::Outline(p)) => path::contains(&p, Point::new(x, y), FillRule::Winding),
-            _ => false,
-        }
+        finite(&[x, y])
+            && c.state
+                .line_moved(path, Vec2::new(-x, -y), (1, 1))
+                .is_some_and(|p| p.winding(Point::ZERO) != 0)
     }
 
     pub fn is_point_in_stroke(cx: &mut Cx<'_, '_, '_>, this: Obj, x: f64, y: f64) -> R<bool> {
@@ -684,7 +858,7 @@ pub mod canvas_text {
         y: f64,
         max: Option<f64>,
     ) -> R<()> {
-        text(cx, this, &s, (x, y), max, With::Fill(FillRule::Winding))
+        text(cx, this, &s, (x, y), max, With::Fill(Fill::NonZero))
     }
 
     pub fn stroke_text(

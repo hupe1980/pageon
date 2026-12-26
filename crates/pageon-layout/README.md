@@ -48,8 +48,8 @@ for id in elements {
 }
 ```
 
-`paint` draws the box tree on the CPU (vello_cpu), using bundled fonts. Inline `<svg>` is
-rasterized with resvg, including `currentColor` and `<use>` sprite sheets, and sized like
+`paint` draws the box tree on the CPU (vello_cpu), using bundled fonts. SVGs are
+parsed by usvg and painted as shapes, with `currentColor` and `<use>` sprite sheets; an inline one is sized like
 Chromium (CSS, else `width`/`height` attributes, `viewBox` ratio, 300×150 default). Paint order,
 stacking contexts and transforms are built on the first paint or hit test.
 Outside bullets and numbers are shaped on first paint. Inside markers affect line breaks

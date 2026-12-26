@@ -699,8 +699,8 @@ nobr {
 }
 
 mark {
-    background: Mark;
-    color: MarkText;
+    background: yellow;
+    color: black;
 }
 
 /* titles */

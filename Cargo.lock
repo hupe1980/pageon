@@ -2398,7 +2398,7 @@ dependencies = [
 
 [[package]]
 name = "pageon"
-version = "0.12.0"
+version = "0.13.0"
 dependencies = [
  "adblock",
  "assert_cmd",
@@ -2441,7 +2441,7 @@ dependencies = [
 
 [[package]]
 name = "pageon-agent"
-version = "0.12.0"
+version = "0.13.0"
 dependencies = [
  "fancy-regex 0.22.0",
  "flate2",
@@ -2455,7 +2455,7 @@ dependencies = [
 
 [[package]]
 name = "pageon-ax"
-version = "0.12.0"
+version = "0.13.0"
 dependencies = [
  "foldhash",
  "pageon-dom",
@@ -2464,7 +2464,7 @@ dependencies = [
 
 [[package]]
 name = "pageon-dom"
-version = "0.12.0"
+version = "0.13.0"
 dependencies = [
  "encoding_rs",
  "fancy-regex 0.22.0",
@@ -2477,7 +2477,7 @@ dependencies = [
 
 [[package]]
 name = "pageon-env"
-version = "0.12.0"
+version = "0.13.0"
 dependencies = [
  "aws-lc-rs",
  "base64 0.23.1",
@@ -2496,7 +2496,7 @@ dependencies = [
 
 [[package]]
 name = "pageon-js"
-version = "0.12.0"
+version = "0.13.0"
 dependencies = [
  "aws-lc-rs",
  "base64 0.23.1",
@@ -2521,14 +2521,14 @@ dependencies = [
  "stylo",
  "stylo_traits",
  "svgtypes",
- "tiny-skia",
  "url",
  "v8",
+ "vello_cpu",
 ]
 
 [[package]]
 name = "pageon-layout"
-version = "0.12.0"
+version = "0.13.0"
 dependencies = [
  "anyrender",
  "anyrender_vello_cpu",
@@ -2536,6 +2536,7 @@ dependencies = [
  "color",
  "cssparser",
  "euclid",
+ "filtra",
  "foldhash",
  "html5ever",
  "icu_locale_core",
@@ -2550,7 +2551,6 @@ dependencies = [
  "pageon-style",
  "parley",
  "peniko",
- "resvg",
  "selectors",
  "serde",
  "serde_json",
@@ -2561,11 +2561,12 @@ dependencies = [
  "stylo_traits",
  "taffy",
  "url",
+ "usvg",
 ]
 
 [[package]]
 name = "pageon-net"
-version = "0.12.0"
+version = "0.13.0"
 dependencies = [
  "pageon-env",
  "psl",
@@ -2577,7 +2578,7 @@ dependencies = [
 
 [[package]]
 name = "pageon-pdf"
-version = "0.12.0"
+version = "0.13.0"
 dependencies = [
  "icu_normalizer",
  "lopdf",
@@ -2586,7 +2587,7 @@ dependencies = [
 
 [[package]]
 name = "pageon-py"
-version = "0.12.0"
+version = "0.13.0"
 dependencies = [
  "pageon-agent",
  "pyo3",
@@ -2594,7 +2595,7 @@ dependencies = [
 
 [[package]]
 name = "pageon-style"
-version = "0.12.0"
+version = "0.13.0"
 dependencies = [
  "app_units",
  "cssparser",
@@ -2612,7 +2613,7 @@ dependencies = [
 
 [[package]]
 name = "pageon-transport"
-version = "0.12.0"
+version = "0.13.0"
 dependencies = [
  "async-compression",
  "aws-lc-rs",
@@ -3206,21 +3207,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "resvg"
-version = "0.51.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "30b1d5d388d99fc4d575e4bb7c649638990e4468b1f4ac17ac6a92f974f96851"
-dependencies = [
- "filtra",
- "log",
- "pico-args",
- "rgb",
- "svgtypes",
- "tiny-skia",
- "usvg",
-]
-
-[[package]]
 name = "rfc6979"
 version = "0.6.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -3228,15 +3214,6 @@ checksum = "b4a459cddafb3fe76b31fd8f1108007566c40301feb64dc7b54656eb7388172b"
 dependencies = [
  "crypto-bigint",
  "hmac",
-]
-
-[[package]]
-name = "rgb"
-version = "0.8.53"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "47b34b781b31e5d73e9fbc8689c70551fd1ade9a19e3e28cfec8580a79290cc4"
-dependencies = [
- "bytemuck",
 ]
 
 [[package]]
@@ -4076,21 +4053,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "tiny-skia"
-version = "0.12.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "47ffee5eaaf5527f630fb0e356b90ebdec84d5d18d937c5e440350f88c5a91ea"
-dependencies = [
- "arrayref",
- "arrayvec",
- "bytemuck",
- "cfg-if",
- "log",
- "png",
- "tiny-skia-path",
-]
-
-[[package]]
 name = "tiny-skia-path"
 version = "0.12.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -4478,6 +4440,7 @@ dependencies = [
  "fearless_simd_macros",
  "glifo",
  "hashbrown",
+ "png",
  "vello_common",
 ]
 
@@ -4801,7 +4764,7 @@ checksum = "ec7a2a501ed189703dba8b08142f057e887dfc4b2cc4db2d343ac6376ba3e0b9"
 
 [[package]]
 name = "xtask"
-version = "0.12.0"
+version = "0.13.0"
 dependencies = [
  "sha2",
  "toml",

@@ -1430,6 +1430,12 @@ fn fetch(env: &dyn Env, f: Fetch<'_>, output: &mut Output) -> Result<Printed, Ex
         }
         other => other,
     };
+    if f.paint.screenshot.is_some() && f.viewport != pageon::Viewport::default() {
+        eprintln!(
+            "error: --viewport applies to --dump ax, boxes and markdown; screenshots are of a 1280x720 window"
+        );
+        return Err(ExitCode::from(2));
+    }
     let acted_ax = matches!(kind, Dump::Ax) && !f.actions.is_empty();
     let options = f.prepared.options.clone().for_target(f.target);
     if !f.session.no_sandbox {

@@ -5,6 +5,7 @@ edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
+homepage.workspace = true
 authors.workspace = true
 description = "Network, clock and randomness for a browser engine, live, recorded or replayed, with an RFC 9111 HTTP cache"
 readme = "README.md"

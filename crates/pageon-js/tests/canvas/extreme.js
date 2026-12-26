@@ -1,7 +1,7 @@
 // Every drawing call with numbers no page means: `step()` makes one call and gives its name.
 const big = [0, -0, 1, -1, .1, 1e-320, 1e-9, 1e5, -1e5, 1e9, -1e9, 1e30, -1e30, 1e38, 3.5e38, 1e200, -1e200, 1.7e308, 7, 45, .5, 3];
 let seed = 1;
-const rnd = () => (seed = (seed * 1103515245 + 12345) & 0x7fffffff) / 0x7fffffff;
+const rnd = () => { seed ^= seed << 13; seed ^= seed >>> 17; seed ^= seed << 5; return (seed >>> 0) / 2 ** 32; };
 const n = () => rnd() < .6 ? big[rnd() * big.length | 0] : rnd() * 300 - 50;
 const p = () => Math.abs(n());
 const list = (k, f = n) => Array.from({ length: k }, f);
@@ -23,6 +23,7 @@ const ops = {
   setLineDash: g => g.setLineDash(pick([[], list(2, p), [1e-6, 1e-6], [0, 0], [1, 1], [p()], [1e30, 1]])), lineDashOffset: g => { g.lineDashOffset = n(); },
   lineWidth: g => { g.lineWidth = p(); }, miterLimit: g => { g.miterLimit = p(); }, lineCap: g => { g.lineCap = pick(['butt', 'round', 'square']); }, lineJoin: g => { g.lineJoin = pick(['miter', 'round', 'bevel']); },
   alpha: g => { g.globalAlpha = pick([1, .5, 0]); }, composite: g => { g.globalCompositeOperation = pick(['source-over', 'copy', 'source-in', 'destination-out', 'hue', 'source-over']); },
+  shadow: g => { g.shadowColor = pick(['red', 'rgba(0,255,0,.5)', 'transparent']); g.shadowBlur = p(); g.shadowOffsetX = n(); g.shadowOffsetY = n(); }, near: g => { g.shadowBlur = rnd() * 40; g.shadowOffsetX = g.shadowOffsetY = rnd() * 40; },
   linear: g => { g.fillStyle = g.strokeStyle = stops(g.createLinearGradient(...list(4))); }, radial: g => { g.fillStyle = stops(g.createRadialGradient(n(), n(), p(), n(), n(), p())); }, conic: g => { g.fillStyle = stops(g.createConicGradient(...list(3))); },
   pattern: g => { const l = g.createPattern(source, pick(['repeat', 'repeat-x', 'repeat-y', 'no-repeat'])); l.setTransform(matrix()); g.fillStyle = l; }, color: g => { g.fillStyle = 'red'; g.strokeStyle = 'rgba(0,0,255,.5)'; },
   image: g => g.drawImage(source, n(), n()), image5: g => g.drawImage(source, ...list(4)), image9: g => g.drawImage(source, ...list(8)), itself: g => g.drawImage(g.canvas, ...list(8)),

@@ -6,7 +6,6 @@
 use std::f64::consts::{FRAC_PI_2, FRAC_PI_4, TAU};
 
 use kurbo::{Affine, BezPath, ParamCurveNearest, PathEl, Point, Shape, Vec2};
-use tiny_skia::PathBuilder;
 
 use super::*;
 
@@ -197,119 +196,8 @@ impl Path {
     }
 }
 
-/// The path for the rasterizer; `None` when it is empty or not finite.
-pub(super) fn raster(path: &BezPath) -> Option<tiny_skia::Path> {
-    let mut b = PathBuilder::with_capacity(path.elements().len(), path.elements().len() * 2);
-    let f = |p: Point| (p.x as f32, p.y as f32);
-    for el in path.elements() {
-        match *el {
-            PathEl::MoveTo(p) => b.move_to(f(p).0, f(p).1),
-            PathEl::LineTo(p) => b.line_to(f(p).0, f(p).1),
-            PathEl::QuadTo(c, p) => b.quad_to(f(c).0, f(c).1, f(p).0, f(p).1),
-            PathEl::CurveTo(c, d, p) => {
-                b.cubic_to(f(c).0, f(c).1, f(d).0, f(d).1, f(p).0, f(p).1);
-            }
-            PathEl::ClosePath => b.close(),
-        }
-    }
-    b.finish()
-}
-
-/// The path to fill on a canvas of that size, as lines near it.
-///
-/// - Curves are flattened here: the rasterizer's own steps along one are coarse, a third of a
-///   pixel off on a circle.
-/// - Lines are cut off beyond the canvas: far away, the rasterizer's 32 bit numbers no longer
-///   meet at its edge, and it panics.
-pub(super) fn flat(path: &BezPath, size: (u32, u32)) -> Option<tiny_skia::Path> {
-    let b = path.control_box();
-    let far = b.x0.abs().max(b.x1.abs()).max(b.y0.abs()).max(b.y1.abs());
-    if !path.is_finite() || far > f64::from(f32::MAX) {
-        return None;
-    }
-    let mut lines = BezPath::with_capacity(path.elements().len() * 4);
-    // The number of lines of a curve grows with its size over the error allowed: bounded.
-    let error = (b.width().max(b.height()) * 1e-6).max(0.03);
-    kurbo::flatten(path, error, |el| lines.push(el));
-    let near = near(size);
-    if near.contains_rect(b) {
-        raster(&lines)
-    } else {
-        raster(&cut(&lines, near))
-    }
-}
-
-/// The canvas and what is around it, where the rasterizer is exact.
-pub(super) fn near(size: (u32, u32)) -> kurbo::Rect {
-    kurbo::Rect::new(0.0, 0.0, f64::from(size.0), f64::from(size.1)).inflate(1000.0, 1000.0)
-}
-
-/// Polygons cut to a rectangle, one side after the other. What leaves it runs along its edge,
-/// so that the winding inside stays.
-fn cut(lines: &BezPath, to: kurbo::Rect) -> BezPath {
-    let mut out = BezPath::new();
-    let mut polygon: Vec<Point> = Vec::new();
-    let mut finish = |polygon: &mut Vec<Point>| {
-        type Axis = fn(Point) -> f64;
-        let sides: [(Axis, f64, f64); 4] = [
-            (|p| p.x, to.x0, 1.0),
-            (|p| p.x, to.x1, -1.0),
-            (|p| p.y, to.y0, 1.0),
-            (|p| p.y, to.y1, -1.0),
-        ];
-        for (axis, edge, inward) in sides {
-            let inside = |p: Point| (axis(p) - edge) * inward >= 0.0;
-            let Some(mut from) = polygon.last().copied() else {
-                break;
-            };
-            let mut kept = Vec::with_capacity(polygon.len() + 4);
-            for &p in polygon.iter() {
-                if inside(p) != inside(from) {
-                    let t = (edge - axis(from)) / (axis(p) - axis(from));
-                    kept.push(from.lerp(p, t));
-                }
-                if inside(p) {
-                    kept.push(p);
-                }
-                from = p;
-            }
-            *polygon = kept;
-        }
-        for (i, p) in polygon.drain(..).enumerate() {
-            // Rounding left the point where the line met the edge a hair outside.
-            let p = Point::new(p.x.clamp(to.x0, to.x1), p.y.clamp(to.y0, to.y1));
-            out.push(if i == 0 {
-                PathEl::MoveTo(p)
-            } else {
-                PathEl::LineTo(p)
-            });
-        }
-        if !matches!(out.elements().last(), None | Some(PathEl::ClosePath)) {
-            out.close_path();
-        }
-    };
-    for el in lines.elements() {
-        match *el {
-            PathEl::MoveTo(p) => {
-                finish(&mut polygon);
-                polygon.push(p);
-            }
-            PathEl::LineTo(p) => polygon.push(p),
-            // The polygon is closed anyway; what follows starts at its first point.
-            PathEl::ClosePath => {
-                let start = polygon.first().copied();
-                finish(&mut polygon);
-                polygon.extend(start);
-            }
-            PathEl::QuadTo(..) | PathEl::CurveTo(..) => {}
-        }
-    }
-    finish(&mut polygon);
-    out
-}
-
 /// Whether `p` is inside the filled path or on its outline.
-pub(super) fn contains(path: &BezPath, p: Point, rule: tiny_skia::FillRule) -> bool {
+pub(super) fn contains(path: &BezPath, p: Point, rule: Fill) -> bool {
     if !p.is_finite() || !path.is_finite() || path.is_empty() {
         return false;
     }
@@ -324,8 +212,8 @@ pub(super) fn contains(path: &BezPath, p: Point, rule: tiny_skia::FillRule) -> b
     closed.close_path();
     let n = closed.winding(p);
     let inside = match rule {
-        tiny_skia::FillRule::Winding => n != 0,
-        tiny_skia::FillRule::EvenOdd => n % 2 != 0,
+        Fill::NonZero => n != 0,
+        Fill::EvenOdd => n % 2 != 0,
     };
     inside
         || closed

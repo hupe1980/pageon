@@ -5,6 +5,7 @@ edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
+homepage.workspace = true
 authors.workspace = true
 description = "CSS layout, hit testing and CPU paint for a headless browser: bundled fonts, inline SVG, checked against Chromium"
 readme = "README.md"
@@ -40,7 +41,9 @@ image = { version = "0.25", default-features = false, features = ["png", "jpeg",
 # JPEG XL, which Chrome accepts again (159); pure Rust, single-threaded here.
 jxl-oxide = { version = "0.12", default-features = false, features = ["image"] }
 url = "2"
-resvg = { version = "0.51", default-features = false, features = ["text", "fontdb"] }
+usvg = { version = "0.51", default-features = false, features = ["text", "fontdb"] }
+# The filters of an SVG, as resvg applies them.
+filtra = "0.1.1"
 
 [dev-dependencies]
 serde_json.workspace = true

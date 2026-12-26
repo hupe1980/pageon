@@ -3,14 +3,18 @@
 
 use std::cell::Cell;
 use std::rc::Rc;
+use std::sync::Arc;
 
 use kurbo::{Affine, Rect as KRect, Shape as _};
-use tiny_skia::{Pixmap, Shader, SpreadMode};
+use vello_cpu::Pixmap;
+use vello_cpu::peniko::ImageSampler;
 
 use super::*;
 
 /// The most bytes all bitmaps, layers and clips of a realm hold together.
 const MAX_BYTES: usize = 256 << 20;
+/// The longest side of a bitmap: the rasterizer counts in 16 bits, and by 256 pixels.
+const MAX_SIDE: u32 = 65_280;
 
 /// The bytes a realm's bitmaps hold.
 #[derive(Debug, Clone, Default)]
@@ -50,26 +54,35 @@ impl Drop for Held {
 /// Premultiplied RGBA pixels.
 #[derive(Debug)]
 pub struct Bitmap {
-    px: Pixmap,
+    /// Shared while it is painted with.
+    px: Arc<Pixmap>,
     _held: Held,
 }
 
 impl Bitmap {
-    /// A transparent one; `None` without area or past the budget.
+    /// A transparent one; `None` without area, with too long a side or past the budget.
     pub(super) fn new(budget: &Budget, w: u32, h: u32) -> Option<Self> {
+        if w == 0 || h == 0 || w > MAX_SIDE || h > MAX_SIDE {
+            return None;
+        }
         let held = budget.hold(w, h, 4)?;
         Some(Self {
-            px: Pixmap::new(w, h)?,
+            px: Arc::new(Pixmap::new(w as u16, h as u16)),
             _held: held,
         })
     }
 
     pub(super) fn copy(&self, budget: &Budget) -> Option<Self> {
-        let held = budget.hold(self.px.width(), self.px.height(), 4)?;
+        let (w, h) = self.size();
+        let held = budget.hold(w, h, 4)?;
         Some(Self {
-            px: self.px.clone(),
+            px: Arc::new(Pixmap::clone(&self.px)),
             _held: held,
         })
+    }
+
+    pub(super) fn size(&self) -> (u32, u32) {
+        (u32::from(self.px.width()), u32::from(self.px.height()))
     }
 
     pub(super) fn pixels(&self) -> &Pixmap {
@@ -77,25 +90,42 @@ impl Bitmap {
     }
 
     pub(super) fn pixels_mut(&mut self) -> &mut Pixmap {
-        &mut self.px
+        Arc::make_mut(&mut self.px)
+    }
+
+    /// The pixels to paint with.
+    pub(super) fn share(&self) -> Arc<Pixmap> {
+        self.px.clone()
+    }
+
+    fn data(&self) -> &[u8] {
+        self.px.data_as_u8_slice()
     }
 
     /// Straight RGBA into this bitmap, which has that size.
     fn premultiplied(mut self, rgba: &[u8]) -> Self {
+        let to = self.pixels_mut().data_as_u8_slice_mut();
         for (f, t) in rgba
             .as_chunks::<4>()
             .0
             .iter()
-            .zip(self.px.data_mut().as_chunks_mut::<4>().0)
+            .zip(to.as_chunks_mut::<4>().0)
         {
             *t = premultiply(*f);
         }
         self
     }
 
+    /// Premultiplied pixels into this bitmap; `None` when it has another size.
+    fn with_pixels(mut self, rgba: &[u8]) -> Option<Self> {
+        let to = self.pixels_mut().data_as_u8_slice_mut();
+        (to.len() == rgba.len()).then(|| to.copy_from_slice(rgba))?;
+        Some(self)
+    }
+
     fn png(&self) -> R<Vec<u8>> {
-        self.px
-            .encode_png()
+        Pixmap::clone(&self.px)
+            .into_png()
             .map_err(|e| Error::Type(format!("cannot encode the canvas: {e}")))
     }
 }
@@ -216,20 +246,18 @@ fn promised(cx: &mut Cx<'_, '_, '_>, r: R<Value>) -> R<Value> {
     Ok(promise)
 }
 
-/// Fills `to` (canvas space under `t`) with the part `from` of a picture.
-pub(super) fn place<'a>(
-    px: tiny_skia::PixmapRef<'a>,
-    from: KRect,
-    to: KRect,
-    t: Affine,
-    smooth: bool,
-) -> Shader<'a> {
+/// The ink that puts the part `from` of a picture on `to`, under `t`.
+fn place(b: &Bitmap, from: KRect, to: KRect, t: Affine, smooth: bool, alpha: f32) -> paint::Ink {
     let map = t
         * Affine::translate((to.x0, to.y0))
         * Affine::scale_non_uniform(to.width() / from.width(), to.height() / from.height())
         * Affine::translate((-from.x0, -from.y0));
-    let quality = paint::quality(smooth, map);
-    tiny_skia::Pattern::new(px, SpreadMode::Pad, quality, 1.0, affine(map))
+    let sampler = ImageSampler {
+        quality: paint::quality(smooth),
+        alpha,
+        ..Default::default()
+    };
+    paint::Ink::image(b.share(), sampler, map)
 }
 
 /// A rectangle given by a corner and a size that may be negative.
@@ -272,7 +300,7 @@ pub mod canvas_draw_image {
         }
         let (sw, sh) = match &source {
             Source::Canvas(t) => size(cx, *t),
-            Source::Bitmap(b) => (b.pixels().width(), b.pixels().height()),
+            Source::Bitmap(b) => b.size(),
             Source::NotLoaded => return Ok(()),
         };
         if sw == 0 || sh == 0 {
@@ -306,40 +334,33 @@ pub mod canvas_draw_image {
         // Taken out of the map while the source, which may be another canvas in it, is read.
         let mut canvas = st.canvases.take(target, size);
         let own;
-        let px = match &source {
-            Source::Bitmap(b) => Some(b.pixels()),
+        let picture = match &source {
+            Source::Bitmap(b) => Some(&**b),
             Source::Canvas(t) if *t == target => {
                 own = canvas.bitmap.as_ref().and_then(|b| b.copy(&budget));
-                own.as_ref().map(Bitmap::pixels)
+                own.as_ref()
             }
-            Source::Canvas(t) => st
-                .canvases
-                .get(*t)
-                .and_then(|c| c.bitmap.as_ref())
-                .map(Bitmap::pixels),
+            Source::Canvas(t) => st.canvases.get(*t).and_then(|c| c.bitmap.as_ref()),
             Source::NotLoaded => None,
         };
         // Smoothing must not reach past the part that is drawn: it gets a picture of its own.
-        let part = px.filter(|_| cut != whole).and_then(|p| {
-            let (x, y) = (cut.x0.floor(), cut.y0.floor());
-            let (w, h) = (cut.x1.ceil() - x, cut.y1.ceil() - y);
-            let r = tiny_skia::IntRect::from_xywh(x as i32, y as i32, w as u32, h as u32)?;
-            Some((p.clone_rect(r)?, kurbo::Vec2::new(x, y)))
+        let part = picture.filter(|_| cut != whole).and_then(|p| {
+            let at = cut.expand();
+            let mut part = Bitmap::new(&budget, at.width() as u32, at.height() as u32)?;
+            let to = (-at.x0 as i32, -at.y0 as i32);
+            raster::copy(p.pixels(), part.pixels_mut(), to);
+            Some((part, at.origin().to_vec2()))
         });
-        let (px, from) = match &part {
+        let (picture, from) = match &part {
             Some((p, at)) => (Some(p), cut - *at),
-            None => (px, cut),
+            None if cut != whole => (None, cut),
+            None => (picture, cut),
         };
-        if let Some(px) = px {
+        if let Some(p) = picture {
             let s = &canvas.state;
             let t = s.transform;
-            let mut shader = place(px.as_ref(), from, to, t, s.smoothing);
-            shader.apply_opacity(s.alpha);
-            let ink = paint::Ink {
-                shader,
-                within: None,
-            };
-            canvas.fill(&budget, &(t * to.to_path(0.1)), FillRule::Winding, ink);
+            let ink = place(p, from, to, t, s.smoothing, s.alpha);
+            canvas.fill(&budget, &(t * to.to_path(0.1)), Fill::NonZero, &ink);
         }
         st.canvases.put(target, canvas);
         Ok(())
@@ -352,7 +373,7 @@ pub mod image_bitmap {
 
     fn size(cx: &Cx<'_, '_, '_>, this: Obj) -> R<(u32, u32)> {
         match cx.realm.st.borrow().slot(this.slab()?) {
-            Some(Slot::ImageBitmap(Some(b))) => Ok((b.px.width(), b.px.height())),
+            Some(Slot::ImageBitmap(Some(b))) => Ok(b.size()),
             Some(Slot::ImageBitmap(None)) => Ok((0, 0)),
             _ => Err(Error::Type("Illegal invocation".into())),
         }
@@ -398,17 +419,13 @@ pub(super) fn transfer(cx: &mut Cx<'_, '_, '_>, t: Target) -> R<Obj> {
 
 /// The pixels of an `ImageBitmap` for a clone: width, height and premultiplied RGBA.
 pub(crate) fn cloned(b: &Bitmap) -> (u32, u32, &[u8]) {
-    (b.px.width(), b.px.height(), b.px.data())
+    let (w, h) = b.size();
+    (w, h, b.data())
 }
 
 /// An `ImageBitmap` of cloned pixels.
 pub(crate) fn from_clone(cx: &Cx<'_, '_, '_>, w: u32, h: u32, data: &[u8]) -> Option<Slot> {
-    let mut b = Bitmap::new(&cx.st().canvases.budget, w, h)?;
-    let to = b.px.data_mut();
-    if to.len() != data.len() {
-        return None;
-    }
-    to.copy_from_slice(data);
+    let b = Bitmap::new(&cx.st().canvases.budget, w, h)?.with_pixels(data)?;
     Some(Slot::ImageBitmap(Some(Rc::new(b))))
 }
 
@@ -452,7 +469,8 @@ fn bitmap(
         Rc::new(
             Bitmap::new(&budget, w, h)
                 .ok_or_else(full)?
-                .premultiplied(&rgba),
+                .with_pixels(&rgba)
+                .ok_or_else(full)?,
         )
     } else {
         match source(cx, image)? {
@@ -471,7 +489,7 @@ fn bitmap(
             }
         }
     };
-    let (w, h) = (picture.px.width(), picture.px.height());
+    let (w, h) = picture.size();
     let from = match part {
         Some([_, _, w, h]) if w == 0 || h == 0 => {
             return Err(Error::Range(format!(
@@ -512,21 +530,9 @@ fn bitmap(
             (cut.x1 - from.x0) * kx,
             (cut.y1 - from.y0) * ky,
         );
-        let paint = tiny_skia::Paint {
-            shader: place(
-                picture.px.as_ref(),
-                cut,
-                to,
-                flip,
-                options.resize_quality != "pixelated",
-            ),
-            blend_mode: tiny_skia::BlendMode::Source,
-            ..Default::default()
-        };
-        if let Some(p) = path::raster(&(flip * to.to_path(0.1))) {
-            out.px
-                .fill_path(&p, &paint, FillRule::Winding, Default::default(), None);
-        }
+        let smooth = options.resize_quality != "pixelated";
+        let ink = place(&picture, cut, to, flip, smooth, 1.0);
+        raster::fill(&mut out, &(flip * to.to_path(0.1)), &ink, &budget);
     }
     Ok(out)
 }
@@ -691,10 +697,8 @@ pub mod canvas_image_data {
             return image_data_from(cx, w, h, out);
         }
         with(cx, this, |c| {
-            let Some(p) = c.bitmap.as_ref().map(Bitmap::pixels) else {
-                return;
-            };
-            let (cw, ch) = (i64::from(p.width()), i64::from(p.height()));
+            let Some(p) = &c.bitmap else { return };
+            let (cw, ch) = (i64::from(p.size().0), i64::from(p.size().1));
             let src = p.data();
             // The part of the rectangle on the canvas, in canvas coordinates; the rest
             // stays transparent black.
@@ -780,11 +784,9 @@ pub mod canvas_image_data {
         }
         let budget = cx.st().canvases.budget.clone();
         with(cx, this, |c| {
-            let Some(p) = c.bitmap(&budget).map(Bitmap::pixels_mut) else {
-                return;
-            };
-            let (cw, ch) = (i64::from(p.width()), i64::from(p.height()));
-            let dst = p.data_mut();
+            let Some(p) = c.bitmap(&budget) else { return };
+            let (cw, ch) = (i64::from(p.size().0), i64::from(p.size().1));
+            let dst = p.pixels_mut().data_as_u8_slice_mut();
             // The dirty rectangle's part on the canvas, in image coordinates.
             let (dx, dy) = (i64::from(dx), i64::from(dy));
             let (left, right) = (x.max(-dx), (x + dw).min(cw - dx));

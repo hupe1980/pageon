@@ -3,6 +3,9 @@
 //! boxes as hit-testing and the views, so refs and pixels agree by construction.
 
 use anyrender::ImageRenderer as _;
+
+use crate::near::Near;
+use crate::svg::Picture;
 use pageon_dom::NodeId;
 
 use crate::{Layout, Rect};
@@ -73,6 +76,10 @@ impl Layout {
         // The painter reads the viewport scroll from the document's box.
         let root = self.tree.root();
         let saved = self.tree[root].layout.scroll;
+        let picture = std::rc::Rc::new(Picture::new(
+            (area.width.ceil() as u32, area.height.ceil() as u32),
+            f64::from(scale),
+        ));
         self.tree[root].layout.scroll = kurbo::Vec2::new(f64::from(area.x), f64::from(area.y));
         let mut renderer = anyrender_vello_cpu::VelloCpuImageRenderer::new(width, height);
         let mut data = Vec::new();
@@ -84,17 +91,17 @@ impl Layout {
             renderer.render_to_vec(
                 |scene| {
                     if (scale - 1.0).abs() < f32::EPSILON {
-                        crate::boxes::paint::paint_scene(scene, tree, 1.0, css_w, css_h, 0, 0);
+                        let scene = &mut Near::new(scene, (css_w, css_h));
+                        crate::boxes::paint::paint_scene(scene, tree, 1.0, css_w, css_h, &picture);
                     } else {
                         let mut recorded = anyrender::Scene::new();
                         crate::boxes::paint::paint_scene(
-                            &mut recorded,
+                            &mut Near::new(&mut recorded, (css_w, css_h)),
                             tree,
                             1.0,
                             css_w,
                             css_h,
-                            0,
-                            0,
+                            &picture,
                         );
                         anyrender::PaintScene::append_scene(
                             scene,
@@ -107,6 +114,7 @@ impl Layout {
             );
         }));
         self.tree[root].layout.scroll = saved;
+        self.lost_svgs = picture.lost();
         if painted.is_err() {
             return Err("the painter failed on this page".into());
         }
@@ -143,16 +151,18 @@ impl Layout {
     /// like an image, in stacking order.
     pub fn set_picture(&mut self, canvas: NodeId, width: u32, height: u32, rgba: &[u8]) {
         if let Some(b) = self.bx(canvas).filter(|b| self.tree[*b].is_element()) {
-            let picture = crate::images::straight(width, height, rgba);
+            let alpha = peniko::ImageAlphaType::AlphaPremultiplied;
+            let picture = crate::images::pixels(width, height, rgba.to_vec(), alpha);
+            let picture = crate::images::Decoded::Raster(picture);
             self.tree[b].special =
                 crate::boxes::tree::Special::Image(Some(style::servo_arc::Arc::new(picture)));
         }
     }
 
-    /// Inline `<svg>`s the last paint left out because the rasterizer failed on them.
-    pub fn failed_svgs(&self) -> usize {
-        let failed = |b: &&crate::boxes::tree::Node| matches!(&b.special, crate::boxes::tree::Special::Svg(s) if s.failed());
-        self.tree.nodes.iter().filter(failed).count()
+    /// SVGs the last paint left out in whole or in part: what cannot be parsed or drawn, or
+    /// would need too much memory.
+    pub fn lost_svgs(&self) -> usize {
+        self.lost_svgs
     }
 
     /// Characters laid out with no glyph (the bundled fonts lack some CJK and emoji): they paint

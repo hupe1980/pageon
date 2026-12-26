@@ -323,10 +323,28 @@ fn json<T: serde::Serialize>(v: &T) -> serde_json::Value {
 
 /// Serves the broker on standard input and output until it closes the channel.
 pub fn serve() -> Result<(), String> {
+    #[cfg(not(target_os = "linux"))]
+    end_with_the_broker();
     serve_on(
         Box::new(BufReader::new(std::io::stdin())),
         Box::new(std::io::stdout()),
     )
+}
+
+/// Ends this process soon after the broker, also while a page keeps the main thread busy: a
+/// broker that was killed can stop nobody. On Linux the kernel does this.
+#[cfg(not(target_os = "linux"))]
+fn end_with_the_broker() {
+    let broker = rustix::process::getppid();
+    let watch = move || {
+        while rustix::process::getppid() == broker {
+            std::thread::sleep(std::time::Duration::from_millis(500));
+        }
+        std::process::exit(0);
+    };
+    let _ = std::thread::Builder::new()
+        .name("broker".into())
+        .spawn(watch);
 }
 
 fn serve_on(input: Box<dyn BufRead>, output: Box<dyn Write>) -> Result<(), String> {

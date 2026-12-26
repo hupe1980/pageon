@@ -15,69 +15,75 @@ use style::values::generics::text::{GenericTextDecorationInset, GenericTextDecor
 use crate::boxes::paint::FONT_EMBOLDEN_ENABLED;
 use crate::boxes::paint::color::{Color, ToColorColor};
 
-/// Draw the backgrounds of inline elements (e.g. `<span style="background: ...">`).
-///
-/// Each glyph run carries the node id of the innermost inline element it belongs to
-/// (via its brush). We look up that node's `background-color` and, if non-transparent,
-/// fill a rectangle covering the run's advance and its font's ascent/descent so that the
-/// background sits behind the text.
-///
-/// The inline root's own background is painted separately (as a normal block box), so
-/// runs belonging to the root are skipped to avoid drawing it twice.
-pub(crate) fn draw_inline_backgrounds<'a>(
-    scene: &mut impl PaintScene,
+/// The part of an inline element on one line, in pixels of the line boxes.
+pub(crate) struct Fragment {
+    pub(crate) node_id: NodeId,
+    pub(crate) rect: Rect,
+    pub(crate) line: usize,
+    /// Whether the height is that of the element's own text.
+    own: bool,
+}
+
+/// Where the inline elements that `wanted` names lie on each line, outer ones first: as wide as
+/// their text, and as high as their font.
+pub(crate) fn inline_fragments<'a>(
     lines: impl Iterator<Item = Line<'a, TextBrush>>,
     doc: &BaseDocument,
-    transform: Affine,
     inline_root_id: NodeId,
-) {
-    for line in lines {
+    wanted: impl Fn(NodeId) -> bool,
+) -> Vec<Fragment> {
+    let mut out: Vec<Fragment> = Vec::new();
+    let mut known: HashMap<NodeId, bool> = HashMap::new();
+    let mut path = Vec::new();
+    // The fragments of the current line.
+    let mut open: HashMap<NodeId, usize> = HashMap::new();
+    for (index, line) in lines.enumerate() {
+        open.clear();
         for item in line.items() {
-            let PositionedLayoutItem::GlyphRun(glyph_run) = item else {
+            let PositionedLayoutItem::GlyphRun(run) = item else {
                 continue;
             };
-
-            let node_id = glyph_run.style().brush.id;
-            if node_id == inline_root_id || super::unseen(doc, node_id) {
-                continue;
+            let innermost = run.style().brush.id;
+            path.clear();
+            let mut at = Some(innermost).filter(|&id| id != inline_root_id);
+            while let Some(id) = at {
+                if *known.entry(id).or_insert_with(|| wanted(id)) {
+                    path.push(id);
+                }
+                at = doc
+                    .nodes
+                    .get(id)
+                    .and_then(|n| n.parent)
+                    .filter(|&id| id != inline_root_id);
             }
-
-            let Some(styles) = doc
-                .nodes
-                .get(node_id)
-                .and_then(|node| node.primary_styles())
-            else {
-                continue;
-            };
-
-            let current_color = styles.slow_clone_color();
-            let bg_color = styles
-                .get_background()
-                .background_color
-                .resolve_to_absolute(&current_color)
-                .as_srgb_color();
-            if bg_color == Color::TRANSPARENT {
-                continue;
-            }
-
-            let metrics = glyph_run.run().font_metrics();
-            let x = glyph_run.offset() as f64;
-            let w = glyph_run.advance() as f64;
-            let baseline = glyph_run.baseline() as f64;
-            let y0 = baseline - metrics.ascent as f64;
-            let y1 = baseline + metrics.descent as f64;
-            let rect = Rect::new(x, y0, x + w, y1);
-
-            scene.fill(
-                Fill::NonZero,
-                transform,
-                bg_color,
-                None,
-                &rect,
-                AntiAliasing::Enabled,
+            let metrics = run.run().font_metrics();
+            let (x, baseline) = (f64::from(run.offset()), f64::from(run.baseline()));
+            let rect = Rect::new(
+                x,
+                baseline - f64::from(metrics.ascent),
+                x + f64::from(run.advance()),
+                baseline + f64::from(metrics.descent),
             );
+            for &node_id in path.iter().rev() {
+                let own = node_id == innermost;
+                let at = *open.entry(node_id).or_insert_with(|| {
+                    out.push(Fragment {
+                        node_id,
+                        rect,
+                        line: index,
+                        own,
+                    });
+                    out.len() - 1
+                });
+                let f = &mut out[at];
+                (f.rect.x0, f.rect.x1) = (f.rect.x0.min(rect.x0), f.rect.x1.max(rect.x1));
+                if own && !f.own {
+                    (f.rect.y0, f.rect.y1, f.own) = (rect.y0, rect.y1, true);
+                }
+            }
         }
     }
+    out
 }
 
 /// Per-font-face cache of the OS/2 `usWinAscent / unitsPerEm` ratio, keyed by the font
@@ -332,6 +338,15 @@ fn draw_decoration_line(
     let size = size as f64;
     let butt_stroke = Stroke::new(size).with_caps(Cap::Butt);
 
+    let deco_style = match deco_style {
+        // Marks nobody can tell apart are a line.
+        TextDecorationStyle::Dotted | TextDecorationStyle::Dashed | TextDecorationStyle::Wavy
+            if w / (2.0 * size) > crate::near::MAX_MARKS =>
+        {
+            TextDecorationStyle::Solid
+        }
+        style => style,
+    };
     match deco_style {
         TextDecorationStyle::None => {
             // no line. Equivalent to `text-decoration-line: none`
@@ -618,6 +633,8 @@ fn flush_line_decorations(
     }
 }
 
+/// Draws text with its decorations, or, for `mask`, the letters inside that element in black.
+#[allow(clippy::too_many_arguments)]
 pub(crate) fn stroke_text<'a>(
     scene: &mut impl PaintScene,
     lines: impl Iterator<Item = Line<'a, TextBrush>>,
@@ -625,6 +642,7 @@ pub(crate) fn stroke_text<'a>(
     transform: Affine,
     scale: f64,
     inline_root_id: NodeId,
+    mask: Option<NodeId>,
     context: &mut DrawTextContext,
 ) {
     let DrawTextContext {
@@ -681,6 +699,9 @@ pub(crate) fn stroke_text<'a>(
                     walk_id = doc.nodes.get(node_id).and_then(|node| node.parent);
                 }
                 path_scratch.reverse();
+                if mask.is_some_and(|id| !path_scratch.contains(&id)) {
+                    continue;
+                }
 
                 let shared = stack
                     .iter()
@@ -689,7 +710,12 @@ pub(crate) fn stroke_text<'a>(
                     .count();
                 stack.truncate(shared);
                 for &node_id in &path_scratch[shared..] {
-                    stack.push(resolve_decoration_entry(doc, node_id));
+                    let mut entry = resolve_decoration_entry(doc, node_id);
+                    if mask.is_some() {
+                        entry.text_color = Color::BLACK;
+                        entry.decoration = None;
+                    }
+                    stack.push(entry);
                 }
 
                 // The glyph colour comes from the run's own node (the stack top): `color`

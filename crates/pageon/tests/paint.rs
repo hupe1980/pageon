@@ -3,6 +3,8 @@
 
 mod common;
 
+use std::collections::BTreeMap;
+
 use common::*;
 use pageon::{
     Area, Budget, Format, LoadOptions, Mode, Replay, Sandbox, SandboxOptions, ScreenshotOptions,
@@ -750,23 +752,20 @@ fn full_page_marks_time() {
 #[test]
 fn a_screenshot_says_what_a_canvas_lacks() {
     let url = "https://a.test/";
-    let body = "<body style=margin:0><canvas id=a></canvas><canvas id=b></canvas><canvas id=c></canvas>\
+    let body = "<body style=margin:0><canvas id=a></canvas><canvas id=c></canvas>\
         <script>const at = id => document.getElementById(id).getContext('2d'); \
-        const a = at('a'); a.shadowColor = 'red'; a.shadowBlur = 4; a.fillRect(0, 0, 9, 9); \
-        const b = at('b'); b.shadowColor = 'red'; b.fillRect(0, 0, 9, 9); \
+        const a = at('a'); a.shadowColor = 'red'; a.shadowOffsetX = 20; a.fillRect(0, 0, 9, 9); \
         const c = at('c'); c.canvas.width = c.canvas.height = 9000; c.canvas.style = 'width:9px;height:9px'; c.fillRect(0, 0, 9, 9);</script>";
     let session = Session::new(Replay::new(site(vec![html(url, body)])));
     let (mut tab, _) = open(&session, url, LoadOptions::default());
     let shot = shot(&mut tab, ScreenshotOptions::default());
     assert_eq!(
         shot.notes,
-        [
-            "not painted: 1 <canvas> (the page's pictures hold too much memory)",
-            "painted without their shadows: 1 <canvas>"
-        ]
+        ["not painted: 1 <canvas> (the page's pictures hold too much memory)"]
     );
     let image = decode(&shot.bytes);
     assert_eq!(image.get_pixel(4, 4).0, [0, 0, 0, 255]);
+    assert_eq!(image.get_pixel(24, 4).0, [255, 0, 0, 255], "the shadow");
 }
 
 #[test]
@@ -799,14 +798,17 @@ fn canvases_are_painted_in_the_order_of_the_page() {
 #[test]
 fn an_svg_that_cannot_be_drawn_costs_only_itself() {
     let url = "https://a.test/";
-    let arcs = "M0 0A1e10 1e10 0 1 1 50 50".repeat(4000);
+    let arcs = "M0 0A1e11 1e11 0 1 1 50 50".repeat(4000);
     let body = format!(
         "<body style='margin:0;background:green'><svg width=100 height=100><path d='{arcs}'/></svg>"
     );
     let session = Session::new(Replay::new(site(vec![html(url, &body)])));
     let (mut tab, _) = open(&session, url, LoadOptions::default());
     let shot = shot(&mut tab, ScreenshotOptions::default());
-    assert_eq!(shot.notes, ["not painted: 1 <svg> (they cannot be drawn)"]);
+    assert_eq!(
+        shot.notes,
+        ["not painted in full: 1 <svg> (they cannot be drawn, or take too much memory)"]
+    );
     assert_eq!(decode(&shot.bytes).get_pixel(300, 300).0, [0, 128, 0, 255]);
 }
 
@@ -837,4 +839,201 @@ fn frames_are_painted_with_what_they_hold() {
     assert_eq!(image.get_pixel(25, 75).0, [255, 255, 0, 255]);
     let dark = (60..200).any(|x| image.get_pixel(x, 25).0 == [0, 0, 0, 255]);
     assert!(dark, "the text of the frame in the frame");
+}
+
+/// The viewport of a page with this body, as a picture.
+fn picture(body: &str) -> image::RgbaImage {
+    let url = "https://a.test/";
+    let session = Session::new(Replay::new(site(vec![html(url, body)])));
+    let (mut tab, _) = open(&session, url, LoadOptions::default());
+    decode(&shot(&mut tab, ScreenshotOptions::default()).bytes)
+}
+
+/// `background-clip: text` shows a background only where the text is, on blocks, on what they
+/// hold and on inline elements; an inline element over two lines has one background.
+#[test]
+fn backgrounds_are_cut_by_text() {
+    let clip = "background-clip:text;-webkit-background-clip:text;color:transparent";
+    let image = picture(&format!(
+        "<style>body {{ margin:0; font:80px/100px monospace }} div {{ height:100px }}</style>\
+         <div style='background-color:red;{clip}'>M</div>\
+         <div><span style='background-image:linear-gradient(blue,blue);{clip}'>M</span></div>\
+         <div style='background-image:linear-gradient(red,red);{clip}'><p style=margin:0>M</p></div>\
+         <div style='width:60px;height:200px'><span style='background:linear-gradient(90deg,red 50%,blue 50%)'>MM MM</span></div>\
+         <div><b style=background:lime>a<i>b</i></b></div>"
+    ));
+    let (red, blue, lime) = ([255, 0, 0, 255], [0, 0, 255, 255], [0, 255, 0, 255]);
+    let has = |x: std::ops::Range<u32>, y: std::ops::Range<u32>, color: [u8; 4]| {
+        y.clone()
+            .any(|y| x.clone().any(|x| image.get_pixel(x, y).0 == color))
+    };
+    for (row, color, what) in [
+        (0, red, "a block"),
+        (1, blue, "an inline element"),
+        (2, red, "a block in a block"),
+    ] {
+        let y = row * 100..row * 100 + 100;
+        assert!(has(0..50, y.clone(), color), "the text of {what}");
+        for x in [60, 200, 1270] {
+            let white = !y.clone().any(|y| image.get_pixel(x, y).0 != [255; 4]);
+            assert!(white, "beside the text of {what}");
+        }
+    }
+    assert!(
+        has(0..4, 300..400, red) && !has(0..90, 300..400, blue),
+        "the first line"
+    );
+    assert!(
+        has(0..4, 400..500, blue) && !has(0..90, 400..500, red),
+        "the second line"
+    );
+    assert!(
+        has(48..96, 500..600, lime),
+        "an element in an inline element"
+    );
+}
+
+/// An SVG is painted as shapes: sharp at any size, inline, as an image and as a background.
+#[test]
+fn svgs_are_sharp_at_any_size() {
+    let svg = "%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 4 4'%3E%3Cpath d='M0 0h2v4h-2z' fill='red'/%3E%3C/svg%3E";
+    let body = format!(
+        "<body style=margin:0><style>svg, img, div {{ width:400px; height:100px; display:block }}</style>\
+         <svg viewBox='0 0 4 4' preserveAspectRatio=none><path d='M0 0h2v4h-2z' fill=red /></svg>\
+         <img src=\"data:image/svg+xml,{svg}\" style=object-fit:fill>\
+         <div style=\"background:url(&quot;data:image/svg+xml,{svg}&quot;) 0 0/200px 200px\"></div>"
+    );
+    let url = "https://a.test/";
+    let session = Session::new(Replay::new(site(vec![html(url, &body)])));
+    let (mut tab, _) = open(&session, url, LoadOptions::default());
+    let opts = ScreenshotOptions {
+        scale: 2.0,
+        ..ScreenshotOptions::default()
+    };
+    let image = decode(&shot(&mut tab, opts).bytes);
+    let (red, white) = ([255, 0, 0, 255], [255, 255, 255, 255]);
+    for (x, y, what) in [(400, 100, "inline"), (200, 500, "background")] {
+        assert_eq!(image.get_pixel(x - 1, y).0, red, "{what}");
+        assert_eq!(image.get_pixel(x, y).0, white, "{what}");
+    }
+    // As an image it keeps its shape: 100 pixels in the middle, half of them red.
+    assert_eq!(image.get_pixel(399, 300).0, red, "image");
+    assert_eq!(image.get_pixel(400, 300).0, white, "image");
+}
+
+/// The SVGs of `tests/fixtures/canvas/svg.html` as Chromium paints them: each channel within 4
+/// inside a shape, within 80 next to an edge; a few pixels may differ more, where corners are.
+#[test]
+fn svgs_have_the_pixels_of_chromium() {
+    let got = picture(include_str!("fixtures/canvas/svg.html"));
+    let want = decode(include_bytes!("fixtures/canvas/svg.png"));
+    let apart = |a: &image::Rgba<u8>, b: &image::Rgba<u8>| {
+        (0..4).map(|i| a.0[i].abs_diff(b.0[i])).max().unwrap_or(0)
+    };
+    let mut wrong: BTreeMap<u32, (u32, String)> = BTreeMap::new();
+    for (x, y, w) in want.enumerate_pixels() {
+        let edge = (0..9).any(|i| {
+            let (u, v) = ((x + i % 3).saturating_sub(1), (y + i / 3).saturating_sub(1));
+            let (u, v) = (u.min(want.width() - 1), v.min(want.height() - 1));
+            apart(w, want.get_pixel(u, v)) > 12
+        });
+        let g = got.get_pixel(x, y);
+        if apart(w, g) > if edge { 80 } else { 4 } {
+            let one = wrong.entry(y / 60 * 8 + x / 60).or_default();
+            one.0 += 1;
+            if one.0 == 1 {
+                one.1 = format!(
+                    "at {},{} Chromium {:?}, here {:?}",
+                    x % 60,
+                    y % 60,
+                    w.0,
+                    g.0
+                );
+            }
+        }
+    }
+    wrong.retain(|_, (n, _)| *n > 8);
+    assert!(wrong.is_empty(), "{wrong:#?}");
+}
+
+/// Whatever sizes a page chooses, its picture is made, with what else is on the page.
+#[test]
+fn no_size_a_page_chooses_costs_the_picture() {
+    let styles = [
+        "transform:scale(SIZE)",
+        "transform:rotate(45deg) scale(SIZE)",
+        "transform:translate(SIZEpx)",
+        "transform:matrix(SIZE,1,1,SIZE,1,1)",
+        "border-radius:SIZEpx;width:SIZEpx",
+        "border:9px dotted;height:SIZEpx",
+        "border:1px dashed;width:SIZEpx",
+        "border:1px dotted;border-radius:9px;width:SIZEpx",
+        "border:SIZEpx double",
+        "outline:SIZEpx dashed",
+        "outline:SIZEpx dotted;outline-offset:SIZEpx",
+        "box-shadow:0 0 SIZEpx red",
+        "box-shadow:SIZEpx 0 9px SIZEpx red;border-radius:9px",
+        "filter:blur(SIZEpx)",
+        "font-size:SIZEpx;text-decoration:underline wavy",
+        "letter-spacing:SIZEpx;text-decoration:underline wavy",
+        "letter-spacing:SIZEpx;text-decoration:underline dotted",
+        "letter-spacing:SIZEpx;text-decoration:underline dashed 1px",
+        "width:SIZEpx;background:radial-gradient(circle at SIZEpx,red,blue)",
+        "width:SIZEpx;background:linear-gradient(red,blue) 0 0/3px 3px",
+        "width:SIZEpx;background:linear-gradient(red,blue) 0 0/3px 3px space",
+        "background-size:SIZEpx;background-image:linear-gradient(red,blue)",
+        "clip-path:circle(SIZEpx)",
+        "clip-path:path('M0 0C0 SIZE SIZE 0 100 100')",
+        "clip-path:polygon(0 0,SIZEpx 0,0 SIZEpx)",
+        "overflow:hidden;border-radius:9px;width:SIZEpx;height:SIZEpx",
+    ];
+    let longest = std::time::Duration::from_secs(if cfg!(debug_assertions) { 10 } else { 2 });
+    let mut wrong = Vec::new();
+    for style in styles {
+        for size in ["1e7", "1e9", "1e15", "1e30"] {
+            let style = style.replace("SIZE", size);
+            #[allow(clippy::disallowed_methods)]
+            let start = std::time::Instant::now();
+            let image = std::panic::catch_unwind(|| {
+                picture(&format!(
+                    "<body style='margin:0;background:green'><div style=\"position:absolute;left:600px;top:400px;width:90px;\
+                     height:90px;{style}\">Text</div><p style='position:absolute;left:0;top:0;width:50px;height:50px;margin:0;background:blue'>"
+                ))
+            });
+            let took = start.elapsed();
+            match image {
+                Err(_) => wrong.push(format!("{style}: no picture")),
+                Ok(i) if i.get_pixel(20, 20).0 != [0, 0, 255, 255] => {
+                    wrong.push(format!("{style}: {:?}", i.get_pixel(20, 20)));
+                }
+                Ok(_) if took > longest => wrong.push(format!("{style}: {took:?}")),
+                Ok(_) => {}
+            }
+        }
+    }
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+}
+
+/// Grid paper, as many pages have it: thousands of tiles.
+#[test]
+fn a_background_of_many_tiles_is_painted() {
+    let image = picture(
+        "<body style='margin:0;height:100vh;background:linear-gradient(red 2px,transparent 2px) 0 0/20px 20px white'>",
+    );
+    for y in [0, 20, 400, 700] {
+        assert_eq!(image.get_pixel(333, y).0, [255, 0, 0, 255], "line at {y}");
+        assert_eq!(image.get_pixel(333, y + 10).0, [255; 4], "gap at {y}");
+    }
+}
+
+/// Where a background sits turns with its box.
+#[test]
+fn a_transform_moves_the_position_of_a_background() {
+    let image = picture(
+        "<body style=margin:0><div style='width:100px;height:100px;transform:rotate(90deg);\
+         background:linear-gradient(red,red) 80px 0/20px 20px no-repeat #eee'></div>",
+    );
+    // The top right corner is at the bottom right after a quarter turn.
+    assert_eq!(image.get_pixel(90, 90).0, [255, 0, 0, 255]);
+    assert_eq!(image.get_pixel(90, 10).0, [0xee, 0xee, 0xee, 255]);
 }

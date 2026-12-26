@@ -1,26 +1,57 @@
 //! Images on demand: a layout built with [`Images`] records the image URLs the
 //! document asks for (`<img>`, CSS backgrounds) and applies the ones already decoded. Decoding
 //! happens here, in whatever process lays out (the caged content process), never in the
-//! broker. SVG images are rasterized with the bundled fonts only (never host fonts).
+//! broker. SVG images stay shapes, with the bundled fonts only (never host fonts).
 
 use std::collections::HashMap;
 use std::io::Cursor;
 use std::sync::Arc;
+
+use peniko::{Blob, ImageAlphaType, ImageData, ImageFormat};
 
 /// Largest image side accepted, in pixels.
 pub const MAX_SIDE: u32 = 16_384;
 /// Largest decoded image accepted, in bytes (RGBA).
 pub const MAX_BYTES: u64 = 64 << 20;
 
-/// One decoded image (straight RGBA8), or why it could not be used.
+/// One decoded image, or why it could not be used.
 #[derive(Clone)]
 pub(crate) enum Decoded {
-    Raster {
+    Raster(ImageData),
+    /// An SVG and its natural size.
+    Svg {
+        tree: Arc<usvg::Tree>,
         width: u32,
         height: u32,
-        rgba: Arc<Vec<u8>>,
     },
     Failed(String),
+}
+
+impl Decoded {
+    /// The natural size in pixels; none when it failed.
+    pub(crate) fn size(&self) -> (u32, u32) {
+        match self {
+            Self::Raster(i) => (i.width, i.height),
+            Self::Svg { width, height, .. } => (*width, *height),
+            Self::Failed(_) => (0, 0),
+        }
+    }
+}
+
+/// RGBA pixels as a picture to paint.
+pub(crate) fn pixels(
+    width: u32,
+    height: u32,
+    rgba: Vec<u8>,
+    alpha_type: ImageAlphaType,
+) -> ImageData {
+    ImageData {
+        data: Blob::new(Arc::new(rgba)),
+        format: ImageFormat::Rgba8,
+        alpha_type,
+        width,
+        height,
+    }
 }
 
 /// Decoded images by absolute URL, kept per tab and handed to every later layout. Cloning
@@ -51,8 +82,8 @@ impl Images {
     pub fn insert(&mut self, url: &str, bytes: &[u8]) -> Result<(u32, u32), String> {
         let decoded = decode(bytes);
         let out = match &decoded {
-            Decoded::Raster { width, height, .. } => Ok((*width, *height)),
             Decoded::Failed(why) => Err(why.clone()),
+            d => Ok(d.size()),
         };
         std::sync::Arc::make_mut(&mut self.map).insert(url.to_string(), decoded);
         self.generation += 1;
@@ -90,7 +121,7 @@ impl Images {
     pub fn failure(&self, url: &str) -> Option<&str> {
         match self.map.get(url)? {
             Decoded::Failed(why) => Some(why),
-            Decoded::Raster { .. } => None,
+            _ => None,
         }
     }
 
@@ -99,20 +130,40 @@ impl Images {
     }
 }
 
-/// Decodes a picture (PNG, JPEG, GIF's first frame, WebP, JPEG XL or SVG) within the same limits:
-/// width, height and straight RGBA.
-pub fn decode_image(bytes: &[u8]) -> Result<(u32, u32, Arc<Vec<u8>>), String> {
-    match decode(bytes) {
-        Decoded::Raster {
-            width,
-            height,
-            rgba,
-        } => Ok((width, height, rgba)),
+/// Decodes a picture (PNG, JPEG, GIF's first frame, WebP, JPEG XL or SVG at its natural size)
+/// within the same limits: width, height and premultiplied RGBA.
+pub fn decode_image(bytes: &[u8]) -> Result<(u32, u32, Vec<u8>), String> {
+    let decoded = decode(bytes);
+    let (width, height) = decoded.size();
+    match decoded {
+        Decoded::Raster(image) => {
+            let mut rgba = image.data.data().to_vec();
+            for p in rgba.as_chunks_mut::<4>().0 {
+                let a = u32::from(p[3]);
+                if a != 255 {
+                    for c in &mut p[..3] {
+                        *c = ((u32::from(*c) * a + 127) / 255) as u8;
+                    }
+                }
+            }
+            Ok((width, height, rgba))
+        }
+        Decoded::Svg { tree, .. } => {
+            if width > MAX_SIDE
+                || height > MAX_SIDE
+                || u64::from(width) * u64::from(height) * 4 > MAX_BYTES
+            {
+                return Err(format!("SVG too large ({width}×{height})"));
+            }
+            let rgba = crate::svg::raster(&tree, width, height)
+                .ok_or_else(|| "SVG that cannot be drawn".to_string())?;
+            Ok((width, height, rgba))
+        }
         Decoded::Failed(why) => Err(why),
     }
 }
 
-fn decode(bytes: &[u8]) -> Decoded {
+pub(crate) fn decode(bytes: &[u8]) -> Decoded {
     let raster = || -> Result<Decoded, String> {
         if is_jxl(bytes) {
             return jxl(bytes);
@@ -130,11 +181,9 @@ fn decode(bytes: &[u8]) -> Decoded {
         reader.limits(limits);
         let img = reader.decode().map_err(|e| e.to_string())?;
         let (width, height) = (img.width(), img.height());
-        Ok(Decoded::Raster {
-            width,
-            height,
-            rgba: Arc::new(img.into_rgba8().into_raw()),
-        })
+        let rgba = img.into_rgba8().into_raw();
+        let alpha = ImageAlphaType::Alpha;
+        Ok(Decoded::Raster(pixels(width, height, rgba, alpha)))
     };
     match raster() {
         Ok(d) => d,
@@ -162,11 +211,9 @@ fn jxl(bytes: &[u8]) -> Result<Decoded, String> {
         return Err(format!("JPEG XL image too large ({width}×{height})"));
     }
     let img = image::DynamicImage::from_decoder(d).map_err(|e| e.to_string())?;
-    Ok(Decoded::Raster {
-        width,
-        height,
-        rgba: Arc::new(img.into_rgba8().into_raw()),
-    })
+    let rgba = img.into_rgba8().into_raw();
+    let alpha = ImageAlphaType::Alpha;
+    Ok(Decoded::Raster(pixels(width, height, rgba, alpha)))
 }
 
 fn looks_like_svg(bytes: &[u8]) -> bool {
@@ -174,22 +221,22 @@ fn looks_like_svg(bytes: &[u8]) -> bool {
     String::from_utf8_lossy(head).contains("<svg")
 }
 
-fn svg_options() -> &'static resvg::usvg::Options {
-    static OPTIONS: std::sync::OnceLock<resvg::usvg::Options> = std::sync::OnceLock::new();
-    OPTIONS.get_or_init(|| resvg::usvg::Options {
+fn svg_options() -> &'static usvg::Options {
+    static OPTIONS: std::sync::OnceLock<usvg::Options> = std::sync::OnceLock::new();
+    OPTIONS.get_or_init(|| usvg::Options {
         font_family: "Liberation Serif".into(),
-        ..resvg::usvg::Options::default()
+        ..usvg::Options::default()
     })
 }
 
 /// The bundled fonts, loaded when SVG text first needs one.
-fn svg_fonts() -> &'static resvg::usvg::FontdbResolver {
-    static FONTS: std::sync::OnceLock<resvg::usvg::FontdbResolver> = std::sync::OnceLock::new();
+fn svg_fonts() -> &'static usvg::FontdbResolver {
+    static FONTS: std::sync::OnceLock<usvg::FontdbResolver> = std::sync::OnceLock::new();
     FONTS.get_or_init(|| {
-        resvg::usvg::FontdbResolver::new(|| {
-            let mut db = resvg::usvg::fontdb::Database::new();
+        usvg::FontdbResolver::new(|| {
+            let mut db = usvg::fontdb::Database::new();
             for bytes in crate::fonts::svg_fonts() {
-                db.load_font_source(resvg::usvg::fontdb::Source::Binary(Arc::new(bytes)));
+                db.load_font_source(usvg::fontdb::Source::Binary(Arc::new(bytes)));
             }
             db.set_sans_serif_family("Liberation Sans");
             db.set_serif_family("Liberation Serif");
@@ -199,66 +246,73 @@ fn svg_fonts() -> &'static resvg::usvg::FontdbResolver {
     })
 }
 
+/// Why an SVG is not drawn.
+#[derive(Debug)]
+pub(crate) enum SvgError {
+    /// It has no size: there is nothing to draw.
+    Empty,
+    Bad(String),
+}
+
+impl From<usvg::Error> for SvgError {
+    fn from(e: usvg::Error) -> Self {
+        match e {
+            usvg::Error::InvalidSize => Self::Empty,
+            e => Self::Bad(e.to_string()),
+        }
+    }
+}
+
 /// Parses SVG markup with the bundled fonts.
-pub(crate) fn parse_svg(bytes: &[u8]) -> Result<resvg::usvg::Tree, String> {
-    let resolvers = resvg::usvg::Resolvers {
+pub(crate) fn parse_svg(bytes: &[u8]) -> Result<usvg::Tree, SvgError> {
+    let default = usvg::ImageHrefResolver::default_data_resolver();
+    let resolvers = usvg::Resolvers {
         // Nested `<image href>`s resolve `data:` URLs only, never paths: an image from the web
         // must not read local files.
-        image_href: resvg::usvg::ImageHrefResolver {
+        image_href: usvg::ImageHrefResolver {
             resolve_string: Box::new(|_, _, _| None),
-            ..resvg::usvg::ImageHrefResolver::default()
+            resolve_data: Box::new(move |mime, data, options, resolvers| {
+                let fine = !looks_like_svg(&data) || bounded(&data).is_ok_and(|(_, fine)| fine);
+                fine.then(|| default(mime, data, options, resolvers))?
+            }),
         },
         font: svg_fonts(),
     };
-    resvg::usvg::Tree::from_data(bytes, svg_options(), &resolvers).map_err(|e| e.to_string())
+    let (doc, true) = bounded(bytes)? else {
+        return Err(SvgError::Bad("SVG that never ends".into()));
+    };
+    // It panics for some strokes with the largest numbers.
+    let parse = || usvg::Tree::from_xmltree(&doc, svg_options(), &resolvers);
+    let tree = std::panic::catch_unwind(std::panic::AssertUnwindSafe(parse))
+        .map_err(|_| SvgError::Bad("SVG that cannot be measured".into()))?;
+    Ok(tree?)
 }
 
-/// Straight RGBA from premultiplied.
-pub(crate) fn straight(width: u32, height: u32, rgba: &[u8]) -> Decoded {
-    let mut rgba = rgba.to_vec();
-    for p in rgba.as_chunks_mut::<4>().0 {
-        let a = u32::from(p[3]);
-        if a != 0 && a != 255 {
-            for c in &mut p[..3] {
-                *c = ((u32::from(*c) * 255 + a / 2) / a).min(255) as u8;
-            }
-        }
-    }
-    Decoded::Raster {
-        width,
-        height,
-        rgba: Arc::new(rgba),
-    }
+/// The SVG as XML, and whether it can be parsed further.
+fn bounded(bytes: &[u8]) -> Result<(usvg::roxmltree::Document<'_>, bool), usvg::Error> {
+    let text = std::str::from_utf8(bytes).map_err(|_| usvg::Error::NotAnUtf8Str)?;
+    let options = usvg::roxmltree::ParsingOptions {
+        allow_dtd: true,
+        ..Default::default()
+    };
+    let doc = usvg::roxmltree::Document::parse_with_options(text, options)
+        .map_err(usvg::Error::ParsingFailed)?;
+    let fine = crate::svg_size::is_bounded(&doc);
+    Ok((doc, fine))
 }
 
-/// Draws an SVG on `width`×`height` pixels; `None` when the rasterizer fails on it (it panics
-/// on some shapes far outside the picture), so the rest of the page is still painted.
-pub(crate) fn draw_svg(
-    tree: &resvg::usvg::Tree,
-    t: resvg::tiny_skia::Transform,
-    width: u32,
-    height: u32,
-) -> Option<Decoded> {
-    let mut pixmap = resvg::tiny_skia::Pixmap::new(width, height)?;
-    std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-        resvg::render(tree, t, &mut pixmap.as_mut());
-    }))
-    .ok()?;
-    Some(straight(width, height, pixmap.data()))
-}
-
-/// Rasterizes an SVG at its natural size (default 300×150, as an `<img>` without sizes).
+/// An SVG and its natural size (300×150 for one that is less than a pixel).
 fn svg(bytes: &[u8]) -> Result<Decoded, String> {
-    let tree = parse_svg(bytes)?;
+    let tree = parse_svg(bytes).map_err(|e| match e {
+        SvgError::Empty => "SVG without a size".into(),
+        SvgError::Bad(why) => why,
+    })?;
     let size = tree.size();
     let (w, h) = (size.width().ceil() as u32, size.height().ceil() as u32);
-    let (w, h) = if w == 0 || h == 0 { (300, 150) } else { (w, h) };
-    if w > MAX_SIDE || h > MAX_SIDE || u64::from(w) * u64::from(h) * 4 > MAX_BYTES {
-        return Err(format!("SVG too large ({w}×{h})"));
-    }
-    let t = resvg::tiny_skia::Transform::from_scale(
-        w as f32 / size.width().max(1.0),
-        h as f32 / size.height().max(1.0),
-    );
-    draw_svg(&tree, t, w, h).ok_or_else(|| "SVG that cannot be drawn".into())
+    let (width, height) = if w == 0 || h == 0 { (300, 150) } else { (w, h) };
+    Ok(Decoded::Svg {
+        tree: Arc::new(tree),
+        width,
+        height,
+    })
 }

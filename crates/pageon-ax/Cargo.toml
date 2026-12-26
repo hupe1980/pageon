@@ -5,6 +5,7 @@ edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
+homepage.workspace = true
 authors.workspace = true
 description = "Accessibility tree for an HTML DOM: HTML-AAM roles, ARIA, AccName 1.2 names and states"
 readme = "README.md"

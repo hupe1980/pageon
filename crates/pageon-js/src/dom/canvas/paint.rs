@@ -1,13 +1,15 @@
 //! What shapes are painted with: colours, gradients and patterns.
 
+use std::f32::consts::TAU;
 use std::rc::Rc;
+use std::sync::Arc;
 
-use kurbo::{Affine, BezPath, Rect as KRect, Shape as _};
+use kurbo::Affine;
 use style::color::{AbsoluteColor, ColorSpace};
-use tiny_skia::{
-    FilterQuality, GradientStop, LinearGradient, Point, RadialGradient, Shader, SpreadMode,
-    SweepGradient,
+use vello_cpu::peniko::{
+    self, ColorStop, Extend, GradientKind, ImageQuality, ImageSampler, InterpolationAlphaSpace,
 };
+use vello_cpu::{Image, ImageSource, PaintType, Pixmap};
 
 use super::image::{Bitmap, Source, source};
 use super::*;
@@ -25,17 +27,9 @@ pub(super) enum Style {
 /// A `CanvasGradient`.
 #[derive(Debug, Clone)]
 pub struct Gradient {
-    line: Line,
-    stops: Vec<(f32, tiny_skia::Color)>,
-}
-
-#[derive(Debug, Clone, Copy)]
-enum Line {
-    Linear([f32; 4]),
-    /// Two circles: x, y and radius.
-    Radial([f32; 6]),
-    /// The start angle in degrees, then the centre.
-    Conic([f32; 3]),
+    line: peniko::Gradient,
+    /// Turns a conic one to its start.
+    turn: Affine,
 }
 
 /// A `CanvasPattern`.
@@ -92,125 +86,113 @@ pub(super) fn css(c: &AbsoluteColor) -> String {
 }
 
 /// The colour in sRGB, as the bitmap holds it.
-pub(super) fn ink(c: &AbsoluteColor) -> tiny_skia::Color {
+pub(super) fn srgb(c: &AbsoluteColor) -> Color {
     let c = c.to_color_space(ColorSpace::Srgb);
-    let [r, g, b, a] = c.raw_components().map(|v| {
-        if v.is_finite() {
-            v.clamp(0.0, 1.0)
-        } else {
-            0.0
-        }
-    });
-    tiny_skia::Color::from_rgba(r, g, b, a).unwrap_or(tiny_skia::Color::TRANSPARENT)
+    #[allow(clippy::manual_clamp)] // `clamp` keeps a NaN
+    Color::new(c.raw_components().map(|v| v.max(0.0).min(1.0)))
 }
 
-/// A shader for one drawing call, and the part of the canvas it may touch.
-pub(super) struct Ink<'a> {
-    pub shader: Shader<'a>,
-    /// For a pattern that does not repeat in both directions: where it has pixels.
-    pub within: Option<BezPath>,
+/// What one call paints with, and where it lies on the canvas.
+#[derive(Debug, Clone)]
+pub(super) struct Ink {
+    pub paint: PaintType,
+    pub transform: Affine,
+}
+
+impl From<Color> for Ink {
+    fn from(c: Color) -> Self {
+        Self {
+            paint: c.into(),
+            transform: Affine::IDENTITY,
+        }
+    }
+}
+
+impl Ink {
+    pub(super) fn image(px: Arc<Pixmap>, sampler: ImageSampler, transform: Affine) -> Self {
+        let image = ImageSource::Pixmap(px);
+        Self {
+            paint: Image { image, sampler }.into(),
+            transform,
+        }
+    }
+
+    /// The same, where a repeated picture begins near a canvas of that size; `None` when it is
+    /// too small to see.
+    pub(super) fn near(&self, size: (u32, u32)) -> Option<Self> {
+        let mut out = self.clone();
+        if let PaintType::Image(i) = &self.paint
+            && let ImageSource::Pixmap(px) = &i.image
+        {
+            let repeats = (i.sampler.x_extend, i.sampler.y_extend);
+            let repeats = (repeats.0 == Extend::Repeat, repeats.1 == Extend::Repeat);
+            let tile = (f64::from(px.width()), f64::from(px.height()));
+            let by = pageon_layout::near::tiled(self.transform, tile, repeats, size)?;
+            out.transform *= Affine::translate(by);
+        }
+        Some(out)
+    }
 }
 
 impl Style {
-    /// The shader under `transform`; `None` paints nothing.
-    pub(super) fn shader<'a>(
+    /// The ink under `transform`; `None` paints nothing.
+    pub(super) fn ink(
         &self,
-        slab: &'a [SlabEntry],
+        slab: &[SlabEntry],
         transform: Affine,
         smooth: bool,
         alpha: f32,
-    ) -> Option<Ink<'a>> {
-        let (mut shader, within) = match self {
-            Self::Color(c) => (Shader::SolidColor(ink(c)), None),
+    ) -> Option<Ink> {
+        match self {
+            Self::Color(c) => Some(srgb(c).multiply_alpha(alpha).into()),
             Self::Object(id) => match &slab.get(*id as usize)?.slot {
-                Slot::Gradient(g) => (g.shader(affine(transform))?, None),
-                Slot::Pattern(p) => p.shader(transform, smooth)?,
-                _ => return None,
+                Slot::Gradient(g) => g.ink(transform, alpha),
+                Slot::Pattern(p) => Some(p.ink(transform, smooth, alpha)),
+                _ => None,
             },
-        };
-        shader.apply_opacity(alpha);
-        Some(Ink { shader, within })
+        }
     }
 }
 
 impl Gradient {
-    fn shader(&self, t: tiny_skia::Transform) -> Option<Shader<'static>> {
-        let stops: Vec<_> = self
-            .stops
-            .iter()
-            .map(|(at, c)| GradientStop::new(*at, *c))
-            .collect();
-        match self.line {
-            // Without a length there is nothing to paint.
-            Line::Linear([x0, y0, x1, y1]) if (x0, y0) == (x1, y1) => None,
-            Line::Linear([x0, y0, x1, y1]) => LinearGradient::new(
-                Point::from_xy(x0, y0),
-                Point::from_xy(x1, y1),
-                stops,
-                SpreadMode::Pad,
-                t,
-            ),
-            Line::Radial([x0, y0, r0, x1, y1, r1]) if (x0, y0, r0) == (x1, y1, r1) => None,
-            Line::Radial([x0, y0, r0, x1, y1, r1]) => RadialGradient::new(
-                Point::from_xy(x0, y0),
-                r0,
-                Point::from_xy(x1, y1),
-                r1,
-                stops,
-                SpreadMode::Pad,
-                t,
-            ),
-            Line::Conic([start, x, y]) => SweepGradient::new(
-                Point::from_xy(x, y),
-                0.0,
-                360.0,
-                stops,
-                SpreadMode::Pad,
-                t.pre_concat(tiny_skia::Transform::from_rotate_at(start, x, y)),
-            ),
-        }
+    fn ink(&self, t: Affine, alpha: f32) -> Option<Ink> {
+        // Without a length there is nothing to paint.
+        let empty = match &self.line.kind {
+            GradientKind::Linear(l) => l.start == l.end,
+            GradientKind::Radial(r) => {
+                (r.start_center, r.start_radius) == (r.end_center, r.end_radius)
+            }
+            GradientKind::Sweep(_) => false,
+        };
+        (!empty && !self.line.stops.is_empty()).then(|| Ink {
+            paint: self.line.clone().multiply_alpha(alpha).into(),
+            transform: t * self.turn,
+        })
     }
 }
 
 impl Pattern {
-    fn shader(&self, t: Affine, smooth: bool) -> Option<(Shader<'_>, Option<BezPath>)> {
+    fn ink(&self, t: Affine, smooth: bool, alpha: f32) -> Ink {
         // The frame is outside the picture's own origin.
         let frame = |repeats: bool| if repeats { 0.0 } else { -1.0 };
-        let t =
-            t * self.transform * Affine::translate((frame(self.repeat.0), frame(self.repeat.1)));
-        if t.determinant() == 0.0 {
-            return None;
-        }
-        let px = self.bitmap.pixels();
-        let spread = match self.repeat {
-            (false, false) => SpreadMode::Pad,
-            _ => SpreadMode::Repeat,
+        let extend = |repeats: bool| if repeats { Extend::Repeat } else { Extend::Pad };
+        let sampler = ImageSampler {
+            x_extend: extend(self.repeat.0),
+            y_extend: extend(self.repeat.1),
+            quality: quality(smooth),
+            alpha,
         };
-        // Where it repeats in one direction, a band as wide or high as the picture is painted.
-        // "Far" is past any canvas at any scale worth painting, and exact in the rasterizer.
-        const FAR: f64 = 1e6;
-        let (w, h) = (f64::from(px.width()), f64::from(px.height()));
-        let within = match self.repeat {
-            (true, true) | (false, false) => None,
-            (true, false) => Some(KRect::new(-FAR, 0.0, FAR, h)),
-            (false, true) => Some(KRect::new(0.0, -FAR, w, FAR)),
-        };
-        let within = within.map(|r| t * r.to_path(0.1));
-        let quality = quality(smooth, t);
-        let shader = tiny_skia::Pattern::new(px.as_ref(), spread, quality, 1.0, affine(t));
-        Some((shader, within))
+        let frame = Affine::translate((frame(self.repeat.0), frame(self.repeat.1)));
+        Ink::image(self.bitmap.share(), sampler, t * self.transform * frame)
     }
 }
 
-/// How an image is sampled: smoothed unless the page turned that off, or its pixels fall on the
-/// canvas' own.
-pub(super) fn quality(smooth: bool, t: Affine) -> FilterQuality {
-    let [a, b, c, d, e, f] = t.as_coeffs();
-    let exact = [a, b, c, d] == [1.0, 0.0, 0.0, 1.0] && e.fract() == 0.0 && f.fract() == 0.0;
-    if smooth && !exact {
-        FilterQuality::Bilinear
+/// How an image is sampled: smoothed unless the page turned that off.
+pub(super) fn quality(smooth: bool) -> ImageQuality {
+    if smooth {
+        ImageQuality::Medium
     } else {
-        FilterQuality::Nearest
+        ImageQuality::Low
     }
 }
 
@@ -224,16 +206,10 @@ fn framed(
     if across && down {
         return Some(bitmap);
     }
-    let from = bitmap.pixels();
+    let (w, h) = bitmap.size();
     let (x, y) = (i32::from(!across), i32::from(!down));
-    let (w, h) = (from.width() + 2 * x as u32, from.height() + 2 * y as u32);
-    let mut out = Bitmap::new(&cx.st().canvases.budget, w, h)?;
-    let paint = tiny_skia::PixmapPaint {
-        blend_mode: tiny_skia::BlendMode::Source,
-        ..Default::default()
-    };
-    out.pixels_mut()
-        .draw_pixmap(x, y, from.as_ref(), &paint, Default::default(), None);
+    let mut out = Bitmap::new(&cx.st().canvases.budget, w + 2 * x as u32, h + 2 * y as u32)?;
+    raster::copy(bitmap.pixels(), out.pixels_mut(), (x, y));
     Some(Rc::new(out))
 }
 
@@ -288,13 +264,11 @@ pub mod canvas_fill_stroke_styles {
         Ok(())
     }
 
-    fn gradient(cx: &mut Cx<'_, '_, '_>, line: Line) -> Obj {
+    fn gradient(cx: &mut Cx<'_, '_, '_>, mut line: peniko::Gradient, turn: Affine) -> Obj {
+        line.interpolation_alpha_space = InterpolationAlphaSpace::Unpremultiplied;
         cx.alloc(
             Iface::CanvasGradient,
-            Slot::Gradient(Box::new(Gradient {
-                line,
-                stops: Vec::new(),
-            })),
+            Slot::Gradient(Box::new(Gradient { line, turn })),
         )
     }
 
@@ -306,10 +280,8 @@ pub mod canvas_fill_stroke_styles {
         x1: f64,
         y1: f64,
     ) -> R<Obj> {
-        Ok(gradient(
-            cx,
-            Line::Linear([x0, y0, x1, y1].map(|v| v as f32)),
-        ))
+        let line = peniko::Gradient::new_linear((x0, y0), (x1, y1));
+        Ok(gradient(cx, line, Affine::IDENTITY))
     }
 
     // The arity is the IDL's.
@@ -330,8 +302,8 @@ pub mod canvas_fill_stroke_styles {
                 format!("The radius provided ({}) is negative.", r0.min(r1)),
             ));
         }
-        let line = Line::Radial([x0, y0, r0, x1, y1, r1].map(|v| v as f32));
-        Ok(gradient(cx, line))
+        let line = peniko::Gradient::new_two_point_radial((x0, y0), r0 as f32, (x1, y1), r1 as f32);
+        Ok(gradient(cx, line, Affine::IDENTITY))
     }
 
     pub fn create_conic_gradient(
@@ -341,8 +313,8 @@ pub mod canvas_fill_stroke_styles {
         x: f64,
         y: f64,
     ) -> R<Obj> {
-        let line = Line::Conic([(start.to_degrees() % 360.0) as f32, x as f32, y as f32]);
-        Ok(gradient(cx, line))
+        let line = peniko::Gradient::new_sweep((x, y), 0.0, TAU);
+        Ok(gradient(cx, line, Affine::rotate_about(start, (x, y))))
     }
 
     /// `null` for an image that has not loaded.
@@ -412,8 +384,11 @@ pub mod canvas_gradient {
             ));
         };
         if let Some(Slot::Gradient(g)) = cx.st().slot_mut(this.slab()?) {
-            let at = g.stops.partition_point(|(o, _)| *o <= offset as f32);
-            g.stops.insert(at, (offset as f32, ink(&c)));
+            let stops = &mut g.line.stops;
+            let offset = offset as f32;
+            let at = stops.partition_point(|s| s.offset <= offset);
+            let color = srgb(&c).into();
+            stops.insert(at, ColorStop { offset, color });
         }
         Ok(())
     }

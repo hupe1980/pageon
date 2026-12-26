@@ -1,31 +1,30 @@
-//! Inline `<svg>`: the element's subtree is written out as SVG markup and parsed by usvg,
-//! then rasterized at its box size when painted. `<use href="#id">` targets defined elsewhere
-//! in the document (icon sprite sheets) are copied in, and the element's CSS `color` becomes
-//! the SVG's `currentColor`. Layout keeps only the markup; usvg parses it the first time the
-//! box is painted. Like SVG images, text uses the bundled fonts only and nested images resolve
-//! `data:` URLs only.
+//! Inline `<svg>`: the element's subtree is written out as SVG markup, parsed by usvg and drawn
+//! as shapes. `<use href="#id">` targets defined elsewhere in the document (icon sprite sheets)
+//! are copied in, and the element's CSS `color` becomes the SVG's `currentColor`. Layout keeps
+//! only the markup; usvg parses it the first time the box is painted. Like SVG images, text uses
+//! the bundled fonts only and nested images resolve `data:` URLs only.
 
-use std::cell::{Cell, OnceCell};
+use std::cell::OnceCell;
 use std::fmt::Write as _;
 use std::rc::Rc;
 
+use anyrender::PaintScene;
+use kurbo::{Affine, Rect};
 use pageon_dom::{Dom, Edge, Namespace, NodeData, NodeId};
 
 use crate::boxes::tree::redact;
-use crate::images::Decoded;
+use crate::images::SvgError;
+use crate::svg::Picture;
 
 /// Elements written out per `<svg>`; a bigger subtree is not painted.
 const MAX_ELEMENTS: usize = 20_000;
 /// Markup written out per `<svg>`.
 const MAX_MARKUP: usize = 2 << 20;
-/// Rasterized at twice the CSS size, so it stays sharp in 2× screenshots.
-const SUPERSAMPLE: f64 = 2.0;
-
 /// An inline SVG: its markup, parsed when first painted.
 pub(crate) struct InlineSvg {
-    markup: String,
-    tree: OnceCell<Option<resvg::usvg::Tree>>,
-    failed: Cell<bool>,
+    /// `None`: too much of it.
+    markup: Option<String>,
+    tree: OnceCell<Result<usvg::Tree, SvgError>>,
 }
 
 impl InlineSvg {
@@ -38,48 +37,44 @@ impl InlineSvg {
         root: &[(&str, String)],
         secrets: &[String],
         find: &mut dyn FnMut(&str) -> Option<NodeId>,
-    ) -> Option<Rc<Self>> {
-        Some(Rc::new(Self {
-            markup: markup(dom, svg, root, secrets, find)?,
+    ) -> Rc<Self> {
+        Rc::new(Self {
+            markup: markup(dom, svg, root, secrets, find),
             tree: OnceCell::new(),
-            failed: Cell::new(false),
-        }))
+        })
     }
 
-    /// Whether the rasterizer failed on it.
-    pub(crate) fn failed(&self) -> bool {
-        self.failed.get()
-    }
-
-    /// Rasterized for a content box of `width`×`height` CSS px, fitted inside it and centred
-    /// (the default `preserveAspectRatio`), at [`SUPERSAMPLE`]× that size. Returns the image
-    /// and the factor to draw it at.
-    pub(crate) fn raster(&self, width: f64, height: f64) -> Option<(Decoded, f64)> {
-        if !(width >= 1.0 && height >= 1.0) {
-            return None;
+    /// Draws it in its content box, fitted inside and centred (the default
+    /// `preserveAspectRatio`).
+    pub(crate) fn draw(
+        &self,
+        scene: &mut impl PaintScene,
+        picture: &Picture,
+        t: Affine,
+        content: Rect,
+    ) {
+        let (width, height) = (content.width(), content.height());
+        if !(width > 0.0 && height > 0.0) || !picture.sees(t, content) {
+            return;
         }
-        // Stay within the image limits: lower the factor for a big box.
-        let max = f64::from(crate::images::MAX_SIDE);
-        let budget = (crate::images::MAX_BYTES as f64 / 4.0 / (width * height)).sqrt();
-        let k = SUPERSAMPLE.min(max / width).min(max / height).min(budget);
-        let (w, h) = ((width * k).ceil() as u32, (height * k).ceil() as u32);
-        let tree = self
+        let Some(markup) = &self.markup else {
+            return picture.lose();
+        };
+        let tree = match self
             .tree
-            .get_or_init(|| crate::images::parse_svg(self.markup.as_bytes()).ok())
-            .as_ref()?;
+            .get_or_init(|| crate::images::parse_svg(markup.as_bytes()))
+        {
+            Ok(tree) => tree,
+            // No area: a browser draws nothing as well.
+            Err(SvgError::Empty) => return,
+            Err(_) => return picture.lose(),
+        };
         let size = tree.size();
-        let (sw, sh) = (f64::from(size.width()), f64::from(size.height()));
-        if sw <= 0.0 || sh <= 0.0 {
-            return None;
-        }
-        let s = (width * k / sw).min(height * k / sh);
-        let (dx, dy) = ((width * k - sw * s) / 2.0, (height * k - sh * s) / 2.0);
-        let t = resvg::tiny_skia::Transform::from_row(
-            s as f32, 0.0, 0.0, s as f32, dx as f32, dy as f32,
-        );
-        let drawn = crate::images::draw_svg(tree, t, w.max(1), h.max(1));
-        self.failed.set(drawn.is_none());
-        Some((drawn?, 1.0 / k))
+        let (w, h) = (f64::from(size.width()), f64::from(size.height()));
+        let s = (width / w).min(height / h);
+        let gap = kurbo::Vec2::new((width - w * s) / 2.0, (height - h * s) / 2.0);
+        let fit = Affine::translate(content.origin().to_vec2() + gap) * Affine::scale(s);
+        picture.draw(scene, tree, t * fit, t, content);
     }
 }
 
@@ -295,7 +290,7 @@ mod tests {
         (dom, svg)
     }
 
-    fn new(dom: &Dom, svg: NodeId, secrets: &[String]) -> Option<Rc<InlineSvg>> {
+    fn new(dom: &Dom, svg: NodeId, secrets: &[String]) -> Rc<InlineSvg> {
         InlineSvg::new(dom, svg, &[], secrets, &mut |_| None)
     }
 
@@ -304,33 +299,38 @@ mod tests {
         let (dom, svg) = svg_of(
             r#"<svg><text x="1" y="9" data-x="hunter2&quot;>">hunter2 &lt;b&gt; &amp;</text></svg>"#,
         );
-        let s = new(&dom, svg, &["hunter2".to_string()]).expect("svg");
-        assert!(!s.markup.contains("hunter2"), "{}", s.markup);
-        assert!(
-            s.markup.contains(r#"data-x="•••••••&quot;&gt;""#),
-            "{}",
-            s.markup
+        let s = new(&dom, svg, &["hunter2".to_string()]);
+        let markup = s.markup.as_deref().expect("markup");
+        assert!(!markup.contains("hunter2"), "{markup}");
+        assert!(markup.contains(r#"data-x="•••••••&quot;&gt;""#), "{markup}");
+        assert!(markup.contains("••••••• &lt;b&gt; &amp;"), "{markup}");
+        assert!(crate::images::parse_svg(markup.as_bytes()).is_ok());
+    }
+
+    /// The pixels of an SVG drawn on `side`×`side`, and how many were not drawn in full.
+    fn draw(svg: &InlineSvg, side: u32) -> (Vec<u8>, usize) {
+        use anyrender::ImageRenderer as _;
+        let picture = Picture::new((side, side), 1.0);
+        let mut out = Vec::new();
+        let content = Rect::new(0.0, 0.0, f64::from(side), f64::from(side));
+        anyrender_vello_cpu::VelloCpuImageRenderer::new(side, side).render_to_vec(
+            |scene| svg.draw(scene, &picture, Affine::IDENTITY, content),
+            &mut out,
         );
-        assert!(s.markup.contains("••••••• &lt;b&gt; &amp;"), "{}", s.markup);
-        assert!(crate::images::parse_svg(s.markup.as_bytes()).is_ok());
+        (out, picture.lost())
     }
 
     #[test]
-    fn oversized_subtrees_and_boxes_are_bounded() {
+    fn oversized_subtrees_are_left_out_and_counted() {
         let many = format!("<svg>{}</svg>", "<g></g>".repeat(MAX_ELEMENTS + 1));
         let (dom, svg) = svg_of(&many);
-        assert!(new(&dom, svg, &[]).is_none());
+        assert_eq!(draw(&new(&dom, svg, &[]), 4).1, 1);
         let (dom, svg) = svg_of(r#"<svg viewBox="0 0 1 1"><rect width="1" height="1"/></svg>"#);
-        let s = new(&dom, svg, &[]).expect("svg");
+        let s = new(&dom, svg, &[]);
         // Layout keeps markup only: nothing is parsed until the box is painted.
         assert!(s.tree.get().is_none());
-        // A box far beyond the image limits is drawn at a lower resolution, within them.
-        let (img, k) = s.raster(100_000.0, 100_000.0).expect("raster");
-        let crate::images::Decoded::Raster { width, height, .. } = img else {
-            panic!("failed")
-        };
-        assert!(u64::from(width) * u64::from(height) * 4 <= crate::images::MAX_BYTES);
-        assert!(width <= crate::images::MAX_SIDE && k > 1.0, "{width} {k}");
+        let (rgba, lost) = draw(&s, 4);
+        assert!(lost == 0 && rgba.chunks(4).all(|p| p == [0, 0, 0, 255]));
     }
 
     #[test]
@@ -348,11 +348,7 @@ mod tests {
             let (dom, svg) = svg_of(&format!(
                 r#"<svg width="4" height="4"><image href="{href}" width="4" height="4"/></svg>"#
             ));
-            let s = new(&dom, svg, &[]).expect("svg");
-            let (img, _) = s.raster(4.0, 4.0).expect("raster");
-            let crate::images::Decoded::Raster { rgba, .. } = img else {
-                panic!("failed")
-            };
+            let (rgba, _) = draw(&new(&dom, svg, &[]), 4);
             assert!(rgba.chunks(4).all(|p| p[3] == 0), "{href} was drawn");
         }
     }

@@ -113,7 +113,16 @@ fn paint(tree: &Tree) -> Vec<u8> {
     let mut renderer = anyrender_vello_cpu::VelloCpuImageRenderer::new(100, 100);
     let mut data = Vec::new();
     renderer.render_to_vec(
-        |scene| super::paint_scene(scene, tree, 1.0, 100, 100, 0, 0),
+        |scene| {
+            super::paint_scene(
+                scene,
+                tree,
+                1.0,
+                100,
+                100,
+                &std::rc::Rc::new(crate::svg::Picture::new((100, 100), 1.0)),
+            )
+        },
         &mut data,
     );
     data

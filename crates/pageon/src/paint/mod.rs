@@ -393,7 +393,6 @@ impl Document {
             );
             if l.visibility(f.owner) == Visibility::Visible {
                 canvases.lost += inner.lost;
-                canvases.shadowed += inner.shadowed;
             }
             l.embed(f.owner, child);
         }
@@ -411,7 +410,6 @@ impl Document {
             canvases.lost += usize::from(c.lost);
             if let Some((width, height, rgba)) = c.rgba {
                 l.set_picture(id, width, height, rgba);
-                canvases.shadowed += usize::from(c.shadowed);
             }
         });
     }
@@ -454,8 +452,6 @@ struct Canvases {
     drawable: Vec<NodeId>,
     /// How many show nothing for want of memory.
     lost: usize,
-    /// How many are painted without their shadows.
-    shadowed: usize,
 }
 
 impl Canvases {
@@ -464,12 +460,6 @@ impl Canvases {
             notes.push(format!(
                 "not painted: {} <canvas> (the page's pictures hold too much memory)",
                 self.lost
-            ));
-        }
-        if self.shadowed > 0 {
-            notes.push(format!(
-                "painted without their shadows: {} <canvas>",
-                self.shadowed
             ));
         }
     }
@@ -590,10 +580,10 @@ impl<E: Env> Tab<'_, E> {
         let scale = fit_budget(area, o.scale, o.budget, legend.as_deref())?;
         let mut px = layout.paint(area, scale).map_err(PaintError::Layout)?;
         canvases.notes(&mut notes);
-        let failed = layout.failed_svgs();
-        if failed > 0 {
+        let lost = layout.lost_svgs();
+        if lost > 0 {
             notes.push(format!(
-                "not painted: {failed} <svg> (they cannot be drawn)"
+                "not painted in full: {lost} <svg> (they cannot be drawn, or take too much memory)"
             ));
         }
         if o.mask {

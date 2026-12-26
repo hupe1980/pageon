@@ -386,8 +386,10 @@ impl Pass<'_> {
                     };
                     let (intrinsic_sizes, default_object_size) = match &node.special {
                         Special::Image(Some(image)) => match &**image {
-                            Decoded::Raster { width, height, .. } => {
-                                let (width, height) = (*width as f32, *height as f32);
+                            Decoded::Failed(_) => (IntrinsicSizes::default(), taffy::Size::ZERO),
+                            d => {
+                                let (width, height) = d.size();
+                                let (width, height) = (width as f32, height as f32);
                                 (
                                     IntrinsicSizes {
                                         width: Some(width),
@@ -397,7 +399,6 @@ impl Pass<'_> {
                                     DEFAULT_OBJECT_SIZE,
                                 )
                             }
-                            Decoded::Failed(_) => (IntrinsicSizes::default(), taffy::Size::ZERO),
                         },
                         // Not loaded (views load no images), no size from the page, and
                         // a text alternative: Chrome's 16×16 placeholder, so the image and

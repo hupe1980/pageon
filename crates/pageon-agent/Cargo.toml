@@ -5,6 +5,7 @@ edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
+homepage.workspace = true
 authors.workspace = true
 description = "Token-budgeted views of web pages for LLM agents: compact, quoted page text with stable element refs, diffs and search"
 readme = "README.md"

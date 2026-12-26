@@ -7,7 +7,8 @@ pub(crate) mod clip_path;
 mod form_controls;
 mod mask;
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
+use std::rc::Rc;
 use std::sync::Arc;
 
 use super::kurbo_css::CssBox;
@@ -17,13 +18,14 @@ use crate::boxes::paint::kurbo_css::NonUniformRoundedRectRadii;
 use crate::boxes::paint::layers::LayerManager;
 use crate::boxes::paint::paint_tree::Lifted;
 use crate::boxes::paint::sizing::compute_object_fit;
-use crate::boxes::paint::text::DrawTextContext;
+use crate::boxes::paint::text::{DrawTextContext, inline_fragments, stroke_text};
 use crate::boxes::tree::{
     BoxId as NodeId, ControlText, Kind, ListItemLayout, ListItemLayoutPosition, Marker, Node,
-    Special, Tree,
+    Special, TextBrush, Tree,
 };
 use crate::images::Decoded;
 use anyrender::{AntiAliasing, PaintScene};
+use foldhash::HashMap;
 use html5ever::local_name;
 
 use style::values::computed::BorderCornerRadius;
@@ -33,9 +35,12 @@ use style::{
 };
 
 use kurbo::{self, Affine, Insets, Point, Rect, Shape, Size, Vec2};
-use peniko::{self, Fill, ImageData, ImageSampler};
+use peniko::{self, Fill, ImageBrush};
 use style::values::generics::color::GenericColor;
 use taffy::Layout;
+
+/// Inline elements of a paragraph whose background is cut by their text; each looks at its whole line.
+const MAX_TEXT_CLIPS: usize = 1000;
 
 /// A view of the track positions reported by taffy in physical (left-to-right /
 /// top-to-bottom) order. Taffy reports tracks in logical order, which for RTL grid
@@ -108,17 +113,19 @@ pub struct Painter<'dom> {
     pub(crate) layer_manager: LayerManager,
     /// Reusable scratch allocations shared by all text layouts painted for this document.
     pub(crate) draw_text_context: RefCell<DrawTextContext>,
+    /// What the SVGs of the picture may still cost, frames included.
+    pub(crate) picture: Rc<crate::svg::Picture>,
 }
 
 impl<'dom> Painter<'dom> {
     /// A painter for the given tree.
-    pub fn new(
+    pub(crate) fn new(
         dom: &'dom Tree,
         scale: f64,
         width: u32,
         height: u32,
-        initial_x: f64,
-        initial_y: f64,
+        (initial_x, initial_y): (f64, f64),
+        picture: Rc<crate::svg::Picture>,
     ) -> Self {
         let layer_manager = LayerManager::default();
         let root_element_id = super::root_element(dom);
@@ -133,6 +140,7 @@ impl<'dom> Painter<'dom> {
             root_element_id,
             layer_manager,
             draw_text_context: RefCell::new(DrawTextContext::default()),
+            picture,
         }
     }
 
@@ -439,7 +447,7 @@ impl<'dom> Painter<'dom> {
                     backdrop_filter,
                     |scene| {
                         if !unseen {
-                            cx.draw_background(scene);
+                            cx.draw_background(scene, |scene| cx.mask_with_text(scene));
                             cx.draw_inset_box_shadow(scene);
                             cx.draw_table_row_backgrounds(scene);
                             cx.draw_table_borders(scene);
@@ -581,44 +589,13 @@ fn to_image_quality(image_rendering: ImageRendering) -> peniko::ImageQuality {
     }
 }
 
-/// A decoded raster image as an image brush (straight-alpha RGBA8)
-fn to_peniko_image(image: &Decoded, quality: peniko::ImageQuality) -> peniko::ImageBrush {
-    let (width, height) = image_size(image);
-    let data = match image {
-        Decoded::Raster { rgba, .. } => peniko::Blob::new(rgba.clone()),
-        Decoded::Failed(_) => peniko::Blob::new(Arc::new(Vec::<u8>::new())),
-    };
-    peniko::ImageBrush {
-        image: ImageData {
-            data,
-            format: peniko::ImageFormat::Rgba8,
-            width,
-            height,
-            alpha_type: peniko::ImageAlphaType::Alpha,
-        },
-        sampler: ImageSampler {
-            x_extend: peniko::Extend::Repeat,
-            y_extend: peniko::Extend::Repeat,
-            quality,
-            alpha: 1.0,
-        },
-    }
-}
-
-/// A decoded image drawn once: its edges do not take colour from the opposite side.
-fn whole_image(image: &Decoded, quality: peniko::ImageQuality) -> peniko::ImageBrush {
-    let mut brush = to_peniko_image(image, quality);
-    brush.sampler.x_extend = peniko::Extend::Pad;
-    brush.sampler.y_extend = peniko::Extend::Pad;
-    brush
-}
-
-/// A decoded image's size in pixels
-fn image_size(image: &Decoded) -> (u32, u32) {
-    match image {
-        Decoded::Raster { width, height, .. } => (*width, *height),
-        Decoded::Failed(_) => (0, 0),
-    }
+/// Maps an SVG's units to an area it fills.
+fn filling(tree: &usvg::Tree, area: Rect) -> Affine {
+    Affine::translate(area.origin().to_vec2())
+        * Affine::scale_non_uniform(
+            area.width() / f64::from(tree.size().width()),
+            area.height() / f64::from(tree.size().height()),
+        )
 }
 
 /// A context of loaded and hot data to draw the element from
@@ -635,6 +612,99 @@ struct ElementCx<'dom> {
 }
 
 impl ElementCx<'_> {
+    /// Draws the backgrounds of the inline elements behind their text. One that goes over
+    /// several lines has one background, cut into the lines.
+    fn draw_inline_backgrounds(
+        &self,
+        scene: &mut impl PaintScene,
+        layout: &parley::Layout<TextBrush>,
+        transform: Affine,
+    ) {
+        let dom = self.context.dom;
+        let cx = |id: NodeId, size: Size, transform| {
+            let mut layout = Layout::new();
+            layout.size = taffy::Size {
+                width: (size.width / self.scale) as f32,
+                height: (size.height / self.scale) as f32,
+            };
+            self.context.element_cx(&dom[id], layout, transform)
+        };
+        let fragments = inline_fragments(layout.lines(), dom, self.node.id, |id| {
+            !super::unseen(dom, id)
+                && dom[id].primary_styles().is_some()
+                && cx(id, Size::ZERO, transform).has_background()
+        });
+        // How wide each element is on all its lines, and on those before.
+        let mut widths: HashMap<NodeId, (f64, f64)> = HashMap::default();
+        for f in &fragments {
+            widths.entry(f.node_id).or_default().0 += f.rect.width();
+        }
+        let masks = Cell::new(0);
+        for f in &fragments {
+            let (all, done) = widths.entry(f.node_id).or_default();
+            let (all, before) = (*all, *done);
+            *done += f.rect.width();
+            let at = transform * Affine::translate((f.rect.x0 - before, f.rect.y0));
+            let cx = cx(f.node_id, Size::new(all, f.rect.height()), at);
+            let cut = all > f.rect.width();
+            if cut {
+                scene.push_clip_layer(Fill::NonZero, transform, &f.rect);
+            }
+            cx.draw_background(scene, |scene| {
+                masks.set(masks.get() + 1);
+                if masks.get() <= MAX_TEXT_CLIPS {
+                    let line = layout.get(f.line).into_iter();
+                    self.mask_with_lines(scene, line, transform, f.node_id);
+                }
+            });
+            if cut {
+                scene.pop_layer();
+            }
+        }
+    }
+
+    /// The text inside `node_id` in black.
+    fn mask_with_lines<'a>(
+        &self,
+        scene: &mut impl PaintScene,
+        lines: impl Iterator<Item = parley::Line<'a, TextBrush>>,
+        transform: Affine,
+        node_id: NodeId,
+    ) {
+        stroke_text(
+            scene,
+            lines,
+            self.context.dom,
+            transform,
+            self.scale,
+            self.node.id,
+            Some(node_id),
+            &mut self.context.draw_text_context.borrow_mut(),
+        );
+    }
+
+    /// The text of the element and of the boxes in it, in black.
+    fn mask_with_text(&self, scene: &mut impl PaintScene) {
+        let layout = self.node.final_layout();
+        if let Some(text) = &self.node.inline_layout {
+            let x = f64::from(layout.border.left + layout.padding.left);
+            let y = f64::from(layout.border.top + layout.padding.top + text.block_offset);
+            let at = self.transform * Affine::translate((x * self.scale, y * self.scale));
+            self.mask_with_lines(scene, text.layout.lines(), at, self.node.id);
+        }
+        for &id in self.node.paint_children.borrow().iter().flatten() {
+            let child = &self.context.dom[id];
+            if super::unseen(self.context.dom, id) {
+                continue;
+            }
+            let at = self.transform
+                * Affine::translate(child.position() * self.scale)
+                * child.transform.get().unwrap_or_default();
+            let cx = self.context.element_cx(child, *child.final_layout(), at);
+            cx.mask_with_text(scene);
+        }
+    }
+
     fn draw_inline_layout(&self, scene: &mut impl PaintScene, pos: Point) {
         if self.node.is_inline_root() {
             let text_layout = self
@@ -652,25 +722,18 @@ impl ElementCx<'_> {
             let transform =
                 self.transform * Affine::translate((pos.x * self.scale, pos.y * self.scale));
 
-            // Render inline element backgrounds (e.g. `<span style="background: ...">`)
-            // behind the text and selection highlight.
-            crate::boxes::paint::text::draw_inline_backgrounds(
-                scene,
-                text_layout.layout.lines(),
-                self.context.dom,
-                transform,
-                self.node.id,
-            );
+            self.draw_inline_backgrounds(scene, &text_layout.layout, transform);
 
             // Render text
             let mut draw_text_context = self.context.draw_text_context.borrow_mut();
-            crate::boxes::paint::text::stroke_text(
+            stroke_text(
                 scene,
                 text_layout.layout.lines(),
                 self.context.dom,
                 transform,
                 self.scale,
                 self.node.id,
+                None,
                 &mut draw_text_context,
             );
         }
@@ -702,13 +765,14 @@ impl ElementCx<'_> {
 
             // Render text
             let mut draw_text_context = self.context.draw_text_context.borrow_mut();
-            crate::boxes::paint::text::stroke_text(
+            stroke_text(
                 scene,
                 input_data.layout.lines(),
                 self.context.dom,
                 transform,
                 self.scale,
                 self.node.id,
+                None,
                 &mut draw_text_context,
             );
         }
@@ -763,13 +827,14 @@ impl ElementCx<'_> {
                 self.transform * Affine::translate((pos.x * self.scale, pos.y * self.scale));
 
             let mut draw_text_context = self.context.draw_text_context.borrow_mut();
-            crate::boxes::paint::text::stroke_text(
+            stroke_text(
                 scene,
                 layout.lines(),
                 self.context.dom,
                 transform,
                 self.scale,
                 self.node.id,
+                None,
                 &mut draw_text_context,
             );
         }
@@ -876,28 +941,21 @@ impl ElementCx<'_> {
             self.scale,
             width,
             height,
-            translation.x + self.frame.content_box.origin().x,
-            translation.y + self.frame.content_box.origin().y,
+            (
+                translation.x + self.frame.content_box.origin().x,
+                translation.y + self.frame.content_box.origin().y,
+            ),
+            self.picture.clone(),
         );
         painter.paint_scene(scene);
     }
 
     fn draw_image(&self, scene: &mut impl PaintScene) {
         if let Special::Svg(svg) = &self.node.special {
-            let content = self.frame.content_box;
-            if let Some((image, k)) = svg.raster(content.width(), content.height()) {
-                let transform = self
-                    .transform
-                    .pre_translate(content.origin().to_vec2())
-                    .pre_scale(k);
-                scene.draw_image(
-                    whole_image(&image, peniko::ImageQuality::High).as_ref(),
-                    transform,
-                );
-            }
+            svg.draw(scene, &self.picture, self.transform, self.frame.content_box);
             return;
         }
-        if let Some(image) = self.node.raster_image_data() {
+        if let Some(image) = self.node.decoded_image() {
             let width = self.frame.content_box.width() as u32;
             let height = self.frame.content_box.height() as u32;
             let x = self.frame.content_box.origin().x;
@@ -913,7 +971,7 @@ impl ElementCx<'_> {
                 width: width as f32,
                 height: height as f32,
             };
-            let (image_width, image_height) = image_size(image);
+            let (image_width, image_height) = image.size();
             let object_size = taffy::Size {
                 width: image_width as f32,
                 height: image_height as f32,
@@ -944,7 +1002,24 @@ impl ElementCx<'_> {
                 x_offset.px(),
                 y_offset.px(),
                 |scene| {
-                    scene.draw_image(whole_image(image, quality).as_ref(), transform);
+                    match image {
+                        // Its edges take no colour from the opposite side.
+                        Decoded::Raster(image) => {
+                            let brush = ImageBrush::new(image.clone()).with_quality(quality);
+                            scene.draw_image(brush.as_ref(), transform);
+                        }
+                        Decoded::Svg { tree, .. } => {
+                            let area = Rect::new(0.0, 0.0, image_width.into(), image_height.into());
+                            self.picture.draw(
+                                scene,
+                                tree,
+                                transform * filling(tree, area),
+                                transform,
+                                area,
+                            );
+                        }
+                        Decoded::Failed(_) => {}
+                    }
                 },
             );
         }

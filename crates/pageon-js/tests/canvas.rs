@@ -50,7 +50,7 @@ fn no_drawing_call_takes_long_or_panics() {
     let (mut e, realm) = engine();
     let script = include_str!("canvas/extreme.js");
     run(&mut e, realm, &format!("{{{script}}}"));
-    for _ in 0..4000 {
+    for _ in 0..40_000 {
         let start = Instant::now();
         let name = run(&mut e, realm, "step()");
         assert!(!name.contains("threw"), "{name}");

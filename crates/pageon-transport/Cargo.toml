@@ -5,6 +5,7 @@ edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
+homepage.workspace = true
 authors.workspace = true
 description = "HTTP/1.1, HTTP/2, TLS and WebSocket client with vetted dialing, proxies and an optional Chrome TLS and HTTP/2 fingerprint"
 readme = "README.md"

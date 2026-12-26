@@ -1,20 +1,20 @@
-//! Canvas 2D: `<canvas>`, `OffscreenCanvas` and their contexts, drawn with tiny-skia and the
-//! bundled fonts, 8 bits a channel, sRGB.
+//! Canvas 2D: `<canvas>`, `OffscreenCanvas` and their contexts, drawn with `vello_cpu` and
+//! the bundled fonts, 8 bits a channel, sRGB. Each call is drawn at once.
 //!
 //! - `mod`: the elements, the drawing state and its attributes;
-//! - `raster`: what draws: shapes, strokes, text, clips, compositing;
-//! - `path`: `Path2D` and path building; `style`: colours, gradients, patterns;
+//! - `raster`: what draws: shapes, strokes, text, clips, compositing, shadows;
+//! - `path`: `Path2D` and path building; `paint`: colours, gradients, patterns;
 //! - `image`: `drawImage`, `ImageBitmap`, `ImageData`, PNG, and the memory all of it may hold.
 //!
-//! Shadows are not drawn (a screenshot's notes say so), `filter` is absent.
+//! `filter` is absent.
 
 use std::collections::BTreeMap;
 use std::rc::Rc;
 
-use kurbo::Affine;
+use kurbo::{Affine, Cap, Join};
 use pageon_dom::NodeId;
 use style::color::AbsoluteColor;
-use tiny_skia::{BlendMode, FillRule, LineCap, LineJoin};
+use vello_cpu::peniko::{BlendMode, Color, Compose, Fill, Mix};
 
 use super::gone;
 use crate::cv::{self, Cx, Error, Obj, R, Value};
@@ -100,8 +100,6 @@ pub struct Canvas {
     bitmap: Option<Bitmap>,
     /// The picture found no room in the realm's memory: the context counts as lost.
     lost: bool,
-    /// Something was drawn with a shadow, which pageon leaves out.
-    shadowed: bool,
     path: Path,
     state: State,
     stack: Vec<State>,
@@ -118,11 +116,6 @@ impl Canvas {
         self.lost
     }
 
-    /// Whether a shadow was left out.
-    pub(crate) fn shadowed(&self) -> bool {
-        self.shadowed
-    }
-
     /// A blank canvas with a fresh state, as `reset()` and a new size leave it.
     fn reset(&mut self) {
         *self = Self {
@@ -137,7 +130,9 @@ impl Canvas {
     fn blank(&self, budget: &Budget) -> Option<Bitmap> {
         let mut b = Bitmap::new(budget, self.size.0, self.size.1)?;
         if self.opaque {
-            b.pixels_mut().fill(tiny_skia::Color::BLACK);
+            b.pixels_mut()
+                .data_mut()
+                .fill(Color::BLACK.premultiply().to_rgba8());
         }
         Some(b)
     }
@@ -158,8 +153,8 @@ struct State {
     fill: Style,
     stroke: Style,
     line_width: f64,
-    cap: LineCap,
-    join: LineJoin,
+    cap: Cap,
+    join: Join,
     miter: f64,
     dash: Vec<f64>,
     dash_offset: f64,
@@ -182,13 +177,13 @@ impl Default for State {
             fill: Style::Color(AbsoluteColor::BLACK),
             stroke: Style::Color(AbsoluteColor::BLACK),
             line_width: 1.0,
-            cap: LineCap::Butt,
-            join: LineJoin::Miter,
+            cap: Cap::Butt,
+            join: Join::Miter,
             miter: 10.0,
             dash: Vec::new(),
             dash_offset: 0.0,
             alpha: 1.0,
-            composite: (BlendMode::SourceOver, "source-over"),
+            composite: (BlendMode::default(), "source-over"),
             transform: Affine::IDENTITY,
             clip: None,
             font: pageon_layout::CanvasFont::default(),
@@ -260,11 +255,6 @@ fn snapshot(cx: &Cx<'_, '_, '_>, t: Target) -> Option<Rc<Bitmap>> {
 
 fn finite(v: &[f64]) -> bool {
     v.iter().all(|x| x.is_finite())
-}
-
-fn affine(t: Affine) -> tiny_skia::Transform {
-    let [a, b, c, d, e, f] = t.as_coeffs().map(|v| v as f32);
-    tiny_skia::Transform::from_row(a, b, c, d, e, f)
 }
 
 /// A matrix given as a dictionary: `a` and `m11` are two names for one member.
@@ -630,33 +620,41 @@ pub mod canvas_transform {
 pub mod canvas_compositing {
     use super::*;
 
+    const fn compose(c: Compose) -> BlendMode {
+        BlendMode::new(Mix::Normal, c)
+    }
+
+    const fn mix(m: Mix) -> BlendMode {
+        BlendMode::new(m, Compose::SrcOver)
+    }
+
     const MODES: &[(BlendMode, &str)] = &[
-        (BlendMode::SourceOver, "source-over"),
-        (BlendMode::SourceIn, "source-in"),
-        (BlendMode::SourceOut, "source-out"),
-        (BlendMode::SourceAtop, "source-atop"),
-        (BlendMode::DestinationOver, "destination-over"),
-        (BlendMode::DestinationIn, "destination-in"),
-        (BlendMode::DestinationOut, "destination-out"),
-        (BlendMode::DestinationAtop, "destination-atop"),
-        (BlendMode::Plus, "lighter"),
-        (BlendMode::Source, "copy"),
-        (BlendMode::Xor, "xor"),
-        (BlendMode::Multiply, "multiply"),
-        (BlendMode::Screen, "screen"),
-        (BlendMode::Overlay, "overlay"),
-        (BlendMode::Darken, "darken"),
-        (BlendMode::Lighten, "lighten"),
-        (BlendMode::ColorDodge, "color-dodge"),
-        (BlendMode::ColorBurn, "color-burn"),
-        (BlendMode::HardLight, "hard-light"),
-        (BlendMode::SoftLight, "soft-light"),
-        (BlendMode::Difference, "difference"),
-        (BlendMode::Exclusion, "exclusion"),
-        (BlendMode::Hue, "hue"),
-        (BlendMode::Saturation, "saturation"),
-        (BlendMode::Color, "color"),
-        (BlendMode::Luminosity, "luminosity"),
+        (compose(Compose::SrcOver), "source-over"),
+        (compose(Compose::SrcIn), "source-in"),
+        (compose(Compose::SrcOut), "source-out"),
+        (compose(Compose::SrcAtop), "source-atop"),
+        (compose(Compose::DestOver), "destination-over"),
+        (compose(Compose::DestIn), "destination-in"),
+        (compose(Compose::DestOut), "destination-out"),
+        (compose(Compose::DestAtop), "destination-atop"),
+        (compose(Compose::Plus), "lighter"),
+        (compose(Compose::Copy), "copy"),
+        (compose(Compose::Xor), "xor"),
+        (mix(Mix::Multiply), "multiply"),
+        (mix(Mix::Screen), "screen"),
+        (mix(Mix::Overlay), "overlay"),
+        (mix(Mix::Darken), "darken"),
+        (mix(Mix::Lighten), "lighten"),
+        (mix(Mix::ColorDodge), "color-dodge"),
+        (mix(Mix::ColorBurn), "color-burn"),
+        (mix(Mix::HardLight), "hard-light"),
+        (mix(Mix::SoftLight), "soft-light"),
+        (mix(Mix::Difference), "difference"),
+        (mix(Mix::Exclusion), "exclusion"),
+        (mix(Mix::Hue), "hue"),
+        (mix(Mix::Saturation), "saturation"),
+        (mix(Mix::Color), "color"),
+        (mix(Mix::Luminosity), "luminosity"),
     ];
 
     pub fn get_global_alpha(cx: &mut Cx<'_, '_, '_>, this: Obj) -> R<f64> {
@@ -707,7 +705,7 @@ pub mod canvas_image_smoothing {
     }
 }
 
-/// `CanvasShadowStyles`: kept, and not drawn.
+/// `CanvasShadowStyles`.
 pub mod canvas_shadow_styles {
     use super::*;
 
@@ -774,9 +772,9 @@ pub mod canvas_path_drawing_styles {
     pub fn get_line_cap(cx: &mut Cx<'_, '_, '_>, this: Obj) -> R<String> {
         with(cx, this, |c| {
             match c.state.cap {
-                LineCap::Butt => "butt",
-                LineCap::Round => "round",
-                LineCap::Square => "square",
+                Cap::Butt => "butt",
+                Cap::Round => "round",
+                Cap::Square => "square",
             }
             .into()
         })
@@ -784,9 +782,9 @@ pub mod canvas_path_drawing_styles {
 
     pub fn set_line_cap(cx: &mut Cx<'_, '_, '_>, this: Obj, v: String) -> R<()> {
         let cap = match v.as_str() {
-            "butt" => LineCap::Butt,
-            "round" => LineCap::Round,
-            "square" => LineCap::Square,
+            "butt" => Cap::Butt,
+            "round" => Cap::Round,
+            "square" => Cap::Square,
             _ => return Ok(()),
         };
         with(cx, this, |c| c.state.cap = cap)
@@ -795,9 +793,9 @@ pub mod canvas_path_drawing_styles {
     pub fn get_line_join(cx: &mut Cx<'_, '_, '_>, this: Obj) -> R<String> {
         with(cx, this, |c| {
             match c.state.join {
-                LineJoin::Round => "round",
-                LineJoin::Bevel => "bevel",
-                LineJoin::Miter | LineJoin::MiterClip => "miter",
+                Join::Round => "round",
+                Join::Bevel => "bevel",
+                Join::Miter => "miter",
             }
             .into()
         })
@@ -805,9 +803,9 @@ pub mod canvas_path_drawing_styles {
 
     pub fn set_line_join(cx: &mut Cx<'_, '_, '_>, this: Obj, v: String) -> R<()> {
         let join = match v.as_str() {
-            "round" => LineJoin::Round,
-            "bevel" => LineJoin::Bevel,
-            "miter" => LineJoin::Miter,
+            "round" => Join::Round,
+            "bevel" => Join::Bevel,
+            "miter" => Join::Miter,
             _ => return Ok(()),
         };
         with(cx, this, |c| c.state.join = join)

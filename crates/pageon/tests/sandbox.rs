@@ -101,6 +101,49 @@ fn dropping_a_session_ends_its_run() {
     assert!(elapsed < Duration::from_secs(5), "cleanup took {elapsed:?}");
 }
 
+/// The page keeps its process busy, so nobody reads the closed channel.
+#[test]
+fn a_busy_content_process_ends_with_its_browser() {
+    let file = std::env::temp_dir().join(format!("pageon-busy-{}.html", std::process::id()));
+    std::fs::write(&file, "<script>for (;;) {}</script>".repeat(20)).expect("write");
+    let mut browser = std::process::Command::new(env!("CARGO_BIN_EXE_pageon"))
+        .arg("fetch")
+        .arg(&file)
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .spawn()
+        .expect("spawn");
+    // The first live process whose parent (0) or own (1) number is `id`.
+    let find = |column: usize, id: &str| {
+        let out = std::process::Command::new("ps")
+            .args(["-A", "-o", "ppid=,pid=,stat="])
+            .output()
+            .expect("ps");
+        String::from_utf8_lossy(&out.stdout).lines().find_map(|l| {
+            let f: Vec<_> = l.split_whitespace().collect();
+            (f[column] == id && !f[2].starts_with('Z')).then(|| f[1].to_string())
+        })
+    };
+    let pause = || std::thread::sleep(std::time::Duration::from_millis(50));
+    let content = (0..200)
+        .find_map(|_| {
+            pause();
+            find(0, &browser.id().to_string())
+        })
+        .expect("a content process");
+    // Into the scripts, which run for seconds.
+    std::thread::sleep(std::time::Duration::from_millis(1500));
+    assert!(find(1, &content).is_some(), "the page is done already");
+    browser.kill().expect("kill");
+    let _ = browser.wait();
+    let gone = (0..60).any(|_| {
+        pause();
+        find(1, &content).is_none()
+    });
+    let _ = std::fs::remove_file(&file);
+    assert!(gone, "process {content} goes on alone");
+}
+
 #[test]
 fn a_killed_content_process_is_reported() {
     use std::time::{Duration, Instant};

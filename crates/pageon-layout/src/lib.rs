@@ -30,7 +30,10 @@ mod inline_svg;
 mod intersection;
 mod media;
 mod metrics;
+pub mod near;
 mod paint;
+mod svg;
+mod svg_size;
 
 use boxes::tree::{BoxId, Special, Tree};
 use pageon_dom::{Dom, NodeId};
@@ -372,6 +375,8 @@ pub struct Layout {
     /// Boxes that clip their content (found on first use).
     clippers: std::cell::OnceCell<foldhash::HashMap<BoxId, actionability::Clip>>,
     error: Option<String>,
+    /// SVGs the last paint did not draw in full.
+    lost_svgs: usize,
     /// Laid out (not only styled).
     boxes: bool,
     /// A styles-only layout keeps the last laid-out tree (and its viewport) for the next
@@ -605,6 +610,7 @@ impl Layout {
             transformed: std::cell::Cell::new(false),
             clippers: std::cell::OnceCell::new(),
             error,
+            lost_svgs: 0,
             boxes,
             held,
         };

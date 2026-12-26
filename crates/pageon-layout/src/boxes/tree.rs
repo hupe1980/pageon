@@ -207,7 +207,7 @@ pub(crate) enum Special {
     None,
     /// An image (`<img>`, `<input type=image>`): the decoded image, when known.
     Image(Option<Arc<Decoded>>),
-    /// An inline `<svg>`, parsed (rasterized when painted).
+    /// An inline `<svg>`, parsed when painted.
     Svg(std::rc::Rc<crate::inline_svg::InlineSvg>),
     /// A text control (`<input>` of a text type, `<textarea>`).
     TextInput(Box<ControlText>),
@@ -1448,11 +1448,8 @@ impl Tree {
                     .get(want)
                     .copied()
                 };
-                if let Some(svg) =
-                    crate::inline_svg::InlineSvg::new(dom, id, &root, b.redact, &mut find)
-                {
-                    self.nodes[me].special = Special::Svg(svg);
-                }
+                let svg = crate::inline_svg::InlineSvg::new(dom, id, &root, b.redact, &mut find);
+                self.nodes[me].special = Special::Svg(svg);
             }
             "img" => {
                 // A pending or failed image keeps its box. Only copy alternative
@@ -1542,14 +1539,14 @@ impl Tree {
             None => url::Url::parse(url).ok().map(|u| u.to_string()),
         };
         let found = match abs.as_ref().map(|a| (images.get(a), a)) {
-            Some((Some(d @ Decoded::Raster { .. }), _)) => Some(Arc::new(d.clone())),
+            Some((Some(Decoded::Failed(_)), _)) | None => None,
+            Some((Some(d), _)) => Some(Arc::new(d.clone())),
             Some((None, a)) => {
                 if !self.wanted.contains(a) {
                     self.wanted.push(a.clone());
                 }
                 None
             }
-            Some((Some(Decoded::Failed(_)), _)) | None => None,
         };
         self.applied += usize::from(found.is_some());
         self.looked_up.insert(url.to_string(), found.clone());
@@ -1745,8 +1742,8 @@ fn node_sig(tree: &Tree, id: BoxId) -> u64 {
         Special::None => 0u8.hash(&mut h),
         // Layout reads an image's intrinsic size, not its pixels.
         Special::Image(Some(d)) => match &**d {
-            Decoded::Raster { width, height, .. } => (1u8, *width, *height).hash(&mut h),
             Decoded::Failed(_) => 2u8.hash(&mut h),
+            d => (1u8, d.size()).hash(&mut h),
         },
         Special::Image(None) => 3u8.hash(&mut h),
         // Its size comes from attributes and style, both hashed above.

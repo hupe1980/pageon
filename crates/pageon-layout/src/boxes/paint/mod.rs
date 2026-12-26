@@ -61,10 +61,9 @@ pub(crate) fn paint_scene(
     scale: f64,
     width: u32,
     height: u32,
-    x_offset: u32,
-    y_offset: u32,
+    picture: &std::rc::Rc<crate::svg::Picture>,
 ) {
-    let generator = Painter::new(tree, scale, width, height, x_offset as f64, y_offset as f64);
+    let generator = Painter::new(tree, scale, width, height, (0.0, 0.0), picture.clone());
     generator.paint_scene(scene);
 }
 
@@ -127,7 +126,7 @@ fn clips(tree: &Tree, n: &Node) -> (bool, bool) {
         b.overflow_x != Overflow::Visible,
         b.overflow_y != Overflow::Visible,
     );
-    let replaced = n.raster_image_data().is_some()
+    let replaced = n.decoded_image().is_some()
         || matches!(
             n.special,
             Special::Svg(_) | Special::SubDocument(_) | Special::TextInput(_)
@@ -379,11 +378,11 @@ impl Node {
     }
 
     /// The decoded image of an `<img>` (or `<input type=image>`), when known.
-    pub(crate) fn raster_image_data(&self) -> Option<&crate::images::Decoded> {
+    pub(crate) fn decoded_image(&self) -> Option<&crate::images::Decoded> {
         match &self.special {
             Special::Image(Some(image)) => match &**image {
-                d @ crate::images::Decoded::Raster { .. } => Some(d),
                 crate::images::Decoded::Failed(_) => None,
+                d => Some(d),
             },
             _ => None,
         }

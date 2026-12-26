@@ -5,6 +5,7 @@ edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
+homepage.workspace = true
 authors.workspace = true
 description = "Arena HTML DOM for a browser engine: html5ever parsing, shadow trees and handles that never alias"
 readme = "README.md"

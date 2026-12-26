@@ -5,6 +5,7 @@ edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
+homepage.workspace = true
 authors.workspace = true
 description = "CSS styling for a browser engine: Stylo on pageon's DOM with change-log driven restyling"
 readme = "README.md"

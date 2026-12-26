@@ -1,12 +1,13 @@
 //! Adapted from Blitz (blitz-paint `src/render/background.rs`, MIT OR Apache-2.0).
 
-use super::{ElementCx, image_size, to_image_quality, to_peniko_image};
+use super::mask::ALMOST_OPAQUE;
+use super::{ElementCx, filling, to_image_quality};
 use crate::boxes::paint::color::{Color, ToColorColor};
 use crate::boxes::paint::gradient::to_peniko_gradient;
 use crate::images::Decoded;
 use anyrender::{AntiAliasing, PaintScene};
 use kurbo::{self, Affine, BezPath, Point, Rect, Shape, Size, Vec2};
-use peniko::{self, Fill};
+use peniko::{self, BlendMode, Compose, Fill, Mix};
 use style::servo_arc::Arc;
 use style::{
     properties::{
@@ -48,7 +49,7 @@ impl From<StyloBackgroundClip> for BoxModelBox {
 
             // TODO: support BorderArea
             StyloBackgroundClip::BorderArea => Self::BorderBox,
-            // Text clipping is not painted: the box shows the background.
+            // Also cut by the text, see `draw_background`.
             StyloBackgroundClip::BorderAreaText | StyloBackgroundClip::Text => Self::BorderBox,
         }
     }
@@ -123,8 +124,58 @@ impl<'a> ImageLayerStyles<'a> {
 }
 
 impl ElementCx<'_> {
-    pub(super) fn draw_background(&self, scene: &mut impl PaintScene) {
+    /// Whether the element has a background to paint.
+    pub(super) fn has_background(&self) -> bool {
+        let styles = self.style.get_background();
+        let color = styles
+            .background_color
+            .resolve_to_absolute(&self.style.slow_clone_color());
+        color.alpha > 0.0
+            || (styles.background_image.0.iter()).any(|i| !matches!(i, GenericImage::None))
+    }
+
+    /// Draws the background, colour first. Layers with `background-clip: text` are cut by what
+    /// `text` draws.
+    pub(super) fn draw_background<S: PaintScene>(&self, scene: &mut S, text: impl Fn(&mut S)) {
+        if !self.has_background() {
+            return;
+        }
         let bg_styles = &self.style.get_background();
+        let by_text = |idx: usize| {
+            matches!(
+                get_cyclic(&bg_styles.background_clip.0, idx),
+                StyloBackgroundClip::Text | StyloBackgroundClip::BorderAreaText
+            )
+        };
+        let area = self.frame.border_box_path();
+        let turn = |scene: &mut S, open: &mut bool, want: bool| {
+            if want && !*open {
+                scene.push_layer(
+                    Fill::NonZero,
+                    Mix::Normal,
+                    ALMOST_OPAQUE,
+                    self.transform,
+                    &area,
+                    None,
+                    None,
+                );
+            } else if *open && !want {
+                scene.push_layer(
+                    Fill::NonZero,
+                    BlendMode::new(Mix::Normal, Compose::DestIn),
+                    1.0,
+                    self.transform,
+                    &self.around(),
+                    None,
+                    None,
+                );
+                text(scene);
+                scene.pop_layer();
+                scene.pop_layer();
+            }
+            *open = want;
+        };
+        let mut open = false;
         let image_data = &self.node.background_images;
         let layer_count = bg_styles.background_image.0.len();
 
@@ -134,6 +185,7 @@ impl ElementCx<'_> {
         let background_clip_path = self.box_path(background_clip);
 
         // Draw background color (if any)
+        turn(scene, &mut open, by_text(layer_count - 1));
         self.draw_solid_bg(scene, &background_clip_path);
 
         for idx in (0..layer_count).rev() {
@@ -143,6 +195,7 @@ impl ElementCx<'_> {
             }
             let background_clip_path = self.box_path(layer.clip);
 
+            turn(scene, &mut open, by_text(idx));
             self.context.layer_manager.maybe_with_layer(
                 scene,
                 true,
@@ -156,6 +209,7 @@ impl ElementCx<'_> {
                 },
             );
         }
+        turn(scene, &mut open, false);
     }
 
     /// The path of the given CSS box model box for this element
@@ -184,7 +238,7 @@ impl ElementCx<'_> {
             }
             GenericImage::Gradient(gradient) => self.draw_gradient_layer(scene, gradient, layer),
             GenericImage::Url(_) => {
-                self.draw_raster_image_layer(scene, layer);
+                self.draw_url_layer(scene, layer);
             }
             GenericImage::LightDark(_) => {
                 // TODO: Implement image layer drawing for ImageLightDark
@@ -382,11 +436,8 @@ impl ElementCx<'_> {
         false
     }
 
-    fn draw_raster_image_layer(&self, scene: &mut impl PaintScene, layer: &ImageLayerStyles) {
+    fn draw_url_layer(&self, scene: &mut impl PaintScene, layer: &ImageLayerStyles) {
         let Some(image_data) = layer.image_data else {
-            return;
-        };
-        let Decoded::Raster { .. } = image_data else {
             return;
         };
 
@@ -399,7 +450,7 @@ impl ElementCx<'_> {
             (self.box_rect(layer.origin), self.transform)
         };
 
-        let (image_width, image_height) = image_size(image_data);
+        let (image_width, image_height) = image_data.size();
         let image_width = image_width as f64;
         let image_height = image_height as f64;
 
@@ -437,31 +488,36 @@ impl ElementCx<'_> {
             y_ratio,
         );
 
-        let transform = base_transform
-            .pre_scale_non_uniform(x_ratio, y_ratio)
-            .then_translate(Vec2 {
-                x: x.translate,
-                y: y.translate,
-            });
-        let tile_rect = Rect::new(0.0, 0.0, x.rect_len, y.rect_len);
-
-        for hc in 0..y.count {
-            for wc in 0..x.count {
-                let transform = transform.then_translate(Vec2 {
-                    x: wc as f64 * x.stride,
-                    y: hc as f64 * y.stride,
-                });
-
-                scene.fill(
-                    peniko::Fill::NonZero,
-                    transform,
-                    to_peniko_image(image_data, quality).as_ref(),
-                    None,
-                    &tile_rect,
-                    AntiAliasing::Enabled,
+        let ratio = Vec2::new(x_ratio, y_ratio);
+        let one = Rect::new(0.0, 0.0, image_width, image_height);
+        let (image, to_pixels) = match image_data {
+            Decoded::Failed(_) => return,
+            Decoded::Raster(image) => (image.clone(), None),
+            Decoded::Svg { tree, .. } => {
+                let single = |a: &AxisTiling, len: f64| a.count == 1 && a.rect_len <= len;
+                if single(&x, image_width) && single(&y, image_height) {
+                    let t = base_transform
+                        * Affine::translate((x.translate, y.translate))
+                        * Affine::scale_non_uniform(x_ratio, y_ratio);
+                    self.picture
+                        .draw(scene, tree, t * filling(tree, one), t, one);
+                    return;
+                }
+                let Some(tile) = self.picture.tile(tree, bg_size.width, bg_size.height) else {
+                    return;
+                };
+                let to_pixels = Affine::scale_non_uniform(
+                    image_width / f64::from(tile.width),
+                    image_height / f64::from(tile.height),
                 );
+                (tile, Some(to_pixels))
             }
-        }
+        };
+        let brush = peniko::ImageBrush::new(image)
+            .with_extend(peniko::Extend::Repeat)
+            .with_quality(quality);
+        let brush = brush.as_ref();
+        draw_tiles(scene, base_transform, &x, &y, ratio, brush, to_pixels);
     }
 
     fn draw_gradient_layer(
@@ -515,11 +571,6 @@ impl ElementCx<'_> {
             bg_size.height,
         );
 
-        // FIXME: https://wpt.live/css/css-backgrounds/background-size/background-size-near-zero-gradient.html
-        if x.count as u64 * y.count as u64 > 500 {
-            return;
-        }
-
         let tile_rect = Rect::new(0.0, 0.0, x.rect_len, y.rect_len);
         let bounding_box = self.frame.border_box.bounding_box();
         let current_color = self.style.slow_clone_color();
@@ -531,31 +582,57 @@ impl ElementCx<'_> {
             self.scale,
             &current_color,
         );
-        let brush = anyrender::Paint::Gradient(&gradient);
+        let one = Vec2::new(1.0, 1.0);
+        draw_tiles(
+            scene,
+            base_transform,
+            &x,
+            &y,
+            one,
+            &gradient,
+            gradient_transform,
+        );
+    }
+}
 
-        let transform = base_transform.then_translate(Vec2 {
-            x: x.translate,
-            y: y.translate,
-        });
-
-        for hc in 0..y.count {
-            for wc in 0..x.count {
-                let transform = transform.then_translate(Vec2 {
-                    x: wc as f64 * x.stride,
-                    y: hc as f64 * y.stride,
-                });
-
-                scene.fill(
-                    peniko::Fill::NonZero,
-                    transform,
-                    brush.clone(),
-                    gradient_transform,
-                    &tile_rect,
-                    AntiAliasing::Enabled,
-                );
+/// Draws the tiles of a layer: a few one by one, more as one repeated picture of a tile and the
+/// gap after it. A tile is in units of its own, `unit` box units each.
+fn draw_tiles<'a>(
+    scene: &mut impl PaintScene,
+    transform: Affine,
+    x: &AxisTiling,
+    y: &AxisTiling,
+    unit: Vec2,
+    brush: impl Into<anyrender::PaintRef<'a>>,
+    brush_transform: Option<Affine>,
+) {
+    const ONE_BY_ONE: f64 = 500.0;
+    let brush = brush.into();
+    let tile = Rect::new(0.0, 0.0, x.rect_len, y.rect_len);
+    let unit = Affine::scale_non_uniform(unit.x, unit.y);
+    let transform = transform * Affine::translate((x.translate, y.translate));
+    let aa = AntiAliasing::Enabled;
+    if f64::from(x.count) * f64::from(y.count) <= ONE_BY_ONE {
+        for row in 0..y.count {
+            for column in 0..x.count {
+                let to = (f64::from(column) * x.stride, f64::from(row) * y.stride);
+                let t = transform * Affine::translate(to) * unit;
+                scene.fill(Fill::NonZero, t, brush.clone(), brush_transform, &tile, aa);
             }
         }
+        return;
     }
+    let mut picture = anyrender::Scene::new();
+    picture.fill(Fill::NonZero, unit, brush, brush_transform, &tile, aa);
+    let one = unit.transform_rect_bbox(tile);
+    let along = |axis: &AxisTiling, len: f64| {
+        let stride = if axis.count > 1 { axis.stride } else { len };
+        (stride, f64::from(axis.count - 1) * axis.stride + len)
+    };
+    let ((across, width), (down, height)) = (along(x, one.width()), along(y, one.height()));
+    let pattern = anyrender::Pattern::new(picture, Rect::new(0.0, 0.0, across, down));
+    let area = Rect::new(0.0, 0.0, width, height);
+    scene.fill(Fill::NonZero, transform, &pattern, None, &area, aa);
 }
 
 fn compute_layer_position_and_size(

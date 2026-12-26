@@ -11,6 +11,7 @@ use crate::boxes::paint::{
     kurbo_css::Edge,
     render::ElementCx,
 };
+use crate::near::MAX_MARKS;
 
 /// A darker version of a colour (mirrors WebKit/Blink's `Color::Dark`): the
 /// brightest channel is reduced by a fixed amount and the others scaled to match,
@@ -259,6 +260,14 @@ impl ElementCx<'_> {
                 continue;
             }
 
+            // Marks nobody can tell apart are a line.
+            let marks = self.frame.border_box.size().to_vec2() / self.edge_width(edge);
+            let edge_style = match edge_style {
+                BorderStyle::Dotted | BorderStyle::Dashed if marks.x + marks.y > MAX_MARKS => {
+                    BorderStyle::Solid
+                }
+                style => style,
+            };
             match edge_style {
                 // `none`/`hidden` produce a zero-width border during layout, but
                 // guard against drawing them anyway.

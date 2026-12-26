@@ -21,6 +21,7 @@ use crate::boxes::paint::render::background::get_cyclic;
 use super::ElementCx;
 use super::background::ImageLayerStyles;
 use anyrender::PaintScene;
+use kurbo::Rect;
 use peniko::{BlendMode, Compose, Fill, Mix};
 use style::properties::generated::longhands::mask_composite::single_value::computed_value::T as StyloMaskComposite;
 use style::values::generics::image::GenericImage;
@@ -31,7 +32,7 @@ use style::values::generics::image::GenericImage;
 /// plain non-isolated clip layers, in which case the `Compose::DestIn` mask
 /// compositing would erase the backdrop behind the element rather than just the
 /// element's own content.
-const ALMOST_OPAQUE: f32 = 1.0 - f32::EPSILON;
+pub(super) const ALMOST_OPAQUE: f32 = 1.0 - f32::EPSILON;
 
 impl ElementCx<'_> {
     /// Whether the element has any CSS `mask-image` layers
@@ -79,13 +80,18 @@ impl ElementCx<'_> {
             BlendMode::new(Mix::Normal, Compose::DestIn),
             1.0,
             self.transform,
-            &self.frame.border_box_path(),
+            &self.around(),
             None,
             None,
         );
         self.draw_css_mask(scene);
         scene.pop_layer(); // Mask (DestIn) layer
         scene.pop_layer(); // Isolation layer
+    }
+
+    /// The border box and a little more: what cuts it has no soft edge of its own there.
+    pub(super) fn around(&self) -> Rect {
+        self.frame.border_box.inflate(2.0, 2.0)
     }
 
     /// Draw the mask image layers (analogous to `draw_background` for `background-image`)

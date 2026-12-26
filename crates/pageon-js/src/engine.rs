@@ -25,8 +25,6 @@ pub struct CanvasPicture<'a> {
     pub rgba: Option<(u32, u32, &'a [u8])>,
     /// It found no room in the memory a page's pictures may hold, and shows nothing.
     pub lost: bool,
-    /// Something was drawn with a shadow, which is left out.
-    pub shadowed: bool,
 }
 
 /// Limits on page scripts.
@@ -1181,7 +1179,6 @@ impl Engine {
             let picture = CanvasPicture {
                 rgba: c.picture(),
                 lost: c.lost(),
-                shadowed: c.shadowed(),
             };
             f(id, picture);
         }
