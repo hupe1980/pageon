@@ -802,3 +802,67 @@ fn secrets_never_reach_bidi_messages() {
     );
     assert!(!seen.contains("s3cret-value"), "{seen}");
 }
+
+/// A `javascript:` URL is no address: it would run script the client did not send as script.
+#[test]
+fn javascript_urls_are_not_navigated_to() {
+    let env = Replay::new(site(vec![]));
+    let session = Session::new(&env);
+    let mut b = Bidi::started(&session);
+    let top = b.top();
+    let r = b.call(
+        "browsingContext.navigate",
+        json!({"context": top, "url": "JavaScript:document.title='x'"}),
+    );
+    assert_eq!(r["error"], "invalid argument", "{r}");
+}
+
+/// An `httpOnly` cookie set over BiDi is kept by the broker, like one a server set: requests
+/// carry it, `storage.getCookies` shows it once.
+#[test]
+fn http_only_cookies_set_over_bidi_are_the_brokers() {
+    let env = Capture::new(site(vec![html("https://a.test/", "<p>hi</p>")]));
+    let mut sandbox = pageon::Sandbox::new(
+        &env,
+        pageon::SandboxOptions {
+            program: Some(env!("CARGO_BIN_EXE_pageon").into()),
+            ..pageon::SandboxOptions::default()
+        },
+    )
+    .unwrap_or_else(|e| panic!("{e}"));
+    let mut id = 0;
+    let mut call = |method: &str, params: Value| {
+        id += 1;
+        let msg = json!({"id": id, "method": method, "params": params}).to_string();
+        let out = sandbox
+            .bidi(&msg, LoadOptions::default())
+            .unwrap_or_else(|e| panic!("{e}"));
+        let reply = out
+            .iter()
+            .filter_map(|m| serde_json::from_str::<Value>(m).ok())
+            .find(|m| m["id"] == id)
+            .unwrap_or_else(|| panic!("{out:?}"));
+        assert_eq!(reply["type"], "success", "{method}: {reply}");
+        reply["result"].clone()
+    };
+    call("session.new", json!({"capabilities": {}}));
+    call(
+        "storage.setCookie",
+        json!({"cookie": {"name": "sid", "value": {"type": "string", "value": "S3"},
+            "domain": "a.test", "httpOnly": true}}),
+    );
+    let all = call("storage.getCookies", json!({}));
+    let all = all["cookies"].as_array().cloned().unwrap_or_default();
+    assert_eq!(all.len(), 1, "{all:?}");
+    assert_eq!(all[0]["value"]["value"], "S3", "{all:?}");
+    let tree = call("browsingContext.getTree", json!({}));
+    let top = tree["contexts"][0]["context"].clone();
+    call(
+        "browsingContext.navigate",
+        json!({"context": top, "url": "https://a.test/", "wait": "complete"}),
+    );
+    assert_eq!(
+        env.header("GET", "https://a.test/", "cookie").as_deref(),
+        Some("sid=S3")
+    );
+}

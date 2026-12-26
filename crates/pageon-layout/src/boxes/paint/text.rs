@@ -181,7 +181,11 @@ fn resolve_decoration_entry(doc: &BaseDocument, node_id: NodeId) -> DecorationSt
 
     let itext = styles.get_inherited_text();
     let text = styles.get_text();
-    let text_color = itext.color.as_srgb_color();
+    let color = itext.color.as_srgb_color();
+    let text_color = itext
+        ._webkit_text_fill_color
+        .resolve_to_absolute(&itext.color)
+        .as_srgb_color();
 
     let drawn_lines = TextDecorationLine::UNDERLINE
         | TextDecorationLine::OVERLINE
@@ -197,7 +201,7 @@ fn resolve_decoration_entry(doc: &BaseDocument, node_id: NodeId) -> DecorationSt
             .text_decoration_color
             .as_absolute()
             .map(ToColorColor::as_srgb_color)
-            .unwrap_or(text_color);
+            .unwrap_or(color);
 
         ResolvedDecoration {
             line,

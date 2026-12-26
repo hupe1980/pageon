@@ -67,7 +67,7 @@ const LABEL: usize = 100;
 struct Md<'a> {
     nav: u32,
     dom: &'a Dom,
-    layout: Option<&'a Layout>,
+    layout: &'a Layout,
     tree: &'a Tree,
     base: Option<Url>,
     refs: HashMap<i64, String>,
@@ -109,7 +109,6 @@ pub(crate) fn render(
 ) -> String {
     let episode = episode.filter(|_| links != Links::Inline);
     let layout = doc.layout(viewport);
-    let usable = layout.error().is_none();
     // Shadow trees: the composed page, as it renders.
     let flat = doc.flat_dom();
     let dom: &pageon_dom::Dom = &flat;
@@ -128,7 +127,7 @@ pub(crate) fn render(
     let mut md = Md {
         nav: doc.nav,
         dom,
-        layout: usable.then_some(&layout),
+        layout: &layout,
         tree: &tree,
         base: Url::parse(doc.final_url()).ok().map(|u| dom.base_url(&u)),
         refs,
@@ -164,7 +163,7 @@ pub(crate) fn render(
         pageon_agent::quote::quote(title),
         destination(doc.final_url())
     );
-    if !usable {
+    if layout.error().is_some() {
         header.push_str(" layout:unavailable");
     }
     fit(&header, md.out.trim(), md.definitions.as_ref(), budget)
@@ -379,36 +378,38 @@ fn main_content(md: &Md<'_>) -> (Option<NodeId>, HashSet<NodeId>) {
 
 /// Escapes Markdown syntax in page text.
 /// Whether an element's own content is shown to a sighted reader (its ancestors decide too).
-/// Without a usable layout, only what the accessibility tree marks not rendered is hidden.
-pub(crate) fn shown(layout: Option<&Layout>, tree: &Tree, id: NodeId) -> bool {
-    // Clipped away (`overflow: hidden`, `clip`): no one sees it.
-    !layout.is_some_and(|l| l.clipped(id)) && rendered(layout, tree, id)
+pub(crate) fn shown(layout: &Layout, id: NodeId) -> bool {
+    !layout.out_of_sight(id) && rendered(layout, id)
 }
 
-/// [`shown`], but for clipping.
-fn rendered(layout: Option<&Layout>, tree: &Tree, id: NodeId) -> bool {
-    match layout {
-        Some(l) => match l.visibility(id) {
-            Visibility::Visible => true,
-            Visibility::NotRendered => false,
-            // No box of its own: `display: contents` or an empty inline; its children decide.
-            Visibility::Hidden => {
-                l.style(id, "display").as_deref() == Some("contents")
-                    || (l
-                        .style(id, "opacity")
-                        .and_then(|o| o.parse::<f32>().ok())
-                        .unwrap_or(1.0)
-                        > 0.01
-                        && !matches!(
-                            l.style(id, "visibility").as_deref(),
-                            Some("hidden" | "collapse")
-                        )
-                        && l.box_of(id).is_none())
-            }
-        },
-        None => tree
-            .node(id)
-            .is_none_or(|n| n.ignored != Some(pageon_ax::Ignored::NotRendered)),
+/// The text `t` of node `id`, unless its element paints text in no colour.
+pub(crate) fn ink<'t>(layout: &Layout, dom: &pageon_dom::Dom, id: NodeId, t: &'t str) -> &'t str {
+    if dom.parent(id).is_some_and(|p| layout.text_unpainted(p)) {
+        ""
+    } else {
+        t
+    }
+}
+
+/// [`shown`], wherever its box is.
+fn rendered(l: &Layout, id: NodeId) -> bool {
+    match l.visibility(id) {
+        Visibility::Visible => true,
+        Visibility::NotRendered => false,
+        // No box of its own: `display: contents` or an empty inline; its children decide.
+        Visibility::Hidden => {
+            l.style(id, "display").as_deref() == Some("contents")
+                || (l
+                    .style(id, "opacity")
+                    .and_then(|o| o.parse::<f32>().ok())
+                    .unwrap_or(1.0)
+                    > 0.01
+                    && !matches!(
+                        l.style(id, "visibility").as_deref(),
+                        Some("hidden" | "collapse")
+                    )
+                    && l.box_of(id).is_none())
+        }
     }
 }
 
@@ -449,7 +450,11 @@ impl Md<'_> {
         self.dom
             .children(id)
             .map(|c| match self.dom.get(c).map(|n| &n.data) {
-                Some(NodeData::Text(t)) => t.split_whitespace().map(|w| w.chars().count()).sum(),
+                Some(NodeData::Text(t)) => self
+                    .ink(c, t)
+                    .split_whitespace()
+                    .map(|w| w.chars().count())
+                    .sum(),
                 Some(NodeData::Element { .. }) => {
                     let read = !skip.contains(&c)
                         && !self.skipped(self.tag(c))
@@ -461,6 +466,14 @@ impl Md<'_> {
             .sum()
     }
 
+    /// The text of a node as it is painted (in a panel no one opened, as written).
+    fn ink<'t>(&self, id: NodeId, t: &'t str) -> &'t str {
+        if self.revealed > 0 {
+            return t;
+        }
+        ink(self.layout, self.dom, id, t)
+    }
+
     /// Whether the element's content is shown to a sighted reader.
     fn shown(&self, id: NodeId) -> bool {
         if self.skip.contains(&id) {
@@ -468,23 +481,27 @@ impl Md<'_> {
         }
         if self.slid > 0 {
             // It renders as it will in view; text for screen readers sits in a 1 px box.
-            let seen = |l: &Layout| l.box_of(id).is_none_or(|r| r.width > 1.0 && r.height > 1.0);
-            return self.layout.is_some_and(seen) && rendered(self.layout, self.tree, id);
+            let seen = self
+                .layout
+                .box_of(id)
+                .is_none_or(|r| r.width > 1.0 && r.height > 1.0);
+            return seen && rendered(self.layout, id);
         }
         if self.revealed > 0 {
             return self.attr(id, "aria-hidden") != Some("true")
                 && (self.attr(id, "hidden").is_none() || self.panels.contains(&id));
         }
-        shown(self.layout, self.tree, id)
+        shown(self.layout, id)
     }
 
     /// A box with no area that clips nothing (`overflow: visible`): what overflows it is
     /// painted (absolutely positioned children, floats), so its child elements decide. Its
     /// own text is read only where it has an area of its own.
     fn through(&self, id: NodeId) -> bool {
-        let Some(l) = self.layout else { return false };
+        let l = self.layout;
         self.revealed == 0
             && !self.skip.contains(&id)
+            && l.visibility(id) != Visibility::NotRendered
             && l.box_of(id).is_some_and(|r| r.area() < 1.0)
             && l.style(id, "opacity")
                 .and_then(|o| o.parse::<f32>().ok())
@@ -497,7 +514,7 @@ impl Md<'_> {
             && ["overflow-x", "overflow-y"]
                 .iter()
                 .all(|p| l.style(id, p).as_deref() == Some("visible"))
-            && !l.clipped(id)
+            && !l.out_of_sight(id)
     }
 
     /// Hidden `role=tabpanel` elements that a shown `role=tab` controls (`aria-controls`) or
@@ -509,7 +526,7 @@ impl Md<'_> {
         for e in self.dom.traverse(self.dom.root()) {
             let Edge::Enter(id) = e else { continue };
             match self.attr(id, "role") {
-                Some("tab") if shown(self.layout, self.tree, id) => {
+                Some("tab") if shown(self.layout, id) => {
                     if let Some(i) = self.attr(id, "id") {
                         tabs.insert(i.to_owned());
                     }
@@ -523,8 +540,7 @@ impl Md<'_> {
                 }
                 // Also one that peeks in beside the current one: its text may be cut off.
                 Some("tabpanel")
-                    if self.attr(id, "aria-hidden") == Some("true")
-                        || !shown(self.layout, self.tree, id) =>
+                    if self.attr(id, "aria-hidden") == Some("true") || !shown(self.layout, id) =>
                 {
                     panels.push(id);
                 }
@@ -548,7 +564,7 @@ impl Md<'_> {
     /// Reads what follows as the content of panel `id`; returns the state to restore after.
     fn enter_panel(&mut self, id: NodeId) -> (usize, usize) {
         let outside = (self.revealed, self.slid);
-        if self.revealed == 0 && self.layout.is_some() && rendered(self.layout, self.tree, id) {
+        if self.revealed == 0 && rendered(self.layout, id) {
             self.slid += 1;
         } else {
             self.revealed += 1;
@@ -581,11 +597,8 @@ impl Md<'_> {
         for c in self.dom.children(id).collect::<Vec<_>>() {
             match self.dom.get(c).map(|n| &n.data) {
                 Some(NodeData::Text(t)) => {
-                    if self
-                        .layout
-                        .is_some_and(|l| l.visibility(c) == Visibility::Visible)
-                    {
-                        self.line.push_str(&escape(t));
+                    if self.layout.visibility(c) == Visibility::Visible {
+                        self.line.push_str(&escape(self.ink(c, t)));
                     }
                 }
                 _ => self.node(c, depth),
@@ -597,7 +610,7 @@ impl Md<'_> {
         let Some(n) = self.dom.get(id) else { return };
         match &n.data {
             NodeData::Text(t) => {
-                self.line.push_str(&escape(t));
+                self.line.push_str(&escape(self.ink(id, t)));
                 return;
             }
             NodeData::Element { .. } => {}
@@ -722,23 +735,15 @@ impl Md<'_> {
         for e in self.dom.traverse(id).skip(1) {
             match e {
                 Edge::Enter(d) if inside.is_none() => match self.dom.get(d).map(|n| &n.data) {
-                    Some(NodeData::Text(t)) => out.push_str(t),
-                    Some(NodeData::Element { .. }) => {
-                        let unrendered = match self.layout {
-                            Some(l) if self.revealed == 0 => {
-                                l.visibility(d) == Visibility::NotRendered
-                                    || matches!(
-                                        l.style(d, "visibility").as_deref(),
-                                        Some("hidden" | "collapse")
-                                    )
-                            }
-                            _ => !self.shown(d),
-                        };
-                        if unrendered
-                            || matches!(self.tag(d), "script" | "style" | "template" | "noscript")
-                        {
-                            inside = Some(d);
-                        }
+                    Some(NodeData::Text(t)) => out.push_str(self.ink(d, t)),
+                    Some(NodeData::Element { .. })
+                        if !(self.shown(d) || self.through(d))
+                            || matches!(
+                                self.tag(d),
+                                "script" | "style" | "template" | "noscript"
+                            ) =>
+                    {
+                        inside = Some(d);
                     }
                     _ => {}
                 },
@@ -791,7 +796,7 @@ impl Md<'_> {
         for c in self.dom.children(id).collect::<Vec<_>>() {
             let Some(n) = self.dom.get(c) else { continue };
             match &n.data {
-                NodeData::Text(t) => s.push_str(&escape(t)),
+                NodeData::Text(t) => s.push_str(&escape(self.ink(c, t))),
                 NodeData::Element { .. } => {
                     let t = self.inline_element(c);
                     s.push_str(&t);
@@ -805,7 +810,7 @@ impl Md<'_> {
     /// Whether an element starts on a line of its own, or stands apart as a flex or grid item:
     /// its text does not run on from its neighbour's. Floats do (a drop cap).
     fn apart(&self, id: NodeId) -> bool {
-        self.layout.is_some_and(|l| l.stands_apart(id))
+        self.layout.stands_apart(id)
     }
 
     /// Inline Markdown of one element (empty when it is not shown).
@@ -1020,7 +1025,7 @@ impl Md<'_> {
                 if matches!(self.tag(c), "ul" | "ol") {
                     nested.push(c);
                 } else if let Some(NodeData::Text(t)) = self.dom.get(c).map(|x| &x.data) {
-                    text.push_str(&escape(t));
+                    text.push_str(&escape(self.ink(c, t)));
                 } else if self
                     .dom
                     .get(c)
@@ -1176,7 +1181,7 @@ impl Md<'_> {
                 }
                 Some("gridcell" | "cell" | "columnheader" | "rowheader") => {
                     if let Some(r) = row
-                        && rendered(self.layout, self.tree, n)
+                        && rendered(self.layout, n)
                     {
                         rows[r].1.push(n);
                     }

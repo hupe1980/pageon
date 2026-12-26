@@ -55,7 +55,7 @@ impl ElementCx<'_> {
             }
             ClipPath::Shape(basic_shape, geometry_box) => {
                 let reference_box = self.resolve_geometry_box(&geometry_box);
-                self.basic_shape_to_path(&basic_shape, reference_box)
+                basic_shape_to_path(&basic_shape, reference_box)
             }
             ClipPath::Box(geometry_box) => {
                 let reference_box = self.resolve_geometry_box(&geometry_box);
@@ -104,98 +104,103 @@ impl ElementCx<'_> {
             }
         }
     }
+}
 
-    /// Convert a CSS basic-shape to a kurbo BezPath
-    fn basic_shape_to_path(
-        &self,
-        shape: &BasicShape,
-        reference_box: ReferenceBox,
-    ) -> Option<BezPath> {
-        let w = reference_box.width;
-        let h = reference_box.height;
-        let ox = reference_box.x;
-        let oy = reference_box.y;
+/// Whether an element's `clip-path` shape leaves nothing of a box of this size to see.
+pub(crate) fn shape_leaves_nothing(clip_path: &ClipPath, width: f64, height: f64) -> bool {
+    let ClipPath::Shape(shape, _) = clip_path else {
+        return false;
+    };
+    let reference = ReferenceBox {
+        x: 0.0,
+        y: 0.0,
+        width,
+        height,
+    };
+    basic_shape_to_path(shape, reference).is_some_and(|p| {
+        let b = p.bounding_box();
+        b.width() < 1.0 || b.height() < 1.0
+    })
+}
 
-        match shape {
-            GenericBasicShape::Circle(circle) => {
-                let (cx, cy) = resolve_position(&circle.position, w, h, ox, oy);
-                let r = resolve_shape_radius(&circle.radius, w, h, cx - ox, cy - oy);
-                Some(Circle::new(Point::new(cx, cy), r).into_path(0.1))
-            }
-            GenericBasicShape::Ellipse(ellipse) => {
-                let (cx, cy) = resolve_position(&ellipse.position, w, h, ox, oy);
-                let rx = resolve_shape_radius(&ellipse.semiaxis_x, w, h, cx - ox, cy - oy);
-                let ry = resolve_shape_radius(&ellipse.semiaxis_y, h, w, cy - oy, cx - ox);
-                Some(Ellipse::new(Point::new(cx, cy), (rx, ry), 0.0).into_path(0.1))
-            }
-            GenericBasicShape::Polygon(polygon) => {
-                let mut path = BezPath::new();
-                let _fill = &polygon.fill;
-                let coords = &polygon.coordinates;
+/// Convert a CSS basic-shape to a kurbo BezPath
+fn basic_shape_to_path(shape: &BasicShape, reference_box: ReferenceBox) -> Option<BezPath> {
+    let w = reference_box.width;
+    let h = reference_box.height;
+    let ox = reference_box.x;
+    let oy = reference_box.y;
 
-                if coords.is_empty() {
-                    return None;
-                }
-
-                for (i, coord) in coords.iter().enumerate() {
-                    let x = ox + resolve_lp(&coord.0, w);
-                    let y = oy + resolve_lp(&coord.1, h);
-                    if i == 0 {
-                        path.move_to(Point::new(x, y));
-                    } else {
-                        path.line_to(Point::new(x, y));
-                    }
-                }
-                path.close_path();
-
-                Some(path)
-            }
-            GenericBasicShape::Rect(inset_rect) => {
-                // inset() function: inset(top right bottom left round border-radius)
-                let top = resolve_lp(&inset_rect.rect.0, h);
-                let right = resolve_lp(&inset_rect.rect.1, w);
-                let bottom = resolve_lp(&inset_rect.rect.2, h);
-                let left = resolve_lp(&inset_rect.rect.3, w);
-
-                let x0 = ox + left;
-                let y0 = oy + top;
-                let x1 = ox + w - right;
-                let y1 = oy + h - bottom;
-
-                if x1 <= x0 || y1 <= y0 {
-                    return None;
-                }
-
-                // TODO: Support border-radius on inset()
-                Some(kurbo::Rect::new(x0, y0, x1, y1).into_path(0.1))
-            }
-            GenericBasicShape::PathOrShape(path_or_shape) => match path_or_shape {
-                GenericPathOrShapeFunction::Path(path) => svg_path_to_bezpath(
-                    path.commands(),
-                    |v| *v as f64,
-                    |v| *v as f64,
-                    |v| *v as f64,
-                )
-                .map(|mut p| {
-                    p.apply_affine(kurbo::Affine::translate((ox, oy)));
-                    p
-                }),
-                GenericPathOrShapeFunction::Shape(shape) => svg_path_to_bezpath(
-                    &shape.commands,
-                    move |v: &LengthPercentage| {
-                        v.resolve(CSSPixelLength::new(w as f32)).px() as f64
-                    },
-                    move |v: &LengthPercentage| {
-                        v.resolve(CSSPixelLength::new(h as f32)).px() as f64
-                    },
-                    move |v: &Angle| v.degrees() as f64,
-                )
-                .map(|mut p| {
-                    p.apply_affine(kurbo::Affine::translate((ox, oy)));
-                    p
-                }),
-            },
+    match shape {
+        GenericBasicShape::Circle(circle) => {
+            let (cx, cy) = resolve_position(&circle.position, w, h, ox, oy);
+            let r = resolve_shape_radius(&circle.radius, w, h, cx - ox, cy - oy);
+            Some(Circle::new(Point::new(cx, cy), r).into_path(0.1))
         }
+        GenericBasicShape::Ellipse(ellipse) => {
+            let (cx, cy) = resolve_position(&ellipse.position, w, h, ox, oy);
+            let rx = resolve_shape_radius(&ellipse.semiaxis_x, w, h, cx - ox, cy - oy);
+            let ry = resolve_shape_radius(&ellipse.semiaxis_y, h, w, cy - oy, cx - ox);
+            Some(Ellipse::new(Point::new(cx, cy), (rx, ry), 0.0).into_path(0.1))
+        }
+        GenericBasicShape::Polygon(polygon) => {
+            let mut path = BezPath::new();
+            let _fill = &polygon.fill;
+            let coords = &polygon.coordinates;
+
+            if coords.is_empty() {
+                return None;
+            }
+
+            for (i, coord) in coords.iter().enumerate() {
+                let x = ox + resolve_lp(&coord.0, w);
+                let y = oy + resolve_lp(&coord.1, h);
+                if i == 0 {
+                    path.move_to(Point::new(x, y));
+                } else {
+                    path.line_to(Point::new(x, y));
+                }
+            }
+            path.close_path();
+
+            Some(path)
+        }
+        GenericBasicShape::Rect(inset_rect) => {
+            // inset() function: inset(top right bottom left round border-radius)
+            let top = resolve_lp(&inset_rect.rect.0, h);
+            let right = resolve_lp(&inset_rect.rect.1, w);
+            let bottom = resolve_lp(&inset_rect.rect.2, h);
+            let left = resolve_lp(&inset_rect.rect.3, w);
+
+            let x0 = ox + left;
+            let y0 = oy + top;
+            let x1 = ox + w - right;
+            let y1 = oy + h - bottom;
+
+            // Insets that meet or cross leave nothing, not everything.
+            let (x1, y1) = (x1.max(x0), y1.max(y0));
+
+            // TODO: Support border-radius on inset()
+            Some(kurbo::Rect::new(x0, y0, x1, y1).into_path(0.1))
+        }
+        GenericBasicShape::PathOrShape(path_or_shape) => match path_or_shape {
+            GenericPathOrShapeFunction::Path(path) => {
+                svg_path_to_bezpath(path.commands(), |v| *v as f64, |v| *v as f64, |v| *v as f64)
+                    .map(|mut p| {
+                        p.apply_affine(kurbo::Affine::translate((ox, oy)));
+                        p
+                    })
+            }
+            GenericPathOrShapeFunction::Shape(shape) => svg_path_to_bezpath(
+                &shape.commands,
+                move |v: &LengthPercentage| v.resolve(CSSPixelLength::new(w as f32)).px() as f64,
+                move |v: &LengthPercentage| v.resolve(CSSPixelLength::new(h as f32)).px() as f64,
+                move |v: &Angle| v.degrees() as f64,
+            )
+            .map(|mut p| {
+                p.apply_affine(kurbo::Affine::translate((ox, oy)));
+                p
+            }),
+        },
     }
 }
 

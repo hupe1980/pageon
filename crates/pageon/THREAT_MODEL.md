@@ -308,8 +308,8 @@ Ids are stable and never reused. The fields are:
   `--discovery` only on a host without untrusted local users, and never use
   `--allow-origin '*'`.
 - **P-03** Use `--no-sandbox` only with pages you trust; it runs them with your rights.
-- **P-01** In code, set `LoadOptions::allow_files` to `false` when an agent chooses the URLs
-  (the library allows top-level `file:` loads for operators). `PageonEnv` allows them by
+- **P-01** In code, leave `LoadOptions::allow_files` off when an agent chooses the URLs;
+  `for_target` turns it on for a file you name. `PageonEnv` allows them by
   default because MiniWoB's tasks are local files; pass `allow_files=False` for web tasks.
 
 Report a suspected vulnerability privately as described in [SECURITY.md](https://github.com/hupe1980/pageon/blob/main/SECURITY.md).

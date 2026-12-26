@@ -432,11 +432,21 @@ fn the_replay_command() {
         live.to_str().unwrap_or_default(),
     ]);
     assert_eq!(code, 0, "{err}");
-    let (code, out, err) = pageon(&["replay", live.to_str().unwrap_or_default(), "--live"]);
+    let (code, out, err) = pageon(&[
+        "replay",
+        live.to_str().unwrap_or_default(),
+        "--live",
+        "--allow-files",
+    ]);
     assert_eq!(code, 0, "unchanged site: {out}{err}");
     let html = std::fs::read_to_string(&site).unwrap_or_default();
     std::fs::write(&site, html.replace("Pay now", "Sold out")).unwrap_or_else(|e| panic!("{e}"));
-    let (code, out, _) = pageon(&["replay", live.to_str().unwrap_or_default(), "--live"]);
+    let (code, out, _) = pageon(&[
+        "replay",
+        live.to_str().unwrap_or_default(),
+        "--live",
+        "--allow-files",
+    ]);
     assert_eq!(code, 5, "{out}");
     assert!(out.contains("+ button e11 \"Sold out\""), "{out}");
     let _ = std::fs::remove_dir_all(&dir);

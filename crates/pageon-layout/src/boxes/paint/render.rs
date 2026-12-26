@@ -3,7 +3,7 @@
 mod background;
 mod border;
 mod box_shadow;
-mod clip_path;
+pub(crate) mod clip_path;
 mod form_controls;
 mod mask;
 

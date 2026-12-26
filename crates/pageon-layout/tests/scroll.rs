@@ -2,7 +2,7 @@
 //! containers and their ranges, and painting a scrolled viewport.
 
 use pageon_dom::{Dom, Edge, NodeId, ParseOptions, parse_document};
-use pageon_layout::{Layout, LayoutOptions, Rect, Viewport};
+use pageon_layout::{Layout, LayoutOptions, Rect, Viewport, Visibility};
 
 const PAGE: &str = r#"<html><body style="margin:0">
 <div id=header style="position:fixed;top:0;left:0;width:100px;height:50px;background:red"></div>
@@ -141,7 +141,7 @@ fn clipped_boxes_are_the_ones_a_person_cannot_see() {
     let scrolled = id(&dom, "scrolled");
     let l = layout(&dom, &[(scrolled, 0.0, 1e6)]);
     for name in ["srText", "sr", "cpText", "zero", "away"] {
-        assert!(l.clipped(id(&dom, name)), "#{name} is clipped");
+        assert!(l.out_of_sight(id(&dom, name)), "#{name} is clipped");
     }
     for name in [
         "end",
@@ -154,7 +154,38 @@ fn clipped_boxes_are_the_ones_a_person_cannot_see() {
         "inContents",
         "inScroller",
     ] {
-        assert!(!l.clipped(id(&dom, name)), "#{name} is not clipped");
+        assert!(!l.out_of_sight(id(&dom, name)), "#{name} is not clipped");
+    }
+}
+
+/// Without boxes (layout failed), styles alone decide: text that only a layout could place is
+/// not passed off as seen.
+#[test]
+fn without_boxes_hidden_text_stays_hidden() {
+    let dom = parse_document(
+        r#"<div style="position:absolute;left:-9999px"><p id=off>off</p></div>
+        <div style="width:1px;height:1px;overflow:hidden"><p id=tiny>tiny</p></div>
+        <div style="clip-path:inset(50%)"><p id=cut>cut</p></div>
+        <div style="opacity:0"><p id=clear>clear</p></div>
+        <p id=none style="display:none">none</p>
+        <p id=plain>plain</p>
+        <div style="overflow:hidden"><p id=card>card</p></div>"#,
+        ParseOptions::default(),
+    );
+    let opts = LayoutOptions {
+        styles_only: true,
+        ..LayoutOptions::default()
+    };
+    let l = Layout::with_options(&dom, Viewport::default(), &[], None, &opts);
+    let seen = |name| {
+        let n = id(&dom, name);
+        l.visibility(n) == Visibility::Visible && !l.out_of_sight(n)
+    };
+    for name in ["off", "tiny", "cut", "clear", "none"] {
+        assert!(!seen(name), "#{name}");
+    }
+    for name in ["plain", "card"] {
+        assert!(seen(name), "#{name}");
     }
 }
 

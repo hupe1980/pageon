@@ -33,9 +33,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 A session holds cookies and storage across its tabs. `tab.screenshot(...)`, `tab.view(...)` and
 `tab.observe_full()` give pixels and other views.
 
-Web pages never load `file:` URLs. Top-level `file:` loads are allowed by default, for your own
-code; when an agent picks the URLs, set `LoadOptions { allow_files: false, .. }` as `pageon mcp`
-does. Set `robots: true` to check robots.txt for single pages (off by default). Validate a single origin with `pageon::check_origin`. Both policy builders reject invalid lists. Propagate errors with `?`.
+Web pages never load `file:` URLs. Top-level `file:` loads are off by default. For a file you
+name yourself, use `LoadOptions::default().for_target(path)`; never use it for a URL an agent picked. Set `robots: true` to check robots.txt for single pages (off by default). Validate a single origin with `pageon::check_origin`. Both policy builders reject invalid lists. Propagate errors with `?`.
 
 ## The environment
 

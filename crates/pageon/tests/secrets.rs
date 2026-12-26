@@ -332,3 +332,20 @@ fn diagnostics_redact_before_quoting_or_clipping() {
         );
     }
 }
+
+/// Of two secrets where one starts the other, neither leaves its tail behind.
+#[test]
+fn the_longer_secret_is_redacted_first() {
+    let rec = pageon::Recording::new(pageon::Replay::new(common::site(vec![common::html(
+        "https://a.test/",
+        "<p>key-123-extra and key-123</p>",
+    )])));
+    rec.redact(["key-123".to_string(), "key-123-extra".to_string()]);
+    pageon::load("https://a.test/", &rec, pageon::LoadOptions::default())
+        .unwrap_or_else(|e| panic!("{e}"));
+    let log = serde_json::to_string(&rec.log()).unwrap_or_default();
+    assert!(
+        !log.contains("extra") && log.contains("[redacted] and [redacted]"),
+        "{log}"
+    );
+}

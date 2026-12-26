@@ -235,6 +235,12 @@ impl Client {
         self.sandbox.is_some_and(|s| !s.same_origin)
     }
 
+    /// Whether `SameSite` cookies go to `url`: every document from the top down to this one is
+    /// of its site. An opaque origin is of no site.
+    pub fn same_site_to(&self, url: &Url) -> bool {
+        !self.opaque() && self.same_site_ancestors && site::site(url) == self.top_site
+    }
+
     /// This client inside a frame sandboxed with `attr` (on top of its own sandbox).
     #[must_use]
     pub fn sandboxed(mut self, attr: Option<&str>) -> Self {

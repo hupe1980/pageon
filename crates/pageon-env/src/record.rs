@@ -382,9 +382,10 @@ impl<E: Env> Recording<E> {
     /// and response bodies (text), headers and URLs. Applies to [`Recording::log`] and
     /// [`Recording::save`].
     pub fn redact(&self, values: impl IntoIterator<Item = String>) {
-        self.redact
-            .borrow_mut()
-            .extend(values.into_iter().filter(|v| !v.is_empty()));
+        let mut all = self.redact.borrow_mut();
+        all.extend(values.into_iter().filter(|v| !v.is_empty()));
+        // The longest first: a secret that starts another must not leave its rest behind.
+        all.sort_by_key(|v| std::cmp::Reverse(v.len()));
     }
 
     /// The environment inside.
@@ -661,8 +662,8 @@ impl<E: Env> Recording<E> {
 }
 
 impl<E: Env> Env for Recording<E> {
-    fn note(&self, note: crate::Note) {
-        self.inner.note(note)
+    fn wraps(&self) -> Option<&dyn Env> {
+        Some(&self.inner)
     }
 
     fn fetch(&self, req: &Request) -> Result<Response, NetError> {
@@ -899,21 +900,6 @@ impl<E: Env> Env for Recording<E> {
 
     fn profile(&self) -> crate::Profile {
         self.log.borrow().profile
-    }
-
-    /// Secrets pass through and are never recorded.
-    fn secret(&self, name: &str, origin: &str) -> Result<String, NetError> {
-        self.inner.secret(name, origin)
-    }
-
-    /// Passkey operations pass through and are never recorded.
-    fn passkey(&self, call: &crate::PasskeyCall) -> Result<crate::PasskeyReply, NetError> {
-        self.inner.passkey(call)
-    }
-
-    /// Staged files pass through and are never recorded (a replay stages them again).
-    fn file(&self, name: &str, origin: &str) -> Result<crate::StagedFile, NetError> {
-        self.inner.file(name, origin)
     }
 }
 

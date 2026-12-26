@@ -44,23 +44,30 @@ pub enum Api {
 /// A tool's annotations, as registered.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub struct Annotations {
-    /// `readOnlyHint`.
+    /// `readOnlyHint`, or `effectHint: "none"`.
     pub read_only: bool,
-    /// `untrustedContentHint`.
+    /// `untrustedContentHint`, or `outputTrustHint: "untrusted"`.
     pub untrusted_content: bool,
-    /// `consequentialHint`.
+    /// `consequentialHint`, or `effectHint: "consequential"`.
     pub consequential: bool,
-    /// `debugging`.
+    /// `debugging`, or `audienceHint: "developer"`.
     pub debugging: bool,
 }
 
 impl From<ToolAnnotations> for Annotations {
     fn from(a: ToolAnnotations) -> Self {
+        // The older hints and the newer ones, side by side: either tightens. A tool that says
+        // it changes something is not read-only, whatever else it says.
+        let effect = a.effect_hint.as_str();
         Self {
-            read_only: a.read_only_hint,
-            untrusted_content: a.untrusted_content_hint,
-            consequential: a.consequential_hint,
-            debugging: a.debugging,
+            read_only: match effect {
+                "none" => true,
+                "unknown" => a.read_only_hint,
+                _ => false,
+            },
+            untrusted_content: a.untrusted_content_hint || a.output_trust_hint == "untrusted",
+            consequential: a.consequential_hint || effect == "consequential",
+            debugging: a.debugging || a.audience_hint == "developer",
         }
     }
 }

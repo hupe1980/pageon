@@ -23,7 +23,7 @@ pub(crate) struct Clip {
     x: bool,
     /// `overflow-y` hidden or clip.
     y: bool,
-    /// `clip: rect(…)` or `clip-path: inset(…)` that leaves nothing: the element itself.
+    /// `clip`, `clip-path` or `filter` that leaves nothing: the element itself, and all in it.
     pub(crate) all: bool,
     /// `overflow-x` auto or scroll: a person scrolls any of the content into the box.
     scroll_x: bool,
@@ -43,26 +43,6 @@ impl Clip {
     pub(crate) fn cuts_y(&self) -> bool {
         self.y || self.scroll_y
     }
-}
-
-/// Whether a computed `clip`/`clip-path` leaves no visible area.
-fn clips_everything(clip: &str, clip_path: &str) -> bool {
-    let nums = |s: &str| -> Vec<f32> {
-        s.split(|c: char| !(c.is_ascii_digit() || c == '.' || c == '-'))
-            .filter_map(|t| t.parse().ok())
-            .collect()
-    };
-    if let Some(r) = clip.strip_prefix("rect(") {
-        let n = nums(r);
-        if let [top, right, bottom, left] = n[..] {
-            return right - left < 1.0 || bottom - top < 1.0;
-        }
-    }
-    if let Some(i) = clip_path.strip_prefix("inset(") {
-        // `inset(50%)` and more cuts everything away.
-        return i.contains('%') && nums(i).first().is_some_and(|&p| p >= 50.0);
-    }
-    false
 }
 
 impl Layout {
@@ -90,14 +70,11 @@ impl Layout {
     /// How a box clips; `None` when it does not.
     pub(crate) fn clip_of(&self, n: &crate::boxes::tree::Node) -> Option<Clip> {
         use style::values::computed::Overflow;
-        use style::values::computed::basic_shape::ClipPath;
-        use style::values::generics::ClipRectOrAuto;
         if n.kind != Kind::Element {
             return None;
         }
         let cut = |o: Overflow| matches!(o, Overflow::Hidden | Overflow::Clip);
         let scroll = |o: Overflow| matches!(o, Overflow::Auto | Overflow::Scroll);
-        let id = n.dom?;
         // Typed reads: serializing every element's overflow and clip to strings took a fifth
         // of capture on long pages.
         let s = n.primary_styles()?;
@@ -114,16 +91,10 @@ impl Layout {
         {
             (ox, oy) = (Overflow::Visible, Overflow::Visible);
         }
-        let shaped = matches!(s.get_effects().clip, ClipRectOrAuto::Rect(_))
-            || !matches!(s.slow_clone_clip_path(), ClipPath::None);
         let c = Clip {
             x: cut(ox),
             y: cut(oy),
-            all: shaped
-                && clips_everything(
-                    &self.style(id, "clip").unwrap_or_default(),
-                    &self.style(id, "clip-path").unwrap_or_default(),
-                ),
+            all: self.leaves_nothing(n, s),
             scroll_x: scroll(ox),
             scroll_y: scroll(oy),
             scrolls: ox == Overflow::Hidden || scroll(ox) || scroll(oy),
@@ -141,14 +112,113 @@ impl Layout {
         })
     }
 
-    /// Whether the element's box is clipped away: `clip`/`clip-path` that leaves nothing, or
-    /// clipping ancestors (`overflow` hidden or clip) that leave less than 1 px². Scroll
-    /// containers do not count (a person can scroll to what they hide), nor do boxes with no
-    /// area of their own (`display: contents`): their children decide.
-    pub fn clipped(&self, id: NodeId) -> bool {
-        let clippers = self.clippers();
-        if clippers.is_empty() {
+    /// Whether the element's own `clip`, `clip-path` or `filter` leaves nothing to see.
+    fn leaves_nothing(
+        &self,
+        n: &crate::boxes::tree::Node,
+        s: &style::properties::ComputedValues,
+    ) -> bool {
+        use style::computed_values::position::T as Position;
+        use style::values::computed::LengthOrAuto;
+        use style::values::computed::basic_shape::ClipPath;
+        use style::values::generics::ClipRectOrAuto;
+        use style::values::generics::effects::GenericFilter;
+        let effects = s.get_effects();
+        if !effects.filter.0.is_empty() {
+            let shown: f32 = effects
+                .filter
+                .0
+                .iter()
+                .map(|f| match f {
+                    GenericFilter::Opacity(o) => o.0,
+                    _ => 1.0,
+                })
+                .product();
+            if shown <= 0.01 {
+                return true;
+            }
+        }
+        let size = || {
+            n.dom
+                .and_then(|id| self.raw_box(id))
+                .map_or((0.0, 0.0), |r| (r.width, r.height))
+        };
+        // `clip` applies to absolutely positioned boxes only.
+        if let ClipRectOrAuto::Rect(r) = &effects.clip
+            && matches!(
+                s.slow_clone_position(),
+                Position::Absolute | Position::Fixed
+            )
+        {
+            let (w, h) = size();
+            let at = |v: &LengthOrAuto, auto: f32| match v {
+                LengthOrAuto::Auto => auto,
+                LengthOrAuto::LengthPercentage(l) => l.px(),
+            };
+            if at(&r.right, w) - at(&r.left, 0.0) < 1.0 || at(&r.bottom, h) - at(&r.top, 0.0) < 1.0
+            {
+                return true;
+            }
+        }
+        let clip_path = s.slow_clone_clip_path();
+        if matches!(clip_path, ClipPath::None) {
             return false;
+        }
+        let (w, h) = size();
+        crate::boxes::paint::render::clip_path::shape_leaves_nothing(
+            &clip_path,
+            f64::from(w),
+            f64::from(h),
+        )
+    }
+
+    /// Whether scrolling a box reaches only what lies right of (or below) its start: not in
+    /// right-to-left boxes, vertical writing modes and reversed flex containers.
+    fn scrolls_from_start(&self, b: BoxId) -> (bool, bool) {
+        use style::computed_values::{direction, flex_direction, writing_mode};
+        let Some(s) = self.tree[b].primary_styles() else {
+            return (true, true);
+        };
+        let plain = s.slow_clone_writing_mode() == writing_mode::T::HorizontalTb;
+        let flex = s.slow_clone_flex_direction();
+        (
+            plain
+                && s.slow_clone_direction() == direction::T::Ltr
+                && flex != flex_direction::T::RowReverse,
+            plain && flex != flex_direction::T::ColumnReverse,
+        )
+    }
+
+    /// Whether the page scrolls right and down only (see [`Self::scrolls_from_start`]): the
+    /// root decides, or the body for it.
+    fn page_scrolls_from_start(&self) -> (bool, bool) {
+        let Some(root) = crate::boxes::paint::root_element(&self.tree) else {
+            return (true, true);
+        };
+        self.tree[root]
+            .children
+            .iter()
+            .filter(|&&c| self.tree[c].tag == html5ever::local_name!("body"))
+            .chain([&root])
+            .map(|&b| self.scrolls_from_start(b))
+            .fold((true, true), |a, b| (a.0 && b.0, a.1 && b.1))
+    }
+
+    /// Whether a person cannot bring the element's box into sight: `clip`, `clip-path` or
+    /// `filter` on it or around it leaves nothing, clipping ancestors (`overflow` hidden or
+    /// clip) leave less than 1 px², or it lies where no scrolling reaches (left of or above
+    /// the page or its scroll container, or a fixed box outside the viewport). What a scroll
+    /// container hides does not count (a person can scroll to it), nor do boxes with no area
+    /// of their own (`display: contents`): their children decide.
+    ///
+    /// [`Self::visibility`] says whether the element is rendered at all; a person sees what
+    /// both let through.
+    pub fn out_of_sight(&self, id: NodeId) -> bool {
+        let Some(b) = self.bx(id) else {
+            return false;
+        };
+        if !self.boxes {
+            return self.out_of_sight_by_style(b);
         }
         let Some(mut r) = self.box_of(id) else {
             return false;
@@ -158,19 +228,31 @@ impl Layout {
         if r.width < 1.0 || r.height < 1.0 {
             return false;
         }
-        let Some(b) = self.bx(id) else {
-            return false;
-        };
+        let clippers = self.clippers();
         let mut cur = Some(b);
-        let mut first = true;
+        let mut fixed = None;
         while let Some(c) = cur {
             if let Some(clip) = clippers.get(&c) {
                 if clip.all {
                     return true;
                 }
-                if !first && let Some(port) = self.tree[c].dom.and_then(|p| self.box_of(p)) {
+                // A fixed box is not clipped by its ancestors' overflow.
+                if fixed.is_none()
+                    && c != b
+                    && let Some(port) = self.tree[c].dom.and_then(|p| self.box_of(p))
+                {
                     // Inside a scroll container, the content scrolls into its box: what the
-                    // clippers further out cut is that box, not the content's place.
+                    // clippers further out cut is that box, not the content's place. Content
+                    // before the container's start is out of reach.
+                    if clip.scroll_x || clip.scroll_y {
+                        let at = self.tree[c].layout.scroll;
+                        let (from_left, from_top) = self.scrolls_from_start(c);
+                        if (clip.scroll_x && from_left && r.x + r.width + at.x as f32 <= port.x)
+                            || (clip.scroll_y && from_top && r.y + r.height + at.y as f32 <= port.y)
+                        {
+                            return true;
+                        }
+                    }
                     if clip.scroll_x {
                         r.x = port.x;
                         r.width = port.width;
@@ -195,14 +277,83 @@ impl Layout {
                     }
                 }
             }
-            // A fixed box is not clipped by its ancestors' overflow.
-            if self.fixed.contains(&c) {
-                break;
+            if fixed.is_none() && self.fixed.contains(&c) {
+                fixed = Some(c);
             }
-            first = false;
             cur = self.tree[c].parent;
         }
-        false
+        if let Some(f) = fixed {
+            let view = self.viewport_rect();
+            let outside = |r: &Rect| r.intersect(&view).is_none();
+            let before = r.x + r.width <= view.x || r.y + r.height <= view.y;
+            return outside(&r)
+                && (before
+                    || self.tree[f]
+                        .dom
+                        .and_then(|d| self.box_of(d))
+                        .is_some_and(|p| outside(&p)));
+        }
+        // Only a box before the page's start asks how the page scrolls.
+        if r.x + r.width > 0.0 && r.y + r.height > 0.0 {
+            return false;
+        }
+        let (from_left, from_top) = self.page_scrolls_from_start();
+        (from_left && r.x + r.width <= 0.0) || (from_top && r.y + r.height <= 0.0)
+    }
+
+    /// [`Self::out_of_sight`] when the page has no layout, only styles: a box taken out of the
+    /// flow may be anywhere, so it is not said to be seen; nor is what a box of no size cuts.
+    fn out_of_sight_by_style(&self, b: BoxId) -> bool {
+        use style::computed_values::position::T as Position;
+        use style::values::computed::{Length, LengthPercentage, MaxSize, Overflow, Size};
+        std::iter::successors(Some(b), |&c| self.tree[c].parent)
+            .filter_map(|c| Some((&self.tree[c], self.tree[c].primary_styles()?)))
+            .any(|(n, s)| {
+                let cuts = s.get_box().overflow_y != Overflow::Visible;
+                // Computed sizes: nothing is laid out, so there are no used ones.
+                let small = |l: &LengthPercentage| {
+                    l.percentage_relative_to(Length::new(1000.0)).px() <= 1.0
+                };
+                let size = s.get_position();
+                let small = [&size.width, &size.height]
+                    .iter()
+                    .any(|v| matches!(v, Size::LengthPercentage(l) if small(&l.0)))
+                    || matches!(&size.max_height, MaxSize::LengthPercentage(l) if small(&l.0));
+                matches!(
+                    s.slow_clone_position(),
+                    Position::Absolute | Position::Fixed
+                ) || self.leaves_nothing(n, s)
+                    || (cuts && small)
+            })
+    }
+
+    /// Whether text directly in this element is painted in no colour at all. A transparent
+    /// colour over a background clipped to the text (`background-clip: text`) paints it, as
+    /// does a shadow.
+    pub fn text_unpainted(&self, id: NodeId) -> bool {
+        use style::computed_values::background_clip::single_value::T as Clip;
+        let Some(b) = self.bx(id) else {
+            return false;
+        };
+        let Some(s) = self.tree[b].primary_styles() else {
+            return false;
+        };
+        let text = s.get_inherited_text();
+        let color = text
+            ._webkit_text_fill_color
+            .resolve_to_absolute(&text.color);
+        if color.alpha > 0.01 || !text.text_shadow.0.is_empty() {
+            return false;
+        }
+        !std::iter::successors(Some(b), |&c| self.tree[c].parent)
+            .filter_map(|c| self.tree[c].primary_styles())
+            .any(|s| {
+                s.get_background()
+                    .background_clip
+                    .0
+                    .iter()
+                    .any(|c| matches!(c, Clip::Text | Clip::BorderAreaText))
+            })
     }
 
     /// CSS display and visibility for element snapshots. This ignores opacity
@@ -251,23 +402,32 @@ impl Layout {
             return css;
         }
         let node = &self.tree[b];
-        let is_element = node.is_element();
-        let Some(rect) = self.box_of(id) else {
-            // Rendered with no area of its own: text follows its element; an element with
-            // no fragments (an empty inline, `display: contents`) is hidden.
-            return match (is_element, node.parent.and_then(|p| self.tree[p].dom)) {
-                (false, Some(parent)) => self.visibility(parent),
-                _ => Visibility::Hidden,
-            };
-        };
+        if !node.is_element() {
+            // Text follows its element.
+            return node
+                .parent
+                .and_then(|p| self.tree[p].dom)
+                .map_or(Visibility::Hidden, |p| self.visibility(p));
+        }
         // Effective opacity: the product over the node and its ancestors.
         let opacity: f32 = std::iter::successors(Some(b), |&c| self.tree[c].parent)
             .filter_map(|c| self.tree[c].primary_styles())
             .map(|st| st.get_effects().opacity)
             .product();
+        if opacity <= 0.01 {
+            return Visibility::Hidden;
+        }
+        // Styles without a layout: no box has an area to judge.
+        if !self.boxes {
+            return Visibility::Visible;
+        }
+        // Rendered with no fragments (an empty inline, `display: contents`): hidden.
+        let Some(rect) = self.box_of(id) else {
+            return Visibility::Hidden;
+        };
         // The root's (and a body's propagated) overflow is the viewport's: content past
         // a box with no area of its own is still on the page.
-        if opacity <= 0.01 || (rect.area() < 1.0 && !self.propagates_overflow(node)) {
+        if rect.area() < 1.0 && !self.propagates_overflow(node) {
             return Visibility::Hidden;
         }
         Visibility::Visible

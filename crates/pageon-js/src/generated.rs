@@ -35495,10 +35495,16 @@ fn dict_tool_activated_event_init(cx: &mut Cx<'_, '_, '_>, v: v8::Local<'_, v8::
 #[derive(Debug, Clone)]
 #[allow(missing_docs)]
 pub struct ToolAnnotations {
+    /// `audienceHint`.
+    pub audience_hint: String,
     /// `consequentialHint`.
     pub consequential_hint: bool,
     /// `debugging`.
     pub debugging: bool,
+    /// `effectHint`.
+    pub effect_hint: String,
+    /// `outputTrustHint`.
+    pub output_trust_hint: String,
     /// `readOnlyHint`.
     pub read_only_hint: bool,
     /// `untrustedContentHint`.
@@ -35508,8 +35514,11 @@ pub struct ToolAnnotations {
 impl Default for ToolAnnotations {
     fn default() -> Self {
         Self {
+            audience_hint: "unknown".to_string(),
             consequential_hint: false,
             debugging: false,
+            effect_hint: "unknown".to_string(),
+            output_trust_hint: "unknown".to_string(),
             read_only_hint: false,
             untrusted_content_hint: false,
         }
@@ -35521,8 +35530,11 @@ fn dict_tool_annotations(cx: &mut Cx<'_, '_, '_>, v: v8::Local<'_, v8::Value>) -
     let mut d = ToolAnnotations::default();
     if v.is_null_or_undefined() { return Ok(d); }
     let obj = cv::object(cx, v, "ToolAnnotations")?;
+    { let v = cv::get(cx, obj, "audienceHint")?; if !v.is_undefined() { d.audience_hint = cv::string(cx, v)?; } }
     { let v = cv::get(cx, obj, "consequentialHint")?; if !v.is_undefined() { d.consequential_hint = cv::boolean(cx, v); } }
     { let v = cv::get(cx, obj, "debugging")?; if !v.is_undefined() { d.debugging = cv::boolean(cx, v); } }
+    { let v = cv::get(cx, obj, "effectHint")?; if !v.is_undefined() { d.effect_hint = cv::string(cx, v)?; } }
+    { let v = cv::get(cx, obj, "outputTrustHint")?; if !v.is_undefined() { d.output_trust_hint = cv::string(cx, v)?; } }
     { let v = cv::get(cx, obj, "readOnlyHint")?; if !v.is_undefined() { d.read_only_hint = cv::boolean(cx, v); } }
     { let v = cv::get(cx, obj, "untrustedContentHint")?; if !v.is_undefined() { d.untrusted_content_hint = cv::boolean(cx, v); } }
     Ok(d)

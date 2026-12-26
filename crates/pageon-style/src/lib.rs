@@ -270,6 +270,8 @@ pub fn prefs() {
             "layout.css.text-underline-position.enabled",
             "layout.css.tree-counting-functions.enabled",
             "layout.css.view-transitions.enabled",
+            "layout.css.background-clip.text.enabled",
+            "layout.css.webkit-text-fill-color.enabled",
             "layout.css.word-break.break-word.enabled",
             "layout.css.writing-mode.text-orientation.enabled",
             "layout.css.zoom.enabled",

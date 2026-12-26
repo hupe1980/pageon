@@ -11,6 +11,8 @@ All notable changes to this project are documented here. The format follows
 - `pageon_dom::Dom::get_mut` is no longer public; use the setters. `StyleChange::Children` names the child.
 - `Document::dom_mut` detaches the document from its page's scripts: from then on it is the holder's own.
 - `Document::capture` returns an `Rc<Capture>`: the same one while the page has not changed.
+- `LoadOptions::default()` opens no local files. Use `LoadOptions::default().for_target(path)` for a file you name yourself; `pageon fetch ./page.html` works as before; `replay --live` and `workflow run` need `--allow-files` for local pages.
+- `Layout::clipped` is now `Layout::out_of_sight`.
 - `LoadError::RedirectLoop` is gone: a redirect back to an address seen before is followed, as in browsers. More than 20 redirects are still an error.
 
 ### Added
@@ -36,6 +38,10 @@ All notable changes to this project are documented here. The format follows
 - A page is laid out once: views read the layout the page's scripts measure with. Opening the nine sites takes about 6 % less CPU (up to 11 %), an action in a session about 29 % less (up to 46 %), and memory falls by up to 17 %.
 - The page is captured for the agent once per state, not again to find an action's target and to write its reply: an action takes about another 34 % less CPU (up to 50 %).
 - `pageon fetch` exits once its output is written, without freeing the page first.
+- One rule decides what a person can see, for every view, `see` expectations, extracted data and actions. Text placed off-screen, clipped to nothing, filtered away or painted in no colour is marked `hidden-text`, headings and status messages included, and left out of Markdown; gradient text stays.
+- A hidden control with a visible label can be used, such as a checkbox drawn by its label.
+- WebMCP: `effectHint`, `outputTrustHint` and `audienceHint` of the newer draft count like the hints they replace. A tool description longer than 750 characters is withheld instead of cut.
+- `Env` wrappers written in Rust return the environment they wrap from `Env::wraps` and forward only what they change.
 
 ### Fixed
 
@@ -60,6 +66,20 @@ All notable changes to this project are documented here. The format follows
 - Markdown reads a carousel's slides behind their tabs when they are list items.
 - A recording with a `Vary: *` response replays; it was refused.
 - Inline code in Markdown leaves out text the page does not render.
+- A table with a huge `colspan` or `rowspan` no longer makes layout fail. When layout does fail, hidden text is still judged by its styles; before, all of it read as visible.
+- `-webkit-text-fill-color` applies.
+- A form posted to `http://` is sent once, to the address written; it could be sent twice when the `https://` attempt failed late.
+- BiDi `browsingContext.navigate` answers `invalid argument` to a `javascript:` URL.
+- A passkey file that cannot be read is an error; the session used to start without its passkeys.
+
+### Security
+
+- The broker refuses `file:` requests of the page process unless the operator allowed local files.
+- `Authorization` headers set by a script are dropped when a redirect leaves their origin, and cross-origin redirects must pass the CORS check.
+- A page's own write is sent unasked only when the document that sends it is of the target's site too; a third-party frame could write to the page's site.
+- Calling a page tool over CDP (`WebMCP.invokeTool`) counts as the agent acting, so later writes of the page are held.
+- Sandboxed frames with an opaque origin send no `SameSite` cookies, and a page cannot replace or shadow an `HttpOnly` cookie. `HttpOnly` cookies set over BiDi stay with the broker.
+- When one secret contains another, the longer one is redacted first; the rest of it stayed readable.
 
 ## [0.12.0] - 2026-12-25
 

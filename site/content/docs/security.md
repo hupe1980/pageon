@@ -41,7 +41,8 @@ Use `--no-sandbox` only to debug trusted pages. They run in your process with yo
 
 - **Files.** Stage an upload with `--file NAME@ORIGIN=PATH`. The agent supplies the name. The broker reads the file once for the requested upload to the bound origin. CDP and BiDi clients may also supply a staged path. Downloads can only go back to their own site.
 - **Secrets.** The broker releases a secret once during the agent’s `type … secret://name` command.
-- **Cookies.** The broker strips `HttpOnly` cookies from page responses and adds them to outgoing requests. Saved state and the Puppeteer, Playwright and BiDi cookie views can still contain these values.
+- **Local files.** The broker refuses a `file:` request of the page process unless the operator allowed local files.
+- **Cookies.** The broker strips `HttpOnly` cookies from page responses and adds them to outgoing requests, by the same rules as every other cookie. Saved state and the Puppeteer, Playwright and BiDi cookie views can still contain these values.
 - **Network and recordings.** The broker uses its own private network settings and records the commands it sent.
 
 ## Sandbox limits
@@ -167,7 +168,7 @@ Use `--deny-network` for file-only tasks. Local file permissions and private-net
 Pages send writes on their own: a feed that loads its next items with a `POST`, a GraphQL query,
 analytics. pageon sends such a write when all of these hold:
 
-- the page's script sent it to the page's own site (`news.example` → `api.news.example`);
+- the document that sent it, a frame included, and the page are both of the site it goes to (`news.example` → `api.news.example`);
 - the agent has not acted yet in this session: no click, key, typing, upload, script
   (`browser_evaluate`, CDP `Runtime.evaluate`, BiDi `script.*`) or tool call. Looking, scrolling,
   waiting and navigating are not acting;
@@ -376,7 +377,9 @@ site cannot tell by timing what another site loaded. Opaque origins use none.
 
 pageon verifies every HTTPS certificate against its bundled Mozilla roots, in both profiles, and never reads the system keychain. To trust a corporate CA, set `SSL_CERT_FILE` to a PEM bundle; it replaces the bundled roots.
 
-A navigation to `http://` on a public host name tries `https://` first and falls back to `http://` when that cannot connect. IP addresses, `localhost`, reserved names and explicit ports load as given.
+A navigation to `http://` on a public host name tries `https://` first and falls back to `http://` when that cannot connect. IP addresses, `localhost`, reserved names and explicit ports load as given. A form that posts to `http://` is sent once, to the address it names.
+
+Redirects follow the Fetch standard: a script's `Authorization` header stays with the origin it was sent to, and a cross-origin redirect must pass the CORS check of the server that sends it.
 
 ## Local files
 
@@ -385,7 +388,8 @@ the disk are refused and logged as `blocked … file URL from a web page`. Only 
 from a file loads the files next to it.
 
 Agents cannot open local pages either: `pageon mcp`, `cdp` and `bidi` refuse `file:` URLs
-unless you start them with `--allow-files`. `pageon fetch ./page.html`, typed by you, works.
+unless you start them with `--allow-files`, and so do `pageon replay --live` and
+`pageon workflow run` for pages a file names. `pageon fetch ./page.html`, typed by you, works.
 
 ## Takeover
 
@@ -450,7 +454,9 @@ A [crawl](@/docs/crawl.md) runs with the session's origin sets, guard, request r
 - **Visible text.** Markdown holds what the page renders. The one exception is the name of a
   shown icon link: escaped, at most 100 characters.
 - **Marks.** Hidden text, invisible input traps and third-party frames are labelled; pageon
-  refuses to type into a hidden field.
+  refuses to type into a hidden field. One rule decides what is hidden, for views, data,
+  expectations and actions: off-screen, clipped, filtered away, fully transparent or without a
+  box. Text in the colour of its background and very small text are not detected.
 - **Masked pixels.** `--mask` paints over third-party frames and text a person cannot read.
 - **Redaction.** Use [secret handles](@/docs/secrets.md) to keep credentials out of action text. Recordings keep each `HttpOnly` cookie a server set with its
   value replaced (`sid=pageon-redacted; Path=/`). Other headers, page content and request bodies can still be sensitive.

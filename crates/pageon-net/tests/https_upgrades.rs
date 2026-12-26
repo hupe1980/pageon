@@ -85,3 +85,16 @@ fn local_names_addresses_and_other_ports_are_not_upgraded() {
         assert_eq!(open(u), (u.to_string(), vec![u.to_string()]), "{u}");
     }
 }
+
+/// A form sent to `http:` goes there once: a write whose https try failed may have arrived.
+#[test]
+fn a_write_is_never_sent_twice() {
+    let site = Site::default();
+    let mut net = Net::default();
+    net.allow_private = true;
+    let url = Url::parse("http://plain.com/order").unwrap_or_else(|e| panic!("{e}"));
+    let mut req = FetchRequest::navigate(url);
+    req.method = "POST".into();
+    let _ = net.fetch(&site, req, 0);
+    assert_eq!(site.0.into_inner(), ["http://plain.com/order"]);
+}

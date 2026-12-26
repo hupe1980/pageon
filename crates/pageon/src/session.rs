@@ -65,7 +65,7 @@ impl<E: Env> Session<E> {
         *self.clipboard.borrow_mut() = clip;
     }
 
-    /// The secret values typed so far, with their handles.
+    /// The secret values typed so far, with their handles, the longest first.
     pub(crate) fn secrets(&self) -> std::cell::Ref<'_, Vec<(String, String)>> {
         self.secrets.borrow()
     }
@@ -74,7 +74,9 @@ impl<E: Env> Session<E> {
     pub(crate) fn keep_secret(&self, value: String, handle: String) {
         let mut s = self.secrets.borrow_mut();
         if !s.iter().any(|(v, _)| *v == value) {
-            s.push((value, handle));
+            // The longest first: a secret that starts another must not leave its rest behind.
+            let at = s.partition_point(|(v, _)| v.len() >= value.len());
+            s.insert(at, (value, handle));
         }
     }
 

@@ -194,19 +194,15 @@ fn a_redirect_cannot_lead_onto_the_disk() {
 fn local_pages_keep_their_own_files() {
     let dir = local_dir("local");
     let url = file_url(&dir, "page.html");
-    let doc = pageon::load(&url, &Live::default(), LoadOptions::default())
-        .unwrap_or_else(|e| panic!("{e}"));
+    let named = LoadOptions::default().for_target(&url);
+    let doc = pageon::load(&url, &Live::default(), named).unwrap_or_else(|e| panic!("{e}"));
     assert!(
         doc.dump(Dump::Text).contains("helper ran"),
         "{}",
         doc.dump(Dump::Requests)
     );
-    // Off for agents: a top-level file: load is refused, naming the switch.
-    let off = LoadOptions {
-        allow_files: false,
-        ..LoadOptions::default()
-    };
-    let e = pageon::load(&url, &Live::default(), off)
+    // Off by default: a top-level file: load is refused, naming the switch.
+    let e = pageon::load(&url, &Live::default(), LoadOptions::default())
         .map(|_| ())
         .unwrap_err();
     assert!(matches!(e, LoadError::LocalFilesOff(_)), "{e:?}");

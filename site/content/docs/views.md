@@ -72,7 +72,7 @@ Content an agent should treat with care is marked:
 
 | Mark | Meaning |
 | --- | --- |
-| `hidden-text` | Present in the DOM but invisible to a person (transparent, zero-size, or clipped away by `overflow`, `clip` or `clip-path`): a classic prompt-injection carrier. Markdown leaves it out. Accessible names still use visually hidden labels, as screen readers do |
+| `hidden-text` | Present in the DOM but invisible to a person (transparent, zero-size, clipped or filtered away, or placed where no scrolling reaches): a classic prompt-injection carrier. A heading or status message no one sees is marked the same way. Markdown leaves it out. Accessible names still use visually hidden labels, as screen readers do |
 | `flagged hidden-field` | An invisible editable field with no visible label; pageon refuses to act on it |
 | `== frame e8 … third-party` | A cross-origin frame; the lines after it are its content |
 | `covered-by:e9` | The element is under another one; clicking it would hit `e9` |

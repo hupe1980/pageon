@@ -13,10 +13,7 @@ use std::io::Write as _;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 
-use pageon_env::{
-    CacheUse, Env, NetError, PasskeyCall, PasskeyReply, Profile, Recorder, Replay, Request,
-    Response, StagedFile, StreamCall, StreamReply,
-};
+use pageon_env::{CacheUse, Env, NetError, Replay, Request, Response, StreamCall, StreamReply};
 use sha1::Digest as _;
 
 /// The most an archive file may grow to; beyond it, archiving stops and the summary says so.
@@ -260,8 +257,8 @@ impl<E: Env> Warc<E> {
 }
 
 impl<E: Env> Env for Warc<E> {
-    fn note(&self, note: pageon_env::Note) {
-        self.inner.note(note)
+    fn wraps(&self) -> Option<&dyn Env> {
+        Some(&self.inner)
     }
 
     fn fetch(&self, req: &Request) -> Result<Response, NetError> {
@@ -307,18 +304,6 @@ impl<E: Env> Env for Warc<E> {
         self.inner.random_u64()
     }
 
-    fn secret(&self, name: &str, origin: &str) -> Result<String, NetError> {
-        self.inner.secret(name, origin)
-    }
-
-    fn passkey(&self, call: &PasskeyCall) -> Result<PasskeyReply, NetError> {
-        self.inner.passkey(call)
-    }
-
-    fn file(&self, name: &str, origin: &str) -> Result<StagedFile, NetError> {
-        self.inner.file(name, origin)
-    }
-
     fn stream(&self, call: &StreamCall) -> Result<StreamReply, NetError> {
         self.inner.stream(call)
     }
@@ -327,16 +312,8 @@ impl<E: Env> Env for Warc<E> {
         self.inner.preconnect(req);
     }
 
-    fn recorder(&self) -> Option<&dyn Recorder> {
-        self.inner.recorder()
-    }
-
     fn preview(&self) -> Option<Replay> {
         None
-    }
-
-    fn profile(&self) -> Profile {
-        self.inner.profile()
     }
 }
 

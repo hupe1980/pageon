@@ -243,6 +243,7 @@ pub(crate) fn protocol_note(method: &str) -> Option<pageon_env::Note> {
         | "script.callFunction"
         | "script.addPreloadScript"
         | "input.setFiles"
+        | "WebMCP.invokeTool"
         | "pageon:act" => Some(Note::Acted),
         m if m.starts_with("Input.") || m.starts_with("input.") => Some(Note::Acted),
         _ => None,
@@ -340,14 +341,16 @@ impl<E: Env> Policy<E> {
     fn background(&self, req: &Request, u: &Url) -> bool {
         !self.acted.get()
             && !self.identity.get()
-            && !req.source.origin.is_empty()
-            && !req.source.site.is_empty()
             && !req
                 .labels
                 .iter()
                 .any(|l| l.starts_with("secret:") || l == "lookahead")
-            && Url::parse(&req.source.site)
-                .is_ok_and(|top| pageon_net::site::site(&top) == pageon_net::site::site(u))
+            // The page and the document that sends it: a navigation names its target as the
+            // site, and a frame may be anyone's. An opaque origin is nobody's.
+            && [&req.source.site, &req.source.origin].iter().all(|from| {
+                Url::parse(from)
+                    .is_ok_and(|from| pageon_net::site::site(&from) == pageon_net::site::site(u))
+            })
     }
 
     /// Refuses a write to a site after the agent read another site's content (a page, a
@@ -654,6 +657,10 @@ pub(crate) fn is_held(reason: &str) -> bool {
 }
 
 impl<E: Env> Env for Policy<E> {
+    fn wraps(&self) -> Option<&dyn Env> {
+        Some(&self.inner)
+    }
+
     fn note(&self, note: pageon_env::Note) {
         match note {
             pageon_env::Note::Acted => self.acted.set(true),
@@ -807,25 +814,6 @@ impl<E: Env> Env for Policy<E> {
         self.inner.random_u64()
     }
 
-    fn secret(&self, name: &str, origin: &str) -> Result<String, NetError> {
-        self.inner.secret(name, origin)
-    }
-
-    fn passkey(
-        &self,
-        call: &pageon_env::PasskeyCall,
-    ) -> Result<pageon_env::PasskeyReply, NetError> {
-        self.inner.passkey(call)
-    }
-
-    fn file(&self, name: &str, origin: &str) -> Result<pageon_env::StagedFile, NetError> {
-        self.inner.file(name, origin)
-    }
-
-    fn recorder(&self) -> Option<&dyn pageon_env::Recorder> {
-        self.inner.recorder()
-    }
-
     fn preview(&self) -> Option<pageon_env::Replay> {
         if self.rules.is_none()
             && !self.scope.explicit
@@ -837,15 +825,28 @@ impl<E: Env> Env for Policy<E> {
             None
         }
     }
-
-    fn profile(&self) -> pageon_env::Profile {
-        self.inner.profile()
-    }
 }
 
 #[cfg(test)]
 mod rule_tests {
     use super::*;
+
+    #[test]
+    fn a_page_tool_called_over_a_protocol_is_the_agent_acting() {
+        for method in [
+            "WebMCP.invokeTool",
+            "Runtime.evaluate",
+            "input.performActions",
+        ] {
+            assert_eq!(
+                protocol_note(method),
+                Some(pageon_env::Note::Acted),
+                "{method}"
+            );
+        }
+        assert_eq!(protocol_note("WebMCP.enable"), None);
+    }
+
     use crate::{RequestRules, RulesMode, request_rules::SessionRules};
     use pageon_env::{Log, Replay, StreamCall, StreamKind};
     use std::rc::Rc;

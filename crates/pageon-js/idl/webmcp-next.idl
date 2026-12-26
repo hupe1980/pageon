@@ -1,0 +1,5 @@
+partial dictionary ToolAnnotations {
+  DOMString effectHint = "unknown";
+  DOMString outputTrustHint = "unknown";
+  DOMString audienceHint = "unknown";
+};

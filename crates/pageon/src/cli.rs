@@ -1158,7 +1158,6 @@ fn session(name: &str, open: &OpenArgs, rules_id: Option<&str>) -> ExitCode {
         Ok(p) => p,
         Err(code) => return code,
     };
-    prepared.options.allow_files = s.allow_files;
     if let Err(code) = open.watch.apply_rules(&mut prepared.config, rules_id) {
         return code;
     }

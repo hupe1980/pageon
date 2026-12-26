@@ -180,7 +180,7 @@ fn root_overflow_belongs_to_the_viewport() {
                 _ => None,
             })
             .unwrap();
-        assert!(!layout.clipped(t), "{css}");
+        assert!(!layout.out_of_sight(t), "{css}");
     }
     // Any other box with no area still clips: hidden text stays hidden.
     let dom = parse_document(
@@ -195,7 +195,7 @@ fn root_overflow_belongs_to_the_viewport() {
             _ => None,
         })
         .unwrap();
-    assert!(layout.clipped(t));
+    assert!(layout.out_of_sight(t));
     // A body taken out of flow still extends the document: the page scrolls through it.
     let dom = parse_document(
         "<style>:root{overflow-x:hidden;overflow-y:auto} :root body{position:absolute;margin:0}</style>\

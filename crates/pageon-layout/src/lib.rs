@@ -527,6 +527,7 @@ impl Layout {
             boxes::paint::resolve_images(&mut tree);
             tree
         }));
+        let mut boxes = !opts.styles_only;
         let (tree, error) = match built {
             Ok(t) => (t, None),
             Err(e) => {
@@ -535,7 +536,18 @@ impl Layout {
                     .cloned()
                     .or_else(|| e.downcast_ref::<&str>().map(|s| (*s).to_string()))
                     .unwrap_or_else(|| "unknown".into());
-                (Tree::empty(), Some(format!("layout failed: {why}")))
+                // The views still ask what is hidden: the styles answer. Without even those
+                // nothing counts as rendered.
+                boxes = false;
+                let styled = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                    let mut tree = Tree::build(dom, &build);
+                    tree.finish();
+                    tree
+                }));
+                (
+                    styled.unwrap_or_else(|_| Tree::empty()),
+                    Some(format!("layout failed: {why}")),
+                )
             }
         };
         let fixed = tree
@@ -561,7 +573,7 @@ impl Layout {
             transformed: std::cell::Cell::new(false),
             clippers: std::cell::OnceCell::new(),
             error,
-            boxes: !opts.styles_only,
+            boxes,
             held,
         };
         if l.boxes {
@@ -663,9 +675,10 @@ impl Layout {
         self.tree.ids.held()
     }
 
-    /// Whether this layout has boxes (it was not made with [`LayoutOptions::styles_only`]).
+    /// Whether this layout has boxes (it was not made with [`LayoutOptions::styles_only`]),
+    /// or could not have them ([`Self::error`]): laying out again would give no more.
     pub fn has_boxes(&self) -> bool {
-        self.boxes
+        self.boxes || self.error.is_some()
     }
 
     /// Whether a computed style value of `property` depends on layout (a used value: sizes,

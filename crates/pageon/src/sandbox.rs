@@ -267,7 +267,7 @@ pub struct Sandbox<E: Env> {
     /// The content process may fork ([`SandboxOptions::lookahead`]).
     lookahead: bool,
     /// Each open tab's private-network setting (from the `open` the broker sent).
-    tabs: std::collections::HashMap<u32, (bool, pageon_env::Loopback)>,
+    tabs: std::collections::HashMap<u32, Grant>,
     /// What the command being served allows.
     serving: Serving,
     pub(crate) receipts: crate::receipt::History,
@@ -1180,7 +1180,7 @@ impl<E: Env> Sandbox<E> {
         url: &str,
         options: LoadOptions,
     ) -> Result<(u32, Outcome), LoadError> {
-        let allow = (options.allow_private_network, options.loopback.clone());
+        let grant = Grant::of(&options);
         let r: Result<(u32, Outcome), LoadError> = self
             .call(Op::Open {
                 url: url.to_string(),
@@ -1188,7 +1188,7 @@ impl<E: Env> Sandbox<E> {
             })
             .map_err(|e| LoadError::Sandbox(e.to_string()))?;
         if let Ok((id, _)) = &r {
-            self.tabs.insert(*id, allow);
+            self.tabs.insert(*id, grant);
         }
         r
     }
@@ -1323,10 +1323,18 @@ impl<E: Env> Sandbox<E> {
                 ours(&self.jar).into_iter().map(|(c, _)| c).collect();
             self.jar.jar.retain(|c| !gone.contains(c));
         }
-        let mut out: Vec<String> = self.call(Op::Bidi {
-            message: message.to_string(),
-            options,
-        })?;
+        // An HttpOnly cookie is the broker's: the content process checks the command and drops
+        // a cookie of that name of its own, without the value.
+        let (message, kept) = keep_http_only(message, &parsed, self.jar.now);
+        let mut out: Vec<String> = self.call(Op::Bidi { message, options })?;
+        if let Some(c) = kept
+            && out.iter().any(|m| {
+                serde_json::from_str::<serde_json::Value>(m)
+                    .is_ok_and(|m| m["id"] == parsed["id"] && m["type"] == "success")
+            })
+        {
+            self.jar.jar.add(&[c]);
+        }
         if method == "storage.getCookies" {
             let list = ours(&self.jar).into_iter().map(|(_, b)| b).collect();
             merge_reply(&mut out, &parsed["id"], &["result", "cookies"], list);
@@ -1701,13 +1709,44 @@ pub struct Lookahead {
     pub ms: u64,
 }
 
+/// Where a page's requests may go beyond the public web, as the operator opened it.
+#[derive(Debug, Default, Clone)]
+struct Grant {
+    /// The private network.
+    private: bool,
+    loopback: pageon_env::Loopback,
+    /// `file:` URLs: the operator allowed them, or named one to open.
+    files: bool,
+}
+
+impl Grant {
+    fn of(options: &LoadOptions) -> Self {
+        Self {
+            private: options.allow_private_network,
+            loopback: options.loopback.clone(),
+            files: options.allow_files,
+        }
+    }
+
+    /// Sets what `req` may reach; a `file:` URL without the grant is refused.
+    fn apply(&self, req: &mut pageon_env::Request) -> Result<(), pageon_env::NetError> {
+        req.allow_private = self.private;
+        req.loopback_only = !self.private && self.loopback.allows_request(&req.url);
+        // URL parsers skip spaces, tabs and line breaks here: the content process may write any.
+        let skipped = |c: &char| !c.is_ascii_control() && *c != ' ';
+        let scheme: String = req.url.chars().filter(skipped).take(5).collect();
+        if scheme.eq_ignore_ascii_case("file:") && !self.files {
+            return Err(pageon_env::NetError::Blocked("local files are off".into()));
+        }
+        Ok(())
+    }
+}
+
 /// What the broker allows while it serves one command: decided from the command it sent,
 /// never from what the content process says (P-04).
 #[derive(Debug, Default)]
 struct Serving {
-    /// Requests may reach the private network.
-    allow_private: bool,
-    loopback: pageon_env::Loopback,
+    grant: Grant,
     /// Secret handles the command types, each released once.
     secrets: Vec<String>,
     /// Staged files the command uploads, each released once.
@@ -1724,6 +1763,28 @@ struct Serving {
 /// Most preconnect hints one command passes on: a renderer cannot make the broker open
 /// connections without end.
 const MAX_PRECONNECTS: usize = 16;
+
+/// BiDi's `storage.setCookie` as the content process gets it, and the `HttpOnly` cookie the
+/// broker keeps from it.
+fn keep_http_only(
+    message: &str,
+    parsed: &serde_json::Value,
+    now: u64,
+) -> (String, Option<pageon_net::cookie::Cookie>) {
+    if parsed["method"] != "storage.setCookie" || parsed["params"]["cookie"]["httpOnly"] != true {
+        return (message.to_string(), None);
+    }
+    let kept = crate::bidi::context::bidi_to_cdp(&parsed["params"]["cookie"])
+        .ok()
+        .and_then(|c| crate::cdp::page::cdp_to_cookie(&c, None, now).ok());
+    let mut m = parsed.clone();
+    let cookie = &mut m["params"]["cookie"];
+    if cookie["value"]["type"] == "string" {
+        cookie["value"]["value"] = "".into();
+    }
+    cookie["expiry"] = 1.into();
+    (m.to_string(), kept)
+}
 
 /// The staged files an upload action names (download handles are the tab's own).
 fn uploaded(action: &Action) -> Vec<String> {
@@ -1750,12 +1811,11 @@ fn typed_secret(action: &Action) -> Option<String> {
 
 impl Serving {
     /// What `op` allows, given each open tab's private-network setting.
-    fn of(op: &Op, tabs: &std::collections::HashMap<u32, (bool, pageon_env::Loopback)>) -> Self {
+    fn of(op: &Op, tabs: &std::collections::HashMap<u32, Grant>) -> Self {
         let tab = |t: &u32| tabs.get(t).cloned().unwrap_or_default();
         match op {
             Op::Open { url, options } => Self {
-                allow_private: options.allow_private_network,
-                loopback: options.loopback.clone(),
+                grant: Grant::of(options),
                 step: Some((
                     format!("open {url}"),
                     serde_json::json!({"open": {"url": url, "options": options}}),
@@ -1767,8 +1827,7 @@ impl Serving {
                 action,
                 person,
             } => Self {
-                allow_private: tabs.get(t).is_some_and(|p| p.0),
-                loopback: tab(t).1,
+                grant: tab(t),
                 secrets: typed_secret(action).into_iter().collect(),
                 files: uploaded(action),
                 passkeys: !person,
@@ -1781,8 +1840,7 @@ impl Serving {
                 preconnects: 0,
             },
             Op::Lookahead { tab: t, actions } => Self {
-                allow_private: tabs.get(t).is_some_and(|p| p.0),
-                loopback: tab(t).1,
+                grant: tab(t),
                 secrets: actions.iter().filter_map(typed_secret).collect(),
                 files: actions.iter().flat_map(uploaded).collect(),
                 step: None,
@@ -1790,8 +1848,7 @@ impl Serving {
                 preconnects: 0,
             },
             Op::Cdp { message, options } | Op::Bidi { message, options } => Self {
-                allow_private: options.allow_private_network,
-                loopback: options.loopback.clone(),
+                grant: Grant::of(options),
                 passkeys: true,
                 preconnects: 0,
                 // `DOM.setFileInputFiles` / `input.setFiles`: staged paths or names.
@@ -1829,8 +1886,7 @@ impl Serving {
             | Op::Crop { tab: t, .. }
             | Op::Url { tab: t }
             | Op::Close { tab: t, .. } => Self {
-                allow_private: tabs.get(t).is_some_and(|p| p.0),
-                loopback: tab(t).1,
+                grant: tab(t),
                 ..Self::default()
             },
             _ => Self::default(),
@@ -1842,29 +1898,42 @@ impl Serving {
 /// per frame); past it, reads are fetched one by one.
 const MAX_IN_FLIGHT: usize = 256;
 
-/// Prepares a request of the content process as the command being served allows: the
-/// private network and loopback are the broker's word, `secret:` labels are dropped, and the
-/// broker's cookies are attached. The URL and scope its answer's cookies take.
+/// A begun request's URL and cookie scope: what its answer's cookies take.
+type Scope = (Option<url::Url>, Option<pageon_env::CookieScope>);
+
+/// Prepares a request of the content process as the command being served allows: where it may
+/// go is the broker's word, `secret:` labels are dropped, and the broker's cookies are
+/// attached. Every request of the content process passes here.
 fn prepare(
     req: &mut pageon_env::Request,
     serving: &Serving,
     jar: &mut BrokerJar,
     branch: bool,
-) -> (Option<url::Url>, Option<pageon_env::CookieScope>) {
-    req.allow_private = serving.allow_private;
-    req.loopback_only = !req.allow_private && serving.loopback.allows_request(&req.url);
+) -> Result<Scope, pageon_env::NetError> {
+    serving.grant.apply(req)?;
     req.labels.retain(|l| !l.starts_with("secret:"));
     // A branch's reads do not make origins known: the real first request to an
     // origin keeps its `first-contact` label (and the guard's look).
     if branch {
         req.labels.push("lookahead".into());
     }
-    let url = url::Url::parse(&req.url).ok();
+    // Cookies go along a realtime handshake as for its http(s) URL.
+    let mut url = url::Url::parse(&req.url).ok();
+    if let Some(u) = &mut url {
+        let http = match u.scheme() {
+            "ws" => Some("http"),
+            "wss" => Some("https"),
+            _ => None,
+        };
+        if let Some(http) = http {
+            let _ = u.set_scheme(http);
+        }
+    }
     let scope = req.cookie_scope.clone();
     if let (Some(u), Some(sc)) = (&url, &scope) {
         jar.attach(req, u, sc);
     }
-    (url, scope)
+    Ok((url, scope))
 }
 
 /// Answers one `Env` call of the content process, deciding from the command being served
@@ -1880,31 +1949,21 @@ fn answer<E: Env>(
     match call {
         // Reads only; each prepared as one `Fetch` would be.
         EnvCall::FetchAll(reqs) if reqs.iter().all(|r| r.method == "GET") => {
-            let prepared: Vec<_> = reqs
+            let mut scopes = Vec::with_capacity(reqs.len());
+            let mut sent = Vec::with_capacity(reqs.len());
+            for mut req in reqs {
+                scopes.push(prepare(&mut req, serving, jar, branch).inspect(|_| sent.push(req)));
+            }
+            let mut answers = env.fetch_all(&sent).into_iter();
+            let answers = scopes
                 .into_iter()
-                .map(|mut req| {
-                    req.allow_private = serving.allow_private;
-                    req.loopback_only =
-                        !req.allow_private && serving.loopback.allows_request(&req.url);
-                    req.labels.retain(|l| !l.starts_with("secret:"));
-                    if branch {
-                        req.labels.push("lookahead".into());
-                    }
-                    let url = url::Url::parse(&req.url).ok();
-                    if let (Some(u), Some(sc)) = (&url, req.cookie_scope.clone()) {
-                        jar.attach(&mut req, u, &sc);
-                    }
-                    (req, url)
-                })
-                .collect();
-            let reqs: Vec<_> = prepared.iter().map(|(r, _)| r.clone()).collect();
-            let answers = env
-                .fetch_all(&reqs)
-                .into_iter()
-                .zip(&prepared)
-                .map(|(mut r, (req, url))| {
-                    if let (Ok(resp), Some(u)) = (&mut r, url) {
-                        jar.take(resp, u, req.cookie_scope.as_ref());
+                .map(|scope| {
+                    let (url, scope) = scope?;
+                    let mut r = answers
+                        .next()
+                        .unwrap_or_else(|| Err(pageon_env::NetError::Network("no answer".into())));
+                    if let (Ok(resp), Some(u)) = (&mut r, &url) {
+                        jar.take(resp, u, scope.as_ref());
                     }
                     r
                 })
@@ -1915,7 +1974,10 @@ fn answer<E: Env>(
         // Prepared as a `Fetch` under the command that begins them; a lookahead decides
         // each request on its own.
         EnvCall::Begin { mut req, now } if !branch && jar.begun.len() < MAX_IN_FLIGHT => {
-            let (url, scope) = prepare(&mut req, serving, jar, branch);
+            let (url, scope) = match prepare(&mut req, serving, jar, branch) {
+                Ok(s) => s,
+                Err(e) => return EnvReply::Begun(Some(pageon_env::Begun::Done(Err(e)))),
+            };
             let begun = env.begin(&req, now);
             match begun {
                 Some(pageon_env::Begun::Ticket(t)) => {
@@ -1946,7 +2008,10 @@ fn answer<E: Env>(
             EnvReply::Arrivals(a)
         }
         EnvCall::Fetch(mut req) => {
-            let (url, scope) = prepare(&mut req, serving, jar, branch);
+            let (url, scope) = match prepare(&mut req, serving, jar, branch) {
+                Ok(s) => s,
+                Err(e) => return EnvReply::Fetch(Err(e)),
+            };
             let mut r = env.fetch(&req);
             if let (Ok(resp), Some(u)) = (&mut r, &url) {
                 jar.take(resp, u, scope.as_ref());
@@ -1995,10 +2060,9 @@ fn answer<E: Env>(
                 serving.preconnects += 1;
                 let mut hint = pageon_env::Request::get(&req.url);
                 hint.source = req.source.clone();
-                hint.allow_private = serving.allow_private;
-                hint.loopback_only =
-                    !hint.allow_private && serving.loopback.allows_request(&hint.url);
-                env.preconnect(&hint);
+                if serving.grant.apply(&mut hint).is_ok() {
+                    env.preconnect(&hint);
+                }
             }
             EnvReply::Flag(true)
         }
@@ -2038,17 +2102,7 @@ fn stream<E: Env>(
                     "a lookahead does not open realtime connections".into(),
                 ));
             }
-            req.allow_private = serving.allow_private;
-            req.loopback_only = !req.allow_private && serving.loopback.allows_request(&req.url);
-            req.labels.retain(|l| !l.starts_with("secret:"));
-            // Cookies go along as for the http(s) URL of the handshake.
-            let http = req
-                .url
-                .replacen("wss://", "https://", 1)
-                .replacen("ws://", "http://", 1);
-            if let (Ok(u), Some(sc)) = (url::Url::parse(&http), req.cookie_scope.clone()) {
-                jar.attach(&mut req, &u, &sc);
-            }
+            prepare(&mut req, serving, jar, branch)?;
             let url = req.url.clone();
             let r = env.stream(&StreamCall::Open { req, kind });
             if let Ok(StreamReply::Opened { id, .. }) = &r {
@@ -2062,9 +2116,9 @@ fn stream<E: Env>(
             if req.method != "SEND" || jar.streams.get(&id) != Some(&req.url) {
                 return Err(pageon_env::NetError::Blocked("invalid stream send".into()));
             }
-            req.allow_private = serving.allow_private;
-            req.loopback_only = !req.allow_private && serving.loopback.allows_request(&req.url);
-            req.labels.retain(|l| !l.starts_with("secret:"));
+            // Cookies belong to the handshake.
+            req.cookie_scope = None;
+            prepare(&mut req, serving, jar, branch)?;
             env.stream(&StreamCall::Send { id, req, text })
         }
         StreamCall::Close { .. } if branch => Ok(StreamReply::Done),
@@ -2085,7 +2139,9 @@ pub(crate) struct BrokerJar {
     jar: pageon_net::cookie::Jar,
     now: u64,
     /// Begun reads in flight: ticket → the URL and cookie scope their answer's cookies take.
-    begun: std::collections::HashMap<u64, (Option<url::Url>, Option<pageon_env::CookieScope>)>,
+    begun: std::collections::HashMap<u64, Scope>,
+    /// Names of cookies servers set without `HttpOnly`: they live in the content process.
+    plain: std::collections::BTreeSet<String>,
     /// The realtime connections the broker holds for the session (closed on a clear).
     streams: std::collections::BTreeMap<u64, String>,
 }
@@ -2111,33 +2167,48 @@ impl BrokerJar {
         }
     }
 
-    /// Adds the broker's cookies for `url` to a request that carries cookies.
+    /// Adds the broker's cookies for `url` to a request that carries cookies. The two jars
+    /// answer as one: a cookie a script made under the name of an `HttpOnly` one is not sent.
     fn attach(
         &self,
         req: &mut pageon_env::Request,
         url: &url::Url,
         scope: &pageon_env::CookieScope,
     ) {
-        let ours = self.jar.header(&Self::cx(url, scope), self.now);
+        let cx = Self::cx(url, scope);
+        let ours = self.jar.header(&cx, self.now);
         if ours.is_empty() {
             return;
         }
-        match req
-            .headers
-            .iter_mut()
-            .find(|(k, _)| k.eq_ignore_ascii_case("cookie"))
-        {
-            Some((_, v)) if !v.is_empty() => {
-                v.push_str("; ");
-                v.push_str(&ours);
+        let names: Vec<&str> = self
+            .jar
+            .matching(&cx, self.now)
+            .iter()
+            .map(|c| c.name.as_str())
+            .collect();
+        let mut pairs: Vec<String> = Vec::new();
+        req.headers.retain(|(k, v)| {
+            let cookie = k.eq_ignore_ascii_case("cookie");
+            if cookie {
+                pairs.extend(
+                    v.split(';')
+                        .map(str::trim)
+                        .filter(|p| {
+                            let name = p.split_once('=').map_or("", |(n, _)| n);
+                            !p.is_empty() && (!names.contains(&name) || self.plain.contains(name))
+                        })
+                        .map(str::to_string),
+                );
             }
-            Some((_, v)) => *v = ours,
-            None => req.headers.push(("cookie".into(), ours)),
-        }
+            !cookie
+        });
+        pairs.push(ours);
+        req.headers.push(("cookie".into(), pairs.join("; ")));
     }
 
-    /// Takes the `HttpOnly` cookies out of a response (stored when the request carried
-    /// cookies); a plain cookie of a name the broker holds replaces the broker's copy.
+    /// Takes the `HttpOnly` cookies out of a response, stored when the request carried
+    /// cookies. One jar's rules hold over both: the later of two cookies with the same name,
+    /// domain and path replaces the other.
     fn take(
         &mut self,
         resp: &mut pageon_env::Response,
@@ -2145,26 +2216,43 @@ impl BrokerJar {
         scope: Option<&pageon_env::CookieScope>,
     ) {
         let now = self.now;
-        resp.headers.retain(|(k, v)| {
+        resp.headers.retain_mut(|(k, v)| {
             if !k.eq_ignore_ascii_case("set-cookie") {
                 return true;
             }
-            if http_only(v) {
-                if let Some(sc) = scope {
-                    let _ = self.jar.set(v, &Self::cx(url, sc), now);
-                }
-                return false;
-            }
+            let ours = http_only(v);
+            // Without credentials no cookie is stored, here or there.
+            let Some(sc) = scope else { return !ours };
             let name = v
                 .split(['=', ';'])
                 .next()
                 .unwrap_or_default()
                 .trim()
                 .to_string();
-            let host = url.host_str().unwrap_or_default().to_ascii_lowercase();
-            self.jar.retain(|c| {
-                !(c.name == name && pageon_net::cookie::domain_match(&host, &c.domain))
-            });
+            let stored = self.jar.set(v, &Self::cx(url, sc), now).is_ok();
+            self.jar.retain(|c| c.http_only);
+            if !ours {
+                if stored {
+                    self.plain.insert(name);
+                }
+                return true;
+            }
+            if !stored || !self.plain.remove(&name) {
+                return false;
+            }
+            // The content process holds a cookie of that name: it goes, unnamed otherwise.
+            let place: String = v
+                .split(';')
+                .skip(1)
+                .filter(|a| {
+                    let a = a.trim().to_ascii_lowercase();
+                    ["domain=", "path=", "samesite=", "secure", "partitioned"]
+                        .iter()
+                        .any(|p| a.starts_with(p))
+                })
+                .map(|a| format!(";{a}"))
+                .collect();
+            *v = format!("{name}={place}; Max-Age=0");
             true
         });
     }
@@ -2376,7 +2464,7 @@ mod tests {
     fn preconnect_hints_are_the_brokers_to_shape() {
         let env = Seen::default();
         let mut tabs = std::collections::HashMap::new();
-        tabs.insert(1, (false, Default::default()));
+        tabs.insert(1, Grant::default());
         let mut serving = Serving::of(&act(1, "click e1", false), &tabs);
         for i in 0..100 {
             let mut req = pageon_env::Request::get(format!("https://o{i}.test/"));
@@ -2449,7 +2537,10 @@ mod tests {
         ] {
             let tabs = std::collections::HashMap::from([(
                 1,
-                (false, pageon_env::Loopback::Origin(origin.into())),
+                Grant {
+                    loopback: pageon_env::Loopback::Origin(origin.into()),
+                    ..Grant::default()
+                },
             )]);
             let mut serving = Serving::of(&act(1, "click e1", false), &tabs);
             let _ = answer(
@@ -2474,8 +2565,15 @@ mod tests {
     fn allow_private_comes_from_the_served_command() {
         let env = Seen::default();
         let mut tabs = std::collections::HashMap::new();
-        tabs.insert(1, (false, Default::default()));
-        tabs.insert(2, (true, Default::default()));
+        tabs.insert(1, Grant::default());
+        tabs.insert(
+            2,
+            Grant {
+                private: true,
+                loopback: Default::default(),
+                ..Grant::default()
+            },
+        );
         for (op, want) in [
             (act(1, "click e1", false), false),
             (act(2, "click e1", false), true),
@@ -2777,6 +2875,108 @@ mod tests {
             "{:?}",
             sent.headers
         );
+    }
+
+    /// Neither jar shadows the other: the later cookie of a name, domain and path is the one
+    /// sent, a script's cookie does not stand beside the server's, and paths count.
+    #[test]
+    fn two_jars_answer_as_one() {
+        let url = url::Url::parse("https://a.test/account/x").unwrap();
+        let scope = pageon_env::CookieScope {
+            top_site: "https://a.test".into(),
+            same_site: true,
+            top_level_safe_nav: true,
+        };
+        let set = |jar: &mut BrokerJar, line: &str, sc: Option<&pageon_env::CookieScope>| {
+            let mut r = pageon_env::Response {
+                status: 200,
+                headers: vec![("set-cookie".into(), line.into())],
+                body: Vec::new(),
+                cache: pageon_env::CacheUse::Network,
+            };
+            jar.take(&mut r, &url, sc);
+            r.headers.pop().map(|(_, v)| v)
+        };
+        let sent = |jar: &BrokerJar, own: &str| {
+            let mut r = pageon_env::Request::get(url.as_str());
+            r.headers.push(("cookie".into(), own.into()));
+            jar.attach(&mut r, &url, &scope);
+            r.headers.pop().map(|(_, v)| v).unwrap_or_default()
+        };
+        let mut jar = BrokerJar::default();
+        assert_eq!(set(&mut jar, "sid=S; Path=/; HttpOnly", Some(&scope)), None);
+        // A script's `sid` is not sent beside it.
+        assert_eq!(sent(&jar, "sid=fake; theme=dark"), "theme=dark; sid=S");
+        // Another path's cookie, or one answered without credentials, replaces nothing.
+        assert!(set(&mut jar, "sid=P; Path=/account", Some(&scope)).is_some());
+        assert!(set(&mut jar, "sid=N; Path=/", None).is_some());
+        assert_eq!(sent(&jar, "sid=P"), "sid=P; sid=S");
+        // The same cookie without HttpOnly replaces the broker's.
+        assert!(set(&mut jar, "sid=O; Path=/", Some(&scope)).is_some());
+        assert_eq!(sent(&jar, "sid=O"), "sid=O");
+        // And back: the content process is told to drop its own, without the value.
+        let told = set(&mut jar, "sid=T0P; Path=/; Secure; HttpOnly", Some(&scope)).unwrap();
+        assert_eq!(told, "sid=; Path=/; Secure; Max-Age=0");
+        assert_eq!(sent(&jar, ""), "sid=T0P");
+    }
+
+    #[test]
+    fn an_http_only_cookie_set_over_bidi_is_not_told() {
+        let set = |http_only: bool| {
+            let m = serde_json::json!({"id": 1, "method": "storage.setCookie", "params": {"cookie":
+                {"name": "sid", "value": {"type": "string", "value": "S3"}, "domain": "a.test",
+                 "httpOnly": http_only}}});
+            keep_http_only(&m.to_string(), &m, 1_000)
+        };
+        let (told, kept) = set(true);
+        assert!(!told.contains("S3"), "{told}");
+        assert_eq!(kept.map(|c| c.value).as_deref(), Some("S3"));
+        let (told, kept) = set(false);
+        assert!(told.contains("S3") && kept.is_none(), "{told}");
+    }
+
+    /// A content process asks for the disk in every way it can send a request: the broker
+    /// refuses, unless the operator allowed files.
+    #[test]
+    fn no_request_reads_the_disk_unasked() {
+        use pageon_env::{Request, StreamCall, StreamKind};
+        let ask = |grant: Grant| {
+            let env = Seen::default();
+            let mut serving = Serving {
+                grant,
+                ..Serving::default()
+            };
+            for url in [
+                "file:///etc/passwd",
+                "FILE:///etc/passwd",
+                " file:/etc/passwd",
+                "fi\nle:///etc/passwd",
+            ] {
+                let get = || Request::get(url);
+                for call in [
+                    EnvCall::Fetch(Box::new(get())),
+                    EnvCall::FetchAll(vec![get()]),
+                    EnvCall::Begin {
+                        req: Box::new(get()),
+                        now: 0,
+                    },
+                    EnvCall::Preconnect(Box::new(get())),
+                    EnvCall::Stream(Box::new(StreamCall::Open {
+                        req: get(),
+                        kind: StreamKind::EventSource,
+                    })),
+                ] {
+                    let _ = answer(&env, &mut serving, &mut BrokerJar::default(), false, call);
+                }
+            }
+            env.0.into_inner().len()
+        };
+        assert_eq!(ask(Grant::default()), 0);
+        let allowed = LoadOptions {
+            allow_files: true,
+            ..LoadOptions::default()
+        };
+        assert!(ask(Grant::of(&allowed)) > 0);
     }
 
     /// [`Sets`] that sends nothing until asked for what arrived.

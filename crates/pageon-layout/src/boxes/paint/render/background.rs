@@ -48,8 +48,7 @@ impl From<StyloBackgroundClip> for BoxModelBox {
 
             // TODO: support BorderArea
             StyloBackgroundClip::BorderArea => Self::BorderBox,
-            // Text clipping is not painted: the box shows the background, as it did when Stylo
-            // did not parse `text`.
+            // Text clipping is not painted: the box shows the background.
             StyloBackgroundClip::BorderAreaText | StyloBackgroundClip::Text => Self::BorderBox,
         }
     }

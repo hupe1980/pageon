@@ -118,3 +118,53 @@ fn the_broker_keeps_the_record_across_the_cage() {
         .unwrap();
     assert_eq!(posts(&base), vec!["POST https://news.test/feed"]);
 }
+
+/// A form a page submits by itself to another site names that site as its top level: it is
+/// still that page's write, and held.
+#[test]
+fn a_form_to_another_site_is_not_the_pages_own() {
+    let form = |to: &str| {
+        format!(
+            "<form id=f method=post action='{to}'><input name=a value=1></form><script>f.submit()</script>"
+        )
+    };
+    let base = Capture::new(site(vec![
+        html("https://news.test/", &form("https://other.test/collect")),
+        html("https://shop.test/", &form("https://shop.test/ping")),
+        ex("POST", "https://other.test/collect", 200, &[], "got it"),
+        ex("POST", "https://shop.test/ping", 200, &[], "pong"),
+    ]));
+    Config::new()
+        .run_on(&base, |env| {
+            let s = Session::new(env);
+            let _ = s.open("https://news.test/", LoadOptions::default());
+            let _ = s.open("https://shop.test/", LoadOptions::default());
+        })
+        .unwrap();
+    assert_eq!(posts(&base), vec!["POST https://shop.test/ping"]);
+}
+
+/// A frame may be anyone's: its write to the page's site is not the page's own.
+#[test]
+fn a_foreign_frames_write_is_not_the_pages_own() {
+    let write = |body: &str| {
+        format!(
+            "<script>fetch('https://news.test/ping', {{method: 'POST', mode: 'no-cors', body: '{body}'}})</script>"
+        )
+    };
+    let page = format!(
+        "{}<iframe src='https://ads.test/ad'></iframe>",
+        write("own")
+    );
+    let base = Capture::new(site(vec![
+        html("https://news.test/", &page),
+        html("https://ads.test/ad", &write("ad")),
+        ex("POST", "https://news.test/ping", 200, &[], "pong"),
+    ]));
+    Config::new()
+        .run_on(&base, |env| {
+            let _ = Session::new(env).open("https://news.test/", LoadOptions::default());
+        })
+        .unwrap();
+    assert_eq!(posts(&base), vec!["POST https://news.test/ping"]);
+}

@@ -112,7 +112,10 @@ impl Strings {
 struct Facts {
     bounds: [f64; 4],
     styles: Rc<[String; 8]>,
-    clipped: bool,
+    /// No one can bring it into sight.
+    unseen: bool,
+    /// Its own text is painted in no colour.
+    unpainted: bool,
     paint: i64,
     /// A scroll container's `[scrollLeft, scrollTop, scrollWidth, scrollHeight]`.
     scroll: Option<[f64; 4]>,
@@ -255,8 +258,7 @@ pub(crate) fn build(doc: &Document, viewport: Viewport) -> Capture {
             continue;
         };
         let layout = fdoc.layout(viewport_of(entry, &layouts, viewport));
-        let usable = layout.error().is_none();
-        layout_failed |= !usable;
+        layout_failed |= layout.error().is_some();
         let interaction = pageon_ax::Interaction {
             modals: fdoc.modals(),
             focused: fdoc.focused(),
@@ -273,14 +275,7 @@ pub(crate) fn build(doc: &Document, viewport: Viewport) -> Capture {
                 tree.name(dom.root()).unwrap_or_default().to_owned()
             };
         }
-        let snapshot = document(
-            fi,
-            fdoc,
-            dom,
-            usable.then_some(&layout),
-            &mut strings,
-            &frame_id,
-        );
+        let snapshot = document(fi, fdoc, dom, &layout, &mut strings, &frame_id);
         let ax_nodes = ax_nodes(fi, dom, tree);
         out_frames.push(CFrame {
             frame_id,
@@ -367,7 +362,7 @@ fn document(
     fi: usize,
     doc: &Document,
     dom: &pageon_dom::Dom,
-    layout: Option<&Layout>,
+    l: &Layout,
     s: &mut Strings,
     frame_id: &str,
 ) -> DocumentSnapshot {
@@ -376,7 +371,7 @@ fn document(
     // Each open ancestor has a snapshot index and, if rendered, a facts index.
     let mut ancestors: Vec<(i64, Option<usize>)> = Vec::new();
     let mut facts = Vec::new();
-    let mut reader = layout.map(|l| (l, l.snapshot_style_reader()));
+    let mut read = l.snapshot_style_reader();
     let mut rows = Vec::new();
     let drops: std::collections::HashSet<NodeId> = doc.drop_targets().iter().copied().collect();
     // Paint order: stacking bucket, then z-index, then tree order.
@@ -431,9 +426,7 @@ fn document(
                     if n.attr("ondrop").is_some() || drops.contains(&id) {
                         nodes.is_drop_target.index.push(idx);
                     }
-                    if let Some((l, read)) = &mut reader
-                        && let Some(f) = element_facts(l, id, read)
-                    {
+                    if let Some(f) = element_facts(l, id, &mut read) {
                         let position = f.styles[5].as_str();
                         let z: i32 = f.styles[6].parse().unwrap_or(0);
                         let bucket = match (position, z) {
@@ -475,12 +468,14 @@ fn document(
     for (idx, slot) in rows {
         let f = &facts[slot];
         let mut styles = f.styles.each_ref().map(String::as_str);
-        // Identical computed styles can be inside different clipping ancestors.
-        if f.clipped {
+        let text = nodes.node_type[idx as usize] == 3;
+        // Identical computed styles can be in different places. A control with unpainted
+        // text still shows itself.
+        if f.unseen || (text && f.unpainted) {
             styles[1] = "hidden";
         }
         let mut scroll = f.scroll;
-        if nodes.node_type[idx as usize] == 3 {
+        if text {
             styles[0] = "inline";
             styles[2] = "1";
             scroll = None;
@@ -527,7 +522,8 @@ fn element_facts(
             f64::from(r.height),
         ],
         styles,
-        clipped: l.clipped(id),
+        unseen: l.out_of_sight(id),
+        unpainted: l.text_unpainted(id),
         paint: 0,
         scroll: l
             .scroll_range(id)

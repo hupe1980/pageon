@@ -10,7 +10,8 @@
 //! use pageon::{Live, LoadOptions, Session};
 //!
 //! let session = Session::new(Live::default());
-//! let mut tab = session.open("./bench/fixtures/pages/checkout.html", LoadOptions::default())?;
+//! let page = "./bench/fixtures/pages/checkout.html";
+//! let mut tab = session.open(page, LoadOptions::default().for_target(page))?;
 //! println!("{}", tab.observe());                     // the agent view, with refs
 //! let out = tab.act("click e7".parse()?)?;        // a typed outcome
 //! println!("{out}");

@@ -190,3 +190,28 @@ fn handlers_and_javascript_urls_need_allow_scripts() {
         assert_eq!(out, if scripts { "hj" } else { "" }, "scripts={scripts}");
     }
 }
+
+/// An opaque origin is of no site: `SameSite` cookies stay home, whatever the URL.
+#[test]
+fn an_opaque_frame_sends_no_same_site_cookies() {
+    let frame = "<script>fetch('/api', {credentials: 'include', mode: 'no-cors'})</script>";
+    let env = Capture::new(site(vec![
+        page(
+            "https://a.test/",
+            200,
+            &[
+                ("content-type", "text/html"),
+                ("set-cookie", "lax=1; SameSite=Lax"),
+                ("set-cookie", "none=1; SameSite=None; Secure"),
+            ],
+            "<iframe sandbox=allow-scripts src=/inner></iframe>",
+        ),
+        html("https://a.test/inner", frame),
+        ex("GET", "https://a.test/api", 200, &[], "ok"),
+    ]));
+    pageon::load("https://a.test/", &env, LoadOptions::default()).unwrap_or_else(|e| panic!("{e}"));
+    assert_eq!(
+        env.header("GET", "https://a.test/api", "cookie").as_deref(),
+        Some("none=1")
+    );
+}

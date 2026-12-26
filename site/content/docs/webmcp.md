@@ -94,16 +94,16 @@ A call is an action like a click: it is recorded, replays, compiles into
 
 A tool's own annotations never relax anything:
 
-- `consequentialHint` labels every request the call causes and sends them to the
+- `consequentialHint` (in newer drafts `effectHint: "consequential"`) labels every request the call causes and sends them to the
   [guard](@/docs/security.md#guard);
-- `readOnlyHint` changes nothing: a "read-only" tool's POST is still a write;
-- results are always treated as untrusted page data.
+- `readOnlyHint` (`effectHint: "none"`) changes nothing: a "read-only" tool's POST is still a write;
+- results are always treated as untrusted page data, whatever `outputTrustHint` says.
 
 pageon offers one generic `browser_call_tool` over MCP rather than an MCP tool per page tool:
 putting names chosen by a page into the host's tool list is how tool poisoning reaches a model.
 
 Registration follows the draft: secure contexts only, names of 1–128 characters of
-`[A-Za-z0-9_.-]`, a non-empty description, schemas that serialize to JSON objects,
+`[A-Za-z0-9_.-]`, a non-empty description (one longer than 750 characters is withheld from the view, not cut), schemas that serialize to JSON objects,
 cross-origin frames only with `<iframe allow="tools">`, and aborting the tool's `signal`
 unregisters it. A page sees calls as `toolactivated` events at `window.toolManager`; a call
 the agent stops waiting for aborts the `signal` passed to `execute` and fires `toolcancel`.

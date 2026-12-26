@@ -77,10 +77,20 @@ impl Default for LoadOptions {
             loopback: Default::default(),
             dialogs: DialogPolicy::Dismiss,
             robots: false,
-            allow_files: true,
+            allow_files: false,
             prefer_markdown: false,
             init_scripts: Vec::new(),
         }
+    }
+}
+
+impl LoadOptions {
+    /// These options for a target the operator typed: a local file opens because it was named
+    /// (never use this for a URL an agent chose).
+    #[must_use]
+    pub fn for_target(mut self, target: &str) -> Self {
+        self.allow_files |= to_url(&resolve_target(target)).is_ok_and(|u| u.scheme() == "file");
+        self
     }
 }
 

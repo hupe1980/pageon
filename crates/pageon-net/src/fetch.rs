@@ -422,7 +422,7 @@ fn cookie_cx<'a>(req: &FetchRequest, url: &'a Url, top_site: &'a str) -> Context
         Some(c) if req.dest == Dest::Document => Context {
             url,
             top_site,
-            same_site: site::site(&c.url) == site::site(url),
+            same_site: !c.opaque() && site::site(&c.url) == site::site(url),
             top_level_safe_nav: matches!(req.method.as_str(), "GET" | "HEAD"),
             script: false,
         },
@@ -436,7 +436,7 @@ fn cookie_cx<'a>(req: &FetchRequest, url: &'a Url, top_site: &'a str) -> Context
         Some(c) => Context {
             url,
             top_site,
-            same_site: c.same_site_ancestors && site::site(url) == c.top_site,
+            same_site: c.same_site_to(url),
             top_level_safe_nav: false,
             script: false,
         },
@@ -978,9 +978,11 @@ fn main(
     let mut plain: Vec<Url> = Vec::new();
     loop {
         // HTTPS-Upgrades, as Chrome: a navigation to http: tries https: first, and falls back
-        // when that cannot connect or redirects back to http:.
+        // when that cannot connect or redirects back to http:. Only reads: a write whose https
+        // try failed may have arrived, and must not go out a second time.
         let mut downgrade = None;
         if matches!(req.dest, Dest::Document | Dest::Frame)
+            && matches!(method.as_str(), "GET" | "HEAD")
             && upgradable(&url)
             && !plain.contains(&url)
         {
@@ -1116,6 +1118,10 @@ fn main(
             .header("location")
             .filter(|_| matches!(resp.status, 301 | 302 | 303 | 307 | 308));
         if let Some(location) = location {
+            // Another origin's redirect is an answer like any other: it must allow the page.
+            if cors {
+                cors_check(&resp.headers, &origin, include)?;
+            }
             match req.redirect {
                 Redirect::Error => {
                     return Err(FetchError::Redirect(format!(
@@ -1161,6 +1167,10 @@ fn main(
                 && client_origin.as_ref().is_some_and(|o| *o != url.origin())
             {
                 tainted = true;
+            }
+            // What the page proves itself with is for the origin it named.
+            if url.origin() != next.origin() {
+                page_headers.retain(|(k, _)| !k.eq_ignore_ascii_case("authorization"));
             }
             if (matches!(resp.status, 301 | 302) && method == "POST")
                 || (resp.status == 303 && !matches!(method.as_str(), "GET" | "HEAD"))
@@ -1383,7 +1393,7 @@ pub(crate) fn stream_request(
     let cx = Context {
         url: &http,
         top_site: &client.top_site,
-        same_site: client.same_site_ancestors && site::site(&http) == client.top_site,
+        same_site: client.same_site_to(&http),
         top_level_safe_nav: false,
         script: false,
     };

@@ -509,7 +509,7 @@ impl Config {
         let files = self.all_files()?;
         let env = crate::crawl::warc::Warc::new(self.live()?, archive);
         Ok(self
-            .guarded(scope, &env, &secrets, &files, |env, _| job(env))
+            .guarded(scope, &env, &secrets, &files, |env, _| job(env))?
             .0)
     }
 
@@ -541,7 +541,7 @@ impl Config {
         let files = self.all_files()?;
         self.passkey_store()?;
         Ok(self
-            .guarded(scope.live(), base, &secrets, &files, |env, _| job(env))
+            .guarded(scope.live(), base, &secrets, &files, |env, _| job(env))?
             .0)
     }
 
@@ -579,21 +579,21 @@ impl Config {
             let env = Replay::load(path).map_err(|e| ConfigError::Replay(e.to_string()))?;
             if keep {
                 let rec = Recording::new(env).with_body_limit(KEEP_LIMIT);
-                return Ok(self.guarded(scope, &rec, &secrets, &files, job).0);
+                return Ok(self.guarded(scope, &rec, &secrets, &files, job)?.0);
             }
-            return Ok(self.guarded(scope, &env, &secrets, &files, job).0);
+            return Ok(self.guarded(scope, &env, &secrets, &files, job)?.0);
         }
         let scope = scope.live();
         let live = self.live()?;
         let Some(path) = &self.record else {
             if keep {
                 let rec = Recording::new(live).with_body_limit(KEEP_LIMIT);
-                return Ok(self.guarded(scope, &rec, &secrets, &files, job).0);
+                return Ok(self.guarded(scope, &rec, &secrets, &files, job)?.0);
             }
-            return Ok(self.guarded(scope, &live, &secrets, &files, job).0);
+            return Ok(self.guarded(scope, &live, &secrets, &files, job)?.0);
         };
         let env = Recording::new(live).with_body_limit(KEEP_LIMIT);
-        let (r, values) = self.guarded(scope, &env, &secrets, &files, job);
+        let (r, values) = self.guarded(scope, &env, &secrets, &files, job)?;
         env.redact(values);
         env.finish_to(path).map_err(|e| {
             ConfigError::Recording(format!(
@@ -613,7 +613,7 @@ impl Config {
         secrets: &[(String, Secret)],
         files: &[(String, PathBuf, Vec<String>)],
         job: impl FnOnce(&dyn Env, Option<Rc<crate::request_rules::SessionRules>>) -> T,
-    ) -> (T, Vec<String>) {
+    ) -> Result<(T, Vec<String>), ConfigError> {
         let rules = self.rules.as_ref().map(|(pack, mode)| {
             Rc::new(crate::request_rules::SessionRules::new(pack.clone(), *mode))
         });
@@ -648,15 +648,15 @@ impl Config {
         for (name, path, origins) in files {
             staged = staged.with(name, path.clone(), origins.clone());
         }
-        let r = match self
-            .passkeys
-            .as_ref()
-            .and_then(|p| crate::Passkeys::open(&staged, p).ok())
-        {
-            Some(keys) => job(&keys, rules),
+        let r = match &self.passkeys {
+            Some(p) => {
+                let keys = crate::Passkeys::open(&staged, p)
+                    .map_err(|e| ConfigError::Passkeys(e.to_string()))?;
+                job(&keys, rules)
+            }
             None => job(&staged, rules),
         };
-        (r, vault.values())
+        Ok((r, vault.values()))
     }
 
     /// The live network: its profile, proxy and identity.

@@ -166,7 +166,7 @@ const NEVER_RENDERED: &[&str] = &[
 
 impl Tree {
     /// Builds the tree of `dom`. Pass the document's layout to judge visibility by computed
-    /// style; without it (or when layout failed), only markup is used.
+    /// style (a failed layout still knows the styles); without it, only markup is used.
     pub fn build(dom: &Dom, layout: Option<&Layout>) -> Self {
         Self::build_with(dom, layout, Interaction::default())
     }
@@ -175,7 +175,6 @@ impl Tree {
     /// and the focused element is marked.
     pub fn build_with(dom: &Dom, layout: Option<&Layout>, interaction: Interaction<'_>) -> Self {
         let top_modal = interaction.modals.last().copied();
-        let layout = layout.filter(|l| l.error().is_none());
         let ix = Index::new(dom);
         let mut nodes: Vec<AxNode> = Vec::new();
         let mut by_dom = HashMap::new();

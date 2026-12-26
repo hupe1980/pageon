@@ -372,8 +372,8 @@ impl<E: Env> Secrets<E> {
 }
 
 impl<E: Env> Env for Secrets<E> {
-    fn note(&self, note: pageon_env::Note) {
-        self.inner.note(note)
+    fn wraps(&self) -> Option<&dyn Env> {
+        Some(&self.inner)
     }
 
     fn fetch(&self, req: &Request) -> Result<Response, NetError> {
@@ -441,10 +441,6 @@ impl<E: Env> Env for Secrets<E> {
         self.inner.random_u64()
     }
 
-    fn file(&self, name: &str, origin: &str) -> Result<pageon_env::StagedFile, NetError> {
-        self.inner.file(name, origin)
-    }
-
     fn secret(&self, name: &str, origin: &str) -> Result<String, NetError> {
         let Some(s) = self.secrets.get(name) else {
             return Err(NetError::NoSecret(format!(
@@ -466,27 +462,12 @@ impl<E: Env> Env for Secrets<E> {
         Ok(v)
     }
 
-    fn recorder(&self) -> Option<&dyn pageon_env::Recorder> {
-        self.inner.recorder()
-    }
-
     fn preview(&self) -> Option<pageon_env::Replay> {
         if self.secrets.is_empty() {
             self.inner.preview()
         } else {
             None
         }
-    }
-
-    fn profile(&self) -> pageon_env::Profile {
-        self.inner.profile()
-    }
-
-    fn passkey(
-        &self,
-        call: &pageon_env::PasskeyCall,
-    ) -> Result<pageon_env::PasskeyReply, NetError> {
-        self.inner.passkey(call)
     }
 }
 

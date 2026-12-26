@@ -661,8 +661,8 @@ struct SessionArgs {
     /// Run the page in-process instead of the sandbox (pages then run with your rights).
     #[arg(long)]
     no_sandbox: bool,
-    /// Let the agent open local files (file: URLs and paths) as pages over MCP, CDP and BiDi.
-    /// Off by default there; web pages never load local files either way.
+    /// Let agents, clients, recordings and workflows open local files (file: URLs and paths) as
+    /// pages. A file you name yourself opens without it; web pages never load local files.
     #[arg(long)]
     allow_files: bool,
     /// Grant an HTTP(S) destination (repeatable). Live writes also require approval
@@ -1029,6 +1029,7 @@ fn prepare_with_output(s: &SessionArgs, output: Option<&mut Output>) -> Result<P
                 pageon::DialogPolicy::Dismiss
             },
             scripts: !s.no_js,
+            allow_files: s.allow_files,
             allow_private_network: s.private_network == PrivateNetwork::Allow,
             loopback: if s.private_network == PrivateNetwork::Loopback {
                 // Mirror a single local origin at the broker boundary as well.
@@ -1432,7 +1433,7 @@ fn fetch(env: &dyn Env, f: Fetch<'_>, output: &mut Output) -> Result<Printed, Ex
         other => other,
     };
     let acted_ax = matches!(kind, Dump::Ax) && !f.actions.is_empty();
-    let options = f.prepared.options.clone();
+    let options = f.prepared.options.clone().for_target(f.target);
     if !f.session.no_sandbox {
         let mut sb = Sandbox::new(env, SandboxOptions::default()).map_err(broken)?;
         // `--timeout` bounds the page, not each request: requests still open then fail and
@@ -1594,7 +1595,7 @@ fn audit_facts(
     session: &SessionArgs,
     prepared: &Prepared,
 ) -> Result<(pageon::audit::PageFacts, pageon::audit::SiteFacts), ExitCode> {
-    let options = prepared.options.clone();
+    let options = prepared.options.clone().for_target(target);
     let plain = LoadOptions {
         scripts: false,
         ..options.clone()
@@ -2118,8 +2119,6 @@ fn mcp(
         Ok(p) => p,
         Err(code) => return code,
     };
-    // An agent drives this session: local files only when the operator says so.
-    prepared.options.allow_files = s.allow_files;
     if let Err(code) = watch.apply_rules(&mut prepared.config, None) {
         return code;
     }
@@ -2172,12 +2171,10 @@ fn cdp(port: u16, allow_origins: Vec<String>, discovery: bool, s: &SessionArgs) 
             "warning: --allow-origin '*' lets any web page you open in a browser drive pageon"
         );
     }
-    let mut prepared = match prepare(s) {
+    let prepared = match prepare(s) {
         Ok(p) => p,
         Err(code) => return code,
     };
-    // Clients (and agents behind them) drive this session: local files only when allowed.
-    prepared.options.allow_files = s.allow_files;
     let r = with_env(&prepared.config, false, false, |env| {
         let server = pageon::cdp::server::Server::bind(pageon::cdp::server::ServerOptions {
             port,

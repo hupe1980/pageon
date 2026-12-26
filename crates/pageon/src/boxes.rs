@@ -41,7 +41,7 @@ pub(crate) fn dump(dom: &Dom, layout: &Layout) -> String {
                         out.push_str(&format!(" {k}={}", quote(v)));
                     }
                 }
-                if vis == Visibility::Hidden {
+                if vis == Visibility::Hidden || layout.out_of_sight(id) {
                     out.push_str(" hidden");
                 } else if !layout.in_viewport(id) {
                     out.push_str(" offscreen");

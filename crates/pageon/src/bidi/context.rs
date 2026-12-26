@@ -103,10 +103,12 @@ impl<E: Env> Session<'_, E> {
         let url = p["url"]
             .as_str()
             .ok_or_else(|| BidiError::invalid("url: a string is required"))?;
-        if url::Url::parse(url).is_err() {
-            return Err(BidiError::invalid(format!(
-                "{url:?} is not an absolute URL"
-            )));
+        let parsed = url::Url::parse(url)
+            .map_err(|_| BidiError::invalid(format!("{url:?} is not an absolute URL")))?;
+        if parsed.scheme() == "javascript" {
+            return Err(BidiError::invalid(
+                "a javascript: URL is not navigated to; use script.evaluate",
+            ));
         }
         let session = self.context_of(&c)?.session.clone();
         if self.context_of(&c)?.parent.is_some() {
@@ -412,33 +414,7 @@ impl<E: Env> Session<'_, E> {
 
     fn set_cookie(&mut self, p: &Json) -> Answer {
         let (_, key) = self.partition(p)?;
-        let c = &p["cookie"];
-        let value = match c["value"]["type"].as_str() {
-            Some("string") => c["value"]["value"].clone(),
-            _ => {
-                return Err(BidiError::unsupported(
-                    "cookie values are strings ({type: \"string\", value})",
-                ));
-            }
-        };
-        let domain = c["domain"]
-            .as_str()
-            .ok_or_else(|| BidiError::invalid("cookie.domain is required"))?;
-        let mut cdp = json!({
-            "name": c["name"], "value": value, "domain": domain,
-            "path": c["path"].as_str().unwrap_or("/"),
-            "secure": c["secure"].as_bool().unwrap_or(false),
-            "httpOnly": c["httpOnly"].as_bool().unwrap_or(false),
-        });
-        match c["sameSite"].as_str() {
-            Some("strict") => cdp["sameSite"] = json!("Strict"),
-            Some("lax") => cdp["sameSite"] = json!("Lax"),
-            Some("none") => cdp["sameSite"] = json!("None"),
-            _ => {}
-        }
-        if let Some(e) = c["expiry"].as_u64() {
-            cdp["expires"] = json!(e);
-        }
+        let cdp = bidi_to_cdp(&p["cookie"])?;
         let r = self.call("Storage.setCookies", json!({"cookies": [cdp]}), None);
         r.map_err(|e| BidiError::new("unable to set cookie", e.message))?;
         Ok(json!({"partitionKey": key}))
@@ -473,6 +449,37 @@ impl<E: Env> Session<'_, E> {
         }
         self.call(method, params, Some(&session))
     }
+}
+
+/// A BiDi cookie as CDP's `Storage.setCookies` takes it.
+pub(crate) fn bidi_to_cdp(c: &Json) -> Result<Json, BidiError> {
+    let value = match c["value"]["type"].as_str() {
+        Some("string") => c["value"]["value"].clone(),
+        _ => {
+            return Err(BidiError::unsupported(
+                "cookie values are strings ({type: \"string\", value})",
+            ));
+        }
+    };
+    let domain = c["domain"]
+        .as_str()
+        .ok_or_else(|| BidiError::invalid("cookie.domain is required"))?;
+    let mut cdp = json!({
+        "name": c["name"], "value": value, "domain": domain,
+        "path": c["path"].as_str().unwrap_or("/"),
+        "secure": c["secure"].as_bool().unwrap_or(false),
+        "httpOnly": c["httpOnly"].as_bool().unwrap_or(false),
+    });
+    match c["sameSite"].as_str() {
+        Some("strict") => cdp["sameSite"] = json!("Strict"),
+        Some("lax") => cdp["sameSite"] = json!("Lax"),
+        Some("none") => cdp["sameSite"] = json!("None"),
+        _ => {}
+    }
+    if let Some(e) = c["expiry"].as_u64() {
+        cdp["expires"] = json!(e);
+    }
+    Ok(cdp)
 }
 
 /// A CDP `Network.Cookie` as a BiDi `network.Cookie`.

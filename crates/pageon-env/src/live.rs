@@ -928,10 +928,10 @@ fn percent_decode(s: &str) -> String {
     let mut i = 0;
     while i < b.len() {
         if b[i] == b'%'
-            && i + 2 < b.len()
-            && let Ok(v) = u8::from_str_radix(&s[i + 1..i + 3], 16)
+            && let Some(&[hi, lo]) = b.get(i + 1..i + 3)
+            && let (Some(hi), Some(lo)) = (char::from(hi).to_digit(16), char::from(lo).to_digit(16))
         {
-            out.push(v);
+            out.push((hi * 16 + lo) as u8);
             i += 3;
             continue;
         }
@@ -951,6 +951,19 @@ fn local_body_checks_actual_length_after_metadata() {
         Err(NetError::TooLarge(limit - 1))
     );
     assert_eq!(read_file_body(&b""[..], 0, 0).unwrap(), Vec::<u8>::new());
+}
+
+#[test]
+fn file_urls_of_any_text_decode() {
+    for (url, path) in [
+        ("/a%20b%C3%A9", "/a bé"),
+        ("/%aé", "/%aé"),
+        ("/%é", "/%é"),
+        ("/100%", "/100%"),
+        ("/%+1", "/%+1"),
+    ] {
+        assert_eq!(percent_decode(url), path);
+    }
 }
 
 /// Creates the state directory readable by its owner only, or checks an existing one.

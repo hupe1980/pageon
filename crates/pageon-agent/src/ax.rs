@@ -857,6 +857,10 @@ impl<'a, 'b> Walker<'a, 'b> {
                 );
                 (self.landmark, self.chrome, self.in_main) = outer;
             }
+            // No one sees its text: the text is marked, not passed off as a heading or a status.
+            r if (r == "heading" || ALERTISH.contains(&r)) && unseen(frame, dom, &children) => {
+                walk_children(self, ctx);
+            }
             "heading" => {
                 if let Some(k) = key.as_ref() {
                     let level = prop(node, "level").and_then(|v| v.as_i64()).unwrap_or(2);
@@ -1422,6 +1426,28 @@ fn has_structure(frame: &crate::page::FramePage, children: &[usize], depth: u32)
                 has_structure(frame, &kids, depth + 1)
             }
     })
+}
+
+/// Whether a person sees none of the text in `children`, or, without text, not `dom` itself.
+fn unseen(frame: &crate::page::FramePage, dom: Option<usize>, children: &[usize]) -> bool {
+    let mut text = false;
+    let mut open = children.to_vec();
+    while let Some(c) = open.pop() {
+        let n = &frame.ax[c];
+        if role_of(n) == "StaticText" {
+            let shown = n
+                .backend_dom_node_id
+                .and_then(|b| frame.by_backend.get(&b))
+                .is_none_or(|&d| visibility(frame, d) == Visibility::Visible);
+            if shown {
+                return false;
+            }
+            text = true;
+        }
+        let kids = n.child_ids.iter();
+        open.extend(kids.filter_map(|k| frame.ax_by_id.get(k.as_str()).copied()));
+    }
+    text || dom.is_some_and(|d| visibility(frame, d) == Visibility::Hidden)
 }
 
 fn descendant_text(frame: &crate::page::FramePage, children: &[usize], depth: u32) -> String {

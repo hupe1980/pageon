@@ -63,6 +63,27 @@ pub(crate) struct TableCell {
     style: taffy::Style<Atom>,
 }
 
+/// The most columns a table is laid out with: page-given spans add up, and the grid counts
+/// its lines in 16 bits.
+const MAX_COLUMNS: u16 = 10_000;
+
+/// The most rows a table is laid out with (as [`MAX_COLUMNS`]); the rows past them share the
+/// last one.
+const MAX_ROWS: u16 = 32_000;
+
+/// A `span`, `colspan` or `rowspan` as HTML reads it: a non-negative integer (what follows the digits
+/// is ignored), at least 1 and at most `max`.
+fn span(value: Option<&str>, max: u16) -> u16 {
+    let v = value.unwrap_or_default().trim_ascii_start();
+    let v = v.strip_prefix('+').unwrap_or(v);
+    let digits = &v[..v.bytes().take_while(u8::is_ascii_digit).count()];
+    if digits.is_empty() {
+        return 1;
+    }
+    // Only too many digits fail to parse.
+    digits.parse::<u16>().unwrap_or(max).clamp(1, max)
+}
+
 /// The column the next cell goes in, as Taffy's dense auto-placement places it (skipping
 /// columns still taken by row-spanning cells of earlier rows).
 #[derive(Debug, Default)]
@@ -85,16 +106,18 @@ impl ColumnCursor {
         while self.rowspans.get(self.col as usize).is_some_and(|r| *r > 0) {
             self.col += 1;
         }
+        // Cells past the last column share it.
+        self.col = self.col.min(MAX_COLUMNS - 1);
         self.col
     }
 
     fn place(&mut self, colspan: u16, rowspan: u16) {
-        let end = self.col + colspan;
+        let end = self.col.saturating_add(colspan).min(MAX_COLUMNS);
         if self.rowspans.len() < end as usize {
             self.rowspans.resize(end as usize, 0);
         }
         for remaining in &mut self.rowspans[self.col as usize..end as usize] {
-            *remaining = rowspan - 1;
+            *remaining = rowspan.saturating_sub(1);
         }
         self.col = end;
         self.num_columns = self.num_columns.max(end);
@@ -412,11 +435,8 @@ fn collect_columns(
         DisplayInside::TableColumn => {
             let Some(s) = n.primary_styles() else { return };
             let style = table_taffy_style(s);
-            let span: u16 = n
-                .attr(&local_name!("span"))
-                .and_then(|v| v.parse::<u16>().ok())
-                .map(|v| v.max(1))
-                .unwrap_or(1);
+            let span = usize::from(span(n.attr(&local_name!("span")), 1000))
+                .min(usize::from(MAX_COLUMNS).saturating_sub(columns.len()));
             let column: TrackSizingFunction = match style.size.width.tag() {
                 taffy::CompactLength::LENGTH_TAG => {
                     // A definite `max-width` clamps it; zero is `auto`.
@@ -514,8 +534,14 @@ fn collect_table_cells(tree: &Tree, id: BoxId, cx: &mut Cells<'_>) {
             }
         }
         DisplayInside::TableRow => {
-            *cx.row += 1;
             cx.cursor.start_row();
+            if *cx.row == MAX_ROWS {
+                for &c in &n.children {
+                    collect_table_cells(tree, c, cx);
+                }
+                return;
+            }
+            *cx.row += 1;
             let height = {
                 let h = stylo_taffy::convert::dimension(&stylo_style.slow_clone_height());
                 (h.tag() == taffy::CompactLength::LENGTH_TAG).then(|| h.value())
@@ -531,15 +557,8 @@ fn collect_table_cells(tree: &Tree, id: BoxId, cx: &mut Cells<'_>) {
             }
         }
         DisplayInside::TableCell => {
-            let colspan: u16 = n
-                .attr(&local_name!("colspan"))
-                .and_then(|v| v.parse().ok())
-                .unwrap_or(1);
-            let rowspan: u16 = n
-                .attr(&local_name!("rowspan"))
-                .and_then(|v| v.parse::<u16>().ok())
-                .map(|v| v.clamp(1, 65534))
-                .unwrap_or(1);
+            let colspan = span(n.attr(&local_name!("colspan")), 1000);
+            let rowspan = span(n.attr(&local_name!("rowspan")), 65534);
             let mut style = table_taffy_style(stylo_style);
             let col = cx.cursor.next_free();
             // Collapsed borders are laid out as gutters between the cells (the table's gap).
@@ -607,12 +626,16 @@ fn collect_table_cells(tree: &Tree, id: BoxId, cx: &mut Cells<'_>) {
             style.margin = taffy::Rect::ZERO.map(style_helpers::length);
             // Taffy places the column (dense row flow skips columns taken by row spans).
             style.grid_column = taffy::Line {
-                start: style_helpers::auto(),
-                end: style_helpers::span(colspan),
+                start: if *cx.row == MAX_ROWS {
+                    style_helpers::line(col as i16 + 1)
+                } else {
+                    style_helpers::auto()
+                },
+                end: style_helpers::span(colspan.min(MAX_COLUMNS - col)),
             };
             style.grid_row = taffy::Line {
                 start: style_helpers::line(*cx.row as i16),
-                end: style_helpers::span(rowspan),
+                end: style_helpers::span(rowspan.min(MAX_ROWS + 1 - *cx.row)),
             };
             if rowspan == 1
                 && style.size.height.tag() == taffy::CompactLength::LENGTH_TAG

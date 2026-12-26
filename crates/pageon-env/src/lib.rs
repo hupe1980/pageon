@@ -351,10 +351,21 @@ pub enum Note {
 }
 
 /// The single source of network responses, time and randomness.
+///
+/// An environment around another one names it in [`Env::wraps`]: what it does not change then
+/// passes through. Requests never pass by default (an `Env` that judges [`Env::fetch`] judges
+/// what the other request methods send, as they fall back to it).
 pub trait Env {
-    /// Takes note of what the agent did; the write policy reads it. Default: ignored.
+    /// The environment this one wraps, if any: it answers [`Env::note`], [`Env::secret`],
+    /// [`Env::passkey`], [`Env::file`], [`Env::recorder`] and [`Env::profile`] for it.
+    fn wraps(&self) -> Option<&dyn Env> {
+        None
+    }
+    /// Takes note of what the agent did; the write policy reads it.
     fn note(&self, note: Note) {
-        let _ = note;
+        if let Some(e) = self.wraps() {
+            e.note(note);
+        }
     }
     /// Performs one exchange (redirects are not followed).
     fn fetch(&self, req: &Request) -> Result<Response, NetError>;
@@ -383,7 +394,9 @@ pub trait Env {
     /// The value of secret `name` for a page of `origin` (`https://shop.test`). Environments
     /// without a vault have no secrets.
     fn secret(&self, name: &str, origin: &str) -> Result<String, NetError> {
-        let _ = origin;
+        if let Some(e) = self.wraps() {
+            return e.secret(name, origin);
+        }
         Err(NetError::NoSecret(format!(
             "secret://{name} (no secrets are configured)"
         )))
@@ -392,7 +405,9 @@ pub trait Env {
     /// A passkey operation for a page (WebAuthn): environments without a passkey store have
     /// none. The answer carries public data only.
     fn passkey(&self, call: &PasskeyCall) -> Result<PasskeyReply, NetError> {
-        let _ = call;
+        if let Some(e) = self.wraps() {
+            return e.passkey(call);
+        }
         Err(NetError::NoSecret(
             "no passkeys are configured (configure a store with --passkeys FILE)".into(),
         ))
@@ -401,7 +416,9 @@ pub trait Env {
     /// Staged file `name` for a page of `origin` (an upload). Environments without staged
     /// files have none; a host path is never read.
     fn file(&self, name: &str, origin: &str) -> Result<StagedFile, NetError> {
-        let _ = origin;
+        if let Some(e) = self.wraps() {
+            return e.file(name, origin);
+        }
         Err(NetError::Blocked(format!("file \"{name}\" is not staged")))
     }
 
@@ -428,7 +445,7 @@ pub trait Env {
 
     /// The recording that keeps this session's steps, if any.
     fn recorder(&self) -> Option<&dyn Recorder> {
-        None
+        self.wraps()?.recorder()
     }
 
     /// An isolated offline fixture for a speculative branch. Wrappers with access
@@ -440,7 +457,7 @@ pub trait Env {
     /// Who this environment says it is: the network client, headers and script
     /// values all follow it.
     fn profile(&self) -> Profile {
-        Profile::Agent
+        self.wraps().map_or(Profile::Agent, Env::profile)
     }
 }
 

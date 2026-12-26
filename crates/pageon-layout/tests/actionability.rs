@@ -162,7 +162,7 @@ fn wrapped_form_rechecks_cover_after_scrolling() {
         <div style="height:1000px"></div>"#,
     );
     let last = find(&dom, "last");
-    assert!(l.clipped(find(&dom, "clipped")));
+    assert!(l.out_of_sight(find(&dom, "clipped")));
     let doc = l.box_of(last).unwrap();
     l.set_viewport_scroll(0., doc.y - 10.);
     assert_eq!(l.covered_by(last), Some(find(&dom, "bar")));

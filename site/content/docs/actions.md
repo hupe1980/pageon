@@ -60,7 +60,8 @@ header shows the position (`scroll:2640/5000`).
 
 pageon checks the target against real layout first. An element that is hidden, disabled,
 covered by another element, inert behind a modal dialog, or not editable is not acted on; the
-error says which and what to do instead.
+error says which and what to do instead. A hidden control with a visible label can be
+used, such as a checkbox drawn by its label.
 
 ## After acting: settling
 

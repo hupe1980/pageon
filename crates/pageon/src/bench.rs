@@ -474,7 +474,7 @@ fn warm(
             let s = pageon::Session::new(env);
             let start = std::time::Instant::now();
             let mut tab = s
-                .open(url, prepared.options.clone())
+                .open(url, prepared.options.clone().for_target(url))
                 .map_err(|e| super::fail(&e))?;
             let ms = start.elapsed().as_secs_f64() * 1000.0;
             let facts = tab.audit();

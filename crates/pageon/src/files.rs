@@ -93,8 +93,8 @@ pub fn mime_type(name: &str) -> &'static str {
 }
 
 impl<E: Env> Env for Files<E> {
-    fn note(&self, note: pageon_env::Note) {
-        self.inner.note(note)
+    fn wraps(&self) -> Option<&dyn Env> {
+        Some(&self.inner)
     }
 
     fn fetch(&self, req: &Request) -> Result<Response, NetError> {
@@ -127,17 +127,6 @@ impl<E: Env> Env for Files<E> {
 
     fn random_u64(&self) -> Result<u64, NetError> {
         self.inner.random_u64()
-    }
-
-    fn secret(&self, name: &str, origin: &str) -> Result<String, NetError> {
-        self.inner.secret(name, origin)
-    }
-
-    fn passkey(
-        &self,
-        call: &pageon_env::PasskeyCall,
-    ) -> Result<pageon_env::PasskeyReply, NetError> {
-        self.inner.passkey(call)
     }
 
     fn file(&self, name: &str, origin: &str) -> Result<StagedFile, NetError> {
@@ -176,20 +165,12 @@ impl<E: Env> Env for Files<E> {
         })
     }
 
-    fn recorder(&self) -> Option<&dyn pageon_env::Recorder> {
-        self.inner.recorder()
-    }
-
     fn preview(&self) -> Option<pageon_env::Replay> {
         if self.files.is_empty() {
             self.inner.preview()
         } else {
             None
         }
-    }
-
-    fn profile(&self) -> pageon_env::Profile {
-        self.inner.profile()
     }
 }
 

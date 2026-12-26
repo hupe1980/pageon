@@ -13,7 +13,7 @@ pub(crate) mod hit;
 mod kurbo_css;
 mod layers;
 pub(crate) mod paint_tree;
-mod render;
+pub(crate) mod render;
 mod sizing;
 mod text;
 pub(crate) mod transform;

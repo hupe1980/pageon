@@ -395,8 +395,8 @@ fn attestation_none(auth: &[u8]) -> Vec<u8> {
 }
 
 impl<E: Env> Env for Passkeys<E> {
-    fn note(&self, note: pageon_env::Note) {
-        self.inner.note(note)
+    fn wraps(&self) -> Option<&dyn Env> {
+        Some(&self.inner)
     }
 
     fn fetch(&self, req: &Request) -> Result<Response, NetError> {
@@ -423,8 +423,9 @@ impl<E: Env> Env for Passkeys<E> {
         self.inner.preconnect(req);
     }
 
-    fn profile(&self) -> pageon_env::Profile {
-        self.inner.profile()
+    /// A lookahead reaches no passkey, so there is nothing to keep from it.
+    fn preview(&self) -> Option<pageon_env::Replay> {
+        self.inner.preview()
     }
 
     fn now_ms(&self) -> Result<u64, NetError> {
@@ -433,14 +434,6 @@ impl<E: Env> Env for Passkeys<E> {
 
     fn random_u64(&self) -> Result<u64, NetError> {
         self.inner.random_u64()
-    }
-
-    fn secret(&self, name: &str, origin: &str) -> Result<String, NetError> {
-        self.inner.secret(name, origin)
-    }
-
-    fn file(&self, name: &str, origin: &str) -> Result<pageon_env::StagedFile, NetError> {
-        self.inner.file(name, origin)
     }
 
     fn passkey(&self, call: &PasskeyCall) -> Result<PasskeyReply, NetError> {

@@ -1268,6 +1268,9 @@ impl Entry {
     }
 }
 
+/// The longest description of a page tool the agent reads: what the WebMCP draft recommends.
+const MAX_TOOL_TEXT: usize = 750;
+
 /// The most history entries a tab keeps (Chrome's figure); the oldest go first.
 const MAX_ENTRIES: usize = 50;
 
@@ -1451,6 +1454,22 @@ fn inert(doc: &Document, node: NodeId) -> bool {
         || doc.js.modals.last().is_some_and(|&modal| {
             modal != node && !doc.dom.flat_ancestors(node).any(|a| a == modal)
         })
+}
+
+/// The `<label>` elements of a control: around it, or naming its id.
+fn labels(dom: &pageon_dom::Dom, node: NodeId) -> Vec<NodeId> {
+    let is_label = |id: NodeId| dom.get(id).is_some_and(|n| n.is_html("label"));
+    let own = dom.get(node).and_then(|n| n.attr("id")).unwrap_or_default();
+    let mut found: Vec<NodeId> = dom.ancestors(node).filter(|&a| is_label(a)).collect();
+    if !own.is_empty() {
+        found.extend(dom.traverse(dom.root()).filter_map(|e| match e {
+            pageon_dom::Edge::Enter(id) if is_label(id) => {
+                (dom.get(id)?.attr("for") == Some(own)).then_some(id)
+            }
+            _ => None,
+        }));
+    }
+    found
 }
 
 fn is_form_control(doc: &Document, id: NodeId) -> bool {
@@ -3445,10 +3464,17 @@ impl<'s, E: Env> Tab<'s, E> {
         self.tools()
             .into_iter()
             .map(|(_, t)| {
+                // Cut short, a description could lose the limit it states.
+                let long = t.description.chars().count();
+                let description = if long > MAX_TOOL_TEXT {
+                    format!("(description withheld: {long} characters, at most {MAX_TOOL_TEXT})")
+                } else {
+                    q(&t.description)
+                };
                 let mut line = format!(
                     "tool {} {} ({}) origin {} script {}",
                     q(&t.name),
-                    q(&pageon_agent::quote::clip(&t.description, 300)),
+                    description,
                     params(t.input_schema.as_deref()),
                     t.origin,
                     t.script
@@ -3981,7 +4007,7 @@ impl<'s, E: Env> Tab<'s, E> {
             if inert(doc, owner) {
                 return Err(reject(Reason::Inert));
             }
-            if layout.visibility(owner) != Visibility::Visible {
+            if !crate::markdown::shown(&layout, owner) {
                 return Err(reject(Reason::Hidden));
             }
             viewport = crate::capture::content_size(&layout, owner).ok_or_else(stale)?;
@@ -4033,7 +4059,9 @@ impl<'s, E: Env> Tab<'s, E> {
         let doc = doc_at(&mut self.doc, &path).ok_or_else(|| ActionError::StaleRef(r.into()))?;
         let is_option = doc.dom.get(node).is_some_and(|n| n.is_html("option"));
         let layout = doc.layout(Viewport::default());
-        if !is_option && layout.visibility(node) != Visibility::Visible {
+        // A hidden control with a visible label is a styled checkbox: a person uses the label.
+        let seen = |n| layout.visibility(n) == Visibility::Visible && !layout.out_of_sight(n);
+        if !is_option && !seen(node) && !labels(&doc.dom, node).into_iter().any(seen) {
             return Err(not(Reason::Hidden));
         }
         if !matches!(action, Action::Hover(_)) && disabled(doc, node) {
