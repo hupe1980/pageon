@@ -1,6 +1,6 @@
 //! HTML element interfaces with behavior: form controls, dialogs, links, scripts, templates.
 
-use pageon_dom::{NodeData, NodeId};
+use pageon_dom::{NodeData, NodeId, forms};
 
 use super::{collect, gone, text_content};
 use crate::cv::{Cx, Error, Obj, R};
@@ -21,105 +21,53 @@ fn form_of(cx: &Cx<'_, '_, '_>, id: NodeId) -> Option<NodeId> {
 pub mod html_input_element {
     use super::*;
 
-    /// Days since 1970-01-01 of a proleptic Gregorian date.
-    fn days(y: i64, m: i64, d: i64) -> i64 {
-        let y = if m <= 2 { y - 1 } else { y };
-        let era = y.div_euclid(400);
-        let yoe = y - era * 400;
-        let doy = (153 * (m + if m > 2 { -3 } else { 9 }) + 2) / 5 + d - 1;
-        let doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
-        era * 146_097 + doe - 719_468
-    }
-
     /// `valueAsNumber`: the number of a number or range input, the milliseconds (UTC) of a
-    /// date, time or local date-time input, else NaN.
+    /// date, time or week, the months since 1970 of a month, else NaN.
     pub fn get_value_as_number(cx: &mut Cx<'_, '_, '_>, this: Obj) -> R<f64> {
-        let id = this.node()?;
-        let kind = pageon_dom::forms::input_type(&cx.dom(), id).to_string();
         let v = get_value(cx, this)?;
-        let v = v.trim();
-        let date = |s: &str| -> Option<f64> {
-            let mut p = s.split('-');
-            let (y, m, d) = (
-                p.next()?.parse().ok()?,
-                p.next()?.parse().ok()?,
-                p.next()?.parse().ok()?,
-            );
-            (p.next().is_none() && (1..=12).contains(&m) && (1..=31).contains(&d))
-                .then(|| days(y, m, d) as f64 * 86_400_000.0)
-        };
-        let time = |s: &str| -> Option<f64> {
-            let mut p = s.split(':');
-            let h: f64 = p.next()?.parse().ok()?;
-            let m: f64 = p.next()?.parse().ok()?;
-            let sec: f64 = p.next().map_or(Some(0.0), |x| x.parse().ok())?;
-            (h < 24.0 && m < 60.0 && sec < 60.0).then_some(((h * 60.0 + m) * 60.0 + sec) * 1000.0)
-        };
-        Ok(match kind.as_str() {
-            "number" | "range" => v.parse::<f64>().ok().filter(|f| f.is_finite()),
-            "date" => date(v),
-            "time" => time(v),
-            "datetime-local" => v
-                .split_once('T')
-                .and_then(|(d, t)| Some(date(d)? + time(t)?)),
-            _ => None,
-        }
-        .unwrap_or(f64::NAN))
+        Ok(forms::as_number(&cx.dom(), this.node()?, &v).unwrap_or(f64::NAN))
     }
 
     /// Sets the value from a number (an empty value for NaN).
     pub fn set_value_as_number(cx: &mut Cx<'_, '_, '_>, this: Obj, v: f64) -> R<()> {
         let id = this.node()?;
-        let kind = pageon_dom::forms::input_type(&cx.dom(), id).to_string();
-        if !matches!(kind.as_str(), "number" | "range") {
-            return Err(Error::Dom(
-                "InvalidStateError",
-                format!("valueAsNumber cannot be set on a {kind} input here"),
-            ));
+        if v.is_infinite() {
+            return Err(Error::Type("The value provided is infinite.".into()));
         }
-        let s = if v.is_finite() {
-            format!("{v}")
-        } else {
-            String::new()
+        let value = forms::from_number(&cx.dom(), id, if v.is_nan() { 0.0 } else { v });
+        let Some(value) = value else {
+            return Err(Error::dom(
+                "InvalidStateError",
+                "This input element does not support Number values.",
+            ));
         };
-        set_value(cx, this, s)
+        set_value(cx, this, if v.is_nan() { String::new() } else { value })
     }
+
+    fn step(cx: &mut Cx<'_, '_, '_>, this: Obj, n: i32) -> R<()> {
+        let from = get_value(cx, this)?;
+        let to = forms::stepped(&cx.dom(), this.node()?, &from, n);
+        match to {
+            Some(v) => set_value(cx, this, v),
+            None => Err(Error::dom(
+                "InvalidStateError",
+                "This form element does not have an allowed value step.",
+            )),
+        }
+    }
+
+    pub fn step_up(cx: &mut Cx<'_, '_, '_>, this: Obj, n: i32) -> R<()> {
+        step(cx, this, n)
+    }
+
+    pub fn step_down(cx: &mut Cx<'_, '_, '_>, this: Obj, n: i32) -> R<()> {
+        step(cx, this, n.saturating_neg())
+    }
+
     pub use crate::dom::validation::api::*;
 
-    const TYPES: &[&str] = &[
-        "hidden",
-        "text",
-        "search",
-        "tel",
-        "url",
-        "email",
-        "password",
-        "date",
-        "month",
-        "week",
-        "time",
-        "datetime-local",
-        "number",
-        "range",
-        "color",
-        "checkbox",
-        "radio",
-        "file",
-        "submit",
-        "image",
-        "reset",
-        "button",
-    ];
-
     fn ty(cx: &Cx<'_, '_, '_>, id: NodeId) -> String {
-        let t = attr(cx, id, "type")
-            .unwrap_or_default()
-            .to_ascii_lowercase();
-        if TYPES.contains(&t.as_str()) {
-            t
-        } else {
-            "text".into()
-        }
+        forms::input_type(&cx.dom(), id)
     }
 
     /// Current checkedness.
@@ -132,32 +80,12 @@ pub mod html_input_element {
 
     /// Sets checkedness (unchecking the other radios of the group).
     pub(crate) fn set_checked_state(cx: &Cx<'_, '_, '_>, id: NodeId, on: bool) {
-        if on
-            && ty(cx, id) == "radio"
-            && let Some(name) = attr(cx, id, "name").filter(|n| !n.is_empty())
-        {
-            let scope = form_of(cx, id).unwrap_or_else(|| cx.dom().root());
-            let group: Vec<NodeId> = {
-                let dom = cx.dom();
-                dom.traverse(scope)
-                    .filter_map(|e| match e {
-                        pageon_dom::Edge::Enter(n)
-                            if n != id
-                                && dom.get(n).is_some_and(|x| {
-                                    x.is_html("input")
-                                        && x.attr("type")
-                                            .is_some_and(|t| t.eq_ignore_ascii_case("radio"))
-                                        && x.attr("name") == Some(name.as_str())
-                                }) =>
-                        {
-                            Some(n)
-                        }
-                        _ => None,
-                    })
-                    .collect()
-            };
+        if on && ty(cx, id) == "radio" {
+            let group = forms::radio_group(&cx.dom(), id);
             for g in group {
-                cx.dom_mut().control_mut(g).checked = Some(false);
+                if g != id {
+                    cx.dom_mut().control_mut(g).checked = Some(false);
+                }
             }
         }
         cx.dom_mut().control_mut(id).checked = Some(on);
@@ -166,16 +94,14 @@ pub mod html_input_element {
     pub fn get_value(cx: &mut Cx<'_, '_, '_>, this: Obj) -> R<String> {
         let id = this.node()?;
         if let Some(v) = cx.dom().control(id).and_then(|c| c.value.clone()) {
-            return Ok(v);
+            return Ok(forms::sanitize(&cx.dom(), id, &v));
         }
         let t = ty(cx, id);
-        Ok(attr(cx, id, "value").unwrap_or_else(|| {
-            if t == "checkbox" || t == "radio" {
-                "on".into()
-            } else {
-                String::new()
-            }
-        }))
+        Ok(match attr(cx, id, "value") {
+            Some(v) => forms::sanitize(&cx.dom(), id, &v),
+            None if t == "checkbox" || t == "radio" => "on".into(),
+            None => forms::sanitize(&cx.dom(), id, ""),
+        })
     }
 
     pub fn set_value(cx: &mut Cx<'_, '_, '_>, this: Obj, v: String) -> R<()> {
@@ -193,14 +119,7 @@ pub mod html_input_element {
                 "A file input's value can only be set to the empty string.",
             ));
         }
-        let v = if matches!(
-            t.as_str(),
-            "text" | "search" | "tel" | "password" | "url" | "email"
-        ) {
-            v.replace(['\r', '\n'], "")
-        } else {
-            v
-        };
+        let v = forms::sanitize(&cx.dom(), id, &v);
         {
             let mut dom = cx.dom_mut();
             let c = dom.control_mut(id);
@@ -623,8 +542,8 @@ pub mod html_select_element {
         Ok(u32::try_from(options(cx, this.node()?).len()).unwrap_or(0))
     }
 
-    pub fn set_length(_cx: &mut Cx<'_, '_, '_>, _this: Obj, _v: u32) -> R<()> {
-        Ok(())
+    pub fn set_length(cx: &mut Cx<'_, '_, '_>, this: Obj, n: u32) -> R<()> {
+        super::select_options::resize(cx, this.node()?, n)
     }
 
     pub fn item(cx: &mut Cx<'_, '_, '_>, this: Obj, i: u32) -> R<Option<Obj>> {
@@ -1334,6 +1253,76 @@ pub mod html_anchor_element {
     }
 }
 
+/// The selectedness rules of a one-choice `<select>` whose children changed: an option that
+/// comes in selected unselects the others, and one is chosen when the selected one left.
+pub(crate) fn selectedness(cx: &Cx<'_, '_, '_>, parent: NodeId, added: Option<NodeId>) {
+    let mut dom = cx.dom_mut();
+    let is = |n: NodeId, tag: &str| dom.get(n).is_some_and(|x| x.is_html(tag));
+    if !is(parent, "select") && !is(parent, "optgroup") {
+        return;
+    }
+    let Some(sel) =
+        std::iter::successors(Some(parent), |&p| dom.parent(p)).find(|&p| is(p, "select"))
+    else {
+        return;
+    };
+    if dom.get(sel).is_none_or(|x| x.attr("multiple").is_some()) {
+        return;
+    }
+    if let Some(new) = added {
+        if dom.is_chosen(new) {
+            let others: Vec<NodeId> = collect(&dom, &Coll::Options(sel))
+                .into_iter()
+                .filter(|&o| o != new && dom.is_chosen(o))
+                .collect();
+            for o in others {
+                dom.control_mut(o).selected = Some(false);
+            }
+        }
+        return;
+    }
+    let options = collect(&dom, &Coll::Options(sel));
+    if options
+        .iter()
+        .any(|&o| html_option_element::is_selected(&dom, o))
+    {
+        return;
+    }
+    let first = options.into_iter().find(|&o| !forms::disabled(&dom, o));
+    let list = dom
+        .get(sel)
+        .and_then(|x| x.attr("size"))
+        .and_then(|v| v.trim().parse::<u32>().ok())
+        .is_some_and(|n| n > 1);
+    if let Some(o) = first.filter(|_| !list) {
+        dom.control_mut(o).selected = Some(true);
+    }
+}
+
+/// `length` and `selectedIndex` of a `<select>`'s `options`.
+pub mod html_options_collection {
+    use super::*;
+
+    pub fn get_length(cx: &mut Cx<'_, '_, '_>, this: Obj) -> R<u32> {
+        crate::dom::html_collection::get_length(cx, this)
+    }
+
+    pub fn set_length(cx: &mut Cx<'_, '_, '_>, this: Obj, n: u32) -> R<()> {
+        let sel = select_options::of(cx, this)?;
+        select_options::resize(cx, sel, n)
+    }
+
+    pub fn get_selected_index(cx: &mut Cx<'_, '_, '_>, this: Obj) -> R<i32> {
+        let sel = select_options::of(cx, this)?;
+        html_select_element::get_selected_index(cx, Obj::Node(sel))
+    }
+
+    pub fn set_selected_index(cx: &mut Cx<'_, '_, '_>, this: Obj, i: i32) -> R<()> {
+        let sel = select_options::of(cx, this)?;
+        html_select_element::set_selected_index(cx, Obj::Node(sel), i)
+    }
+}
+
 /// `add(element, before)` and `remove(index)` of `<select>` and its `options` collection
 /// (`remove()` without an index is `ChildNode.remove`).
 pub(crate) mod select_options {
@@ -1345,6 +1334,14 @@ pub(crate) mod select_options {
             return o.node();
         }
         let o = cx.this(args, Iface::HTMLOptionsCollection)?;
+        of(cx, o)
+    }
+
+    /// The `<select>` itself, or the one an `options` collection lists.
+    pub(crate) fn of(cx: &Cx<'_, '_, '_>, o: Obj) -> R<NodeId> {
+        if let Obj::Node(id) = o {
+            return Ok(id);
+        }
         match crate::dom::collections::slot(cx, o)? {
             Slot::Collection(Coll::Options(id)) => Ok(id),
             _ => Err(Error::Type("Illegal invocation".into())),
@@ -1353,6 +1350,49 @@ pub(crate) mod select_options {
 
     fn options(cx: &Cx<'_, '_, '_>, id: NodeId) -> Vec<NodeId> {
         collect(&cx.dom(), &Coll::Options(id))
+    }
+
+    /// The most options a length or an index can ask for (Chrome's limit).
+    const MAX_OPTIONS: u32 = 100_000;
+
+    /// Sets the number of options: removes the last ones, or adds empty ones.
+    pub(crate) fn resize(cx: &mut Cx<'_, '_, '_>, sel: NodeId, n: u32) -> R<()> {
+        let now = options(cx, sel);
+        if n > MAX_OPTIONS {
+            return Ok(());
+        }
+        for &o in now.iter().skip(n as usize).rev() {
+            crate::dom::detach(cx, o)?;
+        }
+        for _ in now.len()..n as usize {
+            let o = crate::dom::create_element(&mut cx.dom_mut(), html5ever::ns!(html), "option");
+            crate::dom::insert(cx, sel, o, None)?;
+        }
+        Ok(())
+    }
+
+    /// `options[i] = option` (`None` removes the option).
+    pub(crate) fn put(
+        cx: &mut Cx<'_, '_, '_>,
+        sel: NodeId,
+        i: u32,
+        option: Option<NodeId>,
+    ) -> R<()> {
+        let at = options(cx, sel).get(i as usize).copied();
+        match (option, at) {
+            (None, Some(o)) => crate::dom::detach(cx, o),
+            (None, None) => Ok(()),
+            (Some(new), Some(o)) if new == o => Ok(()),
+            (Some(new), Some(o)) => {
+                let parent = cx.dom().parent(o).unwrap_or(sel);
+                crate::dom::insert(cx, parent, new, Some(o))?;
+                crate::dom::detach(cx, o)
+            }
+            (Some(new), None) => {
+                resize(cx, sel, i)?;
+                crate::dom::insert(cx, sel, new, None)
+            }
+        }
     }
 
     pub(crate) fn add_any(

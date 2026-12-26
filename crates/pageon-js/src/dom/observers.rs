@@ -1,8 +1,9 @@
-//! `MutationObserver` and `MutationRecord` (DOM §4.3): the document logs its changes while an
-//! observer exists, and the realm turns them into records and calls observers at each task's
-//! and microtask checkpoint's end ("notify mutation observers").
+//! `MutationObserver` and `MutationRecord` (DOM §4.3): the document logs its changes while
+//! somebody listens. Each binding call that changed it ends with [`settle`], which turns the
+//! changes into records for the observers registered then, and queues the microtask that
+//! delivers them.
 
-use pageon_dom::{Mutation, NodeId};
+use pageon_dom::{Mutation, NodeId, Notice};
 
 use crate::cv::{Cx, Error, Obj, R, Value};
 use crate::generated::{Iface, MutationObserverInit};
@@ -19,6 +20,9 @@ pub struct Registration {
     attribute_old_value: bool,
     character_data_old_value: bool,
     attribute_filter: Option<Vec<String>>,
+    /// Made for a subtree that left an observed one: what happens there still counts until
+    /// the next delivery (DOM's transient registered observers).
+    transient: bool,
 }
 
 /// A `MutationObserver`.
@@ -138,11 +142,16 @@ pub mod mutation_observer {
             attribute_old_value: o.attribute_old_value.unwrap_or(false),
             character_data_old_value: o.character_data_old_value.unwrap_or(false),
             attribute_filter: o.attribute_filter,
+            transient: false,
         };
         {
             let mut st = cx.realm.st.borrow_mut();
             if let Some(Slot::Observer(ob)) = st.slot_mut(id) {
-                match ob.registrations.iter_mut().find(|r| r.target == target) {
+                match ob
+                    .registrations
+                    .iter_mut()
+                    .find(|r| r.target == target && !r.transient)
+                {
                     Some(r) => *r = reg,
                     None => ob.registrations.push(reg),
                 }
@@ -173,8 +182,8 @@ pub mod mutation_observer {
     /// `takeRecords()`: the queued records, now not delivered.
     pub fn take_records(cx: &mut Cx<'_, '_, '_>, this: Obj) -> R<Vec<Obj>> {
         let id = observer(cx, this)?;
-        // Records are queued as changes happen (here: from the document's log, now).
-        queue(cx);
+        // Changes the parser made since are not logged into records yet.
+        settle(cx)?;
         let mut st = cx.realm.st.borrow_mut();
         Ok(match st.slot_mut(id) {
             Some(Slot::Observer(ob)) => std::mem::take(&mut ob.queue)
@@ -231,11 +240,59 @@ pub mod mutation_record {
     }
 }
 
-/// Queues the document's logged changes as records for the observers interested in them.
-/// Returns whether any observer now has records.
-fn queue(cx: &mut Cx<'_, '_, '_>) -> bool {
-    let mutations = cx.realm.dom.borrow_mut().take_mutations();
-    cx.realm.st.borrow_mut().custom.cursor = 0;
+/// Ends an operation that may have changed the document: records for mutation observers, the
+/// inline scripts it inserted, then custom element reactions.
+pub(crate) fn settle(cx: &mut Cx<'_, '_, '_>) -> R<()> {
+    // Not `dom_mut`: looking is no change of the document.
+    let notices = cx.realm.dom.borrow_mut().take_notices();
+    for n in notices {
+        match n {
+            Notice::Source(script) => crate::modules::inserted(cx, &[script]),
+            Notice::Options { parent, added } => {
+                crate::dom::html::selectedness(cx, parent, added);
+            }
+        }
+    }
+    let log = {
+        let mut dom = cx.realm.dom.borrow_mut();
+        if dom.changed() {
+            dom.take_mutations()
+        } else {
+            Vec::new()
+        }
+    };
+    if !log.is_empty() {
+        crate::dom::custom_elements::changed(cx, &log);
+        if queue(cx, log) && !std::mem::replace(&mut cx.st().observers_told, true) {
+            let f = v8::Function::builder(notify)
+                .build(cx.scope)
+                .ok_or(Error::Terminated)?;
+            cx.scope.enqueue_microtask(f);
+        }
+    }
+    loop {
+        let scripts = std::mem::take(&mut cx.st().inserted_scripts);
+        if scripts.is_empty() {
+            break;
+        }
+        for s in scripts {
+            crate::engine::run_inline(cx, s)?;
+        }
+    }
+    crate::dom::custom_elements::react(cx)
+}
+
+/// The microtask that delivers records.
+fn notify(scope: &mut v8::PinScope, args: v8::FunctionCallbackArguments, mut rv: v8::ReturnValue) {
+    crate::cv::call(scope, &args, &mut rv, |cx, _| {
+        deliver(cx)?;
+        cx.ret(())
+    });
+}
+
+/// Queues the changes as records for the observers interested in them. Returns whether any
+/// observer now has records.
+fn queue(cx: &mut Cx<'_, '_, '_>, mutations: Vec<Mutation>) -> bool {
     let observers = cx.realm.st.borrow().observers.clone();
     if observers.is_empty() {
         return false;
@@ -279,8 +336,30 @@ fn queue(cx: &mut Cx<'_, '_, '_>) -> bool {
                     };
                 }
             }
+            // What leaves an observed subtree is observed until the next delivery.
+            let follow: Vec<Registration> = match &m {
+                Mutation::ChildList {
+                    removed: Some(gone),
+                    ..
+                } => ob
+                    .registrations
+                    .iter()
+                    .filter(|r| r.subtree && dom.is_inclusive_ancestor(r.target, target))
+                    .map(|r| Registration {
+                        target: *gone,
+                        transient: true,
+                        ..r.clone()
+                    })
+                    .collect(),
+                _ => Vec::new(),
+            };
             drop(dom);
             drop(st);
+            if !follow.is_empty()
+                && let Some(Slot::Observer(ob)) = cx.realm.st.borrow_mut().slot_mut(o)
+            {
+                ob.registrations.extend(follow);
+            }
             if !wants {
                 continue;
             }
@@ -339,12 +418,12 @@ fn queue(cx: &mut Cx<'_, '_, '_>) -> bool {
         .any(|&o| matches!(st.slot(o), Some(Slot::Observer(ob)) if !ob.queue.is_empty()))
 }
 
-/// Notifies mutation observers: queues the logged changes, then calls each observer that has
-/// records with them, in creation order. Returns whether any callback ran.
+/// Notifies mutation observers: calls each observer that has records with them, in creation
+/// order. Returns whether any callback ran.
 pub(crate) fn deliver(cx: &mut Cx<'_, '_, '_>) -> R<bool> {
-    if !queue(cx) {
-        return Ok(false);
-    }
+    settle(cx)?;
+    cx.st().observers_told = false;
+    let mut ran = false;
     let observers = cx.realm.st.borrow().observers.clone();
     for o in observers {
         let (callback, records) = {
@@ -352,7 +431,11 @@ pub(crate) fn deliver(cx: &mut Cx<'_, '_, '_>) -> R<bool> {
             match st.slot_mut(o) {
                 // The isolate is locked here (delivery runs inside a task), so the callback's
                 // handle may be cloned.
-                Some(Slot::Observer(ob)) if !ob.queue.is_empty() => {
+                Some(Slot::Observer(ob)) => {
+                    ob.registrations.retain(|r| !r.transient);
+                    if ob.queue.is_empty() {
+                        continue;
+                    }
                     (ob.callback.clone(), std::mem::take(&mut ob.queue))
                 }
                 _ => continue,
@@ -369,6 +452,7 @@ pub(crate) fn deliver(cx: &mut Cx<'_, '_, '_>) -> R<bool> {
             let me: v8::Local<v8::Value> = cx.wrap(Obj::Slab(o)).into();
             cx.invoke(&callback, me, &[list, me])
         })?;
+        ran = true;
     }
-    Ok(true)
+    Ok(ran)
 }

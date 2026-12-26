@@ -1,0 +1,10 @@
+l1
+l2
+sync end
+m1
+m2
+T1
+T1m
+T2
+idle true
+

@@ -1,0 +1,2 @@
+<!doctype html><body><pre id=o></pre><script>const log=(...a)=>{o.append(a.join(" ")+"\n")};window.onerror=(m)=>{log("ERR",m)};window.onunhandledrejection=e=>log("UNHANDLED",e.reason);</script><script>const d=document.createElement("div");document.body.append(d);let seen=0;new MutationObserver(()=>{seen=1;log("MO ran")}).observe(d,{childList:true});
+(async()=>{d.append("x");await null;await null;log("seen after 2 awaits (want 1):",seen)})();</script>

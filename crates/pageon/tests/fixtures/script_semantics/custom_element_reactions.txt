@@ -1,0 +1,6 @@
+attr  1
+after set 1
+attr 1 2
+after set 2
+child hi
+

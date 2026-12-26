@@ -358,6 +358,8 @@ impl Gen<'_> {
             }
             Ty::Nullable(i) => format!("Option<{}>", self.ret_ty(i, ctx)),
             Ty::Seq(i) => format!("Vec<{}>", self.ret_ty(i, ctx)),
+            // The prelude's stream objects.
+            Ty::Named(n) if n == "ReadableStream" => "Value".into(),
             // A promise the hand-written code creates.
             Ty::Other(o) if o.starts_with("Promise") => "Value".into(),
             other => {
@@ -846,15 +848,14 @@ impl Gen<'_> {
                 if matches!(m.member, Member::Iterable) {
                     if how == Impl::Hand && seen.insert("iterable".into()) {
                         let this = self.this_code(iface);
-                        let owner = snake(&m.owner);
                         for kind in ["Entries", "Keys", "Values"] {
                             let body = format!(
-                                "        {this}\n        let p = crate::dom::{owner}::pairs(cx, this)?;\n        let r = cv::iterator(cx, p, cv::Iter::{kind})?;\n        cx.ret(r)\n"
+                                "        let _ = {{ {this} this }};\n        let r = cv::live_iterator(cx, args, \"{i}\", cv::Iter::{kind})?;\n        cx.ret(r)\n"
                             );
                             self.callback(&format!("iter_{kind}__{i}"), &body);
                         }
                         let body = format!(
-                            "        {this}\n        let p = crate::dom::{owner}::pairs(cx, this)?;\n        cv::for_each(cx, args, p)?;\n        cx.ret(())\n"
+                            "        {this}\n        cv::live_for_each(cx, args, this)?;\n        cx.ret(())\n"
                         );
                         self.callback(&format!("iter_forEach__{i}"), &body);
                         let _ = writeln!(

@@ -1,0 +1,6 @@
+<!doctype html><body><pre id=o></pre><script>const log=(...a)=>{o.append(a.join(" ")+"\n")};window.onerror=(m)=>{log("ERR",m)};window.onunhandledrejection=e=>log("UNHANDLED",e.reason);const T=async(n,f)=>{try{log(n+":",await f())}catch(e){log(n+": THROW",e.name,e.message)}};</script><script>document.body.insertAdjacentHTML("beforeend","<form id=f action=javascript:void(0)><input id=a required><select id=s><option>1<option selected>2</select><textarea id=t>tt</textarea><input type=checkbox id=c><button id=b>go</button></form>");
+f.onsubmit=e=>{e.preventDefault();log("submit",e.submitter&&e.submitter.id)};b.click();a.value="x";log("valid",f.checkValidity());b.click();f.requestSubmit();s.value="1";t.value="zz";c.checked=true;f.reset();log(a.value+"|"+s.value+"|"+t.value+"|"+c.checked);
+a.setAttribute("value","dflt");log("dirty after reset",a.value);const cl=a.cloneNode();a.value="live";log("clone value",a.cloneNode().value);
+const o2=new Option("9","9");s.add(o2);s.selectedIndex=2;log(s.value);s.options.length=1;log(s.length,s.value);
+a.type="number";a.value="abc";log("num sanit["+a.value+"]");a.value="5";a.stepUp();log(a.value,a.valueAsNumber);
+log(new FormData(f,b).has("x"));</script>

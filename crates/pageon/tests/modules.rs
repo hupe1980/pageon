@@ -287,9 +287,9 @@ fn modules_import_maps_and_inserted_scripts_follow_html() {
     assert!(has("attr TypeError"), "{out}");
     assert!(has("classic import ok"), "{out}");
     // Inserted scripts: ordered ones in insertion order, then `load`; a 404 fires `error`; an
-    // inline one runs after the inserting task with `currentScript`; innerHTML never runs.
+    // inline one runs inside the insertion, with `currentScript`; innerHTML never runs.
     let pos = |l: &str| lines.iter().position(|x| *x == l).unwrap_or(usize::MAX);
-    assert!(pos("after append") < pos("inline inl"), "{out}");
+    assert!(pos("inline inl") < pos("after append"), "{out}");
     assert!(pos("b") < pos("a") && pos("a") != usize::MAX, "{out}");
     assert!(has("onload b"), "{out}");
     assert!(has("onerror 404"), "{out}");

@@ -10,7 +10,7 @@ use std::rc::Rc;
 use v8::{ValueDeserializerHelper as _, ValueSerializerHelper as _};
 
 use crate::cv::{Cx, Error, Obj, R, Value};
-use crate::generated::{Iface, PopStateEventInit};
+use crate::generated::{HashChangeEventInit, Iface, PopStateEventInit};
 use crate::realm::{EventData, Slot, Target};
 
 /// The largest serialized state (Firefox's figure).
@@ -103,13 +103,47 @@ impl v8::ValueSerializerImpl for Delegate {
         scope.throw_exception(e);
     }
 
-    // DOM objects (wrappers with internal fields) are not cloneable here.
+    // Of the DOM objects (wrappers with internal fields), blobs, files and exceptions are
+    // cloneable here.
     fn write_host_object<'s>(
         &self,
         scope: &mut v8::PinScope<'s, '_>,
-        _object: v8::Local<'s, v8::Object>,
-        _value_serializer: &dyn v8::ValueSerializerHelper,
+        object: v8::Local<'s, v8::Object>,
+        out: &dyn v8::ValueSerializerHelper,
     ) -> Option<bool> {
+        let slot = crate::realm::current(scope).and_then(|(realm, world)| {
+            let mut cx = Cx {
+                scope,
+                realm,
+                world,
+            };
+            let (obj, _) = crate::cv::unwrap_any(&mut cx, object.into())?;
+            cx.st().slot(obj.slab().ok()?).cloned()
+        });
+        let bytes = |b: &[u8]| {
+            out.write_uint64(b.len() as u64);
+            out.write_raw_bytes(b);
+        };
+        match slot {
+            Some(Slot::Blob(b)) => {
+                out.write_uint32(if b.file.is_some() { FILE } else { BLOB });
+                bytes(b.content_type.as_bytes());
+                bytes(&b.bytes);
+                if let Some((name, modified)) = &b.file {
+                    bytes(name.as_bytes());
+                    #[allow(clippy::cast_precision_loss)]
+                    out.write_double(*modified as f64);
+                }
+                return Some(true);
+            }
+            Some(Slot::Exception { name, message }) => {
+                out.write_uint32(EXCEPTION);
+                bytes(name.as_bytes());
+                bytes(message.as_bytes());
+                return Some(true);
+            }
+            _ => {}
+        }
         let message = "a platform object could not be cloned";
         *self.error.borrow_mut() = Some(message.into());
         let m = v8::String::new(scope, message)?;
@@ -119,9 +153,66 @@ impl v8::ValueSerializerImpl for Delegate {
     }
 }
 
+/// What a cloned platform object is.
+const BLOB: u32 = 1;
+const FILE: u32 = 2;
+const EXCEPTION: u32 = 3;
+
 struct Reader;
 
-impl v8::ValueDeserializerImpl for Reader {}
+impl v8::ValueDeserializerImpl for Reader {
+    fn read_host_object<'s>(
+        &self,
+        scope: &mut v8::PinScope<'s, '_>,
+        from: &dyn v8::ValueDeserializerHelper,
+    ) -> Option<v8::Local<'s, v8::Object>> {
+        let bytes = || {
+            let mut len = 0;
+            from.read_uint64(&mut len)
+                .then(|| from.read_raw_bytes(usize::try_from(len).ok()?))
+                .flatten()
+        };
+        let text = || bytes().map(|b| String::from_utf8_lossy(b).into_owned());
+        let mut kind = 0;
+        let slot = match (from.read_uint32(&mut kind), kind) {
+            (true, BLOB | FILE) => {
+                let content_type = text()?;
+                let content = bytes()?;
+                let file = if kind == FILE {
+                    let (name, mut modified) = (text()?, 0.0);
+                    from.read_double(&mut modified);
+                    #[allow(clippy::cast_possible_truncation)]
+                    Some((name, modified as i64))
+                } else {
+                    None
+                };
+                Slot::Blob(Rc::new(crate::dom::blobs::BlobData {
+                    bytes: content.into(),
+                    content_type,
+                    file,
+                }))
+            }
+            (true, EXCEPTION) => Slot::Exception {
+                name: text()?,
+                message: text()?,
+            },
+            _ => return None,
+        };
+        let (realm, world) = crate::realm::current(scope)?;
+        let mut cx = Cx {
+            scope,
+            realm,
+            world,
+        };
+        let iface = match kind {
+            BLOB => Iface::Blob,
+            FILE => Iface::File,
+            _ => Iface::DOMException,
+        };
+        let obj = cx.alloc(iface, slot);
+        Some(cx.wrap(obj))
+    }
+}
 
 /// Serializes a value as `structuredClone` does (`DataCloneError` for functions, symbols, DOM
 /// objects; exceptions of getters are rethrown).
@@ -327,6 +418,12 @@ pub(crate) fn restore(
         st.history.index = index;
         st.history.length = length;
     }
+    moved(cx, &old, url)
+}
+
+/// The document moved to another of its entries: `popstate` now, and `hashchange` in a task
+/// if the fragment changed.
+pub(crate) fn moved(cx: &mut Cx<'_, '_, '_>, old: &str, new: &str) -> R<()> {
     let data = EventData {
         ty: "popstate".into(),
         initialized: true,
@@ -341,10 +438,72 @@ pub(crate) fn restore(
             .ok()
             .map(|u| u.fragment().map(str::to_string))
     };
-    if fragment(&old) != fragment(url) {
-        crate::dom::event_target::fire(cx, Target::Window, "hashchange", false, false)?;
+    if fragment(old) != fragment(new) {
+        let args = [old, new]
+            .map(|u| {
+                let u: v8::Local<'_, v8::Value> = cx.str(u).into();
+                cx.keep(u)
+            })
+            .to_vec();
+        cx.task(hash_changed, args)?;
     }
     Ok(())
+}
+
+/// The task that fires `hashchange` (arguments: the old and the new URL).
+fn hash_changed(
+    scope: &mut v8::PinScope,
+    args: v8::FunctionCallbackArguments,
+    mut rv: v8::ReturnValue,
+) {
+    crate::cv::call(scope, &args, &mut rv, |cx, args| {
+        let urls = [args.get(0), args.get(1)].map(|u| u.to_rust_string_lossy(cx.scope));
+        let data = EventData {
+            ty: "hashchange".into(),
+            initialized: true,
+            trusted: true,
+            time: now(cx),
+            urls: Some(Box::new(urls)),
+            ..EventData::default()
+        };
+        let e = cx.alloc(Iface::HashChangeEvent, Slot::Event(Box::new(data)));
+        crate::dom::event_target::dispatch(cx, Target::Window, e)?;
+        cx.ret(())
+    });
+}
+
+/// `HashChangeEvent`.
+pub mod hash_change_event {
+    use super::*;
+
+    pub fn constructor(cx: &mut Cx<'_, '_, '_>, ty: String, init: HashChangeEventInit) -> R<Obj> {
+        let data = EventData {
+            ty,
+            bubbles: init.bubbles,
+            cancelable: init.cancelable,
+            composed: init.composed,
+            initialized: true,
+            time: now(cx),
+            urls: Some(Box::new([init.old_url, init.new_url])),
+            ..EventData::default()
+        };
+        Ok(cx.alloc(Iface::HashChangeEvent, Slot::Event(Box::new(data))))
+    }
+
+    fn url(cx: &Cx<'_, '_, '_>, this: Obj, i: usize) -> R<String> {
+        match cx.st().slot(this.slab()?) {
+            Some(Slot::Event(e)) => Ok(e.urls.as_ref().map(|u| u[i].clone()).unwrap_or_default()),
+            _ => Err(Error::Type("Illegal invocation".into())),
+        }
+    }
+
+    pub fn get_old_url(cx: &mut Cx<'_, '_, '_>, this: Obj) -> R<String> {
+        url(cx, this, 0)
+    }
+
+    pub fn get_new_url(cx: &mut Cx<'_, '_, '_>, this: Obj) -> R<String> {
+        url(cx, this, 1)
+    }
 }
 
 pub mod history {

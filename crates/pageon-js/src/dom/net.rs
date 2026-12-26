@@ -5,13 +5,14 @@
 //! order, through the session's `pageon-net` state (cookies, CORS, the egress policy); see
 //! `Engine::settle`. Responses arrive as tasks on the virtual clock.
 
-use pageon_net::{Credentials, Dest, FetchRequest, Fetched, Mode, Redirect};
+use pageon_net::{Credentials, Dest, FetchError, FetchRequest, Fetched, Mode, Redirect};
 use url::Url;
 
-use crate::cv::{self, Cx, Error, Obj, R, Value};
+use crate::cv::{self, Cx, Error, Obj, Out, R, Value};
+use crate::dom::bodies::{self, Body, utf8};
 use crate::dom::event_target;
 use crate::generated::{Iface, ProgressEventInit, RequestInit, ResponseInit};
-use crate::realm::{Done, EventData, Pending, Realm, Slot, Target, Timer};
+use crate::realm::{Done, EventData, Mail, Parked, Pending, Realm, Slot, Target, Timer};
 
 /// What may change a `Headers` object.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -40,13 +41,14 @@ pub struct HeaderList {
 pub struct RequestData {
     method: String,
     url: Url,
-    headers: u32,
-    body: Vec<u8>,
-    body_used: bool,
+    pub(super) headers: u32,
+    pub(super) body: Body,
     mode: Mode,
     credentials: Credentials,
     redirect: Redirect,
     signal: u32,
+    /// The promise of the `fetch()` this request belongs to.
+    pub(super) resolver: Option<v8::Global<v8::PromiseResolver>>,
 }
 
 /// A `Response`.
@@ -57,9 +59,8 @@ pub struct ResponseData {
     redirected: bool,
     status: u16,
     status_text: String,
-    headers: u32,
-    body: Vec<u8>,
-    body_used: bool,
+    pub(super) headers: u32,
+    pub(super) body: Body,
 }
 
 /// An `AbortSignal`.
@@ -68,6 +69,10 @@ pub struct SignalData {
     aborted: bool,
     reason: Option<Value>,
     dependents: Vec<u32>,
+    /// The promises of the `fetch()`es it can still abort.
+    fetches: Vec<v8::Global<v8::PromiseResolver>>,
+    /// The listeners it removes (`addEventListener(…, {signal})`): where, and their marks.
+    listeners: Vec<(Target, std::rc::Rc<std::cell::Cell<bool>>)>,
 }
 
 impl SignalData {
@@ -100,13 +105,18 @@ pub struct XhrData {
     object: Option<(Value, Option<Obj>)>,
     with_credentials: bool,
     timeout: u32,
+    /// Counts `open()`, `abort()` and timeouts: an answer to an earlier request finds
+    /// another number and does nothing.
+    generation: u32,
+    /// When the request in flight was sent, and the timer of its `timeout`.
+    in_flight: Option<(f64, u32)>,
 }
 
 fn illegal() -> Error {
     Error::Type("Illegal invocation".into())
 }
 
-fn slot<T>(cx: &Cx<'_, '_, '_>, id: u32, f: impl FnOnce(&Slot) -> Option<T>) -> R<T> {
+pub(crate) fn slot<T>(cx: &Cx<'_, '_, '_>, id: u32, f: impl FnOnce(&Slot) -> Option<T>) -> R<T> {
     cx.realm
         .st
         .borrow()
@@ -151,7 +161,7 @@ pub(crate) fn promise(cx: &mut Cx<'_, '_, '_>) -> R<(v8::Global<v8::PromiseResol
     Ok((v8::Global::new(cx.scope, r), cx.keep(p.into())))
 }
 
-fn settle_promise(
+pub(crate) fn settle_promise(
     cx: &mut Cx<'_, '_, '_>,
     resolver: &v8::Global<v8::PromiseResolver>,
     result: Result<v8::Local<'_, v8::Value>, v8::Local<'_, v8::Value>>,
@@ -270,143 +280,10 @@ fn header_init(cx: &mut Cx<'_, '_, '_>, init: &Value) -> R<Vec<(String, String)>
             _ => None,
         });
     }
-    let Ok(obj) = v8::Local::<v8::Object>::try_from(v) else {
-        return Err(Error::Type(
-            "The provided value is not a sequence or record of headers".into(),
-        ));
-    };
-    let mut out = Vec::new();
-    if v.is_array() || has_iterator(cx, obj) {
-        let pairs = cv::seq(cx, v, |cx, p| cv::seq(cx, p, cv::string))?;
-        for p in pairs {
-            let [k, val] = <[String; 2]>::try_from(p)
-                .map_err(|_| Error::Type("Each header pair must have two items".into()))?;
-            out.push((header_name(&k)?, normalize_value(&val)?));
-        }
-        return Ok(out);
-    }
-    let keys = obj
-        .get_own_property_names(cx.scope, v8::GetPropertyNamesArgs::default())
-        .ok_or(Error::Terminated)?;
-    for i in 0..keys.length() {
-        let k = keys.get_index(cx.scope, i).ok_or(Error::Terminated)?;
-        let name = cv::string(cx, k)?;
-        let val = obj.get(cx.scope, k).ok_or(Error::Terminated)?;
-        let val = cv::string(cx, val)?;
-        out.push((header_name(&name)?, normalize_value(&val)?));
-    }
-    Ok(out)
-}
-
-fn has_iterator(cx: &mut Cx<'_, '_, '_>, obj: v8::Local<'_, v8::Object>) -> bool {
-    let sym = v8::Symbol::get_iterator(cx.scope);
-    obj.get(cx.scope, sym.into())
-        .is_some_and(|f| f.is_function())
-}
-
-/// A `multipart/form-data` body and its content type. Boundaries count per page, not random:
-/// loads replay identically.
-pub(crate) fn multipart(
-    cx: &Cx<'_, '_, '_>,
-    pairs: &[(String, crate::dom::blobs::Entry)],
-) -> (Vec<u8>, String) {
-    let n = {
-        let mut sh = cx.realm.shared.borrow_mut();
-        sh.seq += 1;
-        sh.seq
-    };
-    let boundary = format!("----pageonFormBoundary{n:016x}");
-    let esc = |s: &str| {
-        s.replace('"', "%22")
-            .replace('\r', "%0D")
-            .replace('\n', "%0A")
-    };
-    let mut body: Vec<u8> = Vec::new();
-    for (k, val) in pairs {
-        match val {
-            crate::dom::blobs::Entry::Text(t) => body.extend(
-                format!(
-                    "--{boundary}\r\nContent-Disposition: form-data; name=\"{}\"\r\n\r\n{t}\r\n",
-                    esc(k)
-                )
-                .into_bytes(),
-            ),
-            crate::dom::blobs::Entry::File(f) => {
-                let name = f.file.as_ref().map(|(n, _)| n.as_str()).unwrap_or("blob");
-                let ct = if f.content_type.is_empty() {
-                    "application/octet-stream"
-                } else {
-                    &f.content_type
-                };
-                body.extend(
-                    format!(
-                        "--{boundary}\r\nContent-Disposition: form-data; name=\"{}\"; filename=\"{}\"\r\nContent-Type: {ct}\r\n\r\n",
-                        esc(k),
-                        esc(name)
-                    )
-                    .into_bytes(),
-                );
-                body.extend_from_slice(&f.bytes);
-                body.extend_from_slice(b"\r\n");
-            }
-        }
-    }
-    body.extend(format!("--{boundary}--\r\n").into_bytes());
-    (body, format!("multipart/form-data; boundary={boundary}"))
-}
-
-/// The bytes and content type of a body (`BodyInit`).
-pub(crate) fn body_init(
-    cx: &mut Cx<'_, '_, '_>,
-    v: v8::Local<'_, v8::Value>,
-) -> R<(Vec<u8>, Option<String>)> {
-    if v.is_null_or_undefined() {
-        return Ok((Vec::new(), None));
-    }
-    if let Some((Obj::Slab(id), iface)) = cv::unwrap_any(cx, v) {
-        match iface {
-            Iface::URLSearchParams => {
-                let pairs = slot(cx, id, |s| match s {
-                    Slot::Params(p, _) => Some(p.clone()),
-                    _ => None,
-                })?;
-                return Ok((
-                    crate::dom::urls::serialize(&pairs).into_bytes(),
-                    Some("application/x-www-form-urlencoded;charset=UTF-8".into()),
-                ));
-            }
-            Iface::FormData => {
-                let pairs = slot(cx, id, |s| match s {
-                    Slot::FormData(p) => Some(p.clone()),
-                    _ => None,
-                })?;
-                let (body, ct) = multipart(cx, &pairs);
-                return Ok((body, Some(ct)));
-            }
-            Iface::Blob | Iface::File => {
-                let b = slot(cx, id, |s| match s {
-                    Slot::Blob(b) => Some(b.clone()),
-                    _ => None,
-                })?;
-                let ct = (!b.content_type.is_empty()).then(|| b.content_type.clone());
-                return Ok((b.bytes.to_vec(), ct));
-            }
-            _ => {}
-        }
-    }
-    if let Ok(view) = v8::Local::<v8::ArrayBufferView>::try_from(v) {
-        let mut buf = vec![0; view.byte_length()];
-        view.copy_contents(&mut buf);
-        return Ok((buf, None));
-    }
-    if let Ok(ab) = v8::Local::<v8::ArrayBuffer>::try_from(v) {
-        let len = ab.byte_length();
-        let store = ab.get_backing_store();
-        let bytes: Vec<u8> = store.iter().take(len).map(std::cell::Cell::get).collect();
-        return Ok((bytes, None));
-    }
-    let s = cv::string(cx, v)?;
-    Ok((s.into_bytes(), Some("text/plain;charset=UTF-8".into())))
+    cv::string_pairs(cx, v, "header")?
+        .into_iter()
+        .map(|(k, v)| Ok((header_name(&k)?, normalize_value(&v)?)))
+        .collect()
 }
 
 fn new_headers(cx: &mut Cx<'_, '_, '_>, list: Vec<(String, String)>, guard: Guard) -> u32 {
@@ -462,24 +339,9 @@ fn parse_url(cx: &Cx<'_, '_, '_>, s: &str) -> Option<Url> {
     }
 }
 
-fn utf8(body: &[u8]) -> String {
-    let b = body.strip_prefix(b"\xEF\xBB\xBF").unwrap_or(body);
-    String::from_utf8_lossy(b).into_owned()
-}
-
-fn fetch_request(cx: &Cx<'_, '_, '_>, r: &RequestData, dest: Dest) -> FetchRequest {
-    FetchRequest {
-        method: r.method.clone(),
-        url: r.url.clone(),
-        headers: header_list(cx, r.headers),
-        body: r.body.clone(),
-        dest,
-        mode: r.mode,
-        credentials: r.credentials,
-        redirect: r.redirect,
-        max_redirects: 20,
-        client: Some(cx.realm.st.borrow().client.clone()),
-    }
+/// Whether a response of this status never has a body.
+fn null_body(status: u16) -> bool {
+    matches!(status, 101 | 103 | 204 | 205 | 304)
 }
 
 fn request_data(cx: &mut Cx<'_, '_, '_>, input: &Value, init: RequestInit) -> R<RequestData> {
@@ -503,13 +365,6 @@ fn request_data(cx: &mut Cx<'_, '_, '_>, input: &Value, init: RequestInit) -> R<
             "Request cannot be constructed from a URL that includes credentials".into(),
         ));
     }
-    if let Some(b) = &base
-        && b.body_used
-    {
-        return Err(Error::Type(
-            "Cannot construct a Request with a used body".into(),
-        ));
-    }
     let mut method = base
         .as_ref()
         .map_or_else(|| "GET".to_string(), |b| b.method.clone());
@@ -517,7 +372,6 @@ fn request_data(cx: &mut Cx<'_, '_, '_>, input: &Value, init: RequestInit) -> R<
         .as_ref()
         .map(|b| header_list(cx, b.headers))
         .unwrap_or_default();
-    let mut body = base.as_ref().map(|b| b.body.clone()).unwrap_or_default();
     let mut mode = base.as_ref().map_or(Mode::Cors, |b| b.mode);
     let mut credentials = base
         .as_ref()
@@ -557,24 +411,24 @@ fn request_data(cx: &mut Cx<'_, '_, '_>, input: &Value, init: RequestInit) -> R<
         headers = header_init(cx, h)?;
     }
     headers.retain(|(k, _)| !forbidden_request_header(k));
-    if let Some(b) = &init.body {
-        match b {
-            Some(b) => {
-                let v = cx.local(b);
-                let (bytes, ct) = body_init(cx, v)?;
-                if !v.is_null_or_undefined() {
-                    body = bytes;
-                    if let Some(ct) = ct
-                        && !headers.iter().any(|(k, _)| k == "content-type")
-                    {
-                        headers.push(("content-type".into(), ct));
-                    }
-                }
-            }
-            None => body.clear(),
+    let mut body = Body::Null;
+    if let Some(Some(b)) = &init.body {
+        let v = cx.local(b);
+        let (given, ct) = bodies::init(cx, v)?;
+        if matches!(given, Body::Stream(_)) && init.duplex.is_none() {
+            return Err(Error::Type(
+                "The `duplex` member must be specified for a request with a streaming body".into(),
+            ));
+        }
+        body = given;
+        if let Some(ct) = ct
+            && !headers.iter().any(|(k, _)| k == "content-type")
+        {
+            headers.push(("content-type".into(), ct));
         }
     }
-    if !body.is_empty() && matches!(method.as_str(), "GET" | "HEAD") {
+    let inherited = !body.some() && base.as_ref().is_some_and(|b| b.body.some());
+    if (body.some() || inherited) && matches!(method.as_str(), "GET" | "HEAD") {
         return Err(Error::Type(
             "Request with GET/HEAD method cannot have body.".into(),
         ));
@@ -593,17 +447,20 @@ fn request_data(cx: &mut Cx<'_, '_, '_>, input: &Value, init: RequestInit) -> R<
         Some(s) => s,
         None => new_signal(cx),
     };
+    if inherited && let Some((from, _)) = cv::unwrap_any(cx, iv) {
+        body = bodies::hand_over(cx, from)?;
+    }
     let headers = new_headers(cx, headers, Guard::Request);
     Ok(RequestData {
         method,
         url,
         headers,
         body,
-        body_used: false,
         mode,
         credentials,
         redirect,
         signal,
+        resolver: None,
     })
 }
 
@@ -625,30 +482,140 @@ fn response_obj(cx: &mut Cx<'_, '_, '_>, f: Fetched) -> Obj {
             status: f.status,
             status_text: f.status_text,
             headers,
-            body: f.body,
-            body_used: false,
+            body: if null_body(f.status) || f.status == 0 {
+                Body::Null
+            } else {
+                Body::bytes(f.body)
+            },
         })),
     )
 }
 
-/// Whether a queued request's `fetch` was aborted (it is not sent).
-pub(crate) fn aborted_before_send(realm: &Realm, done: &Done) -> bool {
+/// Whether nobody waits for this answer any more: its `fetch` was aborted, its
+/// `XMLHttpRequest` aborted, reopened or timed out.
+pub(crate) fn dropped(realm: &Realm, done: &Done) -> bool {
+    let st = realm.st.borrow();
     match done {
-        Done::Fetch {
-            signal: Some(s), ..
-        } => matches!(realm.st.borrow().slot(*s), Some(Slot::Signal(d)) if d.aborted),
-        _ => false,
+        Done::Fetch { signal, .. } => {
+            matches!(st.slot(*signal), Some(Slot::Signal(d)) if d.aborted)
+        }
+        Done::Xhr { id, generation } => {
+            !matches!(st.slot(*id), Some(Slot::Xhr(x)) if x.generation == *generation)
+        }
     }
+}
+
+/// Drops the realm's requests whose completion `of` names, sent or not: an answer still on
+/// its way holds nothing up and is not looked at.
+fn cancel_requests(cx: &Cx<'_, '_, '_>, of: impl Fn(&Done) -> bool) {
+    let realm = cx.realm.id;
+    let gone = |p: &Pending| p.realm == realm && of(&p.done);
+    let mut idle = Vec::new();
+    {
+        let mut sh = cx.realm.shared.borrow_mut();
+        sh.requests.retain(|p| !gone(p));
+        sh.mail
+            .retain(|_, m| !matches!(m, Mail::Answer(p) if gone(p)));
+        sh.waiting.retain(|ticket, jobs| {
+            jobs.retain(|j| !matches!(j, Parked::Request(p) if gone(p)));
+            if jobs.is_empty() {
+                idle.push(*ticket);
+            }
+            !jobs.is_empty()
+        });
+    }
+    if !idle.is_empty() {
+        let net = cx.realm.st.borrow().net.clone();
+        net.borrow_mut().abandon(&idle);
+    }
+}
+
+/// The answer to a `blob:` or `data:` URL: nothing is sent for one.
+fn local_answer(cx: &Cx<'_, '_, '_>, req: &FetchRequest) -> Option<Result<Fetched, FetchError>> {
+    let url = &req.url;
+    let (body, content_type) = match url.scheme() {
+        "blob" => {
+            let mut key = url.clone();
+            key.set_fragment(None);
+            let known = cx
+                .realm
+                .shared
+                .borrow()
+                .blob_urls
+                .get(key.as_str())
+                .cloned();
+            match known.filter(|_| req.method == "GET") {
+                Some(b) => b,
+                None => return Some(Err(FetchError::Cors("no such blob: URL".into()))),
+            }
+        }
+        "data" => {
+            let mut key = url.clone();
+            key.set_fragment(None);
+            let Some(body) = crate::dom::workers::data_url(key.as_str()) else {
+                return Some(Err(FetchError::Cors("malformed data: URL".into())));
+            };
+            let meta = key.path().split(',').next().unwrap_or_default();
+            let mime = meta
+                .trim_end()
+                .trim_end_matches(";base64")
+                .trim()
+                .to_string();
+            let mime = match mime.as_str() {
+                "" => "text/plain;charset=US-ASCII".to_string(),
+                m if m.starts_with(';') => format!("text/plain{m}"),
+                _ => mime,
+            };
+            (body, mime)
+        }
+        _ => return None,
+    };
+    let mut headers = Vec::new();
+    if url.scheme() == "blob" {
+        headers.push(("content-length".into(), body.len().to_string()));
+    }
+    if !content_type.is_empty() {
+        headers.push(("content-type".into(), content_type));
+    }
+    Some(Ok(Fetched {
+        kind: pageon_net::Kind::Basic,
+        status: 200,
+        status_text: "OK".into(),
+        headers,
+        body,
+        url: url.clone(),
+        redirected: false,
+        chain: vec![url.to_string()],
+    }))
+}
+
+/// Queues a request for the event loop.
+fn queue(cx: &Cx<'_, '_, '_>, req: FetchRequest, done: Done) {
+    let answer = local_answer(cx, &req);
+    cx.realm.shared.borrow_mut().requests.push_back(Pending {
+        realm: cx.realm.id,
+        req,
+        arrived: false,
+        answer,
+        done,
+    });
 }
 
 /// Runs a request's completion task.
 pub(crate) fn complete(
     cx: &mut Cx<'_, '_, '_>,
     done: Done,
-    result: Result<Fetched, pageon_net::FetchError>,
+    result: Result<Fetched, FetchError>,
 ) -> R<()> {
     match done {
-        Done::Fetch { resolver, .. } => {
+        Done::Fetch { resolver, signal } => {
+            slot_mut(cx, signal, |s| match s {
+                Slot::Signal(d) => {
+                    d.fetches.retain(|f| *f != resolver);
+                    Some(())
+                }
+                _ => None,
+            })?;
             // The response is the fetching world's object.
             let r = v8::Local::new(cx.scope, &resolver);
             let world = cx.world_of_object(r.into());
@@ -666,7 +633,7 @@ pub(crate) fn complete(
             });
             Ok(())
         }
-        Done::Xhr(id) => xml_http_request::finish(cx, id, result),
+        Done::Xhr { id, generation } => xml_http_request::finish(cx, id, generation, result),
     }
 }
 
@@ -694,7 +661,7 @@ pub(crate) fn count_request(cx: &mut Cx<'_, '_, '_>) -> bool {
 
 /// `fetch()`.
 pub(crate) fn fetch(cx: &mut Cx<'_, '_, '_>, input: Value, init: RequestInit) -> R<Value> {
-    let data = match request_data(cx, &input, init) {
+    let mut data = match request_data(cx, &input, init) {
         Ok(d) => d,
         Err(e) => return settled(cx, Err(e)),
     };
@@ -705,17 +672,68 @@ pub(crate) fn fetch(cx: &mut Cx<'_, '_, '_>, input: Value, init: RequestInit) ->
     if !count_request(cx) {
         return settled(cx, Err(Error::Type("Failed to fetch".into())));
     }
-    let req = fetch_request(cx, &data, Dest::Fetch);
     let (resolver, p) = promise(cx)?;
-    cx.realm.shared.borrow_mut().requests.push_back(Pending {
-        realm: cx.realm.id,
-        req,
-        done: Done::Fetch {
-            resolver,
-            signal: Some(data.signal),
-        },
-    });
+    slot_mut(cx, data.signal, |s| match s {
+        Slot::Signal(d) => {
+            d.fetches.push(resolver.clone());
+            Some(())
+        }
+        _ => None,
+    })?;
+    data.resolver = Some(resolver.clone());
+    let stream = match &data.body {
+        Body::Stream(s) => Some(s.clone()),
+        _ => None,
+    };
+    let id = cx
+        .alloc(Iface::Request, Slot::Request(Box::new(data)))
+        .slab()?;
+    match stream {
+        Some(s) => bodies::upload(cx, id, &s)?,
+        None => send(cx, id, resolver)?,
+    }
     Ok(p)
+}
+
+/// Queues the request `id` (a `Request`'s slab id, its body no stream) of the `fetch()` that
+/// `resolver` belongs to.
+pub(super) fn send(
+    cx: &mut Cx<'_, '_, '_>,
+    id: u32,
+    resolver: v8::Global<v8::PromiseResolver>,
+) -> R<()> {
+    let mut data = slot_mut(cx, id, |s| match s {
+        Slot::Request(r) => {
+            let body = r.body.take();
+            let mut r = (**r).clone();
+            r.body = body;
+            Some(r)
+        }
+        _ => None,
+    })?;
+    if signal_aborted(cx, data.signal).is_some() {
+        return Ok(());
+    }
+    let body = match data.body.take() {
+        Body::Bytes(b) => std::rc::Rc::try_unwrap(b).unwrap_or_else(|b| (*b).clone()),
+        _ => Vec::new(),
+    };
+    let client = cx.realm.st.borrow().client.clone();
+    let req = FetchRequest {
+        headers: header_list(cx, data.headers),
+        method: data.method,
+        url: data.url,
+        body,
+        dest: Dest::Fetch,
+        mode: data.mode,
+        credentials: data.credentials,
+        redirect: data.redirect,
+        max_redirects: 20,
+        client: Some(client),
+    };
+    let signal = data.signal;
+    queue(cx, req, Done::Fetch { resolver, signal });
+    Ok(())
 }
 
 /// `Headers`.
@@ -818,7 +836,7 @@ pub mod headers {
     }
 
     /// Sorted by name, values of a name combined (`Set-Cookie` kept apart).
-    pub fn pairs(cx: &mut Cx<'_, '_, '_>, this: Obj) -> R<Vec<(String, String)>> {
+    fn pairs(cx: &Cx<'_, '_, '_>, this: Obj) -> R<Vec<(String, String)>> {
         with(cx, this, |h| {
             let mut names: Vec<&String> = h.list.iter().map(|(k, _)| k).collect();
             names.sort();
@@ -839,123 +857,11 @@ pub mod headers {
             Ok(out)
         })
     }
-}
 
-/// The `Body` mixin of `Request` and `Response`.
-pub mod body {
-    use super::*;
-
-    fn take(cx: &Cx<'_, '_, '_>, this: Obj) -> R<R<Vec<u8>>> {
-        let id = this.slab()?;
-        let mut st = cx.realm.st.borrow_mut();
-        let (used, body) = match st.slot_mut(id) {
-            Some(Slot::Request(r)) => (&mut r.body_used, &r.body),
-            Some(Slot::Response(r)) => (&mut r.body_used, &r.body),
-            _ => return Err(illegal()),
-        };
-        if *used {
-            return Ok(Err(Error::Type("body stream already read".into())));
-        }
-        *used = true;
-        Ok(Ok(body.clone()))
-    }
-
-    pub fn get_body_used(cx: &mut Cx<'_, '_, '_>, this: Obj) -> R<bool> {
-        slot(cx, this.slab()?, |s| match s {
-            Slot::Request(r) => Some(r.body_used),
-            Slot::Response(r) => Some(r.body_used),
-            _ => None,
-        })
-    }
-
-    pub fn text(cx: &mut Cx<'_, '_, '_>, this: Obj) -> R<Value> {
-        match take(cx, this)? {
-            Ok(b) => {
-                let s = cx.str(&utf8(&b));
-                settled(cx, Ok(s.into()))
-            }
-            Err(e) => settled(cx, Err(e)),
-        }
-    }
-
-    /// `arrayBuffer()`: the body's bytes.
-    pub fn array_buffer(cx: &mut Cx<'_, '_, '_>, this: Obj) -> R<Value> {
-        match take(cx, this)? {
-            Ok(b) => {
-                let ab = crate::dom::blobs::array_buffer(cx, &b);
-                let ab = cx.local(&ab);
-                settled(cx, Ok(ab))
-            }
-            Err(e) => settled(cx, Err(e)),
-        }
-    }
-
-    /// `bytes()`: the body's bytes as a `Uint8Array`.
-    pub fn bytes(cx: &mut Cx<'_, '_, '_>, this: Obj) -> R<Value> {
-        match take(cx, this)? {
-            Ok(b) => {
-                let ab = crate::dom::blobs::array_buffer(cx, &b);
-                let ab = cx.local(&ab);
-                let ab =
-                    v8::Local::<v8::ArrayBuffer>::try_from(ab).map_err(|_| Error::Terminated)?;
-                let u8a = v8::Uint8Array::new(cx.scope, ab, 0, b.len()).ok_or(Error::Terminated)?;
-                settled(cx, Ok(u8a.into()))
-            }
-            Err(e) => settled(cx, Err(e)),
-        }
-    }
-
-    /// `blob()`: the body as a `Blob` typed by the `Content-Type` header.
-    pub fn blob(cx: &mut Cx<'_, '_, '_>, this: Obj) -> R<Value> {
-        let headers = {
-            let st = cx.realm.st.borrow();
-            match this.slab().ok().and_then(|id| st.slot(id)) {
-                Some(Slot::Request(r)) => Some(r.headers),
-                Some(Slot::Response(r)) => Some(r.headers),
-                _ => None,
-            }
-        };
-        let ct = match headers {
-            Some(h) => headers::get(cx, Obj::Slab(h), "content-type".into())?.unwrap_or_default(),
-            None => String::new(),
-        };
-        match take(cx, this)? {
-            Ok(b) => {
-                let data = crate::dom::blobs::BlobData {
-                    bytes: b.into(),
-                    content_type: ct.to_ascii_lowercase(),
-                    file: None,
-                };
-                let o = crate::dom::blobs::wrap(cx, std::rc::Rc::new(data));
-                let w: v8::Local<v8::Value> = cx.wrap(o).into();
-                settled(cx, Ok(w))
-            }
-            Err(e) => settled(cx, Err(e)),
-        }
-    }
-
-    pub fn json(cx: &mut Cx<'_, '_, '_>, this: Obj) -> R<Value> {
-        let bytes = match take(cx, this)? {
-            Ok(b) => b,
-            Err(e) => return settled(cx, Err(e)),
-        };
-        let text = cx.str(&utf8(&bytes));
-        let parsed = {
-            let scope = &mut *cx.scope;
-            v8::tc_scope!(let tc, scope);
-            match v8::json::parse(tc, text) {
-                Some(v) => Ok(v8::Global::new(tc, v)),
-                None => Err(tc.exception().map(|e| v8::Global::new(tc, e))),
-            }
-        };
-        match parsed {
-            Ok(v) => {
-                let v = cx.local(&v);
-                settled(cx, Ok(v))
-            }
-            Err(Some(e)) => settled(cx, Err(Error::Thrown(e))),
-            Err(None) => Err(Error::Terminated),
-        }
+    /// The entry at `i` of [`pairs`].
+    pub(crate) fn pair(cx: &mut Cx<'_, '_, '_>, this: Obj, i: usize) -> R<Option<(String, Out)>> {
+        let e = pairs(cx, this)?.into_iter().nth(i);
+        Ok(e.map(|(k, v)| (k, Out::Str(v))))
     }
 }
 
@@ -1034,10 +940,9 @@ pub mod request {
     }
 
     pub fn clone(cx: &mut Cx<'_, '_, '_>, this: Obj) -> R<Obj> {
+        let body = bodies::copy(cx, this, "Request")?;
         let mut r = get(cx, this, Clone::clone)?;
-        if r.body_used {
-            return Err(Error::Type("Request body is already used".into()));
-        }
+        r.body = body;
         let list = header_list(cx, r.headers);
         r.headers = new_headers(cx, list, Guard::Request);
         Ok(cx.alloc(Iface::Request, Slot::Request(Box::new(r))))
@@ -1057,7 +962,7 @@ pub mod response {
 
     fn make(
         cx: &mut Cx<'_, '_, '_>,
-        body: Vec<u8>,
+        body: Body,
         content_type: Option<String>,
         init: &ResponseInit,
     ) -> R<Obj> {
@@ -1066,6 +971,11 @@ pub mod response {
                 "The status provided ({}) is outside the range [200, 599].",
                 init.status
             )));
+        }
+        if body.some() && null_body(init.status) {
+            return Err(Error::Type(
+                "Response with null body status cannot have body".into(),
+            ));
         }
         let mut list = match &init.headers {
             Some(h) => header_init(cx, h)?,
@@ -1087,25 +997,19 @@ pub mod response {
                 status_text: init.status_text.clone(),
                 headers,
                 body,
-                body_used: false,
             })),
         ))
     }
 
     pub fn constructor(cx: &mut Cx<'_, '_, '_>, body: Option<Value>, init: ResponseInit) -> R<Obj> {
-        let (bytes, ct) = match &body {
+        let (body, ct) = match &body {
             Some(b) => {
                 let v = cx.local(b);
-                body_init(cx, v)?
+                bodies::init(cx, v)?
             }
-            None => (Vec::new(), None),
+            None => (Body::Null, None),
         };
-        if body.is_some() && matches!(init.status, 101 | 103 | 204 | 205 | 304) {
-            return Err(Error::Type(
-                "Response with null body status cannot have body".into(),
-            ));
-        }
-        make(cx, bytes, ct, &init)
+        make(cx, body, ct, &init)
     }
 
     pub fn error(cx: &mut Cx<'_, '_, '_>) -> R<Obj> {
@@ -1119,8 +1023,7 @@ pub mod response {
                 status: 0,
                 status_text: String::new(),
                 headers,
-                body: Vec::new(),
-                body_used: false,
+                body: Body::Null,
             })),
         ))
     }
@@ -1145,8 +1048,7 @@ pub mod response {
                 status,
                 status_text: String::new(),
                 headers,
-                body: Vec::new(),
-                body_used: false,
+                body: Body::Null,
             })),
         ))
     }
@@ -1156,7 +1058,12 @@ pub mod response {
         let s = v8::json::stringify(cx.scope, v)
             .ok_or_else(|| Error::Type("The data is not JSON-serializable".into()))?;
         let s = s.to_rust_string_lossy(cx.scope);
-        make(cx, s.into_bytes(), Some("application/json".into()), &init)
+        make(
+            cx,
+            Body::bytes(s.into_bytes()),
+            Some("application/json".into()),
+            &init,
+        )
     }
 
     pub fn get_type_(cx: &mut Cx<'_, '_, '_>, this: Obj) -> R<String> {
@@ -1188,10 +1095,9 @@ pub mod response {
     }
 
     pub fn clone(cx: &mut Cx<'_, '_, '_>, this: Obj) -> R<Obj> {
+        let body = bodies::copy(cx, this, "Response")?;
         let mut r = get(cx, this, Clone::clone)?;
-        if r.body_used {
-            return Err(Error::Type("Response body is already used".into()));
-        }
+        r.body = body;
         let guard = slot(cx, r.headers, |s| match s {
             Slot::Headers(h) => Some(h.guard),
             _ => None,
@@ -1208,42 +1114,70 @@ pub(crate) fn abort(cx: &mut Cx<'_, '_, '_>, signal: u32) -> R<()> {
     signal_abort(cx, signal, r)
 }
 
-/// Aborts a signal: rejects its queued fetches, fires `abort`, then aborts its dependents.
+/// Ties a listener of `t` to a signal: aborting it sets `removed` and removes the listener.
+pub(super) fn follow(
+    cx: &Cx<'_, '_, '_>,
+    signal: Obj,
+    t: Target,
+    removed: std::rc::Rc<std::cell::Cell<bool>>,
+) -> R<()> {
+    slot_mut(cx, signal.slab()?, |s| match s {
+        Slot::Signal(d) => {
+            // Forget those already gone, now and then.
+            if d.listeners.len().is_power_of_two() {
+                d.listeners.retain(|(_, r)| !r.get());
+            }
+            d.listeners.push((t, removed));
+            Some(())
+        }
+        _ => None,
+    })
+}
+
+/// Aborts a signal and the signals that follow it: all are aborted before any script hears
+/// of it, then each rejects its fetches and fires `abort`.
 fn signal_abort(cx: &mut Cx<'_, '_, '_>, id: u32, reason: v8::Local<'_, v8::Value>) -> R<()> {
     let kept = cx.keep(reason);
-    let dependents = slot_mut(cx, id, |s| match s {
-        Slot::Signal(d) if !d.aborted => {
-            d.aborted = true;
-            d.reason = Some(kept.clone());
-            Some(Some(std::mem::take(&mut d.dependents)))
-        }
-        Slot::Signal(_) => Some(None),
-        _ => None,
-    })?;
-    let Some(dependents) = dependents else {
-        return Ok(());
-    };
-    let cancelled: Vec<Pending> = {
-        let mut sh = cx.realm.shared.borrow_mut();
-        let realm = cx.realm.id;
-        let (out, keep): (Vec<Pending>, Vec<Pending>) = sh.requests.drain(..).partition(|p| {
-            p.realm == realm && matches!(p.done, Done::Fetch { signal: Some(s), .. } if s == id)
-        });
-        sh.requests.extend(keep);
-        out
-    };
-    for p in cancelled {
-        if let Done::Fetch { resolver, .. } = p.done {
-            let r = cx.local(&kept);
-            settle_promise(cx, &resolver, Err(r));
+    let mut aborted = Vec::new();
+    let mut follow = std::collections::VecDeque::from([id]);
+    while let Some(s) = follow.pop_front() {
+        let held = slot_mut(cx, s, |x| match x {
+            Slot::Signal(d) if !d.aborted => {
+                d.aborted = true;
+                d.reason = Some(kept.clone());
+                follow.extend(std::mem::take(&mut d.dependents));
+                Some(Some((
+                    std::mem::take(&mut d.fetches),
+                    std::mem::take(&mut d.listeners),
+                )))
+            }
+            Slot::Signal(_) => Some(None),
+            _ => None,
+        })?;
+        if let Some(held) = held {
+            aborted.push((s, held));
         }
     }
-    event_target::fire(cx, Target::Object(id), "abort", false, false)?;
-    // Aborting a registerTool signal unregisters its tools; an execute signal cancels.
-    super::webmcp::signal_aborted(cx, id)?;
-    for d in dependents {
-        let r = cx.local(&kept);
-        signal_abort(cx, d, r)?;
+    for (s, (fetches, listeners)) in aborted {
+        for (t, removed) in listeners {
+            removed.set(true);
+            if let Some(list) = cx.st().listeners.get_mut(&t) {
+                list.retain(|l| !l.removed.get());
+            }
+        }
+        if !fetches.is_empty() {
+            cancel_requests(
+                cx,
+                |d| matches!(d, Done::Fetch { signal, .. } if *signal == s),
+            );
+        }
+        for f in &fetches {
+            let r = cx.local(&kept);
+            settle_promise(cx, f, Err(r));
+        }
+        event_target::fire(cx, Target::Object(s), "abort", false, false)?;
+        // Aborting a registerTool signal unregisters its tools; an execute signal cancels.
+        super::webmcp::signal_aborted(cx, s)?;
     }
     Ok(())
 }
@@ -1274,6 +1208,25 @@ pub mod abort_controller {
         };
         signal_abort(cx, id, r)
     }
+}
+
+/// Runs `cb` in `ms`; the timer's id.
+fn schedule(cx: &Cx<'_, '_, '_>, cb: Value, ms: f64) -> u32 {
+    let realm = cx.realm.id;
+    cx.realm.shared.borrow_mut().schedule(
+        Timer {
+            id: 0,
+            realm,
+            cb,
+            args: Vec::new(),
+            interval: None,
+            frame: false,
+            idle: false,
+            caused: false,
+            nesting: 0,
+        },
+        ms,
+    )
 }
 
 fn timeout_fired(
@@ -1318,20 +1271,7 @@ pub mod abort_signal {
             .build(cx.scope)
             .ok_or(Error::Terminated)?;
         let cb = cx.keep(f.into());
-        let realm = cx.realm.id;
-        cx.realm.shared.borrow_mut().schedule(
-            Timer {
-                id: 0,
-                realm,
-                cb,
-                args: Vec::new(),
-                interval: None,
-                frame: false,
-                idle: false,
-                caused: false,
-            },
-            ms as f64,
-        );
+        schedule(cx, cb, ms as f64);
         Ok(Obj::Slab(id))
     }
 
@@ -1472,14 +1412,81 @@ pub mod xml_http_request {
         event_target::fire(cx, Target::Object(id), "readystatechange", false, false).map(|_| ())
     }
 
-    /// Removes this request's queued send.
-    fn unqueue(cx: &Cx<'_, '_, '_>, id: u32) {
-        let realm = cx.realm.id;
-        cx.realm
-            .shared
-            .borrow_mut()
-            .requests
-            .retain(|p| !(p.realm == realm && matches!(p.done, Done::Xhr(x) if x == id)));
+    /// Ends the request in flight, if any: its answer and its timer find nothing to do.
+    fn stop(cx: &Cx<'_, '_, '_>, id: u32) -> R<()> {
+        let timer = with_id(cx, id, |x| {
+            x.generation += 1;
+            Ok(x.in_flight.take())
+        })?;
+        if let Some((_, timer)) = timer {
+            cancel_requests(cx, |d| matches!(d, Done::Xhr { id: x, .. } if *x == id));
+            cx.realm.shared.borrow_mut().cancel(timer);
+        }
+        Ok(())
+    }
+
+    /// Starts the timer of `timeout` for the request in flight (again, when it changed).
+    fn start_timer(cx: &mut Cx<'_, '_, '_>, id: u32) -> R<()> {
+        let (generation, timeout, flight) =
+            with_id(cx, id, |x| Ok((x.generation, x.timeout, x.in_flight)))?;
+        let Some((sent, timer)) = flight else {
+            return Ok(());
+        };
+        let left = {
+            let mut sh = cx.realm.shared.borrow_mut();
+            if timer != 0 {
+                sh.cancel(timer);
+            }
+            (sent + f64::from(timeout) - sh.now).max(0.0)
+        };
+        let mut timer = 0;
+        if timeout > 0 {
+            let data = [id, generation].map(|n| v8::Integer::new_from_unsigned(cx.scope, n).into());
+            let data = v8::Array::new_with_elements(cx.scope, &data);
+            let f = v8::Function::builder(timed_out)
+                .data(data.into())
+                .build(cx.scope)
+                .ok_or(Error::Terminated)?;
+            let cb = cx.keep(f.into());
+            timer = schedule(cx, cb, left);
+        }
+        with_id(cx, id, |x| {
+            x.in_flight = Some((sent, timer));
+            Ok(())
+        })
+    }
+
+    fn timed_out(
+        scope: &mut v8::PinScope,
+        args: v8::FunctionCallbackArguments,
+        mut rv: v8::ReturnValue,
+    ) {
+        cv::call(scope, &args, &mut rv, |cx, args| {
+            let data = v8::Local::<v8::Array>::try_from(args.data()).map_err(|_| illegal())?;
+            let [id, generation] = [0, 1].map(|i| {
+                data.get_index(cx.scope, i)
+                    .and_then(|v| v.uint32_value(cx.scope))
+                    .unwrap_or(u32::MAX)
+            });
+            if with_id(cx, id, |x| Ok(x.generation == generation))? {
+                stop(cx, id)?;
+                fail(cx, id, "timeout")?;
+            }
+            cx.ret(())
+        });
+    }
+
+    /// The request ends without a response: `readystatechange`, `event`, `loadend`.
+    fn fail(cx: &mut Cx<'_, '_, '_>, id: u32, event: &str) -> R<()> {
+        with_id(cx, id, |x| {
+            x.sent = false;
+            x.response = None;
+            x.failed = true;
+            Ok(())
+        })?;
+        state_change(cx, id, 4)?;
+        progress(cx, id, event, 0.0, 0.0)?;
+        progress(cx, id, "loadend", 0.0, 0.0)
     }
 
     pub fn constructor(cx: &mut Cx<'_, '_, '_>) -> R<Obj> {
@@ -1519,7 +1526,7 @@ pub mod xml_http_request {
             ));
         }
         let id = this.slab()?;
-        unqueue(cx, id);
+        stop(cx, id)?;
         with(cx, this, |x| {
             let keep = (
                 x.response_type.clone(),
@@ -1534,6 +1541,7 @@ pub mod xml_http_request {
                 with_credentials: keep.1,
                 timeout: keep.2,
                 mime: keep.3,
+                generation: x.generation,
                 ..XhrData::default()
             };
             Ok(())
@@ -1577,7 +1585,8 @@ pub mod xml_http_request {
         with(cx, this, |x| {
             x.timeout = v;
             Ok(())
-        })
+        })?;
+        start_timer(cx, this.slab()?)
     }
 
     pub fn get_with_credentials(cx: &mut Cx<'_, '_, '_>, this: Obj) -> R<bool> {
@@ -1626,7 +1635,7 @@ pub mod xml_http_request {
             && !matches!(method.as_str(), "GET" | "HEAD")
         {
             let v = cx.local(b);
-            let (data, ct) = body_init(cx, v)?;
+            let (data, ct) = bodies::bytes_init(cx, v)?;
             bytes = data;
             if let Some(ct) = ct
                 && !headers.iter().any(|(k, _)| k == "content-type")
@@ -1651,63 +1660,74 @@ pub mod xml_http_request {
             max_redirects: 20,
             client: Some(client),
         };
-        let realm = cx.realm.id;
-        cx.realm.shared.borrow_mut().requests.push_back(Pending {
-            realm,
-            req,
-            done: Done::Xhr(id),
-        });
+        let now = cx.realm.shared.borrow().now;
+        let generation = with(cx, this, |x| {
+            x.in_flight = Some((now, 0));
+            Ok(x.generation)
+        })?;
+        queue(cx, req, Done::Xhr { id, generation });
+        start_timer(cx, id)?;
         progress(cx, id, "loadstart", 0.0, 0.0)
     }
 
     /// The completion task: `readystatechange` 2, 3 and 4, `progress`, `load`/`error`,
-    /// `loadend`.
+    /// `loadend`. A listener that aborts or reopens the request ends it.
     pub(crate) fn finish(
         cx: &mut Cx<'_, '_, '_>,
         id: u32,
-        result: Result<Fetched, pageon_net::FetchError>,
+        generation: u32,
+        result: Result<Fetched, FetchError>,
     ) -> R<()> {
-        let ok = result.is_ok();
-        let len = result.as_ref().map_or(0, |f| f.body.len()) as f64;
+        let current = |cx: &Cx<'_, '_, '_>| with_id(cx, id, |x| Ok(x.generation == generation));
+        if !current(cx)? {
+            return Ok(());
+        }
+        let Ok(f) = result else {
+            stop(cx, id)?;
+            return fail(cx, id, "error");
+        };
+        let len = f.body.len() as f64;
         with_id(cx, id, |x| {
-            match result {
-                Ok(f) => x.response = Some(f),
-                Err(_) => x.failed = true,
-            }
+            x.response = Some(f);
             Ok(())
         })?;
-        if ok {
-            state_change(cx, id, 2)?;
-            state_change(cx, id, 3)?;
-            progress(cx, id, "progress", len, len)?;
-            state_change(cx, id, 4)?;
-            progress(cx, id, "load", len, len)?;
-            progress(cx, id, "loadend", len, len)
-        } else {
-            state_change(cx, id, 4)?;
-            progress(cx, id, "error", 0.0, 0.0)?;
-            progress(cx, id, "loadend", 0.0, 0.0)
+        for (state, events) in [(2, &[][..]), (3, &["progress"]), (4, &["load", "loadend"])] {
+            if state == 4 {
+                let timer = with_id(cx, id, |x| {
+                    x.sent = false;
+                    Ok(x.in_flight.take())
+                })?;
+                if let Some((_, timer)) = timer {
+                    cx.realm.shared.borrow_mut().cancel(timer);
+                }
+            }
+            state_change(cx, id, state)?;
+            for e in events {
+                if !current(cx)? {
+                    return Ok(());
+                }
+                progress(cx, id, e, len, len)?;
+            }
+            if !current(cx)? {
+                return Ok(());
+            }
         }
+        Ok(())
     }
 
     pub fn abort(cx: &mut Cx<'_, '_, '_>, this: Obj) -> R<()> {
         let id = this.slab()?;
-        unqueue(cx, id);
+        stop(cx, id)?;
         let active = with(cx, this, |x| {
-            let active = (x.state == 1 && x.sent) || x.state == 2 || x.state == 3;
-            x.sent = false;
-            x.response = None;
-            x.failed = true;
-            Ok(active)
+            Ok((x.state == 1 && x.sent) || x.state == 2 || x.state == 3)
         })?;
         if active {
-            state_change(cx, id, 4)?;
-            progress(cx, id, "abort", 0.0, 0.0)?;
-            progress(cx, id, "loadend", 0.0, 0.0)?;
+            fail(cx, id, "abort")?;
         }
         with(cx, this, |x| {
             if x.state == 4 {
                 x.state = 0;
+                x.response = None;
             }
             Ok(())
         })

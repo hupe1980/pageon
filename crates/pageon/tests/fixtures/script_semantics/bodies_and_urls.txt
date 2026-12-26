@@ -1,0 +1,19 @@
+fetch blob: blobtext
+fetch data: hey
+xhr data: blobtext
+sc Blob: 1
+sc File in idb: n
+sc Error: RangeError
+sc DOMException: AbortError
+pipeTo: abc
+blob.stream: function
+post stream body: 
+formData(): function
+tee: abc
+Headers from Map: 1
+URLSearchParams Map: a=1
+URLSearchParams gen: a=1
+USP FormData: a=1
+replaceChildren: 12
+typed subarray body: bc
+

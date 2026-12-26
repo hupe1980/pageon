@@ -157,7 +157,7 @@ fn substring(dom: &Dom, n: NodeId, from: u32, to: u32) -> String {
 }
 
 fn clone_shallow(cx: &Cx<'_, '_, '_>, n: NodeId) -> R<NodeId> {
-    crate::dom::copy_within(&mut cx.dom_mut(), n, false).ok_or_else(gone)
+    cx.dom_mut().copy(None, n, false).ok_or_else(gone)
 }
 
 fn clone_with_data(cx: &Cx<'_, '_, '_>, n: NodeId, data: &str) -> R<NodeId> {
@@ -267,7 +267,7 @@ fn contents(cx: &Cx<'_, '_, '_>, s: Boundary, e: Boundary, extract: bool) -> R<N
         if extract {
             append(cx, frag, child)?;
         } else {
-            let c = crate::dom::copy_within(&mut cx.dom_mut(), child, true).ok_or_else(gone)?;
+            let c = crate::dom::copy_of(cx, child, true)?;
             append(cx, frag, c)?;
         }
     }
@@ -715,6 +715,34 @@ pub mod range {
     pub fn clone_contents(cx: &mut Cx<'_, '_, '_>, this: Obj) -> R<Obj> {
         let (s, e) = bounds(cx, this)?;
         Ok(Obj::Node(contents(cx, s, e, false)?))
+    }
+
+    /// `createContextualFragment(html)`: the markup parsed as in the range's element; its
+    /// scripts run when inserted.
+    pub fn create_contextual_fragment(cx: &mut Cx<'_, '_, '_>, this: Obj, html: String) -> R<Obj> {
+        let (s, _) = bounds(cx, this)?;
+        let element = {
+            let dom = cx.dom();
+            std::iter::successors(Some(s.node), |&n| dom.parent(n))
+                .take(2)
+                .find(|&n| dom.get(n).is_some_and(|x| x.local_name().is_some()))
+        };
+        let (context, svg) = match element {
+            Some(e) => crate::dom::element::context_of(cx, e),
+            None => ("body".into(), false),
+        };
+        let context = if context == "html" && !svg {
+            "body".into()
+        } else {
+            context
+        };
+        let nodes = crate::dom::parse_running(cx, &context, svg, &html);
+        let mut dom = cx.dom_mut();
+        let frag = dom.create(NodeData::DocumentFragment);
+        for n in nodes {
+            dom.append(frag, n).map_err(|_| gone())?;
+        }
+        Ok(Obj::Node(frag))
     }
 
     pub fn insert_node(cx: &mut Cx<'_, '_, '_>, this: Obj, node: Obj) -> R<()> {

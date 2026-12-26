@@ -1,0 +1,7 @@
+conn
+--move
+disc
+conn
+--clone
+clone instanceof true
+

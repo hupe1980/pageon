@@ -723,7 +723,7 @@ fn percent_decode(s: &str) -> String {
 }
 
 /// Asks for a navigation of this document (the last request of a task wins). A change of the
-/// fragment only is handled in place (`hashchange`).
+/// fragment only is handled in place (`popstate`, then `hashchange` in a task).
 pub(crate) fn navigate(cx: &mut Cx<'_, '_, '_>, url: &str, replace: bool) {
     let current = cx.st().url.clone();
     if let (Ok(a), Ok(b)) = (url::Url::parse(&current), url::Url::parse(url))
@@ -732,8 +732,8 @@ pub(crate) fn navigate(cx: &mut Cx<'_, '_, '_>, url: &str, replace: bool) {
     {
         cx.st().url = url.to_string();
         crate::dom::session::fragment(cx, url, replace);
+        let _ = crate::dom::session::moved(cx, &current, url);
         crate::dom::scroll::to_fragment(cx, b.fragment().unwrap_or_default());
-        let _ = fire(cx, Target::Window, "hashchange", false, false);
         return;
     }
     cx.st().navigation = Some(NavRequest {
@@ -802,7 +802,7 @@ pub(crate) fn submit_form(
             .map(|e| e.to_ascii_lowercase())
             .unwrap_or_default();
         let (body, ct) = if enctype == "multipart/form-data" {
-            crate::dom::net::multipart(cx, &entries)
+            crate::dom::bodies::multipart(cx, &entries)
         } else {
             (
                 crate::dom::urls::serialize_entries(&entries).into_bytes(),

@@ -1,15 +1,15 @@
 //! Custom elements (HTML Standard): the registry, the HTML element constructor, upgrades,
 //! and the lifecycle callbacks.
 //!
-//! Reactions (CEReactions) run before the DOM call that caused them returns: every binding
-//! call ends with [`react`], which reads the document's mutation log for connections,
-//! disconnections and attribute changes of custom elements, upgrades newly connected
-//! candidates, and runs the callbacks in order. Callbacks fire on actual transitions (a flag per
-//! element), so the same change seen twice never calls twice.
+//! Reactions run before the DOM call that caused them returns ("CEReactions"): every binding
+//! call ends with [`crate::dom::observers::settle`], which turns the changes the call logged
+//! into reactions ([`changed`]) and runs them ([`react`]). Each element has its own queue, and
+//! a call runs the queues of the elements it touched, in the order it touched them: a callback
+//! that touches an element whose queue waits runs what waits there first.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, VecDeque};
 
-use pageon_dom::{Edge, Mutation, NodeData, NodeId};
+use pageon_dom::{Mutation, NodeData, NodeId};
 
 use crate::cv::{Cx, Error, Obj, R, Value};
 use crate::generated::ElementDefinitionOptions;
@@ -31,6 +31,8 @@ pub struct Definition {
     form_associated_cb: Option<Value>,
     form_reset_cb: Option<Value>,
     form_disabled_cb: Option<Value>,
+    /// The elements being upgraded with it, innermost last; `None`: its `super()` ran.
+    construction: Vec<Option<NodeId>>,
 }
 
 /// What an element is to the registry.
@@ -47,12 +49,11 @@ enum State {
 pub struct Registry {
     defs: Vec<Definition>,
     when_defined: HashMap<String, Vec<v8::Global<v8::PromiseResolver>>>,
-    /// Elements being upgraded (the HTML element constructor returns the top one).
-    construction: Vec<NodeId>,
     state: HashMap<NodeId, State>,
-    /// How far the document's mutation log has been read.
-    pub(crate) cursor: usize,
-    reacting: bool,
+    /// Each element's reactions that wait.
+    queues: HashMap<NodeId, VecDeque<Reaction>>,
+    /// The elements the running call queued reactions for, in order.
+    touched: Vec<NodeId>,
     /// Form-associated elements: the form owner and disabled state last told to them.
     faces: HashMap<NodeId, (Option<NodeId>, bool)>,
 }
@@ -78,11 +79,19 @@ impl Registry {
 }
 
 /// A reaction to run.
+#[derive(Debug)]
 enum Reaction {
-    Upgrade(NodeId, usize),
-    Connected(NodeId, usize),
-    Disconnected(NodeId, usize),
-    Attribute(NodeId, usize, String, Option<String>, Option<String>),
+    /// The constructor, with this definition.
+    Upgrade(usize),
+    /// A lifecycle callback.
+    Call(Callback),
+}
+
+/// Queues a reaction of `el`, for the end of the running call.
+fn enqueue(cx: &Cx<'_, '_, '_>, el: NodeId, r: Reaction) {
+    let mut st = cx.st();
+    st.custom.queues.entry(el).or_default().push_back(r);
+    st.custom.touched.push(el);
 }
 
 fn def_for(cx: &Cx<'_, '_, '_>, el: NodeId) -> Option<usize> {
@@ -96,24 +105,20 @@ fn def_for(cx: &Cx<'_, '_, '_>, el: NodeId) -> Option<usize> {
     cx.st().custom.by_name(&name)
 }
 
-/// Elements in `root`'s shadow-including subtree, in tree order.
+/// Elements in `root`'s shadow-including subtree, in tree order: a host's shadow tree comes
+/// before its children.
 fn shadow_including(cx: &Cx<'_, '_, '_>, root: NodeId) -> Vec<NodeId> {
     let dom = cx.dom();
     let mut out = Vec::new();
     let mut stack = vec![root];
-    while let Some(r) = stack.pop() {
-        let mut found = Vec::new();
-        for e in dom.traverse(r) {
-            if let Edge::Enter(n) = e {
-                if matches!(dom.get(n).map(|x| &x.data), Some(NodeData::Element { .. })) {
-                    out.push(n);
-                }
-                if let Some(s) = dom.shadow_root(n) {
-                    found.push(s);
-                }
-            }
+    while let Some(n) = stack.pop() {
+        if matches!(dom.get(n).map(|x| &x.data), Some(NodeData::Element { .. })) {
+            out.push(n);
         }
-        stack.extend(found.into_iter().rev());
+        let first = stack.len();
+        stack.extend(dom.children(n));
+        stack[first..].reverse();
+        stack.extend(dom.shadow_root(n));
     }
     out
 }
@@ -131,9 +136,19 @@ pub fn construct(cx: &mut Cx<'_, '_, '_>, new_target: Value) -> R<Obj> {
     let Some(i) = def else {
         return Err(Error::Type("Illegal constructor".into()));
     };
-    // An upgrade: the element being upgraded (its wrapper already has the prototype).
-    if let Some(&el) = cx.st().custom.construction.last() {
-        return Ok(Obj::Node(el));
+    // An upgrade: the element being upgraded (its wrapper already has the prototype), once.
+    let upgrading = cx.st().custom.defs[i]
+        .construction
+        .last_mut()
+        .map(Option::take);
+    match upgrading {
+        Some(Some(el)) => return Ok(Obj::Node(el)),
+        Some(None) => {
+            return Err(Error::Type(
+                "Failed to construct 'HTMLElement': This instance is already constructed".into(),
+            ));
+        }
+        None => {}
     }
     let name = cx.st().custom.defs[i].name.clone();
     let el = super::create_element(&mut cx.dom_mut(), html5ever::ns!(html), &name);
@@ -150,69 +165,115 @@ fn set_prototype(cx: &mut Cx<'_, '_, '_>, el: NodeId, def: usize) {
     let _ = w.set_prototype(cx.scope, p);
 }
 
-/// Upgrades `el` with definition `def`: the constructor runs on the existing element, then
-/// `attributeChangedCallback` for its observed attributes and `connectedCallback` if connected.
+/// Upgrades `el` with definition `def`: the constructor runs on the existing element; its
+/// attributes and its place in the document are reactions of their own, after it.
 fn upgrade(cx: &mut Cx<'_, '_, '_>, el: NodeId, def: usize) -> R<()> {
-    // Already upgraded, or being constructed (a reaction its constructor's DOM calls run must
-    // not construct it again).
-    let busy = {
-        let st = cx.st();
-        st.custom.state.contains_key(&el) || st.custom.construction.contains(&el)
-    };
-    if busy {
+    if cx.st().custom.state.contains_key(&el) {
         return Ok(());
+    }
+    // Failed until the constructor returns: what it does to the element upgrades nothing.
+    cx.st().custom.state.insert(el, State::Failed);
+    let observed: Vec<(String, String)> = {
+        let dom = cx.dom();
+        let st = cx.st();
+        let names = &st.custom.defs[def].observed;
+        dom.get(el)
+            .map(|n| {
+                n.attrs()
+                    .iter()
+                    .filter(|a| names.iter().any(|o| o == a.local_name()))
+                    .map(|a| (a.local_name().to_string(), a.value.to_string()))
+                    .collect()
+            })
+            .unwrap_or_default()
+    };
+    for (name, v) in observed {
+        let c = Callback::Attribute(name, None, Some(v));
+        enqueue(cx, el, Reaction::Call(c));
+    }
+    let connected = cx.dom().is_connected(el);
+    if connected {
+        enqueue(cx, el, Reaction::Call(Callback::Connected));
     }
     set_prototype(cx, el, def);
     mark_form_associated(cx, el, def);
     let ctor = cx.st().custom.defs[def].ctor.clone();
-    cx.st().custom.construction.push(el);
-    let (ok, terminated, error) = {
-        let f = cx.local(&ctor);
+    cx.st().custom.defs[def].construction.push(Some(el));
+    // What waits for the element waits for its constructor, whose own calls run reactions.
+    let held = cx.st().custom.queues.remove(&el);
+    let made = new_instance(cx, &ctor);
+    cx.st().custom.defs[def].construction.pop();
+    let made = match made? {
+        Some(made) if made == Obj::Node(el) => true,
+        Some(_) => {
+            report(
+                cx,
+                Error::Type(
+                    "The custom element constructor did not produce the element being upgraded."
+                        .into(),
+                ),
+            )?;
+            false
+        }
+        None => false,
+    };
+    if !made {
+        cx.st().custom.queues.remove(&el);
+        return Ok(());
+    }
+    let state = State::Custom(def, cx.dom().is_connected(el));
+    cx.st().custom.state.insert(el, state);
+    if let Some(mut held) = held {
+        let mut st = cx.st();
+        let queue = st.custom.queues.entry(el).or_default();
+        held.append(queue);
+        *queue = held;
+    }
+    face_check(cx, el);
+    Ok(())
+}
+
+/// `new ctor()`: the object it made (an exception is reported: `None`).
+fn new_instance(cx: &mut Cx<'_, '_, '_>, ctor: &Value) -> R<Option<Obj>> {
+    let f = cx.local(ctor);
+    let made = {
         let scope = &mut *cx.scope;
         v8::tc_scope!(let tc, scope);
         let r = v8::Local::<v8::Function>::try_from(f)
             .ok()
             .and_then(|f| f.new_instance(tc, &[]));
-        let terminated = tc.has_terminated() || tc.is_execution_terminating();
-        let error = match tc.exception() {
-            Some(ex) if !terminated => {
+        if tc.has_terminated() || tc.is_execution_terminating() {
+            return Err(Error::Terminated);
+        }
+        match tc.exception() {
+            Some(ex) => {
                 let msg = tc.message();
-                Some(crate::engine::page_error(tc, ex, msg))
+                Err(crate::engine::page_error(tc, ex, msg))
             }
-            _ => None,
-        };
-        (r.is_some() && error.is_none(), terminated, error)
+            None => Ok(r.map(|o| v8::Global::new(tc, o))),
+        }
     };
-    cx.st().custom.construction.pop();
-    if terminated {
-        return Err(Error::Terminated);
-    }
-    if let Some(e) = error {
-        cx.realm.shared.borrow_mut().errors.push(e);
-    }
-    if !ok {
-        cx.st().custom.state.insert(el, State::Failed);
-        return Ok(());
-    }
-    cx.st().custom.state.insert(el, State::Custom(def, false));
-    let observed = cx.st().custom.defs[def].observed.clone();
-    for name in observed {
-        let v = cx
-            .dom()
-            .get(el)
-            .and_then(|n| n.attr(&name).map(str::to_string));
-        if v.is_some() {
-            call(cx, el, def, Callback::Attribute(name, None, v))?;
+    match made {
+        Ok(o) => Ok(o.map(|o| {
+            let o = v8::Local::new(cx.scope, &o);
+            crate::cv::unwrap_any(cx, o.into()).map_or(Obj::Window, |(o, _)| o)
+        })),
+        Err(e) => {
+            cx.realm.shared.borrow_mut().errors.push(e);
+            crate::dom::deliver_page_errors(cx)?;
+            Ok(None)
         }
     }
-    if cx.dom().is_connected(el) {
-        cx.st().custom.state.insert(el, State::Custom(def, true));
-        call(cx, el, def, Callback::Connected)?;
-    }
-    if cx.st().custom.defs[def].form_associated {
-        face_check(cx, el)?;
-    }
-    Ok(())
+}
+
+/// Reports an exception no script can catch.
+fn report(cx: &mut Cx<'_, '_, '_>, e: Error) -> R<()> {
+    let Some(e) = crate::cv::error_value(cx, e) else {
+        return Err(Error::Terminated);
+    };
+    let e = crate::engine::page_error(cx.scope, e, None);
+    cx.realm.shared.borrow_mut().errors.push(e);
+    crate::dom::deliver_page_errors(cx).map(|_| ())
 }
 
 /// Marks an element of a form-associated definition (its form owner is tracked from now on).
@@ -223,36 +284,55 @@ fn mark_form_associated(cx: &mut Cx<'_, '_, '_>, el: NodeId, def: usize) {
     }
 }
 
-/// Tells a form-associated element of a changed form owner or disabled state
+/// Queues what a form-associated element hears of a changed form owner or disabled state
 /// (`formAssociatedCallback`, `formDisabledCallback`).
-fn face_check(cx: &mut Cx<'_, '_, '_>, el: NodeId) -> R<()> {
-    let Some(&(owner, disabled)) = cx.st().custom.faces.get(&el) else {
-        return Ok(());
-    };
-    let Some(State::Custom(def, _)) = cx.st().custom.state.get(&el).copied() else {
-        return Ok(());
+fn face_check(cx: &Cx<'_, '_, '_>, el: NodeId) {
+    let (owner, disabled) = {
+        let st = cx.st();
+        match (st.custom.faces.get(&el), st.custom.state.get(&el)) {
+            (Some(&f), Some(State::Custom(..))) => f,
+            _ => return,
+        }
     };
     let (now_owner, now_disabled) = {
         let dom = cx.dom();
         if dom.get(el).is_none() {
             drop(dom);
             cx.st().custom.faces.remove(&el);
-            return Ok(());
+            return;
         }
         (
             pageon_dom::forms::owner(&dom, el),
             pageon_dom::forms::disabled(&dom, el),
         )
     };
+    if (now_owner, now_disabled) == (owner, disabled) {
+        return;
+    }
     cx.st().custom.faces.insert(el, (now_owner, now_disabled));
     cx.dom_mut().internals_mut(el).disabled = now_disabled;
     if now_owner != owner {
-        call(cx, el, def, Callback::FormAssociated(now_owner))?;
+        let c = Callback::FormAssociated(now_owner);
+        enqueue(cx, el, Reaction::Call(c));
     }
     if now_disabled != disabled {
-        call(cx, el, def, Callback::FormDisabled(now_disabled))?;
+        let c = Callback::FormDisabled(now_disabled);
+        enqueue(cx, el, Reaction::Call(c));
     }
-    Ok(())
+}
+
+/// [`face_check`] of every form-associated element, in tree order.
+fn face_checks(cx: &Cx<'_, '_, '_>) {
+    let mut all: Vec<NodeId> = cx.st().custom.faces.keys().copied().collect();
+    {
+        let dom = cx.dom();
+        // By id first: elements of different trees have no order of their own.
+        all.sort();
+        all.sort_by(|&a, &b| dom.tree_order(a, b).unwrap_or(a.cmp(&b)));
+    }
+    for el in all {
+        face_check(cx, el);
+    }
 }
 
 /// `formResetCallback` of a form-associated element.
@@ -271,7 +351,11 @@ pub(crate) fn internals_allowed(cx: &Cx<'_, '_, '_>, el: NodeId) -> Option<bool>
         let st = cx.st();
         (
             st.custom.state.get(&el).copied(),
-            st.custom.construction.last() == Some(&el),
+            st.custom
+                .defs
+                .iter()
+                .any(|d| d.construction.last().is_some())
+                && matches!(st.custom.state.get(&el), Some(State::Failed)),
         )
     };
     let def = match state {
@@ -283,6 +367,8 @@ pub(crate) fn internals_allowed(cx: &Cx<'_, '_, '_>, el: NodeId) -> Option<bool>
     Some(allowed)
 }
 
+/// A lifecycle callback and its arguments.
+#[derive(Debug)]
 enum Callback {
     Connected,
     Disconnected,
@@ -328,153 +414,167 @@ fn call(cx: &mut Cx<'_, '_, '_>, el: NodeId, def: usize, c: Callback) -> R<()> {
     Ok(())
 }
 
-/// Runs the reactions the DOM changes since the last call asked for. Cheap when no element is
-/// defined.
+/// Runs the reactions the finished call queued, element by element.
 pub(crate) fn react(cx: &mut Cx<'_, '_, '_>) -> R<()> {
-    for _ in 0..1000 {
-        let (active, reacting) = {
-            let st = cx.st();
-            (st.custom.active(), st.custom.reacting)
-        };
-        if !active || reacting {
+    loop {
+        let touched = std::mem::take(&mut cx.st().custom.touched);
+        if touched.is_empty() {
             return Ok(());
         }
-        let (reactions, changed) = collect(cx);
-        if changed && !cx.st().custom.faces.is_empty() {
-            let faces: Vec<NodeId> = cx.st().custom.faces.keys().copied().collect();
-            cx.st().custom.reacting = true;
-            let r = faces.into_iter().try_for_each(|el| face_check(cx, el));
-            cx.st().custom.reacting = false;
-            r?;
-        }
-        if reactions.is_empty() {
-            return Ok(());
-        }
-        cx.st().custom.reacting = true;
-        let r = run(cx, reactions);
-        cx.st().custom.reacting = false;
-        r?;
-    }
-    Ok(())
-}
-
-fn run(cx: &mut Cx<'_, '_, '_>, reactions: Vec<Reaction>) -> R<()> {
-    for r in reactions {
-        match r {
-            Reaction::Upgrade(el, def) => {
-                // Reactions it queues (attributes, connected) run inside `upgrade`; let the
-                // nested ones through.
-                cx.st().custom.reacting = false;
-                upgrade(cx, el, def)?;
-                cx.st().custom.reacting = true;
-            }
-            Reaction::Connected(el, def) => call(cx, el, def, Callback::Connected)?,
-            Reaction::Disconnected(el, def) => call(cx, el, def, Callback::Disconnected)?,
-            Reaction::Attribute(el, def, n, old, new) => {
-                call(cx, el, def, Callback::Attribute(n, old, new))?;
+        for el in touched {
+            loop {
+                let next = {
+                    let mut st = cx.st();
+                    let next = st.custom.queues.get_mut(&el).and_then(VecDeque::pop_front);
+                    if next.is_none() {
+                        st.custom.queues.remove(&el);
+                    }
+                    next
+                };
+                let state = cx.st().custom.state.get(&el).copied();
+                match (next, state) {
+                    (None, _) => break,
+                    (Some(Reaction::Upgrade(def)), _) => upgrade(cx, el, def)?,
+                    (Some(Reaction::Call(c)), Some(State::Custom(def, _))) => {
+                        call(cx, el, def, c)?;
+                    }
+                    (Some(Reaction::Call(_)), _) => {}
+                }
             }
         }
     }
-    Ok(())
 }
 
-/// Reads the mutation log from the cursor and turns it into reactions; and whether the log had
-/// entries (form owners may have changed).
-fn collect(cx: &mut Cx<'_, '_, '_>) -> (Vec<Reaction>, bool) {
-    let log: Vec<Mutation> = {
-        let cursor = cx.st().custom.cursor;
-        let dom = cx.dom();
-        dom.mutations().get(cursor..).unwrap_or_default().to_vec()
-    };
-    {
-        let len = cx.dom().mutations().len();
-        let observers = !cx.st().observers.is_empty();
-        if observers {
-            cx.st().custom.cursor = len;
-        } else {
-            // Nobody else reads the log: drop what was read.
-            cx.realm.dom.borrow_mut().take_mutations();
-            cx.st().custom.cursor = 0;
-        }
+/// Queues the reactions the logged changes ask for: connections, disconnections, attributes,
+/// and upgrades of candidates that came into the document.
+pub(crate) fn changed(cx: &Cx<'_, '_, '_>, log: &[Mutation]) {
+    if !cx.st().custom.active() {
+        return;
     }
-    let mut out = Vec::new();
-    let changed = !log.is_empty();
-    for m in log {
+    let mut faces = false;
+    for (i, m) in log.iter().enumerate() {
         match m {
             Mutation::ChildList { added, removed, .. } => {
-                for n in added.into_iter().chain(removed) {
+                faces = true;
+                if let Some(n) = *removed {
                     for el in shadow_including(cx, n) {
-                        let state = cx.st().custom.state.get(&el).copied();
-                        let connected = cx.dom().is_connected(el);
-                        match state {
-                            Some(State::Custom(d, was)) if was != connected => {
-                                cx.st().custom.state.insert(el, State::Custom(d, connected));
-                                out.push(if connected {
-                                    Reaction::Connected(el, d)
-                                } else {
-                                    Reaction::Disconnected(el, d)
-                                });
-                            }
-                            None if connected => {
-                                if let Some(d) = def_for(cx, el)
-                                    && !out
-                                        .iter()
-                                        .any(|r| matches!(r, Reaction::Upgrade(e, _) if *e == el))
-                                {
-                                    out.push(Reaction::Upgrade(el, d));
-                                }
-                            }
-                            _ => {}
-                        }
+                        moved(cx, el, false);
+                    }
+                }
+                if let Some(n) = *added
+                    && cx.dom().is_connected(n)
+                {
+                    for el in shadow_including(cx, n) {
+                        moved(cx, el, true);
                     }
                 }
             }
             Mutation::Attribute {
                 target, name, old, ..
             } => {
-                let state = cx.st().custom.state.get(&target).copied();
-                let observed = match state {
-                    Some(State::Custom(d, _)) => {
-                        cx.st().custom.defs[d].observed.contains(&name).then_some(d)
-                    }
-                    _ => None,
+                faces |= matches!(name.as_str(), "disabled" | "form" | "id");
+                let state = cx.st().custom.state.get(target).copied();
+                let Some(State::Custom(d, _)) = state else {
+                    continue;
                 };
-                if let Some(d) = observed {
-                    let new = cx
-                        .dom()
-                        .get(target)
-                        .and_then(|n| n.attr(&name).map(str::to_string));
-                    out.push(Reaction::Attribute(target, d, name, old, new));
+                if !cx.st().custom.defs[d].observed.contains(name) {
+                    continue;
                 }
+                // The value this change gave: what the next one found.
+                let next = log[i + 1..].iter().find_map(|m| match m {
+                    Mutation::Attribute {
+                        target: t,
+                        name: n,
+                        old,
+                    } if t == target && n == name => Some(old.clone()),
+                    _ => None,
+                });
+                let new = next.unwrap_or_else(|| {
+                    let dom = cx.dom();
+                    dom.get(*target)
+                        .and_then(|n| n.attr(name).map(str::to_string))
+                });
+                let c = Callback::Attribute(name.clone(), old.clone(), new);
+                enqueue(cx, *target, Reaction::Call(c));
             }
-            _ => {}
+            Mutation::CharacterData { .. } => {}
         }
     }
-    (out, changed)
+    if faces && !cx.st().custom.faces.is_empty() {
+        face_checks(cx);
+    }
 }
 
-/// Upgrades every candidate in `root`'s shadow-including subtree (in tree order).
-pub(crate) fn upgrade_tree(cx: &mut Cx<'_, '_, '_>, root: NodeId) -> R<()> {
-    if !cx.st().custom.active() {
-        return Ok(());
-    }
-    for el in shadow_including(cx, root) {
-        if cx.st().custom.state.contains_key(&el) {
-            continue;
+/// An element came into the document or left it.
+fn moved(cx: &Cx<'_, '_, '_>, el: NodeId, connected: bool) {
+    let state = cx.st().custom.state.get(&el).copied();
+    match state {
+        Some(State::Custom(d, was)) if was != connected => {
+            let state = State::Custom(d, connected);
+            cx.st().custom.state.insert(el, state);
+            let c = if connected {
+                Callback::Connected
+            } else {
+                Callback::Disconnected
+            };
+            enqueue(cx, el, Reaction::Call(c));
         }
-        if let Some(d) = def_for(cx, el) {
-            upgrade(cx, el, d)?;
-        }
+        None if connected => candidate(cx, el),
+        _ => {}
     }
-    Ok(())
 }
 
-/// Constructs a just-created element of a defined name (`document.createElement`).
-pub(crate) fn created(cx: &mut Cx<'_, '_, '_>, el: NodeId) -> R<()> {
-    if let Some(d) = def_for(cx, el) {
-        upgrade(cx, el, d)?;
+/// Queues the upgrade of an element that has a definition and is none of its instances yet.
+fn candidate(cx: &Cx<'_, '_, '_>, el: NodeId) {
+    if !cx.st().custom.state.contains_key(&el)
+        && let Some(d) = def_for(cx, el)
+    {
+        enqueue(cx, el, Reaction::Upgrade(d));
     }
-    Ok(())
+}
+
+/// Queues the upgrades of `root`'s shadow-including subtree, in tree order.
+pub(crate) fn candidates(cx: &Cx<'_, '_, '_>, root: NodeId) {
+    if cx.st().custom.active() {
+        for el in shadow_including(cx, root) {
+            candidate(cx, el);
+        }
+    }
+}
+
+/// `document.createElement` of a defined name: the element its constructor makes. One that
+/// throws, or makes something else, leaves `el`, which is never upgraded.
+pub(crate) fn created(cx: &mut Cx<'_, '_, '_>, el: NodeId) -> R<NodeId> {
+    let Some(def) = def_for(cx, el) else {
+        return Ok(el);
+    };
+    let ctor = cx.st().custom.defs[def].ctor.clone();
+    let made = new_instance(cx, &ctor)?;
+    let wrong = match made {
+        Some(Obj::Node(n)) => {
+            let dom = cx.dom();
+            let name = dom.get(el).and_then(|e| e.local_name());
+            if dom.first_child(n).is_some() {
+                "The result must not have children"
+            } else if dom.get(n).is_some_and(|e| !e.attrs().is_empty()) {
+                "The result must not have attributes"
+            } else if dom.parent(n).is_some() {
+                "The result must not have a parent"
+            } else if dom.get(n).and_then(|e| e.local_name()) != name {
+                "The result must have the same localName"
+            } else {
+                return Ok(n);
+            }
+        }
+        Some(_) => "The result must implement HTMLElement interface",
+        None => "",
+    };
+    if !wrong.is_empty() {
+        let why = format!("Failed to construct 'CustomElement': {wrong}");
+        report(cx, Error::dom("NotSupportedError", why))?;
+    }
+    cx.st().custom.state.insert(el, State::Failed);
+    Ok(el)
 }
 
 /// A property of an object; an exception its getter throws is rethrown.
@@ -494,6 +594,16 @@ fn prop(cx: &mut Cx<'_, '_, '_>, o: &Value, k: &str) -> R<Value> {
     }
     let v = r.unwrap_or_else(|| v8::undefined(tc).into());
     Ok(v8::Global::new(tc, v))
+}
+
+/// A `sequence<DOMString>` property of an object; none when it is undefined.
+fn strings(cx: &mut Cx<'_, '_, '_>, o: &Value, k: &str) -> R<Vec<String>> {
+    let v = prop(cx, o, k)?;
+    let v = cx.local(&v);
+    if v.is_undefined() {
+        return Ok(Vec::new());
+    }
+    crate::cv::seq(cx, v, crate::cv::string)
 }
 
 /// A lifecycle callback of a prototype: a function, or absent.
@@ -581,26 +691,11 @@ pub mod custom_element_registry {
         let attribute_changed = callback(cx, &proto, "attributeChangedCallback")?;
         let mut observed = Vec::new();
         if attribute_changed.is_some() {
-            let list = prop(cx, &ctor, "observedAttributes")?;
-            let list = cx.local(&list);
-            if let Ok(arr) = v8::Local::<v8::Array>::try_from(list) {
-                for i in 0..arr.length() {
-                    if let Some(s) = arr.get_index(cx.scope, i) {
-                        observed.push(s.to_rust_string_lossy(cx.scope));
-                    }
-                }
-            }
+            observed = strings(cx, &ctor, "observedAttributes")?;
         }
-        let mut disable_internals = false;
-        let features = prop(cx, &ctor, "disabledFeatures")?;
-        let features = cx.local(&features);
-        if let Ok(arr) = v8::Local::<v8::Array>::try_from(features) {
-            for i in 0..arr.length() {
-                if let Some(s) = arr.get_index(cx.scope, i) {
-                    disable_internals |= s.to_rust_string_lossy(cx.scope) == "internals";
-                }
-            }
-        }
+        let disable_internals = strings(cx, &ctor, "disabledFeatures")?
+            .iter()
+            .any(|f| f == "internals");
         let fa = prop(cx, &ctor, "formAssociated")?;
         let form_associated = cx.local(&fa).boolean_value(cx.scope);
         let (form_associated_cb, form_reset_cb, form_disabled_cb) = if form_associated {
@@ -625,11 +720,12 @@ pub mod custom_element_registry {
             form_associated_cb,
             form_reset_cb,
             form_disabled_cb,
+            construction: Vec::new(),
         });
         super::super::observers::update_observing(cx);
         // Upgrade what is already in the document, in tree order.
         let root = cx.dom().root();
-        upgrade_tree(cx, root)?;
+        candidates(cx, root);
         // Resolve `whenDefined`.
         let waiting = cx
             .st()
@@ -705,6 +801,7 @@ pub mod custom_element_registry {
 
     pub fn upgrade(cx: &mut Cx<'_, '_, '_>, _this: Obj, root: Obj) -> R<()> {
         let root = root.node()?;
-        upgrade_tree(cx, root)
+        candidates(cx, root);
+        Ok(())
     }
 }

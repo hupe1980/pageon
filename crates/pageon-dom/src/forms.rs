@@ -392,6 +392,126 @@ pub fn value(dom: &Dom, id: NodeId) -> String {
     attr(dom, id, "value").unwrap_or_default().to_string()
 }
 
+/// HTML's value sanitization: `v` as the value of the input `id` reads after it was set.
+pub fn sanitize(dom: &Dom, id: NodeId, v: &str) -> String {
+    let t = input_type(dom, id);
+    match t.as_str() {
+        "text" | "search" | "tel" | "password" => v.replace(['\r', '\n'], ""),
+        "url" | "email" => v.replace(['\r', '\n'], "").trim().to_string(),
+        "color" => {
+            let ok =
+                v.len() == 7 && v.starts_with('#') && v[1..].bytes().all(|b| b.is_ascii_hexdigit());
+            if ok {
+                v.to_ascii_lowercase()
+            } else {
+                "#000000".into()
+            }
+        }
+        "range" => {
+            let (min, max) = range_limits(dom, id);
+            match parse_float(v) {
+                Some(x) => {
+                    let x = x.min(max).max(min);
+                    let Some((step, base)) = step_of(dom, id, Numeric::Range) else {
+                        return number(x);
+                    };
+                    let mut x = base + ((x - base) / step).round() * step;
+                    if x > max {
+                        x -= step;
+                    }
+                    if x == parse_float(v).unwrap_or(f64::NAN) {
+                        v.to_string()
+                    } else {
+                        number(tidy(x))
+                    }
+                }
+                None => number(if max < min {
+                    min
+                } else {
+                    min + (max - min) / 2.0
+                }),
+            }
+        }
+        _ => match Numeric::of(&t) {
+            Some(kind) if kind.parse(v).is_none() => String::new(),
+            Some(Numeric::DateTime) => v.replace(' ', "T"),
+            _ => v.to_string(),
+        },
+    }
+}
+
+/// A sum of steps without the binary noise (`0.30000000000000004` is `0.3`).
+fn tidy(x: f64) -> f64 {
+    format!("{x:.10}").parse().unwrap_or(x)
+}
+
+fn range_limits(dom: &Dom, id: NodeId) -> (f64, f64) {
+    let min = attr(dom, id, "min").and_then(parse_float).unwrap_or(0.0);
+    let max = attr(dom, id, "max").and_then(parse_float).unwrap_or(100.0);
+    (min, max.max(min))
+}
+
+/// `valueAsNumber`: the number `v` stands for in the input `id`, if its type has numbers.
+pub fn as_number(dom: &Dom, id: NodeId, v: &str) -> Option<f64> {
+    Numeric::of(&input_type(dom, id))?.parse(v)
+}
+
+/// The value that stands for the number `x` in the input `id`; `None` if its type has none.
+pub fn from_number(dom: &Dom, id: NodeId, x: f64) -> Option<String> {
+    let kind = Numeric::of(&input_type(dom, id))?;
+    Some(if kind == Numeric::Week {
+        // The year and the number of the week's Thursday.
+        let day = (x / 86_400_000.0).floor() as i64;
+        let thursday = day - (day + 3).rem_euclid(7) + 3;
+        let (y, _, _) = civil_from_days(thursday);
+        let week = (thursday - days_from_civil(y, 1, 1)) / 7 + 1;
+        format!("{y:04}-W{week:02}")
+    } else if kind == Numeric::Time {
+        kind.print(x.rem_euclid(86_400_000.0))
+    } else {
+        kind.print(x)
+    })
+}
+
+/// `stepUp(n)` (`n` negative: `stepDown`) of the input `id` from the value `v`: the new
+/// value, or `None` if the type or `step="any"` allows no steps.
+pub fn stepped(dom: &Dom, id: NodeId, v: &str, n: i32) -> Option<String> {
+    let kind = Numeric::of(&input_type(dom, id))?;
+    let (step, base) = step_of(dom, id, kind)?;
+    let (min, max) = if kind == Numeric::Range {
+        let (min, max) = range_limits(dom, id);
+        (Some(min), Some(max))
+    } else {
+        let limit = |name| attr(dom, id, name).and_then(|s| kind.parse(s));
+        // A day ends before the next one starts.
+        let day = (kind == Numeric::Time).then_some(86_399_999.0);
+        (limit("min"), limit("max").or(day))
+    };
+    if n == 0 || matches!((min, max), (Some(a), Some(b)) if a > b) {
+        return Some(v.to_string());
+    }
+    let from = kind.parse(v).unwrap_or(0.0);
+    let steps = (from - base) / step;
+    let aligned = (steps - steps.round()).abs() <= 1e-9 * steps.abs().max(1.0);
+    let up = n > 0;
+    let mut to = if aligned {
+        base + (steps.round() + f64::from(n)) * step
+    } else {
+        // An uneven value goes to the next step; that is the whole move.
+        base + if up { steps.ceil() } else { steps.floor() } * step
+    };
+    if let Some(min) = min.filter(|m| to < *m) {
+        to = base + ((min - base) / step).ceil() * step;
+    }
+    if let Some(max) = max.filter(|m| to > *m) {
+        to = base + ((max - base) / step).floor() * step;
+    }
+    if (up && to < from) || (!up && to > from) {
+        return Some(v.to_string());
+    }
+    from_number(dom, id, tidy(to))
+}
+
 /// The current checkedness of a checkbox or radio.
 pub fn checked(dom: &Dom, id: NodeId) -> bool {
     dom.control(id)

@@ -1,0 +1,3 @@
+4 BODY,BODY,BODY,A
+m2 1
+

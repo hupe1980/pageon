@@ -1,0 +1,17 @@
+true true
+1
+late text
+2
+f1:true,f2
+4
+4
+cf 5
+ERR Uncaught Error: in
+after throw
+5
+5
+sync
+end
+mo
+micro
+

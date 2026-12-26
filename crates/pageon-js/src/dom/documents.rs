@@ -32,7 +32,7 @@ fn root_element_of(cx: &Cx<'_, '_, '_>, doc: NodeId) -> Option<NodeId> {
     element_children(&dom, doc).first().copied()
 }
 
-fn html_child_of(cx: &Cx<'_, '_, '_>, doc: NodeId, tag: &str) -> Option<NodeId> {
+pub(crate) fn html_child_of(cx: &Cx<'_, '_, '_>, doc: NodeId, tag: &str) -> Option<NodeId> {
     let root = root_element_of(cx, doc)?;
     let dom = cx.dom();
     element_children(&dom, root)
@@ -301,8 +301,7 @@ pub mod document {
             cx.st().force_async.insert(el);
         }
         // A defined custom element is constructed now.
-        crate::dom::custom_elements::created(cx, el)?;
-        Ok(Obj::Node(el))
+        Ok(Obj::Node(crate::dom::custom_elements::created(cx, el)?))
     }
 
     pub fn create_element_ns(
@@ -385,10 +384,10 @@ pub mod document {
                     "The node provided is a document or a shadow root, which may not be imported.",
                 ));
             }
-            let copy = super::super::copy_between(&src, id, &mut cx.dom_mut(), deep);
-            return copy
-                .map(Obj::Node)
-                .ok_or_else(|| Error::dom("NotFoundError", "the node is gone"));
+            let copy = cx.dom_mut().copy(Some(&src), id, deep);
+            let copy = copy.ok_or_else(|| Error::dom("NotFoundError", "the node is gone"))?;
+            crate::dom::custom_elements::candidates(cx, copy);
+            return Ok(Obj::Node(copy));
         }
         let id = node.node()?;
         if matches!(
@@ -404,7 +403,9 @@ pub mod document {
             crate::cv::OrBool::Bool(b) => b,
             crate::cv::OrBool::Dict(_) => true,
         };
-        crate::dom::node::clone_node(cx, node, deep)
+        let copy = crate::dom::copy_of(cx, id, deep)?;
+        crate::dom::custom_elements::candidates(cx, copy);
+        Ok(Obj::Node(copy))
     }
 
     pub fn adopt_node(cx: &mut Cx<'_, '_, '_>, _this: Obj, node: Obj) -> R<Obj> {

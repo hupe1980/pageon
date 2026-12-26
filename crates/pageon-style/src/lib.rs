@@ -183,6 +183,8 @@ pub struct Styler {
     reads: ElementState,
     /// Elements whose state can change without a change to them.
     controls: std::collections::HashSet<NodeId>,
+    /// The options of the select looked at last.
+    shown: ShownOptions,
     /// The elements pointed at, with their ancestors, when last looked at.
     pointed: Vec<NodeId>,
     /// What the last sheet changes can reach, until the next traversal.
@@ -440,6 +442,7 @@ impl Styler {
             defined: Vec::new(),
             reads: ElementState::empty(),
             controls: std::collections::HashSet::new(),
+            shown: ShownOptions::default(),
             pointed: Vec::new(),
             resheeted: StylesheetInvalidationSet::new(),
             shadows: std::collections::HashMap::new(),
@@ -562,6 +565,7 @@ impl Styler {
 
     /// [`Styler::restyle_all`] with what the page holds outside the document.
     pub fn restyle_all_with(&mut self, dom: &Dom, page: Page<'_>) -> Restyled {
+        self.shown.forget();
         self.top_layer = page.top_layer.to_vec();
         self.defined = page.defined.to_vec();
         self.sync_shadows(dom, page.linked);
@@ -821,6 +825,7 @@ impl Styler {
     /// restyle their parent's subtree. Sheet changes and [`StyleChange::All`] restyle
     /// everything.
     pub fn sync(&mut self, dom: &Dom, changes: &[StyleChange], page: Page<'_>) -> Restyled {
+        self.shown.forget();
         // A shadow tree's sheets reach only its host, the tree and the host's slotted
         // children: those hosts are restyled, not the document.
         let inputs = shadow_inputs(dom, page.linked);
@@ -1122,7 +1127,7 @@ impl Styler {
             defined: &self.defined,
             linked: &[],
         };
-        state::state(dom, id, page, self.reads)
+        state::state(dom, id, page, self.reads, &self.shown)
     }
 
     /// Updates the state of every element `changes` can give another one. Those looked at,
@@ -1203,14 +1208,12 @@ impl Styler {
         }
     }
 
-    /// A changed select's options refreshed with its shown options (computed once) and the
-    /// select restyled.
+    /// A changed select's options refreshed and the select restyled.
     fn refresh_select(&mut self, dom: &Dom, sel: NodeId, hinted: &mut Vec<NodeId>) {
-        let shown = shown_options(dom, sel);
         for e in dom.traverse(sel) {
             if let Edge::Enter(id) = e {
                 self.ensure_slot(id);
-                self.refresh_with(dom, id, Some(&shown));
+                self.refresh_one(dom, id);
             }
         }
         if !hinted.contains(&sel) {
@@ -1506,11 +1509,6 @@ impl Styler {
 
     /// Refreshes what matching reads of one element (after its attributes changed).
     fn refresh_one(&mut self, dom: &Dom, id: NodeId) {
-        self.refresh_with(dom, id, None);
-    }
-
-    /// [`Styler::refresh_one`] with the shown options of its select, when known.
-    fn refresh_with(&mut self, dom: &Dom, id: NodeId, shown: Option<&[NodeId]>) {
         let Some(node) = dom.get(id) else { return };
         let NodeData::Element { name, .. } = &node.data else {
             return;
@@ -1549,15 +1547,13 @@ impl Styler {
                 linked: &[],
             },
             self.reads,
+            &self.shown,
         );
         let shown = &*local == "option"
-            && match shown {
-                Some(s) => s.contains(&id),
-                None => dom
-                    .ancestors(id)
-                    .find(|&a| dom.get(a).is_some_and(|n| n.is_html("select")))
-                    .is_some_and(|sel| shown_options(dom, sel).contains(&id)),
-            };
+            && dom
+                .ancestors(id)
+                .find(|&a| dom.get(a).is_some_and(|n| n.is_html("select")))
+                .is_some_and(|sel| self.shown.shows(dom, sel, id));
         slot.markers = node::Markers {
             shown,
             popover_open: dom.popover_open(id),
@@ -1671,6 +1667,25 @@ fn pointed_at(dom: &Dom) -> Vec<NodeId> {
     all.sort_unstable();
     all.dedup();
     all
+}
+
+/// The shown options of the `<select>` asked about last: every option asks for its own, and
+/// a list may hold a hundred thousand. Forgotten whenever the document may have changed.
+#[derive(Debug, Default)]
+struct ShownOptions(std::cell::RefCell<Option<(NodeId, std::collections::HashSet<NodeId>)>>);
+
+impl ShownOptions {
+    fn shows(&self, dom: &Dom, select: NodeId, option: NodeId) -> bool {
+        let mut last = self.0.borrow_mut();
+        if last.as_ref().is_none_or(|(s, _)| *s != select) {
+            *last = Some((select, shown_options(dom, select).into_iter().collect()));
+        }
+        last.as_ref().is_some_and(|(_, o)| o.contains(&option))
+    }
+
+    fn forget(&mut self) {
+        *self.0.get_mut() = None;
+    }
 }
 
 /// The `<option>`s a `<select>` shows as chosen: its selected ones; for a drop-down with none,

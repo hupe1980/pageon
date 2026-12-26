@@ -1,0 +1,3 @@
+<!doctype html><body><pre id=o></pre><script>const log=(...a)=>{o.append(a.join(" ")+"\n")};window.onerror=(m)=>{log("ERR",m)};window.onunhandledrejection=e=>log("UNHANDLED",e.reason);</script><script>class C extends HTMLElement{hello(){return "hi"} } customElements.define("c-el",C);
+class P extends HTMLElement{static observedAttributes=["x"];attributeChangedCallback(n,o,v){log("attr",o,v)} connectedCallback(){ this.setAttribute("x","1");log("after set 1");this.setAttribute("x","2");log("after set 2"); this.innerHTML="<c-el></c-el>"; try{log("child", this.querySelector("c-el").hello())}catch(e){log("child FAIL",e.message)}}} customElements.define("p-el",P);
+const p=document.createElement("p-el"); document.body.append(p);</script>

@@ -15,6 +15,9 @@ pub(crate) fn external_refs(out: &mut Vec<v8::ExternalReference>) {
         R {
             indexed_getter: indexed_get.map_fn_to(),
         },
+        v8::ExternalReference {
+            indexed_setter: options_put.map_fn_to(),
+        },
         R {
             indexed_getter: form_indexed.map_fn_to(),
         },
@@ -180,12 +183,12 @@ pub fn template(
         | Iface::CSSRuleList
         | Iface::StyleSheetList
         | Iface::RadioNodeList => {
-            inst.set_indexed_property_handler(
-                v8::IndexedPropertyHandlerConfiguration::new().getter(indexed_get),
-            );
+            let mut handler = v8::IndexedPropertyHandlerConfiguration::new().getter(indexed_get);
             if iface == Iface::HTMLOptionsCollection {
                 select_methods(scope, proto);
+                handler = handler.setter(options_put);
             }
+            inst.set_indexed_property_handler(handler);
             if matches!(
                 iface,
                 Iface::HTMLCollection | Iface::HTMLFormControlsCollection
@@ -284,7 +287,14 @@ pub fn template(
                 1,
             );
         }
-        Iface::HTMLSelectElement => select_methods(scope, proto),
+        Iface::HTMLSelectElement => {
+            select_methods(scope, proto);
+            inst.set_indexed_property_handler(
+                v8::IndexedPropertyHandlerConfiguration::new()
+                    .getter(indexed_get)
+                    .setter(options_put),
+            );
+        }
         Iface::DataTransferItemList => {
             inst.set_indexed_property_handler(
                 v8::IndexedPropertyHandlerConfiguration::new().getter(indexed_get),
@@ -430,6 +440,46 @@ fn select_methods(scope: &mut v8::PinScope<'_, '_, ()>, proto: v8::Local<v8::Obj
     );
 }
 
+/// `select[i] = option` and `select.options[i] = option` (`null` removes it).
+fn options_put<'s>(
+    scope: &mut v8::PinScope<'s, '_>,
+    index: u32,
+    value: v8::Local<'s, v8::Value>,
+    args: v8::PropertyCallbackArguments<'s>,
+    _rv: v8::ReturnValue<v8::Boolean>,
+) -> v8::Intercepted {
+    let r = with_cx_any(scope, args.holder(), |cx, obj, _| {
+        let sel = super::html::select_options::of(cx, obj).ok()?;
+        let option = if value.is_null_or_undefined() {
+            None
+        } else {
+            let n = cv::unwrap_any(cx, value).and_then(|(o, _)| o.node().ok());
+            let is_option = n.is_some_and(|n| cx.dom().get(n).is_some_and(|x| x.is_html("option")));
+            if !is_option {
+                cv::throw(
+                    cx,
+                    cv::Error::Type(
+                        "Failed to set an indexed property: parameter 2 is not of type 'HTMLOptionElement'.".into(),
+                    ),
+                );
+                return Some(());
+            }
+            n
+        };
+        if let Err(e) = super::html::select_options::put(cx, sel, index, option)
+            .and_then(|()| super::observers::settle(cx))
+        {
+            cv::throw(cx, e);
+        }
+        Some(())
+    });
+    if r.is_some() {
+        v8::Intercepted::kYes
+    } else {
+        v8::Intercepted::kNo
+    }
+}
+
 fn indexed_get<'s>(
     scope: &mut v8::PinScope<'s, '_>,
     index: u32,
@@ -487,6 +537,10 @@ fn indexed_get<'s>(
                     .filter(|s| !s.is_empty())
                     .map(Out::Str)
             }
+            Iface::HTMLSelectElement => crate::dom::html_select_element::item(cx, obj, index)
+                .ok()
+                .flatten()
+                .map(Out::Obj),
             _ => super::collections::items(cx, obj)
                 .ok()
                 .and_then(|v| v.get(i).copied())

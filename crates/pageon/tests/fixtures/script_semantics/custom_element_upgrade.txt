@@ -1,0 +1,22 @@
+ab conn
+cd ctor 1
+cd attr x  1
+cd conn
+cd ctor inner
+cd attr x  inner
+cd conn
+cd ctor shadow
+cd attr x  shadow
+cd conn
+ef conn true
+ERR Uncaught Error: no
+after throw false
+ij conn false
+cd ctor 
+made
+inert false
+cd ctor t
+cd attr x  t
+cd conn
+end
+

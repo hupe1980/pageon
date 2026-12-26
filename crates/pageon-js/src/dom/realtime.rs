@@ -432,6 +432,7 @@ fn schedule_reconnect(cx: &mut Cx<'_, '_, '_>, obj: u32) {
             frame: false,
             idle: false,
             caused: false,
+            nesting: 0,
         },
         retry as f64,
     );
@@ -929,7 +930,7 @@ pub mod web_socket {
         let (bytes, text) = if v.is_string() {
             (crate::cv::string(cx, v)?.into_bytes(), true)
         } else {
-            (crate::dom::net::body_init(cx, v)?.0, false)
+            (crate::dom::bodies::bytes_init(cx, v)?.0, false)
         };
         let len = bytes.len() as u64;
         data(cx, this, |w| w.buffered += len)?;

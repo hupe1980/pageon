@@ -1,7 +1,7 @@
 //! Dedicated workers. A worker runs in the page's engine, on its thread and virtual clock, in a
 //! context of its own (its own global and security token): only messages cross, as structured
 //! clones. `new Worker` queues the start; the engine loads the script (`Engine::start_worker`)
-//! and delivers messages and errors in posting order (`Engine::deliver_worker_mail`).
+//! and delivers messages and errors in posting order (`Engine::worker_mail`).
 
 use std::cell::RefCell;
 
@@ -86,8 +86,8 @@ fn handle<T>(cx: &Cx<'_, '_, '_>, id: u32, f: impl FnOnce(&mut Handle) -> T) -> 
 /// Queues mail (dropped, with one page error, when too much waits).
 pub(crate) fn send(shared: &RefCell<crate::realm::Shared>, mail: Mail) {
     let mut sh = shared.borrow_mut();
-    if sh.worker_mail.len() >= MAX_MAIL {
-        if sh.worker_mail.len() == MAX_MAIL {
+    if sh.mail.len() >= MAX_MAIL {
+        if !std::mem::replace(&mut sh.mail_full, true) {
             sh.error(
                 crate::PageErrorKind::Exception,
                 format!("postMessage: {MAX_MAIL} worker messages are already waiting; further messages are dropped"),
@@ -96,7 +96,8 @@ pub(crate) fn send(shared: &RefCell<crate::realm::Shared>, mail: Mail) {
         }
         return;
     }
-    sh.worker_mail.push_back(mail);
+    sh.mail_full = false;
+    sh.post(crate::realm::Mail::Worker(mail));
 }
 
 /// Ends a worker realm: no task runs in it again, and what it had queued is dropped.
@@ -117,8 +118,12 @@ fn end(shared: &RefCell<crate::realm::Shared>, realm: usize) {
     sh.workers = sh.workers.saturating_sub(1);
     sh.timers.retain(|_, t| t.realm != realm);
     sh.requests.retain(|p| p.realm != realm);
-    sh.worker_mail
-        .retain(|m| !matches!(m, Mail::ToWorker { realm: r, .. } if *r == realm));
+    sh.mail.retain(|_, m| match m {
+        crate::realm::Mail::Worker(Mail::ToWorker { realm: r, .. })
+        | crate::realm::Mail::Port { realm: r, .. } => *r != realm,
+        crate::realm::Mail::Answer(p) => p.realm != realm,
+        _ => true,
+    });
 }
 
 /// `postMessage(message, transfer)` or `postMessage(message, {transfer})`: the message and
@@ -589,8 +594,15 @@ pub(crate) fn deliver(cx: &mut Cx<'_, '_, '_>, mail: Mail) -> R<()> {
             (Target::Object(link.handle), ev, Iface::ErrorEvent)
         }
     };
+    let failed = matches!(iface, Iface::ErrorEvent).then(|| ev.clone());
     let e = cx.alloc(iface, Slot::Event(Box::new(ev)));
-    crate::dom::event_target::dispatch(cx, target, e).map(|_| ())
+    let ok = crate::dom::event_target::dispatch(cx, target, e)?;
+    // An error the `Worker` object's listeners left alone is its owner's too.
+    if ok && let Some(ev) = failed {
+        let e = cx.alloc(iface, Slot::Event(Box::new(ev)));
+        crate::dom::event_target::dispatch(cx, Target::Window, e)?;
+    }
+    Ok(())
 }
 
 fn message_event(data: Value, time: f64, ports: Vec<u32>) -> EventData {
@@ -826,7 +838,11 @@ impl crate::Engine {
                 .get(before..)
                 .unwrap_or_default()
                 .iter()
-                .filter(|e| e.kind == crate::PageErrorKind::Exception)
+                .filter(|e| {
+                    // A rejection is the worker's own (`unhandledrejection`), not its owner's.
+                    e.kind == crate::PageErrorKind::Exception
+                        && !e.message.starts_with("Uncaught (in promise)")
+                })
                 .map(|e| (e.message.clone(), e.source.clone(), e.line, e.column))
                 .collect()
         };
@@ -836,10 +852,7 @@ impl crate::Engine {
     }
 
     /// Delivers one waiting message or error; returns whether there was one.
-    pub(crate) fn deliver_worker_mail(&mut self) -> bool {
-        let Some(mail) = self.shared.borrow_mut().worker_mail.pop_front() else {
-            return false;
-        };
+    pub(crate) fn worker_mail(&mut self, mail: Mail) {
         let realm = match &mail {
             Mail::ToWorker { realm, .. } => *realm,
             Mail::ToOwner { link, .. } | Mail::Error { link, .. } => link.owner,
@@ -848,7 +861,6 @@ impl crate::Engine {
             e.with_cx(realm, |cx| deliver(cx, mail));
         });
         self.terminated(fired, "message");
-        true
     }
 }
 

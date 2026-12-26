@@ -178,12 +178,15 @@ pub enum Target {
     Object(u32),
 }
 
-/// The callback and, only for a compiled content attribute, its owning node.
+/// An event handler of a target (`el.onclick`, `onclick="…"`).
 #[derive(Debug, Clone)]
 pub struct Handler {
-    /// Compiled content attribute or assigned function.
-    pub callback: Value,
-    /// Owning element for content attributes only.
+    /// The function; `None` when a script set `null` or the attribute does not compile.
+    pub callback: Option<Value>,
+    /// The content attribute's text when this was set: another text means the attribute
+    /// changed since, and is the handler now.
+    pub attr: Option<String>,
+    /// The attribute's element, for a handler compiled from one.
     pub inline_node: Option<NodeId>,
 }
 
@@ -198,6 +201,8 @@ pub struct Listener {
     pub capture: bool,
     /// Removed after the first call.
     pub once: bool,
+    /// `preventDefault()` does nothing.
+    pub passive: bool,
     /// Removed (a removal during dispatch must take effect at once).
     pub removed: Rc<std::cell::Cell<bool>>,
     /// The place of an event handler (`onerror = f`) of this world among the listeners: it
@@ -225,6 +230,8 @@ pub struct EventData {
     pub stop: bool,
     /// `stopImmediatePropagation`.
     pub stop_immediate: bool,
+    /// A passive listener is running.
+    pub passive: bool,
     /// Being dispatched.
     pub dispatching: bool,
     /// Initialized (constructor or `initEvent`).
@@ -273,6 +280,8 @@ pub struct EventData {
     pub error: Option<Box<ErrorInfo>>,
     /// `PromiseRejectionEvent`: promise and reason.
     pub rejection: Option<Box<(Value, Value)>>,
+    /// `HashChangeEvent`: the old and the new URL.
+    pub urls: Option<Box<[String; 2]>>,
     /// `CloseEvent`: wasClean, code, reason.
     pub close: Option<Box<(bool, u16, String)>>,
     /// `DragEvent`, `ClipboardEvent`, `InputEvent`: its `DataTransfer` (slab id).
@@ -656,6 +665,12 @@ pub struct State {
     /// Script elements whose "force async" flag is set: made by `createElement`, `async`
     /// not set since (HTML: they run as soon as they load).
     pub force_async: std::collections::HashSet<NodeId>,
+    /// Inline scripts the running call inserted: they run before it returns.
+    pub inserted_scripts: Vec<NodeId>,
+    /// Whether an uncaught exception is being announced: what its listeners throw is not.
+    pub reporting: bool,
+    /// Rejected promises to announce in a task of its own, unless handled by then.
+    pub(crate) rejected: Vec<crate::engine::Unhandled>,
     /// `dialog.returnValue`.
     pub dialog_return: HashMap<NodeId, String>,
     /// Per media element: `(muted, volume, currentTime)` as the page set them.
@@ -732,6 +747,8 @@ pub struct State {
     pub dialog_answer: Option<String>,
     /// `MutationObserver`s with registrations (slab ids, creation order).
     pub observers: Vec<u32>,
+    /// The microtask that tells them of changes is queued.
+    pub observers_told: bool,
     /// `IntersectionObserver`s with targets to report.
     pub intersections: Vec<u32>,
     /// When focus last moved in this realm ([`next_focus_seq`] order; 0: never), so input can
@@ -818,7 +835,38 @@ pub struct Timer {
     /// Set by the agent's current action, directly or through timers it set (see
     /// [`crate::Engine::begin_action`]).
     pub caused: bool,
+    /// How many timer callbacks deep it was set (`setTimeout` inside `setTimeout`).
+    pub nesting: u8,
 }
+
+/// The nesting from which `setTimeout` and `setInterval` wait at least 4 ms (HTML; Chrome
+/// counts to five).
+pub const MAX_NESTING: u8 = 5;
+
+/// A task in the queue that is no timer: a message, or an answer from the network.
+#[derive(Debug)]
+pub enum Mail {
+    /// A message for a `MessagePort` of a realm, with the ports it carries.
+    Port {
+        /// The port's realm.
+        realm: usize,
+        /// The port.
+        to: u32,
+        /// The message.
+        data: Value,
+        /// The ports.
+        ports: Vec<u32>,
+    },
+    /// A message or an error between a worker and its owner.
+    Worker(crate::dom::workers::Mail),
+    /// A message for one of the engine's documents.
+    Frame(crate::frames::Message),
+    /// An answered request.
+    Answer(Box<Pending>),
+}
+
+/// When a task is due (µs) and its place among those due then.
+pub type Due = (u64, u64);
 
 /// What to do when a script request completes.
 #[derive(Debug)]
@@ -828,10 +876,15 @@ pub enum Done {
         /// The promise.
         resolver: v8::Global<v8::PromiseResolver>,
         /// The request's `AbortSignal`.
-        signal: Option<u32>,
+        signal: u32,
     },
     /// Fire an `XMLHttpRequest`'s events.
-    Xhr(u32),
+    Xhr {
+        /// The request object.
+        id: u32,
+        /// Which of its requests (`open()` and `abort()` start a new count).
+        generation: u32,
+    },
 }
 
 /// A script request waiting to be sent.
@@ -841,6 +894,10 @@ pub struct Pending {
     pub realm: usize,
     /// The request.
     pub req: pageon_net::FetchRequest,
+    /// It was sent and its answer came: the answer is waiting in the network state.
+    pub arrived: bool,
+    /// The answer.
+    pub answer: Option<Result<pageon_net::Fetched, pageon_net::FetchError>>,
     /// The completion.
     pub done: Done,
 }
@@ -861,8 +918,13 @@ pub struct Shared {
     pub requests: std::collections::VecDeque<Pending>,
     /// Realtime connections (`WebSocket`, `EventSource`) and what documents asked of them.
     pub streams: crate::dom::realtime::Streams,
-    /// Messages for `MessagePort`s (realm, port, data), in posting order.
-    pub port_mail: std::collections::VecDeque<(usize, u32, Value, Vec<u32>)>,
+    /// Messages and answers, in the order they are due; with `timers` the page's one task
+    /// queue ([`Shared::next_task`]).
+    pub mail: BTreeMap<Due, Mail>,
+    /// Too many messages wait, and the page was told once.
+    pub mail_full: bool,
+    /// The nesting of timers set now: that of the running timer, plus one.
+    pub nesting: u8,
     /// The session clipboard, as this page holds it.
     pub clipboard: Option<crate::dom::editing::Clip>,
     /// The page changed the clipboard (copy, cut, `writeText`) since the last action.
@@ -889,7 +951,7 @@ pub struct Shared {
     /// xorshift64* state for `Math.random`.
     pub rng: u64,
     /// Timers by (due in µs, sequence).
-    pub timers: BTreeMap<(u64, u64), Timer>,
+    pub timers: BTreeMap<Due, Timer>,
     /// Next sequence number.
     pub seq: u64,
     /// A timer set before the current action is running: timers it sets are not the
@@ -916,8 +978,6 @@ pub struct Shared {
     pub bindings: Vec<(usize, String, String)>,
     /// The engine's id (distinct for every engine in the process).
     pub engine: u64,
-    /// Messages and errors between workers and their owners, in posting order.
-    pub worker_mail: std::collections::VecDeque<crate::dom::workers::Mail>,
     /// Workers running in this engine.
     pub workers: usize,
     /// `blob:` URLs (`URL.createObjectURL`): bytes and type.
@@ -976,10 +1036,65 @@ impl Shared {
             t.caused = !self.uncaused;
         }
         let id = t.id;
-        let due = ((self.now + delay.max(0.0)) * 1000.0) as u64;
-        self.seq += 1;
-        self.timers.insert((due, self.seq), t);
+        let due = self.stamp(delay);
+        self.timers.insert(due, t);
         id
+    }
+
+    /// The place in the queue of a task due in `delay` ms.
+    pub fn stamp(&mut self, delay: f64) -> Due {
+        self.seq += 1;
+        (((self.now + delay.max(0.0)) * 1000.0) as u64, self.seq)
+    }
+
+    /// Queues a message as a task due now.
+    pub fn post(&mut self, m: Mail) {
+        let due = self.stamp(0.0);
+        self.mail.insert(due, m);
+    }
+
+    /// How many of `mail` are answers from the network.
+    pub fn answers(&self) -> usize {
+        self.mail
+            .values()
+            .filter(|m| matches!(m, Mail::Answer(_)))
+            .count()
+    }
+
+    /// The next task, and whether it is in `mail`. An idle callback lets the other tasks due
+    /// by then go first.
+    pub fn next_task(&self) -> Option<(Due, bool)> {
+        let mail = self.mail.keys().next().copied();
+        let mut timer = self.timers.first_key_value().map(|(k, _)| *k);
+        if let Some(first) = timer
+            && self.timers.get(&first).is_some_and(|t| t.idle)
+        {
+            let by = first.0.max((self.now * 1000.0) as u64);
+            if mail.is_some_and(|m| m.0 <= by) {
+                timer = None;
+            } else if let Some((k, _)) = self.timers.range(..=(by, u64::MAX)).find(|(_, t)| !t.idle)
+            {
+                timer = Some(*k);
+            }
+        }
+        match (timer, mail) {
+            (Some(t), Some(m)) if t < m => Some((t, false)),
+            (_, Some(m)) => Some((m, true)),
+            (Some(t), None) => Some((t, false)),
+            (None, None) => None,
+        }
+    }
+
+    /// Whether the next task is due.
+    pub fn task_due(&self) -> bool {
+        self.next_task()
+            .is_some_and(|(k, _)| k.0 as f64 / 1000.0 <= self.now)
+    }
+
+    /// Moves the clock on by the least it moves: a message task takes time too, so a page
+    /// that posts to itself without end still reaches its timers. Counted, not timed.
+    pub fn tick(&mut self) {
+        self.now += READ_STEP;
     }
 
     /// Cancels a timer.

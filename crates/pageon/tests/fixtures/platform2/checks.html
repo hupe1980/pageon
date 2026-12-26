@@ -98,7 +98,7 @@ async function main() {
   check('arrayBuffer()', new TextDecoder().decode(await new Response('ab').arrayBuffer()) === 'ab');
   check('bytes()', (await new Response('abc').bytes()) instanceof Uint8Array);
   const used = new Response('x'); await used.text();
-  check('a used body errors its stream', await rejects(used.body.getReader().read(), 'TypeError'));
+  check('the stream of a used body is locked', used.body.locked && await rejects((async () => used.body.getReader())(), 'TypeError'));
 
   // ----- DOMParser, createHTMLDocument -----
   window.ran = 0;

@@ -437,7 +437,7 @@ pub mod element {
         adjacent(cx, id, &position, frag).map(|_| ())
     }
 
-    fn context_of(cx: &Cx<'_, '_, '_>, id: NodeId) -> (String, bool) {
+    pub(crate) fn context_of(cx: &Cx<'_, '_, '_>, id: NodeId) -> (String, bool) {
         let dom = cx.dom();
         let n = dom.get(id);
         let local = n.and_then(|n| n.local_name()).unwrap_or("body").to_string();

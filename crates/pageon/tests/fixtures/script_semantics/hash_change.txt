@@ -1,0 +1,9 @@
+popstate #x 
+popstate #y 
+sync
+a b
+#z 1
+hashchange true  x #z
+hashchange true x y #z
+t
+

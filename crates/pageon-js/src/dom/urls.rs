@@ -3,7 +3,7 @@
 use ::url::Url;
 use pageon_dom::{Edge, NodeId};
 
-use crate::cv::{self, Cx, Error, Obj, R, Value};
+use crate::cv::{self, Cx, Error, Obj, Out, R, Value};
 use crate::generated::Iface;
 use crate::realm::Slot;
 
@@ -224,7 +224,16 @@ pub mod url {
 pub mod url_search_params {
     use super::*;
 
-    fn with<T>(
+    /// Reads the list.
+    fn read<T>(cx: &Cx<'_, '_, '_>, this: Obj, f: impl FnOnce(&[(String, String)]) -> T) -> R<T> {
+        match cx.realm.st.borrow().slot(this.slab()?) {
+            Some(Slot::Params(list, _)) => Ok(f(list)),
+            _ => Err(illegal()),
+        }
+    }
+
+    /// Changes the list, then the query of the `URL` it belongs to.
+    fn change<T>(
         cx: &Cx<'_, '_, '_>,
         this: Obj,
         f: impl FnOnce(&mut Vec<(String, String)>) -> T,
@@ -253,34 +262,8 @@ pub mod url_search_params {
                 Some(Slot::Params(p, _)) => p.clone(),
                 _ => Vec::new(),
             }
-        } else if v.is_object() && !v.is_string_object() {
-            let obj = v8::Local::<v8::Object>::try_from(v).map_err(|_| illegal())?;
-            let sym = v8::Symbol::get_iterator(cx.scope);
-            let iterable = obj
-                .get(cx.scope, sym.into())
-                .is_some_and(|f| f.is_function());
-            if iterable {
-                let pairs = cv::seq(cx, v, |cx, p| cv::seq(cx, p, cv::string))?;
-                pairs
-                    .into_iter()
-                    .map(|p| {
-                        <[String; 2]>::try_from(p)
-                            .map(|[k, v]| (k, v))
-                            .map_err(|_| Error::Type("Each query pair must have two items".into()))
-                    })
-                    .collect::<R<_>>()?
-            } else {
-                let keys = obj
-                    .get_own_property_names(cx.scope, v8::GetPropertyNamesArgs::default())
-                    .ok_or(Error::Terminated)?;
-                let mut out = Vec::new();
-                for i in 0..keys.length() {
-                    let k = keys.get_index(cx.scope, i).ok_or(Error::Terminated)?;
-                    let val = obj.get(cx.scope, k).ok_or(Error::Terminated)?;
-                    out.push((cv::string(cx, k)?, cv::string(cx, val)?));
-                }
-                out
-            }
+        } else if v.is_object() {
+            cv::string_pairs(cx, v, "query")?
         } else {
             parse_query(&cv::string(cx, v)?)
         };
@@ -288,11 +271,11 @@ pub mod url_search_params {
     }
 
     pub fn get_size(cx: &mut Cx<'_, '_, '_>, this: Obj) -> R<u32> {
-        with(cx, this, |l| u32::try_from(l.len()).unwrap_or(u32::MAX))
+        read(cx, this, |l| u32::try_from(l.len()).unwrap_or(u32::MAX))
     }
 
     pub fn append(cx: &mut Cx<'_, '_, '_>, this: Obj, name: String, value: String) -> R<()> {
-        with(cx, this, |l| l.push((name, value)))
+        change(cx, this, |l| l.push((name, value)))
     }
 
     pub fn delete(
@@ -301,19 +284,19 @@ pub mod url_search_params {
         name: String,
         value: Option<String>,
     ) -> R<()> {
-        with(cx, this, |l| {
+        change(cx, this, |l| {
             l.retain(|(k, v)| !(*k == name && value.as_ref().is_none_or(|x| x == v)));
         })
     }
 
     pub fn get(cx: &mut Cx<'_, '_, '_>, this: Obj, name: String) -> R<Option<String>> {
-        with(cx, this, |l| {
+        read(cx, this, |l| {
             l.iter().find(|(k, _)| *k == name).map(|(_, v)| v.clone())
         })
     }
 
     pub fn get_all(cx: &mut Cx<'_, '_, '_>, this: Obj, name: String) -> R<Vec<String>> {
-        with(cx, this, |l| {
+        read(cx, this, |l| {
             l.iter()
                 .filter(|(k, _)| *k == name)
                 .map(|(_, v)| v.clone())
@@ -322,14 +305,14 @@ pub mod url_search_params {
     }
 
     pub fn has(cx: &mut Cx<'_, '_, '_>, this: Obj, name: String, value: Option<String>) -> R<bool> {
-        with(cx, this, |l| {
+        read(cx, this, |l| {
             l.iter()
                 .any(|(k, v)| *k == name && value.as_ref().is_none_or(|x| x == v))
         })
     }
 
     pub fn set(cx: &mut Cx<'_, '_, '_>, this: Obj, name: String, value: String) -> R<()> {
-        with(cx, this, |l| match l.iter().position(|(k, _)| *k == name) {
+        change(cx, this, |l| match l.iter().position(|(k, _)| *k == name) {
             Some(i) => {
                 l[i].1 = value;
                 let mut j = i + 1;
@@ -346,17 +329,19 @@ pub mod url_search_params {
     }
 
     pub fn sort(cx: &mut Cx<'_, '_, '_>, this: Obj) -> R<()> {
-        with(cx, this, |l| {
+        change(cx, this, |l| {
             l.sort_by(|a, b| a.0.encode_utf16().cmp(b.0.encode_utf16()));
         })
     }
 
     pub fn to_string(cx: &mut Cx<'_, '_, '_>, this: Obj) -> R<String> {
-        with(cx, this, |l| serialize(l))
+        read(cx, this, serialize)
     }
 
-    pub fn pairs(cx: &mut Cx<'_, '_, '_>, this: Obj) -> R<Vec<(String, String)>> {
-        with(cx, this, |l| l.clone())
+    /// The entry at `i`.
+    pub(crate) fn pair(cx: &mut Cx<'_, '_, '_>, this: Obj, i: usize) -> R<Option<(String, Out)>> {
+        let e = read(cx, this, |l| l.get(i).cloned())?;
+        Ok(e.map(|(k, v)| (k, Out::Str(v))))
     }
 }
 
@@ -624,10 +609,9 @@ pub mod form_data {
         with(cx, this, |l| put(l, name, e))
     }
 
-    /// Iteration: files appear by name (a deviation: Chrome yields the `File`).
-    pub fn pairs(cx: &mut Cx<'_, '_, '_>, this: Obj) -> R<Vec<(String, String)>> {
-        with(cx, this, |l| {
-            l.iter().map(|(k, v)| (k.clone(), v.text())).collect()
-        })
+    /// The entry at `i`; a file is a `File`.
+    pub(crate) fn pair(cx: &mut Cx<'_, '_, '_>, this: Obj, i: usize) -> R<Option<(String, Out)>> {
+        let e = with(cx, this, |l| l.get(i).cloned())?;
+        Ok(e.map(|(k, v)| (k, Out::Value(value(cx, v)))))
     }
 }

@@ -1,0 +1,3 @@
+<!doctype html><body><pre id=o></pre><script>const log=(...a)=>{o.append(a.join(" ")+"\n")};window.onerror=(m)=>{log("ERR",m)};window.onunhandledrejection=e=>log("UNHANDLED",e.reason);</script><script>class B extends HTMLElement{constructor(){super();this.k="B"}} customElements.define("b-el",B);
+class A extends HTMLElement{constructor(){super();this.c=new B(); }} customElements.define("a-el",A);
+const a=document.createElement("a-el"); log("new B() inside A ctor === a:", a.c===a, "localName", a.c.localName);</script>

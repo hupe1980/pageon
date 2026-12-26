@@ -1,0 +1,4 @@
+string timer object
+once
+mt,p,t0,mc,win,raf
+

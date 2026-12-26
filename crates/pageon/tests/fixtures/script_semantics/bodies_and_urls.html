@@ -1,0 +1,11 @@
+<!doctype html><body><pre id=o></pre><script>const log=(...a)=>{o.append(a.join(" ")+"\n")};window.onerror=(m)=>{log("ERR",m)};window.onunhandledrejection=e=>log("UNHANDLED",e.reason);const T=async(n,f)=>{try{log(n+":",await f())}catch(e){log(n+": THROW",e.name,e.message)}};</script><script>(async()=>{const bu=URL.createObjectURL(new Blob(["blobtext"],{type:"text/plain"}));await T("fetch blob",async()=>(await fetch(bu)).text());await T("fetch data",async()=>(await fetch("data:text/plain,hey")).text());
+await T("xhr data",()=>new Promise((r,j)=>{const x=new XMLHttpRequest();x.open("GET",bu);x.onload=()=>r(x.responseText);x.onerror=()=>j(new Error("xhr error"));x.send()}));
+await T("sc Blob",()=>structuredClone(new Blob(["x"])).size);await T("sc File in idb",()=>structuredClone({f:new File(["x"],"n")}).f.name);await T("sc Error",()=>structuredClone(new RangeError("q")).name);await T("sc DOMException",()=>structuredClone(new DOMException("a","AbortError")).name);
+await T("pipeTo",async()=>{const ts=new Response("abc").body.pipeThrough(new TextDecoderStream());let s="";for await(const c of ts)s+=c;return s});
+await T("blob.stream",async()=>typeof new Blob(["a"]).stream);
+await T("post stream body",async()=>new Request("https://x/",{method:"POST",duplex:"half",body:new ReadableStream({start(c){c.close()}})}).text());
+await T("formData()",async()=>typeof new Response("a").formData);
+await T("tee",async()=>{const[a,b]=new Response("abc").body.tee();return (await new Response(a).text())});
+await T("Headers from Map",()=>new Headers(new Map([["a","1"]])).get("a"));await T("URLSearchParams Map",()=>""+new URLSearchParams(new Map([["a","1"]])));await T("URLSearchParams gen",()=>""+new URLSearchParams((function*(){yield ["a","1"]})()));await T("USP FormData",()=>{const f=new FormData();f.append("a","1");return ""+new URLSearchParams(f)});await T("replaceChildren",()=>{const d=document.createElement("div");d.replaceChildren(...[1,2]);return d.textContent});
+await T("typed subarray body",async()=>new Response(new Uint8Array([97,98,99]).subarray(1)).text());
+})()</script>

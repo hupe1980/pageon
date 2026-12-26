@@ -657,6 +657,11 @@ impl Net {
         std::mem::take(&mut self.woken)
     }
 
+    /// Stops waiting for these answers: nobody asks for them any more.
+    pub fn abandon(&mut self, tickets: &[u64]) {
+        self.inflight.retain(|(_, t, _)| !tickets.contains(t));
+    }
+
     /// How many requests are on their way.
     pub fn in_flight_count(&self) -> usize {
         self.inflight.len()

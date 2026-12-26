@@ -531,6 +531,7 @@ pub mod tool_manager {
                     frame: false,
                     idle: false,
                     caused: false,
+                    nesting: 0,
                 },
                 deadline as f64 - now,
             );

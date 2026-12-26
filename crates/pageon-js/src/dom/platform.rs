@@ -780,6 +780,7 @@ pub(crate) fn request_idle_callback(
         frame: false,
         idle: true,
         caused: false,
+        nesting: 0,
     };
     Ok(cx.realm.shared.borrow_mut().schedule(timer, 0.0))
 }
@@ -809,6 +810,16 @@ pub mod idle_deadline {
 // ----- Image and Option -----
 
 pub mod html_image_element {
+    /// `complete`: images are not loaded, so only one without a source has nothing to wait for.
+    pub fn get_complete(cx: &mut Cx<'_, '_, '_>, this: Obj) -> R<bool> {
+        let dom = cx.dom();
+        let n = dom.get(this.node()?);
+        Ok(
+            n.is_some_and(|n| {
+                n.attr("srcset").is_none() && n.attr("src").is_none_or(str::is_empty)
+            }),
+        )
+    }
 
     /// `loading`: `lazy` or `eager`.
     pub fn get_loading(cx: &mut Cx<'_, '_, '_>, this: Obj) -> R<String> {

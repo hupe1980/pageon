@@ -56,7 +56,7 @@ pub fn matches_pseudo_class(
         }),
         _ => {
             let asked = pseudo_class.state_flag();
-            state(dom, id, page, asked).intersects(asked)
+            state(dom, id, page, asked, &crate::ShownOptions::default()).intersects(asked)
         }
     }
 }
@@ -101,7 +101,13 @@ pub(crate) fn controlled(local: &str) -> bool {
 }
 
 /// Those of the states `asked` the element has.
-pub(crate) fn state(dom: &Dom, id: NodeId, page: Page<'_>, asked: S) -> S {
+pub(crate) fn state(
+    dom: &Dom,
+    id: NodeId,
+    page: Page<'_>,
+    asked: S,
+    shown: &crate::ShownOptions,
+) -> S {
     let mut s = S::empty();
     let Some(node) = dom.get(id) else { return s };
     let Some(local) = node.local_name() else {
@@ -176,7 +182,7 @@ pub(crate) fn state(dom: &Dom, id: NodeId, page: Page<'_>, asked: S) -> S {
         put(S::ENABLED, &|| !disabled);
     }
     put(S::CHECKED, &|| {
-        (choice && forms::checked(dom, id)) || (local == "option" && chosen(dom, id))
+        (choice && forms::checked(dom, id)) || (local == "option" && chosen(dom, id, shown))
     });
     put(S::INDETERMINATE, &|| match &*input {
         "checkbox" => dom.control(id).is_some_and(|c| c.indeterminate),
@@ -245,12 +251,12 @@ fn submits(dom: &Dom, id: NodeId) -> bool {
 }
 
 /// Whether an option is selected, as its `<select>` shows it.
-fn chosen(dom: &Dom, option: NodeId) -> bool {
+fn chosen(dom: &Dom, option: NodeId, shown: &crate::ShownOptions) -> bool {
     match dom
         .ancestors(option)
         .find(|&a| dom.get(a).is_some_and(|n| n.is_html("select")))
     {
-        Some(select) => crate::shown_options(dom, select).contains(&option),
+        Some(select) => shown.shows(dom, select, option),
         None => dom
             .control(option)
             .and_then(|c| c.selected)

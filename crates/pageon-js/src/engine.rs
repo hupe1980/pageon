@@ -70,7 +70,7 @@ pub struct RealmConfig {
 pub struct Settled {
     /// Tasks run.
     pub tasks: usize,
-    /// Timers still pending.
+    /// Timers and messages still pending.
     pub pending: usize,
     /// Script requests not sent (the task limit stopped settling).
     pub pending_requests: usize,
@@ -101,6 +101,7 @@ thread_local! {
 }
 
 /// A promise rejected without a handler, still unhandled after a microtask checkpoint.
+#[derive(Debug)]
 pub(crate) struct Unhandled {
     pub promise: v8::Global<v8::Promise>,
     pub reason: v8::Global<v8::Value>,
@@ -172,15 +173,20 @@ extern "C" fn promise_rejected(msg: v8::PromiseRejectMessage) {
             v8::PromiseRejectEvent::PromiseHandlerAddedAfterReject => {
                 // A promise is listed once; handlers are usually added in rejection order
                 // (`Promise.allSettled` over many), so the search ends early.
-                REJECTED.with(|r| {
+                let found = REJECTED.with(|r| {
                     let mut r = r.borrow_mut();
-                    if let Some(i) = r
+                    let i = r
                         .iter()
-                        .position(|(p, _, _)| v8::Local::new(&*scope, p) == promise)
-                    {
-                        r.remove(i);
-                    }
+                        .position(|(p, _, _)| v8::Local::new(&*scope, p) == promise);
+                    i.map(|i| r.remove(i)).is_some()
                 });
+                if !found
+                    && let Some((realm, _)) = crate::realm::current(scope)
+                    && let Ok(mut st) = realm.st.try_borrow_mut()
+                {
+                    st.rejected
+                        .retain(|u| v8::Local::new(&*scope, &u.promise) != promise);
+                }
             }
             _ => {}
         }
@@ -661,30 +667,39 @@ const PRELUDE: &str = r#"(() => {
       set(v) { settle(n, v); },
     });
   }
-  // A body as a stream of its bytes (whole, in one chunk: responses arrive whole).
-  const bodies = new WeakMap();
-  for (const C of [globalThis.Response, globalThis.Request]) {
-    if (!C) continue;
-    const arrayBuffer = C.prototype.arrayBuffer;
-    Object.defineProperty(C.prototype, 'body', {
-      configurable: true,
-      enumerable: true,
-      get() {
-        if (bodies.has(this)) return bodies.get(this);
-        if (C === globalThis.Response && (this.status === 204 || this.status === 304)) return null;
-        const self = this;
-        const s = new (loadStreams().ReadableStream)({
-          async pull(c) {
-            const b = new Uint8Array(await arrayBuffer.call(self));
-            if (b.byteLength) c.enqueue(b);
-            c.close();
-          },
-        });
-        bodies.set(this, s);
-        return s;
-      },
-    });
-  }
+  // Bodies as streams, for the bindings (see dom/bodies.rs). A body is one chunk: responses
+  // arrive whole.
+  host.bodies({
+    is: (v) => streams !== null && v instanceof streams.ReadableStream,
+    make: (bytes, spent) => {
+      const s = new (loadStreams().ReadableStream)({
+        type: 'bytes',
+        start(c) { if (bytes.byteLength) c.enqueue(bytes); c.close(); },
+      });
+      if (spent) s.getReader().read();
+      return s;
+    },
+    usable: (s) => !s.locked && !s._disturbed,
+    disturbed: (s) => s._disturbed,
+    tee: (s) => s.tee(),
+    drain: async (s) => {
+      const reader = s.getReader();
+      const parts = [];
+      let n = 0;
+      for (;;) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        if (!(value instanceof Uint8Array)) throw new TypeError('Received non-Uint8Array chunk');
+        parts.push(value);
+        n += value.byteLength;
+      }
+      if (parts.length === 1) return parts[0];
+      const all = new Uint8Array(n);
+      n = 0;
+      for (const p of parts) { all.set(p, n); n += p.byteLength; }
+      return all;
+    },
+  });
   if (globalThis.PerformanceObserver) {
     const types = Object.freeze(['mark', 'measure', 'navigation']);
     Object.defineProperty(PerformanceObserver, 'supportedEntryTypes', { get() { return types; }, configurable: true, enumerable: true });
@@ -850,14 +865,20 @@ impl Engine {
             .find_map(|(_, r)| r.st.borrow().frame.as_ref().map(|(f, _)| f.clone()))
     }
 
-    /// The page errors of one realm (documents sharing an engine have their own).
+    /// The page errors of one realm (documents sharing an engine have their own) and of the
+    /// workers it started.
     pub fn errors_of(&self, realm: usize) -> Vec<PageError> {
+        let owner = |r: usize| {
+            std::iter::successors(Some(r), |&r| Some(self.realm(r)?.worker?.owner))
+                .last()
+                .unwrap_or(r)
+        };
         let mut sh = self.shared.borrow_mut();
         sh.tag_errors(usize::MAX);
         sh.errors
             .iter()
             .zip(&sh.error_realms)
-            .filter(|(_, r)| **r == realm || **r == usize::MAX)
+            .filter(|(_, r)| **r == usize::MAX || owner(**r) == realm)
             .map(|(e, _)| e.clone())
             .collect()
     }
@@ -1085,12 +1106,13 @@ impl Engine {
                 }
             }
             if !scope.is_execution_terminating() {
-                scope.perform_microtask_checkpoint();
                 let mut cx = Cx {
                     scope,
                     realm: r.clone(),
                     world: 0,
                 };
+                let _ = crate::dom::deliver_page_errors(&mut cx);
+                cx.scope.perform_microtask_checkpoint();
                 notify_observers(&mut cx);
             }
             r.st.borrow_mut().current_script = None;
@@ -1349,33 +1371,24 @@ impl Engine {
                 tasks += 1;
                 continue;
             }
-            // Messages posted to this engine's documents, in posting order.
-            let delivered = self.deliver_mail();
-            if delivered > 0 {
-                tasks += delivered;
-                continue;
+            // Requests leave as soon as the task that made them is over; their answers are tasks.
+            while let Some(p) = {
+                let mut sh = self.shared.borrow_mut();
+                sh.requests.pop_front()
+            } {
+                self.send(p, env);
             }
-            // Worker messages and errors, in posting order.
-            if self.deliver_worker_mail() {
-                tasks += 1;
-                continue;
-            }
-            // `MessagePort` messages, in posting order.
-            let mail = self.shared.borrow_mut().port_mail.pop_front();
-            if let Some((realm, to, data, ports)) = mail {
-                tasks += 1;
-                let (_, fired) = self.guarded(|e| {
-                    e.with_cx(realm, |cx| crate::dom::basics::deliver(cx, to, data, ports));
-                });
-                self.terminated(fired, "message");
-                continue;
-            }
-            let due_now = {
+            self.collect_mail();
+            // Messages and timers run in one order: by when they are due, then as they came.
+            let (due_now, next) = {
                 let sh = self.shared.borrow();
-                sh.timers
-                    .first_key_value()
-                    .is_some_and(|(k, _)| k.0 as f64 / 1000.0 <= sh.now)
+                (sh.task_due(), sh.next_task())
             };
+            if due_now && let Some((key, true)) = next {
+                tasks += 1;
+                self.mail(key);
+                continue;
+            }
             // Passkey calls, answered by the environment (the broker in a sandbox).
             let call = self.shared.borrow_mut().passkey_calls.pop_front();
             if let Some(w) = call {
@@ -1393,12 +1406,6 @@ impl Engine {
                 if let Some(op) = op {
                     tasks += 1;
                     self.stream_op(op, env);
-                    continue;
-                }
-                let pending = self.shared.borrow_mut().requests.pop_front();
-                if let Some(p) = pending {
-                    tasks += 1;
-                    self.complete(p, env);
                     continue;
                 }
                 if !self.shared.borrow().streams.open.is_empty() {
@@ -1424,14 +1431,11 @@ impl Engine {
                 .map(|t| t as f64 + STRAGGLER_MS);
             if let Some(stragglers) = latest {
                 let now = self.shared.borrow().now;
-                let next_timer = {
-                    let sh = self.shared.borrow();
-                    sh.timers
-                        .first_key_value()
-                        .map(|(k, _)| k.0 as f64 / 1000.0)
-                        .filter(|d| *d <= deadline)
-                };
-                let until = next_timer.map_or(stragglers, |d| d.min(stragglers));
+                let next = self.shared.borrow().next_task();
+                let until = next
+                    .map(|(k, mail)| (k.0 as f64 / 1000.0, mail))
+                    .filter(|(d, mail)| *mail || *d <= deadline)
+                    .map_or(stragglers, |(d, _)| d.min(stragglers));
                 if until > now {
                     let wait = (until - now).ceil() as u64;
                     let (waited, came) = self.arrivals(env, wait);
@@ -1446,34 +1450,40 @@ impl Engine {
             }
             let next = {
                 let mut sh = self.shared.borrow_mut();
-                let Some((&key, _)) = sh.timers.first_key_value() else {
+                let Some((key, mail)) = sh.next_task() else {
                     break;
                 };
-                let mut key = key;
-                // An idle callback waits for the other timers due by then.
-                if sh.timers.get(&key).is_some_and(|t| t.idle)
-                    && let Some((&k, _)) = sh
-                        .timers
-                        .iter()
-                        .find(|(k, t)| !t.idle && k.0 <= key.0.max((sh.now * 1000.0) as u64))
-                {
-                    key = k;
-                }
                 let due = key.0 as f64 / 1000.0;
-                if due > deadline {
+                // An answer that is here runs in this window, whenever it is due.
+                if due > deadline && !mail {
                     break;
                 }
-                sh.now = sh.now.max(due);
+                sh.now = sh.now.max(due.min(deadline));
+                if mail {
+                    drop(sh);
+                    tasks += 1;
+                    self.mail(key);
+                    continue;
+                }
                 sh.timers.remove(&key)
             };
-            let Some(timer) = next else { break };
+            let Some(mut timer) = next else { break };
             tasks += 1;
             let realm = timer.realm;
-            self.shared.borrow_mut().uncaused = !timer.caused;
+            timer.nesting = (timer.nesting + 1).min(crate::realm::MAX_NESTING);
+            {
+                let mut sh = self.shared.borrow_mut();
+                sh.uncaused = !timer.caused;
+                sh.nesting = timer.nesting;
+            }
             let (_, fired) = self.guarded(|e| {
                 e.with_cx(realm, |cx| run_timer(cx, &timer));
             });
-            self.shared.borrow_mut().uncaused = false;
+            {
+                let mut sh = self.shared.borrow_mut();
+                sh.uncaused = false;
+                sh.nesting = 0;
+            }
             self.terminated(fired, "timer");
             self.shared.borrow_mut().tag_errors(realm);
             if let Some(every) = timer.interval {
@@ -1481,7 +1491,12 @@ impl Engine {
                 if !fired && !sh.cancelled.contains(&timer.id) {
                     // Rescheduling keeps the same callback; the timer is moved, not cloned
                     // (cloning a handle needs the isolate's lock).
-                    sh.schedule(timer, every.max(1.0));
+                    let least = if timer.nesting >= crate::realm::MAX_NESTING {
+                        4.0
+                    } else {
+                        1.0
+                    };
+                    sh.schedule(timer, every.max(least));
                 }
             }
         }
@@ -1489,8 +1504,8 @@ impl Engine {
         let sh = self.shared.borrow();
         Settled {
             tasks,
-            pending: sh.timers.len(),
-            pending_requests: sh.requests.len() + inflight,
+            pending: sh.timers.len() + sh.mail.len() - sh.answers(),
+            pending_requests: sh.requests.len() + sh.answers() + inflight,
             virtual_ms: (sh.now - start).max(0.0) as u64,
         }
     }
@@ -1507,9 +1522,8 @@ impl Engine {
             }
             let frame = frame_of(sh.now);
             let this_frame = sh
-                .timers
-                .first_key_value()
-                .is_some_and(|(k, _)| frame_of(k.0 as f64 / 1000.0) == frame);
+                .next_task()
+                .is_some_and(|(k, _)| frame_of(k.0 as f64 / 1000.0) <= frame);
             // The next frame starts at frame * 1000 / 60 ms (frames count from 1).
             let next = frame as f64 * 1000.0 / 60.0;
             if this_frame {
@@ -1680,7 +1694,10 @@ impl Engine {
         for t in woken {
             for job in sh.waiting.remove(&t).unwrap_or_default() {
                 match job {
-                    crate::realm::Parked::Request(p) => sh.requests.push_back(*p),
+                    crate::realm::Parked::Request(mut p) => {
+                        p.arrived = true;
+                        sh.requests.push_back(*p);
+                    }
                     crate::realm::Parked::Script(j) => sh.scripts.push_back(j),
                 }
             }
@@ -1693,30 +1710,76 @@ impl Engine {
         self.net().map_or(0, |n| n.borrow().in_flight_count())
     }
 
-    /// Sends one script request and runs its completion as a task.
-    fn complete(&mut self, p: crate::realm::Pending, env: &dyn pageon_env::Env) {
+    /// Sends one script request, or takes the answer that came for it. An answer is a task: an
+    /// immediate one is due in 1 ms, as none is faster in a browser.
+    fn send(&mut self, mut p: crate::realm::Pending, env: &dyn pageon_env::Env) {
         let Some(realm) = self.realm(p.realm).cloned() else {
             return;
         };
-        if crate::dom::net::aborted_before_send(&realm, &p.done) {
+        if crate::dom::net::dropped(&realm, &p.done) {
             return;
         }
-        let now = self.shared.borrow().now as u64;
-        let net = realm.st.borrow().net.clone();
-        let waited = net.borrow_mut().fetch_or_wait(env, p.req.clone(), now);
-        let result = match waited {
-            Ok(r) => r,
-            Err(ticket) => {
-                self.park(ticket, crate::realm::Parked::Request(Box::new(p)));
-                return;
+        if p.answer.is_none() {
+            let now = self.shared.borrow().now as u64;
+            let net = realm.st.borrow().net.clone();
+            let waited = net.borrow_mut().fetch_or_wait(env, p.req.clone(), now);
+            match waited {
+                Ok(r) => p.answer = Some(r),
+                Err(ticket) => {
+                    self.park(ticket, crate::realm::Parked::Request(Box::new(p)));
+                    return;
+                }
             }
+        }
+        let mut sh = self.shared.borrow_mut();
+        let due = sh.stamp(if p.arrived { 0.0 } else { 1.0 });
+        sh.mail.insert(due, crate::realm::Mail::Answer(Box::new(p)));
+    }
+
+    /// Runs the task `key` of the mail queue.
+    fn mail(&mut self, key: crate::realm::Due) {
+        use crate::realm::Mail;
+        let mail = {
+            let mut sh = self.shared.borrow_mut();
+            let mail = sh.mail.remove(&key);
+            if !matches!(mail, Some(Mail::Answer(_))) {
+                sh.tick();
+            }
+            mail
         };
-        let (_, fired) = self.guarded(|e| {
-            e.with_cx(p.realm, |cx| {
-                let _ = crate::dom::net::complete(cx, p.done, result);
-            });
-        });
-        self.terminated(fired, "network task");
+        match mail {
+            Some(Mail::Port {
+                realm,
+                to,
+                data,
+                ports,
+            }) => {
+                let (_, fired) = self.guarded(|e| {
+                    e.with_cx(realm, |cx| crate::dom::basics::deliver(cx, to, data, ports));
+                });
+                self.terminated(fired, "message");
+            }
+            Some(Mail::Worker(m)) => self.worker_mail(m),
+            Some(Mail::Frame(m)) => self.frame_mail(&m),
+            Some(Mail::Answer(p)) => {
+                let crate::realm::Pending {
+                    realm,
+                    answer: Some(result),
+                    done,
+                    ..
+                } = *p
+                else {
+                    return;
+                };
+                let (_, fired) = self.guarded(|e| {
+                    e.with_cx(realm, |cx| {
+                        let _ = crate::dom::net::complete(cx, done, result);
+                    });
+                });
+                self.terminated(fired, "network task");
+            }
+            None => {}
+        }
     }
 
     /// Runs one input task (`f` gets the realm's call context) under the time limit, with a
@@ -2050,7 +2113,8 @@ impl Engine {
         if active {
             let _ = self.input(realm, "upgrade", |cx| {
                 let root = cx.dom().root();
-                crate::dom::custom_elements::upgrade_tree(cx, root)
+                crate::dom::custom_elements::candidates(cx, root);
+                crate::dom::observers::settle(cx)
             });
         }
     }
@@ -2326,9 +2390,10 @@ impl Engine {
             .map(|(&(due_us, _), _)| due_us.saturating_sub(now_us).div_ceil(1000))
     }
 
-    /// Timers pending.
+    /// Timers and messages pending.
     pub fn pending_timers(&self) -> usize {
-        self.shared.borrow().timers.len()
+        let sh = self.shared.borrow();
+        sh.timers.len() + sh.mail.len() - sh.answers()
     }
 
     /// Virtual ms until the next timer is due (`None` when no timer is pending).
@@ -2493,6 +2558,57 @@ fn run_timer(cx: &mut Cx<'_, '_, '_>, t: &Timer) {
     }
 }
 
+/// Runs an inline classic script that script just inserted, inside the call that inserted it.
+pub(crate) fn run_inline(cx: &mut Cx<'_, '_, '_>, node: NodeId) -> crate::cv::R<()> {
+    let text = {
+        let dom = cx.dom();
+        if !dom.is_connected(node) {
+            return Ok(());
+        }
+        crate::dom::text_content(&dom, node)
+    };
+    let name = cx.st().url.clone();
+    let before = cx.st().current_script.replace(node);
+    let ended = cx.in_world(0, |cx| {
+        {
+            let scope = &mut *cx.scope;
+            v8::tc_scope!(let tc, scope);
+            if let (Some(code), Some(name)) =
+                (v8::String::new(tc, &text), v8::String::new(tc, &name))
+            {
+                let origin = v8::ScriptOrigin::new(
+                    tc,
+                    name.into(),
+                    0,
+                    0,
+                    false,
+                    0,
+                    None,
+                    false,
+                    false,
+                    false,
+                    None,
+                );
+                let ran = v8::Script::compile(tc, code, Some(&origin)).and_then(|s| s.run(tc));
+                if ran.is_none()
+                    && !tc.is_execution_terminating()
+                    && let Some(ex) = tc.exception()
+                {
+                    let msg = tc.message();
+                    let err = page_error(tc, ex, msg);
+                    cx.realm.shared.borrow_mut().errors.push(err);
+                }
+            }
+            if tc.is_execution_terminating() {
+                return Err(crate::cv::Error::Terminated);
+            }
+        }
+        crate::dom::deliver_page_errors(cx).map(|_| ())
+    });
+    cx.st().current_script = before;
+    ended
+}
+
 /// A page error from an uncaught V8 exception and its message; the exception is also kept
 /// for the `error` event at the realm's window.
 pub fn page_error(
@@ -2581,7 +2697,6 @@ fn notify(cx: &mut Cx<'_, '_, '_>, render_now: bool) {
     let render = crate::dom::intersection::rendering(cx, render_now);
     let mut resize_pass = 0;
     for _ in 0..100 {
-        let _ = crate::dom::custom_elements::react(cx);
         let mutations = crate::dom::observers::deliver(cx);
         // HTML's rendering update order: scroll events, then intersection observations.
         let slots = crate::dom::shadow::deliver_slotchange(cx);
@@ -2766,6 +2881,10 @@ pub(crate) fn fill_seam(scope: &mut v8::PinScope<'_, '_>, global: v8::Local<'_, 
         ("platform", v8::Function::new(scope, platform_load)),
         ("geometry", v8::Function::new(scope, geometry_load)),
         (
+            "bodies",
+            v8::Function::new(scope, crate::dom::bodies::keep_helpers),
+        ),
+        (
             "passkey",
             v8::Function::new(scope, crate::dom::credentials::host_call),
         ),
@@ -2805,6 +2924,9 @@ pub(crate) fn seam_refs(out: &mut Vec<v8::ExternalReference>) {
         },
         R {
             function: geometry_load.map_fn_to(),
+        },
+        R {
+            function: crate::dom::bodies::keep_helpers.map_fn_to(),
         },
         R {
             function: crate::dom::credentials::host_call.map_fn_to(),
@@ -2852,6 +2974,9 @@ pub(crate) fn new_realm(
             reshaped: 0,
             started_scripts: Default::default(),
             force_async: Default::default(),
+            inserted_scripts: Vec::new(),
+            reporting: false,
+            rejected: Vec::new(),
             dialog_return: Default::default(),
             media: Default::default(),
             window_name: String::new(),
@@ -2889,6 +3014,7 @@ pub(crate) fn new_realm(
             accept_dialogs: cfg.accept_dialogs,
             dialog_answer: None,
             observers: Vec::new(),
+            observers_told: false,
             intersections: Vec::new(),
             scroll: crate::dom::scroll::ScrollState::default(),
             custom: crate::dom::custom_elements::Registry::default(),

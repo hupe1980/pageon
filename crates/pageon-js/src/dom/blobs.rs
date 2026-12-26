@@ -1,6 +1,5 @@
 //! The File API (W3C): `Blob`, `File`, `FileList`, `FileReader`. A blob is immutable bytes
-//! shared by reference (`slice` copies only its range); files add a name and a date. No
-//! `blob:` URLs and no streams.
+//! shared by reference (`slice` copies only its range); files add a name and a date.
 
 use std::rc::Rc;
 
@@ -212,6 +211,11 @@ pub mod blob {
         resolved(cx, ab)
     }
 
+    pub fn stream(cx: &mut Cx<'_, '_, '_>, this: Obj) -> R<Value> {
+        let b = blob_of(cx, this)?;
+        crate::dom::bodies::stream(cx, b.bytes.to_vec(), false)
+    }
+
     pub fn bytes(cx: &mut Cx<'_, '_, '_>, this: Obj) -> R<Value> {
         let b = blob_of(cx, this)?;
         let ab = super::array_buffer(cx, &b.bytes);
@@ -354,6 +358,7 @@ pub mod file_reader {
                 frame: false,
                 idle: false,
                 caused: false,
+                nesting: 0,
             },
             0.0,
         );

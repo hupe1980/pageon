@@ -112,6 +112,7 @@ pub(crate) fn deliver(cx: &mut Cx<'_, '_, '_>, render: bool) {
                 frame: false,
                 idle: false,
                 caused: false,
+                nesting: 0,
             };
             let id = cx.realm.shared.borrow_mut().schedule(timer, after * 1000.0);
             let due = Due {

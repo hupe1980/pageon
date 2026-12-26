@@ -441,6 +441,7 @@ pub mod data_transfer_item {
                 frame: false,
                 idle: false,
                 caused: false,
+                nesting: 0,
             },
             0.0,
         );

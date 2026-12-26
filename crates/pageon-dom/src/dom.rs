@@ -296,6 +296,8 @@ pub struct Dom {
     controls: foldhash::HashMap<NodeId, ControlState>,
     /// Whether changes are logged (while a `MutationObserver` exists).
     pub(crate) observing: bool,
+    /// Changes HTML acts on whether or not anything observes the document.
+    notices: Vec<Notice>,
     pub(crate) mutations: Vec<Mutation>,
     /// Hosts and their shadow roots.
     pub(crate) shadow: foldhash::HashMap<NodeId, NodeId>,
@@ -385,6 +387,21 @@ pub enum StyleChange {
 /// Most style changes kept; past it the log is [`StyleChange::All`].
 const STYLE_LOG_MAX: usize = 4096;
 
+/// A change HTML itself acts on once the call that made it is done.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Notice {
+    /// A `<script>` without a `src` got one.
+    Source(NodeId),
+    /// A child left a `<select>` or `<optgroup>` (`added` is `None`), or a selected option
+    /// came in.
+    Options {
+        /// The `<select>` or `<optgroup>`.
+        parent: NodeId,
+        /// The option that came in.
+        added: Option<NodeId>,
+    },
+}
+
 /// A change to the tree, logged for `MutationObserver` while [`Dom::set_observing`] is on.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Mutation {
@@ -465,6 +482,7 @@ impl Dom {
             quirks_mode: QuirksMode::NoQuirks,
             controls: foldhash::HashMap::default(),
             observing: false,
+            notices: Vec::new(),
             mutations: Vec::new(),
             style_log: vec![StyleChange::All],
             created: None,
@@ -742,6 +760,9 @@ impl Dom {
         if self.holds_sheets(id) {
             self.log_style(StyleChange::Sheets);
         }
+        if self.holds_options(parent) {
+            self.options_moved(parent, None);
+        }
         if self.observing {
             self.mutations.push(Mutation::ChildList {
                 target: parent,
@@ -764,6 +785,89 @@ impl Dom {
         n.prev_sibling = None;
         n.next_sibling = None;
         Ok(())
+    }
+
+    /// Copies `node` (`deep`: with its subtree and template contents) of `from`, or of this
+    /// document, into this document: detached, with the state of its controls. Uses no
+    /// recursion, whatever the depth.
+    ///
+    /// ```
+    /// use pageon_dom::{ParseOptions, parse_document};
+    ///
+    /// let mut dom = parse_document("<p id=a><b>x</b></p>", ParseOptions::default());
+    /// let p = dom.find_by_id(dom.root(), "a").expect("there is one");
+    /// let copy = dom.copy(None, p, true).expect("it exists");
+    /// assert_eq!(dom.to_html(copy), "<p id=\"a\"><b>x</b></p>");
+    /// assert_eq!(dom.parent(copy), None);
+    /// ```
+    pub fn copy(&mut self, from: Option<&Dom>, node: NodeId, deep: bool) -> Option<NodeId> {
+        fn shallow(to: &mut Dom, from: Option<&Dom>, node: NodeId) -> Option<NodeId> {
+            let src = from.unwrap_or(to);
+            let mut data = src.get(node)?.data.clone();
+            if let NodeData::Element {
+                template_contents,
+                mathml_annotation_xml_integration_point,
+                ..
+            } = &mut data
+            {
+                *template_contents = None;
+                *mathml_annotation_xml_integration_point = false;
+            }
+            let control = src.control(node).cloned();
+            let copy = to.create(data);
+            if let Some(c) = control {
+                *to.control_mut(copy) = c;
+            }
+            Some(copy)
+        }
+        let copy = shallow(self, from, node)?;
+        if !deep {
+            return Some(copy);
+        }
+        // Children are attached from the deepest parent up, so every parent is a root when it
+        // gets them. Nobody can observe a copy that is being made.
+        let observing = std::mem::take(&mut self.observing);
+        let mut todo = vec![(node, copy)];
+        let mut families: Vec<(NodeId, Vec<NodeId>)> = Vec::new();
+        while let Some((of, copy)) = todo.pop() {
+            let src = from.unwrap_or(self);
+            let contents = match src.get(of).map(|n| &n.data) {
+                Some(NodeData::Element {
+                    template_contents, ..
+                }) => *template_contents,
+                _ => None,
+            };
+            let children: Vec<NodeId> = src.children(of).collect();
+            if let Some(t) = contents
+                && let Some(c) = shallow(self, from, t)
+            {
+                if let Ok(n) = self.node_mut(copy)
+                    && let NodeData::Element {
+                        template_contents, ..
+                    } = &mut n.data
+                {
+                    *template_contents = Some(c);
+                }
+                todo.push((t, c));
+            }
+            let mut copies = Vec::with_capacity(children.len());
+            for child in children {
+                if let Some(c) = shallow(self, from, child) {
+                    copies.push(c);
+                    todo.push((child, c));
+                }
+            }
+            if !copies.is_empty() {
+                families.push((copy, copies));
+            }
+        }
+        for (parent, children) in families.into_iter().rev() {
+            for c in children {
+                let _ = self.append(parent, c);
+            }
+        }
+        self.observing = observing;
+        Some(copy)
     }
 
     /// Appends `child` as the last child of `parent` (moving it if attached).
@@ -792,6 +896,9 @@ impl Dom {
         });
         if self.holds_sheets(child) {
             self.log_style(StyleChange::Sheets);
+        }
+        if self.holds_options(parent) && self.is_chosen(child) {
+            self.options_moved(parent, Some(child));
         }
         if self.observing {
             self.mutations.push(Mutation::ChildList {
@@ -842,6 +949,9 @@ impl Dom {
         });
         if self.holds_sheets(child) {
             self.log_style(StyleChange::Sheets);
+        }
+        if self.holds_options(parent) && self.is_chosen(child) {
+            self.options_moved(parent, Some(child));
         }
         if self.observing {
             self.mutations.push(Mutation::ChildList {
@@ -932,6 +1042,13 @@ impl Dom {
                 old: old.clone(),
             });
         }
+        if plain
+            && local == "src"
+            && old.is_none()
+            && self.get(id).is_some_and(|n| n.is_html("script"))
+        {
+            self.notices.push(Notice::Source(id));
+        }
         if self.observing && element {
             self.mutations.push(Mutation::Attribute {
                 target: id,
@@ -994,9 +1111,46 @@ impl Dom {
         }
     }
 
-    /// The changes logged so far (not taken).
-    pub fn mutations(&self) -> &[Mutation] {
-        &self.mutations
+    fn holds_options(&self, id: NodeId) -> bool {
+        self.get(id)
+            .is_some_and(|n| n.is_html("select") || n.is_html("optgroup"))
+    }
+
+    /// Whether an option is selected of itself: by script or a user, else by its attribute.
+    pub fn is_chosen(&self, option: NodeId) -> bool {
+        self.get(option).is_some_and(|n| {
+            n.is_html("option")
+                && self
+                    .control(option)
+                    .and_then(|c| c.selected)
+                    .unwrap_or_else(|| n.attr("selected").is_some())
+        })
+    }
+
+    /// Notes that an option left `parent` or, chosen, entered it. Of a run of the same kind the
+    /// last one decides.
+    fn options_moved(&mut self, parent: NodeId, added: Option<NodeId>) {
+        if let Some(Notice::Options {
+            parent: p,
+            added: a,
+        }) = self.notices.last_mut()
+            && *p == parent
+            && a.is_some() == added.is_some()
+        {
+            *a = added;
+            return;
+        }
+        self.notices.push(Notice::Options { parent, added });
+    }
+
+    /// The changes HTML acts on since the last call.
+    pub fn take_notices(&mut self) -> Vec<Notice> {
+        std::mem::take(&mut self.notices)
+    }
+
+    /// Whether changes were logged since the last [`Dom::take_mutations`].
+    pub fn changed(&self) -> bool {
+        !self.mutations.is_empty()
     }
 
     /// The changes logged since the last call.

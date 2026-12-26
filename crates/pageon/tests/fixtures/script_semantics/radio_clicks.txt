@@ -1,0 +1,12 @@
+click a
+click b
+input b
+change b
+click a
+false true
+in true
+click c
+false
+click v
+true
+

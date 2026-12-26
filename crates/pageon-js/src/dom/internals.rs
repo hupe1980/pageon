@@ -112,10 +112,12 @@ pub mod element_internals {
                 if local.is_string() {
                     vec![(None, local.to_rust_string_lossy(cx.scope))]
                 } else if let Ok(Obj::Slab(id)) = crate::cv::obj(cx, local, Iface::FormData) {
-                    crate::dom::form_data::pairs(cx, Obj::Slab(id))?
-                        .into_iter()
-                        .map(|(k, v)| (Some(k), v))
-                        .collect()
+                    crate::dom::net::slot(cx, id, |s| match s {
+                        crate::realm::Slot::FormData(l) => {
+                            Some(l.iter().map(|(k, v)| (Some(k.clone()), v.text())).collect())
+                        }
+                        _ => None,
+                    })?
                 } else if local.is_object() {
                     return Err(Error::dom(
                         "NotSupportedError",

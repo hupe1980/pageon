@@ -511,10 +511,17 @@ pub(crate) fn inserted(cx: &Cx<'_, '_, '_>, nodes: &[NodeId]) {
         if !dom.is_connected(n) {
             continue;
         }
+        // Text put into an empty script gives it its code.
+        if let Some(p) = dom.parent(n)
+            && dom.get(p).is_some_and(|p| p.is_html("script"))
+        {
+            found.push(p);
+        }
         for e in dom.traverse(n) {
             if let pageon_dom::Edge::Enter(x) = e
                 && let Some(el) = dom.get(x)
                 && el.is_html("script")
+                && script_kind(el) != ScriptKind::Data
             {
                 let has_text = dom.children(x).any(|c| {
                     matches!(dom.get(c).map(|c| &c.data), Some(pageon_dom::NodeData::Text(t)) if !t.is_empty())
@@ -577,6 +584,18 @@ pub(crate) fn inserted(cx: &Cx<'_, '_, '_>, nodes: &[NodeId]) {
             })
             .collect()
     };
+    // Inline classic scripts run inside the call that inserted them.
+    let (inline, fresh): (Vec<NodeId>, Vec<NodeId>) = {
+        let dom = cx.dom();
+        fresh.into_iter().partition(|n| {
+            dom.get(*n).is_some_and(|el| {
+                el.attr("src").is_none()
+                    && el.attr("nomodule").is_none()
+                    && script_kind(el) == ScriptKind::Classic
+            })
+        })
+    };
+    st.inserted_scripts.extend(inline);
     drop(st);
     let mut sh = cx.realm.shared.borrow_mut();
     for node in in_order {

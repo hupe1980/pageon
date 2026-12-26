@@ -1,0 +1,9 @@
+handled
+UNHANDLED a
+uh a
+t
+UNHANDLED c
+uh c
+err Uncaught 1
+end
+

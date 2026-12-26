@@ -392,6 +392,38 @@ impl<'s> Cx<'_, 's, '_> {
         f(&mut cx)
     }
 
+    /// Queues a task of the document that calls `f` with `args`.
+    pub(crate) fn task(
+        &mut self,
+        f: impl v8::MapFnTo<v8::FunctionCallback>,
+        args: Vec<Value>,
+    ) -> R<()> {
+        let f: v8::Local<'_, v8::Value> = v8::Function::builder(f)
+            .build(self.scope)
+            .ok_or(Error::Terminated)?
+            .into();
+        let nesting = self.realm.shared.borrow().nesting;
+        let t = crate::realm::Timer {
+            id: 0,
+            realm: self.realm.id,
+            cb: v8::Global::new(self.scope, f),
+            args,
+            interval: None,
+            frame: false,
+            idle: false,
+            caused: false,
+            nesting,
+        };
+        // A task that asks for the next one is slowed down as a timer is.
+        let delay = if nesting >= crate::realm::MAX_NESTING {
+            4.0
+        } else {
+            0.0
+        };
+        self.realm.shared.borrow_mut().schedule(t, delay);
+        Ok(())
+    }
+
     /// The world a function or object was created in (0 if it is not a realm's).
     pub fn world_of(&mut self, v: &Value) -> u32 {
         let v = self.local(v);
@@ -482,20 +514,22 @@ impl<'s> Cx<'_, 's, '_> {
             (None, this)
         };
         let Some(func) = func else { return Ok(None) };
-        let scope = &mut *self.scope;
-        v8::tc_scope!(let tc, scope);
-        let r = func.call(tc, recv, args);
-        if tc.has_terminated() || tc.is_execution_terminating() {
-            return Err(Error::Terminated);
-        }
-        if let Some(ex) = tc.exception() {
+        {
+            let scope = &mut *self.scope;
+            v8::tc_scope!(let tc, scope);
+            let r = func.call(tc, recv, args);
+            if tc.has_terminated() || tc.is_execution_terminating() {
+                return Err(Error::Terminated);
+            }
+            let Some(ex) = tc.exception() else {
+                return Ok(r.map(|v| v8::Global::new(tc, v)));
+            };
             let msg = tc.message();
             let err = crate::engine::handler_error(tc, ex, msg, inline_node);
             self.realm.shared.borrow_mut().errors.push(err);
-            return Ok(None);
         }
-        let out = r.map(|v| v8::Global::new(tc, v));
-        Ok(out)
+        crate::dom::deliver_page_errors(self)?;
+        Ok(None)
     }
 }
 
@@ -692,10 +726,8 @@ pub fn call<F>(
             "Internal error in the engine (reported).".into(),
         ))
     });
-    // CEReactions: custom element reactions run before the call returns to script.
-    if cx.realm.st.borrow().custom.active()
-        && let Err(Error::Terminated) = crate::dom::custom_elements::react(&mut cx)
-    {
+    // Changes become records and custom element reactions before the call returns to script.
+    if let Err(Error::Terminated) = crate::dom::observers::settle(&mut cx) {
         return;
     }
     match result {
@@ -805,6 +837,123 @@ pub fn for_each(
         let a = [cx.str(&v).into(), cx.str(&k).into(), obj];
         // An exception propagates to the caller as is.
         f.call(cx.scope, this_arg, &a).ok_or(Error::Terminated)?;
+    }
+    Ok(())
+}
+
+/// The entry at `i` of an `iterable<K, V>` object, as it is now.
+fn pair(cx: &mut Cx<'_, '_, '_>, this: Obj, i: usize) -> R<Option<(String, Out)>> {
+    use crate::dom::{form_data, headers, url_search_params};
+    let id = this.slab()?;
+    let iface = cx.st().slab.get(id as usize).map(|e| e.iface);
+    match iface {
+        Some(Iface::FormData) => form_data::pair(cx, this, i),
+        Some(Iface::Headers) => headers::pair(cx, this, i),
+        Some(Iface::URLSearchParams) => url_search_params::pair(cx, this, i),
+        _ => Err(illegal()),
+    }
+}
+
+/// The iterator of an `iterable<K, V>`: it reads the object at each step, so it sees what a
+/// loop's own body adds and removes (WebIDL's default iterator objects).
+pub fn live_iterator(
+    cx: &mut Cx<'_, '_, '_>,
+    args: &v8::FunctionCallbackArguments,
+    name: &str,
+    kind: Iter,
+) -> R<Value> {
+    let zero = v8::Integer::new(cx.scope, 0);
+    let which = v8::Integer::new(cx.scope, kind as i32);
+    let state =
+        v8::Array::new_with_elements(cx.scope, &[args.this().into(), zero.into(), which.into()]);
+    let next = v8::Function::builder(live_next)
+        .data(state.into())
+        .build(cx.scope)
+        .ok_or(Error::Terminated)?;
+    let it = v8::Object::new(cx.scope);
+    if let Some(proto) = iterator_prototype(cx) {
+        let _ = it.set_prototype(cx.scope, proto);
+    }
+    let key = cx.str("next");
+    next.set_name(key);
+    let _ = it.create_data_property(cx.scope, key.into(), next.into());
+    let tag = v8::Symbol::get_to_string_tag(cx.scope);
+    let label = cx.str(&format!("{name} Iterator"));
+    let attrs = v8::PropertyAttribute::READ_ONLY | v8::PropertyAttribute::DONT_ENUM;
+    let _ = it.define_own_property(cx.scope, tag.into(), label.into(), attrs);
+    Ok(cx.keep(it.into()))
+}
+
+/// `%IteratorPrototype%`: an array iterator's prototype's prototype.
+fn iterator_prototype<'s>(cx: &mut Cx<'_, 's, '_>) -> Option<v8::Local<'s, v8::Value>> {
+    let arr = v8::Array::new(cx.scope, 0);
+    let sym = v8::Symbol::get_iterator(cx.scope);
+    let f = v8::Local::<v8::Function>::try_from(arr.get(cx.scope, sym.into())?).ok()?;
+    let it = v8::Local::<v8::Object>::try_from(f.call(cx.scope, arr.into(), &[])?).ok()?;
+    let own = v8::Local::<v8::Object>::try_from(it.get_prototype(cx.scope)?).ok()?;
+    own.get_prototype(cx.scope)
+}
+
+fn live_next(
+    scope: &mut v8::PinScope,
+    args: v8::FunctionCallbackArguments,
+    mut rv: v8::ReturnValue,
+) {
+    call(scope, &args, &mut rv, |cx, args| {
+        let state = v8::Local::<v8::Array>::try_from(args.data()).map_err(|_| illegal())?;
+        let field = |i| state.get_index(cx.scope, i).ok_or_else(illegal);
+        let (owner, at, kind) = (field(0)?, field(1)?, field(2)?);
+        let (at, kind) = (
+            at.uint32_value(cx.scope).unwrap_or(0),
+            kind.uint32_value(cx.scope).unwrap_or(0),
+        );
+        let this = unwrap_any(cx, owner).map(|(o, _)| o).ok_or_else(illegal)?;
+        let entry = pair(cx, this, at as usize)?;
+        let done = entry.is_none();
+        let value: v8::Local<v8::Value> = match entry {
+            None => v8::undefined(cx.scope).into(),
+            Some((k, v)) => {
+                let next = v8::Integer::new_from_unsigned(cx.scope, at + 1);
+                state.set_index(cx.scope, 1, next.into());
+                match kind {
+                    k_ if k_ == Iter::Keys as u32 => cx.str(&k).into(),
+                    k_ if k_ == Iter::Values as u32 => cx.js_value(v),
+                    _ => {
+                        let pair = [cx.str(&k).into(), cx.js_value(v)];
+                        v8::Array::new_with_elements(cx.scope, &pair).into()
+                    }
+                }
+            }
+        };
+        let r = v8::Object::new(cx.scope);
+        let (vk, dk) = (cx.str("value"), cx.str("done"));
+        let done = v8::Boolean::new(cx.scope, done);
+        r.create_data_property(cx.scope, vk.into(), value);
+        r.create_data_property(cx.scope, dk.into(), done.into());
+        let r = cx.keep(r.into());
+        cx.ret(r)
+    });
+}
+
+/// `forEach(callback, thisArg)` of an `iterable<K, V>`: `callback(value, key, object)`.
+pub fn live_for_each(
+    cx: &mut Cx<'_, '_, '_>,
+    args: &v8::FunctionCallbackArguments,
+    this: Obj,
+) -> R<()> {
+    let Ok(f) = v8::Local::<v8::Function>::try_from(args.get(0)) else {
+        return Err(Error::Type(
+            "forEach: the callback is not a function".into(),
+        ));
+    };
+    let this_arg = args.get(1);
+    let obj: v8::Local<v8::Value> = args.this().into();
+    let mut i = 0;
+    while let Some((k, v)) = pair(cx, this, i)? {
+        let a = [cx.js_value(v), cx.str(&k).into(), obj];
+        // An exception propagates to the caller as is.
+        f.call(cx.scope, this_arg, &a).ok_or(Error::Terminated)?;
+        i += 1;
     }
     Ok(())
 }
@@ -1070,29 +1219,143 @@ pub fn obj(cx: &mut Cx<'_, '_, '_>, v: v8::Local<'_, v8::Value>, iface: Iface) -
         .map_err(|_| Error::Type(format!("parameter is not of type '{}'.", iface.name())))
 }
 
-/// `sequence<T>`.
+/// Most items a sequence argument holds: past it the call throws instead of filling memory
+/// (an iterator may never end).
+const MAX_ITEMS: u32 = 1 << 22;
+
+fn too_many() -> Error {
+    Error::Range(format!("A sequence holds at most {MAX_ITEMS} items here."))
+}
+
+/// `sequence<T>`: any iterable, by its `@@iterator` (arrays are read directly).
 pub fn seq<T>(
     cx: &mut Cx<'_, '_, '_>,
     v: v8::Local<'_, v8::Value>,
     mut each: impl FnMut(&mut Cx<'_, '_, '_>, v8::Local<'_, v8::Value>) -> R<T>,
 ) -> R<Vec<T>> {
-    let Ok(o) = v8::Local::<v8::Object>::try_from(v) else {
+    let mut out = Vec::new();
+    if let Ok(a) = v8::Local::<v8::Array>::try_from(v) {
+        if a.length() > MAX_ITEMS {
+            return Err(too_many());
+        }
+        let mut i = 0;
+        // The length is read each time: a getter may change it.
+        while i < a.length() {
+            let item = {
+                let scope = &mut *cx.scope;
+                v8::tc_scope!(let tc, scope);
+                match a.get_index(tc, i) {
+                    Some(x) => v8::Global::new(tc, x),
+                    None => return Err(rethrow(tc)),
+                }
+            };
+            let item = cx.local(&item);
+            out.push(each(cx, item)?);
+            i += 1;
+        }
+        return Ok(out);
+    }
+    let Some(method) = iterator_method(cx, v)? else {
         return Err(Error::Type(
             "The provided value cannot be converted to a sequence.".into(),
         ));
     };
-    let len_key = cx.str("length");
-    let len = o
-        .get(cx.scope, len_key.into())
-        .and_then(|l| l.uint32_value(cx.scope))
-        .unwrap_or(0)
-        .min(100_000);
-    let mut out = Vec::new();
-    for i in 0..len {
-        let item = o
-            .get_index(cx.scope, i)
-            .unwrap_or_else(|| v8::undefined(cx.scope).into());
+    let it = call_method(cx, method, v)?;
+    let Ok(it) = v8::Local::<v8::Object>::try_from(it) else {
+        return Err(Error::Type("The iterator is not an object.".into()));
+    };
+    let next = get(cx, it, "next")?;
+    let Ok(next) = v8::Local::<v8::Function>::try_from(next) else {
+        return Err(Error::Type("The iterator has no 'next' function.".into()));
+    };
+    for _ in 0..=MAX_ITEMS {
+        let step = call_method(cx, next, it.into())?;
+        let Ok(step) = v8::Local::<v8::Object>::try_from(step) else {
+            return Err(Error::Type("The iterator result is not an object.".into()));
+        };
+        if get(cx, step, "done")?.boolean_value(cx.scope) {
+            return Ok(out);
+        }
+        let item = get(cx, step, "value")?;
         out.push(each(cx, item)?);
+    }
+    Err(too_many())
+}
+
+/// An object's `@@iterator` method; `None` when it has none.
+fn iterator_method<'s>(
+    cx: &mut Cx<'_, 's, '_>,
+    v: v8::Local<'_, v8::Value>,
+) -> R<Option<v8::Local<'s, v8::Function>>> {
+    let Ok(o) = v8::Local::<v8::Object>::try_from(v) else {
+        return Ok(None);
+    };
+    let sym = v8::Symbol::get_iterator(cx.scope);
+    let f = {
+        let scope = &mut *cx.scope;
+        v8::tc_scope!(let tc, scope);
+        match o.get(tc, sym.into()) {
+            Some(f) => v8::Global::new(tc, f),
+            None => return Err(rethrow(tc)),
+        }
+    };
+    let f = cx.local(&f);
+    if f.is_null_or_undefined() {
+        return Ok(None);
+    }
+    v8::Local::<v8::Function>::try_from(f)
+        .map(Some)
+        .map_err(|_| Error::Type("The object's @@iterator is not a function.".into()))
+}
+
+/// Calls `f` on `this` without arguments; what it throws is an error to pass on.
+fn call_method<'s>(
+    cx: &mut Cx<'_, 's, '_>,
+    f: v8::Local<'_, v8::Function>,
+    this: v8::Local<'_, v8::Value>,
+) -> R<v8::Local<'s, v8::Value>> {
+    let r = {
+        let scope = &mut *cx.scope;
+        v8::tc_scope!(let tc, scope);
+        match f.call(tc, this, &[]) {
+            Some(r) => v8::Global::new(tc, r),
+            None => return Err(rethrow(tc)),
+        }
+    };
+    Ok(cx.local(&r))
+}
+
+/// `(sequence<sequence<USVString>> or record<USVString, USVString>)`: the pairs of `Headers` and
+/// `URLSearchParams`.
+pub fn string_pairs(
+    cx: &mut Cx<'_, '_, '_>,
+    v: v8::Local<'_, v8::Value>,
+    what: &str,
+) -> R<Vec<(String, String)>> {
+    let Ok(obj) = v8::Local::<v8::Object>::try_from(v) else {
+        return Err(Error::Type(format!(
+            "The provided value is not a sequence or record of {what} pairs."
+        )));
+    };
+    if v.is_array() || iterator_method(cx, v)?.is_some() {
+        return seq(cx, v, |cx, p| seq(cx, p, string))?
+            .into_iter()
+            .map(|p| {
+                <[String; 2]>::try_from(p)
+                    .map(|[k, v]| (k, v))
+                    .map_err(|_| Error::Type(format!("Each {what} pair must have two items.")))
+            })
+            .collect();
+    }
+    let keys = obj
+        .get_own_property_names(cx.scope, v8::GetPropertyNamesArgs::default())
+        .ok_or(Error::Terminated)?;
+    let mut out = Vec::new();
+    for i in 0..keys.length() {
+        let k = keys.get_index(cx.scope, i).ok_or(Error::Terminated)?;
+        let name = string(cx, k)?;
+        let value = get(cx, obj, &name)?;
+        out.push((name, string(cx, value)?));
     }
     Ok(out)
 }
@@ -1257,19 +1520,15 @@ fn target(this: Obj) -> R<Target> {
 
 /// Reads an event handler IDL attribute (`onclick`).
 pub fn handler_get(cx: &mut Cx<'_, '_, '_>, this: Obj, event: &str) -> R<Option<Value>> {
-    let t = target(this)?;
-    let w = cx.world;
-    Ok(cx
-        .st()
-        .handlers
-        .get(&(w, t, event.to_string()))
-        .map(|h| h.callback.clone()))
+    let t = crate::dom::event_target::handler_target(cx, target(this)?, event);
+    Ok(crate::dom::event_target::handler_of(cx, t, event).and_then(|h| h.callback))
 }
 
 /// Writes an event handler IDL attribute.
 pub fn handler_set(cx: &mut Cx<'_, '_, '_>, this: Obj, event: &str, v: Option<Value>) -> R<()> {
-    let t = target(this)?;
+    let t = crate::dom::event_target::handler_target(cx, target(this)?, event);
     let w = cx.world;
+    let attr = crate::dom::event_target::handler_attr(cx, t, event).map(|(_, text)| text);
     let mut st = cx.st();
     match v {
         Some(f) => {
@@ -1282,6 +1541,7 @@ pub fn handler_set(cx: &mut Cx<'_, '_, '_>, this: Obj, event: &str, v: Option<Va
                     cb: f.clone(),
                     capture: false,
                     once: false,
+                    passive: false,
                     removed: std::rc::Rc::new(std::cell::Cell::new(false)),
                     handler: Some(w),
                 });
@@ -1289,13 +1549,27 @@ pub fn handler_set(cx: &mut Cx<'_, '_, '_>, this: Obj, event: &str, v: Option<Va
             st.handlers.insert(
                 (w, t, event.to_string()),
                 crate::realm::Handler {
-                    callback: f,
+                    callback: Some(f),
+                    attr,
                     inline_node: None,
                 },
             );
         }
         None => {
-            st.handlers.remove(&(w, t, event.to_string()));
+            let key = (w, t, event.to_string());
+            // `null` beside a content attribute hides it.
+            if attr.is_some() {
+                st.handlers.insert(
+                    key,
+                    crate::realm::Handler {
+                        callback: None,
+                        attr,
+                        inline_node: None,
+                    },
+                );
+            } else {
+                st.handlers.remove(&key);
+            }
             if let Some(list) = st.listeners.get_mut(&t) {
                 list.retain(|l| {
                     let place = l.handler == Some(w) && l.ty == event;

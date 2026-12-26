@@ -281,7 +281,7 @@ members = ["style"]
 
 [HTMLInputElement]
 members = [
-  "valueAsNumber", "files", "value", "checked", "indeterminate", "defaultValue", "type", "select", "form", "labels", "willValidate",
+  "valueAsNumber", "stepUp", "stepDown", "files", "value", "checked", "indeterminate", "defaultValue", "type", "select", "form", "labels", "willValidate",
   "validity", "validationMessage", "checkValidity", "reportValidity", "setCustomValidity",
   "selectionStart", "selectionEnd", "selectionDirection", "setSelectionRange",
 ]
@@ -515,7 +515,7 @@ members = ["length", "item", "namedItem"]
 members = []
 
 [HTMLOptionsCollection]
-members = []
+members = ["length", "selectedIndex"]
 
 [DOMTokenList]
 members = ["length", "item", "contains", "add", "remove", "toggle", "replace", "value"]
@@ -599,7 +599,7 @@ members = ["closePath", "moveTo", "lineTo", "quadraticCurveTo", "bezierCurveTo",
 members = ["constructor", "append", "delete", "get", "getSetCookie", "has", "set", "iterable"]
 
 [Body]
-members = ["bodyUsed", "arrayBuffer", "bytes", "json", "text", "blob"]
+members = ["body", "bodyUsed", "arrayBuffer", "bytes", "json", "text", "blob", "formData"]
 
 [Request]
 members = [
@@ -648,9 +648,9 @@ members = [
 [FormData]
 members = ["constructor", "append", "delete", "get", "getAll", "has", "set", "iterable"]
 
-# File API: blobs, files, file inputs' lists and readers (no `blob:` URLs, no streams).
+# File API: blobs, files, file inputs' lists and readers.
 [Blob]
-members = ["constructor", "size", "type", "slice", "text", "arrayBuffer", "bytes"]
+members = ["constructor", "size", "type", "slice", "stream", "text", "arrayBuffer", "bytes"]
 
 [File]
 members = ["constructor", "name", "lastModified"]
@@ -764,6 +764,9 @@ members = ["length", "scrollRestoration", "state", "go", "back", "forward", "pus
 [PopStateEvent]
 members = ["constructor", "state", "hasUAVisualTransition"]
 
+[HashChangeEvent]
+members = ["constructor", "oldURL", "newURL"]
+
 [MessageEvent]
 members = ["constructor", "data", "origin", "lastEventId", "source", "ports"]
 
@@ -807,7 +810,7 @@ members = ["inlineSize", "blockSize"]
 members = ["timeRemaining", "didTimeout"]
 
 [HTMLImageElement]
-members = ["Image", "loading"]
+members = ["Image", "loading", "complete"]
 
 [HTMLTableElement]
 members = ["rows", "tBodies"]
@@ -887,7 +890,7 @@ members = [
   "setEndBefore", "setEndAfter", "collapse", "selectNode", "selectNodeContents",
   "compareBoundaryPoints", "deleteContents", "extractContents", "cloneContents", "insertNode",
   "surroundContents", "cloneRange", "detach", "isPointInRange", "comparePoint", "intersectsNode",
-  "toString", "getClientRects", "getBoundingClientRect",
+  "toString", "getClientRects", "getBoundingClientRect", "createContextualFragment",
 ]
 
 [StaticRange]

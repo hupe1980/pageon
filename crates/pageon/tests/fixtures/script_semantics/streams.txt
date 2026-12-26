@@ -1,0 +1,8 @@
+Response(stream): hello
+null body: 
+2nd text of null body ok
+locked true
+text while locked rejects
+bodyUsed true
+Blob(Set) size want 2: 2
+

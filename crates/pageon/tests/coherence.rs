@@ -338,6 +338,7 @@ fn floods_stay_within_the_engine_s_limits() {
         "{:?}",
         doc.summary()
     );
+    assert_eq!(doc.summary().pending_requests, 0, "{:?}", doc.summary());
 }
 
 #[test]

@@ -967,7 +967,7 @@ fn insert_paragraph(cx: &Cx<'_, '_, '_>, host: NodeId, p: Boundary) -> R<Boundar
     let (container, new) = if block == host {
         (host, new_element(cx, "div"))
     } else {
-        let copy = crate::dom::copy_within(&mut cx.dom_mut(), block, false).ok_or_else(gone)?;
+        let copy = cx.dom_mut().copy(None, block, false).ok_or_else(gone)?;
         (block, copy)
     };
     let end = Boundary::new(container, cx.dom().node_length(container));

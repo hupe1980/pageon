@@ -18,7 +18,8 @@ debounced search settles in milliseconds of wall time, and always in the same or
 
 Within one task the clock stands still, except for a script that waits for it: after 10,000 reads
 in a task, each further read moves it by 1/128 ms. Counted in reads, not in real time, so a
-replay sees the same times.
+replay sees the same times. Each message a page posts to itself moves it as far, so a page that
+does this without end still reaches its timers.
 
 Pages see UTC, caged and in-process, on every machine: replays agree, and pages learn nothing
 about where you are. (A program embedding the Rust library keeps its process's time zone.)

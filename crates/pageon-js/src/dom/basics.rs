@@ -97,7 +97,7 @@ pub(crate) fn inert_document(cx: &Cx<'_, '_, '_>, html: &str) -> NodeId {
     let doc = dom.create(NodeData::Document);
     let mut kids = Vec::new();
     for c in parsed.children(parsed.root()).collect::<Vec<_>>() {
-        if let Some(n) = crate::dom::import(&mut dom, &parsed, c) {
+        if let Some(n) = dom.copy(Some(&parsed), c, true) {
             let _ = dom.append(doc, n);
             kids.push(n);
         }
@@ -161,11 +161,13 @@ fn port<T>(cx: &Cx<'_, '_, '_>, id: u32, f: impl FnOnce(&mut Port) -> T) -> R<T>
 /// Queues `data` for the port as a task (delivered by the engine in posting order).
 fn queue(cx: &Cx<'_, '_, '_>, to: u32, data: Value, ports: Vec<u32>) {
     let realm = cx.realm.id;
-    cx.realm
-        .shared
-        .borrow_mut()
-        .port_mail
-        .push_back((realm, to, data, ports));
+    let mail = crate::realm::Mail::Port {
+        realm,
+        to,
+        data,
+        ports,
+    };
+    cx.realm.shared.borrow_mut().post(mail);
 }
 
 /// Hands a message to a port: queued as a task once the port started, kept until then.
@@ -376,7 +378,9 @@ fn send_remote(cx: &mut Cx<'_, '_, '_>, g: u64, data: Vec<u8>, ports: Vec<u64>) 
     }
     match link.home {
         Some((to, _, _)) => {
+            let sent = crate::frames::sent(cx);
             let full = f.enqueue(crate::frames::Message {
+                sent,
                 from: own,
                 to,
                 origin,

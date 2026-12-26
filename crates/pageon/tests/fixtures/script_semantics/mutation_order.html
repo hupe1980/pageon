@@ -1,0 +1,8 @@
+<!doctype html><body><pre id=o></pre><script>const log=(...a)=>{o.append(a.join(" ")+"\n")};window.onerror=(m)=>{log("ERR",m)};window.onunhandledrejection=e=>log("UNHANDLED",e.reason);</script><script>const d=document.createElement("div");document.body.append(d);
+const early=document.createElement("p");
+new MutationObserver(()=>{}).observe(document.head,{childList:true});
+d.append(early);
+const mo=new MutationObserver(rs=>log("MO",rs.length,rs.map(r=>r.type+":"+r.target.nodeName+":"+[...r.addedNodes].map(n=>n.nodeName)).join(" | ")));
+mo.observe(d,{childList:true,subtree:true,attributes:true});
+const s=document.createElement("section");s.setAttribute("a","1");s.append("hi");d.append(s);
+Promise.resolve().then(()=>log("p1")).then(()=>log("p2")).then(()=>log("p3"));</script>

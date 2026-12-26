@@ -2,7 +2,7 @@
 
 use crate::cv::{self, Cx, Error, Obj, R, Value};
 use crate::generated::{Iface, ScrollToOptions};
-use crate::realm::{Slot, Timer};
+use crate::realm::{MAX_NESTING, Slot, Timer};
 
 fn viewport(cx: &Cx<'_, '_, '_>) -> (i32, i32) {
     let v = cx.st().viewport;
@@ -417,7 +417,9 @@ pub mod window_or_worker_global_scope {
     }
 
     fn timer(cx: &mut Cx<'_, '_, '_>, cb: Value, ms: i32, args: Vec<Value>, repeat: bool) -> i32 {
-        let delay = f64::from(ms.max(0));
+        let nesting = cx.realm.shared.borrow().nesting;
+        let least = if nesting >= MAX_NESTING { 4.0 } else { 0.0 };
+        let delay = f64::from(ms.max(0)).max(least);
         let t = Timer {
             id: 0,
             realm: cx.realm.id,
@@ -427,6 +429,7 @@ pub mod window_or_worker_global_scope {
             frame: false,
             idle: false,
             caused: false,
+            nesting,
         };
         let id = cx.realm.shared.borrow_mut().schedule(t, delay);
         i32::try_from(id).unwrap_or(i32::MAX)
@@ -479,8 +482,7 @@ pub mod window_or_worker_global_scope {
     }
 
     pub fn get_is_secure_context(cx: &mut Cx<'_, '_, '_>, _this: Obj) -> R<bool> {
-        let o = cx.st().origin.clone();
-        Ok(o.starts_with("https:") || o.contains("://localhost") || o.contains("://127.0.0.1"))
+        Ok(pageon_net::site::trustworthy(&cx.st().client.url))
     }
 
     /// `reportError(e)`: reported as an uncaught exception is (a page error).
@@ -578,6 +580,7 @@ pub mod animation_frame_provider {
             frame: true,
             idle: false,
             caused: false,
+            nesting: 0,
         };
         Ok(sh.schedule(t, delay))
     }
@@ -693,6 +696,18 @@ pub mod location {
     }
 
     pub fn set_hash(cx: &mut Cx<'_, '_, '_>, _this: Obj, v: String) -> R<()> {
+        // The fragment it has already is no navigation.
+        let same = {
+            let st = cx.st();
+            url::Url::parse(&st.url).is_ok_and(|u| {
+                let mut to = u.clone();
+                url::quirks::set_hash(&mut to, &v);
+                to.fragment().unwrap_or_default() == u.fragment().unwrap_or_default()
+            })
+        };
+        if same {
+            return Ok(());
+        }
         set_part(cx, |u| url::quirks::set_hash(u, &v))
     }
 

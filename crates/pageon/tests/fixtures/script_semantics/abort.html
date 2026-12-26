@@ -1,0 +1,10 @@
+<!doctype html><body><pre id=o></pre><script>const log=(...a)=>{o.append(a.join(" ")+"\n")};window.onerror=(m)=>{log("ERR",m)};window.onunhandledrejection=e=>log("UNHANDLED",e.reason);const T=async(n,f)=>{try{log(n+":",await f())}catch(e){log(n+": THROW",e.name,e.message)}};</script>
+<script>(async()=>{
+const c=new AbortController();const f=fetch("/slow",{signal:c.signal});c.abort();try{await f;log("resolved")}catch(e){log(e.name,c.signal.reason===e)}
+const why=new Error("why");const d=new AbortController();const g=fetch("/slow",{signal:d.signal});d.abort(why);try{await g}catch(e){log(e===why)}
+try{await fetch("/slow",{signal:AbortSignal.abort()})}catch(e){log("already",e.name)}
+const a=new AbortController(),b=new AbortController();const any=AbortSignal.any([a.signal,b.signal]);const chain=AbortSignal.any([any]);const l=[];any.onabort=()=>l.push("any",chain.aborted);chain.onabort=()=>l.push("chain");a.signal.onabort=()=>l.push("a",any.aborted);a.abort("r");b.abort("x");log(l.join(),any.reason,chain.reason);
+const x=new XMLHttpRequest();const ev=[];for(const n of ["loadstart","readystatechange","abort","error","load","loadend"])x.addEventListener(n,()=>ev.push(n+x.readyState));x.open("GET","/slow");x.send();x.abort();ev.push("state"+x.readyState);await new Promise(r=>setTimeout(r,20));log(ev.join());
+const y=new XMLHttpRequest();y.open("GET","/slow");y.onload=()=>log("y1");y.send();y.open("GET","/fast");y.onload=()=>log("y2",y.status);y.send();
+const rq=new Request("/fast",{signal:AbortSignal.abort("q")});log(rq.signal.aborted,rq.signal.reason);
+})()</script>

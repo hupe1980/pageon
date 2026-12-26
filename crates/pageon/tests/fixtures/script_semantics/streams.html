@@ -1,0 +1,5 @@
+<!doctype html><body><pre id=o></pre><script>const log=(...a)=>{o.append(a.join(" ")+"\n")};window.onerror=(m)=>{log("ERR",m)};window.onunhandledrejection=e=>log("UNHANDLED",e.reason);</script><script>(async()=>{const s=new ReadableStream({start(c){c.enqueue(new TextEncoder().encode("hello"));c.close()}});log("Response(stream):",await new Response(s).text());
+log("null body:",new Response(null).body);const r=new Response();await r.text();try{await r.text();log("2nd text of null body ok")}catch(e){log("2nd text of null body:",e.message)}
+const r2=new Response("abc");const rd=r2.body.getReader();log("locked",r2.body.locked);try{log("text while locked:",await r2.text())}catch(e){log("text while locked rejects")}
+const r3=new Response("abc");await r3.text();log("bodyUsed",r3.bodyUsed);
+const b=new Blob(new Set(["a","b"]));log("Blob(Set) size want 2:",b.size)})()</script>

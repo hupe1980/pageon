@@ -87,7 +87,7 @@ pub(crate) fn notify(cx: &mut Cx<'_, '_, '_>, exposed: &[String]) {
             .filter_map(|(i, _)| u32::try_from(i).ok())
             .collect();
         for to in targets {
-            let m = mail(own, to, &origin, Kind::ToolChange);
+            let m = mail(cx, own, to, &origin, Kind::ToolChange);
             if f.enqueue(m) == Err(true) {
                 full = true;
             }
@@ -98,8 +98,9 @@ pub(crate) fn notify(cx: &mut Cx<'_, '_, '_>, exposed: &[String]) {
     }
 }
 
-fn mail(from: u32, to: u32, origin: &str, kind: Kind) -> Message {
+fn mail(cx: &Cx<'_, '_, '_>, from: u32, to: u32, origin: &str, kind: Kind) -> Message {
     Message {
+        sent: crate::frames::sent(cx),
         from,
         to,
         origin: origin.to_string(),
@@ -117,7 +118,7 @@ fn answer(cx: &mut Cx<'_, '_, '_>, to: u32, kind: Kind) {
     frames
         .borrow_mut()
         .mailbox
-        .push_back(mail(own, to, &origin, kind));
+        .push_back(mail(cx, own, to, &origin, kind));
 }
 
 /// `ModelContext.getTools(options)`.
@@ -332,6 +333,7 @@ fn start(
     f.execution_seq += 1;
     let uuid = f.execution_seq;
     let queued = f.enqueue(mail(
+        cx,
         own,
         owner,
         &caller,

@@ -5,6 +5,7 @@
 pub mod animations;
 pub(crate) mod basics;
 pub mod blobs;
+pub(crate) mod bodies;
 mod canvas;
 mod collections;
 pub(crate) mod credentials;
@@ -80,8 +81,8 @@ pub use globals::{
 pub use html::{
     html_anchor_element, html_button_element, html_dialog_element, html_form_element,
     html_hyperlink_element_utils, html_input_element, html_link_element, html_media_element,
-    html_option_element, html_script_element, html_select_element, html_table_element,
-    html_template_element, html_text_area_element, hyperlink_element_utils,
+    html_option_element, html_options_collection, html_script_element, html_select_element,
+    html_table_element, html_template_element, html_text_area_element, hyperlink_element_utils,
 };
 pub use intersection::{intersection_observer, intersection_observer_entry};
 pub use nodes::{
@@ -99,7 +100,7 @@ pub use platform_apis::{
     permission_status, permissions, plugin, plugin_array, screen_orientation, user_activation,
 };
 pub use popover::popover_target_attributes;
-pub use session::{history, pop_state_event};
+pub use session::{hash_change_event, history, pop_state_event};
 pub use shadow::{html_slot_element, shadow_root, slottable};
 pub use traversal::{node_iterator, tree_walker};
 pub use xml::xml_serializer;
@@ -108,6 +109,7 @@ pub use basics::{
     css, dom_parser, input_event, message_channel, message_event_target, message_port, screen,
 };
 pub use blobs::{blob, file, file_list, file_reader};
+pub use bodies::body;
 pub use credentials::{
     authenticator_assertion_response, authenticator_attestation_response, authenticator_response,
     credential, public_key_credential,
@@ -120,8 +122,7 @@ pub use navigation_timing::{
     performance_timing,
 };
 pub use net::{
-    abort_controller, abort_signal, body, headers, progress_event, request, response,
-    xml_http_request,
+    abort_controller, abort_signal, headers, progress_event, request, response, xml_http_request,
 };
 pub use ranges::{abstract_range, caret_position, range, static_range};
 pub use realtime::{close_event, event_source, web_socket};
@@ -268,104 +269,22 @@ pub(crate) fn create_named(dom: &mut Dom, name: QualName, attrs: Vec<Attribute>)
     })
 }
 
-/// A deep copy of `node` (from `src`) into `dst`, detached.
-pub(crate) fn import(dst: &mut Dom, src: &Dom, node: NodeId) -> Option<NodeId> {
-    let data = match &src.get(node)?.data {
-        NodeData::Element {
-            name,
-            attrs,
-            template_contents,
-            ..
-        } => {
-            let tc = template_contents.and_then(|t| import(dst, src, t));
-            NodeData::Element {
-                name: name.clone(),
-                attrs: attrs.clone(),
-                template_contents: tc,
-                mathml_annotation_xml_integration_point: false,
-            }
-        }
-        other => other.clone(),
-    };
-    let copy = dst.create(data);
-    for c in src.children(node).collect::<Vec<_>>() {
-        if let Some(cc) = import(dst, src, c) {
-            let _ = dst.append(copy, cc);
-        }
-    }
-    Some(copy)
-}
-
-/// A copy of `node` within the same document (with its subtree when `deep`), detached.
-/// Copies a node (and its subtree when `deep`) from another document into `dst`.
-pub(crate) fn copy_between(src: &Dom, node: NodeId, dst: &mut Dom, deep: bool) -> Option<NodeId> {
-    let data = match src.get(node)?.data.clone() {
-        NodeData::Element {
-            name,
-            attrs,
-            template_contents,
-            ..
-        } => {
-            let tc = template_contents
-                .filter(|_| deep)
-                .and_then(|t| copy_between(src, t, dst, true));
-            NodeData::Element {
-                name,
-                attrs,
-                template_contents: tc,
-                mathml_annotation_xml_integration_point: false,
-            }
-        }
-        other => other,
-    };
-    let copy = dst.create(data);
-    if let Some(s) = src.control(node).cloned() {
-        *dst.control_mut(copy) = s;
-    }
-    if deep {
-        for c in src.children(node) {
-            if let Some(cc) = copy_between(src, c, dst, true) {
-                let _ = dst.append(copy, cc);
-            }
-        }
-    }
-    Some(copy)
-}
-
-pub(crate) fn copy_within(dom: &mut Dom, node: NodeId, deep: bool) -> Option<NodeId> {
-    let data = match dom.get(node)?.data.clone() {
-        NodeData::Element {
-            name,
-            attrs,
-            template_contents,
-            ..
-        } => {
-            let tc = template_contents
-                .filter(|_| deep)
-                .and_then(|t| copy_within(dom, t, true));
-            NodeData::Element {
-                name,
-                attrs,
-                template_contents: tc,
-                mathml_annotation_xml_integration_point: false,
-            }
-        }
-        other => other,
-    };
-    let copy = dom.create(data);
-    if deep {
-        for c in dom.children(node).collect::<Vec<_>>() {
-            if let Some(cc) = copy_within(dom, c, true) {
-                let _ = dom.append(copy, cc);
-            }
-        }
-    }
-    Some(copy)
-}
-
 /// Parses `html` as `innerHTML` of an element with local name `context`; the new nodes are
 /// detached in the realm's document, in order. Scripts in them never run.
 pub(crate) fn parse_fragment_into(
+    cx: &Cx<'_, '_, '_>,
+    context: &str,
+    svg: bool,
+    html: &str,
+) -> Vec<NodeId> {
+    let out = parse_running(cx, context, svg, html);
+    mark_scripts_started(cx, &out);
+    out
+}
+
+/// [`parse_fragment_into`], but scripts in the markup run once inserted
+/// (`createContextualFragment`).
+pub(crate) fn parse_running(
     cx: &Cx<'_, '_, '_>,
     context: &str,
     svg: bool,
@@ -383,18 +302,23 @@ pub(crate) fn parse_fragment_into(
     let mut dom = cx.dom_mut();
     let mut out = Vec::new();
     for c in frag.children(holder).collect::<Vec<_>>() {
-        if let Some(n) = import(&mut dom, &frag, c) {
+        if let Some(n) = dom.copy(Some(&frag), c, true) {
             out.push(n);
         }
     }
-    drop(dom);
-    mark_scripts_started(cx, &out);
     out
+}
+
+/// A copy of a node of this realm (`deep`: with its subtree), detached.
+pub(crate) fn copy_of(cx: &Cx<'_, '_, '_>, node: NodeId, deep: bool) -> R<NodeId> {
+    let copy = cx.dom_mut().copy(None, node, deep).ok_or_else(gone)?;
+    copy_started(cx, node, copy);
+    Ok(copy)
 }
 
 /// A clone keeps its scripts' "already started" flag (HTML's cloning steps), so a script that
 /// `innerHTML` made inert stays inert when cloned and inserted. `copy` is a copy of `original`.
-pub(crate) fn copy_started(cx: &Cx<'_, '_, '_>, original: NodeId, copy: NodeId) {
+fn copy_started(cx: &Cx<'_, '_, '_>, original: NodeId, copy: NodeId) {
     let dom = cx.dom();
     let enter = |r| {
         dom.traverse(r).filter_map(|e| match e {

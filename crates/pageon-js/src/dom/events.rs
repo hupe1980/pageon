@@ -90,10 +90,16 @@ pub mod event_target {
     ) -> R<()> {
         let Some(cb) = cb else { return Ok(()) };
         let t = target(this)?;
-        let (capture, once) = match options {
-            OrBool::Bool(b) => (b, false),
-            OrBool::Dict(d) => (d.capture, d.once),
+        let (capture, once, passive, signal) = match options {
+            OrBool::Bool(b) => (b, false, None, None),
+            OrBool::Dict(d) => (d.capture, d.once, d.passive, d.signal),
         };
+        if let Some(s) = signal
+            && crate::dom::abort_signal::get_aborted(cx, s)?
+        {
+            return Ok(());
+        }
+        let passive = passive.unwrap_or_else(|| passive_by_default(cx, t, &ty));
         let cb_local = cx.local(&cb);
         let mut st = cx.st();
         super::super::animations::listens(&mut st, &ty);
@@ -104,17 +110,38 @@ pub mod event_target {
                 other.strict_equals(cb_local)
             }
         });
-        if !exists {
-            list.push(Listener {
-                ty,
-                cb,
-                capture,
-                once,
-                removed: Rc::new(Cell::new(false)),
-                handler: None,
-            });
+        if exists {
+            return Ok(());
         }
-        Ok(())
+        let removed = Rc::new(Cell::new(false));
+        list.push(Listener {
+            ty,
+            cb,
+            capture,
+            once,
+            passive,
+            removed: removed.clone(),
+            handler: None,
+        });
+        drop(st);
+        match signal {
+            Some(s) => crate::dom::net::follow(cx, s, t, removed),
+            None => Ok(()),
+        }
+    }
+
+    /// Listeners that would hold up scrolling are passive where a page puts them on all of
+    /// it (DOM's default passive value).
+    fn passive_by_default(cx: &Cx<'_, '_, '_>, t: Target, ty: &str) -> bool {
+        matches!(ty, "touchstart" | "touchmove" | "wheel" | "mousewheel")
+            && match t {
+                Target::Window => true,
+                Target::Node(n) => {
+                    let dom = cx.dom();
+                    n == dom.root() || dom.parent(n) == Some(dom.root()) || body_of(cx) == Some(n)
+                }
+                Target::Object(_) => false,
+            }
     }
 
     pub fn remove_event_listener(
@@ -160,73 +187,80 @@ pub mod event_target {
         dispatch(cx, t, event)
     }
 
-    /// The propagation path of a target: the target, its ancestors, then the window for nodes
-    /// in the document (except for `load`, which stops at the document).
-    /// The event path: through a slotted node's slot, and from a shadow root to its host when
-    /// the event is composed (it stops at the root otherwise).
-    fn path(cx: &Cx<'_, '_, '_>, t: Target, ty: &str, composed: bool) -> Vec<Target> {
-        let mut out = vec![t];
-        if let Target::Node(n) = t {
-            let dom = cx.dom();
-            let parent = |c: NodeId| {
-                if let Some(slot) = dom.assigned_slot(c) {
-                    return Some(slot);
+    /// The event path (DOM §2.9), innermost first, each with whether the event is at its target
+    /// there: from a node to its slot or parent, from a shadow root to its host when the event
+    /// is composed, and from the document to the window (except for `load`). At a host the
+    /// event has the host as its target; it ends where that is its related target too, as
+    /// focus that moves within one shadow tree is nobody's business outside.
+    fn path(
+        cx: &Cx<'_, '_, '_>,
+        t: Target,
+        ty: &str,
+        composed: bool,
+        related: Option<Target>,
+    ) -> Vec<(Target, bool)> {
+        let mut out = vec![(t, true)];
+        let Target::Node(n) = t else { return out };
+        let dom = cx.dom();
+        let mut target = n;
+        let mut cur = n;
+        loop {
+            let slot = dom.assigned_slot(cur);
+            let Some(next) = slot.or_else(|| dom.parent(cur)) else {
+                let Some(host) = dom.host(cur).filter(|_| composed) else {
+                    break;
+                };
+                // Leaving the shadow tree the target is in: the host stands for it.
+                let at = dom.root_of(target) == cur;
+                if at {
+                    if let Some(Target::Node(r)) = related
+                        && crate::dom::shadow::retarget(&dom, r, host) == host
+                    {
+                        break;
+                    }
+                    target = host;
                 }
-                match dom.parent(c) {
-                    Some(p) => Some(p),
-                    None if composed => dom.host(c),
-                    None => None,
-                }
+                out.push((Target::Node(host), at));
+                cur = host;
+                continue;
             };
-            let mut cur = parent(n);
-            while let Some(c) = cur {
-                out.push(Target::Node(c));
-                cur = parent(c);
-            }
-            if out.last() == Some(&Target::Node(dom.root())) && ty != "load" {
-                out.push(Target::Window);
-            }
+            out.push((Target::Node(next), false));
+            cur = next;
+        }
+        if cur == dom.root() && ty != "load" {
+            out.push((Target::Window, false));
         }
         out
     }
 
     /// Dispatches `event` at `t`; returns `false` if it was canceled.
     pub fn dispatch(cx: &mut Cx<'_, '_, '_>, t: Target, event: Obj) -> R<bool> {
-        let ty = ev(cx, event, |e| e.ty.clone())?;
-        let bubbles = ev(cx, event, |e| e.bubbles)?;
-        let composed = ev(cx, event, |e| e.composed)?;
+        let (ty, bubbles, composed, related) = ev(cx, event, |e| {
+            (e.ty.clone(), e.bubbles, e.composed, e.related)
+        })?;
+        let path = path(cx, t, &ty, composed, related);
         ev_mut(cx, event, |e| {
             e.dispatching = true;
             e.target = Some(t);
             e.stop = false;
             e.stop_immediate = false;
+            e.path = path.iter().map(|(t, _)| *t).collect();
         })?;
-        let path = path(cx, t, &ty, composed);
-        ev_mut(cx, event, |e| e.path = path.clone())?;
+        let capture = path.iter().rev().map(|&(t, at)| (t, at, true));
+        let bubble = path
+            .iter()
+            .filter(|(_, at)| *at || bubbles)
+            .map(|&(t, at)| (t, at, false));
         let mut result = Ok(());
-        // Capture: from the window down to the target's parent.
-        for (i, &cur) in path.iter().enumerate().rev() {
-            if i == 0 {
-                break;
-            }
-            result = invoke(cx, cur, event, &ty, 1, Some(true));
+        for (cur, at, capture) in capture.chain(bubble) {
+            let phase = match (at, capture) {
+                (true, _) => 2,
+                (false, true) => 1,
+                (false, false) => 3,
+            };
+            result = invoke(cx, cur, event, &ty, phase, capture);
             if result.is_err() || ev(cx, event, |e| e.stop)? {
                 break;
-            }
-        }
-        if result.is_ok() && !ev(cx, event, |e| e.stop)? {
-            // At target: capture listeners, then the rest.
-            result = invoke(cx, t, event, &ty, 2, Some(true));
-            if result.is_ok() && !ev(cx, event, |e| e.stop_immediate)? {
-                result = invoke(cx, t, event, &ty, 2, Some(false));
-            }
-            if bubbles {
-                for &cur in path.iter().skip(1) {
-                    if result.is_err() || ev(cx, event, |e| e.stop)? {
-                        break;
-                    }
-                    result = invoke(cx, cur, event, &ty, 3, Some(false));
-                }
             }
         }
         ev_mut(cx, event, |e| {
@@ -244,7 +278,7 @@ pub mod event_target {
         event: Obj,
         ty: &str,
         phase: u16,
-        capture: Option<bool>,
+        capture: bool,
     ) -> R<()> {
         ev_mut(cx, event, |e| {
             e.phase = phase;
@@ -256,14 +290,14 @@ pub mod event_target {
             .get(&cur)
             .map(|l| {
                 l.iter()
-                    .filter(|l| l.ty == ty && capture.is_none_or(|c| l.capture == c))
+                    .filter(|l| l.ty == ty && l.capture == capture)
                     .cloned()
                     .collect()
             })
             .unwrap_or_default();
         // Event handlers run in the place they were first set; one without a place (a content
         // attribute, `onclick="…"`, set as the page parsed) runs before the listeners.
-        if capture != Some(true) {
+        if !capture {
             let worlds = u32::try_from(cx.realm.worlds.borrow().len()).unwrap_or(1);
             for w in 0..worlds.max(1) {
                 if listeners.iter().any(|l| l.handler == Some(w)) {
@@ -271,6 +305,9 @@ pub mod event_target {
                 }
                 cx.in_world(w, |cx| handler(cx, cur, event, ty))?;
                 crate::cv::clean_up(cx);
+                if ev(cx, event, |e| e.stop_immediate)? {
+                    return Ok(());
+                }
             }
         }
         for l in listeners {
@@ -279,26 +316,25 @@ pub mod event_target {
             }
             if let Some(w) = l.handler {
                 cx.in_world(w, |cx| handler(cx, cur, event, ty))?;
-                crate::cv::clean_up(cx);
-                if ev(cx, event, |e| e.stop_immediate)? {
-                    break;
+            } else {
+                if l.once {
+                    l.removed.set(true);
+                    if let Some(list) = cx.st().listeners.get_mut(&cur) {
+                        list.retain(|x| !x.removed.get());
+                    }
                 }
-                continue;
+                ev_mut(cx, event, |e| e.passive = l.passive)?;
+                // Each listener runs in its own world, with that world's wrappers of the
+                // target and the event.
+                let world = cx.world_of(&l.cb);
+                let ran = cx.in_world(world, |cx| {
+                    let this = cx.wrap(target_obj(cur));
+                    let ev_js = cx.wrap(event);
+                    cx.invoke(&l.cb, this.into(), &[ev_js.into()])
+                });
+                ev_mut(cx, event, |e| e.passive = false)?;
+                ran?;
             }
-            if l.once {
-                l.removed.set(true);
-                if let Some(list) = cx.st().listeners.get_mut(&cur) {
-                    list.retain(|x| !x.removed.get());
-                }
-            }
-            // Each listener runs in its own world, with that world's wrappers of the target
-            // and the event.
-            let world = cx.world_of(&l.cb);
-            cx.in_world(world, |cx| {
-                let this = cx.wrap(target_obj(cur));
-                let ev_js = cx.wrap(event);
-                cx.invoke(&l.cb, this.into(), &[ev_js.into()])
-            })?;
             crate::cv::clean_up(cx);
             if ev(cx, event, |e| e.stop_immediate)? {
                 break;
@@ -307,42 +343,111 @@ pub mod event_target {
         Ok(())
     }
 
-    /// Runs the event handler (IDL attribute, or the `on…` content attribute compiled lazily).
-    fn handler(cx: &mut Cx<'_, '_, '_>, cur: Target, event: Obj, ty: &str) -> R<()> {
-        let w = cx.world;
-        let mut f = cx.st().handlers.get(&(w, cur, ty.to_string())).cloned();
-        // Content attributes (`onclick="…"`) compile in the main world only.
-        if f.is_none()
-            && w == 0
-            && let Target::Node(n) = cur
-        {
-            let src = cx
-                .dom()
-                .get(n)
-                .and_then(|x| x.attr(&format!("on{ty}")).map(str::to_string));
-            if let Some(src) = src {
-                let tag = cx
-                    .dom()
-                    .get(n)
-                    .and_then(|x| x.local_name())
-                    .unwrap_or("element")
-                    .to_string();
-                let origin = format!("{} (on{ty} of {tag})", cx.st().url);
-                f = compile_handler(cx, &src, &origin, n).map(|callback| crate::realm::Handler {
-                    callback,
-                    inline_node: Some(n),
-                });
-                if let Some(func) = &f {
-                    cx.st()
-                        .handlers
-                        .insert((w, cur, ty.to_string()), func.clone());
-                }
+    fn body_of(cx: &Cx<'_, '_, '_>) -> Option<NodeId> {
+        crate::dom::documents::html_child_of(cx, cx.dom().root(), "body")
+    }
+
+    /// Events of the window whose handlers `<body>` holds (HTML's window-reflecting body
+    /// element event handler set, and `WindowEventHandlers`).
+    const BODY_IS_WINDOW: [&str; 22] = [
+        "afterprint",
+        "beforeprint",
+        "beforeunload",
+        "blur",
+        "error",
+        "focus",
+        "hashchange",
+        "languagechange",
+        "load",
+        "message",
+        "messageerror",
+        "offline",
+        "online",
+        "pagehide",
+        "pageshow",
+        "popstate",
+        "rejectionhandled",
+        "resize",
+        "scroll",
+        "storage",
+        "unhandledrejection",
+        "unload",
+    ];
+
+    /// The target whose handler `t.on{ty}` is: the window for some of `<body>`'s.
+    pub(crate) fn handler_target(cx: &Cx<'_, '_, '_>, t: Target, ty: &str) -> Target {
+        match t {
+            Target::Node(n)
+                if BODY_IS_WINDOW.contains(&ty)
+                    && cx.dom().get(n).is_some_and(|x| x.is_html("body")) =>
+            {
+                Target::Window
             }
+            t => t,
+        }
+    }
+
+    /// The element whose `on{ty}` attribute is the target's handler, and the attribute's text.
+    pub(crate) fn handler_attr(
+        cx: &Cx<'_, '_, '_>,
+        t: Target,
+        ty: &str,
+    ) -> Option<(NodeId, String)> {
+        // Content attributes compile in the main world only.
+        if cx.world != 0 {
+            return None;
+        }
+        let dom = cx.dom();
+        let n = match t {
+            Target::Node(n) => n,
+            Target::Window if BODY_IS_WINDOW.contains(&ty) => body_of(cx)?,
+            _ => return None,
+        };
+        let text = dom.get(n)?.attr(&format!("on{ty}"))?;
+        Some((n, text.to_string()))
+    }
+
+    /// The target's event handler: what a script set, or the content attribute, compiled when
+    /// it is first asked for and again when its text changed.
+    pub(crate) fn handler_of(
+        cx: &mut Cx<'_, '_, '_>,
+        t: Target,
+        ty: &str,
+    ) -> Option<crate::realm::Handler> {
+        let attr = handler_attr(cx, t, ty);
+        let key = (cx.world, t, ty.to_string());
+        let known = cx.st().handlers.get(&key).cloned();
+        if let Some(h) = known
+            && h.attr.as_ref() == attr.as_ref().map(|(_, text)| text)
+        {
+            return Some(h);
+        }
+        let Some((node, text)) = attr else {
+            cx.st().handlers.remove(&key);
+            return None;
+        };
+        if cx.st().scripting_disabled() {
+            return None;
+        }
+        let h = crate::realm::Handler {
+            callback: compile_handler(cx, &text, t, ty, node),
+            attr: Some(text),
+            inline_node: Some(node),
+        };
+        cx.st().handlers.insert(key, h.clone());
+        Some(h)
+    }
+
+    /// Runs the target's event handler.
+    fn handler(cx: &mut Cx<'_, '_, '_>, cur: Target, event: Obj, ty: &str) -> R<()> {
+        if handler_target(cx, cur, ty) != cur {
+            return Ok(());
         }
         let Some(crate::realm::Handler {
-            callback: f,
+            callback: Some(f),
             inline_node,
-        }) = f
+            ..
+        }) = handler_of(cx, cur, ty)
         else {
             return Ok(());
         };
@@ -390,24 +495,45 @@ pub mod event_target {
         Ok(())
     }
 
+    /// Compiles a content attribute: its names are looked up on the element, its form, the
+    /// document, and then as in any script.
     fn compile_handler(
         cx: &mut Cx<'_, '_, '_>,
         body: &str,
-        name: &str,
+        t: Target,
+        ty: &str,
         node: NodeId,
     ) -> Option<Value> {
-        if cx.st().scripting_disabled() {
-            return None;
-        }
-        let code = format!("(function (event) {{\n{body}\n}})");
-        let src = v8::String::new(cx.scope, &code)?;
+        let (tag, form, root) = {
+            let dom = cx.dom();
+            let tag = dom.get(node)?.local_name().unwrap_or("element").to_string();
+            (tag, pageon_dom::forms::owner(&dom, node), dom.root())
+        };
+        let origin = format!("{} (on{ty} of {tag})", cx.st().url);
+        let around: Vec<NodeId> = match t {
+            Target::Node(_) => [Some(root), form, Some(node)]
+                .into_iter()
+                .flatten()
+                .collect(),
+            _ => Vec::new(),
+        };
+        let around: Vec<v8::Local<'_, v8::Object>> =
+            around.into_iter().map(|n| cx.wrap(Obj::Node(n))).collect();
+        let args: &[&str] = if t == Target::Window && ty == "error" {
+            &["event", "source", "lineno", "colno", "error"]
+        } else {
+            &["event"]
+        };
+        let args: Vec<v8::Local<'_, v8::String>> = args.iter().map(|a| cx.str(a)).collect();
+        let code = cx.str(body);
+        let own_name = cx.str(&format!("on{ty}"));
+        let origin = cx.str(&origin);
         let scope = &mut *cx.scope;
         v8::tc_scope!(let tc, scope);
-        let name = v8::String::new(tc, name)?;
         let origin = v8::ScriptOrigin::new(
             tc,
-            name.into(),
-            -1,
+            origin.into(),
+            0,
             0,
             false,
             0,
@@ -417,13 +543,24 @@ pub mod event_target {
             false,
             None,
         );
-        let f = v8::Script::compile(tc, src, Some(&origin)).and_then(|s| s.run(tc));
+        let mut source = v8::script_compiler::Source::new(code, Some(&origin));
+        let f = v8::script_compiler::compile_function(
+            tc,
+            &mut source,
+            &args,
+            &around,
+            v8::script_compiler::CompileOptions::NoCompileOptions,
+            v8::script_compiler::NoCacheReason::NoReason,
+        );
         if let (None, Some(ex)) = (&f, tc.exception()) {
             let msg = tc.message();
             let err = crate::engine::handler_error(tc, ex, msg, Some(node));
             cx.realm.shared.borrow_mut().errors.push(err);
         }
-        f.map(|v| v8::Global::new(tc, v))
+        f.map(|f| {
+            f.set_name(own_name);
+            v8::Global::new(tc, v8::Local::<v8::Value>::from(f))
+        })
     }
 
     /// Fires a simple engine event; returns `false` if canceled.
@@ -467,8 +604,7 @@ pub mod event_target {
                 .filter(|n| n.is_html("input"))
                 .and_then(|n| n.attr("type"))
                 .map(str::to_ascii_lowercase);
-            let disabled = n.is_some_and(|n| n.attr("disabled").is_some());
-            if disabled {
+            if pageon_dom::forms::disabled(&dom, el) {
                 return Ok(());
             }
             (
@@ -477,6 +613,13 @@ pub mod event_target {
             )
         };
         let before = crate::dom::html_input_element::checked(cx, el);
+        // The radio this click unchecks (a cancelled click checks it again).
+        let was = (radio && !before).then(|| {
+            let dom = cx.dom();
+            pageon_dom::forms::radio_group(&dom, el)
+                .into_iter()
+                .find(|&r| pageon_dom::forms::checked(&dom, r))
+        });
         let mixed = checkbox && cx.dom().control(el).is_some_and(|c| c.indeterminate);
         if checkbox {
             crate::dom::html_input_element::set_checked_state(cx, el, !before);
@@ -515,7 +658,10 @@ pub mod event_target {
         if !ok && (checkbox || radio) {
             crate::dom::html_input_element::set_checked_state(cx, el, before);
             cx.dom_mut().control_mut(el).indeterminate = mixed;
-        } else if checkbox || radio {
+            if let Some(Some(was)) = was {
+                crate::dom::html_input_element::set_checked_state(cx, was, true);
+            }
+        } else if (checkbox || radio && !before) && cx.dom().is_connected(el) {
             fire(cx, Target::Node(el), "input", true, false)?;
             fire(cx, Target::Node(el), "change", true, false)?;
         }
@@ -668,7 +814,7 @@ pub mod event {
 
     pub fn set_return_value(cx: &mut Cx<'_, '_, '_>, this: Obj, v: bool) -> R<()> {
         ev_mut(cx, this, |e| {
-            if !v && e.cancelable {
+            if !v && e.cancelable && !e.passive {
                 e.canceled = true;
             }
         })
@@ -676,7 +822,7 @@ pub mod event {
 
     pub fn prevent_default(cx: &mut Cx<'_, '_, '_>, this: Obj) -> R<()> {
         ev_mut(cx, this, |e| {
-            if e.cancelable {
+            if e.cancelable && !e.passive {
                 e.canceled = true;
             }
         })
@@ -845,6 +991,15 @@ pub mod mouse_event {
         Ok(cx.alloc(Iface::MouseEvent, Slot::Event(Box::new(data))))
     }
 
+    /// How far the viewport of a made event is scrolled: only an event with a `view` has one.
+    pub(super) fn page_offset(cx: &Cx<'_, '_, '_>, view: bool) -> (f64, f64) {
+        if view {
+            crate::dom::scroll::offset(cx, crate::dom::scroll::Scroller::Viewport)
+        } else {
+            (0.0, 0.0)
+        }
+    }
+
     /// The event data of a mouse event (and of events built on it).
     pub(crate) fn data(cx: &mut Cx<'_, '_, '_>, ty: String, init: MouseEventInit) -> EventData {
         let mut data = base(
@@ -862,7 +1017,7 @@ pub mod mouse_event {
             client: (f64::from(init.client_x), f64::from(init.client_y)),
             mods: (init.ctrl_key, init.shift_key, init.alt_key, init.meta_key),
             button: (init.button, init.buttons),
-            page_offset: crate::dom::scroll::offset(cx, crate::dom::scroll::Scroller::Viewport),
+            page_offset: page_offset(cx, init.view.is_some()),
             ..InputData::default()
         };
         data.related = related(init.related_target);
@@ -894,11 +1049,11 @@ pub mod mouse_event {
     }
 
     pub fn get_x(cx: &mut Cx<'_, '_, '_>, this: Obj) -> R<f64> {
-        get_page_x(cx, this)
+        ev(cx, this, |e| e.input.client.0)
     }
 
     pub fn get_y(cx: &mut Cx<'_, '_, '_>, this: Obj) -> R<f64> {
-        get_page_y(cx, this)
+        ev(cx, this, |e| e.input.client.1)
     }
 
     pub fn get_offset_x(cx: &mut Cx<'_, '_, '_>, this: Obj) -> R<f64> {
@@ -969,7 +1124,7 @@ pub mod wheel_event {
             client: (f64::from(init.client_x), f64::from(init.client_y)),
             mods: (init.ctrl_key, init.shift_key, init.alt_key, init.meta_key),
             button: (init.button, init.buttons),
-            page_offset: crate::dom::scroll::offset(cx, crate::dom::scroll::Scroller::Viewport),
+            page_offset: super::mouse_event::page_offset(cx, init.view.is_some()),
             delta: (init.delta_x, init.delta_y, init.delta_z, init.delta_mode),
             ..InputData::default()
         };
@@ -1311,12 +1466,13 @@ pub mod promise_rejection_event {
     }
 }
 
-/// Tells the window about the realm's uncaught exceptions (`error`, an `ErrorEvent`) and
-/// unhandled rejections (`unhandledrejection`), as browsers do after a task; a page that
-/// cancels one has handled it, so it is not recorded as a page error. Errors thrown by these
-/// listeners are recorded without another event. `true` if any event was fired.
+/// Tells the window about the realm's uncaught exceptions (`error`, an `ErrorEvent`) as they
+/// happen, and queues the task that announces rejections nothing handles until then
+/// (`unhandledrejection`). A page that cancels an event has handled the error, so it is not
+/// recorded as a page error. What an `error` listener throws is recorded without another
+/// event. `true` if there was anything to tell.
 pub(crate) fn deliver_page_errors(cx: &mut Cx<'_, '_, '_>) -> R<bool> {
-    if cx.world != 0 || cx.realm.worker.is_some() {
+    if cx.world != 0 || cx.st().reporting {
         return Ok(false);
     }
     let context = cx.scope.get_current_context();
@@ -1327,6 +1483,8 @@ pub(crate) fn deliver_page_errors(cx: &mut Cx<'_, '_, '_>) -> R<bool> {
     let time = now(cx);
     let origin = cx.st().origin.clone();
     let mut handled = Vec::new();
+    cx.st().reporting = true;
+    let mut result = Ok(());
     for t in thrown {
         let e = &t.error;
         // Errors of another origin's scripts are muted, as browsers mute them: the page
@@ -1356,10 +1514,46 @@ pub(crate) fn deliver_page_errors(cx: &mut Cx<'_, '_, '_>) -> R<bool> {
             ..EventData::default()
         };
         let obj = cx.alloc(Iface::ErrorEvent, Slot::Event(Box::new(ev)));
-        if !event_target::dispatch(cx, Target::Window, obj)? {
-            handled.push(t.error);
+        match event_target::dispatch(cx, Target::Window, obj) {
+            Ok(true) => {}
+            Ok(false) => handled.push(t.error),
+            Err(e) => {
+                result = Err(e);
+                break;
+            }
         }
     }
+    cx.st().reporting = false;
+    result?;
+    let (more, _) = crate::engine::take_page_errors(cx.scope, context);
+    if !rejected.is_empty() || !more.is_empty() {
+        cx.st().rejected.extend(rejected.into_iter().chain(more));
+        cx.task(announce_rejections, Vec::new())?;
+    }
+    let mut sh = cx.realm.shared.borrow_mut();
+    for e in handled {
+        if let Some(i) = sh.errors.iter().rposition(|x| *x == e) {
+            sh.errors.remove(i);
+        }
+    }
+    Ok(true)
+}
+
+/// The task that announces rejections nothing handled in the meantime.
+fn announce_rejections(
+    scope: &mut v8::PinScope,
+    args: v8::FunctionCallbackArguments,
+    mut rv: v8::ReturnValue,
+) {
+    crate::cv::call(scope, &args, &mut rv, |cx, _| {
+        rejections(cx)?;
+        cx.ret(())
+    });
+}
+
+fn rejections(cx: &mut Cx<'_, '_, '_>) -> R<()> {
+    let rejected = std::mem::take(&mut cx.st().rejected);
+    let time = now(cx);
     let mut unhandled = Vec::new();
     for r in rejected {
         let ev = EventData {
@@ -1382,18 +1576,11 @@ pub(crate) fn deliver_page_errors(cx: &mut Cx<'_, '_, '_>) -> R<bool> {
             unhandled.push(r.error);
         }
     }
-    // What the listeners threw is recorded already; it gets no event of its own.
-    let _ = crate::engine::take_page_errors(cx.scope, context);
     let mut sh = cx.realm.shared.borrow_mut();
-    for e in handled {
-        if let Some(i) = sh.errors.iter().rposition(|x| *x == e) {
-            sh.errors.remove(i);
-        }
-    }
     for e in unhandled {
         if sh.errors.len() < 1000 {
             sh.errors.push(e);
         }
     }
-    Ok(true)
+    Ok(())
 }

@@ -1,0 +1,7 @@
+form scope: 7 btn 9
+onclick getter: function
+k want 2: 2
+k want 0: 0
+change on checked radio want 0: 0
+r1 restored want true: true
+

@@ -26,6 +26,9 @@ All notable changes to this project are documented here. The format follows
 - `DOMMatrix`, `DOMPoint` and `DOMQuad` (`WebKitCSSMatrix`), which carousels and drag code use.
 - `:indeterminate`, `:default`, `:in-range`, `:out-of-range` and `:lang()`, and `HTMLInputElement.indeterminate`. An indeterminate checkbox shows as `mixed`.
 - XML in `DOMParser`, `XMLHttpRequest.responseXML`, `createDocument` and `createProcessingInstruction`, with namespaces, prefixes and entities; `XMLHttpRequest` answers as `blob` and `document`.
+- Streams as request bodies, `Blob.stream()`, `Response.formData()` and `Request.formData()`; `fetch` and `XMLHttpRequest` read `blob:` and `data:` URLs.
+- `structuredClone` and `postMessage` copy `Blob`, `File` and `DOMException`.
+- `Range.createContextualFragment`, `stepUp` and `stepDown`, `HashChangeEvent`, `HTMLImageElement.complete`, `select[i]`, and writing `select.length`, `options.length`, `options.selectedIndex` and `options[i]`.
 - The interfaces `HTMLDocument`, `XMLDocument`, `CDATASection` and `ProcessingInstruction`.
 - `WebAssembly.compileStreaming` and `instantiateStreaming`.
 - Grids built of `role="grid"`, `row` and `gridcell` are tables in Markdown, with the columns past their edge.
@@ -41,6 +44,9 @@ All notable changes to this project are documented here. The format follows
 - One rule decides what a person can see, for every view, `see` expectations, extracted data and actions. Text placed off-screen, clipped to nothing, filtered away or painted in no colour is marked `hidden-text`, headings and status messages included, and left out of Markdown; gradient text stays.
 - A hidden control with a visible label can be used, such as a checkbox drawn by its label.
 - WebMCP: `effectHint`, `outputTrustHint` and `audienceHint` of the newer draft count like the hints they replace. A tool description longer than 750 characters is withheld instead of cut.
+- Tasks run in one order, as in browsers: timers, messages of windows, ports and workers, and network answers by when they are due. A page that keeps posting messages to itself still reaches its timers; timers nested five deep wait 4 ms.
+- A script inserted with its code runs before the insertion returns, and `document.currentScript` names it.
+- `error` events fire when the exception happens, also in workers; an error a `Worker` object does not handle reaches the page's window. `unhandledrejection` comes in a task of its own, so a promise handled by then is not reported.
 - `Env` wrappers written in Rust return the environment they wrap from `Env::wraps` and forward only what they change.
 
 ### Fixed
@@ -59,6 +65,8 @@ All notable changes to this project are documented here. The format follows
 - `:checked`, `:placeholder-shown`, `:disabled`, `:read-write` and `:defined` in `querySelector` and `matches` read the live state, not the markup.
 - Changing `hidden`, `width`, `align`, `bgcolor` or another legacy style attribute applies after the page has measured itself; scripts kept reading the old style.
 - A drop-down shows the right option after a script changes an option's `disabled` or `selected` attribute.
+- A page with a list of many thousand options opens: the time grew with the square of their number.
+- Errors in workers are listed with the errors of the page that started them.
 - Markdown leaves out list items with nothing to read, such as a carousel's dots.
 - Markdown keeps the space at the edge of an element (`<b>bold </b>next` read "boldnext"), sets flex and grid items apart ("Rust 90.8%", not "Rust90.8%"), and puts no space before punctuation in list items.
 - Icon links are in Markdown with their accessible name; they were missing with their target, on some sites the whole navigation.
@@ -71,6 +79,19 @@ All notable changes to this project are documented here. The format follows
 - A form posted to `http://` is sent once, to the address written; it could be sent twice when the `https://` attempt failed late.
 - BiDi `browsingContext.navigate` answers `invalid argument` to a `javascript:` URL.
 - A passkey file that cannot be read is an error; the session used to start without its passkeys.
+- `URLSearchParams`, `Headers`, `Blob` and other constructors read any iterable: `new URLSearchParams(new FormData(form))` was empty, so forms were sent without their fields. `FormData` gives files as `File` objects when it is iterated.
+- Aborting a `fetch` rejects its promise at once and stops the request; it stayed pending. `XMLHttpRequest.timeout` and `abort()` work.
+- Reading `url.searchParams` no longer rewrites the URL.
+- Mutation observers get their records in the microtask after the change, in the order of their creation.
+- Custom elements: an element made in another's constructor has its own class, attribute and connection callbacks run when the call that caused them returns, moving an element disconnects and connects it, and clones are upgraded.
+- `addEventListener` follows `signal` and `passive`; listeners on a shadow host run at the target phase.
+- `onclick` and other handler attributes see the form and the document, and follow changes of the attribute; `<body onload>` belongs to the window.
+- Clicking a radio button that is checked fires no `change`, and a cancelled click checks the previous one again.
+- Setting a value of the wrong kind on a number, date, time or colour input empties it, and a range input keeps to its limits and steps, as in browsers.
+- Removing the selected option of a drop-down selects the first one.
+- A change of `location.hash` fires `popstate` and then `hashchange` with both URLs; setting the hash it has fires nothing.
+- `isSecureContext` is judged by the host: `http://localhost.example.com` is not secure.
+- Copying or importing a very deep tree no longer overflows the stack.
 
 ### Security
 

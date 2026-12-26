@@ -1,0 +1,6 @@
+X right after append (want 1): 1
+img complete true
+rgb(1, 2, 3)
+onabort abort
+a=1
+

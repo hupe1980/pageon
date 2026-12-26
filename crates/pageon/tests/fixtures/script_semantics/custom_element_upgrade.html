@@ -1,0 +1,8 @@
+<!doctype html><body><pre id=o></pre><script>const log=(...a)=>{o.append(a.join(" ")+"\n")};window.onerror=(m)=>{log("ERR",m)};window.onunhandledrejection=e=>log("UNHANDLED",e.reason);const T=async(n,f)=>{try{log(n+":",await f())}catch(e){log(n+": THROW",e.name,e.message)}};</script>
+<a-b x=1></a-b><c-d x=1 z=2></c-d><e-f></e-f><g-h></g-h><i-j><c-d x=inner></c-d></i-j>
+<script>customElements.define("a-b",class extends HTMLElement{connectedCallback(){log("ab conn")}});
+customElements.define("c-d",class extends HTMLElement{static observedAttributes=["x","y"];constructor(){super();log("cd ctor",this.getAttribute("x"));if(this.hasAttribute("x"))this.setAttribute("y","c")}attributeChangedCallback(n,o,v){log("cd attr",n,o,v)}connectedCallback(){log("cd conn")}});
+class E extends HTMLElement{constructor(){super();this.attachShadow({mode:"open"}).innerHTML="<c-d x=shadow></c-d><slot></slot>"}connectedCallback(){log("ef conn",this.shadowRoot.firstChild.matches(":defined"))}}customElements.define("e-f",E);
+customElements.define("g-h",class extends HTMLElement{constructor(){super();throw new Error("no")}connectedCallback(){log("never")}});log("after throw",document.querySelector("g-h").matches(":defined"));
+customElements.define("i-j",class extends HTMLElement{constructor(){super();this.remove()}connectedCallback(){log("ij conn",this.isConnected)}disconnectedCallback(){log("ij disc")}});
+const n=document.createElement("c-d");log("made");const t=document.createElement("template");t.innerHTML="<c-d x=t></c-d>";log("inert",t.content.firstChild.matches(":defined"));document.body.append(t.content);log("end")</script>

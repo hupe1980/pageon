@@ -47,6 +47,8 @@ pub struct FrameEntry {
 /// A message on its way.
 #[derive(Debug, Clone)]
 pub struct Message {
+    /// The sending engine, and the message's place in that engine's task queue.
+    pub sent: (u64, crate::realm::Due),
     /// The sender's context.
     pub from: u32,
     /// The target's context.
@@ -1081,6 +1083,7 @@ pub(crate) fn post(
         ));
     }
     let queued = frames.borrow_mut().enqueue(Message {
+        sent: sent(cx),
         from: own,
         to,
         origin,
@@ -1095,6 +1098,12 @@ pub(crate) fn post(
     Ok(())
 }
 
+/// The stamp of a message sent now.
+pub(crate) fn sent(cx: &Cx<'_, '_, '_>) -> (u64, crate::realm::Due) {
+    let mut sh = cx.realm.shared.borrow_mut();
+    (sh.engine, sh.stamp(0.0))
+}
+
 /// Reports a full mailbox (once per overflow).
 pub(crate) fn mail_full(cx: &Cx<'_, '_, '_>, what: &str) {
     cx.realm.shared.borrow_mut().error(
@@ -1105,41 +1114,53 @@ pub(crate) fn mail_full(cx: &Cx<'_, '_, '_>, what: &str) {
 }
 
 impl crate::Engine {
-    /// Delivers the messages waiting for this engine's documents, in order, as `message`
-    /// events; a message whose target's origin does not match is dropped. Returns how many
-    /// were taken.
-    pub(crate) fn deliver_mail(&mut self) -> usize {
+    /// Puts the messages waiting for this engine's documents in its task queue: its own where
+    /// they were sent, another engine's behind what is due now (each has its own clock).
+    pub(crate) fn collect_mail(&mut self) {
         let Some(frames) = self.frame_tree() else {
-            return 0;
+            return;
         };
+        if frames.borrow().mailbox.is_empty() {
+            return;
+        }
         let id = self.id();
         let mine = frames.borrow_mut().take_for(id);
-        let n = mine.len();
+        let mut sh = self.shared.borrow_mut();
         for m in mine {
-            let target = {
-                let f = frames.borrow();
-                match m.kind {
-                    // A port's realm (a worker's too); one that moved on is sent after it.
-                    Kind::Port { port } => f
-                        .ports
-                        .get(port as usize)
-                        .and_then(|l| l.home)
-                        .filter(|h| h.0 == m.to)
-                        .map(|h| h.1)
-                        .or_else(|| f.entries.get(m.to as usize).and_then(|e| e.realm)),
-                    _ => f.entries.get(m.to as usize).and_then(|e| {
-                        let matches = m.target_origin.as_ref().is_none_or(|t| *t == e.origin);
-                        e.realm.filter(|_| matches)
-                    }),
-                }
-            };
-            let Some(realm) = target else { continue };
-            let (_, fired) = self.guarded(|e| {
-                e.with_cx(realm, |cx| deliver(cx, &m));
-            });
-            self.terminated(fired, "message");
+            let (from, due) = m.sent;
+            let due = if from == id { due } else { sh.stamp(0.0) };
+            sh.mail.insert(due, crate::realm::Mail::Frame(m));
         }
-        n
+    }
+
+    /// Delivers a message to one of the engine's documents as a `message` event; dropped when
+    /// the target's origin does not match.
+    pub(crate) fn frame_mail(&mut self, m: &Message) {
+        let Some(frames) = self.frame_tree() else {
+            return;
+        };
+        let target = {
+            let f = frames.borrow();
+            match m.kind {
+                // A port's realm (a worker's too); one that moved on is sent after it.
+                Kind::Port { port } => f
+                    .ports
+                    .get(port as usize)
+                    .and_then(|l| l.home)
+                    .filter(|h| h.0 == m.to)
+                    .map(|h| h.1)
+                    .or_else(|| f.entries.get(m.to as usize).and_then(|e| e.realm)),
+                _ => f.entries.get(m.to as usize).and_then(|e| {
+                    let matches = m.target_origin.as_ref().is_none_or(|t| *t == e.origin);
+                    e.realm.filter(|_| matches)
+                }),
+            }
+        };
+        let Some(realm) = target else { return };
+        let (_, fired) = self.guarded(|e| {
+            e.with_cx(realm, |cx| deliver(cx, m));
+        });
+        self.terminated(fired, "message");
     }
 }
 

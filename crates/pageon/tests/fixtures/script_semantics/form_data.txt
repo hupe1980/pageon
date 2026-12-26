@@ -1,0 +1,4 @@
+iter up object [object File]
+get object
+forEach object
+

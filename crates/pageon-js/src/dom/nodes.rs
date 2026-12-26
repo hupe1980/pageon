@@ -309,6 +309,7 @@ pub mod node {
             cx.dom_mut()
                 .append(id, t)
                 .map_err(|e| hierarchy(&e.to_string()))?;
+            crate::modules::inserted(cx, &[t]);
         }
         Ok(())
     }
@@ -376,14 +377,20 @@ pub mod node {
 
     pub fn clone_node(cx: &mut Cx<'_, '_, '_>, this: Obj, deep: bool) -> R<Obj> {
         let id = this.node()?;
-        let copy = super::super::copy_within(&mut cx.dom_mut(), id, deep);
-        let copy = copy.ok_or_else(gone)?;
-        // Form control state is cloned with the node (value, checkedness).
-        let state = cx.dom().control(id).cloned();
-        if let Some(s) = state {
-            *cx.dom_mut().control_mut(copy) = s;
+        let copy = super::super::copy_of(cx, id, deep)?;
+        // Template contents and parsed documents are inert: their copies are not upgraded.
+        let inert = {
+            let dom = cx.dom();
+            let top = dom.root_of(id);
+            top != dom.root()
+                && matches!(
+                    dom.get(top).map(|n| &n.data),
+                    Some(NodeData::Document | NodeData::DocumentFragment)
+                )
+        };
+        if !inert {
+            crate::dom::custom_elements::candidates(cx, copy);
         }
-        super::super::copy_started(cx, id, copy);
         Ok(Obj::Node(copy))
     }
 
