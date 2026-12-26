@@ -77,9 +77,8 @@ Run `pageon mcp --max-requests 100 --max-payload-bytes 8388608` to share
 Call `browser_tabs` with just `{"action":"usage"}` to read `structuredContent.usage`.
 The query takes no page step and accepts no `expect` or tab argument.
 
-Start `pageon mcp --request-rules rules.json` to count matches or add
-`--rules-mode block` to refuse them. Inspect `structuredContent.usage.rules`.
-Only the operator can select a [rule pack](@/docs/security.md#request-rules).
+Start `pageon mcp --block easylist.txt` to open pages [without ads](@/docs/security.md#block-ads-and-trackers).
+
 A [sandbox stop](@/docs/security.md#sandbox-limits) returns `isError: true` and
 `structuredContent.sandbox_stop`. Check dispatch and any receipt before starting a new session.
 The report belongs to the triggering call. Receipt lookups do not repeat it.
@@ -124,10 +123,6 @@ each connection. The default is `core`. Name sets, groups or single tools, comma
 A call to a tool outside the set fails before it runs, naming the value that adds it
 (`--tools core,crawl`). The server's instructions mention only listed tools. The command line
 and Python always have every tool.
-
-With request rules enabled, `browser_reset`, `browser_lookahead` and
-`browser_workflow_save` are unavailable. A live workflow still passes through
-the same policy on every request.
 
 Workflow runs can submit forms. Takeover lets a person act on the live page. Both tools advertise potentially destructive actions. Lookahead defaults to offline. Reset cannot reverse external effects. Treat tool annotations as hints when choosing an action.
 

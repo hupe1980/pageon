@@ -51,6 +51,7 @@ pub mod data;
 mod documents;
 mod error;
 mod files;
+mod filter;
 mod frames;
 mod guard;
 mod load;
@@ -63,7 +64,6 @@ mod policy;
 mod protocol;
 mod receipt;
 pub mod replay;
-mod request_rules;
 mod sandbox;
 mod scripts;
 mod secrets;
@@ -83,6 +83,7 @@ pub use approval::{
 pub use config::{Config, ConfigError};
 pub use error::{LoadError, Surface};
 pub use files::{Files, mime_type};
+pub use filter::{BlockList, FilterRequest, RequestFilter};
 pub use frames::{Frame, FrameState, MAX_DEPTH, MAX_FRAMES};
 pub use guard::{CommandGuard, GUARD_TIMEOUT};
 pub use load::{DialogPolicy, LoadOptions, load, resolve_target};
@@ -104,7 +105,6 @@ pub use pageon_net::{Refusal, RefusalKind};
 pub use paint::{Area, Format, Image, PaintError, Provenance, ScreenshotOptions, image_tokens};
 pub use passkeys::{PasskeyError, Passkeys};
 pub use policy::{Effect, EffectClass, Policy, Verdict, check_origin};
-pub use request_rules::{RequestRules, RulesMode};
 pub use sandbox::{
     Allowance, Lookahead, Pending, RemoteTab, RunMemoryLimit, Sandbox, SandboxControl,
     SandboxError, SandboxOptions, SandboxStartup, SandboxStop, SessionTotals, StopDispatch,

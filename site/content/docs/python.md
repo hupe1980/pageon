@@ -95,9 +95,8 @@ if usage["state"] == "active":
 
 A live stream can spend bytes after the read. Check the state on each snapshot.
 
-To inspect [request rules](@/docs/security.md#request-rules), start a live browser
-with `Browser(request_rules="rules.json")` and read `browser.usage["rules"]`.
-Set `rules_mode="block"` on a fresh browser to refuse matches.
+`Browser(block="easylist.txt")` refuses the requests that an [ad block list](@/docs/security.md#block-ads-and-trackers)
+names; pass a list of paths for several.
 
 On `ActionError`, inspect `exc.sandbox_stop`. It is `None` for ordinary action errors.
 If set, check `exc.sandbox_stop["kind"]` and `exc.sandbox_stop["dispatch"]` before opening another browser.

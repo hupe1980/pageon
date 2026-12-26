@@ -83,7 +83,7 @@ It does **not**, in this build:
 ## Trusted
 
 - The operator and the configuration they give: origin sets, secrets, the approver, the guard
-  program, local request rules and the identity file.
+  program, block lists and request filters, and the identity file.
 - The agent host process that starts pageon (an MCP host, the Python package, a CDP client), or a
   program that embeds it through `pageon::Config`, which assembles exactly the session the CLI does.
 - The kernel, the OS sandbox facilities, and procage.

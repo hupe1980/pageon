@@ -46,7 +46,7 @@ pageon close
 | `observe [--full]` · `view [ax\|markdown\|text\|data\|requests\|errors\|console]` · `find WORDS [--under HEADING]` · `extract SCHEMA` | Read the page, [search one section](@/docs/views.md#finding-elements) or [extract records](@/docs/extract.md) |
 | `screenshot FILE [--marks] [--ref REF]` | Pixels to a file; notes on stdout |
 | `tabs`, `reset [STEP]`, `lookahead ACTION…`, `call NAME JSON`, `takeover REASON` | Tabs, [reset and lookahead](@/docs/lookahead.md), [page tools](@/docs/webmcp.md), a person's help |
-| `usage [--json]` | Session totals, ceilings and [request rule matches](@/docs/security.md#request-rules) |
+| `usage [--json]` | Session totals and ceilings |
 | `sessions` · `close [--all]` | List sessions with their tabs; end one or all |
 | `ui` | Print the session's [viewer](@/docs/viewer.md) URL (`open --ui` or `--approve`) |
 | `skill [--install [DIR]]` | Print the agent skill, or write `DIR/pageon/SKILL.md` (default `.claude/skills`) |
@@ -56,12 +56,7 @@ cookies and storage. Each command is the [MCP tool](@/docs/mcp.md) of the same n
 reply. `--save-state` and `--record` are written when the session closes, by `close` or after
 `--idle`.
 
-A bare domain such as `example.com` uses HTTPS. An `http://` URL on a public host tries `https://` first and falls back to `http://` when that cannot connect. A loopback host such as `localhost:3000` uses HTTP and still requires explicit private network access. A relative file path is resolved from the invoking directory. A failed first load ends its session. Failed replacement loads leave the earlier tab available. With an open tab, conflicting startup options return exit 2 and preserve the tab. Close the session and retry the command to apply them. If all tabs are closed, pageon can restart an empty session automatically. Close it explicitly before changing request rules.
-
-Use `pageon open URL --request-rules rules.json` to count matches, then inspect
-`pageon usage --json`. To [block matching requests](@/docs/security.md#request-rules),
-start a fresh session with `--rules-mode block`. Reusing the name without flags
-keeps the original pack. Repeating the startup options checks the file for changes.
+A bare domain such as `example.com` uses HTTPS. An `http://` URL on a public host tries `https://` first and falls back to `http://` when that cannot connect. A loopback host such as `localhost:3000` uses HTTP and still requires explicit private network access. A relative file path is resolved from the invoking directory. A failed first load ends its session. Failed replacement loads leave the earlier tab available. With an open tab, conflicting startup options return exit 2 and preserve the tab. Close the session and retry the command to apply them. If all tabs are closed, pageon can restart an empty session automatically.
 
 Use `-s NAME` before or after a session verb, for example `pageon -s app view` or `pageon view -s app`. One-shot commands reject the switch. `--json` and `--expect` apply only to the current call. Reordering equivalent startup flags keeps the same session.
 
@@ -218,6 +213,7 @@ Saves one site as Markdown, politely and within limits (`--limit` 100, `--depth`
 | `--origin ORIGIN` | Grant a destination for reads and eligible writes. The agent's live writes also need an approver or guard; [a page's own writes](@/docs/security.md#page-writes) before the agent acts do not. Repeat for more origins |
 | `--read-origin ORIGIN` | An origin the task may only read |
 | `--approve` | Ask on the terminal before every write (`fetch`, `replay --live`, `workflow run`) |
+| `--block FILE` | Do not send the requests an [ad block list](@/docs/security.md#block-ads-and-trackers) names, such as EasyList. Repeat for more lists |
 | `--guard COMMAND` | Ask a program about requests ([guard](@/docs/security.md#guard)) |
 | `--secret NAME@ORIGIN` | A [secret](@/docs/secrets.md) from `PAGEON_SECRET_<NAME>`, bound to an origin; `NAME:totp@ORIGIN` for TOTP |
 | `--file NAME@ORIGIN=PATH` | A file the agent may upload by name, only to that origin |

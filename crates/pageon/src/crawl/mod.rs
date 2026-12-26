@@ -369,7 +369,7 @@ pub fn crawl(
         )
     });
     let a = archive.as_deref();
-    let r = config.run_crawl(sandbox.is_some(), archive.clone(), |env| match sandbox {
+    let r = config.run_crawl(archive.clone(), |env| match sandbox {
         Some(opts) => {
             // A crawl never looks ahead: its content process may not fork.
             let opts = crate::SandboxOptions {

@@ -109,31 +109,19 @@ let summary = crawl(&pageon::Config::new(), &options, None, &mut |p| eprintln!("
 println!("{} saved, {} changed", summary.saved, summary.changed);
 ```
 
-## Check a URL against local rules
+## Filter requests
 
-Use `pageon::RequestRules` for offline analysis. It classifies a parsed URL without
-contacting the destination. Loading a pack leaves browser traffic and grants unchanged.
+A filter is asked about each request that the origins allow, and can only refuse it. A closure is one:
 
 ```rust
-let rules = pageon::RequestRules::parse(
-    br#"{"version":1,"rules":[{"host":"shop.example","path":"/ads.js"}]}"#,
-)?;
-let url = "https://shop.example/ads.js?v=2".parse()?;
-assert_eq!(rules.match_index(&url), Some(0));
+let config = pageon::Config::new().filter(|r: &pageon::FilterRequest<'_>| {
+    (r.kind == "image").then(|| "no images".to_owned())
+});
 ```
 
-`RequestRules::load(path)` reads a regular file once. Packs accept up to 4,096
-rules and 1 MiB of JSON. Use lowercase ASCII DNS names without wildcards, ports or
-a final dot. A host matches exactly, across HTTP, HTTPS, WS and WSS. Omitting
-`path` matches all paths on that host. An exact path wins over a host-only rule.
-Paths are case-sensitive, at most 1,024 bytes and exclude the query and fragment.
-The returned index starts at zero. A miss says nothing about permission to send.
+`FilterRequest` has the method, the URL, the origin of the document that asks and what the request is for (`script`, `image`, `frame`, … as in the `requests` view). It has no headers or body, and secrets in the URL are handles. The reason you return stands in the network log. A filter that panics refuses. Implement `pageon::RequestFilter` for one that keeps state.
 
-For [live filtering](@/docs/security.md#request-rules), pass
-`Config::new().request_rules(rules, pageon::RulesMode::Report)` to
-`pageon::mcp::serve_with` with the sandbox enabled. Choose `RulesMode::Block`
-to refuse matches. Each session has independent counters. Raw network access,
-custom environments and direct `Config::run` calls reject a configured pack.
+`Config::block(["easylist.txt"])` adds [ad block lists](@/docs/security.md#block-ads-and-trackers); `pageon::BlockList` is the same as a filter you can wrap. Filters run in your process, outside the sandbox, and apply to every way of running a `Config`.
 
 ## Host approvals
 

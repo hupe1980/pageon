@@ -179,7 +179,7 @@ pageon mcp --max-requests 100 --max-payload-bytes 8388608
 
 This gives the session 100 requests and 8 MiB of payload. The same flags work on `pageon open`. In Python, use `Browser(max_requests=100, max_payload_bytes=8 << 20)`. [Check usage and stop reports](https://hupe1980.github.io/pageon/docs/security/#sandbox-limits) before retrying a write.
 
-To count matching requests, run `pageon open URL --request-rules rules.json` and inspect `pageon usage --json`. Review the counts before [blocking matches](https://hupe1980.github.io/pageon/docs/security/#request-rules).
+To open pages without ads, name a list: `pageon fetch URL --block easylist.txt` ([block ads and trackers](https://hupe1980.github.io/pageon/docs/security/#block-ads-and-trackers)).
 
 ### Embed pageon
 

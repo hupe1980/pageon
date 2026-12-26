@@ -16,9 +16,12 @@ All notable changes to this project are documented here. The format follows
 - `pageon_agent::visibility::HitIndex` and the paint orders and `pointer-events` of a capture are gone: the capture says for each control what covers it (`DomNode::covered_by`), as layout finds it.
 - `LoadError::RedirectLoop` is gone: a redirect back to an address seen before is followed, as in browsers. More than 20 redirects are still an error.
 - `Dump::MarkdownLinks`, `MarkdownInline` and `MarkdownPage` and `Document::markdown_links` are one `Dump::Markdown(MarkdownOptions { links, whole, hidden })`; `Read::Markdown` takes the same options, and `crawl_facts` a `CrawlRead`.
+- Request rules are gone: `--request-rules`, `--rules-mode`, `request_rules=` and `rules_mode=` in Python, `RequestRules` and `RulesMode` in Rust, and `rules` in the session usage. Use `--block FILE` with a list in Adblock Plus syntax: `{"host": "ads.example"}` becomes `||ads.example^`. There is no report mode.
 
 ### Added
 
+- `--block FILE` for every command that opens pages, `block=` in Python and `Config::block` in Rust: requests that an ad block list such as EasyList names are not sent. The `requests` view names the rule.
+- `Config::filter` in Rust: a closure or a `RequestFilter` that refuses requests the policy would allow.
 - `:has()` and `:nth-child(… of …)` in script selectors and stylesheets. Before, such a rule was dropped and such a query threw a `SyntaxError`.
 - `:hover`, `:active`, `:focus`, `:focus-within` and `:target` in stylesheets: a menu that a stylesheet opens on hover opens when the agent hovers it.
 - CSS animations and transitions: elements show where they end, and `animationstart`, `animationend`, `transitionrun`, `transitionstart` and `transitionend` fire on the virtual clock. Dialogs and toasts that wait for them now close.

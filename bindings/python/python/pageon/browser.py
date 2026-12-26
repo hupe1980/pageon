@@ -271,8 +271,7 @@ class Browser:
         replay: str | os.PathLike[str] | None = None,
         record: str | os.PathLike[str] | None = None,
         budget: int = 4000,
-        request_rules: str | os.PathLike[str] | None = None,
-        rules_mode: Literal["report", "block"] | None = None,
+        block: str | os.PathLike[str] | Iterable[str | os.PathLike[str]] = (),
         max_requests: int | None = None,
         max_payload_bytes: int | None = None,
         profile: str = "agent",
@@ -306,12 +305,8 @@ class Browser:
         ]
         if robots is not None:
             args += ["--robots", robots]
-        if rules_mode is not None:
-            if request_rules is None or rules_mode not in ("report", "block"):
-                raise ValueError("rules_mode requires request_rules and must be report or block")
-            args += ["--rules-mode", rules_mode]
-        if request_rules is not None and (not sandbox or record is not None or replay is not None):
-            raise ValueError("request_rules requires a live sandboxed session without recording or replay")
+        for f in (block,) if isinstance(block, (str, os.PathLike)) else block:
+            args += ["--block", os.fspath(Path(f))]
         for name, limit in (("max_requests", max_requests), ("max_payload_bytes", max_payload_bytes)):
             if limit is not None:
                 if not sandbox:
@@ -371,7 +366,6 @@ class Browser:
             ("--save-state", save_state),
             ("--replay", replay),
             ("--record", record),
-            ("--request-rules", request_rules),
             ("--identity", identity),
             ("--passkeys", passkeys),
             ("--crawl-dir", crawl_dir),

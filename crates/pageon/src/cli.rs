@@ -109,8 +109,6 @@ pub enum SessionCommand {
     /// The session process (started by `pageon open`).
     #[command(hide = true)]
     Session {
-        #[arg(long, hide = true)]
-        rules_id: Option<String>,
         /// Ignored (the URL `open` was given).
         url: Option<String>,
         #[command(flatten)]
@@ -429,9 +427,7 @@ pub fn run(
         SessionCommand::Sessions => return sessions(output),
         SessionCommand::Ui => return ui(name, output),
         SessionCommand::Close { all } => return close(name, all, output),
-        SessionCommand::Session { open, rules_id, .. } => {
-            return session(name, &open, rules_id.as_deref());
-        }
+        SessionCommand::Session { open, .. } => return session(name, &open),
         _ => {}
     }
     let dir = match dir() {
@@ -447,26 +443,6 @@ pub fn run(
     {
         output.error("invalid_origin", &error.to_string(), &error.guidance());
         return super::config_failed(&error);
-    }
-    if let SessionCommand::Open { open, .. } = &command
-        && let Some(file) = &open.watch.request_rules
-    {
-        match pageon::RequestRules::load(file) {
-            Ok(pack) => {
-                // An explicit report mode and its default identify the same session.
-                startup.retain(|option| option != "--rules-mode=report");
-                startup.push(format!("--rules-id={}", pack.fingerprint()).into());
-            }
-            Err(why) => {
-                output.error(
-                    "request_rules",
-                    why,
-                    "Provide a valid local version 1 rule pack",
-                );
-                eprintln!("error: {why}");
-                return ExitCode::from(2);
-            }
-        }
     }
     let local = matches!(command, SessionCommand::Open { local: true, .. });
     let (tool, args, image) = match tool_call(command) {
@@ -1055,19 +1031,10 @@ fn ensure(
         if options == before {
             return Ok(None);
         }
-        // An empty session can still own a pinned pack and earlier decisions.
-        let pinned = options
-            .iter()
-            .chain(&before)
-            .any(|s| s.as_encoded_bytes().starts_with(b"--rules-id="));
-        let reply = if pinned {
-            None
-        } else {
-            exchange(
-                stream,
-                &json!({"jsonrpc":"2.0","id":1,"method":"pageon/closeIfEmpty"}),
-            )
-        };
+        let reply = exchange(
+            stream,
+            &json!({"jsonrpc":"2.0","id":1,"method":"pageon/closeIfEmpty"}),
+        );
         if !reply.is_some_and(|r| r["result"]["closed"] == true) {
             let message = format!("session {name:?} is already running with different options");
             let guidance = format!("Run pageon -s {name} close, then retry your open command");
@@ -1157,7 +1124,7 @@ fn write_private(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
 }
 
 /// The session process: MCP on the socket until closed or idle, then state and recording.
-fn session(name: &str, open: &OpenArgs, rules_id: Option<&str>) -> ExitCode {
+fn session(name: &str, open: &OpenArgs) -> ExitCode {
     let dir = match dir() {
         Ok(d) => d,
         Err(e) => {
@@ -1170,9 +1137,6 @@ fn session(name: &str, open: &OpenArgs, rules_id: Option<&str>) -> ExitCode {
         Ok(p) => p,
         Err(code) => return code,
     };
-    if let Err(code) = open.watch.apply_rules(&mut prepared.config, rules_id) {
-        return code;
-    }
     let sign_ins = match open.watch.sign_ins() {
         Ok(s) => s,
         Err(code) => return code,

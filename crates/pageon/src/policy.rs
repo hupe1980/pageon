@@ -273,7 +273,8 @@ type Approver = Box<dyn Fn(&Effect) -> bool>;
 /// outcome say why.
 pub struct Policy<E: Env> {
     inner: E,
-    pub(crate) rules: Option<std::rc::Rc<crate::request_rules::SessionRules>>,
+    /// Asked in order; each can only refuse.
+    pub(crate) filters: Vec<std::rc::Rc<dyn crate::RequestFilter>>,
     scope: Scope,
     approver: Option<Approver>,
     guard: Option<Guard>,
@@ -311,7 +312,7 @@ impl<E: Env> Policy<E> {
     pub fn new(inner: E) -> Self {
         Self {
             inner,
-            rules: None,
+            filters: Vec::new(),
             scope: Scope::default(),
             approver: None,
             hold_writes: false,
@@ -457,8 +458,34 @@ impl<E: Env> Policy<E> {
         self.judge(&req, false)
     }
 
+    /// Why a filter refuses `req`. One that panics refuses.
+    fn filtered(&self, req: &Request, url: &Url) -> Option<String> {
+        if self.filters.is_empty() {
+            return None;
+        }
+        // As guards see it: vault secrets stay handles.
+        let shown = match &req.shown_url {
+            Some(shown) => match Url::parse(shown) {
+                Ok(shown) => Some(shown),
+                Err(_) => return Some("filter: the address holds a secret".into()),
+            },
+            None => None,
+        };
+        let request = crate::FilterRequest {
+            method: &req.method,
+            url: shown.as_ref().unwrap_or(url),
+            document: &req.source.origin,
+            kind: &req.source.destination,
+        };
+        self.filters.iter().find_map(|f| {
+            std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| f.refuse(&request)))
+                .unwrap_or_else(|_| Some("it failed".into()))
+                .map(|why| format!("filter: {}", clip(&why, MAX_TARGET)))
+        })
+    }
+
     /// What the policy decides for `req`: `None` to allow, or why it refuses. The order:
-    /// origin sets, destination rules, guard, then approver.
+    /// origin sets, filters, guard, then approver.
     fn judge(&self, req: &Request, destination: bool) -> Option<String> {
         if let Some(reason) = cancellation() {
             return Some(reason);
@@ -466,7 +493,7 @@ impl<E: Env> Policy<E> {
         let write = is_write(&req.method);
         let sets = self.scope.explicit;
         if !sets
-            && self.rules.is_none()
+            && self.filters.is_empty()
             && (!write || !self.scope.require_write_grant)
             && self.guard.is_none()
             && !self.hold_writes
@@ -509,10 +536,7 @@ impl<E: Env> Policy<E> {
                 return Some("policy: writes are held. Configure an approver or a guard".into());
             }
         }
-        if destination
-            && let Some(rules) = &self.rules
-            && let Some(reason) = rules.check(&u)
-        {
+        if destination && let Some(reason) = self.filtered(req, &u) {
             return Some(reason);
         }
         let first = !self.contacted.borrow().contains(&origin);
@@ -770,7 +794,7 @@ impl<E: Env> Env for Policy<E> {
     }
 
     /// Passed on only for a read the policy would let through without asking anyone: inside
-    /// the origin sets, past the request rules, and to an origin already contacted when a
+    /// the origin sets, past the filters, and to an origin already contacted when a
     /// guard is configured (its first contact is the guard's to judge). Never while replaying.
     fn preconnect(&self, req: &Request) {
         if req.method != "GET"
@@ -790,9 +814,7 @@ impl<E: Env> Env for Policy<E> {
         {
             return;
         }
-        if let Some(rules) = &self.rules
-            && rules.check(&u).is_some()
-        {
+        if self.filtered(req, &u).is_some() {
             return;
         }
         if self.guard.is_some()
@@ -815,7 +837,7 @@ impl<E: Env> Env for Policy<E> {
     }
 
     fn preview(&self) -> Option<pageon_env::Replay> {
-        if self.rules.is_none()
+        if self.filters.is_empty()
             && !self.scope.explicit
             && self.guard.is_none()
             && self.approver.is_none()
@@ -847,65 +869,70 @@ mod rule_tests {
         assert_eq!(protocol_note("WebMCP.enable"), None);
     }
 
-    use crate::{RequestRules, RulesMode, request_rules::SessionRules};
     use pageon_env::{Log, Replay, StreamCall, StreamKind};
+    use std::cell::{Cell, RefCell};
     use std::rc::Rc;
 
+    /// SR-001 to SR-003 of spec 155.
     #[test]
-    fn early_denials_do_not_count_and_blocked_hops_never_reach_approval() {
-        let pack =
-            RequestRules::parse(include_bytes!("../tests/fixtures/rules/checkout.json")).unwrap();
-        let rules = Rc::new(SessionRules::new(Rc::new(pack), RulesMode::Block));
-        let calls = Rc::new(std::cell::Cell::new(0));
+    fn a_filter_only_refuses_what_the_policy_allows() {
+        let calls = Rc::new(Cell::new(0));
+        let asked = Rc::new(RefCell::new(Vec::new()));
+        let count = |calls: &Rc<Cell<i32>>| {
+            let calls = calls.clone();
+            move || calls.set(calls.get() + 1)
+        };
+        let (guard, approver) = (count(&calls), count(&calls));
         let mut policy = Policy::new(Replay::new(Log::default()))
             .read_write(["https://shop.example"])
             .unwrap()
-            .guard({
-                let calls = calls.clone();
-                move |_| {
-                    calls.set(calls.get() + 1);
-                    Verdict::Allow
-                }
+            .guard(move |_| {
+                guard();
+                Verdict::Allow
             })
-            .approver({
-                let calls = calls.clone();
-                move |_| {
-                    calls.set(calls.get() + 1);
-                    true
-                }
+            .approver(move |_| {
+                approver();
+                true
             });
-        policy.rules = Some(rules.clone());
-        let forbidden = Request::get("https://tracker.example/beacon");
-        assert!(
-            matches!(policy.fetch(&forbidden),Err(NetError::Blocked(s)) if s.contains("outside"))
-        );
-        assert_eq!(rules.summary()["matched"], 0);
-        let mut req = Request::get("https://shop.example/ads.js?canary=PRIVATE");
-        req.shown_url = Some("https://shop.example/pay.js".into());
-        req.labels.push("unknown".into());
+        let seen = asked.clone();
+        policy.filters = vec![Rc::new(move |r: &crate::FilterRequest<'_>| {
+            seen.borrow_mut().push(format!("{} {}", r.kind, r.url));
+            assert!(!r.url.path().contains("broken"), "a filter's own error");
+            r.url.path().contains("ads").then(|| "an ad".to_owned())
+        })];
+        let refused = |r: Result<Response, NetError>| match r {
+            Err(NetError::Blocked(why)) => why,
+            other => panic!("{other:?}"),
+        };
+        // What the policy refuses never reaches a filter, so none can let it through.
+        let outside = policy.fetch(&Request::get("https://tracker.example/"));
+        assert!(refused(outside).contains("outside"));
+        assert!(asked.borrow().is_empty());
+
+        let mut req = Request::get("https://shop.example/ads.js?token=PRIVATE");
+        req.shown_url = Some("https://shop.example/ads.js?token=secret://pay".into());
+        req.source.destination = "script".into();
         req.method = "POST".into();
-        for _ in 0..100 {
-            assert!(
-                matches!(policy.fetch(&req),Err(NetError::Blocked(s)) if s=="request_rule_blocked 1")
-            );
-            for (url, kind) in [
-                (
-                    "wss://shop.example/ads.js",
-                    StreamKind::WebSocket { protocols: vec![] },
-                ),
-                ("https://shop.example/ads.js", StreamKind::EventSource),
-            ] {
-                let call = StreamCall::Open {
-                    req: Request::get(url),
-                    kind,
-                };
-                assert!(
-                    matches!(policy.stream(&call),Err(NetError::Blocked(s)) if s=="request_rule_blocked 1")
-                );
-            }
+        assert_eq!(refused(policy.fetch(&req)), "filter: an ad");
+        assert_eq!(
+            asked.borrow_mut().drain(..).collect::<Vec<_>>(),
+            ["script https://shop.example/ads.js?token=secret://pay"]
+        );
+        let broken = policy.fetch(&Request::get("https://shop.example/broken"));
+        assert_eq!(refused(broken), "filter: it failed");
+        for (url, kind) in [
+            (
+                "wss://shop.example/ads",
+                StreamKind::WebSocket { protocols: vec![] },
+            ),
+            ("https://shop.example/ads", StreamKind::EventSource),
+        ] {
+            let req = Request::get(url);
+            let opened = policy.stream(&StreamCall::Open { req, kind });
+            assert!(matches!(opened, Err(NetError::Blocked(w)) if w == "filter: an ad"));
         }
+        // Refused before anyone is asked.
         assert_eq!(calls.get(), 0);
-        assert_eq!(rules.summary()["blocked"], 300);
         assert!(policy.preview().is_none());
     }
 }

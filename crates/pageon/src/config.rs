@@ -13,8 +13,8 @@ use crate::{Effect, Files, Policy, Secret, Secrets};
 /// A configuration the session cannot start with, and how to fix it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ConfigError {
-    /// Request rules require a live sandboxed agent session.
-    Rules(String),
+    /// A block list that cannot be read.
+    Block(String),
     /// An origin without a scheme, or not an origin.
     Origin(String),
     /// A secret spec, or its value missing from the environment.
@@ -41,8 +41,8 @@ impl ConfigError {
     /// What to do about it.
     pub fn guidance(&self) -> String {
         match self {
-            Self::Rules(_) => {
-                "Use a fresh sandboxed agent session without recording or replay".into()
+            Self::Block(_) => {
+                "name a list in Adblock Plus syntax, such as EasyList (https://easylist.to)".into()
             }
             Self::Origin(_) => "write origins with their scheme: https://shop.example".into(),
             Self::Secret(_) => {
@@ -83,7 +83,7 @@ impl ConfigError {
 impl fmt::Display for ConfigError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Self::Rules(m)
+            Self::Block(m)
             | Self::Origin(m)
             | Self::Secret(m)
             | Self::File(m)
@@ -144,7 +144,7 @@ pub struct Config {
     /// A page's own background writes may leave; off for crawls, which only read.
     page_writes: bool,
     cross_site_writes: bool,
-    rules: Option<(Rc<crate::RequestRules>, crate::RulesMode)>,
+    filters: Vec<Rc<dyn crate::RequestFilter>>,
     record: Option<PathBuf>,
     replay: Option<PathBuf>,
     identity: Option<PathBuf>,
@@ -170,7 +170,7 @@ impl Default for Config {
             hold_writes: false,
             page_writes: true,
             cross_site_writes: false,
-            rules: None,
+            filters: Vec::new(),
             record: None,
             replay: None,
             identity: None,
@@ -321,21 +321,20 @@ impl Config {
         self
     }
 
-    /// Apply a local pack to sandboxed [MCP sessions](crate::mcp::serve_with).
-    /// Sessions share the immutable pack and keep their own counters.
-    pub fn request_rules(mut self, pack: crate::RequestRules, mode: crate::RulesMode) -> Self {
-        self.rules = Some((Rc::new(pack), mode));
+    /// Adds a filter: it is asked about each request the origins allow, before the guard and the
+    /// approver, and can only refuse it. Filters are asked in the order they were added.
+    pub fn filter(mut self, filter: impl crate::RequestFilter + 'static) -> Self {
+        self.filters.push(Rc::new(filter));
         self
     }
 
-    fn validate_rules(&self, agent: bool) -> Result<(), ConfigError> {
-        if self.rules.is_some() && (!agent || self.record.is_some() || self.replay.is_some()) {
-            return Err(ConfigError::Rules(
-                "request rules require a live sandboxed agent session without recording or replay"
-                    .into(),
-            ));
-        }
-        Ok(())
+    /// Refuses the requests that ad block lists name (Adblock Plus syntax, such as EasyList).
+    pub fn block<P: AsRef<Path>>(
+        self,
+        lists: impl IntoIterator<Item = P>,
+    ) -> Result<Self, ConfigError> {
+        let list = crate::BlockList::load(lists).map_err(ConfigError::Block)?;
+        Ok(self.filter(list))
     }
 
     /// Save a private, redacted recording (up to 64 MiB). A failed save
@@ -417,7 +416,6 @@ impl Config {
     /// warnings to show (an identity readable by others). The network and a replay are checked
     /// when the session runs.
     pub fn check(&self) -> Result<Vec<String>, ConfigError> {
-        self.validate_rules(true)?;
         self.scope.as_ref().map_err(Clone::clone)?;
         self.all_secrets()?;
         self.all_files()?;
@@ -460,44 +458,30 @@ impl Config {
     /// origin policy (with its guard and approver) around the network (live, recorded or
     /// replayed). A recording is saved afterwards, every secret value handed out redacted.
     pub fn run<T>(&self, job: impl FnOnce(&dyn Env) -> T) -> Result<T, ConfigError> {
-        self.validate_rules(false)?;
-        self.run_with(false, |env, _| job(env))
+        self.run_with(false, job)
     }
 
     /// [`run`](Self::run), keeping the session's steps in memory even without a recording
     /// (MCP's resets rebuild steps from them).
     pub fn run_keeping<T>(&self, job: impl FnOnce(&dyn Env) -> T) -> Result<T, ConfigError> {
-        self.validate_rules(false)?;
-        self.run_with(true, |env, _| job(env))
-    }
-
-    pub(crate) fn run_agent<T>(
-        &self,
-        sandbox: bool,
-        job: impl FnOnce(&dyn Env, Option<Rc<crate::request_rules::SessionRules>>) -> T,
-    ) -> Result<T, ConfigError> {
-        self.validate_rules(sandbox)?;
         self.run_with(true, job)
     }
 
-    /// [`run`](Self::run) for a crawl: request rules apply (they hold for sandboxed pages), and
-    /// steps are not kept in memory.
+    /// [`run`](Self::run) for a crawl: steps are not kept in memory.
     /// With `archive`, every exchange below the policy is archived (WARC): refused requests
     /// never reach it, and signatures are added below it.
     pub(crate) fn run_crawl<T>(
         &self,
-        sandbox: bool,
         archive: Option<Rc<crate::crawl::warc::Archive>>,
         job: impl FnOnce(&dyn Env) -> T,
     ) -> Result<T, ConfigError> {
         if self.page_writes {
             let mut quiet = self.clone();
             quiet.page_writes = false;
-            return quiet.run_crawl(sandbox, archive, job);
+            return quiet.run_crawl(archive, job);
         }
-        self.validate_rules(sandbox)?;
         let Some(archive) = archive else {
-            return self.run_with(false, |env, _| job(env));
+            return self.run_with(false, job);
         };
         if self.replay.is_some() || self.record.is_some() {
             return Err(ConfigError::Replay(
@@ -508,9 +492,7 @@ impl Config {
         let secrets = self.all_secrets()?;
         let files = self.all_files()?;
         let env = crate::crawl::warc::Warc::new(self.live()?, archive);
-        Ok(self
-            .guarded(scope, &env, &secrets, &files, |env, _| job(env))?
-            .0)
+        Ok(self.guarded(scope, &env, &secrets, &files, job)?.0)
     }
 
     /// The selected profile.
@@ -535,19 +517,15 @@ impl Config {
         base: &dyn Env,
         job: impl FnOnce(&dyn Env) -> T,
     ) -> Result<T, ConfigError> {
-        self.validate_rules(false)?;
         let scope = self.scope.clone()?;
         let secrets = self.all_secrets()?;
         let files = self.all_files()?;
         self.passkey_store()?;
-        Ok(self
-            .guarded(scope.live(), base, &secrets, &files, |env, _| job(env))?
-            .0)
+        Ok(self.guarded(scope.live(), base, &secrets, &files, job)?.0)
     }
 
     /// Raw network with the selected profile, proxy and identity. Use `run` for policy enforcement.
     pub fn network(&self) -> Result<Live, ConfigError> {
-        self.validate_rules(false)?;
         self.scope.as_ref().map_err(Clone::clone)?;
         self.live()
     }
@@ -561,11 +539,7 @@ impl Config {
         }
     }
 
-    fn run_with<T>(
-        &self,
-        keep: bool,
-        job: impl FnOnce(&dyn Env, Option<Rc<crate::request_rules::SessionRules>>) -> T,
-    ) -> Result<T, ConfigError> {
+    fn run_with<T>(&self, keep: bool, job: impl FnOnce(&dyn Env) -> T) -> Result<T, ConfigError> {
         let scope = self.scope.clone()?;
         let secrets = self.all_secrets()?;
         let files = self.all_files()?;
@@ -612,15 +586,12 @@ impl Config {
         base: &dyn Env,
         secrets: &[(String, Secret)],
         files: &[(String, PathBuf, Vec<String>)],
-        job: impl FnOnce(&dyn Env, Option<Rc<crate::request_rules::SessionRules>>) -> T,
+        job: impl FnOnce(&dyn Env) -> T,
     ) -> Result<(T, Vec<String>), ConfigError> {
-        let rules = self.rules.as_ref().map(|(pack, mode)| {
-            Rc::new(crate::request_rules::SessionRules::new(pack.clone(), *mode))
-        });
         let mut policy = Policy::scoped(base, scope).hold_background_writes(
             !self.page_writes || !secrets.is_empty() || self.passkeys.is_some(),
         );
-        policy.rules = rules.clone();
+        policy.filters = self.filters.clone();
         if let Some(a) = &self.approver {
             let a = a.clone();
             policy = policy.approver(move |e| a(e));
@@ -652,9 +623,9 @@ impl Config {
             Some(p) => {
                 let keys = crate::Passkeys::open(&staged, p)
                     .map_err(|e| ConfigError::Passkeys(e.to_string()))?;
-                job(&keys, rules)
+                job(&keys)
             }
-            None => job(&staged, rules),
+            None => job(&staged),
         };
         Ok((r, vault.values()))
     }

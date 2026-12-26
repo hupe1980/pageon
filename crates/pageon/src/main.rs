@@ -501,12 +501,6 @@ enum IdentityCommand {
 /// What an agent's session adds to the page options: supervision and sign-ins.
 #[derive(Args)]
 struct Watch {
-    /// Local JSON rule pack for live requests. Defaults to report only.
-    #[arg(long, value_name="FILE", conflicts_with_all=["record","replay","no_sandbox"])]
-    request_rules: Option<PathBuf>,
-    /// Count matching requests or block them before dispatch.
-    #[arg(long, value_enum, requires = "request_rules")]
-    rules_mode: Option<pageon::RulesMode>,
     /// Lower the sandbox request ceiling (0–10000), shared by tabs, redirects and previews.
     #[arg(long, value_name = "N", conflicts_with = "no_sandbox")]
     max_requests: Option<usize>,
@@ -538,28 +532,6 @@ enum Approve {
 }
 
 impl Watch {
-    fn apply_rules(
-        &self,
-        config: &mut pageon::Config,
-        expected: Option<&str>,
-    ) -> Result<(), ExitCode> {
-        let Some(file) = &self.request_rules else {
-            return Ok(());
-        };
-        let rules = pageon::RequestRules::load(file).map_err(|why| {
-            eprintln!("error: {why}");
-            ExitCode::from(2)
-        })?;
-        if expected.is_some_and(|id| id != rules.fingerprint()) {
-            eprintln!("error: request rules changed during startup");
-            return Err(ExitCode::from(2));
-        }
-        *config = config
-            .clone()
-            .request_rules(rules, self.rules_mode.unwrap_or_default());
-        Ok(())
-    }
-
     /// The sign-ins, loaded and checked.
     fn sign_ins(&self) -> Result<Vec<pageon::sign_in::SignIn>, ExitCode> {
         let all = self
@@ -693,6 +665,10 @@ struct SessionArgs {
     /// agent chooses.
     #[arg(long = "file", id = "staged_file", value_name = "NAME@ORIGIN=PATH")]
     staged_file: Vec<String>,
+    /// Refuse the requests an ad block list names (Adblock Plus syntax, such as EasyList;
+    /// repeatable). The pages the agent opens are never refused.
+    #[arg(long, value_name = "FILE")]
+    block: Vec<PathBuf>,
     /// Send every request, WebSocket and event stream through this proxy: http://, https://,
     /// socks5:// (pageon resolves and vets names) or socks5h:// (the proxy resolves), with
     /// credentials in the URL. Without it HTTP_PROXY / HTTPS_PROXY / ALL_PROXY / NO_PROXY apply.
@@ -973,6 +949,9 @@ fn prepare_with_output(s: &SessionArgs, output: Option<&mut Output>) -> Result<P
     }
     if let Some(g) = &s.guard {
         config = config.guard(g);
+    }
+    if !s.block.is_empty() {
+        config = config.block(&s.block).map_err(|e| config_failed(&e))?;
     }
     if let Some(p) = &s.proxy {
         config = config.proxy(p);
@@ -2138,9 +2117,6 @@ fn mcp(
         Ok(p) => p,
         Err(code) => return code,
     };
-    if let Err(code) = watch.apply_rules(&mut prepared.config, None) {
-        return code;
-    }
     let sign_ins = match watch.sign_ins() {
         Ok(s) => s,
         Err(code) => return code,

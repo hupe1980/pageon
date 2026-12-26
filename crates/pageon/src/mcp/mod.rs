@@ -101,9 +101,6 @@ pages in-process (--no-sandbox)";
 
 /// The page side of the server: a sandbox or an in-process session, with one current tab.
 trait Backend {
-    fn rules(&self) -> Option<&crate::request_rules::SessionRules> {
-        None
-    }
     /// What `browser_crawl` runs with (none when the server has no `Config`).
     fn crawls(&self) -> Option<&crawl::Ready> {
         None
@@ -300,7 +297,6 @@ impl crate::takeover::Driver for Drive<'_> {
 }
 
 struct Caged<E: Env> {
-    rules: Option<std::rc::Rc<crate::request_rules::SessionRules>>,
     crawls: Option<crawl::Ready>,
     sandbox: Sandbox<E>,
     tabs: Tabs<u32>,
@@ -312,9 +308,6 @@ struct Caged<E: Env> {
 }
 
 impl<E: Env> Backend for Caged<E> {
-    fn rules(&self) -> Option<&crate::request_rules::SessionRules> {
-        self.rules.as_deref()
-    }
     fn crawls(&self) -> Option<&crawl::Ready> {
         self.crawls.as_ref()
     }
@@ -747,16 +740,8 @@ pub fn serve_with(
         robots: options.crawl_robots,
     };
     config
-        .run_agent(options.sandbox, |env, rules| {
-            serve_session(
-                env,
-                options,
-                input,
-                output,
-                Some(permissions),
-                rules,
-                Some(crawls),
-            )
+        .run_keeping(|env| {
+            serve_session(env, options, input, output, Some(permissions), Some(crawls))
         })
         .map_err(|e| format!("{e}; {}", e.guidance()))?
 }
@@ -769,7 +754,7 @@ pub fn serve<E: Env>(
     input: impl BufRead,
     output: impl Write,
 ) -> Result<StorageState, String> {
-    serve_session(env, options, input, output, None, None, None)
+    serve_session(env, options, input, output, None, None)
 }
 
 fn serve_session<E: Env>(
@@ -778,7 +763,6 @@ fn serve_session<E: Env>(
     input: impl BufRead,
     output: impl Write,
     permissions: Option<Value>,
-    rules: Option<std::rc::Rc<crate::request_rules::SessionRules>>,
     crawls: Option<crawl::Setup>,
 ) -> Result<StorageState, String> {
     use crate::sandbox::{MAX_SESSION_PAYLOAD_BYTES, MAX_SESSION_REQUESTS};
@@ -824,7 +808,6 @@ fn serve_session<E: Env>(
             sandbox.set_storage_state(s).map_err(|e| e.to_string())?;
         }
         let mut b = Caged {
-            rules,
             crawls: crawls.map(|c| c.with(Some(options.sandbox_options.clone()), &options.load)),
             sandbox,
             tabs: Tabs::new(),
@@ -1565,19 +1548,6 @@ impl Server {
             && !self.tools.serves(name)
         {
             return Some(error(id, -32602, &self.tools.refusal(name)));
-        }
-        if method == "tools/call"
-            && b.rules().is_some()
-            && matches!(
-                params["name"].as_str(),
-                Some("browser_reset" | "browser_lookahead" | "browser_workflow_save")
-            )
-        {
-            return Some(error(
-                id,
-                -32602,
-                "Request rules do not support reset, preview or workflow export. Use a fresh session without rules.",
-            ));
         }
         let version = params
             .get("_meta")
@@ -2898,18 +2868,6 @@ fn tagged(surface: Surface, b: &dyn Backend, mut result: Value) -> Value {
 
 /// A failed load never replaces the current tab. A broken sandbox may have lost it.
 fn open_error(surface: Surface, b: &dyn Backend, error: LoadError) -> Value {
-    if b.rules().is_some()
-        && let LoadError::Blocked { reason, .. } = &error
-        && let Some(index) = reason
-            .strip_prefix("request_rule_blocked ")
-            .and_then(|n| n.parse::<usize>().ok())
-    {
-        return tool_error(
-            "request_rule_blocked",
-            format!("Request blocked by rule {index}."),
-            "Inspect session usage and the operator's rule pack.".into(),
-        );
-    }
     let message = if b.has_tab() && !matches!(error, LoadError::Sandbox(_)) {
         format!("{error}. The page is unchanged")
     } else {
@@ -2948,7 +2906,7 @@ fn tabs_tool(surface: Surface, b: &mut dyn Backend, args: &Value) -> Reply {
                 return Err((-32602, "Session usage takes only action".into()));
             }
             let usage = b.usage();
-            let mut text = match usage {
+            let text = match usage {
                 crate::Usage::Active(t) => format!(
                     "active · requests {}/{} · payload {}/{} B · sockets {} B",
                     t.requests.used,
@@ -2962,17 +2920,7 @@ fn tabs_tool(surface: Surface, b: &mut dyn Backend, args: &Value) -> Reply {
                 }
                 crate::Usage::Unavailable => "usage unavailable".into(),
             };
-            let mut snapshot = json!(usage);
-            if let Some(rules) = b.rules()
-                && !matches!(usage, crate::Usage::Unavailable)
-            {
-                let report = rules.summary();
-                text.push_str(&format!(
-                    " · rules {} matched, {} blocked",
-                    report["matched"], report["blocked"]
-                ));
-                snapshot["rules"] = report;
-            }
+            let snapshot = json!(usage);
             text_result(text, json!({"usage":snapshot}))
         }
         "list" => tab_list(surface, b, String::new()),

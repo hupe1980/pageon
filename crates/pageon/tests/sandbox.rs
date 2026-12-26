@@ -375,7 +375,7 @@ fn progress_does_not_renew_a_command() {
             req: &pageon_env::Request,
         ) -> Result<pageon_env::Response, pageon_env::NetError> {
             self.1.set(self.1.get() + 1);
-            std::thread::sleep(Duration::from_millis(75));
+            std::thread::sleep(Duration::from_millis(250));
             self.0.fetch(req)
         }
         fn now_ms(&self) -> Result<u64, pageon_env::NetError> {
@@ -396,7 +396,7 @@ fn progress_does_not_renew_a_command() {
     // The process has started before the limit applies: on a busy machine that takes longer.
     sb.open_tab(&url(9), LoadOptions::default()).unwrap();
     sb.env().1.set(0);
-    sb.set_command_timeout(Duration::from_millis(300));
+    sb.set_command_timeout(Duration::from_millis(1000));
     let start = Instant::now();
     let result = sb.open_tab(&url(0), LoadOptions::default());
     eprintln!("{} requests in {:?}", sb.env().1.get(), start.elapsed());

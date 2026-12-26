@@ -854,7 +854,7 @@ def test_payload_ceiling_counts_utf8_bytes_across_tabs(shop: Path) -> None:
         Browser(max_payload_bytes=0, sandbox=False, binary=BIN)
 
 
-def test_request_rules_never_grant_access_or_approve_a_blocked_write(tmp_path: Path) -> None:
+def test_a_block_list_refuses_what_it_names(tmp_path: Path) -> None:
     import threading
     from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
@@ -866,105 +866,25 @@ def test_request_rules_never_grant_access_or_approve_a_blocked_write(tmp_path: P
 
         def do_GET(self):
             seen.append(self.path)
-            if self.path == "/jump":
-                self.send_response(302)
-                self.send_header("Location", "/ads.js?canary=PRIVATE")
-                self.end_headers()
-                return
-            body = {
-                "/": b"<button onclick=\"fetch('/order',{method:'POST'}).catch(()=>{})\">Pay</button>"
-                b'<p>Pending</p><script src="/pay.js"></script><script src="/jump"></script>',
-                "/streams": (
-                    f"<script>const ws=new WebSocket('ws://localhost:{server.server_port}/socket');"
-                    "const events=new EventSource('/events')</script>"
-                ).encode(),
-                "/pay.js": b"document.querySelector('p').textContent='Ready'",
-                "/ads.js?canary=PRIVATE": b"void 0",
-            }.get(self.path, b"")
+            page = self.path == "/"
             self.send_response(200)
-            self.send_header("Content-Type", "text/html" if self.path in ("/", "/streams") else "text/javascript")
+            self.send_header("Content-Type", "text/html" if page else "text/javascript")
             self.end_headers()
-            self.wfile.write(body)
+            self.wfile.write(b"<p>Lamp</p><script src=/ads.js></script><script src=/pay.js></script>" if page else b"")
 
-        do_POST = do_GET
-
-    pack = tmp_path / "pack.json"
-    rules = [{"host": "localhost", "path": path} for path in ["/ads.js", "/order", "/robots.txt", "/socket", "/events"]]
-    pack.write_text(json.dumps({"version": 1, "rules": rules}))
-    with pytest.raises(ValueError, match="rules_mode"):
-        Browser(binary=BIN, rules_mode="block")
-    for args in ({"record": pack}, {"replay": pack}, {"sandbox": False}):
-        with pytest.raises(ValueError, match="request_rules"):
-            Browser(binary=BIN, request_rules=pack, **args)
+    rules = tmp_path / "list.txt"
+    rules.write_text("/ads.js$script\n")
     with ThreadingHTTPServer(("127.0.0.1", 0), Shop) as server:
-        thread = threading.Thread(target=server.serve_forever, daemon=True)
-        thread.start()
-        origin = f"http://localhost:{server.server_port}"
-        options = dict(binary=BIN, private_network="loopback", request_rules=pack, rules_mode="block")
+        threading.Thread(target=server.serve_forever, daemon=True).start()
         try:
-            with Browser(**options, origins=[]) as browser:
-                with pytest.raises(ActionError):
-                    browser.open(origin)
-                assert browser.usage["rules"]["matched"] == 0
-            with Browser(**options, robots="respect") as browser:
-                with pytest.raises(ActionError) as denied:
-                    browser.open(origin)
-                assert denied.value.kind == "request_rule_blocked"
-                assert browser.usage["rules"]["top"] == [{"index": 2, "count": 1}]
-            assert not seen
-
-            def arrived() -> list[str]:
-                # The page's two scripts load side by side: either may reach the server first.
-                return seen[:1] + sorted(seen[1:3]) + seen[3:]
-
-            control = None
-            for pack_path in (None, pack):
-                with Browser(binary=BIN, private_network="loopback", robots="ignore", request_rules=pack_path) as b:
-                    view = b.open(origin).observe(full=True)
-                    assert arrived() == ["/", "/jump", "/pay.js", "/ads.js?canary=PRIVATE"]
-                    usage = b.usage
-                    if pack_path is None:
-                        assert "rules" not in usage
-                        control = view, usage
-                    else:
-                        summary = usage.pop("rules")
-                        assert summary == {
-                            "mode": "report",
-                            "matched": 1,
-                            "blocked": 0,
-                            "top": [{"index": 0, "count": 1}],
-                        }
-                        assert (view, usage) == control
-                    seen.clear()
-            with Browser(**options, robots="ignore", passkeys=tmp_path / "keys") as browser:
-                browser.open(origin + "/streams")
-                assert browser.usage["rules"]["blocked"] == 2
-                assert seen == ["/streams"]
-            seen.clear()
-            log = tmp_path / "guard"
-            import shlex
-
-            guard = (ROOT / "crates/pageon/tests/common/fixture-guard.sh").read_text()
-            guard = guard.replace("    id=", f"    echo called >> {shlex.quote(str(log))}\n    id=")
-            with Browser(**options, origins=[origin], robots="ignore", guard=guard) as browser:
-                tab = browser.open(origin)
-                assert "Ready" in tab.observe()
-                assert arrived() == ["/", "/jump", "/pay.js"]
-                assert browser.usage["rules"]["blocked"] == 1
-                receipt = tab.click("e1").receipt
-                assert receipt["dispatch"] == "none"
-                assert len(log.read_text().splitlines()) == 1
-                assert browser.usage["rules"]["blocked"] == 2
-                with pytest.raises(ActionError) as blocked:
-                    browser.open(origin + "/ads.js?canary=PRIVATE")
-                assert blocked.value.kind == "request_rule_blocked"
-                assert "PRIVATE" not in str(blocked.value)
-                assert "Ready" in tab.observe(full=True)
-                assert arrived() == ["/", "/jump", "/pay.js"]
-                assert browser.usage["rules"]["top"] == [{"index": 0, "count": 2}, {"index": 1, "count": 1}]
+            for block in (rules, [rules]):
+                seen.clear()
+                with Browser(binary=BIN, private_network="loopback", block=block) as browser:
+                    tab = browser.open(f"http://localhost:{server.server_port}/")
+                    assert "filter: /ads.js$script" in tab.view("requests")
+                    assert seen == ["/", "/pay.js"]
         finally:
             server.shutdown()
-            thread.join()
 
 
 def test_requests_go_through_the_proxy() -> None:

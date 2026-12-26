@@ -18,6 +18,8 @@ name = "pageon"
 path = "src/main.rs"
 
 [dependencies]
+# Filter lists in uBlock Origin syntax, network rules only.
+adblock = { version = "0.14", default-features = false, features = ["debug-info"] }
 foldhash.workspace = true
 tempfile = "3"
 pageon-dom.workspace = true

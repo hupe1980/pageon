@@ -70,11 +70,9 @@ Live sessions allow reads by default. Pass `read_origins=["https://docs.example"
 | `takeover(reason)` | A live view for a person (CAPTCHAs, second factors) |
 | `close()` | Close the tab (`browser.new_tab(url)` opens another) |
 
-## Request rules
+## Block ads
 
-Use `Browser(request_rules="rules.json")` to count matching requests.
-Read `browser.usage["rules"]` to see which rules matched. Add `rules_mode="block"`
-to refuse matches in a fresh live session. See the [JSON format and limits](https://hupe1980.github.io/pageon/docs/security/#request-rules).
+`Browser(block="easylist.txt")` refuses the requests that an [ad block list](https://hupe1980.github.io/pageon/docs/security/#block-ads-and-trackers) names.
 
 ## Session limits and write receipts
 

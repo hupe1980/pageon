@@ -35,7 +35,7 @@ The first open fixes the session options.
 
 ## Recovery
 
-A failed first open ends its session. A refused replacement leaves the current tab intact. To change options with an open tab, close the session and reopen it. Close a session before changing request rules, even if its tabs are closed. Use `--dialog accept` only for an expected confirmation on that action. Use configured `secret://NAME` handles for password input. Never pass literal credentials or paste them.
+A failed first open ends its session. A refused replacement leaves the current tab intact. To change options with an open tab, close the session and reopen it. Use `--dialog accept` only for an expected confirmation on that action. Use configured `secret://NAME` handles for password input. Never pass literal credentials or paste them.
 
 ## Commands
 

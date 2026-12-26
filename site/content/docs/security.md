@@ -191,46 +191,26 @@ Use an HTTP(S) scheme, host and optional port. A single trailing slash is allowe
 
 An `invalid_origin` error names the list and zero-based index. Check `pageon tabs list --json`, MCP `browser_tabs` with `{"action":"list"}` or Python `browser.permissions` for the mode, grant counts and approval settings. Origin strings stay out of this summary.
 
-## Request rules
+## Block ads and trackers
 
-To test a page without an optional script or tracker, save a local JSON file named
-`rules.json`. Start in report mode to check what the pack would affect.
-
-```json
-{"version":1,"rules":[{"host":"shop.example","path":"/ads.js"},{"host":"tracker.example"}]}
-```
+`--block FILE` refuses the requests that an ad block list names. Pageon reads the syntax of Adblock Plus, in which [EasyList and EasyPrivacy](https://easylist.to) are written:
 
 ```sh
-pageon -s audit open https://shop.example --request-rules rules.json
-pageon -s audit usage --json
-pageon -s audit close
-pageon -s filtered open https://shop.example --request-rules rules.json --rules-mode block
+curl -O https://easylist.to/easylist/easylist.txt
+pageon fetch https://news.example --block easylist.txt
+pageon mcp --block easylist.txt --block easyprivacy.txt
 ```
 
-**Report** counts matching attempts and leaves the decision unchanged. **Block**
-refuses them before the guard or approval prompt, including later reads from a known
-origin. Both modes respect [origin grants](#origin-sets) and spend request allowance.
-A rule cannot grant access. A blocked redirect can leave an earlier hop already sent.
+- **Fewer requests, and no ads in the view.** Scripts, frames and pictures of ads are not requested, nor what they would load in turn. Reading EasyList takes about 15 ms, once per session: a `fetch` of a page without ads gains nothing.
+- **Pages the agent opens are never refused**, also when a click leads to an advertiser.
+- **A list can only refuse.** Its exceptions (`@@`) apply to its own rules, never to [origin sets](#origin-sets) or approvals. It is asked after the origin sets, and before the guard and the approver.
+- **What was refused is said.** `pageon view requests` shows each one with its rule: `blocked (filter: ||ads.example^)`. Outcomes count them.
+- Pageon ships no list and downloads none. A file that is no list ends the command before the first request.
+- Rules that hide elements (`##.ad`) are not read: ads a site serves itself stay in the page.
 
-| Field | How to match |
-| --- | --- |
-| `host` | Exact lowercase ASCII DNS name, all ports. List subdomains separately. No wildcard, IP address or trailing dot in the pack. |
-| `path` | Optional exact serialized path, including the leading slash. Case and percent escapes matter. Omit the query and fragment. Omitting the path covers the whole host. |
+The option works for `fetch`, `open`, `mcp`, `crawl` and [Python](@/docs/python.md) (`Browser(block="easylist.txt")`). In Rust, write a [filter of your own](@/docs/rust.md#filter-requests).
 
-The broker checks HTTP and HTTPS requests, redirect hops, beacons and new
-WebSocket and event-stream connections. Cached responses and messages on an
-existing connection have no new destination to match. Rules do not hide page elements.
-Blocking a required robots check (`--robots respect`) also stops the navigation.
-
-Inspect `usage.rules` for `mode`, `matched`, `blocked` and up to eight entries in
-`top`. Each gives a zero-based rule `index` and `count`. Exact paths take precedence
-over host rules. A blocked navigation returns `request_rule_blocked`. A blocked
-script may leave the page open with missing controls. Compare with a fresh report
-session before changing the pack. Check write receipts before repeating an action.
-
-Packs require a live sandboxed session. Use one regular UTF-8 JSON file up to
-1 MiB, 4,096 unique rules and 1,024 bytes per path. Changes require a fresh session.
-Recording, replay, reset, lookahead and workflow export are unavailable with a pack.
+A script or frame says itself what it is requested for, so a hostile page can dodge a list's rules by type. To keep a page away from an address, use origin sets.
 
 ## Approvals
 
@@ -423,7 +403,7 @@ built-ins cannot change what a client computes.
 
 ## Crawls
 
-A [crawl](@/docs/crawl.md) runs with the session's origin sets, guard, request rules and sandbox, and adds limits of its own:
+A [crawl](@/docs/crawl.md) runs with the session's origin sets, filters, guard and sandbox, and adds limits of its own:
 
 - **Reads only.** Every write is held, and crawls take no secrets, files, passkeys or saved state.
 - **Polite by default.** robots.txt applies unless the operator passes `--robots ignore`; an agent's `browser_crawl` arguments cannot change that. One request at a time and back-off always apply.
