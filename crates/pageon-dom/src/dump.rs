@@ -63,9 +63,18 @@ impl Dom {
     /// Readable text in document order: script/style/template/noscript/head excluded,
     /// whitespace collapsed, a line break after block elements, cells separated by tabs.
     pub fn text(&self, id: NodeId) -> String {
+        self.text_with(id, |_| false)
+    }
+
+    /// [`Dom::text`], with elements that stand on lines of their own whatever their name
+    /// (`display: block`, flex items) as `apart` says.
+    pub fn text_with(&self, id: NodeId, apart: impl Fn(NodeId) -> bool) -> String {
+        let block =
+            |id: NodeId, name: &str| BLOCK.contains(&name) || !WORD.contains(&name) && apart(id);
         let mut out = String::new();
         let mut skip_depth = 0usize;
         let mut pre_depth = 0usize;
+        let mut raised = false;
         for edge in self.traverse(id) {
             match edge {
                 Edge::Enter(n) => {
@@ -79,10 +88,11 @@ impl Dom {
                             if name == "pre" || name == "textarea" {
                                 pre_depth += 1;
                             }
+                            raised |= matches!(name, "sup" | "sub");
                             // A block starts on its own line, also after inline content.
                             if skip_depth == 0
                                 && name != "br"
-                                && BLOCK.contains(&name)
+                                && block(n, name)
                                 && !out.is_empty()
                                 && !out.ends_with('\n')
                             {
@@ -91,6 +101,15 @@ impl Dom {
                             }
                         }
                         NodeData::Text(t) if skip_depth == 0 => {
+                            // `$4<sup>99</sup>` is no price of 499.
+                            if std::mem::take(&mut raised)
+                                && out.ends_with(|c: char| {
+                                    c.is_ascii_digit() || matches!(c, '.' | ',')
+                                })
+                                && t.starts_with(|c: char| c.is_ascii_digit())
+                            {
+                                out.push(' ');
+                            }
                             if pre_depth > 0 {
                                 out.push_str(t);
                             } else {
@@ -119,7 +138,7 @@ impl Dom {
                         if name == "td" || name == "th" {
                             trim_end_spaces(&mut out);
                             out.push('\t');
-                        } else if BLOCK.contains(&name) {
+                        } else if block(n, name) {
                             trim_end_spaces(&mut out);
                             if name == "br" || (!out.is_empty() && !out.ends_with('\n')) {
                                 out.push('\n');

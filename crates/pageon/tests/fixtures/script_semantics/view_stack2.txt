@@ -1,0 +1,6 @@
+x2 y1
+n2 n1
+o4 o1 o1
+q2 q4
+cb lb
+

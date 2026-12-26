@@ -16,6 +16,19 @@ pub enum Visibility {
     Visible,
 }
 
+/// Where input for an element lands, at the current scroll positions.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum Reach {
+    /// On it, at this point of the viewport.
+    At(f32, f32),
+    /// On this element, painted over all of it.
+    Covered(NodeId),
+    /// Behind it: `pointer-events: none`.
+    NoPointer,
+    /// Nowhere: no part of it is in the viewport.
+    OutOfView,
+}
+
 /// How an element clips (itself or its content).
 #[derive(Debug, Clone, Copy, Default)]
 pub(crate) struct Clip {
@@ -46,27 +59,6 @@ impl Clip {
 }
 
 impl Layout {
-    /// Whether `n`'s `overflow` is the viewport's: the root element's, or the body's when the
-    /// root's is `visible` on both axes.
-    fn propagates_overflow(&self, n: &crate::boxes::tree::Node) -> bool {
-        use style::values::computed::Overflow;
-        let parent = n.parent.map(|p| &self.tree[p]);
-        let is_root =
-            n.tag == html5ever::local_name!("html") && parent.is_none_or(|p| !p.is_element());
-        if is_root {
-            return true;
-        }
-        let Some(p) = parent.filter(|p| {
-            n.tag == html5ever::local_name!("body") && p.tag == html5ever::local_name!("html")
-        }) else {
-            return false;
-        };
-        p.primary_styles().is_some_and(|ps| {
-            let b = ps.get_box();
-            b.overflow_x == Overflow::Visible && b.overflow_y == Overflow::Visible
-        })
-    }
-
     /// How a box clips; `None` when it does not.
     pub(crate) fn clip_of(&self, n: &crate::boxes::tree::Node) -> Option<Clip> {
         use style::values::computed::Overflow;
@@ -85,7 +77,7 @@ impl Layout {
         // absolutely positioned body hides nothing. Inline boxes and `display: contents` do
         // not clip (`overflow` does not apply to them).
         if (ox, oy) != (Overflow::Visible, Overflow::Visible)
-            && (self.propagates_overflow(n)
+            && (crate::boxes::paint::propagates_overflow(&self.tree, n)
                 || b.display.is_contents()
                 || crate::boxes::is_non_atomic_inline(n))
         {
@@ -427,7 +419,7 @@ impl Layout {
         };
         // The root's (and a body's propagated) overflow is the viewport's: content past
         // a box with no area of its own is still on the page.
-        if rect.area() < 1.0 && !self.propagates_overflow(node) {
+        if rect.area() < 1.0 && !crate::boxes::paint::propagates_overflow(&self.tree, node) {
             return Visibility::Hidden;
         }
         Visibility::Visible
@@ -462,41 +454,14 @@ impl Layout {
         if !(0.0..=w).contains(&x) || !(0.0..=h).contains(&y) {
             return None;
         }
-        // Boxes are laid out at scroll 0,0, fixed boxes included: try the fixed layer at the
-        // viewport point, then the page at the document point.
-        if let Some(top) = self.hit(x, y).filter(|&t| self.is_fixed(t)) {
-            return Some(top);
-        }
+        // Over no box: the root element, as `elementFromPoint` answers.
         let (sx, sy) = self.viewport_scroll();
-        let (dx, dy) = (x + sx, y + sy);
-        match self.hit(dx, dy) {
-            Some(top) if !self.is_fixed(top) => Some(top),
-            // Over no box: the root element, as `elementFromPoint` answers.
-            None => self.root_element(),
-            // A fixed box matched at its unscrolled place: the topmost other element there,
-            // approximated by tree order.
-            Some(_) => self
-                .tree
-                .nodes
-                .iter()
-                .filter(|n| n.kind == Kind::Element)
-                .filter_map(|n| n.dom)
-                .filter(|&id| {
-                    !self.is_fixed(id)
-                        && self.visibility(id) == Visibility::Visible
-                        && self.style(id, "pointer-events").as_deref() != Some("none")
-                        && self.box_of(id).is_some_and(|r| {
-                            dx >= r.x && dx <= r.x + r.width && dy >= r.y && dy <= r.y + r.height
-                        })
-                })
-                .last()
-                .or_else(|| self.root_element()),
-        }
+        self.hit(x + sx, y + sy).or_else(|| self.root_element())
     }
 
     /// The hit test at document point `x, y`, as the nearest element.
     fn hit(&self, x: f32, y: f32) -> Option<NodeId> {
-        let mut b = crate::boxes::paint::hit::hit(self.paint_tree(), x, y)?;
+        let mut b = crate::boxes::paint::hit::hit(self.paint_tree(), x, y, self.viewport_scroll())?;
         loop {
             let n = &self.tree[b];
             if n.kind == Kind::Element
@@ -508,20 +473,65 @@ impl Layout {
         }
     }
 
-    /// The element painted over the centre of the node's visible part, if it is neither an
-    /// ancestor nor a descendant of the node (nor inside the node's `<label>`).
-    pub fn covered_by(&self, id: NodeId) -> Option<NodeId> {
-        let visible = self.box_of(id)?.intersect(&self.viewport_rect())?;
-        let (sx, sy) = self.viewport_scroll();
-        let (cx, cy) = (
-            visible.x + visible.width / 2.0 - sx,
-            visible.y + visible.height / 2.0 - sy,
-        );
-        let top = self.element_at(cx, cy)?;
-        if self.related(id, top) || self.related(top, id) || self.in_label_of(id, top) {
-            return None;
+    /// Where input for the node lands: the centre of its part in the viewport if the node, what
+    /// is in it or its `<label>` is on top there, else another point of that part.
+    pub fn reach(&self, id: NodeId) -> Reach {
+        let none = crate::Margin::default();
+        let part = self
+            .root_bounds(None, &none)
+            .and_then(|view| self.intersection(None, view, &none, id)?.visible)
+            .filter(|p| p.area() > 0.0);
+        let Some(part) = part else {
+            return Reach::OutOfView;
+        };
+        // The centre, then a grid: a part of the node may be free, and a link in two lines is
+        // not at its centre.
+        const STEPS: [f64; 5] = [0.5, 0.1, 0.3, 0.7, 0.9];
+        let points = STEPS
+            .iter()
+            .flat_map(|fy| STEPS.iter().map(move |fx| (fx, fy)));
+        let (mut around, mut over) = (None, None);
+        for (fx, fy) in points {
+            let (x, y) = (
+                (part.x0 + (part.x1 - part.x0) * fx) as f32,
+                (part.y0 + (part.y1 - part.y0) * fy) as f32,
+            );
+            let Some(top) = self.element_at(x, y) else {
+                continue;
+            };
+            if self.related(id, top) || self.in_label_of(id, top) {
+                return Reach::At(x, y);
+            }
+            if self.related(top, id) {
+                around.get_or_insert((x, y));
+            } else {
+                over.get_or_insert(top);
+            }
         }
-        Some(top)
+        if self.ignores_pointer(id) {
+            return Reach::NoPointer;
+        }
+        match (around, over) {
+            // Boxes the hit test does not know (`display: contents`, a shape in an SVG).
+            (Some((x, y)), _) => Reach::At(x, y),
+            (None, Some(top)) => Reach::Covered(top),
+            (None, None) => Reach::OutOfView,
+        }
+    }
+
+    /// The element painted over all of the node's part in the viewport.
+    pub fn covered_by(&self, id: NodeId) -> Option<NodeId> {
+        match self.reach(id) {
+            Reach::Covered(by) => Some(by),
+            _ => None,
+        }
+    }
+
+    fn ignores_pointer(&self, id: NodeId) -> bool {
+        use style::computed_values::pointer_events::T as PointerEvents;
+        self.bx(id)
+            .and_then(|b| self.tree[b].primary_styles())
+            .is_some_and(|s| s.slow_clone_pointer_events() == PointerEvents::None)
     }
 
     /// Whether `a` is `b` or an ancestor of `b` (in the flat tree).

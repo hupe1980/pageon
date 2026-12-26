@@ -629,7 +629,7 @@ fn a_card_link_with_no_area_shows_nothing_hidden() {
 #[test]
 fn inline_children_of_a_block_item_stay_apart() {
     let doc = pageon::parse(
-        "<main><ul><li><span>Report</span><span>Open</span><p>Summary.</p></li>\
+        "<main><ul><li><span>Report</span><span style=\"margin-left:9px\">Open</span><p>Summary.</p></li>\
          <li><a href=\"/p\"><div><img alt=\"Logo\" src=\"/l.png\"></div></a></li></ul></main>",
         "https://a.test/",
     );
@@ -713,7 +713,7 @@ fn words_keep_their_spaces() {
         <div style="display:flex"><a href=/1>One</a><a href=/2>Two</a><span>Three</span></div>
         <p><span style="float:left">O</span>nce, <span style="display:inline-block">H</span><span style="display:inline-block">i</span>.</p>
         <h2><span style="display:block">Line A</span><span style="display:block">Line B</span></h2>
-        <ul><li><a href=/x>x</a>, y<sup>2</sup>.</li><li><b>New</b><b>Open</b>.</li></ul></main>"#,
+        <ul><li><a href=/x>x</a>, y<sup>2</sup>.</li><li><b>New</b><b style="margin-left:9px">Open</b>.</li><li><b>New</b><b>est</b></li></ul></main>"#,
         "https://site.test/",
     );
     let md = doc.view(
@@ -728,6 +728,7 @@ fn words_keep_their_spaces() {
         "## Line A Line B",
         "- [x](https://site.test/x), y2.",
         "- **New** **Open**.",
+        "- **Newest**",
     ] {
         assert!(md.contains(line), "{line} missing:\n{md}");
     }
@@ -923,4 +924,70 @@ fn a_header_in_a_table_of_its_own_heads_the_next() {
         "{md}"
     );
     assert!(md.contains("| 5 | 6 |\n| --- | --- |"), "{md}");
+}
+
+#[test]
+fn spanning_cells_stand_under_their_headers() {
+    let md = markdown_of(
+        "<table><tr><th>City</th><th>Year</th><th>Price</th></tr>
+         <tr><td rowspan=2>Rome</td><td>2024</td><td>10</td></tr><tr><td>2025</td><td>12</td></tr>
+         <tr><td>Oslo</td><td colspan=2>sold out</td></tr></table>",
+    );
+    assert!(
+        md.contains(
+            "| City | Year | Price |\n| --- | --- | --- |\n| Rome | 2024 | 10 |\n| Rome | 2025 | 12 |\n| Oslo | sold out |  |"
+        ),
+        "{md}"
+    );
+    // Two rows of headers, a span to the end of its group, a span past the table's edge, and
+    // columns no cell starts in.
+    let md = markdown_of(
+        "<table><thead><tr><th rowspan=2>Name</th><th colspan=2>Score</th></tr><tr><th>Home</th><th>Away</th></tr></thead>
+         <tbody><tr><td rowspan=0>A</td><td>1</td><td colspan=900>2</td></tr><tr><td>3</td><td>4</td></tr></tbody>
+         <tbody><tr><td rowspan=99>B</td><td>5</td><td>6</td></tr></tbody></table>",
+    );
+    assert!(
+        md.contains(
+            "| Name | Score | Score |\n| --- | --- | --- |\n| Name | Home | Away |\n| A | 1 | 2 |\n| A | 3 | 4 |\n| B | 5 | 6 |"
+        ),
+        "{md}"
+    );
+}
+
+// SR-002: spans cost no memory out of proportion.
+#[test]
+#[allow(clippy::disallowed_methods)] // measures real time on purpose
+fn a_table_of_spans_is_read_within_the_budget() {
+    let cell = "<td colspan=1000 rowspan=65534>x</td>";
+    for (rows, cells) in [(1, 2000), (2000, 1), (45, 45)] {
+        let row = format!("<tr>{}</tr>", cell.repeat(cells));
+        let started = std::time::Instant::now();
+        let md = markdown_of(&format!("<table>{}</table>", row.repeat(rows)));
+        assert!(md.len() < 40_000, "{rows} x {cells}: {}", md.len());
+        assert!(started.elapsed().as_secs() < 120, "{rows} x {cells}");
+    }
+}
+
+#[test]
+fn lists_keep_their_numbers_and_lists_right_inside_them() {
+    let md = markdown_of(
+        "<ol start=5><li>five<li value=9>nine<li>ten</ol><p>-</p><ol reversed><li>c<li>b</ol>
+         <ul><li>x</li><ul><li>y</li></ul><li>z</li></ul><pre>l1<br>l2</pre>",
+    );
+    assert!(md.contains("5. five\n9. nine\n10. ten\n"), "{md}");
+    assert!(md.contains("2. c\n1. b\n"), "{md}");
+    assert!(md.contains("- x\n  - y\n- z\n"), "{md}");
+    assert!(md.contains("l1\nl2"), "{md}");
+}
+
+#[test]
+fn a_table_that_lays_out_the_page_is_not_read_twice() {
+    let md = markdown_of(
+        "<table><tr><td>Head</td></tr><tr><td><table><tr><td>1.</td><td>Story one</td></tr>
+         <tr><td>2.</td><td>Story two</td></tr></table></td></tr><tr><td>Foot</td></tr></table>",
+    );
+    assert!(
+        md.ends_with("Head\n\n| 1. | Story one |\n| --- | --- |\n| 2. | Story two |\n\nFoot"),
+        "{md}"
+    );
 }

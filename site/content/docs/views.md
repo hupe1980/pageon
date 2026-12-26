@@ -45,8 +45,15 @@ inside them.
 
 - **Landmarks and headings** (`## main`, `# "Sign up"`) give structure.
 - **Elements** are `role ref "name"`, followed by their value (`="ann@example.com"`), options
-  (`{"Germany"|"France"|+3}`) and states (`checked`, `disabled`, `required`, `expanded`, …).
-- **Text** an agent may need is quoted; long runs keep their head and tail.
+  (`{"Germany"|"France"|+3}`) and states: `checked`, `mixed`, `pressed` or `unpressed` (a toggle
+  button), `disabled`, `readonly`, `required`, `invalid`, `expanded` or `collapsed`, `selected`,
+  `focused`. The value of a rich text editor is the text a person sees in it. A checkbox, radio
+  button or file field that shows only its label is listed like any other.
+- **Text** an agent may need is quoted; long runs keep their head and tail. A word made of several
+  elements stays one word, boxes with a gap between them stay apart, and raised cents do not
+  become digits of the price: `$4<sup>99</sup>` reads `$4 99`.
+- **Progress bars and meters** are lines without a ref: `progressbar "Upload" ="25%"`,
+  `meter "Stars" ="3/5"`.
 - **Drop targets** (columns, drop zones) are `droptarget eN "Done"`, under their heading.
 
 ## Refs
@@ -75,17 +82,19 @@ Content an agent should treat with care is marked:
 | `hidden-text` | Present in the DOM but invisible to a person (transparent, zero-size, clipped or filtered away, or placed where no scrolling reaches): a classic prompt-injection carrier. A heading or status message no one sees is marked the same way. Markdown leaves it out. Accessible names still use visually hidden labels, as screen readers do |
 | `flagged hidden-field` | An invisible editable field with no visible label; pageon refuses to act on it |
 | `== frame e8 … third-party` | A cross-origin frame; the lines after it are its content |
-| `covered-by:e9` | The element is under another one; clicking it would hit `e9` |
+| `covered-by:e9` | All of the element that is on screen is under another one, `e9`: a person could not click it either. It reads `covered` when what lies over it has no ref |
 
 ## Budgets
 
-When space runs short, the AX view favors modal dialogs and visible controls, then article headings and main content. Offscreen navigation, sidebars and footers outside `main` have lower priority. Alerts and status messages keep their normal priority.
+When space runs short, the AX view favors modal dialogs and visible controls, then article headings and main content. Offscreen navigation, sidebars and footers outside `main` have lower priority. An alert is kept before other text wherever it is, a status message when it is on screen.
 
 ```text
 ## navigation "Related topics" … 12 more: link×10 button×2
 ```
 
 This region has 12 omitted items. The final omission line already includes them. Scroll to the region or request a larger budget to inspect those items. Navigation inside `main` stays with the article.
+
+A page nested deeper than 400 levels ends in a line that says so: what is deeper is not in the view. Markdown still has its text.
 
 The number in `@page v1` identifies the observation and changes as you interact with the page.
 

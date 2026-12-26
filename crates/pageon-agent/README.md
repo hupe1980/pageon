@@ -47,7 +47,7 @@ button e3 "Create account"
   - third-party frames (`third-party`);
   - text that is present but invisible (`hidden-text`);
   - invisible editable fields with no visible label (`flagged hidden-field`, excluded from acting);
-  - elements covered by another one (`covered-by:e9`).
+  - elements no part of which can be clicked, because another one lies over them (`covered-by:e9`).
 - **AX format 2** keeps modal and viewport content first, then main headings and controls.
   Offscreen navigation, complementary regions and footers outside main rank lower.
   In `## navigation "Help" … 8 more: link×8`, the suffix follows the quoted name.
@@ -59,7 +59,7 @@ button e3 "Create account"
 ## Input
 
 A capture holds the page state at one step. It includes
-- the DOM snapshot with layout, paint order and computed styles;
+- the DOM snapshot with layout, computed styles and what covers each control;
 - the accessibility tree of every frame;
 - the frame tree and the viewport.
 

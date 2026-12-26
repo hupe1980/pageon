@@ -40,6 +40,7 @@ fn mql(cx: &Cx<'_, '_, '_>, this: Obj) -> R<MediaData> {
 
 /// `matchMedia(query)`: a new list, evaluated now and re-evaluated when the viewport changes.
 pub(crate) fn match_media(cx: &mut Cx<'_, '_, '_>, query: String) -> Obj {
+    cx.realm.fit_window();
     let viewport = cx.st().viewport;
     let (media, matches) = pageon_layout::media_query(viewport, &query);
     let o = cx.alloc(

@@ -159,6 +159,20 @@ impl Layout {
         n
     }
 
+    /// The window an `<iframe>` gives its document: its content box; none at all (0 × 0) when
+    /// it is not rendered.
+    pub fn frame_window(&self, id: NodeId) -> crate::Viewport {
+        let (w, h) = if self.css_visibility(id) == crate::Visibility::NotRendered {
+            (0.0, 0.0)
+        } else {
+            self.content_size(id).unwrap_or_default()
+        };
+        crate::Viewport {
+            width: w.round() as u32,
+            height: h.round() as u32,
+        }
+    }
+
     /// The size of an element's content box (for laying out the document of an iframe).
     pub fn content_size(&self, id: NodeId) -> Option<(f32, f32)> {
         let node = &self.tree[self.bx(id)?];

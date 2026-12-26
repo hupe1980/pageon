@@ -1,0 +1,2 @@
+160x16 inline-block border-box
+80x16 inline-block border-box

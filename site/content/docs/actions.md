@@ -22,6 +22,7 @@ Use `--dialog accept` for a known confirmation or pass plain text for a prompt. 
 | --- | --- |
 | Click an element, or a viewport point; another button, a double or triple click, modifiers | `click e5` · `click 120,40` · `click e5 right` · `click e5 double` · `click e2 ctrl` |
 | Type into a field, key by key; or at the end of the focused one | `type e3 hello world` · `type e4 secret://shop` · `type "hello"` |
+| Set a slider or a colour | `type e6 70` · `type e8 #ff0000` |
 | Upload staged files into a file input, the chooser a button opens, or a drop zone | `upload e9 cv` · `upload e9 cv,photo` · `upload e9 download:1` |
 | Press a key, a chord or a sequence on the focused element | `press Enter` · `press ctrl+a` · `press shift+Tab` · `press Down Down Enter` · `press Tab x3` |
 | Hold a key (ms of virtual time, with key repeat) | `hold shift 2000` |
@@ -59,9 +60,13 @@ header shows the position (`scroll:2640/5000`).
 ## Before acting: actionability
 
 pageon checks the target against real layout first. An element that is hidden, disabled,
-covered by another element, inert behind a modal dialog, or not editable is not acted on; the
-error says which and what to do instead. A hidden control with a visible label can be
-used, such as a checkbox drawn by its label.
+covered by another element, inert behind a modal dialog, without clicks (`pointer-events: none`)
+or not editable is not acted on; the error says which and what to do instead. A hidden control
+with a visible label can be used, such as a checkbox drawn by its label.
+
+An element counts as covered only when no part of it can be hit: pageon clicks the part that is
+free, and scrolls an element out from under a sticky bar first. What is painted on top is judged
+as browsers do, with clipping, rounded corners, stacking contexts and sticky positions.
 
 ## After acting: settling
 

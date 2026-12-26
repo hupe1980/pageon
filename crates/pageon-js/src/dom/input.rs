@@ -995,6 +995,19 @@ fn key_event_with(
     dispatch(cx, Target::Node(target), e)
 }
 
+/// Whether the element is a slider or a colour: keys do not write their value, it is set, as
+/// dragging or picking ends in it.
+fn takes_value(cx: &Cx<'_, '_, '_>, el: NodeId) -> bool {
+    tag(cx, el) == "input"
+        && matches!(input_type(cx, el).as_str(), "range" | "color")
+        && !pageon_dom::forms::disabled(&cx.dom(), el)
+}
+
+/// Whether [`type_text`] writes the element: it is editable, a slider or a colour.
+pub(crate) fn takes_text(cx: &Cx<'_, '_, '_>, el: NodeId) -> bool {
+    editable(cx, el).is_some() || takes_value(cx, el)
+}
+
 /// A text control's kind: `Some(true)` for `<input>`/`<textarea>`, `Some(false)` for
 /// `contenteditable`, `None` when not editable.
 pub(crate) fn editable(cx: &Cx<'_, '_, '_>, el: NodeId) -> Option<bool> {
@@ -1122,6 +1135,10 @@ fn type_keys(cx: &mut Cx<'_, '_, '_>, el: NodeId, text: &str) -> R<()> {
 /// Replaces an editable element's content with `text`, typed key by key: everything in it
 /// is selected first, as a person selects all and types over it.
 pub fn type_text(cx: &mut Cx<'_, '_, '_>, el: NodeId, text: &str) -> R<()> {
+    if takes_value(cx, el) {
+        let value = pageon_dom::forms::sanitize(&cx.dom(), el, text.trim());
+        return fill(cx, el, &value);
+    }
     move_focus(cx, Some(el))?;
     let initial = value_of(cx, el)?;
     crate::dom::editing::select_all(cx, Some(el))?;

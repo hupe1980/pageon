@@ -7,14 +7,16 @@ use crate::capture::{AxNode, Capture, FrameState};
 use crate::page::{NodeKey, Page};
 use crate::quote::{clip, normalize, quote};
 use crate::refs::{RefTable, Signature, ref_name};
-use crate::visibility::{
-    HitIndex, Visibility, covered_by, in_viewport, is_editable, label_of, visibility,
-};
+use crate::visibility::{Visibility, in_viewport, is_editable, label_of, visibility};
 
 /// Maximum characters of a name or value.
 const MAX_NAME: usize = 120;
 /// Maximum characters of a text run.
 const MAX_TEXT: usize = 1000;
+/// Maximum characters of what a field for text holds.
+const MAX_WRITTEN: usize = 500;
+/// Levels of the accessibility tree that are read.
+const MOST_NESTED: u32 = 400;
 /// Options shown for a combobox before `+N`.
 const MAX_OPTIONS: usize = 3;
 
@@ -54,6 +56,11 @@ const CONTAINER: &[&str] = &[
     "tree",
     "grid",
 ];
+/// Whether elements of this role are lines with a ref.
+pub fn takes_ref(role: &str) -> bool {
+    LEAF.contains(&role) || CONTAINER.contains(&role)
+}
+
 /// Landmark roles rendered as `## <role>`.
 const LANDMARK: &[&str] = &[
     "banner",
@@ -65,6 +72,9 @@ const LANDMARK: &[&str] = &[
     "form",
     "region",
 ];
+/// The property of a text that runs on from the text before it. pageon's own; without it texts
+/// are taken as apart.
+const RUNS_ON: &str = "runsOn";
 /// Live-region roles rendered as quoted text with their role.
 const ALERTISH: &[&str] = &["alert", "status"];
 /// Generic roles that become `clickable` lines when the DOM node has a click handler.
@@ -123,6 +133,8 @@ pub struct Line {
     pub(crate) at: Option<(usize, usize)>,
     /// The line's element is in the viewport.
     pub(crate) in_view: bool,
+    /// The text runs on from the text before it.
+    runs_on: bool,
     // Frame and AX index of the nearest landmark, scoped to this capture.
     landmark: Option<(usize, usize)>,
     chrome: bool,
@@ -143,6 +155,24 @@ impl PartialEq for Line {
 }
 
 impl Line {
+    /// A line that says what is not shown.
+    fn omission(key: &str, text: String) -> Self {
+        Self {
+            key: key.into(),
+            depth: 0,
+            kind: LineKind::Omission,
+            role: "omission".into(),
+            priority: 0,
+            text,
+            block: None,
+            at: None,
+            in_view: true,
+            runs_on: false,
+            landmark: None,
+            chrome: false,
+        }
+    }
+
     /// The line with indentation.
     pub fn render(&self) -> String {
         format!("{}{}", "  ".repeat(self.depth as usize), self.text)
@@ -207,6 +237,10 @@ pub(crate) fn build_collected(
     lines.retain(|line| {
         line.kind != LineKind::Landmark || line.at.is_some_and(|id| used.contains(&id))
     });
+    if w.cut {
+        let text = format!("… content nested deeper than {MOST_NESTED} levels is not shown");
+        lines.push(Line::omission("nested", text));
+    }
     lines
 }
 
@@ -508,19 +542,8 @@ fn assemble(lines: &[Line], keep: &[bool]) -> Vec<Line> {
         out.push(line);
     }
     if omitted.total > 0 {
-        out.push(Line {
-            key: "omission".into(),
-            depth: 0,
-            kind: LineKind::Omission,
-            role: "omission".into(),
-            priority: 0,
-            text: format!("{} (scroll or act on visible elements)", omitted.summary()),
-            block: None,
-            at: None,
-            in_view: true,
-            landmark: None,
-            chrome: false,
-        });
+        let text = format!("{} (scroll or act on visible elements)", omitted.summary());
+        out.push(Line::omission("omission", text));
     }
     out
 }
@@ -548,7 +571,6 @@ struct Ctx {
 struct Walker<'a, 'b> {
     page: &'a Page<'a>,
     table: Option<&'b mut RefTable>,
-    hits: Vec<HitIndex>,
     lines: Vec<Line>,
     modal: Vec<Line>,
     document_order: bool,
@@ -559,10 +581,13 @@ struct Walker<'a, 'b> {
     current: Option<(usize, usize)>,
     landmark: Option<(usize, usize)>,
     chrome: bool,
+    /// Something nested deeper than [`MOST_NESTED`] was left out.
+    cut: bool,
 }
 
-/// Both inputs are normalized, JSON-quoted text lines from the same block.
-fn append_text(previous: &mut String, next: &str) {
+/// Both inputs are normalized, JSON-quoted text lines from the same block. `runs_on`: nothing
+/// is seen between the two.
+fn append_text(previous: &mut String, next: &str, runs_on: bool) {
     let decode = |line: &str| {
         serde_json::from_str::<String>(line.trim_start_matches("text ")).unwrap_or_default()
     };
@@ -573,7 +598,8 @@ fn append_text(previous: &mut String, next: &str) {
         return;
     }
     let b = decode(next);
-    *previous = format!("text {}", quote(&clip(&format!("{a} {b}"), MAX_TEXT)));
+    let gap = if runs_on { "" } else { " " };
+    *previous = format!("text {}", quote(&clip(&format!("{a}{gap}{b}"), MAX_TEXT)));
 }
 
 fn role_of(n: &AxNode) -> String {
@@ -608,16 +634,9 @@ fn prop_true(n: &AxNode, name: &str) -> bool {
 
 impl<'a, 'b> Walker<'a, 'b> {
     fn new(page: &'a Page<'a>, table: Option<&'b mut RefTable>) -> Self {
-        // Coverage changes the displayed line, never the control signature.
-        let hits = if table.is_some() {
-            page.frames.iter().map(HitIndex::build).collect()
-        } else {
-            Vec::new()
-        };
         Self {
             page,
             table,
-            hits,
             lines: Vec::new(),
             modal: Vec::new(),
             document_order: false,
@@ -627,6 +646,7 @@ impl<'a, 'b> Walker<'a, 'b> {
             current: None,
             landmark: None,
             chrome: false,
+            cut: false,
         }
     }
 
@@ -657,6 +677,15 @@ impl<'a, 'b> Walker<'a, 'b> {
         line.in_view = in_view || ctx.in_modal;
         line.priority = match line.kind {
             _ if ctx.in_modal => 1,
+            // What went wrong is said here: it decides the next step.
+            LineKind::Text if line.role == "alert" => {
+                if in_view {
+                    1
+                } else {
+                    3
+                }
+            }
+            LineKind::Text if line.role == "status" && in_view => 2,
             LineKind::HiddenText => 8,
             LineKind::Element
             | LineKind::Container
@@ -692,7 +721,7 @@ impl<'a, 'b> Walker<'a, 'b> {
             && last.landmark == line.landmark
             && last.role == line.role
         {
-            append_text(&mut last.text, &line.text);
+            append_text(&mut last.text, &line.text, line.runs_on);
             last.priority = last.priority.min(line.priority);
             return;
         }
@@ -718,13 +747,15 @@ impl<'a, 'b> Walker<'a, 'b> {
             block,
             at: self.current,
             in_view: false,
+            runs_on: false,
             landmark: self.landmark,
             chrome: self.chrome,
         }
     }
 
     fn walk(&mut self, f: usize, ax: usize, ctx: &Ctx, guard: u32) {
-        if guard > 400 {
+        if guard > MOST_NESTED {
+            self.cut = true;
             return;
         }
         let outer = self.current.replace((f, ax));
@@ -768,6 +799,26 @@ impl<'a, 'b> Walker<'a, 'b> {
             return;
         }
 
+        // A person sees and clicks the label of a control that is not rendered itself.
+        if node.ignored
+            && !ctx.suppress_text
+            && let Some(d) = dom.filter(|&d| through_label(frame, d))
+            && node.ignored_reasons.iter().any(|r| r.name == "notRendered")
+        {
+            let label = label_of(frame, d);
+            let at = label.is_some_and(|l| in_viewport(page, frame, l));
+            // What is not rendered has no accessible name.
+            let name = label
+                .and_then(|l| frame.ax_by_backend.get(&frame.dom[l].backend_id))
+                .map(|&l| {
+                    let kids = frame.ax[l].child_ids.iter();
+                    let kids = kids.filter_map(|k| frame.ax_by_id.get(k.as_str()).copied());
+                    descendant_text(frame, &kids.collect::<Vec<_>>())
+                })
+                .unwrap_or(name);
+            self.element(f, node, &role, &name, key.as_ref(), dom, ctx, at, false);
+            return;
+        }
         if node.ignored {
             let aria_hidden = node
                 .ignored_reasons
@@ -879,7 +930,7 @@ impl<'a, 'b> Walker<'a, 'b> {
             }
             r if ALERTISH.contains(&r) => {
                 let name = if name.is_empty() {
-                    descendant_text(frame, &children, 0)
+                    descendant_text(frame, &children)
                 } else {
                     name.clone()
                 };
@@ -955,7 +1006,7 @@ impl<'a, 'b> Walker<'a, 'b> {
                     Visibility::Hidden => (LineKind::HiddenText, "hidden-text"),
                     Visibility::NotRendered => return,
                 };
-                let l = self.line(
+                let mut l = self.line(
                     format!("t:{}", key_str(k)),
                     ctx,
                     kind,
@@ -963,6 +1014,26 @@ impl<'a, 'b> Walker<'a, 'b> {
                     format!("{word} {}", quote(&clip(&name, MAX_TEXT))),
                     ctx.block,
                 );
+                l.runs_on = prop_true(node, RUNS_ON);
+                self.push(ctx, l, in_view);
+            }
+            // Read like text: nothing can be done to them.
+            r if matches!(r, "progressbar" | "meter")
+                && !ctx.suppress_text
+                && let Some(k) = key.as_ref()
+                && (displayed_value(node, r, &name).is_some() || children.is_empty())
+                && dom.is_none_or(|d| visibility(frame, d) == Visibility::Visible) =>
+            {
+                let named = match name.as_str() {
+                    "" => String::new(),
+                    n => format!(" {}", quote(&clip(n, MAX_NAME))),
+                };
+                let value = displayed_value(node, r, &name)
+                    .filter(|v| !name.contains(v.as_str()))
+                    .map_or(String::new(), |v| format!(" ={}", quote(&v)));
+                let text = format!("{r}{named}{value}");
+                let key = format!("t:{}", key_str(k));
+                let l = self.line(key, ctx, LineKind::Text, r, text, None);
                 self.push(ctx, l, in_view);
             }
             r => {
@@ -976,7 +1047,7 @@ impl<'a, 'b> Walker<'a, 'b> {
                 // Only small widgets: a click-listening wrapper around content is not one control.
                 if clickable && !ctx.suppress_text && !has_structure(frame, &children, 0) {
                     let text = if name.is_empty() {
-                        descendant_text(frame, &children, 0)
+                        descendant_text(frame, &children)
                     } else {
                         name.clone()
                     };
@@ -1027,7 +1098,7 @@ impl<'a, 'b> Walker<'a, 'b> {
             return;
         }
         let text = if name.is_empty() {
-            descendant_text(frame, children, 0)
+            descendant_text(frame, children)
         } else {
             name.to_string()
         };
@@ -1091,8 +1162,9 @@ impl<'a, 'b> Walker<'a, 'b> {
                 }
                 Visibility::NotRendered => return false,
             }
-            if let Some(hits) = self.hits.get(f)
-                && let Some(top) = covered_by(page, frame, hits, d)
+            // Coverage changes the displayed line, never the control signature.
+            if self.table.is_some()
+                && let Some(top) = frame.dom[d].covered_by
             {
                 covered = Some(self.covering_ref(f, top));
             }
@@ -1187,9 +1259,7 @@ impl<'a, 'b> Walker<'a, 'b> {
             if let Some(&ax) = frame.ax_by_backend.get(&b) {
                 let n = &frame.ax[ax];
                 let role = role_of(n);
-                if !n.ignored
-                    && (LEAF.contains(&role.as_str()) || CONTAINER.contains(&role.as_str()))
-                {
+                if !n.ignored && takes_ref(&role) {
                     let sig = Signature {
                         role,
                         name: name_of(n),
@@ -1323,7 +1393,13 @@ fn displayed_value(node: &AxNode, role: &str, name: &str) -> Option<String> {
         return None;
     }
     let v = normalize(&node.value.as_ref()?.as_text()?);
-    (!v.is_empty() && v != name).then(|| clip(&v, MAX_NAME))
+    // What is written in a field is read, not only recognised.
+    let most = if role == "textbox" {
+        MAX_WRITTEN
+    } else {
+        MAX_NAME
+    };
+    (!v.is_empty() && v != name).then(|| clip(&v, most))
 }
 
 // Index only fields that describe the control. Ref IDs, overlay owners and
@@ -1361,6 +1437,15 @@ fn states(n: &AxNode) -> Vec<&'static str> {
         Some(serde_json::Value::Bool(true)) => out.push("expanded"),
         Some(serde_json::Value::Bool(false)) => out.push("collapsed"),
         _ => {}
+    }
+    match prop(n, "pressed").and_then(serde_json::Value::as_str) {
+        Some("true") => out.push("pressed"),
+        Some("false") => out.push("unpressed"),
+        Some("mixed") => out.push("mixed"),
+        _ => {}
+    }
+    if prop_true(n, "readonly") {
+        out.push("readonly");
     }
     if prop_true(n, "selected") {
         out.push("selected");
@@ -1401,6 +1486,20 @@ fn options(frame: &crate::page::FramePage, node: &AxNode) -> Vec<String> {
         stack.extend(n.child_ids.iter().rev().map(String::as_str));
     }
     out
+}
+
+/// Whether `idx` is a checkbox, a radio button or a file field with a visible label.
+fn through_label(frame: &crate::page::FramePage, idx: usize) -> bool {
+    let node = &frame.dom[idx];
+    node.name == "input"
+        && node.attr("type").is_some_and(|t| {
+            ["checkbox", "radio", "file"]
+                .iter()
+                .any(|k| t.eq_ignore_ascii_case(k))
+        })
+        && label_of(frame, idx).is_some_and(|l| {
+            frame.dom[l].layout.is_some() && visibility(frame, l) == Visibility::Visible
+        })
 }
 
 /// Whether any descendant is interactive, a heading, a landmark or a container.
@@ -1450,28 +1549,27 @@ fn unseen(frame: &crate::page::FramePage, dom: Option<usize>, children: &[usize]
     text || dom.is_some_and(|d| visibility(frame, d) == Visibility::Hidden)
 }
 
-fn descendant_text(frame: &crate::page::FramePage, children: &[usize], depth: u32) -> String {
-    if depth > 8 {
-        return String::new();
-    }
-    let mut parts = Vec::new();
-    for &c in children {
+fn descendant_text(frame: &crate::page::FramePage, children: &[usize]) -> String {
+    let mut out = String::new();
+    let mut open: Vec<(usize, u32)> = children.iter().rev().map(|&c| (c, 0)).collect();
+    while let Some((c, depth)) = open.pop() {
         let n = &frame.ax[c];
         if role_of(n) == "StaticText" {
-            parts.push(name_of(n));
-        } else {
-            let kids: Vec<usize> = n
-                .child_ids
-                .iter()
-                .filter_map(|k| frame.ax_by_id.get(k.as_str()).copied())
-                .collect();
-            parts.push(descendant_text(frame, &kids, depth + 1));
-        }
-        if parts.iter().map(String::len).sum::<usize>() > MAX_NAME {
-            break;
+            if !out.is_empty() && !prop_true(n, RUNS_ON) {
+                out.push(' ');
+            }
+            out.push_str(&name_of(n));
+            // Enough for the caller to see that it is too long, in any script.
+            if out.len() > 4 * MAX_NAME {
+                break;
+            }
+        } else if depth < 8 {
+            let kids = n.child_ids.iter().rev();
+            let kids = kids.filter_map(|k| frame.ax_by_id.get(k.as_str()));
+            open.extend(kids.map(|&k| (k, depth + 1)));
         }
     }
-    normalize(&parts.join(" "))
+    normalize(&out)
 }
 
 #[cfg(test)]
@@ -1488,6 +1586,7 @@ impl Line {
             block: None,
             at: None,
             in_view: true,
+            runs_on: false,
             landmark: None,
             chrome: false,
         }
@@ -1533,7 +1632,7 @@ fn adjacent_text_matches_full_unicode_clipping() {
                 let mut raw = clip(&format!("{}{suffix}", prefix.repeat(len)), MAX_TEXT);
                 let mut actual = line(&raw);
                 for part in [" next ", "مرحبا", "a\tb", "…", "last"] {
-                    append_text(&mut actual, &line(part));
+                    append_text(&mut actual, &line(part), false);
                     raw = clip(&format!("{raw} {}", clip(part, MAX_TEXT)), MAX_TEXT);
                     assert_eq!(actual, line(&raw));
                 }

@@ -77,12 +77,8 @@ pub struct Layout<'a> {
     pub visibility: &'a str,
     /// `opacity`.
     pub opacity: f64,
-    /// `pointer-events`.
-    pub pointer_events: &'a str,
     /// `cursor`.
     pub cursor: &'a str,
-    /// Paint order (later = on top).
-    pub paint_order: i64,
     /// A scroll container's `[scrollLeft, scrollTop, scrollWidth, scrollHeight]`, when its
     /// `overflow` lets a person scroll it (`auto` or `scroll`).
     pub scroll: Option<[f64; 4]>,
@@ -109,6 +105,8 @@ pub struct DomNode<'a> {
     pub clickable: bool,
     /// Listens for `drop`: something can be dragged or dropped onto it.
     pub drop_target: bool,
+    /// The element painted over all of it that is in the viewport.
+    pub covered_by: Option<usize>,
 }
 
 impl DomNode<'_> {
@@ -335,6 +333,7 @@ fn decode_document<'a>(doc: &DocumentSnapshot, strings: &'a [String]) -> Vec<Dom
                 input_value: None,
                 clickable: false,
                 drop_target: false,
+                covered_by: None,
             }
         })
         .collect();
@@ -353,6 +352,15 @@ fn decode_document<'a>(doc: &DocumentSnapshot, strings: &'a [String]) -> Vec<Dom
     for &idx in &doc.nodes.is_drop_target.index {
         if let Some(node) = usize::try_from(idx).ok().and_then(|i| nodes.get_mut(i)) {
             node.drop_target = true;
+        }
+    }
+    let covers = &doc.nodes.covered_by;
+    for (&idx, &by) in covers.index.iter().zip(&covers.value) {
+        if let (Ok(idx), Ok(by)) = (usize::try_from(idx), usize::try_from(by))
+            && by < n
+            && let Some(node) = nodes.get_mut(idx)
+        {
+            node.covered_by = Some(by);
         }
     }
     let l = &doc.layout;
@@ -384,9 +392,7 @@ fn decode_document<'a>(doc: &DocumentSnapshot, strings: &'a [String]) -> Vec<Dom
             display: st(0),
             visibility: st(1),
             opacity: st(2).parse().unwrap_or(1.0),
-            pointer_events: st(3),
             cursor: st(4),
-            paint_order: l.paint_orders.get(k).copied().unwrap_or(0),
             scroll: l
                 .scroll_rects
                 .get(k)

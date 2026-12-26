@@ -1,0 +1,6 @@
+p2 c1 p2
+d1 d1
+op
+f bl
+bf nx
+

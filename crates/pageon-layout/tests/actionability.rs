@@ -379,3 +379,16 @@ fn mixed_size_spans_keep_their_own_vertical_bounds() {
     assert_ne!(layout.element_at(small.x + 3., big.y + 1.), Some(id));
     assert_eq!(layout.element_at(small.x + 3., small.y + 3.), Some(id));
 }
+#[test]
+fn round_corners_are_not_hit() {
+    let (dom, l) = page(
+        r#"<body style="margin:0"><div id=a style="border-radius:20px;width:100px;height:100px"></div>"#,
+    );
+    let a = Some(find(&dom, "a"));
+    for (x, y) in [(50., 50.), (8., 8.), (1., 50.), (50., 99.), (99., 21.)] {
+        assert_eq!(l.element_at(x, y), a, "{x},{y}");
+    }
+    for (x, y) in [(2., 2.), (98., 2.), (98., 98.), (3., 97.)] {
+        assert_ne!(l.element_at(x, y), a, "{x},{y}");
+    }
+}

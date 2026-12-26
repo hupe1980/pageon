@@ -7,7 +7,7 @@
 //! - Roles use the vocabulary the views key on (Chromium's for document, text, iframe, label,
 //!   summary and date/time inputs; ARIA otherwise).
 
-use foldhash::HashMap;
+use foldhash::{HashMap, HashSet};
 use std::collections::BTreeMap;
 use std::rc::Rc;
 
@@ -116,34 +116,8 @@ struct Facts {
     unseen: bool,
     /// Its own text is painted in no colour.
     unpainted: bool,
-    paint: i64,
     /// A scroll container's `[scrollLeft, scrollTop, scrollWidth, scrollHeight]`.
     scroll: Option<[f64; 4]>,
-}
-
-/// The size of an `<iframe>`'s content box in its parent's layout.
-pub(crate) fn content_size(layout: &Layout, owner: NodeId) -> Option<Viewport> {
-    let b = layout.box_of(owner)?;
-    let px = |p: &str| {
-        layout
-            .style(owner, p)
-            .and_then(|v| v.trim_end_matches("px").parse::<f32>().ok())
-            .unwrap_or(0.0)
-    };
-    let w = b.width
-        - px("border-left-width")
-        - px("border-right-width")
-        - px("padding-left")
-        - px("padding-right");
-    let h = b.height
-        - px("border-top-width")
-        - px("border-bottom-width")
-        - px("padding-top")
-        - px("padding-bottom");
-    Some(Viewport {
-        width: w.max(1.0).round() as u32,
-        height: h.max(1.0).round() as u32,
-    })
 }
 
 /// What a capture is made from: equal keys, equal captures.
@@ -182,7 +156,7 @@ impl Key {
         let frames = entries(doc)
             .into_iter()
             .map(|e| {
-                let layout = e.doc.map(|d| d.layout(viewport_of(&e, &layouts, viewport)));
+                let layout = lay_out(&e, &layouts, viewport);
                 let document = e.doc.zip(layout.as_ref()).map(|(d, l)| DocumentKey {
                     nav: d.nav,
                     edits: d.dom().edits(),
@@ -212,18 +186,16 @@ pub(crate) fn same(a: &Capture, b: &Capture) -> bool {
     serde_json::to_string(a).ok() == serde_json::to_string(b).ok()
 }
 
-/// The viewport of a frame: its owner's content box in the layout of its parent.
-fn viewport_of(e: &Entry<'_>, layouts: &[Option<Rc<Layout>>], top: Viewport) -> Viewport {
-    match (e.parent, e.owner) {
-        (Some(p), Some(o)) => layouts[p]
-            .as_ref()
-            .and_then(|l| content_size(l, o))
-            .unwrap_or(Viewport {
-                width: 300,
-                height: 150,
-            }),
-        _ => top,
+/// Lays out an entry's document, a frame's in the window its owner gives it in the layout of
+/// its parent.
+fn lay_out(e: &Entry<'_>, layouts: &[Option<Rc<Layout>>], top: Viewport) -> Option<Rc<Layout>> {
+    let doc = e.doc?;
+    if let Some((parent, owner)) = e.parent.zip(e.owner)
+        && let Some(l) = &layouts[parent]
+    {
+        doc.window.set(Some(l.frame_window(owner)));
     }
+    Some(doc.layout(top))
 }
 
 /// Builds the capture of `doc` at `viewport`.
@@ -257,7 +229,9 @@ pub(crate) fn build(doc: &Document, viewport: Viewport) -> Capture {
             });
             continue;
         };
-        let layout = fdoc.layout(viewport_of(entry, &layouts, viewport));
+        let Some(layout) = lay_out(entry, &layouts, viewport) else {
+            continue;
+        };
         layout_failed |= layout.error().is_some();
         let interaction = pageon_ax::Interaction {
             modals: fdoc.modals(),
@@ -275,7 +249,8 @@ pub(crate) fn build(doc: &Document, viewport: Viewport) -> Capture {
                 tree.name(dom.root()).unwrap_or_default().to_owned()
             };
         }
-        let snapshot = document(fi, fdoc, dom, &layout, &mut strings, &frame_id);
+        let controls = controls(dom, &tree);
+        let snapshot = document(fi, fdoc, dom, &layout, &controls, &mut strings, &frame_id);
         let ax_nodes = ax_nodes(fi, dom, tree);
         out_frames.push(CFrame {
             frame_id,
@@ -363,6 +338,7 @@ fn document(
     doc: &Document,
     dom: &pageon_dom::Dom,
     l: &Layout,
+    controls: &HashSet<NodeId>,
     s: &mut Strings,
     frame_id: &str,
 ) -> DocumentSnapshot {
@@ -370,12 +346,11 @@ fn document(
     let mut lay = LayoutTreeSnapshot::default();
     // Each open ancestor has a snapshot index and, if rendered, a facts index.
     let mut ancestors: Vec<(i64, Option<usize>)> = Vec::new();
-    let mut facts = Vec::new();
+    let mut facts: Vec<Facts> = Vec::new();
     let mut read = l.snapshot_style_reader();
     let mut rows = Vec::new();
-    let drops: std::collections::HashSet<NodeId> = doc.drop_targets().iter().copied().collect();
-    // Paint order: stacking bucket, then z-index, then tree order.
-    let mut paint_keys = Vec::new();
+    let drops: HashSet<NodeId> = doc.drop_targets().iter().copied().collect();
+    let mut covered = Vec::new();
     let mut skip_depth: Option<usize> = None;
     let mut depth = 0usize;
     for e in dom.traverse(dom.root()) {
@@ -420,23 +395,35 @@ fn document(
                         nodes.input_value.index.push(idx);
                         nodes.input_value.value.push(s.id(&v));
                     }
-                    if clickable(n) {
+                    let clicks = clickable(n);
+                    if clicks {
                         nodes.is_clickable.index.push(idx);
                     }
-                    if n.attr("ondrop").is_some() || drops.contains(&id) {
+                    let drops = n.attr("ondrop").is_some() || drops.contains(&id);
+                    if drops {
                         nodes.is_drop_target.index.push(idx);
                     }
-                    if let Some(f) = element_facts(l, id, &mut read) {
-                        let position = f.styles[5].as_str();
-                        let z: i32 = f.styles[6].parse().unwrap_or(0);
-                        let bucket = match (position, z) {
-                            ("static" | "", _) => 1,
-                            (_, z) if z < 0 => 0,
-                            (_, 0) => 2,
-                            _ => 3,
-                        };
+                    if (clicks || drops || controls.contains(&id))
+                        && let Some(by) = l.covered_by(id)
+                    {
+                        covered.push((idx, backend(fi, by)));
+                    }
+                    if let Some(mut f) = element_facts(l, id, &mut read) {
+                        // Text in a picture is seen where the picture is: parts of an SVG have
+                        // no box of their own here.
+                        if n.local_name() == Some("text") || n.local_name() == Some("tspan") {
+                            let svg = |n: &pageon_dom::Node| {
+                                n.namespace() == Some(pageon_dom::Namespace::Svg)
+                            };
+                            let up = |&p: &NodeId| dom.parent(p);
+                            let picture = std::iter::successors(dom.parent(id), up)
+                                .take_while(|&p| dom.get(p).is_some_and(svg))
+                                .last();
+                            if let Some(r) = picture.filter(|_| svg(n)).and_then(|p| l.box_of(p)) {
+                                f.bounds = [r.x, r.y, r.width, r.height].map(f64::from);
+                            }
+                        }
                         let slot = facts.len();
-                        paint_keys.push((bucket, if bucket == 1 { 0 } else { z }, slot));
                         facts.push(f);
                         own_facts = Some(slot);
                         rows.push((idx, slot));
@@ -459,10 +446,14 @@ fn document(
             }
         }
     }
-    // Slots are unique and assigned in tree order, including for tied z-indices.
-    paint_keys.sort_unstable();
-    for (rank, (_, _, slot)) in paint_keys.into_iter().enumerate() {
-        facts[slot].paint = rank as i64;
+    if !covered.is_empty() {
+        let at: HashMap<i64, i64> = nodes.backend_node_id.iter().copied().zip(0..).collect();
+        for (idx, by) in covered {
+            if let Some(&by) = at.get(&by) {
+                nodes.covered_by.index.push(idx);
+                nodes.covered_by.value.push(by);
+            }
+        }
     }
     // Intern styles after all DOM strings to preserve snapshot string indices.
     for (idx, slot) in rows {
@@ -484,7 +475,6 @@ fn document(
         lay.bounds.push(f.bounds.to_vec());
         lay.styles
             .push(styles.into_iter().map(|v| s.id(v)).collect());
-        lay.paint_orders.push(f.paint);
         lay.scroll_rects
             .push(scroll.map(|r| r.to_vec()).unwrap_or_default());
     }
@@ -494,6 +484,16 @@ fn document(
         nodes,
         layout: lay,
     }
+}
+
+/// The nodes with a role that gets a ref.
+fn controls(dom: &pageon_dom::Dom, tree: &Tree) -> HashSet<NodeId> {
+    tree.nodes()
+        .iter()
+        .filter(|n| n.ignored.is_none())
+        .filter(|n| pageon_agent::takes_ref(&view_role(dom, n, n.parent.is_none())))
+        .map(|n| n.dom)
+        .collect()
 }
 
 fn element_facts(
@@ -524,7 +524,6 @@ fn element_facts(
         styles,
         unseen: l.out_of_sight(id),
         unpainted: l.text_unpainted(id),
-        paint: 0,
         scroll: l
             .scroll_range(id)
             .filter(|&(mx, my)| mx > 0.0 || my > 0.0)
@@ -627,6 +626,15 @@ fn view_role(dom: &pageon_dom::Dom, node: &pageon_ax::AxNode, root: bool) -> Str
     }
 }
 
+fn tristate(c: Checked) -> Value {
+    let v = match c {
+        Checked::True => "true",
+        Checked::False => "false",
+        Checked::Mixed => "mixed",
+    };
+    Value::String(v.into())
+}
+
 fn ax_nodes(fi: usize, dom: &pageon_dom::Dom, tree: Tree) -> Vec<CAxNode> {
     tree.into_nodes()
         .into_iter()
@@ -635,18 +643,22 @@ fn ax_nodes(fi: usize, dom: &pageon_dom::Dom, tree: Tree) -> Vec<CAxNode> {
             let mut properties = Vec::new();
             let s = &node.states;
             if let Some(c) = s.checked {
-                let v = match c {
-                    Checked::True => "true",
-                    Checked::False => "false",
-                    Checked::Mixed => "mixed",
-                };
-                properties.push(prop("checked", "tristate", Value::String(v.into())));
+                properties.push(prop("checked", "tristate", tristate(c)));
             }
             if s.disabled {
                 properties.push(prop("disabled", "boolean", Value::Bool(true)));
             }
             if let Some(e) = s.expanded {
                 properties.push(prop("expanded", "boolean", Value::Bool(e)));
+            }
+            if let Some(p) = s.pressed {
+                properties.push(prop("pressed", "tristate", tristate(p)));
+            }
+            if s.readonly {
+                properties.push(prop("readonly", "boolean", Value::Bool(true)));
+            }
+            if node.runs_on {
+                properties.push(prop("runsOn", "boolean", Value::Bool(true)));
             }
             if s.selected {
                 properties.push(prop("selected", "boolean", Value::Bool(true)));

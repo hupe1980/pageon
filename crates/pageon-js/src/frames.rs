@@ -15,6 +15,7 @@ use std::collections::VecDeque;
 use std::rc::Rc;
 
 use pageon_dom::NodeId;
+use pageon_layout::Viewport;
 
 use crate::cv::{self, Cx, Error, Obj, Part, R, Value};
 use crate::generated::{Iface, MessageEventInit};
@@ -42,6 +43,8 @@ pub struct FrameEntry {
     pub engine: u64,
     /// Its realm in that engine.
     pub realm: Option<usize>,
+    /// Its window's size: the `<iframe>`'s content box when the parent was last measured.
+    pub window: Option<Viewport>,
 }
 
 /// A message on its way.
@@ -178,6 +181,7 @@ impl Frames {
                 origin: origin.to_string(),
                 engine: 0,
                 realm: None,
+                window: None,
             }],
             mailbox: VecDeque::new(),
             full: false,
@@ -390,6 +394,7 @@ pub(crate) fn blank_frame(cx: &mut Cx<'_, '_, '_>, owner: NodeId) -> Option<u32>
             origin: "null".into(),
             engine: 0,
             realm: None,
+            window: None,
         });
         cx.st().frames_changed = true;
         return Some(context);
@@ -405,7 +410,7 @@ pub(crate) fn blank_frame(cx: &mut Cx<'_, '_, '_>, owner: NodeId) -> Option<u32>
                 url: "about:blank".into(),
                 origin: st.origin.clone(),
                 navigator: st.navigator.clone(),
-                viewport: st.viewport,
+                viewport: st.screen,
                 stylesheets: Vec::new(),
                 client: st.client.clone(),
                 net: st.net.clone(),
@@ -461,6 +466,7 @@ pub(crate) fn blank_frame(cx: &mut Cx<'_, '_, '_>, owner: NodeId) -> Option<u32>
         origin,
         engine,
         realm: Some(id),
+        window: None,
     });
     {
         let mut st = realm.st.borrow_mut();
@@ -469,6 +475,128 @@ pub(crate) fn blank_frame(cx: &mut Cx<'_, '_, '_>, owner: NodeId) -> Option<u32>
     }
     cx.st().frames_changed = true;
     Some(context)
+}
+
+/// Virtual time between two measurements of a page's `<iframe>`s while it runs, at least.
+const MEASURE_EVERY_MS: f64 = 250.0;
+
+impl Realm {
+    /// Gives the document the window its `<iframe>` has now, laying out the parent if it
+    /// changed (as browsers do when a script asks for the window's size). In another engine,
+    /// the parent's last measurement stands.
+    pub(crate) fn fit_window(&self) {
+        let Some((frames, own)) = self.st.borrow().frame.clone() else {
+            return;
+        };
+        if self.worker.is_some() {
+            return;
+        }
+        let (window, parent) = {
+            let f = frames.borrow();
+            let Some(e) = f.entries.get(own as usize) else {
+                return;
+            };
+            let Some((p, owner)) = e.parent.zip(e.owner) else {
+                return;
+            };
+            let sh = self.shared.borrow();
+            let parent = f
+                .entries
+                .get(p as usize)
+                .filter(|p| p.engine == sh.engine)
+                .and_then(|p| sh.realms.get(p.realm?)?.upgrade());
+            (e.window, parent.map(|p| (p, owner)))
+        };
+        let window = match parent {
+            Some((p, owner)) => Some(p.layout().frame_window(owner)),
+            None => window,
+        };
+        if let Some(w) = window {
+            if let Some(e) = frames.borrow_mut().entries.get_mut(own as usize) {
+                e.window = Some(w);
+            }
+            self.set_window(w);
+        }
+    }
+
+    /// The document's window has this size from now on.
+    pub(crate) fn set_window(&self, window: Viewport) {
+        let mut st = self.st.borrow_mut();
+        let first = st.window_seen.is_none();
+        if first {
+            st.window_seen = Some(window);
+        }
+        if st.viewport != window {
+            st.viewport = window;
+            st.layout = None;
+            if first && st.media_viewport.is_some() {
+                st.media_viewport = Some(window);
+            }
+        }
+    }
+
+    /// Measures the windows of the document's frames, if it changed since the last time.
+    /// `now`: whatever the time since then. Whether any window has another size.
+    pub(crate) fn measure_frames(&self, now: bool) -> bool {
+        let clock = self.shared.borrow().now;
+        let Some((frames, own)) = self.st.borrow().frame.clone() else {
+            return false;
+        };
+        let children = frames.borrow().all_children(own);
+        if children.is_empty() {
+            return false;
+        }
+        {
+            let mut st = self.st.borrow_mut();
+            let (changes, at) = st.frames_measured.unwrap_or((u64::MAX, f64::MIN));
+            if changes == st.mutations || (!now && clock - at < MEASURE_EVERY_MS) {
+                return false;
+            }
+            st.frames_measured = Some((st.mutations, clock));
+        }
+        let layout = {
+            let _c = crate::realm::cause("iframe");
+            self.layout()
+        };
+        let mut any = false;
+        for c in children {
+            let mut f = frames.borrow_mut();
+            let Some(e) = f.entries.get_mut(c as usize) else {
+                continue;
+            };
+            let Some(owner) = e.owner else { continue };
+            let window = layout.frame_window(owner);
+            if e.window.replace(window) == Some(window) {
+                continue;
+            }
+            any = true;
+            let mut sh = self.shared.borrow_mut();
+            let Some(realm) = e.realm.filter(|_| e.engine == sh.engine) else {
+                continue;
+            };
+            let Some(child) = sh.realms.get(realm).and_then(|r| r.upgrade()) else {
+                continue;
+            };
+            sh.render_due.insert(realm);
+            drop((f, sh));
+            child.set_window(window);
+        }
+        any
+    }
+}
+
+/// Fires `resize` at the window if its size changed since the last time.
+pub(crate) fn deliver_resize(cx: &mut Cx<'_, '_, '_>) -> bool {
+    {
+        let mut st = cx.st();
+        let now = st.viewport;
+        match &mut st.window_seen {
+            Some(seen) if *seen != now => *seen = now,
+            _ => return false,
+        }
+    }
+    let _ = crate::dom::event_target::fire(cx, Target::Window, "resize", false, false);
+    true
 }
 
 /// Gives the `<iframe>`s scripts inserted their `about:blank` documents (if no script asked

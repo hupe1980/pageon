@@ -87,6 +87,95 @@ pub(crate) fn viewport_scroll(tree: &Tree) -> kurbo::Vec2 {
         .unwrap_or_default()
 }
 
+/// Whether `visibility` hides what is directly in the box (a box inside may be seen again).
+pub(crate) fn unseen(tree: &Tree, id: BoxId) -> bool {
+    use style::computed_values::visibility::T as Visibility;
+    tree.nodes
+        .get(id)
+        .and_then(Node::primary_styles)
+        .is_some_and(|s| s.slow_clone_visibility() != Visibility::Visible)
+}
+
+/// Whether the box's `overflow` is the viewport's: the root element's, or the body's when the
+/// root's is `visible` on both axes (CSS Overflow 3 §3.3).
+pub(crate) fn propagates_overflow(tree: &Tree, n: &Node) -> bool {
+    use style::values::computed::Overflow;
+    let parent = n.parent.map(|p| &tree[p]);
+    if n.tag == html5ever::local_name!("html") && parent.is_none_or(|p| !p.is_element()) {
+        return true;
+    }
+    parent
+        .filter(|p| {
+            n.tag == html5ever::local_name!("body") && p.tag == html5ever::local_name!("html")
+        })
+        .and_then(|p| p.primary_styles())
+        .is_some_and(|s| {
+            let b = s.get_box();
+            b.overflow_x == Overflow::Visible && b.overflow_y == Overflow::Visible
+        })
+}
+
+/// Whether the box cuts its content off at its padding box, horizontally and vertically.
+fn clips(tree: &Tree, n: &Node) -> (bool, bool) {
+    use style::values::computed::{Contain, Overflow};
+    use style::values::specified::box_::DisplayOutside;
+    let Some(s) = n.primary_styles() else {
+        return (false, false);
+    };
+    let b = s.get_box();
+    let cuts = (
+        b.overflow_x != Overflow::Visible,
+        b.overflow_y != Overflow::Visible,
+    );
+    let replaced = n.raster_image_data().is_some()
+        || matches!(
+            n.special,
+            Special::Svg(_) | Special::SubDocument(_) | Special::TextInput(_)
+        );
+    if replaced {
+        return (true, true);
+    }
+    // Neither `overflow` nor paint containment applies to inline boxes, nor the latter to
+    // internal table boxes other than cells.
+    let display = b.display;
+    let contained = s.slow_clone_contain().contains(Contain::PAINT)
+        && (display.outside() != DisplayOutside::InternalTable
+            || display.inside() == style::values::specified::box_::DisplayInside::TableCell);
+    if (cuts == (false, false) && !contained)
+        || super::is_non_atomic_inline(n)
+        || propagates_overflow(tree, n)
+    {
+        return (false, false);
+    }
+    (cuts.0 || contained, cuts.1 || contained)
+}
+
+/// Farther than any page reaches (CSS px), for a clip along one axis only.
+const FAR: f64 = 1e7;
+
+/// What the box leaves of its content (its padding box, without rounded corners), relative to
+/// its border box.
+pub(crate) fn clip_rect(tree: &Tree, n: &Node) -> Option<kurbo::Rect> {
+    let (x, y) = clips(tree, n);
+    if !x && !y {
+        return None;
+    }
+    let l = n.final_layout();
+    let (w, h) = (f64::from(l.size.width), f64::from(l.size.height));
+    let b = l.border.map(f64::from);
+    let (x0, x1) = if x {
+        (b.left, w - b.right)
+    } else {
+        (-FAR, FAR)
+    };
+    let (y0, y1) = if y {
+        (b.top, h - b.bottom)
+    } else {
+        (-FAR, FAR)
+    };
+    Some(kurbo::Rect::new(x0, y0, x1.max(x0), y1.max(y0)))
+}
+
 /// Fills each box's `background_images` and `mask_images` with the decoded images of its
 /// `background-image` and `mask-image` `url()` layers (`None` for other layers and for images
 /// not known yet).

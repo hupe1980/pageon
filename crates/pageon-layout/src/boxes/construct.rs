@@ -134,6 +134,19 @@ fn is_whitespace_node(n: &Node) -> bool {
 }
 
 /// A flex or grid item's `order` (0 for out-of-flow boxes and text).
+/// Whether the element starts editable content: it keeps the height of a line when empty, so
+/// a person can click into it.
+fn is_editor(n: &Node) -> bool {
+    n.attrs
+        .iter()
+        .find(|(name, _)| &**name == "contenteditable")
+        .is_some_and(|(_, v)| {
+            v.is_empty()
+                || v.eq_ignore_ascii_case("true")
+                || v.eq_ignore_ascii_case("plaintext-only")
+        })
+}
+
 fn order(n: &Node) -> i32 {
     n.primary_styles()
         .filter(|s| !s.slow_clone_position().is_absolutely_positioned())
@@ -345,7 +358,7 @@ impl<'a> Construct<'a> {
                 Some(mut layout) => {
                     self.tree.stats.kept += 1;
                     // Document-space unions: the root may have moved.
-                    layout.span_bounds = std::cell::OnceCell::new();
+                    *layout.span_bounds.get_mut() = None;
                     layout
                 }
                 None => {
@@ -676,6 +689,10 @@ impl<'a> Construct<'a> {
                     return;
                 }
             }
+            // What is inside is for browsers without them.
+            if matches!(n.special, Special::Bar(_)) {
+                return;
+            }
             // Only `<ol>` has `start` and `reversed`.
             let (mut index, reversed) = if &*tag == "ol" {
                 (
@@ -697,6 +714,7 @@ impl<'a> Construct<'a> {
         if self.tree[container].children.is_empty()
             && self.before(container).is_none()
             && self.after(container).is_none()
+            && !is_editor(&self.tree[container])
         {
             return;
         }
@@ -765,7 +783,7 @@ impl<'a> Construct<'a> {
                 let mut c = FlowClassification::default();
                 self.classify_flow_children(container, &mut c);
 
-                if c.all_out_of_flow {
+                if c.all_out_of_flow && !is_editor(&self.tree[container]) {
                     // A `display: contents` child may hold the out-of-flow boxes.
                     let wrap = Some(WrapContext {
                         container,
@@ -1069,6 +1087,15 @@ pub(crate) fn build_inline_layout_into(
         );
     }
     text_layout.text = builder.build_into(&mut text_layout.layout);
+    if text_layout.text.is_empty() && boxes.is_empty() && is_editor(root_node) {
+        let mut builder = layouts.tree_builder(fonts, scale, true, &parley_style);
+        builder.push_style_modification_span(&[StyleProperty::WhiteSpaceCollapse(
+            WhiteSpaceCollapse::Preserve,
+        )]);
+        builder.push_text("\n");
+        builder.pop_style_span();
+        text_layout.text = builder.build_into(&mut text_layout.layout);
+    }
     // Parley sets the offsets of the boxes it holds.
     let layout = &text_layout.layout;
     let mut inline = layout.inline_boxes().map(|b| b.index);

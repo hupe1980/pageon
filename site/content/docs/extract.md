@@ -53,7 +53,7 @@ pageon click e41     # the "add" ref of the third record
 | `items`, `fields` | A nested schema, at most 4 levels |
 
 - `text` is the visible text with whitespace collapsed.
-- `number` is the first number in the text. When both `,` and `.` appear, the last one is the decimal point, so `1.001,50 €` gives 1001.5 and `$2,002.25` gives 2002.25. A lone separator before exactly three digits groups thousands (`1.000` is 1000), except after a lone `0` (`0.125`).
+- `number` is the first number in the text. When both `,` and `.` appear, the last one is the decimal point, so `1.001,50 €` gives 1001.5 and `$2,002.25` gives 2002.25. A lone separator before exactly three digits groups thousands (`1.000` is 1000), except after a lone `0` (`0.125`). Two numbers are never read as one: `4.5 1,234 reviews` gives 4.5.
 - `url` resolves `href` (else `src`) against the page and keeps only http(s), `mailto:` and `tel:`.
 - `ref` is the element's agent ref: extract, then act on what you found.
 

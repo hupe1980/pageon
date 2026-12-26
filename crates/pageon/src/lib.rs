@@ -156,6 +156,9 @@ pub struct Document {
     /// The last layout and the hash of what it was made from: views and actions between
     /// changes share it, and a changed page reuses its parsed sheets.
     pub(crate) laid_out: std::cell::RefCell<Option<(u64, Rc<Layout>)>>,
+    /// A frame's window: the content box of its `<iframe>` (`None`: a top-level document,
+    /// laid out at the size a view asks for).
+    pub(crate) window: std::cell::Cell<Option<Viewport>>,
     /// The last capture and what it was made from: actions and views between changes share it.
     pub(crate) captured: std::cell::RefCell<Option<(capture::Key, Rc<Capture>)>>,
 }
@@ -475,6 +478,7 @@ pub(crate) fn parse_without_frames(html: &str, base_url: &str) -> Document {
         source: None,
         usage: None,
         laid_out: std::cell::RefCell::default(),
+        window: std::cell::Cell::default(),
         captured: std::cell::RefCell::default(),
     }
 }
@@ -567,7 +571,8 @@ impl Document {
         match kind {
             Dump::Text => {
                 let flat = self.flat_dom();
-                flat.text(flat.root())
+                let layout = self.layout(Viewport::default());
+                flat.text_with(flat.root(), |id| layout.stands_apart(id))
             }
             Dump::Html => self.dom.to_html(self.dom.root()),
             Dump::Tree => self.dom.tree(self.dom.root()),
@@ -775,6 +780,7 @@ impl Document {
     /// Styles and lays out the document at `viewport` (stylesheets loaded with the page apply).
     /// While its scripts run and have not changed it, this is the layout they measure with.
     pub fn layout(&self, viewport: Viewport) -> Rc<Layout> {
+        let viewport = self.window.get().unwrap_or(viewport);
         if let Some(l) = self.live_layout(viewport) {
             // Kept twice, the scripts' next layout could not take this one over.
             self.laid_out.borrow_mut().take();

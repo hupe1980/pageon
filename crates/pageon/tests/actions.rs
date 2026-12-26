@@ -1242,3 +1242,123 @@ fn a_form_into_a_named_frame_leaves_the_page() {
     assert_eq!(tab.url(), "https://a.test/");
     assert_eq!(text_of(tab.document(), "out"), "story");
 }
+
+/// One page, one act per name; what the page wrote into `#out`.
+fn acts_on(body: &str, acts: &[(&str, &str)]) -> (String, Vec<Result<(), ActionError>>) {
+    let url = "https://shop.test/";
+    let session = Session::new(Replay::new(site(vec![html(url, body)])));
+    let (mut tab, obs) = open(&session, url);
+    let results = acts
+        .iter()
+        .map(|(role, name)| tab.act(Action::Click(find(&obs, role, name))).map(|_| ()))
+        .collect();
+    (text_of(tab.document(), "out"), results)
+}
+
+#[test]
+fn what_a_person_can_click_is_clicked() {
+    let (out, results) = acts_on(
+        r#"<style>*{margin:0}</style>
+        <div style="height:30px;overflow:hidden"><div style="height:200px;position:relative">tall</div></div>
+        <button onclick="out.append('below ')">Below a cut box</button>
+        <div style="position:relative;z-index:1"><div style="position:absolute;z-index:-1;top:0;width:300px;height:40px;background:#fff"></div>
+        <button onclick="out.append('menu ')">Over a lower box</button></div>
+        <div style="width:90px"><a href="javascript:void 0" onclick="out.append('link ')">a link that wraps over lines</a></div>
+        <div id=out></div>"#,
+        &[
+            ("button", "Below a cut box"),
+            ("button", "Over a lower box"),
+            ("link", "a link that wraps over lines"),
+        ],
+    );
+    assert_eq!(out, "below menu link", "{results:?}");
+}
+
+#[test]
+fn a_control_under_a_bar_is_scrolled_from_under_it() {
+    let (out, results) = acts_on(
+        r#"<style>*{margin:0}</style>
+        <div style="position:fixed;top:0;left:0;right:0;height:80px;background:#eee;z-index:3">Bar</div>
+        <div style="height:1000px"><p style="height:20px"></p></div>
+        <button onclick="out.append('here')">Buy</button><div style="height:3000px"></div><div id=out></div>
+        <script>scrollTo(0, 990)</script>"#,
+        &[("button", "Buy")],
+    );
+    assert_eq!(out, "here", "{results:?}");
+}
+
+#[test]
+fn a_control_without_pointer_events_says_so() {
+    let (out, results) = acts_on(
+        r#"<button style="pointer-events:none" onclick="out.append('no')">Pay</button>
+        <button style="pointer-events:none"><b style="pointer-events:auto" onclick="out.append('inner')">Inner</b></button>
+        <div id=out></div>"#,
+        &[("button", "Pay"), ("button", "Inner")],
+    );
+    assert_eq!(out, "inner");
+    let e = results[0].as_ref().unwrap_err();
+    assert!(e.to_string().contains("pointer-events: none"), "{e}");
+}
+
+// SR-001: the label's own link is not followed for the control.
+#[test]
+fn a_hidden_checkbox_changes_and_its_label_s_link_is_not_followed() {
+    let (out, results) = acts_on(
+        r#"<label style="display:block;width:200px;height:40px"><input type=checkbox style="opacity:0;position:absolute"
+            onchange="out.append('checked=' + this.checked)">
+        <a href="https://elsewhere.test/" style="display:block;height:40px" onclick="out.append('followed')">I accept the terms</a></label>
+        <div id=out></div>"#,
+        &[("checkbox", "I accept the terms")],
+    );
+    assert_eq!(out, "checked=true", "{results:?}");
+}
+
+#[test]
+fn a_control_scrolled_out_of_its_box_is_not_called_covered() {
+    let url = "https://shop.test/";
+    let session = Session::new(Replay::new(site(vec![html(
+        url,
+        r#"<div style="height:100px;overflow:auto"><div style="height:200px"></div>
+        <button onclick="out.append('in')">Row</button></div>
+        <div style="height:300px;background:#eee">after</div><div id=out></div>"#,
+    )])));
+    let (mut tab, obs) = open(&session, url);
+    assert!(!obs.contains("covered"), "{obs}");
+    act(&mut tab, &format!("click {}", find(&obs, "button", "Row")));
+    assert_eq!(text_of(tab.document(), "out"), "in");
+}
+
+#[test]
+fn a_control_that_shows_only_its_label_is_used() {
+    let (out, results) = acts_on(
+        r#"<style>input{display:none}</style>
+        <label>News<input type=checkbox onchange="out.append('news=' + this.checked + ' ')"></label>
+        <input type=radio id=r onchange="out.append('red=' + this.checked)"><label for=r>Red</label>
+        <div id=out></div>"#,
+        &[("checkbox", "News"), ("radio", "Red")],
+    );
+    assert_eq!(out, "news=true red=true", "{results:?}");
+}
+
+#[test]
+fn a_slider_and_a_colour_are_set() {
+    let url = "https://shop.test/";
+    let session = Session::new(Replay::new(site(vec![html(
+        url,
+        r#"<input type=range min=0 max=10 aria-label=Volume onchange="out.append(this.value + ' ')">
+        <input type=color aria-label=Paint onchange="out.append(this.value)"><div id=out></div>"#,
+    )])));
+    let (mut tab, obs) = open(&session, url);
+    assert!(obs.contains(r#""Volume" ="5""#), "{obs}");
+    act(
+        &mut tab,
+        &format!("type {} 70", find(&obs, "slider", "Volume")),
+    );
+    act(
+        &mut tab,
+        &format!("type {} #FF0000", find(&obs, "color", "Paint")),
+    );
+    assert_eq!(text_of(tab.document(), "out"), "10 #ff0000");
+    let view = tab.observe();
+    assert!(view.contains(r#""Volume" ="10""#), "{view}");
+}

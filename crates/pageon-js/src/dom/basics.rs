@@ -13,7 +13,7 @@ pub mod screen {
     use super::*;
 
     fn size(cx: &Cx<'_, '_, '_>) -> (i32, i32) {
-        let v = cx.st().viewport;
+        let v = cx.st().screen;
         (
             i32::try_from(v.width).unwrap_or(i32::MAX),
             i32::try_from(v.height).unwrap_or(i32::MAX),

@@ -845,6 +845,8 @@ impl Engine {
             let mut st = r.st.borrow_mut();
             st.frame = Some((frames, context));
             st.window_name = name;
+            drop(st);
+            r.fit_window();
         }
     }
 
@@ -856,6 +858,31 @@ impl Engine {
         let id = self.id();
         let f = frames.borrow();
         f.mailbox.iter().any(|m| f.engine_of(m.to) == Some(id))
+            || self.resized_from_outside(&f).next().is_some()
+    }
+
+    /// The documents whose window another engine's document gave another size.
+    fn resized_from_outside<'a>(
+        &'a self,
+        frames: &'a crate::frames::Frames,
+    ) -> impl Iterator<Item = &'a Rc<Realm>> {
+        self.realms.iter().map(|(_, r)| r).filter(|r| {
+            let st = r.st.borrow();
+            let window = st
+                .frame
+                .as_ref()
+                .and_then(|(_, own)| frames.entries.get(*own as usize)?.window);
+            r.worker.is_none() && window.is_some_and(|w| w != st.viewport)
+        })
+    }
+
+    /// Measures the windows of all frames the engine's documents hold; whether any changed.
+    fn measure_frames(&self) -> bool {
+        let mut any = false;
+        for (_, r) in &self.realms {
+            any |= r.worker.is_none() && r.measure_frames(true);
+        }
+        any
     }
 
     /// The frame tree the engine's documents are in.
@@ -1266,7 +1293,25 @@ impl Engine {
     /// engine waits up to one second for a first reply. Replay skips the wait.
     pub fn settle(&mut self, window_ms: f64, env: &dyn pageon_env::Env) -> Settled {
         let start = self.shared.borrow().now;
+        if let Some(frames) = self.frame_tree() {
+            let resized: Vec<_> = self
+                .resized_from_outside(&frames.borrow())
+                .cloned()
+                .collect();
+            for r in resized {
+                r.fit_window();
+                self.shared.borrow_mut().render_due.insert(r.id);
+            }
+        }
         let mut s = self.run_loop(window_ms, env);
+        // The frames' last sizes, and what their documents do about them.
+        if self.measure_frames() && !self.exhausted() {
+            let left = (start + window_ms - self.shared.borrow().now).max(0.0);
+            let more = self.run_loop(left, env);
+            s.tasks += more.tasks;
+            s.pending = more.pending;
+            s.pending_requests = more.pending_requests;
+        }
         if self.imports_wanted() && !self.exhausted() {
             let left = (start + window_ms - self.shared.borrow().now).max(0.0);
             let more = self.run_loop(left, env);
@@ -1916,7 +1961,7 @@ impl Engine {
         self.activate(realm);
         self.input(realm, "focus", |cx| {
             crate::dom::event_target::move_focus(cx, Some(node))?;
-            Ok(cx.dom().focused() == Some(node) && crate::dom::input::editable(cx, node).is_some())
+            Ok(cx.dom().focused() == Some(node) && crate::dom::input::takes_text(cx, node))
         })
         .unwrap_or(false)
     }
@@ -2121,10 +2166,11 @@ impl Engine {
 
     /// Scrolls `node` into view through every scroll container (centred, if it is not fully
     /// visible already): what a person does before acting on it. Returns whether anything moved.
-    pub fn scroll_into_view(&mut self, realm: usize, node: NodeId) -> bool {
+    /// `centre`: also when it is visible (something may lie over it where it is).
+    pub fn scroll_into_view(&mut self, realm: usize, node: NodeId, centre: bool) -> bool {
         self.input(realm, "scroll", |cx| {
             Ok(crate::dom::scroll::into_view(
-                cx, node, "center", "center", true,
+                cx, node, "center", "center", !centre,
             ))
         })
         .unwrap_or(false)
@@ -2305,6 +2351,12 @@ impl Engine {
     pub fn editable(&mut self, realm: usize, node: NodeId) -> Option<bool> {
         self.with_cx(realm, |cx| crate::dom::input::editable(cx, node))
             .flatten()
+    }
+
+    /// Whether [`Self::type_text`] writes the element: it is editable, a slider or a colour.
+    pub fn takes_text(&mut self, realm: usize, node: NodeId) -> bool {
+        self.with_cx(realm, |cx| crate::dom::input::takes_text(cx, node))
+            .unwrap_or(false)
     }
 
     /// Lets `ms` of virtual time pass, running what falls due.
@@ -2700,6 +2752,10 @@ fn notify(cx: &mut Cx<'_, '_, '_>, render_now: bool) {
         let mutations = crate::dom::observers::deliver(cx);
         // HTML's rendering update order: scroll events, then intersection observations.
         let slots = crate::dom::shadow::deliver_slotchange(cx);
+        if render {
+            cx.realm.measure_frames(false);
+        }
+        let window = crate::frames::deliver_resize(cx);
         let scrolled = crate::dom::scroll::deliver(cx);
         crate::dom::animations::deliver(cx, render);
         let intersections = crate::dom::intersection::deliver(cx, render);
@@ -2720,6 +2776,7 @@ fn notify(cx: &mut Cx<'_, '_, '_>, render_now: bool) {
             || matches!(timed, Ok(true))
             || matches!(errors, Ok(true))
             || frames
+            || window
             || matches!(selected, Ok(true))
             || matches!(resized, Ok(true));
         if !ran || cx.scope.is_execution_terminating() {
@@ -2966,6 +3023,9 @@ pub(crate) fn new_realm(
             collections: std::collections::HashMap::new(),
             layout: None,
             viewport: cfg.viewport,
+            screen: cfg.viewport,
+            window_seen: None,
+            frames_measured: None,
             stylesheets: cfg.stylesheets,
             modals: Vec::new(),
             navigator: cfg.navigator,

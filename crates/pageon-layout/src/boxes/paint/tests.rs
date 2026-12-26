@@ -148,11 +148,11 @@ fn paints_background_border_and_z_order() {
 #[test]
 fn hits_the_topmost_box() {
     let (tree, [h, body, a, b]) = tree();
-    assert_eq!(super::hit::hit(&tree, 40.0, 40.0), Some(b));
-    assert_eq!(super::hit::hit(&tree, 25.0, 25.0), Some(a));
-    assert_eq!(super::hit::hit(&tree, 15.0, 15.0), Some(a));
-    assert_eq!(super::hit::hit(&tree, 80.0, 80.0), Some(body));
-    assert_eq!(super::hit::hit(&tree, 150.0, 50.0), None);
+    assert_eq!(super::hit::hit(&tree, 40.0, 40.0, (0.0, 0.0)), Some(b));
+    assert_eq!(super::hit::hit(&tree, 25.0, 25.0, (0.0, 0.0)), Some(a));
+    assert_eq!(super::hit::hit(&tree, 15.0, 15.0, (0.0, 0.0)), Some(a));
+    assert_eq!(super::hit::hit(&tree, 80.0, 80.0, (0.0, 0.0)), Some(body));
+    assert_eq!(super::hit::hit(&tree, 150.0, 50.0, (0.0, 0.0)), None);
     assert_ne!(h, body);
 }
 

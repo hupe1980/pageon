@@ -2,12 +2,41 @@
 
 use super::ElementCx;
 use crate::boxes::paint::color::{Color, ToColorColor as _};
+use crate::boxes::tree::Special;
 use anyrender::{AntiAliasing, PaintScene};
 use html5ever::local_name;
 use kurbo::{Affine, BezPath, Cap, Circle, Join, Point, RoundedRect, Stroke, Vec2};
 use peniko::Fill;
 
 impl ElementCx<'_> {
+    /// The track and the filled part of a `<progress>` or `<meter>`.
+    pub(super) fn draw_bar(&self, scene: &mut impl PaintScene) {
+        let Special::Bar(filled) = self.node.special else {
+            return;
+        };
+        let track = self.frame.content_box;
+        let bar = if self.node.is(&local_name!("meter")) {
+            Color::from_rgba8(16, 124, 16, 255)
+        } else {
+            Color::from_rgba8(0, 117, 255, 255)
+        };
+        let part = kurbo::Rect {
+            x1: track.x0 + track.width() * filled,
+            ..track
+        };
+        for (color, rect) in [(Color::from_rgba8(224, 224, 224, 255), track), (bar, part)] {
+            let round = rect.to_rounded_rect(track.height() / 2.0);
+            scene.fill(
+                Fill::NonZero,
+                self.transform,
+                color,
+                None,
+                &round,
+                AntiAliasing::Enabled,
+            );
+        }
+    }
+
     pub(super) fn draw_input(&self, scene: &mut impl PaintScene) {
         if !self.node.is(&local_name!("input")) {
             return;

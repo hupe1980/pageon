@@ -1,0 +1,2 @@
+<!doctype html><meta charset=utf-8><body><progress id=a value=30 max=100></progress><meter id=b value=0.6>60 %</meter><pre id=out></pre>
+<script>out.textContent=[a,b].map(e=>{const r=e.getBoundingClientRect();return r.width+'x'+r.height+' '+getComputedStyle(e).display+' '+getComputedStyle(e).boxSizing}).join('\n')</script>

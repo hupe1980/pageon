@@ -454,6 +454,7 @@ fn load_one(
     // A frame a script already gave a window keeps its place (its `about:blank` document
     // is replaced by the one loaded now).
     let mut added = false;
+    let window = doc.layout(crate::Viewport::default()).frame_window(owner);
     let context = page.map(|p| {
         let entry = pageon_js::frames::FrameEntry {
             parent: Some(parent_context),
@@ -474,6 +475,7 @@ fn load_one(
             },
             engine: 0,
             realm: None,
+            window: Some(window),
         };
         let mut f = p.frames.borrow_mut();
         let at = f
@@ -547,6 +549,7 @@ fn load_one(
     match loaded {
         Ok(mut child) => {
             child.context = context.unwrap_or(0);
+            child.window.set(Some(window));
             Frame {
                 owner,
                 origin: if opaque {

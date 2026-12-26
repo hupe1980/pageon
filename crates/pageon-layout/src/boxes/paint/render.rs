@@ -15,6 +15,7 @@ use crate::boxes::paint::color::ToColorColor;
 use crate::boxes::paint::filters::convert_filters;
 use crate::boxes::paint::kurbo_css::NonUniformRoundedRectRadii;
 use crate::boxes::paint::layers::LayerManager;
+use crate::boxes::paint::paint_tree::Lifted;
 use crate::boxes::paint::sizing::compute_object_fit;
 use crate::boxes::paint::text::DrawTextContext;
 use crate::boxes::tree::{
@@ -27,14 +28,8 @@ use html5ever::local_name;
 
 use style::values::computed::BorderCornerRadius;
 use style::{
-    properties::{
-        ComputedValues, generated::longhands::visibility::computed_value::T as StyloVisibility,
-    },
-    values::{
-        computed::{CSSPixelLength, Contain, Overflow},
-        specified::box_::{DisplayInside, DisplayOutside},
-        specified::image::ImageRendering,
-    },
+    properties::ComputedValues,
+    values::{computed::CSSPixelLength, specified::image::ImageRendering},
 };
 
 use kurbo::{self, Affine, Insets, Point, Rect, Shape, Size, Vec2};
@@ -254,10 +249,8 @@ impl<'dom> Painter<'dom> {
             return;
         }
 
-        // Hide elements with a visibility style other than visible
-        if styles.get_inherited_box().visibility != StyloVisibility::Visible {
-            return;
-        }
+        // `visibility` hides the box itself; one inside may be seen again.
+        let unseen = super::unseen(self.dom, node_id);
 
         let effects = styles.get_effects();
         let opacity = effects.opacity;
@@ -266,47 +259,18 @@ impl<'dom> Painter<'dom> {
         }
         let has_opacity = opacity < 1.0;
 
-        // TODO: account for overflow_x vs overflow_y
-        let overflow_x = styles.get_box().overflow_x;
-        let overflow_y = styles.get_box().overflow_y;
-        // `contain: paint` (and stronger values like `strict`/`content`) clips the element's
-        // contents to its padding box. Paint containment does not apply to non-atomic inlines
-        // or internal table boxes other than table-cell.
-        let contain_paint = styles
-            .get_box()
-            .slow_clone_contain()
-            .contains(Contain::PAINT)
-            && {
-                let display = styles.slow_clone_display();
-                let is_internal_table_box_other_than_cell = display.outside()
-                    == DisplayOutside::InternalTable
-                    && display.inside() != DisplayInside::TableCell;
-                !display.is_inline_flow() && !is_internal_table_box_other_than_cell
-            };
-        let is_image =
-            node.raster_image_data().is_some() || matches!(node.special, Special::Svg(_));
-        let is_sub_doc = matches!(node.special, Special::SubDocument(_));
         let is_text_input = matches!(node.special, Special::TextInput(_));
-        // The root element's overflow is propagated to the viewport (which is clipped by the
-        // window/surface bounds), so the root element must not clip its own overflow.
-        let is_root_element = self.root_element_id == Some(node_id);
-        let should_clip = !is_root_element
-            && (is_image
-                || is_sub_doc
-                || is_text_input
-                || contain_paint
-                || !matches!(overflow_x, Overflow::Visible)
-                || !matches!(overflow_y, Overflow::Visible));
+        let (clips_x, clips_y) = super::clips(self.dom, node);
+        let should_clip = clips_x || clips_y;
 
         // Apply padding/border offset to inline root
         let taffy::Layout {
             size,
             border,
             padding,
-            location,
             ..
         } = *node.final_layout();
-        let box_position = Vec2::new(location.x as f64, location.y as f64) * self.scale;
+        let box_position = node.position() * self.scale;
         let box_size = Size::new(size.width as f64, size.height as f64);
         let border_box = Rect::from_origin_size(box_position.to_point(), box_size);
         let scaled_pb = (padding + border).map(f64::from);
@@ -371,17 +335,25 @@ impl<'dom> Painter<'dom> {
 
         let mut cx = self.element_cx(node, *node.final_layout(), transform);
 
+        let content_clip = if is_text_input {
+            cx.frame.content_box_path()
+        } else if clips_x == clips_y {
+            cx.frame.padding_box_path()
+        } else {
+            // One axis only: the corners cannot be round.
+            let mut r = super::clip_rect(self.dom, node)
+                .unwrap_or(Rect::ZERO)
+                .to_path(0.1);
+            r.apply_affine(Affine::scale(self.scale));
+            r
+        };
+
         // If this element clips its overflow it establishes a scrollport: narrow the clip
         // rectangle passed to descendants to the visible (clipped) region so that content
         // scrolled out of view is culled rather than drawn and clipped away. The box used
         // here matches the clip applied to the content below.
         let child_clip_rect = if should_clip {
-            let clip_box = if is_text_input {
-                cx.frame.content_box_path()
-            } else {
-                cx.frame.padding_box_path()
-            };
-            clip_rect.intersect(screen_transform.transform_rect_bbox(clip_box.bounding_box()))
+            clip_rect.intersect(screen_transform.transform_rect_bbox(content_clip.bounding_box()))
         } else {
             clip_rect
         };
@@ -409,8 +381,10 @@ impl<'dom> Painter<'dom> {
             None,
         );
 
-        cx.draw_outline(scene);
-        cx.draw_outset_box_shadow(scene);
+        if !unseen {
+            cx.draw_outline(scene);
+            cx.draw_outset_box_shadow(scene);
+        }
 
         // clip-path clip ayer
         self.layer_manager.maybe_with_layer(
@@ -464,11 +438,15 @@ impl<'dom> Painter<'dom> {
                     filter,
                     backdrop_filter,
                     |scene| {
-                        cx.draw_background(scene);
-                        cx.draw_inset_box_shadow(scene);
-                        cx.draw_table_row_backgrounds(scene);
-                        cx.draw_table_borders(scene);
-                        if let Some(legend) = cx.legend {
+                        if !unseen {
+                            cx.draw_background(scene);
+                            cx.draw_inset_box_shadow(scene);
+                            cx.draw_table_row_backgrounds(scene);
+                            cx.draw_table_borders(scene);
+                        }
+                        if unseen {
+                            // No border either.
+                        } else if let Some(legend) = cx.legend {
                             // Exclude the legend from the border only, leaving the
                             // fieldset background visible under transparent text.
                             let mut clip = cx.frame.border_box.to_path(0.1);
@@ -484,19 +462,13 @@ impl<'dom> Painter<'dom> {
                         }
 
                         // TODO: allow layers with opacity to be unclipped (overflow: visible)
-                        let clip = if is_text_input {
-                            &cx.frame.content_box_path()
-                        } else {
-                            &cx.frame.padding_box_path()
-                        };
-
                         // Clip layer if box requires clipping. Opacity set to 1.0
                         self.layer_manager.maybe_with_layer(
                             scene,
                             should_clip,
                             1.0, // opacity
                             cx.transform,
-                            clip,
+                            &content_clip,
                             None,
                             None,
                             |scene| {
@@ -510,12 +482,15 @@ impl<'dom> Painter<'dom> {
                                     x: -node.scroll_offset().x * self.scale,
                                     y: -node.scroll_offset().y * self.scale,
                                 });
-                                cx.draw_image(scene);
-                                cx.draw_sub_document(scene);
-                                cx.draw_input(scene);
-                                cx.draw_text_input_text(scene, content_position);
+                                if !unseen {
+                                    cx.draw_image(scene);
+                                    cx.draw_sub_document(scene);
+                                    cx.draw_input(scene);
+                                    cx.draw_bar(scene);
+                                    cx.draw_text_input_text(scene, content_position);
+                                    cx.draw_marker(scene, content_position);
+                                }
                                 cx.draw_inline_layout(scene, content_position);
-                                cx.draw_marker(scene, content_position);
                                 cx.draw_children(scene, cx.transform, child_clip_rect);
                             },
                         );
@@ -803,63 +778,54 @@ impl ElementCx<'_> {
         if matches!(self.node.special, Special::Svg(_)) {
             return;
         }
-        // Negative z_index hoisted nodes
-
-        if let Some(hoisted) = self.node.stacking_context.get() {
-            for hoisted_child in hoisted.neg_z_hoisted_children() {
-                let position = hoisted_child.position(self.context.dom, self.node.id);
-                let pos = kurbo::Vec2 {
-                    x: position.x as f64 * self.scale,
-                    y: position.y as f64 * self.scale,
-                };
-                self.render_node(
-                    scene,
-                    hoisted_child.node_id,
-                    parent_style_transform.pre_translate(pos),
-                    clip_rect,
-                );
+        let lifted = self.node.stacking_context.get();
+        let draw = |scene: &mut _, boxes: &[Lifted]| {
+            for l in boxes {
+                self.draw_lifted(scene, l, parent_style_transform, clip_rect);
             }
-        }
-
-        // Regular children
+        };
+        draw(scene, lifted.map_or(&[], |s| s.below()));
         if let Some(children) = &*self.node.paint_children.borrow() {
-            for child_id in children {
-                // Fixed-position children of the root element are positioned against
-                // the viewport and do not scroll with it, so cancel out the viewport
-                // scroll (applied in `paint_scene`). A fixed box contained by a
-                // transformed ancestor scrolls with it like any out-of-flow box.
-                let child = &self.context.dom[*child_id];
-                let child_transform = if child.taffy_position() == taffy::Position::Fixed
-                    && Some(self.node.id) == self.context.root_element_id
-                {
-                    let scroll = super::viewport_scroll(self.context.dom);
-                    parent_style_transform.pre_translate(kurbo::Vec2 {
-                        x: scroll.x * self.scale,
-                        y: scroll.y * self.scale,
-                    })
-                } else {
-                    parent_style_transform
-                };
-                self.render_node(scene, *child_id, child_transform, clip_rect);
+            for &child in children {
+                self.render_node(scene, child, parent_style_transform, clip_rect);
             }
         }
+        draw(scene, lifted.map_or(&[], |s| s.above()));
+    }
 
-        // Positive z_index hoisted nodes
-        if let Some(hoisted) = self.node.stacking_context.get() {
-            for hoisted_child in hoisted.pos_z_hoisted_children() {
-                let position = hoisted_child.position(self.context.dom, self.node.id);
-                let pos = kurbo::Vec2 {
-                    x: position.x as f64 * self.scale,
-                    y: position.y as f64 * self.scale,
-                };
+    /// Draws a box lifted to this one, cut by the boxes in between.
+    fn draw_lifted(
+        &self,
+        scene: &mut impl PaintScene,
+        lifted: &Lifted,
+        transform: Affine,
+        clip_rect: Rect,
+    ) {
+        let dom = self.context.dom;
+        let place = lifted.place(dom, self.node.id, super::viewport_scroll(dom));
+        let offset = Vec2::new(f64::from(place.offset.x), f64::from(place.offset.y)) * self.scale;
+        let clip = place.clip.unwrap_or(Rect::ZERO);
+        if place.clip.is_some() && clip.is_zero_area() {
+            return;
+        }
+        let clip = Affine::scale(self.scale).transform_rect_bbox(clip);
+        self.context.layer_manager.maybe_with_layer(
+            scene,
+            place.clip.is_some(),
+            1.0,
+            transform,
+            &clip,
+            None,
+            None,
+            |scene| {
                 self.render_node(
                     scene,
-                    hoisted_child.node_id,
-                    parent_style_transform.pre_translate(pos),
+                    lifted.node_id,
+                    transform.pre_translate(offset),
                     clip_rect,
                 );
-            }
-        }
+            },
+        );
     }
 
     /// Clip replaced content to the content box when its object-fit/object-position
@@ -993,7 +959,12 @@ fn insets_from_taffy_rect(input: taffy::Rect<f64>) -> Insets {
 }
 
 /// Convert Stylo and Taffy types into Kurbo types
-fn create_css_rect(style: &ComputedValues, layout: &Layout, scale: f64, offset: f32) -> CssBox {
+pub(crate) fn create_css_rect(
+    style: &ComputedValues,
+    layout: &Layout,
+    scale: f64,
+    offset: f32,
+) -> CssBox {
     // Resolve and rescale
     // We have to scale since document pixels are not same same as rendered pixels
     let width: f64 = layout.size.width as f64;

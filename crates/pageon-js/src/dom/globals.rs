@@ -5,6 +5,7 @@ use crate::generated::{Iface, ScrollToOptions};
 use crate::realm::{MAX_NESTING, Slot, Timer};
 
 fn viewport(cx: &Cx<'_, '_, '_>) -> (i32, i32) {
+    cx.realm.fit_window();
     let v = cx.st().viewport;
     (
         i32::try_from(v.width).unwrap_or(0),

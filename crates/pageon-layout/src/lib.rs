@@ -35,7 +35,7 @@ mod paint;
 use boxes::tree::{BoxId, Special, Tree};
 use pageon_dom::{Dom, NodeId};
 
-pub use actionability::Visibility;
+pub use actionability::{Reach, Visibility};
 pub use boxes::tree::ReuseStats;
 pub use images::{Images, MAX_BYTES as MAX_IMAGE_BYTES, MAX_SIDE as MAX_IMAGE_SIDE};
 pub use intersection::{Bounds, Intersection, Margin};
@@ -43,6 +43,33 @@ pub use media::{css_supports, media_query};
 pub use metrics::font_metrics;
 pub use pageon_style::imports;
 pub use paint::Pixmap;
+
+/// Whether a character closes what is before it: it follows a gap (the padding of a code
+/// sample) without a space.
+pub fn closes(c: char) -> bool {
+    matches!(
+        c,
+        '.' | ',' | ';' | ':' | '!' | '?' | ')' | ']' | '}' | '”' | '’' | '»' | '。' | '，' | '、'
+    )
+}
+
+/// Whether raised or lowered text that starts with `next` could be read as more digits of what
+/// ends with `before`: the cents of a price, the mark of a footnote.
+pub fn misread(before: Option<char>, next: Option<char>) -> bool {
+    before.is_some_and(|c| c.is_ascii_digit() || matches!(c, '.' | ','))
+        && next.is_some_and(|c| c.is_ascii_digit())
+}
+
+/// How text on the two sides of an element's edge is seen ([`Layout::joints`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Joint {
+    /// As one run: `con<b>firm</b>ed`.
+    RunsOn,
+    /// One run, one side raised or lowered: `$4<sup>99</sup>`.
+    Shifted,
+    /// Apart: another line, box or cell, or a gap of the width of a space.
+    Apart,
+}
 
 /// The viewport in CSS pixels (scroll position 0,0).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -335,6 +362,8 @@ pub struct Layout {
     scroll: std::cell::Cell<(f32, f32)>,
     /// Boxes with `position: fixed`: they follow the viewport.
     fixed: foldhash::HashSet<BoxId>,
+    /// Boxes with `position: sticky`, outer ones first.
+    sticky: Vec<BoxId>,
     /// Paint children and stacking contexts built (on first paint or hit test: most layouts
     /// only answer geometry).
     painted: std::cell::Cell<bool>,
@@ -550,17 +579,19 @@ impl Layout {
                 )
             }
         };
-        let fixed = tree
-            .nodes
-            .iter()
-            .filter(|n| {
-                n.is_element()
-                    && n.primary_styles().is_some_and(|s| {
-                        s.slow_clone_position() == style::computed_values::position::T::Fixed
-                    })
-            })
-            .map(|n| n.id)
-            .collect();
+        use style::computed_values::position::T as Position;
+        let mut fixed = foldhash::HashSet::default();
+        let mut sticky = Vec::new();
+        for n in tree.nodes.iter().filter(|n| n.is_element()) {
+            match n.primary_styles().map(|s| s.slow_clone_position()) {
+                Some(Position::Fixed) => {
+                    fixed.insert(n.id);
+                }
+                Some(Position::Sticky) => sticky.push(n.id),
+                _ => {}
+            }
+        }
+        sticky.sort_by_key(|&b| (tree[b].depth, b));
         static MADE: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
         let mut l = Self {
             serial: MADE.fetch_add(1, std::sync::atomic::Ordering::Relaxed),
@@ -569,6 +600,7 @@ impl Layout {
             viewport,
             scroll: std::cell::Cell::default(),
             fixed,
+            sticky,
             painted: std::cell::Cell::new(false),
             transformed: std::cell::Cell::new(false),
             clippers: std::cell::OnceCell::new(),
@@ -578,6 +610,7 @@ impl Layout {
         };
         if l.boxes {
             l.apply_scroll(opts.scroll);
+            l.stick();
         }
         l
     }
@@ -790,8 +823,35 @@ impl Layout {
     pub fn set_viewport_scroll(&self, x: f32, y: f32) -> (f32, f32) {
         let (mx, my) = self.viewport_range();
         let v = (x.clamp(0.0, mx), y.clamp(0.0, my));
-        self.scroll.set(v);
+        if self.scroll.replace(v) != v {
+            self.stick();
+        }
         v
+    }
+
+    /// Moves the sticky boxes to where they are at the scroll position.
+    fn stick(&self) {
+        if self.sticky.is_empty() || !self.boxes {
+            return;
+        }
+        let (x, y) = self.scroll.get();
+        let size = (
+            f64::from(self.viewport.width),
+            f64::from(self.viewport.height),
+        );
+        let scroll = kurbo::Vec2::new(f64::from(x), f64::from(y));
+        if boxes::sticky::place(&self.tree, &self.sticky, size, scroll) {
+            // What was worked out with their old places.
+            self.transformed.set(false);
+            for n in &self.tree.nodes {
+                if let Some(s) = n.stacking_context.get() {
+                    s.moved();
+                }
+                if let Some(t) = &n.inline_layout {
+                    t.span_bounds.replace(None);
+                }
+            }
+        }
     }
 
     /// The largest scroll offset of a scroll container (`overflow` `auto`, `scroll` or `hidden`
@@ -851,11 +911,35 @@ impl Layout {
             y: rect.y + own.y as f32,
             ..rect
         };
+        self.with_cells(id, rect, |c| self.raw_box(c))
+    }
+
+    /// The border box in the document where nothing is scrolled or transformed.
+    pub fn offset_box(&self, id: NodeId) -> Option<Rect> {
+        let b = self.bx(id)?;
+        let node = &self.tree[b];
+        if !node.is_element() {
+            return None;
+        }
+        if node.display_style().is_none_or(|d| d.is_none()) {
+            return Some(Rect::default());
+        }
+        let rect = boxes::offset_box(&self.tree, b)?;
+        self.with_cells(id, rect, |c| self.offset_box(c))
+    }
+
+    /// The box `rect` of an element. Table rows and row groups are laid out through their
+    /// cells: their box is the union of their children's, as in Chromium.
+    fn with_cells(
+        &self,
+        id: NodeId,
+        rect: Rect,
+        of: impl Fn(NodeId) -> Option<Rect>,
+    ) -> Option<Rect> {
         if rect.area() > 0.0 {
             return Some(rect);
         }
-        // Table rows and row groups are laid out through their cells: their box is the union
-        // of their children's, as in Chromium.
+        let node = &self.tree[self.bx(id)?];
         let display = self.style(id, "display").unwrap_or_default();
         if matches!(
             display.as_str(),
@@ -865,7 +949,7 @@ impl Layout {
                 .children
                 .iter()
                 .filter_map(|&c| self.tree[c].dom)
-                .filter_map(|c| self.raw_box(c))
+                .filter_map(of)
                 .filter(|c| c.area() > 0.0)
                 .reduce(|a, c| {
                     let (x0, y0) = (a.x.min(c.x), a.y.min(c.y));
@@ -936,6 +1020,48 @@ impl Layout {
         }
         let d = node.primary_styles()?.slow_clone_display();
         Some(d == Display::inline() || d.is_contents() || d.is_none())
+    }
+
+    /// How a person sees the element's text beside the text before and after it.
+    pub fn joints(&self, id: NodeId) -> Option<[Joint; 2]> {
+        use style::values::generics::length::GenericMargin;
+        let style = self.tree[self.bx(id)?].primary_styles()?;
+        let display = style.slow_clone_display();
+        if display.is_contents() || display.is_none() {
+            return Some([Joint::RunsOn; 2]);
+        }
+        // Boxes in a line and floats (a drop cap) touch their neighbours, unless they are given
+        // a width.
+        let in_line = display.outside() == style::values::specified::box_::DisplayOutside::Inline
+            || style.get_box().get_float().is_floating();
+        let plain = display == style::values::computed::Display::inline();
+        if !in_line || !plain && !style.get_position().width.is_auto() {
+            return Some([Joint::Apart; 2]);
+        }
+        let shifted = boxes::parley_style::vertical_align(style) != parley::VerticalAlign::BASELINE;
+        // About half a space: letters moved by a pixel or two are still one word.
+        let gap = style.get_font().font_size.used_size.0.px() * 0.15;
+        let (margin, padding) = (style.get_margin(), style.get_padding());
+        let side = |m: &style::values::computed::Margin, p: f32| {
+            let m = match m {
+                GenericMargin::LengthPercentage(m) => m.to_length().map_or(0.0, |l| l.px()),
+                _ => 0.0,
+            };
+            if m + p > gap {
+                Joint::Apart
+            } else if shifted {
+                Joint::Shifted
+            } else {
+                Joint::RunsOn
+            }
+        };
+        let px = |p: &style::values::computed::NonNegativeLengthPercentage| {
+            p.0.to_length().map_or(0.0, |l| l.px())
+        };
+        Some([
+            side(&margin.margin_left, px(&padding.padding_left)),
+            side(&margin.margin_right, px(&padding.padding_right)),
+        ])
     }
 
     /// Whether the element's box starts a line of its own or is a flex or grid item. Floats and

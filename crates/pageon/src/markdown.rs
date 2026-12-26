@@ -14,7 +14,7 @@ use std::fmt::Write as _;
 
 use pageon_ax::Tree;
 use pageon_dom::{Dom, Edge, NodeData, NodeId};
-use pageon_layout::{Layout, Viewport, Visibility};
+use pageon_layout::{Joint, Layout, Viewport, Visibility};
 use url::Url;
 
 use crate::{Budget, Document};
@@ -723,7 +723,9 @@ impl Md<'_> {
             _ if self.holds_blocks(id) => self.block(id, depth),
             _ => {
                 let text = self.inline_element(id);
-                self.line.push_str(&text);
+                let mut line = std::mem::take(&mut self.line);
+                self.join(&mut line, id, &text);
+                self.line = line;
             }
         }
     }
@@ -736,6 +738,7 @@ impl Md<'_> {
             match e {
                 Edge::Enter(d) if inside.is_none() => match self.dom.get(d).map(|n| &n.data) {
                     Some(NodeData::Text(t)) => out.push_str(self.ink(d, t)),
+                    Some(_) if self.tag(d) == "br" => out.push('\n'),
                     Some(NodeData::Element { .. })
                         if !(self.shown(d) || self.through(d))
                             || matches!(
@@ -799,7 +802,7 @@ impl Md<'_> {
                 NodeData::Text(t) => s.push_str(&escape(self.ink(c, t))),
                 NodeData::Element { .. } => {
                     let t = self.inline_element(c);
-                    s.push_str(&t);
+                    self.join(&mut s, c, &t);
                 }
                 _ => {}
             }
@@ -807,10 +810,40 @@ impl Md<'_> {
         one_line(&s)
     }
 
-    /// Whether an element starts on a line of its own, or stands apart as a flex or grid item:
-    /// its text does not run on from its neighbour's. Floats do (a drop cap).
-    fn apart(&self, id: NodeId) -> bool {
-        self.layout.stands_apart(id)
+    /// Adds the Markdown `t` of the element `c` to the line, with a space on the sides where a
+    /// person sees it apart from its neighbours.
+    fn join(&self, line: &mut String, c: NodeId, t: &str) {
+        if t.is_empty() {
+            return;
+        }
+        let [before, after] = self.layout.joints(c).unwrap_or([Joint::RunsOn; 2]);
+        let first = t.trim_start_matches(['*', '_', '[']).chars().next();
+        let misread =
+            before == Joint::Shifted && pageon_layout::misread(line.chars().next_back(), first);
+        if before == Joint::Apart || misread {
+            line.push(' ');
+        }
+        // `**one****two**` is no Markdown: marks that touch are one.
+        let touching = ["**", "_"]
+            .into_iter()
+            .filter(|_| !line.ends_with(r"\_"))
+            .find(|m| line.ends_with(m) && t.starts_with(m) && t.len() > 2 * m.len());
+        let t = touching.map_or(t, |m| {
+            line.truncate(line.len() - m.len());
+            &t[m.len()..]
+        });
+        line.push_str(t);
+        let closed = self
+            .dom
+            .next_sibling(c)
+            .and_then(|n| match self.dom.get(n).map(|n| &n.data) {
+                Some(NodeData::Text(t)) => t.chars().next(),
+                _ => None,
+            })
+            .is_some_and(pageon_layout::closes);
+        if after == Joint::Apart && !closed {
+            line.push(' ');
+        }
     }
 
     /// Inline Markdown of one element (empty when it is not shown).
@@ -819,10 +852,7 @@ impl Md<'_> {
         if self.skipped(&tag) || !self.shown(c) {
             return String::new();
         }
-        match tag.as_str() {
-            _ if self.apart(c) => format!(" {} ", self.phrase(c, &tag)),
-            _ => self.phrase(c, &tag),
-        }
+        self.phrase(c, &tag)
     }
 
     fn phrase(&mut self, c: NodeId, tag: &str) -> String {
@@ -994,9 +1024,31 @@ impl Md<'_> {
         }
     }
 
+    /// An attribute that is a whole number.
+    fn number(&self, id: NodeId, name: &str) -> Option<i64> {
+        let v = self.attr(id, name)?.trim().parse::<i32>().ok()?;
+        Some(i64::from(v))
+    }
+
     fn list(&mut self, id: NodeId, ordered: bool, depth: usize) {
-        let mut n = 0;
-        for li in self.dom.children(id).collect::<Vec<_>>() {
+        let items: Vec<NodeId> = self.dom.children(id).collect();
+        let step = if ordered && self.attr(id, "reversed").is_some() {
+            -1
+        } else {
+            1
+        };
+        let first = self.number(id, "start").unwrap_or_else(|| match step {
+            1 => 1,
+            _ => items.iter().filter(|&&c| self.tag(c) == "li").count() as i64,
+        });
+        let mut next = first;
+        for li in items {
+            // A list right inside a list: browsers show it under the item before it.
+            if matches!(self.tag(li), "ul" | "ol" | "menu") && self.shown(li) {
+                let o = self.tag(li) == "ol";
+                self.list(li, o, depth + 1);
+                continue;
+            }
             // A slide behind its tab, as in a carousel.
             let panel = self.panels.contains(&li) && !self.skip.contains(&li);
             if self.tag(li) != "li" || !(panel || self.shown(li)) {
@@ -1006,7 +1058,8 @@ impl Md<'_> {
             if panel {
                 self.enter_panel(li);
             }
-            n += 1;
+            let n = self.number(li, "value").unwrap_or(next);
+            next = n + step;
             let marker = if ordered { format!("{n}.") } else { "-".into() };
             let indent = "  ".repeat(depth);
             let under = " ".repeat(marker.len() + 1);
@@ -1032,10 +1085,7 @@ impl Md<'_> {
                     .is_some_and(|x| matches!(x.data, NodeData::Element { .. }))
                 {
                     let t = self.inline_element(c);
-                    if self.beside(c) {
-                        text.push(' ');
-                    }
-                    text.push_str(&t);
+                    self.join(&mut text, c, &t);
                 }
             }
             let mut text = text.split_whitespace().collect::<Vec<_>>().join(" ");
@@ -1058,17 +1108,6 @@ impl Md<'_> {
         }
     }
 
-    /// Whether an element follows another with nothing between: in a list item these are
-    /// labels and links set apart by margins.
-    fn beside(&self, id: NodeId) -> bool {
-        let element = |n| {
-            self.dom
-                .get(n)
-                .is_some_and(|x| matches!(x.data, NodeData::Element { .. }))
-        };
-        element(id) && self.dom.prev_sibling(id).is_some_and(element)
-    }
-
     /// An item that holds blocks (a card: labels, title, description) keeps a line for each:
     /// the first after the marker, the rest indented under the item. Headings lose their
     /// marks, as in an item without blocks. `None` when the item was written; otherwise the
@@ -1082,9 +1121,6 @@ impl Md<'_> {
         }
         let saved = std::mem::take(&mut self.out);
         for c in kids {
-            if self.beside(c) {
-                self.line.push(' ');
-            }
             self.node(c, 0);
         }
         self.flush();
@@ -1142,14 +1178,33 @@ impl Md<'_> {
     }
 
     fn table(&mut self, id: NodeId) {
-        let rows: Vec<Vec<NodeId>> = self
-            .dom
-            .traverse(id)
-            .filter_map(|e| match e {
-                Edge::Enter(r) if self.tag(r) == "tr" => Some(r),
-                _ => None,
-            })
-            .filter(|&r| self.shown(r))
+        // A table in a cell has rows of its own.
+        let (mut own, mut nested) = (Vec::new(), HashSet::new());
+        let mut cells: Vec<NodeId> = Vec::new();
+        let mut inside = 0;
+        for e in self.dom.traverse(id).skip(1) {
+            match e {
+                Edge::Enter(n) => match self.tag(n) {
+                    "table" => {
+                        inside += 1;
+                        nested.extend(cells.last().copied());
+                    }
+                    "tr" if inside == 0 && self.shown(n) => own.push(n),
+                    "td" | "th" if inside == 0 => cells.push(n),
+                    _ => {}
+                },
+                Edge::Leave(n) if n == id => {}
+                Edge::Leave(n) => match self.tag(n) {
+                    "table" => inside -= 1,
+                    "td" | "th" if inside == 0 => {
+                        cells.pop();
+                    }
+                    _ => {}
+                },
+            }
+        }
+        let mut rows: Vec<Vec<NodeId>> = own
+            .into_iter()
             .map(|r| {
                 self.dom
                     .children(r)
@@ -1157,7 +1212,119 @@ impl Md<'_> {
                     .collect()
             })
             .collect();
-        self.rows(&rows);
+        if nested.is_empty() {
+            self.rows(&rows);
+            return;
+        }
+        // It lays out the page: what is in its cells is read as if they were blocks.
+        while !rows.is_empty() {
+            let plain = |r: &Vec<NodeId>| r.len() > 1 && !r.iter().any(|c| nested.contains(c));
+            let tabular = plain(&rows[0]);
+            let n = rows.iter().position(|r| plain(r) != tabular);
+            let rest = rows.split_off(n.unwrap_or(rows.len()));
+            if tabular {
+                self.rows(&rows);
+            } else {
+                for c in rows.into_iter().flatten() {
+                    self.block(c, 0);
+                    self.flush();
+                }
+            }
+            rows = rest;
+        }
+    }
+
+    /// The columns of a table whose cells span: for each row, its cells and what stands in each
+    /// column (an index into the cells of all rows). A cell stands in every row it spans, so
+    /// that a row reads alone; in the columns it spans it stands once, unless it is a header of
+    /// less than the row. Columns where no cell starts are left out. `None` when no cell spans,
+    /// or when the spans make far more of the table than its cells are.
+    fn spans(&self, rows: &[Vec<NodeId>]) -> Option<Vec<Vec<Option<usize>>>> {
+        let span = |c: NodeId, k: &str, most: usize| {
+            self.attr(c, k)
+                .and_then(|v| v.trim().parse::<usize>().ok())
+                .unwrap_or(1)
+                .min(most)
+        };
+        let spanning = |&c: &NodeId| span(c, "rowspan", 2) != 1 || span(c, "colspan", 2) > 1;
+        if !rows.iter().flatten().any(spanning) {
+            return None;
+        }
+        struct Cell {
+            row: usize,
+            until: usize,
+            from: usize,
+            to: usize,
+        }
+        let group = |r: &Vec<NodeId>| {
+            let row = self.dom.parent(*r.first()?)?;
+            self.dom.parent(row)
+        };
+        let mut cells: Vec<Cell> = Vec::new();
+        // The cells of rows above that reach into the row, by column.
+        let mut above: Vec<usize> = Vec::new();
+        for (row, r) in rows.iter().enumerate() {
+            let end = rows[row..]
+                .iter()
+                .position(|o| !o.is_empty() && group(o) != group(r))
+                .map_or(rows.len(), |n| row + n);
+            above.retain(|&c| cells[c].until > row);
+            let taken: Vec<_> = above
+                .iter()
+                .map(|&c| (cells[c].from, cells[c].to))
+                .collect();
+            let mut taken = taken.into_iter();
+            let mut next = taken.next();
+            let (mut at, mut new) = (0, Vec::new());
+            for &c in r {
+                while let Some((_, to)) = next.filter(|&(from, _)| from <= at) {
+                    at = at.max(to);
+                    next = taken.next();
+                }
+                let down = match span(c, "rowspan", rows.len()) {
+                    0 => end,
+                    n => (row + n).min(end),
+                };
+                // A span ends where a cell from above stands.
+                let to = at + span(c, "colspan", 1000).max(1);
+                let to = next.map_or(to, |(from, _)| to.min(from));
+                new.push(cells.len());
+                cells.push(Cell {
+                    row,
+                    until: down,
+                    from: at,
+                    to,
+                });
+                at = to;
+            }
+            above.extend(new.into_iter().filter(|&c| cells[c].until > row + 1));
+            above.sort_by_key(|&c| cells[c].from);
+        }
+        let starts: Vec<usize> = cells
+            .iter()
+            .map(|c| c.from)
+            .collect::<std::collections::BTreeSet<_>>()
+            .into_iter()
+            .collect();
+        if rows.len() * starts.len() > 1000 + 20 * cells.len() {
+            return None;
+        }
+        let mut grid = vec![vec![None; starts.len()]; rows.len()];
+        let tags: Vec<&str> = rows.iter().flatten().map(|&c| self.tag(c)).collect();
+        for (i, c) in cells.iter().enumerate() {
+            let from = starts.partition_point(|&s| s < c.from);
+            let to = starts.partition_point(|&s| s < c.to);
+            let whole = to - from == starts.len();
+            let to = if tags[i] == "th" && !whole {
+                to
+            } else {
+                from + 1
+            };
+            for row in &mut grid[c.row..c.until] {
+                row[from..to].fill(Some(i));
+            }
+        }
+        Some(grid)
     }
 
     /// The rows of an ARIA grid or table (`role=row` with cells): in the order of their
@@ -1219,11 +1386,35 @@ impl Md<'_> {
         let header = |c: &NodeId| self.tag(*c) == "th";
         let heads = rows.len() == 1 && rows[0].iter().all(header);
         let headless = !rows.iter().flatten().any(header);
-        let cells: Vec<Vec<String>> = rows
+        let grid = self.spans(rows);
+        let mut texts: Vec<Vec<String>> = rows
             .iter()
-            .filter(|r| !r.is_empty())
             .map(|r| r.iter().map(|&c| self.inline(c)).collect())
             .collect();
+        if let Some(grid) = grid {
+            let all: Vec<String> = texts.into_iter().flatten().collect();
+            let mut seen = vec![false; all.len()];
+            texts = grid
+                .iter()
+                .zip(rows)
+                .map(|(row, cells)| {
+                    if cells.is_empty() {
+                        return Vec::new();
+                    }
+                    let mut text = |c: &Option<usize>| {
+                        let Some(c) = *c else { return String::new() };
+                        // Long text stands once.
+                        let again = std::mem::replace(&mut seen[c], true);
+                        if again && all[c].len() > MOST_REPEATED {
+                            return String::new();
+                        }
+                        all[c].clone()
+                    };
+                    row.iter().map(&mut text).collect()
+                })
+                .collect();
+        }
+        let cells: Vec<Vec<String>> = texts.into_iter().filter(|r| !r.is_empty()).collect();
         let width = cells.iter().map(Vec::len).max().unwrap_or(0);
         if width == 0 {
             return;
@@ -1245,6 +1436,9 @@ impl Md<'_> {
         self.header = heads.then_some((self.out.len(), width));
     }
 }
+
+/// The longest text a table cell that spans rows repeats in each of them.
+const MOST_REPEATED: usize = 60;
 
 /// `s` with each run of white space as one space, the first and last too.
 fn one_line(s: &str) -> String {

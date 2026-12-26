@@ -22,6 +22,10 @@ pub struct States {
     pub disabled: bool,
     /// Expanded (`Some(false)` = collapsed).
     pub expanded: Option<bool>,
+    /// Pressed state of a toggle button.
+    pub pressed: Option<Checked>,
+    /// Its value can be read but not changed.
+    pub readonly: bool,
     /// Selected (options, tabs, rows).
     pub selected: bool,
     /// Required.
@@ -176,6 +180,28 @@ pub(crate) fn states(dom: &Dom, id: NodeId, role: &str) -> States {
         _ if n.is_html("select") && role == "combobox" => Some(false),
         _ => None,
     };
+    if role == "button" {
+        s.pressed = match dom
+            .aria(id, "aria-pressed")
+            .map(|v| v.trim().to_ascii_lowercase())
+            .as_deref()
+        {
+            Some("true") => Some(Checked::True),
+            Some("false") => Some(Checked::False),
+            Some("mixed") => Some(Checked::Mixed),
+            _ => None,
+        };
+    }
+    // Only fields of text have the attribute; ARIA has it for other widgets too.
+    s.readonly = match role {
+        "textbox" | "searchbox" | "spinbutton" | "combobox" if n.is_html("input") => {
+            n.attr("readonly").is_some()
+        }
+        "textbox" if n.is_html("textarea") => n.attr("readonly").is_some(),
+        "textbox" | "searchbox" | "spinbutton" | "combobox" | "slider" | "checkbox" | "switch"
+        | "listbox" | "radiogroup" | "grid" | "gridcell" => aria_true(dom, id, "aria-readonly"),
+        _ => false,
+    };
     s.selected = aria_true(dom, id, "aria-selected")
         || (n.is_html("option")
             && std::iter::successors(dom.parent(id), |&p| dom.parent(p))
@@ -204,6 +230,29 @@ pub(crate) fn states(dom: &Dom, id: NodeId, role: &str) -> States {
     s
 }
 
+/// How far a progress bar is, in percent; a meter's value, with its end where it states one.
+fn amount(dom: &Dom, id: NodeId, role: &str) -> Option<String> {
+    let n = dom.get(id)?;
+    let native = n.is_html("progress") || n.is_html("meter");
+    let read = |aria: &str, attr: &str| {
+        dom.aria(id, aria)
+            .or_else(|| n.attr(attr).filter(|_| native))
+            .and_then(|v| v.trim().parse::<f64>().ok())
+            .filter(|v| v.is_finite())
+    };
+    let now = read("aria-valuenow", "value")?;
+    let end = read("aria-valuemax", "max");
+    if role == "meter" {
+        return Some(end.map_or(now.to_string(), |end| format!("{now}/{end}")));
+    }
+    let start = read("aria-valuemin", "min").unwrap_or(0.0);
+    let end = end.unwrap_or(if native { 1.0 } else { 100.0 });
+    (end > start).then(|| {
+        let share = ((now - start) / (end - start)).clamp(0.0, 1.0);
+        format!("{}%", (share * 1000.0).round() / 10.0)
+    })
+}
+
 /// The value of a form control or range widget.
 pub(crate) fn value(dom: &Dom, id: NodeId, role: &str) -> Option<String> {
     let n = dom.get(id)?;
@@ -222,7 +271,8 @@ pub(crate) fn value(dom: &Dom, id: NodeId, role: &str) -> Option<String> {
                 return v.filter(|v| !v.is_empty()).map(|_| "•••".to_string());
             }
             if ty == "range" {
-                return Some(n.attr("value").unwrap_or("50").to_string());
+                use pageon_dom::forms;
+                return Some(forms::sanitize(dom, id, &forms::value(dom, id)));
             }
             dom.control(id)
                 .and_then(|c| c.value.clone())
@@ -236,7 +286,11 @@ pub(crate) fn value(dom: &Dom, id: NodeId, role: &str) -> Option<String> {
         "combobox" | "listbox" if n.is_html("select") => selected_options(dom, id)
             .first()
             .map(|&o| crate::name::normalize(&crate::text_content(dom, o))),
-        "slider" | "spinbutton" | "progressbar" | "meter" | "scrollbar" => dom
+        "progressbar" | "meter" => dom
+            .aria(id, "aria-valuetext")
+            .map(str::to_string)
+            .or_else(|| amount(dom, id, role)),
+        "slider" | "spinbutton" | "scrollbar" => dom
             .aria(id, "aria-valuetext")
             .or_else(|| dom.aria(id, "aria-valuenow"))
             .or_else(|| n.attr("value"))

@@ -556,3 +556,41 @@ fn a_presentational_iframe_still_shows_its_document() {
     assert!(obs.contains("checkbox e2 \"I'm not a robot\""), "{obs}");
     assert!(!obs.contains("Hidden from everyone"), "{obs}");
 }
+
+/// A frame's window has the size of its box, for its scripts, its styles, the view and clicks;
+/// also for a document of another origin, and one a script inserts.
+#[test]
+fn a_frame_s_window_has_the_size_of_its_box() {
+    let inner = "<!doctype html><style>body{margin:0}@media(min-width:500px){#wide{display:block!important}}</style>\
+        <p id=size></p><button id=wide style='display:none' onclick=\"size.append(' clicked')\">Wide</button>\
+        <script>const say=()=>{size.textContent=innerWidth+'x'+innerHeight};say();onresize=say</script>";
+    let session = Session::new(Replay::new(site(vec![
+        html(
+            "https://a.test/",
+            "<!doctype html><style>*{margin:0}</style><iframe id=f src=https://b.test/ style='width:300px;height:120px;border:0'></iframe>\
+             <pre id=out></pre><button onclick=\"f.style.width='600px'\">Widen</button>\
+             <script>const n=document.createElement('iframe');n.style.cssText='width:210px;height:99px;border:0';document.body.append(n);\
+             out.textContent=n.contentWindow.innerWidth+' '+n.contentWindow.innerHeight</script>",
+        ),
+        html("https://b.test/", inner),
+    ])));
+    let mut tab = session
+        .open("https://a.test/", LoadOptions::default())
+        .unwrap_or_else(|e| panic!("{e}"));
+    let obs = tab.observe();
+    assert!(obs.contains("300x120") && obs.contains("210 99"), "{obs}");
+    assert!(!obs.contains("Wide\""), "{obs}");
+    act(
+        &mut tab,
+        &format!("click {}", find(&obs, "button", "Widen")),
+    );
+    tab.set_view(pageon::Budget::o200k(4000), pageon::Mode::Full);
+    let wide = tab.observe();
+    assert!(wide.contains("600x120"), "{wide}");
+    act(
+        &mut tab,
+        &format!("click {}", find(&wide, "button", "Wide")),
+    );
+    let clicked = tab.observe();
+    assert!(clicked.contains("600x120 clicked"), "{clicked}");
+}

@@ -13,6 +13,7 @@ All notable changes to this project are documented here. The format follows
 - `Document::capture` returns an `Rc<Capture>`: the same one while the page has not changed.
 - `LoadOptions::default()` opens no local files. Use `LoadOptions::default().for_target(path)` for a file you name yourself; `pageon fetch ./page.html` works as before; `replay --live` and `workflow run` need `--allow-files` for local pages.
 - `Layout::clipped` is now `Layout::out_of_sight`.
+- `pageon_agent::visibility::HitIndex` and the paint orders and `pointer-events` of a capture are gone: the capture says for each control what covers it (`DomNode::covered_by`), as layout finds it.
 - `LoadError::RedirectLoop` is gone: a redirect back to an address seen before is followed, as in browsers. More than 20 redirects are still an error.
 
 ### Added
@@ -31,6 +32,8 @@ All notable changes to this project are documented here. The format follows
 - `Range.createContextualFragment`, `stepUp` and `stepDown`, `HashChangeEvent`, `HTMLImageElement.complete`, `select[i]`, and writing `select.length`, `options.length`, `options.selectedIndex` and `options[i]`.
 - The interfaces `HTMLDocument`, `XMLDocument`, `CDATASection` and `ProcessingInstruction`.
 - `WebAssembly.compileStreaming` and `instantiateStreaming`.
+- The view shows the text of rich text editors as their value, `pressed`, `unpressed` and `readonly`, progress bars and meters, the text of SVG pictures, and checkboxes, radio buttons and file fields that show only their label.
+- `type` sets sliders and colours.
 - Grids built of `role="grid"`, `row` and `gridcell` are tables in Markdown, with the columns past their edge.
 
 ### Changed
@@ -43,6 +46,8 @@ All notable changes to this project are documented here. The format follows
 - `pageon fetch` exits once its output is written, without freeing the page first.
 - One rule decides what a person can see, for every view, `see` expectations, extracted data and actions. Text placed off-screen, clipped to nothing, filtered away or painted in no colour is marked `hidden-text`, headings and status messages included, and left out of Markdown; gradient text stays.
 - A hidden control with a visible label can be used, such as a checkbox drawn by its label.
+- Views, actions, screenshots and `elementFromPoint` agree on what lies on top, with clipping, rounded corners, stacking contexts and `z-index` as in browsers. A control is covered only when no part of it can be clicked, and one under a sticky bar is scrolled out from under it. A control with `pointer-events: none` is refused with that reason.
+- Alerts are kept before other text when the budget is small, and a page nested too deeply for the view says so.
 - WebMCP: `effectHint`, `outputTrustHint` and `audienceHint` of the newer draft count like the hints they replace. A tool description longer than 750 characters is withheld instead of cut.
 - Tasks run in one order, as in browsers: timers, messages of windows, ports and workers, and network answers by when they are due. A page that keeps posting messages to itself still reaches its timers; timers nested five deep wait 4 ms.
 - A script inserted with its code runs before the insertion returns, and `document.currentScript` names it.
@@ -76,6 +81,13 @@ All notable changes to this project are documented here. The format follows
 - Inline code in Markdown leaves out text the page does not render.
 - A table with a huge `colspan` or `rowspan` no longer makes layout fail. When layout does fail, hidden text is still judged by its styles; before, all of it read as visible.
 - `-webkit-text-fill-color` applies.
+- `position: sticky` boxes stay in view while the page scrolls.
+- A word made of several elements is one word in the view (`con<b>firm</b>ed` read "con firm ed"), and raised cents are not digits of the price in any view (`$4<sup>99</sup>` read "$499" in Markdown).
+- Markdown places table cells that span rows or columns under their headers, reads tables that only lay out the page as text, and keeps the numbers of lists, lists directly inside lists and line breaks in code.
+- `extract` never reads two numbers as one: "4.5 1,234 reviews" gave 451.234.
+- The page of a frame sees a window of the frame's size, and gets `resize` when it changes; it saw the size of the top window.
+- `offsetTop`, `offsetLeft`, `offsetWidth` and `offsetHeight` do not depend on scrolling and transforms.
+- An empty rich text editor has the height of a line, so it can be typed into; `<progress>` and `<meter>` have their size and are painted.
 - A form posted to `http://` is sent once, to the address written; it could be sent twice when the `https://` attempt failed late.
 - BiDi `browsingContext.navigate` answers `invalid argument` to a `javascript:` URL.
 - A passkey file that cannot be read is an error; the session used to start without its passkeys.

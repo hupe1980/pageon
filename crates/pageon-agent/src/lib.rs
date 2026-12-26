@@ -33,6 +33,7 @@ pub mod refs;
 mod token_hash;
 pub mod visibility;
 
+pub use ax::takes_ref;
 pub use browsergym::browsergym;
 pub use budget::{Budget, Tokenizer, count_tokens, cut_head_tail};
 pub use capture::{Capture, CaptureError};
@@ -721,8 +722,7 @@ impl Episode {
             .ok_or(RefError::Stale {
                 since_step: self.step,
             })?;
-        let hits = visibility::HitIndex::build(frame);
-        if let Some(top) = visibility::covered_by(&page, frame, &hits, d) {
+        if let Some(top) = frame.dom[d].covered_by {
             let mut i = Some(top);
             let mut by = None;
             while let Some(k) = i {

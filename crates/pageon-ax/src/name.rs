@@ -320,7 +320,7 @@ impl Namer<'_> {
             // Only inline content runs on; inline-block and other boxes separate words.
             return !inline;
         }
-        BLOCK.contains(&local)
+        is_block(local)
     }
 
     /// 2D: HTML host-language alternatives.
@@ -507,6 +507,11 @@ impl Namer<'_> {
                 .to_string(),
         }
     }
+}
+
+/// Whether the element is a block by its name, for documents without a layout.
+pub(crate) fn is_block(local: &str) -> bool {
+    BLOCK.contains(&local)
 }
 
 /// Upper-cases the first letter of each word.

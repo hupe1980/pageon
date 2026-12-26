@@ -724,7 +724,7 @@ impl crate::Engine {
                     st.origin.clone()
                 },
                 navigator: st.navigator.clone(),
-                viewport: st.viewport,
+                viewport: st.screen,
                 stylesheets: Vec::new(),
                 client,
                 net: st.net.clone(),

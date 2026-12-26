@@ -38,7 +38,7 @@ pub(crate) fn draw_inline_backgrounds<'a>(
             };
 
             let node_id = glyph_run.style().brush.id;
-            if node_id == inline_root_id {
+            if node_id == inline_root_id || super::unseen(doc, node_id) {
                 continue;
             }
 
@@ -658,6 +658,9 @@ pub(crate) fn stroke_text<'a>(
                 let font_size = run.font_size();
                 let metrics = run.font_metrics();
                 let style = glyph_run.style();
+                if super::unseen(doc, style.brush.id) {
+                    continue;
+                }
                 let synthesis = run.synthesis();
                 let glyph_xform = synthesis
                     .skew()

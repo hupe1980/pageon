@@ -216,6 +216,9 @@ pub struct NodeTreeSnapshot {
     /// Nodes that listen for `drop`: drop targets (pageon's, not CDP's).
     #[serde(skip_serializing_if = "RareBooleanData::is_empty")]
     pub is_drop_target: RareBooleanData,
+    /// Controls under another element, and that element's node index (pageon's, not CDP's).
+    #[serde(skip_serializing_if = "RareIntegerData::is_empty")]
+    pub covered_by: RareIntegerData,
 }
 
 /// CDP rare string data.
@@ -253,6 +256,13 @@ pub struct RareIntegerData {
     pub value: Vec<i64>,
 }
 
+impl RareIntegerData {
+    /// No node has a value.
+    pub fn is_empty(&self) -> bool {
+        self.index.is_empty()
+    }
+}
+
 /// CDP `DOMSnapshot.LayoutTreeSnapshot` (only the fields pageon reads).
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
@@ -263,8 +273,6 @@ pub struct LayoutTreeSnapshot {
     pub styles: Vec<Vec<i64>>,
     /// `[x, y, width, height]` per layout object, in document coordinates.
     pub bounds: Vec<Vec<f64>>,
-    /// Paint order per layout object (later = on top).
-    pub paint_orders: Vec<i64>,
     /// Per layout object: `[scrollLeft, scrollTop, scrollWidth, scrollHeight]` for scroll
     /// containers, empty for others.
     #[serde(default)]

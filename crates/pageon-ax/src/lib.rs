@@ -23,7 +23,7 @@ mod state;
 use foldhash::{HashMap, HashMapExt as _};
 
 use pageon_dom::{Dom, Edge, NodeData, NodeId};
-use pageon_layout::Layout;
+use pageon_layout::{Joint, Layout};
 
 pub use state::{Checked, States};
 
@@ -66,6 +66,9 @@ pub struct AxNode {
     pub states: States,
     /// Why the node is ignored, if it is.
     pub ignored: Option<Ignored>,
+    /// For text: it runs on from the text before it, with nothing seen between the two
+    /// (`con<b>firm</b>ed`).
+    pub runs_on: bool,
     /// Child indexes into [`Tree::nodes`], in document order.
     pub children: Vec<usize>,
     /// Parent index.
@@ -164,6 +167,94 @@ const NEVER_RENDERED: &[&str] = &[
     "head", "script", "style", "template", "title", "meta", "link", "base", "noscript",
 ];
 
+/// Where the text of an editor stops being collected (bytes).
+const MAX_WRITTEN: usize = 8 * 1024;
+
+/// Boxes without text of their own that stand between the texts around them.
+const BETWEEN: &[&str] = &[
+    "br", "img", "svg", "video", "audio", "canvas", "iframe", "object", "embed", "input", "select",
+    "text", "textarea", "button", "meter", "progress",
+];
+
+/// What stands between a text and the text before it, in document order.
+struct Joints<'a> {
+    dom: &'a Dom,
+    layout: Option<&'a Layout>,
+    joint: Joint,
+    /// The last character before, if it is no white space.
+    last: Option<char>,
+}
+
+impl<'a> Joints<'a> {
+    fn new(dom: &'a Dom, layout: Option<&'a Layout>) -> Self {
+        Self {
+            dom,
+            layout: layout.filter(|l| l.error().is_none()),
+            joint: Joint::Apart,
+            last: None,
+        }
+    }
+
+    /// Passes the start (0) or the end (1) of an element.
+    fn edge(&mut self, id: NodeId, side: usize) {
+        if self.joint == Joint::Apart {
+            return;
+        }
+        let between = |n: &pageon_dom::Node| {
+            n.local_name()
+                .is_some_and(|l| BETWEEN.contains(&l) || self.layout.is_none() && name::is_block(l))
+        };
+        let joint = if self.dom.get(id).is_some_and(between) {
+            Joint::Apart
+        } else {
+            self.layout
+                .and_then(|l| l.joints(id))
+                .map_or(Joint::RunsOn, |j| j[side])
+        };
+        if joint != Joint::RunsOn {
+            self.joint = joint;
+        }
+    }
+
+    /// Passes a text. Whether it runs on from the text before it.
+    fn text(&mut self, t: &str) -> bool {
+        let (Some(first), Some(last)) = (t.chars().next(), t.chars().next_back()) else {
+            return false;
+        };
+        let runs_on = !first.is_whitespace()
+            && match self.joint {
+                Joint::RunsOn => true,
+                Joint::Shifted => !pageon_layout::misread(self.last, Some(first)),
+                Joint::Apart => self.last.is_some() && pageon_layout::closes(first),
+            };
+        self.joint = if last.is_whitespace() {
+            Joint::Apart
+        } else {
+            Joint::RunsOn
+        };
+        self.last = Some(last).filter(|c| !c.is_whitespace());
+        runs_on
+    }
+}
+
+/// SVG elements whose content is drawn only through others, or not at all.
+const SVG_UNSEEN: &[&str] = &[
+    "clipPath",
+    "defs",
+    "desc",
+    "filter",
+    "linearGradient",
+    "marker",
+    "mask",
+    "metadata",
+    "pattern",
+    "radialGradient",
+    "script",
+    "style",
+    "symbol",
+    "title",
+];
+
 impl Tree {
     /// Builds the tree of `dom`. Pass the document's layout to judge visibility by computed
     /// style (a failed layout still knows the styles); without it, only markup is used.
@@ -181,6 +272,7 @@ impl Tree {
         let mut stack: Vec<Option<usize>> = Vec::new();
         // Inherited ignore reasons, parallel to `stack`.
         let mut inherited: Vec<Option<Ignored>> = Vec::new();
+        let mut joints = Joints::new(dom, layout);
         for edge in dom.traverse(dom.root()) {
             match edge {
                 Edge::Enter(id) => {
@@ -212,6 +304,13 @@ impl Tree {
                         }
                         _ => None,
                     };
+                    let rendered = !matches!(entry, Some((_, Some(Ignored::NotRendered))));
+                    let mut runs_on = false;
+                    if rendered && let NodeData::Text(t) = &n.data {
+                        runs_on = joints.text(t);
+                    } else if rendered && matches!(n.data, NodeData::Element { .. }) {
+                        joints.edge(id, 0);
+                    }
                     match entry {
                         Some((role, ignored)) => {
                             let idx = nodes.len();
@@ -222,6 +321,7 @@ impl Tree {
                                 value: None,
                                 states: States::default(),
                                 ignored,
+                                runs_on,
                                 children: Vec::new(),
                                 parent,
                             });
@@ -237,7 +337,10 @@ impl Tree {
                                     Ignored::NotRendered | Ignored::AriaHidden | Ignored::Inert
                                 )
                             });
-                            inherited.push(passes.or(parent_ignored));
+                            // What these hold is for browsers that do not know them.
+                            let fallback = n.is_html("progress") || n.is_html("meter");
+                            let fallback = fallback.then_some(Ignored::NotRendered);
+                            inherited.push(fallback.or(passes).or(parent_ignored));
                         }
                         None => {
                             // Not part of the tree; keep the stacks balanced.
@@ -246,7 +349,13 @@ impl Tree {
                         }
                     }
                 }
-                Edge::Leave(_) => {
+                Edge::Leave(id) => {
+                    let at = stack.last().copied().flatten().map(|i| &nodes[i]);
+                    if at.is_some_and(|n| {
+                        n.dom == id && n.role != "text" && n.ignored != Some(Ignored::NotRendered)
+                    }) {
+                        joints.edge(id, 1);
+                    }
                     stack.pop();
                     inherited.pop();
                 }
@@ -254,17 +363,60 @@ impl Tree {
         }
         let mut tree = Self { nodes, by_dom };
         let names = tree.names(dom, &ix, layout);
-        for (node, name) in tree.nodes.iter_mut().zip(names) {
+        let written: Vec<_> = (0..tree.nodes.len())
+            .map(|i| tree.written(dom, layout, i))
+            .collect();
+        for ((node, name), written) in tree.nodes.iter_mut().zip(names).zip(written) {
             node.name = name;
             if node.role != "text" && node.parent.is_some() {
                 let role = node.role;
                 node.states = state::states(dom, node.dom, role);
                 node.states.modal |= interaction.modals.contains(&node.dom);
                 node.states.focused = interaction.focused == Some(node.dom);
-                node.value = state::value(dom, node.dom, role);
+                node.value = state::value(dom, node.dom, role).or(written);
             }
         }
         tree
+    }
+
+    /// What an editor that is no form control holds: the text in it that a person sees.
+    fn written(&self, dom: &Dom, layout: Option<&Layout>, i: usize) -> Option<String> {
+        let node = &self.nodes[i];
+        if !matches!(node.role, "textbox" | "searchbox" | "combobox")
+            || node.ignored.is_some()
+            || dom
+                .get(node.dom)
+                .is_some_and(|n| ["input", "textarea", "select"].iter().any(|t| n.is_html(t)))
+        {
+            return None;
+        }
+        let seen = |id: NodeId| {
+            layout.zip(dom.parent(id)).is_none_or(|(l, p)| {
+                l.visibility(p) == pageon_layout::Visibility::Visible
+                    && !l.out_of_sight(p)
+                    && !l.text_unpainted(p)
+            })
+        };
+        let mut out = String::new();
+        let mut open: Vec<usize> = node.children.iter().rev().copied().collect();
+        while let Some(i) = open.pop() {
+            let n = &self.nodes[i];
+            open.extend(n.children.iter().rev());
+            let Some(NodeData::Text(t)) = dom.get(n.dom).map(|x| &x.data) else {
+                continue;
+            };
+            if n.ignored.is_none() && seen(n.dom) {
+                if !n.runs_on {
+                    out.push(' ');
+                }
+                out.push_str(t);
+                if out.len() > MAX_WRITTEN {
+                    break;
+                }
+            }
+        }
+        let out = name::normalize(&out);
+        (!out.is_empty()).then_some(out)
     }
 
     fn names(&self, dom: &Dom, ix: &Index<'_>, layout: Option<&Layout>) -> Vec<String> {
@@ -338,6 +490,11 @@ fn element_ignored(
     let n = dom.get(id)?;
     if inherited == Some(Ignored::NotRendered) {
         return inherited;
+    }
+    if n.namespace() == Some(pageon_dom::Namespace::Svg)
+        && n.local_name().is_some_and(|t| SVG_UNSEEN.contains(&t))
+    {
+        return Some(Ignored::NotRendered);
     }
     // Options belong to their select's popup: never judged by the select's box.
     let in_select = std::iter::successors(dom.parent(id), |&p| dom.parent(p)).any(|p| {

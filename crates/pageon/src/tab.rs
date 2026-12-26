@@ -993,6 +993,8 @@ pub enum Reason {
         /// The covering element's ref.
         by: Option<String>,
     },
+    /// It takes no clicks (`pointer-events: none`).
+    NoPointer,
     /// Outside the open modal dialog.
     Inert,
     /// Not a text field, textarea or editable element (for `type`).
@@ -1010,6 +1012,7 @@ impl fmt::Display for Reason {
             Self::Disabled => f.write_str("disabled"),
             Self::Covered { by: Some(b) } => write!(f, "covered by {b}"),
             Self::Covered { by: None } => f.write_str("covered by another element"),
+            Self::NoPointer => f.write_str("it takes no clicks (pointer-events: none)"),
             Self::Inert => f.write_str("inert (outside the open modal dialog)"),
             Self::NotEditable => f.write_str("not editable"),
             Self::NotFileInput => {
@@ -1143,6 +1146,7 @@ impl ActionError {
                 }
                 Reason::Covered { by: Some(b) } => format!("close or act on {b} first"),
                 Reason::Covered { by: None } => "close what covers it first".into(),
+                Reason::NoPointer => "act on the element that handles the click instead".into(),
                 Reason::Inert => "act inside the dialog, or close it first".into(),
                 Reason::NotEditable => {
                     "type into a text field, a textarea or an editable element".into()
@@ -1229,7 +1233,7 @@ impl fmt::Display for ActionError {
 
 impl std::error::Error for ActionError {}
 
-/// A resolved ref: frame index, node, and the point to click when the centre is covered.
+/// A resolved ref: frame index, node, and the point of the frame's viewport to act at.
 type Resolved = (usize, NodeId, Option<(f64, f64)>);
 
 /// Where a history move goes.
@@ -1426,25 +1430,6 @@ pub(crate) fn refresh(doc: &mut Document) {
             refresh(d);
         }
     }
-}
-
-/// A point of the element's box where the element (or something inside it) is on top: the
-/// centre first, then a 5 × 5 grid.
-fn visible_point(doc: &Document, node: NodeId) -> Option<(f64, f64)> {
-    let layout = doc.layout(Viewport::default());
-    let b = layout.client_rect(node)?;
-    let inside = |h: NodeId| h == node || doc.dom.flat_ancestors(h).any(|a| a == node);
-    let steps = [0.5, 0.1, 0.3, 0.7, 0.9];
-    for fy in steps {
-        for fx in steps {
-            let x = b.x + b.width * fx;
-            let y = b.y + b.height * fy;
-            if layout.element_at(x, y).is_some_and(inside) {
-                return Some((f64::from(x), f64::from(y)));
-            }
-        }
-    }
-    None
 }
 
 fn inert(doc: &Document, node: NodeId) -> bool {
@@ -1644,7 +1629,7 @@ impl<'s, E: Env> Tab<'s, E> {
             | Action::Hover(r)
             | Action::Drag(r, _)
             | Action::Hold(r, _)
-            | Action::ClickWith { at: At::Ref(r), .. } => self.resolve(r).ok()?.0,
+            | Action::ClickWith { at: At::Ref(r), .. } => self.locate(r).ok()?.0,
             Action::ClickAt(x, y)
             | Action::HoverAt(x, y)
             | Action::PointerDown(x, y)
@@ -2617,7 +2602,7 @@ impl<'s, E: Env> Tab<'s, E> {
                     Action::Click(r)
                     | Action::Type(r, _)
                     | Action::Select(r, _)
-                    | Action::Paste(Some(r), _) => self.resolve(r)?.0,
+                    | Action::Paste(Some(r), _) => self.locate(r)?.0,
                     Action::Press(_) | Action::Paste(None, _) => self.focused_frame(),
                     Action::Tool { .. } => 0,
                     _ => {
@@ -2770,10 +2755,7 @@ impl<'s, E: Env> Tab<'s, E> {
             Action::Paste(r, text) => {
                 let (frame, node) = match r {
                     Some(r) => {
-                        let (frame, node, _) = self.resolve(r)?;
-                        self.scroll_into_view(frame, node, out)?;
-                        let (frame, node, _) = self.resolve(r)?;
-                        self.check(frame, node, r, action)?;
+                        let (frame, node, _) = self.aim(r, action, out)?;
                         (frame, Some(node))
                     }
                     None => (self.focused_frame(), None),
@@ -2909,10 +2891,7 @@ impl<'s, E: Env> Tab<'s, E> {
             Action::Drag(from, to) => {
                 // As a person does: bring the element into view, then drag it where the
                 // target is.
-                let (frame, node, _) = self.resolve(from)?;
-                self.scroll_into_view(frame, node, out)?;
-                let (frame, node, start) = self.resolve(from)?;
-                self.check(frame, node, from, action)?;
+                let (frame, node, start) = self.aim(from, action, out)?;
                 let (tframe, target, end) = self.resolve(to)?;
                 if tframe != frame {
                     return Err(ActionError::Unsupported(format!(
@@ -2943,13 +2922,7 @@ impl<'s, E: Env> Tab<'s, E> {
                 nth,
             } => {
                 let (frame, node, point) = match at {
-                    At::Ref(r) => {
-                        let (frame, node, _) = self.resolve(r)?;
-                        self.scroll_into_view(frame, node, out)?;
-                        let (frame, node, point) = self.resolve(r)?;
-                        self.check(frame, node, r, &Action::Click(r.clone()))?;
-                        (frame, node, point)
-                    }
+                    At::Ref(r) => self.aim(r, &Action::Click(r.clone()), out)?,
                     At::Point(x, y) => {
                         out.target = Some(self.describe_at(*x, *y));
                         let (frame, hit, x, y) = self.hit(*x, *y);
@@ -2997,7 +2970,7 @@ impl<'s, E: Env> Tab<'s, E> {
                 by: ScrollBy::IntoView,
                 ..
             } => {
-                let (frame, node, _) = self.resolve(r)?;
+                let (frame, node) = self.locate(r)?;
                 if !self.scroll_into_view(frame, node, out)? {
                     out.scrolled.push(format!("{r} is already in view"));
                 }
@@ -3006,7 +2979,7 @@ impl<'s, E: Env> Tab<'s, E> {
             Action::Scroll { target, by, point } => {
                 let (frame, node, point) = match (target, point) {
                     (Some(r), _) => {
-                        let (f, n, _) = self.resolve(r)?;
+                        let (f, n) = self.locate(r)?;
                         (f, Some(n), None)
                     }
                     // The wheel turns over whatever is at the point, in its frame.
@@ -3065,10 +3038,7 @@ impl<'s, E: Env> Tab<'s, E> {
             Action::Upload(r, names) => self.upload(r, names, out),
             Action::Click(r) | Action::Hover(r) | Action::Type(r, _) | Action::Select(r, _) => {
                 // As a person does: bring it into view first, then act where it is now.
-                let (frame, node, _) = self.resolve(r)?;
-                self.scroll_into_view(frame, node, out)?;
-                let (frame, node, point) = self.resolve(r)?;
-                self.check(frame, node, r, action)?;
+                let (frame, node, point) = self.aim(r, action, out)?;
                 let live = self.live(frame)?;
                 let errors = self.frame_errors(frame);
                 {
@@ -3082,7 +3052,7 @@ impl<'s, E: Env> Tab<'s, E> {
                         }
                         Action::Hover(_) => engine.hover(live.realm, node, point),
                         Action::Type(_, text) => {
-                            if engine.editable(live.realm, node).is_none() {
+                            if !engine.takes_text(live.realm, node) {
                                 return Err(ActionError::NotActionable {
                                     target: r.clone(),
                                     reason: Reason::NotEditable,
@@ -3177,7 +3147,7 @@ impl<'s, E: Env> Tab<'s, E> {
                 match line {
                     Some(l) => l,
                     None => {
-                        self.resolve(r)?;
+                        self.locate(r)?;
                         return Err(ActionError::StaleRef(r.clone()));
                     }
                 }
@@ -3331,7 +3301,7 @@ impl<'s, E: Env> Tab<'s, E> {
     /// chooser it opens is filled. Files come from the broker (staged, bound to origins) or
     /// from this tab's downloads (to their own origin).
     fn upload(&mut self, r: &str, names: &[String], out: &mut Outcome) -> Result<(), ActionError> {
-        let (frame, node, _) = self.resolve(r)?;
+        let (frame, node) = self.locate(r)?;
         let live = self.live(frame)?;
         let direct = live.engine.borrow().file_input(live.realm, node);
         let errors = self.frame_errors(frame);
@@ -3343,9 +3313,7 @@ impl<'s, E: Env> Tab<'s, E> {
         let (target, multiple) = match direct {
             Some(m) => (node, m),
             None => {
-                self.scroll_into_view(frame, node, out)?;
-                let (frame, node, point) = self.resolve(r)?;
-                self.check(frame, node, r, &Action::Click(r.to_string()))?;
+                let (_, node, point) = self.aim(r, &Action::Click(r.to_string()), out)?;
                 let mut engine = live.engine.borrow_mut();
                 engine.click(live.realm, node, point);
                 let chooser =
@@ -3867,13 +3835,27 @@ impl<'s, E: Env> Tab<'s, E> {
         node: NodeId,
         out: &mut Outcome,
     ) -> Result<bool, ActionError> {
+        self.scroll_to(frame, node, false, out)
+    }
+
+    /// [`scroll_into_view`](Self::scroll_into_view); `centre`: also if it is fully visible.
+    fn scroll_to(
+        &mut self,
+        frame: usize,
+        node: NodeId,
+        centre: bool,
+        out: &mut Outcome,
+    ) -> Result<bool, ActionError> {
         let metas = self.frames_meta();
         let top = self.doc.js.scroll.viewport;
         let (mut frame, mut node) = (frame, node);
         let mut moved = false;
         loop {
             let live = self.live(frame)?;
-            moved |= live.engine.borrow_mut().scroll_into_view(live.realm, node);
+            moved |= live
+                .engine
+                .borrow_mut()
+                .scroll_into_view(live.realm, node, centre);
             match metas.get(frame).and_then(|m| m.parent.zip(m.owner)) {
                 Some((parent, owner)) => (frame, node) = (parent, owner),
                 None => break,
@@ -3911,7 +3893,10 @@ impl<'s, E: Env> Tab<'s, E> {
                 Some(pageon_dom::NodeData::Text(t)) if t.len() <= 256 && pageon_agent::quote::normalize(t) == name)
             && children.next().is_none()
             && self.doc.layout(Viewport::default()).in_viewport(node)
-            && visible_point(&self.doc, node).is_some()
+            && matches!(
+                self.doc.layout(Viewport::default()).reach(node),
+                pageon_layout::Reach::At(..)
+            )
     }
 
     fn replacement_error(
@@ -3945,31 +3930,68 @@ impl<'s, E: Env> Tab<'s, E> {
         error
     }
 
-    /// Resolves a ref against the page as it is now: the frame, the node, and the point to
-    /// click when the element's centre is covered but another part of it is not.
+    /// The frame and node of a ref, which may be covered or out of view.
+    fn locate(&mut self, r: &str) -> Result<(usize, NodeId), ActionError> {
+        let covered = match self.resolve(r) {
+            Ok((frame, node, _)) => return Ok((frame, node)),
+            Err(e) => e,
+        };
+        let is_covered = matches!(
+            covered,
+            ActionError::NotActionable {
+                reason: Reason::Covered { .. },
+                ..
+            }
+        );
+        self.episode
+            .key(r)
+            .filter(|_| is_covered)
+            .and_then(|key| self.doc.node_for(&key))
+            .ok_or(covered)
+    }
+
+    /// Brings a ref into view as a person does, from under a bar that lies over it too, and
+    /// says where to act on it.
+    fn aim(
+        &mut self,
+        r: &str,
+        action: &Action,
+        out: &mut Outcome,
+    ) -> Result<Resolved, ActionError> {
+        let (frame, node) = self.locate(r)?;
+        self.scroll_into_view(frame, node, out)?;
+        let mut at = self.resolve(r);
+        if at.is_err() && self.scroll_to(frame, node, true, out)? {
+            at = self.resolve(r);
+        }
+        let (frame, node, point) = at?;
+        self.check(frame, node, r, action)?;
+        Ok((frame, node, point))
+    }
+
+    /// Resolves a ref against the page as it is now: the frame, the node, and the point where
+    /// it is not covered (none: it is out of view).
     fn resolve(&mut self, r: &str) -> Result<Resolved, ActionError> {
         let capture = self.doc.capture(Viewport::default());
         let resolved = match self.episode.resolve(r, &capture) {
             Ok(t) => self
                 .doc
                 .node_for(&t)
-                .map(|(f, n)| (f, n, None))
+                .map(|(f, n)| {
+                    let reach = self
+                        .frame_document(f)
+                        .map(|d| d.layout(Viewport::default()).reach(n));
+                    let point = match reach {
+                        Some(pageon_layout::Reach::At(x, y)) => Some((f64::from(x), f64::from(y))),
+                        _ => None,
+                    };
+                    (f, n, point)
+                })
                 .ok_or_else(|| ActionError::StaleRef(r.to_string())),
-            Err(RefError::Covered { covered_by }) => {
-                let covered = || ActionError::NotActionable {
-                    target: r.to_string(),
-                    reason: Reason::Covered {
-                        by: covered_by.clone(),
-                    },
-                };
-                // The ref is valid; find the node, then a visible point of it.
-                let key = self.episode.key(r).ok_or_else(covered)?;
-                let (frame, node) = self.doc.node_for(&key).ok_or_else(covered)?;
-                let path = frame_path(&self.doc, frame).ok_or_else(covered)?;
-                let doc = doc_at(&mut self.doc, &path).ok_or_else(covered)?;
-                let point = visible_point(doc, node).ok_or_else(covered)?;
-                Ok((frame, node, Some(point)))
-            }
+            Err(RefError::Covered { covered_by }) => Err(ActionError::NotActionable {
+                target: r.to_string(),
+                reason: Reason::Covered { by: covered_by },
+            }),
             Err(RefError::Stale { .. }) if self.episode.key(r).is_some() => {
                 Err(self.replacement_error(r, &capture, false))
             }
@@ -3998,23 +4020,21 @@ impl<'s, E: Env> Tab<'s, E> {
             reason,
         };
         let mut doc = &self.doc;
-        let mut viewport = Viewport::default();
         let mut ancestors = Vec::new();
         for index in frame_path(doc, frame).ok_or_else(stale)? {
             let child = doc.frames().get(index).ok_or_else(stale)?;
             let owner = child.owner();
-            let layout = doc.layout(viewport);
+            let layout = doc.layout(Viewport::default());
             if inert(doc, owner) {
                 return Err(reject(Reason::Inert));
             }
             if !crate::markdown::shown(&layout, owner) {
                 return Err(reject(Reason::Hidden));
             }
-            viewport = crate::capture::content_size(&layout, owner).ok_or_else(stale)?;
             ancestors.push((layout, owner));
             doc = child.document().ok_or_else(stale)?;
         }
-        let layout = doc.layout(viewport);
+        let layout = doc.layout(Viewport::default());
         // Offscreen targets are resolved again after scrolling into view.
         if !layout.in_viewport(node) {
             return Ok(());
@@ -4069,6 +4089,14 @@ impl<'s, E: Env> Tab<'s, E> {
         }
         if inert(doc, node) {
             return Err(not(Reason::Inert));
+        }
+        // The keyboard reaches such a field; the pointer does not.
+        let keyboard = matches!(
+            action,
+            Action::Type(..) | Action::Select(..) | Action::Paste(..)
+        );
+        if !is_option && !keyboard && layout.reach(node) == pageon_layout::Reach::NoPointer {
+            return Err(not(Reason::NoPointer));
         }
         Ok(())
     }

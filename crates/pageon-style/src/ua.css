@@ -140,3 +140,10 @@ noscript[pageon-scripting] {
    directly gets a row and a cell, so a `display: table` div's text or table is laid out. */
 *|*::-servo-anonymous-table-row { display: table-row; }
 *|*::-servo-anonymous-table-cell { display: table-cell; }
+
+/* Chrome's sizes; the bar itself is painted. */
+progress, meter {
+  display: inline-block; box-sizing: border-box; width: 10em; height: 1em;
+  vertical-align: -0.2em;
+}
+meter { width: 5em; }

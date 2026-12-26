@@ -9,6 +9,7 @@ pub(crate) mod paint;
 pub(crate) mod parley_style;
 pub(crate) mod replaced;
 pub(crate) mod resolved;
+pub(crate) mod sticky;
 pub(crate) mod table;
 pub(crate) mod text_transform;
 pub(crate) mod tree;
@@ -444,8 +445,9 @@ fn unrounded_position(tree: &Tree, id: BoxId) -> (f32, f32) {
     let mut current = Some(id);
     while let Some(c) = current {
         let n = &tree[c];
-        pos.0 += n.unrounded_layout().location.x - n.scroll_offset().x as f32;
-        pos.1 += n.unrounded_layout().location.y - n.scroll_offset().y as f32;
+        let by = n.shift.get() - n.scroll_offset();
+        pos.0 += n.unrounded_layout().location.x + by.x as f32;
+        pos.1 += n.unrounded_layout().location.y + by.y as f32;
         current = containing_block(n);
     }
     pos
@@ -466,8 +468,8 @@ fn transformed_box(tree: &Tree, id: BoxId) -> Option<kurbo::Rect> {
             r = t.transform_rect_bbox(r);
         }
         let at = n.unrounded_layout().location;
-        let scroll = n.scroll_offset();
-        r = r + kurbo::Vec2::new(f64::from(at.x) - scroll.x, f64::from(at.y) - scroll.y);
+        r = r + kurbo::Vec2::new(f64::from(at.x), f64::from(at.y)) + n.shift.get()
+            - n.scroll_offset();
     }
     Some(r)
 }
@@ -520,7 +522,8 @@ fn inline_border_box(tree: &Tree, root_id: BoxId, id: BoxId) -> Option<crate::Re
         });
         return rect;
     }
-    let bounds = inline.span_bounds.get_or_init(|| {
+    let mut bounds = inline.span_bounds.borrow_mut();
+    let bounds = bounds.get_or_insert_with(|| {
         let mut boxes = foldhash::HashMap::default();
         visit_inline_boxes(tree, root_id, inline, None, |span, r| {
             boxes
@@ -673,6 +676,40 @@ pub(crate) fn border_box(tree: &Tree, id: BoxId) -> Option<crate::Rect> {
     })
 }
 
+/// A box's border box in the document where nothing is scrolled or transformed: what
+/// `offsetTop` and `offsetWidth` are made from.
+pub(crate) fn offset_box(tree: &Tree, id: BoxId) -> Option<crate::Rect> {
+    let position = |b: BoxId| {
+        std::iter::successors(Some(b), |&c| containing_block(&tree[c])).fold(
+            kurbo::Vec2::ZERO,
+            |p, c| {
+                let at = tree[c].unrounded_layout().location;
+                p + kurbo::Vec2::new(f64::from(at.x), f64::from(at.y)) + tree[c].shift.get()
+            },
+        )
+    };
+    if is_non_atomic_inline(&tree[id])
+        && let Some(root) = inline_root_ancestor(tree, id)
+    {
+        let r = inline_border_box(tree, root, id)?;
+        let (x, y) = unrounded_position(tree, root);
+        let p = position(root);
+        return Some(crate::Rect {
+            x: r.x - x + p.x as f32,
+            y: r.y - y + p.y as f32,
+            ..r
+        });
+    }
+    let p = position(id);
+    let size = tree[id].unrounded_layout().size;
+    Some(crate::Rect {
+        x: snap(p.x),
+        y: snap(p.y),
+        width: snap(f64::from(size.width)),
+        height: snap(f64::from(size.height)),
+    })
+}
+
 #[test]
 fn dense_spans_match_direct_scans_after_reflow() {
     use crate::{Layout, LayoutOptions, Viewport};
@@ -708,7 +745,7 @@ fn dense_spans_match_direct_scans_after_reflow() {
                 direct = Some(direct.map_or(r, |a| union_box(a, r)))
             });
             assert_eq!(found, direct, "width {width}, box {id}");
-            assert!(inline.span_bounds.get().is_some());
+            assert!(inline.span_bounds.borrow().is_some());
             checked += 1;
         }
         assert_eq!(checked, 160);

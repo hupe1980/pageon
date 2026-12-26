@@ -43,6 +43,11 @@ pub(crate) fn rect(cx: &Cx<'_, '_, '_>, id: NodeId) -> Option<pageon_layout::Rec
     layout.client_rect(id)
 }
 
+/// An element's border box where nothing is scrolled or transformed.
+fn offset_box(cx: &Cx<'_, '_, '_>, id: NodeId) -> Option<pageon_layout::Rect> {
+    cx.realm.layout().offset_box(id)
+}
+
 /// A computed style length in px.
 pub(crate) fn px(cx: &Cx<'_, '_, '_>, id: NodeId, prop: &str) -> f64 {
     let layout = cx.realm.layout();
@@ -643,6 +648,7 @@ pub mod element {
     }
 
     fn viewport(cx: &Cx<'_, '_, '_>) -> (i32, i32) {
+        cx.realm.fit_window();
         let v = cx.st().viewport;
         (
             i32::try_from(v.width).unwrap_or(0),
@@ -656,7 +662,9 @@ pub mod element {
         if is_root_element(cx, id) {
             return Ok(viewport(cx).0);
         }
-        let Some(r) = rect(cx, id) else { return Ok(0) };
+        let Some(r) = offset_box(cx, id) else {
+            return Ok(0);
+        };
         Ok(
             (f64::from(r.width)
                 - px(cx, id, "border-left-width")
@@ -671,7 +679,9 @@ pub mod element {
         if is_root_element(cx, id) {
             return Ok(viewport(cx).1);
         }
-        let Some(r) = rect(cx, id) else { return Ok(0) };
+        let Some(r) = offset_box(cx, id) else {
+            return Ok(0);
+        };
         Ok((f64::from(r.height)
             - px(cx, id, "border-top-width")
             - px(cx, id, "border-bottom-width"))
@@ -966,9 +976,26 @@ pub mod html_element {
             return None;
         }
         let dom = cx.dom();
+        if dom.get(id).is_some_and(|n| n.is_html("body")) {
+            return None;
+        }
+        // A box fixed to the viewport has none; what holds a fixed box is one.
+        let fixed = layout.style(id, "position").is_some_and(|p| p == "fixed");
         let mut cur = dom.parent(id);
         while let Some(c) = cur {
             let Some(n) = dom.get(c) else { break };
+            let holds = || {
+                ["transform", "filter", "perspective"]
+                    .iter()
+                    .any(|p| layout.style(c, p).is_some_and(|v| v != "none"))
+            };
+            if fixed {
+                if holds() {
+                    return Some(c);
+                }
+                cur = dom.parent(c);
+                continue;
+            }
             if n.is_html("body") {
                 return Some(c);
             }
@@ -978,6 +1005,7 @@ pub mod html_element {
                     || n.is_html("td")
                     || n.is_html("th")
                     || n.is_html("table")
+                    || holds()
                 {
                     return Some(c);
                 }
@@ -992,24 +1020,25 @@ pub mod html_element {
         Ok(offset_parent(cx, this.node()?).map(Obj::Node))
     }
 
+    /// Relative to the padding box of the offset parent, whatever is scrolled or transformed;
+    /// a body that is not positioned stands for the document.
     fn offset(cx: &Cx<'_, '_, '_>, id: NodeId) -> (f64, f64) {
-        let Some(r) = rect(cx, id) else {
+        let layout = cx.realm.layout();
+        let body = |id: NodeId| cx.dom().get(id).is_some_and(|n| n.is_html("body"));
+        let Some(r) = layout.offset_box(id).filter(|_| !body(id)) else {
             return (0.0, 0.0);
         };
-        match offset_parent(cx, id) {
-            Some(p) if !cx.dom().get(p).is_some_and(|n| n.is_html("body")) => {
-                let pr = rect(cx, p).unwrap_or(pageon_layout::Rect {
-                    x: 0.0,
-                    y: 0.0,
-                    width: 0.0,
-                    height: 0.0,
-                });
+        let positioned = |p| layout.style(p, "position").is_some_and(|v| v != "static");
+        match offset_parent(cx, id).filter(|&p| !body(p) || positioned(p)) {
+            Some(p) => {
+                let pr = layout.offset_box(p).unwrap_or_default();
+                let border = |side| if body(p) { 0.0 } else { px(cx, p, side) };
                 (
-                    f64::from(r.x - pr.x) - px(cx, p, "border-left-width"),
-                    f64::from(r.y - pr.y) - px(cx, p, "border-top-width"),
+                    f64::from(r.x - pr.x) - border("border-left-width"),
+                    f64::from(r.y - pr.y) - border("border-top-width"),
                 )
             }
-            _ => (f64::from(r.x), f64::from(r.y)),
+            None => (f64::from(r.x), f64::from(r.y)),
         }
     }
 
@@ -1025,12 +1054,12 @@ pub mod html_element {
 
     pub fn get_offset_width(cx: &mut Cx<'_, '_, '_>, this: Obj) -> R<i32> {
         let _c = crate::realm::cause("offsetWidth");
-        Ok(rect(cx, this.node()?).map_or(0, |r| r.width.round() as i32))
+        Ok(offset_box(cx, this.node()?).map_or(0, |r| r.width.round() as i32))
     }
 
     pub fn get_offset_height(cx: &mut Cx<'_, '_, '_>, this: Obj) -> R<i32> {
         let _c = crate::realm::cause("offsetHeight");
-        Ok(rect(cx, this.node()?).map_or(0, |r| r.height.round() as i32))
+        Ok(offset_box(cx, this.node()?).map_or(0, |r| r.height.round() as i32))
     }
 }
 

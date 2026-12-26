@@ -380,7 +380,6 @@ fn text_rows_inherit_their_own_parent_geometry_and_paint() {
         }
         let parent = document.nodes.parent_index[i];
         let parent_row = layout.node_index.binary_search(&parent).unwrap();
-        assert_eq!(layout.paint_orders[row], layout.paint_orders[parent_row]);
         assert_eq!(layout.bounds[row], layout.bounds[parent_row]);
         assert_eq!(snapshot.strings[layout.styles[row][0] as usize], "inline");
         assert_eq!(snapshot.strings[layout.styles[row][2] as usize], "1");

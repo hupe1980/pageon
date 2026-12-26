@@ -134,7 +134,7 @@ pub(crate) struct TextLayout {
     pub(crate) text: String,
     pub(crate) layout: parley::Layout<TextBrush>,
     /// Document-space fragment unions for dense inline contexts, built on demand.
-    pub(crate) span_bounds: std::cell::OnceCell<HashMap<BoxId, crate::Rect>>,
+    pub(crate) span_bounds: RefCell<Option<HashMap<BoxId, crate::Rect>>>,
     /// Block-axis offset (CSS px) of the line boxes from the top of the content box
     /// (`align-content`).
     pub(crate) block_offset: f32,
@@ -213,6 +213,8 @@ pub(crate) enum Special {
     TextInput(Box<ControlText>),
     /// A checkbox or radio button: checked.
     Checkbox(bool),
+    /// A `<progress>` or `<meter>`: how much of it is filled (0 to 1).
+    Bar(f64),
     /// The rendered legend shares vertical space with the fieldset's top border.
     Legend { border: f32, overlap: f32 },
     /// A table's grid (set by construction).
@@ -382,6 +384,8 @@ pub(crate) struct Node {
     pub(crate) paint_children: RefCell<Option<Vec<BoxId>>>,
     /// For a stacking-context root: the z-indexed boxes painted with it.
     pub(crate) stacking_context: std::cell::OnceCell<Box<super::paint::StackingContext>>,
+    /// How far a sticky box is from its place in the flow ([`super::sticky`]).
+    pub(crate) shift: Cell<kurbo::Vec2>,
     /// The resolved 2D transform (device px), if any.
     pub(crate) transform: Cell<Option<kurbo::Affine>>,
     /// The border box united with the descendants' (transformed) overflow, relative to the
@@ -451,6 +455,7 @@ impl Node {
             detailed_layout_info: taffy::DetailedLayoutInfo::None,
             paint_children: RefCell::new(None),
             stacking_context: std::cell::OnceCell::new(),
+            shift: Cell::default(),
             transform: Cell::new(None),
             scrollable_overflow: Cell::new(kurbo::Rect::ZERO),
             background_images: Vec::new(),
@@ -510,6 +515,7 @@ impl Node {
             detailed_layout_info,
             paint_children,
             stacking_context,
+            shift,
             transform,
             scrollable_overflow,
             background_images,
@@ -568,6 +574,7 @@ impl Node {
         *list_item = None;
         *paint_children.get_mut() = None;
         *stacking_context = std::cell::OnceCell::new();
+        shift.set(kurbo::Vec2::ZERO);
         transform.set(None);
         scrollable_overflow.set(kurbo::Rect::ZERO);
         background_images.clear();
@@ -693,6 +700,12 @@ impl Node {
             stylo_taffy::convert::position(b.position).is_out_of_flow()
                 && stylo_taffy::convert::display(b.display) != taffy::Display::None
         })
+    }
+
+    /// Where the box is in its containing block, as painted.
+    pub(crate) fn position(&self) -> kurbo::Vec2 {
+        let at = self.layout.layout.location;
+        kurbo::Vec2::new(f64::from(at.x), f64::from(at.y)) + self.shift.get()
     }
 
     pub(crate) fn scroll_offset(&self) -> kurbo::Vec2 {
@@ -867,9 +880,23 @@ const SPECIAL_TAGS: [&str; 18] = [
 ];
 
 /// Attributes layout reads.
-const ATTRS: [&str; 15] = [
-    "id", "for", "disabled", "type", "rows", "cols", "width", "height", "start", "reversed",
-    "value", "colspan", "rowspan", "span", "viewBox",
+const ATTRS: [&str; 16] = [
+    "contenteditable",
+    "id",
+    "for",
+    "disabled",
+    "type",
+    "rows",
+    "cols",
+    "width",
+    "height",
+    "start",
+    "reversed",
+    "value",
+    "colspan",
+    "rowspan",
+    "span",
+    "viewBox",
 ];
 
 pub(crate) fn redact<'a>(text: &'a str, secrets: &[String]) -> Cow<'a, str> {
@@ -884,7 +911,17 @@ pub(crate) fn redact<'a>(text: &'a str, secrets: &[String]) -> Cow<'a, str> {
     out
 }
 
-/// The URL of a `srcset`'s `1x` candidate, else its first.
+/// How much of a `<progress>` or `<meter>` is filled (0 to 1).
+fn filled(node: &pageon_dom::Node) -> f64 {
+    let read = |name: &str| {
+        let v = node.attr(name)?.trim().parse::<f64>().ok()?;
+        v.is_finite().then_some(v)
+    };
+    let start = read("min").filter(|_| node.is_html("meter")).unwrap_or(0.0);
+    let end = read("max").filter(|&e| e > start).unwrap_or(start + 1.0);
+    ((read("value").unwrap_or(start) - start) / (end - start)).clamp(0.0, 1.0)
+}
+
 /// The URL an `<img>` (its `src`, else its 1x `srcset` candidate) or an image `<input>` (its
 /// `src`) shows.
 fn image_url(node: &pageon_dom::Node) -> Option<String> {
@@ -1181,15 +1218,16 @@ impl Tree {
             if n.stacking_context.get().is_some() {
                 n.stacking_context = std::cell::OnceCell::new();
             }
+            n.shift.set(kurbo::Vec2::ZERO);
             n.transform.set(None);
             n.scrollable_overflow.set(kurbo::Rect::ZERO);
             n.background_images.clear();
             n.mask_images.clear();
             // Document-space unions: the subtree may have moved.
             if let Some(t) = n.inline_layout.as_mut()
-                && t.span_bounds.get().is_some()
+                && t.span_bounds.get_mut().is_some()
             {
-                t.span_bounds = std::cell::OnceCell::new();
+                *t.span_bounds.get_mut() = None;
             }
             match n.special {
                 // A frame's document is embedded after each layout.
@@ -1468,6 +1506,9 @@ impl Tree {
                     _ => {}
                 }
             }
+            "progress" | "meter" => {
+                self.nodes[me].special = Special::Bar(filled(node));
+            }
             "textarea" => {
                 let value = state.and_then(|c| c.value.clone()).unwrap_or_else(|| {
                     dom.children(id)
@@ -1712,6 +1753,8 @@ fn node_sig(tree: &Tree, id: BoxId) -> u64 {
         Special::Svg(_) => 4u8.hash(&mut h),
         Special::TextInput(c) => (5u8, &c.text, c.multiline).hash(&mut h),
         Special::Checkbox(c) => (6u8, *c).hash(&mut h),
+        // How far it is filled changes no size.
+        Special::Bar(_) => 10u8.hash(&mut h),
         Special::Legend { .. } => 7u8.hash(&mut h),
         Special::Table(_) => 8u8.hash(&mut h),
         Special::SubDocument(_) => 9u8.hash(&mut h),

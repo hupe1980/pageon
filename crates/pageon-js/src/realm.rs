@@ -643,8 +643,14 @@ pub struct State {
     pub slots: HashMap<NodeId, Vec<NodeId>>,
     /// The document's change count when slot assignments were last compared.
     pub slots_checked: Option<u64>,
-    /// Viewport.
+    /// The window's size: in a frame, its `<iframe>`'s content box.
     pub viewport: Viewport,
+    /// The screen's size.
+    pub screen: Viewport,
+    /// The window's size when `resize` last fired (`None` until a frame's is known).
+    pub window_seen: Option<Viewport>,
+    /// The document's change count and the time when its frames were last measured.
+    pub frames_measured: Option<(u64, f64)>,
     /// Stylesheets loaded with the page.
     pub stylesheets: Vec<Stylesheet>,
     /// Styles computed on the document itself (made on the first computed-style read), with
@@ -1383,6 +1389,7 @@ impl Realm {
 
     /// The current layout of the document (rebuilt after mutations).
     pub fn layout(&self) -> Rc<Layout> {
+        self.first_fit();
         self.laid_out(false)
     }
 
@@ -1401,7 +1408,19 @@ impl Realm {
     /// The document's current styles, without boxes unless a layout is at hand: for computed
     /// style values that do not depend on layout ([`Layout::needs_boxes`]).
     pub fn styles(&self) -> Rc<Layout> {
+        self.first_fit();
         self.laid_out(true)
+    }
+
+    /// Nothing is laid out before a frame's window has its size.
+    fn first_fit(&self) {
+        let unknown = {
+            let st = self.st.borrow();
+            st.window_seen.is_none() && st.frame.as_ref().is_some_and(|(_, own)| *own != 0)
+        };
+        if unknown {
+            self.fit_window();
+        }
     }
 
     fn laid_out(&self, styles_only: bool) -> Rc<Layout> {

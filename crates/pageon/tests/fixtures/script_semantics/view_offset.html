@@ -1,0 +1,15 @@
+<!doctype html><meta charset=utf-8><style>body{margin:8px;border:3px solid;font:16px/20px Arial}pre{position:absolute;top:2500px}</style>
+<div id=a style="height:50px">a</div>
+<div id=sc style="height:100px;overflow:auto;border:4px solid;padding:6px"><div style="height:200px"></div><div id=b style="height:20px;width:80px">b</div><div style="height:200px"></div></div>
+<div id=ps style="position:relative;height:100px;overflow:auto;border:4px solid;padding:6px"><div style="height:200px"></div><div id=c style="height:20px;width:80px">c<b id=ci>in</b></div><div style="height:200px"></div></div>
+<div id=t style="transform:translate(30px,40px) scale(2);width:100px;height:40px;border:1px solid"><div id=d style="margin:5px;height:10px;width:30px"></div></div>
+<div id=fx style="position:fixed;top:12px;left:14px;width:40px;height:20px"><i id=fi style="display:block;margin:3px">x</i></div>
+<table style="border-spacing:4px"><tr><td id=td style="padding:5px;border:2px solid"><div id=e style="width:20px;height:20px"></div></td></tr></table>
+<div id=ab style="position:absolute;top:700px;left:50px;width:30px;height:30px;border:2px solid"><div id=f style="position:absolute;top:5px;left:6px;width:7px;height:8px"></div></div>
+<p>text <span id=g>span</span> more</p>
+<div style="display:none"><div id=h></div></div>
+<div style="height:3000px"></div><pre id=o></pre><script>
+const log=(...a)=>{o.append(a.join(" ")+"\n")};window.onerror=m=>log("ERR",m);
+const show=()=>{for(const i of ["a","sc","b","ps","c","ci","t","d","fx","fi","td","e","ab","f","g","h"]){const e=document.getElementById(i);const p=e.offsetParent;log(i,p?(p.id||p.tagName):"null",e.offsetTop,e.offsetLeft,e.offsetWidth,/^(ci|g)$/.test(i)?"font":e.offsetHeight)}log(document.body.offsetParent,document.body.offsetTop,document.body.offsetLeft,document.documentElement.offsetTop)};
+show();scrollTo(0,333);sc.scrollTop=50;ps.scrollTop=60;log("--");show();
+</script>

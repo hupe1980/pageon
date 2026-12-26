@@ -626,54 +626,46 @@ impl Extractor<'_> {
     }
 }
 
-/// The first number in `s`. With both `.` and `,` present, the last one is the decimal
-/// separator; a lone separator followed by exactly three digits groups thousands.
+/// The first number in `s`, never two numbers read as one. Groups of thousands have exactly
+/// three digits and one separator; the other separator, or a lone one that groups nothing, is
+/// the decimal point. `4.5 1,234` is 4.5, and `24.12.2026` is 24.
 pub fn number(s: &str) -> Option<f64> {
-    let bytes: Vec<char> = s.chars().collect();
-    let start = bytes.iter().position(char::is_ascii_digit)?;
-    let mut end = start;
-    while end < bytes.len()
-        && (bytes[end].is_ascii_digit()
-            || (matches!(bytes[end], '.' | ',' | '\'' | ' ' | '\u{a0}' | '\u{202f}')
-                && bytes.get(end + 1).is_some_and(char::is_ascii_digit)))
-    {
-        end += 1;
+    let chars: Vec<char> = s.chars().collect();
+    let digits = |from: usize| {
+        let run = chars.get(from..).unwrap_or_default().iter();
+        run.take_while(|c| c.is_ascii_digit()).count()
+    };
+    let start = chars.iter().position(char::is_ascii_digit)?;
+    let first = digits(start);
+    let mut end = start + first;
+    let mut out: String = chars[start..end].iter().collect();
+    let groups = first <= 3 && out != "0";
+    let mut group = None;
+    while let Some(&sep) = chars.get(end) {
+        let n = digits(end + 1);
+        let point = matches!(sep, '.' | ',');
+        if n == 0 || !(point || matches!(sep, '\'' | '’' | ' ' | '\u{a0}' | '\u{202f}')) {
+            break;
+        }
+        let next = &chars[end + 1..end + 1 + n];
+        if n == 3 && groups && group.is_none_or(|g| g == sep) {
+            group = Some(sep);
+            out.extend(next);
+            end += 1 + n;
+            continue;
+        }
+        // A separator that comes back is not a decimal point: a date, a version, an address.
+        let again = chars.get(end + 1 + n) == Some(&sep) && digits(end + 2 + n) > 0;
+        if point && group != Some(sep) && !again {
+            out.push('.');
+            out.extend(next);
+        }
+        break;
     }
     let negative = start > 0
-        && matches!(bytes[start - 1], '-' | '−')
-        && (start < 2 || !bytes[start - 2].is_ascii_digit());
-    let token: String = bytes[start..end]
-        .iter()
-        .filter(|c| !matches!(c, '\'' | ' ' | '\u{a0}' | '\u{202f}'))
-        .collect();
-    let last_dot = token.rfind('.');
-    let last_comma = token.rfind(',');
-    let normalized = match (last_dot, last_comma) {
-        (Some(d), Some(c)) => {
-            let (decimal, group) = if d > c { ('.', ',') } else { (',', '.') };
-            token.replace(group, "").replace(decimal, ".")
-        }
-        (Some(_), None) | (None, Some(_)) => {
-            let sep = if last_dot.is_some() { '.' } else { ',' };
-            let parts: Vec<&str> = token.split(sep).collect();
-            // Thousands: every group after the first has exactly three digits and the first
-            // group is not a lone zero (0.125 stays a fraction).
-            let grouped = parts.len() >= 2
-                && parts[1..].iter().all(|p| p.len() == 3)
-                && parts[0] != "0"
-                && !parts[0].is_empty();
-            if grouped {
-                token.replace(sep, "")
-            } else if parts.len() == 2 {
-                token.replace(sep, ".")
-            } else {
-                // Repeated separators that are not thousands groups: take the first part.
-                parts[0].to_string()
-            }
-        }
-        (None, None) => token,
-    };
-    let n: f64 = normalized.parse().ok()?;
+        && matches!(chars[start - 1], '-' | '−')
+        && (start < 2 || !chars[start - 2].is_ascii_digit());
+    let n: f64 = out.parse().ok()?;
     Some(if negative { -n } else { n })
 }
 
@@ -700,6 +692,15 @@ mod tests {
             ("CHF 1'234.50", Some(1234.5)),
             ("-3", Some(-3.0)),
             ("4 stars of 5", Some(4.0)),
+            ("4.5 1,234 reviews", Some(4.5)),
+            ("5 20 reviews", Some(5.0)),
+            ("10 000,50 zł", Some(10000.5)),
+            ("1 234 567", Some(1_234_567.0)),
+            ("2026 100", Some(2026.0)),
+            ("24.12.2026", Some(24.0)),
+            ("1.234.567,8", Some(1_234_567.8)),
+            ("0,999", Some(0.999)),
+            ("12345.678", Some(12345.678)),
             ("call us", None),
         ];
         for (s, want) in cases {

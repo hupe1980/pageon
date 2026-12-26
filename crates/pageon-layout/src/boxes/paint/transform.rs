@@ -60,13 +60,12 @@ pub(crate) fn resolve_transforms(tree: &Tree, node_id: BoxId, scale: f64) -> kur
 
     tree[node_id].scrollable_overflow.set(overflow);
 
-    let scaled_x = tree[node_id].final_layout().location.x as f64 * scale;
-    let scaled_y = tree[node_id].final_layout().location.y as f64 * scale;
+    let at = tree[node_id].position() * scale;
 
     let full = if let Some(t) = transform {
-        Affine::translate((scaled_x, scaled_y)) * t
+        Affine::translate(at) * t
     } else {
-        Affine::translate((scaled_x, scaled_y))
+        Affine::translate(at)
     };
 
     full.transform_rect_bbox(overflow)

@@ -1,223 +1,166 @@
 //! Adapted from Blitz (blitz-dom `src/node/node.rs` `Node::hit_inner` and `src/document.rs`
-//! `BaseDocument::hit`, MIT OR Apache-2.0). Overlay scrollbar thumbs (a Blitz build option
-//! pageon leaves off) are not hit.
+//! `BaseDocument::hit`, MIT OR Apache-2.0).
 //!
-//! Hit testing on the paint tree: needs [`super::prepare`] to have run after layout.
+//! Hit testing on the paint tree: the painter's order from the top down, cut where the painter
+//! cuts. Needs [`super::prepare`] to have run after layout.
 
+use kurbo::{Point, Rect, Shape as _, Vec2};
 use parley::layout::Cluster;
 use style::computed_values::pointer_events::T as PointerEvents;
-use style::computed_values::visibility::T as Visibility;
 
-use super::super::tree::{BoxId, Tree};
+use super::super::tree::{BoxId, Node, Tree};
 use super::LAYOUT_SCALE;
+use super::paint_tree::Lifted;
+use super::render::clip_path::{clip_path_shape, css_clip_rect};
+use super::render::create_css_rect;
 
-/// A box under a point.
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub(crate) struct HitResult {
-    /// The box hit (for text, the box whose style the text run has).
-    pub(crate) node_id: BoxId,
-    /// The point relative to the box (to its content box for text).
-    pub(crate) x: f32,
-    pub(crate) y: f32,
-    /// Whether text was hit.
-    pub(crate) is_text: bool,
+/// The box at document coordinates (CSS px), with the viewport scrolled to `scroll`.
+pub(crate) fn hit(tree: &Tree, x: f32, y: f32, scroll: (f32, f32)) -> Option<BoxId> {
+    let test = Test {
+        tree,
+        scroll: Vec2::new(f64::from(scroll.0), f64::from(scroll.1)),
+    };
+    test.at(
+        super::root_element(tree)?,
+        Point::new(f64::from(x), f64::from(y)),
+    )
 }
 
-/// The box hit at document coordinates (CSS px), as Blitz's `BaseDocument::hit`.
-pub(crate) fn hit(tree: &Tree, x: f32, y: f32) -> Option<BoxId> {
-    hit_result(tree, x, y).map(|h| h.node_id)
+struct Test<'a> {
+    tree: &'a Tree,
+    scroll: Vec2,
 }
 
-/// The hit at document coordinates (CSS px), with the point relative to the box hit.
-pub(crate) fn hit_result(tree: &Tree, x: f32, y: f32) -> Option<HitResult> {
-    let root = super::root_element(tree)?;
-    hit_inner(tree, root, x, y, LAYOUT_SCALE)
-}
-
-/// Takes an (x, y) position (relative to the *parent's* top-left corner) and returns:
-///    - None if the position is outside of this box's bounds
-///    - Some(HitResult) if the position is within the box but doesn't match any children
-///    - The result of recursively calling `hit_inner` on the child positioned at that
-///      position if there is one.
-pub(crate) fn hit_inner(tree: &Tree, id: BoxId, x: f32, y: f32, scale: f64) -> Option<HitResult> {
-    let node = &tree[id];
-
-    // Don't hit on visbility:hidden elements
-    if let Some(style) = node.primary_styles() {
-        if matches!(
-            style.slow_clone_visibility(),
-            Visibility::Hidden | Visibility::Collapse
-        ) {
+impl Test<'_> {
+    /// The topmost box at `p` (relative to the content of the box's containing block) among
+    /// `id` and what it paints.
+    fn at(&self, id: BoxId, p: Point) -> Option<BoxId> {
+        let node = &self.tree[id];
+        let layout = node.final_layout();
+        let mut p = p - node.position();
+        if let Some(t) = node.transform.get() {
+            p = t.inverse() * p;
+        }
+        let border_box = Rect::new(
+            0.0,
+            0.0,
+            f64::from(layout.size.width),
+            f64::from(layout.size.height),
+        );
+        let inside = border_box.contains(p);
+        let content = p + node.scroll_offset();
+        // Lifted boxes may be anywhere (a fixed one is not where it was laid out).
+        let lifted = node.stacking_context.get();
+        if !inside && lifted.is_none() && !node.scrollable_overflow.get().contains(content) {
             return None;
         }
-    }
-
-    // pointer-events:none makes this element transparent to hits, but its descendants are
-    // still tested (one may restore pointer-events:auto).
-    let pointer_events_none = node
-        .primary_styles()
-        .is_some_and(|style| style.slow_clone_pointer_events() == PointerEvents::None);
-
-    let scroll_offset = node.scroll_offset();
-    let mut x = x - node.final_layout().location.x + scroll_offset.x as f32;
-    let mut y = y - node.final_layout().location.y + scroll_offset.y as f32;
-
-    if let Some(t) = node.transform.get() {
-        let p = t.inverse() * kurbo::Point::new(x as f64 * scale, y as f64 * scale);
-        x = (p.x / scale) as f32;
-        y = (p.y / scale) as f32;
-    }
-
-    let size = node.final_layout().size;
-    let matches_self = !(x < 0.0
-        || x > size.width + scroll_offset.x as f32
-        || y < 0.0
-        || y > size.height + scroll_offset.y as f32);
-
-    let overflow_rect = node.final_layout().scrollable_overflow_rect.rect();
-    let matches_content = !(x < 0.0
-        || x > overflow_rect.right + scroll_offset.x as f32
-        || y < 0.0
-        || y > overflow_rect.bottom + scroll_offset.y as f32);
-
-    let matches_hoisted_content = match node.stacking_context.get() {
-        Some(sc) => {
-            // Both the point (after the scroll adjustment above) and the bbox are in this
-            // box's unscrolled content coordinates.
-            let bbox = sc.hoisted_content_bbox(tree, id, scale);
-            x >= bbox.left && x <= bbox.right && y >= bbox.top && y <= bbox.bottom
+        if self.cut_away(node, p) {
+            return None;
         }
-        None => false,
+        if super::clip_rect(self.tree, node).is_none_or(|c| c.contains(p) && within(node, p)) {
+            let found = lifted
+                .and_then(|l| self.lifted(l.above(), id, content))
+                .or_else(|| {
+                    let children = node.paint_children.borrow();
+                    let mut children = children.iter().flatten().rev();
+                    children.find_map(|&c| self.at(c, content))
+                })
+                .or_else(|| self.text(node, content))
+                .or_else(|| self.lifted(lifted?.below(), id, content));
+            if found.is_some() {
+                return found;
+            }
+        }
+        (inside && takes_pointer(self.tree, id) && within(node, p)).then_some(id)
+    }
+
+    fn lifted(&self, boxes: &[Lifted], root: BoxId, p: Point) -> Option<BoxId> {
+        boxes.iter().rev().find_map(|l| {
+            let place = l.place(self.tree, root, self.scroll);
+            if !place.bounds.contains(p) || place.clip.is_some_and(|c| !c.contains(p)) {
+                return None;
+            }
+            let offset = Vec2::new(f64::from(place.offset.x), f64::from(place.offset.y));
+            self.at(l.node_id, p - offset)
+        })
+    }
+
+    /// Whether the box's `clip` or `clip-path` leaves nothing at `p`.
+    fn cut_away(&self, node: &Node, p: Point) -> bool {
+        use style::values::computed::basic_shape::ClipPath;
+        use style::values::generics::ClipRectOrAuto;
+        let Some(s) = node.primary_styles() else {
+            return false;
+        };
+        let clip = matches!(s.get_effects().clip, ClipRectOrAuto::Rect(_));
+        let path = !matches!(s.get_svg().clip_path, ClipPath::None);
+        if !clip && !path {
+            return false;
+        }
+        let frame = create_css_rect(s, node.final_layout(), LAYOUT_SCALE, 0.0);
+        css_clip_rect(s, &frame, LAYOUT_SCALE).is_some_and(|r| !r.contains(p))
+            || clip_path_shape(s, &frame, LAYOUT_SCALE).is_some_and(|c| !c.contains(p))
+    }
+
+    /// The box whose text is at `p`, in an inline root.
+    fn text(&self, node: &Node, p: Point) -> Option<BoxId> {
+        if !node.is_inline_root() {
+            return None;
+        }
+        let text = node.inline_layout.as_ref()?;
+        let l = node.final_layout();
+        let x = p.x as f32 - l.padding.left - l.border.left;
+        let y = p.y as f32 - l.padding.top - l.border.top - text.block_offset;
+        let layout = &text.layout;
+        let (x, y) = (x * layout.scale(), y * layout.scale());
+        let (cluster, _side) = Cluster::from_point_exact(layout, x, y)?;
+        let id = cluster.style().brush.id;
+        // Parley locates the cluster by line. Exclude space above and below shorter spans,
+        // using the same bounds as client rects.
+        let on_it = || {
+            id == node.id
+                || cluster.line().items().any(|item| {
+                    let parley::PositionedLayoutItem::GlyphRun(run) = item else {
+                        return false;
+                    };
+                    run.style_index() == cluster.style_index()
+                        && run.run().index() == cluster.run().index()
+                        && super::super::text_bounds(&run).contains(&y)
+                })
+        };
+        (takes_pointer(self.tree, id) && on_it()).then_some(id)
+    }
+}
+
+/// Whether the box itself can be hit: seen, and with `pointer-events`. A box inside may differ.
+fn takes_pointer(tree: &Tree, id: BoxId) -> bool {
+    !super::unseen(tree, id)
+        && tree
+            .nodes
+            .get(id)
+            .and_then(Node::primary_styles)
+            .is_none_or(|s| s.slow_clone_pointer_events() != PointerEvents::None)
+}
+
+/// Whether `p`, in the border box, is inside its rounded corners.
+fn within(node: &Node, p: Point) -> bool {
+    let Some(s) = node.primary_styles() else {
+        return true;
     };
-
-    // `scrollable_overflow` is stored in device (scaled) pixels, whereas the coordinates here
-    // are in CSS pixels, so unscale it before comparing.
-    let overflow = node.scrollable_overflow.get();
-
-    let matches_overflow = x >= (overflow.x0 / scale) as f32
-        && x <= (overflow.x1 / scale) as f32
-        && y >= (overflow.y0 / scale) as f32
-        && y <= (overflow.y1 / scale) as f32;
-
-    if !matches_self && !matches_content && !matches_hoisted_content && !matches_overflow {
-        return None;
+    let b = s.get_border();
+    let corners = [
+        &b.border_top_left_radius,
+        &b.border_top_right_radius,
+        &b.border_bottom_right_radius,
+        &b.border_bottom_left_radius,
+    ];
+    if corners
+        .iter()
+        .all(|c| c.0.width.0.to_length().is_some_and(|l| l.px() == 0.0))
+    {
+        return true;
     }
-
-    let content_box_offset = taffy::Point {
-        x: node.final_layout().padding.left + node.final_layout().border.left,
-        y: node.final_layout().padding.top + node.final_layout().border.top,
-    };
-    if node.is_inline_root() {
-        x -= content_box_offset.x;
-        y -= content_box_offset.y;
-    }
-
-    // Positive z_index hoisted children
-    if matches_hoisted_content {
-        if let Some(hoisted) = node.stacking_context.get() {
-            for hoisted_child in hoisted.pos_z_hoisted_children().rev() {
-                let pos = hoisted_child.position(tree, id);
-                let x = x - pos.x;
-                let y = y - pos.y;
-                if let Some(hit) = hit_inner(tree, hoisted_child.node_id, x, y, scale) {
-                    return Some(hit);
-                }
-            }
-        }
-    }
-
-    // Call `hit_inner` on each child in turn. If any return `Some` then return that value.
-    // Else return `Some(self.id)`.
-    for child_id in node.paint_children.borrow().iter().flatten().rev() {
-        let child = &tree[*child_id];
-        let child_position = child.taffy_position();
-        let mut child_x = x;
-        let mut child_y = y;
-        if child_position.is_out_of_flow() {
-            // Out-of-flow children's layout location is relative to this box's border box,
-            // so undo the inline-root content-box offset applied above
-            if node.is_inline_root() {
-                child_x += content_box_offset.x;
-                child_y += content_box_offset.y;
-            }
-            // Fixed-position children of the root element are positioned against the
-            // viewport and do not scroll with it. (A fixed box whose containing block is a
-            // transformed ancestor scrolls with that ancestor like any other out-of-flow box.)
-            if child_position == taffy::Position::Fixed && node.containing_block().is_none() {
-                child_x -= scroll_offset.x as f32;
-                child_y -= scroll_offset.y as f32;
-                let viewport_scroll = super::viewport_scroll(tree);
-                child_x -= viewport_scroll.x as f32;
-                child_y -= viewport_scroll.y as f32;
-            }
-        }
-        if let Some(hit) = hit_inner(tree, *child_id, child_x, child_y, scale) {
-            return Some(hit);
-        }
-    }
-
-    // Negative z_index hoisted children
-    if matches_hoisted_content {
-        if let Some(hoisted) = node.stacking_context.get() {
-            for hoisted_child in hoisted.neg_z_hoisted_children().rev() {
-                let pos = hoisted_child.position(tree, id);
-                let x = x - pos.x;
-                let y = y - pos.y;
-                if let Some(hit) = hit_inner(tree, hoisted_child.node_id, x, y, scale) {
-                    return Some(hit);
-                }
-            }
-        }
-    }
-
-    // Inline children
-    if node.is_inline_root() {
-        if let Some(ild) = node.inline_layout.as_ref() {
-            let layout = &ild.layout;
-            let scale = layout.scale();
-            let y = y - ild.block_offset;
-
-            if let Some((cluster, _side)) = Cluster::from_point_exact(layout, x * scale, y * scale)
-            {
-                let node_id = cluster.style().brush.id;
-                let text_pointer_events_none = tree
-                    .nodes
-                    .get(node_id)
-                    .and_then(|n| n.primary_styles())
-                    .is_some_and(|style| style.slow_clone_pointer_events() == PointerEvents::None);
-                // Parley locates the cluster by line. Exclude space above and
-                // below shorter spans, using the same bounds as client rects.
-                if !text_pointer_events_none
-                    && (node_id == id
-                        || cluster.line().items().any(|item| {
-                            let parley::PositionedLayoutItem::GlyphRun(run) = item else {
-                                return false;
-                            };
-                            run.style_index() == cluster.style_index()
-                                && run.run().index() == cluster.run().index()
-                                && super::super::text_bounds(&run).contains(&(y * scale))
-                        }))
-                {
-                    return Some(HitResult {
-                        node_id,
-                        x,
-                        y,
-                        is_text: true,
-                    });
-                }
-            }
-        }
-    }
-
-    // Self (this box)
-    if matches_self && !pointer_events_none {
-        return Some(HitResult {
-            node_id: id,
-            x,
-            y,
-            is_text: false,
-        });
-    }
-
-    None
+    create_css_rect(s, node.final_layout(), LAYOUT_SCALE, 0.0)
+        .border_box_shape()
+        .contains(p)
 }
