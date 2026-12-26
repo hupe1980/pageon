@@ -156,6 +156,7 @@ pub(super) fn call(
         external: args["external"].as_bool().unwrap_or(false),
         warc: args["warc"].as_bool().unwrap_or(false),
         extract: args.get("extract").cloned(),
+        hidden: false,
     };
     let limit = options.limit;
     let mut progress = |p: &crate::crawl::Progress<'_>| {

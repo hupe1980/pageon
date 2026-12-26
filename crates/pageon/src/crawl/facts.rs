@@ -65,13 +65,34 @@ pub struct CrawlFacts {
     pub records: Option<serde_json::Value>,
 }
 
-/// Reads the crawl facts of `tab`'s page; with a schema, its records too.
-pub(crate) fn read<E: Env>(tab: &Tab<'_, E>, extract: Option<&crate::data::Schema>) -> CrawlFacts {
+/// What a crawl reads from a page besides its facts.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct CrawlRead {
+    /// A schema to extract records with (see [`crate::data::Schema`]).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub extract: Option<serde_json::Value>,
+    /// The Markdown goes on with what the page hides (see [`crate::MarkdownOptions::hidden`]).
+    pub hidden: bool,
+}
+
+/// Reads the crawl facts of `tab`'s page.
+pub(crate) fn read<E: Env>(tab: &Tab<'_, E>, read: &CrawlRead) -> CrawlFacts {
     let doc = &tab.doc;
     let dom = doc.dom();
     let page = Url::parse(doc.final_url()).ok();
     let base = page.as_ref().map(|p| base_url(dom, p));
-    let view = tab.view(Dump::Markdown, Viewport::default(), Budget::o200k(1 << 24));
+    let view = tab.view(
+        Dump::Markdown(crate::MarkdownOptions {
+            hidden: read.hidden,
+            ..Default::default()
+        }),
+        Viewport::default(),
+        Budget::o200k(1 << 24),
+    );
+    let schema = read
+        .extract
+        .as_ref()
+        .and_then(|s| crate::data::Schema::parse(s).ok());
     // The view's header line (`@markdown v2 "title" url budget:…`) names the URL: the saved
     // file's frontmatter carries it, and identical pages must hash alike.
     let markdown = match view.split_once('\n') {
@@ -118,7 +139,8 @@ pub(crate) fn read<E: Env>(tab: &Tab<'_, E>, extract: Option<&crate::data::Schem
         source: doc.source().map(str::to_string),
         bytes: doc.summary().bytes,
         description: description(dom).map(|d| tab.redact(d)),
-        records: extract
+        records: schema
+            .as_ref()
             .map(|s| tab.redact_value(crate::data::extract(doc, s, &|_| None).to_json())),
     }
 }

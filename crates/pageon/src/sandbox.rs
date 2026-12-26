@@ -1434,11 +1434,11 @@ impl<E: Env> Sandbox<E> {
     pub fn crawl_facts_tab(
         &mut self,
         id: u32,
-        extract: Option<&serde_json::Value>,
+        read: &crate::crawl::CrawlRead,
     ) -> Result<crate::crawl::CrawlFacts, SandboxError> {
         self.call(Op::CrawlFacts {
             tab: id,
-            extract: extract.cloned(),
+            read: read.clone(),
         })
     }
 
@@ -1607,9 +1607,9 @@ impl<E: Env> RemoteTab<'_, E> {
     /// What a crawl reads from the page (see [`crate::Tab::crawl_facts`]).
     pub fn crawl_facts(
         &mut self,
-        extract: Option<&serde_json::Value>,
+        read: &crate::crawl::CrawlRead,
     ) -> Result<crate::crawl::CrawlFacts, SandboxError> {
-        self.sandbox.crawl_facts_tab(self.id, extract)
+        self.sandbox.crawl_facts_tab(self.id, read)
     }
 
     /// A read with the agent's refs (see [`crate::Tab::read`]).

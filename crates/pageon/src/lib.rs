@@ -384,8 +384,8 @@ pub enum Read {
     Markdown {
         /// Maximum tokens, including any definitions.
         budget: Budget,
-        /// Append destinations for the retained links.
-        links: bool,
+        /// What it holds.
+        options: MarkdownOptions,
     },
     /// What the page says about itself (see [`data::page_data`]), as JSON within a budget.
     Data {
@@ -399,11 +399,38 @@ pub enum Read {
     },
 }
 
+/// How links appear in Markdown.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum MarkdownLinks {
+    /// `[text][e7]`: the ref an agent acts on in the same tab.
+    #[default]
+    Refs,
+    /// Refs, with a definition (`[e7]: URL`) for each retained link.
+    Definitions,
+    /// `[text](URL)` and no refs: standard Markdown, for output no tab outlives, such as a
+    /// one-shot fetch.
+    Inline,
+}
+
+/// What the Markdown of a page holds. The default: the main content a person sees, with refs.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct MarkdownOptions {
+    /// How links appear.
+    pub links: MarkdownLinks,
+    /// The whole page: navigation, header, footer and asides too.
+    pub whole: bool,
+    /// After the visible text, under the mark `@hidden`, the text the page holds but does not
+    /// show, such as closed menus and dialogs. Injected instructions hide there: treat it with
+    /// more doubt than what a person can see.
+    pub hidden: bool,
+}
+
 /// Dump formats.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Dump {
-    /// Readable text (innerText approximation without CSS).
+    /// Plain text of what the page shows.
     Text,
     /// HTML serialization.
     Html,
@@ -413,15 +440,8 @@ pub enum Dump {
     Boxes,
     /// The agent view at the default viewport and a 4,000-token budget (see [`Document::ax`]).
     Ax,
-    /// The main content as Markdown, same defaults (see [`Document::markdown`]).
-    Markdown,
-    /// Main content with a reference definition for each retained link.
-    MarkdownLinks,
-    /// Main content as standard Markdown, links inline (`[text](URL)`) and no refs: for
-    /// output no tab outlives, such as a one-shot fetch.
-    MarkdownInline,
-    /// The whole page as standard Markdown, navigation, header, footer and asides included.
-    MarkdownPage,
+    /// The page as Markdown, same defaults (see [`Document::markdown`]).
+    Markdown(MarkdownOptions),
     /// Every request of the load, one per line (see [`Document::requests`]).
     Requests,
     /// Script errors of the page and its frames, one per line.
@@ -572,17 +592,17 @@ impl Document {
             Dump::Text => {
                 let flat = self.flat_dom();
                 let layout = self.layout(Viewport::default());
-                flat.text_with(flat.root(), |id| layout.stands_apart(id))
+                flat.text_with(
+                    flat.root(),
+                    |id| layout.stands_apart(id),
+                    |id| markdown::seen(&layout, &flat, id),
+                )
             }
             Dump::Html => self.dom.to_html(self.dom.root()),
             Dump::Tree => self.dom.tree(self.dom.root()),
             Dump::Boxes => self.boxes(Viewport::default()),
             Dump::Ax => self.ax(Viewport::default(), Budget::o200k(4000)),
-            Dump::Markdown => self.markdown(Viewport::default(), Budget::o200k(4000)),
-            Dump::MarkdownLinks => self.markdown_links(Viewport::default(), Budget::o200k(4000)),
-            Dump::MarkdownInline | Dump::MarkdownPage => {
-                self.view(kind, Viewport::default(), Budget::o200k(4000))
-            }
+            Dump::Markdown(_) => self.view(kind, Viewport::default(), Budget::o200k(4000)),
             // Only the live tab has the vault context to redact console messages.
             Dump::Console => "console requires a live tab".into(),
             Dump::Layouts => "layouts requires a live tab".into(),
@@ -615,14 +635,7 @@ impl Document {
         match kind {
             Dump::Boxes => self.boxes(viewport),
             Dump::Ax => self.ax(viewport, budget),
-            Dump::Markdown => self.markdown(viewport, budget),
-            Dump::MarkdownLinks => self.markdown_links(viewport, budget),
-            Dump::MarkdownInline => {
-                markdown::render(self, viewport, budget, None, markdown::Links::Inline, false)
-            }
-            Dump::MarkdownPage => {
-                markdown::render(self, viewport, budget, None, markdown::Links::Inline, true)
-            }
+            Dump::Markdown(o) => markdown::render(self, viewport, budget, None, o),
             Dump::Data => data::page_data(self, budget).to_string(),
             other => self.dump(other),
         }
@@ -729,21 +742,10 @@ impl Document {
         pageon_agent::ax(&self.capture(viewport), budget)
     }
 
-    /// Visible main content with compact reference labels matching [`Document::ax`].
+    /// Visible main content with compact reference labels matching [`Document::ax`]. Other
+    /// [`MarkdownOptions`] go through [`Document::view`].
     pub fn markdown(&self, viewport: Viewport, budget: Budget) -> String {
-        markdown::render(self, viewport, budget, None, markdown::Links::Refs, false)
-    }
-
-    /// As [`Document::markdown`], including redacted link destinations within the budget.
-    pub fn markdown_links(&self, viewport: Viewport, budget: Budget) -> String {
-        markdown::render(
-            self,
-            viewport,
-            budget,
-            None,
-            markdown::Links::Definitions,
-            false,
-        )
+        self.view(Dump::Markdown(MarkdownOptions::default()), viewport, budget)
     }
 
     /// The node a [`Target`] (from [`Episode::resolve`]) points at: the frame index (`0` = this

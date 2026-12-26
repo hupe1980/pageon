@@ -572,7 +572,7 @@ impl Extractor<'_> {
             Some(NodeData::Element { .. }) => {
                 let tag = self.dom.get(id).and_then(|n| n.local_name()).unwrap_or("");
                 !matches!(tag, "head" | "script" | "style" | "template" | "noscript")
-                    && crate::markdown::shown(self.layout, id)
+                    && crate::markdown::seen(self.layout, self.dom, id)
             }
             _ => true,
         };
@@ -592,15 +592,19 @@ impl Extractor<'_> {
         for e in self.dom.traverse(id) {
             match e {
                 Edge::Enter(n) if skip.is_none() => match self.dom.get(n).map(|x| &x.data) {
+                    Some(NodeData::Text(_)) if !crate::markdown::seen(self.layout, self.dom, n) => {
+                    }
                     Some(NodeData::Text(t)) => {
-                        out.push_str(crate::markdown::ink(self.layout, self.dom, n, t));
+                        out.push_str(t);
                         if out.len() > MAX_STRING * 4 {
                             break;
                         }
                     }
                     Some(NodeData::Element { .. }) if n != id => {
                         let tag = self.dom.get(n).and_then(|x| x.local_name()).unwrap_or("");
-                        if NO_TEXT.contains(&tag) || !crate::markdown::shown(self.layout, n) {
+                        if NO_TEXT.contains(&tag)
+                            || !crate::markdown::seen(self.layout, self.dom, n)
+                        {
                             skip = Some(n);
                         } else if matches!(tag, "br" | "p" | "div" | "li" | "td" | "th") {
                             out.push(' ');

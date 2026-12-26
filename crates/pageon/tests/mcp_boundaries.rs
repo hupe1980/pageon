@@ -212,3 +212,28 @@ fn file_pages_name_their_scheme_and_markers_cost_little() {
     let extra = count(&t) - count(raw);
     assert!(extra <= 32, "{extra} tokens of markers");
 }
+
+/// SR-001: an agent reads hidden text only by asking for it, and inside the markers.
+#[test]
+fn hidden_text_is_read_on_request_between_the_markers() {
+    let dir = tempfile::tempdir().unwrap_or_else(|e| panic!("{e}"));
+    let file = dir.path().join("p.html");
+    std::fs::write(&file, "<main><p>Seen</p><p hidden>Veiled</p></main>")
+        .unwrap_or_else(|e| panic!("{e}"));
+    let mut m = Mcp::start();
+    m.call(
+        "browser_open",
+        json!({"url": format!("file://{}", file.display())}),
+    );
+    let plain = text(&m.call("browser_view", json!({"kind": "markdown"})));
+    assert!(!plain.contains("Veiled"), "{plain}");
+    let all = text(&m.call(
+        "browser_view",
+        json!({"kind": "markdown", "hidden": true, "links": true}),
+    ));
+    let (_, inner) = block(&all, "file://");
+    assert!(
+        inner.contains("Seen\n\n@hidden not visible on the page:\n\nVeiled"),
+        "{all}"
+    );
+}

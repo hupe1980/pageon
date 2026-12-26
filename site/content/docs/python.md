@@ -121,7 +121,7 @@ send, `run(response_content)` returns the results to send back. See
 | --- | --- |
 | `observe(full=False, detail=None)` | The full view on the first call after open, then changes unless `full=True`; `detail="compact"` leaves text runs out |
 | `find(query, limit=20, *, under=None)` | `tab.find("product 7")` lists complete matches first. Use `under` for one unique heading ([finding elements](@/docs/views.md#finding-elements)) |
-| `view(kind="markdown", *, links=False)` | Use `tab.view(links=True)` for [Markdown destinations](@/docs/views.md#reading-links). Available kinds include `"markdown"`, `"text"`, `"requests"`, `"errors"` or `"console"` |
+| `view(kind="markdown", *, links=False, hidden=False)` | Use `tab.view(links=True)` for [Markdown destinations](@/docs/views.md#reading-links) and `hidden=True` for [what the page does not show](@/docs/views.md#what-the-page-hides). Available kinds include `"markdown"`, `"text"`, `"requests"`, `"errors"` or `"console"` |
 | `data()` · `extract(schema)` | [Metadata and JSON-LD](@/docs/extract.md) as a dict; records from CSS selectors, `ref` fields ready for `click` |
 | `click`, `type`, `upload(ref, *names)`, `press`, `select`, `paste(text, ref=None)`, `hover`, `drag(ref, to)`, `wait`, `back`, `forward` | An `Outcome`, or raises `ActionError` |
 | `scroll(direction="down", pixels=None, ref=None)` | Scroll the page or the container `ref` (`scroll(None, ref="e12")` brings e12 into view) |

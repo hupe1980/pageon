@@ -349,6 +349,7 @@ def cmd_webstone(args) -> int:
         shards=args.shards,
         timeout=args.timeout,
         browser=not args.no_browser_profile,
+        hidden=args.hidden,
     )
     print((out / "summary.md").read_text(), end="")
     return 0 if summary["engines"] else 3
@@ -459,6 +460,7 @@ def main(argv: list[str] | None = None) -> int:
         action="store_true",
         help="skip the pageon-browser row (--profile chrome; needs the chrome feature)",
     )
+    c.add_argument("--hidden", action="store_true", help="add the row pageon-hidden (fetch --hidden)")
     c.set_defaults(fn=cmd_webstone)
 
     c = sub.add_parser("revisit", help="first view cold vs warm from the state directory's HTTP cache")

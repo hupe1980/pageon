@@ -1,0 +1,11 @@
+x depth=513 parent=d <p hidden="" id="x">deep</p> next=y
+y depth=513 parent=d <b id="y">w</b> next=z
+z depth=513 parent=d <i id="z">v</i> next=h
+h depth=513 parent=d <div id="h" hidden="">a</div> next=hp
+hp depth=513 parent=d <p id="hp">b</p> next=s
+s depth=513 parent=d <script id="s">window.ran=1</script> next=u
+u depth=513 parent=d <ul id="u"></ul> next=l
+l depth=513 parent=d <li id="l">one</li> next=m
+m depth=513 parent=d <li id="m">two</li> next=SCRIPT
+ran=1
+divs 520 max 513

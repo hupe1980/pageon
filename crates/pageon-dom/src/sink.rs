@@ -202,13 +202,13 @@ fn deep_clone(dom: &mut Dom, id: NodeId) -> NodeId {
     copy
 }
 
-/// The deepest the parser nests (Chromium's `kMaximumHTMLParserDOMTreeDepth`): deeper content
-/// is appended to the element at this depth, so no page builds a tree that tree walks cannot
-/// survive.
-const MAX_PARSER_DEPTH: usize = 512;
+/// The deepest the parser puts an element, as Chromium does: a deeper one becomes a sibling of
+/// its parent, so no page's markup builds a tree that tree walks cannot survive. Text stays in
+/// its element, where `hidden` and `<script>` still mean something.
+const MAX_PARSER_DEPTH: usize = 513;
 
 impl Sink {
-    /// `parent`, or its ancestor at [`MAX_PARSER_DEPTH`] when `parent` is deeper.
+    /// Where an element of `parent` goes: `parent`, unless that is at [`MAX_PARSER_DEPTH`].
     fn capped(&self, parent: NodeId) -> NodeId {
         let dom = self.dom.borrow();
         let mut chain = vec![parent];
@@ -295,7 +295,10 @@ impl TreeSink for Sink {
     }
 
     fn append(&self, parent: &NodeId, child: NodeOrText<NodeId>) {
-        let parent = self.capped(*parent);
+        let parent = match child {
+            NodeOrText::AppendNode(_) => self.capped(*parent),
+            NodeOrText::AppendText(_) => *parent,
+        };
         self.append_text_or_node(parent, child);
     }
 

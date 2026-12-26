@@ -150,7 +150,11 @@ pub(crate) fn facts<E: Env>(tab: &mut Tab<'_, E>) -> PageFacts {
         forms,
         tools,
         view_tokens: count_tokens(&view),
-        markdown_tokens: count_tokens(&tab.view(Dump::Markdown, viewport, all)),
+        markdown_tokens: count_tokens(&tab.view(
+            Dump::Markdown(crate::MarkdownOptions::default()),
+            viewport,
+            all,
+        )),
         html_tokens: count_tokens(&tab.view(Dump::Html, viewport, all)),
         sections: sections(&view),
         layouts: tab

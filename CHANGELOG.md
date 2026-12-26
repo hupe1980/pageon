@@ -15,6 +15,7 @@ All notable changes to this project are documented here. The format follows
 - `Layout::clipped` is now `Layout::out_of_sight`.
 - `pageon_agent::visibility::HitIndex` and the paint orders and `pointer-events` of a capture are gone: the capture says for each control what covers it (`DomNode::covered_by`), as layout finds it.
 - `LoadError::RedirectLoop` is gone: a redirect back to an address seen before is followed, as in browsers. More than 20 redirects are still an error.
+- `Dump::MarkdownLinks`, `MarkdownInline` and `MarkdownPage` and `Document::markdown_links` are one `Dump::Markdown(MarkdownOptions { links, whole, hidden })`; `Read::Markdown` takes the same options, and `crawl_facts` a `CrawlRead`.
 
 ### Added
 
@@ -35,6 +36,7 @@ All notable changes to this project are documented here. The format follows
 - The view shows the text of rich text editors as their value, `pressed`, `unpressed` and `readonly`, progress bars and meters, the text of SVG pictures, and checkboxes, radio buttons and file fields that show only their label.
 - `type` sets sliders and colours.
 - Grids built of `role="grid"`, `row` and `gridcell` are tables in Markdown, with the columns past their edge.
+- `--hidden` for `fetch --dump markdown`, `view markdown` and `crawl` (`hidden` in MCP and Python): after the visible text, what the page holds but does not show, such as closed menus and dialogs, after a mark that says so.
 
 ### Changed
 
@@ -56,6 +58,10 @@ All notable changes to this project are documented here. The format follows
 
 ### Fixed
 
+- Markdown and `extract` read text that is shown inside an element of `visibility: hidden`, and Markdown grids inside a tab panel no one opened.
+- The `text` view leaves out what the page does not show, as the other views do. It is the default of `pageon fetch`.
+- Elements nested deeper than 513 levels keep their text, as in Chromium. It moved to the element above: `hidden` no longer hid it, and scripts were read as text instead of run.
+- A tree that a script builds thousands of levels deep no longer ends the page's process when it is read as Markdown.
 - Scripts that wait in a loop for `Date` or `performance.now()` to change go on; they ran into the time limit.
 - `WebAssembly.compile` and `instantiate` settle; their promises stayed pending.
 - `innerText` follows CSS as the HTML standard says: hidden text is left out, blocks and paragraphs break lines, and an element that is not rendered (`<script type="application/json">`) gives its text. Next.js sites that read their data this way open.

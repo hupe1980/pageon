@@ -75,6 +75,10 @@ pageon crawl https://docs.example/ --warc
 
 The archive is `warc/pageon-<time>.warc.gz` in the output directory, mode 0600, and a recrawl starts a new one beside it. Each request and its response are written together as one gzip member each, so a killed crawl leaves complete records. Bodies are stored as pageon decoded them, with SHA-1 digests. A 304 becomes a `revisit` record, and a page served fresh from the cache adds nothing. Signature headers are dropped and cookie values removed. An archive stops growing at 1 GiB, and the summary says so. `--warc` cannot be combined with `--map`, `--replay` or `--record`.
 
+## Hidden text
+
+`--hidden` also saves what a page holds but does not show, such as closed menus, after the mark `@hidden` at the end of its file ([what the page hides](@/docs/views.md#what-the-page-hides)).
+
 ## Extract records
 
 `--extract SCHEMA` (JSON or `@file.json`, see [extraction](@/docs/extract.md#extract-with-a-schema)) runs a schema on every saved page and writes one `{"url", "data"}` line per record to `data.jsonl` (mode 0600). The summary counts them in `records`, and each manifest record says how many came from its page. Pages left out for robots.txt or Content-Usage give no records. A bad schema is refused before the first request.

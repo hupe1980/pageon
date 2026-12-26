@@ -5,6 +5,12 @@ mod common;
 use common::*;
 use pageon::{LoadOptions, Replay, Viewport};
 
+const LINKED: pageon::Dump = pageon::Dump::Markdown(pageon::MarkdownOptions {
+    links: pageon::MarkdownLinks::Definitions,
+    whole: false,
+    hidden: false,
+});
+
 const PAGE: &str = r#"<!DOCTYPE html><html><head><link rel="stylesheet" href="/s.css"><link rel="stylesheet" href="/missing.css"></head>
 <body><main><h1>Shop</h1><button id="buy">Buy</button><input name="trap" style="opacity:0">
 <div id="overlay" style="position:fixed;inset:0"></div></main><footer style="margin-top:2000px"><a href="/t">Terms</a></footer></body></html>"#;
@@ -200,7 +206,7 @@ fn the_base_url_resolves_scripts_sheets_and_links() {
     let md = doc.markdown(Viewport::default(), pageon::Budget::o200k(4000));
     assert!(!md.contains("Hidden by the sheet"), "{md}");
     assert!(md.contains("Scripted https://a.test/app/next"), "{md}");
-    let links = doc.markdown_links(Viewport::default(), pageon::Budget::o200k(4000));
+    let links = doc.view(LINKED, Viewport::default(), pageon::Budget::o200k(4000));
     assert!(links.contains("https://a.test/app/next"), "{links}");
 }
 

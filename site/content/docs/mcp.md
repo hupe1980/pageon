@@ -107,7 +107,7 @@ each connection. The default is `core`. Name sets, groups or single tools, comma
 
 | Group | Tools | In `core` |
 | --- | --- | --- |
-| `read` | `browser_open`, [`browser_observe`](@/docs/views.md#budgets), [`browser_find`](@/docs/views.md#finding-elements), `browser_view` (`markdown`, `text`, `requests`, `errors`, `console`, and `data` with an optional [`schema`](@/docs/extract.md)), `browser_tabs` (`new`, `select`, `close`, `list`, `usage`), `browser_screenshot` | yes |
+| `read` | `browser_open`, [`browser_observe`](@/docs/views.md#budgets), [`browser_find`](@/docs/views.md#finding-elements), `browser_view` (`markdown`, with `links` for addresses and `hidden` for [what the page does not show](@/docs/views.md#what-the-page-hides), `text`, `requests`, `errors`, `console`, and `data` with an optional [`schema`](@/docs/extract.md)), `browser_tabs` (`new`, `select`, `close`, `list`, `usage`), `browser_screenshot` | yes |
 | `act` | `browser_click`, `browser_type`, `browser_press`, `browser_select`, `browser_paste`, `browser_hover`, `browser_drag`, `browser_scroll`, `browser_wait`, `browser_back`, `browser_forward`, `browser_upload` | yes |
 | `recover` | `browser_receipt` (the [write decisions](@/docs/actions.md#write-receipts) for `structuredContent.receipt.id`), `browser_reset`, `browser_lookahead` | yes |
 | `page` | `browser_call_tool` ([page tools](#page-tools-webmcp)) | yes |

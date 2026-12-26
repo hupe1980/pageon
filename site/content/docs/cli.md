@@ -142,11 +142,12 @@ pageon fetch ./page.html                                 # local files work too
 pageon fetch https://example.com/paper.pdf --dump ax      # PDFs, Word, Markdown and text read as pages
 pageon fetch https://blog.example/post --prefer-markdown  # the site's Markdown, for crawls
 pageon fetch https://shop.example --dump markdown --whole-page  # scrolled through, navigation and footer too
+pageon fetch https://shop.example --dump markdown --hidden  # closed menus and dialogs too, after a mark
 ```
 
 | `--dump` | Prints |
 | --- | --- |
-| `text` | Readable text (default) |
+| `text` | Plain text of what the page shows (default) |
 | `ax` | [The agent view](@/docs/views.md), with refs |
 | `markdown` | Main content as standard Markdown with inline links, `[text](URL)`: no tab outlives a fetch, so its links carry destinations, not [refs](@/docs/views.md#reading-links) |
 | `data` | [Metadata and JSON-LD](@/docs/extract.md) as JSON |
@@ -163,7 +164,7 @@ Screenshot options: `--screenshot FILE` (`.png`, `.jpg`), `--full-page`, `--mark
 
 | Command | Its own options |
 | --- | --- |
-| `fetch` | `--dump`, `--extract SCHEMA` ([records](@/docs/extract.md#extract-with-a-schema) instead of a dump), `--act`, `--expect`, `--viewport WxH`, `--prefer-markdown`, `--whole-page` (with `--dump markdown`: scrolled through first so lazy content loads, with navigation, header, footer and asides), `--approve`, screenshot options |
+| `fetch` | `--dump`, `--extract SCHEMA` ([records](@/docs/extract.md#extract-with-a-schema) instead of a dump), `--act`, `--expect`, `--viewport WxH`, `--prefer-markdown`, `--whole-page` (with `--dump markdown`: scrolled through first so lazy content loads, with navigation, header, footer and asides), `--hidden` (with `--dump markdown`: also [what the page does not show](@/docs/views.md#what-the-page-hides)), `--approve`, screenshot options |
 | `replay` | `--to N`, `--live`, `--approve`, `--trace FILE`, `--report` (what each step cost) |
 | `mcp` | `--http [PORT]`, `--allow-origin`, `--otlp URL`, `--detail full\|compact`, `--allow-javascript-exec`, `--tools SET` ([tool groups](@/docs/mcp.md#tools)), `--crawl-dir DIR`, `--crawl-identity FILE`, `--ui`, `--approve` (viewer) or `--approve=client` ([the MCP client asks](@/docs/security.md#in-the-mcp-client)), `--sign-in FILE` |
 | `workflow run` | `--param NAME=VALUE`, `--approve` |

@@ -259,6 +259,10 @@ pub enum SessionCommand {
         /// Append destination definitions to the markdown view.
         #[arg(long)]
         links: bool,
+        /// After the visible text of the markdown view, also what the page does not show (closed
+        /// menus, dialogs), after the mark `@hidden`. Injected instructions hide there.
+        #[arg(long)]
+        hidden: bool,
     },
     /// Extract records with a schema of CSS selectors, as JSON (refs for controls).
     ///
@@ -619,13 +623,21 @@ fn tool_call(
             }
             ("browser_observe", a)
         }
-        SessionCommand::View { kind, links } => match kind {
-            _ if links && !matches!(kind, ViewKind::Markdown) => {
-                eprintln!("error: --links requires view markdown");
+        SessionCommand::View {
+            kind,
+            links,
+            hidden,
+        } => match kind {
+            _ if (links || hidden) && !matches!(kind, ViewKind::Markdown) => {
+                let flag = if links { "--links" } else { "--hidden" };
+                eprintln!("error: {flag} requires view markdown");
                 return Err(ExitCode::from(2));
             }
             ViewKind::Ax => ("browser_observe", json!({"full": true})),
-            ViewKind::Markdown => ("browser_view", json!({"kind": "markdown", "links": links})),
+            ViewKind::Markdown => (
+                "browser_view",
+                json!({"kind": "markdown", "links": links, "hidden": hidden}),
+            ),
             ViewKind::Text => ("browser_view", json!({"kind": "text"})),
             ViewKind::Requests => ("browser_view", json!({"kind": "requests"})),
             ViewKind::Console => ("browser_view", json!({"kind": "console"})),

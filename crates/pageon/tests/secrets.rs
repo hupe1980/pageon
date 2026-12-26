@@ -105,7 +105,7 @@ fn secrets_reach_the_server_and_nothing_else() {
         Dump::Text,
         Dump::Html,
         Dump::Ax,
-        Dump::Markdown,
+        Dump::Markdown(pageon::MarkdownOptions::default()),
         Dump::Requests,
         Dump::Errors,
     ] {

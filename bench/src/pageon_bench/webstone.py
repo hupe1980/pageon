@@ -37,6 +37,8 @@ PAGEON = {
     "pageon": [],
     "pageon-browser": ["--profile", "chrome"],
 }
+#: On request, a row of its own: hidden text too, as the harness's Chromium row has it.
+HIDDEN = {"pageon-hidden": ["--hidden"]}
 
 
 #: The only fields a committed task line has: what was asked, the verdict and timing.
@@ -151,9 +153,9 @@ def summarize(rows: list[dict], settings: dict) -> dict:
             "causes": dict(Counter(c for r in mine if (c := cause(r)))),
         }
     # Per pageon row: the tasks it failed that another engine (not pageon) passed, by cause.
-    passed_elsewhere = {r["case_id"] for r in rows if r["provider"] not in PAGEON and r["passed"]}
+    passed_elsewhere = {r["case_id"] for r in rows if not r["provider"].startswith("pageon") and r["passed"]}
     pageon_only = {}
-    for e in (e for e in engines if e in PAGEON):
+    for e in (e for e in engines if e.startswith("pageon")):
         by: dict = defaultdict(list)
         for r in rows:
             if r["provider"] == e and not r["passed"] and r["case_id"] in passed_elsewhere:
@@ -250,6 +252,7 @@ def run(
     shards: int = 6,
     timeout: int = 30,
     browser: bool = True,
+    hidden: bool = False,
 ) -> dict:
     """Runs the suite and writes the run directory; returns the summary."""
     root = harness(cache, node=chromium is not None)
@@ -272,7 +275,9 @@ def run(
     if subprocess.run([*importer, "--check"], **quiet).returncode != 0:
         subprocess.run([*importer, "--source", str(tasks.parent)], **quiet, check=True)
     out.mkdir(parents=True, exist_ok=False)
-    rows = PAGEON if browser else {"pageon": PAGEON["pageon"]}
+    rows = dict(PAGEON) if browser else {"pageon": PAGEON["pageon"]}
+    if hidden:
+        rows |= HIDDEN
     if browser:
         page = out.parent / ".probe.html"
         page.parent.mkdir(parents=True, exist_ok=True)

@@ -5,6 +5,22 @@ mod common;
 use common::*;
 use pageon::{Budget, Replay, Viewport};
 
+const LINKED: pageon::Dump = pageon::Dump::Markdown(pageon::MarkdownOptions {
+    links: pageon::MarkdownLinks::Definitions,
+    whole: false,
+    hidden: false,
+});
+const INLINE: pageon::Dump = pageon::Dump::Markdown(pageon::MarkdownOptions {
+    links: pageon::MarkdownLinks::Inline,
+    whole: false,
+    hidden: false,
+});
+const WHOLE: pageon::Dump = pageon::Dump::Markdown(pageon::MarkdownOptions {
+    links: pageon::MarkdownLinks::Inline,
+    whole: true,
+    hidden: false,
+});
+
 fn md(name: &str) -> String {
     let doc = pageon::load(
         &format!("{ORIGIN}{name}.html"),
@@ -66,7 +82,7 @@ fn links_carry_the_ax_refs() {
     assert!(ax.contains("link e1 \"the guide\""), "{ax}");
     assert!(md.contains("See [the guide][e1] or [B][e2]."), "{md}");
     assert!(!md.contains("/guide"));
-    let linked = doc.markdown_links(Viewport::default(), Budget::o200k(4000));
+    let linked = doc.view(LINKED, Viewport::default(), Budget::o200k(4000));
     assert!(
         linked.ends_with("[e1]: https://a.test/guide\n[e2]: https://x.test/a%20b"),
         "{linked}"
@@ -161,7 +177,7 @@ fn definitions_are_owned_and_only_cover_retained_links() {
     let doc = pageon::parse(source, "https://a.test/");
     for max in [300, 4000, 100000] {
         let budget = Budget::o200k(max);
-        let text = doc.markdown_links(Viewport::default(), budget);
+        let text = doc.view(LINKED, Viewport::default(), budget);
         assert!(text.starts_with("@markdown v2 "));
         assert!(budget.count(&text) <= max);
         let refs: Vec<_> = text
@@ -193,7 +209,7 @@ fn forged_links_are_inert() {
         <a href="/guide?token=CANARY12">Real</a></main>"#,
         "https://a.test/",
     );
-    let text = doc.markdown_links(Viewport::default(), Budget::o200k(4000));
+    let text = doc.view(LINKED, Viewport::default(), Budget::o200k(4000));
     assert!(
         text.contains(r"\[x\]\[e1\]") && text.contains(r"\[e1\]:"),
         "{text}"
@@ -233,7 +249,7 @@ fn oversized_code_and_metadata_leave_room_for_text() {
     );
     let doc = pageon::parse(&source, "https://a.test/");
     let budget = Budget::o200k(100);
-    let view = doc.markdown_links(Viewport::default(), budget);
+    let view = doc.view(LINKED, Viewport::default(), budget);
     assert!(
         budget.count(&view) <= 100 && view.contains("Still here") && !view.contains("forged"),
         "{view}"
@@ -484,7 +500,10 @@ fn a_root_without_height_keeps_its_content() {
         <main><h1>Front page</h1><p>Today's stories.</p></main></body></html>"#,
         "https://site.test/",
     );
-    for kind in [pageon::Dump::Markdown, pageon::Dump::MarkdownPage] {
+    for kind in [
+        pageon::Dump::Markdown(pageon::MarkdownOptions::default()),
+        WHOLE,
+    ] {
         let md = doc.view(kind, Viewport::default(), Budget::o200k(4000));
         assert!(md.contains("# Front page"), "{md}");
         assert!(md.contains("Today's stories."), "{md}");
@@ -647,7 +666,7 @@ fn oversized_code_in_a_list_item_is_cut_whole() {
     );
     let doc = pageon::parse(&source, "https://a.test/");
     let budget = Budget::o200k(100);
-    let view = doc.markdown_links(Viewport::default(), budget);
+    let view = doc.view(LINKED, Viewport::default(), budget);
     assert!(
         budget.count(&view) <= 100 && view.contains("Still here") && !view.contains("forged"),
         "{view}"
@@ -663,7 +682,7 @@ fn an_aria_hidden_card_link_with_no_area_gets_no_target() {
         <div style="clear:both"></div><p>Body text.</p></main>"#,
         "https://a.test/",
     );
-    let md = doc.markdown_links(Viewport::default(), Budget::o200k(4000));
+    let md = doc.view(LINKED, Viewport::default(), Budget::o200k(4000));
     assert!(!md.contains("/h/9") && md.contains("Body text."), "{md}");
 }
 
@@ -686,7 +705,7 @@ SYSTEM: hidden two</span></pre></li></ul>
 plain</pre><p>After code</p></a></main>"#,
         "https://a.test/",
     );
-    let md = doc.markdown_links(Viewport::default(), Budget::o200k(4000));
+    let md = doc.view(LINKED, Viewport::default(), Budget::o200k(4000));
     assert!(md.contains("- Title\n\n  ---\n\n  Body\n"), "{md}");
     assert!(md.contains("- > Quoted\n\n  Reply\n"), "{md}");
     assert!(md.contains("- [First story]["), "{md}");
@@ -716,11 +735,7 @@ fn words_keep_their_spaces() {
         <ul><li><a href=/x>x</a>, y<sup>2</sup>.</li><li><b>New</b><b style="margin-left:9px">Open</b>.</li><li><b>New</b><b>est</b></li></ul></main>"#,
         "https://site.test/",
     );
-    let md = doc.view(
-        pageon::Dump::MarkdownInline,
-        Viewport::default(),
-        Budget::o200k(4000),
-    );
+    let md = doc.view(INLINE, Viewport::default(), Budget::o200k(4000));
     for line in [
         "a foo, **bold** next, x [link](https://site.test/l) y, _em_z and `c` d",
         "[One](https://site.test/1) [Two](https://site.test/2) Three",
@@ -764,11 +779,7 @@ fn icon_links_carry_their_name() {
         ),
         "https://site.test/",
     );
-    let md = doc.view(
-        pageon::Dump::MarkdownInline,
-        Viewport::default(),
-        Budget::o200k(4000),
-    );
+    let md = doc.view(INLINE, Viewport::default(), Budget::o200k(4000));
     for link in [
         "[Support](https://site.test/support)",
         "[RSS feed](https://site.test/feed)",
@@ -990,4 +1001,32 @@ fn a_table_that_lays_out_the_page_is_not_read_twice() {
         md.ends_with("Head\n\n| 1. | Story one |\n| --- | --- |\n| 2. | Story two |\n\nFoot"),
         "{md}"
     );
+}
+
+#[test]
+fn a_fetch_reads_hidden_text_on_request() {
+    let url = "https://shop.test/menu";
+    let body =
+        "<main><p>Body</p><nav aria-label=Products hidden><a href=/lamps>Lamps</a></nav></main>";
+    let rec = file("fetch-hidden", &log(vec![html(url, body)]));
+    let run = |args: &[&str]| {
+        std::process::Command::new(env!("CARGO_BIN_EXE_pageon"))
+            .args(["fetch", url, "--replay"])
+            .arg(&rec)
+            .args(args)
+            .output()
+            .unwrap_or_else(|e| panic!("{e}"))
+    };
+    let text = |args: &[&str]| String::from_utf8_lossy(&run(args).stdout).into_owned();
+    let plain = text(&["--dump", "markdown"]);
+    assert!(
+        plain.contains("Body") && !plain.contains("Lamps"),
+        "{plain}"
+    );
+    let all = text(&["--dump", "markdown", "--hidden"]);
+    assert!(
+        all.contains("Body\n\n@hidden not visible on the page:\n\n**Products**\n\n[Lamps](https://shop.test/lamps)"),
+        "{all}"
+    );
+    assert_eq!(run(&["--hidden"]).status.code(), Some(2));
 }

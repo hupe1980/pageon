@@ -4,7 +4,8 @@
 //!   banner, navigation, complementary and footer landmarks. The whole-page scope keeps them
 //!   all (navigation, header, footer, asides), for readers that need the site around the text.
 //! - Visible text only (computed style and boxes), so text hidden from sighted users, which is
-//!   where injected instructions hide, never reaches the reader. A shown icon link has its name.
+//!   where injected instructions hide, never reaches the reader unasked. A shown icon link has
+//!   its name. On request, what the page hides follows in a part of its own, after a mark.
 //! - Links use AX reference labels. Optional definitions follow the retained body.
 //! - Page text is escaped, so it cannot forge links, emphasis or headings.
 //! - Cut to the budget, keeping the head and the tail.
@@ -17,7 +18,7 @@ use pageon_dom::{Dom, Edge, NodeData, NodeId};
 use pageon_layout::{Joint, Layout, Viewport, Visibility};
 use url::Url;
 
-use crate::{Budget, Document};
+use crate::{Budget, Document, MarkdownLinks, MarkdownOptions};
 
 /// Landmarks left out when the main content falls back to the body.
 const CHROME: &[&str] = &[
@@ -61,6 +62,34 @@ const BLOCKS: &[&str] = &[
     "search",
 ];
 
+/// Starts the part that holds what the page does not show. Page text cannot write it: a line of
+/// page text does not start with `@`. Nothing ends the part, so nothing can pretend to.
+const HIDDEN: &str = "@hidden not visible on the page:";
+/// Stands for that part when the budget has no room for it.
+const NO_ROOM: &str = "@hidden left out (a larger budget shows it)";
+
+/// The part of a view that a person can see.
+pub(crate) fn visible(view: &str) -> &str {
+    view.split_once(HIDDEN).map_or(view, |(seen, _)| seen)
+}
+
+/// How what follows is read.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Sight {
+    /// As the page shows it.
+    Page,
+    /// Inside what only a clip hides, such as a carousel's next slide.
+    Slid,
+    /// Inside a tab panel no one opened: layout says hidden, the `hidden` attribute decides.
+    Panel,
+    /// For the hidden part: all but what the page shows.
+    Unseen,
+}
+
+/// Levels that are read. The parser nests to 513, and a level may count twice (a list and its
+/// item); only a script builds deeper trees.
+const MOST_NESTED: usize = 1200;
+
 /// Longest name (characters) an icon link is read with: a label is short.
 const LABEL: usize = 100;
 
@@ -76,27 +105,20 @@ struct Md<'a> {
     skip: HashSet<NodeId>,
     /// Hidden tab panels a shown tab controls: a person opens them with one click.
     panels: HashSet<NodeId>,
-    /// Inside such a panel: layout says hidden, the `hidden` attribute decides.
-    revealed: usize,
-    /// Inside a panel that only a clip hides, such as a carousel's next slide.
-    slid: usize,
+    /// The panels that were read.
+    opened: HashSet<NodeId>,
+    /// For the hidden part: elements by `id`.
+    ids: HashMap<&'a str, NodeId>,
+    sight: Sight,
     /// Where a table of only a header ended, and its width.
     header: Option<(usize, usize)>,
+    /// Levels entered, and whether one past [`MOST_NESTED`] was left out.
+    level: usize,
+    cut: bool,
     /// The whole page: landmarks and `<nav>` stay.
     whole: bool,
     out: String,
     line: String,
-}
-
-/// How links appear in Markdown.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum Links {
-    /// `[text][e7]`: the ref an agent acts on in the same tab.
-    Refs,
-    /// Refs, with a definition (`[e7]: URL`) for each retained link.
-    Definitions,
-    /// `[text](URL)`: standard Markdown, for output no tab outlives (a one-shot fetch).
-    Inline,
 }
 
 pub(crate) fn render(
@@ -104,17 +126,20 @@ pub(crate) fn render(
     viewport: Viewport,
     budget: Budget,
     episode: Option<&pageon_agent::Episode>,
-    links: Links,
-    whole: bool,
+    MarkdownOptions {
+        links,
+        whole,
+        hidden,
+    }: MarkdownOptions,
 ) -> String {
-    let episode = episode.filter(|_| links != Links::Inline);
+    let episode = episode.filter(|_| links != MarkdownLinks::Inline);
     let layout = doc.layout(viewport);
     // Shadow trees: the composed page, as it renders.
     let flat = doc.flat_dom();
     let dom: &pageon_dom::Dom = &flat;
     let tree = Tree::build(dom, Some(&layout));
     // Backend IDs already include the DOM generation. Avoid walking the DOM per ref.
-    let refs = if episode.is_some() || links == Links::Inline {
+    let refs = if episode.is_some() || links == MarkdownLinks::Inline {
         HashMap::new()
     } else {
         let capture = doc.capture(viewport);
@@ -132,12 +157,15 @@ pub(crate) fn render(
         base: Url::parse(doc.final_url()).ok().map(|u| dom.base_url(&u)),
         refs,
         episode,
-        definitions: (links == Links::Definitions).then(HashMap::new),
+        definitions: (links == MarkdownLinks::Definitions).then(HashMap::new),
         skip: HashSet::new(),
         panels: HashSet::new(),
-        revealed: 0,
-        slid: 0,
+        opened: HashSet::new(),
+        ids: HashMap::new(),
+        sight: Sight::Page,
         header: None,
+        level: 0,
+        cut: false,
         whole,
         out: String::new(),
         line: String::new(),
@@ -153,6 +181,12 @@ pub(crate) fn render(
         md.block(root, 0);
         md.flush();
     }
+    if md.cut {
+        let _ = write!(
+            md.out,
+            "\n\n… content nested deeper than {MOST_NESTED} levels is not shown"
+        );
+    }
     let title = tree
         .nodes()
         .first()
@@ -166,7 +200,29 @@ pub(crate) fn render(
     if layout.error().is_some() {
         header.push_str(" layout:unavailable");
     }
-    fit(&header, md.out.trim(), md.definitions.as_ref(), budget)
+    let mut text = fit(&header, md.out.trim(), md.definitions.as_ref(), budget);
+    if hidden {
+        let part = md.hidden_part();
+        if !part.is_empty() {
+            let left = budget.max_tokens.saturating_sub(budget.count(&text) + 2);
+            let room = Budget {
+                max_tokens: left,
+                ..budget
+            };
+            let add = if left >= 4 * budget.count(HIDDEN) {
+                fit(HIDDEN, &part, None, room)
+            } else if left >= budget.count(NO_ROOM) {
+                NO_ROOM.to_owned()
+            } else {
+                String::new()
+            };
+            if !add.is_empty() {
+                text.push_str("\n\n");
+                text.push_str(&add);
+            }
+        }
+    }
+    text
 }
 
 fn destination(url: &str) -> String {
@@ -285,6 +341,10 @@ fn fit(
                 if !part.is_empty() {
                     output.push('\n');
                 }
+                // The cut may leave a word at the start of a line that stood inside one.
+                if part.starts_with('@') {
+                    output.push('\\');
+                }
             }
             for (j, token) in part.split('\0').enumerate() {
                 output.push_str(token);
@@ -376,7 +436,6 @@ fn main_content(md: &Md<'_>) -> (Option<NodeId>, HashSet<NodeId>) {
     (Some(root), skip)
 }
 
-/// Escapes Markdown syntax in page text.
 /// Whether an element's own content is shown to a sighted reader (its ancestors decide too).
 pub(crate) fn shown(layout: &Layout, id: NodeId) -> bool {
     !layout.out_of_sight(id) && rendered(layout, id)
@@ -413,6 +472,47 @@ fn rendered(l: &Layout, id: NodeId) -> bool {
     }
 }
 
+/// Whether the element is hidden by `visibility`: its own text is, and a child element is
+/// unless it says otherwise.
+fn veiled(l: &Layout, id: NodeId) -> bool {
+    l.visibility(id) == Visibility::Hidden
+        && matches!(
+            l.style(id, "visibility").as_deref(),
+            Some("hidden" | "collapse")
+        )
+}
+
+/// Whether an element that is not [`shown`] leaves it to its child elements: one hidden by
+/// `visibility`, or a box with no area that clips nothing (`overflow: visible`), where what
+/// overflows it is painted (absolutely positioned children, floats).
+fn passes(l: &Layout, id: NodeId) -> bool {
+    l.visibility(id) != Visibility::NotRendered
+        && l.style(id, "opacity")
+            .and_then(|o| o.parse::<f32>().ok())
+            .unwrap_or(1.0)
+            > 0.01
+        && (veiled(l, id)
+            || l.box_of(id).is_some_and(|r| r.area() < 1.0)
+                && ["overflow-x", "overflow-y"]
+                    .iter()
+                    .all(|p| l.style(id, p).as_deref() == Some("visible")))
+        && !l.out_of_sight(id)
+}
+
+/// Whether a person sees text `id`, or anything in element `id`, as far as its ancestors let
+/// them: what the plain text and extracted records hold.
+pub(crate) fn seen(layout: &Layout, dom: &Dom, id: NodeId) -> bool {
+    match dom.get(id).map(|n| &n.data) {
+        Some(NodeData::Element { .. }) => shown(layout, id) || passes(layout, id),
+        Some(NodeData::Text(_)) => dom.parent(id).is_none_or(|p| {
+            !layout.text_unpainted(p)
+                && (shown(layout, p) || layout.visibility(id) == Visibility::Visible)
+        }),
+        _ => true,
+    }
+}
+
+/// Escapes Markdown syntax in page text.
 fn escape(s: &str) -> String {
     let mut out = String::with_capacity(s.len());
     for c in s.chars() {
@@ -428,9 +528,10 @@ fn escape(s: &str) -> String {
 }
 
 impl Md<'_> {
-    /// Elements that contribute no text: `<nav>` only outside the whole-page scope.
+    /// Elements that contribute no text: `<nav>` only outside the whole-page scope and the
+    /// hidden part, where it is a closed menu.
     fn skipped(&self, tag: &str) -> bool {
-        SKIP.contains(&tag) && !(self.whole && tag == "nav")
+        SKIP.contains(&tag) && !(tag == "nav" && (self.whole || self.sight == Sight::Unseen))
     }
 
     fn tag(&self, id: NodeId) -> &str {
@@ -450,6 +551,7 @@ impl Md<'_> {
         self.dom
             .children(id)
             .map(|c| match self.dom.get(c).map(|n| &n.data) {
+                Some(NodeData::Text(_)) if veiled(self.layout, id) => 0,
                 Some(NodeData::Text(t)) => self
                     .ink(c, t)
                     .split_whitespace()
@@ -468,10 +570,10 @@ impl Md<'_> {
 
     /// The text of a node as it is painted (in a panel no one opened, as written).
     fn ink<'t>(&self, id: NodeId, t: &'t str) -> &'t str {
-        if self.revealed > 0 {
-            return t;
+        match self.sight {
+            Sight::Panel | Sight::Unseen => t,
+            Sight::Page | Sight::Slid => ink(self.layout, self.dom, id, t),
         }
-        ink(self.layout, self.dom, id, t)
     }
 
     /// Whether the element's content is shown to a sighted reader.
@@ -479,42 +581,34 @@ impl Md<'_> {
         if self.skip.contains(&id) {
             return false;
         }
-        if self.slid > 0 {
+        match self.sight {
+            Sight::Page => shown(self.layout, id),
             // It renders as it will in view; text for screen readers sits in a 1 px box.
-            let seen = self
-                .layout
-                .box_of(id)
-                .is_none_or(|r| r.width > 1.0 && r.height > 1.0);
-            return seen && rendered(self.layout, id);
+            Sight::Slid => {
+                self.layout
+                    .box_of(id)
+                    .is_none_or(|r| r.width > 1.0 && r.height > 1.0)
+                    && rendered(self.layout, id)
+            }
+            Sight::Panel => {
+                self.attr(id, "aria-hidden") != Some("true")
+                    && (self.attr(id, "hidden").is_none() || self.panels.contains(&id))
+            }
+            Sight::Unseen => !self.opened.contains(&id) && !shown(self.layout, id),
         }
-        if self.revealed > 0 {
-            return self.attr(id, "aria-hidden") != Some("true")
-                && (self.attr(id, "hidden").is_none() || self.panels.contains(&id));
-        }
-        shown(self.layout, id)
     }
 
-    /// A box with no area that clips nothing (`overflow: visible`): what overflows it is
-    /// painted (absolutely positioned children, floats), so its child elements decide. Its
-    /// own text is read only where it has an area of its own.
+    /// Whether `id` is a panel to read as its tab would show it.
+    fn opens(&self, id: NodeId) -> bool {
+        self.sight != Sight::Unseen && self.panels.contains(&id) && !self.skip.contains(&id)
+    }
+
+    /// An element that is not shown but whose child elements decide ([`passes`]). Its own text
+    /// is read only where that is visible.
     fn through(&self, id: NodeId) -> bool {
-        let l = self.layout;
-        self.revealed == 0
+        matches!(self.sight, Sight::Page | Sight::Slid)
             && !self.skip.contains(&id)
-            && l.visibility(id) != Visibility::NotRendered
-            && l.box_of(id).is_some_and(|r| r.area() < 1.0)
-            && l.style(id, "opacity")
-                .and_then(|o| o.parse::<f32>().ok())
-                .unwrap_or(1.0)
-                > 0.01
-            && !matches!(
-                l.style(id, "visibility").as_deref(),
-                Some("hidden" | "collapse")
-            )
-            && ["overflow-x", "overflow-y"]
-                .iter()
-                .all(|p| l.style(id, p).as_deref() == Some("visible"))
-            && !l.out_of_sight(id)
+            && passes(self.layout, id)
     }
 
     /// Hidden `role=tabpanel` elements that a shown `role=tab` controls (`aria-controls`) or
@@ -562,14 +656,131 @@ impl Md<'_> {
     }
 
     /// Reads what follows as the content of panel `id`; returns the state to restore after.
-    fn enter_panel(&mut self, id: NodeId) -> (usize, usize) {
-        let outside = (self.revealed, self.slid);
-        if self.revealed == 0 && rendered(self.layout, id) {
-            self.slid += 1;
+    fn enter_panel(&mut self, id: NodeId) -> Sight {
+        self.opened.insert(id);
+        let outside = self.sight;
+        self.sight = if outside != Sight::Panel && rendered(self.layout, id) {
+            Sight::Slid
         } else {
-            self.revealed += 1;
-        }
+            Sight::Panel
+        };
         outside
+    }
+
+    /// What the page holds and does not show, outside the panels that were read, in the order
+    /// of the page. The same piece is written once: a button's label for screen readers may
+    /// stand a hundred times.
+    fn hidden_part(&mut self) -> String {
+        self.skip.clear();
+        self.definitions = None;
+        self.out.clear();
+        self.line.clear();
+        self.sight = Sight::Unseen;
+        let dom = self.dom;
+        for e in dom.traverse(dom.root()) {
+            if let Edge::Enter(n) = e
+                && let Some(id) = dom.get(n).and_then(|n| n.attr("id"))
+            {
+                self.ids.entry(id).or_insert(n);
+            }
+        }
+        let mut pieces = Vec::new();
+        self.unseen(self.dom.root(), true, &mut pieces);
+        let mut seen = HashSet::new();
+        pieces.retain(|p| seen.insert(p.clone()));
+        pieces.join("\n\n")
+    }
+
+    /// Adds the topmost hidden parts under `id` to `pieces`. `shown`: whether the text right in
+    /// `id` is seen, unless it is painted in no colour.
+    fn unseen(&mut self, id: NodeId, shown_text: bool, pieces: &mut Vec<String>) {
+        // The hidden items of a list and rows of a table keep their form.
+        let tag = self.tag(id).to_owned();
+        let (list, table) = (matches!(&*tag, "ul" | "ol" | "menu"), tag == "table");
+        if list {
+            let ordered = tag == "ol";
+            self.piece(pieces, |md| md.list(id, ordered, 0));
+        } else if table {
+            self.piece(pieces, |md| md.table(id));
+        }
+        let taken: &[&str] = match &*tag {
+            "ul" | "ol" | "menu" => &["li", "ul", "ol", "menu"],
+            "table" | "tbody" | "thead" | "tfoot" => &["tr", "tbody", "thead", "tfoot"],
+            _ => &[],
+        };
+        for c in self.dom.children(id).collect::<Vec<_>>() {
+            match self.dom.get(c).map(|n| &n.data) {
+                Some(NodeData::Text(t)) => {
+                    let seen = shown_text || self.layout.visibility(c) == Visibility::Visible;
+                    if !t.trim().is_empty() && !(seen && ink(self.layout, self.dom, c, t) == t) {
+                        self.piece(pieces, |md| md.line.push_str(&escape(t)));
+                    }
+                }
+                Some(NodeData::Element { .. }) => {
+                    if self.opened.contains(&c) || self.skipped(self.tag(c)) {
+                        continue;
+                    }
+                    let shown = shown(self.layout, c);
+                    if shown || passes(self.layout, c) && !veiled(self.layout, c) {
+                        self.deeper(|md| md.unseen(c, shown, pieces));
+                    } else if !taken.contains(&self.tag(c)) {
+                        let found = pieces.len();
+                        self.piece(pieces, |md| md.node(c, 0));
+                        if let Some(piece) = pieces.get_mut(found)
+                            && let Some(name) = self.region_name(c)
+                            && !piece.contains(&name)
+                        {
+                            piece.insert_str(0, &format!("**{name}**\n\n"));
+                        }
+                    }
+                }
+                _ => {}
+            }
+        }
+    }
+
+    /// Adds what `write` writes to `pieces`.
+    fn piece(&mut self, pieces: &mut Vec<String>, write: impl FnOnce(&mut Self)) {
+        self.header = None;
+        write(self);
+        self.flush();
+        let text = std::mem::take(&mut self.out);
+        let text = text.trim();
+        if !text.is_empty() {
+            pieces.push(text.to_owned());
+        }
+    }
+
+    /// The name a page gives a hidden menu, dialog or region: its own, or that of the one
+    /// element it holds.
+    fn region_name(&self, mut id: NodeId) -> Option<String> {
+        for _ in 0..4 {
+            let name = match self.attr(id, "aria-label") {
+                Some(name) => name.to_owned(),
+                None => self
+                    .attr(id, "aria-labelledby")
+                    .and_then(|l| self.ids.get(l.split_whitespace().next()?))
+                    .map(|&n| self.dom.text(n))
+                    .unwrap_or_default(),
+            };
+            let name = one_line(&name);
+            let name = name.trim();
+            if !name.is_empty() && name.chars().count() <= LABEL {
+                return Some(escape(name));
+            }
+            let mut kids = self.dom.children(id).filter(|&c| {
+                matches!(
+                    self.dom.get(c).map(|n| &n.data),
+                    Some(NodeData::Element { .. })
+                )
+            });
+            let only = kids.next()?;
+            if kids.next().is_some() {
+                return None;
+            }
+            id = only;
+        }
+        None
     }
 
     fn flush(&mut self) {
@@ -583,6 +794,18 @@ impl Md<'_> {
             self.out.push_str(&text);
             self.out.push_str("\n\n");
         }
+    }
+
+    /// Reads one level further down, unless that is too deep for the stack.
+    fn deeper<T: Default>(&mut self, read: impl FnOnce(&mut Self) -> T) -> T {
+        if self.level == MOST_NESTED {
+            self.cut = true;
+            return T::default();
+        }
+        self.level += 1;
+        let out = read(self);
+        self.level -= 1;
+        out
     }
 
     fn block(&mut self, id: NodeId, depth: usize) {
@@ -611,18 +834,20 @@ impl Md<'_> {
         match &n.data {
             NodeData::Text(t) => {
                 self.line.push_str(&escape(self.ink(id, t)));
-                return;
             }
-            NodeData::Element { .. } => {}
-            _ => return,
+            NodeData::Element { .. } => self.deeper(|md| md.element(id, depth)),
+            _ => {}
         }
+    }
+
+    fn element(&mut self, id: NodeId, depth: usize) {
         let tag = self.tag(id).to_string();
-        if self.panels.contains(&id) && !self.skip.contains(&id) {
+        if self.opens(id) {
             self.flush();
             let outside = self.enter_panel(id);
             self.block(id, depth);
             self.flush();
-            (self.revealed, self.slid) = outside;
+            self.sight = outside;
             return;
         }
         if self.skipped(&tag) {
@@ -651,9 +876,12 @@ impl Md<'_> {
         {
             self.flush();
             // Its columns past the edge are read: a person scrolls to them.
-            self.slid += 1;
+            let outside = self.sight;
+            if outside == Sight::Page {
+                self.sight = Sight::Slid;
+            }
             self.rows(&rows);
-            self.slid -= 1;
+            self.sight = outside;
             return;
         }
         match tag.as_str() {
@@ -737,6 +965,12 @@ impl Md<'_> {
         for e in self.dom.traverse(id).skip(1) {
             match e {
                 Edge::Enter(d) if inside.is_none() => match self.dom.get(d).map(|n| &n.data) {
+                    Some(NodeData::Text(_))
+                        if self.sight != Sight::Unseen
+                            && self
+                                .dom
+                                .parent(d)
+                                .is_some_and(|p| p != id && veiled(self.layout, p)) => {}
                     Some(NodeData::Text(t)) => out.push_str(self.ink(d, t)),
                     Some(_) if self.tag(d) == "br" => out.push('\n'),
                     Some(NodeData::Element { .. })
@@ -849,10 +1083,22 @@ impl Md<'_> {
     /// Inline Markdown of one element (empty when it is not shown).
     fn inline_element(&mut self, c: NodeId) -> String {
         let tag = self.tag(c).to_string();
-        if self.skipped(&tag) || !self.shown(c) {
+        if self.skipped(&tag) {
             return String::new();
         }
-        self.phrase(c, &tag)
+        if !self.shown(c) {
+            let mut s = String::new();
+            if veiled(self.layout, c) && self.through(c) {
+                for d in self.dom.children(c).collect::<Vec<_>>() {
+                    if !self.tag(d).is_empty() {
+                        let t = self.deeper(|md| md.inline_element(d));
+                        self.join(&mut s, d, &t);
+                    }
+                }
+            }
+            return s;
+        }
+        self.deeper(|md| md.phrase(c, &tag))
     }
 
     fn phrase(&mut self, c: NodeId, tag: &str) -> String {
@@ -929,6 +1175,8 @@ impl Md<'_> {
         let url = self.attr(id, "href").and_then(|h| self.absolute(h))?;
         let backend = crate::capture::backend(0, id);
         let reference = match self.episode {
+            // Nothing can be clicked there: its links are addresses.
+            _ if self.sight == Sight::Unseen => None,
             Some(episode) => episode.ref_of("F0", self.nav, backend),
             None => self.refs.get(&backend).cloned(),
         };
@@ -1046,15 +1294,15 @@ impl Md<'_> {
             // A list right inside a list: browsers show it under the item before it.
             if matches!(self.tag(li), "ul" | "ol" | "menu") && self.shown(li) {
                 let o = self.tag(li) == "ol";
-                self.list(li, o, depth + 1);
+                self.deeper(|md| md.list(li, o, depth + 1));
                 continue;
             }
             // A slide behind its tab, as in a carousel.
-            let panel = self.panels.contains(&li) && !self.skip.contains(&li);
+            let panel = self.opens(li);
             if self.tag(li) != "li" || !(panel || self.shown(li)) {
                 continue;
             }
-            let outside = (self.revealed, self.slid);
+            let outside = self.sight;
             if panel {
                 self.enter_panel(li);
             }
@@ -1068,7 +1316,7 @@ impl Md<'_> {
                 &format!("{indent}{marker} "),
                 &format!("{indent}{under}"),
             ) else {
-                (self.revealed, self.slid) = outside;
+                self.sight = outside;
                 continue;
             };
             // Text first, then nested lists.
@@ -1098,13 +1346,13 @@ impl Md<'_> {
             let written = self.out.len();
             for l in nested {
                 let o = self.tag(l) == "ol";
-                self.list(l, o, depth + 1);
+                self.deeper(|md| md.list(l, o, depth + 1));
             }
             // Nothing to read (a carousel's dots).
             if text.is_empty() && self.out.len() == written {
                 self.out.truncate(before);
             }
-            (self.revealed, self.slid) = outside;
+            self.sight = outside;
         }
     }
 
@@ -1347,8 +1595,12 @@ impl Md<'_> {
                     }
                 }
                 Some("gridcell" | "cell" | "columnheader" | "rowheader") => {
+                    let read = match self.sight {
+                        Sight::Page | Sight::Slid => rendered(self.layout, n),
+                        Sight::Panel | Sight::Unseen => self.shown(n),
+                    };
                     if let Some(r) = row
-                        && rendered(self.layout, n)
+                        && read
                     {
                         rows[r].1.push(n);
                     }

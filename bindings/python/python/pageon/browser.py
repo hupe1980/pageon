@@ -1009,13 +1009,19 @@ class Tab:
             d.get("live_reads", False),
         )
 
-    def view(self, kind: str = "markdown", *, links: bool = False) -> str:
-        """Read markdown, text, requests, errors or console. Use links=True for Markdown URLs."""
-        if not isinstance(links, bool) or (links and kind != "markdown"):
-            raise ValueError("links must be a boolean for markdown")
+    def view(self, kind: str = "markdown", *, links: bool = False, hidden: bool = False) -> str:
+        """Read markdown, text, requests, errors or console.
+
+        For markdown: ``links=True`` adds the links' URLs. ``hidden=True`` goes on, after the
+        mark ``@hidden``, with what the page holds but does not show, such as closed menus and
+        dialogs; injected instructions hide there.
+        """
         args: dict[str, Any] = {"kind": kind}
-        if links:
-            args["links"] = True
+        for name, on in (("links", links), ("hidden", hidden)):
+            if not isinstance(on, bool) or (on and kind != "markdown"):
+                raise ValueError(f"{name} must be a boolean for markdown")
+            if on:
+                args[name] = True
         # The raw view: the reply text wraps it in page-data markers for models.
         return str(self._call("browser_view", args)["structuredContent"]["view"])
 

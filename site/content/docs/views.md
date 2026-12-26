@@ -166,16 +166,40 @@ Apply the diff to the matching version of the previous view. If you missed a ste
 | View | For |
 | --- | --- |
 | `markdown` | Reading: the main content, visible text only; links carry refs |
-| `text` | Plain readable text |
+| `text` | Plain text of what the page shows |
 | `data` | [Metadata and JSON-LD](@/docs/extract.md) as JSON; with a schema, [records](@/docs/extract.md#extract-with-a-schema) |
 | `errors`, `console`, `requests` | Debugging: script errors; console messages; every request, how long it took and why any was blocked |
 | Screenshots | Vision models; [set-of-marks](@/docs/screenshots.md) labels use the same refs |
 
 ## Reading links
 
-`pageon view markdown` returns the main content (`<main>`, the page's one `<article>` unless most text is elsewhere, or the page without navigation, header, footer and sidebars), including the panels behind a page's tabs (a hidden `role=tabpanel` that a visible tab opens); hidden text no visible control opens stays out. In `[Guide][e7]`, the label `e7` identifies the same link as in the agent view. Run `pageon click e7` in that tab. A one-shot `fetch --dump markdown` has no tab to act in afterwards, so it writes standard links, `[Guide](https://example.com/guide)`, instead.
+`pageon view markdown` returns the main content (`<main>`, the page's one `<article>` unless most text is elsewhere, or the page without navigation, header, footer and sidebars), including the panels behind a page's tabs (a hidden `role=tabpanel` that a visible tab opens); hidden text no visible control opens [stays out](#what-the-page-hides) unless you ask for it. In `[Guide][e7]`, the label `e7` identifies the same link as in the agent view. Run `pageon click e7` in that tab. A one-shot `fetch --dump markdown` has no tab to act in afterwards, so it writes standard links, `[Guide](https://example.com/guide)`, instead.
 
 To include lazy sections, navigation, header, footer and asides, use `fetch --dump markdown --whole-page`. It scrolls through the page first, up to 50 screens within `--timeout`.
+
+### What the page hides
+
+Add `--hidden` to also read what the page holds but does not show, such as closed menus and dialogs: `pageon view markdown --hidden`, or `fetch --dump markdown --hidden`. The visible text comes first and stays as it is. The hidden text follows after one mark, under the name of its menu, dialog or region if the page gives one:
+
+```text
+# Desk lamp
+
+EUR 39.00
+
+@hidden not visible on the page:
+
+**All products**
+
+- [Lamps](https://shop.example/lamps)
+- [Chairs](https://shop.example/chairs)
+```
+
+- Nothing visible comes after the mark, and a page cannot write the mark itself.
+- Links there are addresses without refs: what is hidden cannot be clicked. Open the menu first, or go to the address.
+- The budget goes to the visible text first. If there is no room left, `@hidden left out` says so.
+- Scripts, styles, templates and the values of fields are never part of it.
+
+**Treat it with care.** Injected instructions are often put where no person sees them. Ask for hidden text only when a task needs it, and trust it less than the visible page.
 
 A link that shows only an icon is read with its accessible name (up to 100 characters), unless it points into the same page.
 

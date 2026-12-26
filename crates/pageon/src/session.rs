@@ -284,7 +284,9 @@ mod tests {
                 .unwrap_or_else(|e| panic!("{e}"));
             errors = out.errors.iter().map(ToString::to_string).collect();
         }
-        let text = tab.document().dump(crate::Dump::Markdown);
+        let text = tab
+            .document()
+            .dump(crate::Dump::Markdown(crate::MarkdownOptions::default()));
         drop(tab);
         (text, errors, session.net.borrow().code.hits() - before)
     }

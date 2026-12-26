@@ -27,6 +27,7 @@ pub struct Ask {
     pub external: bool,
     pub warc: bool,
     pub extract: Option<serde_json::Value>,
+    pub hidden: bool,
     pub json: bool,
     pub sandbox: bool,
     /// Respect robots.txt (off only for an explicit `--robots ignore`).
@@ -117,6 +118,7 @@ pub fn run(ask: Ask, config: &pageon::Config, load: pageon::LoadOptions) -> Exit
         external: ask.external,
         warc: ask.warc,
         extract: ask.extract,
+        hidden: ask.hidden,
     };
     on_interrupt();
     let tty = std::io::stderr().is_terminal() && !ask.json;

@@ -424,7 +424,7 @@ fn browser_member(
             let page = b
                 .read(Read::Markdown {
                     budget: crate::Budget::o200k(READ_TOKENS),
-                    links: false,
+                    options: crate::MarkdownOptions::default(),
                 })
                 .map_err(|e| action_error(&e))?;
             let page = capped(

@@ -648,7 +648,10 @@ fn clipped_text_is_marked_hidden_and_left_out_of_markdown() {
     let env = Replay::new(site(vec![html("https://a.test/", CLIPPED)]));
     let doc = pageon::load("https://a.test/", &env, LoadOptions::default())
         .unwrap_or_else(|e| panic!("{e}"));
-    check(&doc.dump(Dump::Ax), &doc.dump(Dump::Markdown));
+    check(
+        &doc.dump(Dump::Ax),
+        &doc.dump(Dump::Markdown(pageon::MarkdownOptions::default())),
+    );
 
     let env = Replay::new(site(vec![html("https://a.test/", CLIPPED)]));
     let mut sb = sandbox(&env);
@@ -657,7 +660,11 @@ fn clipped_text_is_marked_hidden_and_left_out_of_markdown() {
         .unwrap_or_else(|e| panic!("{e}"));
     let ax = tab.observe_full().unwrap_or_else(|e| panic!("{e}"));
     let md = tab
-        .view(Dump::Markdown, Viewport::default(), Budget::o200k(4000))
+        .view(
+            Dump::Markdown(pageon::MarkdownOptions::default()),
+            Viewport::default(),
+            Budget::o200k(4000),
+        )
         .unwrap_or_else(|e| panic!("{e}"));
     check(&ax, &md);
 }
@@ -738,6 +745,34 @@ fn deeply_nested_pages_render() {
     assert!(obs.contains("Top"), "{obs}");
     tab.screenshot(&pageon::ScreenshotOptions::default())
         .unwrap_or_else(|e| panic!("{e}"));
+}
+
+/// A script builds deeper trees than the parser does. Views stop, and say so.
+#[test]
+fn a_tree_a_script_builds_as_deep_as_it_likes_is_read() {
+    let page = "<!doctype html><p>Top</p><div id=r></div><script>
+        let e = document.getElementById('r');
+        for (let i = 0; i < 6000; i++) { const d = document.createElement('div'); e.append(d); e = d }
+        e.append('Bottom')</script>";
+    let env = Replay::new(site(vec![html("https://a.test/", page)]));
+    let mut sb = sandbox(&env);
+    let mut tab = sb
+        .open("https://a.test/", LoadOptions::default())
+        .unwrap_or_else(|e| panic!("{e}"));
+    for dump in [Dump::Text, Dump::Markdown(Default::default()), Dump::Ax] {
+        let view = tab
+            .view(
+                dump,
+                pageon::Viewport::default(),
+                pageon::Budget::o200k(4000),
+            )
+            .unwrap_or_else(|e| panic!("{e}"));
+        assert!(view.contains("Top"), "{view}");
+        assert!(
+            view.contains("Bottom") || view.contains("levels is not shown"),
+            "{view}"
+        );
+    }
 }
 
 #[test]

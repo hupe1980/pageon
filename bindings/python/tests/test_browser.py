@@ -610,6 +610,17 @@ def test_markdown_destinations(tmp_path: Path) -> None:
             tab.view("text", links=True)
 
 
+def test_hidden_text_on_request(tmp_path: Path) -> None:
+    page = tmp_path / "menu.html"
+    page.write_text("<main><p>Seen</p><p hidden>Veiled</p></main>")
+    with Browser(binary=BIN, allow_files=True) as browser:
+        tab = browser.open(page.as_uri())
+        assert "Veiled" not in tab.view()
+        assert "@hidden not visible on the page:\n\nVeiled" in tab.view(hidden=True)
+        with pytest.raises(ValueError, match="hidden"):
+            tab.view("text", hidden=True)
+
+
 def test_permission_summary(shop: Path) -> None:
     with Browser(binary=BIN, replay=shop, origins=[]) as browser:
         assert browser.permissions["mode"] == "denied"

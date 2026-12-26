@@ -1635,3 +1635,37 @@ fn an_extract_crawl_writes_records_for_saved_pages_only() {
     );
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+/// Hidden text is saved on request, and does not count when a page is judged empty.
+#[test]
+fn a_crawl_saves_hidden_text_on_request() {
+    let site = Site::new(|p, _| match p {
+        "/d/" => html(
+            "Shell",
+            &format!(
+                "<div id=app></div><div hidden>{}</div><script>app.innerHTML = '<p>Written by a script</p>'</script>",
+                words(1)
+            ),
+        ),
+        _ => not_found(),
+    });
+    let start = format!("{}/d/", site.base);
+    for (hidden, name) in [(false, "seen"), (true, "hidden")] {
+        let dir = tmp(name);
+        let d = dir.to_string_lossy().into_owned();
+        let mut args = vec![start.as_str(), "--out", &d];
+        args.extend(hidden.then_some("--hidden"));
+        let (code, _, err) = crawl(&args);
+        assert_eq!(code, 0, "{err}");
+        let mut files = Vec::new();
+        walk(&dir.join("pages"), &mut files);
+        let text = std::fs::read_to_string(&files[0]).unwrap_or_default();
+        assert!(text.contains("Written by a script"), "{text}");
+        assert_eq!(
+            text.contains("@hidden not visible on the page:") && text.contains("Page 1."),
+            hidden,
+            "{text}"
+        );
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+}

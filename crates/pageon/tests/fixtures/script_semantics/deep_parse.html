@@ -1,0 +1,12 @@
+<!doctype html><title>t</title><body><pre id=out></pre>
+<script>document.write('<div class=d>'.repeat(520)+'<p hidden id=x>deep</p><b id=y>w<i id=z>v</i></b><div id=h hidden>a<p id=hp>b</p></div><script id=s>window.ran=1</scr'+'ipt><ul id=u><li id=l>one<li id=m>two</ul>tail')</script>
+<script>
+addEventListener('load',()=>{
+const depth=e=>{let n=0;while(e=e.parentNode)n++;return n};
+const r=[];
+for(const i of ['x','y','z','h','hp','s','u','l','m']){const e=document.getElementById(i);r.push(i+' depth='+depth(e)+' parent='+(e.parentNode.id||e.parentNode.className||e.parentNode.tagName)+' '+e.outerHTML.slice(0,90)+' next='+(e.nextSibling?(e.nextSibling.id||e.nextSibling.data||e.nextSibling.nodeName):null))}
+r.push('ran='+window.ran);
+let d=[...document.querySelectorAll('.d')];r.push('divs '+d.length+' max '+Math.max(...d.map(depth)));
+document.getElementById('out').textContent=r.join('\n');
+});
+</script>

@@ -25,7 +25,7 @@ use pageon_env::Env;
 use serde::{Deserialize, Serialize};
 use url::Url;
 
-pub use facts::{CacheUse, CrawlFacts};
+pub use facts::{CacheUse, CrawlFacts, CrawlRead};
 use output::{Change, Outcome, Output, Record};
 use pace::{Answer, Host};
 use scope::{Fit, Scope};
@@ -102,6 +102,9 @@ pub struct CrawlOptions {
     /// Extract records from every saved page with this schema (see [`crate::data::Schema`])
     /// into `<out>/data.jsonl`.
     pub extract: Option<serde_json::Value>,
+    /// The saved Markdown goes on with what a page hides (see
+    /// [`crate::MarkdownOptions::hidden`]).
+    pub hidden: bool,
 }
 
 impl Default for CrawlOptions {
@@ -123,6 +126,7 @@ impl Default for CrawlOptions {
             external: false,
             warc: false,
             extract: None,
+            hidden: false,
         }
     }
 }
@@ -288,12 +292,12 @@ impl std::error::Error for CrawlError {}
 
 /// What loads pages: a sandbox, or a session in this process.
 pub trait Pages {
-    /// Loads `url` and reads its crawl facts; with a schema, its records too.
+    /// Loads `url` and reads its crawl facts and what `read` asks for.
     fn load(
         &mut self,
         url: &str,
         options: LoadOptions,
-        extract: Option<&serde_json::Value>,
+        read: &CrawlRead,
     ) -> Result<CrawlFacts, LoadError>;
 }
 
@@ -302,10 +306,10 @@ impl<E: Env> Pages for crate::Sandbox<E> {
         &mut self,
         url: &str,
         options: LoadOptions,
-        extract: Option<&serde_json::Value>,
+        read: &CrawlRead,
     ) -> Result<CrawlFacts, LoadError> {
         let mut tab = self.open(url, options)?;
-        tab.crawl_facts(extract)
+        tab.crawl_facts(read)
             .map_err(|e| LoadError::Sandbox(e.to_string()))
     }
 }
@@ -315,10 +319,9 @@ impl<E: Env> Pages for crate::Session<E> {
         &mut self,
         url: &str,
         options: LoadOptions,
-        extract: Option<&serde_json::Value>,
+        read: &CrawlRead,
     ) -> Result<CrawlFacts, LoadError> {
-        let schema = extract.and_then(|s| crate::data::Schema::parse(s).ok());
-        Ok(self.open(url, options)?.crawl_facts(schema.as_ref()))
+        Ok(self.open(url, options)?.crawl_facts(read))
     }
 }
 
@@ -1160,7 +1163,7 @@ impl Crawl<'_> {
         let mut facts = self.attempt(host, pages, url, options(first), clock, stop)?;
         if self.o.scripts == Scripts::Auto
             && facts.scripted
-            && facts.tokens < THIN
+            && crate::Budget::o200k(0).count(crate::markdown::visible(&facts.markdown)) < THIN
             && (200..300).contains(&facts.status)
             && host.stopped().is_none()
         {
@@ -1179,6 +1182,10 @@ impl Crawl<'_> {
         clock: &Clock,
         stop: &AtomicBool,
     ) -> Result<CrawlFacts, (Outcome, String)> {
+        let read = CrawlRead {
+            extract: self.o.extract.clone(),
+            hidden: self.o.hidden,
+        };
         let (mut busy, mut failed) = (0, 0);
         loop {
             if let Some(why) = host.stopped() {
@@ -1189,7 +1196,7 @@ impl Crawl<'_> {
                 return Err((Outcome::Unvisited, "interrupted".into()));
             }
             let began = clock.ms();
-            let r = pages.load(url.as_str(), options.clone(), self.o.extract.as_ref());
+            let r = pages.load(url.as_str(), options.clone(), &read);
             let now = clock.ms();
             let latency = now - began;
             match r {

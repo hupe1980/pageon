@@ -63,12 +63,18 @@ impl Dom {
     /// Readable text in document order: script/style/template/noscript/head excluded,
     /// whitespace collapsed, a line break after block elements, cells separated by tabs.
     pub fn text(&self, id: NodeId) -> String {
-        self.text_with(id, |_| false)
+        self.text_with(id, |_| false, |_| true)
     }
 
     /// [`Dom::text`], with elements that stand on lines of their own whatever their name
-    /// (`display: block`, flex items) as `apart` says.
-    pub fn text_with(&self, id: NodeId, apart: impl Fn(NodeId) -> bool) -> String {
+    /// (`display: block`, flex items) as `apart` says, and without the elements and texts that
+    /// `seen` leaves out.
+    pub fn text_with(
+        &self,
+        id: NodeId,
+        apart: impl Fn(NodeId) -> bool,
+        seen: impl Fn(NodeId) -> bool,
+    ) -> String {
         let block =
             |id: NodeId, name: &str| BLOCK.contains(&name) || !WORD.contains(&name) && apart(id);
         let mut out = String::new();
@@ -82,7 +88,7 @@ impl Dom {
                     match &node.data {
                         NodeData::Element { .. } => {
                             let name = node.local_name().unwrap_or_default();
-                            if skip_depth > 0 || SKIP.contains(&name) {
+                            if skip_depth > 0 || SKIP.contains(&name) || !seen(n) {
                                 skip_depth += 1;
                             }
                             if name == "pre" || name == "textarea" {
@@ -100,7 +106,7 @@ impl Dom {
                                 out.push('\n');
                             }
                         }
-                        NodeData::Text(t) if skip_depth == 0 => {
+                        NodeData::Text(t) if skip_depth == 0 && seen(n) => {
                             // `$4<sup>99</sup>` is no price of 499.
                             if std::mem::take(&mut raised)
                                 && out.ends_with(|c: char| {

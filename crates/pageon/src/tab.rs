@@ -1888,7 +1888,7 @@ impl<'s, E: Env> Tab<'s, E> {
                 messages.join("\n")
             };
         }
-        if matches!(kind, crate::Dump::Markdown | crate::Dump::MarkdownLinks)
+        if let crate::Dump::Markdown(options) = kind
             && self.episode.last_lines().is_some()
         {
             return self.redact(crate::markdown::render(
@@ -1896,12 +1896,7 @@ impl<'s, E: Env> Tab<'s, E> {
                 viewport,
                 budget,
                 Some(&self.episode),
-                if kind == crate::Dump::MarkdownLinks {
-                    crate::markdown::Links::Definitions
-                } else {
-                    crate::markdown::Links::Refs
-                },
-                false,
+                options,
             ));
         }
         self.redact(self.doc.view(kind, viewport, budget))
@@ -2063,10 +2058,10 @@ impl<'s, E: Env> Tab<'s, E> {
     }
 
     /// What a crawl reads from the page: its Markdown view, links to follow, canonical link,
-    /// usage preferences, cache use and description, with secrets redacted; with a schema
-    /// (see [`crate::data::Schema`]), the page's records too.
-    pub fn crawl_facts(&self, extract: Option<&crate::data::Schema>) -> crate::crawl::CrawlFacts {
-        crate::crawl::facts::read(self, extract)
+    /// usage preferences, cache use and description, with secrets redacted, and what `read`
+    /// asks for.
+    pub fn crawl_facts(&self, read: &crate::crawl::CrawlRead) -> crate::crawl::CrawlFacts {
+        crate::crawl::facts::read(self, read)
     }
 
     /// The HTTP status of the page.
@@ -3153,22 +3148,11 @@ impl<'s, E: Env> Tab<'s, E> {
                 }
             }
             crate::Read::At(x, y) => self.describe_at(*x, *y),
-            crate::Read::Markdown { budget, links } => {
+            crate::Read::Markdown { budget, options } => {
                 let viewport = Viewport::default();
                 // Reconcile inserted and removed links without advancing the observation.
                 self.episode.elements(&self.doc.capture(viewport));
-                crate::markdown::render(
-                    &self.doc,
-                    viewport,
-                    *budget,
-                    Some(&self.episode),
-                    if *links {
-                        crate::markdown::Links::Definitions
-                    } else {
-                        crate::markdown::Links::Refs
-                    },
-                    false,
-                )
+                crate::markdown::render(&self.doc, viewport, *budget, Some(&self.episode), *options)
             }
             crate::Read::Data { budget } => {
                 let v = crate::data::page_data(&self.doc, *budget);

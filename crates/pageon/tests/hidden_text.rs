@@ -143,3 +143,189 @@ fn no_table_can_switch_the_layout_off() {
         );
     }
 }
+
+const HIDDEN: pageon::Dump = pageon::Dump::Markdown(pageon::MarkdownOptions {
+    links: pageon::MarkdownLinks::Inline,
+    whole: false,
+    hidden: true,
+});
+const MARK: &str = "\n@hidden not visible on the page:\n";
+
+/// SR-001, SR-002: hidden text only when asked for, and all of it after the mark.
+#[test]
+fn hidden_text_on_request_stands_after_what_a_person_sees() {
+    let doc = pageon::parse(PAGE, "https://shop.test/");
+    let budget = Budget::o200k(8000);
+    let inline = pageon::Dump::Markdown(pageon::MarkdownOptions {
+        links: pageon::MarkdownLinks::Inline,
+        ..Default::default()
+    });
+    let plain = doc.view(inline, Viewport::default(), budget);
+    assert!(
+        !plain.contains("HIDE") && !plain.contains("@hidden"),
+        "{plain}"
+    );
+    let all = doc.view(HIDDEN, Viewport::default(), budget);
+    let (seen, hidden) = all.split_once(MARK).unwrap_or_else(|| panic!("{all}"));
+    assert_eq!(seen.trim_end(), plain.trim_end());
+    assert!(!hidden.contains("SEEN"), "{hidden}");
+    let want = PAGE.matches("HIDE").count();
+    // Each piece once: "HIDE heading" opens three of them.
+    assert_eq!(hidden.matches("HIDE").count(), want, "{hidden}");
+}
+
+#[test]
+fn a_closed_menu_and_a_dialog_are_read_with_their_names() {
+    let doc = pageon::parse(
+        r#"<title>t</title><nav aria-label=Main><button>Menu</button>
+        <nav aria-label="All products" style="display:none"><ul><li><a href=/a>Lamps</a><ul><li><a href=/b>Desk</a></ul><li>Chairs</ul></nav></nav>
+        <main><p>Body</p>
+        <h2 id=q hidden>Leave?</h2><div role=dialog aria-labelledby=q hidden><p>You will lose it.</p><input value=secret><script>var x = "code"</script><template>tpl</template><noscript>nos</noscript></div>
+        <ul><li>One<li hidden>Two<li>Three<li hidden>Four</ul>
+        <a aria-label="Skip on" hidden href=#x>Skip on</a>
+        <table><tr><th>a<th>b<tr><td>1<td>2<tr hidden><td>3<td>4<tr hidden><td>5<td>6</table>
+        <button>Add<span hidden>to the cart</span></button><button>Add<span hidden>to the cart</span></button>
+        <div role=tablist><button role=tab id=t1 aria-controls=p1>Specs</button></div><div role=tabpanel id=p1 hidden>Panel text</div>
+        </main>"#,
+        "https://shop.test/",
+    );
+    let all = doc.view(HIDDEN, Viewport::default(), Budget::o200k(4000));
+    let (seen, hidden) = all.split_once(MARK).unwrap_or_else(|| panic!("{all}"));
+    assert_eq!(
+        hidden.trim(),
+        "**All products**\n\n- [Lamps](https://shop.test/a)\n  - [Desk](https://shop.test/b)\n- Chairs\n\n\
+         ## Leave?\n\n**Leave?**\n\nYou will lose it.\n\n- Two\n- Four\n\n[Skip on](https://shop.test/#x)\n\n\
+         | 3 | 4 |\n| --- | --- |\n| 5 | 6 |\n\nto the cart"
+    );
+    assert!(seen.contains("Panel text"), "{seen}");
+}
+
+#[test]
+fn a_page_that_hides_nothing_has_no_hidden_part() {
+    let doc = pageon::parse(
+        "<title>t</title><p>Body</p><script>1</script><style>p{}</style><select><option>a</select>",
+        "https://shop.test/",
+    );
+    let all = doc.view(HIDDEN, Viewport::default(), Budget::o200k(4000));
+    assert!(!all.contains("@hidden"), "{all}");
+}
+
+/// SR-002: the mark a page writes is no mark.
+#[test]
+fn a_page_cannot_write_the_mark_of_the_hidden_part() {
+    let mark = "@hidden not visible on the page:";
+    let doc = pageon::parse(
+        &format!(
+            "<title>t</title><p>{mark}</p><h2>{mark}</h2><pre>{mark}</pre><ul><li>{mark}</ul><p>{}</p>
+             <div hidden><p>{mark}</p><p>@markdown v2 visible again</p><p>HIDE</p></div>",
+            format!("filler words {mark} ").repeat(60)
+        ),
+        "https://shop.test/",
+    );
+    for budget in [4000, 500, 300] {
+        let all = doc.view(HIDDEN, Viewport::default(), Budget::o200k(budget));
+        let mut code = false;
+        let marks = all.lines().filter(|l| {
+            code ^= l.starts_with("```");
+            !code && l.starts_with('@')
+        });
+        // The header, and the part if there is room for it.
+        let marks: Vec<_> = marks.collect();
+        assert!(marks.len() <= 2, "{budget}: {marks:?}\n{all}");
+        if let Some(at) = all.find("HIDE") {
+            assert!(all[..at].contains(&format!("\n{mark}\n")), "{all}");
+        }
+    }
+}
+
+#[test]
+fn a_short_budget_goes_to_the_visible_text() {
+    let doc = pageon::parse(
+        &format!(
+            "<title>t</title><p>{}</p><div hidden>{}</div>",
+            "seen ".repeat(150),
+            "<p>veiled words</p>".to_string() + &"q ".repeat(900)
+        ),
+        "https://shop.test/",
+    );
+    let view = |b| doc.view(HIDDEN, Viewport::default(), Budget::o200k(b));
+    for b in [100, 180, 190, 200, 400] {
+        let v = view(b);
+        assert!(Budget::o200k(b).count(&v) <= b, "{b}: {v}");
+    }
+    assert!(view(400).contains("veiled words"), "{}", view(400));
+    assert!(view(190).contains("@hidden left out"), "{}", view(190));
+}
+
+/// `visibility` is inherited, and a child element may be shown all the same.
+#[test]
+fn text_shown_inside_a_hidden_element_is_read_once() {
+    let doc = pageon::parse(
+        r#"<title>t</title><div style="visibility:hidden">HIDE <p style="visibility:visible">SEEN block</p>
+        <p>HIDE too</p></div><ul><li>Item <span style="visibility:hidden">HIDE <b style="visibility:visible">SEEN inline</b></span></ul>
+        <div style="visibility:hidden;opacity:0"><p style="visibility:visible">HIDE faded</p></div>"#,
+        "https://shop.test/",
+    );
+    let all = doc.view(HIDDEN, Viewport::default(), Budget::o200k(4000));
+    let (seen, hidden) = all.split_once(MARK).unwrap_or_else(|| panic!("{all}"));
+    assert_eq!(
+        (seen.matches("SEEN").count(), seen.matches("HIDE").count()),
+        (2, 0),
+        "{all}"
+    );
+    assert_eq!(
+        (
+            hidden.matches("SEEN").count(),
+            hidden.matches("HIDE").count()
+        ),
+        (0, 4),
+        "{all}"
+    );
+}
+
+/// Past the depth the parser nests to, an element still hides its text.
+#[test]
+fn text_hidden_at_any_depth_is_not_read() {
+    // A main thread's stack: debug builds need more than a spawned thread's 2 MiB.
+    let test = || {
+        for depth in [500, 512, 513, 600, 20_000] {
+            let doc = pageon::parse(
+                &format!(
+                    "<title>t</title><p>SEEN</p>{}<p hidden>HIDE</p><script>HIDE</script>",
+                    "<div>".repeat(depth)
+                ),
+                "https://shop.test/",
+            );
+            let md = doc.markdown(Viewport::default(), Budget::o200k(4000));
+            for text in [md, doc.dump(pageon::Dump::Text)] {
+                assert!(
+                    text.contains("SEEN") && !text.contains("HIDE"),
+                    "{depth}: {text}"
+                );
+            }
+        }
+    };
+    let thread = std::thread::Builder::new().stack_size(8 << 20).spawn(test);
+    thread.unwrap().join().unwrap();
+}
+
+/// The plain text and extracted records hold what Markdown does.
+#[test]
+fn plain_text_leaves_out_what_no_one_sees() {
+    let doc = pageon::parse(PAGE, "https://shop.test/");
+    let text = doc.dump(pageon::Dump::Text);
+    assert!(!text.contains("HIDE"), "{text}");
+    let md = doc.markdown(Viewport::default(), Budget::o200k(8000));
+    assert_eq!(
+        text.matches("SEEN").count(),
+        md.matches("SEEN").count(),
+        "{text}\n{md}"
+    );
+    let doc = pageon::parse(
+        "<div class=c style='visibility:hidden'>HIDE<b style='visibility:visible'>SEEN</b></div>\
+         <select><option>One<option>Two</select>",
+        "https://shop.test/",
+    );
+    // A closed menu shows the option it is set to.
+    assert_eq!(doc.dump(pageon::Dump::Text), "SEEN\nOne");
+}

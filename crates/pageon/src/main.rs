@@ -105,6 +105,11 @@ enum Command {
         /// not only the main content.
         #[arg(long)]
         whole_page: bool,
+        /// With `--dump markdown`: after the visible text, also what the page holds but does not
+        /// show (closed menus, dialogs), after the mark `@hidden`. Injected instructions hide
+        /// there.
+        #[arg(long)]
+        hidden: bool,
         #[command(flatten)]
         paint: PaintArgs,
         #[command(flatten)]
@@ -176,6 +181,10 @@ enum Command {
         /// <out>/data.jsonl, one {url, data} line per record.
         #[arg(long, value_name = "SCHEMA", conflicts_with = "map")]
         extract: Option<String>,
+        /// Also save what a page holds but does not show (closed menus, dialogs), after the mark
+        /// `@hidden`. Injected instructions hide there.
+        #[arg(long, conflicts_with = "map")]
+        hidden: bool,
         /// Print the summary (or the map) as JSON.
         #[arg(long)]
         json: bool,
@@ -785,7 +794,7 @@ enum PrivateNetwork {
 
 #[derive(Clone, Copy, ValueEnum)]
 enum DumpArg {
-    /// Readable text.
+    /// Plain text of what the page shows.
     Text,
     /// HTML serialization.
     Html,
@@ -851,7 +860,7 @@ fn dump_kind(d: DumpArg) -> Dump {
         DumpArg::Tree => Dump::Tree,
         DumpArg::Boxes => Dump::Boxes,
         DumpArg::Ax => Dump::Ax,
-        DumpArg::Markdown => Dump::Markdown,
+        DumpArg::Markdown => Dump::Markdown(pageon::MarkdownOptions::default()),
         DumpArg::Console => Dump::Console,
         DumpArg::Errors => Dump::Errors,
         DumpArg::Requests => Dump::Requests,
@@ -1397,6 +1406,8 @@ struct Fetch<'a> {
     expect: Vec<(pageon::verify::Expect, String)>,
     /// Markdown of the whole page, not only the main content.
     whole_page: bool,
+    /// Markdown also of what the page does not show.
+    hidden: bool,
     budget: Budget,
     session: &'a SessionArgs,
     prepared: &'a Prepared,
@@ -1424,10 +1435,18 @@ fn fetch(env: &dyn Env, f: Fetch<'_>, output: &mut Output) -> Result<Printed, Ex
     };
     // No tab outlives a fetch, so its Markdown links carry destinations, not refs.
     let kind = match dump_kind(dump.unwrap_or(DumpArg::Text)) {
-        Dump::Markdown if f.whole_page => Dump::MarkdownPage,
-        Dump::Markdown => Dump::MarkdownInline,
-        _ if f.whole_page => {
-            eprintln!("error: --whole-page applies to --dump markdown");
+        Dump::Markdown(_) => Dump::Markdown(pageon::MarkdownOptions {
+            links: pageon::MarkdownLinks::Inline,
+            whole: f.whole_page,
+            hidden: f.hidden,
+        }),
+        _ if f.whole_page || f.hidden => {
+            let flag = if f.whole_page {
+                "--whole-page"
+            } else {
+                "--hidden"
+            };
+            eprintln!("error: {flag} applies to --dump markdown");
             return Err(ExitCode::from(2));
         }
         other => other,
@@ -2528,6 +2547,7 @@ fn run(mut cli: Cli, output: &mut Output, startup: Vec<std::ffi::OsString>) -> E
         expect,
         prefer_markdown,
         whole_page,
+        hidden,
         paint,
         session,
     ) = match cli.command {
@@ -2607,6 +2627,7 @@ fn run(mut cli: Cli, output: &mut Output, startup: Vec<std::ffi::OsString>) -> E
             external,
             warc,
             extract,
+            hidden,
             json,
             session,
         } => {
@@ -2638,6 +2659,7 @@ fn run(mut cli: Cli, output: &mut Output, startup: Vec<std::ffi::OsString>) -> E
                     external,
                     warc,
                     extract,
+                    hidden,
                     json,
                     sandbox: !session.no_sandbox,
                     robots: true,
@@ -2687,6 +2709,7 @@ fn run(mut cli: Cli, output: &mut Output, startup: Vec<std::ffi::OsString>) -> E
             expect,
             prefer_markdown,
             whole_page,
+            hidden,
             paint,
             session,
         } => (
@@ -2699,6 +2722,7 @@ fn run(mut cli: Cli, output: &mut Output, startup: Vec<std::ffi::OsString>) -> E
             expect,
             prefer_markdown,
             whole_page,
+            hidden,
             paint,
             session,
         ),
@@ -2747,6 +2771,7 @@ fn run(mut cli: Cli, output: &mut Output, startup: Vec<std::ffi::OsString>) -> E
                 actions,
                 expect,
                 whole_page,
+                hidden,
                 budget: Budget::o200k(session.budget),
                 session: &session,
                 prepared: &prepared,
