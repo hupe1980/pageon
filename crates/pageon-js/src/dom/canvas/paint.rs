@@ -117,10 +117,15 @@ impl Ink {
         }
     }
 
-    /// The same, where a repeated picture begins near a canvas of that size; `None` when it is
-    /// too small to see.
+    /// The same, where a repeated picture begins near a canvas of that size and a gradient that
+    /// cannot be computed is one colour; `None` when the picture is too small to see.
     pub(super) fn near(&self, size: (u32, u32)) -> Option<Self> {
         let mut out = self.clone();
+        if let PaintType::Gradient(g) = &self.paint
+            && let Some(color) = pageon_layout::near::plain(g, self.transform, size)
+        {
+            return Some(color.into());
+        }
         if let PaintType::Image(i) = &self.paint
             && let ImageSource::Pixmap(px) = &i.image
         {

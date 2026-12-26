@@ -365,13 +365,15 @@ async fn handshake(t: &Transport, io: Io) -> Result<Sender, Error> {
         });
         Ok(Sender::H2(s))
     } else {
-        let (s, conn) = http1::Builder::default()
+        let (mut s, conn) = http1::Builder::default()
             .handshake(io)
             .await
             .map_err(crate::net)?;
         tokio::spawn(async move {
             let _ = conn.await;
         });
+        // Ready once its task has run: until then the pool would not hand it out.
+        s.ready().await.map_err(crate::net)?;
         Ok(Sender::H1(Arc::new(Mutex::new(Some(s)))))
     }
 }
@@ -503,47 +505,66 @@ pub(crate) async fn send(t: &Transport, req: Request, route: &Route) -> Result<R
 }
 
 /// Opens a connection to `url`'s origin and pools it, unless one is pooled or being opened
-/// already. Nothing is sent on it.
-pub(crate) async fn warm(t: &Transport, url: &str, route: &Route) -> Result<(), Error> {
-    let target = Target::parse(url)?;
-    let key = key(&target, route);
-    /// Ends the warming of `key` however the opening ends (done, failed or dropped): waiting
-    /// requests then go on.
-    struct Warming<'a> {
-        pool: &'a Pool,
-        key: Key,
-        // Dropped after the entry is removed: that wakes the waiting requests.
-        _done: tokio::sync::watch::Sender<()>,
+/// already. Nothing is sent on it. Requests know of it once this returns.
+pub(crate) fn warm(
+    t: Arc<Transport>,
+    url: &str,
+    route: Route,
+) -> impl Future<Output = Result<(), Error>> + Send + use<> {
+    let begun = Target::parse(url).map(|target| {
+        let warming = Warming::begin(&t, key(&target, &route));
+        (target, warming)
+    });
+    async move {
+        let (target, warming) = begun?;
+        let Some(warming) = warming else {
+            return Ok(());
+        };
+        // Nothing waits for the result, so nothing else would end a handshake that never does.
+        let opening = async {
+            let (io, proxied) = open(&t, &target, &route, &["h2", "http/1.1"], false).await?;
+            Ok::<_, Error>((handshake(&t, io).await?, proxied))
+        };
+        let (sender, proxied) = tokio::time::timeout(WARM_LIMIT, opening)
+            .await
+            .map_err(|_| Error::Network("preconnect timed out".into()))??;
+        t.pool.put(warming.key.clone(), sender, proxied);
+        Ok(())
     }
-    impl Drop for Warming<'_> {
-        fn drop(&mut self) {
-            let mut w = self.pool.warming.lock().unwrap_or_else(|e| e.into_inner());
-            w.remove(&self.key);
-        }
-    }
-    let _warming = {
+}
+
+/// A connection being opened ahead. However the opening ends (done, failed or dropped), waiting
+/// requests then go on.
+struct Warming {
+    transport: Arc<Transport>,
+    key: Key,
+    // Dropped after the entry is removed: that wakes the waiting requests.
+    _done: tokio::sync::watch::Sender<()>,
+}
+
+impl Warming {
+    /// `None` when a connection is pooled or being opened already.
+    fn begin(t: &Arc<Transport>, key: Key) -> Option<Self> {
         let mut w = t.pool.warming.lock().unwrap_or_else(|e| e.into_inner());
         if w.contains_key(&key) || t.pool.has(&key) {
-            return Ok(());
+            return None;
         }
         let (done, opened) = tokio::sync::watch::channel(());
         w.insert(key.clone(), opened);
-        Warming {
-            pool: &t.pool,
-            key: key.clone(),
+        Some(Self {
+            transport: t.clone(),
+            key,
             _done: done,
-        }
-    };
-    // Nothing waits for the result, so nothing else would end a handshake that never does.
-    let opening = async {
-        let (io, proxied) = open(t, &target, route, &["h2", "http/1.1"], false).await?;
-        Ok::<_, Error>((handshake(t, io).await?, proxied))
-    };
-    let (sender, proxied) = tokio::time::timeout(WARM_LIMIT, opening)
-        .await
-        .map_err(|_| Error::Network("preconnect timed out".into()))??;
-    t.pool.put(key, sender, proxied);
-    Ok(())
+        })
+    }
+}
+
+impl Drop for Warming {
+    fn drop(&mut self) {
+        let warming = &self.transport.pool.warming;
+        let mut w = warming.lock().unwrap_or_else(|e| e.into_inner());
+        w.remove(&self.key);
+    }
 }
 
 /// Sends on a new connection, never pooled (realtime streams on their own runtime).

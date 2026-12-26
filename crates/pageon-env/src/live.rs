@@ -782,9 +782,10 @@ impl Env for Live {
         let Ok(transport) = self.transport() else {
             return;
         };
-        let (transport, url, route) = (transport.clone(), req.url.clone(), route(req));
+        // From here on the page's requests wait for it, before the runtime gets to it.
+        let opening = transport.preconnect(&req.url, &route(req));
         self.runtime.spawn(async move {
-            let _ = transport.preconnect(&url, &route).await;
+            let _ = opening.await;
         });
     }
 

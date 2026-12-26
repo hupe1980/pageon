@@ -19,6 +19,7 @@ All notable changes to this project are documented here. The format follows
 - `LoadError::RedirectLoop` is gone: a redirect back to an address seen before is followed, as in browsers. More than 20 redirects are still an error.
 - `Dump::MarkdownLinks`, `MarkdownInline` and `MarkdownPage` and `Document::markdown_links` are one `Dump::Markdown(MarkdownOptions { links, whole, hidden })`; `Read::Markdown` takes the same options, and `crawl_facts` a `CrawlRead`.
 - Request rules are gone: `--request-rules`, `--rules-mode`, `request_rules=` and `rules_mode=` in Python, `RequestRules` and `RulesMode` in Rust, and `rules` in the session usage. Use `--block FILE` with a list in Adblock Plus syntax: `{"host": "ads.example"}` becomes `||ads.example^`. There is no report mode.
+- `pageon_transport::Transport::preconnect` takes an `Arc<Transport>` and counts from the call, not from the first poll of its future.
 - Python: `secrets=` takes `Secret` values and `files=` takes `File` values, also in `PageonEnv`; `browser.usage()` and `browser.permissions()` are methods; `call_tool(name, {...}, dialog=…)` and `workflow_run(workflow, {...})` take a mapping; `extract` reads several records (`items=`) and `extract_one` one; an async toolset is awaited. `pageon.browser` is no longer a module: import from `pageon`.
 
 ### Added
@@ -113,6 +114,7 @@ Sessions and interfaces:
 - Python: after Ctrl+C during a call, every later call returned the answer of the call before it. Ctrl+C no longer ends the browser, threads that share one take turns, and `~` works in every path.
 - A form posted to `http://` is sent once; it could be sent twice when the `https://` attempt failed late.
 - On macOS a page's process that is busy ends with its browser.
+- A connection opened ahead for a page's other origins carries the first request. Sometimes a second one was opened, and a server that answers one connection at a time held the page for 15 seconds.
 - A recording with a `Vary: *` response replays.
 - A passkey file that cannot be read is an error; the session used to start without its passkeys.
 - BiDi `browsingContext.navigate` answers `invalid argument` to a `javascript:` URL.

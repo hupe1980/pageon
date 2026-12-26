@@ -243,16 +243,15 @@ async fn a_preconnected_connection_carries_the_first_request() {
     let (port, tally) = h2_server(b"x", None).await;
     let t = Arc::new(transport(Identity::Agent));
     let url = format!("https://localhost:{port}/");
-    // A request started while the connection is still being opened waits for it.
-    let warm = tokio::spawn({
+    // A request waits for a connection announced before it, even one nothing has begun to open.
+    let opening = t.preconnect(&url, &route("https://a.test"));
+    let request = tokio::spawn({
         let (t, url) = (t.clone(), url.clone());
-        async move { t.preconnect(&url, &route("https://a.test")).await }
+        async move { t.send(get(url), &route("https://a.test")).await }
     });
-    tokio::task::yield_now().await;
-    let r = t
-        .send(get(url.clone()), &route("https://a.test"))
-        .await
-        .unwrap();
+    tokio::time::sleep(Duration::from_millis(50)).await;
+    let warm = tokio::spawn(opening);
+    let r = request.await.unwrap().unwrap();
     drain(r).await.unwrap();
     warm.await.unwrap().unwrap();
     // Preconnecting again with a pooled connection is a no-op.

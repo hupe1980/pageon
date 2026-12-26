@@ -14,7 +14,7 @@ use kurbo::{
     Affine, BezPath, CubicBez, ParamCurve, PathEl, PathSeg, Point, Rect, Shape, Stroke, StrokeOpts,
     Vec2,
 };
-use peniko::{BlendMode, Color, Extend, Fill, FontData, StyleRef};
+use peniko::{BlendMode, Color, Extend, Fill, FontData, Gradient, GradientKind, StyleRef};
 
 /// More dashes, dots or waves than this are drawn as a solid line: no picture tells them apart.
 pub(crate) const MAX_MARKS: f64 = 50_000.0;
@@ -330,21 +330,77 @@ fn cut_lines(lines: &BezPath, to: Rect) -> BezPath {
     out
 }
 
-/// The transform of a paint, with repeated tiles near the picture.
-fn paint_transform(
-    brush: &PaintRef<'_>,
+/// The one colour of a gradient whose numbers, or whose distance from the picture in its own
+/// units, are too big for the rasterizer's 32 bits: its positions would not be numbers. `t` maps
+/// the gradient to the picture.
+pub fn plain(gradient: &Gradient, t: Affine, size: (u32, u32)) -> Option<Color> {
+    /// Squares of this times what the rasterizer divides by still fit.
+    const LIMIT: f64 = 1e12;
+    let small = |v: f64| v.abs() < LIMIT;
+    let back = t.inverse();
+    if !back.is_finite() {
+        // It covers nothing and is not painted.
+        return None;
+    }
+    let (from, to, unit, others) = match gradient.kind {
+        GradientKind::Linear(l) => (l.start, l.end, l.start.distance(l.end), [0.0; 2]),
+        GradientKind::Radial(r) => {
+            let radii = [f64::from(r.start_radius), f64::from(r.end_radius)];
+            let apart = r.start_center.distance(r.end_center);
+            // Circles around one centre are measured by the bigger one.
+            let unit = if apart > 1e-3 {
+                apart
+            } else {
+                radii[0].max(radii[1])
+            };
+            (r.start_center, r.end_center, unit, radii)
+        }
+        GradientKind::Sweep(s) => {
+            let angles = [f64::from(s.start_angle), f64::from(s.end_angle)];
+            (s.center, s.center, 1.0, angles)
+        }
+    };
+    let near = around(size);
+    let corners = [
+        near.origin(),
+        Point::new(near.x1, near.y0),
+        Point::new(near.x0, near.y1),
+        Point::new(near.x1, near.y1),
+    ];
+    let paintable = [from.x, from.y, to.x, to.y].into_iter().all(small)
+        && others.into_iter().all(small)
+        && corners
+            .into_iter()
+            .all(|c| small((back * c).distance(from) / unit));
+    if paintable {
+        return None;
+    }
+    let last = gradient.stops.last()?;
+    Some(last.color.to_alpha_color())
+}
+
+/// A paint and its transform: repeated tiles begin near the picture, and a gradient that cannot
+/// be computed is one colour.
+fn paint<'a>(
+    brush: PaintRef<'a>,
     t: Affine,
     brush_transform: Option<Affine>,
     size: (u32, u32),
-) -> Option<Affine> {
+) -> Option<(PaintRef<'a>, Affine)> {
     let own = brush_transform.unwrap_or_default();
-    let PaintRef::Image(i) = brush else {
-        return Some(own);
+    let i = match &brush {
+        PaintRef::Image(i) => i,
+        PaintRef::Gradient(g) => {
+            let plain = plain(g, t * own, size).map(PaintRef::Solid);
+            return Some((plain.unwrap_or(brush), own));
+        }
+        _ => return Some((brush, own)),
     };
     let repeats = (i.sampler.x_extend, i.sampler.y_extend);
     let repeats = (repeats.0 != Extend::Pad, repeats.1 != Extend::Pad);
     let tile = (f64::from(i.image.width), f64::from(i.image.height));
-    Some(own * Affine::translate(tiled(t * own, tile, repeats, size)?))
+    let own = own * Affine::translate(tiled(t * own, tile, repeats, size)?);
+    Some((brush, own))
 }
 
 /// A scene that takes shapes of any size and passes on only what is near the picture.
@@ -450,8 +506,7 @@ impl<S: PaintScene> PaintScene for Near<'_, S> {
         if let Some(outline) =
             stroked(&path_of(t, shape), pen, t, self.size).and_then(|p| filled(&p, self.size))
         {
-            let brush = brush.into();
-            let Some(own) = paint_transform(&brush, t, brush_transform, self.size) else {
+            let Some((brush, own)) = paint(brush.into(), t, brush_transform, self.size) else {
                 return;
             };
             let (one, brush_transform) = (Affine::IDENTITY, Some(t * own));
@@ -469,8 +524,7 @@ impl<S: PaintScene> PaintScene for Near<'_, S> {
         shape: &impl Shape,
         aa: AntiAliasing,
     ) {
-        let brush = brush.into();
-        let Some(own) = paint_transform(&brush, t, brush_transform, self.size) else {
+        let Some((brush, own)) = paint(brush.into(), t, brush_transform, self.size) else {
             return;
         };
         match self.cut(t, shape) {
@@ -497,6 +551,9 @@ impl<S: PaintScene> PaintScene for Near<'_, S> {
         glyphs: impl Iterator<Item = Glyph> + Clone,
         aa: AntiAliasing,
     ) {
+        let Some((brush, _)) = paint(brush.into(), transform, None, self.size) else {
+            return;
+        };
         self.scene.draw_glyphs(
             font,
             font_size,
@@ -525,5 +582,47 @@ impl<S: PaintScene> PaintScene for Near<'_, S> {
     ) {
         self.scene
             .draw_box_shadow(transform, box_shape, offset, spread, std_dev, color, kind);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// What the rasterizer does with a position that is no number depends on the processor, so
+    /// this looks at which gradients reach it.
+    #[test]
+    fn gradients_that_overflow_are_one_colour() {
+        let (red, blue) = (Color::from_rgb8(255, 0, 0), Color::from_rgb8(0, 0, 255));
+        let line = |a, b| Gradient::new_linear(a, b).with_stops([red, blue]);
+        let circles =
+            |a, r, b, s| Gradient::new_two_point_radial(a, r, b, s).with_stops([red, blue]);
+        let sweep = |a, b| Gradient::new_sweep((9.0, 9.0), a, b).with_stops([red, blue]);
+        let one = Affine::IDENTITY;
+        let size = (800, 600);
+        for (g, t) in [
+            (line((0.0, 0.0), (800.0, 0.0)), one),
+            (line((0.0, 0.0), (0.01, 0.0)), one),
+            (line((-1e6, 0.0), (1e6, 0.0)), Affine::scale(1e-3)),
+            (circles((9.0, 9.0), 0.0, (9.0, 9.0), 1e6), one),
+            (circles((0.0, 0.0), 5.0, (90.0, 9.0), 50.0), one),
+            (sweep(0.0, std::f32::consts::TAU), one),
+            // Not painted at all.
+            (line((0.0, 0.0), (800.0, 0.0)), Affine::scale(0.0)),
+        ] {
+            assert_eq!(plain(&g, t, size), None, "{:?} {t:?}", g.kind);
+        }
+        for (g, t) in [
+            (line((22.0, 0.0), (-7.34e38, 0.0)), one),
+            (line((0.0, 0.0), (1e300, f64::NAN)), one),
+            (line((0.0, 0.0), (1.0, 0.0)), Affine::scale(1e-30)),
+            (line((0.0, 0.0), (1.0, 0.0)), Affine::translate((1e37, 0.0))),
+            (circles((-1.8e12, 0.0), 0.0, (48.5, 0.0), 5.0), one),
+            (circles((9.0, 9.0), 0.0, (9.0, 9.0), 8.81e31), one),
+            (circles((9.0, 9.0), 0.0, (9.0, 9.0), 1e-20), one),
+            (sweep(-3e38, 0.0), one),
+        ] {
+            assert_eq!(plain(&g, t, size), Some(blue), "{:?} {t:?}", g.kind);
+        }
     }
 }

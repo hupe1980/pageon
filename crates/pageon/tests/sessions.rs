@@ -1355,7 +1355,8 @@ fn local_composes_with_named_origins() {
         &dir,
         &["open", &target, "--local", "--read-origin", &cdn],
     ));
-    assert!(ok(&pageon(&dir, &["observe", "--full"])).contains("cdn ran"));
+    let seen = ok(&pageon(&dir, &["observe", "--full"]));
+    assert!(seen.contains("cdn ran"), "{seen}\n{:?}", lines(&seen_cdn));
     json_reply(&dir, &["open", &other, "--json"], 3);
     assert!(lines(&seen_other).is_empty());
     ok(&pageon(&dir, &["close"]));

@@ -215,10 +215,14 @@ impl Transport {
 
     /// Opens and pools a connection to the origin of `url` ahead of its first request (a
     /// preconnect hint), unless one is pooled or being opened. A request to that origin
-    /// started meanwhile waits for it rather than opening another. Vetting, proxy and
-    /// partitioning are those of [`Transport::send`].
-    pub async fn preconnect(&self, url: &str, route: &Route) -> Result<(), Error> {
-        pool::warm(self, url, route).await
+    /// started after this call waits for it rather than opening another, even when the future
+    /// has not run yet. Vetting, proxy and partitioning are those of [`Transport::send`].
+    pub fn preconnect(
+        self: &Arc<Self>,
+        url: &str,
+        route: &Route,
+    ) -> impl Future<Output = Result<(), Error>> + Send + use<> {
+        pool::warm(self.clone(), url, route.clone())
     }
 
     /// Opens a connection that is never pooled, on the current runtime: for realtime streams,
