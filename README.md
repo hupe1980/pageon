@@ -31,7 +31,7 @@ step 1
 - **Keep the right target.** A ref follows its element when rows move. Replacing it requires a [fresh selection](https://hupe1980.github.io/pageon/docs/views/#refs). Workflows stop on duplicate matches.
 - **Turn a solved task into a test.** A session compiles into a [workflow](https://hupe1980.github.io/pageon/docs/workflows/) that reruns without a model; `pageon workflow export` writes it as a Playwright test for CI.
 - **Limit access.** Sandbox pages, restrict origins, use secret handles and require approval for writes.
-- **Bound browser work.** Set [session limits on requests and data](https://hupe1980.github.io/pageon/docs/security/#sandbox-limits). On Linux, Rust hosts can [set one budget for the renderer and its forks](https://hupe1980.github.io/pageon/docs/rust/#renderer-memory-on-linux) with a delegated cgroup v2 directory.
+- **Bound browser work.** Set [session limits on requests and data](https://hupe1980.github.io/pageon/docs/security/#sandbox-limits).
 - **Reproduce failures.** Inspect script locations with `pageon view errors`, then [replay a recording offline](https://hupe1980.github.io/pageon/docs/replay/). Replay checks request order, body bytes, selected headers and the originating frame.
 - **Audit a site.** Find unnamed controls and covered targets with `pageon audit URL`.
 - **Read pages and documents as Markdown.** `pageon fetch URL --dump markdown` reads a page, a PDF or a Word file; `--whole-page` scrolls first so lazy content loads, and `--hidden` adds closed menus and dialogs after a mark. pageon's own PDF reader follows tagged structure and multi-column layout ([documents](https://hupe1980.github.io/pageon/docs/documents/)).
@@ -71,11 +71,7 @@ pageon fetch https://example.com --dump ax                      # what an agent 
 pageon fetch https://example.com --act "click e1" --dump ax     # act, then look again
 pageon fetch https://example.com --screenshot page.png --marks  # pixels, labelled with refs
 pageon audit https://example.com                                # how ready is it for agents?
-pageon bench https://example.com --json --samples > before.json  # include individual runs
-pageon bench https://example.com --against before.json          # compare offline replays
 ```
-
-Keep benchmark reports private. They include URLs and local paths. See [how to compare builds](https://hupe1980.github.io/pageon/docs/benchmarks/#offline-timings).
 
 ## 🔌 Connect your agent
 
@@ -192,7 +188,7 @@ On exit 6, inspect `refusal.kind`. For a challenge, ask the operator before runn
 
 ## Measure your workload
 
-Use [`pageon bench`](https://hupe1980.github.io/pageon/docs/benchmarks/) to compare startup time, memory and token counts on the same recorded page. The [bench guide](bench/README.md) covers [sandbox startup](bench/README.md#measure-sandbox-startup), [text-view profiling](bench/README.md#profile-a-text-view) and [tokens per success](bench/README.md#read-the-report) for agent studies.
+Use [`pageon bench`](https://hupe1980.github.io/pageon/docs/benchmarks/) to compare startup time, memory and token counts on the same recorded page. Keep its reports private: they include URLs and local paths. The [bench guide](bench/README.md) covers [sandbox startup](bench/README.md#measure-sandbox-startup), [text-view profiling](bench/README.md#profile-a-text-view) and [tokens per success](bench/README.md#read-the-report) for agent studies.
 
 Layout and screenshots use [bundled fonts](crates/pageon-layout/fonts/README.md), so text metrics match across hosts. [Box positions are checked against Chromium](crates/pageon-layout/README.md#accuracy).
 
