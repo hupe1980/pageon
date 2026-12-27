@@ -3,8 +3,8 @@ name: Release
 # Cuts a release from a tag `v<version>` on main. Builds the pageon binary for macOS (Apple
 # Silicon) and Linux (x86_64, aarch64), the Python wheels and the TypeScript package, attests
 # their build provenance and publishes the GitHub Release with the CHANGELOG notes. For a
-# release, not a pre-release (a version with `-`), it then publishes the crates and the Python
-# package, updates the Homebrew tap, and installs the result on clean runners.
+# release, not a pre-release (a version with `-`), it then publishes the crates, the Python
+# package and the npm package, updates the Homebrew tap, and installs the result on clean runners.
 #
 # Owner setup (once, before the first tag):
 # - the tap hupe1980/homebrew-tap (the formula goes to Formula/pageon.rb beside the others), and a
@@ -17,7 +17,10 @@ name: Release
 #   environment crates-io). No token is stored; a new crate is published once by hand first;
 # - GitHub environment `pypi`, deployment rule: tags `v*`, and on PyPI a trusted publisher for
 #   `pageon` (owner hupe1980, repository pageon, workflow release.yml, environment pypi). No
-#   token is stored.
+#   token is stored;
+# - GitHub environment `npm`, deployment rule: tags `v*`, and on npm a trusted publisher for
+#   `pageon` (owner hupe1980, repository pageon, workflow release.yml, environment npm) that may
+#   run `npm publish`. No token is stored.
 #
 # Third-party actions are pinned by commit: this workflow holds write tokens.
 on:
@@ -132,7 +135,6 @@ jobs:
           path: bindings/python/dist/*.tar.gz
           if-no-files-found: error
 
-  # `npm install URL` takes the package from the GitHub Release.
   typescript:
     needs: preflight
     runs-on: ubuntu-22.04
@@ -144,13 +146,12 @@ jobs:
       - working-directory: bindings/typescript
         run: |
           npm ci
+          npm run check
           npm pack
-          mv pageon-*.tgz pageon-typescript.tgz
-          shasum -a 256 pageon-typescript.tgz > pageon-typescript.tgz.sha256
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: dist-typescript
-          path: bindings/typescript/pageon-typescript.tgz*
+          name: npm-package
+          path: bindings/typescript/pageon-*.tgz
           if-no-files-found: error
 
   release:
@@ -183,7 +184,6 @@ jobs:
         with:
           subject-path: |
             dist/*.tar.gz
-            dist/*.tgz
             wheels/*
       - name: Publish the GitHub Release
         run: |
@@ -199,7 +199,7 @@ jobs:
           # An upload GitHub took but did not answer is retried by gh and refused as "already
           # exists"; a second pass with --clobber replaces it.
           for attempt in 1 2 3; do
-            gh release upload "$tag" dist/*.tar.gz dist/*.tgz dist/*.sha256 dist/SHA256SUMS --clobber && break
+            gh release upload "$tag" dist/*.tar.gz dist/*.sha256 dist/SHA256SUMS --clobber && break
             [ "$attempt" = 3 ] && exit 1
             sleep 10
           done
@@ -254,6 +254,35 @@ jobs:
       - uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086 # v1.14.3
         with:
           skip-existing: true
+
+  npm:
+    needs: [preflight, release]
+    if: needs.preflight.outputs.prerelease == 'false'
+    runs-on: ubuntu-22.04
+    environment: npm
+    permissions:
+      contents: read
+      id-token: write
+    env:
+      VERSION: ${{ needs.preflight.outputs.version }}
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: npm-package
+          path: dist
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          registry-url: https://registry.npmjs.org
+          package-manager-cache: false
+      # Trusted publishing: npm exchanges this job's OIDC token (npm 11.5.1 or newer) and adds
+      # the provenance; nothing is stored. A second run finds the version there.
+      - run: |
+          if [ "$(npm view "pageon@$VERSION" version 2>/dev/null)" = "$VERSION" ]; then
+            echo "pageon $VERSION is on npm"
+          else
+            npm publish "./dist/pageon-$VERSION.tgz" --access public
+          fi
 
   tap:
     needs: [preflight, release]

@@ -3,7 +3,7 @@
 pageon is a sandboxed headless browser for AI agents. From TypeScript or JavaScript, open a page, read a compact token-budgeted view with stable element refs, act on a control and extract typed records.
 
 ```sh
-npm install https://github.com/hupe1980/pageon/releases/latest/download/pageon-typescript.tgz
+npm install pageon
 ```
 
 The package needs Node 22.18 or newer and [the pageon binary](https://hupe1980.github.io/pageon/docs/quick-start/) on `PATH`, or its path in `PAGEON_BIN`. It has no dependencies.

@@ -130,7 +130,7 @@ with Browser(allow_files=True) as browser:
     print(tab.click("e7").observation)
 ```
 
-**🟦 TypeScript** — The [package for Node 22.18+](https://hupe1980.github.io/pageon/docs/typescript/#install) drives the installed binary, and the types of extracted records follow from the schema.
+**🟦 TypeScript** — Install with `npm install pageon` (Node 22.18+). [The package](https://hupe1980.github.io/pageon/docs/typescript/) drives the installed binary, and the types of extracted records follow from the schema.
 
 ```ts
 import { Browser } from "pageon";

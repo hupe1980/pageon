@@ -11,10 +11,10 @@ The `pageon` package for Node 22.18 and newer runs `pageon mcp` as a child proce
 
 ## Install
 
-Install [the pageon binary](@/docs/quick-start.md) and the package of the same release:
+Install [the pageon binary](@/docs/quick-start.md) and the package of the same version:
 
 ```sh
-npm install https://github.com/hupe1980/pageon/releases/latest/download/pageon-typescript.tgz
+npm install pageon
 ```
 
 From a checkout, build both parts:
