@@ -1007,7 +1007,12 @@ impl fmt::Display for Outcome {
                 .count();
             let mut r = format!("{} request(s)", requests.len());
             if blocked > 0 {
-                r.push_str(&format!(" ({blocked} blocked or failed)"));
+                let mut sites = Vec::new();
+                crate::policy::note_withheld(&mut sites, &self.requests);
+                let held = crate::policy::withheld(&sites)
+                    .map(|s| format!(", held:{s}"))
+                    .unwrap_or_default();
+                r.push_str(&format!(" ({blocked} blocked or failed{held})"));
             }
             parts.push(r);
         }
@@ -1719,6 +1724,7 @@ impl<'s, E: Env> Tab<'s, E> {
             refusal: doc.refusal.clone(),
             ..Outcome::default()
         };
+        crate::policy::note_withheld(&mut doc.held, &requests);
         doc.requests = requests;
         let mut tab = Self {
             session,
@@ -1958,6 +1964,13 @@ impl<'s, E: Env> Tab<'s, E> {
             doc = f.document()?;
         }
         None
+    }
+
+    /// Moves the request log into `out`, as requests of the page shown now.
+    fn take_requests(&mut self, out: &mut Outcome) {
+        let mut log = self.session.net().borrow_mut().take_log();
+        crate::policy::note_withheld(&mut self.doc.held, &log);
+        out.requests.append(&mut log);
     }
 
     /// The challenge widgets the page shows now; `requests` are the ones just made, which may
@@ -2680,8 +2693,7 @@ impl<'s, E: Env> Tab<'s, E> {
                 target.map(|(_, t)| t),
             );
         }
-        let mut requests = net.borrow_mut().take_log();
-        out.requests.append(&mut requests);
+        self.take_requests(&mut out);
         // Nothing visible yet, but the page is still working on the action: say so. With no
         // timer of its own pending either, the action had no effect.
         if !person && result.is_ok() && out.quiet() && changes(&engines) == changed_before {
@@ -2908,7 +2920,7 @@ impl<'s, E: Env> Tab<'s, E> {
             f(&mut engine, live.realm)
         };
         let result = self.after_within(frame, &live, errors, &mut out, 0.0);
-        out.requests.append(&mut net.borrow_mut().take_log());
+        self.take_requests(&mut out);
         self.redact_outcome(&mut out);
         self.session.seen(self.doc.loaded_at.max(self.now()));
         result.map(|()| (value, out))
@@ -4629,6 +4641,8 @@ impl<'s, E: Env> Tab<'s, E> {
         out: &mut Outcome,
         preloaded: Option<&Download>,
     ) -> Result<(), ActionError> {
+        // Until here, requests are the old page's.
+        self.take_requests(out);
         // A traversal restores the entry's state for the new document's scripts.
         let restored = (mode == History::Keep)
             .then(|| self.history[self.index].state.clone())
@@ -4693,6 +4707,7 @@ impl<'s, E: Env> Tab<'s, E> {
                 out.refusal.clone_from(&doc.refusal);
                 self.close_streams();
                 self.doc = doc;
+                self.take_requests(out);
                 out.navigated = Some(url);
                 out.same_document = false;
                 // History changes the new page made while loading.

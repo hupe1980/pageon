@@ -228,6 +228,9 @@ pub(crate) fn render(
     if layout.error().is_some() {
         header.push_str(" layout:unavailable");
     }
+    if let Some(sites) = crate::policy::withheld(&doc.held) {
+        let _ = write!(header, " held:{sites}");
+    }
     let count = root.and_then(|root| md.left_out(root, hidden));
     let spent = count.as_ref().map_or(0, |c| budget.count(c) + 2);
     let count = count.filter(|_| spent * 4 <= budget.max_tokens);

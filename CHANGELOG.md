@@ -17,6 +17,7 @@ All notable changes to this project are documented here. The format follows
 - `--convert 'audio/*=COMMAND'`: a program of yours reads files that pageon does not and prints Markdown. `Browser(convert=…)` in Python, `Config::convert` and `Converters` in Rust.
 - A package for TypeScript and JavaScript: `Browser` and `Tab` on Node 22.18 and newer, without dependencies. The types of extracted records follow from the schema. `npm install pageon`.
 - The view header names the structured data of a page: `data:Product`. The `data` view also has `languages`, `markdown`, `llms_txt` and `api` addresses, from the page and its `Link` header, and `prices_not_shown`: stated prices that the visible page does not hold.
+- What the policy withheld is said: `held:algolia.net` in the header of the agent view and of Markdown, and in outcomes, names the sites whose requests by the page were refused. Before, a search that loads its results from another site read "0 results" and nothing else.
 - `:scope` in an extraction schema is the item itself. Before, it gave nothing.
 
 ### Changed

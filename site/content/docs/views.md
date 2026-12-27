@@ -40,6 +40,11 @@ take a [screenshot](@/docs/screenshots.md) to see it (a game, a map, a chart, a 
 `data:Product` says that the page carries structured data about a product (up to three types, such as
 `Recipe`, `Event` or `JobPosting`): [`view data`](@/docs/extract.md#the-data-view) has it as JSON.
 
+`held:algolia.net` says that the [policy](@/docs/security.md#held) refused requests of this page to that site (up to
+three sites, then `+2`). What they would have loaded is missing, and the page may say something false about it:
+"0 results". Markdown has the same field, and an action's outcome names the sites it asked in vain. Many
+pages only send analytics there; the name tells.
+
 ## Lines
 
 The view is the page as a person sees it. Web components appear as they render: the content of

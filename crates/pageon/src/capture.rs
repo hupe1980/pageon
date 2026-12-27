@@ -125,6 +125,8 @@ struct Facts {
 pub(crate) struct Key {
     viewport: Viewport,
     frames: Vec<FrameKey>,
+    /// A refused request changes nothing else.
+    held: Vec<String>,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -177,7 +179,11 @@ impl Key {
                 }
             })
             .collect();
-        Self { viewport, frames }
+        Self {
+            viewport,
+            frames,
+            held: doc.held.clone(),
+        }
     }
 }
 
@@ -281,6 +287,9 @@ pub(crate) fn build(doc: &Document, viewport: Viewport) -> Capture {
     }
     if let Some(types) = crate::data::content_types(doc.dom()) {
         extras.insert("data".to_string(), types);
+    }
+    if let Some(sites) = crate::policy::withheld(&doc.held) {
+        extras.insert("held".to_string(), sites);
     }
     // Challenge widgets: `turnstile`, `turnstile(cleared)` once solved, or
     // `recaptcha(no-person-yet)` for one with nothing to do.

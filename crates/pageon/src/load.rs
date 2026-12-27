@@ -672,6 +672,7 @@ pub(crate) fn fetch(
         source,
         usage,
         link,
+        held: Vec::new(),
         laid_out: std::cell::RefCell::default(),
         window: std::cell::Cell::default(),
         captured: std::cell::RefCell::default(),

@@ -111,6 +111,7 @@ impl<E: Env> Session<E> {
             .iter()
             .filter(|e| matches!(e.outcome, pageon_net::Outcome::Blocked(_)))
             .count();
+        crate::policy::note_withheld(&mut doc.held, &log);
         doc.requests = log;
         self.now.set(self.now.get().max(doc.loaded_at));
         Ok(doc)

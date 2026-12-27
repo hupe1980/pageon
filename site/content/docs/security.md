@@ -180,6 +180,20 @@ From the agent's first action on, every write needs a grant and a decision. The 
 record, so a compromised page process cannot claim the agent never acted. An approver or guard you
 configure still sees these writes, labelled `background`.
 
+### When a page needs a held request {#held}
+
+`held:SITE` in the [header of a view](@/docs/views.md#the-header) names the sites whose requests were refused: some
+pages load search results or lists with a `POST` to another site. To let it through, name every origin the page needs, since the
+origin sets then hold for all requests, and decide about the writes:
+
+```sh
+pageon open "https://news.example/search?q=rust" --origin https://news.example \
+  --origin "https://*.search.example" --read-origin https://cdn.example --approve
+```
+
+`pageon fetch URL --dump requests` lists each request with the reason it was refused. Refusals by a block list, robots.txt or
+CORS are not in the header.
+
 Realtime connections follow the same classes. Opening a `WebSocket` or an `EventSource` is a
 read; every frame a page sends over a WebSocket is a write (`SEND`), so a read-only origin can
 stream to the page but refuses its frames, the guard and the approver see each frame, and a

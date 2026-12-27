@@ -70,6 +70,11 @@ element with its ref); a view header with pixels:N% says that share of the viewp
 content (canvas, video, images without text) only a screenshot shows.",
     ),
     (
+        "",
+        "A view header with held:SITE says that requests of the page to that site were refused: \
+its content may be missing, so an empty list or \"0 results\" is no fact; say so.",
+    ),
+    (
         "browser_reset",
         "To undo, call browser_reset: it rebuilds an earlier step exactly and never \
 re-sends a request.",

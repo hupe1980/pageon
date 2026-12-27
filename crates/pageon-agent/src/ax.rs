@@ -412,6 +412,11 @@ pub fn header(
         h.push_str(" data:");
         h.push_str(t);
     }
+    // Sites whose requests by the page were refused: what they would show is missing.
+    if let Some(s) = capture.extras.get("held") {
+        h.push_str(" held:");
+        h.push_str(s);
+    }
     // A challenge widget (CAPTCHA) is on the page: a person clears it in takeover.
     if let Some(c) = capture.extras.get("challenge") {
         h.push_str(" challenge:");

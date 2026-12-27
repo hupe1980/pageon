@@ -160,6 +160,8 @@ pub struct Document {
     pub(crate) usage: Option<String>,
     /// The response's `Link` header (empty: none).
     pub(crate) link: String,
+    /// The sites whose requests by the page the policy refused.
+    pub(crate) held: Vec<String>,
     /// The last layout and the hash of what it was made from: views and actions between
     /// changes share it, and a changed page reuses its parsed sheets.
     pub(crate) laid_out: std::cell::RefCell<Option<(u64, Rc<Layout>)>>,
@@ -505,6 +507,7 @@ pub(crate) fn parse_without_frames(html: &str, base_url: &str) -> Document {
         source: None,
         usage: None,
         link: String::new(),
+        held: Vec::new(),
         laid_out: std::cell::RefCell::default(),
         window: std::cell::Cell::default(),
         captured: std::cell::RefCell::default(),

@@ -676,6 +676,67 @@ pub(crate) fn is_held(reason: &str) -> bool {
     reason.starts_with("held: ") || reason.starts_with("policy: writes are held")
 }
 
+/// Whether `reason` refuses a request for what it is: not because the command or its budget
+/// ended, nor by an operator's filter, whose purpose is that nobody misses the request.
+fn is_refused(reason: &str) -> bool {
+    is_held(reason)
+        || reason.starts_with("guard: ")
+        || reason.starts_with("policy: ")
+            && (reason.ends_with(" is outside the task's origins")
+                || reason.contains(" to read-only ")
+                || reason.ends_with(" was not approved")
+                || reason.contains(" after reading "))
+}
+
+/// Most sites kept for one page.
+const MAX_WITHHELD: usize = 64;
+/// Most sites named in a header or an outcome before `+N`.
+const MAX_NAMED: usize = 3;
+
+/// Adds to `sites` the sites whose requests for a page's content were refused: what the page
+/// shows may lack their answers, and it cannot say so itself. Registrable domains and
+/// addresses only, so a page can put little of its own into them.
+pub(crate) fn note_withheld(sites: &mut Vec<String>, requests: &[crate::RequestEntry]) {
+    use pageon_net::Dest;
+    for r in requests {
+        let crate::RequestOutcome::Blocked(reason) = &r.outcome else {
+            continue;
+        };
+        let content = matches!(
+            r.dest,
+            Dest::Frame
+                | Dest::Script
+                | Dest::Fetch
+                | Dest::Xhr
+                | Dest::WebSocket
+                | Dest::EventSource
+                | Dest::Worker
+        );
+        if !content || !is_refused(reason) || sites.len() >= MAX_WITHHELD {
+            continue;
+        }
+        let Ok(url) = Url::parse(&r.url) else {
+            continue;
+        };
+        let site = pageon_net::site::site(&url);
+        if let Some((_, host)) = site.split_once("://")
+            && !sites.iter().any(|s| s == host)
+        {
+            sites.push(host.to_string());
+        }
+    }
+}
+
+/// `algolia.net,example.org+2`; `None` when nothing was withheld.
+pub(crate) fn withheld(sites: &[String]) -> Option<String> {
+    let more = sites.len().saturating_sub(MAX_NAMED);
+    let mut s = sites[..sites.len() - more].join(",");
+    if more > 0 {
+        s.push_str(&format!("+{more}"));
+    }
+    (!s.is_empty()).then_some(s)
+}
+
 impl<E: Env> Env for Policy<E> {
     fn wraps(&self) -> Option<&dyn Env> {
         Some(&self.inner)
