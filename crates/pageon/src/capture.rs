@@ -418,6 +418,9 @@ fn document(
                     if drops {
                         nodes.is_drop_target.index.push(idx);
                     }
+                    if l.strikes(id) {
+                        nodes.is_struck.index.push(idx);
+                    }
                     if let Some(mut f) = element_facts(l, id, &mut read) {
                         // Text in a picture is seen where the picture is: parts of an SVG have
                         // no box of their own here.

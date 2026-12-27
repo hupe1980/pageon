@@ -93,6 +93,8 @@ pub struct DomNode<'a> {
     pub clickable: bool,
     /// Listens for `drop`: something can be dragged or dropped onto it.
     pub drop_target: bool,
+    /// A line goes through its text.
+    pub struck: bool,
     /// The element painted over all of it that is in the viewport.
     pub covered_by: Option<usize>,
     /// For a collapsed control: the names of what it opens.
@@ -109,6 +111,8 @@ impl DomNode<'_> {
 /// One frame's joined data.
 #[derive(Debug, Clone)]
 pub struct FramePage<'a> {
+    /// Whether a line goes through any of its text.
+    pub struck: bool,
     /// Changes when a different document occupies the frame.
     pub document_generation: u32,
     /// CDP frame id.
@@ -189,6 +193,7 @@ impl<'a> Page<'a> {
                 }
                 let ax_root = f.ax_nodes.iter().position(|n| n.parent_id.is_none());
                 FramePage {
+                    struck: dom.iter().any(|n: &DomNode<'_>| n.struck),
                     document_generation: f.document_generation.unwrap_or(capture.meta.nav_counter),
                     frame_id: f.frame_id.clone(),
                     origin: f.origin.clone(),
@@ -323,6 +328,7 @@ fn decode_document<'a>(doc: &DocumentSnapshot, strings: &'a [String]) -> Vec<Dom
                 input_value: None,
                 clickable: false,
                 drop_target: false,
+                struck: false,
                 covered_by: None,
                 holds: Vec::new(),
             }
@@ -357,6 +363,18 @@ fn decode_document<'a>(doc: &DocumentSnapshot, strings: &'a [String]) -> Vec<Dom
     for (&idx, list) in doc.nodes.holds.index.iter().zip(&doc.nodes.holds.value) {
         if let Some(node) = usize::try_from(idx).ok().and_then(|i| nodes.get_mut(i)) {
             node.holds = list.iter().map(|&i| s(i)).collect();
+        }
+    }
+    for &idx in &doc.nodes.is_struck.index {
+        if let Some(node) = usize::try_from(idx).ok().and_then(|i| nodes.get_mut(i)) {
+            node.struck = true;
+        }
+    }
+    if !doc.nodes.is_struck.index.is_empty() {
+        // The line goes on through what is inside; parents come before their children.
+        for i in 0..nodes.len() {
+            let parent = nodes[i].parent.filter(|p| *p < i);
+            nodes[i].struck |= parent.is_some_and(|p| nodes[p].struck);
         }
     }
     let l = &doc.layout;

@@ -1274,7 +1274,16 @@ impl Md<'_> {
 
     /// Inline Markdown of an element's content, on one line.
     fn inline(&mut self, id: NodeId) -> String {
-        self.run(id).trim().to_string()
+        let t = self.run(id);
+        self.through_line(id, t.trim())
+    }
+
+    /// `~~old~~` for text with a line through it.
+    fn through_line(&self, id: NodeId, t: &str) -> String {
+        if t.trim().is_empty() || !self.layout.strikes(id) {
+            return t.to_string();
+        }
+        within(t, |t| format!("~~{t}~~"))
     }
 
     /// [`Self::inline`] with a space where the content starts or ends with one: it stands
@@ -1302,7 +1311,7 @@ impl Md<'_> {
             return;
         }
         let [before, after] = self.layout.joints(c).unwrap_or([Joint::RunsOn; 2]);
-        let first = t.trim_start_matches(['*', '_', '[']).chars().next();
+        let first = t.trim_start_matches(['*', '_', '~', '[']).chars().next();
         let misread =
             before == Joint::Shifted && pageon_layout::misread(line.chars().next_back(), first);
         if before == Joint::Apart || misread {
@@ -1349,7 +1358,8 @@ impl Md<'_> {
             }
             return s;
         }
-        self.deeper(|md| md.phrase(c, &tag))
+        let t = self.deeper(|md| md.phrase(c, &tag));
+        self.through_line(c, &t)
     }
 
     fn phrase(&mut self, c: NodeId, tag: &str) -> String {

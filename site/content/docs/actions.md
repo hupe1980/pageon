@@ -97,6 +97,8 @@ An outcome reports what actually happened, not what was attempted:
 - dialogs the page opened (answered by the dialog policy), downloads, and
   [popups](@/docs/mcp.md#popups-and-sign-in-windows), which open as tabs;
 - what the action put on the clipboard, as page data (`copied (page data) "sk-…"`);
+- messages that were gone again when the action returned, at most three, as page data
+  (`shown briefly (page data) "Could not save"`). Read them: the action itself can still be `ok`;
 - requests made, and requests held or blocked by the policy;
 - new script errors;
 - a form the page refused to submit, with each invalid field's ref, name and reason;

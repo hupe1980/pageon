@@ -9,6 +9,9 @@ All notable changes to this project are documented here. The format follows
 ### Added
 
 - What a script made clickable has a ref: `clickable e4 "Berlin"`. Elements with a listener or handler for a click or press, and those where the hand cursor starts, are listed: table rows, column headers, cards, accordion headings, icons and items of a list that listens for them. A card's content follows below its line. Before, only an `onclick` attribute counted.
+- Messages that come and go are not missed: an action's outcome quotes text that its scripts showed and took away again, `shown briefly (page data) "Could not save"`; `outcome.briefly` in Python.
+- Text with a line through it stands between `~~` in the agent view and in Markdown: `~~$99~~ $79`.
+- A control without a name has a hint from its markup, `button e7 hint:cart`, and `find` matches it. Of several alike, the one that only a class marks reads `class:active`. `aria-current` reads `current`.
 
 ### Fixed
 

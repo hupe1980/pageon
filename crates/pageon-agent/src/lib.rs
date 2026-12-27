@@ -26,6 +26,7 @@ pub mod browsergym;
 pub mod budget;
 pub mod capture;
 pub mod diff;
+mod hints;
 mod o200k;
 mod overlay;
 pub mod page;
@@ -583,10 +584,15 @@ impl Episode {
                     context_of[i] = context;
                     groups.entry((role, name)).or_default().push(i);
                     let Some((frame, id)) = l.at else { continue };
-                    classify(
-                        &ax::search_text(&page.frames[frame].ax[id], role, name),
-                        &mut hits,
-                    );
+                    let mut text = ax::search_text(&page.frames[frame].ax[id], role, name);
+                    if name.is_empty()
+                        && let Some(hint) =
+                            ax::hint_at(&page.frames[frame], &page.frames[frame].ax[id], role)
+                    {
+                        text.push(' ');
+                        text.push_str(&hint);
+                    }
+                    classify(&text, &mut hits);
                     // What a click would open: the one item that says more than the control.
                     let found = |hits: &[u8]| {
                         let words = hits.iter().filter(|&&h| h > 0).count();

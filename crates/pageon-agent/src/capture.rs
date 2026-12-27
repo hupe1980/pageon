@@ -216,6 +216,9 @@ pub struct NodeTreeSnapshot {
     /// Nodes that listen for `drop`: drop targets (pageon's, not CDP's).
     #[serde(skip_serializing_if = "RareBooleanData::is_empty")]
     pub is_drop_target: RareBooleanData,
+    /// Elements that draw a line through their text (pageon's, not CDP's).
+    #[serde(skip_serializing_if = "RareBooleanData::is_empty")]
+    pub is_struck: RareBooleanData,
     /// Controls under another element, and that element's node index (pageon's, not CDP's).
     #[serde(skip_serializing_if = "RareIntegerData::is_empty")]
     pub covered_by: RareIntegerData,

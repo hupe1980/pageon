@@ -1031,6 +1031,20 @@ impl Layout {
         Some(d == Display::inline() || d.is_contents() || d.is_none())
     }
 
+    /// Whether the element draws a line through its text (`<s>`, `<del>`, an old price).
+    pub fn strikes(&self, id: NodeId) -> bool {
+        use style::values::computed::TextDecorationLine;
+        self.bx(id)
+            .map(|b| &self.tree[b])
+            .filter(|n| n.is_element())
+            .and_then(|n| n.primary_styles())
+            .is_some_and(|s| {
+                s.get_text()
+                    .text_decoration_line
+                    .contains(TextDecorationLine::LINE_THROUGH)
+            })
+    }
+
     /// How a person sees the element's text beside the text before and after it.
     pub fn joints(&self, id: NodeId) -> Option<[Joint; 2]> {
         use style::values::generics::length::GenericMargin;

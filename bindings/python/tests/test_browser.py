@@ -434,6 +434,28 @@ def test_tabs_keep_their_pages(shop: Path, sandbox: bool) -> None:
 
 
 @pytest.mark.parametrize("sandbox", [True, False])
+def test_a_message_that_is_gone_again_is_in_the_outcome(tmp_path: Path, sandbox: bool) -> None:
+    page = (
+        "<button onclick=\"t.textContent='Could not save';setTimeout(()=>t.textContent='',300)\">"
+        "Save</button><p id=t></p>"
+    )
+    log = {
+        "version": 1,
+        "user_agent": "",
+        "exchanges": [_html("https://shop.test/", page)],
+        "clock": [1_800_000_000_000 + i * 1000 for i in range(256)],
+        "random": list(range(1, 65)),
+    }
+    rec = tmp_path / "briefly.rec.json"
+    rec.write_text(json.dumps(log))
+    with Browser(replay=rec, sandbox=sandbox, binary=BIN) as browser:
+        tab = browser.open("https://shop.test/")
+        outcome = tab.click(ref(tab.observe(full=True), "button", "Save"))
+        assert outcome.briefly == ["Could not save"]
+        assert 'shown briefly (page data) "Could not save"' in outcome.line
+
+
+@pytest.mark.parametrize("sandbox", [True, False])
 def test_a_popup_is_a_tab_until_it_closes_itself(tmp_path: Path, sandbox: bool) -> None:
     shop = (
         "<button onclick=\"open('https://id.test/')\">Sign in</button><p id=o>out</p>"

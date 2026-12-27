@@ -1,6 +1,6 @@
 //! Build the AX view, fit its lines to a token budget and render the result.
 
-use std::collections::{BTreeMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 
 use crate::budget::{Budget, Candidate, fit};
 use crate::capture::{AxNode, Capture, FrameState};
@@ -598,6 +598,8 @@ struct Walker<'a, 'b> {
     current: Option<(usize, usize)>,
     landmark: Option<(usize, usize)>,
     chrome: bool,
+    /// Of several alike the active one, by frame.
+    chosen: HashMap<usize, HashMap<usize, &'static str>>,
     /// Something nested deeper than [`MOST_NESTED`] was left out.
     cut: bool,
 }
@@ -616,7 +618,12 @@ fn append_text(previous: &mut String, next: &str, runs_on: bool) {
     }
     let b = decode(next);
     let gap = if runs_on { "" } else { " " };
-    *previous = format!("text {}", quote(&clip(&format!("{a}{gap}{b}"), MAX_TEXT)));
+    // One line through both.
+    let joined = match (a.strip_suffix("~~"), b.strip_prefix("~~")) {
+        (Some(x), Some(y)) if !x.is_empty() && !y.is_empty() => format!("{x}{gap}{y}"),
+        _ => format!("{a}{gap}{b}"),
+    };
+    *previous = format!("text {}", quote(&clip(&joined, MAX_TEXT)));
 }
 
 fn role_of(n: &AxNode) -> String {
@@ -663,6 +670,7 @@ impl<'a, 'b> Walker<'a, 'b> {
             current: None,
             landmark: None,
             chrome: false,
+            chosen: HashMap::new(),
             cut: false,
         }
     }
@@ -980,7 +988,10 @@ impl<'a, 'b> Walker<'a, 'b> {
                         ctx,
                         LineKind::Heading,
                         "heading",
-                        format!("{mark} {}", quote(&clip(&name, MAX_NAME))),
+                        format!(
+                            "{mark} {}",
+                            quote(&strike_in(frame, &children, clip(&name, MAX_NAME)))
+                        ),
                         None,
                     );
                     self.push(ctx, l, in_view);
@@ -1070,7 +1081,10 @@ impl<'a, 'b> Walker<'a, 'b> {
                     ctx,
                     kind,
                     word,
-                    format!("{word} {}", quote(&clip(&name, MAX_TEXT))),
+                    format!(
+                        "{word} {}",
+                        quote(&strike(frame, dom, clip(&name, MAX_TEXT)))
+                    ),
                     ctx.block,
                 );
                 l.runs_on = prop_true(node, RUNS_ON);
@@ -1231,7 +1245,12 @@ impl<'a, 'b> Walker<'a, 'b> {
             let prefix = dom.map(|d| name_prefix(&frame.dom[d], name)).unwrap_or("");
             text.push(' ');
             text.push_str(prefix);
-            text.push_str(&quote(&clip(name, MAX_NAME)));
+            let kids = node.child_ids.iter();
+            let kids = kids.filter_map(|k| frame.ax_by_id.get(k.as_str()).copied());
+            let kids: Vec<usize> = kids.collect();
+            text.push_str(&quote(&strike_in(frame, &kids, clip(name, MAX_NAME))));
+        } else if let Some(hint) = hint_at(frame, node, role) {
+            text.push_str(&format!(" hint:{hint}"));
         }
         if let Some(v) = displayed_value(node, role, name) {
             text.push_str(" =");
@@ -1260,7 +1279,15 @@ impl<'a, 'b> Walker<'a, 'b> {
             text.push(' ');
             text.push_str(state);
         }
+        if let Some(word) = dom.and_then(|d| self.chosen(f, d)) {
+            text.push_str(&format!(" class:{word}"));
+        }
         if let Some(n) = dom.map(|d| &frame.dom[d]) {
+            if n.attr("aria-current")
+                .is_some_and(|v| !matches!(v, "" | "false"))
+            {
+                text.push_str(" current");
+            }
             // Like the options of a combobox: what a click would show.
             if !n.holds.is_empty() {
                 let items: Vec<String> = n
@@ -1316,6 +1343,16 @@ impl<'a, 'b> Walker<'a, 'b> {
         let l = self.line(r, ctx, kind, label, text, None);
         self.push(ctx, l, in_view);
         true
+    }
+
+    /// The page's word for the active one of several, when `d` is it.
+    fn chosen(&mut self, f: usize, d: usize) -> Option<&'static str> {
+        let page = self.page;
+        self.chosen
+            .entry(f)
+            .or_insert_with(|| crate::hints::chosen(&page.frames[f]))
+            .get(&d)
+            .copied()
     }
 
     fn covering_ref(&mut self, f: usize, top: usize) -> Option<String> {
@@ -1725,6 +1762,55 @@ fn look_inside(frame: &crate::page::FramePage, children: &[usize], depth: u32, o
             look_inside(frame, &kids, depth + 1, out);
         }
     }
+}
+
+/// `~~text~~` when a line goes through it.
+fn strike(frame: &crate::page::FramePage, dom: Option<usize>, text: String) -> String {
+    if dom.is_some_and(|d| frame.dom[d].struck) {
+        format!("~~{text}~~")
+    } else {
+        text
+    }
+}
+
+/// A name with `~~` around the parts a line goes through.
+fn strike_in(frame: &crate::page::FramePage, children: &[usize], mut name: String) -> String {
+    if !frame.struck {
+        return name;
+    }
+    let mut from = 0;
+    let mut open: Vec<(usize, u32)> = children.iter().rev().map(|&c| (c, 0)).collect();
+    while let Some((c, depth)) = open.pop() {
+        let n = &frame.ax[c];
+        if role_of(n) == "StaticText" {
+            let struck = n
+                .backend_dom_node_id
+                .and_then(|b| frame.by_backend.get(&b))
+                .is_some_and(|&d| frame.dom[d].struck);
+            let text = name_of(n);
+            if struck
+                && !text.is_empty()
+                && let Some(at) = name.get(from..).and_then(|rest| rest.find(&text))
+            {
+                let at = from + at;
+                name.replace_range(at..at + text.len(), &format!("~~{text}~~"));
+                from = at + text.len() + 4;
+            }
+        } else if depth < 8 {
+            let kids = n.child_ids.iter().rev();
+            let kids = kids.filter_map(|k| frame.ax_by_id.get(k.as_str()));
+            open.extend(kids.map(|&k| (k, depth + 1)));
+        }
+    }
+    name
+}
+
+/// What the markup says about the control of `node`, which has no name.
+pub(crate) fn hint_at(frame: &crate::page::FramePage, node: &AxNode, role: &str) -> Option<String> {
+    let backend = node.backend_dom_node_id?;
+    let dom = *frame.by_backend.get(&backend)?;
+    let single = !CONTAINER.contains(&role);
+    single.then(|| crate::hints::hint(frame, dom)).flatten()
 }
 
 /// The name an author gave a card; its text follows below.

@@ -244,6 +244,12 @@ class Outcome:
         return bool(self.data.get("no_effect"))
 
     @property
+    def briefly(self) -> list[str]:
+        """Messages the action showed that were gone again when it returned, at most three:
+        page data."""
+        return list(self.data.get("briefly") or [])
+
+    @property
     def opened(self) -> str | None:
         """The id of the tab the action's popup was opened in (``"t2"``, now the last of
         ``browser.tabs``). The page that opened it stays current."""

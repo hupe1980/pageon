@@ -323,6 +323,8 @@ pub struct Engine {
     token: Option<v8::Global<v8::Value>>,
     handle: v8::IsolateHandle,
     pub(crate) code: crate::code::Code,
+    /// Set while an action runs.
+    pub(crate) watch: Option<crate::briefly::Watch>,
     /// Started with the first task.
     watchdog: Option<crate::watchdog::Watchdog>,
     // Last: handles above are released before the isolate goes.
@@ -781,6 +783,7 @@ impl Engine {
             next_handle: 0,
             token: None,
             code: Default::default(),
+            watch: None,
             watchdog: None,
         }
     }
@@ -1502,6 +1505,7 @@ impl Engine {
                 if until > now {
                     let wait = (until - now).ceil() as u64;
                     let (waited, came) = self.arrivals(env, wait);
+                    self.look(waited as f64);
                     let mut sh = self.shared.borrow_mut();
                     sh.now = if came {
                         (now + waited as f64).min(until)
@@ -1510,6 +1514,16 @@ impl Engine {
                     };
                     continue;
                 }
+            }
+            let ahead = {
+                let sh = self.shared.borrow();
+                sh.next_task()
+                    .map(|(key, _)| key.0 as f64 / 1000.0)
+                    .filter(|due| *due <= deadline)
+                    .map(|due| due - sh.now)
+            };
+            if let Some(ms) = ahead {
+                self.look(ms);
             }
             let next = {
                 let mut sh = self.shared.borrow_mut();
@@ -1533,6 +1547,9 @@ impl Engine {
             let Some(mut timer) = next else { break };
             tasks += 1;
             let realm = timer.realm;
+            if let Some(w) = self.watch.as_mut() {
+                w.others |= !timer.caused;
+            }
             timer.nesting = (timer.nesting + 1).min(crate::realm::MAX_NESTING);
             {
                 let mut sh = self.shared.borrow_mut();
@@ -2431,11 +2448,14 @@ impl Engine {
     /// Starts an agent's action: timers pending now are the page's own; timers set from
     /// here on, and timers those set, are the action's.
     pub fn begin_action(&mut self) {
-        let mut sh = self.shared.borrow_mut();
-        sh.uncaused = false;
-        for t in sh.timers.values_mut() {
-            t.caused = false;
+        {
+            let mut sh = self.shared.borrow_mut();
+            sh.uncaused = false;
+            for t in sh.timers.values_mut() {
+                t.caused = false;
+            }
         }
+        self.watch();
     }
 
     /// Changes to this engine's documents so far: edits (`Dom::edits`), and restyles that a

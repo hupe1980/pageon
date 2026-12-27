@@ -84,6 +84,10 @@ Content an agent should treat with care is marked:
 | --- | --- |
 | `hidden-text` | Present in the DOM but invisible to a person (transparent, zero-size, clipped or filtered away, or placed where no scrolling reaches): a classic prompt-injection carrier. A heading or status message no one sees is marked the same way. Markdown leaves it out. Accessible names still use visually hidden labels, as screen readers do |
 | `{"Lamps"\|"Chairs"\|+9}` | After `collapsed`: what [a click would open](#collapsed-content) |
+| `~~$99~~` | A line goes through the text: a price or a task that no longer holds. Markdown has it too |
+| `hint:cart` | On a control without a name: what its icon, `id` or address is called in the markup. A guess, never a name; `find` matches it |
+| `current` | The link to the page or step a person is on |
+| `class:active` | Of several alike, the one the markup calls `active`, `selected`, `current` or `checked` without telling screen readers |
 | `title:"…"` | After `disabled`: the tooltip, often the reason |
 | `flagged hidden-field` | An invisible editable field with no visible label; pageon refuses to act on it |
 | `== frame e8 … third-party` | A cross-origin frame; the lines after it are its content |

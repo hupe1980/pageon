@@ -751,6 +751,9 @@ pub struct Outcome {
     /// 2,000 characters: page data.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub copied: Option<String>,
+    /// Messages the action showed that were gone again when it returned (at most 3): page data.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub briefly: Vec<String>,
     /// What a drag did (HTML drag and drop, dropped or not; or the data of an intercepted
     /// drag).
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -854,6 +857,7 @@ impl Outcome {
             && self.file_chooser.is_none()
             && self.value.is_none()
             && self.copied.is_none()
+            && self.briefly.is_empty()
             && self.drag.is_none()
     }
 }
@@ -1025,6 +1029,13 @@ impl fmt::Display for Outcome {
             parts.push(format!(
                 "copied (page data) {}",
                 pageon_agent::quote::quote(c)
+            ));
+        }
+        if !self.briefly.is_empty() {
+            let texts = self.briefly.iter().map(|t| pageon_agent::quote::quote(t));
+            parts.push(format!(
+                "shown briefly (page data) {}",
+                texts.collect::<Vec<_>>().join(", ")
             ));
         }
         if let Some(r) = &self.tool_result {
@@ -2150,6 +2161,7 @@ impl<'s, E: Env> Tab<'s, E> {
         o.navigated = o.navigated.take().map(|u| self.redact(u));
         o.tool_result = o.tool_result.take().map(|r| self.redact(r));
         o.copied = o.copied.take().map(|c| self.redact(c));
+        o.briefly = o.briefly.drain(..).map(|t| self.redact(t)).collect();
         o.popups = o.popups.drain(..).map(|u| self.redact(u)).collect();
         if let Some(t) = &mut o.opened {
             t.url = self.redact(std::mem::take(&mut t.url));
@@ -2652,6 +2664,14 @@ impl<'s, E: Env> Tab<'s, E> {
             out.scrolled
                 .push(format!("scrolled to {},{}", now.0.round(), now.1.round()));
         }
+        for e in &engines {
+            let texts = e.borrow_mut().shown_briefly();
+            // Another page took the place of this one: a person reads that.
+            if !loaded {
+                out.briefly.extend(texts);
+            }
+        }
+        out.briefly.truncate(3);
         net.borrow_mut().cause = None;
         if !person && matches!(result, Ok(()) | Err(ActionError::Navigation(_))) {
             self.record_step(
