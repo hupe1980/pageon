@@ -20,7 +20,7 @@ pageon fetch https://shop.example --screenshot safe.png --mask        # untruste
 
 ## Set-of-marks
 
-`--marks` outlines every visible element and labels it with its ref from the `ax` view; the
+`--marks` outlines every visible control and labels it with its ref from the `ax` view; the
 legend goes to stdout (`button e7 "Log out"`). A vision model can answer `click e7`, and the
 action resolves to the same element.
 

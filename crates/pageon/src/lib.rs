@@ -46,6 +46,7 @@ pub mod challenge;
 mod config;
 #[doc(hidden)]
 pub mod content;
+mod convert;
 pub mod crawl;
 pub mod data;
 mod disclosure;
@@ -82,8 +83,9 @@ pub use approval::{
     ApprovalRequest, DecisionRequest, GuardRequest, approval_channel, guard_channel,
 };
 pub use config::{Config, ConfigError};
+pub use convert::{CONVERT_TIMEOUT, Converter, Converters};
 pub use error::{LoadError, Surface};
-pub use files::{Files, mime_type};
+pub use files::Files;
 pub use filter::{BlockList, FilterRequest, RequestFilter};
 pub use frames::{Frame, FrameState, MAX_DEPTH, MAX_FRAMES};
 pub use guard::{CommandGuard, GUARD_TIMEOUT};
@@ -92,6 +94,7 @@ pub use pageon_agent::Filter;
 pub use pageon_agent::{Budget, Capture, Episode, Mode, Target, Tokenizer};
 pub use pageon_dom::{Namespace, NodeId, QuirksMode};
 pub use pageon_env::Loopback;
+pub use pageon_env::media_type;
 pub use pageon_env::{
     Env, Identity, Limits, Live, Platform, Profile, Purpose, Recording, Replay, Request,
 };

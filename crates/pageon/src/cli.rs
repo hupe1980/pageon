@@ -290,7 +290,7 @@ pub enum SessionCommand {
     Screenshot {
         /// The image file (.png, .jpg).
         file: PathBuf,
-        /// Label every visible element with its ref.
+        /// Label every visible control with its ref.
         #[arg(long)]
         marks: bool,
         /// Paint over third-party frames and text a person cannot read.

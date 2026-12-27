@@ -92,7 +92,8 @@ pub(crate) fn facts<E: Env>(tab: &mut Tab<'_, E>) -> PageFacts {
     let viewport = Viewport::default();
     let all = Budget::o200k(1 << 24);
     let capture = tab.doc.capture(viewport);
-    let found = tab.episode.elements(&capture);
+    let mut found = tab.episode.elements(&capture);
+    found.retain(|e| e.control);
     let layout = tab.doc.layout(viewport);
     let nodes: Vec<Option<(usize, NodeId)>> =
         found.iter().map(|e| tab.doc.node_for(&e.target)).collect();

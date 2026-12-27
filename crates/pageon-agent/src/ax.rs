@@ -712,6 +712,14 @@ impl<'a, 'b> Walker<'a, 'b> {
             }
             LineKind::Text if line.role == "status" && in_view => 2,
             LineKind::HiddenText => 8,
+            // Seen, not used: as text is.
+            LineKind::Element if is_media(&line.role) => {
+                if in_view {
+                    3
+                } else {
+                    6
+                }
+            }
             LineKind::Element
             | LineKind::Container
             | LineKind::FrameOpen
@@ -845,6 +853,13 @@ impl<'a, 'b> Walker<'a, 'b> {
             return;
         }
         let takes = takes_clicks(frame, &role, &name, dom, &children, ctx);
+        if takes == Takes::Nothing
+            && !ctx.suppress_text
+            && let Some(word) = media(frame, &role, &name, node, dom, &children)
+            && self.element(f, node, word, &name, key.as_ref(), dom, ctx, in_view, false)
+        {
+            return;
+        }
         if node.ignored {
             // An icon that screen readers skip, with a handler.
             if takes == Takes::Whole
@@ -1251,6 +1266,14 @@ impl<'a, 'b> Walker<'a, 'b> {
             text.push_str(&quote(&strike_in(frame, &kids, clip(name, MAX_NAME))));
         } else if let Some(hint) = hint_at(frame, node, role) {
             text.push_str(&format!(" hint:{hint}"));
+        }
+        if matches!(role, "video" | "audio")
+            && let Some(d) = dom
+        {
+            let languages = captions(frame, d);
+            if !languages.is_empty() {
+                text.push_str(&format!(" captions:{}", languages.join(",")));
+            }
         }
         if let Some(v) = displayed_value(node, role, name) {
             text.push_str(" =");
@@ -1762,6 +1785,65 @@ fn look_inside(frame: &crate::page::FramePage, children: &[usize], depth: u32, o
             look_inside(frame, &kids, depth + 1, out);
         }
     }
+}
+
+/// The smaller side from which on a picture without a name is content, in CSS pixels: smaller
+/// ones are mostly icons and spacers.
+const PICTURE: f64 = 64.0;
+
+/// Whether a line of this role is for something to see or hear, not to act on.
+pub(crate) fn is_media(role: &str) -> bool {
+    matches!(role, "image" | "canvas" | "video" | "audio")
+}
+
+/// What a person sees or hears here that is no text: a picture, `canvas`, video or audio.
+/// Decoration (`alt=""`) has no line, nor has what stands beside its text in one element.
+fn media(
+    frame: &crate::page::FramePage,
+    role: &str,
+    name: &str,
+    node: &AxNode,
+    dom: Option<usize>,
+    children: &[usize],
+) -> Option<&'static str> {
+    let d = dom?;
+    let n = &frame.dom[d];
+    let word = match n.name.as_str() {
+        "video" => "video",
+        "audio" => "audio",
+        "canvas" => "canvas",
+        _ if role == "image" && !node.ignored => "image",
+        _ => return None,
+    };
+    let bounds = n.layout.as_ref()?.bounds;
+    if n.attr("aria-hidden") == Some("true") || !descendant_text(frame, children).is_empty() {
+        return None;
+    }
+    // A drawing in the page without a name is mostly a logo or an ornament.
+    let large = bounds.w.min(bounds.h) >= PICTURE && n.name != "svg";
+    (!name.is_empty() || large || word == "audio").then_some(word)
+}
+
+/// The languages of the captions and subtitles that a player names, at most six.
+fn captions<'n>(frame: &'n crate::page::FramePage, d: usize) -> Vec<&'n str> {
+    let mut out = Vec::new();
+    for n in frame.dom.iter().skip(d + 1).take(24) {
+        if n.parent.is_none_or(|p| p < d) || out.len() == 6 {
+            break;
+        }
+        let kind = n.attr("kind").unwrap_or("subtitles");
+        if n.name != "track" || !matches!(kind, "captions" | "subtitles") {
+            continue;
+        }
+        let language = n.attr("srclang").unwrap_or_default();
+        let clean = |b: u8| b.is_ascii_alphanumeric() || b == b'-';
+        let known = (1..=12).contains(&language.len()) && language.bytes().all(clean);
+        let language = if known { language } else { "yes" };
+        if !out.contains(&language) {
+            out.push(language);
+        }
+    }
+    out
 }
 
 /// `~~text~~` when a line goes through it.

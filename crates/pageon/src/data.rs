@@ -275,12 +275,20 @@ impl Schema {
     }
 }
 
+/// What `css` selects in an item: `None` is the item itself, `:scope`.
+fn within(css: &str, path: &str) -> Result<Option<Selector>, String> {
+    if css.trim() == ":scope" {
+        return Ok(None);
+    }
+    selector(css, path).map(Some)
+}
+
 impl Field {
     fn parse(v: &Value, path: &str, depth: usize) -> Result<Self, String> {
         let o = match v {
             Value::String(s) => {
                 return Ok(Self {
-                    css: Some(selector(s, path)?),
+                    css: within(s, path)?,
                     attr: None,
                     kind: Kind::Text,
                     all: false,
@@ -307,7 +315,7 @@ impl Field {
                 Some(_) => Err(format!("{path}.{k}: a string")),
             }
         };
-        let css = string("css")?.map(|s| selector(s, path)).transpose()?;
+        let css = string("css")?.map_or(Ok(None), |s| within(s, path))?;
         let attr = string("attr")?.map(|a| a.trim().to_ascii_lowercase());
         let kind = match string("type")? {
             None | Some("text") => Kind::Text,
@@ -799,6 +807,7 @@ mod tests {
             "url": {"css": "a", "type": "url"},
             "add": {"css": "button", "type": "ref"},
             "tags": {"css": ".t", "all": true},
+            "class": {"css": ":scope", "attr": "class"},
             "missing": ".nope"
         }}))
         .unwrap_or_else(|e| panic!("{e}"));
@@ -810,6 +819,7 @@ mod tests {
         assert_eq!(recs[0]["url"], "https://shop.test/p/1");
         assert_eq!(recs[0]["add"], "e1");
         assert_eq!(recs[0]["tags"], json!([]));
+        assert_eq!(recs[0]["class"], "p", ":scope is the item");
         assert_eq!(recs[1]["name"], "Blue shoe", "hidden text stays out");
         assert_eq!(recs[1]["url"], Value::Null, "javascript: is no URL");
         assert_eq!(recs[1]["tags"], json!(["a", "b"]));

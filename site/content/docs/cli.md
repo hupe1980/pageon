@@ -215,6 +215,7 @@ Saves one site as Markdown, politely and within limits (`--limit` 100, `--depth`
 | `--approve` | Ask on the terminal before every write (`fetch`, `replay --live`, `workflow run`) |
 | `--block FILE` | Do not send the requests an [ad block list](@/docs/security.md#block-ads-and-trackers) names, such as EasyList. Repeat for more lists |
 | `--guard COMMAND` | Ask a program about requests ([guard](@/docs/security.md#guard)) |
+| `--convert TYPE=COMMAND` | Read opened files of a type, such as `audio/*`, with a [program](@/docs/documents.md#converters) that prints Markdown. Repeat for more types |
 | `--secret NAME@ORIGIN` | A [secret](@/docs/secrets.md) from `PAGEON_SECRET_<NAME>`, bound to an origin; `NAME:totp@ORIGIN` for TOTP |
 | `--file NAME@ORIGIN=PATH` | A file the agent may upload by name, only to that origin |
 | `--state FILE` · `--save-state FILE` | Start from / save cookies and localStorage (Playwright `storageState`) |

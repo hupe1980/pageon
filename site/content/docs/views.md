@@ -57,6 +57,11 @@ inside them.
 - **Clickable elements** that are no button or link are `clickable eN "Berlin"`: a script listens
   on them for a click, or the hand cursor starts there. A card or a heading that takes clicks has
   its content on the lines below, one level deeper.
+- **Pictures, video and sound** have a ref too: `image e3 alt:"Revenue by quarter"`,
+  `canvas e4`, `video e5 "Talk" captions:en,de`, `audio e6`. Take a screenshot of the ref to see it.
+  Decoration (`alt=""`), icons without a name and what a link or button already names are not listed.
+  Markdown links the file of a video or audio and its captions, which
+  [open as text](@/docs/documents.md).
 - **Drop targets** (columns, drop zones) are `droptarget eN "Done"`, under their heading.
 
 ## Refs

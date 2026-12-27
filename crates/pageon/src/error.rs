@@ -32,6 +32,8 @@ pub enum LoadError {
     TooManyRedirects(Vec<String>),
     /// Replay: the recording has no entry for a request.
     ReplayMiss(String),
+    /// An operator's converter did not turn the file into text.
+    Converter(String),
     /// A local file could not be read.
     Io(String),
     /// A requested local document does not exist.
@@ -66,6 +68,7 @@ pub enum Surface {
 #[derive(Clone, Copy)]
 pub(crate) enum Fix {
     Files,
+    Convert,
     Private,
     Loopback,
     Robots,
@@ -97,6 +100,7 @@ impl Fix {
             Rust => rust.to_owned(),
         };
         match self {
+            Self::Convert => option("--convert 'TYPE=COMMAND'", "use Browser(convert={\"TYPE\": \"COMMAND\"})", "name a program with Config::convert"),
             Self::Files => option("--allow-files", "use Browser(allow_files=True) for trusted files", "set LoadOptions::allow_files for trusted files"),
             Self::Loopback if surface == Cli => "use --local for one trusted development server or --private-network loopback for multiple local ports".into(),
             Self::Loopback => option("--private-network loopback for a trusted local app", "use Browser(private_network=\"loopback\") for a trusted local app", "set LoadOptions::loopback to Loopback::Any for a trusted local app"),
@@ -183,22 +187,47 @@ impl LoadError {
             Self::Timeout(_) => Fix::Timeout.render(surface),
             Self::TooLarge(_) => Fix::MaxBytes.render(surface),
             Self::UnsupportedContentType(_) | Self::UnsupportedFile(_, _) => {
-                "pageon reads HTML, PDF, Word (.docx), Markdown and plain text; open other files with a dedicated tool".into()
+                format!(
+                    "pageon reads HTML, PDF, Word (.docx), Markdown, captions and plain text; for other files, {}",
+                    Fix::Convert.render(surface)
+                )
             }
             Self::TooManyRedirects(_) => {
                 "open the last URL of the chain directly, or report the loop to the site".into()
             }
             Self::ReplayMiss(_) => Fix::Record.render(surface),
             Self::NoSuchFile(_) => "check the path or supply an absolute file URL".into(),
+            Self::Converter(_) => {
+                "run the command of --convert by hand with the file as its input".into()
+            }
             Self::Io(_) => "check that the file exists and is readable".into(),
-            Self::Blocked { url,reason } if reason.contains("private network") && crate::Loopback::Any.allows_request(url) => Fix::Loopback.render(surface),
-            Self::Blocked { reason, .. } if reason.contains("private network") => Fix::Private.render(surface),
-            Self::Blocked { reason, .. } if reason.starts_with("robots.txt") => Fix::Robots.render(surface),
-            Self::Blocked { reason, .. } if reason.starts_with("policy: writes are held") => Fix::Write.render(surface),
-            Self::Blocked { reason, .. } if reason.starts_with("policy") => Fix::Origin.render(surface),
-            Self::Blocked {reason,..} if reason.starts_with("loopback access requires") => "use a direct connection for a trusted local app".into(),
-            Self::Blocked { .. } => "inspect the blocked destination and the page's access policy".into(),
-            Self::Sandbox(_) => "check the host sandbox setup and retry with isolation enabled".into(),
+            Self::Blocked { url, reason }
+                if reason.contains("private network")
+                    && crate::Loopback::Any.allows_request(url) =>
+            {
+                Fix::Loopback.render(surface)
+            }
+            Self::Blocked { reason, .. } if reason.contains("private network") => {
+                Fix::Private.render(surface)
+            }
+            Self::Blocked { reason, .. } if reason.starts_with("robots.txt") => {
+                Fix::Robots.render(surface)
+            }
+            Self::Blocked { reason, .. } if reason.starts_with("policy: writes are held") => {
+                Fix::Write.render(surface)
+            }
+            Self::Blocked { reason, .. } if reason.starts_with("policy") => {
+                Fix::Origin.render(surface)
+            }
+            Self::Blocked { reason, .. } if reason.starts_with("loopback access requires") => {
+                "use a direct connection for a trusted local app".into()
+            }
+            Self::Blocked { .. } => {
+                "inspect the blocked destination and the page's access policy".into()
+            }
+            Self::Sandbox(_) => {
+                "check the host sandbox setup and retry with isolation enabled".into()
+            }
         }
     }
 
@@ -230,6 +259,7 @@ impl fmt::Display for LoadError {
             Self::TooManyRedirects(c) => write!(f, "more than 20 redirects: {}", c.join(" → ")),
             Self::ReplayMiss(what) => write!(f, "no recorded {what}"),
             Self::NoSuchFile(path) => write!(f, "no such file: {path}"),
+            Self::Converter(m) => write!(f, "converter {m}"),
             Self::Io(m) => write!(f, "could not read the file: {m}"),
             Self::Blocked { url, reason } => write!(f, "blocked {url}: {reason}"),
             Self::Sandbox(m) => write!(f, "sandbox: {m}"),
@@ -247,6 +277,7 @@ impl From<NetError> for LoadError {
             NetError::Timeout(d) => Self::Timeout(d.as_secs()),
             NetError::TooLarge(n) => Self::TooLarge(n),
             NetError::Io(m) => Self::Io(m),
+            NetError::Converter(m) => Self::Converter(m),
             NetError::NoSuchFile(path) => Self::NoSuchFile(path),
             NetError::ReplayMiss(w) => Self::ReplayMiss(w),
             NetError::NoSecret(m) => Self::Network(format!("no secret: {m}")),

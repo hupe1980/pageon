@@ -15,6 +15,8 @@ use crate::{Effect, Files, Policy, Secret, Secrets};
 pub enum ConfigError {
     /// A block list that cannot be read.
     Block(String),
+    /// A converter that names no type or no command.
+    Converter(String),
     /// An origin without a scheme, or not an origin.
     Origin(String),
     /// A secret spec, or its value missing from the environment.
@@ -43,6 +45,9 @@ impl ConfigError {
         match self {
             Self::Block(_) => {
                 "name a list in Adblock Plus syntax, such as EasyList (https://easylist.to)".into()
+            }
+            Self::Converter(_) => {
+                "write converters as TYPE=COMMAND, e.g. 'audio/*=transcribe'".into()
             }
             Self::Origin(_) => "write origins with their scheme: https://shop.example".into(),
             Self::Secret(_) => {
@@ -83,6 +88,7 @@ impl ConfigError {
 impl fmt::Display for ConfigError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
+            Self::Converter(spec) => write!(f, "{spec:?} is no TYPE=COMMAND"),
             Self::Block(m)
             | Self::Origin(m)
             | Self::Secret(m)
@@ -139,6 +145,7 @@ pub struct Config {
     files: Vec<(String, PathBuf, Vec<String>)>,
     file_specs: Vec<String>,
     guard: Option<Guard>,
+    converters: Vec<String>,
     approver: Option<Approver>,
     hold_writes: bool,
     /// A page's own background writes may leave; off for crawls, which only read.
@@ -166,6 +173,7 @@ impl Default for Config {
             files: Vec::new(),
             file_specs: Vec::new(),
             guard: None,
+            converters: Vec::new(),
             approver: None,
             hold_writes: false,
             page_writes: true,
@@ -195,6 +203,7 @@ impl fmt::Debug for Config {
             .field("files", &self.files)
             .field("file_specs", &self.file_specs)
             .field("guard", &self.guard.is_some())
+            .field("converters", &self.converters)
             .field("approver", &self.approver.is_some())
             .field("hold_writes", &self.hold_writes)
             .field("record", &self.record)
@@ -290,6 +299,20 @@ impl Config {
     pub fn file_spec(mut self, spec: impl Into<String>) -> Self {
         self.file_specs.push(spec.into());
         self
+    }
+
+    /// A program that turns opened files of a type into Markdown: `TYPE=COMMAND`, such as
+    /// `audio/*=transcribe`. The first that takes a type is used.
+    pub fn convert(mut self, spec: impl Into<String>) -> Self {
+        self.converters.push(spec.into());
+        self
+    }
+
+    fn all_converters(&self) -> Result<Vec<crate::Converter>, ConfigError> {
+        let one = |s: &String| {
+            crate::Converter::parse(s).ok_or_else(|| ConfigError::Converter(s.clone()))
+        };
+        self.converters.iter().map(one).collect()
     }
 
     /// A program asked about every request but reads of known origins (see the guard
@@ -424,6 +447,7 @@ impl Config {
                 "a session records or replays, not both".into(),
             ));
         }
+        self.all_converters()?;
         let mut warnings = Vec::new();
         if let Some(t) = &self.signature_tag {
             pageon_env::check_tag(t).map_err(ConfigError::Identity)?;
@@ -492,6 +516,7 @@ impl Config {
         let secrets = self.all_secrets()?;
         let files = self.all_files()?;
         let env = crate::crawl::warc::Warc::new(self.live()?, archive);
+        let env = crate::Converters::new(env, self.all_converters()?);
         Ok(self.guarded(scope, &env, &secrets, &files, job)?.0)
     }
 
@@ -558,7 +583,7 @@ impl Config {
             return Ok(self.guarded(scope, &env, &secrets, &files, job)?.0);
         }
         let scope = scope.live();
-        let live = self.live()?;
+        let live = crate::Converters::new(self.live()?, self.all_converters()?);
         let Some(path) = &self.record else {
             if keep {
                 let rec = Recording::new(live).with_body_limit(KEEP_LIMIT);

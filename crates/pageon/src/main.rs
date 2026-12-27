@@ -594,7 +594,7 @@ struct PaintArgs {
     /// The whole page instead of the viewport (capped at 16384 px).
     #[arg(long, requires = "screenshot")]
     full_page: bool,
-    /// Set-of-marks: outline and label every visible element with its ref; the legend goes
+    /// Set-of-marks: outline and label every visible control with its ref; the legend goes
     /// to stdout.
     #[arg(long, requires = "screenshot")]
     marks: bool,
@@ -690,6 +690,10 @@ struct SessionArgs {
     /// per line on its stdout; it fails closed.
     #[arg(long, value_name = "COMMAND", env = "PAGEON_GUARD")]
     guard: Option<String>,
+    /// Read opened files of a type with this program: it gets the file on its stdin and prints
+    /// Markdown, such as `audio/*=transcribe` or `application/pdf=ocr` (repeatable).
+    #[arg(long, value_name = "TYPE=COMMAND", conflicts_with = "replay")]
+    convert: Vec<String>,
     /// Sign every request with this identity (Web Bot Auth; `pageon identity new`).
     #[arg(long, value_name = "FILE", env = "PAGEON_IDENTITY")]
     identity: Option<PathBuf>,
@@ -951,6 +955,9 @@ fn prepare_with_output(s: &SessionArgs, output: Option<&mut Output>) -> Result<P
     }
     for spec in &s.staged_file {
         config = config.file_spec(spec);
+    }
+    for spec in &s.convert {
+        config = config.convert(spec);
     }
     if let Some(g) = &s.guard {
         config = config.guard(g);

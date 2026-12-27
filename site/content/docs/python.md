@@ -142,6 +142,7 @@ For an app on this machine, use `Browser(local="localhost:3000")`: the session r
 | `secrets` | `[Secret("shop", "https://shop.example")]`; the value comes from `PAGEON_SECRET_SHOP` or `value=`, and `totp=True` takes a seed ([secrets](@/docs/secrets.md)) |
 | `files` | `[File("cv", "./cv.pdf", "https://jobs.example")]`: files the agent may upload by name |
 | `block` | [Ad block lists](@/docs/security.md#block-ads-and-trackers): a path or several |
+| `convert` | [Programs](@/docs/documents.md#converters) that read files pageon does not: `{"audio/*": "transcribe"}` |
 | `guard` | A [guard](@/docs/security.md#guard) command |
 | `state`, `save_state` | Playwright `storageState` files |
 | `record`, `replay` | Record the session, or serve one offline |

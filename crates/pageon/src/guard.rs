@@ -210,7 +210,7 @@ impl Drop for CommandGuard {
 
 // A shell pipeline can leave grandchildren holding both pipes. Signal the
 // dedicated group before reaping its leader, while its PID is still reserved.
-fn stop(child: &mut Child) {
+pub(crate) fn stop(child: &mut Child) {
     use rustix::process::{Pid, Signal, kill_process_group};
     let _ = kill_process_group(Pid::from_child(child), Signal::KILL);
     let _ = child.kill();

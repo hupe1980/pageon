@@ -5,7 +5,7 @@ from __future__ import annotations
 import os
 import shutil
 import sysconfig
-from collections.abc import Iterable
+from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, field
 from ipaddress import ip_address
 from pathlib import Path
@@ -133,6 +133,7 @@ def arguments(
     passkeys: StrPath | None,
     robots: Literal["respect", "ignore"] | None,
     guard: str | None,
+    convert: Mapping[str, str] | None,
     allow_javascript_exec: bool,
     sign_ins: StrPath | Iterable[StrPath],
     ui: bool,
@@ -194,6 +195,7 @@ def arguments(
         "--crawl-identity": crawl_identity,
     }
     values += [(flag, None if path is None else _path(path)) for flag, path in paths.items()]
+    values += [("--convert", f"{kind}={command}") for kind, command in (convert or {}).items()]
     values += [("--block", path) for path in _many(block)]
     values += [("--sign-in", path) for path in _many(sign_ins)]
     values += [("--origin", origin) for origin in origins or ()]

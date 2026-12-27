@@ -512,8 +512,11 @@ pub(crate) fn fetch(
             .starts_with("attachment")
     });
     // Markdown without a charset is UTF-8 (as `llms.txt` and READMEs are written).
-    let charset = encoding::charset_param(&content_type)
-        .or((kind == Some(crate::documents::Kind::Markdown)).then_some("utf-8"));
+    let charset = encoding::charset_param(&content_type).or(matches!(
+        kind,
+        Some(crate::documents::Kind::Markdown | crate::documents::Kind::Captions)
+    )
+    .then_some("utf-8"));
     // A document read as a page: its HTML, what it was read from and its page count.
     let converted = match kind {
         Some(k) if !attachment && !html => convert(k, &response.body, charset).map(|(h, pages)| {
@@ -522,7 +525,9 @@ pub(crate) fn fetch(
                 && net.borrow().prefer_markdown;
             (
                 h,
-                if server {
+                if response.header(crate::convert::CONVERTED).is_some() {
+                    Some("converted")
+                } else if server {
                     Some("server-markdown")
                 } else {
                     k.source()
@@ -796,5 +801,6 @@ fn convert(
         Kind::Docx => documents::docx(body).ok().map(|h| (h, 0)),
         Kind::Markdown => Some((documents::markdown(&decoded()), 0)),
         Kind::Text => Some((documents::text(&decoded()), 0)),
+        Kind::Captions => Some((documents::captions(&decoded()), 0)),
     }
 }

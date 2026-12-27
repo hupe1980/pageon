@@ -193,7 +193,7 @@ and `virtual_ms` (the page's clock while it settled). Recordings keep it per ste
 
 ## Screenshots for vision models
 
-`browser_screenshot {"marks": true}` returns the image with every visible element labelled by
+`browser_screenshot {"marks": true}` returns the image with every visible control labelled by
 its ref, plus a legend, so a vision model can answer `click e14`. `{"mask": true}` paints over
 third-party frames and text a person cannot read.
 

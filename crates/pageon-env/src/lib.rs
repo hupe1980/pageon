@@ -24,6 +24,7 @@ pub use deadline::{PayloadBudget, command_remaining, with_deadline};
 mod identity;
 mod import;
 mod live;
+mod media;
 mod no_vary_search;
 mod profile;
 mod realtime;
@@ -61,6 +62,7 @@ pub fn write_private(path: impl AsRef<std::path::Path>, bytes: &[u8]) -> std::io
     options.open(path)?.write_all(bytes)
 }
 pub use live::Live;
+pub use media::media_type;
 pub use profile::{Navigator, Platform, Profile, UaData, brand_header, chrome, chrome_brands};
 pub use record::{Completion, Exchange, Log, Recording};
 pub use redact::{REDACTED, redact_params};
@@ -311,6 +313,8 @@ pub enum NetError {
     /// Refused before connecting: the destination is on the private network, or the egress
     /// policy refused it.
     Blocked(String),
+    /// An operator's converter did not turn a file into text.
+    Converter(String),
     /// No secret by this name, or not for this origin.
     NoSecret(String),
 }
@@ -329,6 +333,7 @@ impl fmt::Display for NetError {
             Self::Io(m) => write!(f, "could not read the file: {m}"),
             Self::ReplayMiss(what) => write!(f, "no recorded {what}"),
             Self::Blocked(what) => write!(f, "blocked: {what}"),
+            Self::Converter(m) => write!(f, "converter {m}"),
             Self::NoSecret(what) => write!(f, "no secret: {what}"),
         }
     }

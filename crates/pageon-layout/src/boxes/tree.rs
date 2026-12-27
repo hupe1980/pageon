@@ -874,9 +874,10 @@ impl Build<'_> {
 
 /// Elements whose box, or whose children's boxes, construction makes its own way: never
 /// adopted, and their children neither.
-const SPECIAL_TAGS: [&str; 18] = [
+const SPECIAL_TAGS: [&str; 19] = [
     "fieldset", "legend", "details", "summary", "button", "select", "option", "optgroup",
-    "datalist", "input", "textarea", "img", "iframe", "svg", "video", "canvas", "object", "embed",
+    "datalist", "input", "textarea", "img", "iframe", "svg", "video", "audio", "canvas", "object",
+    "embed",
 ];
 
 /// Attributes layout reads.

@@ -102,7 +102,7 @@ pub struct ScreenshotOptions {
     pub scale: f32,
     /// Format.
     pub format: Format,
-    /// Set-of-marks: outline and label every visible element that has a ref.
+    /// Set-of-marks: outline and label every visible control with its ref.
     pub marks: bool,
     /// A token budget: the image (and legend) is downscaled to fit, never below scale 0.25.
     pub budget: Option<Budget>,
@@ -748,10 +748,11 @@ impl<E: Env> Tab<'_, E> {
         notes.extend(failed);
     }
 
-    /// The marks of an area: elements with refs that are visible, not covered, and inside.
+    /// The marks of an area: controls that are visible, not covered, and inside.
     fn marks(&mut self, area: Rect) -> Vec<marks::Mark> {
         let capture = self.doc.capture(viewport());
-        let elements = self.episode.elements(&capture);
+        let mut elements = self.episode.elements(&capture);
+        elements.retain(|e| e.control);
         // A fresh capture can have thousands of refs. Index each participating
         // frame once, including the node generation in every lookup.
         let docs = crate::capture::frame_documents(&self.doc);

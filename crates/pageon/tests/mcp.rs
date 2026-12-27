@@ -586,7 +586,9 @@ fn screenshots_through_mcp() {
         let legend = r["structuredContent"]["legend"]
             .as_str()
             .unwrap_or_default();
-        assert!(legend.contains(r#"button e1 "Buy""#), "{legend}");
+        assert!(legend.contains(r#"button e2 "Buy""#), "{legend}");
+        // A mark is for what one can act on.
+        assert!(!legend.contains("image"), "{legend}");
         let t = r["content"][1]["text"].as_str().unwrap_or_default();
         assert!(t.contains("1 images loaded"), "{t}");
         let r = s.call("browser_screenshot", json!({"ref": "e1", "format": "jpeg"}));

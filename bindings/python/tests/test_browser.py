@@ -1152,3 +1152,17 @@ def test_markdown_counts_what_it_leaves_out(tmp_path: Path) -> None:
         short = tab.view()
         assert "Lamps" not in short and "whole_page" in short.splitlines()[-1]
         assert "Lamps" in tab.view(whole_page=True)
+
+
+def test_a_converter_reads_what_pageon_does_not(tmp_path: Path) -> None:
+    sound = tmp_path / "talk.mp3"
+    sound.write_bytes(b"12345")
+    convert = {"audio/*": "echo '# Talk'; echo; wc -c"}
+    with Browser(convert=convert, allow_files=True, binary=BIN) as browser:
+        view = browser.open(sound.as_uri()).observe(full=True)
+        assert "source:converted" in view and '# "Talk"' in view and '"5"' in view
+    with (
+        pytest.raises(pageon.PageonError, match="TYPE=COMMAND"),
+        Browser(convert={"audio": "x"}, binary=BIN) as browser,
+    ):
+        browser.open("https://shop.test/")

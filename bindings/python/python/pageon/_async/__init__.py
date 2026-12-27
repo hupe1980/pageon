@@ -61,6 +61,7 @@ class AsyncBrowser:
         approve: bool = False,
         ui: bool = False,
         guard: str | None = None,
+        convert: Mapping[str, str] | None = None,
         cross_site_writes: Literal["allow", "refuse"] = "allow",
         block: StrPath | Iterable[StrPath] = (),
         dialogs: Dialogs = "dismiss",
@@ -100,6 +101,7 @@ class AsyncBrowser:
             approve=approve,
             ui=ui,
             guard=guard,
+            convert=convert,
             cross_site_writes=cross_site_writes,
             block=block,
             dialogs=dialogs,
@@ -790,7 +792,7 @@ class AsyncTab:
         mask: bool = False,
         ref: str | None = None,
     ) -> Screenshot:
-        """The page as an image; ``marks=True`` labels every visible element with its ref;
+        """The page as an image; ``marks=True`` labels every visible control with its ref;
         ``mask=True`` paints over third-party frames and text a person cannot read. With ``ref``
         only that element, with ``provenance`` (where its pixels come from)."""
         args: Json = {"marks": marks, "full_page": full_page, "format": format, "mask": mask}

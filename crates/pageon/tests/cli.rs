@@ -92,7 +92,7 @@ fn exit_codes_and_guidance() {
             "pdf",
             log(vec![bytes("https://a.test/", "application/pdf", b"%PDF")]),
             3,
-            "dedicated tool",
+            "--convert",
         ),
         ("miss", log(vec![]), 5, "--record"),
         (

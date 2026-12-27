@@ -68,30 +68,6 @@ impl<E: Env> Files<E> {
     }
 }
 
-/// The MIME type a picked file gets, by extension.
-pub fn mime_type(name: &str) -> &'static str {
-    let ext = name
-        .rsplit_once('.')
-        .map(|(_, e)| e.to_ascii_lowercase())
-        .unwrap_or_default();
-    match ext.as_str() {
-        "pdf" => "application/pdf",
-        "png" => "image/png",
-        "jpg" | "jpeg" => "image/jpeg",
-        "gif" => "image/gif",
-        "webp" => "image/webp",
-        "svg" => "image/svg+xml",
-        "txt" => "text/plain",
-        "csv" => "text/csv",
-        "json" => "application/json",
-        "html" | "htm" => "text/html",
-        "zip" => "application/zip",
-        "docx" => "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
-        "xlsx" => "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-        _ => "application/octet-stream",
-    }
-}
-
 impl<E: Env> Env for Files<E> {
     fn wraps(&self) -> Option<&dyn Env> {
         Some(&self.inner)
@@ -159,7 +135,7 @@ impl<E: Env> Env for Files<E> {
             .map(|n| n.to_string_lossy().into_owned())
             .unwrap_or_else(|| key.to_string());
         Ok(StagedFile {
-            content_type: mime_type(&base).to_string(),
+            content_type: pageon_env::media_type(&base).to_string(),
             name: base,
             bytes,
         })

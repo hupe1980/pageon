@@ -872,21 +872,9 @@ fn read_file(path: &str, limits: Limits) -> Result<Response, NetError> {
         ));
     }
     let body = read_file_body(file, meta.len(), limits.max_bytes)?;
-    let lower = path.to_ascii_lowercase();
-    let ct = if lower.ends_with(".html") || lower.ends_with(".htm") || lower.ends_with(".xhtml") {
-        "text/html"
-    } else if lower.ends_with(".md") || lower.ends_with(".markdown") {
-        "text/markdown"
-    } else if lower.ends_with(".txt") {
-        "text/plain"
-    } else if lower.ends_with(".pdf") {
-        "application/pdf"
-    } else {
-        "application/octet-stream"
-    };
     Ok(Response {
         status: 200,
-        headers: vec![("content-type".into(), ct.into())],
+        headers: vec![("content-type".into(), crate::media_type(&path).into())],
         body,
         cache: CacheUse::Network,
     })

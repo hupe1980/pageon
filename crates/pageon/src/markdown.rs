@@ -803,7 +803,7 @@ impl Md<'_> {
         self.sight = Sight::Page;
         let dom = self.dom;
         let (mut links, mut words) = ([0usize; PARTS.len()], [0usize; PARTS.len()]);
-        let (mut fields, mut unseen) = (0usize, 0usize);
+        let (mut fields, mut unseen, mut pictures) = (0usize, 0usize, 0usize);
         let mut path: Vec<At> = Vec::new();
         let mut mute = None;
         for e in dom.traverse(dom.root()) {
@@ -867,6 +867,7 @@ impl Md<'_> {
                             {
                                 links[part.unwrap_or(PARTS.len() - 1)] += 1;
                             }
+                            pictures += usize::from(seen && read && self.unnamed_picture(id));
                             path.push(At {
                                 id,
                                 seen,
@@ -892,6 +893,9 @@ impl Md<'_> {
         if fields > 0 {
             out.push(many(fields, "field"));
         }
+        if pictures > 0 {
+            out.push(format!("{} without a text", many(pictures, "picture")));
+        }
         if unseen > 0 && !hidden {
             out.push(many(unseen, "hidden word"));
         }
@@ -909,8 +913,11 @@ impl Md<'_> {
             true => Vec::new(),
             false => vec![format!("options {}", how.join(", "))],
         };
-        if fields > 0 {
-            how.push("fields: the ax view".to_owned());
+        match (fields > 0, pictures > 0) {
+            (true, true) => how.push("fields and pictures: the ax view".to_owned()),
+            (true, false) => how.push("fields: the ax view".to_owned()),
+            (false, true) => how.push("pictures: the ax view".to_owned()),
+            (false, false) => {}
         }
         Some(format!("{LEFT_OUT}{} ({})", out.join(", "), how.join("; ")))
     }
@@ -1372,6 +1379,7 @@ impl Md<'_> {
                 within(&one_line(&t), |t| format!("`{t}`"))
             }
             "img" => self.image(c),
+            "video" | "audio" => self.player(c, tag),
             "br" => " ".into(),
             _ => {
                 let inner = self.run(c);
@@ -1531,6 +1539,57 @@ impl Md<'_> {
             }
             _ => escape(&alt),
         }
+    }
+
+    /// A video or audio: its file and its captions, as links. pageon plays neither.
+    fn player(&self, id: NodeId, tag: &str) -> String {
+        let link = |label: String, src: Option<&str>| match src.and_then(|s| self.absolute(s)) {
+            Some(src) if src.starts_with("http") || src.starts_with("file:") => {
+                format!("[{}]({})", escape(&label), destination(&src))
+            }
+            _ => escape(&label),
+        };
+        let kids = || self.dom.children(id).filter(|&c| !self.tag(c).is_empty());
+        let mut source = self.attr(id, "src");
+        source = source.or_else(|| {
+            let mut sources = kids().filter(|&c| self.tag(c) == "source");
+            sources.find_map(|c| self.attr(c, "src"))
+        });
+        let word = if tag == "video" { "Video" } else { "Audio" };
+        let name = ["aria-label", "title"].iter();
+        let name = name
+            .filter_map(|a| self.attr(id, a))
+            .find(|n| !n.is_empty());
+        let named = |word: &str, name: Option<&str>| match name {
+            Some(n) => format!("{word}: {}", one_line(n)),
+            None => word.to_owned(),
+        };
+        let mut parts = vec![link(named(word, name), source)];
+        for c in kids().filter(|&c| self.tag(c) == "track").take(6) {
+            let kind = self.attr(c, "kind").unwrap_or("subtitles");
+            if matches!(kind, "captions" | "subtitles") && self.attr(c, "src").is_some() {
+                let name = self.attr(c, "label").or_else(|| self.attr(c, "srclang"));
+                parts.push(link(named("Captions", name), self.attr(c, "src")));
+            }
+        }
+        format!(" {} ", parts.join(" · "))
+    }
+
+    /// Whether a person sees a picture here that the page says nothing about.
+    fn unnamed_picture(&self, id: NodeId) -> bool {
+        self.tag(id) == "img"
+            && ["alt", "aria-label", "title"]
+                .iter()
+                .all(|a| self.attr(id, a).is_none())
+            && self
+                .layout
+                .box_of(id)
+                .is_some_and(|b| b.width.min(b.height) >= 64.0)
+            && self.shown(id)
+            && !self
+                .dom
+                .ancestors(id)
+                .any(|a| matches!(self.tag(a), "a" | "button"))
     }
 
     /// An attribute that is a whole number.

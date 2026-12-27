@@ -77,6 +77,17 @@ fn tag_intrinsic_sizes(
             DEFAULT_OBJECT_SIZE,
         );
     }
+    // The controls of an audio player; without them it has no box.
+    if *tag == local_name!("audio") {
+        return (
+            IntrinsicSizes {
+                width: Some(300.0),
+                height: Some(54.0),
+                ratio: None,
+            },
+            DEFAULT_OBJECT_SIZE,
+        );
+    }
     (IntrinsicSizes::default(), DEFAULT_OBJECT_SIZE)
 }
 

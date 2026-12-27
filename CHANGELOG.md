@@ -12,9 +12,18 @@ All notable changes to this project are documented here. The format follows
 - Messages that come and go are not missed: an action's outcome quotes text that its scripts showed and took away again, `shown briefly (page data) "Could not save"`; `outcome.briefly` in Python.
 - Text with a line through it stands between `~~` in the agent view and in Markdown: `~~$99~~ $79`.
 - A control without a name has a hint from its markup, `button e7 hint:cart`, and `find` matches it. Of several alike, the one that only a class marks reads `class:active`. `aria-current` reads `current`.
+- Pictures, video and sound are said: `image e3 alt:"Revenue by quarter"`, `video e5 captions:en,de`, `audio e6`, `canvas e4`, each with a ref for a screenshot. Markdown links the files of players and their captions, and counts pictures without a text.
+- Caption files (WebVTT, SubRip) open as text with times.
+- `--convert 'audio/*=COMMAND'`: a program of yours reads files that pageon does not and prints Markdown. `Browser(convert=…)` in Python, `Config::convert` and `Converters` in Rust.
+- `:scope` in an extraction schema is the item itself. Before, it gave nothing.
+
+### Changed
+
+- Rust: `mime_type` is `media_type`.
 
 ### Fixed
 
+- An `<audio controls>` takes its 300 by 54 pixels.
 - Python: the wheel also installs on free-threaded CPython 3.14 and 3.15 (`3.14t`, `3.15t`). `uv` can pick these by itself; before, it installed pageon there without the browser.
 
 ## [0.14.0] - 2026-12-27

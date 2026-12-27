@@ -4,7 +4,9 @@
 
 use std::fmt::Write as _;
 
+mod captions;
 mod docx;
+pub(crate) use captions::captions;
 pub(crate) use docx::{docx, is_docx};
 
 /// Most PDF pages read.
@@ -18,6 +20,7 @@ pub(crate) enum Kind {
     Docx,
     Markdown,
     Text,
+    Captions,
 }
 
 impl Kind {
@@ -32,11 +35,14 @@ impl Kind {
             || name.ends_with(".markdown")
             || name == "llms.txt"
             || name == "llms-full.txt";
+        let captions_name = name.ends_with(".vtt") || name.ends_with(".srt");
         Some(match essence {
             "text/html" | "application/xhtml+xml" | "" => Self::Html,
             "application/pdf" => Self::Pdf,
             "application/vnd.openxmlformats-officedocument.wordprocessingml.document" => Self::Docx,
             "text/markdown" | "text/x-markdown" => Self::Markdown,
+            "text/vtt" | "application/x-subrip" | "text/srt" => Self::Captions,
+            "text/plain" | "application/octet-stream" if captions_name => Self::Captions,
             "text/plain" if markdown_name => Self::Markdown,
             "text/plain" => Self::Text,
             _ => return None,
@@ -51,6 +57,7 @@ impl Kind {
             Self::Docx => Some("docx"),
             Self::Markdown => Some("markdown"),
             Self::Text => Some("text"),
+            Self::Captions => Some("captions"),
         }
     }
 }

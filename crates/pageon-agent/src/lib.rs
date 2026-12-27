@@ -195,6 +195,8 @@ pub struct Element {
     pub line: String,
     /// The node it names.
     pub target: Target,
+    /// Something to act on, not a picture or a player that is only seen.
+    pub control: bool,
 }
 
 /// One task played once: owns the ref table and the last observation the agent saw.
@@ -373,6 +375,7 @@ impl Episode {
             .filter_map(|l| {
                 let target = self.key(&l.key)?;
                 Some(Element {
+                    control: !ax::is_media(&l.role),
                     reference: l.key,
                     line: l.text,
                     target,
@@ -443,6 +446,7 @@ impl Episode {
                     Filter::Interactive => {
                         l.in_view
                             && matches!(l.kind, ax::LineKind::Element | ax::LineKind::Container)
+                            && !ax::is_media(&l.role)
                     }
                     Filter::All => true,
                 };
