@@ -71,7 +71,7 @@ const CONTENT_TYPES: &[&str] = &[
 /// Keys of a price in structured data.
 const PRICES: &[&str] = &["price", "lowPrice", "highPrice"];
 
-fn is_json_ld(n: &pageon_dom::Node) -> bool {
+pub(crate) fn is_json_ld(n: &pageon_dom::Node) -> bool {
     n.local_name() == Some("script")
         && n.attr("type")
             .is_some_and(|t| t.trim().eq_ignore_ascii_case("application/ld+json"))
@@ -531,7 +531,7 @@ fn digit(c: char) -> Option<char> {
 }
 
 /// The text of `id`'s child text nodes, as written (`<title>`, `<script>`).
-fn raw_text(dom: &Dom, id: NodeId) -> String {
+pub(crate) fn raw_text(dom: &Dom, id: NodeId) -> String {
     dom.children(id)
         .filter_map(|c| match dom.get(c).map(|n| &n.data) {
             Some(NodeData::Text(t)) => Some(t.as_str()),

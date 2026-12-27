@@ -412,6 +412,11 @@ pub fn header(
         h.push_str(" data:");
         h.push_str(t);
     }
+    // The page shows no box for a search, but states the address of its site's.
+    if let Some(s) = capture.extras.get("search") {
+        h.push_str(" search:");
+        h.push_str(s);
+    }
     // Sites whose requests by the page were refused: what they would show is missing.
     if let Some(s) = capture.extras.get("held") {
         h.push_str(" held:");

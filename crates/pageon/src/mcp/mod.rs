@@ -75,6 +75,11 @@ content (canvas, video, images without text) only a screenshot shows.",
 its content may be missing, so an empty list or \"0 results\" is no fact; say so.",
     ),
     (
+        "browser_open",
+        "A view header with search:/find?q= names the address of the site's search: append the \
+words, URL-encoded, and open it instead of looking for a box.",
+    ),
+    (
         "browser_reset",
         "To undo, call browser_reset: it rebuilds an earlier step exactly and never \
 re-sends a request.",

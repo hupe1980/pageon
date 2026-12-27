@@ -213,6 +213,7 @@ pub(crate) fn build(doc: &Document, viewport: Viewport) -> Capture {
     let mut title = String::new();
     let mut layouts: Vec<Option<Rc<Layout>>> = Vec::new();
     let mut layout_failed = false;
+    let mut search = None;
     for (fi, entry) in frames.iter().enumerate() {
         let frame_id = format!("F{fi}");
         let owner_backend = entry.owner.zip(entry.parent).map(|(o, p)| backend(p, o));
@@ -254,6 +255,9 @@ pub(crate) fn build(doc: &Document, viewport: Viewport) -> Capture {
             } else {
                 tree.name(dom.root()).unwrap_or_default().to_owned()
             };
+            if layout.error().is_none() {
+                search = crate::search::address(dom, &layout, doc.final_url());
+            }
         }
         let controls = controls(dom, &tree);
         let snapshot = document(fi, fdoc, dom, &layout, &controls, &mut strings, &frame_id);
@@ -287,6 +291,9 @@ pub(crate) fn build(doc: &Document, viewport: Viewport) -> Capture {
     }
     if let Some(types) = crate::data::content_types(doc.dom()) {
         extras.insert("data".to_string(), types);
+    }
+    if let Some(address) = search {
+        extras.insert("search".to_string(), address);
     }
     if let Some(sites) = crate::policy::withheld(&doc.held) {
         extras.insert("held".to_string(), sites);

@@ -68,6 +68,7 @@ mod receipt;
 pub mod replay;
 mod sandbox;
 mod scripts;
+mod search;
 mod secrets;
 mod session;
 pub mod sign_in;
