@@ -407,6 +407,11 @@ pub fn header(
         h.push_str(" usage:");
         h.push_str(&quote(&clip(u, MAX_NAME)));
     }
+    // What the structured data of the page describes: `view data` has it.
+    if let Some(t) = capture.extras.get("data") {
+        h.push_str(" data:");
+        h.push_str(t);
+    }
     // A challenge widget (CAPTCHA) is on the page: a person clears it in takeover.
     if let Some(c) = capture.extras.get("challenge") {
         h.push_str(" challenge:");

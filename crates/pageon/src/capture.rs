@@ -279,6 +279,9 @@ pub(crate) fn build(doc: &Document, viewport: Viewport) -> Capture {
     if let Some(u) = &doc.usage {
         extras.insert("usage".to_string(), u.clone());
     }
+    if let Some(types) = crate::data::content_types(doc.dom()) {
+        extras.insert("data".to_string(), types);
+    }
     // Challenge widgets: `turnstile`, `turnstile(cleared)` once solved, or
     // `recaptcha(no-person-yet)` for one with nothing to do.
     let widgets = crate::challenge::detect(doc, viewport);

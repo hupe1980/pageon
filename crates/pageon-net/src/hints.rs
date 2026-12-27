@@ -198,22 +198,85 @@ fn attributes(s: &str) -> impl Iterator<Item = (String, String)> + '_ {
     })
 }
 
-/// Targets of `Link` header values with a `rel` from [`RELS`].
+/// One value of a `Link` header: the address as written and its parameters, names in lower case.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Link {
+    /// The address, not resolved.
+    pub target: String,
+    params: Vec<(String, String)>,
+}
+
+impl Link {
+    /// The parameter `name` (the first one counts, RFC 8288).
+    pub fn param(&self, name: &str) -> Option<&str> {
+        let mut found = self.params.iter().filter(|(k, _)| k == name);
+        found.next().map(|(_, v)| v.as_str())
+    }
+
+    /// Whether `rel` is one of the link's relations.
+    pub fn has_rel(&self, rel: &str) -> bool {
+        self.param("rel").is_some_and(|r| {
+            r.split_ascii_whitespace()
+                .any(|t| t.eq_ignore_ascii_case(rel))
+        })
+    }
+}
+
+/// The values of a `Link` header (RFC 8288): commas and semicolons inside of an address or a
+/// quoted parameter separate nothing.
+pub fn links(header: &str) -> Vec<Link> {
+    let mut out = Vec::new();
+    let mut rest = header;
+    while let Some((target, after)) = rest
+        .split_once('<')
+        .and_then(|(_, after)| after.split_once('>'))
+    {
+        let mut params = Vec::new();
+        rest = after.trim_start();
+        while let Some(p) = rest.strip_prefix(';') {
+            let end = p.find(['=', ';', ',']).unwrap_or(p.len());
+            let name = p[..end].trim().to_ascii_lowercase();
+            rest = &p[end..];
+            let mut value = String::new();
+            if let Some(v) = rest.strip_prefix('=') {
+                let v = v.trim_start();
+                if let Some(quoted) = v.strip_prefix('"') {
+                    let mut chars = quoted.char_indices();
+                    let mut end = quoted.len();
+                    while let Some((i, c)) = chars.next() {
+                        match c {
+                            '"' => {
+                                end = i + 1;
+                                break;
+                            }
+                            '\\' => value.extend(chars.next().map(|(_, c)| c)),
+                            c => value.push(c),
+                        }
+                    }
+                    rest = quoted[end..].trim_start();
+                } else {
+                    let end = v.find([';', ',']).unwrap_or(v.len());
+                    value.push_str(v[..end].trim());
+                    rest = &v[end..];
+                }
+            }
+            params.push((name, value));
+        }
+        out.push(Link {
+            target: target.trim().to_string(),
+            params,
+        });
+    }
+    out
+}
+
+/// The targets of a `Link` header that are fetched or connected to soon.
 fn link_targets<'a>(header: &'a str, base: &'a Url) -> impl Iterator<Item = Url> + 'a {
-    header.split(',').filter_map(move |link| {
-        let (target, params) = link.trim().split_once('>')?;
-        let target = target.trim().strip_prefix('<')?;
-        let rel = params.split(';').find_map(|p| {
-            let (k, v) = p.split_once('=')?;
-            k.trim()
-                .eq_ignore_ascii_case("rel")
-                .then(|| v.trim().trim_matches('"').to_ascii_lowercase())
-        })?;
-        rel.split_ascii_whitespace()
-            .any(|t| RELS.contains(&t))
-            .then(|| base.join(target).ok())
-            .flatten()
-    })
+    let soon = |l: &Link| RELS.iter().any(|r| l.has_rel(r));
+    links(header)
+        .into_iter()
+        .filter(soon)
+        .filter_map(|l| base.join(&l.target).ok())
 }
 
 #[cfg(test)]
@@ -295,5 +358,20 @@ mod tests {
         assert!(urls("<link rel=stylesheet>", None).is_empty());
         assert!(urls("<<<>>> <script/src=x", None).is_empty());
         assert!(urls("<p title='<script src=/a.js>'>", None).len() <= 1);
+    }
+
+    #[test]
+    fn a_link_header_is_read_with_its_quotes() {
+        let l = links(
+            r#"</a,b;c>; rel="alternate next"; title="x, \"<y>\"; z"; type=text/markdown, </llms.txt>;REL=llms-txt, <bad"#,
+        );
+        assert_eq!(l.len(), 2, "{l:?}");
+        assert_eq!(l[0].target, "/a,b;c");
+        assert!(l[0].has_rel("NEXT") && l[0].has_rel("alternate"));
+        assert_eq!(l[0].param("title"), Some(r#"x, "<y>"; z"#));
+        assert_eq!(l[0].param("type"), Some("text/markdown"));
+        assert!(l[1].has_rel("llms-txt"));
+        assert!(links("nothing; rel=x").is_empty());
+        assert!(links("<>;;;=,").len() == 1);
     }
 }

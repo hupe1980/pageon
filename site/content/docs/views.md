@@ -37,6 +37,9 @@ When canvases, video, embedded objects or images without a text alternative cove
 of the viewport, the header says how much: `pixels:85%`. The view cannot read that content;
 take a [screenshot](@/docs/screenshots.md) to see it (a game, a map, a chart, a PDF viewer).
 
+`data:Product` says that the page carries structured data about a product (up to three types, such as
+`Recipe`, `Event` or `JobPosting`): [`view data`](@/docs/extract.md#the-data-view) has it as JSON.
+
 ## Lines
 
 The view is the page as a person sees it. Web components appear as they render: the content of

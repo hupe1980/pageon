@@ -15,14 +15,17 @@ All notable changes to this project are documented here. The format follows
 - Pictures, video and sound are said: `image e3 alt:"Revenue by quarter"`, `video e5 captions:en,de`, `audio e6`, `canvas e4`, each with a ref for a screenshot. Markdown links the files of players and their captions, and counts pictures without a text.
 - Caption files (WebVTT, SubRip) open as text with times.
 - `--convert 'audio/*=COMMAND'`: a program of yours reads files that pageon does not and prints Markdown. `Browser(convert=…)` in Python, `Config::convert` and `Converters` in Rust.
+- The view header names the structured data of a page: `data:Product`. The `data` view also has `languages`, `markdown`, `llms_txt` and `api` addresses, from the page and its `Link` header, and `prices_not_shown`: stated prices that the visible page does not hold.
 - `:scope` in an extraction schema is the item itself. Before, it gave nothing.
 
 ### Changed
 
 - Rust: `mime_type` is `media_type`.
+- The `data` view lists the objects of `@graph` one by one, and `omitted` counts by kind: `{"languages": 40, "jsonld": 2}`.
 
 ### Fixed
 
+- A comma in an address of a `Link` header no longer ends it.
 - An `<audio controls>` takes its 300 by 54 pixels.
 - Python: the wheel also installs on free-threaded CPython 3.14 and 3.15 (`3.14t`, `3.15t`). `uv` can pick these by itself; before, it installed pageon there without the browser.
 

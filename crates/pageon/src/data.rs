@@ -30,28 +30,113 @@ pub const MAX_STRING: usize = 2_000;
 // ---------------------------------------------------------------------------------------------
 // The data view
 
+/// Types of structured data that say what a page is about. What describes the site (its name,
+/// its search box, breadcrumbs) is not among them.
+const CONTENT_TYPES: &[&str] = &[
+    "Product",
+    "ProductGroup",
+    "Recipe",
+    "Event",
+    "JobPosting",
+    "Article",
+    "NewsArticle",
+    "BlogPosting",
+    "TechArticle",
+    "ScholarlyArticle",
+    "LiveBlogPosting",
+    "HowTo",
+    "FAQPage",
+    "QAPage",
+    "DiscussionForumPosting",
+    "Course",
+    "Book",
+    "Movie",
+    "TVSeries",
+    "TVEpisode",
+    "PodcastEpisode",
+    "MusicAlbum",
+    "MusicRecording",
+    "VideoObject",
+    "SoftwareApplication",
+    "Dataset",
+    "LocalBusiness",
+    "Restaurant",
+    "Hotel",
+    "Vehicle",
+    "Car",
+    "RealEstateListing",
+    "VacationRental",
+    "TouristAttraction",
+];
+/// Keys of a price in structured data.
+const PRICES: &[&str] = &["price", "lowPrice", "highPrice"];
+
+fn is_json_ld(n: &pageon_dom::Node) -> bool {
+    n.local_name() == Some("script")
+        && n.attr("type")
+            .is_some_and(|t| t.trim().eq_ignore_ascii_case("application/ld+json"))
+}
+
+/// The first three [`CONTENT_TYPES`] that the structured data of `dom` names, `Product,Recipe`.
+/// This runs with every look, so it searches the text instead of parsing it; only words of the
+/// list come out.
+pub(crate) fn content_types(dom: &Dom) -> Option<String> {
+    let mut found: Vec<&'static str> = Vec::new();
+    for e in dom.traverse(dom.root()) {
+        let Edge::Enter(id) = e else { continue };
+        if !dom.get(id).is_some_and(is_json_ld) {
+            continue;
+        }
+        let text = raw_text(dom, id);
+        for after in text.split("\"@type\"").skip(1) {
+            let Some(value) = after.trim_start().strip_prefix(':').map(str::trim_start) else {
+                continue;
+            };
+            let names = match value.strip_prefix('[') {
+                Some(list) => list.split(']').next().unwrap_or_default(),
+                None => value
+                    .get(1..)
+                    .map_or("", |v| v.split('"').next().unwrap_or("")),
+            };
+            for name in names.split(',') {
+                let name = name.trim().trim_matches('"');
+                let name = name.rsplit(['/', ':']).next().unwrap_or_default();
+                if let Some(t) = CONTENT_TYPES.iter().find(|t| **t == name)
+                    && !found.contains(t)
+                {
+                    found.push(t);
+                }
+            }
+            if found.len() >= 3 {
+                break;
+            }
+        }
+    }
+    found.truncate(3);
+    (!found.is_empty()).then(|| found.join(","))
+}
+
 /// The `data` view of `doc`: URL, title, language, description, canonical URL, OpenGraph,
-/// Twitter, article and product properties, feeds and parsed JSON-LD, as one JSON object that
-/// fits `budget` (whole JSON-LD objects are left out first, and `omitted` counts them).
+/// Twitter, article and product properties, feeds, the versions of the page for machines and in
+/// other languages, and parsed JSON-LD, as one JSON object that fits `budget` (languages are
+/// left out first, then whole JSON-LD objects; `omitted` counts them).
 pub fn page_data(doc: &Document, budget: Budget) -> Value {
     let dom = doc.dom();
-    let base = Url::parse(doc.final_url()).ok().map(|u| dom.base_url(&u));
-    let absolute = |href: &str| -> Option<String> {
-        let href = href.trim();
-        let u = match &base {
-            Some(b) => b.join(href).ok()?,
-            None => Url::parse(href).ok()?,
-        };
-        matches!(u.scheme(), "http" | "https").then(|| u.to_string())
+    let base = Url::parse(doc.final_url()).ok();
+    let mut said = Said {
+        response: base.clone(),
+        base: base.map(|u| dom.base_url(&u)),
+        ..Said::default()
     };
     let mut title = None;
     let mut lang = None;
     let mut description = None;
-    let mut canonical = None;
     let mut meta: Map<String, Value> = Map::new();
-    let mut feeds = Vec::new();
     let mut jsonld = Vec::new();
     let mut invalid = 0usize;
+    for l in pageon_net::hints::links(&doc.link) {
+        said.link(&l.target, false, |k| l.param(k));
+    }
     for e in dom.traverse(dom.root()) {
         let Edge::Enter(id) = e else { continue };
         let Some(n) = dom.get(id) else { continue };
@@ -84,36 +169,14 @@ pub fn page_data(doc: &Document, budget: Budget) -> Value {
                 }
             }
             "link" => {
-                let rel = attr("rel").unwrap_or_default().to_ascii_lowercase();
-                let rels: Vec<&str> = rel.split_ascii_whitespace().collect();
-                let Some(href) = attr("href").and_then(absolute) else {
-                    continue;
-                };
-                if rels.contains(&"canonical") && canonical.is_none() {
-                    canonical = Some(href);
-                } else if rels.contains(&"alternate") {
-                    let kind = attr("type").unwrap_or_default().to_ascii_lowercase();
-                    if matches!(
-                        kind.as_str(),
-                        "application/rss+xml" | "application/atom+xml" | "application/feed+json"
-                    ) {
-                        let mut f = json!({"href": href, "type": kind});
-                        if let Some(t) = attr("title") {
-                            f["title"] = Value::String(cut(t));
-                        }
-                        feeds.push(f);
-                    }
+                if let Some(href) = attr("href") {
+                    said.link(href, true, attr);
                 }
             }
-            "script"
-                if attr("type").is_some_and(|t| t.eq_ignore_ascii_case("application/ld+json")) =>
-            {
-                match serde_json::from_str::<Value>(&raw_text(dom, id)) {
-                    Ok(Value::Array(items)) => jsonld.extend(items.into_iter().map(bounded)),
-                    Ok(v) => jsonld.push(bounded(v)),
-                    Err(_) => invalid += 1,
-                }
-            }
+            "script" if is_json_ld(n) => match serde_json::from_str::<Value>(&raw_text(dom, id)) {
+                Ok(v) => objects(v, &mut jsonld),
+                Err(_) => invalid += 1,
+            },
             _ => {}
         }
     }
@@ -122,38 +185,349 @@ pub fn page_data(doc: &Document, budget: Budget) -> Value {
         ("title", title),
         ("lang", lang),
         ("description", description),
-        ("canonical", canonical),
+        ("canonical", said.canonical),
+        ("markdown", said.markdown),
+        ("llms_txt", said.llms_txt),
+        ("api", said.api),
     ];
     for (k, v) in fields {
         if let Some(v) = v {
             out[k] = Value::String(v);
         }
     }
+    let unseen = unseen_prices(doc, &meta, &jsonld);
+    if !unseen.is_empty() {
+        out["prices_not_shown"] = json!(unseen);
+    }
     if !meta.is_empty() {
         out["meta"] = Value::Object(meta);
     }
-    if !feeds.is_empty() {
-        out["feeds"] = Value::Array(feeds);
+    if !said.feeds.is_empty() {
+        out["feeds"] = Value::Array(said.feeds);
     }
     if invalid > 0 {
         out["invalid_jsonld"] = json!(invalid);
     }
-    // Whole JSON-LD objects go first when the view does not fit.
-    let mut omitted = 0usize;
-    loop {
+    let view = |objects: usize, languages: usize| {
         let mut v = out.clone();
-        if !jsonld.is_empty() {
-            v["jsonld"] = Value::Array(jsonld.clone());
+        let mut omitted = Map::new();
+        if objects > 0 {
+            v["jsonld"] = json!(jsonld[..objects]);
         }
-        if omitted > 0 {
-            v["omitted"] = json!(omitted);
+        if objects < jsonld.len() {
+            omitted.insert("jsonld".into(), json!(jsonld.len() - objects));
         }
-        if jsonld.is_empty() || budget.count(&v.to_string()) <= budget.max_tokens {
-            return v;
+        if languages > 0 {
+            let shown = said.languages[..languages].iter().cloned();
+            v["languages"] = Value::Object(shown.collect());
         }
-        jsonld.pop();
-        omitted += 1;
+        if languages < said.languages.len() {
+            let left = said.languages.len() - languages;
+            omitted.insert("languages".into(), json!(left));
+        }
+        if !omitted.is_empty() {
+            v["omitted"] = Value::Object(omitted);
+        }
+        v
+    };
+    let fits = |v: &Value| budget.count(&v.to_string()) <= budget.max_tokens;
+    let whole = view(jsonld.len(), said.languages.len());
+    if fits(&whole) {
+        return whole;
     }
+    let objects = most(jsonld.len(), |n| fits(&view(n, 0)));
+    let languages = if objects == jsonld.len() {
+        most(said.languages.len(), |n| fits(&view(objects, n)))
+    } else {
+        0
+    };
+    view(objects, languages)
+}
+
+/// The largest `n` up to `max` that `fits`, 0 when none does.
+fn most(max: usize, fits: impl Fn(usize) -> bool) -> usize {
+    let (mut low, mut high) = (0, max);
+    while low < high {
+        let n = (low + high).div_ceil(2);
+        if fits(n) {
+            low = n;
+        } else {
+            high = n - 1;
+        }
+    }
+    low
+}
+
+/// What the links of a page and of its response name.
+#[derive(Default)]
+struct Said {
+    /// What an address in the page is resolved against, and one in the response.
+    base: Option<Url>,
+    response: Option<Url>,
+    canonical: Option<String>,
+    markdown: Option<String>,
+    llms_txt: Option<String>,
+    api: Option<String>,
+    feeds: Vec<Value>,
+    languages: Vec<(String, Value)>,
+}
+
+impl Said {
+    /// Reads one link, of the page or of its response; `attr` gives its parameters.
+    fn link<'v>(&mut self, href: &str, in_page: bool, attr: impl Fn(&str) -> Option<&'v str>) {
+        let base = if in_page { &self.base } else { &self.response };
+        let url = match base {
+            Some(b) => b.join(href.trim()),
+            None => Url::parse(href.trim()),
+        };
+        let Some(url) = url.ok().filter(|u| matches!(u.scheme(), "http" | "https")) else {
+            return;
+        };
+        let rel = attr("rel").unwrap_or_default().to_ascii_lowercase();
+        let has = |r: &str| rel.split_ascii_whitespace().any(|t| t == r);
+        let kind = attr("type").unwrap_or_default().to_ascii_lowercase();
+        let llms = url.path().ends_with("/llms.txt");
+        let href = url.to_string();
+        if has("canonical") {
+            self.canonical.get_or_insert(href);
+        } else if has("llms-txt") || has("llms") || llms {
+            self.llms_txt.get_or_insert(href);
+        } else if has("service-desc") || has("api-catalog") {
+            self.api.get_or_insert(href);
+        } else if has("alternate") {
+            if matches!(kind.as_str(), "text/markdown" | "text/x-markdown") {
+                self.markdown.get_or_insert(href);
+            } else if matches!(
+                kind.as_str(),
+                "application/rss+xml" | "application/atom+xml" | "application/feed+json"
+            ) {
+                let mut f = json!({"href": href, "type": kind});
+                if let Some(t) = attr("title") {
+                    f["title"] = Value::String(cut(t));
+                }
+                self.feeds.push(f);
+            } else if let Some(l) = attr("hreflang").map(str::trim).filter(|l| is_language(l))
+                && attr("media").is_none()
+                && !self.languages.iter().any(|(k, _)| k == l)
+            {
+                self.languages.push((l.to_string(), Value::String(href)));
+            }
+        }
+    }
+}
+
+/// Whether `s` has the form of a language tag (`de`, `pt-BR`, `zh-Hant-TW`) or is `x-default`.
+fn is_language(s: &str) -> bool {
+    let mut parts = s.split('-');
+    let language = parts.next().unwrap_or_default();
+    let word = |p: &str| p.bytes().all(|b| b.is_ascii_alphanumeric());
+    s.eq_ignore_ascii_case("x-default")
+        || (matches!(language.len(), 2 | 3)
+            && language.bytes().all(|b| b.is_ascii_alphabetic())
+            && s.len() <= 16
+            && parts.all(|p| (2..=8).contains(&p.len()) && word(p)))
+}
+
+/// The objects of one JSON-LD script: those of a list and of `@graph` are objects of their own.
+fn objects(v: Value, out: &mut Vec<Value>) {
+    match v {
+        Value::Array(items) => {
+            for v in items {
+                out.push(bounded(v));
+            }
+        }
+        Value::Object(mut o) => {
+            if let Some(Value::Array(items)) = o.get_mut("@graph").map(Value::take) {
+                out.extend(items.into_iter().map(bounded));
+                o.remove("@graph");
+                if o.keys().all(|k| matches!(k.as_str(), "@context" | "@id")) {
+                    return;
+                }
+            }
+            out.push(bounded(Value::Object(o)));
+        }
+        v => out.push(bounded(v)),
+    }
+}
+
+// ---------------------------------------------------------------------------------------------
+// Prices that no person sees
+
+/// The prices of the structured data that the visible page does not hold, each once. The page is
+/// read only when there is a price; one of 0 is left out, pages write it as a word.
+fn unseen_prices(doc: &Document, meta: &Map<String, Value>, jsonld: &[Value]) -> Vec<Value> {
+    let mut prices: Vec<f64> = Vec::new();
+    let mut add = |v: &Value| {
+        let n = match v {
+            Value::Number(n) => n.as_f64(),
+            Value::String(s) => s.trim().parse().ok().or_else(|| number(s)),
+            _ => None,
+        };
+        if let Some(n) = n.filter(|n| n.is_finite() && *n > 0.0 && *n < 1e15)
+            && !prices.contains(&n)
+        {
+            prices.push(n);
+        }
+    };
+    for key in ["product:price:amount", "og:price:amount"] {
+        meta.get(key).into_iter().for_each(&mut add);
+    }
+    let mut stack: Vec<&Value> = jsonld.iter().rev().collect();
+    while let Some(v) = stack.pop() {
+        match v {
+            Value::Array(a) => stack.extend(a.iter().rev()),
+            Value::Object(o) => {
+                for k in PRICES {
+                    o.get(*k).into_iter().for_each(&mut add);
+                }
+                stack.extend(o.values().rev().filter(|v| v.is_object() || v.is_array()));
+            }
+            _ => {}
+        }
+    }
+    if prices.is_empty() {
+        return Vec::new();
+    }
+    let seen = Digits::of(doc);
+    prices.retain(|p| !seen.hold(*p) && !seen.hold((p * 100.0).round() / 100.0));
+    prices.into_iter().map(plain).collect()
+}
+
+/// `1299`, not `1299.0`.
+fn plain(n: f64) -> Value {
+    if n.fract() == 0.0 {
+        json!(n as u64)
+    } else {
+        json!(n)
+    }
+}
+
+/// What stands between two runs of digits.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Between {
+    /// Other text: they are two numbers.
+    Text,
+    /// One `.`, `,` or `'`: they are one number.
+    Mark,
+    /// Space, a currency sign or the border of an element: they may be one number.
+    Gap,
+}
+
+/// The runs of digits in the visible text of a page, in order.
+#[derive(Debug, Default)]
+struct Digits(Vec<(Between, String)>);
+
+impl Digits {
+    fn of(doc: &Document) -> Self {
+        let layout = doc.layout(Viewport::default());
+        let dom = doc.flat_dom();
+        let mut out = Self::default();
+        let mut between = Between::Text;
+        let mut skip: Option<NodeId> = None;
+        for e in dom.traverse(dom.root()) {
+            match e {
+                Edge::Enter(n) if skip.is_none() => match dom.get(n).map(|x| &x.data) {
+                    Some(NodeData::Text(t)) if crate::markdown::seen(&layout, &dom, n) => {
+                        if between == Between::Mark {
+                            between = Between::Gap;
+                        }
+                        out.read(t, &mut between);
+                    }
+                    Some(NodeData::Element { .. }) => {
+                        let tag = dom.get(n).and_then(|x| x.local_name()).unwrap_or("");
+                        if NO_TEXT.contains(&tag) || !crate::markdown::seen(&layout, &dom, n) {
+                            skip = Some(n);
+                        }
+                    }
+                    _ => {}
+                },
+                Edge::Leave(n) if skip == Some(n) => skip = None,
+                _ => {}
+            }
+        }
+        out
+    }
+
+    /// Adds the runs of one piece of text; `between` is what stood there since the last digit.
+    fn read(&mut self, text: &str, between: &mut Between) {
+        let mut in_run = false;
+        for c in text.chars() {
+            if let Some(d) = digit(c) {
+                match self.0.last_mut() {
+                    Some((_, run)) if in_run => run.push(d),
+                    _ => self.0.push((*between, d.to_string())),
+                }
+                in_run = true;
+                *between = Between::Gap;
+                continue;
+            }
+            *between = match c {
+                '.' | ',' | '\'' | '’' | '٫' | '٬' if in_run => Between::Mark,
+                '.' | ',' if *between != Between::Text => Between::Gap,
+                '$' | '€' | '£' | '¥' | '₹' | '₩' | '-' | '–' | '\u{200e}' | '\u{200f}'
+                    if *between != Between::Text =>
+                {
+                    Between::Gap
+                }
+                c if c.is_whitespace() && *between != Between::Text => Between::Gap,
+                _ => Between::Text,
+            };
+            in_run = false;
+        }
+    }
+
+    /// Whether `price` is there, in whatever notation: `1299.5` is in `1.299,50 €`, in
+    /// `1 299.5` and in a `1299` with a small `50` beside it, and not in `11299.50`.
+    /// Sites round what they state: a price without cents is in one that has them.
+    fn hold(&self, price: f64) -> bool {
+        let text = price.to_string();
+        let (whole, cents) = text.split_once('.').unwrap_or((&text, ""));
+        (0..self.0.len()).any(|i| {
+            let (before, first) = &self.0[i];
+            if *before == Between::Mark {
+                return false;
+            }
+            // `99 ¢`.
+            if whole == "0" && first.trim_end_matches('0') == cents.trim_start_matches('0') {
+                return true;
+            }
+            let mut left = whole;
+            let mut run = first.as_str();
+            let mut at = i;
+            while let Some(rest) = left.strip_prefix(run) {
+                at += 1;
+                let next = self.0.get(at).filter(|(b, _)| *b != Between::Text);
+                if rest.is_empty() {
+                    let after = next.map_or("", |(_, d)| d.as_str());
+                    let marked = next.is_some_and(|(b, _)| *b == Between::Mark);
+                    return if cents.is_empty() {
+                        !marked || after.len() < 3
+                    } else {
+                        after.trim_end_matches('0') == cents
+                    };
+                }
+                match next {
+                    Some((_, d)) if matches!(d.len(), 2 | 3) => run = d,
+                    _ => return false,
+                }
+                left = rest;
+            }
+            false
+        })
+    }
+}
+
+/// A decimal digit of a script that prices are written in, as ASCII.
+fn digit(c: char) -> Option<char> {
+    let zero = match c {
+        '0'..='9' => return Some(c),
+        '٠'..='٩' => '٠',
+        '۰'..='۹' => '۰',
+        '०'..='९' => '०',
+        '０'..='９' => '０',
+        _ => return None,
+    };
+    char::from_digit(c as u32 - zero as u32, 10)
 }
 
 /// The text of `id`'s child text nodes, as written (`<title>`, `<script>`).
@@ -789,7 +1163,72 @@ mod tests {
         // A budget too small for the JSON-LD leaves it out, whole, and says so.
         let small = page_data(&d, Budget::o200k(60));
         assert!(small.get("jsonld").is_none(), "{small}");
-        assert_eq!(small["omitted"], 1);
+        assert_eq!(small["omitted"]["jsonld"], 1);
+    }
+
+    #[test]
+    fn a_price_is_found_in_any_notation() {
+        let seen = |texts: &[&str], price: f64| {
+            let mut d = Digits::default();
+            let mut between = Between::Text;
+            for t in texts {
+                if between == Between::Mark {
+                    between = Between::Gap;
+                }
+                d.read(t, &mut between);
+            }
+            d.hold(price)
+        };
+        for t in [
+            "1.299,00 €",
+            "1 299",
+            "1299.0",
+            "$1,299",
+            "1'299.-",
+            "Now 1,299",
+            "١٬٢٩٩",
+        ] {
+            assert!(seen(&[t], 1299.0), "{t}");
+        }
+        for t in ["1.299,50 €", "1299.5", "$1,299.50"] {
+            assert!(seen(&[t], 1299.5), "{t}");
+            assert!(seen(&[t], 1299.0) && !seen(&[t], 1299.9), "{t}");
+        }
+        assert!(seen(&["$", "1,299", "50"], 1299.5));
+        assert!(seen(&["19", ".", "99"], 19.99));
+        assert!(seen(&["12€99"], 12.99));
+        assert!(seen(&["₹1,29,900"], 129_900.0));
+        assert!(seen(&["99 ¢"], 0.99) && seen(&["0,99"], 0.99) && seen(&["5¢"], 0.05));
+        for t in [
+            "1299",
+            "11,999",
+            "19.99",
+            "99.9",
+            "999.999",
+            "9 items, 99 reviews",
+        ] {
+            assert!(!seen(&[t], 999.0), "{t}");
+        }
+        assert!(!seen(&["1999"], 19.99) && !seen(&["12.99"], 0.99));
+        assert!(!seen(&["1,000"], 1.0));
+    }
+
+    #[test]
+    fn languages_have_a_form() {
+        for l in ["de", "pt-BR", "zh-Hant-TW", "x-default", "es-419"] {
+            assert!(is_language(l), "{l}");
+        }
+        for l in [
+            "",
+            "ignore",
+            "de fr",
+            "de\nx",
+            "de-",
+            "do-as-I-say-and-buy-it",
+            "d\"e",
+        ] {
+            assert!(!is_language(l), "{l}");
+        }
     }
 
     #[test]

@@ -20,7 +20,7 @@ pageon type e3 "ada@example.com"     # replaces the field's text; --submit press
 pageon find "sign in"                # search the whole page for elements
 pageon view markdown                 # [Guide][e7] means click e7
 pageon view markdown --links         # include destination URLs
-pageon view data                     # metadata and JSON-LD as JSON
+pageon view data                     # when the header says data:Product: JSON-LD, metadata, languages
 pageon extract '{"items": "article", "fields": {"name": "h2", "add": {"css": "button", "type": "ref"}}}'
 pageon close                         # end the session
 ```

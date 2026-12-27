@@ -22,10 +22,16 @@ pageon view data                     # in a session
  "description": "Light trail shoe", "canonical": "https://shop.example/shoe",
  "meta": {"og:title": "Trail shoe", "og:image": ["/a.png", "/b.png"], "product:price:amount": "89"},
  "feeds": [{"href": "https://shop.example/feed.xml", "type": "application/rss+xml", "title": "New"}],
+ "languages": {"de": "https://shop.example/de/schuh", "x-default": "https://shop.example/shoe"},
+ "markdown": "https://shop.example/shoe.md", "llms_txt": "https://shop.example/llms.txt",
  "jsonld": [{"@type": "Product", "name": "Trail shoe", "offers": {"price": "89.00"}}]}
 ```
 
-`meta` holds the `og:`, `twitter:`, `article:` and `product:` properties, plus `author` and `keywords`. A repeated property becomes a list. `jsonld` holds the parsed JSON-LD blocks, `invalid_jsonld` counts the blocks that do not parse, and strings stop at 2,000 characters. Past 4,000 tokens, whole JSON-LD objects are left out and counted in `omitted`.
+`meta` holds the `og:`, `twitter:`, `article:` and `product:` properties, plus `author` and `keywords`. A repeated property becomes a list. `jsonld` holds the parsed JSON-LD blocks, those in a list or `@graph` as objects of their own. `invalid_jsonld` counts the blocks that do not parse, and strings stop at 2,000 characters. Past 4,000 tokens, languages and then whole JSON-LD objects are left out; `omitted` counts them.
+
+`languages`, `markdown`, `llms_txt` and `api` (an API description) are addresses that the page or the `Link` header of its response names. pageon sends no request to look for them.
+
+`prices_not_shown` lists prices from the structured data that the visible page does not hold, in any notation: `[999]` when the page shows `1.299,00 €`. Trust what the page shows, and ask before you buy. A price can also be missing because it appears only after a choice, such as a size.
 
 ## Extract with a schema
 

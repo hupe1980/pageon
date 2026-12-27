@@ -571,17 +571,17 @@ pub(crate) fn fetch(
         .header("content-usage")
         .map(|u| u.chars().take(200).collect())
         .or_else(|| net.borrow().content_usage(&url));
+    let link: Vec<&str> = response
+        .headers
+        .iter()
+        .filter(|(k, _)| k == "link")
+        .map(|(_, v)| v.as_str())
+        .collect();
+    let link = link.join(", ");
     let (source, pages) = converted.as_ref().map_or((None, 0), |c| (c.1, c.2));
     if html {
         // Connections to the other origins the document names open while it is parsed.
-        let links: Vec<&str> = response
-            .headers
-            .iter()
-            .filter(|(k, _)| k == "link")
-            .map(|(_, v)| v.as_str())
-            .collect();
-        let links = links.join(", ");
-        let hints = pageon_net::hints::hints(&text, Some(&links), &url);
+        let hints = pageon_net::hints::hints(&text, Some(&link), &url);
         net.borrow().preconnect(env, &client, hints);
         // The stylesheets and scripts the parser will reach go out together now.
         let early = pageon_net::hints::preloads(&text, &url, options.scripts)
@@ -671,6 +671,7 @@ pub(crate) fn fetch(
         context: start.page.map_or(0, |(_, c)| c),
         source,
         usage,
+        link,
         laid_out: std::cell::RefCell::default(),
         window: std::cell::Cell::default(),
         captured: std::cell::RefCell::default(),
