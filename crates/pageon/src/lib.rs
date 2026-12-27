@@ -677,6 +677,7 @@ impl Document {
             (s.pending_timers > 0).then(|| format!(" · {} timer(s) pending", s.pending_timers)),
             (s.requests > 1).then(|| format!(" · {} requests", s.requests)),
             (s.blocked > 0).then(|| format!(" · {} blocked (--dump requests)", s.blocked)),
+            crate::policy::withheld(&self.held).map(|sites| format!(" · held:{sites}")),
             (s.pending_requests > 0)
                 .then(|| format!(" · {} request(s) pending", s.pending_requests)),
             self.refusal.as_ref().map(|r| format!(" · refused: {r}")),

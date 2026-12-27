@@ -22,11 +22,14 @@ All notable changes to this project are documented here. The format follows
 
 ### Changed
 
+- Pages show what they show in a browser's tab: before the agent first acts, in a session without the user's identity, a page may send writes to any public site, not only to its own. Search results, lists and live channels that load by `POST` are there. With `--local` or the private network allowed, only writes to the page's own site leave. What the agent causes is held as before.
+- `QUERY`, the safe HTTP method with a body (RFC 10008), is a read.
 - Rust: `mime_type` is `media_type`.
 - The `data` view lists the objects of `@graph` one by one, and `omitted` counts by kind: `{"languages": 40, "jsonld": 2}`.
 
 ### Fixed
 
+- `innerHTML` of a `<script>`, `<style>` and other elements with raw text gives the text as it is. Before, it was escaped, and pages that keep templates in a `<script>` (Mustache, Handlebars, Underscore) showed markup as text or stayed empty.
 - A comma in an address of a `Link` header no longer ends it.
 - An `<audio controls>` takes its 300 by 54 pixels.
 - Python: `browser.tabs` has the page that a vendor toolset opened first.

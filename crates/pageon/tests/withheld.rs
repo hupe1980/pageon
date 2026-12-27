@@ -50,6 +50,14 @@ fn markdown<E: Env>(tab: &mut Tab<'_, E>) -> String {
     md.lines().next().unwrap_or_default().to_string()
 }
 
+/// A session with the user's identity: what a page sends on load is held.
+fn signed_in() -> Config {
+    Config::new().secret(
+        "pw",
+        pageon::Secret::value("x").origins(["https://news.test"]),
+    )
+}
+
 fn with(config: Config, url: &str, f: impl FnOnce(&mut Tab<'_, &dyn Env>)) {
     let base = Replay::new(pages());
     config
@@ -65,7 +73,9 @@ fn with(config: Config, url: &str, f: impl FnOnce(&mut Tab<'_, &dyn Env>)) {
 
 #[test]
 fn the_views_and_the_outcome_name_the_site() {
-    with(Config::new(), "https://news.test/", |tab| {
+    with(signed_in(), "https://news.test/", |tab| {
+        let line = tab.document().status_line();
+        assert!(line.contains(" · held:search.test"), "{line}");
         let opened = tab.opened().to_string();
         assert!(opened.contains("held:search.test"), "{opened}");
         assert!(header(tab).contains(" held:search.test"));
@@ -92,7 +102,7 @@ fn the_views_and_the_outcome_name_the_site() {
 
 #[test]
 fn many_sites_are_counted_and_only_registrable_names_shown() {
-    with(Config::new(), "https://news.test/many", |tab| {
+    with(signed_in(), "https://news.test/many", |tab| {
         let h = header(tab);
         assert!(h.contains(" held:s1.test,s2.test,s3.test+2"), "{h}");
         assert!(!h.contains("a1."), "{h}");

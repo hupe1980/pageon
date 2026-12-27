@@ -336,9 +336,10 @@ impl<E: Env> Policy<E> {
         self
     }
 
-    /// A page's own write that no agent input can have caused: the page sent it to its own
-    /// site, before the agent first acted, in a session without the user's identity, carrying
-    /// no secret. Like a browser tab nobody has touched, the page may send it.
+    /// A page's own write that no agent input can have caused: sent before the agent first
+    /// acted, in a session without the user's identity, carrying no secret, to a public address
+    /// or the page's own site. Like a browser tab nobody has touched, the page may send it. The
+    /// hold would keep nothing back: the same page may put the same data into a `GET`.
     fn background(&self, req: &Request, u: &Url) -> bool {
         !self.acted.get()
             && !self.identity.get()
@@ -346,12 +347,18 @@ impl<E: Env> Policy<E> {
                 .labels
                 .iter()
                 .any(|l| l.starts_with("secret:") || l == "lookahead")
-            // The page and the document that sends it: a navigation names its target as the
-            // site, and a frame may be anyone's. An opaque origin is nobody's.
-            && [&req.source.site, &req.source.origin].iter().all(|from| {
-                Url::parse(from)
-                    .is_ok_and(|from| pageon_net::site::site(&from) == pageon_net::site::site(u))
-            })
+            // Sent by a document: a request without one is the embedder's.
+            && !req.source.origin.is_empty()
+            && (self.is_public(req, u) || is_own(req, u))
+    }
+
+    /// Whether the request can only reach a public address, where a write is nothing more than
+    /// any page in any browser sends. The network refuses others at DNS time, whatever a page
+    /// process claims here.
+    fn is_public(&self, req: &Request, u: &Url) -> bool {
+        !req.allow_private
+            && !req.loopback_only
+            && u.host().is_some_and(|h| !pageon_env::is_private_host(&h))
     }
 
     /// Refuses a write to a site after the agent read another site's content (a page, a
@@ -674,6 +681,16 @@ pub(crate) fn approval_id() -> Option<u64> {
 
 pub(crate) fn is_held(reason: &str) -> bool {
     reason.starts_with("held: ") || reason.starts_with("policy: writes are held")
+}
+
+/// Whether a write goes to the site of the page and of the document that sends it: a
+/// navigation names its target as the site, and a frame may be anyone's. An opaque origin is
+/// nobody's.
+fn is_own(req: &Request, u: &Url) -> bool {
+    [&req.source.site, &req.source.origin].iter().all(|from| {
+        Url::parse(from)
+            .is_ok_and(|from| pageon_net::site::site(&from) == pageon_net::site::site(u))
+    })
 }
 
 /// Whether `reason` refuses a request for what it is: not because the command or its budget

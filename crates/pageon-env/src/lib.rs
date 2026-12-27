@@ -203,15 +203,16 @@ impl Request {
         }
     }
 
-    /// Whether the server may change something: any method but `GET`, `HEAD` and `OPTIONS`,
+    /// Whether the server may change something: any method but the safe ones
+    /// (`GET`, `HEAD`, `OPTIONS` and, since RFC 10008, `QUERY`),
     /// and one of these that asks for another in a method-override header.
     pub fn is_write(&self) -> bool {
         let safe = |m: &str| {
-            ["GET", "HEAD", "OPTIONS"]
+            ["GET", "HEAD", "OPTIONS", "QUERY"]
                 .iter()
                 .any(|s| m.eq_ignore_ascii_case(s))
         };
-        !matches!(self.method.as_str(), "GET" | "HEAD" | "OPTIONS")
+        !matches!(self.method.as_str(), "GET" | "HEAD" | "OPTIONS" | "QUERY")
             || self.headers.iter().any(|(k, v)| {
                 [
                     "x-http-method",
