@@ -15,7 +15,7 @@ All notable changes to this project are documented here. The format follows
 - Pictures, video and sound are said: `image e3 alt:"Revenue by quarter"`, `video e5 captions:en,de`, `audio e6`, `canvas e4`, each with a ref for a screenshot. Markdown links the files of players and their captions, and counts pictures without a text.
 - Caption files (WebVTT, SubRip) open as text with times.
 - `--convert 'audio/*=COMMAND'`: a program of yours reads files that pageon does not and prints Markdown. `Browser(convert=…)` in Python, `Config::convert` and `Converters` in Rust.
-- A package for TypeScript and JavaScript: `Browser` and `Tab` on Node 22.18 and newer, without dependencies. The types of extracted records follow from the schema. `npm install pageon`.
+- A package for TypeScript and JavaScript: `Browser` and `Tab` on Node 24 and newer, without dependencies. The types of extracted records follow from the schema. `npm install pageon`.
 - The view header names the structured data of a page: `data:Product`. The `data` view also has `languages`, `markdown`, `llms_txt` and `api` addresses, from the page and its `Link` header, and `prices_not_shown`: stated prices that the visible page does not hold.
 - `:scope` in an extraction schema is the item itself. Before, it gave nothing.
 
