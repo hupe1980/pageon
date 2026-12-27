@@ -861,7 +861,8 @@ impl Layout {
     }
 
     /// The largest scroll offset of a scroll container (`overflow` `auto`, `scroll` or `hidden`
-    /// on either axis, or a `<textarea>`); `None` for other elements.
+    /// on either axis, or a `<textarea>`); `None` for other elements, and for the root element
+    /// and a body whose `overflow` is the viewport's.
     pub fn scroll_range(&self, id: NodeId) -> Option<(f32, f32)> {
         let node = &self.tree[self.bx(id)?];
         let style = node.primary_styles()?;
@@ -878,7 +879,9 @@ impl Layout {
                 (text - node.final_layout().content_box_height()).max(0.0),
             ));
         }
-        if !scrolls(b.overflow_x) && !scrolls(b.overflow_y) {
+        if (!scrolls(b.overflow_x) && !scrolls(b.overflow_y))
+            || boxes::paint::propagates_overflow(&self.tree, node)
+        {
             return None;
         }
         let l = node.final_layout();

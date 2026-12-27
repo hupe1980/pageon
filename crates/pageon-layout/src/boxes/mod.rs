@@ -80,7 +80,9 @@ fn lay_out_with(
 /// Adds the `position: absolute` boxes the initial containing block holds (no positioned
 /// ancestor: an absolutely positioned body, a banner at `top: 3000px`) to the root's
 /// scrollable overflow, so the page scrolls through them as in Chrome. Taffy places them
-/// without counting them. `position: fixed` boxes stay with the viewport.
+/// without counting them. `position: fixed` boxes stay with the viewport. So does what
+/// overflows a body whose `overflow` is the viewport's: Taffy takes that body for a scroll
+/// container of its own.
 fn icb_overflow(tree: &mut Tree, root: BoxId) {
     let hoisted = tree[root].hoisted_children.borrow().clone();
     let mut grown = tree[root].layout.unrounded.scrollable_overflow_rect.rect();
@@ -95,6 +97,23 @@ fn icb_overflow(tree: &mut Tree, root: BoxId) {
         let o = l.scrollable_overflow_rect.rect();
         grown.right = grown.right.max(l.location.x + l.size.width.max(o.right));
         grown.bottom = grown.bottom.max(l.location.y + l.size.height.max(o.bottom));
+    }
+    let body = tree[root].children.iter().copied().find(|&c| {
+        tree[c].tag == html5ever::local_name!("body") && paint::propagates_overflow(tree, &tree[c])
+    });
+    if let Some(b) = body
+        && let Some(style) = tree[b].primary_styles()
+    {
+        use style::values::computed::Overflow;
+        let scrolls = |o: Overflow| matches!(o, Overflow::Auto | Overflow::Scroll);
+        let l = &tree[b].layout.unrounded;
+        let o = l.scrollable_overflow_rect.rect();
+        if scrolls(style.get_box().overflow_x) {
+            grown.right = grown.right.max(l.location.x + o.right);
+        }
+        if scrolls(style.get_box().overflow_y) {
+            grown.bottom = grown.bottom.max(l.location.y + o.bottom);
+        }
     }
     let l = &mut tree[root].layout.unrounded;
     l.scrollable_overflow_rect =

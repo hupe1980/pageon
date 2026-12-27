@@ -237,12 +237,12 @@ pub fn prefs() {
         // Stylo 0.26 split the old `layout.unimplemented` switch into one pref per feature; these
         // are the features it (and the columns, flexbox-balance and variable-fonts prefs) turned
         // on, plus the `word-break: break-word` and `font-variant-caps` values Chrome has. Grid is
-        // always on. Writing modes stay off: layout has none.
+        // always on. Writing modes and anchor positioning stay off: layout has neither, and
+        // `stylo_taffy` panics on an `anchor()` that gets through.
         macro_rules! on {
             ($($pref:tt),* $(,)?) => { $(style_config::set_pref!($pref, true);)* };
         }
         on!(
-            "layout.css.anchor-positioning.enabled",
             "layout.css.appearance.enabled",
             "layout.css.backdrop-filter.enabled",
             "layout.css.basic-shape-shape.enabled",

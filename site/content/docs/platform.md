@@ -66,6 +66,7 @@ These are missing too:
 - **Fonts:** pages are laid out and drawn with the [bundled fonts](#which-fonts-does-pageon-use). `document.fonts` reports them as loaded, a `FontFace` with a URL too; one made from bytes does not load, so that PDF.js draws its letters as shapes.
 - **Images:** views load none, so sizes are unknown before painting (`naturalWidth`, `decode`). An image without a size takes a 16×16 placeholder when it has a text alternative, as in Chrome, and no space otherwise.
 - **Media playback:** `<video>` and `<audio>` answer as a browser without the codec: `canPlayType()` is `""` and `play()` rejects. `textTracks` and `addTextTrack()` hold the tracks and cues a player adds, but no cue becomes active and a `<track>` file is never loaded.
+- **CSS:** anchor positioning (`anchor()`, `position-area`), so `@supports (anchor-name: --a)` is false and sites use their fallback; vertical writing modes.
 - **SVG:** `<use>` that points into another file (`sprite.svg#icon`): the icon is not painted. Sprites in the page itself work.
 - **Graphics and audio:** `<img>` and `<video>` drawn on a canvas (they draw nothing), `filter` on a canvas, WebGL, Web Audio.
 - **Credentials and notifications:** `PasswordCredential`, `FederatedCredential`, showing notifications.

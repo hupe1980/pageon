@@ -254,3 +254,42 @@ fn media_queries_match_as_css_does() {
         );
     }
 }
+
+/// A body as tall as the window whose `overflow` is the viewport's (CSS Overflow 3 §3.3): the page
+/// scrolls, not the body, and nothing above the scroll position gets lost.
+#[test]
+fn a_body_whose_overflow_is_the_viewports_does_not_scroll() {
+    for (root, body, page_scrolls) in [
+        ("visible", "hidden auto", true),
+        ("visible", "auto", true),
+        ("hidden", "auto", false),
+        ("auto", "auto", false),
+    ] {
+        let dom = parse_document(
+            &format!(
+                "<!doctype html><style>html, body {{ height: 100%; margin: 0 }}
+                 html {{ overflow: {root} }} body {{ overflow: {body} }}</style>
+                 <body id=body><h1 id=first>First</h1><div style='width:2000px;height:3000px'></div>"
+            ),
+            ParseOptions::default(),
+        );
+        let body_id = id(&dom, "body");
+        let l = layout(&dom, &[]);
+        assert_eq!(
+            l.scroll_range(body_id).is_none(),
+            page_scrolls,
+            "{root} {body}"
+        );
+        assert_eq!(l.viewport_range().1 > 2000.0, page_scrolls, "{root} {body}");
+        // A menu parked beside the page does not widen it.
+        let wide = page_scrolls && body == "auto";
+        assert_eq!(l.viewport_range().0 > 0.0, wide, "{root} {body}");
+        let scrolled = if page_scrolls {
+            l.set_viewport_scroll(0.0, 1500.0);
+            l
+        } else {
+            layout(&dom, &[(body_id, 0.0, 1500.0)])
+        };
+        assert!(!scrolled.out_of_sight(id(&dom, "first")), "{root} {body}");
+    }
+}
