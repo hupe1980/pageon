@@ -8,7 +8,7 @@ use kurbo::{Point, Rect, Shape as _, Vec2};
 use parley::layout::Cluster;
 use style::computed_values::pointer_events::T as PointerEvents;
 
-use super::super::tree::{BoxId, Node, Tree};
+use super::super::tree::{BoxId, Node, Special, Tree};
 use super::LAYOUT_SCALE;
 use super::paint_tree::Lifted;
 use super::render::clip_path::{clip_path_shape, css_clip_rect};
@@ -71,7 +71,27 @@ impl Test<'_> {
                 return found;
             }
         }
-        (inside && takes_pointer(self.tree, id) && within(node, p)).then_some(id)
+        if !inside || !within(node, p) {
+            return None;
+        }
+        self.shape(node, p)
+            .or_else(|| takes_pointer(self.tree, id).then_some(id))
+    }
+
+    /// The topmost shape at `p`, in the border box of an inline SVG.
+    fn shape(&self, node: &Node, p: Point) -> Option<BoxId> {
+        let Special::Svg(svg) = &node.special else {
+            return None;
+        };
+        let content = super::super::content_box(node);
+        if !content.contains(p) {
+            return None;
+        }
+        let of = |n| self.tree.by_dom.get(n);
+        let takes = |n| of(n).is_some_and(|b| takes_pointer(self.tree, b));
+        svg.shapes((content.width(), content.height()))?
+            .hit(p - content.origin().to_vec2(), &takes)
+            .and_then(of)
     }
 
     fn lifted(&self, boxes: &[Lifted], root: BoxId, p: Point) -> Option<BoxId> {

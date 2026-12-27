@@ -1584,6 +1584,14 @@ pub fn handler_set(cx: &mut Cx<'_, '_, '_>, this: Obj, event: &str, v: Option<Va
     Ok(())
 }
 
+/// Assigning to a `[Replaceable]` attribute (`screenX = 5`): a plain property takes its place.
+pub fn replace(cx: &mut Cx<'_, '_, '_>, args: &v8::FunctionCallbackArguments, name: &str) {
+    let key = cx.str(name);
+    let _ = args
+        .this()
+        .create_data_property(cx.scope, key.into(), args.get(0));
+}
+
 /// `[PutForwards]`: `el.classList = "a b"` sets `el.classList.value`.
 pub fn put_forwards(
     cx: &mut Cx<'_, '_, '_>,

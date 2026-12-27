@@ -644,6 +644,8 @@ pub struct State {
     pub animations: crate::dom::animations::Animations,
     /// Event handler IDL attributes: (world, target, event type) → callback.
     pub handlers: HashMap<(u32, Target, String), Handler>,
+    /// The event a listener is being called for (`window.event`).
+    pub event: Option<crate::cv::Obj>,
     /// The script element being run.
     pub current_script: Option<NodeId>,
     /// While the parser runs: what `document.write` wrote during the current script, for the

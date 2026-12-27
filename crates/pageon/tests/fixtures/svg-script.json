@@ -1,0 +1,150 @@
+{
+ "ctm": [
+  1,
+  0,
+  0,
+  1,
+  5,
+  10
+ ],
+ "screen": [
+  1,
+  0,
+  0,
+  1,
+  13,
+  18
+ ],
+ "rootctm": [
+  0.5,
+  0,
+  0,
+  0.5,
+  0,
+  0
+ ],
+ "rootscreen": [
+  0.5,
+  0,
+  0,
+  0.5,
+  8,
+  8
+ ],
+ "pointer": [
+  25,
+  30,
+  true
+ ],
+ "len": [
+  150,
+  50
+ ],
+ "at": [
+  100,
+  20
+ ],
+ "fill": [
+  true,
+  false,
+  true,
+  false
+ ],
+ "readonly": [
+  false,
+  "TypeError"
+ ],
+ "emptylen": 0,
+ "emptyat": "InvalidStateError",
+ "detached": [
+  5,
+  1.5,
+  4,
+  true
+ ],
+ "detachedctm": [
+  1,
+  0,
+  0,
+  1,
+  0,
+  0
+ ],
+ "box": [
+  5,
+  6,
+  30,
+  20,
+  true
+ ],
+ "owner": [
+  "s",
+  "in",
+  null,
+  "s",
+  "s"
+ ],
+ "vb": [
+  0,
+  0,
+  400,
+  200
+ ],
+ "size": [
+  200,
+  100,
+  20,
+  "10%",
+  2,
+  5,
+  2,
+  25,
+  0
+ ],
+ "tr": [
+  2,
+  3,
+  [
+   2,
+   0,
+   0,
+   2,
+   10,
+   20
+  ],
+  1,
+  null
+ ],
+ "cls": [
+  "bar big",
+  "object",
+  "#x",
+  3,
+  10,
+  10
+ ],
+ "setcls": "z",
+ "set": "12",
+ "text": true,
+ "byid": [
+  "c",
+  null
+ ],
+ "link": [
+  1
+ ],
+ "replaced": [
+  "mine",
+  true,
+  "undefined"
+ ],
+ "event": [
+  [
+   true,
+   "foo",
+   "click",
+   "foo"
+  ],
+  "undefined"
+ ]
+}

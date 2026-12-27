@@ -73,6 +73,8 @@ pub struct Ext {
     pub observable: bool,
     /// `[PutForwards=name]`.
     pub put_forwards: Option<String>,
+    /// `[Replaceable]`: assigning puts a plain property in the attribute's place.
+    pub replaceable: bool,
     /// `[LegacyNullToEmptyString]`.
     pub null_to_empty: bool,
     /// `[EnforceRange]`.
@@ -284,6 +286,7 @@ fn ext(list: &Option<ExtendedAttributeList<'_>>) -> Ext {
                 "PageonObservable" => e.observable = true,
                 "LegacyNullToEmptyString" => e.null_to_empty = true,
                 "EnforceRange" => e.enforce_range = true,
+                "Replaceable" => e.replaceable = true,
                 "Global" => e.global = true,
                 "LegacyUnforgeable" => e.unforgeable = true,
                 _ => {}
@@ -809,6 +812,10 @@ pub fn load(dir: &std::path::Path) -> Result<Model, String> {
         .typedefs
         .entry("SVGMatrix".into())
         .or_insert(Ty::Named("DOMMatrix".into()));
+    model
+        .typedefs
+        .entry("SVGPoint".into())
+        .or_insert(Ty::Named("DOMPoint".into()));
     for (name, members) in partials {
         if let Some(i) = model.interfaces.get_mut(&name) {
             i.members.extend(members);

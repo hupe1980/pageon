@@ -212,13 +212,29 @@ impl Layout {
             return None;
         }
         let target_box = Bounds::from(self.client_rect(target)?);
+        self.cut(root, bounds, scroll, target, target_box)
+    }
+
+    /// [`Self::intersection`] with the box of the target.
+    pub(crate) fn cut(
+        &self,
+        root: Option<NodeId>,
+        bounds: Bounds,
+        scroll: &Margin,
+        target: NodeId,
+        target_box: Bounds,
+    ) -> Option<Intersection> {
         let root = match root {
             Some(r) => Some(self.bx(r)?),
             None => None,
         };
         let mut visible = Some(target_box);
         let mut inside = root.is_none();
-        let mut at = boxes::containing_block(&self.tree[self.bx(target)?]);
+        let mut at = if self.is_shape(target) {
+            self.svg_box_of(target)
+        } else {
+            boxes::containing_block(&self.tree[self.bx(target)?])
+        };
         while let Some(b) = at {
             if root == Some(b) {
                 inside = true;

@@ -186,6 +186,27 @@ def test_screenshots(shop: Path, sandbox: bool, tmp_path: Path) -> None:
         assert err.value.kind == "unknown_ref"
 
 
+def test_shapes_of_a_chart_are_clicked_and_pictured(tmp_path: Path) -> None:
+    page = (
+        "<p id=out>-</p><svg width=200 height=100><circle cx=50 cy=50 r=20 role=button aria-label=Berlin "
+        "onclick=\"out.textContent = 'chose ' + event.target.localName\" /></svg>"
+    )
+    log = {
+        "version": 1,
+        "user_agent": "",
+        "exchanges": [_html("https://map.test/", page)],
+        "clock": [1_800_000_000_000] * 8,
+        "random": list(range(1, 65)),
+    }
+    path = tmp_path / "map.json"
+    path.write_text(json.dumps(log))
+    with Browser(replay=path, binary=BIN) as browser:
+        tab = browser.open("https://map.test/")
+        assert "chose circle" in tab.click("e1").observation
+        shot = tab.screenshot(ref="e1")
+        assert shot.width < 100 and shot.height < 100
+
+
 def test_takeover_hands_the_page_to_a_person(shop: Path) -> None:
     import threading
     import urllib.request

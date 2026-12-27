@@ -333,11 +333,7 @@ impl Namer<'_> {
         visited: &mut HashSet<NodeId>,
     ) -> Option<String> {
         if n.namespace() == Some(Namespace::Svg) {
-            return self
-                .dom
-                .children(id)
-                .find(|&c| self.dom.get(c).and_then(|x| x.local_name()) == Some("title"))
-                .map(|t| self.dom.text(t));
+            return crate::role::svg_title(self.dom, id);
         }
         if n.namespace() != Some(Namespace::Html) {
             return None;

@@ -613,7 +613,7 @@ const CURSOR: usize = 4;
 /// Responds to clicks without script: interactive elements and inline `onclick` handlers.
 fn clickable(n: &pageon_dom::Node) -> bool {
     n.attr("onclick").is_some()
-        || (n.is_html("a") && n.attr("href").is_some())
+        || n.link().is_some()
         || ["button", "select", "textarea", "summary", "label"]
             .iter()
             .any(|t| n.is_html(t))

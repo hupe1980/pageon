@@ -335,7 +335,12 @@ impl Gen<'_> {
                     .collect();
                 if strings {
                     "String".into()
-                } else if ifaces.len() == 1 && resolved.iter().all(|m| matches!(m, Ty::Named(_))) {
+                } else if ifaces.len() == 1
+                    && resolved.iter().all(|m| matches!(m, Ty::Named(_)))
+                    && !members
+                        .iter()
+                        .any(|m| matches!(m, Ty::Named(n) if n == "undefined"))
+                {
                     "Obj".into()
                 } else {
                     "Value".into()
@@ -359,7 +364,9 @@ impl Gen<'_> {
             Ty::Nullable(i) => format!("Option<{}>", self.ret_ty(i, ctx)),
             Ty::Seq(i) => format!("Vec<{}>", self.ret_ty(i, ctx)),
             // Objects of the prelude.
-            Ty::Named(n) if n == "ReadableStream" || n == "DOMMatrix" => "Value".into(),
+            Ty::Named(n) if n == "ReadableStream" || n == "DOMMatrix" || n == "DOMPoint" => {
+                "Value".into()
+            }
             // A promise the hand-written code creates.
             Ty::Other(o) if o.starts_with("Promise") => "Value".into(),
             other => {
@@ -628,6 +635,11 @@ impl Gen<'_> {
                     let body = format!(
                         "        cv::put_forwards(cx, args, \"{name}\", \"{fwd}\")?;\n        cx.ret(())\n"
                     );
+                    self.callback(&setter, &body);
+                    Some(setter)
+                } else if ext.replaceable {
+                    let body =
+                        format!("        cv::replace(cx, args, \"{name}\");\n        cx.ret(())\n");
                     self.callback(&setter, &body);
                     Some(setter)
                 } else {

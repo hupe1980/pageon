@@ -1,9 +1,9 @@
 // Platform APIs that are script on the virtual clock: Web Animations (timing, events and
 // promises; styles are not interpolated between keyframes), media text tracks, the Prioritized
-// Task Scheduling API, and navigator.sendBeacon (a POST through the page's own fetch, so the egress policy,
+// Task Scheduling API, the animated attributes of SVG elements (never animated), and navigator.sendBeacon (a POST through the page's own fetch, so the egress policy,
 // guard and recording see it like any write). Evaluated on first use: the prelude installs
 // stubs that call it with the page's original fetch.
-((fetch) => {
+((fetch, svg) => {
   const define = (o, name, value) =>
     Object.defineProperty(o, name, { value, writable: true, configurable: true, enumerable: false });
   const hidden = (o, values) => {
@@ -637,6 +637,121 @@
     const scheduler = new Scheduler();
     Object.defineProperty(globalThis, 'scheduler', { value: scheduler, writable: true, configurable: true, enumerable: true });
     for (const C of [Scheduler, TaskController, TaskSignal, TaskPriorityChangeEvent]) define(globalThis, C.name, C);
+  }
+
+  // ----- SVG -----
+  if (globalThis.SVGSVGElement) {
+    const UNITS = ['', '', '%', 'em', 'ex', 'px', 'cm', 'mm', 'in', 'pt', 'pc'];
+    const PX = { '': 1, px: 1, cm: 96 / 2.54, mm: 9.6 / 2.54, in: 96, pt: 4 / 3, pc: 16 };
+    const numbers = (text) => (text.match(/[-+]?(?:\d+\.?\d*|\.\d+)(?:e[-+]?\d+)?/gi) || []).map(Number);
+    const animated = (baseVal) => ({ baseVal, animVal: baseVal });
+    const text = (el, name) => ({
+      get baseVal() { return el.getAttribute(name) ?? (name === 'href' && el.getAttributeNS('http://www.w3.org/1999/xlink', 'href')) ?? ''; },
+      set baseVal(v) { el.setAttribute(name, v); },
+      get animVal() { return this.baseVal; },
+    });
+    // The width and height that percentages of an element refer to.
+    const around = (el) => {
+      const svg = el.ownerSVGElement;
+      if (!svg) { const p = el.parentElement; return p ? [p.clientWidth, p.clientHeight] : [0, 0]; }
+      const box = numbers(svg.getAttribute('viewBox') || '');
+      return box.length === 4 ? box.slice(2) : [svg.width.baseVal.value, svg.height.baseVal.value];
+    };
+    const length = (el, name) => {
+      const root = el instanceof SVGSVGElement;
+      const size = root && (name === 'width' || name === 'height');
+      const read = () => {
+        const m = /^\s*([-+]?(?:\d+\.?\d*|\.\d+)(?:e[-+]?\d+)?)([a-z%]*)\s*$/i.exec(el.getAttribute(name) ?? '');
+        const unit = m ? m[2].toLowerCase() : '';
+        return m && UNITS.includes(unit) ? [Number(m[1]), unit] : size ? [100, '%'] : [0, ''];
+      };
+      const per = (unit) => {
+        if (unit in PX) return PX[unit];
+        if (unit !== '%') return parseFloat(getComputedStyle(el).fontSize) * (unit === 'ex' ? 0.5 : 1);
+        const [w, h] = around(el);
+        return (/^(r|rx|ry)$/.test(name) ? Math.hypot(w, h) / Math.SQRT2 : /^(y|cy|y1|y2|height)$/.test(name) ? h : w) / 100;
+      };
+      return {
+        get unitType() { const u = read()[1]; return u ? UNITS.indexOf(u) : 1; },
+        get value() { const [n, u] = read(); return n * per(u); },
+        set value(v) { const u = read()[1]; el.setAttribute(name, Number(v) / per(u) + u); },
+        get valueInSpecifiedUnits() { return read()[0]; },
+        set valueInSpecifiedUnits(v) { el.setAttribute(name, Number(v) + read()[1]); },
+        get valueAsString() { return read().join(''); },
+        set valueAsString(v) { el.setAttribute(name, v); },
+        newValueSpecifiedUnits(type, v) { el.setAttribute(name, Number(v) + UNITS[type]); },
+        convertToSpecifiedUnits(type) { el.setAttribute(name, this.value / per(UNITS[type]) + UNITS[type]); },
+      };
+    };
+    // A list as SVG has it, over an array that is read when asked for; it does not write back.
+    const list = (items) => {
+      define(items, 'getItem', (i) => {
+        if (i >= items.length) throw new DOMException('The index provided is greater than the maximum bound.', 'IndexSizeError');
+        return items[i];
+      });
+      return Object.defineProperty(items, 'numberOfItems', { get: () => items.length });
+    };
+    const TRANSFORMS = {
+      matrix: (n) => new DOMMatrix(n),
+      translate: ([x, y = 0]) => new DOMMatrix().translate(x, y),
+      scale: ([x, y = x]) => new DOMMatrix().scale(x, y),
+      rotate: ([deg, x = 0, y = 0]) => new DOMMatrix().translate(x, y).rotate(deg).translate(-x, -y),
+      skewX: ([deg]) => new DOMMatrix().skewX(deg),
+      skewY: ([deg]) => new DOMMatrix().skewY(deg),
+    };
+    const KINDS = ['', 'matrix', 'translate', 'scale', 'rotate', 'skewX', 'skewY'];
+    const transforms = (el) => {
+      const out = list([...(el.getAttribute('transform') || '').matchAll(/(\w+)\s*\(([^)]*)\)/g)]
+        .filter(([, name]) => Object.hasOwn(TRANSFORMS, name))
+        .map(([, name, args]) => {
+          const n = numbers(args);
+          return { type: KINDS.indexOf(name), matrix: TRANSFORMS[name](n), angle: /^(rotate|skew)/.test(name) ? n[0] : 0 };
+        }));
+      out.consolidate = () => {
+        if (!out.length) return null;
+        const matrix = out.reduce((m, t) => m.multiply(t.matrix), new DOMMatrix());
+        out.splice(0, out.length, { type: 1, matrix, angle: 0 });
+        const { a, b, c, d, e, f } = matrix;
+        el.setAttribute('transform', `matrix(${[a, b, c, d, e, f].join(' ')})`);
+        return out[0];
+      };
+      return out;
+    };
+    const points = (el) => {
+      const n = numbers(el.getAttribute('points') || '');
+      return list(Array.from({ length: n.length >> 1 }, (_, i) => new DOMPoint(n[2 * i], n[2 * i + 1])));
+    };
+    // Zeros without one.
+    const viewBox = (el) => { const [x, y, w, h] = numbers(el.getAttribute('viewBox') || ''); return new DOMRect(x || 0, y || 0, w || 0, h || 0); };
+    const reads = {
+      className: (el) => text(el, 'class'),
+      href: (el) => text(el, 'href'),
+      transform: (el) => animated(transforms(el)),
+      viewBox: (el) => animated(viewBox(el)),
+    };
+    for (const [iface, names] of Object.entries(svg)) {
+      for (const name of names) {
+        if (name === 'getComputedTextLength') continue;
+        const read = reads[name] ?? ((el) => animated(length(el, name)));
+        const of = name === 'points' ? points : read;
+        Object.defineProperty(globalThis[iface].prototype, name, { get() { return of(this); }, set: undefined, configurable: true, enumerable: true });
+      }
+    }
+    // The width of a text in its own font: attributes give one only where no style does.
+    const pen = new OffscreenCanvas(1, 1).getContext('2d');
+    define(SVGTextContentElement.prototype, 'getComputedTextLength', function getComputedTextLength() {
+      const computed = getComputedStyle(this);
+      const font = (name) => {
+        for (let el = this; el instanceof SVGElement; el = el.parentElement) {
+          if (el.style.getPropertyValue(name)) break;
+          if (el.hasAttribute(name)) return el.getAttribute(name);
+        }
+        return computed.getPropertyValue(name);
+      };
+      const size = font('font-size');
+      pen.font = `${font('font-style')} ${font('font-weight')} ${/[a-z%]$/i.test(size) ? size : `${size}px`} ${font('font-family')}`;
+      return pen.measureText(this.textContent.replace(/\s+/g, ' ').trim()).width;
+    });
   }
 
   // ----- Beacons -----

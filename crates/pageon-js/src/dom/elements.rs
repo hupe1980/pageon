@@ -1080,7 +1080,7 @@ pub mod html_or_svg_or_math_ml_element {
         if crate::dom::editing::editing_host(&dom, id) == Some(id) {
             return true;
         }
-        ((n.is_html("a") || n.is_html("area")) && n.attr("href").is_some())
+        n.link().is_some()
             || (["button", "input", "select", "textarea", "iframe", "summary"]
                 .iter()
                 .any(|t| n.is_html(t))
@@ -1148,23 +1148,5 @@ pub mod html_or_svg_or_math_ml_element {
             crate::dom::event_target::move_focus(cx, None)?;
         }
         Ok(())
-    }
-}
-
-/// `SVGGraphicsElement`.
-pub mod svg_graphics_element {
-    use super::*;
-
-    /// The element's box (pageon lays out SVG as boxes; user-space geometry is not modelled).
-    pub fn get_b_box(
-        cx: &mut Cx<'_, '_, '_>,
-        this: Obj,
-        _o: crate::generated::SVGBoundingBoxOptions,
-    ) -> R<Obj> {
-        let _c = crate::realm::cause("getBBox");
-        let r = rect(cx, this.node()?).map_or([0.0; 4], |r| {
-            [0.0, 0.0, f64::from(r.width), f64::from(r.height)]
-        });
-        Ok(cx.alloc(Iface::DOMRect, Slot::Rect(r)))
     }
 }

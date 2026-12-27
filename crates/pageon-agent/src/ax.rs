@@ -851,7 +851,7 @@ impl<'a, 'b> Walker<'a, 'b> {
         if node.ignored
             && !ctx.suppress_text
             && let Some(d) = dom.filter(|&d| through_label(frame, d))
-            && node.ignored_reasons.iter().any(|r| r.name == "notRendered")
+            && not_rendered(node)
         {
             let label = label_of(frame, d);
             let at = label.is_some_and(|l| in_viewport(page, frame, l));
@@ -1811,6 +1811,10 @@ pub(crate) fn is_media(role: &str) -> bool {
     matches!(role, "image" | "canvas" | "video" | "audio")
 }
 
+fn not_rendered(n: &AxNode) -> bool {
+    n.ignored_reasons.iter().any(|r| r.name == "notRendered")
+}
+
 /// What a person sees or hears here that is no text: a picture, `canvas`, video or audio.
 /// Decoration (`alt=""`) has no line, nor has what stands beside its text in one element.
 fn media(
@@ -1831,7 +1835,7 @@ fn media(
         _ => return None,
     };
     let bounds = n.layout.as_ref()?.bounds;
-    if n.attr("aria-hidden") == Some("true") || !descendant_text(frame, children).is_empty() {
+    if n.attr("aria-hidden") == Some("true") || !text_below(frame, children, true).is_empty() {
         return None;
     }
     // A drawing in the page without a name is mostly a logo or an ornament.
@@ -1940,6 +1944,11 @@ fn unseen(frame: &crate::page::FramePage, dom: Option<usize>, children: &[usize]
 }
 
 fn descendant_text(frame: &crate::page::FramePage, children: &[usize]) -> String {
+    text_below(frame, children, false)
+}
+
+/// [`descendant_text`]; with `shown`, without what is not rendered (the `<title>` of a shape).
+fn text_below(frame: &crate::page::FramePage, children: &[usize], shown: bool) -> String {
     let mut out = String::new();
     let mut open: Vec<(usize, u32)> = children.iter().rev().map(|&c| (c, 0)).collect();
     while let Some((c, depth)) = open.pop() {
@@ -1953,7 +1962,7 @@ fn descendant_text(frame: &crate::page::FramePage, children: &[usize]) -> String
             if out.len() > 4 * MAX_NAME {
                 break;
             }
-        } else if depth < 8 {
+        } else if depth < 8 && !(shown && not_rendered(n)) {
             let kids = n.child_ids.iter().rev();
             let kids = kids.filter_map(|k| frame.ax_by_id.get(k.as_str()));
             open.extend(kids.map(|&k| (k, depth + 1)));

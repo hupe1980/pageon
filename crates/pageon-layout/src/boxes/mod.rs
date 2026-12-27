@@ -493,6 +493,32 @@ fn transformed_box(tree: &Tree, id: BoxId) -> Option<kurbo::Rect> {
     Some(r)
 }
 
+/// From a box's border box to the document.
+pub(crate) fn to_document(tree: &Tree, id: BoxId) -> kurbo::Affine {
+    std::iter::successors(Some(id), |&c| containing_block(&tree[c])).fold(
+        kurbo::Affine::IDENTITY,
+        |a, c| {
+            let n = &tree[c];
+            let at = n.unrounded_layout().location;
+            let by = kurbo::Vec2::new(f64::from(at.x), f64::from(at.y)) + n.shift.get()
+                - n.scroll_offset();
+            kurbo::Affine::translate(by) * n.transform.get().unwrap_or_default() * a
+        },
+    )
+}
+
+/// The content box in the coordinates of the border box, as laid out.
+pub(crate) fn content_box(n: &Node) -> kurbo::Rect {
+    let l = n.unrounded_layout();
+    let inset = |a: f32, b: f32| f64::from(a) + f64::from(b);
+    kurbo::Rect::new(
+        inset(l.border.left, l.padding.left),
+        inset(l.border.top, l.padding.top),
+        f64::from(l.size.width) - inset(l.border.right, l.padding.right),
+        f64::from(l.size.height) - inset(l.border.bottom, l.padding.bottom),
+    )
+}
+
 /// A non-atomic inline element: no box of its own, it is a style span in its inline root's
 /// text layout.
 pub(crate) fn is_non_atomic_inline(n: &Node) -> bool {
@@ -664,7 +690,7 @@ fn visit_inline_boxes(
 }
 
 /// A geometry value snapped to a 1/64 px grid (accumulated `f32` error is not reported).
-fn snap(v: f64) -> f32 {
+pub(crate) fn snap(v: f64) -> f32 {
     ((v * 64.0).round() / 64.0) as f32
 }
 

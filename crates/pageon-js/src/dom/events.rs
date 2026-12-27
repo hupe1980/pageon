@@ -258,7 +258,9 @@ pub mod event_target {
                 (false, true) => 1,
                 (false, false) => 3,
             };
+            let before = cx.st().event.replace(event);
             result = invoke(cx, cur, event, &ty, phase, capture);
+            cx.st().event = before;
             if result.is_err() || ev(cx, event, |e| e.stop)? {
                 break;
             }

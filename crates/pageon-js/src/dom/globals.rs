@@ -22,6 +22,15 @@ pub mod window {
 
     use super::*;
 
+    pub fn get_event(cx: &mut Cx<'_, '_, '_>, _this: Obj) -> R<Value> {
+        let event = cx.st().event;
+        let event = match event {
+            Some(e) => cx.wrap(e).into(),
+            None => v8::undefined(cx.scope).into(),
+        };
+        Ok(cx.keep(event))
+    }
+
     pub fn get_history(cx: &mut Cx<'_, '_, '_>, _this: Obj) -> R<Obj> {
         Ok(super::super::window_same(
             cx,

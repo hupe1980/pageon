@@ -19,6 +19,8 @@ All notable changes to this project are documented here. The format follows
 - The view header names the structured data of a page: `data:Product`. The `data` view also has `languages`, `markdown`, `llms_txt` and `api` addresses, from the page and its `Link` header, and `prices_not_shown`: stated prices that the visible page does not hold.
 - The view header names where a site's search is, `search:/find?q=`, when no box for it is visible: append the words and open the address.
 - What the policy withheld is said: `held:algolia.net` in the header of the agent view and of Markdown, and in outcomes, names the sites whose requests by the page were refused. Before, a search that loads its results from another site read "0 results" and nothing else.
+- The shapes of an inline SVG are elements. A bar, a region of a map, a seat or a link in a drawing has a ref when it can be clicked or has a name (`aria-label`, `<title>`), is clicked where it is painted, refused when something covers it, and pictured by its ref. Scripts measure shapes as in Chromium (`getBoundingClientRect`, `getBBox`, `getCTM`, `getScreenCTM`, `getTotalLength`, `getPointAtLength`, `isPointInFill`, `createSVGPoint`, `getComputedTextLength`, `viewBox.baseVal`, `transform.baseVal`), so D3 charts with zoom, tooltips and transitions work.
+- `window.event` and `SVGPathElement`.
 - `:scope` in an extraction schema is the item itself. Before, it gave nothing.
 
 ### Changed
@@ -32,6 +34,8 @@ All notable changes to this project are documented here. The format follows
 ### Fixed
 
 - `innerHTML` of a `<script>`, `<style>` and other elements with raw text gives the text as it is. Before, it was escaped, and pages that keep templates in a `<script>` (Mustache, Handlebars, Underscore) showed markup as text or stayed empty.
+- An icon button named only by the `<title>` of its SVG has that name: `button "Cart"`.
+- `var length = 5`, `screenX = …` and other names of window attributes that a page may replace keep the page's value.
 - `--profile chrome`: requests of frames have Chrome's header order for navigations, and `fetch` and XHR requests its `priority` header.
 - A comma in an address of a `Link` header no longer ends it.
 - An `<audio controls>` takes its 300 by 54 pixels.

@@ -204,8 +204,10 @@ pub(crate) fn focusable(dom: &Dom, id: NodeId) -> bool {
     {
         return true;
     }
+    if n.link().is_some() {
+        return true;
+    }
     match tag(dom, id) {
-        Some("a" | "area") => n.attr("href").is_some(),
         Some("button" | "select" | "textarea" | "iframe" | "summary") => {
             n.attr("disabled").is_none()
         }
@@ -257,6 +259,22 @@ fn author_named(dom: &Dom, ix: &Index<'_>, id: NodeId, title_counts: bool) -> bo
     title_counts && n.attr("title").is_some_and(|v| !v.trim().is_empty())
 }
 
+/// Whether an element of an SVG has a name of its own: by ARIA, or by a `<title>` in it.
+fn svg_named(dom: &Dom, ix: &Index<'_>, id: NodeId) -> bool {
+    author_named(dom, ix, id, false) || svg_title(dom, id).is_some_and(|t| !t.trim().is_empty())
+}
+
+/// The text of the `<title>` in an element of an SVG.
+pub(crate) fn svg_title(dom: &Dom, id: NodeId) -> Option<String> {
+    dom.children(id)
+        .find(|&c| {
+            dom.get(c).is_some_and(|n| {
+                n.namespace() == Some(Namespace::Svg) && n.local_name() == Some("title")
+            })
+        })
+        .map(|t| crate::text_content(dom, t))
+}
+
 /// The implicit role of an element per HTML-AAM (`generic` when HTML gives none).
 pub(crate) fn implicit(dom: &Dom, ix: &Index<'_>, id: NodeId) -> &'static str {
     let Some(n) = dom.get(id) else {
@@ -264,10 +282,18 @@ pub(crate) fn implicit(dom: &Dom, ix: &Index<'_>, id: NodeId) -> &'static str {
     };
     match n.namespace() {
         Some(Namespace::Svg) => {
-            return if n.local_name() == Some("svg") {
-                "graphics-document"
-            } else {
-                "none"
+            // As the SVG accessibility mapping has it: a shape or group counts when it has a name.
+            return match n.local_name().unwrap_or_default() {
+                "svg" => "graphics-document",
+                "a" if n.link().is_some() => "link",
+                "path" | "rect" | "circle" | "ellipse" | "line" | "polyline" | "polygon"
+                | "image" | "use"
+                    if svg_named(dom, ix, id) =>
+                {
+                    "image"
+                }
+                "g" if svg_named(dom, ix, id) => "group",
+                _ => "none",
             };
         }
         Some(Namespace::MathMl) => {

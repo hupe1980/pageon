@@ -249,6 +249,18 @@ impl Node {
         }
     }
 
+    /// The address of a hyperlink: `href` of an HTML `<a>` or `<area>`, or of an SVG `<a>`
+    /// (`xlink:href` too).
+    pub fn link(&self) -> Option<&str> {
+        match self.namespace()? {
+            Namespace::Html if self.is_html("a") || self.is_html("area") => self.attr("href"),
+            Namespace::Svg if self.local_name() == Some("a") => self
+                .attr("href")
+                .or_else(|| self.attr_ns("http://www.w3.org/1999/xlink", "href")),
+            _ => None,
+        }
+    }
+
     /// Whether this is an HTML element with the given local name.
     pub fn is_html(&self, local: &str) -> bool {
         matches!(&self.data, NodeData::Element { name, .. }

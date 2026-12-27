@@ -576,14 +576,34 @@ const PRELUDE: &str = r#"(() => {
   {
     const fetch0 = globalThis.fetch;
     let loaded = false;
-    const load = () => { if (!loaded) { loaded = true; host.platform()(fetch0); } };
-    const lazy = (o, names) => {
+    const load = () => { if (!loaded) { loaded = true; host.platform()(fetch0, svg); } };
+    const box = ['x', 'y', 'width', 'height'];
+    // The animated attributes of SVG elements.
+    const svg = {
+      SVGElement: ['className'],
+      SVGGraphicsElement: ['transform'],
+      SVGSVGElement: [...box, 'viewBox'],
+      SVGRectElement: [...box, 'rx', 'ry'],
+      SVGCircleElement: ['cx', 'cy', 'r'],
+      SVGEllipseElement: ['cx', 'cy', 'rx', 'ry'],
+      SVGLineElement: ['x1', 'y1', 'x2', 'y2'],
+      SVGUseElement: [...box, 'href'],
+      SVGImageElement: [...box, 'href'],
+      SVGForeignObjectElement: box,
+      SVGSymbolElement: ['viewBox'],
+      SVGAElement: ['href'],
+      SVGPolylineElement: ['points'],
+      SVGPolygonElement: ['points'],
+      SVGTextContentElement: ['getComputedTextLength'],
+    };
+    const lazy = (o, names, fixed) => {
       for (const n of names) {
         Object.defineProperty(o, n, {
           configurable: true,
           enumerable: o !== globalThis,
           get() { load(); return Reflect.get(o, n, this); },
-          set(v) { load(); Reflect.set(o, n, v, this); },
+          // A read-only attribute has no setter: frameworks ask before they assign.
+          set: fixed ? undefined : function (v) { load(); Reflect.set(o, n, v, this); },
         });
       }
     };
@@ -592,6 +612,10 @@ const PRELUDE: &str = r#"(() => {
         'DocumentTimeline', 'AnimationPlaybackEvent']);
       lazy(Element.prototype, ['animate', 'getAnimations']);
       lazy(Document.prototype, ['getAnimations', 'timeline']);
+    }
+    if (globalThis.SVGSVGElement) {
+      for (const [name, attrs] of Object.entries(svg)) lazy(globalThis[name].prototype, attrs, true);
+      Object.defineProperty(globalThis, 'SVGRect', { value: DOMRect, writable: true, configurable: true });
     }
     if (globalThis.HTMLMediaElement) {
       lazy(globalThis, ['TextTrack', 'TextTrackList', 'TextTrackCue', 'TextTrackCueList', 'VTTCue']);
@@ -624,7 +648,7 @@ const PRELUDE: &str = r#"(() => {
   // Geometry interfaces: loaded on first use (see geometry.js).
   {
     const names = ['DOMPointReadOnly', 'DOMPoint', 'DOMQuad', 'DOMMatrixReadOnly', 'DOMMatrix',
-      ...(globalThis.Element ? ['WebKitCSSMatrix'] : [])];
+      ...(globalThis.Element ? ['WebKitCSSMatrix', 'SVGMatrix', 'SVGPoint'] : [])];
     const settle = (n, v) => Object.defineProperty(globalThis, n, { value: v, writable: true, configurable: true });
     let all = null;
     for (const n of names) {
@@ -3058,6 +3082,7 @@ pub(crate) fn new_realm(
             image_sizes: Default::default(),
             same: Default::default(),
             window_same: Default::default(),
+            event: None,
             notifications_denied: false,
             listeners: Default::default(),
             animations: Default::default(),

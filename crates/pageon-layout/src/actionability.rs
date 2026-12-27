@@ -414,7 +414,12 @@ impl Layout {
             return Visibility::Visible;
         }
         // Rendered with no fragments (an empty inline, `display: contents`): hidden.
-        let Some(rect) = self.box_of(id) else {
+        let rect = if node.in_svg {
+            self.shape_ink(id)
+        } else {
+            self.box_of(id)
+        };
+        let Some(rect) = rect else {
             return Visibility::Hidden;
         };
         // The root's (and a body's propagated) overflow is the viewport's: content past
@@ -477,9 +482,24 @@ impl Layout {
     /// is in it or its `<label>` is on top there, else another point of that part.
     pub fn reach(&self, id: NodeId) -> Reach {
         let none = crate::Margin::default();
+        let shape = self.is_shape(id);
         let part = self
             .root_bounds(None, &none)
-            .and_then(|view| self.intersection(None, view, &none, id)?.visible)
+            .and_then(|view| {
+                let found = if shape {
+                    // With its stroke: a line has no box without it.
+                    let mut ink = self.shape_ink(id)?;
+                    if !self.is_fixed(id) {
+                        let (sx, sy) = self.viewport_scroll();
+                        ink.x -= sx;
+                        ink.y -= sy;
+                    }
+                    self.cut(None, view, &none, id, ink.into())
+                } else {
+                    self.intersection(None, view, &none, id)
+                };
+                found?.visible
+            })
             .filter(|p| p.area() > 0.0);
         let Some(part) = part else {
             return Reach::OutOfView;
@@ -490,29 +510,39 @@ impl Layout {
         let points = STEPS
             .iter()
             .flat_map(|fy| STEPS.iter().map(move |fx| (fx, fy)));
-        let (mut around, mut over) = (None, None);
-        for (fx, fy) in points {
-            let (x, y) = (
+        let mut points = points.map(|(fx, fy)| {
+            (
                 (part.x0 + (part.x1 - part.x0) * fx) as f32,
                 (part.y0 + (part.y1 - part.y0) * fy) as f32,
-            );
+            )
+        });
+        // A ring, a region of a map or a slanted line is seldom in the middle of its box.
+        let middle = points.next();
+        let own = if shape {
+            self.shape_points(id)
+        } else {
+            Vec::new()
+        };
+        let (mut around, mut over) = (None, None);
+        for (x, y) in middle.into_iter().chain(own).chain(points) {
             let Some(top) = self.element_at(x, y) else {
                 continue;
             };
             if self.related(id, top) || self.in_label_of(id, top) {
                 return Reach::At(x, y);
             }
-            if self.related(top, id) {
-                around.get_or_insert((x, y));
-            } else {
+            if !self.related(top, id) {
                 over.get_or_insert(top);
+            } else if !shape || self.is_text(top) {
+                around.get_or_insert((x, y));
             }
+            // Else beside a shape: the SVG or a group around it.
         }
-        if self.ignores_pointer(id) {
+        if self.ignores_pointer(id) || (shape && around.is_none() && over.is_none()) {
             return Reach::NoPointer;
         }
         match (around, over) {
-            // Boxes the hit test does not know (`display: contents`, a shape in an SVG).
+            // Boxes the hit test does not know (`display: contents`, a part of an SVG's text).
             (Some((x, y)), _) => Reach::At(x, y),
             (None, Some(top)) => Reach::Covered(top),
             (None, None) => Reach::OutOfView,
@@ -532,6 +562,10 @@ impl Layout {
         self.bx(id)
             .and_then(|b| self.tree[b].primary_styles())
             .is_some_and(|s| s.slow_clone_pointer_events() == PointerEvents::None)
+    }
+
+    fn is_text(&self, id: NodeId) -> bool {
+        self.bx(id).is_some_and(|b| &*self.tree[b].tag == "text")
     }
 
     /// Whether `a` is `b` or an ancestor of `b` (in the flat tree).

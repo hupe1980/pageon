@@ -38,6 +38,7 @@ pub(crate) mod session;
 pub(crate) mod shadow;
 pub(crate) mod sheets;
 pub(crate) mod subtle;
+mod svg;
 pub(crate) mod timing;
 pub(crate) mod traversal;
 pub(crate) mod urls;
@@ -67,7 +68,6 @@ pub use documents::{
 };
 pub use elements::{
     element, element_css_inline_style, html_element, html_or_svg_or_math_ml_element,
-    svg_graphics_element,
 };
 pub(crate) use events::deliver_page_errors;
 pub use events::{
@@ -104,6 +104,7 @@ pub use platform_apis::{
 pub use popover::popover_target_attributes;
 pub use session::{hash_change_event, history, pop_state_event};
 pub use shadow::{html_slot_element, shadow_root, slottable};
+pub use svg::{svg_element, svg_geometry_element, svg_graphics_element, svgsvg_element};
 pub use traversal::{node_iterator, tree_walker};
 pub use xml::xml_serializer;
 

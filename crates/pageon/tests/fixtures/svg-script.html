@@ -1,0 +1,30 @@
+<!DOCTYPE html><body style="margin:8px"><svg id=s width=200 height=100 viewBox="0 0 400 200" style="display:block"><g id=g transform="translate(10,20) scale(2)"><rect id=r x=5 y=6 width=30 height="10%" rx=2 class="bar big"/></g>
+<path id=p d="M0 0H100V50" fill=none stroke=red stroke-width=6 /><line id=l x1=0 y1=0 x2=30 y2=40 /><polygon id=pg points="0,0 10,0 10,10"/><a id=a href="#x"><text id=t x=10 y=100 font-size=20>Hello</text></a><svg id=in x=50 width=50 height=50><circle id=c r="50%"/></svg></svg><pre id=out></pre>
+<script>
+const $ = (i) => document.getElementById(i), o = {}, R = (v) => Math.round(v * 100) / 100, M = (m) => m && [m.a,m.b,m.c,m.d,m.e,m.f].map(R);
+const t = (k, f) => { try { o[k] = f(); } catch (e) { o[k] = e.name; } };
+t('ctm', () => M(r.getCTM())); t('screen', () => M($('r').getScreenCTM())); t('rootctm', () => M($('s').getCTM())); t('rootscreen', () => M($('s').getScreenCTM()));
+t('pointer', () => { let q = $('s').createSVGPoint(); q.x = 38; q.y = 48; q = q.matrixTransform($('r').getScreenCTM().inverse()); return [R(q.x), R(q.y), q instanceof SVGPoint]; });
+t('len', () => [$('p').getTotalLength(), $('l').getTotalLength()]);
+t('at', () => { const q = $('p').getPointAtLength(120); return [q.x, q.y]; });
+t('fill', () => [$('p').isPointInFill({x: 90, y: 10}), $('p').isPointInFill({x: 10, y: 40}), $('p').isPointInStroke({x: 50, y: 2}), $('p').isPointInStroke({x: 50, y: 5})]);
+t('readonly', () => { 'use strict'; const has = !!Object.getOwnPropertyDescriptor(SVGSVGElement.prototype, 'width').set; try { $('s').width = 5; } catch (e) { return [has, e.name]; } return [has, 'set']; });
+const d = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+t('emptylen', () => d.getTotalLength()); t('emptyat', () => d.getPointAtLength(1).x);
+d.setAttribute('d', 'M0 0L3 4'); t('detached', () => [d.getTotalLength(), R(d.getPointAtLength(2.5).x), d.getPointAtLength(99).y, d instanceof SVGPathElement]);
+t('detachedctm', () => M(d.getCTM()));
+t('box', () => { const b = $('r').getBBox(); return [b.x, b.y, b.width, b.height, b instanceof SVGRect]; });
+t('owner', () => [$('r').ownerSVGElement.id, $('c').ownerSVGElement.id, $('s').ownerSVGElement, $('in').ownerSVGElement.id, $('r').viewportElement.id]);
+t('vb', () => { const v = $('s').viewBox.baseVal; return [v.x, v.y, v.width, v.height]; });
+t('size', () => [$('s').width.baseVal.value, $('s').height.baseVal.value, $('r').height.baseVal.value, $('r').height.baseVal.valueAsString, $('r').height.baseVal.unitType, $('r').x.baseVal.value, $('r').rx.baseVal.value, R($('c').r.baseVal.value), $('c').cx.baseVal.value]);
+t('tr', () => { const l = $('g').transform.baseVal, n = l.numberOfItems, k = l.getItem(1).type, m = l.consolidate().matrix; return [n, k, M(m), l.numberOfItems, d.transform.baseVal.consolidate()]; });
+t('cls', () => [$('r').className.baseVal, typeof $('r').className, $('a').href.baseVal, $('pg').points.length, $('pg').points[2].y, $('pg').points.getItem(1).x]);
+t('setcls', () => { $('r').className.baseVal = 'z'; $('r').className = 'nope'; return $('r').getAttribute('class'); });
+t('set', () => { $('r').width.baseVal.value = 12; return $('r').getAttribute('width'); });
+t('text', () => { const w = $('t').getComputedTextLength(); return w > 30 && w < 60; });
+t('byid', () => [$('s').getElementById('c').id, $('s').getElementById('out')]);
+t('link', () => [$('s').querySelectorAll(':any-link').length]);
+var screenX = 'mine'; t('replaced', () => [window.screenX, 'event' in window, window.event]);
+t('event', () => { let seen; const h = (e) => { seen = [window.event === e, event.type]; const i = document.createElement('i'); i.onclick = () => seen.push(event.type); i.click(); seen.push(event.type); }; addEventListener('foo', h); dispatchEvent(new Event('foo')); return [seen, window.event]; });
+out.textContent = JSON.stringify(o, (k, v) => v === undefined ? 'undefined' : v);
+</script>

@@ -1,0 +1,60 @@
+<!DOCTYPE html>
+<meta charset="utf-8">
+<style>
+body { margin: 8px; font: 16px/20px sans-serif }
+svg { display: block; margin: 6px; background: #eee }
+.pad { padding: 5px 9px; border: 3px solid #333 }
+</style>
+<div style="height:20px"></div>
+<svg id="plain" width="300" height="120">
+  <rect id="r1" x="10" y="10" width="40" height="80" fill="teal"/>
+  <rect id="r2" x="60" y="30" width="40" height="60" fill="teal" stroke="black" stroke-width="6"/>
+  <circle id="c1" cx="140" cy="50" r="25" fill="none" stroke="red" stroke-width="8"/>
+  <ellipse id="e1" cx="210" cy="50" rx="30" ry="15" fill="gold"/>
+  <line id="l1" x1="250" y1="10" x2="290" y2="90" stroke="black" stroke-width="4"/>
+  <polyline id="p1" points="10,100 50,115 90,100 130,115" fill="none" stroke="blue" stroke-width="3"/>
+  <polygon id="p2" points="180,80 220,80 200,115" fill="purple"/>
+  <path id="d1" d="M 230 100 C 240 80 270 120 290 100" fill="none" stroke="green" stroke-width="5"/>
+</svg>
+<svg id="viewbox" width="300" height="100" viewBox="0 0 100 100">
+  <rect id="v1" width="100" height="100" fill="#ccd"/>
+  <g id="g1" transform="translate(20 20) rotate(30)">
+    <rect id="v2" width="30" height="20" fill="tomato"/>
+    <circle id="v3" cx="40" cy="10" r="6" fill="navy"/>
+  </g>
+</svg>
+<svg id="slice" width="300" height="80" viewBox="50 0 100 100" preserveAspectRatio="xMinYMax slice">
+  <circle id="s1" cx="100" cy="80" r="15" fill="orange"/>
+</svg>
+<svg id="none" width="300" height="60" viewBox="0 0 100 100" preserveAspectRatio="none">
+  <circle id="n1" cx="50" cy="50" r="40" fill="orange"/>
+</svg>
+<svg id="padded" class="pad" width="200" height="80" viewBox="0 0 200 80">
+  <defs><g id="seat"><rect id="inner" width="20" height="20" rx="4" fill="green"/><circle cx="10" cy="-4" r="4" fill="black"/></g></defs>
+  <use id="u1" href="#seat" x="10" y="20"/>
+  <use id="u2" href="#seat" x="50" y="20" transform="scale(1.5)"/>
+  <a id="a1" href="/x"><circle id="ac" cx="150" cy="30" r="12" fill="red"/><rect id="ar" x="140" y="50" width="20" height="10"/></a>
+</svg>
+<svg id="nested" width="300" height="100">
+  <svg id="in1" x="20" y="10" width="100" height="80" viewBox="0 0 50 50"><rect id="nr" x="5" y="5" width="40" height="40" fill="teal"/></svg>
+  <svg id="in2" x="150" y="10" width="60" height="60"><circle id="nc" cx="30" cy="30" r="20" fill="teal"/></svg>
+  <g id="g2" transform="matrix(1 .2 -.3 1 240 20)"><path id="gp" d="M0 0h30v30h-30z" fill="maroon"/></g>
+</svg>
+<svg id="events" width="300" height="80">
+  <rect id="base" width="300" height="80" fill="white"/>
+  <rect id="over" x="10" y="10" width="50" height="50" fill="none" pointer-events="all"/>
+  <rect id="nofill" x="70" y="10" width="50" height="50" fill="none"/>
+  <rect id="nope" x="130" y="10" width="50" height="50" fill="red" pointer-events="none"/>
+  <rect id="ghost" x="190" y="10" width="40" height="50" fill="red" visibility="hidden"/>
+  <rect id="gone" x="240" y="10" width="40" height="50" fill="red" display="none"/>
+  <path id="ring" d="M245 15h40v40h-40z M255 25h20v20h-20z" fill-rule="evenodd" fill="navy"/>
+  <g id="gn" pointer-events="none"><rect id="gna" x="20" y="62" width="30" height="14" fill="red"/><rect id="gnb" x="60" y="62" width="30" height="14" fill="red" pointer-events="fill"/></g>
+</svg>
+<svg id="clipped" width="300" height="80">
+  <clipPath id="cp"><circle cx="40" cy="40" r="30"/></clipPath>
+  <rect id="cl" width="80" height="80" fill="teal" clip-path="url(#cp)"/>
+  <rect id="below" x="100" y="10" width="60" height="60" fill="gray"/>
+  <rect id="above" x="130" y="30" width="60" height="45" fill="silver" opacity=".5"/>
+</svg>
+<svg id="styled" viewBox="0 0 24 24" style="width: 120px; height: 60px"><path id="icon" d="M4 4h16v16H4z"/></svg>
+<svg id="unsized" width="50%" viewBox="0 0 400 20"><rect id="wide" width="100%" height="50%"/></svg>

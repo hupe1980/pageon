@@ -754,7 +754,7 @@ fn smooth(path: &usvg::Path) -> AntiAliasing {
     }
 }
 
-fn affine(t: usvg::Transform) -> Affine {
+pub(crate) fn affine(t: usvg::Transform) -> Affine {
     Affine::new([t.sx, t.ky, t.kx, t.sy, t.tx, t.ty].map(f64::from))
 }
 
@@ -766,7 +766,7 @@ fn rect(r: usvg::NonZeroRect) -> Rect {
     bounds(r.to_rect())
 }
 
-fn bounds(r: usvg::Rect) -> Rect {
+pub(crate) fn bounds(r: usvg::Rect) -> Rect {
     let (from, to) = (point((r.left(), r.top())), point((r.right(), r.bottom())));
     Rect::from_points(from, to)
 }
@@ -805,7 +805,7 @@ fn gradient(shape: Gradient, g: &usvg::BaseGradient, opacity: usvg::Opacity) -> 
     )
 }
 
-fn pen(s: &usvg::Stroke) -> Stroke {
+pub(crate) fn pen(s: &usvg::Stroke) -> Stroke {
     let pen = Stroke::new(f64::from(s.width().get()))
         .with_caps(match s.linecap() {
             usvg::LineCap::Butt => kurbo::Cap::Butt,
@@ -853,7 +853,7 @@ fn blend_mode(mode: usvg::BlendMode) -> BlendMode {
 
 /// The path as the rasterizer takes it. After a part is closed, the next starts where that one
 /// did, which has to be said.
-fn outline(path: &usvg::Path) -> BezPath {
+pub(crate) fn outline(path: &usvg::Path) -> BezPath {
     let mut out = BezPath::with_capacity(path.data().len());
     let (mut closed, mut start) = (false, kurbo::Point::ZERO);
     for segment in path.data().segments() {

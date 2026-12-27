@@ -536,6 +536,8 @@ pub enum Iface {
     SVGGeometryElement,
     /// `SVGLineElement`.
     SVGLineElement,
+    /// `SVGPathElement`.
+    SVGPathElement,
     /// `SVGPolygonElement`.
     SVGPolygonElement,
     /// `SVGPolylineElement`.
@@ -554,7 +556,7 @@ pub enum Iface {
 
 impl Iface {
     /// All interfaces.
-    pub const ALL: &'static [Iface] = &[Iface::AbortController, Iface::AbstractRange, Iface::AuthenticatorResponse, Iface::Blob, Iface::CSS, Iface::CSSRule, Iface::CSSRuleList, Iface::CSSStyleDeclaration, Iface::CSSStyleProperties, Iface::CanvasGradient, Iface::CanvasPattern, Iface::CanvasRenderingContext2D, Iface::CaretPosition, Iface::Credential, Iface::CredentialsContainer, Iface::Crypto, Iface::CryptoKey, Iface::CustomElementRegistry, Iface::CustomStateSet, Iface::DOMException, Iface::DOMImplementation, Iface::DOMParser, Iface::DOMRectList, Iface::DOMRectReadOnly, Iface::DOMStringMap, Iface::DOMTokenList, Iface::DataTransfer, Iface::DataTransferItem, Iface::DataTransferItemList, Iface::ElementInternals, Iface::Event, Iface::EventTarget, Iface::File, Iface::FileList, Iface::FileReader, Iface::FontFace, Iface::FontFaceSet, Iface::FormData, Iface::HTMLCollection, Iface::HTMLFormControlsCollection, Iface::HTMLOptionsCollection, Iface::HashChangeEvent, Iface::Headers, Iface::History, Iface::IdleDeadline, Iface::ImageBitmap, Iface::ImageData, Iface::IntersectionObserver, Iface::IntersectionObserverEntry, Iface::Location, Iface::MediaQueryList, Iface::MediaQueryListEvent, Iface::MessageChannel, Iface::MessageEvent, Iface::MessagePort, Iface::MimeType, Iface::MimeTypeArray, Iface::ModelContext, Iface::MutationObserver, Iface::MutationRecord, Iface::NamedNodeMap, Iface::Navigator, Iface::NavigatorUAData, Iface::Node, Iface::NodeFilter, Iface::NodeIterator, Iface::NodeList, Iface::Notification, Iface::OffscreenCanvas, Iface::OffscreenCanvasRenderingContext2D, Iface::Path2D, Iface::Performance, Iface::PerformanceEntry, Iface::PerformanceMark, Iface::PerformanceMeasure, Iface::PerformanceNavigation, Iface::PerformanceObserver, Iface::PerformanceObserverEntryList, Iface::PerformanceResourceTiming, Iface::PerformanceTiming, Iface::PermissionStatus, Iface::Permissions, Iface::Plugin, Iface::PluginArray, Iface::PopStateEvent, Iface::ProgressEvent, Iface::PromiseRejectionEvent, Iface::PublicKeyCredential, Iface::RadioNodeList, Iface::Range, Iface::Request, Iface::ResizeObserver, Iface::ResizeObserverEntry, Iface::ResizeObserverSize, Iface::Response, Iface::Screen, Iface::ScreenOrientation, Iface::Selection, Iface::StaticRange, Iface::Storage, Iface::StyleSheet, Iface::StyleSheetList, Iface::SubmitEvent, Iface::SubtleCrypto, Iface::TextDecoder, Iface::TextEncoder, Iface::TextMetrics, Iface::ToggleEvent, Iface::Tool, Iface::ToolActivatedEvent, Iface::ToolCancelEvent, Iface::ToolManager, Iface::TransitionEvent, Iface::TreeWalker, Iface::UIEvent, Iface::URL, Iface::URLSearchParams, Iface::UserActivation, Iface::ValidityState, Iface::VisualViewport, Iface::WebSocket, Iface::Window, Iface::Worker, Iface::WorkerGlobalScope, Iface::WorkerLocation, Iface::WorkerNavigator, Iface::XMLHttpRequestEventTarget, Iface::XMLSerializer, Iface::console, Iface::AbortSignal, Iface::AnimationEvent, Iface::Attr, Iface::AuthenticatorAssertionResponse, Iface::AuthenticatorAttestationResponse, Iface::CSSStyleSheet, Iface::CharacterData, Iface::Clipboard, Iface::ClipboardEvent, Iface::CloseEvent, Iface::Comment, Iface::CustomEvent, Iface::DOMRect, Iface::DedicatedWorkerGlobalScope, Iface::Document, Iface::DocumentFragment, Iface::DocumentType, Iface::Element, Iface::ErrorEvent, Iface::EventSource, Iface::FocusEvent, Iface::HTMLDocument, Iface::HTMLElement, Iface::HTMLEmbedElement, Iface::HTMLFieldSetElement, Iface::HTMLFontElement, Iface::HTMLFormElement, Iface::HTMLFrameElement, Iface::HTMLFrameSetElement, Iface::HTMLHRElement, Iface::HTMLHeadElement, Iface::HTMLHeadingElement, Iface::HTMLHtmlElement, Iface::HTMLIFrameElement, Iface::HTMLImageElement, Iface::HTMLInputElement, Iface::HTMLLIElement, Iface::HTMLLabelElement, Iface::HTMLLegendElement, Iface::HTMLLinkElement, Iface::HTMLMapElement, Iface::HTMLMarqueeElement, Iface::HTMLMediaElement, Iface::HTMLMenuElement, Iface::HTMLMetaElement, Iface::HTMLMeterElement, Iface::HTMLModElement, Iface::HTMLOListElement, Iface::HTMLObjectElement, Iface::HTMLOptGroupElement, Iface::HTMLOptionElement, Iface::HTMLOutputElement, Iface::HTMLParagraphElement, Iface::HTMLParamElement, Iface::HTMLPictureElement, Iface::HTMLPreElement, Iface::HTMLProgressElement, Iface::HTMLQuoteElement, Iface::HTMLScriptElement, Iface::HTMLSelectElement, Iface::HTMLSelectedContentElement, Iface::HTMLSlotElement, Iface::HTMLSourceElement, Iface::HTMLSpanElement, Iface::HTMLStyleElement, Iface::HTMLTableCaptionElement, Iface::HTMLTableCellElement, Iface::HTMLTableColElement, Iface::HTMLTableElement, Iface::HTMLTableRowElement, Iface::HTMLTableSectionElement, Iface::HTMLTemplateElement, Iface::HTMLTextAreaElement, Iface::HTMLTimeElement, Iface::HTMLTitleElement, Iface::HTMLTrackElement, Iface::HTMLUListElement, Iface::HTMLUnknownElement, Iface::HTMLVideoElement, Iface::InputEvent, Iface::KeyboardEvent, Iface::MouseEvent, Iface::PerformanceNavigationTiming, Iface::PointerEvent, Iface::ProcessingInstruction, Iface::SVGElement, Iface::SVGGradientElement, Iface::SVGGraphicsElement, Iface::SVGImageElement, Iface::SVGLinearGradientElement, Iface::SVGMarkerElement, Iface::SVGMetadataElement, Iface::SVGPatternElement, Iface::SVGRadialGradientElement, Iface::SVGSVGElement, Iface::SVGStopElement, Iface::SVGStyleElement, Iface::SVGSwitchElement, Iface::SVGSymbolElement, Iface::SVGTextContentElement, Iface::SVGTextPathElement, Iface::SVGTextPositioningElement, Iface::SVGTitleElement, Iface::SVGUseElement, Iface::SVGViewElement, Iface::ShadowRoot, Iface::Text, Iface::WheelEvent, Iface::XMLDocument, Iface::XMLHttpRequest, Iface::CDATASection, Iface::DragEvent, Iface::HTMLAnchorElement, Iface::HTMLAreaElement, Iface::HTMLAudioElement, Iface::HTMLBRElement, Iface::HTMLBaseElement, Iface::HTMLBodyElement, Iface::HTMLButtonElement, Iface::HTMLCanvasElement, Iface::HTMLDListElement, Iface::HTMLDataElement, Iface::HTMLDataListElement, Iface::HTMLDetailsElement, Iface::HTMLDialogElement, Iface::HTMLDirectoryElement, Iface::HTMLDivElement, Iface::SVGAElement, Iface::SVGDefsElement, Iface::SVGDescElement, Iface::SVGForeignObjectElement, Iface::SVGGElement, Iface::SVGGeometryElement, Iface::SVGLineElement, Iface::SVGPolygonElement, Iface::SVGPolylineElement, Iface::SVGRectElement, Iface::SVGTSpanElement, Iface::SVGTextElement, Iface::SVGCircleElement, Iface::SVGEllipseElement];
+    pub const ALL: &'static [Iface] = &[Iface::AbortController, Iface::AbstractRange, Iface::AuthenticatorResponse, Iface::Blob, Iface::CSS, Iface::CSSRule, Iface::CSSRuleList, Iface::CSSStyleDeclaration, Iface::CSSStyleProperties, Iface::CanvasGradient, Iface::CanvasPattern, Iface::CanvasRenderingContext2D, Iface::CaretPosition, Iface::Credential, Iface::CredentialsContainer, Iface::Crypto, Iface::CryptoKey, Iface::CustomElementRegistry, Iface::CustomStateSet, Iface::DOMException, Iface::DOMImplementation, Iface::DOMParser, Iface::DOMRectList, Iface::DOMRectReadOnly, Iface::DOMStringMap, Iface::DOMTokenList, Iface::DataTransfer, Iface::DataTransferItem, Iface::DataTransferItemList, Iface::ElementInternals, Iface::Event, Iface::EventTarget, Iface::File, Iface::FileList, Iface::FileReader, Iface::FontFace, Iface::FontFaceSet, Iface::FormData, Iface::HTMLCollection, Iface::HTMLFormControlsCollection, Iface::HTMLOptionsCollection, Iface::HashChangeEvent, Iface::Headers, Iface::History, Iface::IdleDeadline, Iface::ImageBitmap, Iface::ImageData, Iface::IntersectionObserver, Iface::IntersectionObserverEntry, Iface::Location, Iface::MediaQueryList, Iface::MediaQueryListEvent, Iface::MessageChannel, Iface::MessageEvent, Iface::MessagePort, Iface::MimeType, Iface::MimeTypeArray, Iface::ModelContext, Iface::MutationObserver, Iface::MutationRecord, Iface::NamedNodeMap, Iface::Navigator, Iface::NavigatorUAData, Iface::Node, Iface::NodeFilter, Iface::NodeIterator, Iface::NodeList, Iface::Notification, Iface::OffscreenCanvas, Iface::OffscreenCanvasRenderingContext2D, Iface::Path2D, Iface::Performance, Iface::PerformanceEntry, Iface::PerformanceMark, Iface::PerformanceMeasure, Iface::PerformanceNavigation, Iface::PerformanceObserver, Iface::PerformanceObserverEntryList, Iface::PerformanceResourceTiming, Iface::PerformanceTiming, Iface::PermissionStatus, Iface::Permissions, Iface::Plugin, Iface::PluginArray, Iface::PopStateEvent, Iface::ProgressEvent, Iface::PromiseRejectionEvent, Iface::PublicKeyCredential, Iface::RadioNodeList, Iface::Range, Iface::Request, Iface::ResizeObserver, Iface::ResizeObserverEntry, Iface::ResizeObserverSize, Iface::Response, Iface::Screen, Iface::ScreenOrientation, Iface::Selection, Iface::StaticRange, Iface::Storage, Iface::StyleSheet, Iface::StyleSheetList, Iface::SubmitEvent, Iface::SubtleCrypto, Iface::TextDecoder, Iface::TextEncoder, Iface::TextMetrics, Iface::ToggleEvent, Iface::Tool, Iface::ToolActivatedEvent, Iface::ToolCancelEvent, Iface::ToolManager, Iface::TransitionEvent, Iface::TreeWalker, Iface::UIEvent, Iface::URL, Iface::URLSearchParams, Iface::UserActivation, Iface::ValidityState, Iface::VisualViewport, Iface::WebSocket, Iface::Window, Iface::Worker, Iface::WorkerGlobalScope, Iface::WorkerLocation, Iface::WorkerNavigator, Iface::XMLHttpRequestEventTarget, Iface::XMLSerializer, Iface::console, Iface::AbortSignal, Iface::AnimationEvent, Iface::Attr, Iface::AuthenticatorAssertionResponse, Iface::AuthenticatorAttestationResponse, Iface::CSSStyleSheet, Iface::CharacterData, Iface::Clipboard, Iface::ClipboardEvent, Iface::CloseEvent, Iface::Comment, Iface::CustomEvent, Iface::DOMRect, Iface::DedicatedWorkerGlobalScope, Iface::Document, Iface::DocumentFragment, Iface::DocumentType, Iface::Element, Iface::ErrorEvent, Iface::EventSource, Iface::FocusEvent, Iface::HTMLDocument, Iface::HTMLElement, Iface::HTMLEmbedElement, Iface::HTMLFieldSetElement, Iface::HTMLFontElement, Iface::HTMLFormElement, Iface::HTMLFrameElement, Iface::HTMLFrameSetElement, Iface::HTMLHRElement, Iface::HTMLHeadElement, Iface::HTMLHeadingElement, Iface::HTMLHtmlElement, Iface::HTMLIFrameElement, Iface::HTMLImageElement, Iface::HTMLInputElement, Iface::HTMLLIElement, Iface::HTMLLabelElement, Iface::HTMLLegendElement, Iface::HTMLLinkElement, Iface::HTMLMapElement, Iface::HTMLMarqueeElement, Iface::HTMLMediaElement, Iface::HTMLMenuElement, Iface::HTMLMetaElement, Iface::HTMLMeterElement, Iface::HTMLModElement, Iface::HTMLOListElement, Iface::HTMLObjectElement, Iface::HTMLOptGroupElement, Iface::HTMLOptionElement, Iface::HTMLOutputElement, Iface::HTMLParagraphElement, Iface::HTMLParamElement, Iface::HTMLPictureElement, Iface::HTMLPreElement, Iface::HTMLProgressElement, Iface::HTMLQuoteElement, Iface::HTMLScriptElement, Iface::HTMLSelectElement, Iface::HTMLSelectedContentElement, Iface::HTMLSlotElement, Iface::HTMLSourceElement, Iface::HTMLSpanElement, Iface::HTMLStyleElement, Iface::HTMLTableCaptionElement, Iface::HTMLTableCellElement, Iface::HTMLTableColElement, Iface::HTMLTableElement, Iface::HTMLTableRowElement, Iface::HTMLTableSectionElement, Iface::HTMLTemplateElement, Iface::HTMLTextAreaElement, Iface::HTMLTimeElement, Iface::HTMLTitleElement, Iface::HTMLTrackElement, Iface::HTMLUListElement, Iface::HTMLUnknownElement, Iface::HTMLVideoElement, Iface::InputEvent, Iface::KeyboardEvent, Iface::MouseEvent, Iface::PerformanceNavigationTiming, Iface::PointerEvent, Iface::ProcessingInstruction, Iface::SVGElement, Iface::SVGGradientElement, Iface::SVGGraphicsElement, Iface::SVGImageElement, Iface::SVGLinearGradientElement, Iface::SVGMarkerElement, Iface::SVGMetadataElement, Iface::SVGPatternElement, Iface::SVGRadialGradientElement, Iface::SVGSVGElement, Iface::SVGStopElement, Iface::SVGStyleElement, Iface::SVGSwitchElement, Iface::SVGSymbolElement, Iface::SVGTextContentElement, Iface::SVGTextPathElement, Iface::SVGTextPositioningElement, Iface::SVGTitleElement, Iface::SVGUseElement, Iface::SVGViewElement, Iface::ShadowRoot, Iface::Text, Iface::WheelEvent, Iface::XMLDocument, Iface::XMLHttpRequest, Iface::CDATASection, Iface::DragEvent, Iface::HTMLAnchorElement, Iface::HTMLAreaElement, Iface::HTMLAudioElement, Iface::HTMLBRElement, Iface::HTMLBaseElement, Iface::HTMLBodyElement, Iface::HTMLButtonElement, Iface::HTMLCanvasElement, Iface::HTMLDListElement, Iface::HTMLDataElement, Iface::HTMLDataListElement, Iface::HTMLDetailsElement, Iface::HTMLDialogElement, Iface::HTMLDirectoryElement, Iface::HTMLDivElement, Iface::SVGAElement, Iface::SVGDefsElement, Iface::SVGDescElement, Iface::SVGForeignObjectElement, Iface::SVGGElement, Iface::SVGGeometryElement, Iface::SVGLineElement, Iface::SVGPathElement, Iface::SVGPolygonElement, Iface::SVGPolylineElement, Iface::SVGRectElement, Iface::SVGTSpanElement, Iface::SVGTextElement, Iface::SVGCircleElement, Iface::SVGEllipseElement];
 
     /// The interface name.
     pub fn name(self) -> &'static str {
@@ -822,6 +824,7 @@ impl Iface {
             Iface::SVGGElement => "SVGGElement",
             Iface::SVGGeometryElement => "SVGGeometryElement",
             Iface::SVGLineElement => "SVGLineElement",
+            Iface::SVGPathElement => "SVGPathElement",
             Iface::SVGPolygonElement => "SVGPolygonElement",
             Iface::SVGPolylineElement => "SVGPolylineElement",
             Iface::SVGRectElement => "SVGRectElement",
@@ -1098,6 +1101,7 @@ impl Iface {
             Iface::SVGGElement => Some(Iface::SVGGraphicsElement),
             Iface::SVGGeometryElement => Some(Iface::SVGGraphicsElement),
             Iface::SVGLineElement => Some(Iface::SVGGeometryElement),
+            Iface::SVGPathElement => Some(Iface::SVGGeometryElement),
             Iface::SVGPolygonElement => Some(Iface::SVGGeometryElement),
             Iface::SVGPolylineElement => Some(Iface::SVGGeometryElement),
             Iface::SVGRectElement => Some(Iface::SVGGeometryElement),
@@ -12581,6 +12585,14 @@ fn get__Window__self(scope: &mut v8::PinScope, args: v8::FunctionCallbackArgumen
 }
 
 #[allow(non_snake_case, unused_variables, clippy::let_unit_value, clippy::unit_arg)]
+fn set__Window__self(scope: &mut v8::PinScope, args: v8::FunctionCallbackArguments, mut rv: v8::ReturnValue) {
+    cv::call(scope, &args, &mut rv, |cx, args| {
+        cv::replace(cx, args, "self");
+        cx.ret(())
+    });
+}
+
+#[allow(non_snake_case, unused_variables, clippy::let_unit_value, clippy::unit_arg)]
 fn get__Window__document(scope: &mut v8::PinScope, args: v8::FunctionCallbackArguments, mut rv: v8::ReturnValue) {
     cv::call(scope, &args, &mut rv, |cx, args| {
         let this = Obj::Window;
@@ -12690,11 +12702,27 @@ fn get__Window__frames(scope: &mut v8::PinScope, args: v8::FunctionCallbackArgum
 }
 
 #[allow(non_snake_case, unused_variables, clippy::let_unit_value, clippy::unit_arg)]
+fn set__Window__frames(scope: &mut v8::PinScope, args: v8::FunctionCallbackArguments, mut rv: v8::ReturnValue) {
+    cv::call(scope, &args, &mut rv, |cx, args| {
+        cv::replace(cx, args, "frames");
+        cx.ret(())
+    });
+}
+
+#[allow(non_snake_case, unused_variables, clippy::let_unit_value, clippy::unit_arg)]
 fn get__Window__length(scope: &mut v8::PinScope, args: v8::FunctionCallbackArguments, mut rv: v8::ReturnValue) {
     cv::call(scope, &args, &mut rv, |cx, args| {
         let this = Obj::Window;
         let r: u32 = crate::dom::window::get_length(cx, this)?;
         cx.ret(r)
+    });
+}
+
+#[allow(non_snake_case, unused_variables, clippy::let_unit_value, clippy::unit_arg)]
+fn set__Window__length(scope: &mut v8::PinScope, args: v8::FunctionCallbackArguments, mut rv: v8::ReturnValue) {
+    cv::call(scope, &args, &mut rv, |cx, args| {
+        cv::replace(cx, args, "length");
+        cx.ret(())
     });
 }
 
@@ -12733,6 +12761,14 @@ fn get__Window__parent(scope: &mut v8::PinScope, args: v8::FunctionCallbackArgum
         let this = Obj::Window;
         let r: Option<Obj> = crate::dom::window::get_parent(cx, this)?;
         cx.ret(r)
+    });
+}
+
+#[allow(non_snake_case, unused_variables, clippy::let_unit_value, clippy::unit_arg)]
+fn set__Window__parent(scope: &mut v8::PinScope, args: v8::FunctionCallbackArguments, mut rv: v8::ReturnValue) {
+    cv::call(scope, &args, &mut rv, |cx, args| {
+        cv::replace(cx, args, "parent");
+        cx.ret(())
     });
 }
 
@@ -12818,11 +12854,27 @@ fn get__Window__screen(scope: &mut v8::PinScope, args: v8::FunctionCallbackArgum
 }
 
 #[allow(non_snake_case, unused_variables, clippy::let_unit_value, clippy::unit_arg)]
+fn set__Window__screen(scope: &mut v8::PinScope, args: v8::FunctionCallbackArguments, mut rv: v8::ReturnValue) {
+    cv::call(scope, &args, &mut rv, |cx, args| {
+        cv::replace(cx, args, "screen");
+        cx.ret(())
+    });
+}
+
+#[allow(non_snake_case, unused_variables, clippy::let_unit_value, clippy::unit_arg)]
 fn get__Window__visualViewport(scope: &mut v8::PinScope, args: v8::FunctionCallbackArguments, mut rv: v8::ReturnValue) {
     cv::call(scope, &args, &mut rv, |cx, args| {
         let this = Obj::Window;
         let r: Option<Obj> = crate::dom::window::get_visual_viewport(cx, this)?;
         cx.ret(r)
+    });
+}
+
+#[allow(non_snake_case, unused_variables, clippy::let_unit_value, clippy::unit_arg)]
+fn set__Window__visualViewport(scope: &mut v8::PinScope, args: v8::FunctionCallbackArguments, mut rv: v8::ReturnValue) {
+    cv::call(scope, &args, &mut rv, |cx, args| {
+        cv::replace(cx, args, "visualViewport");
+        cx.ret(())
     });
 }
 
@@ -12836,11 +12888,27 @@ fn get__Window__innerWidth(scope: &mut v8::PinScope, args: v8::FunctionCallbackA
 }
 
 #[allow(non_snake_case, unused_variables, clippy::let_unit_value, clippy::unit_arg)]
+fn set__Window__innerWidth(scope: &mut v8::PinScope, args: v8::FunctionCallbackArguments, mut rv: v8::ReturnValue) {
+    cv::call(scope, &args, &mut rv, |cx, args| {
+        cv::replace(cx, args, "innerWidth");
+        cx.ret(())
+    });
+}
+
+#[allow(non_snake_case, unused_variables, clippy::let_unit_value, clippy::unit_arg)]
 fn get__Window__innerHeight(scope: &mut v8::PinScope, args: v8::FunctionCallbackArguments, mut rv: v8::ReturnValue) {
     cv::call(scope, &args, &mut rv, |cx, args| {
         let this = Obj::Window;
         let r: i32 = crate::dom::window::get_inner_height(cx, this)?;
         cx.ret(r)
+    });
+}
+
+#[allow(non_snake_case, unused_variables, clippy::let_unit_value, clippy::unit_arg)]
+fn set__Window__innerHeight(scope: &mut v8::PinScope, args: v8::FunctionCallbackArguments, mut rv: v8::ReturnValue) {
+    cv::call(scope, &args, &mut rv, |cx, args| {
+        cv::replace(cx, args, "innerHeight");
+        cx.ret(())
     });
 }
 
@@ -12854,11 +12922,27 @@ fn get__Window__scrollX(scope: &mut v8::PinScope, args: v8::FunctionCallbackArgu
 }
 
 #[allow(non_snake_case, unused_variables, clippy::let_unit_value, clippy::unit_arg)]
+fn set__Window__scrollX(scope: &mut v8::PinScope, args: v8::FunctionCallbackArguments, mut rv: v8::ReturnValue) {
+    cv::call(scope, &args, &mut rv, |cx, args| {
+        cv::replace(cx, args, "scrollX");
+        cx.ret(())
+    });
+}
+
+#[allow(non_snake_case, unused_variables, clippy::let_unit_value, clippy::unit_arg)]
 fn get__Window__pageXOffset(scope: &mut v8::PinScope, args: v8::FunctionCallbackArguments, mut rv: v8::ReturnValue) {
     cv::call(scope, &args, &mut rv, |cx, args| {
         let this = Obj::Window;
         let r: f64 = crate::dom::window::get_page_x_offset(cx, this)?;
         cx.ret(r)
+    });
+}
+
+#[allow(non_snake_case, unused_variables, clippy::let_unit_value, clippy::unit_arg)]
+fn set__Window__pageXOffset(scope: &mut v8::PinScope, args: v8::FunctionCallbackArguments, mut rv: v8::ReturnValue) {
+    cv::call(scope, &args, &mut rv, |cx, args| {
+        cv::replace(cx, args, "pageXOffset");
+        cx.ret(())
     });
 }
 
@@ -12872,11 +12956,27 @@ fn get__Window__scrollY(scope: &mut v8::PinScope, args: v8::FunctionCallbackArgu
 }
 
 #[allow(non_snake_case, unused_variables, clippy::let_unit_value, clippy::unit_arg)]
+fn set__Window__scrollY(scope: &mut v8::PinScope, args: v8::FunctionCallbackArguments, mut rv: v8::ReturnValue) {
+    cv::call(scope, &args, &mut rv, |cx, args| {
+        cv::replace(cx, args, "scrollY");
+        cx.ret(())
+    });
+}
+
+#[allow(non_snake_case, unused_variables, clippy::let_unit_value, clippy::unit_arg)]
 fn get__Window__pageYOffset(scope: &mut v8::PinScope, args: v8::FunctionCallbackArguments, mut rv: v8::ReturnValue) {
     cv::call(scope, &args, &mut rv, |cx, args| {
         let this = Obj::Window;
         let r: f64 = crate::dom::window::get_page_y_offset(cx, this)?;
         cx.ret(r)
+    });
+}
+
+#[allow(non_snake_case, unused_variables, clippy::let_unit_value, clippy::unit_arg)]
+fn set__Window__pageYOffset(scope: &mut v8::PinScope, args: v8::FunctionCallbackArguments, mut rv: v8::ReturnValue) {
+    cv::call(scope, &args, &mut rv, |cx, args| {
+        cv::replace(cx, args, "pageYOffset");
+        cx.ret(())
     });
 }
 
@@ -12944,11 +13044,27 @@ fn get__Window__screenX(scope: &mut v8::PinScope, args: v8::FunctionCallbackArgu
 }
 
 #[allow(non_snake_case, unused_variables, clippy::let_unit_value, clippy::unit_arg)]
+fn set__Window__screenX(scope: &mut v8::PinScope, args: v8::FunctionCallbackArguments, mut rv: v8::ReturnValue) {
+    cv::call(scope, &args, &mut rv, |cx, args| {
+        cv::replace(cx, args, "screenX");
+        cx.ret(())
+    });
+}
+
+#[allow(non_snake_case, unused_variables, clippy::let_unit_value, clippy::unit_arg)]
 fn get__Window__screenLeft(scope: &mut v8::PinScope, args: v8::FunctionCallbackArguments, mut rv: v8::ReturnValue) {
     cv::call(scope, &args, &mut rv, |cx, args| {
         let this = Obj::Window;
         let r: i32 = crate::dom::window::get_screen_left(cx, this)?;
         cx.ret(r)
+    });
+}
+
+#[allow(non_snake_case, unused_variables, clippy::let_unit_value, clippy::unit_arg)]
+fn set__Window__screenLeft(scope: &mut v8::PinScope, args: v8::FunctionCallbackArguments, mut rv: v8::ReturnValue) {
+    cv::call(scope, &args, &mut rv, |cx, args| {
+        cv::replace(cx, args, "screenLeft");
+        cx.ret(())
     });
 }
 
@@ -12962,11 +13078,27 @@ fn get__Window__screenY(scope: &mut v8::PinScope, args: v8::FunctionCallbackArgu
 }
 
 #[allow(non_snake_case, unused_variables, clippy::let_unit_value, clippy::unit_arg)]
+fn set__Window__screenY(scope: &mut v8::PinScope, args: v8::FunctionCallbackArguments, mut rv: v8::ReturnValue) {
+    cv::call(scope, &args, &mut rv, |cx, args| {
+        cv::replace(cx, args, "screenY");
+        cx.ret(())
+    });
+}
+
+#[allow(non_snake_case, unused_variables, clippy::let_unit_value, clippy::unit_arg)]
 fn get__Window__screenTop(scope: &mut v8::PinScope, args: v8::FunctionCallbackArguments, mut rv: v8::ReturnValue) {
     cv::call(scope, &args, &mut rv, |cx, args| {
         let this = Obj::Window;
         let r: i32 = crate::dom::window::get_screen_top(cx, this)?;
         cx.ret(r)
+    });
+}
+
+#[allow(non_snake_case, unused_variables, clippy::let_unit_value, clippy::unit_arg)]
+fn set__Window__screenTop(scope: &mut v8::PinScope, args: v8::FunctionCallbackArguments, mut rv: v8::ReturnValue) {
+    cv::call(scope, &args, &mut rv, |cx, args| {
+        cv::replace(cx, args, "screenTop");
+        cx.ret(())
     });
 }
 
@@ -12980,11 +13112,27 @@ fn get__Window__outerWidth(scope: &mut v8::PinScope, args: v8::FunctionCallbackA
 }
 
 #[allow(non_snake_case, unused_variables, clippy::let_unit_value, clippy::unit_arg)]
+fn set__Window__outerWidth(scope: &mut v8::PinScope, args: v8::FunctionCallbackArguments, mut rv: v8::ReturnValue) {
+    cv::call(scope, &args, &mut rv, |cx, args| {
+        cv::replace(cx, args, "outerWidth");
+        cx.ret(())
+    });
+}
+
+#[allow(non_snake_case, unused_variables, clippy::let_unit_value, clippy::unit_arg)]
 fn get__Window__outerHeight(scope: &mut v8::PinScope, args: v8::FunctionCallbackArguments, mut rv: v8::ReturnValue) {
     cv::call(scope, &args, &mut rv, |cx, args| {
         let this = Obj::Window;
         let r: i32 = crate::dom::window::get_outer_height(cx, this)?;
         cx.ret(r)
+    });
+}
+
+#[allow(non_snake_case, unused_variables, clippy::let_unit_value, clippy::unit_arg)]
+fn set__Window__outerHeight(scope: &mut v8::PinScope, args: v8::FunctionCallbackArguments, mut rv: v8::ReturnValue) {
+    cv::call(scope, &args, &mut rv, |cx, args| {
+        cv::replace(cx, args, "outerHeight");
+        cx.ret(())
     });
 }
 
@@ -12998,6 +13146,14 @@ fn get__Window__devicePixelRatio(scope: &mut v8::PinScope, args: v8::FunctionCal
 }
 
 #[allow(non_snake_case, unused_variables, clippy::let_unit_value, clippy::unit_arg)]
+fn set__Window__devicePixelRatio(scope: &mut v8::PinScope, args: v8::FunctionCallbackArguments, mut rv: v8::ReturnValue) {
+    cv::call(scope, &args, &mut rv, |cx, args| {
+        cv::replace(cx, args, "devicePixelRatio");
+        cx.ret(())
+    });
+}
+
+#[allow(non_snake_case, unused_variables, clippy::let_unit_value, clippy::unit_arg)]
 fn op__Window__getComputedStyle(scope: &mut v8::PinScope, args: v8::FunctionCallbackArguments, mut rv: v8::ReturnValue) {
     cv::call(scope, &args, &mut rv, |cx, args| {
         let this = Obj::Window;
@@ -13006,6 +13162,23 @@ fn op__Window__getComputedStyle(scope: &mut v8::PinScope, args: v8::FunctionCall
         let a1: Option<Option<String>> = { let v = args.get(1); if v.is_undefined() { None } else { Some(if v.is_null_or_undefined() { None } else { Some(cv::string(cx, v)?) }) } };
         let r: Obj = crate::dom::window::get_computed_style(cx, this, a0, a1)?;
         cx.ret(r)
+    });
+}
+
+#[allow(non_snake_case, unused_variables, clippy::let_unit_value, clippy::unit_arg)]
+fn get__Window__event(scope: &mut v8::PinScope, args: v8::FunctionCallbackArguments, mut rv: v8::ReturnValue) {
+    cv::call(scope, &args, &mut rv, |cx, args| {
+        let this = Obj::Window;
+        let r: Value = crate::dom::window::get_event(cx, this)?;
+        cx.ret(r)
+    });
+}
+
+#[allow(non_snake_case, unused_variables, clippy::let_unit_value, clippy::unit_arg)]
+fn set__Window__event(scope: &mut v8::PinScope, args: v8::FunctionCallbackArguments, mut rv: v8::ReturnValue) {
+    cv::call(scope, &args, &mut rv, |cx, args| {
+        cv::replace(cx, args, "event");
+        cx.ret(())
     });
 }
 
@@ -15257,11 +15430,27 @@ fn get__Window__performance(scope: &mut v8::PinScope, args: v8::FunctionCallback
 }
 
 #[allow(non_snake_case, unused_variables, clippy::let_unit_value, clippy::unit_arg)]
+fn set__Window__performance(scope: &mut v8::PinScope, args: v8::FunctionCallbackArguments, mut rv: v8::ReturnValue) {
+    cv::call(scope, &args, &mut rv, |cx, args| {
+        cv::replace(cx, args, "performance");
+        cx.ret(())
+    });
+}
+
+#[allow(non_snake_case, unused_variables, clippy::let_unit_value, clippy::unit_arg)]
 fn get__Window__origin(scope: &mut v8::PinScope, args: v8::FunctionCallbackArguments, mut rv: v8::ReturnValue) {
     cv::call(scope, &args, &mut rv, |cx, args| {
         let this = Obj::Window;
         let r: String = crate::dom::window_or_worker_global_scope::get_origin(cx, this)?;
         cx.ret(r)
+    });
+}
+
+#[allow(non_snake_case, unused_variables, clippy::let_unit_value, clippy::unit_arg)]
+fn set__Window__origin(scope: &mut v8::PinScope, args: v8::FunctionCallbackArguments, mut rv: v8::ReturnValue) {
+    cv::call(scope, &args, &mut rv, |cx, args| {
+        cv::replace(cx, args, "origin");
+        cx.ret(())
     });
 }
 
@@ -15715,11 +15904,27 @@ fn get__WorkerGlobalScope__performance(scope: &mut v8::PinScope, args: v8::Funct
 }
 
 #[allow(non_snake_case, unused_variables, clippy::let_unit_value, clippy::unit_arg)]
+fn set__WorkerGlobalScope__performance(scope: &mut v8::PinScope, args: v8::FunctionCallbackArguments, mut rv: v8::ReturnValue) {
+    cv::call(scope, &args, &mut rv, |cx, args| {
+        cv::replace(cx, args, "performance");
+        cx.ret(())
+    });
+}
+
+#[allow(non_snake_case, unused_variables, clippy::let_unit_value, clippy::unit_arg)]
 fn get__WorkerGlobalScope__origin(scope: &mut v8::PinScope, args: v8::FunctionCallbackArguments, mut rv: v8::ReturnValue) {
     cv::call(scope, &args, &mut rv, |cx, args| {
         let this = cx.this(args, Iface::WorkerGlobalScope)?;
         let r: String = crate::dom::window_or_worker_global_scope::get_origin(cx, this)?;
         cx.ret(r)
+    });
+}
+
+#[allow(non_snake_case, unused_variables, clippy::let_unit_value, clippy::unit_arg)]
+fn set__WorkerGlobalScope__origin(scope: &mut v8::PinScope, args: v8::FunctionCallbackArguments, mut rv: v8::ReturnValue) {
+    cv::call(scope, &args, &mut rv, |cx, args| {
+        cv::replace(cx, args, "origin");
+        cx.ret(())
     });
 }
 
@@ -17113,6 +17318,14 @@ fn get__DedicatedWorkerGlobalScope__name(scope: &mut v8::PinScope, args: v8::Fun
         let this = Obj::Window;
         let r: String = crate::dom::dedicated_worker_global_scope::get_name(cx, this)?;
         cx.ret(r)
+    });
+}
+
+#[allow(non_snake_case, unused_variables, clippy::let_unit_value, clippy::unit_arg)]
+fn set__DedicatedWorkerGlobalScope__name(scope: &mut v8::PinScope, args: v8::FunctionCallbackArguments, mut rv: v8::ReturnValue) {
+    cv::call(scope, &args, &mut rv, |cx, args| {
+        cv::replace(cx, args, "name");
+        cx.ret(())
     });
 }
 
@@ -30866,6 +31079,24 @@ fn get__ProcessingInstruction__target(scope: &mut v8::PinScope, args: v8::Functi
 }
 
 #[allow(non_snake_case, unused_variables, clippy::let_unit_value, clippy::unit_arg)]
+fn get__SVGElement__ownerSVGElement(scope: &mut v8::PinScope, args: v8::FunctionCallbackArguments, mut rv: v8::ReturnValue) {
+    cv::call(scope, &args, &mut rv, |cx, args| {
+        let this = cx.this(args, Iface::SVGElement)?;
+        let r: Option<Obj> = crate::dom::svg_element::get_owner_svg_element(cx, this)?;
+        cx.ret(r)
+    });
+}
+
+#[allow(non_snake_case, unused_variables, clippy::let_unit_value, clippy::unit_arg)]
+fn get__SVGElement__viewportElement(scope: &mut v8::PinScope, args: v8::FunctionCallbackArguments, mut rv: v8::ReturnValue) {
+    cv::call(scope, &args, &mut rv, |cx, args| {
+        let this = cx.this(args, Iface::SVGElement)?;
+        let r: Option<Obj> = crate::dom::svg_element::get_viewport_element(cx, this)?;
+        cx.ret(r)
+    });
+}
+
+#[allow(non_snake_case, unused_variables, clippy::let_unit_value, clippy::unit_arg)]
 fn get__SVGElement__onanimationstart(scope: &mut v8::PinScope, args: v8::FunctionCallbackArguments, mut rv: v8::ReturnValue) {
     cv::call(scope, &args, &mut rv, |cx, args| {
         let this = cx.this(args, Iface::SVGElement)?;
@@ -32797,6 +33028,62 @@ fn op__SVGGraphicsElement__getBBox(scope: &mut v8::PinScope, args: v8::FunctionC
         let this = cx.this(args, Iface::SVGGraphicsElement)?;
         let a0: SVGBoundingBoxOptions = { let v = args.get(0); if v.is_undefined() { SVGBoundingBoxOptions::default() } else { dict_svg_bounding_box_options(cx, v)? } };
         let r: Obj = crate::dom::svg_graphics_element::get_b_box(cx, this, a0)?;
+        cx.ret(r)
+    });
+}
+
+#[allow(non_snake_case, unused_variables, clippy::let_unit_value, clippy::unit_arg)]
+fn op__SVGGraphicsElement__getCTM(scope: &mut v8::PinScope, args: v8::FunctionCallbackArguments, mut rv: v8::ReturnValue) {
+    cv::call(scope, &args, &mut rv, |cx, args| {
+        let this = cx.this(args, Iface::SVGGraphicsElement)?;
+        let r: Option<Value> = crate::dom::svg_graphics_element::get_ctm(cx, this)?;
+        cx.ret(r)
+    });
+}
+
+#[allow(non_snake_case, unused_variables, clippy::let_unit_value, clippy::unit_arg)]
+fn op__SVGGraphicsElement__getScreenCTM(scope: &mut v8::PinScope, args: v8::FunctionCallbackArguments, mut rv: v8::ReturnValue) {
+    cv::call(scope, &args, &mut rv, |cx, args| {
+        let this = cx.this(args, Iface::SVGGraphicsElement)?;
+        let r: Option<Value> = crate::dom::svg_graphics_element::get_screen_ctm(cx, this)?;
+        cx.ret(r)
+    });
+}
+
+#[allow(non_snake_case, unused_variables, clippy::let_unit_value, clippy::unit_arg)]
+fn op__SVGSVGElement__createSVGPoint(scope: &mut v8::PinScope, args: v8::FunctionCallbackArguments, mut rv: v8::ReturnValue) {
+    cv::call(scope, &args, &mut rv, |cx, args| {
+        let this = cx.this(args, Iface::SVGSVGElement)?;
+        let r: Value = crate::dom::svgsvg_element::create_svg_point(cx, this)?;
+        cx.ret(r)
+    });
+}
+
+#[allow(non_snake_case, unused_variables, clippy::let_unit_value, clippy::unit_arg)]
+fn op__SVGSVGElement__createSVGMatrix(scope: &mut v8::PinScope, args: v8::FunctionCallbackArguments, mut rv: v8::ReturnValue) {
+    cv::call(scope, &args, &mut rv, |cx, args| {
+        let this = cx.this(args, Iface::SVGSVGElement)?;
+        let r: Value = crate::dom::svgsvg_element::create_svg_matrix(cx, this)?;
+        cx.ret(r)
+    });
+}
+
+#[allow(non_snake_case, unused_variables, clippy::let_unit_value, clippy::unit_arg)]
+fn op__SVGSVGElement__createSVGRect(scope: &mut v8::PinScope, args: v8::FunctionCallbackArguments, mut rv: v8::ReturnValue) {
+    cv::call(scope, &args, &mut rv, |cx, args| {
+        let this = cx.this(args, Iface::SVGSVGElement)?;
+        let r: Obj = crate::dom::svgsvg_element::create_svg_rect(cx, this)?;
+        cx.ret(r)
+    });
+}
+
+#[allow(non_snake_case, unused_variables, clippy::let_unit_value, clippy::unit_arg)]
+fn op__SVGSVGElement__getElementById(scope: &mut v8::PinScope, args: v8::FunctionCallbackArguments, mut rv: v8::ReturnValue) {
+    cv::call(scope, &args, &mut rv, |cx, args| {
+        let this = cx.this(args, Iface::SVGSVGElement)?;
+        if args.length() <= 0 { return Err(cv::Error::args("SVGSVGElement.getElementById", 0)); }
+        let a0: String = { let v = args.get(0); cv::string(cx, v)? };
+        let r: Option<Obj> = crate::dom::svgsvg_element::get_element_by_id(cx, this, a0)?;
         cx.ret(r)
     });
 }
@@ -35627,6 +35914,46 @@ fn set__SVGAElement__type(scope: &mut v8::PinScope, args: v8::FunctionCallbackAr
     });
 }
 
+#[allow(non_snake_case, unused_variables, clippy::let_unit_value, clippy::unit_arg)]
+fn op__SVGGeometryElement__isPointInFill(scope: &mut v8::PinScope, args: v8::FunctionCallbackArguments, mut rv: v8::ReturnValue) {
+    cv::call(scope, &args, &mut rv, |cx, args| {
+        let this = cx.this(args, Iface::SVGGeometryElement)?;
+        let a0: DOMPointInit = { let v = args.get(0); if v.is_undefined() { DOMPointInit::default() } else { dict_dom_point_init(cx, v)? } };
+        let r: bool = crate::dom::svg_geometry_element::is_point_in_fill(cx, this, a0)?;
+        cx.ret(r)
+    });
+}
+
+#[allow(non_snake_case, unused_variables, clippy::let_unit_value, clippy::unit_arg)]
+fn op__SVGGeometryElement__isPointInStroke(scope: &mut v8::PinScope, args: v8::FunctionCallbackArguments, mut rv: v8::ReturnValue) {
+    cv::call(scope, &args, &mut rv, |cx, args| {
+        let this = cx.this(args, Iface::SVGGeometryElement)?;
+        let a0: DOMPointInit = { let v = args.get(0); if v.is_undefined() { DOMPointInit::default() } else { dict_dom_point_init(cx, v)? } };
+        let r: bool = crate::dom::svg_geometry_element::is_point_in_stroke(cx, this, a0)?;
+        cx.ret(r)
+    });
+}
+
+#[allow(non_snake_case, unused_variables, clippy::let_unit_value, clippy::unit_arg)]
+fn op__SVGGeometryElement__getTotalLength(scope: &mut v8::PinScope, args: v8::FunctionCallbackArguments, mut rv: v8::ReturnValue) {
+    cv::call(scope, &args, &mut rv, |cx, args| {
+        let this = cx.this(args, Iface::SVGGeometryElement)?;
+        let r: f64 = crate::dom::svg_geometry_element::get_total_length(cx, this)?;
+        cx.ret(r)
+    });
+}
+
+#[allow(non_snake_case, unused_variables, clippy::let_unit_value, clippy::unit_arg)]
+fn op__SVGGeometryElement__getPointAtLength(scope: &mut v8::PinScope, args: v8::FunctionCallbackArguments, mut rv: v8::ReturnValue) {
+    cv::call(scope, &args, &mut rv, |cx, args| {
+        let this = cx.this(args, Iface::SVGGeometryElement)?;
+        if args.length() <= 0 { return Err(cv::Error::args("SVGGeometryElement.getPointAtLength", 0)); }
+        let a0: f64 = { let v = args.get(0); cv::float(cx, v, true)? };
+        let r: Value = crate::dom::svg_geometry_element::get_point_at_length(cx, this, a0)?;
+        cx.ret(r)
+    });
+}
+
 /// The `AddEventListenerOptions` dictionary.
 #[derive(Debug, Clone)]
 #[allow(missing_docs)]
@@ -36047,6 +36374,43 @@ fn dict_dom_matrix2_d_init(cx: &mut Cx<'_, '_, '_>, v: v8::Local<'_, v8::Value>)
     { let v = cv::get(cx, obj, "m22")?; if !v.is_undefined() { d.m22 = Some(cv::float(cx, v, false)?); } }
     { let v = cv::get(cx, obj, "m41")?; if !v.is_undefined() { d.m41 = Some(cv::float(cx, v, false)?); } }
     { let v = cv::get(cx, obj, "m42")?; if !v.is_undefined() { d.m42 = Some(cv::float(cx, v, false)?); } }
+    Ok(d)
+}
+
+/// The `DOMPointInit` dictionary.
+#[derive(Debug, Clone)]
+#[allow(missing_docs)]
+pub struct DOMPointInit {
+    /// `w`.
+    pub w: f64,
+    /// `x`.
+    pub x: f64,
+    /// `y`.
+    pub y: f64,
+    /// `z`.
+    pub z: f64,
+}
+
+impl Default for DOMPointInit {
+    fn default() -> Self {
+        Self {
+            w: 1.0,
+            x: 0.0,
+            y: 0.0,
+            z: 0.0,
+        }
+    }
+}
+
+#[allow(unused_variables, unused_mut, clippy::all)]
+fn dict_dom_point_init(cx: &mut Cx<'_, '_, '_>, v: v8::Local<'_, v8::Value>) -> R<DOMPointInit> {
+    let mut d = DOMPointInit::default();
+    if v.is_null_or_undefined() { return Ok(d); }
+    let obj = cv::object(cx, v, "DOMPointInit")?;
+    { let v = cv::get(cx, obj, "w")?; if !v.is_undefined() { d.w = cv::float(cx, v, false)?; } }
+    { let v = cv::get(cx, obj, "x")?; if !v.is_undefined() { d.x = cv::float(cx, v, false)?; } }
+    { let v = cv::get(cx, obj, "y")?; if !v.is_undefined() { d.y = cv::float(cx, v, false)?; } }
+    { let v = cv::get(cx, obj, "z")?; if !v.is_undefined() { d.z = cv::float(cx, v, false)?; } }
     Ok(d)
 }
 
@@ -39930,6 +40294,7 @@ pub fn external_refs(out: &mut Vec<v8::ExternalReference>) {
     out.push(v8::ExternalReference { function: ctor__WebSocket.map_fn_to() });
     out.push(v8::ExternalReference { function: get__Window__window.map_fn_to() });
     out.push(v8::ExternalReference { function: get__Window__self.map_fn_to() });
+    out.push(v8::ExternalReference { function: set__Window__self.map_fn_to() });
     out.push(v8::ExternalReference { function: get__Window__document.map_fn_to() });
     out.push(v8::ExternalReference { function: get__Window__name.map_fn_to() });
     out.push(v8::ExternalReference { function: set__Window__name.map_fn_to() });
@@ -39942,11 +40307,14 @@ pub fn external_refs(out: &mut Vec<v8::ExternalReference>) {
     out.push(v8::ExternalReference { function: op__Window__focus.map_fn_to() });
     out.push(v8::ExternalReference { function: op__Window__blur.map_fn_to() });
     out.push(v8::ExternalReference { function: get__Window__frames.map_fn_to() });
+    out.push(v8::ExternalReference { function: set__Window__frames.map_fn_to() });
     out.push(v8::ExternalReference { function: get__Window__length.map_fn_to() });
+    out.push(v8::ExternalReference { function: set__Window__length.map_fn_to() });
     out.push(v8::ExternalReference { function: get__Window__top.map_fn_to() });
     out.push(v8::ExternalReference { function: get__Window__opener.map_fn_to() });
     out.push(v8::ExternalReference { function: set__Window__opener.map_fn_to() });
     out.push(v8::ExternalReference { function: get__Window__parent.map_fn_to() });
+    out.push(v8::ExternalReference { function: set__Window__parent.map_fn_to() });
     out.push(v8::ExternalReference { function: get__Window__frameElement.map_fn_to() });
     out.push(v8::ExternalReference { function: op__Window__open.map_fn_to() });
     out.push(v8::ExternalReference { function: get__Window__navigator.map_fn_to() });
@@ -39955,24 +40323,41 @@ pub fn external_refs(out: &mut Vec<v8::ExternalReference>) {
     out.push(v8::ExternalReference { function: op__Window__prompt.map_fn_to() });
     out.push(v8::ExternalReference { function: op__Window__matchMedia.map_fn_to() });
     out.push(v8::ExternalReference { function: get__Window__screen.map_fn_to() });
+    out.push(v8::ExternalReference { function: set__Window__screen.map_fn_to() });
     out.push(v8::ExternalReference { function: get__Window__visualViewport.map_fn_to() });
+    out.push(v8::ExternalReference { function: set__Window__visualViewport.map_fn_to() });
     out.push(v8::ExternalReference { function: get__Window__innerWidth.map_fn_to() });
+    out.push(v8::ExternalReference { function: set__Window__innerWidth.map_fn_to() });
     out.push(v8::ExternalReference { function: get__Window__innerHeight.map_fn_to() });
+    out.push(v8::ExternalReference { function: set__Window__innerHeight.map_fn_to() });
     out.push(v8::ExternalReference { function: get__Window__scrollX.map_fn_to() });
+    out.push(v8::ExternalReference { function: set__Window__scrollX.map_fn_to() });
     out.push(v8::ExternalReference { function: get__Window__pageXOffset.map_fn_to() });
+    out.push(v8::ExternalReference { function: set__Window__pageXOffset.map_fn_to() });
     out.push(v8::ExternalReference { function: get__Window__scrollY.map_fn_to() });
+    out.push(v8::ExternalReference { function: set__Window__scrollY.map_fn_to() });
     out.push(v8::ExternalReference { function: get__Window__pageYOffset.map_fn_to() });
+    out.push(v8::ExternalReference { function: set__Window__pageYOffset.map_fn_to() });
     out.push(v8::ExternalReference { function: op__Window__scroll.map_fn_to() });
     out.push(v8::ExternalReference { function: op__Window__scrollTo.map_fn_to() });
     out.push(v8::ExternalReference { function: op__Window__scrollBy.map_fn_to() });
     out.push(v8::ExternalReference { function: get__Window__screenX.map_fn_to() });
+    out.push(v8::ExternalReference { function: set__Window__screenX.map_fn_to() });
     out.push(v8::ExternalReference { function: get__Window__screenLeft.map_fn_to() });
+    out.push(v8::ExternalReference { function: set__Window__screenLeft.map_fn_to() });
     out.push(v8::ExternalReference { function: get__Window__screenY.map_fn_to() });
+    out.push(v8::ExternalReference { function: set__Window__screenY.map_fn_to() });
     out.push(v8::ExternalReference { function: get__Window__screenTop.map_fn_to() });
+    out.push(v8::ExternalReference { function: set__Window__screenTop.map_fn_to() });
     out.push(v8::ExternalReference { function: get__Window__outerWidth.map_fn_to() });
+    out.push(v8::ExternalReference { function: set__Window__outerWidth.map_fn_to() });
     out.push(v8::ExternalReference { function: get__Window__outerHeight.map_fn_to() });
+    out.push(v8::ExternalReference { function: set__Window__outerHeight.map_fn_to() });
     out.push(v8::ExternalReference { function: get__Window__devicePixelRatio.map_fn_to() });
+    out.push(v8::ExternalReference { function: set__Window__devicePixelRatio.map_fn_to() });
     out.push(v8::ExternalReference { function: op__Window__getComputedStyle.map_fn_to() });
+    out.push(v8::ExternalReference { function: get__Window__event.map_fn_to() });
+    out.push(v8::ExternalReference { function: set__Window__event.map_fn_to() });
     out.push(v8::ExternalReference { function: op__Window__requestIdleCallback.map_fn_to() });
     out.push(v8::ExternalReference { function: op__Window__cancelIdleCallback.map_fn_to() });
     out.push(v8::ExternalReference { function: op__Window__getSelection.map_fn_to() });
@@ -40209,7 +40594,9 @@ pub fn external_refs(out: &mut Vec<v8::ExternalReference>) {
     out.push(v8::ExternalReference { function: set__Window__onunload.map_fn_to() });
     out.push(v8::ExternalReference { function: op__Window__fetch.map_fn_to() });
     out.push(v8::ExternalReference { function: get__Window__performance.map_fn_to() });
+    out.push(v8::ExternalReference { function: set__Window__performance.map_fn_to() });
     out.push(v8::ExternalReference { function: get__Window__origin.map_fn_to() });
+    out.push(v8::ExternalReference { function: set__Window__origin.map_fn_to() });
     out.push(v8::ExternalReference { function: get__Window__isSecureContext.map_fn_to() });
     out.push(v8::ExternalReference { function: op__Window__reportError.map_fn_to() });
     out.push(v8::ExternalReference { function: op__Window__btoa.map_fn_to() });
@@ -40253,7 +40640,9 @@ pub fn external_refs(out: &mut Vec<v8::ExternalReference>) {
     out.push(v8::ExternalReference { function: get__WorkerGlobalScope__fonts.map_fn_to() });
     out.push(v8::ExternalReference { function: op__WorkerGlobalScope__fetch.map_fn_to() });
     out.push(v8::ExternalReference { function: get__WorkerGlobalScope__performance.map_fn_to() });
+    out.push(v8::ExternalReference { function: set__WorkerGlobalScope__performance.map_fn_to() });
     out.push(v8::ExternalReference { function: get__WorkerGlobalScope__origin.map_fn_to() });
+    out.push(v8::ExternalReference { function: set__WorkerGlobalScope__origin.map_fn_to() });
     out.push(v8::ExternalReference { function: get__WorkerGlobalScope__isSecureContext.map_fn_to() });
     out.push(v8::ExternalReference { function: op__WorkerGlobalScope__reportError.map_fn_to() });
     out.push(v8::ExternalReference { function: op__WorkerGlobalScope__btoa.map_fn_to() });
@@ -40392,6 +40781,7 @@ pub fn external_refs(out: &mut Vec<v8::ExternalReference>) {
     out.push(v8::ExternalReference { function: set__DOMRect__height.map_fn_to() });
     out.push(v8::ExternalReference { function: ctor__DOMRect.map_fn_to() });
     out.push(v8::ExternalReference { function: get__DedicatedWorkerGlobalScope__name.map_fn_to() });
+    out.push(v8::ExternalReference { function: set__DedicatedWorkerGlobalScope__name.map_fn_to() });
     out.push(v8::ExternalReference { function: op__DedicatedWorkerGlobalScope__close.map_fn_to() });
     out.push(v8::ExternalReference { function: op__DedicatedWorkerGlobalScope__requestAnimationFrame.map_fn_to() });
     out.push(v8::ExternalReference { function: op__DedicatedWorkerGlobalScope__cancelAnimationFrame.map_fn_to() });
@@ -41851,6 +42241,8 @@ pub fn external_refs(out: &mut Vec<v8::ExternalReference>) {
     out.push(v8::ExternalReference { function: get__PointerEvent__isPrimary.map_fn_to() });
     out.push(v8::ExternalReference { function: ctor__PointerEvent.map_fn_to() });
     out.push(v8::ExternalReference { function: get__ProcessingInstruction__target.map_fn_to() });
+    out.push(v8::ExternalReference { function: get__SVGElement__ownerSVGElement.map_fn_to() });
+    out.push(v8::ExternalReference { function: get__SVGElement__viewportElement.map_fn_to() });
     out.push(v8::ExternalReference { function: get__SVGElement__onanimationstart.map_fn_to() });
     out.push(v8::ExternalReference { function: set__SVGElement__onanimationstart.map_fn_to() });
     out.push(v8::ExternalReference { function: get__SVGElement__onanimationiteration.map_fn_to() });
@@ -42055,6 +42447,12 @@ pub fn external_refs(out: &mut Vec<v8::ExternalReference>) {
     out.push(v8::ExternalReference { function: get__SVGElement__style.map_fn_to() });
     out.push(v8::ExternalReference { function: set__SVGElement__style.map_fn_to() });
     out.push(v8::ExternalReference { function: op__SVGGraphicsElement__getBBox.map_fn_to() });
+    out.push(v8::ExternalReference { function: op__SVGGraphicsElement__getCTM.map_fn_to() });
+    out.push(v8::ExternalReference { function: op__SVGGraphicsElement__getScreenCTM.map_fn_to() });
+    out.push(v8::ExternalReference { function: op__SVGSVGElement__createSVGPoint.map_fn_to() });
+    out.push(v8::ExternalReference { function: op__SVGSVGElement__createSVGMatrix.map_fn_to() });
+    out.push(v8::ExternalReference { function: op__SVGSVGElement__createSVGRect.map_fn_to() });
+    out.push(v8::ExternalReference { function: op__SVGSVGElement__getElementById.map_fn_to() });
     out.push(v8::ExternalReference { function: get__SVGSVGElement__onafterprint.map_fn_to() });
     out.push(v8::ExternalReference { function: set__SVGSVGElement__onafterprint.map_fn_to() });
     out.push(v8::ExternalReference { function: get__SVGSVGElement__onbeforeprint.map_fn_to() });
@@ -42352,6 +42750,10 @@ pub fn external_refs(out: &mut Vec<v8::ExternalReference>) {
     out.push(v8::ExternalReference { function: set__SVGAElement__hreflang.map_fn_to() });
     out.push(v8::ExternalReference { function: get__SVGAElement__type.map_fn_to() });
     out.push(v8::ExternalReference { function: set__SVGAElement__type.map_fn_to() });
+    out.push(v8::ExternalReference { function: op__SVGGeometryElement__isPointInFill.map_fn_to() });
+    out.push(v8::ExternalReference { function: op__SVGGeometryElement__isPointInStroke.map_fn_to() });
+    out.push(v8::ExternalReference { function: op__SVGGeometryElement__getTotalLength.map_fn_to() });
+    out.push(v8::ExternalReference { function: op__SVGGeometryElement__getPointAtLength.map_fn_to() });
 }
 
 /// Builds every interface template, in `Iface` order.
@@ -44337,7 +44739,7 @@ pub fn templates(scope: &mut v8::PinScope<'_, '_, ()>) -> Vec<v8::Global<v8::Fun
         inst.set_internal_field_count(cv::FIELDS);
         let proto = f.prototype_template(scope);
         cv::accessor(scope, inst, "window", get__Window__window, None);
-        cv::accessor(scope, inst, "self", get__Window__self, None);
+        cv::accessor(scope, inst, "self", get__Window__self, Some(set__Window__self.map_fn_to()));
         cv::accessor(scope, inst, "document", get__Window__document, None);
         cv::accessor(scope, inst, "name", get__Window__name, Some(set__Window__name.map_fn_to()));
         cv::accessor(scope, inst, "location", get__Window__location, Some(set__Window__location.map_fn_to()));
@@ -44347,11 +44749,11 @@ pub fn templates(scope: &mut v8::PinScope<'_, '_, ()>) -> Vec<v8::Global<v8::Fun
         cv::accessor(scope, inst, "closed", get__Window__closed, None);
         cv::method(scope, inst.into(), "focus", op__Window__focus, 0);
         cv::method(scope, inst.into(), "blur", op__Window__blur, 0);
-        cv::accessor(scope, inst, "frames", get__Window__frames, None);
-        cv::accessor(scope, inst, "length", get__Window__length, None);
+        cv::accessor(scope, inst, "frames", get__Window__frames, Some(set__Window__frames.map_fn_to()));
+        cv::accessor(scope, inst, "length", get__Window__length, Some(set__Window__length.map_fn_to()));
         cv::accessor(scope, inst, "top", get__Window__top, None);
         cv::accessor(scope, inst, "opener", get__Window__opener, Some(set__Window__opener.map_fn_to()));
-        cv::accessor(scope, inst, "parent", get__Window__parent, None);
+        cv::accessor(scope, inst, "parent", get__Window__parent, Some(set__Window__parent.map_fn_to()));
         cv::accessor(scope, inst, "frameElement", get__Window__frameElement, None);
         cv::method(scope, inst.into(), "open", op__Window__open, 0);
         cv::accessor(scope, inst, "navigator", get__Window__navigator, None);
@@ -44359,25 +44761,26 @@ pub fn templates(scope: &mut v8::PinScope<'_, '_, ()>) -> Vec<v8::Global<v8::Fun
         cv::method(scope, inst.into(), "confirm", op__Window__confirm, 0);
         cv::method(scope, inst.into(), "prompt", op__Window__prompt, 0);
         cv::method(scope, inst.into(), "matchMedia", op__Window__matchMedia, 1);
-        cv::accessor(scope, inst, "screen", get__Window__screen, None);
-        cv::accessor(scope, inst, "visualViewport", get__Window__visualViewport, None);
-        cv::accessor(scope, inst, "innerWidth", get__Window__innerWidth, None);
-        cv::accessor(scope, inst, "innerHeight", get__Window__innerHeight, None);
-        cv::accessor(scope, inst, "scrollX", get__Window__scrollX, None);
-        cv::accessor(scope, inst, "pageXOffset", get__Window__pageXOffset, None);
-        cv::accessor(scope, inst, "scrollY", get__Window__scrollY, None);
-        cv::accessor(scope, inst, "pageYOffset", get__Window__pageYOffset, None);
+        cv::accessor(scope, inst, "screen", get__Window__screen, Some(set__Window__screen.map_fn_to()));
+        cv::accessor(scope, inst, "visualViewport", get__Window__visualViewport, Some(set__Window__visualViewport.map_fn_to()));
+        cv::accessor(scope, inst, "innerWidth", get__Window__innerWidth, Some(set__Window__innerWidth.map_fn_to()));
+        cv::accessor(scope, inst, "innerHeight", get__Window__innerHeight, Some(set__Window__innerHeight.map_fn_to()));
+        cv::accessor(scope, inst, "scrollX", get__Window__scrollX, Some(set__Window__scrollX.map_fn_to()));
+        cv::accessor(scope, inst, "pageXOffset", get__Window__pageXOffset, Some(set__Window__pageXOffset.map_fn_to()));
+        cv::accessor(scope, inst, "scrollY", get__Window__scrollY, Some(set__Window__scrollY.map_fn_to()));
+        cv::accessor(scope, inst, "pageYOffset", get__Window__pageYOffset, Some(set__Window__pageYOffset.map_fn_to()));
         cv::method(scope, inst.into(), "scroll", op__Window__scroll, 0);
         cv::method(scope, inst.into(), "scrollTo", op__Window__scrollTo, 0);
         cv::method(scope, inst.into(), "scrollBy", op__Window__scrollBy, 0);
-        cv::accessor(scope, inst, "screenX", get__Window__screenX, None);
-        cv::accessor(scope, inst, "screenLeft", get__Window__screenLeft, None);
-        cv::accessor(scope, inst, "screenY", get__Window__screenY, None);
-        cv::accessor(scope, inst, "screenTop", get__Window__screenTop, None);
-        cv::accessor(scope, inst, "outerWidth", get__Window__outerWidth, None);
-        cv::accessor(scope, inst, "outerHeight", get__Window__outerHeight, None);
-        cv::accessor(scope, inst, "devicePixelRatio", get__Window__devicePixelRatio, None);
+        cv::accessor(scope, inst, "screenX", get__Window__screenX, Some(set__Window__screenX.map_fn_to()));
+        cv::accessor(scope, inst, "screenLeft", get__Window__screenLeft, Some(set__Window__screenLeft.map_fn_to()));
+        cv::accessor(scope, inst, "screenY", get__Window__screenY, Some(set__Window__screenY.map_fn_to()));
+        cv::accessor(scope, inst, "screenTop", get__Window__screenTop, Some(set__Window__screenTop.map_fn_to()));
+        cv::accessor(scope, inst, "outerWidth", get__Window__outerWidth, Some(set__Window__outerWidth.map_fn_to()));
+        cv::accessor(scope, inst, "outerHeight", get__Window__outerHeight, Some(set__Window__outerHeight.map_fn_to()));
+        cv::accessor(scope, inst, "devicePixelRatio", get__Window__devicePixelRatio, Some(set__Window__devicePixelRatio.map_fn_to()));
         cv::method(scope, inst.into(), "getComputedStyle", op__Window__getComputedStyle, 1);
+        cv::accessor(scope, inst, "event", get__Window__event, Some(set__Window__event.map_fn_to()));
         cv::method(scope, inst.into(), "requestIdleCallback", op__Window__requestIdleCallback, 1);
         cv::method(scope, inst.into(), "cancelIdleCallback", op__Window__cancelIdleCallback, 1);
         cv::method(scope, inst.into(), "getSelection", op__Window__getSelection, 0);
@@ -44498,8 +44901,8 @@ pub fn templates(scope: &mut v8::PinScope<'_, '_, ()>) -> Vec<v8::Global<v8::Fun
         cv::accessor(scope, inst, "onunhandledrejection", get__Window__onunhandledrejection, Some(set__Window__onunhandledrejection.map_fn_to()));
         cv::accessor(scope, inst, "onunload", get__Window__onunload, Some(set__Window__onunload.map_fn_to()));
         cv::method(scope, inst.into(), "fetch", op__Window__fetch, 1);
-        cv::accessor(scope, inst, "performance", get__Window__performance, None);
-        cv::accessor(scope, inst, "origin", get__Window__origin, None);
+        cv::accessor(scope, inst, "performance", get__Window__performance, Some(set__Window__performance.map_fn_to()));
+        cv::accessor(scope, inst, "origin", get__Window__origin, Some(set__Window__origin.map_fn_to()));
         cv::accessor(scope, inst, "isSecureContext", get__Window__isSecureContext, None);
         cv::method(scope, inst.into(), "reportError", op__Window__reportError, 1);
         cv::method(scope, inst.into(), "btoa", op__Window__btoa, 1);
@@ -44550,8 +44953,8 @@ pub fn templates(scope: &mut v8::PinScope<'_, '_, ()>) -> Vec<v8::Global<v8::Fun
         cv::accessor(scope, proto, "onunhandledrejection", get__WorkerGlobalScope__onunhandledrejection, Some(set__WorkerGlobalScope__onunhandledrejection.map_fn_to()));
         cv::accessor(scope, proto, "fonts", get__WorkerGlobalScope__fonts, None);
         cv::method(scope, proto.into(), "fetch", op__WorkerGlobalScope__fetch, 1);
-        cv::accessor(scope, proto, "performance", get__WorkerGlobalScope__performance, None);
-        cv::accessor(scope, proto, "origin", get__WorkerGlobalScope__origin, None);
+        cv::accessor(scope, proto, "performance", get__WorkerGlobalScope__performance, Some(set__WorkerGlobalScope__performance.map_fn_to()));
+        cv::accessor(scope, proto, "origin", get__WorkerGlobalScope__origin, Some(set__WorkerGlobalScope__origin.map_fn_to()));
         cv::accessor(scope, proto, "isSecureContext", get__WorkerGlobalScope__isSecureContext, None);
         cv::method(scope, proto.into(), "reportError", op__WorkerGlobalScope__reportError, 1);
         cv::method(scope, proto.into(), "btoa", op__WorkerGlobalScope__btoa, 1);
@@ -44833,7 +45236,7 @@ pub fn templates(scope: &mut v8::PinScope<'_, '_, ()>) -> Vec<v8::Global<v8::Fun
         let inst = f.instance_template(scope);
         inst.set_internal_field_count(cv::FIELDS);
         let proto = f.prototype_template(scope);
-        cv::accessor(scope, inst, "name", get__DedicatedWorkerGlobalScope__name, None);
+        cv::accessor(scope, inst, "name", get__DedicatedWorkerGlobalScope__name, Some(set__DedicatedWorkerGlobalScope__name.map_fn_to()));
         cv::method(scope, inst.into(), "close", op__DedicatedWorkerGlobalScope__close, 0);
         cv::method(scope, inst.into(), "requestAnimationFrame", op__DedicatedWorkerGlobalScope__requestAnimationFrame, 1);
         cv::method(scope, inst.into(), "cancelAnimationFrame", op__DedicatedWorkerGlobalScope__cancelAnimationFrame, 1);
@@ -46374,6 +46777,8 @@ pub fn templates(scope: &mut v8::PinScope<'_, '_, ()>) -> Vec<v8::Global<v8::Fun
         let inst = f.instance_template(scope);
         inst.set_internal_field_count(cv::FIELDS);
         let proto = f.prototype_template(scope);
+        cv::accessor(scope, proto, "ownerSVGElement", get__SVGElement__ownerSVGElement, None);
+        cv::accessor(scope, proto, "viewportElement", get__SVGElement__viewportElement, None);
         cv::accessor(scope, proto, "onanimationstart", get__SVGElement__onanimationstart, Some(set__SVGElement__onanimationstart.map_fn_to()));
         cv::accessor(scope, proto, "onanimationiteration", get__SVGElement__onanimationiteration, Some(set__SVGElement__onanimationiteration.map_fn_to()));
         cv::accessor(scope, proto, "onanimationend", get__SVGElement__onanimationend, Some(set__SVGElement__onanimationend.map_fn_to()));
@@ -46500,6 +46905,8 @@ pub fn templates(scope: &mut v8::PinScope<'_, '_, ()>) -> Vec<v8::Global<v8::Fun
         inst.set_internal_field_count(cv::FIELDS);
         let proto = f.prototype_template(scope);
         cv::method(scope, proto.into(), "getBBox", op__SVGGraphicsElement__getBBox, 0);
+        cv::method(scope, proto.into(), "getCTM", op__SVGGraphicsElement__getCTM, 0);
+        cv::method(scope, proto.into(), "getScreenCTM", op__SVGGraphicsElement__getScreenCTM, 0);
         crate::dom::hooks::template(scope, Iface::SVGGraphicsElement, f);
         out.push(v8::Global::new(scope, f));
     }
@@ -46570,6 +46977,10 @@ pub fn templates(scope: &mut v8::PinScope<'_, '_, ()>) -> Vec<v8::Global<v8::Fun
         let inst = f.instance_template(scope);
         inst.set_internal_field_count(cv::FIELDS);
         let proto = f.prototype_template(scope);
+        cv::method(scope, proto.into(), "createSVGPoint", op__SVGSVGElement__createSVGPoint, 0);
+        cv::method(scope, proto.into(), "createSVGMatrix", op__SVGSVGElement__createSVGMatrix, 0);
+        cv::method(scope, proto.into(), "createSVGRect", op__SVGSVGElement__createSVGRect, 0);
+        cv::method(scope, proto.into(), "getElementById", op__SVGSVGElement__getElementById, 1);
         cv::accessor(scope, proto, "onafterprint", get__SVGSVGElement__onafterprint, Some(set__SVGSVGElement__onafterprint.map_fn_to()));
         cv::accessor(scope, proto, "onbeforeprint", get__SVGSVGElement__onbeforeprint, Some(set__SVGSVGElement__onbeforeprint.map_fn_to()));
         cv::accessor(scope, proto, "onbeforeunload", get__SVGSVGElement__onbeforeunload, Some(set__SVGSVGElement__onbeforeunload.map_fn_to()));
@@ -47103,6 +47514,10 @@ pub fn templates(scope: &mut v8::PinScope<'_, '_, ()>) -> Vec<v8::Global<v8::Fun
         let inst = f.instance_template(scope);
         inst.set_internal_field_count(cv::FIELDS);
         let proto = f.prototype_template(scope);
+        cv::method(scope, proto.into(), "isPointInFill", op__SVGGeometryElement__isPointInFill, 0);
+        cv::method(scope, proto.into(), "isPointInStroke", op__SVGGeometryElement__isPointInStroke, 0);
+        cv::method(scope, proto.into(), "getTotalLength", op__SVGGeometryElement__getTotalLength, 0);
+        cv::method(scope, proto.into(), "getPointAtLength", op__SVGGeometryElement__getPointAtLength, 1);
         crate::dom::hooks::template(scope, Iface::SVGGeometryElement, f);
         out.push(v8::Global::new(scope, f));
     }
@@ -47113,6 +47528,15 @@ pub fn templates(scope: &mut v8::PinScope<'_, '_, ()>) -> Vec<v8::Global<v8::Fun
         inst.set_internal_field_count(cv::FIELDS);
         let proto = f.prototype_template(scope);
         crate::dom::hooks::template(scope, Iface::SVGLineElement, f);
+        out.push(v8::Global::new(scope, f));
+    }
+    { // SVGPathElement
+        let f = cv::interface(scope, "SVGPathElement", cv::illegal_constructor);
+        f.inherit(v8::Local::new(scope, &out[Iface::SVGGeometryElement as usize]));
+        let inst = f.instance_template(scope);
+        inst.set_internal_field_count(cv::FIELDS);
+        let proto = f.prototype_template(scope);
+        crate::dom::hooks::template(scope, Iface::SVGPathElement, f);
         out.push(v8::Global::new(scope, f));
     }
     { // SVGPolygonElement
@@ -47444,6 +47868,7 @@ pub fn expose(scope: &mut v8::PinScope<'_, '_>, global: v8::Local<'_, v8::Object
     cv::expose(scope, global, &t[Iface::SVGGElement as usize], "SVGGElement");
     cv::expose(scope, global, &t[Iface::SVGGeometryElement as usize], "SVGGeometryElement");
     cv::expose(scope, global, &t[Iface::SVGLineElement as usize], "SVGLineElement");
+    cv::expose(scope, global, &t[Iface::SVGPathElement as usize], "SVGPathElement");
     cv::expose(scope, global, &t[Iface::SVGPolygonElement as usize], "SVGPolygonElement");
     cv::expose(scope, global, &t[Iface::SVGPolylineElement as usize], "SVGPolylineElement");
     cv::expose(scope, global, &t[Iface::SVGRectElement as usize], "SVGRectElement");

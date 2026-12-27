@@ -3,3 +3,8 @@
 [Exposed=Window]
 interface HTMLDocument : Document {
 };
+
+// SVG Paths moved this out of SVG 2.
+[Exposed=Window]
+interface SVGPathElement : SVGGeometryElement {
+};

@@ -53,10 +53,6 @@ impl<'a> El<'a> {
     fn attr(&self, name: &str) -> Option<&'a str> {
         self.node()?.attr(name)
     }
-
-    fn is(&self, local: &str) -> bool {
-        self.node().is_some_and(|n| n.is_html(local))
-    }
 }
 
 impl selectors::Element for El<'_> {
@@ -173,7 +169,7 @@ impl selectors::Element for El<'_> {
     fn apply_selector_flags(&self, _: ElementSelectorFlags) {}
 
     fn is_link(&self) -> bool {
-        (self.is("a") || self.is("area")) && self.attr("href").is_some()
+        self.node().is_some_and(|n| n.link().is_some())
     }
 
     fn is_html_slot_element(&self) -> bool {

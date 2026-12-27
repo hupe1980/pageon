@@ -69,6 +69,8 @@ inside them.
 - **Clickable elements** that are no button or link are `clickable eN "Berlin"`: a script listens
   on them for a click, or the hand cursor starts there. A card or a heading that takes clicks has
   its content on the lines below, one level deeper.
+- **Shapes of an inline SVG** (bars, map regions, seats) are listed when they can be clicked or
+  have a name (`aria-label` or `<title>`): `image e4 "Q2: 70"`, `clickable e5 "Seat 12"`.
 - **Pictures, video and sound** have a ref too: `image e3 alt:"Revenue by quarter"`,
   `canvas e4`, `video e5 "Talk" captions:en,de`, `audio e6`. Take a screenshot of the ref to see it.
   Decoration (`alt=""`), icons without a name and what a link or button already names are not listed.

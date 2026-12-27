@@ -117,17 +117,21 @@ members = ["length", "item", "getNamedItem", "getNamedItemNS"]
 members = ["namespaceURI", "prefix", "localName", "name", "value", "ownerElement", "specified"]
 
 [SVGElement]
-members = []
+members = ["ownerSVGElement", "viewportElement"]
 
 [SVGGraphicsElement]
-members = ["getBBox"]
+members = ["getBBox", "getCTM", "getScreenCTM"]
 
-# The SVG elements by tag (`instanceof SVGAElement`), with no members of their own yet.
 [SVGGeometryElement]
+members = ["getTotalLength", "getPointAtLength", "isPointInFill", "isPointInStroke"]
+
+# The SVG elements by tag (`instanceof SVGAElement`); their animated attributes (`width.baseVal`)
+# are script, see platform.js.
+[SVGPathElement]
 members = []
 
 [SVGSVGElement]
-members = []
+members = ["createSVGPoint", "createSVGMatrix", "createSVGRect", "getElementById"]
 
 [SVGGElement]
 members = []
@@ -349,6 +353,7 @@ members = ["content"]
 
 [Window]
 members = [
+  "event",
   "window", "self", "document", "name", "location", "navigator", "top", "parent", "frames", "length",
   "frameElement", "focus", "blur", "opener", "closed", "close", "getComputedStyle",
   "innerWidth", "innerHeight", "outerWidth", "outerHeight", "screenX", "screenY", "screenLeft",

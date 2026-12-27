@@ -33,6 +33,7 @@ mod metrics;
 pub mod near;
 mod paint;
 mod svg;
+mod svg_shapes;
 mod svg_size;
 
 use boxes::tree::{BoxId, Special, Tree};
@@ -46,6 +47,7 @@ pub use media::{css_supports, media_query};
 pub use metrics::font_metrics;
 pub use pageon_style::imports;
 pub use paint::Pixmap;
+pub use svg_shapes::Outline;
 
 /// Whether a character closes what is before it: it follows a gap (the padding of a code
 /// sample) without a space.
@@ -912,6 +914,10 @@ impl Layout {
         if node.display_style().is_none_or(|d| d.is_none()) {
             return Some(Rect::default());
         }
+        // Also a shape that is not painted has an empty box.
+        if node.in_svg {
+            return Some(self.shape_box(id).unwrap_or_default());
+        }
         let rect = boxes::border_box(self.transformed_tree(), b)?;
         // A scrolled element's own box does not move; its content does.
         let own = node.scroll_offset();
@@ -932,6 +938,9 @@ impl Layout {
         }
         if node.display_style().is_none_or(|d| d.is_none()) {
             return Some(Rect::default());
+        }
+        if node.in_svg {
+            return None;
         }
         let rect = boxes::offset_box(&self.tree, b)?;
         self.with_cells(id, rect, |c| self.offset_box(c))

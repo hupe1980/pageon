@@ -58,7 +58,7 @@ pub mod node {
             "line" => "SVGLineElement",
             "polyline" => "SVGPolylineElement",
             "polygon" => "SVGPolygonElement",
-            "path" => "SVGGeometryElement",
+            "path" => "SVGPathElement",
             "text" => "SVGTextElement",
             "tspan" => "SVGTSpanElement",
             "textPath" => "SVGTextPathElement",

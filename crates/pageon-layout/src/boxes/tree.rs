@@ -207,7 +207,7 @@ pub(crate) enum Special {
     None,
     /// An image (`<img>`, `<input type=image>`): the decoded image, when known.
     Image(Option<Arc<Decoded>>),
-    /// An inline `<svg>`, parsed when painted.
+    /// An inline `<svg>`, parsed when painted, measured or hit.
     Svg(std::rc::Rc<crate::inline_svg::InlineSvg>),
     /// A text control (`<input>` of a text type, `<textarea>`).
     TextInput(Box<ControlText>),
@@ -372,6 +372,8 @@ pub(crate) struct Node {
     pub(crate) flags: Flags,
     /// An image not loaded that has a text alternative: a placeholder when unsized.
     pub(crate) named_image: bool,
+    /// Inside an inline `<svg>`: placed by its shapes, not by layout.
+    pub(crate) in_svg: bool,
     pub(crate) special: Special,
     /// An inline root's layout.
     pub(crate) inline_layout: Option<Box<TextLayout>>,
@@ -448,6 +450,7 @@ impl Node {
             oof_containing_block: Cell::new(None),
             flags: Flags::default(),
             named_image: false,
+            in_svg: false,
             special: Special::None,
             inline_layout: None,
             list_item: None,
@@ -508,6 +511,7 @@ impl Node {
             oof_containing_block,
             flags,
             named_image,
+            in_svg,
             special,
             inline_layout,
             list_item,
@@ -571,6 +575,7 @@ impl Node {
         *layout_children.get_mut() = None;
         *flags = Flags::default();
         *named_image = false;
+        *in_svg = false;
         *list_item = None;
         *paint_children.get_mut() = None;
         *stacking_context = std::cell::OnceCell::new();
@@ -1351,6 +1356,8 @@ impl Tree {
                 n.depth = u32::try_from(depth).unwrap_or(u32::MAX);
                 let undisplayed = style.slow_clone_display().is_none();
                 n.style = Some(style);
+                let p = &self.nodes[parent];
+                self.nodes[me].in_svg = p.in_svg || matches!(p.special, Special::Svg(_));
                 self.by_dom.insert(id, me);
                 // Deeper than MAX_DEPTH: laid out as a child of the ancestor at that depth.
                 let mut at = parent;
@@ -1427,7 +1434,10 @@ impl Tree {
     ) {
         let state = dom.control(id);
         match &**local {
-            "svg" if node.namespace() == Some(pageon_dom::Namespace::Svg) => {
+            "svg"
+                if node.namespace() == Some(pageon_dom::Namespace::Svg)
+                    && !self.nodes[me].in_svg =>
+            {
                 let root = self.nodes[me]
                     .style
                     .as_ref()
@@ -1449,7 +1459,12 @@ impl Tree {
                     .get(want)
                     .copied()
                 };
-                let svg = crate::inline_svg::InlineSvg::new(dom, id, &root, b.redact, &mut find);
+                let before = match &self.nodes[me].prev_special {
+                    Special::Svg(s) => Some(s),
+                    _ => None,
+                };
+                let svg =
+                    crate::inline_svg::InlineSvg::new(dom, id, &root, b.redact, &mut find, before);
                 self.nodes[me].special = Special::Svg(svg);
             }
             "img" => {

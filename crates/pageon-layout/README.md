@@ -52,6 +52,8 @@ for id in elements {
 parsed by usvg and painted as shapes, with `currentColor` and `<use>` sprite sheets; an inline one is sized like
 Chromium (CSS, else `width`/`height` attributes, `viewBox` ratio, 300×150 default). Paint order,
 stacking contexts and transforms are built on the first paint or hit test.
+The shapes of an inline SVG are measured and hit from the same parsed tree that is painted
+(`Layout::svg_bounds`, `svg_matrix`, `svg_outline`); it is parsed when one of these is first asked for.
 Outside bullets and numbers are shaped on first paint. Inside markers affect line breaks
 and are shaped during layout.
 

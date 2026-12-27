@@ -952,7 +952,15 @@ impl ElementCx<'_> {
 
     fn draw_image(&self, scene: &mut impl PaintScene) {
         if let Special::Svg(svg) = &self.node.special {
-            svg.draw(scene, &self.picture, self.transform, self.frame.content_box);
+            let content = self.frame.content_box;
+            let size = crate::boxes::content_box(self.node).size();
+            svg.draw(
+                scene,
+                &self.picture,
+                self.transform,
+                content,
+                (size.width, size.height),
+            );
             return;
         }
         if let Some(image) = self.node.decoded_image() {

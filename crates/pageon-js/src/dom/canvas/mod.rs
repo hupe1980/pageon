@@ -569,16 +569,7 @@ pub mod canvas_transform {
     /// The transform as a new `DOMMatrix`.
     pub fn get_transform(cx: &mut Cx<'_, '_, '_>, this: Obj) -> R<Value> {
         let t = with(cx, this, |c| c.state.transform.as_coeffs())?;
-        let global = cx.scope.get_current_context().global(cx.scope);
-        let class = cv::get(cx, global, "DOMMatrix")?;
-        let class = v8::Local::<v8::Function>::try_from(class)
-            .map_err(|_| Error::Type("DOMMatrix is not a constructor".into()))?;
-        let list = t.map(|v| v8::Number::new(cx.scope, v).into());
-        let list = v8::Array::new_with_elements(cx.scope, &list);
-        let m = class
-            .new_instance(cx.scope, &[list.into()])
-            .ok_or(Error::Terminated)?;
-        Ok(cx.keep(m.into()))
+        crate::dom::svg::matrix(cx, t)
     }
 
     pub fn set_transform(

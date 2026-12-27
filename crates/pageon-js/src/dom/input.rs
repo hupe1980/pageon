@@ -360,8 +360,10 @@ pub(crate) fn focusable(cx: &Cx<'_, '_, '_>, id: NodeId) -> bool {
     if n.attr("tabindex").is_some() || editable_host(&dom, id) {
         return true;
     }
+    if n.link().is_some() {
+        return true;
+    }
     match n.local_name().unwrap_or_default() {
-        "a" | "area" => n.attr("href").is_some(),
         "input" => n
             .attr("type")
             .is_none_or(|t| !t.eq_ignore_ascii_case("hidden")),
@@ -497,9 +499,8 @@ fn click_ex_inner(
         // The middle button's default on a link: open it in a new tab.
         let mut cur = Some(el);
         while let Some(c) = cur {
-            if matches!(tag(cx, c).as_str(), "a" | "area")
-                && let Some(href) = attr(cx, c, "href")
-            {
+            let href = cx.dom().get(c).and_then(|n| n.link().map(str::to_owned));
+            if let Some(href) = href {
                 follow_link(cx, c, &href, Some("_blank"));
                 break;
             }
@@ -514,6 +515,11 @@ fn click_ex_inner(
 pub(crate) fn activate(cx: &mut Cx<'_, '_, '_>, el: NodeId) -> R<()> {
     let mut cur = Some(el);
     while let Some(c) = cur {
+        let href = cx.dom().get(c).and_then(|n| n.link().map(str::to_owned));
+        if let Some(href) = href {
+            follow_link(cx, c, &href, attr(cx, c, "target").as_deref());
+            return Ok(());
+        }
         let t = tag(cx, c);
         let html = cx
             .dom()
@@ -521,12 +527,6 @@ pub(crate) fn activate(cx: &mut Cx<'_, '_, '_>, el: NodeId) -> R<()> {
             .is_some_and(|n| n.namespace() == Some(pageon_dom::Namespace::Html));
         if html {
             match t.as_str() {
-                "a" | "area" => {
-                    if let Some(href) = attr(cx, c, "href") {
-                        follow_link(cx, c, &href, attr(cx, c, "target").as_deref());
-                        return Ok(());
-                    }
-                }
                 "button" if !pageon_dom::forms::disabled(&cx.dom(), c) => {
                     let ty = attr(cx, c, "type").map(|t| t.to_ascii_lowercase());
                     match (ty.as_deref(), form_of(cx, c)) {
@@ -1643,16 +1643,15 @@ fn draggable(cx: &Cx<'_, '_, '_>, el: NodeId) -> Option<(NodeId, Vec<crate::dom:
                 Some("false") => return None,
                 _ => {}
             }
-            let url = |a: &str| {
-                let v = n.attr(a)?;
+            let url = |v: &str| {
                 let base = crate::dom::document_base(cx);
                 Some(match base {
                     Some(b) => b.join(v).map_or_else(|_| v.to_string(), |u| u.to_string()),
                     None => v.to_string(),
                 })
             };
-            let link = if n.is_html("a") { url("href") } else { None };
-            let img = if n.is_html("img") { url("src") } else { None };
+            let link = n.link().and_then(url);
+            let img = n.attr("src").filter(|_| n.is_html("img")).and_then(url);
             if let Some(u) = link.or(img) {
                 let items = vec![
                     Item::Text {

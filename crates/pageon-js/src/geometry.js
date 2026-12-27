@@ -275,5 +275,5 @@
 
   const all = { DOMPointReadOnly, DOMPoint, DOMQuad, DOMMatrixReadOnly, DOMMatrix };
   for (const C of Object.values(all)) tag(C);
-  return { ...all, WebKitCSSMatrix: DOMMatrix };
+  return { ...all, WebKitCSSMatrix: DOMMatrix, SVGMatrix: DOMMatrix, SVGPoint: DOMPoint };
 })()

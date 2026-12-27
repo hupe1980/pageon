@@ -561,8 +561,7 @@ impl Element for N<'_> {
     }
 
     fn is_link(&self) -> bool {
-        (self.is_tag(&local_name!("a")) || self.is_tag(&local_name!("area")))
-            && self.attr("href").is_some()
+        self.t.dom.get(self.id).is_some_and(|n| n.link().is_some())
     }
 
     fn is_html_slot_element(&self) -> bool {
