@@ -41,7 +41,7 @@ console.log((await tab.click("e1")).observation); // the page after the click
 
 `tab.observe()` returns the page as an agent reads it, within a token budget, and later only what changed. Actions take a ref and return an `Outcome`; an action that fails throws an `ActionError`.
 
-`await using` ends the session with the block. Without it, call `await browser.close()`. A program that forgets to do so still ends, and the browser with it.
+`await using` ends the session with the block. Without it, call `await browser.close()`. The browser also ends with the program.
 
 ## Records from a page
 
@@ -100,7 +100,7 @@ const news = await browser.newTab("https://example.com", { signal: AbortSignal.t
 
 ## Browser options
 
-`new Browser({...})` takes the options of the [command line](@/docs/cli.md) in camel case, each with a comment in your editor: `readOrigins`, `crossSiteWrites`, `saveState`. For an app on this machine, use `local: "localhost:3000"`. Durations have a unit: `timeout: "10s"`.
+`new Browser({...})` takes the options of [`pageon mcp`](@/docs/cli.md) in camel case, repeatable ones as lists: `origins`, `readOrigins`, `secrets`, `crossSiteWrites`, `saveState`. For an app on this machine, use `local: "localhost:3000"`. Durations have a unit: `timeout: "10s"`.
 
 ## Tab
 
@@ -109,7 +109,7 @@ const news = await browser.newTab("https://example.com", { signal: AbortSignal.t
 | `observe({ full, detail })` · `find(query, { under })` | [The agent view](@/docs/views.md), and controls that match |
 | `markdown({ links, wholePage, hidden })` · `view("text")` | The page as Markdown or text; also `"requests"`, `"errors"` and `"console"` |
 | `data()` · `extract(schema)` | [Metadata and JSON-LD](@/docs/extract.md), and records |
-| `click` · `type` · `press` · `select` · `paste` · `hover` · `drag` · `scroll` · `upload` · `wait` · `back` · `forward` | An `Outcome`: `line`, `observation`, `navigated`, `noEffect`, `opened`, `receipt` |
+| `click` · `type` · `press` · `select` · `paste` · `hover` · `drag` · `scroll` · `upload` · `wait` · `back` · `forward` | An `Outcome`: `line`, `observation`, `navigated`, `noEffect`, `briefly` (messages that came and went), `opened`, `receipt` |
 | `screenshot({ marks, ref })` | A [`Screenshot`](@/docs/screenshots.md) with `data` and `save(path)` |
 | `reset(step)` · `lookahead(actions)` | The page at [an earlier step](@/docs/time.md), and [what actions would do](@/docs/lookahead.md) |
 | `callTool(name, args)` | The result of [a tool the page declares](@/docs/webmcp.md) |

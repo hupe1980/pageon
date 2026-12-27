@@ -871,7 +871,17 @@ impl<'a, 'b> Walker<'a, 'b> {
         if takes == Takes::Nothing
             && !ctx.suppress_text
             && let Some(word) = media(frame, &role, &name, node, dom, &children)
-            && self.element(f, node, word, &name, key.as_ref(), dom, ctx, in_view, false)
+            && self.element(
+                f,
+                node,
+                word,
+                &media_name(frame, dom, name.clone()),
+                key.as_ref(),
+                dom,
+                ctx,
+                in_view,
+                false,
+            )
         {
             return;
         }
@@ -1841,6 +1851,16 @@ fn media(
     // A drawing in the page without a name is mostly a logo or an ornament.
     let large = bounds.w.min(bounds.h) >= PICTURE && n.name != "svg";
     (!name.is_empty() || large || word == "audio").then_some(word)
+}
+
+/// The name of a picture or player. Players and canvases have no role that takes a name, but
+/// pages label them all the same.
+fn media_name(frame: &crate::page::FramePage, dom: Option<usize>, name: String) -> String {
+    let label = dom.and_then(|d| frame.dom[d].attr("aria-label"));
+    match label.map(normalize) {
+        Some(label) if name.is_empty() => label,
+        _ => name,
+    }
 }
 
 /// The languages of the captions and subtitles that a player names, at most six.

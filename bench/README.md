@@ -1,8 +1,12 @@
 # pageon-bench
 
+Measure pageon: speed and memory of builds, a comparison with Chromium, live fetching on Webstone,
+offline agent tasks, and observation formats with a local model. Published results are on the
+[benchmarks page](https://hupe1980.github.io/pageon/docs/benchmarks/).
+
 ## Compare browser builds on the same input
 
-Use two builds that understand the same recording format and report `recording_sha256`. Refresh v1 caches before collecting a v2 baseline. Keep the cache, machine, options and run count the same. From the repository root, point `BEFORE` and `AFTER` at two release binaries. Keep the report and recordings private. They can identify the pages you visited.
+From the repository root, point `BEFORE` and `AFTER` at two release binaries. Keep the machine, cache, options and run count the same.
 
 ```sh
 url="file://$PWD/bench/fixtures/pages/checkout.html"
@@ -10,9 +14,11 @@ url="file://$PWD/bench/fixtures/pages/checkout.html"
 "$AFTER" bench "$url" --runs 11 --against before.json -- --allow-files
 ```
 
-Add `--samples` alongside `--json` to inspect individual runs. The table shows median times and the highest fetch RSS in MiB. Only fetch wall time, CPU and peak RSS belong to the same process at each index. Cold session and warm timings come from separate loops.
-
-A skipped comparison includes a reason. If you refresh the recording, collect both measurements again. The percentages describe these runs only. Use alternating paired trials for performance claims.
+- The table shows median times and the highest fetch RSS in MiB.
+- `--samples` with `--json` adds individual runs. Only fetch wall time, CPU and peak RSS at one index belong to the same process; cold session and warm timings come from separate loops.
+- A skipped comparison says why. After refreshing a recording (`--refresh`), measure both builds again.
+- The percentages describe these runs only. Use alternating paired trials for performance claims.
+- Reports and recordings can identify the pages you visited. Keep them private.
 
 ## Compare pageon and Chromium
 
@@ -27,7 +33,16 @@ If either engine fails, the command exits nonzero and keeps the other result. Ch
 
 ## Score live fetching on Webstone
 
-`webstone` runs LexBench-Web-Fetch (532 tasks, the harness's `category-balanced` set) through the [Webstone](https://github.com/lexmount/webstone) harness at a pinned commit, scored by the harness's own code with no model judge. pageon runs twice beside Chromium on the same host and day: `pageon` with its defaults (an agent that says so), and `pageon-browser` as a person's visit (`--profile chrome`: Chrome 159 at every layer). Neither checks robots.txt, which is for crawlers. Both rows read the whole page (`fetch --dump markdown --whole-page`, scrolled through, navigation and footer kept), as the harness scores whole pages. It reads live sites and needs Node, uv and a pageon built with the `chrome` feature.
+`webstone` runs LexBench-Web-Fetch (532 tasks, the harness's `category-balanced` set) through the [Webstone](https://github.com/lexmount/webstone) harness at a pinned commit, scored by the harness's own code with no model judge. It reads live sites and needs Node, uv and a pageon built with the `chrome` feature.
+
+| Row | What runs |
+| --- | --- |
+| `pageon` | The defaults: an agent that says so |
+| `pageon-browser` | `--profile chrome`: Chrome 159 at every layer. `--no-browser-profile` skips it |
+| `pageon-hidden` | With `--hidden`: also reads what a page does not show, as the harness's Chromium row does |
+| Chromium | The harness's own row, on the same host and day. `--no-chromium` skips it |
+
+The pageon rows read the whole page (`fetch --dump markdown --whole-page`), as the harness scores whole pages. None checks robots.txt, which is for crawlers.
 
 ```sh
 cargo build --release -p pageon --features chrome
@@ -36,7 +51,18 @@ uv run --locked playwright install chromium
 uv run --locked pageon-bench webstone --pageon ../target/release/pageon
 ```
 
-The run goes to `runs/webstone-<date>/`. `run.json` holds the versions, host and each row's flags. `tasks.jsonl` has one line per task and engine with the URL, verdict, cause and timing; headers, cookies and bodies are never kept. `summary.md` lists every category and both totals, with and without the access-restricted (bot-protected) tasks. Failures are grouped by cause (refused, robots, timeout, engine error, empty content, wrong region), and for each pageon row the tasks another engine passed are ranked. Tasks the pinned harness's own preflight refuses for every engine (16 image and video tasks in this edition) are left out and listed in `run.json`. `--no-browser-profile` skips the second row; `--hidden` adds the row `pageon-hidden`, which also reads what a page does not show, as the harness's Chromium row does; `--cases ID,…` runs a subset, which is no headline result. The harness scores every answer in Python under one lock, so the tasks run in 6 harness processes side by side (`--shards N`). One pattern of its scorer takes cubic time on padded tables and can stall a run for hours; the runner replaces it with one that finds the same matches in linear time, and `run.json` names both.
+The run goes to `runs/webstone-<date>/`:
+
+| File | Holds |
+| --- | --- |
+| `run.json` | Versions, host, each row's flags and the tasks left out |
+| `tasks.jsonl` | One line per task and engine: URL, verdict, cause and timing. Never headers, cookies or bodies |
+| `summary.md` | Every category and both totals, with and without the access-restricted (bot-protected) tasks, failures by cause, and the tasks another engine passed |
+
+- 16 image and video tasks that the harness's preflight refuses for every engine are left out.
+- `--cases ID,…` runs a subset, which is no headline result.
+- `--shards N` sets the harness processes that run side by side (default 6).
+- The runner replaces one pattern of the harness's scorer, which can stall a run for hours on padded tables, with an equivalent one that runs in linear time. `run.json` names both.
 
 ## Measure sandbox startup
 
@@ -46,7 +72,7 @@ Run this from the repository root on an idle host.
 cargo test --locked --release -p pageon --test sandbox sandbox_startup -- --ignored --exact --nocapture
 ```
 
-Each of 11 fresh test processes launches two sandboxed renderers in sequence. Both start from scratch. The host can reuse process-local resources for the second launch. The timer starts at `Sandbox::new` and stops after the protocol greeting. It excludes host startup, renderer teardown and page loading.
+Each of 11 fresh test processes launches two sandboxed renderers in sequence; the second can reuse process-local resources. The timer runs from `Sandbox::new` to the protocol greeting, without host startup, teardown or page loading.
 
 The `ready` row measures the whole call. The other rows use `Sandbox::startup()` to split it into consecutive host intervals.
 
@@ -56,7 +82,7 @@ The `ready` row measures the whole call. The other rows use `Sandbox::startup()`
 | `spawn` | Launch the renderer through the cage |
 | `handshake` | Set up broker I/O and validate the renderer greeting |
 
-Compare first and second medians in microseconds. Use the measured total for each launch. Independent phase medians need not sum to the median total. The raw samples show outliers, including the first launch after a rebuild. Use the same binary and host for comparisons. Use `pageon bench` above for the full cost of a new CLI process.
+Compare first and second medians in microseconds. Independent phase medians need not sum to the median total. The raw samples show outliers, including the first launch after a rebuild. For the full cost of a new CLI process, use `pageon bench`.
 
 ## Profile a text view
 
@@ -66,35 +92,36 @@ From the repository root, run the following on an idle machine.
 cargo test --locked --release -p pageon --test observe_perf observation_stages -- --ignored --nocapture
 ```
 
-Each row reports median microseconds across 11 fresh documents after one warm-up. Read across from HTML parsing to style and layout, accessibility capture with that layout, then formatting the agent view at 4,000 o200k tokens. Stage medians do not add up to an end-to-end median. The test skips JavaScript, network and process startup. Use the replay above to measure startup.
+Each row reports median microseconds across 11 fresh documents after one warm-up, without JavaScript, network and process startup:
 
-To profile one local page, set `PAGEON_PROFILE_HTML` to the absolute path of a UTF-8 file. Cargo starts the test in the package directory. The runner reads it once outside the timed section and labels the result `local.html`. It uses a fixed base URL and ignores external resources. For a scripted page, save the rendered HTML or use replay.
+| Column | Measures |
+| --- | --- |
+| `parse` | HTML parsing |
+| `style_layout` | Style and layout |
+| `capture` | The accessibility snapshot, using that layout |
+| `ax_view` | Formatting the agent view at 4,000 o200k tokens |
+
+Stage medians do not add up to an end-to-end median.
+
+To profile one local page, set `PAGEON_PROFILE_HTML` to the absolute path of a UTF-8 file. External resources are ignored and the row is labelled `local.html`. For a scripted page, save the rendered HTML first.
 
 ```sh
 PAGEON_PROFILE_HTML="$PWD/bench/fixtures/pages/checkout.html" cargo test --locked --release -p pageon --test observe_perf observation_stages -- --ignored --nocapture
 ```
 
-### Is the broker spending time on JSON?
+### Profile one stage
 
-Run `cargo test --locked --release -p pageon --lib profile_view_reply -- --ignored --nocapture`. The test checks the reply ID and exact text on all 31 round trips. Divide the median nanoseconds by 1,000,000 to compare with milliseconds. The test uses in-memory buffers and excludes pipe I/O.
+Run these from the repository root with `cargo test --locked --release`, followed by `-- --ignored --nocapture`.
 
-### How much time goes into formatting and token counting?
-
-Run `cargo test --locked --release -p pageon-agent --test perf -- --ignored --nocapture --test-threads=1`. Use the `profile_page_join` filter for the three bundled captures. Each row compares 15 builds of the joined page (`page_join`) with 15 complete stateless views at 4,000 o200k tokens (`ax_view`). Both start from a loaded capture. The view includes the join. Compare the product list with checkout, where a label can appear before its control. The real-page test measures formatting with a warm tokenizer. The first-count test times 10,000 bytes in each of two new processes. One input uses printable ASCII. The other begins with an accented letter and exercises the full split pattern.
-
-### Is accessible naming expensive?
-
-```sh
-cargo test --locked --release -p pageon-ax --lib profile_names -- --ignored --nocapture
-```
-
-Compare the product list with 1,000 buttons pointing to one hidden label. Each row gives the median of 11 passes in microseconds. The test builds the tree and label index first and checks every name after each pass. Use the capture measurement above to check the impact on a whole snapshot. A change to how often the tree is built can affect capture time even when each naming pass costs the same.
-
-### How much time goes into serializing CSS?
-
-Run `cargo test --locked --release -p pageon-layout --test perf profile_snapshot_styles -- --ignored --nocapture`. Compare the repeated product list with 3,000 distinct z-index values. Each pass reads the same layout.
-
-To include geometry and the accessibility tree, run `cargo test --locked --release -p pageon --test observe_perf dense_inline_capture -- --ignored --nocapture` on the same 3,000-span control. The reported capture time excludes parsing and layout.
+| Stage | Arguments | Reports |
+| --- | --- | --- |
+| Broker JSON | `-p pageon --lib profile_view_reply` | Median nanoseconds to encode and decode a view reply in memory, over 31 round trips |
+| Formatting and token counts | `-p pageon-agent --test perf` (add `--test-threads=1` at the end) | `page_join` joins DOM, layout and accessibility data; `ax_view` is the complete view, join included |
+| Page join alone | `-p pageon-agent --test perf profile_page_join` | The same two rows for the three bundled captures |
+| Accessible names | `-p pageon-ax --lib profile_names` | A product list beside 1,000 buttons that share one hidden label |
+| CSS serialization | `-p pageon-layout --test perf profile_snapshot_styles` | Repeated styles beside 3,000 distinct z-index values |
+| Dense paragraph | `-p pageon --test observe_perf dense_inline_capture` | Capture time of 3,000 adjacent spans, without parsing and layout |
+| Layout | `-p pageon-layout --test perf layout_is_fast` | Fresh layouts per fixture, without parsing and paint |
 
 ## Check a local build
 
@@ -109,32 +136,26 @@ uv run python -m pageon_bench.journeys --binary ../target/release/pageon --case 
 PAGEON_BIN="$PWD/../target/release/pageon" uv run pytest -q tests/test_journeys.py
 ```
 
-The six cases check recovery after denied navigation, Product 777 among 800 controls,
-reading and following a link within the default budget, confirming once, refusing a literal
-password and recovering from a covered control. Each runs through CLI sessions, raw MCP
-tool calls and the Python binding. No model or account is required. Each worker gets
-a private home, one approved loopback origin, a synthetic handle and a 30-second deadline.
-A command guard authorizes only the fixture origin. The server counts POSTs independently. Guard startup is included in journey time. These checks
-do not exercise human approvals. Run only trusted local builds.
+Six cases run through CLI sessions, raw MCP tool calls and the Python binding, without a model or an account:
 
-The Linux x86_64 CI job runs two full passes against a release build. Each pass has a
-120-second limit. The `journeys-linux-x86_64` artifact contains a JSON report for each
-attempt. Check `completion.candidate` for 18 successful cells and `elapsed_ms` for the
-wall time of the matrix, including worker setup and teardown.
+| Case | Checks |
+| --- | --- |
+| `recover` | Recovery after a denied navigation |
+| `find` | Product 777 among 800 controls |
+| `read` | Reading and following a link within the default budget |
+| `confirm` | Confirming once sends one write |
+| `password` | A literal password is refused |
+| `cover` | Recovery from a covered control |
 
-The exit code covers the requested cells. A filtered rerun cannot qualify the suite.
-Use the case, surface and first failing step to reproduce an error. JSON retains every
-trial including unfinished cells. Times include client work through the first observation
-(including the refused open in recover), then individual calls in the same session.
-Token totals include returned diagnostics and retries. Sampled RSS sums visible child
-processes including the detached CLI session at roughly 10 ms intervals. It can miss
-short peaks and double-count shared pages. Use the engine benchmark for memory decisions.
+Each worker gets a private home, one approved loopback origin, a synthetic secret handle and a 30-second deadline. A guard authorizes only the fixture origin, and the server counts POSTs independently. The checks do not exercise human approvals. Run only trusted local builds.
 
-Add `--against /absolute/path/to/other/pageon --runs 30 --json` on an idle host for
-alternating pairs with the same installed binding. Only complete matrices with matching
-settings qualify. Intervals use 2,000 paired bootstrap resamples of the median difference
-(candidate minus comparison). Keep p95 exploratory below 100 pairs. The runner makes no
-cross-host ranking or overall speed claim.
+- **Exit code:** covers the requested cells. A filtered run cannot qualify the suite. JSON retains every trial, including unfinished cells.
+- **Times:** client work through the first observation, guard startup included, then individual calls in the same session.
+- **Tokens:** include returned diagnostics and retries.
+- **Sampled RSS:** sums visible child processes at roughly 10 ms intervals. It can miss short peaks and double-count shared pages. Use `pageon bench` for memory decisions.
+- **CI:** the Linux x86_64 job runs two full passes against a release build, 120 seconds each. The `journeys-linux-x86_64` artifact holds the JSON reports; `completion.candidate` must be 18.
+
+To compare two binaries, add `--against /absolute/path/to/other/pageon --runs 30 --json` on an idle host. The runner alternates pairs with the same installed binding and compares only complete matrices with matching settings. Intervals use 2,000 paired bootstrap resamples of the median difference (candidate minus comparison). Treat p95 as exploratory below 100 pairs.
 
 ## Observation format study
 

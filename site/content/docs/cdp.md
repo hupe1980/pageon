@@ -8,8 +8,9 @@ group = "Interfaces"
 nav = "Puppeteer & Playwright"
 +++
 
-`pageon cdp` serves the Chrome DevTools Protocol on loopback, so existing Puppeteer and Playwright code drives pageon instead of Chrome. The page runs in pageon’s sandbox.
-We test Puppeteer Core 26.3.0 over CDP and WebDriver BiDi, and Playwright Core 1.66.1 over CDP.
+`pageon cdp` serves the Chrome DevTools Protocol on loopback, so existing Puppeteer and Playwright code drives pageon instead of Chrome. Pages run in pageon’s
+sandbox. Tested with Puppeteer Core 26.3.0 (CDP and [WebDriver BiDi](@/docs/bidi.md)) and Playwright
+Core 1.66.1 (CDP).
 
 ```sh
 pageon cdp --port 9222
@@ -59,11 +60,19 @@ await page.frameLocator('#payment').getByLabel('Card').fill('4242 4242 4242 4242
 
 ## Which Puppeteer and Playwright features work
 
-The CDP subset Puppeteer and Playwright use: targets and frames (same- and cross-origin),
-navigation and history, evaluate and handles, selectors, locators and auto-waiting, trusted
-clicks, typing and drags (with Chrome's drag interception), file inputs, cookies,
-request/response, console and error events, and screenshots (PNG and JPEG, viewport, full page,
-clip, elements). Single-page apps that route with the History API
+| Area | Supported |
+| --- | --- |
+| Pages | Targets, same- and cross-origin frames, navigation and history |
+| Scripts | Evaluate and handles, init scripts, isolated worlds |
+| Finding | Selectors, locators and auto-waiting |
+| Input | Trusted clicks, typing, drags (with Chrome's drag interception), file inputs |
+| State and events | Cookies, request, response, console and error events |
+| Screenshots | PNG and JPEG: viewport, full page, clip, elements |
+
+Methods pageon lacks fail at once with what to use instead, for example request interception
+(use `--origin` or a recorded session).
+
+Single-page apps that route with the History API
 send `Page.navigatedWithinDocument` (BiDi: `browsingContext.historyUpdated`), so `page.url()`,
 `waitForURL` and `goBack` work as in Chrome.
 
@@ -82,9 +91,6 @@ Page tools (WebMCP) are listed and run through Chrome's `WebMCP` domain (Puppete
 `document.modelContext.registerTool` alike; `annotations.debugging` is reported as the page set
 it. See [WebMCP](@/docs/webmcp.md#for-automation-clients).
 
-Methods pageon lacks fail at once with what to use instead, for example request interception
-(use `--origin` or a recorded session).
-
 ## How timers and waits behave
 
 Pages run on a virtual clock. While the client awaits a promise, the page's time runs ahead to
@@ -95,4 +101,5 @@ as the wall clock does.
 
 - Loopback only, with `Host` and `Origin` checks; `--allow-origin` admits a browser origin.
 - One client at a time; the server exits when it disconnects or calls `Browser.close`.
-- To allow live writes, configure both `--origin` and a trusted [guard](@/docs/security.md#guard). Reads are allowed by default subject to private-network checks.
+- Reads are allowed by default, except to the private network; `--local localhost:3000` grants one development server.
+- Until the client acts on a site or sets cookies or init scripts, its pages may send [their own writes](@/docs/security.md#page-writes). After that, a write needs both `--origin` and a trusted [guard](@/docs/security.md#guard).

@@ -8,7 +8,7 @@ group = "Working with pages"
 nav = "Screenshots"
 +++
 
-`pageon fetch URL --screenshot page.png` captures the viewport; `--full-page`, `--ref REF` and `--marks` capture the whole page, one element, or controls labelled with their refs. pageon paints on demand from the layout it uses for clicks. If the page changes, capture it again before acting.
+`pageon fetch URL --screenshot page.png` captures the viewport; `--full-page`, `--ref REF` and `--marks` capture the whole page, one element, or controls labelled with their refs. If the page changes, capture it again before acting.
 
 ```sh
 pageon fetch https://shop.example --screenshot page.png               # the viewport, where it is scrolled to
@@ -18,18 +18,26 @@ pageon fetch https://shop.example --screenshot pay.png --ref e9      # one eleme
 pageon fetch https://shop.example --screenshot safe.png --mask        # untrusted content masked
 ```
 
+| Interface | Call |
+| --- | --- |
+| Shell session | `pageon screenshot page.png --marks` |
+| MCP | `browser_screenshot {"marks": true}` |
+| Python | `tab.screenshot(marks=True)` |
+| TypeScript | `tab.screenshot({ marks: true })` |
+| CDP, BiDi | The standard screenshot commands |
+
 ## Set-of-marks
 
 `--marks` outlines every visible control and labels it with its ref from the `ax` view; the
 legend goes to stdout (`button e7 "Log out"`). A vision model can answer `click e7`, and the
 action resolves to the same element.
 
-Labels sit beside controls when space permits. On crowded pages, pageon minimizes the area covered on controls first, then on other labels. Check the legend or crop a control if its label overlaps another.
+Labels sit beside controls when space permits. On crowded pages labels can overlap: check the legend, or crop a control.
 
 ## Crops with provenance
 
 `--ref e9` paints one element and says where its pixels come from: this page, or a
-third-party frame and its origin. A model is told when it is looking at an ad or a widget.
+third-party frame and its origin.
 
 ## Masks
 
@@ -59,6 +67,3 @@ Text laid over a canvas in no colour, as PDF.js does so that it can be selected,
 
 A field filled with a `secret://` handle paints as dots, like a password field, whatever its
 type.
-
-Over MCP use `browser_screenshot {"marks": true}`; in Python `tab.screenshot(marks=True)`;
-over CDP and BiDi the standard screenshot commands.

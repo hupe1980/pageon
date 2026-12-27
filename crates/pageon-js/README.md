@@ -1,7 +1,7 @@
 # pageon-js
 
-pageon runs JavaScript in V8 15.8 (rusty_v8 158.1.0). The loader creates an engine when a page needs scripting.
-The engine manages realms, DOM bindings, input events and a virtual clock.
+The JavaScript engine of the pageon headless browser: V8 15.8 (rusty_v8 158.1.0) with DOM bindings,
+the HTML event loop, input events and a virtual clock.
 
 Use `pageon_js::v8_version()` to check the linked engine version. CDP reports this value as `Browser.getVersion().jsVersion`.
 
@@ -17,7 +17,7 @@ submitting forms. The caller receives navigation, popup and dialog outcomes. A c
 prompt is dismissed by default. An explicit action answer applies to the target realm
 during that action.
 
-Requests pass through [pageon-net](../pageon-net) for cookies, CORS and network policy.
+Requests pass through [pageon-net](https://crates.io/crates/pageon-net) for cookies, CORS and network policy.
 If a fetch is blocked, the page gets a `TypeError`. The request log gives the reason.
 Unhandled promise rejections appear in page errors.
 

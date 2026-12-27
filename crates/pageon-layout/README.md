@@ -1,8 +1,21 @@
 # pageon-layout
 
-pageon's geometry. It lays out a `pageon-dom` document at a viewport and answers the questions an
-agent asks before acting: where an element is, whether it is rendered and visible, whether it is
-in the viewport, what covers it, and which element is at a point.
+CSS layout, hit testing and painting for a headless browser in Rust. It lays out a
+[`pageon-dom`](https://crates.io/crates/pageon-dom) document at a viewport and says where an element is, whether it is visible,
+what covers it, which element is at a point, and what the page looks like.
+
+```rust
+let layout = Layout::new(&dom, Viewport::default(), &stylesheets, Some(url));
+layout.box_of(id);      // border box, document coordinates
+layout.css_visibility(id); // display and visibility for element snapshots
+layout.visibility(id);     // also checks area and effective opacity
+layout.covered_by(id);  // the element over it when no part can be clicked
+layout.element_at(x, y);
+layout.style(id, "width");   // one resolved CSS value
+layout.snapshot_styles(id);  // all eight snapshot columns in order
+```
+
+## How it works
 
 Styles come from `pageon-style` (Stylo on pageon's own document). Layout builds pageon's box
 tree from them (elements, text, pseudo-elements, anonymous blocks) and lays it out with
@@ -17,22 +30,10 @@ With `LayoutOptions::damage` (what the document's style log and the styler's res
 changed since then), subtrees with no change are taken over whole instead of being built again.
 Unchanged text keeps its shaping, unchanged boxes keep Taffy's cache, and rounding to pixels
 redoes only what moved. An element restyled only in paint (colours, backgrounds, shadows,
-opacity) keeps its boxes and layout. A page that changes one element and measures, 1,000 times over 6,000
-elements, takes 0.18 ms per step. An oracle test compares every step with a fresh layout, box
-for box and pixel for pixel.
+opacity) keeps its boxes and layout.
+
 Liberation matches the metrics of Arial, Times New Roman and Courier New. IBM Plex Sans Arabic,
 M PLUS 1p and Noto Emoji provide script and emoji fallback.
-
-```rust
-let layout = Layout::new(&dom, Viewport::default(), &stylesheets, Some(url));
-layout.box_of(id);      // border box, document coordinates
-layout.css_visibility(id); // display and visibility for element snapshots
-layout.visibility(id);     // also checks area and effective opacity
-layout.covered_by(id);  // the element painted over its centre, if any
-layout.element_at(x, y);
-layout.style(id, "width");   // one resolved CSS value
-layout.snapshot_styles(id);  // all eight snapshot columns in order
-```
 
 For a full snapshot, create one reader per layout. It reuses serialized CSS
 for elements that share computed styles. Check clipping and geometry per element.
@@ -87,7 +88,7 @@ Known limits include
 - **Font coverage** is partial. Shared Han characters use Japanese forms. Emoji are monochrome.
 - **Images** with a source use declared sizes or a placeholder until paint. An inline
   image without a source can show its alternative text and a small square marker.
-- **Web fonts** are not loaded; `position: sticky` lays out as `relative`.
+- **Web fonts** are not loaded.
 
 Shadow trees render as the flat tree (slots, `:host`, `::slotted`, `::part`).
 The caller keeps scroll positions for the viewport and scroll containers. Scrolling the
@@ -98,4 +99,4 @@ The box construction, Taffy integration, inline layout, painter and hit testing 
 
 Part of [pageon](https://github.com/hupe1980/pageon), a headless browser engine for AI agents ([docs](https://hupe1980.github.io/pageon/docs/)).
 
-MIT OR Apache-2.0. See [font licenses](fonts/README.md) for the bundled faces.
+MIT OR Apache-2.0. See [font licenses](https://github.com/hupe1980/pageon/blob/main/crates/pageon-layout/fonts/README.md) for the bundled faces.

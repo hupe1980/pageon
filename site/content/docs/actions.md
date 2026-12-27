@@ -12,10 +12,6 @@ An action names an element by its ref and does what a person would: trusted poin
 and input events, then the browser's default behaviour (following links, submitting forms,
 toggling labels).
 
-## Answer a page dialog
-
-Use `--dialog accept` for a known confirmation or pass plain text for a prompt. A text answer accepts confirmations too. The override applies during one action in the target document. The next action uses the session default. Answers can be recorded, so never put credentials in them. Workflow compilation refuses recorded overrides that need a fresh decision.
-
 ## The actions
 
 | Action | Example |
@@ -35,9 +31,15 @@ Use `--dialog accept` for a known confirmation or pass plain text for a prompt. 
 | Navigate | `goto https://example.com` · `goto download:1` · `back` · `forward` |
 | Call a page tool ([WebMCP](@/docs/webmcp.md)) | `tool searchFlights {"from": "TXL"}` |
 
+`pageon fetch --act` and [lookahead](@/docs/lookahead.md) take these strings. Shell commands, MCP tools and the Python and TypeScript methods take the same as arguments (`pageon paste "text" --ref e9`), on refs only: viewport points, other mouse buttons, modifiers and `hold` are for the strings and the [vendor toolsets](@/docs/toolsets.md).
+
+## Answer a page dialog
+
+Pass `--dialog accept` for a confirmation or plain text for a prompt; text accepts confirmations too. It applies to one action, and the next uses the session default (dismiss). Answers can be recorded, so never put credentials in them. A recording with `--dialog` answers does not compile to a workflow.
+
 ## Recover from input errors
 
-pageon checks every key in a sequence before sending the first one. If `pageon press "Tab Enterr"` suggests `Enter`, retry with `pageon press "Tab Enter"`. Focus stayed where it was. Use `+` for the plus key and `ctrl++` for Control and plus together.
+pageon checks every key in a sequence before sending the first one. If `pageon press "Tab Enterr"` suggests `Enter`, retry with `pageon press "Tab Enter"`. Use `+` for the plus key and `ctrl++` for Control and plus together.
 
 To replace a textbox value use `type e4 Alice`. On ordinary text, `select` highlights an existing substring. On a dropdown it selects an option.
 
@@ -122,8 +124,7 @@ an action that sent a request or changed the page is `ok`.
 
 When an action changed nothing at all, the outcome says so (`no_effect: true` in JSON,
 `outcome.no_effect` in Python): no navigation, request, dialog, popup, download, DOM change,
-change to the layout, console message or due timer, and focus did not leave the page. Try another control rather
-than repeating it:
+change to the layout, console message or due timer, and focus did not leave the page. Try another control:
 
 ```text
 ok click e7 · no effect: nothing on the page changed · settled idle after 0 ms
@@ -174,7 +175,7 @@ takes `--expect` (exit 8 when one fails), on session commands and `pageon fetch 
 takes `expect=[...]` and raises `ExpectationError`. Expectations given while acting are kept in
 the workflow a session saves, and every run checks them ([workflows](@/docs/workflows.md)).
 
-If a strict path check such as `url /orders` fails at `/orders/42`, the result suggests `url /orders*`. The check still fails. Use the prefix only if every matching path is acceptable.
+If a strict path check such as `url /orders` fails at `/orders/42`, the result suggests `url /orders*`. Use the prefix only if every matching path is acceptable.
 
 ## Write receipts
 

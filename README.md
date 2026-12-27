@@ -2,7 +2,7 @@
 
 # pageon
 
-pageon is a headless browser engine written in Rust for AI agents. It gives a model compact, token-budgeted page views with stable element refs, runs actions in a sandbox with approvals, crawls sites to Markdown and replays sessions offline. Drive it over MCP, the CLI, Python, or CDP and WebDriver BiDi (Puppeteer, Playwright).
+pageon is a headless browser engine written in Rust for AI agents. It gives a model compact, token-budgeted page views with stable element refs, runs actions in a sandbox with approvals, crawls sites to Markdown and replays sessions offline. Drive it over MCP, the CLI, Python, TypeScript or Rust, or connect Puppeteer and Playwright.
 
 [📖 Documentation](https://hupe1980.github.io/pageon/docs/) ·
 [🚀 Quick start](https://hupe1980.github.io/pageon/docs/quick-start/) ·
@@ -27,16 +27,16 @@ step 1
 
 ## ✨ Why pageon
 
-- **Read compact views.** Set a token budget, see which regions lost controls and use `find` to search beyond the view.
-- **Know what a click opens.** A closed menu names what it holds, `find` looks into it, and no view leaves something out without saying so.
+- **Read compact views.** Set a token budget, see which regions lost controls and use `find` to search beyond the view. Clickable cards, table rows and the shapes of an SVG chart or map have refs too.
+- **Know what a click opens.** A closed menu names what it holds, and `find` looks into it. What a view leaves out or the policy held back is said.
 - **Verify actions.** Check `request POST /orders 2xx` and inspect the [write receipt](https://hupe1980.github.io/pageon/docs/actions/#write-receipts) before repeating an interrupted action.
-- **Keep the right target.** A ref follows its element when rows move. Replacing it requires a [fresh selection](https://hupe1980.github.io/pageon/docs/views/#refs). Workflows stop on duplicate matches.
+- **Keep the right target.** A ref follows its element when rows move. When the element is replaced, the agent [selects again](https://hupe1980.github.io/pageon/docs/views/#refs).
 - **Turn a solved task into a test.** A session compiles into a [workflow](https://hupe1980.github.io/pageon/docs/workflows/) that reruns without a model; `pageon workflow export` writes it as a Playwright test for CI.
 - **Limit access.** Sandbox pages, restrict origins, use secret handles and require approval for writes.
 - **Bound browser work.** Set [session limits on requests and data](https://hupe1980.github.io/pageon/docs/security/#sandbox-limits).
 - **Reproduce failures.** Inspect script locations with `pageon view errors`, then [replay a recording offline](https://hupe1980.github.io/pageon/docs/replay/). Replay checks request order, body bytes, selected headers and the originating frame.
 - **Audit a site.** Find unnamed controls and covered targets with `pageon audit URL`.
-- **Read pages and documents as Markdown.** `pageon fetch URL --dump markdown` reads a page, a PDF or a Word file; `--whole-page` scrolls first so lazy content loads, and the last line counts what was left out. pageon's own PDF reader follows tagged structure and multi-column layout ([documents](https://hupe1980.github.io/pageon/docs/documents/)).
+- **Read pages and documents as Markdown.** `pageon fetch URL --dump markdown` reads a page, a PDF or a Word file; `--whole-page` scrolls first so lazy content loads, and the last line counts what was left out. Tagged and multi-column PDFs keep their reading order ([documents](https://hupe1980.github.io/pageon/docs/documents/)).
 - **Crawl a site politely.** `pageon crawl URL` saves a site as Markdown files, most relevant pages first with `--query`, within robots.txt by default. A recrawl reports what changed; `--warc` keeps a web archive ([crawl](https://hupe1980.github.io/pageon/docs/crawl/)).
 - **Extract structured data.** `pageon extract SCHEMA` turns repeated items into typed JSON records with CSS selectors, no model call; `ref` fields stay clickable. `view data` returns metadata and JSON-LD ([extract](https://hupe1980.github.io/pageon/docs/extract/)).
 
@@ -100,8 +100,7 @@ Numbers match exactly. To distinguish controls with the same name, [search under
 
 For a trusted development server, [`--local`](https://hupe1980.github.io/pageon/docs/security/#the-private-network) limits requests to the app’s scheme, host and port; add `--read-origin` for a CDN it needs. Other ports and external sites stay blocked.
 
-**👀 Watch and approve.** `pageon mcp --approve=client` asks in your MCP client's own dialog before a write leaves. `--approve` (on `pageon open` and `pageon mcp`) serves a page that shows
-each step and asks there:
+**👀 Watch and approve.** `pageon mcp --approve=client` asks in your MCP client's own dialog before a write leaves. `--approve` (on `pageon open` and `pageon mcp`) serves a page that shows each step and asks there:
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="site/static/img/viewer-approval-dark.png">

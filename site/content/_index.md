@@ -6,7 +6,7 @@ template = "index.html"
 [extra]
 lead = "pageon runs JavaScript in a sandbox without Chromium. Your agent gets a compact list of controls, acts by reference and sees what changed."
 
-works_with = ["Claude Code", "Claude Desktop", "Cursor", "MCP over stdio", "Python", "Puppeteer", "Playwright", "WebDriver BiDi", "BrowserGym"]
+works_with = ["Claude Code", "Claude Desktop", "Cursor", "MCP over stdio", "Python", "TypeScript", "Puppeteer", "Playwright", "WebDriver BiDi", "BrowserGym"]
 
 why_title = "What can an agent do with pageon?"
 why_lead = "Find controls, verify actions and replay sessions with the same browser engine."
@@ -23,7 +23,7 @@ safety = [
 [[extra.features]]
 icon = "M17 10a7 7 0 1 1-14 0 7 7 0 0 1 14 0Zm-2 5 6 6"
 title = "Compact page views"
-text = "Find controls by name or heading, read articles in Markdown, or request a screenshot with labeled controls."
+text = "Find controls by name or heading, down to the bars of an SVG chart. Read articles in Markdown, or take a screenshot with labeled controls."
 link = "@/docs/views.md"
 
 [[extra.features]]
@@ -89,7 +89,7 @@ link = "@/docs/audit.md"
 [[extra.features]]
 icon = "M3 4h18v16H3zm4 5 3 3-3 3m6 0h4"
 title = "Browser interfaces"
-text = "Connect through MCP, CDP or WebDriver BiDi. Use the same engine from Rust, Python and the shell."
+text = "Connect through MCP, CDP or WebDriver BiDi. Use the same engine from Rust, Python, TypeScript and the shell."
 link = "@/docs/mcp.md"
 
 [[extra.connect]]
@@ -198,7 +198,7 @@ a = "Playwright MCP controls a browser such as Chrome. pageon is the browser: it
 
 [[extra.faq]]
 q = "How do I connect an agent?"
-a = "Configure your MCP client to launch pageon mcp over stdio. In Python, use pageon.Browser. In a shell, start with pageon open URL."
+a = "Configure your MCP client to launch pageon mcp over stdio. In Python, use pageon.Browser; in TypeScript, import Browser from the npm package pageon. In a shell, start with pageon open URL."
 
 [[extra.faq]]
 q = "How do I check whether a click worked?"
@@ -206,7 +206,7 @@ a = "Read the changes in the action result. For a form submission, check the req
 
 [[extra.faq]]
 q = "Can an agent test my app on localhost?"
-a = "Yes. pageon open localhost:3000 --local, or pageon mcp --local localhost:3000 for an MCP client. The agent can read and submit forms there and reaches no other private address."
+a = "Yes. pageon open localhost:3000 --local, or pageon mcp --local localhost:3000 for an MCP client. The agent reads the app and reaches no other private address. Add --approve to confirm each form it submits."
 
 [[extra.faq]]
 q = "Does the agent see closed menus and hidden text?"

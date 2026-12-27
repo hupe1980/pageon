@@ -1,6 +1,6 @@
 {
   "name": "pageon",
-  "version": "0.14.0",
+  "version": "0.15.0",
   "description": "A sandboxed headless browser for AI agents: compact page views with refs, typed extraction, writes under control",
   "keywords": ["browser", "headless", "ai-agents", "automation", "scraping", "mcp"],
   "homepage": "https://hupe1980.github.io/pageon/docs/typescript/",

@@ -9,8 +9,8 @@ nav = "WebMCP"
 +++
 
 [WebMCP](https://github.com/webmachinelearning/webmcp) lets a page declare tools for agents, so
-an agent can call `searchFlights({from, to})` instead of operating three widgets. pageon
-implements the page side and presents the tools to agents with provenance a page cannot forge.
+an agent can call `searchFlights({from, to})` instead of filling in a form. pageon lists the tools
+in the agent's view, with provenance a page cannot forge, and calls them as actions.
 
 ```js
 window.toolManager.registerTool({
@@ -74,11 +74,11 @@ tool "searchFlights" "Find flights between two airports" (from: string, to: stri
 ```
 
 A tool registered with `annotations.debugging` ends with `debugging`: the page marks it as a
-developer aid, not a feature. Like every hint it is shown and relaxes nothing.
+developer aid, not a feature.
 
 The **origin**, the **script** that registered the tool and whether it came from a
 **third-party frame** are recorded by the engine at registration. A page cannot change them
-later, which is what defeats tools injected by third-party scripts.
+later, so a tool injected by a third-party script is recognizable.
 
 ## Calling a tool
 
@@ -96,7 +96,7 @@ A tool's own annotations never relax anything:
 
 - `consequentialHint` (in newer drafts `effectHint: "consequential"`) labels every request the call causes and sends them to the
   [guard](@/docs/security.md#guard);
-- `readOnlyHint` (`effectHint: "none"`) changes nothing: a "read-only" tool's POST is still a write;
+- `readOnlyHint` (`effectHint: "none"`) changes nothing: a "read-only" tool's POST is judged like any other;
 - results are always treated as untrusted page data, whatever `outputTrustHint` says.
 
 pageon offers one generic `browser_call_tool` over MCP rather than an MCP tool per page tool:
@@ -126,8 +126,8 @@ a tool's owner checks it again when the call arrives, so an unregistered tool fa
 
 ## The legacy API
 
-Chrome's origin trial still serves the earlier `document.modelContext.registerTool(tool)`, with
-`description` and the schemas at the top level, until Chrome 166. pageon accepts it: both APIs
+pageon also accepts `document.modelContext.registerTool(tool)`, with `description` and the schemas
+at the top level, which Chrome's origin trial serves until Chrome 166. Both APIs
 share one set of names per document, the first legacy call logs one deprecation warning in the
 console, and [`audit`](@/docs/audit.md) reports the tools to move to `window.toolManager`.
 

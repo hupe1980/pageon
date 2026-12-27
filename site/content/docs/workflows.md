@@ -18,10 +18,9 @@ pageon workflow compile ep.json -o report.flow.json
 pageon workflow run report.flow.json --param user=bob --origin https://shop.example --secret shop@https://shop.example --approve
 ```
 
-Set `PAGEON_SECRET_SHOP` in the operator environment. A vault submission leaves a
-withheld request in the recording. Compilation reads the steps and preserves
-`secret://shop`. Offline replay refuses that recording. Running the workflow
-requires a fresh grant and a new decision for each write.
+Set `PAGEON_SECRET_SHOP` in the operator's environment. The workflow keeps the handle
+`secret://shop`, never the value. Each run needs its own `--secret` grant and a decision for every
+write. A recording with a submitted secret compiles, but does not replay offline.
 
 {% raw %}
 ```json
@@ -48,7 +47,7 @@ requires a fresh grant and a new decision for each write.
 ## Checks
 
 Each step can carry `check`: [expectations](@/docs/actions.md#expectations) a run verifies
-after the step, so a replay proves what each step did, not only where it led:
+after the step:
 
 ```json
 {"do": "click", "target": {"role": "button", "name": "Place order"},
@@ -79,8 +78,8 @@ writes files a model names.
 
 ## Export to Playwright
 
-A workflow exports as a Playwright test, so a task an agent solved in pageon becomes a
-regression test that runs in Chromium, Firefox and WebKit in CI:
+A workflow exports as a Playwright test, a regression test that runs in Chromium, Firefox and
+WebKit:
 
 ```sh
 pageon workflow compile ep.json | pageon workflow export - -o sign-in.spec.ts

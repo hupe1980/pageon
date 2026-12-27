@@ -148,7 +148,8 @@ impl Stats {
 
 /// `x` rounded to two decimals, for records.
 pub fn round(x: f64) -> f64 {
-    (x * 100.0).round() / 100.0
+    // Not `-0`.
+    (x * 100.0).round() / 100.0 + 0.0
 }
 
 #[cfg(test)]
@@ -192,5 +193,6 @@ mod tests {
         s.add(&counts[4]);
         assert!((s.score(&counts[0]) - scores[0]).abs() < 1e-12);
         assert_eq!(round(1.23456), 1.23);
+        assert!(round(-0.001).is_sign_positive());
     }
 }

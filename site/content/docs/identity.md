@@ -8,7 +8,7 @@ group = "Safety"
 nav = "Identity"
 +++
 
-By default, pageon identifies itself as an agent. A site can verify signed requests through Web Bot Auth. Crawls respect robots.txt by default; single pages do not check it unless asked to.
+By default, pageon identifies itself as an agent, in its user agent and `navigator.webdriver`. Sites can verify its requests when you sign them with Web Bot Auth. Crawls respect robots.txt by default; single pages do not check it unless asked to.
 
 ## Robots policy
 
@@ -18,7 +18,7 @@ To honour it for single pages too, start a session with `--robots respect` or Py
 
 ## Handling a refusal
 
-On exit 6, inspect `refusal.kind` in CLI JSON or `structuredContent.refusal.kind` in MCP. A refused page may still contain readable text.
+When a site refuses access, the CLI exits with 6 and the kind is in `refusal.kind` (CLI JSON), `structuredContent.refusal.kind` (MCP) or `outcome.refusal` (Python). A refused page may still contain readable text.
 
 | Kind | Next step |
 | --- | --- |
@@ -72,20 +72,16 @@ never signs where you did not configure it.
 
 Some sites only work with a mainstream browser. `--profile chrome` presents one, on pageon's own engine; it does not guarantee that a site accepts you. Release binaries and wheels include it.
 
-The profile is one pinned Chrome version
-(159.0.8154.113, checked field by field against a captured ClientHello),
-coherent where it is a protocol (the TLS ClientHello, HTTP/2 settings, headers, client hints,
-`navigator.userAgent` and `userAgentData`, and `navigator.webdriver` false). Everything else
-scripts see is pageon's own, the same in both profiles: nothing is invented to look like a
-particular machine. It runs on the machine's own
-platform; `--platform windows|macos|linux` picks another. It is a choice for sessions a person
-stands behind; the default stays honest, and signing works with either profile.
+The profile is one pinned Chrome version, 159.0.8154.113. It is coherent across the TLS
+ClientHello, HTTP/2 settings, header order, client hints, `navigator.userAgent` and
+`userAgentData`, and `navigator.webdriver` is `false`. Everything else scripts see is pageon's
+own, the same in both profiles: nothing is invented to look like a particular machine. It names
+the machine's own platform; `--platform windows|macos|linux` picks another. Use it for sessions a
+person stands behind. Signing works with either profile.
 
-Every connection of a Chrome session uses the same client: documents, subresources,
-`EventSource` streams and WebSockets present one ClientHello and one HTTP/2 preface. A
-WebSocket opens a new HTTP/1.1 connection, offers only `http/1.1` in ALPN and sends no ALPS
-extension, as Chrome 159 does on `wss:`. Its JA4 therefore has one extension fewer than the
-document's and the `h1` marker. The upgrade request carries the
-profile's user agent, the page's origin and cookies, but no `permessage-deflate` offer.
+Documents, subresources, `EventSource` streams and WebSockets present the same client. A
+WebSocket opens an HTTP/1.1 connection with only `http/1.1` in ALPN and no ALPS extension, as
+Chrome 159 does on `wss:`, so its JA4 differs from the document's. Unlike Chrome's, its upgrade
+request offers no `permessage-deflate`.
 
 Build the optional profile with `cargo build --release -p pageon --features chrome` from the checkout. This requires cmake and clang.

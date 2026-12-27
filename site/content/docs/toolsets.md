@@ -8,8 +8,7 @@ group = "Interfaces"
 nav = "Claude & OpenAI tools"
 +++
 
-Anthropic and OpenAI define browser tools of their own, and leave running them to you. pageon
-runs them. You declare pageon's definition as a tool, give pageon the model's calls, and send
+pageon runs the browser tools that Anthropic and OpenAI define and leave to you to run. You declare pageon's definition as a tool, give pageon the model's calls, and send
 back what it returns. Refs, tabs, recording, replay and the egress policy are the session's
 own, as for every other interface.
 
@@ -48,6 +47,8 @@ with pending safety checks; without approval they do not run. Writes also go thr
 
 ## Any language
 
+In TypeScript, use [`browser.toolset(name)`](@/docs/typescript.md#claude-s-and-openai-s-tools). Elsewhere, call the server:
+
 `pageon mcp` serves two JSON-RPC methods beside MCP. They are never in `tools/list`, so no MCP
 host offers them to a model.
 
@@ -67,7 +68,7 @@ host offers them to a model.
   read the page again and select the intended element.
 - **`read_page`** is the [agent view](@/docs/views.md): the elements in the viewport by default,
   only the interactive ones, or the whole page (`filter: "all"`); `depth` levels of the tree;
-  `ref` for one element's subtree. Page text is quoted and hidden text marked, as everywhere. The
+  `ref` for one element's subtree. Page text is quoted and hidden text marked. The
   output fits a 12,000-token budget and the vendor's 50,000-character cap, and says when it was
   cut.
 - **`find`** matches the words of the query against each element's role, name, value and the

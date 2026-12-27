@@ -7,9 +7,11 @@ seo_title = "Quick start: install pageon and connect your agent"
 group = "Start"
 +++
 
+Install pageon, act on a sample page offline, then connect your agent over MCP. pageon runs on Linux (x86_64 or arm64) and macOS 13 or later (Apple silicon).
+
 ## Install the CLI
 
-Use Homebrew or download the [binary for your platform](https://github.com/hupe1980/pageon/releases/latest). For Python, [install the bundled wheel](@/docs/python.md#install).
+Use Homebrew or download the [binary for your platform](https://github.com/hupe1980/pageon/releases/latest). For Python, [install the bundled wheel](@/docs/python.md#install). For TypeScript, [add the npm package](@/docs/typescript.md#install).
 
 ```sh
 brew install hupe1980/tap/pageon
@@ -26,8 +28,6 @@ export PATH="$PWD/target/release:$PATH"
 pageon --version
 ```
 
-Supported systems are Linux (x86_64 or arm64) and macOS 13 or later (Apple silicon). The [sandbox](@/docs/security.md) runs by default.
-
 ## Verify a checkout offline
 
 From the [repository](https://github.com/hupe1980/pageon) root, open the included checkout page. The agent view lists controls by role, reference and accessible name. For example, `radio e7 "Express"` means you can select Express by clicking `e7`.
@@ -42,7 +42,7 @@ Use the Express reference from your output. The named session `demo` keeps the t
 pageon -s demo click e7
 ```
 
-Look for the change in selection. A diff shows only what changed between the two views.
+The reply holds a diff: only what changed between the two views.
 
 ```text
 @diff v1→v2
@@ -78,7 +78,7 @@ claude mcp add pageon -- pageon mcp
 
 ## Keep it safe
 
-Before you point an agent at a site that matters, read the [security model](@/docs/security.md).
+Pages run in a [sandbox](@/docs/security.md) by default. Before you point an agent at a site that matters, read the security model.
 Limit the origins (`--origin https://shop.example`), keep credentials in the vault
 (`--secret shop@https://shop.example`), and let a person or a [guard](@/docs/security.md#guard)
 decide about writes.

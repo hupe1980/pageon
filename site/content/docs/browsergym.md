@@ -35,11 +35,18 @@ obs, reward, done, *_ = env.step("click('e1')")
   attribute or a variable, runs nothing and comes back in `last_action_error`, so a model that a
   page has hijacked cannot run code on your machine.
 
-`upload_file(bid, name)` uploads a file staged with `PageonEnv(files=[File("cv", path, origin)])`
-by name, never a path (on a drop zone, it drops it there). `drag_and_drop(from_bid, to_bid)`
-drags as a person does. `scroll(dx, dy)` scrolls with the wheel where the pointer is, as in
-Chromium. Unsupported actions raise an error that says what to use instead: coordinate (`mouse_*`) actions,
-`dblclick`, `focus`, `check`, `uncheck` and the tab actions (an environment has one tab).
+## Actions
+
+| Action | On pageon |
+| --- | --- |
+| `click`, `fill`, `clear`, `select_option`, `hover`, `press`, `keyboard_press`, `keyboard_type` | By `bid` or on the focused element |
+| `drag_and_drop(from_bid, to_bid)` | Drags as a person does |
+| `scroll(dx, dy)` | Turns the wheel where the pointer is, as in Chromium |
+| `upload_file(bid, name)` | Uploads a file staged with `PageonEnv(files=[File("cv", path, origin)])` by its name, never a path. On a drop zone, it drops the file |
+| `goto`, `go_back`, `go_forward`, `noop`, `send_msg_to_user`, `report_infeasible` | As in BrowserGym |
+| Coordinate actions (`mouse_*`), `keyboard_down`, `keyboard_up`, `keyboard_insert_text`, `dblclick`, `focus`, `check`, `uncheck`, tab actions | Not supported: the error says what to use instead. An environment has one tab |
+
+## Local files
 
 MiniWoB's tasks are local files, so the environment lets pages open `file:` URLs by default;
 pass `allow_files=False` (with `gym.make(..., allow_files=False)`) for tasks on the web.

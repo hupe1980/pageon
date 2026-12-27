@@ -45,11 +45,11 @@ decide what an agent sees and what a page can do, and reuses proven components f
 - **One seam for nondeterminism.** Network, time and randomness come only through `Env`, and a
   lint enforces it. That is what makes byte-identical replay, reset and offline tests possible.
 - **One thread runs the page.** Scripts, style and layout share one thread, with no async runtime
-  in the page process: simple to sandbox, and safe to fork for lookahead. The only other thread
+  in the page process, so it is simple to sandbox and safe to fork for lookahead. A second thread
   stops scripts that run too long.
 - **A JavaScript tier that fits one thread.** V8 compiles on the page's own thread, so pageon
-  stops at Maglev, the mid-tier optimizer. TurboFan, the top tier, rarely wins its compile time
-  back within a page's life. Long numeric loops run up to 15 % slower.
+  stops at Maglev, the mid-tier optimizer. Long numeric loops run up to 15 % slower than with
+  TurboFan, the top tier.
 - **Layout that keeps up with scripts.** Pages that change themselves and measure in a loop
   lay out only what changed: unchanged subtrees, shaped text and layout results carry over
   between layouts. A stylesheet change restyles only the elements its rules can reach; a changed

@@ -1,7 +1,13 @@
 # pageon-ax
 
-pageon's accessibility tree: what an assistive technology would get for each node of a
-`pageon-dom` document.
+Builds the accessibility tree of a [`pageon-dom`](https://crates.io/crates/pageon-dom) document in Rust: the role, name and
+states an assistive technology would get for each node.
+
+```rust
+let layout = pageon_layout::Layout::new(&dom, Viewport::default(), &[], None);
+let tree = pageon_ax::Tree::build(&dom, Some(&layout)); // or None: judge by markup only
+tree.role(id); tree.name(id); tree.node(id)
+```
 
 Use `pageon_ax::document_name(&dom)` for the normalized document name alone.
 If you already have a tree, use `tree.name(dom.root())`. For the page title on
@@ -25,12 +31,6 @@ of their names and values. Both preserve document order and child indexes.
   invalid, level, modal; values of form controls and range widgets. Password values are masked.
 - **Ignored nodes**: not rendered, `visibility: hidden`, `aria-hidden` and presentational nodes
   stay in the tree, marked with the reason, so their text can still be reached.
-
-```rust
-let layout = pageon_layout::Layout::new(&dom, Viewport::default(), &[], None);
-let tree = pageon_ax::Tree::build(&dom, Some(&layout)); // or None: judge by markup only
-tree.role(id); tree.name(id); tree.node(id)
-```
 
 A transparent button can have a name even when it cannot be seen. A hidden label can name a visible control through `aria-labelledby`. Use the layout visibility and hit tests separately for interactions.
 

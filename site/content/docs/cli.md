@@ -42,9 +42,9 @@ pageon close
 | Command | Does |
 | --- | --- |
 | `open URL` | Load a page; starts the session with the [shared options](#options-shared-by-fetch-open-replay-mcp-cdp-and-workflow-run) given here, plus `--idle` (default 30 minutes, `0` never), `--detail`, `--ui` or `--approve` for the [viewer](@/docs/viewer.md), and `--sign-in FILE` ([sign-ins that renew](@/docs/workflows.md#sign-ins-that-renew)) |
-| `click`, `type REF TEXT [--submit]`, `press`, `select`, `paste`, `hover`, `drag`, `scroll`, `wait`, `back`, `forward`, `upload` | [Actions](@/docs/actions.md) on refs |
-| `observe [--full]` · `view [ax\|markdown\|text\|data\|requests\|errors\|console]` · `find WORDS [--under HEADING]` · `extract SCHEMA` | Read the page, [search one section](@/docs/views.md#finding-elements) or [extract records](@/docs/extract.md) |
-| `screenshot FILE [--marks] [--ref REF]` | Pixels to a file; notes on stdout |
+| `click`, `type REF TEXT [--submit]`, `press`, `select`, `paste`, `hover`, `drag`, `scroll`, `wait`, `back`, `forward`, `upload` | [Actions](@/docs/actions.md) on refs. `scroll` and `paste` name theirs with `--ref`: `pageon scroll down --pixels 300 --ref e5` |
+| `observe [--full]` · `view [ax\|markdown\|text\|data\|requests\|errors\|console]` · `find WORDS [--under HEADING] [--limit N]` · `extract SCHEMA` | Read the page, [search one section](@/docs/views.md#finding-elements) or [extract records](@/docs/extract.md) |
+| `screenshot FILE [--marks] [--mask] [--full-page] [--ref REF]` | Pixels to a file; notes on stdout |
 | `tabs`, `reset [STEP]`, `lookahead ACTION…`, `call NAME JSON`, `takeover REASON` | Tabs, [reset and lookahead](@/docs/lookahead.md), [page tools](@/docs/webmcp.md), a person's help |
 | `usage [--json]` | Session totals and ceilings |
 | `sessions` · `close [--all]` | List sessions with their tabs; end one or all |
@@ -56,9 +56,10 @@ cookies and storage. Each command is the [MCP tool](@/docs/mcp.md) of the same n
 reply. `--save-state` and `--record` are written when the session closes, by `close` or after
 `--idle` (`30m`). Times take a unit: `90s`, `10m`, `1h30m`.
 
-A bare domain such as `example.com` uses HTTPS. An `http://` URL on a public host tries `https://` first and falls back to `http://` when that cannot connect. A loopback host such as `localhost:3000` uses HTTP and still requires explicit private network access. A relative file path is resolved from the invoking directory. A failed first load ends its session. Failed replacement loads leave the earlier tab available. With an open tab, conflicting startup options return exit 2 and preserve the tab. Close the session and retry the command to apply them. If all tabs are closed, pageon can restart an empty session automatically.
-
-Use `-s NAME` before or after a session verb, for example `pageon -s app view` or `pageon view -s app`. One-shot commands reject the switch. `--json` and `--expect` apply only to the current call. Reordering equivalent startup flags keeps the same session.
+- **Addresses.** A bare domain such as `example.com` uses HTTPS. An `http://` URL on a public host tries `https://` first and falls back when that cannot connect. A loopback host such as `localhost:3000` uses HTTP and needs [permission](#test-a-local-app). Relative file paths start at the current directory.
+- **Failed loads.** A failed first load ends its session. A later one leaves the open page as it was.
+- **Startup options** belong to the session. `open` with different ones exits 2 and keeps the tab: close the session, then retry.
+- **`-s NAME`** goes before or after a session command (`pageon -s app view`, `pageon view -s app`). One-shot commands reject it. `--json` and `--expect` apply to one call.
 
 ### Test a local app
 
@@ -68,7 +69,7 @@ pageon observe --full
 pageon close
 ```
 
-`--local` works with `open`, `fetch`, `audit`, `crawl` and `bench`; the servers take the address: `pageon mcp --local localhost:3000`. It restricts each target to one loopback origin. Use an explicit HTTPS URL for a TLS server. To switch ports, close the session or start a different named session.
+`--local` works with `open`, `fetch`, `audit`, `crawl` and `bench`; the servers take the address: `pageon mcp --local localhost:3000`. It allows one loopback origin, port included. Give the `https://` URL for a TLS server. For another port, close the session or start a second one with `-s`.
 
 If the app loads a CDN script or calls a separate API, add those origins: `--origin` for one it
 may write to, `--read-origin` for one it only reads.
@@ -76,6 +77,8 @@ may write to, `--read-origin` for one it only reads.
 ```sh
 pageon open localhost:3000 --local --read-origin https://cdn.example
 ```
+
+For an app and an API on two local ports:
 
 ```sh
 pageon open localhost:3000 --private-network loopback --origin http://localhost:3000 --read-origin http://localhost:8080
@@ -87,7 +90,7 @@ options and log. Secret values reach the session through its environment, never 
 
 ## JSON for scripts
 
-Put `--json` after the verb on `fetch` or a session command. Choose the output format on each call, including when a session is already running.
+Put `--json` after the command, on `fetch` or any session command.
 
 ```sh
 pageon -s demo open ./app.html --allow-files --json
@@ -95,35 +98,36 @@ pageon -s demo observe --full --json
 pageon -s demo close --json
 ```
 
-Set `--max-requests` and `--max-payload-bytes` on the first `open` to lower the
-[session limits](@/docs/security.md#sandbox-limits). Use `--max-bytes` to cap a single response.
-Run `pageon usage` for one line or `pageon -s shop usage --json` for the named session’s
-`usage` object. A missing session returns `no_session`. The command never starts a browser.
-On a terminal failure, `--json` returns `error.kind` equal to `sandbox_stopped` and a
-top-level `sandbox_stop`. Check `sandbox_stop.dispatch` and any receipt before retrying.
-
-After argument parsing, stdout contains one JSON object followed by a newline. Diagnostics stay on stderr. A successful response includes `ok: true` and `text`. Session replies can also include `outcome`, `step`, `tab`, `expectations` and a [write receipt](@/docs/actions.md#write-receipts). Use `pageon receipt ID --json` in the same session to inspect individual write decisions. A failure includes `ok: false` and an error object, for example
+Stdout holds one JSON object and a newline; diagnostics go to stderr. A successful response includes `ok: true` and `text`. Session replies can also include `outcome`, `step`, `tab`, `expectations` and a [write receipt](@/docs/actions.md#write-receipts). Use `pageon receipt ID --json` in the same session to inspect individual write decisions. A failure has `ok: false` and an error object:
 
 ```json
 {"ok":false,"error":{"kind":"no_session","message":"No session \"demo\"","guidance":"Start one with pageon -s demo open URL"}}
 ```
 
-Check the process exit code even if the response contains page text. A loaded HTTP error page stays available in the session. Find its status in `outcome.http_status` on `open` and `http_status` on `fetch`. A site refusal takes priority over an HTTP error. Failed expectations exit 8 and return the evidence. Malformed fetch checks are rejected before contacting the site.
+Check the process exit code even if the response contains page text. A loaded HTTP error page stays available in the session. Its status is in `outcome.http_status` on `open` and `http_status` on `fetch`. A site refusal (exit 6) takes priority over an HTTP error (exit 4). Failed expectations exit 8 and return the evidence.
 
-For exit 6 read `refusal.kind` and `error.guidance`. If a person agrees to handle a challenge, run `pageon takeover "Review challenge"` in the same open session. Keep the same session name if you used `-s`. A fetch has already closed its tab. See [refusal handling](@/docs/identity.md#handling-a-refusal). A [challenge widget](@/docs/identity.md#challenge-widgets) on an ordinary page shows as `outcome.challenge`. After `pageon takeover`, the reply's `challenge` line says `challenge cleared`, `challenge still present` or the refusal the site still serves.
+On exit 6, read `refusal.kind` and `error.guidance`. For a challenge that a person will handle, run `pageon takeover "Review challenge"` in the same session; a `fetch` has already closed its tab. See [refusal handling](@/docs/identity.md#handling-a-refusal). A [challenge widget](@/docs/identity.md#challenge-widgets) on an ordinary page shows as `outcome.challenge`. After `pageon takeover`, the reply's `challenge` line says `challenge cleared`, `challenge still present` or the refusal the site still serves.
 
-Help, version and argument parser diagnostics keep their usual formats. The `audit` and `bench` commands retain their own JSON report schemas.
+Help, version and usage errors stay plain text. `audit` and `bench` have JSON reports of their own.
+
+### Session limits
+
+`--max-requests` and `--max-payload-bytes` on the first `open` lower the
+[session limits](@/docs/security.md#sandbox-limits); `--max-bytes` caps a single response.
+`pageon usage` prints what is used, `--json` the `usage` object. It never starts a browser.
+When a limit ends the session, `error.kind` is `sandbox_stopped`: check `sandbox_stop.dispatch`
+and any receipt before retrying.
 
 ## Debugging a page
 
 Run `pageon view console` after opening a page or clicking a control. It reports recent
-messages and script exceptions, with counts by level and a dropped count. The budget
-keeps the newest complete lines. Reading twice leaves the messages available. Treat
-quoted log text as untrusted page content. Use `pageon view errors` for script locations. In `(onclick of button e2):1:9`, `e2` identifies the observed button and `1:9` is the line and column inside the handler. Detached or unobserved elements have no reference.
+messages and script exceptions, with counts by level and of dropped ones. The budget
+keeps the newest lines, and reading does not clear them. Treat log text as untrusted page
+content. Use `pageon view errors` for script locations. In `(onclick of button e2):1:9`, `e2` identifies the observed button and `1:9` is the line and column inside the handler. Elements without a ref in the view are not named.
 
 ## Dialogs and password fields
 
-`pageon click e2 --dialog accept` answers confirmations for that action. Use `--dialog Ada` for a prompt. Supply up to 4,096 UTF-8 bytes of non-sensitive text because the answer appears in the result and recording. Type, press, select, paste and call also accept this option. `--dialogs accept` on open changes the session default. The safer default is dismissal. Password entry requires a [named secret](@/docs/secrets.md).
+`pageon click e2 --dialog accept` answers confirmations for that action. Use `--dialog Ada` for a prompt. The text (at most 4,096 bytes) appears in the result and the recording, so never put a secret in it. `type`, `press`, `select`, `paste` and `call` take the option too. Without it dialogs are dismissed; `--dialogs accept` on `open` changes that for the session. Password entry requires a [named secret](@/docs/secrets.md).
 
 ## fetch
 
@@ -136,8 +140,8 @@ pageon fetch https://example.com --screenshot page.png --full-page
 pageon fetch ./page.html                                 # local files work too
 pageon fetch https://example.com/paper.pdf --dump ax      # PDFs, Word, Markdown and text read as pages
 pageon fetch https://blog.example/post --prefer-markdown  # the site's Markdown, for crawls
-pageon fetch https://shop.example --dump markdown --whole-page  # scrolled through, navigation and footer too
-pageon fetch https://shop.example --dump markdown --hidden  # what the page does not show too, after a mark
+pageon fetch https://shop.example --dump markdown --whole-page  # scroll through first, with navigation and footer
+pageon fetch https://shop.example --dump markdown --hidden  # also what the page does not show, after a mark
 ```
 
 | `--dump` | Prints |
@@ -187,7 +191,7 @@ A URL is recorded once under `~/.cache/pageon/bench`. Timed runs replay it offli
 
 The table shows median times. JSON adds p95 and the recording fingerprint. See [example timings](@/docs/benchmarks.md#offline-timings).
 
-Use `--against` on the same machine with the same options. A changed recording, platform or run count skips the comparison. A failed, missing, duplicate or unstable baseline row also skips that page. If an old report lacks a fingerprint, collect a new baseline. Use `--json` and `--against` in separate runs.
+Use `--against` on the same machine with the same options. A page is skipped when its recording, the platform or the run count differs, or when its baseline row is missing, failed or unstable. Use `--json` and `--against` in separate runs.
 
 ## crawl
 
@@ -204,6 +208,8 @@ Saves one site as Markdown, politely and within limits (`--limit` 100, `--depth`
 
 ## Options shared by fetch, open, replay, mcp, cdp and workflow run
 
+`audit` takes them too, `bench` after `--`, and `crawl` all but [those it refuses](#crawl).
+
 | Option | |
 | --- | --- |
 | `--budget TOKENS` | [Token budget](@/docs/views.md#budgets) for `ax` and `markdown` views. Default 4,000 o200k tokens |
@@ -214,6 +220,7 @@ Saves one site as Markdown, politely and within limits (`--limit` 100, `--depth`
 | `--read-origin ORIGIN` | An origin the task may only read |
 | `--approve` | Ask on the terminal before every write (`fetch`, `replay --live`, `workflow run`) |
 | `--block FILE` | Do not send the requests an [ad block list](@/docs/security.md#block-ads-and-trackers) names, such as EasyList. Repeat for more lists |
+| `--dialogs accept` | Accept `confirm` and `prompt` dialogs by default instead of dismissing them |
 | `--guard COMMAND` | Ask a program about requests ([guard](@/docs/security.md#guard)) |
 | `--convert TYPE=COMMAND` | Read opened files of a type, such as `audio/*`, with a [program](@/docs/documents.md#converters) that prints Markdown. Repeat for more types |
 | `--secret NAME@ORIGIN` | A [secret](@/docs/secrets.md) from `PAGEON_SECRET_<NAME>`, bound to an origin; `NAME:totp@ORIGIN` for TOTP |
@@ -223,15 +230,14 @@ Saves one site as Markdown, politely and within limits (`--limit` 100, `--depth`
 | `--private-network loopback` | Allow localhost and literal loopback IPs. Combine with `--origin` to restrict the port. |
 | `--private-network allow` | Also allow private and link-local addresses. The default is `deny`. |
 | `--allow-files` | Let agents, recordings and workflows open `file:` pages (`open`, `mcp`, `cdp`, `bidi`, `replay --live` and `workflow run` refuse them by default) |
-| `--state-dir DIR` | Keep the HTTP cache in this directory across runs: revisits reuse fresh responses and validate stale ones (`304`) instead of downloading them again. Created readable by you only; one cache per profile; ignored by replays. Entries are partitioned as in Chrome: by top-level site, frame site, and whether another site started the navigation. A response with `No-Vary-Search` also serves links that differ only in the parameters it names, such as `utm_source` |
+| `--state-dir DIR` | Keep the HTTP cache in this directory across runs: revisits reuse fresh responses and validate stale ones (`304`). Readable by you only; one cache per profile; ignored by replays. Entries are partitioned by site as in Chrome. A response with `No-Vary-Search` also serves links that differ only in the parameters it names, such as `utm_source` |
 | `--proxy URL` | Send requests, WebSockets and event streams through a proxy: `http://`, `https://`, `socks5://` (pageon resolves and vets names) or `socks5h://` (the proxy resolves); credentials go in the URL. `HTTP_PROXY`, `HTTPS_PROXY`, `ALL_PROXY` and `NO_PROXY` apply otherwise. |
 | `SSL_CERT_FILE` (environment) | A PEM bundle to trust instead of the bundled Mozilla roots, for example a corporate CA. The system keychain is not used |
 | `--identity FILE` · `--signature-tag TAG` | Sign every request, with a tag ([identity](@/docs/identity.md)). `crawl` takes a crawler identity (`identity new --crawler`) |
 | `--profile chrome` · `--platform windows` | One coherent Chrome, on this machine's platform or another |
 | `--passkeys FILE` | Sign in with [passkeys](@/docs/secrets.md#passkeys) held by the broker |
 | `--cross-site-writes refuse` | Refuse writes to a site after reading another, unless approved ([cross-site writes](@/docs/security.md#cross-site-writes)) |
-| `--robots respect` | Honour robots.txt for single pages too (crawls do by default) |
-| `--robots ignore` | Crawls skip robots.txt too |
+| `--robots respect` · `--robots ignore` | Honour robots.txt for single pages too, or not even in crawls. By default crawls respect it and single pages do not check it |
 | `--timeout DURATION` · `--max-bytes BYTES` | Network limits: `30s` per request and 50 MiB per response by default. `fetch` gives the whole page `--timeout` and answers with what loaded by then. A request without progress for 15 s fails (a frame's document: 5 s without a response head); the page's own navigation waits for its response head for the whole `--timeout` |
 
 ## Exit codes

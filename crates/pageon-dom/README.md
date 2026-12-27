@@ -1,6 +1,8 @@
 # pageon-dom
 
-pageon's document model:
+The HTML document model of the pageon browser engine, for Rust code that parses, walks and edits
+pages:
+
 - an arena DOM whose `NodeId` handles **never alias**: a handle to a removed node never resolves
   again, even after its storage is reused;
 - subtree traversal in document order with constant auxiliary space, even for deep trees;

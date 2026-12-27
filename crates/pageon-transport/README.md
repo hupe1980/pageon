@@ -1,7 +1,7 @@
 # pageon-transport
 
-pageon's network transport: vetted dialing, TLS, HTTP/1.1 and HTTP/2, connection pooling,
-WebSockets and socket counters. It speaks as one of two identities:
+An HTTP client for browser engines and agents in Rust: HTTP/1.1, HTTP/2, TLS and WebSockets, with
+vetted dialing, connection pooling, proxies and socket counters. It speaks as one of two identities:
 
 | Identity | TLS | HTTP/2 |
 | --- | --- | --- |

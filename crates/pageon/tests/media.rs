@@ -34,6 +34,12 @@ fn page(html_: &str) -> (String, String) {
 }
 
 #[test]
+fn a_label_names_a_player() {
+    let (ax, _) = page("<video aria-label='Talk one' width=300 height=200 src=a.mp4></video>");
+    assert!(ax.contains("video e1 \"Talk one\""), "{ax}");
+}
+
+#[test]
 fn what_is_no_text_has_a_line() {
     let (ax, md) = page(TALK);
     for want in [

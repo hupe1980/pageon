@@ -1,8 +1,7 @@
 # pageon-pdf
 
-pageon's PDF reader. It turns an untrusted PDF into pages of blocks in the order a person reads
-them, every word mapped to the right characters, for agents that need the text and its shape,
-not a picture of it.
+A PDF text extractor in Rust for untrusted files. It turns a PDF into pages of blocks (headings,
+paragraphs, lists, tables, figures) in the order a person reads them.
 
 ```rust
 let doc = pageon_pdf::read(&bytes, &pageon_pdf::Limits::default())?;
@@ -31,5 +30,9 @@ for page in &doc.pages {
   depth, pages. A page that hits one is cut and says so (`Page::cut`). Panics are caught per
   page, and a mutation fuzz test checks that none come from the reader.
 
-lopdf parses the file (cross-reference, object streams, filters, decryption). skrifa reads
+[lopdf](https://crates.io/crates/lopdf) parses the file (cross-reference, object streams, filters, decryption). [skrifa](https://crates.io/crates/skrifa) reads
 embedded fonts.
+
+Part of [pageon](https://github.com/hupe1980/pageon), a headless browser engine for AI agents ([docs](https://hupe1980.github.io/pageon/docs/)).
+
+MIT OR Apache-2.0.

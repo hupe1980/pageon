@@ -8,7 +8,7 @@ group = "Interfaces"
 nav = "Rust API"
 +++
 
-The `pageon` crate embeds the browser engine in a Rust program: open tabs, read the agent view, act by ref, and choose the network, recording and sandbox. Add it from crates.io.
+The `pageon` crate embeds the headless browser engine in a Rust program: open tabs, read the agent view, act by ref, and choose the network, recording and sandbox.
 
 ```sh
 cargo add pageon
@@ -48,6 +48,8 @@ Every request, clock reading and random draw goes through one `Env`:
 | `Policy::new(env).read_write([...])?` | Origin sets, an approver and a guard |
 | `Secrets::new(env).with("shop", Secret::value(...).origins([...]))` | The vault |
 
+| `Converters::new(env, converter)` | [Programs](@/docs/documents.md#converters) that turn opened files into Markdown |
+
 They compose: `Session::new(&Secrets::new(Policy::new(Live::default())...))`.
 
 Every session keeps an HTTP cache after RFC 9111 in memory, partitioned as in Chrome by top-level
@@ -80,10 +82,10 @@ let stdin = std::io::stdin();
 pageon::mcp::serve_with(&config, Default::default(), stdin.lock(), std::io::stdout())?;
 ```
 
-For live writes, pair `.origin(...)` with `.approver(...)` or `.guard(...)`. Use `config.permissions()?` to inspect counts. `Config::run_on` applies live policy to caller-supplied environments. Direct `Policy::new` and raw `Config::network` are lower-level building blocks and do not provide these defaults.
+The agent's live writes need `.origin(...)` and `.approver(...)` or `.guard(...)`; [a page's own writes](@/docs/security.md#page-writes) before the agent acts are sent. `config.permissions()?` returns the grant counts. `Config::run_on` applies the live policy to caller-supplied environments. Direct `Policy::new` and raw `Config::network` are lower-level building blocks without these defaults: a `Policy` without origin sets lets everything through.
 
 `check()` reports what is wrong and how to fix it; `run(|env| …)` runs any job over the stack
-and redacts resolved secret values from recorded text. Keep the file private. [mrun](https://github.com/hupe1980/mrun), a
+and redacts resolved secret values from recorded text. Keep the recording private. `Config::convert("audio/*=transcribe")` adds a [converter](@/docs/documents.md#converters). [mrun](https://github.com/hupe1980/mrun), a
 runner for local models, embeds pageon this way and serves it as `mrun mcp serve browser`.
 
 What pageon defends against, and every known gap, is in
@@ -189,20 +191,7 @@ to try actions offline; it needs `SandboxOptions { lookahead: true, .. }`, since
 denies the content process fork (it starts and ends faster, and can start nothing). Call `sandbox.allow_live_lookahead(true)` before opening a tab only if you accept real read requests during previews.
 
 Set limits before opening the first tab. This example gives each command five seconds
-and the sandbox 100 request attempts and 8 MiB of payload across all tabs.
-Live streams can increase `payload_bytes_used()` between commands, before the next
-poll. The count excludes headers and protocol framing.
-Use `sandbox.usage()` to read effective limits and totals together. Match
-`pageon::Usage::Active(totals)`, `Stopped { totals, sandbox_stop }` or `Unavailable`.
-For an active session, `totals.requests.limit.saturating_sub(totals.requests.used)`
-gives the remaining attempts at the time of the read.
-
-Use `sandbox.socket_bytes()` to measure the bytes read and written on every
-socket of the session: HTTP fetches, server-sent events and WebSockets, with
-headers, TLS records, control frames and read-ahead, in both profiles. For
-example, an unencrypted five-byte server message in a single unmasked WebSocket
-frame adds seven socket bytes and five payload bytes. Packet headers and
-retransmissions are not included. It sets no traffic limit.
+and the sandbox 100 request attempts and 8 MiB of payload across all tabs:
 
 ```rust
 sandbox.set_command_timeout(std::time::Duration::from_secs(5));
@@ -213,7 +202,16 @@ println!("{} requests, {} bytes", sandbox.requests_used(), sandbox.payload_bytes
 println!("{}", sandbox.observe_tab(id, false)?);
 ```
 
-Calling either limit method again can only lower the ceiling. Custom synchronous environments
+Calling either limit method again can only lower the ceiling.
+
+- `sandbox.usage()` reads limits and totals together: `pageon::Usage::Active(totals)`,
+  `Stopped { totals, sandbox_stop }` or `Unavailable`.
+- `payload_bytes_used()` excludes headers and protocol framing. Live streams can increase it
+  between commands, before the next poll.
+- `socket_bytes()` counts the bytes on every socket of the session, with headers, TLS records,
+  control frames and read-ahead, but no packet headers or retransmissions. It sets no limit.
+
+Custom synchronous environments
 should clip their own waits to `pageon_env::command_remaining()`. If an approver waits
 for user input, check `pageon_env::PayloadBudget::current_stopped()` between waits
 and refuse on cancellation. See [sandbox limits](@/docs/security.md#sandbox-limits).

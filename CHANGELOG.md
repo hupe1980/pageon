@@ -6,20 +6,22 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.15.0] - 2026-12-27
+
 ### Added
 
 - What a script made clickable has a ref: `clickable e4 "Berlin"`. Elements with a listener or handler for a click or press, and those where the hand cursor starts, are listed: table rows, column headers, cards, accordion headings, icons and items of a list that listens for them. A card's content follows below its line. Before, only an `onclick` attribute counted.
 - Messages that come and go are not missed: an action's outcome quotes text that its scripts showed and took away again, `shown briefly (page data) "Could not save"`; `outcome.briefly` in Python.
 - Text with a line through it stands between `~~` in the agent view and in Markdown: `~~$99~~ $79`.
 - A control without a name has a hint from its markup, `button e7 hint:cart`, and `find` matches it. Of several alike, the one that only a class marks reads `class:active`. `aria-current` reads `current`.
-- Pictures, video and sound are said: `image e3 alt:"Revenue by quarter"`, `video e5 captions:en,de`, `audio e6`, `canvas e4`, each with a ref for a screenshot. Markdown links the files of players and their captions, and counts pictures without a text.
+- Pictures, video and sound are said: `image e3 alt:"Revenue by quarter"`, `video e5 captions:en,de`, `audio e6`, `canvas e4`. A screenshot of the ref shows a picture or canvas. Markdown links the files of players and their captions, and counts pictures without a text.
 - Caption files (WebVTT, SubRip) open as text with times.
 - `--convert 'audio/*=COMMAND'`: a program of yours reads files that pageon does not and prints Markdown. `Browser(convert=…)` in Python, `Config::convert` and `Converters` in Rust.
 - A package for TypeScript and JavaScript: `Browser` and `Tab` on Node 24 and newer, without dependencies. The types of extracted records follow from the schema. `npm install pageon`.
 - The view header names the structured data of a page: `data:Product`. The `data` view also has `languages`, `markdown`, `llms_txt` and `api` addresses, from the page and its `Link` header, and `prices_not_shown`: stated prices that the visible page does not hold.
 - The view header names where a site's search is, `search:/find?q=`, when no box for it is visible: append the words and open the address.
 - What the policy withheld is said: `held:algolia.net` in the header of the agent view and of Markdown, and in outcomes, names the sites whose requests by the page were refused. Before, a search that loads its results from another site read "0 results" and nothing else.
-- The shapes of an inline SVG are elements. A bar, a region of a map, a seat or a link in a drawing has a ref when it can be clicked or has a name (`aria-label`, `<title>`), is clicked where it is painted, refused when something covers it, and pictured by its ref. Scripts measure shapes as in Chromium (`getBoundingClientRect`, `getBBox`, `getCTM`, `getScreenCTM`, `getTotalLength`, `getPointAtLength`, `isPointInFill`, `createSVGPoint`, `getComputedTextLength`, `viewBox.baseVal`, `transform.baseVal`), so D3 charts with zoom, tooltips and transitions work.
+- The shapes of an inline SVG are elements. A bar, a region of a map, a seat or a link in a drawing has a ref when it can be clicked or has a name (`aria-label`, `<title>`), and is clicked where it is painted. Scripts measure shapes as in Chromium (`getBBox`, `getScreenCTM`, `getTotalLength`, `viewBox.baseVal` and others), so D3 charts with zoom, tooltips and transitions work.
 - `window.event` and `SVGPathElement`.
 - `:scope` in an extraction schema is the item itself. Before, it gave nothing.
 
@@ -34,6 +36,7 @@ All notable changes to this project are documented here. The format follows
 ### Fixed
 
 - `innerHTML` of a `<script>`, `<style>` and other elements with raw text gives the text as it is. Before, it was escaped, and pages that keep templates in a `<script>` (Mustache, Handlebars, Underscore) showed markup as text or stayed empty.
+- The scores of `crawl --query` no longer read `-0.00`.
 - An icon button named only by the `<title>` of its SVG has that name: `button "Cart"`.
 - `var length = 5`, `screenX = …` and other names of window attributes that a page may replace keep the page's value.
 - `--profile chrome`: requests of frames have Chrome's header order for navigations, and `fetch` and XHR requests its `priority` header.
@@ -711,7 +714,8 @@ The first release.
   `2026-07-28` and earlier), CDP for Puppeteer and Playwright, WebDriver BiDi, a Python package
   with a BrowserGym backend, and the Rust crates.
 
-[Unreleased]: https://github.com/hupe1980/pageon/compare/v0.14.0...HEAD
+[Unreleased]: https://github.com/hupe1980/pageon/compare/v0.15.0...HEAD
+[0.15.0]: https://github.com/hupe1980/pageon/compare/v0.14.0...v0.15.0
 [0.14.0]: https://github.com/hupe1980/pageon/compare/v0.13.0...v0.14.0
 [0.13.0]: https://github.com/hupe1980/pageon/compare/v0.12.0...v0.13.0
 [0.12.0]: https://github.com/hupe1980/pageon/compare/v0.11.0...v0.12.0

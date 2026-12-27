@@ -8,7 +8,13 @@ group = "Reproducible sessions"
 nav = "Record & replay"
 +++
 
-pageon records a browser session (responses, clock, randomness and actions) to one JSON file and replays it offline, step by step. Use `pageon replay FILE` to check a recorded session offline. Use `--replay FILE` on a browsing command to look up fixture responses by method and URL. Neither reverses actions sent to a live site.
+pageon records a browser session (responses, clock, randomness and actions) to one JSON file and replays it offline, step by step.
+
+| Command | Use it to |
+| --- | --- |
+| `pageon replay FILE` | Check that every recorded step reaches the same page |
+| `pageon replay FILE --live` | Check whether the live site has changed |
+| `--replay FILE` on a browsing command | Serve responses from the recording by method and URL, as fixtures |
 
 ## Record
 
@@ -18,29 +24,22 @@ pageon mcp --record session.json
 ```
 
 Keep recordings private. The JSON includes page content, request and response bodies,
-realtime messages, timing (including how long each answer took, so a replay delivers it as
-late), random draws and step inputs. Redaction covers known secrets
+realtime messages, timing, random draws and step inputs. Redaction covers known secrets
 and selected credential parameters. Other sensitive content can remain.
 
-Step replay, reports and workflow compilation read recording format **v2**. A v1 file
-works only as a fixture with `--replay`.
-
-The reader checks the final counts for steps, HTTP exchanges, clock readings,
-random draws and realtime events. It rejects missing counts and inconsistent step
-positions. These checks detect incomplete files. Anyone who can edit a file can also
-edit its counts, so verify its source before a live run.
-
-A sandbox timeout or budget overrun makes the active recording incomplete.
-Check any pending write before starting another run.
-
-Recordings use compact JSON up to **64 MiB**, including escaping and the final
-newline. Choose a regular file in a writable directory. The writer rejects symbolic
-links and replaces the file only after the new recording is complete. If saving fails,
-an older file at that path still describes the earlier run.
-
-Imports have a 64 MiB JSON cap and a separate 64 MiB decoded budget. Many small
-entries can exhaust the budget even in a smaller file. Record a shorter session
-or use Rust's `Log::load_with_limit` to adjust the decoded budget.
+- **Format.** Step replay, reports and workflow compilation read recording format **v2**. A v1 file
+  works only as a fixture with `--replay`.
+- **Integrity.** An incomplete file is rejected: the reader checks the counts of steps, HTTP
+  exchanges, clock readings, random draws and realtime events. Anyone who can edit a file can
+  edit its counts too, so verify its source before a live run.
+- **Interrupted sessions.** A sandbox timeout or budget overrun makes the recording incomplete.
+  Check any pending write before starting another run.
+- **Size.** Files hold up to **64 MiB** of JSON, with a separate 64 MiB budget for the decoded
+  content, which many small entries can exhaust first. Record a shorter session, or raise the
+  decoded budget with Rust's `Log::load_with_limit`.
+- **Saving.** The target must be a regular file in a writable directory, not a symbolic link. It is
+  replaced only when the new recording is complete, so after a failed save it still holds the
+  earlier run.
 
 ## Replay
 
@@ -70,15 +69,15 @@ If a request carries a vault secret or an explicit authorization header, the rec
 lacks a replayable identity. Validation stops before the first step, even if you supply
 the secret again. You can still [compile a workflow](@/docs/workflows.md) from steps with a withheld vault submission. Use synthetic data for offline tests.
 
-Selectors whose values are public are compared by value: `Accept-Language`,
-`Accept-Encoding`, `Origin`, `User-Agent`, the CORS preflight fields
-`Access-Control-Request-Method` and `Access-Control-Request-Headers`, and the fetch
-metadata fields `Sec-Fetch-Site`, `Sec-Fetch-Mode` and `Sec-Fetch-Dest`. Any other field
-a response varies on (`Cookie`, Next.js's `RSC`, `X-Requested-With`) is compared by whether
-the request sent it, never by what it sent: its value is not fingerprinted and not stored.
-`Vary: *` names no field and adds nothing to compare. Malformed field names are refused.
-The comparison covers headers at the engine's fetch boundary.
-A response from a live server can still differ.
+How the fields named by `Vary` are compared:
+
+| Field | Compared by |
+| --- | --- |
+| `Accept-Language`, `Accept-Encoding`, `Origin`, `User-Agent`, `Access-Control-Request-Method`, `Access-Control-Request-Headers`, `Sec-Fetch-Site`, `Sec-Fetch-Mode`, `Sec-Fetch-Dest` | Value |
+| Any other (`Cookie`, `RSC`, `X-Requested-With`, …) | Whether the request sent it. The value is neither fingerprinted nor stored |
+| `*` | Nothing to compare |
+
+Malformed field names are refused.
 
 A live replay uses the current command's network, robots, identity and profile
 settings. Writes are held unless you explicitly approve them. A read can still
@@ -90,9 +89,10 @@ replay ends is closed: a live socket cannot be resumed.
 
 ## What a run cost
 
-Every reply records what it cost: the tokens of the text the model read (o200k), the call's
-wall time, and the time on the page's clock while it settled. `--report` prints them from the
-recording, without re-running it:
+In sessions (`pageon open`, MCP, Python), every reply records what it cost: the tokens of the text
+the model read (o200k), the call's wall time, and the time on the page's clock while it settled.
+`--report` prints them from the recording, without re-running it. Recordings of `pageon fetch`
+carry no costs.
 
 ```text
 $ pageon replay run.rec.json --report
@@ -115,7 +115,7 @@ Over MCP each reply carries the same as `structuredContent.cost` (`tokens`, `wal
 
 ```sh
 pageon replay ep.json --trace trace.zip
-npx playwright show-trace trace.zip      # or drop it on trace.playwright.dev
+npx playwright show-trace trace.zip      # or open it on trace.playwright.dev
 ```
 
 The trace includes page snapshots, screenshots, console messages and recorded

@@ -22,7 +22,7 @@ python -m pip install ./bindings/python
 
 Set `binary=` or `PAGEON_BIN` to choose a specific executable. Otherwise the client checks the Python environment’s scripts directory before `PATH`. It warns if the versions differ.
 
-For an app on this machine, use `Browser(local="localhost:3000")`.
+For an app on this machine, use `Browser(local="localhost:3000")`, with `approve=True` to let the agent submit forms.
 Both `open()` and `new_tab()` accept bare hosts. Use `localhost:3000` for HTTP or supply an explicit HTTPS URL. Local files require `allow_files=True`.
 
 ## Start here
@@ -42,15 +42,15 @@ Each control has a ref such as `e1`. The first observation is the page, later on
 
 ## Network permissions
 
-Live sessions allow reads by default. Pass `read_origins=["https://docs.example"]` to restrict the destinations or `origins=[]` to deny all page network requests. To submit a form, set `origins=["https://shop.example"]` and `approve=True` or configure a [guard](https://hupe1980.github.io/pageon/docs/security/#guard). Check `browser.permissions()` for grant counts and approval settings.
+By default the agent can read any public site, and its writes are refused. Before the agent first acts on a site, the page may send [its own writes](https://hupe1980.github.io/pageon/docs/security/#page-writes) to public sites, as in any browser tab. Pass `read_origins=["https://docs.example"]` to restrict the destinations or `origins=[]` to deny all page network requests. To submit a form, set `origins=["https://shop.example"]` and `approve=True` or configure a [guard](https://hupe1980.github.io/pageon/docs/security/#guard). Check `browser.permissions()` for grant counts and approval settings. `held:SITE` in a view names sites whose requests were refused.
 
 ## Tab operations
 
 | Method | Purpose |
 | --- | --- |
 | `observe(full=False, detail=…)`, `view(kind="markdown", *, links=False, whole_page=False, hidden=False)`, `find(query, under=None)` | The agent view (full, compact or what changed); `markdown`, `text`, `errors`, `console`, `requests` (`links=True` adds URL definitions, `whole_page=True` navigation and footer, `hidden=True` what the page does not show; for `[Guide][e7]`, call `tab.click("e7")`); `tab.find("product 7")` ranks complete matches first and accepts an optional section heading |
-| `data()`, `extract(Model, items=…)`, `extract_one(Model)` | Metadata and JSON-LD; records as instances of your class, with refs to click |
-| `click`, `type`, `upload`, `press`, `select`, `paste`, `hover`, `drag`, `scroll`, `wait`, `back`, `forward` | Actions; each returns an `Outcome`, or raises `ActionError` with `kind` and `guidance` |
+| `data()`, `extract(Model, items=…)`, `extract_one(Model)` | Metadata, JSON-LD and stated prices the page does not show; records as instances of your class, with refs to click |
+| `click`, `type`, `upload`, `press`, `select`, `paste`, `hover`, `drag`, `scroll`, `wait`, `back`, `forward` | Actions; each returns an `Outcome` (`outcome.briefly` has messages that were shown and gone again), or raises `ActionError` with `kind` and `guidance` |
 | `screenshot(marks=…, ref=…)` | Pixels, with set-of-marks, or of one element |
 | `reset(step)` | Go back to a step exactly, sending nothing again |
 | `lookahead(actions)` | Preview offline. Check `pending` for held writes and `unavailable` for missing resources |

@@ -1,6 +1,6 @@
 +++
 title = "Benchmarks"
-description = "pageon benchmark results: startup time, memory and tokens on recorded pages, engine conformance against Chromium, and a MiniWoB++ study versus Playwright MCP."
+description = "pageon benchmark results: startup time, memory and tokens per page view, conformance against Chromium, and a MiniWoB++ study versus Playwright MCP."
 weight = 50
 [extra]
 seo_title = "Browser engine benchmarks: speed, tokens, MiniWoB++"
@@ -9,24 +9,9 @@ group = "Reference"
 
 On the three fixtures below, a fresh pageon 0.8.0 process on Linux x86_64 prints a recorded page's agent view in 23 to 94 ms (median) with 34 to 81 MiB peak memory. Each section gives the command to repeat its measurement.
 
-## Local task checks
+## Startup time, memory and tokens {#offline-timings}
 
-[pageon 0.8.0 on Linux x86_64](https://github.com/hupe1980/pageon/actions/runs/50850553532/job/156946126737) passed all 18 offline checks twice. These checks exercise scripted actions across the CLI, MCP and Python. They don’t measure a model’s ability to choose an action.
-
-To repeat them, build pageon in release mode and run this command in the repository’s `bench` directory.
-
-```sh
-uv run python -m pageon_bench.journeys --binary ../target/release/pageon --runs 2
-```
-
-The runner checks what changed after each action on a local test page. For example, dismissing a confirmation must
-produce zero writes and accepting it must produce exactly one. Use `--case confirm --surface mcp`
-to isolate that path, or `--json` for step timings, token counts and sampled memory.
-See the [runner guide](https://github.com/hupe1980/pageon/tree/main/bench) for comparison rules.
-
-### Offline timings
-
-The same Linux x86_64 CI job measured pageon 0.8.0 over 11 offline replays per fixture. The first view and cold session measurements include sandbox startup. First view measures a fresh `fetch --dump ax` process. Cold session measures a fresh `open` through its first reply. Times are medians. Peak RSS is the highest resident memory figure returned by the OS across the fetch runs. It does not measure total memory across simultaneous processes.
+A [CI job on Linux x86_64](https://github.com/hupe1980/pageon/actions/runs/50850553532/job/156946126737) measured pageon 0.8.0 over 11 offline replays per fixture. Times are medians and include sandbox startup.
 
 | Fixture | First view | Cold session | Peak RSS | View tokens |
 | --- | ---: | ---: | ---: | ---: |
@@ -34,7 +19,12 @@ The same Linux x86_64 CI job measured pageon 0.8.0 over 11 offline replays per f
 | Long list | 94.3 ms | 118.1 ms | 67.5 MiB | 17,061 |
 | Modal cover | 34.7 ms | 37.2 ms | 80.8 MiB | 69 |
 
-The table counts full output. Timings depend on machine load and build settings. Journey tests use the agent’s default observation budget. To reproduce the engine run, start in the repository root.
+- **First view:** a fresh `pageon fetch --dump ax` process, start to exit.
+- **Cold session:** a fresh `pageon open` through its first reply.
+- **Peak RSS:** the highest resident memory the OS reported across the fetch runs, not a total over simultaneous processes.
+- **View tokens:** the full view (o200k), without a budget.
+
+Timings depend on machine load and build settings. To repeat the run, start in the repository root:
 
 ```sh
 cargo build --locked --release -p pageon
@@ -43,25 +33,21 @@ target/release/pageon bench "file://$F/checkout.html" "file://$F/long-list.html"
   "file://$F/modal-cover.html" --runs 11 --json -- --allow-files
 ```
 
-Add `--samples` alongside `--json` for the individual measurements in run order. Within each successful page, `samples.first_view_ms`, `samples.cpu_ms` and `samples.peak_rss_bytes` describe the same fetch at each index. The `cold_open_ms` and `warm_ms` arrays come from separate runs. Warm timings exclude the initial open.
-
-The summary uses the median for p50 and nearest rank for p95. With 11 runs, p95 is the slowest run. Divide the largest RSS sample by 1,048,576 to get `memory_mb` in MiB. Keep reports private because they contain URLs and local paths.
-
-For a second build, save the first report to `before.json` and replace `--json` with `--against before.json`. Keep the same machine, flags and cached recordings. The SHA-256 fingerprint identifies replay bytes. It cannot verify hardware or runtime settings. A percentage alone does not establish a speedup.
-
-### How much time does sandbox startup take?
-
-From the repository root, run the following command on an idle machine.
+### Measure your own pages
 
 ```sh
-cargo test --locked --release -p pageon --test sandbox sandbox_startup -- --ignored --exact --nocapture
+pageon bench https://example.com --runs 11 --json > before.json
+pageon bench https://example.com --runs 11 --against before.json
 ```
 
-Each of 11 fresh hosts starts two independent renderers. Compare first and second launch times in microseconds. The second launch can reuse host resources. Neither launch loads a page.
+pageon records a URL once and replays it offline for every run.
 
-The `ready` row measures the whole call to `Sandbox::new`. Rust hosts can inspect the same launch with `sandbox.startup()`. Its `prepare` field includes policy preparation, `spawn` measures the process launch call and `handshake` covers broker setup through the validated greeting. Use `sandbox.startup().total()` for the combined duration. The renderer can already be running during broker setup.
+- `--against` compares a second build with an earlier report. Keep the machine, flags and cached recordings the same: the report's SHA-256 identifies the replayed bytes, not the hardware or settings.
+- `--samples` with `--json` adds the individual measurements in run order. `first_view_ms`, `cpu_ms` and `peak_rss_bytes` at one index belong to the same fetch; `cold_open_ms` and `warm_ms` come from separate runs.
+- p50 is the median and p95 the nearest rank, so with 11 runs p95 is the slowest run. `memory_mb` is in MiB.
+- Reports contain URLs and local paths. Keep them private.
 
-For the time a user waits for a view, use the replay benchmark above.
+To find where the time goes (sandbox startup, parsing, layout, capture, formatting), use the profiling commands in the [runner guide](https://github.com/hupe1980/pageon/blob/main/bench/README.md#profile-a-text-view).
 
 ### How much does a revisit save?
 
@@ -70,50 +56,31 @@ cd bench
 uv run --locked pageon-bench revisit --pageon ../target/release/pageon --runs 7
 ```
 
-A local site on two origins (a page revalidated by `ETag`, 600 KB of cacheable stylesheets and
-scripts) with a simulated 40 ms round trip per request (`--rtt`). Each run opens the page in a
-fresh browser: cold with an empty `--state-dir`, then warm with the directory the cold run
-left. The server counts the bytes it sends. On an Apple M4 Pro: cold 269 ms and 601 KB, warm
-55 ms and 200 bytes (one `304`).
+| Apple M4 Pro | Time | Bytes sent by the server |
+| --- | ---: | ---: |
+| Cold: empty `--state-dir` | 269 ms | 601 KB |
+| Warm: the directory the cold run left | 55 ms | 200 bytes (one `304`) |
 
-### How much time does JSON add to a view?
+The page is a local site on two origins: a document revalidated by `ETag` and 600 KB of cacheable
+stylesheets and scripts, with a simulated 40 ms round trip per request (`--rtt`). Each run opens it
+in a fresh browser.
 
-```sh
-cargo test --locked --release -p pageon --lib profile_view_reply -- --ignored --nocapture
-```
+## Task checks
 
-This test encodes and decodes each fixture’s 4,000-token AX reply in memory. It reports the message size in bytes and median times in nanoseconds over 31 attempts. It excludes rendering, process startup and pipe I/O. Use the offline benchmark for end-to-end latency.
-
-### Why is a text view slow?
-
-Run this from the repository root to locate the cost.
+[pageon 0.8.0 on Linux x86_64](https://github.com/hupe1980/pageon/actions/runs/50850553532/job/156946126737) passed all 18 offline checks twice: six tasks, each through the CLI, MCP and Python. They run scripted actions on a local test page and check the effect. Dismissing a confirmation, for example, must produce no write, and accepting it exactly one. They don’t measure a model’s ability to choose an action.
 
 ```sh
-cargo test --locked --release -p pageon --test observe_perf observation_stages -- --ignored --nocapture
+cd bench
+uv run python -m pageon_bench.journeys --binary ../target/release/pageon --runs 2
 ```
 
-Each row shows median microseconds for 11 fresh documents in a warm process. `parse` reads HTML, `style_layout` computes geometry, `capture` builds the accessibility snapshot using that geometry, and `ax_view` formats it within 4,000 tokens. Scripts and network access are disabled. Use replay above for startup time.
-
-To time your own page, prefix the command with `PAGEON_PROFILE_HTML="$PWD/bench/fixtures/pages/checkout.html"`. Use an absolute path for your own UTF-8 file. Cargo runs the test in the package directory. The timer excludes file I/O. The row is labeled `local.html`, so you can share the timings without including the filename.
-
-If `capture` dominates, measure these two costs separately. The naming test times a single pass over an existing tree. Use the full capture measurement to see the cost of building trees and snapshots.
-
-- **Accessible names.** Run `cargo test --locked --release -p pageon-ax --lib profile_names -- --ignored --nocapture` to compare a product list with 1,000 buttons sharing one hidden label.
-- **CSS serialization.** Run `cargo test --locked --release -p pageon-layout --test perf profile_snapshot_styles -- --ignored --nocapture`. Compare individual queries with one reader per snapshot. The product list repeats styles. The control has 3,000 distinct z-index values.
-
-To profile an entire paragraph containing 3,000 adjacent spans, run `cargo test --locked --release -p pageon --test observe_perf dense_inline_capture -- --ignored --nocapture`. The `capture` measurement includes collecting the bounds of wrapped spans.
-
-If `ax_view` dominates, run `cargo test --locked --release -p pageon-agent --test perf -- --ignored --nocapture --test-threads=1`. For each saved capture, compare `page_join` with `ax_view`. Both report median microseconds over 15 trials. The join combines DOM, layout and accessibility data. The view includes that join, assigns refs and fits the text to 4,000 tokens. The suite also times full views on optional real-page captures and first-use token counting in fresh processes.
-
-To time just the join using the three bundled captures, run `cargo test --locked --release -p pageon-agent --test perf profile_page_join -- --ignored --nocapture`.
-
-If layout dominates, run `cargo test --release -p pageon-layout --test perf layout_is_fast -- --ignored --nocapture` from the repository root. This measures 11 fresh layouts per fixture after one warm-up. It excludes process startup, HTML parsing, screenshots and output formatting. Use the full replay command above to check what changed for the caller.
+`--case confirm --surface mcp` runs one check. `--json` adds step timings, token counts and sampled memory.
 
 ## Observation formats on MiniWoB++
 
-**Study of November 2026.** This comparison used pageon 0.0.1 and pageon-bench 0.0.2 with one model. Full views succeeded in 160 of 375 episodes. Playwright MCP snapshots succeeded in 148.
+**Study of November 2026** with pageon 0.0.1, pageon-bench 0.0.2 and one model. pageon’s full views succeeded in 160 of 375 episodes, Playwright MCP snapshots in 148. The difference is not statistically significant.
 
-Each task used three paired seeds. The 95% intervals use 10,000 bootstrap samples of the 125 task means. Each paired interval uses per-task differences.
+Each task used three paired seeds. The 95% intervals use 10,000 bootstrap samples of the 125 task means, the paired ones of per-task differences.
 
 | Setting | |
 | --- | --- |
@@ -139,9 +106,9 @@ Paired differences (pageon full views minus the baseline), with tokens measured 
 | BrowserGym | +8.3 points | [+1.9, +14.9] | 0.16× |
 | browser-use 1.0 | +18.7 points | [+12.8, +24.8] | 1.02× |
 
-The 95% interval for the Playwright MCP comparison includes zero. This study establishes neither superiority nor equivalence. The other two intervals favor pageon. Diffs used 31% fewer tokens per step than full views.
+The interval for Playwright MCP includes zero, so this study establishes neither superiority nor equivalence. The other two intervals favor pageon. Diffs used 31% fewer tokens per step than full views.
 
-The token ratios are medians of per-page ratios on 11 separate, untruncated captures. On MiniWoB++ itself, full views averaged 155.6 tokens per step versus 157.9 for Playwright MCP.
+The token ratios are medians of per-page ratios on 11 separate, untruncated captures of real pages.
 
 Invalid actions are the fraction of turns with an unparseable reply or an unresolved target. Of 211 such turns for full views, 56 had invalid replies and 155 failed during target resolution. Three tasks accounted for 90 of those lookup failures. The command set lacks drag and direct coordinate actions. All tasks remain in the denominator.
 
@@ -156,37 +123,9 @@ mrun serve --model qwen3.5           # or any OpenAI-compatible local server
 uv run --locked --extra baselines pageon-bench smoke --model qwen3.5
 ```
 
-The report separates refusals, invalid replies, unresolved targets and missing boxes.
-**Observation tokens per success** counts every attempted turn, including failures.
-For example, 300 tokens across two successes and one failure cost 150 tokens per success.
-With no success the ratio is unavailable.
-
-For a resumable study, supply the model build digest, family and quantization for each run.
-The [two-family comparison](https://github.com/hupe1980/pageon/blob/main/bench/README.md#run)
-checks full views against Playwright MCP snapshots. Both families must show a positive lower
-95% bound on task success improvement and use no more observation tokens per success.
-The runner relies on your model declaration. Incomplete runs cannot pass.
-
-### Spatial actions
-
-Add `--spatial` to the benchmark command to give every format the same viewport centers.
-The runner lists visible list items, draggable elements and SVG circles, rectangles and ellipses
-in the top document. Targets share the observation budget with the text.
-
-For example, given the following row, `point 80 40` selects the second center.
-`drag 20 40 80 40` moves the pointer from the first to the second with the mouse held down.
-
-```text
-20 40 li "Alpha" | 80 40 li "Beta"
-```
-
-On regular SVG grids with visible integer labels for each row and column, the runner
-can also show a **Chart** block. Use `plot 20 -5` to select X = 20 and Y = −5 on those
-axes. If labels are missing or ambiguous, use the displayed pixel centers instead.
-
-Only listed centers are valid. The runner rechecks the hit and position before each gesture.
-These commands apply to the comparison runner. For pageon sessions, see [typed actions](@/docs/actions.md).
-Compare spatial runs separately from the published text study.
+The [runner guide](https://github.com/hupe1980/pageon/blob/main/bench/README.md#run) covers resumable
+runs, the comparison across two model families, how to read the report, and spatial actions
+(`--spatial`).
 
 ## Engine conformance
 
@@ -203,11 +142,13 @@ Compare spatial runs separately from the published text study.
 
 ### How accurate is the layout?
 
-The geometry test compares all four edges of each box with Chromium at 1280×720 with JavaScript disabled. Use the per-page mean to judge consistency. The long list alone contributes 3,004 boxes.
+The geometry test compares all four edges of each box with Chromium at 1280×720 with JavaScript disabled.
 
-All 24 table boxes and 13 boxes on the mixed-size text page match within 2 px. All six boxes on the multilingual page are within 8 px, but none are within 2 px. Chromium can use different system fonts. One paragraph inside a closed `<details>` element has no matching box and is excluded from the percentages.
+- One page, the long list, contributes 3,004 of the 3,247 boxes.
+- All 24 table boxes and 13 boxes on the mixed-size text page match within 2 px.
+- All six boxes on the multilingual page are within 8 px and none within 2 px: Chromium can use different system fonts.
+- One paragraph inside a closed `<details>` element has no matching box and is excluded.
 
-Run the comparison from the repository root.
 
 ```sh
 cargo test --locked --release -p pageon-layout --test geometry -- --nocapture
@@ -215,7 +156,7 @@ cargo test --locked --release -p pageon-layout --test geometry -- --nocapture
 
 ## Compare pageon and Chromium
 
-From the repository root, [record a page](@/docs/replay.md) as `ep.json` with a single `fetch`. Use a public page without credentials. With the release build on your PATH, run the comparison from `bench`.
+[Record a page](@/docs/replay.md) as `ep.json` in the repository root with a single `fetch` of a public page. With the release build on your PATH, run:
 
 ```sh
 cd bench
@@ -223,6 +164,11 @@ uv run --locked playwright install chromium
 uv run --locked pageon-bench engines ../ep.json --runs 5 --json
 ```
 
-Each run starts fresh. pageon replays the recording through `fetch --dump ax`. Chromium receives the recorded responses through Playwright’s HAR routing. Missing requests fail.
+Both engines start fresh for every run and get the recorded responses. Requests that are not in the recording fail.
 
-Compare the cost of getting a usable view. The pageon timer ends at process exit. The Chromium timer ends when Playwright returns an accessibility snapshot after load. CPU and memory cover each engine’s process tree and exclude the Python harness and Playwright driver.
+| | pageon | Chromium |
+| --- | --- | --- |
+| Input | `fetch --dump ax` on the recording | Playwright’s HAR routing |
+| Timer ends | At process exit | When Playwright returns an accessibility snapshot after load |
+
+CPU and memory cover each engine’s process tree, without the Python harness and the Playwright driver.

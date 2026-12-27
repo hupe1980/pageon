@@ -11,6 +11,12 @@ Lookahead runs actions on a copy of the sandboxed page. The current tab, cookies
 references and recording keep their original state. A prediction cannot confirm a purchase
 or any other server-side effect.
 
+```sh
+pageon lookahead "select e7 Express" "click e12"
+```
+
+Over MCP:
+
 ```json
 {"name": "browser_lookahead", "arguments": {"actions": ["select e7 Express", "click e12"]}}
 ```
@@ -33,16 +39,16 @@ else:
     print(look)
 ```
 
-The default uses local page state. An unrestricted replay fixture can also supply the
-next matching read from a private cursor. A miss never triggers a live retry. Branches
+A branch uses the state of the page and sends nothing. In a session with `--replay`, the
+fixture can also supply the next matching read; a miss is not retried live. Branches
 cannot open realtime connections, resolve secrets, use passkeys or access staged files.
 
 A Rust host can explicitly enable live reads with `Sandbox::allow_live_lookahead(true)`.
-Check `live_reads` to see whether that option is enabled. Even a GET can affect a server.
-The CLI and MCP tools provide no switch to grant this permission.
+`live_reads` in the result says whether it is on. Even a GET can affect a server.
+The CLI and MCP server have no switch for it.
 
-A branch has at most ten seconds of work within the command budget. A cooperative
-stop returns `timed_out`. An unresponsive branch can end the session. Even offline
+A branch has at most ten seconds of work within the command budget. A branch that
+reaches it returns `timed_out`; an unresponsive one can end the session. Even offline
 lookups count toward the [sandbox request limit](@/docs/security.md#sandbox-limits).
 
 Lookahead requires the sandbox. `pageon mcp`, shell sessions (`pageon open`) and Python offer it.

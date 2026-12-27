@@ -1,8 +1,8 @@
 # pageon-net
 
-pageon-net applies browser network policy to documents, subresources, `fetch`,
-`XMLHttpRequest` and the handshakes for WebSocket and EventSource.
-[pageon-env](../pageon-env) supplies live, recorded or replayed I/O.
+The networking rules of a browser in Rust: Fetch, CORS, cookies, storage and an egress policy, for
+documents, subresources, `fetch`, `XMLHttpRequest` and the handshakes of WebSocket and EventSource.
+[pageon-env](https://crates.io/crates/pageon-env) supplies live, recorded or replayed I/O.
 
 | Area | What it does |
 | --- | --- |
@@ -12,7 +12,7 @@ pageon-net applies browser network policy to documents, subresources, `fetch`,
 | Headers | `Accept` per destination, `Origin`, `Referer` (strict-origin-when-cross-origin), `Sec-Fetch-Site`/`-Mode`/`-Dest`/`-User` |
 | Cookies | `SameSite=Lax` by default, `None` needs `Secure`, `__Secure-`/`__Host-` prefixes, Public Suffix List rejection, partitioned cookies (CHIPS) keyed by the top-level site, limits. Cookies import and export in Playwright's shape (`storageState`) |
 | Storage | `localStorage`/`sessionStorage` areas per origin, 5 MiB each |
-| Cache | A private RFC 9111 HTTP cache below Fetch ([`pageon_env::cache`](../pageon-env)), partitioned like Chrome by top-level site, frame site and cross-site navigation. Fresh hits are marked `(cache)` in the log, `304` validations `(revalidated)`. Honors `Vary`, `stale-while-revalidate` and `No-Vary-Search` |
+| Cache | A private RFC 9111 HTTP cache below Fetch ([`pageon_env::cache`](https://crates.io/crates/pageon-env)), partitioned like Chrome by top-level site, frame site and cross-site navigation. Fresh hits are marked `(cache)` in the log, `304` validations `(revalidated)`. Honors `Vary`, `stale-while-revalidate` and `No-Vary-Search` |
 | Log | Each request with its destination, status, outcome and rejected cookies, so callers see what a page fetched and what was refused, and why |
 
 The caller supplies virtual time. To check changes, run `cargo test -p pageon-net`

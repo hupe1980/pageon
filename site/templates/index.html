@@ -29,7 +29,7 @@
       "author": { "@type": "Person", "name": "{{ config.author }}", "url": "https://github.com/{{ config.author }}" },
       "codeRepository": "{{ config.extra.repo }}",
       "downloadUrl": "{{ config.extra.repo }}/releases/latest",
-      "sameAs": ["{{ config.extra.repo }}", "https://crates.io/crates/pageon", "https://pypi.org/project/pageon/"],
+      "sameAs": ["{{ config.extra.repo }}", "https://crates.io/crates/pageon", "https://pypi.org/project/pageon/", "https://www.npmjs.com/package/pageon"],
       "offers": { "@type": "Offer", "price": "0", "priceCurrency": "USD" },
       "isAccessibleForFree": true
     },
@@ -153,7 +153,7 @@
       <a class="card__link" href="{{ get_url(path='@/docs/security.md') }}">The security model <span aria-hidden="true">→</span></a>
     </div>
     <div class="layers" aria-label="pageon's process model">
-      <div class="layer layer--agent"><b>Agent</b><span>MCP · Python · CDP · BiDi · Rust</span></div>
+      <div class="layer layer--agent"><b>Agent</b><span>MCP · CLI · Python · TypeScript · Rust · CDP · BiDi</span></div>
       <div class="layer layer--broker"><b>Broker</b><span>network · origin policy · vault · guard · recorder</span></div>
       <div class="layer layer--cage"><b>Sandboxed page process</b><span>DOM · V8 · layout · requests go through the broker</span></div>
     </div>

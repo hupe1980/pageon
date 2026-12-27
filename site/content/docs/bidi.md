@@ -8,9 +8,15 @@ group = "Interfaces"
 nav = "WebDriver BiDi"
 +++
 
-WebDriver BiDi is the W3C standard for browser automation. `pageon cdp` (or its alias
-`pageon bidi`) serves it on the same port as CDP, at the printed URL
-(`ws://127.0.0.1:9222/session/<secret>`).
+WebDriver BiDi is the W3C protocol for browser automation. `pageon bidi` (an alias of `pageon cdp`)
+serves it on the same port as CDP, at the URL it prints.
+
+```sh
+pageon bidi --port 9222
+# WebDriver BiDi listening on ws://127.0.0.1:9222/session/<secret>
+```
+
+Connect Puppeteer with that URL:
 
 ```js
 const browser = await puppeteer.connect({ browserWSEndpoint: bidiUrl, protocol: 'webDriverBiDi' });
@@ -41,7 +47,8 @@ Any WebSocket client can speak it:
 
 Events (`browsingContext.*`, `script.realm*`, `log.entryAdded`, `network.*`) reach subscribers
 only. Commands outside this list return `unsupported operation` with what to use instead, for
-example network interception (use the egress policy or `--guard`).
+example network interception (use the egress policy or `--guard`). [Rules of the
+endpoint](@/docs/cdp.md#rules-of-the-endpoint) for clients, origins and writes are those of CDP.
 
 ## Sandboxes
 

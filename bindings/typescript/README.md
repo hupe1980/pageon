@@ -17,7 +17,9 @@ console.log(await tab.observe()); // what an agent reads, each control with a re
 console.log((await tab.click("e1")).observation); // the page after the click
 ```
 
-[Documentation](https://hupe1980.github.io/pageon/docs/typescript/)
+By default the agent can read any public site, and its writes are refused. To let it submit a form, name the site and approve the writes: `new Browser({ origins: ["https://shop.example"], approve: true })`. Pages may send [their own writes](https://hupe1980.github.io/pageon/docs/security/#page-writes) before the agent acts.
+
+[TypeScript guide](https://hupe1980.github.io/pageon/docs/typescript/) · [Security model](https://hupe1980.github.io/pageon/docs/security/) · [Project](https://github.com/hupe1980/pageon)
 
 ## Develop
 

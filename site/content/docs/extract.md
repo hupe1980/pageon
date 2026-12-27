@@ -27,7 +27,7 @@ pageon view data                     # in a session
  "jsonld": [{"@type": "Product", "name": "Trail shoe", "offers": {"price": "89.00"}}]}
 ```
 
-`meta` holds the `og:`, `twitter:`, `article:` and `product:` properties, plus `author` and `keywords`. A repeated property becomes a list. `jsonld` holds the parsed JSON-LD blocks, those in a list or `@graph` as objects of their own. `invalid_jsonld` counts the blocks that do not parse, and strings stop at 2,000 characters. Past 4,000 tokens, languages and then whole JSON-LD objects are left out; `omitted` counts them.
+`meta` holds the `og:`, `twitter:`, `article:` and `product:` properties, plus `author` and `keywords`. A repeated property becomes a list. `jsonld` holds the parsed JSON-LD blocks, those in a list or `@graph` as objects of their own. `invalid_jsonld` counts the blocks that do not parse, and strings stop at 2,000 characters. Past 4,000 tokens, languages and then whole JSON-LD objects are left out, counted in `omitted`: `{"languages": 40, "jsonld": 2}`.
 
 `languages`, `markdown`, `llms_txt` and `api` (an API description) are addresses that the page or the `Link` header of its response names. pageon sends no request to look for them.
 
@@ -58,6 +58,7 @@ pageon click e41     # the "add" ref of the third record
 | `all` | A list of every match instead of the first |
 | `items`, `fields` | A nested schema, at most 4 levels |
 
+- Selectors match inside the item, and `:scope` is the item itself: `:scope > a`.
 - `text` is the visible text with whitespace collapsed.
 - `number` is the first number in the text. When both `,` and `.` appear, the last one is the decimal point, so `1.001,50 €` gives 1001.5 and `$2,002.25` gives 2002.25. A lone separator before exactly three digits groups thousands (`1.000` is 1000), except after a lone `0` (`0.125`). Two numbers are never read as one: `4.5 1,234 reviews` gives 4.5.
 - `url` resolves `href` (else `src`) against the page and keeps only http(s), `mailto:` and `tel:`.

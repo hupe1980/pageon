@@ -12,9 +12,8 @@ nav = "MCP server"
 Streamable HTTP with `--http`. Set origins, secrets, guards and recording at server startup.
 Local `file:` pages are off unless you pass `--allow-files`.
 
-It speaks MCP `2026-07-28` (every request carries its own version and capabilities;
-`server/discover` replaces the handshake) and the `initialize` revisions from `2024-11-05` to
-`2025-11-25`, in the same process. Clients pick by what they send; nothing to configure.
+It speaks MCP `2026-07-28` (no handshake) and the `initialize` revisions from `2024-11-05` to
+`2025-11-25`. The client's first message decides; there is nothing to configure.
 
 ## Add pageon to Claude Code, Claude Desktop or Cursor
 
@@ -62,7 +61,7 @@ pageon mcp --otlp http://localhost:4318
 
 Every tool call becomes a SERVER span on your collector (Langfuse, Phoenix, Tempo, …):
 `tools/call browser_click`, with the OpenTelemetry MCP attributes (`gen_ai.tool.name`,
-`mcp.method.name`, `error.type`, …; conventions at the 1.45 line) and `pageon.url.origin`, under
+`mcp.method.name`, `error.type`, …) and `pageon.url.origin`, under
 the client's `params._meta.traceparent`. Spans carry no arguments, results or page text; a
 collector that is down costs a call nothing.
 
@@ -70,23 +69,19 @@ collector that is down costs a call nothing.
 
 The operator sets limits and permissions when starting the server; the agent cannot change them.
 
-Use the optional `dialog` string on `browser_click`, `browser_type`, `browser_select`, `browser_press`, `browser_paste` and `browser_call_tool`. The session default is dismissal. For passwords use `browser_type` with a configured `secret://NAME`. On `password_requires_secret`, retry with that handle.
-
-Run `pageon mcp --max-requests 100 --max-payload-bytes 8388608` to share
-100 attempts and 8 MiB of decoded payload across tabs and previews.
-Call `browser_tabs` with just `{"action":"usage"}` to read `structuredContent.usage`.
-The query takes no page step and accepts no `expect` or tab argument.
-
-Start `pageon mcp --block easylist.txt` to open pages [without ads](@/docs/security.md#block-ads-and-trackers).
+| To | Start `pageon mcp` with |
+| --- | --- |
+| Test an app on this machine | `--local localhost:3000`: the agent reads there and reaches no other private address. Add `--approve` for forms it submits |
+| Cap a session | `--max-requests 100 --max-payload-bytes 8388608`, shared by tabs and previews. `browser_tabs {"action":"usage"}` reads what is used |
+| Block ads | `--block easylist.txt` ([ad block lists](@/docs/security.md#block-ads-and-trackers)) |
+| Let the agent sign in | `--secret NAME@ORIGIN`: passwords are typed only as `secret://NAME` ([secrets](@/docs/secrets.md)) |
+| Accept page dialogs | `--dialogs accept`. The default dismisses them, and acting tools take a `dialog` answer for one call |
 
 A [sandbox stop](@/docs/security.md#sandbox-limits) returns `isError: true` and
 `structuredContent.sandbox_stop`. Check dispatch and any receipt before starting a new session.
-The report belongs to the triggering call. Receipt lookups do not repeat it.
 
 If `browser_open` or `browser_tabs` fails before loading the new document and the sandbox remains active, the previous tab keeps its refs, form values and history. Read `structuredContent.error` before retrying.
 
-For an app on this machine, start the server with `pageon mcp --local localhost:3000`: the agent may
-read and write there and reaches no other private address.
 Both `browser_open` and `browser_tabs` with action `new` accept bare hosts. A local host uses HTTP and other domains use HTTPS. Relative paths require `--allow-files` and use the server’s working directory.
 
 If a request needs a new permission, the tool error asks the operator to change
@@ -114,21 +109,21 @@ each connection. The default is `core`. Name sets, groups or single tools, comma
 | `workflow` | `browser_workflow_save` (`{"playwright": true}` adds a [Playwright test](@/docs/workflows.md#export-to-playwright)), `browser_workflow_run` | no |
 | `crawl` | [`browser_crawl`](@/docs/crawl.md#mcp-and-python) saves a site as Markdown files under `--crawl-dir`; `query` visits the most relevant pages first, `external` adds linked sites one hop, `warc` archives every exchange, `extract` writes records to `data.jsonl`, `{"map": true}` lists its URLs | no |
 
-| `--tools` | Tools | o200k tokens of `tools/list` |
+| `--tools` | Tools | About this many o200k tokens of `tools/list` |
 | --- | --- | --- |
-| `read` | 6 | 884 |
-| `core` | 23 | 2,607 |
-| `all` | 26 | 3,086 |
+| `read` | 6 | 920 |
+| `core` | 23 | 2,650 |
+| `all` | 26 | 3,140 |
 
 A call to a tool outside the set fails before it runs, naming the value that adds it
 (`--tools core,crawl`). The server's instructions mention only listed tools. The command line
 and Python always have every tool.
 
-Workflow runs can submit forms. Takeover lets a person act on the live page. Both tools advertise potentially destructive actions. Lookahead defaults to offline. Reset cannot reverse external effects. Treat tool annotations as hints when choosing an action.
+Workflow runs can submit forms, and a takeover lets a person act on the live page: both are annotated as potentially destructive. Reset cannot reverse effects on a server.
 
 Every action answers with its [outcome](@/docs/actions.md#outcomes), what changed on the page,
 and its step number. A failure is an `isError` result with a `kind` and guidance on what to do
-next, so the model can recover by itself.
+next.
 
 ```text
 ok click e12 · 1 request(s) · settled idle after 40 ms
@@ -228,5 +223,5 @@ computer toolsets and OpenAI's computer tool: `pageon/toolset/definition` and
 
 Tools a page registers with `window.toolManager.registerTool` (or the legacy `document.modelContext.registerTool`) appear first in the
 observation, with the origin and script that registered them. `browser_call_tool {"name":
-"searchFlights", "arguments": {...}}` calls one. Page tools are deliberately not turned into MCP
+"searchFlights", "arguments": {...}}` calls one. Page tools do not become MCP
 tools named by the page; see [WebMCP](@/docs/webmcp.md).

@@ -137,8 +137,8 @@ For an app on this machine, use `Browser(local="localhost:3000")`: the session r
 
 | Argument | |
 | --- | --- |
-| `origins`, `read_origins` | Omit both for public reads. Empty lists deny network access unless other grants remain. The agent's live writes need an origin and either `approve=True` or a guard ([a page's own writes](@/docs/security.md#page-writes) before it acts are sent) |
-| `local` | An app on this machine (`"localhost:3000"`): grants its origin only; `origins` and `read_origins` add others |
+| `origins`, `read_origins` | Omit both to read any public site. Empty lists deny network access unless other grants remain. The agent's writes need its site in `origins` and either `approve=True` or a `guard`; [a page's own writes](@/docs/security.md#page-writes) before the agent acts are sent |
+| `local` | An app on this machine (`"localhost:3000"`): grants its origin only; `origins` and `read_origins` add others. To submit its forms, add `approve=True` or a `guard` |
 | `secrets` | `[Secret("shop", "https://shop.example")]`; the value comes from `PAGEON_SECRET_SHOP` or `value=`, and `totp=True` takes a seed ([secrets](@/docs/secrets.md)) |
 | `files` | `[File("cv", "./cv.pdf", "https://jobs.example")]`: files the agent may upload by name |
 | `block` | [Ad block lists](@/docs/security.md#block-ads-and-trackers): a path or several |
@@ -146,42 +146,38 @@ For an app on this machine, use `Browser(local="localhost:3000")`: the session r
 | `guard` | A [guard](@/docs/security.md#guard) command |
 | `state`, `save_state` | Playwright `storageState` files |
 | `record`, `replay` | Record the session, or serve one offline |
-| `budget` | [View budget](@/docs/views.md#budgets) in tokens. AX summaries count omitted items in each navigation region. |
+| `budget` | [View budget](@/docs/views.md#budgets) in tokens (4,000) |
 | `detail` | `"compact"` leaves text runs out of views |
 | `timeout_s`, `max_bytes` | How long a request may take (30) and the largest response (50 MiB) |
 | `private_network` | `False` by default, `"loopback"` for local apps, `True` for the whole private network |
-| `sandbox`, `binary` | Process settings |
+| `max_requests`, `max_payload_bytes` | [Session limits](@/docs/security.md#sandbox-limits) |
+| `crawl_dir`, `crawl_identity` | Where [crawls](#crawl-a-site) are saved and the key they sign with |
+| `sandbox`, `binary` | `sandbox=False` runs pages with your rights, for trusted pages only; the path of the pageon binary |
 | `dialogs` | How page dialogs are answered when an action gives no `dialog=`: `"dismiss"` (default) or `"accept"` |
 | `state_dir` | Directory that keeps the HTTP cache across sessions (fresh responses reused, stale ones validated); not with `replay` |
 | `proxy` | `http://`, `https://`, `socks5://` or `socks5h://` URL for every request, WebSocket and event stream; `HTTP_PROXY`, `HTTPS_PROXY`, `ALL_PROXY` and `NO_PROXY` apply without it |
 | `allow_files` | Let the agent open `file:` pages (off by default) |
-| `expect=[...]` (on actions) | [Expectations](@/docs/actions.md#expectations); a failed one raises `ExpectationError` with `.checks` |
 | `sign_ins` | [Sign-in workflows](@/docs/workflows.md#sign-ins-that-renew) run when the session is signed out of their site |
 | `ui`, `approve` | Serve the [viewer](@/docs/viewer.md) (`browser.viewer_url`); with `approve`, writes wait for a person there |
 | `allow_javascript_exec` | Let the vendor toolsets run `javascript_exec` (off by default; see [Claude & OpenAI tools](@/docs/toolsets.md)) |
 | `profile`, `platform`, `identity`, `signature_tag`, `passkeys`, `cross_site_writes`, `robots` | [Identity](@/docs/identity.md) and policy options |
 
-Use `Browser(max_requests=100, max_payload_bytes=8 << 20)` to set the
-[session limits](@/docs/security.md#sandbox-limits) to 100 requests and 8 MiB of payload.
+An invalid argument, such as an origin without its scheme, raises `PageonError` with pageon's message. `browser.permissions()` returns the mode, origin counts and approval settings without naming the origins.
+
+### Limits and receipts
+
+`Browser(max_requests=100, max_payload_bytes=8 << 20)` caps the session at 100 requests and 8 MiB of payload. Read what is left between actions; a live stream can spend bytes after the read:
 
 ```python
 usage = browser.usage()
 requests = usage.get("requests")
-if requests:  # absent once the session has stopped
+if requests:  # absent when the state is "unavailable"
     print(max(0, requests["limit"] - requests["used"]), "requests left")
 ```
 
-A live stream can spend bytes after the read. Check the state on each snapshot.
+When a limit ends the session, `ActionError.sandbox_stop` is set (`None` for ordinary errors). Check its `"kind"` and `"dispatch"` before opening another browser.
 
-On `ActionError`, inspect `exc.sandbox_stop`. It is `None` for ordinary action errors.
-If set, check `exc.sandbox_stop["kind"]` and `exc.sandbox_stop["dispatch"]` before opening another browser.
-
-For a live sandboxed action, read `outcome.receipt` or the `receipt` attribute on `ActionError` and `ExpectationError`. When available, `browser.receipt(receipt["id"])` returns [individual write decisions](@/docs/actions.md#write-receipts). If dispatch is unknown, check the destination before retrying.
-
-`browser.permissions()` returns the mode, origin counts and approval settings without exposing destinations.
-
-An invalid argument (an origin without its scheme, say) raises `PageonError` with pageon's
-message.
+A live sandboxed action has a [write receipt](@/docs/actions.md#write-receipts) in `outcome.receipt`, or in `receipt` on `ActionError` and `ExpectationError`. `browser.receipt(receipt["id"])` returns the individual write decisions. If dispatch is `unknown`, check the destination before retrying.
 
 ## Claude's and OpenAI's tools
 
@@ -195,8 +191,8 @@ send, `run(response_content)` returns the results to send back. See
 | --- | --- |
 | `observe(full=False, detail=None)` | The full view on the first call after open, then changes unless `full=True`; `detail="compact"` leaves text runs out |
 | `find(query, limit=20, *, under=None)` | `tab.find("product 7")` lists complete matches first. Use `under` for one unique heading ([finding elements](@/docs/views.md#finding-elements)) |
-| `view(kind="markdown", *, links=False, whole_page=False, hidden=False)` | Use `tab.view(links=True)` for [Markdown destinations](@/docs/views.md#reading-links) and `hidden=True` for [what the page does not show](@/docs/views.md#what-the-page-hides). Available kinds include `"markdown"`, `"text"`, `"requests"`, `"errors"` or `"console"` |
-| `data()` | [Metadata and JSON-LD](@/docs/extract.md) as a dict |
+| `view(kind="markdown", *, links=False, whole_page=False, hidden=False)` | Use `tab.view(links=True)` for [Markdown destinations](@/docs/views.md#reading-links) and `hidden=True` for [what the page does not show](@/docs/views.md#what-the-page-hides). Kinds: `"markdown"`, `"text"`, `"requests"`, `"errors"`, `"console"` |
+| `data()` | [Metadata and JSON-LD](@/docs/extract.md#the-data-view) as a dict, with `prices_not_shown` |
 | `extract(Model, items="article")` · `extract_one(Model)` | [Records](#records-from-a-page): instances of your class |
 | `click`, `type`, `upload(ref, *names)`, `press`, `select`, `paste(text, ref=None)`, `hover`, `drag(ref, to)`, `wait`, `back`, `forward` | An `Outcome`, or raises `ActionError` |
 | `scroll(direction=None, pixels=None, ref=None)` | Scroll the page (down unless given) or the container `ref`; `scroll(ref="e12")` alone brings e12 into view |
@@ -208,6 +204,19 @@ send, `run(response_content)` returns the results to send back. See
 | `playwright_test()` | This session as a [Playwright test](@/docs/workflows.md#export-to-playwright) (a string) |
 | `takeover(reason, timeout_s=600, on_url=None)` | Waits while a person uses a live view; `on_url` gets its URL (printed by default) |
 | `close()` | Closes the tab |
+
+Actions take `expect=[...]`: a failed [expectation](@/docs/actions.md#expectations) raises `ExpectationError` with `.checks`.
+
+### Outcome
+
+| Attribute | |
+| --- | --- |
+| `line`, `observation` | What the action did, and the page after it |
+| `navigated`, `no_effect`, `step` | The new URL if any, whether nothing changed, and the step for `reset` |
+| `briefly` | Messages that were shown and gone again when the action returned, at most three (page data) |
+| `opened`, `closed` | The id of a tab the action opened; whether the page closed its own tab |
+| `refusal`, `challenge`, `challenge_state` | A [refusal](@/docs/identity.md#handling-a-refusal) by the site, and [CAPTCHA widgets](@/docs/identity.md#challenge-widgets) |
+| `receipt`, `data` | The [write receipt](@/docs/actions.md#write-receipts), and everything as a dict |
 
 ## Several tabs
 
@@ -274,10 +283,11 @@ a fresh ref even if its label matches.
 
 For `stale_ref` or `ambiguous_ref`, call `tab.observe(full=True)` and check the surrounding row.
 `ActionError.guidance` may suggest fresh button refs. Never choose by position alone.
+
 For `interrupted_drag`, inspect the page first. A pointer handler may already have changed it. Never retry automatically.
 
 Check `tab.opened.refusal` after opening a page and `outcome.refusal` after an action. On `challenge`, pause for the operator. With their approval use `tab.takeover("Review challenge")`, then check `tab.observe(full=True)` against the expected result. `outcome.challenge` lists [challenge widgets](@/docs/identity.md#challenge-widgets) on the page; after a takeover `outcome.challenge_state` is `"cleared"`, `"still_present"` (do not submit) or `"refused"`. Stop if the operator is unavailable or the handoff times out. A rate limit with `retry_capped` set exceeds the displayed wait. Stop instead of scheduling a retry at the cap.
 
-`tab.opened.observation` is the first view. Use `tab.observe(full=True)` to request it again. If `browser.open()` or `browser.new_tab()` fails before commit, the current tab keeps its form data, refs and history. Use `tab.view("errors")` for script locations. A password literal raises `ActionError` with kind `password_requires_secret`. Pass `tab.type(ref, "secret://shop")` with an origin-bound handle configured on the browser.
+If `browser.open()` or `browser.new_tab()` fails before commit, the current tab keeps its form data, refs and history. Use `tab.view("errors")` for script locations. A password literal raises `ActionError` with kind `password_requires_secret`. Pass `tab.type(ref, "secret://shop")` with an origin-bound handle configured on the browser.
 
 Dialogs default to dismissal. Use `tab.click(ref, dialog="accept")` for one action or supply up to 4,096 UTF-8 bytes of non-sensitive text for a prompt. The same keyword works on type, select, press, paste and `call_tool`.

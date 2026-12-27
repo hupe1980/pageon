@@ -8,7 +8,7 @@ group = "Reference"
 nav = "Agent readiness audit"
 +++
 
-`pageon audit URL` scores how well AI browser agents can use a page, from 0 to 100, and lists what to fix first. Run it on a page your agent uses, fix the top finding and run it again.
+`pageon audit URL` scores how well AI browser agents can use a page, from 0 to 100, and lists what to fix first.
 
 ```sh
 pageon audit https://shop.example/
@@ -39,7 +39,7 @@ pageon audit https://shop.example/
   …
 ```
 
-Refs are those of `pageon fetch URL --dump ax`, so you can see each element in the agent's view.
+Refs are those of `pageon fetch URL --dump ax`, which prints the page as the agent sees it.
 
 ## What it checks
 

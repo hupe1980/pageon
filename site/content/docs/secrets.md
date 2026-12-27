@@ -7,7 +7,7 @@ seo_title = "Password handles, TOTP and passkeys for agents"
 group = "Safety"
 +++
 
-Set the password in the broker’s environment and give the agent only the handle. Bind the handle to the exact origin that should receive it.
+To sign an agent in without showing it the password, set the password in pageon's environment and give the agent only a handle, `secret://NAME`. Bind the handle to the exact origin that should receive it.
 
 ```sh
 # Set PAGEON_SECRET_SHOP through your secret manager before starting pageon.
@@ -38,6 +38,8 @@ Typing or pasting a literal password returns `password_requires_secret` and leav
   (URL-encoded, form-encoded, JSON-escaped, base64) in URLs and bodies up to 1 MiB; header
   values are checked as typed. Requests that
   carry it to its own origin are labelled `secret:shop` for the [guard](@/docs/security.md#guard).
+
+A session with a secret or passkeys carries your identity, so [a page's own writes](@/docs/security.md#page-writes) are held too: they need the same grant and approval as the agent's.
 
 ## One-time codes
 

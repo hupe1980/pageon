@@ -141,9 +141,9 @@ pub enum SessionCommand {
         #[command(flatten)]
         checks: Checks,
     },
-    /// Press a key on the focused element: Enter, Tab, Escape, ArrowDown, or one character.
+    /// Press keys on the focused element: Enter, ArrowDown, one character, or a chord like ctrl+a.
     Press {
-        /// Enter, Tab, Escape, Backspace, ArrowDown, or one character.
+        /// A key, a chord (`Shift+Tab`), or several with spaces between.
         key: String,
         /// Answer dialogs for this action only (accept, dismiss, or plain prompt text).
         #[arg(long)]

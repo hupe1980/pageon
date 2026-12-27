@@ -1,7 +1,7 @@
 # pageon-agent
 
-pageon's agent observations: a compact, quoted, budgeted view of a web page with stable element
-refs.
+Turns a captured web page into a compact text view for an LLM agent: quoted page text, stable
+element refs, a token budget, diffs and search.
 
 ```rust
 use pageon_agent::{Budget, Capture, Episode, Mode};
@@ -20,7 +20,7 @@ gets a new ref even when its name and position stay the same.
 
 ## Token counts and search
 
-The build generates the o200k rank table from the pinned tokenizer. Counting reads that table directly, so the first view pays no vocabulary construction cost. Printable ASCII lines without apostrophes use a byte scanner. Other text uses the reference split pattern. Both paths use the same merge ranks. To time the first 10 KB count in separate ASCII and Unicode processes, run `cargo test --release -p pageon-agent --test perf first_count -- --ignored --nocapture`. Run `cargo test --locked --release -p pageon-agent --lib o200k::` to check the count against the reference.
+Budgets count o200k tokens with a rank table built into the crate, so the first view loads no vocabulary.
 
 Search ranks complete matches first and reports separate counts for complete and partial matches. A control can match its role, name, displayed value, states, preceding text or control name and nearest heading. Numeric queries match whole numbers and ignore engine references. Use `episode.find_under(&capture, "Edit", 20, "Shipping")` for one unique top-document heading. Missing or duplicate headings return a `SectionError`.
 
@@ -47,7 +47,7 @@ button e3 "Create account"
   - third-party frames (`third-party`);
   - text that is present but invisible (`hidden-text`);
   - invisible editable fields with no visible label (`flagged hidden-field`, excluded from acting);
-  - elements no part of which can be clicked, because another one lies over them (`covered-by:e9`).
+  - elements covered by another one, with no part left to click (`covered-by:e9`).
 - **AX format 2** keeps modal and viewport content first, then main headings and controls.
   Offscreen navigation, complementary regions and footers outside main rank lower.
   In `## navigation "Help" … 8 more: link×8`, the suffix follows the quoted name.
@@ -79,21 +79,15 @@ and use top-level document coordinates.
 
 ## Tests
 
-With the optional [real-page captures](tests/corpus/SOURCES.md) installed, check which headings survive a cut and how much space navigation takes.
+`cargo test -p pageon-agent` compares views with golden snapshots of the pages in `tests/corpus/`.
+Accept intended format changes with `cargo insta review`.
+
+With the optional [real-page captures](https://github.com/hupe1980/pageon/blob/main/crates/pageon-agent/tests/corpus/SOURCES.md) installed, check which headings survive a cut and how much space navigation takes.
 
 ```sh
 cargo test --release -p pageon-agent --test regions -- --ignored --nocapture
 cargo test --release -p pageon-agent --lib mdn_content -- --ignored --nocapture
 ```
-
-`cargo test` runs:
-- golden snapshots over a corpus of constructed and real pages (`tests/corpus/`);
-- grammar, token limits and matching references across standalone and episode views;
-- refs across scripted step sequences;
-- exact diffs;
-- determinism.
-
-Accept intended format changes with `cargo insta review`.
 
 Part of [pageon](https://github.com/hupe1980/pageon), a headless browser engine for AI agents ([docs](https://hupe1980.github.io/pageon/docs/)).
 
