@@ -715,6 +715,15 @@ const PRELUDE: &str = r#"(() => {
   }
 })();"#;
 
+/// Elements that scripts listen on.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Listening {
+    /// For a click or a press of the pointer.
+    pub presses: Vec<NodeId>,
+    /// For `drop`.
+    pub drops: Vec<NodeId>,
+}
+
 impl Engine {
     /// A new engine whose clock starts at `now_ms` (Unix ms) and whose `Math.random` is seeded
     /// with `seed`, both from the environment.
@@ -2544,28 +2553,35 @@ impl Engine {
             .is_some_and(|r| std::mem::take(&mut r.st.borrow_mut().frames_changed))
     }
 
-    /// Open modal dialogs of a realm (for layout and the views).
-    /// The elements that listen for `drop` (script listeners and handlers): drop targets.
-    pub fn drop_targets(&self, realm: usize) -> Vec<NodeId> {
+    /// The elements that listen for a press and for `drop` (script listeners and handlers).
+    pub fn listening(&self, realm: usize) -> Listening {
         let Some(r) = self.realm(realm) else {
-            return Vec::new();
+            return Listening::default();
         };
         let st = r.st.borrow();
-        let mut out: Vec<NodeId> = st
+        let listeners = st
             .listeners
             .iter()
-            .filter(|(_, l)| l.iter().any(|x| x.ty == "drop"))
-            .filter_map(|(t, _)| match t {
-                Target::Node(n) => Some(*n),
-                _ => None,
-            })
-            .chain(st.handlers.keys().filter_map(|(_, t, ty)| match t {
-                Target::Node(n) if ty == "drop" => Some(*n),
-                _ => None,
-            }))
-            .collect();
-        out.sort_unstable_by_key(|n| (n.index(), n.generation()));
-        out.dedup();
+            .flat_map(|(t, l)| l.iter().map(move |l| (t, l.ty.as_str())));
+        let handlers = st.handlers.iter();
+        let handlers = handlers
+            .filter(|(_, h)| h.callback.is_some())
+            .map(|((_, t, ty), _)| (t, ty.as_str()));
+        let mut out = Listening::default();
+        for (target, ty) in listeners.chain(handlers) {
+            let Target::Node(n) = target else { continue };
+            match ty {
+                "click" | "mousedown" | "mouseup" | "pointerdown" | "pointerup" => {
+                    out.presses.push(*n);
+                }
+                "drop" => out.drops.push(*n),
+                _ => {}
+            }
+        }
+        for nodes in [&mut out.presses, &mut out.drops] {
+            nodes.sort_unstable_by_key(|n| (n.index(), n.generation()));
+            nodes.dedup();
+        }
         out
     }
 

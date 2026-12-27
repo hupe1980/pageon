@@ -25,7 +25,7 @@ pub(crate) struct Ran {
     pub(crate) virtual_ms: u64,
     pub(crate) modals: Vec<NodeId>,
     pub(crate) defined: Vec<NodeId>,
-    pub(crate) drop_targets: Vec<NodeId>,
+    pub(crate) listening: pageon_js::Listening,
     pub(crate) focused: Option<NodeId>,
     pub(crate) scroll: crate::Scroll,
     pub(crate) pending_requests: usize,
@@ -494,7 +494,7 @@ pub(crate) fn run(
             virtual_ms: 0,
             modals: Vec::new(),
             defined: Vec::new(),
-            drop_targets: Vec::new(),
+            listening: pageon_js::Listening::default(),
             focused: None,
             scroll: crate::Scroll::default(),
             pending_requests: 0,
@@ -567,7 +567,7 @@ pub(crate) fn run(
             )
         })
         .unwrap_or_default();
-    let drop_targets = e.drop_targets(realm);
+    let listening = e.listening(realm);
     let errors = e.errors_of(realm);
     let scripts = e.scripts_run();
     let (navigation, dialogs, popups) = e.take_requests(realm);
@@ -588,7 +588,7 @@ pub(crate) fn run(
         virtual_ms: settled.virtual_ms,
         modals,
         defined,
-        drop_targets,
+        listening,
         focused,
         scroll,
         pending_requests: settled.pending_requests,

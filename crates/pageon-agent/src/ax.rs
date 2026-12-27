@@ -79,14 +79,28 @@ const LANDMARK: &[&str] = &[
 const RUNS_ON: &str = "runsOn";
 /// Live-region roles rendered as quoted text with their role.
 const ALERTISH: &[&str] = &["alert", "status"];
-/// Generic roles that become `clickable` lines when the DOM node has a click handler.
+/// Roles without an action of their own: `clickable` lines when the element takes clicks.
 const GENERIC: &[&str] = &[
     "generic",
     "paragraph",
     "listitem",
     "cell",
     "gridcell",
+    "row",
+    "columnheader",
+    "rowheader",
     "image",
+    "figure",
+    "article",
+    "group",
+    "heading",
+    "strong",
+    "emphasis",
+    "code",
+    "term",
+    "definition",
+    "blockquote",
+    "caption",
     "none",
 ];
 
@@ -562,6 +576,7 @@ fn fix_frames(lines: &[Line], keep: &mut [bool]) {
     }
 }
 
+#[derive(Clone)]
 struct Ctx {
     depth: u16,
     suppress_text: bool,
@@ -821,7 +836,25 @@ impl<'a, 'b> Walker<'a, 'b> {
             self.element(f, node, &role, &name, key.as_ref(), dom, ctx, at, false);
             return;
         }
+        let takes = takes_clicks(frame, &role, &name, dom, &children, ctx);
         if node.ignored {
+            // An icon that screen readers skip, with a handler.
+            if takes == Takes::Whole
+                && dom.is_some_and(|d| frame.dom[d].layout.is_some())
+                && self.element(
+                    f,
+                    node,
+                    "clickable",
+                    &normalize(&descendant_text(frame, &children)),
+                    key.as_ref(),
+                    dom,
+                    ctx,
+                    in_view,
+                    false,
+                )
+            {
+                return;
+            }
             let aria_hidden = node
                 .ignored_reasons
                 .iter()
@@ -864,6 +897,24 @@ impl<'a, 'b> Walker<'a, 'b> {
         } else {
             ctx.block
         };
+        // Its content follows one level deeper, so that a card's heading stays a heading.
+        let around = takes == Takes::Around
+            && self.element(
+                f,
+                node,
+                "clickable",
+                &name_of_card(frame, dom),
+                key.as_ref(),
+                dom,
+                ctx,
+                in_view,
+                false,
+            );
+        let deeper = Ctx {
+            depth: ctx.depth + u16::from(around),
+            ..ctx.clone()
+        };
+        let ctx = &deeper;
         let sub = |depth: u16, suppress: bool, label: bool, modal: bool| Ctx {
             depth,
             suppress_text: suppress,
@@ -1045,36 +1096,26 @@ impl<'a, 'b> Walker<'a, 'b> {
                 self.push(ctx, l, in_view);
             }
             r => {
-                let clickable = GENERIC.contains(&r)
-                    && dom.is_some_and(|d| {
-                        let n = &frame.dom[d];
-                        n.clickable
-                            && n.node_type == 1
-                            && !matches!(n.name.as_str(), "body" | "html" | "label")
-                    });
-                // Only small widgets: a click-listening wrapper around content is not one control.
-                if clickable && !ctx.suppress_text && !has_structure(frame, &children, 0) {
+                if takes == Takes::Whole {
                     let text = if name.is_empty() {
                         descendant_text(frame, &children)
                     } else {
                         name.clone()
                     };
-                    // Unnamed clickables (colour swatches, icons, shapes) are listed too: an
-                    // agent cannot act on what it is not shown.
-                    if text.chars().count() <= MAX_NAME {
-                        self.element(
-                            f,
-                            node,
-                            "clickable",
-                            &normalize(&text),
-                            key.as_ref(),
-                            dom,
-                            ctx,
-                            in_view,
-                            false,
-                        );
-                        return;
-                    }
+                    // Unnamed ones (colour swatches, icons, shapes) are listed too: an agent
+                    // cannot act on what it is not shown.
+                    self.element(
+                        f,
+                        node,
+                        "clickable",
+                        &normalize(&text),
+                        key.as_ref(),
+                        dom,
+                        ctx,
+                        in_view,
+                        false,
+                    );
+                    return;
                 }
                 let label = r == "LabelText" || ctx.in_label;
                 self.drop_target(f, node, &name, &children, key.as_ref(), dom, ctx, in_view);
@@ -1534,29 +1575,163 @@ fn through_label(frame: &crate::page::FramePage, idx: usize) -> bool {
         })
 }
 
-/// Whether any descendant is interactive, a heading, a landmark or a container.
-fn has_structure(frame: &crate::page::FramePage, children: &[usize], depth: u32) -> bool {
-    if depth > 16 {
-        return true;
+/// How an element without an action of its own takes clicks.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Takes {
+    /// Not, or something else is to be clicked instead.
+    Nothing,
+    /// As one thing: a line with its text.
+    Whole,
+    /// Around content of its own: a line, and the content below it.
+    Around,
+}
+
+/// What is inside an element that may take clicks.
+#[derive(Default)]
+struct Inside {
+    /// Something that takes clicks itself.
+    controls: bool,
+    /// Text a person sees that belongs to none of these.
+    text: bool,
+    heading: bool,
+    /// Items of a list or rows.
+    items: usize,
+    /// Landmarks and frames.
+    region: bool,
+}
+
+/// Lists and tables: a hand cursor on one is meant for its items.
+fn is_list(node: &crate::page::DomNode<'_>) -> bool {
+    matches!(
+        node.name.as_str(),
+        "ul" | "ol" | "table" | "thead" | "tbody" | "tfoot"
+    )
+}
+
+/// Whether the hand cursor starts at `d`: a person sees that it can be clicked.
+fn hand_starts(frame: &crate::page::FramePage, d: usize) -> bool {
+    let hand = |d: usize| {
+        let layout = frame.dom[d].layout.as_ref();
+        layout.map(|l| l.cursor == "pointer")
+    };
+    if hand(d) != Some(true) {
+        return false;
     }
-    children.iter().any(|&c| {
+    let mut up = frame.dom[d].parent;
+    while let Some(p) = up {
+        match hand(p) {
+            Some(false) => return true,
+            Some(true) if !is_list(&frame.dom[p]) => return false,
+            // No box of its own, or a list: what is around it decides.
+            _ => up = frame.dom[p].parent,
+        }
+    }
+    true
+}
+
+/// Whether `d` listens for clicks itself, and whether the hand cursor starts there.
+fn signals(frame: &crate::page::FramePage, role: &str, d: usize) -> (bool, bool) {
+    let n = &frame.dom[d];
+    if !GENERIC.contains(&role)
+        || n.node_type != 1
+        || matches!(n.name.as_str(), "body" | "html" | "label")
+    {
+        return (false, false);
+    }
+    (n.clickable, !is_list(n) && hand_starts(frame, d))
+}
+
+fn takes_clicks(
+    frame: &crate::page::FramePage,
+    role: &str,
+    name: &str,
+    dom: Option<usize>,
+    children: &[usize],
+    ctx: &Ctx,
+) -> Takes {
+    let Some(d) = dom.filter(|_| !ctx.suppress_text) else {
+        return Takes::Nothing;
+    };
+    let (listens, hand) = signals(frame, role, d);
+    // In a label, the hand is for its control.
+    let hand = hand && !ctx.in_label;
+    if !listens && !hand {
+        return Takes::Nothing;
+    }
+    let mut inside = Inside::default();
+    look_inside(frame, children, 0, &mut inside);
+    if inside.region {
+        return Takes::Nothing;
+    }
+    let text = descendant_text(frame, children);
+    let short = text.chars().count() <= MAX_NAME && name.chars().count() <= MAX_NAME;
+    let one = !inside.controls && inside.items < 2 && short;
+    // A hand on something without a name, beside what has one, tells an agent nothing.
+    if one && !listens && text.is_empty() && name.is_empty() {
+        return Takes::Nothing;
+    }
+    if one {
+        return if inside.heading || role == "heading" {
+            Takes::Around
+        } else {
+            Takes::Whole
+        };
+    }
+    // A wrapper that listens for what is in it (delegation) shows no hand; one that shows only
+    // controls adds nothing to them.
+    if hand && inside.text {
+        Takes::Around
+    } else {
+        Takes::Nothing
+    }
+}
+
+fn look_inside(frame: &crate::page::FramePage, children: &[usize], depth: u32, out: &mut Inside) {
+    for &c in children {
+        // Enough to decide.
+        if out.region || (out.controls && out.text) {
+            return;
+        }
         let n = &frame.ax[c];
-        let r = role_of(n);
-        (!n.ignored
-            && (LEAF.contains(&r.as_str())
-                || CONTAINER.contains(&r.as_str())
-                || LANDMARK.contains(&r.as_str())
-                || r == "heading"
-                || r == "Iframe"))
-            || {
-                let kids: Vec<usize> = n
-                    .child_ids
-                    .iter()
-                    .filter_map(|k| frame.ax_by_id.get(k.as_str()).copied())
-                    .collect();
-                has_structure(frame, &kids, depth + 1)
+        let role = role_of(n);
+        let r = role.as_str();
+        let kids: Vec<usize> = n
+            .child_ids
+            .iter()
+            .filter_map(|k| frame.ax_by_id.get(k.as_str()).copied())
+            .collect();
+        let dom = n
+            .backend_dom_node_id
+            .and_then(|b| frame.by_backend.get(&b).copied());
+        if !n.ignored {
+            if takes_ref(r) {
+                out.controls = true;
+                continue;
             }
-    })
+            out.region |= LANDMARK.contains(&r) || r == "Iframe" || depth > 16;
+            out.heading |= r == "heading";
+            out.items += usize::from(matches!(r, "listitem" | "row"));
+            out.text |= r == "StaticText"
+                && dom.is_none_or(|d| visibility(frame, d) == Visibility::Visible);
+        }
+        if let Some(d) = dom
+            && signals(frame, r, d) != (false, false)
+            && frame.dom[d].layout.is_some()
+        {
+            out.controls = true;
+            continue;
+        }
+        if depth <= 16 {
+            look_inside(frame, &kids, depth + 1, out);
+        }
+    }
+}
+
+/// The name an author gave a card; its text follows below.
+fn name_of_card(frame: &crate::page::FramePage, dom: Option<usize>) -> String {
+    dom.and_then(|d| frame.dom[d].attr("aria-label"))
+        .map(normalize)
+        .unwrap_or_default()
 }
 
 /// Whether a person sees none of the text in `children`, or, without text, not `dom` itself.

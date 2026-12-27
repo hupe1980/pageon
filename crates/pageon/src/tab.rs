@@ -1524,7 +1524,7 @@ pub(crate) fn refresh(doc: &mut Document) {
             doc.js.defined = st.custom.defined();
             doc.js.focused = doc.dom.focused();
         }
-        doc.js.drop_targets = engine.drop_targets(live.realm);
+        doc.js.listening = engine.listening(live.realm);
         doc.js.scroll = crate::Scroll::of(&engine, live.realm);
         doc.js.errors = engine.errors_of(live.realm);
         doc.summary.errors = doc.js.errors.len();

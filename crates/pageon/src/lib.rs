@@ -207,8 +207,8 @@ pub(crate) struct JsState {
     pub(crate) modals: Vec<NodeId>,
     /// Custom elements whose definition ran (`:defined`).
     pub(crate) defined: Vec<NodeId>,
-    /// Elements listening for `drop` (they get refs: drag onto them, drop files on them).
-    pub(crate) drop_targets: Vec<NodeId>,
+    /// Elements that scripts listen on for a press or for `drop`: they get refs.
+    pub(crate) listening: pageon_js::Listening,
     pub(crate) focused: Option<NodeId>,
     pub(crate) pending_requests: usize,
     /// The viewport's scroll offset, and scroll containers' offsets.
@@ -703,9 +703,9 @@ impl Document {
         &self.js.modals
     }
 
-    /// The elements listening for `drop` when the page settled.
-    pub(crate) fn drop_targets(&self) -> &[NodeId] {
-        &self.js.drop_targets
+    /// The elements that scripts listened on when the page settled.
+    pub(crate) fn listening(&self) -> &pageon_js::Listening {
+        &self.js.listening
     }
 
     /// The element focused when the page settled.

@@ -36,7 +36,7 @@ pub use dom::scroll::{Amount, Scroller, Wheeled};
 pub use dom::session::{HistoryOp, State as SavedState};
 pub use dom::validation::Blocked;
 pub use dom::webmcp::{Api as ToolApi, READY_TIMEOUT_MS, ToolInfo};
-pub use engine::{CanvasPicture, Engine, Limits, RealmConfig, ScrollOffsets, Settled};
+pub use engine::{CanvasPicture, Engine, Limits, Listening, RealmConfig, ScrollOffsets, Settled};
 pub use eval::{Arg, Handle, PromiseState, Thrown};
 pub use modules::{ScriptKind, script_kind};
 pub use realm::{Dialog, LayoutCause, MAX_PER_ACTION, NavRequest, Target};

@@ -6,6 +6,10 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- What a script made clickable has a ref: `clickable e4 "Berlin"`. Elements with a listener or handler for a click or press, and those where the hand cursor starts, are listed: table rows, column headers, cards, accordion headings, icons and items of a list that listens for them. A card's content follows below its line. Before, only an `onclick` attribute counted.
+
 ### Fixed
 
 - Python: the wheel also installs on free-threaded CPython 3.14 and 3.15 (`3.14t`, `3.15t`). `uv` can pick these by itself; before, it installed pageon there without the browser.

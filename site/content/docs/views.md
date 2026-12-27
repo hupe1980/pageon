@@ -54,6 +54,9 @@ inside them.
   become digits of the price: `$4<sup>99</sup>` reads `$4 99`.
 - **Progress bars and meters** are lines without a ref: `progressbar "Upload" ="25%"`,
   `meter "Stars" ="3/5"`.
+- **Clickable elements** that are no button or link are `clickable eN "Berlin"`: a script listens
+  on them for a click, or the hand cursor starts there. A card or a heading that takes clicks has
+  its content on the lines below, one level deeper.
 - **Drop targets** (columns, drop zones) are `droptarget eN "Done"`, under their heading.
 
 ## Refs

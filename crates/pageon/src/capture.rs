@@ -147,7 +147,7 @@ struct DocumentKey {
     scroll: (f32, f32),
     modals: Vec<NodeId>,
     focused: Option<NodeId>,
-    drop_targets: Vec<NodeId>,
+    listening: pageon_js::Listening,
 }
 
 impl Key {
@@ -164,7 +164,7 @@ impl Key {
                     scroll: l.viewport_scroll(),
                     modals: d.modals().to_vec(),
                     focused: d.focused(),
-                    drop_targets: d.drop_targets().to_vec(),
+                    listening: d.listening().clone(),
                 });
                 layouts.push(layout);
                 FrameKey {
@@ -349,7 +349,9 @@ fn document(
     let mut facts: Vec<Facts> = Vec::new();
     let mut read = l.snapshot_style_reader();
     let mut rows = Vec::new();
-    let drops: HashSet<NodeId> = doc.drop_targets().iter().copied().collect();
+    let set = |nodes: &[NodeId]| nodes.iter().copied().collect::<HashSet<_>>();
+    let drops = set(&doc.listening().drops);
+    let presses = set(&doc.listening().presses);
     let mut covered = Vec::new();
     let mut items = crate::disclosure::Items::new();
     let closed = crate::disclosure::closed(dom, l);
@@ -401,7 +403,7 @@ fn document(
                         nodes.input_value.index.push(idx);
                         nodes.input_value.value.push(s.id(&v));
                     }
-                    let clicks = clickable(n);
+                    let clicks = clickable(n) || presses.contains(&id);
                     if clicks {
                         nodes.is_clickable.index.push(idx);
                     }
@@ -415,11 +417,6 @@ fn document(
                     let drops = n.attr("ondrop").is_some() || drops.contains(&id);
                     if drops {
                         nodes.is_drop_target.index.push(idx);
-                    }
-                    if (clicks || drops || controls.contains(&id))
-                        && let Some(by) = l.covered_by(id)
-                    {
-                        covered.push((idx, backend(fi, by)));
                     }
                     if let Some(mut f) = element_facts(l, id, &mut read) {
                         // Text in a picture is seen where the picture is: parts of an SVG have
@@ -435,6 +432,14 @@ fn document(
                             if let Some(r) = picture.filter(|_| svg(n)).and_then(|p| l.box_of(p)) {
                                 f.bounds = [r.x, r.y, r.width, r.height].map(f64::from);
                             }
+                        }
+                        // Where the hand cursor starts, a person clicks as well.
+                        let hand = |f: &Facts| f.styles[CURSOR] == "pointer";
+                        let starts = hand(&f) && !parent_facts.is_some_and(|p| hand(&facts[p]));
+                        if (clicks || drops || starts || controls.contains(&id))
+                            && let Some(by) = l.covered_by(id)
+                        {
+                            covered.push((idx, backend(fi, by)));
                         }
                         let slot = facts.len();
                         facts.push(f);
@@ -579,6 +584,9 @@ fn input_value(dom: &pageon_dom::Dom, id: NodeId) -> Option<String> {
     }
     None
 }
+
+/// The column of `cursor` in the snapshot's styles.
+const CURSOR: usize = 4;
 
 /// Responds to clicks without script: interactive elements and inline `onclick` handlers.
 fn clickable(n: &pageon_dom::Node) -> bool {
