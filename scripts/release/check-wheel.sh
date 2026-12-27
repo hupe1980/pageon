@@ -11,6 +11,7 @@ unset PAGEON_BIN
 # pip accepts a compatible filename even if the embedded WHEEL metadata disagrees.
 "$(uv python find 3.13)" -I - "$1" "${TARGET:-}" <<'PY'
 from email.parser import BytesParser
+from itertools import product
 from pathlib import Path
 import platform
 import sys
@@ -18,21 +19,22 @@ import zipfile
 
 wheel, target = Path(sys.argv[1]), sys.argv[2]
 tag = "-".join(wheel.stem.split("-")[-3:])
-if not tag.startswith("cp311-abi3-"):
-    sys.exit(f"expected a CPython 3.11 stable ABI wheel, got {tag}")
+python, abi, system = tag.split("-")
+if (python, abi) != ("cp311.cp314.cp315", "abi3.abi3t.cp314t"):
+    sys.exit(f"expected a wheel for every supported CPython, got {tag}")
 if target:
     expected = {
         "x86_64-unknown-linux-gnu": ("Linux", "x86_64", "manylinux_2_35_x86_64"),
         "aarch64-unknown-linux-gnu": ("Linux", "aarch64", "manylinux_2_35_aarch64"),
         "aarch64-apple-darwin": ("Darwin", "arm64", "macosx_13_0_arm64"),
     }
-    actual = (platform.system(), platform.machine(), tag.split("-")[-1])
+    actual = (platform.system(), platform.machine(), system)
     if expected.get(target) != actual:
         sys.exit(f"wrong host or wheel for {target}: {actual}")
 with zipfile.ZipFile(wheel) as archive:
     metadata, = (name for name in archive.namelist() if name.endswith(".dist-info/WHEEL"))
     declared = BytesParser().parsebytes(archive.read(metadata)).get_all("Tag")
-    if declared != [tag]:
+    if set(declared) != {"-".join(t) for t in product(*(p.split(".") for p in tag.split("-")))}:
         sys.exit(f"wheel tags disagree: filename {tag}, metadata {declared}")
 print(f"Verified {tag}")
 PY
@@ -41,8 +43,8 @@ mkdir "$root/empty" "$root/decoy"
 printf '#!/bin/sh\nexit 42\n' > "$root/decoy/pageon"
 chmod +x "$root/decoy/pageon"
 
-# The extension uses the CPython 3.11 stable ABI. Test the floor and a newer interpreter.
-for version in 3.11 3.13; do
+# The floor and a newer interpreter for `abi3`, then one for each free-threaded build.
+for version in 3.11 3.13 3.14t 3.15t; do
   envdir="$root/$version"
   "$(uv python find "$version")" -m venv "$envdir"
   python="$envdir/bin/python"
@@ -59,11 +61,14 @@ for version in 3.11 3.13; do
       PATH="$root/$path" "$python" -I -W error - <<'PY'
 from pathlib import Path
 import subprocess
+import sys
 import sysconfig
 
 from pageon import Browser, __version__
 
 cli = Path(sysconfig.get_path("scripts")) / "pageon"
+if sysconfig.get_config_var("Py_GIL_DISABLED"):
+    assert not sys._is_gil_enabled(), "importing pageon switched the GIL back on"
 assert subprocess.check_output([cli, "--version"], text=True).strip() == f"pageon {__version__}"
 with Browser(allow_files=True) as browser:
     tab = browser.open("./index.html")

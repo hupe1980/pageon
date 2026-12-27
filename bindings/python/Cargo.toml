@@ -18,7 +18,8 @@ doctest = false
 
 [dependencies]
 pageon-agent.workspace = true
-pyo3 = { version = "0.30", features = ["abi3-py311"] }
+# Three builds: `abi3` (3.11+), 3.14t, and `abi3t` (3.15+, free-threaded or not).
+pyo3 = { version = "0.30", features = ["abi3-py311", "abi3t-py315"] }
 
 [lints]
 workspace = true

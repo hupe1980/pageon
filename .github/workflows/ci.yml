@@ -103,9 +103,9 @@ jobs:
           uv run --locked --no-sync python -m pageon_bench.journeys --binary ../target/debug/pageon --case confirm --surface cli
       - name: Install a self-contained wheel and check browser selection
         run: |
-          uv run --no-project --python 3.13 --with maturin==1.16.0 \
+          uv python install 3.11 3.13 3.14t 3.15t
+          uv run --no-project --python 3.13 --with maturin==1.16.0 --with wheel==0.48.0 \
             scripts/release/build-wheel.sh "target/debug/pageon" dev "$RUNNER_TEMP/wheel"
-          uv python install 3.11 3.13
           scripts/release/check-wheel.sh "$RUNNER_TEMP"/wheel/*.whl "target/debug/pageon"
 
       - name: Verify all offline journeys twice (Linux x86_64)

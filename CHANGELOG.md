@@ -6,6 +6,10 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Fixed
+
+- Python: the wheel also installs on free-threaded CPython 3.14 and 3.15 (`3.14t`, `3.15t`). `uv` can pick these by itself; before, it installed pageon there without the browser.
+
 ## [0.14.0] - 2026-12-27
 
 ### Breaking changes

@@ -4,7 +4,7 @@ pageon is a sandboxed headless browser for AI agents. From Python, open a page, 
 
 ## Install
 
-Install from [PyPI](https://pypi.org/project/pageon/) with CPython 3.11 or newer.
+Install from [PyPI](https://pypi.org/project/pageon/) with CPython 3.11 or newer, or a free-threaded build from 3.14.
 
 ```sh
 python -m pip install pageon

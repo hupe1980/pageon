@@ -120,6 +120,7 @@ def test_browse_and_log_in(shop: Path, sandbox: bool, monkeypatch: pytest.Monkey
 def test_errors_are_clear(shop: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.delenv("PAGEON_BIN", raising=False)
     monkeypatch.setenv("PATH", str(tmp_path))
+    monkeypatch.setattr("sysconfig.get_path", lambda name: str(tmp_path))
     with pytest.raises(pageon.PageonError, match="PAGEON_BIN"):
         Browser()
     with pytest.raises(pageon.PageonError, match="not found"):

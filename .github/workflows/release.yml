@@ -106,9 +106,9 @@ jobs:
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
       - name: Install a self-contained wheel and check browser selection
         run: |
-          uv run --no-project --python 3.13 --with maturin==1.16.0 \
+          uv python install 3.11 3.13 3.14t 3.15t
+          uv run --no-project --python 3.13 --with maturin==1.16.0 --with wheel==0.48.0 \
             scripts/release/build-wheel.sh "target/$TARGET/dist/pageon" dist "$RUNNER_TEMP/wheel"
-          uv python install 3.11 3.13
           scripts/release/check-wheel.sh "$RUNNER_TEMP"/wheel/*.whl "target/$TARGET/dist/pageon"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:

@@ -12,7 +12,7 @@ as a child process behind a small, typed API: `Browser` for scripts and threads,
 
 ## Install
 
-Use CPython 3.11 or newer; its free-threaded builds have no wheel yet. Install pageon in the environment where your agent runs. The platform wheels include the matching browser.
+Use CPython 3.11 or newer, or a free-threaded build from 3.14. Install pageon in the environment where your agent runs. The platform wheels include the matching browser.
 
 ```sh
 python -m pip install pageon
