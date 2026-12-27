@@ -114,7 +114,8 @@ pub use sandbox::{
 pub use secrets::{Secret, Secrets};
 pub use session::Session;
 pub use tab::{
-    Action, ActionError, At, Direction, Download, Outcome, Reason, ScrollBy, Settle, Status, Tab,
+    Action, ActionError, At, Direction, Download, OpenedTab, Outcome, Popup, Reason, ScrollBy,
+    Settle, Status, Tab,
 };
 
 use std::rc::Rc;

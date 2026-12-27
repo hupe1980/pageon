@@ -192,6 +192,16 @@ impl Log {
         }
     }
 
+    /// Where the streams end now.
+    fn cursor(&self) -> Cursor {
+        Cursor {
+            exchanges: self.exchanges.len(),
+            clock: self.clock.len(),
+            random: self.random.len(),
+            realtime: self.realtime.len(),
+        }
+    }
+
     /// The log as it was when step `k` ended (streams and steps cut there).
     pub fn cut(&self, k: usize) -> Option<Log> {
         self.validate().ok()?;
@@ -250,6 +260,8 @@ pub struct Recording<E: Env> {
     full: std::cell::Cell<bool>,
     /// Begun exchanges: ticket → (the log slot kept for it, the request, the page's clock).
     begun: RefCell<std::collections::HashMap<u64, Begun>>,
+    /// The last step was re-run and its window did not load when it was recorded.
+    no_window: std::cell::Cell<bool>,
 }
 
 /// A begun exchange: the log slot kept for it, the request, and the page's clock then.
@@ -260,6 +272,8 @@ struct Resume {
     /// Serve from the log (no egress), or ask `inner` (a live check).
     serve: bool,
     checked: usize,
+    /// The step is checked and its window loads.
+    window: bool,
     next: usize,
     clock: usize,
     random: usize,
@@ -298,6 +312,7 @@ impl<E: Env> Recording<E> {
             body_bytes: std::cell::Cell::new(0),
             full: std::cell::Cell::new(false),
             begun: RefCell::default(),
+            no_window: std::cell::Cell::new(false),
         }
     }
 
@@ -339,6 +354,7 @@ impl<E: Env> Recording<E> {
         *self.resume.borrow_mut() = Some(Resume {
             serve,
             checked: 0,
+            window: false,
             next: 0,
             clock: 0,
             random: 0,
@@ -919,7 +935,37 @@ impl<E: Env> Recorder for Recording<E> {
         self.full.get()
     }
 
+    fn window_loads(&self) -> bool {
+        !self.no_window.get()
+    }
+
+    fn window_loaded(&self) {
+        let mut resume = self.resume.borrow_mut();
+        let mut log = self.log.borrow_mut();
+        if let Some(r) = resume.as_mut() {
+            if !r.window || self.divergence.borrow().is_some() {
+                return;
+            }
+            if r.serve && r.next != log.steps[r.checked].at.exchanges {
+                let _ = self.request_miss(r, "missing request");
+                return;
+            }
+            r.window = false;
+            r.checked += 1;
+            if r.checked >= log.steps.len() {
+                *resume = None;
+            }
+        } else if !self.off() {
+            let at = log.cursor();
+            if let Some(last) = log.steps.last_mut() {
+                last.at = at;
+                last.window = true;
+            }
+        }
+    }
+
     fn step(&self, mut step: Step) {
+        self.no_window.set(false);
         if self.off() && !self.replaying() {
             return;
         }
@@ -930,7 +976,12 @@ impl<E: Env> Recorder for Recording<E> {
             }
             let i = r.checked;
             let log = self.log.borrow();
-            if r.serve && r.next != log.steps[i].at.exchanges {
+            if r.window {
+                let _ = self.request_miss(r, "missing window");
+                return;
+            }
+            let window = log.steps[i].window;
+            if r.serve && r.next != log.steps[i].at.exchanges && !window {
                 let _ = self.request_miss(r, "missing request");
                 return;
             }
@@ -972,7 +1023,10 @@ impl<E: Env> Recorder for Recording<E> {
                     return;
                 }
             }
-            if let Some(r) = resume.as_mut() {
+            self.no_window.set(!window);
+            if window {
+                r.window = true;
+            } else {
                 r.checked += 1;
                 if r.checked >= log.steps.len() {
                     *resume = None; // all re-run: record on
@@ -982,12 +1036,7 @@ impl<E: Env> Recorder for Recording<E> {
         }
         drop(resume);
         let mut log = self.log.borrow_mut();
-        step.at = Cursor {
-            exchanges: log.exchanges.len(),
-            clock: log.clock.len(),
-            random: log.random.len(),
-            realtime: log.realtime.len(),
-        };
+        step.at = log.cursor();
         log.steps.push(step);
     }
 
@@ -1122,6 +1171,42 @@ mod steps_tests {
         rec.random_u64().unwrap();
         rec.step(step("click e1", "h1"));
         rec.log()
+    }
+
+    /// A window's requests belong to the step that opened it, and are served with it. A step
+    /// that opened none when it was recorded opens none when it is re-run.
+    #[test]
+    fn a_window_loads_with_its_step() {
+        let mut two = site();
+        two.exchanges.truncate(2);
+        let rec = Recording::new(Replay::new(two));
+        rec.fetch(&Request::get("https://a.test/")).unwrap();
+        rec.step(step("open https://a.test/", "h0"));
+        assert!(rec.window_loads());
+        rec.step(step("click e1", "h1"));
+        rec.fetch(&Request::get("https://a.test/2")).unwrap();
+        rec.window_loaded();
+        let log = rec.log();
+        assert_eq!(log.steps[1].at.exchanges, 2);
+        for upto in [0, 1] {
+            let r = Recording::resume(log.clone(), upto, Nothing, true).unwrap();
+            r.fetch(&Request::get("https://a.test/")).unwrap();
+            r.step(step("open https://a.test/", "h0"));
+            assert!(!r.window_loads());
+            if upto == 1 {
+                r.step(step("click e1", "h1"));
+                assert!(r.window_loads() && r.replaying());
+                r.fetch(&Request::get("https://a.test/2")).unwrap();
+                r.window_loaded();
+            }
+            assert!(!r.replaying() && r.divergence().is_none());
+        }
+        let r = Recording::resume(log, 1, Nothing, true).unwrap();
+        r.fetch(&Request::get("https://a.test/")).unwrap();
+        r.step(step("open https://a.test/", "h0"));
+        r.step(step("click e1", "h1"));
+        r.window_loaded();
+        assert!(r.divergence().is_some());
     }
 
     #[test]

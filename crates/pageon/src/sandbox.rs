@@ -1193,6 +1193,31 @@ impl<E: Env> Sandbox<E> {
         r
     }
 
+    /// Loads the window the last action in tab `id` opened (see [`crate::Tab::popup`]).
+    pub(crate) fn popup_tab(
+        &mut self,
+        id: u32,
+        handle: u32,
+    ) -> Option<Result<crate::protocol::PopupLoaded, LoadError>> {
+        if self.env.recorder().is_some_and(|r| !r.window_loads()) {
+            return None;
+        }
+        let grant = self.tabs.get(&id).cloned().unwrap_or_default();
+        let r: Option<Result<_, LoadError>> = match self.call(Op::Popup { tab: id, handle }) {
+            Ok(r) => r,
+            Err(e) => return Some(Err(LoadError::Sandbox(e.to_string()))),
+        };
+        if r.is_some()
+            && let Some(rec) = self.env.recorder()
+        {
+            rec.window_loaded();
+        }
+        if let Some(Ok(crate::protocol::PopupLoaded::Tab(new, _))) = &r {
+            self.tabs.insert(*new, grant);
+        }
+        r
+    }
+
     /// Handles one CDP client message in the content process; returns the
     /// messages to send back. The CDP session starts with the first message, with `options`.
     pub fn cdp(
@@ -1877,6 +1902,7 @@ impl Serving {
                 step: None,
             },
             Op::Observe { tab: t, .. }
+            | Op::Popup { tab: t, .. }
             | Op::View { tab: t, .. }
             | Op::Read { tab: t, .. }
             | Op::Audit { tab: t }

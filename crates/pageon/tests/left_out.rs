@@ -96,7 +96,7 @@ fn markdown_reads_what_a_click_opens_and_counts_the_rest() {
         "{all}"
     );
     assert!(
-        all.ends_with("@left-out 2 fields, 7 hidden words (options hidden; fields: the ax view)"),
+        all.ends_with("@left-out 2 fields, 6 hidden words (options hidden; fields: the ax view)"),
         "{all}"
     );
     // Nothing left out, nothing said.
@@ -161,6 +161,7 @@ fn a_cut_keeps_whole_lines_and_the_marks() {
 }
 
 #[test]
+#[allow(clippy::disallowed_methods)] // a bound on real time
 fn many_controls_over_one_huge_menu_cost_little() {
     let links: String = (0..2000)
         .map(|i| format!("<a href=#{i}>Link {i}</a>"))

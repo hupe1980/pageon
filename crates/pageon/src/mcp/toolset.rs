@@ -948,8 +948,14 @@ fn with_state(b: &mut dyn Backend, t: String, o: &Outcome) -> Vec<Value> {
                 .join(", ")
         ));
     }
+    let opened = o.opened.as_ref().and_then(|t| t.tab.clone());
+    if let Some(t) = &opened {
+        text_t.push_str(&format!(
+            "\nThe click opened a page in tab {t}: go to it with switch_tab."
+        ));
+    }
     let mut content = vec![text(&text_t)];
-    let changes: Vec<Value> = o
+    let mut changes: Vec<Value> = o
         .downloads
         .iter()
         .flat_map(|d| {
@@ -960,7 +966,8 @@ fn with_state(b: &mut dyn Backend, t: String, o: &Outcome) -> Vec<Value> {
             ]
         })
         .collect();
-    if !changes.is_empty() {
+    changes.extend(opened.map(|t| json!({"type": "tab_opened", "tab_id": t})));
+    if !changes.is_empty() || o.closed {
         content.push(state(b, changes));
     }
     content

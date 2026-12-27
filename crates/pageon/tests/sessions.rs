@@ -974,6 +974,30 @@ fn formatting_checks_and_session_name_are_not_startup_options() {
     assert!(ok(&pageon(&dir, &["-s", "local", "view", "text"])).contains("Signed in"));
 }
 
+/// A program that starts pageon while it opens a pipe elsewhere can pass that pipe on. The
+/// session must not keep it: the program would wait for its end as long as the session runs.
+#[test]
+fn a_session_keeps_no_pipe_of_the_program_that_started_it() {
+    let dir = Dir::new("fds");
+    private(&dir.0);
+    let page = page_file(&dir);
+    let mut cmd = std::process::Command::new("/bin/sh");
+    cmd.args(["-c", "\"$0\" open \"$1\" --allow-files 7>&1 >/dev/null"])
+        .arg(env!("CARGO_BIN_EXE_pageon"))
+        .arg(&page)
+        .env("PAGEON_SESSIONS", &dir.0)
+        .env_remove("PAGEON_SESSION");
+    let (send, ended) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        let _ = send.send(cmd.output().is_ok_and(|o| o.status.success()));
+    });
+    let ended = ended.recv_timeout(std::time::Duration::from_secs(30));
+    assert!(ok(&pageon(&dir, &["view", "text"])).contains("Shop"));
+    ok(&pageon(&dir, &["close"]));
+    let _ = std::fs::remove_file(page);
+    assert_eq!(ended, Ok(true));
+}
+
 #[test]
 fn simultaneous_first_opens_leave_the_successful_session_running() {
     let dir = Dir::new("race");

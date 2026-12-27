@@ -12645,6 +12645,24 @@ fn get__Window__customElements(scope: &mut v8::PinScope, args: v8::FunctionCallb
 }
 
 #[allow(non_snake_case, unused_variables, clippy::let_unit_value, clippy::unit_arg)]
+fn op__Window__close(scope: &mut v8::PinScope, args: v8::FunctionCallbackArguments, mut rv: v8::ReturnValue) {
+    cv::call(scope, &args, &mut rv, |cx, args| {
+        let this = Obj::Window;
+        let r: () = crate::dom::window::close(cx, this)?;
+        cx.ret(r)
+    });
+}
+
+#[allow(non_snake_case, unused_variables, clippy::let_unit_value, clippy::unit_arg)]
+fn get__Window__closed(scope: &mut v8::PinScope, args: v8::FunctionCallbackArguments, mut rv: v8::ReturnValue) {
+    cv::call(scope, &args, &mut rv, |cx, args| {
+        let this = Obj::Window;
+        let r: bool = crate::dom::window::get_closed(cx, this)?;
+        cx.ret(r)
+    });
+}
+
+#[allow(non_snake_case, unused_variables, clippy::let_unit_value, clippy::unit_arg)]
 fn op__Window__focus(scope: &mut v8::PinScope, args: v8::FunctionCallbackArguments, mut rv: v8::ReturnValue) {
     cv::call(scope, &args, &mut rv, |cx, args| {
         let this = Obj::Window;
@@ -12686,6 +12704,26 @@ fn get__Window__top(scope: &mut v8::PinScope, args: v8::FunctionCallbackArgument
         let this = Obj::Window;
         let r: Option<Obj> = crate::dom::window::get_top(cx, this)?;
         cx.ret(r)
+    });
+}
+
+#[allow(non_snake_case, unused_variables, clippy::let_unit_value, clippy::unit_arg)]
+fn get__Window__opener(scope: &mut v8::PinScope, args: v8::FunctionCallbackArguments, mut rv: v8::ReturnValue) {
+    cv::call(scope, &args, &mut rv, |cx, args| {
+        let this = Obj::Window;
+        let r: Value = crate::dom::window::get_opener(cx, this)?;
+        cx.ret(r)
+    });
+}
+
+#[allow(non_snake_case, unused_variables, clippy::let_unit_value, clippy::unit_arg)]
+fn set__Window__opener(scope: &mut v8::PinScope, args: v8::FunctionCallbackArguments, mut rv: v8::ReturnValue) {
+    cv::call(scope, &args, &mut rv, |cx, args| {
+        let this = Obj::Window;
+        let v = args.get(0);
+        let a0: Value = cv::value(cx, v);
+        crate::dom::window::set_opener(cx, this, a0)?;
+        cx.ret(())
     });
 }
 
@@ -39899,11 +39937,15 @@ pub fn external_refs(out: &mut Vec<v8::ExternalReference>) {
     out.push(v8::ExternalReference { function: set__Window__location.map_fn_to() });
     out.push(v8::ExternalReference { function: get__Window__history.map_fn_to() });
     out.push(v8::ExternalReference { function: get__Window__customElements.map_fn_to() });
+    out.push(v8::ExternalReference { function: op__Window__close.map_fn_to() });
+    out.push(v8::ExternalReference { function: get__Window__closed.map_fn_to() });
     out.push(v8::ExternalReference { function: op__Window__focus.map_fn_to() });
     out.push(v8::ExternalReference { function: op__Window__blur.map_fn_to() });
     out.push(v8::ExternalReference { function: get__Window__frames.map_fn_to() });
     out.push(v8::ExternalReference { function: get__Window__length.map_fn_to() });
     out.push(v8::ExternalReference { function: get__Window__top.map_fn_to() });
+    out.push(v8::ExternalReference { function: get__Window__opener.map_fn_to() });
+    out.push(v8::ExternalReference { function: set__Window__opener.map_fn_to() });
     out.push(v8::ExternalReference { function: get__Window__parent.map_fn_to() });
     out.push(v8::ExternalReference { function: get__Window__frameElement.map_fn_to() });
     out.push(v8::ExternalReference { function: op__Window__open.map_fn_to() });
@@ -44301,11 +44343,14 @@ pub fn templates(scope: &mut v8::PinScope<'_, '_, ()>) -> Vec<v8::Global<v8::Fun
         cv::accessor(scope, inst, "location", get__Window__location, Some(set__Window__location.map_fn_to()));
         cv::accessor(scope, inst, "history", get__Window__history, None);
         cv::accessor(scope, inst, "customElements", get__Window__customElements, None);
+        cv::method(scope, inst.into(), "close", op__Window__close, 0);
+        cv::accessor(scope, inst, "closed", get__Window__closed, None);
         cv::method(scope, inst.into(), "focus", op__Window__focus, 0);
         cv::method(scope, inst.into(), "blur", op__Window__blur, 0);
         cv::accessor(scope, inst, "frames", get__Window__frames, None);
         cv::accessor(scope, inst, "length", get__Window__length, None);
         cv::accessor(scope, inst, "top", get__Window__top, None);
+        cv::accessor(scope, inst, "opener", get__Window__opener, Some(set__Window__opener.map_fn_to()));
         cv::accessor(scope, inst, "parent", get__Window__parent, None);
         cv::accessor(scope, inst, "frameElement", get__Window__frameElement, None);
         cv::method(scope, inst.into(), "open", op__Window__open, 0);

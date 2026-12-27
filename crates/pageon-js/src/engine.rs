@@ -1861,7 +1861,9 @@ impl Engine {
             sh.now - sh.origin
         };
         if let Some(r) = self.realm(realm) {
-            r.st.borrow_mut().history.activated_at = Some(now);
+            let mut st = r.st.borrow_mut();
+            st.history.activated_at = Some(now);
+            st.history.opened_window = false;
         }
     }
 
@@ -3059,6 +3061,7 @@ pub(crate) fn new_realm(
             net: cfg.net,
             navigation: None,
             dialogs: Vec::new(),
+            opener: None,
             popups: Vec::new(),
             blocked: Vec::new(),
             sheets: Default::default(),

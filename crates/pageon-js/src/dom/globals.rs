@@ -107,22 +107,89 @@ pub mod window {
         )
     }
 
-    /// `window.open()`: the URL is reported to the caller as a popup; there is no script
-    /// access to other windows, so it returns `null`.
+    /// `window.open()`: the first call within a user activation opens a window in a new tab,
+    /// which the page sees as a cross-origin window; every other one is only reported, and
+    /// returns `null` as a browser that blocks it.
     pub fn open(
         cx: &mut Cx<'_, '_, '_>,
         _this: Obj,
         url: String,
-        _target: String,
-        _features: String,
+        target: String,
+        features: String,
     ) -> R<Option<Obj>> {
-        if !url.trim().is_empty()
-            && let Some(u) = crate::dom::resolve_url(cx, &url)
-            && !crate::dom::sandbox_blocks(cx, |s| s.popups, "allow-popups", "window.open")
-        {
-            cx.st().push_popup(u);
+        use crate::dom::input::{Chosen, chosen, navigate};
+        let named = !url.trim().is_empty();
+        let to = if named {
+            crate::dom::resolve_url(cx, &url).ok_or_else(|| {
+                Error::dom(
+                    "SyntaxError",
+                    format!("Unable to open a window with invalid URL '{url}'."),
+                )
+            })?
+        } else {
+            "about:blank".to_string()
+        };
+        match chosen(
+            cx,
+            Some(&target)
+                .filter(|t| !t.trim().is_empty())
+                .map_or(Some("_blank"), |t| Some(t)),
+        ) {
+            Chosen::This => {
+                if named {
+                    navigate(cx, &to, false);
+                }
+                return Ok(Some(Obj::Window));
+            }
+            Chosen::Frame => return Ok(None),
+            Chosen::Window => {}
         }
-        Ok(None)
+        if let Some(w) = crate::frames::window::opened(cx, target.trim()) {
+            if named {
+                crate::frames::window::go(cx, w, to);
+            }
+            return Ok(Some(Obj::Frame(w, crate::cv::Part::Window)));
+        }
+        if to.starts_with("javascript:")
+            || crate::dom::sandbox_blocks(cx, |s| s.popups, "allow-popups", "window.open")
+        {
+            return Ok(None);
+        }
+        let opener = !features.split([',', ' ']).any(|f| {
+            let f = f.trim().to_ascii_lowercase();
+            let (k, v) = f.split_once('=').unwrap_or((&f, ""));
+            matches!(k, "noopener" | "noreferrer") && !matches!(v, "0" | "no" | "false")
+        });
+        let name = Some(target.trim()).filter(|t| !t.eq_ignore_ascii_case("_blank"));
+        let request = crate::NavRequest::get(to, false);
+        let w = crate::frames::open_window(cx, request, name.unwrap_or_default(), opener);
+        Ok(w.filter(|_| opener)
+            .map(|w| Obj::Frame(w, crate::cv::Part::Window)))
+    }
+
+    pub fn close(cx: &mut Cx<'_, '_, '_>, _this: Obj) -> R<()> {
+        crate::frames::window::close(cx);
+        Ok(())
+    }
+
+    pub fn get_closed(cx: &mut Cx<'_, '_, '_>, _this: Obj) -> R<bool> {
+        Ok(crate::frames::window::closed(cx))
+    }
+
+    pub fn get_opener(cx: &mut Cx<'_, '_, '_>, _this: Obj) -> R<Value> {
+        if let Some(v) = cx.st().opener.clone() {
+            return Ok(v);
+        }
+        let v: v8::Local<'_, v8::Value> = match crate::frames::window::opener(cx) {
+            Some(Obj::Frame(w, part)) => crate::frames::wrap(cx, w, part).into(),
+            _ => v8::null(cx.scope).into(),
+        };
+        Ok(cx.keep(v))
+    }
+
+    pub fn set_opener(cx: &mut Cx<'_, '_, '_>, _this: Obj, v: Value) -> R<()> {
+        cx.st().opener = Some(v);
+        Ok(())
     }
 
     pub fn get_window(_cx: &mut Cx<'_, '_, '_>, _this: Obj) -> R<Obj> {

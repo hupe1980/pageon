@@ -433,6 +433,33 @@ def test_tabs_keep_their_pages(shop: Path, sandbox: bool) -> None:
 
 
 @pytest.mark.parametrize("sandbox", [True, False])
+def test_a_popup_is_a_tab_until_it_closes_itself(tmp_path: Path, sandbox: bool) -> None:
+    shop = (
+        "<button onclick=\"open('https://id.test/')\">Sign in</button><p id=o>out</p>"
+        "<script>onmessage = e => o.textContent = e.data</script>"
+    )
+    login = "<button onclick=\"opener.postMessage('signed in', '*'); close()\">Go on</button>"
+    log = {
+        "version": 1,
+        "user_agent": "",
+        "exchanges": [_html("https://shop.test/", shop), _html("https://id.test/", login)],
+        "clock": [1_800_000_000_000 + i * 1000 for i in range(256)],
+        "random": list(range(1, 65)),
+    }
+    rec = tmp_path / "popup.rec.json"
+    rec.write_text(json.dumps(log))
+    with Browser(replay=rec, sandbox=sandbox, binary=BIN) as browser:
+        home = browser.open("https://shop.test/")
+        outcome = home.click(ref(home.observe(full=True), "button", "Sign in"))
+        assert outcome.opened == "t2" and not outcome.closed
+        window = browser.tabs[-1]
+        assert window.id == "t2"
+        outcome = window.click(ref(window.observe(full=True), "button", "Go on"))
+        assert outcome.closed and "signed in" in outcome.observation
+        assert browser.tabs == [home]
+
+
+@pytest.mark.parametrize("sandbox", [True, False])
 def test_drag_moves_a_card(tmp_path: Path, sandbox: bool) -> None:
     board = (
         "<style>section{display:block;min-height:80px}</style>"
@@ -1084,3 +1111,21 @@ def test_data_and_extract_with_refs_that_act(tmp_path: Path) -> None:
         assert "Cart: SKU-03" in tab.view("text")
         with pytest.raises(ActionError):
             tab.extract({"items": "a", "x": 1})
+
+
+def test_markdown_counts_what_it_leaves_out(tmp_path: Path) -> None:
+    page = "<nav><a href=/lamps>Lamps</a></nav><main><h1>Shop</h1><p>Open daily.</p></main>"
+    log = {
+        "version": 1,
+        "user_agent": "",
+        "exchanges": [_html("https://shop.test/", page)],
+        "clock": [1_800_000_000_000 + i * 1000 for i in range(256)],
+        "random": list(range(1, 65)),
+    }
+    rec = tmp_path / "left.rec.json"
+    rec.write_text(json.dumps(log))
+    with Browser(replay=rec, binary=BIN) as browser:
+        tab = browser.open("https://shop.test/")
+        short = tab.view()
+        assert "Lamps" not in short and "whole_page" in short.splitlines()[-1]
+        assert "Lamps" in tab.view(whole_page=True)

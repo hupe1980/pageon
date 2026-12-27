@@ -343,6 +343,13 @@ class AsyncBrowser:
         content = result.get("structuredContent", {})
         if "tabs" in content:
             self._keep([t["id"] for t in content["tabs"]], [t["id"] for t in content["tabs"] if t["current"]])
+        outcome = content.get("outcome")
+        if isinstance(outcome, dict):
+            if outcome.get("closed") and self._current is not None:
+                self._tabs.pop(self._current, None)
+            opened = (outcome.get("opened") or {}).get("tab")
+            if opened:
+                self._tabs.setdefault(opened, AsyncTab(self, opened))
         if "tab" in content:
             self._tabs.setdefault(content["tab"], AsyncTab(self, content["tab"]))
             self._current = content["tab"]

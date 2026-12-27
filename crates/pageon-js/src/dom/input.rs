@@ -500,7 +500,7 @@ fn click_ex_inner(
             if matches!(tag(cx, c).as_str(), "a" | "area")
                 && let Some(href) = attr(cx, c, "href")
             {
-                follow_link(cx, &href, Some("_blank"));
+                follow_link(cx, c, &href, Some("_blank"));
                 break;
             }
             cur = cx.dom().parent(c);
@@ -523,7 +523,7 @@ pub(crate) fn activate(cx: &mut Cx<'_, '_, '_>, el: NodeId) -> R<()> {
             match t.as_str() {
                 "a" | "area" => {
                     if let Some(href) = attr(cx, c, "href") {
-                        follow_link(cx, &href, attr(cx, c, "target").as_deref());
+                        follow_link(cx, c, &href, attr(cx, c, "target").as_deref());
                         return Ok(());
                     }
                 }
@@ -619,7 +619,7 @@ fn base_url(cx: &Cx<'_, '_, '_>) -> Option<url::Url> {
     crate::dom::document_base(cx)
 }
 
-fn follow_link(cx: &mut Cx<'_, '_, '_>, href: &str, target: Option<&str>) {
+fn follow_link(cx: &mut Cx<'_, '_, '_>, link: NodeId, href: &str, target: Option<&str>) {
     let href = href.trim();
     if let Some(code) = href.strip_prefix("javascript:") {
         run_javascript_url(cx, code);
@@ -634,7 +634,8 @@ fn follow_link(cx: &mut Cx<'_, '_, '_>, href: &str, target: Option<&str>) {
         (true, _) | (_, Chosen::Window) => {
             if !crate::dom::sandbox_blocks(cx, |s| s.popups, "allow-popups", "opening a new window")
             {
-                cx.st().push_popup(url.to_string());
+                let target = if new_tab { Some("_blank") } else { target };
+                open(cx, link, NavRequest::get(url.to_string(), false), target);
             }
         }
         (_, Chosen::Frame) => {}
@@ -642,9 +643,27 @@ fn follow_link(cx: &mut Cx<'_, '_, '_>, href: &str, target: Option<&str>) {
     }
 }
 
+/// Opens a window for a link or a form. `_blank` gives it no opener unless `rel` asks for one.
+fn open(cx: &mut Cx<'_, '_, '_>, el: NodeId, request: NavRequest, target: Option<&str>) {
+    let name = target.map(str::trim).unwrap_or_default();
+    let blank = name.eq_ignore_ascii_case("_blank");
+    let rel = attr(cx, el, "rel").unwrap_or_default();
+    let has = |k: &str| rel.split_whitespace().any(|r| r.eq_ignore_ascii_case(k));
+    let opener = !has("noopener") && !has("noreferrer") && (!blank || has("opener"));
+    let name = if blank { "" } else { name };
+    if opener
+        && let Some(w) = crate::frames::window::opened(cx, name)
+        && request.method == "GET"
+    {
+        crate::frames::window::go(cx, w, request.url);
+        return;
+    }
+    let _ = crate::frames::open_window(cx, request, name, opener);
+}
+
 /// Where a link or form with this `target` navigates (HTML "choose a navigable").
 #[derive(Clone, Copy, PartialEq, Eq)]
-enum Chosen {
+pub(crate) enum Chosen {
     /// This document (no target, `_self`, `_parent`, `_top`).
     This,
     /// A new window: `_blank`, or a name no frame has.
@@ -653,7 +672,7 @@ enum Chosen {
     Frame,
 }
 
-fn chosen(cx: &Cx<'_, '_, '_>, target: Option<&str>) -> Chosen {
+pub(crate) fn chosen(cx: &Cx<'_, '_, '_>, target: Option<&str>) -> Chosen {
     let t = target.map(str::trim).unwrap_or_default();
     if t.is_empty()
         || ["_self", "_parent", "_top"]
@@ -773,7 +792,8 @@ pub(crate) fn submit_form(
         return Ok(());
     };
     let entries = crate::dom::urls::form_entries(cx, form, submitter)?;
-    let target = chosen(cx, pick(cx, "formtarget", "target").as_deref());
+    let name = pick(cx, "formtarget", "target");
+    let target = chosen(cx, name.as_deref());
     if target == Chosen::Frame {
         return Ok(());
     }
@@ -789,23 +809,25 @@ pub(crate) fn submit_form(
                 "application/x-www-form-urlencoded".to_string(),
             )
         };
-        if target == Chosen::Window {
-            cx.st().push_popup(url.to_string());
-            return Ok(());
-        }
-        cx.st().navigation = Some(NavRequest {
+        let post = NavRequest {
             url: url.to_string(),
             method: "POST".into(),
             body,
             content_type: Some(ct),
             replace: false,
-        });
+        };
+        if target == Chosen::Window {
+            open(cx, form, post, name.as_deref());
+            return Ok(());
+        }
+        cx.st().navigation = Some(post);
         return Ok(());
     }
     let query = crate::dom::urls::serialize_entries(&entries);
     url.set_query(Some(&query));
     if target == Chosen::Window {
-        cx.st().push_popup(url.to_string());
+        let request = NavRequest::get(url.to_string(), false);
+        open(cx, form, request, name.as_deref());
     } else {
         cx.st().navigation = Some(NavRequest {
             url: url.to_string(),

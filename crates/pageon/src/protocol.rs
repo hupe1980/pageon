@@ -32,6 +32,12 @@ pub(crate) enum Op {
         #[serde(default)]
         person: bool,
     },
+    /// Load the window the tab's last action opened: `Option<Result<PopupLoaded, LoadError>>`.
+    Popup {
+        tab: u32,
+        /// The number the new tab gets in its session.
+        handle: u32,
+    },
     Observe {
         tab: u32,
         full: bool,
@@ -135,6 +141,14 @@ pub(crate) enum ToContent {
     /// Instead of a reply: a lookahead branch reached a request that is held. The
     /// branch ends at once.
     Stop,
+}
+
+/// What a popup turned out to be: a tab and what opening it did, or a file.
+#[derive(Debug, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub(crate) enum PopupLoaded {
+    Tab(u32, Box<crate::Outcome>),
+    File(crate::Download),
 }
 
 /// What the content process asks of the broker's `Env`.

@@ -222,8 +222,18 @@ results.click("e7")                  # back on the results page, its refs intact
 item.close()
 ```
 
-`reset` and `workflow_save` rebuild one tab, so they refuse once a session has had several tabs
-open.
+A window that a click opens becomes a tab too. A sign-in window that closes itself leaves
+`browser.tabs`:
+
+```python
+out = tab.click("e4")                # "Sign in with …"
+login = browser.tabs[-1]             # out.opened is its id
+login.type("e2", "ada")
+login.click("e3")                    # the window closes itself
+print(tab.observe())                 # signed in
+```
+
+`reset` and `workflow_save` rebuild one tab, so they refuse once a second tab was used.
 
 ## Crawl a site
 

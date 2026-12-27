@@ -30,8 +30,10 @@ pub struct Session<E: Env> {
     /// Secret values typed so far in any tab, with their handles: redacted from everything the
     /// session reports, also after the tab that typed them closed.
     secrets: RefCell<Vec<(String, String)>>,
-    /// The pages open in its tabs, by origin.
-    pages: RefCell<Vec<(String, std::rc::Weak<crate::frames::Page>)>>,
+    /// The pages open in its tabs: origin, window, page.
+    pages: RefCell<Vec<(String, u32, std::rc::Weak<crate::frames::Page>)>>,
+    /// Its tabs as windows that may know each other.
+    windows: Rc<RefCell<pageon_js::windows::Windows>>,
     /// The session clipboard: one for every tab, never the host's.
     clipboard: RefCell<Option<pageon_js::Clip>>,
 }
@@ -51,6 +53,7 @@ impl<E: Env> Session<E> {
             now: Cell::new(0),
             secrets: RefCell::default(),
             pages: RefCell::default(),
+            windows: Rc::default(),
             clipboard: RefCell::default(),
         }
     }
@@ -197,19 +200,31 @@ impl<E: Env> Session<E> {
         &self.net
     }
 
-    /// Notes the page a tab now shows.
-    pub(crate) fn shows(&self, doc: &Document) {
+    /// The session's windows.
+    pub(crate) fn windows(&self) -> &Rc<RefCell<pageon_js::windows::Windows>> {
+        &self.windows
+    }
+
+    /// Notes the page a tab now shows, and the window it is in.
+    pub(crate) fn shows(&self, doc: &Document, window: u32) {
         let mut pages = self.pages.borrow_mut();
-        pages.retain(|(_, p)| p.strong_count() > 0);
+        pages.retain(|(_, _, p)| p.strong_count() > 0);
         if let Some(page) = &doc.page {
             let origin = crate::frames::origin_of(&doc.final_url);
-            pages.push((origin, Rc::downgrade(page)));
+            pages.push((origin, window, Rc::downgrade(page)));
         }
+    }
+
+    /// The page a window shows.
+    pub(crate) fn page_in(&self, window: u32) -> Option<Rc<crate::frames::Page>> {
+        let pages = self.pages.borrow();
+        let mut found = pages.iter().rev().filter(|(_, w, _)| *w == window);
+        found.find_map(|(_, _, p)| p.upgrade())
     }
 
     /// Before a page of `origin` loads: keeps the scripts its open pages compiled.
     pub(crate) fn keep_code(&self, origin: &str) {
-        for (o, page) in &*self.pages.borrow() {
+        for (o, _, page) in &*self.pages.borrow() {
             if o == origin
                 && let Some(page) = page.upgrade()
             {

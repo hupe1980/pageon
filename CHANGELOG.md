@@ -6,6 +6,8 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.14.0] - 2026-12-27
+
 ### Breaking changes
 
 - `--timeout`, `--time`, `--idle` and `takeover --timeout` need a unit: `30s`, `10m`, `2h`.
@@ -13,6 +15,8 @@ All notable changes to this project are documented here. The format follows
 - Python: `tab.crop(ref)` is now `tab.screenshot(ref=…)`, and `tab.scroll(ref=…)` without a direction brings the element into view.
 - Rust: `Profile::BrowserCompatible` is `Profile::Chrome`, `Live::browser_compatible` is `Live::chrome`, `cross_site_writes(bool)` is `refuse_cross_site_writes(bool)`, and `MarkdownOptions::whole` is `whole_page`. The profile name `browser-compatible` is gone: use `chrome`. `Passkeys::in_memory` is gone.
 - `browser_crawl` refuses a `time_s` outside 1 to 3600 instead of adjusting it.
+- A window that the agent's click opens loads as a background tab. Before, it was only reported.
+- Rust: `Reason::Covered` has `choices` and `Reason::NoPointer` has `keyboard`.
 
 ### Added
 
@@ -21,6 +25,8 @@ All notable changes to this project are documented here. The format follows
 - `hidden` in `browser_crawl`.
 - Nothing is left out silently. A collapsed control names what it holds, `button e1 "Products" collapsed {"Lamps"|"Chairs"|+9}`, and `find` looks into it. Markdown reads what one click opens (accordions, closed `<details>`, tabs) in place, between `@collapsed "Name"` and `@end`, and ends with a line that counts what it does not hold.
 - `whole_page` for the Markdown of a session: `view markdown --whole-page`, `browser_view` and Python's `tab.view`.
+- "Sign in with …" windows work: `window.open` returns a window, the two pages exchange messages, and when the window closes itself the page that opened it is current again. `Tab::popup` in Rust, `outcome.opened` and `outcome.closed` in Python.
+- A click under a cookie banner or dialog is refused with the names and refs of its buttons. A button that only takes keys says so.
 - A disabled control shows its tooltip, often the reason: `disabled title:"Choose a colour first"`.
 
 ### Fixed
@@ -35,6 +41,7 @@ All notable changes to this project are documented here. The format follows
 - A secret with an emoji is found when a page sends it as JSON escapes.
 - `data:` pictures that are not base64 are painted, and a stray `%` in a URL no longer damages the text after it.
 - Pages may send their own `Signature` headers. With an identity, pageon's replace them.
+- `pageon open` started by a program with several threads no longer makes that program wait until the session ends.
 - Python: `cross_site_writes="allow"` reaches the browser, and hints in errors name Python options.
 
 ## [0.13.0] - 2026-12-27
@@ -668,7 +675,8 @@ The first release.
   `2026-07-28` and earlier), CDP for Puppeteer and Playwright, WebDriver BiDi, a Python package
   with a BrowserGym backend, and the Rust crates.
 
-[Unreleased]: https://github.com/hupe1980/pageon/compare/v0.13.0...HEAD
+[Unreleased]: https://github.com/hupe1980/pageon/compare/v0.14.0...HEAD
+[0.14.0]: https://github.com/hupe1980/pageon/compare/v0.13.0...v0.14.0
 [0.13.0]: https://github.com/hupe1980/pageon/compare/v0.12.0...v0.13.0
 [0.12.0]: https://github.com/hupe1980/pageon/compare/v0.11.0...v0.12.0
 [0.11.0]: https://github.com/hupe1980/pageon/compare/v0.10.0...v0.11.0

@@ -64,6 +64,13 @@ covered by another element, inert behind a modal dialog, without clicks (`pointe
 or not editable is not acted on; the error says which and what to do instead. A hidden control
 with a visible label can be used, such as a checkbox drawn by its label.
 
+When a banner or dialog lies over the target, the error names its buttons:
+
+```text
+error: e31 is not actionable: covered by e40
+answer what covers it first: e41 "Accept all", e42 "Only necessary"
+```
+
 An element counts as covered only when no part of it can be hit: pageon clicks the part that is
 free, and scrolls an element out from under a sticky bar first. What is painted on top is judged
 as browsers do, with clipping, rounded corners, stacking contexts and sticky positions.
@@ -87,7 +94,8 @@ An outcome reports what actually happened, not what was attempted:
 - the navigation, if any, and refusals by the site (`refused: challenge by …`); single-page
   apps that change the URL in place (`history.pushState`, fragments) report
   `navigated to "…" (same page)`;
-- dialogs the page opened (answered by the dialog policy), popups, downloads;
+- dialogs the page opened (answered by the dialog policy), downloads, and
+  [popups](@/docs/mcp.md#popups-and-sign-in-windows), which open as tabs;
 - what the action put on the clipboard, as page data (`copied (page data) "sk-…"`);
 - requests made, and requests held or blocked by the policy;
 - new script errors;

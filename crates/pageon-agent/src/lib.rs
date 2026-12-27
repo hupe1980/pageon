@@ -27,6 +27,7 @@ pub mod budget;
 pub mod capture;
 pub mod diff;
 mod o200k;
+mod overlay;
 pub mod page;
 pub mod quote;
 pub mod refs;
@@ -37,6 +38,7 @@ pub use ax::takes_ref;
 pub use browsergym::browsergym;
 pub use budget::{Budget, Tokenizer, count_tokens, cut_head_tail};
 pub use capture::{Capture, CaptureError};
+pub use overlay::MAX_CHOICES;
 pub use refs::RefError;
 
 use ax::Line;
@@ -286,6 +288,13 @@ impl Episode {
     /// next observation.
     pub fn note(&mut self, line: impl Into<String>) {
         self.pending.push(line.into());
+    }
+
+    /// Replaces the last line recorded and not shown yet: more is known about that action.
+    pub fn note_again(&mut self, line: impl Into<String>) {
+        if let Some(last) = self.pending.last_mut() {
+            *last = line.into();
+        }
     }
 
     /// Observes a capture: a full observation on the first step, after navigation, or in
@@ -719,6 +728,28 @@ impl Episode {
         self.table.reconcile(&present, page.nav, self.step);
         let (name, refs) = self.table.recovery(r, &present)?;
         Some((name, refs, self.budget))
+    }
+
+    /// The buttons and links of what lies over `reference`, with their refs: at most
+    /// [`MAX_CHOICES`], buttons first. A backdrop has none itself: then what it belongs to is
+    /// asked, or the dialog that is open.
+    pub fn overlay(&mut self, reference: &str, capture: &Capture) -> Vec<String> {
+        let found = parse_ref(reference).and_then(|r| {
+            let key = self.table.lookup(r).ok()?;
+            let page = Page::build(capture);
+            let present = ax::collect(&page);
+            let over = overlay::choices(&page, &present, key);
+            self.table.reconcile(&present, page.nav, self.step);
+            Some(over)
+        });
+        let mut out = Vec::new();
+        for (key, name) in found.unwrap_or_default() {
+            if let Some(r) = self.table.get(&key) {
+                let name = quote::quote(&quote::clip(&name, 40));
+                out.push(format!("{} {name}", ref_name(r)));
+            }
+        }
+        out
     }
 
     /// Resolves a ref against the capture the agent just observed.

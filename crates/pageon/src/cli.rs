@@ -1114,8 +1114,37 @@ fn write_private(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
     f.write_all(bytes)
 }
 
+/// Closes files inherited from whoever started the session. A session outlives them, and a
+/// program that waits for the end of its own pipe would wait for the session. Files the options
+/// name (`--state <(…)`) stay; those this process opened are marked close-on-exec.
+#[allow(unsafe_code)]
+fn close_inherited() {
+    let named: Vec<OsString> = std::env::args_os().skip(1).collect();
+    let Ok(fds) = std::fs::read_dir("/dev/fd") else {
+        return;
+    };
+    let fds: Vec<i32> = fds
+        .flatten()
+        .filter_map(|e| e.file_name().to_str()?.parse().ok())
+        .filter(|&fd| fd > 2)
+        .collect();
+    for fd in fds {
+        let is_named = named.iter().any(|a| {
+            let a = a.to_string_lossy();
+            a.ends_with(&format!("/fd/{fd}"))
+        });
+        // SAFETY: only reads the flags of a number; one that is not open answers -1.
+        let flags = unsafe { libc::fcntl(fd, libc::F_GETFD) };
+        if !is_named && flags >= 0 && flags & libc::FD_CLOEXEC == 0 {
+            // SAFETY: Rust opens every file close-on-exec, so nothing here owns this one.
+            unsafe { libc::close(fd) };
+        }
+    }
+}
+
 /// The session process: MCP on the socket until closed or idle, then state and recording.
 fn session(name: &str, open: &OpenArgs) -> ExitCode {
+    close_inherited();
     let dir = match dir() {
         Ok(d) => d,
         Err(e) => {

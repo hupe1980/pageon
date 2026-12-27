@@ -221,6 +221,13 @@ pub(crate) fn focusable(dom: &Dom, id: NodeId) -> bool {
     }
 }
 
+/// Whether the Tab key reaches the element: focusable, and not with a negative `tabindex`.
+pub fn tabbable(dom: &Dom, id: NodeId) -> bool {
+    let index = dom.get(id).and_then(|n| n.attr("tabindex"));
+    let index = index.and_then(|t| t.trim().parse::<i32>().ok());
+    focusable(dom, id) && index.is_none_or(|t| t >= 0)
+}
+
 fn has_global(dom: &Dom, id: NodeId) -> bool {
     dom.get(id).is_some_and(|n| {
         n.attrs()

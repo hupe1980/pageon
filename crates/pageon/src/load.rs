@@ -202,6 +202,8 @@ pub(crate) struct Start<'a> {
     pub(crate) sandbox: Option<&'a str>,
     /// A download of the tab, opened as a page from its bytes (no request).
     pub(crate) preloaded: Option<&'a crate::Download>,
+    /// The window the page is shown in (tabs).
+    pub(crate) place: Option<&'a pageon_js::windows::Place>,
 }
 
 /// A navigation's result: a page, or a file to download.
@@ -222,7 +224,7 @@ pub(crate) fn open(
     options: LoadOptions,
     start: Start<'_>,
 ) -> Result<Loaded, LoadError> {
-    let mut page = crate::frames::Page::new();
+    let mut page = crate::frames::Page::new(start.place);
     let first = Start {
         page: Some((&page, 0)),
         ..start
@@ -243,7 +245,7 @@ pub(crate) fn open(
         let Some(client) = doc.client.clone() else {
             break;
         };
-        page = crate::frames::Page::new();
+        page = crate::frames::Page::new(start.place);
         let next = Start {
             initiator: Some((&client, &nav)),
             page: Some((&page, 0)),
@@ -544,6 +546,18 @@ pub(crate) fn fetch(
             return Err(LoadError::UnsupportedFile(url.to_string(), essence));
         }
         return Err(LoadError::UnsupportedContentType(essence));
+    }
+    if start.parent.is_none()
+        && let Some(place) = start.place
+        && url.as_str() != "about:blank"
+    {
+        let policy = response.header("cross-origin-opener-policy");
+        place.windows.borrow_mut().shows(
+            place.id,
+            pageon_js::windows::OpenerPolicy::parse(policy),
+            &url.origin().ascii_serialization(),
+            url.as_str(),
+        );
     }
     let (text, enc) = encoding::decode(&response.body, charset);
     let mut js = crate::JsState::default();

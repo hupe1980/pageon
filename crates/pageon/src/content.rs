@@ -396,6 +396,21 @@ fn serve_on(input: Box<dyn BufRead>, output: Box<dyn Write>) -> Result<(), Strin
                 }
                 Err(e) => json(&Err::<(u32, crate::Outcome), _>(e)),
             }),
+            Op::Popup { tab, handle } => {
+                let loaded = tabs.get_mut(&tab).and_then(|t| t.popup_as(Some(handle)));
+                Ok(json(&loaded.map(|r| {
+                    r.map(|p| match p {
+                        crate::Popup::Tab(t) => {
+                            let id = next;
+                            next += 1;
+                            let opened = Box::new(t.opened().clone());
+                            tabs.insert(id, *t);
+                            protocol::PopupLoaded::Tab(id, opened)
+                        }
+                        crate::Popup::File(d) => protocol::PopupLoaded::File(d),
+                    })
+                })))
+            }
             Op::Clear => {
                 tabs.clear();
                 cdp = None;

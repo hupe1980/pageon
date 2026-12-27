@@ -48,7 +48,7 @@ Live sessions allow reads by default. Pass `read_origins=["https://docs.example"
 
 | Method | Purpose |
 | --- | --- |
-| `observe(full=False, detail=…)`, `view(kind="markdown", *, links=False, hidden=False)`, `find(query, under=None)` | The agent view (full, compact or what changed); `markdown`, `text`, `errors`, `console`, `requests` (`links=True` adds URL definitions, `hidden=True` what the page does not show; for `[Guide][e7]`, call `tab.click("e7")`); `tab.find("product 7")` ranks complete matches first and accepts an optional section heading |
+| `observe(full=False, detail=…)`, `view(kind="markdown", *, links=False, whole_page=False, hidden=False)`, `find(query, under=None)` | The agent view (full, compact or what changed); `markdown`, `text`, `errors`, `console`, `requests` (`links=True` adds URL definitions, `whole_page=True` navigation and footer, `hidden=True` what the page does not show; for `[Guide][e7]`, call `tab.click("e7")`); `tab.find("product 7")` ranks complete matches first and accepts an optional section heading |
 | `data()`, `extract(Model, items=…)`, `extract_one(Model)` | Metadata and JSON-LD; records as instances of your class, with refs to click |
 | `click`, `type`, `upload`, `press`, `select`, `paste`, `hover`, `drag`, `scroll`, `wait`, `back`, `forward` | Actions; each returns an `Outcome`, or raises `ActionError` with `kind` and `guidance` |
 | `screenshot(marks=…, ref=…)` | Pixels, with set-of-marks, or of one element |
@@ -58,7 +58,7 @@ Live sessions allow reads by default. Pass `read_origins=["https://docs.example"
 | `workflow_save()`, `workflow_run(wf, {...})` | Compile the session into a workflow; rerun one |
 | `playwright_test()` | The session as a Playwright test |
 | `takeover(reason)` | A live view for a person (CAPTCHAs, second factors) |
-| `close()` | Close the tab (`browser.new_tab(url)` opens another) |
+| `close()` | Close the tab (`browser.new_tab(url)` opens another; a window that a click opens is one too) |
 
 ## Block ads
 

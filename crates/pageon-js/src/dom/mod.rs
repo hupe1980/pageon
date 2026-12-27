@@ -18,7 +18,7 @@ mod elements;
 mod events;
 pub(crate) mod fonts;
 mod globals;
-mod html;
+pub(crate) mod html;
 mod inner_text;
 pub(crate) mod input;
 pub(crate) mod internals;

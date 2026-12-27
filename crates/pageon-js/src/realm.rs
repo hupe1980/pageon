@@ -346,6 +346,19 @@ pub struct NavRequest {
     pub replace: bool,
 }
 
+impl NavRequest {
+    /// A `GET` of `url`.
+    pub fn get(url: String, replace: bool) -> Self {
+        Self {
+            url,
+            method: "GET".into(),
+            body: Vec::new(),
+            content_type: None,
+            replace,
+        }
+    }
+}
+
 /// A dialog a page opened (`alert`, `confirm`, `prompt`), answered at once by the policy.
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct Dialog {
@@ -716,6 +729,8 @@ pub struct State {
     pub navigation: Option<NavRequest>,
     /// Dialogs opened since the last check.
     pub dialogs: Vec<Dialog>,
+    /// What the page set `window.opener` to.
+    pub opener: Option<Value>,
     /// Popup URLs (`window.open`, `target=_blank`) since the last check.
     pub popups: Vec<String>,
     /// Controls whose validation blocked a submission (or failed `reportValidity()`) since the

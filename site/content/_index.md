@@ -199,6 +199,10 @@ q = "Does the agent see closed menus and hidden text?"
 a = "Yes. The view names what a closed menu holds, and find looks into it. Markdown reads accordions and closed sections in place, marked as collapsed, and its last line counts what it left out. Other hidden text comes only on request, after a mark."
 
 [[extra.faq]]
+q = "Can an agent use \"Sign in with …\" buttons?"
+a = "Yes. The login window opens as a tab. The agent fills it in with secret handles, or a person takes over for a second factor. When the window closes, the page that opened it is signed in."
+
+[[extra.faq]]
 q = "Can I run Playwright tests with pageon?"
 a = "Playwright can connect to pageon over the Chrome DevTools Protocol (CDP). pageon supports a subset of CDP, so check the methods your tests use before switching. In the other direction, pageon workflow export turns a task an agent solved into a Playwright test."
 

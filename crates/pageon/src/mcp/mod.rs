@@ -26,9 +26,11 @@ pub use socket::SocketOptions;
 use pageon_env::Env;
 use serde_json::{Value, json};
 
+use crate::protocol::PopupLoaded;
 use crate::{
     Action, ActionError, Budget, Dump, LoadError, LoadOptions, MarkdownLinks, MarkdownOptions,
-    Mode, Outcome, PaintError, Read, Sandbox, SandboxOptions, Session, StorageState, Tab, Viewport,
+    Mode, OpenedTab, Outcome, PaintError, Read, Sandbox, SandboxOptions, Session, StorageState,
+    Tab, Viewport,
 };
 
 /// Protocol versions served, newest first.
@@ -85,8 +87,8 @@ task by hand and save again.",
     ),
     (
         "browser_tabs",
-        "To keep a page while working in another (a popup, a second site), use \
-browser_tabs.",
+        "A window the page opens on a click becomes a tab: go to it, or open a second site \
+beside this one, with browser_tabs.",
     ),
     (
         "browser_call_tool",
@@ -161,7 +163,7 @@ trait Backend {
 trait TabSet {
     fn current_id(&self) -> Option<u32>;
     fn count(&self) -> usize;
-    /// The session has had more than one tab open at once.
+    /// The session has used more than one tab. A popup nobody went to does not count.
     fn several(&self) -> bool;
 }
 
@@ -171,6 +173,8 @@ struct Tabs<T> {
     list: Vec<(u32, T)>,
     next: u32,
     several: bool,
+    /// The tab whose page opened a tab.
+    openers: std::collections::HashMap<u32, u32>,
     /// The handle of the tab a reset rebuilds (the next tab opened gets it back).
     rebuilt: Option<u32>,
 }
@@ -181,6 +185,7 @@ impl<T> Tabs<T> {
             list: Vec::new(),
             next: 0,
             several: false,
+            openers: Default::default(),
             rebuilt: None,
         }
     }
@@ -209,10 +214,31 @@ impl<T> Tabs<T> {
         self.list.push((h, t));
     }
 
+    /// Adds the tab of a popup behind the current one, whose page opened it.
+    fn put_behind(&mut self, t: T) -> u32 {
+        self.next += 1;
+        if let Some(opener) = self.current_id() {
+            self.openers.insert(self.next, opener);
+        }
+        let at = self.list.len().saturating_sub(1);
+        self.list.insert(at, (self.next, t));
+        self.next
+    }
+
+    /// Takes the current tab, whose page closed it; the tab that opened it becomes current.
+    fn take_closed(&mut self) -> Option<T> {
+        let (h, t) = self.list.pop()?;
+        if let Some(opener) = self.openers.remove(&h) {
+            self.select(opener);
+        }
+        Some(t)
+    }
+
     fn select(&mut self, h: u32) -> bool {
         let Some(i) = self.list.iter().position(|(x, _)| *x == h) else {
             return false;
         };
+        self.several |= i + 1 < self.list.len();
         let t = self.list.remove(i);
         self.list.push(t);
         true
@@ -233,6 +259,7 @@ impl<T> Tabs<T> {
     fn clear(&mut self) {
         self.rebuilt = self.list.last().map(|(h, _)| *h);
         self.list.clear();
+        self.openers.clear();
         self.several = false;
     }
 }
@@ -351,7 +378,9 @@ impl<E: Env> Backend for Caged<E> {
             .current()
             .copied()
             .ok_or_else(|| ActionError::Unsupported(no_page()))?;
-        self.sandbox.act_tab(t, action)
+        let mut o = self.sandbox.act_tab(t, action)?;
+        self.follow(&mut o);
+        Ok(o)
     }
 
     fn input(&mut self, action: Action) -> Result<Outcome, ActionError> {
@@ -360,7 +389,13 @@ impl<E: Env> Backend for Caged<E> {
             .current()
             .copied()
             .ok_or_else(|| ActionError::Unsupported(no_page()))?;
-        self.sandbox.act_tab_as_person(t, action)
+        let mut o = self.sandbox.act_tab_as_person(t, action)?;
+        self.follow(&mut o);
+        // A person looks at the window they opened.
+        if let Some(h) = o.opened.as_ref().and_then(OpenedTab::handle) {
+            self.select(h);
+        }
+        Ok(o)
     }
 
     fn view(&mut self, kind: Dump) -> Result<String, String> {
@@ -479,6 +514,31 @@ impl<E: Env> Backend for Caged<E> {
     }
 }
 
+impl<E: Env> Caged<E> {
+    /// After an action: closes the tab whose page closed it, and opens the window it opened.
+    fn follow(&mut self, o: &mut Outcome) {
+        if o.closed {
+            if let Some(t) = self.tabs.take_closed() {
+                self.sandbox.close_tab(t);
+            }
+        } else if self.tabs.count() < MAX_TABS
+            && let Some(&t) = self.tabs.current()
+        {
+            match self.sandbox.popup_tab(t, self.tabs.next + 1) {
+                Some(Ok(PopupLoaded::Tab(id, opened))) => {
+                    if opened.closed {
+                        self.sandbox.close_tab(id);
+                    }
+                    let tab = (!opened.closed).then(|| self.tabs.put_behind(id));
+                    o.popup_opened(tab, &opened);
+                }
+                Some(Ok(PopupLoaded::File(d))) => o.popup_file(d),
+                Some(Err(_)) | None => {}
+            }
+        }
+    }
+}
+
 struct Local<'s, E: Env> {
     crawls: Option<crawl::Ready>,
     session: &'s Session<E>,
@@ -522,7 +582,9 @@ impl<E: Env> Backend for Local<'_, E> {
             .tabs
             .current_mut()
             .ok_or_else(|| ActionError::Unsupported(no_page()))?;
-        t.act(action)
+        let mut o = t.act(action)?;
+        self.follow(&mut o);
+        Ok(o)
     }
 
     fn input(&mut self, action: Action) -> Result<Outcome, ActionError> {
@@ -530,7 +592,12 @@ impl<E: Env> Backend for Local<'_, E> {
             .tabs
             .current_mut()
             .ok_or_else(|| ActionError::Unsupported(no_page()))?;
-        t.act_as_person(action)
+        let mut o = t.act_as_person(action)?;
+        self.follow(&mut o);
+        if let Some(h) = o.opened.as_ref().and_then(OpenedTab::handle) {
+            self.select(h);
+        }
+        Ok(o)
     }
 
     fn view(&mut self, kind: Dump) -> Result<String, String> {
@@ -621,6 +688,29 @@ impl<E: Env> Backend for Local<'_, E> {
 
     fn close(&mut self, h: u32) -> bool {
         self.tabs.remove(h).is_some()
+    }
+}
+
+impl<E: Env> Local<'_, E> {
+    /// After an action: closes the tab whose page closed it, and opens the window it opened.
+    fn follow(&mut self, o: &mut Outcome) {
+        if o.closed {
+            self.tabs.take_closed();
+        } else if self.tabs.count() < MAX_TABS
+            && let next = self.tabs.next + 1
+            && let Some(t) = self.tabs.current_mut()
+        {
+            match t.popup_as(Some(next)) {
+                Some(Ok(crate::Popup::Tab(mut t))) => {
+                    let opened = t.opened().clone();
+                    t.set_view(self.budget, Mode::Diff);
+                    let tab = (!opened.closed).then(|| self.tabs.put_behind(*t));
+                    o.popup_opened(tab, &opened);
+                }
+                Some(Ok(crate::Popup::File(d))) => o.popup_file(d),
+                Some(Err(_)) | None => {}
+            }
+        }
     }
 }
 
@@ -2350,7 +2440,7 @@ fn tool_list() -> Vec<Value> {
         tool(
             "browser_tabs",
             "Tabs",
-            "List tabs, check session usage, open a URL or popup in a new tab, select tN, or close a tab (default current). Refs belong to the current tab.",
+            "List tabs, check session usage, open a URL in a new tab, select tN (also a window the page opened), or close a tab (default current). Refs belong to the current tab.",
             json!({
                 "action": {"type": "string", "enum": ["list", "new", "select", "close", "usage"]},
                 "url": {"type": "string", "description": "new: an http(s) URL"},
@@ -2835,6 +2925,9 @@ fn tagged(surface: Surface, b: &dyn Backend, mut result: Value) -> Value {
             Fix::Wait(ms).render(surface)
         ));
     }
+    if let Some(h) = outcome["opened"]["tab"].as_str().and_then(tab_handle) {
+        text.push_str(&format!("\n{}", Fix::SelectTab(h).render(surface)));
+    }
     if let Some(url) = outcome["popups"][0].as_str() {
         // Only JSON can safely embed a page-provided URL in a tool call.
         if surface == Surface::Mcp {
@@ -2876,6 +2969,11 @@ fn open_error(surface: Surface, b: &dyn Backend, error: LoadError) -> Value {
     tool_error("navigation", message, error.guidance_for(surface))
 }
 
+/// The number of a tab handle (`t2`).
+fn tab_handle(t: &str) -> Option<u32> {
+    t.strip_prefix('t')?.parse().ok()
+}
+
 /// `browser_tabs`: list, new, select, close or inspect session usage.
 fn tabs_tool(surface: Surface, b: &mut dyn Backend, args: &Value) -> Reply {
     let arg = |k: &str| args.get(k).and_then(Value::as_str).map(str::to_string);
@@ -2899,7 +2997,6 @@ fn tabs_tool(surface: Surface, b: &mut dyn Backend, args: &Value) -> Reply {
             },
         )
     };
-    let handle = |t: &str| t.strip_prefix('t').and_then(|n| n.parse::<u32>().ok());
     Ok(match need("action")?.as_str() {
         "usage" => {
             if args.as_object().is_none_or(|o| o.len() != 1) {
@@ -2951,7 +3048,7 @@ fn tabs_tool(surface: Surface, b: &mut dyn Backend, args: &Value) -> Reply {
         }
         "select" => {
             let t = need("tab")?;
-            match handle(&t) {
+            match tab_handle(&t) {
                 Some(h) if b.select(h) => {
                     let obs = b.observe(false).unwrap_or_else(|e| e);
                     text_result(obs.clone(), json!({"observation": obs}))
@@ -2969,7 +3066,7 @@ fn tabs_tool(surface: Surface, b: &mut dyn Backend, args: &Value) -> Reply {
                     }
                 },
             };
-            match handle(&t) {
+            match tab_handle(&t) {
                 Some(h) if b.close(h) => tab_list(surface, b, format!("closed {t}\n")),
                 _ => unknown(b, &t),
             }

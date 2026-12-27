@@ -151,9 +151,22 @@ last looked; `close` closes one; `list` shows them. Handles are `t1`, `t2`, … 
 While several tabs are open, every reply ends with its tab (`step 7 · tab t2`), and
 `structuredContent.tab` always names the current one. Refs belong to their tab.
 
-Popups (`window.open`, `target=_blank`) are reported, not opened: the reply says how to open
-one as a tab, so nothing loads that the agent did not choose. `browser_reset` and
-`browser_workflow_save` rebuild one tab, so they refuse once a session has had several tabs.
+### Popups and sign-in windows
+
+A window that the agent's click opens (`window.open`, `target=_blank`) loads as a tab in the
+background, and the reply says how to go there:
+
+```text
+ok click e4 · popup opened as tab t2 "https://id.example/login" · settled idle after 0 ms
+browser_tabs {"action": "select", "tab": "t2"}
+```
+
+The two pages can talk, as in a browser. When a "Sign in with …" window has finished and closes
+itself, the page that opened it is current again, signed in. One click opens one window. Further
+ones, and those a page opens without a click, are only reported with their URL.
+
+`browser_reset` and `browser_workflow_save` rebuild one tab, so they refuse once the agent has
+used a second one. A popup it never went to does not count.
 
 ## Going back and looking ahead
 

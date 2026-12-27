@@ -5,6 +5,7 @@
 
 use pageon_env::{Divergence, Env, Kind, Step};
 
+use crate::protocol::PopupLoaded;
 use crate::{Action, ActionError, Budget, Dump, LoadOptions, Sandbox, Session, Tab, Viewport};
 
 /// What re-runs steps: a tab in-process, a caged tab, or an MCP backend.
@@ -202,12 +203,18 @@ pub fn report(d: &Divergence) -> String {
 pub struct InProcess<'s, E: Env> {
     session: &'s Session<E>,
     tab: Option<Tab<'s, E>>,
+    /// The windows its page opened. No step acts on them, but they talk to the page.
+    windows: Vec<Tab<'s, E>>,
 }
 
 impl<'s, E: Env> InProcess<'s, E> {
     /// A driver over `session`.
     pub fn new(session: &'s Session<E>) -> Self {
-        Self { session, tab: None }
+        Self {
+            session,
+            tab: None,
+            windows: Vec::new(),
+        }
     }
 
     /// The tab, once a step opened one.
@@ -219,6 +226,7 @@ impl<'s, E: Env> InProcess<'s, E> {
 impl<E: Env> Driver for InProcess<'_, E> {
     fn open(&mut self, url: &str, options: LoadOptions) -> Result<(), String> {
         self.tab = None;
+        self.windows.clear();
         self.tab = Some(self.session.open(url, options).map_err(|e| e.to_string())?);
         Ok(())
     }
@@ -228,7 +236,11 @@ impl<E: Env> Driver for InProcess<'_, E> {
             .tab
             .as_mut()
             .ok_or_else(|| ActionError::Unsupported("no page is open".into()))?;
-        t.act(action)
+        let o = t.act(action)?;
+        if let Some(Ok(crate::Popup::Tab(w))) = t.popup() {
+            self.windows.push(*w);
+        }
+        Ok(o)
     }
 
     fn observe(&mut self) -> Result<String, String> {
@@ -259,18 +271,23 @@ impl<E: Env> Driver for InProcess<'_, E> {
 pub struct Caged<'a, E: Env> {
     sandbox: &'a mut Sandbox<E>,
     tab: Option<u32>,
+    windows: Vec<u32>,
 }
 
 impl<'a, E: Env> Caged<'a, E> {
     /// A driver over `sandbox`.
     pub fn new(sandbox: &'a mut Sandbox<E>) -> Self {
-        Self { sandbox, tab: None }
+        Self {
+            sandbox,
+            tab: None,
+            windows: Vec::new(),
+        }
     }
 }
 
 impl<E: Env> Driver for Caged<'_, E> {
     fn open(&mut self, url: &str, options: LoadOptions) -> Result<(), String> {
-        if let Some(t) = self.tab.take() {
+        for t in self.tab.take().into_iter().chain(self.windows.drain(..)) {
             self.sandbox.close_tab(t);
         }
         let (id, _) = self
@@ -285,7 +302,11 @@ impl<E: Env> Driver for Caged<'_, E> {
         let t = self
             .tab
             .ok_or_else(|| ActionError::Unsupported("no page is open".into()))?;
-        self.sandbox.act_tab(t, action)
+        let o = self.sandbox.act_tab(t, action)?;
+        if let Some(Ok(PopupLoaded::Tab(id, _))) = self.sandbox.popup_tab(t, 2) {
+            self.windows.push(id);
+        }
+        Ok(o)
     }
 
     fn divergence(&self) -> Option<Divergence> {

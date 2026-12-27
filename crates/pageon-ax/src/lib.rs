@@ -25,6 +25,7 @@ use foldhash::{HashMap, HashMapExt as _};
 use pageon_dom::{Dom, Edge, NodeData, NodeId};
 use pageon_layout::{Joint, Layout};
 
+pub use role::tabbable;
 pub use state::{Checked, States};
 
 /// Why a node is not exposed (it stays in the tree so its children and text can be reached).

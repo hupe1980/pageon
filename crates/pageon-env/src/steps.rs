@@ -52,6 +52,9 @@ pub struct Step {
     /// What the call that ended with this step cost (absent in older recordings).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub cost: Option<Cost>,
+    /// The action opened a window, which loaded after it: `at` includes its requests.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub window: bool,
 }
 
 /// What one call cost: the tokens of the reply the model read, and the time it took.
@@ -228,6 +231,13 @@ pub trait Recorder {
     fn cost(&self, cost: Cost) {
         let _ = cost;
     }
+    /// Whether the window the last step opened may load. Not when the step was re-run and the
+    /// recording has none: its requests would leave.
+    fn window_loads(&self) -> bool {
+        true
+    }
+    /// The window the last step opened has loaded: its requests belong to the step.
+    fn window_loaded(&self) {}
     /// Permanently invalidate an interrupted recording.
     fn interrupt(&self);
     /// Whether the recording stopped at a size limit or was interrupted.

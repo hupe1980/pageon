@@ -387,3 +387,26 @@ pub fn miniwob_vault(log: Log, task: &str) -> pageon::Secrets<Replay> {
         pageon::Secret::value(value).origins(["http://miniwob.test"]),
     )
 }
+
+/// A shop whose sign-in opens a window on another site, which posts its answer and closes.
+pub fn sign_in() -> Vec<Exchange> {
+    vec![
+        html("https://shop.test/", SHOP),
+        html("https://id.test/login", LOGIN),
+    ]
+}
+
+const SHOP: &str = "<title>Shop</title><button id=b>Sign in</button><div id=out></div><script>
+b.onclick = () => {
+  const w = window.open('https://id.test/login', 'login', 'width=500,height=600');
+  out.textContent = w ? 'waiting' : 'blocked';
+  const t = setInterval(() => { if (w.closed) { clearInterval(t); out.textContent += ' closed'; } }, 500);
+};
+addEventListener('message', e => {
+  if (e.origin !== 'https://id.test') return;
+  out.textContent = 'hello ' + e.data.user + ' ' + (e.source !== null);
+  e.source.postMessage('thanks', e.origin);
+});</script>";
+const LOGIN: &str = "<title>Login</title><form id=f><input name=user aria-label=User><button>Go on</button></form>
+<script>f.onsubmit = e => { e.preventDefault(); opener.postMessage({user: f.user.value}, 'https://shop.test'); };
+addEventListener('message', e => { if (e.data === 'thanks') window.close(); });</script>";

@@ -33,9 +33,11 @@ pub(crate) const MAX_PUMP: usize = 16;
 
 impl Page {
     /// A page whose top-level document is being loaded.
-    pub(crate) fn new() -> Self {
+    pub(crate) fn new(place: Option<&pageon_js::windows::Place>) -> Self {
+        let frames = pageon_js::frames::Frames::new("null");
+        frames.borrow_mut().windows = place.map(|p| (p.windows.clone(), p.id));
         Self {
-            frames: pageon_js::frames::Frames::new("null"),
+            frames,
             engines: RefCell::default(),
         }
     }
@@ -476,6 +478,7 @@ fn load_one(
             engine: 0,
             realm: None,
             window: Some(window),
+            outside: None,
         };
         let mut f = p.frames.borrow_mut();
         let at = f

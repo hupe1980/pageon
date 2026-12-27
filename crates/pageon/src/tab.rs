@@ -10,6 +10,7 @@ use std::str::FromStr;
 use pageon_agent::{Episode, Mode, RefError};
 use pageon_dom::NodeId;
 use pageon_env::Env;
+use pageon_js::windows::{Place, Sent};
 use pageon_js::{Dialog, NavRequest};
 
 use crate::load::{Loaded, Start};
@@ -687,8 +688,15 @@ pub struct Outcome {
     pub same_document: bool,
     /// Dialogs the page opened, answered by the dialog policy.
     pub dialogs: Vec<Dialog>,
-    /// Popup URLs (`window.open`, `target=_blank`): open them with [`Session::open`].
+    /// Popup URLs (`window.open`, `target=_blank`). [`Tab::popup`] loads the one the action's
+    /// own click opened; the others are the page's own idea: open one with [`Session::open`].
     pub popups: Vec<String>,
+    /// The tab the action's popup was opened in (sessions that keep tabs by handle).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub opened: Option<OpenedTab>,
+    /// The page closed its own tab, as a sign-in window does when it is done.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub closed: bool,
     /// Downloads the action started (also in [`Tab::downloads`]).
     pub downloads: Vec<Download>,
     /// New page errors.
@@ -767,12 +775,75 @@ pub struct Outcome {
     pub challenge: Vec<crate::challenge::Challenge>,
 }
 
+/// A tab a popup was opened in.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct OpenedTab {
+    /// Its handle (`t2`); none when the page closed itself while it loaded.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tab: Option<String>,
+    /// Its URL.
+    pub url: String,
+}
+
+impl OpenedTab {
+    /// The handle's number.
+    pub(crate) fn handle(&self) -> Option<u32> {
+        self.tab.as_ref()?.strip_prefix('t')?.parse().ok()
+    }
+}
+
+/// What a popup turned out to be ([`Tab::popup`]).
+pub enum Popup<'s, E: Env> {
+    /// A page, in a tab of its own.
+    Tab(Box<Tab<'s, E>>),
+    /// A file: a download of the tab that opened it.
+    File(Download),
+}
+
+impl<E: Env> fmt::Debug for Popup<'_, E> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Tab(t) => write!(f, "Tab({:?})", t.url()),
+            Self::File(d) => write!(f, "File({:?})", d.filename),
+        }
+    }
+}
+
+/// A window the page opened, not loaded yet.
+#[derive(Debug)]
+struct Pending {
+    place: Place,
+    client: pageon_net::Client,
+    request: NavRequest,
+    /// What the action did besides, if its line is still to be shown.
+    outcome: Option<Outcome>,
+}
+
 impl Outcome {
+    /// The popup was opened: as tab `t{tab}`, or it closed itself while it loaded.
+    pub(crate) fn popup_opened(&mut self, tab: Option<u32>, opened: &Self) {
+        self.popups.drain(..self.popups.len().min(1));
+        self.opened = Some(OpenedTab {
+            tab: tab.map(|t| format!("t{t}")),
+            url: opened.navigated.clone().unwrap_or_default(),
+        });
+        self.requests.extend(opened.requests.iter().cloned());
+        self.no_effect = false;
+    }
+
+    /// The popup was a file.
+    pub(crate) fn popup_file(&mut self, file: Download) {
+        self.popups.drain(..self.popups.len().min(1));
+        self.downloads.push(file);
+        self.no_effect = false;
+    }
+
     /// Nothing the action did shows in the outcome itself.
     fn quiet(&self) -> bool {
         self.navigated.is_none()
             && self.dialogs.is_empty()
             && self.popups.is_empty()
+            && !self.closed
             && self.downloads.is_empty()
             && self.errors.is_empty()
             && self.requests.is_empty()
@@ -885,6 +956,15 @@ impl fmt::Display for Outcome {
         if self.dialogs_more > 0 {
             parts.push(format!("and {} more dialogs", self.dialogs_more));
         }
+        if let Some(o) = &self.opened {
+            parts.push(match &o.tab {
+                Some(t) => format!("popup opened as tab {t} {}", q(&o.url)),
+                None => format!("popup {} closed itself", q(&o.url)),
+            });
+        }
+        if self.closed {
+            parts.push("the tab closed itself".into());
+        }
         for p in &self.popups {
             parts.push(format!("popup {}", q(p)));
         }
@@ -992,9 +1072,16 @@ pub enum Reason {
     Covered {
         /// The covering element's ref.
         by: Option<String>,
+        /// Its buttons and links (`e12 "Accept all"`), at most 4.
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        choices: Vec<String>,
     },
     /// It takes no clicks (`pointer-events: none`).
-    NoPointer,
+    NoPointer {
+        /// The Tab key reaches it.
+        #[serde(default)]
+        keyboard: bool,
+    },
     /// Outside the open modal dialog.
     Inert,
     /// Not a text field, textarea or editable element (for `type`).
@@ -1010,9 +1097,9 @@ impl fmt::Display for Reason {
         match self {
             Self::Hidden => f.write_str("hidden"),
             Self::Disabled => f.write_str("disabled"),
-            Self::Covered { by: Some(b) } => write!(f, "covered by {b}"),
-            Self::Covered { by: None } => f.write_str("covered by another element"),
-            Self::NoPointer => f.write_str("it takes no clicks (pointer-events: none)"),
+            Self::Covered { by: Some(b), .. } => write!(f, "covered by {b}"),
+            Self::Covered { by: None, .. } => f.write_str("covered by another element"),
+            Self::NoPointer { .. } => f.write_str("it takes no clicks (pointer-events: none)"),
             Self::Inert => f.write_str("inert (outside the open modal dialog)"),
             Self::NotEditable => f.write_str("not editable"),
             Self::NotFileInput => {
@@ -1144,9 +1231,20 @@ impl ActionError {
                     "wait until it is enabled (complete the required fields) or pick another element"
                         .into()
                 }
-                Reason::Covered { by: Some(b) } => format!("close or act on {b} first"),
-                Reason::Covered { by: None } => "close what covers it first".into(),
-                Reason::NoPointer => "act on the element that handles the click instead".into(),
+                // Named, not chosen: what each button does is the agent's to judge.
+                Reason::Covered { choices, .. } if !choices.is_empty() => {
+                    format!("answer what covers it first: {}", choices.join(", "))
+                }
+                Reason::Covered { by: Some(b), .. } => format!("close or act on {b} first"),
+                Reason::Covered { by: None, .. } => "close what covers it first".into(),
+                Reason::NoPointer { keyboard: true } => {
+                    "it is for the keyboard: press Tab until it has the focus, then Enter. Or \
+                     hover or click the element beside it"
+                        .into()
+                }
+                Reason::NoPointer { keyboard: false } => {
+                    "act on the element that handles the click instead".into()
+                }
                 Reason::Inert => "act inside the dialog, or close it first".into(),
                 Reason::NotEditable => {
                     "type into a text field, a textarea or an editable element".into()
@@ -1281,6 +1379,12 @@ const MAX_ENTRIES: usize = 50;
 /// A live page in a [`Session`]: its documents keep running between actions.
 pub struct Tab<'s, E: Env> {
     pub(crate) session: &'s Session<E>,
+    /// The tab as a window other tabs may know.
+    place: Place,
+    /// The window the last action opened, until [`Tab::popup`] loads it.
+    pending: Option<Pending>,
+    /// What the last action's requests carry as their cause.
+    cause: Option<pageon_env::Cause>,
     options: LoadOptions,
     pub(crate) doc: Document,
     history: Vec<Entry>,
@@ -1534,6 +1638,31 @@ impl<'s, E: Env> Tab<'s, E> {
         options: LoadOptions,
         record_steps: bool,
     ) -> Result<Self, LoadError> {
+        let place = Place {
+            id: session.windows().borrow_mut().add(None, "", false),
+            windows: session.windows().clone(),
+        };
+        let mut tab = match Self::load(session, place, input, None, options)? {
+            Popup::Tab(t) => *t,
+            Popup::File(d) => return Err(LoadError::UnsupportedContentType(d.content_type)),
+        };
+        tab.record_steps = record_steps;
+        tab.record_step(
+            format!("open {input}"),
+            serde_json::json!({"open": {"url": input, "options": &tab.options}}),
+            None,
+        );
+        Ok(tab)
+    }
+
+    /// Loads a page into a new tab, for the page that asked (`initiator`) or for the agent.
+    fn load(
+        session: &'s Session<E>,
+        place: Place,
+        input: &str,
+        initiator: Option<(&pageon_net::Client, &NavRequest)>,
+        options: LoadOptions,
+    ) -> Result<Popup<'s, E>, LoadError> {
         let net = session.net();
         {
             let mut n = net.borrow_mut();
@@ -1545,6 +1674,8 @@ impl<'s, E: Env> Tab<'s, E> {
         }
         let start = Start {
             keep: true,
+            initiator,
+            place: Some(&place),
             ..Start::default()
         };
         session.keep_code(&crate::frames::origin_of(input));
@@ -1552,10 +1683,10 @@ impl<'s, E: Env> Tab<'s, E> {
         let requests = net.borrow_mut().take_log();
         let mut doc = match loaded? {
             Loaded::Page(d) => *d,
-            Loaded::Download(d) => return Err(LoadError::UnsupportedContentType(d.content_type)),
+            Loaded::Download(d) => return Ok(Popup::File(d)),
         };
         session.seen(doc.loaded_at);
-        session.shows(&doc);
+        session.shows(&doc, place.id);
         doc.summary.requests = requests.len();
         doc.summary.blocked = requests
             .iter()
@@ -1578,9 +1709,11 @@ impl<'s, E: Env> Tab<'s, E> {
             ..Outcome::default()
         };
         doc.requests = requests;
-        let tab_options = options.clone();
-        let tab = Self {
+        let mut tab = Self {
             session,
+            place,
+            pending: None,
+            cause: None,
             options,
             history: vec![Entry::new(doc.final_url.clone(), 1)],
             index: 0,
@@ -1592,7 +1725,7 @@ impl<'s, E: Env> Tab<'s, E> {
             opened,
             images: None,
             tools_seen: None,
-            record_steps,
+            record_steps: false,
             observed: 0,
             pressed_frame: None,
             console_seen: (0, 0),
@@ -1600,20 +1733,182 @@ impl<'s, E: Env> Tab<'s, E> {
             refused_vendors: Vec::new(),
             challenge_tokens: Vec::new(),
         };
-        let mut tab = tab;
         // History changes the page made while loading (a router's `replaceState`).
         let mut load_out = Outcome::default();
         tab.apply_history(&mut load_out);
-        tab.record_step(
-            format!("open {input}"),
-            serde_json::json!({"open": {"url": input, "options": &tab_options}}),
-            None,
-        );
+        tab.converse();
         let mut opened = std::mem::take(&mut tab.opened);
         opened.challenge = tab.challenges(&opened.requests);
+        opened.closed = tab.place.gone();
         tab.redact_outcome(&mut opened);
         tab.opened = opened;
-        Ok(tab)
+        Ok(Popup::Tab(Box::new(tab)))
+    }
+
+    /// Loads the window the last action opened, in a tab of its own: the page's request, with
+    /// the page as its initiator. The two pages can talk (`opener`, `postMessage`) unless the
+    /// site asked otherwise. `None`: the action opened none, or a script closed it already.
+    pub fn popup(&mut self) -> Option<Result<Popup<'s, E>, LoadError>> {
+        self.popup_as(None)
+    }
+
+    /// [`popup`](Self::popup), as the tab `t{handle}` of a session that keeps tabs by handle:
+    /// the action's line names it.
+    pub(crate) fn popup_as(
+        &mut self,
+        handle: Option<u32>,
+    ) -> Option<Result<Popup<'s, E>, LoadError>> {
+        let mut p = self.pending.take().filter(|p| !p.place.gone())?;
+        let rec = self.session.env().recorder().filter(|_| self.record_steps);
+        if rec.is_some_and(|r| !r.window_loads()) {
+            return None;
+        }
+        // Where the page sent its new window meanwhile (`w.location = …`).
+        let sent = p.place.windows.borrow_mut().take_sent(p.place.id);
+        let (client, request) = match sent {
+            Some(Sent {
+                client,
+                request: Some(r),
+            }) => (client, r),
+            _ => (p.client, p.request),
+        };
+        let net = self.session.net().clone();
+        net.borrow_mut().cause.clone_from(&self.cause);
+        let options = self.options.clone();
+        let by = Some((&client, &request));
+        let mut r = Self::load(self.session, p.place, &request.url, by, options);
+        net.borrow_mut().cause = None;
+        if let Some(rec) = rec {
+            rec.window_loaded();
+        }
+        match &mut r {
+            Ok(Popup::Tab(t)) => {
+                t.record_steps = self.record_steps;
+                if let Some(o) = &mut p.outcome {
+                    let handle = handle.filter(|_| !t.opened.closed);
+                    o.popup_opened(handle, &t.opened);
+                    self.episode.note_again(o.to_string());
+                }
+            }
+            Ok(Popup::File(d)) => {
+                d.handle = format!("download:{}", self.downloads.len() + 1);
+                self.downloads.push(d.clone());
+                if let Some(o) = &mut p.outcome {
+                    o.popup_file(d.clone());
+                    self.episode.note_again(o.to_string());
+                }
+            }
+            Err(_) => {}
+        }
+        Some(r)
+    }
+
+    /// Runs the windows linked with this one until no message waits between them: a sign-in
+    /// window's answer reaches the page that opened it, which sees that the window closed.
+    fn converse(&mut self) {
+        let (id, windows) = (self.place.id, &self.place.windows);
+        let linked = windows.borrow().linked(id);
+        if linked.is_empty() {
+            return;
+        }
+        if let Some(url) = self
+            .doc
+            .live
+            .as_ref()
+            .and_then(|l| l.engine.borrow().url(l.realm))
+        {
+            windows.borrow_mut().moved(id, &url);
+        }
+        let env = self.session.env();
+        // Long enough for a page that looks once a second whether its window closed.
+        let window = (self.options.settle_ms as f64).min(1000.0);
+        let open = !self.place.gone();
+        self.look(&linked, window);
+        for _ in 0..crate::frames::MAX_PUMP {
+            let mut any = false;
+            for &w in std::iter::once(&id).chain(&linked) {
+                if windows.borrow().has_mail(w)
+                    && let Some(page) = self.session.page_in(w)
+                {
+                    any = true;
+                    page.frames.borrow_mut().collect_letters();
+                    page.pump(env, window);
+                    windows.borrow_mut().stir(w, true);
+                }
+            }
+            if !any {
+                break;
+            }
+        }
+        // The window closed on an answer: its opener looks once more.
+        if open && self.place.gone() {
+            self.look(&linked, window);
+        }
+    }
+
+    /// Runs the scripts of other windows for `window` ms of their time.
+    fn look(&self, others: &[u32], window: f64) {
+        let env = self.session.env();
+        for &w in others {
+            let Some(page) = self.session.page_in(w) else {
+                continue;
+            };
+            let engines: Vec<_> = page.engines.borrow().values().cloned().collect();
+            for e in engines {
+                e.borrow_mut().settle(window, env);
+            }
+            page.pump(env, window);
+            self.place.windows.borrow_mut().stir(w, true);
+        }
+    }
+
+    /// Takes what other windows left for this tab: what its scripts asked for while another
+    /// tab was used, and the address it was sent to.
+    fn arrive(&mut self, out: &mut Outcome) -> Result<(), ActionError> {
+        let id = self.place.id;
+        if !self.place.windows.borrow().waits(id) {
+            return Ok(());
+        }
+        let sent = {
+            let mut w = self.place.windows.borrow_mut();
+            w.stir(id, false);
+            w.take_sent(id)
+        };
+        if let Some(live) = self.doc.live.clone() {
+            self.finish(0, &live, out)?;
+        }
+        let Some(sent) = sent else { return Ok(()) };
+        let nav = sent
+            .request
+            .unwrap_or_else(|| NavRequest::get(self.doc.final_url.clone(), true));
+        let mode = if nav.replace {
+            History::Replace
+        } else {
+            History::Push
+        };
+        self.navigate(Some(&sent.client), &nav, mode, out)
+    }
+
+    /// [`arrive`](Self::arrive) before the tab is used again; the next observation tells it.
+    fn catch_up(&mut self) {
+        if !self.place.windows.borrow().waits(self.place.id) {
+            return;
+        }
+        let mut out = Outcome {
+            action: "meanwhile".into(),
+            ..Outcome::default()
+        };
+        let told = self.place.windows.borrow_mut().take_told(self.place.id);
+        if let Some(line) = told {
+            self.episode.note(line);
+        }
+        let result = self.arrive(&mut out);
+        self.redact_outcome(&mut out);
+        match result {
+            Err(e) => self.episode.note(format!("err meanwhile: {e}")),
+            Ok(()) if !out.quiet() => self.episode.note(out.to_string()),
+            Ok(()) => {}
+        }
     }
 
     /// The vendor whose challenge widget frame `action`'s target lies in (the frame or one
@@ -1740,6 +2035,7 @@ impl<'s, E: Env> Tab<'s, E> {
             target,
             checks: Vec::new(),
             cost: None,
+            window: false,
         });
     }
 
@@ -1855,6 +2151,9 @@ impl<'s, E: Env> Tab<'s, E> {
         o.tool_result = o.tool_result.take().map(|r| self.redact(r));
         o.copied = o.copied.take().map(|c| self.redact(c));
         o.popups = o.popups.drain(..).map(|u| self.redact(u)).collect();
+        if let Some(t) = &mut o.opened {
+            t.url = self.redact(std::mem::take(&mut t.url));
+        }
         o.action = self.redact(std::mem::take(&mut o.action));
         for d in &mut o.downloads {
             d.url = self.redact(std::mem::take(&mut d.url));
@@ -2159,6 +2458,7 @@ impl<'s, E: Env> Tab<'s, E> {
     /// time and after navigation, then a diff. The outcomes of actions since the last
     /// observation come first.
     pub fn observe(&mut self) -> String {
+        self.catch_up();
         self.observed += 1;
         let capture = self.doc.capture(Viewport::default());
         let mut text = self.episode.observe(&capture);
@@ -2294,6 +2594,7 @@ impl<'s, E: Env> Tab<'s, E> {
         if !person && let Some(p) = self.widget_target(&action) {
             return Err(ActionError::ChallengeWidget(p.into()));
         }
+        self.catch_up();
         let target = if person {
             None
         } else {
@@ -2309,7 +2610,7 @@ impl<'s, E: Env> Tab<'s, E> {
             n.take_log();
             // What every request this action causes carries to the broker's guard:
             // the action, and its target as the agent last saw it.
-            n.cause = Some(pageon_env::Cause {
+            self.cause = Some(pageon_env::Cause {
                 action: if person {
                     "person input (takeover)".into()
                 } else {
@@ -2318,7 +2619,10 @@ impl<'s, E: Env> Tab<'s, E> {
                 target: target.as_ref().map(|(line, _)| line.clone()),
                 target_untrusted: false,
             });
+            n.cause.clone_from(&self.cause);
         }
+        // A window an earlier action opened and nobody loaded is gone.
+        self.pending = None;
         let mut out = Outcome {
             action: action.to_string(),
             ..Outcome::default()
@@ -2333,7 +2637,12 @@ impl<'s, E: Env> Tab<'s, E> {
         };
         let changed_before = changes(&engines);
         self.push_clipboard();
-        let result = self.run(&action, &mut out);
+        let mut result = self.run(&action, &mut out);
+        if result.is_ok() {
+            self.converse();
+            result = self.arrive(&mut out);
+            out.closed = self.place.gone();
+        }
         self.pull_clipboard(&mut out);
         // Any scroll the action caused (keys, in-page links, the page's own scripts), unless
         // the action reported it already or loaded another page.
@@ -2384,8 +2693,15 @@ impl<'s, E: Env> Tab<'s, E> {
         });
         match result {
             Ok(()) => {
+                if out.closed {
+                    let mut w = self.place.windows.borrow_mut();
+                    w.tell_opener(self.place.id, out.to_string());
+                }
                 if !person {
                     self.episode.note(out.to_string());
+                    if let Some(p) = &mut self.pending {
+                        p.outcome = Some(out.clone());
+                    }
                 }
                 Ok(out)
             }
@@ -3948,6 +4264,14 @@ impl<'s, E: Env> Tab<'s, E> {
         if at.is_err() && self.scroll_to(frame, node, true, out)? {
             at = self.resolve(r);
         }
+        if let Err(ActionError::NotActionable {
+            reason: Reason::Covered { choices, .. },
+            ..
+        }) = &mut at
+        {
+            let capture = self.doc.capture(Viewport::default());
+            *choices = self.episode.overlay(r, &capture);
+        }
         let (frame, node, point) = at?;
         self.check(frame, node, r, action)?;
         Ok((frame, node, point))
@@ -3974,7 +4298,10 @@ impl<'s, E: Env> Tab<'s, E> {
                 .ok_or_else(|| ActionError::StaleRef(r.to_string())),
             Err(RefError::Covered { covered_by }) => Err(ActionError::NotActionable {
                 target: r.to_string(),
-                reason: Reason::Covered { by: covered_by },
+                reason: Reason::Covered {
+                    by: covered_by,
+                    choices: Vec::new(),
+                },
             }),
             Err(RefError::Stale { .. }) if self.episode.key(r).is_some() => {
                 Err(self.replacement_error(r, &capture, false))
@@ -4041,7 +4368,10 @@ impl<'s, E: Env> Tab<'s, E> {
             x += dx;
             y += dy;
             if layout.element_at(x as f32, y as f32) != Some(owner) {
-                return Err(reject(Reason::Covered { by: None }));
+                return Err(reject(Reason::Covered {
+                    by: None,
+                    choices: Vec::new(),
+                }));
             }
         }
         Ok(())
@@ -4080,7 +4410,8 @@ impl<'s, E: Env> Tab<'s, E> {
             Action::Type(..) | Action::Select(..) | Action::Paste(..)
         );
         if !is_option && !keyboard && layout.reach(node) == pageon_layout::Reach::NoPointer {
-            return Err(not(Reason::NoPointer));
+            let keyboard = pageon_ax::tabbable(&doc.dom, node);
+            return Err(not(Reason::NoPointer { keyboard }));
         }
         Ok(())
     }
@@ -4175,7 +4506,22 @@ impl<'s, E: Env> Tab<'s, E> {
         out.dialogs_more += dialogs_more;
         out.popups_more += popups_more;
         out.dialogs.extend(dialogs);
-        out.popups.extend(popups);
+        let page = self.doc.page.as_ref();
+        let popup = page.and_then(|p| p.frames.borrow_mut().popup.take());
+        // The window that opens is the first one reported.
+        let at = if popup.is_some() { 0 } else { out.popups.len() };
+        out.popups.splice(at..at, popups);
+        if let Some(p) = popup {
+            self.pending = Some(Pending {
+                place: Place {
+                    windows: self.place.windows.clone(),
+                    id: p.window,
+                },
+                client: p.client,
+                request: p.request,
+                outcome: None,
+            });
+        }
         refresh(&mut self.doc);
         if !blocked.is_empty() {
             self.report_invalid(frame, blocked, out);
@@ -4274,6 +4620,7 @@ impl<'s, E: Env> Tab<'s, E> {
             delegate_tools: false,
             history: restored.as_ref(),
             preloaded,
+            place: Some(&self.place),
             ..Default::default()
         };
         self.session.keep_code(&crate::frames::origin_of(&nav.url));
@@ -4319,7 +4666,7 @@ impl<'s, E: Env> Tab<'s, E> {
                     }
                 }
                 self.session.seen(doc.loaded_at);
-                self.session.shows(&doc);
+                self.session.shows(&doc, self.place.id);
                 let mut doc = *doc;
                 doc.set_images(self.images.clone());
                 out.http_status = doc.http_status();

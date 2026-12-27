@@ -244,6 +244,18 @@ class Outcome:
         return bool(self.data.get("no_effect"))
 
     @property
+    def opened(self) -> str | None:
+        """The id of the tab the action's popup was opened in (``"t2"``, now the last of
+        ``browser.tabs``). The page that opened it stays current."""
+        return (self.data.get("opened") or {}).get("tab")
+
+    @property
+    def closed(self) -> bool:
+        """The page closed its own tab, as a sign-in window does when it is done. The tab that
+        opened it goes on, and ``observation`` shows that one."""
+        return bool(self.data.get("closed"))
+
+    @property
     def challenge(self) -> list[Challenge]:
         """Challenge widgets (CAPTCHAs) on the page, by vendor: ``[{"provider": "turnstile",
         "person": True, "origin": "https://challenges.cloudflare.com"}]``. ``person`` is true

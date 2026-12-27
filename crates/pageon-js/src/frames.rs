@@ -20,6 +20,7 @@ use pageon_layout::Viewport;
 use crate::cv::{self, Cx, Error, Obj, Part, R, Value};
 use crate::generated::{Iface, MessageEventInit};
 use crate::realm::{EventData, Realm, Slot, Target};
+use crate::windows::{Letter, Sent, Windows};
 
 /// Most messages waiting at once in a page; further posts are dropped with a page error.
 pub const MAX_MAIL: usize = 1024;
@@ -45,6 +46,19 @@ pub struct FrameEntry {
     pub realm: Option<usize>,
     /// Its window's size: the `<iframe>`'s content box when the parent was last measured.
     pub window: Option<Viewport>,
+    /// The window of another tab this entry stands for: no document, engine or parent here.
+    pub outside: Option<u32>,
+}
+
+/// A window a page opens in a new tab.
+#[derive(Debug, Clone)]
+pub struct Popup {
+    /// Its place among the session's windows.
+    pub window: u32,
+    /// The document that opened it.
+    pub client: pageon_net::Client,
+    /// What it loads.
+    pub request: crate::NavRequest,
 }
 
 /// A message on its way.
@@ -167,6 +181,10 @@ pub struct Frames {
     pub executions: Vec<Execution>,
     /// The last execution id given.
     pub execution_seq: u64,
+    /// The session's windows and the one this page is in (pages in a tab).
+    pub windows: Option<(Rc<RefCell<Windows>>, u32)>,
+    /// The window the last user activation opened, until the tab takes it.
+    pub popup: Option<Popup>,
 }
 
 impl Frames {
@@ -182,6 +200,7 @@ impl Frames {
                 engine: 0,
                 realm: None,
                 window: None,
+                outside: None,
             }],
             mailbox: VecDeque::new(),
             full: false,
@@ -189,6 +208,8 @@ impl Frames {
             tools: Vec::new(),
             executions: Vec::new(),
             execution_seq: 0,
+            windows: None,
+            popup: None,
         }))
     }
 
@@ -196,6 +217,54 @@ impl Frames {
     pub fn add(&mut self, entry: FrameEntry) -> u32 {
         self.entries.push(entry);
         u32::try_from(self.entries.len() - 1).unwrap_or(u32::MAX)
+    }
+
+    /// The context that stands for the window `id` of another tab.
+    pub fn outside(&mut self, id: u32) -> u32 {
+        if self.windows.as_ref().is_some_and(|(_, own)| *own == id) {
+            return 0;
+        }
+        if let Some(i) = self.entries.iter().position(|e| e.outside == Some(id)) {
+            return u32::try_from(i).unwrap_or(u32::MAX);
+        }
+        self.add(FrameEntry {
+            parent: None,
+            owner: None,
+            shadow: false,
+            name: String::new(),
+            origin: "null".into(),
+            engine: 0,
+            realm: None,
+            window: None,
+            outside: Some(id),
+        })
+    }
+
+    /// The session's windows and the window of another tab that `context` stands for.
+    pub(crate) fn outside_of(&self, context: u32) -> Option<(Rc<RefCell<Windows>>, u32)> {
+        let id = self.entries.get(context as usize)?.outside?;
+        Some((self.windows.as_ref()?.0.clone(), id))
+    }
+
+    /// Puts the messages other windows sent to this one into the page's mailbox.
+    pub fn collect_letters(&mut self) {
+        let Some((windows, own)) = self.windows.clone() else {
+            return;
+        };
+        let letters = windows.borrow_mut().take_mail(own);
+        for l in letters {
+            let from = self.outside(l.from);
+            let _ = self.enqueue(Message {
+                sent: (0, crate::realm::Due::default()),
+                from,
+                to: 0,
+                origin: l.origin,
+                target_origin: l.target_origin,
+                data: l.data,
+                ports: Vec::new(),
+                kind: Kind::Post,
+            });
+        }
     }
 
     /// Records the engine and realm that run a document.
@@ -395,6 +464,7 @@ pub(crate) fn blank_frame(cx: &mut Cx<'_, '_, '_>, owner: NodeId) -> Option<u32>
             engine: 0,
             realm: None,
             window: None,
+            outside: None,
         });
         cx.st().frames_changed = true;
         return Some(context);
@@ -467,6 +537,7 @@ pub(crate) fn blank_frame(cx: &mut Cx<'_, '_, '_>, owner: NodeId) -> Option<u32>
         engine,
         realm: Some(id),
         window: None,
+        outside: None,
     });
     {
         let mut st = realm.st.borrow_mut();
@@ -884,10 +955,18 @@ fn remote_get<'s>(
                 };
                 wrap(cx, target, Part::Window).into()
             }
-            "opener" => v8::null(cx.scope).into(),
-            "closed" => v8::Boolean::new(cx.scope, false).into(),
+            "opener" => match outside(cx, context) {
+                Some((w, id)) if w.borrow().opener(id) == own_window(cx) => {
+                    wrap(cx, 0, Part::Window).into()
+                }
+                _ => v8::null(cx.scope).into(),
+            },
+            "closed" => {
+                let closed = outside(cx, context).is_some_and(|(w, id)| w.borrow().closed(id));
+                v8::Boolean::new(cx.scope, closed).into()
+            }
             "postMessage" => member_fn(cx, context, "postMessage", remote_post).into(),
-            "close" => member_fn(cx, context, "close", remote_noop).into(),
+            "close" => member_fn(cx, context, "close", remote_close).into(),
             "focus" => member_fn(cx, context, "focus", remote_noop).into(),
             "blur" => member_fn(cx, context, "blur", remote_noop).into(),
             "location" => remote_location(cx, context).into(),
@@ -908,14 +987,15 @@ fn remote_get<'s>(
 fn remote_set<'s>(
     scope: &mut v8::PinScope<'s, '_>,
     key: v8::Local<'s, v8::Name>,
-    _value: v8::Local<'s, v8::Value>,
-    _args: v8::PropertyCallbackArguments<'s>,
+    value: v8::Local<'s, v8::Value>,
+    args: v8::PropertyCallbackArguments<'s>,
     _rv: v8::ReturnValue<v8::Boolean>,
 ) -> v8::Intercepted {
     let name = key_name(scope, key);
+    let context = holder_context(scope, args.holder());
     with_realm(scope, |cx| {
         if name.as_deref() == Some("location") {
-            navigation_refused(cx);
+            send(cx, context, value, false);
         } else {
             security_error(cx);
         }
@@ -1040,6 +1120,24 @@ fn location_get<'s>(
         if name == "replace" {
             let f = member_fn(cx, context, "location.replace", location_replace);
             rv.set(v8::Local::new(&*cx.scope, f).into());
+        } else if let Some(url) = same_origin_url(cx, context) {
+            // A window of another tab with this origin: its address reads as usual, so a page
+            // can wait for the window it opened to come back.
+            match name.as_str() {
+                "reload" => {
+                    let f = member_fn(cx, context, "location.reload", location_reload);
+                    rv.set(v8::Local::new(&*cx.scope, f).into());
+                }
+                "href" | "origin" | "protocol" | "host" | "hostname" | "port" | "pathname"
+                | "search" | "hash" => {
+                    let part =
+                        crate::dom::html::url_part(url::Url::parse(&url).ok().as_ref(), &name);
+                    if let Some(s) = v8::String::new(cx.scope, &part) {
+                        rv.set(v8::Local::new(&*cx.scope, s).into());
+                    }
+                }
+                _ => security_error(cx),
+            }
         } else {
             security_error(cx);
         }
@@ -1050,14 +1148,15 @@ fn location_get<'s>(
 fn location_set<'s>(
     scope: &mut v8::PinScope<'s, '_>,
     key: v8::Local<'s, v8::Name>,
-    _value: v8::Local<'s, v8::Value>,
-    _args: v8::PropertyCallbackArguments<'s>,
+    value: v8::Local<'s, v8::Value>,
+    args: v8::PropertyCallbackArguments<'s>,
     _rv: v8::ReturnValue<v8::Boolean>,
 ) -> v8::Intercepted {
     let name = key_name(scope, key);
+    let context = holder_context(scope, args.holder());
     with_realm(scope, |cx| {
         if name.as_deref() == Some("href") {
-            navigation_refused(cx);
+            send(cx, context, value, false);
         } else {
             security_error(cx);
         }
@@ -1067,10 +1166,137 @@ fn location_set<'s>(
 
 fn location_replace(
     scope: &mut v8::PinScope<'_, '_>,
-    _args: v8::FunctionCallbackArguments<'_>,
+    args: v8::FunctionCallbackArguments<'_>,
     _rv: v8::ReturnValue<v8::Value>,
 ) {
-    with_realm(scope, navigation_refused);
+    let context = args.data().uint32_value(scope);
+    let value = args.get(0);
+    with_realm(scope, |cx| send(cx, context, value, true));
+}
+
+fn location_reload(
+    scope: &mut v8::PinScope<'_, '_>,
+    args: v8::FunctionCallbackArguments<'_>,
+    _rv: v8::ReturnValue<v8::Value>,
+) {
+    let context = args.data().uint32_value(scope);
+    with_realm(scope, |cx| {
+        if let Some((windows, id)) = context.and_then(|c| outside(cx, c))
+            && same_origin_url(cx, context.unwrap_or_default()).is_some()
+        {
+            let client = cx.st().client.clone();
+            let request = None;
+            windows.borrow_mut().send(id, Sent { client, request });
+        }
+    });
+}
+
+/// `close()` on the window of another tab.
+fn remote_close(
+    scope: &mut v8::PinScope<'_, '_>,
+    args: v8::FunctionCallbackArguments<'_>,
+    _rv: v8::ReturnValue<v8::Value>,
+) {
+    let context = args.data().uint32_value(scope);
+    with_realm(scope, |cx| {
+        if let Some((windows, id)) = context.and_then(|c| outside(cx, c)) {
+            windows.borrow_mut().close_by_script(id);
+        }
+    });
+}
+
+/// The window of another tab that `context` stands for.
+fn outside(cx: &mut Cx<'_, '_, '_>, context: u32) -> Option<(Rc<RefCell<Windows>>, u32)> {
+    let frames = frame_of(cx).0;
+    let f = frames.borrow();
+    f.outside_of(context)
+}
+
+/// The session's number of this page's window.
+fn own_window(cx: &mut Cx<'_, '_, '_>) -> Option<u32> {
+    let frames = frame_of(cx).0;
+    let f = frames.borrow();
+    f.windows.as_ref().map(|(_, own)| *own)
+}
+
+/// The address of another tab's page, if its origin is this document's.
+fn same_origin_url(cx: &mut Cx<'_, '_, '_>, context: u32) -> Option<String> {
+    let (windows, id) = outside(cx, context)?;
+    let own = cx.st().origin.clone();
+    let w = windows.borrow();
+    let (origin, url) = w.page(id)?;
+    (own != "null" && origin == own).then(|| url.to_string())
+}
+
+/// A write to a remote window's `location`: another tab is sent there as this document's
+/// navigation; frames do not navigate here.
+fn send(
+    cx: &mut Cx<'_, '_, '_>,
+    context: Option<u32>,
+    value: v8::Local<'_, v8::Value>,
+    replace: bool,
+) {
+    let Some((windows, id)) = context.and_then(|c| outside(cx, c)) else {
+        navigation_refused(cx);
+        return;
+    };
+    let Ok(url) = cv::string(cx, value) else {
+        return;
+    };
+    let Some(url) = crate::dom::resolve_url(cx, &url) else {
+        cv::throw(
+            cx,
+            Error::dom("SyntaxError", format!("'{url}' is not a valid URL.")),
+        );
+        return;
+    };
+    // Script never runs in another tab.
+    if url.starts_with("javascript:") {
+        return;
+    }
+    let client = cx.st().client.clone();
+    let request = Some(crate::NavRequest::get(url, replace));
+    windows.borrow_mut().send(id, Sent { client, request });
+}
+
+/// Opens a window in a new tab, for the first request within a user activation; returns its
+/// context. Every request is reported.
+pub(crate) fn open_window(
+    cx: &mut Cx<'_, '_, '_>,
+    request: crate::NavRequest,
+    name: &str,
+    opener: bool,
+) -> Option<u32> {
+    let frames = frame_of(cx).0;
+    let now = {
+        let sh = cx.realm.shared.borrow();
+        sh.now - sh.origin
+    };
+    let client = cx.st().client.clone();
+    let mut st = cx.st();
+    let mut f = frames.borrow_mut();
+    let windows = f.windows.clone();
+    // A sandboxed document would hand its limits to the window: that one is reported only.
+    let opens = f.popup.is_none()
+        && st.client.sandbox.is_none()
+        && !st.history.opened_window
+        && st.history.activated(now);
+    let Some((windows, own)) = windows.filter(|_| opens) else {
+        if request.url != "about:blank" {
+            st.push_popup(request.url.clone());
+        }
+        return None;
+    };
+    // The window that opens is the first one reported.
+    st.popups.insert(0, request.url.clone());
+    st.history.opened_window = true;
+    let window = windows.borrow_mut().add(opener.then_some(own), name, true);
+    f.popup = Some(Popup {
+        window,
+        client,
+        request,
+    });
+    Some(f.outside(window))
 }
 
 /// A member function of a remote window, made once per (world, window, member).
@@ -1202,6 +1428,13 @@ pub(crate) fn post(
             }
         },
     };
+    let other = outside(cx, to);
+    if other.is_some() && !transfer.is_empty() {
+        return Err(Error::dom(
+            "DataCloneError",
+            "nothing can be transferred to a window in another tab",
+        ));
+    }
     let (ports, rest) = crate::dom::basics::take_ports(cx, transfer, None)?;
     let data = crate::dom::session::serialize_transfer(cx, message, &rest)?;
     if data.len() > crate::dom::session::MAX_STATE {
@@ -1209,6 +1442,21 @@ pub(crate) fn post(
             "DataCloneError",
             "the message is larger than 16 MiB",
         ));
+    }
+    if let Some((windows, id)) = other {
+        let sent = own_window(cx).is_none_or(|from| {
+            windows.borrow_mut().post(Letter {
+                from,
+                to: id,
+                origin,
+                target_origin: target,
+                data,
+            })
+        });
+        if !sent {
+            mail_full(cx, "postMessage");
+        }
+        return Ok(());
     }
     let queued = frames.borrow_mut().enqueue(Message {
         sent: sent(cx),
@@ -1341,6 +1589,52 @@ pub(crate) mod window {
             Obj::Window
         } else {
             Obj::Frame(top, Part::Window)
+        }
+    }
+
+    /// `window.opener`: the window whose script opened this tab.
+    pub fn opener(cx: &mut Cx<'_, '_, '_>) -> Option<Obj> {
+        let (frames, own) = frame_of(cx);
+        let mut f = frames.borrow_mut();
+        let (windows, id) = f.windows.clone().filter(|_| own == 0)?;
+        let opener = windows.borrow().opener(id)?;
+        Some(Obj::Frame(f.outside(opener), Part::Window))
+    }
+
+    /// `window.closed`.
+    pub fn closed(cx: &mut Cx<'_, '_, '_>) -> bool {
+        let (frames, own) = frame_of(cx);
+        let f = frames.borrow();
+        own == 0
+            && f.windows
+                .as_ref()
+                .is_some_and(|(w, id)| w.borrow().gone(*id))
+    }
+
+    /// `window.close()`: closes the tab, if a script opened it.
+    pub fn close(cx: &mut Cx<'_, '_, '_>) {
+        let (frames, own) = frame_of(cx);
+        let f = frames.borrow();
+        if let Some((w, id)) = f.windows.as_ref().filter(|_| own == 0) {
+            w.borrow_mut().close_by_script(*id);
+        }
+    }
+
+    /// The open window named `name` that this page opened.
+    pub fn opened(cx: &mut Cx<'_, '_, '_>, name: &str) -> Option<u32> {
+        let frames = frame_of(cx).0;
+        let mut f = frames.borrow_mut();
+        let (windows, own) = f.windows.clone()?;
+        let id = windows.borrow().named(own, name)?;
+        Some(f.outside(id))
+    }
+
+    /// Sends the window of another tab to `url`.
+    pub fn go(cx: &mut Cx<'_, '_, '_>, context: u32, url: String) {
+        if let Some((windows, id)) = outside(cx, context) {
+            let client = cx.st().client.clone();
+            let request = Some(crate::NavRequest::get(url, false));
+            windows.borrow_mut().send(id, Sent { client, request });
         }
     }
 

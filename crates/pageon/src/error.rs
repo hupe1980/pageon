@@ -80,6 +80,8 @@ pub(crate) enum Fix {
     Open,
     Observe,
     NewTab,
+    /// The tab a popup was opened in.
+    SelectTab(u32),
     CloseTab,
     Wait(u64),
     Takeover,
@@ -131,6 +133,12 @@ impl Fix {
                 Python => "open a popup with browser.new_tab(url)",
                 Rust => "open the popup URL with Session::open",
             }.into(),
+            Self::SelectTab(h) => match surface {
+                Cli => format!("go to it with pageon tabs select t{h}"),
+                Mcp => format!("go to it with browser_tabs {{\"action\": \"select\", \"tab\": \"t{h}\"}}"),
+                Python => format!("it is in browser.tabs, with the id t{h}"),
+                Rust => "load it with Tab::popup".into(),
+            },
             Self::CloseTab => match surface {
                 Cli => "close one with pageon tabs close tN",
                 Mcp => "close one with browser_tabs {\"action\": \"close\", \"tab\": \"tN\"}",
@@ -306,6 +314,15 @@ mod guidance_tests {
                     "browser_tabs",
                     "tab.close()",
                     "drop an unused Tab",
+                ],
+            ),
+            (
+                Fix::SelectTab(2),
+                [
+                    "pageon tabs select t2",
+                    r#"browser_tabs {"action": "select", "tab": "t2"}"#,
+                    "browser.tabs",
+                    "Tab::popup",
                 ],
             ),
             (

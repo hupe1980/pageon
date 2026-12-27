@@ -31,6 +31,10 @@ Yes. Run `pageon open localhost:3000 --local`, or `pageon mcp --local localhost:
 
 Yes. [The view](@/docs/views.md#collapsed-content) names what a closed menu holds, `button e1 "Products" collapsed {"Lamps"|"Chairs"|+9}`, and `find` looks into it. Markdown reads accordions and closed sections in place, marked as collapsed, and its last line counts what it left out. `--hidden` adds the rest after a mark.
 
+## Can an agent use "Sign in with …" buttons?
+
+Yes. The login window opens as [a tab](@/docs/mcp.md#popups-and-sign-in-windows), and the page that opened it gets its answer when the window closes. A person can [take over](@/docs/mcp.md#handing-over-to-a-person) for a second factor.
+
 ## What happens when a site refuses access?
 
 Inspect the [refusal kind](@/docs/identity.md#handling-a-refusal). For a challenge, ask a person to take over the live tab. robots.txt blocks a page only in a crawl or with `--robots respect`.

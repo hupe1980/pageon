@@ -18,6 +18,7 @@ mod engine;
 mod eval;
 pub mod frames;
 mod modules;
+pub mod windows;
 #[rustfmt::skip]
 mod generated;
 mod indexeddb;

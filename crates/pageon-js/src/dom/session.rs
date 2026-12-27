@@ -64,6 +64,8 @@ pub struct HistoryState {
     pub ops: Vec<HistoryOp>,
     /// Page time of the last user activation (trusted click, key or selection).
     pub activated_at: Option<f64>,
+    /// The activation opened a window: it opens no second one.
+    pub opened_window: bool,
 }
 
 impl Default for HistoryState {
@@ -76,6 +78,7 @@ impl Default for HistoryState {
             manual_scroll: false,
             ops: Vec::new(),
             activated_at: None,
+            opened_window: false,
         }
     }
 }
