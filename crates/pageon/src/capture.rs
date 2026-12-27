@@ -351,6 +351,12 @@ fn document(
     let mut rows = Vec::new();
     let drops: HashSet<NodeId> = doc.drop_targets().iter().copied().collect();
     let mut covered = Vec::new();
+    let mut items = crate::disclosure::Items::new();
+    let closed = crate::disclosure::closed(dom, l);
+    let held: HashMap<NodeId, Vec<String>> = closed
+        .iter()
+        .map(|c| (c.control, items.of(dom, &c.content)))
+        .collect();
     let mut skip_depth: Option<usize> = None;
     let mut depth = 0usize;
     for e in dom.traverse(dom.root()) {
@@ -398,6 +404,13 @@ fn document(
                     let clicks = clickable(n);
                     if clicks {
                         nodes.is_clickable.index.push(idx);
+                    }
+                    if let Some(items) = held.get(&id).filter(|i| !i.is_empty()) {
+                        nodes.holds.index.push(idx);
+                        nodes
+                            .holds
+                            .value
+                            .push(items.iter().map(|i| s.id(i)).collect());
                     }
                     let drops = n.attr("ondrop").is_some() || drops.contains(&id);
                     if drops {

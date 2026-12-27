@@ -167,7 +167,9 @@ fn hidden_text_on_request_stands_after_what_a_person_sees() {
     );
     let all = doc.view(HIDDEN, Viewport::default(), budget);
     let (seen, hidden) = all.split_once(MARK).unwrap_or_else(|| panic!("{all}"));
-    assert_eq!(seen.trim_end(), plain.trim_end());
+    let (body, count) = plain.split_once("\n\n@left-out ").unwrap_or_default();
+    assert_eq!(seen.trim_end(), body);
+    assert!(count.contains("hidden words"), "{count}");
     assert!(!hidden.contains("SEEN"), "{hidden}");
     let want = PAGE.matches("HIDE").count();
     // Each piece once: "HIDE heading" opens three of them.

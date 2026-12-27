@@ -48,6 +48,7 @@ mod config;
 pub mod content;
 pub mod crawl;
 pub mod data;
+mod disclosure;
 mod documents;
 mod error;
 mod files;

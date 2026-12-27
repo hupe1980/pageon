@@ -80,6 +80,8 @@ Content an agent should treat with care is marked:
 | Mark | Meaning |
 | --- | --- |
 | `hidden-text` | Present in the DOM but invisible to a person (transparent, zero-size, clipped or filtered away, or placed where no scrolling reaches): a classic prompt-injection carrier. A heading or status message no one sees is marked the same way. Markdown leaves it out. Accessible names still use visually hidden labels, as screen readers do |
+| `{"Lamps"\|"Chairs"\|+9}` | After `collapsed`: what [a click would open](#collapsed-content) |
+| `title:"…"` | After `disabled`: the tooltip, often the reason |
 | `flagged hidden-field` | An invisible editable field with no visible label; pageon refuses to act on it |
 | `== frame e8 … third-party` | A cross-origin frame; the lines after it are its content |
 | `covered-by:e9` | All of the element that is on screen is under another one, `e9`: a person could not click it either. It reads `covered` when what lies over it has no ref |
@@ -173,13 +175,40 @@ Apply the diff to the matching version of the previous view. If you missed a ste
 
 ## Reading links
 
-`pageon view markdown` returns the main content (`<main>`, the page's one `<article>` unless most text is elsewhere, or the page without navigation, header, footer and sidebars), including the panels behind a page's tabs (a hidden `role=tabpanel` that a visible tab opens); hidden text no visible control opens [stays out](#what-the-page-hides) unless you ask for it. In `[Guide][e7]`, the label `e7` identifies the same link as in the agent view. Run `pageon click e7` in that tab. A one-shot `fetch --dump markdown` has no tab to act in afterwards, so it writes standard links, `[Guide](https://example.com/guide)`, instead.
+`pageon view markdown` returns the main content (`<main>`, the page's one `<article>` unless most text is elsewhere, or the page without navigation, header, footer and sidebars), including [what one click opens](#collapsed-content); other hidden text [stays out](#what-the-page-hides) unless you ask for it. In `[Guide][e7]`, the label `e7` identifies the same link as in the agent view. Run `pageon click e7` in that tab. A one-shot `fetch --dump markdown` has no tab to act in afterwards, so it writes standard links, `[Guide](https://example.com/guide)`, instead.
 
-To include lazy sections, navigation, header, footer and asides, use `fetch --dump markdown --whole-page`. It scrolls through the page first, up to 50 screens within `--timeout`.
+The last line counts what the view does not hold, and names the options that add it. There is no such line when nothing was left out.
+
+```text
+@left-out navigation 42 links, footer 30 links, 2 fields, 120 hidden words (options whole_page, hidden; fields: the ax view)
+```
+
+With `--whole-page` the view holds navigation, header, footer and asides too. `fetch --dump markdown --whole-page` also scrolls through the page first, up to 50 screens within `--timeout`, so that lazy sections load.
+
+### Collapsed content
+
+A closed `<details>`, an accordion, a tab or a menu shows a person that there is more. In the agent view, the line of the control names what it holds:
+
+```text
+button e1 "Products" collapsed {"Lamps"|"Chairs"|"Tables"|+9}
+disclosure e7 "Shipping" collapsed {"Two days. Free over 50 EUR."}
+```
+
+`collapsed` alone means that the page builds the content when it is clicked. `pageon find chairs` finds the control as well: `button e1 "Products" collapsed {…} opens:"Chairs"`.
+
+Markdown reads the content in place, between marks that page text cannot write:
+
+```text
+@collapsed "Shipping"
+
+Two days. Free over 50 EUR.
+
+@end
+```
 
 ### What the page hides
 
-Add `--hidden` to also read what the page holds but does not show, such as closed menus and dialogs: `pageon view markdown --hidden`, or `fetch --dump markdown --hidden`. The visible text comes first and stays as it is. The hidden text follows after one mark, under the name of its menu, dialog or region if the page gives one:
+Add `--hidden` to also read what the page holds but does not show, such as dialogs and menus that no control names: `pageon view markdown --hidden`, or `fetch --dump markdown --hidden`. The visible text comes first and stays as it is. The hidden text follows after one mark, under the name of its menu, dialog or region if the page gives one:
 
 ```text
 # Desk lamp

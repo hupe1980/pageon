@@ -95,6 +95,7 @@ pub(crate) fn read<E: Env>(tab: &Tab<'_, E>, read: &CrawlRead) -> CrawlFacts {
         .and_then(|s| crate::data::Schema::parse(s).ok());
     // The view's header line (`@markdown v2 "title" url budget:…`) names the URL: the saved
     // file's frontmatter carries it, and identical pages must hash alike.
+    let view = crate::markdown::without_count(&view);
     let markdown = match view.split_once('\n') {
         Some((first, rest)) if first.starts_with("@markdown ") => rest.trim_start().to_string(),
         _ => view,

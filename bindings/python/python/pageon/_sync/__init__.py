@@ -713,16 +713,18 @@ class Tab:
         kind: Literal["markdown", "text", "requests", "errors", "console"] = "markdown",
         *,
         links: bool = False,
+        whole_page: bool = False,
         hidden: bool = False,
     ) -> str:
         """Read the page as Markdown or text, or its requests, errors or console.
 
-        For markdown: ``links=True`` adds the links' URLs. ``hidden=True`` goes on, after the
-        mark ``@hidden``, with what the page holds but does not show, such as closed menus and
-        dialogs; injected instructions hide there.
+        Markdown holds the main content; its last line counts what it left out.
+        ``links=True`` adds the links' URLs. ``whole_page=True`` reads navigation, header,
+        footer and asides too. ``hidden=True`` goes on, after the mark ``@hidden``, with
+        what the page holds but does not show; injected instructions hide there.
         """
         args: Json = {"kind": kind}
-        for name, on in (("links", links), ("hidden", hidden)):
+        for name, on in (("links", links), ("whole_page", whole_page), ("hidden", hidden)):
             if on and kind != "markdown":
                 raise ValueError(f"{name} applies to markdown")
             if on:

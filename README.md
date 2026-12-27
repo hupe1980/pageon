@@ -27,6 +27,7 @@ step 1
 ## ✨ Why pageon
 
 - **Read compact views.** Set a token budget, see which regions lost controls and use `find` to search beyond the view.
+- **Know what a click opens.** A closed menu names what it holds, `find` looks into it, and no view leaves something out without saying so.
 - **Verify actions.** Check `request POST /orders 2xx` and inspect the [write receipt](https://hupe1980.github.io/pageon/docs/actions/#write-receipts) before repeating an interrupted action.
 - **Keep the right target.** A ref follows its element when rows move. Replacing it requires a [fresh selection](https://hupe1980.github.io/pageon/docs/views/#refs). Workflows stop on duplicate matches.
 - **Turn a solved task into a test.** A session compiles into a [workflow](https://hupe1980.github.io/pageon/docs/workflows/) that reruns without a model; `pageon workflow export` writes it as a Playwright test for CI.
@@ -34,7 +35,7 @@ step 1
 - **Bound browser work.** Set [session limits on requests and data](https://hupe1980.github.io/pageon/docs/security/#sandbox-limits).
 - **Reproduce failures.** Inspect script locations with `pageon view errors`, then [replay a recording offline](https://hupe1980.github.io/pageon/docs/replay/). Replay checks request order, body bytes, selected headers and the originating frame.
 - **Audit a site.** Find unnamed controls and covered targets with `pageon audit URL`.
-- **Read pages and documents as Markdown.** `pageon fetch URL --dump markdown` reads a page, a PDF or a Word file; `--whole-page` scrolls first so lazy content loads, and `--hidden` adds closed menus and dialogs after a mark. pageon's own PDF reader follows tagged structure and multi-column layout ([documents](https://hupe1980.github.io/pageon/docs/documents/)).
+- **Read pages and documents as Markdown.** `pageon fetch URL --dump markdown` reads a page, a PDF or a Word file; `--whole-page` scrolls first so lazy content loads, and the last line counts what was left out. pageon's own PDF reader follows tagged structure and multi-column layout ([documents](https://hupe1980.github.io/pageon/docs/documents/)).
 - **Crawl a site politely.** `pageon crawl URL` saves a site as Markdown files, most relevant pages first with `--query`, within robots.txt by default. A recrawl reports what changed; `--warc` keeps a web archive ([crawl](https://hupe1980.github.io/pageon/docs/crawl/)).
 - **Extract structured data.** `pageon extract SCHEMA` turns repeated items into typed JSON records with CSS selectors, no model call; `ref` fields stay clickable. `view data` returns metadata and JSON-LD ([extract](https://hupe1980.github.io/pageon/docs/extract/)).
 

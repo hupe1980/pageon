@@ -196,7 +196,7 @@ a = "Yes. pageon open localhost:3000 --local, or pageon mcp --local localhost:30
 
 [[extra.faq]]
 q = "Does the agent see closed menus and hidden text?"
-a = "The view lists a closed menu's button as collapsed, and a click opens the menu. In Markdown, --hidden adds what the page holds but does not show, after a mark that keeps it apart from the visible text."
+a = "Yes. The view names what a closed menu holds, and find looks into it. Markdown reads accordions and closed sections in place, marked as collapsed, and its last line counts what it left out. Other hidden text comes only on request, after a mark."
 
 [[extra.faq]]
 q = "Can I run Playwright tests with pageon?"

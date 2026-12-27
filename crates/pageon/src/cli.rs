@@ -257,6 +257,9 @@ pub enum SessionCommand {
         /// Append destination definitions to the markdown view.
         #[arg(long)]
         links: bool,
+        /// The whole page in the markdown view: navigation, header, footer and asides too.
+        #[arg(long)]
+        whole_page: bool,
         /// After the visible text of the markdown view, also what the page does not show (closed
         /// menus, dialogs), after the mark `@hidden`. Injected instructions hide there.
         #[arg(long)]
@@ -585,17 +588,22 @@ fn tool_call(
         SessionCommand::View {
             kind,
             links,
+            whole_page,
             hidden,
         } => match kind {
-            _ if (links || hidden) && !matches!(kind, ViewKind::Markdown) => {
-                let flag = if links { "--links" } else { "--hidden" };
+            _ if (links || whole_page || hidden) && !matches!(kind, ViewKind::Markdown) => {
+                let flag = match (links, whole_page) {
+                    (true, _) => "--links",
+                    (_, true) => "--whole-page",
+                    _ => "--hidden",
+                };
                 eprintln!("error: {flag} requires view markdown");
                 return Err(ExitCode::from(2));
             }
             ViewKind::Ax => ("browser_observe", json!({"full": true})),
             ViewKind::Markdown => (
                 "browser_view",
-                json!({"kind": "markdown", "links": links, "hidden": hidden}),
+                json!({"kind": "markdown", "links": links, "whole_page": whole_page, "hidden": hidden}),
             ),
             ViewKind::Text => ("browser_view", json!({"kind": "text"})),
             ViewKind::Requests => ("browser_view", json!({"kind": "requests"})),

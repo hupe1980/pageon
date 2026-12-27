@@ -6,6 +6,8 @@
 //! - Visible text only (computed style and boxes), so text hidden from sighted users, which is
 //!   where injected instructions hide, never reaches the reader unasked. A shown icon link has
 //!   its name. On request, what the page hides follows in a part of its own, after a mark.
+//! - What a click on a shown control opens (a tab, an accordion, `<details>`, a menu) is read in
+//!   place, between marks. The last line counts what was left out.
 //! - Links use AX reference labels. Optional definitions follow the retained body.
 //! - Page text is escaped, so it cannot forge links, emphasis or headings.
 //! - Cut to the budget, keeping the head and the tail.
@@ -68,6 +70,26 @@ const HIDDEN: &str = "@hidden not visible on the page:";
 /// Stands for that part when the budget has no room for it.
 const NO_ROOM: &str = "@hidden left out (a larger budget shows it)";
 
+/// Around what a click opens, in place.
+const COLLAPSED: &str = "@collapsed";
+const END: &str = "@end";
+/// Starts the line that counts what the view does not hold.
+const LEFT_OUT: &str = "@left-out ";
+
+/// Whether a line of page text would pass for one of the engine's.
+fn poses(line: &str) -> bool {
+    [COLLAPSED, END, LEFT_OUT.trim_end(), "@hidden", "@markdown"]
+        .iter()
+        .any(|mark| line.starts_with(mark))
+}
+
+/// A view without the line that counts what was left out: for files, which the next crawl
+/// compares.
+pub(crate) fn without_count(view: &str) -> String {
+    let lines = view.lines().filter(|l| !l.starts_with(LEFT_OUT));
+    lines.collect::<Vec<_>>().join("\n").trim_end().to_owned()
+}
+
 /// The part of a view that a person can see.
 pub(crate) fn visible(view: &str) -> &str {
     view.split_once(HIDDEN).map_or(view, |(seen, _)| seen)
@@ -103,8 +125,9 @@ struct Md<'a> {
     episode: Option<&'a pageon_agent::Episode>,
     definitions: Option<HashMap<String, String>>,
     skip: HashSet<NodeId>,
-    /// Hidden tab panels a shown tab controls: a person opens them with one click.
-    panels: HashSet<NodeId>,
+    /// What a click on a shown control opens (tab panels, accordions, menus, the text of a
+    /// `<details>`), and that control.
+    panels: HashMap<NodeId, NodeId>,
     /// The panels that were read.
     opened: HashSet<NodeId>,
     /// For the hidden part: elements by `id`.
@@ -159,7 +182,7 @@ pub(crate) fn render(
         episode,
         definitions: (links == MarkdownLinks::Definitions).then(HashMap::new),
         skip: HashSet::new(),
-        panels: HashSet::new(),
+        panels: HashMap::new(),
         opened: HashSet::new(),
         ids: HashMap::new(),
         sight: Sight::Page,
@@ -171,6 +194,11 @@ pub(crate) fn render(
         line: String::new(),
     };
     md.panels = md.tab_panels();
+    for c in crate::disclosure::closed(dom, &layout) {
+        for id in c.content {
+            md.panels.entry(id).or_insert(c.control);
+        }
+    }
     let (root, skip) = if whole_page {
         (Some(dom.root()), HashSet::new())
     } else {
@@ -200,7 +228,18 @@ pub(crate) fn render(
     if layout.error().is_some() {
         header.push_str(" layout:unavailable");
     }
-    let mut text = fit(&header, md.out.trim(), md.definitions.as_ref(), budget);
+    let count = root.and_then(|root| md.left_out(root, hidden));
+    let spent = count.as_ref().map_or(0, |c| budget.count(c) + 2);
+    let count = count.filter(|_| spent * 4 <= budget.max_tokens);
+    let room = Budget {
+        max_tokens: budget.max_tokens - count.as_ref().map_or(0, |_| spent),
+        ..budget
+    };
+    let mut text = fit(&header, md.out.trim(), md.definitions.as_ref(), room);
+    if let Some(count) = count {
+        text.push_str("\n\n");
+        text.push_str(&count);
+    }
     if hidden {
         let part = md.hidden_part();
         if !part.is_empty() {
@@ -320,18 +359,38 @@ fn fit(
     let width = (budget.max_tokens / 8).clamp(16, 512);
     let ends = boundaries(body, width);
     let count = ends.len() - 1;
+    let line_start = |at: usize| at == 0 || body.as_bytes()[at - 1] == b'\n';
     let render = |n: usize, tail_only: bool| {
         let mut output = format!("{header}\n\n");
-        let (head, tail) = if n == count {
-            (body, "")
-        } else if tail_only {
-            ("", &body[ends[count - n]..])
-        } else {
-            (&body[..ends[n.div_ceil(2)]], &body[ends[count - n / 2]..])
+        // What follows the cut starts at the start of a line; without one, all goes to the head.
+        let tail = |n: usize| {
+            let starts = ends[count - n..count].iter();
+            starts.copied().find(|&at| line_start(at))
         };
+        let (head, tail) = if n == count {
+            (body.len(), None)
+        } else if tail_only {
+            (0, tail(n))
+        } else {
+            match tail(n / 2) {
+                Some(at) => (ends[n.div_ceil(2)], Some(at)),
+                None => (ends[n], None),
+            }
+        };
+        // Both sides of the cut say when they are inside something collapsed.
+        let ending = format!("\n{END}").repeat(collapsed_levels(&body[..head]));
+        let head = format!("{}{ending}", body[..head].trim_end());
+        let tail = tail.map_or(String::new(), |at| {
+            let levels = collapsed_levels(&body[..at]);
+            format!(
+                "{}{}",
+                format!("{COLLAPSED}\n").repeat(levels),
+                body[at..].trim_start()
+            )
+        });
         let mut urls = String::new();
         let mut seen = HashSet::new();
-        for (i, part) in [head.trim_end(), tail.trim_start()].into_iter().enumerate() {
+        for (i, part) in [&head, &tail].into_iter().enumerate() {
             if i == 1 && n != count {
                 let _ = write!(
                     output,
@@ -340,10 +399,6 @@ fn fit(
                 );
                 if !part.is_empty() {
                     output.push('\n');
-                }
-                // The cut may leave a word at the start of a line that stood inside one.
-                if part.starts_with('@') {
-                    output.push('\\');
                 }
             }
             for (j, token) in part.split('\0').enumerate() {
@@ -396,6 +451,19 @@ fn fit(
         }
     }
     best
+}
+
+/// How many collapsed parts are open at the end of `body`.
+fn collapsed_levels(body: &str) -> usize {
+    body.lines()
+        .filter(|l| l.contains('@'))
+        .map(|l| (l.trim_start().starts_with('-'), bare(l)))
+        .fold(0, |levels: usize, (item, l)| match l {
+            END => levels.saturating_sub(1),
+            // An item of a list that is collapsed ends with the item.
+            _ if !item && l.starts_with(COLLAPSED) => levels + 1,
+            _ => levels,
+        })
 }
 
 /// The main-content root, and subtrees to leave out.
@@ -512,6 +580,11 @@ pub(crate) fn seen(layout: &Layout, dom: &Dom, id: NodeId) -> bool {
     }
 }
 
+/// `1 link`, `2 links`.
+fn many(n: usize, what: &str) -> String {
+    format!("{n} {what}{}", if n == 1 { "" } else { "s" })
+}
+
 /// Escapes Markdown syntax in page text.
 fn escape(s: &str) -> String {
     let mut out = String::with_capacity(s.len());
@@ -592,7 +665,7 @@ impl Md<'_> {
             }
             Sight::Panel => {
                 self.attr(id, "aria-hidden") != Some("true")
-                    && (self.attr(id, "hidden").is_none() || self.panels.contains(&id))
+                    && (self.attr(id, "hidden").is_none() || self.panels.contains_key(&id))
             }
             Sight::Unseen => !self.opened.contains(&id) && !shown(self.layout, id),
         }
@@ -600,7 +673,10 @@ impl Md<'_> {
 
     /// Whether `id` is a panel to read as its tab would show it.
     fn opens(&self, id: NodeId) -> bool {
-        self.sight != Sight::Unseen && self.panels.contains(&id) && !self.skip.contains(&id)
+        self.sight != Sight::Unseen
+            && self.panels.contains_key(&id)
+            && !self.opened.contains(&id)
+            && !self.skip.contains(&id)
     }
 
     /// An element that is not shown but whose child elements decide ([`passes`]). Its own text
@@ -614,22 +690,22 @@ impl Md<'_> {
     /// Hidden `role=tabpanel` elements that a shown `role=tab` controls (`aria-controls`) or
     /// labels (`aria-labelledby`): content behind tabs, as a person reads it by clicking.
     /// A hidden panel no visible tab opens stays out (hidden text is an injection carrier).
-    fn tab_panels(&self) -> HashSet<NodeId> {
-        let mut tabs = HashSet::new();
+    fn tab_panels(&self) -> HashMap<NodeId, NodeId> {
+        let mut tabs = HashMap::new();
         let mut panels = Vec::new();
         for e in self.dom.traverse(self.dom.root()) {
             let Edge::Enter(id) = e else { continue };
             match self.attr(id, "role") {
                 Some("tab") if shown(self.layout, id) => {
                     if let Some(i) = self.attr(id, "id") {
-                        tabs.insert(i.to_owned());
+                        tabs.insert(i.to_owned(), id);
                     }
                     for c in self
                         .attr(id, "aria-controls")
                         .unwrap_or("")
                         .split_whitespace()
                     {
-                        tabs.insert(format!("controls:{c}"));
+                        tabs.insert(format!("controls:{c}"), id);
                     }
                 }
                 // Also one that peeks in beside the current one: its text may be cut off.
@@ -643,14 +719,13 @@ impl Md<'_> {
         }
         panels
             .into_iter()
-            .filter(|&p| {
-                self.attr(p, "id")
-                    .is_some_and(|i| tabs.contains(&format!("controls:{i}")))
-                    || self
-                        .attr(p, "aria-labelledby")
-                        .unwrap_or("")
-                        .split_whitespace()
-                        .any(|l| tabs.contains(l))
+            .filter_map(|p| {
+                let named = self
+                    .attr(p, "id")
+                    .and_then(|i| tabs.get(&format!("controls:{i}")));
+                let labels = self.attr(p, "aria-labelledby").unwrap_or("");
+                let tab = named.or_else(|| labels.split_whitespace().find_map(|l| tabs.get(l)));
+                Some((p, *tab?))
             })
             .collect()
     }
@@ -665,6 +740,179 @@ impl Md<'_> {
             Sight::Panel
         };
         outside
+    }
+
+    /// Reads what one click opens, between marks that name the control. `panel` may be a text
+    /// right in a `<details>`.
+    fn collapsed(&mut self, panel: NodeId, depth: usize) {
+        self.flush();
+        let before = self.out.len();
+        let control = self.panels.get(&panel).copied().unwrap_or(panel);
+        let name = crate::disclosure::name(self.dom, control, &mut { 1000 });
+        if name.is_empty() {
+            let _ = write!(self.out, "{COLLAPSED}\n\n");
+        } else {
+            let name = pageon_agent::quote::quote(&pageon_agent::quote::clip(&name, 60));
+            let _ = write!(self.out, "{COLLAPSED} {name}\n\n");
+        }
+        let start = self.out.len();
+        // The rest of a `<details>` is one part.
+        let after =
+            std::iter::successors(self.dom.next_sibling(panel), |&n| self.dom.next_sibling(n));
+        let alike =
+            after.filter(|n| self.panels.get(n) == Some(&control) && !self.skip.contains(n));
+        let content: Vec<NodeId> = std::iter::once(panel).chain(alike).collect();
+        for id in content {
+            let outside = self.enter_panel(id);
+            let tag = self.tag(id);
+            if tag == "li" || self.skipped(tag) {
+                self.block(id, depth);
+            } else {
+                self.node(id, depth);
+            }
+            self.sight = outside;
+        }
+        self.flush();
+        if self.out.len() == start {
+            self.out.truncate(before);
+        } else {
+            let _ = write!(self.out, "{END}\n\n");
+        }
+    }
+
+    /// The line that counts what the view does not hold; `None` when that is nothing. `root`
+    /// is what was read.
+    fn left_out(&mut self, root: NodeId, hidden: bool) -> Option<String> {
+        struct At {
+            id: NodeId,
+            seen: bool,
+            read: bool,
+            /// In what was read as collapsed.
+            opened: bool,
+            /// Its part in `parts`.
+            part: Option<usize>,
+        }
+        const PARTS: [(&str, &str); 6] = [
+            ("navigation", "navigation"),
+            ("banner", "header"),
+            ("complementary", "aside"),
+            ("search", "search"),
+            ("contentinfo", "footer"),
+            ("", "other text"),
+        ];
+        self.sight = Sight::Page;
+        let dom = self.dom;
+        let (mut links, mut words) = ([0usize; PARTS.len()], [0usize; PARTS.len()]);
+        let (mut fields, mut unseen) = (0usize, 0usize);
+        let mut path: Vec<At> = Vec::new();
+        let mut mute = None;
+        for e in dom.traverse(dom.root()) {
+            match e {
+                Edge::Leave(id) => {
+                    if mute == Some(id) {
+                        mute = None;
+                    }
+                    if path.last().is_some_and(|a| a.id == id) {
+                        path.pop();
+                    }
+                }
+                Edge::Enter(_) if mute.is_some() => {}
+                Edge::Enter(id) => {
+                    let up = path.last();
+                    let opened = up.is_some_and(|a| a.opened) || self.opened.contains(&id);
+                    let (seen, read, part) = up.map_or((true, root == dom.root(), None), |a| {
+                        (a.seen, a.read, a.part)
+                    });
+                    match dom.get(id).map(|n| &n.data) {
+                        Some(NodeData::Text(t)) => {
+                            let n = t.split_whitespace().count();
+                            if n == 0 || opened {
+                            } else if !seen || self.ink(id, t).is_empty() {
+                                unseen += n;
+                            } else if !read {
+                                words[part.unwrap_or(PARTS.len() - 1)] += n;
+                            }
+                        }
+                        Some(NodeData::Element { .. }) => {
+                            let tag = self.tag(id);
+                            if matches!(tag, "input" | "select" | "textarea") {
+                                let button = matches!(
+                                    self.attr(id, "type"),
+                                    Some("hidden" | "submit" | "button" | "reset" | "image")
+                                );
+                                fields += usize::from(seen && !button && self.shown(id));
+                            }
+                            if SKIP.contains(&tag) && tag != "nav" {
+                                mute = Some(id);
+                                continue;
+                            }
+                            let seen = seen
+                                && (self.shown(id)
+                                    || self.through(id)
+                                    || self.skip.contains(&id) && shown(self.layout, id));
+                            let read = (read || id == root)
+                                && !self.skip.contains(&id)
+                                && !(tag == "nav" && !self.whole_page);
+                            let role = || self.tree.node(id).map_or("", |n| n.role);
+                            let part = part.or_else(|| {
+                                (!read).then(role).and_then(|r| {
+                                    PARTS.iter().position(|&(p, _)| !r.is_empty() && p == r)
+                                })
+                            });
+                            if tag == "a"
+                                && seen
+                                && !read
+                                && !opened
+                                && self.attr(id, "href").is_some()
+                            {
+                                links[part.unwrap_or(PARTS.len() - 1)] += 1;
+                            }
+                            path.push(At {
+                                id,
+                                seen,
+                                read,
+                                opened,
+                                part,
+                            });
+                        }
+                        _ => {}
+                    }
+                }
+            }
+        }
+        let mut out = Vec::new();
+        for (i, (_, name)) in PARTS.iter().enumerate() {
+            match (links[i], words[i]) {
+                (0, 0) => {}
+                (0, n) => out.push(format!("{name} {}", many(n, "word"))),
+                (n, _) => out.push(format!("{name} {}", many(n, "link"))),
+            }
+        }
+        let whole = !out.is_empty();
+        if fields > 0 {
+            out.push(many(fields, "field"));
+        }
+        if unseen > 0 && !hidden {
+            out.push(many(unseen, "hidden word"));
+        }
+        if out.is_empty() {
+            return None;
+        }
+        let mut how = Vec::new();
+        if whole {
+            how.push("whole_page");
+        }
+        if unseen > 0 && !hidden {
+            how.push("hidden");
+        }
+        let mut how = match how.is_empty() {
+            true => Vec::new(),
+            false => vec![format!("options {}", how.join(", "))],
+        };
+        if fields > 0 {
+            how.push("fields: the ax view".to_owned());
+        }
+        Some(format!("{LEFT_OUT}{} ({})", out.join(", "), how.join("; ")))
     }
 
     /// What the page holds and does not show, outside the panels that were read, in the order
@@ -710,7 +958,7 @@ impl Md<'_> {
         };
         for c in self.dom.children(id).collect::<Vec<_>>() {
             match self.dom.get(c).map(|n| &n.data) {
-                Some(NodeData::Text(t)) => {
+                Some(NodeData::Text(t)) if !self.opened.contains(&c) => {
                     let seen = shown_text || self.layout.visibility(c) == Visibility::Visible;
                     if !t.trim().is_empty() && !(seen && ink(self.layout, self.dom, c, t) == t) {
                         self.piece(pieces, |md| md.line.push_str(&escape(t)));
@@ -831,6 +1079,10 @@ impl Md<'_> {
 
     fn node(&mut self, id: NodeId, depth: usize) {
         let Some(n) = self.dom.get(id) else { return };
+        if self.opens(id) {
+            self.deeper(|md| md.collapsed(id, depth));
+            return;
+        }
         match &n.data {
             NodeData::Text(t) => {
                 self.line.push_str(&escape(self.ink(id, t)));
@@ -842,14 +1094,6 @@ impl Md<'_> {
 
     fn element(&mut self, id: NodeId, depth: usize) {
         let tag = self.tag(id).to_string();
-        if self.opens(id) {
-            self.flush();
-            let outside = self.enter_panel(id);
-            self.block(id, depth);
-            self.flush();
-            self.sight = outside;
-            return;
-        }
         if self.skipped(&tag) {
             return;
         }
@@ -905,11 +1149,18 @@ impl Md<'_> {
                 let text = self.code(id).replace('\0', "�");
                 let longest = text.split(|c| c != '`').map(str::len).max().unwrap_or(0);
                 let fence = "`".repeat(3.max(longest + 1));
-                let _ = write!(
-                    self.out,
-                    "{fence}\n{}\n{fence}\n\n",
-                    text.trim_end_matches('\n')
-                );
+                // A line of code may not pose as one of the engine's.
+                let lines = text.trim_end_matches('\n').split('\n');
+                let text: Vec<String> = lines
+                    .map(|l| {
+                        if poses(l) {
+                            format!(" {l}")
+                        } else {
+                            l.to_owned()
+                        }
+                    })
+                    .collect();
+                let _ = write!(self.out, "{fence}\n{}\n{fence}\n\n", text.join("\n"));
             }
             "blockquote" => {
                 self.flush();
@@ -1342,6 +1593,9 @@ impl Md<'_> {
                 text = one;
             }
             let before = self.out.len();
+            if panel && !text.is_empty() {
+                text.insert_str(0, &format!("{COLLAPSED} "));
+            }
             let _ = writeln!(self.out, "{indent}{marker} {text}");
             let written = self.out.len();
             for l in nested {

@@ -95,6 +95,8 @@ pub struct DomNode<'a> {
     pub drop_target: bool,
     /// The element painted over all of it that is in the viewport.
     pub covered_by: Option<usize>,
+    /// For a collapsed control: the names of what it opens.
+    pub holds: Vec<&'a str>,
 }
 
 impl DomNode<'_> {
@@ -322,6 +324,7 @@ fn decode_document<'a>(doc: &DocumentSnapshot, strings: &'a [String]) -> Vec<Dom
                 clickable: false,
                 drop_target: false,
                 covered_by: None,
+                holds: Vec::new(),
             }
         })
         .collect();
@@ -349,6 +352,11 @@ fn decode_document<'a>(doc: &DocumentSnapshot, strings: &'a [String]) -> Vec<Dom
             && let Some(node) = nodes.get_mut(idx)
         {
             node.covered_by = Some(by);
+        }
+    }
+    for (&idx, list) in doc.nodes.holds.index.iter().zip(&doc.nodes.holds.value) {
+        if let Some(node) = usize::try_from(idx).ok().and_then(|i| nodes.get_mut(i)) {
+            node.holds = list.iter().map(|&i| s(i)).collect();
         }
     }
     let l = &doc.layout;

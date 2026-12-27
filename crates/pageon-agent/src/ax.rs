@@ -19,6 +19,8 @@ const MAX_WRITTEN: usize = 500;
 const MOST_NESTED: u32 = 400;
 /// Options shown for a combobox before `+N`.
 const MAX_OPTIONS: usize = 3;
+/// Items of a closed menu named in a line.
+const MAX_HELD: usize = 6;
 
 /// Roles rendered as actionable element lines without descending.
 const LEAF: &[&str] = &[
@@ -824,20 +826,26 @@ impl<'a, 'b> Walker<'a, 'b> {
                 .ignored_reasons
                 .iter()
                 .any(|r| r.name.starts_with("ariaHidden"));
+            // Screen readers skip it; a person sees it all the same, unless it is an icon.
+            let icon = |c: char| matches!(c, '\u{e000}'..='\u{f8ff}' | '\u{f0000}'..);
             if role == "StaticText"
                 && aria_hidden
-                && !name.is_empty()
+                && !name.chars().all(icon)
                 && !ctx.suppress_text
                 && let (Some(k), Some(d)) = (key.as_ref(), dom)
                 && frame.dom[d].layout.is_some()
             {
+                let (kind, word) = match visibility(frame, d) {
+                    Visibility::Visible => (LineKind::Text, "text"),
+                    _ => (LineKind::HiddenText, "hidden-text"),
+                };
                 let l = self.line(
                     format!("t:{}", key_str(k)),
                     ctx,
-                    LineKind::HiddenText,
-                    "hidden-text",
-                    format!("hidden-text {}", quote(&clip(&name, MAX_TEXT))),
-                    None,
+                    kind,
+                    word,
+                    format!("{word} {}", quote(&clip(&name, MAX_TEXT))),
+                    ctx.block,
                 );
                 self.push(ctx, l, in_view);
             }
@@ -1210,6 +1218,30 @@ impl<'a, 'b> Walker<'a, 'b> {
         {
             text.push(' ');
             text.push_str(state);
+        }
+        if let Some(n) = dom.map(|d| &frame.dom[d]) {
+            // Like the options of a combobox: what a click would show.
+            if !n.holds.is_empty() {
+                let items: Vec<String> = n
+                    .holds
+                    .iter()
+                    .take(MAX_HELD)
+                    .map(|i| quote(&clip(i, 30)))
+                    .collect();
+                text.push_str(&format!(" {{{}", items.join("|")));
+                if n.holds.len() > MAX_HELD {
+                    text.push_str(&format!("|+{}", n.holds.len() - MAX_HELD));
+                }
+                text.push('}');
+            }
+            // Often the reason.
+            if prop_true(node, "disabled")
+                && let Some(why) = n.attr("title").map(normalize)
+                && !why.is_empty()
+                && why != name
+            {
+                text.push_str(&format!(" title:{}", quote(&clip(&why, MAX_NAME))));
+            }
         }
         if modal {
             text.push_str(" modal");

@@ -219,6 +219,9 @@ pub struct NodeTreeSnapshot {
     /// Controls under another element, and that element's node index (pageon's, not CDP's).
     #[serde(skip_serializing_if = "RareIntegerData::is_empty")]
     pub covered_by: RareIntegerData,
+    /// Collapsed controls, and the names of what each opens (pageon's, not CDP's).
+    #[serde(skip_serializing_if = "RareListData::is_empty")]
+    pub holds: RareListData,
 }
 
 /// CDP rare string data.
@@ -258,6 +261,23 @@ pub struct RareIntegerData {
 
 impl RareIntegerData {
     /// No node has a value.
+    pub fn is_empty(&self) -> bool {
+        self.index.is_empty()
+    }
+}
+
+/// Lists of strings for some nodes.
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(default)]
+pub struct RareListData {
+    /// Node indexes.
+    pub index: Vec<i64>,
+    /// String indexes of each list.
+    pub value: Vec<Vec<i64>>,
+}
+
+impl RareListData {
+    /// No node has a list.
     pub fn is_empty(&self) -> bool {
         self.index.is_empty()
     }

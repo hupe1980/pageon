@@ -538,6 +538,8 @@ impl Episode {
         let mut hits = vec![0u8; terms.len()];
         let mut previous = hits.clone();
         let mut title = hits.clone();
+        let mut inside = hits.clone();
+        let mut holds = std::collections::HashMap::new();
         let classify = |text: &str, hits: &mut [u8]| {
             hits.fill(0);
             for token in text
@@ -576,6 +578,21 @@ impl Episode {
                         &ax::search_text(&page.frames[frame].ax[id], role, name),
                         &mut hits,
                     );
+                    // What a click would open: the one item that says more than the control.
+                    let found = |hits: &[u8]| {
+                        let words = hits.iter().filter(|&&h| h > 0).count();
+                        (words, hits.iter().map(|&h| usize::from(h)).sum::<usize>())
+                    };
+                    let page = &page.frames[frame];
+                    let backend = page.ax[id].backend_dom_node_id;
+                    let node = backend.and_then(|b| page.by_backend.get(&b));
+                    for &item in node.map_or(&[][..], |&d| &page.dom[d].holds) {
+                        classify(&item.to_lowercase(), &mut inside);
+                        if found(&inside) > found(&hits) {
+                            hits.copy_from_slice(&inside);
+                            holds.insert(i, item);
+                        }
+                    }
                     let (mut matched, mut direct, mut exact) = (0, 0, 0);
                     for (n, &hit) in hits.iter().enumerate() {
                         let best = hit.max(previous[n]).max(title[n]);
@@ -589,7 +606,8 @@ impl Episode {
                         let complete = matched == terms.len();
                         named += usize::from(own);
                         all += usize::from(complete);
-                        scored.push(((own, complete, direct, exact), l.in_view, i, l));
+                        let itself = !holds.contains_key(&i);
+                        scored.push(((own, complete, direct, exact, itself), l.in_view, i, l));
                     }
                     classify(&name.to_lowercase(), &mut previous);
                 }
@@ -632,6 +650,9 @@ impl Episode {
         for (_, _, i, l) in scored.into_iter().take(limit) {
             out.push('\n');
             out.push_str(&l.text);
+            if let Some(item) = holds.get(&i) {
+                out.push_str(&format!(" opens:{}", quote::quote(item)));
+            }
             let Some(group) = sig.get(&l.key).and_then(|k| groups.get(k)) else {
                 continue;
             };

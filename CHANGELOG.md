@@ -19,9 +19,14 @@ All notable changes to this project are documented here. The format follows
 - `pageon mcp --local ADDRESS` and `pageon cdp --local ADDRESS` open one app on this machine and no other private address.
 - Python: `Browser(detail=…, timeout_s=…, max_bytes=…)` and `browser.open(url, expect=…)`; `local=` works together with `origins=`.
 - `hidden` in `browser_crawl`.
+- Nothing is left out silently. A collapsed control names what it holds, `button e1 "Products" collapsed {"Lamps"|"Chairs"|+9}`, and `find` looks into it. Markdown reads what one click opens (accordions, closed `<details>`, tabs) in place, between `@collapsed "Name"` and `@end`, and ends with a line that counts what it does not hold.
+- `whole_page` for the Markdown of a session: `view markdown --whole-page`, `browser_view` and Python's `tab.view`.
+- A disabled control shows its tooltip, often the reason: `disabled title:"Choose a colour first"`.
 
 ### Fixed
 
+- Text that a person sees is `text` also when `aria-hidden` takes it from screen readers.
+- Markdown cut to its budget goes on after the cut at the start of a line.
 - `--whole-page` keeps the first part of pages whose `<body>` is as tall as the window and has an `overflow`, such as many wikis. Scrolling there moves the window, as in browsers.
 - Pages with `anchor()` or `anchor-size()` in their styles, such as github.com, are laid out again. Before, one such value in use left the whole page without boxes. pageon has no anchor positioning, and `@supports` now says so.
 - A closed dropdown no longer takes the clicks of what lies below it: the section toggles of Wikipedia were refused as covered.

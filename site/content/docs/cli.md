@@ -137,7 +137,7 @@ pageon fetch ./page.html                                 # local files work too
 pageon fetch https://example.com/paper.pdf --dump ax      # PDFs, Word, Markdown and text read as pages
 pageon fetch https://blog.example/post --prefer-markdown  # the site's Markdown, for crawls
 pageon fetch https://shop.example --dump markdown --whole-page  # scrolled through, navigation and footer too
-pageon fetch https://shop.example --dump markdown --hidden  # closed menus and dialogs too, after a mark
+pageon fetch https://shop.example --dump markdown --hidden  # what the page does not show too, after a mark
 ```
 
 | `--dump` | Prints |

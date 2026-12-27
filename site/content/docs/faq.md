@@ -29,7 +29,7 @@ Yes. Run `pageon open localhost:3000 --local`, or `pageon mcp --local localhost:
 
 ## Does the agent see closed menus and hidden text?
 
-[The view](@/docs/views.md) lists a closed menu's button as `collapsed`; click it to open the menu. In Markdown, `--hidden` adds what the page holds but does not show, after a mark that keeps it apart from the visible text.
+Yes. [The view](@/docs/views.md#collapsed-content) names what a closed menu holds, `button e1 "Products" collapsed {"Lamps"|"Chairs"|+9}`, and `find` looks into it. Markdown reads accordions and closed sections in place, marked as collapsed, and its last line counts what it left out. `--hidden` adds the rest after a mark.
 
 ## What happens when a site refuses access?
 
