@@ -7,7 +7,7 @@ seo_title = "TypeScript browser automation library for AI agents"
 group = "Interfaces"
 +++
 
-The `pageon` package for Node 22.18 and newer runs `pageon mcp` as a child process behind a typed API. It has no dependencies.
+The `pageon` package for Node 24 and newer runs `pageon mcp` as a child process behind a typed API. It has no dependencies.
 
 ## Install
 

@@ -7,7 +7,7 @@
   "repository": { "type": "git", "url": "git+https://github.com/hupe1980/pageon.git", "directory": "bindings/typescript" },
   "license": "MIT OR Apache-2.0",
   "type": "module",
-  "engines": { "node": ">=22.18" },
+  "engines": { "node": ">=24" },
   "exports": { ".": { "types": "./dist/index.d.ts", "default": "./dist/index.js" } },
   "files": ["dist", "LICENSE-*"],
   "sideEffects": false,
@@ -18,7 +18,7 @@
     "test": "node --test test/*.test.ts"
   },
   "devDependencies": {
-    "@types/node": "^22.18.0",
+    "@types/node": "^24.0.0",
     "typescript": "^5.9.0"
   }
 }
