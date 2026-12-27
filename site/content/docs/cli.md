@@ -210,7 +210,7 @@ Saves one site as Markdown, politely and within limits (`--limit` 100, `--depth`
 | `--no-js` | Do not run the page's scripts |
 | `--no-sandbox` | Run the page in-process (it then runs with your rights) |
 | `--deny-network` | Deny network requests from the page. File access is controlled separately |
-| `--origin ORIGIN` | Grant a destination for reads and eligible writes. The agent's live writes also need an approver or guard; [a page's own writes](@/docs/security.md#page-writes) before the agent acts do not. Repeat for more origins |
+| `--origin ORIGIN` | Grant a destination for reads and eligible writes. The agent's live writes also need an approver or guard; [a page's own writes](@/docs/security.md#page-writes) before the agent acts on its site do not. Repeat for more origins |
 | `--read-origin ORIGIN` | An origin the task may only read |
 | `--approve` | Ask on the terminal before every write (`fetch`, `replay --live`, `workflow run`) |
 | `--block FILE` | Do not send the requests an [ad block list](@/docs/security.md#block-ads-and-trackers) names, such as EasyList. Repeat for more lists |

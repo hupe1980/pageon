@@ -27,6 +27,7 @@ mod live;
 mod media;
 mod no_vary_search;
 mod profile;
+mod query;
 mod realtime;
 mod record;
 mod redact;
@@ -204,15 +205,17 @@ impl Request {
     }
 
     /// Whether the server may change something: any method but the safe ones
-    /// (`GET`, `HEAD`, `OPTIONS` and, since RFC 10008, `QUERY`),
-    /// and one of these that asks for another in a method-override header.
+    /// (`GET`, `HEAD`, `OPTIONS` and, since RFC 10008, `QUERY`) and a `POST` that only asks (a
+    /// GraphQL query, the search call of a search service), and any of these that asks for
+    /// another method in a method-override header.
     pub fn is_write(&self) -> bool {
         let safe = |m: &str| {
             ["GET", "HEAD", "OPTIONS", "QUERY"]
                 .iter()
                 .any(|s| m.eq_ignore_ascii_case(s))
         };
-        !matches!(self.method.as_str(), "GET" | "HEAD" | "OPTIONS" | "QUERY")
+        !(matches!(self.method.as_str(), "GET" | "HEAD" | "OPTIONS" | "QUERY")
+            || query::is_query(self))
             || self.headers.iter().any(|(k, v)| {
                 [
                     "x-http-method",
@@ -371,7 +374,7 @@ pub fn next_ticket() -> u64 {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Note {
     /// The agent acted on a page as a person's input would (a click, a key, typing, a script
-    /// it ran, a tool it called): writes from now on may be its effects.
+    /// it ran, a tool it called): writes of the sites loaded so far may be its effects.
     Acted,
     /// The user's identity entered the session (imported cookies and storage).
     Identity,

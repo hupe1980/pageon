@@ -158,21 +158,31 @@ Use `--deny-network` for file-only tasks. Local file permissions and private-net
 
 | Class | Request | Default |
 | --- | --- | --- |
-| `read` | `GET`, `HEAD`, `OPTIONS`, [`QUERY`](https://datatracker.ietf.org/doc/html/rfc10008) to a task origin | Sent |
+| `read` | `GET`, `HEAD`, `OPTIONS`, [`QUERY`](https://datatracker.ietf.org/doc/html/rfc10008) to a task origin, and a `POST` that [only asks](#queries) | Sent |
 | `write` | Any other method to a read-write origin, and a read that asks for one in `X-HTTP-Method-Override` or a header like it | Requires approval or an allowing guard |
-| `write`, the page's own | A write the page sends by itself before the agent first acts | Sent, unless the session carries the user's identity ([below](#page-writes)) |
+| `write`, the page's own | A write a page sends by itself before the agent acts on its site | Sent, unless the session carries the user's identity ([below](#page-writes)) |
 | `outside` | Anything to an origin outside the sets, or a write to a read-only origin | Refused |
+
+### A `POST` that only asks {#queries}
+
+Searches and lists are often loaded by `POST`, since the question is too long for an address. These count as reads:
+
+- GraphQL requests in JSON whose documents hold `query` operations and fragments only. A `mutation` or `subscription` anywhere, a
+  stored document named without its text, or any other member in the body makes it a write;
+- the search calls of Algolia, and in JSON those of Meilisearch, Typesense, Elasticsearch and OpenSearch.
+
+A server decides what it does with a request, for these as for a `GET`.
 
 ### A page's own writes {#page-writes}
 
 Pages send writes on their own: a feed that loads its next items with a `POST`, a GraphQL query,
 analytics. pageon sends such a write when all of these hold:
 
-- the agent has not acted yet in this session: no click, key, typing, upload, script
+- the agent has not acted on the page's site yet in this session: no click, key, typing, upload, script
   (`browser_evaluate`, CDP `Runtime.evaluate`, BiDi `script.*`) or tool call. Looking, scrolling,
-  waiting and navigating are not acting;
+  waiting and navigating are not acting. An act counts for every site loaded until then, so a page of another site that opens later is untouched;
 - the session carries none of the user's identity: no vault secret, no passkeys, no imported
-  state (`--state`, CDP or BiDi cookies);
+  state (`--state`, CDP or BiDi cookies). A script that a CDP or BiDi client adds to every new page holds them too;
 - it is not a crawl;
 - it goes to a public address. With `--local` or the private network allowed, only to the site of the page and of
   the document that sends it, so that a public page cannot change a router or a development server.
@@ -180,14 +190,14 @@ analytics. pageon sends such a write when all of these hold:
 This is what a browser tab does that nobody has touched. Holding these writes would keep nothing back: the page may send the
 same data in the address of a `GET`. To refuse them, name the task's [origins](#origin-sets) or [block trackers](#block-ads-and-trackers).
 
-From the agent's first action on, every write needs a grant and a decision. The broker keeps that
-record, so a compromised page process cannot claim the agent never acted. An approver or guard you
+Once the agent has acted on a site, every write of its pages and frames needs a grant and a decision. The broker keeps that
+record from the requests it sees, so a compromised page process cannot claim the agent never acted. An approver or guard you
 configure still sees these writes, labelled `background`.
 
 ### When a page needs a held request {#held}
 
-`held:SITE` in the [header of a view](@/docs/views.md#the-header) names the sites whose requests were refused. After the agent's
-first action these may be the search it just asked for: some pages load results or lists with a `POST`. To let it through, name every origin the page needs, since the
+`held:SITE` in the [header of a view](@/docs/views.md#the-header) names the sites whose requests were refused. After an
+action these may be what the agent just asked for: some pages load results or lists with a `POST` that nothing marks as a read. To let it through, name every origin the page needs, since the
 origin sets then hold for all requests, and decide about the writes:
 
 ```sh

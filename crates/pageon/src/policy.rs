@@ -226,22 +226,22 @@ pub(crate) fn origin_allowed(patterns: &[String], url: &str) -> bool {
 
 /// What an automation client's command tells the write policy: CDP and WebDriver BiDi input,
 /// scripts and file uploads act on the page ([`pageon_env::Note::Acted`]); cookies the client
-/// sets may be the user's ([`pageon_env::Note::Identity`]).
+/// sets may be the user's ([`pageon_env::Note::Identity`]), which holds every write from then on.
 pub(crate) fn protocol_note(method: &str) -> Option<pageon_env::Note> {
     use pageon_env::Note;
     match method {
         "Network.setCookie" | "Network.setCookies" | "Storage.setCookies" | "storage.setCookie" => {
             Some(Note::Identity)
         }
+        // The client's script runs in every page to come: none is untouched.
+        "Page.addScriptToEvaluateOnNewDocument" | "script.addPreloadScript" => Some(Note::Identity),
         "Runtime.evaluate"
         | "Runtime.callFunctionOn"
         | "Runtime.runScript"
-        | "Page.addScriptToEvaluateOnNewDocument"
         | "DOM.setFileInputFiles"
         | "Pageon.act"
         | "script.evaluate"
         | "script.callFunction"
-        | "script.addPreloadScript"
         | "input.setFiles"
         | "WebMCP.invokeTool"
         | "pageon:act" => Some(Note::Acted),
@@ -290,6 +290,9 @@ pub struct Policy<E: Env> {
     begun: std::cell::RefCell<std::collections::HashMap<u64, Request>>,
     /// The agent has acted on a page ([`pageon_env::Note::Acted`]).
     acted: std::cell::Cell<bool>,
+    /// The sites whose documents and frames were loaded, and whether the agent may have acted on them:
+    /// an act marks all of them.
+    documents: std::cell::RefCell<std::collections::HashMap<String, bool>>,
     /// Background writes are held: the session carries the user's identity (a vault,
     /// passkeys, imported state), or it is a crawl.
     identity: std::cell::Cell<bool>,
@@ -322,6 +325,7 @@ impl<E: Env> Policy<E> {
             cross_site: false,
             begun: std::cell::RefCell::default(),
             acted: std::cell::Cell::new(false),
+            documents: std::cell::RefCell::default(),
             identity: std::cell::Cell::new(false),
         }
     }
@@ -336,12 +340,12 @@ impl<E: Env> Policy<E> {
         self
     }
 
-    /// A page's own write that no agent input can have caused: sent before the agent first
-    /// acted, in a session without the user's identity, carrying no secret, to a public address
-    /// or the page's own site. Like a browser tab nobody has touched, the page may send it. The
+    /// A page's own write that no agent input can have caused: sent by a page the agent has
+    /// not acted on, in a session without the user's identity, carrying no secret, to a public
+    /// address or the page's own site. Like a browser tab nobody has touched, the page may send it. The
     /// hold would keep nothing back: the same page may put the same data into a `GET`.
     fn background(&self, req: &Request, u: &Url) -> bool {
-        !self.acted.get()
+        self.is_untouched(req)
             && !self.identity.get()
             && !req
                 .labels
@@ -350,6 +354,22 @@ impl<E: Env> Policy<E> {
             // Sent by a document: a request without one is the embedder's.
             && !req.source.origin.is_empty()
             && (self.is_public(req, u) || is_own(req, u))
+    }
+
+    /// Whether the agent has not acted on the page that sends `req`: not in this session, or on
+    /// no page of its site and of the sending frame's.
+    fn is_untouched(&self, req: &Request) -> bool {
+        if !self.acted.get() {
+            return true;
+        }
+        let documents = self.documents.borrow();
+        let fresh = |from: &str| {
+            Url::parse(from)
+                .is_ok_and(|u| documents.get(&pageon_net::site::site(&u)) == Some(&false))
+        };
+        // A navigation names its target as the site.
+        fresh(&req.source.origin)
+            && (req.source.destination == "document" || fresh(&req.source.site))
     }
 
     /// Whether the request can only reach a public address, where a write is nothing more than
@@ -437,7 +457,7 @@ impl<E: Env> Policy<E> {
         Ok(self)
     }
 
-    /// Holds every write (any method but `GET`, `HEAD` and `OPTIONS`), with or without origin
+    /// Holds every write (see [`Request::is_write`]), with or without origin
     /// sets: it is refused unless the approver approves it. `pageon replay --live` uses this so
     /// recorded writes are not sent to the live site again by default.
     pub fn hold_writes(mut self) -> Self {
@@ -491,9 +511,23 @@ impl<E: Env> Policy<E> {
         })
     }
 
-    /// What the policy decides for `req`: `None` to allow, or why it refuses. The order:
-    /// origin sets, filters, guard, then approver.
+    /// What the policy decides for `req`: `None` to allow, or why it refuses. An allowed
+    /// document or frame makes its site known.
     fn judge(&self, req: &Request, destination: bool) -> Option<String> {
+        let refused = self.weigh(req, destination);
+        if refused.is_none()
+            && matches!(req.source.destination.as_str(), "document" | "frame")
+            && !req.labels.iter().any(|l| l == "lookahead")
+            && let Ok(u) = Url::parse(&req.url)
+        {
+            let site = pageon_net::site::site(&u);
+            self.documents.borrow_mut().entry(site).or_insert(false);
+        }
+        refused
+    }
+
+    /// The order: origin sets, filters, guard, then approver.
+    fn weigh(&self, req: &Request, destination: bool) -> Option<String> {
         if let Some(reason) = cancellation() {
             return Some(reason);
         }
@@ -761,7 +795,13 @@ impl<E: Env> Env for Policy<E> {
 
     fn note(&self, note: pageon_env::Note) {
         match note {
-            pageon_env::Note::Acted => self.acted.set(true),
+            pageon_env::Note::Acted => {
+                self.acted.set(true);
+                self.documents
+                    .borrow_mut()
+                    .values_mut()
+                    .for_each(|v| *v = true);
+            }
             pageon_env::Note::Identity => self.identity.set(true),
         }
         self.inner.note(note);

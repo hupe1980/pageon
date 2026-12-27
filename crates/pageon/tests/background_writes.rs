@@ -1,6 +1,7 @@
-//! A page's own background writes: before the agent first acts, in a session without
+//! A page's own background writes: until the agent acts on it, in a session without
 //! the user's identity, a page may send writes, as an untouched browser tab does. Writes after
-//! the agent acts, as the user, or from a public page into the private network stay held.
+//! the agent acts, as the user, or from a public page into the private network stay held, and
+//! requests that only ask are none.
 
 mod common;
 
@@ -234,4 +235,125 @@ function ask() {
             assert_eq!(text_of(tab.document(), "b"), "held");
         })
         .unwrap();
+}
+
+/// A page that writes to its own site on load, when a button is pressed, and from a frame.
+fn writes_to(site: &str, more: &str) -> pageon_env::Exchange {
+    html(
+        &format!("https://{site}/"),
+        &format!(
+            "<button onclick=\"send('/buy')\">Buy</button>{more}<script>
+            function send(url) {{ fetch(url, {{method: 'POST', body: '{{}}'}}).catch(() => 0) }}
+            send('/feed')</script>"
+        ),
+    )
+}
+
+fn two_shops() -> pageon_env::Log {
+    let posts = ["a.test", "b.test"].into_iter().flat_map(|site| {
+        ["feed", "buy", "ad"]
+            .map(|path| ex("POST", &format!("https://{site}/{path}"), 200, &[], ""))
+    });
+    let mut all = vec![
+        writes_to("a.test", "<a href='https://b.test/'>Shop B</a>"),
+        writes_to("b.test", "<iframe src='https://a.test/ad'></iframe>"),
+        html(
+            "https://a.test/ad",
+            "<script>fetch('/ad', {method: 'POST', body: '{}'})</script>",
+        ),
+    ];
+    // Each page is opened twice.
+    all.extend_from_within(..);
+    all.extend(posts);
+    site(all)
+}
+
+/// The writes of a page the agent has not acted on are its own, whatever the agent did
+/// elsewhere; a frame of a site it acted on stays held.
+const UNTOUCHED: [&str; 2] = ["POST https://a.test/feed", "POST https://b.test/feed"];
+
+#[test]
+fn a_page_of_another_site_is_untouched() {
+    let base = Capture::new(two_shops());
+    Config::new()
+        .run_on(&base, |env| {
+            let s = Session::new(env);
+            let mut tab = s
+                .open("https://a.test/", LoadOptions::default())
+                .unwrap_or_else(|e| panic!("{e}"));
+            for (role, name) in [("button", "Buy"), ("link", "Shop B"), ("button", "Buy")] {
+                let target = find(&tab.observe(), role, name);
+                tab.act(format!("click {target}").parse().unwrap()).unwrap();
+            }
+            assert_eq!(tab.document().final_url(), "https://b.test/");
+            // Both sites are the agent's by now, in every tab.
+            for url in ["https://a.test/", "https://b.test/"] {
+                s.open(url, LoadOptions::default())
+                    .unwrap_or_else(|e| panic!("{e}"));
+            }
+        })
+        .unwrap();
+    assert_eq!(posts(&base), UNTOUCHED);
+}
+
+#[test]
+fn the_broker_keeps_the_record_for_each_site() {
+    let base = Capture::new(two_shops());
+    Config::new()
+        .run_on(&base, |env| {
+            let mut sb = Sandbox::new(
+                env,
+                SandboxOptions {
+                    program: Some(env!("CARGO_BIN_EXE_pageon").into()),
+                    ..SandboxOptions::default()
+                },
+            )
+            .unwrap_or_else(|e| panic!("{e}"));
+            for url in ["https://a.test/", "https://b.test/", "https://a.test/"] {
+                let (t, _) = sb
+                    .open_tab(url, LoadOptions::default())
+                    .unwrap_or_else(|e| panic!("{e}"));
+                let buy = find(&sb.observe_tab(t, true).unwrap(), "button", "Buy");
+                sb.act_tab(t, format!("click {buy}").parse().unwrap())
+                    .unwrap();
+            }
+        })
+        .unwrap();
+    assert_eq!(posts(&base), UNTOUCHED);
+}
+
+/// A search that answers a click by a GraphQL query is a read, as the user and at an origin
+/// granted for reads too; a mutation is not.
+#[test]
+fn a_graphql_query_is_a_read() {
+    let page = r#"<button onclick="ask('query { find }'); ask('mutation { pay }')">Search</button><p id=a></p><script>
+function ask(query) {
+  fetch('/graphql', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({query})})
+    .then(r => r.text()).then(t => document.getElementById('a').textContent += t, () => 0);
+}
+</script>"#;
+    for config in [
+        Config::new().secret(
+            "pw",
+            pageon::Secret::value("x").origins(["https://news.test"]),
+        ),
+        Config::new().read_origin("https://news.test"),
+    ] {
+        let base = Capture::new(site(vec![
+            html("https://news.test/", page),
+            ex("POST", "https://news.test/graphql", 200, &[], "3 shoes"),
+        ]));
+        config
+            .run_on(&base, |env| {
+                let s = Session::new(env);
+                let mut tab = s
+                    .open("https://news.test/", LoadOptions::default())
+                    .unwrap_or_else(|e| panic!("{e}"));
+                let search = find(&tab.observe(), "button", "Search");
+                tab.act(format!("click {search}").parse().unwrap()).unwrap();
+                assert_eq!(text_of(tab.document(), "a"), "3 shoes");
+            })
+            .unwrap();
+        assert_eq!(posts(&base), ["POST https://news.test/graphql"]);
+    }
 }
