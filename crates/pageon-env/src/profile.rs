@@ -221,11 +221,11 @@ pub mod chrome {
     /// The `priority` header Chrome sends for a destination, where a capture showed it.
     fn priority(destination: &str) -> Option<&'static str> {
         Some(match destination {
-            "document" | "iframe" => "u=0, i",
+            "document" | "frame" => "u=0, i",
             "style" => "u=0",
             "script" => "u=1",
             "image" => "u=2, i",
-            "empty" => "u=1, i",
+            "fetch" | "xhr" => "u=1, i",
             _ => return None,
         })
     }
@@ -237,7 +237,7 @@ pub mod chrome {
         let has =
             |h: &[(String, String)], n: &str| h.iter().any(|(k, _)| k.eq_ignore_ascii_case(n));
         let order = match kind {
-            Kind::Fetch("document" | "iframe") => NAVIGATION,
+            Kind::Fetch("document" | "frame") => NAVIGATION,
             Kind::Fetch(_) => SUBRESOURCE,
             Kind::EventSource => EVENT_SOURCE,
             Kind::WebSocket => WEBSOCKET,
@@ -555,6 +555,15 @@ mod tests {
                 "priority",
             ]
         );
+        // A frame's document is a navigation too, by the name its request has.
+        assert_eq!(
+            names(Kind::Fetch("frame"), &nav),
+            names(Kind::Fetch("document"), &nav)
+        );
+        for kind in ["fetch", "xhr"] {
+            let last = names(Kind::Fetch(kind), &built).pop();
+            assert_eq!(last.as_deref(), Some("priority"), "{kind}");
+        }
         assert_eq!(
             names(Kind::EventSource, &built)[..5],
             [

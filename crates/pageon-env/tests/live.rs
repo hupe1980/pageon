@@ -291,7 +291,7 @@ fn a_navigation_waits_for_a_slow_server() {
         "http://127.0.0.1:{}/",
         slow_once(Duration::from_secs(8))
     ));
-    frame.source.destination = "iframe".into();
+    frame.source.destination = "frame".into();
     assert!(matches!(
         patient.fetch(&frame),
         Err(NetError::Timeout(d)) if d == Duration::from_secs(5)

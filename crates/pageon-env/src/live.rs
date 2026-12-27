@@ -575,7 +575,7 @@ impl Live {
             limits,
             head: match req.source.destination.as_str() {
                 "document" => limits.timeout,
-                "iframe" | "frame" => limits.timeout.min(limits.idle).min(FRAME_HEAD),
+                "frame" => limits.timeout.min(limits.idle).min(FRAME_HEAD),
                 _ => limits.timeout.min(limits.idle),
             },
         }))
