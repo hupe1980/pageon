@@ -23,6 +23,14 @@ Yes. Record the session, compile it into a [workflow](@/docs/workflows.md) and e
 
 Start with `pageon fetch URL --dump errors` and test the actions your agent needs. pageon supports forms, JavaScript apps, web components and WebSockets. Sites that rely on service workers, WebGL or video playback can fail. Check [web platform support](@/docs/platform.md) for details.
 
+## Can an agent test my app on localhost?
+
+Yes. Run `pageon open localhost:3000 --local`, or `pageon mcp --local localhost:3000` for an MCP client. The agent can read and write there and reaches [no other private address](@/docs/security.md#the-private-network).
+
+## Does the agent see closed menus and hidden text?
+
+[The view](@/docs/views.md) lists a closed menu's button as `collapsed`; click it to open the menu. In Markdown, `--hidden` adds what the page holds but does not show, after a mark that keeps it apart from the visible text.
+
 ## What happens when a site refuses access?
 
 Inspect the [refusal kind](@/docs/identity.md#handling-a-refusal). For a challenge, ask a person to take over the live tab. robots.txt blocks a page only in a crawl or with `--robots respect`.

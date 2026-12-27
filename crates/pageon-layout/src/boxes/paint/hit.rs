@@ -115,18 +115,17 @@ impl Test<'_> {
         let (x, y) = (x * layout.scale(), y * layout.scale());
         let (cluster, _side) = Cluster::from_point_exact(layout, x, y)?;
         let id = cluster.style().brush.id;
-        // Parley locates the cluster by line. Exclude space above and below shorter spans,
-        // using the same bounds as client rects.
+        // Parley answers with the nearest line. Exclude what is above and below the text, using
+        // the same bounds as client rects.
         let on_it = || {
-            id == node.id
-                || cluster.line().items().any(|item| {
-                    let parley::PositionedLayoutItem::GlyphRun(run) = item else {
-                        return false;
-                    };
-                    run.style_index() == cluster.style_index()
-                        && run.run().index() == cluster.run().index()
-                        && super::super::text_bounds(&run).contains(&y)
-                })
+            cluster.line().items().any(|item| {
+                let parley::PositionedLayoutItem::GlyphRun(run) = item else {
+                    return false;
+                };
+                run.style_index() == cluster.style_index()
+                    && run.run().index() == cluster.run().index()
+                    && super::super::text_bounds(&run).contains(&y)
+            })
         };
         (takes_pointer(self.tree, id) && on_it()).then_some(id)
     }

@@ -24,6 +24,8 @@ All notable changes to this project are documented here. The format follows
 
 - `--whole-page` keeps the first part of pages whose `<body>` is as tall as the window and has an `overflow`, such as many wikis. Scrolling there moves the window, as in browsers.
 - Pages with `anchor()` or `anchor-size()` in their styles, such as github.com, are laid out again. Before, one such value in use left the whole page without boxes. pageon has no anchor positioning, and `@supports` now says so.
+- A closed dropdown no longer takes the clicks of what lies below it: the section toggles of Wikipedia were refused as covered.
+- `pointer-events: all` and the other SVG values work; a button with one inside an element of `pointer-events: none` was refused.
 - A `GET` that asks for another method in `X-HTTP-Method-Override` or a header like it is a write: it needs the grant, the guard and the approval of one.
 - A secret with an emoji is found when a page sends it as JSON escapes.
 - `data:` pictures that are not base64 are painted, and a stray `%` in a URL no longer damages the text after it.

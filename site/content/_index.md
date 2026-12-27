@@ -191,6 +191,14 @@ q = "How do I check whether a click worked?"
 a = "Read the changes in the action result. For a form submission, check the request status and look for the expected confirmation on the page before retrying."
 
 [[extra.faq]]
+q = "Can an agent test my app on localhost?"
+a = "Yes. pageon open localhost:3000 --local, or pageon mcp --local localhost:3000 for an MCP client. The agent can read and submit forms there and reaches no other private address."
+
+[[extra.faq]]
+q = "Does the agent see closed menus and hidden text?"
+a = "The view lists a closed menu's button as collapsed, and a click opens the menu. In Markdown, --hidden adds what the page holds but does not show, after a mark that keeps it apart from the visible text."
+
+[[extra.faq]]
 q = "Can I run Playwright tests with pageon?"
 a = "Playwright can connect to pageon over the Chrome DevTools Protocol (CDP). pageon supports a subset of CDP, so check the methods your tests use before switching. In the other direction, pageon workflow export turns a task an agent solved into a Playwright test."
 

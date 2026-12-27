@@ -12,6 +12,15 @@ fn find(dom: &Dom, id: &str) -> NodeId {
         .unwrap_or_else(|| panic!("#{id} missing"))
 }
 
+fn find_tag(dom: &Dom, tag: &str) -> NodeId {
+    dom.traverse(dom.root())
+        .find_map(|e| match e {
+            Edge::Enter(n) if dom.get(n).is_some_and(|x| x.is_html(tag)) => Some(n),
+            _ => None,
+        })
+        .unwrap_or_else(|| panic!("<{tag}> missing"))
+}
+
 fn page(html: &str) -> (Dom, Layout) {
     let dom = parse_document(html, ParseOptions::default());
     let layout = Layout::new(&dom, Viewport::default(), &[], None);
@@ -82,6 +91,30 @@ fn hit_testing_and_viewport() {
     assert!(l.in_viewport(link));
     assert!(!l.in_viewport(find(&dom, "far")));
     assert_eq!(l.style(link, "display").as_deref(), Some("block"));
+}
+
+#[test]
+fn text_is_hit_only_where_it_is() {
+    // The hidden panel makes the bar's overflow reach the button below its text.
+    let (dom, l) = page(
+        r#"<body style="margin:0"><div id="bar" style="position:relative;width:40px;height:30px">menu
+            <div style="position:absolute;top:100%;width:200px;height:300px;visibility:hidden">panel</div></div>
+        <button id="b" style="position:absolute;top:100px;left:10px;z-index:-1">b</button>"#,
+    );
+    assert_eq!(l.element_at(20.0, 60.0), Some(find_tag(&dom, "html")));
+    assert_eq!(l.element_at(10.0, 10.0), Some(find(&dom, "bar")));
+    assert_eq!(l.covered_by(find(&dom, "b")), None);
+}
+
+#[test]
+fn every_pointer_events_value_but_none_takes_the_pointer() {
+    let (dom, l) = page(
+        r#"<div style="pointer-events:none"><button id="off">a</button>
+        <button id="all" style="pointer-events:all">b</button></div>"#,
+    );
+    let (off, all) = (find(&dom, "off"), find(&dom, "all"));
+    assert_eq!(l.reach(off), pageon_layout::Reach::NoPointer);
+    assert!(matches!(l.reach(all), pageon_layout::Reach::At(..)));
 }
 
 #[test]

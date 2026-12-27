@@ -267,6 +267,7 @@ pub fn prefs() {
             "layout.css.scroll-behavior.enabled",
             "layout.css.scroll-driven-animations.enabled",
             "layout.css.scrollbar-styling.enabled",
+            "layout.css.svg-properties.enabled",
             "layout.css.text-decoration-inset.enabled",
             "layout.css.text-overflow.enabled",
             "layout.css.text-underline-position.enabled",
