@@ -61,6 +61,7 @@ def test_a_claude_turn(page: Path, sandbox: bool) -> None:
         assert results[0]["content"][0]["text"].startswith("Navigated to https://shop.test/.")
         link = results[1]["content"][0]["text"].splitlines()[1]
         assert "Help center" in link
+        assert [t.id for t in browser.tabs] == ["t1"]
         ref = link.split()[1]
         results = ts.run([_use(2, "left_click", target={"type": "ref", "ref": ref})])
         assert "help" in results[0]["content"][0]["text"]

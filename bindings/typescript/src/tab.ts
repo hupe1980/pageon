@@ -1,0 +1,271 @@
+import type { Browser } from "./browser.ts";
+import type { Extracted, Fields, Schema } from "./extract.ts";
+import { seconds } from "./options.ts";
+import type { Json } from "./pipe.ts";
+import { Lookahead, Outcome, Screenshot, textOf } from "./results.ts";
+import type { Duration, PageData } from "./types.ts";
+
+/** Gives a call up. It may still finish in the browser: observe the page before you go on. */
+export interface CallOptions {
+  signal?: AbortSignal;
+}
+
+export interface ActionOptions extends CallOptions {
+  /** What must be true afterwards: `see "Thanks"`, `url /done`. */
+  expect?: string | string[];
+  /** The answer to a dialog that the action opens. */
+  dialog?: string;
+}
+
+/** Runs a tool on a tab. Only `Browser` has one. */
+export type Run = (tool: string, args: Json, options?: CallOptions, onUrl?: (url: string) => unknown) => Promise<Json>;
+
+/** A page in its own tab. Actions return an `Outcome` or throw an `ActionError`. */
+export class Tab {
+  /** The handle (`t1`, `t2`, …), never used again in a session. */
+  readonly id: string;
+  readonly browser: Browser;
+  /** What opening the page did. */
+  opened: Outcome | undefined;
+  readonly #run: Run;
+  #observed = false;
+
+  constructor(browser: Browser, id: string, run: Run) {
+    this.browser = browser;
+    this.id = id;
+    this.#run = run;
+  }
+
+  /** @internal */
+  loaded(result: Json): this {
+    this.opened = new Outcome(result);
+    this.#observed = false;
+    return this;
+  }
+
+  /** Closes the tab; the one used last before it becomes current. */
+  async close(): Promise<void> {
+    if (this.browser.tabs.includes(this)) await this.#run("browser_tabs", { action: "close", tab: this.id });
+  }
+
+  /**
+   * The whole page on the first call, then what changed since (`full`: the whole page again).
+   * `detail: "compact"` leaves text runs out of this and later views, `"full"` brings them back.
+   */
+  async observe(options: CallOptions & { full?: boolean; detail?: "full" | "compact" } = {}): Promise<string> {
+    const { full = false, detail } = options;
+    const text = textOf(await this.#run("browser_observe", { full: full || !this.#observed, detail }, options));
+    this.#observed = true;
+    return text;
+  }
+
+  /** Finds controls; `under` is a heading, exactly as it is written. */
+  async find(query: string, options: CallOptions & { limit?: number; under?: string } = {}): Promise<string> {
+    const { limit, under } = options;
+    return textOf(await this.#run("browser_find", { query, limit, under }, options));
+  }
+
+  /** Clicks the element that `ref` names in the last observation (`e7`). */
+  click(ref: string, options?: ActionOptions): Promise<Outcome> {
+    return this.#act("browser_click", { ref }, options);
+  }
+
+  /** Replaces the value of a field. `secret://name` types a secret that the agent never sees. */
+  type(ref: string, text: string, options: ActionOptions & { submit?: boolean } = {}): Promise<Outcome> {
+    return this.#act("browser_type", { ref, text, submit: options.submit }, options);
+  }
+
+  /** Puts staged files (`files` of the browser) or a download (`download:1`) into a file field. */
+  upload(ref: string, names: string | string[], options?: Omit<ActionOptions, "dialog">): Promise<Outcome> {
+    return this.#act("browser_upload", { ref, files: [names].flat() }, options);
+  }
+
+  /** Presses a key or a chord on the focused element: `Enter`, `Control+A`. */
+  press(key: string, options?: ActionOptions): Promise<Outcome> {
+    return this.#act("browser_press", { key }, options);
+  }
+
+  /** Chooses options of a `<select>`; on any other element, selects that text in it. */
+  select(ref: string, values: string | string[], options?: ActionOptions): Promise<Outcome> {
+    return this.#act("browser_select", { ref, values: [values].flat() }, options);
+  }
+
+  /** Pastes `text` into `ref`, or into the focused element. */
+  paste(text: string, options: ActionOptions & { ref?: string } = {}): Promise<Outcome> {
+    return this.#act("browser_paste", { text, ref: options.ref }, options);
+  }
+
+  /** Moves the pointer over `ref`, which may open a menu. */
+  hover(ref: string, options?: Omit<ActionOptions, "dialog">): Promise<Outcome> {
+    return this.#act("browser_hover", { ref }, options);
+  }
+
+  /** Drags `ref` onto `to`, as a person does. */
+  drag(ref: string, to: string, options?: Omit<ActionOptions, "dialog">): Promise<Outcome> {
+    return this.#act("browser_drag", { ref, to }, options);
+  }
+
+  /**
+   * Scrolls the page, or the container `ref`, by a page or `pixels`. `ref` alone brings that
+   * element into view; actions already do so with their target.
+   */
+  scroll(
+    options: Omit<ActionOptions, "dialog"> & {
+      direction?: "down" | "up" | "left" | "right";
+      pixels?: number;
+      ref?: string;
+    } = {},
+  ): Promise<Outcome> {
+    const { pixels, ref } = options;
+    const direction = options.direction ?? (ref === undefined || pixels !== undefined ? "down" : undefined);
+    return this.#act("browser_scroll", { direction, pixels, ref }, options);
+  }
+
+  /** Lets the page run for `ms` milliseconds. */
+  wait(ms: number, options?: Omit<ActionOptions, "dialog">): Promise<Outcome> {
+    return this.#act("browser_wait", { ms }, options);
+  }
+
+  /** Goes back in the history of the tab. */
+  back(options?: Omit<ActionOptions, "dialog">): Promise<Outcome> {
+    return this.#act("browser_back", {}, options);
+  }
+
+  /** Goes forward in the history of the tab. */
+  forward(options?: Omit<ActionOptions, "dialog">): Promise<Outcome> {
+    return this.#act("browser_forward", {}, options);
+  }
+
+  /**
+   * Goes back to an earlier step (unset: undoes the last one), exactly and without sending
+   * anything again. Returns the observation there, with the refs of then.
+   */
+  async reset(step?: number, options?: CallOptions): Promise<string> {
+    return textOf(await this.#run("browser_reset", { step }, options));
+  }
+
+  /** Tries actions (`click e5`, `type e3 "ada"`) on a copy of the page. Writes are held. */
+  async lookahead(actions: string | string[], options?: CallOptions): Promise<Lookahead> {
+    return new Lookahead(await this.#run("browser_lookahead", { actions: [actions].flat() }, options));
+  }
+
+  /**
+   * Calls a tool that the page declares (WebMCP; a `tool "NAME"` line of the observation) and
+   * returns its result (page data). `origin` says whose tool when two frames declare the name.
+   */
+  async callTool(
+    name: string,
+    args: Record<string, unknown> = {},
+    options: CallOptions & { origin?: string; dialog?: string } = {},
+  ): Promise<unknown> {
+    const { origin, dialog } = options;
+    const result = await this.#run("browser_call_tool", { name, arguments: args, origin, dialog }, options);
+    const text = result.structuredContent?.outcome?.tool_result;
+    if (typeof text !== "string") return null;
+    try {
+      return JSON.parse(text);
+    } catch {
+      return text; // cut at 32 KB: the text as it is
+    }
+  }
+
+  /** The main content as Markdown. Its last line counts what it left out. */
+  markdown(
+    options: CallOptions & {
+      /** Add the addresses of links. */
+      links?: boolean;
+      /** Also navigation, header, footer and asides. */
+      wholePage?: boolean;
+      /** Also, after the mark `@hidden`, what the page holds but does not show. */
+      hidden?: boolean;
+    } = {},
+  ): Promise<string> {
+    const { links, wholePage, hidden } = options;
+    return this.#view({ kind: "markdown", links, whole_page: wholePage, hidden }, options);
+  }
+
+  /** The text of the page, or its requests, errors or console. */
+  view(kind: "text" | "requests" | "errors" | "console", options?: CallOptions): Promise<string> {
+    return this.#view({ kind }, options);
+  }
+
+  /** What the page says about itself: metadata, JSON-LD, its other languages. */
+  async data(options?: CallOptions): Promise<PageData> {
+    return (await this.#run("browser_view", { kind: "data" }, options)).structuredContent.data;
+  }
+
+  /**
+   * Reads records without a model: with `items` one for each element it selects, without it one
+   * of the page. The type of the records follows from the schema.
+   *
+   * ```ts
+   * const lamps = await tab.extract({
+   *   items: "article",
+   *   fields: { name: "h2", price: { css: ".price", type: "number" }, buy: { css: "button", type: "ref" } },
+   * });
+   * lamps[0]?.price; // number | null | undefined
+   * ```
+   */
+  async extract<const S extends { readonly items?: string; readonly fields: Fields }>(
+    schema: S & Schema,
+    options?: CallOptions,
+  ): Promise<Extracted<S>> {
+    return (await this.#run("browser_view", { kind: "data", schema }, options)).structuredContent.records;
+  }
+
+  /**
+   * The page as an image. `marks` labels every visible control with its ref; `mask` paints over
+   * frames of others and text that a person cannot read; `ref` takes one element.
+   */
+  async screenshot(
+    options: CallOptions & { format?: "png" | "jpeg" } & (
+        | { ref: string; marks?: never; fullPage?: never; mask?: never }
+        | { ref?: never; marks?: boolean; fullPage?: boolean; mask?: boolean }
+      ) = {},
+  ): Promise<Screenshot> {
+    const { ref, marks, fullPage, mask, format } = options;
+    return new Screenshot(
+      await this.#run("browser_screenshot", { ref, marks, full_page: fullPage, mask, format }, options),
+    );
+  }
+
+  /**
+   * Hands the page to a person (a CAPTCHA, a login) and waits until they are done. `onUrl` gets
+   * the address of the live view; unset, it is printed to stderr.
+   */
+  async takeover(
+    reason: string,
+    options: CallOptions & { timeout?: Duration; onUrl?: (url: string) => unknown } = {},
+  ): Promise<Outcome> {
+    const { timeout = "10m", onUrl } = options;
+    const show = onUrl ?? ((url) => console.error(`pageon needs you (${JSON.stringify(reason)}): open ${url}`));
+    return new Outcome(
+      await this.#run("browser_takeover", { reason, timeout_s: seconds(timeout) }, options, show),
+    );
+  }
+
+  /** The steps of this session as a workflow. Store it, then give it to `workflowRun`. */
+  async workflowSave(options?: CallOptions): Promise<Json> {
+    return (await this.#run("browser_workflow_save", {}, options)).structuredContent.workflow;
+  }
+
+  /** Runs a workflow. `status` of the report is `done`, or `drifted` with `stop` saying why. */
+  async workflowRun(workflow: Json, params: Record<string, string> = {}, options?: CallOptions): Promise<Json> {
+    return (await this.#run("browser_workflow_run", { workflow, params }, options)).structuredContent;
+  }
+
+  /** The steps of this session as a test for `@playwright/test`. */
+  async playwrightTest(options?: CallOptions): Promise<string> {
+    return (await this.#run("browser_workflow_save", { playwright: true }, options)).structuredContent.playwright;
+  }
+
+  async #view(args: Json, options?: CallOptions): Promise<string> {
+    // The raw view: the text of the reply wraps it in marks for models.
+    return (await this.#run("browser_view", args, options)).structuredContent.view;
+  }
+
+  async #act(tool: string, args: Json, options: ActionOptions = {}): Promise<Outcome> {
+    const expect = options.expect === undefined ? undefined : [options.expect].flat();
+    return new Outcome(await this.#run(tool, { ...args, expect, dialog: options.dialog }, options));
+  }
+}

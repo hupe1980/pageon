@@ -1,7 +1,7 @@
 +++
 title = "BrowserGym & AgentLab"
 description = "Run BrowserGym tasks and AgentLab agents on pageon instead of Chromium: register the backend in one line and try a MiniWoB++ task with typed actions."
-weight = 16
+weight = 17
 [extra]
 seo_title = "BrowserGym and AgentLab backend for web agent benchmarks"
 group = "Interfaces"

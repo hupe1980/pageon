@@ -27,6 +27,10 @@ if ! grep -Eq '^[[:space:]]*version[.]workspace[[:space:]]*=[[:space:]]*true[[:s
   echo "preflight: bindings/python must take the workspace version" >&2
   exit 1
 fi
+if [ "$(jq -r .version bindings/typescript/package.json)" != "$version" ]; then
+  echo "preflight: bindings/typescript/package.json must have version $version" >&2
+  exit 1
+fi
 
 if ! tagged="$(git rev-parse --verify --quiet "refs/tags/$tag^{commit}")"; then
   echo "preflight: missing local tag $tag" >&2

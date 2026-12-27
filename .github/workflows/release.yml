@@ -1,10 +1,10 @@
 name: Release
 
 # Cuts a release from a tag `v<version>` on main. Builds the pageon binary for macOS (Apple
-# Silicon) and Linux (x86_64, aarch64) and the Python wheels, attests their build provenance and
-# publishes the GitHub Release with the CHANGELOG notes. For a release, not a pre-release (a
-# version with `-`), it then publishes the crates and the Python package, updates the Homebrew
-# tap, and installs the result on clean runners.
+# Silicon) and Linux (x86_64, aarch64), the Python wheels and the TypeScript package, attests
+# their build provenance and publishes the GitHub Release with the CHANGELOG notes. For a
+# release, not a pre-release (a version with `-`), it then publishes the crates and the Python
+# package, updates the Homebrew tap, and installs the result on clean runners.
 #
 # Owner setup (once, before the first tag):
 # - the tap hupe1980/homebrew-tap (the formula goes to Formula/pageon.rb beside the others), and a
@@ -132,8 +132,29 @@ jobs:
           path: bindings/python/dist/*.tar.gz
           if-no-files-found: error
 
+  # `npm install URL` takes the package from the GitHub Release.
+  typescript:
+    needs: preflight
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+      - working-directory: bindings/typescript
+        run: |
+          npm ci
+          npm pack
+          mv pageon-*.tgz pageon-typescript.tgz
+          shasum -a 256 pageon-typescript.tgz > pageon-typescript.tgz.sha256
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: dist-typescript
+          path: bindings/typescript/pageon-typescript.tgz*
+          if-no-files-found: error
+
   release:
-    needs: [preflight, build, sdist]
+    needs: [preflight, build, sdist, typescript]
     runs-on: ubuntu-22.04
     permissions:
       contents: write
@@ -162,6 +183,7 @@ jobs:
         with:
           subject-path: |
             dist/*.tar.gz
+            dist/*.tgz
             wheels/*
       - name: Publish the GitHub Release
         run: |
@@ -177,7 +199,7 @@ jobs:
           # An upload GitHub took but did not answer is retried by gh and refused as "already
           # exists"; a second pass with --clobber replaces it.
           for attempt in 1 2 3; do
-            gh release upload "$tag" dist/*.tar.gz dist/*.sha256 dist/SHA256SUMS --clobber && break
+            gh release upload "$tag" dist/*.tar.gz dist/*.tgz dist/*.sha256 dist/SHA256SUMS --clobber && break
             [ "$attempt" = 3 ] && exit 1
             sleep 10
           done

@@ -181,3 +181,13 @@ jobs:
         env:
           PAGEON_CDP_ARGS: --no-sandbox
         run: node --test
+      # The oldest Node the TypeScript package names.
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22.18
+      - name: TypeScript package
+        working-directory: bindings/typescript
+        run: |
+          npm ci
+          npm run check
+          PAGEON_BIN="$PWD/../../target/debug/pageon" npm test

@@ -70,6 +70,7 @@ claude mcp add pageon -- pageon mcp
 | Shell | [Open a session and act on a control](@/docs/cli.md#sessions) |
 | MCP | [Configure Claude Code, Claude Desktop or Cursor](@/docs/mcp.md) |
 | Python | [Python](@/docs/python.md): `pageon.Browser` |
+| TypeScript, JavaScript | [TypeScript](@/docs/typescript.md): `Browser` from `pageon` |
 | Puppeteer or Playwright | [Puppeteer & Playwright](@/docs/cdp.md): `pageon cdp` |
 | WebDriver BiDi | [WebDriver BiDi](@/docs/bidi.md): `ws://127.0.0.1:9222/session/<secret>` |
 | BrowserGym or AgentLab | [BrowserGym](@/docs/browsergym.md): `pageon.browsergym.register(replace=True)` |

@@ -1,7 +1,7 @@
 +++
 title = "Puppeteer & Playwright"
 description = "Run existing Puppeteer and Playwright code on pageon over the Chrome DevTools Protocol: locators, clicks, drags, uploads and screenshots, in a sandbox."
-weight = 13
+weight = 14
 [extra]
 seo_title = "Run Puppeteer and Playwright without Chrome over CDP"
 group = "Interfaces"

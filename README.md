@@ -8,6 +8,7 @@ pageon is a headless browser engine written in Rust for AI agents. It gives a mo
 [🚀 Quick start](https://hupe1980.github.io/pageon/docs/quick-start/) ·
 [🔌 MCP](https://hupe1980.github.io/pageon/docs/mcp/) ·
 [🐍 Python](https://hupe1980.github.io/pageon/docs/python/) ·
+[🟦 TypeScript](https://hupe1980.github.io/pageon/docs/typescript/) ·
 [🎭 Puppeteer & Playwright](https://hupe1980.github.io/pageon/docs/cdp/)
 
 [![CI](https://github.com/hupe1980/pageon/actions/workflows/ci.yml/badge.svg)](https://github.com/hupe1980/pageon/actions/workflows/ci.yml)
@@ -129,6 +130,16 @@ with Browser(allow_files=True) as browser:
     print(tab.click("e7").observation)
 ```
 
+**🟦 TypeScript** — The [package for Node 22.18+](https://hupe1980.github.io/pageon/docs/typescript/#install) drives the installed binary, and the types of extracted records follow from the schema.
+
+```ts
+import { Browser } from "pageon";
+
+await using browser = new Browser();
+const tab = await browser.open("https://example.com");
+const { title } = await tab.extract({ fields: { title: "h1" } }); // string | null
+```
+
 **🎭 Puppeteer and Playwright** can connect over [CDP](https://hupe1980.github.io/pageon/docs/cdp/). See the [WebDriver BiDi guide](https://hupe1980.github.io/pageon/docs/bidi/) for supported commands.
 
 ```sh
@@ -218,8 +229,8 @@ Check [web platform support](https://hupe1980.github.io/pageon/docs/platform/) a
 | [`pageon-env`](crates/pageon-env) | Network, clock and randomness: live, recorded or replayed |
 | [`pageon-transport`](crates/pageon-transport) | Dialing, TLS, HTTP/1.1 and HTTP/2, proxies and pooling, as pageon's agent or with Chrome's fingerprint |
 
-The Python package `pageon`, with the BrowserGym backend, lives in
-[`bindings/python`](bindings/python).
+The Python package, with the BrowserGym backend, lives in [`bindings/python`](bindings/python), the
+TypeScript package in [`bindings/typescript`](bindings/typescript).
 
 ```sh
 cargo test --locked --workspace

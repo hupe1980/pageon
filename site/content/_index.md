@@ -130,6 +130,20 @@ with Browser(allow_files=True) as browser:
 '''
 
 [[extra.connect]]
+name = "TypeScript"
+text = "The package for Node drives the installed binary. The types of extracted records follow from the schema."
+link = "@/docs/typescript.md"
+code = '''
+```ts
+import { Browser } from "pageon";
+
+await using browser = new Browser();
+const tab = await browser.open("https://example.com");
+const { title } = await tab.extract({ fields: { title: "h1" } }); // string | null
+```
+'''
+
+[[extra.connect]]
 name = "Puppeteer & Playwright"
 text = "`pageon cdp` is a DevTools endpoint for Puppeteer and Playwright. Check the supported methods before migrating a test suite."
 link = "@/docs/cdp.md"

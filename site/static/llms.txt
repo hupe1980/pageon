@@ -11,6 +11,7 @@
 - [Command line](https://hupe1980.github.io/pageon/docs/cli/index.md): Drive a sandboxed browser from the shell with the pageon CLI: named sessions, fetch, crawl, screenshots, dialogs, JSON output and exit codes for scripts.
 - [MCP server](https://hupe1980.github.io/pageon/docs/mcp/index.md): Connect Claude Code, Claude Desktop or Cursor to the pageon MCP server for browser automation: permissions, browser tools, tabs, approvals and tracing.
 - [Python](https://hupe1980.github.io/pageon/docs/python/index.md): Automate a sandboxed browser from Python with pageon’s Browser and Tab: read controls, act by ref, handle dialogs, check typed results and crawl sites.
+- [TypeScript](https://hupe1980.github.io/pageon/docs/typescript/index.md): Automate a sandboxed browser from TypeScript or JavaScript: read compact page views, act by ref, and extract records whose types follow from the schema.
 - [Puppeteer & Playwright](https://hupe1980.github.io/pageon/docs/cdp/index.md): Run existing Puppeteer and Playwright code on pageon over the Chrome DevTools Protocol: locators, clicks, drags, uploads and screenshots, in a sandbox.
 - [WebDriver BiDi](https://hupe1980.github.io/pageon/docs/bidi/index.md): WebDriver BiDi on pageon: Puppeteer's BiDi mode and plain BiDi clients drive a sandboxed page, with pageon:observe and pageon:act for agents.
 - [Rust API](https://hupe1980.github.io/pageon/docs/rust/index.md): Embed pageon in Rust. Open a tab, inspect controls, act by reference and choose how the browser handles network access and replay.

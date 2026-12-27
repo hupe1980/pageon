@@ -1,0 +1,130 @@
++++
+title = "TypeScript"
+description = "Automate a sandboxed browser from TypeScript or JavaScript: read compact page views, act by ref, and extract records whose types follow from the schema."
+weight = 13
+[extra]
+seo_title = "TypeScript browser automation library for AI agents"
+group = "Interfaces"
++++
+
+The `pageon` package for Node 22.18 and newer runs `pageon mcp` as a child process behind a typed API. It has no dependencies.
+
+## Install
+
+Install [the pageon binary](@/docs/quick-start.md) and the package of the same release:
+
+```sh
+npm install https://github.com/hupe1980/pageon/releases/latest/download/pageon-typescript.tgz
+```
+
+From a checkout, build both parts:
+
+```sh
+cargo build --locked --release -p pageon
+export PATH="$PWD/target/release:$PATH"
+(cd bindings/typescript && npm ci && npm pack)
+npm install ./bindings/typescript/pageon-*.tgz
+```
+
+`new Browser()` checks `binary`, `PAGEON_BIN` and then `PATH`. A different version of the binary gives a warning.
+
+## Start here
+
+```ts
+import { Browser } from "pageon";
+
+await using browser = new Browser();
+const tab = await browser.open("https://example.com");
+console.log(await tab.observe()); // what an agent reads, each control with a ref: link e1 "Learn more"
+console.log((await tab.click("e1")).observation); // the page after the click
+```
+
+`tab.observe()` returns the page as an agent reads it, within a token budget, and later only what changed. Actions take a ref and return an `Outcome`; an action that fails throws an `ActionError`.
+
+`await using` ends the session with the block. Without it, call `await browser.close()`. A program that forgets to do so still ends, and the browser with it.
+
+## Records from a page
+
+The types of the records follow from the schema:
+
+```ts
+import { Browser } from "pageon";
+
+await using browser = new Browser();
+const tab = await browser.open("https://shop.example/lamps");
+const lamps = await tab.extract({
+  items: "article",
+  fields: {
+    name: "h2",
+    price: { css: ".price", type: "number" },
+    add: { css: "button", type: "ref" },
+  },
+});
+for (const { name, price, add } of lamps) {
+  console.log(name, price?.toFixed(2)); // string | null, number | null
+  if (price !== null && add !== null) console.log(`${await tab.click(add)}`);
+}
+```
+
+Each value may be `null`, because a page may lack it. Without `items` you get one record of the page. The [schema](@/docs/extract.md#extract-with-a-schema) is the same everywhere. Write it in the call, or declare it with `as const satisfies Schema` to keep its types.
+
+## Sign in and buy
+
+```ts
+import { ActionError, Browser } from "pageon";
+
+const shop = "https://shop.example";
+await using browser = new Browser({ origins: [shop], secrets: [{ name: "shop", origin: shop }], approve: true });
+const tab = await browser.open(`${shop}/login`);
+console.log(browser.viewerUrl); // a person approves the writes here
+await tab.type("e3", "ada");
+const out = await tab.type("e4", "secret://shop", { submit: true, expect: "url /account" });
+console.log(`${out}`); // ok type e4 … · navigated to …/account
+try {
+  await tab.click("e99");
+} catch (error) {
+  if (error instanceof ActionError) console.log(error.kind, error.guidance); // unknown_ref, use a ref …
+}
+```
+
+The value of a [secret](@/docs/secrets.md) comes from `PAGEON_SECRET_SHOP` or `value`, and reaches the browser through its environment.
+
+## Calls
+
+- **One at a time per browser.** Calls that overlap wait for their turn; use several browsers to work in parallel. A callback (`onUrl`, `onProgress`, `confirm`) runs during a call and must not wait for another call of the same browser.
+- **Give one up with `signal`.** Every call takes an `AbortSignal`. The action may still finish in the page: call `tab.observe()` before you act again.
+
+```ts
+const news = await browser.newTab("https://example.com", { signal: AbortSignal.timeout(5_000) });
+```
+
+## Browser options
+
+`new Browser({...})` takes the options of the [command line](@/docs/cli.md) in camel case, each with a comment in your editor: `readOrigins`, `crossSiteWrites`, `saveState`. For an app on this machine, use `local: "localhost:3000"`. Durations have a unit: `timeout: "10s"`.
+
+## Tab
+
+| Method | Returns |
+| --- | --- |
+| `observe({ full, detail })` · `find(query, { under })` | [The agent view](@/docs/views.md), and controls that match |
+| `markdown({ links, wholePage, hidden })` · `view("text")` | The page as Markdown or text; also `"requests"`, `"errors"` and `"console"` |
+| `data()` · `extract(schema)` | [Metadata and JSON-LD](@/docs/extract.md), and records |
+| `click` · `type` · `press` · `select` · `paste` · `hover` · `drag` · `scroll` · `upload` · `wait` · `back` · `forward` | An `Outcome`: `line`, `observation`, `navigated`, `noEffect`, `opened`, `receipt` |
+| `screenshot({ marks, ref })` | A [`Screenshot`](@/docs/screenshots.md) with `data` and `save(path)` |
+| `reset(step)` · `lookahead(actions)` | The page at [an earlier step](@/docs/time.md), and [what actions would do](@/docs/lookahead.md) |
+| `callTool(name, args)` | The result of [a tool the page declares](@/docs/webmcp.md) |
+| `workflowSave()` · `workflowRun(workflow, params)` · `playwrightTest()` | [Workflows](@/docs/workflows.md), and the session as a Playwright test |
+| `takeover(reason, { onUrl })` | The page after a person [took over](@/docs/viewer.md) |
+
+`browser` also has `newTab`, `tabs`, `crawl`, `map`, `usage`, `permissions` and `receipt`. Objects from pageon, such as a receipt, keep the names of its JSON output (`request_count`).
+
+## Claude's and OpenAI's tools
+
+```ts
+const tools = await browser.toolset("browser_toolset_20260801");
+const reply = await client.messages.create({ model, max_tokens: 4096, tools: [tools.definition], messages });
+messages.push({ role: "assistant", content: reply.content });
+messages.push({ role: "user", content: await tools.run(reply.content) });
+```
+
+`tools.run(blocks, { confirm })` asks you before each call that may write. See [Claude & OpenAI tools](@/docs/toolsets.md). A framework with an MCP client can also start [`pageon mcp`](@/docs/mcp.md) itself.

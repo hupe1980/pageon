@@ -1,7 +1,7 @@
 +++
 title = "WebDriver BiDi"
 description = "WebDriver BiDi on pageon: Puppeteer's BiDi mode and plain BiDi clients drive a sandboxed page, with pageon:observe and pageon:act for agents."
-weight = 14
+weight = 15
 [extra]
 seo_title = "WebDriver BiDi server for automation and agents"
 group = "Interfaces"

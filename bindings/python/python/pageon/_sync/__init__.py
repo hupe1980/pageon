@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import contextlib
 import json
 import threading
 import warnings
@@ -512,6 +513,9 @@ class Toolset:
                     if block.get("type") == "browser_state":
                         tabs = block["tabs"]
                         browser._keep([t["tab_id"] for t in tabs], [t["tab_id"] for t in tabs if t.get("active")])
+            if not browser._tabs:  # the first page is not announced
+                with contextlib.suppress(PageonError):  # the results count, also of a session that ended
+                    browser._tool("browser_tabs", {"action": "list"}, None)
         return results
 
 

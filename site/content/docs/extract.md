@@ -78,7 +78,7 @@ products = tab.extract({"fields": {"name": "h2", "add": {"css": "button", "type"
 tab.click(products[2]["add"])
 ```
 
-Python also reads records [into dataclasses and pydantic models](@/docs/python.md#records-from-a-page).
+Python also reads records [into dataclasses and pydantic models](@/docs/python.md#records-from-a-page). In [TypeScript](@/docs/typescript.md#records-from-a-page) the types of the records follow from the schema.
 
 ## While crawling
 

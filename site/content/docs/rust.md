@@ -1,7 +1,7 @@
 +++
 title = "Rust API"
 description = "Embed pageon in Rust. Open a tab, inspect controls, act by reference and choose how the browser handles network access and replay."
-weight = 15
+weight = 16
 [extra]
 seo_title = "Headless browser library for Rust and AI agents"
 group = "Interfaces"
