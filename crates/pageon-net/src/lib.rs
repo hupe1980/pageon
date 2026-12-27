@@ -46,10 +46,19 @@ use std::collections::{BTreeMap, HashMap};
 use std::fmt;
 
 pub use cookie::{Cookie, SameSite};
+pub use fetch::forbidden_request_header;
 pub use refusal::{Refusal, RefusalKind};
 pub use robots::Robots;
 pub use state::{Item, OriginState, StorageState};
 pub use storage::{QuotaExceeded, Storage};
+
+/// The MIME type and the bytes of a `data:` URL, its fragment left out (Fetch, "data: URL
+/// processor").
+pub fn data_url(url: &str) -> Option<(String, Vec<u8>)> {
+    let data = data_url::DataUrl::process(url).ok()?;
+    let (body, _) = data.decode_to_vec().ok()?;
+    Some((data.mime_type().to_string(), body))
+}
 use url::Url;
 
 /// Most origins one document hints to preconnect.
@@ -799,6 +808,25 @@ fn script_cx(client: &Client) -> cookie::Context<'_> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn data_urls_as_fetch_reads_them() {
+        for (url, mime, body) in [
+            ("data:,a%20b#c", "text/plain;charset=US-ASCII", &b"a b"[..]),
+            (
+                "data:text/javascript,%+1%zz%4",
+                "text/javascript",
+                b"%+1%zz%4",
+            ),
+            ("data:image/png;base64,/+ 8=", "image/png", b"\xff\xef"),
+            ("DATA:image/png,%ff%00", "image/png", b"\xff\x00"),
+        ] {
+            let want = Some((mime.to_string(), body.to_vec()));
+            assert_eq!(data_url(url), want, "{url}");
+        }
+        assert_eq!(data_url("data:nothing"), None);
+        assert_eq!(data_url("https://a.test/"), None);
+    }
 
     #[test]
     fn sandbox_flags_parse_and_nest() {

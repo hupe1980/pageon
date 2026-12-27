@@ -229,40 +229,10 @@ fn header_name(name: &str) -> R<String> {
     Ok(name.to_ascii_lowercase())
 }
 
-fn forbidden_request_header(name: &str) -> bool {
-    let n = name.to_ascii_lowercase();
-    n.starts_with("proxy-")
-        || n.starts_with("sec-")
-        || matches!(
-            n.as_str(),
-            "accept-charset"
-                | "accept-encoding"
-                | "access-control-request-headers"
-                | "access-control-request-method"
-                | "connection"
-                | "content-length"
-                | "cookie"
-                | "cookie2"
-                | "date"
-                | "dnt"
-                | "expect"
-                | "host"
-                | "keep-alive"
-                | "origin"
-                | "referer"
-                | "set-cookie"
-                | "te"
-                | "trailer"
-                | "transfer-encoding"
-                | "upgrade"
-                | "via"
-        )
-}
-
-fn ignored(guard: Guard, name: &str) -> R<bool> {
+fn ignored(guard: Guard, name: &str, value: &str) -> R<bool> {
     match guard {
         Guard::Immutable => Err(Error::Type("Headers are immutable".into())),
-        Guard::Request => Ok(forbidden_request_header(name)),
+        Guard::Request => Ok(pageon_net::forbidden_request_header(name, value)),
         Guard::Response => Ok(name.eq_ignore_ascii_case("set-cookie")),
         Guard::None => Ok(false),
     }
@@ -410,7 +380,7 @@ fn request_data(cx: &mut Cx<'_, '_, '_>, input: &Value, init: RequestInit) -> R<
     if let Some(h) = &init.headers {
         headers = header_init(cx, h)?;
     }
-    headers.retain(|(k, _)| !forbidden_request_header(k));
+    headers.retain(|(k, v)| !pageon_net::forbidden_request_header(k, v));
     let mut body = Body::Null;
     if let Some(Some(b)) = &init.body {
         let v = cx.local(b);
@@ -550,21 +520,8 @@ fn local_answer(cx: &Cx<'_, '_, '_>, req: &FetchRequest) -> Option<Result<Fetche
             }
         }
         "data" => {
-            let mut key = url.clone();
-            key.set_fragment(None);
-            let Some(body) = crate::dom::workers::data_url(key.as_str()) else {
+            let Some((mime, body)) = pageon_net::data_url(url.as_str()) else {
                 return Some(Err(FetchError::Cors("malformed data: URL".into())));
-            };
-            let meta = key.path().split(',').next().unwrap_or_default();
-            let mime = meta
-                .trim_end()
-                .trim_end_matches(";base64")
-                .trim()
-                .to_string();
-            let mime = match mime.as_str() {
-                "" => "text/plain;charset=US-ASCII".to_string(),
-                m if m.starts_with(';') => format!("text/plain{m}"),
-                _ => mime,
             };
             (body, mime)
         }
@@ -766,7 +723,7 @@ pub mod headers {
     pub fn append(cx: &mut Cx<'_, '_, '_>, this: Obj, name: String, value: String) -> R<()> {
         let (n, v) = (header_name(&name)?, normalize_value(&value)?);
         with(cx, this, |h| {
-            if !ignored(h.guard, &n)? {
+            if !ignored(h.guard, &n, &v)? {
                 h.list.push((n, v));
             }
             Ok(())
@@ -776,7 +733,7 @@ pub mod headers {
     pub fn delete(cx: &mut Cx<'_, '_, '_>, this: Obj, name: String) -> R<()> {
         let n = header_name(&name)?;
         with(cx, this, |h| {
-            if !ignored(h.guard, &n)? {
+            if !ignored(h.guard, &n, "")? {
                 h.list.retain(|(k, _)| *k != n);
             }
             Ok(())
@@ -814,7 +771,7 @@ pub mod headers {
     pub fn set(cx: &mut Cx<'_, '_, '_>, this: Obj, name: String, value: String) -> R<()> {
         let (n, v) = (header_name(&name)?, normalize_value(&value)?);
         with(cx, this, |h| {
-            if ignored(h.guard, &n)? {
+            if ignored(h.guard, &n, &v)? {
                 return Ok(());
             }
             match h.list.iter().position(|(k, _)| *k == n) {
@@ -1566,7 +1523,7 @@ pub mod xml_http_request {
                     "The object's state must be OPENED.",
                 ));
             }
-            if forbidden_request_header(&n) {
+            if pageon_net::forbidden_request_header(&n, &v) {
                 return Ok(());
             }
             match x.headers.iter_mut().find(|(k, _)| *k == n) {

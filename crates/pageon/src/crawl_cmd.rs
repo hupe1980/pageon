@@ -34,34 +34,6 @@ pub struct Ask {
     pub robots: bool,
 }
 
-/// `10m`, `90s`, `2h`, `1h30m` or seconds.
-pub fn parse_duration(s: &str) -> Result<Duration, String> {
-    let bad = || format!("{s:?}: give a duration such as 90s, 10m or 2h");
-    if let Ok(n) = s.parse::<u64>() {
-        return Ok(Duration::from_secs(n));
-    }
-    let mut total = 0u64;
-    let mut num = String::new();
-    for c in s.chars() {
-        if c.is_ascii_digit() {
-            num.push(c);
-            continue;
-        }
-        let n: u64 = num.parse().map_err(|_| bad())?;
-        num.clear();
-        total += n * match c {
-            's' => 1,
-            'm' => 60,
-            'h' => 3600,
-            _ => return Err(bad()),
-        };
-    }
-    if !num.is_empty() {
-        return Err(bad());
-    }
-    Ok(Duration::from_secs(total))
-}
-
 /// The default output directory: `./<host>` (`_<port>` when there is one).
 fn default_out(start: &str) -> PathBuf {
     let host = url::Url::parse(start).ok().map_or_else(
@@ -223,13 +195,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn durations_and_default_out() {
-        assert_eq!(parse_duration("90"), Ok(Duration::from_secs(90)));
-        assert_eq!(parse_duration("10m"), Ok(Duration::from_secs(600)));
-        assert_eq!(parse_duration("1h30m"), Ok(Duration::from_secs(5400)));
-        assert!(parse_duration("10x").is_err());
-        assert!(parse_duration("m").is_err());
-        assert!(parse_duration("10m5").is_err());
+    fn the_default_out() {
         assert_eq!(
             default_out("https://docs.example/a/"),
             PathBuf::from("docs.example")

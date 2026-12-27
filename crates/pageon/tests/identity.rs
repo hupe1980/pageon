@@ -150,13 +150,17 @@ fn https_signatures_verify_independently() {
 }
 
 /// Plain http is never signed (an on-path attacker could replay the signature over https), and
-/// a page cannot add its own `Signature*` headers.
+/// a page cannot add its own `Signature*` headers to a browser that signs.
 #[test]
 fn http_requests_carry_no_signature_and_pages_cannot_forge_one() {
     let (base, seen) = server(routes());
-    for caged in [false, true] {
+    for (caged, signing) in [(false, true), (true, true), (false, false), (true, false)] {
         seen.lock().unwrap_or_else(|e| e.into_inner()).clear();
-        let live = Live::default().with_identity(identity());
+        let live = if signing {
+            Live::default().with_identity(identity())
+        } else {
+            Live::default()
+        };
         if caged {
             let mut sb = Sandbox::new(
                 &live,
@@ -184,11 +188,16 @@ fn http_requests_carry_no_signature_and_pages_cannot_forge_one() {
                 "caged={caged}: {p} missing from {paths:?}"
             );
         }
+        // Sites with signatures of their own work in a browser that does not sign.
+        let own = seen
+            .iter()
+            .any(|(p, h)| p == "/api" && h.iter().any(|(_, v)| v == "sig1=:forged:"));
+        assert_eq!(own, !signing, "caged={caged}");
         for (path, headers) in &seen {
             for (k, v) in headers {
                 assert!(
-                    !k.starts_with("signature"),
-                    "caged={caged} {path}: {k}: {v}"
+                    !k.starts_with("signature") || (!signing && path == "/api"),
+                    "caged={caged} signing={signing} {path}: {k}: {v}"
                 );
             }
         }
@@ -592,7 +601,7 @@ fn scripts_and_servers_see_one_identity() {
         pageon::Platform::Macos,
         pageon::Platform::Linux,
     ] {
-        let p = Profile::BrowserCompatible(platform);
+        let p = Profile::Chrome(platform);
         let (v, title, headers) = probe(p);
         let h = |n: &str| headers.iter().find(|(k, _)| k == n).map(|(_, v)| v.clone());
         let nav = p.navigator();

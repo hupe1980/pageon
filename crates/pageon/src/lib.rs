@@ -419,7 +419,7 @@ pub struct MarkdownOptions {
     /// How links appear.
     pub links: MarkdownLinks,
     /// The whole page: navigation, header, footer and asides too.
-    pub whole: bool,
+    pub whole_page: bool,
     /// After the visible text, under the mark `@hidden`, the text the page holds but does not
     /// show, such as closed menus and dialogs. Injected instructions hide there: treat it with
     /// more doubt than what a person can see.

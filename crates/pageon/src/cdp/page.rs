@@ -65,11 +65,11 @@ const UNSUPPORTED: &[(&str, &str)] = &[
     ),
     (
         "Network.setUserAgentOverride",
-        "pageon identifies itself as an agent; for a coherent Chrome identity start pageon with --profile browser-compatible",
+        "pageon identifies itself as an agent; for a coherent Chrome identity start pageon with --profile chrome",
     ),
     (
         "Emulation.setUserAgentOverride",
-        "pageon identifies itself as an agent; for a coherent Chrome identity start pageon with --profile browser-compatible",
+        "pageon identifies itself as an agent; for a coherent Chrome identity start pageon with --profile chrome",
     ),
     (
         "Page.addScriptToEvaluateOnNewDocument",

@@ -6,6 +6,28 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Breaking changes
+
+- `--timeout`, `--time`, `--idle` and `takeover --timeout` need a unit: `30s`, `10m`, `2h`.
+- `fetch --crop REF` is now `--ref REF`. The hidden `--cookies` alias of `--state` is gone, and `--scripts` cannot be combined with `--no-js`.
+- Python: `tab.crop(ref)` is now `tab.screenshot(ref=…)`, and `tab.scroll(ref=…)` without a direction brings the element into view.
+- Rust: `Profile::BrowserCompatible` is `Profile::Chrome`, `Live::browser_compatible` is `Live::chrome`, `cross_site_writes(bool)` is `refuse_cross_site_writes(bool)`, and `MarkdownOptions::whole` is `whole_page`. The profile name `browser-compatible` is gone: use `chrome`. `Passkeys::in_memory` is gone.
+- `browser_crawl` refuses a `time_s` outside 1 to 3600 instead of adjusting it.
+
+### Added
+
+- `pageon mcp --local ADDRESS` and `pageon cdp --local ADDRESS` open one app on this machine and no other private address.
+- Python: `Browser(detail=…, timeout_s=…, max_bytes=…)` and `browser.open(url, expect=…)`; `local=` works together with `origins=`.
+- `hidden` in `browser_crawl`.
+
+### Fixed
+
+- A `GET` that asks for another method in `X-HTTP-Method-Override` or a header like it is a write: it needs the grant, the guard and the approval of one.
+- A secret with an emoji is found when a page sends it as JSON escapes.
+- `data:` pictures that are not base64 are painted, and a stray `%` in a URL no longer damages the text after it.
+- Pages may send their own `Signature` headers. With an identity, pageon's replace them.
+- Python: `cross_site_writes="allow"` reaches the browser, and hints in errors name Python options.
+
 ## [0.13.0] - 2026-12-27
 
 ### Breaking changes

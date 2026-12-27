@@ -335,7 +335,7 @@ pub(crate) fn hash(bytes: &[u8]) -> String {
 }
 
 /// Crawls with `config`'s policy, network and identity, as pageon's crawler: the profile is
-/// `crawler` (a browser-compatible profile is refused) and every write a page tries is held.
+/// `crawler` (a Chrome profile is refused) and every write a page tries is held.
 /// Pages load in a sandbox started with `sandbox`, or in this process with `None`.
 pub fn crawl(
     config: &crate::Config,
@@ -344,10 +344,7 @@ pub fn crawl(
     progress: &mut dyn FnMut(&Progress<'_>),
     stop: &AtomicBool,
 ) -> Result<Summary, CrawlError> {
-    if matches!(
-        config.selected_profile(),
-        crate::Profile::BrowserCompatible(_)
-    ) {
+    if matches!(config.selected_profile(), crate::Profile::Chrome(_)) {
         return Err(CrawlError::Refused(
             "a crawl identifies as pageon's crawler: drop --profile chrome".into(),
         ));
@@ -459,7 +456,7 @@ pub fn run(
     if o.time.is_zero() || o.time > MAX_TIME {
         return refused("--time: give more than 0 and at most 24h".into());
     }
-    if matches!(env.profile(), crate::Profile::BrowserCompatible(_)) {
+    if matches!(env.profile(), crate::Profile::Chrome(_)) {
         return refused("a crawl identifies as pageon's crawler, not as a browser".into());
     }
     let query = o

@@ -228,7 +228,7 @@ const PAGE: f64 = 0.875;
 /// Scrolls to a URL fragment, as HTML's "scroll to the fragment": the element with that `id`,
 /// else the first `<a name>` with it, to the top; the empty fragment and `top` to the start.
 pub(crate) fn to_fragment(cx: &Cx<'_, '_, '_>, fragment: &str) -> bool {
-    let decoded = percent_decode(fragment);
+    let decoded = percent_encoding::percent_decode_str(fragment).decode_utf8_lossy();
     if decoded.is_empty() || decoded.eq_ignore_ascii_case("top") {
         cx.dom_mut().point(pageon_dom::Pointed::Target, None);
         return set(cx, Scroller::Viewport, 0.0, 0.0);
@@ -241,26 +241,6 @@ pub(crate) fn to_fragment(cx: &Cx<'_, '_, '_>, fragment: &str) -> bool {
     };
     cx.dom_mut().point(pageon_dom::Pointed::Target, target);
     target.is_some_and(|t| into_view(cx, t, "start", "nearest", false))
-}
-
-fn percent_decode(s: &str) -> String {
-    let bytes = s.as_bytes();
-    let mut out = Vec::with_capacity(bytes.len());
-    let mut i = 0;
-    while i < bytes.len() {
-        if bytes[i] == b'%'
-            && let Some(v) = s
-                .get(i + 1..i + 3)
-                .and_then(|h| u8::from_str_radix(h, 16).ok())
-        {
-            out.push(v);
-            i += 3;
-        } else {
-            out.push(bytes[i]);
-            i += 1;
-        }
-    }
-    String::from_utf8_lossy(&out).into_owned()
 }
 
 /// What a user scroll did.

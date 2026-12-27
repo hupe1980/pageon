@@ -146,7 +146,7 @@ fn no_table_can_switch_the_layout_off() {
 
 const HIDDEN: pageon::Dump = pageon::Dump::Markdown(pageon::MarkdownOptions {
     links: pageon::MarkdownLinks::Inline,
-    whole: false,
+    whole_page: false,
     hidden: true,
 });
 const MARK: &str = "\n@hidden not visible on the page:\n";

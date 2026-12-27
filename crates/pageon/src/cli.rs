@@ -23,9 +23,9 @@ const SKILL: &str = include_str!("skill.md");
 /// Options of the session itself (given to `open`, used when it starts).
 #[derive(Args)]
 pub struct OpenArgs {
-    /// Close the session after this long without a command: minutes, or with a unit
-    /// (`90s`, `2h`); 0 keeps it until `pageon close`.
-    #[arg(long, value_name = "DURATION", default_value = "30", value_parser = parse_idle)]
+    /// Close the session after this long without a command (`90s`, `2h`); 0 keeps it until
+    /// `pageon close`.
+    #[arg(long, value_name = "DURATION", default_value = "30m", value_parser = crate::duration::parse)]
     idle: Duration,
     /// How much views show at the start: full, or compact (no text runs).
     #[arg(long, value_name = "LEVEL", default_value = "full", value_parser = ["full", "compact"])]
@@ -344,9 +344,9 @@ pub enum SessionCommand {
     Takeover {
         /// Why a person is needed, shown to them.
         reason: String,
-        /// Seconds to wait (at most 3600).
-        #[arg(long, value_name = "SECS")]
-        timeout: Option<u64>,
+        /// How long to wait (`10m`, at most `1h`).
+        #[arg(long, value_name = "DURATION", value_parser = crate::duration::parse)]
+        timeout: Option<Duration>,
     },
     /// End the session (or --all), writing --save-state and --record.
     Close {
@@ -392,23 +392,6 @@ impl SessionCommand {
             _ => Vec::new(),
         }
     }
-}
-
-fn parse_idle(s: &str) -> Result<Duration, String> {
-    let (n, unit) = match s.find(|c: char| !c.is_ascii_digit()) {
-        Some(i) => s.split_at(i),
-        None => (s, "m"),
-    };
-    let n: u64 = n
-        .parse()
-        .map_err(|_| format!("{s:?}: expected minutes, or 90s, 30m, 2h"))?;
-    let secs = match unit {
-        "s" => n,
-        "m" => n * 60,
-        "h" => n * 3600,
-        _ => return Err(format!("{s:?}: expected minutes, or 90s, 30m, 2h")),
-    };
-    Ok(Duration::from_secs(secs))
 }
 
 /// Runs a session command for session `name`.
@@ -736,7 +719,7 @@ fn tool_call(
         } => {
             let mut a = json!({"reason": reason});
             if let Some(t) = timeout {
-                a["timeout_s"] = json!(t);
+                a["timeout_s"] = json!(t.as_secs());
             }
             ("browser_takeover", a)
         }

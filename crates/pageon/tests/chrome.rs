@@ -1,4 +1,4 @@
-//! The browser-compatible profile is one Chrome at every layer (feature `chrome`):
+//! The Chrome profile is one Chrome at every layer (feature `chrome`):
 //! the TLS ClientHello's JA4, the HTTP/2 preface (Akamai fingerprint), the request headers and
 //! what scripts read all equal the pinned Chrome 159. A mismatch is a bug.
 #![cfg(feature = "chrome")]
@@ -280,7 +280,7 @@ fn chrome() -> Live {
     use rustls::pki_types::pem::PemObject as _;
     let ca = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/tls/ca.pem");
     let ca = rustls::pki_types::CertificateDer::from_pem_file(ca).unwrap_or_else(|e| panic!("{e}"));
-    Live::browser_compatible(Limits::default(), pageon_env::Platform::host())
+    Live::chrome(Limits::default(), pageon_env::Platform::host())
         .unwrap_or_else(|e| panic!("{e}"))
         .trusting_only(vec![ca.to_vec()])
 }

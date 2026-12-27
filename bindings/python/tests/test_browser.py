@@ -177,11 +177,11 @@ def test_screenshots(shop: Path, sandbox: bool, tmp_path: Path) -> None:
         assert (shot.width, shot.height, shot.mime) == (1280, 720, "image/png")
         assert 'link e1 "Sign in"' in (shot.legend or "")
         assert shot.save(tmp_path / "shop.png").stat().st_size == len(shot.data)
-        crop = tab.crop("e1", format="jpeg")
+        crop = tab.screenshot(ref="e1", format="jpeg")
         assert crop.data.startswith(b"\xff\xd8") and crop.mime == "image/jpeg"
         assert crop.provenance and crop.provenance["tier"] == "first-party"
         with pytest.raises(ActionError) as err:
-            tab.crop("e99")
+            tab.screenshot(ref="e99")
         assert err.value.kind == "unknown_ref"
 
 
@@ -373,7 +373,7 @@ def test_scroll(tmp_path: Path) -> None:
         assert "scroll:0/" in tab.observe(full=True)
         out = tab.scroll("down")
         assert "scrolled to 0,630" in str(out)
-        out = tab.scroll(None, ref=ref(tab.observe(full=True), "button", "Deep"))
+        out = tab.scroll(ref=ref(tab.observe(full=True), "button", "Deep"))
         assert "scrolled to 0," in str(out)
         tab.scroll("down", pixels=100000)
         assert "already at the end" in str(tab.scroll("down"))
@@ -882,6 +882,61 @@ def test_a_block_list_refuses_what_it_names(tmp_path: Path) -> None:
                     tab = browser.open(f"http://localhost:{server.server_port}/")
                     assert "filter: /ads.js$script" in tab.view("requests")
                     assert seen == ["/", "/pay.js"]
+        finally:
+            server.shutdown()
+
+
+def test_the_program_accepts_every_option(tmp_path: Path) -> None:
+    import threading
+    from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+    class Shop(BaseHTTPRequestHandler):
+        def log_message(self, *_: object) -> None: ...
+
+        def do_GET(self) -> None:
+            found = self.path in ("/", "/lamp")
+            self.send_response(200 if found else 404)
+            self.send_header("Content-Type", "text/html")
+            self.end_headers()
+            self.wfile.write(b"<h1>Lamps</h1><a href=/lamp>Lamp</a><p hidden>Out of stock</p>" if found else b"")
+
+    (tmp_path / "list.txt").write_text("/ads.js$script\n")
+    with ThreadingHTTPServer(("127.0.0.1", 0), Shop) as server:
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        site = f"http://localhost:{server.server_port}/"
+        try:
+            with Browser(
+                binary=BIN,
+                local=f"localhost:{server.server_port}",
+                read_origins=["https://docs.example"],
+                allow_files=True,
+                secrets=[Secret("key", site.rstrip("/"), value="s3cret")],
+                files=[File("note", tmp_path / "list.txt", origins=[site.rstrip("/")])],
+                cross_site_writes="refuse",
+                block=tmp_path / "list.txt",
+                dialogs="accept",
+                budget=2000,
+                detail="compact",
+                timeout_s=20,
+                max_bytes=4_000_000,
+                save_state=tmp_path / "state.json",
+                passkeys=tmp_path / "passkeys.json",
+                record=tmp_path / "session.jsonl",
+                profile="agent",
+                robots="ignore",
+                crawl_dir=tmp_path / "crawls",
+                max_requests=100,
+                max_payload_bytes=8_000_000,
+                allow_javascript_exec=True,
+            ) as browser:
+                tab = browser.open(site, expect=['see "Lamps"'])
+                assert "Lamps" in tab.observe(full=True, detail="full")
+                browser.crawl(
+                    site, limit=5, depth=1, time_s=60, exclude=["/none"], scripts="off", external=True, hidden=True
+                )
+                saved = [page.read_text() for page in (tmp_path / "crawls").rglob("*.md")]
+                assert any("Out of stock" in text for text in saved)
+                assert f"{site}lamp" in str(browser.map(site, limit=5, query="lamp"))
         finally:
             server.shutdown()
 

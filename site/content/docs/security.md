@@ -159,7 +159,7 @@ Use `--deny-network` for file-only tasks. Local file permissions and private-net
 | Class | Request | Default |
 | --- | --- | --- |
 | `read` | `GET`, `HEAD`, `OPTIONS` to a task origin | Sent |
-| `write` | Any other method to a read-write origin | Requires approval or an allowing guard |
+| `write` | Any other method to a read-write origin, and a `GET` that asks for one in `X-HTTP-Method-Override` or a header like it | Requires approval or an allowing guard |
 | `write`, the page's own | A write the page sends to its own site before the agent first acts | Sent, unless the session carries the user's identity ([below](#page-writes)) |
 | `outside` | Anything to an origin outside the sets, or a write to a read-only origin | Refused |
 

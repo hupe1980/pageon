@@ -44,13 +44,13 @@ fn permission_hints_use_the_callers_vocabulary() {
         (
             LoadError::TooLarge(1),
             "--max-bytes",
-            "smaller document",
+            "max_bytes=N",
             "Config::max_bytes",
         ),
         (
             LoadError::Timeout(1),
             "--timeout",
-            "retry the read",
+            "timeout_s=60",
             "Config::timeout",
         ),
         (

@@ -333,7 +333,7 @@ fn errors_say_what_happened() {
         r["error"]["message"]
             .as_str()
             .unwrap_or_default()
-            .contains("--profile browser-compatible"),
+            .contains("--profile chrome"),
         "{r}"
     );
     let r = c.call(

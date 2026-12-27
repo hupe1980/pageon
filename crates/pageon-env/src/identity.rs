@@ -342,6 +342,13 @@ impl Identity {
     }
 }
 
+/// Whether a header is one of [`Identity::sign`]'s.
+pub(crate) fn is_signature(name: &str) -> bool {
+    ["signature", "signature-input", "signature-agent"]
+        .iter()
+        .any(|s| name.eq_ignore_ascii_case(s))
+}
+
 #[cfg(test)]
 mod tests {
 

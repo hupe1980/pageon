@@ -794,7 +794,7 @@ pub mod navigator_automation_information {
     }
 }
 
-/// `NavigatorUA` (UA Client Hints). Exposed only in secure contexts of the browser-compatible
+/// `NavigatorUA` (UA Client Hints). Exposed only in secure contexts of the Chrome
 /// profile; the realm removes it elsewhere.
 pub mod navigator_ua {
     use super::*;

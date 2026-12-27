@@ -52,9 +52,7 @@ impl History {
 
     pub(crate) fn observes(call: &EnvCall) -> bool {
         match call {
-            EnvCall::Fetch(req) | EnvCall::Begin { req, .. } => {
-                crate::policy::is_write(&req.method)
-            }
+            EnvCall::Fetch(req) | EnvCall::Begin { req, .. } => req.is_write(),
             EnvCall::Stream(c) => matches!(**c, StreamCall::Send { .. }),
             // Answers to writes on their way.
             EnvCall::Arrivals { .. } => true,

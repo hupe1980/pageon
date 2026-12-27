@@ -31,6 +31,7 @@ pageon-js.workspace = true
 pageon-net.workspace = true
 serde_json.workspace = true
 url = "2"
+percent-encoding = "2"
 strsim = "0.11"
 clap = { version = "4", features = ["derive", "env"] }
 procage.workspace = true
@@ -52,7 +53,7 @@ pulldown-cmark = { version = "0.13", default-features = false, features = ["html
 mimalloc = { version = "0.1.52", default-features = false }
 
 [features]
-# The opt-in browser-compatible profile at the network layer: Chrome's TLS and
+# The opt-in Chrome profile at the network layer: Chrome's TLS and
 # HTTP/2 through BoringSSL. Off by default (needs cmake, clang and git to build).
 chrome = ["pageon-env/chrome"]
 

@@ -207,7 +207,7 @@ fn profiles() -> Vec<Live> {
     vec![
         Live::default(),
         #[cfg(feature = "chrome")]
-        Live::browser_compatible(pageon_env::Limits::default(), pageon_env::Platform::host())
+        Live::chrome(pageon_env::Limits::default(), pageon_env::Platform::host())
             .unwrap_or_else(|e| panic!("{e}")),
     ]
 }

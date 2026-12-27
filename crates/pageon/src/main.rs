@@ -4,6 +4,7 @@
 mod bench;
 mod cli;
 mod crawl_cmd;
+mod duration;
 
 // mimalloc: 13 % faster parse, layout, capture and view than the macOS system allocator on
 // a 1,000-item page (alternating runs), and the content process is this binary too.
@@ -65,7 +66,7 @@ enum Command {
     ///   pageon fetch https://example.com --replay example.rec.json   (offline)
     ///   pageon fetch https://example.com --screenshot page.png
     ///   pageon fetch https://example.com --screenshot marks.png --marks   (legend on stdout)
-    ///   pageon fetch https://example.com --screenshot pay.png --crop e9   (provenance on stdout)
+    ///   pageon fetch https://example.com --screenshot pay.png --ref e9   (provenance on stdout)
     #[command(verbatim_doc_comment)]
     Fetch {
         /// Allow the target's loopback origin, including its port (plus any --origin and
@@ -151,7 +152,7 @@ enum Command {
         #[arg(long, value_name = "N", default_value_t = 3)]
         depth: u32,
         /// How long the crawl may run: 90s, 10m, 2h (at most 24h).
-        #[arg(long, value_name = "DURATION", default_value = "10m", value_parser = crawl_cmd::parse_duration)]
+        #[arg(long, value_name = "DURATION", default_value = "10m", value_parser = duration::parse)]
         time: Duration,
         /// Only paths under this prefix [default: the start URL's directory].
         #[arg(long, value_name = "PATH")]
@@ -160,7 +161,7 @@ enum Command {
         #[arg(long, value_name = "GLOB")]
         exclude: Vec<String>,
         /// Run page scripts: `auto` only for pages that are empty without them.
-        #[arg(long, value_enum, value_name = "WHEN", default_value_t = ScriptsArg::Auto)]
+        #[arg(long, value_enum, value_name = "WHEN", default_value_t = ScriptsArg::Auto, conflicts_with = "no_js")]
         scripts: ScriptsArg,
         /// List URLs, save nothing: the start page's links (it is loaded once), then those
         /// llms.txt and sitemaps name.
@@ -323,6 +324,10 @@ enum Command {
     /// protocol.
     #[command(verbatim_doc_comment)]
     Mcp {
+        /// The development server on this machine that pages may use (`localhost:3000`). Grants
+        /// that one origin, like `open --local`; other origins of this machine stay refused.
+        #[arg(long, value_name = "ADDRESS", conflicts_with = "private_network")]
+        local: Option<String>,
         /// Serve MCP 2026-07-28 over Streamable HTTP on 127.0.0.1 instead of stdio, at the
         /// printed URL (it holds a per-run token); no value or 0 picks a free port.
         #[arg(long, value_name = "PORT", num_args = 0..=1, default_missing_value = "0")]
@@ -380,6 +385,10 @@ enum Command {
     /// Listens on 127.0.0.1 only; serves one client and exits when it disconnects.
     #[command(verbatim_doc_comment, visible_alias = "bidi")]
     Cdp {
+        /// The development server on this machine that pages may use (`localhost:3000`). Grants
+        /// that one origin, like `open --local`; other origins of this machine stay refused.
+        #[arg(long, value_name = "ADDRESS", conflicts_with = "private_network")]
+        local: Option<String>,
         /// Port on 127.0.0.1 (0: pick a free one).
         #[arg(long, default_value_t = 9222)]
         port: u16,
@@ -590,8 +599,8 @@ struct PaintArgs {
     #[arg(long, requires = "screenshot")]
     marks: bool,
     /// Only this element (a ref of `--dump ax`), with where its pixels come from on stdout.
-    #[arg(long, value_name = "REF", requires = "screenshot", conflicts_with_all = ["full_page", "marks"])]
-    crop: Option<String>,
+    #[arg(long = "ref", value_name = "REF", requires = "screenshot", conflicts_with_all = ["full_page", "marks"])]
+    element: Option<String>,
     /// Device pixels per CSS pixel, 0.25 to 2.
     #[arg(long, default_value_t = 1.0, requires = "screenshot")]
     scale: f32,
@@ -613,9 +622,9 @@ struct SessionArgs {
     /// Look up offline fixtures by method and URL (accepts v1). Use pageon replay for step validation.
     #[arg(long, value_name = "FILE")]
     replay: Option<PathBuf>,
-    /// Seconds a request may take; `fetch` gives the whole page this budget and answers with what loaded by then.
-    #[arg(long, value_name = "SECS", default_value_t = 30)]
-    timeout: u64,
+    /// How long a request may take (`30s`, `2m`); `fetch` gives the whole page this budget and answers with what loaded by then.
+    #[arg(long, value_name = "DURATION", default_value = "30s", value_parser = duration::parse)]
+    timeout: Duration,
     /// Maximum response size in bytes.
     #[arg(long, value_name = "BYTES", default_value_t = 50 * 1024 * 1024)]
     max_bytes: u64,
@@ -633,9 +642,6 @@ struct SessionArgs {
     /// cookie array.
     #[arg(long, value_name = "FILE")]
     state: Option<PathBuf>,
-    /// Same as `--state`.
-    #[arg(long, value_name = "FILE", hide = true, conflicts_with = "state")]
-    cookies: Option<PathBuf>,
     /// Write the session's cookies and localStorage (Playwright storageState) here at the end.
     #[arg(long, value_name = "FILE")]
     save_state: Option<PathBuf>,
@@ -726,7 +732,6 @@ enum ProfileArg {
     /// pageon, an automated agent (honest user agent, navigator.webdriver true).
     Agent,
     /// Chrome 159, coherent across TLS, HTTP/2, headers, client hints and scripts.
-    #[value(alias = "browser-compatible")]
     Chrome,
 }
 
@@ -921,7 +926,7 @@ fn profile_of(s: &SessionArgs) -> pageon::Profile {
     };
     match s.profile {
         ProfileArg::Agent => pageon::Profile::Agent,
-        ProfileArg::Chrome => pageon::Profile::BrowserCompatible(platform),
+        ProfileArg::Chrome => pageon::Profile::Chrome(platform),
     }
 }
 
@@ -934,13 +939,13 @@ fn prepare_with_output(s: &SessionArgs, output: Option<&mut Output>) -> Result<P
     }
     let mut config = s
         .scoped_config()
-        .timeout(Duration::from_secs(s.timeout))
+        .timeout(s.timeout)
         .max_bytes(s.max_bytes)
         .profile(profile_of(s));
     if let Some(t) = &s.signature_tag {
         config = config.signature_tag(t);
     }
-    config = config.cross_site_writes(s.cross_site_writes == CrossSiteArg::Refuse);
+    config = config.refuse_cross_site_writes(s.cross_site_writes == CrossSiteArg::Refuse);
     for spec in &s.secret {
         config = config.secret_spec(spec);
     }
@@ -986,7 +991,7 @@ fn prepare_with_output(s: &SessionArgs, output: Option<&mut Output>) -> Result<P
             return Err(config_failed(&e));
         }
     }
-    let state = match s.state.as_ref().or(s.cookies.as_ref()) {
+    let state = match &s.state {
         Some(path) => {
             let text = std::fs::read_to_string(path)
                 .map_err(|e| fail(&LoadError::Io(format!("{}: {e}", path.display()))))?;
@@ -1055,7 +1060,7 @@ fn crawl(ask: crawl_cmd::Ask, s: &SessionArgs) -> ExitCode {
         return refuse("a crawl identifies as pageon's crawler\n  drop --profile chrome");
     }
     for (set, flag) in [
-        (s.state.is_some() || s.cookies.is_some(), "--state"),
+        (s.state.is_some(), "--state"),
         (s.save_state.is_some(), "--save-state"),
         (!s.secret.is_empty(), "--secret"),
         (!s.staged_file.is_empty(), "--file"),
@@ -1416,7 +1421,7 @@ fn fetch(env: &dyn Env, f: Fetch<'_>, output: &mut Output) -> Result<Printed, Ex
     let kind = match dump_kind(dump.unwrap_or(DumpArg::Text)) {
         Dump::Markdown(_) => Dump::Markdown(pageon::MarkdownOptions {
             links: pageon::MarkdownLinks::Inline,
-            whole: f.whole_page,
+            whole_page: f.whole_page,
             hidden: f.hidden,
         }),
         _ if f.whole_page || f.hidden => {
@@ -1442,7 +1447,7 @@ fn fetch(env: &dyn Env, f: Fetch<'_>, output: &mut Output) -> Result<Printed, Ex
         let mut sb = Sandbox::new(env, SandboxOptions::default()).map_err(broken)?;
         // `--timeout` bounds the page, not each request: requests still open then fail and
         // the page answers with what loaded, a few seconds later at most.
-        let budget = Duration::from_secs(f.session.timeout);
+        let budget = f.session.timeout;
         #[allow(clippy::disallowed_methods)] // a wall-clock budget for the operator
         let end = std::time::Instant::now() + budget;
         sb.set_work_budget(budget);
@@ -1485,7 +1490,7 @@ fn fetch(env: &dyn Env, f: Fetch<'_>, output: &mut Output) -> Result<Printed, Ex
                 (None, Some(_)) => tab.view(kind, f.viewport, f.budget).map_err(broken)?,
             };
             if let (Some(path), Some(format)) = (&f.paint.screenshot, format) {
-                let img = match &f.paint.crop {
+                let img = match &f.paint.element {
                     Some(r) => tab.crop(r, 8.0, format, f.paint.scale),
                     None => tab.screenshot(&screenshot_options(f.paint, format)),
                 };
@@ -1505,7 +1510,7 @@ fn fetch(env: &dyn Env, f: Fetch<'_>, output: &mut Output) -> Result<Printed, Ex
     }
     // As in the cage: `--timeout` bounds the page's requests, not each one.
     #[allow(clippy::disallowed_methods)] // a wall-clock budget for the operator
-    let end = std::time::Instant::now() + Duration::from_secs(f.session.timeout);
+    let end = std::time::Instant::now() + f.session.timeout;
     let mut tab =
         pageon_env::with_deadline(end, || session.open(f.target, options)).map_err(|e| {
             output.error("navigation", &e.to_string(), &load_guidance(&e));
@@ -1541,7 +1546,7 @@ fn fetch(env: &dyn Env, f: Fetch<'_>, output: &mut Output) -> Result<Printed, Ex
         (None, Some(_)) => tab.view(kind, f.viewport, f.budget),
     };
     if let (Some(path), Some(format)) = (&f.paint.screenshot, format) {
-        let img = match &f.paint.crop {
+        let img = match &f.paint.element {
             Some(r) => tab.crop(r, 8.0, format, f.paint.scale),
             None => tab.screenshot(&screenshot_options(f.paint, format)),
         };
@@ -2519,6 +2524,23 @@ fn run(mut cli: Cli, output: &mut Output, startup: Vec<std::ffi::OsString>) -> E
             session.origin.push(origin);
         }
     }
+    if let Command::Mcp {
+        local: Some(address),
+        session,
+        ..
+    }
+    | Command::Cdp {
+        local: Some(address),
+        session,
+        ..
+    } = &mut cli.command
+    {
+        match local_origin(&pageon::resolve_target(address), output) {
+            Ok(origin) => session.origin.push(origin),
+            Err(code) => return code,
+        }
+        session.private_network = PrivateNetwork::Loopback;
+    }
     let (
         target,
         dump,
@@ -2539,6 +2561,7 @@ fn run(mut cli: Cli, output: &mut Output, startup: Vec<std::ffi::OsString>) -> E
         Command::Identity { command } => return identity(command),
         Command::Workflow { command } => return workflow(command),
         Command::Mcp {
+            local: _,
             http,
             allow_origin,
             allow_javascript_exec,
@@ -2581,6 +2604,7 @@ fn run(mut cli: Cli, output: &mut Output, startup: Vec<std::ffi::OsString>) -> E
             return replay(&file, to, live, approve, dump, trace.as_deref(), &session);
         }
         Command::Cdp {
+            local: _,
             port,
             allow_origin,
             discovery,

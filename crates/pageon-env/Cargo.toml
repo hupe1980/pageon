@@ -33,7 +33,7 @@ libc = "0.2"
 tungstenite = { version = "0.30", default-features = false, features = ["handshake"] }
 
 [features]
-# The opt-in browser-compatible profile at the network layer (needs cmake and clang).
+# The opt-in Chrome profile at the network layer (needs cmake and clang).
 chrome = ["pageon-transport/chrome"]
 
 [lints]

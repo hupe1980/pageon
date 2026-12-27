@@ -994,7 +994,7 @@ impl<E: Env> Sandbox<E> {
             if let (Some(b), FromContent::Env(call)) = (self.branch.as_mut(), &msg) {
                 let late = b.timed_out;
                 let write = match call {
-                    EnvCall::Fetch(req) => crate::policy::is_write(&req.method),
+                    EnvCall::Fetch(req) => req.is_write(),
                     // A sent frame is a write.
                     EnvCall::Stream(c) => matches!(**c, pageon_env::StreamCall::Send { .. }),
                     _ => false,
@@ -1948,7 +1948,7 @@ fn answer<E: Env>(
 ) -> EnvReply {
     match call {
         // Reads only; each prepared as one `Fetch` would be.
-        EnvCall::FetchAll(reqs) if reqs.iter().all(|r| r.method == "GET") => {
+        EnvCall::FetchAll(reqs) if reqs.iter().all(|r| r.method == "GET" && !r.is_write()) => {
             let mut scopes = Vec::with_capacity(reqs.len());
             let mut sent = Vec::with_capacity(reqs.len());
             for mut req in reqs {

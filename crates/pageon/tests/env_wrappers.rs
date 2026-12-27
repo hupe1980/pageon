@@ -87,7 +87,9 @@ fn every_wrapper_passes_on_what_it_does_not_change() {
     passes_through("policy", &i, &Policy::new(&i));
     passes_through("secrets", &i, &Secrets::new(&i));
     passes_through("files", &i, &Files::new(&i));
-    passes_through("passkeys", &i, &Passkeys::in_memory(&i));
+    let store = std::env::temp_dir().join(format!("pageon-no-passkeys-{}", std::process::id()));
+    let passkeys = Passkeys::open(&i, store).unwrap_or_else(|e| panic!("{e}"));
+    passes_through("passkeys", &i, &passkeys);
     passes_through("reference", &i, &&i);
     let boxed: Box<dyn Env + '_> = Box::new(&i);
     passes_through("box", &i, &boxed);

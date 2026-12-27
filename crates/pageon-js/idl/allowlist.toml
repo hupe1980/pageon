@@ -425,7 +425,7 @@ members = ["onLine"]
 members = ["cookieEnabled"]
 
 # Per profile: `webdriver` is true for the agent profile. `userAgentData` exists only
-# in secure contexts of the browser-compatible profile (removed at realm setup elsewhere).
+# in secure contexts of the Chrome profile (removed at realm setup elsewhere).
 [NavigatorAutomationInformation]
 members = ["webdriver"]
 

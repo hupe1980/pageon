@@ -54,7 +54,7 @@ pageon close
 `-s NAME` (or `PAGEON_SESSION`) picks the session; each is a separate browser with its own
 cookies and storage. Each command is the [MCP tool](@/docs/mcp.md) of the same name, with the same
 reply. `--save-state` and `--record` are written when the session closes, by `close` or after
-`--idle`.
+`--idle` (`30m`). Times take a unit: `90s`, `10m`, `1h30m`.
 
 A bare domain such as `example.com` uses HTTPS. An `http://` URL on a public host tries `https://` first and falls back to `http://` when that cannot connect. A loopback host such as `localhost:3000` uses HTTP and still requires explicit private network access. A relative file path is resolved from the invoking directory. A failed first load ends its session. Failed replacement loads leave the earlier tab available. With an open tab, conflicting startup options return exit 2 and preserve the tab. Close the session and retry the command to apply them. If all tabs are closed, pageon can restart an empty session automatically.
 
@@ -68,7 +68,7 @@ pageon observe --full
 pageon close
 ```
 
-`--local` works with `open`, `fetch`, `audit` and `bench`. It restricts each target to one loopback origin. Use an explicit HTTPS URL for a TLS server. To switch ports, close the session or start a different named session.
+`--local` works with `open`, `fetch`, `audit`, `crawl` and `bench`; the servers take the address: `pageon mcp --local localhost:3000`. It restricts each target to one loopback origin. Use an explicit HTTPS URL for a TLS server. To switch ports, close the session or start a different named session.
 
 If the app loads a CDN script or calls a separate API, add those origins: `--origin` for one it
 may write to, `--read-origin` for one it only reads.
@@ -154,17 +154,17 @@ pageon fetch https://shop.example --dump markdown --hidden  # closed menus and d
 | `layouts` | What made the page compute styles and layouts, one line per cause (`offsetWidth`, `getComputedStyle`, `IntersectionObserver`, …): how often it asked, how many asks needed no work, and the restyles and layouts the rest cost. `view` is pageon reading the page |
 
 Screenshot options: `--screenshot FILE` (`.png`, `.jpg`), `--full-page`, `--marks`
-(set-of-marks, legend on stdout), `--crop REF` (one element, with provenance), `--scale`,
+(set-of-marks, legend on stdout), `--ref REF` (one element, with provenance), `--scale`,
 `--mask`. See [screenshots](@/docs/screenshots.md).
 
 | Command | Its own options |
 | --- | --- |
 | `fetch` | `--dump`, `--extract SCHEMA` ([records](@/docs/extract.md#extract-with-a-schema) instead of a dump), `--act`, `--expect`, `--viewport WxH` (for `--dump ax`, `boxes` and `markdown`), `--prefer-markdown`, `--whole-page` (with `--dump markdown`: scrolled through first so lazy content loads, with navigation, header, footer and asides), `--hidden` (with `--dump markdown`: also [what the page does not show](@/docs/views.md#what-the-page-hides)), `--approve`, screenshot options |
 | `replay` | `--to N`, `--live`, `--approve`, `--trace FILE`, `--report` (what each step cost) |
-| `mcp` | `--http [PORT]`, `--allow-origin`, `--otlp URL`, `--detail full\|compact`, `--allow-javascript-exec`, `--tools SET` ([tool groups](@/docs/mcp.md#tools)), `--crawl-dir DIR`, `--crawl-identity FILE`, `--ui`, `--approve` (viewer) or `--approve=client` ([the MCP client asks](@/docs/security.md#in-the-mcp-client)), `--sign-in FILE` |
+| `mcp` | `--local ADDRESS`, `--http [PORT]`, `--allow-origin`, `--otlp URL`, `--detail full\|compact`, `--allow-javascript-exec`, `--tools SET` ([tool groups](@/docs/mcp.md#tools)), `--crawl-dir DIR`, `--crawl-identity FILE`, `--ui`, `--approve` (viewer) or `--approve=client` ([the MCP client asks](@/docs/security.md#in-the-mcp-client)), `--sign-in FILE` |
 | `workflow run` | `--param NAME=VALUE`, `--approve` |
 | `workflow export` | `-o FILE` (default stdout); `-` reads the workflow from stdin |
-| `cdp` | `--port`, `--allow-origin`, `--discovery` |
+| `cdp` | `--local ADDRESS`, `--port`, `--allow-origin`, `--discovery` |
 
 ## bench
 
@@ -231,7 +231,7 @@ Saves one site as Markdown, politely and within limits (`--limit` 100, `--depth`
 | `--cross-site-writes refuse` | Refuse writes to a site after reading another, unless approved ([cross-site writes](@/docs/security.md#cross-site-writes)) |
 | `--robots respect` | Honour robots.txt for single pages too (crawls do by default) |
 | `--robots ignore` | Crawls skip robots.txt too |
-| `--timeout SECS` · `--max-bytes BYTES` | Network limits: 30 s per request and 50 MiB per response by default. `fetch` gives the whole page `--timeout` and answers with what loaded by then. A request without progress for 15 s fails (a frame's document: 5 s without a response head); the page's own navigation waits for its response head for the whole `--timeout` |
+| `--timeout DURATION` · `--max-bytes BYTES` | Network limits: `30s` per request and 50 MiB per response by default. `fetch` gives the whole page `--timeout` and answers with what loaded by then. A request without progress for 15 s fails (a frame's document: 5 s without a response head); the page's own navigation waits for its response head for the whole `--timeout` |
 
 ## Exit codes
 

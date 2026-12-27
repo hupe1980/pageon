@@ -40,10 +40,10 @@ A transparent button can have a name even when it cannot be seen. A hidden label
 Web Platform Tests, pinned at one commit (`tests/wpt/SOURCE`):
 
 - roles: 323/323 (100 %);
-- names: 539/572 (94.2 %).
+- names: 562/572 (98.3 %).
 
-Of the 33 failing names, 27 need CSS generated content (`::before`, `::after`, counters), which
-pageon does not include in names. Every failure is listed in `tests/wpt/KNOWN.md`, and a new
+Of the 10 failing names, 6 need CSS counters and 3 a `::before` text chosen by the direction of
+the text. Every failure is listed in `tests/wpt/KNOWN.md`, and a new
 failure fails the test.
 
 Part of [pageon](https://github.com/hupe1980/pageon), a headless browser engine for AI agents ([docs](https://hupe1980.github.io/pageon/docs/)).

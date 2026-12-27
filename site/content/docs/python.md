@@ -138,7 +138,7 @@ For an app on this machine, use `Browser(local="localhost:3000")`: the session r
 | Argument | |
 | --- | --- |
 | `origins`, `read_origins` | Omit both for public reads. Empty lists deny network access unless other grants remain. The agent's live writes need an origin and either `approve=True` or a guard ([a page's own writes](@/docs/security.md#page-writes) before it acts are sent) |
-| `local` | An app on this machine (`"localhost:3000"`): grants its origin and loopback |
+| `local` | An app on this machine (`"localhost:3000"`): grants its origin only; `origins` and `read_origins` add others |
 | `secrets` | `[Secret("shop", "https://shop.example")]`; the value comes from `PAGEON_SECRET_SHOP` or `value=`, and `totp=True` takes a seed ([secrets](@/docs/secrets.md)) |
 | `files` | `[File("cv", "./cv.pdf", "https://jobs.example")]`: files the agent may upload by name |
 | `block` | [Ad block lists](@/docs/security.md#block-ads-and-trackers): a path or several |
@@ -146,6 +146,8 @@ For an app on this machine, use `Browser(local="localhost:3000")`: the session r
 | `state`, `save_state` | Playwright `storageState` files |
 | `record`, `replay` | Record the session, or serve one offline |
 | `budget` | [View budget](@/docs/views.md#budgets) in tokens. AX summaries count omitted items in each navigation region. |
+| `detail` | `"compact"` leaves text runs out of views |
+| `timeout_s`, `max_bytes` | How long a request may take (30) and the largest response (50 MiB) |
 | `private_network` | `False` by default, `"loopback"` for local apps, `True` for the whole private network |
 | `sandbox`, `binary` | Process settings |
 | `dialogs` | How page dialogs are answered when an action gives no `dialog=`: `"dismiss"` (default) or `"accept"` |
@@ -196,8 +198,8 @@ send, `run(response_content)` returns the results to send back. See
 | `data()` | [Metadata and JSON-LD](@/docs/extract.md) as a dict |
 | `extract(Model, items="article")` · `extract_one(Model)` | [Records](#records-from-a-page): instances of your class |
 | `click`, `type`, `upload(ref, *names)`, `press`, `select`, `paste(text, ref=None)`, `hover`, `drag(ref, to)`, `wait`, `back`, `forward` | An `Outcome`, or raises `ActionError` |
-| `scroll(direction="down", pixels=None, ref=None)` | Scroll the page or the container `ref` (`scroll(None, ref="e12")` brings e12 into view) |
-| `screenshot(marks, full_page, format, mask)`, `crop(ref)` | A `Screenshot` (`.save(path)`, `.legend`) |
+| `scroll(direction=None, pixels=None, ref=None)` | Scroll the page (down unless given) or the container `ref`; `scroll(ref="e12")` alone brings e12 into view |
+| `screenshot(marks, full_page, format, mask, ref)` | A `Screenshot` (`.save(path)`, `.legend`); with `ref` one element, with `.provenance` |
 | `reset(step=None)` | Back to a step exactly, sending nothing again |
 | `lookahead(actions)` | What the agent would see after the actions, on a fork |
 | `call_tool(name, {...}, origin=None, dialog=None)` | The result of a page's [WebMCP](@/docs/webmcp.md) tool |

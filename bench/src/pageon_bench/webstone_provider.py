@@ -82,7 +82,7 @@ class PageonProvider(Provider):
             "--timeout",
             # pageon's own deadline ends a few seconds before the harness's, so a slow page still
             # answers with what loaded instead of timing out.
-            str(max(1, int(timeout) - 3)),
+            f"{max(1, int(timeout) - 3)}s",
             # The harness scores whole pages: all of it (scrolled through, navigation and footer
             # kept), not pageon's 4,000-token main-content view for agents.
             "--whole-page",

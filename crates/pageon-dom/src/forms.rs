@@ -76,11 +76,6 @@ impl Dom {
         self.internals.values().flat_map(|i| i.value.iter())
     }
 
-    /// Whether any element has internals (selectors and layout skip the lookups otherwise).
-    pub fn has_internals(&self) -> bool {
-        !self.internals.is_empty()
-    }
-
     /// The default ARIA value `name` (`role`, `aria-checked`) from an element's internals.
     pub fn default_aria(&self, id: NodeId, name: &str) -> Option<&str> {
         self.internals(id)?
@@ -118,16 +113,6 @@ impl Dom {
         }
     }
 
-    /// The trees (document node, shadow roots) that adopt stylesheets.
-    pub fn adopted_roots(&self) -> impl Iterator<Item = NodeId> + '_ {
-        self.adopted.keys().copied()
-    }
-
-    /// Whether any tree adopts stylesheets.
-    pub fn has_adopted(&self) -> bool {
-        !self.adopted.is_empty()
-    }
-
     /// The rules of a `<style>` as the CSSOM changed them (`None`: its text applies).
     pub fn cssom_text(&self, style: NodeId) -> Option<&str> {
         self.cssom.get(&style).map(String::as_str)
@@ -142,11 +127,6 @@ impl Dom {
     /// Whether the document was parsed with scripting on (`<noscript>` is not rendered).
     pub fn scripting(&self) -> bool {
         self.scripting
-    }
-
-    /// Every `<style>`'s CSSOM rules.
-    pub fn cssom_texts(&self) -> impl Iterator<Item = &str> + '_ {
-        self.cssom.values().map(String::as_str)
     }
 
     /// The sheet an `@import` names, once it is loaded (empty when it could not be). A URL

@@ -117,6 +117,9 @@ def arguments(
     replay: StrPath | None,
     record: StrPath | None,
     budget: int,
+    detail: Literal["full", "compact"],
+    timeout_s: int,
+    max_bytes: int | None,
     block: StrPath | Iterable[StrPath],
     max_requests: int | None,
     max_payload_bytes: int | None,
@@ -147,9 +150,9 @@ def arguments(
     if not isinstance(private_network, bool) and private_network != "loopback":
         raise ValueError('private_network must be False, True or "loopback"')
     if local is not None:
-        if private_network or origins is not None:
-            raise ValueError("local already names the origin and the network: leave out origins and private_network")
-        origins, private_network = [_local(local)], "loopback"
+        if private_network:
+            raise ValueError("local already opens this machine's app: leave out private_network")
+        origins, private_network = [_local(local), *(origins or ())], "loopback"
 
     for flag, on in (
         ("--no-sandbox", not sandbox),
@@ -165,14 +168,17 @@ def arguments(
     if not origins and not read_origins and (origins is not None or read_origins is not None):
         args.append("--deny-network")
     values: list[tuple[str, object]] = [
-        ("--dialogs", None if dialogs == "dismiss" else dialogs),
+        ("--dialogs", dialogs),
+        ("--detail", detail),
+        ("--timeout", f"{timeout_s}s"),
+        ("--max-bytes", max_bytes),
         ("--private-network", "allow" if private_network is True else private_network or None),
         ("--max-requests", max_requests),
         ("--max-payload-bytes", max_payload_bytes),
         ("--platform", platform),
         ("--signature-tag", signature_tag),
         ("--proxy", proxy),
-        ("--cross-site-writes", None if cross_site_writes == "allow" else cross_site_writes),
+        ("--cross-site-writes", cross_site_writes),
         ("--robots", robots),
         ("--guard", guard),
     ]

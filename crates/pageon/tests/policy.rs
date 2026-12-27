@@ -368,3 +368,51 @@ fn a_guard_judges_first_contact_before_any_preconnect() {
         .unwrap_or_else(|e| panic!("{e}"));
     assert!(preconnects(&base.events.borrow()).is_empty());
 }
+
+/// A `GET` that asks for another method in a header is a write: held for the approver, never
+/// passed as the read its method names.
+#[test]
+fn a_method_override_is_a_write() {
+    for caged in [false, true] {
+        for (header, value, held) in [
+            ("X-HTTP-Method-Override", "DELETE", true),
+            ("x-method-override", "get, put", true),
+            ("X-HTTP-Method", "GET", false),
+            ("X-Requested-With", "DELETE", false),
+        ] {
+            let url = "https://shop.test/a";
+            let page = format!(
+                "<div id=out></div><script>fetch('{url}', {{headers: {{'{header}': '{value}'}}}})\
+                 .then(() => out.textContent = 'sent', () => out.textContent = 'refused');</script>"
+            );
+            let asked = Rc::new(RefCell::new(Vec::new()));
+            let log = site(vec![
+                html("https://shop.test/", &page),
+                ex("GET", url, 200, &[("content-type", "text/plain")], "ok"),
+            ]);
+            let env = policy(Capture::new(log), asked.clone());
+            let out = if caged {
+                let options = SandboxOptions {
+                    program: Some(env!("CARGO_BIN_EXE_pageon").into()),
+                    ..SandboxOptions::default()
+                };
+                let mut sb = Sandbox::new(&env, options).unwrap_or_else(|e| panic!("{e}"));
+                sb.open("https://shop.test/", LoadOptions::default())
+                    .unwrap_or_else(|e| panic!("{e}"))
+                    .view(Dump::Text, Viewport::default(), Budget::o200k(200))
+                    .unwrap_or_else(|e| panic!("{e}"))
+            } else {
+                Session::new(&env)
+                    .open("https://shop.test/", LoadOptions::default())
+                    .unwrap_or_else(|e| panic!("{e}"))
+                    .document()
+                    .dump(Dump::Text)
+            };
+            let want = if held { "refused" } else { "sent" };
+            assert_eq!(out.trim(), want, "{header}: {value} (caged: {caged})");
+            assert_eq!(asked.borrow().len(), usize::from(held), "{header}: {value}");
+            let reached = env.inner().urls().contains(&format!("GET {url}"));
+            assert_eq!(reached, !held, "{header}: {value}");
+        }
+    }
+}

@@ -24,7 +24,7 @@ const FRAME_HEAD: Duration = Duration::from_secs(5);
 /// Connections are reused only within one grant and top-level site.
 ///
 /// With [`Live::with_identity`], every request it sends is signed with Web Bot Auth.
-/// With [`Live::browser_compatible`] (feature `chrome`), it connects as the pinned Chrome.
+/// With [`Live::chrome`] (feature `chrome`), it connects as the pinned Chrome.
 pub struct Live {
     // Built on first use: offline reads must not depend on the host's TLS configuration.
     transport: std::cell::OnceCell<Result<Arc<Transport>, NetError>>,
@@ -33,7 +33,7 @@ pub struct Live {
     runtime: tokio::runtime::Runtime,
     limits: Limits,
     identity: Option<Identity>,
-    /// The Chrome platform presented, in the browser-compatible profile.
+    /// The Chrome platform presented, in the Chrome profile.
     chrome: Option<Platform>,
     crawler: bool,
     /// Realtime connections (WebSocket, event streams), one thread each.
@@ -130,7 +130,7 @@ impl Live {
     /// existing directory others can write to is refused. A damaged or foreign cache file is ignored and replaced. The cache is
     /// saved when this environment is dropped, or by [`Live::save_state`].
     ///
-    /// Call it after [`Live::browser_compatible`]: the profile chooses the file.
+    /// Call it after [`Live::chrome`]: the profile chooses the file.
     pub fn with_state_dir(mut self, dir: &std::path::Path) -> std::io::Result<Self> {
         state_dir(dir)?;
         let tag = if self.chrome.is_some() {
@@ -159,9 +159,9 @@ impl Live {
     }
 
     /// A live environment that connects as the pinned Chrome of
-    /// [`Profile::BrowserCompatible`]: its TLS ClientHello and HTTP/2 settings. Needs
+    /// [`Profile::Chrome`]: its TLS ClientHello and HTTP/2 settings. Needs
     /// the `chrome` feature; without it this says how to get it.
-    pub fn browser_compatible(limits: Limits, platform: Platform) -> Result<Self, String> {
+    pub fn chrome(limits: Limits, platform: Platform) -> Result<Self, String> {
         #[cfg(feature = "chrome")]
         {
             let mut live = Self::new(limits);
@@ -171,11 +171,9 @@ impl Live {
         #[cfg(not(feature = "chrome"))]
         {
             let _ = (limits, platform);
-            Err(
-                "this build has no browser-compatible profile\n  install one with \
+            Err("this build has no Chrome profile\n  install one with \
                  `cargo install pageon --features chrome` (building it needs cmake and clang)"
-                    .into(),
-            )
+                .into())
         }
     }
 
@@ -277,6 +275,10 @@ impl Live {
     ) -> pageon_transport::Request {
         let mut headers = req.headers.clone();
         let signed = req.url.replacen("wss://", "https://", 1);
+        if self.identity.is_some() {
+            // Only the operator's key speaks for this browser, never a page.
+            headers.retain(|(k, _)| !crate::identity::is_signature(k));
+        }
         headers.extend(self.signature(&signed).into_iter().flatten());
         let has =
             |h: &[(String, String)], n: &str| h.iter().any(|(k, _)| k.eq_ignore_ascii_case(n));
@@ -838,7 +840,7 @@ impl Env for Live {
 
     fn profile(&self) -> Profile {
         match self.chrome {
-            Some(p) => Profile::BrowserCompatible(p),
+            Some(p) => Profile::Chrome(p),
             None if self.crawler => Profile::Crawler,
             None => Profile::Agent,
         }
@@ -846,7 +848,9 @@ impl Env for Live {
 }
 
 fn read_file(path: &str, limits: Limits) -> Result<Response, NetError> {
-    let path = percent_decode(path);
+    let path = percent_encoding::percent_decode_str(path)
+        .decode_utf8_lossy()
+        .into_owned();
     let file_error = |e: std::io::Error| match e.kind() {
         std::io::ErrorKind::NotFound => NetError::NoSuchFile(path.clone()),
         _ => NetError::Io(format!("{path}: {e}")),
@@ -923,25 +927,6 @@ fn read_file_body(mut file: impl std::io::Read, size: u64, max: u64) -> Result<V
     }
 }
 
-fn percent_decode(s: &str) -> String {
-    let b = s.as_bytes();
-    let mut out = Vec::with_capacity(b.len());
-    let mut i = 0;
-    while i < b.len() {
-        if b[i] == b'%'
-            && let Some(&[hi, lo]) = b.get(i + 1..i + 3)
-            && let (Some(hi), Some(lo)) = (char::from(hi).to_digit(16), char::from(lo).to_digit(16))
-        {
-            out.push((hi * 16 + lo) as u8);
-            i += 3;
-            continue;
-        }
-        out.push(b[i]);
-        i += 1;
-    }
-    String::from_utf8_lossy(&out).into_owned()
-}
-
 #[test]
 fn local_body_checks_actual_length_after_metadata() {
     let grown = vec![1; 16 * 1024 + 1];
@@ -963,7 +948,10 @@ fn file_urls_of_any_text_decode() {
         ("/100%", "/100%"),
         ("/%+1", "/%+1"),
     ] {
-        assert_eq!(percent_decode(url), path);
+        assert_eq!(
+            percent_encoding::percent_decode_str(url).decode_utf8_lossy(),
+            path
+        );
     }
 }
 

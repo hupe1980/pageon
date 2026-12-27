@@ -65,6 +65,9 @@ class Browser:
         block: StrPath | Iterable[StrPath] = (),
         dialogs: Dialogs = "dismiss",
         budget: int = 4000,
+        detail: Literal["full", "compact"] = "full",
+        timeout_s: int = 30,
+        max_bytes: int | None = None,
         state: StrPath | None = None,
         save_state: StrPath | None = None,
         state_dir: StrPath | None = None,
@@ -101,6 +104,9 @@ class Browser:
             block=block,
             dialogs=dialogs,
             budget=budget,
+            detail=detail,
+            timeout_s=timeout_s,
+            max_bytes=max_bytes,
             state=state,
             save_state=save_state,
             state_dir=state_dir,
@@ -166,9 +172,12 @@ class Browser:
             )
         return pipe
 
-    def open(self, url: str) -> Tab:
+    def open(self, url: str, expect: Sequence[str] = ()) -> Tab:
         """Load ``url`` in the current tab (the first one when none is open) and return it."""
-        return self._opened(self._call("browser_open", {"url": url}))
+        args: Json = {"url": url}
+        if expect:
+            args["expect"] = list(expect)
+        return self._opened(self._call("browser_open", args))
 
     def new_tab(self, url: str) -> Tab:
         """Open ``url`` in a new tab (at most 8) and return it; the other tabs keep their pages."""
@@ -234,7 +243,7 @@ class Browser:
 
         ``query`` visits the most relevant pages first and orders the index; ``external`` also
         saves linked pages of other sites, one hop; ``warc`` archives every exchange;
-        ``hidden`` adds what pages hold but do not show; ``extract`` (and ``items``, as in
+        ``hidden`` adds what pages hold but do not show; ``time_s`` is at most 3600; ``extract`` (and ``items``, as in
         ``tab.extract``) writes every page's records to ``data.jsonl``.
         Raises ``ActionError`` when the crawl cannot start (robots.txt, the origins)."""
         args: Json = {"url": url, "limit": limit, "depth": depth, "time_s": time_s, "scripts": scripts}
@@ -597,15 +606,17 @@ class Tab:
 
     def scroll(
         self,
-        direction: Literal["down", "up", "left", "right"] | None = "down",
+        direction: Literal["down", "up", "left", "right"] | None = None,
         pixels: float | None = None,
         ref: str | None = None,
         expect: Sequence[str] = (),
     ) -> Outcome:
-        """Scroll as a person does: ``direction`` (down, up, left, right) by a page or ``pixels``,
-        of the page or the container ``ref``; ``scroll(None, ref="e12")`` brings e12 into view.
-        Actions already scroll their target into view."""
+        """Scroll as a person does: ``direction`` (down unless given) by a page or ``pixels``, of the
+        page or the container ``ref``; ``scroll(ref="e12")`` alone brings e12 into view. Actions
+        already scroll their target into view."""
         args: Json = {}
+        if direction is None and (ref is None or pixels is not None):
+            direction = "down"
         if direction is not None:
             args["direction"] = direction
         if pixels is not None:
@@ -764,10 +775,16 @@ class Tab:
         full_page: bool = False,
         format: Literal["png", "jpeg"] = "png",
         mask: bool = False,
+        ref: str | None = None,
     ) -> Screenshot:
         """The page as an image; ``marks=True`` labels every visible element with its ref;
-        ``mask=True`` paints over third-party frames and text a person cannot read."""
-        args = {"marks": marks, "full_page": full_page, "format": format, "mask": mask}
+        ``mask=True`` paints over third-party frames and text a person cannot read. With ``ref``
+        only that element, with ``provenance`` (where its pixels come from)."""
+        args: Json = {"marks": marks, "full_page": full_page, "format": format, "mask": mask}
+        if ref is not None:
+            if marks or full_page or mask:
+                raise ValueError("ref takes one element: leave out marks, full_page and mask")
+            args = {"ref": ref, "format": format}
         return screenshot_of(self._call("browser_screenshot", args))
 
     def takeover(
@@ -792,10 +809,6 @@ class Tab:
             return None
 
         return outcome_of(self._call("browser_takeover", {"reason": reason, "timeout_s": timeout_s}, announce))
-
-    def crop(self, ref: str, format: Literal["png", "jpeg"] = "png") -> Screenshot:
-        """One element's pixels, with ``provenance`` (where they come from)."""
-        return screenshot_of(self._call("browser_screenshot", {"ref": ref, "format": format}))
 
     def _act(
         self,

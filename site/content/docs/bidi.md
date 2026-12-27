@@ -16,7 +16,7 @@ WebDriver BiDi is the W3C standard for browser automation. `pageon cdp` (or its 
 const browser = await puppeteer.connect({ browserWSEndpoint: bidiUrl, protocol: 'webDriverBiDi' });
 ```
 
-Puppeteer's own test scripts run over BiDi unchanged, in the sandbox and in-process.
+pageon's Puppeteer test suite runs over BiDi as it does over CDP, in the sandbox and in-process.
 
 ## Plain BiDi
 

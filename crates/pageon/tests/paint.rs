@@ -1037,3 +1037,17 @@ fn a_transform_moves_the_position_of_a_background() {
     assert_eq!(image.get_pixel(90, 90).0, [255, 0, 0, 255]);
     assert_eq!(image.get_pixel(90, 10).0, [0xee, 0xee, 0xee, 255]);
 }
+
+/// The bytes of a picture in a `data:` URL without base64 arrive as they are.
+#[test]
+fn percent_encoded_pictures_are_painted() {
+    let red = image::RgbImage::from_pixel(20, 20, image::Rgb([255, 0, 0]));
+    let mut png = Vec::new();
+    red.write_to(&mut std::io::Cursor::new(&mut png), image::ImageFormat::Png)
+        .unwrap_or_else(|e| panic!("{e}"));
+    let encoded: String = png.iter().map(|b| format!("%{b:02x}")).collect();
+    let image = picture(&format!(
+        "<body style=margin:0><img src='data:image/png,{encoded}#part'>"
+    ));
+    assert_eq!(image.get_pixel(10, 10).0, [255, 0, 0, 255]);
+}

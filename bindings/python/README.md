@@ -51,7 +51,7 @@ Live sessions allow reads by default. Pass `read_origins=["https://docs.example"
 | `observe(full=False, detail=…)`, `view(kind="markdown", *, links=False, hidden=False)`, `find(query, under=None)` | The agent view (full, compact or what changed); `markdown`, `text`, `errors`, `console`, `requests` (`links=True` adds URL definitions, `hidden=True` what the page does not show; for `[Guide][e7]`, call `tab.click("e7")`); `tab.find("product 7")` ranks complete matches first and accepts an optional section heading |
 | `data()`, `extract(Model, items=…)`, `extract_one(Model)` | Metadata and JSON-LD; records as instances of your class, with refs to click |
 | `click`, `type`, `upload`, `press`, `select`, `paste`, `hover`, `drag`, `scroll`, `wait`, `back`, `forward` | Actions; each returns an `Outcome`, or raises `ActionError` with `kind` and `guidance` |
-| `screenshot(marks=…)`, `crop(ref)` | Pixels, with set-of-marks or provenance |
+| `screenshot(marks=…, ref=…)` | Pixels, with set-of-marks, or of one element |
 | `reset(step)` | Go back to a step exactly, sending nothing again |
 | `lookahead(actions)` | Preview offline. Check `pending` for held writes and `unavailable` for missing resources |
 | `call_tool(name, {...})` | Call a tool the page registered (WebMCP) |

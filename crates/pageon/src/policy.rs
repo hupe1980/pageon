@@ -357,7 +357,7 @@ impl<E: Env> Policy<E> {
     /// Refuses a write to a site after the agent read another site's content (a page, a
     /// frame, a `fetch` response from it), unless the approver approves it: the agent cannot
     /// carry one site's content to another. Sites of the read-write origins are trusted.
-    pub fn cross_site_writes(mut self, refuse: bool) -> Self {
+    pub fn refuse_cross_site_writes(mut self, refuse: bool) -> Self {
         self.cross_site = refuse;
         self
     }
@@ -490,7 +490,7 @@ impl<E: Env> Policy<E> {
         if let Some(reason) = cancellation() {
             return Some(reason);
         }
-        let write = is_write(&req.method);
+        let write = req.is_write();
         let sets = self.scope.explicit;
         if !sets
             && self.filters.is_empty()
@@ -670,10 +670,6 @@ pub(crate) fn decision_wait(left: std::time::Duration) -> std::time::Duration {
 /// Fresh correlation ID in the exact integer range of JSON clients.
 pub(crate) fn approval_id() -> Option<u64> {
     Some((getrandom::u64().ok()? >> 12) | (1 << 52))
-}
-
-pub(crate) fn is_write(method: &str) -> bool {
-    !matches!(method, "GET" | "HEAD" | "OPTIONS")
 }
 
 pub(crate) fn is_held(reason: &str) -> bool {

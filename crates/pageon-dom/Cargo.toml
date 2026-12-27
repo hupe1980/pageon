@@ -21,7 +21,6 @@ url = "2"
 
 [dev-dependencies]
 markup5ever_rcdom = "0.40.1"
-insta = "1"
 
 [lints]
 workspace = true

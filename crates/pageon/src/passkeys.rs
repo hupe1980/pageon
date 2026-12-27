@@ -62,7 +62,7 @@ pub(crate) fn check_store(path: &Path) -> Result<(), PasskeyError> {
 pub struct Passkeys<E> {
     inner: E,
     store: RefCell<Store>,
-    path: Option<PathBuf>,
+    path: PathBuf,
 }
 
 impl<E> std::fmt::Debug for Passkeys<E> {
@@ -91,20 +91,8 @@ impl<E: Env> Passkeys<E> {
         Ok(Self {
             inner,
             store: RefCell::new(store),
-            path: Some(path),
+            path,
         })
-    }
-
-    /// A store that lives as long as the session.
-    pub fn in_memory(inner: E) -> Self {
-        Self {
-            inner,
-            store: RefCell::new(Store {
-                version: 1,
-                credentials: Vec::new(),
-            }),
-            path: None,
-        }
     }
 
     /// The environment inside.
@@ -127,9 +115,7 @@ impl<E: Env> Passkeys<E> {
     }
 
     fn save(&self) -> Result<(), NetError> {
-        let Some(path) = &self.path else {
-            return Ok(());
-        };
+        let path = &self.path;
         let text = serde_json::to_string_pretty(&*self.store.borrow())
             .map_err(|e| NetError::Io(e.to_string()))?;
         let tmp = path.with_extension("tmp");

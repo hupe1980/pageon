@@ -365,7 +365,7 @@ pub enum StyleChange {
         around: Option<(Option<NodeId>, Option<NodeId>)>,
     },
     /// State selectors read changed (`:checked`, an open popover), or the node was changed
-    /// through [`Dom::get_mut`].
+    /// through `Dom::get_mut`.
     State {
         /// The element.
         element: NodeId,

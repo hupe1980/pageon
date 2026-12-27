@@ -41,10 +41,7 @@ fn profiles() -> Vec<fn() -> Live> {
     vec![
         Live::default,
         #[cfg(feature = "chrome")]
-        || {
-            Live::browser_compatible(pageon_env::Limits::default(), pageon_env::Platform::host())
-                .unwrap()
-        },
+        || Live::chrome(pageon_env::Limits::default(), pageon_env::Platform::host()).unwrap(),
     ]
 }
 
@@ -792,8 +789,7 @@ fn a_stalled_event_stream_holds_a_bounded_read_ahead_and_stays_cancellable() {
     stalled_event_stream(&Live::default(), AGENT_READ_AHEAD, "agent");
     #[cfg(feature = "chrome")]
     stalled_event_stream(
-        &Live::browser_compatible(pageon_env::Limits::default(), pageon_env::Platform::host())
-            .unwrap(),
+        &Live::chrome(pageon_env::Limits::default(), pageon_env::Platform::host()).unwrap(),
         CHROME_READ_AHEAD,
         "chrome",
     );

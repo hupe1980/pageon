@@ -12,9 +12,20 @@ use crate::{
     Redirect, RequestEntry, site,
 };
 
-/// Request headers a page may not set (Fetch's forbidden request-header names).
-fn forbidden(name: &str) -> bool {
+/// Whether a page may not set this request header (Fetch's "forbidden request-header").
+pub fn forbidden_request_header(name: &str, value: &str) -> bool {
     let n = name.to_ascii_lowercase();
+    if matches!(
+        n.as_str(),
+        "x-http-method" | "x-http-method-override" | "x-method-override"
+    ) {
+        return value.split(',').any(|m| {
+            let m = m.trim();
+            ["CONNECT", "TRACE", "TRACK"]
+                .iter()
+                .any(|f| m.eq_ignore_ascii_case(f))
+        });
+    }
     n.starts_with("proxy-")
         || n.starts_with("sec-")
         || matches!(
@@ -35,9 +46,6 @@ fn forbidden(name: &str) -> bool {
                 | "origin"
                 | "referer"
                 | "set-cookie"
-                | "signature"
-                | "signature-agent"
-                | "signature-input"
                 | "te"
                 | "trailer"
                 | "transfer-encoding"
@@ -552,7 +560,7 @@ fn same_but_cookies(a: &Request, b: &Request) -> bool {
 fn probe(net: &mut Net, env: &dyn Env, req: &FetchRequest, now: u64) -> Option<Request> {
     let mut req = req.clone();
     if matches!(req.dest, Dest::Fetch | Dest::Xhr) {
-        req.headers.retain(|(k, _)| !forbidden(k));
+        req.headers.retain(|(k, v)| !forbidden_request_header(k, v));
     }
     let probe = Probe {
         inner: env,
@@ -902,7 +910,7 @@ pub(crate) fn fetch(
     now: u64,
 ) -> Result<Fetched, FetchError> {
     if matches!(req.dest, Dest::Fetch | Dest::Xhr) {
-        req.headers.retain(|(k, _)| !forbidden(k));
+        req.headers.retain(|(k, v)| !forbidden_request_header(k, v));
     }
     let mut run = Run {
         net,
@@ -1022,10 +1030,10 @@ fn main(
         };
         worst = worst.max(relation(req.client.as_ref(), &url));
 
-        // Request headers: the page's, then the browser's. Under the browser-compatible
+        // Request headers: the page's, then the browser's. Under the Chrome
         // profile, Chrome's: client hints first, its document `accept`.
         let profile = run.env.profile();
-        let chrome = matches!(profile, pageon_env::Profile::BrowserCompatible(_));
+        let chrome = matches!(profile, pageon_env::Profile::Chrome(_));
         let mut headers: Vec<(String, String)> = Vec::new();
         let has =
             |h: &[(String, String)], n: &str| h.iter().any(|(k, _)| k.eq_ignore_ascii_case(n));
@@ -1423,8 +1431,15 @@ mod tests {
 
     #[test]
     fn header_rules() {
-        assert!(forbidden("Cookie") && forbidden("sec-foo") && forbidden("Proxy-Authorization"));
-        assert!(!forbidden("x-requested-with"));
+        for name in ["Cookie", "sec-foo", "Proxy-Authorization"] {
+            assert!(forbidden_request_header(name, ""), "{name}");
+        }
+        for name in ["x-requested-with", "Signature"] {
+            assert!(!forbidden_request_header(name, ""), "{name}");
+        }
+        let name = "X-HTTP-Method-Override";
+        assert!(forbidden_request_header(name, "GET, trace"));
+        assert!(!forbidden_request_header(name, "DELETE"));
         assert!(safelisted("content-type", "text/plain;charset=UTF-8"));
         assert!(!safelisted("content-type", "application/json"));
         assert!(!safelisted("x-token", "1"));

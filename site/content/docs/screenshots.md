@@ -8,13 +8,13 @@ group = "Working with pages"
 nav = "Screenshots"
 +++
 
-`pageon fetch URL --screenshot page.png` captures the viewport; `--full-page`, `--crop REF` and `--marks` capture the whole page, one element, or controls labelled with their refs. pageon paints on demand from the layout it uses for clicks. If the page changes, capture it again before acting.
+`pageon fetch URL --screenshot page.png` captures the viewport; `--full-page`, `--ref REF` and `--marks` capture the whole page, one element, or controls labelled with their refs. pageon paints on demand from the layout it uses for clicks. If the page changes, capture it again before acting.
 
 ```sh
 pageon fetch https://shop.example --screenshot page.png               # the viewport, where it is scrolled to
 pageon fetch https://shop.example --screenshot all.png --full-page    # below the fold too
 pageon fetch https://shop.example --screenshot som.png --marks        # set-of-marks
-pageon fetch https://shop.example --screenshot pay.png --crop e9      # one element
+pageon fetch https://shop.example --screenshot pay.png --ref e9      # one element
 pageon fetch https://shop.example --screenshot safe.png --mask        # untrusted content masked
 ```
 
@@ -28,7 +28,7 @@ Labels sit beside controls when space permits. On crowded pages, pageon minimize
 
 ## Crops with provenance
 
-`--crop e9` paints one element and says where its pixels come from: this page, or a
+`--ref e9` paints one element and says where its pixels come from: this page, or a
 third-party frame and its origin. A model is told when it is looking at an ad or a widget.
 
 ## Masks

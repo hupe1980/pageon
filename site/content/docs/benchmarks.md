@@ -193,7 +193,7 @@ Compare spatial runs separately from the published text study.
 | Suite | Result |
 | --- | --- |
 | html5lib tree construction | 1,787/1,792, the same as html5ever's reference |
-| Web Platform Tests: roles · names | 323/323 · 539/572 |
+| Web Platform Tests: roles · names | 323/323 · 562/572 |
 | WPT cookies (`http-state`) | 161/161 |
 | Native `ax` view vs the Chromium-based view | 204/204 lines on the corpus pages |
 | Layout vs Chromium (20 pages) | 98.4% of 3,247 matched boxes within 2 px, all within 8 px on every page |

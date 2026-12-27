@@ -225,7 +225,7 @@ fn a_page_sending_hundreds_of_reads_has_a_bounded_number_on_their_way() {
         "Promise.all(Array.from({length: 300}, (_, i) => fetch('/n?' + i).then(r => r.text())))",
         ".then(all => out('got' + all.length));</script>"
     );
-    let (text, _) = fetch(PAGE, &["--timeout", "60"]);
+    let (text, _) = fetch(PAGE, &["--timeout", "60s"]);
     assert!(text.contains("got300"), "{text}");
     let most = MOST.load(Ordering::SeqCst);
     assert!(most <= 256, "{most} at once");
@@ -254,7 +254,7 @@ fn an_answer_that_comes_after_the_page_is_left_reaches_nothing() {
     );
     // The first page is read at 5 s without `/late`; the click leaves it; `/late` answers at
     // 7 s while the next page waits for its own request.
-    let (text, _) = fetch(PAGE, &["--act", "click e1", "--timeout", "60"]);
+    let (text, _) = fetch(PAGE, &["--act", "click e1", "--timeout", "60s"]);
     assert!(text.contains("the next page"), "{text}");
     assert!(!text.contains("leaked"), "{text}");
 }

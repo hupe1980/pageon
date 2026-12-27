@@ -116,7 +116,7 @@ struct Md<'a> {
     level: usize,
     cut: bool,
     /// The whole page: landmarks and `<nav>` stay.
-    whole: bool,
+    whole_page: bool,
     out: String,
     line: String,
 }
@@ -128,7 +128,7 @@ pub(crate) fn render(
     episode: Option<&pageon_agent::Episode>,
     MarkdownOptions {
         links,
-        whole,
+        whole_page,
         hidden,
     }: MarkdownOptions,
 ) -> String {
@@ -166,12 +166,12 @@ pub(crate) fn render(
         header: None,
         level: 0,
         cut: false,
-        whole,
+        whole_page,
         out: String::new(),
         line: String::new(),
     };
     md.panels = md.tab_panels();
-    let (root, skip) = if whole {
+    let (root, skip) = if whole_page {
         (Some(dom.root()), HashSet::new())
     } else {
         main_content(&md)
@@ -531,7 +531,7 @@ impl Md<'_> {
     /// Elements that contribute no text: `<nav>` only outside the whole-page scope and the
     /// hidden part, where it is a closed menu.
     fn skipped(&self, tag: &str) -> bool {
-        SKIP.contains(&tag) && !(tag == "nav" && (self.whole || self.sight == Sight::Unseen))
+        SKIP.contains(&tag) && !(tag == "nav" && (self.whole_page || self.sight == Sight::Unseen))
     }
 
     fn tag(&self, id: NodeId) -> &str {

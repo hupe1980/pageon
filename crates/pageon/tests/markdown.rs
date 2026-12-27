@@ -7,17 +7,17 @@ use pageon::{Budget, Replay, Viewport};
 
 const LINKED: pageon::Dump = pageon::Dump::Markdown(pageon::MarkdownOptions {
     links: pageon::MarkdownLinks::Definitions,
-    whole: false,
+    whole_page: false,
     hidden: false,
 });
 const INLINE: pageon::Dump = pageon::Dump::Markdown(pageon::MarkdownOptions {
     links: pageon::MarkdownLinks::Inline,
-    whole: false,
+    whole_page: false,
     hidden: false,
 });
 const WHOLE: pageon::Dump = pageon::Dump::Markdown(pageon::MarkdownOptions {
     links: pageon::MarkdownLinks::Inline,
-    whole: true,
+    whole_page: true,
     hidden: false,
 });
 

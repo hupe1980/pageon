@@ -45,7 +45,7 @@ fn bounded(extra: &[&str]) {
     let origin = serve();
     let start = Instant::now();
     let out = Command::new(env!("CARGO_BIN_EXE_pageon"))
-        .args(["fetch", &origin, "--local", "--timeout", "2"])
+        .args(["fetch", &origin, "--local", "--timeout", "2s"])
         .args(extra)
         .output()
         .unwrap_or_else(|e| panic!("{e}"));

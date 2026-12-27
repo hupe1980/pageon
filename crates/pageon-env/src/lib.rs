@@ -200,6 +200,27 @@ impl Request {
             cookie_scope: None,
         }
     }
+
+    /// Whether the server may change something: any method but `GET`, `HEAD` and `OPTIONS`,
+    /// and one of these that asks for another in a method-override header.
+    pub fn is_write(&self) -> bool {
+        let safe = |m: &str| {
+            ["GET", "HEAD", "OPTIONS"]
+                .iter()
+                .any(|s| m.eq_ignore_ascii_case(s))
+        };
+        !matches!(self.method.as_str(), "GET" | "HEAD" | "OPTIONS")
+            || self.headers.iter().any(|(k, v)| {
+                [
+                    "x-http-method",
+                    "x-http-method-override",
+                    "x-method-override",
+                ]
+                .iter()
+                .any(|h| k.eq_ignore_ascii_case(h))
+                    && v.split(',').any(|m| !safe(m.trim()))
+            })
+    }
 }
 
 /// A response. Redirects are not followed: a 3xx response is returned as is.

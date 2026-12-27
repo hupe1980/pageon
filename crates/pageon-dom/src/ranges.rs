@@ -131,11 +131,6 @@ impl Dom {
         std::mem::take(&mut self.ranges.selection_changed)
     }
 
-    /// Marks the selection changed (a text control's selection moved).
-    pub fn touch_selection(&mut self) {
-        self.ranges.selection_changed = true;
-    }
-
     /// Where `a` is relative to `b` (DOM §5.2); `None` when they are in different trees.
     pub fn compare_points(&self, a: Boundary, b: Boundary) -> Option<Position> {
         use std::cmp::Ordering;

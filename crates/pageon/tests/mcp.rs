@@ -2504,3 +2504,35 @@ fn crawling_through_mcp() {
     assert!(pageon_agent::count_tokens(&r.to_string()) < 2_000, "{r}");
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+/// `--local` opens one app of this machine, and nothing else of it.
+#[test]
+fn a_local_server_reaches_one_app() {
+    let rec = file(
+        "mcp-local",
+        &site(vec![
+            html("http://localhost:3000/", "<title>App</title><p>mine</p>"),
+            html(
+                "http://localhost:4000/",
+                "<title>Other</title><p>not mine</p>",
+            ),
+        ]),
+    );
+    let mut s = Server::start(&rec, &["--local", "localhost:3000"], &[]);
+    s.init("2025-11-25");
+    let r = s.call("browser_open", json!({"url": "localhost:3000"}));
+    assert!(text(&r).contains("mine"), "{r}");
+    let r = s.call("browser_open", json!({"url": "localhost:4000"}));
+    assert_eq!(r["isError"], true, "{r}");
+    assert!(!text(&r).contains("not mine"), "{r}");
+    for command in ["mcp", "cdp"] {
+        for address in ["example.com", "192.168.0.1", "http://user@localhost:3000"] {
+            let out = Command::new(env!("CARGO_BIN_EXE_pageon"))
+                .args([command, "--local", address])
+                .stdin(Stdio::null())
+                .output()
+                .unwrap_or_else(|e| panic!("{e}"));
+            assert_eq!(out.status.code(), Some(2), "{command} {address}");
+        }
+    }
+}

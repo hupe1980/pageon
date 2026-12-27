@@ -69,7 +69,7 @@ fn click<E: pageon_env::Env>(
 #[test]
 fn an_injected_cross_site_write_is_refused() {
     let replay = Replay::new(site(sites()));
-    let env = Policy::new(&replay).cross_site_writes(true);
+    let env = Policy::new(&replay).refuse_cross_site_writes(true);
     let s = Session::new(&env);
     let mut tab = s
         .open("https://forum.test/thread", LoadOptions::default())
@@ -124,7 +124,7 @@ fn trusted_and_same_site_flows_complete() {
         .read_write(["https://shop.test", "https://idp.test"])
         .unwrap()
         .approver(|_| true)
-        .cross_site_writes(true);
+        .refuse_cross_site_writes(true);
     let s = Session::new(&env);
     let mut tab = s
         .open("https://idp.test/login", LoadOptions::default())
@@ -153,7 +153,7 @@ fn the_approver_decides_with_the_sites_read() {
                 log.borrow_mut().push(e.labels.clone());
                 approve
             })
-            .cross_site_writes(true);
+            .refuse_cross_site_writes(true);
         let s = Session::new(&env);
         let _forum = s
             .open("https://forum.test/thread", LoadOptions::default())
@@ -176,7 +176,7 @@ fn the_approver_decides_with_the_sites_read() {
 #[test]
 fn caged_sessions_decide_the_same() {
     let replay = Replay::new(site(sites()));
-    let env = Policy::new(&replay).cross_site_writes(true);
+    let env = Policy::new(&replay).refuse_cross_site_writes(true);
     let mut sb = Sandbox::new(
         &env,
         SandboxOptions {
@@ -206,7 +206,7 @@ fn caged_sessions_decide_the_same() {
 fn the_rule_costs_little() {
     let replay = Replay::new(site(sites()));
     let env = Policy::new(&replay)
-        .cross_site_writes(true)
+        .refuse_cross_site_writes(true)
         .approver(|_| true);
     let s = Session::new(&env);
     for i in 0..20 {

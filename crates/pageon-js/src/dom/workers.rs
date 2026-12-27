@@ -356,48 +356,9 @@ fn source_now(cx: &Cx<'_, '_, '_>, url: &str) -> Option<String> {
             .map(|(b, _)| String::from_utf8_lossy(b).into_owned());
     }
     if url.starts_with("data:") {
-        return data_url(url).map(|b| String::from_utf8_lossy(&b).into_owned());
+        return pageon_net::data_url(url).map(|(_, b)| String::from_utf8_lossy(&b).into_owned());
     }
     cx.st().imports.get(url).cloned()
-}
-
-/// The bytes of a `data:` URL (`data:[<mime>][;base64],<data>`).
-pub(crate) fn data_url(url: &str) -> Option<Vec<u8>> {
-    use base64::Engine as _;
-    let rest = url.strip_prefix("data:")?;
-    let (meta, data) = rest.split_once(',')?;
-    let bytes = percent_decode(data);
-    if meta.ends_with(";base64") {
-        let clean: Vec<u8> = bytes
-            .into_iter()
-            .filter(|c| !c.is_ascii_whitespace() && *c != b'=')
-            .collect();
-        base64::engine::general_purpose::STANDARD_NO_PAD
-            .decode(clean)
-            .ok()
-    } else {
-        Some(bytes)
-    }
-}
-
-fn percent_decode(s: &str) -> Vec<u8> {
-    let b = s.as_bytes();
-    let mut out = Vec::with_capacity(b.len());
-    let mut i = 0;
-    while i < b.len() {
-        let hex = |c: u8| (c as char).to_digit(16);
-        if b[i] == b'%'
-            && i + 2 < b.len()
-            && let (Some(h), Some(l)) = (hex(b[i + 1]), hex(b[i + 2]))
-        {
-            out.push((h * 16 + l) as u8);
-            i += 3;
-        } else {
-            out.push(b[i]);
-            i += 1;
-        }
-    }
-    out
 }
 
 /// The URLs a classic script passes to `importScripts` as string literals.
@@ -699,8 +660,8 @@ impl crate::Engine {
                 }
             }
         } else if url.starts_with("data:") {
-            match data_url(&url) {
-                Some(b) => Some(String::from_utf8_lossy(&b).into_owned()),
+            match pageon_net::data_url(&url) {
+                Some((_, b)) => Some(String::from_utf8_lossy(&b).into_owned()),
                 None => return fail(self, "the worker's data: URL is malformed".into()),
             }
         } else {
@@ -872,17 +833,5 @@ mod tests {
     fn literal_imports_are_found() {
         let src = "importScripts('a.js', \"b.js\");\nif (x) importScripts(`c.js`, url, `${d}.js`);";
         assert_eq!(literal_imports(src), ["a.js", "b.js", "c.js"]);
-    }
-
-    #[test]
-    fn data_urls_decode() {
-        assert_eq!(
-            data_url("data:text/javascript,a%20b").as_deref(),
-            Some(&b"a b"[..])
-        );
-        assert_eq!(
-            data_url("data:text/javascript;base64,YWI=").as_deref(),
-            Some(&b"ab"[..])
-        );
     }
 }

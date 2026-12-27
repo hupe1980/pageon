@@ -68,7 +68,14 @@ impl Server {
         let authority = uri.authority().ok_or_else(bad)?;
         let user = authority.as_str().rsplit_once('@').map(|(info, _)| {
             let (name, pass) = info.split_once(':').unwrap_or((info, ""));
-            (percent_decode(name), percent_decode(pass))
+            {
+                let decode = |s| {
+                    percent_encoding::percent_decode_str(s)
+                        .decode_utf8_lossy()
+                        .into_owned()
+                };
+                (decode(name), decode(pass))
+            }
         });
         let auth = user.as_ref().map(|(name, pass)| {
             use base64::Engine as _;
@@ -89,26 +96,6 @@ impl Server {
             user,
         })
     }
-}
-
-fn percent_decode(s: &str) -> String {
-    let b = s.as_bytes();
-    let mut out = Vec::with_capacity(b.len());
-    let mut i = 0;
-    while i < b.len() {
-        if b[i] == b'%'
-            && let Some(v) = s
-                .get(i + 1..i + 3)
-                .and_then(|h| u8::from_str_radix(h, 16).ok())
-        {
-            out.push(v);
-            i += 3;
-            continue;
-        }
-        out.push(b[i]);
-        i += 1;
-    }
-    String::from_utf8_lossy(&out).into_owned()
 }
 
 /// Proxies by scheme, with `NO_PROXY` exceptions.

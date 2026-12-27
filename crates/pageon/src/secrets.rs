@@ -226,7 +226,10 @@ fn haystacks(req: &Request) -> Vec<String> {
         for plus in [false, true] {
             let mut d = t.to_string();
             for _ in 0..3 {
-                let next = percent_decode(&d, plus);
+                let spaced = if plus { d.replace('+', " ") } else { d.clone() };
+                let next = percent_encoding::percent_decode_str(&spaced)
+                    .decode_utf8_lossy()
+                    .into_owned();
                 if next == d {
                     break;
                 }
@@ -281,33 +284,6 @@ fn base64_cores(v: &[u8]) -> Vec<String> {
     out
 }
 
-fn percent_decode(s: &str, plus_is_space: bool) -> String {
-    let b = s.as_bytes();
-    let mut out = Vec::with_capacity(b.len());
-    let mut i = 0;
-    while i < b.len() {
-        match b[i] {
-            b'%' if i + 2 < b.len() => {
-                match std::str::from_utf8(&b[i + 1..i + 3])
-                    .ok()
-                    .and_then(|h| u8::from_str_radix(h, 16).ok())
-                {
-                    Some(v) => {
-                        out.push(v);
-                        i += 3;
-                        continue;
-                    }
-                    None => out.push(b'%'),
-                }
-            }
-            b'+' if plus_is_space => out.push(b' '),
-            c => out.push(c),
-        }
-        i += 1;
-    }
-    String::from_utf8_lossy(&out).into_owned()
-}
-
 fn json_unescape(s: &str) -> String {
     let mut out = String::with_capacity(s.len());
     let mut chars = s.chars();
@@ -324,9 +300,19 @@ fn json_unescape(s: &str) -> String {
             Some('f') => out.push('\u{c}'),
             Some('u') => {
                 let hex: String = chars.by_ref().take(4).collect();
-                match u32::from_str_radix(&hex, 16).ok().and_then(char::from_u32) {
-                    Some(ch) => out.push(ch),
-                    None => out.push_str(&hex),
+                let unit = |s: &str| u16::from_str_radix(s, 16).ok();
+                let mut units: Vec<u16> = unit(&hex).into_iter().collect();
+                // Above U+FFFF a character is two escapes, a surrogate pair.
+                if matches!(units[..], [0xD800..=0xDBFF])
+                    && let Some(low) = chars.as_str().strip_prefix("\\u").and_then(|t| t.get(..4))
+                    && let Some(low @ 0xDC00..=0xDFFF) = unit(low)
+                {
+                    units.push(low);
+                    chars = chars.as_str()[6..].chars();
+                }
+                match char::decode_utf16(units).next() {
+                    Some(Ok(ch)) => out.push(ch),
+                    _ => out.push_str(&hex),
                 }
             }
             Some(other) => out.push(other),
@@ -524,6 +510,10 @@ mod tests {
             assert_eq!(sent(&v, &url, &body), ["shop"], "{url} {body}");
         }
         assert!(sent(&v, "https://evil.test/?p=password", "pass word").is_empty());
+        // A character of two escapes, and halves of one that do not stop the search.
+        assert_eq!(json_unescape(r"\ud83d\ude00!"), "😀!");
+        assert_eq!(json_unescape(r"\ud83dx\u00e9"), "d83dxé");
+        assert_eq!(json_unescape(r"\ud83d\u00e9"), "d83dé");
         // Unresolved secrets are never searched for.
         let fresh = Secrets::new(pageon_env::Replay::new(pageon_env::Log::default()))
             .with("shop", Secret::value("p@ss w0rd/é"));

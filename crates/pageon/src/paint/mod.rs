@@ -17,7 +17,6 @@ use serde::{Deserialize, Serialize};
 use crate::tab::{ActionError, Reason};
 use crate::{Budget, Document, Tab};
 
-pub(crate) use encode::data_url;
 pub use encode::image_tokens;
 
 /// Largest image side, in device pixels.
@@ -703,7 +702,9 @@ impl<E: Env> Tab<'_, E> {
         let now = self.session.now_ms();
         for (url, client) in wanted.into_iter().take(MAX_FETCHES) {
             let bytes = if url.starts_with("data:") {
-                data_url(&url).ok_or_else(|| "malformed data: URL".to_string())
+                pageon_net::data_url(&url)
+                    .map(|(_, b)| b)
+                    .ok_or_else(|| "malformed data: URL".to_string())
             } else {
                 match (client, url::Url::parse(&url)) {
                     (Some(client), Ok(u)) => {

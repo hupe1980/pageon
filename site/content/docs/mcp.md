@@ -85,8 +85,8 @@ The report belongs to the triggering call. Receipt lookups do not repeat it.
 
 If `browser_open` or `browser_tabs` fails before loading the new document and the sandbox remains active, the previous tab keeps its refs, form values and history. Read `structuredContent.error` before retrying.
 
-For a trusted local app, start the server with
-`pageon mcp --private-network loopback --origin http://localhost:3000`.
+For an app on this machine, start the server with `pageon mcp --local localhost:3000`: the agent may
+read and write there and reaches no other private address.
 Both `browser_open` and `browser_tabs` with action `new` accept bare hosts. A local host uses HTTP and other domains use HTTPS. Relative paths require `--allow-files` and use the server’s working directory.
 
 If a request needs a new permission, the tool error asks the operator to change

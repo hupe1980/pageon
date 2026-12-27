@@ -357,8 +357,8 @@ impl Config {
     }
 
     /// Refuses a write to a site after the agent read another site's content, unless the
-    /// approver approves it (see [`Policy::cross_site_writes`]).
-    pub fn cross_site_writes(mut self, refuse: bool) -> Self {
+    /// approver approves it (see [`Policy::refuse_cross_site_writes`]).
+    pub fn refuse_cross_site_writes(mut self, refuse: bool) -> Self {
         self.cross_site_writes = refuse;
         self
     }
@@ -599,7 +599,7 @@ impl Config {
         if self.hold_writes {
             policy = policy.hold_writes();
         }
-        policy = policy.cross_site_writes(self.cross_site_writes);
+        policy = policy.refuse_cross_site_writes(self.cross_site_writes);
         policy = match &self.guard {
             Some(Guard::Command(cmd)) => {
                 let guard = crate::CommandGuard::new(cmd.clone());
@@ -640,8 +640,9 @@ impl Config {
         let mut live = match self.profile {
             Profile::Agent => Live::new(limits),
             Profile::Crawler => Live::crawler(limits),
-            Profile::BrowserCompatible(platform) => Live::browser_compatible(limits, platform)
-                .map_err(|e| ConfigError::Profile(e.to_string()))?,
+            Profile::Chrome(platform) => {
+                Live::chrome(limits, platform).map_err(|e| ConfigError::Profile(e.to_string()))?
+            }
         };
         if let Some(p) = &self.proxy {
             live = live
@@ -657,7 +658,7 @@ impl Config {
                         path.display()
                     )));
                 }
-                (Profile::Agent | Profile::BrowserCompatible(_), crate::Purpose::Crawler) => {
+                (Profile::Agent | Profile::Chrome(_), crate::Purpose::Crawler) => {
                     return Err(ConfigError::Identity(format!(
                         "{}: this identity is for crawls; make a session identity with `pageon identity new --agent https://…`",
                         path.display()

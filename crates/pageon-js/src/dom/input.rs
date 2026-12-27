@@ -684,7 +684,7 @@ fn run_javascript_url(cx: &mut Cx<'_, '_, '_>, code: &str) {
     if cx.st().scripting_disabled() {
         return;
     }
-    let code = percent_decode(code);
+    let code = percent_encoding::percent_decode_str(code).decode_utf8_lossy();
     let scope = &mut *cx.scope;
     v8::tc_scope!(let tc, scope);
     if let Some(src) = v8::String::new(tc, &code) {
@@ -700,26 +700,6 @@ fn run_javascript_url(cx: &mut Cx<'_, '_, '_>, code: &str) {
             cx.realm.shared.borrow_mut().errors.push(err);
         }
     }
-}
-
-fn percent_decode(s: &str) -> String {
-    let b = s.as_bytes();
-    let mut out = Vec::with_capacity(b.len());
-    let mut i = 0;
-    while i < b.len() {
-        if b[i] == b'%'
-            && let Some(v) = s
-                .get(i + 1..i + 3)
-                .and_then(|h| u8::from_str_radix(h, 16).ok())
-        {
-            out.push(v);
-            i += 3;
-            continue;
-        }
-        out.push(b[i]);
-        i += 1;
-    }
-    String::from_utf8_lossy(&out).into_owned()
 }
 
 /// Asks for a navigation of this document (the last request of a task wins). A change of the

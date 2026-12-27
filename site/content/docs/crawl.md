@@ -149,7 +149,7 @@ Exit codes: 0 when the crawl ran (whatever its end reason), 2 for a refused comm
 
 ## MCP and Python
 
-Start the MCP server with `pageon mcp --tools core,crawl` to offer `browser_crawl`. It takes the same options except paths, and runs for at most one hour. Pages go to `--crawl-dir` (default `$XDG_CACHE_HOME/pageon/crawls/<host>`), and the result is a short summary with the directory, never the pages. `--crawl-identity FILE` signs the server's crawls. When the server limits origins, the site must be in its `--origin` or `--read-origin` list.
+Start the MCP server with `pageon mcp --tools core,crawl` to offer `browser_crawl`. It takes the same options except paths. `time_s` is 1 to 3600 seconds. Pages go to `--crawl-dir` (default `$XDG_CACHE_HOME/pageon/crawls/<host>`), and the result is a short summary with the directory, never the pages. `--crawl-identity FILE` signs the server's crawls. When the server limits origins, the site must be in its `--origin` or `--read-origin` list.
 
 ```python
 from pageon import Browser

@@ -7,7 +7,7 @@ use pageon::{LoadOptions, Replay, Viewport};
 
 const LINKED: pageon::Dump = pageon::Dump::Markdown(pageon::MarkdownOptions {
     links: pageon::MarkdownLinks::Definitions,
-    whole: false,
+    whole_page: false,
     hidden: false,
 });
 

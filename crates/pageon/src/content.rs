@@ -173,7 +173,11 @@ impl Env for BrokerEnv {
     }
 
     fn fetch_all(&self, reqs: &[Request]) -> Vec<Result<Response, NetError>> {
-        if reqs.len() > 1 && reqs.iter().all(|r| r.method == "GET" && r.body.is_empty()) {
+        if reqs.len() > 1
+            && reqs
+                .iter()
+                .all(|r| r.method == "GET" && !r.is_write() && r.body.is_empty())
+        {
             match self.ask(EnvCall::FetchAll(reqs.to_vec())) {
                 Ok(EnvReply::FetchAll(Some(all))) if all.len() == reqs.len() => return all,
                 Ok(EnvReply::FetchAll(None)) => {}

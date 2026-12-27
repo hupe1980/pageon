@@ -213,7 +213,7 @@ pub(crate) fn refused_vendor(r: &pageon_net::RequestEntry) -> Option<(&'static s
     };
     let p = provider(&r.url)?;
     let origin = Url::parse(&r.url).ok()?.origin().ascii_serialization();
-    let flag = if crate::policy::is_write(&r.method) {
+    let flag = if !matches!(r.method.as_str(), "GET" | "HEAD" | "OPTIONS") {
         "--origin"
     } else {
         "--read-origin"

@@ -49,15 +49,6 @@ impl Dom {
         let _ = serialize(&mut out, &View { dom: self, id }, opts);
         String::from_utf8(out).unwrap_or_default()
     }
-
-    /// Serializes the children of a node (innerHTML).
-    pub fn inner_html(&self, id: NodeId) -> String {
-        let mut out = String::new();
-        for c in self.serialized_children(id) {
-            out.push_str(&self.to_html(c));
-        }
-        out
-    }
 }
 
 impl Serialize for View<'_> {

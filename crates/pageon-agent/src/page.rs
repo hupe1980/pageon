@@ -54,18 +54,6 @@ impl Rect {
     }
 }
 
-/// The computed styles pageon captures (in capture order).
-pub const STYLE_NAMES: [&str; 8] = [
-    "display",
-    "visibility",
-    "opacity",
-    "pointer-events",
-    "cursor",
-    "position",
-    "z-index",
-    "overflow",
-];
-
 /// Layout of one DOM node.
 #[derive(Debug, Clone, Default)]
 pub struct Layout<'a> {

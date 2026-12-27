@@ -17,7 +17,7 @@ pub enum Profile {
     Crawler,
     /// Chrome 159 on a desktop platform, coherent across TLS, HTTP/2, headers, client hints
     /// and the values scripts read (the network layer needs the `chrome` feature).
-    BrowserCompatible(Platform),
+    Chrome(Platform),
 }
 
 /// The desktop platform the Chrome profile runs on.
@@ -122,7 +122,7 @@ impl std::str::FromStr for Platform {
     }
 }
 
-/// The Chrome the browser-compatible profile pins (moving it is a bump of these and the
+/// The Chrome the Chrome profile pins (moving it is a bump of these and the
 /// coherence test's values).
 pub mod chrome {
     /// Major version.
@@ -382,7 +382,7 @@ impl Profile {
         match self {
             Self::Agent => "agent".into(),
             Self::Crawler => "crawler".into(),
-            Self::BrowserCompatible(p) => format!("chrome:{}", p.as_str()),
+            Self::Chrome(p) => format!("chrome:{}", p.as_str()),
         }
     }
 
@@ -391,13 +391,13 @@ impl Profile {
     pub fn robots_tokens(self) -> &'static [&'static str] {
         match self {
             Self::Crawler => &["pageon-crawler", "pageon"],
-            Self::Agent | Self::BrowserCompatible(_) => &["pageon"],
+            Self::Agent | Self::Chrome(_) => &["pageon"],
         }
     }
 
     /// The Chrome profile on the machine's own platform.
     pub fn chrome() -> Self {
-        Self::BrowserCompatible(Platform::host())
+        Self::Chrome(Platform::host())
     }
 
     /// The `user-agent` header and `navigator.userAgent`.
@@ -405,7 +405,7 @@ impl Profile {
         match self {
             Self::Agent => crate::user_agent(),
             Self::Crawler => crate::crawler_user_agent(),
-            Self::BrowserCompatible(p) => format!(
+            Self::Chrome(p) => format!(
                 "Mozilla/5.0 ({}) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/{}.0.0.0 Safari/537.36",
                 p.ua_os(),
                 chrome::MAJOR
@@ -417,7 +417,7 @@ impl Profile {
     pub fn client_hints(self) -> Vec<(&'static str, String)> {
         match self {
             Self::Agent | Self::Crawler => Vec::new(),
-            Self::BrowserCompatible(p) => vec![
+            Self::Chrome(p) => vec![
                 (
                     "sec-ch-ua",
                     brand_header(&chrome_brands(chrome::MAJOR, None)),
@@ -438,7 +438,7 @@ impl Profile {
                 webdriver: true,
                 ua_data: None,
             },
-            Self::BrowserCompatible(p) => Navigator {
+            Self::Chrome(p) => Navigator {
                 user_agent: self.user_agent(),
                 platform: p.navigator_platform(),
                 vendor: chrome::VENDOR,
@@ -480,8 +480,8 @@ impl std::str::FromStr for Profile {
         match s.split_once(':') {
             None if s == "agent" => Ok(Self::Agent),
             None if s == "crawler" => Ok(Self::Crawler),
-            None if s == "chrome" || s == "browser-compatible" => Ok(Self::chrome()),
-            Some(("chrome" | "browser-compatible", p)) => Ok(Self::BrowserCompatible(p.parse()?)),
+            None if s == "chrome" => Ok(Self::chrome()),
+            Some(("chrome", p)) => Ok(Self::Chrome(p.parse()?)),
             _ => Err(format!("unknown profile {s:?}: use agent or chrome")),
         }
     }
@@ -601,7 +601,7 @@ mod tests {
             (Platform::Macos, "Mac OS X", "MacIntel", "macOS"),
             (Platform::Linux, "Linux", "Linux", "Linux"),
         ] {
-            let p = Profile::BrowserCompatible(platform);
+            let p = Profile::Chrome(platform);
             let n = p.navigator();
             assert_eq!(n.user_agent, p.user_agent());
             assert!(n.user_agent.contains(os) && n.user_agent.contains("Chrome/159.0.0.0"));
@@ -616,10 +616,6 @@ mod tests {
         }
         let a = Profile::Agent.navigator();
         assert!(a.webdriver && a.ua_data.is_none() && Profile::Agent.client_hints().is_empty());
-        assert_eq!(
-            "browser-compatible".parse::<Profile>(),
-            Ok(Profile::chrome())
-        );
         assert_eq!("chrome".parse::<Profile>(), Ok(Profile::chrome()));
         assert!("chrome:beos".parse::<Profile>().is_err());
         let c = Profile::Crawler;

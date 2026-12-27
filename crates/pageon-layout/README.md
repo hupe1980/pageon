@@ -85,7 +85,7 @@ Known limits include
 - **Font coverage** is partial. Shared Han characters use Japanese forms. Emoji are monochrome.
 - **Images** with a source use declared sizes or a placeholder until paint. An inline
   image without a source can show its alternative text and a small square marker.
-- **`@import`** and web fonts are not loaded; `position: sticky` lays out as `relative`.
+- **Web fonts** are not loaded; `position: sticky` lays out as `relative`.
 
 Shadow trees render as the flat tree (slots, `:host`, `::slotted`, `::part`).
 The caller keeps scroll positions for the viewport and scroll containers. Scrolling the

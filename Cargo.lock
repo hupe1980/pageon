@@ -2423,6 +2423,7 @@ dependencies = [
  "pageon-layout",
  "pageon-net",
  "pageon-pdf",
+ "percent-encoding",
  "procage",
  "pulldown-cmark",
  "roxmltree",
@@ -2470,7 +2471,6 @@ dependencies = [
  "fancy-regex 0.22.0",
  "foldhash",
  "html5ever",
- "insta",
  "markup5ever_rcdom",
  "url",
 ]
@@ -2513,6 +2513,7 @@ dependencies = [
  "pageon-layout",
  "pageon-net",
  "pageon-style",
+ "percent-encoding",
  "rand_core 0.10.1",
  "roxmltree",
  "selectors",
@@ -2568,6 +2569,7 @@ dependencies = [
 name = "pageon-net"
 version = "0.13.0"
 dependencies = [
+ "data-url",
  "pageon-env",
  "psl",
  "serde",
@@ -2626,9 +2628,9 @@ dependencies = [
  "foreign-types",
  "futures-util",
  "http",
- "http-body",
  "http-body-util",
  "http2",
+ "percent-encoding",
  "rustls",
  "serde_json",
  "tokio",

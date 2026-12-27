@@ -217,7 +217,7 @@ fn network_flags() {
         "https://a.test/",
         "--replay",
         &rec,
-        "--cookies",
+        "--state",
         "/nonexistent/state.json",
     ]);
     assert_eq!(code, 3);

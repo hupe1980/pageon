@@ -13,7 +13,7 @@ use crate::{LoadOptions, SandboxOptions, Surface};
 /// The arguments `browser_crawl` takes; any other is refused.
 const ARGS: &[&str] = &[
     "url", "limit", "depth", "time_s", "prefix", "exclude", "scripts", "map", "query", "external",
-    "warc", "extract",
+    "warc", "extract", "hidden",
 ];
 
 /// What the server crawls with, before the session's load options are known.
@@ -76,7 +76,8 @@ pub(super) fn definition() -> Value {
             "query": {"type": "string", "maxLength": 200, "description": "Relevant pages first"},
             "external": {"type": "boolean", "description": "Linked other sites, one hop"},
             "warc": {"type": "boolean", "description": "WARC archive"},
-            "extract": {"type": "object", "description": "Schema: records to data.jsonl"}
+            "extract": {"type": "object", "description": "Schema: records to data.jsonl"},
+            "hidden": {"type": "boolean", "description": "Mark text not shown"}
         }),
         &["url"],
         json!({"readOnlyHint": true, "destructiveHint": false, "idempotentHint": true, "openWorldHint": true}),
@@ -107,7 +108,7 @@ pub(super) fn call(
     {
         return error(
             format!("browser_crawl takes no argument {k:?}"),
-            "the crawl directory is the server's (--crawl-dir); give url, limit, depth, time_s, prefix, exclude, scripts, map, query, external, warc or extract",
+            "the crawl directory is the server's (--crawl-dir); give url, limit, depth, time_s, prefix, exclude, scripts, map, query, external, warc, extract or hidden",
         );
     }
     let Some(url) = args["url"].as_str() else {
@@ -130,6 +131,13 @@ pub(super) fn call(
     }
     .replace([':', '[', ']'], "_");
     let int = |k: &str, default: u64| args[k].as_u64().unwrap_or(default);
+    let time_s = int("time_s", 600);
+    if !(1..=3600).contains(&time_s) {
+        return error(
+            format!("time_s {time_s} is out of range"),
+            "give 1 to 3600 seconds; `pageon crawl --time` takes up to 24h",
+        );
+    }
     let options = CrawlOptions {
         start,
         prefix: args["prefix"].as_str().map(str::to_string),
@@ -141,7 +149,7 @@ pub(super) fn call(
             .collect(),
         limit: int("limit", 100) as usize,
         depth: int("depth", 3) as u32,
-        time: std::time::Duration::from_secs(int("time_s", 600).min(3600)),
+        time: std::time::Duration::from_secs(time_s),
         scripts: match args["scripts"].as_str() {
             Some("on") => Scripts::On,
             Some("off") => Scripts::Off,
@@ -156,7 +164,7 @@ pub(super) fn call(
         external: args["external"].as_bool().unwrap_or(false),
         warc: args["warc"].as_bool().unwrap_or(false),
         extract: args.get("extract").cloned(),
-        hidden: false,
+        hidden: args["hidden"].as_bool().unwrap_or(false),
     };
     let limit = options.limit;
     let mut progress = |p: &crate::crawl::Progress<'_>| {
