@@ -6,7 +6,7 @@ use std::io;
 use html5ever::QualName;
 use html5ever::serialize::{Serialize, SerializeOpts, Serializer, TraversalScope, serialize};
 
-use crate::dom::{Dom, NodeData, NodeId};
+use crate::dom::{Dom, Namespace, NodeData, NodeId};
 
 struct View<'a> {
     dom: &'a Dom,
@@ -40,6 +40,24 @@ impl Dom {
             Some(_) => TraversalScope::IncludeNode,
             None => return String::new(),
         };
+        self.serialized(id, scope)
+    }
+
+    /// Serializes what is in a node (`innerHTML`). The text of a `<script>`, `<style>` or
+    /// another element whose text is raw stays as it is: templates are kept there.
+    pub fn inner_html(&self, id: NodeId) -> String {
+        let name = match self.get(id) {
+            // An SVG `<style>` is none of them.
+            Some(n) if n.namespace() == Some(Namespace::Html) => match &n.data {
+                NodeData::Element { name, .. } => Some(name.clone()),
+                _ => None,
+            },
+            _ => None,
+        };
+        self.serialized(id, TraversalScope::ChildrenOnly(name))
+    }
+
+    fn serialized(&self, id: NodeId, scope: TraversalScope) -> String {
         let mut out = Vec::new();
         let opts = SerializeOpts {
             traversal_scope: scope,

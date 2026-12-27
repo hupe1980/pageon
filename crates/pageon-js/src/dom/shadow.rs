@@ -132,9 +132,7 @@ pub mod shadow_root {
     }
 
     pub fn get_inner_html(cx: &mut Cx<'_, '_, '_>, this: Obj) -> R<String> {
-        let id = this.node()?;
-        let dom = cx.dom();
-        Ok(dom.children(id).map(|c| dom.to_html(c)).collect())
+        Ok(cx.dom().inner_html(this.node()?))
     }
 
     /// Parsed in the context of the host, as HTML specifies.

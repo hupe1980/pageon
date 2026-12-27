@@ -451,16 +451,7 @@ pub mod element {
     }
 
     pub fn get_inner_html(cx: &mut Cx<'_, '_, '_>, this: Obj) -> R<String> {
-        let id = this.node()?;
-        let dom = cx.dom();
-        let holder = match dom.get(id).map(|n| &n.data) {
-            Some(NodeData::Element {
-                template_contents: Some(t),
-                ..
-            }) => *t,
-            _ => id,
-        };
-        Ok(dom.children(holder).map(|c| dom.to_html(c)).collect())
+        Ok(cx.dom().inner_html(this.node()?))
     }
 
     pub fn set_inner_html(cx: &mut Cx<'_, '_, '_>, this: Obj, html: String) -> R<()> {
