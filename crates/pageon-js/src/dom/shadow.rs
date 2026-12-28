@@ -73,6 +73,90 @@ pub(crate) mod element_shadow {
     }
 }
 
+/// `getHTML(options)`: what is in `id`, with the shadow trees that were asked for.
+pub(crate) fn html_of(
+    cx: &Cx<'_, '_, '_>,
+    id: NodeId,
+    options: crate::generated::GetHTMLOptions,
+) -> R<String> {
+    let asked = options
+        .shadow_roots
+        .into_iter()
+        .map(Obj::node)
+        .collect::<R<Vec<_>>>()?;
+    let dom = cx.dom();
+    let all = options.serializable_shadow_roots;
+    Ok(dom.inner_html_with(id, |root| {
+        asked.contains(&root)
+            || (all
+                && matches!(
+                    dom.get(root).map(|n| &n.data),
+                    Some(NodeData::ShadowRoot {
+                        serializable: true,
+                        ..
+                    })
+                ))
+    }))
+}
+
+/// Attaches the shadow roots that `<template shadowrootmode>` below `top` state.
+pub(crate) fn attach_written(cx: &mut Cx<'_, '_, '_>, top: NodeId) -> R<()> {
+    let mut todo = vec![top];
+    while let Some(under) = todo.pop() {
+        let templates: Vec<NodeId> = {
+            let dom = cx.dom();
+            dom.traverse(under)
+                .filter_map(|e| match e {
+                    pageon_dom::Edge::Enter(n) => Some(n),
+                    pageon_dom::Edge::Leave(_) => None,
+                })
+                .filter(|&n| {
+                    dom.get(n).is_some_and(|t| {
+                        t.is_html("template") && t.attr("shadowrootmode").is_some()
+                    })
+                })
+                .collect()
+        };
+        for t in templates {
+            let mut dom = cx.dom_mut();
+            let Some(host) = dom.parent(t) else { continue };
+            let Some((init, contents)) = dom.get(t).and_then(|n| {
+                let has = |a: &str| n.attr(a).is_some();
+                let mode = match n.attr("shadowrootmode")?.to_ascii_lowercase().as_str() {
+                    "open" => ShadowMode::Open,
+                    "closed" => ShadowMode::Closed,
+                    _ => return None,
+                };
+                let init = ShadowInit {
+                    mode,
+                    delegates_focus: has("shadowrootdelegatesfocus"),
+                    clonable: has("shadowrootclonable"),
+                    serializable: has("shadowrootserializable"),
+                    slot_assignment: SlotAssignment::Named,
+                };
+                match &n.data {
+                    NodeData::Element {
+                        template_contents, ..
+                    } => Some((init, (*template_contents)?)),
+                    _ => None,
+                }
+            }) else {
+                continue;
+            };
+            let Ok(root) = dom.attach_shadow(host, init) else {
+                continue;
+            };
+            let kids: Vec<NodeId> = dom.children(contents).collect();
+            for k in kids {
+                let _ = dom.append(root, k);
+            }
+            let _ = dom.detach(t);
+            todo.push(root);
+        }
+    }
+    Ok(())
+}
+
 /// `ShadowRoot`.
 pub mod shadow_root {
     use super::*;
@@ -133,6 +217,24 @@ pub mod shadow_root {
 
     pub fn get_inner_html(cx: &mut Cx<'_, '_, '_>, this: Obj) -> R<String> {
         Ok(cx.dom().inner_html(this.node()?))
+    }
+
+    pub fn get_html(
+        cx: &mut Cx<'_, '_, '_>,
+        this: Obj,
+        options: crate::generated::GetHTMLOptions,
+    ) -> R<String> {
+        html_of(cx, this.node()?, options)
+    }
+
+    pub fn set_html_unsafe(
+        cx: &mut Cx<'_, '_, '_>,
+        this: Obj,
+        html: String,
+        _options: crate::cv::Value,
+    ) -> R<()> {
+        set_inner_html(cx, this, html)?;
+        attach_written(cx, this.node()?)
     }
 
     /// Parsed in the context of the host, as HTML specifies.

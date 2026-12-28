@@ -162,6 +162,49 @@ pub mod element {
         ))
     }
 
+    pub fn get_part(cx: &mut Cx<'_, '_, '_>, this: Obj) -> R<Obj> {
+        let id = this.node()?;
+        let slot = Slot::TokenList(id, "part");
+        Ok(super::super::same(
+            cx,
+            id,
+            "part",
+            Iface::DOMTokenList,
+            slot,
+        ))
+    }
+
+    pub fn set_pointer_capture(cx: &mut Cx<'_, '_, '_>, this: Obj, pointer: i32) -> R<()> {
+        crate::dom::pointer::set(cx, this.node()?, pointer)
+    }
+
+    pub fn release_pointer_capture(cx: &mut Cx<'_, '_, '_>, this: Obj, pointer: i32) -> R<()> {
+        crate::dom::pointer::release(cx, this.node()?, pointer)
+    }
+
+    pub fn has_pointer_capture(cx: &mut Cx<'_, '_, '_>, this: Obj, pointer: i32) -> R<bool> {
+        Ok(crate::dom::pointer::has(cx, this.node()?, pointer))
+    }
+
+    pub fn get_html(
+        cx: &mut Cx<'_, '_, '_>,
+        this: Obj,
+        options: crate::generated::GetHTMLOptions,
+    ) -> R<String> {
+        crate::dom::shadow::html_of(cx, this.node()?, options)
+    }
+
+    /// `innerHTML = html` that also attaches the shadow roots written in it.
+    pub fn set_html_unsafe(
+        cx: &mut Cx<'_, '_, '_>,
+        this: Obj,
+        html: String,
+        _options: crate::cv::Value,
+    ) -> R<()> {
+        set_inner_html(cx, this, html)?;
+        crate::dom::shadow::attach_written(cx, this.node()?)
+    }
+
     pub fn get_attributes(cx: &mut Cx<'_, '_, '_>, this: Obj) -> R<Obj> {
         let id = this.node()?;
         Ok(super::super::same(

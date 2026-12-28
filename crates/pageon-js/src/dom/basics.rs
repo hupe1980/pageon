@@ -1,7 +1,7 @@
 //! Globals sites read at startup: `screen`, the `CSS` namespace, `DOMParser` and
 //! `createHTMLDocument` (inert documents), `MessageChannel`, `InputEvent`.
 
-use pageon_dom::{NodeData, NodeId, ParseOptions};
+use pageon_dom::{NodeData, NodeId};
 
 use crate::cv::{Cx, Error, Obj, R, Value};
 use crate::generated::{Iface, InputEventInit};
@@ -92,7 +92,7 @@ pub mod css {
 /// A new document in the realm's arena, never connected to the realm's own: no browsing
 /// context, so nothing in it runs, loads or lays out. Its scripts are marked already started.
 pub(crate) fn inert_document(cx: &Cx<'_, '_, '_>, html: &str) -> NodeId {
-    let parsed = pageon_dom::parse_document(html, ParseOptions { scripting: false });
+    let parsed = pageon_dom::parse_inert(html);
     let mut dom = cx.dom_mut();
     let doc = dom.create(NodeData::Document);
     let mut kids = Vec::new();

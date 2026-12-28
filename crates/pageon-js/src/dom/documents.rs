@@ -70,6 +70,17 @@ pub(crate) fn qualified(ns: Option<&str>, qname: &str) -> html5ever::QualName {
 
 /// `Document`.
 pub mod document {
+    /// A document no browser shows, with the shadow roots written in it.
+    pub fn parse_html_unsafe(
+        cx: &mut Cx<'_, '_, '_>,
+        html: String,
+        _options: crate::cv::Value,
+    ) -> R<Obj> {
+        let doc = crate::dom::basics::inert_document(cx, &html);
+        crate::dom::shadow::attach_written(cx, doc)?;
+        Ok(Obj::Node(doc))
+    }
+
     pub fn create_range(cx: &mut Cx<'_, '_, '_>, this: Obj) -> R<Obj> {
         let doc = doc_of(cx, this);
         let p = pageon_dom::Boundary::new(doc, 0);

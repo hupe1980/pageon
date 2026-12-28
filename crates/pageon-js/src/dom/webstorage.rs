@@ -99,3 +99,59 @@ pub mod window_session_storage {
         Ok(storage_object(cx, "sessionStorage", false))
     }
 }
+
+/// `StorageEvent`: pages make them to tell their own parts of a change.
+pub mod storage_event {
+    use super::*;
+    use crate::generated::StorageEventInit;
+    use crate::realm::{EventData, StorageChange};
+
+    pub fn constructor(cx: &mut Cx<'_, '_, '_>, ty: String, init: StorageEventInit) -> R<Obj> {
+        let data = EventData {
+            ty,
+            bubbles: init.bubbles,
+            cancelable: init.cancelable,
+            composed: init.composed,
+            initialized: true,
+            time: crate::dom::event_now(cx),
+            storage: Some(Box::new(StorageChange {
+                key: init.key,
+                old: init.old_value,
+                new: init.new_value,
+                url: init.url,
+                area: init.storage_area,
+            })),
+            ..EventData::default()
+        };
+        Ok(cx.alloc(Iface::StorageEvent, Slot::Event(Box::new(data))))
+    }
+
+    fn change<T>(cx: &Cx<'_, '_, '_>, this: Obj, f: impl FnOnce(&StorageChange) -> T) -> R<T> {
+        match cx.st().slot(this.slab()?) {
+            Some(Slot::Event(e)) => {
+                Ok(f(e.storage.as_deref().unwrap_or(&StorageChange::default())))
+            }
+            _ => Err(Error::Type("Illegal invocation".into())),
+        }
+    }
+
+    pub fn get_key(cx: &mut Cx<'_, '_, '_>, this: Obj) -> R<Option<String>> {
+        change(cx, this, |c| c.key.clone())
+    }
+
+    pub fn get_old_value(cx: &mut Cx<'_, '_, '_>, this: Obj) -> R<Option<String>> {
+        change(cx, this, |c| c.old.clone())
+    }
+
+    pub fn get_new_value(cx: &mut Cx<'_, '_, '_>, this: Obj) -> R<Option<String>> {
+        change(cx, this, |c| c.new.clone())
+    }
+
+    pub fn get_url(cx: &mut Cx<'_, '_, '_>, this: Obj) -> R<String> {
+        change(cx, this, |c| c.url.clone())
+    }
+
+    pub fn get_storage_area(cx: &mut Cx<'_, '_, '_>, this: Obj) -> R<Option<Obj>> {
+        change(cx, this, |c| c.area)
+    }
+}

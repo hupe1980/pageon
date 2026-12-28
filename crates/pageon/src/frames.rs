@@ -251,6 +251,35 @@ impl Page {
         }
     }
 
+    /// Shows the empty frames that scripts have put something into, as text editors and
+    /// advertisements do: their documents run in the engine of the document around them.
+    fn show_made(&self, doc: &mut Document) {
+        if let Some(live) = doc.live.clone() {
+            let number = live.engine.borrow().id();
+            let made: Vec<(u32, NodeId, usize)> = {
+                let tree = self.frames.borrow();
+                (0..)
+                    .zip(&tree.entries)
+                    .filter(|(c, e)| {
+                        e.parent == Some(doc.context)
+                            && e.engine == number
+                            && doc.frames.iter().all(|f| f.context != *c)
+                    })
+                    .filter_map(|(c, e)| Some((c, e.owner?, e.realm?)))
+                    .collect()
+            };
+            for (context, owner, realm) in made {
+                doc.frames
+                    .extend(made_frame(doc, &live, context, owner, realm));
+            }
+        }
+        for f in &mut doc.frames {
+            if let Some(d) = f.document.as_deref_mut() {
+                self.show_made(d);
+            }
+        }
+    }
+
     /// The window of the frame that `owner`, an `<iframe>` of the document `parent`, holds.
     fn context_of(&self, parent: u32, owner: NodeId) -> Option<u32> {
         let f = self.frames.borrow();
@@ -717,6 +746,65 @@ fn address(doc: &Document, owner: NodeId, around: &Around) -> String {
     }
 }
 
+/// The frame of an `<iframe>` whose empty document scripts have filled; `None` while there is
+/// nothing in it.
+fn made_frame(
+    doc: &Document,
+    around: &crate::LiveDoc,
+    context: u32,
+    owner: NodeId,
+    realm: usize,
+) -> Option<Frame> {
+    let r = around.engine.borrow().realm(realm).cloned()?;
+    let filled = {
+        let dom = r.dom.borrow();
+        let html = dom
+            .children(dom.root())
+            .find(|&c| dom.get(c).is_some_and(|n| n.is_html("html")));
+        let body = html.and_then(|h| {
+            dom.children(h)
+                .find(|&c| dom.get(c).is_some_and(|n| n.is_html("body")))
+        });
+        body.is_some_and(|b| {
+            dom.first_child(b).is_some()
+                || dom
+                    .get(b)
+                    .is_some_and(|n| n.attr("contenteditable").is_some())
+        })
+    };
+    if !filled || !pageon_js::frames::blank(doc.dom(), owner) {
+        return None;
+    }
+    let url = "about:blank";
+    let mut child = crate::parse_without_frames("", url);
+    let (client, origin) = {
+        let st = r.st.borrow();
+        (st.client.clone(), st.origin.clone())
+    };
+    child.client = Some(client);
+    child.context = context;
+    child.loaded_at = doc.loaded_at;
+    child.window.set(doc.layout().frame_window(owner));
+    child.live = Some(Rc::new(crate::LiveDoc {
+        engine: around.engine.clone(),
+        realm,
+        dom: r.dom.clone(),
+        load_pending: std::cell::Cell::new(false),
+    }));
+    crate::tab::refresh(&mut child);
+    Some(Frame {
+        owner,
+        url: url.into(),
+        origin,
+        state: FrameState::Loaded,
+        document: Some(Box::new(child)),
+        context,
+        load: 0,
+        told: true,
+        looked: true,
+    })
+}
+
 /// Loads the document of one `<iframe>` of `doc`: where `by` sends it, or its `srcdoc` or
 /// `src`. `None`: the address was a file, which the tab keeps; the frame stays as it is.
 fn load_one(
@@ -915,6 +1003,7 @@ pub(crate) fn run(
         if std::mem::take(&mut page.frames.borrow_mut().wants) {
             crate::tab::refresh(root);
             page.prune(root, env);
+            page.show_made(root);
             if let Some(by) = page.tab_goes() {
                 went.tab = Some(by);
                 break;
@@ -953,6 +1042,7 @@ pub(crate) fn run(
         }
     }
     crate::tab::refresh(root);
+    page.show_made(root);
     went
 }
 

@@ -526,10 +526,10 @@ def test_several_steps_in_one_call(tmp_path: Path, sandbox: bool) -> None:
 @pytest.mark.parametrize("sandbox", [True, False])
 def test_a_popup_is_a_tab_until_it_closes_itself(tmp_path: Path, sandbox: bool) -> None:
     shop = (
-        "<button onclick=\"open('https://id.test/')\">Sign in</button><p id=o>out</p>"
+        "<button onclick=\"window.open('https://id.test/')\">Sign in</button><p id=o>out</p>"
         "<script>onmessage = e => o.textContent = e.data</script>"
     )
-    login = "<button onclick=\"opener.postMessage('signed in', '*'); close()\">Go on</button>"
+    login = "<button onclick=\"opener.postMessage('signed in', '*'); window.close()\">Go on</button>"
     log = {
         "version": 1,
         "user_agent": "",

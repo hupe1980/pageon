@@ -50,7 +50,11 @@ impl std::fmt::Debug for Parser {
 impl Parser {
     /// A parser for a new document.
     pub fn new(options: ParseOptions) -> Self {
-        let dom = Rc::new(RefCell::new(Dom::new()));
+        Self::over(Rc::new(RefCell::new(Dom::new())), options)
+    }
+
+    /// A parser that writes into `dom`, a document that is empty.
+    pub fn over(dom: Rc<RefCell<Dom>>, options: ParseOptions) -> Self {
         dom.borrow_mut().scripting = options.scripting;
         let o = opts(options);
         let builder = TreeBuilder::new(

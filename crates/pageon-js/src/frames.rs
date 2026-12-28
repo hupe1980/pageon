@@ -446,6 +446,29 @@ fn local_realm(cx: &Cx<'_, '_, '_>, frames: &Frames, context: u32) -> Option<Rc<
     sh.realms.get(e.realm?)?.upgrade()
 }
 
+/// The address that a document takes on when scripts write it: an empty frame that of the
+/// document around it, as its writer is in it.
+pub(crate) fn writer_url(cx: &Cx<'_, '_, '_>) -> Option<String> {
+    let mut url = cx.st().url.clone();
+    let (frames, mut at) = cx.st().frame.clone()?;
+    let frames = frames.borrow();
+    while url == "about:blank" {
+        at = frames.entries.get(at as usize)?.parent?;
+        url.clone_from(&local_realm(cx, &frames, at)?.st.borrow().url);
+    }
+    Some(url)
+}
+
+/// The `<iframe>` that holds the document of `realm`, with the realm it is in, if this engine
+/// runs both.
+pub(crate) fn owner_of(realm: &Realm) -> Option<(usize, NodeId)> {
+    let (frames, own) = realm.st.borrow().frame.clone()?;
+    let frames = frames.borrow();
+    let e = frames.entries.get(own as usize)?;
+    let around = frames.entries.get(e.parent? as usize)?;
+    (around.engine == e.engine).then_some((around.realm?, e.owner?))
+}
+
 /// The child frame of `context` named `name` (`frames[name]`; never for an empty name).
 fn named_child(cx: &mut Cx<'_, '_, '_>, context: u32, name: &str) -> Option<u32> {
     if name.is_empty() {

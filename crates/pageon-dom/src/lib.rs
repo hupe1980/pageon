@@ -34,7 +34,7 @@ pub use dom::{
 pub use parser::{Parser, Step};
 pub use ranges::{Boundary, Direction, Position, RangeId};
 pub use shadow::{AttachError, Composed, ShadowInit, ShadowMode, SlotAssignment, is_custom_name};
-pub use sink::{ParseOptions, parse_document, parse_fragment};
+pub use sink::{ParseOptions, parse_document, parse_fragment, parse_inert};
 
 /// HTML's rules for parsing integers (leading whitespace, sign, digits).
 pub fn parse_integer(s: &str) -> Option<i64> {

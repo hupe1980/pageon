@@ -9,7 +9,7 @@ const PAGES: Record<string, string> = {
     <article><h2>Floor lamp</h2><a href=/lamp/2>More</a></article>
     <p id=out></p><form action=/hello method=get><input name=who aria-label=Name><button>Send</button></form>
     <script type=application/ld+json>{"@type":"Product","offers":{"price":999}}</script>
-    <link rel=alternate hreflang=de href=/de><button onclick="open('/lamp/2')">Window</button>
+    <link rel=alternate hreflang=de href=/de><button onclick="window.open('/lamp/2')">Window</button>
     <button>Nothing</button><button onclick="alert(1);fetch('/save',{method:'POST',body:'x'})">Save</button>`,
   "/lamp/1": "<title>Desk lamp</title><h1>Desk lamp</h1>",
   "/lamp/2": "<title>Floor lamp</title><h1>Floor lamp – ünïcödé 灯</h1>",

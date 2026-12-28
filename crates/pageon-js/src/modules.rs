@@ -132,6 +132,11 @@ pub enum ScriptJob {
         /// Its URL.
         url: String,
     },
+    /// What `document.write` put into the document of a realm after it was parsed.
+    Written {
+        /// Realm.
+        realm: usize,
+    },
     /// A `Worker` to start: its handle in the owner realm.
     Worker {
         /// The realm that created it.
@@ -626,6 +631,39 @@ pub(crate) fn inserted(cx: &Cx<'_, '_, '_>, nodes: &[NodeId]) {
             realm: cx.realm.id,
             node,
         });
+    }
+}
+
+/// The scripts of written text, in its order. One without `src` runs in the call that wrote
+/// it, unless scripts before it still load.
+pub(crate) fn written(cx: &Cx<'_, '_, '_>, scripts: &[NodeId]) {
+    let dom = cx.dom();
+    let mut st = cx.st();
+    if st.scripting_disabled() {
+        return;
+    }
+    let realm = cx.realm.id;
+    let mut sh = cx.realm.shared.borrow_mut();
+    for &node in scripts {
+        let Some(el) = dom.get(node) else { continue };
+        let kind = script_kind(el);
+        let src = el.attr("src").is_some();
+        let empty = !src && crate::dom::text_content(&dom, node).is_empty();
+        if kind == ScriptKind::Data || empty || !st.started_scripts.insert(node) {
+            continue;
+        }
+        st.by_parser.insert(node);
+        let ordered = kind == ScriptKind::Classic
+            && el.attr("nomodule").is_none()
+            && !(src && el.attr("async").is_some());
+        if ordered && !src && !sh.in_order.iter().any(|&(at, _)| at == realm) {
+            st.inserted_scripts.push(node);
+            continue;
+        }
+        if ordered {
+            sh.in_order.push_back((realm, node));
+        }
+        sh.scripts.push_back(ScriptJob::Element { realm, node });
     }
 }
 
@@ -1146,6 +1184,7 @@ impl Engine {
                     json,
                     resolver,
                 } => self.run_import(realm, &url, json, resolver, env),
+                ScriptJob::Written { realm } => self.run_written(realm),
                 ScriptJob::Worker { owner, handle } => self.start_worker(owner, handle, env),
                 ScriptJob::Link { realm, node } => self.run_link(realm, node, env),
                 ScriptJob::Sheet { realm, url } => self.run_import_rule(realm, url, env),
@@ -1281,6 +1320,11 @@ impl Engine {
             sh.in_order.retain(|k| *k != key);
             let held = std::mem::take(&mut sh.held);
             sh.scripts.extend(held);
+            drop(sh);
+            if self.writes_wait(realm) {
+                let mut sh = self.shared.borrow_mut();
+                sh.scripts.push_back(ScriptJob::Written { realm });
+            }
         }
     }
 
@@ -1289,7 +1333,8 @@ impl Engine {
         let Some(r) = self.realm(realm).cloned() else {
             return;
         };
-        let pass = pass_of(&r.dom.borrow(), node, false);
+        let parsed = r.st.borrow().by_parser.contains(&node);
+        let pass = pass_of(&r.dom.borrow(), node, parsed);
         let (src, base, net, client) = {
             let st = r.st.borrow();
             let src = r
@@ -1316,7 +1361,8 @@ impl Engine {
         let Some(r) = self.realm(realm).cloned() else {
             return false;
         };
-        let pass = pass_of(&r.dom.borrow(), node, false);
+        let parsed = r.st.borrow().by_parser.contains(&node);
+        let pass = pass_of(&r.dom.borrow(), node, parsed);
         let (kind, src, text, nomodule, base) = {
             let dom = r.dom.borrow();
             let Some(el) = dom.get(node) else {

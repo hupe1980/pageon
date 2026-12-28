@@ -1727,6 +1727,11 @@ pub mod element_content_editable {
 pub mod navigator {
     use super::*;
 
+    /// A desktop without a touch screen.
+    pub fn get_max_touch_points(_cx: &mut Cx<'_, '_, '_>, _this: Obj) -> R<i32> {
+        Ok(0)
+    }
+
     pub fn get_clipboard(cx: &mut Cx<'_, '_, '_>, _this: Obj) -> R<Obj> {
         Ok(crate::dom::window_same(
             cx,

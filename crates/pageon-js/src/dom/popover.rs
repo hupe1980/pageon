@@ -116,7 +116,9 @@ pub(crate) fn toggle(
 /// Light dismiss: a press on `target` hides the open auto popovers that do not contain it
 /// (and are not the popover its invoker controls).
 pub(crate) fn light_dismiss(cx: &mut Cx<'_, '_, '_>, target: NodeId) -> R<()> {
-    let invoked = invoker_target(cx, target).map(|(p, _)| p);
+    let invoked = invoker_target(cx, target)
+        .map(|(p, _)| p)
+        .or_else(|| referred(cx, target, "commandfor"));
     let close: Vec<NodeId> = cx
         .dom()
         .open_popovers()
@@ -147,6 +149,55 @@ pub(crate) fn escape(cx: &mut Cx<'_, '_, '_>) -> R<bool> {
     }
 }
 
+/// The element that `el` names in the attribute `name`: by id, or set by a script.
+pub(crate) fn referred(cx: &Cx<'_, '_, '_>, el: NodeId, name: &'static str) -> Option<NodeId> {
+    let dom = cx.dom();
+    let id = dom.get(el)?.attr(name)?;
+    if id.is_empty() {
+        let set = cx.st().referred.get(&(el, name)).copied();
+        return set.filter(|&t| dom.is_connected(t));
+    }
+    dom.find_by_id(dom.tree_scope(el).unwrap_or(dom.root()), id)
+}
+
+/// Names the element `to` in the attribute `name` of `el`.
+pub(crate) fn refer(
+    cx: &mut Cx<'_, '_, '_>,
+    el: NodeId,
+    name: &'static str,
+    to: Option<Obj>,
+) -> R<()> {
+    let to = to.map(Obj::node).transpose()?;
+    match to {
+        Some(t) => {
+            cx.dom_mut()
+                .set_attr(el, name, "")
+                .map_err(|_| crate::dom::gone())?;
+            cx.st().referred.insert((el, name), t);
+            Ok(())
+        }
+        None => cx
+            .dom_mut()
+            .remove_attr(el, name)
+            .map_err(|_| crate::dom::gone()),
+    }
+}
+
+/// A dialog opens: the popovers it is not inside of close.
+pub(crate) fn leave_for(cx: &mut Cx<'_, '_, '_>, dialog: NodeId) -> R<()> {
+    let open: Vec<NodeId> = cx
+        .dom()
+        .open_popovers()
+        .into_iter()
+        .filter(|&p| state(cx, p) != Some("manual"))
+        .filter(|&p| !cx.dom().is_inclusive_ancestor(p, dialog))
+        .collect();
+    for p in open.into_iter().rev() {
+        hide(cx, p, None)?;
+    }
+    Ok(())
+}
+
 /// The popover a button or input controls (`popovertarget`) and its action, if any.
 fn invoker_target(cx: &Cx<'_, '_, '_>, el: NodeId) -> Option<(NodeId, String)> {
     let dom = cx.dom();
@@ -154,14 +205,13 @@ fn invoker_target(cx: &Cx<'_, '_, '_>, el: NodeId) -> Option<(NodeId, String)> {
     if !(n.is_html("button") || n.is_html("input")) {
         return None;
     }
-    let id = n.attr("popovertarget")?;
     let action = n
         .attr("popovertargetaction")
         .map(str::to_ascii_lowercase)
         .filter(|a| a == "show" || a == "hide")
         .unwrap_or_else(|| "toggle".into());
-    let target = dom.find_by_id(dom.root(), id)?;
     drop(dom);
+    let target = referred(cx, el, "popovertarget")?;
     state(cx, target).map(|_| (target, action))
 }
 
@@ -221,30 +271,11 @@ pub mod popover_target_attributes {
     use super::*;
 
     pub fn get_popover_target_element(cx: &mut Cx<'_, '_, '_>, this: Obj) -> R<Option<Obj>> {
-        let id = this.node()?;
-        let want = cx
-            .dom()
-            .get(id)
-            .and_then(|n| n.attr("popovertarget").map(str::to_string));
-        let Some(want) = want else { return Ok(None) };
-        let dom = cx.dom();
-        Ok(dom.find_by_id(dom.root(), &want).map(Obj::Node))
+        Ok(referred(cx, this.node()?, "popovertarget").map(Obj::Node))
     }
 
     pub fn set_popover_target_element(cx: &mut Cx<'_, '_, '_>, this: Obj, v: Option<Obj>) -> R<()> {
-        let id = this.node()?;
-        match v.map(Obj::node).transpose()? {
-            Some(t) => {
-                let tid = cx
-                    .dom()
-                    .get(t)
-                    .and_then(|n| n.attr("id").map(str::to_string));
-                let tid = tid.unwrap_or_default();
-                cx.dom_mut().set_attr(id, "popovertarget", &tid)
-            }
-            None => cx.dom_mut().remove_attr(id, "popovertarget"),
-        }
-        .map_err(|_| crate::dom::gone())
+        refer(cx, this.node()?, "popovertarget", v)
     }
 
     pub fn get_popover_target_action(cx: &mut Cx<'_, '_, '_>, this: Obj) -> R<String> {

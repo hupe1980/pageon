@@ -213,6 +213,21 @@ pub struct Listener {
 /// An `ErrorEvent`'s message, filename, lineno, colno and error.
 pub type ErrorInfo = (String, String, u32, u32, Option<Value>);
 
+/// What a `StorageEvent` tells.
+#[derive(Debug, Clone, Default)]
+pub struct StorageChange {
+    /// The key; `None` when everything was removed.
+    pub key: Option<String>,
+    /// The value before.
+    pub old: Option<String>,
+    /// The value now.
+    pub new: Option<String>,
+    /// The address of the document that made the change.
+    pub url: String,
+    /// The `Storage` it is about.
+    pub area: Option<crate::cv::Obj>,
+}
+
 /// An event's state.
 #[derive(Debug, Clone, Default)]
 pub struct EventData {
@@ -262,6 +277,10 @@ pub struct EventData {
     pub tool: String,
     /// `ToggleEvent.oldState` and `newState`.
     pub toggle: (String, String),
+    /// `CommandEvent`: the command.
+    pub command: String,
+    /// `StorageEvent`: key, old and new value, address and storage.
+    pub storage: Option<Box<StorageChange>>,
     /// `AnimationEvent`, `TransitionEvent`.
     pub animation: Option<Box<AnimationInfo>>,
     /// `ToggleEvent.source`: the element that showed or hid the popover.
@@ -675,6 +694,12 @@ pub struct State {
     /// While the parser runs: what `document.write` wrote during the current script, for the
     /// parser to read next. `None` once parsing has ended (writing then throws).
     pub written: Option<String>,
+    /// Documents that scripts write after the page was parsed.
+    pub writes: crate::dom::document_write::Writes,
+    /// The last node a script of a written document wrote, by script.
+    pub last_written: Option<(NodeId, NodeId)>,
+    /// Scripts that `document.write` made: for a policy, the parser inserted them.
+    pub by_parser: std::collections::HashSet<NodeId>,
     /// `document.readyState`.
     pub ready_state: &'static str,
     /// When the document reached its milestones (`performance.timing`).
@@ -728,6 +753,10 @@ pub struct State {
     pub reporting: bool,
     /// Rejected promises to announce in a task of its own, unless handled by then.
     pub(crate) rejected: Vec<crate::engine::Unhandled>,
+    /// The element a script named in an attribute that holds an id, as `commandForElement`.
+    pub referred: HashMap<(NodeId, &'static str), NodeId>,
+    /// What had the focus when a dialog opened.
+    pub dialog_from: HashMap<NodeId, NodeId>,
     /// `dialog.returnValue`.
     pub dialog_return: HashMap<NodeId, String>,
     /// Per media element: `(muted, volume, currentTime)` as the page set them.
@@ -784,6 +813,8 @@ pub struct State {
     pub requests_made: u32,
     /// Module fetch count for this document.
     pub modules_loaded: u32,
+    /// Who gets the events of the pointer while its button is held.
+    pub capture: crate::dom::pointer::Capture,
     /// The pointer's button is held (pressed on this element, at this point).
     pub pressed: Option<crate::dom::input::Press>,
     /// An HTML drag and drop in progress.

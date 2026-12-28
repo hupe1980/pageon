@@ -57,6 +57,15 @@ members = ["constructor", "relatedTarget"]
 [SubmitEvent]
 members = ["constructor", "submitter", "agentInvoked", "respondWith"]
 
+[CompositionEvent]
+members = ["constructor", "data"]
+
+[CommandEvent]
+members = ["constructor", "source", "command"]
+
+[StorageEvent]
+members = ["constructor", "key", "oldValue", "newValue", "url", "storageArea"]
+
 [ToggleEvent]
 members = ["constructor", "oldState", "newState", "source"]
 
@@ -110,6 +119,7 @@ members = [
   "createTreeWalker", "createNodeIterator", "scrollingElement", "hidden", "visibilityState",
   "createRange", "getSelection", "caretPositionFromPoint", "execCommand", "queryCommandEnabled",
   "queryCommandIndeterm", "queryCommandState", "queryCommandSupported", "queryCommandValue", "fonts",
+  "parseHTMLUnsafe",
 ]
 absent.designMode = "contentEditable does it"
 absent.alinkColor = "obsolete; styles do it"
@@ -258,7 +268,8 @@ members = [
   "getClientRects", "getBoundingClientRect", "scrollTop", "scrollLeft",
   "scrollWidth", "scrollHeight", "clientTop", "clientLeft", "clientWidth", "clientHeight",
   "checkVisibility", "scrollIntoView", "scroll", "scrollTo", "scrollBy",
-  "attachShadow", "shadowRoot", "slot",
+  "attachShadow", "shadowRoot", "slot", "part", "getHTML", "setHTMLUnsafe",
+  "setPointerCapture", "releasePointerCapture", "hasPointerCapture",
 ]
 
 [Slottable]
@@ -339,12 +350,10 @@ members = ["value", "text", "selected", "index", "label", "Option"]
 [HTMLButtonElement]
 members = [
   "type", "form", "labels", "willValidate", "validity", "validationMessage", "checkValidity",
-  "reportValidity", "setCustomValidity", "formAction",
+  "reportValidity", "setCustomValidity", "formAction", "command", "commandForElement",
 ]
 keywords.formEnctype = { values = "application/x-www-form-urlencoded multipart/form-data text/plain", invalid = "application/x-www-form-urlencoded" }
 keywords.formMethod = { values = "get post dialog", invalid = "get" }
-absent.command = "command buttons are not built; pages test for it"
-absent.commandForElement = "as command"
 
 [HTMLFieldSetElement]
 members = ["type", "form", "willValidate", "validity", "validationMessage", "checkValidity", "reportValidity", "setCustomValidity"]
@@ -372,15 +381,14 @@ keywords.autocomplete = { values = "on off", missing = "on", invalid = "on" }
 members = ["value"]
 
 [HTMLDialogElement]
-members = ["returnValue", "show", "showModal", "close"]
-keywords.closedBy = { values = "any closerequest none", missing = "none", invalid = "none" }
+members = ["returnValue", "show", "showModal", "close", "requestClose", "closedBy"]
 
 # No media pipeline: nothing plays, and the element says so the way a browser without the codec
 # does (`canPlayType` answers "", `play()` rejects with NotSupportedError).
 [HTMLMediaElement]
 members = [
   "networkState", "load", "canPlayType", "readyState", "currentTime", "duration", "paused", "ended",
-  "play", "pause", "volume", "muted",
+  "play", "pause", "volume", "muted", "currentSrc",
 ]
 keywords.crossOrigin = { values = "anonymous use-credentials", invalid = "anonymous" }
 keywords.preload = { values = "none metadata auto", missing = "metadata", invalid = "metadata" }
@@ -419,7 +427,7 @@ members = [
   "screenTop", "scrollX", "scrollY", "pageXOffset", "pageYOffset", "devicePixelRatio", "alert",
   "confirm", "prompt", "open", "visualViewport", "scroll", "scrollTo", "scrollBy", "customElements",
   "history", "matchMedia", "requestIdleCallback", "cancelIdleCallback", "screen", "getSelection",
-  "toolManager",
+  "toolManager", "print", "stop",
 ]
 absent.status = "there is no status bar"
 
@@ -431,7 +439,7 @@ members = ["offsetLeft", "offsetTop", "pageLeft", "pageTop", "width", "height", 
 members = [
   "setTimeout", "clearTimeout", "setInterval", "clearInterval", "queueMicrotask", "origin", "btoa",
   "atob", "isSecureContext", "performance", "fetch", "crypto", "structuredClone", "reportError",
-  "createImageBitmap",
+  "createImageBitmap", "crossOriginIsolated",
 ]
 
 [AnimationFrameProvider]
@@ -444,7 +452,7 @@ members = [
 ]
 
 [Navigator]
-members = ["clipboard", "credentials", "permissions", "userActivation"]
+members = ["clipboard", "credentials", "permissions", "userActivation", "maxTouchPoints"]
 
 [NavigatorConcurrentHardware]
 members = ["hardwareConcurrency"]
@@ -851,6 +859,7 @@ members = ["setlike"]
 [ShadowRoot]
 members = [
   "mode", "delegatesFocus", "serializable", "slotAssignment", "clonable", "host", "innerHTML",
+  "getHTML", "setHTMLUnsafe",
 ]
 
 [HTMLSlotElement]
@@ -931,7 +940,7 @@ members = ["inlineSize", "blockSize"]
 members = ["timeRemaining", "didTimeout"]
 
 [HTMLImageElement]
-members = ["Image", "complete", "width", "height"]
+members = ["Image", "complete", "width", "height", "currentSrc"]
 keywords.crossOrigin = { values = "anonymous use-credentials", invalid = "anonymous" }
 keywords.referrerPolicy = { values = "no-referrer no-referrer-when-downgrade same-origin origin strict-origin origin-when-cross-origin strict-origin-when-cross-origin unsafe-url" }
 keywords.fetchPriority = { values = "high low auto", missing = "auto", invalid = "auto" }

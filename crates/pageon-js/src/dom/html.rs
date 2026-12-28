@@ -5,7 +5,7 @@ use pageon_dom::{NodeData, NodeId, forms};
 use super::{collect, gone, text_content};
 use crate::cv::{Cx, Error, Obj, R};
 use crate::generated::Iface;
-use crate::realm::{Coll, Slot, Target};
+use crate::realm::{Coll, Slot};
 
 fn attr(cx: &Cx<'_, '_, '_>, id: NodeId, name: &str) -> Option<String> {
     cx.dom()
@@ -597,6 +597,7 @@ pub mod html_select_element {
 /// `HTMLButtonElement`.
 pub mod html_button_element {
     use super::*;
+    pub use crate::dom::commands::attributes::*;
     pub use crate::dom::validation::api::*;
     pub use crate::dom::written::form_action::*;
 
@@ -605,14 +606,19 @@ pub mod html_button_element {
     }
 
     pub fn get_type_(cx: &mut Cx<'_, '_, '_>, this: Obj) -> R<String> {
-        let t = attr(cx, this.node()?, "type")
-            .unwrap_or_default()
-            .to_ascii_lowercase();
-        Ok(if matches!(t.as_str(), "submit" | "reset" | "button") {
-            t
-        } else {
-            "submit".into()
-        })
+        Ok(kind(cx, this.node()?).into())
+    }
+
+    /// What a button is: without a type it submits, unless it names a command.
+    pub(crate) fn kind(cx: &Cx<'_, '_, '_>, id: NodeId) -> &'static str {
+        let t = attr(cx, id, "type").map(|t| t.to_ascii_lowercase());
+        match t.as_deref() {
+            Some("submit") => "submit",
+            Some("reset") => "reset",
+            Some("button") => "button",
+            _ if crate::dom::commands::has(cx, id) => "button",
+            _ => "submit",
+        }
     }
 
     pub fn get_form(cx: &mut Cx<'_, '_, '_>, this: Obj) -> R<Option<Obj>> {
@@ -899,6 +905,20 @@ pub mod html_media_element {
         Ok(())
     }
 
+    /// The address of the first source, though nothing plays it.
+    pub fn get_current_src(cx: &mut Cx<'_, '_, '_>, this: Obj) -> R<String> {
+        let id = this.node()?;
+        let source = {
+            let dom = cx.dom();
+            dom.children(id)
+                .find(|&c| dom.get(c).is_some_and(|n| n.is_html("source")))
+        };
+        let src = attr(cx, id, "src").or_else(|| attr(cx, source?, "src"));
+        Ok(src
+            .and_then(|s| crate::dom::resolve_url(cx, &s))
+            .unwrap_or_default())
+    }
+
     pub fn get_volume(cx: &mut Cx<'_, '_, '_>, this: Obj) -> R<f64> {
         Ok(state(cx, this)?.1.1)
     }
@@ -922,91 +942,6 @@ pub mod html_media_element {
     pub fn set_muted(cx: &mut Cx<'_, '_, '_>, this: Obj, v: bool) -> R<()> {
         let (id, (_, vol, t)) = state(cx, this)?;
         cx.st().media.insert(id, (v, vol, t));
-        Ok(())
-    }
-}
-
-pub mod html_dialog_element {
-    use super::*;
-
-    pub fn get_return_value(cx: &mut Cx<'_, '_, '_>, this: Obj) -> R<String> {
-        let id = this.node()?;
-        Ok(cx.st().dialog_return.get(&id).cloned().unwrap_or_default())
-    }
-
-    pub fn set_return_value(cx: &mut Cx<'_, '_, '_>, this: Obj, v: String) -> R<()> {
-        let id = this.node()?;
-        cx.st().dialog_return.insert(id, v);
-        Ok(())
-    }
-
-    pub fn show(cx: &mut Cx<'_, '_, '_>, this: Obj) -> R<()> {
-        let id = this.node()?;
-        if attr(cx, id, "open").is_some() {
-            return Ok(());
-        }
-        cx.dom_mut().set_attr(id, "open", "").map_err(|_| gone())
-    }
-
-    pub fn show_modal(cx: &mut Cx<'_, '_, '_>, this: Obj) -> R<()> {
-        let id = this.node()?;
-        if attr(cx, id, "open").is_some() {
-            if cx.st().modals.contains(&id) {
-                return Ok(());
-            }
-            return Err(Error::dom(
-                "InvalidStateError",
-                "The dialog is already open as a non-modal dialog.",
-            ));
-        }
-        let connected = {
-            let dom = cx.dom();
-            dom.is_inclusive_ancestor(dom.root(), id)
-        };
-        if !connected {
-            return Err(Error::dom(
-                "InvalidStateError",
-                "The dialog is not connected.",
-            ));
-        }
-        cx.dom_mut().set_attr(id, "open", "").map_err(|_| gone())?;
-        cx.st().modals.push(id);
-        // Dialog focusing steps: the first focusable descendant (or one with `autofocus`).
-        let candidates: Vec<NodeId> = {
-            let dom = cx.dom();
-            dom.traverse(id)
-                .filter_map(|e| match e {
-                    pageon_dom::Edge::Enter(n) if n != id && super::super::is_element(&dom, n) => {
-                        Some(n)
-                    }
-                    _ => None,
-                })
-                .collect()
-        };
-        let auto = candidates
-            .iter()
-            .copied()
-            .find(|&n| attr(cx, n, "autofocus").is_some());
-        let first = auto.or_else(|| {
-            candidates
-                .into_iter()
-                .find(|&n| crate::dom::html_or_svg_or_math_ml_element::focusable(cx, n))
-        });
-        crate::dom::event_target::move_focus(cx, first)?;
-        Ok(())
-    }
-
-    pub fn close(cx: &mut Cx<'_, '_, '_>, this: Obj, rv: Option<String>) -> R<()> {
-        let id = this.node()?;
-        if attr(cx, id, "open").is_none() {
-            return Ok(());
-        }
-        cx.dom_mut().remove_attr(id, "open").map_err(|_| gone())?;
-        cx.st().modals.retain(|&m| m != id);
-        if let Some(v) = rv {
-            cx.st().dialog_return.insert(id, v);
-        }
-        crate::dom::event_target::fire(cx, Target::Node(id), "close", false, false)?;
         Ok(())
     }
 }

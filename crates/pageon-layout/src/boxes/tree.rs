@@ -943,7 +943,7 @@ fn filled(node: &pageon_dom::Node) -> f64 {
 
 /// The URL an `<img>` (its `src`, else its 1x `srcset` candidate) or an image `<input>` (its
 /// `src`) shows.
-fn image_url(node: &pageon_dom::Node) -> Option<String> {
+pub fn image_url(node: &pageon_dom::Node) -> Option<String> {
     let src = node.attr("src").filter(|s| !s.trim().is_empty());
     if node.is_html("input") {
         return node.attr("src").map(str::to_string);

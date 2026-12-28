@@ -622,12 +622,7 @@ pub mod tool_manager {
 
 /// Records a console warning.
 fn warn(cx: &Cx<'_, '_, '_>, text: String) {
-    let mut sh = cx.realm.shared.borrow_mut();
-    if sh.console.len() >= 1000 {
-        sh.console.remove(0);
-    }
-    sh.console.push(("warn".into(), text));
-    sh.console_total += 1;
+    crate::dom::console_line(cx, "warn", text);
 }
 
 /// `ModelContext`: the legacy registration (`webmcp-legacy.idl`); `getTools` is in

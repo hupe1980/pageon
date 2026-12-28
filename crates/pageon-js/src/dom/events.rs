@@ -1364,6 +1364,34 @@ pub mod toggle_event {
     }
 }
 
+/// `CompositionEvent`: pages make them; no input method is at work here.
+pub mod composition_event {
+    use super::*;
+    use crate::generated::CompositionEventInit;
+
+    pub fn constructor(cx: &mut Cx<'_, '_, '_>, ty: String, init: CompositionEventInit) -> R<Obj> {
+        let mut data = base(
+            cx,
+            ty,
+            &EventInit {
+                bubbles: init.bubbles,
+                cancelable: init.cancelable,
+                composed: init.composed,
+            },
+        );
+        data.ui_detail = init.detail;
+        data.input_kind = Some(Box::new((String::new(), Some(init.data), false)));
+        Ok(cx.alloc(Iface::CompositionEvent, Slot::Event(Box::new(data))))
+    }
+
+    pub fn get_data(cx: &mut Cx<'_, '_, '_>, this: Obj) -> R<String> {
+        ev(cx, this, |e| {
+            let kind = e.input_kind.as_ref();
+            kind.and_then(|k| k.1.clone()).unwrap_or_default()
+        })
+    }
+}
+
 /// `FocusEvent`.
 pub mod focus_event {
     use super::*;

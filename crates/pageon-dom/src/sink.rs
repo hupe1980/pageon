@@ -37,6 +37,16 @@ pub fn parse_document(html: &str, options: ParseOptions) -> Dom {
     dom
 }
 
+/// Parses a complete document that no browser shows (`DOMParser`): its shadow roots are not
+/// attached, their templates stay.
+pub fn parse_inert(html: &str) -> Dom {
+    let sink = Sink {
+        fragment: true,
+        ..Sink::default()
+    };
+    html5ever::parse_document(sink, opts(ParseOptions::default())).one(StrTendril::from(html))
+}
+
 /// Parses a fragment in the context of an element `context` (HTML namespace unless `context`
 /// is `svg <name>` or `math <name>`), as `innerHTML` does. The fragment's nodes are the children
 /// of the returned DOM's `<html>` element.

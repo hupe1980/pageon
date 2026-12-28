@@ -118,8 +118,8 @@ fn pointer_driven_lists_reorder() {
     let out = drag(&mut tab, ("button", "Alpha"), ("button", "Gamma"));
     assert!(out.to_string().contains("pointer drag"), "{out}");
     let t = text_of_page(&tab);
-    assert!(t.contains("moves 4 up on c order bca"), "{t}");
-    assert!(!t.contains("click"), "a drag is not a click: {t}");
+    // The click goes to the list, which holds press and release (UI Events, as in Chrome).
+    assert!(t.contains("moves 4 up on c order bca click"), "{t}");
 }
 
 #[test]

@@ -293,6 +293,19 @@ pub mod window {
         Ok(())
     }
 
+    /// There is no printer: the page gets its events and goes on.
+    pub fn print(cx: &mut Cx<'_, '_, '_>, _this: Obj) -> R<()> {
+        for ty in ["beforeprint", "afterprint"] {
+            crate::dom::event_target::fire(cx, crate::realm::Target::Window, ty, false, false)?;
+        }
+        Ok(())
+    }
+
+    /// A page is loaded whole before its tasks run, so there is nothing to stop.
+    pub fn stop(_cx: &mut Cx<'_, '_, '_>, _this: Obj) -> R<()> {
+        Ok(())
+    }
+
     pub fn get_computed_style(
         cx: &mut Cx<'_, '_, '_>,
         _this: Obj,
@@ -608,6 +621,11 @@ pub mod window_or_worker_global_scope {
 
     pub fn get_origin(cx: &mut Cx<'_, '_, '_>, _this: Obj) -> R<String> {
         Ok(cx.st().origin.clone())
+    }
+
+    /// No page is: `SharedArrayBuffer` stays absent.
+    pub fn get_cross_origin_isolated(_cx: &mut Cx<'_, '_, '_>, _this: Obj) -> R<bool> {
+        Ok(false)
     }
 
     pub fn get_is_secure_context(cx: &mut Cx<'_, '_, '_>, _this: Obj) -> R<bool> {
@@ -1108,12 +1126,7 @@ pub mod console {
             let l = cx.local(&v);
             parts.push(cv::string(cx, l).unwrap_or_else(|_| "<value>".into()));
         }
-        let mut sh = cx.realm.shared.borrow_mut();
-        if sh.console.len() >= 1000 {
-            sh.console.remove(0);
-        }
-        sh.console.push((level.to_string(), parts.join(" ")));
-        sh.console_total += 1;
+        crate::dom::console_line(cx, level, parts.join(" "));
         Ok(())
     }
 

@@ -5,7 +5,7 @@ use super::*;
 impl Engine {
     /// Runs one input task (`f` gets the realm's call context) under the time limit, with a
     /// microtask checkpoint; `None` if the realm is gone or the engine is exhausted.
-    pub(super) fn input<T>(
+    pub(crate) fn input<T>(
         &mut self,
         realm: usize,
         what: &str,

@@ -826,6 +826,15 @@ pub mod html_image_element {
         crate::dom::written::image_side(cx, this, "height")
     }
 
+    /// The address of the image that would be shown, also of one that was not loaded.
+    pub fn get_current_src(cx: &mut Cx<'_, '_, '_>, this: Obj) -> R<String> {
+        let id = this.node()?;
+        let src = cx.dom().get(id).and_then(pageon_layout::image_url);
+        Ok(src
+            .and_then(|s| crate::dom::resolve_url(cx, &s))
+            .unwrap_or_default())
+    }
+
     use super::*;
 
     /// `new Image(width, height)`.

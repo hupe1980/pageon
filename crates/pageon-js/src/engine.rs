@@ -1136,7 +1136,8 @@ pub(crate) fn run_inline(cx: &mut Cx<'_, '_, '_>, node: NodeId) -> crate::cv::R<
         }
         crate::dom::text_content(&dom, node)
     };
-    let pass = crate::policy::pass_of(&cx.dom(), node, false);
+    let parsed = cx.st().by_parser.contains(&node);
+    let pass = crate::policy::pass_of(&cx.dom(), node, parsed);
     if !(cx.realm).may_run(pageon_net::csp::Code::Script, &text, &pass) {
         return Ok(());
     }

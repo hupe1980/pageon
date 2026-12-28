@@ -8,8 +8,10 @@ pub mod blobs;
 pub(crate) mod bodies;
 pub mod canvas;
 pub(crate) mod collections;
+pub(crate) mod commands;
 pub(crate) mod credentials;
 pub(crate) mod custom_elements;
+pub(crate) mod dialog;
 pub mod dnd;
 pub(crate) mod document_write;
 mod documents;
@@ -29,6 +31,7 @@ mod nodes;
 pub(crate) mod observers;
 pub(crate) mod platform;
 mod platform_apis;
+pub(crate) mod pointer;
 pub(crate) mod popover;
 pub(crate) mod ranges;
 pub mod realtime;
@@ -64,7 +67,9 @@ pub use collections::{
     attr, css_style_declaration, css_style_properties, dom_rect, dom_rect_list, dom_rect_read_only,
     dom_token_list, html_collection, named_node_map, node_list, radio_node_list,
 };
+pub use commands::command_event;
 pub use custom_elements::custom_element_registry;
+pub use dialog::html_dialog_element;
 pub use documents::{
     document, document_or_shadow_root, document_type, dom_implementation, non_element_parent_node,
 };
@@ -72,8 +77,9 @@ pub use elements::{
     element, element_css_inline_style, html_element, html_or_svg_or_math_ml_element,
 };
 pub use events::{
-    custom_event, drag_event, event, event_target, focus_event, keyboard_event, mouse_event,
-    pointer_event, promise_rejection_event, submit_event, toggle_event, ui_event, wheel_event,
+    composition_event, custom_event, drag_event, event, event_target, focus_event, keyboard_event,
+    mouse_event, pointer_event, promise_rejection_event, submit_event, toggle_event, ui_event,
+    wheel_event,
 };
 pub(crate) use events::{deliver_page_errors, now as event_now};
 pub use fonts::{font_face, font_face_set, font_face_source};
@@ -83,10 +89,10 @@ pub use globals::{
     navigator_ua_data, performance, visual_viewport, window, window_or_worker_global_scope,
 };
 pub use html::{
-    html_anchor_element, html_button_element, html_dialog_element, html_form_element,
-    html_hyperlink_element_utils, html_input_element, html_link_element, html_media_element,
-    html_option_element, html_options_collection, html_script_element, html_select_element,
-    html_template_element, html_text_area_element, hyperlink_element_utils,
+    html_anchor_element, html_button_element, html_form_element, html_hyperlink_element_utils,
+    html_input_element, html_link_element, html_media_element, html_option_element,
+    html_options_collection, html_script_element, html_select_element, html_template_element,
+    html_text_area_element, hyperlink_element_utils,
 };
 pub use intersection::{intersection_observer, intersection_observer_entry};
 pub use nodes::{
@@ -154,7 +160,7 @@ pub use urls::{form_data, url, url_search_params};
 pub use validation::{html_field_set_element, html_output_element, validity_state};
 pub use webmcp::discovery::tool;
 pub use webmcp::{model_context, tool_activated_event, tool_cancel_event, tool_manager};
-pub use webstorage::{storage, window_local_storage, window_session_storage};
+pub use webstorage::{storage, storage_event, window_local_storage, window_session_storage};
 pub use workers::{
     dedicated_worker_global_scope, error_event, worker, worker_global_scope, worker_location,
 };
@@ -184,16 +190,22 @@ pub(crate) fn sandbox_blocks(
     if allowed(&s) {
         return false;
     }
+    console_line(
+        cx,
+        "error",
+        format!("Blocked {what}: the document is sandboxed and lacks the '{flag}' flag."),
+    );
+    true
+}
+
+/// Writes a line to the console; the last 1,000 are kept.
+pub(crate) fn console_line(cx: &Cx<'_, '_, '_>, level: &str, text: String) {
     let mut sh = cx.realm.shared.borrow_mut();
     if sh.console.len() >= 1000 {
         sh.console.remove(0);
     }
-    sh.console.push((
-        "error".into(),
-        format!("Blocked {what}: the document is sandboxed and lacks the '{flag}' flag."),
-    ));
+    sh.console.push((level.into(), text));
     sh.console_total += 1;
-    true
 }
 
 /// `SecurityError` for storage in a document whose origin is opaque.

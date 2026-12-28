@@ -210,7 +210,7 @@ pub(crate) fn states(dom: &Dom, id: NodeId, role: &str, chosen: &mut Chosen) -> 
             .filter(|&p| is(dom, p, "details"))
             .map(|p| dom.get(p).is_some_and(|d| d.attr("open").is_some())),
         _ if n.is_html("select") && role == "combobox" => Some(false),
-        _ => None,
+        _ => opens(dom, id),
     };
     if role == "button" {
         s.pressed = match dom
@@ -265,6 +265,40 @@ pub(crate) fn states(dom: &Dom, id: NodeId, role: &str, chosen: &mut Chosen) -> 
     }
     s.modal = matches!(role, "dialog" | "alertdialog") && aria_true(dom, id, "aria-modal");
     s
+}
+
+/// Whether the popover or dialog that a button opens is shown; `None` for a button that opens
+/// none, or that stands in what it names (it closes it).
+fn opens(dom: &Dom, id: NodeId) -> Option<bool> {
+    let n = dom
+        .get(id)
+        .filter(|n| n.is_html("button") || n.is_html("input"))?;
+    let is = |name: &str, words: &[&str]| {
+        n.attr(name)
+            .is_some_and(|v| words.iter().any(|w| v.eq_ignore_ascii_case(w)))
+    };
+    let popover = is("command", &["toggle-popover", "show-popover"]);
+    let (named, popover) = match n.attr("commandfor") {
+        Some(t) if popover || is("command", &["show-modal"]) => (t, popover),
+        Some(_) => return None,
+        None if is("popovertargetaction", &["hide"]) => return None,
+        None => (n.attr("popovertarget")?, true),
+    };
+    let target = dom.find_by_id(dom.tree_scope(id).unwrap_or(dom.root()), named)?;
+    let t = dom.get(target)?;
+    let known = if popover {
+        t.attr("popover").is_some()
+    } else {
+        t.is_html("dialog")
+    };
+    if !known || dom.flat_ancestors(id).any(|a| a == target) {
+        return None;
+    }
+    Some(if popover {
+        dom.popover_open(target)
+    } else {
+        t.attr("open").is_some()
+    })
 }
 
 /// How far a progress bar is, in percent; a meter's value, with its end where it states one.

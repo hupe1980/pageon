@@ -212,6 +212,8 @@ pub enum Iface {
     StaticRange,
     /// `Storage`.
     Storage,
+    /// `StorageEvent`.
+    StorageEvent,
     /// `StyleSheet`.
     StyleSheet,
     /// `StyleSheetList`.
@@ -294,8 +296,12 @@ pub enum Iface {
     ClipboardEvent,
     /// `CloseEvent`.
     CloseEvent,
+    /// `CommandEvent`.
+    CommandEvent,
     /// `Comment`.
     Comment,
+    /// `CompositionEvent`.
+    CompositionEvent,
     /// `CustomEvent`.
     CustomEvent,
     /// `DOMRect`.
@@ -562,7 +568,7 @@ pub enum Iface {
 
 impl Iface {
     /// All interfaces.
-    pub const ALL: &'static [Iface] = &[Iface::AbortController, Iface::AbstractRange, Iface::AuthenticatorResponse, Iface::Blob, Iface::CSS, Iface::CSSRule, Iface::CSSRuleList, Iface::CSSStyleDeclaration, Iface::CSSStyleProperties, Iface::CanvasGradient, Iface::CanvasPattern, Iface::CanvasRenderingContext2D, Iface::CaretPosition, Iface::Credential, Iface::CredentialsContainer, Iface::Crypto, Iface::CryptoKey, Iface::CustomElementRegistry, Iface::CustomStateSet, Iface::DOMException, Iface::DOMImplementation, Iface::DOMParser, Iface::DOMRectList, Iface::DOMRectReadOnly, Iface::DOMStringMap, Iface::DOMTokenList, Iface::DataTransfer, Iface::DataTransferItem, Iface::DataTransferItemList, Iface::ElementInternals, Iface::Event, Iface::EventTarget, Iface::File, Iface::FileList, Iface::FileReader, Iface::FontFace, Iface::FontFaceSet, Iface::FormData, Iface::HTMLCollection, Iface::HTMLFormControlsCollection, Iface::HTMLOptionsCollection, Iface::HashChangeEvent, Iface::Headers, Iface::History, Iface::IdleDeadline, Iface::ImageBitmap, Iface::ImageData, Iface::IntersectionObserver, Iface::IntersectionObserverEntry, Iface::Location, Iface::MediaQueryList, Iface::MediaQueryListEvent, Iface::MessageChannel, Iface::MessageEvent, Iface::MessagePort, Iface::MimeType, Iface::MimeTypeArray, Iface::ModelContext, Iface::MutationObserver, Iface::MutationRecord, Iface::NamedNodeMap, Iface::Navigator, Iface::NavigatorUAData, Iface::Node, Iface::NodeFilter, Iface::NodeIterator, Iface::NodeList, Iface::Notification, Iface::OffscreenCanvas, Iface::OffscreenCanvasRenderingContext2D, Iface::Path2D, Iface::Performance, Iface::PerformanceEntry, Iface::PerformanceMark, Iface::PerformanceMeasure, Iface::PerformanceNavigation, Iface::PerformanceObserver, Iface::PerformanceObserverEntryList, Iface::PerformanceResourceTiming, Iface::PerformanceTiming, Iface::PermissionStatus, Iface::Permissions, Iface::Plugin, Iface::PluginArray, Iface::PopStateEvent, Iface::ProgressEvent, Iface::PromiseRejectionEvent, Iface::PublicKeyCredential, Iface::RadioNodeList, Iface::Range, Iface::Request, Iface::ResizeObserver, Iface::ResizeObserverEntry, Iface::ResizeObserverSize, Iface::Response, Iface::Screen, Iface::ScreenOrientation, Iface::SecurityPolicyViolationEvent, Iface::Selection, Iface::StaticRange, Iface::Storage, Iface::StyleSheet, Iface::StyleSheetList, Iface::SubmitEvent, Iface::SubtleCrypto, Iface::TextDecoder, Iface::TextEncoder, Iface::TextMetrics, Iface::ToggleEvent, Iface::Tool, Iface::ToolActivatedEvent, Iface::ToolCancelEvent, Iface::ToolManager, Iface::TransitionEvent, Iface::TreeWalker, Iface::UIEvent, Iface::URL, Iface::URLSearchParams, Iface::UserActivation, Iface::ValidityState, Iface::VisualViewport, Iface::WebSocket, Iface::Window, Iface::Worker, Iface::WorkerGlobalScope, Iface::WorkerLocation, Iface::WorkerNavigator, Iface::XMLHttpRequestEventTarget, Iface::XMLSerializer, Iface::console, Iface::AbortSignal, Iface::AnimationEvent, Iface::Attr, Iface::AuthenticatorAssertionResponse, Iface::AuthenticatorAttestationResponse, Iface::CSSGroupingRule, Iface::CSSStyleRule, Iface::CSSStyleSheet, Iface::CharacterData, Iface::Clipboard, Iface::ClipboardEvent, Iface::CloseEvent, Iface::Comment, Iface::CustomEvent, Iface::DOMRect, Iface::DedicatedWorkerGlobalScope, Iface::Document, Iface::DocumentFragment, Iface::DocumentType, Iface::Element, Iface::ErrorEvent, Iface::EventSource, Iface::FocusEvent, Iface::HTMLDocument, Iface::HTMLElement, Iface::HTMLEmbedElement, Iface::HTMLFieldSetElement, Iface::HTMLFontElement, Iface::HTMLFormElement, Iface::HTMLFrameElement, Iface::HTMLFrameSetElement, Iface::HTMLHRElement, Iface::HTMLHeadElement, Iface::HTMLHeadingElement, Iface::HTMLHtmlElement, Iface::HTMLIFrameElement, Iface::HTMLImageElement, Iface::HTMLInputElement, Iface::HTMLLIElement, Iface::HTMLLabelElement, Iface::HTMLLegendElement, Iface::HTMLLinkElement, Iface::HTMLMapElement, Iface::HTMLMarqueeElement, Iface::HTMLMediaElement, Iface::HTMLMenuElement, Iface::HTMLMetaElement, Iface::HTMLMeterElement, Iface::HTMLModElement, Iface::HTMLOListElement, Iface::HTMLObjectElement, Iface::HTMLOptGroupElement, Iface::HTMLOptionElement, Iface::HTMLOutputElement, Iface::HTMLParagraphElement, Iface::HTMLParamElement, Iface::HTMLPictureElement, Iface::HTMLPreElement, Iface::HTMLProgressElement, Iface::HTMLQuoteElement, Iface::HTMLScriptElement, Iface::HTMLSelectElement, Iface::HTMLSelectedContentElement, Iface::HTMLSlotElement, Iface::HTMLSourceElement, Iface::HTMLSpanElement, Iface::HTMLStyleElement, Iface::HTMLTableCaptionElement, Iface::HTMLTableCellElement, Iface::HTMLTableColElement, Iface::HTMLTableElement, Iface::HTMLTableRowElement, Iface::HTMLTableSectionElement, Iface::HTMLTemplateElement, Iface::HTMLTextAreaElement, Iface::HTMLTimeElement, Iface::HTMLTitleElement, Iface::HTMLTrackElement, Iface::HTMLUListElement, Iface::HTMLUnknownElement, Iface::HTMLVideoElement, Iface::InputEvent, Iface::KeyboardEvent, Iface::MouseEvent, Iface::PerformanceNavigationTiming, Iface::PointerEvent, Iface::ProcessingInstruction, Iface::SVGElement, Iface::SVGGradientElement, Iface::SVGGraphicsElement, Iface::SVGImageElement, Iface::SVGLinearGradientElement, Iface::SVGMarkerElement, Iface::SVGMetadataElement, Iface::SVGPatternElement, Iface::SVGRadialGradientElement, Iface::SVGSVGElement, Iface::SVGStopElement, Iface::SVGStyleElement, Iface::SVGSwitchElement, Iface::SVGSymbolElement, Iface::SVGTextContentElement, Iface::SVGTextPathElement, Iface::SVGTextPositioningElement, Iface::SVGTitleElement, Iface::SVGUseElement, Iface::SVGViewElement, Iface::ShadowRoot, Iface::Text, Iface::WheelEvent, Iface::XMLDocument, Iface::XMLHttpRequest, Iface::CDATASection, Iface::DragEvent, Iface::HTMLAnchorElement, Iface::HTMLAreaElement, Iface::HTMLAudioElement, Iface::HTMLBRElement, Iface::HTMLBaseElement, Iface::HTMLBodyElement, Iface::HTMLButtonElement, Iface::HTMLCanvasElement, Iface::HTMLDListElement, Iface::HTMLDataElement, Iface::HTMLDataListElement, Iface::HTMLDetailsElement, Iface::HTMLDialogElement, Iface::HTMLDirectoryElement, Iface::HTMLDivElement, Iface::SVGAElement, Iface::SVGDefsElement, Iface::SVGDescElement, Iface::SVGForeignObjectElement, Iface::SVGGElement, Iface::SVGGeometryElement, Iface::SVGLineElement, Iface::SVGPathElement, Iface::SVGPolygonElement, Iface::SVGPolylineElement, Iface::SVGRectElement, Iface::SVGTSpanElement, Iface::SVGTextElement, Iface::SVGCircleElement, Iface::SVGEllipseElement];
+    pub const ALL: &'static [Iface] = &[Iface::AbortController, Iface::AbstractRange, Iface::AuthenticatorResponse, Iface::Blob, Iface::CSS, Iface::CSSRule, Iface::CSSRuleList, Iface::CSSStyleDeclaration, Iface::CSSStyleProperties, Iface::CanvasGradient, Iface::CanvasPattern, Iface::CanvasRenderingContext2D, Iface::CaretPosition, Iface::Credential, Iface::CredentialsContainer, Iface::Crypto, Iface::CryptoKey, Iface::CustomElementRegistry, Iface::CustomStateSet, Iface::DOMException, Iface::DOMImplementation, Iface::DOMParser, Iface::DOMRectList, Iface::DOMRectReadOnly, Iface::DOMStringMap, Iface::DOMTokenList, Iface::DataTransfer, Iface::DataTransferItem, Iface::DataTransferItemList, Iface::ElementInternals, Iface::Event, Iface::EventTarget, Iface::File, Iface::FileList, Iface::FileReader, Iface::FontFace, Iface::FontFaceSet, Iface::FormData, Iface::HTMLCollection, Iface::HTMLFormControlsCollection, Iface::HTMLOptionsCollection, Iface::HashChangeEvent, Iface::Headers, Iface::History, Iface::IdleDeadline, Iface::ImageBitmap, Iface::ImageData, Iface::IntersectionObserver, Iface::IntersectionObserverEntry, Iface::Location, Iface::MediaQueryList, Iface::MediaQueryListEvent, Iface::MessageChannel, Iface::MessageEvent, Iface::MessagePort, Iface::MimeType, Iface::MimeTypeArray, Iface::ModelContext, Iface::MutationObserver, Iface::MutationRecord, Iface::NamedNodeMap, Iface::Navigator, Iface::NavigatorUAData, Iface::Node, Iface::NodeFilter, Iface::NodeIterator, Iface::NodeList, Iface::Notification, Iface::OffscreenCanvas, Iface::OffscreenCanvasRenderingContext2D, Iface::Path2D, Iface::Performance, Iface::PerformanceEntry, Iface::PerformanceMark, Iface::PerformanceMeasure, Iface::PerformanceNavigation, Iface::PerformanceObserver, Iface::PerformanceObserverEntryList, Iface::PerformanceResourceTiming, Iface::PerformanceTiming, Iface::PermissionStatus, Iface::Permissions, Iface::Plugin, Iface::PluginArray, Iface::PopStateEvent, Iface::ProgressEvent, Iface::PromiseRejectionEvent, Iface::PublicKeyCredential, Iface::RadioNodeList, Iface::Range, Iface::Request, Iface::ResizeObserver, Iface::ResizeObserverEntry, Iface::ResizeObserverSize, Iface::Response, Iface::Screen, Iface::ScreenOrientation, Iface::SecurityPolicyViolationEvent, Iface::Selection, Iface::StaticRange, Iface::Storage, Iface::StorageEvent, Iface::StyleSheet, Iface::StyleSheetList, Iface::SubmitEvent, Iface::SubtleCrypto, Iface::TextDecoder, Iface::TextEncoder, Iface::TextMetrics, Iface::ToggleEvent, Iface::Tool, Iface::ToolActivatedEvent, Iface::ToolCancelEvent, Iface::ToolManager, Iface::TransitionEvent, Iface::TreeWalker, Iface::UIEvent, Iface::URL, Iface::URLSearchParams, Iface::UserActivation, Iface::ValidityState, Iface::VisualViewport, Iface::WebSocket, Iface::Window, Iface::Worker, Iface::WorkerGlobalScope, Iface::WorkerLocation, Iface::WorkerNavigator, Iface::XMLHttpRequestEventTarget, Iface::XMLSerializer, Iface::console, Iface::AbortSignal, Iface::AnimationEvent, Iface::Attr, Iface::AuthenticatorAssertionResponse, Iface::AuthenticatorAttestationResponse, Iface::CSSGroupingRule, Iface::CSSStyleRule, Iface::CSSStyleSheet, Iface::CharacterData, Iface::Clipboard, Iface::ClipboardEvent, Iface::CloseEvent, Iface::CommandEvent, Iface::Comment, Iface::CompositionEvent, Iface::CustomEvent, Iface::DOMRect, Iface::DedicatedWorkerGlobalScope, Iface::Document, Iface::DocumentFragment, Iface::DocumentType, Iface::Element, Iface::ErrorEvent, Iface::EventSource, Iface::FocusEvent, Iface::HTMLDocument, Iface::HTMLElement, Iface::HTMLEmbedElement, Iface::HTMLFieldSetElement, Iface::HTMLFontElement, Iface::HTMLFormElement, Iface::HTMLFrameElement, Iface::HTMLFrameSetElement, Iface::HTMLHRElement, Iface::HTMLHeadElement, Iface::HTMLHeadingElement, Iface::HTMLHtmlElement, Iface::HTMLIFrameElement, Iface::HTMLImageElement, Iface::HTMLInputElement, Iface::HTMLLIElement, Iface::HTMLLabelElement, Iface::HTMLLegendElement, Iface::HTMLLinkElement, Iface::HTMLMapElement, Iface::HTMLMarqueeElement, Iface::HTMLMediaElement, Iface::HTMLMenuElement, Iface::HTMLMetaElement, Iface::HTMLMeterElement, Iface::HTMLModElement, Iface::HTMLOListElement, Iface::HTMLObjectElement, Iface::HTMLOptGroupElement, Iface::HTMLOptionElement, Iface::HTMLOutputElement, Iface::HTMLParagraphElement, Iface::HTMLParamElement, Iface::HTMLPictureElement, Iface::HTMLPreElement, Iface::HTMLProgressElement, Iface::HTMLQuoteElement, Iface::HTMLScriptElement, Iface::HTMLSelectElement, Iface::HTMLSelectedContentElement, Iface::HTMLSlotElement, Iface::HTMLSourceElement, Iface::HTMLSpanElement, Iface::HTMLStyleElement, Iface::HTMLTableCaptionElement, Iface::HTMLTableCellElement, Iface::HTMLTableColElement, Iface::HTMLTableElement, Iface::HTMLTableRowElement, Iface::HTMLTableSectionElement, Iface::HTMLTemplateElement, Iface::HTMLTextAreaElement, Iface::HTMLTimeElement, Iface::HTMLTitleElement, Iface::HTMLTrackElement, Iface::HTMLUListElement, Iface::HTMLUnknownElement, Iface::HTMLVideoElement, Iface::InputEvent, Iface::KeyboardEvent, Iface::MouseEvent, Iface::PerformanceNavigationTiming, Iface::PointerEvent, Iface::ProcessingInstruction, Iface::SVGElement, Iface::SVGGradientElement, Iface::SVGGraphicsElement, Iface::SVGImageElement, Iface::SVGLinearGradientElement, Iface::SVGMarkerElement, Iface::SVGMetadataElement, Iface::SVGPatternElement, Iface::SVGRadialGradientElement, Iface::SVGSVGElement, Iface::SVGStopElement, Iface::SVGStyleElement, Iface::SVGSwitchElement, Iface::SVGSymbolElement, Iface::SVGTextContentElement, Iface::SVGTextPathElement, Iface::SVGTextPositioningElement, Iface::SVGTitleElement, Iface::SVGUseElement, Iface::SVGViewElement, Iface::ShadowRoot, Iface::Text, Iface::WheelEvent, Iface::XMLDocument, Iface::XMLHttpRequest, Iface::CDATASection, Iface::DragEvent, Iface::HTMLAnchorElement, Iface::HTMLAreaElement, Iface::HTMLAudioElement, Iface::HTMLBRElement, Iface::HTMLBaseElement, Iface::HTMLBodyElement, Iface::HTMLButtonElement, Iface::HTMLCanvasElement, Iface::HTMLDListElement, Iface::HTMLDataElement, Iface::HTMLDataListElement, Iface::HTMLDetailsElement, Iface::HTMLDialogElement, Iface::HTMLDirectoryElement, Iface::HTMLDivElement, Iface::SVGAElement, Iface::SVGDefsElement, Iface::SVGDescElement, Iface::SVGForeignObjectElement, Iface::SVGGElement, Iface::SVGGeometryElement, Iface::SVGLineElement, Iface::SVGPathElement, Iface::SVGPolygonElement, Iface::SVGPolylineElement, Iface::SVGRectElement, Iface::SVGTSpanElement, Iface::SVGTextElement, Iface::SVGCircleElement, Iface::SVGEllipseElement];
 
     /// The interface name.
     pub fn name(self) -> &'static str {
@@ -668,6 +674,7 @@ impl Iface {
             Iface::Selection => "Selection",
             Iface::StaticRange => "StaticRange",
             Iface::Storage => "Storage",
+            Iface::StorageEvent => "StorageEvent",
             Iface::StyleSheet => "StyleSheet",
             Iface::StyleSheetList => "StyleSheetList",
             Iface::SubmitEvent => "SubmitEvent",
@@ -709,7 +716,9 @@ impl Iface {
             Iface::Clipboard => "Clipboard",
             Iface::ClipboardEvent => "ClipboardEvent",
             Iface::CloseEvent => "CloseEvent",
+            Iface::CommandEvent => "CommandEvent",
             Iface::Comment => "Comment",
+            Iface::CompositionEvent => "CompositionEvent",
             Iface::CustomEvent => "CustomEvent",
             Iface::DOMRect => "DOMRect",
             Iface::DedicatedWorkerGlobalScope => "DedicatedWorkerGlobalScope",
@@ -948,6 +957,7 @@ impl Iface {
             Iface::Selection => None,
             Iface::StaticRange => Some(Iface::AbstractRange),
             Iface::Storage => None,
+            Iface::StorageEvent => Some(Iface::Event),
             Iface::StyleSheet => None,
             Iface::StyleSheetList => None,
             Iface::SubmitEvent => Some(Iface::Event),
@@ -989,7 +999,9 @@ impl Iface {
             Iface::Clipboard => Some(Iface::EventTarget),
             Iface::ClipboardEvent => Some(Iface::Event),
             Iface::CloseEvent => Some(Iface::Event),
+            Iface::CommandEvent => Some(Iface::Event),
             Iface::Comment => Some(Iface::CharacterData),
+            Iface::CompositionEvent => Some(Iface::UIEvent),
             Iface::CustomEvent => Some(Iface::Event),
             Iface::DOMRect => Some(Iface::DOMRectReadOnly),
             Iface::DedicatedWorkerGlobalScope => Some(Iface::WorkerGlobalScope),
@@ -6754,6 +6766,15 @@ fn get__Navigator__permissions(scope: &mut v8::PinScope, args: v8::FunctionCallb
 }
 
 #[allow(non_snake_case, unused_variables, clippy::let_unit_value, clippy::unit_arg)]
+fn get__Navigator__maxTouchPoints(scope: &mut v8::PinScope, args: v8::FunctionCallbackArguments, mut rv: v8::ReturnValue) {
+    cv::call(scope, &args, &mut rv, |cx, args| {
+        let this = cx.this(args, Iface::Navigator)?;
+        let r: i32 = crate::dom::navigator::get_max_touch_points(cx, this)?;
+        cx.ret(r)
+    });
+}
+
+#[allow(non_snake_case, unused_variables, clippy::let_unit_value, clippy::unit_arg)]
 fn get__Navigator__appCodeName(scope: &mut v8::PinScope, args: v8::FunctionCallbackArguments, mut rv: v8::ReturnValue) {
     cv::call(scope, &args, &mut rv, |cx, args| {
         let this = cx.this(args, Iface::Navigator)?;
@@ -11060,6 +11081,63 @@ fn op__Storage__clear(scope: &mut v8::PinScope, args: v8::FunctionCallbackArgume
 }
 
 #[allow(non_snake_case, unused_variables, clippy::let_unit_value, clippy::unit_arg)]
+fn get__StorageEvent__key(scope: &mut v8::PinScope, args: v8::FunctionCallbackArguments, mut rv: v8::ReturnValue) {
+    cv::call(scope, &args, &mut rv, |cx, args| {
+        let this = cx.this(args, Iface::StorageEvent)?;
+        let r: Option<String> = crate::dom::storage_event::get_key(cx, this)?;
+        cx.ret(r)
+    });
+}
+
+#[allow(non_snake_case, unused_variables, clippy::let_unit_value, clippy::unit_arg)]
+fn get__StorageEvent__oldValue(scope: &mut v8::PinScope, args: v8::FunctionCallbackArguments, mut rv: v8::ReturnValue) {
+    cv::call(scope, &args, &mut rv, |cx, args| {
+        let this = cx.this(args, Iface::StorageEvent)?;
+        let r: Option<String> = crate::dom::storage_event::get_old_value(cx, this)?;
+        cx.ret(r)
+    });
+}
+
+#[allow(non_snake_case, unused_variables, clippy::let_unit_value, clippy::unit_arg)]
+fn get__StorageEvent__newValue(scope: &mut v8::PinScope, args: v8::FunctionCallbackArguments, mut rv: v8::ReturnValue) {
+    cv::call(scope, &args, &mut rv, |cx, args| {
+        let this = cx.this(args, Iface::StorageEvent)?;
+        let r: Option<String> = crate::dom::storage_event::get_new_value(cx, this)?;
+        cx.ret(r)
+    });
+}
+
+#[allow(non_snake_case, unused_variables, clippy::let_unit_value, clippy::unit_arg)]
+fn get__StorageEvent__url(scope: &mut v8::PinScope, args: v8::FunctionCallbackArguments, mut rv: v8::ReturnValue) {
+    cv::call(scope, &args, &mut rv, |cx, args| {
+        let this = cx.this(args, Iface::StorageEvent)?;
+        let r: String = crate::dom::storage_event::get_url(cx, this)?;
+        cx.ret(r)
+    });
+}
+
+#[allow(non_snake_case, unused_variables, clippy::let_unit_value, clippy::unit_arg)]
+fn get__StorageEvent__storageArea(scope: &mut v8::PinScope, args: v8::FunctionCallbackArguments, mut rv: v8::ReturnValue) {
+    cv::call(scope, &args, &mut rv, |cx, args| {
+        let this = cx.this(args, Iface::StorageEvent)?;
+        let r: Option<Obj> = crate::dom::storage_event::get_storage_area(cx, this)?;
+        cx.ret(r)
+    });
+}
+
+#[allow(non_snake_case, unused_variables, clippy::let_unit_value, clippy::unit_arg)]
+fn ctor__StorageEvent(scope: &mut v8::PinScope, args: v8::FunctionCallbackArguments, mut rv: v8::ReturnValue) {
+    cv::call(scope, &args, &mut rv, |cx, args| {
+        if args.new_target().is_undefined() { return Err(cv::Error::Type("Failed to construct 'StorageEvent': Please use the 'new' operator.".into())); }
+        if args.length() <= 0 { return Err(cv::Error::args("StorageEvent constructor", 0)); }
+        let a0: String = { let v = args.get(0); cv::string(cx, v)? };
+        let a1: StorageEventInit = { let v = args.get(1); if v.is_undefined() { StorageEventInit::default() } else { dict_storage_event_init(cx, v)? } };
+        let r: Obj = crate::dom::storage_event::constructor(cx, a0, a1)?;
+        cx.constructed(args, r)
+    });
+}
+
+#[allow(non_snake_case, unused_variables, clippy::let_unit_value, clippy::unit_arg)]
 fn get__StyleSheet__type(scope: &mut v8::PinScope, args: v8::FunctionCallbackArguments, mut rv: v8::ReturnValue) {
     cv::call(scope, &args, &mut rv, |cx, args| {
         let this = cx.this(args, Iface::StyleSheet)?;
@@ -12838,6 +12916,15 @@ fn get__Window__closed(scope: &mut v8::PinScope, args: v8::FunctionCallbackArgum
 }
 
 #[allow(non_snake_case, unused_variables, clippy::let_unit_value, clippy::unit_arg)]
+fn op__Window__stop(scope: &mut v8::PinScope, args: v8::FunctionCallbackArguments, mut rv: v8::ReturnValue) {
+    cv::call(scope, &args, &mut rv, |cx, args| {
+        let this = Obj::Window;
+        let r: () = crate::dom::window::stop(cx, this)?;
+        cx.ret(r)
+    });
+}
+
+#[allow(non_snake_case, unused_variables, clippy::let_unit_value, clippy::unit_arg)]
 fn op__Window__focus(scope: &mut v8::PinScope, args: v8::FunctionCallbackArguments, mut rv: v8::ReturnValue) {
     cv::call(scope, &args, &mut rv, |cx, args| {
         let this = Obj::Window;
@@ -12992,6 +13079,15 @@ fn op__Window__prompt(scope: &mut v8::PinScope, args: v8::FunctionCallbackArgume
         let a0: String = { let v = args.get(0); if v.is_undefined() { "".to_string() } else { cv::string(cx, v)? } };
         let a1: String = { let v = args.get(1); if v.is_undefined() { "".to_string() } else { cv::string(cx, v)? } };
         let r: Option<String> = crate::dom::window::prompt(cx, this, a0, a1)?;
+        cx.ret(r)
+    });
+}
+
+#[allow(non_snake_case, unused_variables, clippy::let_unit_value, clippy::unit_arg)]
+fn op__Window__print(scope: &mut v8::PinScope, args: v8::FunctionCallbackArguments, mut rv: v8::ReturnValue) {
+    cv::call(scope, &args, &mut rv, |cx, args| {
+        let this = Obj::Window;
+        let r: () = crate::dom::window::print(cx, this)?;
         cx.ret(r)
     });
 }
@@ -15679,6 +15775,15 @@ fn get__Window__isSecureContext(scope: &mut v8::PinScope, args: v8::FunctionCall
 }
 
 #[allow(non_snake_case, unused_variables, clippy::let_unit_value, clippy::unit_arg)]
+fn get__Window__crossOriginIsolated(scope: &mut v8::PinScope, args: v8::FunctionCallbackArguments, mut rv: v8::ReturnValue) {
+    cv::call(scope, &args, &mut rv, |cx, args| {
+        let this = Obj::Window;
+        let r: bool = crate::dom::window_or_worker_global_scope::get_cross_origin_isolated(cx, this)?;
+        cx.ret(r)
+    });
+}
+
+#[allow(non_snake_case, unused_variables, clippy::let_unit_value, clippy::unit_arg)]
 fn op__Window__reportError(scope: &mut v8::PinScope, args: v8::FunctionCallbackArguments, mut rv: v8::ReturnValue) {
     cv::call(scope, &args, &mut rv, |cx, args| {
         let this = Obj::Window;
@@ -16148,6 +16253,15 @@ fn get__WorkerGlobalScope__isSecureContext(scope: &mut v8::PinScope, args: v8::F
     cv::call(scope, &args, &mut rv, |cx, args| {
         let this = cx.this(args, Iface::WorkerGlobalScope)?;
         let r: bool = crate::dom::window_or_worker_global_scope::get_is_secure_context(cx, this)?;
+        cx.ret(r)
+    });
+}
+
+#[allow(non_snake_case, unused_variables, clippy::let_unit_value, clippy::unit_arg)]
+fn get__WorkerGlobalScope__crossOriginIsolated(scope: &mut v8::PinScope, args: v8::FunctionCallbackArguments, mut rv: v8::ReturnValue) {
+    cv::call(scope, &args, &mut rv, |cx, args| {
+        let this = cx.this(args, Iface::WorkerGlobalScope)?;
+        let r: bool = crate::dom::window_or_worker_global_scope::get_cross_origin_isolated(cx, this)?;
         cx.ret(r)
     });
 }
@@ -17427,11 +17541,62 @@ fn ctor__CloseEvent(scope: &mut v8::PinScope, args: v8::FunctionCallbackArgument
 }
 
 #[allow(non_snake_case, unused_variables, clippy::let_unit_value, clippy::unit_arg)]
+fn get__CommandEvent__source(scope: &mut v8::PinScope, args: v8::FunctionCallbackArguments, mut rv: v8::ReturnValue) {
+    cv::call(scope, &args, &mut rv, |cx, args| {
+        let this = cx.this(args, Iface::CommandEvent)?;
+        let r: Option<Obj> = crate::dom::command_event::get_source(cx, this)?;
+        cx.ret(r)
+    });
+}
+
+#[allow(non_snake_case, unused_variables, clippy::let_unit_value, clippy::unit_arg)]
+fn get__CommandEvent__command(scope: &mut v8::PinScope, args: v8::FunctionCallbackArguments, mut rv: v8::ReturnValue) {
+    cv::call(scope, &args, &mut rv, |cx, args| {
+        let this = cx.this(args, Iface::CommandEvent)?;
+        let r: String = crate::dom::command_event::get_command(cx, this)?;
+        cx.ret(r)
+    });
+}
+
+#[allow(non_snake_case, unused_variables, clippy::let_unit_value, clippy::unit_arg)]
+fn ctor__CommandEvent(scope: &mut v8::PinScope, args: v8::FunctionCallbackArguments, mut rv: v8::ReturnValue) {
+    cv::call(scope, &args, &mut rv, |cx, args| {
+        if args.new_target().is_undefined() { return Err(cv::Error::Type("Failed to construct 'CommandEvent': Please use the 'new' operator.".into())); }
+        if args.length() <= 0 { return Err(cv::Error::args("CommandEvent constructor", 0)); }
+        let a0: String = { let v = args.get(0); cv::string(cx, v)? };
+        let a1: CommandEventInit = { let v = args.get(1); if v.is_undefined() { CommandEventInit::default() } else { dict_command_event_init(cx, v)? } };
+        let r: Obj = crate::dom::command_event::constructor(cx, a0, a1)?;
+        cx.constructed(args, r)
+    });
+}
+
+#[allow(non_snake_case, unused_variables, clippy::let_unit_value, clippy::unit_arg)]
 fn ctor__Comment(scope: &mut v8::PinScope, args: v8::FunctionCallbackArguments, mut rv: v8::ReturnValue) {
     cv::call(scope, &args, &mut rv, |cx, args| {
         if args.new_target().is_undefined() { return Err(cv::Error::Type("Failed to construct 'Comment': Please use the 'new' operator.".into())); }
         let a0: String = { let v = args.get(0); if v.is_undefined() { "".to_string() } else { cv::string(cx, v)? } };
         let r: Obj = crate::dom::comment::constructor(cx, a0)?;
+        cx.constructed(args, r)
+    });
+}
+
+#[allow(non_snake_case, unused_variables, clippy::let_unit_value, clippy::unit_arg)]
+fn get__CompositionEvent__data(scope: &mut v8::PinScope, args: v8::FunctionCallbackArguments, mut rv: v8::ReturnValue) {
+    cv::call(scope, &args, &mut rv, |cx, args| {
+        let this = cx.this(args, Iface::CompositionEvent)?;
+        let r: String = crate::dom::composition_event::get_data(cx, this)?;
+        cx.ret(r)
+    });
+}
+
+#[allow(non_snake_case, unused_variables, clippy::let_unit_value, clippy::unit_arg)]
+fn ctor__CompositionEvent(scope: &mut v8::PinScope, args: v8::FunctionCallbackArguments, mut rv: v8::ReturnValue) {
+    cv::call(scope, &args, &mut rv, |cx, args| {
+        if args.new_target().is_undefined() { return Err(cv::Error::Type("Failed to construct 'CompositionEvent': Please use the 'new' operator.".into())); }
+        if args.length() <= 0 { return Err(cv::Error::args("CompositionEvent constructor", 0)); }
+        let a0: String = { let v = args.get(0); cv::string(cx, v)? };
+        let a1: CompositionEventInit = { let v = args.get(1); if v.is_undefined() { CompositionEventInit::default() } else { dict_composition_event_init(cx, v)? } };
+        let r: Obj = crate::dom::composition_event::constructor(cx, a0, a1)?;
         cx.constructed(args, r)
     });
 }
@@ -17944,6 +18109,17 @@ fn get__Document__scrollingElement(scope: &mut v8::PinScope, args: v8::FunctionC
     cv::call(scope, &args, &mut rv, |cx, args| {
         let this = cx.this(args, Iface::Document)?;
         let r: Option<Obj> = crate::dom::document::get_scrolling_element(cx, this)?;
+        cx.ret(r)
+    });
+}
+
+#[allow(non_snake_case, unused_variables, clippy::let_unit_value, clippy::unit_arg)]
+fn op__Document__static_parseHTMLUnsafe(scope: &mut v8::PinScope, args: v8::FunctionCallbackArguments, mut rv: v8::ReturnValue) {
+    cv::call(scope, &args, &mut rv, |cx, args| {
+        if args.length() <= 0 { return Err(cv::Error::args("Document.parseHTMLUnsafe", 0)); }
+        let a0: String = { let v = args.get(0); cv::string_nte(cx, v)? };
+        let a1: Value = { let v = args.get(1); if v.is_undefined() { cv::empty_object(cx) } else { cv::value(cx, v) } };
+        let r: Obj = crate::dom::document::parse_html_unsafe(cx, a0, a1)?;
         cx.ret(r)
     });
 }
@@ -20904,6 +21080,23 @@ fn op__Element__insertAdjacentText(scope: &mut v8::PinScope, args: v8::FunctionC
 }
 
 #[allow(non_snake_case, unused_variables, clippy::let_unit_value, clippy::unit_arg)]
+fn get__Element__part(scope: &mut v8::PinScope, args: v8::FunctionCallbackArguments, mut rv: v8::ReturnValue) {
+    cv::call(scope, &args, &mut rv, |cx, args| {
+        let this = cx.this(args, Iface::Element)?;
+        let r: Obj = crate::dom::element::get_part(cx, this)?;
+        cx.ret(r)
+    });
+}
+
+#[allow(non_snake_case, unused_variables, clippy::let_unit_value, clippy::unit_arg)]
+fn set__Element__part(scope: &mut v8::PinScope, args: v8::FunctionCallbackArguments, mut rv: v8::ReturnValue) {
+    cv::call(scope, &args, &mut rv, |cx, args| {
+        cv::put_forwards(cx, args, "part", "value")?;
+        cx.ret(())
+    });
+}
+
+#[allow(non_snake_case, unused_variables, clippy::let_unit_value, clippy::unit_arg)]
 fn op__Element__getClientRects(scope: &mut v8::PinScope, args: v8::FunctionCallbackArguments, mut rv: v8::ReturnValue) {
     cv::call(scope, &args, &mut rv, |cx, args| {
         let this = cx.this(args, Iface::Element)?;
@@ -21090,6 +21283,28 @@ fn get__Element__clientHeight(scope: &mut v8::PinScope, args: v8::FunctionCallba
 }
 
 #[allow(non_snake_case, unused_variables, clippy::let_unit_value, clippy::unit_arg)]
+fn op__Element__setHTMLUnsafe(scope: &mut v8::PinScope, args: v8::FunctionCallbackArguments, mut rv: v8::ReturnValue) {
+    cv::call(scope, &args, &mut rv, |cx, args| {
+        let this = cx.this(args, Iface::Element)?;
+        if args.length() <= 0 { return Err(cv::Error::args("Element.setHTMLUnsafe", 0)); }
+        let a0: String = { let v = args.get(0); cv::string_nte(cx, v)? };
+        let a1: Value = { let v = args.get(1); if v.is_undefined() { cv::empty_object(cx) } else { cv::value(cx, v) } };
+        let r: () = crate::dom::element::set_html_unsafe(cx, this, a0, a1)?;
+        cx.ret(r)
+    });
+}
+
+#[allow(non_snake_case, unused_variables, clippy::let_unit_value, clippy::unit_arg)]
+fn op__Element__getHTML(scope: &mut v8::PinScope, args: v8::FunctionCallbackArguments, mut rv: v8::ReturnValue) {
+    cv::call(scope, &args, &mut rv, |cx, args| {
+        let this = cx.this(args, Iface::Element)?;
+        let a0: GetHTMLOptions = { let v = args.get(0); if v.is_undefined() { GetHTMLOptions::default() } else { dict_get_html_options(cx, v)? } };
+        let r: String = crate::dom::element::get_html(cx, this, a0)?;
+        cx.ret(r)
+    });
+}
+
+#[allow(non_snake_case, unused_variables, clippy::let_unit_value, clippy::unit_arg)]
 fn get__Element__innerHTML(scope: &mut v8::PinScope, args: v8::FunctionCallbackArguments, mut rv: v8::ReturnValue) {
     cv::call(scope, &args, &mut rv, |cx, args| {
         let this = cx.this(args, Iface::Element)?;
@@ -21138,6 +21353,39 @@ fn op__Element__insertAdjacentHTML(scope: &mut v8::PinScope, args: v8::FunctionC
         if args.length() <= 1 { return Err(cv::Error::args("Element.insertAdjacentHTML", 1)); }
         let a1: String = { let v = args.get(1); cv::string_nte(cx, v)? };
         let r: () = crate::dom::element::insert_adjacent_html(cx, this, a0, a1)?;
+        cx.ret(r)
+    });
+}
+
+#[allow(non_snake_case, unused_variables, clippy::let_unit_value, clippy::unit_arg)]
+fn op__Element__setPointerCapture(scope: &mut v8::PinScope, args: v8::FunctionCallbackArguments, mut rv: v8::ReturnValue) {
+    cv::call(scope, &args, &mut rv, |cx, args| {
+        let this = cx.this(args, Iface::Element)?;
+        if args.length() <= 0 { return Err(cv::Error::args("Element.setPointerCapture", 0)); }
+        let a0: i32 = { let v = args.get(0); cv::int::<i32>(cx, v)? };
+        let r: () = crate::dom::element::set_pointer_capture(cx, this, a0)?;
+        cx.ret(r)
+    });
+}
+
+#[allow(non_snake_case, unused_variables, clippy::let_unit_value, clippy::unit_arg)]
+fn op__Element__releasePointerCapture(scope: &mut v8::PinScope, args: v8::FunctionCallbackArguments, mut rv: v8::ReturnValue) {
+    cv::call(scope, &args, &mut rv, |cx, args| {
+        let this = cx.this(args, Iface::Element)?;
+        if args.length() <= 0 { return Err(cv::Error::args("Element.releasePointerCapture", 0)); }
+        let a0: i32 = { let v = args.get(0); cv::int::<i32>(cx, v)? };
+        let r: () = crate::dom::element::release_pointer_capture(cx, this, a0)?;
+        cx.ret(r)
+    });
+}
+
+#[allow(non_snake_case, unused_variables, clippy::let_unit_value, clippy::unit_arg)]
+fn op__Element__hasPointerCapture(scope: &mut v8::PinScope, args: v8::FunctionCallbackArguments, mut rv: v8::ReturnValue) {
+    cv::call(scope, &args, &mut rv, |cx, args| {
+        let this = cx.this(args, Iface::Element)?;
+        if args.length() <= 0 { return Err(cv::Error::args("Element.hasPointerCapture", 0)); }
+        let a0: i32 = { let v = args.get(0); cv::int::<i32>(cx, v)? };
+        let r: bool = crate::dom::element::has_pointer_capture(cx, this, a0)?;
         cx.ret(r)
     });
 }
@@ -26352,6 +26600,15 @@ fn get__HTMLImageElement__complete(scope: &mut v8::PinScope, args: v8::FunctionC
 }
 
 #[allow(non_snake_case, unused_variables, clippy::let_unit_value, clippy::unit_arg)]
+fn get__HTMLImageElement__currentSrc(scope: &mut v8::PinScope, args: v8::FunctionCallbackArguments, mut rv: v8::ReturnValue) {
+    cv::call(scope, &args, &mut rv, |cx, args| {
+        let this = cx.this(args, Iface::HTMLImageElement)?;
+        let r: String = crate::dom::html_image_element::get_current_src(cx, this)?;
+        cx.ret(r)
+    });
+}
+
+#[allow(non_snake_case, unused_variables, clippy::let_unit_value, clippy::unit_arg)]
 fn get__HTMLImageElement__referrerPolicy(scope: &mut v8::PinScope, args: v8::FunctionCallbackArguments, mut rv: v8::ReturnValue) {
     cv::call(scope, &args, &mut rv, |cx, args| {
         let this = cx.this(args, Iface::HTMLImageElement)?;
@@ -28116,6 +28373,15 @@ fn set__HTMLMediaElement__src(scope: &mut v8::PinScope, args: v8::FunctionCallba
         let this = cx.this(args, Iface::HTMLMediaElement)?;
         cv::reflect_set(cx, this, "src", args.get(0), cv::Reflect::Url)?;
         cx.ret(())
+    });
+}
+
+#[allow(non_snake_case, unused_variables, clippy::let_unit_value, clippy::unit_arg)]
+fn get__HTMLMediaElement__currentSrc(scope: &mut v8::PinScope, args: v8::FunctionCallbackArguments, mut rv: v8::ReturnValue) {
+    cv::call(scope, &args, &mut rv, |cx, args| {
+        let this = cx.this(args, Iface::HTMLMediaElement)?;
+        let r: String = crate::dom::html_media_element::get_current_src(cx, this)?;
+        cx.ret(r)
     });
 }
 
@@ -35058,6 +35324,28 @@ fn set__ShadowRoot__onslotchange(scope: &mut v8::PinScope, args: v8::FunctionCal
 }
 
 #[allow(non_snake_case, unused_variables, clippy::let_unit_value, clippy::unit_arg)]
+fn op__ShadowRoot__setHTMLUnsafe(scope: &mut v8::PinScope, args: v8::FunctionCallbackArguments, mut rv: v8::ReturnValue) {
+    cv::call(scope, &args, &mut rv, |cx, args| {
+        let this = cx.this(args, Iface::ShadowRoot)?;
+        if args.length() <= 0 { return Err(cv::Error::args("ShadowRoot.setHTMLUnsafe", 0)); }
+        let a0: String = { let v = args.get(0); cv::string_nte(cx, v)? };
+        let a1: Value = { let v = args.get(1); if v.is_undefined() { cv::empty_object(cx) } else { cv::value(cx, v) } };
+        let r: () = crate::dom::shadow_root::set_html_unsafe(cx, this, a0, a1)?;
+        cx.ret(r)
+    });
+}
+
+#[allow(non_snake_case, unused_variables, clippy::let_unit_value, clippy::unit_arg)]
+fn op__ShadowRoot__getHTML(scope: &mut v8::PinScope, args: v8::FunctionCallbackArguments, mut rv: v8::ReturnValue) {
+    cv::call(scope, &args, &mut rv, |cx, args| {
+        let this = cx.this(args, Iface::ShadowRoot)?;
+        let a0: GetHTMLOptions = { let v = args.get(0); if v.is_undefined() { GetHTMLOptions::default() } else { dict_get_html_options(cx, v)? } };
+        let r: String = crate::dom::shadow_root::get_html(cx, this, a0)?;
+        cx.ret(r)
+    });
+}
+
+#[allow(non_snake_case, unused_variables, clippy::let_unit_value, clippy::unit_arg)]
 fn get__ShadowRoot__innerHTML(scope: &mut v8::PinScope, args: v8::FunctionCallbackArguments, mut rv: v8::ReturnValue) {
     cv::call(scope, &args, &mut rv, |cx, args| {
         let this = cx.this(args, Iface::ShadowRoot)?;
@@ -36872,6 +37160,46 @@ fn set__HTMLBodyElement__onunload(scope: &mut v8::PinScope, args: v8::FunctionCa
 }
 
 #[allow(non_snake_case, unused_variables, clippy::let_unit_value, clippy::unit_arg)]
+fn get__HTMLButtonElement__command(scope: &mut v8::PinScope, args: v8::FunctionCallbackArguments, mut rv: v8::ReturnValue) {
+    cv::call(scope, &args, &mut rv, |cx, args| {
+        let this = cx.this(args, Iface::HTMLButtonElement)?;
+        let r: String = crate::dom::html_button_element::get_command(cx, this)?;
+        cx.ret(r)
+    });
+}
+
+#[allow(non_snake_case, unused_variables, clippy::let_unit_value, clippy::unit_arg)]
+fn set__HTMLButtonElement__command(scope: &mut v8::PinScope, args: v8::FunctionCallbackArguments, mut rv: v8::ReturnValue) {
+    cv::call(scope, &args, &mut rv, |cx, args| {
+        let this = cx.this(args, Iface::HTMLButtonElement)?;
+        let v = args.get(0);
+        let _: String = cv::string(cx, v)?;
+        cv::reflect_set(cx, this, "command", args.get(0), cv::Reflect::Str)?;
+        cx.ret(())
+    });
+}
+
+#[allow(non_snake_case, unused_variables, clippy::let_unit_value, clippy::unit_arg)]
+fn get__HTMLButtonElement__commandForElement(scope: &mut v8::PinScope, args: v8::FunctionCallbackArguments, mut rv: v8::ReturnValue) {
+    cv::call(scope, &args, &mut rv, |cx, args| {
+        let this = cx.this(args, Iface::HTMLButtonElement)?;
+        let r: Option<Obj> = crate::dom::html_button_element::get_command_for_element(cx, this)?;
+        cx.ret(r)
+    });
+}
+
+#[allow(non_snake_case, unused_variables, clippy::let_unit_value, clippy::unit_arg)]
+fn set__HTMLButtonElement__commandForElement(scope: &mut v8::PinScope, args: v8::FunctionCallbackArguments, mut rv: v8::ReturnValue) {
+    cv::call(scope, &args, &mut rv, |cx, args| {
+        let this = cx.this(args, Iface::HTMLButtonElement)?;
+        let v = args.get(0);
+        let a0: Option<Obj> = if v.is_null_or_undefined() { None } else { Some(cv::obj(cx, v, Iface::Element)?) };
+        crate::dom::html_button_element::set_command_for_element(cx, this, a0)?;
+        cx.ret(())
+    });
+}
+
+#[allow(non_snake_case, unused_variables, clippy::let_unit_value, clippy::unit_arg)]
 fn get__HTMLButtonElement__disabled(scope: &mut v8::PinScope, args: v8::FunctionCallbackArguments, mut rv: v8::ReturnValue) {
     cv::call(scope, &args, &mut rv, |cx, args| {
         let this = cx.this(args, Iface::HTMLButtonElement)?;
@@ -37341,8 +37669,8 @@ fn set__HTMLDialogElement__returnValue(scope: &mut v8::PinScope, args: v8::Funct
 fn get__HTMLDialogElement__closedBy(scope: &mut v8::PinScope, args: v8::FunctionCallbackArguments, mut rv: v8::ReturnValue) {
     cv::call(scope, &args, &mut rv, |cx, args| {
         let this = cx.this(args, Iface::HTMLDialogElement)?;
-        let r = cv::reflect_get(cx, this, "closedby", cv::Reflect::Keyword { known: &["any", "closerequest", "none"], missing: Some("none"), invalid: "none" })?;
-        cx.ret_value(r)
+        let r: String = crate::dom::html_dialog_element::get_closed_by(cx, this)?;
+        cx.ret(r)
     });
 }
 
@@ -37350,7 +37678,9 @@ fn get__HTMLDialogElement__closedBy(scope: &mut v8::PinScope, args: v8::Function
 fn set__HTMLDialogElement__closedBy(scope: &mut v8::PinScope, args: v8::FunctionCallbackArguments, mut rv: v8::ReturnValue) {
     cv::call(scope, &args, &mut rv, |cx, args| {
         let this = cx.this(args, Iface::HTMLDialogElement)?;
-        cv::reflect_set(cx, this, "closedby", args.get(0), cv::Reflect::Keyword { known: &["any", "closerequest", "none"], missing: Some("none"), invalid: "none" })?;
+        let v = args.get(0);
+        let _: String = cv::string(cx, v)?;
+        cv::reflect_set(cx, this, "closedby", args.get(0), cv::Reflect::Str)?;
         cx.ret(())
     });
 }
@@ -37379,6 +37709,16 @@ fn op__HTMLDialogElement__close(scope: &mut v8::PinScope, args: v8::FunctionCall
         let this = cx.this(args, Iface::HTMLDialogElement)?;
         let a0: Option<String> = { let v = args.get(0); if v.is_undefined() { None } else { Some(cv::string(cx, v)?) } };
         let r: () = crate::dom::html_dialog_element::close(cx, this, a0)?;
+        cx.ret(r)
+    });
+}
+
+#[allow(non_snake_case, unused_variables, clippy::let_unit_value, clippy::unit_arg)]
+fn op__HTMLDialogElement__requestClose(scope: &mut v8::PinScope, args: v8::FunctionCallbackArguments, mut rv: v8::ReturnValue) {
+    cv::call(scope, &args, &mut rv, |cx, args| {
+        let this = cx.this(args, Iface::HTMLDialogElement)?;
+        let a0: Option<String> = { let v = args.get(0); if v.is_undefined() { None } else { Some(cv::string(cx, v)?) } };
+        let r: () = crate::dom::html_dialog_element::request_close(cx, this, a0)?;
         cx.ret(r)
     });
 }
@@ -38072,6 +38412,96 @@ fn dict_close_event_init(cx: &mut Cx<'_, '_, '_>, v: v8::Local<'_, v8::Value>) -
     Ok(d)
 }
 
+/// The `CommandEventInit` dictionary.
+#[derive(Debug, Clone)]
+#[allow(missing_docs)]
+pub struct CommandEventInit {
+    /// `bubbles`.
+    pub bubbles: bool,
+    /// `cancelable`.
+    pub cancelable: bool,
+    /// `command`.
+    pub command: String,
+    /// `composed`.
+    pub composed: bool,
+    /// `source`.
+    pub source: Option<Obj>,
+}
+
+impl Default for CommandEventInit {
+    fn default() -> Self {
+        Self {
+            bubbles: false,
+            cancelable: false,
+            command: "".to_string(),
+            composed: false,
+            source: None,
+        }
+    }
+}
+
+#[allow(unused_variables, unused_mut, clippy::all)]
+fn dict_command_event_init(cx: &mut Cx<'_, '_, '_>, v: v8::Local<'_, v8::Value>) -> R<CommandEventInit> {
+    let mut d = CommandEventInit::default();
+    if v.is_null_or_undefined() { return Ok(d); }
+    let obj = cv::object(cx, v, "CommandEventInit")?;
+    { let v = cv::get(cx, obj, "bubbles")?; if !v.is_undefined() { d.bubbles = cv::boolean(cx, v); } }
+    { let v = cv::get(cx, obj, "cancelable")?; if !v.is_undefined() { d.cancelable = cv::boolean(cx, v); } }
+    { let v = cv::get(cx, obj, "command")?; if !v.is_undefined() { d.command = cv::string(cx, v)?; } }
+    { let v = cv::get(cx, obj, "composed")?; if !v.is_undefined() { d.composed = cv::boolean(cx, v); } }
+    { let v = cv::get(cx, obj, "source")?; if !v.is_undefined() { d.source = if v.is_null_or_undefined() { None } else { Some(cv::obj(cx, v, Iface::Element)?) }; } }
+    Ok(d)
+}
+
+/// The `CompositionEventInit` dictionary.
+#[derive(Debug, Clone)]
+#[allow(missing_docs)]
+pub struct CompositionEventInit {
+    /// `bubbles`.
+    pub bubbles: bool,
+    /// `cancelable`.
+    pub cancelable: bool,
+    /// `composed`.
+    pub composed: bool,
+    /// `data`.
+    pub data: String,
+    /// `detail`.
+    pub detail: i32,
+    /// `view`.
+    pub view: Option<Obj>,
+    /// `which`.
+    pub which: u32,
+}
+
+impl Default for CompositionEventInit {
+    fn default() -> Self {
+        Self {
+            bubbles: false,
+            cancelable: false,
+            composed: false,
+            data: "".to_string(),
+            detail: 0,
+            view: None,
+            which: 0,
+        }
+    }
+}
+
+#[allow(unused_variables, unused_mut, clippy::all)]
+fn dict_composition_event_init(cx: &mut Cx<'_, '_, '_>, v: v8::Local<'_, v8::Value>) -> R<CompositionEventInit> {
+    let mut d = CompositionEventInit::default();
+    if v.is_null_or_undefined() { return Ok(d); }
+    let obj = cv::object(cx, v, "CompositionEventInit")?;
+    { let v = cv::get(cx, obj, "bubbles")?; if !v.is_undefined() { d.bubbles = cv::boolean(cx, v); } }
+    { let v = cv::get(cx, obj, "cancelable")?; if !v.is_undefined() { d.cancelable = cv::boolean(cx, v); } }
+    { let v = cv::get(cx, obj, "composed")?; if !v.is_undefined() { d.composed = cv::boolean(cx, v); } }
+    { let v = cv::get(cx, obj, "data")?; if !v.is_undefined() { d.data = cv::string(cx, v)?; } }
+    { let v = cv::get(cx, obj, "detail")?; if !v.is_undefined() { d.detail = cv::int::<i32>(cx, v)?; } }
+    { let v = cv::get(cx, obj, "view")?; if !v.is_undefined() { d.view = if v.is_null_or_undefined() { None } else { Some(cv::obj(cx, v, Iface::Window)?) }; } }
+    { let v = cv::get(cx, obj, "which")?; if !v.is_undefined() { d.which = cv::int::<u32>(cx, v)?; } }
+    Ok(d)
+}
+
 /// The `CustomEventInit` dictionary.
 #[derive(Debug, Clone)]
 #[allow(missing_docs)]
@@ -38678,6 +39108,35 @@ fn dict_font_face_descriptors(cx: &mut Cx<'_, '_, '_>, v: v8::Local<'_, v8::Valu
     { let v = cv::get(cx, obj, "unicodeRange")?; if !v.is_undefined() { d.unicode_range = cv::string(cx, v)?; } }
     { let v = cv::get(cx, obj, "variationSettings")?; if !v.is_undefined() { d.variation_settings = cv::string(cx, v)?; } }
     { let v = cv::get(cx, obj, "weight")?; if !v.is_undefined() { d.weight = cv::string(cx, v)?; } }
+    Ok(d)
+}
+
+/// The `GetHTMLOptions` dictionary.
+#[derive(Debug, Clone)]
+#[allow(missing_docs)]
+pub struct GetHTMLOptions {
+    /// `serializableShadowRoots`.
+    pub serializable_shadow_roots: bool,
+    /// `shadowRoots`.
+    pub shadow_roots: Vec<Obj>,
+}
+
+impl Default for GetHTMLOptions {
+    fn default() -> Self {
+        Self {
+            serializable_shadow_roots: false,
+            shadow_roots: Vec::new(),
+        }
+    }
+}
+
+#[allow(unused_variables, unused_mut, clippy::all)]
+fn dict_get_html_options(cx: &mut Cx<'_, '_, '_>, v: v8::Local<'_, v8::Value>) -> R<GetHTMLOptions> {
+    let mut d = GetHTMLOptions::default();
+    if v.is_null_or_undefined() { return Ok(d); }
+    let obj = cv::object(cx, v, "GetHTMLOptions")?;
+    { let v = cv::get(cx, obj, "serializableShadowRoots")?; if !v.is_undefined() { d.serializable_shadow_roots = cv::boolean(cx, v); } }
+    { let v = cv::get(cx, obj, "shadowRoots")?; if !v.is_undefined() { d.shadow_roots = cv::seq(cx, v, |cx, v| Ok(cv::obj(cx, v, Iface::ShadowRoot)?))?; } }
     Ok(d)
 }
 
@@ -40326,6 +40785,59 @@ fn dict_static_range_init(cx: &mut Cx<'_, '_, '_>, v: v8::Local<'_, v8::Value>) 
     Ok(d)
 }
 
+/// The `StorageEventInit` dictionary.
+#[derive(Debug, Clone)]
+#[allow(missing_docs)]
+pub struct StorageEventInit {
+    /// `bubbles`.
+    pub bubbles: bool,
+    /// `cancelable`.
+    pub cancelable: bool,
+    /// `composed`.
+    pub composed: bool,
+    /// `key`.
+    pub key: Option<String>,
+    /// `newValue`.
+    pub new_value: Option<String>,
+    /// `oldValue`.
+    pub old_value: Option<String>,
+    /// `storageArea`.
+    pub storage_area: Option<Obj>,
+    /// `url`.
+    pub url: String,
+}
+
+impl Default for StorageEventInit {
+    fn default() -> Self {
+        Self {
+            bubbles: false,
+            cancelable: false,
+            composed: false,
+            key: None,
+            new_value: None,
+            old_value: None,
+            storage_area: None,
+            url: "".to_string(),
+        }
+    }
+}
+
+#[allow(unused_variables, unused_mut, clippy::all)]
+fn dict_storage_event_init(cx: &mut Cx<'_, '_, '_>, v: v8::Local<'_, v8::Value>) -> R<StorageEventInit> {
+    let mut d = StorageEventInit::default();
+    if v.is_null_or_undefined() { return Ok(d); }
+    let obj = cv::object(cx, v, "StorageEventInit")?;
+    { let v = cv::get(cx, obj, "bubbles")?; if !v.is_undefined() { d.bubbles = cv::boolean(cx, v); } }
+    { let v = cv::get(cx, obj, "cancelable")?; if !v.is_undefined() { d.cancelable = cv::boolean(cx, v); } }
+    { let v = cv::get(cx, obj, "composed")?; if !v.is_undefined() { d.composed = cv::boolean(cx, v); } }
+    { let v = cv::get(cx, obj, "key")?; if !v.is_undefined() { d.key = if v.is_null_or_undefined() { None } else { Some(cv::string(cx, v)?) }; } }
+    { let v = cv::get(cx, obj, "newValue")?; if !v.is_undefined() { d.new_value = if v.is_null_or_undefined() { None } else { Some(cv::string(cx, v)?) }; } }
+    { let v = cv::get(cx, obj, "oldValue")?; if !v.is_undefined() { d.old_value = if v.is_null_or_undefined() { None } else { Some(cv::string(cx, v)?) }; } }
+    { let v = cv::get(cx, obj, "storageArea")?; if !v.is_undefined() { d.storage_area = if v.is_null_or_undefined() { None } else { Some(cv::obj(cx, v, Iface::Storage)?) }; } }
+    { let v = cv::get(cx, obj, "url")?; if !v.is_undefined() { d.url = cv::string(cx, v)?; } }
+    Ok(d)
+}
+
 /// The `StructuredSerializeOptions` dictionary.
 #[derive(Debug, Clone)]
 #[allow(missing_docs)]
@@ -41610,6 +42122,7 @@ pub fn external_refs(out: &mut Vec<v8::ExternalReference>) {
     out.push(v8::ExternalReference { function: get__Navigator__credentials.map_fn_to() });
     out.push(v8::ExternalReference { function: get__Navigator__userActivation.map_fn_to() });
     out.push(v8::ExternalReference { function: get__Navigator__permissions.map_fn_to() });
+    out.push(v8::ExternalReference { function: get__Navigator__maxTouchPoints.map_fn_to() });
     out.push(v8::ExternalReference { function: get__Navigator__appCodeName.map_fn_to() });
     out.push(v8::ExternalReference { function: get__Navigator__appName.map_fn_to() });
     out.push(v8::ExternalReference { function: get__Navigator__appVersion.map_fn_to() });
@@ -42022,6 +42535,12 @@ pub fn external_refs(out: &mut Vec<v8::ExternalReference>) {
     out.push(v8::ExternalReference { function: op__Storage__setItem.map_fn_to() });
     out.push(v8::ExternalReference { function: op__Storage__removeItem.map_fn_to() });
     out.push(v8::ExternalReference { function: op__Storage__clear.map_fn_to() });
+    out.push(v8::ExternalReference { function: get__StorageEvent__key.map_fn_to() });
+    out.push(v8::ExternalReference { function: get__StorageEvent__oldValue.map_fn_to() });
+    out.push(v8::ExternalReference { function: get__StorageEvent__newValue.map_fn_to() });
+    out.push(v8::ExternalReference { function: get__StorageEvent__url.map_fn_to() });
+    out.push(v8::ExternalReference { function: get__StorageEvent__storageArea.map_fn_to() });
+    out.push(v8::ExternalReference { function: ctor__StorageEvent.map_fn_to() });
     out.push(v8::ExternalReference { function: get__StyleSheet__type.map_fn_to() });
     out.push(v8::ExternalReference { function: get__StyleSheet__href.map_fn_to() });
     out.push(v8::ExternalReference { function: get__StyleSheet__ownerNode.map_fn_to() });
@@ -42202,6 +42721,7 @@ pub fn external_refs(out: &mut Vec<v8::ExternalReference>) {
     out.push(v8::ExternalReference { function: get__Window__customElements.map_fn_to() });
     out.push(v8::ExternalReference { function: op__Window__close.map_fn_to() });
     out.push(v8::ExternalReference { function: get__Window__closed.map_fn_to() });
+    out.push(v8::ExternalReference { function: op__Window__stop.map_fn_to() });
     out.push(v8::ExternalReference { function: op__Window__focus.map_fn_to() });
     out.push(v8::ExternalReference { function: op__Window__blur.map_fn_to() });
     out.push(v8::ExternalReference { function: get__Window__frames.map_fn_to() });
@@ -42219,6 +42739,7 @@ pub fn external_refs(out: &mut Vec<v8::ExternalReference>) {
     out.push(v8::ExternalReference { function: op__Window__alert.map_fn_to() });
     out.push(v8::ExternalReference { function: op__Window__confirm.map_fn_to() });
     out.push(v8::ExternalReference { function: op__Window__prompt.map_fn_to() });
+    out.push(v8::ExternalReference { function: op__Window__print.map_fn_to() });
     out.push(v8::ExternalReference { function: op__Window__matchMedia.map_fn_to() });
     out.push(v8::ExternalReference { function: get__Window__screen.map_fn_to() });
     out.push(v8::ExternalReference { function: set__Window__screen.map_fn_to() });
@@ -42500,6 +43021,7 @@ pub fn external_refs(out: &mut Vec<v8::ExternalReference>) {
     out.push(v8::ExternalReference { function: get__Window__origin.map_fn_to() });
     out.push(v8::ExternalReference { function: set__Window__origin.map_fn_to() });
     out.push(v8::ExternalReference { function: get__Window__isSecureContext.map_fn_to() });
+    out.push(v8::ExternalReference { function: get__Window__crossOriginIsolated.map_fn_to() });
     out.push(v8::ExternalReference { function: op__Window__reportError.map_fn_to() });
     out.push(v8::ExternalReference { function: op__Window__btoa.map_fn_to() });
     out.push(v8::ExternalReference { function: op__Window__atob.map_fn_to() });
@@ -42546,6 +43068,7 @@ pub fn external_refs(out: &mut Vec<v8::ExternalReference>) {
     out.push(v8::ExternalReference { function: get__WorkerGlobalScope__origin.map_fn_to() });
     out.push(v8::ExternalReference { function: set__WorkerGlobalScope__origin.map_fn_to() });
     out.push(v8::ExternalReference { function: get__WorkerGlobalScope__isSecureContext.map_fn_to() });
+    out.push(v8::ExternalReference { function: get__WorkerGlobalScope__crossOriginIsolated.map_fn_to() });
     out.push(v8::ExternalReference { function: op__WorkerGlobalScope__reportError.map_fn_to() });
     out.push(v8::ExternalReference { function: op__WorkerGlobalScope__btoa.map_fn_to() });
     out.push(v8::ExternalReference { function: op__WorkerGlobalScope__atob.map_fn_to() });
@@ -42673,7 +43196,12 @@ pub fn external_refs(out: &mut Vec<v8::ExternalReference>) {
     out.push(v8::ExternalReference { function: get__CloseEvent__code.map_fn_to() });
     out.push(v8::ExternalReference { function: get__CloseEvent__reason.map_fn_to() });
     out.push(v8::ExternalReference { function: ctor__CloseEvent.map_fn_to() });
+    out.push(v8::ExternalReference { function: get__CommandEvent__source.map_fn_to() });
+    out.push(v8::ExternalReference { function: get__CommandEvent__command.map_fn_to() });
+    out.push(v8::ExternalReference { function: ctor__CommandEvent.map_fn_to() });
     out.push(v8::ExternalReference { function: ctor__Comment.map_fn_to() });
+    out.push(v8::ExternalReference { function: get__CompositionEvent__data.map_fn_to() });
+    out.push(v8::ExternalReference { function: ctor__CompositionEvent.map_fn_to() });
     out.push(v8::ExternalReference { function: get__CustomEvent__detail.map_fn_to() });
     out.push(v8::ExternalReference { function: op__CustomEvent__initCustomEvent.map_fn_to() });
     out.push(v8::ExternalReference { function: ctor__CustomEvent.map_fn_to() });
@@ -42723,6 +43251,7 @@ pub fn external_refs(out: &mut Vec<v8::ExternalReference>) {
     out.push(v8::ExternalReference { function: op__Document__createTreeWalker.map_fn_to() });
     out.push(v8::ExternalReference { function: op__Document__caretPositionFromPoint.map_fn_to() });
     out.push(v8::ExternalReference { function: get__Document__scrollingElement.map_fn_to() });
+    out.push(v8::ExternalReference { function: op__Document__static_parseHTMLUnsafe.map_fn_to() });
     out.push(v8::ExternalReference { function: get__Document__location.map_fn_to() });
     out.push(v8::ExternalReference { function: set__Document__location.map_fn_to() });
     out.push(v8::ExternalReference { function: get__Document__domain.map_fn_to() });
@@ -43026,6 +43555,8 @@ pub fn external_refs(out: &mut Vec<v8::ExternalReference>) {
     out.push(v8::ExternalReference { function: op__Element__getElementsByClassName.map_fn_to() });
     out.push(v8::ExternalReference { function: op__Element__insertAdjacentElement.map_fn_to() });
     out.push(v8::ExternalReference { function: op__Element__insertAdjacentText.map_fn_to() });
+    out.push(v8::ExternalReference { function: get__Element__part.map_fn_to() });
+    out.push(v8::ExternalReference { function: set__Element__part.map_fn_to() });
     out.push(v8::ExternalReference { function: op__Element__getClientRects.map_fn_to() });
     out.push(v8::ExternalReference { function: op__Element__getBoundingClientRect.map_fn_to() });
     out.push(v8::ExternalReference { function: op__Element__checkVisibility.map_fn_to() });
@@ -43043,11 +43574,16 @@ pub fn external_refs(out: &mut Vec<v8::ExternalReference>) {
     out.push(v8::ExternalReference { function: get__Element__clientLeft.map_fn_to() });
     out.push(v8::ExternalReference { function: get__Element__clientWidth.map_fn_to() });
     out.push(v8::ExternalReference { function: get__Element__clientHeight.map_fn_to() });
+    out.push(v8::ExternalReference { function: op__Element__setHTMLUnsafe.map_fn_to() });
+    out.push(v8::ExternalReference { function: op__Element__getHTML.map_fn_to() });
     out.push(v8::ExternalReference { function: get__Element__innerHTML.map_fn_to() });
     out.push(v8::ExternalReference { function: set__Element__innerHTML.map_fn_to() });
     out.push(v8::ExternalReference { function: get__Element__outerHTML.map_fn_to() });
     out.push(v8::ExternalReference { function: set__Element__outerHTML.map_fn_to() });
     out.push(v8::ExternalReference { function: op__Element__insertAdjacentHTML.map_fn_to() });
+    out.push(v8::ExternalReference { function: op__Element__setPointerCapture.map_fn_to() });
+    out.push(v8::ExternalReference { function: op__Element__releasePointerCapture.map_fn_to() });
+    out.push(v8::ExternalReference { function: op__Element__hasPointerCapture.map_fn_to() });
     out.push(v8::ExternalReference { function: get__Element__children.map_fn_to() });
     out.push(v8::ExternalReference { function: get__Element__firstElementChild.map_fn_to() });
     out.push(v8::ExternalReference { function: get__Element__lastElementChild.map_fn_to() });
@@ -43607,6 +44143,7 @@ pub fn external_refs(out: &mut Vec<v8::ExternalReference>) {
     out.push(v8::ExternalReference { function: get__HTMLImageElement__height.map_fn_to() });
     out.push(v8::ExternalReference { function: set__HTMLImageElement__height.map_fn_to() });
     out.push(v8::ExternalReference { function: get__HTMLImageElement__complete.map_fn_to() });
+    out.push(v8::ExternalReference { function: get__HTMLImageElement__currentSrc.map_fn_to() });
     out.push(v8::ExternalReference { function: get__HTMLImageElement__referrerPolicy.map_fn_to() });
     out.push(v8::ExternalReference { function: set__HTMLImageElement__referrerPolicy.map_fn_to() });
     out.push(v8::ExternalReference { function: get__HTMLImageElement__decoding.map_fn_to() });
@@ -43799,6 +44336,7 @@ pub fn external_refs(out: &mut Vec<v8::ExternalReference>) {
     out.push(v8::ExternalReference { function: set__HTMLMarqueeElement__width.map_fn_to() });
     out.push(v8::ExternalReference { function: get__HTMLMediaElement__src.map_fn_to() });
     out.push(v8::ExternalReference { function: set__HTMLMediaElement__src.map_fn_to() });
+    out.push(v8::ExternalReference { function: get__HTMLMediaElement__currentSrc.map_fn_to() });
     out.push(v8::ExternalReference { function: get__HTMLMediaElement__crossOrigin.map_fn_to() });
     out.push(v8::ExternalReference { function: set__HTMLMediaElement__crossOrigin.map_fn_to() });
     out.push(v8::ExternalReference { function: get__HTMLMediaElement__networkState.map_fn_to() });
@@ -44544,6 +45082,8 @@ pub fn external_refs(out: &mut Vec<v8::ExternalReference>) {
     out.push(v8::ExternalReference { function: get__ShadowRoot__host.map_fn_to() });
     out.push(v8::ExternalReference { function: get__ShadowRoot__onslotchange.map_fn_to() });
     out.push(v8::ExternalReference { function: set__ShadowRoot__onslotchange.map_fn_to() });
+    out.push(v8::ExternalReference { function: op__ShadowRoot__setHTMLUnsafe.map_fn_to() });
+    out.push(v8::ExternalReference { function: op__ShadowRoot__getHTML.map_fn_to() });
     out.push(v8::ExternalReference { function: get__ShadowRoot__innerHTML.map_fn_to() });
     out.push(v8::ExternalReference { function: set__ShadowRoot__innerHTML.map_fn_to() });
     out.push(v8::ExternalReference { function: op__ShadowRoot__elementFromPoint.map_fn_to() });
@@ -44734,6 +45274,10 @@ pub fn external_refs(out: &mut Vec<v8::ExternalReference>) {
     out.push(v8::ExternalReference { function: set__HTMLBodyElement__onunhandledrejection.map_fn_to() });
     out.push(v8::ExternalReference { function: get__HTMLBodyElement__onunload.map_fn_to() });
     out.push(v8::ExternalReference { function: set__HTMLBodyElement__onunload.map_fn_to() });
+    out.push(v8::ExternalReference { function: get__HTMLButtonElement__command.map_fn_to() });
+    out.push(v8::ExternalReference { function: set__HTMLButtonElement__command.map_fn_to() });
+    out.push(v8::ExternalReference { function: get__HTMLButtonElement__commandForElement.map_fn_to() });
+    out.push(v8::ExternalReference { function: set__HTMLButtonElement__commandForElement.map_fn_to() });
     out.push(v8::ExternalReference { function: get__HTMLButtonElement__disabled.map_fn_to() });
     out.push(v8::ExternalReference { function: set__HTMLButtonElement__disabled.map_fn_to() });
     out.push(v8::ExternalReference { function: get__HTMLButtonElement__form.map_fn_to() });
@@ -44788,6 +45332,7 @@ pub fn external_refs(out: &mut Vec<v8::ExternalReference>) {
     out.push(v8::ExternalReference { function: op__HTMLDialogElement__show.map_fn_to() });
     out.push(v8::ExternalReference { function: op__HTMLDialogElement__showModal.map_fn_to() });
     out.push(v8::ExternalReference { function: op__HTMLDialogElement__close.map_fn_to() });
+    out.push(v8::ExternalReference { function: op__HTMLDialogElement__requestClose.map_fn_to() });
     out.push(v8::ExternalReference { function: get__HTMLDirectoryElement__compact.map_fn_to() });
     out.push(v8::ExternalReference { function: set__HTMLDirectoryElement__compact.map_fn_to() });
     out.push(v8::ExternalReference { function: get__HTMLDivElement__align.map_fn_to() });
@@ -45776,6 +46321,7 @@ pub fn templates(scope: &mut v8::PinScope<'_, '_, ()>) -> Vec<v8::Global<v8::Fun
         cv::accessor(scope, proto, "credentials", get__Navigator__credentials, None);
         cv::accessor(scope, proto, "userActivation", get__Navigator__userActivation, None);
         cv::accessor(scope, proto, "permissions", get__Navigator__permissions, None);
+        cv::accessor(scope, proto, "maxTouchPoints", get__Navigator__maxTouchPoints, None);
         cv::accessor(scope, proto, "appCodeName", get__Navigator__appCodeName, None);
         cv::accessor(scope, proto, "appName", get__Navigator__appName, None);
         cv::accessor(scope, proto, "appVersion", get__Navigator__appVersion, None);
@@ -46515,6 +47061,20 @@ pub fn templates(scope: &mut v8::PinScope<'_, '_, ()>) -> Vec<v8::Global<v8::Fun
         crate::dom::hooks::template(scope, Iface::Storage, f);
         out.push(v8::Global::new(scope, f));
     }
+    { // StorageEvent
+        let f = cv::interface(scope, "StorageEvent", ctor__StorageEvent);
+        f.inherit(v8::Local::new(scope, &out[Iface::Event as usize]));
+        let inst = f.instance_template(scope);
+        inst.set_internal_field_count(cv::FIELDS);
+        let proto = f.prototype_template(scope);
+        cv::accessor(scope, proto, "key", get__StorageEvent__key, None);
+        cv::accessor(scope, proto, "oldValue", get__StorageEvent__oldValue, None);
+        cv::accessor(scope, proto, "newValue", get__StorageEvent__newValue, None);
+        cv::accessor(scope, proto, "url", get__StorageEvent__url, None);
+        cv::accessor(scope, proto, "storageArea", get__StorageEvent__storageArea, None);
+        crate::dom::hooks::template(scope, Iface::StorageEvent, f);
+        out.push(v8::Global::new(scope, f));
+    }
     { // StyleSheet
         let f = cv::interface(scope, "StyleSheet", cv::illegal_constructor);
         let inst = f.instance_template(scope);
@@ -46844,6 +47404,7 @@ pub fn templates(scope: &mut v8::PinScope<'_, '_, ()>) -> Vec<v8::Global<v8::Fun
         cv::accessor(scope, inst, "customElements", get__Window__customElements, None);
         cv::method(scope, inst.into(), "close", op__Window__close, 0);
         cv::accessor(scope, inst, "closed", get__Window__closed, None);
+        cv::method(scope, inst.into(), "stop", op__Window__stop, 0);
         cv::method(scope, inst.into(), "focus", op__Window__focus, 0);
         cv::method(scope, inst.into(), "blur", op__Window__blur, 0);
         cv::accessor(scope, inst, "frames", get__Window__frames, Some(set__Window__frames.map_fn_to()));
@@ -46857,6 +47418,7 @@ pub fn templates(scope: &mut v8::PinScope<'_, '_, ()>) -> Vec<v8::Global<v8::Fun
         cv::method(scope, inst.into(), "alert", op__Window__alert, 0);
         cv::method(scope, inst.into(), "confirm", op__Window__confirm, 0);
         cv::method(scope, inst.into(), "prompt", op__Window__prompt, 0);
+        cv::method(scope, inst.into(), "print", op__Window__print, 0);
         cv::method(scope, inst.into(), "matchMedia", op__Window__matchMedia, 1);
         cv::accessor(scope, inst, "screen", get__Window__screen, Some(set__Window__screen.map_fn_to()));
         cv::accessor(scope, inst, "visualViewport", get__Window__visualViewport, Some(set__Window__visualViewport.map_fn_to()));
@@ -47005,6 +47567,7 @@ pub fn templates(scope: &mut v8::PinScope<'_, '_, ()>) -> Vec<v8::Global<v8::Fun
         cv::accessor(scope, inst, "performance", get__Window__performance, Some(set__Window__performance.map_fn_to()));
         cv::accessor(scope, inst, "origin", get__Window__origin, Some(set__Window__origin.map_fn_to()));
         cv::accessor(scope, inst, "isSecureContext", get__Window__isSecureContext, None);
+        cv::accessor(scope, inst, "crossOriginIsolated", get__Window__crossOriginIsolated, None);
         cv::method(scope, inst.into(), "reportError", op__Window__reportError, 1);
         cv::method(scope, inst.into(), "btoa", op__Window__btoa, 1);
         cv::method(scope, inst.into(), "atob", op__Window__atob, 1);
@@ -47057,6 +47620,7 @@ pub fn templates(scope: &mut v8::PinScope<'_, '_, ()>) -> Vec<v8::Global<v8::Fun
         cv::accessor(scope, proto, "performance", get__WorkerGlobalScope__performance, Some(set__WorkerGlobalScope__performance.map_fn_to()));
         cv::accessor(scope, proto, "origin", get__WorkerGlobalScope__origin, Some(set__WorkerGlobalScope__origin.map_fn_to()));
         cv::accessor(scope, proto, "isSecureContext", get__WorkerGlobalScope__isSecureContext, None);
+        cv::accessor(scope, proto, "crossOriginIsolated", get__WorkerGlobalScope__crossOriginIsolated, None);
         cv::method(scope, proto.into(), "reportError", op__WorkerGlobalScope__reportError, 1);
         cv::method(scope, proto.into(), "btoa", op__WorkerGlobalScope__btoa, 1);
         cv::method(scope, proto.into(), "atob", op__WorkerGlobalScope__atob, 1);
@@ -47318,6 +47882,17 @@ pub fn templates(scope: &mut v8::PinScope<'_, '_, ()>) -> Vec<v8::Global<v8::Fun
         crate::dom::hooks::template(scope, Iface::CloseEvent, f);
         out.push(v8::Global::new(scope, f));
     }
+    { // CommandEvent
+        let f = cv::interface(scope, "CommandEvent", ctor__CommandEvent);
+        f.inherit(v8::Local::new(scope, &out[Iface::Event as usize]));
+        let inst = f.instance_template(scope);
+        inst.set_internal_field_count(cv::FIELDS);
+        let proto = f.prototype_template(scope);
+        cv::accessor(scope, proto, "source", get__CommandEvent__source, None);
+        cv::accessor(scope, proto, "command", get__CommandEvent__command, None);
+        crate::dom::hooks::template(scope, Iface::CommandEvent, f);
+        out.push(v8::Global::new(scope, f));
+    }
     { // Comment
         let f = cv::interface(scope, "Comment", ctor__Comment);
         f.inherit(v8::Local::new(scope, &out[Iface::CharacterData as usize]));
@@ -47325,6 +47900,16 @@ pub fn templates(scope: &mut v8::PinScope<'_, '_, ()>) -> Vec<v8::Global<v8::Fun
         inst.set_internal_field_count(cv::FIELDS);
         let proto = f.prototype_template(scope);
         crate::dom::hooks::template(scope, Iface::Comment, f);
+        out.push(v8::Global::new(scope, f));
+    }
+    { // CompositionEvent
+        let f = cv::interface(scope, "CompositionEvent", ctor__CompositionEvent);
+        f.inherit(v8::Local::new(scope, &out[Iface::UIEvent as usize]));
+        let inst = f.instance_template(scope);
+        inst.set_internal_field_count(cv::FIELDS);
+        let proto = f.prototype_template(scope);
+        cv::accessor(scope, proto, "data", get__CompositionEvent__data, None);
+        crate::dom::hooks::template(scope, Iface::CompositionEvent, f);
         out.push(v8::Global::new(scope, f));
     }
     { // CustomEvent
@@ -47400,6 +47985,7 @@ pub fn templates(scope: &mut v8::PinScope<'_, '_, ()>) -> Vec<v8::Global<v8::Fun
         cv::method(scope, proto.into(), "createTreeWalker", op__Document__createTreeWalker, 1);
         cv::method(scope, proto.into(), "caretPositionFromPoint", op__Document__caretPositionFromPoint, 2);
         cv::accessor(scope, proto, "scrollingElement", get__Document__scrollingElement, None);
+        cv::method(scope, f.into(), "parseHTMLUnsafe", op__Document__static_parseHTMLUnsafe, 1);
         cv::accessor(scope, proto, "location", get__Document__location, Some(set__Document__location.map_fn_to()));
         cv::accessor(scope, proto, "domain", get__Document__domain, Some(set__Document__domain.map_fn_to()));
         cv::accessor(scope, proto, "referrer", get__Document__referrer, None);
@@ -47619,6 +48205,7 @@ pub fn templates(scope: &mut v8::PinScope<'_, '_, ()>) -> Vec<v8::Global<v8::Fun
         cv::method(scope, proto.into(), "getElementsByClassName", op__Element__getElementsByClassName, 1);
         cv::method(scope, proto.into(), "insertAdjacentElement", op__Element__insertAdjacentElement, 2);
         cv::method(scope, proto.into(), "insertAdjacentText", op__Element__insertAdjacentText, 2);
+        cv::accessor(scope, proto, "part", get__Element__part, Some(set__Element__part.map_fn_to()));
         cv::method(scope, proto.into(), "getClientRects", op__Element__getClientRects, 0);
         cv::method(scope, proto.into(), "getBoundingClientRect", op__Element__getBoundingClientRect, 0);
         cv::method(scope, proto.into(), "checkVisibility", op__Element__checkVisibility, 0);
@@ -47634,9 +48221,14 @@ pub fn templates(scope: &mut v8::PinScope<'_, '_, ()>) -> Vec<v8::Global<v8::Fun
         cv::accessor(scope, proto, "clientLeft", get__Element__clientLeft, None);
         cv::accessor(scope, proto, "clientWidth", get__Element__clientWidth, None);
         cv::accessor(scope, proto, "clientHeight", get__Element__clientHeight, None);
+        cv::method(scope, proto.into(), "setHTMLUnsafe", op__Element__setHTMLUnsafe, 1);
+        cv::method(scope, proto.into(), "getHTML", op__Element__getHTML, 0);
         cv::accessor(scope, proto, "innerHTML", get__Element__innerHTML, Some(set__Element__innerHTML.map_fn_to()));
         cv::accessor(scope, proto, "outerHTML", get__Element__outerHTML, Some(set__Element__outerHTML.map_fn_to()));
         cv::method(scope, proto.into(), "insertAdjacentHTML", op__Element__insertAdjacentHTML, 2);
+        cv::method(scope, proto.into(), "setPointerCapture", op__Element__setPointerCapture, 1);
+        cv::method(scope, proto.into(), "releasePointerCapture", op__Element__releasePointerCapture, 1);
+        cv::method(scope, proto.into(), "hasPointerCapture", op__Element__hasPointerCapture, 1);
         cv::accessor(scope, proto, "children", get__Element__children, None);
         cv::accessor(scope, proto, "firstElementChild", get__Element__firstElementChild, None);
         cv::accessor(scope, proto, "lastElementChild", get__Element__lastElementChild, None);
@@ -48099,6 +48691,7 @@ pub fn templates(scope: &mut v8::PinScope<'_, '_, ()>) -> Vec<v8::Global<v8::Fun
         cv::accessor(scope, proto, "width", get__HTMLImageElement__width, Some(set__HTMLImageElement__width.map_fn_to()));
         cv::accessor(scope, proto, "height", get__HTMLImageElement__height, Some(set__HTMLImageElement__height.map_fn_to()));
         cv::accessor(scope, proto, "complete", get__HTMLImageElement__complete, None);
+        cv::accessor(scope, proto, "currentSrc", get__HTMLImageElement__currentSrc, None);
         cv::accessor(scope, proto, "referrerPolicy", get__HTMLImageElement__referrerPolicy, Some(set__HTMLImageElement__referrerPolicy.map_fn_to()));
         cv::accessor(scope, proto, "decoding", get__HTMLImageElement__decoding, Some(set__HTMLImageElement__decoding.map_fn_to()));
         cv::accessor(scope, proto, "loading", get__HTMLImageElement__loading, Some(set__HTMLImageElement__loading.map_fn_to()));
@@ -48273,6 +48866,7 @@ pub fn templates(scope: &mut v8::PinScope<'_, '_, ()>) -> Vec<v8::Global<v8::Fun
         inst.set_internal_field_count(cv::FIELDS);
         let proto = f.prototype_template(scope);
         cv::accessor(scope, proto, "src", get__HTMLMediaElement__src, Some(set__HTMLMediaElement__src.map_fn_to()));
+        cv::accessor(scope, proto, "currentSrc", get__HTMLMediaElement__currentSrc, None);
         cv::accessor(scope, proto, "crossOrigin", get__HTMLMediaElement__crossOrigin, Some(set__HTMLMediaElement__crossOrigin.map_fn_to()));
         cv::constant(scope, f, proto, "NETWORK_EMPTY", 0 as f64);
         cv::constant(scope, f, proto, "NETWORK_IDLE", 1 as f64);
@@ -49318,6 +49912,8 @@ pub fn templates(scope: &mut v8::PinScope<'_, '_, ()>) -> Vec<v8::Global<v8::Fun
         cv::accessor(scope, proto, "clonable", get__ShadowRoot__clonable, None);
         cv::accessor(scope, proto, "host", get__ShadowRoot__host, None);
         cv::accessor(scope, proto, "onslotchange", get__ShadowRoot__onslotchange, Some(set__ShadowRoot__onslotchange.map_fn_to()));
+        cv::method(scope, proto.into(), "setHTMLUnsafe", op__ShadowRoot__setHTMLUnsafe, 1);
+        cv::method(scope, proto.into(), "getHTML", op__ShadowRoot__getHTML, 0);
         cv::accessor(scope, proto, "innerHTML", get__ShadowRoot__innerHTML, Some(set__ShadowRoot__innerHTML.map_fn_to()));
         cv::method(scope, proto.into(), "elementFromPoint", op__ShadowRoot__elementFromPoint, 2);
         cv::method(scope, proto.into(), "elementsFromPoint", op__ShadowRoot__elementsFromPoint, 2);
@@ -49550,6 +50146,8 @@ pub fn templates(scope: &mut v8::PinScope<'_, '_, ()>) -> Vec<v8::Global<v8::Fun
         let inst = f.instance_template(scope);
         inst.set_internal_field_count(cv::FIELDS);
         let proto = f.prototype_template(scope);
+        cv::accessor(scope, proto, "command", get__HTMLButtonElement__command, Some(set__HTMLButtonElement__command.map_fn_to()));
+        cv::accessor(scope, proto, "commandForElement", get__HTMLButtonElement__commandForElement, Some(set__HTMLButtonElement__commandForElement.map_fn_to()));
         cv::accessor(scope, proto, "disabled", get__HTMLButtonElement__disabled, Some(set__HTMLButtonElement__disabled.map_fn_to()));
         cv::accessor(scope, proto, "form", get__HTMLButtonElement__form, None);
         cv::accessor(scope, proto, "formAction", get__HTMLButtonElement__formAction, Some(set__HTMLButtonElement__formAction.map_fn_to()));
@@ -49638,6 +50236,7 @@ pub fn templates(scope: &mut v8::PinScope<'_, '_, ()>) -> Vec<v8::Global<v8::Fun
         cv::method(scope, proto.into(), "show", op__HTMLDialogElement__show, 0);
         cv::method(scope, proto.into(), "showModal", op__HTMLDialogElement__showModal, 0);
         cv::method(scope, proto.into(), "close", op__HTMLDialogElement__close, 0);
+        cv::method(scope, proto.into(), "requestClose", op__HTMLDialogElement__requestClose, 0);
         crate::dom::hooks::template(scope, Iface::HTMLDialogElement, f);
         out.push(v8::Global::new(scope, f));
     }
@@ -49922,6 +50521,7 @@ pub fn expose(scope: &mut v8::PinScope<'_, '_>, global: v8::Local<'_, v8::Object
     cv::expose(scope, global, &t[Iface::Selection as usize], "Selection");
     cv::expose(scope, global, &t[Iface::StaticRange as usize], "StaticRange");
     cv::expose(scope, global, &t[Iface::Storage as usize], "Storage");
+    cv::expose(scope, global, &t[Iface::StorageEvent as usize], "StorageEvent");
     cv::expose(scope, global, &t[Iface::StyleSheet as usize], "StyleSheet");
     cv::expose(scope, global, &t[Iface::StyleSheetList as usize], "StyleSheetList");
     cv::expose(scope, global, &t[Iface::SubmitEvent as usize], "SubmitEvent");
@@ -49960,7 +50560,9 @@ pub fn expose(scope: &mut v8::PinScope<'_, '_>, global: v8::Local<'_, v8::Object
     cv::expose(scope, global, &t[Iface::Clipboard as usize], "Clipboard");
     cv::expose(scope, global, &t[Iface::ClipboardEvent as usize], "ClipboardEvent");
     cv::expose(scope, global, &t[Iface::CloseEvent as usize], "CloseEvent");
+    cv::expose(scope, global, &t[Iface::CommandEvent as usize], "CommandEvent");
     cv::expose(scope, global, &t[Iface::Comment as usize], "Comment");
+    cv::expose(scope, global, &t[Iface::CompositionEvent as usize], "CompositionEvent");
     cv::expose(scope, global, &t[Iface::CustomEvent as usize], "CustomEvent");
     cv::expose(scope, global, &t[Iface::DOMRect as usize], "DOMRect");
     cv::expose(scope, global, &t[Iface::Document as usize], "Document");

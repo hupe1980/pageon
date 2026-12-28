@@ -88,10 +88,16 @@ pub(crate) fn external_refs(out: &mut Vec<v8::ExternalReference>) {
             function: crate::dom::message_port::post_message_any.map_fn_to(),
         },
         R {
-            function: crate::dom::document_write::write.map_fn_to(),
+            function: crate::dom::document_write::open_any.map_fn_to(),
         },
         R {
-            function: crate::dom::document_write::writeln.map_fn_to(),
+            function: crate::dom::document_write::write_any.map_fn_to(),
+        },
+        R {
+            function: crate::dom::document_write::writeln_any.map_fn_to(),
+        },
+        R {
+            function: crate::dom::document_write::close_any.map_fn_to(),
         },
         R {
             function: crate::dom::popover::toggle_popover_any.map_fn_to(),
@@ -249,21 +255,12 @@ pub fn template(
             );
         }
         Iface::Document => {
-            // `write(...text)` and `writeln(...text)`: variadic.
-            cv::method(
-                scope,
-                proto.into(),
-                "write",
-                crate::dom::document_write::write,
-                1,
-            );
-            cv::method(
-                scope,
-                proto.into(),
-                "writeln",
-                crate::dom::document_write::writeln,
-                1,
-            );
+            // `open` has two forms, `write` and `writeln` take any number of texts.
+            use crate::dom::document_write as w;
+            cv::method(scope, proto.into(), "open", w::open_any, 0);
+            cv::method(scope, proto.into(), "write", w::write_any, 0);
+            cv::method(scope, proto.into(), "writeln", w::writeln_any, 0);
+            cv::method(scope, proto.into(), "close", w::close_any, 0);
         }
         Iface::HTMLElement => {
             // `togglePopover(force)` or `togglePopover({force, source})`: one method reads both.

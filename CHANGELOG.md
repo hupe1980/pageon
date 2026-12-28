@@ -43,6 +43,12 @@ All notable changes to this project are documented here. The format follows
 - CDP and BiDi: `Page.navigate` and `browsingContext.navigate` work on frames, and clients are told of frames that appear, change or go within a page.
 - Rust: `Outcome::frames`.
 - `view data` also reads microdata (`itemscope`, `itemprop`), which one website in five uses, in the form of JSON-LD. `data:` in the header and `prices_not_shown` count it too.
+- Buttons with `command` and `commandfor` open and close dialogs and popovers, and the page gets the `command` event. Before, a click on them did nothing.
+- `<dialog>`: `requestClose`, `closedby`, `beforetoggle` and `toggle`.
+- The view says `expanded` for a button that opens a popover or a dialog.
+- `setPointerCapture`, `releasePointerCapture` and `hasPointerCapture`: sliders and carousels that capture the pointer can be dragged.
+- `document.open`, `write`, `writeln` and `close` work after the page has loaded, as pages use them to fill an empty frame. Before, they threw.
+- `getHTML`, `setHTMLUnsafe`, `Document.parseHTMLUnsafe`, `Element.part`, `StorageEvent`, `CompositionEvent`, `navigator.maxTouchPoints`, `crossOriginIsolated`, `print`, `stop` and `currentSrc`.
 
 ### Changed
 
@@ -78,6 +84,9 @@ All notable changes to this project are documented here. The format follows
 
 ### Fixed
 
+- A press that moves a little inside a button clicks it. `click` goes to the nearest element that holds press and release.
+- Frames that a script fills are in the view, and an editor in such a frame takes typed text.
+- `DOMParser` leaves declarative shadow roots as templates, as browsers do.
 - The answer to a request could get lost while a frame of another origin, or another tab, waited for one too: a script or `fetch()` then never finished.
 - The timers and connections of a frame end when it goes to another page or its `<iframe>` is removed.
 - A picture whose `max-width` or `max-height` is smaller than its border keeps the size of its border, as in Chrome.
