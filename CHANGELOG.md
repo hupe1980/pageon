@@ -86,6 +86,8 @@ All notable changes to this project are documented here. The format follows
 
 ### Fixed
 
+- `browser_view` with `kind: data` keeps to `--budget`. Before, it always had 4,000 tokens.
+- `pageon replay --help` no longer lists `--viewport` and `--dialogs`, which a replay refuses.
 - A press that moves a little inside a button clicks it. `click` goes to the nearest element that holds press and release.
 - Frames that a script fills are in the view, and an editor in such a frame takes typed text.
 - `DOMParser` leaves declarative shadow roots as templates, as browsers do.

@@ -12,6 +12,8 @@ pub(super) trait Backend {
     fn usage(&self) -> crate::Usage {
         crate::Usage::Unavailable
     }
+    /// The token budget of a view (`--budget`).
+    fn budget(&self) -> Budget;
     fn stop_report(&self) -> Option<crate::SandboxStop> {
         None
     }
@@ -157,6 +159,9 @@ pub(super) struct Caged<E: Env> {
 }
 
 impl<E: Env> Backend for Caged<E> {
+    fn budget(&self) -> Budget {
+        self.budget
+    }
     fn client(&mut self) -> &mut Client {
         &mut self.client
     }
@@ -389,6 +394,9 @@ pub(super) struct Local<'s, E: Env> {
 }
 
 impl<E: Env> Backend for Local<'_, E> {
+    fn budget(&self) -> Budget {
+        self.budget
+    }
     fn client(&mut self) -> &mut Client {
         &mut self.client
     }

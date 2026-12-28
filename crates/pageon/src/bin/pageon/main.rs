@@ -144,6 +144,12 @@ fn grouped_help(command: &clap::Command) -> String {
 fn command_line() -> clap::Command {
     Cli::command().mut_subcommands(|mut cmd| {
         let session = session_command(cmd.get_name());
+        if cmd.get_name() == "replay" {
+            // Both come from the recording, and are refused.
+            for option in ["viewport", "dialogs"] {
+                cmd = cmd.mut_arg(option, |a| a.hide(true));
+            }
+        }
         if session {
             cmd = cmd.arg(
                 clap::Arg::new("local_session")
@@ -286,6 +292,19 @@ fn content(probe: bool) -> ExitCode {
 #[cfg(test)]
 mod command_tests {
     use super::*;
+
+    #[test]
+    fn replay_lists_no_option_it_refuses() {
+        let mut command = command_line();
+        let help = command
+            .find_subcommand_mut("replay")
+            .map(|c| c.render_long_help().to_string())
+            .unwrap_or_default();
+        assert!(help.contains("--trace"), "{help}");
+        for option in ["--viewport", "--dialogs"] {
+            assert!(!help.contains(option), "{help}");
+        }
+    }
 
     #[test]
     fn an_address_in_place_of_a_command_is_seen() {

@@ -2774,6 +2774,27 @@ fn a_long_page_is_read_in_parts() {
     assert_eq!(kind(&r), "bad_arguments", "{r}");
 }
 
+/// The structured data of a page fits the budget of the server, as every view.
+#[test]
+fn page_data_follows_the_budget() {
+    let items: String = (0..400)
+        .map(|i| format!(r#"{{"@type":"Product","name":"Product number {i}"}},"#))
+        .collect();
+    let page = format!(
+        r#"<h1>Shop</h1><script type="application/ld+json">[{}]</script>"#,
+        items.trim_end_matches(',')
+    );
+    let rec = file("mcp-data", &site(vec![html("https://long.test/", &page)]));
+    let size = |budget: &str| {
+        let mut s = Server::start(&rec, &["--budget", budget], &[]);
+        s.init("2025-11-25");
+        s.call("browser_open", json!({"url": "https://long.test/"}));
+        text(&s.call("browser_view", json!({"kind": "data"}))).len()
+    };
+    let (small, large) = (size("500"), size("20000"));
+    assert!(small < 4_000 && large > 15_000, "{small} {large}");
+}
+
 /// The server ends with its client, also while it waits for a person.
 #[test]
 fn a_takeover_ends_with_its_client() {

@@ -161,9 +161,7 @@ pub(super) fn call_tool(
         }
         "browser_view" if args.get("kind").and_then(Value::as_str) == Some("data") => {
             let read = match args.get("schema") {
-                None => Read::Data {
-                    budget: Budget::o200k(4000),
-                },
+                None => Read::Data { budget: b.budget() },
                 Some(schema) => {
                     // Checked here too, so a bad schema costs no round trip to the page.
                     if let Err(e) = crate::data::Schema::parse(schema) {
