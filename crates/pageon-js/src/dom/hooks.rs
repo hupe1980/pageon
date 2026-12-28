@@ -58,6 +58,9 @@ pub(crate) fn external_refs(out: &mut Vec<v8::ExternalReference>) {
             enumerator: storage_keys.map_fn_to(),
         },
         R {
+            enumerator: indexed_keys.map_fn_to(),
+        },
+        R {
             named_getter: data_get.map_fn_to(),
         },
         R {
@@ -159,7 +162,9 @@ pub fn template(
         | Iface::NamedNodeMap
         | Iface::PluginArray
         | Iface::MimeTypeArray
-        | Iface::Plugin => {
+        | Iface::Plugin
+        | Iface::CSSRuleList
+        | Iface::StyleSheetList => {
             proto.set_intrinsic_data_property(
                 iterator.into(),
                 v8::Intrinsic::ArrayProtoValues,
@@ -183,7 +188,9 @@ pub fn template(
         | Iface::CSSRuleList
         | Iface::StyleSheetList
         | Iface::RadioNodeList => {
-            let mut handler = v8::IndexedPropertyHandlerConfiguration::new().getter(indexed_get);
+            let mut handler = v8::IndexedPropertyHandlerConfiguration::new()
+                .getter(indexed_get)
+                .enumerator(indexed_keys);
             if iface == Iface::HTMLOptionsCollection {
                 select_methods(scope, proto);
                 handler = handler.setter(options_put);
@@ -292,12 +299,15 @@ pub fn template(
             inst.set_indexed_property_handler(
                 v8::IndexedPropertyHandlerConfiguration::new()
                     .getter(indexed_get)
+                    .enumerator(indexed_keys)
                     .setter(options_put),
             );
         }
         Iface::DataTransferItemList => {
             inst.set_indexed_property_handler(
-                v8::IndexedPropertyHandlerConfiguration::new().getter(indexed_get),
+                v8::IndexedPropertyHandlerConfiguration::new()
+                    .getter(indexed_get)
+                    .enumerator(indexed_keys),
             );
             // `add` has overloads of different lengths: one method takes both.
             cv::method(
@@ -310,7 +320,9 @@ pub fn template(
         }
         Iface::CSSStyleProperties => {
             inst.set_indexed_property_handler(
-                v8::IndexedPropertyHandlerConfiguration::new().getter(indexed_get),
+                v8::IndexedPropertyHandlerConfiguration::new()
+                    .getter(indexed_get)
+                    .enumerator(indexed_keys),
             );
             inst.set_named_property_handler(
                 v8::NamedPropertyHandlerConfiguration::new()
@@ -321,7 +333,9 @@ pub fn template(
         }
         Iface::NamedNodeMap => {
             inst.set_indexed_property_handler(
-                v8::IndexedPropertyHandlerConfiguration::new().getter(indexed_get),
+                v8::IndexedPropertyHandlerConfiguration::new()
+                    .getter(indexed_get)
+                    .enumerator(indexed_keys),
             );
             inst.set_named_property_handler(
                 v8::NamedPropertyHandlerConfiguration::new().getter(attr_get),
@@ -409,6 +423,14 @@ fn with_cx<T>(
     f(&mut cx, obj)
 }
 
+/// Ends a write through an interceptor as every other call ends: what it changed is told, and
+/// what went wrong is thrown.
+fn finish(cx: &mut Cx<'_, '_, '_>, done: cv::R<()>) {
+    if let Err(e) = done.and_then(|()| super::observers::settle(cx)) {
+        cv::throw(cx, e);
+    }
+}
+
 fn notification_permission(
     scope: &mut v8::PinScope,
     args: v8::FunctionCallbackArguments,
@@ -466,11 +488,8 @@ fn options_put<'s>(
             }
             n
         };
-        if let Err(e) = super::html::select_options::put(cx, sel, index, option)
-            .and_then(|()| super::observers::settle(cx))
-        {
-            cv::throw(cx, e);
-        }
+        let put = super::html::select_options::put(cx, sel, index, option);
+        finish(cx, put);
         Some(())
     });
     if r.is_some() {
@@ -558,6 +577,42 @@ fn indexed_get<'s>(
     }
 }
 
+/// The indexes of a collection: `Object.keys(list)` and `for (i in list)` go over them.
+fn indexed_keys<'s>(
+    scope: &mut v8::PinScope<'s, '_>,
+    args: v8::PropertyCallbackArguments<'s>,
+    mut rv: v8::ReturnValue<v8::Array>,
+) {
+    use crate::dom;
+    let _ = with_cx_any(scope, args.holder(), |cx, obj, iface| {
+        let len = match iface {
+            Iface::DOMTokenList => dom::dom_token_list::get_length(cx, obj),
+            Iface::DOMRectList => dom::dom_rect_list::get_length(cx, obj),
+            Iface::CSSRuleList => dom::css_rule_list::get_length(cx, obj),
+            Iface::StyleSheetList => dom::style_sheet_list::get_length(cx, obj),
+            Iface::FileList => dom::file_list::get_length(cx, obj),
+            Iface::DataTransferItemList => dom::data_transfer_item_list::get_length(cx, obj),
+            Iface::PluginArray => dom::plugin_array::get_length(cx, obj),
+            Iface::MimeTypeArray => dom::mime_type_array::get_length(cx, obj),
+            Iface::Plugin => dom::plugin::get_length(cx, obj),
+            Iface::NamedNodeMap => dom::named_node_map::get_length(cx, obj),
+            Iface::CSSStyleDeclaration | Iface::CSSStyleProperties => {
+                dom::css_style_declaration::get_length(cx, obj)
+            }
+            Iface::HTMLSelectElement => dom::html_select_element::get_length(cx, obj),
+            _ => super::collections::items(cx, obj)
+                .map(|v| u32::try_from(v.len()).unwrap_or(u32::MAX)),
+        }
+        .ok()?;
+        let indexes: Vec<v8::Local<v8::Value>> = (0..len)
+            .map(|i| v8::Integer::new_from_unsigned(cx.scope, i).into())
+            .collect();
+        let arr = v8::Array::new_with_elements(cx.scope, &indexes);
+        rv.set(v8::Local::new(&*cx.scope, arr));
+        Some(())
+    });
+}
+
 fn with_cx_any<T>(
     scope: &mut v8::PinScope<'_, '_>,
     this: v8::Local<'_, v8::Object>,
@@ -637,9 +692,8 @@ fn style_set<'s>(
                 cv::string(cx, value).ok()?
             };
             let d = super::collections::decl(cx, obj).ok()?;
-            if let Err(e) = super::collections::set_property_value(cx, d, &css, &v, false) {
-                cv::throw(cx, e);
-            }
+            let set = super::collections::set_property_value(cx, d, &css, &v, false);
+            finish(cx, set);
             Some(())
         },
     );
@@ -748,13 +802,21 @@ fn data_set<'s>(
     args: v8::PropertyCallbackArguments<'s>,
     _rv: v8::ReturnValue<v8::Boolean>,
 ) -> v8::Intercepted {
-    let Some(attr) = key_string(scope, key).and_then(|k| data_attr(&k)) else {
+    let Some(name) = key_string(scope, key) else {
         return v8::Intercepted::kNo;
     };
     let r = with_cx(scope, args.holder(), Iface::DOMStringMap, |cx, obj| {
         let n = dataset_node(cx, obj)?;
-        let v = cv::string(cx, value).ok()?;
-        cx.dom_mut().set_attr(n, &attr, &v).ok()
+        let set = cv::string(cx, value).and_then(|v| {
+            let attr = data_attr(&name).ok_or_else(|| {
+                let why = format!("Failed to set a named property '{name}' on 'DOMStringMap': '{name}' is not a valid property name.");
+                cv::Error::dom("SyntaxError", why)
+            })?;
+            super::elements::valid_name(&attr)?;
+            cx.dom_mut().set_attr(n, &attr, &v).map_err(|_| super::gone())
+        });
+        finish(cx, set);
+        Some(())
     });
     if r.is_some() {
         v8::Intercepted::kYes
@@ -795,7 +857,12 @@ fn data_delete<'s>(
     };
     let r = with_cx(scope, args.holder(), Iface::DOMStringMap, |cx, obj| {
         let n = dataset_node(cx, obj)?;
-        cx.dom_mut().remove_attr(n, &attr).ok()
+        let removed = cx
+            .dom_mut()
+            .remove_attr(n, &attr)
+            .map_err(|_| super::gone());
+        finish(cx, removed);
+        Some(())
     });
     if r.is_some() {
         rv.set_bool(true);
@@ -897,7 +964,7 @@ fn form_indexed<'s>(
 ) -> v8::Intercepted {
     let r = with_cx_any(scope, args.holder(), |cx, obj, _| {
         let form = obj.node().ok()?;
-        let n = *crate::dom::collect(&cx.dom(), &Coll::FormElements(form)).get(index as usize)?;
+        let n = *super::collections::collected(cx, Coll::FormElements(form)).get(index as usize)?;
         let v = cx.js_value(Out::Obj(Obj::Node(n)));
         rv.set(v8::Local::new(&*cx.scope, v));
         Some(())
@@ -950,18 +1017,32 @@ fn window_named<'s>(
     v8::Intercepted::kYes
 }
 
+/// A key of a `Storage`, as the store holds it.
+fn storage_key(scope: &mut v8::PinScope<'_, '_>, key: v8::Local<'_, v8::Name>) -> Option<String> {
+    if key.is_symbol() {
+        return None;
+    }
+    let (realm, world) = crate::realm::current(scope)?;
+    let mut cx = Cx {
+        scope,
+        realm,
+        world,
+    };
+    cv::text(&mut cx, key.into()).ok().map(|t| t.0)
+}
+
 fn storage_get<'s>(
     scope: &mut v8::PinScope<'s, '_>,
     key: v8::Local<'s, v8::Name>,
     args: v8::PropertyCallbackArguments<'s>,
     mut rv: v8::ReturnValue<v8::Value>,
 ) -> v8::Intercepted {
-    let Some(k) = key_string(scope, key) else {
+    let Some(k) = storage_key(scope, key) else {
         return v8::Intercepted::kNo;
     };
     let r = with_cx(scope, args.holder(), Iface::Storage, |cx, obj| {
         let v = super::webstorage::area(cx, obj, |a| a.get(&k).map(str::to_string)).ok()??;
-        let s = cx.str(&v);
+        let s = cx.text(&v);
         rv.set(v8::Local::new(&*cx.scope, s).into());
         Some(())
     });
@@ -979,14 +1060,12 @@ fn storage_set<'s>(
     args: v8::PropertyCallbackArguments<'s>,
     _rv: v8::ReturnValue<v8::Boolean>,
 ) -> v8::Intercepted {
-    let Some(k) = key_string(scope, key) else {
+    let Some(k) = storage_key(scope, key) else {
         return v8::Intercepted::kNo;
     };
     let r = with_cx(scope, args.holder(), Iface::Storage, |cx, obj| {
-        let v = cv::string(cx, value).ok()?;
-        if let Err(e) = super::webstorage::set(cx, obj, &k, &v) {
-            cv::throw(cx, e);
-        }
+        let set = cv::text(cx, value).and_then(|v| super::webstorage::set(cx, obj, &k, &v.0));
+        finish(cx, set);
         Some(())
     });
     if r.is_some() {
@@ -1002,7 +1081,7 @@ fn storage_query<'s>(
     args: v8::PropertyCallbackArguments<'s>,
     mut rv: v8::ReturnValue<v8::Integer>,
 ) -> v8::Intercepted {
-    let Some(k) = key_string(scope, key) else {
+    let Some(k) = storage_key(scope, key) else {
         return v8::Intercepted::kNo;
     };
     let r = with_cx(scope, args.holder(), Iface::Storage, |cx, obj| {
@@ -1022,7 +1101,7 @@ fn storage_delete<'s>(
     args: v8::PropertyCallbackArguments<'s>,
     mut rv: v8::ReturnValue<v8::Boolean>,
 ) -> v8::Intercepted {
-    let Some(k) = key_string(scope, key) else {
+    let Some(k) = storage_key(scope, key) else {
         return v8::Intercepted::kNo;
     };
     let r = with_cx(scope, args.holder(), Iface::Storage, |cx, obj| {
@@ -1049,7 +1128,7 @@ fn storage_keys<'s>(
     let _ = with_cx(scope, args.holder(), Iface::Storage, |cx, obj| {
         let keys: Vec<String> =
             super::webstorage::area(cx, obj, |a| a.keys().map(str::to_string).collect()).ok()?;
-        let values: Vec<v8::Local<v8::Value>> = keys.iter().map(|k| cx.str(k).into()).collect();
+        let values: Vec<v8::Local<v8::Value>> = keys.iter().map(|k| cx.text(k).into()).collect();
         let arr = v8::Array::new_with_elements(cx.scope, &values);
         rv.set(v8::Local::new(&*cx.scope, arr));
         Some(())

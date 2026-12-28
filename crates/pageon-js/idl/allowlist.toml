@@ -5,7 +5,12 @@
 # - `EventHandler` attributes (`onclick`, …), routed to the generic handler store;
 # - constants.
 # Every `HTML…Element` interface exposed to Window is included for its reflected attributes.
-# Anything not generated or listed here is absent from the page: feature detection works.
+# - `[Reflect]` token lists (`relList`, `sandbox`).
+# Anything not generated or listed here is absent from the page: feature detection works. An
+# attribute a page can write must be listed, so that no write is lost unseen:
+# - `reflect`: it is the text of its content attribute;
+# - `keywords`: it is one of known words, with the value when it is missing or another word;
+# - `absent`: the page does not find it, for the reason given.
 #
 # Members are implemented in `src/dom/<owner_snake>.rs` as `<member_snake>` (operations),
 # `get_<attr>` / `set_<attr>` (attributes) and `constructor`. A missing implementation is a
@@ -98,14 +103,20 @@ members = [
   "URL", "documentURI", "compatMode", "characterSet", "charset", "inputEncoding", "contentType",
   "doctype", "documentElement", "getElementsByTagName", "getElementsByTagNameNS",
   "getElementsByClassName", "createElement", "createElementNS", "createDocumentFragment",
-  "createTextNode", "createCDATASection", "createComment", "createProcessingInstruction", "importNode", "adoptNode", "createEvent", "modelContext",
-  "location", "domain", "referrer", "lastModified", "readyState", "title", "dir", "body", "head",
-  "images", "links", "forms", "scripts", "getElementsByName", "currentScript", "defaultView",
-  "hasFocus", "implementation", "cookie", "createTreeWalker", "createNodeIterator",
-  "scrollingElement", "hidden", "visibilityState", "createRange", "getSelection",
-  "caretPositionFromPoint", "execCommand", "queryCommandEnabled", "queryCommandIndeterm",
-  "queryCommandState", "queryCommandSupported", "queryCommandValue", "fonts",
+  "createTextNode", "createCDATASection", "createComment", "createProcessingInstruction", "importNode",
+  "adoptNode", "createEvent", "modelContext", "location", "domain", "referrer", "lastModified",
+  "readyState", "title", "dir", "body", "head", "images", "links", "forms", "scripts",
+  "getElementsByName", "currentScript", "defaultView", "hasFocus", "implementation", "cookie",
+  "createTreeWalker", "createNodeIterator", "scrollingElement", "hidden", "visibilityState",
+  "createRange", "getSelection", "caretPositionFromPoint", "execCommand", "queryCommandEnabled",
+  "queryCommandIndeterm", "queryCommandState", "queryCommandSupported", "queryCommandValue", "fonts",
 ]
+absent.designMode = "contentEditable does it"
+absent.alinkColor = "obsolete; styles do it"
+absent.bgColor = "obsolete; styles do it"
+absent.fgColor = "obsolete; styles do it"
+absent.linkColor = "obsolete; styles do it"
+absent.vlinkColor = "obsolete; styles do it"
 
 [DOMImplementation]
 members = ["createDocumentType", "createDocument", "createHTMLDocument", "hasFeature"]
@@ -132,6 +143,7 @@ members = []
 
 [SVGSVGElement]
 members = ["createSVGPoint", "createSVGMatrix", "createSVGRect", "getElementById"]
+absent.currentScale = "nothing zooms"
 
 [SVGGElement]
 members = []
@@ -159,6 +171,7 @@ members = []
 
 [SVGStyleElement]
 members = []
+absent.disabled = "the sheet has it"
 
 [SVGRectElement]
 members = []
@@ -195,12 +208,15 @@ members = []
 
 [SVGImageElement]
 members = []
+absent.crossOrigin = "images are not loaded"
+absent.referrerPolicy = "images are not loaded"
 
 [SVGForeignObjectElement]
 members = []
 
 [SVGMarkerElement]
 members = []
+absent.orient = "the attribute does it"
 
 [SVGGradientElement]
 members = []
@@ -219,6 +235,7 @@ members = []
 
 [SVGAElement]
 members = []
+absent.referrerPolicy = "links of SVG send the policy of the page"
 
 [SVGViewElement]
 members = []
@@ -272,46 +289,71 @@ members = []
 
 [HTMLElement]
 members = [
-  "constructor", "innerText", "click", "hidden", "attachInternals", "offsetParent", "offsetTop", "offsetLeft", "offsetWidth", "offsetHeight",
-  "dir", "draggable", "spellcheck", "translate", "outerText", "popover", "showPopover",
-  "hidePopover",
+  "constructor", "innerText", "click", "hidden", "attachInternals", "offsetParent", "offsetTop",
+  "offsetLeft", "offsetWidth", "offsetHeight", "dir", "draggable", "spellcheck", "translate",
+  "outerText", "popover", "showPopover", "hidePopover",
 ]
+keywords.autocapitalize = { values = "none off on sentences words characters" }
+absent.autocorrect = "no keyboard corrects"
+absent.writingSuggestions = "no browser suggests words"
 
 [HTMLOrSVGOrMathMLElement]
 members = ["dataset", "tabIndex", "focus", "blur"]
+reflect = ["nonce"]
 
 [ElementCSSInlineStyle]
 members = ["style"]
 
 [HTMLInputElement]
 members = [
-  "valueAsNumber", "stepUp", "stepDown", "files", "value", "checked", "indeterminate", "defaultValue", "type", "select", "form", "labels", "willValidate",
-  "validity", "validationMessage", "checkValidity", "reportValidity", "setCustomValidity",
-  "selectionStart", "selectionEnd", "selectionDirection", "setSelectionRange",
+  "valueAsNumber", "stepUp", "stepDown", "files", "value", "checked", "indeterminate", "defaultValue",
+  "type", "select", "form", "labels", "willValidate", "validity", "validationMessage", "checkValidity",
+  "reportValidity", "setCustomValidity", "selectionStart", "selectionEnd", "selectionDirection",
+  "setSelectionRange", "formAction",
 ]
+reflect = ["autocomplete", "width", "height"]
+keywords.formEnctype = { values = "application/x-www-form-urlencoded multipart/form-data text/plain", invalid = "application/x-www-form-urlencoded" }
+keywords.formMethod = { values = "get post dialog", invalid = "get" }
+absent.valueAsDate = "valueAsNumber and value do it"
+absent.colorSpace = "no colour picker"
 
 [HTMLTextAreaElement]
 members = [
-  "rows", "cols",
-  "value", "defaultValue", "type", "select", "textLength", "form", "willValidate", "validity",
-  "validationMessage", "checkValidity", "reportValidity", "setCustomValidity", "selectionStart",
-  "selectionEnd", "selectionDirection", "setSelectionRange", "labels",
+  "rows", "cols", "value", "defaultValue", "type", "select", "textLength", "form", "willValidate",
+  "validity", "validationMessage", "checkValidity", "reportValidity", "setCustomValidity",
+  "selectionStart", "selectionEnd", "selectionDirection", "setSelectionRange", "labels",
 ]
+reflect = ["autocomplete"]
 
 [HTMLSelectElement]
-members = ["value", "selectedIndex", "options", "selectedOptions", "labels", "length", "type", "item", "form", "willValidate", "validity", "validationMessage", "checkValidity", "reportValidity", "setCustomValidity"]
+members = [
+  "value", "selectedIndex", "options", "selectedOptions", "labels", "length", "type", "item", "form",
+  "willValidate", "validity", "validationMessage", "checkValidity", "reportValidity",
+  "setCustomValidity",
+]
+reflect = ["autocomplete"]
 
 [HTMLOptionElement]
 members = ["value", "text", "selected", "index", "label", "Option"]
 
 [HTMLButtonElement]
-members = ["type", "form", "labels", "willValidate", "validity", "validationMessage", "checkValidity", "reportValidity", "setCustomValidity"]
+members = [
+  "type", "form", "labels", "willValidate", "validity", "validationMessage", "checkValidity",
+  "reportValidity", "setCustomValidity", "formAction",
+]
+keywords.formEnctype = { values = "application/x-www-form-urlencoded multipart/form-data text/plain", invalid = "application/x-www-form-urlencoded" }
+keywords.formMethod = { values = "get post dialog", invalid = "get" }
+absent.command = "command buttons are not built; pages test for it"
+absent.commandForElement = "as command"
 
 [HTMLFieldSetElement]
 members = ["type", "form", "willValidate", "validity", "validationMessage", "checkValidity", "reportValidity", "setCustomValidity"]
 
 [HTMLOutputElement]
-members = ["type", "form", "labels", "willValidate", "validity", "validationMessage", "checkValidity", "reportValidity", "setCustomValidity"]
+members = [
+  "type", "form", "labels", "willValidate", "validity", "validationMessage", "checkValidity",
+  "reportValidity", "setCustomValidity", "value", "defaultValue",
+]
 
 [ValidityState]
 members = [
@@ -321,47 +363,65 @@ members = [
 
 [HTMLFormElement]
 members = [
-  "elements", "length", "submit", "requestSubmit", "reset", "checkValidity", "reportValidity",
-  "action", "method", "enctype", "encoding",
+  "elements", "length", "submit", "requestSubmit", "reset", "checkValidity", "reportValidity", "action",
+  "method", "enctype", "encoding",
 ]
+keywords.autocomplete = { values = "on off", missing = "on", invalid = "on" }
 
 [RadioNodeList]
 members = ["value"]
 
 [HTMLDialogElement]
 members = ["returnValue", "show", "showModal", "close"]
+keywords.closedBy = { values = "any closerequest none", missing = "none", invalid = "none" }
 
 # No media pipeline: nothing plays, and the element says so the way a browser without the codec
 # does (`canPlayType` answers "", `play()` rejects with NotSupportedError).
 [HTMLMediaElement]
 members = [
-  "networkState", "load", "canPlayType", "readyState", "currentTime", "duration", "paused",
-  "ended", "play", "pause", "volume", "muted",
+  "networkState", "load", "canPlayType", "readyState", "currentTime", "duration", "paused", "ended",
+  "play", "pause", "volume", "muted",
 ]
+keywords.crossOrigin = { values = "anonymous use-credentials", invalid = "anonymous" }
+keywords.preload = { values = "none metadata auto", missing = "metadata", invalid = "metadata" }
+keywords.loading = { values = "lazy eager", missing = "eager", invalid = "eager" }
+absent.defaultPlaybackRate = "nothing plays"
+absent.playbackRate = "nothing plays"
+absent.preservesPitch = "nothing plays"
+absent.srcObject = "nothing plays"
 
 [HTMLHyperlinkElementUtils]
 members = ["href"]
 
 [HyperlinkElementUtils]
-members = ["origin", "protocol", "host", "hostname", "port", "pathname", "search", "hash"]
+members = [
+  "origin", "protocol", "host", "hostname", "port", "pathname", "search", "hash", "username", "password",
+]
 
 [HTMLScriptElement]
-members = ["text", "supports", "src", "async", "crossOrigin"]
+members = ["text", "supports", "src", "async"]
+keywords.crossOrigin = { values = "anonymous use-credentials", invalid = "anonymous" }
+keywords.referrerPolicy = { values = "no-referrer no-referrer-when-downgrade same-origin origin strict-origin origin-when-cross-origin strict-origin-when-cross-origin unsafe-url" }
+keywords.fetchPriority = { values = "high low auto", missing = "auto", invalid = "auto" }
+absent.innerText = "that of HTMLElement does it"
+absent.textContent = "that of Node does it"
 
 [HTMLTemplateElement]
 members = ["content"]
+keywords.shadowRootMode = { values = "open closed" }
+keywords.shadowRootSlotAssignment = { values = "manual" }
 
 [Window]
 members = [
-  "event",
-  "window", "self", "document", "name", "location", "navigator", "top", "parent", "frames", "length",
-  "frameElement", "focus", "blur", "opener", "closed", "close", "getComputedStyle",
+  "event", "window", "self", "document", "name", "location", "navigator", "top", "parent", "frames",
+  "length", "frameElement", "focus", "blur", "opener", "closed", "close", "getComputedStyle",
   "innerWidth", "innerHeight", "outerWidth", "outerHeight", "screenX", "screenY", "screenLeft",
-  "screenTop", "scrollX", "scrollY", "pageXOffset",
-  "pageYOffset", "devicePixelRatio", "alert", "confirm", "prompt", "open", "visualViewport",
-  "scroll", "scrollTo", "scrollBy", "customElements", "history", "matchMedia",
-  "requestIdleCallback", "cancelIdleCallback", "screen", "getSelection", "toolManager",
+  "screenTop", "scrollX", "scrollY", "pageXOffset", "pageYOffset", "devicePixelRatio", "alert",
+  "confirm", "prompt", "open", "visualViewport", "scroll", "scrollTo", "scrollBy", "customElements",
+  "history", "matchMedia", "requestIdleCallback", "cancelIdleCallback", "screen", "getSelection",
+  "toolManager",
 ]
+absent.status = "there is no status bar"
 
 # The visual viewport: the layout viewport at its scroll position, at scale 1.
 [VisualViewport]
@@ -524,13 +584,13 @@ members = []
 members = ["length", "selectedIndex"]
 
 [DOMTokenList]
-members = ["length", "item", "contains", "add", "remove", "toggle", "replace", "value"]
+members = ["length", "item", "contains", "add", "remove", "toggle", "replace", "value", "supports"]
 
 [DOMStringMap]
 members = []
 
 [CSSStyleDeclaration]
-members = ["cssText", "length", "item", "getPropertyValue", "getPropertyPriority", "setProperty", "removeProperty"]
+members = ["cssText", "length", "item", "getPropertyValue", "getPropertyPriority", "setProperty", "removeProperty", "parentRule"]
 
 [CSSStyleProperties]
 members = ["cssFloat"]
@@ -615,6 +675,14 @@ members = ["fillText", "strokeText", "measureText"]
 
 [CanvasTextDrawingStyles]
 members = ["font", "textAlign", "textBaseline"]
+absent.direction = "text is drawn without it; pages test for it"
+absent.fontKerning = "text is drawn without it; pages test for it"
+absent.fontStretch = "text is drawn without it; pages test for it"
+absent.fontVariantCaps = "text is drawn without it; pages test for it"
+absent.lang = "text is drawn without it; pages test for it"
+absent.letterSpacing = "text is drawn without it; pages test for it"
+absent.textRendering = "text is drawn without it; pages test for it"
+absent.wordSpacing = "text is drawn without it; pages test for it"
 
 [TextMetrics]
 members = [
@@ -742,14 +810,24 @@ members = ["item", "length"]
 [CSSRuleList]
 members = ["item", "length"]
 
+# Rules nested in a rule are in its text; `cssRules` of a group is not there yet.
+[CSSGroupingRule]
+members = []
+
+[CSSStyleRule]
+members = ["selectorText", "style"]
+
 [CSSRule]
 members = ["cssText", "type", "parentStyleSheet", "parentRule"]
 
 [HTMLStyleElement]
-members = ["sheet"]
+members = ["sheet", "disabled"]
 
 [HTMLLinkElement]
 members = ["sheet", "href", "rel", "as"]
+keywords.crossOrigin = { values = "anonymous use-credentials", invalid = "anonymous" }
+keywords.referrerPolicy = { values = "no-referrer no-referrer-when-downgrade same-origin origin strict-origin origin-when-cross-origin strict-origin-when-cross-origin unsafe-url" }
+keywords.fetchPriority = { values = "high low auto", missing = "auto", invalid = "auto" }
 
 # Form-associated custom elements. The ARIA properties are default semantics (on elements they
 # reflect attributes, generated).
@@ -853,16 +931,28 @@ members = ["inlineSize", "blockSize"]
 members = ["timeRemaining", "didTimeout"]
 
 [HTMLImageElement]
-members = ["Image", "loading", "complete"]
+members = ["Image", "complete", "width", "height"]
+keywords.crossOrigin = { values = "anonymous use-credentials", invalid = "anonymous" }
+keywords.referrerPolicy = { values = "no-referrer no-referrer-when-downgrade same-origin origin strict-origin origin-when-cross-origin strict-origin-when-cross-origin unsafe-url" }
+keywords.fetchPriority = { values = "high low auto", missing = "auto", invalid = "auto" }
+keywords.loading = { values = "lazy eager", missing = "eager", invalid = "eager" }
+keywords.decoding = { values = "sync async auto", missing = "auto", invalid = "auto" }
 
 [HTMLTableElement]
-members = ["rows", "tBodies"]
+members = [
+  "rows", "tBodies", "caption", "createCaption", "deleteCaption", "tHead", "createTHead", "deleteTHead",
+  "tFoot", "createTFoot", "deleteTFoot", "createTBody", "insertRow", "deleteRow",
+]
 
 [HTMLAnchorElement]
 members = ["text"]
+keywords.referrerPolicy = { values = "no-referrer no-referrer-when-downgrade same-origin origin strict-origin origin-when-cross-origin strict-origin-when-cross-origin unsafe-url" }
 
 [HTMLIFrameElement]
 members = ["contentWindow", "contentDocument"]
+reflect = ["srcdoc"]
+keywords.referrerPolicy = { values = "no-referrer no-referrer-when-downgrade same-origin origin strict-origin origin-when-cross-origin strict-origin-when-cross-origin unsafe-url" }
+keywords.loading = { values = "lazy eager", missing = "eager", invalid = "eager" }
 
 [WebSocket]
 members = [
@@ -952,6 +1042,8 @@ members = ["offsetNode", "offset", "getClientRect"]
 
 [ElementContentEditable]
 members = ["contentEditable", "isContentEditable"]
+keywords.inputMode = { values = "none text tel url email numeric decimal search" }
+keywords.enterKeyHint = { values = "enter done go next previous search send" }
 
 [ClipboardEvent]
 members = ["constructor", "clipboardData"]
@@ -1016,3 +1108,52 @@ members = [
   "variationSettings", "display", "ascentOverride", "descentOverride", "lineGapOverride", "status",
   "load", "loaded",
 ]
+
+[HTMLTableSectionElement]
+members = ["rows", "insertRow", "deleteRow"]
+
+[HTMLTableRowElement]
+members = ["rowIndex", "sectionRowIndex", "cells", "insertCell", "deleteCell"]
+
+[HTMLTableCellElement]
+members = ["cellIndex"]
+keywords.scope = { values = "row col rowgroup colgroup" }
+
+[HTMLAreaElement]
+members = []
+keywords.referrerPolicy = { values = "no-referrer no-referrer-when-downgrade same-origin origin strict-origin origin-when-cross-origin strict-origin-when-cross-origin unsafe-url" }
+
+[HTMLBaseElement]
+members = ["href"]
+
+[HTMLTitleElement]
+members = ["text"]
+
+[HTMLMeterElement]
+members = ["value", "min", "max", "low", "high", "optimum"]
+
+[HTMLProgressElement]
+members = ["value", "max", "position"]
+
+[HTMLTrackElement]
+members = []
+keywords.kind = { values = "subtitles captions descriptions chapters metadata", missing = "subtitles", invalid = "metadata" }
+
+[HTMLMarqueeElement]
+members = []
+absent.loop = "nothing scrolls by itself"
+
+[CanvasFilters]
+members = []
+absent.filter = "no filters are drawn; pages test for it"
+
+[ARIAMixin]
+members = []
+absent.ariaActiveDescendantElement = "the attribute with ids does it"
+absent.ariaControlsElements = "the attribute with ids does it"
+absent.ariaDescribedByElements = "the attribute with ids does it"
+absent.ariaDetailsElements = "the attribute with ids does it"
+absent.ariaErrorMessageElements = "the attribute with ids does it"
+absent.ariaFlowToElements = "the attribute with ids does it"
+absent.ariaLabelledByElements = "the attribute with ids does it"
+absent.ariaOwnsElements = "the attribute with ids does it"

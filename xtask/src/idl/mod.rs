@@ -36,16 +36,10 @@ pub fn generate(idl_dir: &Path) -> Result<String, Vec<String>> {
         toml::from_str(&text).map_err(|e| vec![format!("allowlist.toml: {e}")])?;
     let mut allow = emit::Allow::new();
     for (owner, v) in table {
-        let members = v
-            .get("members")
-            .and_then(|m| m.as_array())
-            .map(|a| {
-                a.iter()
-                    .filter_map(|x| x.as_str().map(str::to_string))
-                    .collect()
-            })
-            .unwrap_or_default();
-        allow.insert(owner, members);
+        let entry = v
+            .try_into()
+            .map_err(|e| vec![format!("allowlist.toml: [{owner}]: {e}")])?;
+        allow.insert(owner, entry);
     }
     emit::generate(&model, &allow)
 }

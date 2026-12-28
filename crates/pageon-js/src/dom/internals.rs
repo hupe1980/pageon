@@ -239,7 +239,7 @@ pub mod element_internals {
     pub fn get_labels(cx: &mut Cx<'_, '_, '_>, this: Obj) -> R<Obj> {
         let el = form_element(cx, this)?;
         let labels = crate::dom::html_input_element::labels_of(cx, el);
-        Ok(cx.alloc(Iface::NodeList, Slot::Static(labels)))
+        Ok(cx.alloc(Iface::NodeList, Slot::Static(labels.into())))
     }
 
     pub fn get_states(cx: &mut Cx<'_, '_, '_>, this: Obj) -> R<Obj> {

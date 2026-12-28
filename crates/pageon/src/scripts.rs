@@ -351,7 +351,14 @@ fn realm(
         }
     };
     let cfg = config(client, env, net, (url, origin), accept_dialogs)?;
-    let realm = engine.borrow_mut().add_realm(dom.clone(), cfg);
+    // The document whose place it takes, if this engine ran it: it gets its window object.
+    let before = start.page.and_then(|(p, context)| {
+        let (e, realm) = p.frames.borrow().entries.get(context as usize)?.before?;
+        (e == engine.borrow().id()).then_some(realm)
+    });
+    let realm = engine
+        .borrow_mut()
+        .add_realm_after(dom.clone(), cfg, before);
     if let Some((p, context)) = start.page {
         let id = engine.borrow().id();
         p.frames.borrow_mut().run_by(context, id, realm);

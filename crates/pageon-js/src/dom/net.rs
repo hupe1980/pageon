@@ -509,55 +509,17 @@ fn cancel_requests(cx: &Cx<'_, '_, '_>, of: impl Fn(&Done) -> bool) {
     }
 }
 
-/// The answer to a `blob:` or `data:` URL: nothing is sent for one.
-fn local_answer(cx: &Cx<'_, '_, '_>, req: &FetchRequest) -> Option<Result<Fetched, FetchError>> {
-    let url = &req.url;
-    let (body, content_type) = match url.scheme() {
-        "blob" => {
-            let mut key = url.clone();
-            key.set_fragment(None);
-            let known = cx
-                .realm
-                .shared
-                .borrow()
-                .blob_urls
-                .get(key.as_str())
-                .cloned();
-            match known.filter(|_| req.method == "GET") {
-                Some(b) => b,
-                None => return Some(Err(FetchError::Cors("no such blob: URL".into()))),
-            }
-        }
-        "data" => {
-            let Some((mime, body)) = pageon_net::data_url(url.as_str()) else {
-                return Some(Err(FetchError::Cors("malformed data: URL".into())));
-            };
-            (body, mime)
-        }
-        _ => return None,
-    };
-    let mut headers = Vec::new();
-    if url.scheme() == "blob" {
-        headers.push(("content-length".into(), body.len().to_string()));
-    }
-    if !content_type.is_empty() {
-        headers.push(("content-type".into(), content_type));
-    }
-    Some(Ok(Fetched {
-        kind: pageon_net::Kind::Basic,
-        status: 200,
-        status_text: "OK".into(),
-        headers,
-        body,
-        url: url.clone(),
-        redirected: false,
-        chain: vec![url.to_string()],
-    }))
-}
-
 /// Queues a request for the event loop.
 fn queue(cx: &Cx<'_, '_, '_>, req: FetchRequest, done: Done) {
-    let answer = local_answer(cx, &req);
+    // Answered now: the script may revoke a `blob:` address right after.
+    let answer = {
+        let net = cx.realm.st.borrow().net.clone();
+        let net = net.borrow();
+        match net.object(req.url.as_str()) {
+            Some(o) if o.revoked.get() => Some(Err(FetchError::Cors("no such blob: URL".into()))),
+            _ => net.inline(&req),
+        }
+    };
     cx.realm.shared.borrow_mut().requests.push_back(Pending {
         realm: cx.realm.id,
         req,
@@ -1806,29 +1768,22 @@ pub mod xml_http_request {
                 ));
             }
             Ok(match &x.response {
-                Some(f) if x.state >= 3 => utf8(&f.body),
+                Some(f) if x.state >= 3 => decoded(x, f),
                 _ => String::new(),
             })
         })
     }
 
     pub fn get_response(cx: &mut Cx<'_, '_, '_>, this: Obj) -> R<Value> {
-        let (ty, body, state) = with(cx, this, |x| {
-            Ok((
-                x.response_type.clone(),
-                x.response.as_ref().map(|f| f.body.clone()),
-                x.state,
-            ))
+        let (ty, state) = with(cx, this, |x| Ok((x.response_type.clone(), x.state)))?;
+        if matches!(ty.as_str(), "" | "text") {
+            let s = get_response_text(cx, this)?;
+            return Ok(cv::string_value(cx, &s));
+        }
+        let body = with(cx, this, |x| {
+            Ok(x.response.as_ref().map(|f| f.body.clone()))
         })?;
         match ty.as_str() {
-            "" | "text" => {
-                let s = if state >= 3 {
-                    body.map(|b| utf8(&b))
-                } else {
-                    None
-                };
-                Ok(cv::string_value(cx, &s.unwrap_or_default()))
-            }
             _ if state < 4 => Ok(cv::null(cx)),
             _ => Ok(object(cx, this, &ty, body)?.0),
         }
@@ -1852,6 +1807,16 @@ pub mod xml_http_request {
             return Ok(None);
         }
         Ok(object(cx, this, &ty, body)?.1)
+    }
+
+    /// The response as text, in the charset `overrideMimeType` or the response names.
+    fn decoded(x: &XhrData, f: &Fetched) -> String {
+        use pageon_dom::encoding::{charset_param, text};
+        let own = x.mime.as_deref().and_then(charset_param);
+        text(
+            &f.body,
+            own.or_else(|| charset_param(f.header("content-type")?)),
+        )
     }
 
     /// The final MIME type: `overrideMimeType`, else the response's.

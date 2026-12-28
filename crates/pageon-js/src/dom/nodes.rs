@@ -643,7 +643,7 @@ pub mod parent_node {
             linked: &[],
         };
         let found = s.query(&cx.dom(), this.node()?, ctx, false);
-        Ok(cx.alloc(Iface::NodeList, Slot::Static(found)))
+        Ok(cx.alloc(Iface::NodeList, Slot::Static(found.into())))
     }
 }
 

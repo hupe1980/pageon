@@ -151,6 +151,9 @@ pub const MAX_DEPTH: usize = 3;
 /// Most frames loaded per top-level page.
 pub const MAX_FRAMES: usize = 16;
 
+/// Why a frame whose address is a download has no document.
+const DOWNLOAD: &str = "a download";
+
 /// Whether a frame's document is available.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum FrameState {
@@ -190,6 +193,12 @@ impl Frame {
     /// Whether it loaded.
     pub fn state(&self) -> &FrameState {
         &self.state
+    }
+
+    /// Whether its `<iframe>` gets `load`: also when it failed (browsers show an error page
+    /// then), not for a download.
+    fn fires_load(&self) -> bool {
+        !matches!(&self.state, FrameState::Failed(why) if why == DOWNLOAD)
     }
 
     /// The frame's document, if it loaded.
@@ -256,10 +265,10 @@ fn send_ahead(doc: &Document, owners: &[NodeId], parent: &Parent<'_>, loading: L
     }
 }
 
-/// Loads the frames of `root` and of its frames, level by level. With a `page` (a load whose
+/// Loads the frames of `root` that are not loaded yet, and their frames, level by level. With a `page` (a load whose
 /// scripts run), each frame is placed in the page's frame tree and its scripts run in the
 /// engine of its origin; afterwards scriptless documents of an origin that runs scripts join
-/// its engine, `load` fires at each loaded `<iframe>`, and messages are delivered.
+/// its engine, `load` fires at each `<iframe>`, and messages are delivered.
 pub(crate) fn load_all(
     root: &mut Document,
     env: Option<&dyn Env>,
@@ -267,7 +276,7 @@ pub(crate) fn load_all(
     options: LoadOptions,
     page: Option<&Page>,
 ) {
-    let mut count = 0;
+    let mut count = root.frames.len();
     // Each document with its ancestor URLs (to refuse recursive frames), the origin and base
     // URL it has (inherited by `srcdoc` and `about:blank` documents), and the client its frames
     // are requested by.
@@ -292,18 +301,20 @@ pub(crate) fn load_all(
             chain.push(doc.final_url().to_string());
             let parent_context = doc.context;
             let mut frames = Vec::new();
-            // A frame a script already gave its `about:blank` document (the engine made
-            // it as the script asked) is not loaded again.
+            let had = doc.frames.len();
+            // An empty frame the engine made as a script asked is all there is to it.
             let owners: Vec<NodeId> = iframes(doc)
                 .into_iter()
                 .filter(|&owner| {
-                    !page.is_some_and(|p| {
+                    let made = page.is_some_and(|p| {
                         p.frames
                             .borrow()
                             .entries
                             .iter()
                             .any(|e| e.owner == Some(owner) && e.parent == Some(parent_context))
-                    })
+                    });
+                    !(made && pageon_js::frames::blank(doc.dom(), owner))
+                        && doc.frames.iter().all(|f| f.owner != owner)
                 })
                 .collect();
             send_ahead(
@@ -344,10 +355,11 @@ pub(crate) fn load_all(
                     },
                 ));
             }
-            doc.frames = frames;
+            doc.frames.extend(frames);
             let sandboxes: Vec<Option<String>> = doc
                 .frames
                 .iter()
+                .skip(had)
                 .map(|f| {
                     doc.dom()
                         .get(f.owner)
@@ -355,7 +367,7 @@ pub(crate) fn load_all(
                         .map(str::to_string)
                 })
                 .collect();
-            for (f, sandbox) in doc.frames.iter_mut().zip(sandboxes) {
+            for (f, sandbox) in doc.frames.iter_mut().skip(had).zip(sandboxes) {
                 let inherits = f.url.starts_with("about:");
                 let child_base = if inherits {
                     base.clone()
@@ -469,13 +481,13 @@ fn load_one(
     let sandbox = attr("sandbox");
     // A sandbox without `allow-same-origin` (its own or an ancestor's): opaque.
     let opaque = client.is_some_and(|c| c.clone().sandboxed(sandbox.as_deref()).opaque());
-    // The frame's place in the page's tree, while it loads (removed if it fails).
+    // The frame's place in the page's tree; one that fails keeps its window, as browsers show
+    // an error page there.
     // A frame a script already gave a window keeps its place (its `about:blank` document
     // is replaced by the one loaded now).
-    let mut added = false;
     let window = doc.layout(crate::Viewport::default()).frame_window(owner);
     let context = page.map(|p| {
-        let entry = pageon_js::frames::FrameEntry {
+        let mut entry = pageon_js::frames::FrameEntry {
             parent: Some(parent_context),
             owner: Some(owner),
             shadow: doc.dom().tree_scope(owner).is_some(),
@@ -494,6 +506,7 @@ fn load_one(
             },
             engine: 0,
             realm: None,
+            before: None,
             window: Some(window),
             outside: None,
         };
@@ -504,13 +517,12 @@ fn load_one(
             .position(|e| e.owner == Some(owner) && e.parent == Some(parent_context));
         match at {
             Some(i) => {
+                let old = &f.entries[i];
+                entry.before = old.realm.map(|r| (old.engine, r));
                 f.entries[i] = entry;
                 u32::try_from(i).unwrap_or(u32::MAX)
             }
-            None => {
-                added = true;
-                f.add(entry)
-            }
+            None => f.add(entry),
         }
     });
     let start = crate::load::Start {
@@ -554,18 +566,12 @@ fn load_one(
         };
         match crate::load::fetch(&url, env, net, options.clone(), start) {
             Ok(crate::load::Loaded::Page(d)) => Ok(*d),
-            Ok(crate::load::Loaded::Download(_)) => Err("a download".to_string()),
+            Ok(crate::load::Loaded::Download(_)) => Err(DOWNLOAD.to_string()),
             Err(e) => Err(e.to_string()),
         }
     } else {
         Err("no environment to load frames".to_string())
     };
-    if loaded.is_err()
-        && added
-        && let Some(p) = page
-    {
-        p.frames.borrow_mut().entries.pop();
-    }
     match loaded {
         Ok(mut child) => {
             child.context = context.unwrap_or(0);
@@ -593,7 +599,7 @@ fn load_one(
 }
 
 /// After a page's frames have loaded: scriptless documents of an origin that runs scripts
-/// join its engine (so its other documents reach them), `load` fires at every loaded
+/// join its engine (so its other documents reach them), `load` fires at every
 /// `<iframe>` (deepest first), and the engines settle and deliver their messages.
 pub(crate) fn connect(
     root: &mut Document,
@@ -606,7 +612,7 @@ pub(crate) fn connect(
         return;
     }
     join(root, page, env, net, options.clone());
-    fire_loads(root);
+    fire_loads(root, 0);
     page.settle(env, options.settle_ms as f64);
     crate::tab::refresh(root);
 }
@@ -614,9 +620,24 @@ pub(crate) fn connect(
 /// Loads the frames of the `<iframe>`s scripts added to the top-level document after it loaded
 /// (with a `src` or `srcdoc`; `about:blank` ones get their window from the engine), as
 /// browsers load them after the script: each joins the page's frame tree (taking the place of
-/// its `about:blank` window), its scripts run, and `load` fires at its `<iframe>`. `true` if
-/// any was loaded.
+/// its `about:blank` window), its scripts run, and `load` fires at its `<iframe>`; then those
+/// that these scripts added, for at most [`MAX_FRAMES`] rounds.
 pub(crate) fn load_inserted(
+    root: &mut Document,
+    page: &Page,
+    env: &dyn Env,
+    net: &Rc<RefCell<Net>>,
+    options: &LoadOptions,
+) {
+    for _ in 0..MAX_FRAMES {
+        if !load_added(root, page, env, net, options) {
+            break;
+        }
+    }
+}
+
+/// One round of [`load_inserted`]: whether there was any to load.
+fn load_added(
     root: &mut Document,
     page: &Page,
     env: &dyn Env,
@@ -625,85 +646,13 @@ pub(crate) fn load_inserted(
 ) -> bool {
     // The document as the scripts left it.
     crate::tab::refresh(root);
-    let have: std::collections::HashSet<NodeId> = root.frames.iter().map(|f| f.owner).collect();
-    let wanted: Vec<NodeId> = iframes(root)
-        .into_iter()
-        .filter(|o| !have.contains(o))
-        .filter(|&o| {
-            root.dom().get(o).is_some_and(|n| {
-                n.attr("srcdoc").is_some()
-                    || n.attr("src").is_some_and(|s| {
-                        let s = s.trim();
-                        !s.is_empty() && !s.eq_ignore_ascii_case("about:blank")
-                    })
-            })
-        })
-        .collect();
-    if wanted.is_empty() {
+    let had = root.frames.len();
+    load_all(root, Some(env), net, options.clone(), Some(page));
+    if root.frames.len() == had {
         return false;
     }
-    let origin = origin_of(root.final_url());
-    let base = Url::parse(root.final_url()).ok();
-    let client = root
-        .client
-        .clone()
-        .or_else(|| base.as_ref().map(Client::top));
-    let chain = vec![root.final_url().to_string()];
-    let mut count = root.frames.len();
-    let mut loaded = Vec::new();
-    send_ahead(
-        root,
-        &wanted,
-        &Parent {
-            origin: &origin,
-            base: base.as_ref(),
-            client: client.as_ref(),
-            chain: &chain,
-            context: root.context,
-        },
-        Loading {
-            env: Some(env),
-            net,
-            options,
-            page: Some(page),
-        },
-    );
-    for owner in wanted {
-        let frame = load_one(
-            root,
-            owner,
-            &Parent {
-                origin: &origin,
-                base: base.as_ref(),
-                client: client.as_ref(),
-                chain: &chain,
-                context: root.context,
-            },
-            1,
-            &mut count,
-            Loading {
-                env: Some(env),
-                net,
-                options,
-                page: Some(page),
-            },
-        );
-        if frame.state == FrameState::Loaded {
-            loaded.push(owner);
-        }
-        root.frames.push(frame);
-    }
     join(root, page, env, net, options.clone());
-    if let Some(live) = &root.live {
-        for owner in &loaded {
-            live.engine.borrow_mut().fire(
-                live.realm,
-                pageon_js::Target::Node(*owner),
-                "load",
-                false,
-            );
-        }
-    }
+    fire_loads(root, had);
     page.settle(env, options.settle_ms as f64);
     crate::tab::refresh(root);
     true
@@ -756,15 +705,17 @@ pub(crate) fn finish_loads(doc: &mut Document) -> bool {
     fired
 }
 
-fn fire_loads(doc: &mut Document) {
-    for f in &mut doc.frames {
+/// Fires `load` at the `<iframe>`s of the frames of `doc` from the `from`th on, after those
+/// inside them.
+fn fire_loads(doc: &mut Document, from: usize) {
+    for f in doc.frames.iter_mut().skip(from) {
         if let Some(d) = f.document.as_deref_mut() {
-            fire_loads(d);
+            fire_loads(d, 0);
         }
     }
     if let Some(live) = &doc.live {
-        for f in &doc.frames {
-            if f.state == FrameState::Loaded {
+        for f in doc.frames.iter().skip(from) {
+            if f.fires_load() {
                 live.engine.borrow_mut().fire(
                     live.realm,
                     pageon_js::Target::Node(f.owner),

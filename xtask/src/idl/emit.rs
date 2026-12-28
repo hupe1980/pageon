@@ -6,7 +6,39 @@ use std::fmt::Write as _;
 use super::model::{Arg, Ext, Interface, Member, Model, Owned, Ty};
 
 /// The allowlist: per interface or mixin, the members implemented by hand.
-pub type Allow = BTreeMap<String, BTreeSet<String>>;
+pub type Allow = BTreeMap<String, Entry>;
+
+/// What pageon does about the members of an interface.
+#[derive(Default, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Entry {
+    /// Implemented by hand.
+    #[serde(default)]
+    members: BTreeSet<String>,
+    /// Attributes that reflect a content attribute as it is, where the IDL does not say so.
+    #[serde(default)]
+    reflect: BTreeSet<String>,
+    /// Attributes limited to known values.
+    #[serde(default)]
+    keywords: BTreeMap<String, Keywords>,
+    /// Writable attributes a page does not find, with the reason.
+    #[serde(default)]
+    absent: BTreeMap<String, String>,
+}
+
+/// The values of an attribute limited to known ones.
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Keywords {
+    /// The known values, with spaces between them.
+    values: String,
+    /// The value without the content attribute (`null` for an attribute that may be null).
+    #[serde(default)]
+    missing: String,
+    /// The value for anything else.
+    #[serde(default)]
+    invalid: String,
+}
 
 /// `HTMLElement` → `html_element`, `getElementById` → `get_element_by_id`.
 pub fn snake(name: &str) -> String {
@@ -41,6 +73,8 @@ enum Impl {
     Hand,
     Reflect,
     Handler,
+    /// A `DOMTokenList` over a content attribute.
+    Tokens,
     Skip,
 }
 
@@ -53,7 +87,7 @@ struct Gen<'m> {
     /// Overloads told apart by argument count: (owner, operation) → the other overloads.
     /// Overload alternatives: arguments, and the (position, interface) that selects it when
     /// it has no more required arguments than the main one (`FormData.append(name, blob, …)`).
-    alts: std::collections::BTreeMap<(String, String), Vec<Alt>>,
+    alts: BTreeMap<(String, String), Vec<Alt>>,
     out: String,
     errors: Vec<String>,
     /// Every callback emitted, in emission order: the startup snapshot's external references.
@@ -81,13 +115,47 @@ type Alt = (Vec<Arg>, Option<(usize, String)>);
 
 impl Gen<'_> {
     fn allowed(&self, owner: &str, name: &str) -> bool {
-        self.allow.get(owner).is_some_and(|s| s.contains(name))
+        self.allow
+            .get(owner)
+            .is_some_and(|e| e.members.contains(name))
     }
 
-    fn how(&self, iface: &Interface, m: &Owned) -> Impl {
+    /// Whether the entry of a member's owner, or of the interface it is emitted on, says so.
+    fn entry(&self, iface: &Interface, m: &Owned, says: impl Fn(&Entry) -> bool) -> bool {
+        [&m.owner, &iface.name]
+            .iter()
+            .any(|o| self.allow.get(*o).is_some_and(&says))
+    }
+
+    /// How an attribute maps its content attribute, as a `cv::Reflect`.
+    fn kind(&self, iface: &Interface, m: &Owned, ty: &Ty, ext: &Ext) -> String {
+        let t = self.model.resolve(ty);
+        let words = [&m.owner, &iface.name]
+            .iter()
+            .find_map(|o| self.allow.get(*o)?.keywords.get(m.member.name()));
+        match words {
+            Some(k) => format!(
+                "cv::Reflect::Keyword {{ known: &{:?}, missing: {}, invalid: {:?} }}",
+                k.values.split_whitespace().collect::<Vec<_>>(),
+                match t {
+                    Ty::Nullable(_) => "None".to_owned(),
+                    _ => format!("Some({:?})", k.missing),
+                },
+                k.invalid
+            ),
+            None => reflect_kind(&t, ext),
+        }
+    }
+
+    fn how(&mut self, iface: &Interface, m: &Owned) -> Impl {
         let name = m.member.name();
         if self.allowed(&m.owner, name) || self.allowed(&iface.name, name) {
             return Impl::Hand;
+        }
+        if self.entry(iface, m, |e| {
+            e.reflect.contains(name) || e.keywords.contains_key(name)
+        }) {
+            return Impl::Reflect;
         }
         if let Member::Attr {
             ty,
@@ -100,11 +168,27 @@ impl Gen<'_> {
             if ext.reflect.is_some() && !ext.reflect_setter && is_scalar_reflect(&t) {
                 return Impl::Reflect;
             }
+            if ext.reflect.is_some() && matches!(ty, Ty::Named(n) if n == "DOMTokenList") {
+                return Impl::Tokens;
+            }
             if matches!(ty, Ty::Named(n) if n == "EventHandler" || n == "OnErrorEventHandler" || n == "OnBeforeUnloadEventHandler")
                 || matches!(ty, Ty::Nullable(i) if matches!(&**i, Ty::Named(n) if n.ends_with("EventHandler")))
             {
                 return Impl::Handler;
             }
+        }
+        if let Member::Attr {
+            readonly: false,
+            is_static: false,
+            ..
+        } = &m.member
+            && !self.entry(iface, m, |e| e.absent.contains_key(name))
+        {
+            self.errors.push(format!(
+                "{}.{name} can be written and nothing takes it: list it under members, \
+                     reflect, keywords or absent",
+                m.owner
+            ));
         }
         Impl::Skip
     }
@@ -158,7 +242,7 @@ impl Gen<'_> {
         self.included = want;
         self.order = order;
         // Allowlist entries must name real members.
-        for (owner, members) in self.allow {
+        for (owner, Entry { members, .. }) in self.allow {
             for m in members {
                 let found = model.interfaces.values().any(|i| {
                     i.members
@@ -188,6 +272,10 @@ impl Gen<'_> {
     fn conv(&mut self, t: &Ty, nte: bool, enforce: bool, ctx: &str) -> (String, String) {
         let t = self.model.resolve(t);
         match &t {
+            // What a page stores comes back as it was, also where it is no Unicode.
+            Ty::Str if ctx.starts_with("Storage.") => {
+                ("cv::Text".into(), "cv::text(cx, v)?".into())
+            }
             Ty::Str if nte => ("String".into(), "cv::string_nte(cx, v)?".into()),
             Ty::Str => ("String".into(), "cv::string(cx, v)?".into()),
             Ty::Bool => ("bool".into(), "cv::boolean(cx, v)".into()),
@@ -280,7 +368,7 @@ impl Gen<'_> {
                         return (
                             format!("cv::OrBool<{d}>"),
                             format!(
-                                "if v.is_boolean() {{ cv::OrBool::Bool(v.is_true()) }} else {{ cv::OrBool::Dict(dict_{}(cx, v)?) }}",
+                                "if v.is_null_or_undefined() || v.is_object() {{ cv::OrBool::Dict(dict_{}(cx, v)?) }} else {{ cv::OrBool::Bool(cv::boolean(cx, v)) }}",
                                 snake(&d)
                             ),
                         );
@@ -310,6 +398,7 @@ impl Gen<'_> {
         let t = self.model.resolve(t);
         match &t {
             Ty::Undefined => "()".into(),
+            Ty::Str if ctx.starts_with("Storage.") => "cv::Text".into(),
             Ty::Str => "String".into(),
             Ty::Bool => "bool".into(),
             Ty::Int(bits, signed) => format!("{}{bits}", if *signed { "i" } else { "u" }),
@@ -599,7 +688,10 @@ impl Gen<'_> {
                     ),
                     Impl::Reflect => format!(
                         "        {this}\n        let r = cv::reflect_get(cx, this, \"{content}\", {})?;\n        cx.ret_value(r)\n",
-                        reflect_kind(&self.model.resolve(ty), ext)
+                        self.kind(iface, m, ty, ext)
+                    ),
+                    Impl::Tokens => format!(
+                        "        {this}\n        let r = crate::dom::collections::tokens(cx, this, \"{content}\")?;\n        cx.ret(r)\n"
                     ),
                     Impl::Handler => format!(
                         "        {this}\n        let r = cv::handler_get(cx, this, \"{event}\")?;\n        cx.ret(r)\n"
@@ -610,10 +702,10 @@ impl Gen<'_> {
                 let set = if !*readonly {
                     let (rust, conv) = self.conv(ty, ext.null_to_empty, false, &ctx);
                     let body = match how {
-                        Impl::Hand if ext.reflect.is_some() && ext.reflect_setter => {
+                        Impl::Hand if ext.reflect_setter => {
                             format!(
                                 "        {this}\n        let v = args.get(0);\n        let _: {rust} = {conv};\n        cv::reflect_set(cx, this, \"{content}\", args.get(0), {})?;\n        cx.ret(())\n",
-                                reflect_kind(&self.model.resolve(ty), ext)
+                                self.kind(iface, m, ty, ext)
                             )
                         }
                         Impl::Hand => format!(
@@ -622,12 +714,12 @@ impl Gen<'_> {
                         ),
                         Impl::Reflect => format!(
                             "        {this}\n        cv::reflect_set(cx, this, \"{content}\", args.get(0), {})?;\n        cx.ret(())\n",
-                            reflect_kind(&self.model.resolve(ty), ext)
+                            self.kind(iface, m, ty, ext)
                         ),
                         Impl::Handler => format!(
                             "        {this}\n        let v = cv::opt_value(cx, args.get(0));\n        cv::handler_set(cx, this, \"{event}\", v)?;\n        cx.ret(())\n"
                         ),
-                        Impl::Skip => unreachable!(),
+                        Impl::Skip | Impl::Tokens => unreachable!(),
                     };
                     self.callback(&setter, &body);
                     Some(setter)
@@ -1234,7 +1326,7 @@ pub fn generate(model: &Model, allow: &Allow) -> Result<String, Vec<String>> {
         order: Vec::new(),
         included: BTreeSet::new(),
         dicts: BTreeSet::new(),
-        alts: std::collections::BTreeMap::new(),
+        alts: BTreeMap::new(),
         out: String::new(),
         errors: Vec::new(),
         callbacks: Vec::new(),

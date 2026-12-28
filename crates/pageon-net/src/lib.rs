@@ -565,10 +565,25 @@ impl fmt::Display for RequestEntry {
     }
 }
 
+/// What a `blob:` address stands for. The document that made it owns it; [`Net`] finds it.
+#[derive(Debug)]
+pub struct Object {
+    /// The origin that made it, as text.
+    pub origin: String,
+    /// Its bytes.
+    pub bytes: std::rc::Rc<[u8]>,
+    /// Its MIME type, or nothing.
+    pub content_type: String,
+    /// Revoked: only requests made before may still read it.
+    pub revoked: std::cell::Cell<bool>,
+}
+
 /// A session's network state: cookies, Web Storage, the egress policy and the request log.
 #[derive(Debug, Clone, Default)]
 pub struct Net {
     generation: u64,
+    /// The `blob:` addresses of the documents that are open.
+    objects: HashMap<String, std::rc::Weak<Object>>,
     jar: cookie::Jar,
     pub(crate) cache: pageon_env::cache::Cache,
     /// Compiled scripts, for the next page of a site.
@@ -617,9 +632,27 @@ impl Net {
         self.generation += 1;
         client.generation = self.generation;
         client.frame_id = frame;
+        self.objects.retain(|_, o| o.strong_count() > 0);
         // The frame's previous document is gone, and with it the requests it would send.
         self.preloaded.retain(|(r, _)| r.source.frame != frame);
         self.inflight.retain(|(r, ..)| r.source.frame != frame);
+    }
+
+    /// Makes `url` (`blob:`) stand for `object` while its owner keeps it.
+    pub fn name_object(&mut self, url: String, object: &std::rc::Rc<Object>) {
+        self.objects.insert(url, std::rc::Rc::downgrade(object));
+    }
+
+    /// What a `blob:` address stands for, with its fragment left out.
+    pub fn object(&self, url: &str) -> Option<std::rc::Rc<Object>> {
+        let key = url.split('#').next().unwrap_or(url);
+        self.objects.get(key)?.upgrade()
+    }
+
+    /// The answer to a request whose address holds the content or names it (`data:`,
+    /// `blob:`); `None` for any other. Nothing is sent or logged.
+    pub fn inline(&self, req: &FetchRequest) -> Option<Result<Fetched, FetchError>> {
+        fetch::inline(self, req)
     }
 
     /// The `Content-Usage` preferences robots.txt states for `url`, when it was read.

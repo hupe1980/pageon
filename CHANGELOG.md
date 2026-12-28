@@ -82,6 +82,14 @@ All notable changes to this project are documented here. The format follows
 - Markdown keeps what a list holds outside an `<li>`: links, text, and items in elements that group them.
 - A changed attribute that `attr()` reads changes the content it generates.
 - Pages with thousands of siblings, options or radio buttons no longer take time that grows with the square of their number.
+- Styles that a script sets are parsed as in Chrome: an invalid value changes nothing, a value cannot add a second declaration, shorthands and longhands agree, and the first script of a page may use every property. Gradient text that a script styles was missing from views.
+- Attributes that scripts write take effect: `iframe.srcdoc` and `sandbox`, `button.formAction`, `output.value`, `progress.value`, `style.disabled` and more. `insertRow`, `insertCell`, `cells` and `cssRules[n].style` exist.
+- Scripts, modules and stylesheets load from `data:` and `blob:` URLs.
+- `iframe.contentWindow` is the same object from the insertion of the frame on, and frames inside inserted frames load.
+- `Temporal.Now` and `Intl.DateTimeFormat` without a date tell the time of the page, so replays match.
+- `XMLHttpRequest` decodes text with the charset of the response or of `overrideMimeType`.
+- Custom element reactions run in the realm of their element and in Chrome's order, also for `dataset`.
+- One operation gives one mutation record, propagation stopped before a dispatch stays stopped, and `localStorage` keeps any string.
 
 ## [0.15.0] - 2026-12-27
 

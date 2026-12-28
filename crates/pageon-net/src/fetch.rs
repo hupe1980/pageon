@@ -625,7 +625,7 @@ pub(crate) fn fetch_or_wait(
     req: FetchRequest,
     now: u64,
 ) -> Result<Result<Fetched, FetchError>, u64> {
-    if waits(&req) {
+    if waits(&req) && !matches!(req.url.scheme(), "data" | "blob") {
         for _ in 0..MAX_HOPS {
             let Some(wire) = probe(net, env, &req, now) else {
                 break;
@@ -908,12 +908,58 @@ impl Run<'_> {
     }
 }
 
+/// See [`Net::inline`]. Documents and frames are left out: such an address would need an origin
+/// of its own.
+pub(crate) fn inline(net: &Net, req: &FetchRequest) -> Option<Result<Fetched, FetchError>> {
+    if matches!(req.dest, Dest::Document | Dest::Frame) {
+        return None;
+    }
+    let mut headers = Vec::new();
+    let (body, content_type) = match req.url.scheme() {
+        "blob" => {
+            let own = req
+                .client
+                .as_ref()
+                .map(|c| c.origin().ascii_serialization());
+            let found = net
+                .object(req.url.as_str())
+                .filter(|o| req.method == "GET" && own.as_ref() == Some(&o.origin));
+            let Some(o) = found else {
+                return Some(Err(FetchError::Cors("no such blob: URL".into())));
+            };
+            headers.push(("content-length".into(), o.bytes.len().to_string()));
+            (o.bytes.to_vec(), o.content_type.clone())
+        }
+        "data" => match crate::data_url(req.url.as_str()) {
+            Some((mime, body)) => (body, mime),
+            None => return Some(Err(FetchError::Cors("malformed data: URL".into()))),
+        },
+        _ => return None,
+    };
+    if !content_type.is_empty() {
+        headers.push(("content-type".into(), content_type));
+    }
+    Some(Ok(Fetched {
+        kind: crate::Kind::Basic,
+        status: 200,
+        status_text: "OK".into(),
+        headers,
+        body,
+        url: req.url.clone(),
+        redirected: false,
+        chain: vec![req.url.to_string()],
+    }))
+}
+
 pub(crate) fn fetch(
     net: &mut Net,
     env: &dyn Env,
     mut req: FetchRequest,
     now: u64,
 ) -> Result<Fetched, FetchError> {
+    if let Some(answer) = inline(net, &req) {
+        return answer;
+    }
     if matches!(req.dest, Dest::Fetch | Dest::Xhr) {
         req.headers.retain(|(k, v)| !forbidden_request_header(k, v));
     }

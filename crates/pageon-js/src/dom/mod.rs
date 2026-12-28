@@ -7,7 +7,7 @@ pub(crate) mod basics;
 pub mod blobs;
 pub(crate) mod bodies;
 pub mod canvas;
-mod collections;
+pub(crate) mod collections;
 pub(crate) mod credentials;
 pub(crate) mod custom_elements;
 pub mod dnd;
@@ -39,6 +39,7 @@ pub(crate) mod shadow;
 pub(crate) mod sheets;
 pub(crate) mod subtle;
 mod svg;
+mod tables;
 pub(crate) mod timing;
 pub(crate) mod traversal;
 pub(crate) mod urls;
@@ -46,6 +47,7 @@ pub(crate) mod validation;
 pub(crate) mod webmcp;
 mod webstorage;
 pub mod workers;
+mod written;
 mod xml;
 
 pub use crate::frames::{htmli_frame_element, message_event};
@@ -84,7 +86,7 @@ pub use html::{
     html_anchor_element, html_button_element, html_dialog_element, html_form_element,
     html_hyperlink_element_utils, html_input_element, html_link_element, html_media_element,
     html_option_element, html_options_collection, html_script_element, html_select_element,
-    html_table_element, html_template_element, html_text_area_element, hyperlink_element_utils,
+    html_template_element, html_text_area_element, hyperlink_element_utils,
 };
 pub use intersection::{intersection_observer, intersection_observer_entry};
 pub use nodes::{
@@ -105,7 +107,14 @@ pub use popover::popover_target_attributes;
 pub use session::{hash_change_event, history, pop_state_event};
 pub use shadow::{html_slot_element, shadow_root, slottable};
 pub use svg::{svg_element, svg_geometry_element, svg_graphics_element, svgsvg_element};
+pub use tables::{
+    html_table_cell_element, html_table_element, html_table_row_element, html_table_section_element,
+};
 pub use traversal::{node_iterator, tree_walker};
+pub use written::{
+    html_base_element, html_meter_element, html_progress_element, html_style_element,
+    html_title_element,
+};
 pub use xml::xml_serializer;
 
 pub use basics::{
@@ -131,7 +140,8 @@ pub use ranges::{abstract_range, caret_position, range, static_range};
 pub use realtime::{close_event, event_source, web_socket};
 pub use selecting::selection;
 pub use sheets::{
-    css_rule, css_rule_list, css_style_sheet, link_style, style_sheet, style_sheet_list,
+    css_rule, css_rule_list, css_style_rule, css_style_sheet, link_style, style_sheet,
+    style_sheet_list,
 };
 pub use subtle::{crypto_key, subtle_crypto};
 pub use timing::{
@@ -590,6 +600,7 @@ pub(crate) fn collect(dom: &Dom, c: &Coll) -> Vec<NodeId> {
             .filter(|&n| dom.get(n).and_then(|x| x.attr("name")) == Some(name.as_str()))
             .collect(),
         Coll::Children(p) => element_children(dom, *p),
+        Coll::ChildNodes(p) => dom.children(*p).collect(),
         Coll::Options(sel) => descendants(*sel)
             .into_iter()
             .filter(|&n| html(n, "option"))
@@ -636,6 +647,14 @@ pub(crate) fn collect(dom: &Dom, c: &Coll) -> Vec<NodeId> {
             rows.extend(part("tfoot"));
             rows
         }
+        Coll::SectionRows(section) => element_children(dom, *section)
+            .into_iter()
+            .filter(|&n| html(n, "tr"))
+            .collect(),
+        Coll::RowCells(row) => element_children(dom, *row)
+            .into_iter()
+            .filter(|&n| html(n, "td") || html(n, "th"))
+            .collect(),
         Coll::TableBodies(table) => element_children(dom, *table)
             .into_iter()
             .filter(|&n| html(n, "tbody"))

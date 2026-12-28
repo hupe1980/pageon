@@ -110,6 +110,8 @@ pub enum Out {
     Num(f64),
     /// A string.
     Str(String),
+    /// A string as [`Text`] holds it.
+    Text(String),
     /// A wrapped object.
     Obj(Obj),
     /// A JavaScript value.
@@ -139,6 +141,16 @@ impl IntoOut for bool {
         Out::Bool(self)
     }
 }
+/// A string that may hold half a surrogate pair, written as UTF-8 (see `wide`).
+#[derive(Debug, Clone)]
+pub struct Text(pub String);
+
+impl IntoOut for Text {
+    fn into_out(self) -> Out {
+        Out::Text(self.0)
+    }
+}
+
 impl IntoOut for String {
     fn into_out(self) -> Out {
         Out::Str(self)
@@ -208,6 +220,14 @@ pub enum Reflect {
     Unsigned(u64),
     /// `double` with a default.
     Double(f64),
+    /// One of the known words, in any case.
+    Keyword {
+        known: &'static [&'static str],
+        /// The value without the attribute (`None`: `null`).
+        missing: Option<&'static str>,
+        /// The value for another word.
+        invalid: &'static str,
+    },
 }
 
 /// The context of one call from JavaScript into the engine.
@@ -294,6 +314,17 @@ impl<'s> Cx<'_, 's, '_> {
         v8::String::new(self.scope, s).unwrap_or_else(|| v8::String::empty(self.scope))
     }
 
+    /// The string that a [`Text`] holds.
+    pub fn text(&self, s: &str) -> v8::Local<'s, v8::String> {
+        match crate::wide::decode(s) {
+            Some(units) => {
+                v8::String::new_from_two_byte(self.scope, &units, v8::NewStringType::Normal)
+                    .unwrap_or_else(|| v8::String::empty(self.scope))
+            }
+            None => self.str(s),
+        }
+    }
+
     /// A local handle for a kept value.
     pub fn local(&self, v: &Value) -> v8::Local<'s, v8::Value> {
         v8::Local::new(self.scope, v)
@@ -334,14 +365,7 @@ impl<'s> Cx<'_, 's, '_> {
                     return v8::Local::new(self.scope, w);
                 }
                 let iface = crate::dom::node::iface_of(&self.dom(), id);
-                let o = self.instance(iface, id.index(), id.generation());
-                let g = v8::Global::new(self.scope, o);
-                self.realm
-                    .st
-                    .borrow_mut()
-                    .wrappers
-                    .insert((self.world, id), g);
-                o
+                self.wrap_as(id, iface)
             }
             Obj::Slab(i) => {
                 let (iface, existing) = {
@@ -365,6 +389,15 @@ impl<'s> Cx<'_, 's, '_> {
                 o
             }
         }
+    }
+
+    /// The object of node `id` in this world from now on, of interface `iface`.
+    pub(crate) fn wrap_as(&mut self, id: NodeId, iface: Iface) -> v8::Local<'s, v8::Object> {
+        let o = self.instance(iface, id.index(), id.generation());
+        let g = v8::Global::new(self.scope, o);
+        let mut st = self.realm.st.borrow_mut();
+        st.wrappers.insert((self.world, id), g);
+        o
     }
 
     /// Runs `f` in another world of this realm: its context is entered, so wrappers, arrays and
@@ -472,6 +505,7 @@ impl<'s> Cx<'_, 's, '_> {
             Out::Bool(b) => v8::Boolean::new(self.scope, b).into(),
             Out::Num(n) => v8::Number::new(self.scope, n).into(),
             Out::Str(s) => self.str(&s).into(),
+            Out::Text(s) => self.text(&s).into(),
             Out::Obj(o) => self.wrap(o).into(),
             Out::Value(v) => self.local(&v),
             Out::List(items) => {
@@ -1112,6 +1146,21 @@ pub fn string(cx: &mut Cx<'_, '_, '_>, v: v8::Local<'_, v8::Value>) -> R<String>
     }
 }
 
+/// A string with nothing lost, also where it is no Unicode.
+pub fn text(cx: &mut Cx<'_, '_, '_>, v: v8::Local<'_, v8::Value>) -> R<Text> {
+    let read = string(cx, v)?;
+    // What is lost or could be taken for a half shows in the text that was read.
+    if !read.contains(['\u{FFFD}', '\u{FDD0}']) {
+        return Ok(Text(read));
+    }
+    let Some(s) = v.to_string(cx.scope) else {
+        return Ok(Text(read));
+    };
+    let mut units = vec![0; s.length()];
+    s.write_v2(cx.scope, 0, &mut units, v8::WriteFlags::empty());
+    Ok(Text(crate::wide::encode(&units)))
+}
+
 fn rethrow(tc: &mut v8::PinnedRef<'_, v8::TryCatch<'_, '_, v8::HandleScope<'_>>>) -> Error {
     if tc.is_execution_terminating() {
         return Error::Terminated;
@@ -1412,6 +1461,17 @@ pub fn reflect_get(cx: &mut Cx<'_, '_, '_>, this: Obj, name: &str, kind: Reflect
             Some(v) => crate::dom::resolve_url(cx, &v).unwrap_or(v),
             None => String::new(),
         }),
+        Reflect::Keyword {
+            known,
+            missing,
+            invalid,
+        } => match value {
+            Some(v) => {
+                let word = known.iter().find(|k| k.eq_ignore_ascii_case(&v));
+                Out::Str((*word.unwrap_or(&invalid)).to_owned())
+            }
+            None => missing.map_or(Out::Null, |m| Out::Str(m.to_owned())),
+        },
         Reflect::Long(d) => Out::Num(
             value
                 .and_then(|v| pageon_dom::parse_integer(&v))
@@ -1458,7 +1518,7 @@ pub fn reflect_set(
             };
             return r.map_err(|e| Error::dom("NotFoundError", e.to_string()));
         }
-        Reflect::NullableStr if v.is_null() => {
+        Reflect::NullableStr | Reflect::Keyword { missing: None, .. } if v.is_null() => {
             return cx
                 .dom_mut()
                 .remove_attr(id, name)

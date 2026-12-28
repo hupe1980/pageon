@@ -1,7 +1,7 @@
 //! Web Storage: `localStorage` and `sessionStorage`, kept by the session (`pageon-net`) per
 //! origin across loads.
 
-use crate::cv::{Cx, Error, Obj, R};
+use crate::cv::{Cx, Error, Obj, R, Text};
 use crate::generated::Iface;
 use crate::realm::Slot;
 
@@ -48,20 +48,20 @@ pub mod storage {
         area(cx, this, |a| u32::try_from(a.len()).unwrap_or(u32::MAX))
     }
 
-    pub fn key(cx: &mut Cx<'_, '_, '_>, this: Obj, n: u32) -> R<Option<String>> {
-        area(cx, this, |a| a.key(n as usize).map(str::to_string))
+    pub fn key(cx: &mut Cx<'_, '_, '_>, this: Obj, n: u32) -> R<Option<Text>> {
+        area(cx, this, |a| a.key(n as usize).map(|k| Text(k.to_owned())))
     }
 
-    pub fn get_item(cx: &mut Cx<'_, '_, '_>, this: Obj, key: String) -> R<Option<String>> {
-        area(cx, this, |a| a.get(&key).map(str::to_string))
+    pub fn get_item(cx: &mut Cx<'_, '_, '_>, this: Obj, key: Text) -> R<Option<Text>> {
+        area(cx, this, |a| a.get(&key.0).map(|v| Text(v.to_owned())))
     }
 
-    pub fn set_item(cx: &mut Cx<'_, '_, '_>, this: Obj, key: String, value: String) -> R<()> {
-        set(cx, this, &key, &value)
+    pub fn set_item(cx: &mut Cx<'_, '_, '_>, this: Obj, key: Text, value: Text) -> R<()> {
+        set(cx, this, &key.0, &value.0)
     }
 
-    pub fn remove_item(cx: &mut Cx<'_, '_, '_>, this: Obj, key: String) -> R<()> {
-        area(cx, this, |a| a.remove(&key))
+    pub fn remove_item(cx: &mut Cx<'_, '_, '_>, this: Obj, key: Text) -> R<()> {
+        area(cx, this, |a| a.remove(&key.0))
     }
 
     pub fn clear(cx: &mut Cx<'_, '_, '_>, this: Obj) -> R<()> {

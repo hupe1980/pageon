@@ -3,10 +3,11 @@
 use std::rc::Rc;
 
 use pageon_dom::NodeId;
+use pageon_style::Declarations;
 
 use super::{collect, gone};
 use crate::cv::{Cx, Error, Obj, R};
-use crate::realm::Slot;
+use crate::realm::{Coll, Slot};
 
 pub(crate) fn slot(cx: &Cx<'_, '_, '_>, this: Obj) -> R<Slot> {
     let id = this.slab()?;
@@ -21,27 +22,51 @@ pub(crate) fn slot(cx: &Cx<'_, '_, '_>, this: Obj) -> R<Slot> {
 /// The nodes of a list or collection object, now.
 pub(crate) fn items(cx: &Cx<'_, '_, '_>, this: Obj) -> R<Rc<[NodeId]>> {
     Ok(match slot(cx, this)? {
-        Slot::Static(v) => v.into(),
-        Slot::ChildNodes(p) => cx.dom().children(p).collect(),
-        Slot::Collection(c) => {
-            let dom = cx.dom();
-            let version = dom.changes();
-            if let Some((v, items)) = cx.realm.st.borrow().collections.get(&c)
-                && *v == version
-            {
-                return Ok(items.clone());
-            }
-            let items: Rc<[NodeId]> = collect(&dom, &c).into();
-            let mut st = cx.realm.st.borrow_mut();
-            // Bounded: pages make collections without end.
-            if st.collections.len() >= 256 {
-                st.collections.clear();
-            }
-            st.collections.insert(c, (version, items.clone()));
-            items
-        }
+        Slot::Static(v) => v,
+        Slot::ChildNodes(p) => collected(cx, Coll::ChildNodes(p)),
+        Slot::Collection(c) => collected(cx, c),
         _ => return Err(Error::Type("Illegal invocation".into())),
     })
+}
+
+/// The nodes of a live collection, walked for once per version of the document.
+pub(crate) fn collected(cx: &Cx<'_, '_, '_>, c: Coll) -> Rc<[NodeId]> {
+    let dom = cx.dom();
+    let version = dom.changes();
+    if let Some((v, items)) = cx.realm.st.borrow().collections.get(&c)
+        && *v == version
+    {
+        return items.clone();
+    }
+    let items: Rc<[NodeId]> = collect(&dom, &c).into();
+    keep(&mut cx.realm.st.borrow_mut(), c, version, items.clone());
+    items
+}
+
+fn keep(st: &mut crate::realm::State, c: Coll, version: u64, items: Rc<[NodeId]>) {
+    // Bounded: pages make collections without end.
+    if st.collections.len() >= 256 {
+        st.collections.clear();
+    }
+    st.collections.insert(c, (version, items));
+}
+
+/// Appends `node` to `parent` by `insert`; if that was the only change, the list of `c`, which
+/// it ends now, is kept without another walk.
+pub(crate) fn append_to(
+    cx: &mut Cx<'_, '_, '_>,
+    c: Coll,
+    node: NodeId,
+    insert: impl FnOnce(&mut Cx<'_, '_, '_>) -> R<()>,
+) -> R<()> {
+    let items = collected(cx, c.clone());
+    let version = cx.dom().changes();
+    insert(cx)?;
+    if cx.dom().changes() == version + 1 {
+        let items = items.iter().copied().chain([node]).collect();
+        keep(&mut cx.st(), c, version + 1, items);
+    }
+    Ok(())
 }
 
 /// `NodeList`.
@@ -152,13 +177,11 @@ pub mod dom_token_list {
             .and_then(|x| x.attr(a))
             .unwrap_or_default()
             .to_string();
-        let mut out: Vec<String> = Vec::new();
-        for t in v.split_ascii_whitespace() {
-            if !out.iter().any(|o| o == t) {
-                out.push(t.to_string());
-            }
-        }
-        Ok(out)
+        let mut seen = std::collections::HashSet::new();
+        Ok(v.split_ascii_whitespace()
+            .filter(|t| seen.insert(*t))
+            .map(str::to_string)
+            .collect())
     }
 
     fn write(cx: &Cx<'_, '_, '_>, this: Obj, tokens: &[String]) -> R<()> {
@@ -182,6 +205,18 @@ pub mod dom_token_list {
             ));
         }
         Ok(())
+    }
+
+    /// Whether pageon knows a token of an attribute whose tokens are defined.
+    pub fn supports(cx: &mut Cx<'_, '_, '_>, this: Obj, token: String) -> R<bool> {
+        let (n, a) = parts(cx, this)?;
+        let dom = cx.dom();
+        let tag = dom.get(n).and_then(|x| x.local_name()).unwrap_or_default();
+        let known = crate::dom::written::known_tokens(tag, a);
+        known.map_or_else(
+            || Err(crate::dom::written::no_tokens()),
+            |k| Ok(k.iter().any(|t| t.eq_ignore_ascii_case(&token))),
+        )
     }
 
     pub fn get_length(cx: &mut Cx<'_, '_, '_>, this: Obj) -> R<u32> {
@@ -270,87 +305,54 @@ pub mod dom_token_list {
 pub(crate) enum Decl {
     Inline(NodeId),
     Computed(NodeId, Option<pageon_style::Pseudo>),
+    /// The declarations of a rule: the sheet's slab id and the rule's index.
+    Rule(u32, u32),
 }
 
 pub(crate) fn decl(cx: &Cx<'_, '_, '_>, this: Obj) -> R<Decl> {
     match slot(cx, this)? {
         Slot::Style(n) => Ok(Decl::Inline(n)),
         Slot::Computed(n, p) => Ok(Decl::Computed(n, p)),
+        Slot::RuleStyle(s, i) => Ok(Decl::Rule(s, i)),
         _ => Err(Error::Type("Illegal invocation".into())),
     }
 }
 
-/// Declarations of a `style` attribute: (property, value, important).
-pub(crate) fn parse_style(text: &str) -> Vec<(String, String, bool)> {
-    let mut out: Vec<(String, String, bool)> = Vec::new();
-    for d in split_declarations(text) {
-        let Some((name, value)) = d.split_once(':') else {
-            continue;
-        };
-        let name = name.trim().to_ascii_lowercase();
-        let mut value = value.trim().to_string();
-        let important = value.to_ascii_lowercase().ends_with("!important");
-        if important {
-            value.truncate(value.len() - "!important".len());
-            value = value.trim().to_string();
-        }
-        if name.is_empty() || value.is_empty() {
-            continue;
-        }
-        out.retain(|(n, _, _)| *n != name);
-        out.push((name, value, important));
-    }
-    out
-}
-
-/// Splits on `;` outside parentheses and quotes.
-fn split_declarations(text: &str) -> Vec<String> {
-    let (mut out, mut cur, mut depth, mut quote) = (Vec::new(), String::new(), 0i32, None::<char>);
-    for c in text.chars() {
-        match (quote, c) {
-            (Some(q), c) if c == q => quote = None,
-            (Some(_), _) => {}
-            (None, '"' | '\'') => quote = Some(c),
-            (None, '(') => depth += 1,
-            (None, ')') => depth -= 1,
-            (None, ';') if depth <= 0 => {
-                out.push(std::mem::take(&mut cur));
-                continue;
+/// The declarations of an element's `style` attribute, or of a rule.
+fn declared(cx: &mut Cx<'_, '_, '_>, d: Decl) -> R<Rc<Declarations>> {
+    match d {
+        Decl::Inline(n) => {
+            let dom = cx.dom();
+            let text = dom.get(n).and_then(|x| x.attr("style")).unwrap_or_default();
+            if let Some((of, was, read)) = &cx.st().inline
+                && *of == n
+                && was == text
+            {
+                return Ok(read.clone());
             }
-            _ => {}
+            let read = Rc::new(Declarations::parse(text));
+            cx.st().inline = Some((n, text.to_owned(), read.clone()));
+            Ok(read)
         }
-        cur.push(c);
+        Decl::Rule(s, i) => super::sheets::declarations(cx, s, i).map(Rc::new),
+        Decl::Computed(..) => Ok(Rc::default()),
     }
-    out.push(cur);
-    out
 }
 
-fn serialize_style(decls: &[(String, String, bool)]) -> String {
-    decls
-        .iter()
-        .map(|(n, v, i)| format!("{n}: {v}{};", if *i { " !important" } else { "" }))
-        .collect::<Vec<_>>()
-        .join(" ")
-}
-
-fn inline_decls(cx: &Cx<'_, '_, '_>, n: NodeId) -> Vec<(String, String, bool)> {
-    parse_style(
-        cx.dom()
-            .get(n)
-            .and_then(|x| x.attr("style"))
-            .unwrap_or_default(),
-    )
-}
-
-fn write_inline(cx: &Cx<'_, '_, '_>, n: NodeId, decls: &[(String, String, bool)]) -> R<()> {
-    let text = serialize_style(decls);
-    let mut dom = cx.dom_mut();
-    if text.is_empty() {
-        dom.remove_attr(n, "style")
-    } else {
-        dom.set_attr(n, "style", &text)
+/// Writes changed declarations back.
+fn write(cx: &mut Cx<'_, '_, '_>, d: Decl, to: Declarations) -> R<()> {
+    match d {
+        Decl::Inline(n) => {
+            let text = to.css();
+            cx.dom_mut()
+                .set_attr(n, "style", &text)
+                .map_err(|_| gone())?;
+            cx.st().inline = Some((n, text, Rc::new(to)));
+            Ok(())
+        }
+        Decl::Rule(s, i) => super::sheets::set_declarations(cx, s, i, &to),
+        Decl::Computed(..) => Err(read_only()),
     }
-    .map_err(|_| gone())
 }
 
 fn read_only() -> Error {
@@ -365,12 +367,11 @@ pub(crate) fn css_name(name: &str) -> Option<String> {
     let dashed = if name.contains('-') {
         name.to_ascii_lowercase()
     } else {
-        let mut s = String::new();
-        for (i, c) in name.chars().enumerate() {
+        // `webkitTransform` and `WebkitTransform` are both `-webkit-transform`.
+        let mut s = String::from(if name.starts_with("webkit") { "-" } else { "" });
+        for c in name.chars() {
             if c.is_ascii_uppercase() {
-                if i > 0 || name.starts_with("webkit") || name.starts_with("Webkit") {
-                    s.push('-');
-                }
+                s.push('-');
                 s.push(c.to_ascii_lowercase());
             } else {
                 s.push(c);
@@ -383,19 +384,36 @@ pub(crate) fn css_name(name: &str) -> Option<String> {
     } else {
         dashed
     };
-    style::properties::PropertyId::parse_enabled_for_all_content(&dashed)
-        .ok()
-        .map(|_| dashed)
+    let known = |n: &str| style::properties::PropertyId::parse_enabled_for_all_content(n).is_ok();
+    if known(&dashed) {
+        return Some(dashed);
+    }
+    // `webkitTransform`: another name of `transform`.
+    dashed
+        .strip_prefix("-webkit-")
+        .filter(|n| known(n))
+        .map(str::to_string)
+}
+
+/// The token list over a content attribute (`link.relList`, `iframe.sandbox`).
+pub(crate) fn tokens(cx: &mut Cx<'_, '_, '_>, this: Obj, attr: &'static str) -> R<Obj> {
+    let id = this.node()?;
+    let slot = Slot::TokenList(id, attr);
+    Ok(super::same(
+        cx,
+        id,
+        attr,
+        crate::generated::Iface::DOMTokenList,
+        slot,
+    ))
 }
 
 /// The value of a property of a declaration.
-pub(crate) fn property(cx: &Cx<'_, '_, '_>, d: Decl, name: &str) -> String {
+pub(crate) fn property(cx: &mut Cx<'_, '_, '_>, d: Decl, name: &str) -> String {
     match d {
-        Decl::Inline(n) => inline_decls(cx, n)
-            .into_iter()
-            .find(|(p, _, _)| p == name)
-            .map(|(_, v, _)| v)
-            .unwrap_or_default(),
+        Decl::Inline(_) | Decl::Rule(..) => {
+            declared(cx, d).map(|b| b.value(name)).unwrap_or_default()
+        }
         Decl::Computed(n, Some(p)) => {
             let _c = crate::realm::cause("getComputedStyle");
             cx.realm.computed_pseudo(n, p, name).unwrap_or_default()
@@ -414,24 +432,22 @@ pub(crate) fn property(cx: &Cx<'_, '_, '_>, d: Decl, name: &str) -> String {
     }
 }
 
-/// Sets a property (an empty value removes it).
+/// Sets a property (an empty value removes it). A value that does not parse changes nothing.
 pub(crate) fn set_property_value(
-    cx: &Cx<'_, '_, '_>,
+    cx: &mut Cx<'_, '_, '_>,
     d: Decl,
     name: &str,
     value: &str,
     important: bool,
 ) -> R<()> {
-    let Decl::Inline(n) = d else {
+    if matches!(d, Decl::Computed(..)) {
         return Err(read_only());
-    };
-    let mut decls = inline_decls(cx, n);
-    decls.retain(|(p, _, _)| p != name);
-    let v = value.trim();
-    if !v.is_empty() {
-        decls.push((name.to_string(), v.to_string(), important));
     }
-    write_inline(cx, n, &decls)
+    let mut block = Declarations::clone(&*declared(cx, d)?);
+    if block.set(name, value, important) {
+        write(cx, d, block)?;
+    }
+    Ok(())
 }
 
 /// `CSSStyleDeclaration`.
@@ -439,34 +455,38 @@ pub mod css_style_declaration {
     use super::*;
 
     pub fn get_css_text(cx: &mut Cx<'_, '_, '_>, this: Obj) -> R<String> {
-        match decl(cx, this)? {
-            Decl::Inline(n) => Ok(serialize_style(&inline_decls(cx, n))),
-            Decl::Computed(..) => Ok(String::new()),
-        }
+        let d = decl(cx, this)?;
+        Ok(declared(cx, d)?.css())
     }
 
     pub fn set_css_text(cx: &mut Cx<'_, '_, '_>, this: Obj, v: String) -> R<()> {
-        let Decl::Inline(n) = decl(cx, this)? else {
-            return Err(read_only());
-        };
-        write_inline(cx, n, &parse_style(&v))
+        let d = decl(cx, this)?;
+        write(cx, d, Declarations::parse(&v))
     }
 
     pub fn get_length(cx: &mut Cx<'_, '_, '_>, this: Obj) -> R<u32> {
-        match decl(cx, this)? {
-            Decl::Inline(n) => Ok(u32::try_from(inline_decls(cx, n).len()).unwrap_or(0)),
-            Decl::Computed(..) => Ok(0),
-        }
+        let n = match decl(cx, this)? {
+            Decl::Computed(..) => pageon_style::longhands().len(),
+            d => declared(cx, d)?.len(),
+        };
+        Ok(u32::try_from(n).unwrap_or(u32::MAX))
     }
 
     pub fn item(cx: &mut Cx<'_, '_, '_>, this: Obj, i: u32) -> R<String> {
-        match decl(cx, this)? {
-            Decl::Inline(n) => Ok(inline_decls(cx, n)
+        Ok(match decl(cx, this)? {
+            Decl::Computed(..) => pageon_style::longhands()
                 .get(i as usize)
-                .map(|(p, _, _)| p.clone())
-                .unwrap_or_default()),
-            Decl::Computed(..) => Ok(String::new()),
+                .map(|n| (*n).to_owned()),
+            d => declared(cx, d)?.name(i as usize),
         }
+        .unwrap_or_default())
+    }
+
+    pub fn get_parent_rule(cx: &mut Cx<'_, '_, '_>, this: Obj) -> R<Option<Obj>> {
+        Ok(match decl(cx, this)? {
+            Decl::Rule(s, i) => Some(crate::dom::sheets::rule(cx, s, i)?),
+            _ => None,
+        })
     }
 
     pub fn get_property_value(cx: &mut Cx<'_, '_, '_>, this: Obj, name: String) -> R<String> {
@@ -480,17 +500,9 @@ pub mod css_style_declaration {
     }
 
     pub fn get_property_priority(cx: &mut Cx<'_, '_, '_>, this: Obj, name: String) -> R<String> {
-        let Decl::Inline(n) = decl(cx, this)? else {
-            return Ok(String::new());
-        };
-        let name = name.to_ascii_lowercase();
-        Ok(
-            if inline_decls(cx, n).iter().any(|(p, _, i)| *p == name && *i) {
-                "important".into()
-            } else {
-                String::new()
-            },
-        )
+        let d = decl(cx, this)?;
+        let important = declared(cx, d)?.important(&name);
+        Ok(if important { "important" } else { "" }.into())
     }
 
     pub fn set_property(
@@ -501,26 +513,14 @@ pub mod css_style_declaration {
         priority: String,
     ) -> R<()> {
         let d = decl(cx, this)?;
-        let name = if name.starts_with("--") {
-            name
-        } else {
-            name.to_ascii_lowercase()
-        };
-        if !name.starts_with("--") && css_name(&name).is_none() {
-            return Ok(()); // unknown properties are ignored, as in browsers
+        if !(priority.is_empty() || priority.eq_ignore_ascii_case("important")) {
+            return Ok(());
         }
-        set_property_value(
-            cx,
-            d,
-            &name,
-            &value,
-            priority.eq_ignore_ascii_case("important"),
-        )
+        set_property_value(cx, d, &name, &value, !priority.is_empty())
     }
 
     pub fn remove_property(cx: &mut Cx<'_, '_, '_>, this: Obj, name: String) -> R<String> {
         let d = decl(cx, this)?;
-        let name = name.to_ascii_lowercase();
         let old = property(cx, d, &name);
         set_property_value(cx, d, &name, "", false)?;
         Ok(old)

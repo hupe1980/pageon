@@ -20,6 +20,7 @@ fn form_of(cx: &Cx<'_, '_, '_>, id: NodeId) -> Option<NodeId> {
 /// `HTMLInputElement`.
 pub mod html_input_element {
     use super::*;
+    pub use crate::dom::written::form_action::*;
 
     /// `valueAsNumber`: the number of a number or range input, the milliseconds (UTC) of a
     /// date, time or week, the months since 1970 of a month, else NaN.
@@ -244,7 +245,7 @@ pub mod html_input_element {
     /// `labels` of any labelable element (input, select, textarea, button, output).
     pub(crate) fn labels(cx: &mut Cx<'_, '_, '_>, this: Obj) -> R<Obj> {
         let labels = labels_of(cx, this.node()?);
-        Ok(cx.alloc(Iface::NodeList, Slot::Static(labels)))
+        Ok(cx.alloc(Iface::NodeList, Slot::Static(labels.into())))
     }
 
     /// The labels of a labelable element: `label for=id`, or wrapping labels without `for`.
@@ -457,12 +458,6 @@ pub mod html_option_element {
             .join(" ")
     }
 
-    pub fn set_value(cx: &mut Cx<'_, '_, '_>, this: Obj, v: String) -> R<()> {
-        cx.dom_mut()
-            .set_attr(this.node()?, "value", &v)
-            .map_err(|_| gone())
-    }
-
     pub fn get_text(cx: &mut Cx<'_, '_, '_>, this: Obj) -> R<String> {
         Ok(get_text_of(cx, this.node()?))
     }
@@ -474,12 +469,6 @@ pub mod html_option_element {
     pub fn get_label(cx: &mut Cx<'_, '_, '_>, this: Obj) -> R<String> {
         let id = this.node()?;
         Ok(attr(cx, id, "label").unwrap_or_else(|| get_text_of(cx, id)))
-    }
-
-    pub fn set_label(cx: &mut Cx<'_, '_, '_>, this: Obj, v: String) -> R<()> {
-        cx.dom_mut()
-            .set_attr(this.node()?, "label", &v)
-            .map_err(|_| gone())
     }
 
     pub fn get_selected(cx: &mut Cx<'_, '_, '_>, this: Obj) -> R<bool> {
@@ -523,8 +512,8 @@ pub mod html_select_element {
         ))
     }
 
-    fn options(cx: &Cx<'_, '_, '_>, id: NodeId) -> Vec<NodeId> {
-        collect(&cx.dom(), &Coll::Options(id))
+    fn options(cx: &Cx<'_, '_, '_>, id: NodeId) -> std::rc::Rc<[NodeId]> {
+        crate::dom::collections::collected(cx, Coll::Options(id))
     }
 
     pub fn get_options(cx: &mut Cx<'_, '_, '_>, this: Obj) -> R<Obj> {
@@ -572,7 +561,7 @@ pub mod html_select_element {
 
     pub fn set_selected_index(cx: &mut Cx<'_, '_, '_>, this: Obj, i: i32) -> R<()> {
         let opts = options(cx, this.node()?);
-        for o in &opts {
+        for o in opts.iter() {
             cx.dom_mut().control_mut(*o).selected = Some(false);
         }
         if let Some(&o) = usize::try_from(i).ok().and_then(|i| opts.get(i)) {
@@ -584,7 +573,8 @@ pub mod html_select_element {
     pub fn get_value(cx: &mut Cx<'_, '_, '_>, this: Obj) -> R<String> {
         let opts = options(cx, this.node()?);
         match opts
-            .into_iter()
+            .iter()
+            .copied()
             .find(|&o| super::html_option_element::selected(cx, o))
         {
             Some(o) => super::html_option_element::get_value(cx, Obj::Node(o)),
@@ -595,7 +585,7 @@ pub mod html_select_element {
     pub fn set_value(cx: &mut Cx<'_, '_, '_>, this: Obj, v: String) -> R<()> {
         let opts = options(cx, this.node()?);
         let mut found = false;
-        for o in opts {
+        for &o in opts.iter() {
             let matches = !found && super::html_option_element::get_value(cx, Obj::Node(o))? == v;
             found |= matches;
             cx.dom_mut().control_mut(o).selected = Some(matches);
@@ -608,6 +598,7 @@ pub mod html_select_element {
 pub mod html_button_element {
     use super::*;
     pub use crate::dom::validation::api::*;
+    pub use crate::dom::written::form_action::*;
 
     pub fn get_labels(cx: &mut Cx<'_, '_, '_>, this: Obj) -> R<Obj> {
         super::html_input_element::labels(cx, this)
@@ -622,12 +613,6 @@ pub mod html_button_element {
         } else {
             "submit".into()
         })
-    }
-
-    pub fn set_type_(cx: &mut Cx<'_, '_, '_>, this: Obj, v: String) -> R<()> {
-        cx.dom_mut()
-            .set_attr(this.node()?, "type", &v)
-            .map_err(|_| gone())
     }
 
     pub fn get_form(cx: &mut Cx<'_, '_, '_>, this: Obj) -> R<Option<Obj>> {
@@ -651,7 +636,8 @@ pub mod html_form_element {
     }
 
     pub fn get_length(cx: &mut Cx<'_, '_, '_>, this: Obj) -> R<u32> {
-        Ok(u32::try_from(collect(&cx.dom(), &Coll::FormElements(this.node()?)).len()).unwrap_or(0))
+        let all = crate::dom::collections::collected(cx, Coll::FormElements(this.node()?));
+        Ok(u32::try_from(all.len()).unwrap_or(0))
     }
 
     /// `action`: the attribute resolved against the document, or the document's URL.
@@ -669,12 +655,6 @@ pub mod html_form_element {
             base.and_then(|b| b.join(raw.trim()).ok())
                 .map_or(raw, |u| u.to_string())
         })
-    }
-
-    pub fn set_action(cx: &mut Cx<'_, '_, '_>, this: Obj, v: String) -> R<()> {
-        cx.dom_mut()
-            .set_attr(this.node()?, "action", &v)
-            .map_err(|_| gone())
     }
 
     /// An enumerated attribute's value: one of `known` (case-insensitive), else `default`.
@@ -751,7 +731,56 @@ pub mod html_form_element {
         if name.is_empty() {
             return None;
         }
-        let hits = collect(&cx.dom(), &Coll::Radio(form, name.to_string()));
+        let version = cx.dom().changes();
+        let known = cx
+            .st()
+            .form_names
+            .as_ref()
+            .filter(|n| (n.form, n.version) == (form, version))
+            .map(|n| n.index.is_some());
+        let controls = crate::dom::collections::collected(cx, Coll::FormElements(form));
+        // Every property read from a form asks here first (`form.append`), so between changes
+        // the first question is answered by a look at each control and the second one pays for
+        // the index.
+        let hits = if known.is_none() {
+            cx.st().form_names = Some(crate::realm::FormNames {
+                form,
+                version,
+                index: None,
+            });
+            let dom = cx.dom();
+            controls
+                .iter()
+                .copied()
+                .filter(|&n| {
+                    dom.get(n)
+                        .is_some_and(|x| x.attr("id") == Some(name) || x.attr("name") == Some(name))
+                })
+                .collect()
+        } else {
+            if known == Some(false) {
+                let mut index = std::collections::HashMap::<String, Vec<NodeId>>::new();
+                for &n in controls.iter() {
+                    let dom = cx.dom();
+                    let Some(x) = dom.get(n) else { continue };
+                    let id = x.attr("id");
+                    let name = x.attr("name").filter(|v| id != Some(v));
+                    for key in id.into_iter().chain(name) {
+                        index.entry(key.to_string()).or_default().push(n);
+                    }
+                }
+                cx.st().form_names = Some(crate::realm::FormNames {
+                    form,
+                    version,
+                    index: Some(index),
+                });
+            }
+            cx.st()
+                .form_names
+                .as_ref()
+                .and_then(|n| n.index.as_ref()?.get(name).cloned())
+                .unwrap_or_default()
+        };
         match hits.as_slice() {
             [] => None,
             [one] => Some(Obj::Node(*one)),
@@ -1018,6 +1047,8 @@ pub(crate) fn url_part(u: Option<&url::Url>, part: &str) -> String {
             .filter(|q| !q.is_empty())
             .map(|q| format!("?{q}"))
             .unwrap_or_default(),
+        "username" => u.username().to_owned(),
+        "password" => u.password().unwrap_or_default().to_owned(),
         "hash" => u
             .fragment()
             .filter(|f| !f.is_empty())
@@ -1037,12 +1068,6 @@ pub mod html_hyperlink_element_utils {
             .map(|u| u.to_string())
             .or_else(|| attr(cx, id, "href"))
             .unwrap_or_default())
-    }
-
-    pub fn set_href(cx: &mut Cx<'_, '_, '_>, this: Obj, v: String) -> R<()> {
-        cx.dom_mut()
-            .set_attr(this.node()?, "href", &v)
-            .map_err(|_| gone())
     }
 }
 
@@ -1065,6 +1090,20 @@ pub mod hyperlink_element_utils {
     part!(get_pathname, "pathname");
     part!(get_search, "search");
     part!(get_hash, "hash");
+    part!(get_username, "username");
+    part!(get_password, "password");
+
+    pub fn set_username(cx: &mut Cx<'_, '_, '_>, this: Obj, v: String) -> R<()> {
+        set_url(cx, this.node()?, |u| {
+            let _ = u.set_username(&v);
+        })
+    }
+
+    pub fn set_password(cx: &mut Cx<'_, '_, '_>, this: Obj, v: String) -> R<()> {
+        set_url(cx, this.node()?, |u| {
+            let _ = u.set_password(Some(v.as_str()).filter(|p| !p.is_empty()));
+        })
+    }
 
     pub fn set_protocol(cx: &mut Cx<'_, '_, '_>, this: Obj, v: String) -> R<()> {
         set_url(cx, this.node()?, |u| {
@@ -1151,29 +1190,6 @@ pub mod html_script_element {
         }
     }
 
-    /// `crossOrigin`: the CORS settings attribute (`anonymous`, `use-credentials`, or null).
-    pub fn get_cross_origin(cx: &mut Cx<'_, '_, '_>, this: Obj) -> R<Option<String>> {
-        Ok(attr(cx, this.node()?, "crossorigin").map(|v| {
-            if v.eq_ignore_ascii_case("use-credentials") {
-                "use-credentials".into()
-            } else {
-                "anonymous".into()
-            }
-        }))
-    }
-
-    pub fn set_cross_origin(cx: &mut Cx<'_, '_, '_>, this: Obj, v: Option<String>) -> R<()> {
-        let id = this.node()?;
-        let mut dom = cx.dom_mut();
-        match v {
-            Some(v) => dom.set_attr(id, "crossorigin", &v).map_err(|_| gone()),
-            None => dom
-                .remove_attr(id, "crossorigin")
-                .map(|_| ())
-                .map_err(|_| gone()),
-        }
-    }
-
     /// The script types pageon runs; `speculationrules` and others are not.
     pub fn supports(_cx: &mut Cx<'_, '_, '_>, ty: String) -> R<bool> {
         Ok(matches!(ty.as_str(), "classic" | "module" | "importmap"))
@@ -1209,33 +1225,6 @@ pub mod html_template_element {
             }) => Ok(Obj::Node(*t)),
             _ => Err(gone()),
         }
-    }
-}
-
-/// `HTMLTableElement`.
-pub mod html_table_element {
-    use super::*;
-
-    pub fn get_rows(cx: &mut Cx<'_, '_, '_>, this: Obj) -> R<Obj> {
-        let id = this.node()?;
-        Ok(super::super::same(
-            cx,
-            id,
-            "rows",
-            Iface::HTMLCollection,
-            Slot::Collection(Coll::TableRows(id)),
-        ))
-    }
-
-    pub fn get_t_bodies(cx: &mut Cx<'_, '_, '_>, this: Obj) -> R<Obj> {
-        let id = this.node()?;
-        Ok(super::super::same(
-            cx,
-            id,
-            "tBodies",
-            Iface::HTMLCollection,
-            Slot::Collection(Coll::TableBodies(id)),
-        ))
     }
 }
 
@@ -1348,8 +1337,8 @@ pub(crate) mod select_options {
         }
     }
 
-    fn options(cx: &Cx<'_, '_, '_>, id: NodeId) -> Vec<NodeId> {
-        collect(&cx.dom(), &Coll::Options(id))
+    fn options(cx: &Cx<'_, '_, '_>, id: NodeId) -> std::rc::Rc<[NodeId]> {
+        crate::dom::collections::collected(cx, Coll::Options(id))
     }
 
     /// The most options a length or an index can ask for (Chrome's limit).
@@ -1390,7 +1379,9 @@ pub(crate) mod select_options {
             }
             (Some(new), None) => {
                 resize(cx, sel, i)?;
-                crate::dom::insert(cx, sel, new, None)
+                crate::dom::collections::append_to(cx, Coll::Options(sel), new, |cx| {
+                    crate::dom::insert(cx, sel, new, None)
+                })
             }
         }
     }

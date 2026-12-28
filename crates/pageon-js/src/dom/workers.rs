@@ -348,17 +348,18 @@ pub mod worker_global_scope {
 /// A script's text available without the network: a `blob:` URL, a `data:` URL, or one the
 /// worker loaded when it started.
 fn source_now(cx: &Cx<'_, '_, '_>, url: &str) -> Option<String> {
-    if url.starts_with("blob:") {
-        let sh = cx.realm.shared.borrow();
-        return sh
-            .blob_urls
-            .get(url)
-            .map(|(b, _)| String::from_utf8_lossy(b).into_owned());
+    let st = cx.st();
+    let req = FetchRequest::subresource(
+        ::url::Url::parse(url).ok()?,
+        Dest::Script,
+        st.client.clone(),
+    );
+    match st.net.borrow().inline(&req) {
+        Some(answer) => answer
+            .ok()
+            .map(|f| String::from_utf8_lossy(&f.body).into_owned()),
+        None => st.imports.get(url).cloned(),
     }
-    if url.starts_with("data:") {
-        return pageon_net::data_url(url).map(|(_, b)| String::from_utf8_lossy(&b).into_owned());
-    }
-    cx.st().imports.get(url).cloned()
 }
 
 /// The URLs a classic script passes to `importScripts` as string literals.
@@ -606,11 +607,19 @@ pub(crate) fn create_object_url(cx: &mut Cx<'_, '_, '_>, blob: &Value) -> R<Stri
     );
     let origin = cx.st().origin.clone();
     let url = format!("blob:{origin}/{uuid}");
+    let object = std::rc::Rc::new(pageon_net::Object {
+        origin,
+        bytes: b.bytes.clone(),
+        content_type: b.content_type.clone(),
+        revoked: std::cell::Cell::new(false),
+    });
+    let net = cx.st().net.clone();
+    net.borrow_mut().name_object(url.clone(), &object);
     cx.realm
         .shared
         .borrow_mut()
-        .blob_urls
-        .insert(url.clone(), (b.bytes.to_vec(), b.content_type.clone()));
+        .objects
+        .insert(url.clone(), object);
     Ok(url)
 }
 
@@ -646,26 +655,6 @@ impl crate::Engine {
         };
         let Ok(parsed) = ::url::Url::parse(&url) else {
             return fail(self, format!("invalid worker URL {url}"));
-        };
-        // The script, unless a module loads it itself.
-        let inline = if url.starts_with("blob:") {
-            let found = self.shared.borrow().blob_urls.get(&url).cloned();
-            match found {
-                Some((b, _)) => Some(String::from_utf8_lossy(&b).into_owned()),
-                None => {
-                    return fail(
-                        self,
-                        format!("the worker script {url} was revoked or never created"),
-                    );
-                }
-            }
-        } else if url.starts_with("data:") {
-            match pageon_net::data_url(&url) {
-                Some((_, b)) => Some(String::from_utf8_lossy(&b).into_owned()),
-                None => return fail(self, "the worker's data: URL is malformed".into()),
-            }
-        } else {
-            None
         };
         // A `data:` worker has an opaque origin; others share the page's.
         let mut key = [0u8; 32];
@@ -706,16 +695,13 @@ impl crate::Engine {
         };
         let before = self.shared.borrow().errors.len();
         if module {
-            if !self.run_module(realm, &parsed, inline.as_deref(), None, env) {
+            if !self.run_module(realm, &parsed, None, None, env) {
                 return fail(self, format!("the worker module {url} failed to load"));
             }
         } else {
-            let text = match inline {
-                Some(t) => t,
-                None => match self.worker_script(realm, &parsed, env) {
-                    Ok(t) => t,
-                    Err(e) => return fail(self, e),
-                },
+            let text = match self.worker_script(realm, &parsed, env) {
+                Ok(t) => t,
+                Err(e) => return fail(self, e),
             };
             self.preload_imports(realm, &parsed, &text, env);
             self.run_script(realm, &text, url.as_str(), None);

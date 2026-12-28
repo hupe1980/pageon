@@ -1,0 +1,24 @@
+<!doctype html><meta charset=utf-8><title>Boundaries</title>
+<pre id=out>running</pre>
+<iframe id=other src="https://other.test/"></iframe>
+<iframe id=quiet sandbox="allow-same-origin" srcdoc="<p id=p>still</p><script src='data:text/javascript,document.title=1;p.textContent=1'></script>"></iframe>
+<script>
+const early = other.contentWindow;
+let said = [];
+addEventListener('message', (e) => {
+  said.push(e.data);
+  if (e.data === 'ready') early.postMessage(URL.createObjectURL(new Blob(['mine'])), '*');
+});
+addEventListener('load', () => {
+  setTimeout(() => {
+    const results = {};
+    const reads = () => { try { return early.document.title; } catch (e) { return e.name; } };
+    results['the early window is the frame'] = early === other.contentWindow;
+    results['its document stays closed'] = reads() === 'SecurityError' || reads();
+    results['a blob address is of its origin'] = said.join() === 'ready,refused' || said.join();
+    results['a sandboxed frame runs no inline address'] =
+      quiet.contentDocument.getElementById('p').textContent === 'still' || 'it ran';
+    out.textContent = JSON.stringify(results);
+  }, 400);
+});
+</script>

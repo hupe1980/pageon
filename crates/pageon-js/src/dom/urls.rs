@@ -45,14 +45,21 @@ fn parse(url: &str, base: Option<&str>) -> R<Url> {
 pub mod url {
     use super::*;
 
-    /// `URL.createObjectURL(blob)`: a `blob:` URL a worker can start from.
+    /// `URL.createObjectURL(blob)`: a `blob:` URL for the blob's bytes.
     pub fn create_object_url(cx: &mut Cx<'_, '_, '_>, obj: Value) -> R<String> {
         crate::dom::workers::create_object_url(cx, &obj)
     }
 
     /// `URL.revokeObjectURL(url)`.
     pub fn revoke_object_url(cx: &mut Cx<'_, '_, '_>, url: String) -> R<()> {
-        cx.realm.shared.borrow_mut().blob_urls.remove(&url);
+        let mut sh = cx.realm.shared.borrow_mut();
+        if let Some(o) = sh.objects.remove(&url) {
+            // What was asked for before still gets it.
+            if !sh.scripts.is_empty() {
+                o.revoked.set(true);
+                sh.revoked.push(o);
+            }
+        }
         Ok(())
     }
 
@@ -243,7 +250,8 @@ pub mod url_search_params {
         let (out, owner, query) = match st.slot_mut(id) {
             Some(Slot::Params(list, owner)) => {
                 let out = f(list);
-                (out, *owner, serialize(list))
+                let query = owner.map(|_| serialize(list)).unwrap_or_default();
+                (out, *owner, query)
             }
             _ => return Err(illegal()),
         };

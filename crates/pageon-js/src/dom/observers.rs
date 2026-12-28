@@ -153,11 +153,17 @@ pub mod mutation_observer {
                     .find(|r| r.target == target && !r.transient)
                 {
                     Some(r) => *r = reg,
-                    None => ob.registrations.push(reg),
+                    None => {
+                        ob.registrations.push(reg);
+                        if let Some(at) = &mut st.observed {
+                            at.entry(target).or_default().push(id);
+                        }
+                    }
                 }
             }
-            if !st.observers.contains(&id) {
-                st.observers.push(id);
+            // Told in the order they were made (ids grow), not the order they began.
+            if let Err(at) = st.observers.binary_search(&id) {
+                st.observers.insert(at, id);
             }
         }
         update_observing(cx);
@@ -170,8 +176,15 @@ pub mod mutation_observer {
         {
             let mut st = cx.realm.st.borrow_mut();
             if let Some(Slot::Observer(ob)) = st.slot_mut(id) {
-                ob.registrations.clear();
+                let left = std::mem::take(&mut ob.registrations);
                 ob.queue.clear();
+                if let Some(at) = &mut st.observed {
+                    for r in left {
+                        if let Some(here) = at.get_mut(&r.target) {
+                            here.retain(|&o| o != id);
+                        }
+                    }
+                }
             }
             st.observers.retain(|&o| o != id);
         }
@@ -204,7 +217,9 @@ pub mod mutation_record {
             return Ok(Obj::Slab(l));
         }
         let nodes = if which == 0 { r.added } else { r.removed };
-        let l = cx.alloc(Iface::NodeList, Slot::Static(nodes)).slab()?;
+        let l = cx
+            .alloc(Iface::NodeList, Slot::Static(nodes.into()))
+            .slab()?;
         if let Some(Slot::Record(rec)) = cx.realm.st.borrow_mut().slot_mut(this.slab()?) {
             rec.lists[which] = Some(l);
         }
@@ -290,20 +305,101 @@ fn notify(scope: &mut v8::PinScope, args: v8::FunctionCallbackArguments, mut rv:
     });
 }
 
-/// Queues the changes as records for the observers interested in them. Returns whether any
-/// observer now has records.
+/// What one record tells.
+enum Change {
+    /// Children of a node, taken out and put in at one place.
+    Children {
+        target: NodeId,
+        added: Vec<NodeId>,
+        removed: Vec<NodeId>,
+        previous: Option<NodeId>,
+        next: Option<NodeId>,
+    },
+    Other(Mutation),
+}
+
+/// The changes of one operation: `innerHTML = …`, `append(a, b)` or `replaceChild(a, b)`
+/// changes the children of a node at one place, which is one record (DOM §4.2.3), however many
+/// nodes it moves.
+fn join(log: Vec<Mutation>) -> Vec<Change> {
+    let mut out: Vec<Change> = Vec::new();
+    let mut last: std::collections::HashMap<NodeId, usize> = std::collections::HashMap::new();
+    for m in log {
+        let Mutation::ChildList {
+            target: at,
+            added: new,
+            removed: gone,
+            previous: before,
+            next: after,
+        } = m
+        else {
+            out.push(Change::Other(m));
+            continue;
+        };
+        if let Some(Change::Children {
+            added,
+            removed,
+            previous,
+            next,
+            ..
+        }) = last.get(&at).and_then(|&i| out.get_mut(i))
+        {
+            match (new, gone) {
+                // The next one out, before anything came in.
+                (None, Some(g)) if added.is_empty() && *next == Some(g) && *previous == before => {
+                    removed.push(g);
+                    *next = after;
+                    continue;
+                }
+                // The next one in, behind the last or where the first went out.
+                (Some(n), None)
+                    if *next == after && before == added.last().copied().or(*previous) =>
+                {
+                    added.push(n);
+                    continue;
+                }
+                _ => {}
+            }
+        }
+        last.insert(at, out.len());
+        out.push(Change::Children {
+            target: at,
+            added: new.into_iter().collect(),
+            removed: gone.into_iter().collect(),
+            previous: before,
+            next: after,
+        });
+    }
+    out
+}
+
+/// Queues the changes as records for the observers interested in them. Returns whether there
+/// was any.
 fn queue(cx: &mut Cx<'_, '_, '_>, mutations: Vec<Mutation>) -> bool {
-    let observers = cx.realm.st.borrow().observers.clone();
-    if observers.is_empty() {
+    if cx.realm.st.borrow().observers.is_empty() {
         return false;
     }
-    for m in mutations {
+    observed(cx);
+    let mut any = false;
+    for m in join(mutations) {
         let (target, kind) = match &m {
-            Mutation::ChildList { target, .. } => (*target, "childList"),
-            Mutation::Attribute { target, .. } => (*target, "attributes"),
-            Mutation::CharacterData { target, .. } => (*target, "characterData"),
+            Change::Children { target, .. } => (*target, "childList"),
+            Change::Other(Mutation::Attribute { target, .. }) => (*target, "attributes"),
+            Change::Other(Mutation::CharacterData { target, .. }) => (*target, "characterData"),
+            Change::Other(Mutation::ChildList { .. }) => continue,
         };
-        for &o in &observers {
+        let mut near: Vec<u32> = {
+            let dom = cx.realm.dom.borrow();
+            let st = cx.realm.st.borrow();
+            std::iter::successors(Some(target), |&n| dom.parent(n))
+                .filter_map(|n| st.observed.as_ref()?.get(&n))
+                .flatten()
+                .copied()
+                .collect()
+        };
+        near.sort_unstable();
+        near.dedup();
+        for o in near {
             // The registrations that see this change (on the target, or an ancestor with subtree).
             let st = cx.realm.st.borrow();
             let Some(Slot::Observer(ob)) = st.slot(o) else {
@@ -318,53 +414,61 @@ fn queue(cx: &mut Cx<'_, '_, '_>, mutations: Vec<Mutation>) -> bool {
                     continue;
                 }
                 let ok = match &m {
-                    Mutation::ChildList { .. } => r.child_list,
-                    Mutation::Attribute { name, .. } => {
+                    Change::Children { .. } => r.child_list,
+                    Change::Other(Mutation::Attribute { name, .. }) => {
                         r.attributes
                             && r.attribute_filter
                                 .as_ref()
                                 .is_none_or(|f| f.iter().any(|x| x == name))
                     }
-                    Mutation::CharacterData { .. } => r.character_data,
+                    Change::Other(_) => r.character_data,
                 };
                 if ok {
                     wants = true;
                     old_value |= match &m {
-                        Mutation::Attribute { .. } => r.attribute_old_value,
-                        Mutation::CharacterData { .. } => r.character_data_old_value,
-                        Mutation::ChildList { .. } => false,
+                        Change::Other(Mutation::Attribute { .. }) => r.attribute_old_value,
+                        Change::Other(_) => r.character_data_old_value,
+                        Change::Children { .. } => false,
                     };
                 }
             }
             // What leaves an observed subtree is observed until the next delivery.
-            let follow: Vec<Registration> = match &m {
-                Mutation::ChildList {
-                    removed: Some(gone),
-                    ..
-                } => ob
-                    .registrations
-                    .iter()
-                    .filter(|r| r.subtree && dom.is_inclusive_ancestor(r.target, target))
-                    .map(|r| Registration {
-                        target: *gone,
+            let gone: &[NodeId] = match &m {
+                Change::Children { removed, .. } => removed,
+                Change::Other(_) => &[],
+            };
+            let follow: Vec<Registration> = ob
+                .registrations
+                .iter()
+                .filter(|r| {
+                    !gone.is_empty() && r.subtree && dom.is_inclusive_ancestor(r.target, target)
+                })
+                .flat_map(|r| {
+                    gone.iter().map(|g| Registration {
+                        target: *g,
                         transient: true,
                         ..r.clone()
                     })
-                    .collect(),
-                _ => Vec::new(),
-            };
+                })
+                .collect();
             drop(dom);
             drop(st);
-            if !follow.is_empty()
-                && let Some(Slot::Observer(ob)) = cx.realm.st.borrow_mut().slot_mut(o)
-            {
-                ob.registrations.extend(follow);
+            if !follow.is_empty() {
+                let mut st = cx.realm.st.borrow_mut();
+                if let Some(at) = &mut st.observed {
+                    for r in &follow {
+                        at.entry(r.target).or_default().push(o);
+                    }
+                }
+                if let Some(Slot::Observer(ob)) = st.slot_mut(o) {
+                    ob.registrations.extend(follow);
+                }
             }
             if !wants {
                 continue;
             }
             let rec = match &m {
-                Mutation::ChildList {
+                Change::Children {
                     added,
                     removed,
                     previous,
@@ -373,15 +477,15 @@ fn queue(cx: &mut Cx<'_, '_, '_>, mutations: Vec<Mutation>) -> bool {
                 } => RecordData {
                     kind,
                     target,
-                    added: added.iter().copied().collect(),
-                    removed: removed.iter().copied().collect(),
+                    added: added.clone(),
+                    removed: removed.clone(),
                     previous: *previous,
                     next: *next,
                     name: None,
                     old: None,
                     lists: [None, None],
                 },
-                Mutation::Attribute { name, old, .. } => RecordData {
+                Change::Other(Mutation::Attribute { name, old, .. }) => RecordData {
                     kind,
                     target,
                     added: Vec::new(),
@@ -392,7 +496,7 @@ fn queue(cx: &mut Cx<'_, '_, '_>, mutations: Vec<Mutation>) -> bool {
                     old: if old_value { old.clone() } else { None },
                     lists: [None, None],
                 },
-                Mutation::CharacterData { old, .. } => RecordData {
+                Change::Other(Mutation::CharacterData { old, .. }) => RecordData {
                     kind,
                     target,
                     added: Vec::new(),
@@ -403,19 +507,35 @@ fn queue(cx: &mut Cx<'_, '_, '_>, mutations: Vec<Mutation>) -> bool {
                     old: old_value.then(|| old.clone()),
                     lists: [None, None],
                 },
+                Change::Other(Mutation::ChildList { .. }) => continue,
             };
             let r = cx.alloc(Iface::MutationRecord, Slot::Record(Box::new(rec)));
             if let (Ok(r), Some(Slot::Observer(ob))) =
                 (r.slab(), cx.realm.st.borrow_mut().slot_mut(o))
             {
                 ob.queue.push(r);
+                any = true;
             }
         }
     }
-    let st = cx.realm.st.borrow();
-    observers
-        .iter()
-        .any(|&o| matches!(st.slot(o), Some(Slot::Observer(ob)) if !ob.queue.is_empty()))
+    any
+}
+
+/// Collects which observers are registered at each node, if that is not known.
+fn observed(cx: &Cx<'_, '_, '_>) {
+    let mut st = cx.realm.st.borrow_mut();
+    if st.observed.is_some() {
+        return;
+    }
+    let mut at: std::collections::HashMap<NodeId, Vec<u32>> = std::collections::HashMap::new();
+    for &o in &st.observers {
+        if let Some(Slot::Observer(ob)) = st.slot(o) {
+            for r in &ob.registrations {
+                at.entry(r.target).or_default().push(o);
+            }
+        }
+    }
+    st.observed = Some(at);
 }
 
 /// Notifies mutation observers: calls each observer that has records with them, in creation
@@ -432,11 +552,16 @@ pub(crate) fn deliver(cx: &mut Cx<'_, '_, '_>) -> R<bool> {
                 // The isolate is locked here (delivery runs inside a task), so the callback's
                 // handle may be cloned.
                 Some(Slot::Observer(ob)) => {
+                    let before = ob.registrations.len();
                     ob.registrations.retain(|r| !r.transient);
-                    if ob.queue.is_empty() {
-                        continue;
+                    let fewer = ob.registrations.len() < before;
+                    let due = (!ob.queue.is_empty())
+                        .then(|| (ob.callback.clone(), std::mem::take(&mut ob.queue)));
+                    if fewer {
+                        st.observed = None;
                     }
-                    (ob.callback.clone(), std::mem::take(&mut ob.queue))
+                    let Some(due) = due else { continue };
+                    due
                 }
                 _ => continue,
             }

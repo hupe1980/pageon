@@ -862,6 +862,7 @@ pub(crate) fn reset_form(cx: &mut Cx<'_, '_, '_>, form: NodeId) -> R<()> {
     }
     let controls = pageon_dom::forms::listed(&cx.dom(), form);
     for c in controls {
+        crate::dom::written::output::reset(cx, c)?;
         let (select, face) = {
             let dom = cx.dom();
             (

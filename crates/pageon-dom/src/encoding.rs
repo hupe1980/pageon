@@ -52,6 +52,15 @@ pub fn decode(bytes: &[u8], http_charset: Option<&str>) -> (String, Encoding) {
     )
 }
 
+/// Decodes text that says nothing about its encoding itself: its byte order mark, else `label`,
+/// else UTF-8 (also for a label no encoding has).
+pub fn text(bytes: &[u8], label: Option<&str>) -> String {
+    let enc = label
+        .and_then(|l| Enc::for_label(l.trim().as_bytes()))
+        .unwrap_or(encoding_rs::UTF_8);
+    enc.decode(bytes).0.into_owned()
+}
+
 fn sniff(bytes: &[u8], http_charset: Option<&str>) -> (&'static Enc, Source, usize) {
     if let Some((enc, len)) = Enc::for_bom(bytes) {
         return (enc, Source::Bom, len);

@@ -242,8 +242,6 @@ pub mod event_target {
         ev_mut(cx, event, |e| {
             e.dispatching = true;
             e.target = Some(t);
-            e.stop = false;
-            e.stop_immediate = false;
             e.path = path.iter().map(|(t, _)| *t).collect();
         })?;
         let capture = path.iter().rev().map(|&(t, at)| (t, at, true));
@@ -253,6 +251,10 @@ pub mod event_target {
             .map(|&(t, at)| (t, at, false));
         let mut result = Ok(());
         for (cur, at, capture) in capture.chain(bubble) {
+            // Stopped before the dispatch counts too.
+            if ev(cx, event, |e| e.stop)? {
+                break;
+            }
             let phase = match (at, capture) {
                 (true, _) => 2,
                 (false, true) => 1,
@@ -261,12 +263,14 @@ pub mod event_target {
             let before = cx.st().event.replace(event);
             result = invoke(cx, cur, event, &ty, phase, capture);
             cx.st().event = before;
-            if result.is_err() || ev(cx, event, |e| e.stop)? {
+            if result.is_err() {
                 break;
             }
         }
         ev_mut(cx, event, |e| {
             e.dispatching = false;
+            e.stop = false;
+            e.stop_immediate = false;
             e.phase = 0;
             e.current = None;
         })?;

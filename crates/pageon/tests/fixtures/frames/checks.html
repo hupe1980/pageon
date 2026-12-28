@@ -13,11 +13,13 @@ function check(name, f) {
 }
 function throws(f, name) { try { f(); return false; } catch (e) { return e.name === name; } }
 window.report = (name, ok) => results.push([name, ok === true]);
-check('frames load after the parent', () => frames.length === 0 && same.contentWindow === null && same.contentDocument === null);
+const early = [same, doc, remote].map((f) => f.contentWindow);
+check('frames have a window before their documents load', () => early.every((w) => w !== null) && frames.length === 3 && same.contentDocument.URL === 'about:blank');
 let loads = 0;
 for (const f of document.querySelectorAll('iframe')) f.addEventListener('load', () => { if (++loads === 3) run(); });
 function run() {
   const s = same.contentWindow, r = remote.contentWindow;
+  check('the same windows after', () => early[0] === s && early[1] === doc.contentWindow && early[2] === r);
   check('length', () => frames.length === 3 && window.length === 3);
   check('indexed windows', () => window[0] === s && frames[1] === doc.contentWindow && window[2] === r && window[3] === undefined);
   check('same-origin contentDocument', () => same.contentDocument.title === 'Same' && s.document === same.contentDocument);

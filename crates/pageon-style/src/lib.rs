@@ -2,6 +2,7 @@
 //! the nodes (by node id), so nothing is copied into a second tree.
 
 mod containers;
+mod declarations;
 mod ends;
 mod has;
 mod hints;
@@ -45,6 +46,7 @@ use style::values::computed::font::QueryFontMetricsFlags;
 use style::values::computed::{CSSPixelLength, Length, font::GenericFontFamily};
 use style_dom::ElementState;
 
+pub use declarations::{Declarations, longhands, selector_text};
 pub use ends::Started;
 use node::{Handle, N, Slot, Tree};
 pub use state::matches_pseudo_class;

@@ -44,6 +44,9 @@ pub struct FrameEntry {
     pub engine: u64,
     /// Its realm in that engine.
     pub realm: Option<usize>,
+    /// The engine and realm of the empty document it had before: the loaded one, if it is of
+    /// that engine, takes over its window object.
+    pub before: Option<(u64, usize)>,
     /// Its window's size: the `<iframe>`'s content box when the parent was last measured.
     pub window: Option<Viewport>,
     /// The window of another tab this entry stands for: no document, engine or parent here.
@@ -199,6 +202,7 @@ impl Frames {
                 origin: origin.to_string(),
                 engine: 0,
                 realm: None,
+                before: None,
                 window: None,
                 outside: None,
             }],
@@ -235,6 +239,7 @@ impl Frames {
             origin: "null".into(),
             engine: 0,
             realm: None,
+            before: None,
             window: None,
             outside: Some(id),
         })
@@ -409,7 +414,7 @@ const MAX_BLANK: usize = 16;
 
 /// Whether an `<iframe>` gets its `about:blank` window from this engine: connected, with no
 /// `srcdoc` and no `src` other than `about:blank`.
-pub(crate) fn blank(dom: &pageon_dom::Dom, owner: NodeId) -> bool {
+pub fn blank(dom: &pageon_dom::Dom, owner: NodeId) -> bool {
     let Some(n) = dom.get(owner) else {
         return false;
     };
@@ -422,10 +427,20 @@ pub(crate) fn blank(dom: &pageon_dom::Dom, owner: NodeId) -> bool {
         })
 }
 
-/// The frame of an `<iframe>` a script inserted, made at once as browsers make it: an empty
+/// The origin of the document an `<iframe>`'s `src` names, if it names one of the web.
+fn coming(cx: &Cx<'_, '_, '_>, owner: NodeId) -> Option<String> {
+    let dom = cx.dom();
+    let n = dom.get(owner).filter(|n| n.attr("srcdoc").is_none())?;
+    let own = url::Url::parse(&cx.st().url).ok()?;
+    let url = dom.base_url(&own).join(n.attr("src")?.trim()).ok()?;
+    matches!(url.scheme(), "http" | "https").then(|| url.origin().ascii_serialization())
+}
+
+/// The frame of an `<iframe>` in the document, made at once as browsers make it: an empty
 /// `about:blank` document of the parent's origin, in this engine (same origin, same engine).
+/// The document of its `src` or `srcdoc` takes its place later; the window stays the same.
 pub(crate) fn blank_frame(cx: &mut Cx<'_, '_, '_>, owner: NodeId) -> Option<u32> {
-    if cx.world != 0 || cx.realm.worker.is_some() || !blank(&cx.dom(), owner) {
+    if cx.world != 0 || cx.realm.worker.is_some() || !cx.dom().is_connected(owner) {
         return None;
     }
     if let Some(c) = child_of_owner(cx, owner) {
@@ -442,9 +457,9 @@ pub(crate) fn blank_frame(cx: &mut Cx<'_, '_, '_>, owner: NodeId) -> Option<u32>
         .and_then(|n| n.attr("name"))
         .unwrap_or_default()
         .to_string();
-    // A sandbox without `allow-same-origin` makes the frame's origin opaque: a window the
-    // parent cannot reach into, with no document of this engine (scripts could not reach it
-    // to run anything there).
+    // A sandbox without `allow-same-origin` makes the frame's origin opaque, and the document
+    // of another site's `src` comes soon: a window the parent cannot reach into, with no
+    // document of this engine (scripts could not reach it to run anything there).
     let opaque = cx
         .dom()
         .get(owner)
@@ -454,42 +469,42 @@ pub(crate) fn blank_frame(cx: &mut Cx<'_, '_, '_>, owner: NodeId) -> Option<u32>
                 .any(|t| t.eq_ignore_ascii_case("allow-same-origin"))
         })
         || cx.st().origin == "null";
-    if opaque {
+    let elsewhere = if opaque {
+        Some("null".to_string())
+    } else {
+        coming(cx, owner).filter(|o| *o != cx.st().origin)
+    };
+    if let Some(origin) = elsewhere {
         let context = frames.borrow_mut().add(FrameEntry {
             parent: Some(own),
             owner: Some(owner),
             shadow,
             name,
-            origin: "null".into(),
+            origin,
             engine: 0,
             realm: None,
+            before: None,
             window: None,
             outside: None,
         });
         cx.st().frames_changed = true;
         return Some(context);
     }
-    let (cfg, ua_data, secure) = {
+    let cfg = {
         let mut st = cx.st();
         let mut crypto_key = [0u8; 32];
         st.crypto.fill(&mut crypto_key);
-        let secure = pageon_net::site::trustworthy(&st.client.url);
-        let ua_data = st.navigator.ua_data.is_some() && secure;
-        (
-            crate::engine::RealmConfig {
-                url: "about:blank".into(),
-                origin: st.origin.clone(),
-                navigator: st.navigator.clone(),
-                viewport: st.screen,
-                stylesheets: Vec::new(),
-                client: st.client.clone(),
-                net: st.net.clone(),
-                accept_dialogs: st.accept_dialogs,
-                crypto_key,
-            },
-            ua_data,
-            secure,
-        )
+        crate::engine::RealmConfig {
+            url: "about:blank".into(),
+            origin: st.origin.clone(),
+            navigator: st.navigator.clone(),
+            viewport: st.screen,
+            stylesheets: Vec::new(),
+            client: st.client.clone(),
+            net: st.net.clone(),
+            accept_dialogs: st.accept_dialogs,
+            crypto_key,
+        }
     };
     let origin = cfg.origin.clone();
     let dom = pageon_dom::parse_document("", pageon_dom::ParseOptions { scripting: true });
@@ -508,15 +523,8 @@ pub(crate) fn blank_frame(cx: &mut Cx<'_, '_, '_>, owner: NodeId) -> Option<u32>
         cx.scope,
         current.get_security_token(cx.scope),
     ));
-    let (g, kept, key) = crate::engine::build_context(
-        cx.scope,
-        &cx.realm.templates,
-        &mut token,
-        &realm,
-        0,
-        ua_data,
-        secure,
-    );
+    let (g, kept, key) =
+        crate::engine::build_context(cx.scope, &cx.realm.templates, &mut token, &realm, 0, None);
     realm.worlds.borrow_mut().push(crate::realm::World {
         name: String::new(),
         context: kept,
@@ -536,6 +544,7 @@ pub(crate) fn blank_frame(cx: &mut Cx<'_, '_, '_>, owner: NodeId) -> Option<u32>
         origin,
         engine,
         realm: Some(id),
+        before: None,
         window: None,
         outside: None,
     });
@@ -682,7 +691,7 @@ pub(crate) fn deliver_blank_frames(cx: &mut Cx<'_, '_, '_>) -> bool {
     };
     let mut any = false;
     for owner in mine {
-        if blank_frame(cx, owner).is_some() {
+        if blank(&cx.dom(), owner) && blank_frame(cx, owner).is_some() {
             any = true;
             let _ = crate::dom::event_target::fire(cx, Target::Node(owner), "load", false, false);
         }

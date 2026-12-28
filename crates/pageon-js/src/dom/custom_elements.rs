@@ -417,8 +417,16 @@ fn call(cx: &mut Cx<'_, '_, '_>, el: NodeId, def: usize, c: Callback) -> R<()> {
     Ok(())
 }
 
-/// Runs the reactions the finished call queued, element by element.
+/// Runs the reactions the finished call queued, element by element, in the page's own world,
+/// where the elements were defined, also when a script of a client's world made the change.
 pub(crate) fn react(cx: &mut Cx<'_, '_, '_>) -> R<()> {
+    if cx.st().custom.touched.is_empty() {
+        return Ok(());
+    }
+    cx.in_world(0, react_here)
+}
+
+fn react_here(cx: &mut Cx<'_, '_, '_>) -> R<()> {
     loop {
         let touched = std::mem::take(&mut cx.st().custom.touched);
         if touched.is_empty() {
@@ -552,7 +560,7 @@ pub(crate) fn created(cx: &mut Cx<'_, '_, '_>, el: NodeId) -> R<NodeId> {
         return Ok(el);
     };
     let ctor = cx.st().custom.defs[def].ctor.clone();
-    let made = new_instance(cx, &ctor)?;
+    let made = cx.in_world(0, |cx| new_instance(cx, &ctor))?;
     let wrong = match made {
         Some(Obj::Node(n)) => {
             let dom = cx.dom();
@@ -577,6 +585,7 @@ pub(crate) fn created(cx: &mut Cx<'_, '_, '_>, el: NodeId) -> R<NodeId> {
         report(cx, Error::dom("NotSupportedError", why))?;
     }
     cx.st().custom.state.insert(el, State::Failed);
+    cx.wrap_as(el, crate::generated::Iface::HTMLUnknownElement);
     Ok(el)
 }
 

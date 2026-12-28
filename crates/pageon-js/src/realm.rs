@@ -386,6 +386,8 @@ pub enum Coll {
     Name(String),
     /// `children`.
     Children(NodeId),
+    /// `childNodes`.
+    ChildNodes(NodeId),
     /// `select.options`.
     Options(NodeId),
     /// `select.selectedOptions`.
@@ -396,6 +398,10 @@ pub enum Coll {
     Radio(NodeId, String),
     /// `table.rows`: its rows, in its head, bodies and foot.
     TableRows(NodeId),
+    /// `section.rows` of a table's head, body or foot.
+    SectionRows(NodeId),
+    /// `row.cells`.
+    RowCells(NodeId),
     /// `table.tBodies`.
     TableBodies(NodeId),
     /// `document.images` / `links` / `forms` / `scripts`.
@@ -432,6 +438,8 @@ pub enum Slot {
     RuleList(u32),
     /// A rule of a sheet: the sheet's slab id and the rule's index.
     Rule(u32, u32),
+    /// The `style` of a rule, named as the rule.
+    RuleStyle(u32, u32),
     /// `document.styleSheets` (or a shadow root's).
     SheetList(pageon_dom::NodeId),
     /// `element.style`.
@@ -439,7 +447,7 @@ pub enum Slot {
     /// `getComputedStyle(element)`.
     Computed(NodeId, Option<pageon_style::Pseudo>),
     /// A static `NodeList` (`querySelectorAll`).
-    Static(Vec<NodeId>),
+    Static(Rc<[NodeId]>),
     /// `childNodes` (live).
     ChildNodes(NodeId),
     /// A live `HTMLCollection`.
@@ -619,6 +627,17 @@ pub fn next_focus_seq() -> u64 {
     SEQ.fetch_add(1, std::sync::atomic::Ordering::Relaxed) + 1
 }
 
+/// The form last asked for a control by name.
+#[derive(Debug)]
+pub struct FormNames {
+    /// The form.
+    pub form: NodeId,
+    /// The version of the document it was asked at.
+    pub version: u64,
+    /// Its controls by `id` and `name`, once asked twice between two changes.
+    pub index: Option<std::collections::HashMap<String, Vec<NodeId>>>,
+}
+
 /// One document's script-side state.
 #[derive(Debug)]
 pub struct State {
@@ -660,6 +679,8 @@ pub struct State {
     /// Live collections' items as of a document version (`Dom::changes`): reading `length`
     /// and every index in a loop walks the document once, not once per read.
     pub collections: std::collections::HashMap<Coll, (u64, std::rc::Rc<[NodeId]>)>,
+    /// The controls of the form asked last by id and name, as of a document version.
+    pub form_names: Option<FormNames>,
     /// Cached layout: ((mutations, element scroll generation) at build time, layout).
     pub layout: Option<((u64, u64), Rc<Layout>)>,
     /// Scroll positions.
@@ -708,6 +729,8 @@ pub struct State {
     pub dialog_return: HashMap<NodeId, String>,
     /// Per media element: `(muted, volume, currentTime)` as the page set them.
     pub media: HashMap<NodeId, (bool, f64, f64)>,
+    /// The default of each `<output>` whose value a script set, for a reset.
+    pub output_defaults: HashMap<NodeId, String>,
     /// `window.name`.
     pub window_name: String,
     /// Canvases with a context, and the memory pictures may hold.
@@ -740,6 +763,8 @@ pub struct State {
     pub blocked: Vec<crate::dom::validation::Blocked>,
     /// Constructed stylesheets and the trees adopting them.
     pub sheets: crate::dom::sheets::Sheets,
+    /// The `style` attribute read last: the element, the text and its declarations.
+    pub inline: Option<(NodeId, String, std::rc::Rc<pageon_style::Declarations>)>,
     /// The files of each file input (set by uploads).
     pub files: std::collections::HashMap<NodeId, Vec<std::rc::Rc<crate::dom::blobs::BlobData>>>,
     /// The file input whose file chooser the last activation opened (taken by uploads).
@@ -782,6 +807,8 @@ pub struct State {
     pub dialog_answer: Option<String>,
     /// `MutationObserver`s with registrations (slab ids, creation order).
     pub observers: Vec<u32>,
+    /// The nodes they are registered at (`None`: to be collected).
+    pub observed: Option<std::collections::HashMap<NodeId, Vec<u32>>>,
     /// The microtask that tells them of changes is queued.
     pub observers_told: bool,
     /// `IntersectionObserver`s with targets to report.
@@ -1015,8 +1042,10 @@ pub struct Shared {
     pub engine: u64,
     /// Workers running in this engine.
     pub workers: usize,
-    /// `blob:` URLs (`URL.createObjectURL`): bytes and type.
-    pub blob_urls: HashMap<String, (Vec<u8>, String)>,
+    /// What the page's `blob:` addresses stand for ([`pageon_net::Net::object`] finds them).
+    pub objects: HashMap<String, Rc<pageon_net::Object>>,
+    /// Revoked ones, until the scripts and workers queued before have read them.
+    pub revoked: Vec<Rc<pageon_net::Object>>,
     /// The engine's realms, by index (weak: the engine owns them).
     pub realms: Vec<std::rc::Weak<Realm>>,
     /// Realms made while a script ran (an `about:blank` frame's), with their contexts and
@@ -1380,6 +1409,7 @@ impl Realm {
     /// [`Self::sync_styles`], and a layout when rules ask for the size of containers that may
     /// have changed.
     fn current_styles(&self) -> Option<bool> {
+        crate::dom::sheets::flush(self);
         let worked = self.sync_styles()?;
         if self.containers_unsettled() {
             self.laid_out(false);
@@ -1453,6 +1483,7 @@ impl Realm {
     }
 
     fn laid_out(&self, styles_only: bool) -> Rc<Layout> {
+        crate::dom::sheets::flush(self);
         let st = self.st.borrow();
         let key = (st.mutations, st.scroll.generation);
         let (vx, vy) = st.scroll.viewport;

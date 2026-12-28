@@ -1107,6 +1107,8 @@ impl Engine {
                 ScriptJob::Sheet { realm, url } => self.run_import_rule(realm, url, env),
             }
         }
+        // Nothing queued reads what the page has revoked.
+        self.shared.borrow_mut().revoked.clear();
         n
     }
 

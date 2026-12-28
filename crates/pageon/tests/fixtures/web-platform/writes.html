@@ -1,0 +1,94 @@
+<!doctype html><meta charset=utf-8><title>Writes</title>
+<style id=st>.k{color:red}</style>
+<pre id=out>running</pre><div id=host></div>
+<form id=fm action=/a><button id=b>b</button><output id=o>1</output></form>
+<table id=old><tr><td>x</table><table id=t></table><progress id=p max=10></progress>
+<img id=im width=40 height=20 src=x.png>
+<script>
+const results = {};
+const ok = (name, check) => {
+  let v;
+  try { v = check(); } catch (e) { v = 'threw ' + e.name + ': ' + e.message; }
+  results[name] = v === true ? true : String(v);
+};
+const el = (tag) => document.createElement(tag);
+const say = (...a) => a.join('|');
+const done = () => { out.textContent = JSON.stringify(results); };
+</script>
+<script>
+ok('styles before the first is computed', () => {
+  const e = el('i');
+  e.style.webkitBackgroundClip = 'text'; e.style.columnCount = 2; e.style.scrollBehavior = 'smooth';
+  return e.style.length === 3 || e.style.cssText;
+});
+ok('Temporal', () => typeof Temporal==='undefined'||Math.abs(Temporal.Now.instant().epochMilliseconds-Date.now())<50||'off by '+(Temporal.Now.instant().epochMilliseconds-Date.now()));
+ok('Intl', () => {const f=new Intl.DateTimeFormat('en',{dateStyle:'full',timeStyle:'medium',timeZone:'UTC'});return f.format()===f.format(Date.now())||f.format()+' vs '+f.format(Date.now())});
+ok('NaNpx', () => {const d=el('div');d.style.width='NaNpx';return d.style.width===''||d.style.width});
+ok('inject', () => {const d=el('div');d.style.color='red; display:none';return d.style.cssText===''||d.style.cssText});
+ok('shorthand', () => {const d=el('div');d.style.margin='1px 2px';return d.style.marginLeft==='2px'||d.style.marginLeft||'empty'});
+ok('computed length', () => getComputedStyle(document.body).length>100||getComputedStyle(document.body).length);
+ok('srcdoc', () => {const i=el('iframe');i.srcdoc='<p>x';return i.getAttribute('srcdoc')==='<p>x'||'no attribute'});
+ok('sandbox', () => {const i=el('iframe');i.sandbox='allow-scripts';return i.getAttribute('sandbox')==='allow-scripts'||'no attribute'});
+ok('formAction', () => {b.formAction='/z';return b.getAttribute('formaction')==='/z'||'no attribute'});
+ok('output.value', () => {o.value='7';const v=o.textContent;fm.reset();return v==='7'||'text '+v});
+ok('progress.value', () => {p.value=3;return p.getAttribute('value')==='3'||'no attribute'});
+ok('inputMode', () => {const i=el('input');i.inputMode='numeric';return i.getAttribute('inputmode')==='numeric'||'no attribute'});
+ok('style.disabled', () => {st.disabled=true;const r=st.sheet.disabled;st.disabled=false;return r===true||r});
+ok('insertRow', () => {old.insertRow().insertCell().textContent='n';return old.rows[1].cells[0].textContent==='n'});
+ok('rule.style', () => st.sheet.cssRules[0].style.color==='red'||st.sheet.cssRules[0].style.color);
+ok('reaction world', () => {customElements.define('x-a',class extends HTMLElement{connectedCallback(){this.w=(this instanceof HTMLElement)}});const x=el('x-a');host.append(x);return x.w===true});
+ok('listener 0', () => {addEventListener('q',()=>{},0);return true});
+ok('contentWindow', () => {const i=el('iframe');host.append(i);const w=i.contentWindow;return (w!==null&&w===i.contentWindow)||String(w)});
+ok('dataset key', () => {try{el('i').dataset['a-b']='1';return 'took it'}catch(e){return e.name==='SyntaxError'||e.name}});
+ok('dataset reaction', () => {let n=0;customElements.define('x-d',class extends HTMLElement{static observedAttributes=['data-v'];attributeChangedCallback(){n++}});const x=el('x-d');x.dataset.v='1';return n===1||n});
+ok('records', () => {const h=el('div');const m=new MutationObserver(()=>{});m.observe(h,{childList:true});h.innerHTML='<a></a><b></b><i></i>';const r=m.takeRecords();return r.length===1||r.length+' records'});
+ok('indexes', () => {const k=Object.keys(document.querySelectorAll('td'));return k[0]==='0'||JSON.stringify(k)});
+ok('stop before', () => {const e=new Event('z',{bubbles:true});e.stopPropagation();let n=0;host.addEventListener('z',()=>n++);host.dispatchEvent(e);return n===0||n});
+ok('surrogate', () => {localStorage.s='\ud800x';return localStorage.s==='\ud800x'||'lost'});
+ok('relList', () => el('link').relList.supports('preload')&&!el('link').relList.supports('nope'));
+ok('sandbox list', () => {const f=el('iframe');f.sandbox='allow-scripts allow-forms';return f.sandbox.length===2&&f.sandbox.contains('allow-forms')});
+ok('img size', () => im.width===40&&im.height===20&&new Image(3,4).width===3||say(im.width,im.height,new Image(3,4).width));
+ok('keywords', () => {const i=el('img');i.decoding='ASYNC';i.loading='x';return say(i.decoding,i.loading,i.crossOrigin,i.referrerPolicy)==='async|eager||'||say(i.decoding,i.loading,i.crossOrigin,i.referrerPolicy)});
+ok('formAction', () => {const b=el('button');return b.formAction===location.href&&(b.formAction='q',b.formAction===new URL('q',location).href)});
+ok('output reset', () => {o.value='9';const a=o.defaultValue;fm.reset();return say(a,o.value)==='1|1'||say(a,o.value)});
+ok('table', () => {t.createCaption().textContent='c';t.createTHead().insertRow().insertCell();const r=t.insertRow(-1);r.insertCell(0);r.insertCell(0).id='first';t.createTFoot();const x=say(t.rows.length,r.rowIndex,r.cells.length,r.cells[0].id,[...t.children].map(c=>c.localName));return x==='2|1|2|first|caption,thead,tfoot'||x==='2|1|2|first|caption,thead,tbody,tfoot'||x});
+ok('meter', () => {const m=el('meter');m.max=10;m.value=99;m.low=2;return say(m.value,m.low,m.high,m.optimum)==='10|2|10|5'||say(m.value,m.low,m.high,m.optimum)});
+ok('url user', () => {const a=el('a');a.href='https://u:p@x.test/';a.username='z';return a.href==='https://z:p@x.test/'||a.href});
+ok('selectorText', () => {const s=new CSSStyleSheet();s.replaceSync('a>b,c{color:red;&:hover{color:blue}}');const r=s.cssRules[0];r.selectorText='i';r.style.color='green';return (r===s.cssRules[0]&&r.style===r.style&&r.selectorText==='i'&&/hover/.test(r.cssText)&&r.style.parentRule===r&&/green/.test(r.cssText))||r.cssText});
+ok('throwing constructor', () => {customElements.define('x-t',class extends HTMLElement{constructor(){super();throw new Error('no')}});const e=el('x-t');return e instanceof HTMLUnknownElement||Object.prototype.toString.call(e)});
+ok('fragment record', () => {host.replaceChildren();const m=new MutationObserver(()=>{});m.observe(host,{childList:true});host.append(el('a'),el('b'));host.replaceChild(el('i'),host.lastChild);host.replaceChildren(el('u'));const r=m.takeRecords().map(r=>r.removedNodes.length+'-'+r.addedNodes.length).join();return r==='0-2,1-1,2-1'||r});
+ok('dataset delete', () => {const d=el('i');d.dataset.fooBar=1;delete d.dataset.fooBar;return !d.hasAttribute('data-foo-bar')});
+ok('for in', () => {let n='';host.innerHTML='<a></a><a></a>';for(const i in host.children)if(!isNaN(i))n+=i;return n==='01'||n});
+ok('css float', () => {const d=el('div');d.style.cssFloat='left';d.style.setProperty('--A','x');d.style.webkitTransform='scale(2)';return say(d.style.float,d.style.getPropertyValue('--A').trim(),d.style.transform)==='left|x|scale(2)'||d.getAttribute('style')});
+ok('a kept rule follows its place', () => {
+  const s = new CSSStyleSheet(); s.replaceSync('.a{color:red}.b{color:red}');
+  const [a, b] = s.cssRules;
+  s.insertRule('.z{top:0}', 0); s.deleteRule(1);
+  b.style.color = 'green';
+  return [...s.cssRules].length === 2 && a.cssText === '' && a.parentStyleSheet === null && s.cssRules[1] === b && b.selectorText === '.b'
+    && s.cssRules[0].selectorText === '.z' && /green/.test(s.cssRules[1].cssText) || s.cssRules[1].cssText;
+});
+ok('rules apply in the same task', () => {
+  const s = document.head.appendChild(el('style')).sheet;
+  s.insertRule('#host{outline:3px solid}', 0);
+  const one = getComputedStyle(host).outlineWidth;
+  s.cssRules[0].style.outlineWidth = '4px';
+  const two = getComputedStyle(host).outlineWidth;
+  s.deleteRule(0);
+  return say(one, two, getComputedStyle(host).outlineStyle) === '3px|4px|none' || say(one, two, getComputedStyle(host).outlineStyle);
+});
+ok('adopted rules apply and go', () => {
+  const s = new CSSStyleSheet(); document.adoptedStyleSheets = [s];
+  s.insertRule('#host{outline:5px solid}');
+  const on = getComputedStyle(host).outlineWidth;
+  document.adoptedStyleSheets = [];
+  return say(on, getComputedStyle(host).outlineStyle) === '5px|none' || say(on, getComputedStyle(host).outlineStyle);
+});
+ok('options by index', () => {
+  const s = el('select');
+  for (let i = 0; i < 5; i++) s.options[i] = new Option('o' + i, i);
+  s.options[7] = new Option('last', 7); s.options[1] = null;
+  return say(s.length, s.options[6].value, s.options[1].value) === '7|7|2' || say(s.length, s.options[6].value, s.options[1].value);
+});
+done();
+</script>

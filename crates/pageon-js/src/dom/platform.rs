@@ -822,21 +822,14 @@ pub mod html_image_element {
         )
     }
 
-    /// `loading`: `lazy` or `eager`.
-    pub fn get_loading(cx: &mut Cx<'_, '_, '_>, this: Obj) -> R<String> {
-        let lazy = cx
-            .dom()
-            .get(this.node()?)
-            .and_then(|n| n.attr("loading"))
-            .is_some_and(|v| v.eq_ignore_ascii_case("lazy"));
-        Ok(if lazy { "lazy" } else { "eager" }.into())
+    pub fn get_width(cx: &mut Cx<'_, '_, '_>, this: Obj) -> R<u32> {
+        crate::dom::written::image_side(cx, this, "width")
     }
 
-    pub fn set_loading(cx: &mut Cx<'_, '_, '_>, this: Obj, v: String) -> R<()> {
-        cx.dom_mut()
-            .set_attr(this.node()?, "loading", &v)
-            .map_err(|_| crate::dom::gone())
+    pub fn get_height(cx: &mut Cx<'_, '_, '_>, this: Obj) -> R<u32> {
+        crate::dom::written::image_side(cx, this, "height")
     }
+
     use super::*;
 
     /// `new Image(width, height)`.

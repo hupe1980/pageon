@@ -22,7 +22,7 @@ fn attr_name(cx: &Cx<'_, '_, '_>, id: NodeId, name: &str) -> String {
     }
 }
 
-fn valid_name(name: &str) -> R<()> {
+pub(super) fn valid_name(name: &str) -> R<()> {
     let bad = name.is_empty()
         || name
             .chars()
@@ -1103,12 +1103,6 @@ pub mod html_or_svg_or_math_ml_element {
         Ok(v.map_or(if focusable(cx, id) { 0 } else { -1 }, |v| {
             v.clamp(i64::from(i32::MIN), i64::from(i32::MAX)) as i32
         }))
-    }
-
-    pub fn set_tab_index(cx: &mut Cx<'_, '_, '_>, this: Obj, v: i32) -> R<()> {
-        cx.dom_mut()
-            .set_attr(this.node()?, "tabindex", &v.to_string())
-            .map_err(|_| gone())
     }
 
     pub fn focus(cx: &mut Cx<'_, '_, '_>, this: Obj, _o: FocusOptions) -> R<()> {

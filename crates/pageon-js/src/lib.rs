@@ -19,6 +19,7 @@ mod engine;
 mod eval;
 pub mod frames;
 mod modules;
+mod wide;
 pub mod windows;
 #[rustfmt::skip]
 mod generated;

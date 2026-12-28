@@ -432,6 +432,73 @@ fn wasm_streaming(
     }
 }
 
+/// `Temporal.Now`'s functions (the first argument names one) at a time in milliseconds.
+const TEMPORAL_NOW: &str = r"(name, ms, zone = Temporal.Now.timeZoneId()) => {
+  const now = Temporal.Instant.fromEpochMilliseconds(ms);
+  if (name === 'instant') return now;
+  const at = now.toZonedDateTimeISO(zone);
+  switch (name) {
+    case 'plainDateTimeISO': return at.toPlainDateTime();
+    case 'plainDateISO': return at.toPlainDate();
+    case 'plainTimeISO': return at.toPlainTime();
+    default: return at;
+  }
+}";
+
+/// A function of `Temporal.Now` on the page's clock (`data`: its name).
+fn temporal_now(
+    scope: &mut v8::PinScope,
+    args: v8::FunctionCallbackArguments,
+    mut rv: v8::ReturnValue,
+) {
+    let Some((realm, _)) = crate::realm::current(scope) else {
+        return;
+    };
+    let ms = realm.shared.borrow_mut().read_clock().floor();
+    let Some(src) = v8::String::new(scope, TEMPORAL_NOW) else {
+        return;
+    };
+    let run = v8::Script::compile(scope, src, None).and_then(|s| s.run(scope));
+    if let Some(f) = run.and_then(|f| f.try_cast::<v8::Function>().ok()) {
+        let this = v8::undefined(scope).into();
+        let args = [args.data(), v8::Number::new(scope, ms).into(), args.get(0)];
+        if let Some(v) = f.call(scope, this, &args) {
+            rv.set(v);
+        }
+    }
+}
+
+/// Puts a context's `Temporal.Now` on the page's clock. V8 adds `Temporal`, as `WebAssembly`,
+/// to a context made from the startup snapshot, so this cannot be in the snapshot.
+fn add_temporal_now(scope: &mut v8::PinScope, global: v8::Local<v8::Object>) {
+    let mut now = Some(global);
+    for k in ["Temporal", "Now"] {
+        now = now.and_then(|o| {
+            let k = v8::String::new(scope, k)?;
+            o.get(scope, k.into())?.try_cast::<v8::Object>().ok()
+        });
+    }
+    let Some(now) = now else { return };
+    for name in [
+        "instant",
+        "plainDateTimeISO",
+        "zonedDateTimeISO",
+        "plainDateISO",
+        "plainTimeISO",
+    ] {
+        let Some(k) = v8::String::new(scope, name) else {
+            continue;
+        };
+        let f = v8::Function::builder(temporal_now)
+            .data(k.into())
+            .build(scope);
+        if let Some(f) = f {
+            f.set_name(k);
+            now.set(scope, k.into(), f.into());
+        }
+    }
+}
+
 /// Gives a context's `WebAssembly` its streaming functions. V8 adds the object to a context
 /// made from the startup snapshot, so they cannot be in the snapshot.
 fn add_wasm_streaming(scope: &mut v8::PinScope, global: v8::Local<v8::Object>) {
@@ -467,6 +534,28 @@ const PRELUDE: &str = r#"(() => {
   Date.parse = NativeDate.parse;
   Date.UTC = NativeDate.UTC;
   Object.defineProperty(globalThis, 'Date', { value: Date, writable: true, configurable: true });
+  // Every clock of the page tells its time, also after it moved on without the machine's.
+  const redefine = (o, k, f) => {
+    const d = Object.getOwnPropertyDescriptor(o, k);
+    if (d) Object.defineProperty(o, k, { ...d, [d.get ? 'get' : 'value']: f });
+  };
+  {
+    const P = Intl.DateTimeFormat.prototype;
+    const get = Object.getOwnPropertyDescriptor(P, 'format').get;
+    const parts = P.formatToParts;
+    const bound = new WeakMap();
+    redefine(P, 'format', Object.getOwnPropertyDescriptor({
+      get format() {
+        const native = Reflect.apply(get, this, []);
+        let f = bound.get(native);
+        if (!f) bound.set(native, f = Object.defineProperty((date) => native(date === undefined ? host.now() : date), 'name', { value: '' }));
+        return f;
+      },
+    }, 'format').get);
+    redefine(P, 'formatToParts', ({
+      formatToParts(date) { return Reflect.apply(parts, this, [date === undefined ? host.now() : date]); },
+    }).formatToParts);
+  }
   Object.defineProperty(Math, 'random', { value: host.random, writable: true, configurable: true });
   // WebIDL: DOMException's prototype inherits Error.prototype (`instanceof Error`, `toString`).
   if (globalThis.DOMException) Object.setPrototypeOf(DOMException.prototype, Error.prototype);
@@ -755,6 +844,8 @@ impl Engine {
     /// with `seed`, both from the environment.
     pub fn new(now_ms: u64, seed: u64, limits: Limits) -> Self {
         platform();
+        // Scripts write styles before any is computed; both must know the same properties.
+        pageon_style::prefs();
         let mut params = v8::CreateParams::default().heap_limits(0, limits.heap);
         let blob = crate::snapshot::blob();
         if let Some(blob) = blob {
@@ -814,7 +905,19 @@ impl Engine {
 
     /// Adds a document; returns its realm number.
     pub fn add_realm(&mut self, dom: Rc<RefCell<Dom>>, cfg: RealmConfig) -> usize {
-        self.add_realm_with(dom, cfg, None)
+        self.add_realm_after(dom, cfg, None)
+    }
+
+    /// [`add_realm`](Self::add_realm) in the place of the realm `before` (a frame's empty
+    /// document): scripts that kept its window have the new document's.
+    pub fn add_realm_after(
+        &mut self,
+        dom: Rc<RefCell<Dom>>,
+        cfg: RealmConfig,
+        before: Option<usize>,
+    ) -> usize {
+        let before = before.and_then(|r| self.realm(r)).cloned();
+        self.add_realm_with(dom, cfg, None, before.as_ref())
     }
 
     /// Adds a dedicated worker's realm (no document), linked to its `Worker`.
@@ -823,7 +926,7 @@ impl Engine {
         cfg: RealmConfig,
         link: crate::dom::workers::Link,
     ) -> usize {
-        self.add_realm_with(Rc::new(RefCell::new(Dom::new())), cfg, Some(link))
+        self.add_realm_with(Rc::new(RefCell::new(Dom::new())), cfg, Some(link), None)
     }
 
     fn add_realm_with(
@@ -831,12 +934,9 @@ impl Engine {
         dom: Rc<RefCell<Dom>>,
         cfg: RealmConfig,
         worker: Option<crate::dom::workers::Link>,
+        before: Option<&Rc<Realm>>,
     ) -> usize {
         let id = self.realms.len();
-        // `navigator.userAgentData` is [SecureContext], and exists only where the profile has
-        // client hints.
-        let secure = pageon_net::site::trustworthy(&cfg.client.url);
-        let ua_data = cfg.navigator.ua_data.is_some() && secure;
         let realm = new_realm(
             id,
             dom,
@@ -845,7 +945,7 @@ impl Engine {
             self.shared.clone(),
             worker,
         );
-        let (g, kept) = self.new_context(&realm, 0, ua_data, secure);
+        let (g, kept) = self.new_context(&realm, 0, before);
         realm.worlds.borrow_mut().push(crate::realm::World {
             name: String::new(),
             context: kept,
@@ -963,21 +1063,13 @@ impl Engine {
         &mut self,
         realm: &Rc<Realm>,
         world: u32,
-        ua_data: bool,
-        secure: bool,
+        before: Option<&Rc<Realm>>,
     ) -> (v8::Global<v8::Context>, v8::Global<v8::Context>) {
         let mut locker = self.isolate.lock();
         let hs = std::pin::pin!(v8::HandleScope::new(&mut *locker));
         let hs = &mut hs.init();
-        let (g, kept, key) = build_context(
-            hs,
-            &self.templates,
-            &mut self.token,
-            realm,
-            world,
-            ua_data,
-            secure,
-        );
+        let (g, kept, key) =
+            build_context(hs, &self.templates, &mut self.token, realm, world, before);
         self.keys.push(key);
         (g, kept)
     }
@@ -998,13 +1090,8 @@ impl Engine {
                 crate::realm::MAX_WORLDS
             ));
         }
-        let (secure, ua_data) = {
-            let st = r.st.borrow();
-            let secure = pageon_net::site::trustworthy(&st.client.url);
-            (secure, st.navigator.ua_data.is_some() && secure)
-        };
         let world = u32::try_from(n).unwrap_or(u32::MAX);
-        let (g, kept) = self.new_context(&r, world, ua_data, secure);
+        let (g, kept) = self.new_context(&r, world, None);
         let index = WORLD_BASE + self.worlds.len();
         self.worlds.push((g, r.clone(), world));
         r.worlds.borrow_mut().push(crate::realm::World {
@@ -2898,15 +2985,35 @@ pub(crate) fn build_context(
     token: &mut Option<v8::Global<v8::Value>>,
     realm: &Rc<Realm>,
     world: u32,
-    ua_data: bool,
-    secure: bool,
+    before: Option<&Rc<Realm>>,
 ) -> (v8::Global<v8::Context>, v8::Global<v8::Context>, u32) {
     let worker = realm.worker.is_some();
+    // `navigator.userAgentData` is [SecureContext], and exists only where the profile has
+    // client hints.
+    let (secure, ua_data) = {
+        let st = realm.st.borrow();
+        let secure = pageon_net::site::trustworthy(&st.client.url);
+        (secure, secure && st.navigator.ua_data.is_some())
+    };
+    // The window object of the document whose place this one takes.
+    let window: Option<v8::Local<'_, v8::Value>> = before.and_then(|r| {
+        let old = v8::Local::new(hs, &r.worlds.borrow().first()?.context);
+        let window = {
+            let scope = &mut v8::ContextScope::new(hs, old);
+            v8::Global::new(scope, old.global(scope))
+        };
+        old.detach_global();
+        Some(v8::Local::new(hs, &window).into())
+    });
     // A document's main world starts from the startup snapshot when the isolate has one: the
     // interfaces, the host seam and the prelude are already in it.
     let snapped = !worker && world == 0 && hs.get_slot::<FromSnapshot>().is_some();
     let context = if snapped {
-        v8::Context::from_snapshot(hs, WINDOW_CONTEXT, v8::ContextOptions::default())
+        let options = v8::ContextOptions {
+            global_object: window,
+            ..Default::default()
+        };
+        v8::Context::from_snapshot(hs, WINDOW_CONTEXT, options)
     } else {
         None
     };
@@ -2918,12 +3025,13 @@ pub(crate) fn build_context(
             } else {
                 crate::generated::Iface::Window
             };
-            let window = v8::Local::new(hs, &templates[global_iface as usize]);
-            let global_template = window.instance_template(hs);
+            let template = v8::Local::new(hs, &templates[global_iface as usize]);
+            let global_template = template.instance_template(hs);
             let c = v8::Context::new(
                 hs,
                 v8::ContextOptions {
                     global_template: Some(global_template),
+                    global_object: window,
                     ..Default::default()
                 },
             );
@@ -3000,6 +3108,7 @@ pub(crate) fn build_context(
         fill_seam(scope, global);
     }
     add_wasm_streaming(scope, global);
+    add_temporal_now(scope, global);
     // Two handles, made while the isolate is locked: the engine's and the realm's.
     (
         v8::Global::new(scope, context),
@@ -3121,6 +3230,7 @@ pub(crate) fn new_realm(
             milestones: Default::default(),
             mutations: 0,
             collections: std::collections::HashMap::new(),
+            form_names: None,
             layout: None,
             viewport: cfg.viewport,
             screen: cfg.viewport,
@@ -3139,6 +3249,7 @@ pub(crate) fn new_realm(
             rejected: Vec::new(),
             dialog_return: Default::default(),
             media: Default::default(),
+            output_defaults: Default::default(),
             window_name: String::new(),
             canvases: Default::default(),
             tools: Vec::new(),
@@ -3153,6 +3264,7 @@ pub(crate) fn new_realm(
             opener: None,
             popups: Vec::new(),
             blocked: Vec::new(),
+            inline: None,
             sheets: Default::default(),
             refused: Default::default(),
             files: Default::default(),
@@ -3175,6 +3287,7 @@ pub(crate) fn new_realm(
             accept_dialogs: cfg.accept_dialogs,
             dialog_answer: None,
             observers: Vec::new(),
+            observed: None,
             observers_told: false,
             intersections: Vec::new(),
             scroll: crate::dom::scroll::ScrollState::default(),
