@@ -136,8 +136,9 @@ impl Engine {
         if self.exhausted() || self.entry(realm).is_none() {
             return self.finish(None);
         }
-        let (out, fired) =
-            self.guarded(|e| e.with_cx(realm, |cx| caught(cx, |tc| compile_run(tc, source))));
+        let (out, fired) = self.as_client(realm, |e| {
+            e.guarded(|e| e.with_cx(realm, |cx| caught(cx, |tc| compile_run(tc, source))))
+        });
         self.terminated(fired, "evaluate");
         self.finish(out)
     }
@@ -155,7 +156,7 @@ impl Engine {
             return self.finish(None);
         }
         let source = format!("({declaration}\n)");
-        let (out, fired) = self.guarded(|e| {
+        let call = |e: &mut Self| {
             e.with_held(realm, |cx, held| {
                 caught(cx, |tc| {
                     let f = compile_run(tc, &source)?;
@@ -196,7 +197,8 @@ impl Engine {
                     f.call(tc, recv, &values)
                 })
             })
-        });
+        };
+        let (out, fired) = self.as_client(realm, |e| e.guarded(call));
         self.terminated(fired, "callFunctionOn");
         self.finish(out)
     }

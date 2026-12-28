@@ -56,7 +56,8 @@ An inline `<img>` with nonempty `alt` and no source shows a square marker and it
 ## Not supported
 
 - **Workers and messaging:** shared, service and nested workers, `BroadcastChannel`, transferring anything but `ArrayBuffer`s and `ImageBitmap`s, `transferControlToOffscreen`.
-- **Frames:** a frame's own navigations, a new `src` after the load, `blob:` and `data:` documents. Frames load after the timers of the page. A page's content security policy is not enforced.
+- **Frames:** a frame's own navigations, a new `src` after the load, `blob:` and `data:` documents. Frames load after the timers of the page.
+- **Content security policy:** `style-src`, `font-src`, `media-src`, `frame-ancestors`, `sandbox`, trusted types, the own policy of a worker script, and sending reports. The rest [applies](@/docs/security.md#page-policy).
 - **Editing and clipboard:** IME composition, undo (`historyUndo`), formatting commands, `designMode`, `ClipboardItem`.
 - **Documents:** `document.write` after the page has loaded (it throws), XPath and XSLT, the Navigation API (routers fall back to `history`).
 - **Fonts:** pages are laid out and drawn with the [bundled fonts](#which-fonts-does-pageon-use). `document.fonts` reports them as loaded, a `FontFace` with a URL too; one made from bytes does not load, so that PDF.js draws its letters as shapes.

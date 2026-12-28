@@ -5,6 +5,8 @@
 
 use url::Url;
 
+use crate::csp::{Pass, Policies};
+
 /// `rel` tokens whose target is fetched or connected to soon.
 const RELS: [&str; 5] = [
     "stylesheet",
@@ -68,6 +70,8 @@ pub struct Preload {
     pub dest: crate::Dest,
     /// A module script (`type=module`): fetched in CORS mode.
     pub module: bool,
+    /// What vouches for a script.
+    pub pass: Pass,
 }
 
 /// Elements whose content is text, not markup (`noscript` too while scripts run).
@@ -79,7 +83,8 @@ const RAW: [&str; 9] = [
 /// `nomodule`, and module) a document's parser will fetch, in order: the requests it is
 /// worth sending before parsing. Comments, `<template>` and the content of raw-text elements
 /// are skipped, so a miss costs a request the page would not have sent only for odd markup.
-pub fn preloads(html: &str, url: &Url, scripting: bool) -> Vec<Preload> {
+/// Policies in `<meta>` join `policies`; scripts these refuse are left out.
+pub fn preloads(html: &str, url: &Url, scripting: bool, policies: &Policies) -> Vec<Preload> {
     let lower = html.to_ascii_lowercase();
     let mut base = url.clone();
     let mut based = false;
@@ -105,6 +110,13 @@ pub fn preloads(html: &str, url: &Url, scripting: bool) -> Vec<Preload> {
         let a: Vec<(String, String)> = attributes(&tag[name_end..]).collect();
         let get = |k: &str| a.iter().find(|(n, _)| n == k).map(|(_, v)| v.as_str());
         match name.as_str() {
+            "meta"
+                if get("http-equiv")
+                    .is_some_and(|e| e.trim().eq_ignore_ascii_case("content-security-policy")) =>
+            {
+                let text = get("content").unwrap_or_default();
+                policies.add_meta(&text.replace("&#39;", "'").replace("&#x27;", "'"), url);
+            }
             "base" if !based => {
                 if let Some(u) = get("href").and_then(|h| url.join(h.trim()).ok()) {
                     base = u;
@@ -121,6 +133,7 @@ pub fn preloads(html: &str, url: &Url, scripting: bool) -> Vec<Preload> {
                         url: u,
                         dest: crate::Dest::Style,
                         module: false,
+                        pass: Pass::default(),
                     });
                 }
             }
@@ -137,11 +150,21 @@ pub fn preloads(html: &str, url: &Url, scripting: bool) -> Vec<Preload> {
                 if (module || (classic && get("nomodule").is_none()))
                     && let Some(u) = get("src").and_then(|s| base.join(s.trim()).ok())
                 {
-                    out.push(Preload {
-                        url: u,
-                        dest: crate::Dest::Script,
-                        module,
-                    });
+                    let pass = Pass {
+                        nonce: get("nonce").map(str::to_string),
+                        integrity: get("integrity").map(str::to_string),
+                        parsed: true,
+                        trusted: false,
+                    };
+                    let dest = crate::Dest::Script;
+                    if policies.request(dest, &u, &u, &pass).is_empty() {
+                        out.push(Preload {
+                            url: u,
+                            dest,
+                            module,
+                            pass,
+                        });
+                    }
                 }
             }
             _ => {}
@@ -336,7 +359,7 @@ mod tests {
             <noscript><link rel=stylesheet href=ns.css></noscript>
             <textarea><script src=ta.js></script></textarea>"#;
         let got = |scripting| -> Vec<String> {
-            preloads(html, &base, scripting)
+            preloads(html, &base, scripting, &Policies::default())
                 .into_iter()
                 .map(|p| format!("{} {:?} {}", p.url, p.dest, p.module))
                 .collect()

@@ -501,7 +501,7 @@ pub(crate) fn blank_frame(cx: &mut Cx<'_, '_, '_>, owner: NodeId) -> Option<u32>
             navigator: st.navigator.clone(),
             viewport,
             stylesheets: Vec::new(),
-            client: st.client.clone(),
+            client: st.client.heir(),
             net: st.net.clone(),
             accept_dialogs: st.accept_dialogs,
             crypto_key,

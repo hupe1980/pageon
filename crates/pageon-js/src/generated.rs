@@ -204,6 +204,8 @@ pub enum Iface {
     Screen,
     /// `ScreenOrientation`.
     ScreenOrientation,
+    /// `SecurityPolicyViolationEvent`.
+    SecurityPolicyViolationEvent,
     /// `Selection`.
     Selection,
     /// `StaticRange`.
@@ -560,7 +562,7 @@ pub enum Iface {
 
 impl Iface {
     /// All interfaces.
-    pub const ALL: &'static [Iface] = &[Iface::AbortController, Iface::AbstractRange, Iface::AuthenticatorResponse, Iface::Blob, Iface::CSS, Iface::CSSRule, Iface::CSSRuleList, Iface::CSSStyleDeclaration, Iface::CSSStyleProperties, Iface::CanvasGradient, Iface::CanvasPattern, Iface::CanvasRenderingContext2D, Iface::CaretPosition, Iface::Credential, Iface::CredentialsContainer, Iface::Crypto, Iface::CryptoKey, Iface::CustomElementRegistry, Iface::CustomStateSet, Iface::DOMException, Iface::DOMImplementation, Iface::DOMParser, Iface::DOMRectList, Iface::DOMRectReadOnly, Iface::DOMStringMap, Iface::DOMTokenList, Iface::DataTransfer, Iface::DataTransferItem, Iface::DataTransferItemList, Iface::ElementInternals, Iface::Event, Iface::EventTarget, Iface::File, Iface::FileList, Iface::FileReader, Iface::FontFace, Iface::FontFaceSet, Iface::FormData, Iface::HTMLCollection, Iface::HTMLFormControlsCollection, Iface::HTMLOptionsCollection, Iface::HashChangeEvent, Iface::Headers, Iface::History, Iface::IdleDeadline, Iface::ImageBitmap, Iface::ImageData, Iface::IntersectionObserver, Iface::IntersectionObserverEntry, Iface::Location, Iface::MediaQueryList, Iface::MediaQueryListEvent, Iface::MessageChannel, Iface::MessageEvent, Iface::MessagePort, Iface::MimeType, Iface::MimeTypeArray, Iface::ModelContext, Iface::MutationObserver, Iface::MutationRecord, Iface::NamedNodeMap, Iface::Navigator, Iface::NavigatorUAData, Iface::Node, Iface::NodeFilter, Iface::NodeIterator, Iface::NodeList, Iface::Notification, Iface::OffscreenCanvas, Iface::OffscreenCanvasRenderingContext2D, Iface::Path2D, Iface::Performance, Iface::PerformanceEntry, Iface::PerformanceMark, Iface::PerformanceMeasure, Iface::PerformanceNavigation, Iface::PerformanceObserver, Iface::PerformanceObserverEntryList, Iface::PerformanceResourceTiming, Iface::PerformanceTiming, Iface::PermissionStatus, Iface::Permissions, Iface::Plugin, Iface::PluginArray, Iface::PopStateEvent, Iface::ProgressEvent, Iface::PromiseRejectionEvent, Iface::PublicKeyCredential, Iface::RadioNodeList, Iface::Range, Iface::Request, Iface::ResizeObserver, Iface::ResizeObserverEntry, Iface::ResizeObserverSize, Iface::Response, Iface::Screen, Iface::ScreenOrientation, Iface::Selection, Iface::StaticRange, Iface::Storage, Iface::StyleSheet, Iface::StyleSheetList, Iface::SubmitEvent, Iface::SubtleCrypto, Iface::TextDecoder, Iface::TextEncoder, Iface::TextMetrics, Iface::ToggleEvent, Iface::Tool, Iface::ToolActivatedEvent, Iface::ToolCancelEvent, Iface::ToolManager, Iface::TransitionEvent, Iface::TreeWalker, Iface::UIEvent, Iface::URL, Iface::URLSearchParams, Iface::UserActivation, Iface::ValidityState, Iface::VisualViewport, Iface::WebSocket, Iface::Window, Iface::Worker, Iface::WorkerGlobalScope, Iface::WorkerLocation, Iface::WorkerNavigator, Iface::XMLHttpRequestEventTarget, Iface::XMLSerializer, Iface::console, Iface::AbortSignal, Iface::AnimationEvent, Iface::Attr, Iface::AuthenticatorAssertionResponse, Iface::AuthenticatorAttestationResponse, Iface::CSSGroupingRule, Iface::CSSStyleRule, Iface::CSSStyleSheet, Iface::CharacterData, Iface::Clipboard, Iface::ClipboardEvent, Iface::CloseEvent, Iface::Comment, Iface::CustomEvent, Iface::DOMRect, Iface::DedicatedWorkerGlobalScope, Iface::Document, Iface::DocumentFragment, Iface::DocumentType, Iface::Element, Iface::ErrorEvent, Iface::EventSource, Iface::FocusEvent, Iface::HTMLDocument, Iface::HTMLElement, Iface::HTMLEmbedElement, Iface::HTMLFieldSetElement, Iface::HTMLFontElement, Iface::HTMLFormElement, Iface::HTMLFrameElement, Iface::HTMLFrameSetElement, Iface::HTMLHRElement, Iface::HTMLHeadElement, Iface::HTMLHeadingElement, Iface::HTMLHtmlElement, Iface::HTMLIFrameElement, Iface::HTMLImageElement, Iface::HTMLInputElement, Iface::HTMLLIElement, Iface::HTMLLabelElement, Iface::HTMLLegendElement, Iface::HTMLLinkElement, Iface::HTMLMapElement, Iface::HTMLMarqueeElement, Iface::HTMLMediaElement, Iface::HTMLMenuElement, Iface::HTMLMetaElement, Iface::HTMLMeterElement, Iface::HTMLModElement, Iface::HTMLOListElement, Iface::HTMLObjectElement, Iface::HTMLOptGroupElement, Iface::HTMLOptionElement, Iface::HTMLOutputElement, Iface::HTMLParagraphElement, Iface::HTMLParamElement, Iface::HTMLPictureElement, Iface::HTMLPreElement, Iface::HTMLProgressElement, Iface::HTMLQuoteElement, Iface::HTMLScriptElement, Iface::HTMLSelectElement, Iface::HTMLSelectedContentElement, Iface::HTMLSlotElement, Iface::HTMLSourceElement, Iface::HTMLSpanElement, Iface::HTMLStyleElement, Iface::HTMLTableCaptionElement, Iface::HTMLTableCellElement, Iface::HTMLTableColElement, Iface::HTMLTableElement, Iface::HTMLTableRowElement, Iface::HTMLTableSectionElement, Iface::HTMLTemplateElement, Iface::HTMLTextAreaElement, Iface::HTMLTimeElement, Iface::HTMLTitleElement, Iface::HTMLTrackElement, Iface::HTMLUListElement, Iface::HTMLUnknownElement, Iface::HTMLVideoElement, Iface::InputEvent, Iface::KeyboardEvent, Iface::MouseEvent, Iface::PerformanceNavigationTiming, Iface::PointerEvent, Iface::ProcessingInstruction, Iface::SVGElement, Iface::SVGGradientElement, Iface::SVGGraphicsElement, Iface::SVGImageElement, Iface::SVGLinearGradientElement, Iface::SVGMarkerElement, Iface::SVGMetadataElement, Iface::SVGPatternElement, Iface::SVGRadialGradientElement, Iface::SVGSVGElement, Iface::SVGStopElement, Iface::SVGStyleElement, Iface::SVGSwitchElement, Iface::SVGSymbolElement, Iface::SVGTextContentElement, Iface::SVGTextPathElement, Iface::SVGTextPositioningElement, Iface::SVGTitleElement, Iface::SVGUseElement, Iface::SVGViewElement, Iface::ShadowRoot, Iface::Text, Iface::WheelEvent, Iface::XMLDocument, Iface::XMLHttpRequest, Iface::CDATASection, Iface::DragEvent, Iface::HTMLAnchorElement, Iface::HTMLAreaElement, Iface::HTMLAudioElement, Iface::HTMLBRElement, Iface::HTMLBaseElement, Iface::HTMLBodyElement, Iface::HTMLButtonElement, Iface::HTMLCanvasElement, Iface::HTMLDListElement, Iface::HTMLDataElement, Iface::HTMLDataListElement, Iface::HTMLDetailsElement, Iface::HTMLDialogElement, Iface::HTMLDirectoryElement, Iface::HTMLDivElement, Iface::SVGAElement, Iface::SVGDefsElement, Iface::SVGDescElement, Iface::SVGForeignObjectElement, Iface::SVGGElement, Iface::SVGGeometryElement, Iface::SVGLineElement, Iface::SVGPathElement, Iface::SVGPolygonElement, Iface::SVGPolylineElement, Iface::SVGRectElement, Iface::SVGTSpanElement, Iface::SVGTextElement, Iface::SVGCircleElement, Iface::SVGEllipseElement];
+    pub const ALL: &'static [Iface] = &[Iface::AbortController, Iface::AbstractRange, Iface::AuthenticatorResponse, Iface::Blob, Iface::CSS, Iface::CSSRule, Iface::CSSRuleList, Iface::CSSStyleDeclaration, Iface::CSSStyleProperties, Iface::CanvasGradient, Iface::CanvasPattern, Iface::CanvasRenderingContext2D, Iface::CaretPosition, Iface::Credential, Iface::CredentialsContainer, Iface::Crypto, Iface::CryptoKey, Iface::CustomElementRegistry, Iface::CustomStateSet, Iface::DOMException, Iface::DOMImplementation, Iface::DOMParser, Iface::DOMRectList, Iface::DOMRectReadOnly, Iface::DOMStringMap, Iface::DOMTokenList, Iface::DataTransfer, Iface::DataTransferItem, Iface::DataTransferItemList, Iface::ElementInternals, Iface::Event, Iface::EventTarget, Iface::File, Iface::FileList, Iface::FileReader, Iface::FontFace, Iface::FontFaceSet, Iface::FormData, Iface::HTMLCollection, Iface::HTMLFormControlsCollection, Iface::HTMLOptionsCollection, Iface::HashChangeEvent, Iface::Headers, Iface::History, Iface::IdleDeadline, Iface::ImageBitmap, Iface::ImageData, Iface::IntersectionObserver, Iface::IntersectionObserverEntry, Iface::Location, Iface::MediaQueryList, Iface::MediaQueryListEvent, Iface::MessageChannel, Iface::MessageEvent, Iface::MessagePort, Iface::MimeType, Iface::MimeTypeArray, Iface::ModelContext, Iface::MutationObserver, Iface::MutationRecord, Iface::NamedNodeMap, Iface::Navigator, Iface::NavigatorUAData, Iface::Node, Iface::NodeFilter, Iface::NodeIterator, Iface::NodeList, Iface::Notification, Iface::OffscreenCanvas, Iface::OffscreenCanvasRenderingContext2D, Iface::Path2D, Iface::Performance, Iface::PerformanceEntry, Iface::PerformanceMark, Iface::PerformanceMeasure, Iface::PerformanceNavigation, Iface::PerformanceObserver, Iface::PerformanceObserverEntryList, Iface::PerformanceResourceTiming, Iface::PerformanceTiming, Iface::PermissionStatus, Iface::Permissions, Iface::Plugin, Iface::PluginArray, Iface::PopStateEvent, Iface::ProgressEvent, Iface::PromiseRejectionEvent, Iface::PublicKeyCredential, Iface::RadioNodeList, Iface::Range, Iface::Request, Iface::ResizeObserver, Iface::ResizeObserverEntry, Iface::ResizeObserverSize, Iface::Response, Iface::Screen, Iface::ScreenOrientation, Iface::SecurityPolicyViolationEvent, Iface::Selection, Iface::StaticRange, Iface::Storage, Iface::StyleSheet, Iface::StyleSheetList, Iface::SubmitEvent, Iface::SubtleCrypto, Iface::TextDecoder, Iface::TextEncoder, Iface::TextMetrics, Iface::ToggleEvent, Iface::Tool, Iface::ToolActivatedEvent, Iface::ToolCancelEvent, Iface::ToolManager, Iface::TransitionEvent, Iface::TreeWalker, Iface::UIEvent, Iface::URL, Iface::URLSearchParams, Iface::UserActivation, Iface::ValidityState, Iface::VisualViewport, Iface::WebSocket, Iface::Window, Iface::Worker, Iface::WorkerGlobalScope, Iface::WorkerLocation, Iface::WorkerNavigator, Iface::XMLHttpRequestEventTarget, Iface::XMLSerializer, Iface::console, Iface::AbortSignal, Iface::AnimationEvent, Iface::Attr, Iface::AuthenticatorAssertionResponse, Iface::AuthenticatorAttestationResponse, Iface::CSSGroupingRule, Iface::CSSStyleRule, Iface::CSSStyleSheet, Iface::CharacterData, Iface::Clipboard, Iface::ClipboardEvent, Iface::CloseEvent, Iface::Comment, Iface::CustomEvent, Iface::DOMRect, Iface::DedicatedWorkerGlobalScope, Iface::Document, Iface::DocumentFragment, Iface::DocumentType, Iface::Element, Iface::ErrorEvent, Iface::EventSource, Iface::FocusEvent, Iface::HTMLDocument, Iface::HTMLElement, Iface::HTMLEmbedElement, Iface::HTMLFieldSetElement, Iface::HTMLFontElement, Iface::HTMLFormElement, Iface::HTMLFrameElement, Iface::HTMLFrameSetElement, Iface::HTMLHRElement, Iface::HTMLHeadElement, Iface::HTMLHeadingElement, Iface::HTMLHtmlElement, Iface::HTMLIFrameElement, Iface::HTMLImageElement, Iface::HTMLInputElement, Iface::HTMLLIElement, Iface::HTMLLabelElement, Iface::HTMLLegendElement, Iface::HTMLLinkElement, Iface::HTMLMapElement, Iface::HTMLMarqueeElement, Iface::HTMLMediaElement, Iface::HTMLMenuElement, Iface::HTMLMetaElement, Iface::HTMLMeterElement, Iface::HTMLModElement, Iface::HTMLOListElement, Iface::HTMLObjectElement, Iface::HTMLOptGroupElement, Iface::HTMLOptionElement, Iface::HTMLOutputElement, Iface::HTMLParagraphElement, Iface::HTMLParamElement, Iface::HTMLPictureElement, Iface::HTMLPreElement, Iface::HTMLProgressElement, Iface::HTMLQuoteElement, Iface::HTMLScriptElement, Iface::HTMLSelectElement, Iface::HTMLSelectedContentElement, Iface::HTMLSlotElement, Iface::HTMLSourceElement, Iface::HTMLSpanElement, Iface::HTMLStyleElement, Iface::HTMLTableCaptionElement, Iface::HTMLTableCellElement, Iface::HTMLTableColElement, Iface::HTMLTableElement, Iface::HTMLTableRowElement, Iface::HTMLTableSectionElement, Iface::HTMLTemplateElement, Iface::HTMLTextAreaElement, Iface::HTMLTimeElement, Iface::HTMLTitleElement, Iface::HTMLTrackElement, Iface::HTMLUListElement, Iface::HTMLUnknownElement, Iface::HTMLVideoElement, Iface::InputEvent, Iface::KeyboardEvent, Iface::MouseEvent, Iface::PerformanceNavigationTiming, Iface::PointerEvent, Iface::ProcessingInstruction, Iface::SVGElement, Iface::SVGGradientElement, Iface::SVGGraphicsElement, Iface::SVGImageElement, Iface::SVGLinearGradientElement, Iface::SVGMarkerElement, Iface::SVGMetadataElement, Iface::SVGPatternElement, Iface::SVGRadialGradientElement, Iface::SVGSVGElement, Iface::SVGStopElement, Iface::SVGStyleElement, Iface::SVGSwitchElement, Iface::SVGSymbolElement, Iface::SVGTextContentElement, Iface::SVGTextPathElement, Iface::SVGTextPositioningElement, Iface::SVGTitleElement, Iface::SVGUseElement, Iface::SVGViewElement, Iface::ShadowRoot, Iface::Text, Iface::WheelEvent, Iface::XMLDocument, Iface::XMLHttpRequest, Iface::CDATASection, Iface::DragEvent, Iface::HTMLAnchorElement, Iface::HTMLAreaElement, Iface::HTMLAudioElement, Iface::HTMLBRElement, Iface::HTMLBaseElement, Iface::HTMLBodyElement, Iface::HTMLButtonElement, Iface::HTMLCanvasElement, Iface::HTMLDListElement, Iface::HTMLDataElement, Iface::HTMLDataListElement, Iface::HTMLDetailsElement, Iface::HTMLDialogElement, Iface::HTMLDirectoryElement, Iface::HTMLDivElement, Iface::SVGAElement, Iface::SVGDefsElement, Iface::SVGDescElement, Iface::SVGForeignObjectElement, Iface::SVGGElement, Iface::SVGGeometryElement, Iface::SVGLineElement, Iface::SVGPathElement, Iface::SVGPolygonElement, Iface::SVGPolylineElement, Iface::SVGRectElement, Iface::SVGTSpanElement, Iface::SVGTextElement, Iface::SVGCircleElement, Iface::SVGEllipseElement];
 
     /// The interface name.
     pub fn name(self) -> &'static str {
@@ -662,6 +664,7 @@ impl Iface {
             Iface::Response => "Response",
             Iface::Screen => "Screen",
             Iface::ScreenOrientation => "ScreenOrientation",
+            Iface::SecurityPolicyViolationEvent => "SecurityPolicyViolationEvent",
             Iface::Selection => "Selection",
             Iface::StaticRange => "StaticRange",
             Iface::Storage => "Storage",
@@ -941,6 +944,7 @@ impl Iface {
             Iface::Response => None,
             Iface::Screen => None,
             Iface::ScreenOrientation => Some(Iface::EventTarget),
+            Iface::SecurityPolicyViolationEvent => Some(Iface::Event),
             Iface::Selection => None,
             Iface::StaticRange => Some(Iface::AbstractRange),
             Iface::Storage => None,
@@ -10610,6 +10614,126 @@ fn set__ScreenOrientation__onchange(scope: &mut v8::PinScope, args: v8::Function
         let v = cv::opt_value(cx, args.get(0));
         cv::handler_set(cx, this, "change", v)?;
         cx.ret(())
+    });
+}
+
+#[allow(non_snake_case, unused_variables, clippy::let_unit_value, clippy::unit_arg)]
+fn get__SecurityPolicyViolationEvent__documentURI(scope: &mut v8::PinScope, args: v8::FunctionCallbackArguments, mut rv: v8::ReturnValue) {
+    cv::call(scope, &args, &mut rv, |cx, args| {
+        let this = cx.this(args, Iface::SecurityPolicyViolationEvent)?;
+        let r: String = crate::dom::security_policy_violation_event::get_document_uri(cx, this)?;
+        cx.ret(r)
+    });
+}
+
+#[allow(non_snake_case, unused_variables, clippy::let_unit_value, clippy::unit_arg)]
+fn get__SecurityPolicyViolationEvent__referrer(scope: &mut v8::PinScope, args: v8::FunctionCallbackArguments, mut rv: v8::ReturnValue) {
+    cv::call(scope, &args, &mut rv, |cx, args| {
+        let this = cx.this(args, Iface::SecurityPolicyViolationEvent)?;
+        let r: String = crate::dom::security_policy_violation_event::get_referrer(cx, this)?;
+        cx.ret(r)
+    });
+}
+
+#[allow(non_snake_case, unused_variables, clippy::let_unit_value, clippy::unit_arg)]
+fn get__SecurityPolicyViolationEvent__blockedURI(scope: &mut v8::PinScope, args: v8::FunctionCallbackArguments, mut rv: v8::ReturnValue) {
+    cv::call(scope, &args, &mut rv, |cx, args| {
+        let this = cx.this(args, Iface::SecurityPolicyViolationEvent)?;
+        let r: String = crate::dom::security_policy_violation_event::get_blocked_uri(cx, this)?;
+        cx.ret(r)
+    });
+}
+
+#[allow(non_snake_case, unused_variables, clippy::let_unit_value, clippy::unit_arg)]
+fn get__SecurityPolicyViolationEvent__effectiveDirective(scope: &mut v8::PinScope, args: v8::FunctionCallbackArguments, mut rv: v8::ReturnValue) {
+    cv::call(scope, &args, &mut rv, |cx, args| {
+        let this = cx.this(args, Iface::SecurityPolicyViolationEvent)?;
+        let r: String = crate::dom::security_policy_violation_event::get_effective_directive(cx, this)?;
+        cx.ret(r)
+    });
+}
+
+#[allow(non_snake_case, unused_variables, clippy::let_unit_value, clippy::unit_arg)]
+fn get__SecurityPolicyViolationEvent__violatedDirective(scope: &mut v8::PinScope, args: v8::FunctionCallbackArguments, mut rv: v8::ReturnValue) {
+    cv::call(scope, &args, &mut rv, |cx, args| {
+        let this = cx.this(args, Iface::SecurityPolicyViolationEvent)?;
+        let r: String = crate::dom::security_policy_violation_event::get_violated_directive(cx, this)?;
+        cx.ret(r)
+    });
+}
+
+#[allow(non_snake_case, unused_variables, clippy::let_unit_value, clippy::unit_arg)]
+fn get__SecurityPolicyViolationEvent__originalPolicy(scope: &mut v8::PinScope, args: v8::FunctionCallbackArguments, mut rv: v8::ReturnValue) {
+    cv::call(scope, &args, &mut rv, |cx, args| {
+        let this = cx.this(args, Iface::SecurityPolicyViolationEvent)?;
+        let r: String = crate::dom::security_policy_violation_event::get_original_policy(cx, this)?;
+        cx.ret(r)
+    });
+}
+
+#[allow(non_snake_case, unused_variables, clippy::let_unit_value, clippy::unit_arg)]
+fn get__SecurityPolicyViolationEvent__sourceFile(scope: &mut v8::PinScope, args: v8::FunctionCallbackArguments, mut rv: v8::ReturnValue) {
+    cv::call(scope, &args, &mut rv, |cx, args| {
+        let this = cx.this(args, Iface::SecurityPolicyViolationEvent)?;
+        let r: String = crate::dom::security_policy_violation_event::get_source_file(cx, this)?;
+        cx.ret(r)
+    });
+}
+
+#[allow(non_snake_case, unused_variables, clippy::let_unit_value, clippy::unit_arg)]
+fn get__SecurityPolicyViolationEvent__sample(scope: &mut v8::PinScope, args: v8::FunctionCallbackArguments, mut rv: v8::ReturnValue) {
+    cv::call(scope, &args, &mut rv, |cx, args| {
+        let this = cx.this(args, Iface::SecurityPolicyViolationEvent)?;
+        let r: String = crate::dom::security_policy_violation_event::get_sample(cx, this)?;
+        cx.ret(r)
+    });
+}
+
+#[allow(non_snake_case, unused_variables, clippy::let_unit_value, clippy::unit_arg)]
+fn get__SecurityPolicyViolationEvent__disposition(scope: &mut v8::PinScope, args: v8::FunctionCallbackArguments, mut rv: v8::ReturnValue) {
+    cv::call(scope, &args, &mut rv, |cx, args| {
+        let this = cx.this(args, Iface::SecurityPolicyViolationEvent)?;
+        let r: String = crate::dom::security_policy_violation_event::get_disposition(cx, this)?;
+        cx.ret(r)
+    });
+}
+
+#[allow(non_snake_case, unused_variables, clippy::let_unit_value, clippy::unit_arg)]
+fn get__SecurityPolicyViolationEvent__statusCode(scope: &mut v8::PinScope, args: v8::FunctionCallbackArguments, mut rv: v8::ReturnValue) {
+    cv::call(scope, &args, &mut rv, |cx, args| {
+        let this = cx.this(args, Iface::SecurityPolicyViolationEvent)?;
+        let r: u16 = crate::dom::security_policy_violation_event::get_status_code(cx, this)?;
+        cx.ret(r)
+    });
+}
+
+#[allow(non_snake_case, unused_variables, clippy::let_unit_value, clippy::unit_arg)]
+fn get__SecurityPolicyViolationEvent__lineNumber(scope: &mut v8::PinScope, args: v8::FunctionCallbackArguments, mut rv: v8::ReturnValue) {
+    cv::call(scope, &args, &mut rv, |cx, args| {
+        let this = cx.this(args, Iface::SecurityPolicyViolationEvent)?;
+        let r: u32 = crate::dom::security_policy_violation_event::get_line_number(cx, this)?;
+        cx.ret(r)
+    });
+}
+
+#[allow(non_snake_case, unused_variables, clippy::let_unit_value, clippy::unit_arg)]
+fn get__SecurityPolicyViolationEvent__columnNumber(scope: &mut v8::PinScope, args: v8::FunctionCallbackArguments, mut rv: v8::ReturnValue) {
+    cv::call(scope, &args, &mut rv, |cx, args| {
+        let this = cx.this(args, Iface::SecurityPolicyViolationEvent)?;
+        let r: u32 = crate::dom::security_policy_violation_event::get_column_number(cx, this)?;
+        cx.ret(r)
+    });
+}
+
+#[allow(non_snake_case, unused_variables, clippy::let_unit_value, clippy::unit_arg)]
+fn ctor__SecurityPolicyViolationEvent(scope: &mut v8::PinScope, args: v8::FunctionCallbackArguments, mut rv: v8::ReturnValue) {
+    cv::call(scope, &args, &mut rv, |cx, args| {
+        if args.new_target().is_undefined() { return Err(cv::Error::Type("Failed to construct 'SecurityPolicyViolationEvent': Please use the 'new' operator.".into())); }
+        if args.length() <= 0 { return Err(cv::Error::args("SecurityPolicyViolationEvent constructor", 0)); }
+        let a0: String = { let v = args.get(0); cv::string(cx, v)? };
+        let a1: SecurityPolicyViolationEventInit = { let v = args.get(1); if v.is_undefined() { SecurityPolicyViolationEventInit::default() } else { dict_security_policy_violation_event_init(cx, v)? } };
+        let r: Obj = crate::dom::security_policy_violation_event::constructor(cx, a0, a1)?;
+        cx.constructed(args, r)
     });
 }
 
@@ -40014,6 +40138,87 @@ fn dict_scroll_to_options(cx: &mut Cx<'_, '_, '_>, v: v8::Local<'_, v8::Value>) 
     Ok(d)
 }
 
+/// The `SecurityPolicyViolationEventInit` dictionary.
+#[derive(Debug, Clone)]
+#[allow(missing_docs)]
+pub struct SecurityPolicyViolationEventInit {
+    /// `blockedURI`.
+    pub blocked_uri: String,
+    /// `bubbles`.
+    pub bubbles: bool,
+    /// `cancelable`.
+    pub cancelable: bool,
+    /// `columnNumber`.
+    pub column_number: u32,
+    /// `composed`.
+    pub composed: bool,
+    /// `disposition`.
+    pub disposition: String,
+    /// `documentURI`.
+    pub document_uri: String,
+    /// `effectiveDirective`.
+    pub effective_directive: String,
+    /// `lineNumber`.
+    pub line_number: u32,
+    /// `originalPolicy`.
+    pub original_policy: String,
+    /// `referrer`.
+    pub referrer: String,
+    /// `sample`.
+    pub sample: String,
+    /// `sourceFile`.
+    pub source_file: String,
+    /// `statusCode`.
+    pub status_code: u16,
+    /// `violatedDirective`.
+    pub violated_directive: String,
+}
+
+impl Default for SecurityPolicyViolationEventInit {
+    fn default() -> Self {
+        Self {
+            blocked_uri: "".to_string(),
+            bubbles: false,
+            cancelable: false,
+            column_number: 0,
+            composed: false,
+            disposition: "enforce".to_string(),
+            document_uri: "".to_string(),
+            effective_directive: "".to_string(),
+            line_number: 0,
+            original_policy: "".to_string(),
+            referrer: "".to_string(),
+            sample: "".to_string(),
+            source_file: "".to_string(),
+            status_code: 0,
+            violated_directive: "".to_string(),
+        }
+    }
+}
+
+#[allow(unused_variables, unused_mut, clippy::all)]
+fn dict_security_policy_violation_event_init(cx: &mut Cx<'_, '_, '_>, v: v8::Local<'_, v8::Value>) -> R<SecurityPolicyViolationEventInit> {
+    let mut d = SecurityPolicyViolationEventInit::default();
+    if v.is_null_or_undefined() { return Ok(d); }
+    let obj = cv::object(cx, v, "SecurityPolicyViolationEventInit")?;
+    { let v = cv::get(cx, obj, "blockedURI")?; if !v.is_undefined() { d.blocked_uri = cv::string(cx, v)?; } }
+    { let v = cv::get(cx, obj, "bubbles")?; if !v.is_undefined() { d.bubbles = cv::boolean(cx, v); } }
+    { let v = cv::get(cx, obj, "cancelable")?; if !v.is_undefined() { d.cancelable = cv::boolean(cx, v); } }
+    { let v = cv::get(cx, obj, "columnNumber")?; if !v.is_undefined() { d.column_number = cv::int::<u32>(cx, v)?; } }
+    { let v = cv::get(cx, obj, "composed")?; if !v.is_undefined() { d.composed = cv::boolean(cx, v); } }
+    { let v = cv::get(cx, obj, "disposition")?; if !v.is_undefined() { d.disposition = cv::string(cx, v)?; } }
+    { let v = cv::get(cx, obj, "documentURI")?; if !v.is_undefined() { d.document_uri = cv::string(cx, v)?; } }
+    { let v = cv::get(cx, obj, "effectiveDirective")?; if !v.is_undefined() { d.effective_directive = cv::string(cx, v)?; } }
+    { let v = cv::get(cx, obj, "lineNumber")?; if !v.is_undefined() { d.line_number = cv::int::<u32>(cx, v)?; } }
+    { let v = cv::get(cx, obj, "originalPolicy")?; if !v.is_undefined() { d.original_policy = cv::string(cx, v)?; } }
+    { let v = cv::get(cx, obj, "referrer")?; if !v.is_undefined() { d.referrer = cv::string(cx, v)?; } }
+    { let v = cv::get(cx, obj, "sample")?; if !v.is_undefined() { d.sample = cv::string(cx, v)?; } }
+    { let v = cv::get(cx, obj, "sourceFile")?; if !v.is_undefined() { d.source_file = cv::string(cx, v)?; } }
+    { let v = cv::get(cx, obj, "statusCode")?; if !v.is_undefined() { d.status_code = cv::int::<u16>(cx, v)?; } }
+    { let v = cv::get(cx, obj, "violatedDirective")?; if !v.is_undefined() { d.violated_directive = cv::string(cx, v)?; } }
+    Ok(d)
+}
+
 /// The `ShadowRootInit` dictionary.
 #[derive(Debug, Clone)]
 #[allow(missing_docs)]
@@ -41773,6 +41978,19 @@ pub fn external_refs(out: &mut Vec<v8::ExternalReference>) {
     out.push(v8::ExternalReference { function: get__ScreenOrientation__angle.map_fn_to() });
     out.push(v8::ExternalReference { function: get__ScreenOrientation__onchange.map_fn_to() });
     out.push(v8::ExternalReference { function: set__ScreenOrientation__onchange.map_fn_to() });
+    out.push(v8::ExternalReference { function: get__SecurityPolicyViolationEvent__documentURI.map_fn_to() });
+    out.push(v8::ExternalReference { function: get__SecurityPolicyViolationEvent__referrer.map_fn_to() });
+    out.push(v8::ExternalReference { function: get__SecurityPolicyViolationEvent__blockedURI.map_fn_to() });
+    out.push(v8::ExternalReference { function: get__SecurityPolicyViolationEvent__effectiveDirective.map_fn_to() });
+    out.push(v8::ExternalReference { function: get__SecurityPolicyViolationEvent__violatedDirective.map_fn_to() });
+    out.push(v8::ExternalReference { function: get__SecurityPolicyViolationEvent__originalPolicy.map_fn_to() });
+    out.push(v8::ExternalReference { function: get__SecurityPolicyViolationEvent__sourceFile.map_fn_to() });
+    out.push(v8::ExternalReference { function: get__SecurityPolicyViolationEvent__sample.map_fn_to() });
+    out.push(v8::ExternalReference { function: get__SecurityPolicyViolationEvent__disposition.map_fn_to() });
+    out.push(v8::ExternalReference { function: get__SecurityPolicyViolationEvent__statusCode.map_fn_to() });
+    out.push(v8::ExternalReference { function: get__SecurityPolicyViolationEvent__lineNumber.map_fn_to() });
+    out.push(v8::ExternalReference { function: get__SecurityPolicyViolationEvent__columnNumber.map_fn_to() });
+    out.push(v8::ExternalReference { function: ctor__SecurityPolicyViolationEvent.map_fn_to() });
     out.push(v8::ExternalReference { function: get__Selection__anchorNode.map_fn_to() });
     out.push(v8::ExternalReference { function: get__Selection__anchorOffset.map_fn_to() });
     out.push(v8::ExternalReference { function: get__Selection__focusNode.map_fn_to() });
@@ -46221,6 +46439,27 @@ pub fn templates(scope: &mut v8::PinScope<'_, '_, ()>) -> Vec<v8::Global<v8::Fun
         crate::dom::hooks::template(scope, Iface::ScreenOrientation, f);
         out.push(v8::Global::new(scope, f));
     }
+    { // SecurityPolicyViolationEvent
+        let f = cv::interface(scope, "SecurityPolicyViolationEvent", ctor__SecurityPolicyViolationEvent);
+        f.inherit(v8::Local::new(scope, &out[Iface::Event as usize]));
+        let inst = f.instance_template(scope);
+        inst.set_internal_field_count(cv::FIELDS);
+        let proto = f.prototype_template(scope);
+        cv::accessor(scope, proto, "documentURI", get__SecurityPolicyViolationEvent__documentURI, None);
+        cv::accessor(scope, proto, "referrer", get__SecurityPolicyViolationEvent__referrer, None);
+        cv::accessor(scope, proto, "blockedURI", get__SecurityPolicyViolationEvent__blockedURI, None);
+        cv::accessor(scope, proto, "effectiveDirective", get__SecurityPolicyViolationEvent__effectiveDirective, None);
+        cv::accessor(scope, proto, "violatedDirective", get__SecurityPolicyViolationEvent__violatedDirective, None);
+        cv::accessor(scope, proto, "originalPolicy", get__SecurityPolicyViolationEvent__originalPolicy, None);
+        cv::accessor(scope, proto, "sourceFile", get__SecurityPolicyViolationEvent__sourceFile, None);
+        cv::accessor(scope, proto, "sample", get__SecurityPolicyViolationEvent__sample, None);
+        cv::accessor(scope, proto, "disposition", get__SecurityPolicyViolationEvent__disposition, None);
+        cv::accessor(scope, proto, "statusCode", get__SecurityPolicyViolationEvent__statusCode, None);
+        cv::accessor(scope, proto, "lineNumber", get__SecurityPolicyViolationEvent__lineNumber, None);
+        cv::accessor(scope, proto, "columnNumber", get__SecurityPolicyViolationEvent__columnNumber, None);
+        crate::dom::hooks::template(scope, Iface::SecurityPolicyViolationEvent, f);
+        out.push(v8::Global::new(scope, f));
+    }
     { // Selection
         let f = cv::interface(scope, "Selection", cv::illegal_constructor);
         let inst = f.instance_template(scope);
@@ -49679,6 +49918,7 @@ pub fn expose(scope: &mut v8::PinScope<'_, '_>, global: v8::Local<'_, v8::Object
     cv::expose(scope, global, &t[Iface::Response as usize], "Response");
     cv::expose(scope, global, &t[Iface::Screen as usize], "Screen");
     cv::expose(scope, global, &t[Iface::ScreenOrientation as usize], "ScreenOrientation");
+    cv::expose(scope, global, &t[Iface::SecurityPolicyViolationEvent as usize], "SecurityPolicyViolationEvent");
     cv::expose(scope, global, &t[Iface::Selection as usize], "Selection");
     cv::expose(scope, global, &t[Iface::StaticRange as usize], "StaticRange");
     cv::expose(scope, global, &t[Iface::Storage as usize], "Storage");
@@ -49897,6 +50137,7 @@ pub fn expose_worker(scope: &mut v8::PinScope<'_, '_>, global: v8::Local<'_, v8:
     cv::expose(scope, global, &t[Iface::PromiseRejectionEvent as usize], "PromiseRejectionEvent");
     cv::expose(scope, global, &t[Iface::Request as usize], "Request");
     cv::expose(scope, global, &t[Iface::Response as usize], "Response");
+    cv::expose(scope, global, &t[Iface::SecurityPolicyViolationEvent as usize], "SecurityPolicyViolationEvent");
     cv::expose(scope, global, &t[Iface::SubtleCrypto as usize], "SubtleCrypto");
     cv::expose(scope, global, &t[Iface::TextDecoder as usize], "TextDecoder");
     cv::expose(scope, global, &t[Iface::TextEncoder as usize], "TextEncoder");

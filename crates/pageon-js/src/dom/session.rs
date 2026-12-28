@@ -559,13 +559,7 @@ pub mod history {
     pub fn go(cx: &mut Cx<'_, '_, '_>, _this: Obj, delta: i32) -> R<()> {
         if delta == 0 {
             let url = cx.st().url.clone();
-            cx.st().navigation = Some(crate::realm::NavRequest {
-                url,
-                method: "GET".into(),
-                body: Vec::new(),
-                content_type: None,
-                replace: true,
-            });
+            cx.st().navigation = Some(crate::realm::NavRequest::get(url, true));
         } else {
             cx.st().history.ops.push(HistoryOp::Traverse(delta));
         }

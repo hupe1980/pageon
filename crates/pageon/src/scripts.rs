@@ -8,6 +8,7 @@ use std::rc::Rc;
 
 use pageon_dom::{Dom, NodeData, NodeId, ParseOptions, Parser, Step, encoding};
 use pageon_env::Env;
+use pageon_js::policy::{pass_of, read_head};
 use pageon_js::realm::Target;
 use pageon_js::{Engine, Limits, PageError, PageErrorKind, RealmConfig, ScriptKind};
 use pageon_layout::Stylesheet;
@@ -144,10 +145,12 @@ impl Run<'_> {
     }
 
     /// Fetches an external script's text.
-    fn fetch_script(&mut self, url: &Url) -> Option<String> {
-        let req = FetchRequest::subresource(url.clone(), Dest::Script, self.client.clone());
+    fn fetch_script(&mut self, url: &Url, node: NodeId) -> Option<String> {
+        let mut req = FetchRequest::subresource(url.clone(), Dest::Script, self.client.clone());
+        req.pass = pass_of(&self.dom.borrow(), node, true);
         let res = self.net.borrow_mut().fetch(self.env, req, self.now);
         match res {
+            Err(e) if e.by_policy() => None,
             Ok(r) if (200..300).contains(&r.status) => {
                 let charset = r
                     .header("content-type")
@@ -176,8 +179,25 @@ impl Run<'_> {
         }
     }
 
+    /// Fetches and runs the external classic script `node`, then tells the element how it went.
+    fn external(&mut self, url: &Url, node: NodeId) {
+        let code = self.fetch_script(url, node);
+        let mut engine = self.engine.borrow_mut();
+        if let Some(code) = &code {
+            engine.run_script(self.realm, code, url.as_str(), Some(node));
+        }
+        let kind = if code.is_some() { "load" } else { "error" };
+        engine.fire(self.realm, Target::Node(node), kind, false);
+    }
+
+    /// Applies what the parsed `<head>` says of the document's policies.
+    fn read_head(&self) {
+        read_head(&mut self.dom.borrow_mut(), &self.client);
+    }
+
     /// A script element reached by the parser.
     fn script(&mut self, node: NodeId) {
+        self.read_head();
         let (k, src, deferred, text, started, nomodule) = {
             let dom = self.dom.borrow();
             let Some(n) = dom.get(node) else { return };
@@ -229,6 +249,8 @@ impl Run<'_> {
             }
             None => None,
         };
+        let pass = pass_of(&self.dom.borrow(), node, true);
+        let may_run = |text: &str| self.engine.borrow().may_run(self.realm, text, &pass);
         match k {
             ScriptKind::Data => {}
             // Module-supporting browsers skip `nomodule` scripts (the legacy bundle).
@@ -246,10 +268,11 @@ impl Run<'_> {
                     "External import maps are not supported",
                     url.as_str(),
                 ),
-                None => self
+                None if may_run(&text) => self
                     .engine
                     .borrow_mut()
                     .register_import_map(self.realm, &text),
+                None => {}
             },
             ScriptKind::Classic => match joined {
                 Some(url) => {
@@ -257,16 +280,10 @@ impl Run<'_> {
                         self.deferred.push(Deferred::Classic(node, url));
                     } else {
                         self.sync_stylesheets();
-                        if let Some(code) = self.fetch_script(&url) {
-                            self.engine.borrow_mut().run_script(
-                                self.realm,
-                                &code,
-                                url.as_str(),
-                                Some(node),
-                            );
-                        }
+                        self.external(&url, node);
                     }
                 }
+                None if !may_run(&text) => {}
                 None => {
                     self.inline += 1;
                     self.sync_stylesheets();
@@ -431,12 +448,10 @@ pub(crate) fn run(
         let (engine, realm) = realm(dom, client, env, net, &options, &start, (&doc_url, &origin))?;
         // Client init scripts, before any of the document's own.
         for s in &init {
-            engine.borrow_mut().run_script(
-                realm,
-                &s.source,
-                &format!("pageon-init-script-{}", s.id),
-                None,
-            );
+            let name = format!("pageon-init-script-{}", s.id);
+            engine
+                .borrow_mut()
+                .as_client(realm, |e| e.run_script(realm, &s.source, &name, None));
         }
         Ok(Run {
             engine,
@@ -476,6 +491,7 @@ pub(crate) fn run(
         }
     }
     drop(parser.finish());
+    read_head(&mut dom.borrow_mut(), client);
     if let Some(r) = run.as_ref() {
         r.engine.borrow().set_parsing(r.realm, false);
     }
@@ -516,18 +532,18 @@ pub(crate) fn run(
     engine.borrow_mut().set_ready_state(realm, "interactive");
     for d in std::mem::take(&mut r.deferred) {
         match d {
-            Deferred::Classic(node, url) => {
-                if let Some(code) = r.fetch_script(&url) {
-                    engine
-                        .borrow_mut()
-                        .run_script(realm, &code, url.as_str(), Some(node));
-                }
-            }
+            Deferred::Classic(node, url) => r.external(&url, node),
             Deferred::Module(node, url, inline) => {
                 r.sync_stylesheets();
-                engine
-                    .borrow_mut()
-                    .run_module(realm, &url, inline.as_deref(), Some(node), env);
+                let pass = pass_of(&dom.borrow(), node, true);
+                engine.borrow_mut().run_module(
+                    realm,
+                    &url,
+                    inline.as_deref(),
+                    Some(node),
+                    &pass,
+                    env,
+                );
             }
         }
         engine.borrow_mut().run_scripts(env);
@@ -630,6 +646,7 @@ pub(crate) fn start_live(
         )));
     };
     let dom = Rc::new(RefCell::new(doc.dom.clone()));
+    read_head(&mut dom.borrow_mut(), &client);
     let origin = page
         .and_then(|p| {
             p.frames

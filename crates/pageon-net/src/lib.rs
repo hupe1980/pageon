@@ -34,6 +34,7 @@
 pub mod aipref;
 pub mod code;
 pub mod cookie;
+pub mod csp;
 mod fetch;
 pub mod hints;
 pub mod refusal;
@@ -166,6 +167,8 @@ pub struct Client {
     pub tools: bool,
     /// The sandbox of the document's frame (`<iframe sandbox>`, inherited by nested frames).
     pub sandbox: Option<Sandbox>,
+    /// The document's content security policies.
+    pub policies: csp::Policies,
 }
 
 /// What a sandboxed frame may do (`<iframe sandbox="allow-…">`): everything not allowed is
@@ -227,6 +230,7 @@ impl Client {
             top_origin: url.origin().ascii_serialization(),
             tools: true,
             sandbox: None,
+            policies: csp::Policies::default(),
         }
     }
 
@@ -271,6 +275,17 @@ impl Client {
             top_origin: self.top_origin.clone(),
             tools: self.tools && !self.opaque() && url.origin() == self.url.origin(),
             sandbox: self.sandbox,
+            policies: csp::Policies::default(),
+        }
+    }
+
+    /// The client of a document made without a request by this one: with a copy of its
+    /// policies, which are its own from then on.
+    #[must_use]
+    pub fn heir(&self) -> Self {
+        Self {
+            policies: self.policies.copy(),
+            ..self.clone()
         }
     }
 
@@ -303,6 +318,10 @@ pub struct FetchRequest {
     pub max_redirects: usize,
     /// The requesting page; `None` for a load the caller asked for.
     pub client: Option<Client>,
+    /// What vouches for a script, for the client's content security policies.
+    pub pass: csp::Pass,
+    /// A form's submission: the client's `form-action` decides, also on a redirect.
+    pub form: bool,
 }
 
 impl FetchRequest {
@@ -319,6 +338,8 @@ impl FetchRequest {
             redirect: Redirect::Follow,
             max_redirects: 20,
             client: None,
+            pass: csp::Pass::default(),
+            form: false,
         }
     }
 
@@ -406,6 +427,10 @@ pub enum Block {
     Robots(String),
     /// A `file:` URL requested by a web page, or reached by a redirect from the web.
     LocalFile,
+    /// The page's own content security policy: the directive that refused.
+    Policy(&'static str),
+    /// A script that is not what its `integrity` says.
+    Integrity,
 }
 
 impl fmt::Display for Block {
@@ -414,10 +439,25 @@ impl fmt::Display for Block {
             Self::PrivateNetwork(why) => f.write_str(why),
             Self::MixedContent => f.write_str("mixed content (http from an https page)"),
             Self::Robots(why) => f.write_str(why),
+            Self::Integrity => f.write_str("not what its integrity attribute says"),
+            Self::Policy(d) => write!(f, "the page's content security policy ({d})"),
             Self::LocalFile => {
                 f.write_str("file URL from a web page (only local pages may load local files)")
             }
         }
+    }
+}
+
+impl FetchError {
+    /// Whether the page's own content security policy refused the request.
+    pub fn by_policy(&self) -> bool {
+        matches!(
+            self,
+            Self::Blocked {
+                reason: Block::Policy(_),
+                ..
+            }
+        )
     }
 }
 

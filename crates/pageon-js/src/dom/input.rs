@@ -6,6 +6,8 @@
 use super::events::now;
 use pageon_dom::{Edge, NodeId};
 
+use pageon_net::csp::{Code, Pass};
+
 use crate::cv::{Cx, Obj, R};
 use crate::dom::event_target::{dispatch, fire, move_focus};
 use crate::generated::Iface;
@@ -698,6 +700,10 @@ fn run_javascript_url(cx: &mut Cx<'_, '_, '_>, code: &str) {
         return;
     }
     let code = percent_encoding::percent_decode_str(code).decode_utf8_lossy();
+    let address = format!("javascript:{code}");
+    if !(cx.realm).may_run(Code::Address, &address, &Pass::default()) {
+        return;
+    }
     let scope = &mut *cx.scope;
     v8::tc_scope!(let tc, scope);
     if let Some(src) = v8::String::new(tc, &code) {
@@ -729,13 +735,7 @@ pub(crate) fn navigate(cx: &mut Cx<'_, '_, '_>, url: &str, replace: bool) {
         crate::dom::scroll::to_fragment(cx, b.fragment().unwrap_or_default());
         return;
     }
-    cx.st().navigation = Some(NavRequest {
-        url: url.to_string(),
-        method: "GET".into(),
-        body: Vec::new(),
-        content_type: None,
-        replace,
-    });
+    cx.st().navigation = Some(NavRequest::get(url.to_string(), replace));
 }
 
 /// Submits a form (`submitter` is the button, if any). `event`: fire `submit` first, which can
@@ -785,6 +785,14 @@ pub(crate) fn submit_form(
     let Ok(mut url) = base.join(action.trim()) else {
         return Ok(());
     };
+    let policies = cx.st().client.policies.clone();
+    let refused = policies.form(&url, &url);
+    if !refused.is_empty() {
+        for v in refused {
+            policies.refuse(v);
+        }
+        return Ok(());
+    }
     let entries = crate::dom::urls::form_entries(cx, form, submitter)?;
     let name = pick(cx, "formtarget", "target");
     let target = chosen(cx, name.as_deref());
@@ -809,6 +817,7 @@ pub(crate) fn submit_form(
             body,
             content_type: Some(ct),
             replace: false,
+            form: true,
         };
         if target == Chosen::Window {
             open(cx, form, post, name.as_deref());
@@ -819,17 +828,14 @@ pub(crate) fn submit_form(
     }
     let query = crate::dom::urls::serialize_entries(&entries);
     url.set_query(Some(&query));
+    let request = NavRequest {
+        form: true,
+        ..NavRequest::get(url.to_string(), false)
+    };
     if target == Chosen::Window {
-        let request = NavRequest::get(url.to_string(), false);
         open(cx, form, request, name.as_deref());
     } else {
-        cx.st().navigation = Some(NavRequest {
-            url: url.to_string(),
-            method: "GET".into(),
-            body: Vec::new(),
-            content_type: None,
-            replace: false,
-        });
+        cx.st().navigation = Some(request);
     }
     Ok(())
 }

@@ -1095,6 +1095,9 @@ members = ["constructor", "terminate"]
 [ErrorEvent]
 members = ["constructor", "message", "filename", "lineno", "colno", "error"]
 
+[SecurityPolicyViolationEvent]
+members = ["constructor", "documentURI", "referrer", "blockedURI", "effectiveDirective", "violatedDirective", "originalPolicy", "sourceFile", "sample", "disposition", "statusCode", "lineNumber", "columnNumber"]
+
 [PromiseRejectionEvent]
 members = ["constructor", "promise", "reason"]
 

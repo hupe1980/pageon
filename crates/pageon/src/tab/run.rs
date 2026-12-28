@@ -228,13 +228,7 @@ impl<'s, E: Env> Tab<'s, E> {
                             format!("no {handle}: this tab has {}", have.join(", "))
                         })
                     })?;
-                let nav = NavRequest {
-                    url: d.url.clone(),
-                    method: "GET".into(),
-                    body: Vec::new(),
-                    content_type: None,
-                    replace: false,
-                };
+                let nav = NavRequest::get(d.url.clone(), false);
                 let before = self.downloads.len();
                 self.navigate_with(None, &nav, History::Push, out, Some(&d))?;
                 if self.downloads.len() > before {
@@ -249,13 +243,7 @@ impl<'s, E: Env> Tab<'s, E> {
                 Ok(())
             }
             Action::Goto(url) => {
-                let nav = NavRequest {
-                    url: url.clone(),
-                    method: "GET".into(),
-                    body: Vec::new(),
-                    content_type: None,
-                    replace: false,
-                };
+                let nav = NavRequest::get(url.clone(), false);
                 self.navigate(None, &nav, History::Push, out)
             }
             Action::Back | Action::Forward => {

@@ -2569,8 +2569,10 @@ dependencies = [
 name = "pageon-net"
 version = "0.15.0"
 dependencies = [
+ "base64 0.23.1",
  "data-url",
  "pageon-env",
+ "percent-encoding",
  "psl",
  "serde",
  "serde_json",

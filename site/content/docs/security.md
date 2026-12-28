@@ -287,6 +287,19 @@ When an agent hands the page to a person (`browser_takeover`), what the person c
 - **`postMessage`** delivers only to the origin the sender named, with the sender's real origin on the event. At most 1024 messages wait at once.
 - **`<iframe sandbox>`** applies as in browsers, and nested frames keep every restriction above them. Without `allow-same-origin` the frame's origin is opaque (`null`): it reaches no other document, its cookie, storage and IndexedDB access throws `SecurityError`, and its requests carry `Origin: null` and no `SameSite` cookies. Without `allow-scripts` none of its scripts, inline handlers or `javascript:` URLs run. Forms, popups and dialogs need `allow-forms`, `allow-popups` and `allow-modals`; the console says which flag is missing.
 
+## A page's content security policy {#page-policy}
+
+A page's `Content-Security-Policy`, from the header or a `<meta>`, applies as in Chrome: a script injected into a site that forbids it does not run in the agent's session.
+
+- **Code.** Inline and external scripts, `on…` handlers, `javascript:` addresses, `eval`, string timers and WebAssembly need what `script-src` asks for: a nonce, a hash, a host or `'strict-dynamic'`.
+- **Requests.** `connect-src`, `img-src`, `frame-src`, `worker-src`, `form-action` and `base-uri` decide before a request leaves, and again at every redirect. `upgrade-insecure-requests` sends subresources over HTTPS.
+- **Heirs.** `srcdoc` and empty frames, `about:blank` tabs and workers from `blob:` or `data:` have the policy of the page that made them.
+- **Errors.** `pageon view errors` shows what was refused, in Chrome's words, and the page gets `securitypolicyviolation`.
+- **Integrity.** A script that is not what its `integrity` attribute says does not run.
+- **The client's code** is not held: evaluations and init scripts of CDP and BiDi clients work on every page. Only a CDP client can turn the policy off (`Page.setBypassCSP`), for the documents it loads afterwards.
+
+Some directives have [no effect](@/docs/platform.md#not-supported).
+
 ## Protocol clients
 
 Puppeteer's and Playwright's helpers (utility worlds) and WebDriver BiDi sandboxes run in isolated worlds: their own JavaScript over the page's document, so a page that redefines built-ins cannot change what a client computes.

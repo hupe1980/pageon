@@ -46,6 +46,10 @@ pub struct LoadOptions {
     /// `Page.addScriptToEvaluateOnNewDocument`, BiDi `script.addPreloadScript`), in order.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub init_scripts: Vec<InitScript>,
+    /// Load documents without the content security policies they declare (CDP
+    /// `Page.setBypassCSP`). Off by default; a page cannot ask for it.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub bypass_csp: bool,
 }
 
 fn is_default(v: &crate::Viewport) -> bool {
@@ -88,6 +92,7 @@ impl Default for LoadOptions {
             prefer_markdown: false,
             viewport: crate::Viewport::default(),
             init_scripts: Vec::new(),
+            bypass_csp: false,
         }
     }
 }
@@ -343,7 +348,7 @@ pub(crate) fn inline(
     start: Start<'_>,
 ) -> Result<Document, LoadError> {
     let started = env.now_ms()?;
-    let mut client = parent.clone().sandboxed(start.sandbox);
+    let mut client = parent.heir().sandboxed(start.sandbox);
     net.borrow_mut()
         .bind_document(&mut client, start.page.map_or(0, |(_, c)| c));
     let ran = crate::scripts::run(
@@ -463,6 +468,7 @@ pub(crate) fn fetch(
                 r.headers.push(("content-type".into(), ct.clone()));
             }
             r.client = Some(client.clone());
+            r.form = nav.form;
             r
         }
         (None, None) => FetchRequest::navigate(url),
@@ -504,6 +510,16 @@ pub(crate) fn fetch(
             c
         }
     };
+    if options.bypass_csp {
+        client.policies.bypass();
+    } else if url.as_str() == "about:blank"
+        && let Some((by, _)) = start.initiator
+    {
+        client.policies = by.policies.copy();
+    }
+    client
+        .policies
+        .add_headers(&response.headers, &url, response.status);
     net.borrow_mut()
         .bind_document(&mut client, start.page.map_or(0, |(_, c)| c));
     let content_type = response
@@ -613,10 +629,12 @@ pub(crate) fn fetch(
         let hints = pageon_net::hints::hints(&text, Some(&link), &url);
         net.borrow().preconnect(env, &client, hints);
         // The stylesheets and scripts the parser will reach go out together now.
-        let early = pageon_net::hints::preloads(&text, &url, options.scripts)
+        let ahead = client.heir();
+        let early = pageon_net::hints::preloads(&text, &url, options.scripts, &ahead.policies)
             .into_iter()
             .map(|p| {
-                let mut req = FetchRequest::subresource(p.url, p.dest, client.clone());
+                let mut req = FetchRequest::subresource(p.url, p.dest, ahead.clone());
+                req.pass = p.pass;
                 if p.module {
                     req.mode = pageon_net::Mode::Cors;
                     req.credentials = pageon_net::Credentials::SameOrigin;
@@ -651,6 +669,7 @@ pub(crate) fn fetch(
             Some((h, _, _)) => pageon_dom::parse_document(h, ParseOptions::default()),
             None => pageon_dom::parse_document(&text, ParseOptions::default()),
         };
+        pageon_js::policy::read_head(&mut dom, &client);
         let (sheets, failed) = fetch_stylesheets(&mut dom, &client, env, net, started);
         (dom, sheets, failed)
     };
@@ -834,5 +853,37 @@ fn convert(
         Kind::Markdown => Some((documents::markdown(&decoded()), 0)),
         Kind::Text => Some((documents::text(&decoded()), 0)),
         Kind::Captions => Some((documents::captions(&decoded()), 0)),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Spec 182: an empty tab has the policies of the page that opened it, as its own.
+    #[test]
+    fn an_empty_tab_inherits_the_policy() {
+        let env = crate::Replay::new(pageon_env::Log {
+            clock: (0..64).collect(),
+            random: (0..64).collect(),
+            ..Default::default()
+        });
+        let net = Rc::new(RefCell::new(Net::default()));
+        let own = Url::parse("https://a.test/").unwrap_or_else(|e| panic!("{e}"));
+        let opener = Client::top(&own);
+        opener.policies.add_meta("script-src 'none'", &own);
+        let nav = pageon_js::NavRequest::get("about:blank".into(), false);
+        let start = Start {
+            initiator: Some((&opener, &nav)),
+            ..Start::default()
+        };
+        let loaded = fetch("about:blank", &env, &net, LoadOptions::default(), start);
+        let Ok(Loaded::Page(doc)) = loaded else {
+            panic!("no page")
+        };
+        let policies = doc.client.map(|c| c.policies).unwrap_or_default();
+        assert_eq!(policies.strings("1").len(), 1);
+        policies.add_meta("form-action 'none'", &own);
+        assert!(opener.policies.form(&own, &own).is_empty());
     }
 }

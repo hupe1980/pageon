@@ -721,6 +721,15 @@ impl<'s, E: Env> Session<'s, E> {
                 );
             }
             for e in &out.errors {
+                // As in Chrome, a refusal of the page's policy is a log entry, no exception.
+                if e.kind == crate::PageErrorKind::Policy {
+                    self.target_event(
+                        ti,
+                        "Log.entryAdded",
+                        json!({"entry": {"source": "security", "level": "error", "text": e.message, "timestamp": ts, "url": e.source}}),
+                    );
+                    continue;
+                }
                 self.next_request += 1;
                 let message = e
                     .message

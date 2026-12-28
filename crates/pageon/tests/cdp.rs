@@ -1332,3 +1332,36 @@ fn device_metrics_size_the_window() {
     c.page("Emulation.clearDeviceMetricsOverride", json!({}));
     assert_eq!(c.eval(size)["result"]["result"]["value"], "1280,720,1280");
 }
+
+/// Spec 182: the page's policy does not hold the client's code, and does not open for the page
+/// after it; `Page.setBypassCSP` turns it off for later documents.
+#[test]
+fn only_the_client_passes_the_page_policy() {
+    let headers = [
+        ("content-type", "text/html"),
+        ("content-security-policy", "script-src 'nonce-n'"),
+    ];
+    let body = "<script nonce=n>window.own = () => { try { return eval('1 + 1') } catch (e) { return e.name } }</script>
+        <script>window.injected = true</script>";
+    let doc = || page("https://strict.test/", 200, &headers, body);
+    let s = Session::new(Replay::new(site(vec![doc(), doc()])));
+    let mut c = Cdp::new(&s);
+    let value = |c: &mut Cdp<'_>, e: &str| c.eval(e)["result"]["result"]["value"].clone();
+    let to = json!({"url": "https://strict.test/"});
+    c.page("Page.navigate", to.clone());
+    assert_eq!(value(&mut c, "eval('40 + 2')"), json!(42));
+    assert_eq!(
+        value(&mut c, "new Promise(r => setTimeout(() => r(own()), 0))"),
+        json!("EvalError")
+    );
+    assert_eq!(value(&mut c, "typeof injected"), json!("undefined"));
+    c.page("Page.setBypassCSP", json!({"enabled": true}));
+    c.page("Page.navigate", to);
+    assert_eq!(
+        value(
+            &mut c,
+            "new Promise(r => setTimeout(() => r([own(), injected].join()), 0))"
+        ),
+        json!("2,true")
+    );
+}

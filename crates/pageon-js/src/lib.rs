@@ -19,6 +19,7 @@ mod engine;
 mod eval;
 pub mod frames;
 mod modules;
+pub mod policy;
 mod wide;
 pub mod windows;
 #[rustfmt::skip]
@@ -88,6 +89,8 @@ pub enum PageErrorKind {
     Unsupported,
     /// An external script failed to load.
     Load,
+    /// The page's content security policy refused something.
+    Policy,
 }
 
 impl std::fmt::Display for PageErrorKind {
@@ -98,6 +101,7 @@ impl std::fmt::Display for PageErrorKind {
             Self::MemoryLimit => "memory-limit",
             Self::Unsupported => "unsupported",
             Self::Load => "load",
+            Self::Policy => "policy",
         })
     }
 }

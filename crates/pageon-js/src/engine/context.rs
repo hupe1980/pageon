@@ -237,6 +237,10 @@ pub(crate) fn build_context(
         };
         context.set_security_token(token);
     }
+    // Asks the document's policies (`policy::strings_hook`); isolated worlds are the client's.
+    if world == 0 {
+        context.set_allow_generation_from_strings(false);
+    }
     let global = context.global(scope);
     let key = crate::realm::register(scope, global, realm.clone(), world);
     if !filled {
@@ -436,6 +440,7 @@ pub(crate) fn new_realm(
             webmcp: Default::default(),
             declared: Vec::new(),
             agent_submit: false,
+            client_code: false,
             agent_response: None,
             client: cfg.client,
             net: cfg.net,

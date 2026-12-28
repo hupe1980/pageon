@@ -135,7 +135,9 @@ pub(crate) fn facts<E: Env>(tab: &mut Tab<'_, E>) -> PageFacts {
         .filter(|e| {
             matches!(
                 e.kind,
-                pageon_js::PageErrorKind::Exception | pageon_js::PageErrorKind::Load
+                pageon_js::PageErrorKind::Exception
+                    | pageon_js::PageErrorKind::Load
+                    | pageon_js::PageErrorKind::Policy
             )
         })
         .take(20)

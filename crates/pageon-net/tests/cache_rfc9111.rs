@@ -75,6 +75,7 @@ fn client(top: &str) -> Client {
         top_origin: top.into(),
         tools: false,
         sandbox: None,
+        policies: pageon_net::csp::Policies::default(),
     }
 }
 

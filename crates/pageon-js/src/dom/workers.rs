@@ -9,6 +9,7 @@ use crate::cv::{Cx, Error, Obj, R, Value};
 use crate::generated::{ErrorEventInit, Iface, WorkerOptions};
 use crate::modules::ScriptJob;
 use crate::realm::{ErrorInfo, EventData, Slot, Target};
+use pageon_net::csp::{Pass, Policies};
 use pageon_net::{Dest, FetchRequest};
 
 /// Workers one engine runs at once.
@@ -656,12 +657,27 @@ impl crate::Engine {
         let Ok(parsed) = ::url::Url::parse(&url) else {
             return fail(self, format!("invalid worker URL {url}"));
         };
+        let policies = o.st.borrow().client.policies.clone();
+        let refused = policies.request(Dest::Worker, &parsed, &parsed, &Pass::default());
+        if !refused.is_empty() {
+            for v in refused {
+                policies.refuse(v);
+            }
+            return fail(self, format!("the page's policy refuses the worker {url}"));
+        }
         // A `data:` worker has an opaque origin; others share the page's.
         let mut key = [0u8; 32];
         o.st.borrow_mut().crypto.fill(&mut key);
         let cfg = {
             let st = o.st.borrow();
             let mut client = st.client.clone();
+            // Made without a request, it has its maker's policies; what a worker's own response
+            // says is not read.
+            client.policies = if matches!(parsed.scheme(), "blob" | "data") {
+                client.policies.copy()
+            } else {
+                Default::default()
+            };
             client.url = parsed.clone();
             if url.starts_with("data:") {
                 client = client.sandboxed(Some("allow-scripts"));
@@ -695,11 +711,11 @@ impl crate::Engine {
         };
         let before = self.shared.borrow().errors.len();
         if module {
-            if !self.run_module(realm, &parsed, None, None, env) {
+            if !self.run_module(realm, &parsed, None, None, &Pass::default(), env) {
                 return fail(self, format!("the worker module {url} failed to load"));
             }
         } else {
-            let text = match self.worker_script(realm, &parsed, env) {
+            let text = match self.worker_script(realm, &parsed, Some(&policies), env) {
                 Ok(t) => t,
                 Err(e) => return fail(self, e),
             };
@@ -712,19 +728,28 @@ impl crate::Engine {
         }
     }
 
-    /// Fetches a classic worker script (same origin, a script response).
+    /// Fetches a classic worker's script (same origin), under the policies of its maker, or,
+    /// without any, a script the worker imports.
     fn worker_script(
         &mut self,
         realm: usize,
         url: &::url::Url,
+        maker: Option<&Policies>,
         env: &dyn pageon_env::Env,
     ) -> Result<String, String> {
         let r = self.realm(realm).cloned().ok_or("the worker is gone")?;
-        let (net, client) = {
+        let (net, mut client) = {
             let st = r.st.borrow();
             (st.net.clone(), st.client.clone())
         };
-        let req = FetchRequest::subresource(url.clone(), Dest::Worker, client);
+        let dest = match maker {
+            Some(p) => {
+                client.policies = p.clone();
+                Dest::Worker
+            }
+            None => Dest::Script,
+        };
+        let req = FetchRequest::subresource(url.clone(), dest, client);
         let now = self.shared.borrow().now as u64;
         match net.borrow_mut().fetch(env, req, now) {
             Ok(f) if (200..300).contains(&f.status) => {
@@ -760,7 +785,7 @@ impl crate::Engine {
                 continue;
             }
             seen += 1;
-            if let Ok(t) = self.worker_script(realm, &u, env) {
+            if let Ok(t) = self.worker_script(realm, &u, None, env) {
                 queue.extend(
                     literal_imports(&t)
                         .into_iter()

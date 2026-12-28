@@ -808,6 +808,11 @@ impl<'s, E: Env> Tab<'s, E> {
         &mut self.options.init_scripts
     }
 
+    /// Whether later documents load without their content security policies.
+    pub(crate) fn set_bypass_csp(&mut self, on: bool) {
+        self.options.bypass_csp = on;
+    }
+
     /// The page as it is now (every view: `ax`, `markdown`, `boxes`, …).
     pub fn document(&self) -> &Document {
         &self.doc

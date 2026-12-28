@@ -16,7 +16,6 @@ const HARMLESS: &[&str] = &[
     "Page.enable",
     "Page.disable",
     "Page.bringToFront",
-    "Page.setBypassCSP",
     "Page.stopLoading",
     "Page.setInterceptFileChooserDialog",
     "Page.setAdBlockingEnabled",
@@ -566,6 +565,11 @@ impl<E: Env> Session<'_, E> {
                 scripts.retain(|x| x.id != id);
                 // Puppeteer's world registrations have no script to remove.
                 let _ = before;
+                Ok(json!({}))
+            }
+            "Page.setBypassCSP" => {
+                let on = params.get("enabled").and_then(Json::as_bool) == Some(true);
+                self.targets[ti].tab.set_bypass_csp(on);
                 Ok(json!({}))
             }
             "Network.setExtraHTTPHeaders" => {

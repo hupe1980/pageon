@@ -275,13 +275,7 @@ impl<'s, E: Env> Tab<'s, E> {
                 Ok(())
             };
         }
-        let nav = NavRequest {
-            url: self.history[i].url.clone(),
-            method: "GET".into(),
-            body: Vec::new(),
-            content_type: None,
-            replace: false,
-        };
+        let nav = NavRequest::get(self.history[i].url.clone(), false);
         let before = self.index;
         self.history[before].scroll = self.doc.js.scroll.viewport;
         self.index = i;

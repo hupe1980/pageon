@@ -304,6 +304,31 @@ fn egress(net: &Net, req: &FetchRequest, url: &Url) -> Result<(), FetchError> {
     Ok(())
 }
 
+/// The content security policies of the page that asks; `redirected` when `url` is a later hop.
+/// What they refuse is kept for the page, unless this only looks (`tell`).
+fn policy(req: &FetchRequest, url: &Url, redirected: bool, tell: bool) -> Result<(), FetchError> {
+    let Some(c) = &req.client else { return Ok(()) };
+    let asked = if redirected { &req.url } else { url };
+    let refused = if req.form {
+        c.policies.form(url, asked)
+    } else {
+        c.policies.request(req.dest, url, asked, &req.pass)
+    };
+    let Some(directive) = refused.first().map(|v| v.directive) else {
+        return Ok(());
+    };
+    if tell {
+        for v in refused {
+            c.policies.refuse(v);
+        }
+    }
+    Err(FetchError::Blocked {
+        // Where a redirect led is not the page's to know.
+        url: asked.to_string(),
+        reason: Block::Policy(directive),
+    })
+}
+
 /// Refuses a top-level document that the site's robots.txt disallows for `pageon` (RFC 9309).
 /// robots.txt is fetched once per origin per session, without cookies, and logged.
 fn robots_check(
@@ -911,8 +936,13 @@ impl Run<'_> {
 /// See [`Net::inline`]. Documents and frames are left out: such an address would need an origin
 /// of its own.
 pub(crate) fn inline(net: &Net, req: &FetchRequest) -> Option<Result<Fetched, FetchError>> {
-    if matches!(req.dest, Dest::Document | Dest::Frame) {
+    if matches!(req.dest, Dest::Document | Dest::Frame)
+        || !matches!(req.url.scheme(), "blob" | "data")
+    {
         return None;
+    }
+    if let Err(e) = policy(req, &req.url, false, true) {
+        return Some(Err(e));
     }
     let mut headers = Vec::new();
     let (body, content_type) = match req.url.scheme() {
@@ -1035,7 +1065,15 @@ fn main(
     let mut worst = Relation::None;
     // http: URLs whose https: try failed: they load as they are.
     let mut plain: Vec<Url> = Vec::new();
+    let upgrades =
+        req.dest != Dest::Document && req.client.as_ref().is_some_and(|c| c.policies.upgrades());
     loop {
+        if upgrades && url.scheme() == "http" && !site::trustworthy(&url) {
+            let _ = url.set_scheme("https");
+            if let Some(last) = chain.last_mut() {
+                *last = url.to_string();
+            }
+        }
         // HTTPS-Upgrades, as Chrome: a navigation to http: tries https: first, and falls back
         // when that cannot connect or redirects back to http:. Only reads: a write whose https
         // try failed may have arrived, and must not go out a second time.
@@ -1057,6 +1095,7 @@ fn main(
                 url.scheme()
             ))));
         }
+        policy(req, &url, chain.len() > 1, !run.probe)?;
         egress(run.net, req, &url)?;
         if req.dest == Dest::Document && run.net.robots {
             robots_check(run, &url, entries)?;
@@ -1293,6 +1332,12 @@ fn main(
             }
             Kind::Opaque | Kind::OpaqueRedirect => Vec::new(),
         };
+        if req.dest == Dest::Script && !run.probe && !req.pass.holds(&resp.body) {
+            return Err(FetchError::Blocked {
+                url: url.to_string(),
+                reason: Block::Integrity,
+            });
+        }
         let opaque = kind == Kind::Opaque;
         return Ok(Fetched {
             kind,
@@ -1444,7 +1489,17 @@ pub(crate) fn stream_request(
     now: u64,
 ) -> Result<Request, FetchError> {
     // Cookies, mixed content and the private network as for the http(s) URL.
-    let http = http_url(url);
+    let mut url = url.clone();
+    let mut http = http_url(&url);
+    if client.policies.upgrades()
+        && let Some(h) = &mut http
+        && h.scheme() == "http"
+        && !site::trustworthy(h)
+    {
+        let _ = h.set_scheme("https");
+        let _ = url.set_scheme(if url.scheme() == "ws" { "wss" } else { "https" });
+    }
+    let url = &url;
     let refuse = |net: &mut Net, reason: Block| {
         net.log_stream(
             "GET",
@@ -1465,6 +1520,15 @@ pub(crate) fn stream_request(
         )));
         return Err(e);
     };
+    let refused = client
+        .policies
+        .request(dest, url, url, &crate::csp::Pass::default());
+    if let Some(directive) = refused.first().map(|v| v.directive) {
+        for v in refused {
+            client.policies.refuse(v);
+        }
+        return refuse(net, Block::Policy(directive));
+    }
     if !net.allow_private
         && !net.loopback.allows(&http)
         && let Some(host) = private_host_of(http.as_str())

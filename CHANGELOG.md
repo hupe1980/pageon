@@ -8,6 +8,8 @@ All notable changes to this project are documented here. The format follows
 
 ### Security
 
+- The `Content-Security-Policy` of a page applies as in Chrome, from the header and from `<meta>`: to scripts, handlers, `eval`, WebAssembly, requests, frames, workers, forms and `<base>`. Before, a script injected into a page of a site that forbids it ran.
+- A script that is not what its `integrity` attribute says does not run.
 - A typed secret no longer leaves its site as a WebSocket subprotocol or in a close reason. Subprotocols pass the same checks as every request header.
 - A `POST` whose address names an operation or a method (`?query=`, `?id=`, `?_method=DELETE`) is a write. Before, it could pass as a read and leave without a decision.
 - A proxy variable that cannot be read fails the request. Before, it was ignored and the request went direct.
@@ -30,6 +32,8 @@ All notable changes to this project are documented here. The format follows
 - Python and TypeScript: `browser.tools()` gives a model the browser in any SDK, as name, description, JSON Schema and a function.
 - Python and TypeScript: `stderr="ignore"` keeps the browser's messages out of yours.
 - A window size for each tab: `--viewport 390x844` on every command with a session, `viewport` in Python and TypeScript, and the step `resize 390x844` on an open page. Scripts, media queries, views, clicks and screenshots use it, tabs the page opens have it, and a view names it when it is not 1280×720.
+- CDP: `Page.setBypassCSP` (Puppeteer's `setBypassCSP`) loads documents without their policy. Before, it reported success and did nothing.
+- Rust: `LoadOptions::bypass_csp` and `PageErrorKind::Policy`.
 - `resizeTo`, `resizeBy`, `moveTo` and `moveBy` exist and do nothing, as in a tab of Chrome.
 - Rust: `MarkdownOptions::from`, `Dump::TextPart` and `Surface::TypeScript`.
 - Rust: `LoadOptions::viewport`, `Action::Resize`, `Document::set_window`, and `Viewport` is parsed from and printed as `390x844`.
@@ -65,6 +69,7 @@ All notable changes to this project are documented here. The format follows
 
 ### Fixed
 
+- Scripts in the markup of a page get their `load` and `error` events. Before, only inserted ones did.
 - CDP `Emulation.setDeviceMetricsOverride` and BiDi `browsingContext.setViewport` change the width and height of the page. Before, they reported success and did nothing.
 - `change` of a media query comes before animation frames and observers.
 - `screen.orientation` is portrait in a window that is higher than wide.

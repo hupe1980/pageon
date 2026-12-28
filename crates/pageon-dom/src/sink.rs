@@ -262,12 +262,16 @@ impl TreeSink for Sink {
             .template
             .then(|| dom.create(NodeData::DocumentFragment));
         let script = !self.fragment && &*name.local == "script";
+        let doubled = flags.had_duplicate_attributes && (script || &*name.local == "link");
         let id = dom.create(NodeData::Element {
             name,
             attrs: attrs(attributes),
             template_contents,
             mathml_annotation_xml_integration_point: flags.mathml_annotation_xml_integration_point,
         });
+        if doubled {
+            dom.doubled.push(id);
+        }
         if script {
             let line = u32::try_from(self.line.get()).unwrap_or(u32::MAX);
             dom.script_lines.insert(id, line);

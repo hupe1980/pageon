@@ -330,6 +330,8 @@ impl Engine {
         isolate.set_promise_reject_callback(promise_rejected);
         isolate.set_host_import_module_dynamically_callback(crate::modules::dynamic_import_hook);
         isolate.set_host_initialize_import_meta_object_callback(crate::modules::import_meta_hook);
+        isolate.set_modify_code_generation_from_strings_callback(crate::policy::strings_hook);
+        isolate.set_allow_wasm_code_generation_callback(crate::policy::wasm_hook);
         REJECTED.with(|r| r.borrow_mut().clear());
         isolate.add_near_heap_limit_callback(near_heap_limit, std::ptr::null_mut());
         let templates = {
@@ -1071,6 +1073,10 @@ pub(crate) fn run_inline(cx: &mut Cx<'_, '_, '_>, node: NodeId) -> crate::cv::R<
         }
         crate::dom::text_content(&dom, node)
     };
+    let pass = crate::policy::pass_of(&cx.dom(), node, false);
+    if !(cx.realm).may_run(pageon_net::csp::Code::Script, &text, &pass) {
+        return Ok(());
+    }
     let name = cx.st().url.clone();
     let before = cx.st().current_script.replace(node);
     let ended = cx.in_world(0, |cx| {

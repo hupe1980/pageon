@@ -71,11 +71,11 @@ pub use documents::{
 pub use elements::{
     element, element_css_inline_style, html_element, html_or_svg_or_math_ml_element,
 };
-pub(crate) use events::deliver_page_errors;
 pub use events::{
     custom_event, drag_event, event, event_target, focus_event, keyboard_event, mouse_event,
     pointer_event, promise_rejection_event, submit_event, toggle_event, ui_event, wheel_event,
 };
+pub(crate) use events::{deliver_page_errors, now as event_now};
 pub use fonts::{font_face, font_face_set, font_face_source};
 pub use globals::{
     animation_frame_provider, console, dom_exception, location, navigator_automation_information,
@@ -116,6 +116,8 @@ pub use written::{
     html_title_element,
 };
 pub use xml::xml_serializer;
+
+pub use crate::policy::security_policy_violation_event;
 
 pub use basics::{
     css, dom_parser, input_event, message_channel, message_event_target, message_port, screen,

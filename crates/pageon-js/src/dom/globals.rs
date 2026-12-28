@@ -536,6 +536,11 @@ pub mod window_or_worker_global_scope {
     }
 
     fn timer(cx: &mut Cx<'_, '_, '_>, cb: Value, ms: i32, args: Vec<Value>, repeat: bool) -> i32 {
+        // A string is code.
+        let code = cx.local(&cb);
+        if code.is_string() && !cx.realm.may_eval(&code.to_rust_string_lossy(cx.scope)) {
+            return 0;
+        }
         let nesting = cx.realm.shared.borrow().nesting;
         let least = if nesting >= MAX_NESTING { 4.0 } else { 0.0 };
         let delay = f64::from(ms.max(0)).max(least);
@@ -757,13 +762,7 @@ pub mod location {
 
     pub fn reload(cx: &mut Cx<'_, '_, '_>, _this: Obj) -> R<()> {
         let u = cx.st().url.clone();
-        cx.st().navigation = Some(crate::realm::NavRequest {
-            url: u,
-            method: "GET".into(),
-            body: Vec::new(),
-            content_type: None,
-            replace: true,
-        });
+        cx.st().navigation = Some(crate::realm::NavRequest::get(u, true));
         Ok(())
     }
 

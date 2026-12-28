@@ -10,6 +10,7 @@
 pub const MAX_MODULES: u32 = 2_000;
 
 use pageon_dom::NodeId;
+use pageon_net::csp::Pass;
 use pageon_net::{Credentials, Dest, FetchRequest, Mode};
 use url::Url;
 
@@ -18,6 +19,7 @@ use crate::realm::Parked;
 use crate::PageErrorKind;
 use crate::cv::{self, Cx};
 use crate::engine::Engine;
+use crate::policy::{pass_of, read_head};
 use crate::realm::Target;
 
 /// A module of a realm's module map.
@@ -506,6 +508,7 @@ pub(crate) fn inserted(cx: &Cx<'_, '_, '_>, nodes: &[NodeId]) {
     let mut found = Vec::new();
     let mut links = Vec::new();
     let mut frames = Vec::new();
+    let mut head = false;
     for &n in nodes {
         // Connected, shadow-including: scripts in shadow trees run too.
         if !dom.is_connected(n) {
@@ -531,6 +534,13 @@ pub(crate) fn inserted(cx: &Cx<'_, '_, '_>, nodes: &[NodeId]) {
                 }
             }
             if let pageon_dom::Edge::Enter(x) = e
+                && dom
+                    .get(x)
+                    .is_some_and(|el| el.is_html("meta") || el.is_html("base"))
+            {
+                head = true;
+            }
+            if let pageon_dom::Edge::Enter(x) = e
                 && crate::frames::blank(&dom, x)
             {
                 frames.push(x);
@@ -546,6 +556,10 @@ pub(crate) fn inserted(cx: &Cx<'_, '_, '_>, nodes: &[NodeId]) {
         }
     }
     drop(dom);
+    if head {
+        let client = cx.st().client.clone();
+        read_head(&mut cx.dom_mut(), &client);
+    }
     if !frames.is_empty() {
         let mut sh = cx.realm.shared.borrow_mut();
         for f in frames {
@@ -652,6 +666,26 @@ fn style_text(f: &pageon_net::Fetched) -> Option<(String, Url)> {
     Some((css, f.url.clone()))
 }
 
+/// Why a script did not load. What a policy refused ([`PageErrorKind::Policy`]) is told by
+/// [`crate::policy`], not again as a load that failed.
+struct Refused {
+    kind: PageErrorKind,
+    why: String,
+}
+
+impl From<String> for Refused {
+    fn from(why: String) -> Self {
+        let kind = PageErrorKind::Load;
+        Self { kind, why }
+    }
+}
+
+impl std::fmt::Display for Refused {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&self.why)
+    }
+}
+
 /// A fetched script body.
 struct Body {
     text: String,
@@ -665,38 +699,35 @@ impl Engine {
         &mut self,
         realm: usize,
         url: &Url,
-        module: bool,
+        pass: &Pass,
         env: &dyn pageon_env::Env,
-    ) -> Result<Body, String> {
-        let r = self.realm(realm).cloned().ok_or("the document is gone")?;
-        if module {
-            let first_over = {
-                let mut st = r.st.borrow_mut();
-                st.modules_loaded = st.modules_loaded.saturating_add(1);
-                st.modules_loaded > MAX_MODULES && st.refused.insert("modules")
-            };
-            if first_over {
-                r.shared.borrow_mut().error(
-                    PageErrorKind::Load,
-                    format!("this document has loaded {MAX_MODULES} modules; no more are loaded"),
-                    url.as_str(),
-                );
-            }
-            if r.st.borrow().modules_loaded > MAX_MODULES {
-                return Err(format!(
-                    "this document has loaded {MAX_MODULES} modules; no more are loaded"
-                ));
-            }
+    ) -> Result<Body, Refused> {
+        let r = self
+            .realm(realm)
+            .cloned()
+            .ok_or_else(|| Refused::from("the document is gone".to_string()))?;
+        let first_over = {
+            let mut st = r.st.borrow_mut();
+            st.modules_loaded = st.modules_loaded.saturating_add(1);
+            st.modules_loaded > MAX_MODULES && st.refused.insert("modules")
+        };
+        let full = || format!("this document has loaded {MAX_MODULES} modules; no more are loaded");
+        if first_over {
+            r.shared
+                .borrow_mut()
+                .error(PageErrorKind::Load, full(), url.as_str());
+        }
+        if r.st.borrow().modules_loaded > MAX_MODULES {
+            return Err(full().into());
         }
         let (net, client) = {
             let st = r.st.borrow();
             (st.net.clone(), st.client.clone())
         };
         let mut req = FetchRequest::subresource(url.clone(), Dest::Script, client);
-        if module {
-            req.mode = Mode::Cors;
-            req.credentials = Credentials::SameOrigin;
-        }
+        req.pass = pass.clone();
+        req.mode = Mode::Cors;
+        req.credentials = Credentials::SameOrigin;
         let now = self.shared.borrow().now as u64;
         let res = net.borrow_mut().fetch(env, req, now);
         body_of(res)
@@ -707,16 +738,18 @@ impl Engine {
         &mut self,
         realm: usize,
         url: &Url,
+        pass: Pass,
         env: &dyn pageon_env::Env,
-    ) -> Result<Result<Body, String>, u64> {
+    ) -> Result<Result<Body, Refused>, u64> {
         let Some(r) = self.realm(realm).cloned() else {
-            return Ok(Err("the document is gone".into()));
+            return Ok(Err("the document is gone".to_string().into()));
         };
         let (net, client) = {
             let st = r.st.borrow();
             (st.net.clone(), st.client.clone())
         };
-        let req = FetchRequest::subresource(url.clone(), Dest::Script, client);
+        let mut req = FetchRequest::subresource(url.clone(), Dest::Script, client);
+        req.pass = pass;
         let now = self.shared.borrow().now as u64;
         let res = net.borrow_mut().fetch_or_wait(env, req, now)?;
         Ok(body_of(res))
@@ -841,13 +874,19 @@ impl Engine {
         realm: usize,
         root: &str,
         requests: Vec<(String, Result<bool, String>)>,
+        pass: &Pass,
         env: &dyn pageon_env::Env,
     ) -> Result<(), (PageErrorKind, String, String)> {
         let mut work: Vec<(String, String, Result<bool, String>)> = requests
             .into_iter()
             .map(|(s, t)| (root.to_string(), s, t))
             .collect();
-        self.send_imports(realm, &work, env);
+        // What a module imports is vouched for as the script is, its hash aside.
+        let pass = &Pass {
+            integrity: None,
+            ..pass.clone()
+        };
+        self.send_imports(realm, &work, pass, env);
         let mut fetched = 0;
         while let Some((referrer, spec, ty)) = work.pop() {
             let json = ty.map_err(|e| (PageErrorKind::Exception, e, referrer.clone()))?;
@@ -878,10 +917,10 @@ impl Engine {
                 ));
             }
             let body = self
-                .fetch_script_body(realm, &url, true, env)
+                .fetch_script_body(realm, &url, pass, env)
                 .map_err(|e| {
                     (
-                        PageErrorKind::Load,
+                        e.kind,
                         format!("Failed to load module script: {e}"),
                         key.clone(),
                     )
@@ -906,7 +945,7 @@ impl Engine {
                 .compile_module(realm, &key, &body.text, json, false)
                 .map_err(|(k, e)| (k, e, key.clone()))?;
             let level: Vec<_> = reqs.into_iter().map(|(s, t)| (key.clone(), s, t)).collect();
-            self.send_imports(realm, &level, env);
+            self.send_imports(realm, &level, pass, env);
             work.extend(level);
         }
         Ok(())
@@ -917,6 +956,7 @@ impl Engine {
         &self,
         realm: usize,
         level: &[(String, String, Result<bool, String>)],
+        pass: &Pass,
         env: &dyn pageon_env::Env,
     ) {
         let Some(r) = self.realm(realm).cloned() else {
@@ -933,6 +973,7 @@ impl Engine {
                 .filter(|u| !st.modules.iter().any(|m| !m.inline && m.url == u.as_str()))
                 .map(|u| {
                     let mut req = FetchRequest::subresource(u, Dest::Script, st.client.clone());
+                    req.pass = pass.clone();
                     req.mode = Mode::Cors;
                     req.credentials = Credentials::SameOrigin;
                     req
@@ -1023,9 +1064,10 @@ impl Engine {
         url: &Url,
         inline: Option<&str>,
         node: Option<NodeId>,
+        pass: &Pass,
         env: &dyn pageon_env::Env,
     ) -> bool {
-        if self.exhausted() {
+        if self.exhausted() || inline.is_some_and(|text| !self.may_run(realm, text, pass)) {
             return false;
         }
         let key = url.to_string();
@@ -1044,9 +1086,9 @@ impl Engine {
                     if known {
                         Vec::new()
                     } else {
-                        let body = self.fetch_script_body(realm, url, true, env).map_err(|e| {
+                        let body = self.fetch_script_body(realm, url, pass, env).map_err(|e| {
                             (
-                                PageErrorKind::Load,
+                                e.kind,
                                 format!("Failed to load module script: {e}"),
                                 key.clone(),
                             )
@@ -1066,10 +1108,12 @@ impl Engine {
                     }
                 }
             };
-            self.load_graph(realm, &key, requests, env)
+            self.load_graph(realm, &key, requests, pass, env)
         })();
         if let Err((kind, message, source)) = loaded {
-            self.report(kind, message, source);
+            if kind != PageErrorKind::Policy {
+                self.report(kind, message, source);
+            }
             if let Some(n) = node {
                 self.fire(realm, Target::Node(n), "error", false);
             }
@@ -1155,7 +1199,7 @@ impl Engine {
         let Some(r) = self.realm(realm).cloned() else {
             return;
         };
-        let (kind, href, base) = {
+        let (kind, pass, href, base) = {
             let dom = r.dom.borrow();
             let Some(el) = dom.get(node) else { return };
             if !dom.is_connected(node) {
@@ -1163,6 +1207,7 @@ impl Engine {
             }
             (
                 link_kind(el.attr("rel").unwrap_or_default(), el.attr("as")),
+                pass_of(&dom, node, false),
                 el.attr("href").unwrap_or_default().trim().to_string(),
                 r.st.borrow().url.clone(),
             )
@@ -1180,6 +1225,7 @@ impl Engine {
             (st.net.clone(), st.client.clone())
         };
         let mut req = FetchRequest::subresource(url, dest, client);
+        req.pass = pass;
         if cors {
             req.mode = Mode::Cors;
             req.credentials = Credentials::SameOrigin;
@@ -1243,6 +1289,7 @@ impl Engine {
         let Some(r) = self.realm(realm).cloned() else {
             return;
         };
+        let pass = pass_of(&r.dom.borrow(), node, false);
         let (src, base, net, client) = {
             let st = r.st.borrow();
             let src = r
@@ -1257,7 +1304,8 @@ impl Engine {
             .zip(src)
             .and_then(|(b, s)| b.join(s.trim()).ok());
         if let Some(url) = url {
-            let req = FetchRequest::subresource(url, Dest::Script, client);
+            let mut req = FetchRequest::subresource(url, Dest::Script, client);
+            req.pass = pass;
             let now = self.shared.borrow().now as u64;
             net.borrow_mut().preload(env, vec![req], now);
         }
@@ -1268,6 +1316,7 @@ impl Engine {
         let Some(r) = self.realm(realm).cloned() else {
             return false;
         };
+        let pass = pass_of(&r.dom.borrow(), node, false);
         let (kind, src, text, nomodule, base) = {
             let dom = r.dom.borrow();
             let Some(el) = dom.get(node) else {
@@ -1306,7 +1355,7 @@ impl Engine {
             ScriptKind::Data => {}
             ScriptKind::Classic if nomodule => {}
             ScriptKind::Classic => match src_url {
-                Some(url) => match self.classic_or_wait(realm, &url, env) {
+                Some(url) => match self.classic_or_wait(realm, &url, pass, env) {
                     Err(ticket) => {
                         self.park(ticket, Parked::Script(ScriptJob::Element { realm, node }));
                         return true;
@@ -1316,22 +1365,25 @@ impl Engine {
                         self.fire(realm, Target::Node(node), "load", false);
                     }
                     Ok(Err(e)) => {
-                        self.report(
-                            PageErrorKind::Load,
-                            format!("script failed to load: {e}"),
-                            url.as_str(),
-                        );
+                        if e.kind != PageErrorKind::Policy {
+                            self.report(
+                                e.kind,
+                                format!("script failed to load: {e}"),
+                                url.as_str(),
+                            );
+                        }
                         self.fire(realm, Target::Node(node), "error", false);
                     }
                 },
-                None => {
+                None if self.may_run(realm, &text, &pass) => {
                     self.run_script(realm, &text, "<inserted inline script>", Some(node));
                 }
+                None => {}
             },
             ScriptKind::Module => {
                 match src_url {
-                    Some(url) => self.run_module(realm, &url, None, Some(node), env),
-                    None => self.run_module(realm, &base, Some(&text), Some(node), env),
+                    Some(url) => self.run_module(realm, &url, None, Some(node), &pass, env),
+                    None => self.run_module(realm, &base, Some(&text), Some(node), &pass, env),
                 };
             }
             ScriptKind::ImportMap => match src_url {
@@ -1343,7 +1395,10 @@ impl Engine {
                     );
                     self.fire(realm, Target::Node(node), "error", false);
                 }
-                None => self.register_import_map(realm, &text),
+                None if self.may_run(realm, &text, &pass) => {
+                    self.register_import_map(realm, &text);
+                }
+                None => {}
             },
         }
         false
@@ -1358,6 +1413,10 @@ impl Engine {
         env: &dyn pageon_env::Env,
     ) {
         let Ok(u) = Url::parse(url) else { return };
+        let pass = Pass {
+            trusted: true,
+            ..Pass::default()
+        };
         let loaded: Result<(), String> = (|| {
             let known = self.realm(realm).is_some_and(|r| {
                 r.st.borrow()
@@ -1369,7 +1428,7 @@ impl Engine {
                 return Ok(());
             }
             let body = self
-                .fetch_script_body(realm, &u, true, env)
+                .fetch_script_body(realm, &u, &pass, env)
                 .map_err(|e| e.to_string())?;
             if !mime_ok(&body.content_type, json) {
                 return Err(format!(
@@ -1380,7 +1439,7 @@ impl Engine {
             let reqs = self
                 .compile_module(realm, url, &body.text, json, false)
                 .map_err(|(_, e)| e)?;
-            self.load_graph(realm, url, reqs, env)
+            self.load_graph(realm, url, reqs, &pass, env)
                 .map_err(|(_, e, _)| e)
         })();
         if let Err(e) = &loaded {
@@ -1453,7 +1512,7 @@ impl Engine {
 }
 
 /// A script response as text, decoded by its charset; any status outside 2xx fails.
-fn body_of(res: Result<pageon_net::Fetched, pageon_net::FetchError>) -> Result<Body, String> {
+fn body_of(res: Result<pageon_net::Fetched, pageon_net::FetchError>) -> Result<Body, Refused> {
     match res {
         Ok(f) if (200..300).contains(&f.status) => {
             let content_type = f
@@ -1470,8 +1529,15 @@ fn body_of(res: Result<pageon_net::Fetched, pageon_net::FetchError>) -> Result<B
                 url: f.url,
             })
         }
-        Ok(f) => Err(format!("HTTP {}", f.status)),
-        Err(e) => Err(e.to_string()),
+        Ok(f) => Err(format!("HTTP {}", f.status).into()),
+        Err(e) => Err(Refused {
+            kind: if e.by_policy() {
+                PageErrorKind::Policy
+            } else {
+                PageErrorKind::Load
+            },
+            why: e.to_string(),
+        }),
     }
 }
 

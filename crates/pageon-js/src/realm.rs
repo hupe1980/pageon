@@ -280,6 +280,8 @@ pub struct EventData {
     pub error: Option<Box<ErrorInfo>>,
     /// `PromiseRejectionEvent`: promise and reason.
     pub rejection: Option<Box<(Value, Value)>>,
+    /// `SecurityPolicyViolationEvent`.
+    pub violation: Option<Box<crate::generated::SecurityPolicyViolationEventInit>>,
     /// `HashChangeEvent`: the old and the new URL.
     pub urls: Option<Box<[String; 2]>>,
     /// `CloseEvent`: wasClean, code, reason.
@@ -344,6 +346,8 @@ pub struct NavRequest {
     pub content_type: Option<String>,
     /// Replace the current history entry (`location.replace`).
     pub replace: bool,
+    /// A form's submission.
+    pub form: bool,
 }
 
 impl NavRequest {
@@ -355,6 +359,7 @@ impl NavRequest {
             body: Vec::new(),
             content_type: None,
             replace,
+            form: false,
         }
     }
 }
@@ -744,6 +749,8 @@ pub struct State {
     pub declared: Vec<(NodeId, String, u64)>,
     /// An agent's tool call is submitting a form (`SubmitEvent.agentInvoked`).
     pub agent_submit: bool,
+    /// Code of the client is running: the document's policies do not hold it.
+    pub client_code: bool,
     /// What the page answered an agent's submission with (`SubmitEvent.respondWith`).
     pub agent_response: Option<Value>,
     /// The document as a network client (origin, top-level site).

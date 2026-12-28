@@ -328,6 +328,10 @@ pub struct Dom {
     pub(crate) wanted_imports: std::cell::RefCell<Vec<String>>,
     /// The document was parsed with scripting on, so `<noscript>` content is not rendered.
     pub(crate) scripting: bool,
+    /// The document's policy refuses its `<base>`: [`Dom::base_url`] is without it.
+    pub base_refused: bool,
+    /// Parsed scripts and links with an attribute given twice.
+    pub(crate) doubled: Vec<NodeId>,
     /// The source line (1-based) of each parsed `<script>`'s start tag.
     pub(crate) script_lines: foldhash::HashMap<NodeId, u32>,
     /// The content types of XML documents scripts made ([`Dom::content_type`]).
@@ -512,6 +516,8 @@ impl Dom {
             imports: foldhash::HashMap::default(),
             wanted_imports: std::cell::RefCell::default(),
             scripting: false,
+            base_refused: false,
+            doubled: Vec::new(),
             script_lines: foldhash::HashMap::default(),
             ranges: crate::ranges::Ranges::default(),
             popovers: Vec::new(),
@@ -1228,18 +1234,25 @@ impl Dom {
         self.len() <= 1
     }
 
+    /// The document's `<head>`.
+    pub fn head(&self) -> Option<NodeId> {
+        let html = self
+            .children(self.root())
+            .find(|&c| self.get(c).is_some_and(|n| n.is_html("html")))?;
+        self.children(html)
+            .find(|&c| self.get(c).is_some_and(|n| n.is_html("head")))
+    }
+
+    /// Whether the markup gave the script or link `id` an attribute twice.
+    pub fn has_duplicate_attributes(&self, id: NodeId) -> bool {
+        self.doubled.contains(&id)
+    }
+
     /// The document base URL: the first `<base href>` in the document's `<head>`, resolved
     /// against `document` (the document's URL), else `document` itself. A `data:` or
     /// `javascript:` base is ignored, as browsers do.
     pub fn base_url(&self, document: &url::Url) -> url::Url {
-        let html = self
-            .children(self.root())
-            .find(|&c| self.get(c).is_some_and(|n| n.is_html("html")));
-        let head = html.and_then(|h| {
-            self.children(h)
-                .find(|&c| self.get(c).is_some_and(|n| n.is_html("head")))
-        });
-        let Some(head) = head else {
+        let Some(head) = self.head().filter(|_| !self.base_refused) else {
             return document.clone();
         };
         self.traverse(head)

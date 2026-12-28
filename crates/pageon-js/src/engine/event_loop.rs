@@ -81,6 +81,7 @@ pub(super) fn notify(cx: &mut Cx<'_, '_, '_>, render_now: bool) {
         let timed = crate::dom::timing::deliver(cx);
         let frames = crate::frames::deliver_blank_frames(cx);
         let errors = crate::dom::deliver_page_errors(cx);
+        let refused = crate::policy::deliver(cx);
         let selected = crate::dom::selecting::deliver(cx);
         if matches!(resized, Ok(true)) {
             resize_pass += 1;
@@ -94,6 +95,7 @@ pub(super) fn notify(cx: &mut Cx<'_, '_, '_>, render_now: bool) {
             || matches!(errors, Ok(true))
             || frames
             || window
+            || refused
             || matches!(selected, Ok(true))
             || matches!(resized, Ok(true));
         if !ran || cx.scope.is_execution_terminating() {

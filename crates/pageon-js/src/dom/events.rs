@@ -4,6 +4,7 @@ use std::cell::Cell;
 use std::rc::Rc;
 
 use pageon_dom::NodeId;
+use pageon_net::csp::{Code, Pass};
 
 use crate::cv::{Cx, Error, Obj, OrBool, R, Value};
 use crate::generated::{
@@ -436,8 +437,11 @@ pub mod event_target {
         if cx.st().scripting_disabled() {
             return None;
         }
+        let runs = (cx.realm).may_run(Code::Handler, &text, &Pass::default());
         let h = crate::realm::Handler {
-            callback: compile_handler(cx, &text, t, ty, node),
+            callback: runs
+                .then(|| compile_handler(cx, &text, t, ty, node))
+                .flatten(),
             attr: Some(text),
             inline_node: Some(node),
         };
