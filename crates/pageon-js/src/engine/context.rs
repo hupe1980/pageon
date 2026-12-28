@@ -292,6 +292,14 @@ pub(crate) fn build_context(
     if !filled {
         fill_seam(scope, global);
     }
+    // The prelude's own [SecureContext] interfaces.
+    if !secure {
+        for name in ["caches", "Cache", "CacheStorage"] {
+            if let Some(k) = v8::String::new(scope, name) {
+                let _ = global.delete(scope, k.into());
+            }
+        }
+    }
     add_wasm_streaming(scope, global);
     add_temporal_now(scope, global);
     // Two handles, made while the isolate is locked: the engine's and the realm's.
@@ -499,6 +507,7 @@ pub(crate) fn new_realm(
             remote: Default::default(),
             closed: false,
             imports: Default::default(),
+            wanted_imports: None,
         }),
         templates,
         shared,

@@ -12,12 +12,14 @@ use std::collections::{HashMap, VecDeque};
 use pageon_dom::{Mutation, NodeData, NodeId};
 
 use crate::cv::{Cx, Error, Obj, R, Value};
-use crate::generated::ElementDefinitionOptions;
+use crate::generated::{ElementDefinitionOptions, Iface};
 
 /// One `customElements.define`.
 #[derive(Debug, Clone)]
 pub struct Definition {
     name: String,
+    /// The built-in element it customizes (`{extends: 'a'}`).
+    extends: Option<String>,
     ctor: Value,
     proto: Value,
     observed: Vec<String>,
@@ -103,9 +105,19 @@ fn def_for(cx: &Cx<'_, '_, '_>, el: NodeId) -> Option<usize> {
     if n.namespace() != Some(pageon_dom::Namespace::Html) {
         return None;
     }
-    let name = n.local_name()?.to_string();
-    drop(dom);
-    cx.st().custom.by_name(&name)
+    let local = n.local_name()?;
+    let st = cx.st();
+    // `<a is="x-link">`; the engine keeps an element's is-value in this attribute.
+    match n.attr("is") {
+        Some(is) if !pageon_dom::is_custom_name(local) => {
+            let d = st.custom.by_name(is)?;
+            (st.custom.defs[d].extends.as_deref() == Some(local)).then_some(d)
+        }
+        _ => {
+            let d = st.custom.by_name(local)?;
+            st.custom.defs[d].extends.is_none().then_some(d)
+        }
+    }
 }
 
 /// Elements in `root`'s shadow-including subtree, in tree order: a host's shadow tree comes
@@ -126,8 +138,9 @@ fn shadow_including(cx: &Cx<'_, '_, '_>, root: NodeId) -> Vec<NodeId> {
     out
 }
 
-/// The HTML element constructor (`super()` in a custom element class, `new X()`).
-pub fn construct(cx: &mut Cx<'_, '_, '_>, new_target: Value) -> R<Obj> {
+/// The HTML element constructor (`super()` in a custom element class, `new X()`) of the
+/// interface `of`.
+pub fn construct(cx: &mut Cx<'_, '_, '_>, new_target: Value, of: Iface) -> R<Obj> {
     let target = cx.local(&new_target);
     let def = {
         let st = cx.st();
@@ -139,6 +152,11 @@ pub fn construct(cx: &mut Cx<'_, '_, '_>, new_target: Value) -> R<Obj> {
     let Some(i) = def else {
         return Err(Error::Type("Illegal constructor".into()));
     };
+    // The class has to extend the interface of the element it is for.
+    let extends = cx.st().custom.defs[i].extends.clone();
+    if crate::dom::node::html_iface(extends.as_deref().unwrap_or("x-x")) != of {
+        return Err(Error::Type("Illegal constructor".into()));
+    }
     // An upgrade: the element being upgraded (its wrapper already has the prototype), once.
     let upgrading = cx.st().custom.defs[i]
         .construction
@@ -154,7 +172,11 @@ pub fn construct(cx: &mut Cx<'_, '_, '_>, new_target: Value) -> R<Obj> {
         None => {}
     }
     let name = cx.st().custom.defs[i].name.clone();
-    let el = super::create_element(&mut cx.dom_mut(), html5ever::ns!(html), &name);
+    let local = extends.as_deref().unwrap_or(&name);
+    let el = super::create_element(&mut cx.dom_mut(), html5ever::ns!(html), local);
+    if extends.is_some() {
+        let _ = cx.dom_mut().set_attr(el, "is", &name);
+    }
     set_prototype(cx, el, i);
     cx.st().custom.state.insert(el, State::Custom(i, false));
     mark_form_associated(cx, el, i);
@@ -559,6 +581,11 @@ pub(crate) fn created(cx: &mut Cx<'_, '_, '_>, el: NodeId) -> R<NodeId> {
     let Some(def) = def_for(cx, el) else {
         return Ok(el);
     };
+    // A customized built-in is the element itself, upgraded at once.
+    if cx.st().custom.defs[def].extends.is_some() {
+        cx.in_world(0, |cx| upgrade(cx, el, def))?;
+        return Ok(el);
+    }
     let ctor = cx.st().custom.defs[def].ctor.clone();
     let made = cx.in_world(0, |cx| new_instance(cx, &ctor))?;
     let wrong = match made {
@@ -585,7 +612,7 @@ pub(crate) fn created(cx: &mut Cx<'_, '_, '_>, el: NodeId) -> R<NodeId> {
         report(cx, Error::dom("NotSupportedError", why))?;
     }
     cx.st().custom.state.insert(el, State::Failed);
-    cx.wrap_as(el, crate::generated::Iface::HTMLUnknownElement);
+    cx.wrap_as(el, Iface::HTMLUnknownElement);
     Ok(el)
 }
 
@@ -686,10 +713,15 @@ pub mod custom_element_registry {
                 ),
             ));
         }
-        if options.extends.is_some() {
+        if let Some(base) = &options.extends
+            && (pageon_dom::is_custom_name(base)
+                || crate::dom::node::html_iface(base) == Iface::HTMLUnknownElement)
+        {
             return Err(Error::dom(
                 "NotSupportedError",
-                "Failed to execute 'define' on 'CustomElementRegistry': customized built-in elements are not supported",
+                format!(
+                    "Failed to execute 'define' on 'CustomElementRegistry': \"{base}\" is not a built-in element"
+                ),
             ));
         }
         let proto = prop(cx, &ctor, "prototype")?;
@@ -721,6 +753,7 @@ pub mod custom_element_registry {
         };
         cx.st().custom.defs.push(Definition {
             name: name.clone(),
+            extends: options.extends,
             ctor: ctor.clone(),
             proto,
             observed,

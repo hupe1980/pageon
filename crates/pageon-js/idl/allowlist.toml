@@ -807,7 +807,7 @@ members = ["constructor", "serializeToString"]
 # Stylesheets: constructed ones (`adoptedStyleSheets`) and those of `<style>` and `<link>`.
 # Rules a script inserts into a `<style>`'s sheet reach layout (CSS-in-JS libraries).
 [StyleSheet]
-members = ["type", "href", "ownerNode", "title", "disabled"]
+members = ["type", "href", "ownerNode", "title", "media", "disabled"]
 
 [CSSStyleSheet]
 members = ["constructor", "cssRules", "rules", "ownerRule", "insertRule", "deleteRule", "replace", "replaceSync"]
@@ -818,9 +818,44 @@ members = ["item", "length"]
 [CSSRuleList]
 members = ["item", "length"]
 
-# Rules nested in a rule are in its text; `cssRules` of a group is not there yet.
+[MediaList]
+members = ["mediaText", "length", "item"]
+
 [CSSGroupingRule]
+members = ["cssRules", "insertRule", "deleteRule"]
+
+[CSSConditionRule]
+members = ["conditionText"]
+
+[CSSMediaRule]
+members = ["media", "matches"]
+
+[CSSSupportsRule]
 members = []
+
+[CSSContainerRule]
+members = ["containerName", "containerQuery"]
+
+[CSSLayerBlockRule]
+members = ["name"]
+
+[CSSLayerStatementRule]
+members = []
+
+[CSSKeyframesRule]
+members = ["name", "cssRules", "length", "appendRule", "deleteRule", "findRule"]
+
+[CSSKeyframeRule]
+members = ["keyText", "style"]
+
+[CSSFontFaceRule]
+members = ["style"]
+
+[CSSImportRule]
+members = ["href"]
+
+[CSSPropertyRule]
+members = ["name", "syntax", "inherits", "initialValue"]
 
 [CSSStyleRule]
 members = ["selectorText", "style"]
@@ -938,6 +973,9 @@ members = ["inlineSize", "blockSize"]
 
 [IdleDeadline]
 members = ["timeRemaining", "didTimeout"]
+
+[HTMLAudioElement]
+members = ["Audio"]
 
 [HTMLImageElement]
 members = ["Image", "complete", "width", "height", "naturalWidth", "naturalHeight", "currentSrc", "decode"]

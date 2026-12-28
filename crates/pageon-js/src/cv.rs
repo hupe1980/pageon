@@ -191,6 +191,29 @@ pub enum NodeOrString {
     Str(String),
 }
 
+/// The options of `createElement`: the `is` member, or the string older pages give; empty
+/// without one.
+pub fn is_option(cx: &mut Cx<'_, '_, '_>, v: v8::Local<'_, v8::Value>) -> R<String> {
+    let v = match v8::Local::<v8::Object>::try_from(v) {
+        Ok(o) => {
+            let k = cx.str("is");
+            v8::tc_scope!(let tc, &mut *cx.scope);
+            match o.get(tc, k.into()) {
+                Some(v) => v,
+                None => {
+                    let e = tc.exception().map(|e| v8::Global::new(tc, e));
+                    return Err(e.map_or(Error::Terminated, Error::Thrown));
+                }
+            }
+        }
+        Err(_) => v,
+    };
+    if v.is_null_or_undefined() {
+        return Ok(String::new());
+    }
+    string(cx, v)
+}
+
 /// `(SomeOptions or boolean)` arguments.
 #[derive(Debug)]
 pub enum OrBool<D> {

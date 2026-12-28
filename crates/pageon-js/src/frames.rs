@@ -1904,16 +1904,15 @@ pub(crate) mod window {
     pub fn indexed<'s>(
         scope: &mut v8::PinScope<'s, '_>,
         index: u32,
-        _args: v8::PropertyCallbackArguments<'s>,
+        args: v8::PropertyCallbackArguments<'s>,
         mut rv: v8::ReturnValue<v8::Value>,
     ) -> v8::Intercepted {
-        let found = with_realm(scope, |cx| {
+        let found = crate::dom::hooks::in_context_of(scope, args.holder(), |cx| {
             let child = children(cx)?.get(index as usize).copied()?;
             let w = wrap(cx, child, Part::Window);
             rv.set(v8::Local::new(&*cx.scope, w).into());
             Some(())
-        })
-        .flatten();
+        });
         if found.is_some() {
             v8::Intercepted::kYes
         } else {

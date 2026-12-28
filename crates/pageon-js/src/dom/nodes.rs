@@ -77,7 +77,7 @@ pub mod node {
         Iface::from_name(name).unwrap_or(Iface::SVGElement)
     }
 
-    fn html_iface(local: &str) -> Iface {
+    pub(crate) fn html_iface(local: &str) -> Iface {
         let name = match local {
             "a" => "HTMLAnchorElement",
             "area" => "HTMLAreaElement",

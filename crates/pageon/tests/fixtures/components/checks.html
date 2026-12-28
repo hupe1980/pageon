@@ -70,7 +70,9 @@ const throws = (f, name) => { try { f(); return false; } catch (e) { return e.na
 check('define: invalid name', throws(() => customElements.define('nodash', class extends HTMLElement {}), 'SyntaxError'));
 check('define: duplicate name', throws(() => customElements.define('my-counter', class extends HTMLElement {}), 'NotSupportedError'));
 check('define: not a constructor', throws(() => customElements.define('x-arrow', () => {}), 'TypeError'));
-check('define: customized built-ins absent', throws(() => customElements.define('x-btn', class extends HTMLButtonElement {}, { extends: 'button' }), 'NotSupportedError'));
+customElements.define('x-btn', class extends HTMLButtonElement {}, { extends: 'button' });
+check('define: customized built-in', document.createElement('button', { is: 'x-btn' }) instanceof customElements.get('x-btn'));
+check('define: extends an unknown element', throws(() => customElements.define('x-un', class extends HTMLElement {}, { extends: 'nothing' }), 'NotSupportedError'));
 check('Illegal constructor', throws(() => new (class extends HTMLElement {})(), 'TypeError'));
 
 // Shadow roots.

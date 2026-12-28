@@ -862,6 +862,22 @@ pub mod html_image_element {
     }
 }
 
+/// `HTMLAudioElement`.
+pub mod html_audio_element {
+    use super::*;
+
+    /// `new Audio(src)`.
+    pub fn legacy_factory(cx: &mut Cx<'_, '_, '_>, src: Option<String>) -> R<Obj> {
+        let el = super::super::create_element(&mut cx.dom_mut(), ns!(html), "audio");
+        let mut dom = cx.dom_mut();
+        let _ = dom.set_attr(el, "preload", "auto");
+        if let Some(src) = src {
+            let _ = dom.set_attr(el, "src", &src);
+        }
+        Ok(Obj::Node(el))
+    }
+}
+
 /// `new Option(text, value, defaultSelected, selected)`.
 pub(crate) fn new_option(
     cx: &mut Cx<'_, '_, '_>,

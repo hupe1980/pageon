@@ -344,6 +344,11 @@ impl Gen<'_> {
                         |o| matches!(o, Ty::Named(n) if self.model.dictionaries.contains_key(n)),
                     )
                 {
+                    // `createElement(name, {is})`: the name of the customized element.
+                    if matches!(others.as_slice(), [Ty::Named(n)] if n == "ElementCreationOptions")
+                    {
+                        return ("String".into(), "cv::is_option(cx, v)?".into());
+                    }
                     // (DOMString or SomeOptions): the string; options are ignored.
                     return ("String".into(), "cv::string_nte(cx, v)?".into());
                 }
@@ -893,7 +898,10 @@ impl Gen<'_> {
                 .members
                 .iter()
                 .find(|m| {
-                    matches!(m.member, Member::Ctor { .. }) && self.how(iface, m) == Impl::Hand
+                    // Every element's class is a base for customized built-in elements.
+                    matches!(m.member, Member::Ctor { html: true, .. })
+                        || matches!(m.member, Member::Ctor { .. })
+                            && self.how(iface, m) == Impl::Hand
                 })
                 .cloned();
             for m in iface.members.clone() {
@@ -1043,7 +1051,7 @@ impl Gen<'_> {
                     if let Member::Ctor { html: true, .. } = &c.member {
                         // HTML element constructors: `new.target` picks the custom element.
                         let body = format!(
-                            "        if args.new_target().is_undefined() {{ return Err(cv::Error::Type(\"Failed to construct '{i}': Please use the 'new' operator.\".into())); }}\n        let nt = cx.keep(args.new_target());\n        let r: Obj = crate::dom::custom_elements::construct(cx, nt)?;\n        cx.ret(r)\n"
+                            "        if args.new_target().is_undefined() {{ return Err(cv::Error::Type(\"Failed to construct '{i}': Please use the 'new' operator.\".into())); }}\n        let nt = cx.keep(args.new_target());\n        let r: Obj = crate::dom::custom_elements::construct(cx, nt, Iface::{i})?;\n        cx.ret(r)\n"
                         );
                         self.callback(&format!("ctor__{i}"), &body);
                     } else if let Member::Ctor { args, .. } = &c.member {

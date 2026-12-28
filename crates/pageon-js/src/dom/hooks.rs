@@ -410,14 +410,35 @@ fn with_cx<T>(
     iface: Iface,
     f: impl FnOnce(&mut Cx<'_, '_, '_>, Obj) -> Option<T>,
 ) -> Option<T> {
+    in_context_of(scope, this, |cx| {
+        let obj = cv::unwrap(cx, this.into(), iface).ok()?;
+        f(cx, obj)
+    })
+}
+
+/// Runs `f` in the context `holder` was made in. V8 calls an interceptor in its caller's: a
+/// page that reads `list[0]` in a frame of its origin is in its own there.
+pub(crate) fn in_context_of<T>(
+    scope: &mut v8::PinScope<'_, '_>,
+    holder: v8::Local<'_, v8::Object>,
+    f: impl FnOnce(&mut Cx<'_, '_, '_>) -> Option<T>,
+) -> Option<T> {
+    let context = holder.get_creation_context(scope)?;
+    if context == scope.get_current_context() {
+        let (realm, world) = crate::realm::current(scope)?;
+        return f(&mut Cx {
+            scope,
+            realm,
+            world,
+        });
+    }
+    let scope = &mut v8::ContextScope::new(scope, context);
     let (realm, world) = crate::realm::current(scope)?;
-    let mut cx = Cx {
+    f(&mut Cx {
         scope,
         realm,
         world,
-    };
-    let obj = cv::unwrap(&mut cx, this.into(), iface).ok()?;
-    f(&mut cx, obj)
+    })
 }
 
 /// Ends a write through an interceptor as every other call ends: what it changed is told, and
@@ -615,14 +636,10 @@ fn with_cx_any<T>(
     this: v8::Local<'_, v8::Object>,
     f: impl FnOnce(&mut Cx<'_, '_, '_>, Obj, Iface) -> Option<T>,
 ) -> Option<T> {
-    let (realm, world) = crate::realm::current(scope)?;
-    let mut cx = Cx {
-        scope,
-        realm,
-        world,
-    };
-    let (obj, iface) = cv::unwrap_any(&mut cx, this.into())?;
-    f(&mut cx, obj, iface)
+    in_context_of(scope, this, |cx| {
+        let (obj, iface) = cv::unwrap_any(cx, this.into())?;
+        f(cx, obj, iface)
+    })
 }
 
 fn key_string(scope: &mut v8::PinScope<'_, '_>, key: v8::Local<'_, v8::Name>) -> Option<String> {
@@ -630,6 +647,15 @@ fn key_string(scope: &mut v8::PinScope<'_, '_>, key: v8::Local<'_, v8::Name>) ->
         return None;
     }
     Some(key.to_rust_string_lossy(scope))
+}
+
+/// The property `style[name]` stands for: `backgroundImage` or `background-image`. Custom
+/// properties have methods only (`style['--x']` is a plain property of the object).
+fn css_property(name: &str) -> Option<String> {
+    if name.starts_with("--") {
+        return None;
+    }
+    super::collections::css_name(name)
 }
 
 fn style_get<'s>(
@@ -641,9 +667,7 @@ fn style_get<'s>(
     let Some(name) = key_string(scope, key) else {
         return v8::Intercepted::kNo;
     };
-    let Some(css) = super::collections::css_name(&name)
-        .filter(|_| !name.contains('-') || name.starts_with("--"))
-    else {
+    let Some(css) = css_property(&name) else {
         return v8::Intercepted::kNo;
     };
     let r = with_cx(
@@ -675,7 +699,7 @@ fn style_set<'s>(
     let Some(name) = key_string(scope, key) else {
         return v8::Intercepted::kNo;
     };
-    let Some(css) = super::collections::css_name(&name) else {
+    let Some(css) = css_property(&name) else {
         return v8::Intercepted::kNo;
     };
     let r = with_cx(
@@ -710,7 +734,7 @@ fn style_query<'s>(
     let Some(name) = key_string(scope, key) else {
         return v8::Intercepted::kNo;
     };
-    if super::collections::css_name(&name).is_some() {
+    if css_property(&name).is_some() {
         rv.set_int32(0);
         return v8::Intercepted::kYes;
     }
@@ -978,40 +1002,36 @@ fn form_indexed<'s>(
 fn window_named<'s>(
     scope: &mut v8::PinScope<'s, '_>,
     key: v8::Local<'s, v8::Name>,
-    _args: v8::PropertyCallbackArguments<'s>,
+    args: v8::PropertyCallbackArguments<'s>,
     mut rv: v8::ReturnValue<v8::Value>,
 ) -> v8::Intercepted {
     let Some(name) = key_string(scope, key).filter(|n| !n.is_empty()) else {
         return v8::Intercepted::kNo;
     };
-    let Some((realm, world)) = crate::realm::current(scope) else {
-        return v8::Intercepted::kNo;
-    };
-    let mut cx = Cx {
-        scope,
-        realm,
-        world,
-    };
-    // A child frame's name comes before elements, and gives its window.
-    if crate::frames::window::named(&mut cx, &name, &mut rv) {
-        return v8::Intercepted::kYes;
+    let r = in_context_of(scope, args.holder(), |cx| {
+        // A child frame's name comes before elements, and gives its window.
+        if crate::frames::window::named(cx, &name, &mut rv) {
+            return Some(());
+        }
+        let found = {
+            let dom = cx.realm.dom.borrow();
+            let named = |n: &pageon_dom::Node| {
+                ["a", "embed", "form", "iframe", "img", "object"]
+                    .iter()
+                    .any(|t| n.is_html(t))
+            };
+            dom.find_by_id(dom.root(), &name)
+                .or_else(|| dom.find_by_name(dom.root(), &name, named))
+        }?;
+        let w = cx.wrap(Obj::Node(found));
+        rv.set(v8::Local::new(&*cx.scope, w).into());
+        Some(())
+    });
+    if r.is_some() {
+        v8::Intercepted::kYes
+    } else {
+        v8::Intercepted::kNo
     }
-    let found = {
-        let dom = cx.realm.dom.borrow();
-        let named = |n: &pageon_dom::Node| {
-            ["a", "embed", "form", "iframe", "img", "object"]
-                .iter()
-                .any(|t| n.is_html(t))
-        };
-        dom.find_by_id(dom.root(), &name)
-            .or_else(|| dom.find_by_name(dom.root(), &name, named))
-    };
-    let Some(node) = found else {
-        return v8::Intercepted::kNo;
-    };
-    let w = cx.wrap(Obj::Node(node));
-    rv.set(v8::Local::new(&*cx.scope, w).into());
-    v8::Intercepted::kYes
 }
 
 /// A key of a `Storage`, as the store holds it.

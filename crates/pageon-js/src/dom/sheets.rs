@@ -37,6 +37,18 @@ enum Edit {
     All(Vec<String>),
 }
 
+impl Edit {
+    fn apply(self, rules: &mut Vec<String>) {
+        match self {
+            Edit::Insert(i, r) => rules.insert(i.min(rules.len()), r),
+            Edit::Remove(i) if i < rules.len() => drop(rules.remove(i)),
+            Edit::Replace(i, r) if i < rules.len() => rules[i] = r,
+            Edit::Remove(_) | Edit::Replace(..) => {}
+            Edit::All(all) => *rules = all,
+        }
+    }
+}
+
 impl Sheet {
     fn new(rules: Vec<String>) -> Self {
         Self {
@@ -59,14 +71,7 @@ impl Sheet {
 
     fn edit(&mut self, edit: Edit) {
         self.bytes = self.bytes_after(&edit);
-        let rules = Rc::make_mut(&mut self.rules);
-        match edit {
-            Edit::Insert(i, r) => rules.insert(i.min(rules.len()), r),
-            Edit::Remove(i) if i < rules.len() => drop(rules.remove(i)),
-            Edit::Replace(i, r) if i < rules.len() => rules[i] = r,
-            Edit::Remove(_) | Edit::Replace(..) => {}
-            Edit::All(all) => *rules = all,
-        }
+        edit.apply(Rc::make_mut(&mut self.rules));
         self.text = OnceCell::new();
     }
 
@@ -87,9 +92,14 @@ pub struct Sheets {
     /// Sheets of `<style>` and `<link>` elements, by sheet index.
     owned: std::collections::HashMap<usize, Owned>,
     by_node: std::collections::HashMap<NodeId, usize>,
-    /// Each sheet object's `cssRules` object (slab ids).
+    /// The `cssRules` object of each sheet object and of each rule with rules (slab ids).
     rule_lists: std::collections::HashMap<u32, u32>,
-    /// The objects of the rule at an index of a sheet object: the rule, then its `style`.
+    /// The `media` object of each sheet or rule object that was asked for it.
+    media_lists: std::collections::HashMap<u32, u32>,
+    /// The rules last split from the text of a rule object, with that text.
+    groups: std::collections::HashMap<u32, (String, Rc<Vec<String>>)>,
+    /// The objects of the rule at an index of a sheet or rule object: the rule, then its
+    /// `style`.
     rules: std::collections::HashMap<(u32, u32), [Option<u32>; 2]>,
 }
 
@@ -155,9 +165,10 @@ fn split(css: &str) -> Vec<String> {
         }
         i += 1;
     }
+    // The end of the text closes what is open, or it would take in the rule after it.
     let rest = css[start.min(css.len())..].trim();
     if !rest.is_empty() {
-        out.push(rest.to_string());
+        out.push(rest.to_string() + &"}".repeat(depth));
     }
     out.retain(|r| !r.is_empty());
     out
@@ -201,7 +212,7 @@ fn parts(rule: &str) -> Option<(&str, Vec<String>, Vec<String>)> {
 
 /// The declarations of a style rule.
 pub(crate) fn declarations(cx: &mut Cx<'_, '_, '_>, sheet: u32, i: u32) -> R<Declarations> {
-    let (_, rules) = rules_of(cx, sheet)?;
+    let rules = rules_of(cx, sheet)?;
     Ok(rules
         .get(i as usize)
         .and_then(|r| parts(r))
@@ -217,17 +228,64 @@ fn rewrite(
     selectors: Option<&str>,
     block: Option<&Declarations>,
 ) -> R<()> {
-    let (k, rules) = rules_of(cx, sheet)?;
+    let rules = rules_of(cx, sheet)?;
     let Some((of, own, nested)) = rules.get(i as usize).and_then(|r| parts(r)) else {
         return Ok(());
     };
     let own = block.map_or_else(|| own.join(" "), Declarations::css);
-    let text = format!(
-        "{} {{ {own} {} }}",
-        selectors.unwrap_or(of),
-        nested.join(" ")
-    );
-    edit(cx, k, Edit::Replace(i as usize, text))
+    let text = whole(selectors.unwrap_or(of), &own, &nested);
+    change(cx, sheet, Edit::Replace(i as usize, text)).map(drop)
+}
+
+/// The text of a rule with these parts.
+fn whole(of: &str, own: &str, nested: &[String]) -> String {
+    if of.starts_with('@') && own.is_empty() {
+        return format!("{of} {{\n  {}\n}}", nested.join("\n  "));
+    }
+    format!("{of} {{ {own} {} }}", nested.join(" "))
+}
+
+/// Changes the rules of a sheet object, or those in a rule object: then the text of that rule
+/// changes in what holds it, up to the sheet. `false`: the document's cap refused it.
+fn change(cx: &mut Cx<'_, '_, '_>, holder: u32, to: Edit) -> R<bool> {
+    let place = place(cx, holder);
+    let Some((parent, i)) = place else {
+        let k = sheet_of(cx, Obj::Slab(holder))?;
+        return edit(cx, k, to);
+    };
+    let outer = rules_of(cx, parent)?;
+    let Some((of, own, _)) = outer.get(i as usize).and_then(|r| parts(r)) else {
+        return Ok(false);
+    };
+    let mut rules = rules_of(cx, holder)?;
+    // The kept copy goes first, so that the change is made in place.
+    cx.st().sheets.groups.remove(&holder);
+    to.apply(Rc::make_mut(&mut rules));
+    let text = whole(of, &own.join(" "), &rules);
+    let kept = change(cx, parent, Edit::Replace(i as usize, text.clone()))?;
+    if kept {
+        keep_group(cx, holder, text, rules);
+    }
+    Ok(kept)
+}
+
+/// Most rules whose rules are kept split.
+const MAX_GROUPS: usize = 32;
+
+fn keep_group(cx: &Cx<'_, '_, '_>, holder: u32, text: String, rules: Rc<Vec<String>>) {
+    let groups = &mut cx.st().sheets.groups;
+    if groups.len() >= MAX_GROUPS {
+        groups.clear();
+    }
+    groups.insert(holder, (text, rules));
+}
+
+/// What holds a rule object, and its index there; `None` for a sheet object.
+fn place(cx: &Cx<'_, '_, '_>, holder: u32) -> Option<(u32, u32)> {
+    match cx.st().slot(holder) {
+        Some(Slot::Rule(parent, i)) => Some((*parent, *i)),
+        _ => None,
+    }
 }
 
 /// Replaces the declarations of a style rule.
@@ -261,18 +319,403 @@ fn rule_object(cx: &mut Cx<'_, '_, '_>, sheet: u32, i: u32, which: usize, iface:
     o
 }
 
-/// The rule at `i` of a sheet object.
-pub(crate) fn rule(cx: &mut Cx<'_, '_, '_>, sheet: u32, i: u32) -> R<Obj> {
-    let (_, rules) = rules_of(cx, sheet)?;
-    let style = rules
+/// The rule at `i` of a sheet object, or of a rule object with rules.
+pub(crate) fn rule(cx: &mut Cx<'_, '_, '_>, holder: u32, i: u32) -> R<Obj> {
+    let rules = rules_of(cx, holder)?;
+    let text = rules
         .get(i as usize)
-        .is_some_and(|r| css_rule::kind(r) == 1);
-    let iface = if style {
-        Iface::CSSStyleRule
-    } else {
-        Iface::CSSRule
+        .map(String::as_str)
+        .unwrap_or_default();
+    let keyframes = matches!(
+        cx.st().slab.get(holder as usize).map(|e| e.iface),
+        Some(Iface::CSSKeyframesRule)
+    );
+    let block = brace(text).is_some();
+    let iface = match at_word(text).as_str() {
+        _ if keyframes => Iface::CSSKeyframeRule,
+        "" => Iface::CSSStyleRule,
+        "@import" => Iface::CSSImportRule,
+        "@media" => Iface::CSSMediaRule,
+        "@font-face" => Iface::CSSFontFaceRule,
+        "@keyframes" | "@-webkit-keyframes" => Iface::CSSKeyframesRule,
+        "@supports" => Iface::CSSSupportsRule,
+        "@layer" if block => Iface::CSSLayerBlockRule,
+        "@layer" => Iface::CSSLayerStatementRule,
+        "@container" => Iface::CSSContainerRule,
+        "@property" => Iface::CSSPropertyRule,
+        _ if block && !parts(text).is_some_and(|p| p.2.is_empty()) => Iface::CSSGroupingRule,
+        _ => Iface::CSSRule,
     };
-    Ok(rule_object(cx, sheet, i, 0, iface))
+    Ok(rule_object(cx, holder, i, 0, iface))
+}
+
+/// The at-keyword a rule starts with, in lower case; empty for a style rule.
+fn at_word(rule: &str) -> String {
+    let rule = rule.trim_start();
+    if !rule.starts_with('@') {
+        return String::new();
+    }
+    let end = rule
+        .find(|c: char| c.is_whitespace() || matches!(c, '{' | '(' | ';' | '"' | '\''))
+        .unwrap_or(rule.len());
+    rule[..end].to_ascii_lowercase()
+}
+
+/// What stands between a rule's at-keyword and its block.
+fn prelude(cx: &mut Cx<'_, '_, '_>, this: Obj) -> R<String> {
+    let text = css_rule::get_css_text(cx, this)?;
+    let end = brace(&text).unwrap_or_else(|| text.trim_end().trim_end_matches(';').len());
+    let word = at_word(&text).len();
+    Ok(text.get(word..end).unwrap_or_default().trim().to_string())
+}
+
+/// Gives the rule `this` another prelude.
+fn set_prelude(cx: &mut Cx<'_, '_, '_>, this: Obj, to: &str) -> R<()> {
+    let (holder, i) = css_rule::at(cx, this)?;
+    let word = at_word(&css_rule::get_css_text(cx, this)?);
+    rewrite(cx, holder, i, Some(format!("{word} {to}").trim()), None)
+}
+
+/// The `cssRules` object of a sheet or rule object.
+fn rule_list(cx: &mut Cx<'_, '_, '_>, holder: u32) -> Obj {
+    if let Some(&l) = cx.st().sheets.rule_lists.get(&holder) {
+        return Obj::Slab(l);
+    }
+    let l = cx.alloc(Iface::CSSRuleList, Slot::RuleList(holder));
+    if let Obj::Slab(id) = l {
+        cx.st().sheets.rule_lists.insert(holder, id);
+    }
+    l
+}
+
+/// `insertRule` of the interface `of`.
+fn insert(cx: &mut Cx<'_, '_, '_>, holder: u32, rule: &str, index: u32, of: &str) -> R<u32> {
+    let len = rules_of(cx, holder)?.len();
+    let i = index as usize;
+    if i > len {
+        return Err(Error::dom(
+            "IndexSizeError",
+            format!(
+                "Failed to execute 'insertRule' on '{of}': The index provided ({index}) is larger than the maximum index ({len})."
+            ),
+        ));
+    }
+    if is_import(rule.trim_start()) {
+        return Err(Error::dom(
+            "SyntaxError",
+            format!("Failed to execute 'insertRule' on '{of}': Can't insert @import rules here."),
+        ));
+    }
+    // One rule: a block, or a statement such as `@layer a;`.
+    let mut parsed = split(rule);
+    let one = parsed
+        .pop()
+        .filter(|r| parsed.is_empty() && (r.starts_with('@') || brace(r).is_some_and(|at| at > 0)));
+    let Some(one) = one else {
+        return Err(Error::dom(
+            "SyntaxError",
+            format!("Failed to execute 'insertRule' on '{of}': Failed to parse the rule '{rule}'."),
+        ));
+    };
+    if change(cx, holder, Edit::Insert(i, one))? && i < len {
+        shift(cx, holder, index, false);
+    }
+    Ok(index)
+}
+
+/// `deleteRule` of the interface `of`.
+fn delete(cx: &mut Cx<'_, '_, '_>, holder: u32, index: u32, of: &str) -> R<()> {
+    let len = rules_of(cx, holder)?.len();
+    if index as usize >= len {
+        return Err(Error::dom(
+            "IndexSizeError",
+            format!(
+                "Failed to execute 'deleteRule' on '{of}': The index provided ({index}) is larger than the maximum index ({}).",
+                len.saturating_sub(1)
+            ),
+        ));
+    }
+    change(cx, holder, Edit::Remove(index as usize))?;
+    shift(cx, holder, index, true);
+    Ok(())
+}
+
+/// `CSSGroupingRule`: the rules in a rule.
+pub mod css_grouping_rule {
+    use super::*;
+
+    pub fn get_css_rules(cx: &mut Cx<'_, '_, '_>, this: Obj) -> R<Obj> {
+        css_rule::at(cx, this)?;
+        Ok(rule_list(cx, this.slab()?))
+    }
+
+    pub fn insert_rule(cx: &mut Cx<'_, '_, '_>, this: Obj, rule: String, index: u32) -> R<u32> {
+        css_rule::at(cx, this)?;
+        insert(cx, this.slab()?, &rule, index, "CSSGroupingRule")
+    }
+
+    pub fn delete_rule(cx: &mut Cx<'_, '_, '_>, this: Obj, index: u32) -> R<()> {
+        css_rule::at(cx, this)?;
+        delete(cx, this.slab()?, index, "CSSGroupingRule")
+    }
+}
+
+/// `CSSConditionRule`.
+pub mod css_condition_rule {
+    use super::*;
+
+    pub fn get_condition_text(cx: &mut Cx<'_, '_, '_>, this: Obj) -> R<String> {
+        prelude(cx, this)
+    }
+}
+
+/// `CSSMediaRule`.
+pub mod css_media_rule {
+    use super::*;
+
+    pub fn get_media(cx: &mut Cx<'_, '_, '_>, this: Obj) -> R<Obj> {
+        Ok(media_list(cx, this.slab()?))
+    }
+
+    pub fn get_matches(cx: &mut Cx<'_, '_, '_>, this: Obj) -> R<bool> {
+        let query = prelude(cx, this)?;
+        Ok(pageon_layout::media_query(cx.st().viewport, &query).1)
+    }
+}
+
+/// The `media` object of a sheet or `@media` rule object.
+fn media_list(cx: &mut Cx<'_, '_, '_>, holder: u32) -> Obj {
+    if let Some(&l) = cx.st().sheets.media_lists.get(&holder) {
+        return Obj::Slab(l);
+    }
+    let l = cx.alloc(Iface::MediaList, Slot::MediaList(holder));
+    if let Obj::Slab(id) = l {
+        cx.st().sheets.media_lists.insert(holder, id);
+    }
+    l
+}
+
+/// `MediaList`: the queries of a sheet's element or of an `@media` rule.
+pub mod media_list {
+    use super::*;
+
+    /// The rule object it belongs to, or the element of the sheet object.
+    fn of(cx: &mut Cx<'_, '_, '_>, this: Obj) -> R<Result<Obj, Option<NodeId>>> {
+        let holder = match cx.st().slot(this.slab()?) {
+            Some(Slot::MediaList(h)) => *h,
+            _ => return Err(Error::Type("Illegal invocation".into())),
+        };
+        if place(cx, holder).is_some() {
+            return Ok(Ok(Obj::Slab(holder)));
+        }
+        let k = sheet_of(cx, Obj::Slab(holder))?;
+        Ok(Err(cx.st().sheets.owned.get(&k).map(|o| o.node)))
+    }
+
+    pub fn get_media_text(cx: &mut Cx<'_, '_, '_>, this: Obj) -> R<String> {
+        Ok(match of(cx, this)? {
+            Ok(rule) => prelude(cx, rule)?,
+            Err(node) => {
+                let dom = cx.dom();
+                let media = node.and_then(|n| dom.get(n)?.attr("media"));
+                media.unwrap_or_default().trim().to_string()
+            }
+        })
+    }
+
+    pub fn set_media_text(cx: &mut Cx<'_, '_, '_>, this: Obj, to: String) -> R<()> {
+        match of(cx, this)? {
+            Ok(rule) => set_prelude(cx, rule, &to),
+            Err(Some(node)) => {
+                crate::dom::element::set_attribute(cx, Obj::Node(node), "media".into(), to)
+            }
+            Err(None) => Ok(()),
+        }
+    }
+
+    fn queries(cx: &mut Cx<'_, '_, '_>, this: Obj) -> R<Vec<String>> {
+        let text = get_media_text(cx, this)?;
+        let all = text.split(',').map(|q| q.trim().to_string());
+        Ok(all.filter(|q| !q.is_empty()).collect())
+    }
+
+    pub fn get_length(cx: &mut Cx<'_, '_, '_>, this: Obj) -> R<u32> {
+        Ok(u32::try_from(queries(cx, this)?.len()).unwrap_or(u32::MAX))
+    }
+
+    pub fn item(cx: &mut Cx<'_, '_, '_>, this: Obj, i: u32) -> R<Option<String>> {
+        Ok(queries(cx, this)?.into_iter().nth(i as usize))
+    }
+}
+
+/// `CSSLayerBlockRule`.
+pub mod css_layer_block_rule {
+    use super::*;
+
+    pub fn get_name(cx: &mut Cx<'_, '_, '_>, this: Obj) -> R<String> {
+        prelude(cx, this)
+    }
+}
+
+/// `CSSContainerRule`.
+pub mod css_container_rule {
+    use super::*;
+
+    pub fn get_container_name(cx: &mut Cx<'_, '_, '_>, this: Obj) -> R<String> {
+        let text = prelude(cx, this)?;
+        let word = text.split([' ', '(']).next().unwrap_or_default();
+        let word = if word == "not" { "" } else { word };
+        Ok(word.to_string())
+    }
+
+    pub fn get_container_query(cx: &mut Cx<'_, '_, '_>, this: Obj) -> R<String> {
+        let name = get_container_name(cx, this)?;
+        Ok(prelude(cx, this)?[name.len()..].trim().to_string())
+    }
+}
+
+/// `CSSKeyframesRule`.
+pub mod css_keyframes_rule {
+    use super::*;
+
+    pub fn get_name(cx: &mut Cx<'_, '_, '_>, this: Obj) -> R<String> {
+        let name = prelude(cx, this)?;
+        Ok(name.trim_matches(['"', '\'']).to_string())
+    }
+
+    pub fn set_name(cx: &mut Cx<'_, '_, '_>, this: Obj, to: String) -> R<()> {
+        set_prelude(cx, this, &to)
+    }
+
+    pub fn get_css_rules(cx: &mut Cx<'_, '_, '_>, this: Obj) -> R<Obj> {
+        css_grouping_rule::get_css_rules(cx, this)
+    }
+
+    pub fn get_length(cx: &mut Cx<'_, '_, '_>, this: Obj) -> R<u32> {
+        Ok(u32::try_from(rules_of(cx, this.slab()?)?.len()).unwrap_or(u32::MAX))
+    }
+
+    pub fn append_rule(cx: &mut Cx<'_, '_, '_>, this: Obj, rule: String) -> R<()> {
+        let end = get_length(cx, this)?;
+        // One that does not parse is left out, without an error (CSS Animations).
+        if let [_] = split(&rule).as_slice() {
+            insert(cx, this.slab()?, &rule, end, "CSSKeyframesRule")?;
+        }
+        Ok(())
+    }
+
+    /// The last rule with this key (`from` is `0%`).
+    fn find(cx: &mut Cx<'_, '_, '_>, this: Obj, key: &str) -> R<Option<u32>> {
+        let key = css_keyframe_rule::key(key);
+        let rules = rules_of(cx, this.slab()?)?;
+        let at = rules
+            .iter()
+            .rposition(|r| parts(r).is_some_and(|p| css_keyframe_rule::key(p.0) == key));
+        Ok(at.and_then(|i| u32::try_from(i).ok()))
+    }
+
+    pub fn delete_rule(cx: &mut Cx<'_, '_, '_>, this: Obj, key: String) -> R<()> {
+        match find(cx, this, &key)? {
+            Some(i) => delete(cx, this.slab()?, i, "CSSKeyframesRule"),
+            None => Ok(()),
+        }
+    }
+
+    pub fn find_rule(cx: &mut Cx<'_, '_, '_>, this: Obj, key: String) -> R<Option<Obj>> {
+        match find(cx, this, &key)? {
+            Some(i) => rule(cx, this.slab()?, i).map(Some),
+            None => Ok(None),
+        }
+    }
+}
+
+/// `CSSKeyframeRule`.
+pub mod css_keyframe_rule {
+    use super::*;
+
+    /// A key as `keyText` gives it: percentages.
+    pub(super) fn key(text: &str) -> String {
+        let one = |k: &str| match k.trim().to_ascii_lowercase().as_str() {
+            "from" => "0%".to_string(),
+            "to" => "100%".to_string(),
+            k => k.to_string(),
+        };
+        text.split(',').map(one).collect::<Vec<_>>().join(", ")
+    }
+
+    pub fn get_key_text(cx: &mut Cx<'_, '_, '_>, this: Obj) -> R<String> {
+        let text = css_rule::get_css_text(cx, this)?;
+        Ok(parts(&text).map(|p| key(p.0)).unwrap_or_default())
+    }
+
+    pub fn set_key_text(cx: &mut Cx<'_, '_, '_>, this: Obj, to: String) -> R<()> {
+        let (holder, i) = css_rule::at(cx, this)?;
+        rewrite(cx, holder, i, Some(&to), None)
+    }
+
+    pub fn get_style(cx: &mut Cx<'_, '_, '_>, this: Obj) -> R<Obj> {
+        css_style_rule::get_style(cx, this)
+    }
+}
+
+/// `CSSFontFaceRule`.
+pub mod css_font_face_rule {
+    use super::*;
+
+    pub fn get_style(cx: &mut Cx<'_, '_, '_>, this: Obj) -> R<Obj> {
+        css_style_rule::get_style(cx, this)
+    }
+}
+
+/// `CSSImportRule`.
+pub mod css_import_rule {
+    use super::*;
+
+    pub fn get_href(cx: &mut Cx<'_, '_, '_>, this: Obj) -> R<String> {
+        let text = prelude(cx, this)?;
+        let url = match text.get(..4) {
+            Some(f) if f.eq_ignore_ascii_case("url(") => text[4..].split(')').next(),
+            _ => text.split_whitespace().next(),
+        };
+        Ok(url
+            .unwrap_or_default()
+            .trim()
+            .trim_matches(['"', '\''])
+            .to_string())
+    }
+}
+
+/// `CSSPropertyRule`.
+pub mod css_property_rule {
+    use super::*;
+
+    /// A descriptor of the rule's block.
+    fn descriptor(cx: &mut Cx<'_, '_, '_>, this: Obj, name: &str) -> R<Option<String>> {
+        let text = css_rule::get_css_text(cx, this)?;
+        let own = parts(&text).map(|p| p.1).unwrap_or_default();
+        Ok(own.iter().find_map(|d| {
+            let (n, v) = d.split_once(':')?;
+            let v = v.trim().trim_end_matches(';').trim_end();
+            (n.trim().eq_ignore_ascii_case(name)).then(|| v.to_string())
+        }))
+    }
+
+    pub fn get_name(cx: &mut Cx<'_, '_, '_>, this: Obj) -> R<String> {
+        prelude(cx, this)
+    }
+
+    pub fn get_syntax(cx: &mut Cx<'_, '_, '_>, this: Obj) -> R<String> {
+        let v = descriptor(cx, this, "syntax")?.unwrap_or_default();
+        Ok(v.trim_matches(['"', '\'']).to_string())
+    }
+
+    pub fn get_inherits(cx: &mut Cx<'_, '_, '_>, this: Obj) -> R<bool> {
+        Ok(descriptor(cx, this, "inherits")?.as_deref() == Some("true"))
+    }
+
+    pub fn get_initial_value(cx: &mut Cx<'_, '_, '_>, this: Obj) -> R<Option<String>> {
+        descriptor(cx, this, "initial-value")
+    }
 }
 
 /// `CSSStyleRule`.
@@ -281,7 +724,7 @@ pub mod css_style_rule {
 
     pub fn get_selector_text(cx: &mut Cx<'_, '_, '_>, this: Obj) -> R<String> {
         let (s, i) = css_rule::at(cx, this)?;
-        let (_, rules) = rules_of(cx, s)?;
+        let rules = rules_of(cx, s)?;
         let text = rules.get(i as usize).and_then(|r| parts(r)).map(|p| p.0);
         let text = text.unwrap_or_default();
         Ok(pageon_style::selector_text(text).unwrap_or_else(|| text.to_owned()))
@@ -505,16 +948,29 @@ pub(crate) fn get_style_sheets(cx: &mut Cx<'_, '_, '_>, root: NodeId) -> R<Obj> 
     ))
 }
 
-/// The rules of the sheet object `sheet` (a slab id), brought up to date.
-fn rules_of(cx: &mut Cx<'_, '_, '_>, sheet: u32) -> R<(usize, Rc<Vec<String>>)> {
-    let i = sheet_of(cx, Obj::Slab(sheet))?;
-    readable(cx, i, "read the 'cssRules' property from 'CSSStyleSheet'")?;
-    let rules = cx.st().sheets.sheets[i].rules.clone();
-    Ok((i, rules))
+/// The rules of a sheet object, or of a rule object with rules, brought up to date.
+fn rules_of(cx: &mut Cx<'_, '_, '_>, holder: u32) -> R<Rc<Vec<String>>> {
+    let Some((parent, i)) = place(cx, holder) else {
+        let i = sheet_of(cx, Obj::Slab(holder))?;
+        readable(cx, i, "read the 'cssRules' property from 'CSSStyleSheet'")?;
+        return Ok(cx.st().sheets.sheets[i].rules.clone());
+    };
+    let outer = rules_of(cx, parent)?;
+    let Some(text) = outer.get(i as usize) else {
+        return Ok(Rc::default());
+    };
+    if let Some((of, rules)) = cx.st().sheets.groups.get(&holder)
+        && of == text
+    {
+        return Ok(rules.clone());
+    }
+    let rules = Rc::new(parts(text).map(|p| p.2).unwrap_or_default());
+    keep_group(cx, holder, text.clone(), rules.clone());
+    Ok(rules)
 }
 
 /// Changes a sheet's rules, within the per-document cap.
-fn edit(cx: &mut Cx<'_, '_, '_>, sheet: usize, change: Edit) -> R<()> {
+fn edit(cx: &mut Cx<'_, '_, '_>, sheet: usize, change: Edit) -> R<bool> {
     let (old, new) = {
         let st = cx.st();
         let s = &st.sheets.sheets[sheet];
@@ -526,7 +982,7 @@ fn edit(cx: &mut Cx<'_, '_, '_>, sheet: usize, change: Edit) -> R<()> {
             "sheets",
             "CSSStyleSheet: the document's stylesheets and form values exceed 16 MiB; the rules are not kept".into(),
         );
-        return Ok(());
+        return Ok(false);
     }
     cx.st().sheets.sheets[sheet].edit(change);
     let text = cx
@@ -544,7 +1000,7 @@ fn edit(cx: &mut Cx<'_, '_, '_>, sheet: usize, change: Edit) -> R<()> {
     }
     read_adopted(cx);
     cx.st().sheets.stale = true;
-    Ok(())
+    Ok(true)
 }
 
 /// Rules moved from the index `at` on, by one: the objects scripts hold of them move along,
@@ -693,14 +1149,7 @@ pub mod css_style_sheet {
         let me = this.slab()?;
         let i = sheet_of(cx, this)?;
         readable(cx, i, "read the 'cssRules' property from 'CSSStyleSheet'")?;
-        if let Some(&l) = cx.st().sheets.rule_lists.get(&me) {
-            return Ok(Obj::Slab(l));
-        }
-        let l = cx.alloc(Iface::CSSRuleList, Slot::RuleList(me));
-        if let Obj::Slab(id) = l {
-            cx.st().sheets.rule_lists.insert(me, id);
-        }
-        Ok(l)
+        Ok(rule_list(cx, me))
     }
 
     pub fn get_rules(cx: &mut Cx<'_, '_, '_>, this: Obj) -> R<Obj> {
@@ -722,7 +1171,7 @@ pub mod css_style_sheet {
         // A constructed sheet has no imports.
         let mut rules = split(&text);
         rules.retain(|r| !is_import(r));
-        edit(cx, sheet, Edit::All(rules))
+        edit(cx, sheet, Edit::All(rules)).map(drop)
     }
 
     pub fn replace(cx: &mut Cx<'_, '_, '_>, this: Obj, text: String) -> R<Value> {
@@ -738,54 +1187,13 @@ pub mod css_style_sheet {
     pub fn insert_rule(cx: &mut Cx<'_, '_, '_>, this: Obj, rule: String, index: u32) -> R<u32> {
         let sheet = sheet_of(cx, this)?;
         readable(cx, sheet, "execute 'insertRule' on 'CSSStyleSheet'")?;
-        let parsed = split(&rule);
-        if is_import(rule.trim_start()) {
-            return Err(Error::dom(
-                "SyntaxError",
-                "Failed to execute 'insertRule' on 'CSSStyleSheet': Can't insert @import rules into a constructed stylesheet.",
-            ));
-        }
-        let [one] = parsed.as_slice() else {
-            return Err(Error::dom(
-                "SyntaxError",
-                format!(
-                    "Failed to execute 'insertRule' on 'CSSStyleSheet': Failed to parse the rule '{rule}'."
-                ),
-            ));
-        };
-        let len = cx.st().sheets.sheets[sheet].rules.len();
-        let i = index as usize;
-        if i > len {
-            return Err(Error::dom(
-                "IndexSizeError",
-                format!(
-                    "Failed to execute 'insertRule' on 'CSSStyleSheet': The index provided ({index}) is larger than the maximum index ({len})."
-                ),
-            ));
-        }
-        edit(cx, sheet, Edit::Insert(i, one.clone()))?;
-        if i < len {
-            shift(cx, this.slab()?, index, false);
-        }
-        Ok(index)
+        insert(cx, this.slab()?, &rule, index, "CSSStyleSheet")
     }
 
     pub fn delete_rule(cx: &mut Cx<'_, '_, '_>, this: Obj, index: u32) -> R<()> {
         let sheet = sheet_of(cx, this)?;
         readable(cx, sheet, "execute 'deleteRule' on 'CSSStyleSheet'")?;
-        let len = cx.st().sheets.sheets[sheet].rules.len();
-        if index as usize >= len {
-            return Err(Error::dom(
-                "IndexSizeError",
-                format!(
-                    "Failed to execute 'deleteRule' on 'CSSStyleSheet': The index provided ({index}) is larger than the maximum index ({}).",
-                    len.saturating_sub(1)
-                ),
-            ));
-        }
-        edit(cx, sheet, Edit::Remove(index as usize))?;
-        shift(cx, this.slab()?, index, true);
-        Ok(())
+        delete(cx, this.slab()?, index, "CSSStyleSheet")
     }
 }
 
@@ -814,6 +1222,10 @@ pub mod style_sheet {
             let w = cx.wrap(Obj::Node(n));
             cx.keep(w.into())
         }))
+    }
+
+    pub fn get_media(cx: &mut Cx<'_, '_, '_>, this: Obj) -> R<Obj> {
+        Ok(media_list(cx, this.slab()?))
     }
 
     pub fn get_title(cx: &mut Cx<'_, '_, '_>, this: Obj) -> R<Option<String>> {
@@ -887,12 +1299,12 @@ pub mod css_rule_list {
 
     pub fn get_length(cx: &mut Cx<'_, '_, '_>, this: Obj) -> R<u32> {
         let s = sheet(cx, this)?;
-        Ok(u32::try_from(rules_of(cx, s)?.1.len()).unwrap_or(u32::MAX))
+        Ok(u32::try_from(rules_of(cx, s)?.len()).unwrap_or(u32::MAX))
     }
 
     pub fn item(cx: &mut Cx<'_, '_, '_>, this: Obj, i: u32) -> R<Option<Obj>> {
         let s = sheet(cx, this)?;
-        if i as usize >= rules_of(cx, s)?.1.len() {
+        if i as usize >= rules_of(cx, s)?.len() {
             return Ok(None);
         }
         super::rule(cx, s, i).map(Some)
@@ -913,7 +1325,6 @@ pub mod css_rule {
     pub fn get_css_text(cx: &mut Cx<'_, '_, '_>, this: Obj) -> R<String> {
         let (s, i) = at(cx, this)?;
         Ok(rules_of(cx, s)?
-            .1
             .get(i as usize)
             .cloned()
             .unwrap_or_default())
@@ -925,16 +1336,17 @@ pub mod css_rule {
     }
 
     pub fn get_type_(cx: &mut Cx<'_, '_, '_>, this: Obj) -> R<u16> {
+        if cx.st().slab.get(this.slab()? as usize).map(|e| e.iface) == Some(Iface::CSSKeyframeRule)
+        {
+            return Ok(8);
+        }
         Ok(kind(&get_css_text(cx, this)?))
     }
 
     /// The number of a kind of rule (`STYLE_RULE` is 1).
-    pub(super) fn kind(rule: &str) -> u16 {
-        let word = rule
-            .split(|c: char| c.is_whitespace() || c == '{' || c == '(')
-            .next()
-            .unwrap_or_default();
-        match word.to_ascii_lowercase().as_str() {
+    fn kind(rule: &str) -> u16 {
+        match at_word(rule).as_str() {
+            "" => 1,
             "@import" => 3,
             "@media" => 4,
             "@font-face" => 5,
@@ -942,18 +1354,27 @@ pub mod css_rule {
             "@keyframes" | "@-webkit-keyframes" => 7,
             "@namespace" => 10,
             "@supports" => 12,
-            w if w.starts_with('@') => 0,
-            _ => 1,
+            _ => 0,
         }
     }
 
     pub fn get_parent_style_sheet(cx: &mut Cx<'_, '_, '_>, this: Obj) -> R<Option<Obj>> {
-        let (sheet, i) = at(cx, this)?;
-        Ok((i != NONE).then_some(Obj::Slab(sheet)))
+        let mut at = Some(at(cx, this)?);
+        let mut sheet = None;
+        while let Some((holder, i)) = at {
+            if i == NONE {
+                return Ok(None);
+            }
+            sheet = Some(Obj::Slab(holder));
+            at = place(cx, holder);
+        }
+        Ok(sheet)
     }
 
-    pub fn get_parent_rule(_cx: &mut Cx<'_, '_, '_>, _this: Obj) -> R<Option<Obj>> {
-        Ok(None)
+    pub fn get_parent_rule(cx: &mut Cx<'_, '_, '_>, this: Obj) -> R<Option<Obj>> {
+        let (holder, i) = at(cx, this)?;
+        let nested = i != NONE && place(cx, holder).is_some();
+        Ok(nested.then_some(Obj::Slab(holder)))
     }
 }
 

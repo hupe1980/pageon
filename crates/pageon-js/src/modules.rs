@@ -769,7 +769,10 @@ impl Engine {
             let st = r.st.borrow();
             (st.net.clone(), st.client.clone())
         };
-        let mut req = FetchRequest::subresource(url.clone(), Dest::Script, client);
+        // A worker's own module is a worker to the policy (`worker-src`), what it imports a script.
+        let own = r.worker.is_some() && r.st.borrow().modules_loaded == 1 && client.url == *url;
+        let dest = if own { Dest::Worker } else { Dest::Script };
+        let mut req = FetchRequest::subresource(url.clone(), dest, client);
         req.pass = pass.clone();
         req.mode = Mode::Cors;
         req.credentials = Credentials::SameOrigin;

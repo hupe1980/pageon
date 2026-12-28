@@ -5,16 +5,20 @@ use std::pin::Pin;
 use bytes::Bytes;
 use futures_util::StreamExt as _;
 use http_body_util::BodyExt as _;
-use tokio::io::{AsyncRead, AsyncReadExt as _, BufReader};
+use tokio::io::{AsyncBufReadExt as _, AsyncRead, AsyncReadExt as _, BufReader};
 use wreq_proto::body::Incoming;
 
 use crate::Error;
 
 type Chunks = Pin<Box<dyn futures_util::Stream<Item = std::io::Result<Bytes>> + Send>>;
 
+type Coded = BufReader<tokio_util::io::StreamReader<Chunks, Bytes>>;
+
 enum Inner {
     Empty,
     Raw(Incoming),
+    /// Coded, before its first byte came.
+    Coded(Coded, &'static str),
     Decoded(Pin<Box<dyn AsyncRead + Send>>),
 }
 
@@ -33,6 +37,16 @@ pub(crate) fn coding(value: &str) -> Option<&'static str> {
         "br" => Some("br"),
         "zstd" => Some("zstd"),
         _ => None,
+    }
+}
+
+fn decoder(reader: Coded, coding: &str) -> Pin<Box<dyn AsyncRead + Send>> {
+    use async_compression::tokio::bufread as d;
+    match coding {
+        "gzip" => Box::pin(d::GzipDecoder::new(reader)),
+        "deflate" => Box::pin(d::ZlibDecoder::new(reader)),
+        "br" => Box::pin(d::BrotliDecoder::new(reader)),
+        _ => Box::pin(d::ZstdDecoder::new(reader)),
     }
 }
 
@@ -56,14 +70,7 @@ impl Body {
                         .map(|r| r.map_err(std::io::Error::other)),
                 );
                 let reader = BufReader::new(tokio_util::io::StreamReader::new(chunks));
-                use async_compression::tokio::bufread as d;
-                let decoded: Pin<Box<dyn AsyncRead + Send>> = match c {
-                    "gzip" => Box::pin(d::GzipDecoder::new(reader)),
-                    "deflate" => Box::pin(d::ZlibDecoder::new(reader)),
-                    "br" => Box::pin(d::BrotliDecoder::new(reader)),
-                    _ => Box::pin(d::ZstdDecoder::new(reader)),
-                };
-                Inner::Decoded(decoded)
+                Inner::Coded(reader, c)
             }
         };
         Self {
@@ -75,8 +82,19 @@ impl Body {
 
     /// The next decoded chunk; `None` at the end.
     pub async fn chunk(&mut self) -> Option<Result<Bytes, Error>> {
+        // Servers name a coding for bodies they leave empty (redirects): no bytes are an empty
+        // body in every coding, as browsers have it.
+        if let Inner::Coded(reader, _) = &mut self.inner
+            && reader.fill_buf().await.is_ok_and(<[u8]>::is_empty)
+        {
+            self.inner = Inner::Empty;
+        }
+        self.inner = match std::mem::replace(&mut self.inner, Inner::Empty) {
+            Inner::Coded(reader, coding) => Inner::Decoded(decoder(reader, coding)),
+            other => other,
+        };
         let next = match &mut self.inner {
-            Inner::Empty => None,
+            Inner::Empty | Inner::Coded(..) => None,
             Inner::Raw(b) => loop {
                 match b.frame().await {
                     None => break None,

@@ -8,3 +8,9 @@ interface HTMLDocument : Document {
 [Exposed=Window]
 interface SVGPathElement : SVGGeometryElement {
 };
+
+// CSS Fonts gave this rule's block an interface of its own, which no browser ships.
+[Exposed=Window]
+interface CSSFontFaceRule : CSSRule {
+  [SameObject, PutForwards=cssText] readonly attribute CSSStyleDeclaration style;
+};

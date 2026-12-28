@@ -20,9 +20,11 @@ const MAX_MAIL: usize = 4096;
 
 /// Scripts `importScripts` can load, found when a worker starts.
 const MAX_IMPORTS: usize = 64;
+/// Most times a worker starts over for scripts whose address it computes.
+const MAX_RESTARTS: usize = 8;
 
 /// A worker realm's link to its `Worker` object.
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Link {
     /// The realm that created the worker.
     pub owner: usize,
@@ -308,11 +310,13 @@ pub mod worker_global_scope {
     }
 
     /// `importScripts(...urls)`: runs each script now, in order. `blob:` and `data:` URLs are
-    /// read directly; other scripts must have been loaded when the worker started (the URLs
-    /// its scripts name as string literals).
+    /// read directly; those the worker's code names as string literals were loaded before it
+    /// started. Others end its first run, which starts over once they are there
+    /// ([`crate::Engine::start_worker`]); after it, they cannot load.
     pub fn import_scripts(cx: &mut Cx<'_, '_, '_>, _this: Obj, urls: Vec<String>) -> R<()> {
         let base = cx.st().url.clone();
         let mut sources = Vec::new();
+        let mut wanted = Vec::new();
         for url in urls {
             let resolved = ::url::Url::parse(&base)
                 .and_then(|b| b.join(url.trim()))
@@ -323,15 +327,31 @@ pub mod worker_global_scope {
                     )
                 })?
                 .to_string();
-            let text = source_now(cx, &resolved).ok_or_else(|| {
+            let text = source_now(cx, &resolved);
+            let known = text.is_some() || cx.st().imports.contains_key(&resolved);
+            if !known && cx.st().wanted_imports.is_some() {
+                wanted.push(resolved);
+                continue;
+            }
+            let text = text.ok_or_else(|| {
+                let late = if known {
+                    ""
+                } else {
+                    " (pageon loads scripts for a worker while it starts)"
+                };
                 Error::dom(
                     "NetworkError",
                     format!(
-                        "Failed to execute 'importScripts': The script at '{resolved}' failed to load (pageon loads the scripts a worker names as string literals when it starts)."
+                        "Failed to execute 'importScripts': The script at '{resolved}' failed to load{late}."
                     ),
                 )
             })?;
             sources.push((resolved, text));
+        }
+        if !wanted.is_empty() {
+            cx.st().wanted_imports = Some(wanted);
+            cx.scope.terminate_execution();
+            return Err(Error::Terminated);
         }
         for (url, text) in sources {
             let scope = &mut *cx.scope;
@@ -370,7 +390,7 @@ fn source_now(cx: &Cx<'_, '_, '_>, url: &str) -> Option<String> {
         Some(answer) => answer
             .ok()
             .map(|f| String::from_utf8_lossy(&f.body).into_owned()),
-        None => st.imports.get(url).cloned(),
+        None => st.imports.get(url).cloned().flatten(),
     }
 }
 
@@ -709,9 +729,9 @@ impl crate::Engine {
                 crypto_key: key,
             }
         };
-        let realm = self.add_worker_realm(cfg, link);
+        let mut realm = self.add_worker_realm(cfg.clone(), link);
         if let Some(r) = self.realm(realm) {
-            r.st.borrow_mut().window_name = name;
+            r.st.borrow_mut().window_name.clone_from(&name);
         }
         let waiting = match o.st.borrow_mut().slot_mut(id) {
             Some(Slot::Worker(h)) => {
@@ -731,12 +751,88 @@ impl crate::Engine {
                 Err(e) => return fail(self, e),
             };
             self.preload_imports(realm, &parsed, &text, env);
-            self.run_script(realm, &text, url.as_str(), None);
+            for start in 0..=MAX_RESTARTS {
+                let wanted = self.first_run(realm, &text, url.as_str(), start < MAX_RESTARTS);
+                if wanted.is_empty() || self.exhausted() {
+                    break;
+                }
+                for u in wanted.iter().filter_map(|u| ::url::Url::parse(u).ok()) {
+                    self.import(realm, &u, env);
+                }
+                realm = self.start_over(realm, &cfg, link, &name, before);
+                if let Some(Slot::Worker(h)) = o.st.borrow_mut().slot_mut(id) {
+                    h.realm = Some(realm);
+                }
+            }
         }
         self.forward_errors(realm, before);
         for (data, ports) in waiting {
             send(&self.shared, Mail::ToWorker { realm, data, ports });
         }
+    }
+
+    /// Runs a worker's script first; the scripts it asked for that are not loaded. With any,
+    /// the run was ended there (`may_want`: else the call throws).
+    fn first_run(&mut self, realm: usize, text: &str, url: &str, may_want: bool) -> Vec<String> {
+        let Some(r) = self.realm(realm).cloned() else {
+            return Vec::new();
+        };
+        r.st.borrow_mut().wanted_imports = may_want.then(Vec::new);
+        self.run_script(realm, text, url, None);
+        r.st.borrow_mut().wanted_imports.take().unwrap_or_default()
+    }
+
+    /// A new realm for the worker of `realm`, with the scripts that one loaded. Nothing of the
+    /// ended run stays: no timers, requests, messages or errors.
+    fn start_over(
+        &mut self,
+        realm: usize,
+        cfg: &crate::RealmConfig,
+        link: Link,
+        name: &str,
+        before: usize,
+    ) -> usize {
+        let imports = self
+            .realm(realm)
+            .map(|r| std::mem::take(&mut r.st.borrow_mut().imports))
+            .unwrap_or_default();
+        end(&self.shared, realm);
+        {
+            let mut sh = self.shared.borrow_mut();
+            sh.workers += 1;
+            sh.errors.truncate(before);
+            sh.mail.retain(|_, m| match m {
+                crate::realm::Mail::Worker(
+                    Mail::ToOwner { link: l, .. } | Mail::Error { link: l, .. },
+                ) => *l != link,
+                _ => true,
+            });
+        }
+        let new = self.add_worker_realm(cfg.clone(), link);
+        if let Some(r) = self.realm(new) {
+            let mut st = r.st.borrow_mut();
+            st.window_name = name.into();
+            st.imports = imports;
+        }
+        new
+    }
+
+    /// Loads one script for `importScripts`; its text.
+    fn import(
+        &mut self,
+        realm: usize,
+        url: &::url::Url,
+        env: &dyn pageon_env::Env,
+    ) -> Option<String> {
+        let text = matches!(url.scheme(), "http" | "https" | "file")
+            .then(|| self.worker_script(realm, url, None, env).ok())
+            .flatten();
+        if let Some(r) = self.realm(realm) {
+            r.st.borrow_mut()
+                .imports
+                .insert(url.to_string(), text.clone());
+        }
+        text
     }
 
     /// Fetches a classic worker's script (same origin), under the policies of its maker, or,
@@ -796,15 +892,12 @@ impl crate::Engine {
                 continue;
             }
             seen += 1;
-            if let Ok(t) = self.worker_script(realm, &u, None, env) {
+            if let Some(t) = self.import(realm, &u, env) {
                 queue.extend(
                     literal_imports(&t)
                         .into_iter()
                         .filter_map(|n| u.join(&n).ok().map(|n| (n, String::new()))),
                 );
-                if let Some(r) = self.realm(realm) {
-                    r.st.borrow_mut().imports.insert(u.to_string(), t);
-                }
             }
         }
     }

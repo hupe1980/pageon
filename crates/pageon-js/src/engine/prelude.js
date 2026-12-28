@@ -140,7 +140,7 @@
       Object.defineProperty(PublicKeyCredential, name, { value: statics[name], writable: true, configurable: true });
     }
   }
-  // Web Animations, text tracks, the scheduler and sendBeacon: loaded on first use (see platform.js).
+  // Web Animations, text tracks, the scheduler, caches and sendBeacon: loaded on first use (see platform.js).
   {
     const fetch0 = globalThis.fetch;
     let loaded = false;
@@ -193,6 +193,8 @@
     if (globalThis.setTimeout && globalThis.AbortController) {
       lazy(globalThis, ['scheduler', 'Scheduler', 'TaskController', 'TaskSignal', 'TaskPriorityChangeEvent']);
     }
+    // [SecureContext]: other contexts lose them after this ran.
+    if (globalThis.Response && fetch0) lazy(globalThis, ['caches', 'Cache', 'CacheStorage']);
     if (globalThis.Navigator && fetch0) lazy(Navigator.prototype, ['sendBeacon']);
   }
   // IndexedDB: loaded on first use (see indexeddb.rs).

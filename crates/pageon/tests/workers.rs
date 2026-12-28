@@ -212,3 +212,55 @@ fn limits_hold() {
         doc.errors()
     );
 }
+
+/// The text of a page that starts `worker` and says what it hears from it.
+fn heard(worker: &str, rest: Vec<pageon_env::Exchange>) -> String {
+    let page = "<!doctype html><pre id=out></pre><script>
+        const say = s => out.append(s + ' '), w = new Worker('/w.js');
+        w.onmessage = e => say(e.data); w.onerror = e => say('error');</script>";
+    let mut all = vec![
+        html("https://w.test/", page),
+        js("https://w.test/w.js", worker),
+    ];
+    all.extend(rest);
+    let env = Replay::new(site(all));
+    let doc = pageon::load("https://w.test/", &env, LoadOptions::default())
+        .unwrap_or_else(|e| panic!("{e}"));
+    text_of(&doc, "out").trim().to_owned()
+}
+
+/// Addresses a worker computes are known only when it runs: it starts over with them, and what
+/// the ended runs sent is not heard.
+#[test]
+fn a_starting_worker_imports_what_it_computes() {
+    let got = heard(
+        "postMessage('start'); setTimeout(() => postMessage('timer'), 5);
+         const dir = ['/li', 'b/'].join('');
+         importScripts(dir + 'a.js', dir + 'b.js');
+         try { importScripts(dir + 'gone.js'); } catch (e) { postMessage(e.name); }
+         postMessage(a + b);",
+        vec![
+            js("https://w.test/lib/a.js", "var a = 1;"),
+            js(
+                "https://w.test/lib/b.js",
+                "importScripts('/lib/' + 'c.js'); var b = c + 1;",
+            ),
+            js("https://w.test/lib/c.js", "var c = 40;"),
+            page("https://w.test/lib/gone.js", 404, &[], ""),
+        ],
+    );
+    assert_eq!(got, "start NetworkError 42 timer");
+}
+
+/// [SR-003]
+#[test]
+fn a_worker_does_not_start_over_without_end() {
+    let more: Vec<_> = (0..64)
+        .map(|i| js(&format!("https://w.test/{i}.js"), "n++;"))
+        .collect();
+    let got = heard(
+        "var n = 0; while (true) importScripts('/' + n + '.js');",
+        more,
+    );
+    assert_eq!(got, "error");
+}

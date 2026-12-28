@@ -103,9 +103,9 @@ pub use nodes::{
 };
 pub use observers::{mutation_observer, mutation_record};
 pub use platform::{
-    crypto, html_image_element, idle_deadline, media_query_list, media_query_list_event,
-    resize_observer, resize_observer_entry, resize_observer_size, text_decoder,
-    text_decoder_common, text_encoder, text_encoder_common,
+    crypto, html_audio_element, html_image_element, idle_deadline, media_query_list,
+    media_query_list_event, resize_observer, resize_observer_entry, resize_observer_size,
+    text_decoder, text_decoder_common, text_encoder, text_encoder_common,
 };
 pub use platform_apis::{
     mime_type, mime_type_array, navigator_concurrent_hardware, navigator_plugins, notification,
@@ -151,7 +151,9 @@ pub use ranges::{abstract_range, caret_position, range, static_range};
 pub use realtime::{close_event, event_source, web_socket};
 pub use selecting::selection;
 pub use sheets::{
-    css_rule, css_rule_list, css_style_rule, css_style_sheet, link_style, style_sheet,
+    css_condition_rule, css_container_rule, css_font_face_rule, css_grouping_rule, css_import_rule,
+    css_keyframe_rule, css_keyframes_rule, css_layer_block_rule, css_media_rule, css_property_rule,
+    css_rule, css_rule_list, css_style_rule, css_style_sheet, link_style, media_list, style_sheet,
     style_sheet_list,
 };
 pub use subtle::{crypto_key, subtle_crypto};

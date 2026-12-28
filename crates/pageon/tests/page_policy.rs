@@ -248,13 +248,20 @@ fn documents_made_without_a_request_inherit() {
            try {{ f.contentWindow.eval('1'); log('EMPTY') }} catch (e) {{ log('empty ' + e.name) }}
            const code = \"try {{ eval('1'); postMessage('WORKER') }} catch (e) {{ postMessage('worker ' + e.name) }}\";
            const w = new Worker(URL.createObjectURL(new Blob([code]))); w.onmessage = e => log(e.data);
+           const own = URL.createObjectURL(new Blob([\"postMessage('module')\"], {{type: 'text/javascript'}}));
+           new Worker(own, {{type: 'module'}}).onmessage = e => log(e.data);
          </script><button>Open</button>
          <script nonce=n>document.querySelector('button').onclick = () => {{
            const w = window.open('about:blank'); log(w ? 'tab' : 'no tab'); }}</script>"
     );
     let s = session("script-src 'nonce-n'; worker-src blob:", &body, vec![]);
     let o = out(&open(&s));
-    for word in ["srcdoc;", "empty EvalError;", "worker EvalError;"] {
+    for word in [
+        "srcdoc;",
+        "empty EvalError;",
+        "worker EvalError;",
+        "module;",
+    ] {
         assert!(o.contains(word), "{word}: {o}");
     }
     for word in ["SRCDOC", "EMPTY", "WORKER"] {

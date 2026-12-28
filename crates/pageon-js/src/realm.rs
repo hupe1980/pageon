@@ -460,6 +460,8 @@ pub enum Slot {
     Sheet(u32),
     /// A sheet's `cssRules` (the sheet's slab id).
     RuleList(u32),
+    /// `MediaList` of a sheet or `@media` rule (their object).
+    MediaList(u32),
     /// A rule of a sheet: the sheet's slab id and the rule's index.
     Rule(u32, u32),
     /// The `style` of a rule, named as the rule.
@@ -885,7 +887,10 @@ pub struct State {
     /// A worker that ended (`terminate`, `close`): no further task runs in it.
     pub closed: bool,
     /// The scripts a worker's `importScripts` may run, loaded when it started (URL → text).
-    pub imports: HashMap<String, String>,
+    /// `None`: it did not load.
+    pub imports: HashMap<String, Option<String>>,
+    /// Set while a worker's script runs first: the scripts it asked for that are not loaded.
+    pub wanted_imports: Option<Vec<String>>,
 }
 
 impl State {

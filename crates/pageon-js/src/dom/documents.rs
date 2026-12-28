@@ -285,12 +285,7 @@ pub mod document {
         ))
     }
 
-    pub fn create_element(
-        cx: &mut Cx<'_, '_, '_>,
-        this: Obj,
-        local: String,
-        _options: String,
-    ) -> R<Obj> {
+    pub fn create_element(cx: &mut Cx<'_, '_, '_>, this: Obj, local: String, is: String) -> R<Obj> {
         valid_name(&local)?;
         // An XML document keeps the case; only XHTML makes HTML elements.
         let doc = doc_of(cx, this);
@@ -311,6 +306,9 @@ pub mod document {
         if local == "script" {
             cx.st().force_async.insert(el);
         }
+        if !is.is_empty() {
+            let _ = cx.dom_mut().set_attr(el, "is", &is);
+        }
         // A defined custom element is constructed now.
         Ok(Obj::Node(crate::dom::custom_elements::created(cx, el)?))
     }
@@ -320,12 +318,19 @@ pub mod document {
         _this: Obj,
         ns: Option<String>,
         qname: String,
-        _options: String,
+        is: String,
     ) -> R<Obj> {
         valid_name(&qname)?;
         let name = qualified(ns.as_deref(), &qname);
+        let html = name.ns == ns!(html);
         let el = crate::dom::create_named(&mut cx.dom_mut(), name, Vec::new());
-        Ok(Obj::Node(el))
+        if !html {
+            return Ok(Obj::Node(el));
+        }
+        if !is.is_empty() {
+            let _ = cx.dom_mut().set_attr(el, "is", &is);
+        }
+        Ok(Obj::Node(crate::dom::custom_elements::created(cx, el)?))
     }
 
     pub fn create_document_fragment(cx: &mut Cx<'_, '_, '_>, _this: Obj) -> R<Obj> {
