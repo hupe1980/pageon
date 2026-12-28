@@ -42,9 +42,11 @@ All notable changes to this project are documented here. The format follows
 - `<meta http-equiv="refresh">` is followed when it is due while the page settles.
 - CDP and BiDi: `Page.navigate` and `browsingContext.navigate` work on frames, and clients are told of frames that appear, change or go within a page.
 - Rust: `Outcome::frames`.
+- `view data` also reads microdata (`itemscope`, `itemprop`), which one website in five uses, in the form of JSON-LD. `data:` in the header and `prices_not_shown` count it too.
 
 ### Changed
 
+- `jsonld` of `view data` is now `structured`: JSON-LD, then microdata. `omitted` counts it by that name.
 - Frames load while the clock of the page stands still, as fast as the page can see them. Before, the page's timers ran first, so a page with a time limit for its frame showed its fallback.
 - The clock of a page also waits for messages between documents of different origins, so a time limit for the answer of a frame holds. `wait` lets the time pass in frames of other origins too.
 - Markdown over the budget no longer gives the start and the end around a gap: the first part ends where the next begins. `view text` respects the budget.

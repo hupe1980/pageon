@@ -71,7 +71,7 @@ pub enum ViewKind {
     Errors,
     /// Recent console messages and script errors from a live tab.
     Console,
-    /// What the page says about itself: metadata, feeds and JSON-LD, as JSON.
+    /// What the page says about itself: metadata, feeds and structured data, as JSON.
     Data,
 }
 

@@ -27,7 +27,7 @@
 - [Time and determinism](https://hupe1980.github.io/pageon/docs/time/index.md): How pageon runs pages on a virtual clock so actions settle in milliseconds, when real time still passes, and why every session can be replayed exactly.
 - [PDFs, Word, Markdown and text](https://hupe1980.github.io/pageon/docs/documents/index.md): Read PDFs, Word documents, Markdown, llms.txt and plain text as pages. Follow links by reference and inspect headings without running document scripts.
 - [Crawl a site](https://hupe1980.github.io/pageon/docs/crawl/index.md): Crawl a website to Markdown files for an LLM with pageon crawl: robots.txt respected, most relevant pages first, recrawls, records and WARC.
-- [Structured data and extraction](https://hupe1980.github.io/pageon/docs/extract/index.md): Extract structured data from web pages as typed JSON with CSS selectors: metadata, JSON-LD and repeated records, with refs to act on, no model call.
+- [Structured data and extraction](https://hupe1980.github.io/pageon/docs/extract/index.md): Extract structured data from web pages as typed JSON with CSS selectors: metadata, JSON-LD, microdata and repeated records, with refs to act on, no model call.
 
 ## Safety
 

@@ -78,7 +78,7 @@ fn extraction_reads_visible_records_with_refs_that_act() {
     assert_eq!(d["description"], "Thirty products for extraction tests.");
     assert_eq!(d["canonical"], "https://shop.example/catalog");
     assert_eq!(d["feeds"][0]["href"], "https://shop.test/feed.xml", "{d}");
-    assert_eq!(d["jsonld"][0]["@type"], "ItemList", "{d}");
+    assert_eq!(d["structured"][0]["@type"], "ItemList", "{d}");
 }
 
 #[test]

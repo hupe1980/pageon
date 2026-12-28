@@ -1,6 +1,6 @@
 +++
 title = "Structured data and extraction"
-description = "Extract structured data from web pages as typed JSON with CSS selectors: metadata, JSON-LD and repeated records, with refs to act on, no model call."
+description = "Extract structured data from web pages as typed JSON with CSS selectors: metadata, JSON-LD, microdata and repeated records, with refs to act on, no model call."
 weight = 27
 [extra]
 seo_title = "Extract structured data from web pages without an LLM"
@@ -24,10 +24,12 @@ pageon view data                     # in a session
  "feeds": [{"href": "https://shop.example/feed.xml", "type": "application/rss+xml", "title": "New"}],
  "languages": {"de": "https://shop.example/de/schuh", "x-default": "https://shop.example/shoe"},
  "markdown": "https://shop.example/shoe.md", "llms_txt": "https://shop.example/llms.txt",
- "jsonld": [{"@type": "Product", "name": "Trail shoe", "offers": {"price": "89.00"}}]}
+ "structured": [{"@type": "Product", "name": "Trail shoe", "offers": {"price": "89.00"}}]}
 ```
 
-`meta` holds the `og:`, `twitter:`, `article:` and `product:` properties, plus `author` and `keywords`. A repeated property becomes a list. `jsonld` holds the parsed JSON-LD blocks, those in a list or `@graph` as objects of their own. `invalid_jsonld` counts the blocks that do not parse, and strings stop at 2,000 characters. Past 4,000 tokens, languages and then whole JSON-LD objects are left out, counted in `omitted`: `{"languages": 40, "jsonld": 2}`.
+`meta` holds the `og:`, `twitter:`, `article:` and `product:` properties, plus `author` and `keywords`. A repeated property becomes a list. `invalid_jsonld` counts the JSON-LD blocks that do not parse, and strings stop at 2,000 characters. Past 4,000 tokens, languages and then whole objects of structured data are left out, counted in `omitted`: `{"languages": 40, "structured": 2}`.
+
+`structured` holds what the page states about its content, whichever way it is written: JSON-LD blocks, those in a list or `@graph` as objects of their own, then microdata (`itemscope`, `itemprop`) in the same form. Microdata that JSON-LD states too is left out, as are items that only name a header, footer or menu.
 
 `languages`, `markdown`, `llms_txt` and `api` (an API description) are addresses that the page or the `Link` header of its response names. pageon sends no request to look for them.
 
@@ -74,7 +76,7 @@ From a file: `pageon fetch URL --extract @schema.json`.
 
 ```python
 tab = browser.open("https://shop.example/")
-tab.data()["jsonld"]
+tab.data()["structured"]
 products = tab.extract({"fields": {"name": "h2", "add": {"css": "button", "type": "ref"}}}, items="article")
 tab.click(products[2]["add"])
 ```

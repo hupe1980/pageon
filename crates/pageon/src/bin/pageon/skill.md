@@ -21,7 +21,7 @@ pageon do 'type e3 "Ada"' 'select e4 Germany' 'click e5'   # several steps, one 
 pageon find "sign in"                # search the whole page for elements
 pageon view markdown                 # [Guide][e7] means click e7
 pageon view markdown --links         # include destination URLs
-pageon view data                     # when the header says data:Product: JSON-LD, metadata, languages
+pageon view data                     # when the header says data:Product: structured data, metadata, languages
 pageon extract '{"items": "article", "fields": {"name": "h2", "add": {"css": "button", "type": "ref"}}}'
 pageon close                         # end the session
 ```

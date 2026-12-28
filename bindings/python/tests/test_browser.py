@@ -1190,7 +1190,7 @@ def test_data_and_extract_with_refs_that_act(tmp_path: Path) -> None:
     p.write_text(json.dumps(log))
     with Browser(replay=p, binary=BIN) as browser:
         tab = browser.open("https://shop.test/catalog")
-        assert tab.data()["jsonld"][0]["@type"] == "ItemList"
+        assert tab.data()["structured"][0]["@type"] == "ItemList"
         records = tab.extract(
             {
                 "items": "article.product",

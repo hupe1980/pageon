@@ -57,7 +57,7 @@ fn versions_for_machines_and_in_other_languages_have_their_address() {
     assert_eq!(v["markdown"], "https://shop.test/en/shoe.md");
     assert_eq!(v["llms_txt"], "https://shop.test/llms.txt");
     assert_eq!(v["api"], "https://shop.test/openapi.json");
-    assert_eq!(v["jsonld"][1]["@type"], "Offer");
+    assert_eq!(v["structured"][1]["@type"], "Offer");
     assert!(v.get("omitted").is_none(), "{v}");
 }
 
@@ -70,7 +70,7 @@ fn languages_go_first_when_the_budget_is_short() {
     };
     let many: String = (0..600).map(link).collect();
     let (_, v) = page(&format!("{many}{}", ld(r#"{"@type":"Product"}"#)), "");
-    assert_eq!(v["jsonld"][0]["@type"], "Product");
+    assert_eq!(v["structured"][0]["@type"], "Product");
     let kept = v["languages"].as_object().map_or(0, serde_json::Map::len);
     assert!(kept > 50, "{v}");
     assert_eq!(v["omitted"]["languages"], 600 - kept);

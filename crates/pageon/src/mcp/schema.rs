@@ -327,7 +327,7 @@ pub(super) fn tool_list() -> Vec<Value> {
         tool(
             "browser_view",
             "Read the page",
-            "Read the main content as markdown with refs; its last lines say how to read on (from) and what is left out (links: add URLs; whole_page: navigation too; hidden: unseen text too), text, data (metadata, JSON-LD, languages, stated prices that the page does not show; with schema: records), requests, errors or console.",
+            "Read the main content as markdown with refs; its last lines say how to read on (from) and what is left out (links: add URLs; whole_page: navigation too; hidden: unseen text too), text, data (metadata, structured data, languages, stated prices that the page does not show; with schema: records), requests, errors or console.",
             json!({"kind": {"type": "string", "enum": ["markdown", "text", "data", "requests", "errors", "console"]}, "from": {"type":"integer"}, "links": {"type":"boolean"}, "whole_page": {"type":"boolean"}, "hidden": {"type":"boolean"},
                 "schema": {"type": "object", "description": "data: {items?: CSS, fields: {name: CSS | {css, attr, type: text|number|url|ref, all, items, fields}}}"}}),
             &["kind"],

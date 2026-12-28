@@ -210,7 +210,7 @@ export class Tab {
     return this.#view({ kind, from: options.from }, options);
   }
 
-  /** What the page says about itself: metadata, JSON-LD, its other languages. */
+  /** What the page says about itself: metadata, structured data, its other languages. */
   async data(options?: CallOptions): Promise<PageData> {
     return (await this.#run("browser_view", { kind: "data" }, options)).structuredContent.data;
   }

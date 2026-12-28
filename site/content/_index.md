@@ -226,7 +226,7 @@ a = "Yes. pageon crawl URL saves one site as Markdown files with an index and a 
 
 [[extra.faq]]
 q = "Can pageon extract structured data without an LLM?"
-a = "Yes. pageon extract takes a schema of CSS selectors and returns typed JSON records (text, number, URL or a clickable ref) for every visible item. view data returns the page's metadata and JSON-LD. crawl --extract does the same for every page of a site."
+a = "Yes. pageon extract takes a schema of CSS selectors and returns typed JSON records (text, number, URL or a clickable ref) for every visible item. view data returns the page's metadata, JSON-LD and microdata. crawl --extract does the same for every page of a site."
 
 [[extra.faq]]
 q = "Can pageon block ads and trackers?"

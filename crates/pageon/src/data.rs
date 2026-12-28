@@ -1,5 +1,5 @@
 //! Structured data: the `data` view (what a page says about itself: metadata, feeds and
-//! JSON-LD) and schema extraction (CSS selectors to typed JSON records).
+//! structured data) and schema extraction (CSS selectors to typed JSON records).
 //!
 //! Both read the top document. Extraction sees what the agent sees: hidden elements never match
 //! an item or a text field. Every value is page data, returned as JSON strings and numbers.
@@ -56,8 +56,12 @@ const CONTENT_TYPES: &[&str] = &[
     "PodcastEpisode",
     "MusicAlbum",
     "MusicRecording",
+    "MusicRelease",
+    "MusicGroup",
     "VideoObject",
     "SoftwareApplication",
+    "SoftwareSourceCode",
+    "VideoGame",
     "Dataset",
     "LocalBusiness",
     "Restaurant",
@@ -82,9 +86,21 @@ pub(crate) fn is_json_ld(n: &pageon_dom::Node) -> bool {
 /// list come out.
 pub(crate) fn content_types(dom: &Dom) -> Option<String> {
     let mut found: Vec<&'static str> = Vec::new();
-    for e in dom.traverse(dom.root()) {
+    let mut add = |name: &str| {
+        if let Some(t) = CONTENT_TYPES.iter().find(|t| **t == name)
+            && !found.contains(t)
+        {
+            found.push(t);
+        }
+        found.len() >= 3
+    };
+    'page: for e in dom.traverse(dom.root()) {
         let Edge::Enter(id) = e else { continue };
-        if !dom.get(id).is_some_and(is_json_ld) {
+        let Some(n) = dom.get(id) else { continue };
+        if crate::microdata::types(n).any(&mut add) {
+            break;
+        }
+        if !is_json_ld(n) {
             continue;
         }
         let text = raw_text(dom, id);
@@ -100,26 +116,20 @@ pub(crate) fn content_types(dom: &Dom) -> Option<String> {
             };
             for name in names.split(',') {
                 let name = name.trim().trim_matches('"');
-                let name = name.rsplit(['/', ':']).next().unwrap_or_default();
-                if let Some(t) = CONTENT_TYPES.iter().find(|t| **t == name)
-                    && !found.contains(t)
-                {
-                    found.push(t);
+                if add(name.rsplit(['/', ':']).next().unwrap_or_default()) {
+                    break 'page;
                 }
-            }
-            if found.len() >= 3 {
-                break;
             }
         }
     }
-    found.truncate(3);
     (!found.is_empty()).then(|| found.join(","))
 }
 
 /// The `data` view of `doc`: URL, title, language, description, canonical URL, OpenGraph,
 /// Twitter, article and product properties, feeds, the versions of the page for machines and in
-/// other languages, and parsed JSON-LD, as one JSON object that fits `budget` (languages are
-/// left out first, then whole JSON-LD objects; `omitted` counts them).
+/// other languages, and its structured data (JSON-LD, then the items of microdata in the same
+/// form), as one JSON object that fits `budget` (languages are left out first, then whole
+/// objects of structured data; `omitted` counts them).
 pub fn page_data(doc: &Document, budget: Budget) -> Value {
     let dom = doc.dom();
     let base = Url::parse(doc.final_url()).ok();
@@ -132,7 +142,7 @@ pub fn page_data(doc: &Document, budget: Budget) -> Value {
     let mut lang = None;
     let mut description = None;
     let mut meta: Map<String, Value> = Map::new();
-    let mut jsonld = Vec::new();
+    let mut structured = Vec::new();
     let mut invalid = 0usize;
     for l in pageon_net::hints::links(&doc.link) {
         said.link(&l.target, false, |k| l.param(k));
@@ -174,11 +184,16 @@ pub fn page_data(doc: &Document, budget: Budget) -> Value {
                 }
             }
             "script" if is_json_ld(n) => match serde_json::from_str::<Value>(&raw_text(dom, id)) {
-                Ok(v) => objects(v, &mut jsonld),
+                Ok(v) => objects(v, &mut structured),
                 Err(_) => invalid += 1,
             },
             _ => {}
         }
+    }
+    let items = crate::microdata::items(dom, said.base.as_ref());
+    if !items.is_empty() {
+        let known = Known::of(&structured);
+        structured.extend(items.into_iter().filter(|i| !known.states(i)));
     }
     let mut out = json!({ "url": doc.final_url() });
     let fields = [
@@ -195,7 +210,7 @@ pub fn page_data(doc: &Document, budget: Budget) -> Value {
             out[k] = Value::String(v);
         }
     }
-    let unseen = unseen_prices(doc, &meta, &jsonld);
+    let unseen = unseen_prices(doc, &meta, &structured);
     if !unseen.is_empty() {
         out["prices_not_shown"] = json!(unseen);
     }
@@ -212,10 +227,10 @@ pub fn page_data(doc: &Document, budget: Budget) -> Value {
         let mut v = out.clone();
         let mut omitted = Map::new();
         if objects > 0 {
-            v["jsonld"] = json!(jsonld[..objects]);
+            v["structured"] = json!(structured[..objects]);
         }
-        if objects < jsonld.len() {
-            omitted.insert("jsonld".into(), json!(jsonld.len() - objects));
+        if objects < structured.len() {
+            omitted.insert("structured".into(), json!(structured.len() - objects));
         }
         if languages > 0 {
             let shown = said.languages[..languages].iter().cloned();
@@ -231,12 +246,12 @@ pub fn page_data(doc: &Document, budget: Budget) -> Value {
         v
     };
     let fits = |v: &Value| budget.count(&v.to_string()) <= budget.max_tokens;
-    let whole = view(jsonld.len(), said.languages.len());
+    let whole = view(structured.len(), said.languages.len());
     if fits(&whole) {
         return whole;
     }
-    let objects = most(jsonld.len(), |n| fits(&view(n, 0)));
-    let languages = if objects == jsonld.len() {
+    let objects = most(structured.len(), |n| fits(&view(n, 0)));
+    let languages = if objects == structured.len() {
         most(said.languages.len(), |n| fits(&view(objects, n)))
     } else {
         0
@@ -350,12 +365,60 @@ fn objects(v: Value, out: &mut Vec<Value>) {
     }
 }
 
+/// The names of the properties of each named thing in JSON-LD, by type and name.
+struct Known(HashMap<(String, String), Vec<String>>);
+
+impl Known {
+    fn of(jsonld: &[Value]) -> Self {
+        let mut known: HashMap<_, Vec<String>> = HashMap::new();
+        let mut stack: Vec<&Value> = jsonld.iter().collect();
+        while let Some(v) = stack.pop() {
+            match v {
+                Value::Array(a) => stack.extend(a),
+                Value::Object(o) => {
+                    for key in named(o) {
+                        known.entry(key).or_default().extend(o.keys().cloned());
+                    }
+                    stack.extend(o.values().filter(|v| v.is_object() || v.is_array()));
+                }
+                _ => {}
+            }
+        }
+        Self(known)
+    }
+
+    /// Whether JSON-LD has the item, with every property.
+    fn states(&self, item: &Value) -> bool {
+        item.as_object().is_some_and(|o| {
+            named(o).any(|key| {
+                self.0
+                    .get(&key)
+                    .is_some_and(|names| o.keys().all(|k| names.contains(k)))
+            })
+        })
+    }
+}
+
+/// The name of an object with each of its types.
+fn named(o: &Map<String, Value>) -> impl Iterator<Item = (String, String)> {
+    let types = match o.get("@type") {
+        Some(Value::Array(a)) => a.as_slice(),
+        Some(v) => std::slice::from_ref(v),
+        None => &[],
+    };
+    let name = o.get("name").and_then(Value::as_str).map(one_line);
+    name.into_iter().flat_map(move |name| {
+        let types = types.iter().filter_map(Value::as_str);
+        types.map(move |t| (crate::microdata::short(t).to_string(), name.clone()))
+    })
+}
+
 // ---------------------------------------------------------------------------------------------
 // Prices that no person sees
 
 /// The prices of the structured data that the visible page does not hold, each once. The page is
 /// read only when there is a price; one of 0 is left out, pages write it as a word.
-fn unseen_prices(doc: &Document, meta: &Map<String, Value>, jsonld: &[Value]) -> Vec<Value> {
+fn unseen_prices(doc: &Document, meta: &Map<String, Value>, structured: &[Value]) -> Vec<Value> {
     let mut prices: Vec<f64> = Vec::new();
     let mut add = |v: &Value| {
         let n = match v {
@@ -372,7 +435,7 @@ fn unseen_prices(doc: &Document, meta: &Map<String, Value>, jsonld: &[Value]) ->
     for key in ["product:price:amount", "og:price:amount"] {
         meta.get(key).into_iter().for_each(&mut add);
     }
-    let mut stack: Vec<&Value> = jsonld.iter().rev().collect();
+    let mut stack: Vec<&Value> = structured.iter().rev().collect();
     while let Some(v) = stack.pop() {
         match v {
             Value::Array(a) => stack.extend(a.iter().rev()),
@@ -563,7 +626,7 @@ fn bounded(v: Value) -> Value {
     }
 }
 
-fn cut(s: &str) -> String {
+pub(crate) fn cut(s: &str) -> String {
     if s.chars().count() <= MAX_STRING {
         s.to_string()
     } else {
@@ -1157,12 +1220,12 @@ mod tests {
         assert_eq!(v["meta"]["twitter:card"], "summary");
         assert!(v["meta"].get("viewport").is_none());
         assert_eq!(v["feeds"][0]["href"], "https://shop.test/feed.xml");
-        assert_eq!(v["jsonld"][0]["offers"]["price"], "19.99");
+        assert_eq!(v["structured"][0]["offers"]["price"], "19.99");
         assert_eq!(v["invalid_jsonld"], 1);
         // A budget too small for the JSON-LD leaves it out, whole, and says so.
         let small = page_data(&d, Budget::o200k(60));
-        assert!(small.get("jsonld").is_none(), "{small}");
-        assert_eq!(small["omitted"]["jsonld"], 1);
+        assert!(small.get("structured").is_none(), "{small}");
+        assert_eq!(small["omitted"]["structured"], 1);
     }
 
     #[test]

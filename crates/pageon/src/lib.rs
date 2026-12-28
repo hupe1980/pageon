@@ -60,6 +60,7 @@ mod load;
 mod loopback;
 mod markdown;
 pub mod mcp;
+mod microdata;
 pub mod otlp;
 mod paint;
 mod parts;

@@ -133,7 +133,7 @@ pub enum DumpArg {
     /// What made the page compute styles and layouts (`offsetWidth`, `IntersectionObserver`,
     /// …): asks, cache hits, restyles (full ones by reason) and layouts per cause.
     Layouts,
-    /// What the page says about itself: metadata, feeds and JSON-LD, as JSON.
+    /// What the page says about itself: metadata, feeds and structured data, as JSON.
     Data,
 }
 

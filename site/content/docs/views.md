@@ -202,7 +202,7 @@ Apply the diff to the matching version of the previous view. If you missed a ste
 | --- | --- |
 | `markdown` | Reading: the main content, visible text only; links carry refs |
 | `text` | Plain text of what the page shows |
-| `data` | [Metadata and JSON-LD](@/docs/extract.md) as JSON; with a schema, [records](@/docs/extract.md#extract-with-a-schema) |
+| `data` | [Metadata and structured data](@/docs/extract.md) as JSON; with a schema, [records](@/docs/extract.md#extract-with-a-schema) |
 | `errors`, `console`, `requests` | Debugging: script errors; console messages; every request, how long it took and why any was blocked |
 | Screenshots | Vision models; [set-of-marks](@/docs/screenshots.md) labels use the same refs |
 

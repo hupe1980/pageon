@@ -150,7 +150,7 @@ pageon fetch https://shop.example --dump markdown --hidden  # also what the page
 | `text` | Plain text of what the page shows (default) |
 | `ax` | [The agent view](@/docs/views.md), with refs |
 | `markdown` | Main content as standard Markdown with inline links, `[text](URL)`: no tab outlives a fetch, so its links carry destinations, not [refs](@/docs/views.md#reading-links) |
-| `data` | [Metadata and JSON-LD](@/docs/extract.md) as JSON |
+| `data` | [Metadata and structured data](@/docs/extract.md) as JSON |
 | `html` | The serialized DOM after scripts ran |
 | `tree` · `boxes` | The element outline; with boxes and hidden/offscreen/covered flags |
 | `errors` | Script errors of the page and its frames |

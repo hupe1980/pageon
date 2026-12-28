@@ -135,10 +135,11 @@ export interface PageData {
   prices_not_shown?: number[];
   meta?: Record<string, string | string[]>;
   feeds?: { href: string; type: string; title?: string }[];
-  jsonld?: unknown[];
+  /** Its JSON-LD objects, then the items of its microdata in the same form. */
+  structured?: Record<string, unknown>[];
   invalid_jsonld?: number;
   /** What did not fit, by kind. */
-  omitted?: { languages?: number; jsonld?: number };
+  omitted?: { languages?: number; structured?: number };
 }
 
 /** Where the pixels of an element's screenshot come from. */
