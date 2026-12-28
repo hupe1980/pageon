@@ -108,6 +108,7 @@ test('selectors: $, $$, $eval, $$eval, text', async () => {
   assert.ok(h1);
   assert.equal(await h1.evaluate((e) => e.textContent), 'Welcome');
   assert.equal((await page.$$('.item')).length, 3);
+  assert.equal(await page.$eval('::-p-xpath(//*[@class="item"][2])', (e) => e.textContent), 'pear');
   assert.equal(await page.$eval('#login', (a) => a.getAttribute('href')), '/login');
   assert.deepEqual(await page.$$eval('.item', (els) => els.map((e) => e.textContent)), ['apple', 'pear', 'plum']);
   assert.equal(await page.$('#missing'), null);

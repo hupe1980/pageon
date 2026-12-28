@@ -387,6 +387,11 @@ fn script_values_handles_and_nodes() {
     );
     assert_eq!(n["nodes"].as_array().map(Vec::len), Some(2), "{n}");
     assert!(n["nodes"][0]["sharedId"].is_string());
+    let xpath = |x: &str| json!({"context": a, "locator": {"type": "xpath", "value": x}});
+    let x = b.ok("browsingContext.locateNodes", xpath("//INPUT"));
+    assert_eq!(x["nodes"], n["nodes"]);
+    let r = b.call("browsingContext.locateNodes", xpath("//input["));
+    assert_eq!(r["error"], "invalid selector", "{r}");
     // A new document: old sharedIds are stale, never another element.
     b.ok(
         "browsingContext.navigate",

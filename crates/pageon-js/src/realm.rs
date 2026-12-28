@@ -593,6 +593,12 @@ pub enum Slot {
     IoEntry(Box<crate::dom::intersection::EntryData>),
     /// An `XMLSerializer` (stateless).
     Serializer,
+    /// An `XPathEvaluator` (stateless).
+    XPathEvaluator,
+    /// An `XPathExpression`.
+    XPathExpression(Rc<pageon_dom::XPath>),
+    /// An `XPathResult`.
+    XPathResult(Box<crate::dom::xpath::ResultData>),
     /// A `TreeWalker`.
     Walker(Box<crate::dom::traversal::WalkerData>),
     /// An `AbortController` (its signal).

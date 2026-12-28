@@ -74,42 +74,12 @@ fn filter(cx: &mut Cx<'_, '_, '_>, id: u32, w: &WalkerData, n: NodeId) -> R<u16>
         return Ok(ACCEPT);
     };
     set_active(cx, id, true);
-    let node: v8::Local<v8::Value> = cx.wrap(Obj::Node(n)).into();
-    let fv = cx.local(f);
-    let r = {
-        let scope = &mut *cx.scope;
-        v8::tc_scope!(let tc, scope);
-        let call = if let Ok(func) = v8::Local::<v8::Function>::try_from(fv) {
-            let undefined = v8::undefined(tc).into();
-            func.call(tc, undefined, &[node])
-        } else if let Ok(o) = v8::Local::<v8::Object>::try_from(fv) {
-            let key = v8::String::new(tc, "acceptNode").map(Into::into);
-            match key
-                .and_then(|k| o.get(tc, k))
-                .and_then(|m| v8::Local::<v8::Function>::try_from(m).ok())
-            {
-                Some(m) => m.call(tc, o.into(), &[node]),
-                None => {
-                    let msg = v8::String::new(tc, "The provided callback is no longer runnable.");
-                    if let Some(msg) = msg {
-                        let ex = v8::Exception::type_error(tc, msg);
-                        tc.throw_exception(ex);
-                    }
-                    None
-                }
-            }
-        } else {
-            None
-        };
-        match call {
-            Some(v) => Ok(v.uint32_value(tc).unwrap_or(0) as u16),
-            None if tc.has_terminated() || tc.is_execution_terminating() => Err(Error::Terminated),
-            None => match tc.exception() {
-                Some(ex) => Err(Error::Thrown(v8::Global::new(tc, ex))),
-                None => Ok(SKIP),
-            },
-        }
-    };
+    let node = cx.wrap(Obj::Node(n)).into();
+    let r = cx.call_interface(f, "acceptNode", node).map(|v| {
+        v.map_or(SKIP, |v| {
+            cx.local(&v).uint32_value(cx.scope).unwrap_or(0) as u16
+        })
+    });
     set_active(cx, id, false);
     r
 }

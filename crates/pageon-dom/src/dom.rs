@@ -344,6 +344,7 @@ pub struct Dom {
     pub(crate) radios: std::cell::RefCell<(u64, crate::forms::RadioGroups)>,
     /// Those of `changes` that only point elsewhere.
     pub(crate) pointings: u64,
+    node_edits: u64,
     /// Open popovers, in the order they were shown.
     popovers: Vec<NodeId>,
     /// Changes styles depend on, since the style system last took them.
@@ -510,6 +511,7 @@ impl Dom {
             changes: 0,
             radios: std::cell::RefCell::default(),
             pointings: 0,
+            node_edits: 0,
             shadow: foldhash::HashMap::default(),
             scopes: foldhash::HashMap::default(),
             content_types: foldhash::HashMap::default(),
@@ -579,6 +581,11 @@ impl Dom {
     /// [`Self::changes`] without those that only point elsewhere ([`Self::point`]).
     pub fn edits(&self) -> u64 {
         self.changes - self.pointings
+    }
+
+    /// Of [`Self::changes`], those to nodes: the tree, attributes and text, not controls.
+    pub fn node_edits(&self) -> u64 {
+        self.node_edits
     }
 
     /// The content type of an XML document a script made; `None` for HTML documents.
@@ -682,6 +689,7 @@ impl Dom {
     /// Mutable access for this crate's own changes (they log what they change).
     pub(crate) fn raw_mut(&mut self, id: NodeId) -> Option<&mut Node> {
         self.changes += 1;
+        self.node_edits += 1;
         self.slots
             .get_mut(id.index as usize)
             .filter(|s| s.generation == id.generation)

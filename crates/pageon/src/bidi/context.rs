@@ -313,10 +313,10 @@ impl<E: Env> Session<'_, E> {
             .unwrap_or(0);
         let ser = json!({"serialization": "deep", "maxDepth": 1, "additionalParameters": {"maxNodeDepth": nodes_depth}});
         let r = match locator["type"].as_str() {
-            Some("css") => {
+            Some(kind @ ("css" | "xpath")) => {
                 let sel = locator["value"]
                     .as_str()
-                    .ok_or_else(|| BidiError::invalid("locator.value: a CSS selector"))?;
+                    .ok_or_else(|| BidiError::invalid("locator.value: a string"))?;
                 let mut args = vec![json!({"value": sel}), json!({"value": max})];
                 for s in p["startNodes"].as_array().into_iter().flatten() {
                     let id = s["sharedId"]
@@ -324,10 +324,15 @@ impl<E: Env> Session<'_, E> {
                         .ok_or_else(|| BidiError::invalid("startNodes: nodes with a sharedId"))?;
                     args.push(json!({"objectId": self.resolve_shared(&realm, id)?}));
                 }
+                let find = if kind == "css" {
+                    "r.querySelectorAll(sel)"
+                } else {
+                    "(x => Array.from({length: x.snapshotLength}, (_, i) => x.snapshotItem(i)))(document.evaluate(sel, r, null, 7, null))"
+                };
                 self.call(
                     "Runtime.callFunctionOn",
                     json!({
-                        "functionDeclaration": "function (sel, max, ...roots) { if (!roots.length) roots = [document]; const out = []; for (const r of roots) for (const n of r.querySelectorAll(sel)) { out.push(n); if (max && out.length >= max) return out; } return out; }",
+                        "functionDeclaration": format!("function (sel, max, ...roots) {{ if (!roots.length) roots = [document]; const out = []; for (const r of roots) for (const n of {find}) {{ out.push(n); if (max && out.length >= max) return out; }} return out; }}"),
                         "executionContextId": realm.ctx, "arguments": args,
                         "serializationOptions": ser,
                     }),
@@ -363,9 +368,9 @@ impl<E: Env> Session<'_, E> {
                     Some(&realm.session),
                 )?
             }
-            Some(t @ ("accessibility" | "xpath" | "innerText")) => {
+            Some(t @ ("accessibility" | "innerText")) => {
                 return Err(BidiError::unsupported(format!(
-                    "{t} locators are not supported; use css, or pageon:observe for the agent's accessibility view with refs"
+                    "{t} locators are not supported; use css or xpath, or pageon:observe for the agent's accessibility view with refs"
                 )));
             }
             t => return Err(BidiError::invalid(format!("locator type {t:?}"))),

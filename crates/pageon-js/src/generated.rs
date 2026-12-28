@@ -270,6 +270,12 @@ pub enum Iface {
     XMLHttpRequestEventTarget,
     /// `XMLSerializer`.
     XMLSerializer,
+    /// `XPathEvaluator`.
+    XPathEvaluator,
+    /// `XPathExpression`.
+    XPathExpression,
+    /// `XPathResult`.
+    XPathResult,
     /// `console`.
     console,
     /// `AbortSignal`.
@@ -568,7 +574,7 @@ pub enum Iface {
 
 impl Iface {
     /// All interfaces.
-    pub const ALL: &'static [Iface] = &[Iface::AbortController, Iface::AbstractRange, Iface::AuthenticatorResponse, Iface::Blob, Iface::CSS, Iface::CSSRule, Iface::CSSRuleList, Iface::CSSStyleDeclaration, Iface::CSSStyleProperties, Iface::CanvasGradient, Iface::CanvasPattern, Iface::CanvasRenderingContext2D, Iface::CaretPosition, Iface::Credential, Iface::CredentialsContainer, Iface::Crypto, Iface::CryptoKey, Iface::CustomElementRegistry, Iface::CustomStateSet, Iface::DOMException, Iface::DOMImplementation, Iface::DOMParser, Iface::DOMRectList, Iface::DOMRectReadOnly, Iface::DOMStringMap, Iface::DOMTokenList, Iface::DataTransfer, Iface::DataTransferItem, Iface::DataTransferItemList, Iface::ElementInternals, Iface::Event, Iface::EventTarget, Iface::File, Iface::FileList, Iface::FileReader, Iface::FontFace, Iface::FontFaceSet, Iface::FormData, Iface::HTMLCollection, Iface::HTMLFormControlsCollection, Iface::HTMLOptionsCollection, Iface::HashChangeEvent, Iface::Headers, Iface::History, Iface::IdleDeadline, Iface::ImageBitmap, Iface::ImageData, Iface::IntersectionObserver, Iface::IntersectionObserverEntry, Iface::Location, Iface::MediaQueryList, Iface::MediaQueryListEvent, Iface::MessageChannel, Iface::MessageEvent, Iface::MessagePort, Iface::MimeType, Iface::MimeTypeArray, Iface::ModelContext, Iface::MutationObserver, Iface::MutationRecord, Iface::NamedNodeMap, Iface::Navigator, Iface::NavigatorUAData, Iface::Node, Iface::NodeFilter, Iface::NodeIterator, Iface::NodeList, Iface::Notification, Iface::OffscreenCanvas, Iface::OffscreenCanvasRenderingContext2D, Iface::Path2D, Iface::Performance, Iface::PerformanceEntry, Iface::PerformanceMark, Iface::PerformanceMeasure, Iface::PerformanceNavigation, Iface::PerformanceObserver, Iface::PerformanceObserverEntryList, Iface::PerformanceResourceTiming, Iface::PerformanceTiming, Iface::PermissionStatus, Iface::Permissions, Iface::Plugin, Iface::PluginArray, Iface::PopStateEvent, Iface::ProgressEvent, Iface::PromiseRejectionEvent, Iface::PublicKeyCredential, Iface::RadioNodeList, Iface::Range, Iface::Request, Iface::ResizeObserver, Iface::ResizeObserverEntry, Iface::ResizeObserverSize, Iface::Response, Iface::Screen, Iface::ScreenOrientation, Iface::SecurityPolicyViolationEvent, Iface::Selection, Iface::StaticRange, Iface::Storage, Iface::StorageEvent, Iface::StyleSheet, Iface::StyleSheetList, Iface::SubmitEvent, Iface::SubtleCrypto, Iface::TextDecoder, Iface::TextEncoder, Iface::TextMetrics, Iface::ToggleEvent, Iface::Tool, Iface::ToolActivatedEvent, Iface::ToolCancelEvent, Iface::ToolManager, Iface::TransitionEvent, Iface::TreeWalker, Iface::UIEvent, Iface::URL, Iface::URLSearchParams, Iface::UserActivation, Iface::ValidityState, Iface::VisualViewport, Iface::WebSocket, Iface::Window, Iface::Worker, Iface::WorkerGlobalScope, Iface::WorkerLocation, Iface::WorkerNavigator, Iface::XMLHttpRequestEventTarget, Iface::XMLSerializer, Iface::console, Iface::AbortSignal, Iface::AnimationEvent, Iface::Attr, Iface::AuthenticatorAssertionResponse, Iface::AuthenticatorAttestationResponse, Iface::CSSGroupingRule, Iface::CSSStyleRule, Iface::CSSStyleSheet, Iface::CharacterData, Iface::Clipboard, Iface::ClipboardEvent, Iface::CloseEvent, Iface::CommandEvent, Iface::Comment, Iface::CompositionEvent, Iface::CustomEvent, Iface::DOMRect, Iface::DedicatedWorkerGlobalScope, Iface::Document, Iface::DocumentFragment, Iface::DocumentType, Iface::Element, Iface::ErrorEvent, Iface::EventSource, Iface::FocusEvent, Iface::HTMLDocument, Iface::HTMLElement, Iface::HTMLEmbedElement, Iface::HTMLFieldSetElement, Iface::HTMLFontElement, Iface::HTMLFormElement, Iface::HTMLFrameElement, Iface::HTMLFrameSetElement, Iface::HTMLHRElement, Iface::HTMLHeadElement, Iface::HTMLHeadingElement, Iface::HTMLHtmlElement, Iface::HTMLIFrameElement, Iface::HTMLImageElement, Iface::HTMLInputElement, Iface::HTMLLIElement, Iface::HTMLLabelElement, Iface::HTMLLegendElement, Iface::HTMLLinkElement, Iface::HTMLMapElement, Iface::HTMLMarqueeElement, Iface::HTMLMediaElement, Iface::HTMLMenuElement, Iface::HTMLMetaElement, Iface::HTMLMeterElement, Iface::HTMLModElement, Iface::HTMLOListElement, Iface::HTMLObjectElement, Iface::HTMLOptGroupElement, Iface::HTMLOptionElement, Iface::HTMLOutputElement, Iface::HTMLParagraphElement, Iface::HTMLParamElement, Iface::HTMLPictureElement, Iface::HTMLPreElement, Iface::HTMLProgressElement, Iface::HTMLQuoteElement, Iface::HTMLScriptElement, Iface::HTMLSelectElement, Iface::HTMLSelectedContentElement, Iface::HTMLSlotElement, Iface::HTMLSourceElement, Iface::HTMLSpanElement, Iface::HTMLStyleElement, Iface::HTMLTableCaptionElement, Iface::HTMLTableCellElement, Iface::HTMLTableColElement, Iface::HTMLTableElement, Iface::HTMLTableRowElement, Iface::HTMLTableSectionElement, Iface::HTMLTemplateElement, Iface::HTMLTextAreaElement, Iface::HTMLTimeElement, Iface::HTMLTitleElement, Iface::HTMLTrackElement, Iface::HTMLUListElement, Iface::HTMLUnknownElement, Iface::HTMLVideoElement, Iface::InputEvent, Iface::KeyboardEvent, Iface::MouseEvent, Iface::PerformanceNavigationTiming, Iface::PointerEvent, Iface::ProcessingInstruction, Iface::SVGElement, Iface::SVGGradientElement, Iface::SVGGraphicsElement, Iface::SVGImageElement, Iface::SVGLinearGradientElement, Iface::SVGMarkerElement, Iface::SVGMetadataElement, Iface::SVGPatternElement, Iface::SVGRadialGradientElement, Iface::SVGSVGElement, Iface::SVGStopElement, Iface::SVGStyleElement, Iface::SVGSwitchElement, Iface::SVGSymbolElement, Iface::SVGTextContentElement, Iface::SVGTextPathElement, Iface::SVGTextPositioningElement, Iface::SVGTitleElement, Iface::SVGUseElement, Iface::SVGViewElement, Iface::ShadowRoot, Iface::Text, Iface::WheelEvent, Iface::XMLDocument, Iface::XMLHttpRequest, Iface::CDATASection, Iface::DragEvent, Iface::HTMLAnchorElement, Iface::HTMLAreaElement, Iface::HTMLAudioElement, Iface::HTMLBRElement, Iface::HTMLBaseElement, Iface::HTMLBodyElement, Iface::HTMLButtonElement, Iface::HTMLCanvasElement, Iface::HTMLDListElement, Iface::HTMLDataElement, Iface::HTMLDataListElement, Iface::HTMLDetailsElement, Iface::HTMLDialogElement, Iface::HTMLDirectoryElement, Iface::HTMLDivElement, Iface::SVGAElement, Iface::SVGDefsElement, Iface::SVGDescElement, Iface::SVGForeignObjectElement, Iface::SVGGElement, Iface::SVGGeometryElement, Iface::SVGLineElement, Iface::SVGPathElement, Iface::SVGPolygonElement, Iface::SVGPolylineElement, Iface::SVGRectElement, Iface::SVGTSpanElement, Iface::SVGTextElement, Iface::SVGCircleElement, Iface::SVGEllipseElement];
+    pub const ALL: &'static [Iface] = &[Iface::AbortController, Iface::AbstractRange, Iface::AuthenticatorResponse, Iface::Blob, Iface::CSS, Iface::CSSRule, Iface::CSSRuleList, Iface::CSSStyleDeclaration, Iface::CSSStyleProperties, Iface::CanvasGradient, Iface::CanvasPattern, Iface::CanvasRenderingContext2D, Iface::CaretPosition, Iface::Credential, Iface::CredentialsContainer, Iface::Crypto, Iface::CryptoKey, Iface::CustomElementRegistry, Iface::CustomStateSet, Iface::DOMException, Iface::DOMImplementation, Iface::DOMParser, Iface::DOMRectList, Iface::DOMRectReadOnly, Iface::DOMStringMap, Iface::DOMTokenList, Iface::DataTransfer, Iface::DataTransferItem, Iface::DataTransferItemList, Iface::ElementInternals, Iface::Event, Iface::EventTarget, Iface::File, Iface::FileList, Iface::FileReader, Iface::FontFace, Iface::FontFaceSet, Iface::FormData, Iface::HTMLCollection, Iface::HTMLFormControlsCollection, Iface::HTMLOptionsCollection, Iface::HashChangeEvent, Iface::Headers, Iface::History, Iface::IdleDeadline, Iface::ImageBitmap, Iface::ImageData, Iface::IntersectionObserver, Iface::IntersectionObserverEntry, Iface::Location, Iface::MediaQueryList, Iface::MediaQueryListEvent, Iface::MessageChannel, Iface::MessageEvent, Iface::MessagePort, Iface::MimeType, Iface::MimeTypeArray, Iface::ModelContext, Iface::MutationObserver, Iface::MutationRecord, Iface::NamedNodeMap, Iface::Navigator, Iface::NavigatorUAData, Iface::Node, Iface::NodeFilter, Iface::NodeIterator, Iface::NodeList, Iface::Notification, Iface::OffscreenCanvas, Iface::OffscreenCanvasRenderingContext2D, Iface::Path2D, Iface::Performance, Iface::PerformanceEntry, Iface::PerformanceMark, Iface::PerformanceMeasure, Iface::PerformanceNavigation, Iface::PerformanceObserver, Iface::PerformanceObserverEntryList, Iface::PerformanceResourceTiming, Iface::PerformanceTiming, Iface::PermissionStatus, Iface::Permissions, Iface::Plugin, Iface::PluginArray, Iface::PopStateEvent, Iface::ProgressEvent, Iface::PromiseRejectionEvent, Iface::PublicKeyCredential, Iface::RadioNodeList, Iface::Range, Iface::Request, Iface::ResizeObserver, Iface::ResizeObserverEntry, Iface::ResizeObserverSize, Iface::Response, Iface::Screen, Iface::ScreenOrientation, Iface::SecurityPolicyViolationEvent, Iface::Selection, Iface::StaticRange, Iface::Storage, Iface::StorageEvent, Iface::StyleSheet, Iface::StyleSheetList, Iface::SubmitEvent, Iface::SubtleCrypto, Iface::TextDecoder, Iface::TextEncoder, Iface::TextMetrics, Iface::ToggleEvent, Iface::Tool, Iface::ToolActivatedEvent, Iface::ToolCancelEvent, Iface::ToolManager, Iface::TransitionEvent, Iface::TreeWalker, Iface::UIEvent, Iface::URL, Iface::URLSearchParams, Iface::UserActivation, Iface::ValidityState, Iface::VisualViewport, Iface::WebSocket, Iface::Window, Iface::Worker, Iface::WorkerGlobalScope, Iface::WorkerLocation, Iface::WorkerNavigator, Iface::XMLHttpRequestEventTarget, Iface::XMLSerializer, Iface::XPathEvaluator, Iface::XPathExpression, Iface::XPathResult, Iface::console, Iface::AbortSignal, Iface::AnimationEvent, Iface::Attr, Iface::AuthenticatorAssertionResponse, Iface::AuthenticatorAttestationResponse, Iface::CSSGroupingRule, Iface::CSSStyleRule, Iface::CSSStyleSheet, Iface::CharacterData, Iface::Clipboard, Iface::ClipboardEvent, Iface::CloseEvent, Iface::CommandEvent, Iface::Comment, Iface::CompositionEvent, Iface::CustomEvent, Iface::DOMRect, Iface::DedicatedWorkerGlobalScope, Iface::Document, Iface::DocumentFragment, Iface::DocumentType, Iface::Element, Iface::ErrorEvent, Iface::EventSource, Iface::FocusEvent, Iface::HTMLDocument, Iface::HTMLElement, Iface::HTMLEmbedElement, Iface::HTMLFieldSetElement, Iface::HTMLFontElement, Iface::HTMLFormElement, Iface::HTMLFrameElement, Iface::HTMLFrameSetElement, Iface::HTMLHRElement, Iface::HTMLHeadElement, Iface::HTMLHeadingElement, Iface::HTMLHtmlElement, Iface::HTMLIFrameElement, Iface::HTMLImageElement, Iface::HTMLInputElement, Iface::HTMLLIElement, Iface::HTMLLabelElement, Iface::HTMLLegendElement, Iface::HTMLLinkElement, Iface::HTMLMapElement, Iface::HTMLMarqueeElement, Iface::HTMLMediaElement, Iface::HTMLMenuElement, Iface::HTMLMetaElement, Iface::HTMLMeterElement, Iface::HTMLModElement, Iface::HTMLOListElement, Iface::HTMLObjectElement, Iface::HTMLOptGroupElement, Iface::HTMLOptionElement, Iface::HTMLOutputElement, Iface::HTMLParagraphElement, Iface::HTMLParamElement, Iface::HTMLPictureElement, Iface::HTMLPreElement, Iface::HTMLProgressElement, Iface::HTMLQuoteElement, Iface::HTMLScriptElement, Iface::HTMLSelectElement, Iface::HTMLSelectedContentElement, Iface::HTMLSlotElement, Iface::HTMLSourceElement, Iface::HTMLSpanElement, Iface::HTMLStyleElement, Iface::HTMLTableCaptionElement, Iface::HTMLTableCellElement, Iface::HTMLTableColElement, Iface::HTMLTableElement, Iface::HTMLTableRowElement, Iface::HTMLTableSectionElement, Iface::HTMLTemplateElement, Iface::HTMLTextAreaElement, Iface::HTMLTimeElement, Iface::HTMLTitleElement, Iface::HTMLTrackElement, Iface::HTMLUListElement, Iface::HTMLUnknownElement, Iface::HTMLVideoElement, Iface::InputEvent, Iface::KeyboardEvent, Iface::MouseEvent, Iface::PerformanceNavigationTiming, Iface::PointerEvent, Iface::ProcessingInstruction, Iface::SVGElement, Iface::SVGGradientElement, Iface::SVGGraphicsElement, Iface::SVGImageElement, Iface::SVGLinearGradientElement, Iface::SVGMarkerElement, Iface::SVGMetadataElement, Iface::SVGPatternElement, Iface::SVGRadialGradientElement, Iface::SVGSVGElement, Iface::SVGStopElement, Iface::SVGStyleElement, Iface::SVGSwitchElement, Iface::SVGSymbolElement, Iface::SVGTextContentElement, Iface::SVGTextPathElement, Iface::SVGTextPositioningElement, Iface::SVGTitleElement, Iface::SVGUseElement, Iface::SVGViewElement, Iface::ShadowRoot, Iface::Text, Iface::WheelEvent, Iface::XMLDocument, Iface::XMLHttpRequest, Iface::CDATASection, Iface::DragEvent, Iface::HTMLAnchorElement, Iface::HTMLAreaElement, Iface::HTMLAudioElement, Iface::HTMLBRElement, Iface::HTMLBaseElement, Iface::HTMLBodyElement, Iface::HTMLButtonElement, Iface::HTMLCanvasElement, Iface::HTMLDListElement, Iface::HTMLDataElement, Iface::HTMLDataListElement, Iface::HTMLDetailsElement, Iface::HTMLDialogElement, Iface::HTMLDirectoryElement, Iface::HTMLDivElement, Iface::SVGAElement, Iface::SVGDefsElement, Iface::SVGDescElement, Iface::SVGForeignObjectElement, Iface::SVGGElement, Iface::SVGGeometryElement, Iface::SVGLineElement, Iface::SVGPathElement, Iface::SVGPolygonElement, Iface::SVGPolylineElement, Iface::SVGRectElement, Iface::SVGTSpanElement, Iface::SVGTextElement, Iface::SVGCircleElement, Iface::SVGEllipseElement];
 
     /// The interface name.
     pub fn name(self) -> &'static str {
@@ -703,6 +709,9 @@ impl Iface {
             Iface::WorkerNavigator => "WorkerNavigator",
             Iface::XMLHttpRequestEventTarget => "XMLHttpRequestEventTarget",
             Iface::XMLSerializer => "XMLSerializer",
+            Iface::XPathEvaluator => "XPathEvaluator",
+            Iface::XPathExpression => "XPathExpression",
+            Iface::XPathResult => "XPathResult",
             Iface::console => "console",
             Iface::AbortSignal => "AbortSignal",
             Iface::AnimationEvent => "AnimationEvent",
@@ -986,6 +995,9 @@ impl Iface {
             Iface::WorkerNavigator => None,
             Iface::XMLHttpRequestEventTarget => Some(Iface::EventTarget),
             Iface::XMLSerializer => None,
+            Iface::XPathEvaluator => None,
+            Iface::XPathExpression => None,
+            Iface::XPathResult => None,
             Iface::console => None,
             Iface::AbortSignal => Some(Iface::EventTarget),
             Iface::AnimationEvent => Some(Iface::Event),
@@ -16767,6 +16779,150 @@ fn ctor__XMLSerializer(scope: &mut v8::PinScope, args: v8::FunctionCallbackArgum
 }
 
 #[allow(non_snake_case, unused_variables, clippy::let_unit_value, clippy::unit_arg)]
+fn op__XPathEvaluator__createExpression(scope: &mut v8::PinScope, args: v8::FunctionCallbackArguments, mut rv: v8::ReturnValue) {
+    cv::call(scope, &args, &mut rv, |cx, args| {
+        let this = cx.this(args, Iface::XPathEvaluator)?;
+        if args.length() <= 0 { return Err(cv::Error::args("XPathEvaluator.createExpression", 0)); }
+        let a0: String = { let v = args.get(0); cv::string(cx, v)? };
+        let a1: Option<Value> = { let v = args.get(1); if v.is_undefined() { None } else { cv::opt_value(cx, v) } };
+        let r: Obj = crate::dom::x_path_evaluator_base::create_expression(cx, this, a0, a1)?;
+        cx.ret(r)
+    });
+}
+
+#[allow(non_snake_case, unused_variables, clippy::let_unit_value, clippy::unit_arg)]
+fn op__XPathEvaluator__createNSResolver(scope: &mut v8::PinScope, args: v8::FunctionCallbackArguments, mut rv: v8::ReturnValue) {
+    cv::call(scope, &args, &mut rv, |cx, args| {
+        let this = cx.this(args, Iface::XPathEvaluator)?;
+        if args.length() <= 0 { return Err(cv::Error::args("XPathEvaluator.createNSResolver", 0)); }
+        let a0: Obj = { let v = args.get(0); cv::obj(cx, v, Iface::Node)? };
+        let r: Obj = crate::dom::x_path_evaluator_base::create_ns_resolver(cx, this, a0)?;
+        cx.ret(r)
+    });
+}
+
+#[allow(non_snake_case, unused_variables, clippy::let_unit_value, clippy::unit_arg)]
+fn op__XPathEvaluator__evaluate(scope: &mut v8::PinScope, args: v8::FunctionCallbackArguments, mut rv: v8::ReturnValue) {
+    cv::call(scope, &args, &mut rv, |cx, args| {
+        let this = cx.this(args, Iface::XPathEvaluator)?;
+        if args.length() <= 0 { return Err(cv::Error::args("XPathEvaluator.evaluate", 0)); }
+        let a0: String = { let v = args.get(0); cv::string(cx, v)? };
+        if args.length() <= 1 { return Err(cv::Error::args("XPathEvaluator.evaluate", 1)); }
+        let a1: Obj = { let v = args.get(1); cv::obj(cx, v, Iface::Node)? };
+        let a2: Option<Value> = { let v = args.get(2); if v.is_undefined() { None } else { cv::opt_value(cx, v) } };
+        let a3: u16 = { let v = args.get(3); if v.is_undefined() { 0 } else { cv::int::<u16>(cx, v)? } };
+        let a4: Option<Obj> = { let v = args.get(4); if v.is_undefined() { None } else { if v.is_null_or_undefined() { None } else { Some(cv::obj(cx, v, Iface::XPathResult)?) } } };
+        let r: Obj = crate::dom::x_path_evaluator_base::evaluate(cx, this, a0, a1, a2, a3, a4)?;
+        cx.ret(r)
+    });
+}
+
+#[allow(non_snake_case, unused_variables, clippy::let_unit_value, clippy::unit_arg)]
+fn ctor__XPathEvaluator(scope: &mut v8::PinScope, args: v8::FunctionCallbackArguments, mut rv: v8::ReturnValue) {
+    cv::call(scope, &args, &mut rv, |cx, args| {
+        if args.new_target().is_undefined() { return Err(cv::Error::Type("Failed to construct 'XPathEvaluator': Please use the 'new' operator.".into())); }
+        let r: Obj = crate::dom::x_path_evaluator::constructor(cx, )?;
+        cx.constructed(args, r)
+    });
+}
+
+#[allow(non_snake_case, unused_variables, clippy::let_unit_value, clippy::unit_arg)]
+fn op__XPathExpression__evaluate(scope: &mut v8::PinScope, args: v8::FunctionCallbackArguments, mut rv: v8::ReturnValue) {
+    cv::call(scope, &args, &mut rv, |cx, args| {
+        let this = cx.this(args, Iface::XPathExpression)?;
+        if args.length() <= 0 { return Err(cv::Error::args("XPathExpression.evaluate", 0)); }
+        let a0: Obj = { let v = args.get(0); cv::obj(cx, v, Iface::Node)? };
+        let a1: u16 = { let v = args.get(1); if v.is_undefined() { 0 } else { cv::int::<u16>(cx, v)? } };
+        let a2: Option<Obj> = { let v = args.get(2); if v.is_undefined() { None } else { if v.is_null_or_undefined() { None } else { Some(cv::obj(cx, v, Iface::XPathResult)?) } } };
+        let r: Obj = crate::dom::x_path_expression::evaluate(cx, this, a0, a1, a2)?;
+        cx.ret(r)
+    });
+}
+
+#[allow(non_snake_case, unused_variables, clippy::let_unit_value, clippy::unit_arg)]
+fn get__XPathResult__resultType(scope: &mut v8::PinScope, args: v8::FunctionCallbackArguments, mut rv: v8::ReturnValue) {
+    cv::call(scope, &args, &mut rv, |cx, args| {
+        let this = cx.this(args, Iface::XPathResult)?;
+        let r: u16 = crate::dom::x_path_result::get_result_type(cx, this)?;
+        cx.ret(r)
+    });
+}
+
+#[allow(non_snake_case, unused_variables, clippy::let_unit_value, clippy::unit_arg)]
+fn get__XPathResult__numberValue(scope: &mut v8::PinScope, args: v8::FunctionCallbackArguments, mut rv: v8::ReturnValue) {
+    cv::call(scope, &args, &mut rv, |cx, args| {
+        let this = cx.this(args, Iface::XPathResult)?;
+        let r: f64 = crate::dom::x_path_result::get_number_value(cx, this)?;
+        cx.ret(r)
+    });
+}
+
+#[allow(non_snake_case, unused_variables, clippy::let_unit_value, clippy::unit_arg)]
+fn get__XPathResult__stringValue(scope: &mut v8::PinScope, args: v8::FunctionCallbackArguments, mut rv: v8::ReturnValue) {
+    cv::call(scope, &args, &mut rv, |cx, args| {
+        let this = cx.this(args, Iface::XPathResult)?;
+        let r: String = crate::dom::x_path_result::get_string_value(cx, this)?;
+        cx.ret(r)
+    });
+}
+
+#[allow(non_snake_case, unused_variables, clippy::let_unit_value, clippy::unit_arg)]
+fn get__XPathResult__booleanValue(scope: &mut v8::PinScope, args: v8::FunctionCallbackArguments, mut rv: v8::ReturnValue) {
+    cv::call(scope, &args, &mut rv, |cx, args| {
+        let this = cx.this(args, Iface::XPathResult)?;
+        let r: bool = crate::dom::x_path_result::get_boolean_value(cx, this)?;
+        cx.ret(r)
+    });
+}
+
+#[allow(non_snake_case, unused_variables, clippy::let_unit_value, clippy::unit_arg)]
+fn get__XPathResult__singleNodeValue(scope: &mut v8::PinScope, args: v8::FunctionCallbackArguments, mut rv: v8::ReturnValue) {
+    cv::call(scope, &args, &mut rv, |cx, args| {
+        let this = cx.this(args, Iface::XPathResult)?;
+        let r: Option<Obj> = crate::dom::x_path_result::get_single_node_value(cx, this)?;
+        cx.ret(r)
+    });
+}
+
+#[allow(non_snake_case, unused_variables, clippy::let_unit_value, clippy::unit_arg)]
+fn get__XPathResult__invalidIteratorState(scope: &mut v8::PinScope, args: v8::FunctionCallbackArguments, mut rv: v8::ReturnValue) {
+    cv::call(scope, &args, &mut rv, |cx, args| {
+        let this = cx.this(args, Iface::XPathResult)?;
+        let r: bool = crate::dom::x_path_result::get_invalid_iterator_state(cx, this)?;
+        cx.ret(r)
+    });
+}
+
+#[allow(non_snake_case, unused_variables, clippy::let_unit_value, clippy::unit_arg)]
+fn get__XPathResult__snapshotLength(scope: &mut v8::PinScope, args: v8::FunctionCallbackArguments, mut rv: v8::ReturnValue) {
+    cv::call(scope, &args, &mut rv, |cx, args| {
+        let this = cx.this(args, Iface::XPathResult)?;
+        let r: u32 = crate::dom::x_path_result::get_snapshot_length(cx, this)?;
+        cx.ret(r)
+    });
+}
+
+#[allow(non_snake_case, unused_variables, clippy::let_unit_value, clippy::unit_arg)]
+fn op__XPathResult__iterateNext(scope: &mut v8::PinScope, args: v8::FunctionCallbackArguments, mut rv: v8::ReturnValue) {
+    cv::call(scope, &args, &mut rv, |cx, args| {
+        let this = cx.this(args, Iface::XPathResult)?;
+        let r: Option<Obj> = crate::dom::x_path_result::iterate_next(cx, this)?;
+        cx.ret(r)
+    });
+}
+
+#[allow(non_snake_case, unused_variables, clippy::let_unit_value, clippy::unit_arg)]
+fn op__XPathResult__snapshotItem(scope: &mut v8::PinScope, args: v8::FunctionCallbackArguments, mut rv: v8::ReturnValue) {
+    cv::call(scope, &args, &mut rv, |cx, args| {
+        let this = cx.this(args, Iface::XPathResult)?;
+        if args.length() <= 0 { return Err(cv::Error::args("XPathResult.snapshotItem", 0)); }
+        let a0: u32 = { let v = args.get(0); cv::int::<u32>(cx, v)? };
+        let r: Option<Obj> = crate::dom::x_path_result::snapshot_item(cx, this, a0)?;
+        cx.ret(r)
+    });
+}
+
+#[allow(non_snake_case, unused_variables, clippy::let_unit_value, clippy::unit_arg)]
 fn op__console__assert(scope: &mut v8::PinScope, args: v8::FunctionCallbackArguments, mut rv: v8::ReturnValue) {
     cv::call(scope, &args, &mut rv, |cx, args| {
         let this = Obj::Window; let _ = this;
@@ -18664,6 +18820,45 @@ fn op__Document__querySelectorAll(scope: &mut v8::PinScope, args: v8::FunctionCa
         if args.length() <= 0 { return Err(cv::Error::args("Document.querySelectorAll", 0)); }
         let a0: String = { let v = args.get(0); cv::string(cx, v)? };
         let r: Obj = crate::dom::parent_node::query_selector_all(cx, this, a0)?;
+        cx.ret(r)
+    });
+}
+
+#[allow(non_snake_case, unused_variables, clippy::let_unit_value, clippy::unit_arg)]
+fn op__Document__createExpression(scope: &mut v8::PinScope, args: v8::FunctionCallbackArguments, mut rv: v8::ReturnValue) {
+    cv::call(scope, &args, &mut rv, |cx, args| {
+        let this = cx.this(args, Iface::Document)?;
+        if args.length() <= 0 { return Err(cv::Error::args("Document.createExpression", 0)); }
+        let a0: String = { let v = args.get(0); cv::string(cx, v)? };
+        let a1: Option<Value> = { let v = args.get(1); if v.is_undefined() { None } else { cv::opt_value(cx, v) } };
+        let r: Obj = crate::dom::x_path_evaluator_base::create_expression(cx, this, a0, a1)?;
+        cx.ret(r)
+    });
+}
+
+#[allow(non_snake_case, unused_variables, clippy::let_unit_value, clippy::unit_arg)]
+fn op__Document__createNSResolver(scope: &mut v8::PinScope, args: v8::FunctionCallbackArguments, mut rv: v8::ReturnValue) {
+    cv::call(scope, &args, &mut rv, |cx, args| {
+        let this = cx.this(args, Iface::Document)?;
+        if args.length() <= 0 { return Err(cv::Error::args("Document.createNSResolver", 0)); }
+        let a0: Obj = { let v = args.get(0); cv::obj(cx, v, Iface::Node)? };
+        let r: Obj = crate::dom::x_path_evaluator_base::create_ns_resolver(cx, this, a0)?;
+        cx.ret(r)
+    });
+}
+
+#[allow(non_snake_case, unused_variables, clippy::let_unit_value, clippy::unit_arg)]
+fn op__Document__evaluate(scope: &mut v8::PinScope, args: v8::FunctionCallbackArguments, mut rv: v8::ReturnValue) {
+    cv::call(scope, &args, &mut rv, |cx, args| {
+        let this = cx.this(args, Iface::Document)?;
+        if args.length() <= 0 { return Err(cv::Error::args("Document.evaluate", 0)); }
+        let a0: String = { let v = args.get(0); cv::string(cx, v)? };
+        if args.length() <= 1 { return Err(cv::Error::args("Document.evaluate", 1)); }
+        let a1: Obj = { let v = args.get(1); cv::obj(cx, v, Iface::Node)? };
+        let a2: Option<Value> = { let v = args.get(2); if v.is_undefined() { None } else { cv::opt_value(cx, v) } };
+        let a3: u16 = { let v = args.get(3); if v.is_undefined() { 0 } else { cv::int::<u16>(cx, v)? } };
+        let a4: Option<Obj> = { let v = args.get(4); if v.is_undefined() { None } else { if v.is_null_or_undefined() { None } else { Some(cv::obj(cx, v, Iface::XPathResult)?) } } };
+        let r: Obj = crate::dom::x_path_evaluator_base::evaluate(cx, this, a0, a1, a2, a3, a4)?;
         cx.ret(r)
     });
 }
@@ -43119,6 +43314,20 @@ pub fn external_refs(out: &mut Vec<v8::ExternalReference>) {
     out.push(v8::ExternalReference { function: set__XMLHttpRequestEventTarget__onloadend.map_fn_to() });
     out.push(v8::ExternalReference { function: op__XMLSerializer__serializeToString.map_fn_to() });
     out.push(v8::ExternalReference { function: ctor__XMLSerializer.map_fn_to() });
+    out.push(v8::ExternalReference { function: op__XPathEvaluator__createExpression.map_fn_to() });
+    out.push(v8::ExternalReference { function: op__XPathEvaluator__createNSResolver.map_fn_to() });
+    out.push(v8::ExternalReference { function: op__XPathEvaluator__evaluate.map_fn_to() });
+    out.push(v8::ExternalReference { function: ctor__XPathEvaluator.map_fn_to() });
+    out.push(v8::ExternalReference { function: op__XPathExpression__evaluate.map_fn_to() });
+    out.push(v8::ExternalReference { function: get__XPathResult__resultType.map_fn_to() });
+    out.push(v8::ExternalReference { function: get__XPathResult__numberValue.map_fn_to() });
+    out.push(v8::ExternalReference { function: get__XPathResult__stringValue.map_fn_to() });
+    out.push(v8::ExternalReference { function: get__XPathResult__booleanValue.map_fn_to() });
+    out.push(v8::ExternalReference { function: get__XPathResult__singleNodeValue.map_fn_to() });
+    out.push(v8::ExternalReference { function: get__XPathResult__invalidIteratorState.map_fn_to() });
+    out.push(v8::ExternalReference { function: get__XPathResult__snapshotLength.map_fn_to() });
+    out.push(v8::ExternalReference { function: op__XPathResult__iterateNext.map_fn_to() });
+    out.push(v8::ExternalReference { function: op__XPathResult__snapshotItem.map_fn_to() });
     out.push(v8::ExternalReference { function: op__console__assert.map_fn_to() });
     out.push(v8::ExternalReference { function: op__console__debug.map_fn_to() });
     out.push(v8::ExternalReference { function: op__console__error.map_fn_to() });
@@ -43307,6 +43516,9 @@ pub fn external_refs(out: &mut Vec<v8::ExternalReference>) {
     out.push(v8::ExternalReference { function: op__Document__replaceChildren.map_fn_to() });
     out.push(v8::ExternalReference { function: op__Document__querySelector.map_fn_to() });
     out.push(v8::ExternalReference { function: op__Document__querySelectorAll.map_fn_to() });
+    out.push(v8::ExternalReference { function: op__Document__createExpression.map_fn_to() });
+    out.push(v8::ExternalReference { function: op__Document__createNSResolver.map_fn_to() });
+    out.push(v8::ExternalReference { function: op__Document__evaluate.map_fn_to() });
     out.push(v8::ExternalReference { function: get__Document__onanimationstart.map_fn_to() });
     out.push(v8::ExternalReference { function: set__Document__onanimationstart.map_fn_to() });
     out.push(v8::ExternalReference { function: get__Document__onanimationiteration.map_fn_to() });
@@ -47700,6 +47912,53 @@ pub fn templates(scope: &mut v8::PinScope<'_, '_, ()>) -> Vec<v8::Global<v8::Fun
         crate::dom::hooks::template(scope, Iface::XMLSerializer, f);
         out.push(v8::Global::new(scope, f));
     }
+    { // XPathEvaluator
+        let f = cv::interface(scope, "XPathEvaluator", ctor__XPathEvaluator);
+        let inst = f.instance_template(scope);
+        inst.set_internal_field_count(cv::FIELDS);
+        let proto = f.prototype_template(scope);
+        cv::method(scope, proto.into(), "createExpression", op__XPathEvaluator__createExpression, 1);
+        cv::method(scope, proto.into(), "createNSResolver", op__XPathEvaluator__createNSResolver, 1);
+        cv::method(scope, proto.into(), "evaluate", op__XPathEvaluator__evaluate, 2);
+        crate::dom::hooks::template(scope, Iface::XPathEvaluator, f);
+        out.push(v8::Global::new(scope, f));
+    }
+    { // XPathExpression
+        let f = cv::interface(scope, "XPathExpression", cv::illegal_constructor);
+        let inst = f.instance_template(scope);
+        inst.set_internal_field_count(cv::FIELDS);
+        let proto = f.prototype_template(scope);
+        cv::method(scope, proto.into(), "evaluate", op__XPathExpression__evaluate, 1);
+        crate::dom::hooks::template(scope, Iface::XPathExpression, f);
+        out.push(v8::Global::new(scope, f));
+    }
+    { // XPathResult
+        let f = cv::interface(scope, "XPathResult", cv::illegal_constructor);
+        let inst = f.instance_template(scope);
+        inst.set_internal_field_count(cv::FIELDS);
+        let proto = f.prototype_template(scope);
+        cv::constant(scope, f, proto, "ANY_TYPE", 0 as f64);
+        cv::constant(scope, f, proto, "NUMBER_TYPE", 1 as f64);
+        cv::constant(scope, f, proto, "STRING_TYPE", 2 as f64);
+        cv::constant(scope, f, proto, "BOOLEAN_TYPE", 3 as f64);
+        cv::constant(scope, f, proto, "UNORDERED_NODE_ITERATOR_TYPE", 4 as f64);
+        cv::constant(scope, f, proto, "ORDERED_NODE_ITERATOR_TYPE", 5 as f64);
+        cv::constant(scope, f, proto, "UNORDERED_NODE_SNAPSHOT_TYPE", 6 as f64);
+        cv::constant(scope, f, proto, "ORDERED_NODE_SNAPSHOT_TYPE", 7 as f64);
+        cv::constant(scope, f, proto, "ANY_UNORDERED_NODE_TYPE", 8 as f64);
+        cv::constant(scope, f, proto, "FIRST_ORDERED_NODE_TYPE", 9 as f64);
+        cv::accessor(scope, proto, "resultType", get__XPathResult__resultType, None);
+        cv::accessor(scope, proto, "numberValue", get__XPathResult__numberValue, None);
+        cv::accessor(scope, proto, "stringValue", get__XPathResult__stringValue, None);
+        cv::accessor(scope, proto, "booleanValue", get__XPathResult__booleanValue, None);
+        cv::accessor(scope, proto, "singleNodeValue", get__XPathResult__singleNodeValue, None);
+        cv::accessor(scope, proto, "invalidIteratorState", get__XPathResult__invalidIteratorState, None);
+        cv::accessor(scope, proto, "snapshotLength", get__XPathResult__snapshotLength, None);
+        cv::method(scope, proto.into(), "iterateNext", op__XPathResult__iterateNext, 0);
+        cv::method(scope, proto.into(), "snapshotItem", op__XPathResult__snapshotItem, 1);
+        crate::dom::hooks::template(scope, Iface::XPathResult, f);
+        out.push(v8::Global::new(scope, f));
+    }
     { // console
         let f = v8::FunctionTemplate::new(scope, cv::illegal_constructor);
         let inst = f.instance_template(scope);
@@ -48032,6 +48291,9 @@ pub fn templates(scope: &mut v8::PinScope<'_, '_, ()>) -> Vec<v8::Global<v8::Fun
         cv::method(scope, proto.into(), "replaceChildren", op__Document__replaceChildren, 0);
         cv::method(scope, proto.into(), "querySelector", op__Document__querySelector, 1);
         cv::method(scope, proto.into(), "querySelectorAll", op__Document__querySelectorAll, 1);
+        cv::method(scope, proto.into(), "createExpression", op__Document__createExpression, 1);
+        cv::method(scope, proto.into(), "createNSResolver", op__Document__createNSResolver, 1);
+        cv::method(scope, proto.into(), "evaluate", op__Document__evaluate, 2);
         cv::accessor(scope, proto, "onanimationstart", get__Document__onanimationstart, Some(set__Document__onanimationstart.map_fn_to()));
         cv::accessor(scope, proto, "onanimationiteration", get__Document__onanimationiteration, Some(set__Document__onanimationiteration.map_fn_to()));
         cv::accessor(scope, proto, "onanimationend", get__Document__onanimationend, Some(set__Document__onanimationend.map_fn_to()));
@@ -50547,6 +50809,9 @@ pub fn expose(scope: &mut v8::PinScope<'_, '_>, global: v8::Local<'_, v8::Object
     cv::expose(scope, global, &t[Iface::Worker as usize], "Worker");
     cv::expose(scope, global, &t[Iface::XMLHttpRequestEventTarget as usize], "XMLHttpRequestEventTarget");
     cv::expose(scope, global, &t[Iface::XMLSerializer as usize], "XMLSerializer");
+    cv::expose(scope, global, &t[Iface::XPathEvaluator as usize], "XPathEvaluator");
+    cv::expose(scope, global, &t[Iface::XPathExpression as usize], "XPathExpression");
+    cv::expose(scope, global, &t[Iface::XPathResult as usize], "XPathResult");
     cv::expose_namespace(scope, global, &t[Iface::console as usize], "console");
     cv::expose(scope, global, &t[Iface::AbortSignal as usize], "AbortSignal");
     cv::expose(scope, global, &t[Iface::AnimationEvent as usize], "AnimationEvent");

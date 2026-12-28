@@ -39,7 +39,7 @@ Any WebSocket client can speak it:
 | --- | --- |
 | `session` | `status`, `new`, `end`, `subscribe`, `unsubscribe` |
 | `browser` | `close`, `getUserContexts`, `getClientWindows` |
-| `browsingContext` | `getTree`, `create`, `close`, `activate`, `navigate`, `reload`, `traverseHistory`, `captureScreenshot`, `setViewport`, `locateNodes` (css, context) |
+| `browsingContext` | `getTree`, `create`, `close`, `activate`, `navigate`, `reload`, `traverseHistory`, `captureScreenshot`, `setViewport`, `locateNodes` (css, xpath, context) |
 | `script` | `evaluate`, `callFunction`, `disown`, `getRealms`, `addPreloadScript` (with `contexts` and `sandbox`), `removePreloadScript`, with the spec's value serialization |
 | `input` | `performActions`, `releaseActions`, `setFiles` (files staged with `--file`) |
 | `storage` | `getCookies`, `setCookie`, `deleteCookies` |

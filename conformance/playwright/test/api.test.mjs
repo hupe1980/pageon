@@ -267,6 +267,11 @@ test('fill replaces a value; keyboard.type types into the focused field', async 
   assert.equal(await q.inputValue(), 'typed');
 });
 
+test('xpath locators', async () => {
+  assert.equal(await page.locator('//*[contains(@class, "item")][2]').textContent(), 'pear ripe');
+  assert.equal(await page.locator('body').locator('xpath=.//h1').count(), 1);
+});
+
 test('locator.evaluate and evaluateAll', async () => {
   assert.equal(await page.locator('h1').evaluate((e) => e.tagName), 'H1');
   assert.deepEqual(await page.locator('.item').evaluateAll((els) => els.length), 3);

@@ -52,6 +52,7 @@ mod webstorage;
 pub mod workers;
 mod written;
 mod xml;
+pub(crate) mod xpath;
 
 pub use crate::frames::{htmli_frame_element, message_event};
 pub use animations::{animation_event, transition_event};
@@ -122,6 +123,7 @@ pub use written::{
     html_title_element,
 };
 pub use xml::xml_serializer;
+pub use xpath::{x_path_evaluator, x_path_evaluator_base, x_path_expression, x_path_result};
 
 pub use crate::policy::security_policy_violation_event;
 

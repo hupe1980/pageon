@@ -516,6 +516,46 @@ impl<'s> Cx<'_, 's, '_> {
         }
     }
 
+    /// Calls a callback interface: a function, or the object's `method`. An exception is thrown
+    /// on into the page.
+    pub(crate) fn call_interface(
+        &mut self,
+        f: &Value,
+        method: &str,
+        arg: v8::Local<'s, v8::Value>,
+    ) -> R<Option<Value>> {
+        let fv = self.local(f);
+        let key = self.str(method);
+        let scope = &mut *self.scope;
+        v8::tc_scope!(let tc, scope);
+        let call = if let Ok(func) = v8::Local::<v8::Function>::try_from(fv) {
+            let undefined = v8::undefined(tc).into();
+            func.call(tc, undefined, &[arg])
+        } else {
+            let object = v8::Local::<v8::Object>::try_from(fv).ok();
+            let func = object
+                .and_then(|o| o.get(tc, key.into()))
+                .and_then(|m| v8::Local::<v8::Function>::try_from(m).ok());
+            match (object, func) {
+                (Some(o), Some(m)) => m.call(tc, o.into(), &[arg]),
+                _ if tc.has_caught() => None,
+                _ => {
+                    return Err(Error::Type(
+                        "The provided callback is no longer runnable.".into(),
+                    ));
+                }
+            }
+        };
+        match call {
+            Some(v) => Ok(Some(v8::Global::new(tc, v))),
+            None if tc.has_terminated() || tc.is_execution_terminating() => Err(Error::Terminated),
+            None => match tc.exception() {
+                Some(ex) => Err(Error::Thrown(v8::Global::new(tc, ex))),
+                None => Ok(None),
+            },
+        }
+    }
+
     /// Calls a function value (or an object's `handleEvent`) with `this`; an exception is
     /// reported as a page error and the call returns `None`.
     pub fn invoke(

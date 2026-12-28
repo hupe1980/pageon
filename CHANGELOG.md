@@ -49,6 +49,7 @@ All notable changes to this project are documented here. The format follows
 - `setPointerCapture`, `releasePointerCapture` and `hasPointerCapture`: sliders and carousels that capture the pointer can be dragged.
 - `document.open`, `write`, `writeln` and `close` work after the page has loaded, as pages use them to fill an empty frame. Before, they threw.
 - `getHTML`, `setHTMLUnsafe`, `Document.parseHTMLUnsafe`, `Element.part`, `StorageEvent`, `CompositionEvent`, `navigator.maxTouchPoints`, `crossOriginIsolated`, `print`, `stop` and `currentSrc`.
+- XPath 1.0: `document.evaluate`, `createExpression`, `XPathEvaluator` and `XPathResult`, `xpath` locators in Playwright, Puppeteer and BiDi, and `XPath` in `pageon-dom`.
 
 ### Changed
 
@@ -133,6 +134,7 @@ All notable changes to this project are documented here. The format follows
 - `Temporal.Now` and `Intl.DateTimeFormat` without a date tell the time of the page, so replays match.
 - `XMLHttpRequest` decodes text with the charset of the response or of `overrideMimeType`.
 - Custom element reactions run in the realm of their element and in Chrome's order, also for `dataset`.
+- `pageon https://example.com` names the two commands that take an address.
 - `pageon open --approve=client` is refused: a named session has no client to ask, and every write was declined without a word.
 - An `<input>` with an unknown `type` is the text field that HTML makes of it: it takes typed and pasted text. Before, it stayed empty. `fetch --no-sandbox` ends the requests of an action after `--timeout`.
 - One operation gives one mutation record, propagation stopped before a dispatch stays stopped, and `localStorage` keeps any string.

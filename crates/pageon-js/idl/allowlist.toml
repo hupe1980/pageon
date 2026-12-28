@@ -119,7 +119,7 @@ members = [
   "createTreeWalker", "createNodeIterator", "scrollingElement", "hidden", "visibilityState",
   "createRange", "getSelection", "caretPositionFromPoint", "execCommand", "queryCommandEnabled",
   "queryCommandIndeterm", "queryCommandState", "queryCommandSupported", "queryCommandValue", "fonts",
-  "parseHTMLUnsafe",
+  "parseHTMLUnsafe", "createExpression", "createNSResolver", "evaluate",
 ]
 absent.designMode = "contentEditable does it"
 absent.alinkColor = "obsolete; styles do it"
@@ -1013,6 +1013,18 @@ members = ["start", "close", "onmessage", "onmessageerror"]
 [InputEvent]
 members = [
   "constructor", "data", "isComposing", "inputType", "dataTransfer", "getTargetRanges",
+]
+
+[XPathEvaluator]
+members = ["constructor", "createExpression", "createNSResolver", "evaluate"]
+
+[XPathExpression]
+members = ["evaluate"]
+
+[XPathResult]
+members = [
+  "resultType", "numberValue", "stringValue", "booleanValue", "singleNodeValue",
+  "invalidIteratorState", "snapshotLength", "iterateNext", "snapshotItem",
 ]
 
 [NodeIterator]
