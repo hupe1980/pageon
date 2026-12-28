@@ -107,7 +107,7 @@ const GENERIC: &[&str] = &[
 /// The kind of an observation line.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum LineKind {
-    /// `## main`.
+    /// `## main`: the lines below are in this region.
     Landmark,
     /// `# "Title"`.
     Heading,
@@ -436,20 +436,82 @@ pub fn header(
     h
 }
 
-/// Fits lines into the budget (the header counts against it) and appends the omission line.
+/// The text of each region's line.
+type Regions = HashMap<(usize, usize), String>;
+
+pub(crate) fn regions(lines: &[Line]) -> Regions {
+    let of = |l: &Line| (l.kind == LineKind::Landmark).then(|| Some((l.at?, l.text.clone())))?;
+    lines.iter().filter_map(of).collect()
+}
+
+/// Says the region again where a line is not in the one named last: after a nested region the
+/// one around it, or `## page` outside of all. Deeper lines (a frame, a dialog) speak for
+/// themselves only.
+fn name_regions(lines: Vec<Line>, regions: &Regions) -> Vec<Line> {
+    if !lines.iter().any(|l| l.kind == LineKind::Landmark) {
+        return lines;
+    }
+    let mut out = Vec::with_capacity(lines.len());
+    // Depth and region of the `##` lines that hold here.
+    let mut said: Vec<(u16, Option<(usize, usize)>)> = Vec::new();
+    for line in lines {
+        while said.last().is_some_and(|s| s.0 > line.depth) {
+            said.pop();
+        }
+        let region = match line.kind {
+            LineKind::Omission => None,
+            LineKind::Landmark => Some(line.at),
+            _ => said
+                .last()
+                .is_some_and(|s| s.1 != line.landmark)
+                .then_some(line.landmark),
+        };
+        if let Some(region) = region {
+            if line.kind != LineKind::Landmark {
+                let text = region.and_then(|id| regions.get(&id)).cloned();
+                out.push(Line {
+                    key: format!("in:{}", line.key),
+                    kind: LineKind::Landmark,
+                    role: "region".into(),
+                    text: text.unwrap_or_else(|| "## page".into()),
+                    block: None,
+                    ..line.clone()
+                });
+            }
+            said.retain(|s| s.0 < line.depth);
+            said.push((line.depth, region));
+        }
+        out.push(line);
+    }
+    out
+}
+
+/// Fits lines into the budget (the header counts against it), names the region where it
+/// changes and appends the omission line.
 pub fn fit_lines(lines: &[Line], header: &str, budget: Budget) -> Vec<Line> {
+    fit_among(lines, &regions(lines), header, budget)
+}
+
+/// [`fit_lines`] of some lines of a page with these `regions`.
+pub(crate) fn fit_among(
+    lines: &[Line],
+    regions: &Regions,
+    header: &str,
+    budget: Budget,
+) -> Vec<Line> {
+    let whole = name_regions(lines.to_vec(), regions);
     // Each o200k token consumes at least one byte. Include the newline and
     // indentation charged by render_lines, stopping at the first uncertain line.
     let mut bytes = header.len();
     if bytes <= budget.max_tokens
-        && lines.iter().all(|line| {
+        && whole.iter().all(|line| {
             bytes = bytes
                 .saturating_add(1 + 2 * line.depth as usize)
                 .saturating_add(line.text.len());
             bytes <= budget.max_tokens
         })
     {
-        return lines.to_vec();
+        return whole;
     }
     let header_cost = budget.count(header) + 1;
     let reserve = 40; // omission line
@@ -458,10 +520,17 @@ pub fn fit_lines(lines: &[Line], header: &str, budget: Budget) -> Vec<Line> {
     for l in lines {
         *counts.entry(l.priority).or_default() += 1;
     }
+    // A line that names its region again pays for it.
+    let mut named = whole.iter();
     let mut seen: BTreeMap<u8, usize> = BTreeMap::new();
     let mut candidates: Vec<Candidate> = lines
         .iter()
         .map(|l| {
+            let again: usize = named
+                .by_ref()
+                .take_while(|n| n.key != l.key)
+                .map(|n| budget.count(&n.render()) + 1)
+                .sum();
             let pos = seen.entry(l.priority).or_default();
             let n = counts[&l.priority];
             let edge = (*pos).min(n - 1 - *pos);
@@ -469,7 +538,7 @@ pub fn fit_lines(lines: &[Line], header: &str, budget: Budget) -> Vec<Line> {
             Candidate {
                 priority: l.priority,
                 edge_distance: edge,
-                tokens: budget.count(&l.render()) + 1,
+                tokens: budget.count(&l.render()) + 1 + again,
             }
         })
         .collect();
@@ -478,9 +547,9 @@ pub fn fit_lines(lines: &[Line], header: &str, budget: Budget) -> Vec<Line> {
     // A newline can merge with adjacent punctuation. Check the exact size near
     // the boundary before reserving space for omissions that may not exist.
     if estimate <= budget.max_tokens.saturating_add(lines.len())
-        && budget.count(&render_lines(header, lines)) <= budget.max_tokens
+        && budget.count(&render_lines(header, &whole)) <= budget.max_tokens
     {
-        return lines.to_vec();
+        return whole;
     }
     if estimate > available {
         for (line, cost) in lines.iter().zip(&mut candidates) {
@@ -492,7 +561,7 @@ pub fn fit_lines(lines: &[Line], header: &str, budget: Budget) -> Vec<Line> {
     let mut keep = fit(&candidates, available);
     fix_frames(lines, &mut keep);
     loop {
-        let out = assemble(lines, &keep);
+        let out = name_regions(assemble(lines, &keep), regions);
         let text = render_lines(header, &out);
         if budget.count(&text) <= budget.max_tokens {
             return out;

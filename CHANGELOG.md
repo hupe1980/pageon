@@ -59,6 +59,7 @@ All notable changes to this project are documented here. The format follows
 - `fetch --viewport` also applies to the page's scripts and to screenshots. Before, only dumps were laid out in it.
 - BrowserGym: a page opens in the window its task or the environment asks for. Before, `viewport` was ignored.
 - `replay` refuses `--viewport` and `--dialogs`: the recording sets both.
+- The agent view names the region again after a nested one: `## main` before the article below a breadcrumb, `## page` before what is outside every region. Before, such lines read as part of the nested region, and `audit` counted them there.
 - A click or move to a point beyond the window is the error `outside_window`. Before, it went to the page's root.
 - Rust: `layout`, `capture`, `ax`, `markdown`, `boxes` and `view` take no viewport: a document has its window.
 

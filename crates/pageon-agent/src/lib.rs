@@ -442,6 +442,7 @@ impl Episode {
             None => None,
         };
         let levels = ax_levels(&page, start);
+        let regions = ax::regions(&lines);
         let kept: Vec<Line> = lines
             .into_iter()
             .filter(|l| {
@@ -462,7 +463,7 @@ impl Episode {
             })
             .collect();
         let header = ax::header(capture, &page, self.version, budget, false);
-        let fitted = ax::fit_lines(&kept, &header, budget);
+        let fitted = ax::fit_among(&kept, &regions, &header, budget);
         Ok(ax::render_lines(&header, &fitted))
     }
 

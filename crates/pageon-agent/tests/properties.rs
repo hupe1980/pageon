@@ -227,11 +227,7 @@ fn shared_signatures_preserve_standalone_views_and_refs() {
         for limit in [300, 1_000_000] {
             let budget = Budget::o200k(limit);
             let header = ax::header(&c, &page, 1, budget, false);
-            let expected = if limit == 300 {
-                ax::render_lines(&header, &ax::fit_lines(&full, &header, budget))
-            } else {
-                ax::render_lines(&header, &full)
-            };
+            let expected = ax::render_lines(&header, &ax::fit_lines(&full, &header, budget));
             assert_eq!(ax(&c, budget), expected, "{path:?}");
             assert!(budget.count(&expected) <= limit, "{path:?}");
         }

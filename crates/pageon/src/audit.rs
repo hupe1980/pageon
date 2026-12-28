@@ -1382,6 +1382,12 @@ mod tests {
         let s = sections(view);
         assert_eq!(s.len(), 2);
         assert_eq!(s[0].0, "## main");
+        // What follows a nested region counts for the one around it.
+        let nested =
+            "@page v1\n## main\n## navigation\nlink e1 \"Tea\"\n## main\ntext \"a b c d e f\"\n";
+        let s = sections(nested);
+        assert_eq!((s.len(), s[0].0.as_str()), (2, "## main"));
+        assert!(s[0].1 > s[1].1);
         assert!(sections("@page v1\nlink e1\n").is_empty());
     }
 
