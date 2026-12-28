@@ -120,6 +120,12 @@ fn shop() -> std::path::PathBuf {
     )
 }
 
+/// The kind of a tool's error.
+fn kind(result: &Value) -> &str {
+    let kind = result["structuredContent"]["error"]["kind"].as_str();
+    kind.unwrap_or_default()
+}
+
 #[test]
 fn handshake_and_tools() {
     let rec = shop();
@@ -156,6 +162,7 @@ fn handshake_and_tools() {
             "browser_open",
             "browser_observe",
             "browser_find",
+            "browser_act",
             "browser_click",
             "browser_type",
             "browser_upload",
@@ -244,8 +251,8 @@ fn handshake_and_tools() {
         s.request(
             "tools/call",
             json!({"name": "browser_click", "arguments": {}})
-        )["error"]["code"],
-        -32602
+        )["result"]["structuredContent"]["error"]["message"],
+        "browser_click: missing argument \"ref\"; it takes dialog, expect, ref"
     );
     let r = s.call("browser_click", json!({"ref": "e1"}));
     assert_eq!(r["isError"], true);
@@ -278,7 +285,7 @@ fn tool_sets_list_and_serve_only_their_tools() {
     let (all, all_tokens, _) = list("all");
     let (core, core_tokens, core_text) = list("core");
     let (read, read_tokens, read_text) = list("read");
-    assert_eq!(all.len(), 26);
+    assert_eq!(all.len(), 27);
     // 0.10.0 listed every tool in 3,910 o200k tokens on every connection.
     assert!(
         core_tokens * 100 <= 3_910 * 70,
@@ -860,7 +867,7 @@ fn lookahead_shows_without_doing() {
     let mut s = Server::start(&rec, &["--no-sandbox"], &[]);
     s.init("2025-06-18");
     s.call("browser_open", json!({"url": "https://shop.test/"}));
-    let r = s.call("browser_lookahead", json!({"actions": []}));
+    let r = s.call("browser_lookahead", json!({"actions": ["press Enter"]}));
     assert_eq!(
         r["structuredContent"]["error"]["kind"], "unsupported",
         "{r}"
@@ -1005,7 +1012,7 @@ fn scrolling_through_mcp() {
         "tools/call",
         json!({"name": "browser_scroll", "arguments": {}}),
     );
-    assert_eq!(r["error"]["code"], -32602, "{r}");
+    assert_eq!(kind(&r["result"]), "bad_arguments", "{r}");
 }
 
 /// One HTTP exchange with the live view (status, head).
@@ -2203,10 +2210,13 @@ fn caller_names_change_guidance_only() {
                 .is_some_and(|g| g.contains(open)),
             "{empty}"
         );
-        let local = s.call(
+        // The agent cannot grant itself what the operator did not.
+        let granted = s.call(
             "browser_open",
             json!({"url":"http://localhost:8767/","grant":true}),
         );
+        assert_eq!(kind(&granted), "bad_arguments", "{granted}");
+        let local = s.call("browser_open", json!({"url":"http://localhost:8767/"}));
         assert_eq!(local["isError"], true, "{local}");
         let fix = local["structuredContent"]["error"]["guidance"]
             .as_str()
@@ -2223,10 +2233,7 @@ fn caller_names_change_guidance_only() {
                 "{local}"
             );
         }
-        let denied = s.call(
-            "browser_open",
-            json!({"url":"file:///not-granted","grant":true}),
-        );
+        let denied = s.call("browser_open", json!({"url":"file:///not-granted"}));
         assert_eq!(denied["isError"], true, "{denied}");
         assert!(
             denied["structuredContent"]["error"]["guidance"]
@@ -2280,7 +2287,7 @@ fn agent_targets_resolve_without_disclosing_the_server_directory() {
         );
         let denied = s.call(
             "browser_tabs",
-            json!({"action":"new","url":"localhost:8767","local":true}),
+            json!({"action":"new","url":"localhost:8767"}),
         );
         assert_eq!(denied["isError"], true, "{denied}");
         assert!(
@@ -2322,7 +2329,7 @@ fn markdown_definitions_are_opt_in_and_redacted() {
             "tools/call",
             json!({"name":"browser_view","arguments":args}),
         );
-        assert_eq!(r["error"]["code"], -32602, "{r}");
+        assert_eq!(kind(&r["result"]), "bad_arguments", "{r}");
     }
 }
 
@@ -2520,7 +2527,10 @@ fn usage_only_returns_broker_counters() {
             let mut bad = query.clone();
             bad["arguments"][key] = json!(["see \"private-marker\""]);
             let r = s.request("tools/call", bad);
-            assert_eq!(r["error"]["code"], -32602, "{r}");
+            assert!(
+                ["bad_arguments", "bad_expectation"].contains(&kind(&r["result"])),
+                "{r}"
+            );
             assert!(!r.to_string().contains("private-marker"));
         }
         let r = s.request("tools/call", query);

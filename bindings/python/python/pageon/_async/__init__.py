@@ -564,6 +564,12 @@ class AsyncTab:
             args["under"] = under
         return text_of(await self._call("browser_find", args))
 
+    async def act(self, steps: Iterable[str], expect: Sequence[str] = ()) -> Outcome:
+        """Do up to 16 steps in one call, e.g. to fill a form: ``['type e1 "Ada"', "select e2
+        Germany", "click e3"]``. A failed step raises. A refused request, an invalid form or a
+        new page ends the run early: ``outcome.stopped`` says why, ``outcome.not_run`` what is left."""
+        return await self._act("browser_act", {"steps": list(steps)}, expect)
+
     async def click(self, ref: str, expect: Sequence[str] = (), dialog: str | None = None) -> Outcome:
         """Click the element ``ref`` names in the latest observation (``e7``). ``expect`` lists what
         must be true afterwards (``see "Thanks"``, ``url /done``); ``dialog`` answers a dialog."""

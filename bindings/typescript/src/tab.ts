@@ -65,6 +65,15 @@ export class Tab {
     return textOf(await this.#run("browser_find", { query, limit, under }, options));
   }
 
+  /**
+   * Does up to 16 steps in one call, e.g. to fill a form: `['type e1 "Ada"', "select e2 Germany",
+   * "click e3"]`. A failed step throws. A refused request, an invalid form or a new page ends the
+   * run early: `outcome.stopped` says why, `outcome.notRun` what is left.
+   */
+  act(steps: string[], options?: Omit<ActionOptions, "dialog">): Promise<Outcome> {
+    return this.#act("browser_act", { steps }, options);
+  }
+
   /** Clicks the element that `ref` names in the last observation (`e7`). */
   click(ref: string, options?: ActionOptions): Promise<Outcome> {
     return this.#act("browser_click", { ref }, options);

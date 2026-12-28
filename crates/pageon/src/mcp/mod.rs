@@ -10,6 +10,7 @@
 mod approve;
 mod crawl;
 mod http;
+mod run;
 mod sets;
 #[cfg(unix)]
 mod socket;
@@ -52,10 +53,14 @@ browser_drag. Each action replies with what happened (navigation, dialogs, error
 changed.",
     ),
     (
+        "browser_act",
+        "When the next steps are clear, as in a form, do them in one browser_act.",
+    ),
+    (
         "",
         "To check that an action did what you meant, add expect (a list of checks). Checks include url /orders, see \
 button \"Pay\", no \"Error\", download *.pdf (e.g. [\"request POST /orders 2xx\", \"see \\\"Order \
-confirmed\\\"\"]): each comes back with evidence, and a failure makes the reply an error.",
+confirmed\\\"\"]): each comes back with evidence, and one that does not hold yet is given up to 5 s of page time. A failure makes the reply an error.",
     ),
     (
         "",
@@ -1141,6 +1146,10 @@ impl crate::verify::Facts for BackendFacts<'_> {
             .map(|t| t.lines().map(str::to_string).collect())
             .map_err(|e| e.to_string())
     }
+
+    fn pass(&mut self, ms: u64) -> Option<Outcome> {
+        self.0.act(Action::Await(ms)).ok()
+    }
 }
 
 /// Checks the expectations of an action that ran, puts the answers at the top of its reply
@@ -1463,9 +1472,26 @@ struct Server {
 struct Asking {
     state: String,
     /// The tool call to run again once approved.
-    params: Value,
+    call: Call,
     asked: approve::Asked,
     deadline: std::time::Instant,
+}
+
+/// A tool call that a question may interrupt.
+struct Call {
+    /// What is to run: after a question, without the steps that ran before it.
+    params: Value,
+    /// Steps that ran before it.
+    earlier: usize,
+}
+
+impl Call {
+    fn new(params: &Value) -> Self {
+        Self {
+            params: params.clone(),
+            earlier: 0,
+        }
+    }
 }
 
 /// How a tool call may ask the client's user.
@@ -1676,6 +1702,18 @@ impl Server {
             && !self.tools.serves(name)
         {
             return Some(error(id, -32602, &self.tools.refusal(name)));
+        }
+        // Nor does a step do what the set leaves out.
+        if method == "tools/call"
+            && params["name"] == "browser_act"
+            && let Some(tool) = params["arguments"]["steps"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .filter_map(|s| run::tool_of(s.as_str()?))
+                .find(|t| !self.tools.serves(t))
+        {
+            return Some(error(id, -32602, &self.tools.refusal(tool)));
         }
         let version = params
             .get("_meta")
@@ -1923,7 +1961,7 @@ impl Server {
                 } else {
                     Ask::Never
                 };
-                self.asked_call(b, id, params, elicit.as_deref(), ask, peer)
+                self.asked_call(b, id, Call::new(params), elicit.as_deref(), ask, peer)
             }
             _ => Err((-32601, format!("method not found: {method}"))),
         }
@@ -1988,7 +2026,7 @@ impl Server {
                 } else {
                     self.pending = None;
                     self.asking = None;
-                    self.asked_call(b, id, params, None, ask, peer)
+                    self.asked_call(b, id, Call::new(params), None, ask, peer)
                 };
                 r.map_err(|(c, m)| json!({"code": c, "message": m}))?
             }
@@ -2067,24 +2105,39 @@ impl Server {
         &mut self,
         b: &mut dyn Backend,
         id: &Value,
-        params: &Value,
+        what: Call,
         elicit: Option<&str>,
         ask: Ask,
         peer: &mut dyn Peer,
     ) -> Reply {
         let Some(approvals) = self.approvals.clone() else {
-            return call(self.surface, b, params, elicit, &mut |n| peer.notify(n));
+            return call(self.surface, b, &what.params, elicit, &mut |n| {
+                peer.notify(n);
+            });
         };
+        let Call {
+            mut params,
+            mut earlier,
+        } = what;
         loop {
             approvals.begin();
             let before = b.recorder().map_or(0, |r| r.len());
-            let result = call(self.surface, b, params, elicit, &mut |n| peer.notify(n));
+            let result = call(self.surface, b, &params, elicit, &mut |n| peer.notify(n));
             // Always: a grant never outlives the call it was made for.
             let asked = approvals.finish();
-            let result = result?;
+            let mut result = result?;
+            if earlier > 0 {
+                let text = result["content"][0]["text"].as_str().unwrap_or_default();
+                result["content"][0]["text"] = json!(format!("{}\n{text}", ran_before(earlier)));
+            }
             let Some(asked) = asked else {
                 return Ok(result);
             };
+            // The steps recorded: those that ran, and a last one whose navigation was refused.
+            let run = &result["structuredContent"]["run"];
+            let ran = run["ran"].as_u64().map_or(1, |n| {
+                usize::try_from(n).unwrap_or(0) + usize::from(result["isError"] == true)
+            });
             let why_not = if asked.after_sent {
                 Some(
                     "an approved write was already sent by this action, and asking would mean repeating it",
@@ -2095,8 +2148,8 @@ impl Server {
                 Some("the page sent it by itself, with no agent action to repeat")
             } else if b.tabs().several() {
                 Some("only a single tab can be rebuilt exactly, and several are open")
-            } else if b.recorder().map_or(0, |r| r.len()) != before + 1 {
-                Some("only a single action can be rebuilt exactly")
+            } else if b.recorder().map_or(0, |r| r.len()) != before + ran {
+                Some("only the last step can be rebuilt exactly")
             } else {
                 None
             };
@@ -2108,6 +2161,8 @@ impl Server {
                 let why = "the tab could not be rebuilt exactly to ask";
                 return Ok(not_asked(rebuilt, &asked.effect, why));
             }
+            params = run::rest(&params, ran);
+            earlier += ran.saturating_sub(1);
             let message = approve::message(&asked);
             match ask {
                 Ask::Interim => {
@@ -2115,7 +2170,7 @@ impl Server {
                     let r = approval_required(&state, &message);
                     self.asking = Some(Asking {
                         state,
-                        params: params.clone(),
+                        call: Call { params, earlier },
                         asked,
                         deadline: deadline(approvals.timeout()),
                     });
@@ -2140,6 +2195,7 @@ impl Server {
                             return Ok(declined(
                                 &asked.effect,
                                 late.then_some(approvals.timeout()),
+                                earlier,
                             ));
                         }
                     }
@@ -2172,11 +2228,15 @@ impl Server {
         let late = now() > a.deadline;
         if late || !approve::approves(answer) {
             let after = late.then(|| self.approvals.as_ref().map(ClientApprovals::timeout));
-            return Some(Ok(declined(&a.asked.effect, after.flatten())));
+            return Some(Ok(declined(
+                &a.asked.effect,
+                after.flatten(),
+                a.call.earlier,
+            )));
         }
         let approvals = self.approvals.as_ref()?;
         approvals.grant(a.asked.effect);
-        Some(self.asked_call(b, id, &a.params, None, Ask::Interim, peer))
+        Some(self.asked_call(b, id, a.call, None, Ask::Interim, peer))
     }
 }
 
@@ -2205,7 +2265,11 @@ fn now() -> std::time::Instant {
 
 /// The person did not approve (or answered after `late`): nothing was sent, the tab is as
 /// before.
-fn declined(e: &crate::Effect, late: Option<std::time::Duration>) -> Value {
+fn declined(e: &crate::Effect, late: Option<std::time::Duration>, earlier: usize) -> Value {
+    let before = match earlier {
+        0 => String::new(),
+        n => format!(" ({})", ran_before(n)),
+    };
     let why = if let Some(t) = late {
         format!(
             "the approval of {} {} came after the {:?} limit",
@@ -2216,9 +2280,16 @@ fn declined(e: &crate::Effect, late: Option<std::time::Duration>) -> Value {
     };
     tool_error(
         "declined",
-        format!("{why}; nothing was sent, and the tab is as it was before the action"),
+        format!("{why}; nothing was sent, and the tab is as it was before the action{before}"),
         "continue without it, or say why it is needed and try again".into(),
     )
+}
+
+fn ran_before(steps: usize) -> String {
+    match steps {
+        1 => "the step before it ran".into(),
+        n => format!("the {n} steps before it ran"),
+    }
 }
 
 /// A held write that could not be asked about: the call's own reply, with why on top.
@@ -2293,6 +2364,7 @@ fn tool(
 /// Tools that act: they take `expect`.
 const ACTING: &[&str] = &[
     "browser_open",
+    "browser_act",
     "browser_click",
     "browser_type",
     "browser_upload",
@@ -2362,14 +2434,22 @@ fn tool_list() -> Vec<Value> {
         tool(
             "browser_find",
             "Find elements",
-            "Search all elements by role, name, value or preceding text, including omitted elements. Returns refs and disambiguating context.",
+            "Search the whole page by role, name, value or surrounding text, e.g. the row. Returns refs with context.",
             json!({
                 "under":{"type":"string","description":"Exact unique top-page heading (limit ≤20)"},
                 "query": {"type": "string", "description": "Words to look for, e.g. \"delete ada\""},
-                "limit": {"type": "integer", "minimum": 1, "maximum": 100, "description": "At most this many (default 20)"}
+                "limit": {"type": "integer", "minimum": 1, "maximum": 100, "description": "Default 20"}
             }),
             &["query"],
             read.clone(),
+        ),
+        tool(
+            "browser_act",
+            "Do several steps",
+            "Run steps in order with one reply, e.g. [\"type e1 \\\"Ada\\\"\", \"select e2 Germany\", \"click e3\"]. A failure, refused request, invalid form or new page ends it.",
+            json!({"steps": {"type": "array", "items": {"type": "string"}, "minItems": 1, "maxItems": run::MAX_STEPS}}),
+            &["steps"],
+            act.clone(),
         ),
         tool(
             "browser_click",
@@ -2446,7 +2526,7 @@ fn tool_list() -> Vec<Value> {
         tool(
             "browser_wait",
             "Wait",
-            "Let time pass on the page (milliseconds), e.g. for delayed content.",
+            "Let time pass on the page (milliseconds), e.g. for late content.",
             json!({"ms": {"type": "integer", "minimum": 0, "maximum": 60000}}),
             &["ms"],
             json!({"readOnlyHint": false, "destructiveHint": false, "idempotentHint": false, "openWorldHint": true}),
@@ -2504,16 +2584,16 @@ fn tool_list() -> Vec<Value> {
         tool(
             "browser_reset",
             "Go back to an earlier step",
-            "Restore a recorded step and its refs without resending requests. Default undo one step. Step 0 is open. External effects remain.",
-            json!({"step": {"type": "integer", "description": "The step to go back to (default: the one before the last)"}}),
+            "Restore a recorded step and its refs without resending requests. Default: undo the last. Step 0 is the open. External effects remain.",
+            json!({"step": {"type": "integer"}}),
             &[],
             json!({"readOnlyHint": false, "destructiveHint": false, "idempotentHint": false, "openWorldHint": false}),
         ),
         tool(
             "browser_lookahead",
             "See what actions would do, without doing them",
-            "Preview actions like click e5 or press Enter on a copy. Offline by default. Missing resources return unavailable. Writes such as form POSTs are held as pending. Original page and refs stay unchanged.",
-            json!({"actions": {"type": "array", "items": {"type": "string"}, "description": "The actions, in order, e.g. [\"click e5\"]"}}),
+            "Preview steps like click e5 or press Enter on a copy, offline by default. Missing resources return unavailable. Writes are held as pending. The page and its refs stay unchanged.",
+            json!({"actions": {"type": "array", "items": {"type": "string"}}}),
             &["actions"],
             json!({"readOnlyHint": true, "destructiveHint": false, "idempotentHint": true, "openWorldHint": true}),
         ),
@@ -2646,9 +2726,16 @@ fn reset(surface: Surface, b: &mut dyn Backend, step: Option<u64>) -> Value {
     if n == 0 {
         return tool_error("no_page", no_page(), Fix::Open.render(surface));
     }
-    let k = step.map_or(n.saturating_sub(2), |s| {
-        usize::try_from(s).unwrap_or(usize::MAX)
-    });
+    let steps = rec.steps();
+    let k = match step {
+        Some(s) => usize::try_from(s).unwrap_or(usize::MAX),
+        // The last action, with the time its expectations took.
+        None => {
+            let waited = steps.iter().rev();
+            let waited = waited.take_while(|s| s.action.starts_with("await "));
+            n.saturating_sub(2 + waited.count())
+        }
+    };
     if k >= n {
         let why = if rec.truncated() {
             format!(
@@ -2660,7 +2747,6 @@ fn reset(surface: Surface, b: &mut dyn Backend, step: Option<u64>) -> Value {
         };
         return tool_error("bad_step", why, format!("pass a step from 0 to {}", n - 1));
     }
-    let steps = rec.steps();
     if let Err(e) = b.set_aside() {
         return tool_error("engine", e, Fix::Open.render(surface));
     }
@@ -2940,7 +3026,29 @@ fn call(
     elicit: Option<&str>,
     notify: &mut dyn FnMut(Value),
 ) -> Reply {
-    call_tool(surface, b, params, elicit, notify).map(|r| tagged(surface, b, r))
+    let name = params["name"].as_str().unwrap_or_default();
+    // Told as the tool's own error, which a model reads and corrects.
+    let bad = |why: String| {
+        let why = match why.strip_prefix(&format!("{name}: ")) {
+            Some(rest) => rest.to_string(),
+            None => why,
+        };
+        tool_error(
+            "bad_arguments",
+            format!("{name}: {why}"),
+            "nothing ran; correct the arguments and call it again".into(),
+        )
+    };
+    if let Some(tool) = all_tools().iter().find(|t| t["name"] == name)
+        && let Err(why) = run::arguments(tool, &params["arguments"])
+    {
+        return Ok(bad(why));
+    }
+    match call_tool(surface, b, params, elicit, notify) {
+        Ok(r) => Ok(tagged(surface, b, r)),
+        Err((-32602, why)) if !why.starts_with("unknown tool") => Ok(bad(why)),
+        Err(e) => Err(e),
+    }
 }
 
 /// Most tabs a session holds (each holds a page in memory).
@@ -3215,7 +3323,9 @@ fn call_tool(
                 match crate::load::resolve_input(&url, b.allow_files())
                     .and_then(|target| b.open(&target))
                 {
-                    Ok(o) => {
+                    Ok(mut o) => {
+                        let expects = expectations(&args)?;
+                        run::wait_for(b, &expects, &mut o, run::patience(name, &args));
                         let obs = b.observe(false).unwrap_or_else(|e| e);
                         let text = format!("{o}\n\n{obs}");
                         stepped(
@@ -3574,37 +3684,10 @@ fn call_tool(
             });
         }
         "browser_lookahead" => {
-            let texts: Vec<&str> = args
-                .get("actions")
-                .and_then(Value::as_array)
-                .map(|a| a.iter().filter_map(Value::as_str).collect())
-                .ok_or_else(|| {
-                    (
-                        -32602,
-                        "browser_lookahead: actions must be an array of strings".to_string(),
-                    )
-                })?;
-            let mut actions = Vec::new();
-            for t in texts {
-                match t.parse::<Action>() {
-                    // Scripts only where the operator allowed them.
-                    Ok(Action::Eval(_)) if !b.offer().javascript_exec => {
-                        return Ok(tool_error(
-                            "unsupported",
-                            "eval is not enabled in this session".into(),
-                            "the operator enables it with --allow-javascript-exec".into(),
-                        ));
-                    }
-                    Ok(a) => actions.push(a),
-                    Err(e) => {
-                        return Ok(tool_error(
-                            "invalid_action",
-                            e,
-                            "write actions as in `click e5` or `type e3 \"ada\"`".into(),
-                        ));
-                    }
-                }
-            }
+            let actions = match run::parse(b, &args, "actions") {
+                Ok(a) => a,
+                Err(refused) => return Ok(refused),
+            };
             if !b.has_tab() {
                 return Ok(tool_error("no_page", no_page(), Fix::Open.render(surface)));
             }
@@ -3621,6 +3704,10 @@ fn call_tool(
                 Err(e) => tool_error("engine", e, "the page is unchanged; try again".into()),
             });
         }
+        "browser_act" => match run::parse(b, &args, "steps") {
+            Ok(steps) => steps,
+            Err(refused) => return Ok(refused),
+        },
         "browser_call_tool" => vec![Action::Tool {
             name: s("name")?,
             origin: args
@@ -3721,7 +3808,9 @@ fn call_tool(
                         "browser_wait: ms must be an integer from 0 to 60000".to_string(),
                     )
                 })?;
-            vec![Action::Wait(ms)]
+            // With expectations, until they hold.
+            let checks = args["expect"].as_array().is_some_and(|e| !e.is_empty());
+            vec![Action::Wait(if checks { 0 } else { ms })]
         }
         // A download of this tab, opened as a page from its bytes.
         "browser_open" => vec![Action::Goto(s("url")?)],
@@ -3732,7 +3821,6 @@ fn call_tool(
     if !b.has_tab() {
         return Ok(tool_error("no_page", no_page(), Fix::Open.render(surface)));
     }
-    let mut last = None;
     let answer = match args.get("dialog") {
         None => None,
         Some(Value::String(answer))
@@ -3749,23 +3837,50 @@ fn call_tool(
             ));
         }
     };
-    for a in action {
-        let a = if let Some(answer) = answer {
-            Action::WithDialog(Box::new(a), answer.clone())
-        } else {
-            a
-        };
-        match b.act(a) {
-            Ok(o) => last = Some(o),
-            Err(e) => return Ok(tool_error(e.kind(), e.to_string(), e.guidance_for(surface))),
-        }
+    let steps: Vec<Action> = action
+        .into_iter()
+        .map(|a| match answer {
+            Some(answer) => Action::WithDialog(Box::new(a), answer.clone()),
+            None => a,
+        })
+        .collect();
+    let mut ran = run::run(b, steps);
+    if let (0, 1, Some(e)) = (ran.ran, ran.steps, &ran.failed) {
+        return Ok(tool_error(e.kind(), e.to_string(), e.guidance_for(surface)));
+    }
+    if let (None, None, Some(outcome)) = (&ran.failed, &ran.stopped, &mut ran.outcome) {
+        let expects = expectations(&args)?;
+        run::wait_for(b, &expects, outcome, run::patience(name, &args));
     }
     // The observation starts with the outcome lines of the actions, then what changed.
     let obs = b.observe(false).unwrap_or_else(|e| e);
-    Ok(stepped(
-        b,
-        text_result(obs.clone(), json!({"outcome": last, "observation": obs})),
-    ))
+    let obs = if ran.steps > 1 { ran.fold(&obs) } else { obs };
+    let text = match ran.told(surface) {
+        Some(end) => format!("{end}\n\n{obs}"),
+        None => obs.clone(),
+    };
+    let mut result = text_result(text, json!({"outcome": ran.outcome, "observation": obs}));
+    if ran.steps > 1 {
+        result["structuredContent"]["run"] = ran.data();
+    }
+    if let Some(e) = &ran.failed {
+        result["structuredContent"]["error"] = json!({
+            "kind": e.kind(),
+            "message": format!("step {} of {} failed: {e}", ran.ran + 1, ran.steps),
+            "guidance": e.guidance_for(surface),
+        });
+        result["isError"] = json!(true);
+    }
+    Ok(stepped(b, result))
+}
+
+/// The expectations of a call.
+fn expectations(args: &Value) -> Result<Vec<crate::verify::Expect>, (i64, String)> {
+    let written: Vec<&str> = args["expect"]
+        .as_array()
+        .map(|a| a.iter().filter_map(Value::as_str).collect())
+        .unwrap_or_default();
+    crate::verify::parse_all(&written).map_err(|e| (-32602, e))
 }
 
 #[cfg(test)]

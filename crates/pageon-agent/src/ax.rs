@@ -1963,6 +1963,71 @@ fn unseen(frame: &crate::page::FramePage, dom: Option<usize>, children: &[usize]
     text || dom.is_some_and(|d| visibility(frame, d) == Visibility::Hidden)
 }
 
+/// Roles that hold what belongs together: one entry of a table or a list.
+const ENTRY: [&str; 4] = ["row", "listitem", "article", "treeitem"];
+/// Most characters of an entry's text that `find` reads.
+const MAX_ENTRY: usize = 300;
+
+/// The nearest table row, list item or article around the node at `ax`.
+pub(crate) fn entry_around(frame: &crate::page::FramePage, ax: usize) -> Option<usize> {
+    let mut at = ax;
+    for _ in 0..64 {
+        let parent = frame.ax[at].parent_id.as_deref()?;
+        at = *frame.ax_by_id.get(parent)?;
+        if ENTRY.contains(&role_of(&frame.ax[at]).as_str()) {
+            return Some(at);
+        }
+    }
+    None
+}
+
+/// The name of the nearest labelled group (a fieldset with a legend) around the node at `ax`.
+pub(crate) fn group_around(frame: &crate::page::FramePage, ax: usize) -> Option<String> {
+    let mut at = ax;
+    for _ in 0..64 {
+        let parent = frame.ax[at].parent_id.as_deref()?;
+        at = *frame.ax_by_id.get(parent)?;
+        let n = &frame.ax[at];
+        if matches!(role_of(n).as_str(), "group" | "radiogroup") {
+            let name = normalize(&name_of(n));
+            if !name.is_empty() {
+                return Some(crate::quote::clip(&name, MAX_ENTRY));
+            }
+        }
+    }
+    None
+}
+
+/// The text a person sees in the entry at `ax`, without its buttons and the options of its
+/// fields, which every entry repeats.
+pub(crate) fn entry_text(frame: &crate::page::FramePage, ax: usize) -> String {
+    let mut out = String::new();
+    let mut open = vec![ax];
+    while let Some(i) = open.pop() {
+        let n = &frame.ax[i];
+        let role = role_of(n);
+        if role == "StaticText" {
+            let shown = n
+                .backend_dom_node_id
+                .and_then(|b| frame.by_backend.get(&b))
+                .is_none_or(|&d| visibility(frame, d) == Visibility::Visible);
+            if shown {
+                if !out.is_empty() && !prop_true(n, RUNS_ON) {
+                    out.push(' ');
+                }
+                out.push_str(&name_of(n));
+                if out.len() > 4 * MAX_ENTRY {
+                    break;
+                }
+            }
+        } else if !matches!(role.as_str(), "button" | "combobox" | "listbox") {
+            let kids = n.child_ids.iter().rev();
+            open.extend(kids.filter_map(|k| frame.ax_by_id.get(k.as_str()).copied()));
+        }
+    }
+    crate::quote::clip(&normalize(&out), MAX_ENTRY)
+}
+
 fn descendant_text(frame: &crate::page::FramePage, children: &[usize]) -> String {
     text_below(frame, children, false)
 }

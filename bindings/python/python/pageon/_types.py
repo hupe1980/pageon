@@ -237,6 +237,18 @@ class Outcome:
     receipt: Receipt | None = None
     """Broker write evidence for a live sandboxed action, when available."""
 
+    run: dict[str, Any] = field(default_factory=dict, repr=False, compare=False)
+
+    @property
+    def stopped(self) -> str | None:
+        """Why ``tab.act`` ended before its last step, if it did."""
+        return self.run.get("stopped")
+
+    @property
+    def not_run(self) -> list[str]:
+        """The steps of ``tab.act`` that did not run."""
+        return list(self.run.get("not_run") or [])
+
     @property
     def no_effect(self) -> bool:
         """The action changed nothing on the page (no request, navigation, dialog, scroll or DOM
@@ -424,4 +436,5 @@ def outcome_of(result: dict[str, Any]) -> Outcome:
         structured.get("step"),
         structured.get("refusal") or data.get("refusal"),
         structured.get("receipt"),
+        structured.get("run") or {},
     )

@@ -2033,6 +2033,28 @@ impl Engine {
         .unwrap_or(false)
     }
 
+    /// What to write into a field whose type takes only values of one format, when `text` is
+    /// no such value: the format's name and an example.
+    pub fn malformed(
+        &self,
+        realm: usize,
+        node: NodeId,
+        text: &str,
+    ) -> Option<(&'static str, &'static str)> {
+        let r = self.realm(realm)?;
+        pageon_dom::forms::malformed(&r.dom.borrow(), node, text)
+    }
+
+    /// Whether a `<select>` takes several options.
+    pub fn takes_several(&self, realm: usize, node: NodeId) -> bool {
+        self.realm(realm).is_some_and(|r| {
+            r.dom
+                .borrow()
+                .get(node)
+                .is_some_and(|n| n.attr("multiple").is_some())
+        })
+    }
+
     /// Replaces an editable element's text, typing it key by key.
     pub fn type_text(&mut self, realm: usize, node: NodeId, text: &str) {
         self.activate(realm);

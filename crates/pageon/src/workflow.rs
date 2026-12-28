@@ -442,7 +442,7 @@ pub fn compile(steps: &[Step]) -> Result<Workflow, String> {
                 options,
             },
             Action::Press(key) => Do::Press { key, expect: None },
-            Action::Wait(ms) => Do::Wait { ms },
+            Action::Wait(ms) | Action::Await(ms) => Do::Wait { ms },
             Action::Goto(url) => Do::Goto { url },
             Action::Back => Do::Back,
             Action::Forward => Do::Forward,
@@ -719,16 +719,17 @@ fn substitute(text: &str, params: &HashMap<String, String>) -> String {
 
 /// The facts a workflow step's checks read: the agent view after the step.
 struct ViewFacts<'a> {
-    view: &'a str,
+    view: String,
+    driver: &'a mut dyn Driver,
 }
 
 impl crate::verify::Facts for ViewFacts<'_> {
     fn url(&mut self) -> Option<String> {
-        view_url(self.view)
+        view_url(&self.view)
     }
 
     fn text(&mut self) -> Result<String, String> {
-        Ok(self.view.to_string())
+        Ok(self.view.clone())
     }
 
     fn elements(&mut self, name: &str) -> Result<Vec<String>, String> {
@@ -739,6 +740,12 @@ impl crate::verify::Facts for ViewFacts<'_> {
             .filter(|l| element(l).is_some_and(|(_, _, n)| n.to_lowercase().contains(&want)))
             .map(str::to_string)
             .collect())
+    }
+
+    fn pass(&mut self, ms: u64) -> Option<crate::Outcome> {
+        let o = self.driver.act(Action::Await(ms)).ok()?;
+        self.view = self.driver.view(Dump::Ax).ok()?;
+        Some(o)
     }
 }
 
@@ -861,7 +868,7 @@ pub fn run(
                 input: input.clone(),
             },
         };
-        let outcome = match driver.act(action) {
+        let mut outcome = match driver.act(action) {
             Ok(o) => o,
             Err(e) => {
                 let reason = match &e {
@@ -878,8 +885,16 @@ pub fn run(
             Ok(e) => e,
             Err(e) => return Err(format!("step {n}: {e}")),
         };
-        for (e, w) in expects.iter().zip(&step.check) {
-            let c = crate::verify::check(e, w, Some(&outcome), &mut ViewFacts { view: &view });
+        let mut facts = ViewFacts { view, driver };
+        let patience = crate::verify::PATIENCE_MS;
+        crate::verify::wait_for(&expects, &mut outcome, patience, &mut facts);
+        let checks: Vec<_> = expects
+            .iter()
+            .zip(&step.check)
+            .map(|(e, w)| crate::verify::check(e, w, Some(&outcome), &mut facts))
+            .collect();
+        view = facts.view;
+        for c in checks {
             if !c.ok {
                 let reason = format!("check failed: {c}");
                 progress(&format!("✗ {n} {step}: {reason}"));

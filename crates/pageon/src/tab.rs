@@ -94,6 +94,8 @@ pub enum Action {
     Eval(String),
     /// Let virtual time pass (ms).
     Wait(u64),
+    /// The same, for an expectation that does not hold yet: part of the action before it.
+    Await(u64),
     /// Load a URL in this tab.
     Goto(String),
     /// Go back in the tab's history.
@@ -238,6 +240,7 @@ impl Action {
             Action::HoverAt(..)
             | Action::Hover(_)
             | Action::Wait(_)
+            | Action::Await(_)
             | Action::Goto(_)
             | Action::Back
             | Action::Forward
@@ -319,6 +322,7 @@ impl fmt::Display for Action {
             Self::Paste(None, t) => write!(f, "paste {t:?}"),
             Self::Eval(e) => write!(f, "eval {e}"),
             Self::Wait(ms) => write!(f, "wait {ms}"),
+            Self::Await(ms) => write!(f, "await {ms}"),
             Self::Goto(u) => write!(f, "goto {u}"),
             Self::Back => f.write_str("back"),
             Self::Forward => f.write_str("forward"),
@@ -487,7 +491,7 @@ impl FromStr for Action {
             }
             "select" => Self::Select(
                 need("a ref and an option or text, e.g. `select e7 Germany`")?,
-                vec![unquote(tail)],
+                several(tail).unwrap_or_else(|| vec![unquote(tail)]),
             ),
             // A key, a chord or a sequence: `press Enter`, `press ctrl+a`, `press Down Down`.
             "press" if rest.is_empty() => {
@@ -498,6 +502,11 @@ impl FromStr for Action {
                 need("milliseconds, e.g. `wait 500`")?
                     .parse()
                     .map_err(|_| format!("`wait` needs milliseconds, not {first:?}"))?,
+            ),
+            "await" => Self::Await(
+                need("milliseconds, e.g. `await 500`")?
+                    .parse()
+                    .map_err(|_| format!("`await` needs milliseconds, not {first:?}"))?,
             ),
             "goto" => Self::Goto(need("a URL")?),
             "back" => Self::Back,
@@ -856,6 +865,46 @@ impl Outcome {
         self.no_effect = false;
     }
 
+    /// What this and then `next` did: `next`, with the requests, downloads, dialogs,
+    /// errors and popups of both.
+    pub(crate) fn then(mut self, mut next: Outcome) -> Outcome {
+        self.requests.append(&mut next.requests);
+        self.downloads.append(&mut next.downloads);
+        self.dialogs.append(&mut next.dialogs);
+        self.errors.append(&mut next.errors);
+        self.popups.append(&mut next.popups);
+        next.requests = self.requests;
+        next.downloads = self.downloads;
+        next.dialogs = self.dialogs;
+        next.errors = self.errors;
+        next.popups = self.popups;
+        next
+    }
+
+    /// Adds what the page did while an expectation was waited for.
+    pub(crate) fn absorb(&mut self, mut more: Outcome) {
+        self.requests.append(&mut more.requests);
+        self.downloads.append(&mut more.downloads);
+        self.dialogs.append(&mut more.dialogs);
+        self.errors.append(&mut more.errors);
+        self.popups.append(&mut more.popups);
+        if more.navigated.is_some() {
+            self.navigated = more.navigated;
+            self.same_document = more.same_document;
+            self.http_status = more.http_status;
+        }
+        self.closed |= more.closed;
+        self.opened = more.opened.or(self.opened.take());
+        self.refusal = more.refusal.or(self.refusal.take());
+        self.no_effect &= more.no_effect;
+        if !more.no_effect {
+            self.status = Status::Ok;
+            self.due_ms = None;
+        }
+        self.settled.virtual_ms += more.settled.virtual_ms;
+        self.settled.pending_timers = more.settled.pending_timers;
+    }
+
     /// Nothing the action did shows in the outcome itself.
     fn quiet(&self) -> bool {
         self.navigated.is_none()
@@ -897,6 +946,11 @@ pub struct InvalidField {
 
 /// Most invalid fields an outcome lists.
 const MAX_INVALID: usize = 5;
+
+/// Most failed requests an outcome names.
+const MAX_NAMED_FAILURES: usize = 3;
+/// Most requests a page's list keeps; the oldest go first.
+const MAX_REQUESTS: usize = 2000;
 
 impl fmt::Display for Outcome {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
@@ -1016,18 +1070,28 @@ impl fmt::Display for Outcome {
         let (frames, requests): (Vec<_>, Vec<_>) =
             self.requests.iter().partition(|r| r.method == "SEND");
         if !requests.is_empty() {
-            let blocked = requests
+            let named: Vec<String> = requests
                 .iter()
-                .filter(|r| !matches!(r.outcome, crate::RequestOutcome::Ok))
+                .filter_map(|r| crate::policy::failure(r))
+                .collect();
+            let failed = requests
+                .iter()
+                .filter(|r| {
+                    !matches!(r.outcome, crate::RequestOutcome::Ok)
+                        || crate::policy::failure(r).is_some()
+                })
                 .count();
             let mut r = format!("{} request(s)", requests.len());
-            if blocked > 0 {
-                let mut sites = Vec::new();
-                crate::policy::note_withheld(&mut sites, &self.requests);
-                let held = crate::policy::withheld(&sites)
-                    .map(|s| format!(", held:{s}"))
-                    .unwrap_or_default();
-                r.push_str(&format!(" ({blocked} blocked or failed{held})"));
+            if failed > 0 {
+                r.push_str(&format!(" ({failed} blocked or failed"));
+                if !named.is_empty() {
+                    let shown = &named[..named.len().min(MAX_NAMED_FAILURES)];
+                    r.push_str(&format!(": {}", shown.join(", ")));
+                    if named.len() > shown.len() {
+                        r.push_str(&format!(" and {} more", named.len() - shown.len()));
+                    }
+                }
+                r.push(')');
             }
             parts.push(r);
         }
@@ -1081,13 +1145,12 @@ impl fmt::Display for Outcome {
         for c in &self.challenge {
             parts.push(format!("challenge: {c}"));
         }
-        parts.push(match self.settled.pending_timers {
-            0 => format!("settled idle after {} ms", self.settled.virtual_ms),
-            n => format!(
-                "settled after {} ms, {n} timer(s) pending",
-                self.settled.virtual_ms
-            ),
-        });
+        // Idle at once is what an action is unless it says otherwise.
+        match (self.settled.pending_timers, self.settled.virtual_ms) {
+            (0, 0) => {}
+            (0, ms) => parts.push(format!("settled idle after {ms} ms")),
+            (n, ms) => parts.push(format!("settled after {ms} ms, {n} timer(s) pending")),
+        }
         f.write_str(&parts.join(" · "))
     }
 }
@@ -1121,6 +1184,8 @@ pub enum Reason {
     NotFileInput,
     /// A file input without `multiple`, given several files.
     OneFile,
+    /// A `<select>` without `multiple`, given several options.
+    OneOption,
 }
 
 impl fmt::Display for Reason {
@@ -1137,6 +1202,7 @@ impl fmt::Display for Reason {
                 f.write_str("not a file input (and clicking it opened no file chooser)")
             }
             Self::OneFile => f.write_str("it takes one file (no `multiple`)"),
+            Self::OneOption => f.write_str("it takes one option (no `multiple`)"),
         }
     }
 }
@@ -1170,6 +1236,15 @@ pub enum ActionError {
         missing: Vec<String>,
         /// The options' labels.
         available: Vec<String>,
+    },
+    /// The field takes only values of one format, and the text is none.
+    Malformed {
+        /// The field's ref.
+        target: String,
+        /// What it takes (`date`).
+        kind: String,
+        /// A value of the format (`2027-03-05`).
+        example: String,
     },
     /// The text to select is not in the element.
     NoSuchText {
@@ -1223,6 +1298,7 @@ impl ActionError {
             Self::AmbiguousRef(..) => "ambiguous_ref",
             Self::NotActionable { .. } => "not_actionable",
             Self::NoSuchOption { .. } => "no_such_option",
+            Self::Malformed { .. } => "malformed_value",
             Self::NoSuchText { .. } => "no_such_text",
             Self::Navigation(_) => "navigation",
             Self::Unsupported(m) if m.starts_with("no page is open") => "no_page",
@@ -1284,8 +1360,10 @@ impl ActionError {
                     "upload to the file input, or to the button or label that opens it".into()
                 }
                 Reason::OneFile => "upload one file".into(),
+                Reason::OneOption => "select one option".into(),
             },
             Self::NoSuchOption { available, .. } => format!("use one of: {}", available.join(", ")),
+            Self::Malformed { example, .. } => format!("write it as {example}"),
             Self::NoSuchText { target, role, editable: true, .. } =>
                 format!("{target} is a {role}. Use type to change its value"),
             Self::NoSuchText { starts, role, .. } => format!(
@@ -1334,6 +1412,9 @@ impl fmt::Display for ActionError {
             Self::NoSuchOption {
                 target, missing, ..
             } => write!(f, "{target} has no option {}", missing.join(", ")),
+            Self::Malformed { target, kind, .. } => {
+                write!(f, "{target} takes only a {kind}")
+            }
             Self::NoSuchText { target, text, .. } => {
                 write!(
                     f,
@@ -1977,10 +2058,13 @@ impl<'s, E: Env> Tab<'s, E> {
         None
     }
 
-    /// Moves the request log into `out`, as requests of the page shown now.
+    /// Moves the request log into `out` and into the list of the page shown now.
     fn take_requests(&mut self, out: &mut Outcome) {
         let mut log = self.session.net().borrow_mut().take_log();
         crate::policy::note_withheld(&mut self.doc.held, &log);
+        let list = &mut self.doc.requests;
+        list.extend(log.iter().cloned());
+        list.drain(..list.len().saturating_sub(MAX_REQUESTS));
         out.requests.append(&mut log);
     }
 
@@ -2739,19 +2823,17 @@ impl<'s, E: Env> Tab<'s, E> {
                     w.tell_opener(self.place.id, out.to_string());
                 }
                 if !person {
-                    self.episode.note(out.to_string());
+                    if !(out.no_effect && matches!(action, Action::Await(_))) {
+                        self.episode.note(out.to_string());
+                    }
                     if let Some(p) = &mut self.pending {
                         p.outcome = Some(out.clone());
                     }
                 }
                 Ok(out)
             }
-            Err(e) => {
-                if !person {
-                    self.episode.note(format!("err {}: {e}", action.summary()));
-                }
-                Err(e)
-            }
+            // The caller is told now: the next observation does not say it again.
+            Err(e) => Err(e),
         }
     }
 
@@ -3050,7 +3132,7 @@ impl<'s, E: Env> Tab<'s, E> {
                 };
                 self.traverse_to(i, true, out)
             }
-            Action::Wait(ms) => {
+            Action::Wait(ms) | Action::Await(ms) => {
                 let live = self.live(0)?;
                 let settled = live.engine.borrow_mut().wait(*ms, self.session.env());
                 out.settled = Settle {
@@ -3139,6 +3221,19 @@ impl<'s, E: Env> Tab<'s, E> {
             Action::TypeFocused(text) => {
                 let frame = self.focused_frame();
                 let live = self.live(frame)?;
+                if !text.starts_with("secret://") {
+                    let engine = live.engine.borrow();
+                    let bad = engine
+                        .focused(live.realm)
+                        .and_then(|f| engine.malformed(live.realm, f, text));
+                    if let Some((kind, example)) = bad {
+                        return Err(ActionError::Malformed {
+                            target: "the focused field".into(),
+                            kind: kind.into(),
+                            example: example.into(),
+                        });
+                    }
+                }
                 Self::admit_entry(&live, &mut live.engine.borrow_mut(), None, text, false)?;
                 let value = match text.strip_prefix("secret://") {
                     // The vault's rule as for `type REF`: released for the origin of the frame
@@ -3410,6 +3505,16 @@ impl<'s, E: Env> Tab<'s, E> {
                                     reason: Reason::NotEditable,
                                 });
                             }
+                            if !text.starts_with("secret://")
+                                && let Some((kind, example)) =
+                                    engine.malformed(live.realm, node, text)
+                            {
+                                return Err(ActionError::Malformed {
+                                    target: r.clone(),
+                                    kind: kind.into(),
+                                    example: example.into(),
+                                });
+                            }
                             Self::admit_entry(&live, &mut engine, Some(node), text, false)?;
                             match text.strip_prefix("secret://") {
                                 // A secret is filled at once, as a password manager fills it:
@@ -3442,6 +3547,12 @@ impl<'s, E: Env> Tab<'s, E> {
                             }
                         }
                         Action::Select(_, values) => {
+                            if values.len() > 1 && !engine.takes_several(live.realm, node) {
+                                return Err(ActionError::NotActionable {
+                                    target: r.clone(),
+                                    reason: Reason::OneOption,
+                                });
+                            }
                             let missing = engine.select(live.realm, node, values);
                             if !missing.is_empty() {
                                 return Err(ActionError::NoSuchOption {
@@ -4945,6 +5056,14 @@ fn cut_chars(s: &str, max: usize) -> String {
     t
 }
 
+/// Several quoted strings (`"Red" "Blue"`); `None` for one, and for text that only holds quotes.
+fn several(text: &str) -> Option<Vec<String>> {
+    let all: Result<Vec<String>, _> = serde_json::Deserializer::from_str(text)
+        .into_iter::<String>()
+        .collect();
+    all.ok().filter(|v| v.len() > 1)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -5001,8 +5120,13 @@ mod tests {
                 "select e7 New Zealand",
                 Action::Select("e7".into(), vec!["New Zealand".into()]),
             ),
+            (
+                "select e7 \"New Zealand\" \"France\"",
+                Action::Select("e7".into(), vec!["New Zealand".into(), "France".into()]),
+            ),
             ("hover e2", Action::Hover("e2".into())),
             ("wait 500", Action::Wait(500)),
+            ("await 500", Action::Await(500)),
             (
                 "goto https://a.test/",
                 Action::Goto("https://a.test/".into()),

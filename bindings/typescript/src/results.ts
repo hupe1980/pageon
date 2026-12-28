@@ -31,6 +31,10 @@ export class Outcome {
   readonly challengeState: "cleared" | "still_present" | "refused" | undefined;
   /** What the action sent. */
   readonly receipt: Receipt | undefined;
+  /** Why `tab.act` ended before its last step. */
+  readonly stopped: string | undefined;
+  /** The steps of `tab.act` that did not run. */
+  readonly notRun: string[];
   /** The outcome as pageon sent it. */
   readonly data: Json;
 
@@ -54,6 +58,8 @@ export class Outcome {
     this.challenge = data.challenge ?? [];
     this.challengeState = content.challenge?.state;
     this.receipt = content.receipt ?? undefined;
+    this.stopped = content.run?.stopped ?? undefined;
+    this.notRun = content.run?.not_run ?? [];
     this.data = data;
   }
 

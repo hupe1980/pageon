@@ -43,6 +43,7 @@ pageon close
 | --- | --- |
 | `open URL` | Load a page; starts the session with the [shared options](#options-shared-by-fetch-open-replay-mcp-cdp-and-workflow-run) given here, plus `--idle` (default 30 minutes, `0` never), `--detail`, `--ui` or `--approve` for the [viewer](@/docs/viewer.md), and `--sign-in FILE` ([sign-ins that renew](@/docs/workflows.md#sign-ins-that-renew)) |
 | `click`, `type REF TEXT [--submit]`, `press`, `select`, `paste`, `hover`, `drag`, `scroll`, `wait`, `back`, `forward`, `upload` | [Actions](@/docs/actions.md) on refs. `scroll` and `paste` name theirs with `--ref`: `pageon scroll down --pixels 300 --ref e5` |
+| `do STEP…` | [Several steps](@/docs/actions.md#several-steps-in-one-call) in one call: `pageon do 'type e3 "Ada"' 'click e5'` |
 | `observe [--full]` · `view [ax\|markdown\|text\|data\|requests\|errors\|console]` · `find WORDS [--under HEADING] [--limit N]` · `extract SCHEMA` | Read the page, [search one section](@/docs/views.md#finding-elements) or [extract records](@/docs/extract.md) |
 | `screenshot FILE [--marks] [--mask] [--full-page] [--ref REF]` | Pixels to a file; notes on stdout |
 | `tabs`, `reset [STEP]`, `lookahead ACTION…`, `call NAME JSON`, `takeover REASON` | Tabs, [reset and lookahead](@/docs/lookahead.md), [page tools](@/docs/webmcp.md), a person's help |

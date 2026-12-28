@@ -26,6 +26,9 @@ test("open, read, act", async () => {
   assert.match(sent.navigated ?? "", /who=Ada/);
   assert.match(await tab.observe({ full: true }), /Hello Ada/);
   assert.match((await tab.back()).observation, /Lamps/);
+  const left = await tab.act(["press Tab", `goto ${origin}`, "press Tab"]);
+  assert.equal(left.stopped, "another page loaded");
+  assert.deepEqual(left.notRun, ["press Tab"]);
   assert.match(await tab.reset(1), /Lamps/);
 });
 

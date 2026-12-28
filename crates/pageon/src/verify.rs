@@ -14,6 +14,8 @@ use std::fmt;
 
 use crate::Outcome;
 
+/// The page time an expectation that does not hold yet is given (ms).
+pub const PATIENCE_MS: u64 = 5_000;
 /// Expectations per action.
 pub const MAX_EXPECTATIONS: usize = 16;
 /// The longest expectation.
@@ -82,6 +84,32 @@ pub trait Facts {
     fn text(&mut self) -> Result<String, String>;
     /// View lines of elements whose name contains `name`'s words, from the whole page.
     fn elements(&mut self, name: &str) -> Result<Vec<String>, String>;
+    /// Lets `ms` pass on the page ([`crate::Action::Await`]) and tells what happened; `None`
+    /// when it cannot.
+    fn pass(&mut self, ms: u64) -> Option<Outcome>;
+}
+
+/// Lets the page's clock run, at most `patience` ms, until `expects` hold. What the page does
+/// meanwhile is added to `outcome`. A page that has nothing left to do is not waited for.
+pub fn wait_for(expects: &[Expect], outcome: &mut Outcome, patience: u64, facts: &mut dyn Facts) {
+    let (mut left, mut step) = (patience, 100);
+    while left > 0
+        && !expects
+            .iter()
+            .all(|e| check(e, "", Some(outcome), facts).ok)
+    {
+        let ms = left.min(step);
+        let Some(o) = facts.pass(ms) else { return };
+        left -= ms;
+        // Nothing happened and no timer is set: only an open connection can still bring
+        // something, and one wait listens to it.
+        step = if o.no_effect && o.settled.pending_timers == 0 {
+            left
+        } else {
+            (2 * step).min(1_000)
+        };
+        outcome.absorb(o);
+    }
 }
 
 const GRAMMAR: &str = "write url PATH, see \"TEXT\", see ROLE \"NAME\", no \"TEXT\", request METHOD PATH [STATUS], or download NAME";

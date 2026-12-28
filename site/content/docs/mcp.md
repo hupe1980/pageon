@@ -102,7 +102,7 @@ each connection. The default is `core`. Name sets, groups or single tools, comma
 | Group | Tools | In `core` |
 | --- | --- | --- |
 | `read` | `browser_open`, [`browser_observe`](@/docs/views.md#budgets), [`browser_find`](@/docs/views.md#finding-elements), `browser_view` (`markdown`, with `links` for addresses, `whole_page` for navigation and footer, and `hidden` for [what the page does not show](@/docs/views.md#what-the-page-hides), `text`, `requests`, `errors`, `console`, and `data` with an optional [`schema`](@/docs/extract.md)), `browser_tabs` (`new`, `select`, `close`, `list`, `usage`), `browser_screenshot` | yes |
-| `act` | `browser_click`, `browser_type`, `browser_press`, `browser_select`, `browser_paste`, `browser_hover`, `browser_drag`, `browser_scroll`, `browser_wait`, `browser_back`, `browser_forward`, `browser_upload` | yes |
+| `act` | [`browser_act`](@/docs/actions.md#several-steps-in-one-call), `browser_click`, `browser_type`, `browser_press`, `browser_select`, `browser_paste`, `browser_hover`, `browser_drag`, `browser_scroll`, `browser_wait`, `browser_back`, `browser_forward`, `browser_upload` | yes |
 | `recover` | `browser_receipt` (the [write decisions](@/docs/actions.md#write-receipts) for `structuredContent.receipt.id`), `browser_reset`, `browser_lookahead` | yes |
 | `page` | `browser_call_tool` ([page tools](#page-tools-webmcp)) | yes |
 | `people` | `browser_takeover` | yes |
@@ -111,9 +111,9 @@ each connection. The default is `core`. Name sets, groups or single tools, comma
 
 | `--tools` | Tools | About this many o200k tokens of `tools/list` |
 | --- | --- | --- |
-| `read` | 6 | 920 |
-| `core` | 23 | 2,650 |
-| `all` | 26 | 3,140 |
+| `read` | 6 | 900 |
+| `core` | 24 | 2,730 |
+| `all` | 27 | 3,230 |
 
 A call to a tool outside the set fails before it runs, naming the value that adds it
 (`--tools core,crawl`). The server's instructions mention only listed tools. The command line
@@ -123,7 +123,7 @@ Workflow runs can submit forms, and a takeover lets a person act on the live pag
 
 Every action answers with its [outcome](@/docs/actions.md#outcomes), what changed on the page,
 and its step number. A failure is an `isError` result with a `kind` and guidance on what to do
-next.
+next. So is a call with an unknown or mistyped argument, which runs nothing and names the arguments the tool takes.
 
 ```text
 ok click e12 · 1 request(s) · settled idle after 40 ms
@@ -152,7 +152,7 @@ A window that the agent's click opens (`window.open`, `target=_blank`) loads as 
 background, and the reply says how to go there:
 
 ```text
-ok click e4 · popup opened as tab t2 "https://id.example/login" · settled idle after 0 ms
+ok click e4 · popup opened as tab t2 "https://id.example/login"
 browser_tabs {"action": "select", "tab": "t2"}
 ```
 

@@ -138,12 +138,12 @@ the text with the `markdown` view when you need it.
 Use `pageon find "delete bob"` to search the whole page, including controls omitted from the current view. With two Delete buttons under separate headings, you might see this result.
 
 ```text
-find "delete bob": 0 named by all words, 1 with the text before them, 1 with some; the best 2 (by the words of each element's role, name, value and states, then the line and heading before it)
+find "delete bob": 0 named by all words, 1 with the text around them, 1 with some; the best 2 (by the words of each element, then of its row or the line before it, and its heading)
 button e19 "Delete" (2 of 2, under "Bob")
 button e14 "Delete" (1 of 2, under "Ada")
 ```
 
-The counts are separate. Elements named by every word come first, then elements that need the line or heading before them to match every word. Ties favor words on the control itself, exact matches, then controls in view and finally page order. The preceding control’s name or text and the nearest heading can supply context.
+The counts are separate. Elements named by every word come first, then elements that need the text around them to match every word: their table row, list item or article, otherwise their labelled group and the line before them, and the nearest heading. A button in a table shows its row: `(2 of 3, in "Bob bob@x.test")`. Ties favor words on the control itself, exact matches, then controls in view and finally page order.
 
 - Numbers match whole numbers. `7` finds Product 7 and skips Product 70.
 - Search ignores common English filler words. Three or more letters can match a word prefix. Han, kana and Thai queries can also match within a word.
@@ -186,6 +186,8 @@ After the first observation, an agent can get only what changed:
 - button e14
 ~ link e9 "Cart (1)"
 ```
+
+A last line `@left-out by the budget, still on the page: e40 e41 +3` names what the previous view showed and this one has no room for. It is not gone.
 
 Apply the diff to the matching version of the previous view. If you missed a step, request a fresh view with `pageon view`.
 

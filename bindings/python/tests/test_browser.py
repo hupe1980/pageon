@@ -477,6 +477,34 @@ def test_a_message_that_is_gone_again_is_in_the_outcome(tmp_path: Path, sandbox:
 
 
 @pytest.mark.parametrize("sandbox", [True, False])
+def test_several_steps_in_one_call(tmp_path: Path, sandbox: bool) -> None:
+    page = (
+        "<label>Name <input id=n></label><button onclick=\"p.textContent='Hello '+n.value\">Greet</button>"
+        "<a href=/next>Next</a><p id=p></p>"
+    )
+    log = {
+        "version": 1,
+        "user_agent": "",
+        "exchanges": [_html("https://shop.test/", page), _html("https://shop.test/next", "<title>Next</title>")],
+        "clock": [1_800_000_000_000 + i * 1000 for i in range(256)],
+        "random": list(range(1, 65)),
+    }
+    rec = tmp_path / "steps.rec.json"
+    rec.write_text(json.dumps(log))
+    with Browser(replay=rec, sandbox=sandbox, binary=BIN) as browser:
+        tab = browser.open("https://shop.test/")
+        view = tab.observe(full=True)
+        name, greet, link = ref(view, "textbox", "Name"), ref(view, "button", "Greet"), ref(view, "link", "Next")
+        outcome = tab.act([f'type {name} "Ada"', f"click {greet}"], expect=['see "Hello Ada"'])
+        assert outcome.stopped is None and outcome.not_run == []
+        with pytest.raises(ActionError, match="step 2 of 3 failed"):
+            tab.act([f'type {name} "Bob"', "click e999", f"click {greet}"])
+        outcome = tab.act([f"click {link}", f"click {greet}"])
+        assert outcome.stopped == "another page loaded"
+        assert outcome.not_run == [f"click {greet}"]
+
+
+@pytest.mark.parametrize("sandbox", [True, False])
 def test_a_popup_is_a_tab_until_it_closes_itself(tmp_path: Path, sandbox: bool) -> None:
     shop = (
         "<button onclick=\"open('https://id.test/')\">Sign in</button><p id=o>out</p>"

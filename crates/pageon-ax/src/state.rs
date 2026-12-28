@@ -127,10 +127,35 @@ fn natively_disabled(dom: &Dom, id: NodeId) -> bool {
     false
 }
 
-/// States of element `id` with computed `role`.
+/// Whether `aria-disabled` on a container counts for an element of this role: ARIA disables
+/// the controls inside too.
+fn inherits_disabled(role: &str) -> bool {
+    matches!(
+        role,
+        "button"
+            | "checkbox"
+            | "combobox"
+            | "link"
+            | "listbox"
+            | "menuitem"
+            | "menuitemcheckbox"
+            | "menuitemradio"
+            | "option"
+            | "radio"
+            | "searchbox"
+            | "slider"
+            | "spinbutton"
+            | "switch"
+            | "tab"
+            | "textbox"
+            | "treeitem"
+    )
+}
+
 /// The select looked at last and its selected options: each of its options asks.
 pub(crate) type Chosen = Option<(NodeId, foldhash::HashSet<NodeId>)>;
 
+/// States of element `id` with computed `role`.
 pub(crate) fn states(dom: &Dom, id: NodeId, role: &str, chosen: &mut Chosen) -> States {
     let Some(n) = dom.get(id) else {
         return States::default();
@@ -169,7 +194,11 @@ pub(crate) fn states(dom: &Dom, id: NodeId, role: &str, chosen: &mut Chosen) -> 
     }
     s.disabled = natively_disabled(dom, id)
         || (pageon_dom::forms::is_form_associated(dom, id) && pageon_dom::forms::disabled(dom, id))
-        || aria_true(dom, id, "aria-disabled");
+        || aria_true(dom, id, "aria-disabled")
+        || (inherits_disabled(role)
+            && dom
+                .flat_ancestors(id)
+                .any(|a| aria_true(dom, a, "aria-disabled")));
     s.expanded = match dom
         .aria(id, "aria-expanded")
         .map(|v| v.trim().to_ascii_lowercase())
@@ -264,6 +293,18 @@ fn amount(dom: &Dom, id: NodeId, role: &str) -> Option<String> {
 /// The value of a form control or range widget.
 pub(crate) fn value(dom: &Dom, id: NodeId, role: &str) -> Option<String> {
     let n = dom.get(id)?;
+    // Whatever role they have, these hold a value in a format of their own.
+    if n.is_html("input")
+        && n.attr("type").is_some_and(|t| {
+            ["date", "month", "week", "time", "datetime-local", "color"]
+                .iter()
+                .any(|k| t.eq_ignore_ascii_case(k))
+        })
+    {
+        use pageon_dom::forms;
+        let v = forms::sanitize(dom, id, &forms::value(dom, id));
+        return Some(v).filter(|v| !v.is_empty());
+    }
     match role {
         "textbox" | "searchbox" | "combobox" | "spinbutton" | "slider" if n.is_html("input") => {
             let ty = n

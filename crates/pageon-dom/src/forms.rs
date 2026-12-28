@@ -373,6 +373,33 @@ pub fn value(dom: &Dom, id: NodeId) -> String {
     attr(dom, id, "value").unwrap_or_default().to_string()
 }
 
+/// What to write into an input whose type takes only values of one format: its name and an
+/// example, when `v` is no such value. Empty clears those that can be empty.
+pub fn malformed(dom: &Dom, id: NodeId, v: &str) -> Option<(&'static str, &'static str)> {
+    if !html(dom, id, "input") {
+        return None;
+    }
+    let t = input_type(dom, id);
+    let v = v.trim();
+    let (kind, example) = match t.as_str() {
+        "date" => ("date", "2027-03-05"),
+        "month" => ("month", "2027-03"),
+        "week" => ("week", "2027-W09"),
+        "time" => ("time", "14:30"),
+        "datetime-local" => ("date and time", "2027-03-05T14:30"),
+        "number" => ("number", "12.5"),
+        "range" => ("number", "12.5"),
+        "color" => ("colour", "#1a73e8"),
+        _ => return None,
+    };
+    let fits = match Numeric::of(&t) {
+        Some(Numeric::Range) => parse_float(v).is_some(),
+        Some(n) => v.is_empty() || n.parse(v).is_some(),
+        None => sanitize(dom, id, v).eq_ignore_ascii_case(v),
+    };
+    (!fits).then_some((kind, example))
+}
+
 /// HTML's value sanitization: `v` as the value of the input `id` reads after it was set.
 pub fn sanitize(dom: &Dom, id: NodeId, v: &str) -> String {
     let t = input_type(dom, id);

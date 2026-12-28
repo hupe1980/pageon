@@ -77,7 +77,10 @@ fn the_views_and_the_outcome_name_the_site() {
         let line = tab.document().status_line();
         assert!(line.contains(" · held:search.test"), "{line}");
         let opened = tab.opened().to_string();
-        assert!(opened.contains("held:search.test"), "{opened}");
+        assert!(
+            opened.contains("POST \"key-1.search.test/q\" held"),
+            "{opened}"
+        );
         assert!(header(tab).contains(" held:search.test"));
         assert!(!header(tab).contains("pixel.test"), "no picture is named");
         assert!(markdown(tab).ends_with(" held:search.test"));
@@ -87,7 +90,10 @@ fn the_views_and_the_outcome_name_the_site() {
             .act(format!("click {more}").parse().unwrap())
             .unwrap()
             .to_string();
-        assert!(out.contains("held:more.test"), "{out}");
+        assert!(
+            out.contains("more.test/") && out.contains("\" held"),
+            "{out}"
+        );
         assert!(!out.contains("search.test"), "{out}");
         let h = header(tab);
         assert!(h.contains(" held:search.test,more.test"), "{h}");

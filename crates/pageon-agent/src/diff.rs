@@ -29,7 +29,6 @@ pub enum Op {
 
 /// Computes the operations turning `old` into `new`. Keys must be unique within each list.
 pub fn diff(old: &[Line], new: &[Line]) -> Vec<Op> {
-    let new_keys: HashSet<&str> = new.iter().map(|l| l.key.as_str()).collect();
     let old_pos: HashMap<&str, usize> = old
         .iter()
         .enumerate()
@@ -45,18 +44,13 @@ pub fn diff(old: &[Line], new: &[Line]) -> Vec<Op> {
         .into_iter()
         .map(|k| common[k].0)
         .collect();
-    let mut ops = Vec::new();
-    for l in old {
-        let moved = old_pos.contains_key(l.key.as_str())
-            && new_keys.contains(l.key.as_str())
-            && !new
-                .iter()
-                .enumerate()
-                .any(|(j, n)| n.key == l.key && stay.contains(&j));
-        if !new_keys.contains(l.key.as_str()) || moved {
-            ops.push(Op::Remove { key: l.key.clone() });
-        }
-    }
+    // Gone lines and moved ones, which are added again at their new place.
+    let kept: HashSet<&str> = stay.iter().map(|&j| new[j].key.as_str()).collect();
+    let mut ops: Vec<Op> = old
+        .iter()
+        .filter(|l| !kept.contains(l.key.as_str()))
+        .map(|l| Op::Remove { key: l.key.clone() })
+        .collect();
     for (j, l) in new.iter().enumerate() {
         let after = (j > 0).then(|| new[j - 1].key.clone());
         if stay.contains(&j) {
@@ -100,8 +94,13 @@ pub fn apply(old: &[Line], ops: &[Op]) -> Vec<Line> {
     out
 }
 
-/// Renders a diff for the agent (`@diff v<a>→v<b>` with `+`, `-` and `~` lines).
-pub fn render(from: u64, to: u64, ops: &[Op], old: &[Line]) -> String {
+/// Most refs named in the line of what the budget left out.
+const MAX_LEFT_OUT: usize = 12;
+
+/// Renders a diff for the agent (`@diff v<a>→v<b>` with `+`, `-` and `~` lines). `page` is
+/// every line of the new page: a line that is there, and only did not fit, is not said to be
+/// gone, and the last line names it.
+pub fn render(from: u64, to: u64, ops: &[Op], old: &[Line], page: &[Line]) -> String {
     let mut out = format!("@diff v{from}→v{to}");
     if ops.is_empty() {
         out.push_str(" no change");
@@ -112,18 +111,37 @@ pub fn render(from: u64, to: u64, ops: &[Op], old: &[Line]) -> String {
         Some(k) if k.starts_with('e') => k.clone(),
         Some(_) => "·".to_string(),
     };
+    let there: HashSet<&str> = page.iter().map(|l| l.key.as_str()).collect();
+    let added: HashSet<&str> = ops
+        .iter()
+        .filter_map(|op| match op {
+            Op::Add { line, .. } => Some(line.key.as_str()),
+            _ => None,
+        })
+        .collect();
+    let texts: HashMap<&str, &str> = old
+        .iter()
+        .map(|l| (l.key.as_str(), l.text.as_str()))
+        .collect();
+    let (mut refs, mut left_out) = (Vec::new(), 0);
     for op in ops {
+        if let Op::Remove { key } = op
+            && there.contains(key.as_str())
+            && !added.contains(key.as_str())
+        {
+            left_out += 1;
+            if key.starts_with('e') && refs.len() < MAX_LEFT_OUT {
+                refs.push(key.as_str());
+            }
+            continue;
+        }
         out.push('\n');
         match op {
             Op::Add { line, after } => {
                 out.push_str(&format!("+ {} after:{}", line.text, anchor(after)))
             }
             Op::Remove { key } => {
-                let text = old
-                    .iter()
-                    .find(|l| &l.key == key)
-                    .map(|l| l.text.as_str())
-                    .unwrap_or(key);
+                let text = texts.get(key.as_str()).copied().unwrap_or(key);
                 if key.starts_with('e') {
                     out.push_str(&format!("- {key}"));
                 } else {
@@ -131,6 +149,18 @@ pub fn render(from: u64, to: u64, ops: &[Op], old: &[Line]) -> String {
                 }
             }
             Op::Change { line } => out.push_str(&format!("~ {}", line.text)),
+        }
+    }
+    if left_out > 0 {
+        out.push_str("\n@left-out by the budget, still on the page:");
+        for r in &refs {
+            out.push(' ');
+            out.push_str(r);
+        }
+        match (refs.len(), left_out - refs.len()) {
+            (_, 0) => {}
+            (0, more) => out.push_str(&format!(" {more} line(s)")),
+            (_, more) => out.push_str(&format!(" +{more}")),
         }
     }
     out
@@ -182,13 +212,31 @@ mod tests {
         let new = vec![l("e3", "c"), l("e1", "a!"), l("e4", "d"), l("t:x", "t")];
         let ops = diff(&old, &new);
         assert_eq!(apply(&old, &ops), new);
-        assert!(!render(1, 2, &ops, &old).is_empty());
+        assert!(!render(1, 2, &ops, &old, &new).is_empty());
+    }
+
+    #[test]
+    fn what_did_not_fit_is_not_gone() {
+        let old = vec![l("e1", "a"), l("e2", "b"), l("e3", "c"), l("t:x", "t")];
+        let page = vec![l("e4", "d"), l("e1", "a"), l("e3", "c"), l("t:x", "t")];
+        let fitted = &page[..2];
+        let out = render(1, 2, &diff(&old, fitted), &old, &page);
+        assert!(out.contains("\n- e2"), "{out}");
+        assert!(!out.contains("- e3"), "{out}");
+        assert!(
+            out.ends_with("@left-out by the budget, still on the page: e3 +1"),
+            "{out}"
+        );
+        // A line that moved is told by both of its lines.
+        let swapped = vec![l("e2", "b"), l("e1", "a")];
+        let out = render(1, 2, &diff(&old[..2], &swapped), &old[..2], &swapped);
+        assert!(!out.contains("@left-out") && out.contains("\n- e"), "{out}");
     }
 
     #[test]
     fn no_change_is_empty() {
         let old = vec![l("e1", "a")];
         assert!(diff(&old, &old).is_empty());
-        assert_eq!(render(3, 3, &[], &old), "@diff v3→v3 no change");
+        assert_eq!(render(3, 3, &[], &old, &old), "@diff v3→v3 no change");
     }
 }

@@ -749,6 +749,77 @@ fn is_refused(reason: &str) -> bool {
                 || reason.contains(" after reading "))
 }
 
+/// Whether a page's content or an action hangs on a request of this kind.
+fn matters(dest: pageon_net::Dest) -> bool {
+    use pageon_net::Dest;
+    matches!(
+        dest,
+        Dest::Document
+            | Dest::Frame
+            | Dest::Script
+            | Dest::Fetch
+            | Dest::Xhr
+            | Dest::WebSocket
+            | Dest::EventSource
+            | Dest::Worker
+    )
+}
+
+/// How a request that matters failed, in a few words: `POST "shop.test/orders" held`,
+/// `GET "shop.test/missing" 404`. The address is quoted, as the page wrote it. Without the query, which may hold a credential, also where a
+/// reason quotes the address.
+pub(crate) fn failure(r: &crate::RequestEntry) -> Option<String> {
+    use crate::RequestOutcome as Ended;
+    use pageon_agent::quote::{clip, quote};
+    if !matters(r.dest) {
+        return None;
+    }
+    let plain = |why: &str, otherwise: &str| {
+        if why.contains("://") || why.contains('?') {
+            otherwise.to_string()
+        } else {
+            clip(why, 80)
+        }
+    };
+    let how = match (&r.outcome, r.status) {
+        // The outcome tells the status of a new document itself.
+        (Ended::Ok, Some(s @ 400..)) if r.dest != pageon_net::Dest::Document => s.to_string(),
+        (Ended::Ok, _) => return None,
+        (Ended::Blocked(why), _) => {
+            if is_held(why) {
+                "held".into()
+            } else if why.ends_with(" was not approved") {
+                "not approved".into()
+            } else if why.ends_with(" is outside the task's origins") {
+                "refused (outside the task's origins)".into()
+            } else if why.contains(" to read-only ") {
+                "refused (a write to a read-only origin)".into()
+            } else if why.contains(" after reading ") {
+                "refused (a write after reading other sites)".into()
+            } else {
+                let why = why.strip_prefix("policy: ").unwrap_or(why);
+                format!("refused ({})", plain(why, "by the policy"))
+            }
+        }
+        (Ended::Cors(_), _) => "blocked by CORS".into(),
+        (Ended::Failed(why), _) => plain(why, "failed"),
+    };
+    let at = Url::parse(&r.url).map_or_else(
+        |_| "an address".into(),
+        |u| {
+            let host = u.host_str().unwrap_or_default();
+            let port = u.port().map(|p| format!(":{p}")).unwrap_or_default();
+            quote(&clip(&format!("{host}{port}{}", u.path()), 100))
+        },
+    );
+    Some(format!("{} {at} {how}", r.method))
+}
+
+/// Whether the policy, a guard or a person refused a request that matters.
+pub(crate) fn was_refused(r: &crate::RequestEntry) -> bool {
+    matters(r.dest) && matches!(&r.outcome, crate::RequestOutcome::Blocked(why) if is_refused(why))
+}
+
 /// Most sites kept for one page.
 const MAX_WITHHELD: usize = 64;
 /// Most sites named in a header or an outcome before `+N`.

@@ -1280,13 +1280,17 @@ fn acted(
 fn expected(
     output: &mut Output,
     checks: &[(pageon::verify::Expect, String)],
-    outcome: Option<&pageon::Outcome>,
+    mut outcome: Option<pageon::Outcome>,
     facts: &mut dyn pageon::verify::Facts,
 ) -> Result<(), ExitCode> {
+    if let Some(o) = &mut outcome {
+        let wanted: Vec<_> = checks.iter().map(|(e, _)| e.clone()).collect();
+        pageon::verify::wait_for(&wanted, o, pageon::verify::PATIENCE_MS, facts);
+    }
     let mut failed = false;
     let mut evidence = Vec::new();
     for (e, w) in checks {
-        let c = pageon::verify::check(e, w, outcome, facts);
+        let c = pageon::verify::check(e, w, outcome.as_ref(), facts);
         failed |= !c.ok;
         eprintln!("{}", diagnostic(&c.to_string()));
         if output.json {
@@ -1339,6 +1343,10 @@ impl<E: Env> pageon::verify::Facts for RemoteFacts<'_, '_, E> {
             .map(|t| t.lines().map(str::to_string).collect())
             .map_err(|e| e.to_string())
     }
+
+    fn pass(&mut self, ms: u64) -> Option<pageon::Outcome> {
+        self.0.act(Action::Await(ms)).ok()
+    }
 }
 
 /// Page facts of an in-process tab.
@@ -1368,6 +1376,10 @@ impl<E: Env> pageon::verify::Facts for LocalFacts<'_, '_, E> {
             })
             .map(|t| t.lines().map(str::to_string).collect())
             .map_err(|e| e.to_string())
+    }
+
+    fn pass(&mut self, ms: u64) -> Option<pageon::Outcome> {
+        self.0.act(Action::Await(ms)).ok()
     }
 }
 
@@ -1477,7 +1489,7 @@ fn fetch(env: &dyn Env, f: Fetch<'_>, output: &mut Output) -> Result<Printed, Ex
             for a in f.actions {
                 last = Some(acted(tab.act(a), output)?);
             }
-            expected(output, &f.expect, last.as_ref(), &mut RemoteFacts(&mut tab))?;
+            expected(output, &f.expect, last, &mut RemoteFacts(&mut tab))?;
             if f.whole_page {
                 scan(|a| tab.act(a), end);
             }
@@ -1531,7 +1543,7 @@ fn fetch(env: &dyn Env, f: Fetch<'_>, output: &mut Output) -> Result<Printed, Ex
     for a in f.actions {
         last = Some(acted(tab.act(a), output)?);
     }
-    expected(output, &f.expect, last.as_ref(), &mut LocalFacts(&mut tab))?;
+    expected(output, &f.expect, last, &mut LocalFacts(&mut tab))?;
     if f.whole_page {
         scan(|a| pageon_env::with_deadline(end, || tab.act(a)), end);
     }

@@ -178,10 +178,10 @@ fn us1_errors_are_typed_and_change_nothing() {
     });
     let obs = tab.observe();
     assert!(
-        obs.starts_with("err click e999: unknown ref e999\n"),
+        obs.starts_with("ok click "),
         "outcomes prefix the observation:\n{obs}"
     );
-    assert!(obs.contains("\nok click "), "{obs}");
+    assert!(!obs.contains("e999"), "an error is told once:\n{obs}");
 }
 
 // ----- navigation -----

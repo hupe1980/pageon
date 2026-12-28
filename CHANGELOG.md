@@ -18,8 +18,20 @@ All notable changes to this project are documented here. The format follows
 - `browser_crawl` refuses host names that would write outside `--crawl-dir`.
 - PDF: a small file with nested forms or a large character map can no longer keep the reader busy, and text that is transparent, clipped away or covered is not given as visible.
 
+### Added
+
+- `browser_act`, `pageon do STEP…` and `tab.act([...])` in Python and TypeScript: up to 16 steps in one call, e.g. a whole form. The run ends at a failed step, a refused request, an invalid form or a new page, and says what did not run.
+- An expectation that does not hold yet gets up to 5 s of page time. `wait` with an expectation ends as soon as it holds.
+- `type` fills date, time, month, week and date-and-time fields, and the view shows their value. Text of another format is the error `malformed_value` with an example.
+
 ### Changed
 
+- `find` ranks and quotes a control by its table row, list item or article: `button e9 "Delete" (2 of 3, in "Bob bob@x.test")`.
+- An outcome no longer says `settled idle after 0 ms`: only time that passed is told.
+- An outcome names up to three requests that failed or were refused, without their query, and `view requests` lists the requests of actions.
+- An unknown or mistyped argument of an MCP tool is an `isError` reply that names the arguments the tool takes. Unknown ones were ignored.
+- An approval through the MCP client also covers `browser_type` with `submit`.
+- Rust: `Facts::pass` and `Action::Await` are new.
 - Rust: `StreamKind::WebSocket` has no fields. The subprotocols are the request header `sec-websocket-protocol`.
 - BrowserGym: `dblclick`, `mouse_click`, `mouse_dblclick`, `mouse_move`, `keyboard_insert_text`, and `click` with a button and modifiers.
 - `pageon-bench webstone` compares engines by pairs of the same task.
@@ -30,6 +42,10 @@ All notable changes to this project are documented here. The format follows
 
 ### Fixed
 
+- A diff no longer reports as removed what only the budget left out: its last line, `@left-out`, names it.
+- An error that a reply told is not repeated in the next observation.
+- `select` with several options on a dropdown that takes one is an error.
+- Controls inside an element with `aria-disabled` show as `disabled`.
 - `click 120,40` and `hover 120,40` work in the shell and in `browser_click`.
 - `WebSocket.close()` closes with a handshake and `close` fires, with 1006 when the server does not answer within 5 seconds.
 - `page.html?x=1` and `file:///…/page.html?x=1` open the file.

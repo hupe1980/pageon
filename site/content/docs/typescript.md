@@ -109,6 +109,7 @@ const news = await browser.newTab("https://example.com", { signal: AbortSignal.t
 | `observe({ full, detail })` · `find(query, { under })` | [The agent view](@/docs/views.md), and controls that match |
 | `markdown({ links, wholePage, hidden })` · `view("text")` | The page as Markdown or text; also `"requests"`, `"errors"` and `"console"` |
 | `data()` · `extract(schema)` | [Metadata and JSON-LD](@/docs/extract.md), and records |
+| `act(steps)` | Up to 16 steps [in one call](@/docs/actions.md#several-steps-in-one-call): an `Outcome` with `stopped` and `notRun` |
 | `click` · `type` · `press` · `select` · `paste` · `hover` · `drag` · `scroll` · `upload` · `wait` · `back` · `forward` | An `Outcome`: `line`, `observation`, `navigated`, `noEffect`, `briefly` (messages that came and went), `opened`, `receipt` |
 | `screenshot({ marks, ref })` | A [`Screenshot`](@/docs/screenshots.md) with `data` and `save(path)` |
 | `reset(step)` · `lookahead(actions)` | The page at [an earlier step](@/docs/time.md), and [what actions would do](@/docs/lookahead.md) |

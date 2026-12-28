@@ -321,6 +321,15 @@ pub enum SessionCommand {
         /// The step (each reply ends with `step N`); 0 is the open.
         step: Option<u64>,
     },
+    /// Do several steps in one call. Ends early at a failed step, a refused request, an
+    /// invalid form or a new page, and says what did not run.
+    Do {
+        /// Steps as text: 'type e3 "ada"' 'select e7 Germany' 'click e5' (at most 16).
+        #[arg(required = true, value_name = "STEP")]
+        steps: Vec<String>,
+        #[command(flatten)]
+        checks: Checks,
+    },
     /// Preview actions offline. Writes are held and missing resources stop the preview.
     Lookahead {
         /// Actions as text: "click e5", "type e3 ada", "press Enter".
@@ -380,6 +389,7 @@ impl SessionCommand {
         match self {
             Self::Open { checks, .. }
             | Self::Click { checks, .. }
+            | Self::Do { checks, .. }
             | Self::Type { checks, .. }
             | Self::Press { checks, .. }
             | Self::Select { checks, .. }
@@ -696,6 +706,7 @@ fn tool_call(
             }
             ("browser_reset", a)
         }
+        SessionCommand::Do { steps, .. } => ("browser_act", json!({"steps": steps})),
         SessionCommand::Lookahead { actions, .. } => {
             ("browser_lookahead", json!({"actions": actions}))
         }

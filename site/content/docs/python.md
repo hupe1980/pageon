@@ -194,6 +194,7 @@ send, `run(response_content)` returns the results to send back. See
 | `view(kind="markdown", *, links=False, whole_page=False, hidden=False)` | Use `tab.view(links=True)` for [Markdown destinations](@/docs/views.md#reading-links) and `hidden=True` for [what the page does not show](@/docs/views.md#what-the-page-hides). Kinds: `"markdown"`, `"text"`, `"requests"`, `"errors"`, `"console"` |
 | `data()` | [Metadata and JSON-LD](@/docs/extract.md#the-data-view) as a dict, with `prices_not_shown` |
 | `extract(Model, items="article")` · `extract_one(Model)` | [Records](#records-from-a-page): instances of your class |
+| `act(steps)` | Up to 16 steps [in one call](@/docs/actions.md#several-steps-in-one-call), as action text |
 | `click`, `type`, `upload(ref, *names)`, `press`, `select`, `paste(text, ref=None)`, `hover`, `drag(ref, to)`, `wait`, `back`, `forward` | An `Outcome`, or raises `ActionError` |
 | `scroll(direction=None, pixels=None, ref=None)` | Scroll the page (down unless given) or the container `ref`; `scroll(ref="e12")` alone brings e12 into view |
 | `screenshot(marks, full_page, format, mask, ref)` | A `Screenshot` (`.save(path)`, `.legend`); with `ref` one element, with `.provenance` |

@@ -997,15 +997,20 @@ fn key_event_with(
     dispatch(cx, Target::Node(target), e)
 }
 
-/// Whether the element is a slider or a colour: keys do not write their value, it is set, as
-/// dragging or picking ends in it.
+/// Whether the element is a slider, a colour, a date or a time: keys do not write their
+/// value, it is set, as dragging or picking ends in it.
 fn takes_value(cx: &Cx<'_, '_, '_>, el: NodeId) -> bool {
     tag(cx, el) == "input"
-        && matches!(input_type(cx, el).as_str(), "range" | "color")
+        && matches!(
+            input_type(cx, el).as_str(),
+            "range" | "color" | "date" | "month" | "week" | "time" | "datetime-local"
+        )
         && !pageon_dom::forms::disabled(&cx.dom(), el)
+        && (matches!(input_type(cx, el).as_str(), "range" | "color")
+            || attr(cx, el, "readonly").is_none())
 }
 
-/// Whether [`type_text`] writes the element: it is editable, a slider or a colour.
+/// Whether [`type_text`] writes the element: it is editable or its value is set.
 pub(crate) fn takes_text(cx: &Cx<'_, '_, '_>, el: NodeId) -> bool {
     editable(cx, el).is_some() || takes_value(cx, el)
 }
@@ -1331,6 +1336,10 @@ pub fn key_hold(cx: &mut Cx<'_, '_, '_>, mods: Mods, key: &str, down: bool, repe
 /// `false` when nothing editable is focused (the keys then go to the body).
 pub fn type_focused(cx: &mut Cx<'_, '_, '_>, text: &str) -> R<bool> {
     let focused = cx.dom().focused().filter(|&f| cx.dom().get(f).is_some());
+    if let Some(el) = focused.filter(|&f| takes_value(cx, f)) {
+        type_text(cx, el, text)?;
+        return Ok(true);
+    }
     let Some(el) = focused.filter(|&f| editable(cx, f).is_some()) else {
         for ch in text.chars() {
             press(

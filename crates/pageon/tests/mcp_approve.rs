@@ -27,6 +27,12 @@ await fetch('/a', {method: 'POST', body: 'one'});\
 await fetch('/b', {method: 'POST', body: 'two'});\
 document.getElementById('out').textContent = 'done'; };</script>";
 
+/// One button counts, one writes.
+const BOTH: &str = "<title>Both</title><button id=c>Count</button><button id=s>Send</button>\
+<p id=out></p><script>let n = 0;\
+c.onclick = () => out.textContent = 'count ' + ++n;\
+s.onclick = () => fetch('/orders', {method: 'POST', body: 'one'});</script>";
+
 fn read_request(s: &mut std::net::TcpStream) -> String {
     let mut buf = Vec::new();
     let mut chunk = [0u8; 4096];
@@ -81,6 +87,8 @@ fn shop() -> (String, Posts) {
                     "/" => CHECKOUT.into(),
                     "/changing" => CHANGING.into(),
                     "/twice" => TWICE.into(),
+                    "/both" => BOTH.into(),
+                    "/search" => "<title>Search</title><form method=post action=/orders><label>Find <input name=q></label></form>".into(),
                     "/nonce" => {
                         nonce += 1;
                         nonce.to_string()
@@ -536,4 +544,77 @@ fn a_late_answer_denies() {
         "{r}"
     );
     assert!(posts(&log).is_empty());
+}
+
+/// A run asks for the write one of its steps makes; an approval goes on from that step, and
+/// what ran before is not done twice.
+#[test]
+fn a_run_goes_on_after_the_approval() {
+    let (origin, log) = shop();
+    let mut m = Mcp::modern(&origin, FORM);
+    let page = text(&m.call("browser_open", json!({"url": format!("{origin}/both")})));
+    let at = |name: &str| {
+        let line = page.lines().find(|l| l.contains(&format!("\"{name}\"")));
+        let line = line.unwrap_or_else(|| panic!("no {name} in {page}"));
+        let r = line.split_whitespace().nth(1).unwrap_or_default();
+        r.to_string()
+    };
+    let steps = [
+        format!("click {}", at("Count")),
+        format!("click {}", at("Send")),
+        format!("click {}", at("Count")),
+    ];
+    let r = m.call("browser_act", json!({"steps": steps}));
+    assert!(question(&r).contains("POST"), "{r}");
+    assert!(posts(&log).is_empty(), "nothing is sent before the answer");
+    let r = m.call_with(
+        "browser_act",
+        json!({"steps": steps}),
+        answer(&r["requestState"], "accept", true),
+    );
+    let t = text(&r);
+    assert_ne!(r["isError"], true, "{t}");
+    assert!(t.contains("the step before it ran"), "{t}");
+    // Counted once before the write and once after it.
+    assert!(t.contains("count 2"), "{t}");
+    assert_eq!(posts(&log).len(), 1);
+}
+
+/// The same for a form, whose refused navigation is an error of its step, and for `submit`.
+#[test]
+fn a_form_at_the_end_of_a_run_is_asked_about() {
+    let (origin, log) = shop();
+    let mut m = Mcp::modern(&origin, FORM);
+    let button = m.open(&format!("{origin}/"));
+    let args = json!({"steps": ["press Tab", format!("click {button}")], "expect": ["see \"Order placed\""]});
+    let r = m.call("browser_act", args.clone());
+    assert!(question(&r).contains("/orders"), "{r}");
+    let r = m.call_with(
+        "browser_act",
+        args,
+        answer(&r["requestState"], "accept", true),
+    );
+    assert_ne!(r["isError"], true, "{r}");
+    assert!(text(&r).contains("Order placed"), "{r}");
+    assert_eq!(posts(&log).len(), 1);
+
+    let r = m.call("browser_open", json!({"url": format!("{origin}/search")}));
+    let page = text(&r);
+    let field = page
+        .lines()
+        .find_map(|l| l.trim().strip_prefix("textbox "))
+        .and_then(|l| l.split(' ').next())
+        .unwrap_or_else(|| panic!("{page}"));
+    let args = json!({"ref": field, "text": "lamp", "submit": true});
+    let r = m.call("browser_type", args.clone());
+    assert!(question(&r).contains("/orders"), "{r}");
+    let r = m.call_with(
+        "browser_type",
+        args,
+        answer(&r["requestState"], "accept", true),
+    );
+    assert!(text(&r).contains("Order placed"), "{r}");
+    let sent = posts(&log);
+    assert_eq!(sent.len(), 2);
+    assert_eq!(sent[1].1, "q=lamp");
 }

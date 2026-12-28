@@ -12,8 +12,8 @@ const GROUPS: &[(&str, &[&str])] = &[
     (
         "act",
         &[
-            "click", "type", "press", "select", "paste", "hover", "drag", "scroll", "wait", "back",
-            "forward", "upload",
+            "act", "click", "type", "press", "select", "paste", "hover", "drag", "scroll", "wait",
+            "back", "forward", "upload",
         ],
     ),
     ("recover", &["receipt", "reset", "lookahead"]),

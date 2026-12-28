@@ -18,7 +18,7 @@ pageon is a headless browser engine written in Rust for AI agents. It gives a mo
 
 ```text
 $ pageon -s demo click e7
-ok click e7 · settled idle after 0 ms v1→v2
+ok click e7 v1→v2
 @diff v1→v2
 ~ radio e7 "Express" checked focused
 ~ radio e8 "Standard"

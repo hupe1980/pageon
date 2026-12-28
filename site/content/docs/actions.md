@@ -18,7 +18,7 @@ toggling labels).
 | --- | --- |
 | Click an element, or a viewport point; another button, a double or triple click, modifiers | `click e5` · `click 120,40` · `click e5 right` · `click e5 double` · `click e2 ctrl` |
 | Type into a field, key by key; or at the end of the focused one | `type e3 hello world` · `type e4 secret://shop` · `type "hello"` |
-| Set a slider or a colour | `type e6 70` · `type e8 #ff0000` |
+| Set a slider, a colour, a date or a time, in the format of the field | `type e6 70` · `type e8 #ff0000` · `type e9 2027-03-05` · `type e10 14:30` |
 | Upload staged files into a file input, the chooser a button opens, or a drop zone | `upload e9 cv` · `upload e9 cv,photo` · `upload e9 download:1` |
 | Press a key, a chord or a sequence on the focused element | `press Enter` · `press ctrl+a` · `press shift+Tab` · `press Down Down Enter` · `press Tab x3` |
 | Hold a key (ms of virtual time, with key repeat) | `hold shift 2000` |
@@ -32,6 +32,30 @@ toggling labels).
 | Call a page tool ([WebMCP](@/docs/webmcp.md)) | `tool searchFlights {"from": "TXL"}` |
 
 `pageon fetch --act` and [lookahead](@/docs/lookahead.md) take these strings. Shell commands, MCP tools and the Python and TypeScript methods take the same as arguments (`pageon paste "text" --ref e9`), on refs only: viewport points, other mouse buttons, modifiers and `hold` are for the strings and the [vendor toolsets](@/docs/toolsets.md).
+
+## Several steps in one call
+
+When the next steps are clear, as in a form, send them together: one reply instead of one per field.
+
+```sh
+pageon do 'type e1 "Ada"' 'type e2 "ada@shop.example"' 'select e3 Germany' 'click e4' --expect 'url /thanks'
+```
+
+Over MCP it is `browser_act {"steps": [...]}`, in Python and TypeScript `tab.act([...])`. A call takes up to 16 steps. Each passes the policy, the guard and the approval as if it came alone, and is a step of its own in the recording. The run ends early when
+
+- a step fails, which makes the reply an error,
+- a request of a step is refused or held,
+- a form is not sent because a field is invalid,
+- another page loads, or the page closes its tab.
+
+Steps with nothing to report share a line (`ok steps 1–3`). When a run ends early, the reply says why and what did not run:
+
+```text
+stopped after step 2 of 3: POST "shop.example/cart" held
+not run: click e7
+```
+
+In JSON it is `run` (`steps`, `ran`, `stopped`, `not_run`), in Python `outcome.stopped` and `outcome.not_run`. An [approval](@/docs/security.md#approvals) goes on from the step that asked.
 
 ## Answer a page dialog
 
@@ -101,7 +125,8 @@ An outcome reports what actually happened, not what was attempted:
 - what the action put on the clipboard, as page data (`copied (page data) "sk-…"`);
 - messages that were gone again when the action returned, at most three, as page data
   (`shown briefly (page data) "Could not save"`). Read them: the action itself can still be `ok`;
-- requests made, and requests held or blocked by the policy;
+- requests made, and up to three that failed or were refused, by method, address without the
+  query, and reason: `2 request(s) (1 blocked or failed: POST "shop.example/cart" 500)`;
 - new script errors;
 - a form the page refused to submit, with each invalid field's ref, name and reason;
 - a tool's result, for tool calls (dropped with an error if reading it navigates the page);
@@ -127,14 +152,14 @@ When an action changed nothing at all, the outcome says so (`no_effect: true` in
 change to the layout, console message or due timer, and focus did not leave the page. Try another control:
 
 ```text
-ok click e7 · no effect: nothing on the page changed · settled idle after 0 ms
+ok click e7 · no effect: nothing on the page changed
 ```
 
 Forms validate as in Chrome: a required field left empty, an email without `@` or a number out
 of range blocks the submission, and the outcome says which fields and why (at most five):
 
 ```text
-ok click e9 · not submitted: e3 "Email" (Please fill out this field.), e5 "Password" (Please lengthen this text to 8 characters or more (you are currently using 5 characters).) · settled idle after 0 ms
+ok click e9 · not submitted: e3 "Email" (Please fill out this field.), e5 "Password" (Please lengthen this text to 8 characters or more (you are currently using 5 characters).)
 ```
 
 Messages a page sets itself (`setCustomValidity`, a component's `setValidity`) are marked
@@ -151,7 +176,9 @@ Chrome, so a page cannot trap the agent with `history.pushState`.
 ## Expectations
 
 An action can say what it should do. pageon checks each expectation after the action, against
-what the engine knows, and answers with evidence:
+what the engine knows, and answers with evidence. One that does not hold yet gets up to 5 s on
+the [page's clock](@/docs/time.md), so there is no need to wait first. `wait` takes one too: `pageon wait 20000
+--expect 'see "Ready"'` ends as soon as it holds.
 
 ```text
 ✓ request POST /orders 2xx: POST https://shop.example/orders → 201

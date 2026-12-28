@@ -146,7 +146,7 @@ fn find_tells_equal_elements_apart_beyond_the_budget() {
         // Archive matches through the words of its (forged) heading, and is not marked.
         assert!(
             lines[0].starts_with(
-                "find \"delete\": 2 named by all words, 1 with the text before them, 0 with some"
+                "find \"delete\": 2 named by all words, 1 with the text around them, 0 with some"
             ),
             "{found}"
         );
@@ -174,7 +174,10 @@ fn find_tells_equal_elements_apart_beyond_the_budget() {
             "{bob}"
         );
         let err = s.call("browser_find", json!({"query": "?"}));
-        assert_eq!(err["code"], -32602, "{err}");
+        assert_eq!(
+            err["structuredContent"]["error"]["kind"], "bad_arguments",
+            "{err}"
+        );
     }
 }
 
@@ -384,7 +387,10 @@ fn detail_levels_switch_per_call() {
         let back = s.text("browser_observe", json!({"detail": "full"}));
         assert!(back.contains("A long paragraph"), "{back}");
         let bad = s.call("browser_observe", json!({"detail": "tiny"}));
-        assert_eq!(bad["code"], -32602, "{bad}");
+        assert_eq!(
+            bad["structuredContent"]["error"]["kind"], "bad_arguments",
+            "{bad}"
+        );
     }
     let mut s = Server::start(&rec, &["--detail", "compact"]);
     let start = s.text("browser_open", json!({"url": "https://d.test/"}));
@@ -609,11 +615,250 @@ fn own_names_rank_above_matches_through_the_text_before() {
     assert!(
         lines
             .next()
-            .is_some_and(|l| l.contains("1 named by all words, 1 with the text before them")),
+            .is_some_and(|l| l.contains("1 named by all words, 1 with the text around them")),
         "{found}"
     );
     assert!(
         lines.next().is_some_and(|l| l.contains("\"Install\"")),
         "{found}"
     );
+}
+
+/// A row is what tells its buttons apart, not the text of the row before.
+#[test]
+fn a_button_is_found_by_its_row() {
+    let row = |name: &str, mail: &str| {
+        format!(
+            "<tr><td><button>Edit</button></td><td>{name}</td><td>{mail}</td>\
+             <td><button>Delete</button></td></tr>"
+        )
+    };
+    let rec = file(
+        "view2-rows",
+        &site(vec![html(
+            "https://p.test/",
+            &format!(
+                "<!doctype html><title>Users</title><h1>Users</h1><table>\
+                 <tr><th>Edit</th><th>Name</th><th>Mail</th><th>Delete</th></tr>{}{}{}</table>\
+                 <ul><li>Cy <span style='opacity:0'>secretword</span><a href=/cy>Open</a></li>\
+                 <li>Di <a href=/di>Open</a></li></ul>\
+                 <fieldset><legend>Billing</legend><label>City <input></label>\
+                 <label>Street <input></label></fieldset>\
+                 <fieldset><legend>Shipping</legend><label>City <input></label>\
+                 <label>Street <input></label></fieldset>",
+                row("Ada", "ada@x.test"),
+                row("Bob", "bob@x.test"),
+                row("Cleo", "cleo@x.test"),
+            ),
+        )]),
+    );
+    let mut s = Server::start(&rec, &["--no-sandbox"]);
+    s.text("browser_open", json!({"url":"https://p.test/"}));
+    for (query, want) in [
+        ("edit bob", "\"Edit\" (2 of 3, in \"Bob bob@x.test\")"),
+        (
+            "delete bob@x.test",
+            "\"Delete\" (2 of 3, in \"Bob bob@x.test\")",
+        ),
+        ("open di", "(2 of 2, in \"Di Open\")"),
+        ("street shipping", "\"Street\" (2 of 2, in \"Shipping\")"),
+    ] {
+        let found = s.text("browser_find", json!({"query": query}));
+        assert!(
+            found.lines().nth(1).is_some_and(|l| l.contains(want)),
+            "{found}"
+        );
+        assert!(found.contains(": 0 named by all words, 1 with"), "{found}");
+    }
+    // Hidden text neither matches nor shows.
+    let found = s.text("browser_find", json!({"query": "open secretword"}));
+    assert!(found.contains(" 0 with the text around them"), "{found}");
+    assert!(!found.contains("\"Cy secretword"), "{found}");
+}
+
+// --- several steps in one call, and expectations that take time -----------------------------
+
+const SHOP: &str = "<!doctype html><title>Shop</title><form action=/thanks>\
+    <label>Name <input name=n required></label><label>Mail <input name=m type=email></label>\
+    <label>Land <select name=l><option>Austria<option>Germany</select></label>\
+    <button>Buy</button></form><button id=save>Save</button><button id=late>Load</button>\
+    <button id=never>Tick</button><button>Other</button><p id=out></p><script>\
+    const out = document.getElementById('out');\
+    save.onclick = () => fetch('/save?token=s3cret', {method: 'POST', body: 'x'}).then(\
+      r => out.textContent = 'saved ' + r.status, () => out.textContent = 'not saved');\
+    late.onclick = () => setTimeout(() => out.textContent = 'Loaded at last', 3000);\
+    never.onclick = () => { let n = 0; setInterval(() => out.textContent = 'tick ' + ++n, 100); };\
+    </script>";
+
+fn shop(name: &str, extra: &[&str]) -> (Server, String) {
+    let rec = file(
+        name,
+        &site(vec![
+            html("https://p.test/", SHOP),
+            html(
+                "https://p.test/thanks?n=Ada&m=ada%40x.test&l=Germany",
+                "<title>Thanks</title><h1>Thanks</h1>",
+            ),
+            ex("POST", "https://p.test/save?token=s3cret", 500, &[], "no"),
+        ]),
+    );
+    let mut s = Server::start(&rec, extra);
+    let view = s.text("browser_open", json!({"url": "https://p.test/"}));
+    (s, view)
+}
+
+#[test]
+fn a_form_goes_in_one_call() {
+    for extra in [&[][..], &["--no-sandbox"]] {
+        let (mut s, view) = shop("run-form", extra);
+        let at = |role: &str, name: &str| find(&view, role, name);
+        let (name, mail) = (at("textbox", "Name"), at("textbox", "Mail"));
+        let (land, buy) = (at("combobox", "Land"), at("button", "Buy"));
+        let steps = [
+            format!("type {name} \"Ada\""),
+            format!("type {mail} \"ada@x.test\""),
+            format!("select {land} Germany"),
+            format!("click {buy}"),
+        ];
+        let r = s.call(
+            "browser_act",
+            json!({"steps": steps, "expect": ["url /thanks", "see \"Thanks\""]}),
+        );
+        assert_ne!(r["isError"], true, "{r}");
+        let run = &r["structuredContent"]["run"];
+        assert_eq!(run["ran"], 4, "{r}");
+        assert_eq!(run["stopped"], Value::Null, "{r}");
+        let text = r["content"][0]["text"].as_str().unwrap_or_default();
+        assert!(text.contains("ok steps 1–3\nok click"), "{text}");
+        // Each step is one of its own in the recording: undoing the last leaves the form filled.
+        assert_eq!(r["structuredContent"]["step"], 4, "{r}");
+        let back = s.text("browser_reset", json!({}));
+        assert!(
+            back.contains("reset to step 3") && back.contains("Germany"),
+            "{back}"
+        );
+    }
+}
+
+#[test]
+fn a_run_ends_where_the_next_step_was_not_meant_to_go() {
+    let (mut s, view) = shop("run-ends", &["--no-sandbox"]);
+    let at = |role: &str, name: &str| find(&view, role, name);
+    let (mail, buy) = (at("textbox", "Mail"), at("button", "Buy"));
+    let other = at("button", "Other");
+    let stopped = |r: &Value, ran: i64, why: &str| {
+        let run = &r["structuredContent"]["run"];
+        assert_eq!(run["ran"], ran, "{r}");
+        assert_eq!(run["stopped"], why, "{r}");
+        assert_eq!(run["not_run"].as_array().map(Vec::len), Some(1), "{r}");
+        let text = r["content"][0]["text"].as_str().unwrap_or_default();
+        assert!(text.contains(&format!("not run: click {other}")), "{text}");
+    };
+    // The required name is missing: the form is not sent.
+    let r = s.call(
+        "browser_act",
+        json!({"steps": [format!("type {mail} \"a@x.test\""), format!("click {buy}"), format!("click {other}")]}),
+    );
+    stopped(&r, 2, "the form was not sent");
+    // A step that fails tells what ran and what did not, with the page as it is.
+    let r = s.call(
+        "browser_act",
+        json!({"steps": [format!("type {mail} \"b@x.test\""), "click e999", format!("click {other}")]}),
+    );
+    assert_eq!(r["isError"], true, "{r}");
+    let text = r["content"][0]["text"].as_str().unwrap_or_default();
+    assert!(text.starts_with("error: step 2 of 3 failed:"), "{text}");
+    assert!(
+        text.contains("b@x.test") && text.contains("not run: click"),
+        "{text}"
+    );
+    // A new page.
+    let name = at("textbox", "Name");
+    let land = at("combobox", "Land");
+    let r = s.call(
+        "browser_act",
+        json!({"steps": [
+            format!("type {name} Ada"), format!("type {mail} \"ada@x.test\""),
+            format!("select {land} Germany"), format!("click {buy}"), format!("click {other}")]}),
+    );
+    stopped(&r, 4, "another page loaded");
+    // Nothing runs when one step cannot be read, or there are too many.
+    for (steps, says) in [
+        (json!(["press Enter", "fly e1"]), "step 2: unknown action"),
+        (json!(vec!["press Tab"; 17]), "1 to 16 steps, not 17"),
+        (json!(["wait 50000", "wait 50000"]), "at most 60000 ms"),
+        (json!(["eval 1+1"]), "eval is not enabled"),
+        (json!([]), "1 to 16 steps"),
+    ] {
+        let r = s.call("browser_act", json!({"steps": steps}));
+        let text = r["content"][0]["text"].as_str().unwrap_or_default();
+        assert!(r["isError"] == true && text.contains(says), "{text}");
+    }
+}
+
+/// A refused write ends the run, and its query is not repeated; one tool set does not reach
+/// into another.
+#[test]
+fn a_refused_step_ends_the_run() {
+    let (mut s, view) = shop("run-refused", &["--read-origin", "https://p.test"]);
+    let save = find(&view, "button", "Save");
+    let other = find(&view, "button", "Other");
+    let r = s.call(
+        "browser_act",
+        json!({"steps": [format!("click {save}"), format!("click {other}")]}),
+    );
+    let why = r["structuredContent"]["run"]["stopped"].as_str();
+    let why = why.unwrap_or_else(|| panic!("{r}"));
+    assert!(why.starts_with("POST \"p.test/save\" refused"), "{why}");
+    let text = r["content"][0]["text"].as_str().unwrap_or_default();
+    assert!(!text.contains("s3cret"), "{text}");
+
+    let (mut s, _) = shop("run-tools", &["--no-sandbox", "--tools", "open,act"]);
+    let r = s.call("browser_act", json!({"steps": ["tool search {}"]}));
+    assert!(
+        r["message"]
+            .as_str()
+            .is_some_and(|m| m.contains("browser_call_tool is not enabled")),
+        "{r}"
+    );
+}
+
+#[test]
+fn an_expectation_takes_the_time_it_needs() {
+    for extra in [&[][..], &["--no-sandbox"]] {
+        let (mut s, view) = shop("expect-late", extra);
+        let at = |name: &str| find(&view, "button", name);
+        // 3 s on the page's clock.
+        let r = s.call(
+            "browser_click",
+            json!({"ref": at("Load"), "expect": ["see \"Loaded at last\""]}),
+        );
+        assert_ne!(r["isError"], true, "{r}");
+        let obs = r["structuredContent"]["observation"]
+            .as_str()
+            .unwrap_or_default();
+        assert!(obs.contains("Loaded at last"), "{obs}");
+        // The time belongs to the click: undoing the last step undoes both.
+        let back = s.text("browser_reset", json!({}));
+        assert!(back.contains("reset to step 0"), "{back}");
+        assert!(!back.contains("Loaded at last"), "{back}");
+        // `wait` with an expectation ends when it holds, not before.
+        s.call("browser_click", json!({"ref": at("Load")}));
+        let r = s.call(
+            "browser_wait",
+            json!({"ms": 60000, "expect": ["see \"Loaded at last\""]}),
+        );
+        assert_ne!(r["isError"], true, "{r}");
+        let ms = r["structuredContent"]["outcome"]["settled"]["virtual_ms"].as_u64();
+        assert!(ms.is_some_and(|ms| ms < 6000), "{r}");
+        // What never comes ends after 5 s, also on a page that never rests.
+        s.call("browser_click", json!({"ref": at("Tick")}));
+        let r = s.call(
+            "browser_click",
+            json!({"ref": at("Other"), "expect": ["see \"Unicorn\""]}),
+        );
+        assert_eq!(r["isError"], true, "{r}");
+        let ms = r["structuredContent"]["outcome"]["settled"]["virtual_ms"].as_u64();
+        assert!(ms.is_some_and(|ms| ms < 11_000), "{r}");
+    }
 }

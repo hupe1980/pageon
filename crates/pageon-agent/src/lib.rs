@@ -223,6 +223,14 @@ pub enum SectionError {
     Ambiguous,
 }
 
+/// A table row, list item or article, as `find` reads it.
+struct Entry {
+    /// Its text, in the list of contexts.
+    context: usize,
+    /// How well each word of the query matches it.
+    hits: Vec<u8>,
+}
+
 impl Episode {
     /// A new episode.
     pub fn new(budget: Budget, mode: Mode) -> Self {
@@ -343,7 +351,7 @@ impl Episode {
         let body = match (&self.last, self.mode) {
             (Some(last), Mode::Diff) if !self.table.refs_reset() => {
                 let ops = diff::diff(last, &fitted);
-                let d = diff::render(prev_version, self.version, &ops, last);
+                let d = diff::render(prev_version, self.version, &ops, last, &lines);
                 let full_text = full(false);
                 if (self.budget.count(&d) as f64)
                     > DIFF_FALLBACK * self.budget.count(&full_text) as f64
@@ -459,7 +467,8 @@ impl Episode {
     }
 
     /// Search roles, names, displayed values, states and nearby text. Elements named by
-    /// every word rank first, then all-word matches that need the text before them, then
+    /// every word rank first, then all-word matches that need the text around them (their row
+    /// or list item, else the line before, and the heading), then
     /// direct hits, exact words, visibility and document order. Duplicate names keep their position and context.
     pub fn find(&mut self, capture: &Capture, query: &str, limit: usize) -> String {
         let page = Page::build(capture);
@@ -542,7 +551,11 @@ impl Episode {
             .collect();
         let mut scored = Vec::new();
 
+        // What stands around an element: its row or list item, else the line before it.
         let mut contexts: Vec<String> = Vec::new();
+        let mut entries: std::collections::HashMap<(usize, usize), Option<Entry>> =
+            std::collections::HashMap::new();
+        let mut in_entry = vec![false; lines.len()];
         let mut context = None;
         let mut context_of = vec![None; lines.len()];
         let mut groups: std::collections::HashMap<(&str, &str), Vec<usize>> =
@@ -603,6 +616,45 @@ impl Episode {
                         (words, hits.iter().map(|&h| usize::from(h)).sum::<usize>())
                     };
                     let page = &page.frames[frame];
+                    let entry = ax::entry_around(page, id).and_then(|at| {
+                        entries
+                            .entry((frame, at))
+                            .or_insert_with(|| {
+                                let text = ax::entry_text(page, at);
+                                if text.is_empty() {
+                                    return None;
+                                }
+                                let mut hits = vec![0u8; terms.len()];
+                                classify(&text.to_lowercase(), &mut hits);
+                                contexts.push(text);
+                                Some(Entry {
+                                    context: contexts.len() - 1,
+                                    hits,
+                                })
+                            })
+                            .as_ref()
+                            // A link that is all its item says has nothing around it.
+                            .filter(|e| contexts[e.context] != name)
+                    });
+                    if let Some(e) = entry {
+                        context_of[i] = Some(e.context);
+                        in_entry[i] = true;
+                    }
+                    let mut around = entry.map_or(&previous, |e| &e.hits).clone();
+                    // A labelled group adds its name, and is quoted when the query names it.
+                    if entry.is_none()
+                        && let Some(group) = ax::group_around(page, id)
+                    {
+                        classify(&group.to_lowercase(), &mut inside);
+                        if inside.iter().any(|&h| h > 0) {
+                            for (a, &h) in around.iter_mut().zip(&inside) {
+                                *a = (*a).max(h);
+                            }
+                            context_of[i] = Some(contexts.len());
+                            in_entry[i] = true;
+                            contexts.push(group);
+                        }
+                    }
                     let backend = page.ax[id].backend_dom_node_id;
                     let node = backend.and_then(|b| page.by_backend.get(&b));
                     for &item in node.map_or(&[][..], |&d| &page.dom[d].holds) {
@@ -614,13 +666,13 @@ impl Episode {
                     }
                     let (mut matched, mut direct, mut exact) = (0, 0, 0);
                     for (n, &hit) in hits.iter().enumerate() {
-                        let best = hit.max(previous[n]).max(title[n]);
+                        let best = hit.max(around[n]).max(title[n]);
                         matched += usize::from(best > 0);
                         direct += usize::from(hit > 0);
                         exact += usize::from(best == 2);
                     }
                     if matched > 0 {
-                        // Named by every word itself, or only with the line or heading before it.
+                        // Named by every word itself, or only with what stands around it.
                         let own = direct == terms.len();
                         let complete = matched == terms.len();
                         named += usize::from(own);
@@ -659,7 +711,7 @@ impl Episode {
                 }
             } else {
                 format!(
-                    "find {q}: {named} named by all words, {} with the text before them, {} with some; the best {} (by the words of each element's role, name, value and states, then the line and heading before it)",
+                    "find {q}: {named} named by all words, {} with the text around them, {} with some; the best {} (by the words of each element, then of its row or the line before it, and its heading)",
                     all - named,
                     total - all,
                     total.min(limit)
@@ -687,8 +739,9 @@ impl Episode {
                     .all(|&j| context_at(j) != here);
             match here.filter(|_| distinct) {
                 Some(c) => out.push_str(&format!(
-                    " ({k} of {}, under {})",
+                    " ({k} of {}, {} {})",
                     group.len(),
+                    if in_entry[i] { "in" } else { "under" },
                     quote::quote(&quote::clip(c, 40))
                 )),
                 None => out.push_str(&format!(" ({k} of {})", group.len())),

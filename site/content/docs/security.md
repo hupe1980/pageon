@@ -102,7 +102,7 @@ Once the agent has acted on a site, every write of its pages and frames needs a 
 
 ### When a page needs a held request {#held}
 
-`held:SITE` in the [header of a view](@/docs/views.md#the-header) names the sites whose requests were refused; an action's outcome names those it asked in vain. Some pages load results with a `POST` that nothing marks as a read. To let it through, name every origin the page needs, since origin sets hold for all requests, and decide about the writes:
+`held:SITE` in the [header of a view](@/docs/views.md#the-header) names the sites whose requests were refused; an action's outcome names each refused request (`POST "algolia.net/query" held`). Some pages load results with a `POST` that nothing marks as a read. To let it through, name every origin the page needs, since origin sets hold for all requests, and decide about the writes:
 
 ```sh
 pageon open "https://news.example/search?q=rust" --origin https://news.example \
