@@ -295,7 +295,7 @@ fn an_agent_opens_a_popover_menu() {
     );
     // The open popover covers what is under it: a click there is refused as covered.
     let save = find(&view, "button", "Save");
-    let boxes = tab.document().boxes(pageon::Viewport::default());
+    let boxes = tab.document().boxes();
     let covered = boxes.lines().any(|l| l.contains("covered-by:div"));
     let clicked = tab.act(pageon::Action::Click(save));
     assert!(covered || clicked.is_ok(), "{boxes}");

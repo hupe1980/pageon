@@ -47,11 +47,7 @@ fn media_and_document_domain_answer_as_chrome_without_codecs() {
     let failed: Vec<_> = results.iter().filter(|(_, v)| **v != true).collect();
     assert!(failed.is_empty(), "{failed:?}");
     assert_eq!(results.len(), 9, "{results:?}");
-    let errors = tab.view(
-        pageon::Dump::Errors,
-        pageon::Viewport::default(),
-        pageon::Budget::o200k(4000),
-    );
+    let errors = tab.view(pageon::Dump::Errors, pageon::Budget::o200k(4000));
     assert!(!errors.contains("exception"), "{errors}");
 }
 

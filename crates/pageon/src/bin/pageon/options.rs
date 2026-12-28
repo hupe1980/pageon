@@ -87,9 +87,13 @@ pub struct NetworkArgs {
 pub struct SessionArgs {
     #[command(flatten)]
     pub network: NetworkArgs,
-    /// Default answer to confirm and prompt during this session.
-    #[arg(long, default_value="dismiss",value_parser=["accept","dismiss"])]
-    pub dialogs: String,
+    /// The size of the window, for scripts, layout and screenshots, e.g. 390x844 for a phone.
+    /// `resize 390x844` changes it in an open tab [default: 1280x720].
+    #[arg(long, value_name = "WxH")]
+    pub viewport: Option<pageon::Viewport>,
+    /// Default answer to confirm and prompt during this session [default: dismiss].
+    #[arg(long, value_parser = ["accept", "dismiss"])]
+    pub dialogs: Option<String>,
     /// Look up offline fixtures by method and URL (accepts v1). Use pageon replay for step validation.
     #[arg(long, value_name = "FILE", conflicts_with_all = ["record", "proxy", "state_dir", "convert"])]
     pub replay: Option<PathBuf>,
@@ -376,12 +380,13 @@ impl SessionArgs {
         check(&config, output)?;
         Ok(Prepared {
             options: LoadOptions {
-                dialogs: if self.dialogs == "accept" {
+                dialogs: if self.dialogs.as_deref() == Some("accept") {
                     pageon::DialogPolicy::Accept
                 } else {
                     pageon::DialogPolicy::Dismiss
                 },
                 allow_files: self.allow_files,
+                viewport: self.viewport.unwrap_or_default(),
                 ..self.network.load()
             },
             config,

@@ -13,7 +13,7 @@ use std::sync::{Arc, Mutex};
 use common::*;
 use pageon::{
     Action, Budget, Dump, Live, LoadError, LoadOptions, Mode, Recording, Replay, RequestOutcome,
-    Sandbox, SandboxOptions, Secret, Secrets, Session, Viewport,
+    Sandbox, SandboxOptions, Secret, Secrets, Session,
 };
 use pageon_env::{Env, NetError, Request, Response};
 use serde_json::{Value, json};
@@ -508,7 +508,7 @@ fn secrets_are_redacted_session_wide() {
     let tab = session
         .open("https://shop.test/account", LoadOptions::default())
         .unwrap_or_else(|e| panic!("{e}"));
-    let view = tab.view(Dump::Text, Viewport::default(), Budget::o200k(4000));
+    let view = tab.view(Dump::Text, Budget::o200k(4000));
     assert!(
         !view.contains(PASSWORD) && view.contains("secret://shop"),
         "{view}"
@@ -662,7 +662,6 @@ fn clipped_text_is_marked_hidden_and_left_out_of_markdown() {
     let md = tab
         .view(
             Dump::Markdown(pageon::MarkdownOptions::default()),
-            Viewport::default(),
             Budget::o200k(4000),
         )
         .unwrap_or_else(|e| panic!("{e}"));
@@ -763,11 +762,7 @@ fn a_tree_a_script_builds_as_deep_as_it_likes_is_read() {
         .unwrap_or_else(|e| panic!("{e}"));
     for dump in [Dump::Text, Dump::Markdown(Default::default()), Dump::Ax] {
         let view = tab
-            .view(
-                dump,
-                pageon::Viewport::default(),
-                pageon::Budget::o200k(4000),
-            )
+            .view(dump, pageon::Budget::o200k(4000))
             .unwrap_or_else(|e| panic!("{e}"));
         assert!(view.contains("Top"), "{view}");
         assert!(

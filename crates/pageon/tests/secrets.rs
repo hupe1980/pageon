@@ -6,7 +6,7 @@ mod common;
 use common::*;
 use pageon::{
     Action, ActionError, Budget, Dump, LoadOptions, Mode, Recording, Replay, Sandbox,
-    SandboxOptions, Secret, Secrets, Session, Viewport,
+    SandboxOptions, Secret, Secrets, Session,
 };
 use pageon_env::Env;
 
@@ -73,7 +73,7 @@ fn secrets_reach_the_server_and_nothing_else() {
         seen.push(format!("{o:?}"));
         seen.push(tab.observe());
     }
-    let console = tab.view(Dump::Console, Viewport::default(), Budget::o200k(100));
+    let console = tab.view(Dump::Console, Budget::o200k(100));
     assert!(
         console.contains("secret://shop") && !console.contains(PASSWORD),
         "{console}"
@@ -109,7 +109,7 @@ fn secrets_reach_the_server_and_nothing_else() {
         Dump::Requests,
         Dump::Errors,
     ] {
-        seen.push(tab.view(kind, Viewport::default(), Budget::o200k(4000)));
+        seen.push(tab.view(kind, Budget::o200k(4000)));
     }
     seen.push(tab.status_line());
     seen.push(tab.observe());
@@ -323,7 +323,7 @@ fn diagnostics_redact_before_quoting_or_clipping() {
         .unwrap_or_else(|e| panic!("{e}"));
     assert!(!format!("{action:?}").contains("PREFIX_77"));
     for mode in [Dump::Console, Dump::Errors] {
-        let view = tab.view(mode, Viewport::default(), Budget::o200k(1000));
+        let view = tab.view(mode, Budget::o200k(1000));
         assert!(
             view.contains("secret://key")
                 && !view.contains("PREFIX_77")
@@ -382,7 +382,7 @@ fn no_part_of_a_long_page_holds_half_a_secret() {
                 ..Default::default()
             }),
         ] {
-            let part = tab.view(kind, Viewport::default(), Budget::o200k(120 + from % 50));
+            let part = tab.view(kind, Budget::o200k(120 + from % 50));
             assert!(part.contains("secret://shop"), "{from}: {part}");
             for piece in ["hunter", "ter2", "very", "-secret"] {
                 assert!(!part.contains(piece), "{from}: {piece} in {part}");

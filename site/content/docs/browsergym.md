@@ -35,6 +35,9 @@ obs, reward, done, *_ = env.step("click('e1')")
   attribute or a variable, runs nothing and comes back in `last_action_error`, so a model that a
   page has hijacked cannot run code on your machine.
 
+- **The task's window.** A page opens in the size its task asks for (500×320 for MiniWoB), or in
+  that of `gym.make(..., viewport={"width": 1280, "height": 720})`.
+
 ## Actions
 
 | Action | On pageon |

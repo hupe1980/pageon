@@ -169,6 +169,23 @@ def test_state_is_saved_on_close(shop: Path, tmp_path: Path) -> None:
         assert "Shop" in browser.open("https://shop.test/").opened.observation
 
 
+def test_the_size_of_the_window(shop: Path, tmp_path: Path) -> None:
+    def size(tab: pageon.Tab) -> tuple[int, int]:
+        path = tmp_path / "shot.png"
+        tab.screenshot().save(path)
+        head = path.read_bytes()[16:24]
+        return int.from_bytes(head[:4], "big"), int.from_bytes(head[4:], "big")
+
+    with Browser(replay=shop, viewport=(390, 844), binary=BIN) as browser:
+        tab = browser.open("https://shop.test/")
+        assert " viewport:390x844 " in tab.opened.observation
+        assert size(tab) == (390, 844)
+        tab.resize(1000, 500)
+        assert size(tab) == (1000, 500)
+        with pytest.raises(ActionError, match="1 to 16384 px"):
+            tab.resize(0, 500)
+
+
 @pytest.mark.parametrize("sandbox", [True, False])
 def test_screenshots(shop: Path, sandbox: bool, tmp_path: Path) -> None:
     with Browser(replay=shop, sandbox=sandbox, binary=BIN) as browser:

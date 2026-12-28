@@ -164,7 +164,7 @@ Screenshot options: `--screenshot FILE` (`.png`, `.jpg`), `--full-page`, `--mark
 
 | Command | Its own options |
 | --- | --- |
-| `fetch` | `--dump`, `--extract SCHEMA` ([records](@/docs/extract.md#extract-with-a-schema) instead of a dump), `--act`, `--expect`, `--viewport WxH` (for `--dump ax`, `boxes` and `markdown`), `--prefer-markdown`, `--whole-page` (with `--dump markdown`: scrolled through first so lazy content loads, with navigation, header, footer and asides), `--hidden` (with `--dump markdown`: also [what the page does not show](@/docs/views.md#what-the-page-hides)), `--approve`, screenshot options |
+| `fetch` | `--dump`, `--extract SCHEMA` ([records](@/docs/extract.md#extract-with-a-schema) instead of a dump), `--act`, `--expect`, `--prefer-markdown`, `--whole-page` (with `--dump markdown`: scrolled through first so lazy content loads, with navigation, header, footer and asides), `--hidden` (with `--dump markdown`: also [what the page does not show](@/docs/views.md#what-the-page-hides)), `--approve`, screenshot options |
 | `replay` | `--to N`, `--live`, `--approve`, `--trace FILE`, `--report` (what each step cost) |
 | `mcp` | `--local ADDRESS`, `--http [PORT]`, `--allow-origin`, `--otlp URL`, `--detail full\|compact`, `--allow-javascript-exec`, `--tools SET` ([tool groups](@/docs/mcp.md#tools)), `--crawl-dir DIR`, `--crawl-identity FILE`, `--ui`, `--approve` (viewer) or `--approve=client` ([the MCP client asks](@/docs/security.md#in-the-mcp-client)), `--sign-in FILE` |
 | `workflow run` | `--param NAME=VALUE`, `--approve` |
@@ -221,6 +221,7 @@ Saves one site as Markdown, politely and within limits (`--limit` 100, `--depth`
 | `--read-origin ORIGIN` | An origin the task may only read |
 | `--approve` | Ask on the terminal before every write (`fetch`, `replay --live`, `workflow run`) |
 | `--block FILE` | Do not send the requests an [ad block list](@/docs/security.md#block-ads-and-trackers) names, such as EasyList. Repeat for more lists |
+| `--viewport 390x844` | The [size of the window](@/docs/actions.md#window-size), 1280x720 by default |
 | `--dialogs accept` | Accept `confirm` and `prompt` dialogs by default instead of dismissing them |
 | `--guard COMMAND` | Ask a program about requests ([guard](@/docs/security.md#guard)) |
 | `--convert TYPE=COMMAND` | Read opened files of a type, such as `audio/*`, with a [program](@/docs/documents.md#converters) that prints Markdown. Repeat for more types |

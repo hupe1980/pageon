@@ -86,14 +86,9 @@ impl<E: Env> RemoteTab<'_, E> {
             .crop_tab(self.id, reference, margin, format, scale)
     }
 
-    /// A view at a viewport and budget (see [`crate::Tab::view`]).
-    pub fn view(
-        &mut self,
-        kind: Dump,
-        viewport: Viewport,
-        budget: Budget,
-    ) -> Result<String, SandboxError> {
-        self.sandbox.view_tab(self.id, kind, viewport, budget)
+    /// A view within a budget (see [`crate::Tab::view`]).
+    pub fn view(&mut self, kind: Dump, budget: Budget) -> Result<String, SandboxError> {
+        self.sandbox.view_tab(self.id, kind, budget)
     }
 
     /// What `actions` would do here, without doing it: see

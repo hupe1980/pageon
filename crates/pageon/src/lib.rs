@@ -170,9 +170,8 @@ pub struct Document {
     /// The last layout and the hash of what it was made from: views and actions between
     /// changes share it, and a changed page reuses its parsed sheets.
     pub(crate) laid_out: std::cell::RefCell<Option<(u64, Rc<Layout>)>>,
-    /// A frame's window: the content box of its `<iframe>` (`None`: a top-level document,
-    /// laid out at the size a view asks for).
-    pub(crate) window: std::cell::Cell<Option<Viewport>>,
+    /// The size of its window: the tab's, or the content box of its `<iframe>`.
+    pub(crate) window: std::cell::Cell<Viewport>,
     /// The last capture and what it was made from: actions and views between changes share it.
     pub(crate) captured: std::cell::RefCell<Option<(capture::Key, Rc<Capture>)>>,
 }
@@ -456,9 +455,9 @@ pub enum Dump {
     Html,
     /// Indented element outline with key attributes and quoted text.
     Tree,
-    /// Element outline with boxes and flags at the default viewport (see [`Document::boxes`]).
+    /// Element outline with boxes and flags (see [`Document::boxes`]).
     Boxes,
-    /// The agent view at the default viewport and a 4,000-token budget (see [`Document::ax`]).
+    /// The agent view, 4,000 tokens unless told otherwise (see [`Document::ax`]).
     Ax,
     /// The page as Markdown, same defaults (see [`Document::markdown`]).
     Markdown(MarkdownOptions),
@@ -613,19 +612,19 @@ impl Document {
         match kind {
             Dump::Text => {
                 let flat = self.flat_dom();
-                let layout = self.layout(Viewport::default());
+                let layout = self.layout();
                 flat.text_with(
                     flat.root(),
                     |id| layout.stands_apart(id),
                     |id| markdown::seen(&layout, &flat, id),
                 )
             }
-            Dump::TextPart(_) => self.view(kind, Viewport::default(), Budget::o200k(4000)),
+            Dump::TextPart(_) => self.view(kind, Budget::o200k(4000)),
             Dump::Html => self.dom.to_html(self.dom.root()),
             Dump::Tree => self.dom.tree(self.dom.root()),
-            Dump::Boxes => self.boxes(Viewport::default()),
-            Dump::Ax => self.ax(Viewport::default(), Budget::o200k(4000)),
-            Dump::Markdown(_) => self.view(kind, Viewport::default(), Budget::o200k(4000)),
+            Dump::Boxes => self.boxes(),
+            Dump::Ax => self.ax(Budget::o200k(4000)),
+            Dump::Markdown(_) => self.view(kind, Budget::o200k(4000)),
             // Only the live tab has the vault context to redact console messages.
             Dump::Console => "console requires a live tab".into(),
             Dump::Layouts => "layouts requires a live tab".into(),
@@ -652,13 +651,13 @@ impl Document {
         }
     }
 
-    /// A view at a viewport and token budget (`boxes`, `ax`, `markdown` and `TextPart` use them; the
-    /// other dumps ignore them).
-    pub fn view(&self, kind: Dump, viewport: Viewport, budget: Budget) -> String {
+    /// A view within a token budget (`ax`, `markdown`, `data` and `TextPart` use it; the other
+    /// dumps are complete).
+    pub fn view(&self, kind: Dump, budget: Budget) -> String {
         match kind {
-            Dump::Boxes => self.boxes(viewport),
-            Dump::Ax => self.ax(viewport, budget),
-            Dump::Markdown(o) => markdown::render(self, viewport, budget, None, o, &|s| s),
+            Dump::Boxes => self.boxes(),
+            Dump::Ax => self.ax(budget),
+            Dump::Markdown(o) => markdown::render(self, budget, None, o, &|s| s),
             Dump::TextPart(from) => markdown::text_part(&self.dump(Dump::Text), budget, from),
             Dump::Data => data::page_data(self, budget).to_string(),
             other => self.dump(other),
@@ -742,20 +741,20 @@ impl Document {
     }
 
     /// The page state the agent views read (DOM, layout and accessibility tree of every frame),
-    /// laid out at `viewport`. Feed it to an [`Episode`] for refs that persist across steps and
+    /// laid out in its window. Feed it to an [`Episode`] for refs that persist across steps and
     /// for diffs. Asked again of an unchanged page, it is the same one.
-    pub fn capture(&self, viewport: Viewport) -> Rc<Capture> {
-        let key = capture::Key::of(self, viewport);
+    pub fn capture(&self) -> Rc<Capture> {
+        let key = capture::Key::of(self);
         let kept = self.captured.borrow_mut().take();
         let c = match kept.filter(|(k, _)| *k == key) {
             Some((_, c)) => {
                 debug_assert!(
-                    capture::same(&c, &capture::build(self, viewport)),
+                    capture::same(&c, &capture::build(self)),
                     "a kept capture is not the page's"
                 );
                 c
             }
-            None => Rc::new(capture::build(self, viewport)),
+            None => Rc::new(capture::build(self)),
         };
         *self.captured.borrow_mut() = Some((key, c.clone()));
         c
@@ -763,14 +762,14 @@ impl Document {
 
     /// The agent view: landmarks, headings, quoted text and actionable elements with refs, cut to
     /// `budget` (AX format 2).
-    pub fn ax(&self, viewport: Viewport, budget: Budget) -> String {
-        pageon_agent::ax(&self.capture(viewport), budget)
+    pub fn ax(&self, budget: Budget) -> String {
+        pageon_agent::ax(&self.capture(), budget)
     }
 
     /// Visible main content with compact reference labels matching [`Document::ax`]. Other
     /// [`MarkdownOptions`] go through [`Document::view`].
-    pub fn markdown(&self, viewport: Viewport, budget: Budget) -> String {
-        self.view(Dump::Markdown(MarkdownOptions::default()), viewport, budget)
+    pub fn markdown(&self, budget: Budget) -> String {
+        self.view(Dump::Markdown(MarkdownOptions::default()), budget)
     }
 
     /// The node a [`Target`] (from [`Episode::resolve`]) points at: the frame index (`0` = this
@@ -804,10 +803,21 @@ impl Document {
         engine.realm(live.realm)?.layout_of(&self.dom, viewport)
     }
 
-    /// Styles and lays out the document at `viewport` (stylesheets loaded with the page apply).
+    /// The size of the document's window.
+    pub fn window(&self) -> Viewport {
+        self.window.get()
+    }
+
+    /// Gives a document without a tab a window of another size (its scripts have run). In a
+    /// tab, [`Action::Resize`] tells the page too.
+    pub fn set_window(&self, window: Viewport) {
+        self.window.set(window);
+    }
+
+    /// Styles and lays out the document in its window (stylesheets loaded with the page apply).
     /// While its scripts run and have not changed it, this is the layout they measure with.
-    pub fn layout(&self, viewport: Viewport) -> Rc<Layout> {
-        let viewport = self.window.get().unwrap_or(viewport);
+    pub fn layout(&self) -> Rc<Layout> {
+        let viewport = self.window.get();
         if let Some(l) = self.live_layout(viewport) {
             // Kept twice, the scripts' next layout could not take this one over.
             self.laid_out.borrow_mut().take();
@@ -873,8 +883,8 @@ impl Document {
 
     /// The element outline with boxes (`x,y w×h`, whole CSS px) and flags (`hidden`,
     /// `offscreen`, `covered-by:<tag>`); elements that are not rendered are omitted.
-    pub fn boxes(&self, viewport: Viewport) -> String {
-        boxes::dump(&self.dom, &self.layout(viewport))
+    pub fn boxes(&self) -> String {
+        boxes::dump(&self.dom, &self.layout())
     }
 
     /// The DOM as it renders: the composed tree when the page has shadow trees (same ids),

@@ -459,17 +459,9 @@ fn serve_on(input: Box<dyn BufRead>, output: Box<dyn Write>) -> Result<(), Strin
                 .get_mut(&tab)
                 .map(|t| json(&t.read(&read)))
                 .ok_or_else(|| no_tab(tab)),
-            Op::View {
-                tab,
-                kind,
-                width,
-                height,
-                budget,
-            } => tabs
+            Op::View { tab, kind, budget } => tabs
                 .get(&tab)
-                .map(|t| {
-                    serde_json::Value::String(t.view(kind, Viewport { width, height }, budget))
-                })
+                .map(|t| serde_json::Value::String(t.view(kind, budget)))
                 .ok_or_else(|| no_tab(tab)),
             Op::Screenshot { tab, options } => tabs
                 .get_mut(&tab)

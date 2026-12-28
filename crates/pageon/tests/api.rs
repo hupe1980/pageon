@@ -95,35 +95,31 @@ fn a_document_layout_is_shared_until_the_page_changes() {
             .unwrap_or_else(|| panic!("no #box"))
     };
     let id = find(&doc);
-    let vp = pageon::Viewport::default();
-    let a = doc.layout(vp);
-    let b = doc.layout(vp);
+    let a = doc.layout();
+    let b = doc.layout();
     assert!(std::rc::Rc::ptr_eq(&a, &b), "unchanged: the same layout");
     assert_eq!(a.box_of(id).map(|r| r.width), Some(100.0));
     let _ = doc
         .dom_mut()
         .set_attr(id, "style", "width:300px;height:10px");
-    let c = doc.layout(vp);
+    let c = doc.layout();
     assert!(!std::rc::Rc::ptr_eq(&a, &c), "changed: laid out again");
     assert_eq!(c.box_of(id).map(|r| r.width), Some(300.0));
-    let d = doc.layout(pageon::Viewport {
-        width: 800,
-        height: 600,
-    });
+    doc.set_window("800x600".parse().unwrap());
+    let d = doc.layout();
     assert!(
         !std::rc::Rc::ptr_eq(&c, &d),
-        "another viewport: laid out again"
+        "another window: laid out again"
     );
 }
 
 #[test]
 fn capture_title_tracks_the_first_document_title() {
-    let vp = pageon::Viewport::default();
     let mut doc = pageon::parse(
         "<title>  A\n &amp; B </title><title>Next</title><p>Body</p>",
         "https://a.test/",
     );
-    let first = doc.capture(vp);
+    let first = doc.capture();
     assert_eq!(first.title, "A & B");
     let title = doc
         .dom()
@@ -140,24 +136,23 @@ fn capture_title_tracks_the_first_document_title() {
     doc.dom_mut()
         .remove(title)
         .unwrap_or_else(|e| panic!("{e}"));
-    assert_eq!(doc.capture(vp).title, "Next");
+    assert_eq!(doc.capture().title, "Next");
     assert_eq!(first.title, "A & B");
 }
 
 #[test]
 fn capture_title_excludes_shadow_and_child_documents() {
-    let vp = pageon::Viewport::default();
     let doc = pageon::parse(
         "<x-card><template shadowrootmode=open><title>Shadow</title></template></x-card><title>Outer</title>",
         "https://a.test/",
     );
     assert!(doc.dom().has_shadow());
-    assert_eq!(doc.capture(vp).title, "Outer");
+    assert_eq!(doc.capture().title, "Outer");
     let child = pageon::parse(
         "<iframe srcdoc='<title>Child</title>'></iframe>",
         "https://a.test/",
     )
-    .capture(vp);
+    .capture();
     assert_eq!(child.frames.len(), 2);
     assert!(child.title.is_empty());
 }
@@ -166,6 +161,6 @@ fn capture_title_excludes_shadow_and_child_documents() {
 fn capture_title_preserves_the_accessible_name_byte_limit() {
     let html = format!("<title>{}🌍</title>", "a".repeat(65535));
     let doc = pageon::parse(&html, "https://a.test/");
-    let capture = doc.capture(pageon::Viewport::default());
+    let capture = doc.capture();
     assert_eq!(capture.title, "a".repeat(65535));
 }

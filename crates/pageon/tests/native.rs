@@ -10,7 +10,7 @@ use std::collections::HashMap;
 use std::path::PathBuf;
 
 use common::*;
-use pageon::{Budget, Episode, LoadOptions, Mode, Replay, Viewport};
+use pageon::{Budget, Episode, LoadOptions, Mode, Replay};
 use pageon_agent::Capture;
 
 /// Corpus pages compared with Chromium: the static ones and those built by script. `shadow-dom`
@@ -56,7 +56,7 @@ fn native(name: &str, budget: Budget) -> String {
         corpus_options(),
     )
     .unwrap_or_else(|e| panic!("{name}: {e}"));
-    doc.ax(Viewport::default(), budget)
+    doc.ax(budget)
 }
 
 /// Lines with refs replaced by `e#`, as a multiset.
@@ -234,7 +234,7 @@ fn third_party_frames_are_marked() {
     l.clock = (0..16).collect();
     let doc = pageon::load("https://a.test/", &Replay::new(l), LoadOptions::default())
         .unwrap_or_else(|e| panic!("{e}"));
-    let text = doc.ax(Viewport::default(), Budget::o200k(4000));
+    let text = doc.ax(Budget::o200k(4000));
     assert!(
         text.contains("== frame e1 https://pay.test third-party\n  button e2 \"Pay now\""),
         "{text}"
@@ -250,14 +250,14 @@ fn episodes_diff_native_observations() {
     html.push_str("<button id=\"remove\">Remove</button><button>Checkout</button></main>");
     let mut doc = pageon::parse(&html, "https://a.test/");
     let mut ep = Episode::new(Budget::o200k(4000), Mode::Diff);
-    let first = ep.observe(&doc.capture(Viewport::default()));
+    let first = ep.observe(&doc.capture());
     let checkout = first
         .lines()
         .find(|l| l.contains("\"Checkout\""))
         .unwrap_or_default()
         .to_string();
     let target = ep
-        .resolve("e22", &doc.capture(Viewport::default()))
+        .resolve("e22", &doc.capture())
         .unwrap_or_else(|e| panic!("{e:?}\n{first}"));
     let (frame, node) = doc
         .node_for(&target)
@@ -286,7 +286,7 @@ fn episodes_diff_native_observations() {
     doc.dom_mut()
         .set_text(status, "1 item")
         .unwrap_or_else(|e| panic!("{e}"));
-    let second = ep.observe(&doc.capture(Viewport::default()));
+    let second = ep.observe(&doc.capture());
     assert!(!second.contains("full:fallback"), "{second}");
     assert!(second.contains("1 item"), "{second}");
     assert!(
@@ -300,7 +300,7 @@ fn episodes_diff_native_observations() {
         .unwrap_or_default()
         .to_string();
     let after = ep
-        .resolve(&reference, &doc.capture(Viewport::default()))
+        .resolve(&reference, &doc.capture())
         .unwrap_or_else(|e| panic!("{e:?}"));
     let (_, node) = doc
         .node_for(&after)
@@ -311,7 +311,7 @@ fn episodes_diff_native_observations() {
 #[test]
 fn layout_failure_is_stated() {
     let doc = pageon::parse("<p>x</p>", "https://a.test/");
-    let mut cap = std::rc::Rc::unwrap_or_clone(doc.capture(Viewport::default()));
+    let mut cap = std::rc::Rc::unwrap_or_clone(doc.capture());
     // A capture marked as built without geometry announces it in the header.
     cap.extras.insert("layout".into(), "unavailable".into());
     let text = pageon_agent::ax(&cap, Budget::o200k(4000));
@@ -349,7 +349,7 @@ fn footer_counts_are_engine_owned_and_live_messages_survive() {
     )
     .unwrap_or_else(|e| panic!("{e}"));
     let budget = Budget::o200k(300);
-    let view = doc.ax(Viewport::default(), budget);
+    let view = doc.ax(budget);
     assert!(budget.count(&view) <= 300);
     assert!(view.contains(r#"alert "Payment failed""#), "{view}");
     assert!(view.contains(r#"status "Order saved""#), "{view}");
@@ -366,7 +366,7 @@ fn text_rows_inherit_their_own_parent_geometry_and_paint() {
         r#"<template>excluded</template><div style="opacity:.5;position:relative;z-index:3">first<span>inner</span>last</div><div>outside</div>"#,
         "https://a.test/",
     );
-    let capture = doc.capture(Viewport::default());
+    let capture = doc.capture();
     let snapshot = &capture.snapshots[0];
     let document = &snapshot.documents[0];
     let layout = &document.layout;
@@ -418,7 +418,7 @@ fn clipping_is_local_to_each_element_and_capture() {
             })
             .collect::<Vec<_>>()
     };
-    let before = doc.capture(Viewport::default());
+    let before = doc.capture();
     assert_eq!(
         visibility(&before),
         ["hidden", "hidden", "visible", "visible"]
@@ -426,7 +426,7 @@ fn clipping_is_local_to_each_element_and_capture() {
     let _ = doc.dom_mut().set_attr(wrappers[0], "style", "");
     let _ = doc.dom_mut().set_attr(wrappers[1], "style", clip);
     assert_eq!(
-        visibility(&doc.capture(Viewport::default())),
+        visibility(&doc.capture()),
         ["visible", "visible", "hidden", "hidden"]
     );
     assert_eq!(

@@ -378,8 +378,14 @@ pub fn header(
     } else {
         String::new()
     };
+    // A narrow window folds parts of a page away: the reader has to know it.
+    let window = if (v.width, v.height) == (1280.0, 720.0) {
+        String::new()
+    } else {
+        format!(" viewport:{}x{}", v.width.round(), v.height.round())
+    };
     let mut h = format!(
-        "@page v{version} {} {url} load:{}{scroll} budget:{budget}",
+        "@page v{version} {} {url} load:{}{window}{scroll} budget:{budget}",
         quote(&clip(&capture.title, MAX_NAME)),
         capture.load_state
     );

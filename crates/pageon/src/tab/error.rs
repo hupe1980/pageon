@@ -112,6 +112,8 @@ pub enum ActionError {
     InvalidKey(String),
     /// `back` or `forward` with no page there.
     NoHistory(String),
+    /// A point beyond the window of the tab: the point and the window's size.
+    OutsideWindow(String, crate::Viewport),
     /// Not supported.
     Unsupported(String),
     /// Password controls accept only named secrets or an empty replacement.
@@ -153,6 +155,7 @@ impl ActionError {
             Self::Unsupported(m) if m.starts_with("no page is open") => "no_page",
             Self::InvalidKey(_) => "invalid_key",
             Self::NoHistory(_) => "no_history",
+            Self::OutsideWindow(..) => "outside_window",
             Self::Unsupported(_) => "unsupported",
             Self::PasswordRequiresSecret => "password_requires_secret",
             Self::Secret(_) => "secret",
@@ -223,6 +226,9 @@ impl ActionError {
             Self::Navigation(e) => e.guidance_for(surface),
             Self::InvalidKey(_) => "check the key sequence and retry. No keys were sent".into(),
             Self::NoHistory(_) => Fix::Open.render(surface),
+            Self::OutsideWindow(..) => {
+                "take a new screenshot for the point, or scroll the page to it first".into()
+            }
             Self::Unsupported(_) => "use another action".into(),
             Self::ChallengeWidget(_) => Fix::Takeover.render(surface),
             Self::PasswordRequiresSecret => Fix::Password.render(surface),
@@ -279,6 +285,7 @@ impl fmt::Display for ActionError {
                 let page = if a == "back" { "earlier" } else { "later" };
                 write!(f, "there is no {page} page in this tab")
             }
+            Self::OutsideWindow(point, v) => write!(f, "{point} is outside the {v} window"),
             Self::Unsupported(w) => write!(f, "{w} is not supported"),
             Self::PasswordRequiresSecret => f.write_str("password entry requires a named secret"),
             Self::Secret(m) => write!(f, "secret refused: {m}"),

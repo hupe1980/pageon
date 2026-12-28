@@ -105,6 +105,7 @@ def arguments(
     *,
     sandbox: bool,
     dialogs: Literal["dismiss", "accept"],
+    viewport: tuple[int, int] | None,
     local: str | None,
     private_network: bool | Literal["loopback"],
     allow_files: bool,
@@ -170,6 +171,7 @@ def arguments(
         args.append("--deny-network")
     values: list[tuple[str, object]] = [
         ("--dialogs", dialogs),
+        ("--viewport", None if viewport is None else f"{viewport[0]}x{viewport[1]}"),
         ("--detail", detail),
         ("--timeout", f"{timeout_s}s"),
         ("--max-bytes", max_bytes),

@@ -128,14 +128,11 @@ impl<E: Env> Sandbox<E> {
         &mut self,
         id: u32,
         kind: Dump,
-        viewport: Viewport,
         budget: Budget,
     ) -> Result<String, SandboxError> {
         self.call(Op::View {
             tab: id,
             kind,
-            width: viewport.width,
-            height: viewport.height,
             budget,
         })
     }

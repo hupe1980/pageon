@@ -42,7 +42,7 @@ fn us1_fetch_renders_json() {
         ),
     ]));
     let doc = load(&env, "https://a.test/");
-    let ax = doc.ax(pageon::Viewport::default(), pageon::Budget::o200k(2000));
+    let ax = doc.ax(pageon::Budget::o200k(2000));
     assert!(ax.contains("Apples") && ax.contains("Pears"), "{ax}");
     assert!(doc.errors().is_empty(), "{:?}", doc.errors());
     let requests = doc.dump(pageon::Dump::Requests);

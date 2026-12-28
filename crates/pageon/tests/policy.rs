@@ -7,9 +7,7 @@ use std::cell::RefCell;
 use std::rc::Rc;
 
 use common::*;
-use pageon::{
-    Budget, Dump, LoadOptions, Policy, RequestOutcome, Sandbox, SandboxOptions, Session, Viewport,
-};
+use pageon::{Budget, Dump, LoadOptions, Policy, RequestOutcome, Sandbox, SandboxOptions, Session};
 
 /// A page that fetches `url` with `method` and shows the outcome.
 /// (`no-cors` for simple methods; CORS with a preflight for the others.)
@@ -88,10 +86,10 @@ fn policy_matrix_in_process_and_caged() {
                     .open("https://shop.test/", LoadOptions::default())
                     .unwrap_or_else(|e| panic!("{e}"));
                 let text = tab
-                    .view(Dump::Text, Viewport::default(), Budget::o200k(200))
+                    .view(Dump::Text, Budget::o200k(200))
                     .unwrap_or_else(|e| panic!("{e}"));
                 let log = tab
-                    .view(Dump::Requests, Viewport::default(), Budget::o200k(2000))
+                    .view(Dump::Requests, Budget::o200k(2000))
                     .unwrap_or_else(|e| panic!("{e}"));
                 (text, log)
             } else {
@@ -399,7 +397,7 @@ fn a_method_override_is_a_write() {
                 let mut sb = Sandbox::new(&env, options).unwrap_or_else(|e| panic!("{e}"));
                 sb.open("https://shop.test/", LoadOptions::default())
                     .unwrap_or_else(|e| panic!("{e}"))
-                    .view(Dump::Text, Viewport::default(), Budget::o200k(200))
+                    .view(Dump::Text, Budget::o200k(200))
                     .unwrap_or_else(|e| panic!("{e}"))
             } else {
                 Session::new(&env)

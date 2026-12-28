@@ -390,6 +390,12 @@ fn the_replay_command() {
     let (code, _, err) = pageon(&["replay", ep_s, "--to", "9"]);
     assert_eq!(code, 2);
     assert!(err.contains("steps 0 to 2"), "{err}");
+    // What the recording says is not taken from the command.
+    for option in [["--viewport", "390x844"], ["--dialogs", "accept"]] {
+        let (code, _, err) = pageon(&[&["replay", ep_s][..], &option].concat());
+        assert_eq!(code, 2);
+        assert!(err.contains(&format!("drop {}", option[0])), "{err}");
+    }
     // An edited page diverges at step 0, with the diff.
     let text = std::fs::read_to_string(&ep).unwrap_or_default();
     let edited = dir.join("edited.json");

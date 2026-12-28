@@ -145,6 +145,11 @@ export class Tab {
     return this.#act("browser_forward", {}, options);
   }
 
+  /** Gives the window another size, as `resize(390, 844)` for the layout of a phone. */
+  resize(width: number, height: number, options?: Omit<ActionOptions, "dialog">): Promise<Outcome> {
+    return this.#act("browser_act", { steps: [`resize ${width}x${height}`] }, options);
+  }
+
   /**
    * Goes back to an earlier step (unset: undoes the last one), exactly and without sending
    * anything again. Returns the observation there, with the refs of then.

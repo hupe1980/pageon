@@ -55,8 +55,6 @@ pub(crate) enum Op {
     View {
         tab: u32,
         kind: Dump,
-        width: u32,
-        height: u32,
         budget: crate::Budget,
     },
     Status {
@@ -394,8 +392,7 @@ mod tests {
             std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../bench/fixtures/pages");
         for name in ["checkout.html", "long-list.html", "modal-cover.html"] {
             let html = std::fs::read_to_string(dir.join(name)).unwrap();
-            let text = crate::parse(&html, "https://a.test/")
-                .ax(crate::Viewport::default(), crate::Budget::o200k(4000));
+            let text = crate::parse(&html, "https://a.test/").ax(crate::Budget::o200k(4000));
             let reply = FromContent::Done {
                 id: 1,
                 value: serde_json::Value::String(text.clone()),

@@ -4,8 +4,8 @@
 mod common;
 
 use common::*;
+use pageon::Session;
 use pageon::{Budget, Converter, Converters, Dump, LoadOptions, MarkdownOptions, Mode, Replay};
-use pageon::{Session, Viewport};
 use pageon_env::Env;
 
 const TALK: &str = "<h1>Talk</h1><video controls src=t.mp4 title=Keynote>\
@@ -22,7 +22,6 @@ fn views<E: Env>(session: &Session<E>, url: &str) -> (String, String) {
     let ax = tab.observe();
     let md = tab.view(
         Dump::Markdown(MarkdownOptions::default()),
-        Viewport::default(),
         Budget::o200k(4000),
     );
     (ax, md)
@@ -102,7 +101,7 @@ fn a_player_takes_the_space_of_its_controls() {
     let tab = session
         .open("https://a.test/", LoadOptions::default())
         .unwrap_or_else(|e| panic!("{e}"));
-    let boxes = tab.view(Dump::Boxes, Viewport::default(), Budget::o200k(4000));
+    let boxes = tab.view(Dump::Boxes, Budget::o200k(4000));
     assert!(boxes.contains("300×54"), "{boxes}");
 }
 

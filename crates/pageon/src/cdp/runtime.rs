@@ -792,7 +792,7 @@ impl<E: Env> Session<'_, E> {
                 let tab = &self.targets[ti].tab;
                 let b = tab
                     .frame_document(frame)
-                    .and_then(|d| d.layout(crate::Viewport::default()).client_rect(n))
+                    .and_then(|d| d.layout().client_rect(n))
                     .ok_or_else(|| CdpError::server("Could not compute content quads."))?;
                 // In top-level viewport coordinates: add the iframes' content-box origins.
                 let (ox, oy) = tab.frame_offset(frame);

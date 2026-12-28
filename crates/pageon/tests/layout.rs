@@ -3,7 +3,7 @@
 mod common;
 
 use common::*;
-use pageon::{LoadOptions, Replay, Viewport};
+use pageon::{LoadOptions, Replay};
 
 const LINKED: pageon::Dump = pageon::Dump::Markdown(pageon::MarkdownOptions {
     links: pageon::MarkdownLinks::Definitions,
@@ -46,10 +46,8 @@ fn boxes_dump_with_stylesheets_and_flags() {
         (doc.summary().stylesheets, doc.summary().stylesheets_failed),
         (1, 1)
     );
-    let boxes = doc.boxes(Viewport {
-        width: 800,
-        height: 600,
-    });
+    doc.set_window("800x600".parse().unwrap());
+    let boxes = doc.boxes();
     assert!(
         boxes.contains("h1 48,"),
         "external stylesheet applied:\n{boxes}"
@@ -71,7 +69,7 @@ fn boxes_are_deterministic() {
         LoadOptions::default(),
     )
     .unwrap_or_else(|e| panic!("{e}"))
-    .boxes(Viewport::default());
+    .boxes();
     for _ in 0..100 {
         let d = pageon::load(
             "https://a.test/",
@@ -79,7 +77,7 @@ fn boxes_are_deterministic() {
             LoadOptions::default(),
         )
         .unwrap_or_else(|e| panic!("{e}"));
-        assert_eq!(d.boxes(Viewport::default()), first);
+        assert_eq!(d.boxes(), first);
     }
 }
 
@@ -97,10 +95,8 @@ fn buttons_size_to_their_content() {
         LoadOptions::default(),
     )
     .unwrap_or_else(|e| panic!("{e}"));
-    let boxes = doc.boxes(Viewport {
-        width: 800,
-        height: 600,
-    });
+    doc.set_window("800x600".parse().unwrap());
+    let boxes = doc.boxes();
     let heights: Vec<&str> = boxes
         .lines()
         .filter(|l| l.trim_start().starts_with("button "))
@@ -144,10 +140,8 @@ fn stylesheets_apply_to_their_media_only() {
     ]);
     let doc = pageon::load("https://a.test/", &Replay::new(rec), LoadOptions::default())
         .unwrap_or_else(|e| panic!("{e}"));
-    let wide = doc.boxes(Viewport {
-        width: 1280,
-        height: 800,
-    });
+    doc.set_window("1280x800".parse().unwrap());
+    let wide = doc.boxes();
     let paragraphs = |boxes: &str| {
         boxes
             .lines()
@@ -160,10 +154,8 @@ fn stylesheets_apply_to_their_media_only() {
     );
     // `.wide` shows, `.late` is hidden by the sheet its onload swapped to all media.
     assert_eq!(paragraphs(&wide), 1, "{wide}");
-    let narrow = doc.boxes(Viewport {
-        width: 400,
-        height: 800,
-    });
+    doc.set_window("400x800".parse().unwrap());
+    let narrow = doc.boxes();
     assert_eq!(
         paragraphs(&narrow),
         0,
@@ -204,10 +196,10 @@ fn the_base_url_resolves_scripts_sheets_and_links() {
         LoadOptions::default(),
     )
     .unwrap_or_else(|e| panic!("{e}"));
-    let md = doc.markdown(Viewport::default(), pageon::Budget::o200k(4000));
+    let md = doc.markdown(pageon::Budget::o200k(4000));
     assert!(!md.contains("Hidden by the sheet"), "{md}");
     assert!(md.contains("Scripted https://a.test/app/next"), "{md}");
-    let links = doc.view(LINKED, Viewport::default(), pageon::Budget::o200k(4000));
+    let links = doc.view(LINKED, pageon::Budget::o200k(4000));
     assert!(links.contains("https://a.test/app/next"), "{links}");
 }
 
@@ -228,11 +220,7 @@ fn the_layouts_dump_names_each_cause() {
     let tab = s
         .open("https://causes.test/", pageon::LoadOptions::default())
         .unwrap_or_else(|e| panic!("{e}"));
-    let v = tab.view(
-        pageon::Dump::Layouts,
-        pageon::Viewport::default(),
-        pageon::Budget::o200k(4000),
-    );
+    let v = tab.view(pageon::Dump::Layouts, pageon::Budget::o200k(4000));
     let row = |name: &str| -> Vec<u64> {
         v.lines()
             .find(|l| l.split_whitespace().next() == Some(name))

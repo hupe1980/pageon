@@ -13,7 +13,7 @@ use pageon_dom::NodeId;
 use pageon_env::Env;
 use serde::{Deserialize, Serialize};
 
-use crate::{Budget, Dump, Tab, Viewport};
+use crate::{Budget, Dump, Tab};
 
 /// The view budget an agent gets by default (`pageon mcp`, `--budget`).
 pub const DEFAULT_BUDGET: usize = 4000;
@@ -89,12 +89,11 @@ pub struct PageFacts {
 
 /// Reads the facts of a tab's page, with secrets redacted.
 pub(crate) fn facts<E: Env>(tab: &mut Tab<'_, E>) -> PageFacts {
-    let viewport = Viewport::default();
     let all = Budget::o200k(1 << 24);
-    let capture = tab.doc.capture(viewport);
+    let capture = tab.doc.capture();
     let mut found = tab.episode.elements(&capture);
     found.retain(|e| e.control);
-    let layout = tab.doc.layout(viewport);
+    let layout = tab.doc.layout();
     let nodes: Vec<Option<(usize, NodeId)>> =
         found.iter().map(|e| tab.doc.node_for(&e.target)).collect();
     let elements: Vec<ElementFact> = found
@@ -123,11 +122,11 @@ pub(crate) fn facts<E: Env>(tab: &mut Tab<'_, E>) -> PageFacts {
             }
         })
         .collect();
-    let view = tab.view(Dump::Ax, viewport, all);
+    let view = tab.view(Dump::Ax, all);
     let source = tab.doc.source().map(str::to_string);
     let text = source
         .is_some()
-        .then(|| clip_bytes(tab.view(Dump::Text, viewport, all), 512 * 1024));
+        .then(|| clip_bytes(tab.view(Dump::Text, all), 512 * 1024));
     let errors = tab
         .doc
         .errors()
@@ -151,12 +150,10 @@ pub(crate) fn facts<E: Env>(tab: &mut Tab<'_, E>) -> PageFacts {
         forms,
         tools,
         view_tokens: count_tokens(&view),
-        markdown_tokens: count_tokens(&tab.view(
-            Dump::Markdown(crate::MarkdownOptions::default()),
-            viewport,
-            all,
-        )),
-        html_tokens: count_tokens(&tab.view(Dump::Html, viewport, all)),
+        markdown_tokens: count_tokens(
+            &tab.view(Dump::Markdown(crate::MarkdownOptions::default()), all),
+        ),
+        html_tokens: count_tokens(&tab.view(Dump::Html, all)),
         sections: sections(&view),
         layouts: tab
             .doc

@@ -174,6 +174,11 @@ pub enum Do {
     Back,
     /// History forward.
     Forward,
+    /// Give the window another size.
+    Resize {
+        /// Width and height.
+        viewport: crate::Viewport,
+    },
     /// Call a tool the page registered (WebMCP).
     Tool {
         /// The tool's name.
@@ -258,6 +263,7 @@ impl fmt::Display for Do {
             Self::Goto { url } => write!(f, "goto {url}"),
             Self::Back => f.write_str("back"),
             Self::Forward => f.write_str("forward"),
+            Self::Resize { viewport } => write!(f, "resize {viewport}"),
             Self::Scroll { target, by } => {
                 // As the action reads, with the locator in place of a ref.
                 let text = Action::Scroll {
@@ -450,6 +456,7 @@ pub fn compile(steps: &[Step]) -> Result<Workflow, String> {
             Action::Goto(url) => Do::Goto { url },
             Action::Back => Do::Back,
             Action::Forward => Do::Forward,
+            Action::Resize(viewport) => Do::Resize { viewport },
             Action::Scroll {
                 target,
                 by,
@@ -856,6 +863,7 @@ pub fn run(
             Do::Goto { url } => Action::Goto(substitute(url, &values)),
             Do::Back => Action::Back,
             Do::Forward => Action::Forward,
+            Do::Resize { viewport } => Action::Resize(*viewport),
             Do::Scroll { by, .. } => Action::Scroll {
                 point: None,
                 target: reference.clone(),

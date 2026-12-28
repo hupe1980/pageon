@@ -629,3 +629,29 @@ fn workflow_export_writes_a_playwright_test_or_nothing() {
     );
     assert!(!none.exists());
 }
+
+/// `--viewport` is the window of the page: its scripts, dumps and screenshots.
+#[test]
+fn the_viewport_is_the_window_of_the_page() {
+    let rec = file(
+        "viewport",
+        &site(vec![html(
+            "https://a.test/",
+            "<p id=o></p><script>o.textContent = innerWidth + ' wide'</script>",
+        )]),
+    );
+    let rec = rec.to_string_lossy();
+    let dir = tempfile::tempdir().unwrap();
+    let png = dir.path().join("a.png");
+    let png = png.to_string_lossy();
+    let page = ["fetch", "https://a.test/", "--replay", &rec, "--viewport"];
+    let (code, out, err) = run(&[&page[..], &["390x844", "--dump", "text"]].concat());
+    assert_eq!((code, out.trim()), (0, "390 wide"), "{err}");
+    let (code, _, err) = run(&[&page[..], &["390x844", "--screenshot", &png]].concat());
+    assert_eq!(code, 0, "{err}");
+    let bytes = std::fs::read(&*png).unwrap();
+    assert_eq!(bytes[16..24], [0, 0, 1, 134, 0, 0, 3, 76]);
+    let (code, _, err) = run(&[&page[..], &["0x5"]].concat());
+    assert_eq!(code, 2);
+    assert!(err.contains("1 to 16384 px"), "{err}");
+}

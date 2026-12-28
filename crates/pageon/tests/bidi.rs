@@ -866,3 +866,55 @@ fn http_only_cookies_set_over_bidi_are_the_brokers() {
         Some("sid=S3")
     );
 }
+
+/// `setViewport` sizes one tab, or every tab of the user context; `null` takes it back, and a
+/// command without `viewport` changes nothing.
+#[test]
+fn a_viewport_sizes_the_tabs_it_names() {
+    let env = shop();
+    let session = Session::new(&env);
+    let mut b = Bidi::started(&session);
+    let top = b.top();
+    let value =
+        |b: &mut Bidi<'_, _>, c: &str| b.eval(c, "innerWidth + 'x' + innerHeight")["value"].clone();
+    b.ok(
+        "browsingContext.setViewport",
+        json!({"context": top, "viewport": {"width": 390, "height": 844}}),
+    );
+    assert_eq!(value(&mut b, &top), "390x844");
+    b.ok("browsingContext.setViewport", json!({"context": top}));
+    assert_eq!(value(&mut b, &top), "390x844");
+    let w = b.ok("browser.getClientWindows", json!({}));
+    assert_eq!(w["clientWindows"][0]["width"], 390.0);
+    b.ok(
+        "browsingContext.setViewport",
+        json!({"context": top, "viewport": null}),
+    );
+    assert_eq!(value(&mut b, &top), "1280x720");
+    b.ok(
+        "browsingContext.setViewport",
+        json!({"userContexts": ["default"], "viewport": {"width": 500, "height": 400}}),
+    );
+    assert_eq!(value(&mut b, &top), "500x400");
+    let new = b.ok("browsingContext.create", json!({"type": "tab"}));
+    let new = new["context"].as_str().unwrap_or_default().to_string();
+    assert_eq!(value(&mut b, &new), "500x400");
+    for (params, code) in [
+        (json!({"viewport": null}), "invalid argument"),
+        (
+            json!({"context": top, "viewport": {"width": 5}}),
+            "invalid argument",
+        ),
+        (
+            json!({"context": top, "viewport": {"width": 0, "height": 5}}),
+            "unsupported operation",
+        ),
+        (
+            json!({"userContexts": ["other"], "viewport": null}),
+            "no such user context",
+        ),
+    ] {
+        let r = b.call("browsingContext.setViewport", params);
+        assert_eq!(r["error"], code, "{r}");
+    }
+}

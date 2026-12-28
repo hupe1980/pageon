@@ -180,6 +180,7 @@ impl<'s, E: Env> Tab<'s, E> {
     }
 
     pub(super) fn run(&mut self, action: &Action, out: &mut Outcome) -> Result<(), ActionError> {
+        self.in_window(action)?;
         match action {
             Action::WithDialog(inner, answer) => {
                 if answer.starts_with("secret://") || answer.len() > 4096 {
@@ -279,6 +280,14 @@ impl<'s, E: Env> Tab<'s, E> {
                     return Err(ActionError::NoHistory(action.to_string()));
                 };
                 self.traverse_to(i, true, out)
+            }
+            Action::Resize(window) => {
+                self.options.viewport = *window;
+                self.doc.window.set(*window);
+                let live = self.live(0)?;
+                let errors = self.frame_errors(0);
+                live.engine.borrow_mut().resize(live.realm, *window);
+                self.after(0, &live, errors, out)
             }
             Action::Wait(ms) | Action::Await(ms) => {
                 let live = self.live(0)?;
@@ -935,7 +944,7 @@ impl<'s, E: Env> Tab<'s, E> {
         let composed = doc.dom().has_shadow().then(|| doc.dom().composed().dom);
         let dom = composed.as_ref().unwrap_or(doc.dom());
         // Names as the agent sees them: text hidden by CSS is not part of a name.
-        let layout = doc.layout(Viewport::default());
+        let layout = doc.layout();
         let tree = pageon_ax::Tree::build(dom, layout.error().is_none().then_some(&layout));
         let mut seen = std::collections::HashSet::new();
         let fields: Vec<&pageon_js::Blocked> =

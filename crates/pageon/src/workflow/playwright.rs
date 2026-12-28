@@ -123,6 +123,10 @@ pub fn playwright(wf: &Workflow) -> Result<String, String> {
             Do::Goto { url } => format!("await page.goto({});", text(wf, url, &mut uses)),
             Do::Back => "await page.goBack();".into(),
             Do::Forward => "await page.goForward();".into(),
+            Do::Resize { viewport: v } => format!(
+                "await page.setViewportSize({{ width: {}, height: {} }});",
+                v.width, v.height
+            ),
             Do::Scroll { target, by } => {
                 let t = target.as_ref().map(loc).transpose()?;
                 scroll(*by, t.as_deref())

@@ -4,7 +4,7 @@
 mod common;
 
 use common::*;
-use pageon::{Budget, Dump, LoadOptions, Replay, Sandbox, SandboxOptions, Session, Viewport};
+use pageon::{Budget, Dump, LoadOptions, Replay, Sandbox, SandboxOptions, Session};
 
 const DIR: &str = "fixtures/indexeddb";
 
@@ -114,7 +114,7 @@ fn a_signed_in_app_stays_signed_in() {
                 let mut t = sb
                     .open(url, LoadOptions::default())
                     .unwrap_or_else(|e| panic!("{e}"));
-                t.view(Dump::Text, Viewport::default(), Budget::o200k(2000))
+                t.view(Dump::Text, Budget::o200k(2000))
                     .unwrap_or_else(|e| panic!("{e}"))
             };
             let again = view("https://app.test/");

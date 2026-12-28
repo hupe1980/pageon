@@ -234,7 +234,7 @@ impl<E: Env> Backend for Caged<E> {
                 .map_err(|e| e.to_string());
         }
         self.sandbox
-            .view_tab(t, kind, Viewport::default(), self.budget)
+            .view_tab(t, kind, self.budget)
             .map_err(|e| e.to_string())
     }
 
@@ -451,7 +451,7 @@ impl<E: Env> Backend for Local<'_, E> {
                 })
                 .map_err(|e| e.to_string());
         }
-        Ok(t.view(kind, Viewport::default(), self.budget))
+        Ok(t.view(kind, self.budget))
     }
 
     fn read(&mut self, read: crate::Read) -> Result<String, ActionError> {

@@ -315,8 +315,14 @@ pub mod user_activation {
 pub mod screen_orientation {
     use super::*;
 
-    pub fn get_type_(_cx: &mut Cx<'_, '_, '_>, _this: Obj) -> R<String> {
-        Ok("landscape-primary".into())
+    pub fn get_type_(cx: &mut Cx<'_, '_, '_>, _this: Obj) -> R<String> {
+        let v = cx.realm.screen();
+        let kind = if v.height > v.width {
+            "portrait"
+        } else {
+            "landscape"
+        };
+        Ok(format!("{kind}-primary"))
     }
 
     pub fn get_angle(_cx: &mut Cx<'_, '_, '_>, _this: Obj) -> R<u16> {

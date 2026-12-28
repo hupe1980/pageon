@@ -15,7 +15,7 @@ after(async () => s && s.stop());
 
 test('page.screenshot(): the viewport as PNG, painted from layout, with images', async () => {
   const png = decodePng(Buffer.from(await page.screenshot()));
-  assert.deepEqual([png.width, png.height], [1280, 720]);
+  assert.deepEqual([png.width, png.height], [800, 600], 'the size Puppeteer gives a page');
   assert.ok(near(png.pixel(120, 65), [255, 0, 0]), 'the red box');
   assert.ok(near(png.pixel(310, 60), [255, 0, 0]), 'the image');
   assert.ok(near(png.pixel(5, 5), [255, 255, 255]), 'white page');
@@ -23,7 +23,7 @@ test('page.screenshot(): the viewport as PNG, painted from layout, with images',
 
 test('fullPage reaches below the fold; clip; JPEG', async () => {
   const full = decodePng(Buffer.from(await page.screenshot({ fullPage: true })));
-  assert.equal(full.width, 1280);
+  assert.equal(full.width, 800);
   assert.ok(full.height >= 2000, `${full.height}`);
   assert.ok(near(full.pixel(30, 1930), [0, 255, 0]), 'below the fold');
   const clip = decodePng(Buffer.from(await page.screenshot({ clip: { x: 90, y: 40, width: 60, height: 50 } })));

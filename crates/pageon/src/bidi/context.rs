@@ -89,6 +89,9 @@ impl<E: Env> Session<'_, E> {
         }
         let r = self.call("Target.createTarget", json!({"url": "about:blank"}), None)?;
         let id = r["targetId"].as_str().unwrap_or_default().to_string();
+        if self.viewport.is_some() {
+            self.size(&id, self.viewport)?;
+        }
         Ok(json!({"context": id, "userContext": "default"}))
     }
 
@@ -247,13 +250,58 @@ impl<E: Env> Session<'_, E> {
         Ok(json!({"data": r["data"]}))
     }
 
+    /// `viewport: null` is the size the session's tabs open with; without `viewport` the size
+    /// stays. `userContexts` means every tab, open ones and later ones.
     fn set_viewport(&mut self, p: &Json) -> Answer {
-        if let Some(c) = p["context"].as_str() {
-            self.context_of(c)?;
+        let all = &p["userContexts"];
+        let contexts = match (p["context"].is_string(), all.as_array()) {
+            (true, None) => vec![self.top(p)?],
+            (false, Some(ids)) if ids.iter().all(|u| u == "default") => {
+                let open = self.contexts.iter().filter(|c| c.parent.is_none());
+                open.map(|c| c.id.clone()).collect()
+            }
+            (false, Some(_)) => {
+                return Err(BidiError::new(
+                    "no such user context",
+                    "pageon has one user context, \"default\"",
+                ));
+            }
+            _ => {
+                return Err(BidiError::invalid(
+                    "one of context and userContexts is required",
+                ));
+            }
+        };
+        let Some(viewport) = p.get("viewport") else {
+            return Ok(json!({}));
+        };
+        let size = if viewport.is_null() {
+            None
+        } else {
+            let side = |name: &str| {
+                viewport[name].as_u64().ok_or_else(|| {
+                    BidiError::invalid(format!("viewport.{name}: a whole number is required"))
+                })
+            };
+            let side = |name| side(name).map(|n| u32::try_from(n).unwrap_or(u32::MAX));
+            let v = crate::Viewport::new(side("width")?, side("height")?);
+            Some(v.map_err(BidiError::unsupported)?)
+        };
+        for c in &contexts {
+            self.size(c, size)?;
         }
-        // As CDP's Emulation.setDeviceMetricsOverride: accepted; layout keeps the session's
-        // viewport, which screenshots and getClientWindows report.
+        if all.is_array() {
+            self.viewport = size;
+        }
         Ok(json!({}))
+    }
+
+    /// Gives a tab a window of this size, or of the one it opened with.
+    fn size(&mut self, context: &str, size: Option<crate::Viewport>) -> Result<(), BidiError> {
+        let session = self.context_of(context)?.session.clone();
+        let params = size.map_or(json!({}), |v| json!({"width": v.width, "height": v.height}));
+        self.call("Emulation.setDeviceMetricsOverride", params, Some(&session))?;
+        Ok(())
     }
 
     fn locate(&mut self, p: &Json) -> Answer {

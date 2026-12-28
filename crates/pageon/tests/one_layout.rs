@@ -4,7 +4,7 @@
 mod common;
 
 use common::{find, html, site};
-use pageon::{Budget, Dump, LoadOptions, Mode, Session, Viewport};
+use pageon::{Budget, Dump, LoadOptions, Mode, Session};
 use pageon_env::Replay;
 
 const PAGE: &str = "<style>
@@ -32,8 +32,8 @@ const CHANGES: [&str; 10] = [
 
 /// Every box, and what lies on top at a grid of points.
 fn seen(doc: &pageon::Document) -> String {
-    let l = doc.layout(Viewport::default());
-    let mut out = doc.boxes(Viewport::default());
+    let l = doc.layout();
+    let mut out = doc.boxes();
     for y in (0..700).step_by(13) {
         for x in (0..1000).step_by(37) {
             out += &format!("{:?} ", l.element_at(x as f32, y as f32));
@@ -78,7 +78,7 @@ fn the_view_after_an_action_updates_the_scripts_layout() {
     let mut own = tab.document().clone();
     own.dom_mut();
     assert_eq!(seen(tab.document()), seen(&own));
-    let causes = tab.view(Dump::Layouts, Viewport::default(), Budget::o200k(4000));
+    let causes = tab.view(Dump::Layouts, Budget::o200k(4000));
     let row: Vec<&str> = causes
         .lines()
         .find(|l| l.starts_with("view "))

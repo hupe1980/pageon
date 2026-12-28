@@ -192,11 +192,7 @@ fn a_persons_answer_clears_the_widget_and_the_token_stays_hidden() {
     // steps recorded after it.
     let json = serde_json::to_string(&out).unwrap_or_default();
     let obs = tab.observe_full();
-    let html = tab.view(
-        pageon::Dump::Html,
-        pageon::Viewport::default(),
-        pageon::Budget::o200k(100_000),
-    );
+    let html = tab.view(pageon::Dump::Html, pageon::Budget::o200k(100_000));
     assert!(html.contains("[challenge token]"), "{html}");
     // Focus is in the widget now, so the agent's keys would be refused: record a wait.
     tab.act(Action::Wait(10)).unwrap_or_else(|e| panic!("{e}"));

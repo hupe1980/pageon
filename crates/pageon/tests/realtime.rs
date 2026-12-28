@@ -6,7 +6,7 @@ mod common;
 use common::*;
 use pageon::{
     Action, Budget, Dump, LoadOptions, Policy, Recording, Replay, Sandbox, SandboxOptions, Secret,
-    Secrets, Session, Viewport,
+    Secrets, Session,
 };
 use pageon_env::{Env, Log, Rt, StreamEvent};
 
@@ -59,7 +59,7 @@ fn chat() -> Log {
 }
 
 fn items<E: Env>(tab: &pageon::Tab<'_, E>) -> String {
-    tab.view(Dump::Text, Viewport::default(), Budget::o200k(4000))
+    tab.view(Dump::Text, Budget::o200k(4000))
 }
 
 fn type_and_send<E: Env>(tab: &mut pageon::Tab<'_, E>, text: &str) -> pageon::Outcome {
@@ -87,7 +87,7 @@ fn a_chat_over_websocket() {
     assert!(out.to_string().contains("1 frame(s) sent"), "{out}");
     let t = items(&tab);
     assert!(t.contains("got echo: hi"), "{t}");
-    let requests = tab.view(Dump::Requests, Viewport::default(), Budget::o200k(4000));
+    let requests = tab.view(Dump::Requests, Budget::o200k(4000));
     assert!(
         requests.contains("GET 101 websocket wss://chat.test/ws"),
         "{requests}"
@@ -434,7 +434,7 @@ fn the_private_network_and_navigation_close_connections() {
         .open("https://p.test/", LoadOptions::default())
         .unwrap_or_else(|e| panic!("{e}"));
     assert!(items(&tab).contains("closed 1006"), "{}", items(&tab));
-    let requests = tab.view(Dump::Requests, Viewport::default(), Budget::o200k(4000));
+    let requests = tab.view(Dump::Requests, Budget::o200k(4000));
     assert!(requests.contains("private network"), "{requests}");
     // Leaving the page closes its connections (the recording keeps the close).
     let mut l = chat();

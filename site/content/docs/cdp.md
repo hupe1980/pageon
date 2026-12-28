@@ -68,6 +68,7 @@ await page.frameLocator('#payment').getByLabel('Card').fill('4242 4242 4242 4242
 | Input | Trusted clicks, typing, drags (with Chrome's drag interception), file inputs |
 | State and events | Cookies, request, response, console and error events |
 | Screenshots | PNG and JPEG: viewport, full page, clip, elements |
+| Window | `setViewport`, `setViewportSize`: width and height. The pixel ratio stays 1, and `isMobile` and `hasTouch` change nothing |
 
 Methods pageon lacks fail at once with what to use instead, for example request interception
 (use `--origin` or a recorded session).

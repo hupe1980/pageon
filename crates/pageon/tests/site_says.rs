@@ -4,7 +4,7 @@
 mod common;
 
 use common::*;
-use pageon::{Budget, Dump, LoadOptions, Mode, Replay, Session, Viewport};
+use pageon::{Budget, Dump, LoadOptions, Mode, Replay, Session};
 
 /// The header of the agent view and the data view of a page.
 fn page(html_: &str, link: &str) -> (String, serde_json::Value) {
@@ -18,7 +18,7 @@ fn page(html_: &str, link: &str) -> (String, serde_json::Value) {
         .unwrap_or_else(|e| panic!("{e}"));
     tab.set_view(Budget::o200k(4000), Mode::Full);
     let ax = tab.observe();
-    let data = tab.view(Dump::Data, Viewport::default(), Budget::o200k(4000));
+    let data = tab.view(Dump::Data, Budget::o200k(4000));
     let header = ax.lines().next().unwrap_or_default().to_string();
     (
         header,

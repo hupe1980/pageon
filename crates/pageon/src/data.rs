@@ -8,7 +8,7 @@ use std::collections::HashMap;
 
 use pageon_dom::{Dom, Edge, NodeData, NodeId};
 use pageon_js::Selector;
-use pageon_layout::{Layout, Viewport};
+use pageon_layout::Layout;
 use serde_json::{Map, Value, json};
 use url::Url;
 
@@ -419,7 +419,7 @@ struct Digits(Vec<(Between, String)>);
 
 impl Digits {
     fn of(doc: &Document) -> Self {
-        let layout = doc.layout(Viewport::default());
+        let layout = doc.layout();
         let dom = doc.flat_dom();
         let mut out = Self::default();
         let mut between = Between::Text;
@@ -773,8 +773,7 @@ pub fn extract(
     schema: &Schema,
     refs: &dyn Fn(NodeId) -> Option<String>,
 ) -> Extracted {
-    let viewport = Viewport::default();
-    let layout = doc.layout(viewport);
+    let layout = doc.layout();
     let flat = doc.flat_dom();
     let dom: &Dom = &flat;
     let mut x = Extractor {

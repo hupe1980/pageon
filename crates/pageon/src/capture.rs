@@ -153,12 +153,12 @@ struct DocumentKey {
 }
 
 impl Key {
-    pub(crate) fn of(doc: &Document, viewport: Viewport) -> Self {
+    pub(crate) fn of(doc: &Document) -> Self {
         let mut layouts = Vec::new();
         let frames = entries(doc)
             .into_iter()
             .map(|e| {
-                let layout = lay_out(&e, &layouts, viewport);
+                let layout = lay_out(&e, &layouts);
                 let document = e.doc.zip(layout.as_ref()).map(|(d, l)| DocumentKey {
                     nav: d.nav,
                     edits: d.dom().edits(),
@@ -180,7 +180,7 @@ impl Key {
             })
             .collect();
         Self {
-            viewport,
+            viewport: doc.window(),
             frames,
             held: doc.held.clone(),
         }
@@ -194,18 +194,19 @@ pub(crate) fn same(a: &Capture, b: &Capture) -> bool {
 
 /// Lays out an entry's document, a frame's in the window its owner gives it in the layout of
 /// its parent.
-fn lay_out(e: &Entry<'_>, layouts: &[Option<Rc<Layout>>], top: Viewport) -> Option<Rc<Layout>> {
+fn lay_out(e: &Entry<'_>, layouts: &[Option<Rc<Layout>>]) -> Option<Rc<Layout>> {
     let doc = e.doc?;
     if let Some((parent, owner)) = e.parent.zip(e.owner)
         && let Some(l) = &layouts[parent]
     {
-        doc.window.set(Some(l.frame_window(owner)));
+        doc.window.set(l.frame_window(owner));
     }
-    Some(doc.layout(top))
+    Some(doc.layout())
 }
 
-/// Builds the capture of `doc` at `viewport`.
-pub(crate) fn build(doc: &Document, viewport: Viewport) -> Capture {
+/// Builds the capture of `doc`.
+pub(crate) fn build(doc: &Document) -> Capture {
+    let viewport = doc.window();
     let frames = entries(doc);
     let mut strings = Strings::default();
     let mut documents = Vec::new();
@@ -236,7 +237,7 @@ pub(crate) fn build(doc: &Document, viewport: Viewport) -> Capture {
             });
             continue;
         };
-        let Some(layout) = lay_out(entry, &layouts, viewport) else {
+        let Some(layout) = lay_out(entry, &layouts) else {
             continue;
         };
         layout_failed |= layout.error().is_some();
@@ -300,7 +301,7 @@ pub(crate) fn build(doc: &Document, viewport: Viewport) -> Capture {
     }
     // Challenge widgets: `turnstile`, `turnstile(cleared)` once solved, or
     // `recaptcha(no-person-yet)` for one with nothing to do.
-    let widgets = crate::challenge::detect(doc, viewport);
+    let widgets = crate::challenge::detect(doc);
     if !widgets.is_empty() {
         let list: Vec<String> = widgets
             .iter()

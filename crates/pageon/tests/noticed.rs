@@ -139,7 +139,6 @@ fn a_line_through_text_is_shown() {
     assert!(obs.contains("link e1 \"Shoe ~~$30~~ $20\""), "{obs}");
     let md = tab.view(
         pageon::Dump::Markdown(pageon::MarkdownOptions::default()),
-        pageon::Viewport::default(),
         Budget::o200k(4000),
     );
     for want in ["Price: ~~$99~~ $79", "~~$50~~ $40", "[Shoe ~~$30~~ $20]"] {

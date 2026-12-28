@@ -490,6 +490,7 @@ pub(crate) fn blank_frame(cx: &mut Cx<'_, '_, '_>, owner: NodeId) -> Option<u32>
         cx.st().frames_changed = true;
         return Some(context);
     }
+    let viewport = cx.realm.screen();
     let cfg = {
         let mut st = cx.st();
         let mut crypto_key = [0u8; 32];
@@ -498,7 +499,7 @@ pub(crate) fn blank_frame(cx: &mut Cx<'_, '_, '_>, owner: NodeId) -> Option<u32>
             url: "about:blank".into(),
             origin: st.origin.clone(),
             navigator: st.navigator.clone(),
-            viewport: st.screen,
+            viewport,
             stylesheets: Vec::new(),
             client: st.client.clone(),
             net: st.net.clone(),
@@ -597,6 +598,16 @@ impl Realm {
             }
             self.set_window(w);
         }
+    }
+
+    /// The size of the screen: the window of the page the document is in.
+    pub(crate) fn screen(&self) -> Viewport {
+        let st = self.st.borrow();
+        let top = st
+            .frame
+            .as_ref()
+            .and_then(|(frames, _)| frames.borrow().entries.first()?.window);
+        top.unwrap_or(st.screen)
     }
 
     /// The document's window has this size from now on.

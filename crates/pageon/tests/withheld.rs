@@ -3,7 +3,7 @@
 mod common;
 
 use common::*;
-use pageon::{Budget, Config, Dump, LoadOptions, Mode, Replay, Session, Tab, Viewport};
+use pageon::{Budget, Config, Dump, LoadOptions, Mode, Replay, Session, Tab};
 use pageon_env::Env;
 
 const SEARCH: &str = r#"<main><h1>Search</h1><p id=n>0 results</p>
@@ -42,11 +42,7 @@ fn header<E: Env>(tab: &mut Tab<'_, E>) -> String {
 }
 
 fn markdown<E: Env>(tab: &mut Tab<'_, E>) -> String {
-    let md = tab.view(
-        Dump::Markdown(Default::default()),
-        Viewport::default(),
-        Budget::o200k(4000),
-    );
+    let md = tab.view(Dump::Markdown(Default::default()), Budget::o200k(4000));
     md.lines().next().unwrap_or_default().to_string()
 }
 

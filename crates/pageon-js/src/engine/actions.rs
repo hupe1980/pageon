@@ -333,6 +333,26 @@ impl Engine {
         .unwrap_or_default()
     }
 
+    /// Gives the page a window of another size; its documents hear of it when they settle.
+    pub fn resize(&mut self, realm: usize, window: pageon_layout::Viewport) {
+        let Some(r) = self.realm(realm).cloned() else {
+            return;
+        };
+        {
+            let mut st = r.st.borrow_mut();
+            let before = st.viewport;
+            st.window_seen.get_or_insert(before);
+            st.screen = window;
+            if let Some((frames, own)) = &st.frame
+                && let Some(e) = frames.borrow_mut().entries.get_mut(*own as usize)
+            {
+                e.window = Some(window);
+            }
+        }
+        r.set_window(window);
+        self.shared.borrow_mut().render_due.insert(r.id);
+    }
+
     /// The realm's scroll positions: the viewport's, and scroll containers' (`(node, x, y)`).
     pub fn scroll_state(&self, realm: usize) -> ((f64, f64), ScrollOffsets) {
         self.realms.get(realm).map_or_else(Default::default, |r| {

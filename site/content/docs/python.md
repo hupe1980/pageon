@@ -154,6 +154,7 @@ For an app on this machine, use `Browser(local="localhost:3000")`: the session r
 | `crawl_dir`, `crawl_identity` | Where [crawls](#crawl-a-site) are saved and the key they sign with |
 | `sandbox`, `binary` | `sandbox=False` runs pages with your rights, for trusted pages only; the path of the pageon binary |
 | `stderr` | `"ignore"` keeps the browser's messages out of your stderr |
+| `viewport` | The [size of the window](@/docs/actions.md#window-size), e.g. `(390, 844)`; default 1280×720 |
 | `dialogs` | How page dialogs are answered when an action gives no `dialog=`: `"dismiss"` (default) or `"accept"` |
 | `state_dir` | Directory that keeps the HTTP cache across sessions (fresh responses reused, stale ones validated); not with `replay` |
 | `proxy` | `http://`, `https://`, `socks5://` or `socks5h://` URL for every request, WebSocket and event stream; `HTTP_PROXY`, `HTTPS_PROXY`, `ALL_PROXY` and `NO_PROXY` apply without it |
@@ -217,6 +218,7 @@ send, `run(response_content)` returns the results to send back. See
 | `extract(Model, items="article")` · `extract_one(Model)` | [Records](#records-from-a-page): instances of your class |
 | `act(steps)` | Up to 16 steps [in one call](@/docs/actions.md#several-steps-in-one-call), as action text |
 | `click`, `type`, `upload(ref, *names)`, `press`, `select`, `paste(text, ref=None)`, `hover`, `drag(ref, to)`, `wait`, `back`, `forward` | An `Outcome`, or raises `ActionError` |
+| `resize(width, height)` | Give the window [another size](@/docs/actions.md#window-size) |
 | `scroll(direction=None, pixels=None, ref=None)` | Scroll the page (down unless given) or the container `ref`; `scroll(ref="e12")` alone brings e12 into view |
 | `screenshot(marks, full_page, format, mask, ref)` | A `Screenshot` (`.save(path)`, `.legend`); with `ref` one element, with `.provenance` |
 | `reset(step=None)` | Back to a step exactly, sending nothing again |

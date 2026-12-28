@@ -1298,3 +1298,37 @@ fn init_scripts_run_before_the_page() {
         "undefined"
     );
 }
+
+/// A client's viewport is the window of the page: its scripts, metrics and screenshots.
+#[test]
+fn device_metrics_size_the_window() {
+    let env = Replay::new(site(vec![html(
+        "https://size.test/",
+        "<title>Size</title><script>var seen = []; addEventListener('resize', () => seen.push(innerWidth))</script>",
+    )]));
+    let session = Session::new(env);
+    let mut c = Cdp::new(&session);
+    let set = |c: &mut Cdp<'_>, w: i64, h: i64| {
+        c.page(
+            "Emulation.setDeviceMetricsOverride",
+            json!({"width": w, "height": h, "deviceScaleFactor": 1, "mobile": false}),
+        )
+    };
+    let size = "[innerWidth, innerHeight, screen.width].join()";
+    set(&mut c, 390, 844);
+    c.page("Page.navigate", json!({"url": "https://size.test/"}));
+    assert_eq!(c.eval(size)["result"]["result"]["value"], "390,844,390");
+    set(&mut c, 600, 500);
+    assert_eq!(c.eval("seen.join()")["result"]["result"]["value"], "600");
+    let m = c.page("Page.getLayoutMetrics", json!({}));
+    assert_eq!(m["result"]["cssLayoutViewport"]["clientWidth"], 600.0);
+    // Zero: no override of that side.
+    set(&mut c, 0, 500);
+    assert_eq!(c.eval(size)["result"]["result"]["value"], "1280,500,1280");
+    let bad = set(&mut c, 20_000, 10);
+    let why = bad["error"]["message"].as_str().unwrap_or_default();
+    assert!(why.contains("16384"), "{bad}");
+    assert_eq!(c.eval("innerWidth")["result"]["result"]["value"], 1280);
+    c.page("Emulation.clearDeviceMetricsOverride", json!({}));
+    assert_eq!(c.eval(size)["result"]["result"]["value"], "1280,720,1280");
+}

@@ -23,8 +23,6 @@ const HARMLESS: &[&str] = &[
     "Network.disable",
     "Network.setCacheDisabled",
     "Network.setBypassServiceWorker",
-    "Emulation.setDeviceMetricsOverride",
-    "Emulation.clearDeviceMetricsOverride",
     "Emulation.setTouchEmulationEnabled",
     "Emulation.setFocusEmulationEnabled",
     "Emulation.setDefaultBackgroundColorOverride",
@@ -334,9 +332,10 @@ impl<E: Env> Session<'_, E> {
             "Page.getLayoutMetrics" => {
                 // The viewport at its scroll position; the content size is the document's
                 // scrollable size.
-                let v = crate::Viewport::default();
+                let doc = self.targets[ti].tab.document();
+                let v = doc.window();
                 let (w, h) = (f64::from(v.width), f64::from(v.height));
-                let l = self.targets[ti].tab.document().layout(v);
+                let l = doc.layout();
                 let (cw, ch) = l.document_size();
                 let (x, y) = l.viewport_scroll();
                 let layout = json!({"pageX": x, "pageY": y, "clientWidth": w, "clientHeight": h});
@@ -347,6 +346,22 @@ impl<E: Env> Session<'_, E> {
                     "layoutViewport": layout, "visualViewport": visual, "contentSize": content,
                     "cssLayoutViewport": layout, "cssVisualViewport": visual, "cssContentSize": content,
                 }))
+            }
+            // Zero, or no override: the size the session's tabs open with.
+            "Emulation.setDeviceMetricsOverride" | "Emulation.clearDeviceMetricsOverride" => {
+                let own = self.options.viewport;
+                let side = |name: &str, own: u32| match params.get(name).and_then(Json::as_i64) {
+                    None | Some(0) => own,
+                    Some(n) => u32::try_from(n).unwrap_or(u32::MAX),
+                };
+                let window =
+                    crate::Viewport::new(side("width", own.width), side("height", own.height))
+                        .map_err(CdpError::params)?;
+                if window != self.targets[ti].tab.document().window() {
+                    self.act(ti, Action::Resize(window))
+                        .map_err(|e| CdpError::server(e.to_string()))?;
+                }
+                Ok(json!({}))
             }
             "Page.captureScreenshot" => {
                 let format = match params.get("format").and_then(Json::as_str) {

@@ -86,11 +86,7 @@ fn the_cross_frame_checks_pass_caged() {
         .open("https://a.test/", LoadOptions::default())
         .unwrap_or_else(|e| panic!("{e}"));
     let text = tab
-        .view(
-            pageon::Dump::Text,
-            pageon::Viewport::default(),
-            pageon::Budget::o200k(100_000),
-        )
+        .view(pageon::Dump::Text, pageon::Budget::o200k(100_000))
         .unwrap_or_else(|e| panic!("{e}"));
     let json = text
         .find("[[")
@@ -359,7 +355,7 @@ fn replacing_only_the_child_document_invalidates_its_targets() {
     };
     let first = load();
     let second = load();
-    let mut capture = std::rc::Rc::unwrap_or_clone(first.capture(Default::default()));
+    let mut capture = std::rc::Rc::unwrap_or_clone(first.capture());
     let mut episode = Episode::new(Budget::o200k(4000), Mode::Full);
     let view = episode.observe(&capture);
     let parent = find(&view, "button", "Parent");
@@ -368,7 +364,7 @@ fn replacing_only_the_child_document_invalidates_its_targets() {
     assert!(first.node_for(&target).is_some());
     assert!(second.node_for(&target).is_none());
     // Simulate a child navigation with an identical tree and stable frame slot.
-    let next = second.capture(Default::default());
+    let next = second.capture();
     capture.frames[1] = next.frames[1].clone();
     assert!(matches!(
         episode.resolve(&child, &capture),

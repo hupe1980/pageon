@@ -72,6 +72,7 @@ class AsyncBrowser:
         cross_site_writes: Literal["allow", "refuse"] = "allow",
         block: StrPath | Iterable[StrPath] = (),
         dialogs: Dialogs = "dismiss",
+        viewport: tuple[int, int] | None = None,
         budget: int = 4000,
         detail: Literal["full", "compact"] = "full",
         timeout_s: int = 30,
@@ -113,6 +114,7 @@ class AsyncBrowser:
             cross_site_writes=cross_site_writes,
             block=block,
             dialogs=dialogs,
+            viewport=viewport,
             budget=budget,
             detail=detail,
             timeout_s=timeout_s,
@@ -713,6 +715,10 @@ class AsyncTab:
     async def forward(self, expect: str | Sequence[str] = ()) -> Outcome:
         """Go forward one page in the tab's history."""
         return await self._act("browser_forward", {}, expect)
+
+    async def resize(self, width: int, height: int, expect: str | Sequence[str] = ()) -> Outcome:
+        """Give the window another size, e.g. ``resize(390, 844)`` for the layout of a phone."""
+        return await self._act("browser_act", {"steps": [f"resize {width}x{height}"]}, expect)
 
     async def reset(self, step: int | None = None) -> str:
         """Go back to an earlier step (default: undo the last one), exactly and without sending

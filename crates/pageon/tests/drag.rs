@@ -4,9 +4,7 @@
 mod common;
 
 use common::*;
-use pageon::{
-    Action, Budget, Dump, Files, LoadOptions, Replay, Sandbox, SandboxOptions, Session, Viewport,
-};
+use pageon::{Action, Budget, Dump, Files, LoadOptions, Replay, Sandbox, SandboxOptions, Session};
 use pageon_env::Env;
 
 const BOARD: &str = "<style>section{display:block;min-height:80px;margin:8px}</style>
@@ -38,7 +36,7 @@ document.addEventListener('mouseup', () => log('mouseup'));
 </script>";
 
 fn text_of_page<E: Env>(tab: &pageon::Tab<'_, E>) -> String {
-    tab.view(Dump::Text, Viewport::default(), Budget::o200k(4000))
+    tab.view(Dump::Text, Budget::o200k(4000))
 }
 
 fn board() -> pageon_env::Log {

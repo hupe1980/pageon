@@ -40,7 +40,7 @@ use crate::protocol::PopupLoaded;
 use crate::{
     Action, ActionError, Budget, Dump, LoadError, LoadOptions, MarkdownLinks, MarkdownOptions,
     Mode, OpenedTab, Outcome, PaintError, Read, Sandbox, SandboxOptions, Session, StorageState,
-    Tab, Viewport,
+    Tab,
 };
 
 use backend::*;
@@ -72,7 +72,8 @@ changed.",
     ),
     (
         "browser_act",
-        "When the next steps are clear, as in a form, do them in one browser_act.",
+        "When the next steps are clear, as in a form, do them in one browser_act. \
+The step resize 390x844 gives the window the size of a phone.",
     ),
     (
         "",

@@ -5,9 +5,7 @@ mod common;
 
 use common::*;
 use pageon::replay::{Caged, rerun};
-use pageon::{
-    Action, Budget, Dump, LoadOptions, Recording, Replay, Sandbox, SandboxOptions, Viewport,
-};
+use pageon::{Action, Budget, Dump, LoadOptions, Recording, Replay, Sandbox, SandboxOptions};
 
 fn sandbox<E: pageon::Env>(env: E) -> Sandbox<E> {
     Sandbox::new(
@@ -113,7 +111,7 @@ fn the_main_line_is_untouched() {
     let obs = tab.observe().unwrap_or_else(|e| panic!("{e}"));
     let add = find(&obs, "button", "Add");
     let html = |tab: &mut pageon::RemoteTab<'_, Replay>| {
-        tab.view(Dump::Html, Viewport::default(), Budget::o200k(10_000))
+        tab.view(Dump::Html, Budget::o200k(10_000))
             .unwrap_or_else(|e| panic!("{e}"))
     };
     let before = html(&mut tab);

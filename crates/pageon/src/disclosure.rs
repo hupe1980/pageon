@@ -261,12 +261,11 @@ fn control(dom: &Dom, id: NodeId) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use pageon_layout::Viewport;
 
     /// The items of each control that opens something, by the control's text.
     fn read(html: &str) -> Vec<(String, Vec<String>)> {
         let doc = crate::parse(html, "https://shop.test/");
-        let layout = doc.layout(Viewport::default());
+        let layout = doc.layout();
         let dom = doc.dom();
         let mut items = Items::new();
         closed(dom, &layout)

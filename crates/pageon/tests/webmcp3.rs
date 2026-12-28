@@ -13,7 +13,7 @@ use std::rc::Rc;
 use common::*;
 use pageon::{
     Action, ActionError, Budget, Dump, Effect, LoadOptions, Policy, Replay, Sandbox,
-    SandboxOptions, Session, Verdict, Viewport,
+    SandboxOptions, Session, Verdict,
 };
 use serde_json::{Value, json};
 
@@ -126,7 +126,7 @@ fn line<'a>(obs: &'a str, name: &str) -> Option<&'a str> {
 }
 
 fn console(tab: &pageon::Tab<'_, impl pageon::Env>) -> String {
-    tab.view(Dump::Console, Viewport::default(), Budget::o200k(4000))
+    tab.view(Dump::Console, Budget::o200k(4000))
 }
 
 #[test]
@@ -983,7 +983,7 @@ addEventListener('message', e => parent.postMessage('pong', '*'));
     assert!(ok <= pageon_js::frames::MAX_MAIL, "{log}");
     assert_eq!(ok + rejected, 10_000);
     assert!(log.contains("pong"), "postMessage still works: {log}");
-    let errors = tab.view(Dump::Errors, Viewport::default(), Budget::o200k(4000));
+    let errors = tab.view(Dump::Errors, Budget::o200k(4000));
     assert_eq!(
         errors
             .matches("Tool.execute: 1024 messages are already waiting")
@@ -1002,7 +1002,7 @@ addEventListener('message', e => parent.postMessage('pong', '*'));
             .unwrap_or_else(|e| panic!("{e}")),
     )
     .unwrap_or_else(|e| panic!("{e}"));
-    let errors = tab.view(Dump::Errors, Viewport::default(), Budget::o200k(4000));
+    let errors = tab.view(Dump::Errors, Budget::o200k(4000));
     assert_eq!(
         errors
             .matches("toolchange: 1024 messages are already waiting")

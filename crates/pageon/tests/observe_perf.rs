@@ -4,16 +4,16 @@
 // A timing harness measures wall time on purpose; it is not engine code.
 #![allow(clippy::disallowed_methods)]
 
-use pageon::{Budget, Viewport};
+use pageon::Budget;
 
 fn time(name: &str) -> f64 {
     let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../bench/fixtures/pages");
     let html = std::fs::read_to_string(dir.join(name)).unwrap_or_else(|e| panic!("{e}"));
     let doc = pageon::parse(&html, "https://a.test/");
-    let _ = doc.ax(Viewport::default(), Budget::o200k(4000));
+    let _ = doc.ax(Budget::o200k(4000));
     let t = std::time::Instant::now();
     for _ in 0..5 {
-        let _ = doc.ax(Viewport::default(), Budget::o200k(4000));
+        let _ = doc.ax(Budget::o200k(4000));
     }
     t.elapsed().as_secs_f64() * 1000.0 / 5.0
 }
@@ -31,7 +31,7 @@ fn observation_is_fast() {
 fn many_navigation_regions_are_bounded() {
     let source = "<nav><a href='/'>A</a><a href='/'>B</a><a href='/'>C</a><a href='/'>D</a><a href='/'>E</a></nav>".repeat(1000);
     let doc = pageon::parse(&source, "https://a.test/");
-    let capture = doc.capture(Viewport::default());
+    let capture = doc.capture();
     let budget = Budget::o200k(4000);
     let render = || pageon_agent::ax(&capture, budget);
     let view = render();
@@ -71,21 +71,20 @@ fn profile_document(name: &str, html: &str) {
     use std::hint::black_box;
     use std::time::Instant;
 
-    let viewport = Viewport::default();
     let budget = Budget::o200k(4000);
-    let reference = pageon::parse(html, "https://a.test/").ax(viewport, budget);
+    let reference = pageon::parse(html, "https://a.test/").ax(budget);
     let mut samples = [[0u128; 11]; 4];
     for i in 0..11 {
         let start = Instant::now();
         let doc = pageon::parse(black_box(html), "https://a.test/");
         let parsed = Instant::now();
-        let layout = black_box(doc.layout(viewport));
+        let layout = black_box(doc.layout());
         let laid_out = Instant::now();
-        let capture = doc.capture(viewport);
+        let capture = doc.capture();
         let captured = Instant::now();
         let view = pageon_agent::ax(black_box(&capture), budget);
         let rendered = Instant::now();
-        assert!(std::rc::Rc::ptr_eq(&layout, &doc.layout(viewport)));
+        assert!(std::rc::Rc::ptr_eq(&layout, &doc.layout()));
         assert!(view == reference, "inconsistent observation for {name}");
         let marks = [start, parsed, laid_out, captured, rendered];
         for (stage, times) in samples.iter_mut().zip(marks.windows(2)) {

@@ -64,7 +64,8 @@ pub(super) fn tool_of(step: &str) -> Option<&'static str> {
         "paste" => "browser_paste",
         "hover" => "browser_hover",
         "drag" => "browser_drag",
-        "scroll" => "browser_scroll",
+        // Other ways to look at the page.
+        "scroll" | "resize" => "browser_scroll",
         "wait" | "await" => "browser_wait",
         "back" => "browser_back",
         "forward" => "browser_forward",

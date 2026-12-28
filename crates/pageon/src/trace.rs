@@ -130,7 +130,12 @@ fn events(
             .and_then(|k| log.clock.get(k))
             .map_or(0.0, |&ms| ms.saturating_sub(t0) as f64)
     };
-    let viewport = json!({"width": crate::Viewport::default().width, "height": crate::Viewport::default().height});
+    let size = |v: crate::Viewport| json!({"width": v.width, "height": v.height});
+    let mut window = log
+        .steps
+        .iter()
+        .find_map(crate::replay::window)
+        .unwrap_or_default();
     let mut lines: Vec<Value> = vec![
         json!({
             "version": VERSION,
@@ -143,7 +148,7 @@ fn events(
             "monotonicTime": 0,
             "sdkLanguage": "javascript",
             "title": format!("pageon {}", env!("CARGO_PKG_VERSION")),
-            "options": {"viewport": viewport, "userAgent": log.user_agent},
+            "options": {"viewport": size(window), "userAgent": log.user_agent},
         }),
         json!({"type": "event", "time": 0, "class": "BrowserContext", "method": "page", "params": {"pageId": "page@1"}}),
     ];
@@ -152,6 +157,7 @@ fn events(
     let mut prev_exchanges = 0;
     for (i, e) in entries.iter().enumerate() {
         let step = log.steps.get(i);
+        window = step.and_then(crate::replay::window).unwrap_or(window);
         let start = prev_end;
         // At least the time the action settled in, and 1 ms, so steps stay apart.
         let end = at(i).max(start + e.virtual_ms.max(1) as f64);
@@ -197,7 +203,7 @@ fn events(
             lines.push(json!({"type": "frame-snapshot", "snapshot": {
                 "callId": call, "phase": "after", "pageId": "page@1", "frameId": "frame@1",
                 "frameUrl": url, "doctype": "html", "html": snapshot(html),
-                "viewport": viewport, "timestamp": end, "wallTime": t0 as f64 + end,
+                "viewport": size(window), "timestamp": end, "wallTime": t0 as f64 + end,
                 "collectionTime": 0, "resourceOverrides": [], "isMainFrame": true,
             }}));
         }

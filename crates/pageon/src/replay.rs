@@ -6,7 +6,7 @@
 use pageon_env::{Divergence, Env, Kind, Step};
 
 use crate::protocol::PopupLoaded;
-use crate::{Action, ActionError, Budget, Dump, LoadOptions, Sandbox, Session, Tab, Viewport};
+use crate::{Action, ActionError, Budget, Dump, LoadOptions, Sandbox, Session, Tab};
 
 /// What re-runs steps: a tab in-process, a caged tab, or an MCP backend.
 pub trait Driver {
@@ -86,6 +86,15 @@ impl Driver for Operator<'_> {
 enum Input {
     Open(String, LoadOptions),
     Act(Action),
+}
+
+/// The size a step gives the window, if it says one.
+pub(crate) fn window(step: &Step) -> Option<crate::Viewport> {
+    match input(step).ok()? {
+        Input::Open(_, options) => Some(options.viewport),
+        Input::Act(Action::Resize(v)) => Some(v),
+        Input::Act(_) => None,
+    }
 }
 
 fn input(step: &Step) -> Result<Input, &'static str> {
@@ -256,7 +265,7 @@ impl<E: Env> Driver for InProcess<'_, E> {
         let t = self.tab.as_mut().ok_or("no page is open")?;
         Ok(match kind {
             Dump::Ax => t.observe_full(),
-            k => t.view(k, Viewport::default(), Budget::o200k(100_000)),
+            k => t.view(k, Budget::o200k(100_000)),
         })
     }
 
@@ -324,9 +333,7 @@ impl<E: Env> Driver for Caged<'_, E> {
         let t = self.tab.ok_or("no page is open")?;
         match kind {
             Dump::Ax => self.sandbox.observe_tab(t, true),
-            k => self
-                .sandbox
-                .view_tab(t, k, Viewport::default(), Budget::o200k(100_000)),
+            k => self.sandbox.view_tab(t, k, Budget::o200k(100_000)),
         }
         .map_err(|e| e.to_string())
     }

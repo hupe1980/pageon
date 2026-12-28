@@ -1,6 +1,7 @@
 // The everyday Puppeteer API against `pageon cdp`.
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
+import { decodePng } from '../../lib/png.mjs';
 import puppeteer from 'puppeteer-core';
 import { start, site, html, cdpOnly, bidi } from '../lib/helper.mjs';
 
@@ -162,8 +163,14 @@ test('cookies: from the page, set, delete', async () => {
   assert.equal((await page.cookies()).find((c) => c.name === 'sid'), undefined);
 });
 
-test('setViewport is accepted', async () => {
+test('setViewport: the page and its screenshot have that size', async () => {
+  const size = () => page.evaluate(() => [innerWidth, innerHeight, matchMedia('(max-width: 800px)').matches]);
   await page.setViewport({ width: 800, height: 600 });
+  assert.deepEqual(await size(), [800, 600, true]);
+  const png = decodePng(Buffer.from(await page.screenshot()));
+  assert.deepEqual([png.width, png.height], [800, 600]);
+  await page.setViewport({ width: 1280, height: 720 });
+  assert.deepEqual(await size(), [1280, 720, false]);
 });
 
 test('navigation: click a link, form with Enter, back, forward, reload', async () => {
@@ -220,7 +227,7 @@ test('Pageon.observe and Pageon.act share the page with Puppeteer', { skip: cdpO
   const cdp = await p.createCDPSession();
   const { observation } = await cdp.send('Pageon.observe');
   // Outcomes since the last observation come first, then the page.
-  assert.match(observation, /^ok goto https:\/\/shop\.test\/login/);
+  assert.match(observation, /^ok goto https:\/\/shop\.test\/login/m);
   assert.match(observation, /^@page v1 "Login" https:\/\/shop\.test\/login/m);
   const user = /textbox (e\d+)/.exec(observation)[1];
   const { outcome } = await cdp.send('Pageon.act', { action: `type ${user} ada` });

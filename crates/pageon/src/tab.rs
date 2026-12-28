@@ -15,8 +15,7 @@ use pageon_js::{Dialog, NavRequest};
 
 use crate::load::{Loaded, Start};
 use crate::{
-    Budget, Document, LiveDoc, LoadError, LoadOptions, PageError, RequestEntry, Session, Viewport,
-    Visibility,
+    Budget, Document, LiveDoc, LoadError, LoadOptions, PageError, RequestEntry, Session, Visibility,
 };
 
 mod action;
@@ -175,7 +174,7 @@ fn px(layout: &pageon_layout::Layout, id: NodeId, prop: &str) -> f64 {
 
 /// The origin of an `<iframe>`'s content box in its document's coordinates.
 fn content_origin(doc: &Document, owner: NodeId) -> (f64, f64) {
-    frame_origin_in(&doc.layout(Viewport::default()), owner)
+    frame_origin_in(&doc.layout(), owner)
 }
 
 fn frame_origin_in(layout: &pageon_layout::Layout, owner: NodeId) -> (f64, f64) {
@@ -604,7 +603,7 @@ impl<'s, E: Env> Tab<'s, E> {
             }
         }
         self.challenge_tokens = crate::challenge::tokens(&self.doc);
-        let mut found = crate::challenge::detect(&self.doc, Viewport::default());
+        let mut found = crate::challenge::detect(&self.doc);
         for c in &mut found {
             c.grant = self
                 .refused_vendors
@@ -624,11 +623,7 @@ impl<'s, E: Env> Tab<'s, E> {
     /// The state hash, the agent view, and the hashes of the parts (`url`, `html`, `view`,
     /// `storage`).
     fn state(&self) -> (String, String, Vec<(String, String)>) {
-        let view = self.view(
-            crate::Dump::Ax,
-            Viewport::default(),
-            Budget::o200k(1_000_000),
-        );
+        let view = self.view(crate::Dump::Ax, Budget::o200k(1_000_000));
         let url = format!("{}\n", self.doc.final_url);
         let mut html = String::new();
         for d in crate::capture::frame_documents(&self.doc)
@@ -1069,7 +1064,7 @@ impl<'s, E: Env> Tab<'s, E> {
         let Some(node) = hit else {
             return format!("nothing at {x},{y}");
         };
-        let capture = self.doc.capture(Viewport::default());
+        let capture = self.doc.capture();
         let elements = self.episode.elements(&capture);
         let owned: Vec<(usize, NodeId, String)> = elements
             .into_iter()

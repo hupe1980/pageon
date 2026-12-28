@@ -330,6 +330,26 @@ pub mod window {
         Ok(0)
     }
 
+    /// A tab's window belongs to the agent: like Chrome, pageon lets no page move or resize it.
+    pub fn move_to(_cx: &mut Cx<'_, '_, '_>, _this: Obj, _x: i32, _y: i32) -> R<()> {
+        Ok(())
+    }
+
+    /// See [`move_to`].
+    pub fn move_by(_cx: &mut Cx<'_, '_, '_>, _this: Obj, _x: i32, _y: i32) -> R<()> {
+        Ok(())
+    }
+
+    /// See [`move_to`].
+    pub fn resize_to(_cx: &mut Cx<'_, '_, '_>, _this: Obj, _w: i32, _h: i32) -> R<()> {
+        Ok(())
+    }
+
+    /// See [`move_to`].
+    pub fn resize_by(_cx: &mut Cx<'_, '_, '_>, _this: Obj, _w: i32, _h: i32) -> R<()> {
+        Ok(())
+    }
+
     pub fn get_outer_width(cx: &mut Cx<'_, '_, '_>, this: Obj) -> R<i32> {
         get_inner_width(cx, this)
     }

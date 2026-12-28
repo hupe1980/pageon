@@ -10,7 +10,7 @@ use pageon_dom::{Dom, NodeData, NodeId, ParseOptions, Parser, Step, encoding};
 use pageon_env::Env;
 use pageon_js::realm::Target;
 use pageon_js::{Engine, Limits, PageError, PageErrorKind, RealmConfig, ScriptKind};
-use pageon_layout::{Stylesheet, Viewport};
+use pageon_layout::Stylesheet;
 use pageon_net::{Client, Dest, FetchRequest, Net};
 use url::Url;
 
@@ -295,7 +295,7 @@ fn config(
     env: &dyn Env,
     net: &Rc<RefCell<Net>>,
     (url, origin): (&str, &str),
-    accept_dialogs: bool,
+    options: &crate::LoadOptions,
 ) -> Result<RealmConfig, pageon_env::NetError> {
     let mut crypto_key = [0u8; 32];
     for chunk in crypto_key.chunks_mut(8) {
@@ -305,11 +305,11 @@ fn config(
         url: url.to_string(),
         origin: origin.to_string(),
         navigator: env.profile().navigator(),
-        viewport: Viewport::default(),
+        viewport: options.viewport,
         stylesheets: Vec::new(),
         client: client.clone(),
         net: net.clone(),
-        accept_dialogs,
+        accept_dialogs: options.dialogs == crate::DialogPolicy::Accept,
         crypto_key,
     })
 }
@@ -321,7 +321,7 @@ fn realm(
     client: &Client,
     env: &dyn Env,
     net: &Rc<RefCell<Net>>,
-    accept_dialogs: bool,
+    options: &crate::LoadOptions,
     start: &crate::load::Start<'_>,
     (url, origin): (&str, &str),
 ) -> Result<(Rc<RefCell<Engine>>, usize), pageon_env::NetError> {
@@ -350,7 +350,7 @@ fn realm(
             e
         }
     };
-    let cfg = config(client, env, net, (url, origin), accept_dialogs)?;
+    let cfg = config(client, env, net, (url, origin), options)?;
     // The document whose place it takes, if this engine ran it: it gets its window object.
     let before = start.page.and_then(|(p, context)| {
         let (e, realm) = p.frames.borrow().entries.get(context as usize)?.before?;
@@ -412,7 +412,6 @@ pub(crate) fn run(
     start: crate::load::Start<'_>,
 ) -> Result<Ran, pageon_env::NetError> {
     let settle_ms = options.settle_ms;
-    let accept = options.dialogs == crate::DialogPolicy::Accept;
     let init: Vec<&crate::load::InitScript> = options
         .init_scripts
         .iter()
@@ -429,7 +428,7 @@ pub(crate) fn run(
     let dom = parser.dom();
     parser.feed(text);
     let begin = |dom: &Rc<RefCell<Dom>>| -> Result<Run<'_>, pageon_env::NetError> {
-        let (engine, realm) = realm(dom, client, env, net, accept, &start, (&doc_url, &origin))?;
+        let (engine, realm) = realm(dom, client, env, net, &options, &start, (&doc_url, &origin))?;
         // Client init scripts, before any of the document's own.
         for s in &init {
             engine.borrow_mut().run_script(
@@ -631,7 +630,6 @@ pub(crate) fn start_live(
         )));
     };
     let dom = Rc::new(RefCell::new(doc.dom.clone()));
-    let accept = options.dialogs == crate::DialogPolicy::Accept;
     let origin = page
         .and_then(|p| {
             p.frames
@@ -650,7 +648,7 @@ pub(crate) fn start_live(
         &client,
         env,
         net,
-        accept,
+        &options,
         &start,
         (&doc.final_url, &origin),
     )?;

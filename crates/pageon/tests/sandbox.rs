@@ -3,9 +3,7 @@
 mod common;
 
 use common::*;
-use pageon::{
-    Action, Budget, Dump, LoadOptions, Mode, Replay, Sandbox, SandboxOptions, Session, Viewport,
-};
+use pageon::{Action, Budget, Dump, LoadOptions, Mode, Replay, Sandbox, SandboxOptions, Session};
 use pageon_env::Log;
 
 fn options() -> SandboxOptions {
@@ -218,7 +216,7 @@ fn transcript_in_process(log: Log, url: &str, actions: &[String]) -> Vec<String>
         });
         out.push(tab.observe());
     }
-    out.push(tab.view(Dump::Html, Viewport::default(), Budget::o200k(4000)));
+    out.push(tab.view(Dump::Html, Budget::o200k(4000)));
     out
 }
 
@@ -248,7 +246,7 @@ fn transcript_caged(log: Log, url: &str, actions: &[String]) -> Vec<String> {
         out.push(tab.observe().unwrap_or_else(|e| panic!("{e}")));
     }
     out.push(
-        tab.view(Dump::Html, Viewport::default(), Budget::o200k(4000))
+        tab.view(Dump::Html, Budget::o200k(4000))
             .unwrap_or_else(|e| panic!("{e}")),
     );
     out
@@ -357,7 +355,7 @@ fn state_crosses_the_cage() {
             .open("https://a.test/", LoadOptions::default())
             .unwrap_or_else(|e| panic!("{e}"));
         let text = tab
-            .view(Dump::Text, Viewport::default(), Budget::o200k(100))
+            .view(Dump::Text, Budget::o200k(100))
             .unwrap_or_else(|e| panic!("{e}"));
         assert_eq!(text.trim(), "v c=1");
     }

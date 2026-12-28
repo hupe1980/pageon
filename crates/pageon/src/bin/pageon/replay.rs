@@ -141,6 +141,15 @@ fn replay(
     trace: Option<&std::path::Path>,
     s: &SessionArgs,
 ) -> ExitCode {
+    for (given, option) in [
+        (s.viewport.is_some(), "--viewport"),
+        (s.dialogs.is_some(), "--dialogs"),
+    ] {
+        if given {
+            eprintln!("error: a replay takes {option} from the recording\n  drop {option}");
+            return ExitCode::from(2);
+        }
+    }
     let log = match pageon_env::Log::load(file) {
         Ok(l) => l,
         Err(e) => {

@@ -74,9 +74,9 @@ pub(super) fn notify(cx: &mut Cx<'_, '_, '_>, render_now: bool) {
         }
         let window = crate::frames::deliver_resize(cx);
         let scrolled = crate::dom::scroll::deliver(cx);
+        let media = crate::dom::platform::deliver_media(cx);
         crate::dom::animations::deliver(cx, render);
         let intersections = crate::dom::intersection::deliver(cx, render);
-        let media = crate::dom::platform::deliver_media(cx);
         let resized = crate::dom::platform::deliver_resize(cx, resize_pass, render);
         let timed = crate::dom::timing::deliver(cx);
         let frames = crate::frames::deliver_blank_frames(cx);

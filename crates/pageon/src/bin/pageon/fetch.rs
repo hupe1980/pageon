@@ -46,9 +46,6 @@ pub struct FetchArgs {
     /// Print records extracted with a schema (JSON or @FILE) instead of a dump.
     #[arg(long, value_name = "SCHEMA", conflicts_with = "dump")]
     extract: Option<String>,
-    /// Viewport for `--dump boxes`, `ax` and `markdown`, e.g. `1280x720`.
-    #[arg(long, value_name = "WxH", default_value = "1280x720", value_parser = parse_viewport)]
-    viewport: pageon::Viewport,
     /// Act on the page after loading, in order (repeatable): `click e5`, `type e3 hello`,
     /// `press Enter`, `select e7 Germany`, `hover e2`, `wait 500`, `goto URL`, `back`.
     /// Refs are those of `--dump ax`.
@@ -156,24 +153,6 @@ pub fn dump_kind(d: DumpArg) -> Dump {
     }
 }
 
-fn parse_viewport(s: &str) -> Result<pageon::Viewport, String> {
-    let (w, h) = s
-        .split_once(['x', '×'])
-        .ok_or_else(|| format!("{s:?}: expected WxH, e.g. 1280x720"))?;
-    let num = |v: &str| {
-        v.trim()
-            .parse::<u32>()
-            .ok()
-            .filter(|n| (1..=16384).contains(n))
-    };
-    match (num(w), num(h)) {
-        (Some(width), Some(height)) => Ok(pageon::Viewport { width, height }),
-        _ => Err(format!(
-            "{s:?}: width and height must be 1–16384, e.g. 1280x720"
-        )),
-    }
-}
-
 /// What is done with the page, parsed from the arguments.
 struct Task {
     extract: Option<Value>,
@@ -248,12 +227,6 @@ impl FetchArgs {
             );
             return Err(ExitCode::from(2));
         };
-        if self.viewport != pageon::Viewport::default() {
-            eprintln!(
-                "error: --viewport applies to --dump ax, boxes and markdown; screenshots are of a 1280x720 window"
-            );
-            return Err(ExitCode::from(2));
-        }
         Ok(Some((path.clone(), format)))
     }
 
@@ -363,10 +336,9 @@ impl FetchArgs {
             (None, None) => String::new(),
             // What changed is shown with the page, as an agent sees it after acting.
             (None, Some(Dump::Ax)) if acts => page.observe()?,
-            (None, Some(dump)) => pageon::worded(
-                page.view(dump, self.viewport, self.view.tokens())?,
-                pageon::Surface::Cli,
-            ),
+            (None, Some(dump)) => {
+                pageon::worded(page.view(dump, self.view.tokens())?, pageon::Surface::Cli)
+            }
         };
         if let Some((path, format)) = task.image {
             let img = match &self.paint.element {

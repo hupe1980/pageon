@@ -156,11 +156,7 @@ fn the_checks_pass_in_process() {
         .open("https://p.test/", LoadOptions::default())
         .unwrap_or_else(|e| panic!("{e}"));
     let view = tab.observe_full();
-    let errors = tab.view(
-        pageon::Dump::Errors,
-        pageon::Viewport::default(),
-        pageon::Budget::o200k(4000),
-    );
+    let errors = tab.view(pageon::Dump::Errors, pageon::Budget::o200k(4000));
     check(&view, &errors);
 }
 
@@ -179,12 +175,7 @@ fn the_checks_pass_caged() {
         .unwrap_or_else(|e| panic!("{e}"));
     let view = sb.observe_tab(t, true).unwrap_or_else(|e| panic!("{e}"));
     let errors = sb
-        .view_tab(
-            t,
-            pageon::Dump::Errors,
-            pageon::Viewport::default(),
-            pageon::Budget::o200k(4000),
-        )
+        .view_tab(t, pageon::Dump::Errors, pageon::Budget::o200k(4000))
         .unwrap_or_else(|e| panic!("{e}"));
     check(&view, &errors);
 }
@@ -211,11 +202,7 @@ fn rules_inserted_by_css_in_js_reach_layout() {
         .unwrap_or_else(|e| panic!("{e}"));
     let view = tab.observe_full();
     assert!(!view.contains("Menu"), "{view}");
-    let boxes = tab.view(
-        pageon::Dump::Boxes,
-        pageon::Viewport::default(),
-        pageon::Budget::o200k(4000),
-    );
+    let boxes = tab.view(pageon::Dump::Boxes, pageon::Budget::o200k(4000));
     assert!(boxes.contains("button 8,8 200×60"), "{boxes}");
 }
 
@@ -277,11 +264,7 @@ fn errors_of_other_origins_are_muted() {
         .unwrap_or_else(|e| panic!("{e}"));
     let view = tab.observe_full();
     assert!(view.contains("\"Script error.||0|\""), "{view}");
-    let errors = tab.view(
-        pageon::Dump::Errors,
-        pageon::Viewport::default(),
-        pageon::Budget::o200k(4000),
-    );
+    let errors = tab.view(pageon::Dump::Errors, pageon::Budget::o200k(4000));
     assert!(
         errors.contains("cdn.test/lib.js") && errors.contains("boom"),
         "{errors}"

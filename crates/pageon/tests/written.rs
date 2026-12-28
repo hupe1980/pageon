@@ -1,10 +1,10 @@
 //! The view says what is written on the page, as a person reads it: words are not split and
 //! boxes are not joined, controls show what they hold, and what is left out is said.
 
-use pageon::{Budget, Viewport};
+use pageon::Budget;
 
 fn view(html: &str, tokens: usize) -> String {
-    pageon::parse(html, "https://shop.test/").ax(Viewport::default(), Budget::o200k(tokens))
+    pageon::parse(html, "https://shop.test/").ax(Budget::o200k(tokens))
 }
 
 /// The lines of the view, without its header.
@@ -37,7 +37,7 @@ fn texts_are_joined_as_they_are_seen() {
     ];
     assert_eq!(lines(JOINS), want);
     let doc = pageon::parse(JOINS, "https://shop.test/");
-    let md = doc.markdown(Viewport::default(), Budget::o200k(4000));
+    let md = doc.markdown(Budget::o200k(4000));
     let text = doc.dump(pageon::Dump::Text);
     for (out, want) in [
         (&md, "Order con**firm**ed: $42"),

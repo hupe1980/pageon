@@ -29,7 +29,10 @@ All notable changes to this project are documented here. The format follows
 - `npm install pageon` brings the browser, in a package for each platform and without an install script. `npx -y pageon mcp` starts the MCP server.
 - Python and TypeScript: `browser.tools()` gives a model the browser in any SDK, as name, description, JSON Schema and a function.
 - Python and TypeScript: `stderr="ignore"` keeps the browser's messages out of yours.
+- A window size for each tab: `--viewport 390x844` on every command with a session, `viewport` in Python and TypeScript, and the step `resize 390x844` on an open page. Scripts, media queries, views, clicks and screenshots use it, tabs the page opens have it, and a view names it when it is not 1280×720.
+- `resizeTo`, `resizeBy`, `moveTo` and `moveBy` exist and do nothing, as in a tab of Chrome.
 - Rust: `MarkdownOptions::from`, `Dump::TextPart` and `Surface::TypeScript`.
+- Rust: `LoadOptions::viewport`, `Action::Resize`, `Document::set_window`, and `Viewport` is parsed from and printed as `390x844`.
 
 ### Changed
 
@@ -53,9 +56,17 @@ All notable changes to this project are documented here. The format follows
 - Rust: `verify::OpenPage` gives an open page its `Facts`, and `PasskeyCall::Create` has no `client_data_hash`.
 - Rust: `Dom::adopted` gives `Arc<str>`, and `Page::defined` and `LayoutOptions::defined` must be sorted.
 - Rust: `Exchange::ms` is an `Option<u64>`, and `Exchange::poll` and `Recorder::refused` are new.
+- `fetch --viewport` also applies to the page's scripts and to screenshots. Before, only dumps were laid out in it.
+- BrowserGym: a page opens in the window its task or the environment asks for. Before, `viewport` was ignored.
+- `replay` refuses `--viewport` and `--dialogs`: the recording sets both.
+- A click or move to a point beyond the window is the error `outside_window`. Before, it went to the page's root.
+- Rust: `layout`, `capture`, `ax`, `markdown`, `boxes` and `view` take no viewport: a document has its window.
 
 ### Fixed
 
+- CDP `Emulation.setDeviceMetricsOverride` and BiDi `browsingContext.setViewport` change the width and height of the page. Before, they reported success and did nothing.
+- `change` of a media query comes before animation frames and observers.
+- `screen.orientation` is portrait in a window that is higher than wide.
 - Text that `::before` and `::after` add inside nested inline elements, such as an icon in a link in a paragraph, is laid out and read. Before, it was missing.
 - Generated text with `visibility: hidden` is no part of a name: `link "Code Code"` is `link "Code"`.
 - An element that wraps the regions of a page is no `droptarget`, and the name of one holds only text that is shown.

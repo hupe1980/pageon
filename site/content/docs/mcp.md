@@ -77,6 +77,7 @@ The operator sets limits and permissions when starting the server; the agent can
 | Cap a session | `--max-requests 100 --max-payload-bytes 8388608`, shared by tabs and previews. `browser_tabs {"action":"usage"}` reads what is used |
 | Block ads | `--block easylist.txt` ([ad block lists](@/docs/security.md#block-ads-and-trackers)) |
 | Let the agent sign in | `--secret NAME@ORIGIN`: passwords are typed only as `secret://NAME` ([secrets](@/docs/secrets.md)) |
+| Start with a phone's window | `--viewport 390x844`. The agent changes it with the step `resize 1280x720` in `browser_act` |
 | Accept page dialogs | `--dialogs accept`. The default dismisses them, and acting tools take a `dialog` answer for one call |
 
 A [sandbox stop](@/docs/security.md#sandbox-limits) returns `isError: true` and

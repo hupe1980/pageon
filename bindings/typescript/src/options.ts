@@ -72,6 +72,8 @@ export interface BrowserOptions {
   /** Filter lists (ad blockers use the same). */
   block?: string | string[];
   dialogs?: "dismiss" | "accept";
+  /** The size of the window (default 1280×720), e.g. `{ width: 390, height: 844 }` for a phone. */
+  viewport?: { width: number; height: number };
   /** Tokens of an observation (default 4000). */
   budget?: number;
   detail?: "full" | "compact";
@@ -156,6 +158,7 @@ export function startWith(options: BrowserOptions): { args: string[]; env: NodeJ
     ["--budget", options.budget],
     ["--profile", options.profile],
     ["--dialogs", options.dialogs],
+    ["--viewport", options.viewport && `${options.viewport.width}x${options.viewport.height}`],
     ["--detail", options.detail],
     ["--timeout", options.timeout],
     ["--max-bytes", options.maxBytes],

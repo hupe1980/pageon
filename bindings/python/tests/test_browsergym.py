@@ -187,6 +187,17 @@ def test_bids_stay_and_every_bid_acts() -> None:
         env.close()
 
 
+@pytest.mark.parametrize("asked, size", [(None, (320, 500)), ({"width": 640, "height": 480}, (480, 640))])
+def test_the_window_is_the_tasks_or_the_environments(asked: dict | None, size: tuple[int, int]) -> None:
+    env = gym.make("browsergym/miniwob.click-button", viewport=asked)
+    try:
+        obs, _ = env.reset(seed=0)
+        assert obs["screenshot"].shape[:2] == size
+        assert f"viewport:{size[1]}x{size[0]}" in obs["pageon_ax"]
+    finally:
+        env.close()
+
+
 def test_limits_are_honest() -> None:
     env = gym.make("browsergym/miniwob.click-button")
     try:

@@ -6,7 +6,7 @@ use std::time::Duration;
 use pageon::verify::OpenPage;
 use pageon::{
     Action, ActionError, Budget, Dump, Env, Image, Mode, Outcome, PaintError, Read, RemoteTab,
-    ScreenshotOptions, Tab, Viewport,
+    ScreenshotOptions, Tab,
 };
 
 use crate::output::broken;
@@ -17,7 +17,7 @@ pub trait Page {
     fn observe(&mut self) -> Result<String, ExitCode>;
     fn act(&mut self, action: Action) -> Result<Outcome, ActionError>;
     fn read(&mut self, read: Read) -> Result<String, ActionError>;
-    fn view(&mut self, dump: Dump, viewport: Viewport, budget: Budget) -> Result<String, ExitCode>;
+    fn view(&mut self, dump: Dump, budget: Budget) -> Result<String, ExitCode>;
     fn screenshot(&mut self, options: &ScreenshotOptions) -> Result<Image, PaintError>;
     fn crop(&mut self, r: &str, format: pageon::Format, scale: f32) -> Result<Image, PaintError>;
     /// The status line, the HTTP status and the site's refusal.
@@ -46,8 +46,8 @@ impl<E: Env> Page for RemoteTab<'_, E> {
         self.read(read)
     }
 
-    fn view(&mut self, dump: Dump, viewport: Viewport, budget: Budget) -> Result<String, ExitCode> {
-        self.view(dump, viewport, budget).map_err(broken)
+    fn view(&mut self, dump: Dump, budget: Budget) -> Result<String, ExitCode> {
+        self.view(dump, budget).map_err(broken)
     }
 
     fn screenshot(&mut self, options: &ScreenshotOptions) -> Result<Image, PaintError> {
@@ -100,8 +100,8 @@ impl<E: Env> Page for InProcess<'_, '_, E> {
         self.tab.read(&read)
     }
 
-    fn view(&mut self, dump: Dump, viewport: Viewport, budget: Budget) -> Result<String, ExitCode> {
-        Ok(self.tab.view(dump, viewport, budget))
+    fn view(&mut self, dump: Dump, budget: Budget) -> Result<String, ExitCode> {
+        Ok(self.tab.view(dump, budget))
     }
 
     fn screenshot(&mut self, options: &ScreenshotOptions) -> Result<Image, PaintError> {

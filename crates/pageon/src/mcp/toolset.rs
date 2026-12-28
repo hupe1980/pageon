@@ -582,7 +582,7 @@ fn target(t: Option<&Value>, member: &str) -> Result<At, String> {
     }
 }
 
-/// A coordinate target's point, checked against the viewport.
+/// A coordinate target's point (the tab checks that it lies in its window).
 fn point(t: Option<&Value>, what: &str) -> Result<(f64, f64), String> {
     let t = t.ok_or_else(|| format!("Error: {what} is missing."))?;
     let (x, y) = match (t.get("x"), t.get("y")) {
@@ -595,13 +595,6 @@ fn point(t: Option<&Value>, what: &str) -> Result<(f64, f64), String> {
     let (Some(x), Some(y)) = (x, y) else {
         return Err(format!("Error: {what} needs x and y in viewport pixels."));
     };
-    let vp = crate::Viewport::default();
-    if !(0.0..f64::from(vp.width)).contains(&x) || !(0.0..f64::from(vp.height)).contains(&y) {
-        return Err(format!(
-            "Error: {x},{y} is outside the {}×{} viewport.",
-            vp.width, vp.height
-        ));
-    }
     Ok((x, y))
 }
 

@@ -15,9 +15,7 @@ use procage::{Cage, CageOptions, Child};
 use serde::de::DeserializeOwned;
 
 use crate::protocol::{self, EnvCall, EnvReply, FromContent, Op, ToContent};
-use crate::{
-    Action, ActionError, Budget, Dump, LoadError, LoadOptions, Outcome, StorageState, Viewport,
-};
+use crate::{Action, ActionError, Budget, Dump, LoadError, LoadOptions, Outcome, StorageState};
 
 mod broker;
 mod lookahead;

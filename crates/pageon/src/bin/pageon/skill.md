@@ -57,7 +57,7 @@ A failed first open ends its session. A refused replacement leaves the current t
 | `type REF TEXT [--submit]`, `paste TEXT [--ref REF]`, `press KEY` | Keyboard (Enter, Tab, Escape, ArrowDown, …) |
 | `select REF VALUE…` | Choose options of a select |
 | `scroll [down\|up] [--ref REF]`, `wait MS`, `back`, `forward` | Move around |
-| `do STEP…` | Up to 16 steps in one call, e.g. a whole form. Ends early at a failure, a refused request, an invalid form or a new page, and says what did not run |
+| `do STEP…` | Up to 16 steps in one call, e.g. a whole form. Ends early at a failure, a refused request, an invalid form or a new page, and says what did not run. `do "resize 390x844"` shows the page in a phone's window |
 | `observe` | Changes since the last view. `--full` returns the current budgeted view |
 | `view [ax\|markdown\|text\|data\|requests\|errors\|console]` | Read the page in the requested format |
 | `find WORDS… [--limit N]` | Elements by role, name, value or nearby text |

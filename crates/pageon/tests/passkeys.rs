@@ -128,12 +128,8 @@ impl<E: pageon_env::Env> Driver for pageon::RemoteTab<'_, E> {
         .unwrap_or_else(|e| panic!("{e}"));
     }
     fn out(&mut self) -> String {
-        self.view(
-            pageon::Dump::Text,
-            pageon::Viewport::default(),
-            pageon::Budget::o200k(100_000),
-        )
-        .unwrap_or_else(|e| panic!("{e}"))
+        self.view(pageon::Dump::Text, pageon::Budget::o200k(100_000))
+            .unwrap_or_else(|e| panic!("{e}"))
     }
 }
 

@@ -4,7 +4,7 @@
 mod common;
 
 use common::*;
-use pageon::{Action, Budget, Dump, Replay, Session, Viewport};
+use pageon::{Action, Budget, Dump, Replay, Session};
 use pageon_env::Env;
 
 const PAGE: &str = "<style>#b{position:absolute;left:0;top:0;width:300px;height:100px}</style>
@@ -24,7 +24,7 @@ document.addEventListener('keydown', e => { if (e.target.id === 'g') log('kd:' +
 </script>";
 
 fn text<E: Env>(tab: &pageon::Tab<'_, E>) -> String {
-    tab.view(Dump::Text, Viewport::default(), Budget::o200k(4000))
+    tab.view(Dump::Text, Budget::o200k(4000))
 }
 
 fn act<E: Env>(tab: &mut pageon::Tab<'_, E>, a: &str) -> pageon::Outcome {

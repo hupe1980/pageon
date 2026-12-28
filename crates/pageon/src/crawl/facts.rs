@@ -6,7 +6,7 @@ use pageon_env::Env;
 use serde::{Deserialize, Serialize};
 use url::Url;
 
-use crate::{Budget, Dump, Tab, Viewport};
+use crate::{Budget, Dump, Tab};
 
 /// At most this many links are read from one page.
 pub const MAX_LINKS: usize = 2_000;
@@ -86,7 +86,6 @@ pub(crate) fn read<E: Env>(tab: &Tab<'_, E>, read: &CrawlRead) -> CrawlFacts {
             hidden: read.hidden,
             ..Default::default()
         }),
-        Viewport::default(),
         Budget::o200k(1 << 24),
     );
     let schema = read

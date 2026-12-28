@@ -32,6 +32,20 @@ test("open, read, act", async () => {
   assert.match(await tab.reset(1), /Lamps/);
 });
 
+test("the size of the window", async () => {
+  await using browser = new Browser({ local: origin, viewport: { width: 390, height: 844 } });
+  const tab = await browser.open(origin);
+  assert.match(tab.opened?.observation ?? "", / viewport:390x844 /);
+  const size = async () => {
+    const png = (await tab.screenshot()).data;
+    return [png.readUInt32BE(16), png.readUInt32BE(20)];
+  };
+  assert.deepEqual(await size(), [390, 844]);
+  await tab.resize(1000, 500);
+  assert.deepEqual(await size(), [1000, 500]);
+  await assert.rejects(tab.resize(0, 500), /1 to 16384 px/);
+});
+
 test("read a page", async () => {
   await using browser = new Browser({ local: origin });
   const tab = await browser.open(origin);

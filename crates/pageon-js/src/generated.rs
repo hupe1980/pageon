@@ -12918,6 +12918,58 @@ fn set__Window__visualViewport(scope: &mut v8::PinScope, args: v8::FunctionCallb
 }
 
 #[allow(non_snake_case, unused_variables, clippy::let_unit_value, clippy::unit_arg)]
+fn op__Window__moveTo(scope: &mut v8::PinScope, args: v8::FunctionCallbackArguments, mut rv: v8::ReturnValue) {
+    cv::call(scope, &args, &mut rv, |cx, args| {
+        let this = Obj::Window;
+        if args.length() <= 0 { return Err(cv::Error::args("Window.moveTo", 0)); }
+        let a0: i32 = { let v = args.get(0); cv::int::<i32>(cx, v)? };
+        if args.length() <= 1 { return Err(cv::Error::args("Window.moveTo", 1)); }
+        let a1: i32 = { let v = args.get(1); cv::int::<i32>(cx, v)? };
+        let r: () = crate::dom::window::move_to(cx, this, a0, a1)?;
+        cx.ret(r)
+    });
+}
+
+#[allow(non_snake_case, unused_variables, clippy::let_unit_value, clippy::unit_arg)]
+fn op__Window__moveBy(scope: &mut v8::PinScope, args: v8::FunctionCallbackArguments, mut rv: v8::ReturnValue) {
+    cv::call(scope, &args, &mut rv, |cx, args| {
+        let this = Obj::Window;
+        if args.length() <= 0 { return Err(cv::Error::args("Window.moveBy", 0)); }
+        let a0: i32 = { let v = args.get(0); cv::int::<i32>(cx, v)? };
+        if args.length() <= 1 { return Err(cv::Error::args("Window.moveBy", 1)); }
+        let a1: i32 = { let v = args.get(1); cv::int::<i32>(cx, v)? };
+        let r: () = crate::dom::window::move_by(cx, this, a0, a1)?;
+        cx.ret(r)
+    });
+}
+
+#[allow(non_snake_case, unused_variables, clippy::let_unit_value, clippy::unit_arg)]
+fn op__Window__resizeTo(scope: &mut v8::PinScope, args: v8::FunctionCallbackArguments, mut rv: v8::ReturnValue) {
+    cv::call(scope, &args, &mut rv, |cx, args| {
+        let this = Obj::Window;
+        if args.length() <= 0 { return Err(cv::Error::args("Window.resizeTo", 0)); }
+        let a0: i32 = { let v = args.get(0); cv::int::<i32>(cx, v)? };
+        if args.length() <= 1 { return Err(cv::Error::args("Window.resizeTo", 1)); }
+        let a1: i32 = { let v = args.get(1); cv::int::<i32>(cx, v)? };
+        let r: () = crate::dom::window::resize_to(cx, this, a0, a1)?;
+        cx.ret(r)
+    });
+}
+
+#[allow(non_snake_case, unused_variables, clippy::let_unit_value, clippy::unit_arg)]
+fn op__Window__resizeBy(scope: &mut v8::PinScope, args: v8::FunctionCallbackArguments, mut rv: v8::ReturnValue) {
+    cv::call(scope, &args, &mut rv, |cx, args| {
+        let this = Obj::Window;
+        if args.length() <= 0 { return Err(cv::Error::args("Window.resizeBy", 0)); }
+        let a0: i32 = { let v = args.get(0); cv::int::<i32>(cx, v)? };
+        if args.length() <= 1 { return Err(cv::Error::args("Window.resizeBy", 1)); }
+        let a1: i32 = { let v = args.get(1); cv::int::<i32>(cx, v)? };
+        let r: () = crate::dom::window::resize_by(cx, this, a0, a1)?;
+        cx.ret(r)
+    });
+}
+
+#[allow(non_snake_case, unused_variables, clippy::let_unit_value, clippy::unit_arg)]
 fn get__Window__innerWidth(scope: &mut v8::PinScope, args: v8::FunctionCallbackArguments, mut rv: v8::ReturnValue) {
     cv::call(scope, &args, &mut rv, |cx, args| {
         let this = Obj::Window;
@@ -41954,6 +42006,10 @@ pub fn external_refs(out: &mut Vec<v8::ExternalReference>) {
     out.push(v8::ExternalReference { function: set__Window__screen.map_fn_to() });
     out.push(v8::ExternalReference { function: get__Window__visualViewport.map_fn_to() });
     out.push(v8::ExternalReference { function: set__Window__visualViewport.map_fn_to() });
+    out.push(v8::ExternalReference { function: op__Window__moveTo.map_fn_to() });
+    out.push(v8::ExternalReference { function: op__Window__moveBy.map_fn_to() });
+    out.push(v8::ExternalReference { function: op__Window__resizeTo.map_fn_to() });
+    out.push(v8::ExternalReference { function: op__Window__resizeBy.map_fn_to() });
     out.push(v8::ExternalReference { function: get__Window__innerWidth.map_fn_to() });
     out.push(v8::ExternalReference { function: set__Window__innerWidth.map_fn_to() });
     out.push(v8::ExternalReference { function: get__Window__innerHeight.map_fn_to() });
@@ -46565,6 +46621,10 @@ pub fn templates(scope: &mut v8::PinScope<'_, '_, ()>) -> Vec<v8::Global<v8::Fun
         cv::method(scope, inst.into(), "matchMedia", op__Window__matchMedia, 1);
         cv::accessor(scope, inst, "screen", get__Window__screen, Some(set__Window__screen.map_fn_to()));
         cv::accessor(scope, inst, "visualViewport", get__Window__visualViewport, Some(set__Window__visualViewport.map_fn_to()));
+        cv::method(scope, inst.into(), "moveTo", op__Window__moveTo, 2);
+        cv::method(scope, inst.into(), "moveBy", op__Window__moveBy, 2);
+        cv::method(scope, inst.into(), "resizeTo", op__Window__resizeTo, 2);
+        cv::method(scope, inst.into(), "resizeBy", op__Window__resizeBy, 2);
         cv::accessor(scope, inst, "innerWidth", get__Window__innerWidth, Some(set__Window__innerWidth.map_fn_to()));
         cv::accessor(scope, inst, "innerHeight", get__Window__innerHeight, Some(set__Window__innerHeight.map_fn_to()));
         cv::accessor(scope, inst, "scrollX", get__Window__scrollX, Some(set__Window__scrollX.map_fn_to()));

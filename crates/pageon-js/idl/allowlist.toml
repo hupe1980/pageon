@@ -415,7 +415,7 @@ keywords.shadowRootSlotAssignment = { values = "manual" }
 members = [
   "event", "window", "self", "document", "name", "location", "navigator", "top", "parent", "frames",
   "length", "frameElement", "focus", "blur", "opener", "closed", "close", "getComputedStyle",
-  "innerWidth", "innerHeight", "outerWidth", "outerHeight", "screenX", "screenY", "screenLeft",
+  "moveTo", "moveBy", "resizeTo", "resizeBy", "innerWidth", "innerHeight", "outerWidth", "outerHeight", "screenX", "screenY", "screenLeft",
   "screenTop", "scrollX", "scrollY", "pageXOffset", "pageYOffset", "devicePixelRatio", "alert",
   "confirm", "prompt", "open", "visualViewport", "scroll", "scrollTo", "scrollBy", "customElements",
   "history", "matchMedia", "requestIdleCallback", "cancelIdleCallback", "screen", "getSelection",

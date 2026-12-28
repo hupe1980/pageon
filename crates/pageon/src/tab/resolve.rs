@@ -87,14 +87,11 @@ impl<'s, E: Env> Tab<'s, E> {
             let Some(doc) = self.frame_document(frame) else {
                 return (frame, None, x, y);
             };
-            let hit = doc
-                .layout(Viewport::default())
-                .element_at(x as f32, y as f32)
-                .or_else(|| {
-                    let dom = &doc.dom;
-                    dom.children(dom.root())
-                        .find(|&c| dom.get(c).is_some_and(|n| n.local_name().is_some()))
-                });
+            let hit = doc.layout().element_at(x as f32, y as f32).or_else(|| {
+                let dom = &doc.dom;
+                dom.children(dom.root())
+                    .find(|&c| dom.get(c).is_some_and(|n| n.local_name().is_some()))
+            });
             let Some(node) = hit else {
                 return (frame, None, x, y);
             };
@@ -111,6 +108,28 @@ impl<'s, E: Env> Tab<'s, E> {
                 None => return (frame, Some(node), x, y),
             }
         }
+    }
+
+    /// Refuses a click or a move to a point beyond the window: no person's pointer gets there.
+    /// A drag may leave the window.
+    pub(super) fn in_window(&self, action: &Action) -> Result<(), ActionError> {
+        let (x, y) = match action {
+            Action::HoverAt(..) if self.pressed_frame.is_some() => return Ok(()),
+            Action::ClickAt(x, y)
+            | Action::HoverAt(x, y)
+            | Action::PointerDown(x, y)
+            | Action::ClickWith {
+                at: At::Point(x, y),
+                ..
+            } => (*x, *y),
+            _ => return Ok(()),
+        };
+        let v = self.doc.window();
+        let inside = |n: f64, side: u32| (0.0..f64::from(side)).contains(&n);
+        if inside(x, v.width) && inside(y, v.height) {
+            return Ok(());
+        }
+        Err(ActionError::OutsideWindow(format!("{x},{y}"), v))
     }
 
     /// [`scroll_into_view`](Self::scroll_into_view); `centre`: also if it is fully visible.
@@ -167,11 +186,8 @@ impl<'s, E: Env> Tab<'s, E> {
             && matches!(children.next().and_then(|id| dom.get(id)).map(|n| &n.data),
                 Some(pageon_dom::NodeData::Text(t)) if t.len() <= 256 && pageon_agent::quote::normalize(t) == name)
             && children.next().is_none()
-            && self.doc.layout(Viewport::default()).in_viewport(node)
-            && matches!(
-                self.doc.layout(Viewport::default()).reach(node),
-                pageon_layout::Reach::At(..)
-            )
+            && self.doc.layout().in_viewport(node)
+            && matches!(self.doc.layout().reach(node), pageon_layout::Reach::At(..))
     }
 
     pub(super) fn replacement_error(
@@ -244,7 +260,7 @@ impl<'s, E: Env> Tab<'s, E> {
             ..
         }) = &mut at
         {
-            let capture = self.doc.capture(Viewport::default());
+            let capture = self.doc.capture();
             *choices = self.episode.overlay(r, &capture);
         }
         let (frame, node, point) = at?;
@@ -255,15 +271,13 @@ impl<'s, E: Env> Tab<'s, E> {
     /// Resolves a ref against the page as it is now: the frame, the node, and the point where
     /// it is not covered (none: it is out of view).
     pub(super) fn resolve(&mut self, r: &str) -> Result<Resolved, ActionError> {
-        let capture = self.doc.capture(Viewport::default());
+        let capture = self.doc.capture();
         let resolved = match self.episode.resolve(r, &capture) {
             Ok(t) => self
                 .doc
                 .node_for(&t)
                 .map(|(f, n)| {
-                    let reach = self
-                        .frame_document(f)
-                        .map(|d| d.layout(Viewport::default()).reach(n));
+                    let reach = self.frame_document(f).map(|d| d.layout().reach(n));
                     let point = match reach {
                         Some(pageon_layout::Reach::At(x, y)) => Some((f64::from(x), f64::from(y))),
                         _ => None,
@@ -310,7 +324,7 @@ impl<'s, E: Env> Tab<'s, E> {
         for index in frame_path(doc, frame).ok_or_else(stale)? {
             let child = doc.frames().get(index).ok_or_else(stale)?;
             let owner = child.owner();
-            let layout = doc.layout(Viewport::default());
+            let layout = doc.layout();
             if inert(doc, owner) {
                 return Err(reject(Reason::Inert));
             }
@@ -320,7 +334,7 @@ impl<'s, E: Env> Tab<'s, E> {
             ancestors.push((layout, owner));
             doc = child.document().ok_or_else(stale)?;
         }
-        let layout = doc.layout(Viewport::default());
+        let layout = doc.layout();
         // Offscreen targets are resolved again after scrolling into view.
         if !layout.in_viewport(node) {
             return Ok(());
@@ -367,7 +381,7 @@ impl<'s, E: Env> Tab<'s, E> {
         let path = frame_path(&self.doc, frame).ok_or_else(|| ActionError::StaleRef(r.into()))?;
         let doc = doc_at(&mut self.doc, &path).ok_or_else(|| ActionError::StaleRef(r.into()))?;
         let is_option = doc.dom.get(node).is_some_and(|n| n.is_html("option"));
-        let layout = doc.layout(Viewport::default());
+        let layout = doc.layout();
         // A hidden control with a visible label is a styled checkbox: a person uses the label.
         let seen = |n| layout.visibility(n) == Visibility::Visible && !layout.out_of_sight(n);
         if !is_option && !seen(node) && !labels(&doc.dom, node).into_iter().any(seen) {

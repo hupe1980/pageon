@@ -99,11 +99,11 @@ fn random_layouts_never_panic() {
     for _ in 0..2_000 {
         let html = doc(&mut rng);
         let d = pageon::parse(&html, "https://a.test/");
-        let vp = pageon::Viewport {
+        d.set_window(pageon::Viewport {
             width: 1 + rng.below(2000) as u32,
             height: 1 + rng.below(2000) as u32,
-        };
-        let layout = d.layout(vp);
+        });
+        let layout = d.layout();
         let ids: Vec<_> = d
             .dom()
             .traverse(d.root())
@@ -122,6 +122,6 @@ fn random_layouts_never_panic() {
             let _ = layout.style(*id, "display");
         }
         let _ = layout.element_at(rng.below(2100) as f32, rng.below(2100) as f32);
-        let _ = d.boxes(vp);
+        let _ = d.boxes();
     }
 }

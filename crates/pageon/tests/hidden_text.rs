@@ -4,7 +4,7 @@
 mod common;
 
 use common::*;
-use pageon::{Budget, LoadOptions, Session, Viewport};
+use pageon::{Budget, LoadOptions, Session};
 use serde_json::json;
 
 const PAGE: &str = r#"<!doctype html><style>
@@ -49,7 +49,7 @@ fn hidden(text: &str) -> Vec<&str> {
 #[test]
 fn markdown_and_extraction_leave_out_what_no_one_sees() {
     let doc = pageon::parse(PAGE, "https://shop.test/");
-    let md = doc.markdown(Viewport::default(), Budget::o200k(8000));
+    let md = doc.markdown(Budget::o200k(8000));
     assert!(hidden(&md).is_empty(), "{:#?}", hidden(&md));
     assert_eq!(md.matches("SEEN").count(), 11, "{md}");
     // A link keeps its name: a person sees its picture.
@@ -70,7 +70,7 @@ fn markdown_and_extraction_leave_out_what_no_one_sees() {
 #[test]
 fn ax_marks_what_no_one_sees() {
     let doc = pageon::parse(PAGE, "https://shop.test/");
-    let ax = doc.ax(Viewport::default(), Budget::o200k(8000));
+    let ax = doc.ax(Budget::o200k(8000));
     for line in hidden(&ax) {
         assert!(line.trim_start().starts_with("hidden-text"), "{line}\n{ax}");
     }
@@ -91,7 +91,7 @@ fn a_page_that_scrolls_the_other_way_is_read() {
         <div dir=ltr style="display:flex;flex-direction:column-reverse;height:50px;overflow:auto"><p>SEEN last</p><p style="height:300px;flex:none">SEEN chat</p></div>"#,
         "https://shop.test/",
     );
-    let md = doc.markdown(Viewport::default(), Budget::o200k(4000));
+    let md = doc.markdown(Budget::o200k(4000));
     assert_eq!(md.matches("SEEN").count(), 4, "{md}");
 }
 
@@ -134,7 +134,7 @@ fn no_table_can_switch_the_layout_off() {
             &format!("<p style='opacity:0'>HIDE</p><p>SEEN</p><table><tr>{table}</table>"),
             "https://shop.test/",
         );
-        let md = doc.markdown(Viewport::default(), Budget::o200k(4000));
+        let md = doc.markdown(Budget::o200k(4000));
         assert!(!md.contains("layout:unavailable"), "{:.80}: {md}", table);
         assert!(
             !md.contains("HIDE") && md.contains("SEEN"),
@@ -161,12 +161,12 @@ fn hidden_text_on_request_stands_after_what_a_person_sees() {
         links: pageon::MarkdownLinks::Inline,
         ..Default::default()
     });
-    let plain = doc.view(inline, Viewport::default(), budget);
+    let plain = doc.view(inline, budget);
     assert!(
         !plain.contains("HIDE") && !plain.contains("@hidden"),
         "{plain}"
     );
-    let all = doc.view(HIDDEN, Viewport::default(), budget);
+    let all = doc.view(HIDDEN, budget);
     let (seen, hidden) = all.split_once(MARK).unwrap_or_else(|| panic!("{all}"));
     let (body, count) = plain.split_once("\n\n@left-out ").unwrap_or_default();
     assert_eq!(seen.trim_end(), body);
@@ -192,7 +192,7 @@ fn a_closed_menu_and_a_dialog_are_read_with_their_names() {
         </main>"#,
         "https://shop.test/",
     );
-    let all = doc.view(HIDDEN, Viewport::default(), Budget::o200k(4000));
+    let all = doc.view(HIDDEN, Budget::o200k(4000));
     let (seen, hidden) = all.split_once(MARK).unwrap_or_else(|| panic!("{all}"));
     let (hidden, _) = hidden.split_once("@left-out").unwrap_or((hidden, ""));
     assert_eq!(
@@ -210,7 +210,7 @@ fn a_page_that_hides_nothing_has_no_hidden_part() {
         "<title>t</title><p>Body</p><script>1</script><style>p{}</style><select><option>a</select>",
         "https://shop.test/",
     );
-    let all = doc.view(HIDDEN, Viewport::default(), Budget::o200k(4000));
+    let all = doc.view(HIDDEN, Budget::o200k(4000));
     assert!(!all.contains("@hidden"), "{all}");
 }
 
@@ -227,7 +227,7 @@ fn a_page_cannot_write_the_mark_of_the_hidden_part() {
         "https://shop.test/",
     );
     for budget in [4000, 500, 300] {
-        let all = doc.view(HIDDEN, Viewport::default(), Budget::o200k(budget));
+        let all = doc.view(HIDDEN, Budget::o200k(budget));
         let mut code = false;
         let marks = all.lines().filter(|l| {
             code ^= l.starts_with("```");
@@ -252,7 +252,7 @@ fn a_short_budget_goes_to_the_visible_text() {
         ),
         "https://shop.test/",
     );
-    let view = |b| doc.view(HIDDEN, Viewport::default(), Budget::o200k(b));
+    let view = |b| doc.view(HIDDEN, Budget::o200k(b));
     for b in [100, 180, 190, 200, 400] {
         let v = view(b);
         assert!(Budget::o200k(b).count(&v) <= b, "{b}: {v}");
@@ -274,7 +274,7 @@ fn text_shown_inside_a_hidden_element_is_read_once() {
         <div style="visibility:hidden;opacity:0"><p style="visibility:visible">HIDE faded</p></div>"#,
         "https://shop.test/",
     );
-    let all = doc.view(HIDDEN, Viewport::default(), Budget::o200k(4000));
+    let all = doc.view(HIDDEN, Budget::o200k(4000));
     let (seen, hidden) = all.split_once(MARK).unwrap_or_else(|| panic!("{all}"));
     assert_eq!(
         (seen.matches("SEEN").count(), seen.matches("HIDE").count()),
@@ -304,7 +304,7 @@ fn text_hidden_at_any_depth_is_not_read() {
                 ),
                 "https://shop.test/",
             );
-            let md = doc.markdown(Viewport::default(), Budget::o200k(4000));
+            let md = doc.markdown(Budget::o200k(4000));
             for text in [md, doc.dump(pageon::Dump::Text)] {
                 assert!(
                     text.contains("SEEN") && !text.contains("HIDE"),
@@ -323,7 +323,7 @@ fn plain_text_leaves_out_what_no_one_sees() {
     let doc = pageon::parse(PAGE, "https://shop.test/");
     let text = doc.dump(pageon::Dump::Text);
     assert!(!text.contains("HIDE"), "{text}");
-    let md = doc.markdown(Viewport::default(), Budget::o200k(8000));
+    let md = doc.markdown(Budget::o200k(8000));
     assert_eq!(
         text.matches("SEEN").count(),
         md.matches("SEEN").count(),

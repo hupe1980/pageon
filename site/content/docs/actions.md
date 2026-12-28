@@ -28,10 +28,11 @@ toggling labels).
 | Drag an element onto another | `drag e3 e7` |
 | Scroll the page, a container, what is at a point, or to an element | `scroll down` · `scroll down 300` · `scroll e5 down` · `scroll 640,380 down 300` · `scroll e12` |
 | Let time pass | `wait 500` |
+| Give the window [another size](#window-size) | `resize 390x844` |
 | Navigate | `goto https://example.com` · `goto download:1` · `back` · `forward` |
 | Call a page tool ([WebMCP](@/docs/webmcp.md)) | `tool searchFlights {"from": "TXL"}` |
 
-`pageon fetch --act` and [lookahead](@/docs/lookahead.md) take these strings. Shell commands, MCP tools and the Python and TypeScript methods take the same as arguments (`pageon paste "text" --ref e9`), on refs only: viewport points, other mouse buttons, modifiers and `hold` are for the strings and the [vendor toolsets](@/docs/toolsets.md).
+`pageon fetch --act` and [lookahead](@/docs/lookahead.md) take these strings. Shell commands, MCP tools and the Python and TypeScript methods take the same as arguments (`pageon paste "text" --ref e9`), on refs only: viewport points, other mouse buttons, modifiers, `hold` and, in the shell and MCP, `resize` are for the strings and the [vendor toolsets](@/docs/toolsets.md).
 
 ## Several steps in one call
 
@@ -247,12 +248,27 @@ When an action cannot be done, the error has a kind and guidance the model can f
 | `secret` | bind the secret to this page's origin |
 | `password_requires_secret` | type the password as `secret://NAME`, with a configured secret |
 | `no_page` | open a page first |
+| `outside_window` | a point beyond the window: take a new screenshot, or scroll to it first |
 | `no_history` | `back` or `forward` with no page there: open one by its address |
 | `file` | stage the file for this site (`--file NAME@ORIGIN=PATH`) |
 | `tool` | the page's tool failed: its message, quoted |
 | `script` | an `eval` (the toolsets' `javascript_exec`) threw: its message, quoted |
 | `challenge_widget` | ask the person to clear it: `pageon takeover "Clear the challenge"` |
 | `unsupported` | use another action |
+
+## Window size
+
+A tab opens with a window of 1280×720 pixels, or the size in `--viewport 390x844` (`viewport` in Python and TypeScript). `resize 390x844` changes it on the open page: media queries apply, `resize` fires, and the reply shows what moved, such as a menu that folds away on a phone.
+
+```sh
+pageon open https://shop.example
+pageon do "resize 390x844"
+pageon screenshot phone.png
+```
+
+Scripts, views, clicks and screenshots all use this size. It stays over navigation, tabs that the page opens have it too, and no page can change it. A view of a tab with another size than 1280×720 says so in its header (`viewport:390x844`). A side is 1 to 16,384 pixels.
+
+Only the size changes: the user agent, touch and the pixel ratio (1) stay those of a desktop. A site that picks its phone version by user agent still sends the desktop one.
 
 ## Editing
 

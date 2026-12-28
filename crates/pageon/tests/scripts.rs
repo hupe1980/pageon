@@ -3,7 +3,7 @@
 mod common;
 
 use common::*;
-use pageon::{Budget, Document, LoadOptions, PageErrorKind, Replay, Viewport};
+use pageon::{Budget, Document, LoadOptions, PageErrorKind, Replay};
 
 fn site(pages: &[(&str, &str, &str)]) -> pageon_env::Log {
     let ex = pages
@@ -168,7 +168,7 @@ fn script_state_reaches_the_views() {
         "<label for=q>Query</label><input id=q><label><input type=checkbox id=c> Agree</label><select id=s><option>a<option>b</select>\
          <script>q.value = 'typed'; c.checked = true; s.value = 'b'; document.title = 'Set by script';</script>",
     );
-    let ax = doc.ax(Viewport::default(), Budget::o200k(4000));
+    let ax = doc.ax(Budget::o200k(4000));
     for want in [
         "\"Set by script\"",
         "textbox e1 \"Query\" =\"typed\"",

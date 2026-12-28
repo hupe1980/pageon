@@ -39,10 +39,17 @@ pub struct LoadOptions {
     /// answer): for read-only crawls only. A Markdown answer is labelled `server-markdown`.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub prefer_markdown: bool,
+    /// The size of the tab's window. [`crate::Action::Resize`] changes it.
+    #[serde(default, skip_serializing_if = "is_default")]
+    pub viewport: crate::Viewport,
     /// Client code run in every new document before its own scripts (CDP
     /// `Page.addScriptToEvaluateOnNewDocument`, BiDi `script.addPreloadScript`), in order.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub init_scripts: Vec<InitScript>,
+}
+
+fn is_default(v: &crate::Viewport) -> bool {
+    *v == crate::Viewport::default()
 }
 
 /// A script a protocol client registered to run in every new document.
@@ -79,6 +86,7 @@ impl Default for LoadOptions {
             robots: false,
             allow_files: false,
             prefer_markdown: false,
+            viewport: crate::Viewport::default(),
             init_scripts: Vec::new(),
         }
     }
@@ -618,6 +626,7 @@ pub(crate) fn fetch(
             .collect();
         net.borrow_mut().preload(env, early, started);
     }
+    let window = options.viewport;
     let (dom, stylesheets, failed) = if html && options.scripts {
         let ran = crate::scripts::run(&text, &client, env, net, started, options, start)?;
         js = crate::JsState {
@@ -695,7 +704,7 @@ pub(crate) fn fetch(
         link,
         held: Vec::new(),
         laid_out: std::cell::RefCell::default(),
-        window: std::cell::Cell::default(),
+        window: std::cell::Cell::new(window),
         captured: std::cell::RefCell::default(),
     })))
 }

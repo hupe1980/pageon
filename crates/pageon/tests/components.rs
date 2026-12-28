@@ -86,7 +86,7 @@ fn components_render_in_views() {
         !text.contains("fallback"),
         "the default slot has text: no fallback"
     );
-    let ax = doc.ax(pageon::Viewport::default(), Budget::o200k(4000));
+    let ax = doc.ax(Budget::o200k(4000));
     assert!(
         ax.contains("button") && ax.contains("\"Clicked 5 times\""),
         "{ax}"
@@ -170,7 +170,7 @@ fn shadow_labels_name_their_own_inputs() {
     let env = Replay::new(site_log());
     let doc = pageon::load("https://wc.test/form", &env, LoadOptions::default())
         .unwrap_or_else(|e| panic!("{e}"));
-    let ax = doc.ax(pageon::Viewport::default(), Budget::o200k(4000));
+    let ax = doc.ax(Budget::o200k(4000));
     // Both inputs have `id=input` in their own shadow trees: each label names its own.
     assert!(ax.contains("textbox e") && ax.contains("\"Email\""), "{ax}");
     assert!(ax.contains("\"Password\""), "{ax}");
@@ -212,7 +212,7 @@ fn lit_renders_and_updates() {
     assert!(obs.contains("\"count: 1\""), "{obs}");
     // Its static styles are scoped to it.
     let doc = tab.document();
-    let l = doc.layout(pageon::Viewport::default());
+    let l = doc.layout();
     let dom = doc.dom();
     let host = dom
         .traverse(dom.root())

@@ -17,7 +17,7 @@ use std::fmt::Write as _;
 
 use pageon_ax::Tree;
 use pageon_dom::{Dom, Edge, NodeData, NodeId};
-use pageon_layout::{Joint, Layout, Viewport, Visibility};
+use pageon_layout::{Joint, Layout, Visibility};
 use url::Url;
 
 use crate::parts::{MORE, Whole};
@@ -154,7 +154,6 @@ struct Md<'a> {
 
 pub(crate) fn render(
     doc: &Document,
-    viewport: Viewport,
     budget: Budget,
     episode: Option<&pageon_agent::Episode>,
     MarkdownOptions {
@@ -166,7 +165,7 @@ pub(crate) fn render(
     redact: &dyn Fn(String) -> String,
 ) -> String {
     let episode = episode.filter(|_| links != MarkdownLinks::Inline);
-    let layout = doc.layout(viewport);
+    let layout = doc.layout();
     // Shadow trees: the composed page, as it renders.
     let flat = doc.flat_dom();
     let dom: &pageon_dom::Dom = &flat;
@@ -175,7 +174,7 @@ pub(crate) fn render(
     let refs = if episode.is_some() || links == MarkdownLinks::Inline {
         HashMap::new()
     } else {
-        let capture = doc.capture(viewport);
+        let capture = doc.capture();
         pageon_agent::ref_map(&capture)
             .into_iter()
             .filter(|(k, _)| k.frame_id == "F0" && k.nav == capture.meta.nav_counter)

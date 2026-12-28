@@ -147,23 +147,23 @@ fn random_documents_observe_without_panic() {
     for _ in 0..2_000 {
         let html = doc(&mut rng);
         let d = pageon::parse(&html, "https://a.test/");
-        let vp = Viewport {
+        d.set_window(Viewport {
             width: 1 + rng.below(1600) as u32,
             height: 1 + rng.below(1200) as u32,
-        };
+        });
         let budget = Budget::o200k(50 + rng.below(3000));
-        let ax = d.ax(vp, budget);
+        let ax = d.ax(budget);
         assert!(
             budget.count(&ax) <= budget.max_tokens,
             "ax over budget for\n{html}"
         );
-        let md = d.markdown(vp, budget);
+        let md = d.markdown(budget);
         assert!(
             budget.count(&md) <= budget.max_tokens,
             "markdown over budget for\n{html}"
         );
         let mut ep = Episode::new(budget, Mode::Diff);
-        let cap = d.capture(vp);
+        let cap = d.capture();
         let _ = ep.observe(&cap);
         if let Ok(t) = ep.resolve("e1", &cap) {
             let _ = d.node_for(&t);

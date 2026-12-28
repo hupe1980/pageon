@@ -76,8 +76,9 @@ pub enum Joint {
     Apart,
 }
 
-/// The viewport in CSS pixels (scroll position 0,0).
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+/// The size of a window in CSS pixels; as text `390x844`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(try_from = "(u32, u32)", into = "(u32, u32)")]
 pub struct Viewport {
     /// Width.
     pub width: u32,
@@ -91,6 +92,56 @@ impl Default for Viewport {
             width: 1280,
             height: 720,
         }
+    }
+}
+
+impl Viewport {
+    /// The longest side of a window, and of a picture of a page.
+    pub const MAX_SIDE: u32 = 16_384;
+
+    /// A window of this size, or why there is none.
+    pub fn new(width: u32, height: u32) -> Result<Self, String> {
+        let sides = 1..=Self::MAX_SIDE;
+        if sides.contains(&width) && sides.contains(&height) {
+            return Ok(Self { width, height });
+        }
+        Err(format!(
+            "a window is 1 to {} px wide and high, not {width}x{height}",
+            Self::MAX_SIDE
+        ))
+    }
+}
+
+impl TryFrom<(u32, u32)> for Viewport {
+    type Error = String;
+
+    fn try_from((width, height): (u32, u32)) -> Result<Self, String> {
+        Self::new(width, height)
+    }
+}
+
+impl From<Viewport> for (u32, u32) {
+    fn from(v: Viewport) -> Self {
+        (v.width, v.height)
+    }
+}
+
+impl std::str::FromStr for Viewport {
+    type Err = String;
+
+    fn from_str(s: &str) -> Result<Self, String> {
+        let side = |n: &str| n.trim().parse().ok();
+        let (width, height) = s
+            .split_once(['x', 'X', '×'])
+            .and_then(|(w, h)| side(w).zip(side(h)))
+            .ok_or_else(|| format!("a window size is WIDTHxHEIGHT, e.g. 390x844, not {s:?}"))?;
+        Self::new(width, height)
+    }
+}
+
+impl std::fmt::Display for Viewport {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "{}x{}", self.width, self.height)
     }
 }
 

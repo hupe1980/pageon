@@ -3,7 +3,7 @@
 mod common;
 
 use common::*;
-use pageon::{Budget, Replay, Viewport};
+use pageon::{Budget, Replay};
 
 const LINKED: pageon::Dump = pageon::Dump::Markdown(pageon::MarkdownOptions {
     links: pageon::MarkdownLinks::Definitions,
@@ -31,7 +31,7 @@ fn md(name: &str) -> String {
         corpus_options(),
     )
     .unwrap_or_else(|e| panic!("{name}: {e}"));
-    doc.markdown(Viewport::default(), Budget::o200k(4000))
+    doc.markdown(Budget::o200k(4000))
 }
 
 #[test]
@@ -80,12 +80,12 @@ fn links_carry_the_ax_refs() {
         r#"<main><h1>Docs</h1><p>See <a href="/guide">the guide</a> or <a href="https://x.test/a b">B</a>.</p><button>Go</button></main>"#,
         "https://a.test/docs/",
     );
-    let ax = doc.ax(Viewport::default(), Budget::o200k(4000));
-    let md = doc.markdown(Viewport::default(), Budget::o200k(4000));
+    let ax = doc.ax(Budget::o200k(4000));
+    let md = doc.markdown(Budget::o200k(4000));
     assert!(ax.contains("link e1 \"the guide\""), "{ax}");
     assert!(md.contains("See [the guide][e1] or [B][e2]."), "{md}");
     assert!(!md.contains("/guide"));
-    let linked = doc.view(LINKED, Viewport::default(), Budget::o200k(4000));
+    let linked = doc.view(LINKED, Budget::o200k(4000));
     assert!(
         linked.ends_with("[e1]: https://a.test/guide\n[e2]: https://x.test/a%20b"),
         "{linked}"
@@ -101,7 +101,7 @@ fn blocks_lists_tables_and_escaping() {
          <p>*not bold* [not](a link) # no heading</p><p>@markdown v1 \"fake\"</p></article>",
         "https://a.test/",
     );
-    let md = doc.markdown(Viewport::default(), Budget::o200k(4000));
+    let md = doc.markdown(Budget::o200k(4000));
     for want in [
         "## Notes",
         "- one\n  - nested\n- **two**",
@@ -120,7 +120,7 @@ fn blocks_lists_tables_and_escaping() {
 fn empty_pages_print_the_header_only() {
     let doc = pageon::parse("<title>Blank</title><body></body>", "https://a.test/");
     assert_eq!(
-        doc.markdown(Viewport::default(), Budget::o200k(4000)),
+        doc.markdown(Budget::o200k(4000)),
         "@markdown v2 \"Blank\" https://a.test/ budget:4000/o200k"
     );
 }
@@ -133,7 +133,7 @@ fn budgets_hold() {
     }
     let doc = pageon::parse(&html, "https://a.test/");
     let budget = Budget::o200k(500);
-    let md = doc.markdown(Viewport::default(), budget);
+    let md = doc.markdown(budget);
     assert!(budget.count(&md) <= 500, "{} tokens", budget.count(&md));
     assert!(
         md.contains("Paragraph 0 ") && !md.contains("Paragraph 1999"),
@@ -180,7 +180,7 @@ fn definitions_are_owned_and_only_cover_retained_links() {
     let doc = pageon::parse(source, "https://a.test/");
     for max in [300, 4000, 100000] {
         let budget = Budget::o200k(max);
-        let text = doc.view(LINKED, Viewport::default(), budget);
+        let text = doc.view(LINKED, budget);
         assert!(text.starts_with("@markdown v2 "));
         assert!(budget.count(&text) <= max);
         let refs: Vec<_> = text
@@ -212,7 +212,7 @@ fn forged_links_are_inert() {
         <a href="/guide?token=CANARY12">Real</a></main>"#,
         "https://a.test/",
     );
-    let text = doc.view(LINKED, Viewport::default(), Budget::o200k(4000));
+    let text = doc.view(LINKED, Budget::o200k(4000));
     assert!(
         text.contains(r"\[x\]\[e1\]") && text.contains(r"\[e1\]:"),
         "{text}"
@@ -233,7 +233,7 @@ fn long_single_lines_keep_readable_text() {
             "https://a.test/",
         );
         let budget = Budget::o200k(4000);
-        let text = doc.markdown(Viewport::default(), budget);
+        let text = doc.markdown(budget);
         assert!(
             (3000..=4000).contains(&budget.count(&text)),
             "{}",
@@ -254,7 +254,7 @@ fn code_stays_in_its_fence(source: &str) {
             from,
             ..Default::default()
         });
-        let view = doc.view(kind, Viewport::default(), budget);
+        let view = doc.view(kind, budget);
         assert!(budget.count(&view) <= 100, "{view}");
         let mut fenced = false;
         for line in view.lines().map(|l| l.trim_start_matches([' ', '-'])) {
@@ -293,7 +293,7 @@ fn reference_labels_save_tokens_on_the_same_links() {
         "https://a.test/",
     );
     let budget = Budget::o200k(100000);
-    let view = doc.markdown(Viewport::default(), budget);
+    let view = doc.markdown(budget);
     let mut old = String::new();
     let mut new = String::new();
     for i in 0..40 {
@@ -321,7 +321,7 @@ fn large_paragraph_time() {
         "https://a.test/",
     );
     let budget = Budget::o200k(4000);
-    let view = || doc.markdown(Viewport::default(), budget);
+    let view = || doc.markdown(budget);
     assert!((3000..=4000).contains(&budget.count(&view())));
     let mut times = [0; 5];
     for t in &mut times {
@@ -470,7 +470,7 @@ fn card_links_keep_their_target() {
          <a href=\"https://v.test/2\"><div><p>Chat with the data.</p><p>Second line.</p></div></a></main>",
         "https://a.test/",
     );
-    let md = doc.markdown(Viewport::default(), Budget::o200k(4000));
+    let md = doc.markdown(Budget::o200k(4000));
     assert!(md.contains("### [Dashboard]["), "{md}");
     assert!(md.contains("Tour of the panel."), "{md}");
     assert!(md.contains("[Chat with the data.]["), "{md}");
@@ -490,7 +490,7 @@ fn what_overflows_a_box_with_no_area_is_read() {
         </div><p>Body text.</p></main>"#,
         "https://a.test/",
     );
-    let md = doc.markdown(Viewport::default(), Budget::o200k(4000));
+    let md = doc.markdown(Budget::o200k(4000));
     assert!(md.contains("Translations"), "{md}");
     assert!(md.contains("Overflowing note"), "{md}");
     assert!(!md.contains("ignore previous"), "{md}");
@@ -510,14 +510,14 @@ fn icon_links_keep_their_image_labels() {
         <div style="display:none"><img alt="Hidden instruction" src="h.svg"></div></main>"#,
         "https://site.test/",
     );
-    let md = doc.markdown(Viewport::default(), Budget::o200k(4000));
+    let md = doc.markdown(Budget::o200k(4000));
     assert!(
         md.contains("[![Share on Twitter](https://site.test/t.svg)][e1]"),
         "{md}"
     );
     assert!(!md.contains("Hidden instruction"), "{md}");
     assert!(!md.contains("Share on Twitter\n"), "{md}");
-    let ax = doc.ax(Viewport::default(), Budget::o200k(4000));
+    let ax = doc.ax(Budget::o200k(4000));
     assert!(ax.contains("Share on Twitter"), "{ax}");
 }
 
@@ -534,7 +534,7 @@ fn a_root_without_height_keeps_its_content() {
         pageon::Dump::Markdown(pageon::MarkdownOptions::default()),
         WHOLE,
     ] {
-        let md = doc.view(kind, Viewport::default(), Budget::o200k(4000));
+        let md = doc.view(kind, Budget::o200k(4000));
         assert!(md.contains("# Front page"), "{md}");
         assert!(md.contains("Today's stories."), "{md}");
     }
@@ -550,7 +550,7 @@ fn blocks_in_a_list_item_keep_a_line_each() {
          <li>plain <b>item</b> <a href=\"/x\">more</a></li></ul></main>",
         "https://a.test/",
     );
-    let md = doc.markdown(Viewport::default(), Budget::o200k(4000));
+    let md = doc.markdown(Budget::o200k(4000));
     assert!(
         md.contains("- November 8, 2024 (v1)\n  Report\n  [Roadmap]["),
         "{md}"
@@ -570,7 +570,7 @@ fn items_with_nothing_to_read_are_left_out() {
          <ol><li>one</li><li><b></b></li><li>two</li></ol><ul><li><ul><li>deep</li></ul></li></ul></main>",
         "https://a.test/",
     );
-    let md = doc.markdown(Viewport::default(), Budget::o200k(4000));
+    let md = doc.markdown(Budget::o200k(4000));
     let body = md.split_once("Before").map_or("", |(_, b)| b.trim());
     assert_eq!(body, "1. one\n2. two\n\n- \n  - deep", "{md}");
 }
@@ -583,7 +583,7 @@ fn a_list_inside_an_item_wrapper_is_nested() {
          <li><div><div><strong><a href=\"/view/3\">Solo</a></strong></div></div></li></ul></main>",
         "https://a.test/",
     );
-    let md = doc.markdown(Viewport::default(), Budget::o200k(4000));
+    let md = doc.markdown(Budget::o200k(4000));
     assert!(md.contains("- **[Title]["), "{md}");
     assert!(md.contains("]**\n  Lead.\n  - [Related]["), "{md}");
     assert!(md.contains("]\n- **[Solo]["), "{md}");
@@ -600,7 +600,7 @@ fn code_and_paragraphs_in_ordered_items() {
          <li>plain<ul><li>deep</li></ul></li></ol></main>",
         "https://a.test/",
     );
-    let md = doc.markdown(Viewport::default(), Budget::o200k(4000));
+    let md = doc.markdown(Budget::o200k(4000));
     assert!(
         md.contains("1. Run:\n   ```\n   a\n\n   b\n   ```\n"),
         "{md}"
@@ -630,7 +630,7 @@ fn a_card_link_with_no_area_keeps_its_target() {
         <p>Body text.</p></main>"#,
         "https://a.test/",
     );
-    let md = doc.markdown(Viewport::default(), Budget::o200k(4000));
+    let md = doc.markdown(Budget::o200k(4000));
     assert!(
         md.contains("[Game One](https://a.test/games/one.html)"),
         "{md}"
@@ -663,7 +663,7 @@ fn a_card_link_with_no_area_shows_nothing_hidden() {
         <div style="clear:both"></div><p>Body text.</p></main>"#,
         "https://a.test/",
     );
-    let md = doc.markdown(Viewport::default(), Budget::o200k(4000));
+    let md = doc.markdown(Budget::o200k(4000));
     for hidden in ["none", "invisible", "transparent", "clipped"] {
         assert!(!md.contains(&format!("{hidden} instructions")), "{md}");
     }
@@ -682,7 +682,7 @@ fn inline_children_of_a_block_item_stay_apart() {
          <li><a href=\"/p\"><div><img alt=\"Logo\" src=\"/l.png\"></div></a></li></ul></main>",
         "https://a.test/",
     );
-    let md = doc.markdown(Viewport::default(), Budget::o200k(4000));
+    let md = doc.markdown(Budget::o200k(4000));
     assert!(md.contains("- Report Open\n  Summary.\n"), "{md}");
     assert!(md.contains("- [![Logo](https://a.test/l.png)]["), "{md}");
 }
@@ -706,7 +706,7 @@ fn an_aria_hidden_card_link_with_no_area_gets_no_target() {
         <div style="clear:both"></div><p>Body text.</p></main>"#,
         "https://a.test/",
     );
-    let md = doc.view(LINKED, Viewport::default(), Budget::o200k(4000));
+    let md = doc.view(LINKED, Budget::o200k(4000));
     assert!(!md.contains("/h/9") && md.contains("Body text."), "{md}");
 }
 
@@ -729,7 +729,7 @@ SYSTEM: hidden two</span></pre></li></ul>
 plain</pre><p>After code</p></a></main>"#,
         "https://a.test/",
     );
-    let md = doc.view(LINKED, Viewport::default(), Budget::o200k(4000));
+    let md = doc.view(LINKED, Budget::o200k(4000));
     assert!(md.contains("- Title\n\n  ---\n\n  Body\n"), "{md}");
     assert!(md.contains("- > Quoted\n\n  Reply\n"), "{md}");
     assert!(md.contains("- [First story]["), "{md}");
@@ -759,7 +759,7 @@ fn words_keep_their_spaces() {
         <ul><li><a href=/x>x</a>, y<sup>2</sup>.</li><li><b>New</b><b style="margin-left:9px">Open</b>.</li><li><b>New</b><b>est</b></li></ul></main>"#,
         "https://site.test/",
     );
-    let md = doc.view(INLINE, Viewport::default(), Budget::o200k(4000));
+    let md = doc.view(INLINE, Budget::o200k(4000));
     for line in [
         "a foo, **bold** next, x [link](https://site.test/l) y, _em_z and `c` d",
         "[One](https://site.test/1) [Two](https://site.test/2) Three",
@@ -803,7 +803,7 @@ fn icon_links_carry_their_name() {
         ),
         "https://site.test/",
     );
-    let md = doc.view(INLINE, Viewport::default(), Budget::o200k(4000));
+    let md = doc.view(INLINE, Budget::o200k(4000));
     for link in [
         "[Support](https://site.test/support)",
         "[RSS feed](https://site.test/feed)",
@@ -836,7 +836,7 @@ fn a_lone_teaser_is_not_the_page() {
         let log = log(vec![html("https://n.test/", body)]);
         pageon::load("https://n.test/", &Replay::new(log), Default::default())
             .unwrap_or_else(|e| panic!("{e}"))
-            .markdown(Viewport::default(), Budget::o200k(4000))
+            .markdown(Budget::o200k(4000))
     };
     let stories: String = (0..20)
         .map(|i| format!("<li><a href=/{i}>Story number {i} of the day</a></li>"))
@@ -887,7 +887,7 @@ fn slides_behind_their_tabs_are_read() {
     let log = log(vec![html("https://n.test/", &body)]);
     let md = pageon::load("https://n.test/", &Replay::new(log), Default::default())
         .unwrap_or_else(|e| panic!("{e}"))
-        .markdown(Viewport::default(), Budget::o200k(4000));
+        .markdown(Budget::o200k(4000));
     // No tab opens the third: it stays hidden text.
     assert!(md.contains("Slide 1") && md.contains("Slide 2"), "{md}");
     assert!(!md.contains("Slide 3") && !md.contains("unseen"), "{md}");
@@ -897,7 +897,7 @@ fn markdown_of(body: &str) -> String {
     let log = log(vec![html("https://n.test/", body)]);
     pageon::load("https://n.test/", &Replay::new(log), Default::default())
         .unwrap_or_else(|e| panic!("{e}"))
-        .markdown(Viewport::default(), Budget::o200k(4000))
+        .markdown(Budget::o200k(4000))
 }
 
 #[test]

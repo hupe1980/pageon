@@ -7,7 +7,7 @@ mod common;
 use std::rc::Rc;
 
 use common::{find, html, site};
-use pageon::{LoadOptions, Session, Viewport};
+use pageon::{LoadOptions, Session};
 use pageon_env::Replay;
 
 /// A change a click makes, and what the page then shows.
@@ -54,7 +54,6 @@ fn a_kept_capture_never_hides_a_change() {
         let mut tab = session
             .open("https://n.test/", LoadOptions::default())
             .unwrap();
-        let view = Viewport::default();
         let text = tab.observe();
         let (go, no) = (
             find(&text, "button", "Go"),
@@ -66,14 +65,11 @@ fn a_kept_capture_never_hides_a_change() {
         );
         // The first click moves the focus; the second changes nothing.
         tab.act(format!("click {no}").parse().unwrap()).unwrap();
-        let before = tab.document().capture(view);
+        let before = tab.document().capture();
         tab.act(format!("click {no}").parse().unwrap()).unwrap();
-        assert!(
-            Rc::ptr_eq(&before, &tab.document().capture(view)),
-            "{change}"
-        );
+        assert!(Rc::ptr_eq(&before, &tab.document().capture()), "{change}");
         tab.act(format!("click {go}").parse().unwrap()).unwrap();
-        let after = tab.document().capture(view);
+        let after = tab.document().capture();
         assert!(!Rc::ptr_eq(&before, &after));
         let full = tab.observe();
         assert!(full.contains(shows), "{change}\n{full}");
@@ -83,13 +79,11 @@ fn a_kept_capture_never_hides_a_change() {
 }
 
 #[test]
-fn another_viewport_is_another_capture() {
+fn another_window_is_another_capture() {
     let doc = pageon::parse("<p>Some words that wrap</p>", "https://n.test/");
-    let wide = doc.capture(Viewport::default());
-    let narrow = doc.capture(Viewport {
-        width: 60,
-        height: 100,
-    });
+    let wide = doc.capture();
+    doc.set_window("60x100".parse().unwrap());
+    let narrow = doc.capture();
     assert!((wide.viewport.width, narrow.viewport.width) == (1280.0, 60.0));
     assert!(narrow.viewport.content_height > 20.0);
 }

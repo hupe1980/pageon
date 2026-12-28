@@ -146,7 +146,7 @@ fn counting_is_cheap() {
 #[test]
 #[allow(clippy::disallowed_methods)] // the time shows that no option looks at all others
 fn thousands_of_options_and_radios_are_viewed_in_time() {
-    use pageon::{Budget, Replay, Viewport};
+    use pageon::{Budget, Replay};
     let options: String = (0..8000).map(|i| format!("<option>o{i}")).collect();
     let radios = "<input type=radio name=g required>".repeat(8000);
     let body = format!("<select>{options}</select><form>{radios}</form>");
@@ -154,7 +154,7 @@ fn thousands_of_options_and_radios_are_viewed_in_time() {
     let started = std::time::Instant::now();
     let view = pageon::load("https://n.test/", &Replay::new(log), Default::default())
         .unwrap_or_else(|e| panic!("{e}"))
-        .ax(Viewport::default(), Budget::o200k(1000));
+        .ax(Budget::o200k(1000));
     assert!(view.contains("o0"), "{view}");
     assert!(started.elapsed().as_secs() < 30, "{:?}", started.elapsed());
 }

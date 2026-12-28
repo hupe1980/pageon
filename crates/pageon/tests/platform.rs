@@ -246,11 +246,7 @@ fn the_platform_checks_pass_caged() {
         .open("https://checks.test/", LoadOptions::default())
         .unwrap_or_else(|e| panic!("{e}"));
     let text = tab
-        .view(
-            pageon::Dump::Text,
-            pageon::Viewport::default(),
-            pageon::Budget::o200k(100_000),
-        )
+        .view(pageon::Dump::Text, pageon::Budget::o200k(100_000))
         .unwrap_or_else(|e| panic!("{e}"));
     let json = text
         .find("[[")

@@ -8,8 +8,8 @@ pub(super) fn page_text(s: &str) -> String {
 }
 
 impl<'s, E: Env> Tab<'s, E> {
-    /// A view of the page at a viewport and budget, with secrets redacted.
-    pub fn view(&self, kind: crate::Dump, viewport: Viewport, budget: Budget) -> String {
+    /// A view of the page within a budget, with secrets redacted.
+    pub fn view(&self, kind: crate::Dump, budget: Budget) -> String {
         if kind == crate::Dump::Console {
             return self.console_view(budget);
         }
@@ -35,7 +35,6 @@ impl<'s, E: Env> Tab<'s, E> {
             let seen = self.episode.last_lines().is_some();
             return self.redact(crate::markdown::render(
                 &self.doc,
-                viewport,
                 budget,
                 seen.then_some(&self.episode),
                 options,
@@ -46,7 +45,7 @@ impl<'s, E: Env> Tab<'s, E> {
             let text = self.redact(self.doc.dump(crate::Dump::Text));
             return crate::markdown::text_part(&text, budget, from);
         }
-        self.redact(self.doc.view(kind, viewport, budget))
+        self.redact(self.doc.view(kind, budget))
     }
 
     pub(super) fn error_line(
@@ -239,7 +238,7 @@ impl<'s, E: Env> Tab<'s, E> {
     pub fn observe(&mut self) -> String {
         self.catch_up();
         self.observed += 1;
-        let capture = self.doc.capture(Viewport::default());
+        let capture = self.doc.capture();
         let mut text = self.episode.observe(&capture);
         // Declared tools rank above elements: listed when the set is new or changed.
         let tools = self.tool_lines();
@@ -267,7 +266,7 @@ impl<'s, E: Env> Tab<'s, E> {
     /// bid, and `pageon_ax` (the full view). Refs are the ones [`Tab::act`] accepts; the agent's
     /// next diff is unaffected; secrets are redacted. Nothing is written into the page.
     pub fn browsergym(&mut self) -> serde_json::Value {
-        let capture = self.doc.capture(Viewport::default());
+        let capture = self.doc.capture();
         let mut v = pageon_agent::browsergym(&mut self.episode, &capture);
         v["pageon_ax"] = serde_json::json!(self.episode.full_view(&capture));
         if self.session.secrets().is_empty() {
@@ -279,7 +278,7 @@ impl<'s, E: Env> Tab<'s, E> {
     /// A read with the agent's refs (see [`crate::Read`]), redacted; a ref the episode no
     /// longer knows is a stale or unknown ref.
     pub fn read(&mut self, read: &crate::Read) -> Result<String, ActionError> {
-        let capture = self.doc.capture(Viewport::default());
+        let capture = self.doc.capture();
         let text = match read {
             crate::Read::Page {
                 filter,
@@ -323,17 +322,11 @@ impl<'s, E: Env> Tab<'s, E> {
             }
             crate::Read::At(x, y) => self.describe_at(*x, *y),
             crate::Read::Markdown { budget, options } => {
-                let viewport = Viewport::default();
                 // Reconcile inserted and removed links without advancing the observation.
-                self.episode.elements(&self.doc.capture(viewport));
-                crate::markdown::render(
-                    &self.doc,
-                    viewport,
-                    *budget,
-                    Some(&self.episode),
-                    *options,
-                    &|s| self.redact(s),
-                )
+                self.episode.elements(&self.doc.capture());
+                crate::markdown::render(&self.doc, *budget, Some(&self.episode), *options, &|s| {
+                    self.redact(s)
+                })
             }
             crate::Read::Data { budget } => {
                 let v = crate::data::page_data(&self.doc, *budget);

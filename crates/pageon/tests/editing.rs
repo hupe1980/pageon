@@ -4,7 +4,7 @@
 mod common;
 
 use common::*;
-use pageon::{Budget, Dump, LoadOptions, Replay, Sandbox, SandboxOptions, Session, Viewport};
+use pageon::{Budget, Dump, LoadOptions, Replay, Sandbox, SandboxOptions, Session};
 
 const CHECKS: &str = include_str!("fixtures/editing/checks.html");
 
@@ -50,7 +50,7 @@ impl<E: pageon_env::Env> Actor for pageon::Tab<'_, E> {
         self.observe_full()
     }
     fn text(&mut self) -> String {
-        self.view(Dump::Text, Viewport::default(), Budget::o200k(100_000))
+        self.view(Dump::Text, Budget::o200k(100_000))
     }
 }
 
@@ -63,7 +63,7 @@ impl<E: pageon_env::Env> Actor for pageon::RemoteTab<'_, E> {
         self.observe_full().unwrap_or_else(|e| panic!("{e}"))
     }
     fn text(&mut self) -> String {
-        self.view(Dump::Text, Viewport::default(), Budget::o200k(100_000))
+        self.view(Dump::Text, Budget::o200k(100_000))
             .unwrap_or_else(|e| panic!("{e}"))
     }
 }

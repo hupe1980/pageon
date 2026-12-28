@@ -20,7 +20,7 @@ use crate::{Budget, Document, Tab};
 pub use encode::image_tokens;
 
 /// Largest image side, in device pixels.
-pub const MAX_SIDE: u32 = 16_384;
+pub const MAX_SIDE: u32 = Viewport::MAX_SIDE;
 /// Largest image, in device pixels (64 megapixels, 256 MB of RGBA): taller areas are cut.
 pub const MAX_PIXELS: u64 = 64 << 20;
 /// Images fetched per paint, at most.
@@ -322,11 +322,6 @@ impl PaintError {
     }
 }
 
-/// The viewport painting uses (pageon lays pages out at one viewport).
-fn viewport() -> Viewport {
-    Viewport::default()
-}
-
 impl Document {
     /// Shares a tab's image cache with this document and its frames.
     pub(crate) fn set_images(&mut self, images: Option<Rc<Images>>) {
@@ -341,7 +336,7 @@ impl Document {
     /// Image URLs this document and its frames use that are not loaded, with the network
     /// client of the document that uses them.
     fn wanted_images(&self, out: &mut Vec<(String, Option<pageon_net::Client>)>) {
-        let l = self.layout(viewport());
+        let l = self.layout();
         for u in l.wanted_images() {
             if !out.iter().any(|(o, _)| o == u) {
                 out.push((u.clone(), self.client.clone()));
@@ -490,7 +485,7 @@ impl<E: Env> Tab<'_, E> {
             .iter()
             .map(|(v, _)| v.clone())
             .collect();
-        let vp = viewport();
+        let vp = self.doc.window();
         let (mut layout, canvases) = self.doc.paint_layout(vp, &redact);
         if let Some(e) = layout.error() {
             return Err(PaintError::Layout(e.to_string()));
@@ -612,7 +607,7 @@ impl<E: Env> Tab<'_, E> {
         format: Format,
         scale: f32,
     ) -> Result<Image, PaintError> {
-        let capture = self.doc.capture(viewport());
+        let capture = self.doc.capture();
         let elements = self.episode.elements(&capture);
         let el = elements
             .iter()
@@ -625,7 +620,7 @@ impl<E: Env> Tab<'_, E> {
         let doc = self
             .frame_document(frame)
             .ok_or_else(|| PaintError::Ref(ActionError::StaleRef(reference.to_string())))?;
-        let l = doc.layout(viewport());
+        let l = doc.layout();
         let hidden = || {
             PaintError::Ref(ActionError::NotActionable {
                 target: reference.to_string(),
@@ -750,7 +745,7 @@ impl<E: Env> Tab<'_, E> {
 
     /// The marks of an area: controls that are visible, not covered, and inside.
     fn marks(&mut self, area: Rect) -> Vec<marks::Mark> {
-        let capture = self.doc.capture(viewport());
+        let capture = self.doc.capture();
         let mut elements = self.episode.elements(&capture);
         elements.retain(|e| e.control);
         // A fresh capture can have thousands of refs. Index each participating
@@ -781,11 +776,7 @@ impl<E: Env> Tab<'_, E> {
                         _ => None,
                     })
                     .collect::<std::collections::HashMap<_, _>>();
-                (
-                    doc.layout(viewport()),
-                    self.frame_document_offset(frame),
-                    nodes,
-                )
+                (doc.layout(), self.frame_document_offset(frame), nodes)
             });
             let Some(&node) = nodes.get(&el.target.backend_node_id) else {
                 continue;

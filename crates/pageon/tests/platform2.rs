@@ -5,7 +5,7 @@ mod common;
 
 use base64::Engine as _;
 use common::*;
-use pageon::{Budget, Dump, LoadOptions, Replay, Sandbox, SandboxOptions, Session, Viewport};
+use pageon::{Budget, Dump, LoadOptions, Replay, Sandbox, SandboxOptions, Session};
 
 const CHECKS: &str = include_str!("fixtures/platform2/checks.html");
 
@@ -73,7 +73,7 @@ fn the_platform_checks_pass_caged() {
         .open("https://checks.test/", LoadOptions::default())
         .unwrap_or_else(|e| panic!("{e}"));
     let text = tab
-        .view(Dump::Text, Viewport::default(), Budget::o200k(100_000))
+        .view(Dump::Text, Budget::o200k(100_000))
         .unwrap_or_else(|e| panic!("{e}"));
     assert_all(&results_of(&text));
 }
@@ -156,7 +156,7 @@ fn a_streaming_chat_answer_is_read() {
                     .unwrap_or_else(|e| panic!("{e}")),
             )
             .unwrap_or_else(|e| panic!("{e}"));
-            tab.view(Dump::Text, Viewport::default(), Budget::o200k(4000))
+            tab.view(Dump::Text, Budget::o200k(4000))
                 .unwrap_or_else(|e| panic!("{e}"))
         } else {
             let s = Session::new(&env);
@@ -171,7 +171,7 @@ fn a_streaming_chat_answer_is_read() {
                     .unwrap_or_else(|e| panic!("{e}")),
             )
             .unwrap_or_else(|e| panic!("{e}"));
-            tab.view(Dump::Text, Viewport::default(), Budget::o200k(4000))
+            tab.view(Dump::Text, Budget::o200k(4000))
         };
         assert!(text.contains("Hello, agent"), "caged={caged}: {text}");
     }

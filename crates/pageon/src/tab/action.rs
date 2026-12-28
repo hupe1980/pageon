@@ -98,6 +98,8 @@ pub enum Action {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         point: Option<(f64, f64)>,
     },
+    /// Give the tab a window of another size (`resize 390x844`).
+    Resize(crate::Viewport),
     /// Call a tool the page registered (WebMCP) with a JSON object; `origin` picks
     /// among frames that registered the same name.
     Tool {
@@ -227,6 +229,7 @@ impl Action {
             | Action::Goto(_)
             | Action::Back
             | Action::Forward
+            | Action::Resize(_)
             | Action::Scroll { .. } => false,
             _ => true,
         }
@@ -309,6 +312,7 @@ impl fmt::Display for Action {
             Self::Goto(u) => write!(f, "goto {u}"),
             Self::Back => f.write_str("back"),
             Self::Forward => f.write_str("forward"),
+            Self::Resize(v) => write!(f, "resize {v}"),
             Self::Scroll { target, by, point } => {
                 f.write_str("scroll")?;
                 if let Some(t) = target {
@@ -494,6 +498,7 @@ impl FromStr for Action {
             "goto" => Self::Goto(need("a URL")?),
             "back" => Self::Back,
             "forward" => Self::Forward,
+            "resize" => Self::Resize(rest.parse()?),
             "scroll" => parse_scroll(rest)?,
             "tool" => {
                 let target =
@@ -516,7 +521,7 @@ impl FromStr for Action {
             }
             other => {
                 return Err(format!(
-                    "unknown action {other:?}: use click, type, upload, drag, press, hold, select, hover, scroll, wait, goto, back, forward, tool or eval"
+                    "unknown action {other:?}: use click, type, upload, drag, press, hold, select, hover, scroll, wait, goto, back, forward, resize, tool or eval"
                 ));
             }
         })

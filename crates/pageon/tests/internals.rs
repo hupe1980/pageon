@@ -375,11 +375,7 @@ if (ADOPT) {{
     let boxes = |adopt: bool| {
         let doc = load_page("https://lit.test/", &page(adopt));
         assert!(doc.errors().is_empty(), "{:#?}", doc.errors());
-        let text = doc.view(
-            pageon::Dump::Boxes,
-            pageon::Viewport::default(),
-            pageon::Budget::o200k(100_000),
-        );
+        let text = doc.view(pageon::Dump::Boxes, pageon::Budget::o200k(100_000));
         assert!(
             !text.contains("Secret panel") || text.contains("hidden"),
             "{text}"
@@ -506,11 +502,7 @@ fn the_internals_checks_pass_caged() {
         .open("https://checks.test/", LoadOptions::default())
         .unwrap_or_else(|e| panic!("{e}"));
     let text = tab
-        .view(
-            pageon::Dump::Text,
-            pageon::Viewport::default(),
-            pageon::Budget::o200k(100_000),
-        )
+        .view(pageon::Dump::Text, pageon::Budget::o200k(100_000))
         .unwrap_or_else(|e| panic!("{e}"));
     let json = text
         .find("[[")

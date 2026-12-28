@@ -5,7 +5,7 @@
 mod common;
 
 use common::*;
-use pageon::{Budget, Dump, LoadOptions, Replay, Sandbox, SandboxOptions, Session, Viewport};
+use pageon::{Budget, Dump, LoadOptions, Replay, Sandbox, SandboxOptions, Session};
 
 const JS: &[(&str, &str)] = &[("content-type", "text/javascript")];
 
@@ -70,11 +70,11 @@ fn open<'a>(session: &'a Session<Replay>, url: &str) -> pageon::Tab<'a, Replay> 
 }
 
 fn errors(tab: &pageon::Tab<'_, Replay>) -> String {
-    tab.view(Dump::Errors, Viewport::default(), Budget::o200k(4000))
+    tab.view(Dump::Errors, Budget::o200k(4000))
 }
 
 fn requests(tab: &pageon::Tab<'_, Replay>) -> String {
-    tab.view(Dump::Requests, Viewport::default(), Budget::o200k(4000))
+    tab.view(Dump::Requests, Budget::o200k(4000))
 }
 
 #[test]
@@ -347,7 +347,7 @@ fn late_import_maps_merge_and_refused_imports_say_why() {
     let out = text_of(tab.document(), "out");
     assert!(out.contains("x "), "{out}");
     assert!(out.contains("refused"), "{out}");
-    let errs = tab.view(Dump::Errors, Viewport::default(), Budget::o200k(4000));
+    let errs = tab.view(Dump::Errors, Budget::o200k(4000));
     assert!(out.contains("y "), "a later import map is merged: {out}");
     assert!(errs.contains("outside the task's origins"), "{errs}");
 }

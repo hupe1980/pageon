@@ -1,6 +1,7 @@
 // The everyday Playwright API over connectOverCDP against `pageon cdp`.
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
+import { decodePng } from '../../lib/png.mjs';
 import { chromium } from 'playwright-core';
 import { start, site, html } from '../lib/helper.mjs';
 
@@ -168,8 +169,14 @@ test('cookies: from the page, add, clear', async () => {
   assert.equal((await s.context.cookies()).length, 0);
 });
 
-test('setViewportSize is accepted', async () => {
+test('setViewportSize: the page and its screenshot have that size', async () => {
+  const size = () => page.evaluate(() => [innerWidth, innerHeight, matchMedia('(max-width: 800px)').matches]);
   await page.setViewportSize({ width: 800, height: 600 });
+  assert.deepEqual(await size(), [800, 600, true]);
+  const png = decodePng(Buffer.from(await page.screenshot()));
+  assert.deepEqual([png.width, png.height], [800, 600]);
+  await page.setViewportSize({ width: 1280, height: 720 });
+  assert.deepEqual(await size(), [1280, 720, false]);
 });
 
 test('forms: getByLabel, getByPlaceholder, check, selectOption, submit, waitForURL', async () => {

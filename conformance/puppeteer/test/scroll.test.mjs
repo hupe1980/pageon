@@ -18,7 +18,7 @@ test('page.click scrolls the element into view and clicks it there', async () =>
   await page.click('#deep');
   const [clientY, pageY] = (await page.$eval('#deep', (b) => b.textContent))
     .replace('clicked at ', '').split(',').map(Number);
-  assert.ok(clientY >= 0 && clientY < 720, `clientY ${clientY}`);
+  assert.ok(clientY >= 0 && clientY < 600, `clientY ${clientY}`);
   assert.ok(pageY > 3000, `pageY ${pageY}`);
   assert.ok((await page.evaluate(() => scrollY)) > 2000);
 });
@@ -35,7 +35,7 @@ test('scrollIntoView and element scrolling', async () => {
   await page.$eval('#inner', (e) => e.scrollIntoView({ block: 'center' }));
   assert.ok((await page.$eval('#box', (b) => b.scrollTop)) > 300);
   const top = await page.$eval('#inner', (e) => e.getBoundingClientRect().top);
-  assert.ok(top > 0 && top < 720, `${top}`);
+  assert.ok(top > 0 && top < 600, `${top}`);
 });
 
 test('the viewport screenshot is where the page is scrolled to', async () => {

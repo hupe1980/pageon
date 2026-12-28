@@ -175,7 +175,7 @@ const UNSUPPORTED: &[(&str, &str)] = &[
     ),
     (
         "browser.setClientWindowState",
-        "pageon has no windows; a tab is laid out at the session's viewport",
+        "pageon has no window states; browsingContext.setViewport sets the size of a tab",
     ),
     (
         "browser.setDownloadBehavior",
@@ -225,6 +225,8 @@ pub struct Session<'s, E: Env> {
     /// Preload scripts, and where each is registered (CDP session, identifier).
     preload: Vec<Preload>,
     next_preload: u64,
+    /// The size new tabs get (`setViewport` for the user context).
+    viewport: Option<crate::Viewport>,
 }
 
 /// A `script.addPreloadScript` registration.
@@ -260,6 +262,7 @@ impl<'s, E: Env> Session<'s, E> {
             input: HashMap::new(),
             out: Vec::new(),
             preload: Vec::new(),
+            viewport: None,
             next_preload: 0,
         }
     }
@@ -357,10 +360,15 @@ impl<'s, E: Env> Session<'s, E> {
             }
             "browser.getUserContexts" => Ok(json!({"userContexts": [{"userContext": "default"}]})),
             "browser.getClientWindows" => {
-                let v = crate::Viewport::default();
+                let tab = self.contexts.iter().find(|c| c.parent.is_none());
+                let size = match tab.map(|c| c.session.clone()) {
+                    Some(s) => self.call("Page.getLayoutMetrics", json!({}), Some(&s))?,
+                    None => json!({}),
+                };
+                let v = &size["layoutViewport"];
                 Ok(json!({"clientWindows": [{
                     "clientWindow": CLIENT_WINDOW, "active": true, "state": "normal",
-                    "x": 0, "y": 0, "width": v.width, "height": v.height,
+                    "x": 0, "y": 0, "width": v["clientWidth"], "height": v["clientHeight"],
                 }]}))
             }
             "script.evaluate" | "script.callFunction" => return self.run_script(id, method, p),
@@ -368,7 +376,7 @@ impl<'s, E: Env> Session<'s, E> {
             "script.getRealms" => self.get_realms(p),
             "script.addPreloadScript" => self.add_preload(p),
             "script.removePreloadScript" => self.remove_preload(p),
-            // As browsingContext.setViewport: Puppeteer sends it with every viewport.
+            // Puppeteer sends it with every viewport; the orientation follows from the size.
             "emulation.setScreenOrientationOverride" => Ok(json!({})),
             "input.performActions" => self.perform_actions(p),
             "input.releaseActions" => self.release_actions(p),

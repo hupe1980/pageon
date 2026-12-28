@@ -312,3 +312,36 @@ fn check_trace_secret(send_secret: bool) {
     // The page showed it: the snapshot shows the handle instead.
     assert!(String::from_utf8_lossy(&files["trace.trace"]).contains("secret://key"));
 }
+
+/// A recording holds the size of the window and its changes: a replay lays the page out in
+/// them, and the trace says them.
+#[test]
+fn a_recorded_window_size_is_replayed_and_traced() {
+    let page = "<title>Size</title><p id=o></p><script>const say = () => { o.textContent = 'wide ' + innerWidth }; say(); onresize = say</script>";
+    let rec = Recording::new(Replay::new(site(vec![html("https://w.test/", page)])));
+    {
+        let s = Session::new(&rec);
+        let options = LoadOptions {
+            viewport: "800x600".parse().unwrap(),
+            ..LoadOptions::default()
+        };
+        let mut tab = s.open("https://w.test/", options).unwrap();
+        tab.observe();
+        tab.act("resize 390x844".parse().unwrap()).unwrap();
+    }
+    let log = rec.log();
+    for caged in [false, true] {
+        let (zip, div) = trace_of(caged, &log);
+        assert!(div.is_none(), "{div:?}");
+        let trace = lines(&unzip(&zip)["trace.trace"]);
+        assert_eq!(trace[0]["options"]["viewport"]["width"], 800);
+        let snaps: Vec<&Value> = trace
+            .iter()
+            .filter(|e| e["type"] == "frame-snapshot")
+            .map(|e| &e["snapshot"])
+            .collect();
+        assert_eq!(snaps[0]["viewport"]["width"], 800);
+        assert_eq!(snaps[1]["viewport"]["width"], 390);
+        assert!(snaps[1]["html"].to_string().contains("wide 390"));
+    }
+}

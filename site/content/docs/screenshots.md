@@ -13,6 +13,7 @@ nav = "Screenshots"
 ```sh
 pageon fetch https://shop.example --screenshot page.png               # the viewport, where it is scrolled to
 pageon fetch https://shop.example --screenshot all.png --full-page    # below the fold too
+pageon fetch https://shop.example --screenshot phone.png --viewport 390x844
 pageon fetch https://shop.example --screenshot som.png --marks        # set-of-marks
 pageon fetch https://shop.example --screenshot pay.png --ref e9      # one element
 pageon fetch https://shop.example --screenshot safe.png --mask        # untrusted content masked

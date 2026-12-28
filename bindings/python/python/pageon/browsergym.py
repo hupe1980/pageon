@@ -170,8 +170,11 @@ class PageonEnv(BrowserEnv):
     # ----- lifecycle -----
 
     def _start(self) -> str:
+        # As BrowserGym does: the environment's window, else the task's.
+        size = self.viewport or self.task.viewport
+        window = ["--viewport", f"{size['width']}x{size['height']}"] if size else []
         self._proc = subprocess.Popen(
-            self._args,
+            [*self._args, *window],
             env={**os.environ, **self._env},
             stdin=subprocess.DEVNULL,
             stdout=subprocess.DEVNULL,
