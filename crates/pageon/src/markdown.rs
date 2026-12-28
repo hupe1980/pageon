@@ -1597,12 +1597,45 @@ impl Md<'_> {
 
     /// An attribute that is a whole number.
     fn number(&self, id: NodeId, name: &str) -> Option<i64> {
-        let v = self.attr(id, name)?.trim().parse::<i32>().ok()?;
-        Some(i64::from(v))
+        pageon_dom::parse_integer(self.attr(id, name)?)
+    }
+
+    /// What a list shows, in order: its items, through elements that only group them, and
+    /// anything else right in it, which browsers show between the items.
+    fn list_content(&self, id: NodeId) -> Vec<NodeId> {
+        let mut out = Vec::new();
+        let mut stack: Vec<NodeId> = self.dom.children(id).collect();
+        stack.reverse();
+        while let Some(c) = stack.pop() {
+            let tag = self.tag(c);
+            if matches!(tag, "li" | "ul" | "ol" | "menu") || self.opens(c) {
+                out.push(c);
+            } else if self.sight == Sight::Unseen || self.skipped(tag) {
+                // Hidden parts are read on their own ([`Self::unseen`]).
+            } else if let Some(NodeData::Text(t)) = self.dom.get(c).map(|n| &n.data) {
+                if !t.trim().is_empty() {
+                    out.push(c);
+                }
+            } else if tag != "hr" && (self.shown(c) || self.through(c)) {
+                let groups = tag != "a"
+                    && self
+                        .dom
+                        .traverse(c)
+                        .any(|e| matches!(e, Edge::Enter(d) if self.tag(d) == "li"));
+                if groups {
+                    let from = stack.len();
+                    stack.extend(self.dom.children(c));
+                    stack[from..].reverse();
+                } else {
+                    out.push(c);
+                }
+            }
+        }
+        out
     }
 
     fn list(&mut self, id: NodeId, ordered: bool, depth: usize) {
-        let items: Vec<NodeId> = self.dom.children(id).collect();
+        let items = self.list_content(id);
         let step = if ordered && self.attr(id, "reversed").is_some() {
             -1
         } else {
@@ -1622,20 +1655,30 @@ impl Md<'_> {
             }
             // A slide behind its tab, as in a carousel.
             let panel = self.opens(li);
-            if self.tag(li) != "li" || !(panel || self.shown(li)) {
+            let item = self.tag(li) == "li";
+            if item && !(panel || self.shown(li)) {
                 continue;
             }
             let outside = self.sight;
             if panel {
                 self.enter_panel(li);
             }
-            let n = self.number(li, "value").unwrap_or(next);
-            next = n + step;
-            let marker = if ordered { format!("{n}.") } else { "-".into() };
+            let marker = if ordered && item {
+                let n = self.number(li, "value").unwrap_or(next);
+                next = n + step;
+                format!("{n}.")
+            } else {
+                "-".into()
+            };
+            let kids = if item {
+                self.dom.children(li).collect()
+            } else {
+                vec![li]
+            };
             let indent = "  ".repeat(depth);
             let under = " ".repeat(marker.len() + 1);
             let Some(one) = self.item_blocks(
-                li,
+                &kids,
                 &format!("{indent}{marker} "),
                 &format!("{indent}{under}"),
             ) else {
@@ -1645,7 +1688,7 @@ impl Md<'_> {
             // Text first, then nested lists.
             let mut text = String::new();
             let mut nested = Vec::new();
-            for c in self.dom.children(li).collect::<Vec<_>>() {
+            for c in kids {
                 if matches!(self.tag(c), "ul" | "ol") {
                     nested.push(c);
                 } else if let Some(NodeData::Text(t)) = self.dom.get(c).map(|x| &x.data) {
@@ -1686,15 +1729,14 @@ impl Md<'_> {
     /// the first after the marker, the rest indented under the item. Headings lose their
     /// marks, as in an item without blocks. `None` when the item was written; otherwise the
     /// item's content is at most one line, which is returned and left to the caller.
-    fn item_blocks(&mut self, li: NodeId, first: &str, rest: &str) -> Option<String> {
-        let kids = self.dom.children(li).collect::<Vec<_>>();
+    fn item_blocks(&mut self, kids: &[NodeId], first: &str, rest: &str) -> Option<String> {
         if !kids.iter().any(|&c| {
             !matches!(self.tag(c), "ul" | "ol") && (self.is_block(c) || self.holds_blocks(c))
         }) {
             return Some(String::new());
         }
         let saved = std::mem::take(&mut self.out);
-        for c in kids {
+        for &c in kids {
             self.node(c, 0);
         }
         self.flush();

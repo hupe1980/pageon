@@ -204,7 +204,7 @@ fn size(cx: &Cx<'_, '_, '_>, t: Target) -> (u32, u32) {
             let n = dom.get(el);
             let side = |a: &str, default: u32| {
                 n.and_then(|x| x.attr(a))
-                    .and_then(cv::parse_int)
+                    .and_then(pageon_dom::parse_integer)
                     .and_then(|v| u32::try_from(v).ok())
                     .unwrap_or(default)
             };

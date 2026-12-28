@@ -1,31 +1,58 @@
 /* pageon's form-control defaults, layered after the default user-agent sheet, so intrinsic
    control sizes match Chromium's (calibrated against the paired geometry fixtures). */
-input, select, button {
-  font-family: Arial, sans-serif;
-  font-size: 13.3333px;
+/* A control has its own font: neither the font nor the spacing of the text around it applies. */
+input, select, button, textarea {
+  font: 13.3333px Arial, sans-serif;
+  letter-spacing: normal;
+  word-spacing: normal;
+  text-transform: none;
+  text-indent: 0;
+  text-shadow: none;
+  text-align: start;
+  color: fieldtext;
   box-sizing: border-box;
 }
 textarea {
   font-family: monospace;
-  font-size: 13.3333px;
-  box-sizing: border-box;
   width: 182px;
   height: 36px;
   padding: 2px;
   border: 1px solid;
 }
-input:not([type]), input[type="text"], input[type="email"], input[type="password"],
-input[type="search"], input[type="url"], input[type="tel"], input[type="number"] {
+/* Every input that is not of the kinds below is a text box, also one of an unknown type. */
+input:not([type="hidden"], [type="submit"], [type="button"], [type="reset"], [type="image"],
+  [type="checkbox"], [type="radio"], [type="file"], [type="range"], [type="color"]) {
   width: 153px;
   height: 21px;
   padding: 1px 2px;
   border: 2px inset;
+}
+/* The fields and buttons inside these give them their width. */
+input[type="date"] { width: 124px; }
+input[type="time"] { width: 77px; height: 24px; }
+input[type="month"] { width: 154px; }
+input[type="week"] { width: 146px; }
+input[type="datetime-local"] { width: 184px; }
+input[type="range"] {
+  display: inline-block;
+  width: 129px;
+  height: 16px;
+  margin: 2px;
+}
+input[type="color"] {
+  display: inline-block;
+  width: 50px;
+  height: 27px;
+  padding: 1px 2px;
+  border: 1px solid;
 }
 /* Buttons size to their content, as in Chrome (21 px tall with these defaults), so a page's
    own padding, font or line height applies. */
 button, input[type="submit"], input[type="button"], input[type="reset"] {
   padding: 1px 6px;
   border: 2px outset;
+  color: buttontext;
+  text-align: center;
 }
 input[type="checkbox"], input[type="radio"] {
   width: 13px;
@@ -80,6 +107,16 @@ select:not([multiple]):not([size])::after {
 select > optgroup {
   display: contents;
 }
+/* What the marker of a list is (html.spec.whatwg.org, 15.3.7). */
+ol[type="1"], li[type="1"] { list-style-type: decimal; }
+ol[type=a s], li[type=a s] { list-style-type: lower-alpha; }
+ol[type=A s], li[type=A s] { list-style-type: upper-alpha; }
+ol[type=i s], li[type=i s] { list-style-type: lower-roman; }
+ol[type=I s], li[type=I s] { list-style-type: upper-roman; }
+ul[type=none i], li[type=none i] { list-style-type: none; }
+ul[type=disc i], li[type=disc i] { list-style-type: disc; }
+ul[type=circle i], li[type=circle i] { list-style-type: circle; }
+ul[type=square i], li[type=square i] { list-style-type: square; }
 /* Disclosure markers in a glyph the bundled fonts have. */
 details > summary:first-of-type {
   list-style-type: "\25BA  ";

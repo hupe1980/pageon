@@ -13,6 +13,7 @@ keywords = ["css", "stylo", "style", "browser", "dom"]
 categories = ["web-programming"]
 
 [dependencies]
+foldhash.workspace = true
 pageon-dom.workspace = true
 style = { version = "0.26.0", package = "stylo" }
 style_config = { version = "0.26.0", package = "stylo_static_prefs" }

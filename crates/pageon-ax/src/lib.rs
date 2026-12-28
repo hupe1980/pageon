@@ -367,11 +367,12 @@ impl Tree {
         let written: Vec<_> = (0..tree.nodes.len())
             .map(|i| tree.written(dom, layout, i))
             .collect();
+        let mut chosen = None;
         for ((node, name), written) in tree.nodes.iter_mut().zip(names).zip(written) {
             node.name = name;
             if node.role != "text" && node.parent.is_some() {
                 let role = node.role;
-                node.states = state::states(dom, node.dom, role);
+                node.states = state::states(dom, node.dom, role, &mut chosen);
                 node.states.modal |= interaction.modals.contains(&node.dom);
                 node.states.focused = interaction.focused == Some(node.dom);
                 node.value = state::value(dom, node.dom, role).or(written);

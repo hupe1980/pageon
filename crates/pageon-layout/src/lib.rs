@@ -591,7 +591,7 @@ impl Layout {
         let mut sticky = Vec::new();
         for n in tree.nodes.iter().filter(|n| n.is_element()) {
             match n.primary_styles().map(|s| s.slow_clone_position()) {
-                Some(Position::Fixed) => {
+                Some(Position::Fixed) if boxes::fixed_to_viewport(&tree, n) => {
                     fixed.insert(n.id);
                 }
                 Some(Position::Sticky) => sticky.push(n.id),
@@ -854,9 +854,6 @@ impl Layout {
             for n in &self.tree.nodes {
                 if let Some(s) = n.stacking_context.get() {
                     s.moved();
-                }
-                if let Some(t) = &n.inline_layout {
-                    t.span_bounds.replace(None);
                 }
             }
         }

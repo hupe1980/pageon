@@ -175,6 +175,8 @@ pub struct Styler {
     url: UrlExtraData,
     /// The author sheets in cascade order.
     authors: Vec<Author>,
+    /// The attributes some sheet reads with `attr()`.
+    attrs: std::collections::HashSet<String>,
     /// The styler is new: the next sync restyles everything.
     all: bool,
     top_layer: Vec<NodeId>,
@@ -334,6 +336,39 @@ fn parse(css: &str, media: &str, url: &UrlExtraData, origin: Origin) -> Document
     }))
 }
 
+/// The elements to restyle with their content, each once, in the order found.
+#[derive(Default)]
+struct Hinted {
+    list: Vec<NodeId>,
+    seen: foldhash::HashSet<NodeId>,
+    /// Nodes whose later siblings are in the list.
+    followed: foldhash::HashSet<NodeId>,
+}
+
+impl Hinted {
+    /// Whether it was not there.
+    fn push(&mut self, id: NodeId) -> bool {
+        let new = self.seen.insert(id);
+        if new {
+            self.list.push(id);
+        }
+        new
+    }
+}
+
+/// The names a sheet reads with `attr()`: an element whose attribute of such a name changes has a
+/// new style, though no selector says so.
+fn attr_names(css: &str) -> impl Iterator<Item = String> + '_ {
+    css.match_indices("attr(").map(|(at, call)| {
+        css[at + call.len()..]
+            .trim_start()
+            .chars()
+            .take_while(|c| c.is_alphanumeric() || matches!(c, '-' | '_'))
+            .collect::<String>()
+            .to_ascii_lowercase()
+    })
+}
+
 /// [`parsed`], or a copy of its own when `used` already holds that sheet: a document may
 /// load the same text twice, and each cascades at its own place.
 fn parsed_unique(
@@ -438,6 +473,7 @@ impl Styler {
             slots: Vec::new(),
             url,
             authors: Vec::new(),
+            attrs: std::collections::HashSet::new(),
             all: true,
             top_layer: Vec::new(),
             defined: Vec::new(),
@@ -529,6 +565,7 @@ impl Styler {
                 };
             order.extend(author.chunks.iter().map(|c| (c.clone(), false)));
             if !rest.is_empty() || author.chunks.is_empty() {
+                self.attrs.extend(attr_names(rest));
                 let chunk = parsed_unique(rest, media, &self.url, &used);
                 used.push(chunk.clone());
                 order.push((chunk.clone(), true));
@@ -746,17 +783,12 @@ impl Styler {
         dom: &Dom,
         parent: NodeId,
         around: Option<(Option<NodeId>, Option<NodeId>)>,
-        hinted: &mut Vec<NodeId>,
+        hinted: &mut Hinted,
     ) {
         let flags = self
             .slots
             .get(parent.index() as usize)
             .map_or(ElementSelectorFlags::empty(), |s| s.selector_flags.get());
-        let mut hint = |id: NodeId| {
-            if !hinted.contains(&id) {
-                hinted.push(id);
-            }
-        };
         let text = around == Some((None, None));
         let whole = if text {
             ElementSelectorFlags::HAS_EMPTY_SELECTOR
@@ -775,7 +807,7 @@ impl Styler {
             None => false,
         };
         if flags.intersects(whole) || (!text && flags.intersects(sibling) && !known) {
-            hint(parent);
+            hinted.push(parent);
             return;
         }
         let Some((prev, next)) = around.filter(|_| !text) else {
@@ -790,9 +822,10 @@ impl Styler {
         };
         if flags.contains(ElementSelectorFlags::HAS_SLOW_SELECTOR_LATER_SIBLINGS) {
             let mut at = start;
-            while let Some(n) = at {
+            // What follows a sibling reached from an earlier change was reached with it.
+            while let Some(n) = at.filter(|&n| hinted.followed.insert(n)) {
                 if element(n) {
-                    hint(n);
+                    hinted.push(n);
                 }
                 at = dom.next_sibling(n);
             }
@@ -805,7 +838,7 @@ impl Styler {
             let mut at = start;
             while let Some(n) = at.filter(|&n| Some(n) != next) {
                 if element(n) {
-                    hint(n);
+                    hinted.push(n);
                 }
                 at = dom.next_sibling(n);
             }
@@ -814,7 +847,7 @@ impl Styler {
                 after = dom.next_sibling(n);
             }
             for n in [before, after].into_iter().flatten() {
-                hint(n);
+                hinted.push(n);
             }
         }
     }
@@ -870,8 +903,9 @@ impl Styler {
             .filter(|(id, old)| self.slots[id.index() as usize].state != **old)
             .map(|(&id, _)| id)
             .collect();
+        let mut snapped_seen: foldhash::HashSet<NodeId> = snapped.iter().copied().collect();
         let mut fresh: Vec<NodeId> = Vec::new();
-        let mut hinted: Vec<NodeId> = Vec::new();
+        let mut hinted = Hinted::default();
         // Elements whose inline style changed: their declarations, not their matching.
         let mut inline: Vec<NodeId> = Vec::new();
         // A parent whose children changed many times (a script appending in a loop) is
@@ -884,11 +918,14 @@ impl Styler {
         for c in changes {
             match c {
                 StyleChange::Attribute { element, name, .. } => {
-                    if !snapped.contains(element) && dom.get(*element).is_some() {
+                    if dom.get(*element).is_some() && snapped_seen.insert(*element) {
                         snapped.push(*element);
                     }
                     if name == "style" && !inline.contains(element) {
                         inline.push(*element);
+                    }
+                    if self.attrs.contains(&**name) {
+                        hinted.push(*element);
                     }
                     // Which option a select shows follows these.
                     if matches!(&**name, "selected" | "disabled" | "multiple") {
@@ -897,9 +934,7 @@ impl Styler {
                     // Read by everything inside (`:lang()`, `:read-write`).
                     if matches!(&**name, "lang" | "xml:lang" | "contenteditable") {
                         self.restate_inside(dom, *element);
-                        if !hinted.contains(element) {
-                            hinted.push(*element);
-                        }
+                        hinted.push(*element);
                     }
                 }
                 StyleChange::Children { parent, around, .. } => {
@@ -930,9 +965,8 @@ impl Styler {
                             && s.has_data.get()
                             && (s.styled_under.get() != Some(*parent)
                                 || s.inherited_from.get() != parent_now)
-                            && !hinted.contains(&child)
+                            && hinted.push(child)
                         {
-                            hinted.push(child);
                             self.restate_inside(dom, child);
                         }
                         // New here, or never styled (it was in a subtree not rendered): its
@@ -970,9 +1004,7 @@ impl Styler {
                     // A select's options show its choice: their markers follow it.
                     self.select_changed(dom, *element, &mut selects);
                     let at = dom.parent(*element).unwrap_or(*element);
-                    if !hinted.contains(&at) {
-                        hinted.push(at);
-                    }
+                    hinted.push(at);
                 }
                 // Sheets are compared by text in `set_sheets`.
                 StyleChange::Sheets
@@ -986,9 +1018,7 @@ impl Styler {
             self.refresh_select(dom, sel, &mut hinted);
         }
         for host in shadow_hosts {
-            if !hinted.contains(&host) {
-                hinted.push(host);
-            }
+            hinted.push(host);
         }
         self.snapshot(dom, changes, &snapped, &states);
         // Nodes created since the last sync: listed, or any.
@@ -1012,7 +1042,7 @@ impl Styler {
         let r = self.traverse(
             dom,
             &[&snapped[..], &fresh[..]].concat(),
-            &hinted,
+            &hinted.list,
             &inline,
             created.as_deref(),
             Some((changes, &states)),
@@ -1210,16 +1240,14 @@ impl Styler {
     }
 
     /// A changed select's options refreshed and the select restyled.
-    fn refresh_select(&mut self, dom: &Dom, sel: NodeId, hinted: &mut Vec<NodeId>) {
+    fn refresh_select(&mut self, dom: &Dom, sel: NodeId, hinted: &mut Hinted) {
         for e in dom.traverse(sel) {
             if let Edge::Enter(id) = e {
                 self.ensure_slot(id);
                 self.refresh_one(dom, id);
             }
         }
-        if !hinted.contains(&sel) {
-            hinted.push(sel);
-        }
+        hinted.push(sel);
     }
 
     /// The slot of `id`, made fresh if it belonged to another node (or none). Whether it was.
@@ -1627,6 +1655,9 @@ impl Styler {
                 continue;
             }
             changed.push(host);
+            for (t, _) in &texts {
+                self.attrs.extend(attr_names(t));
+            }
             let mut styles = style::author_styles::AuthorStyles::new();
             {
                 let guard = self.guard.read();

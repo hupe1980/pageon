@@ -521,16 +521,13 @@ fn collect_table_cells(tree: &Tree, id: BoxId, cx: &mut Cells<'_>) {
     match display.inside() {
         DisplayInside::TableRowGroup
         | DisplayInside::TableHeaderGroup
-        | DisplayInside::TableFooterGroup
-        | DisplayInside::Contents => {
+        | DisplayInside::TableFooterGroup => {
             let first_row = cx.rows.len();
             for &c in &n.children {
                 collect_table_cells(tree, c, cx);
             }
-            if display.inside() != DisplayInside::Contents {
-                for row in &mut cx.rows[first_row..] {
-                    row.group.get_or_insert(id);
-                }
+            for row in &mut cx.rows[first_row..] {
+                row.group.get_or_insert(id);
             }
         }
         DisplayInside::TableRow => {

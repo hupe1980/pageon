@@ -10,6 +10,7 @@ use style::values::specified::box_::DisplayInside;
 use taffy::Point;
 
 use super::super::tree::{BoxId, Tree};
+use super::FAR;
 
 /// Where a lifted box is painted among the content of the box it is lifted to.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
@@ -72,7 +73,11 @@ impl Lifted {
 #[derive(Debug)]
 pub(crate) struct StackingContext {
     pub(crate) children: Vec<Lifted>,
+    /// A box in it is laid out by a containing block outside: it may be anywhere.
+    pub(super) open: bool,
 }
+
+const EVERYWHERE: kurbo::Rect = kurbo::Rect::new(-FAR, -FAR, FAR, FAR);
 
 impl StackingContext {
     pub(crate) fn below(&self) -> &[Lifted] {
@@ -105,9 +110,28 @@ fn place(tree: &Tree, root: BoxId, id: BoxId) -> Place {
     // A fixed box in the root element stays with the viewport; one in a transformed ancestor
     // scrolls with it.
     let fixed = child.taffy_position() == taffy::Position::Fixed
-        && current.is_none_or(|cb| {
-            tree[cb].containing_block().is_none() || Some(cb) == super::root_element(tree)
-        });
+        && super::super::fixed_to_viewport(tree, child);
+    // Lifted to a context inside its containing block ([`contexts_inside`]): nothing in between
+    // clips or transforms.
+    if let Some(cb) = current
+        && !std::iter::successors(current, |&c| tree[c].containing_block()).any(|c| c == root)
+    {
+        let mut offset = kurbo::Vec2::ZERO;
+        let mut at = Some(root);
+        while let Some(c) = at.filter(|&c| c != cb) {
+            offset -= tree[c].position() - tree[c].scroll_offset();
+            at = tree[c].containing_block();
+        }
+        return Place {
+            offset: Point {
+                x: offset.x as f32,
+                y: offset.y as f32,
+            },
+            clip: None,
+            bounds: EVERYWHERE,
+            fixed,
+        };
+    }
     while let Some(c) = current.filter(|&c| c != root) {
         let Some(node) = tree.nodes.get(c) else {
             break;
@@ -127,6 +151,9 @@ fn place(tree: &Tree, root: BoxId, id: BoxId) -> Place {
         covers = t.transform_rect_bbox(covers);
     }
     let mut bounds = covers + offset + child.position();
+    if child.stacking_context.get().is_some_and(|s| s.open) {
+        bounds = EVERYWHERE;
+    }
     if let Some(c) = clip {
         bounds = bounds.intersect(c);
     }
@@ -139,6 +166,42 @@ fn place(tree: &Tree, root: BoxId, id: BoxId) -> Place {
         bounds,
         fixed,
     }
+}
+
+/// The boxes out of flow with a stacking context between them and their containing block: they
+/// are painted with that context, whatever their `z-index` is outside it. Left to the containing
+/// block when a box in between clips, scrolls or is fixed, which does not concern them.
+fn contexts_inside(tree: &Tree) -> foldhash::HashSet<BoxId> {
+    let item = |c: BoxId| {
+        let parent = tree[c].layout_parent.get();
+        parent
+            .and_then(|p| tree[p].used_display())
+            .is_some_and(|d| matches!(d.inside(), DisplayInside::Flex | DisplayInside::Grid))
+    };
+    let mut found = foldhash::HashSet::default();
+    for n in &tree.nodes {
+        for &c in n.hoisted_children.borrow().iter() {
+            if c >= tree.nodes.len() {
+                continue;
+            }
+            let mut between = std::iter::successors(tree[c].layout_parent.get(), |&b| {
+                tree[b].layout_parent.get()
+            })
+            .take_while(|&b| b != n.id)
+            .skip_while(|&b| !tree[b].is_stacking_context_root(item(b)))
+            .peekable();
+            if between.peek().is_some()
+                && between.all(|b| {
+                    super::clip_rect(tree, &tree[b]).is_none()
+                        && tree[b].scroll_offset() == kurbo::Vec2::ZERO
+                        && tree[b].taffy_position() != taffy::Position::Fixed
+                })
+            {
+                found.insert(c);
+            }
+        }
+    }
+    found
 }
 
 /// Builds the paint order of the tree rooted at `root` from the laid-out box tree.
@@ -154,14 +217,14 @@ pub(crate) fn build_paint_tree(tree: &Tree, root: BoxId) {
             open.extend(children.iter().rev());
         }
     }
-    build(tree, &order, root, None, None);
+    build(tree, &(order, contexts_inside(tree)), root, None, None);
 }
 
 /// `over` and `floats` take the positioned boxes and the floats of the subtree; `None` when
 /// `id` keeps its own.
 fn build(
     tree: &Tree,
-    order: &[u32],
+    order: &(Vec<u32>, foldhash::HashSet<BoxId>),
     id: BoxId,
     over: Option<&mut Vec<Lifted>>,
     floats: Option<&mut Vec<Lifted>>,
@@ -181,13 +244,13 @@ fn build(
             tree[*c]
                 .oof_containing_block
                 .get()
-                .is_none_or(|cb| cb == id)
+                .is_none_or(|cb| cb == id || order.1.contains(c))
         };
         let hoisted = tree[id].hoisted_children.borrow();
         let hoisted = hoisted.iter().copied().filter(|&c| {
             tree.nodes
                 .get(c)
-                .is_some_and(|n| n.layout_parent.get() != Some(id))
+                .is_some_and(|n| n.layout_parent.get() != Some(id) && !order.1.contains(&c))
         });
         let mut in_flow: Vec<BoxId> = Vec::with_capacity(children.len());
         for (c, item) in children
@@ -249,9 +312,16 @@ fn build(
     let (mut children, floats) = own;
     children.extend(floats);
     if is_context || !children.is_empty() {
-        children.sort_by_key(|c: &Lifted| (c.level, order[c.node_id]));
+        children.sort_by_key(|c: &Lifted| (c.level, order.0[c.node_id]));
+        let open = children.iter().any(|c| {
+            (is_context && order.1.contains(&c.node_id))
+                || tree[c.node_id]
+                    .stacking_context
+                    .get()
+                    .is_some_and(|s| s.open)
+        });
         let _ = tree[id]
             .stacking_context
-            .set(Box::new(StackingContext { children }));
+            .set(Box::new(StackingContext { children, open }));
     }
 }

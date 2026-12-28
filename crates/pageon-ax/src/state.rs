@@ -128,7 +128,10 @@ fn natively_disabled(dom: &Dom, id: NodeId) -> bool {
 }
 
 /// States of element `id` with computed `role`.
-pub(crate) fn states(dom: &Dom, id: NodeId, role: &str) -> States {
+/// The select looked at last and its selected options: each of its options asks.
+pub(crate) type Chosen = Option<(NodeId, foldhash::HashSet<NodeId>)>;
+
+pub(crate) fn states(dom: &Dom, id: NodeId, role: &str, chosen: &mut Chosen) -> States {
     let Some(n) = dom.get(id) else {
         return States::default();
     };
@@ -206,7 +209,12 @@ pub(crate) fn states(dom: &Dom, id: NodeId, role: &str) -> States {
         || (n.is_html("option")
             && std::iter::successors(dom.parent(id), |&p| dom.parent(p))
                 .find(|&p| is(dom, p, "select"))
-                .is_some_and(|sel| selected_options(dom, sel).contains(&id)));
+                .is_some_and(|sel| {
+                    if chosen.as_ref().is_none_or(|(s, _)| *s != sel) {
+                        *chosen = Some((sel, selected_options(dom, sel).into_iter().collect()));
+                    }
+                    chosen.as_ref().is_some_and(|(_, o)| o.contains(&id))
+                }));
     s.required = aria_true(dom, id, "aria-required")
         || (["input", "select", "textarea"].iter().any(|t| n.is_html(t))
             && n.attr("required").is_some());

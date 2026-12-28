@@ -15,7 +15,7 @@ use style::properties::ComputedValues;
 use style::values::computed::{Content, ContentItem, Display, Float};
 use style::values::specified::box_::{DisplayInside, DisplayOutside};
 
-use super::list::{BULLET_FONT_FAMILY, collect_list_item_children};
+use super::list::{BULLET_FONT_FAMILY, number_list_items};
 use super::parley_style;
 use super::replaced::is_inline_box_element;
 use super::table::build_table_context;
@@ -446,7 +446,18 @@ impl<'a> Construct<'a> {
     /// hold in an anonymous row, and each run a row (`row: true`) cannot hold in an anonymous
     /// cell. Without it a `display: table` div's text, or a `<table>` inside one, gets no box.
     fn wrap_table_runs(&mut self, parent: BoxId, row: bool) {
-        let children = std::mem::take(&mut self.tree[parent].children);
+        let mut children = std::mem::take(&mut self.tree[parent].children);
+        // The children of a `display: contents` box are the parent's. The box itself stays,
+        // empty, so that a table taken over by the next layout still holds it.
+        let mut at = 0;
+        while at < children.len() {
+            let c = children[at];
+            at += 1;
+            if self.is_contents(c) {
+                let inner = std::mem::take(&mut self.tree[c].children);
+                children.splice(at..at, inner);
+            }
+        }
         let mut out = Vec::with_capacity(children.len());
         // The open run, and whether it holds anything but whitespace and out-of-flow boxes.
         let (mut run, mut stray) = (Vec::new(), false);
@@ -454,6 +465,7 @@ impl<'a> Construct<'a> {
             let n = &self.tree[c];
             let display = n.display_style();
             let neutral = is_whitespace_node(n)
+                || self.is_contents(c)
                 || (n.kind != Kind::Text && !has_element_data(n))
                 || (has_element_data(n)
                     && (display.is_none_or(|d| d.inside() == DisplayInside::None)
@@ -463,7 +475,6 @@ impl<'a> Construct<'a> {
             let proper = !neutral
                 && n.kind != Kind::Text
                 && match inside {
-                    Some(DisplayInside::Contents) => true,
                     Some(DisplayInside::TableCell) => row,
                     _ if row => false,
                     Some(
@@ -497,6 +508,12 @@ impl<'a> Construct<'a> {
         }
         self.close_table_run(parent, row, &mut run, stray, &mut out);
         self.tree[parent].children = out;
+    }
+
+    fn is_contents(&self, id: BoxId) -> bool {
+        self.tree[id]
+            .display_style()
+            .is_some_and(|d| d.inside() == DisplayInside::Contents)
     }
 
     /// Ends a run: wrapped in an anonymous cell (in a row) or row (else) when it holds stray
@@ -676,12 +693,7 @@ impl<'a> Construct<'a> {
                 if &*tag == "textarea" {
                     self.create_text_editor(container, true);
                     return;
-                } else if matches!(
-                    type_attr,
-                    None | Some(
-                        "text" | "password" | "email" | "number" | "search" | "tel" | "url"
-                    )
-                ) {
+                } else if super::tree::text_input(type_attr) {
                     self.create_text_editor(container, false);
                     return;
                 } else if matches!(type_attr, Some("checkbox" | "radio")) {
@@ -693,21 +705,7 @@ impl<'a> Construct<'a> {
             if matches!(n.special, Special::Bar(_)) {
                 return;
             }
-            // Only `<ol>` has `start` and `reversed`.
-            let (mut index, reversed) = if &*tag == "ol" {
-                (
-                    n.attr(&local_name!("start"))
-                        .and_then(|v| v.parse::<usize>().ok())
-                        .map(|start| start.saturating_sub(1))
-                        .unwrap_or(0),
-                    n.attr(&local_name!("reversed"))
-                        .and_then(|v| v.parse::<bool>().ok())
-                        .unwrap_or(false),
-                )
-            } else {
-                (0, false)
-            };
-            collect_list_item_children(self, &mut index, reversed, container);
+            number_list_items(self, container);
         }
 
         // Nothing to construct without children or pseudo-elements.

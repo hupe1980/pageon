@@ -336,6 +336,8 @@ pub struct Dom {
     pub(crate) ranges: crate::ranges::Ranges,
     /// Mutable accesses so far (see [`Dom::changes`]).
     pub(crate) changes: u64,
+    /// The radio groups by tree, as of a number of `changes`.
+    pub(crate) radios: std::cell::RefCell<(u64, crate::forms::RadioGroups)>,
     /// Those of `changes` that only point elsewhere.
     pub(crate) pointings: u64,
     /// Open popovers, in the order they were shown.
@@ -499,6 +501,7 @@ impl Dom {
             style_log: vec![StyleChange::All],
             created: None,
             changes: 0,
+            radios: std::cell::RefCell::default(),
             pointings: 0,
             shadow: foldhash::HashMap::default(),
             scopes: foldhash::HashMap::default(),

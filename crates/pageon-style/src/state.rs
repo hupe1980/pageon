@@ -186,9 +186,7 @@ pub(crate) fn state(
     });
     put(S::INDETERMINATE, &|| match &*input {
         "checkbox" => dom.control(id).is_some_and(|c| c.indeterminate),
-        "radio" => !forms::radio_group(dom, id)
-            .into_iter()
-            .any(|r| forms::checked(dom, r)),
+        "radio" => !forms::radio_group_state(dom, id).checked,
         _ => local == "progress" && node.attr("value").is_none(),
     });
     put(S::DEFAULT, &|| {

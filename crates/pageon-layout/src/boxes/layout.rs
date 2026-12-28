@@ -347,10 +347,7 @@ impl Pass<'_> {
                                 },
                             );
                         }
-                        None
-                        | Some(
-                            "text" | "password" | "email" | "tel" | "number" | "url" | "search",
-                        ) => {
+                        kind if super::tree::text_input(kind) => {
                             let mut output = compute_leaf_layout(
                                 inputs,
                                 &node.layout_style(),

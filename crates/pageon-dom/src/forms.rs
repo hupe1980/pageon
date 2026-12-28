@@ -521,6 +521,57 @@ pub fn radio_group(dom: &Dom, radio: NodeId) -> Vec<NodeId> {
         .collect()
 }
 
+/// What the members of a radio group say together.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct RadioGroup {
+    /// One of them is `required`.
+    pub required: bool,
+    /// One of them is checked.
+    pub checked: bool,
+}
+
+/// The groups of each tree, by form owner and name.
+pub(crate) type RadioGroups =
+    foldhash::HashMap<NodeId, foldhash::HashMap<(Option<NodeId>, String), RadioGroup>>;
+
+/// The state of `radio`'s group. The groups of a tree are read once while the document stays as
+/// it is: every member asks.
+pub fn radio_group_state(dom: &Dom, radio: NodeId) -> RadioGroup {
+    let own = |n| RadioGroup {
+        required: attr(dom, n, "required").is_some(),
+        checked: checked(dom, n),
+    };
+    let named = |n| attr(dom, n, "name").filter(|v| !v.is_empty());
+    let Some(name) = named(radio) else {
+        return own(radio);
+    };
+    let root = tree_root(dom, radio);
+    let mut cache = dom.radios.borrow_mut();
+    if cache.0 != dom.changes() {
+        *cache = (dom.changes(), RadioGroups::default());
+    }
+    let groups = cache.1.entry(root).or_insert_with(|| {
+        let mut groups = foldhash::HashMap::<_, RadioGroup>::default();
+        for e in dom.traverse(root) {
+            if let Edge::Enter(n) = e
+                && html(dom, n, "input")
+                && input_type(dom, n) == "radio"
+                && let Some(name) = named(n)
+            {
+                let one = own(n);
+                let all = groups.entry((owner(dom, n), name.to_string())).or_default();
+                all.required |= one.required;
+                all.checked |= one.checked;
+            }
+        }
+        groups
+    });
+    groups
+        .get(&(owner(dom, radio), name.to_string()))
+        .copied()
+        .unwrap_or_else(|| own(radio))
+}
+
 fn selected_options(dom: &Dom, select: NodeId) -> (Vec<NodeId>, Option<NodeId>) {
     let options: Vec<NodeId> = dom
         .traverse(select)
@@ -612,9 +663,8 @@ pub fn validity(dom: &Dom, id: NodeId) -> Validity {
         match t.as_str() {
             "checkbox" => v.value_missing = required && !checked(dom, id),
             "radio" => {
-                let group = radio_group(dom, id);
-                let any_required = group.iter().any(|&r| attr(dom, r, "required").is_some());
-                v.value_missing = any_required && !group.iter().any(|&r| checked(dom, r));
+                let group = radio_group_state(dom, id);
+                v.value_missing = group.required && !group.checked;
             }
             "file" => v.value_missing = required && val.is_empty(),
             "submit" | "image" | "color" => {}

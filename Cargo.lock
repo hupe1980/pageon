@@ -2602,6 +2602,7 @@ dependencies = [
  "app_units",
  "cssparser",
  "euclid",
+ "foldhash",
  "markup5ever",
  "pageon-dom",
  "selectors",

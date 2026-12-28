@@ -1073,7 +1073,10 @@ pub mod html_or_svg_or_math_ml_element {
     pub(crate) fn focusable(cx: &Cx<'_, '_, '_>, id: NodeId) -> bool {
         let dom = cx.dom();
         let Some(n) = dom.get(id) else { return false };
-        if n.attr("tabindex").and_then(crate::cv::parse_int).is_some() {
+        if n.attr("tabindex")
+            .and_then(pageon_dom::parse_integer)
+            .is_some()
+        {
             return true;
         }
         // An editing host takes focus.
@@ -1096,7 +1099,7 @@ pub mod html_or_svg_or_math_ml_element {
             .dom()
             .get(id)
             .and_then(|n| n.attr("tabindex"))
-            .and_then(crate::cv::parse_int);
+            .and_then(pageon_dom::parse_integer);
         Ok(v.map_or(if focusable(cx, id) { 0 } else { -1 }, |v| {
             v.clamp(i64::from(i32::MIN), i64::from(i32::MAX)) as i32
         }))

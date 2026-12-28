@@ -421,6 +421,73 @@ fn a_moved_element_is_an_anchor_too() {
     assert_eq!(styler.value(&dom, b, "opacity").as_deref(), Some("0.5"));
 }
 
+fn styled(dom: &mut Dom) -> Styler {
+    let mut styler = Styler::new(800.0, 600.0, "about:blank");
+    let texts = sheets(dom);
+    styler.set_sheets(
+        &texts
+            .iter()
+            .map(|s| (pageon_style::text_hash(s), s.as_str(), ""))
+            .collect::<Vec<_>>(),
+    );
+    let first = dom.take_style_changes();
+    styler.sync(dom, &first, pageon_style::Page::default());
+    styler
+}
+
+#[test]
+fn a_changed_attribute_that_attr_reads_is_a_change_of_style() {
+    let mut dom = parse_document(
+        "<style>b::before { content: attr(data-n) }</style><b data-n=1></b>",
+        ParseOptions::default(),
+    );
+    let b = elements(&dom)
+        .into_iter()
+        .find(|&e| dom.get(e).is_some_and(|n| n.is_html("b")))
+        .unwrap_or_else(|| panic!("b"));
+    let mut styler = styled(&mut dom);
+    let content = |s: &Styler, dom: &Dom| {
+        s.pseudo_value(dom, b, pageon_style::Pseudo::Before, "content")
+            .unwrap_or_default()
+    };
+    assert_eq!(content(&styler, &dom), "\"1\"");
+    let _ = dom.set_attr(b, "data-n", "2");
+    let changes = dom.take_style_changes();
+    styler.sync(&dom, &changes, pageon_style::Page::default());
+    assert_eq!(content(&styler, &dom), "\"2\"");
+}
+
+/// Took 46 seconds optimised when each inserted element was looked up in a list.
+#[test]
+#[allow(clippy::disallowed_methods)] // the time shows that no list is searched
+fn thousands_of_elements_put_between_siblings_restyle_in_time() {
+    let mut dom = parse_document(
+        &format!(
+            "<style>p+p {{ color: red }}</style><div>{}",
+            "<p></p>".repeat(8000)
+        ),
+        ParseOptions::default(),
+    );
+    let mut styler = styled(&mut dom);
+    let old: Vec<NodeId> = elements(&dom)
+        .into_iter()
+        .filter(|&e| dom.get(e).is_some_and(|n| n.is_html("p")))
+        .collect();
+    let paragraph = dom.get(old[0]).map(|n| n.data.clone());
+    for &p in old.iter().step_by(2) {
+        let new = dom.create(paragraph.clone().unwrap_or(NodeData::Document));
+        if let Some(parent) = dom.parent(p) {
+            let _ = dom.insert_before(parent, new, p);
+        }
+    }
+    let started = std::time::Instant::now();
+    let changes = dom.take_style_changes();
+    styler.sync(&dom, &changes, pageon_style::Page::default());
+    let first = styler.value(&dom, old[0], "color");
+    assert_eq!(first.as_deref(), Some("rgb(255, 0, 0)"));
+    assert!(started.elapsed().as_secs() < 30, "{:?}", started.elapsed());
+}
+
 /// A restyle reports the elements it gave new styles, and whether layout can differ; what
 /// it reported once is not reported again.
 #[test]

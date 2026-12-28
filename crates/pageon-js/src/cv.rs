@@ -1412,16 +1412,20 @@ pub fn reflect_get(cx: &mut Cx<'_, '_, '_>, this: Obj, name: &str, kind: Reflect
             Some(v) => crate::dom::resolve_url(cx, &v).unwrap_or(v),
             None => String::new(),
         }),
-        Reflect::Long(d) => Out::Num(value.and_then(|v| parse_int(&v)).unwrap_or(d) as f64),
+        Reflect::Long(d) => Out::Num(
+            value
+                .and_then(|v| pageon_dom::parse_integer(&v))
+                .unwrap_or(d) as f64,
+        ),
         Reflect::NonNegative => Out::Num(
             value
-                .and_then(|v| parse_int(&v))
+                .and_then(|v| pageon_dom::parse_integer(&v))
                 .filter(|n| (0..=i64::from(i32::MAX)).contains(n))
                 .unwrap_or(-1) as f64,
         ),
         Reflect::Unsigned(d) => Out::Num(
             value
-                .and_then(|v| parse_int(&v))
+                .and_then(|v| pageon_dom::parse_integer(&v))
                 .filter(|n| *n >= 0 && *n <= i64::from(i32::MAX))
                 .map_or(d as f64, |n| n as f64),
         ),
@@ -1432,23 +1436,6 @@ pub fn reflect_get(cx: &mut Cx<'_, '_, '_>, this: Obj, name: &str, kind: Reflect
                 .unwrap_or(d),
         ),
     })
-}
-
-/// HTML's rules for parsing integers (leading whitespace, sign, digits).
-pub fn parse_int(s: &str) -> Option<i64> {
-    let t = s.trim_start_matches([' ', '\t', '\n', '\x0c', '\r']);
-    let (neg, rest) = match t.as_bytes().first() {
-        Some(b'-') => (true, &t[1..]),
-        Some(b'+') => (false, &t[1..]),
-        _ => (false, t),
-    };
-    let digits: String = rest
-        .chars()
-        .take_while(char::is_ascii_digit)
-        .take(18)
-        .collect();
-    let n: i64 = digits.parse().ok()?;
-    Some(if neg { -n } else { n })
 }
 
 /// Writes a `[Reflect]` attribute.

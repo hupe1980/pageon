@@ -223,13 +223,20 @@ impl Layout {
         let clippers = self.clippers();
         let mut cur = Some(b);
         let mut fixed = None;
+        // The `overflow` of the boxes between an absolute box and its containing block does not
+        // clip it.
+        let mut inside = None;
         while let Some(c) = cur {
+            if inside == Some(c) {
+                inside = None;
+            }
             if let Some(clip) = clippers.get(&c) {
                 if clip.all {
                     return true;
                 }
                 // A fixed box is not clipped by its ancestors' overflow.
                 if fixed.is_none()
+                    && inside.is_none()
                     && c != b
                     && let Some(port) = self.tree[c].dom.and_then(|p| self.box_of(p))
                 {
@@ -272,11 +279,16 @@ impl Layout {
             if fixed.is_none() && self.fixed.contains(&c) {
                 fixed = Some(c);
             }
+            inside = inside.or(self.tree[c].oof_containing_block.get());
             cur = self.tree[c].parent;
         }
         if let Some(f) = fixed {
             let view = self.viewport_rect();
-            let outside = |r: &Rect| r.intersect(&view).is_none();
+            // A menu moved out by its own width overlaps by a rounding error.
+            let outside = |r: &Rect| {
+                r.intersect(&view)
+                    .is_none_or(|v| v.width < 1.0 || v.height < 1.0)
+            };
             let before = r.x + r.width <= view.x || r.y + r.height <= view.y;
             return outside(&r)
                 && (before

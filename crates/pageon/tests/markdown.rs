@@ -991,6 +991,21 @@ fn lists_keep_their_numbers_and_lists_right_inside_them() {
     assert!(md.contains("l1\nl2"), "{md}");
 }
 
+/// Browsers show whatever is in a list, so it is read: links without an item, items in
+/// elements that group them, items in links, text.
+#[test]
+fn a_list_keeps_what_is_not_an_item() {
+    let md = markdown_of(
+        "<ul><a href=/a>Alpha</a><a href=/b>Beta</a></ul>
+         <ol><div><li>1st</div><hr><p>note</p><li>2nd</ol>
+         <ul>Loose<a href=/c><li>Gamma</li></a><div hidden>secret</div></ul>",
+    );
+    assert!(md.contains("- [Alpha][e1]\n- [Beta][e2]\n"), "{md}");
+    assert!(md.contains("1. 1st\n- note\n2. 2nd\n"), "{md}");
+    assert!(md.contains("- Loose\n- [Gamma][e3]"), "{md}");
+    assert!(!md.contains("secret"), "{md}");
+}
+
 #[test]
 fn a_table_that_lays_out_the_page_is_not_read_twice() {
     let md = markdown_of(

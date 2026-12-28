@@ -374,6 +374,8 @@ pub(crate) struct Node {
     pub(crate) named_image: bool,
     /// Inside an inline `<svg>`: placed by its shapes, not by layout.
     pub(crate) in_svg: bool,
+    /// A list, or a box between a list and its items: the items in it are the list's.
+    pub(crate) in_list: bool,
     pub(crate) special: Special,
     /// An inline root's layout.
     pub(crate) inline_layout: Option<Box<TextLayout>>,
@@ -451,6 +453,7 @@ impl Node {
             flags: Flags::default(),
             named_image: false,
             in_svg: false,
+            in_list: false,
             special: Special::None,
             inline_layout: None,
             list_item: None,
@@ -512,6 +515,7 @@ impl Node {
             flags,
             named_image,
             in_svg,
+            in_list,
             special,
             inline_layout,
             list_item,
@@ -576,6 +580,7 @@ impl Node {
         *flags = Flags::default();
         *named_image = false;
         *in_svg = false;
+        *in_list = false;
         *list_item = None;
         *paint_children.get_mut() = None;
         *stacking_context = std::cell::OnceCell::new();
@@ -885,6 +890,14 @@ const SPECIAL_TAGS: [&str; 19] = [
     "embed",
 ];
 
+/// Whether an element counts the list items in it.
+pub(crate) fn is_list(tag: &LocalName) -> bool {
+    matches!(
+        *tag,
+        local_name!("ol") | local_name!("ul") | local_name!("menu")
+    )
+}
+
 /// Attributes layout reads.
 const ATTRS: [&str; 16] = [
     "contenteditable",
@@ -955,23 +968,53 @@ fn srcset_1x(srcset: &str) -> Option<String> {
         .map(|(u, _)| (*u).to_string())
 }
 
-/// Text types of `<input>` (a text box with the value).
-fn text_input(kind: Option<&str>) -> bool {
-    matches!(
-        kind.map(str::to_ascii_lowercase).as_deref(),
-        None | Some(
-            "text"
-                | "password"
-                | "email"
-                | "number"
-                | "search"
-                | "tel"
-                | "url"
-                | "date"
-                | "time"
-                | "datetime-local"
-                | "month"
-                | "week"
+/// The state of an `<input>` for its `type`: in any case, and text when it names none.
+fn input_type(kind: &str) -> &'static str {
+    const TYPES: [&str; 22] = [
+        "hidden",
+        "text",
+        "search",
+        "tel",
+        "url",
+        "email",
+        "password",
+        "date",
+        "month",
+        "week",
+        "time",
+        "datetime-local",
+        "number",
+        "range",
+        "color",
+        "checkbox",
+        "radio",
+        "file",
+        "submit",
+        "image",
+        "reset",
+        "button",
+    ];
+    TYPES
+        .into_iter()
+        .find(|t| t.eq_ignore_ascii_case(kind))
+        .unwrap_or("text")
+}
+
+/// Whether an `<input>` of this [`input_type`] is a box with its value as text.
+pub(crate) fn text_input(kind: Option<&str>) -> bool {
+    !matches!(
+        kind,
+        Some(
+            "hidden"
+                | "range"
+                | "color"
+                | "checkbox"
+                | "radio"
+                | "file"
+                | "submit"
+                | "image"
+                | "reset"
+                | "button"
         )
     )
 }
@@ -1179,6 +1222,10 @@ impl Tree {
             return None;
         }
         let p = &self.nodes[parent];
+        // The items in it are numbered with the list's.
+        if p.in_list {
+            return None;
+        }
         let fits = match p.kind {
             Kind::Document => true,
             Kind::Element => {
@@ -1347,6 +1394,12 @@ impl Tree {
                             )
                         }),
                 );
+                if local == local_name!("input")
+                    && let Some((_, kind)) =
+                        n.attrs.iter_mut().find(|(k, _)| *k == local_name!("type"))
+                {
+                    *kind = input_type(kind).to_string();
+                }
                 // `open` on <details> decides whether its text is shown.
                 if local == local_name!("details") && node.attr("open").is_some() {
                     n.attrs.push((LocalName::from("open"), String::new()));
@@ -1355,9 +1408,13 @@ impl Tree {
                 n.parent = Some(parent);
                 n.depth = u32::try_from(depth).unwrap_or(u32::MAX);
                 let undisplayed = style.slow_clone_display().is_none();
+                let item = style.get_box().display.is_list_item();
                 n.style = Some(style);
                 let p = &self.nodes[parent];
-                self.nodes[me].in_svg = p.in_svg || matches!(p.special, Special::Svg(_));
+                let in_svg = p.in_svg || matches!(p.special, Special::Svg(_));
+                let in_list = is_list(&local) || (p.in_list && !item);
+                self.nodes[me].in_svg = in_svg;
+                self.nodes[me].in_list = in_list;
                 self.by_dom.insert(id, me);
                 // Deeper than MAX_DEPTH: laid out as a child of the ancestor at that depth.
                 let mut at = parent;
@@ -1402,7 +1459,12 @@ impl Tree {
                     let value = dom
                         .control(id)
                         .and_then(|c| c.value.clone())
-                        .or_else(|| node.attr("value").map(str::to_string));
+                        .or_else(|| node.attr("value").map(str::to_string))
+                        .or_else(|| match self.nodes[me].attr(&local_name!("type")) {
+                            Some("submit") => Some("Submit".into()),
+                            Some("reset") => Some("Reset".into()),
+                            _ => None,
+                        });
                     if let Some(value) = value {
                         let tid = self.place_new(Key::Child(me, 3), Kind::Text, None);
                         let tn = &mut self.nodes[tid];
@@ -1487,9 +1549,8 @@ impl Tree {
                 self.nodes[me].special = Special::Image(image);
             }
             "input" => {
-                let kind = node.attr("type");
-                let lower = kind.map(str::to_ascii_lowercase);
-                match lower.as_deref() {
+                let kind = node.attr("type").map(input_type);
+                match kind {
                     Some("checkbox" | "radio") => {
                         let checked = state
                             .and_then(|c| c.checked)
@@ -1506,7 +1567,7 @@ impl Tree {
                             .or_else(|| node.attr("value").map(str::to_string))
                             .unwrap_or_default();
                         let mut text = redact(&value, b.redact).into_owned();
-                        if lower.as_deref() == Some("password") {
+                        if kind == Some("password") {
                             text = "•".repeat(text.chars().count());
                         }
                         self.nodes[me].special = Special::TextInput(Box::new(ControlText {

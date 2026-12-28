@@ -31,6 +31,15 @@ All notable changes to this project are documented here. The format follows
 - `page.html?x=1` and `file:///…/page.html?x=1` open the file.
 - A refused write to an allowed origin asks for an approver, not for the origin.
 - Preloaded addresses with `&amp;` are requested once, decoded.
+- Links in transformed, scaled or scrolled boxes are where Chromium has them, and clicks on them land.
+- Menus that leave a box which clips its overflow are seen when their containing block is further out. A fixed menu moved out of the window by its own width is not.
+- Boxes with a `z-index` inside boxes that clip are painted and hit in the right order.
+- Form controls have the default size, font and label of Chromium: `date`, `time`, `range` and `color` fields were 6×6 px, and `type=SUBMIT` had no label.
+- Table rows and cells under `display: contents` have their text.
+- Lists follow `start`, `reversed`, `value` and `type` in screenshots, with letters, Roman and Greek numerals.
+- Markdown keeps what a list holds outside an `<li>`: links, text, and items in elements that group them.
+- A changed attribute that `attr()` reads changes the content it generates.
+- Pages with thousands of siblings, options or radio buttons no longer take time that grows with the square of their number.
 
 ## [0.15.0] - 2026-12-27
 

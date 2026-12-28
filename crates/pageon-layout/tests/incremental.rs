@@ -309,6 +309,13 @@ fn reused_layout_matches_a_fresh_one_box_for_box_and_pixel_for_pixel() {
             <div style="overflow:hidden">a new formatting context beside the float</div></div>"#,
         ),
         (
+            "numbered",
+            r#"<ol reversed style="list-style-position:inside"><div><p>note</p><div><li>one
+            <li><span>two</span></div></div><li value=7>seven<ul><li>in</ul><li>three</ol>
+            <ol type=I start=9 style="list-style-position:inside"><section><li>nine<li>ten
+            </section></ol>"#,
+        ),
+        (
             "tables-lists",
             r#"<table><caption>c</caption><tr><td>a<td>bb<td>ccc<tr><td colspan=2>wide<td>x
             </table><ol start=3><li>one<li>two<li style="display:none">gone<li>three</ol>
