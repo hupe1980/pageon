@@ -173,6 +173,12 @@ pub mod x_path_evaluator_base {
         kind: u16,
         _result: Option<Obj>,
     ) -> R<Obj> {
+        if let Obj::Foreign(realm, n) = node {
+            return crate::dom::adopt::there(cx, realm, |cx| {
+                let x = parse(cx, &text, resolver)?;
+                super::evaluate(cx, &x, Obj::Node(n), kind)
+            });
+        }
         let x = parse(cx, &text, resolver)?;
         super::evaluate(cx, &x, node, kind)
     }

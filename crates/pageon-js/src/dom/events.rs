@@ -77,7 +77,7 @@ pub mod event_target {
             Obj::Window => Target::Window,
             Obj::Node(n) => Target::Node(n),
             Obj::Slab(i) => Target::Object(i),
-            Obj::Frame(..) | Obj::Foreign(..) => {
+            Obj::Frame(..) | Obj::Foreign(..) | Obj::Away(..) => {
                 return Err(Error::dom("NotSupportedError", crate::cv::FOREIGN));
             }
         })
@@ -178,6 +178,7 @@ pub mod event_target {
 
     pub fn dispatch_event(cx: &mut Cx<'_, '_, '_>, this: Obj, event: Obj) -> R<bool> {
         let t = target(this)?;
+        let event = crate::dom::adopt::event(cx, event)?;
         let (dispatching, initialized) = ev(cx, event, |e| (e.dispatching, e.initialized))?;
         if dispatching || !initialized {
             return Err(Error::dom(

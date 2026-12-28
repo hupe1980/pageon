@@ -285,24 +285,46 @@ pub mod element {
         let id = this.node()?;
         let name = attr_name(cx, id, &name);
         let present = cx.dom().get(id).is_some_and(|n| n.attr(&name).is_some());
-        Ok(present.then(|| cx.alloc(crate::generated::Iface::Attr, Slot::Attr(id, name))))
+        Ok(present.then(|| super::super::attrs::node(cx, id, name)))
+    }
+
+    pub fn get_attribute_node_ns(
+        cx: &mut Cx<'_, '_, '_>,
+        this: Obj,
+        ns: Option<String>,
+        local: String,
+    ) -> R<Option<Obj>> {
+        let id = this.node()?;
+        let ns = ns.unwrap_or_default();
+        let name = cx.dom().get(id).and_then(|n| {
+            let mut all = n.attrs().iter();
+            all.find(|a| a.local_name() == local && super::super::attrs::ns_of(a) == ns)
+                .map(pageon_dom::Attribute::qualified_name)
+        });
+        Ok(name.map(|n| super::super::attrs::node(cx, id, n)))
+    }
+
+    /// `setAttributeNode(attr)`: the attribute it replaces, if any.
+    pub fn set_attribute_node(cx: &mut Cx<'_, '_, '_>, this: Obj, attr: Obj) -> R<Option<Obj>> {
+        super::super::attrs::give(cx, attr, this.node()?)
+    }
+
+    pub fn set_attribute_node_ns(cx: &mut Cx<'_, '_, '_>, this: Obj, attr: Obj) -> R<Option<Obj>> {
+        set_attribute_node(cx, this, attr)
     }
 
     /// `removeAttributeNode(attr)`: removes the attribute `attr` names from this element
     /// (sanitizers such as DOMPurify remove attributes this way).
     pub fn remove_attribute_node(cx: &mut Cx<'_, '_, '_>, this: Obj, attr: Obj) -> R<Obj> {
         let id = this.node()?;
-        let (owner, name) = match cx.st().slot(attr.slab()?) {
-            Some(Slot::Attr(n, name)) => (*n, name.clone()),
-            _ => return Err(Error::Type("Failed to execute 'removeAttributeNode' on 'Element': parameter 1 is not of type 'Attr'.".into())),
-        };
-        if owner != id || cx.dom().get(id).is_none_or(|n| n.attr(&name).is_none()) {
+        let (owner, name) = super::super::attrs::of(cx, attr).ok_or_else(|| Error::Type("Failed to execute 'removeAttributeNode' on 'Element': parameter 1 is not of type 'Attr'.".into()))?;
+        if owner != id {
             return Err(Error::dom(
                 "NotFoundError",
                 "Failed to execute 'removeAttributeNode' on 'Element': The node provided is owned by another element.",
             ));
         }
-        cx.dom_mut().remove_attr(id, &name).map_err(|_| gone())?;
+        super::super::attrs::take(cx, attr, id, &name)?;
         Ok(attr)
     }
 
@@ -449,7 +471,8 @@ pub mod element {
         position: String,
         el: Obj,
     ) -> R<Option<Obj>> {
-        Ok(adjacent(cx, this.node()?, &position, el.node()?)?.then_some(el))
+        let new = super::super::adopt::node(cx, el)?;
+        Ok(adjacent(cx, this.node()?, &position, new)?.then_some(el))
     }
 
     pub fn insert_adjacent_text(

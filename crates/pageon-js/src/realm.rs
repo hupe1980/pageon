@@ -679,6 +679,10 @@ pub struct State {
     pub origin: String,
     /// Node wrappers, per world.
     pub wrappers: HashMap<(u32, NodeId), v8::Global<v8::Object>>,
+    /// Nodes that moved to other documents, oldest first: their wrappers are kept a while.
+    pub left: std::collections::VecDeque<NodeId>,
+    /// What stands for an observer in other documents.
+    pub twins: crate::dom::adopt::Twins,
     /// Non-node objects.
     pub slab: Vec<SlabEntry>,
     /// The slab entry of each `ImageData` size.

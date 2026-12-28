@@ -26,9 +26,11 @@ pub enum Obj {
     Slab(u32),
     /// Another frame's window, document or `<iframe>`, by context id (see [`crate::frames`]).
     Frame(u32, Part),
-    /// A node of another document of this engine (realm, node). Only `importNode` takes it;
-    /// everything else refuses it.
+    /// A node of another document of this engine (realm, node): insertions adopt it
+    /// ([`crate::dom::adopt`]), most else refuses it.
     Foreign(u32, NodeId),
+    /// Another object of another document of this engine (realm, slab id).
+    Away(u32, u32),
 }
 
 /// What of another frame an [`Obj::Frame`] stands for.
@@ -56,14 +58,14 @@ impl Obj {
     pub fn slab(self) -> R<u32> {
         match self {
             Obj::Slab(s) => Ok(s),
+            Obj::Away(..) => Err(Error::dom("NotSupportedError", FOREIGN)),
             _ => Err(Error::Type("illegal invocation".into())),
         }
     }
 }
 
-/// Why a node of another document is refused.
-pub const FOREIGN: &str =
-    "The node belongs to another document; use document.importNode to copy it.";
+/// Why an object of another document is refused.
+pub const FOREIGN: &str = "The object belongs to another document.";
 
 /// A binding failure, thrown into JavaScript.
 #[derive(Debug)]
@@ -382,7 +384,8 @@ impl<'s> Cx<'_, 's, '_> {
         match obj {
             Obj::Window => self.scope.get_current_context().global(self.scope),
             Obj::Frame(context, part) => crate::frames::wrap(self, context, part),
-            Obj::Foreign(realm, node) => crate::frames::wrap_foreign(self, realm, node),
+            Obj::Foreign(realm, node) => crate::frames::wrap_foreign(self, realm, Obj::Node(node)),
+            Obj::Away(realm, id) => crate::frames::wrap_foreign(self, realm, Obj::Slab(id)),
             Obj::Node(id) => {
                 if let Some(w) = self.realm.st.borrow().wrappers.get(&(self.world, id)) {
                     return v8::Local::new(self.scope, w);
@@ -639,6 +642,55 @@ pub fn unwrap(cx: &mut Cx<'_, '_, '_>, v: v8::Local<'_, v8::Value>, iface: Iface
     unwrap_obj(cx, v, iface)
 }
 
+/// What the first field of a wrapper says: its interface and, for an object that moved to
+/// another document, the realm of that. Else it is in the realm that made it.
+fn tagged(tag: u32) -> Option<(Iface, Option<usize>)> {
+    let iface = Iface::from_index(u16::try_from(tag & 0xffff).ok()?)?;
+    Some((iface, (tag >> 16).checked_sub(1).map(|r| r as usize)))
+}
+
+/// Points the wrapper `o` to the object (`a`, `b`) of realm `to`, where it moved.
+pub(crate) fn point(
+    scope: &mut v8::PinScope<'_, '_>,
+    o: v8::Local<'_, v8::Object>,
+    iface: Iface,
+    to: usize,
+    (a, b): (u32, u32),
+) {
+    let realm = u32::try_from(to + 1).unwrap_or(0) & 0xffff;
+    for (i, v) in [(0, u32::from(iface as u16) | realm << 16), (1, a), (2, b)] {
+        let v = v8::Integer::new_from_unsigned(scope, v);
+        o.set_internal_field(i, v.into());
+    }
+}
+
+/// The context to run a call on `o` in, when that is not the current one: the main world of
+/// the document that `o` moved to, or of the one that made it.
+pub(crate) fn home<'s>(
+    scope: &mut v8::PinScope<'s, '_>,
+    o: v8::Local<'_, v8::Object>,
+) -> Option<v8::Local<'s, v8::Context>> {
+    let made = o.get_creation_context(scope);
+    let current = scope.get_current_context();
+    let elsewhere = made.filter(|c| *c != current);
+    if o.internal_field_count() < FIELDS {
+        return elsewhere;
+    }
+    let tag = v8::Local::<v8::Value>::try_from(o.get_internal_field(scope, 0)?)
+        .ok()?
+        .uint32_value(scope)?;
+    let Some((_, Some(to))) = tagged(tag) else {
+        return elsewhere;
+    };
+    let (realm, _) = crate::realm::current(scope)?;
+    if realm.id == to {
+        return None;
+    }
+    let to = realm.shared.borrow().realms.get(to)?.upgrade()?;
+    let context = to.worlds.borrow().first()?.context.clone();
+    Some(v8::Local::new(scope, &context))
+}
+
 /// The object behind any wrapper, with its interface.
 pub fn unwrap_any(cx: &mut Cx<'_, '_, '_>, v: v8::Local<'_, v8::Value>) -> Option<(Obj, Iface)> {
     let o = v8::Local::<v8::Object>::try_from(v).ok()?;
@@ -649,7 +701,7 @@ pub fn unwrap_any(cx: &mut Cx<'_, '_, '_>, v: v8::Local<'_, v8::Value>) -> Optio
     let tag = v8::Local::<v8::Value>::try_from(d)
         .ok()?
         .uint32_value(cx.scope)?;
-    let iface = Iface::from_index(u16::try_from(tag).ok()?)?;
+    let (iface, _) = tagged(tag)?;
     unwrap_obj(cx, v, iface).ok().map(|obj| (obj, iface))
 }
 
@@ -676,25 +728,25 @@ pub(crate) fn unwrap_obj(
     let (Some(tag), Some(a), Some(b)) = (field(0), field(1), field(2)) else {
         return Err(illegal());
     };
-    let Some(actual) = u16::try_from(tag).ok().and_then(Iface::from_index) else {
+    let Some((actual, moved)) = tagged(tag) else {
         return Err(illegal());
     };
     if !actual.is_a(iface) {
         return Err(illegal());
     }
     // A wrapper of another document of this engine: its slot means nothing here.
-    if let Some(c) = o.get_creation_context(cx.scope)
-        && c != cx.scope.get_current_context()
-        && let Some(other) = crate::realm::of_global(cx.scope, c.global(cx.scope))
-        && other != cx.realm.id
-    {
-        if actual.is_a(Iface::Node) && actual != Iface::Attr {
-            return Ok(Obj::Foreign(
-                u32::try_from(other).unwrap_or(u32::MAX),
-                NodeId::from_parts(a, b),
-            ));
-        }
-        return Err(Error::dom("NotSupportedError", FOREIGN));
+    let other = moved.or_else(|| {
+        let c = o.get_creation_context(cx.scope)?;
+        (c != cx.scope.get_current_context())
+            .then(|| crate::realm::of_global(cx.scope, c.global(cx.scope)))?
+    });
+    if let Some(other) = other.filter(|&r| r != cx.realm.id) {
+        let other = u32::try_from(other).unwrap_or(u32::MAX);
+        return Ok(if actual.is_a(Iface::Node) && actual != Iface::Attr {
+            Obj::Foreign(other, NodeId::from_parts(a, b))
+        } else {
+            Obj::Away(other, a)
+        });
     }
     // `Attr` is a `Node` in the IDL, but attributes are not nodes of pageon's document model.
     if actual.is_a(Iface::Node) && actual != Iface::Attr {
@@ -720,12 +772,17 @@ pub(crate) fn foreign_slab(
         let v = v8::Local::<v8::Value>::try_from(d).ok()?;
         v.uint32_value(cx.scope)
     };
-    let tag = u16::try_from(field(cx, 0)?).ok()?;
-    if !Iface::from_index(tag)?.is_a(iface) {
+    let (actual, moved) = tagged(field(cx, 0)?)?;
+    if !actual.is_a(iface) {
         return None;
     }
-    let c = o.get_creation_context(cx.scope)?;
-    let other = crate::realm::of_global(cx.scope, c.global(cx.scope))?;
+    let other = match moved {
+        Some(r) => r,
+        None => {
+            let c = o.get_creation_context(cx.scope)?;
+            crate::realm::of_global(cx.scope, c.global(cx.scope))?
+        }
+    };
     (other != cx.realm.id).then_some((other, field(cx, 1)?))
 }
 
@@ -798,15 +855,57 @@ pub fn call<F>(
     let Some((realm, world)) = crate::realm::current(scope) else {
         return;
     };
+    // An object of another document, or one that moved there, is served in that document.
+    let several = world == 0 && realm.shared.borrow().realms.len() > 1;
+    if several && let Some(context) = home(scope, args.this()) {
+        let failed = {
+            let scope = &mut v8::ContextScope::new(scope, context);
+            let Some((realm, world)) = crate::realm::current(scope) else {
+                return;
+            };
+            let mut cx = Cx {
+                scope,
+                realm,
+                world,
+            };
+            serve(&mut cx, args, rv, f)
+        };
+        if let Some(e) = failed {
+            throw(
+                &mut Cx {
+                    scope,
+                    realm,
+                    world,
+                },
+                e,
+            );
+        }
+        return;
+    }
     let mut cx = Cx {
         scope,
         realm,
         world,
     };
+    if let Some(e) = serve(&mut cx, args, rv, f) {
+        throw(&mut cx, e);
+    }
+}
+
+/// [`call`] in the document it is for; the error to throw.
+fn serve<F>(
+    cx: &mut Cx<'_, '_, '_>,
+    args: &v8::FunctionCallbackArguments,
+    rv: &mut v8::ReturnValue,
+    f: F,
+) -> Option<Error>
+where
+    F: FnOnce(&mut Cx<'_, '_, '_>, &v8::FunctionCallbackArguments) -> R<Out>,
+{
     // A bug in a binding must never unwind into V8 (that aborts the process): it becomes a
     // `TypeError` for the page and a recorded page error.
     HOST_DEPTH.with(|d| d.set(d.get() + 1));
-    let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| f(&mut cx, args)));
+    let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| f(cx, args)));
     HOST_DEPTH.with(|d| d.set(d.get().saturating_sub(1)));
     let result = result.unwrap_or_else(|p| {
         let why = p
@@ -824,16 +923,17 @@ pub fn call<F>(
         ))
     });
     // Changes become records and custom element reactions before the call returns to script.
-    if let Err(Error::Terminated) = crate::dom::observers::settle(&mut cx) {
-        return;
+    if let Err(Error::Terminated) = crate::dom::observers::settle(cx) {
+        return None;
     }
     match result {
-        Ok(Out::Undefined) => {}
+        Ok(Out::Undefined) => None,
         Ok(out) => {
             let v = cx.js_value(out);
             rv.set(v);
+            None
         }
-        Err(e) => throw(&mut cx, e),
+        Err(e) => Some(e),
     }
 }
 
@@ -1622,7 +1722,7 @@ fn target(this: Obj) -> R<Target> {
         Obj::Window => Target::Window,
         Obj::Node(n) => Target::Node(n),
         Obj::Slab(i) => Target::Object(i),
-        Obj::Frame(..) | Obj::Foreign(..) => {
+        Obj::Frame(..) | Obj::Foreign(..) | Obj::Away(..) => {
             return Err(Error::dom("NotSupportedError", crate::cv::FOREIGN));
         }
     })

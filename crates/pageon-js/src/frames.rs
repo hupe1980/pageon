@@ -934,49 +934,48 @@ fn in_realm<'s>(
     realm: Rc<Realm>,
     obj: Obj,
 ) -> Option<v8::Local<'s, v8::Object>> {
-    let ctx = realm.worlds.borrow().first().map(|w| w.context.clone())?;
-    let context = v8::Local::new(cx.scope, &ctx);
-    let kept = {
-        let scope = &mut v8::ContextScope::new(cx.scope, context);
-        let mut other = Cx {
-            scope,
-            realm,
-            world: 0,
-        };
+    let kept = enter(cx, realm, |other| {
         let o = other.wrap(obj);
         v8::Global::new(other.scope, o)
-    };
+    })?;
     Some(v8::Local::new(cx.scope, &kept))
 }
 
-/// A node of another realm of this engine, as that realm wraps it.
+/// Runs `f` in another realm of this engine (its main world).
+pub(crate) fn enter<T>(
+    cx: &mut Cx<'_, '_, '_>,
+    realm: Rc<Realm>,
+    f: impl FnOnce(&mut Cx<'_, '_, '_>) -> T,
+) -> Option<T> {
+    let ctx = realm.worlds.borrow().first().map(|w| w.context.clone())?;
+    let context = v8::Local::new(cx.scope, &ctx);
+    let scope = &mut v8::ContextScope::new(cx.scope, context);
+    Some(f(&mut Cx {
+        scope,
+        realm,
+        world: 0,
+    }))
+}
+
+/// An object of another realm of this engine, as that realm wraps it.
 pub(crate) fn wrap_foreign<'s>(
     cx: &mut Cx<'_, 's, '_>,
     realm: u32,
-    node: NodeId,
+    obj: Obj,
 ) -> v8::Local<'s, v8::Object> {
-    let other = cx
-        .realm
-        .shared
-        .borrow()
-        .realms
-        .get(realm as usize)
-        .and_then(std::rc::Weak::upgrade);
-    other
-        .and_then(|r| in_realm(cx, r, Obj::Node(node)))
+    foreign(cx, realm)
+        .ok()
+        .and_then(|r| in_realm(cx, r, obj))
         .unwrap_or_else(|| v8::Object::new(cx.scope))
 }
 
-/// The document of another realm of this engine (for `importNode`).
-pub(crate) fn foreign_dom(cx: &Cx<'_, '_, '_>, realm: u32) -> Option<Rc<RefCell<pageon_dom::Dom>>> {
-    let r = cx
-        .realm
-        .shared
-        .borrow()
-        .realms
-        .get(realm as usize)?
-        .upgrade()?;
-    Some(r.dom.clone())
+/// Another realm of this engine.
+pub(crate) fn foreign(cx: &Cx<'_, '_, '_>, realm: u32) -> crate::cv::R<Rc<Realm>> {
+    let realms = &cx.realm.shared.borrow().realms;
+    realms
+        .get(realm as usize)
+        .and_then(std::rc::Weak::upgrade)
+        .ok_or_else(|| crate::cv::Error::dom("NotSupportedError", crate::cv::FOREIGN))
 }
 
 /// What `Obj::Frame` stands for, as this realm and world see it.

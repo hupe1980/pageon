@@ -41,8 +41,15 @@ function run() {
   check('cross-origin then is undefined', () => r.then === undefined);
   check('cross-origin prototype is null', () => Object.getPrototypeOf(r) === null);
   check('cross-origin length and same-origin grandchild', () => r.length === 1 && r[0].document.title === 'Inner');
-  check('foreign node refused', () => throws(() => document.body.appendChild(same.contentDocument.createElement('div')), 'NotSupportedError'));
-  check('foreign receiver refused', () => throws(() => Node.prototype.appendChild.call(same.contentDocument.body, document.createElement('i')), 'NotSupportedError'));
+  check('a node of the frame is adopted', () => {
+    const n = same.contentDocument.createElement('div');
+    return document.body.appendChild(n) === n && n.ownerDocument === document && (n.remove(), true);
+  });
+  check('a receiver of the frame', () => {
+    const n = document.createElement('i');
+    Node.prototype.appendChild.call(same.contentDocument.body, n);
+    return n.ownerDocument === same.contentDocument && (n.remove(), true);
+  });
   check('importNode copies across documents', () => {
     const src = same.contentDocument.getElementById('para');
     const n = document.importNode(src, true);

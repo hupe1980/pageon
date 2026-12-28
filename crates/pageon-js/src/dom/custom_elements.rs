@@ -18,6 +18,8 @@ use crate::generated::{ElementDefinitionOptions, Iface};
 #[derive(Debug, Clone)]
 pub struct Definition {
     name: String,
+    /// It came with an element of another document: its name means nothing here.
+    away: bool,
     /// The built-in element it customizes (`{extends: 'a'}`).
     extends: Option<String>,
     ctor: Value,
@@ -25,6 +27,7 @@ pub struct Definition {
     observed: Vec<String>,
     connected: Option<Value>,
     disconnected: Option<Value>,
+    adopted: Option<Value>,
     attribute_changed: Option<Value>,
     /// `static formAssociated = true`.
     form_associated: bool,
@@ -44,6 +47,61 @@ enum State {
     Custom(usize, bool),
     /// Its constructor threw.
     Failed,
+}
+
+/// Moves what the registry of `old` knows of the first nodes of `pairs` to this document's, for
+/// the second ones, and queues their `adoptedCallback`. An element keeps its definition, which
+/// has no name here.
+pub(crate) fn adopted(
+    cx: &mut Cx<'_, '_, '_>,
+    old: &crate::realm::Realm,
+    pairs: &[(NodeId, NodeId)],
+) {
+    let mut told = Vec::new();
+    {
+        let mut from = old.st.borrow_mut();
+        let from = &mut from.custom;
+        if !from.active() {
+            return;
+        }
+        let mut st = cx.st();
+        let to = &mut st.custom;
+        for &(a, b) in pairs {
+            from.faces.remove(&a);
+            let queue = from.queues.remove(&a);
+            match from.state.remove(&a) {
+                Some(State::Custom(d, was)) => {
+                    let ctor = &from.defs[d].ctor;
+                    let known = to.defs.iter().position(|d| d.ctor == *ctor);
+                    let def = known.unwrap_or_else(|| {
+                        to.defs.push(Definition {
+                            away: true,
+                            construction: Vec::new(),
+                            ..from.defs[d].clone()
+                        });
+                        to.defs.len() - 1
+                    });
+                    to.state.insert(b, State::Custom(def, was));
+                    if to.defs[def].form_associated {
+                        to.faces.insert(b, (None, false));
+                    }
+                    // What waits for the element; an upgrade is over.
+                    let calls = queue.unwrap_or_default().into_iter();
+                    let calls = calls.filter(|r| matches!(r, Reaction::Call(_)));
+                    to.queues.entry(b).or_default().extend(calls);
+                    told.push(b);
+                }
+                Some(State::Failed) => {
+                    to.state.insert(b, State::Failed);
+                }
+                None => {}
+            }
+        }
+    }
+    crate::dom::observers::update_observing(cx);
+    for b in told {
+        enqueue(cx, b, Reaction::Call(Callback::Adopted(old.id)));
+    }
 }
 
 /// The realm's registry.
@@ -79,7 +137,7 @@ impl Registry {
     }
 
     fn by_name(&self, name: &str) -> Option<usize> {
-        self.defs.iter().position(|d| d.name == name)
+        self.defs.iter().position(|d| !d.away && d.name == name)
     }
 }
 
@@ -397,6 +455,8 @@ pub(crate) fn internals_allowed(cx: &Cx<'_, '_, '_>, el: NodeId) -> Option<bool>
 enum Callback {
     Connected,
     Disconnected,
+    /// From the document of this realm.
+    Adopted(usize),
     Attribute(String, Option<String>, Option<String>),
     FormAssociated(Option<NodeId>),
     FormReset,
@@ -407,6 +467,8 @@ fn call(cx: &mut Cx<'_, '_, '_>, el: NodeId, def: usize, c: Callback) -> R<()> {
     enum Arg {
         Str(Option<String>),
         Node(Option<NodeId>),
+        /// That of a realm.
+        Document(usize),
         Bool(bool),
     }
     let (f, args) = {
@@ -415,6 +477,10 @@ fn call(cx: &mut Cx<'_, '_, '_>, el: NodeId, def: usize, c: Callback) -> R<()> {
         match c {
             Callback::Connected => (d.connected.clone(), Vec::new()),
             Callback::Disconnected => (d.disconnected.clone(), Vec::new()),
+            Callback::Adopted(from) => (
+                d.adopted.clone(),
+                vec![Arg::Document(from), Arg::Node(Some(cx.dom().root()))],
+            ),
             Callback::Attribute(n, old, new) => (
                 d.attribute_changed.clone(),
                 vec![Arg::Str(Some(n)), Arg::Str(old), Arg::Str(new)],
@@ -431,6 +497,16 @@ fn call(cx: &mut Cx<'_, '_, '_>, el: NodeId, def: usize, c: Callback) -> R<()> {
         .map(|a| match a {
             Arg::Str(Some(s)) => cx.str(&s).into(),
             Arg::Node(Some(n)) => cx.wrap(Obj::Node(n)).into(),
+            Arg::Document(realm) => {
+                let realm = u32::try_from(realm).unwrap_or(u32::MAX);
+                match crate::frames::foreign(cx, realm) {
+                    Ok(r) => {
+                        let root = Obj::Node(r.dom.borrow().root());
+                        crate::frames::wrap_foreign(cx, realm, root).into()
+                    }
+                    Err(_) => v8::null(cx.scope).into(),
+                }
+            }
             Arg::Bool(b) => v8::Boolean::new(cx.scope, b).into(),
             Arg::Str(None) | Arg::Node(None) => v8::null(cx.scope).into(),
         })
@@ -732,6 +808,7 @@ pub mod custom_element_registry {
         }
         let connected = callback(cx, &proto, "connectedCallback")?;
         let disconnected = callback(cx, &proto, "disconnectedCallback")?;
+        let adopted = callback(cx, &proto, "adoptedCallback")?;
         let attribute_changed = callback(cx, &proto, "attributeChangedCallback")?;
         let mut observed = Vec::new();
         if attribute_changed.is_some() {
@@ -759,6 +836,8 @@ pub mod custom_element_registry {
             observed,
             connected,
             disconnected,
+            adopted,
+            away: false,
             attribute_changed,
             form_associated,
             disable_internals,

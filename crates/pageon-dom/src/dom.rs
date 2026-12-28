@@ -835,6 +835,63 @@ impl Dom {
     /// assert_eq!(dom.parent(copy), None);
     /// ```
     pub fn copy(&mut self, from: Option<&Dom>, node: NodeId, deep: bool) -> Option<NodeId> {
+        let pairs = self.graft(from, node, deep, false)?;
+        pairs.first().map(|&(_, copy)| copy)
+    }
+
+    /// Moves `node`, which has no parent, out of `from` into this document, with its subtree,
+    /// template contents, shadow trees and all that is known of them: the pairs of old and new
+    /// nodes, `node` first. The old ones are gone.
+    ///
+    /// ```
+    /// use pageon_dom::{ParseOptions, parse_document};
+    ///
+    /// let mut old = parse_document("<p id=a><b>x</b></p>", ParseOptions::default());
+    /// let mut new = parse_document("", ParseOptions::default());
+    /// let p = old.find_by_id(old.root(), "a").expect("there is one");
+    /// old.detach(p).expect("it exists");
+    /// let moved = new.take_from(&mut old, p);
+    /// assert_eq!(new.to_html(moved[0].1), "<p id=\"a\"><b>x</b></p>");
+    /// assert!(old.get(p).is_none());
+    /// ```
+    pub fn take_from(&mut self, from: &mut Dom, node: NodeId) -> Vec<(NodeId, NodeId)> {
+        let Some(pairs) = self.graft(Some(from), node, true, true) else {
+            return Vec::new();
+        };
+        for &(old, new) in &pairs {
+            if let Some(mut i) = from.internals.remove(&old) {
+                i.anchor = i
+                    .anchor
+                    .and_then(|a| pairs.iter().find(|p| p.0 == a).map(|p| p.1));
+                self.internals.insert(new, i);
+            }
+            if let Some(a) = from.adopted.remove(&old) {
+                self.adopted.insert(new, a);
+            }
+            if let Some(c) = from.cssom.remove(&old) {
+                self.cssom.insert(new, c);
+            }
+            if let Some(l) = from.script_lines.remove(&old) {
+                self.script_lines.insert(new, l);
+            }
+            from.controls.remove(&old);
+            if let Some(root) = from.shadow.remove(&old) {
+                let _ = from.remove(root);
+            }
+        }
+        let _ = from.remove(node);
+        pairs
+    }
+
+    /// Copies `node` as [`Dom::copy`] does, with the shadow trees when `shadows` says so: the
+    /// pairs of originals and copies, `node` first.
+    fn graft(
+        &mut self,
+        from: Option<&Dom>,
+        node: NodeId,
+        deep: bool,
+        shadows: bool,
+    ) -> Option<Vec<(NodeId, NodeId)>> {
         fn shallow(to: &mut Dom, from: Option<&Dom>, node: NodeId) -> Option<NodeId> {
             let src = from.unwrap_or(to);
             let mut data = src.get(node)?.data.clone();
@@ -855,8 +912,9 @@ impl Dom {
             Some(copy)
         }
         let copy = shallow(self, from, node)?;
+        let mut pairs = vec![(node, copy)];
         if !deep {
-            return Some(copy);
+            return Some(pairs);
         }
         // Children are attached from the deepest parent up, so every parent is a root when it
         // gets them. Nobody can observe a copy that is being made.
@@ -871,6 +929,7 @@ impl Dom {
                 }) => *template_contents,
                 _ => None,
             };
+            let shadow = src.shadow_root(of).filter(|_| shadows);
             let children: Vec<NodeId> = src.children(of).collect();
             if let Some(t) = contents
                 && let Some(c) = shallow(self, from, t)
@@ -882,12 +941,26 @@ impl Dom {
                 {
                     *template_contents = Some(c);
                 }
+                pairs.push((t, c));
                 todo.push((t, c));
+            }
+            if let Some(r) = shadow
+                && let Some(c) = shallow(self, from, r)
+            {
+                if let Ok(n) = self.node_mut(c)
+                    && let NodeData::ShadowRoot { host, .. } = &mut n.data
+                {
+                    *host = copy;
+                }
+                self.shadow.insert(copy, c);
+                pairs.push((r, c));
+                todo.push((r, c));
             }
             let mut copies = Vec::with_capacity(children.len());
             for child in children {
                 if let Some(c) = shallow(self, from, child) {
                     copies.push(c);
+                    pairs.push((child, c));
                     todo.push((child, c));
                 }
             }
@@ -901,7 +974,7 @@ impl Dom {
             }
         }
         self.observing = observing;
-        Some(copy)
+        Some(pairs)
     }
 
     /// Appends `child` as the last child of `parent` (moving it if attached).

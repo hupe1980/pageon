@@ -312,7 +312,6 @@ pub mod window {
         el: Obj,
         pseudo: Option<Option<String>>,
     ) -> R<Obj> {
-        let id = el.node()?;
         let pseudo = pseudo
             .flatten()
             .and_then(|p| match &*p.to_ascii_lowercase() {
@@ -320,7 +319,13 @@ pub mod window {
                 "::after" | ":after" => Some(pageon_style::Pseudo::After),
                 _ => None,
             });
-        Ok(cx.alloc(Iface::CSSStyleProperties, Slot::Computed(id, pseudo)))
+        let style = |cx: &mut Cx<'_, '_, '_>, id| {
+            Ok(cx.alloc(Iface::CSSStyleProperties, Slot::Computed(id, pseudo)))
+        };
+        match el {
+            Obj::Foreign(realm, id) => crate::dom::adopt::there(cx, realm, |cx| style(cx, id)),
+            _ => style(cx, el.node()?),
+        }
     }
 
     pub fn get_inner_width(cx: &mut Cx<'_, '_, '_>, _this: Obj) -> R<i32> {

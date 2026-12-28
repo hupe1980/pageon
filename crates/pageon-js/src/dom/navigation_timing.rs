@@ -103,7 +103,11 @@ pub(crate) fn point(cx: &Cx<'_, '_, '_>, name: &str) -> Option<f64> {
 }
 
 /// An object of numbers and strings (`toJSON`).
-fn object(cx: &mut Cx<'_, '_, '_>, numbers: &[(&str, f64)], texts: &[(&str, String)]) -> Value {
+pub(crate) fn object(
+    cx: &mut Cx<'_, '_, '_>,
+    numbers: &[(&str, f64)],
+    texts: &[(&str, String)],
+) -> Value {
     let o = v8::Object::new(cx.scope);
     for (k, v) in texts {
         let (k, v) = (cx.str(k), cx.str(v));

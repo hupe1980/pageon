@@ -3106,6 +3106,15 @@ fn get__DOMRectReadOnly__left(scope: &mut v8::PinScope, args: v8::FunctionCallba
 }
 
 #[allow(non_snake_case, unused_variables, clippy::let_unit_value, clippy::unit_arg)]
+fn op__DOMRectReadOnly__toJSON(scope: &mut v8::PinScope, args: v8::FunctionCallbackArguments, mut rv: v8::ReturnValue) {
+    cv::call(scope, &args, &mut rv, |cx, args| {
+        let this = cx.this(args, Iface::DOMRectReadOnly)?;
+        let r: Value = crate::dom::dom_rect_read_only::to_json(cx, this)?;
+        cx.ret(r)
+    });
+}
+
+#[allow(non_snake_case, unused_variables, clippy::let_unit_value, clippy::unit_arg)]
 fn ctor__DOMRectReadOnly(scope: &mut v8::PinScope, args: v8::FunctionCallbackArguments, mut rv: v8::ReturnValue) {
     cv::call(scope, &args, &mut rv, |cx, args| {
         if args.new_target().is_undefined() { return Err(cv::Error::Type("Failed to construct 'DOMRectReadOnly': Please use the 'new' operator.".into())); }
@@ -7327,6 +7336,39 @@ fn op__Node__contains(scope: &mut v8::PinScope, args: v8::FunctionCallbackArgume
         if args.length() <= 0 { return Err(cv::Error::args("Node.contains", 0)); }
         let a0: Option<Obj> = { let v = args.get(0); if v.is_null_or_undefined() { None } else { Some(cv::obj(cx, v, Iface::Node)?) } };
         let r: bool = crate::dom::node::contains(cx, this, a0)?;
+        cx.ret(r)
+    });
+}
+
+#[allow(non_snake_case, unused_variables, clippy::let_unit_value, clippy::unit_arg)]
+fn op__Node__lookupPrefix(scope: &mut v8::PinScope, args: v8::FunctionCallbackArguments, mut rv: v8::ReturnValue) {
+    cv::call(scope, &args, &mut rv, |cx, args| {
+        let this = cx.this(args, Iface::Node)?;
+        if args.length() <= 0 { return Err(cv::Error::args("Node.lookupPrefix", 0)); }
+        let a0: Option<String> = { let v = args.get(0); if v.is_null_or_undefined() { None } else { Some(cv::string(cx, v)?) } };
+        let r: Option<String> = crate::dom::node::lookup_prefix(cx, this, a0)?;
+        cx.ret(r)
+    });
+}
+
+#[allow(non_snake_case, unused_variables, clippy::let_unit_value, clippy::unit_arg)]
+fn op__Node__lookupNamespaceURI(scope: &mut v8::PinScope, args: v8::FunctionCallbackArguments, mut rv: v8::ReturnValue) {
+    cv::call(scope, &args, &mut rv, |cx, args| {
+        let this = cx.this(args, Iface::Node)?;
+        if args.length() <= 0 { return Err(cv::Error::args("Node.lookupNamespaceURI", 0)); }
+        let a0: Option<String> = { let v = args.get(0); if v.is_null_or_undefined() { None } else { Some(cv::string(cx, v)?) } };
+        let r: Option<String> = crate::dom::node::lookup_namespace_uri(cx, this, a0)?;
+        cx.ret(r)
+    });
+}
+
+#[allow(non_snake_case, unused_variables, clippy::let_unit_value, clippy::unit_arg)]
+fn op__Node__isDefaultNamespace(scope: &mut v8::PinScope, args: v8::FunctionCallbackArguments, mut rv: v8::ReturnValue) {
+    cv::call(scope, &args, &mut rv, |cx, args| {
+        let this = cx.this(args, Iface::Node)?;
+        if args.length() <= 0 { return Err(cv::Error::args("Node.isDefaultNamespace", 0)); }
+        let a0: Option<String> = { let v = args.get(0); if v.is_null_or_undefined() { None } else { Some(cv::string(cx, v)?) } };
+        let r: bool = crate::dom::node::is_default_namespace(cx, this, a0)?;
         cx.ret(r)
     });
 }
@@ -18517,6 +18559,30 @@ fn op__Document__adoptNode(scope: &mut v8::PinScope, args: v8::FunctionCallbackA
 }
 
 #[allow(non_snake_case, unused_variables, clippy::let_unit_value, clippy::unit_arg)]
+fn op__Document__createAttribute(scope: &mut v8::PinScope, args: v8::FunctionCallbackArguments, mut rv: v8::ReturnValue) {
+    cv::call(scope, &args, &mut rv, |cx, args| {
+        let this = cx.this(args, Iface::Document)?;
+        if args.length() <= 0 { return Err(cv::Error::args("Document.createAttribute", 0)); }
+        let a0: String = { let v = args.get(0); cv::string(cx, v)? };
+        let r: Obj = crate::dom::document::create_attribute(cx, this, a0)?;
+        cx.ret(r)
+    });
+}
+
+#[allow(non_snake_case, unused_variables, clippy::let_unit_value, clippy::unit_arg)]
+fn op__Document__createAttributeNS(scope: &mut v8::PinScope, args: v8::FunctionCallbackArguments, mut rv: v8::ReturnValue) {
+    cv::call(scope, &args, &mut rv, |cx, args| {
+        let this = cx.this(args, Iface::Document)?;
+        if args.length() <= 0 { return Err(cv::Error::args("Document.createAttributeNS", 0)); }
+        let a0: Option<String> = { let v = args.get(0); if v.is_null_or_undefined() { None } else { Some(cv::string(cx, v)?) } };
+        if args.length() <= 1 { return Err(cv::Error::args("Document.createAttributeNS", 1)); }
+        let a1: String = { let v = args.get(1); cv::string(cx, v)? };
+        let r: Obj = crate::dom::document::create_attribute_ns(cx, this, a0, a1)?;
+        cx.ret(r)
+    });
+}
+
+#[allow(non_snake_case, unused_variables, clippy::let_unit_value, clippy::unit_arg)]
 fn op__Document__createEvent(scope: &mut v8::PinScope, args: v8::FunctionCallbackArguments, mut rv: v8::ReturnValue) {
     cv::call(scope, &args, &mut rv, |cx, args| {
         let this = cx.this(args, Iface::Document)?;
@@ -21461,6 +21527,41 @@ fn op__Element__getAttributeNode(scope: &mut v8::PinScope, args: v8::FunctionCal
         if args.length() <= 0 { return Err(cv::Error::args("Element.getAttributeNode", 0)); }
         let a0: String = { let v = args.get(0); cv::string(cx, v)? };
         let r: Option<Obj> = crate::dom::element::get_attribute_node(cx, this, a0)?;
+        cx.ret(r)
+    });
+}
+
+#[allow(non_snake_case, unused_variables, clippy::let_unit_value, clippy::unit_arg)]
+fn op__Element__getAttributeNodeNS(scope: &mut v8::PinScope, args: v8::FunctionCallbackArguments, mut rv: v8::ReturnValue) {
+    cv::call(scope, &args, &mut rv, |cx, args| {
+        let this = cx.this(args, Iface::Element)?;
+        if args.length() <= 0 { return Err(cv::Error::args("Element.getAttributeNodeNS", 0)); }
+        let a0: Option<String> = { let v = args.get(0); if v.is_null_or_undefined() { None } else { Some(cv::string(cx, v)?) } };
+        if args.length() <= 1 { return Err(cv::Error::args("Element.getAttributeNodeNS", 1)); }
+        let a1: String = { let v = args.get(1); cv::string(cx, v)? };
+        let r: Option<Obj> = crate::dom::element::get_attribute_node_ns(cx, this, a0, a1)?;
+        cx.ret(r)
+    });
+}
+
+#[allow(non_snake_case, unused_variables, clippy::let_unit_value, clippy::unit_arg)]
+fn op__Element__setAttributeNode(scope: &mut v8::PinScope, args: v8::FunctionCallbackArguments, mut rv: v8::ReturnValue) {
+    cv::call(scope, &args, &mut rv, |cx, args| {
+        let this = cx.this(args, Iface::Element)?;
+        if args.length() <= 0 { return Err(cv::Error::args("Element.setAttributeNode", 0)); }
+        let a0: Obj = { let v = args.get(0); cv::obj(cx, v, Iface::Attr)? };
+        let r: Option<Obj> = crate::dom::element::set_attribute_node(cx, this, a0)?;
+        cx.ret(r)
+    });
+}
+
+#[allow(non_snake_case, unused_variables, clippy::let_unit_value, clippy::unit_arg)]
+fn op__Element__setAttributeNodeNS(scope: &mut v8::PinScope, args: v8::FunctionCallbackArguments, mut rv: v8::ReturnValue) {
+    cv::call(scope, &args, &mut rv, |cx, args| {
+        let this = cx.this(args, Iface::Element)?;
+        if args.length() <= 0 { return Err(cv::Error::args("Element.setAttributeNodeNS", 0)); }
+        let a0: Obj = { let v = args.get(0); cv::obj(cx, v, Iface::Attr)? };
+        let r: Option<Obj> = crate::dom::element::set_attribute_node_ns(cx, this, a0)?;
         cx.ret(r)
     });
 }
@@ -43042,6 +43143,7 @@ pub fn external_refs(out: &mut Vec<v8::ExternalReference>) {
     out.push(v8::ExternalReference { function: get__DOMRectReadOnly__right.map_fn_to() });
     out.push(v8::ExternalReference { function: get__DOMRectReadOnly__bottom.map_fn_to() });
     out.push(v8::ExternalReference { function: get__DOMRectReadOnly__left.map_fn_to() });
+    out.push(v8::ExternalReference { function: op__DOMRectReadOnly__toJSON.map_fn_to() });
     out.push(v8::ExternalReference { function: ctor__DOMRectReadOnly.map_fn_to() });
     out.push(v8::ExternalReference { function: get__DOMTokenList__length.map_fn_to() });
     out.push(v8::ExternalReference { function: op__DOMTokenList__item.map_fn_to() });
@@ -43467,6 +43569,9 @@ pub fn external_refs(out: &mut Vec<v8::ExternalReference>) {
     out.push(v8::ExternalReference { function: op__Node__isSameNode.map_fn_to() });
     out.push(v8::ExternalReference { function: op__Node__compareDocumentPosition.map_fn_to() });
     out.push(v8::ExternalReference { function: op__Node__contains.map_fn_to() });
+    out.push(v8::ExternalReference { function: op__Node__lookupPrefix.map_fn_to() });
+    out.push(v8::ExternalReference { function: op__Node__lookupNamespaceURI.map_fn_to() });
+    out.push(v8::ExternalReference { function: op__Node__isDefaultNamespace.map_fn_to() });
     out.push(v8::ExternalReference { function: op__Node__insertBefore.map_fn_to() });
     out.push(v8::ExternalReference { function: op__Node__appendChild.map_fn_to() });
     out.push(v8::ExternalReference { function: op__Node__replaceChild.map_fn_to() });
@@ -44578,6 +44683,8 @@ pub fn external_refs(out: &mut Vec<v8::ExternalReference>) {
     out.push(v8::ExternalReference { function: op__Document__createProcessingInstruction.map_fn_to() });
     out.push(v8::ExternalReference { function: op__Document__importNode.map_fn_to() });
     out.push(v8::ExternalReference { function: op__Document__adoptNode.map_fn_to() });
+    out.push(v8::ExternalReference { function: op__Document__createAttribute.map_fn_to() });
+    out.push(v8::ExternalReference { function: op__Document__createAttributeNS.map_fn_to() });
     out.push(v8::ExternalReference { function: op__Document__createEvent.map_fn_to() });
     out.push(v8::ExternalReference { function: op__Document__createRange.map_fn_to() });
     out.push(v8::ExternalReference { function: op__Document__createNodeIterator.map_fn_to() });
@@ -44880,6 +44987,9 @@ pub fn external_refs(out: &mut Vec<v8::ExternalReference>) {
     out.push(v8::ExternalReference { function: op__Element__hasAttribute.map_fn_to() });
     out.push(v8::ExternalReference { function: op__Element__hasAttributeNS.map_fn_to() });
     out.push(v8::ExternalReference { function: op__Element__getAttributeNode.map_fn_to() });
+    out.push(v8::ExternalReference { function: op__Element__getAttributeNodeNS.map_fn_to() });
+    out.push(v8::ExternalReference { function: op__Element__setAttributeNode.map_fn_to() });
+    out.push(v8::ExternalReference { function: op__Element__setAttributeNodeNS.map_fn_to() });
     out.push(v8::ExternalReference { function: op__Element__removeAttributeNode.map_fn_to() });
     out.push(v8::ExternalReference { function: op__Element__attachShadow.map_fn_to() });
     out.push(v8::ExternalReference { function: get__Element__shadowRoot.map_fn_to() });
@@ -47153,6 +47263,7 @@ pub fn templates(scope: &mut v8::PinScope<'_, '_, ()>) -> Vec<v8::Global<v8::Fun
         cv::accessor(scope, proto, "right", get__DOMRectReadOnly__right, None);
         cv::accessor(scope, proto, "bottom", get__DOMRectReadOnly__bottom, None);
         cv::accessor(scope, proto, "left", get__DOMRectReadOnly__left, None);
+        cv::method(scope, proto.into(), "toJSON", op__DOMRectReadOnly__toJSON, 0);
         crate::dom::hooks::template(scope, Iface::DOMRectReadOnly, f);
         out.push(v8::Global::new(scope, f));
     }
@@ -47831,6 +47942,9 @@ pub fn templates(scope: &mut v8::PinScope<'_, '_, ()>) -> Vec<v8::Global<v8::Fun
         cv::constant(scope, f, proto, "DOCUMENT_POSITION_IMPLEMENTATION_SPECIFIC", 0x20_u64 as f64);
         cv::method(scope, proto.into(), "compareDocumentPosition", op__Node__compareDocumentPosition, 1);
         cv::method(scope, proto.into(), "contains", op__Node__contains, 1);
+        cv::method(scope, proto.into(), "lookupPrefix", op__Node__lookupPrefix, 1);
+        cv::method(scope, proto.into(), "lookupNamespaceURI", op__Node__lookupNamespaceURI, 1);
+        cv::method(scope, proto.into(), "isDefaultNamespace", op__Node__isDefaultNamespace, 1);
         cv::method(scope, proto.into(), "insertBefore", op__Node__insertBefore, 2);
         cv::method(scope, proto.into(), "appendChild", op__Node__appendChild, 1);
         cv::method(scope, proto.into(), "replaceChild", op__Node__replaceChild, 2);
@@ -49535,6 +49649,8 @@ pub fn templates(scope: &mut v8::PinScope<'_, '_, ()>) -> Vec<v8::Global<v8::Fun
         cv::method(scope, proto.into(), "createProcessingInstruction", op__Document__createProcessingInstruction, 2);
         cv::method(scope, proto.into(), "importNode", op__Document__importNode, 1);
         cv::method(scope, proto.into(), "adoptNode", op__Document__adoptNode, 1);
+        cv::method(scope, proto.into(), "createAttribute", op__Document__createAttribute, 1);
+        cv::method(scope, proto.into(), "createAttributeNS", op__Document__createAttributeNS, 2);
         cv::method(scope, proto.into(), "createEvent", op__Document__createEvent, 1);
         cv::method(scope, proto.into(), "createRange", op__Document__createRange, 0);
         cv::method(scope, proto.into(), "createNodeIterator", op__Document__createNodeIterator, 1);
@@ -49753,6 +49869,9 @@ pub fn templates(scope: &mut v8::PinScope<'_, '_, ()>) -> Vec<v8::Global<v8::Fun
         cv::method(scope, proto.into(), "hasAttribute", op__Element__hasAttribute, 1);
         cv::method(scope, proto.into(), "hasAttributeNS", op__Element__hasAttributeNS, 2);
         cv::method(scope, proto.into(), "getAttributeNode", op__Element__getAttributeNode, 1);
+        cv::method(scope, proto.into(), "getAttributeNodeNS", op__Element__getAttributeNodeNS, 2);
+        cv::method(scope, proto.into(), "setAttributeNode", op__Element__setAttributeNode, 1);
+        cv::method(scope, proto.into(), "setAttributeNodeNS", op__Element__setAttributeNodeNS, 1);
         cv::method(scope, proto.into(), "removeAttributeNode", op__Element__removeAttributeNode, 1);
         cv::method(scope, proto.into(), "attachShadow", op__Element__attachShadow, 1);
         cv::accessor(scope, proto, "shadowRoot", get__Element__shadowRoot, None);

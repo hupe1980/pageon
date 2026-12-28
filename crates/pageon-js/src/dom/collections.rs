@@ -595,6 +595,20 @@ pub mod dom_rect_read_only {
         let r = rect(cx, this)?;
         Ok(r[0].max(r[0] + r[2]))
     }
+
+    pub fn to_json(cx: &mut Cx<'_, '_, '_>, this: Obj) -> R<crate::cv::Value> {
+        let all = [
+            ("x", get_x(cx, this)?),
+            ("y", get_y(cx, this)?),
+            ("width", get_width(cx, this)?),
+            ("height", get_height(cx, this)?),
+            ("top", get_top(cx, this)?),
+            ("right", get_right(cx, this)?),
+            ("bottom", get_bottom(cx, this)?),
+            ("left", get_left(cx, this)?),
+        ];
+        Ok(crate::dom::navigation_timing::object(cx, &all, &[]))
+    }
 }
 
 /// `DOMRect`: a rectangle a script made, with settable sides.
@@ -720,58 +734,5 @@ pub mod named_node_map {
             .into_iter()
             .find(|n| n.rsplit(':').next() == Some(local.as_str()));
         Ok(found.map(|n| attr(cx, el, n)))
-    }
-}
-
-/// `Attr`.
-pub mod attr {
-    use super::*;
-
-    fn parts(cx: &Cx<'_, '_, '_>, this: Obj) -> R<(NodeId, String)> {
-        match slot(cx, this)? {
-            Slot::Attr(n, name) => Ok((n, name)),
-            _ => Err(Error::Type("Illegal invocation".into())),
-        }
-    }
-
-    pub fn get_namespace_uri(_cx: &mut Cx<'_, '_, '_>, _this: Obj) -> R<Option<String>> {
-        Ok(None)
-    }
-
-    pub fn get_prefix(cx: &mut Cx<'_, '_, '_>, this: Obj) -> R<Option<String>> {
-        let (_, name) = parts(cx, this)?;
-        Ok(name.split_once(':').map(|(p, _)| p.to_string()))
-    }
-
-    pub fn get_local_name(cx: &mut Cx<'_, '_, '_>, this: Obj) -> R<String> {
-        let (_, name) = parts(cx, this)?;
-        Ok(name.rsplit(':').next().unwrap_or(&name).to_string())
-    }
-
-    pub fn get_name(cx: &mut Cx<'_, '_, '_>, this: Obj) -> R<String> {
-        Ok(parts(cx, this)?.1)
-    }
-
-    pub fn get_value(cx: &mut Cx<'_, '_, '_>, this: Obj) -> R<String> {
-        let (el, name) = parts(cx, this)?;
-        let dom = cx.dom();
-        Ok(dom
-            .get(el)
-            .and_then(|n| n.attrs().iter().find(|a| a.qualified_name() == name))
-            .map(|a| a.value.clone())
-            .unwrap_or_default())
-    }
-
-    pub fn set_value(cx: &mut Cx<'_, '_, '_>, this: Obj, v: String) -> R<()> {
-        let (el, name) = parts(cx, this)?;
-        cx.dom_mut().set_attr(el, &name, &v).map_err(|_| gone())
-    }
-
-    pub fn get_owner_element(cx: &mut Cx<'_, '_, '_>, this: Obj) -> R<Option<Obj>> {
-        Ok(Some(Obj::Node(parts(cx, this)?.0)))
-    }
-
-    pub fn get_specified(_cx: &mut Cx<'_, '_, '_>, _this: Obj) -> R<bool> {
-        Ok(true)
     }
 }

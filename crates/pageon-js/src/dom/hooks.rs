@@ -416,22 +416,21 @@ fn with_cx<T>(
     })
 }
 
-/// Runs `f` in the context `holder` was made in. V8 calls an interceptor in its caller's: a
+/// Runs `f` in the context of the document `holder` belongs to. V8 calls an interceptor in its caller's: a
 /// page that reads `list[0]` in a frame of its origin is in its own there.
 pub(crate) fn in_context_of<T>(
     scope: &mut v8::PinScope<'_, '_>,
     holder: v8::Local<'_, v8::Object>,
     f: impl FnOnce(&mut Cx<'_, '_, '_>) -> Option<T>,
 ) -> Option<T> {
-    let context = holder.get_creation_context(scope)?;
-    if context == scope.get_current_context() {
+    let Some(context) = cv::home(scope, holder) else {
         let (realm, world) = crate::realm::current(scope)?;
         return f(&mut Cx {
             scope,
             realm,
             world,
         });
-    }
+    };
     let scope = &mut v8::ContextScope::new(scope, context);
     let (realm, world) = crate::realm::current(scope)?;
     f(&mut Cx {

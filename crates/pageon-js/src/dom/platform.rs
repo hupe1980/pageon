@@ -665,6 +665,19 @@ pub mod resize_observer {
         options: ResizeObserverOptions,
     ) -> R<()> {
         let id = ro(cx, this)?;
+        if let Obj::Foreign(realm, n) = target {
+            let make = |cx: &mut Cx<'_, '_, '_>| match cx.st().slot(id) {
+                Some(Slot::Resize(o)) => Some(Slot::Resize(Box::new(ResizeData {
+                    callback: o.callback.clone(),
+                    targets: Vec::new(),
+                }))),
+                _ => None,
+            };
+            let me = (id, Iface::ResizeObserver);
+            return crate::dom::adopt::observe(cx, me, realm, make, |cx, twin| {
+                observe(cx, twin, Obj::Node(n), options)
+            });
+        }
         let t = target.node()?;
         let border_box = options.box_ == "border-box";
         with_ro(cx, id, |o| {
@@ -681,6 +694,14 @@ pub mod resize_observer {
 
     pub fn unobserve(cx: &mut Cx<'_, '_, '_>, this: Obj, target: Obj) -> R<()> {
         let id = ro(cx, this)?;
+        if let Obj::Foreign(at, n) = target {
+            return crate::dom::adopt::each_twin(cx, id, |cx, realm, twin| {
+                if realm == at {
+                    unobserve(cx, twin, Obj::Node(n))?;
+                }
+                Ok(())
+            });
+        }
         let t = target.node()?;
         with_ro(cx, id, |o| o.targets.retain(|(n, ..)| *n != t));
         Ok(())
@@ -688,6 +709,7 @@ pub mod resize_observer {
 
     pub fn disconnect(cx: &mut Cx<'_, '_, '_>, this: Obj) -> R<()> {
         let id = ro(cx, this)?;
+        crate::dom::adopt::each_twin(cx, id, |cx, _, twin| disconnect(cx, twin))?;
         with_ro(cx, id, |o| o.targets.clear());
         cx.st().resize_observers.retain(|&o| o != id);
         Ok(())

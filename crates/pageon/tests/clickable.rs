@@ -208,3 +208,19 @@ fn a_covered_one_is_marked_and_an_invisible_one_is_not_listed() {
     let refused = tab.act(click.parse().unwrap_or_else(|e| panic!("{e}")));
     assert!(refused.is_err(), "{refused:?}");
 }
+
+/// React listens for some 80 kinds of events at its root, and gives what takes a click a handler.
+#[test]
+fn the_root_of_a_framework_is_no_target() {
+    let page = format!(
+        "<div id=root><p>count 0</p><p id=r>Row</p></div>{LOG}\
+         const kinds = 'click drop dragstart dragover dragend keydown keyup keypress input change focusin focusout \
+           mousedown mouseup mousemove pointerdown pointerup pointermove touchstart touchend copy cut paste \
+           scroll wheel submit reset toggle'.split(' ');\
+         for (const k of kinds) root.addEventListener(k, e => k === 'click' && say(e.target.textContent));\
+         r.onclick = () => {{}};</script>"
+    );
+    let session = session(&page);
+    let (_tab, obs) = open(&session);
+    assert_eq!(refs(&obs), ["clickable \"Row\""], "{obs}");
+}

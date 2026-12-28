@@ -58,11 +58,15 @@ All notable changes to this project are documented here. The format follows
 - `new Audio()` and `style['background-image']`.
 - A module worker from a `blob:` address starts when `worker-src` allows it. Before, `script-src` had to allow it too.
 - `insertRule` refuses text that is no rule, and closes a block that is left open.
+- Nodes move between a page and its frames of the same origin, with their listeners and values, and `adoptedCallback` runs. Before, it was an error, so chat widgets such as Intercom's did not start and Airbnb showed a third of its page.
+- Observers, `getComputedStyle`, ranges and XPath take nodes of a frame of the same origin.
+- An attribute answers as a node. `createAttribute`, `setAttributeNode`, `lookupNamespaceURI`, `lookupPrefix`, `isDefaultNamespace` and `DOMRect.toJSON`.
 - A page reads lists, forms, styles and storage of a frame of its origin by index and name. Before, `frame.document.forms[0]` was `undefined`.
 - A redirect that says `Content-Encoding: gzip` and has no body is followed. Before, the sign-in of Microsoft failed with it.
 
 ### Changed
 
+- The root of a React app and its portals are no longer listed as `clickable` or `droptarget`: they listen for everything. A film page has 32 lines less.
 - `jsonld` of `view data` is now `structured`: JSON-LD, then microdata. `omitted` counts it by that name.
 - Frames load while the clock of the page stands still, as fast as the page can see them. Before, the page's timers ran first, so a page with a time limit for its frame showed its fallback.
 - The clock of a page also waits for messages between documents of different origins, so a time limit for the answer of a frame holds. `wait` lets the time pass in frames of other origins too.

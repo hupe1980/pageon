@@ -747,12 +747,13 @@ pub mod range {
 
     pub fn insert_node(cx: &mut Cx<'_, '_, '_>, this: Obj, node: Obj) -> R<()> {
         let r = live_id(cx, this)?;
-        insert_at(cx, r, node.node()?)
+        let node = crate::dom::adopt::node(cx, node)?;
+        insert_at(cx, r, node)
     }
 
     pub fn surround_contents(cx: &mut Cx<'_, '_, '_>, this: Obj, new_parent: Obj) -> R<()> {
         let r = live_id(cx, this)?;
-        let np = new_parent.node()?;
+        let np = crate::dom::adopt::node(cx, new_parent)?;
         let (s, e) = bounds(cx, this)?;
         {
             let dom = cx.dom();

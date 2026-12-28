@@ -2,7 +2,9 @@
 //! named after the interface or mixin that declares the members (the generated code calls
 //! `crate::dom::<owner>::<member>`).
 
+pub(crate) mod adopt;
 pub mod animations;
+pub(crate) mod attrs;
 pub(crate) mod basics;
 pub mod blobs;
 pub(crate) mod bodies;
@@ -57,6 +59,7 @@ pub(crate) mod xpath;
 
 pub use crate::frames::{htmli_frame_element, message_event};
 pub use animations::{animation_event, transition_event};
+pub use attrs::attr;
 pub use canvas::{
     canvas_compositing, canvas_draw_image, canvas_draw_path, canvas_fill_stroke_styles,
     canvas_gradient, canvas_image_data, canvas_image_smoothing, canvas_path,
@@ -66,7 +69,7 @@ pub use canvas::{
     offscreen_canvas_rendering_context2_d, path2_d, text_metrics,
 };
 pub use collections::{
-    attr, css_style_declaration, css_style_properties, dom_rect, dom_rect_list, dom_rect_read_only,
+    css_style_declaration, css_style_properties, dom_rect, dom_rect_list, dom_rect_read_only,
     dom_token_list, html_collection, named_node_map, node_list, radio_node_list,
 };
 pub use commands::command_event;
@@ -495,13 +498,13 @@ pub(crate) fn detach(cx: &Cx<'_, '_, '_>, node: NodeId) -> R<()> {
 /// Converts `(Node or DOMString)…` into one node (a fragment for several), as DOM's
 /// "convert nodes into a node".
 pub(crate) fn nodes_into_node(
-    cx: &Cx<'_, '_, '_>,
+    cx: &mut Cx<'_, '_, '_>,
     items: Vec<crate::cv::NodeOrString>,
 ) -> R<Option<NodeId>> {
     let mut ids = Vec::new();
     for i in items {
         match i {
-            crate::cv::NodeOrString::Node(o) => ids.push(o.node()?),
+            crate::cv::NodeOrString::Node(o) => ids.push(adopt::node(cx, o)?),
             crate::cv::NodeOrString::Str(s) => ids.push(cx.dom_mut().create(NodeData::Text(s))),
         }
     }

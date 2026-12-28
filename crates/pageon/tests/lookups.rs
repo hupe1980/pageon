@@ -134,3 +134,104 @@ fn has_and_nth_of_select_and_style() {
         ])
     );
 }
+
+#[test]
+fn attributes_are_nodes() {
+    let v = run(
+        "<!doctype html>",
+        "<div id=d title=t lang=en><b>x</b></div>",
+        "const d = document.getElementById('d'), a = d.getAttributeNode('title');
+         const fails = f => { try { f(); } catch (e) { return e.name; } };
+         return [
+            [a.nodeType, a.nodeName, a.nodeValue, a.textContent, a.ownerDocument === document],
+            [a.parentNode, a.firstChild, a.nextSibling, a.childNodes.length, a.isConnected, a.getRootNode() === a],
+            [a.contains(a), a.contains(d), d.contains(a), a.isSameNode(d.attributes.title), a.isEqualNode(a.cloneNode())],
+            [a.compareDocumentPosition(d), d.compareDocumentPosition(a), a.compareDocumentPosition(a),
+             a.compareDocumentPosition(d.firstChild), a.compareDocumentPosition(d.getAttributeNode('lang'))],
+            (a.nodeValue = 'n', d.title), (a.textContent = 'm', d.title),
+            fails(() => d.appendChild(a)), fails(() => a.appendChild(d)), new MutationObserver(() => {}).observe(a, { attributes: true }),
+         ]",
+    );
+    assert_eq!(
+        v,
+        json!([
+            [2, "title", "t", "t", true],
+            [null, null, null, 0, false, true],
+            [true, false, false, true, true],
+            [10, 20, 0, 4, 36],
+            "n",
+            "m",
+            "HierarchyRequestError",
+            "HierarchyRequestError",
+            null
+        ])
+    );
+}
+
+#[test]
+fn attributes_are_made_given_and_taken() {
+    let v = run(
+        "<!doctype html>",
+        "<p id=p class=old></p><p id=q></p>",
+        "const p = document.getElementById('p'), q = document.getElementById('q');
+         const fails = f => { try { f(); } catch (e) { return e.name; } };
+         const a = document.createAttribute('CLASS'); a.value = 'new';
+         const made = [a.name, a.value, a.ownerElement];
+         const old = p.setAttributeNode(a);
+         const given = [p.className, a.ownerElement === p, old.value, old.ownerElement, p.setAttributeNode(a) === a];
+         a.value = 'more';
+         const live = p.className, used = fails(() => q.setAttributeNode(a));
+         const taken = p.removeAttributeNode(a);
+         const after = [taken === a, a.value, a.ownerElement, p.hasAttribute('class'), q.setAttributeNode(a), q.className];
+         const x = document.createAttributeNS('http://www.w3.org/1999/xlink', 'xlink:href'); x.value = '#i';
+         q.setAttributeNodeNS(x);
+         const ns = [x.namespaceURI, x.prefix, x.localName, q.getAttributeNS('http://www.w3.org/1999/xlink', 'href'),
+            q.getAttributeNodeNS('http://www.w3.org/1999/xlink', 'href').name, q.getAttributeNodeNS(null, 'href')];
+         return [made, given, live, used, after, ns, fails(() => document.createAttribute('a b')), fails(() => p.removeAttributeNode(a))]",
+    );
+    assert_eq!(
+        v,
+        json!([
+            ["class", "new", null],
+            ["new", true, "old", null, true],
+            "more",
+            "InUseAttributeError",
+            [true, "more", null, false, null, "more"],
+            [
+                "http://www.w3.org/1999/xlink",
+                "xlink",
+                "href",
+                "#i",
+                "xlink:href",
+                null
+            ],
+            "InvalidCharacterError",
+            "NotFoundError"
+        ])
+    );
+}
+
+#[test]
+fn prefixes_and_rectangles() {
+    let v = run(
+        "<!doctype html>",
+        "<p id=p>x</p>",
+        "const xml = new DOMParser().parseFromString('<r xmlns=\"urn:d\" xmlns:k=\"urn:k\"><k:c/></r>', 'text/xml');
+         const c = xml.documentElement.firstChild, p = document.getElementById('p');
+         return [
+            [c.lookupNamespaceURI(null), c.lookupNamespaceURI('k'), c.lookupNamespaceURI('no'), c.lookupPrefix('urn:k'), c.lookupPrefix('urn:x')],
+            [c.isDefaultNamespace('urn:d'), xml.isDefaultNamespace('urn:k'), p.firstChild.lookupNamespaceURI('')],
+            [document.createDocumentFragment().lookupNamespaceURI(null), p.lookupNamespaceURI('xml')],
+            JSON.stringify(new DOMRect(1, 2, 3, -4)),
+         ]",
+    );
+    assert_eq!(
+        v,
+        json!([
+            ["urn:d", "urn:k", null, "k", null],
+            [true, false, "http://www.w3.org/1999/xhtml"],
+            [null, "http://www.w3.org/XML/1998/namespace"],
+            "{\"x\":1,\"y\":2,\"width\":3,\"height\":-4,\"top\":-2,\"right\":4,\"bottom\":2,\"left\":1}"
+        ])
+    );
+}

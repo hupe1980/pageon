@@ -178,6 +178,11 @@ pub mod document {
         what_to_show: u32,
         filter: Option<crate::cv::Value>,
     ) -> R<Obj> {
+        if let Obj::Foreign(realm, n) = root {
+            return crate::dom::adopt::there(cx, realm, |cx| {
+                crate::dom::traversal::create(cx, Obj::Node(n), what_to_show, filter)
+            });
+        }
         crate::dom::traversal::create(cx, root, what_to_show, filter)
     }
 
@@ -188,6 +193,11 @@ pub mod document {
         what_to_show: u32,
         filter: Option<crate::cv::Value>,
     ) -> R<Obj> {
+        if let Obj::Foreign(realm, n) = root {
+            return crate::dom::adopt::there(cx, realm, |cx| {
+                crate::dom::traversal::create_iterator(cx, Obj::Node(n), what_to_show, filter)
+            });
+        }
         crate::dom::traversal::create_iterator(cx, root, what_to_show, filter)
     }
 
@@ -333,6 +343,30 @@ pub mod document {
         Ok(Obj::Node(crate::dom::custom_elements::created(cx, el)?))
     }
 
+    pub fn create_attribute(cx: &mut Cx<'_, '_, '_>, this: Obj, local: String) -> R<Obj> {
+        valid_name(&local)?;
+        let doc = doc_of(cx, this);
+        let html = cx.dom().content_type(doc).is_none();
+        let local = if html {
+            local.to_ascii_lowercase()
+        } else {
+            local
+        };
+        let name = html5ever::QualName::new(None, ns!(), local.into());
+        Ok(crate::dom::attrs::create(cx, name))
+    }
+
+    pub fn create_attribute_ns(
+        cx: &mut Cx<'_, '_, '_>,
+        _this: Obj,
+        ns: Option<String>,
+        qname: String,
+    ) -> R<Obj> {
+        valid_name(&qname)?;
+        let name = qualified(ns.as_deref(), &qname);
+        Ok(crate::dom::attrs::create(cx, name))
+    }
+
     pub fn create_document_fragment(cx: &mut Cx<'_, '_, '_>, _this: Obj) -> R<Obj> {
         Ok(Obj::Node(cx.dom_mut().create(NodeData::DocumentFragment)))
     }
@@ -388,9 +422,8 @@ pub mod document {
                 crate::cv::OrBool::Bool(b) => b,
                 crate::cv::OrBool::Dict(_) => true,
             };
-            let src = crate::frames::foreign_dom(cx, realm)
-                .ok_or_else(|| Error::dom("NotSupportedError", crate::cv::FOREIGN))?;
-            let src = src.borrow();
+            let src = crate::frames::foreign(cx, realm)?;
+            let src = src.dom.borrow();
             if matches!(
                 src.get(id).map(|n| &n.data),
                 None | Some(NodeData::Document | NodeData::ShadowRoot { .. })
@@ -425,6 +458,16 @@ pub mod document {
     }
 
     pub fn adopt_node(cx: &mut Cx<'_, '_, '_>, _this: Obj, node: Obj) -> R<Obj> {
+        if let Obj::Foreign(realm, id) = node {
+            let other = crate::frames::foreign(cx, realm)?;
+            let kept = matches!(
+                other.dom.borrow().get(id).map(|n| &n.data),
+                Some(NodeData::Document)
+            );
+            if !kept {
+                return crate::dom::adopt::node(cx, node).map(Obj::Node);
+            }
+        }
         let id = node.node()?;
         if matches!(cx.dom().get(id).map(|n| &n.data), Some(NodeData::Document)) {
             return Err(Error::dom(
@@ -583,7 +626,7 @@ pub mod document {
                 "The new body must not be null.",
             ));
         };
-        let new = new.node()?;
+        let new = crate::dom::adopt::node(cx, new)?;
         let doc = doc_of(cx, this);
         let Some(root) = root_element_of(cx, doc) else {
             return Ok(());

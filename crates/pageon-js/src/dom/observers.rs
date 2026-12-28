@@ -101,6 +101,23 @@ pub mod mutation_observer {
         o: MutationObserverInit,
     ) -> R<()> {
         let id = observer(cx, this)?;
+        if let Obj::Foreign(realm, n) = target {
+            let make = |cx: &mut Cx<'_, '_, '_>| match cx.st().slot(id) {
+                Some(Slot::Observer(o)) => Some(Slot::Observer(Box::new(ObserverData {
+                    callback: o.callback.clone(),
+                    registrations: Vec::new(),
+                    queue: Vec::new(),
+                }))),
+                _ => None,
+            };
+            let me = (id, Iface::MutationObserver);
+            return crate::dom::adopt::observe(cx, me, realm, make, |cx, twin| {
+                observe(cx, twin, Obj::Node(n), o)
+            });
+        }
+        if crate::dom::attrs::of(cx, target).is_some() {
+            return Ok(()); // Nothing in an attribute changes that observers hear of.
+        }
         let target = target.node()?;
         let attributes = o
             .attributes
@@ -173,6 +190,7 @@ pub mod mutation_observer {
     /// `disconnect()`: no more records, and the queued ones are dropped.
     pub fn disconnect(cx: &mut Cx<'_, '_, '_>, this: Obj) -> R<()> {
         let id = observer(cx, this)?;
+        crate::dom::adopt::each_twin(cx, id, |cx, _, twin| disconnect(cx, twin))?;
         {
             let mut st = cx.realm.st.borrow_mut();
             if let Some(Slot::Observer(ob)) = st.slot_mut(id) {
@@ -197,14 +215,25 @@ pub mod mutation_observer {
         let id = observer(cx, this)?;
         // Changes the parser made since are not logged into records yet.
         settle(cx)?;
+        let mut away = Vec::new();
+        crate::dom::adopt::each_twin(cx, id, |cx, realm, twin| {
+            let all = take_records(cx, twin)?;
+            away.extend(
+                all.into_iter()
+                    .filter_map(|o| Some(Obj::Away(realm, o.slab().ok()?))),
+            );
+            Ok(())
+        })?;
         let mut st = cx.realm.st.borrow_mut();
-        Ok(match st.slot_mut(id) {
+        let mut own: Vec<Obj> = match st.slot_mut(id) {
             Some(Slot::Observer(ob)) => std::mem::take(&mut ob.queue)
                 .into_iter()
                 .map(Obj::Slab)
                 .collect(),
             _ => Vec::new(),
-        })
+        };
+        own.append(&mut away);
+        Ok(own)
     }
 }
 
@@ -258,6 +287,21 @@ pub mod mutation_record {
 /// Ends an operation that may have changed the document: records for mutation observers, the
 /// inline scripts it inserted, then custom element reactions.
 pub(crate) fn settle(cx: &mut Cx<'_, '_, '_>) -> R<()> {
+    tell(cx)?;
+    loop {
+        let scripts = std::mem::take(&mut cx.st().inserted_scripts);
+        if scripts.is_empty() {
+            break;
+        }
+        for s in scripts {
+            crate::engine::run_inline(cx, s)?;
+        }
+    }
+    crate::dom::custom_elements::react(cx)
+}
+
+/// Turns what changed into records and reactions, and runs none yet.
+pub(crate) fn tell(cx: &mut Cx<'_, '_, '_>) -> R<()> {
     // Not `dom_mut`: looking is no change of the document.
     let notices = cx.realm.dom.borrow_mut().take_notices();
     for n in notices {
@@ -287,16 +331,7 @@ pub(crate) fn settle(cx: &mut Cx<'_, '_, '_>) -> R<()> {
             cx.scope.enqueue_microtask(f);
         }
     }
-    loop {
-        let scripts = std::mem::take(&mut cx.st().inserted_scripts);
-        if scripts.is_empty() {
-            break;
-        }
-        for s in scripts {
-            crate::engine::run_inline(cx, s)?;
-        }
-    }
-    crate::dom::custom_elements::react(cx)
+    Ok(())
 }
 
 /// The microtask that delivers records.

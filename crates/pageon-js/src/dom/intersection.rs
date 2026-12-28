@@ -184,6 +184,29 @@ pub mod intersection_observer {
     /// `observe(target)`: the target is reported at the end of this task.
     pub fn observe(cx: &mut Cx<'_, '_, '_>, this: Obj, target: Obj) -> R<()> {
         let id = io(cx, this)?;
+        if let Obj::Foreign(realm, n) = target {
+            let make = |cx: &mut Cx<'_, '_, '_>| {
+                with_io(cx, id, |o| {
+                    Slot::Intersection(Box::new(IoData {
+                        callback: o.callback.clone(),
+                        // An element of this document is no root for that one.
+                        root: None,
+                        root_margin: o.root_margin,
+                        scroll_margin: o.scroll_margin,
+                        thresholds: o.thresholds.clone(),
+                        targets: Vec::new(),
+                        fresh: Vec::new(),
+                        queue: Vec::new(),
+                        state: std::collections::HashMap::new(),
+                        seen: (0, 0),
+                    }))
+                })
+            };
+            let me = (id, Iface::IntersectionObserver);
+            return crate::dom::adopt::observe(cx, me, realm, make, |cx, twin| {
+                observe(cx, twin, Obj::Node(n))
+            });
+        }
         let target = target.node()?;
         with_io(cx, id, |o| {
             if !o.targets.contains(&target) {
@@ -200,6 +223,14 @@ pub mod intersection_observer {
 
     pub fn unobserve(cx: &mut Cx<'_, '_, '_>, this: Obj, target: Obj) -> R<()> {
         let id = io(cx, this)?;
+        if let Obj::Foreign(at, n) = target {
+            return crate::dom::adopt::each_twin(cx, id, |cx, realm, twin| {
+                if realm == at {
+                    unobserve(cx, twin, Obj::Node(n))?;
+                }
+                Ok(())
+            });
+        }
         let target = target.node()?;
         with_io(cx, id, |o| {
             o.targets.retain(|t| *t != target);
@@ -211,6 +242,7 @@ pub mod intersection_observer {
 
     pub fn disconnect(cx: &mut Cx<'_, '_, '_>, this: Obj) -> R<()> {
         let id = io(cx, this)?;
+        crate::dom::adopt::each_twin(cx, id, |cx, _, twin| disconnect(cx, twin))?;
         with_io(cx, id, |o| {
             o.targets.clear();
             o.fresh.clear();
@@ -326,6 +358,27 @@ pub(crate) fn rendering(cx: &Cx<'_, '_, '_>, now_anyway: bool) -> bool {
 pub(crate) fn defer(cx: &Cx<'_, '_, '_>) {
     let realm = cx.realm.id;
     cx.realm.shared.borrow_mut().render_due.insert(realm);
+}
+
+/// A task may have changed the document of a frame, or that around it: those with observers
+/// that read the layout look again at the end of the frame.
+pub(crate) fn defer_others(cx: &Cx<'_, '_, '_>) {
+    let mut sh = cx.realm.shared.borrow_mut();
+    if sh.realms.len() < 2 {
+        return;
+    }
+    let due: Vec<usize> = sh
+        .realms
+        .iter()
+        .filter_map(std::rc::Weak::upgrade)
+        .filter(|r| r.id != cx.realm.id)
+        .filter(|r| {
+            let st = r.st.borrow();
+            !st.closed && !(st.resize_observers.is_empty() && st.intersections.is_empty())
+        })
+        .map(|r| r.id)
+        .collect();
+    sh.render_due.extend(due);
 }
 
 /// Records a rendering update of this document in the current frame.

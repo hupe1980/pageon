@@ -1095,7 +1095,8 @@ impl Engine {
         true
     }
 
-    /// The elements that listen for a press and for `drop` (script listeners and handlers).
+    /// The elements that listen for a press and for `drop` (script listeners and handlers),
+    /// without the roots of frameworks, which listen for all that is in them.
     pub fn listening(&self, realm: usize) -> Listening {
         let Some(r) = self.realm(realm) else {
             return Listening::default();
@@ -1104,6 +1105,7 @@ impl Engine {
         let listeners = st
             .listeners
             .iter()
+            .filter(|(_, l)| !hears_everything(l.iter().map(|l| l.ty.as_str())))
             .flat_map(|(t, l)| l.iter().map(move |l| (t, l.ty.as_str())));
         let handlers = st.handlers.iter();
         let handlers = handlers
@@ -1133,6 +1135,13 @@ impl Engine {
             .map(|r| r.st.borrow().modals.clone())
             .unwrap_or_default()
     }
+}
+
+/// Whether an element listens for so many kinds of events that it takes them for what is in it:
+/// React hears about 80 at its root and in each portal, a widget a dozen.
+fn hears_everything<'a>(types: impl ExactSizeIterator<Item = &'a str>) -> bool {
+    const KINDS: usize = 24;
+    types.len() > KINDS && types.collect::<std::collections::HashSet<_>>().len() > KINDS
 }
 
 /// Runs an inline classic script that script just inserted, inside the call that inserted it.

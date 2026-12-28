@@ -2,7 +2,9 @@
 
 use pageon_dom::{Dom, NodeData, NodeId};
 
-use super::{detach, element_children, gone, hierarchy, insert, nodes_into_node, text_content};
+use super::{
+    attrs, detach, element_children, gone, hierarchy, insert, nodes_into_node, text_content,
+};
 use crate::cv::{Cx, Error, NodeOrString, Obj, R};
 use crate::generated::{GetRootNodeOptions, Iface};
 use crate::realm::{Coll, Slot};
@@ -158,6 +160,9 @@ pub mod node {
     }
 
     pub fn get_node_type(cx: &mut Cx<'_, '_, '_>, this: Obj) -> R<u16> {
+        if attrs::of(cx, this).is_some() {
+            return Ok(2);
+        }
         let id = this.node()?;
         Ok(match cx.dom().get(id).map(|n| &n.data) {
             Some(NodeData::Element { .. }) => 1,
@@ -172,6 +177,9 @@ pub mod node {
     }
 
     pub fn get_node_name(cx: &mut Cx<'_, '_, '_>, this: Obj) -> R<String> {
+        if attrs::of(cx, this).is_some() {
+            return attrs::attr::get_name(cx, this);
+        }
         let id = this.node()?;
         let dom = cx.dom();
         let n = dom.get(id).ok_or_else(gone)?;
@@ -191,11 +199,15 @@ pub mod node {
     }
 
     pub fn get_is_connected(cx: &mut Cx<'_, '_, '_>, this: Obj) -> R<bool> {
+        if attrs::of(cx, this).is_some() {
+            return Ok(false);
+        }
         let id = this.node()?;
         Ok(cx.dom().is_connected(id))
     }
 
     pub fn get_owner_document(cx: &mut Cx<'_, '_, '_>, this: Obj) -> R<Option<Obj>> {
+        let this = attrs::of(cx, this).map_or(this, |(el, _)| Obj::Node(el));
         let id = this.node()?;
         let dom = cx.dom();
         let is_doc = |n| {
@@ -214,6 +226,9 @@ pub mod node {
 
     /// The root of the node's tree; with `composed`, through shadow hosts.
     pub fn get_root_node(cx: &mut Cx<'_, '_, '_>, this: Obj, o: GetRootNodeOptions) -> R<Obj> {
+        if attrs::of(cx, this).is_some() {
+            return Ok(this);
+        }
         let id = this.node()?;
         let dom = cx.dom();
         Ok(Obj::Node(if o.composed {
@@ -224,10 +239,16 @@ pub mod node {
     }
 
     pub fn get_parent_node(cx: &mut Cx<'_, '_, '_>, this: Obj) -> R<Option<Obj>> {
+        if attrs::of(cx, this).is_some() {
+            return Ok(None);
+        }
         Ok(opt(cx.dom().parent(this.node()?)))
     }
 
     pub fn get_parent_element(cx: &mut Cx<'_, '_, '_>, this: Obj) -> R<Option<Obj>> {
+        if attrs::of(cx, this).is_some() {
+            return Ok(None);
+        }
         let dom = cx.dom();
         Ok(opt(dom
             .parent(this.node()?)
@@ -235,10 +256,16 @@ pub mod node {
     }
 
     pub fn has_child_nodes(cx: &mut Cx<'_, '_, '_>, this: Obj) -> R<bool> {
+        if attrs::of(cx, this).is_some() {
+            return Ok(false);
+        }
         Ok(cx.dom().first_child(this.node()?).is_some())
     }
 
     pub fn get_child_nodes(cx: &mut Cx<'_, '_, '_>, this: Obj) -> R<Obj> {
+        if attrs::of(cx, this).is_some() {
+            return Ok(cx.alloc(Iface::NodeList, Slot::Static([].into())));
+        }
         let id = this.node()?;
         Ok(super::super::same(
             cx,
@@ -250,22 +277,37 @@ pub mod node {
     }
 
     pub fn get_first_child(cx: &mut Cx<'_, '_, '_>, this: Obj) -> R<Option<Obj>> {
+        if attrs::of(cx, this).is_some() {
+            return Ok(None);
+        }
         Ok(opt(cx.dom().first_child(this.node()?)))
     }
 
     pub fn get_last_child(cx: &mut Cx<'_, '_, '_>, this: Obj) -> R<Option<Obj>> {
+        if attrs::of(cx, this).is_some() {
+            return Ok(None);
+        }
         Ok(opt(cx.dom().last_child(this.node()?)))
     }
 
     pub fn get_previous_sibling(cx: &mut Cx<'_, '_, '_>, this: Obj) -> R<Option<Obj>> {
+        if attrs::of(cx, this).is_some() {
+            return Ok(None);
+        }
         Ok(opt(cx.dom().prev_sibling(this.node()?)))
     }
 
     pub fn get_next_sibling(cx: &mut Cx<'_, '_, '_>, this: Obj) -> R<Option<Obj>> {
+        if attrs::of(cx, this).is_some() {
+            return Ok(None);
+        }
         Ok(opt(cx.dom().next_sibling(this.node()?)))
     }
 
     pub fn get_node_value(cx: &mut Cx<'_, '_, '_>, this: Obj) -> R<Option<String>> {
+        if attrs::of(cx, this).is_some() {
+            return attrs::attr::get_value(cx, this).map(Some);
+        }
         Ok(match cx.dom().get(this.node()?).map(|n| &n.data) {
             Some(NodeData::Text(t) | NodeData::Comment(t)) => Some(t.clone()),
             Some(NodeData::ProcessingInstruction { data, .. }) => Some(data.clone()),
@@ -274,6 +316,9 @@ pub mod node {
     }
 
     pub fn set_node_value(cx: &mut Cx<'_, '_, '_>, this: Obj, v: Option<String>) -> R<()> {
+        if attrs::of(cx, this).is_some() {
+            return attrs::attr::set_value(cx, this, v.unwrap_or_default());
+        }
         let id = this.node()?;
         let is_data = matches!(
             cx.dom().get(id).map(|n| &n.data),
@@ -288,6 +333,9 @@ pub mod node {
     }
 
     pub fn get_text_content(cx: &mut Cx<'_, '_, '_>, this: Obj) -> R<Option<String>> {
+        if attrs::of(cx, this).is_some() {
+            return attrs::attr::get_value(cx, this).map(Some);
+        }
         let id = this.node()?;
         let dom = cx.dom();
         Ok(match dom.get(id).map(|n| &n.data) {
@@ -315,6 +363,9 @@ pub mod node {
     }
 
     pub fn set_text_content(cx: &mut Cx<'_, '_, '_>, this: Obj, v: Option<String>) -> R<()> {
+        if attrs::of(cx, this).is_some() {
+            return attrs::attr::set_value(cx, this, v.unwrap_or_default());
+        }
         let id = this.node()?;
         let kind = cx.dom().get(id).map(|n| n.data.clone());
         match kind {
@@ -330,6 +381,9 @@ pub mod node {
     }
 
     pub fn normalize(cx: &mut Cx<'_, '_, '_>, this: Obj) -> R<()> {
+        if attrs::of(cx, this).is_some() {
+            return Ok(());
+        }
         let id = this.node()?;
         let texts: Vec<NodeId> = {
             let dom = cx.dom();
@@ -376,6 +430,9 @@ pub mod node {
     }
 
     pub fn clone_node(cx: &mut Cx<'_, '_, '_>, this: Obj, deep: bool) -> R<Obj> {
+        if attrs::of(cx, this).is_some() {
+            return attrs::copy(cx, this);
+        }
         let id = this.node()?;
         let copy = super::super::copy_of(cx, id, deep)?;
         // Template contents and parsed documents are inert: their copies are not upgraded.
@@ -396,39 +453,123 @@ pub mod node {
 
     pub fn is_equal_node(cx: &mut Cx<'_, '_, '_>, this: Obj, other: Option<Obj>) -> R<bool> {
         let Some(o) = other else { return Ok(false) };
-        let (a, b) = (this.node()?, o.node()?);
-        let dom = cx.dom();
-        Ok(dom.to_html(a) == dom.to_html(b)
+        if attrs::of(cx, this).is_some() {
+            return Ok(attrs::equal(cx, this, o));
+        }
+        let other = match o {
+            Obj::Foreign(realm, _) => crate::frames::foreign(cx, realm)?,
+            _ => cx.realm.clone(),
+        };
+        let (Obj::Node(b) | Obj::Foreign(_, b)) = o else {
+            return Ok(false);
+        };
+        let a = this.node()?;
+        let (dom, theirs) = (cx.dom(), other.dom.borrow());
+        Ok(dom.to_html(a) == theirs.to_html(b)
             && dom.get(a).map(|n| std::mem::discriminant(&n.data))
-                == dom.get(b).map(|n| std::mem::discriminant(&n.data)))
+                == theirs.get(b).map(|n| std::mem::discriminant(&n.data)))
     }
 
-    pub fn is_same_node(_cx: &mut Cx<'_, '_, '_>, this: Obj, other: Option<Obj>) -> R<bool> {
-        Ok(other == Some(this))
+    pub fn is_same_node(cx: &mut Cx<'_, '_, '_>, this: Obj, other: Option<Obj>) -> R<bool> {
+        let attr = |o| attrs::of(cx, o);
+        Ok(other == Some(this)
+            || attr(this).is_some_and(|a| other.and_then(attr).is_some_and(|b| a == b)))
     }
 
     pub fn compare_document_position(cx: &mut Cx<'_, '_, '_>, this: Obj, other: Obj) -> R<u16> {
-        let (a, b) = (this.node()?, other.node()?);
+        if let Obj::Foreign(realm, _) = other {
+            // Another tree, in an order that stays.
+            let before = (realm as usize) < cx.realm.id;
+            return Ok(1 | 32 | if before { 2 } else { 4 });
+        }
+        // An attribute stands where its element does: in it, before its children.
+        let (mine, theirs) = (attrs::of(cx, this), attrs::of(cx, other));
+        let a = mine.as_ref().map_or_else(|| this.node(), |a| Ok(a.0))?;
+        let b = theirs.as_ref().map_or_else(|| other.node(), |b| Ok(b.0))?;
         if a == b {
-            return Ok(0);
+            let el = a;
+            return Ok(match (mine, theirs) {
+                (None, Some(_)) => 16 | 4,
+                (Some(_), None) => 8 | 2,
+                (Some((_, a)), Some((_, b))) if a != b => {
+                    let names = crate::dom::collections::attr_names(cx, el);
+                    let place = |n: &String| names.iter().position(|x| x == n);
+                    32 | if place(&a) < place(&b) { 4 } else { 2 }
+                }
+                _ => 0,
+            });
         }
         let dom = cx.dom();
         Ok(match dom.tree_order(a, b) {
             None => 1 | 32 | if a.index() < b.index() { 4 } else { 2 },
             // `other` contains this, and precedes it.
-            _ if dom.is_inclusive_ancestor(b, a) => 8 | 2,
+            _ if theirs.is_none() && dom.is_inclusive_ancestor(b, a) => 8 | 2,
             // `other` is contained by this, and follows it.
-            _ if dom.is_inclusive_ancestor(a, b) => 16 | 4,
+            _ if mine.is_none() && dom.is_inclusive_ancestor(a, b) => 16 | 4,
             Some(std::cmp::Ordering::Greater) => 2,
             Some(_) => 4,
         })
     }
 
     pub fn contains(cx: &mut Cx<'_, '_, '_>, this: Obj, other: Option<Obj>) -> R<bool> {
-        let Some(Obj::Node(o)) = other else {
-            return Ok(false);
+        if let Some(Obj::Node(o)) = other
+            && let Obj::Node(id) = this
+        {
+            return Ok(cx.dom().is_inclusive_ancestor(id, o));
+        }
+        is_same_node(cx, this, other)
+    }
+
+    /// Attributes have no children and are none.
+    fn no_attr(cx: &Cx<'_, '_, '_>, parent: Obj, node: Obj) -> R<()> {
+        if attrs::of(cx, parent).is_some() || attrs::of(cx, node).is_some() {
+            return Err(hierarchy("An attribute has no place among child nodes."));
+        }
+        Ok(())
+    }
+
+    /// The element prefixes are looked up at.
+    fn scope(cx: &Cx<'_, '_, '_>, this: Obj) -> R<Option<NodeId>> {
+        if let Some((el, _)) = attrs::of(cx, this) {
+            return Ok(Some(el));
+        }
+        let id = this.node()?;
+        let dom = cx.dom();
+        Ok(match dom.get(id).map(|n| &n.data) {
+            Some(NodeData::Element { .. }) => Some(id),
+            Some(NodeData::Document) => element_children(&dom, id).first().copied(),
+            Some(
+                NodeData::Doctype { .. } | NodeData::DocumentFragment | NodeData::ShadowRoot { .. },
+            )
+            | None => None,
+            _ => dom.parent(id),
+        })
+    }
+
+    pub fn lookup_namespace_uri(
+        cx: &mut Cx<'_, '_, '_>,
+        this: Obj,
+        prefix: Option<String>,
+    ) -> R<Option<String>> {
+        let prefix = prefix.filter(|p| !p.is_empty());
+        let at = scope(cx, this)?;
+        Ok(at.and_then(|el| attrs::namespace(cx, el, prefix.as_deref())))
+    }
+
+    pub fn lookup_prefix(
+        cx: &mut Cx<'_, '_, '_>,
+        this: Obj,
+        ns: Option<String>,
+    ) -> R<Option<String>> {
+        let Some(ns) = ns.filter(|n| !n.is_empty()) else {
+            return Ok(None);
         };
-        Ok(cx.dom().is_inclusive_ancestor(this.node()?, o))
+        Ok(scope(cx, this)?.and_then(|el| attrs::prefix(cx, el, &ns)))
+    }
+
+    pub fn is_default_namespace(cx: &mut Cx<'_, '_, '_>, this: Obj, ns: Option<String>) -> R<bool> {
+        let ns = ns.filter(|n| !n.is_empty());
+        Ok(lookup_namespace_uri(cx, this, None)? == ns)
     }
 
     pub fn insert_before(
@@ -437,27 +578,33 @@ pub mod node {
         node: Obj,
         child: Option<Obj>,
     ) -> R<Obj> {
+        no_attr(cx, this, node)?;
         let child = match child {
             Some(c) => Some(c.node()?),
             None => None,
         };
-        insert(cx, this.node()?, node.node()?, child)?;
+        let new = super::super::adopt::node(cx, node)?;
+        insert(cx, this.node()?, new, child)?;
         Ok(node)
     }
 
     pub fn append_child(cx: &mut Cx<'_, '_, '_>, this: Obj, node: Obj) -> R<Obj> {
-        insert(cx, this.node()?, node.node()?, None)?;
+        no_attr(cx, this, node)?;
+        let new = super::super::adopt::node(cx, node)?;
+        insert(cx, this.node()?, new, None)?;
         Ok(node)
     }
 
     pub fn replace_child(cx: &mut Cx<'_, '_, '_>, this: Obj, node: Obj, child: Obj) -> R<Obj> {
-        let (parent, n, c) = (this.node()?, node.node()?, child.node()?);
+        no_attr(cx, this, node)?;
+        let (parent, c) = (this.node()?, child.node()?);
         if cx.dom().parent(c) != Some(parent) {
             return Err(Error::dom(
                 "NotFoundError",
                 "The node to be replaced is not a child of this node.",
             ));
         }
+        let n = super::super::adopt::node(cx, node)?;
         if n == c {
             return Ok(child);
         }
@@ -485,7 +632,7 @@ pub mod child_node {
     use super::*;
 
     fn insert_relative(
-        cx: &Cx<'_, '_, '_>,
+        cx: &mut Cx<'_, '_, '_>,
         this: NodeId,
         items: Vec<NodeOrString>,
         after: bool,

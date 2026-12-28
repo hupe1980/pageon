@@ -407,6 +407,8 @@ pub(crate) fn new_realm(
             url: cfg.url,
             origin: cfg.origin,
             wrappers: Default::default(),
+            left: Default::default(),
+            twins: Default::default(),
             slab: Vec::new(),
             image_sizes: Default::default(),
             same: Default::default(),

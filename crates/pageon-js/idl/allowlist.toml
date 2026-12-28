@@ -87,6 +87,7 @@ members = [
   "parentElement", "hasChildNodes", "childNodes", "firstChild", "lastChild", "previousSibling",
   "nextSibling", "nodeValue", "textContent", "normalize", "cloneNode", "isEqualNode", "isSameNode",
   "compareDocumentPosition", "contains", "insertBefore", "appendChild", "replaceChild", "removeChild",
+  "lookupPrefix", "lookupNamespaceURI", "isDefaultNamespace",
 ]
 
 [NonElementParentNode]
@@ -113,7 +114,7 @@ members = [
   "doctype", "documentElement", "getElementsByTagName", "getElementsByTagNameNS",
   "getElementsByClassName", "createElement", "createElementNS", "createDocumentFragment",
   "createTextNode", "createCDATASection", "createComment", "createProcessingInstruction", "importNode",
-  "adoptNode", "createEvent", "modelContext", "location", "domain", "referrer", "lastModified",
+  "adoptNode", "createAttribute", "createAttributeNS", "createEvent", "modelContext", "location", "domain", "referrer", "lastModified",
   "readyState", "title", "dir", "body", "head", "images", "links", "forms", "scripts",
   "getElementsByName", "currentScript", "defaultView", "hasFocus", "implementation", "cookie",
   "createTreeWalker", "createNodeIterator", "scrollingElement", "hidden", "visibilityState",
@@ -261,7 +262,8 @@ members = ["constructor"]
 members = [
   "namespaceURI", "prefix", "localName", "tagName", "id", "className", "classList", "attributes", "hasAttributes",
   "getAttributeNames", "getAttribute", "getAttributeNS", "setAttribute", "setAttributeNS",
-  "removeAttribute", "getAttributeNode", "removeAttributeNode", "removeAttributeNS", "toggleAttribute", "hasAttribute", "hasAttributeNS",
+  "removeAttribute", "getAttributeNode", "getAttributeNodeNS",
+  "setAttributeNode", "setAttributeNodeNS", "removeAttributeNode", "removeAttributeNS", "toggleAttribute", "hasAttribute", "hasAttributeNS",
   "closest", "matches", "webkitMatchesSelector", "getElementsByTagName", "getElementsByTagNameNS",
   "getElementsByClassName", "insertAdjacentElement", "insertAdjacentText",
   "innerHTML", "outerHTML", "insertAdjacentHTML",
@@ -604,7 +606,7 @@ members = ["cssText", "length", "item", "getPropertyValue", "getPropertyPriority
 members = ["cssFloat"]
 
 [DOMRectReadOnly]
-members = ["constructor", "x", "y", "width", "height", "top", "right", "bottom", "left"]
+members = ["constructor", "x", "y", "width", "height", "top", "right", "bottom", "left", "toJSON"]
 
 [DOMRect]
 members = ["constructor", "x", "y", "width", "height"]

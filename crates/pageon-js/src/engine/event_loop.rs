@@ -63,6 +63,9 @@ pub(super) fn notify_observers(cx: &mut Cx<'_, '_, '_>) {
 /// [`notify_observers`]; `render_now`: also the rendering update left for the frame's end.
 pub(super) fn notify(cx: &mut Cx<'_, '_, '_>, render_now: bool) {
     crate::dom::sheets::sync(cx);
+    if !render_now {
+        crate::dom::intersection::defer_others(cx);
+    }
     let render = crate::dom::intersection::rendering(cx, render_now);
     let mut resize_pass = 0;
     for _ in 0..100 {
