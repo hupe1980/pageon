@@ -12,7 +12,7 @@
 
 use std::fmt;
 
-use crate::Outcome;
+use crate::{Action, ActionError, Budget, Outcome, Read};
 
 /// The page time an expectation that does not hold yet is given (ms).
 pub const PATIENCE_MS: u64 = 5_000;
@@ -87,6 +87,46 @@ pub trait Facts {
     /// Lets `ms` pass on the page ([`crate::Action::Await`]) and tells what happened; `None`
     /// when it cannot.
     fn pass(&mut self, ms: u64) -> Option<Outcome>;
+}
+
+/// An open page, whose [`Facts`] come from reading it; the agent's own observation is
+/// untouched.
+pub trait OpenPage {
+    /// The page's URL.
+    fn url(&mut self) -> Option<String>;
+    /// Reads the page.
+    fn read(&mut self, read: Read) -> Result<String, ActionError>;
+    /// Acts on the page.
+    fn act(&mut self, action: Action) -> Result<Outcome, ActionError>;
+}
+
+impl<P: OpenPage> Facts for P {
+    fn url(&mut self) -> Option<String> {
+        OpenPage::url(self)
+    }
+
+    fn text(&mut self) -> Result<String, String> {
+        self.read(Read::Page {
+            filter: pageon_agent::Filter::All,
+            depth: u32::MAX,
+            root: None,
+            budget: Budget::o200k(200_000),
+        })
+        .map_err(|e| e.to_string())
+    }
+
+    fn elements(&mut self, name: &str) -> Result<Vec<String>, String> {
+        self.read(Read::Find {
+            query: name.to_string(),
+            limit: 50,
+        })
+        .map(|t| t.lines().map(str::to_string).collect())
+        .map_err(|e| e.to_string())
+    }
+
+    fn pass(&mut self, ms: u64) -> Option<Outcome> {
+        self.act(Action::Await(ms)).ok()
+    }
 }
 
 /// Lets the page's clock run, at most `patience` ms, until `expects` hold. What the page does

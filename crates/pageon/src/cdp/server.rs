@@ -7,7 +7,6 @@
 //! connection is served on the calling thread, where the engine lives. The server ends when
 //! that client disconnects or sends `Browser.close`.
 
-use std::io::{BufRead, BufReader, Read, Write};
 use std::net::{TcpListener, TcpStream};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, mpsc};
@@ -15,6 +14,8 @@ use std::sync::{Arc, Mutex, mpsc};
 use serde_json::{Value as Json, json};
 use tungstenite::protocol::{Role, WebSocketConfig};
 use tungstenite::{Message, WebSocket};
+
+use crate::loopback::{Request, plain, respond, token};
 
 /// The browser target's id (fixed: sessions are deterministic).
 pub fn browser_id() -> String {
@@ -67,107 +68,9 @@ pub struct Server {
     token: String,
 }
 
-/// 128 random bits from the operating system, as hex.
-fn random_token() -> std::io::Result<String> {
-    let mut b = [0u8; 16];
-    getrandom::fill(&mut b).map_err(|e| std::io::Error::other(e.to_string()))?;
-    Ok(b.iter().map(|x| format!("{x:02x}")).collect())
-}
-
-/// One parsed HTTP request head.
-struct Head {
-    method: String,
-    path: String,
-    headers: Vec<(String, String)>,
-}
-
-impl Head {
-    fn header(&self, name: &str) -> Option<&str> {
-        self.headers
-            .iter()
-            .find(|(k, _)| k.eq_ignore_ascii_case(name))
-            .map(|(_, v)| v.as_str())
-    }
-}
-
 /// How long a client may take to send its request head. Heads are read one connection at a
 /// time, so an idle or trickling connection must not hold up the clients behind it.
 const HEAD_DEADLINE: std::time::Duration = std::time::Duration::from_secs(2);
-
-/// A stream whose reads fail once a deadline has passed (a total, not a per-read, timeout).
-struct Deadline<'a> {
-    stream: &'a TcpStream,
-    until: std::time::Instant,
-}
-
-impl Read for Deadline<'_> {
-    fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
-        #[allow(clippy::disallowed_methods)] // a network deadline is real time
-        let left = self
-            .until
-            .saturating_duration_since(std::time::Instant::now());
-        if left.is_zero() {
-            return Err(std::io::ErrorKind::TimedOut.into());
-        }
-        self.stream.set_read_timeout(Some(left))?;
-        (&mut &*self.stream).read(buf)
-    }
-}
-
-fn read_head(stream: &TcpStream) -> Option<Head> {
-    #[allow(clippy::disallowed_methods)] // a network deadline is real time
-    let until = std::time::Instant::now() + HEAD_DEADLINE;
-    let mut r = BufReader::new(Deadline { stream, until }.take(64 * 1024));
-    let mut line = String::new();
-    r.read_line(&mut line).ok()?;
-    let mut parts = line.split_whitespace();
-    let method = parts.next()?.to_string();
-    let path = parts.next()?.to_string();
-    let mut headers = Vec::new();
-    loop {
-        let mut h = String::new();
-        if r.read_line(&mut h).ok()? == 0 {
-            return None;
-        }
-        let h = h.trim_end();
-        if h.is_empty() {
-            break;
-        }
-        if let Some((k, v)) = h.split_once(':') {
-            headers.push((k.trim().to_string(), v.trim().to_string()));
-        }
-    }
-    Some(Head {
-        method,
-        path,
-        headers,
-    })
-}
-
-fn respond(mut stream: &TcpStream, status: &str, content_type: &str, body: &str) {
-    let _ = write!(
-        stream,
-        "HTTP/1.1 {status}\r\nContent-Type: {content_type}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
-        body.len()
-    );
-    let _ = stream.flush();
-}
-
-pub(crate) fn loopback_host(host: Option<&str>) -> bool {
-    let Some(h) = host else { return false };
-    let name = if let Some(rest) = h.strip_prefix('[') {
-        rest.split(']')
-            .next()
-            .map(|v6| format!("[{v6}]"))
-            .unwrap_or_default()
-    } else {
-        h.rsplit_once(':').map_or(h, |(n, _)| n).to_string()
-    };
-    matches!(
-        name.to_ascii_lowercase().as_str(),
-        "127.0.0.1" | "localhost" | "[::1]"
-    )
-}
 
 impl Server {
     /// Binds 127.0.0.1:`port`.
@@ -178,7 +81,7 @@ impl Server {
             listener,
             port,
             options,
-            token: random_token()?,
+            token: token().map_err(std::io::Error::other)?,
         })
     }
 
@@ -220,14 +123,13 @@ impl Server {
             let listener = self.listener;
             std::thread::spawn(move || {
                 for stream in listener.incoming().flatten() {
-                    let Some(head) = read_head(&stream) else {
+                    let Some(head) = Request::read(&stream, HEAD_DEADLINE, 0) else {
                         continue;
                     };
-                    if !loopback_host(head.header("host")) {
-                        respond(
+                    if !head.is_for_loopback() {
+                        plain(
                             &stream,
                             "400 Bad Request",
-                            "text/plain",
                             "Host header is not a loopback name (pageon only serves 127.0.0.1)\n",
                         );
                         continue;
@@ -243,10 +145,9 @@ impl Server {
                         .is_some_and(|u| u.eq_ignore_ascii_case("websocket"));
                     if !upgrade {
                         if !discovery && (path == "/json" || path.starts_with("/json/")) {
-                            respond(
+                            plain(
                                 &stream,
                                 "404 Not Found",
-                                "text/plain",
                                 "discovery is off: start pageon cdp with --discovery, or connect to the printed ws:// URL\n",
                             );
                             continue;
@@ -265,7 +166,8 @@ impl Server {
                                     &stream,
                                     "200 OK",
                                     "application/json; charset=UTF-8",
-                                    &body.to_string(),
+                                    "",
+                                    body.to_string().as_bytes(),
                                 );
                             }
                             ("GET", "/json" | "/json/list") => {
@@ -277,13 +179,13 @@ impl Server {
                                     &stream,
                                     "200 OK",
                                     "application/json; charset=UTF-8",
-                                    &body,
+                                    "",
+                                    body.as_bytes(),
                                 );
                             }
-                            _ => respond(
+                            _ => plain(
                                 &stream,
                                 "404 Not Found",
-                                "text/plain",
                                 "unknown endpoint: use the URL pageon printed at startup\n",
                             ),
                         }
@@ -294,10 +196,9 @@ impl Server {
                             .iter()
                             .any(|a| a == "*" || a.eq_ignore_ascii_case(origin))
                     {
-                        respond(
+                        plain(
                             &stream,
                             "403 Forbidden",
-                            "text/plain",
                             &format!(
                                 "Rejected an incoming WebSocket connection from the {origin} origin. Use `pageon cdp --allow-origin {origin}` to allow it.\n"
                             ),
@@ -309,35 +210,29 @@ impl Server {
                     } else if path == bidi_path {
                         Proto::Bidi
                     } else {
-                        respond(
+                        plain(
                             &stream,
                             "404 Not Found",
-                            "text/plain",
                             "unknown endpoint: use the URL pageon printed at startup\n",
                         );
                         continue;
                     };
                     if busy.swap(true, Ordering::SeqCst) {
-                        respond(
+                        plain(
                             &stream,
                             "409 Conflict",
-                            "text/plain",
                             "pageon serves one client at a time; start another `pageon cdp`\n",
                         );
                         continue;
                     }
                     let Some(key) = head.header("sec-websocket-key") else {
                         busy.store(false, Ordering::SeqCst);
-                        respond(
-                            &stream,
-                            "400 Bad Request",
-                            "text/plain",
-                            "missing Sec-WebSocket-Key\n",
-                        );
+                        plain(&stream, "400 Bad Request", "missing Sec-WebSocket-Key\n");
                         continue;
                     };
                     let accept = tungstenite::handshake::derive_accept_key(key.as_bytes());
                     let mut s = &stream;
+                    use std::io::Write as _;
                     let ok = write!(
                         s,
                         "HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: {accept}\r\n\r\n"

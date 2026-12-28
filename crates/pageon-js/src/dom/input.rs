@@ -3,6 +3,7 @@
 //! submission, labels, `<details>`. Navigations are recorded on the realm and performed by the
 //! caller after the task (never inside a V8 callback).
 
+use super::events::now;
 use pageon_dom::{Edge, NodeId};
 
 use crate::cv::{Cx, Obj, R};
@@ -185,11 +186,6 @@ pub fn agent_chord(spec: &str) -> Result<(Mods, String), (&str, bool)> {
     Ok((held, known_key(key).ok_or((key, false))?))
 }
 
-fn now(cx: &Cx<'_, '_, '_>) -> f64 {
-    let sh = cx.realm.shared.borrow();
-    sh.now - sh.origin
-}
-
 fn attr(cx: &Cx<'_, '_, '_>, id: NodeId, name: &str) -> Option<String> {
     cx.dom().get(id)?.attr(name).map(str::to_string)
 }
@@ -202,9 +198,7 @@ fn tag(cx: &Cx<'_, '_, '_>, id: NodeId) -> String {
 }
 
 fn input_type(cx: &Cx<'_, '_, '_>, id: NodeId) -> String {
-    attr(cx, id, "type")
-        .map(|t| t.to_ascii_lowercase())
-        .unwrap_or_else(|| "text".into())
+    pageon_dom::forms::input_type(&cx.dom(), id)
 }
 
 /// The centre of an element's box (viewport coordinates; 0,0 without a box).
@@ -716,7 +710,7 @@ fn run_javascript_url(cx: &mut Cx<'_, '_, '_>, code: &str) {
         {
             let msg = tc.message();
             let err = crate::engine::page_error(tc, ex, msg);
-            cx.realm.shared.borrow_mut().errors.push(err);
+            cx.realm.shared.borrow_mut().push_error(err);
         }
     }
 }

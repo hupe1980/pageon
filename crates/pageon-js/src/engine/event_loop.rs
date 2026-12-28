@@ -1,0 +1,590 @@
+//! The event loop: tasks, timers, rendering updates and what a settled page waits for.
+
+use super::*;
+
+/// Tasks between checks for answers on their way.
+pub(super) const POLL_EVERY: usize = 16;
+
+/// How long the page waits for a request still on its way before it is ready without it, in
+/// ms. The settle window bounds the page's timers, not its network: content a script or a
+/// `fetch()` loads in that time still arrives (a straggler is listed, not waited for).
+pub(super) const STRAGGLER_MS: f64 = 5000.0;
+
+pub(super) fn run_timer(cx: &mut Cx<'_, '_, '_>, t: &Timer) {
+    let f = cx.local(&t.cb);
+    if f.is_undefined() {
+        crate::dom::animations::fire(cx, t.id);
+    } else if f.is_function() {
+        // A timer runs in the world that set it (`this` is that world's window).
+        let world = cx.world_of(&t.cb);
+        cx.in_world(world, |cx| {
+            let global = cx.scope.get_current_context().global(cx.scope);
+            let args: Vec<v8::Local<v8::Value>> = if t.idle {
+                let d = crate::dom::platform::idle_deadline(cx);
+                vec![cx.wrap(d).into()]
+            } else if t.frame {
+                let now = {
+                    let sh = cx.realm.shared.borrow();
+                    sh.now - sh.origin
+                };
+                vec![v8::Number::new(cx.scope, now).into()]
+            } else {
+                t.args.iter().map(|a| cx.local(a)).collect()
+            };
+            let _ = cx.invoke(&t.cb, global.into(), &args);
+        });
+    } else if f.is_string() {
+        // `setTimeout("code", …)`: compile and run as a script.
+        let code = cv::string(cx, f).unwrap_or_default();
+        let scope = &mut *cx.scope;
+        v8::tc_scope!(let tc, scope);
+        if let Some(src) = v8::String::new(tc, &code) {
+            let ok = v8::Script::compile(tc, src, None)
+                .and_then(|s| s.run(tc))
+                .is_some();
+            if !ok
+                && !tc.is_execution_terminating()
+                && let Some(ex) = tc.exception()
+            {
+                let msg = tc.message();
+                let err = page_error(tc, ex, msg);
+                cx.realm.shared.borrow_mut().push_error(err);
+            }
+        }
+    }
+}
+
+/// Notifies mutation observers until no callback queues more records (bounded), with a
+/// microtask checkpoint after each round.
+pub(super) fn notify_observers(cx: &mut Cx<'_, '_, '_>) {
+    notify(cx, false);
+}
+
+/// [`notify_observers`]; `render_now`: also the rendering update left for the frame's end.
+pub(super) fn notify(cx: &mut Cx<'_, '_, '_>, render_now: bool) {
+    crate::dom::sheets::sync(cx);
+    let render = crate::dom::intersection::rendering(cx, render_now);
+    let mut resize_pass = 0;
+    for _ in 0..100 {
+        let mutations = crate::dom::observers::deliver(cx);
+        // HTML's rendering update order: scroll events, then intersection observations.
+        let slots = crate::dom::shadow::deliver_slotchange(cx);
+        if render {
+            cx.realm.measure_frames(false);
+        }
+        let window = crate::frames::deliver_resize(cx);
+        let scrolled = crate::dom::scroll::deliver(cx);
+        crate::dom::animations::deliver(cx, render);
+        let intersections = crate::dom::intersection::deliver(cx, render);
+        let media = crate::dom::platform::deliver_media(cx);
+        let resized = crate::dom::platform::deliver_resize(cx, resize_pass, render);
+        let timed = crate::dom::timing::deliver(cx);
+        let frames = crate::frames::deliver_blank_frames(cx);
+        let errors = crate::dom::deliver_page_errors(cx);
+        let selected = crate::dom::selecting::deliver(cx);
+        if matches!(resized, Ok(true)) {
+            resize_pass += 1;
+        }
+        let ran = matches!(mutations, Ok(true))
+            || matches!(slots, Ok(true))
+            || matches!(scrolled, Ok(true))
+            || matches!(intersections, Ok(true))
+            || matches!(media, Ok(true))
+            || matches!(timed, Ok(true))
+            || matches!(errors, Ok(true))
+            || frames
+            || window
+            || matches!(selected, Ok(true))
+            || matches!(resized, Ok(true));
+        if !ran || cx.scope.is_execution_terminating() {
+            break;
+        }
+        cx.scope.perform_microtask_checkpoint();
+    }
+    // This frame's rendering update ran: later tasks in the frame leave theirs due.
+    if render {
+        crate::dom::intersection::rendered(cx);
+    }
+}
+
+impl Engine {
+    /// Runs the event loop on the virtual clock until nothing is due within `window_ms`, or the
+    /// task limit is reached: timers due now, then script requests in issue order (sent
+    /// through the session's network state and `env`, outside any task, so network time never
+    /// counts against a task's time limit), then the next timer.
+    ///
+    /// Realtime opens, frames and closes run in request order. Each incoming
+    /// message becomes a task when no other work is due. After a send, the
+    /// engine waits up to one second for a first reply. Replay skips the wait.
+    pub fn settle(&mut self, window_ms: f64, env: &dyn pageon_env::Env) -> Settled {
+        let start = self.shared.borrow().now;
+        if let Some(frames) = self.frame_tree() {
+            let resized: Vec<_> = self
+                .resized_from_outside(&frames.borrow())
+                .cloned()
+                .collect();
+            for r in resized {
+                r.fit_window();
+                self.shared.borrow_mut().render_due.insert(r.id);
+            }
+        }
+        let mut s = self.run_loop(window_ms, env);
+        // The frames' last sizes, and what their documents do about them.
+        if self.measure_frames() && !self.exhausted() {
+            let left = (start + window_ms - self.shared.borrow().now).max(0.0);
+            let more = self.run_loop(left, env);
+            s.tasks += more.tasks;
+            s.pending = more.pending;
+            s.pending_requests = more.pending_requests;
+        }
+        if self.imports_wanted() && !self.exhausted() {
+            let left = (start + window_ms - self.shared.borrow().now).max(0.0);
+            let more = self.run_loop(left, env);
+            s.tasks += more.tasks;
+            s.pending = more.pending;
+            s.pending_requests = more.pending_requests;
+        }
+        let reply = {
+            let mut sh = self.shared.borrow_mut();
+            std::mem::take(&mut sh.streams.sent) && !sh.streams.open.is_empty()
+        };
+        if reply && !self.exhausted() {
+            let n = self.stream_poll(env, crate::dom::realtime::REPLY_WAIT_MS);
+            if n > 0 {
+                let left = (start + window_ms - self.shared.borrow().now).max(0.0);
+                let more = self.run_loop(left, env);
+                s.tasks += n + more.tasks;
+                s.pending = more.pending;
+                s.pending_requests = more.pending_requests;
+            }
+            self.shared.borrow_mut().streams.sent = false;
+        }
+        s.virtual_ms = (self.shared.borrow().now - start).max(0.0) as u64;
+        // What the page is read without: each once.
+        let late = self
+            .net()
+            .map(|n| n.borrow().in_flight())
+            .unwrap_or_default();
+        let mut sh = self.shared.borrow_mut();
+        for url in late {
+            if sh.stragglers.insert(url.clone()) {
+                sh.error(
+                    PageErrorKind::Load,
+                    format!(
+                        "still loading after {} s; the page is read without it for now",
+                        STRAGGLER_MS / 1000.0
+                    ),
+                    url,
+                );
+            }
+        }
+        drop(sh);
+        s
+    }
+
+    /// Restyles the documents whose stylesheets changed, as the next view would; whether they
+    /// name sheets by `@import` that are not loaded yet.
+    pub(super) fn imports_wanted(&self) -> bool {
+        for (_, r) in &self.realms {
+            let changed = r.dom.try_borrow().is_ok_and(|d| d.sheets_changed());
+            if changed {
+                let _ = r.sync_styles();
+            }
+        }
+        !self.shared.borrow().scripts.is_empty()
+    }
+
+    /// Finishes the WebAssembly modules being compiled (`WebAssembly.compile`): V8 does that in
+    /// tasks of its platform, which has no thread but this one. Whether there were any.
+    pub(super) fn finish_wasm(&mut self) -> bool {
+        if !self.isolate.lock().has_pending_background_tasks() {
+            return false;
+        }
+        let (ran, fired) = self.guarded(|e| {
+            let platform = v8::V8::get_current_platform();
+            let mut isolate = e.isolate.lock();
+            let mut ran = false;
+            while isolate.has_pending_background_tasks()
+                && v8::Platform::pump_message_loop(&platform, &isolate, false)
+            {
+                ran = true;
+            }
+            isolate.perform_microtask_checkpoint();
+            ran
+        });
+        report_rejections(&self.shared);
+        self.terminated(fired, "wasm");
+        ran
+    }
+
+    pub(super) fn run_loop(&mut self, window_ms: f64, env: &dyn pageon_env::Env) -> Settled {
+        let start = self.shared.borrow().now;
+        let deadline = start + window_ms;
+        let mut tasks = 0;
+        // Answers are collected every few tasks (each check may cross to the broker), and
+        // whenever the page has nothing else to do.
+        let mut next_poll = 0;
+        while tasks < self.limits.tasks && !self.exhausted() {
+            if tasks >= next_poll {
+                next_poll = tasks + POLL_EVERY;
+                if self.in_flight() > 0 {
+                    self.arrivals(env, 0);
+                }
+            }
+            // Inserted scripts and dynamic imports run before any other task.
+            let ran = self.run_scripts(env);
+            if ran > 0 {
+                tasks += ran;
+                continue;
+            }
+            if self.finish_wasm() {
+                tasks += 1;
+                continue;
+            }
+            // Requests leave as soon as the task that made them is over; their answers are tasks.
+            while let Some(p) = {
+                let mut sh = self.shared.borrow_mut();
+                sh.requests.pop_front()
+            } {
+                self.send(p, env);
+            }
+            self.collect_mail();
+            // Messages and timers run in one order: by when they are due, then as they came.
+            let (due_now, next) = {
+                let sh = self.shared.borrow();
+                (sh.task_due(), sh.next_task())
+            };
+            if due_now && let Some((key, true)) = next {
+                tasks += 1;
+                self.mail(key);
+                continue;
+            }
+            // Passkey calls, answered by the environment (the broker in a sandbox).
+            let call = self.shared.borrow_mut().passkey_calls.pop_front();
+            if let Some(w) = call {
+                tasks += 1;
+                let reply = env.passkey(&w.call);
+                let realm = w.realm;
+                let (_, fired) = self.guarded(|e| {
+                    e.with_cx(realm, |cx| crate::dom::credentials::answer(cx, w, reply));
+                });
+                self.terminated(fired, "passkey");
+                continue;
+            }
+            if !due_now {
+                let op = self.shared.borrow_mut().streams.ops.pop_front();
+                if let Some(op) = op {
+                    tasks += 1;
+                    self.stream_op(op, env);
+                    continue;
+                }
+                if !self.shared.borrow().streams.open.is_empty() {
+                    let n = self.stream_poll(env, 0);
+                    if n > 0 {
+                        tasks += n;
+                        continue;
+                    }
+                }
+            }
+            // Intersection updates left for the frame's end: due once the next timer is in a
+            // later frame, or nothing else is due.
+            if self.render(deadline) {
+                tasks += 1;
+                continue;
+            }
+            // Nothing to do but wait for answers: wait for real, up to the next timer, and the
+            // page's clock moves on as long (a slow answer cannot freeze the page's timers).
+            // Past the window, only requests younger than `STRAGGLER_MS` are waited for.
+            let latest = self
+                .net()
+                .and_then(|n| n.borrow().latest_in_flight())
+                .map(|t| t as f64 + STRAGGLER_MS);
+            if let Some(stragglers) = latest {
+                let now = self.shared.borrow().now;
+                let next = self.shared.borrow().next_task();
+                let until = next
+                    .map(|(k, mail)| (k.0 as f64 / 1000.0, mail))
+                    .filter(|(d, mail)| *mail || *d <= deadline)
+                    .map_or(stragglers, |(d, _)| d.min(stragglers));
+                if until > now {
+                    // To the millisecond the clock then shows, and not past it: a recording
+                    // tells by it whether an answer came in this wait or after it.
+                    let wait = until as u64 - now as u64;
+                    let (waited, came) = self.arrivals(env, wait);
+                    self.look(waited as f64);
+                    let mut sh = self.shared.borrow_mut();
+                    // Whole milliseconds, as a recording keeps them.
+                    sh.now = if came {
+                        now + waited.min(wait) as f64
+                    } else {
+                        until
+                    };
+                    continue;
+                }
+            }
+            let ahead = {
+                let sh = self.shared.borrow();
+                sh.next_task()
+                    .map(|(key, _)| key.0 as f64 / 1000.0)
+                    .filter(|due| *due <= deadline)
+                    .map(|due| due - sh.now)
+            };
+            if let Some(ms) = ahead {
+                self.look(ms);
+            }
+            let next = {
+                let mut sh = self.shared.borrow_mut();
+                let Some((key, mail)) = sh.next_task() else {
+                    break;
+                };
+                let due = key.0 as f64 / 1000.0;
+                // An answer that is here runs in this window, whenever it is due.
+                if due > deadline && !mail {
+                    break;
+                }
+                sh.now = sh.now.max(due.min(deadline));
+                if mail {
+                    drop(sh);
+                    tasks += 1;
+                    self.mail(key);
+                    continue;
+                }
+                sh.timers.remove(&key)
+            };
+            let Some(mut timer) = next else { break };
+            tasks += 1;
+            let realm = timer.realm;
+            if let Some(w) = self.watch.as_mut() {
+                w.others |= !timer.caused;
+            }
+            timer.nesting = (timer.nesting + 1).min(crate::realm::MAX_NESTING);
+            {
+                let mut sh = self.shared.borrow_mut();
+                sh.uncaused = !timer.caused;
+                sh.nesting = timer.nesting;
+            }
+            let (_, fired) = self.guarded(|e| {
+                e.with_cx(realm, |cx| run_timer(cx, &timer));
+            });
+            {
+                let mut sh = self.shared.borrow_mut();
+                sh.uncaused = false;
+                sh.nesting = 0;
+            }
+            self.terminated(fired, "timer");
+            self.shared.borrow_mut().tag_errors(realm);
+            if let Some(every) = timer.interval {
+                let mut sh = self.shared.borrow_mut();
+                if !fired && !sh.cancelled.contains(&timer.id) {
+                    // Rescheduling keeps the same callback; the timer is moved, not cloned
+                    // (cloning a handle needs the isolate's lock).
+                    let least = if timer.nesting >= crate::realm::MAX_NESTING {
+                        4.0
+                    } else {
+                        1.0
+                    };
+                    sh.schedule(timer, every.max(least));
+                }
+            }
+        }
+        let inflight = self.in_flight();
+        let sh = self.shared.borrow();
+        Settled {
+            tasks,
+            pending: sh.timers.len() + sh.mail.len() - sh.answers(),
+            pending_requests: sh.requests.len() + sh.answers() + inflight,
+            virtual_ms: (sh.now - start).max(0.0) as u64,
+        }
+    }
+
+    /// Makes the rendering updates left for the end of the current frame once nothing else is
+    /// due in it: the clock moves to the next frame (when within `deadline`), as a browser
+    /// renders at its next frame. Whether any ran.
+    pub(super) fn render(&mut self, deadline: f64) -> bool {
+        use crate::dom::intersection::frame_of;
+        let due: Vec<usize> = {
+            let mut sh = self.shared.borrow_mut();
+            if sh.render_due.is_empty() {
+                return false;
+            }
+            let frame = frame_of(sh.now);
+            let this_frame = sh
+                .next_task()
+                .is_some_and(|(k, _)| frame_of(k.0 as f64 / 1000.0) <= frame);
+            // The next frame starts at frame * 1000 / 60 ms (frames count from 1).
+            let next = frame as f64 * 1000.0 / 60.0;
+            if this_frame {
+                return false;
+            }
+            // Past the deadline the update still runs (observers fire before the loop
+            // returns), without moving the clock beyond it.
+            if next <= deadline {
+                sh.now = sh.now.max(next);
+            }
+            std::mem::take(&mut sh.render_due).into_iter().collect()
+        };
+        for realm in due {
+            let (_, fired) = self.guarded(|e| {
+                e.with_cx(realm, |cx| notify(cx, true));
+            });
+            self.terminated(fired, "intersection");
+        }
+        true
+    }
+
+    /// Lets `ms` of virtual time pass, running what falls due.
+    ///
+    /// While the page holds realtime connections, real time passes too: up to `ms`, until a
+    /// first message arrives (none in a replay, where messages come at their recorded times).
+    pub fn wait(&mut self, ms: u64, env: &dyn pageon_env::Env) -> Settled {
+        let target = self.shared.borrow().now + ms as f64;
+        let mut s = self.settle(ms as f64, env);
+        if !self.shared.borrow().streams.open.is_empty() && !self.exhausted() {
+            let n = self.stream_poll(env, ms);
+            if n > 0 {
+                let left = (target - self.shared.borrow().now).max(0.0);
+                let more = self.settle(left, env);
+                s.tasks += n + more.tasks;
+            }
+        }
+        let mut sh = self.shared.borrow_mut();
+        sh.now = sh.now.max(target);
+        s
+    }
+
+    /// Requests on their way.
+    pub(super) fn in_flight(&self) -> usize {
+        self.net().map_or(0, |n| n.borrow().in_flight_count())
+    }
+
+    /// Collects the answers that came (waiting up to `wait_ms` for the first) and queues the
+    /// work parked on them, in the order they came. How long it waited, and whether any came.
+    pub(super) fn arrivals(&mut self, env: &dyn pageon_env::Env, wait_ms: u64) -> (u64, bool) {
+        let Some(net) = self.net() else {
+            return (0, false);
+        };
+        let now = self.shared.borrow().now as u64;
+        let (waited, came) = net.borrow_mut().poll(env, now, wait_ms);
+        let woken = net.borrow_mut().take_woken();
+        let mut sh = self.shared.borrow_mut();
+        for t in woken {
+            for job in sh.waiting.remove(&t).unwrap_or_default() {
+                match job {
+                    crate::realm::Parked::Request(mut p) => {
+                        p.arrived = true;
+                        sh.requests.push_back(*p);
+                    }
+                    crate::realm::Parked::Script(j) => sh.scripts.push_back(j),
+                }
+            }
+        }
+        (waited, came)
+    }
+
+    /// The session's network state (shared by the engine's realms).
+    pub(super) fn net(&self) -> Option<Rc<RefCell<pageon_net::Net>>> {
+        self.realms.first().map(|(_, r)| r.st.borrow().net.clone())
+    }
+
+    /// Sends one script request, or takes the answer that came for it. An answer is a task: an
+    /// immediate one is due in 1 ms, as none is faster in a browser.
+    pub(super) fn send(&mut self, mut p: crate::realm::Pending, env: &dyn pageon_env::Env) {
+        let Some(realm) = self.realm(p.realm).cloned() else {
+            return;
+        };
+        if crate::dom::net::dropped(&realm, &p.done) {
+            return;
+        }
+        if p.answer.is_none() {
+            let now = self.shared.borrow().now as u64;
+            let net = realm.st.borrow().net.clone();
+            let waited = net.borrow_mut().fetch_or_wait(env, p.req.clone(), now);
+            match waited {
+                Ok(r) => p.answer = Some(r),
+                Err(ticket) => {
+                    self.park(ticket, crate::realm::Parked::Request(Box::new(p)));
+                    return;
+                }
+            }
+        }
+        let mut sh = self.shared.borrow_mut();
+        let due = sh.stamp(if p.arrived { 0.0 } else { 1.0 });
+        sh.mail.insert(due, crate::realm::Mail::Answer(Box::new(p)));
+    }
+
+    /// Runs the task `key` of the mail queue.
+    pub(super) fn mail(&mut self, key: crate::realm::Due) {
+        use crate::realm::Mail;
+        let mail = {
+            let mut sh = self.shared.borrow_mut();
+            let mail = sh.mail.remove(&key);
+            if !matches!(mail, Some(Mail::Answer(_))) {
+                sh.tick();
+            }
+            mail
+        };
+        match mail {
+            Some(Mail::Port {
+                realm,
+                to,
+                data,
+                ports,
+            }) => {
+                let (_, fired) = self.guarded(|e| {
+                    e.with_cx(realm, |cx| crate::dom::basics::deliver(cx, to, data, ports));
+                });
+                self.terminated(fired, "message");
+            }
+            Some(Mail::Worker(m)) => self.worker_mail(m),
+            Some(Mail::Frame(m)) => self.frame_mail(&m),
+            Some(Mail::Answer(p)) => {
+                let crate::realm::Pending {
+                    realm,
+                    answer: Some(result),
+                    done,
+                    ..
+                } = *p
+                else {
+                    return;
+                };
+                let (_, fired) = self.guarded(|e| {
+                    e.with_cx(realm, |cx| {
+                        let _ = crate::dom::net::complete(cx, done, result);
+                    });
+                });
+                self.terminated(fired, "network task");
+            }
+            None => {}
+        }
+    }
+
+    /// Timers and messages pending.
+    pub fn pending_timers(&self) -> usize {
+        let sh = self.shared.borrow();
+        sh.timers.len() + sh.mail.len() - sh.answers()
+    }
+
+    /// Virtual ms until the next timer is due (`None` when no timer is pending).
+    pub fn next_due_ms(&self) -> Option<u64> {
+        let sh = self.shared.borrow();
+        let &(due_us, _) = sh.timers.keys().next()?;
+        let now_us = (sh.now * 1000.0) as u64;
+        Some(due_us.saturating_sub(now_us).div_ceil(1000))
+    }
+
+    /// Virtual ms until the soonest pending timer the current action set (animation-frame
+    /// and idle callbacks aside), if any.
+    pub fn caused_due_ms(&self) -> Option<u64> {
+        let sh = self.shared.borrow();
+        let now_us = (sh.now * 1000.0) as u64;
+        sh.timers
+            .iter()
+            .find(|(_, t)| t.caused && !t.frame && !t.idle)
+            .map(|(&(due_us, _), _)| due_us.saturating_sub(now_us).div_ceil(1000))
+    }
+
+    /// The virtual time (ms since the Unix epoch).
+    pub fn now_ms(&self) -> u64 {
+        self.shared.borrow().now as u64
+    }
+}

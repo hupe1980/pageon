@@ -49,6 +49,8 @@ All notable changes to this project are documented here. The format follows
 - `pageon-bench webstone` compares engines by pairs of the same task.
 - A replay gives each request of a step its own recorded answer, whatever order they leave in, and names the request at which it stops.
 - Sites built from web components open faster: components share the text and the rules of their stylesheets, and slots are found in one walk. A recorded reddit.com replays in 2.4 s of processor time instead of 12.4 s.
+- The help of a command lists only options that act there. `crawl` no longer takes options for sign-ins, identity and dialogs, which it refused or ignored, and `audit`, `cdp`, `replay` and `workflow run` no longer take `--budget`.
+- Rust: `verify::OpenPage` gives an open page its `Facts`, and `PasskeyCall::Create` has no `client_data_hash`.
 - Rust: `Dom::adopted` gives `Arc<str>`, and `Page::defined` and `LayoutOptions::defined` must be sorted.
 - Rust: `Exchange::ms` is an `Option<u64>`, and `Exchange::poll` and `Recorder::refused` are new.
 
@@ -93,6 +95,8 @@ All notable changes to this project are documented here. The format follows
 - `Temporal.Now` and `Intl.DateTimeFormat` without a date tell the time of the page, so replays match.
 - `XMLHttpRequest` decodes text with the charset of the response or of `overrideMimeType`.
 - Custom element reactions run in the realm of their element and in Chrome's order, also for `dataset`.
+- `pageon open --approve=client` is refused: a named session has no client to ask, and every write was declined without a word.
+- An `<input>` with an unknown `type` is the text field that HTML makes of it: it takes typed and pasted text. Before, it stayed empty. `fetch --no-sandbox` ends the requests of an action after `--timeout`.
 - One operation gives one mutation record, propagation stopped before a dispatch stays stopped, and `localStorage` keeps any string.
 
 ## [0.15.0] - 2026-12-27

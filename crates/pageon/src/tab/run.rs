@@ -1,0 +1,969 @@
+//! One action, from its ref to its outcome.
+
+use super::*;
+
+impl<'s, E: Env> Tab<'s, E> {
+    // Check both sides of focus. A page may replace a field or change its type on focus.
+    pub(super) fn admit_entry(
+        live: &LiveDoc,
+        engine: &mut pageon_js::Engine,
+        node: Option<NodeId>,
+        text: &str,
+        paste: bool,
+    ) -> Result<(), ActionError> {
+        let Some(id) = node.or_else(|| engine.focused(live.realm)) else {
+            return if paste {
+                Err(ActionError::Unsupported(
+                    "focus an editable field before pasting".into(),
+                ))
+            } else {
+                Ok(())
+            };
+        };
+        let protected = || {
+            !text.is_empty()
+                && (paste || !text.starts_with("secret://"))
+                && crate::capture::is_password(&live.dom.borrow(), id)
+        };
+        if protected() {
+            return Err(ActionError::PasswordRequiresSecret);
+        }
+        if node.is_some() && !engine.focus_for_entry(live.realm, id) {
+            return Err(ActionError::StaleRef("entry target".into()));
+        }
+        if paste && !engine.focused_editable(live.realm) {
+            return Err(ActionError::Unsupported(
+                "focus an editable field before pasting".into(),
+            ));
+        }
+        if protected() {
+            return Err(ActionError::PasswordRequiresSecret);
+        }
+        Ok(())
+    }
+
+    pub(super) fn act_inner(
+        &mut self,
+        action: Action,
+        person: bool,
+    ) -> Result<Outcome, ActionError> {
+        if action.activates() {
+            self.session.env().note(pageon_env::Note::Acted);
+        }
+        // A challenge widget is a person's to answer (D117): the agent's input never reaches one.
+        if !person && let Some(p) = self.widget_target(&action) {
+            return Err(ActionError::ChallengeWidget(p.into()));
+        }
+        self.catch_up();
+        let target = if person {
+            None
+        } else {
+            self.target_of(&action)
+        };
+        let net = self.session.net().clone();
+        {
+            let mut n = net.borrow_mut();
+            n.allow_private = self.options.allow_private_network;
+            n.loopback.clone_from(&self.options.loopback);
+            n.robots = self.options.robots;
+            n.prefer_markdown = self.options.prefer_markdown;
+            n.take_log();
+            // What every request this action causes carries to the broker's guard:
+            // the action, and its target as the agent last saw it.
+            self.cause = Some(pageon_env::Cause {
+                action: if person {
+                    "person input (takeover)".into()
+                } else {
+                    self.redact(action.summary())
+                },
+                target: target.as_ref().map(|(line, _)| line.clone()),
+                target_untrusted: false,
+            });
+            n.cause.clone_from(&self.cause);
+        }
+        // A window an earlier action opened and nobody loaded is gone.
+        self.pending = None;
+        let mut out = Outcome {
+            action: action.to_string(),
+            ..Outcome::default()
+        };
+        let top = self.doc.js.scroll.viewport;
+        let engines = self.engines();
+        for e in &engines {
+            e.borrow_mut().begin_action();
+        }
+        let changes = |es: &[Rc<std::cell::RefCell<pageon_js::Engine>>]| -> u64 {
+            es.iter().map(|e| e.borrow().page_changes()).sum()
+        };
+        let changed_before = changes(&engines);
+        self.push_clipboard();
+        let mut result = self.run(&action, &mut out);
+        if result.is_ok() {
+            self.converse();
+            result = self.arrive(&mut out);
+            out.closed = self.place.gone();
+        }
+        self.pull_clipboard(&mut out);
+        // Any scroll the action caused (keys, in-page links, the page's own scripts), unless
+        // the action reported it already or loaded another page.
+        let now = self.doc.js.scroll.viewport;
+        let loaded = out.navigated.is_some() && !out.same_document;
+        if now != top && !loaded && !out.scrolled.iter().any(|s| s.starts_with("scrolled to")) {
+            out.scrolled
+                .push(format!("scrolled to {},{}", now.0.round(), now.1.round()));
+        }
+        for e in &engines {
+            let texts = e.borrow_mut().shown_briefly();
+            // Another page took the place of this one: a person reads that.
+            if !loaded {
+                out.briefly.extend(texts);
+            }
+        }
+        out.briefly.truncate(3);
+        net.borrow_mut().cause = None;
+        if !person && matches!(result, Ok(()) | Err(ActionError::Navigation(_))) {
+            self.record_step(
+                action.to_string(),
+                serde_json::to_value(&action).unwrap_or_default(),
+                target.map(|(_, t)| t),
+            );
+        }
+        self.take_requests(&mut out);
+        // Nothing visible yet, but the page is still working on the action: say so. With no
+        // timer of its own pending either, the action had no effect.
+        if !person && result.is_ok() && out.quiet() && changes(&engines) == changed_before {
+            out.due_ms = engines
+                .iter()
+                .filter_map(|e| e.borrow().caused_due_ms())
+                .min()
+                .filter(|ms| *ms <= UNKNOWN_HORIZON_MS);
+            if out.due_ms.is_some() {
+                out.status = Status::Unknown;
+            } else {
+                out.no_effect = !out.unfocused;
+            }
+        }
+        self.collect_console(&mut out);
+        // A console line is something the action did.
+        out.no_effect &= out.console.is_empty();
+        out.challenge = self.challenges(&out.requests);
+        // A person's input reports the page shown now, refused or not (takeover's re-check).
+        if person && out.refusal.is_none() {
+            out.refusal.clone_from(&self.doc.refusal);
+        }
+        self.redact_outcome(&mut out);
+        self.session.seen(self.doc.loaded_at.max(self.now()));
+        // A page's tool can echo what was typed into it.
+        let result = result.map_err(|e| match e {
+            ActionError::Tool(m) => ActionError::Tool(self.redact(m)),
+            e => e,
+        });
+        match result {
+            Ok(()) => {
+                if out.closed {
+                    let mut w = self.place.windows.borrow_mut();
+                    w.tell_opener(self.place.id, out.to_string());
+                }
+                if !person {
+                    if !(out.no_effect && matches!(action, Action::Await(_))) {
+                        self.episode.note(out.to_string());
+                    }
+                    if let Some(p) = &mut self.pending {
+                        p.outcome = Some(out.clone());
+                    }
+                }
+                Ok(out)
+            }
+            // The caller is told now: the next observation does not say it again.
+            Err(e) => Err(e),
+        }
+    }
+
+    pub(super) fn run(&mut self, action: &Action, out: &mut Outcome) -> Result<(), ActionError> {
+        match action {
+            Action::WithDialog(inner, answer) => {
+                if answer.starts_with("secret://") || answer.len() > 4096 {
+                    return Err(ActionError::Unsupported(
+                        "dialog answers must be plain text up to 4096 bytes".into(),
+                    ));
+                }
+                let frame = match inner.as_ref() {
+                    Action::Click(r)
+                    | Action::Type(r, _)
+                    | Action::Select(r, _)
+                    | Action::Paste(Some(r), _) => self.locate(r)?.0,
+                    Action::Press(_) | Action::Paste(None, _) => self.focused_frame(),
+                    Action::Tool { .. } => 0,
+                    _ => {
+                        return Err(ActionError::Unsupported(
+                            "this action cannot take a dialog answer".into(),
+                        ));
+                    }
+                };
+                let live = self.live(frame)?;
+                let realm = live
+                    .engine
+                    .borrow()
+                    .realm(live.realm)
+                    .cloned()
+                    .ok_or_else(|| ActionError::Engine("missing dialog realm".into()))?;
+                realm.st.borrow_mut().dialog_answer = Some(answer.clone());
+                let result = self.run(inner, out);
+                realm.st.borrow_mut().dialog_answer = None;
+                result
+            }
+            Action::Goto(handle) if handle.starts_with("download:") => {
+                let d = self
+                    .downloads
+                    .iter()
+                    .find(|d| d.handle == *handle)
+                    .cloned()
+                    .ok_or_else(|| {
+                        let have: Vec<&str> =
+                            self.downloads.iter().map(|d| d.handle.as_str()).collect();
+                        ActionError::Unsupported(if have.is_empty() {
+                            format!("no {handle}: this tab has no downloads")
+                        } else {
+                            format!("no {handle}: this tab has {}", have.join(", "))
+                        })
+                    })?;
+                let nav = NavRequest {
+                    url: d.url.clone(),
+                    method: "GET".into(),
+                    body: Vec::new(),
+                    content_type: None,
+                    replace: false,
+                };
+                let before = self.downloads.len();
+                self.navigate_with(None, &nav, History::Push, out, Some(&d))?;
+                if self.downloads.len() > before {
+                    // Not a type pageon reads: it stays a download (dropped again here).
+                    self.downloads.truncate(before);
+                    out.downloads.clear();
+                    return Err(ActionError::Unsupported(format!(
+                        "{handle} ({}) cannot be read as a page; pageon reads HTML, PDF, Word (.docx), Markdown and plain text",
+                        d.content_type
+                    )));
+                }
+                Ok(())
+            }
+            Action::Goto(url) => {
+                let nav = NavRequest {
+                    url: url.clone(),
+                    method: "GET".into(),
+                    body: Vec::new(),
+                    content_type: None,
+                    replace: false,
+                };
+                self.navigate(None, &nav, History::Push, out)
+            }
+            Action::Back | Action::Forward => {
+                let back = *action == Action::Back;
+                let step = |i: usize| -> Option<usize> {
+                    if back {
+                        i.checked_sub(1)
+                    } else {
+                        Some(i + 1).filter(|&j| j < self.history.len())
+                    }
+                };
+                // Entries the page added without a user activation are skipped, so a page
+                // cannot hold the agent (Chrome's history-manipulation intervention).
+                let mut next = step(self.index);
+                while let Some(i) = next
+                    && self.history[i].skippable
+                    && let Some(j) = step(i)
+                {
+                    next = Some(j);
+                }
+                let Some(i) = next else {
+                    return Err(ActionError::NoHistory(action.to_string()));
+                };
+                self.traverse_to(i, true, out)
+            }
+            Action::Wait(ms) | Action::Await(ms) => {
+                let live = self.live(0)?;
+                let settled = live.engine.borrow_mut().wait(*ms, self.session.env());
+                out.settled = Settle {
+                    virtual_ms: settled.virtual_ms.max(*ms),
+                    pending_timers: settled.pending,
+                };
+                self.finish(0, &live, out)
+            }
+            Action::Press(spec) => {
+                // Keys go to the frame that holds focus.
+                let keys = key_sequence(spec).map_err(ActionError::InvalidKey)?;
+                let frame = self.focused_frame();
+                let live = self.live(frame)?;
+                let errors = self.frame_errors(frame);
+                {
+                    let mut engine = live.engine.borrow_mut();
+                    for (mods, key) in &keys {
+                        engine.press_chord(live.realm, *mods, key);
+                    }
+                }
+                self.after(frame, &live, errors, out)
+            }
+            Action::Hold(spec, ms) => {
+                let (mods, key) = agent_chord(spec).map_err(ActionError::InvalidKey)?;
+                let frame = self.focused_frame();
+                let live = self.live(frame)?;
+                let errors = self.frame_errors(frame);
+                live.engine
+                    .borrow_mut()
+                    .key_hold(live.realm, mods, &key, true, false);
+                // Chrome's auto-repeat: after 500 ms, a `keydown` every 33 ms.
+                let mut held = 0u64;
+                while held < *ms {
+                    let step = if held < 500 {
+                        (500 - held).min(*ms - held)
+                    } else {
+                        33.min(*ms - held)
+                    };
+                    live.engine.borrow_mut().wait(step, self.session.env());
+                    held += step;
+                    if held >= 500 && held < *ms {
+                        live.engine
+                            .borrow_mut()
+                            .key_hold(live.realm, mods, &key, true, true);
+                    }
+                }
+                live.engine
+                    .borrow_mut()
+                    .key_hold(live.realm, mods, &key, false, false);
+                let r = self.after(frame, &live, errors, out);
+                out.settled.virtual_ms += ms;
+                r
+            }
+            Action::Paste(r, text) => {
+                let (frame, node) = match r {
+                    Some(r) => {
+                        let (frame, node, _) = self.aim(r, action, out)?;
+                        (frame, Some(node))
+                    }
+                    None => (self.focused_frame(), None),
+                };
+                if let (Some(r), Some(n)) = (r, node) {
+                    let live = self.live(frame)?;
+                    if live.engine.borrow_mut().editable(live.realm, n).is_none() {
+                        return Err(ActionError::NotActionable {
+                            target: r.clone(),
+                            reason: Reason::NotEditable,
+                        });
+                    }
+                }
+                let live = self.live(frame)?;
+                Self::admit_entry(&live, &mut live.engine.borrow_mut(), node, text, true)?;
+                self.session.set_clipboard(Some(pageon_js::Clip {
+                    text: text.clone(),
+                    html: None,
+                }));
+                self.push_clipboard();
+                let live = self.live(frame)?;
+                let errors = self.frame_errors(frame);
+                let pasted = live.engine.borrow_mut().paste(live.realm, node, text);
+                if !pasted {
+                    out.unfocused = true;
+                }
+                self.after(frame, &live, errors, out)
+            }
+            Action::TypeFocused(text) => {
+                let frame = self.focused_frame();
+                let live = self.live(frame)?;
+                if !text.starts_with("secret://") {
+                    let engine = live.engine.borrow();
+                    let bad = engine
+                        .focused(live.realm)
+                        .and_then(|f| engine.malformed(live.realm, f, text));
+                    if let Some((kind, example)) = bad {
+                        return Err(ActionError::Malformed {
+                            target: "the focused field".into(),
+                            kind: kind.into(),
+                            example: example.into(),
+                        });
+                    }
+                }
+                Self::admit_entry(&live, &mut live.engine.borrow_mut(), None, text, false)?;
+                let value = match text.strip_prefix("secret://") {
+                    // The vault's rule as for `type REF`: released for the origin of the frame
+                    // that holds focus, and only into an editable element there.
+                    Some(name) => {
+                        let live = self.live(frame)?;
+                        let editable = live.engine.borrow_mut().focused_editable(live.realm);
+                        if !editable {
+                            return Err(ActionError::Secret(format!(
+                                "secret://{name} is typed only into a focused field: nothing editable has focus"
+                            )));
+                        }
+                        let origin = self.frame_origin(frame);
+                        let v = self
+                            .session
+                            .env()
+                            .secret(name, &origin)
+                            .map_err(|e| ActionError::Secret(e.to_string()))?;
+                        self.session.keep_secret(v.clone(), text.clone());
+                        v
+                    }
+                    None => text.clone(),
+                };
+                let live = self.live(frame)?;
+                let errors = self.frame_errors(frame);
+                let typed = {
+                    let mut engine = live.engine.borrow_mut();
+                    match (text.starts_with("secret://"), engine.focused(live.realm)) {
+                        (true, Some(f)) => {
+                            engine.fill_secret(live.realm, f, &value);
+                            true
+                        }
+                        _ => engine.type_focused(live.realm, &value),
+                    }
+                };
+                if !typed {
+                    out.scrolled.clear();
+                    out.unfocused = true;
+                }
+                self.after(frame, &live, errors, out)
+            }
+            Action::Eval(expr) => self.eval(expr, out),
+            Action::HoverAt(x, y) if self.pressed_frame.is_some() => {
+                // A move with the button held: a drag step in the frame of the press.
+                let (frame, hit, x, y) = self.hit(*x, *y);
+                let Some(node) = hit.filter(|_| Some(frame) == self.pressed_frame) else {
+                    return Ok(());
+                };
+                let live = self.live(frame)?;
+                let errors = self.frame_errors(frame);
+                let intercepted = live.engine.borrow_mut().pointer_move(
+                    live.realm,
+                    node,
+                    (x, y),
+                    self.intercept_drags,
+                );
+                if let Some(items) = intercepted {
+                    out.drag = Some(pageon_js::Dragged {
+                        html: true,
+                        dropped: false,
+                        intercepted: Some(items),
+                    });
+                }
+                if !live.engine.borrow().pressed(live.realm) {
+                    self.pressed_frame = None;
+                }
+                self.after(frame, &live, errors, out)
+            }
+            Action::PointerDown(x, y)
+            | Action::PointerUp(x, y)
+            | Action::DragEvent { x, y, .. } => {
+                let (frame, hit, x, y) = self.hit(*x, *y);
+                let frame = match action {
+                    Action::PointerDown(..) => frame,
+                    _ => self.pressed_frame.unwrap_or(frame),
+                };
+                let Some(node) = hit else { return Ok(()) };
+                let live = self.live(frame)?;
+                let errors = self.frame_errors(frame);
+                {
+                    let mut engine = live.engine.borrow_mut();
+                    let dragged = match action {
+                        Action::PointerDown(..) => {
+                            engine.pointer_down(live.realm, node, (x, y));
+                            None
+                        }
+                        Action::PointerUp(..) => Some(engine.pointer_up(live.realm, node, (x, y))),
+                        Action::DragEvent { kind, items, .. } => Some(engine.drag_from_client(
+                            live.realm,
+                            node,
+                            (x, y),
+                            *kind,
+                            items.clone(),
+                        )),
+                        _ => None,
+                    };
+                    out.drag = dragged.filter(|d| d.html);
+                    self.pressed_frame = engine.pressed(live.realm).then_some(frame);
+                }
+                self.after(frame, &live, errors, out)
+            }
+            Action::Drag(from, to) => {
+                // As a person does: bring the element into view, then drag it where the
+                // target is.
+                let (frame, node, start) = self.aim(from, action, out)?;
+                let (tframe, target, end) = self.resolve(to)?;
+                if tframe != frame {
+                    return Err(ActionError::Unsupported(format!(
+                        "dragging {from} into another frame ({to}): drags stay in one document"
+                    )));
+                }
+                self.check(tframe, target, to, action)?;
+                let live = self.live(frame)?;
+                let errors = self.frame_errors(frame);
+                out.drag = live
+                    .engine
+                    .borrow_mut()
+                    .drag(live.realm, node, target, start, end);
+                let settled = self.after(frame, &live, errors, out);
+                if out.drag.is_none() {
+                    if let Some(rec) = self.session.env().recorder() {
+                        rec.interrupt();
+                    }
+                    return Err(ActionError::InterruptedDrag);
+                }
+                settled
+            }
+            Action::ClickWith {
+                at,
+                button,
+                count,
+                mods,
+                nth,
+            } => {
+                let (frame, node, point) = match at {
+                    At::Ref(r) => self.aim(r, &Action::Click(r.clone()), out)?,
+                    At::Point(x, y) => {
+                        out.target = Some(self.describe_at(*x, *y));
+                        let (frame, hit, x, y) = self.hit(*x, *y);
+                        let Some(node) = hit else { return Ok(()) };
+                        (frame, node, Some((x, y)))
+                    }
+                };
+                let live = self.live(frame)?;
+                let errors = self.frame_errors(frame);
+                live.engine.borrow_mut().click_ex(
+                    live.realm,
+                    node,
+                    point,
+                    pageon_js::ClickKind {
+                        button: *button,
+                        count: *count,
+                        mods: *mods,
+                        nth: *nth,
+                    },
+                );
+                self.after(frame, &live, errors, out)
+            }
+            Action::ClickAt(x, y) | Action::HoverAt(x, y) => {
+                let (frame, hit, x, y) = self.hit(*x, *y);
+                let Some(node) = hit else { return Ok(()) };
+                let live = self.live(frame)?;
+                let errors = self.frame_errors(frame);
+                {
+                    let mut engine = live.engine.borrow_mut();
+                    if matches!(action, Action::ClickAt(..)) {
+                        engine.click(live.realm, node, Some((x, y)));
+                    } else {
+                        engine.hover(live.realm, node, Some((x, y)));
+                    }
+                }
+                self.after(frame, &live, errors, out)
+            }
+            Action::Tool {
+                name,
+                origin,
+                input,
+            } => self.call_tool(name, origin.as_deref(), input, out),
+            Action::Scroll {
+                target: Some(r),
+                by: ScrollBy::IntoView,
+                ..
+            } => {
+                let (frame, node) = self.locate(r)?;
+                if !self.scroll_into_view(frame, node, out)? {
+                    out.scrolled.push(format!("{r} is already in view"));
+                }
+                Ok(())
+            }
+            Action::Scroll { target, by, point } => {
+                let (frame, node, point) = match (target, point) {
+                    (Some(r), _) => {
+                        let (f, n) = self.locate(r)?;
+                        (f, Some(n), None)
+                    }
+                    // The wheel turns over whatever is at the point, in its frame.
+                    (None, Some((x, y))) => {
+                        let (f, hit, x, y) = self.hit(*x, *y);
+                        (f, hit, Some((x, y)))
+                    }
+                    (None, None) => (0, None, None),
+                };
+                let amount = match *by {
+                    ScrollBy::Page(d) => {
+                        let (x, y) = d.sign();
+                        pageon_js::Amount::Pages(x, y)
+                    }
+                    ScrollBy::Pixels(x, y) => pageon_js::Amount::Pixels(x, y),
+                    ScrollBy::IntoView => {
+                        return Err(ActionError::Unsupported(
+                            "scrolling into view needs a ref: `scroll e12`".into(),
+                        ));
+                    }
+                };
+                let live = self.live(frame)?;
+                let errors = self.frame_errors(frame);
+                let wheeled = live.engine.borrow_mut().wheel(
+                    live.realm,
+                    point,
+                    node.filter(|_| point.is_none()),
+                    amount,
+                );
+                out.scrolled.push(match wheeled {
+                    pageon_js::Wheeled::Moved(s, (x, y)) => {
+                        let at = format!("{},{}", x.round(), y.round());
+                        match (s, target, node) {
+                            (pageon_js::Scroller::Element(id), Some(r), Some(n)) if id == n => {
+                                format!("scrolled {r} to {at}")
+                            }
+                            (pageon_js::Scroller::Element(_), ..) => {
+                                format!("scrolled a container to {at}")
+                            }
+                            _ => format!("scrolled to {at}"),
+                        }
+                    }
+                    pageon_js::Wheeled::AtEnd => {
+                        let back = matches!(by, ScrollBy::Page(Direction::Up | Direction::Left))
+                            || matches!(by, ScrollBy::Pixels(x, y) if *x < 0.0 || *y < 0.0);
+                        if back {
+                            "already at the start".into()
+                        } else {
+                            "already at the end".into()
+                        }
+                    }
+                    pageon_js::Wheeled::Prevented => "the page prevented scrolling".into(),
+                });
+                self.after(frame, &live, errors, out)
+            }
+            Action::Upload(r, names) => self.upload(r, names, out),
+            Action::Click(r) | Action::Hover(r) | Action::Type(r, _) | Action::Select(r, _) => {
+                // As a person does: bring it into view first, then act where it is now.
+                let (frame, node, point) = self.aim(r, action, out)?;
+                let live = self.live(frame)?;
+                let errors = self.frame_errors(frame);
+                {
+                    let mut engine = live.engine.borrow_mut();
+                    match action {
+                        Action::Click(_) => {
+                            engine.click(live.realm, node, point);
+                            if engine.take_chooser(live.realm).is_some() {
+                                out.file_chooser = Some(r.clone());
+                            }
+                        }
+                        Action::Hover(_) => engine.hover(live.realm, node, point),
+                        Action::Type(_, text) => {
+                            if !engine.takes_text(live.realm, node) {
+                                return Err(ActionError::NotActionable {
+                                    target: r.clone(),
+                                    reason: Reason::NotEditable,
+                                });
+                            }
+                            if !text.starts_with("secret://")
+                                && let Some((kind, example)) =
+                                    engine.malformed(live.realm, node, text)
+                            {
+                                return Err(ActionError::Malformed {
+                                    target: r.clone(),
+                                    kind: kind.into(),
+                                    example: example.into(),
+                                });
+                            }
+                            Self::admit_entry(&live, &mut engine, Some(node), text, false)?;
+                            match text.strip_prefix("secret://") {
+                                // A secret is filled at once, as a password manager fills it:
+                                // no keystrokes, so the page never holds part of it.
+                                Some(name) => {
+                                    let origin = self.frame_origin(frame);
+                                    let v = self
+                                        .session
+                                        .env()
+                                        .secret(name, &origin)
+                                        .map_err(|e| ActionError::Secret(e.to_string()))?;
+                                    self.session.keep_secret(v.clone(), text.clone());
+                                    engine.fill_secret(live.realm, node, &v);
+                                }
+                                None => engine.type_text(live.realm, node, text),
+                            }
+                        }
+                        Action::Select(_, values) if !engine.is_select(live.realm, node) => {
+                            let text = values.join(" ");
+                            if !engine.select_text(live.realm, node, &text) {
+                                return Err(ActionError::NoSuchText {
+                                    target: r.clone(),
+                                    role: self
+                                        .target_of(action)
+                                        .map_or_else(|| "element".into(), |(_, t)| t.role),
+                                    editable: engine.editable(live.realm, node).is_some(),
+                                    starts: engine.text_start(live.realm, node, 60),
+                                    text,
+                                });
+                            }
+                        }
+                        Action::Select(_, values) => {
+                            if values.len() > 1 && !engine.takes_several(live.realm, node) {
+                                return Err(ActionError::NotActionable {
+                                    target: r.clone(),
+                                    reason: Reason::OneOption,
+                                });
+                            }
+                            let missing = engine.select(live.realm, node, values);
+                            if !missing.is_empty() {
+                                return Err(ActionError::NoSuchOption {
+                                    target: r.clone(),
+                                    missing,
+                                    available: engine.option_labels(live.realm, node),
+                                });
+                            }
+                        }
+                        _ => {}
+                    }
+                }
+                self.after(frame, &live, errors, out)
+            }
+        }
+    }
+
+    /// `eval EXPR`: evaluated in the main document's isolated world `pageon-exec` (its DOM,
+    /// cookies and same-origin `fetch`; never the page's script globals), settled like any
+    /// action; a promise is awaited within the settle window. The value is page data.
+    pub(super) fn eval(&mut self, expr: &str, out: &mut Outcome) -> Result<(), ActionError> {
+        let live = self.live(0)?;
+        let errors = self.frame_errors(0);
+        let (world, ran) = {
+            let mut engine = live.engine.borrow_mut();
+            let world = engine
+                .world(live.realm, "pageon-exec")
+                .map_err(ActionError::Script)?;
+            let ran = engine.evaluate(world, expr);
+            (world, ran)
+        };
+        let settled = self.after(0, &live, errors, out);
+        let handle = ran.map_err(|t| ActionError::Script(page_text(&t.text)))?;
+        settled?;
+        if out.navigated.is_some() {
+            out.value = Some("undefined".into());
+            return Ok(());
+        }
+        let mut engine = live.engine.borrow_mut();
+        let value = match engine.promise_state(world, handle) {
+            pageon_js::PromiseState::NotPromise => handle,
+            pageon_js::PromiseState::Fulfilled(v) => v,
+            pageon_js::PromiseState::Rejected(e) => {
+                let why = engine
+                    .describe(world, e, false)
+                    .ok()
+                    .and_then(|d| {
+                        d.get("description")
+                            .or(d.get("value"))
+                            .map(|v| v.as_str().map_or_else(|| v.to_string(), str::to_string))
+                    })
+                    .unwrap_or_else(|| "rejected".into());
+                let why = why.lines().next().unwrap_or_default().to_string();
+                return Err(ActionError::Script(format!(
+                    "rejected: {}",
+                    page_text(&why)
+                )));
+            }
+            pageon_js::PromiseState::Pending => {
+                return Err(ActionError::Script(format!(
+                    "the promise did not settle within {} ms",
+                    self.options.settle_ms
+                )));
+            }
+        };
+        let d = engine
+            .describe(world, value, true)
+            .map_err(ActionError::Script)?;
+        let text = match d.get("value") {
+            Some(serde_json::Value::String(s)) => s.clone(),
+            Some(v) if d.get("type").and_then(serde_json::Value::as_str) != Some("undefined") => {
+                v.to_string()
+            }
+            _ => d
+                .get("description")
+                .or(d.get("unserializableValue"))
+                .and_then(serde_json::Value::as_str)
+                .unwrap_or(
+                    d.get("type")
+                        .and_then(serde_json::Value::as_str)
+                        .unwrap_or("undefined"),
+                )
+                .to_string(),
+        };
+        out.value = Some(self.redact(cut_chars(&text, 50_000)));
+        Ok(())
+    }
+
+    /// After input: settle, then collect what the page asked for and follow a navigation.
+    pub(super) fn after(
+        &mut self,
+        frame: usize,
+        live: &Rc<LiveDoc>,
+        errors_before: usize,
+        out: &mut Outcome,
+    ) -> Result<(), ActionError> {
+        let window = self.options.settle_ms as f64;
+        self.after_within(frame, live, errors_before, out, window)
+    }
+
+    /// [`after`](Self::after), settling within `window` ms of virtual time.
+    pub(super) fn after_within(
+        &mut self,
+        frame: usize,
+        live: &Rc<LiveDoc>,
+        errors_before: usize,
+        out: &mut Outcome,
+        window: f64,
+    ) -> Result<(), ActionError> {
+        let settled = live.engine.borrow_mut().settle(window, self.session.env());
+        out.settled = Settle {
+            virtual_ms: settled.virtual_ms,
+            pending_timers: settled.pending,
+        };
+        let page = self.doc.page.clone();
+        let others: Vec<_> = page
+            .iter()
+            .flat_map(|p| {
+                p.engines
+                    .borrow()
+                    .values()
+                    .filter(|e| !Rc::ptr_eq(e, &live.engine))
+                    .map(|e| (e.clone(), e.borrow().errors().len()))
+                    .collect::<Vec<_>>()
+            })
+            .collect();
+        // Messages the action posted to documents of other origins, and their answers.
+        if let Some(page) = &page {
+            page.pump(self.session.env(), window);
+        }
+        // Tools the page said are still coming (`waitForToolsUntil`): waited for, bounded.
+        let engines: Vec<_> = std::iter::once(live.engine.clone())
+            .chain(others.iter().map(|(e, _)| e.clone()))
+            .collect();
+        let waited = crate::frames::settle_tools(&engines, page.as_deref(), self.session.env());
+        if waited > 0 {
+            out.settled.virtual_ms += waited;
+            out.settled.pending_timers = live.engine.borrow().pending_timers();
+        }
+        let errors_doc = {
+            let engine = live.engine.borrow();
+            engine.errors()
+        };
+        out.errors
+            .extend(errors_doc.into_iter().skip(errors_before));
+        if let Some(page) = page {
+            for (e, before) in others {
+                out.errors
+                    .extend(e.borrow().errors().into_iter().skip(before));
+            }
+            // Iframes the action's scripts added: loaded as browsers load them.
+            let changed = live.engine.borrow_mut().take_frames_changed(live.realm);
+            if frame == 0 && changed {
+                let net = self.session.net().clone();
+                crate::frames::load_inserted(
+                    &mut self.doc,
+                    &page,
+                    self.session.env(),
+                    &net,
+                    &self.options,
+                );
+            }
+        }
+        self.finish(frame, live, out)
+    }
+
+    pub(super) fn finish(
+        &mut self,
+        frame: usize,
+        live: &Rc<LiveDoc>,
+        out: &mut Outcome,
+    ) -> Result<(), ActionError> {
+        let (nav, dialogs, popups) = live.engine.borrow_mut().take_requests(live.realm);
+        let blocked = live.engine.borrow_mut().take_blocked(live.realm);
+        let (dialogs_more, popups_more) = live.engine.borrow_mut().take_dropped(live.realm);
+        out.dialogs_more += dialogs_more;
+        out.popups_more += popups_more;
+        out.dialogs.extend(dialogs);
+        let page = self.doc.page.as_ref();
+        let popup = page.and_then(|p| p.frames.borrow_mut().popup.take());
+        // The window that opens is the first one reported.
+        let at = if popup.is_some() { 0 } else { out.popups.len() };
+        out.popups.splice(at..at, popups);
+        if let Some(p) = popup {
+            self.pending = Some(Pending {
+                place: Place {
+                    windows: self.place.windows.clone(),
+                    id: p.window,
+                },
+                client: p.client,
+                request: p.request,
+                outcome: None,
+            });
+        }
+        refresh(&mut self.doc);
+        if !blocked.is_empty() {
+            self.report_invalid(frame, blocked, out);
+        }
+        if frame == 0 {
+            self.apply_history(out);
+        } else {
+            // Frames have no session history of their own here: their requests are dropped.
+            let _ = live.engine.borrow_mut().take_history(live.realm);
+        }
+        let Some(nav) = nav else { return Ok(()) };
+        if frame != 0 {
+            return Err(ActionError::Unsupported(
+                "navigating a frame (the frame asked to load another page)".into(),
+            ));
+        }
+        let initiator = self.doc.client.clone();
+        let mode = if nav.replace {
+            History::Replace
+        } else {
+            History::Push
+        };
+        self.navigate(initiator.as_ref(), &nav, mode, out)
+    }
+
+    /// Lists the fields whose validation blocked a submission, with the agent's refs and their
+    /// accessible names.
+    pub(super) fn report_invalid(
+        &self,
+        frame: usize,
+        blocked: Vec<pageon_js::Blocked>,
+        out: &mut Outcome,
+    ) {
+        let docs = crate::capture::frame_documents(&self.doc);
+        let Some(Some(doc)) = docs.get(frame) else {
+            return;
+        };
+        let composed = doc.dom().has_shadow().then(|| doc.dom().composed().dom);
+        let dom = composed.as_ref().unwrap_or(doc.dom());
+        // Names as the agent sees them: text hidden by CSS is not part of a name.
+        let layout = doc.layout(Viewport::default());
+        let tree = pageon_ax::Tree::build(dom, layout.error().is_none().then_some(&layout));
+        let mut seen = std::collections::HashSet::new();
+        let fields: Vec<&pageon_js::Blocked> =
+            blocked.iter().filter(|b| seen.insert(b.node)).collect();
+        out.invalid_more += fields.len().saturating_sub(MAX_INVALID);
+        for b in fields.into_iter().take(MAX_INVALID) {
+            // A component is reported by the field the agent types into (its anchor), unless
+            // the component itself has a name.
+            let own = tree.name(b.node).unwrap_or_default();
+            let node = if own.is_empty() { b.focus } else { b.node };
+            let backend = crate::capture::backend(frame, node);
+            let target = self
+                .episode
+                .ref_of(&format!("F{frame}"), doc.nav, backend)
+                .or_else(|| {
+                    self.episode.ref_of(
+                        &format!("F{frame}"),
+                        doc.nav,
+                        crate::capture::backend(frame, b.node),
+                    )
+                });
+            let name = tree.name(node).unwrap_or_default().to_string();
+            out.invalid.push(InvalidField {
+                target,
+                name: pageon_agent::quote::clip(&name, 100),
+                message: pageon_agent::quote::clip(&b.message, 300),
+                page_data: b.page_set,
+            });
+        }
+    }
+}

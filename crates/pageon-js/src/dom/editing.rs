@@ -2,6 +2,7 @@
 //! `beforeinput`/`input` (Input Events), caret movement, the session clipboard with
 //! `copy`/`cut`/`paste`, `execCommand`, and selection by pointer.
 
+use super::events::now;
 use html5ever::ns;
 use pageon_dom::{Boundary, Direction, Dom, NodeData, NodeId};
 
@@ -432,11 +433,7 @@ pub(crate) fn text_control(dom: &Dom, el: NodeId) -> bool {
     match tag(dom, el).as_deref() {
         Some("textarea") => true,
         Some("input") => matches!(
-            dom.get(el)
-                .and_then(|n| n.attr("type"))
-                .unwrap_or("text")
-                .to_ascii_lowercase()
-                .as_str(),
+            pageon_dom::forms::input_type(dom, el).as_str(),
             "text" | "search" | "url" | "tel" | "password" | "email" | "number"
         ),
         _ => false,
@@ -448,11 +445,7 @@ pub(crate) fn has_selection_api(dom: &Dom, el: NodeId) -> bool {
     match tag(dom, el).as_deref() {
         Some("textarea") => true,
         Some("input") => matches!(
-            dom.get(el)
-                .and_then(|n| n.attr("type"))
-                .unwrap_or("text")
-                .to_ascii_lowercase()
-                .as_str(),
+            pageon_dom::forms::input_type(dom, el).as_str(),
             "text" | "search" | "url" | "tel" | "password"
         ),
         _ => false,
@@ -627,11 +620,6 @@ impl Kind {
             Self::InsertText | Self::InsertReplacementText | Self::InsertFromPaste
         )
     }
-}
-
-fn now(cx: &Cx<'_, '_, '_>) -> f64 {
-    let sh = cx.realm.shared.borrow();
-    sh.now - sh.origin
 }
 
 /// A trusted `beforeinput` (cancelable) or `input` `InputEvent`.

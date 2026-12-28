@@ -2,21 +2,12 @@
 //! CGNAT, benchmarking, unspecified, multicast, reserved, broadcast; IPv4 embedded in IPv6) is
 //! the private network, which pageon refuses unless a request allows it.
 
-use std::net::IpAddr;
-
 pub use pageon_transport::is_public;
 
 /// Whether a URL host is on the private network without asking DNS: an IP literal that is not
 /// public, or `localhost` / `*.localhost` (trailing dots ignored).
 pub fn is_private_host(host: &url::Host<&str>) -> bool {
-    match host {
-        url::Host::Ipv4(v4) => !is_public(IpAddr::V4(*v4)),
-        url::Host::Ipv6(v6) => !is_public(IpAddr::V6(*v6)),
-        url::Host::Domain(d) => {
-            let d = d.trim_end_matches('.').to_ascii_lowercase();
-            d == "localhost" || d.ends_with(".localhost")
-        }
-    }
+    pageon_transport::private_host(&host.to_string())
 }
 
 /// The private address of a URL's host, for messages (`127.0.0.1`, `localhost`), if it is one.

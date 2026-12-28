@@ -6,7 +6,11 @@
 use std::path::{Path, PathBuf};
 use std::process::{Command, ExitCode, Stdio};
 
+use clap::{Args, Parser};
 use serde::{Deserialize, Serialize};
+
+use crate::options::{SessionArgs, ViewBudget, local_options, local_origin};
+use crate::output::{Output, fail};
 
 /// Times in milliseconds over the runs.
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
@@ -89,20 +93,75 @@ pub(crate) struct Report {
     pub pages: Vec<Row>,
 }
 
-/// What `pageon bench` was asked.
-pub(crate) struct Ask<'a> {
-    pub pages: &'a [String],
-    pub local_pages: &'a [(String, [String; 2])],
-    pub runs: u32,
-    pub refresh: bool,
-    pub json: bool,
-    pub samples: bool,
-    pub against: Option<&'a Path>,
-    /// Session options for every run (`--private-network allow`, …).
-    pub options: &'a [String],
+/// Measure first view, cold and warm opens, CPU time, peak RSS, layouts and tokens.
+///
+/// Examples:
+///   pageon bench https://news.ycombinator.com https://github.com
+///   pageon bench ep.json --runs 10            (a recording made with --record)
+///   pageon bench https://example.com --json --samples > before.json
+///   pageon bench https://example.com --against before.json
+///   pageon bench localhost:3000 --local
+///
+/// A URL is recorded once (cached under ~/.cache/pageon/bench) and every run replays it
+/// offline. Each fresh `pageon fetch` supplies first view, CPU time and peak RSS.
+/// Cold opens start fresh sessions. Warm opens reuse one session after a warm-up.
+#[derive(Args)]
+#[command(verbatim_doc_comment)]
+pub struct BenchArgs {
+    /// Allow the target's loopback origin, including its port (plus any --origin and
+    /// --read-origin).
+    #[arg(long, conflicts_with = "options")]
+    local: bool,
+    /// Pages: URLs, or recordings made with --record.
+    #[arg(required = true)]
+    pages: Vec<String>,
+    /// Runs per page.
+    #[arg(long, default_value_t = 5, value_parser = clap::value_parser!(u32).range(1..=1000))]
+    runs: u32,
+    /// Record the URLs again instead of using the cached recordings.
+    #[arg(long)]
+    refresh: bool,
+    /// Print the results as JSON.
+    #[arg(long)]
+    json: bool,
+    /// Include individual measurements in the JSON report.
+    #[arg(long, requires = "json")]
+    samples: bool,
+    /// Compare matching offline replays with an earlier JSON report.
+    #[arg(long, value_name = "FILE", conflicts_with = "json")]
+    against: Option<PathBuf>,
+    /// Session options for every run, after `--` (as for `pageon fetch`).
+    #[arg(last = true, value_name = "OPTIONS")]
+    options: Vec<String>,
 }
 
-pub(crate) fn run(ask: &Ask<'_>) -> ExitCode {
+/// The options of `pageon fetch` alone, for warm runs in this process.
+#[derive(Parser)]
+struct Options {
+    #[command(flatten)]
+    _view: ViewBudget,
+    #[command(flatten)]
+    session: SessionArgs,
+}
+
+impl BenchArgs {
+    pub fn run(self, output: &mut Output) -> ExitCode {
+        let mut local = Vec::new();
+        if self.local {
+            for page in &self.pages {
+                let target = pageon::resolve_target(page);
+                match local_origin(&target, output) {
+                    Ok(origin) => local.push((target, local_options(&origin))),
+                    Err(code) => return code,
+                }
+            }
+        }
+        bench(&self, &local)
+    }
+}
+
+/// Measures the pages; `local`: those of this machine, with what grants them.
+fn bench(ask: &BenchArgs, local: &[(String, [String; 2])]) -> ExitCode {
     let exe = match std::env::current_exe() {
         Ok(e) => e,
         Err(e) => {
@@ -110,7 +169,7 @@ pub(crate) fn run(ask: &Ask<'_>) -> ExitCode {
             return ExitCode::from(3);
         }
     };
-    let before = match ask.against.map(read_report).transpose() {
+    let before = match ask.against.as_deref().map(read_report).transpose() {
         Ok(b) => b,
         Err(e) => {
             eprintln!("error: {e}");
@@ -125,10 +184,9 @@ pub(crate) fn run(ask: &Ask<'_>) -> ExitCode {
         if progress {
             eprint!("\r\x1b[2K{}/{} {page}", i + 1, ask.pages.len());
         }
-        let (target, options) = ask
-            .local_pages
+        let (target, options) = local
             .get(i)
-            .map_or((page.as_str(), ask.options), |(target, opts)| {
+            .map_or((page.as_str(), ask.options.as_slice()), |(target, opts)| {
                 (target.as_str(), opts.as_slice())
             });
         let mut row = measure(&exe, target, runs, ask.refresh, options, ask.samples);
@@ -456,31 +514,35 @@ fn warm(
     options: &[String],
 ) -> Result<(Vec<f64>, u32, usize, bool), String> {
     let args = ["pageon", "--no-sandbox", "--replay"];
-    let parsed = <super::Flags as clap::Parser>::try_parse_from(
+    let parsed = Options::try_parse_from(
         args.into_iter()
             .map(std::ffi::OsString::from)
             .chain([recording.into()])
             .chain(options.iter().map(std::ffi::OsString::from)),
     )
     .map_err(|e| e.to_string())?;
-    let prepared = super::prepare(&parsed.session).map_err(|_| "bad options".to_string())?;
+    let prepared = parsed
+        .session
+        .prepare(None)
+        .map_err(|_| "bad options".to_string())?;
     let mut times = Vec::new();
     let mut seen: Option<(u32, usize)> = None;
     let mut steady = true;
     // A replay hands out its recorded clock and responses once: each open gets its own, in
     // this process (warm: the engine started, caches filled by the first open).
     for i in 0..=runs {
-        let (ms, now) = super::with_env(&prepared.config, false, false, |env| {
-            let s = pageon::Session::new(env);
-            let start = std::time::Instant::now();
-            let mut tab = s
-                .open(url, prepared.options.clone().for_target(url))
-                .map_err(|e| super::fail(&e))?;
-            let ms = start.elapsed().as_secs_f64() * 1000.0;
-            let facts = tab.audit();
-            Ok((ms, (facts.layouts, facts.view_tokens)))
-        })
-        .map_err(|_| format!("the page did not open from {}", recording.display()))?;
+        let (ms, now) = prepared
+            .run(false, |env| {
+                let s = pageon::Session::new(env);
+                let start = std::time::Instant::now();
+                let mut tab = s
+                    .open(url, prepared.options.clone().for_target(url))
+                    .map_err(|e| fail(&e))?;
+                let ms = start.elapsed().as_secs_f64() * 1000.0;
+                let facts = tab.audit();
+                Ok((ms, (facts.layouts, facts.view_tokens)))
+            })
+            .map_err(|_| format!("the page did not open from {}", recording.display()))?;
         steady &= seen.is_none_or(|s| s == now);
         seen = Some(now);
         if i > 0 {

@@ -1174,15 +1174,20 @@ impl Shared {
         message: impl Into<String>,
         source: impl Into<String>,
     ) {
+        self.push_error(PageError {
+            kind,
+            inline_node: None,
+            message: message.into(),
+            source: source.into(),
+            line: 0,
+            column: 0,
+        });
+    }
+
+    /// Records a page error; those past the thousandth are dropped.
+    pub fn push_error(&mut self, error: PageError) {
         if self.errors.len() < 1000 {
-            self.errors.push(PageError {
-                kind,
-                inline_node: None,
-                message: message.into(),
-                source: source.into(),
-                line: 0,
-                column: 0,
-            });
+            self.errors.push(error);
         }
     }
 }

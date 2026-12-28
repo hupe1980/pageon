@@ -15,7 +15,7 @@ authors.workspace = true
 
 [[bin]]
 name = "pageon"
-path = "src/main.rs"
+path = "src/bin/pageon/main.rs"
 
 [dependencies]
 # Filter lists in uBlock Origin syntax, network rules only.

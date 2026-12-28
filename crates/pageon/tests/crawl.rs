@@ -637,9 +637,18 @@ fn crawls_identify_as_the_crawler_and_refuse_session_identities() {
     let (code, _, err) = crawl(&[&start, "--out", &out, "--identity", &session_key]);
     assert_eq!(code, 2, "{err}");
     assert!(err.contains("--crawler"), "{err}");
-    let (code, _, err) = crawl(&[&start, "--out", &out, "--profile", "chrome"]);
-    assert_eq!(code, 2);
-    assert!(err.contains("drop --profile chrome"), "{err}");
+    // A crawl signs in nowhere and has one identity: it has no options for either.
+    for (option, value) in [
+        ("--profile", "chrome"),
+        ("--state", "s.json"),
+        ("--secret", "a@https://a.example"),
+        ("--passkeys", "k.json"),
+        ("--budget", "10"),
+    ] {
+        let (code, _, err) = crawl(&[&start, "--out", &out, option, value]);
+        assert_eq!(code, 2, "{option}: {err}");
+        assert!(err.contains(option), "{err}");
+    }
     assert!(site.hits().is_empty());
     // A crawler key signs nothing over plain http (signatures are for https), but is accepted.
     let (code, s, err) = crawl(&[&start, "--out", &out, "--identity", &crawler_key]);

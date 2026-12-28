@@ -57,6 +57,7 @@ mod filter;
 mod frames;
 mod guard;
 mod load;
+mod loopback;
 mod markdown;
 pub mod mcp;
 pub mod otlp;

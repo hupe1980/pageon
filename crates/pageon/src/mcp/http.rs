@@ -7,13 +7,14 @@
 //! `Content-Length` or over 4 MiB, a request head and body slower than 2 s, and headers that
 //! disagree with the body (`MCP-Protocol-Version`, `Mcp-Method`, `Mcp-Name`).
 
-use std::io::{BufRead, BufReader, Read, Write};
+use std::io::Write;
 use std::net::{TcpListener, TcpStream};
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use serde_json::{Value, json};
 
 use super::{Backend, MAX_LINE, META_VERSION, Server};
+use crate::loopback::{self, Request, token};
 
 /// The HTTP transport's options.
 #[derive(Debug, Clone, Default)]
@@ -41,7 +42,7 @@ pub(super) fn serve(
         )
     })?;
     let port = listener.local_addr().map_err(|e| e.to_string())?.port();
-    let token = crate::takeover::token()?;
+    let token = token()?;
     let path = format!("/mcp/{token}");
     eprintln!("MCP endpoint: http://127.0.0.1:{port}{path}");
     let mut server = Server::new(true, otlp, extras);
@@ -53,106 +54,14 @@ pub(super) fn serve(
     Ok(())
 }
 
-struct Request {
-    method: String,
-    path: String,
-    headers: Vec<(String, String)>,
-    body: Result<Vec<u8>, &'static str>,
-}
-
-impl Request {
-    fn header(&self, name: &str) -> Option<&str> {
-        self.headers
-            .iter()
-            .find(|(k, _)| k.eq_ignore_ascii_case(name))
-            .map(|(_, v)| v.as_str())
-    }
-}
-
-/// Reads under one deadline for the whole request, however the bytes trickle in.
-struct Deadline<'a> {
-    stream: &'a TcpStream,
-    until: Instant,
-}
-
-impl Read for Deadline<'_> {
-    #[allow(clippy::disallowed_methods)] // a network deadline is real time
-    fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
-        let left = self.until.saturating_duration_since(Instant::now());
-        if left.is_zero() {
-            return Err(std::io::ErrorKind::TimedOut.into());
-        }
-        self.stream.set_read_timeout(Some(left))?;
-        (&mut &*self.stream).read(buf)
-    }
-}
-
-#[allow(clippy::disallowed_methods)] // a network deadline is real time
-fn read_request(stream: &TcpStream) -> Option<Request> {
-    let until = Instant::now() + DEADLINE;
-    let mut r = BufReader::new(Deadline { stream, until }.take(64 * 1024 + MAX_LINE as u64));
-    let mut line = String::new();
-    r.read_line(&mut line).ok()?;
-    let mut parts = line.split_whitespace();
-    let method = parts.next()?.to_string();
-    let path = parts.next()?.to_string();
-    let mut headers = Vec::new();
-    let mut head = line.len();
-    loop {
-        let mut h = String::new();
-        if r.read_line(&mut h).ok()? == 0 {
-            return None;
-        }
-        head += h.len();
-        if head > 64 * 1024 {
-            return None;
-        }
-        let h = h.trim_end();
-        if h.is_empty() {
-            break;
-        }
-        if let Some((k, v)) = h.split_once(':') {
-            headers.push((k.trim().to_string(), v.trim().to_string()));
-        }
-    }
-    let mut req = Request {
-        method,
-        path,
-        headers,
-        body: Err("411 Length Required"),
-    };
-    if req.method != "POST" {
-        return Some(req);
-    }
-    let Some(len) = req
-        .header("content-length")
-        .and_then(|v| v.parse::<usize>().ok())
-    else {
-        return Some(req);
-    };
-    if len > MAX_LINE {
-        req.body = Err("413 Content Too Large");
-        return Some(req);
-    }
-    let mut body = vec![0; len];
-    r.read_exact(&mut body).ok()?;
-    req.body = Ok(body);
-    Some(req)
-}
-
-fn respond(mut s: &TcpStream, status: &str, extra: &str, body: &[u8]) {
+/// Answers with JSON, or with a status alone.
+fn respond(s: &TcpStream, status: &str, extra: &str, body: &[u8]) {
     let ctype = if body.is_empty() {
-        String::new()
+        ""
     } else {
-        "Content-Type: application/json\r\n".to_string()
+        "application/json"
     };
-    let head = format!(
-        "HTTP/1.1 {status}\r\n{ctype}Content-Length: {}\r\nCache-Control: no-store\r\nConnection: close\r\n{extra}\r\n",
-        body.len()
-    );
-    let _ = s.write_all(head.as_bytes());
-    let _ = s.write_all(body);
-    let _ = s.flush();
+    loopback::respond(s, status, ctype, extra, body);
 }
 
 /// An error without a request id (transport-level refusals).
@@ -219,10 +128,10 @@ fn handle(
     allow: &[String],
 ) {
     let _ = stream.set_write_timeout(Some(Duration::from_secs(5)));
-    let Some(req) = read_request(stream) else {
+    let Some(req) = Request::read(stream, DEADLINE, MAX_LINE) else {
         return; // too slow, too large a head, or not HTTP: drop the connection
     };
-    if !crate::cdp::server::loopback_host(req.header("host")) {
+    if !req.is_for_loopback() {
         return refuse(
             stream,
             "400 Bad Request",
@@ -255,17 +164,20 @@ fn handle(
             ),
         );
     }
-    let body = match &req.body {
-        Ok(b) => b,
-        Err(status) => {
-            return refuse(
-                stream,
-                status,
-                -32600,
-                "send the body with a Content-Length of at most 4 MiB",
-            );
-        }
+    let status = match (&req.body, req.header("content-length")) {
+        (Some(_), Some(_)) => None,
+        (_, None) => Some("411 Length Required"),
+        (None, _) => Some("413 Content Too Large"),
     };
+    if let Some(status) = status {
+        return refuse(
+            stream,
+            status,
+            -32600,
+            "send the body with a Content-Length of at most 4 MiB",
+        );
+    }
+    let body = req.body.as_deref().unwrap_or_default();
     let msg: Value = match serde_json::from_slice(body) {
         Ok(v) => v,
         Err(e) => {

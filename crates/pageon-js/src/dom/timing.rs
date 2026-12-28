@@ -3,6 +3,7 @@
 //! virtual clock. Other entry types (`resource`, `paint`, …) are not recorded, and observing
 //! them observes nothing.
 
+use super::events::now;
 use crate::cv::{Cx, Error, Obj, R, Value};
 use crate::generated::{Iface, PerformanceMarkOptions, PerformanceObserverInit};
 use crate::realm::Slot;
@@ -34,11 +35,6 @@ pub struct ObserverData {
     pub types: Vec<String>,
     /// Entries waiting for the callback.
     pub buffer: Vec<u32>,
-}
-
-fn now(cx: &Cx<'_, '_, '_>) -> f64 {
-    let sh = cx.realm.shared.borrow();
-    sh.now - sh.origin
 }
 
 fn entry<T>(cx: &Cx<'_, '_, '_>, this: Obj, f: impl FnOnce(&Entry) -> T) -> R<T> {

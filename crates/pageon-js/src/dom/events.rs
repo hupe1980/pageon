@@ -37,6 +37,7 @@ fn target_obj(t: Target) -> Obj {
     }
 }
 
+/// The page's time since its start (ms).
 pub(crate) fn now(cx: &Cx<'_, '_, '_>) -> f64 {
     let sh = cx.realm.shared.borrow();
     sh.now - sh.origin
@@ -561,7 +562,7 @@ pub mod event_target {
         if let (None, Some(ex)) = (&f, tc.exception()) {
             let msg = tc.message();
             let err = crate::engine::handler_error(tc, ex, msg, Some(node));
-            cx.realm.shared.borrow_mut().errors.push(err);
+            cx.realm.shared.borrow_mut().push_error(err);
         }
         f.map(|f| {
             f.set_name(own_name);
@@ -1584,9 +1585,7 @@ fn rejections(cx: &mut Cx<'_, '_, '_>) -> R<()> {
     }
     let mut sh = cx.realm.shared.borrow_mut();
     for e in unhandled {
-        if sh.errors.len() < 1000 {
-            sh.errors.push(e);
-        }
+        sh.push_error(e);
     }
     Ok(())
 }

@@ -479,6 +479,15 @@ fn refusal_is_recoverable_and_dialog_answer_is_local() {
 }
 
 #[test]
+fn a_session_has_no_client_to_approve_in() {
+    let dir = Dir::new("noclient");
+    let o = pageon(&dir, &["open", "https://a.example/", "--approve=client"]);
+    assert_eq!(o.status.code(), Some(2), "{}", err(&o));
+    assert!(err(&o).contains("use --approve"), "{}", err(&o));
+    assert!(ok(&pageon(&dir, &["sessions"])).contains("no sessions"));
+}
+
+#[test]
 fn operator_targets_keep_local_paths_and_explicit_schemes() {
     for (input, expected) in [
         ("example.test/x", "https://example.test/x"),

@@ -58,9 +58,6 @@ pub mod window {
         Ok(())
     }
 
-    /// Window members the IDL describes but the generator does not install (none today).
-    pub fn install_extras(_scope: &mut v8::PinScope<'_, '_>, _global: v8::Local<'_, v8::Object>) {}
-
     fn dialog(cx: &mut Cx<'_, '_, '_>, kind: &'static str, message: String) -> bool {
         if crate::dom::sandbox_blocks(cx, |s| s.modals, "allow-modals", kind) {
             return false;
@@ -591,7 +588,7 @@ pub mod window_or_worker_global_scope {
     pub fn report_error(cx: &mut Cx<'_, '_, '_>, _this: Obj, e: Value) -> R<()> {
         let ex = cx.local(&e);
         let err = crate::engine::page_error(cx.scope, ex, None);
-        cx.realm.shared.borrow_mut().errors.push(err);
+        cx.realm.shared.borrow_mut().push_error(err);
         Ok(())
     }
 

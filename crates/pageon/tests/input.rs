@@ -163,3 +163,23 @@ fn the_wheel_turns_where_the_pointer_is() {
     let o = act(&mut tab, "scroll 20,500 down 300");
     assert_eq!(o.scrolled, vec!["scrolled to 0,300"]);
 }
+
+/// HTML reads a type it does not know as `text`, and so do typing and pasting.
+#[test]
+fn a_field_of_unknown_type_takes_text() {
+    let s = open(site(vec![html(
+        "https://in.test/",
+        "<input type=nickname aria-label=Nick>",
+    )]));
+    let mut tab = s
+        .open("https://in.test/", corpus_options())
+        .unwrap_or_else(|e| panic!("{e}"));
+    let nick = find(&tab.observe_full(), "textbox", "Nick");
+    act(&mut tab, &format!("type {nick} Ada"));
+    let v = tab.observe_full();
+    assert!(v.contains("textbox e1 \"Nick\" =\"Ada\""), "{v}");
+    act(&mut tab, "press L");
+    act(&mut tab, "paste \"ovelace\"");
+    let v = tab.observe_full();
+    assert!(v.contains("e1 \"Nick\" =\"AdaLovelace\""), "{v}");
+}

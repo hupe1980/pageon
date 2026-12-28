@@ -15,7 +15,9 @@ use clap::{Args, Subcommand, ValueEnum};
 use serde::Deserialize as _;
 use serde_json::{Value, json};
 
-use crate::{Output, SessionArgs, Watch, diagnostic, prepare, save_state, terminal_safe};
+use crate::mcp::Watch;
+use crate::options::{SessionArgs, ViewBudget, local_options, local_origin, read_schema};
+use crate::output::{Output, config_failed, diagnostic, terminal_safe};
 
 /// The agent skill `pageon skill` prints.
 const SKILL: &str = include_str!("skill.md");
@@ -32,6 +34,8 @@ pub struct OpenArgs {
     detail: String,
     #[command(flatten)]
     watch: Watch,
+    #[command(flatten)]
+    view: ViewBudget,
     #[command(flatten)]
     session: SessionArgs,
 }
@@ -436,12 +440,23 @@ pub fn run(
             return ExitCode::from(2);
         }
     };
+    if let SessionCommand::Open { open, .. } = &command
+        && open.watch.asks_client()
+    {
+        let (message, fix) = (
+            "--approve=client asks in the dialog of an MCP client, and a named session has none",
+            "use --approve, which asks in the viewer page",
+        );
+        output.error("usage", message, fix);
+        eprintln!("error: {message}\n  {fix}");
+        return ExitCode::from(2);
+    }
     // Refuse malformed grants before writing startup options or replacing an empty session.
     if let SessionCommand::Open { open, .. } = &command
-        && let Err(error) = open.session.scoped_config().permissions()
+        && let Err(error) = open.session.network.scoped_config().permissions()
     {
         output.error("invalid_origin", &error.to_string(), &error.guidance());
-        return super::config_failed(&error);
+        return config_failed(&error);
     }
     let local = matches!(command, SessionCommand::Open { local: true, .. });
     let (tool, args, image) = match tool_call(command) {
@@ -461,8 +476,8 @@ pub fn run(
     }
     let started = if tool == "browser_open" {
         if local {
-            match super::local_origin(args["url"].as_str().unwrap_or_default(), output) {
-                Ok(origin) => startup.extend(super::local_options(&origin).map(OsString::from)),
+            match local_origin(args["url"].as_str().unwrap_or_default(), output) {
+                Ok(origin) => startup.extend(local_options(&origin).map(OsString::from)),
                 Err(code) => return code,
             }
         }
@@ -767,19 +782,6 @@ fn tool_call(
         args["expect"] = json!(expect);
     }
     Ok(Some((tool, args, image)))
-}
-
-/// A schema given as JSON text or `@FILE`, checked before it is sent.
-pub fn read_schema(arg: &str) -> Result<Value, String> {
-    let text = match arg.strip_prefix('@') {
-        Some(path) => std::fs::read_to_string(path).map_err(|e| format!("{path}: {e}"))?,
-        None => arg.to_string(),
-    };
-    let v: Value = serde_json::from_str(&text).map_err(|e| {
-        format!("the schema is not JSON ({e})\n  pageon extract '{{\"items\": \".product\", \"fields\": {{\"name\": \"h2\"}}}}'")
-    })?;
-    pageon::data::Schema::parse(&v).map_err(|e| format!("schema refused: {e}"))?;
-    Ok(v)
 }
 
 /// Prints a reply: text to stdout (or stderr for errors), an image to its file.
@@ -1175,7 +1177,7 @@ fn session(name: &str, open: &OpenArgs) -> ExitCode {
         }
     };
     let s = &open.session;
-    let mut prepared = match prepare(s) {
+    let mut prepared = match s.prepare(None) {
         Ok(p) => p,
         Err(code) => return code,
     };
@@ -1196,11 +1198,11 @@ fn session(name: &str, open: &OpenArgs) -> ExitCode {
     }
     let options = pageon::mcp::McpOptions {
         surface: pageon::Surface::Cli,
-        sandbox: !s.no_sandbox,
+        sandbox: !s.network.no_sandbox,
         max_requests: open.watch.max_requests,
         max_payload_bytes: open.watch.max_payload_bytes,
         load: prepared.options,
-        budget: pageon::Budget::o200k(s.budget),
+        budget: open.view.tokens(),
         state: prepared.state.clone(),
         socket: Some(pageon::mcp::SocketOptions {
             ready: true,
@@ -1215,7 +1217,7 @@ fn session(name: &str, open: &OpenArgs) -> ExitCode {
     eprintln!("session {name:?} started (pid {})", std::process::id());
     let r = pageon::mcp::serve_with(&prepared.config, options, std::io::empty(), std::io::sink());
     let code = match r {
-        Ok(state) => match save_state(s, &state) {
+        Ok(state) => match s.save_state(&state) {
             Ok(()) => {
                 eprintln!("session {name:?} closed");
                 ExitCode::SUCCESS

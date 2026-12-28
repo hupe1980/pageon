@@ -1,0 +1,406 @@
+//! From a ref to the element and the point that an action hits.
+
+use super::*;
+
+/// A resolved ref: frame index, node, and the point of the frame's viewport to act at.
+pub(super) type Resolved = (usize, NodeId, Option<(f64, f64)>);
+
+pub(super) fn inert(doc: &Document, node: NodeId) -> bool {
+    std::iter::once(node)
+        .chain(doc.dom.flat_ancestors(node))
+        .any(|id| doc.dom.get(id).is_some_and(|n| n.attr("inert").is_some()))
+        || doc.js.modals.last().is_some_and(|&modal| {
+            modal != node && !doc.dom.flat_ancestors(node).any(|a| a == modal)
+        })
+}
+
+/// The `<label>` elements of a control: around it, or naming its id.
+pub(super) fn labels(dom: &pageon_dom::Dom, node: NodeId) -> Vec<NodeId> {
+    let is_label = |id: NodeId| dom.get(id).is_some_and(|n| n.is_html("label"));
+    let own = dom.get(node).and_then(|n| n.attr("id")).unwrap_or_default();
+    let mut found: Vec<NodeId> = dom.ancestors(node).filter(|&a| is_label(a)).collect();
+    if !own.is_empty() {
+        found.extend(dom.traverse(dom.root()).filter_map(|e| match e {
+            pageon_dom::Edge::Enter(id) if is_label(id) => {
+                (dom.get(id)?.attr("for") == Some(own)).then_some(id)
+            }
+            _ => None,
+        }));
+    }
+    found
+}
+
+pub(super) fn is_form_control(doc: &Document, id: NodeId) -> bool {
+    doc.dom.get(id).is_some_and(|n| {
+        matches!(
+            n.local_name(),
+            Some("button" | "input" | "select" | "textarea" | "option" | "optgroup" | "fieldset")
+        )
+    })
+}
+
+/// A form control disabled by its own attribute or a disabled `<fieldset>` ancestor.
+pub(super) fn disabled(doc: &Document, id: NodeId) -> bool {
+    if pageon_dom::forms::is_form_associated(&doc.dom, id) {
+        return pageon_dom::forms::disabled(&doc.dom, id);
+    }
+    if !is_form_control(doc, id) {
+        return false;
+    }
+    let dom = &doc.dom;
+    dom.get(id).is_some_and(|n| n.attr("disabled").is_some())
+        || dom.ancestors(id).any(|a| {
+            dom.get(a)
+                .is_some_and(|n| n.is_html("fieldset") && n.attr("disabled").is_some())
+        })
+}
+
+impl<'s, E: Env> Tab<'s, E> {
+    /// The action's target as the agent last saw it: its view line and its role,
+    /// name and index among equal ones.
+    pub(super) fn target_of(&self, action: &Action) -> Option<(String, pageon_env::Target)> {
+        if let Action::WithDialog(inner, _) = action {
+            return self.target_of(inner);
+        }
+        let (Action::Click(r)
+        | Action::Hover(r)
+        | Action::Drag(r, _)
+        | Action::Type(r, _)
+        | Action::Select(r, _)
+        | Action::Paste(Some(r), _)
+        | Action::Upload(r, _)) = action
+        else {
+            return None;
+        };
+        let lines = self.episode.last_lines()?;
+        let line = lines.iter().find(|l| &l.key == r)?;
+        let target = crate::workflow::target_in(lines.iter().map(|l| l.text.as_str()), r)?;
+        Some((self.redact(line.text.trim().to_string()), target))
+    }
+
+    /// The element at a top-level viewport point, through iframes: its frame, the element
+    /// (nothing hit: the root element, as browsers do) and the point in that frame.
+    pub(super) fn hit(&self, x: f64, y: f64) -> (usize, Option<NodeId>, f64, f64) {
+        let metas = self.frames_meta();
+        let (mut frame, mut x, mut y) = (0, x, y);
+        loop {
+            let Some(doc) = self.frame_document(frame) else {
+                return (frame, None, x, y);
+            };
+            let hit = doc
+                .layout(Viewport::default())
+                .element_at(x as f32, y as f32)
+                .or_else(|| {
+                    let dom = &doc.dom;
+                    dom.children(dom.root())
+                        .find(|&c| dom.get(c).is_some_and(|n| n.local_name().is_some()))
+                });
+            let Some(node) = hit else {
+                return (frame, None, x, y);
+            };
+            match metas
+                .iter()
+                .position(|m| m.parent == Some(frame) && m.owner == Some(node) && m.loaded)
+            {
+                Some(child) => {
+                    let (ox, oy) = content_origin(doc, node);
+                    x -= ox;
+                    y -= oy;
+                    frame = child;
+                }
+                None => return (frame, Some(node), x, y),
+            }
+        }
+    }
+
+    /// [`scroll_into_view`](Self::scroll_into_view); `centre`: also if it is fully visible.
+    pub(super) fn scroll_to(
+        &mut self,
+        frame: usize,
+        node: NodeId,
+        centre: bool,
+        out: &mut Outcome,
+    ) -> Result<bool, ActionError> {
+        let metas = self.frames_meta();
+        let top = self.doc.js.scroll.viewport;
+        let (mut frame, mut node) = (frame, node);
+        let mut moved = false;
+        loop {
+            let live = self.live(frame)?;
+            moved |= live
+                .engine
+                .borrow_mut()
+                .scroll_into_view(live.realm, node, centre);
+            match metas.get(frame).and_then(|m| m.parent.zip(m.owner)) {
+                Some((parent, owner)) => (frame, node) = (parent, owner),
+                None => break,
+            }
+        }
+        refresh(&mut self.doc);
+        let now = self.doc.js.scroll.viewport;
+        if now != top {
+            out.scrolled
+                .push(format!("scrolled to {},{}", now.0.round(), now.1.round()));
+        }
+        Ok(moved)
+    }
+
+    // Only suggest ordinary top-document buttons whose visible text still matches.
+    // Avoid reading descendant text, form values, or any embedded document.
+    pub(super) fn recovery_button(&mut self, r: &str, name: &str) -> bool {
+        let Some(key) = self.episode.key(r) else {
+            return false;
+        };
+        if key.frame_id != "F0" {
+            return false;
+        }
+        let Some((0, node)) = self.doc.node_for(&key) else {
+            return false;
+        };
+        if self.check(0, node, r, &Action::Click(r.into())).is_err() {
+            return false;
+        }
+        let dom = &self.doc.dom;
+        let mut children = dom.children(node);
+        dom.get(node)
+            .is_some_and(|n| n.is_html("button") && n.attr("aria-disabled") != Some("true"))
+            && matches!(children.next().and_then(|id| dom.get(id)).map(|n| &n.data),
+                Some(pageon_dom::NodeData::Text(t)) if t.len() <= 256 && pageon_agent::quote::normalize(t) == name)
+            && children.next().is_none()
+            && self.doc.layout(Viewport::default()).in_viewport(node)
+            && matches!(
+                self.doc.layout(Viewport::default()).reach(node),
+                pageon_layout::Reach::At(..)
+            )
+    }
+
+    pub(super) fn replacement_error(
+        &mut self,
+        r: &str,
+        capture: &pageon_agent::Capture,
+        ambiguous: bool,
+    ) -> ActionError {
+        let Some((name, refs, budget)) = self.episode.recovery(r, capture) else {
+            return if ambiguous {
+                ActionError::AmbiguousRef(r.into(), String::new())
+            } else {
+                ActionError::StaleRef(r.into())
+            };
+        };
+        let mut error = ActionError::AmbiguousRef(r.into(), String::new());
+        let refs: Vec<_> = refs
+            .into_iter()
+            .filter(|id| self.recovery_button(id, &name))
+            .collect();
+        if !refs.is_empty() && self.redact(name.clone()) == name {
+            let label = pageon_agent::quote::quote(&pageon_agent::quote::clip(&name, 40));
+            let hint = format!(
+                "Check the row before choosing a new ref. Matching button {label}: {}",
+                refs.join(", ")
+            );
+            if budget.count(&format!("{error}\n{hint}")) <= budget.max_tokens {
+                error = ActionError::AmbiguousRef(r.into(), hint);
+            }
+        }
+        error
+    }
+
+    /// The frame and node of a ref, which may be covered or out of view.
+    pub(super) fn locate(&mut self, r: &str) -> Result<(usize, NodeId), ActionError> {
+        let covered = match self.resolve(r) {
+            Ok((frame, node, _)) => return Ok((frame, node)),
+            Err(e) => e,
+        };
+        let is_covered = matches!(
+            covered,
+            ActionError::NotActionable {
+                reason: Reason::Covered { .. },
+                ..
+            }
+        );
+        self.episode
+            .key(r)
+            .filter(|_| is_covered)
+            .and_then(|key| self.doc.node_for(&key))
+            .ok_or(covered)
+    }
+
+    /// Brings a ref into view as a person does, from under a bar that lies over it too, and
+    /// says where to act on it.
+    pub(super) fn aim(
+        &mut self,
+        r: &str,
+        action: &Action,
+        out: &mut Outcome,
+    ) -> Result<Resolved, ActionError> {
+        let (frame, node) = self.locate(r)?;
+        self.scroll_into_view(frame, node, out)?;
+        let mut at = self.resolve(r);
+        if at.is_err() && self.scroll_to(frame, node, true, out)? {
+            at = self.resolve(r);
+        }
+        if let Err(ActionError::NotActionable {
+            reason: Reason::Covered { choices, .. },
+            ..
+        }) = &mut at
+        {
+            let capture = self.doc.capture(Viewport::default());
+            *choices = self.episode.overlay(r, &capture);
+        }
+        let (frame, node, point) = at?;
+        self.check(frame, node, r, action)?;
+        Ok((frame, node, point))
+    }
+
+    /// Resolves a ref against the page as it is now: the frame, the node, and the point where
+    /// it is not covered (none: it is out of view).
+    pub(super) fn resolve(&mut self, r: &str) -> Result<Resolved, ActionError> {
+        let capture = self.doc.capture(Viewport::default());
+        let resolved = match self.episode.resolve(r, &capture) {
+            Ok(t) => self
+                .doc
+                .node_for(&t)
+                .map(|(f, n)| {
+                    let reach = self
+                        .frame_document(f)
+                        .map(|d| d.layout(Viewport::default()).reach(n));
+                    let point = match reach {
+                        Some(pageon_layout::Reach::At(x, y)) => Some((f64::from(x), f64::from(y))),
+                        _ => None,
+                    };
+                    (f, n, point)
+                })
+                .ok_or_else(|| ActionError::StaleRef(r.to_string())),
+            Err(RefError::Covered { covered_by }) => Err(ActionError::NotActionable {
+                target: r.to_string(),
+                reason: Reason::Covered {
+                    by: covered_by,
+                    choices: Vec::new(),
+                },
+            }),
+            Err(RefError::Stale { .. }) if self.episode.key(r).is_some() => {
+                Err(self.replacement_error(r, &capture, false))
+            }
+            Err(RefError::Stale { .. } | RefError::Reset) => {
+                Err(ActionError::StaleRef(r.to_string()))
+            }
+            Err(RefError::Unknown) => Err(ActionError::UnknownRef(r.to_string())),
+            Err(RefError::Ambiguous { .. }) => Err(self.replacement_error(r, &capture, true)),
+        }?;
+        if resolved.0 != 0 {
+            self.check_frame_owners(resolved, r)?;
+        }
+        Ok(resolved)
+    }
+
+    // A visible edge of an iframe says nothing about the actual click point.
+    // Project that point out through each parent, using the capture's viewport sizes.
+    pub(super) fn check_frame_owners(
+        &self,
+        (frame, node, point): Resolved,
+        r: &str,
+    ) -> Result<(), ActionError> {
+        let stale = || ActionError::StaleRef(r.into());
+        let reject = |reason| ActionError::NotActionable {
+            target: r.into(),
+            reason,
+        };
+        let mut doc = &self.doc;
+        let mut ancestors = Vec::new();
+        for index in frame_path(doc, frame).ok_or_else(stale)? {
+            let child = doc.frames().get(index).ok_or_else(stale)?;
+            let owner = child.owner();
+            let layout = doc.layout(Viewport::default());
+            if inert(doc, owner) {
+                return Err(reject(Reason::Inert));
+            }
+            if !crate::markdown::shown(&layout, owner) {
+                return Err(reject(Reason::Hidden));
+            }
+            ancestors.push((layout, owner));
+            doc = child.document().ok_or_else(stale)?;
+        }
+        let layout = doc.layout(Viewport::default());
+        // Offscreen targets are resolved again after scrolling into view.
+        if !layout.in_viewport(node) {
+            return Ok(());
+        }
+        let Some((mut x, mut y)) = point.or_else(|| {
+            layout.client_rect(node).map(|b| {
+                (
+                    f64::from(b.x + b.width / 2.0),
+                    f64::from(b.y + b.height / 2.0),
+                )
+            })
+        }) else {
+            return Ok(());
+        };
+        for (layout, owner) in ancestors.into_iter().rev() {
+            if !layout.in_viewport(owner) {
+                break;
+            }
+            let (dx, dy) = frame_origin_in(&layout, owner);
+            x += dx;
+            y += dy;
+            if layout.element_at(x as f32, y as f32) != Some(owner) {
+                return Err(reject(Reason::Covered {
+                    by: None,
+                    choices: Vec::new(),
+                }));
+            }
+        }
+        Ok(())
+    }
+
+    /// Actionability: visible, enabled, not inert.
+    pub(super) fn check(
+        &mut self,
+        frame: usize,
+        node: NodeId,
+        r: &str,
+        action: &Action,
+    ) -> Result<(), ActionError> {
+        let not = |reason| ActionError::NotActionable {
+            target: r.to_string(),
+            reason,
+        };
+        let path = frame_path(&self.doc, frame).ok_or_else(|| ActionError::StaleRef(r.into()))?;
+        let doc = doc_at(&mut self.doc, &path).ok_or_else(|| ActionError::StaleRef(r.into()))?;
+        let is_option = doc.dom.get(node).is_some_and(|n| n.is_html("option"));
+        let layout = doc.layout(Viewport::default());
+        // A hidden control with a visible label is a styled checkbox: a person uses the label.
+        let seen = |n| layout.visibility(n) == Visibility::Visible && !layout.out_of_sight(n);
+        if !is_option && !seen(node) && !labels(&doc.dom, node).into_iter().any(seen) {
+            return Err(not(Reason::Hidden));
+        }
+        if !matches!(action, Action::Hover(_)) && disabled(doc, node) {
+            return Err(not(Reason::Disabled));
+        }
+        if inert(doc, node) {
+            return Err(not(Reason::Inert));
+        }
+        // The keyboard reaches such a field; the pointer does not.
+        let keyboard = matches!(
+            action,
+            Action::Type(..) | Action::Select(..) | Action::Paste(..)
+        );
+        if !is_option && !keyboard && layout.reach(node) == pageon_layout::Reach::NoPointer {
+            let keyboard = pageon_ax::tabbable(&doc.dom, node);
+            return Err(not(Reason::NoPointer { keyboard }));
+        }
+        Ok(())
+    }
+
+    /// Scrolls `node` (in `frame`) into view as a person would, centring it if it is not fully
+    /// visible, through its scroll containers, its frame's document and the documents of the
+    /// frames around it. Reports the top-level position in the outcome. Returns whether
+    /// anything moved.
+    pub(crate) fn scroll_into_view(
+        &mut self,
+        frame: usize,
+        node: NodeId,
+        out: &mut Outcome,
+    ) -> Result<bool, ActionError> {
+        self.scroll_to(frame, node, false, out)
+    }
+}

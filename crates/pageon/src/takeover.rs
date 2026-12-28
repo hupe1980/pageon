@@ -6,11 +6,11 @@
 //! The server is synchronous: the call that opens it holds the tab until the person is done or
 //! the time is up, so agent actions cannot interleave.
 
-use std::io::{BufRead, BufReader, Read, Write};
 use std::net::{TcpListener, TcpStream};
 use std::time::{Duration, Instant};
 
 use crate::Action;
+use crate::loopback::{Request, plain, respond, token};
 
 /// What a takeover drives: a tab's image and its input.
 pub trait Driver {
@@ -47,13 +47,6 @@ pub struct Takeover {
 
 /// Longest takeover.
 pub const MAX_TIMEOUT: Duration = Duration::from_secs(3600);
-
-/// 128 random bits as hex.
-pub(crate) fn token() -> Result<String, String> {
-    let mut b = [0u8; 16];
-    getrandom::fill(&mut b).map_err(|e| format!("no randomness for the token: {e}"))?;
-    Ok(b.iter().map(|x| format!("{x:02x}")).collect())
-}
 
 /// Serves the live view until Done or `timeout`. `ready` gets the URL as soon as it listens.
 pub fn serve(
@@ -159,127 +152,25 @@ struct View {
     done: bool,
 }
 
-pub(crate) struct Request {
-    pub(crate) method: String,
-    pub(crate) path: String,
-    headers: Vec<(String, String)>,
-    pub(crate) body: Vec<u8>,
-}
-
-impl Request {
-    pub(crate) fn header(&self, name: &str) -> Option<&str> {
-        self.headers
-            .iter()
-            .find(|(k, _)| k.eq_ignore_ascii_case(name))
-            .map(|(_, v)| v.as_str())
-    }
-
-    pub(crate) fn cookie(&self, name: &str) -> Option<&str> {
-        self.header("cookie")?.split(';').find_map(|c| {
-            let (k, v) = c.trim().split_once('=')?;
-            (k == name).then_some(v)
-        })
-    }
-}
-
+/// The longest body the view and the viewer read (an input, a decision).
+pub(crate) const MAX_BODY: usize = 16 * 1024;
 /// How long a request may take to arrive, and a response to be written: a slow client cannot
 /// hold the view (it is served one connection at a time).
-const IO_DEADLINE: Duration = Duration::from_secs(5);
-
-/// A socket read under one deadline for the whole request, however the bytes trickle in.
-struct Deadline<'a> {
-    stream: &'a TcpStream,
-    until: Instant,
-}
-
-impl std::io::Read for Deadline<'_> {
-    #[allow(clippy::disallowed_methods)] // a socket deadline is real time
-    fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
-        let left = self.until.saturating_duration_since(Instant::now());
-        if left.is_zero() {
-            return Err(std::io::Error::new(
-                std::io::ErrorKind::TimedOut,
-                "the request took too long to arrive",
-            ));
-        }
-        self.stream.set_read_timeout(Some(left))?;
-        std::io::Read::read(&mut self.stream, buf)
-    }
-}
-
-#[allow(clippy::disallowed_methods)] // a socket deadline is real time
-pub(crate) fn read_request(stream: &TcpStream) -> Result<Request, String> {
-    stream
-        .set_write_timeout(Some(IO_DEADLINE))
-        .map_err(|e| e.to_string())?;
-    let deadline = Deadline {
-        stream,
-        until: Instant::now() + IO_DEADLINE,
-    };
-    let mut r = BufReader::new(deadline.take(64 * 1024));
-    let mut line = String::new();
-    r.read_line(&mut line).map_err(|e| e.to_string())?;
-    let mut parts = line.split_whitespace();
-    let (method, path) = (
-        parts.next().unwrap_or_default().to_string(),
-        parts.next().unwrap_or_default().to_string(),
-    );
-    let mut headers = Vec::new();
-    loop {
-        let mut h = String::new();
-        if r.read_line(&mut h).map_err(|e| e.to_string())? == 0 || h.trim().is_empty() {
-            break;
-        }
-        if let Some((k, v)) = h.split_once(':') {
-            headers.push((k.trim().to_string(), v.trim().to_string()));
-        }
-    }
-    let len: usize = headers
-        .iter()
-        .find(|(k, _)| k.eq_ignore_ascii_case("content-length"))
-        .and_then(|(_, v)| v.parse().ok())
-        .unwrap_or(0)
-        .min(16 * 1024);
-    let mut body = vec![0; len];
-    r.read_exact(&mut body).map_err(|e| e.to_string())?;
-    Ok(Request {
-        method,
-        path,
-        headers,
-        body,
-    })
-}
-
-pub(crate) fn respond(mut s: &TcpStream, status: &str, ctype: &str, extra: &str, body: &[u8]) {
-    let head = format!(
-        "HTTP/1.1 {status}\r\nContent-Type: {ctype}\r\nContent-Length: {}\r\nCache-Control: no-store\r\nX-Frame-Options: DENY\r\nReferrer-Policy: no-referrer\r\nConnection: close\r\n{extra}\r\n",
-        body.len()
-    );
-    let _ = s.write_all(head.as_bytes());
-    let _ = s.write_all(body);
-    let _ = s.flush();
-}
-
-pub(crate) fn plain(s: &TcpStream, status: &str, msg: &str) {
-    respond(s, status, "text/plain; charset=utf-8", "", msg.as_bytes());
-}
+pub(crate) const IO_DEADLINE: Duration = Duration::from_secs(5);
 
 impl View {
     fn handle(&mut self, stream: TcpStream, driver: &mut dyn Driver) -> Result<(), String> {
-        let req = read_request(&stream)?;
+        let _ = stream.set_write_timeout(Some(IO_DEADLINE));
+        let Some(req) = Request::read(&stream, IO_DEADLINE, MAX_BODY) else {
+            return Ok(());
+        };
         // Only this loopback server, by name: no DNS rebinding.
-        let host_ok = req.header("host").is_some_and(|h| {
-            h == format!("127.0.0.1:{}", self.port) || h == format!("localhost:{}", self.port)
-        });
-        if !host_ok {
+        if !req.is_for(self.port) {
             plain(&stream, "400 Bad Request", "wrong Host");
             return Ok(());
         }
         // Only the live view's own page may post (no cross-site requests).
-        if let Some(o) = req.header("origin")
-            && o != format!("http://127.0.0.1:{}", self.port)
-            && o != format!("http://localhost:{}", self.port)
-        {
+        if req.is_foreign(self.port) {
             plain(&stream, "403 Forbidden", "foreign Origin");
             return Ok(());
         }
@@ -332,7 +223,8 @@ impl View {
             },
             ("POST", "/input") => {
                 let v: serde_json::Value =
-                    serde_json::from_slice(&req.body).unwrap_or(serde_json::Value::Null);
+                    serde_json::from_slice(req.body.as_deref().unwrap_or_default())
+                        .unwrap_or(serde_json::Value::Null);
                 let actions: Vec<Action> = if let Some([x, y]) = v
                     .get("click")
                     .and_then(serde_json::Value::as_array)

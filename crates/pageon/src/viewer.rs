@@ -17,7 +17,8 @@ use std::time::{Duration, Instant};
 use serde_json::{Value, json};
 
 use crate::Effect;
-use crate::takeover::{Request, plain, read_request, respond, token};
+use crate::loopback::{Request, plain, respond, token};
+use crate::takeover::{IO_DEADLINE, MAX_BODY};
 
 /// Steps kept (the oldest go first).
 const MAX_STEPS: usize = 1000;
@@ -290,11 +291,11 @@ impl Inner {
     }
 
     fn handle(&self, stream: &TcpStream) -> Result<(), String> {
-        let req = read_request(stream)?;
-        let own = |h: &str| {
-            h == format!("127.0.0.1:{}", self.port) || h == format!("localhost:{}", self.port)
+        let _ = stream.set_write_timeout(Some(IO_DEADLINE));
+        let Some(req) = Request::read(stream, IO_DEADLINE, MAX_BODY) else {
+            return Ok(());
         };
-        if !req.header("host").is_some_and(own) {
+        if !req.is_for(self.port) {
             plain(stream, "400 Bad Request", "wrong Host");
             return Ok(());
         }
@@ -386,10 +387,7 @@ impl Inner {
         if req.header("x-pageon-token") != Some(self.page_token.as_str()) {
             return Some("missing or wrong page token");
         }
-        if let Some(o) = req.header("origin")
-            && o != format!("http://127.0.0.1:{}", self.port)
-            && o != format!("http://localhost:{}", self.port)
-        {
+        if req.is_foreign(self.port) {
             return Some("foreign Origin");
         }
         None
@@ -429,7 +427,8 @@ impl Inner {
 
     #[allow(clippy::disallowed_methods)] // reject late replies even before the waiter wakes
     fn decide(&self, stream: &TcpStream, req: &Request) {
-        let v: Value = serde_json::from_slice(&req.body).unwrap_or(Value::Null);
+        let v: Value =
+            serde_json::from_slice(req.body.as_deref().unwrap_or_default()).unwrap_or(Value::Null);
         let id = v["id"].as_u64();
         let verdict = match v["verdict"].as_str() {
             Some("once") => Decision::Approved,

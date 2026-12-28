@@ -662,8 +662,6 @@ pub enum PasskeyCall {
         user_name: String,
         /// Credentials that must not exist already.
         exclude: Vec<Vec<u8>>,
-        /// SHA-256 of the client data.
-        client_data_hash: Vec<u8>,
     },
     /// `navigator.credentials.get()`: an assertion over the client data.
     Get {

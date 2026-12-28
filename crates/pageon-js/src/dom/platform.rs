@@ -3,6 +3,7 @@
 //! `TextEncoder`/`TextDecoder` (encoding_rs), `ResizeObserver` (delivered at the rendering step
 //! after IntersectionObserver), `requestIdleCallback` and the `Image`/`Option` constructors.
 
+use super::events::now;
 use html5ever::ns;
 use pageon_dom::NodeId;
 
@@ -15,11 +16,6 @@ use crate::realm::{EventData, Slot, Target};
 
 /// The largest `getRandomValues` request (WebCrypto).
 pub const MAX_RANDOM: usize = 65_536;
-
-fn now(cx: &Cx<'_, '_, '_>) -> f64 {
-    let sh = cx.realm.shared.borrow();
-    sh.now - sh.origin
-}
 
 // ----- matchMedia -----
 

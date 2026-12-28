@@ -175,7 +175,6 @@ pub(crate) fn host_call(
                     user_id: bytes(&o["user"]["id"], "user.id")?,
                     user_name: o["user"]["name"].as_str().unwrap_or_default().to_string(),
                     exclude: ids(&o["excludeCredentials"])?,
-                    client_data_hash: sha256(&cd),
                 };
                 return Ok(Some((call, cd)));
             }

@@ -1002,7 +1002,7 @@ impl Engine {
                         if e.source.is_empty() {
                             e.source = url.to_string();
                         }
-                        cx.realm.shared.borrow_mut().errors.push(e);
+                        cx.realm.shared.borrow_mut().push_error(e);
                         Err(PageErrorKind::Exception)
                     }
                     None => Ok(()),

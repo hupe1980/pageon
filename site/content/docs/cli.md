@@ -205,11 +205,11 @@ pageon crawl https://docs.example/ --external --warc         # linked sites one 
 pageon crawl https://shop.example/ --extract @schema.json    # records of every page in data.jsonl
 ```
 
-Saves one site as Markdown, politely and within limits (`--limit` 100, `--depth` 3, `--time 10m`). Crawls respect robots.txt unless you pass `--robots ignore`, and identify as `pageon-crawler`. `--profile chrome`, `--state`, `--save-state`, `--secret`, `--file`, `--passkeys` and `--replay` are refused. `--query WORDS` visits the most relevant pages first and orders the index. `--external` also saves linked pages of other sites (one hop, each with its own robots.txt). `--warc` writes a WARC/1.1 archive under `warc/`. `--extract SCHEMA` writes [records](@/docs/crawl.md#extract-records) to `data.jsonl`. Progress goes to stderr, then the summary line goes to stdout (`--json`: the summary object). When the site refused pages, the ways forward follow on stderr. See [Crawl a site](@/docs/crawl.md).
+Saves one site as Markdown, politely and within limits (`--limit` 100, `--depth` 3, `--time 10m`). Crawls respect robots.txt unless you pass `--robots ignore`, and identify as `pageon-crawler`. A crawl signs in nowhere: options for sign-ins, identity profiles and dialogs do not exist here. `--query WORDS` visits the most relevant pages first and orders the index. `--external` also saves linked pages of other sites (one hop, each with its own robots.txt). `--warc` writes a WARC/1.1 archive under `warc/`. `--extract SCHEMA` writes [records](@/docs/crawl.md#extract-records) to `data.jsonl`. Progress goes to stderr, then the summary line goes to stdout (`--json`: the summary object). When the site refused pages, the ways forward follow on stderr. See [Crawl a site](@/docs/crawl.md).
 
 ## Options shared by fetch, open, replay, mcp, cdp and workflow run
 
-`audit` takes them too, `bench` after `--`, and `crawl` all but [those it refuses](#crawl).
+`audit` takes them too, `bench` after `--`, and `crawl` those for the network, the sandbox and `--record`. `--budget` is for `fetch`, `open` and `mcp`. The `--help` of a command lists what it takes.
 
 | Option | |
 | --- | --- |

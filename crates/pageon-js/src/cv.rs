@@ -560,7 +560,7 @@ impl<'s> Cx<'_, 's, '_> {
             };
             let msg = tc.message();
             let err = crate::engine::handler_error(tc, ex, msg, inline_node);
-            self.realm.shared.borrow_mut().errors.push(err);
+            self.realm.shared.borrow_mut().push_error(err);
         }
         crate::dom::deliver_page_errors(self)?;
         Ok(None)

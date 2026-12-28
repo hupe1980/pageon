@@ -262,7 +262,7 @@ fn new_instance(cx: &mut Cx<'_, '_, '_>, ctor: &Value) -> R<Option<Obj>> {
             crate::cv::unwrap_any(cx, o.into()).map_or(Obj::Window, |(o, _)| o)
         })),
         Err(e) => {
-            cx.realm.shared.borrow_mut().errors.push(e);
+            cx.realm.shared.borrow_mut().push_error(e);
             crate::dom::deliver_page_errors(cx)?;
             Ok(None)
         }
@@ -275,7 +275,7 @@ fn report(cx: &mut Cx<'_, '_, '_>, e: Error) -> R<()> {
         return Err(Error::Terminated);
     };
     let e = crate::engine::page_error(cx.scope, e, None);
-    cx.realm.shared.borrow_mut().errors.push(e);
+    cx.realm.shared.borrow_mut().push_error(e);
     crate::dom::deliver_page_errors(cx).map(|_| ())
 }
 

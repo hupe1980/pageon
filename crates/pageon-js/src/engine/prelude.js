@@ -1,0 +1,310 @@
+(() => {
+  const host = globalThis.__pageon;
+  delete globalThis.__pageon;
+  const NativeDate = globalThis.Date;
+  const Date = function Date(...a) {
+    if (!new.target) return new NativeDate(host.now()).toString();
+    return Reflect.construct(NativeDate, a.length ? a : [host.now()], new.target === Date ? NativeDate : new.target);
+  };
+  Object.setPrototypeOf(Date, NativeDate);
+  Date.prototype = NativeDate.prototype;
+  Object.defineProperty(NativeDate.prototype, 'constructor', { value: Date, writable: true, configurable: true });
+  Date.now = () => Math.floor(host.now());
+  Date.parse = NativeDate.parse;
+  Date.UTC = NativeDate.UTC;
+  Object.defineProperty(globalThis, 'Date', { value: Date, writable: true, configurable: true });
+  // Every clock of the page tells its time, also after it moved on without the machine's.
+  const redefine = (o, k, f) => {
+    const d = Object.getOwnPropertyDescriptor(o, k);
+    if (d) Object.defineProperty(o, k, { ...d, [d.get ? 'get' : 'value']: f });
+  };
+  {
+    const P = Intl.DateTimeFormat.prototype;
+    const get = Object.getOwnPropertyDescriptor(P, 'format').get;
+    const parts = P.formatToParts;
+    const bound = new WeakMap();
+    redefine(P, 'format', Object.getOwnPropertyDescriptor({
+      get format() {
+        const native = Reflect.apply(get, this, []);
+        let f = bound.get(native);
+        if (!f) bound.set(native, f = Object.defineProperty((date) => native(date === undefined ? host.now() : date), 'name', { value: '' }));
+        return f;
+      },
+    }, 'format').get);
+    redefine(P, 'formatToParts', ({
+      formatToParts(date) { return Reflect.apply(parts, this, [date === undefined ? host.now() : date]); },
+    }).formatToParts);
+  }
+  Object.defineProperty(Math, 'random', { value: host.random, writable: true, configurable: true });
+  // WebIDL: DOMException's prototype inherits Error.prototype (`instanceof Error`, `toString`).
+  if (globalThis.DOMException) Object.setPrototypeOf(DOMException.prototype, Error.prototype);
+  // WebAuthn: options become JSON for the host (buffers as base64url); the answers are the
+  // engine's own objects. Secure pages only (the classes are gone elsewhere).
+  if (globalThis.CredentialsContainer) {
+    const b64u = (v, what) => {
+      if (!(v instanceof ArrayBuffer || ArrayBuffer.isView(v))) {
+        throw new TypeError(`${what} must be a BufferSource`);
+      }
+      const u = v instanceof ArrayBuffer ? new Uint8Array(v) : new Uint8Array(v.buffer, v.byteOffset, v.byteLength);
+      let s = '';
+      for (const x of u) s += String.fromCharCode(x);
+      return btoa(s).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+    };
+    const unb64u = (s) => {
+      const t = String(s).replace(/-/g, '+').replace(/_/g, '/');
+      const bin = atob(t + '==='.slice((t.length + 3) % 4));
+      const u = new Uint8Array(bin.length);
+      for (let i = 0; i < bin.length; i++) u[i] = bin.charCodeAt(i);
+      return u.buffer;
+    };
+    const descriptors = (list, what) => Array.from(list || [], (d) => ({ type: d.type, id: b64u(d.id, what) }));
+    const passkey = host.passkey;
+    const containerMethods = {
+      create(options = {}) {
+        if (!(this instanceof CredentialsContainer)) throw new TypeError('Illegal invocation');
+        const pk = options && options.publicKey;
+        if (!pk) return Promise.reject(new DOMException('Only public key credentials are supported.', 'NotSupportedError'));
+        let json;
+        try {
+          json = JSON.stringify({
+            rp: { id: pk.rp && pk.rp.id, name: pk.rp && pk.rp.name },
+            user: { id: b64u(pk.user.id, 'user.id'), name: pk.user.name, displayName: pk.user.displayName },
+            challenge: b64u(pk.challenge, 'challenge'),
+            pubKeyCredParams: Array.from(pk.pubKeyCredParams || [], (p) => ({ type: p.type, alg: p.alg })),
+            excludeCredentials: descriptors(pk.excludeCredentials, 'excludeCredentials id'),
+          });
+        } catch (e) {
+          return Promise.reject(e);
+        }
+        return passkey('create', json);
+      },
+      get(options = {}) {
+        if (!(this instanceof CredentialsContainer)) throw new TypeError('Illegal invocation');
+        const pk = options && options.publicKey;
+        if (!pk) return Promise.reject(new DOMException('Only public key credentials are supported.', 'NotSupportedError'));
+        let json;
+        try {
+          json = JSON.stringify({
+            challenge: b64u(pk.challenge, 'challenge'),
+            rpId: pk.rpId,
+            allowCredentials: descriptors(pk.allowCredentials, 'allowCredentials id'),
+            mediation: options.mediation,
+          });
+        } catch (e) {
+          return Promise.reject(e);
+        }
+        return passkey('get', json);
+      },
+    };
+    for (const name of ['create', 'get']) {
+      Object.defineProperty(CredentialsContainer.prototype, name, { value: containerMethods[name], writable: true, configurable: true });
+    }
+    const enc = (b) => b64u(b, 'buffer');
+    const credentialMethods = {
+      getClientExtensionResults() { return {}; },
+      toJSON() {
+        const r = this.response;
+        const response = { clientDataJSON: enc(r.clientDataJSON) };
+        if (r instanceof AuthenticatorAttestationResponse) {
+          Object.assign(response, {
+            attestationObject: enc(r.attestationObject),
+            authenticatorData: enc(r.getAuthenticatorData()),
+            transports: r.getTransports(),
+            publicKeyAlgorithm: r.getPublicKeyAlgorithm(),
+            publicKey: enc(r.getPublicKey()),
+          });
+        } else {
+          Object.assign(response, {
+            authenticatorData: enc(r.authenticatorData),
+            signature: enc(r.signature),
+            userHandle: r.userHandle ? enc(r.userHandle) : undefined,
+          });
+        }
+        return { id: this.id, rawId: enc(this.rawId), response, authenticatorAttachment: this.authenticatorAttachment, clientExtensionResults: {}, type: this.type };
+      },
+    };
+    for (const name of ['getClientExtensionResults', 'toJSON']) {
+      Object.defineProperty(PublicKeyCredential.prototype, name, { value: credentialMethods[name], writable: true, configurable: true });
+    }
+    const statics = {
+      parseCreationOptionsFromJSON(o) {
+        return { ...o, challenge: unb64u(o.challenge), user: { ...o.user, id: unb64u(o.user.id) },
+          excludeCredentials: Array.from(o.excludeCredentials || [], (d) => ({ ...d, id: unb64u(d.id) })) };
+      },
+      parseRequestOptionsFromJSON(o) {
+        return { ...o, challenge: unb64u(o.challenge),
+          allowCredentials: Array.from(o.allowCredentials || [], (d) => ({ ...d, id: unb64u(d.id) })) };
+      },
+    };
+    for (const name of Object.keys(statics)) {
+      Object.defineProperty(PublicKeyCredential, name, { value: statics[name], writable: true, configurable: true });
+    }
+  }
+  // Web Animations, text tracks, the scheduler and sendBeacon: loaded on first use (see platform.js).
+  {
+    const fetch0 = globalThis.fetch;
+    let loaded = false;
+    const load = () => { if (!loaded) { loaded = true; host.platform()(fetch0, svg); } };
+    const box = ['x', 'y', 'width', 'height'];
+    // The animated attributes of SVG elements.
+    const svg = {
+      SVGElement: ['className'],
+      SVGGraphicsElement: ['transform'],
+      SVGSVGElement: [...box, 'viewBox'],
+      SVGRectElement: [...box, 'rx', 'ry'],
+      SVGCircleElement: ['cx', 'cy', 'r'],
+      SVGEllipseElement: ['cx', 'cy', 'rx', 'ry'],
+      SVGLineElement: ['x1', 'y1', 'x2', 'y2'],
+      SVGUseElement: [...box, 'href'],
+      SVGImageElement: [...box, 'href'],
+      SVGForeignObjectElement: box,
+      SVGSymbolElement: ['viewBox'],
+      SVGAElement: ['href'],
+      SVGPolylineElement: ['points'],
+      SVGPolygonElement: ['points'],
+      SVGTextContentElement: ['getComputedTextLength'],
+    };
+    const lazy = (o, names, fixed) => {
+      for (const n of names) {
+        Object.defineProperty(o, n, {
+          configurable: true,
+          enumerable: o !== globalThis,
+          get() { load(); return Reflect.get(o, n, this); },
+          // A read-only attribute has no setter: frameworks ask before they assign.
+          set: fixed ? undefined : function (v) { load(); Reflect.set(o, n, v, this); },
+        });
+      }
+    };
+    if (globalThis.Element && globalThis.Document && 'performance' in globalThis) {
+      lazy(globalThis, ['Animation', 'AnimationEffect', 'KeyframeEffect', 'AnimationTimeline',
+        'DocumentTimeline', 'AnimationPlaybackEvent']);
+      lazy(Element.prototype, ['animate', 'getAnimations']);
+      lazy(Document.prototype, ['getAnimations', 'timeline']);
+    }
+    if (globalThis.SVGSVGElement) {
+      for (const [name, attrs] of Object.entries(svg)) lazy(globalThis[name].prototype, attrs, true);
+      Object.defineProperty(globalThis, 'SVGRect', { value: DOMRect, writable: true, configurable: true });
+    }
+    if (globalThis.HTMLMediaElement) {
+      lazy(globalThis, ['TextTrack', 'TextTrackList', 'TextTrackCue', 'TextTrackCueList', 'VTTCue']);
+      lazy(HTMLMediaElement.prototype, ['textTracks', 'addTextTrack']);
+      if (globalThis.HTMLTrackElement) lazy(HTMLTrackElement.prototype, ['track', 'kind', 'readyState']);
+    }
+    if (globalThis.setTimeout && globalThis.AbortController) {
+      lazy(globalThis, ['scheduler', 'Scheduler', 'TaskController', 'TaskSignal', 'TaskPriorityChangeEvent']);
+    }
+    if (globalThis.Navigator && fetch0) lazy(Navigator.prototype, ['sendBeacon']);
+  }
+  // IndexedDB: loaded on first use (see indexeddb.rs).
+  {
+    let idb = null;
+    const idbNames = ['indexedDB', 'IDBCursor', 'IDBCursorWithValue', 'IDBDatabase', 'IDBFactory',
+      'IDBIndex', 'IDBKeyRange', 'IDBObjectStore', 'IDBOpenDBRequest', 'IDBRecord', 'IDBRequest',
+      'IDBTransaction', 'IDBVersionChangeEvent'];
+    const keep = (n, v) => Object.defineProperty(globalThis, n, { value: v, writable: true, configurable: true });
+    for (const n of idbNames) {
+      Object.defineProperty(globalThis, n, {
+        configurable: true,
+        get() {
+          if (!idb) { idb = host.idb(); for (const k of idbNames) keep(k, idb[k]); }
+          return idb[n];
+        },
+        set(v) { keep(n, v); },
+      });
+    }
+  }
+  // Geometry interfaces: loaded on first use (see geometry.js).
+  {
+    const names = ['DOMPointReadOnly', 'DOMPoint', 'DOMQuad', 'DOMMatrixReadOnly', 'DOMMatrix',
+      ...(globalThis.Element ? ['WebKitCSSMatrix', 'SVGMatrix', 'SVGPoint'] : [])];
+    const settle = (n, v) => Object.defineProperty(globalThis, n, { value: v, writable: true, configurable: true });
+    let all = null;
+    for (const n of names) {
+      Object.defineProperty(globalThis, n, {
+        configurable: true,
+        get() { if (!all) { all = host.geometry(); for (const k of names) settle(k, all[k]); } return all[n]; },
+        set(v) { settle(n, v); },
+      });
+    }
+  }
+  // Streams: loaded on first use (see streams.rs).
+  let streams = null;
+  const loadStreams = () => {
+    if (streams) return streams;
+    const m = host.streams();
+    const decode = Symbol(), encode = Symbol();
+    class TextDecoderStream extends m.TransformStream {
+      constructor(label = 'utf-8', options = {}) {
+        const decoder = new TextDecoder(label, options);
+        super({
+          transform(chunk, c) { const s = decoder.decode(chunk, { stream: true }); if (s) c.enqueue(s); },
+          flush(c) { const s = decoder.decode(); if (s) c.enqueue(s); },
+        });
+        this[decode] = decoder;
+      }
+      get encoding() { return this[decode].encoding; }
+      get fatal() { return this[decode].fatal; }
+      get ignoreBOM() { return this[decode].ignoreBOM; }
+    }
+    class TextEncoderStream extends m.TransformStream {
+      constructor() {
+        const encoder = new TextEncoder();
+        super({ transform(chunk, c) { const b = encoder.encode(String(chunk)); if (b.length) c.enqueue(b); } });
+        this[encode] = encoder;
+      }
+      get encoding() { return 'utf-8'; }
+    }
+    streams = { ...m, TextDecoderStream, TextEncoderStream };
+    return streams;
+  };
+  const names = ['ReadableStream', 'ReadableStreamDefaultReader', 'ReadableStreamBYOBReader',
+    'ReadableStreamDefaultController', 'ReadableByteStreamController', 'ReadableStreamBYOBRequest',
+    'WritableStream', 'WritableStreamDefaultWriter', 'WritableStreamDefaultController',
+    'TransformStream', 'TransformStreamDefaultController', 'ByteLengthQueuingStrategy',
+    'CountQueuingStrategy', 'TextDecoderStream', 'TextEncoderStream'];
+  const settle = (n, v) => Object.defineProperty(globalThis, n, { value: v, writable: true, configurable: true });
+  for (const n of names) {
+    Object.defineProperty(globalThis, n, {
+      configurable: true,
+      get() { const m = loadStreams(); for (const k of names) settle(k, m[k]); return m[n]; },
+      set(v) { settle(n, v); },
+    });
+  }
+  // Bodies as streams, for the bindings (see dom/bodies.rs). A body is one chunk: responses
+  // arrive whole.
+  host.bodies({
+    is: (v) => streams !== null && v instanceof streams.ReadableStream,
+    make: (bytes, spent) => {
+      const s = new (loadStreams().ReadableStream)({
+        type: 'bytes',
+        start(c) { if (bytes.byteLength) c.enqueue(bytes); c.close(); },
+      });
+      if (spent) s.getReader().read();
+      return s;
+    },
+    usable: (s) => !s.locked && !s._disturbed,
+    disturbed: (s) => s._disturbed,
+    tee: (s) => s.tee(),
+    drain: async (s) => {
+      const reader = s.getReader();
+      const parts = [];
+      let n = 0;
+      for (;;) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        if (!(value instanceof Uint8Array)) throw new TypeError('Received non-Uint8Array chunk');
+        parts.push(value);
+        n += value.byteLength;
+      }
+      if (parts.length === 1) return parts[0];
+      const all = new Uint8Array(n);
+      n = 0;
+      for (const p of parts) { all.set(p, n); n += p.byteLength; }
+      return all;
+    },
+  });
+  if (globalThis.PerformanceObserver) {
+    const types = Object.freeze(['mark', 'measure', 'navigation']);
+    Object.defineProperty(PerformanceObserver, 'supportedEntryTypes', { get() { return types; }, configurable: true, enumerable: true });
+  }
+})();

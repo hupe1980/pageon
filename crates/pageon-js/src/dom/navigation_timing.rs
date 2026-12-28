@@ -2,6 +2,7 @@
 //! `navigation` entry, on the virtual clock. The network takes no page time, so its points are
 //! the time origin; the document's points are when its state changed and its events fired.
 
+use super::events::now;
 use crate::cv::{Cx, Obj, R, Value};
 use crate::dom::timing::{Entry, hand_to_observers};
 use crate::generated::Iface;
@@ -19,11 +20,6 @@ pub struct Milestones {
 
 /// The clock's first step after the origin, at the resolution browsers show.
 const FIRST: f64 = 0.1;
-
-fn now(cx: &Cx<'_, '_, '_>) -> f64 {
-    let sh = cx.realm.shared.borrow();
-    sh.now - sh.origin
-}
 
 /// Notes a `readyState`.
 pub(crate) fn state(m: &mut Milestones, state: &str, now: f64) {

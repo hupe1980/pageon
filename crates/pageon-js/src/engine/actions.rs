@@ -1,0 +1,478 @@
+//! What a person does: pointer, keyboard, forms, clipboard and scrolling.
+
+use super::*;
+
+impl Engine {
+    /// Runs one input task (`f` gets the realm's call context) under the time limit, with a
+    /// microtask checkpoint; `None` if the realm is gone or the engine is exhausted.
+    pub(super) fn input<T>(
+        &mut self,
+        realm: usize,
+        what: &str,
+        f: impl FnOnce(&mut Cx<'_, '_, '_>) -> crate::cv::R<T>,
+    ) -> Option<T> {
+        if self.exhausted() || realm >= self.realms.len() {
+            return None;
+        }
+        let _c = crate::realm::cause("input");
+        let (out, fired) = self.guarded(|e| e.with_cx(realm, f));
+        self.terminated(fired, what);
+        out.and_then(Result::ok)
+    }
+
+    /// Records a user activation (HTML's transient activation): trusted clicks, keys and
+    /// selections.
+    pub(super) fn activate(&self, realm: usize) {
+        let now = {
+            let sh = self.shared.borrow();
+            sh.now - sh.origin
+        };
+        if let Some(r) = self.realm(realm) {
+            let mut st = r.st.borrow_mut();
+            st.history.activated_at = Some(now);
+            st.history.opened_window = false;
+        }
+    }
+
+    /// A trusted click on an element, at `point` (viewport coordinates; default its centre):
+    /// pointer, mouse, focus, click, then its default action.
+    pub fn click(&mut self, realm: usize, node: NodeId, point: Option<(f64, f64)>) {
+        self.activate(realm);
+        let _ = self.input(realm, "click", |cx| {
+            crate::dom::input::click(cx, node, point)
+        });
+    }
+
+    /// Whether `node` is an enabled file input, and whether it takes several files.
+    pub fn file_input(&self, realm: usize, node: NodeId) -> Option<bool> {
+        let r = self.realm(realm)?;
+        let dom = r.dom.borrow();
+        let n = dom.get(node)?;
+        (n.is_html("input")
+            && pageon_dom::forms::input_type(&dom, node) == "file"
+            && !pageon_dom::forms::disabled(&dom, node))
+        .then(|| n.attr("multiple").is_some())
+    }
+
+    /// The file input whose chooser the last activation opened, if any (cleared).
+    pub fn take_chooser(&mut self, realm: usize) -> Option<NodeId> {
+        self.realm(realm)?.st.borrow_mut().chooser.take()
+    }
+
+    /// Puts files into a file input as a person picking them does (`input`, `change`).
+    /// Each file is `(name, type, bytes, lastModified ms)`.
+    pub fn set_files(
+        &mut self,
+        realm: usize,
+        node: NodeId,
+        files: Vec<(String, String, Vec<u8>, i64)>,
+    ) {
+        self.activate(realm);
+        let files = files
+            .into_iter()
+            .map(|(n, t, b, m)| crate::dom::blobs::BlobData::file(n, t, b, m))
+            .collect();
+        let _ = self.input(realm, "upload", |cx| {
+            crate::dom::input::set_files(cx, node, files)
+        });
+    }
+
+    /// Run focus handlers before the caller checks the final destination of an edit.
+    pub fn focus_for_entry(&mut self, realm: usize, node: NodeId) -> bool {
+        self.activate(realm);
+        self.input(realm, "focus", |cx| {
+            crate::dom::event_target::move_focus(cx, Some(node))?;
+            Ok(cx.dom().focused() == Some(node) && crate::dom::input::takes_text(cx, node))
+        })
+        .unwrap_or(false)
+    }
+
+    /// What to write into a field whose type takes only values of one format, when `text` is
+    /// no such value: the format's name and an example.
+    pub fn malformed(
+        &self,
+        realm: usize,
+        node: NodeId,
+        text: &str,
+    ) -> Option<(&'static str, &'static str)> {
+        let r = self.realm(realm)?;
+        pageon_dom::forms::malformed(&r.dom.borrow(), node, text)
+    }
+
+    /// Whether a `<select>` takes several options.
+    pub fn takes_several(&self, realm: usize, node: NodeId) -> bool {
+        self.realm(realm).is_some_and(|r| {
+            r.dom
+                .borrow()
+                .get(node)
+                .is_some_and(|n| n.attr("multiple").is_some())
+        })
+    }
+
+    /// Replaces an editable element's text, typing it key by key.
+    pub fn type_text(&mut self, realm: usize, node: NodeId, text: &str) {
+        self.activate(realm);
+        let _ = self.input(realm, "type", |cx| {
+            crate::dom::input::type_text(cx, node, text)
+        });
+    }
+
+    /// Presses a key on the focused element.
+    pub fn press(&mut self, realm: usize, key: &str) {
+        self.activate(realm);
+        let _ = self.input(realm, "press", |cx| crate::dom::input::press(cx, key));
+    }
+
+    /// Dispatches a trusted click with the chosen button, count (1–3) and modifiers.
+    pub fn click_ex(
+        &mut self,
+        realm: usize,
+        node: NodeId,
+        point: Option<(f64, f64)>,
+        kind: crate::dom::input::ClickKind,
+    ) {
+        self.activate(realm);
+        let _ = self.input(realm, "click", |cx| {
+            crate::dom::input::click_ex(cx, node, point, kind)
+        });
+    }
+
+    /// Presses a chord (modifiers and a key) on the focused element.
+    pub fn press_chord(&mut self, realm: usize, mods: crate::dom::input::Mods, key: &str) {
+        self.activate(realm);
+        let _ = self.input(realm, "press", |cx| {
+            crate::dom::input::press_chord(cx, mods, key)
+        });
+    }
+
+    /// Holds a chord down (`repeat`: an auto-repeat `keydown`) or releases it.
+    pub fn key_hold(
+        &mut self,
+        realm: usize,
+        mods: crate::dom::input::Mods,
+        key: &str,
+        down: bool,
+        repeat: bool,
+    ) {
+        if down && !repeat {
+            self.activate(realm);
+        }
+        let _ = self.input(realm, "press", |cx| {
+            crate::dom::input::key_hold(cx, mods, key, down, repeat)
+        });
+    }
+
+    /// Replaces the whole value and fires input and change events without keystrokes.
+    pub fn fill(&mut self, realm: usize, node: NodeId, value: &str) {
+        self.activate(realm);
+        let _ = self.input(realm, "fill", |cx| crate::dom::input::fill(cx, node, value));
+    }
+
+    /// Fills a vault value and prevents copying it from the field to the clipboard.
+    pub fn fill_secret(&mut self, realm: usize, node: NodeId, value: &str) {
+        self.activate(realm);
+        let _ = self.input(realm, "fill", |cx| {
+            crate::dom::input::fill_secret(cx, node, value)
+        });
+    }
+
+    /// Gives the page the session clipboard (before an action).
+    pub fn set_clipboard(&mut self, clip: Option<crate::dom::editing::Clip>) {
+        let mut sh = self.shared.borrow_mut();
+        sh.clipboard = clip;
+        sh.clipboard_changed = false;
+    }
+
+    /// What the page put on the clipboard since [`Engine::set_clipboard`], if it changed it.
+    pub fn take_clipboard(&mut self) -> Option<Option<crate::dom::editing::Clip>> {
+        let mut sh = self.shared.borrow_mut();
+        std::mem::take(&mut sh.clipboard_changed).then(|| sh.clipboard.clone())
+    }
+
+    /// Selects the first occurrence of `text` and returns false if absent.
+    pub fn select_text(&mut self, realm: usize, node: NodeId, text: &str) -> bool {
+        self.activate(realm);
+        self.input(realm, "select", |cx| {
+            crate::dom::input::select_text(cx, node, text)
+        })
+        .unwrap_or(false)
+    }
+
+    /// Pastes `text` (put on the clipboard first) into `node` at the end of its content, or
+    /// into the focused element; `false` when nothing editable takes it.
+    pub fn paste(&mut self, realm: usize, node: Option<NodeId>, text: &str) -> bool {
+        self.activate(realm);
+        self.input(realm, "paste", |cx| {
+            if let Some(n) = node {
+                crate::dom::event_target::move_focus(cx, Some(n))?;
+                crate::dom::editing::caret_to_end(cx, n)?;
+            }
+            let focused = cx.dom().focused();
+            let editable = focused.is_some_and(|f| crate::dom::input::editable(cx, f).is_some());
+            crate::dom::input::paste_text(cx, text)?;
+            Ok(editable)
+        })
+        .unwrap_or(false)
+    }
+
+    /// Whether `node` is a `<select>`.
+    pub fn is_select(&self, realm: usize, node: NodeId) -> bool {
+        self.realm(realm).is_some_and(|r| {
+            r.dom
+                .borrow()
+                .get(node)
+                .is_some_and(|n| n.is_html("select"))
+        })
+    }
+
+    /// The start of an element's text, at most `max` characters.
+    pub fn text_start(&self, realm: usize, node: NodeId, max: usize) -> String {
+        self.realm(realm).map_or_else(String::new, |r| {
+            let t = r.dom.borrow().text(node);
+            pageon_agent_text(&t, max)
+        })
+    }
+
+    /// The focused element of a realm, if any.
+    pub fn focused(&self, realm: usize) -> Option<NodeId> {
+        self.realm(realm).and_then(|r| r.dom.borrow().focused())
+    }
+
+    /// Whether the focused element of a realm takes text.
+    pub fn focused_editable(&mut self, realm: usize) -> bool {
+        self.focused(realm)
+            .is_some_and(|f| self.editable(realm, f).is_some())
+    }
+
+    /// Types text at the end of the focused element; `false` when nothing editable is focused.
+    pub fn type_focused(&mut self, realm: usize, text: &str) -> bool {
+        self.activate(realm);
+        self.input(realm, "type", |cx| {
+            crate::dom::input::type_focused(cx, text)
+        })
+        .unwrap_or(false)
+    }
+
+    /// Selects the options of a `<select>` by value or label; returns the values that matched
+    /// no option (then nothing changed).
+    pub fn select(&mut self, realm: usize, node: NodeId, values: &[String]) -> Vec<String> {
+        self.activate(realm);
+        self.input(realm, "select", |cx| {
+            crate::dom::input::select(cx, node, values)
+        })
+        .unwrap_or_default()
+    }
+
+    /// The option labels of a `<select>`.
+    pub fn option_labels(&mut self, realm: usize, node: NodeId) -> Vec<String> {
+        self.with_cx(realm, |cx| crate::dom::input::option_labels(cx, node))
+            .unwrap_or_default()
+    }
+
+    /// Scrolls `node` into view through every scroll container (centred, if it is not fully
+    /// visible already): what a person does before acting on it. Returns whether anything moved.
+    /// `centre`: also when it is visible (something may lie over it where it is).
+    pub fn scroll_into_view(&mut self, realm: usize, node: NodeId, centre: bool) -> bool {
+        self.input(realm, "scroll", |cx| {
+            Ok(crate::dom::scroll::into_view(
+                cx, node, "center", "center", !centre,
+            ))
+        })
+        .unwrap_or(false)
+    }
+
+    /// A user scroll by the wheel: a trusted `wheel` event at `point` (default: the centre of
+    /// `target`, else the last pointer position, else the viewport's centre), then — unless the
+    /// page cancels it — `amount` on the innermost scroller from `target` (or what is under
+    /// the point) that can move that way, ending at the viewport.
+    pub fn wheel(
+        &mut self,
+        realm: usize,
+        point: Option<(f64, f64)>,
+        target: Option<NodeId>,
+        amount: Amount,
+    ) -> Wheeled {
+        self.input(realm, "wheel", |cx| {
+            let p = point
+                .or_else(|| {
+                    target.and_then(|t| {
+                        cx.realm.layout().client_rect(t).map(|r| {
+                            (
+                                f64::from(r.x + r.width / 2.0),
+                                f64::from(r.y + r.height / 2.0),
+                            )
+                        })
+                    })
+                })
+                .or_else(|| cx.st().scroll.pointer);
+            let p = p.unwrap_or_else(|| {
+                let v = cx.st().viewport;
+                (f64::from(v.width) / 2.0, f64::from(v.height) / 2.0)
+            });
+            crate::dom::scroll::wheel(cx, p, target, amount)
+        })
+        .unwrap_or(Wheeled::AtEnd)
+    }
+
+    /// Scrolls to a URL fragment (after a load whose URL has one). Returns whether it moved.
+    pub fn scroll_to_fragment(&mut self, realm: usize, fragment: &str) -> bool {
+        self.input(realm, "scroll", |cx| {
+            Ok(crate::dom::scroll::to_fragment(cx, fragment))
+        })
+        .unwrap_or(false)
+    }
+
+    /// The scroll offset of the viewport (`None`) or of a scroll container.
+    pub fn scroll_offset(&mut self, realm: usize, target: Option<NodeId>) -> (f64, f64) {
+        self.with_cx(realm, |cx| {
+            let s = target.map_or(Scroller::Viewport, |t| {
+                crate::dom::scroll::scroller_of(cx, t)
+            });
+            crate::dom::scroll::offset(cx, s)
+        })
+        .unwrap_or_default()
+    }
+
+    /// The realm's scroll positions: the viewport's, and scroll containers' (`(node, x, y)`).
+    pub fn scroll_state(&self, realm: usize) -> ((f64, f64), ScrollOffsets) {
+        self.realms.get(realm).map_or_else(Default::default, |r| {
+            let st = r.1.st.borrow();
+            (
+                st.scroll.viewport,
+                st.scroll
+                    .elements
+                    .iter()
+                    .map(|(&k, &(x, y))| (k, x, y))
+                    .collect(),
+            )
+        })
+    }
+
+    /// Moves the pointer onto an element (at `point`; default its centre).
+    pub fn hover(&mut self, realm: usize, node: NodeId, point: Option<(f64, f64)>) {
+        let _ = self.input(realm, "hover", |cx| {
+            crate::dom::input::hover(cx, node, point)
+        });
+    }
+
+    /// Presses the pointer's button on an element at `point` (a trusted press).
+    pub fn pointer_down(&mut self, realm: usize, node: NodeId, point: (f64, f64)) {
+        self.activate(realm);
+        let _ = self.input(realm, "pointerdown", |cx| {
+            crate::dom::input::pointer_down(cx, node, point)
+        });
+    }
+
+    /// Moves the pointer onto an element at `point`; with the button held from a draggable
+    /// element, HTML drag and drop starts. With `intercept`, a drag that starts is not run:
+    /// its data is returned (CDP drag interception).
+    pub fn pointer_move(
+        &mut self,
+        realm: usize,
+        node: NodeId,
+        point: (f64, f64),
+        intercept: bool,
+    ) -> Option<Vec<(String, String)>> {
+        self.input(realm, "pointermove", |cx| {
+            crate::dom::input::pointer_move(cx, node, point, intercept)
+        })
+        .flatten()
+    }
+
+    /// Releases the pointer's button on an element at `point` (a drop, if dragging).
+    pub fn pointer_up(&mut self, realm: usize, node: NodeId, point: (f64, f64)) -> Dragged {
+        self.activate(realm);
+        self.input(realm, "pointerup", |cx| {
+            crate::dom::input::pointer_up(cx, node, point)
+        })
+        .unwrap_or_default()
+    }
+
+    /// Whether the pointer's button is held (or a drag is in progress) in a realm.
+    pub fn pressed(&self, realm: usize) -> bool {
+        self.realm(realm).is_some_and(|r| {
+            let st = r.st.borrow();
+            st.pressed.is_some() || st.drag.is_some()
+        })
+    }
+
+    /// A trusted drag between two nodes. None means the gesture was interrupted.
+    pub fn drag(
+        &mut self,
+        realm: usize,
+        from: NodeId,
+        to: NodeId,
+        start: Option<(f64, f64)>,
+        end: Option<(f64, f64)>,
+    ) -> Option<Dragged> {
+        self.activate(realm);
+        self.input(realm, "drag", |cx| {
+            crate::dom::input::drag(cx, from, to, start, end)
+        })
+        .flatten()
+    }
+
+    /// A step of a drag a CDP client drives (`Input.dispatchDragEvent`).
+    pub fn drag_from_client(
+        &mut self,
+        realm: usize,
+        node: NodeId,
+        point: (f64, f64),
+        kind: DragKind,
+        items: Vec<(String, String)>,
+    ) -> Dragged {
+        self.input(realm, "drag", |cx| {
+            crate::dom::input::drag_from_client(cx, node, point, kind, items)
+        })
+        .unwrap_or_default()
+    }
+
+    /// Drops files on an element (a drop zone).
+    pub fn drop_files(
+        &mut self,
+        realm: usize,
+        node: NodeId,
+        files: Vec<(String, String, Vec<u8>, i64)>,
+    ) -> Dragged {
+        self.activate(realm);
+        let files = files
+            .into_iter()
+            .map(|(n, t, b, m)| crate::dom::blobs::BlobData::file(n, t, b, m))
+            .collect();
+        self.input(realm, "drop", |cx| {
+            crate::dom::input::drop_files(cx, node, files)
+        })
+        .unwrap_or_default()
+    }
+
+    /// Whether an element (or an ancestor) listens for `drop`.
+    pub fn drop_zone(&mut self, realm: usize, node: NodeId) -> bool {
+        self.with_cx(realm, |cx| crate::dom::input::drop_zone(cx, node))
+            .unwrap_or(false)
+    }
+
+    /// Whether an element takes typed text: `Some(true)` for form fields, `Some(false)` for
+    /// `contenteditable`, `None` otherwise.
+    pub fn editable(&mut self, realm: usize, node: NodeId) -> Option<bool> {
+        self.with_cx(realm, |cx| crate::dom::input::editable(cx, node))
+            .flatten()
+    }
+
+    /// Whether [`Self::type_text`] writes the element: it is editable, a slider or a colour.
+    pub fn takes_text(&mut self, realm: usize, node: NodeId) -> bool {
+        self.with_cx(realm, |cx| crate::dom::input::takes_text(cx, node))
+            .unwrap_or(false)
+    }
+
+    /// When focus last moved in a realm, if an element there still holds it (else 0).
+    pub fn focus_seq(&self, realm: usize) -> u64 {
+        self.realm(realm).map_or(0, |r| {
+            let st = r.st.borrow();
+            if r.dom.borrow().focused().is_some() {
+                st.focus_seq
+            } else {
+                0
+            }
+        })
+    }
+}

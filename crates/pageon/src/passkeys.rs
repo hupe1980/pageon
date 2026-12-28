@@ -143,7 +143,6 @@ impl<E: Env> Passkeys<E> {
         user_id: &[u8],
         user_name: &str,
         exclude: &[Vec<u8>],
-        client_data_hash: &[u8],
     ) -> Result<PasskeyReply, NetError> {
         if let Some(refused) = rp_refusal(origin, rp_id) {
             return Ok(refused);
@@ -184,7 +183,6 @@ impl<E: Env> Passkeys<E> {
             .map_err(|e| NetError::Io(e.to_string()))?
             .as_bytes()
             .to_vec();
-        let _ = client_data_hash;
         let created_ms = self.inner.now_ms().unwrap_or(0);
         {
             let mut store = self.store.borrow_mut();
@@ -431,8 +429,7 @@ impl<E: Env> Env for Passkeys<E> {
                 user_id,
                 user_name,
                 exclude,
-                client_data_hash,
-            } => self.create(origin, rp_id, user_id, user_name, exclude, client_data_hash),
+            } => self.create(origin, rp_id, user_id, user_name, exclude),
             PasskeyCall::Get {
                 origin,
                 rp_id,
