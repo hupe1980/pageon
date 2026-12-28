@@ -78,6 +78,15 @@ pub(crate) fn stream_bytes(doc: &Document, o: &Object, limit: usize) -> Option<V
     }
 }
 
+/// The most a stream that failed to decode can have cost: Deflate makes at most 1,032 bytes
+/// from one.
+pub(crate) fn wasted(doc: &Document, o: &Object, limit: usize) -> usize {
+    match resolve(doc, o) {
+        Object::Stream(s) => s.content.len().saturating_mul(1032).min(limit),
+        _ => 0,
+    }
+}
+
 /// A rectangle `[x0 y0 x1 y1]`, normalised so `x0 <= x1` and `y0 <= y1`.
 pub(crate) fn rect(doc: &Document, o: &Object) -> Option<[f64; 4]> {
     let Object::Array(a) = resolve(doc, o) else {

@@ -82,7 +82,7 @@ fn websocket_live_recorded_and_replayed() {
 
 fn websocket_live_recorded_and_replayed_with(new_live: fn() -> Live) {
     let url = echo_server();
-    let ws = || StreamKind::WebSocket { protocols: vec![] };
+    let ws = || StreamKind::WebSocket;
     let rec = Recording::new(new_live());
     // The private network is refused unless allowed.
     assert!(matches!(
@@ -127,6 +127,62 @@ fn websocket_live_recorded_and_replayed_with(new_live: fn() -> Live) {
         open(&replay, &url, false, ws()),
         Err(NetError::ReplayMiss(_))
     ));
+}
+
+/// The page's close reaches the server as a close frame, and the server's answer the page.
+#[test]
+fn a_close_is_a_handshake() {
+    let l = TcpListener::bind("127.0.0.1:0").unwrap_or_else(|e| panic!("{e}"));
+    let port = l.local_addr().map(|a| a.port()).unwrap_or_default();
+    let (seen, got) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        let Ok((s, _)) = l.accept() else { return };
+        let Ok(mut ws) = tungstenite::accept(s) else {
+            return;
+        };
+        if let Ok(tungstenite::Message::Close(Some(f))) = ws.read() {
+            let _ = seen.send((u16::from(f.code), f.reason.to_string()));
+        }
+        while ws.read().is_ok() {}
+    });
+    let env = Live::default();
+    let url = format!("ws://127.0.0.1:{port}/");
+    let id = open(&env, &url, true, StreamKind::WebSocket).unwrap_or_else(|e| panic!("{e}"));
+    env.stream(&StreamCall::Close {
+        id,
+        code: 1000,
+        reason: "bye".into(),
+    })
+    .unwrap_or_else(|e| panic!("{e}"));
+    let events = poll(&env, 0, 4000);
+    assert!(
+        matches!(events[..], [(i, StreamEvent::Closed { code: 1000, clean: true, .. })] if i == id),
+        "{events:?}"
+    );
+    let frame = got.recv_timeout(std::time::Duration::from_secs(2));
+    assert_eq!(frame, Ok((1000, "bye".to_string())));
+}
+
+/// HttpOnly cookies of a handshake are not kept in a recording.
+#[test]
+fn handshake_cookies_are_redacted_in_a_recording() {
+    for attribute in ["HttpOnly", "HttpOnly=true"] {
+        let l = TcpListener::bind("127.0.0.1:0").unwrap_or_else(|e| panic!("{e}"));
+        let port = l.local_addr().map(|a| a.port()).unwrap_or_default();
+        std::thread::spawn(move || {
+            let Ok((mut s, _)) = l.accept() else { return };
+            let _ = s.read(&mut [0; 4096]);
+            let _ = write!(
+                s,
+                "HTTP/1.1 200 OK\r\ncontent-type: text/event-stream\r\nset-cookie: sid=S3CRET; {attribute}\r\nconnection: close\r\n\r\n"
+            );
+        });
+        let rec = Recording::new(Live::default());
+        let url = format!("http://127.0.0.1:{port}/");
+        open(&rec, &url, true, StreamKind::EventSource).unwrap_or_else(|e| panic!("{e}"));
+        let log = serde_json::to_string(&rec.log()).unwrap_or_default();
+        assert!(log.contains("sid=") && !log.contains("S3CRET"), "{log}");
+    }
 }
 
 #[test]
@@ -223,7 +279,7 @@ fn connections_and_messages_are_bounded_with(new_live: fn() -> Live) {
     });
     let url = format!("ws://127.0.0.1:{port}/");
     let live = new_live();
-    let ws = || StreamKind::WebSocket { protocols: vec![] };
+    let ws = || StreamKind::WebSocket;
     let ids: Vec<u64> = (0..pageon_env::MAX_STREAMS)
         .map(|_| open(&live, &url, true, ws()).unwrap_or_else(|e| panic!("{e}")))
         .collect();
@@ -259,7 +315,7 @@ fn loopback_streams_use_only_direct_local_destinations() {
 fn loopback_streams_use_only_direct_local_destinations_with(new_live: fn() -> Live) {
     let live = new_live();
     let socket = echo_server().replace("127.0.0.1", "localhost");
-    let ws = StreamKind::WebSocket { protocols: vec![] };
+    let ws = StreamKind::WebSocket;
     for (url, kind) in [
         ("ws://10.1.2.3/", ws.clone()),
         ("http://10.1.2.3/", StreamKind::EventSource),
@@ -355,7 +411,7 @@ fn command_expiry_clips_both_handshake_waits_with(new_live: fn() -> Live) {
     use std::time::{Duration, Instant};
     for (scheme, kind) in [
         ("http", StreamKind::EventSource),
-        ("ws", StreamKind::WebSocket { protocols: vec![] }),
+        ("ws", StreamKind::WebSocket),
     ] {
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
         let url = format!("{scheme}://{}/stall", listener.local_addr().unwrap());
@@ -411,12 +467,7 @@ fn handshake_progress_cannot_renew_the_deadline_with(new_live: fn() -> Live) {
     let live = new_live();
     let start = Instant::now();
     let result = pageon_env::with_deadline(start + Duration::from_millis(300), || {
-        open(
-            &live,
-            &url,
-            true,
-            StreamKind::WebSocket { protocols: vec![] },
-        )
+        open(&live, &url, true, StreamKind::WebSocket)
     });
     let elapsed = start.elapsed();
     server.join().unwrap();
@@ -436,7 +487,7 @@ fn queued_data_spends_the_budget_even_before_poll_with(new_live: fn() -> Live) {
         let live = new_live();
         let budget = pageon_env::PayloadBudget::new(5);
         let (url, kind) = if websocket {
-            (echo_server(), StreamKind::WebSocket { protocols: vec![] })
+            (echo_server(), StreamKind::WebSocket)
         } else {
             let listener = TcpListener::bind("127.0.0.1:0").unwrap();
             let url = format!("http://{}/events", listener.local_addr().unwrap());
@@ -481,10 +532,7 @@ fn full_event_queue_pauses_reads_and_keeps_websocket_writes_live_with(new_live: 
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
         let addr = listener.local_addr().unwrap();
         let (url, kind) = if websocket {
-            (
-                format!("ws://{addr}/"),
-                StreamKind::WebSocket { protocols: vec![] },
-            )
+            (format!("ws://{addr}/"), StreamKind::WebSocket)
         } else {
             (format!("http://{addr}/"), StreamKind::EventSource)
         };
@@ -570,15 +618,7 @@ fn shutdown_wakes_a_full_websocket_without_polling() {
         });
         let live = Live::default();
         let budget = pageon_env::PayloadBudget::new(8);
-        let (id, _) = budget.scope(|| {
-            open(
-                &live,
-                &url,
-                true,
-                StreamKind::WebSocket { protocols: vec![] },
-            )
-            .unwrap()
-        });
+        let (id, _) = budget.scope(|| open(&live, &url, true, StreamKind::WebSocket).unwrap());
         let start = Instant::now();
         while budget.used() < 8 {
             assert!(start.elapsed() < Duration::from_secs(2));
@@ -621,15 +661,7 @@ fn websocket_socket_usage_with(live: Live) {
         assert_eq!(ws.read().unwrap(), Message::Pong(vec![42].into()));
     });
     let budget = pageon_env::PayloadBudget::new(0);
-    budget.scope(|| {
-        open(
-            &live,
-            &url,
-            true,
-            StreamKind::WebSocket { protocols: vec![] },
-        )
-        .unwrap()
-    });
+    budget.scope(|| open(&live, &url, true, StreamKind::WebSocket).unwrap());
     let upgrade = budget.socket_bytes();
     assert!(upgrade > 0);
     release.send(()).unwrap();
@@ -671,14 +703,7 @@ fn cancelling_a_withheld_websocket_upgrade_disconnects_the_peer_with(new_live: f
     });
     let live = new_live();
     let start = Instant::now();
-    let (result, _) = budget.scope(|| {
-        open(
-            &live,
-            &url,
-            true,
-            StreamKind::WebSocket { protocols: vec![] },
-        )
-    });
+    let (result, _) = budget.scope(|| open(&live, &url, true, StreamKind::WebSocket));
     assert!(result.is_err());
     let disconnected = peer.join().unwrap();
     assert!(
@@ -713,7 +738,7 @@ fn session_stop_disconnects_full_websockets_before_the_page_polls_with(new_live:
         });
         let live = new_live();
         let budget = pageon_env::PayloadBudget::new(8);
-        let kind = || StreamKind::WebSocket { protocols: vec![] };
+        let kind = || StreamKind::WebSocket;
         budget.scope(|| open(&live, &url, true, kind()).unwrap());
         let start = Instant::now();
         while budget.used() < 8 {
@@ -755,7 +780,7 @@ fn stopped_scope_opens_no_realtime_transport_with(new_live: fn() -> Live) {
     let budget = pageon_env::PayloadBudget::new(1);
     budget.cancel();
     for (scheme, kind) in [
-        ("ws", StreamKind::WebSocket { protocols: vec![] }),
+        ("ws", StreamKind::WebSocket),
         ("http", StreamKind::EventSource),
     ] {
         let url = format!("{scheme}://{}/", listener.local_addr().unwrap());

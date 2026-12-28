@@ -104,6 +104,9 @@ pub struct Proxy {
     http: Option<Server>,
     https: Option<Server>,
     no_proxy: Vec<String>,
+    /// Why a proxy variable cannot be used: every request it stands for fails, none goes
+    /// direct.
+    invalid: [Option<String>; 2],
 }
 
 impl Proxy {
@@ -114,6 +117,7 @@ impl Proxy {
             http: Some(s.clone()),
             https: Some(s),
             no_proxy: Vec::new(),
+            invalid: [None, None],
         })
     }
 
@@ -134,9 +138,24 @@ impl Proxy {
         }
         .or_else(|| all.clone());
         let https = var("HTTPS_PROXY").or(all);
+        let mut invalid = [None, None];
+        let mut parse = |value: Option<String>, i: usize| {
+            let value = value?;
+            // As curl reads it: without a scheme it is an HTTP proxy.
+            let url = if value.contains("://") {
+                value
+            } else {
+                format!("http://{value}")
+            };
+            Server::parse(&url)
+                .map_err(|e| invalid[i] = Some(e.to_string()))
+                .ok()
+        };
+        let (http, https) = (parse(http, 0), parse(https, 1));
         let p = Self {
-            http: http.and_then(|u| Server::parse(&u).ok()),
-            https: https.and_then(|u| Server::parse(&u).ok()),
+            http,
+            https,
+            invalid,
             no_proxy: var("NO_PROXY")
                 .map(|v| {
                     v.split(',')
@@ -146,11 +165,11 @@ impl Proxy {
                 })
                 .unwrap_or_default(),
         };
-        (p.http.is_some() || p.https.is_some()).then_some(p)
+        (p != Self::default()).then_some(p)
     }
 
     /// The proxy for a destination, if any.
-    pub(crate) fn server(&self, https: bool, host: &str) -> Option<&Server> {
+    pub(crate) fn server(&self, https: bool, host: &str) -> Result<Option<&Server>, Error> {
         let host = host
             .trim_start_matches('[')
             .trim_end_matches(']')
@@ -161,13 +180,15 @@ impl Proxy {
             .iter()
             .any(|n| n == "*" || host == *n || host.ends_with(&format!(".{n}")))
         {
-            return None;
+            return Ok(None);
         }
-        if https {
-            self.https.as_ref()
-        } else {
-            self.http.as_ref()
+        if let Some(why) = &self.invalid[usize::from(https)] {
+            return Err(Error::Network(format!(
+                "the proxy variable for {} cannot be used: {why}",
+                if https { "https" } else { "http" }
+            )));
         }
+        Ok(if https { &self.https } else { &self.http }.as_ref())
     }
 }
 
@@ -350,24 +371,34 @@ mod tests {
     #[test]
     fn parses_credentials_and_hides_them() {
         let p = Proxy::all("http://user:p%40ss@proxy.test:3128").unwrap();
-        let s = p.server(true, "example.com").unwrap();
+        let s = p.server(true, "example.com").unwrap().unwrap();
         assert_eq!((s.host.as_str(), s.port), ("proxy.test", 3128));
         assert_eq!(s.auth.as_deref(), Some("Basic dXNlcjpwQHNz"));
         assert!(!format!("{p:?}").contains("pss"));
         assert!(Proxy::all("ftp://x:1").is_err());
         let socks = Proxy::all("socks5h://u:p@proxy.test").unwrap();
-        let s = socks.server(true, "example.com").unwrap();
+        let s = socks.server(true, "example.com").unwrap().unwrap();
         assert_eq!((s.scheme, s.port), (Scheme::Socks5h, 1080));
         assert_eq!(s.user, Some(("u".into(), "p".into())));
+    }
+
+    #[test]
+    fn a_broken_proxy_variable_fails_its_requests() {
+        let p = Proxy {
+            invalid: [None, Some("unsupported proxy".into())],
+            ..Proxy::default()
+        };
+        assert!(p.server(true, "example.com").is_err());
+        assert!(matches!(p.server(false, "example.com"), Ok(None)));
     }
 
     #[test]
     fn no_proxy_matches_domains() {
         let mut p = Proxy::all("http://proxy:1").unwrap();
         p.no_proxy = vec!["internal.test".into()];
-        assert!(p.server(true, "internal.test").is_none());
-        assert!(p.server(true, "a.internal.test").is_none());
-        assert!(p.server(true, "notinternal.test").is_some());
+        assert!(p.server(true, "internal.test").unwrap().is_none());
+        assert!(p.server(true, "a.internal.test").unwrap().is_none());
+        assert!(p.server(true, "notinternal.test").unwrap().is_some());
     }
 
     #[tokio::test]

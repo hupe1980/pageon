@@ -17,6 +17,22 @@ pub(crate) fn is_query(req: &Request) -> bool {
     let Ok(url) = url::Url::parse(&req.url) else {
         return false;
     };
+    // An operation named in the address is not the one the body shows.
+    if url.query_pairs().any(|(k, _)| {
+        [
+            "query",
+            "mutation",
+            "id",
+            "documentid",
+            "doc_id",
+            "queryid",
+            "extensions",
+            "_method",
+        ]
+        .contains(&k.to_ascii_lowercase().as_str())
+    }) {
+        return false;
+    }
     let path: Vec<&str> = url.path().split('/').skip(1).collect();
     let algolia = url
         .domain()
@@ -221,6 +237,19 @@ mod tests {
             assert!(req.is_write(), "{body}");
         }
         let ask = r#"{"query":"{a}"}"#;
+        for address in [
+            "https://shop.test/graphql?query=mutation%7Bpay%7D",
+            "https://shop.test/graphql?Query=x",
+            "https://shop.test/orders/5?_method=DELETE",
+        ] {
+            assert!(
+                post(address, "application/json", ask).is_write(),
+                "{address}"
+            );
+        }
+        // Naming the operation of the body for a log is common.
+        let named = "https://shop.test/graphql?operationName=Find";
+        assert!(!post(named, "application/json", ask).is_write());
         for content_type in ["text/plain", "", "text/plain;a=application/json"] {
             assert!(post("https://shop.test/graphql", content_type, ask).is_write());
         }

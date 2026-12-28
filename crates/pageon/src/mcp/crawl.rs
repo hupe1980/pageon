@@ -120,7 +120,10 @@ pub(super) fn call(
         let e = crate::ActionError::Schema(e);
         return super::tool_error(e.kind(), e.to_string(), e.guidance_for(surface));
     }
-    let start = crate::resolve_target(url);
+    let start = match crate::load::resolve_input(url, false) {
+        Ok(s) => s,
+        Err(e) => return error(e.to_string(), "give an http(s) URL"),
+    };
     let Ok(parsed) = url::Url::parse(&start) else {
         return error(format!("{url}: not a URL"), "give an http(s) URL");
     };
@@ -130,6 +133,10 @@ pub(super) fn call(
         _ => return error(format!("{url}: no host"), "give an http(s) URL"),
     }
     .replace([':', '[', ']'], "_");
+    // The host names the directory: `..` would name another one.
+    if host.chars().all(|c| c == '.') {
+        return error(format!("{url}: no host"), "give an http(s) URL");
+    }
     let int = |k: &str, default: u64| args[k].as_u64().unwrap_or(default);
     let time_s = int("time_s", 600);
     if !(1..=3600).contains(&time_s) {

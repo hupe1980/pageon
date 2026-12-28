@@ -74,6 +74,7 @@ pub(crate) enum Fix {
     Robots,
     Origin,
     Write,
+    Approve,
     Timeout,
     MaxBytes,
     Record,
@@ -107,6 +108,7 @@ impl Fix {
             Self::Private => option("--origin ORIGIN --private-network allow for a trusted app only", "for a trusted app, use Browser(origins=[\"ORIGIN\"], private_network=True)", "restrict access with Config::origin before enabling LoadOptions::allow_private_network"),
             Self::Robots => option("--robots ignore (the default) if a person directs the visit", "drop robots=\"respect\" if a person directs the visit", "leave LoadOptions::robots off if a person directs the visit"),
             Self::Write => option("--origin ORIGIN and an approver or guard for authorized writes", "for authorized writes, use Browser(origins=[\"ORIGIN\"], approve=True) or configure a guard", "pair Config::origin with Config::approver or Config::guard for authorized writes"),
+            Self::Approve => option("--approve to be asked, or --guard COMMAND to decide by program", "use Browser(approve=True) or configure a guard", "set Config::approver or Config::guard"),
             Self::Origin => option("--read-origin ORIGIN if the task needs read access", "for authorized reads, use Browser(read_origins=[\"ORIGIN\"])", "use Config::read_origin for authorized reads"),
             Self::Timeout => option("a longer --timeout, such as 60s", "use Browser(timeout_s=60) for a slow server", "adjust Config::timeout"),
             Self::MaxBytes => option("--max-bytes N", "use Browser(max_bytes=N) for a larger response", "adjust Config::max_bytes"),
@@ -212,6 +214,9 @@ impl LoadError {
             }
             Self::Blocked { reason, .. } if reason.starts_with("robots.txt") => {
                 Fix::Robots.render(surface)
+            }
+            Self::Blocked { reason, .. } if reason == crate::policy::NO_APPROVER => {
+                Fix::Approve.render(surface)
             }
             Self::Blocked { reason, .. } if reason.starts_with("policy: writes are held") => {
                 Fix::Write.render(surface)

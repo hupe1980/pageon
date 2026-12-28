@@ -7,17 +7,17 @@ seo_title = "Browser engine benchmarks: speed, tokens, MiniWoB++"
 group = "Reference"
 +++
 
-On the three fixtures below, a fresh pageon 0.8.0 process on Linux x86_64 prints a recorded page's agent view in 23 to 94 ms (median) with 34 to 81 MiB peak memory. Each section gives the command to repeat its measurement.
+On the three fixtures below, a fresh pageon 0.15.0 process on Linux x86_64 prints a recorded page's agent view in 21 to 67 ms (median) with 39 to 127 MiB peak memory.
 
 ## Startup time, memory and tokens {#offline-timings}
 
-A [CI job on Linux x86_64](https://github.com/hupe1980/pageon/actions/runs/50850553532/job/156946126737) measured pageon 0.8.0 over 11 offline replays per fixture. Times are medians and include sandbox startup.
+A [CI run on Linux x86_64](https://github.com/hupe1980/pageon/actions/runs/52184832160) measured pageon 0.15.0 over 11 offline replays per fixture. Times are medians and include sandbox startup.
 
 | Fixture | First view | Cold session | Peak RSS | View tokens |
 | --- | ---: | ---: | ---: | ---: |
-| Checkout | 22.7 ms | 24.6 ms | 34.0 MiB | 180 |
-| Long list | 94.3 ms | 118.1 ms | 67.5 MiB | 17,061 |
-| Modal cover | 34.7 ms | 37.2 ms | 80.8 MiB | 69 |
+| Checkout | 21.4 ms | 25.5 ms | 39.4 MiB | 180 |
+| Long list | 67.4 ms | 75.3 ms | 91.2 MiB | 17,061 |
+| Modal cover | 30.4 ms | 33.2 ms | 126.7 MiB | 69 |
 
 - **First view:** a fresh `pageon fetch --dump ax` process, start to exit.
 - **Cold session:** a fresh `pageon open` through its first reply.
@@ -67,7 +67,7 @@ in a fresh browser.
 
 ## Task checks
 
-[pageon 0.8.0 on Linux x86_64](https://github.com/hupe1980/pageon/actions/runs/50850553532/job/156946126737) passed all 18 offline checks twice: six tasks, each through the CLI, MCP and Python. They run scripted actions on a local test page and check the effect. Dismissing a confirmation, for example, must produce no write, and accepting it exactly one. They don’t measure a model’s ability to choose an action.
+[pageon 0.15.0 on Linux x86_64](https://github.com/hupe1980/pageon/actions/runs/52184832160) passed all 18 offline checks twice: six tasks, each through the CLI, MCP and Python. They run scripted actions on a local test page and check the effect. Dismissing a confirmation, for example, must produce no write, and accepting it exactly one. They don’t measure a model’s ability to choose an action.
 
 ```sh
 cd bench
@@ -129,16 +129,17 @@ runs, the comparison across two model families, how to read the report, and spat
 
 ## Engine conformance
 
-| Suite | Result |
-| --- | --- |
-| html5lib tree construction | 1,787/1,792, the same as html5ever's reference |
-| Web Platform Tests: roles · names | 323/323 · 562/572 |
-| WPT cookies (`http-state`) | 161/161 |
-| Native `ax` view vs the Chromium-based view | 204/204 lines on the corpus pages |
-| Layout vs Chromium (20 pages) | 98.4% of 3,247 matched boxes within 2 px, all within 8 px on every page |
-| Screenshots vs Chromium 158 | Mean SSIM 0.984 across 15 local pages |
-| MiniWoB++ task pages | 124/130 run their scripts without an error |
-| Puppeteer · Playwright · BiDi suites | pass in the sandbox and in-process |
+Run each command in the repository root.
+
+| Suite | Result | Command |
+| --- | --- | --- |
+| html5lib tree construction | 1,787/1,792, the same as html5ever's reference | `cargo test -p pageon-dom --test html5lib` |
+| Web Platform Tests: roles · names | 323/323 · 562/572 | `cargo test -p pageon-ax --test wpt -- --nocapture` |
+| WPT cookies (`http-state`) | 161/161 | `cargo test -p pageon-net --test http_state -- --nocapture` |
+| Layout vs Chromium (20 pages) | 98.4% of 3,247 matched boxes within 2 px, all within 8 px | [below](#how-accurate-is-the-layout) |
+| Screenshots vs Chromium 158 | Mean SSIM 0.985 over 16 local pages, lowest 0.941 | `cd bench && uv run --locked pageon-bench paint-parity` |
+| MiniWoB++ task pages | 129/130 start without a script error | `cargo test -p pageon --test miniwob -- --nocapture`, after `pageon-bench setup` |
+| Puppeteer · Playwright · BiDi suites | pass in the sandbox and in-process | `node --test` in `conformance/puppeteer` and `conformance/playwright` |
 
 ### How accurate is the layout?
 

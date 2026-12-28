@@ -284,11 +284,10 @@ pub(crate) async fn open(
 ) -> Result<(Io, Option<Option<String>>), Error> {
     let proxy = match route.grant {
         Grant::Loopback => None,
-        _ => t
-            .config
-            .proxy
-            .as_ref()
-            .and_then(|p| p.server(target.https, &target.host)),
+        _ => match &t.config.proxy {
+            Some(p) => p.server(target.https, &target.host)?,
+            None => None,
+        },
     };
     let (host, port, grant) = match proxy {
         // The operator chose the proxy; the proxy resolves the destination.

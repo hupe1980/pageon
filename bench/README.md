@@ -38,7 +38,7 @@ If either engine fails, the command exits nonzero and keeps the other result. Ch
 | Row | What runs |
 | --- | --- |
 | `pageon` | The defaults: an agent that says so |
-| `pageon-browser` | `--profile chrome`: Chrome 159 at every layer. `--no-browser-profile` skips it |
+| `pageon-browser` | `--profile chrome`: one Chrome 159 at the protocol layers (TLS, HTTP/2, headers, client hints). `--no-browser-profile` skips it |
 | `pageon-hidden` | With `--hidden`: also reads what a page does not show, as the harness's Chromium row does |
 | Chromium | The harness's own row, on the same host and day. `--no-chromium` skips it |
 

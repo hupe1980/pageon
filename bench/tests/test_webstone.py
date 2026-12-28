@@ -50,6 +50,16 @@ def test_every_cell_and_both_totals():
     assert "| access-restricted |" in md and "Total without access-restricted" in md
 
 
+def test_engines_are_compared_by_pairs():
+    s = webstone.summarize(ROWS, {"default": True})
+    assert s["paired"]["pageon"]["without_restricted"] == {"tasks": 2, "wins": 0, "losses": 1, "p": 1.0}
+    assert "0 won, 1 lost of 2" in webstone.markdown(s, {})
+    # 44 to 37 is chance; 40 to 10 is not.
+    assert webstone.sign_test(44, 37) > 0.5
+    assert webstone.sign_test(40, 10) < 0.001
+    assert webstone.sign_test(0, 0) == 1.0
+
+
 def test_a_non_default_run_has_no_headline():
     s = webstone.summarize(ROWS, {"default": False})
     assert not s["headline"]

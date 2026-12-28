@@ -147,6 +147,21 @@ fn local_files_load_without_network() {
     assert_eq!(code, 0, "{err}");
     assert!(out.contains("First bold paragraph."));
     assert!(err.starts_with("file://"), "{err}");
+
+    // The query and the fragment belong to the page, as a path and as a URL.
+    std::fs::write(&p, "<p>it says <script>document.querySelector('p').append(location.search + location.hash)</script>")
+        .unwrap_or_else(|e| panic!("{e}"));
+    let path = format!("{}?x=1#top", p.display());
+    for input in [path.clone(), format!("file://{path}")] {
+        let (code, out, err) = run(&["fetch", &input]);
+        assert_eq!(code, 0, "{input}: {err}");
+        assert!(out.contains("it says ?x=1#top"), "{input}: {out}");
+    }
+    // A file whose name holds the character wins.
+    let odd = dir.join("who?.html");
+    std::fs::write(&odd, "<p>an odd name").unwrap_or_else(|e| panic!("{e}"));
+    let (code, out, err) = run(&["fetch", &odd.to_string_lossy()]);
+    assert!(code == 0 && out.contains("an odd name"), "{err}");
 }
 
 #[test]

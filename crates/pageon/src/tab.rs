@@ -354,6 +354,24 @@ impl fmt::Display for Action {
     }
 }
 
+/// A viewport point as a target is written: `120,40`.
+fn point(target: &str) -> Option<(f64, f64)> {
+    let (x, y) = target.split_once(',')?;
+    Some((x.trim().parse().ok()?, y.trim().parse().ok()?))
+}
+
+impl Action {
+    /// A plain click on a ref or a viewport point (`e5`, `120,40`).
+    pub fn click(target: &str) -> Self {
+        point(target).map_or_else(|| Self::Click(target.into()), |(x, y)| Self::ClickAt(x, y))
+    }
+
+    /// The pointer moved onto a ref or a viewport point.
+    pub fn hover(target: &str) -> Self {
+        point(target).map_or_else(|| Self::Hover(target.into()), |(x, y)| Self::HoverAt(x, y))
+    }
+}
+
 impl FromStr for Action {
     type Err = String;
 
@@ -381,10 +399,7 @@ impl FromStr for Action {
                 Ok(first.to_string())
             }
         };
-        let point = || {
-            let (x, y) = first.split_once(',')?;
-            Some((x.trim().parse::<f64>().ok()?, y.trim().parse::<f64>().ok()?))
-        };
+        let point = || point(first);
         Ok(match verb.to_ascii_lowercase().as_str() {
             "click" => {
                 let at = match point() {
@@ -2082,9 +2097,7 @@ impl<'s, E: Env> Tab<'s, E> {
 
     pub(crate) fn redact(&self, mut s: String) -> String {
         for (value, handle) in self.session.secrets().iter() {
-            if !value.is_empty() && s.contains(value.as_str()) {
-                s = s.replace(value.as_str(), handle);
-            }
+            crate::secrets::hide(&mut s, value, handle);
         }
         for t in &self.challenge_tokens {
             if s.contains(t.as_str()) {

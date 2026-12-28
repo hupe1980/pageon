@@ -182,22 +182,20 @@ fn console(cx: &Cx<'_, '_, '_>, msg: String) {
 /// The handshake call of `obj`'s connection, or `None` when it failed at once (the failure
 /// is reported to the page).
 pub(crate) fn handshake(cx: &mut Cx<'_, '_, '_>, obj: u32) -> Option<StreamCall> {
-    let (url, dest, credentials, kind, last_id) = match cx.realm.st.borrow().slot(obj) {
+    let (url, dest, credentials, kind, extra) = match cx.realm.st.borrow().slot(obj) {
         Some(Slot::WebSocket(w)) if w.state == CONNECTING => (
             w.url.clone(),
             Dest::WebSocket,
             true,
-            StreamKind::WebSocket {
-                protocols: w.protocols.clone(),
-            },
-            String::new(),
+            StreamKind::WebSocket,
+            ("sec-websocket-protocol", w.protocols.join(", ")),
         ),
         Some(Slot::EventSource(s)) if s.state == CONNECTING => (
             s.url.clone(),
             Dest::EventSource,
             s.credentials,
             StreamKind::EventSource,
-            s.last_id.clone(),
+            ("last-event-id", s.last_id.clone()),
         ),
         _ => return None,
     };
@@ -212,8 +210,8 @@ pub(crate) fn handshake(cx: &mut Cx<'_, '_, '_>, obj: u32) -> Option<StreamCall>
         .stream_request(&client, &parsed, dest, credentials, now);
     match req {
         Ok(mut req) => {
-            if !last_id.is_empty() {
-                req.headers.push(("last-event-id".into(), last_id));
+            if !extra.1.is_empty() {
+                req.headers.push((extra.0.into(), extra.1));
             }
             Some(StreamCall::Open { req, kind })
         }
@@ -236,7 +234,10 @@ pub(crate) fn opened(
         Some(Slot::EventSource(s)) => (s.url.clone(), Dest::EventSource),
         _ => return None,
     };
-    let net = cx.realm.st.borrow().net.clone();
+    let (net, client) = {
+        let st = cx.realm.st.borrow();
+        (st.net.clone(), st.client.clone())
+    };
     let (id, status, headers) = match reply {
         Ok(StreamReply::Opened {
             id,
@@ -258,6 +259,15 @@ pub(crate) fn opened(
             return None;
         }
     };
+    let credentials = match cx.realm.st.borrow().slot(obj) {
+        Some(Slot::EventSource(s)) => s.credentials,
+        _ => true,
+    };
+    let now = cx.realm.shared.borrow().now as u64;
+    if let Ok(u) = Url::parse(&url) {
+        net.borrow_mut()
+            .stream_cookies(&client, &u, credentials, &headers, now);
+    }
     let header = |n: &str| {
         headers
             .iter()

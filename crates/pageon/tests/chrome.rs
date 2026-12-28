@@ -1,4 +1,4 @@
-//! The Chrome profile is one Chrome at every layer (feature `chrome`):
+//! The Chrome profile is one Chrome at the protocol layers (feature `chrome`):
 //! the TLS ClientHello's JA4, the HTTP/2 preface (Akamai fingerprint), the request headers and
 //! what scripts read all equal the pinned Chrome 159. A mismatch is a bug.
 #![cfg(feature = "chrome")]
@@ -612,7 +612,7 @@ fn websockets_are_chromes() {
         open_stream(
             &live,
             format!("wss://localhost:{port}/socket"),
-            pageon_env::StreamKind::WebSocket { protocols: vec![] },
+            pageon_env::StreamKind::WebSocket,
         )
     });
     assert_eq!(

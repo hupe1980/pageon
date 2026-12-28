@@ -15,6 +15,7 @@ pub struct Builder {
     pub fonts: Dictionary,
     pub xobjects: Dictionary,
     pub properties: Dictionary,
+    pub states: Dictionary,
     pub catalog: Dictionary,
 }
 
@@ -37,6 +38,7 @@ impl Builder {
             fonts: dictionary! { "F1" => f1, "F2" => f2 },
             xobjects: Dictionary::new(),
             properties: Dictionary::new(),
+            states: Dictionary::new(),
             catalog: Dictionary::new(),
         }
     }
@@ -86,6 +88,7 @@ impl Builder {
             "Font" => Object::Dictionary(self.fonts),
             "XObject" => Object::Dictionary(self.xobjects),
             "Properties" => Object::Dictionary(self.properties),
+            "ExtGState" => self.states.clone(),
         };
         self.doc
             .objects

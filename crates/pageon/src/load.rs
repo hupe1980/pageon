@@ -148,9 +148,29 @@ pub(crate) fn resolve_input(input: &str, files: bool) -> Result<String, LoadErro
     if !files {
         return Err(LoadError::LocalFilesOff(input.to_owned()));
     }
+    if let Some(url) = file_with_query(input) {
+        return Ok(url.into());
+    }
     std::path::absolute(path)
         .map(|p| p.to_string_lossy().into_owned())
         .map_err(|e| LoadError::Io(e.to_string()))
+}
+
+/// The `file:` URL of `page.html?x=1#top`: a file named exactly like the input wins.
+fn file_with_query(input: &str) -> Option<Url> {
+    let end = input.find(['?', '#'])?;
+    let (path, rest) = input.split_at(end);
+    if std::path::Path::new(input).exists() || !std::path::Path::new(path).exists() {
+        return None;
+    }
+    let mut url = Url::from_file_path(std::path::absolute(path).ok()?).ok()?;
+    let (query, fragment) = match rest.split_once('#') {
+        Some((q, f)) => (q, Some(f)),
+        None => (rest, None),
+    };
+    url.set_query(query.strip_prefix('?'));
+    url.set_fragment(fragment);
+    Some(url)
 }
 
 fn to_url(input: &str) -> Result<Url, LoadError> {
@@ -170,6 +190,9 @@ fn to_url(input: &str) -> Result<Url, LoadError> {
     }
     if input.contains("://") {
         return Err(invalid("malformed URL".into()));
+    }
+    if let Some(url) = file_with_query(input) {
+        return Ok(url);
     }
     let path = std::path::absolute(input).map_err(|e| invalid(e.to_string()))?;
     Url::from_file_path(&path).map_err(|()| invalid("not an absolute path".into()))

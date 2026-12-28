@@ -363,10 +363,25 @@ def _namespace(env: PageonEnv) -> dict[str, Any]:
 
         return f
 
+    def pointer(target: str, button: str, modifiers: list | tuple = (), double: bool = False) -> None:
+        # The action text, which every pageon surface reads (`click 120,40 right double ctrl`).
+        held = "+".join("ctrl" if m == "ControlOrMeta" else str(m).lower() for m in modifiers)
+        act(" ".join(w for w in ("click", target, button, "double" if double else "", held) if w))
+
     def click(bid: str, button: str = "left", modifiers: list | tuple = ()) -> None:
-        if button != "left" or modifiers:
-            raise _Unsupported("only a plain left click is supported by pageon; use click(bid)")
-        act({"Click": bid})
+        pointer(bid, button, modifiers)
+
+    def dblclick(bid: str, button: str = "left", modifiers: list | tuple = ()) -> None:
+        pointer(bid, button, modifiers, double=True)
+
+    def mouse_click(x: float, y: float, button: str = "left") -> None:
+        pointer(f"{x:g},{y:g}", button)
+
+    def mouse_dblclick(x: float, y: float, button: str = "left") -> None:
+        pointer(f"{x:g},{y:g}", button, double=True)
+
+    def mouse_move(x: float, y: float) -> None:
+        act({"HoverAt": [float(x), float(y)]})
 
     def fill(bid: str, value: str) -> None:
         act({"Type": [bid, value]})
@@ -428,7 +443,6 @@ def _namespace(env: PageonEnv) -> dict[str, Any]:
         env.chat.add_message(role="infeasible", msg=reason)
         env.infeasible_message_received = True
 
-    by_bid = "every element is reachable by its bid"
     ns: dict[str, Any] = {
         "click": click,
         "fill": fill,
@@ -438,6 +452,9 @@ def _namespace(env: PageonEnv) -> dict[str, Any]:
         "press": press,
         "keyboard_press": keyboard_press,
         "keyboard_type": keyboard_type,
+        "keyboard_insert_text": keyboard_type,
+        "keyboard_down": unsupported("keyboard_down", "use keyboard_press('Shift+a')"),
+        "keyboard_up": unsupported("keyboard_up", "use keyboard_press('Shift+a')"),
         "goto": goto,
         "go_back": go_back,
         "go_forward": go_forward,
@@ -445,7 +462,10 @@ def _namespace(env: PageonEnv) -> dict[str, Any]:
         "send_msg_to_user": send_msg_to_user,
         "report_infeasible": report_infeasible,
         "scroll": scroll,
-        "dblclick": unsupported("dblclick", "use click(bid)"),
+        "dblclick": dblclick,
+        "mouse_click": mouse_click,
+        "mouse_dblclick": mouse_dblclick,
+        "mouse_move": mouse_move,
         "focus": unsupported("focus", "use click(bid), or press(bid, key) which focuses first"),
         "drag_and_drop": drag_and_drop,
         "upload_file": upload_file,
@@ -455,19 +475,9 @@ def _namespace(env: PageonEnv) -> dict[str, Any]:
         "tab_focus": unsupported("tab_focus", "pageon environments have one tab"),
         "tab_close": unsupported("tab_close", "pageon environments have one tab; use go_back()"),
     }
-    for name in (
-        "mouse_move",
-        "mouse_up",
-        "mouse_down",
-        "mouse_click",
-        "mouse_dblclick",
-        "mouse_drag_and_drop",
-        "mouse_upload_file",
-        "keyboard_down",
-        "keyboard_up",
-        "keyboard_insert_text",
-    ):
-        ns[name] = unsupported(name, f"coordinates are not supported; {by_bid}: use click(bid)")
+    for name in ("mouse_up", "mouse_down", "mouse_drag_and_drop"):
+        ns[name] = unsupported(name, "use drag_and_drop(from_bid, to_bid)")
+    ns["mouse_upload_file"] = unsupported("mouse_upload_file", "use upload_file(bid, file)")
     return ns
 
 

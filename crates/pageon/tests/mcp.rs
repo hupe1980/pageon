@@ -2509,6 +2509,12 @@ fn crawling_through_mcp() {
         }
         notes.push(m);
     };
+    // The host names the directory, so it may not name another one.
+    for url in ["http://../", "http://./", "../guide"] {
+        let refused = s.call("browser_crawl", json!({"url": url}));
+        assert_eq!(refused["isError"], true, "{url}: {refused}");
+    }
+    assert!(!dir.with_file_name("crawl.json").exists() && !dir.join("crawl.json").exists());
     assert!(r.get("isError").is_none(), "{r}");
     let crawl = &r["structuredContent"]["crawl"];
     assert_eq!(crawl["saved"], 3, "{r}");

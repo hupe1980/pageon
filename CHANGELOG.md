@@ -6,6 +6,32 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Security
+
+- A typed secret no longer leaves its site as a WebSocket subprotocol or in a close reason. Subprotocols pass the same checks as every request header.
+- A `POST` whose address names an operation or a method (`?query=`, `?id=`, `?_method=DELETE`) is a write. Before, it could pass as a read and leave without a decision.
+- A proxy variable that cannot be read fails the request. Before, it was ignored and the request went direct.
+- Cookies that a WebSocket or EventSource handshake sets are kept, the `HttpOnly` ones in the broker only, and recordings hold them redacted.
+- What a guard, an approver or a refusal shows holds `secret://name` in place of the secret in every encoding.
+- After a person signed in during a takeover, the session counts as theirs: writes of its pages are held.
+- `fetch` with `mode: 'no-cors'` sends only headers that a form could send.
+- `browser_crawl` refuses host names that would write outside `--crawl-dir`.
+- PDF: a small file with nested forms or a large character map can no longer keep the reader busy, and text that is transparent, clipped away or covered is not given as visible.
+
+### Changed
+
+- Rust: `StreamKind::WebSocket` has no fields. The subprotocols are the request header `sec-websocket-protocol`.
+- BrowserGym: `dblclick`, `mouse_click`, `mouse_dblclick`, `mouse_move`, `keyboard_insert_text`, and `click` with a button and modifiers.
+- `pageon-bench webstone` compares engines by pairs of the same task.
+
+### Fixed
+
+- `click 120,40` and `hover 120,40` work in the shell and in `browser_click`.
+- `WebSocket.close()` closes with a handshake and `close` fires, with 1006 when the server does not answer within 5 seconds.
+- `page.html?x=1` and `file:///…/page.html?x=1` open the file.
+- A refused write to an allowed origin asks for an approver, not for the origin.
+- Preloaded addresses with `&amp;` are requested once, decoded.
+
 ## [0.15.0] - 2026-12-27
 
 ### Added

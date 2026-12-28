@@ -46,7 +46,7 @@ use std::collections::{BTreeMap, HashMap};
 use std::fmt;
 
 pub use cookie::{Cookie, SameSite};
-pub use fetch::forbidden_request_header;
+pub use fetch::{forbidden_request_header, no_cors_header};
 pub use refusal::{Refusal, RefusalKind};
 pub use robots::Robots;
 pub use state::{Item, OriginState, StorageState};
@@ -723,6 +723,18 @@ impl Net {
         now: u64,
     ) -> Result<pageon_env::Request, FetchError> {
         fetch::stream_request(self, client, url, dest, with_credentials, now)
+    }
+
+    /// Stores the cookies a realtime handshake's answer set.
+    pub fn stream_cookies(
+        &mut self,
+        client: &Client,
+        url: &Url,
+        with_credentials: bool,
+        headers: &[(String, String)],
+        now: u64,
+    ) {
+        fetch::stream_cookies(self, client, url, with_credentials, headers, now);
     }
 
     /// Logs a realtime connection's handshake or a frame (`SEND`, no status).

@@ -163,6 +163,61 @@ fn hidden_text_stays_hidden() {
     assert!(!v.contains("V1s1ble"), "ActualText replaces what it covers");
 }
 
+/// Transparent text, text outside a clip and white text on a page with thousands of fills.
+#[test]
+fn text_nobody_can_see_is_hidden() {
+    let mut b = Builder::new();
+    b.states.set("Clear", dictionary! { "ca" => 0 });
+    let content = [
+        "q /Clear gs ".into(),
+        text(72.0, 700.0, 12.0, "Transparent"),
+        "Q q 300 300 50 50 re W n ".into(),
+        text(72.0, 680.0, 12.0, "Outside the clip"),
+        "Q q 60 650 300 30 re W n ".into(),
+        text(72.0, 660.0, 12.0, "Inside the clip"),
+        "Q 0 0 0.5 rg ".into(),
+        "10 10 1 1 re f ".repeat(5000),
+        "60 590 300 30 re f 1 g ".into(),
+        text(72.0, 600.0, 12.0, "White on blue"),
+        text(72.0, 400.0, 12.0, "White on nothing"),
+    ]
+    .concat();
+    b.page(&content);
+    let d = read(&b.finish());
+    for s in ["Inside the clip", "White on blue"] {
+        assert!(visible(&d).contains(s), "{s}: {:?}", blocks(&d));
+    }
+    for s in ["Transparent", "Outside the clip", "White on nothing"] {
+        assert!(
+            !visible(&d).contains(s) && hidden(&d).contains(s),
+            "{s}: {:?}",
+            blocks(&d)
+        );
+    }
+}
+
+/// A form too large to read is unpacked once, however often a page draws it.
+#[test]
+fn a_form_past_the_limit_is_tried_once() {
+    let mut b = Builder::new();
+    let id = b.form("Big", dictionary! {}, &" ".repeat(2 << 20));
+    if let Ok(Object::Stream(s)) = b.doc.get_object_mut(id) {
+        s.compress().unwrap();
+        assert!(s.content.len() < 10_000);
+    }
+    b.page(&(text(72.0, 700.0, 12.0, "Before") + &"/Big Do ".repeat(100_000)));
+    let limits = Limits {
+        content_bytes: 1 << 20,
+        ..Limits::default()
+    };
+    #[allow(clippy::disallowed_methods)] // the time is what is tested
+    let start = std::time::Instant::now();
+    let d = pageon_pdf::read(&b.finish(), &limits).unwrap();
+    assert_eq!(d.pages[0].cut, Some(Cut::ContentBytes));
+    assert!(visible(&d).contains("Before"));
+    assert!(start.elapsed().as_secs() < 10, "{:?}", start.elapsed());
+}
+
 #[test]
 fn operator_floods_are_cut() {
     let mut b = Builder::new();

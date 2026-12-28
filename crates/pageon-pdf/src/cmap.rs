@@ -5,13 +5,16 @@ use std::collections::HashMap;
 /// Mappings kept from one CMap; a crafted CMap cannot make more.
 const MAX_ENTRIES: usize = 1 << 17;
 
+/// Code space ranges kept: real CMaps have a handful, and each glyph looks through them.
+const MAX_SPACE: usize = 256;
+
 /// A parsed ToUnicode CMap.
 #[derive(Debug, Default)]
 pub(crate) struct CMap {
     /// Code space ranges: low and high bytes of equal length.
     space: Vec<(Vec<u8>, Vec<u8>)>,
     single: HashMap<(u32, u8), String>,
-    /// `(low, high, length, first target)`: the last UTF-16 unit counts up.
+    /// `(low, high, length, first target)`, by length and low: the last UTF-16 unit counts up.
     ranges: Vec<(u32, u32, u8, Vec<u16>)>,
 }
 
@@ -127,7 +130,10 @@ impl CMap {
                     while let (Some(Tok::Hex(lo)), Some(Tok::Hex(hi))) =
                         (toks.get(i), toks.get(i + 1))
                     {
-                        if lo.len() == hi.len() && (1..=4).contains(&lo.len()) {
+                        if m.space.len() < MAX_SPACE
+                            && lo.len() == hi.len()
+                            && (1..=4).contains(&lo.len())
+                        {
                             m.space.push((lo.clone(), hi.clone()));
                         }
                         i += 2;
@@ -184,6 +190,9 @@ impl CMap {
                 _ => i += 1,
             }
         }
+        // Stable: of two ranges that start alike the first one named stays first.
+        m.ranges.sort_by_key(|(lo, _, len, _)| (*len, *lo));
+        m.ranges.dedup_by_key(|(lo, _, len, _)| (*len, *lo));
         m
     }
 
@@ -213,10 +222,15 @@ impl CMap {
         if let Some(t) = self.single.get(&(code, len)) {
             return Some(t.clone());
         }
-        let (lo, _, _, first) = self
+        // The nearest ranges that start at or before the code; a sound CMap's do not overlap.
+        let after = self
             .ranges
+            .partition_point(|(lo, _, l, _)| (*l, *lo) <= (len, code));
+        let (lo, _, _, first) = self.ranges[..after]
             .iter()
-            .find(|(lo, hi, l, _)| *l == len && (lo..=hi).contains(&&code))?;
+            .rev()
+            .take(8)
+            .find(|(_, hi, l, _)| *l == len && code <= *hi)?;
         let mut units = first.clone();
         let last = units.last_mut()?;
         *last = last.wrapping_add((code - lo) as u16);

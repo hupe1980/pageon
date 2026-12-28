@@ -1415,9 +1415,13 @@ impl<E: Env> Sandbox<E> {
         action: Action,
         person: bool,
     ) -> Result<Outcome, ActionError> {
-        // The broker's own record: the content process cannot claim the agent never acted.
+        // The broker's own record of the act; which page sends a request is the process's word.
         if action.activates() {
             self.env.note(pageon_env::Note::Acted);
+            // What a person does may sign the session in as them.
+            if person {
+                self.env.note(pageon_env::Note::Identity);
+            }
         }
         let r: Result<Result<Outcome, ActionError>, SandboxError> = self.call(Op::Act {
             tab: id,
@@ -1938,6 +1942,20 @@ fn prepare(
 ) -> Result<Scope, pageon_env::NetError> {
     serving.grant.apply(req)?;
     req.labels.retain(|l| !l.starts_with("secret:"));
+    // The transport writes the message's framing and its host; a page's scripts may not either.
+    req.headers.retain(|(k, _)| {
+        ![
+            "host",
+            "content-length",
+            "transfer-encoding",
+            "connection",
+            "upgrade",
+            "te",
+            "trailer",
+        ]
+        .iter()
+        .any(|h| k.eq_ignore_ascii_case(h))
+    });
     // A branch's reads do not make origins known: the real first request to an
     // origin keeps its `first-contact` label (and the guard's look).
     if branch {
@@ -1989,7 +2007,7 @@ fn answer<E: Env>(
                         .next()
                         .unwrap_or_else(|| Err(pageon_env::NetError::Network("no answer".into())));
                     if let (Ok(resp), Some(u)) = (&mut r, &url) {
-                        jar.take(resp, u, scope.as_ref());
+                        jar.take(&mut resp.headers, u, scope.as_ref());
                     }
                     r
                 })
@@ -2012,7 +2030,7 @@ fn answer<E: Env>(
                 }
                 Some(pageon_env::Begun::Done(mut r)) => {
                     if let (Ok(resp), Some(u)) = (&mut r, &url) {
-                        jar.take(resp, u, scope.as_ref());
+                        jar.take(&mut resp.headers, u, scope.as_ref());
                     }
                     EnvReply::Begun(Some(pageon_env::Begun::Done(r)))
                 }
@@ -2027,7 +2045,7 @@ fn answer<E: Env>(
                     return false;
                 };
                 if let (Ok(resp), Some(u)) = (r, &url) {
-                    jar.take(resp, u, scope.as_ref());
+                    jar.take(&mut resp.headers, u, scope.as_ref());
                 }
                 true
             });
@@ -2040,7 +2058,7 @@ fn answer<E: Env>(
             };
             let mut r = env.fetch(&req);
             if let (Ok(resp), Some(u)) = (&mut r, &url) {
-                jar.take(resp, u, scope.as_ref());
+                jar.take(&mut resp.headers, u, scope.as_ref());
             }
             EnvReply::Fetch(r)
         }
@@ -2128,11 +2146,14 @@ fn stream<E: Env>(
                     "a lookahead does not open realtime connections".into(),
                 ));
             }
-            prepare(&mut req, serving, jar, branch)?;
+            let (http, scope) = prepare(&mut req, serving, jar, branch)?;
             let url = req.url.clone();
-            let r = env.stream(&StreamCall::Open { req, kind });
-            if let Ok(StreamReply::Opened { id, .. }) = &r {
+            let mut r = env.stream(&StreamCall::Open { req, kind });
+            if let Ok(StreamReply::Opened { id, headers, .. }) = &mut r {
                 jar.streams.insert(*id, url);
+                if let Some(u) = &http {
+                    jar.take(headers, u, scope.as_ref());
+                }
             }
             r
         }
@@ -2170,13 +2191,6 @@ pub(crate) struct BrokerJar {
     plain: std::collections::BTreeSet<String>,
     /// The realtime connections the broker holds for the session (closed on a clear).
     streams: std::collections::BTreeMap<u64, String>,
-}
-
-/// Whether a `Set-Cookie` line has the `HttpOnly` attribute.
-fn http_only(line: &str) -> bool {
-    line.split(';')
-        .skip(1)
-        .any(|a| a.trim().eq_ignore_ascii_case("httponly"))
 }
 
 impl BrokerJar {
@@ -2237,16 +2251,16 @@ impl BrokerJar {
     /// domain and path replaces the other.
     fn take(
         &mut self,
-        resp: &mut pageon_env::Response,
+        headers: &mut Vec<(String, String)>,
         url: &url::Url,
         scope: Option<&pageon_env::CookieScope>,
     ) {
         let now = self.now;
-        resp.headers.retain_mut(|(k, v)| {
+        headers.retain_mut(|(k, v)| {
             if !k.eq_ignore_ascii_case("set-cookie") {
                 return true;
             }
-            let ours = http_only(v);
+            let ours = pageon_env::is_http_only(v);
             // Without credentials no cookie is stored, here or there.
             let Some(sc) = scope else { return !ours };
             let name = v
@@ -2888,19 +2902,25 @@ mod tests {
             .find(|(k, _)| k == "cookie")
             .map(|(_, v)| v.clone());
         assert_eq!(cookie.as_deref(), Some("theme=dark; sid=s3cr3t"));
-        // A request without cookies (credentials omitted) gets none.
-        let _ = answer(&env, &mut serving, &mut jar, false, req(None, None));
+        // A request without cookies (credentials omitted) gets none, and the content process does
+        // not frame messages.
+        let mut bare = pageon_env::Request::get("https://a.test/account");
+        for (k, v) in [
+            ("Transfer-Encoding", "chunked"),
+            ("host", "b.test"),
+            ("accept", "*/*"),
+        ] {
+            bare.headers.push((k.into(), v.into()));
+        }
+        let bare = EnvCall::Fetch(Box::new(bare));
+        let _ = answer(&env, &mut serving, &mut jar, false, bare);
         let sent = env
             .0
             .borrow()
             .last()
             .cloned()
             .unwrap_or_else(|| panic!("no request"));
-        assert!(
-            !sent.headers.iter().any(|(k, _)| k == "cookie"),
-            "{:?}",
-            sent.headers
-        );
+        assert_eq!(sent.headers, [("accept".to_string(), "*/*".to_string())]);
     }
 
     /// Neither jar shadows the other: the later cookie of a name, domain and path is the one
@@ -2920,7 +2940,7 @@ mod tests {
                 body: Vec::new(),
                 cache: pageon_env::CacheUse::Network,
             };
-            jar.take(&mut r, &url, sc);
+            jar.take(&mut r.headers, &url, sc);
             r.headers.pop().map(|(_, v)| v)
         };
         let sent = |jar: &BrokerJar, own: &str| {
@@ -2933,6 +2953,11 @@ mod tests {
         assert_eq!(set(&mut jar, "sid=S; Path=/; HttpOnly", Some(&scope)), None);
         // A script's `sid` is not sent beside it.
         assert_eq!(sent(&jar, "sid=fake; theme=dark"), "theme=dark; sid=S");
+        // With a value the attribute counts too, here as in the page's jar.
+        assert_eq!(
+            set(&mut jar, "sid=S; Path=/; HttpOnly=true", Some(&scope)),
+            None
+        );
         // Another path's cookie, or one answered without credentials, replaces nothing.
         assert!(set(&mut jar, "sid=P; Path=/account", Some(&scope)).is_some());
         assert!(set(&mut jar, "sid=N; Path=/", None).is_some());

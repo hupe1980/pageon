@@ -162,26 +162,28 @@ impl<E: Env> Secrets<E> {
 }
 
 impl<E: Env> Secrets<E> {
-    /// The secrets whose value `req` carries, with the origins each is bound to.
     /// `url` with every value handed out replaced by its handle, raw and URL-encoded.
     fn shown(&self, url: &str) -> String {
         let mut out = url.to_string();
-        for (name, v) in self.resolved.borrow().iter() {
-            if v.is_empty() {
-                continue;
-            }
-            let handle = format!("secret://{name}");
-            let form: String = url::form_urlencoded::byte_serialize(v.as_bytes()).collect();
-            let pct = form.replace('+', "%20");
-            for form in [v.clone(), form, pct] {
-                if out.contains(&form) {
-                    out = out.replace(&form, &handle);
-                }
-            }
+        let resolved = self.resolved.borrow();
+        let mut values: Vec<_> = resolved.iter().collect();
+        // The longest first: a secret that starts another must not leave its rest behind.
+        values.sort_by_key(|(_, v)| std::cmp::Reverse(v.len()));
+        for (name, v) in values {
+            hide(&mut out, v, &format!("secret://{name}"));
         }
         out
     }
 
+    fn holds_secret(&self, text: &str) -> bool {
+        let texts = [text.to_string()];
+        self.resolved
+            .borrow()
+            .iter()
+            .any(|(_, v)| carries(&texts, v))
+    }
+
+    /// The secrets whose value `req` carries, with the origins each is bound to.
     fn carried(&self, req: &Request) -> Vec<(&str, &[String])> {
         let resolved = self.resolved.borrow();
         let mut out: Vec<(&str, &[String])> = Vec::new();
@@ -207,6 +209,27 @@ const DECODE_LIMIT: usize = 1 << 20;
 
 /// The request's text in the forms a page could send a value in: raw URL, body and headers,
 /// and the URL and body percent-decoded (with and without `+` as space) and JSON-unescaped.
+/// Replaces `value` in `text` by `handle`: as it is, and as forms, `encodeURIComponent` and
+/// the URL parser write it.
+pub(crate) fn hide(text: &mut String, value: &str, handle: &str) {
+    if value.is_empty() {
+        return;
+    }
+    let form: String = url::form_urlencoded::byte_serialize(value.as_bytes()).collect();
+    let spaced = form.replace('+', "%20");
+    // What `encodeURIComponent` leaves as it is, beyond a form's `*-._`.
+    let component = ["!", "'", "(", ")", "~"]
+        .iter()
+        .fold(spaced.clone(), |s, c| {
+            s.replace(&format!("%{:02X}", c.as_bytes()[0]), c)
+        });
+    for form in [value, &form, &spaced, &component] {
+        if text.contains(form) {
+            *text = text.replace(form, handle);
+        }
+    }
+}
+
 fn haystacks(req: &Request) -> Vec<String> {
     let body = String::from_utf8_lossy(&req.body).into_owned();
     let mut out = vec![
@@ -395,13 +418,13 @@ impl<E: Env> Env for Secrets<E> {
         self.inner.arrivals(now_ms, wait_ms)
     }
 
-    /// A connection's URL and every frame are checked like a request's URL and body.
     fn preconnect(&self, req: &Request) {
         if let Ok(checked) = self.checked(req) {
             self.inner.preconnect(checked.as_ref().unwrap_or(req));
         }
     }
 
+    /// A connection's URL and every frame are checked like a request's URL and body.
     fn stream(&self, call: &pageon_env::StreamCall) -> Result<pageon_env::StreamReply, NetError> {
         use pageon_env::StreamCall;
         let labelled = match call {
@@ -414,6 +437,14 @@ impl<E: Env> Env for Secrets<E> {
                 req,
                 text: *text,
             }),
+            // Up to 123 bytes for the server: a secret among them stays here.
+            StreamCall::Close { id, code, reason } if self.holds_secret(reason) => {
+                Some(StreamCall::Close {
+                    id: *id,
+                    code: *code,
+                    reason: String::new(),
+                })
+            }
             _ => None,
         };
         self.inner.stream(labelled.as_ref().unwrap_or(call))
@@ -474,6 +505,37 @@ mod tests {
         let mut r = Request::get(url);
         r.body = body.as_bytes().to_vec();
         v.carried(&r).iter().map(|(n, _)| n.to_string()).collect()
+    }
+
+    /// The guard and the approver see handles, never a value, its tail or another spelling.
+    #[test]
+    fn an_address_shows_handles() {
+        let v = Secrets::new(pageon_env::Replay::new(pageon_env::Log::default()))
+            .with("a", Secret::value("p@ss!").origins(["https://shop.test"]))
+            .with(
+                "b",
+                Secret::value("p@ss!Extra").origins(["https://shop.test"]),
+            );
+        for name in ["a", "b"] {
+            v.secret(name, "https://shop.test").unwrap_or_default();
+        }
+        for (url, want) in [
+            (
+                "https://shop.test/?q=p%40ss!Extra",
+                "https://shop.test/?q=secret://b",
+            ),
+            (
+                "https://shop.test/?q=p%40ss%21Extra",
+                "https://shop.test/?q=secret://b",
+            ),
+            (
+                "https://shop.test/?q=p@ss!",
+                "https://shop.test/?q=secret://a",
+            ),
+        ] {
+            assert_eq!(v.shown(url), want);
+        }
+        assert!(v.holds_secret("bye p@ss!") && !v.holds_secret("bye"));
     }
 
     #[test]

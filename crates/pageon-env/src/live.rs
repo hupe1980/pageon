@@ -291,25 +291,23 @@ impl Live {
                 crate::chrome::ACCEPT_ENCODING.into(),
             ));
         }
-        if let Some(crate::StreamKind::WebSocket { protocols }) = realtime {
-            if self.chrome.is_some() && !has(&headers, "sec-websocket-key") {
-                use base64::Engine as _;
-                let mut nonce = [0u8; 16];
-                if aws_lc_rs::rand::fill(&mut nonce).is_ok() {
-                    headers.push((
-                        "sec-websocket-key".into(),
-                        base64::engine::general_purpose::STANDARD.encode(nonce),
-                    ));
-                }
-            }
-            if !protocols.is_empty() {
-                headers.push(("sec-websocket-protocol".into(), protocols.join(", ")));
+        if matches!(realtime, Some(crate::StreamKind::WebSocket))
+            && self.chrome.is_some()
+            && !has(&headers, "sec-websocket-key")
+        {
+            use base64::Engine as _;
+            let mut nonce = [0u8; 16];
+            if aws_lc_rs::rand::fill(&mut nonce).is_ok() {
+                headers.push((
+                    "sec-websocket-key".into(),
+                    base64::engine::general_purpose::STANDARD.encode(nonce),
+                ));
             }
         }
         if self.chrome.is_some() {
             use crate::chrome::Kind;
             let kind = match realtime {
-                Some(crate::StreamKind::WebSocket { .. }) => {
+                Some(crate::StreamKind::WebSocket) => {
                     for (k, v) in [
                         ("connection", "Upgrade"),
                         ("upgrade", "websocket"),
@@ -512,6 +510,8 @@ impl Live {
             ));
         }
         if let Some(path) = req.url.strip_prefix("file://") {
+            // The query and the fragment are the page's; only the path names the file.
+            let path = path.split(['?', '#']).next().unwrap_or_default();
             return read_file(path, self.limits).map(Begun::Done);
         }
         if !req.allow_private

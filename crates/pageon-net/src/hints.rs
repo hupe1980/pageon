@@ -156,6 +156,13 @@ pub fn preloads(html: &str, url: &Url, scripting: bool) -> Vec<Preload> {
     out
 }
 
+/// An attribute's value with its `&amp;` read, the character reference addresses have.
+fn ampersands(value: &str) -> String {
+    ["&amp;", "&#38;", "&#x26;"]
+        .iter()
+        .fold(value.to_string(), |v, r| v.replace(r, "&"))
+}
+
 /// Attributes of a start tag's text after its name: `name=value`, quoted or not.
 fn attributes(s: &str) -> impl Iterator<Item = (String, String)> + '_ {
     let mut rest = s;
@@ -186,7 +193,7 @@ fn attributes(s: &str) -> impl Iterator<Item = (String, String)> + '_ {
                     }
                 };
                 rest = next;
-                return Some((name, value.to_string()));
+                return Some((name, ampersands(value)));
             }
             if name.is_empty() {
                 // A stray character: skip it.
@@ -322,7 +329,7 @@ mod tests {
         let html = r#"<head><base href="/b/">
             <link rel=stylesheet href=s.css><link rel="alternate stylesheet" href=alt.css>
             <!-- <script src=commented.js></script> -->
-            <script src=c.js></script><script type=module src=m.js></script>
+            <script src="c.js?a=1&amp;b=2&c"></script><script type=module src=m.js></script>
             <script nomodule src=legacy.js></script><script type=text/x-template src=t.js>
             </script><script>document.write('<script src=w.js><\/script>')</script>
             <template><link rel=stylesheet href=tpl.css></template>
@@ -338,7 +345,7 @@ mod tests {
             got(true),
             [
                 "https://a.test/b/s.css Style false",
-                "https://a.test/b/c.js Script false",
+                "https://a.test/b/c.js?a=1&b=2&c Script false",
                 "https://a.test/b/m.js Script true",
             ]
         );

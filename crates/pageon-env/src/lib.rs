@@ -229,6 +229,14 @@ impl Request {
     }
 }
 
+/// Whether a `Set-Cookie` line has the `HttpOnly` attribute, with or without a value.
+pub fn is_http_only(line: &str) -> bool {
+    line.split(';').skip(1).any(|a| {
+        let name = a.split('=').next().unwrap_or_default();
+        name.trim().eq_ignore_ascii_case("httponly")
+    })
+}
+
 /// A response. Redirects are not followed: a 3xx response is returned as is.
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct Response {

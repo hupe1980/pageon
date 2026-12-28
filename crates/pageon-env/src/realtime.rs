@@ -23,12 +23,8 @@ use crate::{NetError, Request, b64};
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum StreamKind {
-    /// A WebSocket, offering these subprotocols.
-    WebSocket {
-        /// `Sec-WebSocket-Protocol` values offered.
-        #[serde(default, skip_serializing_if = "Vec::is_empty")]
-        protocols: Vec<String>,
-    },
+    /// A WebSocket. The subprotocols it offers are the request's `sec-websocket-protocol`.
+    WebSocket,
     /// A `text/event-stream` response, delivered as body chunks.
     EventSource,
 }
@@ -114,6 +110,8 @@ pub enum StreamEvent {
 pub const MAX_STREAMS: usize = 16;
 /// Largest message received (bytes); a larger one closes the connection with 1009.
 pub const MAX_MESSAGE: usize = 4 << 20;
+/// Longest wait for the server's answer to a close frame.
+const CLOSING: Duration = Duration::from_secs(5);
 /// Longest handshake.
 pub const HANDSHAKE: Duration = Duration::from_secs(30);
 
@@ -160,6 +158,8 @@ struct Conn {
     events: mpsc::Receiver<StreamEvent>,
     out: Option<Relay>,
     open: bool,
+    /// The page closed it: it stays until the server's close arrives or [`CLOSING`] passes.
+    closing: bool,
 }
 
 /// Live connections, one thread each.
@@ -183,7 +183,7 @@ impl Streams {
         }
         match call {
             StreamCall::Open { req, kind } => {
-                if self.conns.values().filter(|c| c.open).count() >= MAX_STREAMS {
+                if self.conns.values().filter(|c| c.open && !c.closing).count() >= MAX_STREAMS {
                     return Err(NetError::Blocked(format!(
                         "{MAX_STREAMS} realtime connections are open, the most a session holds"
                     )));
@@ -199,6 +199,7 @@ impl Streams {
                         budget: crate::PayloadBudget::current(),
                         out,
                         open: true,
+                        closing: false,
                     },
                 );
                 Ok(StreamReply::Opened {
@@ -217,8 +218,16 @@ impl Streams {
                 Ok(StreamReply::Done)
             }
             StreamCall::Close { id, code, reason } => {
-                if let Some(out) = self.conns.remove(id).and_then(|c| c.out) {
-                    let _ = out.try_send(Out::Close(*code, reason.clone()));
+                let relay = self.conns.get_mut(id).and_then(|c| {
+                    c.closing = true;
+                    c.out.take()
+                });
+                // An event stream has no closing handshake; a relay that takes no more
+                // commands cannot make one.
+                let told =
+                    relay.is_some_and(|r| r.try_send(Out::Close(*code, reason.clone())).is_ok());
+                if !told {
+                    self.conns.remove(id);
                 }
                 Ok(StreamReply::Done)
             }
@@ -310,7 +319,7 @@ pub(crate) fn open(
     let budget = crate::PayloadBudget::current();
     let (head_tx, head_rx) = std::sync::mpsc::channel();
     let (page_side, commands) = match kind {
-        StreamKind::WebSocket { .. } => {
+        StreamKind::WebSocket => {
             let (tx, rx) = mpsc::channel::<Out>(32);
             (Some(Relay { commands: tx }), Some(rx))
         }
@@ -430,6 +439,7 @@ async fn relay(
     use pageon_transport::tungstenite::{Error, Message};
     let mut commands = true;
     let mut closing = false;
+    let mut deadline = None;
     loop {
         let next = {
             let command = async {
@@ -443,9 +453,24 @@ async fn relay(
                 let slot = events.reserve().await.ok()?;
                 Some((slot, ws.next().await))
             };
-            match select(std::pin::pin!(command), std::pin::pin!(message)).await {
-                Either::Left((command, _)) => Either::Left(command),
-                Either::Right((message, _)) => Either::Right(message),
+            let (command, message) = (std::pin::pin!(command), std::pin::pin!(message));
+            let next = select(command, message);
+            let next = match deadline {
+                Some(at) => tokio::time::timeout_at(at, next).await.ok(),
+                None => Some(next.await),
+            };
+            match next {
+                Some(Either::Left((command, _))) => Either::Left(command),
+                Some(Either::Right((message, _))) => Either::Right(message),
+                // The server did not answer the close.
+                None => {
+                    let _ = events.try_send(StreamEvent::Closed {
+                        code: 1006,
+                        reason: String::new(),
+                        clean: false,
+                    });
+                    return;
+                }
             }
         };
         let (slot, message) = match next {
@@ -471,6 +496,9 @@ async fn relay(
                         Message::Close(None)
                     }
                 };
+                if closing && deadline.is_none() {
+                    deadline = Some(tokio::time::Instant::now() + CLOSING);
+                }
                 // A peer that stops reading cannot hold the relay past the write deadline.
                 match tokio::time::timeout(HANDSHAKE, ws.send(frame)).await {
                     Ok(_) => continue,

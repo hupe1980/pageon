@@ -40,6 +40,9 @@ env:
 jobs:
   preflight:
     runs-on: ubuntu-22.04
+    permissions:
+      contents: read
+      actions: read # whether CI passed for the commit
     outputs:
       version: ${{ steps.check.outputs.version }}
       prerelease: ${{ steps.check.outputs.prerelease }}
@@ -49,6 +52,8 @@ jobs:
           fetch-depth: 0
       - run: rustup toolchain install # from rust-toolchain.toml
       - id: check
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: scripts/release/preflight.sh "$GITHUB_REF_NAME" >> "$GITHUB_OUTPUT"
       # Every crate packages (manifests, includes, the 10 MB limit) before anything is built.
       - run: |

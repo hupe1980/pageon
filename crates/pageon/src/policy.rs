@@ -574,7 +574,7 @@ impl<E: Env> Policy<E> {
                 return Some("policy: writes are held without an explicit --origin".into());
             }
             if self.approver.is_none() && self.guard.is_none() {
-                return Some("policy: writes are held. Configure an approver or a guard".into());
+                return Some(NO_APPROVER.into());
             }
         }
         if destination && let Some(reason) = self.filtered(req, &u) {
@@ -624,6 +624,7 @@ impl<E: Env> Policy<E> {
             }),
             body_digest: <sha2::Sha256 as sha2::Digest>::digest(&req.body).into(),
         };
+        let shown = req.shown_url.as_deref().unwrap_or(&req.url);
         let mut ask = false;
         if let Some(g) = &self.guard
             && (write
@@ -651,30 +652,27 @@ impl<E: Env> Policy<E> {
                         std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| approve(&effect)))
                             .unwrap_or(false);
                     if !ok {
-                        return Some(format!(
-                            "policy: {} {} was not approved",
-                            req.method, req.url
-                        ));
+                        return Some(format!("policy: {} {} was not approved", req.method, shown));
                     }
                 }
                 None if ask => {
                     return Some(format!(
                         "held: {} {} needs approval, and no approver is configured",
-                        req.method, req.url
+                        req.method, shown
                     ));
                 }
                 None if cross => {
                     return Some(format!(
                         "policy: {} {} after reading {} (--cross-site-writes refuse; an approver may allow it)",
                         req.method,
-                        req.url,
+                        shown,
                         read_from.join(", ")
                     ));
                 }
                 None if held => {
                     return Some(format!(
                         "held: {} {} is a write, and writes are held (pass --approve to be asked)",
-                        req.method, req.url
+                        req.method, shown
                     ));
                 }
                 None => {}
@@ -712,6 +710,10 @@ pub(crate) fn decision_wait(left: std::time::Duration) -> std::time::Duration {
 pub(crate) fn approval_id() -> Option<u64> {
     Some((getrandom::u64().ok()? >> 12) | (1 << 52))
 }
+
+/// Why a write to an allowed origin is held when nobody can decide it.
+pub(crate) const NO_APPROVER: &str =
+    "policy: writes are held, and no approver or guard is configured";
 
 pub(crate) fn is_held(reason: &str) -> bool {
     reason.starts_with("held: ") || reason.starts_with("policy: writes are held")
@@ -1035,10 +1037,7 @@ mod rule_tests {
         let broken = policy.fetch(&Request::get("https://shop.example/broken"));
         assert_eq!(refused(broken), "filter: it failed");
         for (url, kind) in [
-            (
-                "wss://shop.example/ads",
-                StreamKind::WebSocket { protocols: vec![] },
-            ),
+            ("wss://shop.example/ads", StreamKind::WebSocket),
             ("https://shop.example/ads", StreamKind::EventSource),
         ] {
             let req = Request::get(url);

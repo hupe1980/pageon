@@ -122,6 +122,41 @@ fn run_case(c: Case) -> (String, Capture, Document) {
     (out(&doc), env, doc)
 }
 
+/// Nobody is asked before a `no-cors` request leaves, so it says nothing a form could not.
+#[test]
+fn no_cors_requests_carry_no_header_a_form_could_not_send() {
+    let page = "<script>
+      const init = {method: 'POST', mode: 'no-cors', body: '{}',
+        headers: {'X-Foo': '1', 'Content-Type': 'application/json', Authorization: 'Bearer t', 'Accept-Language': 'de'}};
+      const r = new Request('https://b.test/x', init);
+      r.headers.set('X-Late', '1');
+      fetch(r);
+      fetch('https://b.test/blob', {...init, headers: {}, body: new Blob(['{}'], {type: 'application/json'})});
+      </script>";
+    let env = Capture::new(site(vec![html("https://a.test/", page)]));
+    load(&env, "https://a.test/");
+    let sent = env.seen.borrow();
+    for (path, content_type) in [("/x", Some("text/plain;charset=UTF-8")), ("/blob", None)] {
+        let r = sent
+            .iter()
+            .find(|r| r.url.ends_with(path))
+            .unwrap_or_else(|| panic!("no request to {path}"));
+        let header = |n: &str| {
+            r.headers
+                .iter()
+                .find(|(k, _)| k == n)
+                .map(|(_, v)| v.as_str())
+        };
+        assert_eq!(header("content-type"), content_type, "{path}");
+        for name in ["x-foo", "x-late", "authorization"] {
+            assert_eq!(header(name), None, "{path}");
+        }
+        if path == "/x" {
+            assert_eq!(header("accept-language"), Some("de"));
+        }
+    }
+}
+
 #[test]
 fn us1_fetch_and_cors_matrix() {
     let acao = |o: &'static str| ("access-control-allow-origin", o);

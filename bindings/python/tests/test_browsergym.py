@@ -192,15 +192,16 @@ def test_limits_are_honest() -> None:
     try:
         env.reset(seed=0)
         for action, words in [
-            ("dblclick('e1')", "use click(bid)"),
             ("new_tab()", "one tab"),
-            ("mouse_click(10, 10)", "coordinates"),
+            ("mouse_down(10, 10)", "drag_and_drop"),
+            ("keyboard_down('Shift')", "keyboard_press"),
             ("click('e999')", "unknown ref e999"),
         ]:
             obs, *_ = env.step(action)
             assert words in obs["last_action_error"], (action, obs["last_action_error"])
-        obs, *_ = env.step("scroll(0, 200)")  # supported now (not an error)
-        assert obs["last_action_error"] == ""
+        for action in ("scroll(0, 200)", "mouse_click(10, 10)", "mouse_move(20, 20)", "mouse_dblclick(10, 10, 'left')"):
+            obs, *_ = env.step(action)
+            assert obs["last_action_error"] == "", (action, obs["last_action_error"])
         obs, *_ = env.step("send_msg_to_user('done')")
         assert obs["last_action_error"] == ""
         assert obs["chat_messages"][-1]["message"] == "done"

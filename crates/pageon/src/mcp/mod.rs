@@ -2346,7 +2346,7 @@ fn tool_list() -> Vec<Value> {
         tool(
             "browser_click",
             "Click",
-            "Click a ref. May navigate or submit.",
+            "Click a ref, or a screenshot point as \"120,40\". May navigate or submit.",
             json!({"ref": r}),
             &["ref"],
             act.clone(),
@@ -3592,8 +3592,8 @@ fn call_tool(
                 .map(str::to_string),
             input: args.get("arguments").cloned().unwrap_or_else(|| json!({})),
         }],
-        "browser_click" => vec![Action::Click(s("ref")?)],
-        "browser_hover" => vec![Action::Hover(s("ref")?)],
+        "browser_click" => vec![Action::click(&s("ref")?)],
+        "browser_hover" => vec![Action::hover(&s("ref")?)],
         "browser_drag" => vec![Action::Drag(s("ref")?, s("to")?)],
         "browser_scroll" => {
             let target = args.get("ref").and_then(Value::as_str).map(str::to_string);

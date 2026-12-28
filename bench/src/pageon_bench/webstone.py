@@ -6,13 +6,15 @@ registered at run time (``webstone_provider``), so nothing in the harness is cha
 writes ``bench/runs/webstone-<date>/``: ``run.json`` (versions, host, settings), ``tasks.jsonl``
 (one scrubbed line per task: URL, verdict, cause, timing; no headers, cookies or bodies) and
 ``summary.json``/``summary.md`` (every category, both totals, failures by cause, pageon-only
-failures ranked). Every cell is published (D019); access-restricted tasks are shown apart,
-since pageon does not evade bot protection (D091).
+failures ranked). Every cell is published (D019). The access-restricted tasks measure whom sites
+let in, not how a page is read, so the comparison with Chromium is also given without them, by
+pairs of the same task.
 """
 
 from __future__ import annotations
 
 import json
+import math
 import os
 import platform
 import re
@@ -32,7 +34,7 @@ TRACKS = {"web": "static", "challenge": "popular", "risk_control": RESTRICTED}
 #: Why a task failed, in the order the report lists them.
 CAUSES = ("refused", "robots", "timeout", "engine error", "empty content", "wrong region")
 #: pageon's rows: its defaults (an agent that says so), and the browser profile a person's
-#: visit uses (Chrome 159 at every layer). Neither checks robots.txt, which is for crawlers.
+#: visit uses (one Chrome 159 at the protocol layers). Neither checks robots.txt, which is for crawlers.
 PAGEON = {
     "pageon": [],
     "pageon-browser": ["--profile", "chrome"],
@@ -123,6 +125,23 @@ def _share(passed: int, total: int) -> float | None:
     return round(100 * passed / total, 1) if total else None
 
 
+def sign_test(wins: int, losses: int) -> float:
+    """The two-sided exact sign test: how likely a split at least this uneven is by chance."""
+    n = wins + losses
+    tail = sum(math.comb(n, k) for k in range(min(wins, losses) + 1))
+    return min(1.0, 2 * tail / 2**n)
+
+
+def paired(rows: list[dict], a: str, b: str) -> dict:
+    """The tasks only one of two engines passed, over the tasks both ran."""
+    of = lambda e: {r["case_id"]: r["passed"] for r in rows if r["provider"] == e}  # noqa: E731
+    x, y = of(a), of(b)
+    both = x.keys() & y.keys()
+    wins = sum(x[c] and not y[c] for c in both)
+    losses = sum(y[c] and not x[c] for c in both)
+    return {"tasks": len(both), "wins": wins, "losses": losses, "p": round(sign_test(wins, losses), 3)}
+
+
 def summarize(rows: list[dict], settings: dict) -> dict:
     """Every category per engine, both totals, failures by cause and pageon-only failures.
     A run with non-default pageon settings gets no headline."""
@@ -167,6 +186,14 @@ def summarize(rows: list[dict], settings: dict) -> dict:
         "label": None if settings.get("default") else "non-default pageon settings: not a headline result",
         "engines": table,
         "pageon_only": pageon_only,
+        "paired": {
+            e: {
+                "all": paired(rows, e, "chromium"),
+                "without_restricted": paired([r for r in rows if r["track"] != RESTRICTED], e, "chromium"),
+            }
+            for e in pageon_only
+            if "chromium" in engines
+        },
     }
 
 
@@ -200,6 +227,11 @@ def markdown(summary: dict, settings: dict) -> str:
         + " | ".join(pct(summary["engines"][e]["total_without_restricted"]) for e in engines)
         + " |"
     )
+    if summary["paired"]:
+        lines += ["", "Tasks only one of the two passed, against chromium (exact sign test):", ""]
+        for e, of in summary["paired"].items():
+            for name, p in ((f"without {RESTRICTED}", of["without_restricted"]), ("all", of["all"])):
+                lines.append(f"- {e}, {name}: {p['wins']} won, {p['losses']} lost of {p['tasks']}, p = {p['p']}")
     lines += ["", "Failures by cause:", ""]
     for e in engines:
         causes = summary["engines"][e]["causes"]

@@ -322,6 +322,39 @@ fn the_broker_keeps_the_record_for_each_site() {
     assert_eq!(posts(&base), UNTOUCHED);
 }
 
+/// A person who clicks during a takeover may have signed in: from then on the session is theirs,
+/// on every site.
+#[test]
+fn what_a_person_does_ends_the_anonymous_session() {
+    let base = Capture::new(two_shops());
+    Config::new()
+        .run_on(&base, |env| {
+            let mut sb = Sandbox::new(
+                env,
+                SandboxOptions {
+                    program: Some(env!("CARGO_BIN_EXE_pageon").into()),
+                    ..SandboxOptions::default()
+                },
+            )
+            .unwrap_or_else(|e| panic!("{e}"));
+            let (t, _) = sb
+                .open_tab("https://a.test/", LoadOptions::default())
+                .unwrap_or_else(|e| panic!("{e}"));
+            let buy = find(&sb.observe_tab(t, true).unwrap(), "button", "Buy");
+            sb.act_tab_as_person(t, format!("click {buy}").parse().unwrap())
+                .unwrap();
+            sb.open_tab("https://b.test/", LoadOptions::default())
+                .unwrap_or_else(|e| panic!("{e}"));
+        })
+        .unwrap();
+    let sent = posts(&base);
+    assert!(
+        sent.contains(&"POST https://a.test/feed".to_string()),
+        "{sent:?}"
+    );
+    assert!(!sent.iter().any(|u| u.contains("b.test")), "{sent:?}");
+}
+
 /// A search that answers a click by a GraphQL query is a read, as the user and at an origin
 /// granted for reads too; a mutation is not.
 #[test]

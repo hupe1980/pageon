@@ -21,6 +21,8 @@ pub enum Guard {
     None,
     /// A request's headers: forbidden names are ignored.
     Request,
+    /// The headers of a `no-cors` request: only those any form could send are kept.
+    RequestNoCors,
     /// A response's headers: `Set-Cookie` is ignored.
     Response,
     /// Nothing (fetched responses).
@@ -233,6 +235,7 @@ fn ignored(guard: Guard, name: &str, value: &str) -> R<bool> {
     match guard {
         Guard::Immutable => Err(Error::Type("Headers are immutable".into())),
         Guard::Request => Ok(pageon_net::forbidden_request_header(name, value)),
+        Guard::RequestNoCors => Ok(!pageon_net::no_cors_header(name, value)),
         Guard::Response => Ok(name.eq_ignore_ascii_case("set-cookie")),
         Guard::None => Ok(false),
     }
@@ -380,7 +383,12 @@ fn request_data(cx: &mut Cx<'_, '_, '_>, input: &Value, init: RequestInit) -> R<
     if let Some(h) = &init.headers {
         headers = header_init(cx, h)?;
     }
-    headers.retain(|(k, v)| !pageon_net::forbidden_request_header(k, v));
+    let guard = if mode == Mode::NoCors {
+        Guard::RequestNoCors
+    } else {
+        Guard::Request
+    };
+    headers.retain(|(k, v)| matches!(ignored(guard, k, v), Ok(false)));
     let mut body = Body::Null;
     if let Some(Some(b)) = &init.body {
         let v = cx.local(b);
@@ -393,6 +401,7 @@ fn request_data(cx: &mut Cx<'_, '_, '_>, input: &Value, init: RequestInit) -> R<
         body = given;
         if let Some(ct) = ct
             && !headers.iter().any(|(k, _)| k == "content-type")
+            && !ignored(guard, "content-type", &ct)?
         {
             headers.push(("content-type".into(), ct));
         }
@@ -420,7 +429,7 @@ fn request_data(cx: &mut Cx<'_, '_, '_>, input: &Value, init: RequestInit) -> R<
     if inherited && let Some((from, _)) = cv::unwrap_any(cx, iv) {
         body = bodies::hand_over(cx, from)?;
     }
-    let headers = new_headers(cx, headers, Guard::Request);
+    let headers = new_headers(cx, headers, guard);
     Ok(RequestData {
         method,
         url,

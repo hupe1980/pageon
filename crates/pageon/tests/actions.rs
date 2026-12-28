@@ -118,6 +118,9 @@ fn us1_errors_are_typed_and_change_nothing() {
     check(&mut tab, "click e999".into(), &|e| {
         matches!(e, ActionError::UnknownRef(_))
     });
+    // One reading of a target for every surface: a ref or a point.
+    assert_eq!(Action::click("120,40"), Action::ClickAt(120.0, 40.0));
+    assert_eq!(Action::hover("e2"), Action::Hover("e2".into()));
     check(&mut tab, format!("click {off}"), &|e| {
         matches!(
             e,

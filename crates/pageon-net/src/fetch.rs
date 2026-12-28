@@ -54,6 +54,11 @@ pub fn forbidden_request_header(name: &str, value: &str) -> bool {
         )
 }
 
+/// Whether a script may set this header on a `no-cors` request, which no preflight asks for.
+pub fn no_cors_header(name: &str, value: &str) -> bool {
+    safelisted(name, value)
+}
+
 /// Whether a request header is CORS-safelisted.
 fn safelisted(name: &str, value: &str) -> bool {
     if value.len() > 128 {
@@ -1342,6 +1347,47 @@ fn preflight(
     result
 }
 
+/// The `http(s)` URL a `ws(s)` one stands for.
+fn http_url(url: &Url) -> Option<Url> {
+    match url.scheme() {
+        "ws" => Url::parse(&url.as_str().replacen("ws://", "http://", 1)).ok(),
+        "wss" => Url::parse(&url.as_str().replacen("wss://", "https://", 1)).ok(),
+        "http" | "https" => Some(url.clone()),
+        _ => None,
+    }
+}
+
+fn stream_cx<'a>(client: &'a Client, url: &'a Url) -> Context<'a> {
+    Context {
+        url,
+        top_site: &client.top_site,
+        same_site: client.same_site_to(url),
+        top_level_safe_nav: false,
+        script: false,
+    }
+}
+
+/// Stores the cookies of a realtime handshake that carried cookies, as for a fetch.
+pub(crate) fn stream_cookies(
+    net: &mut Net,
+    client: &Client,
+    url: &Url,
+    with_credentials: bool,
+    headers: &[(String, String)],
+    now: u64,
+) {
+    let Some(http) = http_url(url) else { return };
+    if !with_credentials && client.origin() != http.origin() {
+        return;
+    }
+    for (_, v) in headers
+        .iter()
+        .filter(|(k, _)| k.eq_ignore_ascii_case("set-cookie"))
+    {
+        let _ = net.jar.set(v, &stream_cx(client, &http), now);
+    }
+}
+
 /// The handshake request of a realtime connection (see [`Net::stream_request`]).
 pub(crate) fn stream_request(
     net: &mut Net,
@@ -1352,12 +1398,7 @@ pub(crate) fn stream_request(
     now: u64,
 ) -> Result<Request, FetchError> {
     // Cookies, mixed content and the private network as for the http(s) URL.
-    let http = match url.scheme() {
-        "ws" => Url::parse(&url.as_str().replacen("ws://", "http://", 1)).ok(),
-        "wss" => Url::parse(&url.as_str().replacen("wss://", "https://", 1)).ok(),
-        "http" | "https" => Some(url.clone()),
-        _ => None,
-    };
+    let http = http_url(url);
     let refuse = |net: &mut Net, reason: Block| {
         net.log_stream(
             "GET",
@@ -1398,13 +1439,7 @@ pub(crate) fn stream_request(
         headers.push(("cache-control".into(), "no-cache".into()));
     }
     let credentials = dest == Dest::WebSocket || same_origin || with_credentials;
-    let cx = Context {
-        url: &http,
-        top_site: &client.top_site,
-        same_site: client.same_site_to(&http),
-        top_level_safe_nav: false,
-        script: false,
-    };
+    let cx = stream_cx(client, &http);
     let mut req = Request::get(url.as_str());
     if credentials {
         let cookies = net.jar.header(&cx, now);

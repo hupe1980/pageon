@@ -126,6 +126,14 @@ jobs:
           target/release/pageon bench "file://$pages/checkout.html" "file://$pages/long-list.html" \
             "file://$pages/modal-cover.html" --runs 11 --json -- --allow-files \
             > "$RUNNER_TEMP/journeys/cold-start.json"
+          # Tokens are exact, memory has a tenth of room; times depend on the runner and have none.
+          jq -e '
+            {"checkout": [180, 44], "long-list": [17061, 101], "modal-cover": [69, 140]} as $limits
+            | [.pages[] | (.page | split("/") | last | rtrimstr(".html")) as $name
+               | select(.tokens != $limits[$name][0] or .memory_mb > $limits[$name][1])
+               | {page: $name, tokens, memory_mb}]
+            | if . == [] then true else ("over the limits: \(tojson)\n" | halt_error(1)) end
+          ' "$RUNNER_TEMP/journeys/cold-start.json"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always() && runner.os == 'Linux'
         with:

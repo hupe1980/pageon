@@ -114,7 +114,7 @@ pub enum SessionCommand {
         #[command(flatten)]
         open: OpenArgs,
     },
-    /// Click an element (a ref from the view, e.g. e5).
+    /// Click an element (a ref from the view, e.g. e5) or a point of the screenshot (120,40).
     Click {
         /// A ref from the view, e.g. e5.
         #[arg(value_name = "REF")]

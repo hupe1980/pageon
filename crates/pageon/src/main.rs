@@ -1763,7 +1763,7 @@ fn replay_report(file: &std::path::Path) -> ExitCode {
         v[rank - 1]
     };
     if tokens.is_empty() {
-        out.push_str("\nno costs in this recording (recorded before pageon kept them)\n");
+        out.push_str("\nno costs in this recording: only actions of an agent session (pageon open, mcp) have them\n");
     } else {
         let n = tokens.len();
         out.push_str(&format!(

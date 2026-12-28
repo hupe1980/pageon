@@ -4,7 +4,7 @@
 #   scripts/release/preflight.sh v0.0.1
 #
 # The tag is `v<semver>`, equals the workspace version, points at a commit on origin/main, and
-# the version has CHANGELOG notes. Prints `version=` and `prerelease=` for $GITHUB_OUTPUT.
+# passed CI there, and the version has CHANGELOG notes. Prints `version=` and `prerelease=` for $GITHUB_OUTPUT.
 set -euo pipefail
 tag="${1:?usage: preflight.sh <tag>}"
 here="$(cd "$(dirname "$0")" && pwd)"
@@ -46,6 +46,13 @@ if ! git diff --quiet HEAD --; then
 fi
 if ! git merge-base --is-ancestor "$tagged" "$main"; then
   echo "preflight: $tag is not on $main; release only from main" >&2
+  exit 1
+fi
+
+# A tag does not run the tests: the commit must have passed CI on main.
+passed="$(gh run list --workflow ci.yml --branch main --commit "$tagged" --status success --limit 1 --json databaseId --jq length)"
+if [ "$passed" != 1 ]; then
+  echo "preflight: CI has not passed on main for $tagged" >&2
   exit 1
 fi
 

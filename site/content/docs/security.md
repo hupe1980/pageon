@@ -98,7 +98,7 @@ Pages send writes on their own, such as a feed that loads its next items with a 
 
 Holding these writes would keep nothing back: the page may send the same data in the address of a `GET`. To refuse them, name the task's [origins](#origin-sets) or [block trackers](#block-ads-and-trackers).
 
-Once the agent has acted on a site, every write of its pages and frames needs a grant and a decision. The broker keeps that record from the requests it sees, so a compromised page process cannot claim the agent never acted. An approver or guard you configure still sees a page's own writes, labelled `background`.
+Once the agent has acted on a site, every write of its pages and frames needs a grant and a decision. The broker keeps that record. Which page sends a request is what the page's process says, so an attacker who has taken that process over could name another site. Origin sets, block lists, the private network and `HttpOnly` cookies do not depend on it. An approver or guard you configure still sees a page's own writes, labelled `background`.
 
 ### When a page needs a held request {#held}
 
@@ -272,7 +272,7 @@ Redirects follow the Fetch standard: a script's `Authorization` header stays wit
 
 ## Local files
 
-- **Web pages** cannot load `file:` URLs: frames, scripts, stylesheets, images, `fetch` and XHR to the disk are refused and logged as `blocked … file URL from a web page`. Only a page opened from a file loads the files next to it.
+- **Web pages** cannot load `file:` URLs: frames, scripts, stylesheets, images, `fetch` and XHR to the disk are refused and logged as `blocked … file URL from a web page`. A page opened from a file may show and run any file you can read, as in Chrome, but its scripts cannot read their contents.
 - **Agents** cannot open local pages: `pageon mcp`, `cdp` and `bidi` refuse `file:` URLs unless you start them with `--allow-files`, and so do `pageon replay --live` and `pageon workflow run` for pages a file names.
 - **You** can: `pageon fetch ./page.html` works.
 

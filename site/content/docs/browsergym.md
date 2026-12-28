@@ -39,12 +39,13 @@ obs, reward, done, *_ = env.step("click('e1')")
 
 | Action | On pageon |
 | --- | --- |
-| `click`, `fill`, `clear`, `select_option`, `hover`, `press`, `keyboard_press`, `keyboard_type` | By `bid` or on the focused element |
+| `click`, `dblclick`, `fill`, `clear`, `select_option`, `hover`, `press`, `keyboard_press`, `keyboard_type`, `keyboard_insert_text` | By `bid` or on the focused element; clicks take a button and modifiers |
+| `mouse_click`, `mouse_dblclick`, `mouse_move` | At a point of the viewport |
 | `drag_and_drop(from_bid, to_bid)` | Drags as a person does |
 | `scroll(dx, dy)` | Turns the wheel where the pointer is, as in Chromium |
 | `upload_file(bid, name)` | Uploads a file staged with `PageonEnv(files=[File("cv", path, origin)])` by its name, never a path. On a drop zone, it drops the file |
 | `goto`, `go_back`, `go_forward`, `noop`, `send_msg_to_user`, `report_infeasible` | As in BrowserGym |
-| Coordinate actions (`mouse_*`), `keyboard_down`, `keyboard_up`, `keyboard_insert_text`, `dblclick`, `focus`, `check`, `uncheck`, tab actions | Not supported: the error says what to use instead. An environment has one tab |
+| `mouse_down`, `mouse_up`, `mouse_drag_and_drop`, `mouse_upload_file`, `keyboard_down`, `keyboard_up`, `focus`, `check`, `uncheck`, tab actions | Not supported: the error says what to use instead. An environment has one tab |
 
 ## Local files
 

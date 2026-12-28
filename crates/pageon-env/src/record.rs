@@ -417,16 +417,15 @@ impl<E: Env> Recording<E> {
 
     fn snapshot(mut log: Log, values: &[String]) -> Log {
         log.finish();
-        for ex in &mut log.exchanges {
-            for (k, v) in &mut ex.headers {
-                // HttpOnly values: scripts never read them, so replays are unchanged.
-                if k.eq_ignore_ascii_case("set-cookie")
-                    && v.split(';')
-                        .skip(1)
-                        .any(|a| a.trim().eq_ignore_ascii_case("httponly"))
-                {
-                    *v = redact_cookie(v);
-                }
+        // HttpOnly values: scripts never read them, so replays are unchanged.
+        let handshakes = log.realtime.iter_mut().filter_map(|e| match e {
+            crate::Rt::Open { headers, .. } => Some(headers),
+            _ => None,
+        });
+        let answers = log.exchanges.iter_mut().map(|ex| &mut ex.headers);
+        for (k, v) in answers.chain(handshakes).flatten() {
+            if k.eq_ignore_ascii_case("set-cookie") && crate::is_http_only(v) {
+                *v = redact_cookie(v);
             }
         }
         let secrets = |s: &mut String| {
@@ -471,7 +470,10 @@ impl<E: Env> Recording<E> {
                     event: crate::StreamEvent::Text(t),
                     ..
                 } => clean(t),
-                crate::Rt::Open { url, .. } => clean(url),
+                crate::Rt::Open { url, headers, .. } => {
+                    clean(url);
+                    headers.iter_mut().for_each(|(_, v)| secrets(v));
+                }
                 _ => {}
             }
         }

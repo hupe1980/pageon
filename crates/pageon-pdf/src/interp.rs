@@ -10,7 +10,7 @@ use lopdf::{Dictionary, Document, Object, ObjectId};
 
 use crate::font::Font;
 use crate::model::{Cut, Limits};
-use crate::obj::{dict, get, get_dict, name, num, rect, resolve, stream_bytes, text};
+use crate::obj::{dict, get, get_dict, name, num, rect, resolve, stream_bytes, text, wasted};
 
 /// An affine matrix `[a b c d e f]`.
 pub(crate) type Matrix = [f64; 6];
@@ -77,6 +77,11 @@ struct GState {
     mode: i64,
     fill_white: bool,
     stroke_white: bool,
+    /// Fully transparent (`/ca 0`, `/CA 0`).
+    fill_clear: bool,
+    stroke_clear: bool,
+    /// The box the clip paths leave.
+    clip: Option<[f64; 4]>,
 }
 
 struct Marked {
@@ -86,6 +91,11 @@ struct Marked {
     actual: Option<String>,
     start: usize,
 }
+
+/// Painted areas kept exactly, for each page.
+const PAINTED: usize = 4096;
+/// Cells on a side of the grid that keeps the rest.
+const GRID: usize = 64;
 
 /// Interprets the pages of one document; fonts are shared across pages.
 pub(crate) struct Interp<'a> {
@@ -108,7 +118,11 @@ struct Run<'a, 'b> {
     cut: Option<Cut>,
     /// Painted areas (filled paths not white, images, shadings) for white-text checks.
     painted: Vec<[f64; 4]>,
+    /// Where areas past [`PAINTED`] fell, on a grid over the page.
+    later: Vec<bool>,
     path: Option<[f64; 4]>,
+    /// The path is a clip from the next painting operator on (`W`).
+    clips: bool,
     marked: Vec<Marked>,
     forms: Vec<ObjectId>,
 }
@@ -195,7 +209,9 @@ impl<'a> Interp<'a> {
             bytes: 0,
             cut: None,
             painted: Vec::new(),
+            later: Vec::new(),
             path: None,
+            clips: false,
             marked: Vec::new(),
             forms: Vec::new(),
         };
@@ -206,19 +222,20 @@ impl<'a> Interp<'a> {
             None => Vec::new(),
         };
         for s in streams {
-            let left = run.it.limits.content_bytes.saturating_sub(content.len());
+            let left = run.it.limits.content_bytes.saturating_sub(run.bytes);
             match stream_bytes(doc, s, left) {
                 Some(b) => {
+                    run.bytes += b.len() + 1;
                     content.extend_from_slice(&b);
                     content.push(b'\n');
                 }
                 None if matches!(resolve(doc, s), Object::Stream(_)) => {
+                    run.bytes += wasted(doc, s, left);
                     run.cut.get_or_insert(Cut::ContentBytes);
                 }
                 None => {}
             }
         }
-        run.bytes = content.len();
         let mut gs = GState {
             ctm: IDENTITY,
             font: None,
@@ -231,6 +248,9 @@ impl<'a> Interp<'a> {
             mode: 0,
             fill_white: false,
             stroke_white: false,
+            fill_clear: false,
+            stroke_clear: false,
+            clip: None,
         };
         run.content(&content, resources, &mut gs);
         let links = links(doc, page, &base);
@@ -413,14 +433,19 @@ impl Run<'_, '_> {
                         }
                     }
                 }
+                "gs" => self.ext_state(resources, operands.first().and_then(name), gs),
+                "W" | "W*" => self.clips = true,
                 "f" | "F" | "f*" | "B" | "B*" | "b" | "b*" => {
-                    if let Some(r) = self.path.take()
+                    if let Some(r) = self.end_path(gs)
                         && !gs.fill_white
+                        && !gs.fill_clear
                     {
                         self.paint(r);
                     }
                 }
-                "n" | "S" | "s" => self.path = None,
+                "n" | "S" | "s" => {
+                    self.end_path(gs);
+                }
                 "sh" => self.paint([0.0, 0.0, self.width, self.height]),
                 "BI" => self.paint_unit(gs),
                 "Do" => {
@@ -441,10 +466,64 @@ impl Run<'_, '_> {
         *r = [r[0].min(x), r[1].min(y), r[2].max(x), r[3].max(y)];
     }
 
-    fn paint(&mut self, r: [f64; 4]) {
-        if self.painted.len() < 4096 {
-            self.painted.push(r);
+    /// Ends the path, clipping with it when `W` came before.
+    fn end_path(&mut self, gs: &mut GState) -> Option<[f64; 4]> {
+        let path = self.path.take();
+        if std::mem::take(&mut self.clips)
+            && let Some(r) = path
+        {
+            gs.clip = Some(gs.clip.map_or(r, |c| {
+                [
+                    c[0].max(r[0]),
+                    c[1].max(r[1]),
+                    c[2].min(r[2]),
+                    c[3].min(r[3]),
+                ]
+            }));
         }
+        path
+    }
+
+    /// An `ExtGState`'s alphas.
+    fn ext_state(&self, resources: Option<&Dictionary>, key: Option<&[u8]>, gs: &mut GState) {
+        let doc = self.it.doc;
+        let state = key.and_then(|k| {
+            resources
+                .and_then(|r| get_dict(doc, r, b"ExtGState"))
+                .and_then(|x| get_dict(doc, x, k))
+        });
+        let alpha = |k: &[u8]| state.and_then(|d| get(doc, d, k)).and_then(num);
+        if let Some(a) = alpha(b"ca") {
+            gs.fill_clear = a <= 0.02;
+        }
+        if let Some(a) = alpha(b"CA") {
+            gs.stroke_clear = a <= 0.02;
+        }
+    }
+
+    fn paint(&mut self, r: [f64; 4]) {
+        if self.painted.len() < PAINTED {
+            self.painted.push(r);
+            return;
+        }
+        // Past the bound the areas are kept coarsely.
+        self.later.resize(GRID * GRID, false);
+        let cell = |v: f64, size: f64| ((v / size.max(1.0) * GRID as f64) as usize).min(GRID - 1);
+        for y in cell(r[1], self.height)..=cell(r[3], self.height) {
+            for x in cell(r[0], self.width)..=cell(r[2], self.width) {
+                self.later[y * GRID + x] = true;
+            }
+        }
+    }
+
+    /// Whether anything was painted at a point of the page.
+    fn is_painted(&self, x: f64, y: f64) -> bool {
+        let inside = |r: &[f64; 4]| x >= r[0] && x <= r[2] && y >= r[1] && y <= r[3];
+        let cell = |v: f64, size: f64| ((v / size.max(1.0) * GRID as f64) as usize).min(GRID - 1);
+        self.later
+            .get(cell(y, self.height) * GRID + cell(x, self.width))
+            .is_some_and(|&p| p)
+            || self.painted.iter().any(inside)
     }
 
     fn paint_unit(&mut self, gs: &GState) {
@@ -485,10 +564,12 @@ impl Run<'_, '_> {
                 }
                 let left = self.it.limits.content_bytes.saturating_sub(self.bytes);
                 let Some(bytes) = stream_bytes(doc, resolve(doc, o), left) else {
+                    // Tried once, it counts: a form drawn again and again costs no more.
+                    self.bytes += wasted(doc, o, left);
                     self.cut.get_or_insert(Cut::ContentBytes);
                     return;
                 };
-                self.bytes += bytes.len();
+                self.bytes += bytes.len().max(1);
                 let mut inner = gs.clone();
                 if let Some(Object::Array(m)) = get(doc, &s.dict, b"Matrix") {
                     let m: Vec<f64> = m.iter().filter_map(|o| num(resolve(doc, o))).collect();
@@ -579,7 +660,12 @@ impl Run<'_, '_> {
         let doc_hidden = self.marked.iter().any(|m| m.hidden);
         let artifact = self.marked.iter().any(|m| m.artifact);
         let mcid = self.marked.iter().rev().find_map(|m| m.mcid);
-        let invisible = matches!(gs.mode, 3 | 7);
+        let invisible = match gs.mode {
+            3 | 7 => true,
+            1 | 5 => gs.stroke_clear,
+            2 | 6 => gs.fill_clear && gs.stroke_clear,
+            _ => gs.fill_clear,
+        };
         let white = match gs.mode {
             1 | 5 => gs.stroke_white,
             2 | 6 => gs.fill_white && gs.stroke_white,
@@ -607,12 +693,11 @@ impl Run<'_, '_> {
             }
             let (cx, cy) = ((x0 + x1) / 2.0, (y0 + y1) / 2.0 + size * 0.3);
             let off_page = cx < 0.0 || cx > self.width || cy < 0.0 || cy > self.height;
-            let on_nothing = white
-                && self.painted.len() < 4096
-                && !self
-                    .painted
-                    .iter()
-                    .any(|r| cx >= r[0] && cx <= r[2] && cy >= r[1] && cy <= r[3]);
+            let on_nothing = white && !self.is_painted(cx, cy);
+            // A clip drawn tightly around the text leaves it visible.
+            let clipped = gs.clip.is_some_and(|c| {
+                x1.max(x0) < c[0] || x0.min(x1) > c[2] || y0 + size < c[1] || y0 - size > c[3]
+            });
             let (gx0, gx1, gy) = if rotated {
                 (
                     x0.min(x1),
@@ -629,7 +714,7 @@ impl Run<'_, '_> {
                 size,
                 text,
                 bold: font.bold || gs.mode == 2,
-                hidden: invisible || doc_hidden || size < 1.0 || off_page || on_nothing,
+                hidden: invisible || doc_hidden || size < 1.0 || off_page || on_nothing || clipped,
                 rotated,
                 mcid,
                 artifact,
