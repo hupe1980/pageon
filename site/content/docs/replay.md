@@ -50,10 +50,11 @@ pageon replay ep.json --live     # the same steps against the live site: has it 
 pageon replay ep.json --live --approve   # …and ask before re-sending each write
 ```
 
-Offline replay and reset compare the next request at each step. They check method,
-URL including query order, body bytes, origin, frame, document generation and
-destination. A fingerprint compares `Accept`, `Content-Type` and supported headers
-named by `Vary` without storing those request headers as text.
+Offline replay and reset give each request of a step the recorded answer with the same method,
+URL including query order, body bytes, origin, frame, document generation and destination. A
+fingerprint compares `Accept`, `Content-Type` and the headers named by `Vary` without storing
+them as text. Answers arrive in the recorded order and as late on the page's clock, so a page
+that shows answers as they come looks the same. A request the policy refused is refused again.
 
 | Exit | Meaning | Next step |
 | --- | --- | --- |
@@ -61,23 +62,21 @@ named by `Vary` without storing those request headers as text.
 | 2 | Invalid input or unsupported recording | Check the file, version and step range |
 | 5 | The replay diverged | Inspect the first reported step and field |
 
-For example, `exchange 2: request body` means the third request had different or
-redacted bytes. Use synthetic data when recording a reproducible test. A page
-mismatch shows a diff of the agent view.
+The report names the request: `GET https://shop.example/api is not in the recording`, or `…: the
+request body is not the recorded one`. Query strings are left out. A page mismatch shows a diff
+of the agent view.
 
-If a request carries a vault secret or an explicit authorization header, the recording
-lacks a replayable identity. Validation stops before the first step, even if you supply
-the secret again. You can still [compile a workflow](@/docs/workflows.md) from steps with a withheld vault submission. Use synthetic data for offline tests.
+A request that carried a vault secret cannot be replayed from a file, even if you supply the
+secret again: the file does not hold it. In the session that typed it, a reset works. You can
+still [compile a workflow](@/docs/workflows.md) from steps with a withheld vault submission. Use synthetic data for offline tests.
 
 How the fields named by `Vary` are compared:
 
 | Field | Compared by |
 | --- | --- |
 | `Accept-Language`, `Accept-Encoding`, `Origin`, `User-Agent`, `Access-Control-Request-Method`, `Access-Control-Request-Headers`, `Sec-Fetch-Site`, `Sec-Fetch-Mode`, `Sec-Fetch-Dest` | Value |
-| Any other (`Cookie`, `RSC`, `X-Requested-With`, …) | Whether the request sent it. The value is neither fingerprinted nor stored |
-| `*` | Nothing to compare |
-
-Malformed field names are refused.
+| Any other (`Cookie`, `Authorization`, `RSC`, `X-Requested-With`, …) | Whether the request sent it. The value is neither fingerprinted nor stored |
+| `*` and malformed names | Nothing to compare |
 
 A live replay uses the current command's network, robots, identity and profile
 settings. Writes are held unless you explicitly approve them. A read can still
@@ -124,5 +123,9 @@ requests. A divergence appears on the final action. Keep the archive private.
 ## Reset to a step
 
 Use `browser_reset` in MCP or `tab.reset()` in Python to try a different action from a recorded step. pageon rebuilds the page and its refs from the recording without resending requests.
+
+The page is rebuilt beside the current one and takes its place only when every step matched. When
+one does not, the reply names it and nothing changes: go on from the page you have. Without the
+sandbox there is no second process, and the page has to be opened again.
 
 Reset only restores browser state. An order already placed on the live site still exists. Check its status before submitting again.

@@ -312,6 +312,11 @@ impl pageon_env::Recorder for BrokerEnv {
 
     fn cancel(&self) {}
 
+    // Refused in the broker, whose recording has it.
+    fn refused(&self, _: &pageon_env::Request, _: &str) {}
+
+    fn refused_stream(&self, _: &pageon_env::StreamCall, _: &str) {}
+
     fn divergence(&self) -> Option<pageon_env::Divergence> {
         None
     }
@@ -410,13 +415,6 @@ fn serve_on(input: Box<dyn BufRead>, output: Box<dyn Write>) -> Result<(), Strin
                         crate::Popup::File(d) => protocol::PopupLoaded::File(d),
                     })
                 })))
-            }
-            Op::Clear => {
-                tabs.clear();
-                cdp = None;
-                bidi = None;
-                session.clear();
-                Ok(serde_json::Value::Null)
             }
             Op::Act {
                 tab,

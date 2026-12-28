@@ -265,8 +265,7 @@ fn divergences_are_explained() {
     missing.complete.as_mut().unwrap().streams.exchanges -= 1;
     let d = replay(&missing, true).unwrap_err();
     assert_eq!((d.step, d.kind), (3, Kind::Request), "{d}");
-    assert!(d.detail.ends_with("extra request"), "{d}");
-    assert!(!d.to_string().contains("shop.test"));
+    assert!(d.detail.ends_with("is not in the recording"), "{d}");
     let mut changed = log.clone();
     changed
         .exchanges
@@ -276,7 +275,10 @@ fn divergences_are_explained() {
         .request_body = Some("private-marker".into());
     let d = replay(&changed, true).unwrap_err();
     assert_eq!((d.step, d.kind), (2, Kind::Request));
-    assert!(d.detail.ends_with("request body"));
+    assert!(
+        d.detail
+            .ends_with("the request body is not the recorded one")
+    );
     assert!(!d.to_string().contains("private-marker"));
     // An action that now fails: the button is gone.
     let mut gone = log.clone();
@@ -477,7 +479,7 @@ fn reset_is_fast() {
     let boxes = refs(&obs, "textbox");
     for a in [
         format!("type {} ada", boxes[0].0),
-        format!("type {} pw", boxes[1].0),
+        format!("type {} lovelace", boxes[0].0),
         "wait 100".into(),
     ] {
         sb.act_tab(id, a.parse().unwrap_or_else(|e: String| panic!("{e}")))
@@ -526,12 +528,11 @@ fn v2_import_is_consistent_across_consumers() {
         assert_eq!(code, 5);
         assert!(out.contains("invalid") && !format!("{out}{err}").contains("private-marker"));
     }
-    for field in ["complete", "identity", "vary", "control", "version"] {
+    for field in ["complete", "identity", "control", "version"] {
         let mut edited = original.clone();
         let ex = &mut edited["exchanges"][0];
         match field {
             "identity" => ex["identity"] = serde_json::Value::Null,
-            "vary" => ex["headers"] = serde_json::json!([["Vary", "private-marker, a b"]]),
             "control" => edited["steps"][0]["action"] = serde_json::json!("private-marker\u{1b}"),
             "version" => {
                 edited["version"] = 1.into();
@@ -551,5 +552,81 @@ fn v2_import_is_consistent_across_consumers() {
             assert!(err.contains("not a pageon recording"), "{args:?} {err}");
             assert!(!format!("{out}{err}").contains("private-marker"));
         }
+    }
+}
+
+/// Documents of several origins answer a message in the same order in every session: it was
+/// the order of a randomly seeded map.
+#[test]
+fn frames_answer_in_one_order() {
+    let frame = |host: &str| {
+        html(
+            &format!("https://{host}.test/"),
+            "<script>onmessage = e => e.source.postMessage(location.host, '*')</script>",
+        )
+    };
+    let order = || {
+        let hosts = ["d", "b", "e", "c", "f"];
+        let mut pages: Vec<_> = hosts.iter().map(|h| frame(h)).collect();
+        let frames: String = hosts
+            .iter()
+            .map(|h| format!("<iframe src=https://{h}.test/></iframe>"))
+            .collect();
+        pages.push(html(
+            "https://a.test/",
+            &format!(
+                "<p id=o></p>{frames}<script>onmessage = e => o.append(e.data + ' ');
+                 onload = () => {{ for (let i = 0; i < 5; i++) frames[i].postMessage('?', '*') }}</script>"
+            ),
+        ));
+        let env = Replay::new(site(pages));
+        let session = Session::new(&env);
+        let mut tab = session
+            .open("https://a.test/", LoadOptions::default())
+            .unwrap_or_else(|e| panic!("{e}"));
+        tab.observe()
+    };
+    let first = order();
+    assert!(
+        first.contains("d.test b.test e.test c.test f.test"),
+        "in the order they were asked: {first}"
+    );
+    for _ in 0..6 {
+        assert_eq!(order(), first);
+    }
+}
+
+/// Answers come as they came: overtaking each other, within one millisecond as well.
+#[test]
+fn a_replay_repeats_the_order_of_answers() {
+    let late = |path: &str, ms, poll| pageon_env::Exchange {
+        ms: Some(ms),
+        poll,
+        ..html(&format!("https://a.test/{path}"), path)
+    };
+    let log = record(
+        site(vec![
+            html(
+                "https://a.test/",
+                "<p id=o></p><script>
+                 const get = (p, then) => fetch(p).then(r => r.text())
+                     .then(t => { o.append(t + ' '); then?.() });
+                 get('/a'); get('/b', () => get('/c')); get('/d'); get('/e')</script>",
+            ),
+            late("a", 60, 0),
+            late("b", 20, 0),
+            late("c", 40, 1),
+            late("d", 50, 0),
+            late("e", 20, 2),
+        ]),
+        "https://a.test/",
+        LoadOptions::default(),
+        |obs, _| {
+            assert!(obs.contains("b e d a c"), "{obs}");
+            None
+        },
+    );
+    for caged in [false, true] {
+        assert_eq!(replay(&log, caged).unwrap_or_else(|d| panic!("{d}")), 1);
     }
 }

@@ -211,9 +211,14 @@ pub trait Recorder {
     /// Cuts the recording after step `k` and serves it again: the next `k + 1` steps are
     /// re-run from it (no egress) and checked, then recording goes on live.
     fn rewind(&self, k: usize) -> Result<(), String>;
-    /// Ends a resume early (after a divergence): the steps checked so far stay, and it
-    /// records on from there.
+    /// Ends a resume early (after a divergence). After a [`Recorder::rewind`] the recording
+    /// is again as it was before it; else the steps checked so far stay.
     fn cancel(&self);
+    /// Keeps a request that a policy refused before it reached the recording: a replay
+    /// refuses it in the same words.
+    fn refused(&self, req: &crate::Request, why: &str);
+    /// [`Recorder::refused`] for opening a stream or sending on one.
+    fn refused_stream(&self, call: &crate::StreamCall, why: &str);
     /// The first divergence found while resuming.
     fn divergence(&self) -> Option<Divergence>;
     /// Whether requests are answered from the recording (no egress) right now.

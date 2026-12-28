@@ -674,6 +674,93 @@ fn reset_goes_back_without_sending_again() {
     }
 }
 
+/// Answers that overtake each other, and a request the policy refuses: the page is the same
+/// after a reset.
+#[test]
+fn a_reset_repeats_the_order_of_answers() {
+    let late = |path: &str, ms| pageon_env::Exchange {
+        ms: Some(ms),
+        ..html(&format!("https://a.test/{path}"), path)
+    };
+    let rec = file(
+        "mcp-order",
+        &site(vec![
+            html(
+                "https://a.test/",
+                "<p id=o></p><button onclick=go()>Go</button><script>
+                 const get = (p, then) => fetch(p).then(r => r.text(), () => 'refused')
+                     .then(t => { o.append(t + ' '); then?.() });
+                 function go() {
+                     get('/slow'); get('/quick', () => get('/after')); get('/slow2');
+                     get('http://127.0.0.1:9/');
+                 }</script>",
+            ),
+            late("slow", 60),
+            late("quick", 20),
+            late("after", 40),
+            late("slow2", 50),
+        ]),
+    );
+    let mut s = Server::start(&rec, &[], &[]);
+    s.init("2025-06-18");
+    let t = text(&s.call("browser_open", json!({"url": "https://a.test/"})));
+    s.call("browser_click", json!({"ref": find(&t, "button", "Go")}));
+    let before = text(&s.call("browser_observe", json!({"full": true})));
+    assert!(
+        before.contains("refused quick slow2 slow after"),
+        "{before}"
+    );
+    let r = s.call("browser_reset", json!({"step": 1}));
+    assert!(r["isError"].is_null(), "{r}");
+    let after = text(&s.call("browser_observe", json!({"full": true})));
+    assert!(after.contains("refused quick slow2 slow after"), "{after}");
+}
+
+/// A step that cannot be rebuilt (its staged file is gone) changes nothing: the page, its
+/// storage and the recording are as before the call, and the session goes on.
+#[test]
+fn a_reset_that_fails_changes_nothing() {
+    let rec = file(
+        "mcp-keep",
+        &site(vec![html(
+            "https://a.test/",
+            "<input type=file aria-label=File onchange=\"o.textContent = files[0].name\"><p id=o></p>
+             <button onclick=\"localStorage.n = +(localStorage.n || 0) + 1; o.textContent = 'n' + localStorage.n\">Add</button>",
+        )]),
+    );
+    let cv = std::env::temp_dir().join(format!("pageon-keep-{}.txt", std::process::id()));
+    std::fs::write(&cv, "hello").unwrap();
+    let staged = format!("cv@https://a.test={}", cv.display());
+    let mut s = Server::start(&rec, &["--file", &staged], &[]);
+    s.init("2025-06-18");
+    let t = text(&s.call("browser_open", json!({"url": "https://a.test/"})));
+    let add = find(&t, "button", "Add");
+    let r = s.call(
+        "browser_upload",
+        json!({"ref": find(&t, "button", "File"), "files": ["cv"]}),
+    );
+    assert!(r["isError"].is_null(), "{r}");
+    s.call("browser_click", json!({"ref": add}));
+    let before = text(&s.call("browser_observe", json!({"full": true})));
+    assert!(before.contains("n1"), "{before}");
+    std::fs::remove_file(&cv).unwrap();
+    for _ in 0..2 {
+        let r = s.call("browser_reset", json!({"step": 2}));
+        let t = text(&r);
+        assert_eq!(r["structuredContent"]["error"]["kind"], "diverged", "{r}");
+        assert!(t.contains("step 1") && t.contains("nothing changed"), "{t}");
+        let after = text(&s.call("browser_observe", json!({"full": true})));
+        // But for the number of the view.
+        let page = |t: &str| t.split_once('\n').map(|(_, rest)| rest.to_string());
+        assert_eq!(page(&after), page(&before));
+    }
+    let r = s.call("browser_click", json!({"ref": add}));
+    assert_eq!(r["structuredContent"]["step"], 3, "{r}");
+    assert!(text(&r).contains("n2"), "{r}");
+    let r = s.call("browser_reset", json!({"step": 0}));
+    assert!(r["isError"].is_null(), "{r}");
+}
+
 #[test]
 fn refusals_reach_the_agent() {
     let rec = file(

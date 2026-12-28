@@ -409,12 +409,11 @@ fn lookahead_beats_act_then_reset() {
         ));
     }
     for (name, log, url, options, depth, pick) in cases {
-        // The steps before the lookahead: type into the first `depth` text boxes.
+        // The steps before the lookahead: type `depth` times into the first text box.
         let prefix = |obs: &str| -> Vec<String> {
-            refs(obs, "textbox")
-                .iter()
-                .take(depth)
-                .map(|(r, _)| format!("type {r} ada"))
+            let user = refs(obs, "textbox");
+            (0..depth)
+                .map(|i| format!("type {} ada{i}", user[0].0))
                 .collect()
         };
         // L1: lookahead.

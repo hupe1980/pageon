@@ -23,6 +23,8 @@ All notable changes to this project are documented here. The format follows
 - Rust: `StreamKind::WebSocket` has no fields. The subprotocols are the request header `sec-websocket-protocol`.
 - BrowserGym: `dblclick`, `mouse_click`, `mouse_dblclick`, `mouse_move`, `keyboard_insert_text`, and `click` with a button and modifiers.
 - `pageon-bench webstone` compares engines by pairs of the same task.
+- A replay gives each request of a step its own recorded answer, whatever order they leave in, and names the request at which it stops.
+- Rust: `Exchange::ms` is an `Option<u64>`, and `Exchange::poll` and `Recorder::refused` are new.
 
 ### Fixed
 
@@ -31,6 +33,12 @@ All notable changes to this project are documented here. The format follows
 - `page.html?x=1` and `file:///…/page.html?x=1` open the file.
 - A refused write to an allowed origin asks for an approver, not for the origin.
 - Preloaded addresses with `&amp;` are requested once, decoded.
+- `pageon replay` and `browser_reset` work on sites whose requests overtake each other: answers come in the recorded order and as late as they came.
+- Requests that the policy refused are in the recording and are refused again in a replay.
+- A page that sends an `Authorization` header, or a credential in an address, can be reset and replayed. The recording holds neither.
+- A reset that fails changes nothing: page, storage and recording are as before the call.
+- Messages between documents of different origins are delivered in the order they were sent. Before, the order changed from run to run, and those sent in a `load` handler waited for the next action.
+- A workflow parameter whose value holds `{{name}}` is put in as it is.
 - Links in transformed, scaled or scrolled boxes are where Chromium has them, and clicks on them land.
 - Menus that leave a box which clips its overflow are seen when their containing block is further out. A fixed menu moved out of the window by its own width is not.
 - Boxes with a `z-index` inside boxes that clip are painted and hit in the right order.

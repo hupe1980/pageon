@@ -64,6 +64,15 @@ fn leaky_site() -> pageon_env::Log {
 
 const PW: &str = "hunter2 Ü/x+y";
 
+/// Requests that left; a recording holds the refused ones too.
+fn sent(log: &pageon_env::Log) -> usize {
+    let refused = |e: &str| e.starts_with("blocked: ");
+    log.exchanges
+        .iter()
+        .filter(|e| !e.error.as_deref().is_some_and(refused))
+        .count()
+}
+
 #[test]
 fn a_secret_never_leaves_for_another_origin() {
     for caged in [false, true] {
@@ -667,7 +676,7 @@ fn an_expired_approval_cannot_dispatch_or_finalize_a_recording() {
     assert!(err.to_string().contains("did not answer within"), "{err}");
     assert!(asked.get());
     let saved = sb.env().inner().log();
-    assert!(saved.exchanges.iter().all(|e| e.method != "POST"));
+    assert_eq!(sent(&saved), 1, "the page, not the write");
     assert!(saved.truncated && saved.complete.is_none());
 }
 
@@ -782,7 +791,7 @@ fn an_approval_cannot_release_a_write_after_a_stream_overrun() {
     let (result, _) = budget.scope(|| policy.fetch(&request));
     assert!(budget.exceeded());
     assert!(matches!(result, Err(pageon_env::NetError::Blocked(_))));
-    assert!(policy.inner().log().exchanges.is_empty());
+    assert_eq!(sent(&policy.inner().log()), 0);
 }
 
 #[test]
@@ -872,13 +881,13 @@ fn host_approvals_expire_without_releasing_an_identical_write() {
                 assert!(next.respond(true));
             });
             assert!(matches!(env.fetch(&post), Err(NetError::Blocked(_))));
-            assert!(network.log().exchanges.is_empty());
+            assert_eq!(sent(&network.log()), 0);
             assert_eq!(env.fetch(&post).unwrap().status, 200);
             ui.join().unwrap();
             assert!(matches!(env.fetch(&post), Err(NetError::Blocked(_))));
         })
         .unwrap();
-    assert_eq!(network.log().exchanges.len(), 1);
+    assert_eq!(sent(&network.log()), 1);
 }
 
 #[test]
@@ -965,12 +974,12 @@ fn host_guard_discards_late_verdicts_and_keeps_approval_separate() {
             });
             assert!(matches!(env.fetch(&get), Err(NetError::Blocked(_))));
             assert!(matches!(env.fetch(&get), Err(NetError::Blocked(_))));
-            assert!(network.log().exchanges.is_empty());
+            assert_eq!(sent(&network.log()), 0);
             assert_eq!(env.fetch(&get).unwrap().status, 200);
             worker.join().unwrap();
         })
         .unwrap();
-    assert_eq!(network.log().exchanges.len(), 1);
+    assert_eq!(sent(&network.log()), 1);
 }
 
 #[test]
@@ -999,7 +1008,7 @@ fn unavailable_host_guard_cannot_escalate_or_expand_scope() {
             assert!(reason.contains("no timely decision"), "{reason}");
         })
         .unwrap();
-    assert!(network.log().exchanges.is_empty());
+    assert_eq!(sent(&network.log()), 0);
 }
 
 #[test]

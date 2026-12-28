@@ -283,14 +283,12 @@ pub(crate) fn open(
         // Iframes the page's scripts added while it settled.
         crate::frames::load_inserted(doc, &page, env, net, &options);
         // Each window's `load`, now that its frames have loaded; then what it started settles.
-        let engines: Vec<_> = page.engines.borrow().values().cloned().collect();
         if crate::frames::finish_loads(doc) {
-            for e in &engines {
-                e.borrow_mut().settle(options.settle_ms as f64, env);
-            }
+            page.settle(env, options.settle_ms as f64);
             crate::tab::refresh(doc);
         }
         // Tools the page said are still coming (`waitForToolsUntil`) are in the first view.
+        let engines: Vec<_> = page.engines.borrow().values().cloned().collect();
         let top = doc.live.as_ref().map(|l| l.engine.clone());
         let ordered: Vec<_> = top
             .iter()

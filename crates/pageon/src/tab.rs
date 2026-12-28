@@ -1885,11 +1885,7 @@ impl<'s, E: Env> Tab<'s, E> {
             let Some(page) = self.session.page_in(w) else {
                 continue;
             };
-            let engines: Vec<_> = page.engines.borrow().values().cloned().collect();
-            for e in engines {
-                e.borrow_mut().settle(window, env);
-            }
-            page.pump(env, window);
+            page.settle(env, window);
             self.place.windows.borrow_mut().stir(w, true);
         }
     }

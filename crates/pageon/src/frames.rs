@@ -17,7 +17,7 @@ use crate::{Document, LoadOptions};
 #[derive(Default)]
 pub(crate) struct Page {
     pub(crate) frames: Rc<RefCell<pageon_js::frames::Frames>>,
-    pub(crate) engines: RefCell<std::collections::HashMap<String, Rc<RefCell<pageon_js::Engine>>>>,
+    pub(crate) engines: RefCell<std::collections::BTreeMap<String, Rc<RefCell<pageon_js::Engine>>>>,
 }
 
 impl std::fmt::Debug for Page {
@@ -56,21 +56,38 @@ impl Page {
         }
     }
 
+    /// Settles every engine once (within `window` ms), then delivers the messages between them.
+    pub(crate) fn settle(&self, env: &dyn Env, window: f64) {
+        let mut left: Vec<_> = self.engines.borrow().values().cloned().collect();
+        // An engine takes its messages as it settles: they are taken as they were sent.
+        while let Some((i, _)) = left
+            .iter()
+            .enumerate()
+            .min_by_key(|(_, e)| e.borrow().first_mail().unwrap_or(usize::MAX))
+        {
+            left.remove(i).borrow_mut().settle(window, env);
+        }
+        self.pump(env, window);
+    }
+
     /// Delivers messages between engines: every engine with mail settles (within `window`
-    /// ms), until none has mail or [`MAX_PUMP`] rounds have run.
+    /// ms), the one whose message was sent first before the others, until none has mail or
+    /// [`MAX_PUMP`] rounds have run.
     pub(crate) fn pump(&self, env: &dyn Env, window: f64) {
         for _ in 0..MAX_PUMP {
             self.frames.borrow_mut().drop_undeliverable();
-            let engines: Vec<_> = self.engines.borrow().values().cloned().collect();
-            let mut any = false;
-            for e in engines {
-                if e.borrow().has_mail() {
-                    any = true;
-                    e.borrow_mut().settle(window, env);
-                }
-            }
-            if !any {
+            let mut engines: Vec<_> = self
+                .engines
+                .borrow()
+                .values()
+                .filter_map(|e| Some((e.borrow().first_mail()?, e.clone())))
+                .collect();
+            if engines.is_empty() {
                 break;
+            }
+            engines.sort_by_key(|(first, _)| *first);
+            for (_, e) in engines {
+                e.borrow_mut().settle(window, env);
             }
         }
     }
@@ -590,11 +607,7 @@ pub(crate) fn connect(
     }
     join(root, page, env, net, options.clone());
     fire_loads(root);
-    let engines: Vec<_> = page.engines.borrow().values().cloned().collect();
-    for e in engines {
-        e.borrow_mut().settle(options.settle_ms as f64, env);
-    }
-    page.pump(env, options.settle_ms as f64);
+    page.settle(env, options.settle_ms as f64);
     crate::tab::refresh(root);
 }
 
@@ -691,11 +704,7 @@ pub(crate) fn load_inserted(
             );
         }
     }
-    let engines: Vec<_> = page.engines.borrow().values().cloned().collect();
-    for e in engines {
-        e.borrow_mut().settle(options.settle_ms as f64, env);
-    }
-    page.pump(env, options.settle_ms as f64);
+    page.settle(env, options.settle_ms as f64);
     crate::tab::refresh(root);
     true
 }

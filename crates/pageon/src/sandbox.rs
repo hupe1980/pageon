@@ -248,8 +248,7 @@ pub struct Sandbox<E: Env> {
     env: E,
     child: Arc<Mutex<Child>>,
     input: ChildStdin,
-    /// The content process's messages, read by a thread so a silent process can time out.
-    output: std::sync::mpsc::Receiver<Result<FromContent, String>>,
+    output: Messages,
     timeout: std::time::Duration,
     /// How long one command's requests may run (`None`: the whole command budget).
     work_budget: Option<std::time::Duration>,
@@ -264,8 +263,7 @@ pub struct Sandbox<E: Env> {
     /// stopped at.
     branch: Option<Branch>,
     live_preview: bool,
-    /// The content process may fork ([`SandboxOptions::lookahead`]).
-    lookahead: bool,
+    options: SandboxOptions,
     /// Each open tab's private-network setting (from the `open` the broker sent).
     tabs: std::collections::HashMap<u32, Grant>,
     /// What the command being served allows.
@@ -439,10 +437,23 @@ fn policy(program: &AbsPath, fork: bool) -> Result<Policy, SandboxError> {
     Ok(p)
 }
 
-impl<E: Env> Sandbox<E> {
-    /// Starts a caged content process serving pages through `env`.
+/// A caged content process and its channel.
+struct Renderer {
+    child: Child,
+    input: ChildStdin,
+    output: Messages,
+    startup: SandboxStartup,
+    receipt: String,
+    run_memory_bytes: Option<u64>,
+}
+
+/// The content process's messages, read by a thread so a silent process can time out.
+type Messages = std::sync::mpsc::Receiver<Result<FromContent, String>>;
+
+impl Renderer {
+    /// Starts the process and waits for its greeting.
     #[allow(clippy::disallowed_methods)] // Host startup is measured independently of the page clock.
-    pub fn new(env: E, options: SandboxOptions) -> Result<Self, SandboxError> {
+    fn start(options: &SandboxOptions) -> Result<Self, SandboxError> {
         let start = Instant::now();
         if let Some(limit) = &options.run_memory {
             if limit.mib == 0 || limit.cgroup.as_os_str().is_empty() {
@@ -456,8 +467,8 @@ impl<E: Env> Sandbox<E> {
                 ));
             }
         }
-        let program = match options.program {
-            Some(p) => p,
+        let program = match &options.program {
+            Some(p) => p.clone(),
             None => std::env::current_exe().map_err(|e| SandboxError::Spawn(e.to_string()))?,
         };
         // The cage names the binary literally: no `..`, no symlinks (an installed symlink, or a
@@ -560,62 +571,180 @@ impl<E: Env> Sandbox<E> {
                 }
             }
         });
-        let mut sb = Self {
+        let mut receipt = format!(
+            "sandbox: {backend}, base none, runtime policy v1; reads runtime libraries and {}{}; no direct network or file writes{}",
+            program.display(),
+            if cfg!(target_os = "linux") {
+                " (bound to its inode at spawn)"
+            } else {
+                ""
+            },
+            relaxed
+                .iter()
+                .map(|r| format!("; {}", r.relaxation))
+                .collect::<String>()
+        );
+        if let Some(bytes) = run_memory_bytes {
+            receipt.push_str(&format!(
+                "; renderer and descendants: {bytes} bytes shared memory limit"
+            ));
+        }
+        let mut renderer = Self {
+            child,
+            input,
+            output: rx,
             startup: SandboxStartup {
                 prepare: prepared.duration_since(start),
                 spawn: spawned.duration_since(prepared),
                 handshake: Duration::ZERO,
             },
+            receipt,
+            run_memory_bytes,
+        };
+        match renderer.output.recv_timeout(options.command_timeout) {
+            Ok(Ok(FromContent::Hello { pageon })) if pageon == protocol::VERSION => {
+                renderer.startup.handshake = spawned.elapsed();
+                Ok(renderer)
+            }
+            Ok(Ok(FromContent::Hello { pageon })) => Err(SandboxError::Protocol(format!(
+                "content process speaks protocol {pageon}, expected {}",
+                protocol::VERSION
+            ))),
+            Ok(Ok(_)) => Err(SandboxError::Protocol("no greeting".into())),
+            Ok(Err(why)) => Err(renderer.failed(why)),
+            Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => {
+                Err(renderer.failed("the content process exited".into()))
+            }
+            Err(std::sync::mpsc::RecvTimeoutError::Timeout) => {
+                Err(renderer.failed(Deadline::new(options.command_timeout, None).message()))
+            }
+        }
+    }
+
+    /// Ends a process that did not greet.
+    fn failed(&mut self, why: String) -> SandboxError {
+        let why = end_reason(why, self.child.kill());
+        SandboxError::Protocol(
+            match memory_reached(&mut self.child, self.run_memory_bytes) {
+                Some(bytes) => memory_reason(bytes, &why),
+                None => why,
+            },
+        )
+    }
+}
+
+/// The limit in bytes, if the kernel ended the process for exceeding it.
+fn memory_reached(child: &mut Child, limit: Option<u64>) -> Option<u64> {
+    limit.filter(|_| {
+        child
+            .receipt()
+            .and_then(|r| r.run_memory)
+            .is_some_and(|m| m.limit_reached)
+    })
+}
+
+fn memory_reason(bytes: u64, why: &str) -> String {
+    format!("renderer memory limit reached ({bytes} bytes including descendants). {why}")
+}
+
+/// The pages of a session while another content process takes their place
+/// ([`Sandbox::set_aside`]).
+pub(crate) struct Aside {
+    child: Child,
+    input: ChildStdin,
+    output: Messages,
+    tabs: std::collections::HashMap<u32, Grant>,
+    receipts: crate::receipt::History,
+    jar: BrokerJar,
+}
+
+impl<E: Env> Sandbox<E> {
+    /// Starts a caged content process serving pages through `env`.
+    pub fn new(env: E, options: SandboxOptions) -> Result<Self, SandboxError> {
+        let renderer = Renderer::start(&options)?;
+        Ok(Self {
+            startup: renderer.startup,
             env,
-            child: Arc::new(Mutex::new(child)),
-            input,
-            output: rx,
+            child: Arc::new(Mutex::new(renderer.child)),
+            input: renderer.input,
+            output: renderer.output,
             timeout: options.command_timeout,
             work_budget: None,
             requests: 0,
             request_limit: MAX_SESSION_REQUESTS,
             payload: pageon_env::PayloadBudget::new(MAX_SESSION_PAYLOAD_BYTES),
             next: 1,
-            receipt: format!(
-                "sandbox: {backend}, base none, runtime policy v1; reads runtime libraries and {}{}; no direct network or file writes{}",
-                program.display(),
-                if cfg!(target_os = "linux") {
-                    " (bound to its inode at spawn)"
-                } else {
-                    ""
-                },
-                relaxed
-                    .iter()
-                    .map(|r| format!("; {}", r.relaxation))
-                    .collect::<String>()
-            ),
+            receipt: renderer.receipt,
             broken: None,
-            run_memory_bytes,
+            run_memory_bytes: renderer.run_memory_bytes,
             branch: None,
             live_preview: false,
-            lookahead: options.lookahead,
+            options,
             tabs: std::collections::HashMap::new(),
             serving: Serving::default(),
             receipts: Default::default(),
             jar: BrokerJar::default(),
-        };
-        if let Some(bytes) = run_memory_bytes {
-            sb.receipt.push_str(&format!(
-                "; renderer and descendants: {bytes} bytes shared memory limit"
-            ));
-        }
-        match sb.receive(Deadline::new(sb.timeout, None)) {
-            Ok(FromContent::Hello { pageon }) if pageon == protocol::VERSION => {
-                sb.startup.handshake = spawned.elapsed();
-                Ok(sb)
+        })
+    }
+
+    /// Starts a second content process, without pages or storage, that takes the place of the
+    /// first. [`Sandbox::settle`] ends one of the two.
+    pub(crate) fn set_aside(&mut self) -> Result<Aside, SandboxError> {
+        let renderer = Renderer::start(&self.options)?;
+        Ok(self.swap(Aside {
+            child: renderer.child,
+            input: renderer.input,
+            output: renderer.output,
+            tabs: Default::default(),
+            receipts: Default::default(),
+            jar: BrokerJar::default(),
+        }))
+    }
+
+    /// Drops all pages and storage: a new content process takes over. The session keeps its
+    /// budgets and what they have used.
+    pub fn clear(&mut self) -> Result<(), SandboxError> {
+        let pages = self.set_aside()?;
+        self.settle(pages, false);
+        Ok(())
+    }
+
+    /// The child is replaced behind its handle, so a [`SandboxControl`] reaches the running one.
+    fn swap(&mut self, mut other: Aside) -> Aside {
+        std::mem::swap(&mut *self.child.lock().unwrap(), &mut other.child);
+        std::mem::swap(&mut self.input, &mut other.input);
+        std::mem::swap(&mut self.output, &mut other.output);
+        std::mem::swap(&mut self.tabs, &mut other.tabs);
+        std::mem::swap(&mut self.receipts, &mut other.receipts);
+        std::mem::swap(&mut self.jar, &mut other.jar);
+        other
+    }
+
+    /// Ends the pages set aside, or, with `back`, puts them in their place again and ends the
+    /// others.
+    pub(crate) fn settle(&mut self, aside: Aside, back: bool) {
+        let mut ended = if back {
+            // What ended the other process does not concern this one; a cancelled session or a
+            // spent budget does.
+            if !self.payload.stopped() {
+                self.broken = None;
             }
-            Ok(FromContent::Hello { pageon }) => Err(SandboxError::Protocol(format!(
-                "content process speaks protocol {pageon}, expected {}",
-                protocol::VERSION
-            ))),
-            Ok(_) => Err(SandboxError::Protocol("no greeting".into())),
-            Err((kind, e)) => Err(sb.fail(kind, e)),
+            self.swap(aside)
+        } else {
+            aside
+        };
+        let _ = ended.child.kill();
+        // Their streams end with them, outside the recording of the pages that stay.
+        let recorder = self.env.recorder();
+        recorder.inspect(|r| r.pause(true));
+        for id in ended.jar.streams.into_keys() {
+            let _ = self.env.stream(&pageon_env::StreamCall::Close {
+                id,
+                code: 1001,
+                reason: String::new(),
+            });
         }
+        recorder.inspect(|r| r.pause(false));
     }
 
     /// Sets the elapsed budget for subsequent commands. Expiry ends the session.
@@ -775,17 +904,10 @@ impl<E: Env> Sandbox<E> {
         };
         let mut child = self.child.lock().unwrap();
         let mut why = end_reason(why, child.kill());
-        if let Some(bytes) = self.run_memory_bytes
-            && child
-                .receipt()
-                .and_then(|r| r.run_memory)
-                .is_some_and(|m| m.limit_reached)
-        {
+        if let Some(bytes) = memory_reached(&mut child, self.run_memory_bytes) {
             kind = StopKind::MemoryLimit;
             self.receipt.push_str("; run memory limit reached");
-            why = format!(
-                "renderer memory limit reached ({bytes} bytes including descendants). {why}"
-            );
+            why = memory_reason(bytes, &why);
         }
         drop(child);
         let (totals, _) = self.totals();
@@ -1106,7 +1228,7 @@ impl<E: Env> Sandbox<E> {
         id: u32,
         actions: Vec<Action>,
     ) -> Result<Lookahead, SandboxError> {
-        if !self.lookahead {
+        if !self.options.lookahead {
             return Err(SandboxError::Protocol(
                 "this sandbox was started without lookahead (SandboxOptions::lookahead): its \
                  content process may not fork"
@@ -1554,15 +1676,6 @@ impl<E: Env> Sandbox<E> {
                 reason: String::new(),
             });
         }
-    }
-
-    /// Drop all tabs and storage. The sandbox retains its resource usage.
-    pub fn clear(&mut self) -> Result<(), SandboxError> {
-        self.close_streams();
-        self.receipts = Default::default();
-        self.jar.jar.clear();
-        self.tabs.clear();
-        self.call(Op::Clear)
     }
 
     /// Adds cookies and `localStorage` to the content process's session.
@@ -2626,7 +2739,6 @@ mod tests {
                 },
                 false,
             ),
-            (Op::Clear, false),
             (
                 Op::Open {
                     url: "http://127.0.0.1/".into(),

@@ -701,11 +701,20 @@ fn resolve(view: &str, locator: &Locator) -> Found {
 }
 
 fn substitute(text: &str, params: &HashMap<String, String>) -> String {
-    let mut out = text.to_string();
-    for (k, v) in params {
-        out = out.replace(&format!("{{{{{k}}}}}"), v);
+    let mut out = String::with_capacity(text.len());
+    let mut rest = text;
+    while let Some(at) = rest.find("{{") {
+        out.push_str(&rest[..at]);
+        rest = &rest[at..];
+        // A value is text: braces in it name nothing.
+        let named = rest
+            .find("}}")
+            .and_then(|end| Some((end + 2, params.get(&rest[2..end])?)));
+        let (len, text) = named.map_or((2, "{{"), |(len, v)| (len, v.as_str()));
+        out.push_str(text);
+        rest = &rest[len..];
     }
-    out
+    out + rest
 }
 
 /// The facts a workflow step's checks read: the agent view after the step.
@@ -896,6 +905,18 @@ pub fn run(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Values are put in once: braces in a value name nothing, whatever the map's order.
+    #[test]
+    fn parameters_are_put_in_once() {
+        let params = [("a", "{{b}}"), ("b", "2"), ("c", "{{a}}")]
+            .map(|(k, v)| (k.to_string(), v.to_string()))
+            .into();
+        let put = |t| substitute(t, &params);
+        assert_eq!(put("{{a}}-{{b}}{{c}}"), "{{b}}-2{{a}}");
+        assert_eq!(put("{{x}} {{ {{b}} }}"), "{{x}} {{ 2 }}");
+        assert_eq!(put("plain {{b"), "plain {{b");
+    }
 
     #[test]
     fn a_recorded_duplicate_stays_ambiguous_when_one_row_disappears() {

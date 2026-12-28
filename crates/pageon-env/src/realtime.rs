@@ -607,6 +607,9 @@ pub enum Rt {
         /// The frame, as base64 (binary).
         #[serde(default, skip_serializing_if = "Option::is_none")]
         base64: Option<String>,
+        /// Why the policy refused it, if it did not leave.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        refused: Option<String>,
     },
     /// The page closed a connection.
     Close {
@@ -619,18 +622,20 @@ pub enum Rt {
 
 impl Rt {
     /// A sent frame's entry.
-    pub(crate) fn sent(id: u64, body: &[u8]) -> Self {
+    pub(crate) fn sent(id: u64, body: &[u8], refused: Option<String>) -> Self {
         use base64::Engine as _;
         match std::str::from_utf8(body) {
             Ok(t) => Rt::Sent {
                 id,
                 text: Some(t.to_string()),
                 base64: None,
+                refused,
             },
             Err(_) => Rt::Sent {
                 id,
                 text: None,
                 base64: Some(base64::engine::general_purpose::STANDARD.encode(body)),
+                refused,
             },
         }
     }
@@ -674,7 +679,7 @@ impl RtServe {
                     return Err(NetError::ReplayMiss(req.url.clone()));
                 };
                 if let Some(e) = error {
-                    return Err(NetError::Network(e.clone()));
+                    return Err(crate::record::recorded_error(e));
                 }
                 self.opened.push(*id);
                 Ok(StreamReply::Opened {
@@ -716,6 +721,12 @@ impl RtServe {
                         }
                 }) {
                     self.used[i] = true;
+                    if let Rt::Sent {
+                        refused: Some(why), ..
+                    } = &log[i]
+                    {
+                        return Err(NetError::Blocked(why.clone()));
+                    }
                 }
                 Ok(StreamReply::Done)
             }

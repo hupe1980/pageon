@@ -145,8 +145,12 @@ trait Backend {
     fn crop(&mut self, r: &str, format: crate::Format) -> Result<crate::Image, PaintError>;
     /// The session's recording.
     fn recorder(&self) -> Option<&dyn pageon_env::Recorder>;
-    /// Closes the tab and starts a fresh session (cookies and storage as at the start).
-    fn fresh(&mut self) -> Result<(), String>;
+    /// Starts afresh, without a tab and with cookies and storage as at the start. What was
+    /// there is set aside until [`Backend::settle`].
+    fn set_aside(&mut self) -> Result<(), String>;
+    /// Drops what was set aside or, with `back`, takes it back. Whether the session has its
+    /// tab.
+    fn settle(&mut self, back: bool) -> bool;
     /// What `actions` would do, on a fork of the content process.
     fn lookahead(&mut self, actions: Vec<Action>) -> Result<crate::Lookahead, String>;
     /// Opens `url` in a new tab, which becomes current.
@@ -265,12 +269,14 @@ impl<T> Tabs<T> {
         v
     }
 
-    /// Drops every tab for a reset, which rebuilds the current one under its handle.
-    fn clear(&mut self) {
-        self.rebuilt = self.list.last().map(|(h, _)| *h);
-        self.list.clear();
-        self.openers.clear();
-        self.several = false;
+    /// Takes every tab out for a reset, which rebuilds the current one under its handle.
+    fn set_aside(&mut self) -> Self {
+        let empty = Self {
+            next: self.next,
+            rebuilt: self.list.last().map(|(h, _)| *h),
+            ..Self::new()
+        };
+        std::mem::replace(self, empty)
     }
 }
 
@@ -342,6 +348,7 @@ struct Caged<E: Env> {
     state: Option<StorageState>,
     offer: toolset::Offer,
     detail: pageon_agent::Detail,
+    aside: Option<(crate::sandbox::Aside, Tabs<u32>)>,
 }
 
 impl<E: Env> Backend for Caged<E> {
@@ -469,16 +476,28 @@ impl<E: Env> Backend for Caged<E> {
             .map_err(|e| e.to_string())
     }
 
-    fn fresh(&mut self) -> Result<(), String> {
-        self.tabs.clear();
-        self.sandbox.clear().map_err(|e| e.to_string())?;
-        if let Some(s) = &self.state {
-            self.sandbox
-                .set_storage_state(s)
-                .map_err(|e| e.to_string())?;
+    fn set_aside(&mut self) -> Result<(), String> {
+        let pages = self.sandbox.set_aside().map_err(|e| e.to_string())?;
+        self.aside = Some((pages, self.tabs.set_aside()));
+        if let Some(s) = &self.state
+            && let Err(e) = self.sandbox.set_storage_state(s)
+        {
+            self.settle(true);
+            return Err(e.to_string());
         }
         Ok(())
     }
+
+    fn settle(&mut self, back: bool) -> bool {
+        if let Some((pages, tabs)) = self.aside.take() {
+            self.sandbox.settle(pages, back);
+            if back {
+                self.tabs = tabs;
+            }
+        }
+        self.has_tab()
+    }
+
     fn new_tab(&mut self, url: &str) -> Result<Outcome, LoadError> {
         let (id, opened) = self.sandbox.open_tab(url, self.options.clone())?;
         self.tabs.put(None, id);
@@ -664,8 +683,16 @@ impl<E: Env> Backend for Local<'_, E> {
         Err(UNFORKABLE.into())
     }
 
-    fn fresh(&mut self) -> Result<(), String> {
-        self.tabs.clear();
+    // One process holds one session: what was there cannot be kept.
+    fn settle(&mut self, back: bool) -> bool {
+        if back {
+            self.tabs.set_aside();
+        }
+        self.has_tab()
+    }
+
+    fn set_aside(&mut self) -> Result<(), String> {
+        self.tabs.set_aside();
         self.session.clear();
         if let Some(s) = &self.state {
             self.session.set_storage_state(s);
@@ -916,9 +943,10 @@ fn serve_session<E: Env>(
             state: options.state.clone(),
             offer,
             detail: options.detail,
+            aside: None,
         };
         transport(&mut b, &options, input, output, otlp, permissions)?;
-        b.tabs.clear();
+        b.tabs.set_aside();
         b.state()
     } else {
         let session = Session::new(env);
@@ -936,7 +964,7 @@ fn serve_session<E: Env>(
             detail: options.detail,
         };
         transport(&mut b, &options, input, output, otlp, permissions)?;
-        b.tabs.clear();
+        b.tabs.set_aside();
         b.state()
     }
 }
@@ -2633,19 +2661,27 @@ fn reset(surface: Surface, b: &mut dyn Backend, step: Option<u64>) -> Value {
         return tool_error("bad_step", why, format!("pass a step from 0 to {}", n - 1));
     }
     let steps = rec.steps();
-    if let Err(e) = rec.rewind(k) {
-        return tool_error("bad_step", e, format!("pass a step from 0 to {}", n - 1));
-    }
-    if let Err(e) = b.fresh() {
+    if let Err(e) = b.set_aside() {
         return tool_error("engine", e, Fix::Open.render(surface));
     }
-    let r = crate::replay::rerun(&mut Steps(b), &steps, k, &mut |_, _| {});
+    let r = match b.recorder().map(|rec| rec.rewind(k)) {
+        Some(Err(e)) => {
+            b.settle(true);
+            return tool_error("bad_step", e, format!("pass a step from 0 to {}", n - 1));
+        }
+        _ => crate::replay::rerun(&mut Steps(b), &steps, k, &mut |_, _| {}),
+    };
     if let Err(d) = r {
         if let Some(rec) = b.recorder() {
             rec.cancel();
         }
+        let kept = b.settle(true);
         let diff = d.diff().join("\n");
-        let guidance = Fix::Open.render(surface);
+        let guidance = if kept {
+            "nothing changed: the page is as before this call. Go on from it".to_string()
+        } else {
+            Fix::Open.render(surface)
+        };
         return json!({
             "content": [{"type": "text", "text": format!(
                 "error: cannot reset exactly: {d}\n{diff}\n{guidance}"
@@ -2655,6 +2691,7 @@ fn reset(surface: Surface, b: &mut dyn Backend, step: Option<u64>) -> Value {
             "isError": true,
         });
     }
+    b.settle(false);
     let obs = b.observe(true).unwrap_or_else(|e| e);
     let action = &steps[k].action;
     let text = format!("ok reset to step {k} ({action}); nothing was sent again\n\n{obs}");

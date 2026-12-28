@@ -895,15 +895,16 @@ impl Engine {
         }
     }
 
-    /// Whether messages wait for this engine's documents.
-    pub fn has_mail(&self) -> bool {
-        let Some(frames) = self.frame_tree() else {
-            return false;
-        };
+    /// Where the first message for this engine's documents is in the page's mailbox, if there
+    /// is one; past all of them for a window another engine's document gave another size.
+    pub fn first_mail(&self) -> Option<usize> {
+        let frames = self.frame_tree()?;
         let id = self.id();
         let f = frames.borrow();
-        f.mailbox.iter().any(|m| f.engine_of(m.to) == Some(id))
-            || self.resized_from_outside(&f).next().is_some()
+        f.mailbox
+            .iter()
+            .position(|m| f.engine_of(m.to) == Some(id))
+            .or_else(|| self.resized_from_outside(&f).next().map(|_| usize::MAX))
     }
 
     /// The documents whose window another engine's document gave another size.
@@ -1531,8 +1532,9 @@ impl Engine {
                     let (waited, came) = self.arrivals(env, wait);
                     self.look(waited as f64);
                     let mut sh = self.shared.borrow_mut();
+                    // Whole milliseconds, as a recording keeps them.
                     sh.now = if came {
-                        (now + waited as f64).min(until)
+                        now + waited.min(wait) as f64
                     } else {
                         until
                     };
@@ -1753,7 +1755,9 @@ impl Engine {
         let ids: Vec<u64> = {
             let mut sh = self.shared.borrow_mut();
             sh.streams.ops.clear();
-            sh.streams.open.drain().map(|(id, _)| id).collect()
+            let mut ids: Vec<u64> = sh.streams.open.drain().map(|(id, _)| id).collect();
+            ids.sort_unstable();
+            ids
         };
         for id in ids {
             let _ = env.stream(&pageon_env::StreamCall::Close {

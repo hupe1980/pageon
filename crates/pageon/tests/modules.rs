@@ -416,6 +416,7 @@ fn modules_cost_little() {
         log.exchanges.extend(one.iter().cloned());
     }
     log.clock = (0..100_000).map(|i| 1_800_000_000_000 + i * 10).collect();
+    log.random = (1..=100_000).collect();
     let session = Session::new(Replay::new(log));
     let time = |url: &str| {
         let mut t: Vec<f64> = (0..20)

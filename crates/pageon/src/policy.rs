@@ -511,6 +511,14 @@ impl<E: Env> Policy<E> {
         })
     }
 
+    /// The refusal of `req`, kept in the recording: a replay asks for it again.
+    fn refuse(&self, req: &Request, why: String) -> NetError {
+        if let Some(recorder) = self.inner.recorder() {
+            recorder.refused(req, &why);
+        }
+        NetError::Blocked(why)
+    }
+
     /// What the policy decides for `req`: `None` to allow, or why it refuses. An allowed
     /// document or frame makes its site known.
     fn judge(&self, req: &Request, destination: bool) -> Option<String> {
@@ -816,7 +824,7 @@ impl<E: Env> Env for Policy<E> {
             return self.inner.fetch(req);
         }
         match self.judge(req, true) {
-            Some(why) => Err(NetError::Blocked(why)),
+            Some(why) => Err(self.refuse(req, why)),
             None => {
                 let r = self.inner.fetch(req);
                 if let Ok(resp) = &r {
@@ -833,7 +841,7 @@ impl<E: Env> Env for Policy<E> {
             return self.inner.begin(req, now_ms);
         }
         if let Some(why) = self.judge(req, true) {
-            return Some(pageon_env::Begun::Done(Err(NetError::Blocked(why))));
+            return Some(pageon_env::Begun::Done(Err(self.refuse(req, why))));
         }
         // Judged once: an environment that cannot begin answers here, as `fetch` would.
         let begun = self
@@ -867,7 +875,7 @@ impl<E: Env> Env for Policy<E> {
         }
         let mut out: Vec<Option<Result<Response, NetError>>> = reqs
             .iter()
-            .map(|r| self.judge(r, true).map(|why| Err(NetError::Blocked(why))))
+            .map(|r| self.judge(r, true).map(|why| Err(self.refuse(r, why))))
             .collect();
         let allowed: Vec<Request> = reqs
             .iter()
@@ -898,6 +906,9 @@ impl<E: Env> Env for Policy<E> {
             && let StreamCall::Open { req, .. } | StreamCall::Send { req, .. } = call
             && let Some(why) = self.judge(req, matches!(call, StreamCall::Open { .. }))
         {
+            if let Some(recorder) = self.inner.recorder() {
+                recorder.refused_stream(call, &why);
+            }
             return Err(NetError::Blocked(why));
         }
         let r = self.inner.stream(call);

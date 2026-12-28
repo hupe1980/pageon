@@ -267,7 +267,7 @@ fn secrets_stay_out_and_close_writes_state_and_recording() {
     );
     assert_eq!(o.status.code(), Some(2));
     assert!(out(&o).is_empty());
-    assert!(err(&o).contains("insufficient request identity"));
+    assert!(err(&o).contains("sent a secret, which a recording leaves out"));
     assert!(!format!("{}{}", out(&o), err(&o)).contains(SECRET));
     for r in &replies {
         assert!(!r.contains(SECRET), "a reply holds the secret: {r}");

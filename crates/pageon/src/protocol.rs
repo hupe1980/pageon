@@ -95,8 +95,6 @@ pub(crate) enum Op {
         #[serde(default)]
         exit: bool,
     },
-    /// Drop every tab and start a fresh session (a reset).
-    Clear,
     GetState,
     SetState {
         state: pageon_net::StorageState,

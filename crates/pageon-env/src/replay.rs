@@ -14,13 +14,9 @@ pub struct Replay {
     clock: Cell<usize>,
     random: Cell<usize>,
     realtime: RefCell<crate::realtime::RtServe>,
-    /// Begun exchanges not yet delivered: (due on the page's clock, ticket, answer). Tickets
-    /// rise, so they order exchanges due together as they were begun.
-    due: RefCell<Vec<Due>>,
+    /// Begun exchanges not yet delivered.
+    timeline: RefCell<crate::timeline::Timeline>,
 }
-
-/// A begun exchange's answer: when it is due on the page's clock, its ticket, the answer.
-type Due = (u64, u64, Result<Response, NetError>);
 
 /// Errors loading a recording.
 #[derive(Debug)]
@@ -42,7 +38,7 @@ impl std::fmt::Display for LoadError {
 
 impl std::error::Error for LoadError {}
 
-fn selectors(response: &[(String, String)]) -> Option<Vec<String>> {
+fn selectors(response: &[(String, String)]) -> Vec<String> {
     let mut names = vec!["accept".to_string(), "content-type".to_string()];
     for (_, vary) in response
         .iter()
@@ -50,24 +46,16 @@ fn selectors(response: &[(String, String)]) -> Option<Vec<String>> {
     {
         for field in vary.split(',') {
             let name = field.trim().to_ascii_lowercase();
-            // `*` names no header: such an answer is compared like one without `Vary`.
-            if name.is_empty() || name == "*" {
-                continue;
-            }
-            // A name must be an HTTP token.
-            if !name
-                .bytes()
-                .all(|b| b.is_ascii_alphanumeric() || b"!#$%&'*+-.^_`|~".contains(&b))
-            {
-                return None;
-            }
-            if !names.contains(&name) {
+            // `*` and what is no HTTP token name no header: such an answer is compared like
+            // one without `Vary`.
+            let token = |b: u8| b.is_ascii_alphanumeric() || b"!#$%&'+-.^_`|~".contains(&b);
+            if !name.is_empty() && name.bytes().all(token) && !names.contains(&name) {
                 names.push(name);
             }
         }
     }
     names.sort_unstable();
-    Some(names)
+    names
 }
 
 /// Request headers whose values are public representation selectors: fingerprinted by value.
@@ -92,13 +80,12 @@ const PUBLIC: [&str; 11] = [
 pub(crate) fn identity(req: &Request, response: &[(String, String)]) -> Option<String> {
     use aws_lc_rs::digest::{Context, SHA256};
     use base64::Engine as _;
-    if req.headers.iter().any(|(name, _)| {
-        name.eq_ignore_ascii_case("authorization")
-            || name.eq_ignore_ascii_case("proxy-authorization")
-    }) {
-        return None;
+    let mut names = selectors(response);
+    // That a request was signed in counts, whether the answer varies on it or not.
+    let signed_in = |(k, _): &(String, String)| k.eq_ignore_ascii_case("authorization");
+    if req.headers.iter().any(signed_in) && !names.iter().any(|n| n == "authorization") {
+        names.push("authorization".into());
     }
-    let names = selectors(response)?;
     let mut digest = Context::new(&SHA256);
     let mut field = |value: &[u8]| {
         digest.update(&(value.len() as u64).to_le_bytes());
@@ -139,12 +126,21 @@ impl Exchange {
         if self.method != req.method {
             return Err("method");
         }
-        if self.url != req.url || self.url.contains("[redacted]") {
+        // A credential parameter's value is not in the recording: any value fits it. A request
+        // with a secret of the vault is left out whole, and fits none.
+        let fits = self.url == req.url
+            || self.url.contains("[redacted]") && crate::redact::same_url(&self.url, &req.url);
+        if self.url == "[redacted]" || !fits {
             return Err("URL");
         }
         let matches = match (&self.request_body, &self.request_body_base64) {
             (None, None) => req.body.is_empty(),
-            (Some(text), None) => !text.contains("[redacted]") && text.as_bytes() == req.body,
+            (Some(text), None) => {
+                text.as_bytes() == req.body
+                    || text != "[redacted]"
+                        && std::str::from_utf8(&req.body)
+                            .is_ok_and(|body| crate::redact_params(body) == text.as_str())
+            }
             (None, Some(encoded)) => {
                 base64::engine::general_purpose::STANDARD.encode(&req.body) == *encoded
             }
@@ -212,6 +208,12 @@ impl Log {
         self.validate_format(Import::Episode)
     }
 
+    /// [`Log::validate`] for the log of the running session: what it withholds from the file is
+    /// still known to it.
+    pub(crate) fn validate_own(&self) -> Result<(), String> {
+        self.validate_format(Import::Workflow)
+    }
+
     fn validate_format(&self, purpose: Import) -> Result<(), String> {
         match self.version {
             2 => (),
@@ -234,9 +236,6 @@ impl Log {
             if self.version == 2 {
                 use base64::Engine as _;
                 let mut decoded = [0; 32];
-                if selectors(&ex.headers).is_none() {
-                    return Err(format!("exchange {i}: unsupported Vary"));
-                }
                 let withheld = purpose == Import::Workflow
                     && ex.identity.as_deref() == Some("withheld")
                     && ex.url == "[redacted]"
@@ -250,7 +249,14 @@ impl Log {
                                 == Ok(32)
                     })
                 {
-                    return Err(format!("exchange {i}: insufficient request identity"));
+                    return Err(if ex.identity.as_deref() == Some("withheld") {
+                        format!(
+                            "exchange {i} sent a secret, which a recording leaves out: \
+                             it cannot be replayed"
+                        )
+                    } else {
+                        format!("exchange {i}: insufficient request identity")
+                    });
                 }
             }
             if ex.method.contains(char::is_control)
@@ -323,7 +329,7 @@ impl Replay {
             clock: Cell::new(0),
             random: Cell::new(0),
             realtime: RefCell::default(),
-            due: RefCell::default(),
+            timeline: RefCell::default(),
         }
     }
 
@@ -367,59 +373,26 @@ impl Env for Replay {
             clock: self.clock.clone(),
             random: self.random.clone(),
             realtime: RefCell::default(),
-            due: RefCell::default(),
+            timeline: RefCell::default(),
         })
     }
 
-    /// An exchange recorded as begun (`ms` > 0) is delivered `ms` after `now_ms` on the
-    /// page's clock; one recorded at once (or in an older recording) is answered at once.
+    /// A recorded exchange comes as late on the page's clock as it did.
     fn begin(&self, req: &Request, now_ms: u64) -> Option<crate::Begun> {
         if self.preview_from.is_some() {
             return None;
         }
-        let (r, ms) = match self.find(req) {
-            // A request that had no answer when the recording ended has none now either.
-            Ok(i) if self.log.exchanges[i].pending() => {
-                return Some(crate::Begun::Ticket(crate::next_ticket()));
-            }
-            Ok(i) => (self.log.exchanges[i].response(), self.log.exchanges[i].ms),
-            Err(e) => (Err(e), 0),
-        };
-        if ms == 0 {
-            return Some(crate::Begun::Done(r));
-        }
-        let ticket = crate::next_ticket();
-        self.due
-            .borrow_mut()
-            .push((now_ms.saturating_add(ms), ticket, r));
-        Some(crate::Begun::Ticket(ticket))
+        Some(match self.find(req) {
+            Ok(i) => self
+                .timeline
+                .borrow_mut()
+                .begin(&self.log.exchanges[i], now_ms),
+            Err(e) => crate::Begun::Done(Err(e)),
+        })
     }
 
-    /// Answers due by `now_ms` all at once; else those due next within `wait_ms`, the
-    /// page's clock moving on to them; ties in the order begun.
     fn arrivals(&self, now_ms: u64, wait_ms: u64) -> crate::Arrivals {
-        let mut due = self.due.borrow_mut();
-        if due.is_empty() {
-            return crate::Arrivals::default();
-        }
-        due.sort_by_key(|(at, ticket, _)| (*at, *ticket));
-        let first = due[0].0;
-        let until = if first <= now_ms {
-            now_ms
-        } else if first <= now_ms.saturating_add(wait_ms) {
-            first
-        } else {
-            return crate::Arrivals {
-                answers: Vec::new(),
-                waited_ms: wait_ms,
-            };
-        };
-        let n = due.iter().take_while(|(at, ..)| *at <= until).count();
-        let answers = due.drain(..n).map(|(_, t, r)| (t, r)).collect();
-        crate::Arrivals {
-            answers,
-            waited_ms: until - now_ms,
-        }
+        self.timeline.borrow_mut().arrivals(now_ms, wait_ms)
     }
 
     fn fetch(&self, req: &Request) -> Result<Response, NetError> {
@@ -499,8 +472,22 @@ mod tests {
         let mut b = a.clone();
         b.headers[0].1 = "https://b.test".into();
         assert_ne!(identity(&a, &resp), identity(&b, &resp));
-        // `*` and malformed names are refused.
+        // `*` and malformed names name no header.
         assert_eq!(selectors(&vary("*")), selectors(&[]));
-        assert_eq!(selectors(&vary("a b")), None);
+        assert_eq!(selectors(&vary("a b")), selectors(&[]));
+    }
+
+    /// A signed-in request can be recorded: that it was signed in counts, not with what.
+    #[test]
+    fn a_signed_in_request_is_known_by_that() {
+        let plain = Request::get("https://a.test/");
+        let with = |v: &str| {
+            let mut r = plain.clone();
+            r.headers.push(("Authorization".into(), v.into()));
+            identity(&r, &[])
+        };
+        assert!(with("Bearer one").is_some());
+        assert_eq!(with("Bearer one"), with("Bearer two"));
+        assert_ne!(with("Bearer one"), identity(&plain, &[]));
     }
 }

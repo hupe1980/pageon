@@ -702,7 +702,13 @@ fn cancellation_reaps_the_renderer_before_a_blocked_guard_returns() {
     assert_eq!(stop.kind, pageon::StopKind::Cancelled);
     assert_eq!(stop.dispatch, pageon::StopDispatch::None);
     assert!(err.to_string().contains("cancelled by host"), "{err}");
-    assert!(sb.env().inner().log().exchanges.is_empty());
+    let log = sb.env().inner().log();
+    let refused = |e: &str| e.starts_with("blocked: ");
+    assert!(
+        log.exchanges
+            .iter()
+            .all(|e| e.error.as_deref().is_some_and(refused))
+    );
     assert!(sb.env().inner().log().truncated);
     assert!(sb.renderer_id().is_none());
     assert!(control.signal_renderer(libc::SIGCONT).is_err());

@@ -750,7 +750,8 @@ impl Env for Live {
                 got.extend(rx.try_iter());
             }
         }
-        let waited_ms = start.elapsed().as_millis() as u64;
+        // Waking up late is not the page's time.
+        let waited_ms = (start.elapsed().as_millis() as u64).min(wait_ms);
         let budget = crate::PayloadBudget::current();
         let mut answers = Vec::with_capacity(got.len());
         for (ticket, r) in got {

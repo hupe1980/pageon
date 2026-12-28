@@ -35,6 +35,7 @@ fn sent(id: u64, t: &str) -> Rt {
         id,
         text: Some(t.into()),
         base64: None,
+        refused: None,
     }
 }
 

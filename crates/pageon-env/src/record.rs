@@ -41,13 +41,31 @@ pub struct Exchange {
     #[serde(default, skip_serializing_if = "crate::CacheUse::is_network")]
     pub cache: crate::CacheUse,
     /// Milliseconds on the page's clock from sending to the answer, for an exchange the page
-    /// did not wait for ([`Env::begin`]); a replay delivers it as late. 0: at once.
+    /// did not wait for ([`Env::begin`]); a replay delivers it as late. `None`: at once.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ms: Option<u64>,
+    /// How many times the page had looked for answers in the millisecond it came in, for one
+    /// that was there without the clock moving: the page may have run a task in between.
     #[serde(default, skip_serializing_if = "is_zero")]
-    pub ms: u64,
+    pub poll: u32,
 }
 
-fn is_zero(n: &u64) -> bool {
+#[allow(clippy::trivially_copy_pass_by_ref)] // The signature serde asks for.
+fn is_zero(n: &u32) -> bool {
     *n == 0
+}
+
+/// The error a recorded one stands for.
+pub(crate) fn recorded_error(e: &str) -> NetError {
+    if let Some(what) = e.strip_prefix("blocked: ") {
+        NetError::Blocked(what.to_string())
+    } else if let Some(what) = e.strip_prefix("no recorded ") {
+        // A miss of the recording it was made from (robots.txt of an older recording) stays a
+        // miss when served again.
+        NetError::ReplayMiss(what.to_string())
+    } else {
+        NetError::Network(e.to_string())
+    }
 }
 
 /// The error of an exchange whose request was still on its way when the recording ended.
@@ -88,7 +106,8 @@ impl Exchange {
             request_body,
             request_body_base64,
             cache: r.cache,
-            ms: 0,
+            ms: None,
+            poll: 0,
         }
     }
 
@@ -100,15 +119,7 @@ impl Exchange {
     /// The response this exchange recorded.
     pub fn response(&self) -> Result<Response, NetError> {
         if let Some(e) = &self.error {
-            return Err(if let Some(what) = e.strip_prefix("blocked: ") {
-                NetError::Blocked(what.to_string())
-            } else if let Some(what) = e.strip_prefix("no recorded ") {
-                // A miss of the recording it was made from (robots.txt of an older
-                // recording) stays a miss when served again.
-                NetError::ReplayMiss(what.to_string())
-            } else {
-                NetError::Network(e.clone())
-            });
+            return Err(recorded_error(e));
         }
         let body = match (&self.body, &self.body_base64) {
             (Some(s), _) => s.as_bytes().to_vec(),
@@ -211,16 +222,33 @@ impl Log {
         Some(log)
     }
 
-    /// The recorder already owns these buffers. Keep the requested prefix in place.
-    fn keep_steps(&mut self, count: usize) {
-        self.steps.truncate(count);
+    /// The recorder already owns these buffers. Keep the requested prefix in place; the rest
+    /// is returned.
+    fn keep_steps(&mut self, count: usize) -> Rest {
+        let steps = self.steps.split_off(count.min(self.steps.len()));
         let at = self.steps.last().map(|s| s.at).unwrap_or_default();
-        self.exchanges.truncate(at.exchanges);
-        self.clock.truncate(at.clock);
-        self.random.truncate(at.random);
-        self.realtime.truncate(at.realtime);
+        fn rest<T>(v: &mut Vec<T>, at: usize) -> Vec<T> {
+            v.split_off(at.min(v.len()))
+        }
+        let rest = Rest {
+            steps,
+            exchanges: rest(&mut self.exchanges, at.exchanges),
+            clock: rest(&mut self.clock, at.clock),
+            random: rest(&mut self.random, at.random),
+            realtime: rest(&mut self.realtime, at.realtime),
+        };
         self.finish();
+        rest
     }
+}
+
+/// What [`Log::keep_steps`] cut off.
+struct Rest {
+    steps: Vec<Step>,
+    exchanges: Vec<Exchange>,
+    clock: Vec<u64>,
+    random: Vec<u64>,
+    realtime: Vec<crate::Rt>,
 }
 
 impl Default for Log {
@@ -260,6 +288,12 @@ pub struct Recording<E: Env> {
     full: std::cell::Cell<bool>,
     /// Begun exchanges: ticket → (the log slot kept for it, the request, the page's clock).
     begun: RefCell<std::collections::HashMap<u64, Begun>>,
+    /// Recorded answers still on their way to the page, also when the resume that began them
+    /// is over.
+    timeline: RefCell<crate::timeline::Timeline>,
+    /// Exchange → fingerprint of a request whose content the log withholds (a typed secret).
+    /// In memory only, so that this session can be reset past it.
+    withheld: RefCell<std::collections::HashMap<usize, Vec<u8>>>,
     /// The last step was re-run and its window did not load when it was recorded.
     no_window: std::cell::Cell<bool>,
 }
@@ -274,7 +308,14 @@ struct Resume {
     checked: usize,
     /// The step is checked and its window loads.
     window: bool,
-    next: usize,
+    /// The step's first exchange.
+    from: usize,
+    /// Exchanges already served.
+    used: Vec<bool>,
+    /// What a rewind cut off: back in place if it is cancelled.
+    rest: Option<Rest>,
+    /// The answers on their way when it started, back as well.
+    timeline: crate::timeline::Timeline,
     clock: usize,
     random: usize,
     realtime: crate::realtime::RtServe,
@@ -312,6 +353,8 @@ impl<E: Env> Recording<E> {
             body_bytes: std::cell::Cell::new(0),
             full: std::cell::Cell::new(false),
             begun: RefCell::default(),
+            timeline: RefCell::default(),
+            withheld: RefCell::default(),
             no_window: std::cell::Cell::new(false),
         }
     }
@@ -339,39 +382,134 @@ impl<E: Env> Recording<E> {
     pub fn resume(log: Log, upto: usize, inner: E, serve: bool) -> Result<Self, String> {
         let r = Self::new(inner);
         *r.log.borrow_mut() = log;
-        r.start(upto, serve)?;
+        r.start(upto, serve, false)?;
         Ok(r)
     }
 
-    fn start(&self, k: usize, serve: bool) -> Result<(), String> {
+    fn start(&self, k: usize, serve: bool, keep: bool) -> Result<(), String> {
         let mut log = self.log.borrow_mut();
-        log.validate()?;
+        if keep {
+            log.validate_own()?;
+        } else {
+            log.validate()?;
+        }
         let n = log.steps.len();
         log.steps.get(k).ok_or_else(|| match n {
             0 => "the recording has no steps".to_string(),
             n => format!("step {k} does not exist (steps 0 to {})", n - 1),
         })?;
+        let rest = log.keep_steps(k + 1);
         *self.resume.borrow_mut() = Some(Resume {
             serve,
             checked: 0,
             window: false,
-            next: 0,
+            from: 0,
+            used: vec![false; log.exchanges.len()],
+            rest: keep.then_some(rest),
+            timeline: self.timeline.take(),
             clock: 0,
             random: 0,
             realtime: crate::realtime::RtServe::default(),
         });
-        log.keep_steps(k + 1);
         *self.divergence.borrow_mut() = None;
         Ok(())
     }
 
-    /// Ends a resume early (after a divergence): the steps checked so far stay, and it records
-    /// on from there.
+    /// Ends a resume early (after a divergence). After a rewind the recording is again as it
+    /// was before it; else the steps checked so far stay, and it records on from there.
     pub fn cancel(&self) {
         let Some(r) = self.resume.borrow_mut().take() else {
             return;
         };
-        self.log.borrow_mut().keep_steps(r.checked);
+        self.timeline.borrow_mut().clear();
+        let mut log = self.log.borrow_mut();
+        match r.rest {
+            Some(rest) => {
+                *self.timeline.borrow_mut() = r.timeline;
+                log.steps.extend(rest.steps);
+                log.exchanges.extend(rest.exchanges);
+                log.clock.extend(rest.clock);
+                log.random.extend(rest.random);
+                log.realtime.extend(rest.realtime);
+                log.finish();
+            }
+            None => {
+                log.keep_steps(r.checked);
+                self.forget_cut(&log);
+            }
+        }
+    }
+
+    /// Drops what is kept beside the log for exchanges that are no longer in it.
+    fn forget_cut(&self, log: &Log) {
+        self.begun.borrow_mut().clear();
+        let n = log.exchanges.len();
+        self.withheld.borrow_mut().retain(|i, _| *i < n);
+    }
+
+    /// The step is checked: on to the next, or back to recording.
+    fn checked(&self, resume: &mut Option<Resume>, log: &Log) {
+        let Some(r) = resume.as_mut() else { return };
+        r.from = log.steps[r.checked].at.exchanges;
+        r.checked += 1;
+        if r.checked >= log.steps.len() {
+            *resume = None;
+            self.forget_cut(log);
+        }
+    }
+
+    /// The first recorded exchange of the step that `req` may be given.
+    fn take(&self, r: &mut Resume, req: &Request) -> Result<usize, NetError> {
+        if self.divergence.borrow().is_some() {
+            return Err(NetError::ReplayMiss("previous divergence".into()));
+        }
+        let log = self.log.borrow();
+        let withheld = self.withheld.borrow();
+        let mut near = None;
+        for i in r.from..log.steps[r.checked].at.exchanges {
+            if r.used[i] {
+                continue;
+            }
+            let ex = &log.exchanges[i];
+            let differs = match withheld.get(&i) {
+                Some(print) if *print == fingerprint(req) => None,
+                _ => ex.check_request(req).err(),
+            };
+            match differs {
+                None => {
+                    r.used[i] = true;
+                    return Ok(i);
+                }
+                Some(what) if ex.method == req.method && ex.url == req.url => {
+                    near = near.or(Some(what));
+                }
+                Some(_) => {}
+            }
+        }
+        let name = if has_secret(req) {
+            "a request with a secret".to_string()
+        } else {
+            name(&req.method, &req.url)
+        };
+        Err(self.request_miss(
+            r,
+            &match near {
+                Some(what) => format!("{name}: the {what} is not the recorded one"),
+                None => format!("{name} is not in the recording"),
+            },
+        ))
+    }
+
+    /// Whether the step made every request it recorded; one that it did not make ends the
+    /// replay.
+    fn complete(&self, r: &Resume, log: &Log) -> bool {
+        let to = log.steps[r.checked].at.exchanges;
+        let Some(i) = (r.from..to).find(|&i| !r.used[i]) else {
+            return true;
+        };
+        let ex = &log.exchanges[i];
+        self.request_miss(r, &format!("{} was not made", name(&ex.method, &ex.url)));
+        false
     }
 
     fn diverge(&self, d: Divergence) {
@@ -382,7 +520,7 @@ impl<E: Env> Recording<E> {
     }
 
     fn request_miss(&self, r: &Resume, field: &str) -> NetError {
-        let detail = format!("exchange {}: {field}", r.next);
+        let detail = field.to_string();
         self.diverge(Divergence {
             step: r.checked,
             action: "request".into(),
@@ -577,6 +715,29 @@ fn persist(log: Log, path: &Path, bytes: usize) -> io::Result<()> {
     Ok(())
 }
 
+/// A request in a message: method and address without its query, which may be private.
+fn name(method: &str, url: &str) -> String {
+    let url = url.split(['?', '#']).next().unwrap_or_default();
+    let end = url.char_indices().nth(120).map_or(url.len(), |(i, _)| i);
+    format!("{method} {}", &url[..end])
+}
+
+/// Whether the vault put a secret into the request.
+fn has_secret(req: &Request) -> bool {
+    req.labels.iter().any(|l| l.starts_with("secret:"))
+}
+
+/// Method, address and body of a request, not reversible.
+fn fingerprint(req: &Request) -> Vec<u8> {
+    use aws_lc_rs::digest::{Context, SHA256};
+    let mut digest = Context::new(&SHA256);
+    for part in [req.method.as_bytes(), req.url.as_bytes(), &req.body] {
+        digest.update(&(part.len() as u64).to_le_bytes());
+        digest.update(part);
+    }
+    digest.finish().as_ref().to_vec()
+}
+
 impl<E: Env> Recording<E> {
     /// Logs one exchange (redacted as its labels say) and returns its answer.
     fn log_exchange(
@@ -584,7 +745,7 @@ impl<E: Env> Recording<E> {
         req: &Request,
         r: Result<Response, NetError>,
     ) -> Result<Response, NetError> {
-        self.log_at(req, r, None, 0)
+        self.log_at(req, r, None, None)
     }
 
     /// Keeps the log's place for a begun exchange, so the log stays in the order requests
@@ -593,7 +754,7 @@ impl<E: Env> Recording<E> {
         if self.off() {
             return None;
         }
-        let secret = req.labels.iter().any(|l| l.starts_with("secret:"));
+        let secret = has_secret(req);
         let (request_body, request_body_base64) = if secret {
             (Some("[redacted]".into()), None)
         } else {
@@ -622,13 +783,14 @@ impl<E: Env> Recording<E> {
         Some(log.exchanges.len() - 1)
     }
 
-    /// [`Recording::log_exchange`] into `slot` (kept by [`Recording::reserve`]), `ms` late.
+    /// [`Recording::log_exchange`] into `slot` (kept by [`Recording::reserve`]): `came` so many
+    /// milliseconds late, in that look for answers.
     fn log_at(
         &self,
         req: &Request,
         r: Result<Response, NetError>,
         slot: Option<usize>,
-        ms: u64,
+        came: Option<(u64, u32)>,
     ) -> Result<Response, NetError> {
         let mut ex = match &r {
             Ok(resp) => Exchange::from_response(req, resp),
@@ -646,11 +808,12 @@ impl<E: Env> Recording<E> {
                     request_body,
                     request_body_base64,
                     cache: crate::CacheUse::Network,
-                    ms: 0,
+                    ms: None,
+                    poll: 0,
                 }
             }
         };
-        if req.labels.iter().any(|label| label.starts_with("secret:")) {
+        if has_secret(req) {
             // The vault may have matched an encoded value. Do not copy the URL,
             // binary bytes or any derived selector into a saved recording.
             ex.identity = Some("withheld".into());
@@ -660,7 +823,8 @@ impl<E: Env> Recording<E> {
         } else {
             ex.identity = crate::replay::identity(req, &ex.headers);
         }
-        ex.ms = ms;
+        ex.ms = came.map(|(ms, _)| ms);
+        ex.poll = came.map_or(0, |(_, poll)| poll);
         let bytes = ex.body.as_ref().map_or(0, String::len)
             + ex.body_base64.as_ref().map_or(0, String::len);
         let total = self.body_bytes.get().saturating_add(bytes);
@@ -671,7 +835,11 @@ impl<E: Env> Recording<E> {
         }
         self.body_bytes.set(total);
         let mut log = self.log.borrow_mut();
-        match slot.and_then(|i| log.exchanges.get_mut(i)) {
+        let at = slot.unwrap_or(log.exchanges.len());
+        if ex.identity.as_deref() == Some("withheld") {
+            self.withheld.borrow_mut().insert(at, fingerprint(req));
+        }
+        match log.exchanges.get_mut(at) {
             Some(kept) => *kept = ex,
             None => log.exchanges.push(ex),
         }
@@ -693,22 +861,8 @@ impl<E: Env> Env for Recording<E> {
             Some(true) => {
                 let mut guard = self.resume.borrow_mut();
                 let r = guard.as_mut().ok_or(NetError::ReplayMiss(String::new()))?;
-                if self.divergence.borrow().is_some() {
-                    return Err(NetError::ReplayMiss("previous divergence".into()));
-                }
-                let log = self.log.borrow();
-                if r.next >= log.steps[r.checked].at.exchanges {
-                    return Err(self.request_miss(r, "extra request"));
-                }
-                let exchange = log
-                    .exchanges
-                    .get(r.next)
-                    .ok_or_else(|| self.request_miss(r, "missing exchange"))?;
-                exchange
-                    .check_request(req)
-                    .map_err(|field| self.request_miss(r, field))?;
-                r.next += 1;
-                return exchange.response();
+                let i = self.take(r, req)?;
+                return self.log.borrow().exchanges[i].response();
             }
             Some(false) => return self.inner.fetch(req),
             None => {}
@@ -721,7 +875,7 @@ impl<E: Env> Env for Recording<E> {
         if self.off() && !self.replaying() {
             return self.inner.fetch_all(reqs);
         }
-        // Serving from a recording: answers come in the recorded order, one by one.
+        // Serving from a recording: each request finds its own answer.
         if self.resume.borrow().is_some() {
             return reqs.iter().map(|r| self.fetch(r)).collect();
         }
@@ -732,26 +886,22 @@ impl<E: Env> Env for Recording<E> {
             .collect()
     }
 
-    /// Passed on while recording live; a resumed recording asks one by one, in order.
+    /// Passed on while live; a resumed recording answers as late as when it was made.
     fn begin(&self, req: &Request, now_ms: u64) -> Option<crate::Begun> {
         if self.off() && !self.replaying() {
             return self.inner.begin(req, now_ms);
         }
         if let Some(r) = self.resume.borrow_mut().as_mut() {
-            // A request that had no answer when the recording ended has none now either.
-            let log = self.log.borrow();
-            let pending = r.serve
-                && self.divergence.borrow().is_none()
-                && r.next < log.steps[r.checked].at.exchanges
-                && log
-                    .exchanges
-                    .get(r.next)
-                    .is_some_and(|ex| ex.pending() && ex.check_request(req).is_ok());
-            if pending {
-                r.next += 1;
-                return Some(crate::Begun::Ticket(crate::next_ticket()));
+            if !r.serve {
+                return self.inner.begin(req, now_ms);
             }
-            return None;
+            return Some(match self.take(r, req) {
+                Ok(i) => self
+                    .timeline
+                    .borrow_mut()
+                    .begin(&self.log.borrow().exchanges[i], now_ms),
+                Err(e) => crate::Begun::Done(Err(e)),
+            });
         }
         match self.inner.begin(req, now_ms)? {
             crate::Begun::Done(r) => Some(crate::Begun::Done(self.log_exchange(req, r))),
@@ -767,14 +917,38 @@ impl<E: Env> Env for Recording<E> {
 
     /// Logs each answer in its request's place, with how late it came on the page's clock.
     fn arrivals(&self, now_ms: u64, wait_ms: u64) -> crate::Arrivals {
-        let mut a = self.inner.arrivals(now_ms, wait_ms);
+        if self.replaying() {
+            return self.timeline.borrow_mut().arrivals(now_ms, wait_ms);
+        }
+        // Answers of a resume that is over come first; the network is not waited for past them.
+        self.timeline.borrow_mut().look(now_ms);
+        let next = self.timeline.borrow().next_ms();
+        let until_due = next.map_or(u64::MAX, |due| due.saturating_sub(now_ms));
+        if until_due == 0 {
+            return self.timeline.borrow_mut().due(now_ms, wait_ms);
+        }
+        let mut a = self.inner.arrivals(now_ms, wait_ms.min(until_due));
+        if a.answers.is_empty() && next.is_some() {
+            let waited = a.waited_ms;
+            let mut timeline = self.timeline.borrow_mut();
+            timeline.at(now_ms.saturating_add(waited));
+            let mut rest = timeline.due(
+                now_ms.saturating_add(waited),
+                wait_ms.saturating_sub(waited),
+            );
+            rest.waited_ms += waited;
+            return rest;
+        }
+        // Those of one look are given in the order of their requests, as every replay does.
+        a.answers.sort_by_key(|(ticket, _)| *ticket);
         let at = now_ms.saturating_add(a.waited_ms);
+        let poll = self.timeline.borrow_mut().at(at);
         for (ticket, r) in &mut a.answers {
             let Some((slot, req, began)) = self.begun.borrow_mut().remove(ticket) else {
                 continue;
             };
             let answer = std::mem::replace(r, Err(NetError::Network(String::new())));
-            *r = self.log_at(&req, answer, slot, at.saturating_sub(began));
+            *r = self.log_at(&req, answer, slot, Some((at.saturating_sub(began), poll)));
         }
         a
     }
@@ -822,7 +996,16 @@ impl<E: Env> Env for Recording<E> {
                     error: None,
                 });
             }
-            (StreamCall::Send { id, req, .. }, Ok(_)) => entries.push(Rt::sent(*id, &req.body)),
+            (StreamCall::Open { req, .. }, Err(e)) => entries.push(Rt::Open {
+                id: 0,
+                url: req.url.clone(),
+                status: 0,
+                headers: Vec::new(),
+                error: Some(e.to_string()),
+            }),
+            (StreamCall::Send { id, req, .. }, Ok(_)) => {
+                entries.push(Rt::sent(*id, &req.body, None));
+            }
             (StreamCall::Close { id, code, .. }, Ok(_)) => entries.push(Rt::Close {
                 id: *id,
                 code: *code,
@@ -923,6 +1106,13 @@ impl<E: Env> Env for Recording<E> {
 
 impl<E: Env> Recorder for Recording<E> {
     fn interrupt(&self) {
+        // Re-running steps after a rewind: the recording comes back when it is cancelled.
+        if let Some(r) = self.resume.borrow().as_ref()
+            && r.rest.is_some()
+        {
+            let _ = self.request_miss(r, "the steps could not be run again to the end");
+            return;
+        }
         self.full.set(true);
         let mut log = self.log.borrow_mut();
         log.truncated = true;
@@ -948,15 +1138,11 @@ impl<E: Env> Recorder for Recording<E> {
             if !r.window || self.divergence.borrow().is_some() {
                 return;
             }
-            if r.serve && r.next != log.steps[r.checked].at.exchanges {
-                let _ = self.request_miss(r, "missing request");
+            if r.serve && !self.complete(r, &log) {
                 return;
             }
             r.window = false;
-            r.checked += 1;
-            if r.checked >= log.steps.len() {
-                *resume = None;
-            }
+            self.checked(&mut resume, &log);
         } else if !self.off() {
             let at = log.cursor();
             if let Some(last) = log.steps.last_mut() {
@@ -979,12 +1165,11 @@ impl<E: Env> Recorder for Recording<E> {
             let i = r.checked;
             let log = self.log.borrow();
             if r.window {
-                let _ = self.request_miss(r, "missing window");
+                let _ = self.request_miss(r, "the window it opened did not load");
                 return;
             }
             let window = log.steps[i].window;
-            if r.serve && r.next != log.steps[i].at.exchanges && !window {
-                let _ = self.request_miss(r, "missing request");
+            if r.serve && !window && !self.complete(r, &log) {
                 return;
             }
             if let Some(want) = log.steps.get(i) {
@@ -1029,10 +1214,7 @@ impl<E: Env> Recorder for Recording<E> {
             if window {
                 r.window = true;
             } else {
-                r.checked += 1;
-                if r.checked >= log.steps.len() {
-                    *resume = None; // all re-run: record on
-                }
+                self.checked(&mut resume, &log);
             }
             return;
         }
@@ -1071,11 +1253,36 @@ impl<E: Env> Recorder for Recording<E> {
     fn rewind(&self, k: usize) -> Result<(), String> {
         self.cancel();
         self.log.borrow_mut().finish();
-        self.start(k, true)
+        self.start(k, true, true)
     }
 
     fn cancel(&self) {
         Recording::cancel(self);
+    }
+
+    fn refused(&self, req: &Request, why: &str) {
+        if !self.off() && self.resume.borrow().is_none() {
+            let _ = self.log_exchange(req, Err(NetError::Blocked(why.to_string())));
+        }
+    }
+
+    fn refused_stream(&self, call: &crate::StreamCall, why: &str) {
+        use crate::{Rt, StreamCall};
+        if self.off() || self.resume.borrow().is_some() {
+            return;
+        }
+        let entry = match call {
+            StreamCall::Open { req, .. } => Rt::Open {
+                id: 0,
+                url: req.url.clone(),
+                status: 0,
+                headers: Vec::new(),
+                error: Some(NetError::Blocked(why.to_string()).to_string()),
+            },
+            StreamCall::Send { id, req, .. } => Rt::sent(*id, &req.body, Some(why.to_string())),
+            _ => return,
+        };
+        self.log.borrow_mut().realtime.push(entry);
     }
 
     fn divergence(&self) -> Option<Divergence> {
@@ -1269,7 +1476,7 @@ mod steps_tests {
             assert!(r.fetch(&changed).is_err());
             assert_eq!(
                 r.divergence().unwrap().detail,
-                "exchange 0: request context or headers"
+                "GET https://a.test/: the request context or headers is not the recorded one"
             );
         }
     }
@@ -1295,14 +1502,6 @@ mod steps_tests {
 
     #[test]
     fn insufficient_identity_fails_before_playback() {
-        // Names that are not HTTP tokens are refused. Other names (`Cookie`, `X-Private`)
-        // are selectors by name only: whether a request sent them, never what
-        // it sent (`replay::tests`).
-        for vary in ["Bad Name", "Origin, a/b", "*, a b"] {
-            let mut log = recorded();
-            log.exchanges[0].headers.push(("Vary".into(), vary.into()));
-            assert!(Recording::resume(log, 1, Nothing, true).is_err(), "{vary}");
-        }
         let mut log = recorded();
         log.exchanges[0].identity = Some("private-marker".into());
         assert!(
@@ -1366,7 +1565,7 @@ mod steps_tests {
     }
 
     #[test]
-    fn ordered_posts_stop_on_first_difference() {
+    fn posts_find_their_answer_in_any_order_and_stop_on_a_difference() {
         for count in [10, 1000] {
             let mut post = Request::get("https://a.test/?x=1&x=2");
             post.method = "POST".into();
@@ -1386,17 +1585,21 @@ mod steps_tests {
                 .collect();
             log.finish();
             let r = Recording::resume(log.clone(), 0, Nothing, true).unwrap();
-            for i in 0..count {
+            for i in (0..count).rev() {
                 post.body = format!("payload-{i}").into_bytes();
                 assert_eq!(r.fetch(&post).unwrap().body, i.to_string().as_bytes());
             }
             r.step(step("open https://a.test/", "h0"));
             assert!(r.divergence().is_none());
             r.rewind(0).unwrap();
+            post.body = b"payload-x".to_vec();
             assert!(r.fetch(&post).is_err());
             let d = r.divergence().unwrap();
-            assert_eq!(d.detail, "exchange 0: request body");
-            assert!(!d.to_string().contains("a.test"));
+            assert_eq!(
+                d.detail,
+                "POST https://a.test/: the request body is not the recorded one"
+            );
+            assert!(!d.to_string().contains("x=1"), "queries may be private");
             assert!(r.fetch(&post).is_err());
             r.step(step("open https://a.test/", "h0"));
             assert!(r.replaying());
@@ -1433,18 +1636,47 @@ mod steps_tests {
         assert_eq!(ex.check_request(&req), Err("method"));
     }
 
+    /// A recording leaves the values of credential parameters out: any value fits there, and
+    /// nothing else may differ. A request with a vault secret is left out whole: none fits.
+    #[test]
+    fn a_left_out_credential_fits_any_value() {
+        let mut req = Request::get("https://a.test/in?sid=T0kenValue456789&a=1");
+        req.method = "POST".into();
+        req.body = b"password=hunter22&user=ada".to_vec();
+        let mut ex = Exchange {
+            method: "POST".into(),
+            url: "https://a.test/in?sid=[redacted]&a=1".into(),
+            request_body: Some("password=[redacted]&user=ada".into()),
+            ..Exchange::default()
+        };
+        assert_eq!(ex.check_request(&req), Ok(()));
+        req.body = b"password=hunter22&user=eve".to_vec();
+        assert_eq!(ex.check_request(&req), Err("request body"));
+        req.url = "https://a.test/in?sid=T0kenValue456789&a=2".into();
+        assert_eq!(ex.check_request(&req), Err("URL"));
+        ex.request_body = Some("[redacted]".into());
+        req.url.clone_from(&ex.url);
+        assert_eq!(ex.check_request(&req), Err("request body"));
+        ex.url = "[redacted]".into();
+        req.url = "[redacted]".into();
+        assert_eq!(ex.check_request(&req), Err("URL"));
+    }
+
     #[test]
     fn requests_cannot_cross_step_boundaries() {
         let r = Recording::resume(recorded(), 1, Nothing, true).unwrap();
         r.step(step("open https://a.test/", "h0"));
         assert_eq!(
             r.divergence().unwrap().detail,
-            "exchange 0: missing request"
+            "GET https://a.test/ was not made"
         );
         let r = Recording::resume(recorded(), 1, Nothing, true).unwrap();
         r.fetch(&Request::get("https://a.test/")).unwrap();
         assert!(r.fetch(&Request::get("https://a.test/2")).is_err());
-        assert_eq!(r.divergence().unwrap().detail, "exchange 1: extra request");
+        assert_eq!(
+            r.divergence().unwrap().detail,
+            "GET https://a.test/2 is not in the recording"
+        );
     }
 
     #[test]
@@ -1555,7 +1787,7 @@ mod steps_tests {
         assert!(r.fetch(&Request::get("https://a.test/new")).is_err());
         let d = r.divergence().unwrap();
         assert_eq!((d.step, d.kind), (1, Kind::Request));
-        assert!(d.detail == "exchange 1: URL", "{d}");
+        assert_eq!(d.detail, "GET https://a.test/new is not in the recording");
         // A different action.
         let r = Recording::resume(recorded(), 1, Nothing, true).unwrap();
         r.fetch(&Request::get("https://a.test/")).unwrap();
@@ -1583,6 +1815,165 @@ mod steps_tests {
         r.cancel();
         assert!(!r.replaying());
         assert_eq!(r.len(), 1);
+    }
+
+    #[test]
+    fn a_cancelled_rewind_gives_the_recording_back() {
+        let r = Recording::new(Replay::new(site()));
+        *r.log.borrow_mut() = recorded();
+        let before = r.log();
+        r.rewind(0).unwrap();
+        assert!(r.fetch(&Request::get("https://a.test/else")).is_err());
+        r.cancel();
+        assert!(!r.replaying());
+        assert_eq!(r.log().steps, before.steps);
+        assert_eq!(r.log().exchanges, before.exchanges);
+        assert!(r.log().validate().is_ok());
+    }
+
+    /// Two answers in one millisecond, the later request's first: the page looked twice.
+    #[test]
+    fn a_millisecond_keeps_its_order() {
+        let entry = |path: &str, poll| Exchange {
+            method: "GET".into(),
+            url: format!("https://a.test/{path}"),
+            status: 200,
+            body: Some(path.into()),
+            ms: Some(5),
+            poll,
+            ..Exchange::default()
+        };
+        let r = Recording::new(Replay::new(Log {
+            exchanges: vec![entry("a", 2), entry("b", 0), entry("c", 1)],
+            ..Log::default()
+        }));
+        let play = |r: &Recording<Replay>| {
+            for path in ["a", "b", "c"] {
+                r.begin(&Request::get(format!("https://a.test/{path}")), 0);
+            }
+            let mut came = Vec::new();
+            for (now, wait) in [(0, 0), (0, 9), (5, 0), (5, 9), (5, 0)] {
+                let a = r.arrivals(now, wait);
+                let bodies = a.answers.into_iter().map(|(_, r)| r.unwrap().body);
+                came.push(bodies.collect::<Vec<_>>().concat());
+            }
+            r.step(step("open", "h"));
+            came
+        };
+        let first = play(&r);
+        assert_eq!(first, [&b""[..], b"b", b"c", b"a", b""]);
+        r.rewind(0).unwrap();
+        assert_eq!(play(&r), first);
+    }
+
+    /// Answers come live one by one, in another order than the requests; a resume gives them
+    /// in that order and as late, and keeps those that come after its last step.
+    #[test]
+    fn answers_come_as_late_as_they_were_recorded() {
+        let ask = |r: &Recording<Replay>, path: &str, now| match r
+            .begin(&Request::get(format!("https://a.test/{path}")), now)
+        {
+            Some(crate::Begun::Ticket(t)) => t,
+            other => panic!("{path}: {other:?}"),
+        };
+        let entry = |path: &str, ms| Exchange {
+            method: "GET".into(),
+            url: format!("https://a.test/{path}"),
+            status: 200,
+            body: Some(path.into()),
+            ms: Some(ms),
+            ..Exchange::default()
+        };
+        let live = Replay::new(Log {
+            exchanges: vec![
+                entry("a", 30),
+                entry("b", 10),
+                entry("c", 30),
+                entry("now", 0),
+                entry("late", 500),
+            ],
+            ..Log::default()
+        });
+        let r = Recording::new(live);
+        let play = |r: &Recording<Replay>| {
+            let mut names = std::collections::HashMap::new();
+            for path in ["a", "b", "c", "now", "late"] {
+                names.insert(ask(r, path, 100), path);
+            }
+            let mut came = Vec::new();
+            let mut now = 100;
+            for _ in 0..3 {
+                let a = r.arrivals(now, 200);
+                now += a.waited_ms;
+                came.extend(a.answers.iter().map(|(t, _)| (names[t], now)));
+            }
+            r.step(step("open", "h"));
+            let a = r.arrivals(now, 1000);
+            came.extend(a.answers.iter().map(|(t, _)| (names[t], now + a.waited_ms)));
+            came
+        };
+        let first = play(&r);
+        assert_eq!(
+            first,
+            [
+                ("now", 100),
+                ("b", 110),
+                ("a", 130),
+                ("c", 130),
+                ("late", 600)
+            ]
+        );
+        r.rewind(0).unwrap();
+        assert_eq!(play(&r), first);
+        assert!(r.divergence().is_none() && !r.replaying());
+    }
+
+    #[test]
+    fn a_refused_request_is_refused_again_in_the_same_words() {
+        let r = Recording::new(Replay::new(site()));
+        let req = Request::get("https://other.test/x");
+        r.refused(&req, "not in the allowed sites");
+        let open = crate::StreamCall::Open {
+            req: Request::get("wss://other.test/"),
+            kind: crate::StreamKind::WebSocket,
+        };
+        r.refused_stream(&open, "no sockets");
+        r.step(step("open", "h"));
+        r.rewind(0).unwrap();
+        assert_eq!(
+            r.fetch(&req).unwrap_err().to_string(),
+            "blocked: not in the allowed sites"
+        );
+        assert_eq!(
+            r.stream(&open).unwrap_err().to_string(),
+            "blocked: no sockets"
+        );
+        r.step(step("open", "h"));
+        assert!(r.divergence().is_none() && !r.replaying());
+    }
+
+    /// The file never holds a request with a secret; the session itself can go back past it.
+    #[test]
+    fn a_session_resets_past_a_typed_secret() {
+        let mut log = site();
+        log.exchanges[0].method = "POST".into();
+        let r = Recording::new(Replay::new(log));
+        let mut req = Request::get("https://a.test/");
+        req.method = "POST".into();
+        req.body = b"password=hunter2".to_vec();
+        req.labels.push("secret:shop".into());
+        r.fetch(&req).unwrap();
+        r.step(step("click e3", "h"));
+        r.rewind(0).unwrap();
+        r.fetch(&req).unwrap();
+        r.step(step("click e3", "h"));
+        assert!(r.divergence().is_none());
+        r.rewind(0).unwrap();
+        req.body = b"password=hunter3".to_vec();
+        assert!(r.fetch(&req).is_err());
+        let d = r.divergence().unwrap().to_string();
+        assert!(d.contains("a request with a secret is not in the recording"));
+        assert!(!serde_json::to_string(&r.log()).unwrap().contains("hunter"));
     }
 
     /// P-08: cookie values a server set do not reach a saved recording; the cookie,

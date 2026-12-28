@@ -33,6 +33,7 @@ mod record;
 mod redact;
 mod replay;
 mod steps;
+mod timeline;
 
 use std::fmt;
 use std::time::Duration;

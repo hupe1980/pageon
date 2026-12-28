@@ -167,7 +167,8 @@ used a second one. A popup it never went to does not count.
 
 - **`browser_reset {}`** undoes the last step; `{"step": k}` goes back to any step. The page is
   rebuilt exactly from the session's own recording: nothing is sent again, so an order placed
-  later is not placed twice, and the refs are the ones the agent had then.
+  later is not placed twice, and the refs are the ones the agent had then. If a step cannot be
+  rebuilt, the reply says which, and the page stays as it is.
 - **`browser_lookahead {"actions": ["click e12"]}`** tries actions on a fork of the page and
   returns a prediction. Check `pending` for held writes and `unavailable` for missing resources. See
   [lookahead](@/docs/lookahead.md).

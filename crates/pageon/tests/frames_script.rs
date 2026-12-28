@@ -329,13 +329,19 @@ fn sibling_frames_bind_their_own_request_identity() {
         log.exchanges[hits[0]].identity,
         log.exchanges[hits[1]].identity
     );
+    // Each frame finds its own answer, in whatever order they stand; another frame's fits none.
     log.exchanges.swap(hits[0], hits[1]);
-    let again = Recording::resume(log.clone(), 0, Replay::new(log.clone()), true).unwrap();
-    let mut sb = sandbox(&again);
-    let mismatch = rerun(&mut Caged::new(&mut sb), &log.steps, 0, &mut |_, _| {}).unwrap_err();
+    let run = |log: &pageon_env::Log| {
+        let again = Recording::resume(log.clone(), 0, Replay::new(log.clone()), true).unwrap();
+        let mut sb = sandbox(&again);
+        rerun(&mut Caged::new(&mut sb), &log.steps, 0, &mut |_, _| {})
+    };
+    run(&log).unwrap_or_else(|e| panic!("{e}"));
+    log.exchanges[hits[0]].identity = log.exchanges[hits[1]].identity.clone();
+    let mismatch = run(&log).unwrap_err();
     assert_eq!(
         mismatch.detail,
-        format!("exchange {}: request context or headers", hits[0])
+        "GET https://a.test/shared: the request context or headers is not the recorded one"
     );
 }
 

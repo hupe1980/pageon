@@ -106,9 +106,14 @@ fn websocket_live_recorded_and_replayed_with(new_live: fn() -> Live) {
     })
     .unwrap_or_else(|e| panic!("{e}"));
     let log = rec.log();
-    assert_eq!(log.realtime.len(), 5, "{:?}", log.realtime);
+    // The refused opens, then what the connection carried.
+    assert_eq!(log.realtime.len(), 6, "{:?}", log.realtime);
     // Replay: the same messages at the same virtual times, offline.
     let replay = Replay::new(log);
+    assert!(matches!(
+        open(&replay, &url, false, ws()),
+        Err(NetError::Blocked(_))
+    ));
     let id2 = open(&replay, &url, false, ws()).unwrap_or_else(|e| panic!("{e}"));
     assert_eq!(id2, id);
     assert!(poll(&replay, 999, 0).is_empty());
