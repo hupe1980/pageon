@@ -11,11 +11,11 @@ The `pageon` package for Node 24 and newer runs `pageon mcp` as a child process 
 
 ## Install
 
-Install [the pageon binary](@/docs/quick-start.md) and the package of the same version:
-
 ```sh
 npm install pageon
 ```
+
+On macOS (Apple silicon) and Linux (x86-64 or ARM64, glibc 2.35+) this brings the browser too, in a package for your platform and without an install script. `npx pageon` runs it as the [CLI](@/docs/cli.md).
 
 From a checkout, build both parts:
 
@@ -26,7 +26,7 @@ export PATH="$PWD/target/release:$PATH"
 npm install ./bindings/typescript/pageon-*.tgz
 ```
 
-`new Browser()` checks `binary`, `PAGEON_BIN` and then `PATH`. A different version of the binary gives a warning.
+`new Browser()` checks `binary`, `PAGEON_BIN`, the installed package and then `PATH`. A different version of the binary gives a warning.
 
 ## Start here
 
@@ -92,7 +92,7 @@ The value of a [secret](@/docs/secrets.md) comes from `PAGEON_SECRET_SHOP` or `v
 ## Calls
 
 - **One at a time per browser.** Calls that overlap wait for their turn; use several browsers to work in parallel. A callback (`onUrl`, `onProgress`, `confirm`) runs during a call and must not wait for another call of the same browser.
-- **Give one up with `signal`.** Every call takes an `AbortSignal`. The action may still finish in the page: call `tab.observe()` before you act again.
+- **Give one up with `signal`.** Every call takes an `AbortSignal`. A call that waits for its turn is then never sent; an action that began may still finish in the page: call `tab.observe()` before you act again.
 
 ```ts
 const news = await browser.newTab("https://example.com", { signal: AbortSignal.timeout(5_000) });
@@ -100,7 +100,7 @@ const news = await browser.newTab("https://example.com", { signal: AbortSignal.t
 
 ## Browser options
 
-`new Browser({...})` takes the options of [`pageon mcp`](@/docs/cli.md) in camel case, repeatable ones as lists: `origins`, `readOrigins`, `secrets`, `crossSiteWrites`, `saveState`. For an app on this machine, use `local: "localhost:3000"`. Durations have a unit: `timeout: "10s"`.
+`new Browser({...})` takes the options of [`pageon mcp`](@/docs/cli.md) in camel case, repeatable ones as lists: `origins`, `readOrigins`, `secrets`, `crossSiteWrites`, `saveState`. For an app on this machine, use `local: "localhost:3000"`. Durations have a unit: `timeout: "10s"`. `stderr: "ignore"` keeps the browser's messages out of yours.
 
 ## Tab
 
@@ -118,6 +118,29 @@ const news = await browser.newTab("https://example.com", { signal: AbortSignal.t
 | `takeover(reason, { onUrl })` | The page after a person [took over](@/docs/viewer.md) |
 
 `browser` also has `newTab`, `tabs`, `crawl`, `map`, `usage`, `permissions` and `receipt`. Objects from pageon, such as a receipt, keep the names of its JSON output (`request_count`).
+
+## Tools for any SDK
+
+`browser.tools()` gives a model the browser, whatever SDK runs it. Each tool has a `name`, a `description`, the JSON Schema of its input and `execute`, which returns the text for the model, also when an action failed. With the AI SDK:
+
+```ts
+import { dynamicTool, jsonSchema } from "ai";
+import { Browser } from "pageon";
+
+await using browser = new Browser();
+const tools = Object.fromEntries(
+  (await browser.tools()).map((t) => [
+    t.name,
+    dynamicTool({
+      description: t.description,
+      inputSchema: jsonSchema(t.inputSchema),
+      execute: (args, { abortSignal }) => t.execute(args, abortSignal && { signal: abortSignal }),
+    }),
+  ]),
+);
+```
+
+`browser.tools("core,workflow")` takes the [groups of `--tools`](@/docs/mcp.md#tools) or single names. The screenshot tool is left out, because its reply is an image: use `tab.screenshot()`.
 
 ## Claude's and OpenAI's tools
 

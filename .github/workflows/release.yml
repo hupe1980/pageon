@@ -19,8 +19,9 @@ name: Release
 #   `pageon` (owner hupe1980, repository pageon, workflow release.yml, environment pypi). No
 #   token is stored;
 # - GitHub environment `npm`, deployment rule: tags `v*`, and on npm a trusted publisher for
-#   `pageon` (owner hupe1980, repository pageon, workflow release.yml, environment npm) that may
-#   run `npm publish`. No token is stored.
+#   `pageon`, `pageon-darwin-arm64`, `pageon-linux-x64` and `pageon-linux-arm64` (owner hupe1980,
+#   repository pageon, workflow release.yml, environment npm) that may run `npm publish`. No
+#   token is stored; a new package is published once by hand first.
 #
 # Third-party actions are pinned by commit: this workflow holds write tokens.
 on:
@@ -110,6 +111,14 @@ jobs:
           path: dist/*
           if-no-files-found: error
 
+      # The same executable for npm: `pageon` names this package as an optional dependency.
+      - run: scripts/release/npm-platform.sh "$TARGET" "target/$TARGET/dist/pageon" "$RUNNER_TEMP/npm"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: npm-${{ matrix.target }}
+          path: ${{ runner.temp }}/npm/*.tgz
+          if-no-files-found: error
+
       # Bundle the exact executable just tested and archived for this platform.
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
       - name: Install a self-contained wheel and check browser selection
@@ -152,15 +161,36 @@ jobs:
         run: |
           npm ci
           npm run check
-          npm pack
+          ../../scripts/release/npm-main.sh "$RUNNER_TEMP/npm"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: npm-package
-          path: bindings/typescript/pageon-*.tgz
+          name: npm-main
+          path: ${{ runner.temp }}/npm/*.tgz
           if-no-files-found: error
 
+  # What `npm install pageon` gives on each platform: a page opens, without install scripts.
+  npm-check:
+    needs: [build, typescript]
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-22.04, ubuntu-22.04-arm, macos-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: npm-*
+          path: npm
+          merge-multiple: true
+      - run: scripts/release/check-npm.sh npm
+
   release:
-    needs: [preflight, build, sdist, typescript]
+    needs: [preflight, build, sdist, typescript, npm-check]
     runs-on: ubuntu-22.04
     permissions:
       contents: write
@@ -273,21 +303,25 @@ jobs:
     steps:
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          name: npm-package
+          pattern: npm-*
           path: dist
+          merge-multiple: true
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 24
           registry-url: https://registry.npmjs.org
           package-manager-cache: false
       # Trusted publishing: npm exchanges this job's OIDC token (npm 11.5.1 or newer) and adds
-      # the provenance; nothing is stored. A second run finds the version there.
+      # the provenance; nothing is stored. A second run finds the versions there. `pageon` comes
+      # last: it needs the others.
       - run: |
-          if [ "$(npm view "pageon@$VERSION" version 2>/dev/null)" = "$VERSION" ]; then
-            echo "pageon $VERSION is on npm"
-          else
-            npm publish "./dist/pageon-$VERSION.tgz" --access public
-          fi
+          for name in pageon-darwin-arm64 pageon-linux-x64 pageon-linux-arm64 pageon; do
+            if [ "$(npm view "$name@$VERSION" version 2>/dev/null)" = "$VERSION" ]; then
+              echo "$name $VERSION is on npm"
+            else
+              npm publish "./dist/$name-$VERSION.tgz" --access public
+            fi
+          done
 
   tap:
     needs: [preflight, release]

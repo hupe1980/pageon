@@ -31,7 +31,7 @@ RULES = [
     (r"\b(async|await) ", ""),
     (r"\basyncio\b", "threading"),
     (r"\bsettle\b", "settled"),
-    (r"\bAsync(?=(Browser|Tab|Toolset|Pipe)\b)", ""),
+    (r"\bAsync(?=(BrowserTool|Browser|Tab|Toolset|Pipe)\b)", ""),
 ]
 
 

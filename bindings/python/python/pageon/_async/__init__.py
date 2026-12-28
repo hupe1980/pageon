@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import json
+import sys
 import warnings
 from collections.abc import Awaitable, Callable, Iterable, Mapping, Sequence
 from pathlib import Path
@@ -94,6 +95,7 @@ class AsyncBrowser:
         max_payload_bytes: int | None = None,
         allow_javascript_exec: bool = False,
         sandbox: bool = True,
+        stderr: Literal["inherit", "ignore"] = "inherit",
         binary: StrPath | None = None,
     ) -> None:
         args, self._env = arguments(
@@ -137,6 +139,7 @@ class AsyncBrowser:
         )
         self._args = [find_binary(binary), *args]
         self._wants_viewer = ui or approve
+        self._quiet = stderr == "ignore"
         self._pipe: AsyncPipe | None = None
         self._closed = False
         self._lock = asyncio.Lock()
@@ -151,7 +154,7 @@ class AsyncBrowser:
             raise PageonError("the browser is closed")
         if self._pipe is not None:
             return self._pipe
-        pipe = self._pipe = await AsyncPipe.start(self._args, self._env)
+        pipe = self._pipe = await AsyncPipe.start(self._args, self._env, self._quiet)
         try:
             hello = await pipe.request(
                 "initialize",
@@ -291,6 +294,18 @@ class AsyncBrowser:
         async with self._lock:
             definition = await self._request("pageon/toolset/definition", flags)
         return AsyncToolset(self, flags, definition)
+
+    async def tools(self, set: str = "core", *, on_progress: OnProgress | None = None) -> list[AsyncBrowserTool]:
+        """Tools for a model, whatever SDK runs it: each has ``name``, ``description``,
+        ``input_schema`` (JSON Schema) and ``run(args)``. They act on the current tab. ``"core"``
+        reads and acts; name ``"core,workflow"``, ``"read"``, ``"all"`` or single tools for another
+        set. Screenshots are not among them: their reply is an image (``tab.screenshot()``).
+        ``on_progress`` gets the address of a takeover, as in ``tab.takeover``."""
+        async with self._lock:
+            reply = await self._request("pageon/tools", {"set": set})
+        return [
+            AsyncBrowserTool(self, t["name"], t["description"], t["inputSchema"], on_progress) for t in reply["tools"]
+        ]
 
     async def close(self) -> None:
         """End the session; ``save_state`` is written now."""
@@ -526,6 +541,40 @@ class AsyncToolset:
                 with contextlib.suppress(PageonError):  # the results count, also of a session that ended
                     await browser._tool("browser_tabs", {"action": "list"}, None)
         return results
+
+
+class AsyncBrowserTool:
+    """A tool that a model can call, for any SDK."""
+
+    def __init__(
+        self, browser: AsyncBrowser, name: str, description: str, input_schema: Json, on_progress: OnProgress | None
+    ) -> None:
+        self._browser = browser
+        self._on_progress = on_progress
+        self.name = name
+        self.description = description
+        self.input_schema = input_schema
+
+    def __repr__(self) -> str:
+        return f"<BrowserTool {self.name}>"
+
+    async def run(self, args: Mapping[str, Any] | None = None) -> str:
+        """Runs a call of the model and returns the text for it, also when the action failed."""
+        params: Json = {"name": self.name, "arguments": dict(args or {})}
+        on_progress = None
+        if self.name == "browser_takeover":
+            on_progress = self._on_progress or _to_stderr
+            params["_meta"] = {"progressToken": 1}
+        async with self._browser._lock:
+            result = await self._browser._request("tools/call", params, on_progress)
+            self._browser._track(result)
+        return text_of(result)
+
+
+def _to_stderr(progress: Json) -> None:
+    url = (progress.get("_meta") or {}).get("url")
+    if url:
+        print(f"pageon needs you: open {url}", file=sys.stderr)
 
 
 class AsyncTab:

@@ -2812,3 +2812,26 @@ fn spare_input() -> ChildStdin {
     let _ = child.wait();
     input
 }
+
+/// `pageon/tools`: the tools a client library hands to a model, whatever set this server lists.
+#[test]
+fn a_client_library_gets_the_tools_for_a_model() {
+    let mut s = Server::start(&shop(), &[], &[]);
+    let mut names = |set: Value| -> Vec<String> {
+        s.request("pageon/tools", set)["result"]["tools"]
+            .as_array()
+            .unwrap_or_else(|| panic!("tools"))
+            .iter()
+            .map(|t| t["name"].as_str().unwrap_or_default().to_string())
+            .collect()
+    };
+    let core = names(json!({}));
+    assert!(core.contains(&"browser_click".into()) && !core.contains(&"browser_crawl".into()));
+    assert!(
+        !core.contains(&"browser_screenshot".into()),
+        "its reply is an image"
+    );
+    assert_eq!(names(json!({"set": "browser_crawl"})), ["browser_crawl"]);
+    let e = s.request("pageon/tools", json!({"set": "nope"}));
+    assert_eq!(e["error"]["code"], -32602, "{e}");
+}

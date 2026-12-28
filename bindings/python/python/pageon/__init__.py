@@ -21,11 +21,11 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
-from ._async import AsyncBrowser, AsyncTab, AsyncToolset
+from ._async import AsyncBrowser, AsyncBrowserTool, AsyncTab, AsyncToolset
 from ._extract import ExtractError, Ref, Url, css
 from ._native import Capture, PageonError, __version__, _Episode, ax, count_tokens, cut_head_tail
 from ._options import File, Secret
-from ._sync import Browser, Tab, Toolset
+from ._sync import Browser, BrowserTool, Tab, Toolset
 from ._types import (
     ActionError,
     Challenge,
@@ -50,9 +50,11 @@ from ._types import (
 __all__ = [
     "ActionError",
     "AsyncBrowser",
+    "AsyncBrowserTool",
     "AsyncTab",
     "AsyncToolset",
     "Browser",
+    "BrowserTool",
     "Capture",
     "Challenge",
     "Check",

@@ -47,6 +47,8 @@ with pending safety checks; without approval they do not run. Writes also go thr
 
 ## Any language
 
+For the tools of pageon itself in any other SDK, use `browser.tools()` in [TypeScript](@/docs/typescript.md#tools-for-any-sdk) or [Python](@/docs/python.md#tools-for-any-sdk).
+
 In TypeScript, use [`browser.toolset(name)`](@/docs/typescript.md#claude-s-and-openai-s-tools). Elsewhere, call the server:
 
 `pageon mcp` serves two JSON-RPC methods beside MCP. They are never in `tools/list`, so no MCP

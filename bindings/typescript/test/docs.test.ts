@@ -6,11 +6,21 @@ import { join, relative } from "node:path";
 import { after, test } from "node:test";
 import { promisify } from "node:util";
 import ts from "typescript";
-import { findBinary } from "../src/options.ts";
+import { findBinary } from "../src/binary.ts";
 
 const PACKAGE = join(import.meta.dirname, "..");
 const ROOT = join(PACKAGE, "../..");
 const PAGES = ["README.md", "bindings/typescript/README.md", "site/content/_index.md", "site/content/docs/typescript.md"];
+
+/** The part of the AI SDK that the guide uses. */
+const AI = `declare module "ai" {
+  export function jsonSchema(schema: object): object;
+  export function dynamicTool(tool: {
+    description?: string;
+    inputSchema: object;
+    execute: (input: unknown, options: { abortSignal?: AbortSignal | undefined }) => unknown;
+  }): object;
+}`;
 
 /** What a block takes for granted when it imports nothing. */
 const PRELUDE = `import { Browser } from "pageon";
@@ -35,10 +45,11 @@ test("the types of every example are right", async () => {
     code: code.includes("import ") ? code : PRELUDE + code,
   }));
   for (const { path, code } of files) await writeFile(path, `${code}\nexport {};\n`);
+  await writeFile(join(directory, "ai.d.ts"), AI);
   const { config } = ts.readConfigFile(join(PACKAGE, "tsconfig.json"), ts.sys.readFile);
   const { options } = ts.parseJsonConfigFileContent(config, ts.sys, PACKAGE);
   const program = ts.createProgram(
-    files.map((f) => f.path),
+    [...files.map((f) => f.path), join(directory, "ai.d.ts")],
     {
       ...options,
       module: ts.ModuleKind.ESNext,

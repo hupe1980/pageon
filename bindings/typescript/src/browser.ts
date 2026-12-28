@@ -1,10 +1,12 @@
 import { createRequire } from "node:module";
+import { findBinary } from "./binary.ts";
 import { ActionError, PageonError } from "./errors.ts";
 import type { Schema } from "./extract.ts";
-import { type BrowserOptions, findBinary, seconds, startWith } from "./options.ts";
+import { type BrowserOptions, seconds, startWith } from "./options.ts";
 import { type Json, Pipe } from "./pipe.ts";
-import { errorOf } from "./results.ts";
+import { errorOf, textOf } from "./results.ts";
 import { type CallOptions, Tab } from "./tab.ts";
+import type { BrowserTool, ToolSet } from "./tools.ts";
 import { Toolset, type ToolsetName } from "./toolset.ts";
 import type { CrawlSummary, Duration, FoundUrl, Permissions, Receipt, Usage } from "./types.ts";
 
@@ -49,6 +51,7 @@ export class Browser implements AsyncDisposable {
   readonly #args: string[];
   readonly #env: NodeJS.ProcessEnv;
   readonly #wantsViewer: boolean;
+  readonly #quiet: boolean;
   #pipe: Pipe | undefined;
   #started: Promise<Pipe> | undefined;
   #closed = false;
@@ -63,6 +66,7 @@ export class Browser implements AsyncDisposable {
     this.#args = args;
     this.#env = env;
     this.#wantsViewer = !!(options.ui || options.approve);
+    this.#quiet = options.stderr === "ignore";
   }
 
   /** Starts the browser now instead of with the first call. */
@@ -152,6 +156,36 @@ export class Browser implements AsyncDisposable {
     return new Toolset(flags, definition, (params) => this.#take(() => run(params)));
   }
 
+  /**
+   * Tools for a model, whatever SDK runs it: a name, a description, the JSON Schema of the input
+   * and `execute`. They act on the current tab. `core` reads and acts; name `"core,workflow"`,
+   * `"read"`, `"all"` or single tools for another set. Screenshots are not among them: their
+   * reply is an image (`tab.screenshot()`).
+   *
+   * ```ts
+   * const tools = await browser.tools();
+   * const reply = await tools.find((t) => t.name === "browser_open")!.execute({ url });
+   * ```
+   */
+  async tools(set: ToolSet = "core", options: { onUrl?: (url: string) => unknown } = {}): Promise<BrowserTool[]> {
+    const onUrl = options.onUrl ?? ((url) => console.error(`pageon needs you: open ${url}`));
+    const { tools } = await this.#take(() => this.#request("pageon/tools", { set }));
+    return (tools as Json[]).map(({ name, description, inputSchema }) => ({
+      name,
+      description,
+      inputSchema,
+      execute: (args, options) =>
+        this.#take(async () => {
+          const url = name === "browser_takeover" ? onUrl : undefined;
+          const params: Json = { name, arguments: args ?? {} };
+          if (url) params._meta = { progressToken: 1 };
+          const result = await this.#request("tools/call", params, options, url);
+          this.#track(result);
+          return textOf(result);
+        }, options?.signal),
+    }));
+  }
+
   /** Ends the session and saves its state. A call that still runs fails. */
   async close(): Promise<void> {
     this.#closed = true;
@@ -175,7 +209,7 @@ export class Browser implements AsyncDisposable {
     const pipe = new Pipe(this.#command, this.#args, this.#env, (reply) => {
       // The answer to a call that was given up: only its tabs count.
       if (reply.result) this.#track(reply.result);
-    });
+    }, this.#quiet);
     this.#pipe = pipe;
     const hello = await pipe.request("initialize", {
       protocolVersion: PROTOCOL,
@@ -193,11 +227,23 @@ export class Browser implements AsyncDisposable {
     return pipe;
   }
 
-  /** Runs `work` when every call before it is done. */
-  #take<T>(work: () => Promise<T>): Promise<T> {
-    const result = this.#turn.then(work);
+  /** Runs `work` when every call before it is done, and not at all when `signal` fires before. */
+  #take<T>(work: () => Promise<T>, signal?: AbortSignal): Promise<T> {
+    if (signal?.aborted) return Promise.reject(signal.reason);
+    let begun = false;
+    const result = this.#turn.then(() => {
+      signal?.throwIfAborted();
+      begun = true;
+      return work();
+    });
     this.#turn = result.catch(() => {});
-    return result;
+    if (!signal) return result;
+    return new Promise((resolve, reject) => {
+      // Once it runs, the pipe gives it up and tells the browser.
+      const abort = () => begun || reject(signal.reason);
+      signal.addEventListener("abort", abort, { once: true });
+      result.then(resolve, reject).finally(() => signal.removeEventListener("abort", abort));
+    });
   }
 
   async #request(
@@ -243,7 +289,7 @@ export class Browser implements AsyncDisposable {
         await this.#tool("browser_tabs", { action: "select", tab }, options);
       }
       return this.#tool(tool, args, options, onUrl, onProgress);
-    });
+    }, options?.signal);
   }
 
   async #tool(

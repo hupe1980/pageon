@@ -1,8 +1,5 @@
-import { accessSync, constants, statSync } from "node:fs";
 import { homedir } from "node:os";
-import { delimiter, join, resolve } from "node:path";
 import { inspect } from "node:util";
-import { PageonError } from "./errors.ts";
 import type { Duration } from "./types.ts";
 
 /**
@@ -104,39 +101,10 @@ export interface BrowserOptions {
   allowJavascriptExec?: boolean;
   /** `false` runs page code outside the sandbox. */
   sandbox?: boolean;
-  /** The pageon program. Default: `PAGEON_BIN`, then `PATH`. */
+  /** Where messages of the browser go: to your stderr (default) or nowhere. An exit quotes them. */
+  stderr?: "inherit" | "ignore";
+  /** The pageon program. Default: `PAGEON_BIN`, the one installed with this package, then `PATH`. */
   binary?: string;
-}
-
-/** The pageon program: `given`, `PAGEON_BIN`, then `PATH`. */
-export function findBinary(given?: string): string {
-  const named = given ?? process.env.PAGEON_BIN;
-  if (named) {
-    if (!isFile(named)) throw new PageonError(`the pageon binary was not found at ${named}`);
-    if (!isExecutable(named)) throw new PageonError(`the pageon binary is not executable at ${named}`);
-    return resolve(named);
-  }
-  for (const directory of (process.env.PATH ?? "").split(delimiter)) {
-    const path = join(directory, "pageon");
-    if (directory && isFile(path) && isExecutable(path)) return resolve(path);
-  }
-  throw new PageonError(
-    "the pageon binary was not found\n" +
-      "install it (https://hupe1980.github.io/pageon/docs/quick-start/), or set PAGEON_BIN to its path",
-  );
-}
-
-function isFile(path: string): boolean {
-  return statSync(path, { throwIfNoEntry: false })?.isFile() ?? false;
-}
-
-function isExecutable(path: string): boolean {
-  try {
-    accessSync(path, constants.X_OK);
-    return true;
-  } catch {
-    return false;
-  }
 }
 
 /** The origin of an app on this machine: `localhost:3000` or its URL. */

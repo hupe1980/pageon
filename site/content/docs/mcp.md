@@ -36,6 +36,8 @@ Claude Desktop, Cursor and other hosts take the same command in their JSON confi
 }
 ```
 
+With Node installed, the client can fetch pageon by itself: `"command": "npx", "args": ["-y", "pageon", "mcp"]`.
+
 [mrun](https://github.com/hupe1980/mrun), a runner for local models, has pageon built in:
 `mrun mcp add browser` gives its chats a browser, and `mrun mcp serve browser` serves it to any
 MCP client. It embeds pageon as a library (see [Rust](@/docs/rust.md#embedding-a-configured-browser)).

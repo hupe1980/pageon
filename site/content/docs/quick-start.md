@@ -11,7 +11,7 @@ Install pageon, act on a sample page offline, then connect your agent over MCP. 
 
 ## Install the CLI
 
-Use Homebrew or download the [binary for your platform](https://github.com/hupe1980/pageon/releases/latest). For Python, [install the bundled wheel](@/docs/python.md#install). For TypeScript, [add the npm package](@/docs/typescript.md#install).
+Use Homebrew or download the [binary for your platform](https://github.com/hupe1980/pageon/releases/latest). For Python, [install the bundled wheel](@/docs/python.md#install). With Node, `npx pageon` needs no install.
 
 ```sh
 brew install hupe1980/tap/pageon

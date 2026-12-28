@@ -26,6 +26,9 @@ All notable changes to this project are documented here. The format follows
 - A page longer than the budget is read in parts: the last line of a part, `@more 62 % of the text is left: --from 15204`, says how to read on. For Markdown and text, in the CLI, MCP, Python and TypeScript.
 - The first view of a site whose writes are held or approved one by one says so in a line, `@writes …`.
 - `document.modelContext.waitForToolsUntil`, as in Chrome 160.
+- `npm install pageon` brings the browser, in a package for each platform and without an install script. `npx -y pageon mcp` starts the MCP server.
+- Python and TypeScript: `browser.tools()` gives a model the browser in any SDK, as name, description, JSON Schema and a function.
+- Python and TypeScript: `stderr="ignore"` keeps the browser's messages out of yours.
 - Rust: `MarkdownOptions::from`, `Dump::TextPart` and `Surface::TypeScript`.
 
 ### Changed
@@ -82,6 +85,7 @@ All notable changes to this project are documented here. The format follows
 - Markdown keeps what a list holds outside an `<li>`: links, text, and items in elements that group them.
 - A changed attribute that `attr()` reads changes the content it generates.
 - Pages with thousands of siblings, options or radio buttons no longer take time that grows with the square of their number.
+- TypeScript: a call that waits for its turn ends with its `signal` and is not sent. Before, it ended when the calls before it had.
 - Styles that a script sets are parsed as in Chrome: an invalid value changes nothing, a value cannot add a second declaration, shorthands and longhands agree, and the first script of a page may use every property. Gradient text that a script styles was missing from views.
 - Attributes that scripts write take effect: `iframe.srcdoc` and `sandbox`, `button.formAction`, `output.value`, `progress.value`, `style.disabled` and more. `insertRow`, `insertCell`, `cells` and `cssRules[n].style` exist.
 - Scripts, modules and stylesheets load from `data:` and `blob:` URLs.

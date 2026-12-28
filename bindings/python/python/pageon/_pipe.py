@@ -30,7 +30,8 @@ _VIEWER_S = 10.0
 class _Wire:
     """What the two pipes share: framing, request ids and what the child wrote to stderr."""
 
-    def __init__(self) -> None:
+    def __init__(self, quiet: bool = False) -> None:
+        self._quiet = quiet
         self._buffer = bytearray()
         self._next = 0
         self._stderr: deque[str] = deque(maxlen=20)
@@ -53,11 +54,12 @@ class _Wire:
         return message
 
     def _said(self, line: str) -> None:
-        """pageon's stderr still reaches yours; its last lines explain an exit."""
+        """Hands on pageon's stderr unless it is ignored; its last lines explain an exit."""
         if line.startswith("viewer: "):
             self.viewer_url = line[len("viewer: ") :].strip()
         self._stderr.append(line)
-        sys.stderr.write(line)
+        if not self._quiet:
+            sys.stderr.write(line)
 
     def _exit(self, status: int | None) -> PageonError:
         said = "".join(self._stderr).strip()
@@ -73,8 +75,8 @@ def _result(reply: dict[str, Any]) -> Any:
 class Pipe(_Wire):
     """The pipe for threads."""
 
-    def __init__(self, args: Sequence[str], env: Mapping[str, str]) -> None:
-        super().__init__()
+    def __init__(self, args: Sequence[str], env: Mapping[str, str], quiet: bool = False) -> None:
+        super().__init__(quiet)
         # In a process group of its own: Ctrl+C interrupts the call, not the browser.
         self._proc = subprocess.Popen(
             args,
@@ -199,8 +201,8 @@ class AsyncPipe(_Wire):
     _drain: asyncio.Task[None]
 
     @classmethod
-    async def start(cls, args: Sequence[str], env: Mapping[str, str]) -> AsyncPipe:
-        self = cls()
+    async def start(cls, args: Sequence[str], env: Mapping[str, str], quiet: bool = False) -> AsyncPipe:
+        self = cls(quiet)
         self._proc = await asyncio.create_subprocess_exec(
             *args,
             env=env,

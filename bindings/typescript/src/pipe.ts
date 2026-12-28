@@ -26,14 +26,16 @@ export class Pipe {
   readonly #calls = new Map<number, Call>();
   readonly #late: (reply: Json) => void;
   readonly #said: string[] = [];
+  readonly #quiet: boolean;
   readonly #ended: Promise<void>;
   #asked: Asked | undefined;
   #gone: PageonError | undefined;
   #next = 0;
   #heard = () => {};
 
-  constructor(command: string, args: string[], env: NodeJS.ProcessEnv, late: (reply: Json) => void) {
+  constructor(command: string, args: string[], env: NodeJS.ProcessEnv, late: (reply: Json) => void, quiet = false) {
     this.#late = late;
+    this.#quiet = quiet;
     // In a process group of its own: Ctrl+C interrupts the program, and the browser still
     // saves its state when the pipe closes.
     this.#child = spawn(command, args, { env, stdio: ["pipe", "pipe", "pipe"], detached: true });
@@ -140,7 +142,7 @@ export class Pipe {
     if (message.id !== undefined) this.send({ id: message.id, result: answer ?? { action: "decline" } });
   }
 
-  /** pageon's stderr still reaches yours; its last lines explain an exit. */
+  /** Hands on pageon's stderr unless it is ignored; its last lines explain an exit. */
   #hear(line: string): void {
     if (line.startsWith("viewer: ")) {
       this.viewerUrl = line.slice("viewer: ".length).trim();
@@ -148,7 +150,7 @@ export class Pipe {
     }
     this.#said.push(line);
     if (this.#said.length > 20) this.#said.shift();
-    process.stderr.write(line);
+    if (!this.#quiet) process.stderr.write(line);
   }
 
   #end(error: PageonError): void {

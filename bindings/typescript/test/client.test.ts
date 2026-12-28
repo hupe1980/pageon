@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, test } from "node:test";
 import { inspect } from "node:util";
+import { notInstalled } from "../src/binary.ts";
 import { Browser, Secret } from "../src/index.ts";
 import { seconds, startWith } from "../src/options.ts";
 
@@ -115,7 +116,41 @@ test("a browser that dies says why", async () => {
   await browser.close();
 });
 
+test("a call that waits for its turn ends with its signal and is never sent", async () => {
+  const binary = await fake(
+    "queue",
+    `if (m.params.arguments.url === "https://slow.example") setTimeout(() => done("slow"), 400);
+     else done("sent " + m.params.arguments.url);`,
+  );
+  await using browser = new Browser({ binary });
+  const slow = browser.open("https://slow.example");
+  const start = performance.now();
+  await assert.rejects(browser.open("https://b.example", { signal: AbortSignal.timeout(50) }), { name: "TimeoutError" });
+  assert(performance.now() - start < 300);
+  await slow;
+  assert.match((await browser.open("https://c.example")).opened!.observation, /sent https:\/\/c/);
+  await assert.rejects(browser.usage({ signal: AbortSignal.abort() }), { name: "AbortError" });
+});
+
+test("messages of the browser can stay out of stderr", async () => {
+  const binary = await fake("chatty", `process.stderr.write("psst\\n", () => done("ok"));`);
+  const write = process.stderr.write;
+  let heard = "";
+  process.stderr.write = ((text: string) => ((heard += text), true)) as typeof write;
+  try {
+    for (const stderr of ["ignore", "inherit"] as const) {
+      const browser = new Browser({ binary, stderr });
+      await browser.open("https://a.example");
+      await browser.close();
+      assert.equal(/psst\n/.exec(heard)?.[0] ?? "", stderr === "ignore" ? "" : "psst\n");
+    }
+  } finally {
+    process.stderr.write = write;
+  }
+});
+
 test("a missing binary is told at once", () => {
   assert.throws(() => new Browser({ binary: join(directory, "none") }), /was not found at/);
   assert.throws(() => new Browser({ binary: import.meta.filename }), /not executable/);
+  assert.match(notInstalled().message, new RegExp(`pageon-${process.platform}-${process.arch} is not installed`));
 });

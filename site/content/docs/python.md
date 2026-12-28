@@ -153,6 +153,7 @@ For an app on this machine, use `Browser(local="localhost:3000")`: the session r
 | `max_requests`, `max_payload_bytes` | [Session limits](@/docs/security.md#sandbox-limits) |
 | `crawl_dir`, `crawl_identity` | Where [crawls](#crawl-a-site) are saved and the key they sign with |
 | `sandbox`, `binary` | `sandbox=False` runs pages with your rights, for trusted pages only; the path of the pageon binary |
+| `stderr` | `"ignore"` keeps the browser's messages out of your stderr |
 | `dialogs` | How page dialogs are answered when an action gives no `dialog=`: `"dismiss"` (default) or `"accept"` |
 | `state_dir` | Directory that keeps the HTTP cache across sessions (fresh responses reused, stale ones validated); not with `replay` |
 | `proxy` | `http://`, `https://`, `socks5://` or `socks5h://` URL for every request, WebSocket and event stream; `HTTP_PROXY`, `HTTPS_PROXY`, `ALL_PROXY` and `NO_PROXY` apply without it |
@@ -178,6 +179,26 @@ if requests:  # absent when the state is "unavailable"
 When a limit ends the session, `ActionError.sandbox_stop` is set (`None` for ordinary errors). Check its `"kind"` and `"dispatch"` before opening another browser.
 
 A live sandboxed action has a [write receipt](@/docs/actions.md#write-receipts) in `outcome.receipt`, or in `receipt` on `ActionError` and `ExpectationError`. `browser.receipt(receipt["id"])` returns the individual write decisions. If dispatch is `unknown`, check the destination before retrying.
+
+## Tools for any SDK
+
+`browser.tools()` gives a model the browser, whatever SDK runs it. Each tool has a `name`, a `description`, an `input_schema` (JSON Schema) and `run(args)`, which returns the text for the model, also when an action failed. With LangChain:
+
+```python
+from langchain_core.tools import StructuredTool
+
+tools = [
+    StructuredTool.from_function(
+        name=t.name,
+        description=t.description,
+        args_schema=t.input_schema,
+        func=lambda _tool=t, **args: _tool.run(args),
+    )
+    for t in browser.tools()
+]
+```
+
+`browser.tools("core,workflow")` takes the [groups of `--tools`](@/docs/mcp.md#tools) or single names. The screenshot tool is left out, because its reply is an image: use `tab.screenshot()`.
 
 ## Claude's and OpenAI's tools
 

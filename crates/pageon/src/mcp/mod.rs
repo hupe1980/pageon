@@ -1770,6 +1770,19 @@ impl Server {
                 Err(m) => error(id, -32602, &m),
             });
         }
+        // The tools for a model that a client library drives: only the library asks for them.
+        if method == "pageon/tools" {
+            let set = params["set"].as_str().unwrap_or("core");
+            return Some(match Tools::parse(set) {
+                // Their replies are text, and a screenshot is none.
+                Ok(tools) => json!({"jsonrpc": "2.0", "id": id, "result": {"tools": tools
+                    .list()
+                    .into_iter()
+                    .filter(|t| t["name"] != "browser_screenshot")
+                    .collect::<Vec<_>>()}}),
+                Err(m) => error(id, -32602, &m),
+            });
+        }
         // A tool outside the set is refused before anything else looks at the call.
         if method == "tools/call"
             && let Some(name) = params["name"].as_str()

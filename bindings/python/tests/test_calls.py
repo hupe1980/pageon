@@ -18,7 +18,16 @@ from pathlib import Path
 from typing import Any, TypeVar
 
 import pytest
-from pageon import ActionError, AsyncBrowser, AsyncTab, AsyncToolset, Browser, PageonError, Tab, Toolset
+from pageon import (
+    ActionError,
+    AsyncBrowser,
+    AsyncTab,
+    AsyncToolset,
+    Browser,
+    PageonError,
+    Tab,
+    Toolset,
+)
 from test_browser import BIN
 
 pytestmark = pytest.mark.skipif(BIN is None, reason="build the binary: cargo build -p pageon")
@@ -236,3 +245,30 @@ def test_the_generated_api_is_current() -> None:
     script = Path(__file__).parents[1] / "sync.py"
     ran = subprocess.run([sys.executable, script, "--check"], capture_output=True, text=True)
     assert ran.returncode == 0, ran.stderr
+
+
+def test_a_model_of_any_sdk_drives_the_browser_with_its_tools(site: str) -> None:
+    with Browser(local=site) as browser:
+        tools = {t.name: t for t in browser.tools()}
+        assert "browser_screenshot" not in tools and "browser_crawl" not in tools
+        assert all(t.description and t.input_schema["type"] == "object" for t in tools.values())
+        assert "/one" in tools["browser_open"].run({"url": f"http://{site}/one"})
+        assert "e999" in tools["browser_click"].run({"ref": "e999"})  # a failure is text too
+        assert len(browser.tabs) == 1
+        assert [t.name for t in browser.tools("browser_crawl")] == ["browser_crawl"]
+        with pytest.raises(PageonError, match="unknown tool or group"):
+            browser.tools("nope")
+
+    async def main() -> str:
+        async with AsyncBrowser(local=site) as browser:
+            opener = next(t for t in await browser.tools("read") if t.name == "browser_open")
+            return await opener.run({"url": f"http://{site}/two"})
+
+    assert "/two" in run(main())
+
+
+@pytest.mark.parametrize("stderr", ["inherit", "ignore"])
+def test_messages_of_the_browser_can_stay_out_of_stderr(stderr: Any, capsys: pytest.CaptureFixture[str]) -> None:
+    with Browser(ui=True, stderr=stderr) as browser:
+        assert browser.viewer_url
+    assert ("viewer:" in capsys.readouterr().err) == (stderr == "inherit")
