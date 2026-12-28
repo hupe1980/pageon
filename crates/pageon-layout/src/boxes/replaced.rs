@@ -263,11 +263,14 @@ pub fn compute_replaced_layout(
         .min_size()
         .maybe_resolve(parent_size, &resolve_calc_value)
         .maybe_sub(box_sizing_adjustment);
-    let max_size = style
+    // A border-box maximum smaller than the border and padding leaves an empty content box, not
+    // a negative one.
+    let specified_max_size = style
         .max_size()
         .maybe_resolve(basis_for_max_and_preferred, &resolve_calc_value)
-        .maybe_max(min_size)
-        .maybe_sub(box_sizing_adjustment);
+        .maybe_sub(box_sizing_adjustment)
+        .map(|max| max.map(|m| m.max(0.0)));
+    let max_size = specified_max_size.maybe_max(min_size);
 
     // For ContentSize mode, ignore preferred/min size styles in the axis being measured: the
     // parent layout algorithm applies them itself, and content-based measurement should return
@@ -293,11 +296,7 @@ pub fn compute_replaced_layout(
     if known_dimensions.width.is_some() | known_dimensions.height.is_some() {
         // Style max sizes without the available-space fallback: available space must not
         // constrain the aspect-ratio transfer of parent-resolved dimensions.
-        let style_max_size = style
-            .max_size()
-            .maybe_resolve(basis_for_max_and_preferred, &resolve_calc_value)
-            .maybe_sub(box_sizing_adjustment)
-            .maybe_max(min_size);
+        let style_max_size = specified_max_size.maybe_max(min_size);
 
         let content_box_known_dimensions = known_dimensions.maybe_sub(pb_sum);
         let transferred = content_box_known_dimensions

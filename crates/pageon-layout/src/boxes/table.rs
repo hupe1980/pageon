@@ -877,9 +877,10 @@ impl TableTreeWrapper<'_, '_> {
         }
         candidates.translate(taffy::Point { x: 0., y: top });
         grid.oof_candidates.append(&mut candidates);
-        grid.size.height += top + bottom;
+        // The negative margins of a visually hidden caption take height away.
+        grid.size.height = (grid.size.height + top + bottom).max(0.0);
         let mut overflow = grid.scrollable_overflow_rect.rect();
-        overflow.bottom += top + bottom;
+        overflow.bottom = (overflow.bottom + top + bottom).max(0.0);
         grid.scrollable_overflow_rect =
             taffy::ScrollableOverflow::new(overflow, grid.scrollable_overflow_rect.is_reversed());
         for baseline in [&mut grid.baselines.first, &mut grid.baselines.last]

@@ -69,6 +69,7 @@ All notable changes to this project are documented here. The format follows
 
 ### Fixed
 
+- A picture whose `max-width` or `max-height` is smaller than its border keeps the size of its border, as in Chrome.
 - Scripts in the markup of a page get their `load` and `error` events. Before, only inserted ones did.
 - CDP `Emulation.setDeviceMetricsOverride` and BiDi `browsingContext.setViewport` change the width and height of the page. Before, they reported success and did nothing.
 - `change` of a media query comes before animation frames and observers.

@@ -209,3 +209,55 @@ fn root_overflow_belongs_to_the_viewport() {
         layout.document_size()
     );
 }
+
+/// A border-box limit smaller than the border leaves an empty content box, so the picture is as
+/// large as its border; a minimum above the maximum wins.
+#[test]
+fn border_box_limits_of_pictures_hold_the_border() {
+    let dom = parse_document(
+        r#"<style>body{margin:0} img{box-sizing:border-box;border:1px solid;display:block}</style>
+        <img id=a style="max-width:0" width=40 height=20 src="a.png">
+        <img id=b style="max-width:0" src="b.svg" alt="B">
+        <img id=c style="min-width:12px;max-width:10px;height:20px;border-width:2px" src="c.png">"#,
+        ParseOptions::default(),
+    );
+    let layout = Layout::new(&dom, Viewport::default(), &[], None);
+    let width = |name: &str| {
+        let id = dom
+            .traverse(dom.root())
+            .find_map(|e| match e {
+                Edge::Enter(x) if dom.get(x).and_then(|n| n.attr("id")) == Some(name) => Some(x),
+                _ => None,
+            })
+            .unwrap_or_else(|| panic!("#{name}"));
+        layout
+            .box_of(id)
+            .unwrap_or_else(|| panic!("box of #{name}"))
+            .width
+    };
+    assert_eq!(width("a"), 2.0);
+    assert_eq!(width("b"), 2.0);
+    assert_eq!(width("c"), 12.0);
+}
+
+/// A visually hidden caption has a negative outer height; a table that is only measured first,
+/// here by a flex container, is still laid out.
+#[test]
+fn a_visually_hidden_caption_keeps_the_table() {
+    let dom = parse_document(
+        r#"<style>body{margin:0} caption{height:1px;margin:-1px;overflow:hidden}</style>
+        <div style="display:flex;flex-direction:column"><table style="border-spacing:0">
+        <caption>Prices</caption><tr><td id=t style="padding:0;width:50px;height:30px"></table></div>"#,
+        ParseOptions::default(),
+    );
+    let layout = Layout::new(&dom, Viewport::default(), &[], None);
+    let cell = dom
+        .traverse(dom.root())
+        .find_map(|e| match e {
+            Edge::Enter(x) if dom.get(x).and_then(|n| n.attr("id")) == Some("t") => Some(x),
+            _ => None,
+        })
+        .expect("cell");
+    let b = layout.box_of(cell).expect("box of the cell");
+    assert_eq!((b.width, b.height), (50.0, 30.0));
+}
