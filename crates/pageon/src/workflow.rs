@@ -394,7 +394,11 @@ pub fn compile(steps: &[Step]) -> Result<Workflow, String> {
     };
     let mut at = view_url(&first.view).map(|u| place(&u));
     for step in &steps[1..] {
-        let action: Action = if step.input.is_null() {
+        // A later page the agent opened by its address.
+        let opened = step.input.pointer("/open/url").and_then(|u| u.as_str());
+        let action: Action = if let Some(url) = opened {
+            Action::Goto(url.to_owned())
+        } else if step.input.is_null() {
             step.action.parse()?
         } else {
             serde_json::from_value(step.input.clone())

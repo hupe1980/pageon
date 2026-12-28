@@ -9,6 +9,7 @@ const LINKED: pageon::Dump = pageon::Dump::Markdown(pageon::MarkdownOptions {
     links: pageon::MarkdownLinks::Definitions,
     whole_page: false,
     hidden: false,
+    from: 0,
 });
 
 const PAGE: &str = r#"<!DOCTYPE html><html><head><link rel="stylesheet" href="/s.css"><link rel="stylesheet" href="/missing.css"></head>

@@ -23,9 +23,18 @@ All notable changes to this project are documented here. The format follows
 - `browser_act`, `pageon do STEP…` and `tab.act([...])` in Python and TypeScript: up to 16 steps in one call, e.g. a whole form. The run ends at a failed step, a refused request, an invalid form or a new page, and says what did not run.
 - An expectation that does not hold yet gets up to 5 s of page time. `wait` with an expectation ends as soon as it holds.
 - `type` fills date, time, month, week and date-and-time fields, and the view shows their value. Text of another format is the error `malformed_value` with an example.
+- A page longer than the budget is read in parts: the last line of a part, `@more 62 % of the text is left: --from 15204`, says how to read on. For Markdown and text, in the CLI, MCP, Python and TypeScript.
+- The first view of a site whose writes are held or approved one by one says so in a line, `@writes …`.
+- `document.modelContext.waitForToolsUntil`, as in Chrome 160.
+- Rust: `MarkdownOptions::from`, `Dump::TextPart` and `Surface::TypeScript`.
 
 ### Changed
 
+- Markdown over the budget no longer gives the start and the end around a gap: the first part ends where the next begins. `view text` respects the budget.
+- Advice in TypeScript names its own options, and the last lines of Markdown name those of the caller.
+- `back` without an earlier page is the error `no_history`. The `error` of `browser_lookahead` has the form of the others. `browser_scroll` without a direction goes down.
+- The header of `find` no longer explains its order, and a focus that moves is one line in a diff.
+- For a local app, advice names `--local` before `--private-network`.
 - `find` ranks and quotes a control by its table row, list item or article: `button e9 "Delete" (2 of 3, in "Bob bob@x.test")`.
 - An outcome no longer says `settled idle after 0 ms`: only time that passed is told.
 - An outcome names up to three requests that failed or were refused, without their query, and `view requests` lists the requests of actions.
@@ -42,6 +51,13 @@ All notable changes to this project are documented here. The format follows
 
 ### Fixed
 
+- Text that `::before` and `::after` add inside nested inline elements, such as an icon in a link in a paragraph, is laid out and read. Before, it was missing.
+- Generated text with `visibility: hidden` is no part of a name: `link "Code Code"` is `link "Code"`.
+- An element that wraps the regions of a page is no `droptarget`, and the name of one holds only text that is shown.
+- A workflow can be saved after a second `open`.
+- A takeover ends when its client goes away, and the CLI ends quietly when its reader has gone (`| head -1`).
+- An input that is no address is not called a local file.
+- Python: `expect="…"` and `act("…")` take one string.
 - A diff no longer reports as removed what only the budget left out: its last line, `@left-out`, names it.
 - An error that a reply told is not repeated in the next observation.
 - `select` with several options on a dropdown that takes one is an error.

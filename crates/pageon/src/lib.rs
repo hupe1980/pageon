@@ -61,6 +61,7 @@ mod markdown;
 pub mod mcp;
 pub mod otlp;
 mod paint;
+mod parts;
 mod passkeys;
 mod policy;
 mod protocol;
@@ -108,6 +109,8 @@ pub use pageon_net::{
 };
 pub use pageon_net::{Refusal, RefusalKind};
 pub use paint::{Area, Format, Image, PaintError, Provenance, ScreenshotOptions, image_tokens};
+#[doc(hidden)]
+pub use parts::worded;
 pub use passkeys::{PasskeyError, Passkeys};
 pub use policy::{Effect, EffectClass, Policy, Verdict, check_origin};
 pub use sandbox::{
@@ -434,6 +437,9 @@ pub struct MarkdownOptions {
     /// show, such as closed menus and dialogs. Injected instructions hide there: treat it with
     /// more doubt than what a person can see.
     pub hidden: bool,
+    /// Where in the text to begin: 0, or the number the last line of a part names (`@more 60 %
+    /// of the text is left: from=8120`). A page longer than the budget is read in parts.
+    pub from: usize,
 }
 
 /// Dump formats.
@@ -442,6 +448,9 @@ pub struct MarkdownOptions {
 pub enum Dump {
     /// Plain text of what the page shows.
     Text,
+    /// The part of the plain text that begins at this position, within the budget. Its last line
+    /// names where the next part begins, as in Markdown (see [`MarkdownOptions::from`]).
+    TextPart(usize),
     /// HTML serialization.
     Html,
     /// Indented element outline with key attributes and quoted text.
@@ -610,6 +619,7 @@ impl Document {
                     |id| markdown::seen(&layout, &flat, id),
                 )
             }
+            Dump::TextPart(_) => self.view(kind, Viewport::default(), Budget::o200k(4000)),
             Dump::Html => self.dom.to_html(self.dom.root()),
             Dump::Tree => self.dom.tree(self.dom.root()),
             Dump::Boxes => self.boxes(Viewport::default()),
@@ -641,13 +651,14 @@ impl Document {
         }
     }
 
-    /// A view at a viewport and token budget (`boxes`, `ax` and `markdown` use them; the
+    /// A view at a viewport and token budget (`boxes`, `ax`, `markdown` and `TextPart` use them; the
     /// other dumps ignore them).
     pub fn view(&self, kind: Dump, viewport: Viewport, budget: Budget) -> String {
         match kind {
             Dump::Boxes => self.boxes(viewport),
             Dump::Ax => self.ax(viewport, budget),
-            Dump::Markdown(o) => markdown::render(self, viewport, budget, None, o),
+            Dump::Markdown(o) => markdown::render(self, viewport, budget, None, o, &|s| s),
+            Dump::TextPart(from) => markdown::text_part(&self.dump(Dump::Text), budget, from),
             Dump::Data => data::page_data(self, budget).to_string(),
             other => self.dump(other),
         }

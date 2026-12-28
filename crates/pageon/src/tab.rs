@@ -1263,6 +1263,8 @@ pub enum ActionError {
     Navigation(LoadError),
     /// An invalid key, modifier or repeat count.
     InvalidKey(String),
+    /// `back` or `forward` with no page there.
+    NoHistory(String),
     /// Not supported.
     Unsupported(String),
     /// Password controls accept only named secrets or an empty replacement.
@@ -1303,6 +1305,7 @@ impl ActionError {
             Self::Navigation(_) => "navigation",
             Self::Unsupported(m) if m.starts_with("no page is open") => "no_page",
             Self::InvalidKey(_) => "invalid_key",
+            Self::NoHistory(_) => "no_history",
             Self::Unsupported(_) => "unsupported",
             Self::PasswordRequiresSecret => "password_requires_secret",
             Self::Secret(_) => "secret",
@@ -1372,6 +1375,7 @@ impl ActionError {
             ),
             Self::Navigation(e) => e.guidance_for(surface),
             Self::InvalidKey(_) => "check the key sequence and retry. No keys were sent".into(),
+            Self::NoHistory(_) => Fix::Open.render(surface),
             Self::Unsupported(_) => "use another action".into(),
             Self::ChallengeWidget(_) => Fix::Takeover.render(surface),
             Self::PasswordRequiresSecret => Fix::Password.render(surface),
@@ -1424,6 +1428,10 @@ impl fmt::Display for ActionError {
             }
             Self::Navigation(e) => write!(f, "navigation failed: {e}"),
             Self::InvalidKey(message) => f.write_str(message),
+            Self::NoHistory(a) => {
+                let page = if a == "back" { "earlier" } else { "later" };
+                write!(f, "there is no {page} page in this tab")
+            }
             Self::Unsupported(w) => write!(f, "{w} is not supported"),
             Self::PasswordRequiresSecret => f.write_str("password entry requires a named secret"),
             Self::Secret(m) => write!(f, "secret refused: {m}"),
@@ -2305,16 +2313,20 @@ impl<'s, E: Env> Tab<'s, E> {
                 messages.join("\n")
             };
         }
-        if let crate::Dump::Markdown(options) = kind
-            && self.episode.last_lines().is_some()
-        {
+        if let crate::Dump::Markdown(options) = kind {
+            let seen = self.episode.last_lines().is_some();
             return self.redact(crate::markdown::render(
                 &self.doc,
                 viewport,
                 budget,
-                Some(&self.episode),
+                seen.then_some(&self.episode),
                 options,
+                &|s| self.redact(s),
             ));
+        }
+        if let crate::Dump::TextPart(from) = kind {
+            let text = self.redact(self.doc.dump(crate::Dump::Text));
+            return crate::markdown::text_part(&text, budget, from);
         }
         self.redact(self.doc.view(kind, viewport, budget))
     }
@@ -3121,14 +3133,7 @@ impl<'s, E: Env> Tab<'s, E> {
                     next = Some(j);
                 }
                 let Some(i) = next else {
-                    return Err(ActionError::Unsupported(format!(
-                        "{action} (no {} page in this tab)",
-                        if *action == Action::Back {
-                            "earlier"
-                        } else {
-                            "later"
-                        }
-                    )));
+                    return Err(ActionError::NoHistory(action.to_string()));
                 };
                 self.traverse_to(i, true, out)
             }
@@ -3620,7 +3625,14 @@ impl<'s, E: Env> Tab<'s, E> {
                 let viewport = Viewport::default();
                 // Reconcile inserted and removed links without advancing the observation.
                 self.episode.elements(&self.doc.capture(viewport));
-                crate::markdown::render(&self.doc, viewport, *budget, Some(&self.episode), *options)
+                crate::markdown::render(
+                    &self.doc,
+                    viewport,
+                    *budget,
+                    Some(&self.episode),
+                    *options,
+                    &|s| self.redact(s),
+                )
             }
             crate::Read::Data { budget } => {
                 let v = crate::data::page_data(&self.doc, *budget);

@@ -178,9 +178,14 @@ export class Tab {
     }
   }
 
-  /** The main content as Markdown. Its last line counts what it left out. */
+  /**
+   * The main content as Markdown, in parts when it is longer than the browser's `budget`: the
+   * last line of a part names the `from` of the next. A line at the end counts what it left out.
+   */
   markdown(
     options: CallOptions & {
+      /** Where the part begins. */
+      from?: number;
       /** Add the addresses of links. */
       links?: boolean;
       /** Also navigation, header, footer and asides. */
@@ -189,13 +194,15 @@ export class Tab {
       hidden?: boolean;
     } = {},
   ): Promise<string> {
-    const { links, wholePage, hidden } = options;
-    return this.#view({ kind: "markdown", links, whole_page: wholePage, hidden }, options);
+    const { from, links, wholePage, hidden } = options;
+    return this.#view({ kind: "markdown", from, links, whole_page: wholePage, hidden }, options);
   }
 
-  /** The text of the page, or its requests, errors or console. */
-  view(kind: "text" | "requests" | "errors" | "console", options?: CallOptions): Promise<string> {
-    return this.#view({ kind }, options);
+  /** The text of the page, in parts as with `markdown`, or its requests, errors or console. */
+  view(kind: "text", options?: CallOptions & { from?: number }): Promise<string>;
+  view(kind: "requests" | "errors" | "console", options?: CallOptions): Promise<string>;
+  view(kind: string, options: CallOptions & { from?: number } = {}): Promise<string> {
+    return this.#view({ kind, from: options.from }, options);
   }
 
   /** What the page says about itself: metadata, JSON-LD, its other languages. */

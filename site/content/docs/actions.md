@@ -247,6 +247,7 @@ When an action cannot be done, the error has a kind and guidance the model can f
 | `secret` | bind the secret to this page's origin |
 | `password_requires_secret` | type the password as `secret://NAME`, with a configured secret |
 | `no_page` | open a page first |
+| `no_history` | `back` or `forward` with no page there: open one by its address |
 | `file` | stage the file for this site (`--file NAME@ORIGIN=PATH`) |
 | `tool` | the page's tool failed: its message, quoted |
 | `script` | an `eval` (the toolsets' `javascript_exec`) threw: its message, quoted |

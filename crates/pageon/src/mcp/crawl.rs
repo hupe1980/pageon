@@ -200,7 +200,9 @@ pub(super) fn call(
             return error(
                 m,
                 match surface {
-                    Surface::Python => "add the site to the Browser's origins",
+                    Surface::Python | Surface::TypeScript => {
+                        "add the site to the Browser's origins"
+                    }
                     _ => "add the site to the server's --origin or --read-origin",
                 },
             );

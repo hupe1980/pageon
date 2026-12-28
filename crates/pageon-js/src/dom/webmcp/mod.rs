@@ -633,6 +633,7 @@ fn warn(cx: &Cx<'_, '_, '_>, text: String) {
 /// `ModelContext`: the legacy registration (`webmcp-legacy.idl`); `getTools` is in
 /// [`discovery`].
 pub mod model_context {
+    pub use super::tool_manager::wait_for_tools_until;
     use super::*;
 
     pub fn register_tool(

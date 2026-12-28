@@ -349,3 +349,44 @@ fn the_longer_secret_is_redacted_first() {
         "{log}"
     );
 }
+
+#[test]
+fn no_part_of_a_long_page_holds_half_a_secret() {
+    let line = format!("Your password is {PASSWORD}. ").repeat(400);
+    let mut pages = login_site();
+    pages.pop();
+    pages.push(ex(
+        "POST",
+        "https://shop.test/session",
+        200,
+        &[("content-type", "text/html")],
+        &format!("<p>{line}</p><p>{}</p>", line.replace(' ', "")),
+    ));
+    let env = vault(Capture::new(site(pages)));
+    let session = Session::new(&env);
+    let mut tab = session
+        .open("https://shop.test/login", LoadOptions::default())
+        .unwrap_or_else(|e| panic!("{e}"));
+    let field = find(&tab.observe(), "textbox", "Password");
+    for action in [
+        Action::Type(field, "secret://shop".into()),
+        Action::Press("Enter".into()),
+    ] {
+        tab.act(action).unwrap_or_else(|e| panic!("{e}"));
+    }
+    for from in (0..60).chain((0..40).map(|n| n * 590)) {
+        for kind in [
+            Dump::TextPart(from),
+            Dump::Markdown(pageon::MarkdownOptions {
+                from,
+                ..Default::default()
+            }),
+        ] {
+            let part = tab.view(kind, Viewport::default(), Budget::o200k(120 + from % 50));
+            assert!(part.contains("secret://shop"), "{from}: {part}");
+            for piece in ["hunter", "ter2", "very", "-secret"] {
+                assert!(!part.contains(piece), "{from}: {piece} in {part}");
+            }
+        }
+    }
+}

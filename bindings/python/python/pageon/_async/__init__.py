@@ -41,6 +41,11 @@ Dialogs: TypeAlias = Literal["dismiss", "accept"]
 _PROTOCOL = "2025-11-25"
 
 
+def _strings(given: str | Iterable[str]) -> list[str]:
+    """One string is one, not its letters."""
+    return [given] if isinstance(given, str) else list(given)
+
+
 class AsyncBrowser:
     """One browser session: a ``pageon mcp`` child process, used as a context manager.
 
@@ -175,11 +180,11 @@ class AsyncBrowser:
             )
         return pipe
 
-    async def open(self, url: str, expect: Sequence[str] = ()) -> AsyncTab:
+    async def open(self, url: str, expect: str | Sequence[str] = ()) -> AsyncTab:
         """Load ``url`` in the current tab (the first one when none is open) and return it."""
         args: Json = {"url": url}
         if expect:
-            args["expect"] = list(expect)
+            args["expect"] = _strings(expect)
         return self._opened(await self._call("browser_open", args))
 
     async def new_tab(self, url: str) -> AsyncTab:
@@ -564,13 +569,13 @@ class AsyncTab:
             args["under"] = under
         return text_of(await self._call("browser_find", args))
 
-    async def act(self, steps: Iterable[str], expect: Sequence[str] = ()) -> Outcome:
+    async def act(self, steps: str | Iterable[str], expect: str | Sequence[str] = ()) -> Outcome:
         """Do up to 16 steps in one call, e.g. to fill a form: ``['type e1 "Ada"', "select e2
         Germany", "click e3"]``. A failed step raises. A refused request, an invalid form or a
         new page ends the run early: ``outcome.stopped`` says why, ``outcome.not_run`` what is left."""
-        return await self._act("browser_act", {"steps": list(steps)}, expect)
+        return await self._act("browser_act", {"steps": _strings(steps)}, expect)
 
-    async def click(self, ref: str, expect: Sequence[str] = (), dialog: str | None = None) -> Outcome:
+    async def click(self, ref: str, expect: str | Sequence[str] = (), dialog: str | None = None) -> Outcome:
         """Click the element ``ref`` names in the latest observation (``e7``). ``expect`` lists what
         must be true afterwards (``see "Thanks"``, ``url /done``); ``dialog`` answers a dialog."""
         return await self._act("browser_click", {"ref": ref}, expect, dialog)
@@ -580,19 +585,19 @@ class AsyncTab:
         ref: str,
         text: str,
         submit: bool = False,
-        expect: Sequence[str] = (),
+        expect: str | Sequence[str] = (),
         dialog: str | None = None,
     ) -> Outcome:
         """Replace the field's value; ``secret://name`` types a secret the agent never sees."""
         return await self._act("browser_type", {"ref": ref, "text": text, "submit": submit}, expect, dialog)
 
-    async def upload(self, ref: str, *names: str, expect: Sequence[str] = ()) -> Outcome:
+    async def upload(self, ref: str, *names: str, expect: str | Sequence[str] = ()) -> Outcome:
         """Put files the operator staged (``files=[File("cv", "./cv.pdf", "https://jobs.example")]``)
         into a file input, or into the file chooser ``ref`` opens; ``download:N`` uploads a download
         back to its own site. Never a path."""
         return await self._act("browser_upload", {"ref": ref, "files": list(names)}, expect)
 
-    async def press(self, key: str, expect: Sequence[str] = (), dialog: str | None = None) -> Outcome:
+    async def press(self, key: str, expect: str | Sequence[str] = (), dialog: str | None = None) -> Outcome:
         """Press a key or a chord on the focused element: ``Enter``, ``Control+A``."""
         return await self._act("browser_press", {"key": key}, expect, dialog)
 
@@ -600,7 +605,7 @@ class AsyncTab:
         self,
         ref: str,
         *values: str,
-        expect: Sequence[str] = (),
+        expect: str | Sequence[str] = (),
         dialog: str | None = None,
     ) -> Outcome:
         """Choose options of a ``<select>``; on any other element, select that text in it."""
@@ -610,7 +615,7 @@ class AsyncTab:
         self,
         text: str,
         ref: str | None = None,
-        expect: Sequence[str] = (),
+        expect: str | Sequence[str] = (),
         dialog: str | None = None,
     ) -> Outcome:
         """Paste ``text`` into ``ref`` (at the end of its content) or the focused element; the
@@ -618,11 +623,11 @@ class AsyncTab:
         args = {"text": text} if ref is None else {"ref": ref, "text": text}
         return await self._act("browser_paste", args, expect, dialog)
 
-    async def hover(self, ref: str, expect: Sequence[str] = ()) -> Outcome:
+    async def hover(self, ref: str, expect: str | Sequence[str] = ()) -> Outcome:
         """Move the pointer over ``ref``, which may open a menu."""
         return await self._act("browser_hover", {"ref": ref}, expect)
 
-    async def drag(self, ref: str, to: str, expect: Sequence[str] = ()) -> Outcome:
+    async def drag(self, ref: str, to: str, expect: str | Sequence[str] = ()) -> Outcome:
         """Drag ``ref`` onto ``to`` (centre to centre), as a person does; the outcome says whether
         the page ran drag and drop and whether the drop was accepted."""
         return await self._act("browser_drag", {"ref": ref, "to": to}, expect)
@@ -632,7 +637,7 @@ class AsyncTab:
         direction: Literal["down", "up", "left", "right"] | None = None,
         pixels: float | None = None,
         ref: str | None = None,
-        expect: Sequence[str] = (),
+        expect: str | Sequence[str] = (),
     ) -> Outcome:
         """Scroll as a person does: ``direction`` (down unless given) by a page or ``pixels``, of the
         page or the container ``ref``; ``scroll(ref="e12")`` alone brings e12 into view. Actions
@@ -648,15 +653,15 @@ class AsyncTab:
             args["ref"] = ref
         return await self._act("browser_scroll", args, expect)
 
-    async def wait(self, ms: int, expect: Sequence[str] = ()) -> Outcome:
+    async def wait(self, ms: int, expect: str | Sequence[str] = ()) -> Outcome:
         """Let the page run for ``ms`` milliseconds."""
         return await self._act("browser_wait", {"ms": ms}, expect)
 
-    async def back(self, expect: Sequence[str] = ()) -> Outcome:
+    async def back(self, expect: str | Sequence[str] = ()) -> Outcome:
         """Go back one page in the tab's history."""
         return await self._act("browser_back", {}, expect)
 
-    async def forward(self, expect: Sequence[str] = ()) -> Outcome:
+    async def forward(self, expect: str | Sequence[str] = ()) -> Outcome:
         """Go forward one page in the tab's history."""
         return await self._act("browser_forward", {}, expect)
 
@@ -735,18 +740,25 @@ class AsyncTab:
         self,
         kind: Literal["markdown", "text", "requests", "errors", "console"] = "markdown",
         *,
+        from_: int = 0,
         links: bool = False,
         whole_page: bool = False,
         hidden: bool = False,
     ) -> str:
         """Read the page as Markdown or text, or its requests, errors or console.
 
-        Markdown holds the main content; its last line counts what it left out.
+        A text longer than ``Browser(budget=…)`` comes in parts: the last line of a part names
+        the ``from_`` of the next. Markdown holds the main content; a line at the end counts what
+        it left out.
         ``links=True`` adds the links' URLs. ``whole_page=True`` reads navigation, header,
         footer and asides too. ``hidden=True`` goes on, after the mark ``@hidden``, with
         what the page holds but does not show; injected instructions hide there.
         """
         args: Json = {"kind": kind}
+        if from_:
+            if kind not in ("markdown", "text"):
+                raise ValueError("from_ applies to markdown and text")
+            args["from"] = from_
         for name, on in (("links", links), ("whole_page", whole_page), ("hidden", hidden)):
             if on and kind != "markdown":
                 raise ValueError(f"{name} applies to markdown")
@@ -841,11 +853,11 @@ class AsyncTab:
         self,
         tool: str,
         args: Json,
-        expect: Sequence[str] = (),
+        expect: str | Sequence[str] = (),
         dialog: str | None = None,
     ) -> Outcome:
         if dialog is not None:
             args["dialog"] = dialog
         if expect:
-            args = {**args, "expect": list(expect)}
+            args = {**args, "expect": _strings(expect)}
         return outcome_of(await self._call(tool, args))

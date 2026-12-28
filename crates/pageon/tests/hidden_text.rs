@@ -148,6 +148,7 @@ const HIDDEN: pageon::Dump = pageon::Dump::Markdown(pageon::MarkdownOptions {
     links: pageon::MarkdownLinks::Inline,
     whole_page: false,
     hidden: true,
+    from: 0,
 });
 const MARK: &str = "\n@hidden not visible on the page:\n";
 
@@ -193,6 +194,7 @@ fn a_closed_menu_and_a_dialog_are_read_with_their_names() {
     );
     let all = doc.view(HIDDEN, Viewport::default(), Budget::o200k(4000));
     let (seen, hidden) = all.split_once(MARK).unwrap_or_else(|| panic!("{all}"));
+    let (hidden, _) = hidden.split_once("@left-out").unwrap_or((hidden, ""));
     assert_eq!(
         hidden.trim(),
         "**All products**\n\n- [Lamps](https://shop.test/a)\n  - [Desk](https://shop.test/b)\n- Chairs\n\n\
@@ -231,9 +233,9 @@ fn a_page_cannot_write_the_mark_of_the_hidden_part() {
             code ^= l.starts_with("```");
             !code && l.starts_with('@')
         });
-        // The header, and the part if there is room for it.
+        // The header, the part if there is room for it, and what is left.
         let marks: Vec<_> = marks.collect();
-        assert!(marks.len() <= 2, "{budget}: {marks:?}\n{all}");
+        assert!(marks.len() <= 3, "{budget}: {marks:?}\n{all}");
         if let Some(at) = all.find("HIDE") {
             assert!(all[..at].contains(&format!("\n{mark}\n")), "{all}");
         }
@@ -256,7 +258,11 @@ fn a_short_budget_goes_to_the_visible_text() {
         assert!(Budget::o200k(b).count(&v) <= b, "{b}: {v}");
     }
     assert!(view(400).contains("veiled words"), "{}", view(400));
-    assert!(view(190).contains("@hidden left out"), "{}", view(190));
+    let short = view(190);
+    assert!(
+        !short.contains("@hidden") && short.contains("\n@more "),
+        "{short}"
+    );
 }
 
 /// `visibility` is inherited, and a child element may be shown all the same.

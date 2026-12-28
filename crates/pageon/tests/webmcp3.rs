@@ -567,7 +567,7 @@ fn waits_log() -> pageon_env::Log {
         html(
             "https://waits.test/chain",
             &page(
-                "const never = () => window.toolManager.waitForToolsUntil(new Promise(() => {}));
+                "const never = () => document.modelContext.waitForToolsUntil(new Promise(() => {}));
                  never(); setInterval(never, 4900);
                  function go() { never(); }",
             ),
@@ -575,7 +575,7 @@ fn waits_log() -> pageon_env::Log {
         html(
             "https://waits.test/action",
             &page(
-                "function go() { window.toolManager.waitForToolsUntil(new Promise(r => setTimeout(r, 2000)).then(() => reg('after_click'))); }",
+                "function go() { document.modelContext.waitForToolsUntil(new Promise(r => setTimeout(r, 2000)).then(() => reg('after_click'))); }",
             ),
         ),
         html(

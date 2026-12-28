@@ -249,6 +249,20 @@ impl Config {
         self
     }
 
+    /// Whether writes to an address are sent.
+    pub(crate) fn writes(&self) -> Result<crate::policy::Writes, ConfigError> {
+        let mut scope = self.scope.clone()?;
+        if self.replay.is_none() {
+            scope = scope.live();
+        }
+        Ok(crate::policy::Writes {
+            scope,
+            offline: self.replay.is_some(),
+            held: self.hold_writes,
+            asked: self.approver.is_some() || self.guard.is_some(),
+        })
+    }
+
     /// Summarize the configured origin policy without disclosing any destinations.
     pub fn permissions(&self) -> Result<serde_json::Value, ConfigError> {
         let counts = self.scope.as_ref().map_err(Clone::clone)?.counts();

@@ -1111,6 +1111,7 @@ impl Layout {
     /// each pseudo-element is a block: the alternative text after `/` when there is one, else
     /// the generated strings. Counters and quotes add nothing yet.
     pub fn generated(&self, id: NodeId) -> [Option<(String, bool)>; 2] {
+        use style::computed_values::visibility::T as Vis;
         use style::values::computed::{Content, ContentItem, Display};
         let Some(b) = self.bx(id) else {
             return [None, None];
@@ -1118,6 +1119,9 @@ impl Layout {
         let node = &self.tree[b];
         [node.before, node.after].map(|pe| {
             let st = self.tree[pe?].primary_styles()?;
+            if st.slow_clone_visibility() != Vis::Visible {
+                return None;
+            }
             let Content::Items(data) = &st.get_counters().content else {
                 return None;
             };

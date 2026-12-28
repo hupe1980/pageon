@@ -35,8 +35,10 @@ A page that registers tools after loading data says so, and pageon waits for it 
 first view:
 
 ```js
-window.toolManager.waitForToolsUntil(loadCatalog().then(registerCatalogTools));
+document.modelContext.waitForToolsUntil(loadCatalog().then(registerCatalogTools));
 ```
+
+`window.toolManager.waitForToolsUntil` is the same function.
 
 The wait is bounded: 5 seconds of virtual time after the call, which costs no wall time while
 the page is idle. A promise that never settles ends the wait with a console warning and the

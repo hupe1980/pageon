@@ -299,7 +299,7 @@ fn us2_links_history_and_get_forms() {
     assert_eq!(tab.history().0.len(), 2);
     assert!(matches!(
         tab.act(Action::Forward),
-        Err(ActionError::Unsupported(_))
+        Err(ActionError::NoHistory(_))
     ));
 
     let env = Capture::new(site(shop()));

@@ -711,7 +711,7 @@ impl Episode {
                 }
             } else {
                 format!(
-                    "find {q}: {named} named by all words, {} with the text around them, {} with some; the best {} (by the words of each element, then of its row or the line before it, and its heading)",
+                    "find {q}: {named} named by all words, {} with the text around them, {} with some; the best {}",
                     all - named,
                     total - all,
                     total.min(limit)

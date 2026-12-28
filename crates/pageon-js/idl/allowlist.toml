@@ -444,7 +444,7 @@ members = ["userAgentData"]
 members = ["registerTool", "waitForToolsUntil"]
 
 [ModelContext]
-members = ["registerTool", "getTools"]
+members = ["registerTool", "getTools", "waitForToolsUntil"]
 
 [Tool]
 members = [

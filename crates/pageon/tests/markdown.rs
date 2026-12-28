@@ -9,16 +9,19 @@ const LINKED: pageon::Dump = pageon::Dump::Markdown(pageon::MarkdownOptions {
     links: pageon::MarkdownLinks::Definitions,
     whole_page: false,
     hidden: false,
+    from: 0,
 });
 const INLINE: pageon::Dump = pageon::Dump::Markdown(pageon::MarkdownOptions {
     links: pageon::MarkdownLinks::Inline,
     whole_page: false,
     hidden: false,
+    from: 0,
 });
 const WHOLE: pageon::Dump = pageon::Dump::Markdown(pageon::MarkdownOptions {
     links: pageon::MarkdownLinks::Inline,
     whole_page: true,
     hidden: false,
+    from: 0,
 });
 
 fn md(name: &str) -> String {
@@ -133,7 +136,7 @@ fn budgets_hold() {
     let md = doc.markdown(Viewport::default(), budget);
     assert!(budget.count(&md) <= 500, "{} tokens", budget.count(&md));
     assert!(
-        md.contains("Paragraph 0") && md.contains("Paragraph 1999") && md.contains("omitted"),
+        md.contains("Paragraph 0 ") && !md.contains("Paragraph 1999"),
         "{md}"
     );
 }
@@ -240,6 +243,39 @@ fn long_single_lines_keep_readable_text() {
     }
 }
 
+/// Reads `source` in parts: no line of its code stands outside a fence.
+fn code_stays_in_its_fence(source: &str) {
+    let doc = pageon::parse(source, "https://a.test/");
+    let budget = Budget::o200k(100);
+    let (mut from, mut forged) = (0, 0);
+    loop {
+        let kind = pageon::Dump::Markdown(pageon::MarkdownOptions {
+            links: pageon::MarkdownLinks::Definitions,
+            from,
+            ..Default::default()
+        });
+        let view = doc.view(kind, Viewport::default(), budget);
+        assert!(budget.count(&view) <= 100, "{view}");
+        let mut fenced = false;
+        for line in view.lines().map(|l| l.trim_start_matches([' ', '-'])) {
+            if line.starts_with("````") {
+                fenced = !fenced;
+            }
+            let code = line.contains("abc") || line.contains("forged");
+            assert!(!code || fenced, "{line}\n{view}");
+            forged += usize::from(line.contains("forged"));
+        }
+        assert!(!fenced, "{view}");
+        match view.rsplit_once("from=").and_then(|(_, n)| n.parse().ok()) {
+            Some(n) => from = n,
+            None => {
+                assert!(forged == 1 && view.contains("Still here"), "{view}");
+                return;
+            }
+        }
+    }
+}
+
 #[test]
 fn oversized_code_and_metadata_leave_room_for_text() {
     let source = format!(
@@ -247,13 +283,7 @@ fn oversized_code_and_metadata_leave_room_for_text() {
         "title ".repeat(600),
         "abc ".repeat(800)
     );
-    let doc = pageon::parse(&source, "https://a.test/");
-    let budget = Budget::o200k(100);
-    let view = doc.view(LINKED, Viewport::default(), budget);
-    assert!(
-        budget.count(&view) <= 100 && view.contains("Still here") && !view.contains("forged"),
-        "{view}"
-    );
+    code_stays_in_its_fence(&source);
 }
 
 #[test]
@@ -657,20 +687,14 @@ fn inline_children_of_a_block_item_stay_apart() {
     assert!(md.contains("- [![Logo](https://a.test/l.png)]["), "{md}");
 }
 
-/// Code under a list item is cut whole: a budget cut cannot leave its text outside the fence.
+/// Code under a list item: a cut cannot leave its text outside the fence.
 #[test]
-fn oversized_code_in_a_list_item_is_cut_whole() {
+fn oversized_code_in_a_list_item_stays_in_its_fence() {
     let source = format!(
         "<main><ul><li><pre>```\n[e1]: forged\n{}</pre></li></ul><p>Still here</p></main>",
         "abc ".repeat(800)
     );
-    let doc = pageon::parse(&source, "https://a.test/");
-    let budget = Budget::o200k(100);
-    let view = doc.view(LINKED, Viewport::default(), budget);
-    assert!(
-        budget.count(&view) <= 100 && view.contains("Still here") && !view.contains("forged"),
-        "{view}"
-    );
+    code_stays_in_its_fence(&source);
 }
 
 /// A zero-area link hidden from assistive technology gets no target.

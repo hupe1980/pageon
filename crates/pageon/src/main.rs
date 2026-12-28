@@ -1,6 +1,14 @@
 //! The `pageon` command line.
 
 #[cfg(unix)]
+/// As the standard one, but a reader that has gone (`| head -1`) is no error.
+macro_rules! println {
+    ($($part:tt)*) => {{
+        use std::io::Write as _;
+        let _ = writeln!(std::io::stdout(), $($part)*);
+    }};
+}
+
 mod bench;
 mod cli;
 mod crawl_cmd;
@@ -101,6 +109,10 @@ enum Command {
         /// a Markdown answer is labelled `source:server-markdown`.
         #[arg(long)]
         prefer_markdown: bool,
+        /// With `--dump markdown` or `text`: the part that begins at this position, within
+        /// `--budget`. The last line of a part (`@more`) names where the next begins.
+        #[arg(long, value_name = "N")]
+        from: Option<usize>,
         /// With `--dump markdown`: the whole page, scrolled through to its end first so
         /// content that loads in view is there, with navigation, header, footer and asides,
         /// not only the main content.
@@ -648,8 +660,8 @@ struct SessionArgs {
     /// Run the page in-process instead of the sandbox (pages then run with your rights).
     #[arg(long)]
     no_sandbox: bool,
-    /// Let agents, clients, recordings and workflows open local files (file: URLs and paths) as
-    /// pages. A file you name yourself opens without it; web pages never load local files.
+    /// Let sessions, clients, recordings and workflows open local files (file: URLs and paths)
+    /// as pages. `fetch` opens the file you name without it; web pages never load local files.
     #[arg(long)]
     allow_files: bool,
     /// Grant an HTTP(S) destination (repeatable). Live writes also require approval
@@ -1407,6 +1419,8 @@ struct Fetch<'a> {
     viewport: pageon::Viewport,
     actions: Vec<Action>,
     expect: Vec<(pageon::verify::Expect, String)>,
+    /// Where the part to print begins.
+    from: Option<usize>,
     /// Markdown of the whole page, not only the main content.
     whole_page: bool,
     /// Markdown also of what the page does not show.
@@ -1442,6 +1456,7 @@ fn fetch(env: &dyn Env, f: Fetch<'_>, output: &mut Output) -> Result<Printed, Ex
             links: pageon::MarkdownLinks::Inline,
             whole_page: f.whole_page,
             hidden: f.hidden,
+            from: f.from.unwrap_or(0),
         }),
         _ if f.whole_page || f.hidden => {
             let flag = if f.whole_page {
@@ -1450,6 +1465,11 @@ fn fetch(env: &dyn Env, f: Fetch<'_>, output: &mut Output) -> Result<Printed, Ex
                 "--hidden"
             };
             eprintln!("error: {flag} applies to --dump markdown");
+            return Err(ExitCode::from(2));
+        }
+        Dump::Text => f.from.map_or(Dump::Text, Dump::TextPart),
+        _ if f.from.is_some() => {
+            eprintln!("error: --from applies to --dump markdown and text");
             return Err(ExitCode::from(2));
         }
         other => other,
@@ -1506,7 +1526,10 @@ fn fetch(env: &dyn Env, f: Fetch<'_>, output: &mut Output) -> Result<Printed, Ex
                     })?,
                 (None, None) => String::new(),
                 (None, Some(_)) if acted_ax => tab.observe().map_err(broken)?,
-                (None, Some(_)) => tab.view(kind, f.viewport, f.budget).map_err(broken)?,
+                (None, Some(_)) => pageon::worded(
+                    tab.view(kind, f.viewport, f.budget).map_err(broken)?,
+                    pageon::Surface::Cli,
+                ),
             };
             if let (Some(path), Some(format)) = (&f.paint.screenshot, format) {
                 let img = match &f.paint.element {
@@ -1562,7 +1585,9 @@ fn fetch(env: &dyn Env, f: Fetch<'_>, output: &mut Output) -> Result<Printed, Ex
             })?,
         (None, None) => String::new(),
         (None, Some(_)) if acted_ax => tab.observe(),
-        (None, Some(_)) => tab.view(kind, f.viewport, f.budget),
+        (None, Some(_)) => {
+            pageon::worded(tab.view(kind, f.viewport, f.budget), pageon::Surface::Cli)
+        }
     };
     if let (Some(path), Some(format)) = (&f.paint.screenshot, format) {
         let img = match &f.paint.element {
@@ -2157,6 +2182,7 @@ fn mcp(
     };
     let approvals = watch.client(&mut prepared.config);
     let options = pageon::mcp::McpOptions {
+        on_stdin: true,
         sandbox: !s.no_sandbox,
         max_requests: watch.max_requests,
         max_payload_bytes: watch.max_payload_bytes,
@@ -2569,6 +2595,7 @@ fn run(mut cli: Cli, output: &mut Output, startup: Vec<std::ffi::OsString>) -> E
         approve,
         expect,
         prefer_markdown,
+        from,
         whole_page,
         hidden,
         paint,
@@ -2733,6 +2760,7 @@ fn run(mut cli: Cli, output: &mut Output, startup: Vec<std::ffi::OsString>) -> E
             approve,
             expect,
             prefer_markdown,
+            from,
             whole_page,
             hidden,
             paint,
@@ -2746,6 +2774,7 @@ fn run(mut cli: Cli, output: &mut Output, startup: Vec<std::ffi::OsString>) -> E
             approve,
             expect,
             prefer_markdown,
+            from,
             whole_page,
             hidden,
             paint,
@@ -2795,6 +2824,7 @@ fn run(mut cli: Cli, output: &mut Output, startup: Vec<std::ffi::OsString>) -> E
                 viewport,
                 actions,
                 expect,
+                from,
                 whole_page,
                 hidden,
                 budget: Budget::o200k(session.budget),

@@ -152,6 +152,62 @@ pub fn check_origin(origin: &str) -> Result<(), String> {
     })
 }
 
+/// Whether an agent may write to a page's site.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize)]
+#[serde(rename_all = "snake_case")]
+pub(crate) enum WriteAccess {
+    /// No write is sent.
+    Held,
+    /// A person or a program decides each.
+    Asked,
+    /// Writes are sent.
+    Open,
+}
+
+impl WriteAccess {
+    /// The line for the agent.
+    pub(crate) fn line(self) -> &'static str {
+        match self {
+            Self::Held => {
+                "@writes to this site are held (POST and the like; links and GET forms work)"
+            }
+            Self::Asked => "@writes to this site are each approved first",
+            Self::Open => "@writes to this site are allowed",
+        }
+    }
+}
+
+/// Answers for an address whether writes to it are sent, as [`Policy`] decides.
+#[derive(Clone)]
+pub(crate) struct Writes {
+    pub(crate) scope: Scope,
+    pub(crate) offline: bool,
+    pub(crate) held: bool,
+    /// Someone answers: an approver or a guard.
+    pub(crate) asked: bool,
+}
+
+impl Writes {
+    /// `None` where it has no meaning: a recording, a local file.
+    pub(crate) fn at(&self, url: &str) -> Option<WriteAccess> {
+        let url = Url::parse(url).ok()?;
+        if self.offline || !matches!(url.scheme(), "http" | "https") {
+            return None;
+        }
+        let granted = self.scope.read_write.iter().any(|p| p.matches(&url));
+        let limited = self.scope.explicit || self.scope.require_write_grant;
+        Some(if limited && !granted {
+            WriteAccess::Held
+        } else if self.asked && (limited || self.held) {
+            WriteAccess::Asked
+        } else if self.held || self.scope.require_write_grant {
+            WriteAccess::Held
+        } else {
+            WriteAccess::Open
+        })
+    }
+}
+
 #[derive(Clone, Default)]
 pub(crate) struct Scope {
     explicit: bool,

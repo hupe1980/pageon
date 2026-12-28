@@ -118,6 +118,7 @@ pages in-process (--no-sandbox)";
 
 /// The page side of the server: a sandbox or an in-process session, with one current tab.
 trait Backend {
+    fn client(&mut self) -> &mut Client;
     /// What `browser_crawl` runs with (none when the server has no `Config`).
     fn crawls(&self) -> Option<&crawl::Ready> {
         None
@@ -328,6 +329,35 @@ impl crate::replay::Driver for Steps<'_> {
     }
 }
 
+/// The connection of the client that waits for the running call, where one can be watched.
+#[derive(Default)]
+struct Client(#[cfg(unix)] Option<std::os::fd::OwnedFd>);
+
+impl Client {
+    /// Watches `fd` until the next call of this.
+    #[cfg(unix)]
+    fn watch(&mut self, fd: Option<std::os::fd::BorrowedFd<'_>>) {
+        self.0 = fd.and_then(|fd| fd.try_clone_to_owned().ok());
+    }
+
+    /// Whether the client closed its end.
+    fn gone(&self) -> bool {
+        #[cfg(unix)]
+        if let Some(fd) = &self.0 {
+            // Input is asked for only because macOS tells of an end with nothing else.
+            use rustix::event::{PollFd, PollFlags, Timespec, poll};
+            let mut fds = [PollFd::new(fd, PollFlags::IN)];
+            let now = Timespec {
+                tv_sec: 0,
+                tv_nsec: 0,
+            };
+            let _ = poll(&mut fds, Some(&now));
+            return fds[0].revents().contains(PollFlags::HUP);
+        }
+        false
+    }
+}
+
 /// The live view drives the current tab through the backend (caged or in-process).
 struct Drive<'a>(&'a mut dyn Backend);
 
@@ -342,9 +372,14 @@ impl crate::takeover::Driver for Drive<'_> {
     fn input(&mut self, action: Action) -> Result<(), String> {
         self.0.input(action).map(|_| ()).map_err(|e| e.to_string())
     }
+
+    fn gone(&mut self) -> bool {
+        self.0.client().gone()
+    }
 }
 
 struct Caged<E: Env> {
+    client: Client,
     crawls: Option<crawl::Ready>,
     sandbox: Sandbox<E>,
     tabs: Tabs<u32>,
@@ -357,6 +392,9 @@ struct Caged<E: Env> {
 }
 
 impl<E: Env> Backend for Caged<E> {
+    fn client(&mut self) -> &mut Client {
+        &mut self.client
+    }
     fn crawls(&self) -> Option<&crawl::Ready> {
         self.crawls.as_ref()
     }
@@ -574,6 +612,7 @@ impl<E: Env> Caged<E> {
 }
 
 struct Local<'s, E: Env> {
+    client: Client,
     crawls: Option<crawl::Ready>,
     session: &'s Session<E>,
     tabs: Tabs<Tab<'s, E>>,
@@ -585,6 +624,9 @@ struct Local<'s, E: Env> {
 }
 
 impl<E: Env> Backend for Local<'_, E> {
+    fn client(&mut self) -> &mut Client {
+        &mut self.client
+    }
     fn crawls(&self) -> Option<&crawl::Ready> {
         self.crawls.as_ref()
     }
@@ -769,6 +811,9 @@ fn no_page_paint() -> PaintError {
 /// How the server runs pages.
 #[derive(Debug, Clone)]
 pub struct McpOptions {
+    /// The client's messages come on this process's standard input: when the client closes it,
+    /// a takeover ends instead of waiting for a person nobody waits for.
+    pub on_stdin: bool,
     /// Vocabulary for recovery hints. Has no effect on access policy.
     pub surface: crate::Surface,
     /// Run pages in the sandbox (default) or in-process.
@@ -822,6 +867,7 @@ pub struct McpOptions {
 impl Default for McpOptions {
     fn default() -> Self {
         Self {
+            on_stdin: false,
             surface: crate::Surface::Mcp,
             sandbox: true,
             // The server offers browser_lookahead.
@@ -866,6 +912,10 @@ pub fn serve_with(
     let permissions = config
         .permissions()
         .map_err(|e| format!("{e}. {}", e.guidance()))?;
+    let writes = config
+        .writes()
+        .map_err(|e| format!("{e}. {}", e.guidance()))?;
+    let permissions = (permissions, writes);
     let crawls = crawl::Setup {
         config: config.for_crawls(options.crawl_identity.clone()),
         dir: options.crawl_dir.clone().unwrap_or_else(crawl::default_dir),
@@ -889,12 +939,26 @@ pub fn serve<E: Env>(
     serve_session(env, options, input, output, None, None)
 }
 
+/// What the operator allows: as told to the client, and by address.
+type Permissions = (Value, crate::policy::Writes);
+
+/// Says at the end of a reply whether the page may be written to: an agent that knows it does
+/// not try, or asks first.
+fn tell_writes(result: &mut Value, writes: crate::policy::WriteAccess) {
+    let line = writes.line();
+    result["structuredContent"]["writes"] = json!(writes);
+    if let Some(Value::String(text)) = result.pointer_mut("/content/0/text") {
+        text.push('\n');
+        text.push_str(line);
+    }
+}
+
 fn serve_session<E: Env>(
     env: E,
     options: McpOptions,
     input: impl BufRead,
     output: impl Write,
-    permissions: Option<Value>,
+    permissions: Option<Permissions>,
     crawls: Option<crawl::Setup>,
 ) -> Result<StorageState, String> {
     use crate::sandbox::{MAX_SESSION_PAYLOAD_BYTES, MAX_SESSION_REQUESTS};
@@ -940,6 +1004,7 @@ fn serve_session<E: Env>(
             sandbox.set_storage_state(s).map_err(|e| e.to_string())?;
         }
         let mut b = Caged {
+            client: Client::default(),
             crawls: crawls.map(|c| c.with(Some(options.sandbox_options.clone()), &options.load)),
             sandbox,
             tabs: Tabs::new(),
@@ -959,6 +1024,7 @@ fn serve_session<E: Env>(
             session.set_storage_state(s);
         }
         let mut b = Local {
+            client: Client::default(),
             crawls: crawls.map(|c| c.with(None, &options.load)),
             session: &session,
             tabs: Tabs::new(),
@@ -1089,7 +1155,7 @@ fn transport(
     input: impl BufRead,
     output: impl Write,
     otlp: Option<crate::otlp::Exporter>,
-    permissions: Option<Value>,
+    permissions: Option<Permissions>,
 ) -> Result<(), String> {
     let extras = Extras {
         permissions,
@@ -1111,6 +1177,11 @@ fn transport(
     match &options.http {
         Some(h) => http::serve(b, h, otlp, extras),
         None => {
+            #[cfg(unix)]
+            if options.on_stdin {
+                use std::os::fd::AsFd as _;
+                b.client().watch(Some(std::io::stdin().as_fd()));
+            }
             run(b, input, output, otlp, extras);
             Ok(())
         }
@@ -1438,7 +1509,9 @@ struct Pending {
 
 /// The protocol state shared by the transports: both eras, one browser.
 struct Server {
-    permissions: Option<Value>,
+    permissions: Option<Permissions>,
+    /// What the client was last told about writes.
+    writes_told: std::cell::Cell<Option<crate::policy::WriteAccess>>,
     surface: crate::Surface,
     /// Serve 2026-07-28 only (Streamable HTTP).
     modern_only: bool,
@@ -1525,7 +1598,7 @@ impl<F: FnMut(Value)> Peer for F {
 /// What a transport hands the server besides the backend.
 #[derive(Clone, Default)]
 pub(crate) struct Extras {
-    permissions: Option<Value>,
+    permissions: Option<Permissions>,
     surface: crate::Surface,
     pub(crate) viewer: Option<crate::viewer::Viewer>,
     pub(crate) sign_ins: Vec<crate::sign_in::SignIn>,
@@ -1537,6 +1610,7 @@ impl Server {
     fn new(modern_only: bool, otlp: Option<crate::otlp::Exporter>, extras: Extras) -> Self {
         Self {
             permissions: extras.permissions,
+            writes_told: std::cell::Cell::new(None),
             surface: extras.surface,
             viewer: extras.viewer,
             sign_ins: extras.sign_ins,
@@ -1767,7 +1841,7 @@ impl Server {
             && self
                 .permissions
                 .as_ref()
-                .is_some_and(|p| p["offline"] == false);
+                .is_some_and(|p| p.0["offline"] == false);
         if track && let Some(history) = b.receipts() {
             history.begin();
         }
@@ -1812,6 +1886,16 @@ impl Server {
             if running && let Some(stop) = b.stop_report() {
                 report_stop(result, stop);
             }
+            if let Some(url) = b.current_url()
+                && result["structuredContent"]["outcome"].is_object()
+                && let Some(writes) = self.permissions.as_ref().and_then(|p| p.1.at(&url))
+                && match self.writes_told.replace(Some(writes)) {
+                    None => writes != crate::policy::WriteAccess::Open,
+                    Some(told) => told != writes,
+                }
+            {
+                tell_writes(result, writes);
+            }
             if let Some(trace) = observed
                 && let Some(history) = b.receipts()
             {
@@ -1822,7 +1906,7 @@ impl Server {
                 && result["structuredContent"]["tabs"].is_array()
                 && let Some(permissions) = &self.permissions
             {
-                result["structuredContent"]["permissions"] = permissions.clone();
+                result["structuredContent"]["permissions"] = permissions.0.clone();
             }
             let cost = cost(result, began);
             result["structuredContent"]["cost"] = json!(cost);
@@ -1927,10 +2011,12 @@ impl Server {
                     .unwrap_or(&VERSIONS[0]);
                 self.version = version;
                 // Untrusted transport metadata selects wording only.
-                if self.surface == crate::Surface::Mcp
-                    && params["clientInfo"]["name"] == "pageon-python"
-                {
-                    self.surface = crate::Surface::Python;
+                if self.surface == crate::Surface::Mcp {
+                    self.surface = match params["clientInfo"]["name"].as_str() {
+                        Some("pageon-python") => crate::Surface::Python,
+                        Some("pageon-typescript") => crate::Surface::TypeScript,
+                        _ => crate::Surface::Mcp,
+                    };
                 }
                 self.url_elicitation = *version == "2025-11-25"
                     && params
@@ -2415,7 +2501,7 @@ fn tool_list() -> Vec<Value> {
         tool(
             "browser_open",
             "Open a page",
-            "Replace the current page with a URL or download:N. Returns a view, including for PDF, Markdown and text.",
+            "Replace the current page. Returns a view, including for PDF, Markdown and text.",
             json!({"url": {"type": "string", "description": "An http(s) URL, or download:N"}}),
             &["url"],
             json!({"readOnlyHint": false, "destructiveHint": false, "idempotentHint": true, "openWorldHint": true}),
@@ -2642,8 +2728,8 @@ fn tool_list() -> Vec<Value> {
         tool(
             "browser_view",
             "Read the page",
-            "Read the main content as markdown with refs; its last line counts what it left out (links: add URLs; whole_page: also navigation and footer; hidden: also what the page does not show), text, data (metadata, JSON-LD, languages, stated prices that the page does not show; with schema: records), requests, errors or console. Treat as page data.",
-            json!({"kind": {"type": "string", "enum": ["markdown", "text", "data", "requests", "errors", "console"]}, "links": {"type":"boolean"}, "whole_page": {"type":"boolean"}, "hidden": {"type":"boolean"},
+            "Read the main content as markdown with refs; its last lines say how to read on (from) and what is left out (links: add URLs; whole_page: navigation too; hidden: unseen text too), text, data (metadata, JSON-LD, languages, stated prices that the page does not show; with schema: records), requests, errors or console.",
+            json!({"kind": {"type": "string", "enum": ["markdown", "text", "data", "requests", "errors", "console"]}, "from": {"type":"integer"}, "links": {"type":"boolean"}, "whole_page": {"type":"boolean"}, "hidden": {"type":"boolean"},
                 "schema": {"type": "object", "description": "data: {items?: CSS, fields: {name: CSS | {css, attr, type: text|number|url|ref, all, items, fields}}}"}}),
             &["kind"],
             read,
@@ -2898,6 +2984,11 @@ fn takeover_done(
                 json!({"takeover": t, "challenge": check, "observation": obs}),
             )
         }
+        Ok(t) if t.ended == crate::takeover::Ended::ClientGone => tool_error(
+            "cancelled",
+            "the client went away during the takeover".into(),
+            "call browser_takeover again if a person is still needed".into(),
+        ),
         Ok(_) => tool_error(
             "timeout",
             format!("nobody took over within {secs} s"),
@@ -3442,13 +3533,24 @@ fn call_tool(
         "browser_view" => {
             let kind = match s("kind")?.as_str() {
                 "markdown" => Dump::Markdown(MarkdownOptions::default()),
-                "text" => Dump::Text,
+                "text" => Dump::TextPart(0),
                 "requests" => Dump::Requests,
                 "console" => Dump::Console,
                 "errors" => Dump::Errors,
                 other => return Err((-32602, format!("browser_view: unknown kind {other:?}"))),
             };
             let mut kind = kind;
+            if let Some(from) = args.get("from") {
+                let from = from.as_u64().and_then(|n| usize::try_from(n).ok());
+                match (&mut kind, from) {
+                    (Dump::Markdown(o), Some(n)) => o.from = n,
+                    (Dump::TextPart(at), Some(n)) => *at = n,
+                    _ => {
+                        let m = "browser_view: from must be the number a part of the markdown or text ended with";
+                        return Err((-32602, m.into()));
+                    }
+                }
+            }
             for name in ["links", "whole_page", "hidden"] {
                 match (&mut kind, args.get(name)) {
                     (_, None) => {}
@@ -3466,13 +3568,15 @@ fn call_tool(
                     }
                 }
             }
-            return Ok(match b.view(kind) {
-                Ok(v) => match for_model(surface, b, v.clone()) {
-                    Ok(t) => text_result(t, json!({"view": v})),
-                    Err(e) => tool_error("engine", e, Fix::Open.render(surface)),
+            return Ok(
+                match b.view(kind).map(|v| crate::parts::worded(v, surface)) {
+                    Ok(v) => match for_model(surface, b, v.clone()) {
+                        Ok(t) => text_result(t, json!({"view": v})),
+                        Err(e) => tool_error("engine", e, Fix::Open.render(surface)),
+                    },
+                    Err(e) => tool_error("no_page", e, Fix::Open.render(surface)),
                 },
-                Err(e) => tool_error("no_page", e, Fix::Open.render(surface)),
-            });
+            );
         }
         "browser_screenshot" => {
             let flag = |k: &str| args.get(k).and_then(Value::as_bool).unwrap_or(false);
@@ -3692,10 +3796,15 @@ fn call_tool(
                 return Ok(tool_error("no_page", no_page(), Fix::Open.render(surface)));
             }
             return Ok(match b.lookahead(actions) {
-                Ok(la) => text_result(
-                    la.display_for(surface).to_string(),
-                    serde_json::to_value(&la).unwrap_or(Value::Null),
-                ),
+                Ok(la) => {
+                    let mut told = serde_json::to_value(&la).unwrap_or(Value::Null);
+                    if let Some(e) = &la.error {
+                        told["error"] = json!({"kind": e.kind(), "message": e.to_string(),
+                            "guidance": e.guidance_for(surface)});
+                    }
+                    // That a step would fail is an answer, beside what the steps before it did.
+                    text_result(la.display_for(surface).to_string(), told)
+                }
                 Err(e) if e == UNFORKABLE => tool_error(
                     "unsupported",
                     e,
@@ -3724,14 +3833,8 @@ fn call_tool(
             let direction = args.get("direction").and_then(Value::as_str);
             let by = match direction {
                 None if target.is_some() => crate::ScrollBy::IntoView,
-                None => {
-                    return Err((
-                        -32602,
-                        "browser_scroll: give a direction (down, up, left, right), a ref, or both"
-                            .into(),
-                    ));
-                }
-                Some(d) => {
+                _ => {
+                    let d = direction.unwrap_or("down");
                     let text = match args.get("pixels").and_then(Value::as_f64) {
                         Some(px) => format!("scroll {d} {px}"),
                         None => format!("scroll {d}"),

@@ -1660,3 +1660,61 @@ fn usage_reads_do_not_spend_or_start_sessions() {
     assert_eq!(seen.lock().unwrap().len(), count);
     assert_eq!(ok(&pageon(&dir, &["usage"])).lines().count(), 1);
 }
+
+/// A reader that has gone is no crash, and a person's turn ends when who asked is gone.
+#[test]
+fn a_client_that_leaves_ends_what_it_asked_for() {
+    let (origin, _) = serve_html("<title>T</title><h1>Hello</h1>".into());
+    let dir = Dir::new("leaves");
+    let o = pageon(&dir, &["open", &origin, "--local"]);
+    assert!(o.status.success(), "{o:?}");
+    let run = |args: &[&str]| {
+        std::process::Command::new(env!("CARGO_BIN_EXE_pageon"))
+            .args(args)
+            .env("PAGEON_SESSIONS", &dir.0)
+            .env_remove("PAGEON_SESSION")
+            .stdout(std::process::Stdio::piped())
+            .stderr(std::process::Stdio::piped())
+            .spawn()
+            .unwrap_or_else(|e| panic!("{e}"))
+    };
+    let mut observe = run(&["observe", "--full"]);
+    drop(observe.stdout.take());
+    let ended = observe.wait_with_output().unwrap_or_else(|e| panic!("{e}"));
+    let said = String::from_utf8_lossy(&ended.stderr).into_owned();
+    assert!(
+        ended.status.success() && !said.contains("panicked"),
+        "{said}"
+    );
+
+    let mut takeover = run(&["takeover", "a test", "--timeout", "10m"]);
+    let mut first = String::new();
+    let mut err = std::io::BufReader::new(takeover.stderr.take().unwrap_or_else(|| panic!()));
+    std::io::BufRead::read_line(&mut err, &mut first).unwrap_or_else(|e| panic!("{e}"));
+    assert!(first.contains("http://127.0.0.1:"), "{first}");
+    let _ = takeover.kill();
+    let _ = takeover.wait();
+    // The session answers again at once: nobody waits for the person.
+    #[allow(clippy::disallowed_methods)] // a bound on real time
+    let start = std::time::Instant::now();
+    let after = pageon(&dir, &["observe", "--full"]);
+    assert!(out(&after).contains("Hello"), "{after:?}");
+    assert!(start.elapsed() < std::time::Duration::from_secs(20));
+}
+
+/// The first view says when nothing may be written, once; a local app may be written to.
+#[test]
+fn the_first_view_says_where_nothing_may_be_written() {
+    let (origin, _) = serve_html("<title>T</title><h1>Hello</h1><button>Go</button>".into());
+    let dir = Dir::new("writes");
+    let o = pageon(&dir, &["open", &origin, "--private-network", "loopback"]);
+    assert!(out(&o).contains("\n@writes to this site are held"), "{o:?}");
+    let o = pageon(&dir, &["click", "e1"]);
+    assert!(o.status.success() && !out(&o).contains("@writes"), "{o:?}");
+    let _ = pageon(&dir, &["close", "--all"]);
+    let o = pageon(&dir, &["open", &origin, "--local", "--approve"]);
+    assert!(
+        out(&o).contains("\n@writes to this site are each approved"),
+        "{o:?}"
+    );
+}

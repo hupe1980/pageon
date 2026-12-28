@@ -1008,11 +1008,6 @@ fn scrolling_through_mcp() {
     assert!(text(&r).contains("scrolled to 0,"), "{}", text(&r));
     let r = s.call("browser_scroll", json!({"direction": "down"}));
     assert!(text(&r).contains("already at the end"), "{}", text(&r));
-    let r = s.request(
-        "tools/call",
-        json!({"name": "browser_scroll", "arguments": {}}),
-    );
-    assert_eq!(kind(&r["result"]), "bad_arguments", "{r}");
 }
 
 /// One HTTP exchange with the live view (status, head).
@@ -2199,6 +2194,12 @@ fn caller_names_change_guidance_only() {
             "Browser(allow_files=True)",
             "tab.wait(1500)",
         ),
+        (
+            "pageon-typescript",
+            "browser.open",
+            "new Browser({ allowFiles: true })",
+            "tab.wait(1500)",
+        ),
     ] {
         let mut s = Server::start(&rec, &[], &[]);
         s.request("initialize",json!({"protocolVersion":"2025-11-25","capabilities":{},"clientInfo":{"name":name,"version":"0"}}));
@@ -2223,13 +2224,13 @@ fn caller_names_change_guidance_only() {
             .unwrap_or_default();
         if name == "pageon-cli" {
             assert!(
-                fix.starts_with("ask the user to start the server with --private-network loopback")
+                fix.starts_with("ask the user to start the server with --local localhost:PORT")
                     && !fix.contains("allow"),
                 "{local}"
             );
         } else {
             assert!(
-                fix.contains("Browser(private_network=\"loopback\")"),
+                fix.contains("Browser(") && fix.contains("\"localhost:PORT\""),
                 "{local}"
             );
         }
@@ -2690,4 +2691,124 @@ fn a_local_server_reaches_one_app() {
             assert_eq!(out.status.code(), Some(2), "{command} {address}");
         }
     }
+}
+
+/// A second `open` is a step of the workflow, not the end of it.
+#[test]
+fn a_workflow_holds_a_second_open() {
+    let mut s = Server::start(&shop(), &["--tools", "core,workflow"], &[]);
+    s.init("2025-11-25");
+    s.call("browser_open", json!({"url": "https://shop.test/"}));
+    s.call("browser_open", json!({"url": "https://shop.test/login"}));
+    let r = s.call("browser_workflow_save", json!({}));
+    let said = text(&r);
+    assert!(
+        said.starts_with("workflow: 1 steps from https://shop.test/")
+            && said.contains("goto https://shop.test/login"),
+        "{said}"
+    );
+}
+
+/// Every tool fails in one shape, and says what happened.
+#[test]
+fn errors_have_one_shape() {
+    let mut s = Server::start(&shop(), &[], &[]);
+    s.init("2025-11-25");
+    s.call("browser_open", json!({"url": "https://shop.test/"}));
+    let back = s.call("browser_back", json!({}));
+    assert_eq!(kind(&back), "no_history", "{back}");
+    assert!(text(&back).contains("there is no earlier page in this tab"));
+    let ahead = s.call("browser_lookahead", json!({"actions": ["click e99"]}));
+    assert_eq!(
+        (kind(&ahead), &ahead["isError"]),
+        ("unknown_ref", &Value::Null),
+        "a predicted failure is an answer: {ahead}"
+    );
+    let error = &ahead["structuredContent"]["error"];
+    assert!(
+        error["message"].is_string() && error["guidance"].is_string(),
+        "{ahead}"
+    );
+    // `scroll` alone goes down, as on the command line.
+    assert_eq!(s.call("browser_scroll", json!({}))["isError"], Value::Null);
+    // What is no address is not called a file that exists.
+    let none = text(&s.call("browser_open", json!({"url": "example"})));
+    assert!(
+        none.contains("\"example\" is not a web address") && none.contains("https://HOST"),
+        "{none}"
+    );
+}
+
+/// A page longer than the budget is read to its end with `from`.
+#[test]
+fn a_long_page_is_read_in_parts() {
+    let body: String = (0..600)
+        .map(|i| format!("<p>Line {i} of the page</p>"))
+        .collect();
+    let rec = file(
+        "mcp-long",
+        &site(vec![html(
+            "https://long.test/",
+            &format!("<main>{body}</main>"),
+        )]),
+    );
+    let mut s = Server::start(&rec, &["--budget", "1000"], &[]);
+    s.init("2025-11-25");
+    s.call("browser_open", json!({"url": "https://long.test/"}));
+    for kind in ["markdown", "text"] {
+        let (mut from, mut lines) = (0, Vec::new());
+        loop {
+            let r = s.call("browser_view", json!({"kind": kind, "from": from}));
+            let view = r["structuredContent"]["view"].as_str().unwrap_or_default();
+            let own = view.lines().filter(|l| l.starts_with("Line "));
+            lines.extend(own.map(str::to_owned));
+            match view.rsplit_once(" % of the text is left: from ") {
+                Some((_, n)) => from = n.parse().unwrap_or_else(|e| panic!("{e}: {n:?}")),
+                None => break,
+            }
+        }
+        let want: Vec<String> = (0..600).map(|i| format!("Line {i} of the page")).collect();
+        assert_eq!(lines, want, "{kind}");
+    }
+    let r = s.call("browser_view", json!({"kind": "errors", "from": 3}));
+    assert_eq!(kind(&r), "bad_arguments", "{r}");
+}
+
+/// The server ends with its client, also while it waits for a person.
+#[test]
+fn a_takeover_ends_with_its_client() {
+    let mut s = Server::start(&shop(), &[], &[]);
+    s.init("2025-06-18");
+    s.call("browser_open", json!({"url": "https://shop.test/"}));
+    s.send(
+        &json!({"jsonrpc": "2.0", "id": 9, "method": "tools/call", "params": {
+        "name": "browser_takeover", "arguments": {"reason": "a test"},
+        "_meta": {"progressToken": "p"}}}),
+    );
+    // The person was asked: the server waits now.
+    assert_eq!(s.recv()["method"], "notifications/progress");
+    let closed = std::mem::replace(&mut s.input, spare_input());
+    drop(closed);
+    for _ in 0..100 {
+        if s.child
+            .try_wait()
+            .unwrap_or_else(|e| panic!("{e}"))
+            .is_some()
+        {
+            return;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(100));
+    }
+    panic!("the server still waits");
+}
+
+/// The input of a process that has ended.
+fn spare_input() -> ChildStdin {
+    let mut child = Command::new("true")
+        .stdin(Stdio::piped())
+        .spawn()
+        .unwrap_or_else(|e| panic!("{e}"));
+    let input = child.stdin.take().unwrap_or_else(|| panic!("stdin"));
+    let _ = child.wait();
+    input
 }

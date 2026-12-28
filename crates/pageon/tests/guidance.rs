@@ -61,6 +61,15 @@ fn permission_hints_use_the_callers_vocabulary() {
         ),
     ] {
         let action = ActionError::Navigation(error.clone());
+        let ts = error.guidance_for(Surface::TypeScript);
+        assert!(
+            ts.contains("new Browser({ ") || ts.contains("robots: \"respect\""),
+            "{ts}"
+        );
+        assert!(
+            !ts.contains("--") && !ts.contains("::") && !ts.contains("=True"),
+            "{ts}"
+        );
         for (surface, expected) in [
             (Surface::Cli, flag),
             (Surface::Mcp, flag),

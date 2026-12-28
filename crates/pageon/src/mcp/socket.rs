@@ -72,6 +72,7 @@ pub(super) fn serve(
     for stream in listener.incoming() {
         let Ok(stream) = stream else { continue };
         let close = connection(b, &mut server, &stream);
+        b.client().watch(None);
         last.store(start.elapsed().as_millis() as u64, Ordering::Relaxed);
         if close {
             break;
@@ -124,6 +125,10 @@ fn connection(b: &mut dyn Backend, server: &mut Server, stream: &UnixStream) -> 
     let mut input = BufReader::new(stream);
     let mut out = stream;
     let mut line = String::new();
+    {
+        use std::os::fd::AsFd as _;
+        b.client().watch(Some(stream.as_fd()));
+    }
     loop {
         // The deadline is per line; a running tool call (a takeover) may take as long as it
         // needs.

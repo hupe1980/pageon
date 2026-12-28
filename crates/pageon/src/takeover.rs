@@ -18,6 +18,10 @@ pub trait Driver {
     fn frame(&mut self) -> Result<Vec<u8>, String>;
     /// Trusted input: `ClickAt` or `Press`.
     fn input(&mut self, action: Action) -> Result<(), String>;
+    /// Whether who asked for the takeover is gone, so nobody waits for its end.
+    fn gone(&mut self) -> bool {
+        false
+    }
 }
 
 /// How a takeover ended.
@@ -28,6 +32,8 @@ pub enum Ended {
     Done,
     /// Nobody pressed Done in time.
     TimedOut,
+    /// Who asked for the takeover went away.
+    ClientGone,
 }
 
 /// The result of a takeover.
@@ -102,6 +108,7 @@ impl Live {
     #[allow(clippy::disallowed_methods)]
     pub fn wait(mut self, timeout: Duration, driver: &mut dyn Driver) -> Result<Takeover, String> {
         let deadline = Instant::now() + timeout.min(MAX_TIMEOUT);
+        let mut look = Instant::now();
         loop {
             match self.listener.accept() {
                 Ok((stream, _)) => {
@@ -124,6 +131,15 @@ impl Live {
                             ended: Ended::TimedOut,
                             inputs: self.view.inputs,
                         });
+                    }
+                    if Instant::now() >= look {
+                        if driver.gone() {
+                            return Ok(Takeover {
+                                ended: Ended::ClientGone,
+                                inputs: self.view.inputs,
+                            });
+                        }
+                        look = Instant::now() + Duration::from_millis(250);
                     }
                     std::thread::sleep(Duration::from_millis(5));
                 }

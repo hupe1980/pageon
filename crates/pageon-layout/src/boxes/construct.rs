@@ -898,9 +898,7 @@ impl<'a> Construct<'a> {
         let children = self.tree[id].children.clone();
         for c in children {
             self.flush_pseudo_elements(c);
-            // The box whose children are visited decides (as the engine this is ported from
-            // does): its own children are flushed, theirs only below inline and contents boxes.
-            let display = self.tree[id].display_style().unwrap_or(Display::inline());
+            let display = self.tree[c].display_style().unwrap_or(Display::inline());
             let recurse = matches!(
                 (display.outside(), display.inside()),
                 (DisplayOutside::None, DisplayInside::Contents)

@@ -6471,6 +6471,17 @@ fn op__ModelContext__registerTool(scope: &mut v8::PinScope, args: v8::FunctionCa
 }
 
 #[allow(non_snake_case, unused_variables, clippy::let_unit_value, clippy::unit_arg)]
+fn op__ModelContext__waitForToolsUntil(scope: &mut v8::PinScope, args: v8::FunctionCallbackArguments, mut rv: v8::ReturnValue) {
+    cv::call(scope, &args, &mut rv, |cx, args| {
+        let this = cx.this(args, Iface::ModelContext)?;
+        if args.length() <= 0 { return Err(cv::Error::args("ModelContext.waitForToolsUntil", 0)); }
+        let a0: Value = { let v = args.get(0); cv::value(cx, v) };
+        let r: () = crate::dom::model_context::wait_for_tools_until(cx, this, a0)?;
+        cx.ret(r)
+    });
+}
+
+#[allow(non_snake_case, unused_variables, clippy::let_unit_value, clippy::unit_arg)]
 fn get__ModelContext__ontoolactivated(scope: &mut v8::PinScope, args: v8::FunctionCallbackArguments, mut rv: v8::ReturnValue) {
     cv::call(scope, &args, &mut rv, |cx, args| {
         let this = cx.this(args, Iface::ModelContext)?;
@@ -39700,6 +39711,7 @@ pub fn external_refs(out: &mut Vec<v8::ExternalReference>) {
     out.push(v8::ExternalReference { function: get__ModelContext__ontoolchange.map_fn_to() });
     out.push(v8::ExternalReference { function: set__ModelContext__ontoolchange.map_fn_to() });
     out.push(v8::ExternalReference { function: op__ModelContext__registerTool.map_fn_to() });
+    out.push(v8::ExternalReference { function: op__ModelContext__waitForToolsUntil.map_fn_to() });
     out.push(v8::ExternalReference { function: get__ModelContext__ontoolactivated.map_fn_to() });
     out.push(v8::ExternalReference { function: set__ModelContext__ontoolactivated.map_fn_to() });
     out.push(v8::ExternalReference { function: get__ModelContext__ontoolcancel.map_fn_to() });
@@ -43646,6 +43658,7 @@ pub fn templates(scope: &mut v8::PinScope<'_, '_, ()>) -> Vec<v8::Global<v8::Fun
         cv::method(scope, proto.into(), "getTools", op__ModelContext__getTools, 0);
         cv::accessor(scope, proto, "ontoolchange", get__ModelContext__ontoolchange, Some(set__ModelContext__ontoolchange.map_fn_to()));
         cv::method(scope, proto.into(), "registerTool", op__ModelContext__registerTool, 1);
+        cv::method(scope, proto.into(), "waitForToolsUntil", op__ModelContext__waitForToolsUntil, 1);
         cv::accessor(scope, proto, "ontoolactivated", get__ModelContext__ontoolactivated, Some(set__ModelContext__ontoolactivated.map_fn_to()));
         cv::accessor(scope, proto, "ontoolcancel", get__ModelContext__ontoolcancel, Some(set__ModelContext__ontoolcancel.map_fn_to()));
         crate::dom::hooks::template(scope, Iface::ModelContext, f);

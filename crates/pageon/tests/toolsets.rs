@@ -201,7 +201,7 @@ fn claude_reads_and_acts_through_the_browser_toolset() {
             "{page}"
         );
         let found = ok(&r[2]);
-        assert!(found.contains("by the words"), "{found}");
+        assert!(found.contains("1 named by all words"), "{found}");
         let help = found.lines().nth(1).unwrap_or_default().to_string();
         assert!(
             help.starts_with("link") && help.contains("Help center"),

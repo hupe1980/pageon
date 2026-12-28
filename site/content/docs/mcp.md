@@ -89,7 +89,7 @@ the server configuration. See [network access](@/docs/security.md#the-private-ne
 
 ## Tools
 
-Call `browser_tabs` with `{"action":"list"}` to inspect `structuredContent.permissions`. The agent's live writes need an explicit origin and an approver or guard; a page's own writes before the agent acts on its site are [sent](@/docs/security.md#page-writes).
+Call `browser_tabs` with `{"action":"list"}` to inspect `structuredContent.permissions`. The agent's live writes need an explicit origin and an approver or guard; a page's own writes before the agent acts on its site are [sent](@/docs/security.md#page-writes). The first view of a site says in its last line where writes are limited, for example `@writes to this site are held (POST and the like; links and GET forms work)`; `structuredContent.writes` is `"held"`, `"asked"` (each is approved first) or `"open"`.
 
 `browser_find {"query":"product 7"}` counts elements named by all the words apart from those matched only through the text before them, and partial matches. Check the first result and its flags before acting. Use [section search](@/docs/views.md#search-one-section) to narrow the results.
 
@@ -101,7 +101,7 @@ each connection. The default is `core`. Name sets, groups or single tools, comma
 
 | Group | Tools | In `core` |
 | --- | --- | --- |
-| `read` | `browser_open`, [`browser_observe`](@/docs/views.md#budgets), [`browser_find`](@/docs/views.md#finding-elements), `browser_view` (`markdown`, with `links` for addresses, `whole_page` for navigation and footer, and `hidden` for [what the page does not show](@/docs/views.md#what-the-page-hides), `text`, `requests`, `errors`, `console`, and `data` with an optional [`schema`](@/docs/extract.md)), `browser_tabs` (`new`, `select`, `close`, `list`, `usage`), `browser_screenshot` | yes |
+| `read` | `browser_open`, [`browser_observe`](@/docs/views.md#budgets), [`browser_find`](@/docs/views.md#finding-elements), `browser_view` (`markdown` and `text`, with `from` to read on in a [long page](@/docs/views.md#long-pages), `links` for addresses, `whole_page` for navigation and footer, and `hidden` for [what the page does not show](@/docs/views.md#what-the-page-hides), `requests`, `errors`, `console`, and `data` with an optional [`schema`](@/docs/extract.md)), `browser_tabs` (`new`, `select`, `close`, `list`, `usage`), `browser_screenshot` | yes |
 | `act` | [`browser_act`](@/docs/actions.md#several-steps-in-one-call), `browser_click`, `browser_type`, `browser_press`, `browser_select`, `browser_paste`, `browser_hover`, `browser_drag`, `browser_scroll`, `browser_wait`, `browser_back`, `browser_forward`, `browser_upload` | yes |
 | `recover` | `browser_receipt` (the [write decisions](@/docs/actions.md#write-receipts) for `structuredContent.receipt.id`), `browser_reset`, `browser_lookahead` | yes |
 | `page` | `browser_call_tool` ([page tools](#page-tools-webmcp)) | yes |
@@ -203,7 +203,7 @@ agent's own actions never reach a [challenge widget](@/docs/identity.md#challeng
 After Done, the result says what became of a challenge: `structuredContent.challenge.state` is
 `cleared`, `still_present` (do not submit; ask the person again) or `refused` (the site still
 refuses after one reload), and the text carries the same line. There is no `challenge` when the
-page showed none.
+page showed none. When the client goes away, the takeover ends.
 
 The URL goes to the person, never to the model: a client that supports MCP URL elicitation
 shows the link to its user (on `2026-07-28` as a multi-round-trip request: the call returns

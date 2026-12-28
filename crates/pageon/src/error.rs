@@ -61,6 +61,8 @@ pub enum Surface {
     Mcp,
     /// The Python binding.
     Python,
+    /// The TypeScript binding.
+    TypeScript,
     /// Direct library calls.
     Rust,
 }
@@ -94,73 +96,76 @@ pub(crate) enum Fix {
 impl Fix {
     pub(crate) fn render(self, surface: Surface) -> String {
         use Surface::*;
-        let option = |flag: &str, python: &str, rust: &str| match surface {
+        let option = |flag: &str, python: &str, ts: &str, rust: &str| match surface {
             Cli => format!("start a new session with {flag} or pass it to the command"),
             Mcp => format!("ask the user to start the server with {flag}"),
             Python => python.to_owned(),
+            TypeScript => ts.to_owned(),
             Rust => rust.to_owned(),
         };
         match self {
-            Self::Convert => option("--convert 'TYPE=COMMAND'", "use Browser(convert={\"TYPE\": \"COMMAND\"})", "name a program with Config::convert"),
-            Self::Files => option("--allow-files", "use Browser(allow_files=True) for trusted files", "set LoadOptions::allow_files for trusted files"),
+            Self::Convert => option("--convert 'TYPE=COMMAND'", "use Browser(convert={\"TYPE\": \"COMMAND\"})", "use new Browser({ convert: { \"TYPE\": \"COMMAND\" } })", "name a program with Config::convert"),
+            Self::Files => option("--allow-files", "use Browser(allow_files=True) for trusted files", "use new Browser({ allowFiles: true }) for trusted files", "set LoadOptions::allow_files for trusted files"),
             Self::Loopback if surface == Cli => "use --local for one trusted development server or --private-network loopback for multiple local ports".into(),
-            Self::Loopback => option("--private-network loopback for a trusted local app", "use Browser(private_network=\"loopback\") for a trusted local app", "set LoadOptions::loopback to Loopback::Any for a trusted local app"),
-            Self::Private => option("--origin ORIGIN --private-network allow for a trusted app only", "for a trusted app, use Browser(origins=[\"ORIGIN\"], private_network=True)", "restrict access with Config::origin before enabling LoadOptions::allow_private_network"),
-            Self::Robots => option("--robots ignore (the default) if a person directs the visit", "drop robots=\"respect\" if a person directs the visit", "leave LoadOptions::robots off if a person directs the visit"),
-            Self::Write => option("--origin ORIGIN and an approver or guard for authorized writes", "for authorized writes, use Browser(origins=[\"ORIGIN\"], approve=True) or configure a guard", "pair Config::origin with Config::approver or Config::guard for authorized writes"),
-            Self::Approve => option("--approve to be asked, or --guard COMMAND to decide by program", "use Browser(approve=True) or configure a guard", "set Config::approver or Config::guard"),
-            Self::Origin => option("--read-origin ORIGIN if the task needs read access", "for authorized reads, use Browser(read_origins=[\"ORIGIN\"])", "use Config::read_origin for authorized reads"),
-            Self::Timeout => option("a longer --timeout, such as 60s", "use Browser(timeout_s=60) for a slow server", "adjust Config::timeout"),
-            Self::MaxBytes => option("--max-bytes N", "use Browser(max_bytes=N) for a larger response", "adjust Config::max_bytes"),
-            Self::Record => option("--record FILE to make a recording of an approved visit", "use a recording that includes this request or record an approved visit with Browser(record=path)", "use a recording that includes this request or Config::record for an approved visit"),
-            Self::Secret => option("--secret NAME@ORIGIN and PAGEON_SECRET_NAME set in its environment", "use Browser(secrets=[Secret(\"NAME\", \"ORIGIN\")]) and PAGEON_SECRET_NAME", "bind the secret to the page origin with Config::secret"),
-            Self::Upload => option("--file NAME@ORIGIN=PATH for the intended page", "stage the file with Browser(files=[File(\"NAME\", \"PATH\", \"ORIGIN\")])", "stage a file for the page origin with Config::file"),
+            Self::Loopback => option("--local localhost:PORT for a trusted local app (--private-network loopback for several)", "use Browser(local=\"localhost:PORT\") for a trusted local app, private_network=\"loopback\" for several", "use new Browser({ local: \"localhost:PORT\" }) for a trusted local app, privateNetwork: \"loopback\" for several", "set LoadOptions::loopback to Loopback::Origin for a trusted local app, Loopback::Any for several"),
+            Self::Private => option("--origin ORIGIN --private-network allow for a trusted app only", "for a trusted app, use Browser(origins=[\"ORIGIN\"], private_network=True)", "for a trusted app, use new Browser({ origins: [\"ORIGIN\"], privateNetwork: true })", "restrict access with Config::origin before enabling LoadOptions::allow_private_network"),
+            Self::Robots => option("--robots ignore (the default) if a person directs the visit", "drop robots=\"respect\" if a person directs the visit", "drop robots: \"respect\" if a person directs the visit", "leave LoadOptions::robots off if a person directs the visit"),
+            Self::Write => option("--origin ORIGIN and an approver or guard for authorized writes", "for authorized writes, use Browser(origins=[\"ORIGIN\"], approve=True) or configure a guard", "for authorized writes, use new Browser({ origins: [\"ORIGIN\"], approve: true }) or configure a guard", "pair Config::origin with Config::approver or Config::guard for authorized writes"),
+            Self::Approve => option("--approve to be asked, or --guard COMMAND to decide by program", "use Browser(approve=True) or configure a guard", "use new Browser({ approve: true }) or configure a guard", "set Config::approver or Config::guard"),
+            Self::Origin => option("--read-origin ORIGIN if the task needs read access", "for authorized reads, use Browser(read_origins=[\"ORIGIN\"])", "for authorized reads, use new Browser({ readOrigins: [\"ORIGIN\"] })", "use Config::read_origin for authorized reads"),
+            Self::Timeout => option("a longer --timeout, such as 60s", "use Browser(timeout_s=60) for a slow server", "use new Browser({ timeout: \"60s\" }) for a slow server", "adjust Config::timeout"),
+            Self::MaxBytes => option("--max-bytes N", "use Browser(max_bytes=N) for a larger response", "use new Browser({ maxBytes: N }) for a larger response", "adjust Config::max_bytes"),
+            Self::Record => option("--record FILE to make a recording of an approved visit", "use a recording that includes this request or record an approved visit with Browser(record=path)", "use a recording that includes this request or record an approved visit with new Browser({ record: path })", "use a recording that includes this request or Config::record for an approved visit"),
+            Self::Secret => option("--secret NAME@ORIGIN and PAGEON_SECRET_NAME set in its environment", "use Browser(secrets=[Secret(\"NAME\", \"ORIGIN\")]) and PAGEON_SECRET_NAME", "use new Browser({ secrets: [{ name: \"NAME\", origin: \"ORIGIN\" }] }) and PAGEON_SECRET_NAME", "bind the secret to the page origin with Config::secret"),
+            Self::Upload => option("--file NAME@ORIGIN=PATH for the intended page", "stage the file with Browser(files=[File(\"NAME\", \"PATH\", \"ORIGIN\")])", "stage the file with new Browser({ files: [{ name: \"NAME\", path: \"PATH\", origins: \"ORIGIN\" }] })", "stage a file for the page origin with Config::file"),
             Self::Password => match surface {
                 Cli => "use pageon type REF secret://NAME with a configured secret",
                 Mcp => "call browser_type with the field ref and text secret://NAME for a configured secret",
-                Python => "use tab.type(ref, \"secret://NAME\") with a configured secret",
+                Python | TypeScript => "use tab.type(ref, \"secret://NAME\") with a configured secret",
                 Rust => "use Action::Type with a configured secret://NAME handle",
             }.into(),
             Self::Open => match surface {
                 Cli => "open a page with pageon open URL",
                 Mcp => "call browser_open with a URL",
-                Python => "open a page with browser.open(url)",
+                Python | TypeScript => "open a page with browser.open(url)",
                 Rust => "open a page with Session::open",
             }.into(),
             Self::Observe => match surface {
                 Cli => "use a current ref from pageon observe --full",
                 Mcp => "use a current ref from browser_observe with full set to true",
                 Python => "use a current ref from tab.observe(full=True)",
+                TypeScript => "use a current ref from tab.observe({ full: true })",
                 Rust => "use a current ref from Tab::observe_full",
             }.into(),
             Self::NewTab => match surface {
                 Cli => "open a popup with pageon tabs new URL",
                 Mcp => "open a popup with browser_tabs using action new and the popup URL",
                 Python => "open a popup with browser.new_tab(url)",
+                TypeScript => "open a popup with browser.newTab(url)",
                 Rust => "open the popup URL with Session::open",
             }.into(),
             Self::SelectTab(h) => match surface {
                 Cli => format!("go to it with pageon tabs select t{h}"),
                 Mcp => format!("go to it with browser_tabs {{\"action\": \"select\", \"tab\": \"t{h}\"}}"),
-                Python => format!("it is in browser.tabs, with the id t{h}"),
+                Python | TypeScript => format!("it is in browser.tabs, with the id t{h}"),
                 Rust => "load it with Tab::popup".into(),
             },
             Self::CloseTab => match surface {
                 Cli => "close one with pageon tabs close tN",
                 Mcp => "close one with browser_tabs {\"action\": \"close\", \"tab\": \"tN\"}",
-                Python => "close a tab with tab.close()",
+                Python | TypeScript => "close a tab with tab.close()",
                 Rust => "drop an unused Tab",
             }.into(),
             Self::Takeover => match surface {
                 Cli => "ask the person to clear it: pageon takeover \"Clear the challenge\"",
                 Mcp => "call browser_takeover with a reason, so the person clears it",
-                Python => "ask the person to clear it with tab.takeover(\"Clear the challenge\")",
+                Python | TypeScript => "ask the person to clear it with tab.takeover(\"Clear the challenge\")",
                 Rust => "hand the tab to a person (pageon::takeover)",
             }.into(),
             Self::Wait(ms) => match surface {
                 Cli => format!("pageon wait {ms}"),
                 Mcp => format!("browser_wait {{\"ms\": {ms}}}"),
-                Python => format!("tab.wait({ms})"),
+                Python | TypeScript => format!("tab.wait({ms})"),
                 Rust => format!("Action::Wait({ms})"),
             },
         }
@@ -180,7 +185,11 @@ impl LoadError {
                 "pass an absolute http(s) URL, a file:// URL or a path to a local file".into()
             }
             Self::UnsupportedScheme(_) => "pageon loads http:, https: and file: URLs".into(),
-            Self::LocalFilesOff(_) => Fix::Files.render(surface),
+            Self::LocalFilesOff(u) if u.starts_with("file:") => Fix::Files.render(surface),
+            Self::LocalFilesOff(_) => format!(
+                "{}; write a site as https://HOST",
+                Fix::Files.render(surface)
+            ),
             Self::Network(_) => "check the address and your connection, then retry".into(),
             Self::Tls(_) => {
                 "the server's certificate could not be verified; check the address (https vs http)"
@@ -252,7 +261,12 @@ impl fmt::Display for LoadError {
                 write!(f, "{input:?} is not a valid URL or path: {reason}")
             }
             Self::UnsupportedScheme(s) => write!(f, "the {s}: scheme is not supported"),
-            Self::LocalFilesOff(u) => write!(f, "{u} is a local file, and local files are off"),
+            Self::LocalFilesOff(u) if u.starts_with("file:") => {
+                write!(f, "{u} is a local file, and local files are off")
+            }
+            Self::LocalFilesOff(u) => {
+                write!(f, "{u:?} is not a web address, and local files are off")
+            }
             Self::Network(m) => write!(f, "could not reach the server: {m}"),
             Self::Tls(m) => write!(f, "TLS failed: {m}"),
             Self::Timeout(s) => write!(f, "the page did not load within {s} s"),

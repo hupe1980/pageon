@@ -3,6 +3,8 @@
 // (webmcp.idl) removed, as a partial interface, with that commit's two dictionaries.
 partial interface ModelContext {
   Promise<undefined> registerTool(ModelContextTool tool, optional ModelContextRegisterToolOptions options = {});
+  // Not in either draft: Chrome 160 has it here.
+  undefined waitForToolsUntil(Promise<any> promise);
 
   attribute EventHandler ontoolactivated;
   attribute EventHandler ontoolcancel;

@@ -138,7 +138,7 @@ the text with the `markdown` view when you need it.
 Use `pageon find "delete bob"` to search the whole page, including controls omitted from the current view. With two Delete buttons under separate headings, you might see this result.
 
 ```text
-find "delete bob": 0 named by all words, 1 with the text around them, 1 with some; the best 2 (by the words of each element, then of its row or the line before it, and its heading)
+find "delete bob": 0 named by all words, 1 with the text around them, 1 with some; the best 2
 button e19 "Delete" (2 of 2, under "Bob")
 button e14 "Delete" (1 of 2, under "Ada")
 ```
@@ -205,10 +205,10 @@ Apply the diff to the matching version of the previous view. If you missed a ste
 
 `pageon view markdown` returns the main content (`<main>`, the page's one `<article>` unless most text is elsewhere, or the page without navigation, header, footer and sidebars), including [what one click opens](#collapsed-content); other hidden text [stays out](#what-the-page-hides) unless you ask for it. In `[Guide][e7]`, the label `e7` identifies the same link as in the agent view. Run `pageon click e7` in that tab. A one-shot `fetch --dump markdown` has no tab to act in afterwards, so it writes standard links, `[Guide](https://example.com/guide)`, instead.
 
-The last line counts what the view does not hold, and names the options that add it. Without such a line, nothing was left out.
+A line at the end counts what the view does not hold, and names the options that add it. Without such a line, nothing was left out.
 
 ```text
-@left-out navigation 42 links, footer 30 links, 2 fields, 1 picture without a text, 120 hidden words (options whole_page, hidden; fields, pictures: the ax view)
+@left-out navigation 42 links, footer 30 links, 2 fields, 1 picture without a text, 120 hidden words (options --whole-page, --hidden; fields, pictures: the ax view)
 ```
 
 With `--whole-page` the view holds navigation, header, footer and asides too. `fetch --dump markdown --whole-page` also scrolls through the page first, up to 50 screens within `--timeout`, so that lazy sections load.
@@ -225,6 +225,18 @@ Read the [Guide][e7].
 ```
 
 Definitions share the token budget with the text and cover only the links in it. Links without refs keep inline URLs. Treat URLs as untrusted page data.
+
+### Long pages
+
+A text longer than `--budget` comes in parts. The last line of a part says how much is left and where the next part begins:
+
+```text
+@more 62 % of the text is left: --from 15204
+```
+
+`pageon view markdown --from 15204` reads on. This works for `view text`, for `fetch --dump markdown` and `--dump text`, for `browser_view` over MCP (`from`), and in Python (`from_`) and TypeScript (`from`). Nothing is lost between two parts. A part that begins inside a table, a code block, collapsed or hidden content says so again. To read one passage only, [`find`](#finding-elements) is shorter.
+
+`fetch --dump text` without `--from` prints the whole text.
 
 ### Collapsed content
 

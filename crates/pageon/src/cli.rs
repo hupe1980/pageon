@@ -254,6 +254,9 @@ pub enum SessionCommand {
         /// View to return.
         #[arg(value_enum, default_value = "ax")]
         kind: ViewKind,
+        /// Read on: the number in the last line of the part before (markdown, text).
+        #[arg(long, value_name = "N")]
+        from: Option<usize>,
         /// Append destination definitions to the markdown view.
         #[arg(long)]
         links: bool,
@@ -597,10 +600,15 @@ fn tool_call(
         }
         SessionCommand::View {
             kind,
+            from,
             links,
             whole_page,
             hidden,
         } => match kind {
+            _ if from.is_some() && !matches!(kind, ViewKind::Markdown | ViewKind::Text) => {
+                eprintln!("error: --from applies to view markdown and view text");
+                return Err(ExitCode::from(2));
+            }
             _ if (links || whole_page || hidden) && !matches!(kind, ViewKind::Markdown) => {
                 let flag = match (links, whole_page) {
                     (true, _) => "--links",
@@ -613,9 +621,12 @@ fn tool_call(
             ViewKind::Ax => ("browser_observe", json!({"full": true})),
             ViewKind::Markdown => (
                 "browser_view",
-                json!({"kind": "markdown", "links": links, "whole_page": whole_page, "hidden": hidden}),
+                json!({"kind": "markdown", "from": from.unwrap_or(0), "links": links, "whole_page": whole_page, "hidden": hidden}),
             ),
-            ViewKind::Text => ("browser_view", json!({"kind": "text"})),
+            ViewKind::Text => (
+                "browser_view",
+                json!({"kind": "text", "from": from.unwrap_or(0)}),
+            ),
             ViewKind::Requests => ("browser_view", json!({"kind": "requests"})),
             ViewKind::Console => ("browser_view", json!({"kind": "console"})),
             ViewKind::Errors => ("browser_view", json!({"kind": "errors"})),
@@ -891,7 +902,7 @@ fn exchange(mut stream: UnixStream, msg: &Value) -> Option<Value> {
     let mut line = serde_json::to_vec(msg).ok()?;
     line.push(b'\n');
     stream.write_all(&line).ok()?;
-    stream.shutdown(std::net::Shutdown::Write).ok()?;
+    // Both ends stay open while the session works: it sees when this process is gone.
     for line in BufReader::new(stream).lines() {
         let Ok(line) = line else { return None };
         let Ok(v) = serde_json::from_str::<Value>(&line) else {

@@ -123,8 +123,24 @@ pub fn render(from: u64, to: u64, ops: &[Op], old: &[Line], page: &[Line]) -> St
         .iter()
         .map(|l| (l.key.as_str(), l.text.as_str()))
         .collect();
+    let focus_moved = ops.iter().any(|op| match op {
+        Op::Add { line, .. } | Op::Change { line } => unfocused(&line.text).is_some(),
+        Op::Remove { .. } => false,
+    });
     let (mut refs, mut left_out) = (Vec::new(), 0);
     for op in ops {
+        // Another line says that it has the focus now.
+        if let Op::Change { line } = op
+            && focus_moved
+            && texts
+                .get(line.key.as_str())
+                .copied()
+                .and_then(unfocused)
+                .as_deref()
+                == Some(line.text.as_str())
+        {
+            continue;
+        }
         if let Op::Remove { key } = op
             && there.contains(key.as_str())
             && !added.contains(key.as_str())
@@ -164,6 +180,14 @@ pub fn render(from: u64, to: u64, ops: &[Op], old: &[Line], page: &[Line]) -> St
         }
     }
     out
+}
+
+/// The text of a line without its focus; `None` when it has none. A name is quoted, so page
+/// text cannot say it.
+fn unfocused(text: &str) -> Option<String> {
+    let (before, after) = text.rsplit_once(" focused")?;
+    let own = (after.is_empty() || after.starts_with(' ')) && !after.contains('"');
+    own.then(|| format!("{before}{after}"))
 }
 
 /// Longest increasing subsequence; returns indexes into `xs`.
@@ -231,6 +255,28 @@ mod tests {
         let swapped = vec![l("e2", "b"), l("e1", "a")];
         let out = render(1, 2, &diff(&old[..2], &swapped), &old[..2], &swapped);
         assert!(!out.contains("@left-out") && out.contains("\n- e"), "{out}");
+    }
+
+    #[test]
+    fn a_moved_focus_is_one_line() {
+        let page = |a: &str, b: &str| {
+            vec![
+                l("e1", &format!("textbox e1 \"One\"{a}")),
+                l("e2", &format!("textbox e2 \"Two\"{b}")),
+            ]
+        };
+        let (first, second) = (page(" focused", ""), page("", " focused"));
+        let told = |old: &[Line], new: &[Line]| render(1, 2, &diff(old, new), old, new);
+        assert_eq!(
+            told(&first, &second),
+            "@diff v1→v2\n~ textbox e2 \"Two\" focused"
+        );
+        // A focus that is only lost is told, and so is anything else that changed.
+        assert!(told(&first, &page("", "")).contains("~ textbox e1 \"One\""));
+        let typed = page(" value:\"x\"", " focused");
+        assert_eq!(told(&first, &typed).lines().count(), 3);
+        // A name that reads so is a name.
+        assert_eq!(unfocused("button e3 \"Not focused\""), None);
     }
 
     #[test]

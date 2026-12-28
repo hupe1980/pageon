@@ -48,7 +48,7 @@ By default the agent can read any public site, and its writes are refused. Befor
 
 | Method | Purpose |
 | --- | --- |
-| `observe(full=False, detail=…)`, `view(kind="markdown", *, links=False, whole_page=False, hidden=False)`, `find(query, under=None)` | The agent view (full, compact or what changed); `markdown`, `text`, `errors`, `console`, `requests` (`links=True` adds URL definitions, `whole_page=True` navigation and footer, `hidden=True` what the page does not show; for `[Guide][e7]`, call `tab.click("e7")`); `tab.find("product 7")` ranks complete matches first and accepts an optional section heading |
+| `observe(full=False, detail=…)`, `view(kind="markdown", *, from_=0, links=False, whole_page=False, hidden=False)`, `find(query, under=None)` | The agent view (full, compact or what changed); `markdown`, `text`, `errors`, `console`, `requests` (`from_` reads on in a long page, `links=True` adds URL definitions, `whole_page=True` navigation and footer, `hidden=True` what the page does not show; for `[Guide][e7]`, call `tab.click("e7")`); `tab.find("product 7")` ranks complete matches first and accepts an optional section heading |
 | `data()`, `extract(Model, items=…)`, `extract_one(Model)` | Metadata, JSON-LD and stated prices the page does not show; records as instances of your class, with refs to click |
 | `act(["type e1 \"Ada\"", "click e2"])` | Up to 16 steps in one call; `outcome.stopped` and `outcome.not_run` say where it ended |
 | `click`, `type`, `upload`, `press`, `select`, `paste`, `hover`, `drag`, `scroll`, `wait`, `back`, `forward` | Actions; each returns an `Outcome` (`outcome.briefly` has messages that were shown and gone again), or raises `ActionError` with `kind` and `guidance` |

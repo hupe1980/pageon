@@ -213,7 +213,7 @@ Saves one site as Markdown, politely and within limits (`--limit` 100, `--depth`
 
 | Option | |
 | --- | --- |
-| `--budget TOKENS` | [Token budget](@/docs/views.md#budgets) for `ax` and `markdown` views. Default 4,000 o200k tokens |
+| `--budget TOKENS` | [Token budget](@/docs/views.md#budgets) for views. Default 4,000 o200k tokens. Longer Markdown and text comes in [parts](@/docs/views.md#long-pages) |
 | `--no-js` | Do not run the page's scripts |
 | `--no-sandbox` | Run the page in-process (it then runs with your rights) |
 | `--deny-network` | Deny network requests from the page. File access is controlled separately |

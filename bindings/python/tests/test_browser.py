@@ -295,8 +295,10 @@ def test_lookahead_sees_without_doing(shop: Path) -> None:
         assert la.pending is None and la.error is None
         assert la.observation and "Password" in la.observation
         assert "no change" in tab.observe()
-        la = tab.lookahead(["click e999"])
-        assert la.error is not None and la.outcomes == ()
+        # A step that would fail is part of the answer, and so is what came before it.
+        la = tab.lookahead([f"click {ref(page, 'link', 'Sign in')}", "click e999"])
+        assert la.error is not None and la.error["kind"] == "unknown_ref"
+        assert len(la.outcomes) == 1
 
 
 def test_guard_and_mask(shop: Path) -> None:
@@ -667,7 +669,8 @@ def test_loopback_requires_explicit_access(shop: Path) -> None:
     with Browser(binary=BIN, replay=shop) as browser:
         with pytest.raises(ActionError) as err:
             browser.open("http://127.0.0.1:8888/")
-        assert 'Browser(private_network="loopback")' in err.value.guidance
+        assert 'Browser(local="localhost:PORT")' in err.value.guidance
+        assert 'private_network="loopback"' in err.value.guidance
         assert "--private-network" not in err.value.guidance
     with (
         Browser(binary=BIN, replay=shop, private_network="loopback") as browser,

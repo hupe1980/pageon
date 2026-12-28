@@ -10,7 +10,7 @@
 //!   place, between marks. The last line counts what was left out.
 //! - Links use AX reference labels. Optional definitions follow the retained body.
 //! - Page text is escaped, so it cannot forge links, emphasis or headings.
-//! - Cut to the budget, keeping the head and the tail.
+//! - Longer than the budget: read in parts (see [`crate::parts`]).
 
 use std::collections::{HashMap, HashSet};
 use std::fmt::Write as _;
@@ -20,6 +20,7 @@ use pageon_dom::{Dom, Edge, NodeData, NodeId};
 use pageon_layout::{Joint, Layout, Viewport, Visibility};
 use url::Url;
 
+use crate::parts::{MORE, Whole};
 use crate::{Budget, Document, MarkdownLinks, MarkdownOptions};
 
 /// Landmarks left out when the main content falls back to the body.
@@ -66,21 +67,28 @@ const BLOCKS: &[&str] = &[
 
 /// Starts the part that holds what the page does not show. Page text cannot write it: a line of
 /// page text does not start with `@`. Nothing ends the part, so nothing can pretend to.
-const HIDDEN: &str = "@hidden not visible on the page:";
-/// Stands for that part when the budget has no room for it.
-const NO_ROOM: &str = "@hidden left out (a larger budget shows it)";
+pub(crate) const HIDDEN: &str = "@hidden not visible on the page:";
 
 /// Around what a click opens, in place.
-const COLLAPSED: &str = "@collapsed";
-const END: &str = "@end";
+pub(crate) const COLLAPSED: &str = "@collapsed";
+pub(crate) const END: &str = "@end";
 /// Starts the line that counts what the view does not hold.
-const LEFT_OUT: &str = "@left-out ";
+pub(crate) const LEFT_OUT: &str = "@left-out ";
 
 /// Whether a line of page text would pass for one of the engine's.
 fn poses(line: &str) -> bool {
-    [COLLAPSED, END, LEFT_OUT.trim_end(), "@hidden", "@markdown"]
-        .iter()
-        .any(|mark| line.starts_with(mark))
+    let (count, more) = (LEFT_OUT.trim_end(), MORE.trim_end());
+    [
+        COLLAPSED,
+        END,
+        count,
+        more,
+        "@hidden",
+        "@markdown",
+        "@writes",
+    ]
+    .iter()
+    .any(|mark| line.starts_with(mark))
 }
 
 /// A view without the line that counts what was left out: for files, which the next crawl
@@ -153,7 +161,9 @@ pub(crate) fn render(
         links,
         whole_page,
         hidden,
+        from,
     }: MarkdownOptions,
+    redact: &dyn Fn(String) -> String,
 ) -> String {
     let episode = episode.filter(|_| links != MarkdownLinks::Inline);
     let layout = doc.layout(viewport);
@@ -232,39 +242,55 @@ pub(crate) fn render(
         let _ = write!(header, " held:{sites}");
     }
     let count = root.and_then(|root| md.left_out(root, hidden));
-    let spent = count.as_ref().map_or(0, |c| budget.count(c) + 2);
-    let count = count.filter(|_| spent * 4 <= budget.max_tokens);
-    let room = Budget {
-        max_tokens: budget.max_tokens - count.as_ref().map_or(0, |_| spent),
-        ..budget
-    };
-    let mut text = fit(&header, md.out.trim(), md.definitions.as_ref(), room);
-    if let Some(count) = count {
-        text.push_str("\n\n");
-        text.push_str(&count);
-    }
-    if hidden {
-        let part = md.hidden_part();
-        if !part.is_empty() {
-            let left = budget.max_tokens.saturating_sub(budget.count(&text) + 2);
-            let room = Budget {
-                max_tokens: left,
-                ..budget
-            };
-            let add = if left >= 4 * budget.count(HIDDEN) {
-                fit(HIDDEN, &part, None, room)
-            } else if left >= budget.count(NO_ROOM) {
-                NO_ROOM.to_owned()
-            } else {
-                String::new()
-            };
-            if !add.is_empty() {
-                text.push_str("\n\n");
-                text.push_str(&add);
-            }
+    let count = count.filter(|c| budget.count(c) * 4 <= budget.max_tokens);
+    // A very long title or data URL must leave room for the text.
+    if budget.count(&header) > budget.max_tokens / 2 {
+        header = format!("@markdown v2 \"…\" … budget:{budget}");
+        if budget.count(&header) > budget.max_tokens {
+            return String::new();
         }
     }
-    text
+    // Secrets go before the text is cut: half a secret would not be found.
+    let mut body = redact(md.out.trim().to_owned());
+    let definitions = md.definitions.take();
+    let mut hidden_at = None;
+    if hidden {
+        let unseen = redact(md.hidden_part());
+        if !unseen.is_empty() {
+            if !body.is_empty() {
+                body.push_str("\n\n");
+            }
+            hidden_at = Some(body.len());
+            let _ = write!(body, "{HIDDEN}\n\n{unseen}");
+        }
+    }
+    let whole = Whole {
+        header: &header,
+        body: &body,
+        markup: true,
+        definitions: definitions.as_ref(),
+        hidden_at,
+        count: count.as_deref(),
+    };
+    whole.part(budget, from)
+}
+
+/// The part at `from` of the plain text of a page.
+pub(crate) fn text_part(text: &str, budget: Budget, from: usize) -> String {
+    // A line of the page must not pass for one that pageon adds at the end.
+    let mut text = format!("\n{text}");
+    for mark in [MORE, "@writes "] {
+        text = text.replace(&format!("\n{mark}"), &format!("\n {mark}"));
+    }
+    let whole = Whole {
+        header: "",
+        body: text[1..].trim_end(),
+        markup: false,
+        definitions: None,
+        hidden_at: None,
+        count: None,
+    };
+    whole.part(budget, from)
 }
 
 fn destination(url: &str) -> String {
@@ -280,193 +306,9 @@ fn destination(url: &str) -> String {
 /// A line without its quote and list-item lead: where a code fence or a table row starts.
 /// Page text cannot start one: it is escaped, and a fence is longer than any run of
 /// backticks in its code.
-fn bare(line: &str) -> &str {
+pub(crate) fn bare(line: &str) -> &str {
     line.trim_end()
         .trim_start_matches(|c: char| matches!(c, ' ' | '>' | '-' | '.') || c.is_ascii_digit())
-}
-
-// Offsets partition the body without changing whitespace. Keep links, fenced
-// code and table rows atomic. Fitting only ever removes whole pieces.
-fn boundaries(body: &str, width: usize) -> Vec<usize> {
-    let mut ends = vec![0];
-    let mut offset = 0;
-    let mut fence = "";
-    for line in body.split_inclusive('\n') {
-        let marker = bare(line);
-        if !fence.is_empty() {
-            if marker == fence {
-                fence = "";
-            }
-        } else if marker.starts_with("```") {
-            fence = marker;
-        } else if !marker.starts_with('|') && line.len() > width {
-            let mut start = 0;
-            let mut space = 0;
-            let mut link = false;
-            let mut escaped = false;
-            let mut code = false;
-            for (i, c) in line.char_indices() {
-                if c == '\0' {
-                    link = !link;
-                    continue;
-                }
-                if escaped {
-                    escaped = false;
-                    continue;
-                }
-                escaped = !code && c == '\\';
-                if c == '`' {
-                    code = !code;
-                    continue;
-                }
-                if link || code {
-                    continue;
-                }
-                if c.is_whitespace() {
-                    space = i;
-                }
-                if i - start >= width {
-                    start = if space > start { space } else { i };
-                    ends.push(offset + start);
-                }
-            }
-        }
-        offset += line.len();
-        if fence.is_empty() {
-            ends.push(offset);
-        }
-    }
-    ends
-}
-
-fn fit(
-    header: &str,
-    body: &str,
-    definitions: Option<&HashMap<String, String>>,
-    budget: Budget,
-) -> String {
-    // A very long title or data URL must leave room for the body.
-    let short;
-    let header = if budget.count(header) > budget.max_tokens / 2 {
-        short = format!("@markdown v2 \"…\" … budget:{budget}");
-        if budget.count(&short) > budget.max_tokens {
-            return String::new();
-        }
-        &short
-    } else {
-        header
-    };
-    if body.is_empty() {
-        return header.to_owned();
-    }
-    let width = (budget.max_tokens / 8).clamp(16, 512);
-    let ends = boundaries(body, width);
-    let count = ends.len() - 1;
-    let line_start = |at: usize| at == 0 || body.as_bytes()[at - 1] == b'\n';
-    let render = |n: usize, tail_only: bool| {
-        let mut output = format!("{header}\n\n");
-        // What follows the cut starts at the start of a line; without one, all goes to the head.
-        let tail = |n: usize| {
-            let starts = ends[count - n..count].iter();
-            starts.copied().find(|&at| line_start(at))
-        };
-        let (head, tail) = if n == count {
-            (body.len(), None)
-        } else if tail_only {
-            (0, tail(n))
-        } else {
-            match tail(n / 2) {
-                Some(at) => (ends[n.div_ceil(2)], Some(at)),
-                None => (ends[n], None),
-            }
-        };
-        // Both sides of the cut say when they are inside something collapsed.
-        let ending = format!("\n{END}").repeat(collapsed_levels(&body[..head]));
-        let head = format!("{}{ending}", body[..head].trim_end());
-        let tail = tail.map_or(String::new(), |at| {
-            let levels = collapsed_levels(&body[..at]);
-            format!(
-                "{}{}",
-                format!("{COLLAPSED}\n").repeat(levels),
-                body[at..].trim_start()
-            )
-        });
-        let mut urls = String::new();
-        let mut seen = HashSet::new();
-        for (i, part) in [&head, &tail].into_iter().enumerate() {
-            if i == 1 && n != count {
-                let _ = write!(
-                    output,
-                    "\n… {} blocks omitted (a larger budget shows them)",
-                    count - n
-                );
-                if !part.is_empty() {
-                    output.push('\n');
-                }
-            }
-            for (j, token) in part.split('\0').enumerate() {
-                output.push_str(token);
-                if j % 2 == 1
-                    && let Some(map) = definitions
-                    && let Some((_, label)) = token.rsplit_once("][")
-                    && let Some(r) = label.strip_suffix(']')
-                    && let Some(url) = map.get(r)
-                    && seen.insert(r)
-                {
-                    let _ = write!(urls, "\n[{r}]: {url}");
-                }
-            }
-        }
-        if !urls.is_empty() {
-            output.push('\n');
-            output.push_str(&urls);
-        }
-        output
-    };
-    // Never tokenize an entire oversized document just to discard its middle.
-    let mut low = 0;
-    let mut high = count;
-    let mut best = render(0, false);
-    if budget.count(&best) > budget.max_tokens {
-        best = header.to_string();
-    }
-    let mut tail_only = false;
-    while low < high {
-        let n = if low == 0 && body.len() <= budget.max_tokens.saturating_mul(4) && high == count {
-            count
-        } else if low == 0 && high == count {
-            1
-        } else {
-            (low + (high - low).div_ceil(2)).min(low.saturating_mul(2).max(1))
-        };
-        let candidate = render(n, tail_only);
-        if budget.count(&candidate) <= budget.max_tokens {
-            low = n;
-            best = candidate;
-        } else {
-            if n == 1 && count > 1 && !tail_only {
-                // An indivisible opening table row or code block may exceed the budget.
-                tail_only = true;
-                high = count - 1;
-                continue;
-            }
-            high = n - 1;
-        }
-    }
-    best
-}
-
-/// How many collapsed parts are open at the end of `body`.
-fn collapsed_levels(body: &str) -> usize {
-    body.lines()
-        .filter(|l| l.contains('@'))
-        .map(|l| (l.trim_start().starts_with('-'), bare(l)))
-        .fold(0, |levels: usize, (item, l)| match l {
-            END => levels.saturating_sub(1),
-            // An item of a list that is collapsed ends with the item.
-            _ if !item && l.starts_with(COLLAPSED) => levels + 1,
-            _ => levels,
-        })
 }
 
 /// The main-content root, and subtrees to leave out.

@@ -1182,7 +1182,8 @@ impl<'a, 'b> Walker<'a, 'b> {
     }
 
     /// A `droptarget` line for an element that listens for `drop` (a board's column, a file
-    /// drop zone): a ref to drag or drop onto. Its content follows as usual.
+    /// drop zone): a ref to drag or drop onto. Its content follows as usual. A wrapper of the
+    /// page's regions is none: it listens for all of them.
     #[allow(clippy::too_many_arguments)]
     fn drop_target(
         &mut self,
@@ -1197,11 +1198,11 @@ impl<'a, 'b> Walker<'a, 'b> {
     ) {
         let frame = &self.page.frames[f];
         let Some(d) = dom else { return };
-        if !frame.dom[d].drop_target || ctx.suppress_text {
+        if !frame.dom[d].drop_target || ctx.suppress_text || holds_region(frame, children) {
             return;
         }
         let text = if name.is_empty() {
-            descendant_text(frame, children)
+            text_below(frame, children, true)
         } else {
             name.to_string()
         };
@@ -1644,6 +1645,29 @@ fn options(frame: &crate::page::FramePage, node: &AxNode) -> Vec<String> {
         stack.extend(n.child_ids.iter().rev().map(String::as_str));
     }
     out
+}
+
+/// Whether a region of the page (navigation, main, footer, …) is below `children`.
+fn holds_region(frame: &crate::page::FramePage, children: &[usize]) -> bool {
+    let mut open: Vec<(usize, u32)> = children.iter().map(|&c| (c, 0)).collect();
+    let mut left = 2000;
+    while let Some((c, depth)) = open.pop() {
+        let n = &frame.ax[c];
+        if ["main", "navigation", "banner", "contentinfo"].contains(&role_of(n).as_str()) {
+            return true;
+        }
+        left -= 1;
+        if left == 0 {
+            // Larger than any column or drop zone.
+            return true;
+        }
+        if depth < 32 {
+            let kids = n.child_ids.iter();
+            let kids = kids.filter_map(|k| frame.ax_by_id.get(k.as_str()));
+            open.extend(kids.map(|&k| (k, depth + 1)));
+        }
+    }
+    false
 }
 
 /// Whether `idx` is a checkbox, a radio button or a file field with a visible label.

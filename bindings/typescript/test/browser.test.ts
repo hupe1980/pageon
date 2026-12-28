@@ -46,6 +46,8 @@ test("read a page", async () => {
   assert.match(shot.legend ?? "", /Buy/);
   const ahead = await tab.lookahead(`click ${ref(await tab.observe(), '"Buy"')}`);
   assert.match(ahead.observation ?? "", /In your basket/);
+  const failing = await tab.lookahead("click e999");
+  assert.equal(failing.error?.kind, "unknown_ref");
   assert.doesNotMatch(await tab.observe({ full: true }), /In your basket/);
 });
 
