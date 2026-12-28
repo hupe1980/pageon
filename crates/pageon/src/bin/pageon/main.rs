@@ -193,7 +193,15 @@ fn main() -> ExitCode {
     }
     let mut matches = command
         .try_get_matches_from_mut(args)
-        .unwrap_or_else(|e| e.exit());
+        .unwrap_or_else(|e| match address(&e) {
+            Some(url) => {
+                eprintln!(
+                    "error: {url:?} is an address, not a command\n\n  pageon fetch {url}   prints the page\n  pageon open {url}    opens it in a session to act on"
+                );
+                std::process::exit(2)
+            }
+            None => e.exit(),
+        });
     let global_session =
         matches.value_source("session_name") == Some(clap::parser::ValueSource::CommandLine);
     let local_session = matches.subcommand().and_then(|(_, sub)| {
@@ -231,6 +239,19 @@ fn main() -> ExitCode {
     output.finish(code)
 }
 
+/// The address that stands where a command belongs (`pageon https://example.com`).
+fn address(e: &clap::Error) -> Option<&str> {
+    use clap::error::{ContextKind, ContextValue, ErrorKind};
+    match e.get(ContextKind::InvalidSubcommand) {
+        Some(ContextValue::String(s))
+            if e.kind() == ErrorKind::InvalidSubcommand && s.contains(['.', '/', ':']) =>
+        {
+            Some(s)
+        }
+        _ => None,
+    }
+}
+
 fn run(cli: Cli, output: &mut Output, startup: Vec<std::ffi::OsString>) -> ExitCode {
     match cli.command {
         Command::Session(c) => session::run(&cli.session_name, c, output, startup),
@@ -265,6 +286,18 @@ fn content(probe: bool) -> ExitCode {
 #[cfg(test)]
 mod command_tests {
     use super::*;
+
+    #[test]
+    fn an_address_in_place_of_a_command_is_seen() {
+        let e = |arg: &str| match command_line().try_get_matches_from(["pageon", arg]) {
+            Ok(_) => panic!("{arg} is no command"),
+            Err(e) => e,
+        };
+        for url in ["https://example.com", "example.com", "./page.html"] {
+            assert_eq!(address(&e(url)), Some(url));
+        }
+        assert_eq!(address(&e("fetsh")), None);
+    }
 
     #[test]
     fn help_covers_each_public_command_and_flag() {
