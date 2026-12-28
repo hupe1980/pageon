@@ -1847,12 +1847,12 @@ mod steps_tests {
             exchanges: vec![entry("a", 2), entry("b", 0), entry("c", 1)],
             ..Log::default()
         }));
-        let play = |r: &Recording<Replay>| {
+        let play = |r: &Recording<Replay>, wait| {
             for path in ["a", "b", "c"] {
                 r.begin(&Request::get(format!("https://a.test/{path}")), 0);
             }
             let mut came = Vec::new();
-            for (now, wait) in [(0, 0), (0, 9), (5, 0), (5, 9), (5, 0)] {
+            for (now, wait) in [(0, 0), (0, wait), (5, 0), (5, 9), (5, 0)] {
                 let a = r.arrivals(now, wait);
                 let bodies = a.answers.into_iter().map(|(_, r)| r.unwrap().body);
                 came.push(bodies.collect::<Vec<_>>().concat());
@@ -1860,10 +1860,11 @@ mod steps_tests {
             r.step(step("open", "h"));
             came
         };
-        let first = play(&r);
-        assert_eq!(first, [&b""[..], b"b", b"c", b"a", b""]);
-        r.rewind(0).unwrap();
-        assert_eq!(play(&r), first);
+        // Whether the wait ends in that millisecond or later.
+        for wait in [5, 9] {
+            assert_eq!(play(&r, wait), [&b""[..], b"b", b"c", b"a", b""]);
+            r.rewind(0).unwrap();
+        }
     }
 
     /// Answers come live one by one, in another order than the requests; a resume gives them

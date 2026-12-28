@@ -1528,7 +1528,9 @@ impl Engine {
                     .filter(|(d, mail)| *mail || *d <= deadline)
                     .map_or(stragglers, |(d, _)| d.min(stragglers));
                 if until > now {
-                    let wait = (until - now).ceil() as u64;
+                    // To the millisecond the clock then shows, and not past it: a recording
+                    // tells by it whether an answer came in this wait or after it.
+                    let wait = until as u64 - now as u64;
                     let (waited, came) = self.arrivals(env, wait);
                     self.look(waited as f64);
                     let mut sh = self.shared.borrow_mut();

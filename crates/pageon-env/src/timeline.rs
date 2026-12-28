@@ -75,8 +75,10 @@ impl Timeline {
             .due
             .partition_point(|d| (d.ms, d.look) <= (now_ms, self.looks));
         if n == 0 && wait_ms > 0 {
+            // One seen by a later look in the last millisecond came after the wait.
+            let end = now_ms.saturating_add(wait_ms);
             let first = self.due.first().map(|d| (d.ms, d.look));
-            let Some(first) = first.filter(|(ms, _)| *ms <= now_ms.saturating_add(wait_ms)) else {
+            let Some(first) = first.filter(|&(ms, look)| ms < end || ms == end && look == 0) else {
                 return Arrivals {
                     answers: Vec::new(),
                     waited_ms: if self.due.is_empty() { 0 } else { wait_ms },
