@@ -21,6 +21,7 @@ mod events;
 pub(crate) mod fonts;
 mod globals;
 pub(crate) mod html;
+pub(crate) mod images;
 mod inner_text;
 pub(crate) mod input;
 pub(crate) mod internals;

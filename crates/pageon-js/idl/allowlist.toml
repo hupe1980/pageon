@@ -940,7 +940,7 @@ members = ["inlineSize", "blockSize"]
 members = ["timeRemaining", "didTimeout"]
 
 [HTMLImageElement]
-members = ["Image", "complete", "width", "height", "currentSrc"]
+members = ["Image", "complete", "width", "height", "naturalWidth", "naturalHeight", "currentSrc", "decode"]
 keywords.crossOrigin = { values = "anonymous use-credentials", invalid = "anonymous" }
 keywords.referrerPolicy = { values = "no-referrer no-referrer-when-downgrade same-origin origin strict-origin origin-when-cross-origin strict-origin-when-cross-origin unsafe-url" }
 keywords.fetchPriority = { values = "high low auto", missing = "auto", invalid = "auto" }

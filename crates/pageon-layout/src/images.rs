@@ -163,6 +163,27 @@ pub fn decode_image(bytes: &[u8]) -> Result<(u32, u32, Vec<u8>), String> {
     }
 }
 
+/// Whether the bytes begin like a picture [`decode_image`] reads. Decodes nothing.
+pub fn is_image(bytes: &[u8]) -> bool {
+    is_jxl(bytes) || image::guess_format(bytes).is_ok() || looks_like_svg(bytes)
+}
+
+/// The natural size of a picture, from its header.
+pub fn image_size(bytes: &[u8]) -> Option<(u32, u32)> {
+    use image::ImageDecoder as _;
+    if is_jxl(bytes) {
+        return jxl_decoder(bytes).ok().map(|d| d.dimensions());
+    }
+    let reader = image::ImageReader::new(Cursor::new(bytes))
+        .with_guessed_format()
+        .ok()?;
+    if reader.format().is_none() && looks_like_svg(bytes) {
+        // Parsing draws nothing.
+        return Some(decode(bytes).size()).filter(|&(w, h)| w > 0 && h > 0);
+    }
+    reader.into_dimensions().ok()
+}
+
 pub(crate) fn decode(bytes: &[u8]) -> Decoded {
     let raster = || -> Result<Decoded, String> {
         if is_jxl(bytes) {
@@ -197,14 +218,18 @@ fn is_jxl(bytes: &[u8]) -> bool {
     bytes.starts_with(&[0xff, 0x0a]) || bytes.starts_with(b"\0\0\0\x0cJXL \r\n\x87\n")
 }
 
-/// Decodes JPEG XL on this thread, refusing images over the raster limits before decoding.
+type JxlDecoder<'a> = jxl_oxide::integration::JxlDecoder<Cursor<&'a [u8]>>;
+
+/// Reads the header of a JPEG XL image, to decode on this thread.
+fn jxl_decoder(bytes: &[u8]) -> Result<JxlDecoder<'_>, String> {
+    JxlDecoder::with_thread_pool(Cursor::new(bytes), jxl_oxide::JxlThreadPool::none())
+        .map_err(|e| e.to_string())
+}
+
+/// Decodes JPEG XL, refusing images over the raster limits before decoding.
 fn jxl(bytes: &[u8]) -> Result<Decoded, String> {
     use image::ImageDecoder as _;
-    let d = jxl_oxide::integration::JxlDecoder::with_thread_pool(
-        Cursor::new(bytes),
-        jxl_oxide::JxlThreadPool::none(),
-    )
-    .map_err(|e| e.to_string())?;
+    let d = jxl_decoder(bytes)?;
     let (width, height) = d.dimensions();
     if width > MAX_SIDE || height > MAX_SIDE || u64::from(width) * u64::from(height) * 4 > MAX_BYTES
     {
@@ -315,4 +340,25 @@ fn svg(bytes: &[u8]) -> Result<Decoded, String> {
         width,
         height,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A header that says 60,000 × 60,000 pixels, and nearly no data.
+    #[test]
+    fn a_size_is_read_without_the_pixels() {
+        const BOMB: &[u8] = &[
+            0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0x00, 0x00, 0x0d, 0x49, 0x48,
+            0x44, 0x52, 0x00, 0x00, 0xea, 0x60, 0x00, 0x00, 0xea, 0x60, 0x08, 0x06, 0x00, 0x00,
+            0x00, 0x80, 0xd2, 0x75, 0x42, 0x00, 0x00, 0x00, 0x08, 0x49, 0x44, 0x41, 0x54, 0x78,
+            0x9c, 0x03, 0x00, 0x00, 0x00, 0x00, 0x01, 0x48, 0x06, 0x89, 0xd2,
+        ];
+        assert!(is_image(BOMB));
+        assert_eq!(image_size(BOMB), Some((60_000, 60_000)));
+        assert!(decode_image(BOMB).is_err());
+        assert_eq!(image_size(b"no picture"), None);
+        assert!(!is_image(b"no picture"));
+    }
 }

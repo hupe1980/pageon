@@ -50,6 +50,7 @@ All notable changes to this project are documented here. The format follows
 - `document.open`, `write`, `writeln` and `close` work after the page has loaded, as pages use them to fill an empty frame. Before, they threw.
 - `getHTML`, `setHTMLUnsafe`, `Document.parseHTMLUnsafe`, `Element.part`, `StorageEvent`, `CompositionEvent`, `navigator.maxTouchPoints`, `crossOriginIsolated`, `print`, `stop` and `currentSrc`.
 - XPath 1.0: `document.evaluate`, `createExpression`, `XPathEvaluator` and `XPathResult`, `xpath` locators in Playwright, Puppeteer and BiDi, and `XPath` in `pageon-dom`.
+- Images finish loading for scripts, without a request: `load` and `error` fire, and `complete`, `naturalWidth`, `naturalHeight` and `decode()` answer. Before, a page that showed something once its picture was there never showed it.
 
 ### Changed
 

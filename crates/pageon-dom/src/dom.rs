@@ -411,6 +411,8 @@ const STYLE_LOG_MAX: usize = 4096;
 pub enum Notice {
     /// A `<script>` without a `src` got one.
     Source(NodeId),
+    /// The `src` or `srcset` of an `<img>` was set (also to the same value) or removed.
+    Image(NodeId),
     /// The `src` or `srcdoc` of an `<iframe>` was set (also to the same value), or its
     /// `srcdoc` removed.
     Frame(NodeId),
@@ -1082,6 +1084,12 @@ impl Dom {
             self.notices.push(Notice::Source(id));
         }
         if plain
+            && matches!(local, "src" | "srcset")
+            && self.get(id).is_some_and(|n| n.is_html("img"))
+        {
+            self.notices.push(Notice::Image(id));
+        }
+        if plain
             && matches!(local, "src" | "srcdoc")
             && self.get(id).is_some_and(|n| n.is_html("iframe"))
         {
@@ -1124,6 +1132,13 @@ impl Dom {
                 name: local.to_string(),
                 old: old.clone(),
             });
+        }
+        if old.is_some()
+            && ns.is_empty()
+            && matches!(local, "src" | "srcset")
+            && self.get(id).is_some_and(|n| n.is_html("img"))
+        {
+            self.notices.push(Notice::Image(id));
         }
         if old.is_some()
             && ns.is_empty()
@@ -1186,6 +1201,11 @@ impl Dom {
             return;
         }
         self.notices.push(Notice::Options { parent, added });
+    }
+
+    /// Adds a change HTML acts on.
+    pub fn notice(&mut self, n: Notice) {
+        self.notices.push(n);
     }
 
     /// The changes HTML acts on since the last call.

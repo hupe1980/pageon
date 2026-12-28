@@ -568,6 +568,7 @@ pub(crate) fn run(
     };
     let mut e = engine.borrow_mut();
     e.fire(realm, Target::Node(root), "DOMContentLoaded", true);
+    e.load_images(realm);
     if !load_pending {
         e.set_ready_state(realm, "complete");
         e.fire(realm, Target::Window, "load", false);

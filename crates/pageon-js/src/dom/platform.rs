@@ -807,15 +807,24 @@ pub mod idle_deadline {
 // ----- Image and Option -----
 
 pub mod html_image_element {
-    /// `complete`: images are not loaded, so only one without a source has nothing to wait for.
     pub fn get_complete(cx: &mut Cx<'_, '_, '_>, this: Obj) -> R<bool> {
-        let dom = cx.dom();
-        let n = dom.get(this.node()?);
-        Ok(
-            n.is_some_and(|n| {
-                n.attr("srcset").is_none() && n.attr("src").is_none_or(str::is_empty)
-            }),
-        )
+        Ok(crate::dom::images::complete(cx, this.node()?))
+    }
+
+    pub fn get_natural_width(cx: &mut Cx<'_, '_, '_>, this: Obj) -> R<u32> {
+        Ok(crate::dom::images::natural_size(cx, this.node()?)?.0)
+    }
+
+    pub fn get_natural_height(cx: &mut Cx<'_, '_, '_>, this: Obj) -> R<u32> {
+        Ok(crate::dom::images::natural_size(cx, this.node()?)?.1)
+    }
+
+    pub fn decode(cx: &mut Cx<'_, '_, '_>, this: Obj) -> R<Value> {
+        let there = crate::dom::images::decode(cx, this.node()?);
+        let result = there
+            .then_some(())
+            .ok_or_else(|| Error::dom("EncodingError", "The source image cannot be decoded."));
+        crate::dom::net::settled_unit(cx, result)
     }
 
     pub fn get_width(cx: &mut Cx<'_, '_, '_>, this: Obj) -> R<u32> {

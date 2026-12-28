@@ -192,7 +192,11 @@ pub(crate) fn image_side(cx: &mut Cx<'_, '_, '_>, this: Obj, name: &str) -> R<u3
         return Ok(shown.unsigned_abs());
     }
     let written = attr(cx, this.node()?, name).and_then(|v| pageon_dom::parse_integer(&v));
-    Ok(written.and_then(|n| u32::try_from(n).ok()).unwrap_or(0))
+    if let Some(n) = written.and_then(|n| u32::try_from(n).ok()) {
+        return Ok(n);
+    }
+    let (w, h) = super::images::natural_size(cx, this.node()?)?;
+    Ok(if name == "width" { w } else { h })
 }
 
 /// The tokens an attribute of the page may hold and pageon knows (`relList.supports("preload")`).

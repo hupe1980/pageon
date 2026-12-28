@@ -513,6 +513,7 @@ pub(crate) fn inserted(cx: &Cx<'_, '_, '_>, nodes: &[NodeId]) {
     let mut found = Vec::new();
     let mut links = Vec::new();
     let mut frames = Vec::new();
+    let mut images = Vec::new();
     let mut head = false;
     for &n in nodes {
         // Connected, shadow-including: scripts in shadow trees run too.
@@ -546,6 +547,11 @@ pub(crate) fn inserted(cx: &Cx<'_, '_, '_>, nodes: &[NodeId]) {
                 head = true;
             }
             if let pageon_dom::Edge::Enter(x) = e
+                && dom.get(x).is_some_and(|el| el.is_html("img"))
+            {
+                images.push(x);
+            }
+            if let pageon_dom::Edge::Enter(x) = e
                 && crate::frames::blank(&dom, x)
             {
                 frames.push(x);
@@ -561,6 +567,7 @@ pub(crate) fn inserted(cx: &Cx<'_, '_, '_>, nodes: &[NodeId]) {
         }
     }
     drop(dom);
+    crate::dom::images::inserted(cx, images);
     if head {
         let client = cx.st().client.clone();
         read_head(&mut cx.dom_mut(), &client);

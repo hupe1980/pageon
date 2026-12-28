@@ -26786,6 +26786,24 @@ fn set__HTMLImageElement__height(scope: &mut v8::PinScope, args: v8::FunctionCal
 }
 
 #[allow(non_snake_case, unused_variables, clippy::let_unit_value, clippy::unit_arg)]
+fn get__HTMLImageElement__naturalWidth(scope: &mut v8::PinScope, args: v8::FunctionCallbackArguments, mut rv: v8::ReturnValue) {
+    cv::call(scope, &args, &mut rv, |cx, args| {
+        let this = cx.this(args, Iface::HTMLImageElement)?;
+        let r: u32 = crate::dom::html_image_element::get_natural_width(cx, this)?;
+        cx.ret(r)
+    });
+}
+
+#[allow(non_snake_case, unused_variables, clippy::let_unit_value, clippy::unit_arg)]
+fn get__HTMLImageElement__naturalHeight(scope: &mut v8::PinScope, args: v8::FunctionCallbackArguments, mut rv: v8::ReturnValue) {
+    cv::call(scope, &args, &mut rv, |cx, args| {
+        let this = cx.this(args, Iface::HTMLImageElement)?;
+        let r: u32 = crate::dom::html_image_element::get_natural_height(cx, this)?;
+        cx.ret(r)
+    });
+}
+
+#[allow(non_snake_case, unused_variables, clippy::let_unit_value, clippy::unit_arg)]
 fn get__HTMLImageElement__complete(scope: &mut v8::PinScope, args: v8::FunctionCallbackArguments, mut rv: v8::ReturnValue) {
     cv::call(scope, &args, &mut rv, |cx, args| {
         let this = cx.this(args, Iface::HTMLImageElement)?;
@@ -26872,6 +26890,15 @@ fn set__HTMLImageElement__fetchPriority(scope: &mut v8::PinScope, args: v8::Func
         let this = cx.this(args, Iface::HTMLImageElement)?;
         cv::reflect_set(cx, this, "fetchpriority", args.get(0), cv::Reflect::Keyword { known: &["high", "low", "auto"], missing: Some("auto"), invalid: "auto" })?;
         cx.ret(())
+    });
+}
+
+#[allow(non_snake_case, unused_variables, clippy::let_unit_value, clippy::unit_arg)]
+fn op__HTMLImageElement__decode(scope: &mut v8::PinScope, args: v8::FunctionCallbackArguments, mut rv: v8::ReturnValue) {
+    cv::call(scope, &args, &mut rv, |cx, args| {
+        let this = cx.this(args, Iface::HTMLImageElement)?;
+        let r: Value = crate::dom::html_image_element::decode(cx, this)?;
+        cx.ret(r)
     });
 }
 
@@ -44354,6 +44381,8 @@ pub fn external_refs(out: &mut Vec<v8::ExternalReference>) {
     out.push(v8::ExternalReference { function: set__HTMLImageElement__width.map_fn_to() });
     out.push(v8::ExternalReference { function: get__HTMLImageElement__height.map_fn_to() });
     out.push(v8::ExternalReference { function: set__HTMLImageElement__height.map_fn_to() });
+    out.push(v8::ExternalReference { function: get__HTMLImageElement__naturalWidth.map_fn_to() });
+    out.push(v8::ExternalReference { function: get__HTMLImageElement__naturalHeight.map_fn_to() });
     out.push(v8::ExternalReference { function: get__HTMLImageElement__complete.map_fn_to() });
     out.push(v8::ExternalReference { function: get__HTMLImageElement__currentSrc.map_fn_to() });
     out.push(v8::ExternalReference { function: get__HTMLImageElement__referrerPolicy.map_fn_to() });
@@ -44364,6 +44393,7 @@ pub fn external_refs(out: &mut Vec<v8::ExternalReference>) {
     out.push(v8::ExternalReference { function: set__HTMLImageElement__loading.map_fn_to() });
     out.push(v8::ExternalReference { function: get__HTMLImageElement__fetchPriority.map_fn_to() });
     out.push(v8::ExternalReference { function: set__HTMLImageElement__fetchPriority.map_fn_to() });
+    out.push(v8::ExternalReference { function: op__HTMLImageElement__decode.map_fn_to() });
     out.push(v8::ExternalReference { function: get__HTMLImageElement__name.map_fn_to() });
     out.push(v8::ExternalReference { function: set__HTMLImageElement__name.map_fn_to() });
     out.push(v8::ExternalReference { function: get__HTMLImageElement__lowsrc.map_fn_to() });
@@ -48952,12 +48982,15 @@ pub fn templates(scope: &mut v8::PinScope<'_, '_, ()>) -> Vec<v8::Global<v8::Fun
         cv::accessor(scope, proto, "controls", get__HTMLImageElement__controls, Some(set__HTMLImageElement__controls.map_fn_to()));
         cv::accessor(scope, proto, "width", get__HTMLImageElement__width, Some(set__HTMLImageElement__width.map_fn_to()));
         cv::accessor(scope, proto, "height", get__HTMLImageElement__height, Some(set__HTMLImageElement__height.map_fn_to()));
+        cv::accessor(scope, proto, "naturalWidth", get__HTMLImageElement__naturalWidth, None);
+        cv::accessor(scope, proto, "naturalHeight", get__HTMLImageElement__naturalHeight, None);
         cv::accessor(scope, proto, "complete", get__HTMLImageElement__complete, None);
         cv::accessor(scope, proto, "currentSrc", get__HTMLImageElement__currentSrc, None);
         cv::accessor(scope, proto, "referrerPolicy", get__HTMLImageElement__referrerPolicy, Some(set__HTMLImageElement__referrerPolicy.map_fn_to()));
         cv::accessor(scope, proto, "decoding", get__HTMLImageElement__decoding, Some(set__HTMLImageElement__decoding.map_fn_to()));
         cv::accessor(scope, proto, "loading", get__HTMLImageElement__loading, Some(set__HTMLImageElement__loading.map_fn_to()));
         cv::accessor(scope, proto, "fetchPriority", get__HTMLImageElement__fetchPriority, Some(set__HTMLImageElement__fetchPriority.map_fn_to()));
+        cv::method(scope, proto.into(), "decode", op__HTMLImageElement__decode, 0);
         cv::accessor(scope, proto, "name", get__HTMLImageElement__name, Some(set__HTMLImageElement__name.map_fn_to()));
         cv::accessor(scope, proto, "lowsrc", get__HTMLImageElement__lowsrc, Some(set__HTMLImageElement__lowsrc.map_fn_to()));
         cv::accessor(scope, proto, "align", get__HTMLImageElement__align, Some(set__HTMLImageElement__align.map_fn_to()));

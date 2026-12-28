@@ -41,7 +41,10 @@ use pageon_dom::{Dom, NodeId};
 
 pub use actionability::{Reach, Visibility};
 pub use boxes::tree::{ReuseStats, image_url};
-pub use images::{Images, MAX_BYTES as MAX_IMAGE_BYTES, MAX_SIDE as MAX_IMAGE_SIDE, decode_image};
+pub use images::{
+    Images, MAX_BYTES as MAX_IMAGE_BYTES, MAX_SIDE as MAX_IMAGE_SIDE, decode_image, image_size,
+    is_image,
+};
 pub use intersection::{Bounds, Intersection, Margin};
 pub use media::{css_supports, media_query};
 pub use metrics::font_metrics;

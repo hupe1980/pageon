@@ -263,6 +263,7 @@ pub(crate) fn settle(cx: &mut Cx<'_, '_, '_>) -> R<()> {
     for n in notices {
         match n {
             Notice::Source(script) => crate::modules::inserted(cx, &[script]),
+            Notice::Image(img) => crate::dom::images::source_set(cx, img)?,
             Notice::Frame(owner) => crate::frames::source_set(cx, owner),
             Notice::Options { parent, added } => {
                 crate::dom::html::selectedness(cx, parent, added);

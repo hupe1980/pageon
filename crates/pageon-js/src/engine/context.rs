@@ -432,6 +432,7 @@ pub(crate) fn new_realm(
             layouts: 0,
             reshaped: 0,
             started_scripts: Default::default(),
+            images: Default::default(),
             force_async: Default::default(),
             inserted_scripts: Vec::new(),
             reporting: false,

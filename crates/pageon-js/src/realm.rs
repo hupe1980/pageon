@@ -763,6 +763,8 @@ pub struct State {
     pub referred: HashMap<(NodeId, &'static str), NodeId>,
     /// What had the focus when a dialog opened.
     pub dialog_from: HashMap<NodeId, NodeId>,
+    /// The images of the document and which of them have loaded.
+    pub images: crate::dom::images::Images,
     /// `dialog.returnValue`.
     pub dialog_return: HashMap<NodeId, String>,
     /// Per media element: `(muted, volume, currentTime)` as the page set them.

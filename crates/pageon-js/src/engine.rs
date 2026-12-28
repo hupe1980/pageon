@@ -795,6 +795,14 @@ impl Engine {
         self.terminated(fired, ty);
     }
 
+    /// Fires the events of the images that load before the window does.
+    pub fn load_images(&mut self, realm: usize) {
+        let due = self.with_cx(realm, crate::dom::images::before_load);
+        for (id, ty) in due.unwrap_or_default() {
+            self.fire(realm, Target::Node(id), ty, false);
+        }
+    }
+
     /// Runs `f` with a call context in a realm, then a microtask checkpoint.
     pub fn with_cx<T>(
         &mut self,
