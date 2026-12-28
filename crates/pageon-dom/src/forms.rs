@@ -98,13 +98,14 @@ impl Dom {
         })
     }
 
-    /// The CSS texts adopted by `root` (the document node or a shadow root), in order.
-    pub fn adopted(&self, root: NodeId) -> &[String] {
+    /// The CSS texts adopted by `root` (the document node or a shadow root), in order. Trees that
+    /// adopt the same sheet share its text.
+    pub fn adopted(&self, root: NodeId) -> &[std::sync::Arc<str>] {
         self.adopted.get(&root).map_or(&[], Vec::as_slice)
     }
 
     /// Sets the CSS texts `root` adopts.
-    pub fn set_adopted(&mut self, root: NodeId, sheets: Vec<String>) {
+    pub fn set_adopted(&mut self, root: NodeId, sheets: Vec<std::sync::Arc<str>>) {
         self.log_style(crate::StyleChange::Sheets);
         if sheets.is_empty() {
             self.adopted.remove(&root);

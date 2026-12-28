@@ -90,6 +90,25 @@ fn slots_take_their_nodes() {
     assert_eq!(dom.text(fallback[0]), "no footer");
 }
 
+/// Of two slots with one name the first in tree order gets the nodes, in the slots' own
+/// lists and in the composed tree.
+#[test]
+fn the_first_slot_of_a_name_wins() {
+    let dom = parse_document(
+        "<x-a id=host><template shadowrootmode=open><i><slot name=a id=s1>one</slot></i><slot name=a id=s2>two</slot></template><b slot=a id=n1>n1</b> <b slot=a id=n2>n2</b></x-a>",
+        ParseOptions::default(),
+    );
+    let host = by_id(&dom, dom.root(), "host");
+    let root = dom.shadow_root(host).unwrap_or_else(|| panic!("root"));
+    let (s1, s2) = (by_id(&dom, root, "s1"), by_id(&dom, root, "s2"));
+    let nodes = vec![by_id(&dom, host, "n1"), by_id(&dom, host, "n2")];
+    assert_eq!(dom.assigned_nodes(s1, false), nodes);
+    assert!(dom.assigned_nodes(s2, false).is_empty());
+    let flat = dom.composed().dom;
+    assert_eq!(flat.children(s1).collect::<Vec<_>>(), nodes);
+    assert_eq!(flat.text(host), "n1n2two");
+}
+
 #[test]
 fn shadow_including_walks() {
     let dom = parse_document(CARD, ParseOptions::default());

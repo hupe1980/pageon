@@ -318,7 +318,7 @@ pub struct Dom {
     /// `ElementInternals` of custom elements (see [`crate::forms`]).
     pub(crate) internals: foldhash::HashMap<NodeId, crate::forms::Internals>,
     /// Adopted stylesheets of the document or a shadow root: CSS texts in order.
-    pub(crate) adopted: foldhash::HashMap<NodeId, Vec<String>>,
+    pub(crate) adopted: foldhash::HashMap<NodeId, Vec<std::sync::Arc<str>>>,
     /// The rules of `<style>` elements a script changed through the CSSOM (`insertRule`),
     /// which layout applies instead of the element's text.
     pub(crate) cssom: foldhash::HashMap<NodeId, String>,

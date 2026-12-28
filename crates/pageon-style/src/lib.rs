@@ -93,7 +93,7 @@ impl RegisteredSpeculativePainters for NoPainters {
 pub struct Page<'a> {
     /// Elements in the top layer.
     pub top_layer: &'a [NodeId],
-    /// Defined custom elements (`:defined`).
+    /// Defined custom elements (`:defined`), sorted.
     pub defined: &'a [NodeId],
     /// Loaded stylesheets of `<link>` elements (for those in shadow trees).
     pub linked: &'a [(NodeId, &'a str)],
@@ -703,7 +703,7 @@ impl Styler {
             let mut sheets = Vec::new();
             self.stylist
                 .for_each_cascade_data_with_scope(root, |d, _| sheets.push(d));
-            sheets.extend(self.shadows.values().map(|s| &*s.styles.data));
+            sheets.extend(shadow_rules(&self.shadows));
             let reached = has::reached(root, sheets.into_iter(), changes, states);
             for &id in elements {
                 N(&handles[id.index() as usize]).mark_ancestors_dirty();
@@ -887,15 +887,18 @@ impl Styler {
             };
         }
         // Custom elements defined since the last sync change state like any other.
-        let newly: Vec<StyleChange> = page
-            .defined
-            .iter()
-            .filter(|d| !self.defined.contains(d))
-            .chain(self.defined.iter().filter(|d| !page.defined.contains(d)))
-            .map(|&element| StyleChange::State { element })
-            .collect();
-        self.defined = page.defined.to_vec();
-        let changes: Vec<StyleChange> = changes.iter().cloned().chain(newly).collect();
+        let mut changes = std::borrow::Cow::Borrowed(changes);
+        if self.defined != page.defined {
+            let (old, new) = (&self.defined[..], page.defined);
+            let absent = |from: &[NodeId], d: &NodeId| from.binary_search(d).is_err();
+            changes.to_mut().extend(
+                new.iter()
+                    .filter(|d| absent(old, d))
+                    .chain(old.iter().filter(|d| absent(new, d)))
+                    .map(|&element| StyleChange::State { element }),
+            );
+            self.defined = new.to_vec();
+        }
         let changes = &changes[..];
         let states = self.restate(dom, changes);
         let mut snapped: Vec<NodeId> = states
@@ -908,6 +911,7 @@ impl Styler {
         let mut hinted = Hinted::default();
         // Elements whose inline style changed: their declarations, not their matching.
         let mut inline: Vec<NodeId> = Vec::new();
+        let mut inline_seen: foldhash::HashSet<NodeId> = foldhash::HashSet::default();
         // A parent whose children changed many times (a script appending in a loop) is
         // looked at once.
         let mut parents: std::collections::HashSet<NodeId> = std::collections::HashSet::new();
@@ -921,7 +925,7 @@ impl Styler {
                     if dom.get(*element).is_some() && snapped_seen.insert(*element) {
                         snapped.push(*element);
                     }
-                    if name == "style" && !inline.contains(element) {
+                    if name == "style" && inline_seen.insert(*element) {
                         inline.push(*element);
                     }
                     if self.attrs.contains(&**name) {
@@ -1137,6 +1141,7 @@ impl Styler {
         // Nothing is left behind: every flush is followed by a traversal.
         self.resheeted = self.stylist.flush(&StylesheetGuards::same(&guard));
         let before = self.reads;
+        let rules = shadow_rules(&self.shadows);
         self.reads = state::KNOWN
             .iter()
             .copied()
@@ -1144,7 +1149,7 @@ impl Styler {
                 self.stylist
                     .iter_origins()
                     .map(|(d, _)| d)
-                    .chain(self.shadows.values().map(|s| &*s.styles.data))
+                    .chain(rules.iter().copied())
                     .any(|d| d.has_state_dependency(s))
             })
             .collect();
@@ -1616,16 +1621,18 @@ impl Styler {
     fn sync_shadows(&mut self, dom: &Dom, linked: &[(NodeId, &str)]) -> Vec<NodeId> {
         self.shadow_inputs = shadow_inputs(dom, linked);
         let mut changed = Vec::new();
+        // A sheet that many trees adopt is hashed once, known by where its text is.
+        let mut shared: foldhash::HashMap<*const u8, u64> = foldhash::HashMap::default();
         let hosts: Vec<(NodeId, NodeId)> = dom.shadow_hosts().collect();
         // A root whose host left the document styles nothing any more.
         let roots: std::collections::HashSet<NodeId> = hosts.iter().map(|&(_, r)| r).collect();
         self.shadows.retain(|r, _| roots.contains(r));
         for (host, root) in hosts {
-            let mut texts: Vec<(String, String)> = Vec::new();
+            let mut texts: Vec<(std::borrow::Cow<'_, str>, &str)> = Vec::new();
             for e in dom.traverse(root) {
                 let Edge::Enter(id) = e else { continue };
                 let Some(n) = dom.get(id) else { continue };
-                let media = n.attr("media").unwrap_or_default().to_string();
+                let media = n.attr("media").unwrap_or_default();
                 if n.is_html("style") {
                     let text = dom.cssom_text(id).map_or_else(
                         || {
@@ -1639,18 +1646,20 @@ impl Styler {
                         str::to_string,
                     );
                     let text = imports::placed(&text, self.url.as_str(), dom).into_owned();
-                    texts.push((text, media));
+                    texts.push((text.into(), media));
                 } else if n.is_html("link")
                     && let Some(css) = dom
                         .cssom_text(id)
                         .or_else(|| linked.iter().find(|(l, _)| *l == id).map(|(_, c)| *c))
                 {
-                    let css = imports::placed(css, self.url.as_str(), dom);
-                    texts.push((css.into_owned(), media));
+                    texts.push((imports::placed(css, self.url.as_str(), dom), media));
                 }
             }
-            texts.extend(dom.adopted(root).iter().map(|t| (t.clone(), String::new())));
-            let hashes: Vec<u64> = texts.iter().map(|(t, m)| sheet_hash(t, m)).collect();
+            let mut hashes: Vec<u64> = texts.iter().map(|(t, m)| sheet_hash(t, m)).collect();
+            for t in dom.adopted(root) {
+                hashes.push(*shared.entry(t.as_ptr()).or_insert_with(|| text_hash(t)));
+                texts.push(((&**t).into(), ""));
+            }
             if self.shadows.get(&root).is_some_and(|s| s.hashes == hashes) {
                 continue;
             }
@@ -1673,6 +1682,19 @@ impl Styler {
         }
         changed
     }
+}
+
+/// The rules of all shadow trees, once each: trees with the same sheets share them.
+fn shadow_rules(
+    shadows: &std::collections::HashMap<NodeId, ShadowStyles>,
+) -> Vec<&style::stylist::CascadeData> {
+    let mut seen: foldhash::HashSet<*const style::stylist::CascadeData> =
+        foldhash::HashSet::default();
+    shadows
+        .values()
+        .map(|s| &*s.styles.data)
+        .filter(|d| seen.insert(std::ptr::from_ref(*d)))
+        .collect()
 }
 
 /// A fingerprint of what shadow sheets are read from besides logged sheet changes: which

@@ -3,10 +3,14 @@
 //! inserts into a `<style>`'s sheet (CSS-in-JS libraries do) are written to the DOM
 //! ([`pageon_dom::Dom::set_cssom_text`]), where layout applies them instead of its text.
 //!
-//! A constructed sheet is a list of rule texts in the realm. A document or shadow root keeps
+//! A sheet is a list of rule texts in the realm. A document or shadow root keeps
 //! the array the page set or read (`ObservableArray` semantics: `push` works, the array keeps
 //! its identity); after each task the realm writes each tree's adopted sheet texts into the DOM
 //! ([`pageon_dom::Dom::set_adopted`]), where layout applies them after the tree's own sheets.
+
+use std::cell::OnceCell;
+use std::rc::Rc;
+use std::sync::Arc;
 
 use pageon_dom::NodeId;
 
@@ -14,10 +18,37 @@ use crate::cv::{Cx, Error, Obj, R, Value};
 use crate::generated::{CSSStyleSheetInit, Iface};
 use crate::realm::Slot;
 
+/// A sheet's rules and their joined text, which all trees adopting it share. Changed rules
+/// make a new sheet, so the text always fits.
+#[derive(Debug)]
+struct Sheet {
+    rules: Rc<[String]>,
+    text: OnceCell<Arc<str>>,
+}
+
+impl Sheet {
+    fn new(rules: Vec<String>) -> Self {
+        Self {
+            rules: rules.into(),
+            text: OnceCell::new(),
+        }
+    }
+
+    fn text(&self) -> Arc<str> {
+        self.text
+            .get_or_init(|| self.rules.join("\n").into())
+            .clone()
+    }
+
+    fn bytes(&self) -> usize {
+        self.rules.iter().map(String::len).sum()
+    }
+}
+
 /// The realm's sheets and the trees adopting them.
 #[derive(Debug, Default)]
 pub struct Sheets {
-    sheets: Vec<Vec<String>>,
+    sheets: Vec<Sheet>,
     adopters: Vec<(NodeId, v8::Global<v8::Array>)>,
     /// Sheets of `<style>` and `<link>` elements, by sheet index.
     owned: std::collections::HashMap<usize, Owned>,
@@ -42,7 +73,7 @@ struct Owned {
 impl Sheets {
     /// Bytes of rule text held.
     pub fn bytes(&self) -> usize {
-        self.sheets.iter().flatten().map(String::len).sum()
+        self.sheets.iter().map(Sheet::bytes).sum()
     }
 }
 
@@ -146,7 +177,7 @@ fn refresh(cx: &mut Cx<'_, '_, '_>, sheet: usize) {
     let rules = split(&now);
     {
         let mut st = cx.st();
-        st.sheets.sheets[sheet] = rules;
+        st.sheets.sheets[sheet] = Sheet::new(rules);
         if let Some(o) = st.sheets.owned.get_mut(&sheet) {
             o.text = now;
             o.changed = false;
@@ -168,7 +199,7 @@ fn write_owned(cx: &mut Cx<'_, '_, '_>, sheet: usize) {
         let css = if o.disabled {
             Some(String::new())
         } else if o.changed {
-            Some(st.sheets.sheets[sheet].join("\n"))
+            Some(st.sheets.sheets[sheet].text().to_string())
         } else {
             None
         };
@@ -207,7 +238,7 @@ pub(crate) fn sheet_for(cx: &mut Cx<'_, '_, '_>, node: NodeId) -> R<Option<Obj>>
                 String::new()
             };
             let mut st = cx.st();
-            st.sheets.sheets.push(split(&text));
+            st.sheets.sheets.push(Sheet::new(split(&text)));
             let i = st.sheets.sheets.len() - 1;
             st.sheets.owned.insert(
                 i,
@@ -272,16 +303,16 @@ pub(crate) fn get_style_sheets(cx: &mut Cx<'_, '_, '_>, root: NodeId) -> R<Obj> 
 }
 
 /// The rules of the sheet object `sheet` (a slab id), brought up to date.
-fn rules_of(cx: &mut Cx<'_, '_, '_>, sheet: u32) -> R<(usize, Vec<String>)> {
+fn rules_of(cx: &mut Cx<'_, '_, '_>, sheet: u32) -> R<(usize, Rc<[String]>)> {
     let i = sheet_of(cx, Obj::Slab(sheet))?;
     readable(cx, i, "read the 'cssRules' property from 'CSSStyleSheet'")?;
-    let rules = cx.st().sheets.sheets[i].clone();
+    let rules = cx.st().sheets.sheets[i].rules.clone();
     Ok((i, rules))
 }
 
 /// Replaces a sheet's rules, within the per-document cap.
 fn set_rules(cx: &mut Cx<'_, '_, '_>, sheet: usize, rules: Vec<String>) -> R<()> {
-    let old: usize = cx.st().sheets.sheets[sheet].iter().map(String::len).sum();
+    let old: usize = cx.st().sheets.sheets[sheet].bytes();
     let new: usize = rules.iter().map(String::len).sum();
     if crate::dom::internals::side_bytes(cx) - old + new > crate::dom::internals::MAX_SIDE_BYTES {
         crate::dom::internals::refuse(
@@ -291,7 +322,7 @@ fn set_rules(cx: &mut Cx<'_, '_, '_>, sheet: usize, rules: Vec<String>) -> R<()>
         );
         return Ok(());
     }
-    cx.st().sheets.sheets[sheet] = rules;
+    cx.st().sheets.sheets[sheet] = Sheet::new(rules);
     let text = cx
         .st()
         .sheets
@@ -349,13 +380,14 @@ pub(crate) fn sync(cx: &mut Cx<'_, '_, '_>) {
                 ids.push(k);
             }
         }
-        let texts: Vec<String> = {
+        let texts: Vec<Arc<str>> = {
             let st = cx.st();
             ids.iter()
                 .filter_map(|&k| st.sheets.sheets.get(k))
-                .map(|rules| rules.join("\n"))
+                .map(Sheet::text)
                 .collect()
         };
+        // The same text by address is the same: nothing is read while no sheet changes.
         if cx.dom().adopted(root) != texts.as_slice() {
             cx.dom_mut().set_adopted(root, texts);
         }
@@ -404,7 +436,7 @@ pub mod css_style_sheet {
     pub fn constructor(cx: &mut Cx<'_, '_, '_>, _options: CSSStyleSheetInit) -> R<Obj> {
         let i = {
             let mut st = cx.st();
-            st.sheets.sheets.push(Vec::new());
+            st.sheets.sheets.push(Sheet::new(Vec::new()));
             u32::try_from(st.sheets.sheets.len() - 1).unwrap_or(u32::MAX)
         };
         Ok(cx.alloc(Iface::CSSStyleSheet, Slot::Sheet(i)))
@@ -474,7 +506,7 @@ pub mod css_style_sheet {
                 ),
             ));
         };
-        let mut rules = cx.st().sheets.sheets[sheet].clone();
+        let mut rules = cx.st().sheets.sheets[sheet].rules.to_vec();
         let i = index as usize;
         if i > rules.len() {
             return Err(Error::dom(
@@ -493,7 +525,7 @@ pub mod css_style_sheet {
     pub fn delete_rule(cx: &mut Cx<'_, '_, '_>, this: Obj, index: u32) -> R<()> {
         let sheet = sheet_of(cx, this)?;
         readable(cx, sheet, "execute 'deleteRule' on 'CSSStyleSheet'")?;
-        let mut rules = cx.st().sheets.sheets[sheet].clone();
+        let mut rules = cx.st().sheets.sheets[sheet].rules.to_vec();
         if index as usize >= rules.len() {
             return Err(Error::dom(
                 "IndexSizeError",

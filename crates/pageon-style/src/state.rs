@@ -134,7 +134,7 @@ pub(crate) fn state(
     put(S::MODAL, &|| page.top_layer.contains(&id));
     put(S::POPOVER_OPEN, &|| dom.popover_open(id));
     put(S::DEFINED, &|| {
-        !html || !pageon_dom::is_custom_name(local) || page.defined.contains(&id)
+        !html || !pageon_dom::is_custom_name(local) || page.defined.binary_search(&id).is_ok()
     });
     put(S::UNVISITED, &|| {
         matches!(local, "a" | "area") && node.attr("href").is_some()

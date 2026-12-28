@@ -24,6 +24,8 @@ All notable changes to this project are documented here. The format follows
 - BrowserGym: `dblclick`, `mouse_click`, `mouse_dblclick`, `mouse_move`, `keyboard_insert_text`, and `click` with a button and modifiers.
 - `pageon-bench webstone` compares engines by pairs of the same task.
 - A replay gives each request of a step its own recorded answer, whatever order they leave in, and names the request at which it stops.
+- Sites built from web components open faster: components share the text and the rules of their stylesheets, and slots are found in one walk. A recorded reddit.com replays in 2.4 s of processor time instead of 12.4 s.
+- Rust: `Dom::adopted` gives `Arc<str>`, and `Page::defined` and `LayoutOptions::defined` must be sorted.
 - Rust: `Exchange::ms` is an `Option<u64>`, and `Exchange::poll` and `Recorder::refused` are new.
 
 ### Fixed

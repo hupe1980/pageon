@@ -171,7 +171,7 @@ pub struct LayoutOptions<'a> {
     /// Strings drawn as bullets wherever they appear in text or values (secrets typed into
     /// the page), so they never reach pixels.
     pub redact: &'a [String],
-    /// Custom elements whose definition ran (`:defined`); other custom elements are undefined.
+    /// Custom elements whose definition ran (`:defined`), sorted; others are undefined.
     pub defined: &'a [NodeId],
     /// Styles computed on the document and kept up to date from its changes. Without them
     /// the layout styles the document itself (and keeps its styler for the next layout).
@@ -316,7 +316,7 @@ pub fn author_sheets(
         }
     }
     for css in dom.adopted(dom.root()) {
-        out.push((pageon_style::text_hash(css), css.clone(), String::new()));
+        out.push((pageon_style::text_hash(css), css.to_string(), String::new()));
     }
     out
 }

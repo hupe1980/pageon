@@ -64,13 +64,16 @@ impl Registry {
         !self.defs.is_empty()
     }
 
-    /// Elements whose definition ran (`:defined`).
+    /// Elements whose definition ran (`:defined`), sorted.
     pub fn defined(&self) -> Vec<NodeId> {
-        self.state
+        let mut all: Vec<NodeId> = self
+            .state
             .iter()
             .filter(|(_, s)| matches!(s, State::Custom(..)))
             .map(|(&id, _)| id)
-            .collect()
+            .collect();
+        all.sort_unstable();
+        all
     }
 
     fn by_name(&self, name: &str) -> Option<usize> {

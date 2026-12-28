@@ -401,6 +401,40 @@ if (ADOPT) {{
     );
 }
 
+/// Trees that adopt one sheet share its text: a change shows in all of them at once.
+#[test]
+fn a_shared_sheet_changes_everywhere() {
+    let page = r#"<!doctype html><p id=out></p><x-a></x-a><x-a></x-a><script>
+const sheet = new CSSStyleSheet();
+sheet.replaceSync('b { width: 1px; display: block }');
+customElements.define('x-a', class extends HTMLElement {
+  connectedCallback() {
+    this.attachShadow({mode: 'open'}).innerHTML = '<b>x</b>';
+    this.shadowRoot.adoptedStyleSheets = [sheet];
+  }
+});
+const all = [...document.querySelectorAll('x-a')];
+const seen = [];
+const look = () => seen.push(all.map(x => getComputedStyle(x.shadowRoot.firstChild).width).join('+'));
+look();
+sheet.replaceSync('b { width: 2px; display: block }'); look();
+sheet.insertRule('b { width: 3px }', 1); look();
+sheet.deleteRule(1); look();
+all[0].shadowRoot.adoptedStyleSheets = []; all[0].shadowRoot.firstChild.style.width = '9px'; look();
+const own = new CSSStyleSheet();
+own.replaceSync('b { width: 5px }');
+all[1].shadowRoot.adoptedStyleSheets.push(own);
+setTimeout(() => { look(); document.getElementById('out').textContent = seen.join(' '); });
+</script>"#;
+    let doc = load_page("https://share.test/", page);
+    assert_eq!(
+        text_of(&doc, "out"),
+        "1px+1px 2px+2px 3px+3px 2px+2px 9px+2px 9px+5px",
+        "{:#?}",
+        doc.errors()
+    );
+}
+
 /// Custom states and sheet text are capped, with one page error each.
 #[test]
 fn side_tables_are_capped() {

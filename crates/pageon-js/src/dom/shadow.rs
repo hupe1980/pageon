@@ -173,11 +173,6 @@ pub mod html_slot_element {
             .dom()
             .assigned_nodes(slot, o.flatten)
             .into_iter()
-            .filter(|&n| {
-                // Without `flatten`, an unassigned slot gives nothing (its fallback is not
-                // assigned).
-                o.flatten || cx.dom().assigned_slot(n) == Some(slot)
-            })
             .map(Obj::Node)
             .collect())
     }
@@ -276,22 +271,27 @@ pub(crate) fn deliver_slotchange(cx: &mut Cx<'_, '_, '_>) -> R<bool> {
             .filter(|&(h, r)| dom.get(r).is_some() && dom.is_connected(h))
             .collect();
         roots.sort_unstable();
-        let roots: Vec<NodeId> = roots.into_iter().map(|(_, r)| r).collect();
         roots
             .into_iter()
-            .flat_map(|r| {
-                dom.traverse(r)
+            .flat_map(|(host, root)| {
+                let mut slots: Vec<(NodeId, Vec<NodeId>)> = dom
+                    .traverse(root)
                     .filter_map(|e| match e {
                         pageon_dom::Edge::Enter(n)
                             if dom.get(n).is_some_and(|x| x.is_html("slot")) =>
                         {
-                            Some(n)
+                            Some((n, Vec::new()))
                         }
                         _ => None,
                     })
-                    .collect::<Vec<_>>()
+                    .collect();
+                for (node, slot) in dom.slot_assignments(host) {
+                    if let Some((_, nodes)) = slots.iter_mut().find(|(s, _)| *s == slot) {
+                        nodes.push(node);
+                    }
+                }
+                slots
             })
-            .map(|s| (s, dom.assigned_nodes(s, false)))
             .collect()
     };
     let changed: Vec<NodeId> = {

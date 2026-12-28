@@ -285,7 +285,11 @@ impl Dom {
         }
         let name = self.slottable_name(node);
         self.traverse(root).find_map(|e| match e {
-            crate::Edge::Enter(s) if self.is_slot(s) && self.slot_name(s) == name => Some(s),
+            crate::Edge::Enter(s)
+                if self.get(s).is_some_and(|n| n.is_html("slot")) && self.slot_name(s) == name =>
+            {
+                Some(s)
+            }
             _ => None,
         })
     }
@@ -318,7 +322,7 @@ impl Dom {
         let mut open = wanted.len();
         for e in self.traverse(root) {
             if let crate::Edge::Enter(s) = e
-                && self.is_slot(s)
+                && self.get(s).is_some_and(|n| n.is_html("slot"))
             {
                 let name = self.slot_name(s);
                 for w in wanted.iter_mut().filter(|w| w.2.is_none() && w.1 == name) {
@@ -342,10 +346,14 @@ impl Dom {
         let Some(host) = self.host(self.root_of(slot)).filter(|_| self.is_slot(slot)) else {
             return Vec::new();
         };
-        let mine: Vec<NodeId> = self
+        // One child of the slot's name tells whether this is the first slot of that name.
+        let name = self.slot_name(slot);
+        let mut mine = self
             .children(host)
-            .filter(|&c| self.assigned_slot(c) == Some(slot))
-            .collect();
+            .filter(|&c| self.slottable(c) && self.slottable_name(c) == name)
+            .peekable();
+        let first = mine.peek().and_then(|&c| self.assigned_slot(c)) == Some(slot);
+        let mine: Vec<NodeId> = if first { mine.collect() } else { Vec::new() };
         if !flatten {
             return mine;
         }
@@ -413,27 +421,19 @@ impl Dom {
         let d = &mut out.dom;
         for &(host, root) in &hosts {
             let n = ordinal[&root];
-            for slot in self.traverse(root).filter_map(|e| match e {
-                crate::Edge::Enter(s) if self.is_slot(s) => Some(s),
-                _ => None,
-            }) {
-                let assigned = self.assigned_nodes(slot, false);
-                if assigned.is_empty() {
-                    continue;
-                }
+            let assigned = self.slot_assignments(host);
+            // An assigned slot loses its fallback, the host its children.
+            for &(_, slot) in &assigned {
                 for c in self.children(slot) {
                     let _ = d.unlink(c);
                 }
-                for a in assigned {
-                    let _ = d.unlink(a);
-                    let _ = d.link_last(slot, a);
-                    out.slotted.insert(a, n);
-                }
             }
             for c in self.children(host) {
-                if self.assigned_slot(c).is_none() {
-                    let _ = d.unlink(c);
-                }
+                let _ = d.unlink(c);
+            }
+            for (c, slot) in assigned {
+                let _ = d.link_last(slot, c);
+                out.slotted.insert(c, n);
             }
             for c in self.children(root) {
                 let _ = d.unlink(c);
