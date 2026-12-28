@@ -128,6 +128,9 @@ impl<'s, E: Env> Tab<'s, E> {
                 out.refusal.clone_from(&doc.refusal);
                 self.close_streams();
                 self.doc = doc;
+                if let Some(page) = self.doc.page.clone() {
+                    self.keep_files(&page, out);
+                }
                 self.take_requests(out);
                 out.navigated = Some(url);
                 out.same_document = false;

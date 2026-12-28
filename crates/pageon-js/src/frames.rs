@@ -166,6 +166,17 @@ pub struct Execution {
     pub target: u32,
 }
 
+/// A window of the page a document sends to another address.
+#[derive(Debug, Clone)]
+pub struct Going {
+    /// The window's context.
+    pub to: u32,
+    /// The document that asked.
+    pub client: pageon_net::Client,
+    /// Where to.
+    pub request: crate::NavRequest,
+}
+
 /// A page's frame tree: every document by context id (0 is the top-level document), and the
 /// messages waiting for delivery.
 #[derive(Debug, Default)]
@@ -188,6 +199,18 @@ pub struct Frames {
     pub windows: Option<(Rc<RefCell<Windows>>, u32)>,
     /// The window the last user activation opened, until the tab takes it.
     pub popup: Option<Popup>,
+    /// An `<iframe>` came in, or one of the two below did, since the page last loaded frames.
+    pub wants: bool,
+    /// Someone loads frames and passes messages on: event loops return for that before their
+    /// clock moves on.
+    pub pauses: bool,
+    /// The tickets of the answers that the page's other engines wait for, while one runs: its
+    /// clock does not jump ahead of them, and it returns when one is here.
+    pub others: Vec<u64>,
+    /// `<iframe>`s whose `src` or `srcdoc` was set: the context of their document, the element.
+    pub sources: Vec<(u32, NodeId)>,
+    /// Windows sent to another address by a document that is not in them.
+    pub going: Vec<Going>,
 }
 
 impl Frames {
@@ -214,6 +237,11 @@ impl Frames {
             execution_seq: 0,
             windows: None,
             popup: None,
+            wants: false,
+            pauses: false,
+            others: Vec::new(),
+            sources: Vec::new(),
+            going: Vec::new(),
         }))
     }
 
@@ -305,6 +333,27 @@ impl Frames {
         context
     }
 
+    /// Whether `context` is inside the document `outer`.
+    pub fn inside(&self, mut context: u32, outer: u32) -> bool {
+        while let Some(p) = self.entries.get(context as usize).and_then(|e| e.parent) {
+            if p == outer {
+                return true;
+            }
+            context = p;
+        }
+        false
+    }
+
+    /// Takes the document of `context` out, with what waits for it; its window stays.
+    pub fn leave(&mut self, context: u32) {
+        self.mailbox.retain(|m| m.to != context);
+        self.tools.retain(|t| t.context != context);
+        self.sources.retain(|(c, _)| *c != context);
+        if let Some(e) = self.entries.get_mut(context as usize) {
+            e.realm = None;
+        }
+    }
+
     /// The engine that runs a context, if one does.
     pub fn engine_of(&self, context: u32) -> Option<u64> {
         self.entries
@@ -321,6 +370,15 @@ impl Frames {
                 .get(m.to as usize)
                 .is_some_and(|e| e.realm.is_some())
         });
+    }
+
+    /// Whether messages wait for documents that another engine than `engine` runs.
+    pub(crate) fn mail_from(&self, engine: u64) -> bool {
+        self.mailbox.iter().any(|m| {
+            self.entries
+                .get(m.to as usize)
+                .is_some_and(|e| e.realm.is_some() && e.engine != engine)
+        })
     }
 
     /// Takes the messages for documents of `engine`, in order.
@@ -346,7 +404,7 @@ impl Frames {
 }
 
 /// The tree and this document's context; a document alone gets a tree of its own.
-pub(crate) fn frame_of(cx: &mut Cx<'_, '_, '_>) -> (Rc<RefCell<Frames>>, u32) {
+pub(crate) fn frame_of(cx: &Cx<'_, '_, '_>) -> (Rc<RefCell<Frames>>, u32) {
     if let Some(f) = cx.st().frame.clone() {
         return f;
     }
@@ -487,7 +545,7 @@ pub(crate) fn blank_frame(cx: &mut Cx<'_, '_, '_>, owner: NodeId) -> Option<u32>
             window: None,
             outside: None,
         });
-        cx.st().frames_changed = true;
+        wanted(cx);
         return Some(context);
     }
     let viewport = cx.realm.screen();
@@ -554,8 +612,145 @@ pub(crate) fn blank_frame(cx: &mut Cx<'_, '_, '_>, owner: NodeId) -> Option<u32>
         st.frame = Some((frames, context));
         st.window_name = name;
     }
-    cx.st().frames_changed = true;
     Some(context)
+}
+
+/// Tells the page that this document has a frame to load.
+pub(crate) fn wanted(cx: &Cx<'_, '_, '_>) {
+    frame_of(cx).0.borrow_mut().wants = true;
+}
+
+/// `node` leaves the document: the page around the scripts ends the frames in it.
+pub(crate) fn removing(cx: &Cx<'_, '_, '_>, node: NodeId) {
+    let Some((frames, own)) = cx.st().frame.clone() else {
+        return;
+    };
+    let holds = {
+        let (f, dom) = (frames.borrow(), cx.dom());
+        f.entries.iter().any(|e| {
+            e.parent == Some(own) && e.owner.is_some_and(|o| dom.is_inclusive_ancestor(node, o))
+        })
+    };
+    if holds {
+        frames.borrow_mut().wants = true;
+    }
+}
+
+/// The `src` or `srcdoc` of an `<iframe>` was set: a frame that is there loads it.
+pub(crate) fn source_set(cx: &mut Cx<'_, '_, '_>, owner: NodeId) {
+    if cx.realm.worker.is_some() || !cx.dom().is_connected(owner) {
+        return;
+    }
+    let (frames, own) = frame_of(cx);
+    let mut f = frames.borrow_mut();
+    if !f.sources.contains(&(own, owner)) {
+        f.sources.push((own, owner));
+    }
+    f.wants = true;
+}
+
+/// Sends this document to another address (the last request of a task wins).
+pub(crate) fn leave(cx: &mut Cx<'_, '_, '_>, request: crate::NavRequest) {
+    cx.st().navigation = Some(request);
+    let (frames, own) = frame_of(cx);
+    if own != 0 {
+        frames.borrow_mut().wants = true;
+    }
+}
+
+/// Sends the window `to` of this page, or of another tab, to another address, if this document
+/// may do that ([`may_send`]).
+pub(crate) fn go(cx: &mut Cx<'_, '_, '_>, to: u32, request: crate::NavRequest) {
+    // Script never runs in another document this way.
+    if request.url.starts_with("javascript:") {
+        return;
+    }
+    let (frames, own) = frame_of(cx);
+    if to == own {
+        leave(cx, request);
+        return;
+    }
+    let client = cx.st().client.clone();
+    if let Some((windows, id)) = outside(cx, to) {
+        let request = Some(request);
+        windows.borrow_mut().send(id, Sent { client, request });
+        return;
+    }
+    if let Err(why) = may_send(cx, &frames.borrow(), own, to) {
+        let mut sh = cx.realm.shared.borrow_mut();
+        sh.error(
+            crate::PageErrorKind::Policy,
+            format!("the document may not send another window of the page to an address: {why}"),
+            request.url,
+        );
+        return;
+    }
+    let mut f = frames.borrow_mut();
+    f.going.retain(|g| g.to != to);
+    f.going.push(Going {
+        to,
+        client,
+        request,
+    });
+    f.wants = true;
+}
+
+/// Whether the document `own` may send the window `to` to another address, as in Chrome: a
+/// frame inside it; the tab from its own origin or during a user activation; another window
+/// when it, or one around it, is of its origin. A sandbox leaves the frames inside, and the tab
+/// with a flag.
+fn may_send(cx: &Cx<'_, '_, '_>, frames: &Frames, own: u32, to: u32) -> Result<(), &'static str> {
+    if frames.inside(to, own) {
+        return Ok(());
+    }
+    let now = {
+        let sh = cx.realm.shared.borrow();
+        sh.now - sh.origin
+    };
+    let st = cx.st();
+    let by_user = st.history.activated(now);
+    let tab = to == 0;
+    if let Some(s) = st.client.sandbox
+        && !(tab && (s.top || s.top_by_user && by_user))
+    {
+        return Err("it is in a sandbox that does not allow it");
+    }
+    let mut around = Some(to);
+    while let Some(e) = around.and_then(|c| frames.entries.get(c as usize)) {
+        if st.origin != "null" && e.origin == st.origin {
+            return Ok(());
+        }
+        around = e.parent;
+    }
+    if tab && by_user {
+        return Ok(());
+    }
+    Err("it is of another origin and nobody clicked")
+}
+
+/// The context a link, a form or `window.open` of this document names by `target`: a frame of
+/// its own document by the `name` of the `<iframe>`, then any window of the page by its name.
+pub(crate) fn named(cx: &mut Cx<'_, '_, '_>, name: &str) -> Option<u32> {
+    let own = {
+        let dom = cx.dom();
+        dom.traverse(dom.root()).find_map(|e| match e {
+            pageon_dom::Edge::Enter(id) => dom
+                .get(id)
+                .is_some_and(|n| n.is_html("iframe") && n.attr("name") == Some(name))
+                .then_some(id),
+            pageon_dom::Edge::Leave(_) => None,
+        })
+    };
+    if let Some(owner) = own {
+        return blank_frame(cx, owner);
+    }
+    let frames = frame_of(cx).0;
+    let f = frames.borrow();
+    let found = f
+        .entries
+        .iter()
+        .position(|e| e.outside.is_none() && e.parent.is_some() && e.name == name)?;
+    u32::try_from(found).ok()
 }
 
 /// Virtual time between two measurements of a page's `<iframe>`s while it runs, at least.
@@ -923,13 +1118,6 @@ fn security_error(cx: &mut Cx<'_, '_, '_>) {
     );
 }
 
-fn navigation_refused(cx: &mut Cx<'_, '_, '_>) {
-    cv::throw(
-        cx,
-        Error::dom("NotSupportedError", "navigating a frame is not supported"),
-    );
-}
-
 fn key_name(scope: &mut v8::PinScope<'_, '_>, key: v8::Local<'_, v8::Name>) -> Option<String> {
     (!key.is_symbol()).then(|| key.to_rust_string_lossy(scope))
 }
@@ -1104,8 +1292,8 @@ fn remote_index_define<'s>(
     v8::Intercepted::kYes
 }
 
-/// A remote window's `location`: `href` and `replace` exist; writing either navigates, which
-/// frames do not do here; reading is a cross-origin access.
+/// A remote window's `location`: `href` and `replace` exist; writing either sends the window
+/// there ([`go`]); reading is a cross-origin access.
 fn remote_location<'s>(cx: &mut Cx<'_, 's, '_>, context: u32) -> v8::Local<'s, v8::Object> {
     cached(cx, context, "location", |cx| {
         let t = v8::ObjectTemplate::new(cx.scope);
@@ -1248,19 +1436,15 @@ fn same_origin_url(cx: &mut Cx<'_, '_, '_>, context: u32) -> Option<String> {
     (own != "null" && origin == own).then(|| url.to_string())
 }
 
-/// A write to a remote window's `location`: another tab is sent there as this document's
-/// navigation; frames do not navigate here.
+/// A write to a remote window's `location`: the window is sent there as this document's
+/// navigation.
 fn send(
     cx: &mut Cx<'_, '_, '_>,
     context: Option<u32>,
     value: v8::Local<'_, v8::Value>,
     replace: bool,
 ) {
-    let Some((windows, id)) = context.and_then(|c| outside(cx, c)) else {
-        navigation_refused(cx);
-        return;
-    };
-    let Ok(url) = cv::string(cx, value) else {
+    let (Some(context), Ok(url)) = (context, cv::string(cx, value)) else {
         return;
     };
     let Some(url) = crate::dom::resolve_url(cx, &url) else {
@@ -1270,13 +1454,7 @@ fn send(
         );
         return;
     };
-    // Script never runs in another tab.
-    if url.starts_with("javascript:") {
-        return;
-    }
-    let client = cx.st().client.clone();
-    let request = Some(crate::NavRequest::get(url, replace));
-    windows.borrow_mut().send(id, Sent { client, request });
+    go(cx, context, crate::NavRequest::get(url, replace));
 }
 
 /// Opens a window in a new tab, for the first request within a user activation; returns its

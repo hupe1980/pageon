@@ -114,12 +114,11 @@ impl<E: Env> Session<'_, E> {
             ));
         }
         let session = self.context_of(&c)?.session.clone();
-        if self.context_of(&c)?.parent.is_some() {
-            return Err(BidiError::unsupported(
-                "navigating a frame by itself is not supported; navigate its top-level context, or set the frame's src with script.callFunction",
-            ));
-        }
-        let r = self.call("Page.navigate", json!({"url": url}), Some(&session))?;
+        let r = self.call(
+            "Page.navigate",
+            json!({"url": url, "frameId": c}),
+            Some(&session),
+        )?;
         if let Some(e) = r["errorText"].as_str() {
             self.next_nav += 1;
             let nav = format!("failed-{}", self.next_nav);

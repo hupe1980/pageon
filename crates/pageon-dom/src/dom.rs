@@ -410,6 +410,9 @@ const STYLE_LOG_MAX: usize = 4096;
 pub enum Notice {
     /// A `<script>` without a `src` got one.
     Source(NodeId),
+    /// The `src` or `srcdoc` of an `<iframe>` was set (also to the same value), or its
+    /// `srcdoc` removed.
+    Frame(NodeId),
     /// A child left a `<select>` or `<optgroup>` (`added` is `None`), or a selected option
     /// came in.
     Options {
@@ -1070,6 +1073,12 @@ impl Dom {
         {
             self.notices.push(Notice::Source(id));
         }
+        if plain
+            && matches!(local, "src" | "srcdoc")
+            && self.get(id).is_some_and(|n| n.is_html("iframe"))
+        {
+            self.notices.push(Notice::Frame(id));
+        }
         if self.observing && element {
             self.mutations.push(Mutation::Attribute {
                 target: id,
@@ -1107,6 +1116,13 @@ impl Dom {
                 name: local.to_string(),
                 old: old.clone(),
             });
+        }
+        if old.is_some()
+            && ns.is_empty()
+            && local == "srcdoc"
+            && self.get(id).is_some_and(|n| n.is_html("iframe"))
+        {
+            self.notices.push(Notice::Frame(id));
         }
         if self.observing && old.is_some() {
             self.mutations.push(Mutation::Attribute {

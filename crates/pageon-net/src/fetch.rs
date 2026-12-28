@@ -309,17 +309,19 @@ fn egress(net: &Net, req: &FetchRequest, url: &Url) -> Result<(), FetchError> {
 fn policy(req: &FetchRequest, url: &Url, redirected: bool, tell: bool) -> Result<(), FetchError> {
     let Some(c) = &req.client else { return Ok(()) };
     let asked = if redirected { &req.url } else { url };
-    let refused = if req.form {
-        c.policies.form(url, asked)
-    } else {
-        c.policies.request(req.dest, url, asked, &req.pass)
-    };
+    let form = req.form.as_ref();
+    let mut by = form.unwrap_or(&c.policies);
+    let mut refused = form.map_or_else(Vec::new, |p| p.form(url, asked));
+    if refused.is_empty() {
+        by = &c.policies;
+        refused = by.request(req.dest, url, asked, &req.pass);
+    }
     let Some(directive) = refused.first().map(|v| v.directive) else {
         return Ok(());
     };
     if tell {
         for v in refused {
-            c.policies.refuse(v);
+            by.refuse(v);
         }
     }
     Err(FetchError::Blocked {
@@ -679,6 +681,9 @@ pub(crate) fn fetch_or_wait(
     Ok(fetch(net, env, req, now))
 }
 
+/// How many answers keep the order they came in.
+const MAX_WOKEN: usize = 1024;
+
 pub(crate) fn poll(net: &mut Net, env: &dyn Env, now: u64, wait_ms: u64) -> (u64, bool) {
     if net.inflight.is_empty() {
         return (0, false);
@@ -689,6 +694,9 @@ pub(crate) fn poll(net: &mut Net, env: &dyn Env, now: u64, wait_ms: u64) -> (u64
         if let Some(i) = net.inflight.iter().position(|(_, x, _)| *x == t) {
             let (req, ..) = net.inflight.remove(i);
             keep(net, req, answer);
+            if net.woken.len() >= MAX_WOKEN {
+                net.woken.remove(0);
+            }
             net.woken.push(t);
         }
     }
@@ -933,12 +941,9 @@ impl Run<'_> {
     }
 }
 
-/// See [`Net::inline`]. Documents and frames are left out: such an address would need an origin
-/// of its own.
+/// See [`Net::inline`]. A tab goes to no such address.
 pub(crate) fn inline(net: &Net, req: &FetchRequest) -> Option<Result<Fetched, FetchError>> {
-    if matches!(req.dest, Dest::Document | Dest::Frame)
-        || !matches!(req.url.scheme(), "blob" | "data")
-    {
+    if req.dest == Dest::Document || !matches!(req.url.scheme(), "blob" | "data") {
         return None;
     }
     if let Err(e) = policy(req, &req.url, false, true) {

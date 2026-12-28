@@ -147,7 +147,12 @@ pub mod window {
                 }
                 return Ok(Some(Obj::Window));
             }
-            Chosen::Frame => return Ok(None),
+            Chosen::Frame(frame) => {
+                if named {
+                    crate::frames::go(cx, frame, crate::NavRequest::get(to, false));
+                }
+                return Ok(Some(Obj::Frame(frame, crate::cv::Part::Window)));
+            }
             Chosen::Window => {}
         }
         if let Some(w) = crate::frames::window::opened(cx, target.trim()) {
@@ -762,7 +767,7 @@ pub mod location {
 
     pub fn reload(cx: &mut Cx<'_, '_, '_>, _this: Obj) -> R<()> {
         let u = cx.st().url.clone();
-        cx.st().navigation = Some(crate::realm::NavRequest::get(u, true));
+        crate::frames::leave(cx, crate::realm::NavRequest::get(u, true));
         Ok(())
     }
 

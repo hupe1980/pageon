@@ -240,6 +240,8 @@ pub(crate) struct Start<'a> {
     pub(crate) preloaded: Option<&'a crate::Download>,
     /// The window the page is shown in (tabs).
     pub(crate) place: Option<&'a pageon_js::windows::Place>,
+    /// Called once the document takes the place of the one before (frames).
+    pub(crate) commit: Option<&'a dyn Fn()>,
 }
 
 /// A navigation's result: a page, or a file to download.
@@ -271,16 +273,13 @@ pub(crate) fn open(
         let Loaded::Page(doc) = &mut loaded else {
             return Ok(loaded);
         };
-        let Some(nav) = doc.js.navigation.take() else {
+        let Some((client, nav)) = settle(doc, &page, env, net, &options) else {
             break;
         };
         chain.push(nav.url.clone());
         if chain.len() > MAX_SCRIPT_REDIRECTS + 1 {
             return Err(LoadError::TooManyRedirects(chain));
         }
-        let Some(client) = doc.client.clone() else {
-            break;
-        };
         page = crate::frames::Page::new(start.place);
         let next = Start {
             initiator: Some((&client, &nav)),
@@ -291,15 +290,6 @@ pub(crate) fn open(
         loaded = fetch(&nav.url, env, net, options.clone(), next)?;
     }
     if let Loaded::Page(doc) = &mut loaded {
-        crate::frames::load_all(doc, Some(env), net, options.clone(), Some(&page));
-        crate::frames::connect(doc, &page, env, net, options.clone());
-        // Iframes the page's scripts added while it settled.
-        crate::frames::load_inserted(doc, &page, env, net, &options);
-        // Each window's `load`, now that its frames have loaded; then what it started settles.
-        if crate::frames::finish_loads(doc) {
-            page.settle(env, options.settle_ms as f64);
-            crate::tab::refresh(doc);
-        }
         // Tools the page said are still coming (`waitForToolsUntil`) are in the first view.
         let engines: Vec<_> = page.engines.borrow().values().cloned().collect();
         let top = doc.live.as_ref().map(|l| l.engine.clone());
@@ -323,6 +313,109 @@ pub(crate) fn open(
         }
     }
     Ok(loaded)
+}
+
+/// Runs a page that was parsed: its frames, its timers for the settle window. Where it goes
+/// instead, if a script or a refresh sends it away.
+fn settle(
+    doc: &mut Document,
+    page: &crate::frames::Page,
+    env: &dyn Env,
+    net: &Rc<RefCell<Net>>,
+    options: &LoadOptions,
+) -> Option<(Client, pageon_js::NavRequest)> {
+    let client = doc.client.clone()?;
+    if let Some(nav) = doc.js.navigation.take() {
+        return Some((client, nav));
+    }
+    let start = doc.live.as_ref().map(|l| l.engine.borrow().now());
+    let went = crate::frames::run(
+        doc,
+        page,
+        env,
+        net,
+        options,
+        crate::frames::Ends::new(),
+        options.settle_ms as f64,
+    );
+    if let (Some(live), Some(start)) = (doc.live.clone(), start) {
+        let mut e = live.engine.borrow_mut();
+        doc.js.virtual_ms = (e.now() - start).max(0.0) as u64;
+        doc.js.pending_timers = e.pending_timers();
+        doc.js.pending_requests = e.pending_requests();
+        doc.js.scripts = e.scripts_run();
+        let (nav, dialogs, popups) = e.take_requests(live.realm);
+        doc.js.navigation = nav;
+        doc.js.dialogs.extend(dialogs);
+        doc.js.popups.extend(popups);
+        doc.summary.virtual_ms = doc.js.virtual_ms;
+        doc.summary.pending_timers = doc.js.pending_timers;
+        doc.summary.pending_requests = doc.js.pending_requests;
+        doc.summary.scripts = doc.js.scripts;
+    }
+    if went.tab.is_some() {
+        return went.tab;
+    }
+    let nav = doc
+        .js
+        .navigation
+        .take()
+        .or_else(|| refresh(doc, options.settle_ms))?;
+    Some((client, nav))
+}
+
+/// Where `<meta http-equiv="refresh">` sends a document within `within` ms: an address other
+/// than its own. A sandbox without `allow-scripts` ignores it.
+pub(crate) fn refresh(doc: &Document, within: u64) -> Option<pageon_js::NavRequest> {
+    if doc
+        .client
+        .as_ref()
+        .is_some_and(|c| c.sandbox.is_some_and(|s| !s.scripts))
+    {
+        return None;
+    }
+    let dom = doc.dom();
+    let content = dom.traverse(dom.root()).find_map(|e| {
+        let pageon_dom::Edge::Enter(id) = e else {
+            return None;
+        };
+        let n = dom.get(id).filter(|n| n.is_html("meta"))?;
+        n.attr("http-equiv")
+            .filter(|v| v.trim().eq_ignore_ascii_case("refresh"))?;
+        n.attr("content")
+    })?;
+    let (seconds, target) = refresh_parts(content)?;
+    let own = Url::parse(doc.final_url()).ok()?;
+    let url = dom.base_url(&own).join(target).ok()?;
+    let same = url[..url::Position::AfterQuery] == own[..url::Position::AfterQuery];
+    (!same && matches!(url.scheme(), "http" | "https") && seconds * 1000.0 <= within as f64)
+        .then(|| pageon_js::NavRequest::get(url.to_string(), true))
+}
+
+/// The seconds and the address of a refresh (HTML's "shared declarative refresh steps"), if it
+/// has an address: `0; url=/next`, `3,'/next'`.
+fn refresh_parts(content: &str) -> Option<(f64, &str)> {
+    let s = content.trim_start();
+    let digits = s.find(|c: char| !c.is_ascii_digit()).unwrap_or(s.len());
+    let seconds = s[..digits].parse().unwrap_or(0.0);
+    let rest = s[digits..].trim_start_matches(|c: char| c.is_ascii_digit() || c == '.');
+    if digits == 0 && !s.starts_with('.') || !rest.starts_with([';', ',', ' ', '\t', '\n']) {
+        return None;
+    }
+    let rest = rest.trim_start();
+    let rest = rest.strip_prefix([';', ',']).unwrap_or(rest).trim_start();
+    let named = rest
+        .get(..3)
+        .filter(|k| k.eq_ignore_ascii_case("url"))
+        .and_then(|_| rest[3..].trim_start().strip_prefix('='))
+        .map(str::trim_start);
+    let url = named.unwrap_or(rest);
+    let url = match url.chars().next() {
+        Some(q @ ('"' | '\'')) => url[1..].split(q).next().unwrap_or_default(),
+        _ => url,
+    };
+    let url = url.trim();
+    (!url.is_empty()).then_some((seconds, url))
 }
 
 fn strip(doc: &mut Document) {
@@ -450,7 +543,11 @@ pub(crate) fn fetch(
     start: Start<'_>,
 ) -> Result<Loaded, LoadError> {
     let started = env.now_ms()?;
-    let url = to_url(input)?;
+    // A frame has addresses a tab does not take (`data:`, `blob:`).
+    let url = match url::Url::parse(input) {
+        Ok(url) if start.parent.is_some() => url,
+        _ => to_url(input)?,
+    };
     if url.scheme() == "file"
         && !options.allow_files
         && start.parent.is_none()
@@ -459,7 +556,24 @@ pub(crate) fn fetch(
         return Err(LoadError::LocalFilesOff(url.to_string()));
     }
     let mut req = match (start.parent, start.initiator) {
-        (Some(p), _) => FetchRequest::subresource(url, Dest::Frame, p.clone()),
+        (Some(p), None) => FetchRequest::subresource(url, Dest::Frame, p.clone()),
+        // For the document that asked; the policy of the one around the frame says what may be
+        // in it.
+        (Some(p), Some((client, nav))) => {
+            let by = Client {
+                same_site_ancestors: p.same_site_ancestors && client.same_site_ancestors,
+                policies: p.policies.clone(),
+                ..client.clone()
+            };
+            let mut r = FetchRequest::subresource(url, Dest::Frame, by);
+            r.method.clone_from(&nav.method);
+            r.body.clone_from(&nav.body);
+            if let Some(ct) = &nav.content_type {
+                r.headers.push(("content-type".into(), ct.clone()));
+            }
+            r.form = nav.form.then(|| client.policies.clone());
+            r
+        }
         (None, Some((client, nav))) => {
             let mut r = FetchRequest::navigate(url);
             r.method.clone_from(&nav.method);
@@ -468,7 +582,7 @@ pub(crate) fn fetch(
                 r.headers.push(("content-type".into(), ct.clone()));
             }
             r.client = Some(client.clone());
-            r.form = nav.form;
+            r.form = nav.form.then(|| client.policies.clone());
             r
         }
         (None, None) => FetchRequest::navigate(url),
@@ -512,9 +626,10 @@ pub(crate) fn fetch(
     };
     if options.bypass_csp {
         client.policies.bypass();
-    } else if url.as_str() == "about:blank"
-        && let Some((by, _)) = start.initiator
+    } else if matches!(url.scheme(), "about" | "data" | "blob")
+        && let Some(by) = start.initiator.map(|(by, _)| by).or(start.parent)
     {
+        // Made of what its maker gave: under the same policies.
         client.policies = by.policies.copy();
     }
     client
@@ -583,7 +698,14 @@ pub(crate) fn fetch(
         _ => None,
     };
     if attachment || (!html && converted.is_none()) {
-        if start.parent.is_none() && url.scheme() != "file" {
+        // What a browser shows in a frame though it is no page.
+        let shown = ["image/", "video/", "audio/", "text/"]
+            .iter()
+            .any(|t| essence.starts_with(t))
+            || essence.ends_with("json")
+            || essence.ends_with("xml");
+        let file = start.parent.is_none() || attachment || !shown;
+        if file && url.scheme() != "file" {
             return Ok(Loaded::Download(crate::Download {
                 handle: String::new(),
                 filename: download_name(disposition, &url),
@@ -596,6 +718,9 @@ pub(crate) fn fetch(
             return Err(LoadError::UnsupportedFile(url.to_string(), essence));
         }
         return Err(LoadError::UnsupportedContentType(essence));
+    }
+    if let Some(commit) = start.commit {
+        commit();
     }
     if start.parent.is_none()
         && let Some(place) = start.place

@@ -18,6 +18,10 @@ use crate::{Document, LoadOptions};
 pub(crate) struct Page {
     pub(crate) frames: Rc<RefCell<pageon_js::frames::Frames>>,
     pub(crate) engines: RefCell<std::collections::BTreeMap<String, Rc<RefCell<pageon_js::Engine>>>>,
+    /// Files at the addresses of frames, until the tab takes them.
+    pub(crate) downloads: RefCell<Vec<crate::Download>>,
+    /// How many frame documents were loaded so far.
+    loads: std::cell::Cell<u32>,
 }
 
 impl std::fmt::Debug for Page {
@@ -28,17 +32,30 @@ impl std::fmt::Debug for Page {
     }
 }
 
-/// Rounds of message delivery between engines after one action.
+/// Rounds of message delivery between tabs after one action.
 pub(crate) const MAX_PUMP: usize = 16;
+/// Turns the engines of a page take before their clocks no longer wait for messages.
+const MAX_TURNS: usize = 1024;
+/// How often an engine whose time is over gets more to answer a message.
+const MAX_MORE: usize = 16;
+
+/// Until when each engine settles, by its number, on its own clock.
+pub(crate) type Ends = std::collections::BTreeMap<u64, f64>;
 
 impl Page {
     /// A page whose top-level document is being loaded.
     pub(crate) fn new(place: Option<&pageon_js::windows::Place>) -> Self {
         let frames = pageon_js::frames::Frames::new("null");
-        frames.borrow_mut().windows = place.map(|p| (p.windows.clone(), p.id));
+        {
+            let mut f = frames.borrow_mut();
+            f.windows = place.map(|p| (p.windows.clone(), p.id));
+            f.wants = true;
+        }
         Self {
             frames,
             engines: RefCell::default(),
+            downloads: RefCell::default(),
+            loads: std::cell::Cell::default(),
         }
     }
 
@@ -56,40 +73,290 @@ impl Page {
         }
     }
 
-    /// Settles every engine once (within `window` ms), then delivers the messages between them.
-    pub(crate) fn settle(&self, env: &dyn Env, window: f64) {
-        let mut left: Vec<_> = self.engines.borrow().values().cloned().collect();
-        // An engine takes its messages as it settles: they are taken as they were sent.
-        while let Some((i, _)) = left
-            .iter()
-            .enumerate()
-            .min_by_key(|(_, e)| e.borrow().first_mail().unwrap_or(usize::MAX))
-        {
-            left.remove(i).borrow_mut().settle(window, env);
-        }
-        self.pump(env, window);
+    /// Settles `engines`, each until its end in `ends` (`window` ms from now for one without),
+    /// and those that get messages from them. A clock stands still while a message or a frame is
+    /// on its way. Whether a frame has to load first.
+    pub(crate) fn settle(
+        &self,
+        env: &dyn Env,
+        ends: &mut Ends,
+        window: f64,
+        engines: Vec<Rc<RefCell<pageon_js::Engine>>>,
+    ) -> bool {
+        self.hold(true);
+        self.turns(env, ends, window, engines);
+        self.hold(false);
+        self.frames.borrow().wants
     }
 
-    /// Delivers messages between engines: every engine with mail settles (within `window`
-    /// ms), the one whose message was sent first before the others, until none has mail or
-    /// [`MAX_PUMP`] rounds have run.
-    pub(crate) fn pump(&self, env: &dyn Env, window: f64) {
-        for _ in 0..MAX_PUMP {
-            self.frames.borrow_mut().drop_undeliverable();
-            let mut engines: Vec<_> = self
+    /// Settles `engine` for `window` ms; its clock heeds the requests of the others.
+    fn run_one(&self, engine: &Rc<RefCell<pageon_js::Engine>>, env: &dyn Env, window: f64) {
+        let others = (self.all().iter())
+            .filter(|e| !Rc::ptr_eq(e, engine))
+            .flat_map(|e| e.borrow().tickets())
+            .collect();
+        self.frames.borrow_mut().others = others;
+        engine.borrow_mut().settle(window, env);
+    }
+
+    /// The page's engines.
+    pub(crate) fn all(&self) -> Vec<Rc<RefCell<pageon_js::Engine>>> {
+        self.engines.borrow().values().cloned().collect()
+    }
+
+    /// Whether event loops return for frames to load and messages to pass on.
+    pub(crate) fn hold(&self, on: bool) {
+        self.frames.borrow_mut().pauses = on;
+    }
+
+    /// Gives every engine at least `window` ms from now: frames came in, and the documents
+    /// go on with them.
+    fn more(&self, ends: &mut Ends, window: f64) {
+        for e in self.all() {
+            let e = e.borrow();
+            let end = ends.entry(e.id()).or_insert(0.0);
+            *end = end.max(e.now() + window);
+        }
+    }
+
+    fn turns(
+        &self,
+        env: &dyn Env,
+        ends: &mut Ends,
+        window: f64,
+        mut left: Vec<Rc<RefCell<pageon_js::Engine>>>,
+    ) {
+        let mut more = MAX_MORE;
+        for _ in 0..MAX_TURNS {
+            {
+                let mut f = self.frames.borrow_mut();
+                if f.pauses && f.wants {
+                    return;
+                }
+                f.drop_undeliverable();
+            }
+            // Messages are taken in the order they were sent, before answers.
+            let all = self.all();
+            let mail = all
+                .iter()
+                .filter_map(|e| Some((e.borrow().first_mail()?, e)));
+            let mail = mail.min_by_key(|(first, _)| *first).map(|(_, e)| e);
+            if let Some(engine) = mail.or_else(|| all.iter().find(|e| e.borrow().has_answers())) {
+                let (id, now) = {
+                    let e = engine.borrow();
+                    (e.id(), e.now())
+                };
+                let end = ends.entry(id).or_insert(now + window);
+                // What it does about them takes time too, when its own is over.
+                if *end <= now && more > 0 {
+                    more -= 1;
+                    *end = now + window;
+                }
+                self.run_one(engine, env, 0.0);
+                // A wait for the network is not time the page had.
+                *end += engine.borrow().now() - now;
+                if !left.iter().any(|l| Rc::ptr_eq(l, engine)) {
+                    left.push(engine.clone());
+                }
+                continue;
+            }
+            // The last to come first: a page waits for its frames more than they for it.
+            let Some(engine) = left.last().cloned() else {
+                return;
+            };
+            if !self.until(&engine, env, ends, window) {
+                left.retain(|l| !Rc::ptr_eq(l, &engine));
+            }
+        }
+        // They talk without end: the clocks no longer wait for it.
+        self.hold(false);
+        for engine in &left {
+            self.until(engine, env, ends, window);
+        }
+    }
+
+    /// Settles one engine until its end. Whether it stopped before that.
+    fn until(
+        &self,
+        engine: &Rc<RefCell<pageon_js::Engine>>,
+        env: &dyn Env,
+        ends: &mut Ends,
+        window: f64,
+    ) -> bool {
+        let (id, now) = {
+            let e = engine.borrow();
+            (e.id(), e.now())
+        };
+        let end = *ends.entry(id).or_insert(now + window);
+        self.run_one(engine, env, (end - now).max(0.0));
+        engine.borrow().held()
+    }
+
+    /// Settles every engine for `window` ms while another tab is used: frames the page wants
+    /// load when its own tab goes on.
+    pub(crate) fn look(&self, env: &dyn Env, window: f64) {
+        self.turns(env, &mut Ends::new(), window, self.all());
+    }
+
+    /// Ends the documents in the window `context` and in the frames below it.
+    fn leave(&self, context: u32, env: &dyn Env) {
+        let gone: Vec<(u32, u64, Option<usize>)> = {
+            let f = self.frames.borrow();
+            (0..f.entries.len())
+                .filter_map(|i| u32::try_from(i).ok())
+                .filter(|&c| c == context || f.inside(c, context))
+                .map(|c| (c, f.entries[c as usize].engine, f.entries[c as usize].realm))
+                .collect()
+        };
+        for (c, engine, realm) in gone {
+            let runs = self
                 .engines
                 .borrow()
                 .values()
-                .filter_map(|e| Some((e.borrow().first_mail()?, e.clone())))
-                .collect();
-            if engines.is_empty() {
-                break;
+                .find(|e| e.borrow().id() == engine)
+                .cloned();
+            if let (Some(e), Some(realm)) = (runs, realm) {
+                e.borrow_mut().end_document(realm, env);
             }
-            engines.sort_by_key(|(first, _)| *first);
-            for (_, e) in engines {
-                e.borrow_mut().settle(window, env);
+            let mut f = self.frames.borrow_mut();
+            f.leave(c);
+            let e = &mut f.entries[c as usize];
+            if c == context {
+                e.before = realm.map(|r| (engine, r));
+            } else {
+                e.parent = None;
+                e.owner = None;
+                e.name.clear();
             }
         }
+    }
+
+    /// Ends the frames whose `<iframe>` is no longer in its document.
+    fn prune(&self, doc: &mut Document, env: &dyn Env) {
+        let (kept, gone): (Vec<Frame>, Vec<Frame>) =
+            (doc.frames.drain(..)).partition(|f| doc.dom.is_connected(f.owner));
+        doc.frames = kept;
+        for f in gone {
+            self.leave(f.context, env);
+            if let Some(e) = self.frames.borrow_mut().entries.get_mut(f.context as usize) {
+                e.parent = None;
+                e.owner = None;
+                e.name.clear();
+            }
+        }
+        for f in &mut doc.frames {
+            if let Some(d) = f.document.as_deref_mut() {
+                self.prune(d, env);
+            }
+        }
+    }
+
+    /// The window of the frame that `owner`, an `<iframe>` of the document `parent`, holds.
+    fn context_of(&self, parent: u32, owner: NodeId) -> Option<u32> {
+        let f = self.frames.borrow();
+        let i = f
+            .entries
+            .iter()
+            .position(|e| e.owner == Some(owner) && e.parent == Some(parent))?;
+        u32::try_from(i).ok()
+    }
+
+    /// The window of the frame of an `<iframe>`, made if there is none. One that fails to load
+    /// keeps it, as browsers show an error page there.
+    fn window_for(
+        &self,
+        doc: &Document,
+        owner: NodeId,
+        parent: u32,
+        origin: String,
+        window: pageon_layout::Viewport,
+    ) -> u32 {
+        if let Some(c) = self.context_of(parent, owner) {
+            self.frames.borrow_mut().entries[c as usize].window = Some(window);
+            return c;
+        }
+        let name = doc.dom().get(owner).and_then(|n| n.attr("name"));
+        self.frames.borrow_mut().add(pageon_js::frames::FrameEntry {
+            parent: Some(parent),
+            owner: Some(owner),
+            shadow: doc.dom().tree_scope(owner).is_some(),
+            name: name.unwrap_or_default().to_string(),
+            origin,
+            engine: 0,
+            realm: None,
+            before: None,
+            window: Some(window),
+            outside: None,
+        })
+    }
+
+    /// Where a frame sends the tab, if one does.
+    fn tab_goes(&self) -> Option<By> {
+        let mut f = self.frames.borrow_mut();
+        let i = f.going.iter().position(|g| g.to == 0)?;
+        let g = f.going.remove(i);
+        Some((g.client, g.request))
+    }
+
+    /// Which frames are asked to go somewhere: where each is in the document, and who asked.
+    fn asks(&self, root: &mut Document) -> Vec<(Vec<usize>, Ask)> {
+        fn walk(
+            doc: &mut Document,
+            path: &mut Vec<usize>,
+            tree: &mut pageon_js::frames::Frames,
+            out: &mut Vec<(Vec<usize>, Ask)>,
+        ) {
+            let context = doc.context;
+            for (i, f) in doc.frames.iter_mut().enumerate() {
+                path.push(i);
+                let sent = tree.going.iter().position(|g| g.to == f.context);
+                let sent = sent.map(|i| tree.going.remove(i));
+                let source = (context, f.owner);
+                let named = tree.sources.iter().position(|s| *s == source);
+                let named = named.map(|i| tree.sources.remove(i)).is_some();
+                let itself = f.document.as_deref_mut().and_then(|d| {
+                    let live = d.live.as_ref();
+                    let asked = live
+                        .and_then(|l| l.engine.borrow_mut().take_navigation(l.realm))
+                        .or(d.js.navigation.take())?;
+                    Some((d.client.clone()?, asked))
+                });
+                let by = sent.map(|g| (g.client, g.request)).or(itself);
+                if let Some(by) = by {
+                    out.push((path.clone(), Some(by)));
+                } else if named {
+                    out.push((path.clone(), None));
+                } else if let Some(d) = f.document.as_deref_mut() {
+                    walk(d, path, tree, out);
+                }
+                path.pop();
+            }
+        }
+        let mut out = Vec::new();
+        let mut tree = self.frames.borrow_mut();
+        walk(root, &mut Vec::new(), &mut tree, &mut out);
+        // Sources of new frames, and requests for windows that are gone.
+        tree.sources.clear();
+        tree.going.clear();
+        out
+    }
+
+    /// Tells the page that its frames are sent on too often.
+    fn too_many(&self, root: &Document) {
+        if let Some(live) = &root.live {
+            live.engine.borrow_mut().report_in(
+                live.realm,
+                pageon_js::PageErrorKind::Load,
+                format!("a page loads at most {MAX_LOADS} addresses into its frames at a time"),
+                root.final_url.clone(),
+            );
+        }
+    }
+
+    /// Delivers the messages that wait between engines, and their answers; each engine that
+    /// gets one settles within `window` ms.
+    pub(crate) fn pump(&self, env: &dyn Env, window: f64) {
+        self.turns(env, &mut Ends::new(), window, Vec::new());
     }
 }
 
@@ -171,9 +438,35 @@ pub struct Frame {
     pub(crate) origin: String,
     pub(crate) state: FrameState,
     pub(crate) document: Option<Box<Document>>,
+    /// Its window in the page's tree.
+    pub(crate) context: u32,
+    /// Which load of the page put the document there.
+    pub(crate) load: u32,
+    /// Its `<iframe>` got `load`.
+    told: bool,
+    /// Its document was looked at for a refresh.
+    looked: bool,
 }
 
 impl Frame {
+    fn failed(owner: NodeId, url: String, parent_origin: &str, why: &str) -> Self {
+        Self {
+            owner,
+            origin: if url.starts_with("about:") {
+                parent_origin.to_string()
+            } else {
+                origin_of(&url)
+            },
+            url,
+            state: FrameState::Failed(why.to_string()),
+            document: None,
+            context: 0,
+            load: 0,
+            told: false,
+            looked: false,
+        }
+    }
+
     /// The `<iframe>` element in the parent document.
     pub fn owner(&self) -> NodeId {
         self.owner
@@ -216,7 +509,7 @@ pub(crate) fn origin_of(url: &str) -> String {
 
 /// The `<iframe>` elements of a document in shadow-including tree order: those in open and
 /// closed shadow trees load too, as in browsers (not inside `<template>`).
-fn iframes(doc: &Document) -> Vec<NodeId> {
+fn iframes(dom: &pageon_dom::Dom) -> Vec<NodeId> {
     fn walk(dom: &pageon_dom::Dom, from: NodeId, out: &mut Vec<NodeId>) {
         for e in dom.traverse(from) {
             if let Edge::Enter(id) = e {
@@ -229,27 +522,100 @@ fn iframes(doc: &Document) -> Vec<NodeId> {
             }
         }
     }
-    let dom = doc.dom();
     let mut out = Vec::new();
     walk(dom, dom.root(), &mut out);
     out
 }
 
+/// What a document gives the frames in it.
+#[derive(Clone)]
+struct Around {
+    /// Its origin and base address, which `srcdoc` and `about:blank` frames have too.
+    origin: String,
+    base: Option<Url>,
+    /// Who asks for its frames.
+    client: Option<Client>,
+    /// Its address and those of the documents around it (to refuse a page inside itself).
+    chain: Vec<String>,
+    context: u32,
+    /// How deep its frames are.
+    depth: usize,
+}
+
+impl Around {
+    fn top(root: &Document) -> Self {
+        let base = Url::parse(root.final_url()).ok();
+        Self {
+            origin: origin_of(root.final_url()),
+            client: root
+                .client
+                .clone()
+                .or_else(|| base.as_ref().map(Client::top)),
+            base,
+            chain: vec![root.final_url().to_string()],
+            context: root.context,
+            depth: 1,
+        }
+    }
+
+    /// The same for the document of `f`, a frame of `parent`.
+    fn inside(&self, parent: &Document, f: &Frame, child: &Document) -> Self {
+        let inherits = f.url.starts_with("about:");
+        let base = if inherits {
+            self.base.clone()
+        } else {
+            Url::parse(&f.url).ok()
+        };
+        let client = child.client.clone().or_else(|| {
+            let sandbox = parent.dom().get(f.owner).and_then(|n| n.attr("sandbox"));
+            let own = self.client.as_ref()?;
+            let c = if inherits {
+                own.clone()
+            } else {
+                own.frame(base.as_ref()?)
+            };
+            Some(c.sandboxed(sandbox))
+        });
+        let mut chain = self.chain.clone();
+        chain.push(child.final_url().to_string());
+        Self {
+            origin: f.origin.clone(),
+            base,
+            client,
+            chain,
+            context: child.context,
+            depth: self.depth + 1,
+        }
+    }
+}
+
+/// What loading frames needs.
+#[derive(Clone, Copy)]
+struct Loading<'a> {
+    env: Option<&'a dyn Env>,
+    net: &'a Rc<RefCell<Net>>,
+    options: &'a LoadOptions,
+    page: Option<&'a Page>,
+}
+
+/// A document that sends a frame to another address, and where to.
+type By = (Client, pageon_js::NavRequest);
+
 /// Sends the requests for these `<iframe>`s' documents side by side, ahead of the loads that
 /// take their answers one frame at a time: the frames of a document then cost the slowest
 /// one's wait, not the sum. One frame gains nothing from going early.
-fn send_ahead(doc: &Document, owners: &[NodeId], parent: &Parent<'_>, loading: Loading<'_>) {
-    let (Some(env), Some(client)) = (loading.env, parent.client) else {
+fn send_ahead(doc: &Document, owners: &[NodeId], around: &Around, loading: Loading<'_>) {
+    let (Some(env), Some(client)) = (loading.env, &around.client) else {
         return;
     };
-    let base = parent.base.map(|b| doc.dom().base_url(b));
+    let base = around.base.as_ref().map(|b| doc.dom().base_url(b));
     let reqs: Vec<FetchRequest> = owners
         .iter()
         .filter_map(|&o| doc.dom().get(o))
         .filter(|n| n.attr("srcdoc").is_none())
         .filter_map(|n| base.as_ref()?.join(n.attr("src")?.trim()).ok())
         .filter(|u| matches!(u.scheme(), "http" | "https"))
-        .filter(|u| !parent.chain.iter().any(|c| c == u.as_str()))
+        .filter(|u| !around.chain.iter().any(|c| c == u.as_str()))
         .take(MAX_FRAMES)
         .map(|u| {
             let mut r = FetchRequest::subresource(u, Dest::Frame, client.clone());
@@ -265,280 +631,169 @@ fn send_ahead(doc: &Document, owners: &[NodeId], parent: &Parent<'_>, loading: L
     }
 }
 
-/// Loads the frames of `root` that are not loaded yet, and their frames, level by level. With a `page` (a load whose
-/// scripts run), each frame is placed in the page's frame tree and its scripts run in the
-/// engine of its origin; afterwards scriptless documents of an origin that runs scripts join
-/// its engine, `load` fires at each `<iframe>`, and messages are delivered.
-pub(crate) fn load_all(
-    root: &mut Document,
-    env: Option<&dyn Env>,
-    net: &Rc<RefCell<Net>>,
-    options: LoadOptions,
-    page: Option<&Page>,
-) {
-    let mut count = root.frames.len();
-    // Each document with its ancestor URLs (to refuse recursive frames), the origin and base
-    // URL it has (inherited by `srcdoc` and `about:blank` documents), and the client its frames
-    // are requested by.
-    let origin = origin_of(root.final_url());
-    let base = Url::parse(root.final_url()).ok();
-    let client = root
-        .client
-        .clone()
-        .or_else(|| base.as_ref().map(Client::top));
-    type Level<'d> = Vec<(
-        &'d mut Document,
-        Vec<String>,
-        String,
-        Option<Url>,
-        Option<Client>,
-    )>;
-    let mut level: Level<'_> = vec![(root, Vec::new(), origin, base, client)];
-    for depth in 1..=MAX_DEPTH + 1 {
-        let mut next = Vec::new();
-        for (doc, ancestors, parent_origin, base, client) in level {
-            let mut chain = ancestors.clone();
-            chain.push(doc.final_url().to_string());
-            let parent_context = doc.context;
-            let mut frames = Vec::new();
-            let had = doc.frames.len();
+/// Loads the frames of an HTML string: `srcdoc` ones; those with an address fail.
+pub(crate) fn load_inline(root: &mut Document) {
+    let (net, options) = (Rc::default(), LoadOptions::default());
+    let loading = Loading {
+        env: None,
+        net: &net,
+        options: &options,
+        page: None,
+    };
+    let around = Around::top(root);
+    load_new(root, &around, &mut 0, loading);
+}
+
+fn count(doc: &Document) -> usize {
+    doc.frames
+        .iter()
+        .map(|f| 1 + f.document.as_deref().map_or(0, count))
+        .sum()
+}
+
+/// Loads the frames of `doc` that are not loaded yet, then those in its frames. `all` counts
+/// the frames of the page. Whether there were any.
+fn load_new(doc: &mut Document, around: &Around, all: &mut usize, loading: Loading<'_>) -> bool {
+    if around.depth > MAX_DEPTH + 1 {
+        return false;
+    }
+    let owners: Vec<NodeId> = iframes(doc.dom())
+        .into_iter()
+        .filter(|&owner| {
             // An empty frame the engine made as a script asked is all there is to it.
-            let owners: Vec<NodeId> = iframes(doc)
-                .into_iter()
-                .filter(|&owner| {
-                    let made = page.is_some_and(|p| {
-                        p.frames
-                            .borrow()
-                            .entries
-                            .iter()
-                            .any(|e| e.owner == Some(owner) && e.parent == Some(parent_context))
-                    });
-                    !(made && pageon_js::frames::blank(doc.dom(), owner))
-                        && doc.frames.iter().all(|f| f.owner != owner)
-                })
-                .collect();
-            send_ahead(
-                doc,
-                &owners,
-                &Parent {
-                    origin: &parent_origin,
-                    base: base.as_ref(),
-                    client: client.as_ref(),
-                    chain: &chain,
-                    context: parent_context,
-                },
-                Loading {
-                    env,
-                    net,
-                    options: &options,
-                    page,
-                },
-            );
-            for owner in owners {
-                frames.push(load_one(
-                    doc,
-                    owner,
-                    &Parent {
-                        origin: &parent_origin,
-                        base: base.as_ref(),
-                        client: client.as_ref(),
-                        chain: &chain,
-                        context: parent_context,
-                    },
-                    depth,
-                    &mut count,
-                    Loading {
-                        env,
-                        net,
-                        options: &options,
-                        page,
-                    },
-                ));
-            }
-            doc.frames.extend(frames);
-            let sandboxes: Vec<Option<String>> = doc
-                .frames
-                .iter()
-                .skip(had)
-                .map(|f| {
-                    doc.dom()
-                        .get(f.owner)
-                        .and_then(|n| n.attr("sandbox"))
-                        .map(str::to_string)
-                })
-                .collect();
-            for (f, sandbox) in doc.frames.iter_mut().skip(had).zip(sandboxes) {
-                let inherits = f.url.starts_with("about:");
-                let child_base = if inherits {
-                    base.clone()
-                } else {
-                    Url::parse(&f.url).ok()
-                };
-                let child_origin = f.origin.clone();
-                let child_client = if inherits {
-                    client.clone()
-                } else {
-                    match (&client, &child_base) {
-                        (Some(c), Some(u)) => Some(c.frame(u)),
-                        _ => None,
-                    }
-                }
-                .map(|c| c.sandboxed(sandbox.as_deref()));
-                if let Some(child) = f.document.as_deref_mut() {
-                    let child_client = child.client.clone().or(child_client);
-                    next.push((child, chain.clone(), child_origin, child_base, child_client));
-                }
-            }
+            let made = loading
+                .page
+                .is_some_and(|p| p.context_of(around.context, owner).is_some());
+            !(made && pageon_js::frames::blank(doc.dom(), owner))
+                && doc.frames.iter().all(|f| f.owner != owner)
+        })
+        .collect();
+    send_ahead(doc, &owners, around, loading);
+    let mut any = !owners.is_empty();
+    for owner in owners {
+        *all += 1;
+        let frame = if *all > MAX_FRAMES {
+            Some(Err("frame limit"))
+        } else {
+            load_one(doc, owner, around, None, loading).map(Ok)
+        };
+        let frame = frame.map(|f| {
+            f.unwrap_or_else(|why| {
+                Frame::failed(owner, address(doc, owner, around), &around.origin, why)
+            })
+        });
+        doc.frames.extend(frame);
+    }
+    // Only now, so the frames of one document are asked for together.
+    let inner: Vec<Option<Around>> = doc
+        .frames
+        .iter()
+        .map(|f| Some(around.inside(doc, f, f.document()?)))
+        .collect();
+    for (f, inner) in doc.frames.iter_mut().zip(inner) {
+        if let (Some(child), Some(inner)) = (f.document.as_deref_mut(), inner) {
+            any |= load_new(child, &inner, all, loading);
         }
-        if next.is_empty() {
-            break;
-        }
-        level = next;
+    }
+    any
+}
+
+/// The address an `<iframe>` names, against the base address of its document.
+fn address(doc: &Document, owner: NodeId, around: &Around) -> String {
+    let n = doc.dom().get(owner);
+    let attr = |k: &str| n.and_then(|n| n.attr(k)).map(str::trim);
+    if attr("srcdoc").is_some() {
+        return "about:srcdoc".into();
+    }
+    let Some(src) = attr("src").filter(|s| !s.is_empty()) else {
+        return "about:blank".into();
+    };
+    let base = around.base.as_ref().map(|b| doc.dom().base_url(b));
+    match base.and_then(|b| b.join(src).ok()) {
+        // Its code is not run: such addresses are used to say "empty".
+        Some(u) if u.scheme() == "javascript" => "about:blank".into(),
+        Some(u) => u.to_string(),
+        None => src.to_string(),
     }
 }
 
-/// Where a frame is loaded from: its parent's origin, base URL, client, ancestor URLs and
-/// context.
-struct Parent<'a> {
-    origin: &'a String,
-    base: Option<&'a Url>,
-    client: Option<&'a Client>,
-    chain: &'a [String],
-    context: u32,
-}
-
-/// What loading frames needs.
-#[derive(Clone, Copy)]
-struct Loading<'a> {
-    env: Option<&'a dyn Env>,
-    net: &'a Rc<RefCell<Net>>,
-    options: &'a LoadOptions,
-    page: Option<&'a Page>,
-}
-
-/// Loads the frame of one `<iframe>` of `doc` (`src` through the network, `srcdoc` and
-/// `about:blank` inline), within the depth and count limits.
+/// Loads the document of one `<iframe>` of `doc`: where `by` sends it, or its `srcdoc` or
+/// `src`. `None`: the address was a file, which the tab keeps; the frame stays as it is.
 fn load_one(
     doc: &Document,
     owner: NodeId,
-    p: &Parent<'_>,
-    depth: usize,
-    count: &mut usize,
+    around: &Around,
+    by: Option<&By>,
     loading: Loading<'_>,
-) -> Frame {
-    let (parent_origin, base, client, chain, parent_context) =
-        (p.origin, p.base, p.client, p.chain, p.context);
+) -> Option<Frame> {
     let Loading {
         env,
         net,
         options,
         page,
     } = loading;
-    let options = options.clone();
+    let url = by.map_or_else(|| address(doc, owner, around), |(_, r)| r.url.clone());
+    if around.depth > MAX_DEPTH {
+        let why = "frame nesting limit";
+        return Some(Frame::failed(owner, url, &around.origin, why));
+    }
     let attr = |k: &str| {
         doc.dom()
             .get(owner)
             .and_then(|n| n.attr(k))
             .map(str::to_string)
     };
-    let fail = |url: String, why: &str| Frame {
-        owner,
-        origin: if url.starts_with("about:") {
-            parent_origin.clone()
-        } else {
-            origin_of(&url)
-        },
-        url,
-        state: FrameState::Failed(why.to_string()),
-        document: None,
-    };
-    let srcdoc = attr("srcdoc");
-    let src = attr("src")
-        .map(|s| s.trim().to_string())
-        .filter(|s| !s.is_empty());
-    // Against the parent document's base URL (`<base href>`).
-    let frame_base = base.map(|b| doc.dom().base_url(b));
-    let resolved = src.as_deref().map(|s| {
-        frame_base
-            .as_ref()
-            .and_then(|b| b.join(s).ok())
-            .map(|u| u.to_string())
-    });
-    let url = match (&srcdoc, &resolved) {
-        (Some(_), _) => "about:srcdoc".to_string(),
-        (None, Some(Some(u))) => u.clone(),
-        (None, Some(None)) => src.clone().unwrap_or_default(),
-        (None, None) => "about:blank".to_string(),
-    };
-    if depth > MAX_DEPTH {
-        return fail(url, "frame nesting limit");
-    }
-    if *count >= MAX_FRAMES {
-        return fail(url, "frame limit");
-    }
-    *count += 1;
-    let inherits = srcdoc.is_some() || url == "about:blank";
+    // `srcdoc` and `about:blank`: a document of who asked for it.
+    let inherits = url.starts_with("about:");
+    let asked = by.map(|(c, _)| c).or(around.client.as_ref());
     let sandbox = attr("sandbox");
     // A sandbox without `allow-same-origin` (its own or an ancestor's): opaque.
-    let opaque = client.is_some_and(|c| c.clone().sandboxed(sandbox.as_deref()).opaque());
-    // The frame's place in the page's tree; one that fails keeps its window, as browsers show
-    // an error page there.
-    // A frame a script already gave a window keeps its place (its `about:blank` document
-    // is replaced by the one loaded now).
-    let window = doc.layout().frame_window(owner);
-    let context = page.map(|p| {
-        let mut entry = pageon_js::frames::FrameEntry {
-            parent: Some(parent_context),
-            owner: Some(owner),
-            shadow: doc.dom().tree_scope(owner).is_some(),
-            name: doc
-                .dom()
-                .get(owner)
-                .and_then(|n| n.attr("name"))
-                .unwrap_or_default()
-                .to_string(),
-            origin: if opaque {
-                "null".into()
-            } else if inherits {
-                parent_origin.clone()
-            } else {
-                origin_of(&url)
-            },
-            engine: 0,
-            realm: None,
-            before: None,
-            window: Some(window),
-            outside: None,
-        };
-        let mut f = p.frames.borrow_mut();
-        let at = f
-            .entries
-            .iter()
-            .position(|e| e.owner == Some(owner) && e.parent == Some(parent_context));
-        match at {
-            Some(i) => {
-                let old = &f.entries[i];
-                entry.before = old.realm.map(|r| (old.engine, r));
-                f.entries[i] = entry;
-                u32::try_from(i).unwrap_or(u32::MAX)
-            }
-            None => f.add(entry),
+    let opaque = around
+        .client
+        .clone()
+        .is_some_and(|c| c.sandboxed(sandbox.as_deref()).opaque());
+    let origin = |url: &str| {
+        if opaque {
+            "null".into()
+        } else if !inherits {
+            origin_of(url)
+        } else if let Some((c, _)) = by {
+            c.origin().ascii_serialization()
+        } else {
+            around.origin.clone()
         }
+    };
+    let window = doc.layout().frame_window(owner);
+    let context = page.map(|p| p.window_for(doc, owner, around.context, origin(&url), window));
+    let commit = || {
+        if let (Some(p), Some(c), Some(env)) = (page, context, env) {
+            p.leave(c, env);
+        }
+    };
+    let delegate_tools = attr("allow").is_some_and(|a| {
+        a.split(';')
+            .any(|d| d.split_whitespace().next() == Some("tools"))
     });
     let start = crate::load::Start {
-        parent: client,
+        parent: around.client.as_ref(),
+        initiator: by.map(|(c, r)| (c, r)),
         page: page.zip(context),
         sandbox: sandbox.as_deref(),
+        delegate_tools,
+        commit: Some(&commit),
         ..Default::default()
     };
     let loaded = if inherits {
-        let html = srcdoc.clone().unwrap_or_default();
-        match (env, &client, page) {
-            (Some(env), Some(parent), Some(_)) if options.scripts => crate::load::inline(
+        let html = attr("srcdoc")
+            .filter(|_| url == "about:srcdoc")
+            .unwrap_or_default();
+        commit();
+        match (env, asked, page) {
+            (Some(env), Some(asked), Some(_)) if options.scripts => crate::load::inline(
                 &html,
                 &url,
-                parent_origin,
-                parent,
+                &origin(&url),
+                asked,
                 env,
                 net,
                 options.clone(),
@@ -547,123 +802,249 @@ fn load_one(
             .map_err(|e| e.to_string()),
             _ => Ok(crate::parse_without_frames(&html, &url)),
         }
-    } else if chain.contains(&url) {
+    } else if around.chain.contains(&url) {
         Err("recursive frame".to_string())
-    } else if !(url.starts_with("http://")
-        || url.starts_with("https://")
-        || url.starts_with("file:"))
+    } else if !["http:", "https:", "file:", "data:", "blob:"]
+        .iter()
+        .any(|s| url.starts_with(s))
     {
         Err(format!("unsupported frame URL {url}"))
-    } else if let (Some(env), Some(client)) = (env, &client) {
-        let delegate_tools = attr("allow").is_some_and(|a| {
-            a.split(';')
-                .any(|d| d.split_whitespace().next() == Some("tools"))
-        });
-        let start = crate::load::Start {
-            parent: Some(client),
-            delegate_tools,
-            ..start
-        };
+    } else if let (Some(env), Some(_)) = (env, &around.client) {
         match crate::load::fetch(&url, env, net, options.clone(), start) {
             Ok(crate::load::Loaded::Page(d)) => Ok(*d),
-            Ok(crate::load::Loaded::Download(_)) => Err(DOWNLOAD.to_string()),
+            Ok(crate::load::Loaded::Download(d)) => {
+                if let Some(p) = page {
+                    p.downloads.borrow_mut().push(d);
+                }
+                // A new frame keeps its empty document.
+                if doc.frames.iter().any(|f| f.owner == owner) {
+                    return None;
+                }
+                Err(DOWNLOAD.to_string())
+            }
             Err(e) => Err(e.to_string()),
         }
     } else {
         Err("no environment to load frames".to_string())
     };
-    match loaded {
+    let mut frame = match loaded {
         Ok(mut child) => {
             child.context = context.unwrap_or(0);
             child.window.set(window);
+            let url = if inherits {
+                url
+            } else {
+                child.final_url().to_string()
+            };
             Frame {
                 owner,
-                origin: if opaque {
-                    "null".into()
-                } else if inherits {
-                    parent_origin.clone()
-                } else {
-                    origin_of(child.final_url())
-                },
-                url: if inherits {
-                    url
-                } else {
-                    child.final_url().to_string()
-                },
+                context: child.context,
+                load: 0,
+                origin: origin(&url),
+                url,
                 state: FrameState::Loaded,
                 document: Some(Box::new(child)),
+                told: false,
+                looked: false,
             }
         }
-        Err(why) => fail(url, &why),
+        Err(why) => {
+            if why != DOWNLOAD {
+                commit();
+            }
+            Frame::failed(owner, url, &around.origin, &why)
+        }
+    };
+    frame.context = context.unwrap_or(0);
+    if let Some(p) = page {
+        p.loads.set(p.loads.get() + 1);
+        frame.load = p.loads.get();
     }
+    if let (Some(p), Some(c)) = (page, context)
+        && let Some(e) = p.frames.borrow_mut().entries.get_mut(c as usize)
+    {
+        e.origin.clone_from(&frame.origin);
+    }
+    Some(frame)
 }
 
-/// After a page's frames have loaded: scriptless documents of an origin that runs scripts
-/// join its engine (so its other documents reach them), `load` fires at every
-/// `<iframe>` (deepest first), and the engines settle and deliver their messages.
-pub(crate) fn connect(
-    root: &mut Document,
-    page: &Page,
-    env: &dyn Env,
-    net: &Rc<RefCell<Net>>,
-    options: LoadOptions,
-) {
-    if root.frames.is_empty() {
-        return;
-    }
-    join(root, page, env, net, options.clone());
-    fire_loads(root, 0);
-    page.settle(env, options.settle_ms as f64);
-    crate::tab::refresh(root);
+/// Where a frame of the page is asked to go: where a document sent it, or the address its
+/// `<iframe>` names now.
+type Ask = Option<By>;
+
+/// How many times longer a page settles when frames loaded.
+const FRAME_WINDOWS: f64 = 3.0;
+/// Most frame loads of one action besides those of new frames.
+const MAX_LOADS: usize = 32;
+/// Most rounds of loading and settling after one action.
+const MAX_ROUNDS: usize = 256;
+
+/// What running a page's frames did.
+#[derive(Default)]
+pub(crate) struct Went {
+    /// A frame sends the tab to another address.
+    pub(crate) tab: Option<By>,
+    /// The frames that went to another address, by their windows.
+    pub(crate) frames: Vec<(u32, crate::MovedFrame)>,
 }
 
-/// Loads the frames of the `<iframe>`s scripts added to the top-level document after it loaded
-/// (with a `src` or `srcdoc`; `about:blank` ones get their window from the engine), as
-/// browsers load them after the script: each joins the page's frame tree (taking the place of
-/// its `about:blank` window), its scripts run, and `load` fires at its `<iframe>`; then those
-/// that these scripts added, for at most [`MAX_FRAMES`] rounds.
-pub(crate) fn load_inserted(
+/// Runs a page until its frames are loaded and it settled: loads the frames asked for (new
+/// `<iframe>`s, new sources, windows sent elsewhere) while the clock stands still, fires `load`
+/// at them, then the window's `load` it held back, then lets up to `window` ms pass in each
+/// engine (until its end in `ends`, if it has one there), from the start again after a load.
+pub(crate) fn run(
     root: &mut Document,
     page: &Page,
     env: &dyn Env,
     net: &Rc<RefCell<Net>>,
     options: &LoadOptions,
-) {
-    for _ in 0..MAX_FRAMES {
-        if !load_added(root, page, env, net, options) {
+    mut ends: Ends,
+    window: f64,
+) -> Went {
+    let loading = Loading {
+        env: Some(env),
+        net,
+        options,
+        page: Some(page),
+    };
+    let mut went = Went::default();
+    let mut left = MAX_LOADS + 1;
+    // Frames start their work when the page has done its own, and then both talk.
+    let with_frames = FRAME_WINDOWS * window.min(options.settle_ms as f64);
+    for _ in 0..MAX_ROUNDS {
+        if std::mem::take(&mut page.frames.borrow_mut().wants) {
+            crate::tab::refresh(root);
+            page.prune(root, env);
+            if let Some(by) = page.tab_goes() {
+                went.tab = Some(by);
+                break;
+            }
+            let mut any = false;
+            for (path, ask) in page.asks(root) {
+                // The one after the last is refused, and told once.
+                if left <= 1 {
+                    if left == 1 {
+                        page.too_many(root);
+                    }
+                    left = 0;
+                    break;
+                }
+                left -= 1;
+                any |= load_again(root, &path, ask, loading, &mut went);
+            }
+            let around = Around::top(root);
+            any |= load_new(root, &around, &mut count(root), loading);
+            if any {
+                join(root, page, env, net, options);
+                fire_loads(root);
+                page.more(&mut ends, with_frames);
+                continue;
+            }
+        }
+        if finish_loads(root) {
+            page.more(&mut ends, with_frames);
+            continue;
+        }
+        if page.settle(env, &mut ends, window, page.all()) {
+            continue;
+        }
+        if !ask_refresh(root, page, options) {
             break;
         }
     }
+    crate::tab::refresh(root);
+    went
 }
 
-/// One round of [`load_inserted`]: whether there was any to load.
-fn load_added(
+/// Puts the document of the frame at `path` in the place of the one it shows. Whether one was
+/// loaded.
+fn load_again(
     root: &mut Document,
-    page: &Page,
-    env: &dyn Env,
-    net: &Rc<RefCell<Net>>,
-    options: &LoadOptions,
+    path: &[usize],
+    by: Ask,
+    loading: Loading<'_>,
+    went: &mut Went,
 ) -> bool {
-    // The document as the scripts left it.
-    crate::tab::refresh(root);
-    let had = root.frames.len();
-    load_all(root, Some(env), net, options.clone(), Some(page));
-    if root.frames.len() == had {
+    let Some((&last, before)) = path.split_last() else {
+        return false;
+    };
+    let mut around = Around::top(root);
+    let mut doc = root;
+    for &i in before {
+        let Some(inner) = doc
+            .frames
+            .get(i)
+            .and_then(|f| Some(around.inside(doc, f, f.document()?)))
+        else {
+            return false;
+        };
+        around = inner;
+        let Some(d) = doc.frames[i].document.as_deref_mut() else {
+            return false;
+        };
+        doc = d;
+    }
+    let Some(f) = doc.frames.get(last) else {
+        return false;
+    };
+    if let (Some((_, r)), Some(live)) = (&by, f.document().and_then(|d| d.live.clone()))
+        && r.method == "GET"
+        && live.engine.borrow_mut().go_within(live.realm, &r.url)
+    {
         return false;
     }
-    join(root, page, env, net, options.clone());
-    fire_loads(root, had);
-    page.settle(env, options.settle_ms as f64);
-    crate::tab::refresh(root);
+    let (owner, mut from) = (f.owner, f.url.clone());
+    let Some(frame) = load_one(doc, owner, &around, by.as_ref(), loading) else {
+        return false;
+    };
+    // One that went on more than once is told once.
+    if let Some(i) = went.frames.iter().position(|(c, _)| *c == frame.context) {
+        from = went.frames.remove(i).1.from;
+    }
+    let moved = crate::MovedFrame {
+        from,
+        to: frame.url.clone(),
+        loaded: frame.document.is_some(),
+    };
+    went.frames.push((frame.context, moved));
+    doc.frames[last] = frame;
     true
 }
 
+/// Asks for the addresses `<meta http-equiv="refresh">` names in new frames, if due while a
+/// page settles. Whether there are any.
+fn ask_refresh(doc: &mut Document, page: &Page, options: &LoadOptions) -> bool {
+    let mut any = false;
+    for f in &mut doc.frames {
+        let Some(d) = f.document.as_deref_mut() else {
+            continue;
+        };
+        if !std::mem::replace(&mut f.looked, true)
+            && let Some(request) = crate::load::refresh(d, options.settle_ms)
+            && let Some(client) = d.client.clone()
+        {
+            let mut tree = page.frames.borrow_mut();
+            tree.going.push(pageon_js::frames::Going {
+                to: f.context,
+                client,
+                request,
+            });
+            tree.wants = true;
+            any = true;
+        }
+        any |= ask_refresh(d, page, options);
+    }
+    any
+}
+
+/// Lets scriptless documents of an origin that runs scripts join its engine, so its other
+/// documents reach them.
 fn join(
     doc: &mut Document,
     page: &Page,
     env: &dyn Env,
     net: &Rc<RefCell<Net>>,
-    options: LoadOptions,
+    options: &LoadOptions,
 ) {
     if doc.live.is_none() {
         let origin = page
@@ -680,14 +1061,14 @@ fn join(
     }
     for f in &mut doc.frames {
         if let Some(d) = f.document.as_deref_mut() {
-            join(d, page, env, net, options.clone());
+            join(d, page, env, net, options);
         }
     }
 }
 
-/// Fires the window `load` each document held back for its frames, deepest first, once they
-/// have loaded (or failed), with `readyState` complete; `true` if any fired.
-pub(crate) fn finish_loads(doc: &mut Document) -> bool {
+/// Fires the window `load` each document held back for its frames, deepest first, with
+/// `readyState` complete; `true` if any fired.
+fn finish_loads(doc: &mut Document) -> bool {
     let mut fired = false;
     for f in &mut doc.frames {
         if let Some(d) = f.document.as_deref_mut() {
@@ -705,24 +1086,28 @@ pub(crate) fn finish_loads(doc: &mut Document) -> bool {
     fired
 }
 
-/// Fires `load` at the `<iframe>`s of the frames of `doc` from the `from`th on, after those
-/// inside them.
-fn fire_loads(doc: &mut Document, from: usize) {
-    for f in doc.frames.iter_mut().skip(from) {
+/// Fires `load` at the `<iframe>`s of the frames loaded since the last call, after those
+/// inside them, each after the `load` of its own window.
+fn fire_loads(doc: &mut Document) {
+    for f in &mut doc.frames {
         if let Some(d) = f.document.as_deref_mut() {
-            fire_loads(d, 0);
+            fire_loads(d);
+            if !f.told {
+                finish_loads(d);
+            }
         }
     }
-    if let Some(live) = &doc.live {
-        for f in doc.frames.iter().skip(from) {
-            if f.fires_load() {
-                live.engine.borrow_mut().fire(
-                    live.realm,
-                    pageon_js::Target::Node(f.owner),
-                    "load",
-                    false,
-                );
-            }
+    for f in &mut doc.frames {
+        if !std::mem::replace(&mut f.told, true)
+            && f.fires_load()
+            && let Some(live) = &doc.live
+        {
+            live.engine.borrow_mut().fire(
+                live.realm,
+                pageon_js::Target::Node(f.owner),
+                "load",
+                false,
+            );
         }
     }
 }

@@ -1365,3 +1365,86 @@ fn only_the_client_passes_the_page_policy() {
         json!("2,true")
     );
 }
+
+/// A client sends a frame to another page, and is told of frames that change, come and go.
+#[test]
+fn frames_go_to_other_pages() {
+    let session = Session::new(Replay::new(site(vec![
+        html(
+            "https://shop.test/",
+            "<iframe id=a src=/one></iframe><iframe id=b src=/other></iframe>",
+        ),
+        html("https://shop.test/one", "<p>One</p>"),
+        html("https://shop.test/other", "<p>Other</p>"),
+        html("https://pay.test/two", "<p id=p>Two</p>"),
+        html("https://shop.test/three", "<p>Three</p>"),
+    ])));
+    let mut c = Cdp::new(&session);
+    for m in ["Page.enable", "Runtime.enable"] {
+        c.page(m, json!({}));
+    }
+    c.page("Page.setLifecycleEventsEnabled", json!({"enabled": true}));
+    c.page("Page.navigate", json!({"url": "https://shop.test/"}));
+    let frames = |c: &mut Cdp<'_>| -> Vec<(String, String)> {
+        let tree = c.page("Page.getFrameTree", json!({}));
+        let kids = tree["result"]["frameTree"]["childFrames"]
+            .as_array()
+            .cloned();
+        let text = |v: &Value| v.as_str().unwrap_or_default().to_string();
+        let kids = kids.unwrap_or_default();
+        kids.iter()
+            .map(|k| (text(&k["frame"]["id"]), text(&k["frame"]["url"])))
+            .collect()
+    };
+    let told = |c: &Cdp<'_>, method: &str| -> usize {
+        c.events.iter().filter(|e| e["method"] == method).count()
+    };
+    let before = frames(&mut c);
+    let id = before[0].0.clone();
+    c.events.clear();
+    let went = c.page(
+        "Page.navigate",
+        json!({"url": "https://pay.test/two", "frameId": id}),
+    );
+    assert_eq!(went["result"]["frameId"], id.as_str(), "{went}");
+    assert!(went["result"]["errorText"].is_null(), "{went}");
+    let after = frames(&mut c);
+    assert_eq!(after[0], (id.clone(), "https://pay.test/two".into()));
+    assert_eq!(after[1], before[1]);
+    assert_eq!(told(&c, "Page.frameNavigated"), 1);
+    assert_eq!(told(&c, "Runtime.executionContextDestroyed"), 1);
+    assert_eq!(told(&c, "Page.frameAttached"), 0);
+    let load = c
+        .events
+        .iter()
+        .find(|e| e["method"] == "Page.lifecycleEvent" && e["params"]["name"] == "load")
+        .unwrap_or_else(|| panic!("no load"));
+    assert_eq!(load["params"]["loaderId"], went["result"]["loaderId"]);
+    let context = c
+        .events
+        .iter()
+        .find(|e| e["method"] == "Runtime.executionContextCreated")
+        .map(|e| e["params"]["context"]["id"].clone());
+    let text = c.page(
+        "Runtime.evaluate",
+        json!({"expression": "p.textContent", "contextId": context, "returnByValue": true}),
+    );
+    assert_eq!(text["result"]["result"]["value"], "Two");
+    // The first frame goes, a new one comes: the other keeps its id.
+    c.events.clear();
+    c.eval(
+        "(() => { document.getElementById('a').remove(); const f = document.createElement('iframe'); \
+         f.src = '/three'; document.body.append(f); })()",
+    );
+    let last = frames(&mut c);
+    assert_eq!(last.len(), 2, "{last:?}");
+    assert_eq!(last[0], before[1]);
+    assert_eq!(last[1].1, "https://shop.test/three");
+    assert_eq!(told(&c, "Page.frameDetached"), 1);
+    assert_eq!(told(&c, "Page.frameAttached"), 1);
+    let bad = c.page(
+        "Page.navigate",
+        json!({"url": "https://pay.test/two", "frameId": "none"}),
+    );
+    assert!(bad["error"].is_object(), "{bad}");
+}

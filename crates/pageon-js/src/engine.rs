@@ -1018,10 +1018,73 @@ impl Engine {
         all
     }
 
-    /// Whether script changed an iframe in a realm since the last call (frames must be loaded).
-    pub fn take_frames_changed(&mut self, realm: usize) -> bool {
-        self.realm(realm)
-            .is_some_and(|r| std::mem::take(&mut r.st.borrow_mut().frames_changed))
+    /// Whether the page has something to do before this engine's clock moves on: a frame to
+    /// load, or messages or answers for documents of another engine.
+    pub fn held(&self) -> bool {
+        self.frame_tree().is_some_and(|f| {
+            let f = f.borrow();
+            f.pauses && (f.wants || f.mail_from(self.id()) || self.landed(&f.others))
+        })
+    }
+
+    /// Whether one of these answers is here.
+    fn landed(&self, tickets: &[u64]) -> bool {
+        !tickets.is_empty()
+            && self
+                .net()
+                .is_some_and(|n| !n.borrow().landed(tickets.iter().copied()).is_empty())
+    }
+
+    /// The tickets of the answers this engine waits for.
+    pub fn tickets(&self) -> Vec<u64> {
+        self.shared.borrow().waiting.keys().copied().collect()
+    }
+
+    /// Whether an answer this engine waits for is here.
+    pub fn has_answers(&self) -> bool {
+        !self.exhausted() && self.landed(&self.tickets())
+    }
+
+    /// Where a document asked to go since the last call.
+    pub fn take_navigation(&mut self, realm: usize) -> Option<crate::realm::NavRequest> {
+        self.realm(realm)?.st.borrow_mut().navigation.take()
+    }
+
+    /// Ends a document a frame left: its timers, requests, messages, connections and workers.
+    pub fn end_document(&mut self, realm: usize, env: &dyn pageon_env::Env) {
+        let mut gone = vec![realm];
+        let mut i = 0;
+        while let Some(&r) = gone.get(i) {
+            let workers = self.realms.iter().map(|(_, x)| x);
+            let workers = workers.filter(|x| x.worker.is_some_and(|l| l.owner == r));
+            gone.extend(workers.map(|x| x.id).collect::<Vec<_>>());
+            i += 1;
+        }
+        for r in gone {
+            crate::dom::workers::end(&self.shared, r);
+            self.close_streams_of(r, env);
+        }
+    }
+
+    /// Goes to another place of the document a realm shows, if `url` is one: only the fragment
+    /// differs.
+    pub fn go_within(&mut self, realm: usize, url: &str) -> bool {
+        let Some(own) = self.url(realm) else {
+            return false;
+        };
+        let (Ok(a), Ok(b)) = (url::Url::parse(&own), url::Url::parse(url)) else {
+            return false;
+        };
+        if b.fragment().is_none()
+            || a[..url::Position::AfterQuery] != b[..url::Position::AfterQuery]
+        {
+            return false;
+        }
+        let (_, fired) = self.guarded(|e| {
+            e.with_cx(realm, |cx| crate::dom::input::navigate(cx, url, true));
+        });
+        self.terminated(fired, "navigation");
+        true
     }
 
     /// The elements that listen for a press and for `drop` (script listeners and handlers).

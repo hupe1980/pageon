@@ -131,6 +131,10 @@ impl Engine {
             }
         }
         let mut s = self.run_loop(window_ms, env);
+        if self.held() {
+            s.virtual_ms = (self.shared.borrow().now - start).max(0.0) as u64;
+            return s;
+        }
         // The frames' last sizes, and what their documents do about them.
         if self.measure_frames() && !self.exhausted() {
             let left = (start + window_ms - self.shared.borrow().now).max(0.0);
@@ -163,10 +167,7 @@ impl Engine {
         }
         s.virtual_ms = (self.shared.borrow().now - start).max(0.0) as u64;
         // What the page is read without: each once.
-        let late = self
-            .net()
-            .map(|n| n.borrow().in_flight())
-            .unwrap_or_default();
+        let late = self.on_the_way(|url, _| url.to_owned());
         let mut sh = self.shared.borrow_mut();
         for url in late {
             if sh.stragglers.insert(url.clone()) {
@@ -288,6 +289,11 @@ impl Engine {
                     }
                 }
             }
+            // A frame loads, and another engine gets its messages, before the clock moves on:
+            // the page sees to it and comes back.
+            if !due_now && self.held() {
+                break;
+            }
             // Intersection updates left for the frame's end: due once the next timer is in a
             // later frame, or nothing else is due.
             if self.render(deadline) {
@@ -296,11 +302,15 @@ impl Engine {
             }
             // Nothing to do but wait for answers: wait for real, up to the next timer, and the
             // page's clock moves on as long (a slow answer cannot freeze the page's timers).
-            // Past the window, only requests younger than `STRAGGLER_MS` are waited for.
-            let latest = self
-                .net()
-                .and_then(|n| n.borrow().latest_in_flight())
-                .map(|t| t as f64 + STRAGGLER_MS);
+            // Past the window, only requests younger than `STRAGGLER_MS` are waited for. The
+            // requests of the page's other engines count too: the time they take passes here.
+            if self.take_answers() {
+                continue;
+            }
+            let own = self.on_the_way(|_, since| since as f64).into_iter();
+            // Their clocks are others: at most from when this loop began.
+            let others = self.others_since().map(|since| since.min(start));
+            let latest = own.chain(others).reduce(f64::max).map(|t| t + STRAGGLER_MS);
             if let Some(stragglers) = latest {
                 let now = self.shared.borrow().now;
                 let next = self.shared.borrow().next_task();
@@ -436,11 +446,17 @@ impl Engine {
 
     /// Lets `ms` of virtual time pass, running what falls due.
     ///
+    /// A page that has something to do first ([`Engine::held`]) ends the wait early ([`Settled::virtual_ms`] says how much
+    /// passed).
+    ///
     /// While the page holds realtime connections, real time passes too: up to `ms`, until a
     /// first message arrives (none in a replay, where messages come at their recorded times).
     pub fn wait(&mut self, ms: u64, env: &dyn pageon_env::Env) -> Settled {
         let target = self.shared.borrow().now + ms as f64;
         let mut s = self.settle(ms as f64, env);
+        if self.held() {
+            return s;
+        }
         if !self.shared.borrow().streams.open.is_empty() && !self.exhausted() {
             let n = self.stream_poll(env, ms);
             if n > 0 {
@@ -454,23 +470,58 @@ impl Engine {
         s
     }
 
-    /// Requests on their way.
+    /// Answers this engine waits for.
     pub(super) fn in_flight(&self) -> usize {
-        self.net().map_or(0, |n| n.borrow().in_flight_count())
+        self.shared.borrow().waiting.len()
     }
 
-    /// Collects the answers that came (waiting up to `wait_ms` for the first) and queues the
-    /// work parked on them, in the order they came. How long it waited, and whether any came.
+    /// When the last request that another engine of the page waits for was sent.
+    fn others_since(&self) -> Option<f64> {
+        let frames = self.frame_tree()?;
+        let frames = frames.borrow();
+        if frames.others.is_empty() {
+            return None;
+        }
+        let net = self.net()?;
+        let net = net.borrow();
+        let theirs = net.in_flight().filter(|(t, ..)| frames.others.contains(t));
+        theirs.map(|(.., since)| since as f64).reduce(f64::max)
+    }
+
+    /// The URL and the time of sending of each request on its way that this engine waits for.
+    fn on_the_way<T>(&self, of: impl Fn(&str, u64) -> T) -> Vec<T> {
+        let Some(net) = self.net().filter(|_| self.in_flight() > 0) else {
+            return Vec::new();
+        };
+        let (net, sh) = (net.borrow(), self.shared.borrow());
+        net.in_flight()
+            .filter(|(ticket, ..)| sh.waiting.contains_key(ticket))
+            .map(|(_, url, since)| of(url, since))
+            .collect()
+    }
+
+    /// Collects the answers that came (waiting up to `wait_ms` for the first, this engine's or
+    /// another's) and takes its own. How long it waited, and whether any came.
     pub(super) fn arrivals(&mut self, env: &dyn pageon_env::Env, wait_ms: u64) -> (u64, bool) {
         let Some(net) = self.net() else {
             return (0, false);
         };
         let now = self.shared.borrow().now as u64;
         let (waited, came) = net.borrow_mut().poll(env, now, wait_ms);
-        let woken = net.borrow_mut().take_woken();
+        self.take_answers();
+        (waited, came)
+    }
+
+    /// Queues the work parked on answers that are here, in the order they came, whichever
+    /// engine collected them. Whether there was any.
+    fn take_answers(&mut self) -> bool {
+        let Some(net) = self.net().filter(|_| self.in_flight() > 0) else {
+            return false;
+        };
         let mut sh = self.shared.borrow_mut();
-        for t in woken {
-            for job in sh.waiting.remove(&t).unwrap_or_default() {
+        let landed = net.borrow().landed(sh.waiting.keys().copied());
+        for t in &landed {
+            for job in sh.waiting.remove(t).unwrap_or_default() {
                 match job {
                     crate::realm::Parked::Request(mut p) => {
                         p.arrived = true;
@@ -480,7 +531,7 @@ impl Engine {
                 }
             }
         }
-        (waited, came)
+        !landed.is_empty()
     }
 
     /// The session's network state (shared by the engine's realms).
@@ -566,6 +617,12 @@ impl Engine {
         sh.timers.len() + sh.mail.len() - sh.answers()
     }
 
+    /// Requests without their answer yet.
+    pub fn pending_requests(&self) -> usize {
+        let sh = self.shared.borrow();
+        sh.requests.len() + sh.answers() + self.in_flight()
+    }
+
     /// Virtual ms until the next timer is due (`None` when no timer is pending).
     pub fn next_due_ms(&self) -> Option<u64> {
         let sh = self.shared.borrow();
@@ -583,6 +640,11 @@ impl Engine {
             .iter()
             .find(|(_, t)| t.caused && !t.frame && !t.idle)
             .map(|(&(due_us, _), _)| due_us.saturating_sub(now_us).div_ceil(1000))
+    }
+
+    /// The virtual time, with its fraction.
+    pub fn now(&self) -> f64 {
+        self.shared.borrow().now
     }
 
     /// The virtual time (ms since the Unix epoch).

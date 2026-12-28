@@ -659,7 +659,7 @@ pub(super) fn send(
         max_redirects: 20,
         client: Some(client),
         pass: Default::default(),
-        form: false,
+        form: None,
     };
     let signal = data.signal;
     queue(cx, req, Done::Fetch { resolver, signal });
@@ -1590,7 +1590,7 @@ pub mod xml_http_request {
             max_redirects: 20,
             client: Some(client),
             pass: Default::default(),
-            form: false,
+            form: None,
         };
         let now = cx.realm.shared.borrow().now;
         let generation = with(cx, this, |x| {

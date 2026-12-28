@@ -121,6 +121,8 @@ An outcome reports what actually happened, not what was attempted:
 - the navigation, if any, and refusals by the site (`refused: challenge by …`); single-page
   apps that change the URL in place (`history.pushState`, fragments) report
   `navigated to "…" (same page)`;
+- frames that show another page now, e.g. after a form in them was sent:
+  `frame "https://id.example/in" went to "https://id.example/check"`;
 - dialogs the page opened (answered by the dialog policy), downloads, and
   [popups](@/docs/mcp.md#popups-and-sign-in-windows), which open as tabs;
 - what the action put on the clipboard, as page data (`copied (page data) "sk-…"`);

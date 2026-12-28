@@ -82,9 +82,14 @@ impl<E: Env> Session<'_, E> {
     /// A lifecycle event for every frame with a document (each with its own loader).
     fn lifecycle(&mut self, ti: usize, name: &str) {
         for fi in 0..self.targets[ti].frames.len() {
-            if self.targets[ti].frames[fi].loaded {
-                self.lifecycle_of(ti, fi, name);
-            }
+            self.lifecycle_in(ti, fi, name);
+        }
+    }
+
+    /// The same for one frame, if it has a document.
+    pub(super) fn lifecycle_in(&mut self, ti: usize, fi: usize, name: &str) {
+        if self.targets[ti].frames[fi].loaded {
+            self.lifecycle_of(ti, fi, name);
         }
     }
 
@@ -288,6 +293,24 @@ impl<E: Env> Session<'_, E> {
         r
     }
 
+    /// `Page.navigate` of a child frame.
+    fn navigate_frame(&mut self, ti: usize, id: &str, url: String) -> Reply {
+        let no_frame = || CdpError::server("No frame with given id found");
+        let fi = self.frame_index(ti, id).ok_or_else(no_frame)?;
+        let out = self.targets[ti].tab.goto_in(fi, url);
+        let out = out.map_err(|e| CdpError::server(e.to_string()))?;
+        self.after_outcome(ti, &out);
+        let fi = self.frame_index(ti, id).ok_or_else(no_frame)?;
+        let f = &self.targets[ti].frames[fi];
+        let mut r = json!({"frameId": id, "loaderId": f.loader});
+        if !out.downloads.is_empty() {
+            r["isDownload"] = json!(true);
+        } else if !f.loaded {
+            r["errorText"] = json!("net::ERR_FAILED (the frame did not load)");
+        }
+        Ok(r)
+    }
+
     /// `Page`, `Input`, `Network`, `Emulation`, `Pageon` and the rest.
     pub(super) fn page_domain(&mut self, ti: usize, method: &str, params: &Json) -> Reply {
         let s = |k: &str| {
@@ -449,6 +472,10 @@ impl<E: Env> Session<'_, E> {
                     return Err(CdpError::params("url: string value expected"));
                 }
                 let frame = self.targets[ti].id.clone();
+                let asked = s("frameId");
+                if !asked.is_empty() && asked != frame {
+                    return self.navigate_frame(ti, &asked, url);
+                }
                 match self.act(ti, Action::Goto(url)) {
                     Ok(out) if out.downloads.is_empty() => {
                         Ok(json!({"frameId": frame, "loaderId": self.targets[ti].loader}))

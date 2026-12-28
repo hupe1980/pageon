@@ -713,8 +713,6 @@ pub struct State {
     pub modals: Vec<NodeId>,
     /// What `navigator` says: the session's identity profile.
     pub navigator: pageon_env::Navigator,
-    /// Whether script changed an `<iframe>` (frames must be (re)loaded).
-    pub frames_changed: bool,
     /// Layouts computed for this document's scripts (geometry reads after changes).
     pub layouts: u32,
     /// Restyles that gave an element styles a layout reads.

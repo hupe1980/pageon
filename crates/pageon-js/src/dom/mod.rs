@@ -458,7 +458,7 @@ pub(crate) fn insert(
     }
     drop(dom);
     if iframes {
-        cx.st().frames_changed = true;
+        crate::frames::wanted(cx);
     }
     crate::modules::inserted(cx, &nodes);
     Ok(())
@@ -470,6 +470,7 @@ pub(crate) fn detach(cx: &Cx<'_, '_, '_>, node: NodeId) -> R<()> {
         return Ok(());
     }
     crate::dom::traversal::pre_removing(cx, node);
+    crate::frames::removing(cx, node);
     cx.dom_mut().detach(node).map_err(|_| gone())?;
     Ok(())
 }

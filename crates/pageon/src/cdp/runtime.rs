@@ -18,8 +18,17 @@ impl<E: Env> Session<'_, E> {
     /// Fresh contexts for a target's current documents: for each frame with a document, its
     /// main world, then each isolated world.
     pub(super) fn new_contexts(&mut self, ti: usize) {
+        self.targets[ti].contexts.clear();
+        let all: Vec<usize> = (0..self.targets[ti].frames.len()).collect();
+        self.add_contexts(ti, &all);
+    }
+
+    /// Contexts for new documents of `frames`.
+    pub(super) fn add_contexts(&mut self, ti: usize, frames: &[usize]) {
         let worlds = self.targets[ti].worlds.clone();
-        let loaded: Vec<usize> = (0..self.targets[ti].frames.len())
+        let loaded: Vec<usize> = frames
+            .iter()
+            .copied()
             .filter(|&f| self.targets[ti].frames[f].loaded)
             .collect();
         let mut contexts = Vec::new();
@@ -35,7 +44,7 @@ impl<E: Env> Session<'_, E> {
                 });
             }
         }
-        self.targets[ti].contexts = contexts;
+        self.targets[ti].contexts.extend(contexts);
         // World init scripts run in each new document's world (main-world ones ran before the
         // document's own scripts, in the loader).
         let scripts: Vec<crate::load::InitScript> = self.targets[ti]
@@ -159,8 +168,17 @@ impl<E: Env> Session<'_, E> {
         if !self.targets[ti].runtime {
             return;
         }
+        let all: Vec<usize> = (0..self.targets[ti].frames.len()).collect();
+        self.announce_contexts_of(ti, &all);
+    }
+
+    /// `Runtime.executionContextCreated` for every context of `frames`.
+    pub(super) fn announce_contexts_of(&mut self, ti: usize, frames: &[usize]) {
+        if !self.targets[ti].runtime {
+            return;
+        }
         let contexts = self.targets[ti].contexts.clone();
-        for c in &contexts {
+        for c in contexts.iter().filter(|c| frames.contains(&c.frame)) {
             let ctx = self.context_json(ti, c);
             self.target_event(
                 ti,

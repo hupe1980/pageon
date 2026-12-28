@@ -634,7 +634,9 @@ fn follow_link(cx: &mut Cx<'_, '_, '_>, link: NodeId, href: &str, target: Option
                 open(cx, link, NavRequest::get(url.to_string(), false), target);
             }
         }
-        (_, Chosen::Frame) => {}
+        (_, Chosen::Frame(to)) => {
+            crate::frames::go(cx, to, NavRequest::get(url.to_string(), false));
+        }
         (_, Chosen::This) => navigate(cx, url.as_str(), false),
     }
 }
@@ -660,38 +662,35 @@ fn open(cx: &mut Cx<'_, '_, '_>, el: NodeId, request: NavRequest, target: Option
 /// Where a link or form with this `target` navigates (HTML "choose a navigable").
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Chosen {
-    /// This document (no target, `_self`, `_parent`, `_top`).
+    /// This document (no target, `_self`; `_parent` and `_top` of the tab's document).
     This,
     /// A new window: `_blank`, or a name no frame has.
     Window,
-    /// A named frame of the document: it loads there, and this document stays.
-    Frame,
+    /// Another window of the page, by its context: it goes there, and this document stays.
+    Frame(u32),
 }
 
-pub(crate) fn chosen(cx: &Cx<'_, '_, '_>, target: Option<&str>) -> Chosen {
+pub(crate) fn chosen(cx: &mut Cx<'_, '_, '_>, target: Option<&str>) -> Chosen {
     let t = target.map(str::trim).unwrap_or_default();
-    if t.is_empty()
-        || ["_self", "_parent", "_top"]
-            .iter()
-            .any(|k| t.eq_ignore_ascii_case(k))
-    {
+    if t.is_empty() || t.eq_ignore_ascii_case("_self") {
         return Chosen::This;
+    }
+    let (parent, top) = (
+        t.eq_ignore_ascii_case("_parent"),
+        t.eq_ignore_ascii_case("_top"),
+    );
+    if parent || top {
+        let (frames, own) = crate::frames::frame_of(cx);
+        let f = frames.borrow();
+        return match f.entries.get(own as usize).and_then(|e| e.parent) {
+            Some(p) => Chosen::Frame(if top { 0 } else { p }),
+            None => Chosen::This,
+        };
     }
     if t.eq_ignore_ascii_case("_blank") {
         return Chosen::Window;
     }
-    let dom = cx.dom();
-    let framed = dom.traverse(dom.root()).any(|e| match e {
-        pageon_dom::Edge::Enter(id) => dom.get(id).is_some_and(|n| {
-            (n.is_html("iframe") || n.is_html("frame")) && n.attr("name") == Some(t)
-        }),
-        pageon_dom::Edge::Leave(_) => false,
-    });
-    if framed {
-        Chosen::Frame
-    } else {
-        Chosen::Window
-    }
+    crate::frames::named(cx, t).map_or(Chosen::Window, Chosen::Frame)
 }
 
 /// Runs the code of a `javascript:` URL (`javascript:void(0)` does nothing).
@@ -735,7 +734,7 @@ pub(crate) fn navigate(cx: &mut Cx<'_, '_, '_>, url: &str, replace: bool) {
         crate::dom::scroll::to_fragment(cx, b.fragment().unwrap_or_default());
         return;
     }
-    cx.st().navigation = Some(NavRequest::get(url.to_string(), replace));
+    crate::frames::leave(cx, NavRequest::get(url.to_string(), replace));
 }
 
 /// Submits a form (`submitter` is the button, if any). `event`: fire `submit` first, which can
@@ -796,9 +795,6 @@ pub(crate) fn submit_form(
     let entries = crate::dom::urls::form_entries(cx, form, submitter)?;
     let name = pick(cx, "formtarget", "target");
     let target = chosen(cx, name.as_deref());
-    if target == Chosen::Frame {
-        return Ok(());
-    }
     if method == "post" {
         let enctype = pick(cx, "formenctype", "enctype")
             .map(|e| e.to_ascii_lowercase())
@@ -819,11 +815,7 @@ pub(crate) fn submit_form(
             replace: false,
             form: true,
         };
-        if target == Chosen::Window {
-            open(cx, form, post, name.as_deref());
-            return Ok(());
-        }
-        cx.st().navigation = Some(post);
+        send(cx, form, target, post, name.as_deref());
         return Ok(());
     }
     let query = crate::dom::urls::serialize_entries(&entries);
@@ -832,12 +824,23 @@ pub(crate) fn submit_form(
         form: true,
         ..NavRequest::get(url.to_string(), false)
     };
-    if target == Chosen::Window {
-        open(cx, form, request, name.as_deref());
-    } else {
-        cx.st().navigation = Some(request);
-    }
+    send(cx, form, target, request, name.as_deref());
     Ok(())
+}
+
+/// Sends a form's request to the window it names.
+fn send(
+    cx: &mut Cx<'_, '_, '_>,
+    form: NodeId,
+    to: Chosen,
+    request: NavRequest,
+    name: Option<&str>,
+) {
+    match to {
+        Chosen::Window => open(cx, form, request, name),
+        Chosen::Frame(to) => crate::frames::go(cx, to, request),
+        Chosen::This => crate::frames::leave(cx, request),
+    }
 }
 
 /// Sets a file input's files as a person picking them does: `input`, then `change`.

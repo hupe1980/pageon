@@ -415,7 +415,8 @@ fn identity(client: &Client, start: &crate::load::Start<'_>) -> (String, String)
     }
 }
 
-/// Parses `text` as the document at `url`, running its scripts, then settles. A page without
+/// Parses `text` as the document at `url`, running its scripts; timers run once the page
+/// settles ([`crate::frames::run`]). A page without
 /// scripts or inline handlers never starts the JavaScript engine, unless its origin already
 /// runs one in the page (its frames and windows can then reach it). The running engine is
 /// returned for the page's frames and tabs.
@@ -428,7 +429,6 @@ pub(crate) fn run(
     options: crate::LoadOptions,
     start: crate::load::Start<'_>,
 ) -> Result<Ran, pageon_env::NetError> {
-    let settle_ms = options.settle_ms;
     let init: Vec<&crate::load::InitScript> = options
         .init_scripts
         .iter()
@@ -576,7 +576,6 @@ pub(crate) fn run(
     if let Some(f) = url.fragment() {
         e.scroll_to_fragment(realm, f);
     }
-    let settled = e.settle(settle_ms as f64, env);
     let scroll = crate::Scroll::of(&e, realm);
     let (modals, defined, focused) = e
         .realm(realm)
@@ -606,14 +605,14 @@ pub(crate) fn run(
         stylesheets_failed,
         errors,
         scripts,
-        pending_timers: settled.pending,
-        virtual_ms: settled.virtual_ms,
+        pending_timers: 0,
+        virtual_ms: 0,
         modals,
         defined,
         listening,
         focused,
         scroll,
-        pending_requests: settled.pending_requests,
+        pending_requests: 0,
         navigation,
         dialogs,
         popups,

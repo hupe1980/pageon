@@ -103,6 +103,8 @@ pub struct Tab<'s, E: Env> {
     /// The tokens solved challenge widgets left on the page, as of the last action: redacted
     /// wherever page content is shown (the agent learns only that a widget was cleared).
     challenge_tokens: Vec<String>,
+    /// Where a frame sent the tab, with the frame's client, until the action ends.
+    sent: Option<(pageon_net::Client, NavRequest)>,
 }
 
 impl<E: Env> fmt::Debug for Tab<'_, E> {
@@ -163,6 +165,8 @@ pub(crate) struct FrameMeta {
     pub(crate) owner: Option<NodeId>,
     /// Whether it has a document.
     pub(crate) loaded: bool,
+    /// Its window, and which load of the page put its document there.
+    pub(crate) shows: (u32, u32),
 }
 
 fn px(layout: &pageon_layout::Layout, id: NodeId, prop: &str) -> f64 {
@@ -369,12 +373,16 @@ impl<'s, E: Env> Tab<'s, E> {
             intercept_drags: false,
             refused_vendors: Vec::new(),
             challenge_tokens: Vec::new(),
+            sent: None,
         };
         // History changes the page made while loading (a router's `replaceState`).
         let mut load_out = Outcome::default();
         tab.apply_history(&mut load_out);
         tab.converse();
         let mut opened = std::mem::take(&mut tab.opened);
+        if let Some(page) = tab.doc.page.clone() {
+            tab.keep_files(&page, &mut opened);
+        }
         opened.challenge = tab.challenges(&opened.requests);
         opened.closed = tab.place.gone();
         tab.redact_outcome(&mut opened);
@@ -490,7 +498,7 @@ impl<'s, E: Env> Tab<'s, E> {
             let Some(page) = self.session.page_in(w) else {
                 continue;
             };
-            page.settle(env, window);
+            page.look(env, window);
             self.place.windows.borrow_mut().stir(w, true);
         }
     }
@@ -796,6 +804,10 @@ impl<'s, E: Env> Tab<'s, E> {
         for d in &mut o.downloads {
             d.url = self.redact(std::mem::take(&mut d.url));
         }
+        for f in &mut o.frames {
+            f.from = self.redact(std::mem::take(&mut f.from));
+            f.to = self.redact(std::mem::take(&mut f.to));
+        }
         for f in &mut o.invalid {
             f.message = self.redact(std::mem::take(&mut f.message));
             f.name = self.redact(std::mem::take(&mut f.name));
@@ -917,6 +929,7 @@ impl<'s, E: Env> Tab<'s, E> {
             name: String::new(),
             owner: None,
             loaded: true,
+            shows: (0, 0),
         }];
         let mut docs: Vec<Option<&Document>> = vec![Some(&self.doc)];
         let mut i = 0;
@@ -934,6 +947,7 @@ impl<'s, E: Env> Tab<'s, E> {
                         name: name.to_string(),
                         owner: Some(fr.owner),
                         loaded: fr.document().is_some(),
+                        shows: (fr.context, fr.load),
                     });
                     docs.push(fr.document());
                 }
@@ -1052,6 +1066,33 @@ impl<'s, E: Env> Tab<'s, E> {
         self.redact_outcome(&mut out);
         self.session.seen(self.doc.loaded_at.max(self.now()));
         result.map(|()| (value, out))
+    }
+
+    /// Sends frame `frame` to an address, as the document around it does with `src` (for
+    /// protocol clients).
+    pub(crate) fn goto_in(&mut self, frame: usize, url: String) -> Result<Outcome, ActionError> {
+        let metas = self.frames_meta();
+        let m = metas
+            .get(frame)
+            .ok_or(ActionError::UnknownRef(format!("F{frame}")))?;
+        let around = m.parent.and_then(|p| self.frame_document(p));
+        let client = around.and_then(|d| d.client.clone());
+        let to = m.shows.0;
+        let page = self.doc.page.clone();
+        let (Some(client), Some(page)) = (client, page) else {
+            return Err(ActionError::Unsupported("frames without scripts".into()));
+        };
+        let request = NavRequest::get(url, true);
+        self.script_in(0, "navigate frame", move |_, _| {
+            let mut tree = page.frames.borrow_mut();
+            tree.going.push(pageon_js::frames::Going {
+                to,
+                client,
+                request,
+            });
+            tree.wants = true;
+        })
+        .map(|((), out)| out)
     }
 
     fn now(&self) -> u64 {

@@ -62,7 +62,7 @@ await page.frameLocator('#payment').getByLabel('Card').fill('4242 4242 4242 4242
 
 | Area | Supported |
 | --- | --- |
-| Pages | Targets, same- and cross-origin frames, navigation and history |
+| Pages | Targets, same- and cross-origin frames, navigation (also of one frame) and history |
 | Scripts | Evaluate and handles, init scripts, isolated worlds |
 | Finding | Selectors, locators and auto-waiting |
 | Input | Trusted clicks, typing, drags (with Chrome's drag interception), file inputs |

@@ -680,6 +680,8 @@ impl<'s, E: Env> Session<'s, E> {
         self.network_events(ti, out, navigated);
         if navigated {
             self.finish_document(ti);
+        } else {
+            self.sync_frames(ti);
         }
         // Console messages and binding calls of every frame whose scripts run, each from its
         // frame's main world.
@@ -765,10 +767,17 @@ impl<'s, E: Env> Session<'s, E> {
     pub fn idle(&mut self, elapsed_ms: u64) -> Vec<String> {
         let env = self.session.env();
         for ti in 0..self.targets.len() {
+            // Documents of one origin share an engine and its clock.
+            let mut moved = Vec::new();
             for frame in 0..self.targets[ti].frames.len() {
                 let Some(live) = self.targets[ti].tab.live_if_started(frame) else {
                     continue;
                 };
+                let id = live.engine.borrow().id();
+                if moved.contains(&id) {
+                    continue;
+                }
+                moved.push(id);
                 if live.engine.borrow().next_due_ms().is_none() {
                     continue;
                 }

@@ -23,6 +23,7 @@ fn delay(path: &str) -> Duration {
         p if p.starts_with("/n?") => Duration::from_millis(50),
         p if p.starts_with("/w?") => Duration::from_millis(600),
         p if p.starts_with("/frame?") => Duration::from_millis(600),
+        p if p.starts_with("/tell?") => Duration::from_millis(300),
         _ => Duration::ZERO,
     }
 }
@@ -46,6 +47,12 @@ fn body(path: &str, page: &'static str) -> (&'static str, &'static str) {
         ),
         "/y.js" => ("text/javascript", "export const y = 'Y';"),
         p if p.starts_with("/frame?") => ("text/html", "<p>framed</p>"),
+        "/telling" => (
+            "text/html",
+            "<script>for (const n of [1, 2, 3]) { const s = document.createElement('script');\
+             s.src = '/tell?' + n; document.head.append(s); }</script>",
+        ),
+        p if p.starts_with("/tell?") => ("text/javascript", "parent.postMessage('told', '*')"),
         _ => ("text/plain", "data"),
     }
 }
@@ -261,6 +268,22 @@ fn an_answer_that_comes_after_the_page_is_left_reaches_nothing() {
 
 /// A page's writes go out side by side, each once: eight `POST`s that take 600 ms each are
 /// done in well under their sum, and a timer runs meanwhile.
+/// Documents of different origins share the network, not each other's answers.
+#[test]
+fn documents_that_wait_side_by_side_each_get_their_answers() {
+    const PAGE: &str = concat!(
+        "<title>t</title><p id=out></p>",
+        "<script>let n = 0; onmessage = () => { n++; };",
+        "for (let i = 0; i < 6; i++) fetch('/tell?page' + i).then(() => { n++; });",
+        "addEventListener('load', () => setTimeout(() => { document.getElementById('out').textContent = 'answers:' + n; }, 1500));</script>",
+        "<iframe sandbox=allow-scripts src=/telling></iframe>",
+        "<iframe sandbox=allow-scripts src=/telling></iframe>",
+        "<iframe sandbox=allow-scripts src=/telling></iframe>",
+    );
+    let (text, _) = fetch(PAGE, &[]);
+    assert!(text.contains("answers:15"), "{text}");
+}
+
 #[test]
 fn a_page_s_writes_do_not_wait_in_line() {
     const PAGE: &str = concat!(

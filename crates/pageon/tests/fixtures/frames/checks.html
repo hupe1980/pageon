@@ -33,7 +33,7 @@ function run() {
   check('cross-origin set throws', () => throws(() => { r.foo = 1; }, 'SecurityError'));
   check('cross-origin define throws', () => throws(() => Object.defineProperty(r, 'foo', { value: 1 }), 'SecurityError'));
   check('cross-origin location read throws', () => throws(() => r.location.href, 'SecurityError'));
-  check('cross-origin navigation refused', () => throws(() => { r.location.href = 'https://evil.test/'; }, 'NotSupportedError') && throws(() => { r.location = 'https://evil.test/'; }, 'NotSupportedError') && throws(() => r.location.replace('https://evil.test/'), 'NotSupportedError'));
+  check('cross-origin location can only be set', () => typeof r.location.replace === 'function' && throws(() => r.location.reload, 'SecurityError'));
   check('cross-origin window identity', () => r.window === r && r.self === r && r.frames === r && remote.contentWindow === r);
   check('cross-origin top and parent', () => r.top === window && r.parent === window);
   check('cross-origin closed and opener', () => r.closed === false && r.opener === null);

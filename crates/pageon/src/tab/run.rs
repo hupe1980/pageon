@@ -1,6 +1,10 @@
 //! One action, from its ref to its outcome.
 
 use super::*;
+use crate::frames::Ends;
+
+/// How often a wait stops for frames and messages before the clock goes on without them.
+const MAX_HELD: usize = 256;
 
 impl<'s, E: Env> Tab<'s, E> {
     // Check both sides of focus. A page may replace a field or change its type on focus.
@@ -279,10 +283,37 @@ impl<'s, E: Env> Tab<'s, E> {
             }
             Action::Wait(ms) | Action::Await(ms) => {
                 let live = self.live(0)?;
-                let settled = live.engine.borrow_mut().wait(*ms, self.session.env());
+                // Every document waits as long, whatever its origin.
+                let page = self.doc.page.clone();
+                let engines = page.iter().flat_map(|p| p.all());
+                let ends = engines.map(|e| {
+                    let e = e.borrow();
+                    (e.id(), e.now() + *ms as f64)
+                });
+                let ends = ends.collect();
+                let mut left = *ms;
+                for turn in 0.. {
+                    if let Some(p) = &page {
+                        p.hold(turn < MAX_HELD);
+                    }
+                    let (s, held) = {
+                        let mut e = live.engine.borrow_mut();
+                        (e.wait(left, self.session.env()), e.held())
+                    };
+                    if let Some(p) = &page {
+                        p.hold(false);
+                    }
+                    left = left.saturating_sub(s.virtual_ms);
+                    if !held {
+                        break;
+                    }
+                    // Cut short for a frame or a message; the rest of the time follows.
+                    self.run_frames(Ends::new(), 0.0, out);
+                }
+                self.run_frames(ends, *ms as f64, out);
                 out.settled = Settle {
-                    virtual_ms: settled.virtual_ms.max(*ms),
-                    pending_timers: settled.pending,
+                    virtual_ms: *ms,
+                    pending_timers: live.engine.borrow().pending_timers(),
                 };
                 self.finish(0, &live, out)
             }
@@ -807,11 +838,7 @@ impl<'s, E: Env> Tab<'s, E> {
         out: &mut Outcome,
         window: f64,
     ) -> Result<(), ActionError> {
-        let settled = live.engine.borrow_mut().settle(window, self.session.env());
-        out.settled = Settle {
-            virtual_ms: settled.virtual_ms,
-            pending_timers: settled.pending,
-        };
+        let start = live.engine.borrow().now();
         let page = self.doc.page.clone();
         let others: Vec<_> = page
             .iter()
@@ -824,9 +851,23 @@ impl<'s, E: Env> Tab<'s, E> {
                     .collect::<Vec<_>>()
             })
             .collect();
-        // Messages the action posted to documents of other origins, and their answers.
         if let Some(page) = &page {
-            page.pump(self.session.env(), window);
+            let mut ends = Ends::new();
+            let acted = vec![live.engine.clone()];
+            // Frames the action's scripts added or sent elsewhere: loaded as browsers load them.
+            if page.settle(self.session.env(), &mut ends, window, acted) {
+                self.run_frames(ends, window, out);
+            }
+        } else {
+            let env = self.session.env();
+            live.engine.borrow_mut().settle(window, env);
+        }
+        {
+            let e = live.engine.borrow();
+            out.settled = Settle {
+                virtual_ms: (e.now() - start).max(0.0) as u64,
+                pending_timers: e.pending_timers(),
+            };
         }
         // Tools the page said are still coming (`waitForToolsUntil`): waited for, bounded.
         let engines: Vec<_> = std::iter::once(live.engine.clone())
@@ -843,25 +884,43 @@ impl<'s, E: Env> Tab<'s, E> {
         };
         out.errors
             .extend(errors_doc.into_iter().skip(errors_before));
-        if let Some(page) = page {
-            for (e, before) in others {
+        // Engines of frames that came in have none from before.
+        for e in page.iter().flat_map(|p| p.all()) {
+            if !Rc::ptr_eq(&e, &live.engine) {
+                let before = others.iter().find(|(o, _)| Rc::ptr_eq(o, &e));
+                let before = before.map_or(0, |(_, n)| *n);
                 out.errors
                     .extend(e.borrow().errors().into_iter().skip(before));
             }
-            // Iframes the action's scripts added: loaded as browsers load them.
-            let changed = live.engine.borrow_mut().take_frames_changed(live.realm);
-            if frame == 0 && changed {
-                let net = self.session.net().clone();
-                crate::frames::load_inserted(
-                    &mut self.doc,
-                    &page,
-                    self.session.env(),
-                    &net,
-                    &self.options,
-                );
-            }
         }
         self.finish(frame, live, out)
+    }
+
+    /// Loads the frames the page asked for and settles it until `ends` (`window` ms for engines
+    /// without one), then keeps what the frames brought: files, and where the tab is sent.
+    fn run_frames(&mut self, ends: Ends, window: f64, out: &mut Outcome) {
+        let Some(page) = self.doc.page.clone() else {
+            return;
+        };
+        let net = self.session.net().clone();
+        let env = self.session.env();
+        let went = crate::frames::run(&mut self.doc, &page, env, &net, &self.options, ends, window);
+        out.frames.extend(went.frames.into_iter().map(|(_, m)| m));
+        self.sent = went.tab.or(self.sent.take());
+        self.keep_files(&page, out);
+    }
+
+    /// Takes the files at the addresses of frames as downloads of the tab.
+    pub(super) fn keep_files(&mut self, page: &crate::frames::Page, out: &mut Outcome) {
+        for mut d in std::mem::take(&mut *page.downloads.borrow_mut()) {
+            d.handle = format!("download:{}", self.downloads.len() + 1);
+            if out.downloads.len() < pageon_js::MAX_PER_ACTION {
+                out.downloads.push(d.clone());
+                self.downloads.push(d);
+            } else {
+                out.downloads_more += 1;
+            }
+        }
     }
 
     pub(super) fn finish(
@@ -870,7 +929,7 @@ impl<'s, E: Env> Tab<'s, E> {
         live: &Rc<LiveDoc>,
         out: &mut Outcome,
     ) -> Result<(), ActionError> {
-        let (nav, dialogs, popups) = live.engine.borrow_mut().take_requests(live.realm);
+        let (mut nav, dialogs, popups) = live.engine.borrow_mut().take_requests(live.realm);
         let blocked = live.engine.borrow_mut().take_blocked(live.realm);
         let (dialogs_more, popups_more) = live.engine.borrow_mut().take_dropped(live.realm);
         out.dialogs_more += dialogs_more;
@@ -902,13 +961,19 @@ impl<'s, E: Env> Tab<'s, E> {
             // Frames have no session history of their own here: their requests are dropped.
             let _ = live.engine.borrow_mut().take_history(live.realm);
         }
-        let Some(nav) = nav else { return Ok(()) };
+        // Where a frame sent the tab, or its own document asked to go.
         if frame != 0 {
-            return Err(ActionError::Unsupported(
-                "navigating a frame (the frame asked to load another page)".into(),
-            ));
+            nav = self
+                .doc
+                .live
+                .as_ref()
+                .and_then(|l| l.engine.borrow_mut().take_navigation(l.realm));
         }
-        let initiator = self.doc.client.clone();
+        let (initiator, nav) = match (self.sent.take(), nav) {
+            (Some((client, nav)), _) => (Some(client), nav),
+            (None, Some(nav)) => (self.doc.client.clone(), nav),
+            (None, None) => return Ok(()),
+        };
         let mode = if nav.replace {
             History::Replace
         } else {

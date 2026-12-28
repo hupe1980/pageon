@@ -31,3 +31,22 @@ test('page.frames(), frame.$eval, click and type in same- and cross-origin frame
     await s.stop();
   }
 });
+
+test('frame.goto() sends one frame to another page', async () => {
+  const s = await start(framesSite());
+  try {
+    const page = await s.browser.newPage();
+    await page.goto('https://shop.test/checkout');
+    const pay = page.frames().find((f) => f.url() === 'https://pay.test/card');
+    await pay.goto('https://pay.test/done');
+    assert.equal(pay.url(), 'https://pay.test/done');
+    assert.equal(await pay.$eval('#said', (e) => e.textContent), 'Thank you');
+    assert.equal(page.url(), 'https://shop.test/checkout');
+    assert.equal(page.frames().length, 3);
+    // A frame the page takes away is gone for the client.
+    await page.evaluate(() => document.querySelector('#help').remove());
+    assert.equal(page.frames().length, 2);
+  } finally {
+    await s.stop();
+  }
+});

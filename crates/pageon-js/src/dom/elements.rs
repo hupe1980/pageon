@@ -220,9 +220,6 @@ pub mod element {
         valid_name(&name)?;
         let id = this.node()?;
         let name = attr_name(cx, id, &name);
-        if name == "src" && cx.dom().get(id).is_some_and(|n| n.is_html("iframe")) {
-            cx.st().frames_changed = true;
-        }
         cx.dom_mut().set_attr(id, &name, &value).map_err(|_| gone())
     }
 

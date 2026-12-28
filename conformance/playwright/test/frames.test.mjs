@@ -40,3 +40,12 @@ test('frame.evaluate runs in the frame', async () => {
   assert.equal(await page.frame({ name: 'pay' }).evaluate(() => location.origin), 'https://pay.test');
   assert.equal(await page.frame({ name: 'help' }).evaluate(() => document.querySelector('#tip').id), 'tip');
 });
+
+test('frame.goto() sends one frame to another page', async () => {
+  const pay = page.frame({ name: 'pay' });
+  await pay.goto('https://pay.test/done');
+  assert.equal(await pay.locator('#said').textContent(), 'Thank you');
+  assert.equal(page.url(), 'https://shop.test/checkout');
+  await page.evaluate(() => document.querySelector('#help').remove());
+  assert.equal(page.frames().length, 2);
+});

@@ -120,6 +120,29 @@ impl Engine {
         }
     }
 
+    /// Closes the realtime connections of one document or worker.
+    pub(super) fn close_streams_of(&mut self, realm: usize, env: &dyn pageon_env::Env) {
+        let ids: Vec<u64> = {
+            let mut sh = self.shared.borrow_mut();
+            sh.streams.ops.retain(|o| o.realm() != realm);
+            let mut ids: Vec<u64> = sh
+                .streams
+                .open
+                .extract_if(|_, (r, _)| *r == realm)
+                .map(|(id, _)| id)
+                .collect();
+            ids.sort_unstable();
+            ids
+        };
+        for id in ids {
+            let _ = env.stream(&pageon_env::StreamCall::Close {
+                id,
+                code: 1001,
+                reason: String::new(),
+            });
+        }
+    }
+
     /// Whether the page holds realtime connections (or is about to open one).
     pub fn has_streams(&self) -> bool {
         let sh = self.shared.borrow();

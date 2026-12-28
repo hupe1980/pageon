@@ -151,11 +151,14 @@ fn forms_and_popups_need_their_flags() {
             .unwrap_or_else(|e| panic!("{e}"));
         let link = click(&mut tab, "link", "New window");
         assert_eq!(link.contains("https://a.test/new"), allowed, "{link}");
-        // Allowed, the submission asks the frame to navigate (which tabs do not do yet);
-        // blocked, nothing happens.
+        // Allowed, the frame goes to the form's address; blocked, nothing happens.
         let send = click(&mut tab, "button", "Send");
-        assert_eq!(send.contains("navigating a frame"), allowed, "{send}");
-        assert!(!env.urls().iter().any(|u| u.contains("/sent")));
+        assert_eq!(
+            send.contains("could not load \"https://a.test/sent?\""),
+            allowed,
+            "{send}"
+        );
+        assert_eq!(env.urls().iter().any(|u| u.contains("/sent")), allowed);
     }
 }
 

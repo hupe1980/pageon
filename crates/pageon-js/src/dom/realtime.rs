@@ -94,6 +94,17 @@ pub enum Op {
     },
 }
 
+impl Op {
+    /// The document the operation belongs to.
+    pub fn realm(&self) -> usize {
+        match self {
+            Self::Open { realm, .. } | Self::Send { realm, .. } | Self::Close { realm, .. } => {
+                *realm
+            }
+        }
+    }
+}
+
 /// The page's realtime connections.
 #[derive(Debug, Default)]
 pub struct Streams {

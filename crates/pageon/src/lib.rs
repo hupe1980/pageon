@@ -122,8 +122,8 @@ pub use sandbox::{
 pub use secrets::{Secret, Secrets};
 pub use session::Session;
 pub use tab::{
-    Action, ActionError, At, Direction, Download, OpenedTab, Outcome, Popup, Reason, ScrollBy,
-    Settle, Status, Tab,
+    Action, ActionError, At, Direction, Download, MovedFrame, OpenedTab, Outcome, Popup, Reason,
+    ScrollBy, Settle, Status, Tab,
 };
 
 use std::rc::Rc;
@@ -478,13 +478,7 @@ pub enum Dump {
 /// `srcdoc` frames are loaded; `src` frames are kept as failed (no environment).
 pub fn parse(html: &str, base_url: &str) -> Document {
     let mut doc = parse_without_frames(html, base_url);
-    frames::load_all(
-        &mut doc,
-        None,
-        &Default::default(),
-        LoadOptions::default(),
-        None,
-    );
+    frames::load_inline(&mut doc);
     doc
 }
 

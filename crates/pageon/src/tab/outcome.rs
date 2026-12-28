@@ -65,6 +65,9 @@ pub struct Outcome {
     /// The navigation stayed in the page (the history API, a fragment): no document loaded.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub same_document: bool,
+    /// The frames that went to another address: a link or a form in them, or a script.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub frames: Vec<MovedFrame>,
     /// Dialogs the page opened, answered by the dialog policy.
     pub dialogs: Vec<Dialog>,
     /// Popup URLs (`window.open`, `target=_blank`). [`Tab::popup`] loads the one the action's
@@ -157,6 +160,17 @@ pub struct Outcome {
     pub challenge: Vec<crate::challenge::Challenge>,
 }
 
+/// A frame that shows another document now.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct MovedFrame {
+    /// The address it showed before.
+    pub from: String,
+    /// The address it was sent to.
+    pub to: String,
+    /// Whether a document loaded there.
+    pub loaded: bool,
+}
+
 /// A tab a popup was opened in.
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct OpenedTab {
@@ -206,6 +220,8 @@ impl Outcome {
         next.dialogs = self.dialogs;
         next.errors = self.errors;
         next.popups = self.popups;
+        self.frames.append(&mut next.frames);
+        next.frames = self.frames;
         next
     }
 
@@ -216,6 +232,7 @@ impl Outcome {
         self.dialogs.append(&mut more.dialogs);
         self.errors.append(&mut more.errors);
         self.popups.append(&mut more.popups);
+        self.frames.append(&mut more.frames);
         if more.navigated.is_some() {
             self.navigated = more.navigated;
             self.same_document = more.same_document;
@@ -236,6 +253,7 @@ impl Outcome {
     /// Nothing the action did shows in the outcome itself.
     pub(super) fn quiet(&self) -> bool {
         self.navigated.is_none()
+            && self.frames.is_empty()
             && self.dialogs.is_empty()
             && self.popups.is_empty()
             && !self.closed
@@ -300,6 +318,17 @@ impl fmt::Display for Outcome {
             } else {
                 format!("navigated to {}", q(u.as_str()))
             });
+        }
+        for m in self.frames.iter().take(3) {
+            let did = if m.loaded {
+                "went to"
+            } else {
+                "could not load"
+            };
+            parts.push(format!("frame {} {did} {}", q(&m.from), q(&m.to)));
+        }
+        if let n @ 1.. = self.frames.len().saturating_sub(3) {
+            parts.push(format!("{n} more frame(s) went on"));
         }
         for d in &self.dialogs {
             parts.push(if d.kind == "alert" {

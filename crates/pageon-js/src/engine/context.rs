@@ -423,7 +423,6 @@ pub(crate) fn new_realm(
             stylesheets: cfg.stylesheets,
             modals: Vec::new(),
             navigator: cfg.navigator,
-            frames_changed: false,
             layouts: 0,
             reshaped: 0,
             started_scripts: Default::default(),

@@ -20,12 +20,15 @@ Within one task the clock stands still, except for a script that waits for it: a
 in a task, each further read moves it by 1/128 ms, and so does each message a page posts to
 itself. Reads are counted, not real time, so a replay sees the same times.
 
+The clock also stands still while a frame loads and while a message to a document of another
+origin is on its way. A page that gives its payment frame 100 ms to answer gets the answer.
+
 Pages see UTC, caged and in-process, on every machine: replays agree, and pages learn nothing
 about where you are. (A program embedding the Rust library keeps its process's time zone.)
 
 After every action pageon runs the page until it is idle (timers, requests and microtasks done)
 or a time window passes, then reports how it settled (`settled idle after 120 ms`). `wait 500`
-lets 500 ms of page time pass. A script task that runs for 10 s of real time is stopped;
+lets 500 ms of page time pass, in every frame. A script task that runs for 10 s of real time is stopped;
 the error names its source and line.
 
 ## One seam for the outside world
@@ -41,8 +44,9 @@ Three things depend on the world rather than the page:
 
 - **Network answers.** Requests go out side by side, each write exactly once, and answers are
   delivered in the order they arrive. While the page only waits for the network, its clock moves
-  in real time, so a slow response holds up only what needs it. After 5 s the page is read
-  without a request that is still open: it is listed under `errors` and arrives later if it comes.
+  in real time, so a slow response holds up only what needs it. Requests of its frames count too.
+  After 5 s the page is read without a request that is still open: it is listed under `errors`
+  and arrives later if it comes.
   A frame whose server sends nothing for 5 s, and any other request without progress for 15 s,
   fails with a timeout. The page's own navigation may wait for its response for the whole
   `--timeout`. A recording keeps each answer's delay, and a replay delivers it as late.

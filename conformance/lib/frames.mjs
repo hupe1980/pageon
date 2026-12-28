@@ -10,4 +10,5 @@ export const framesSite = () => site([
   html('https://pay.test/card', `<label>Card <input id=card name=card></label>
     <button id=paybtn onclick="document.querySelector('#out').textContent='paid ' + card.value">Pay</button>
     <p id=out></p>`),
+  html('https://pay.test/done', '<title>Done</title><p id=said>Thank you</p>'),
 ]);

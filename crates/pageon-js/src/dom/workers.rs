@@ -101,13 +101,18 @@ pub(crate) fn send(shared: &RefCell<crate::realm::Shared>, mail: Mail) {
     sh.post(crate::realm::Mail::Worker(mail));
 }
 
-/// Ends a worker realm: no task runs in it again, and what it had queued is dropped.
-fn end(shared: &RefCell<crate::realm::Shared>, realm: usize) {
+/// Ends a worker's realm or a document a frame left: no task runs in it again, and what it had
+/// queued is dropped.
+pub(crate) fn end(shared: &RefCell<crate::realm::Shared>, realm: usize) {
     let r = shared
         .borrow()
         .realms
         .get(realm)
         .and_then(std::rc::Weak::upgrade);
+    let worker = r.as_ref().is_none_or(|r| r.worker.is_some());
+    let own = r
+        .as_ref()
+        .and_then(|r| r.st.borrow().frame.as_ref().map(|(_, own)| *own));
     if let Some(r) = r {
         let mut st = r.st.borrow_mut();
         if st.closed {
@@ -116,15 +121,21 @@ fn end(shared: &RefCell<crate::realm::Shared>, realm: usize) {
         st.closed = true;
     }
     let mut sh = shared.borrow_mut();
-    sh.workers = sh.workers.saturating_sub(1);
+    if worker {
+        sh.workers = sh.workers.saturating_sub(1);
+    }
     sh.timers.retain(|_, t| t.realm != realm);
     sh.requests.retain(|p| p.realm != realm);
     sh.mail.retain(|_, m| match m {
         crate::realm::Mail::Worker(Mail::ToWorker { realm: r, .. })
         | crate::realm::Mail::Port { realm: r, .. } => *r != realm,
         crate::realm::Mail::Answer(p) => p.realm != realm,
-        _ => true,
+        crate::realm::Mail::Frame(m) => worker || Some(m.to) != own,
+        crate::realm::Mail::Worker(Mail::ToOwner { link, .. } | Mail::Error { link, .. }) => {
+            link.owner != realm
+        }
     });
+    sh.render_due.remove(&realm);
 }
 
 /// `postMessage(message, transfer)` or `postMessage(message, {transfer})`: the message and

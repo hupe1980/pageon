@@ -37,9 +37,16 @@ All notable changes to this project are documented here. The format follows
 - `resizeTo`, `resizeBy`, `moveTo` and `moveBy` exist and do nothing, as in a tab of Chrome.
 - Rust: `MarkdownOptions::from`, `Dump::TextPart` and `Surface::TypeScript`.
 - Rust: `LoadOptions::viewport`, `Action::Resize`, `Document::set_window`, and `Viewport` is parsed from and printed as `390x844`.
+- A link, a form, `location` or a new `src` or `srcdoc` sends a frame to another page, so an agent can sign in or pay in a frame. The outcome says `frame "…" went to "…"`. Before, it ended as "navigating a frame … is not supported".
+- Frames with `data:` and `blob:` addresses load, and a file at the address of a frame is a download.
+- `<meta http-equiv="refresh">` is followed when it is due while the page settles.
+- CDP and BiDi: `Page.navigate` and `browsingContext.navigate` work on frames, and clients are told of frames that appear, change or go within a page.
+- Rust: `Outcome::frames`.
 
 ### Changed
 
+- Frames load while the clock of the page stands still, as fast as the page can see them. Before, the page's timers ran first, so a page with a time limit for its frame showed its fallback.
+- The clock of a page also waits for messages between documents of different origins, so a time limit for the answer of a frame holds. `wait` lets the time pass in frames of other origins too.
 - Markdown over the budget no longer gives the start and the end around a gap: the first part ends where the next begins. `view text` respects the budget.
 - Advice in TypeScript names its own options, and the last lines of Markdown name those of the caller.
 - `back` without an earlier page is the error `no_history`. The `error` of `browser_lookahead` has the form of the others. `browser_scroll` without a direction goes down.
@@ -69,6 +76,8 @@ All notable changes to this project are documented here. The format follows
 
 ### Fixed
 
+- The answer to a request could get lost while a frame of another origin, or another tab, waited for one too: a script or `fetch()` then never finished.
+- The timers and connections of a frame end when it goes to another page or its `<iframe>` is removed.
 - A picture whose `max-width` or `max-height` is smaller than its border keeps the size of its border, as in Chrome.
 - Scripts in the markup of a page get their `load` and `error` events. Before, only inserted ones did.
 - CDP `Emulation.setDeviceMetricsOverride` and BiDi `browsingContext.setViewport` change the width and height of the page. Before, they reported success and did nothing.

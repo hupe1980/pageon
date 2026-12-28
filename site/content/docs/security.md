@@ -283,7 +283,8 @@ When an agent hands the page to a person (`browser_takeover`), what the person c
 ## Frames
 
 - **Same origin.** Documents share a JavaScript engine and reach each other's windows, documents and nodes, as in a browser.
-- **Other origins.** Documents run in other engines, so no object crosses. They see each other only as cross-origin windows, where `postMessage`, `parent`, `top`, `frames`, `length`, `closed`, `focus`, `blur` and `close` work and anything else throws `SecurityError`. A frame cannot navigate its parent or the top page.
+- **Other origins.** Documents run in other engines, so no object crosses. They see each other only as cross-origin windows, where `postMessage`, `parent`, `top`, `frames`, `length`, `closed`, `focus`, `blur` and `close` work and anything else throws `SecurityError`.
+- **Navigation.** A document sends frames inside it to another page, and the tab only from the same origin or during a click. A sandbox takes the tab away too, unless it has `allow-top-navigation`. A form in a frame passes the same write rules as one in the page. One action loads at most 32 pages into frames.
 - **`postMessage`** delivers only to the origin the sender named, with the sender's real origin on the event. At most 1024 messages wait at once.
 - **`<iframe sandbox>`** applies as in browsers, and nested frames keep every restriction above them. Without `allow-same-origin` the frame's origin is opaque (`null`): it reaches no other document, its cookie, storage and IndexedDB access throws `SecurityError`, and its requests carry `Origin: null` and no `SameSite` cookies. Without `allow-scripts` none of its scripts, inline handlers or `javascript:` URLs run. Forms, popups and dialogs need `allow-forms`, `allow-popups` and `allow-modals`; the console says which flag is missing.
 

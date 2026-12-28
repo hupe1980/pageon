@@ -172,8 +172,7 @@ pub struct Client {
 }
 
 /// What a sandboxed frame may do (`<iframe sandbox="allow-…">`): everything not allowed is
-/// off. Without `allow-same-origin` the document has an opaque origin. (Frames never navigate
-/// the top-level page here, so the top-navigation flags have nothing to allow.)
+/// off. Without `allow-same-origin` the document has an opaque origin.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub struct Sandbox {
     /// `allow-same-origin`: the document keeps its origin.
@@ -186,6 +185,10 @@ pub struct Sandbox {
     pub popups: bool,
     /// `allow-modals`.
     pub modals: bool,
+    /// `allow-top-navigation`.
+    pub top: bool,
+    /// `allow-top-navigation-by-user-activation`.
+    pub top_by_user: bool,
 }
 
 impl Sandbox {
@@ -199,6 +202,8 @@ impl Sandbox {
                 "allow-forms" => s.forms = true,
                 "allow-popups" => s.popups = true,
                 "allow-modals" => s.modals = true,
+                "allow-top-navigation" => s.top = true,
+                "allow-top-navigation-by-user-activation" => s.top_by_user = true,
                 _ => {}
             }
         }
@@ -214,6 +219,8 @@ impl Sandbox {
             forms: self.forms && o.forms,
             popups: self.popups && o.popups,
             modals: self.modals && o.modals,
+            top: self.top && o.top,
+            top_by_user: self.top_by_user && o.top_by_user,
         }
     }
 }
@@ -236,16 +243,17 @@ impl Client {
 
     /// The document's origin: opaque (unique) in a sandbox without `allow-same-origin`.
     pub fn origin(&self) -> url::Origin {
-        if self.sandbox.is_some_and(|s| !s.same_origin) {
+        if self.opaque() {
             url::Origin::new_opaque()
         } else {
             self.url.origin()
         }
     }
 
-    /// Whether the document's origin is opaque (a sandbox without `allow-same-origin`).
+    /// Whether the document's origin is opaque: a `data:` address, or a sandbox without
+    /// `allow-same-origin`.
     pub fn opaque(&self) -> bool {
-        self.sandbox.is_some_and(|s| !s.same_origin)
+        self.url.scheme() == "data" || self.sandbox.is_some_and(|s| !s.same_origin)
     }
 
     /// Whether `SameSite` cookies go to `url`: every document from the top down to this one is
@@ -321,7 +329,7 @@ pub struct FetchRequest {
     /// What vouches for a script, for the client's content security policies.
     pub pass: csp::Pass,
     /// A form's submission: the client's `form-action` decides, also on a redirect.
-    pub form: bool,
+    pub form: Option<csp::Policies>,
 }
 
 impl FetchRequest {
@@ -339,7 +347,7 @@ impl FetchRequest {
             max_redirects: 20,
             client: None,
             pass: csp::Pass::default(),
-            form: false,
+            form: None,
         }
     }
 
@@ -658,7 +666,7 @@ pub struct Net {
     /// Requests on their way ([`pageon_env::Env::begin`]): the request, its ticket, and when
     /// it was sent (ms, the page's clock).
     pub(crate) inflight: Vec<(pageon_env::Request, u64, u64)>,
-    /// Tickets whose answers came in since [`Net::take_woken`].
+    /// The last tickets whose answers came in, in that order.
     pub(crate) woken: Vec<u64>,
     /// The session's first request, for [`Timing`].
     pub(crate) epoch: Option<std::time::Instant>,
@@ -716,7 +724,7 @@ impl Net {
     }
 
     /// [`Net::fetch`], or `Err(ticket)` while the answer `req` needs is on its way: ask again
-    /// once [`Net::take_woken`] names the ticket. Each hop is built and checked as
+    /// once [`Net::landed`] names the ticket. Each hop is built and checked as
     /// [`Net::fetch`] would; only a `GET` that is not a document waits this way, and only in an
     /// environment that can begin requests ([`pageon_env::Env::begin`]).
     pub fn fetch_or_wait(
@@ -734,9 +742,14 @@ impl Net {
         fetch::poll(self, env, now, wait_ms)
     }
 
-    /// The tickets whose answers came in since the last call.
-    pub fn take_woken(&mut self) -> Vec<u64> {
-        std::mem::take(&mut self.woken)
+    /// Which of these tickets are not on their way any more, in the order their answers came.
+    /// All documents of a session share this state and two may wait for one ticket, so each
+    /// asks about its own.
+    pub fn landed(&self, tickets: impl IntoIterator<Item = u64>) -> Vec<u64> {
+        let on_the_way = |t: &u64| self.inflight.iter().any(|(_, x, _)| x == t);
+        let mut landed: Vec<u64> = tickets.into_iter().filter(|t| !on_the_way(t)).collect();
+        landed.sort_by_cached_key(|t| (self.woken.iter().position(|w| w == t), *t));
+        landed
     }
 
     /// Stops waiting for these answers: nobody asks for them any more.
@@ -744,19 +757,10 @@ impl Net {
         self.inflight.retain(|(_, t, _)| !tickets.contains(t));
     }
 
-    /// How many requests are on their way.
-    pub fn in_flight_count(&self) -> usize {
-        self.inflight.len()
-    }
-
-    /// The URLs of the requests still on their way.
-    pub fn in_flight(&self) -> Vec<String> {
-        self.inflight.iter().map(|(r, ..)| r.url.clone()).collect()
-    }
-
-    /// When the latest request still on its way was sent (ms, the page's clock).
-    pub fn latest_in_flight(&self) -> Option<u64> {
-        self.inflight.iter().map(|(.., since)| *since).max()
+    /// The requests still on their way: ticket, URL, and when it was sent (ms, the page's
+    /// clock).
+    pub fn in_flight(&self) -> impl Iterator<Item = (u64, &str, u64)> {
+        (self.inflight.iter()).map(|(r, ticket, since)| (*ticket, r.url.as_str(), *since))
     }
 
     /// Sends the first hop of these `GET`s side by side, ahead of the fetches that will ask
