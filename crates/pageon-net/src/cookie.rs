@@ -225,9 +225,15 @@ fn parse(header: &str) -> Result<Parsed, Rejection> {
 #[derive(Debug, Clone, Default)]
 pub struct Jar {
     cookies: Vec<Cookie>,
+    changes: u64,
 }
 
 impl Jar {
+    /// How often cookies were set or removed.
+    pub fn changes(&self) -> u64 {
+        self.changes
+    }
+
     /// All cookies still valid at `now`.
     pub fn all(&self, now: u64) -> Vec<Cookie> {
         self.cookies
@@ -239,6 +245,7 @@ impl Jar {
 
     /// Adds cookies as they are (an import: no context checks, replacing equal ones).
     pub fn add(&mut self, cookies: &[Cookie]) {
+        self.changes += 1;
         for c in cookies {
             self.cookies.retain(|o| !same_key(o, c));
             self.cookies.push(c.clone());
@@ -335,6 +342,7 @@ impl Jar {
             cookie.created = self.cookies[i].created;
             self.cookies.remove(i);
         }
+        self.changes += 1;
         if cookie.expires.is_some_and(|e| e <= now) {
             return Ok(()); // a deletion
         }
@@ -430,11 +438,13 @@ impl Jar {
 
     /// Keeps only the cookies `keep` says yes to.
     pub fn retain(&mut self, keep: impl FnMut(&Cookie) -> bool) {
+        self.changes += 1;
         self.cookies.retain(keep);
     }
 
     /// Removes every cookie.
     pub fn clear(&mut self) {
+        self.changes += 1;
         self.cookies.clear();
     }
 }

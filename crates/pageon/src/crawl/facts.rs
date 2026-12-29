@@ -79,8 +79,7 @@ pub struct CrawlRead {
 pub(crate) fn read<E: Env>(tab: &Tab<'_, E>, read: &CrawlRead) -> CrawlFacts {
     let doc = &tab.doc;
     let dom = doc.dom();
-    let page = Url::parse(doc.final_url()).ok();
-    let base = page.as_ref().map(|p| base_url(dom, p));
+    let base = doc.base();
     let view = tab.view(
         Dump::Markdown(crate::MarkdownOptions {
             hidden: read.hidden,
@@ -152,13 +151,11 @@ fn with_frames(doc: &crate::Document, mut links: Vec<Link>) -> Vec<Link> {
     let mut seen: std::collections::HashSet<String> = links.iter().map(|l| l.url.clone()).collect();
     for f in doc.frames().iter().filter(|f| f.origin() == origin) {
         let Some(d) = f.document() else { continue };
-        let Ok(url) = Url::parse(d.final_url()) else {
-            continue;
-        };
+        let Some(base) = d.base() else { continue };
         if nofollow(d.dom()) {
             continue;
         }
-        for l in self::links(d.dom(), &base_url(d.dom(), &url)) {
+        for l in self::links(d.dom(), &base) {
             if links.len() >= MAX_LINKS {
                 return links;
             }
@@ -194,16 +191,6 @@ fn elements(dom: &Dom) -> impl Iterator<Item = NodeId> + '_ {
         Edge::Enter(n) => Some(n),
         Edge::Leave(_) => None,
     })
-}
-
-/// The document base URL: the first `<base href>`, resolved against the page.
-fn base_url(dom: &Dom, page: &Url) -> Url {
-    elements(dom)
-        .filter_map(|n| dom.get(n))
-        .find(|e| e.is_html("base") && e.attr("href").is_some())
-        .and_then(|e| page.join(e.attr("href")?.trim()).ok())
-        .filter(|u| matches!(u.scheme(), "http" | "https"))
-        .unwrap_or_else(|| page.clone())
 }
 
 fn http(base: &Url, href: &str) -> Option<String> {
@@ -320,7 +307,7 @@ mod tests {
              <a rel=nofollow href=n>n</a><a href=javascript:void(0)>j</a>\
              <script type=application/ld+json>{}</script>",
         );
-        let b = base_url(&d, &page);
+        let b = d.base_url(&page);
         assert_eq!(b.as_str(), "https://a.test/root/");
         let found = links(&d, &b);
         let urls: Vec<&str> = found.iter().map(|l| l.url.as_str()).collect();

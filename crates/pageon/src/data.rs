@@ -132,10 +132,9 @@ pub(crate) fn content_types(dom: &Dom) -> Option<String> {
 /// objects of structured data; `omitted` counts them).
 pub fn page_data(doc: &Document, budget: Budget) -> Value {
     let dom = doc.dom();
-    let base = Url::parse(doc.final_url()).ok();
     let mut said = Said {
-        response: base.clone(),
-        base: base.map(|u| dom.base_url(&u)),
+        response: Url::parse(doc.final_url()).ok(),
+        base: doc.base(),
         ..Said::default()
     };
     let mut title = None;
@@ -842,7 +841,7 @@ pub fn extract(
     let mut x = Extractor {
         dom,
         layout: &layout,
-        base: Url::parse(doc.final_url()).ok().map(|u| dom.base_url(&u)),
+        base: doc.base(),
         refs,
         seen: HashMap::new(),
         count: 0,

@@ -807,18 +807,23 @@ pub fn error_value<'s>(cx: &mut Cx<'_, 's, '_>, e: Error) -> Option<v8::Local<'s
             let s = cx.str(&m);
             v8::Exception::range_error(cx.scope, s)
         }
+        Error::Dom(QUOTA, m) => {
+            let o = cx.alloc(Iface::QuotaExceededError, Slot::Quota(m, [None; 2]));
+            cx.wrap(o).into()
+        }
         Error::Dom(name, m) => {
-            let o = cx.alloc(
-                Iface::DOMException,
-                Slot::Exception {
-                    name: name.to_string(),
-                    message: m,
-                },
-            );
+            let slot = Slot::Exception {
+                name: name.to_string(),
+                message: m,
+            };
+            let o = cx.alloc(Iface::DOMException, slot);
             cx.wrap(o).into()
         }
     })
 }
+
+/// The name of the `DOMException` that is an interface of its own.
+pub(crate) const QUOTA: &str = "QuotaExceededError";
 
 thread_local! {
     /// Host functions running (called from script): script is on the stack.
@@ -949,13 +954,16 @@ pub fn illegal_constructor(
     scope.throw_exception(ex);
 }
 
-/// A function template for an interface.
+/// A function template for an interface whose constructor needs `length` arguments.
 pub fn interface<'s>(
     scope: &mut v8::PinScope<'s, '_, ()>,
     name: &str,
     ctor: impl v8::MapFnTo<v8::FunctionCallback>,
+    length: i32,
 ) -> v8::Local<'s, v8::FunctionTemplate> {
-    let f = v8::FunctionTemplate::new(scope, ctor);
+    let f = v8::FunctionTemplate::builder(ctor)
+        .length(length)
+        .build(scope);
     let n = v8::String::new(scope, name).unwrap_or_else(|| v8::String::empty(scope));
     f.set_class_name(n);
     // `Object.prototype.toString` names the interface (`[object Event]`), as WebIDL says.
@@ -1739,6 +1747,9 @@ pub fn handler_set(cx: &mut Cx<'_, '_, '_>, this: Obj, event: &str, v: Option<Va
     let t = crate::dom::event_target::handler_target(cx, target(this)?, event);
     let w = cx.world;
     let attr = crate::dom::event_target::handler_attr(cx, t, event).map(|(_, text)| text);
+    if v.is_some() {
+        crate::dom::broadcast::listens(cx, t, event);
+    }
     let mut st = cx.st();
     match v {
         Some(f) => {

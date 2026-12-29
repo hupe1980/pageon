@@ -1246,6 +1246,7 @@ pub mod dom_exception {
     fn parts(cx: &Cx<'_, '_, '_>, this: Obj) -> R<(String, String)> {
         match cx.realm.st.borrow().slot(this.slab()?) {
             Some(Slot::Exception { name, message }) => Ok((name.clone(), message.clone())),
+            Some(Slot::Quota(message, _)) => Ok((crate::cv::QUOTA.into(), message.clone())),
             _ => Err(Error::Type("Illegal invocation".into())),
         }
     }
@@ -1268,5 +1269,46 @@ pub mod dom_exception {
             .iter()
             .find(|(n, _)| *n == name)
             .map_or(0, |(_, c)| *c))
+    }
+}
+
+/// `QuotaExceededError`.
+pub mod quota_exceeded_error {
+    use super::*;
+    use crate::generated::QuotaExceededErrorOptions;
+
+    pub fn constructor(
+        cx: &mut Cx<'_, '_, '_>,
+        message: String,
+        options: QuotaExceededErrorOptions,
+    ) -> R<Obj> {
+        let (quota, requested) = (options.quota, options.requested);
+        if quota.is_some_and(|n| n < 0.0) || requested.is_some_and(|n| n < 0.0) {
+            return Err(Error::Range(
+                "quota and requested cannot be negative".into(),
+            ));
+        }
+        if let (Some(q), Some(r)) = (quota, requested)
+            && r < q
+        {
+            return Err(Error::Range("requested cannot be less than quota".into()));
+        }
+        let slot = Slot::Quota(message, [quota, requested]);
+        Ok(cx.alloc(Iface::QuotaExceededError, slot))
+    }
+
+    fn numbers(cx: &Cx<'_, '_, '_>, this: Obj) -> R<[Option<f64>; 2]> {
+        match cx.st().slot(this.slab()?) {
+            Some(Slot::Quota(_, n)) => Ok(*n),
+            _ => Err(Error::Type("Illegal invocation".into())),
+        }
+    }
+
+    pub fn get_quota(cx: &mut Cx<'_, '_, '_>, this: Obj) -> R<Option<f64>> {
+        Ok(numbers(cx, this)?[0])
+    }
+
+    pub fn get_requested(cx: &mut Cx<'_, '_, '_>, this: Obj) -> R<Option<f64>> {
+        Ok(numbers(cx, this)?[1])
     }
 }

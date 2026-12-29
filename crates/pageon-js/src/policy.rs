@@ -53,8 +53,8 @@ pub fn read_head(dom: &mut Dom, client: &Client) {
         return;
     }
     let was = std::mem::take(&mut dom.base_refused);
-    let base = dom.base_url(&client.url);
-    if base != client.url {
+    let base = dom.base_url(client.base());
+    if base != *client.base() {
         let refused = policies.base(&base);
         dom.base_refused = !refused.is_empty();
         if !was {

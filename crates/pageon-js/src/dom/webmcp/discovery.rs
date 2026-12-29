@@ -428,7 +428,7 @@ pub(crate) fn deliver(cx: &mut Cx<'_, '_, '_>, m: &Message) {
         Kind::ToolDone { uuid, result } => done(cx, *uuid, result),
         Kind::ToolCancel { uuid } => cancel(cx, *uuid),
         Kind::ToolChange => changed(cx),
-        Kind::Post | Kind::Port { .. } => Ok(()),
+        Kind::Post | Kind::Port { .. } | Kind::Cast { .. } => Ok(()),
     };
 }
 

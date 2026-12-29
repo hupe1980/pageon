@@ -41,12 +41,13 @@ pub struct Item {
 }
 
 impl Net {
-    /// The session's cookies (valid at `now`) and `localStorage`, origins sorted.
+    /// The session's cookies (valid at `now`) and `localStorage`, origins sorted. What frames of
+    /// other sites stored is left out: the format has no place for it.
     pub fn storage_state(&self, now: u64) -> StorageState {
         let mut origins: Vec<OriginState> = self
             .local
             .iter()
-            .filter(|(_, s)| !s.is_empty())
+            .filter(|(key, s)| !s.is_empty() && !key.contains('^'))
             .map(|(origin, s)| OriginState {
                 origin: origin.clone(),
                 local_storage: s

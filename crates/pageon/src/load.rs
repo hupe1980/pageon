@@ -386,7 +386,7 @@ pub(crate) fn refresh(doc: &Document, within: u64) -> Option<pageon_js::NavReque
     })?;
     let (seconds, target) = refresh_parts(content)?;
     let own = Url::parse(doc.final_url()).ok()?;
-    let url = dom.base_url(&own).join(target).ok()?;
+    let url = doc.base()?.join(target).ok()?;
     let same = url[..url::Position::AfterQuery] == own[..url::Position::AfterQuery];
     (!same && matches!(url.scheme(), "http" | "https") && seconds * 1000.0 <= within as f64)
         .then(|| pageon_js::NavRequest::get(url.to_string(), true))
@@ -873,7 +873,7 @@ pub(crate) fn fetch_stylesheets(
     net: &Rc<RefCell<Net>>,
     now: u64,
 ) -> (Vec<pageon_layout::Stylesheet>, usize) {
-    let base = &dom.base_url(&client.url);
+    let base = &dom.base_url(client.base());
     let mut sheets = Vec::new();
     let mut styles = Vec::new();
     let mut failed = 0;

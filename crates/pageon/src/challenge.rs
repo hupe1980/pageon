@@ -127,7 +127,7 @@ fn widgets(doc: &Document) -> Vec<Challenge> {
 }
 
 fn walk(doc: &Document, depth: usize, add: &mut impl FnMut(Challenge)) {
-    let base = Url::parse(doc.final_url()).ok();
+    let base = doc.base();
     let dom = doc.dom();
     for e in dom.traverse(dom.root()) {
         let Edge::Enter(id) = e else { continue };

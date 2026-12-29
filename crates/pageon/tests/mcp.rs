@@ -1847,6 +1847,37 @@ fn failed_opens_preserve_refs_form_and_history() {
     }
 }
 
+/// Signing out in one of the agent's tabs reaches the others: the page there changes.
+#[test]
+fn a_sign_out_reaches_the_other_tabs() {
+    let page = "<h1 id=h></h1><button onclick=\"localStorage.removeItem('user'); show(); new BroadcastChannel('auth').postMessage('out')\">Sign out</button><p id=p></p>
+        <script>localStorage.user ??= 'ada'; const show = () => h.textContent = localStorage.user ? 'Hello ' + localStorage.user : 'Signed out';
+        show(); onstorage = show; new BroadcastChannel('auth').onmessage = e => p.textContent = 'told: ' + e.data;</script>";
+    let rec = file(
+        "sign-out",
+        &site(vec![
+            html("https://a.test/", page),
+            html("https://a.test/", page),
+        ]),
+    );
+    for sandbox in [true, false] {
+        let extra: &[&str] = if sandbox { &[] } else { &["--no-sandbox"] };
+        let mut s = Server::start(&rec, &[extra, &["--tools", "all"]].concat(), &[]);
+        s.init("2025-11-25");
+        s.call("browser_open", json!({"url": "https://a.test/"}));
+        let new = json!({"action": "new", "url": "https://a.test/"});
+        let r = s.call("browser_tabs", new);
+        let out = find(&text(&r), "button", "Sign out");
+        s.call("browser_click", json!({"ref": out}));
+        s.call("browser_tabs", json!({"action": "select", "tab": "t1"}));
+        let t = text(&s.call("browser_observe", json!({"full": true})));
+        assert!(
+            t.contains("Signed out") && t.contains("told: out"),
+            "{sandbox}: {t}"
+        );
+    }
+}
+
 fn tabs_site() -> std::path::PathBuf {
     let mut pages = vec![
         html(

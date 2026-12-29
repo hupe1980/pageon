@@ -136,6 +136,13 @@ pub enum Kind {
     },
     /// A tool exposed to the target was registered or unregistered (`toolchange`).
     ToolChange,
+    /// What another tab told the documents of a storage key: for all of them in the engine.
+    Cast {
+        /// The key.
+        key: String,
+        /// What is told.
+        cast: Rc<crate::dom::broadcast::Cast>,
+    },
 }
 
 /// A registered tool, as every document of the page can see it (WebMCP's `getTools`).
@@ -296,6 +303,28 @@ impl Frames {
                 data: l.data,
                 ports: Vec::new(),
                 kind: Kind::Post,
+            });
+        }
+        let casts = windows.borrow_mut().take_casts(own);
+        for c in casts {
+            // The documents of an origin are in one engine: any of them leads there.
+            let origin = c.key.split('^').next().unwrap_or_default();
+            let mut here = self.entries.iter();
+            let Some(to) = here.position(|e| e.realm.is_some() && e.origin == origin) else {
+                continue;
+            };
+            let _ = self.enqueue(Message {
+                sent: (0, crate::realm::Due::default()),
+                from: 0,
+                to: u32::try_from(to).unwrap_or(u32::MAX),
+                origin: String::new(),
+                target_origin: None,
+                data: Vec::new(),
+                ports: Vec::new(),
+                kind: Kind::Cast {
+                    key: c.key,
+                    cast: c.cast,
+                },
             });
         }
     }
@@ -512,8 +541,8 @@ pub fn blank(dom: &pageon_dom::Dom, owner: NodeId) -> bool {
 fn coming(cx: &Cx<'_, '_, '_>, owner: NodeId) -> Option<String> {
     let dom = cx.dom();
     let n = dom.get(owner).filter(|n| n.attr("srcdoc").is_none())?;
-    let own = url::Url::parse(&cx.st().url).ok()?;
-    let url = dom.base_url(&own).join(n.attr("src")?.trim()).ok()?;
+    let base = crate::dom::document_base(cx)?;
+    let url = base.join(n.attr("src")?.trim()).ok()?;
     matches!(url.scheme(), "http" | "https").then(|| url.origin().ascii_serialization())
 }
 
@@ -572,6 +601,7 @@ pub(crate) fn blank_frame(cx: &mut Cx<'_, '_, '_>, owner: NodeId) -> Option<u32>
         return Some(context);
     }
     let viewport = cx.realm.screen();
+    let made_at = crate::dom::document_base(cx);
     let cfg = {
         let mut st = cx.st();
         let mut crypto_key = [0u8; 32];
@@ -582,7 +612,10 @@ pub(crate) fn blank_frame(cx: &mut Cx<'_, '_, '_>, owner: NodeId) -> Option<u32>
             navigator: st.navigator.clone(),
             viewport,
             stylesheets: Vec::new(),
-            client: st.client.heir(),
+            client: pageon_net::Client {
+                made_at,
+                ..st.client.heir()
+            },
             net: st.net.clone(),
             accept_dialogs: st.accept_dialogs,
             crypto_key,
@@ -648,15 +681,52 @@ pub(crate) fn removing(cx: &Cx<'_, '_, '_>, node: NodeId) {
     let Some((frames, own)) = cx.st().frame.clone() else {
         return;
     };
-    let holds = {
-        let (f, dom) = (frames.borrow(), cx.dom());
-        f.entries.iter().any(|e| {
-            e.parent == Some(own) && e.owner.is_some_and(|o| dom.is_inclusive_ancestor(node, o))
-        })
-    };
-    if holds {
-        frames.borrow_mut().wants = true;
+    let mut frames = frames.borrow_mut();
+    let f = &mut *frames;
+    let dom = cx.dom();
+    for e in &mut f.entries {
+        if e.parent == Some(own) && e.owner.is_some_and(|o| dom.is_inclusive_ancestor(node, o)) {
+            // One that is put back in the same task gets a new document.
+            e.owner = None;
+            f.wants = true;
+        }
     }
+}
+
+/// Whether a document is shown ("fully active"), or the one a worker belongs to: not one that
+/// was left, or whose `<iframe>` is no longer in its document.
+pub(crate) fn active(realm: &Realm) -> bool {
+    let of = |r: usize| {
+        let r = realm.shared.borrow().realms.get(r).cloned();
+        r.and_then(|r| r.upgrade())
+    };
+    if let Some(link) = realm.worker {
+        return !realm.st.borrow().closed && of(link.owner).is_some_and(|r| active(&r));
+    }
+    let st = realm.st.borrow();
+    let Some((frames, own)) = (!st.closed).then_some(st.frame.as_ref()).flatten() else {
+        return !st.closed;
+    };
+    let f = frames.borrow();
+    let mut at = *own;
+    while at != 0 {
+        let Some(e) = f.entries.get(at as usize) else {
+            return false;
+        };
+        let (Some(parent), Some(owner)) = (e.parent, e.owner) else {
+            return false;
+        };
+        let around = f
+            .entries
+            .get(parent as usize)
+            .filter(|p| p.engine == realm.shared.borrow().engine);
+        let around = around.and_then(|p| of(p.realm?));
+        if around.is_some_and(|r| r.dom.try_borrow().is_ok_and(|d| !d.is_connected(owner))) {
+            return false;
+        }
+        at = parent;
+    }
+    true
 }
 
 /// The `src` or `srcdoc` of an `<iframe>` was set: a frame that is there loads it.
@@ -1442,11 +1512,14 @@ fn outside(cx: &mut Cx<'_, '_, '_>, context: u32) -> Option<(Rc<RefCell<Windows>
     f.outside_of(context)
 }
 
+/// The session's windows and the number of this page's (none for a page outside a tab).
+pub(crate) fn own_place(cx: &Cx<'_, '_, '_>) -> Option<(Rc<RefCell<Windows>>, u32)> {
+    frame_of(cx).0.borrow().windows.clone()
+}
+
 /// The session's number of this page's window.
-fn own_window(cx: &mut Cx<'_, '_, '_>) -> Option<u32> {
-    let frames = frame_of(cx).0;
-    let f = frames.borrow();
-    f.windows.as_ref().map(|(_, own)| *own)
+fn own_window(cx: &Cx<'_, '_, '_>) -> Option<u32> {
+    Some(own_place(cx)?.1)
 }
 
 /// The address of another tab's page, if its origin is this document's.
@@ -1511,6 +1584,9 @@ pub(crate) fn open_window(
     st.popups.insert(0, request.url.clone());
     st.history.opened_window = true;
     let window = windows.borrow_mut().add(opener.then_some(own), name, true);
+    if opener {
+        windows.borrow_mut().copy_session(own, window);
+    }
     f.popup = Some(Popup {
         window,
         client,
@@ -1700,13 +1776,18 @@ pub(crate) fn sent(cx: &Cx<'_, '_, '_>) -> (u64, crate::realm::Due) {
     (sh.engine, sh.stamp(0.0))
 }
 
-/// Reports a full mailbox (once per overflow).
+/// Reports a full mailbox.
 pub(crate) fn mail_full(cx: &Cx<'_, '_, '_>, what: &str) {
-    cx.realm.shared.borrow_mut().error(
-        crate::PageErrorKind::Exception,
-        format!("{what}: {MAX_MAIL} messages are already waiting; further messages are dropped"),
-        what,
-    );
+    mail_full_at(cx, what, MAX_MAIL);
+}
+
+/// Reports a mailbox where `most` messages wait: once, however many a page still sends.
+pub(crate) fn mail_full_at(cx: &Cx<'_, '_, '_>, what: &str, most: usize) {
+    let text = format!("{what}: {most} messages are already waiting; further messages are dropped");
+    let mut sh = cx.realm.shared.borrow_mut();
+    if sh.errors.iter().all(|e| e.message != text) {
+        sh.error(crate::PageErrorKind::Exception, text, what);
+    }
 }
 
 impl crate::Engine {
@@ -1735,6 +1816,10 @@ impl crate::Engine {
         let Some(frames) = self.frame_tree() else {
             return;
         };
+        if let Kind::Cast { key, cast } = &m.kind {
+            crate::dom::broadcast::here(&self.shared, key, cast, None);
+            return;
+        }
         let target = {
             let f = frames.borrow();
             match m.kind {
@@ -1874,7 +1959,27 @@ pub(crate) mod window {
     /// The loaded child frames, if the document is in a tree.
     pub fn children(cx: &mut Cx<'_, '_, '_>) -> Option<Vec<u32>> {
         let (frames, own) = cx.st().frame.clone()?;
-        Some(frames.borrow().children(own))
+        // The frame of an `<iframe>` is there as soon as the element is.
+        let owners: Vec<NodeId> = {
+            let dom = cx.dom();
+            let nodes = dom.traverse(dom.root()).filter_map(|e| match e {
+                pageon_dom::Edge::Enter(id) => Some(id),
+                pageon_dom::Edge::Leave(_) => None,
+            });
+            nodes
+                .filter(|&id| dom.get(id).is_some_and(|n| n.is_html("iframe")))
+                .collect()
+        };
+        for &owner in &owners {
+            blank_frame(cx, owner);
+        }
+        let f = frames.borrow();
+        let mut found = f.children(own);
+        found.sort_by_key(|&c| {
+            let owner = f.entries[c as usize].owner;
+            owners.iter().position(|&o| Some(o) == owner)
+        });
+        Some(found)
     }
 
     pub fn frame_element(cx: &mut Cx<'_, '_, '_>) -> Option<Obj> {

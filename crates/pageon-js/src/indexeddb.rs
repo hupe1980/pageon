@@ -15,8 +15,10 @@ pub(crate) const SOURCE: &str = include_str!("indexeddb/fake-indexeddb.js");
 /// Serialized databases an origin may keep.
 pub(crate) const MAX_BYTES: usize = 50 << 20;
 
-fn origin(cx: &Cx<'_, '_, '_>) -> Option<String> {
-    origin_of(&cx.st().origin).map(str::to_string)
+/// Whose databases a document sees; none for an opaque origin.
+fn owner(cx: &Cx<'_, '_, '_>) -> Option<String> {
+    let some = origin_of(&cx.st().origin).is_some();
+    some.then(|| crate::dom::broadcast::storage_key(&cx.realm))
 }
 
 fn origin_of(o: &str) -> Option<&str> {
@@ -30,7 +32,7 @@ fn host_load(
     mut rv: v8::ReturnValue,
 ) {
     crate::cv::call(scope, &args, &mut rv, |cx, _| {
-        let snaps: Vec<Vec<u8>> = match origin(cx) {
+        let snaps: Vec<Vec<u8>> = match owner(cx) {
             Some(o) => {
                 let net = cx.st().net.clone();
                 let mut net = net.borrow_mut();
@@ -57,7 +59,7 @@ fn host_save(
 ) {
     crate::cv::call(scope, &args, &mut rv, |cx, args| {
         let name = crate::cv::string(cx, args.get(0))?;
-        let Some(o) = origin(cx) else {
+        let Some(o) = owner(cx) else {
             return Ok(Out::Bool(true));
         };
         let snap = args.get(1);

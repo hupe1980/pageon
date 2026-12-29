@@ -36,6 +36,7 @@ fn client(url: &str) -> Client {
         url,
         same_site_ancestors: true,
         tools: false,
+        made_at: None,
         sandbox: None,
         policies: pageon_net::csp::Policies::default(),
     }

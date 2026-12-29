@@ -188,6 +188,8 @@ pub enum Iface {
     PromiseRejectionEvent,
     /// `PublicKeyCredential`.
     PublicKeyCredential,
+    /// `QuotaExceededError`.
+    QuotaExceededError,
     /// `RadioNodeList`.
     RadioNodeList,
     /// `Range`.
@@ -290,6 +292,8 @@ pub enum Iface {
     AuthenticatorAssertionResponse,
     /// `AuthenticatorAttestationResponse`.
     AuthenticatorAttestationResponse,
+    /// `BroadcastChannel`.
+    BroadcastChannel,
     /// `CSSFontFaceRule`.
     CSSFontFaceRule,
     /// `CSSGroupingRule`.
@@ -598,7 +602,7 @@ pub enum Iface {
 
 impl Iface {
     /// All interfaces.
-    pub const ALL: &'static [Iface] = &[Iface::AbortController, Iface::AbstractRange, Iface::AuthenticatorResponse, Iface::Blob, Iface::CSS, Iface::CSSRule, Iface::CSSRuleList, Iface::CSSStyleDeclaration, Iface::CSSStyleProperties, Iface::CanvasGradient, Iface::CanvasPattern, Iface::CanvasRenderingContext2D, Iface::CaretPosition, Iface::Credential, Iface::CredentialsContainer, Iface::Crypto, Iface::CryptoKey, Iface::CustomElementRegistry, Iface::CustomStateSet, Iface::DOMException, Iface::DOMImplementation, Iface::DOMParser, Iface::DOMRectList, Iface::DOMRectReadOnly, Iface::DOMStringMap, Iface::DOMTokenList, Iface::DataTransfer, Iface::DataTransferItem, Iface::DataTransferItemList, Iface::ElementInternals, Iface::Event, Iface::EventTarget, Iface::File, Iface::FileList, Iface::FileReader, Iface::FontFace, Iface::FontFaceSet, Iface::FormData, Iface::HTMLCollection, Iface::HTMLFormControlsCollection, Iface::HTMLOptionsCollection, Iface::HashChangeEvent, Iface::Headers, Iface::History, Iface::IdleDeadline, Iface::ImageBitmap, Iface::ImageData, Iface::IntersectionObserver, Iface::IntersectionObserverEntry, Iface::Location, Iface::MediaList, Iface::MediaQueryList, Iface::MediaQueryListEvent, Iface::MessageChannel, Iface::MessageEvent, Iface::MessagePort, Iface::MimeType, Iface::MimeTypeArray, Iface::ModelContext, Iface::MutationObserver, Iface::MutationRecord, Iface::NamedNodeMap, Iface::Navigator, Iface::NavigatorUAData, Iface::Node, Iface::NodeFilter, Iface::NodeIterator, Iface::NodeList, Iface::Notification, Iface::OffscreenCanvas, Iface::OffscreenCanvasRenderingContext2D, Iface::Path2D, Iface::Performance, Iface::PerformanceEntry, Iface::PerformanceMark, Iface::PerformanceMeasure, Iface::PerformanceNavigation, Iface::PerformanceObserver, Iface::PerformanceObserverEntryList, Iface::PerformanceResourceTiming, Iface::PerformanceTiming, Iface::PermissionStatus, Iface::Permissions, Iface::Plugin, Iface::PluginArray, Iface::PopStateEvent, Iface::ProgressEvent, Iface::PromiseRejectionEvent, Iface::PublicKeyCredential, Iface::RadioNodeList, Iface::Range, Iface::Request, Iface::ResizeObserver, Iface::ResizeObserverEntry, Iface::ResizeObserverSize, Iface::Response, Iface::Screen, Iface::ScreenOrientation, Iface::SecurityPolicyViolationEvent, Iface::Selection, Iface::StaticRange, Iface::Storage, Iface::StorageEvent, Iface::StyleSheet, Iface::StyleSheetList, Iface::SubmitEvent, Iface::SubtleCrypto, Iface::TextDecoder, Iface::TextEncoder, Iface::TextMetrics, Iface::ToggleEvent, Iface::Tool, Iface::ToolActivatedEvent, Iface::ToolCancelEvent, Iface::ToolManager, Iface::TransitionEvent, Iface::TreeWalker, Iface::UIEvent, Iface::URL, Iface::URLSearchParams, Iface::UserActivation, Iface::ValidityState, Iface::VisualViewport, Iface::WebSocket, Iface::Window, Iface::Worker, Iface::WorkerGlobalScope, Iface::WorkerLocation, Iface::WorkerNavigator, Iface::XMLHttpRequestEventTarget, Iface::XMLSerializer, Iface::XPathEvaluator, Iface::XPathExpression, Iface::XPathResult, Iface::console, Iface::AbortSignal, Iface::AnimationEvent, Iface::Attr, Iface::AuthenticatorAssertionResponse, Iface::AuthenticatorAttestationResponse, Iface::CSSFontFaceRule, Iface::CSSGroupingRule, Iface::CSSImportRule, Iface::CSSKeyframeRule, Iface::CSSKeyframesRule, Iface::CSSLayerBlockRule, Iface::CSSLayerStatementRule, Iface::CSSPropertyRule, Iface::CSSStyleRule, Iface::CSSStyleSheet, Iface::CharacterData, Iface::Clipboard, Iface::ClipboardEvent, Iface::CloseEvent, Iface::CommandEvent, Iface::Comment, Iface::CompositionEvent, Iface::CustomEvent, Iface::DOMRect, Iface::DedicatedWorkerGlobalScope, Iface::Document, Iface::DocumentFragment, Iface::DocumentType, Iface::Element, Iface::ErrorEvent, Iface::EventSource, Iface::FocusEvent, Iface::HTMLDocument, Iface::HTMLElement, Iface::HTMLEmbedElement, Iface::HTMLFieldSetElement, Iface::HTMLFontElement, Iface::HTMLFormElement, Iface::HTMLFrameElement, Iface::HTMLFrameSetElement, Iface::HTMLHRElement, Iface::HTMLHeadElement, Iface::HTMLHeadingElement, Iface::HTMLHtmlElement, Iface::HTMLIFrameElement, Iface::HTMLImageElement, Iface::HTMLInputElement, Iface::HTMLLIElement, Iface::HTMLLabelElement, Iface::HTMLLegendElement, Iface::HTMLLinkElement, Iface::HTMLMapElement, Iface::HTMLMarqueeElement, Iface::HTMLMediaElement, Iface::HTMLMenuElement, Iface::HTMLMetaElement, Iface::HTMLMeterElement, Iface::HTMLModElement, Iface::HTMLOListElement, Iface::HTMLObjectElement, Iface::HTMLOptGroupElement, Iface::HTMLOptionElement, Iface::HTMLOutputElement, Iface::HTMLParagraphElement, Iface::HTMLParamElement, Iface::HTMLPictureElement, Iface::HTMLPreElement, Iface::HTMLProgressElement, Iface::HTMLQuoteElement, Iface::HTMLScriptElement, Iface::HTMLSelectElement, Iface::HTMLSelectedContentElement, Iface::HTMLSlotElement, Iface::HTMLSourceElement, Iface::HTMLSpanElement, Iface::HTMLStyleElement, Iface::HTMLTableCaptionElement, Iface::HTMLTableCellElement, Iface::HTMLTableColElement, Iface::HTMLTableElement, Iface::HTMLTableRowElement, Iface::HTMLTableSectionElement, Iface::HTMLTemplateElement, Iface::HTMLTextAreaElement, Iface::HTMLTimeElement, Iface::HTMLTitleElement, Iface::HTMLTrackElement, Iface::HTMLUListElement, Iface::HTMLUnknownElement, Iface::HTMLVideoElement, Iface::InputEvent, Iface::KeyboardEvent, Iface::MouseEvent, Iface::PerformanceNavigationTiming, Iface::PointerEvent, Iface::ProcessingInstruction, Iface::SVGElement, Iface::SVGGradientElement, Iface::SVGGraphicsElement, Iface::SVGImageElement, Iface::SVGLinearGradientElement, Iface::SVGMarkerElement, Iface::SVGMetadataElement, Iface::SVGPatternElement, Iface::SVGRadialGradientElement, Iface::SVGSVGElement, Iface::SVGStopElement, Iface::SVGStyleElement, Iface::SVGSwitchElement, Iface::SVGSymbolElement, Iface::SVGTextContentElement, Iface::SVGTextPathElement, Iface::SVGTextPositioningElement, Iface::SVGTitleElement, Iface::SVGUseElement, Iface::SVGViewElement, Iface::ShadowRoot, Iface::Text, Iface::WheelEvent, Iface::XMLDocument, Iface::XMLHttpRequest, Iface::CDATASection, Iface::CSSConditionRule, Iface::CSSContainerRule, Iface::CSSMediaRule, Iface::CSSSupportsRule, Iface::DragEvent, Iface::HTMLAnchorElement, Iface::HTMLAreaElement, Iface::HTMLAudioElement, Iface::HTMLBRElement, Iface::HTMLBaseElement, Iface::HTMLBodyElement, Iface::HTMLButtonElement, Iface::HTMLCanvasElement, Iface::HTMLDListElement, Iface::HTMLDataElement, Iface::HTMLDataListElement, Iface::HTMLDetailsElement, Iface::HTMLDialogElement, Iface::HTMLDirectoryElement, Iface::HTMLDivElement, Iface::SVGAElement, Iface::SVGDefsElement, Iface::SVGDescElement, Iface::SVGForeignObjectElement, Iface::SVGGElement, Iface::SVGGeometryElement, Iface::SVGLineElement, Iface::SVGPathElement, Iface::SVGPolygonElement, Iface::SVGPolylineElement, Iface::SVGRectElement, Iface::SVGTSpanElement, Iface::SVGTextElement, Iface::SVGCircleElement, Iface::SVGEllipseElement];
+    pub const ALL: &'static [Iface] = &[Iface::AbortController, Iface::AbstractRange, Iface::AuthenticatorResponse, Iface::Blob, Iface::CSS, Iface::CSSRule, Iface::CSSRuleList, Iface::CSSStyleDeclaration, Iface::CSSStyleProperties, Iface::CanvasGradient, Iface::CanvasPattern, Iface::CanvasRenderingContext2D, Iface::CaretPosition, Iface::Credential, Iface::CredentialsContainer, Iface::Crypto, Iface::CryptoKey, Iface::CustomElementRegistry, Iface::CustomStateSet, Iface::DOMException, Iface::DOMImplementation, Iface::DOMParser, Iface::DOMRectList, Iface::DOMRectReadOnly, Iface::DOMStringMap, Iface::DOMTokenList, Iface::DataTransfer, Iface::DataTransferItem, Iface::DataTransferItemList, Iface::ElementInternals, Iface::Event, Iface::EventTarget, Iface::File, Iface::FileList, Iface::FileReader, Iface::FontFace, Iface::FontFaceSet, Iface::FormData, Iface::HTMLCollection, Iface::HTMLFormControlsCollection, Iface::HTMLOptionsCollection, Iface::HashChangeEvent, Iface::Headers, Iface::History, Iface::IdleDeadline, Iface::ImageBitmap, Iface::ImageData, Iface::IntersectionObserver, Iface::IntersectionObserverEntry, Iface::Location, Iface::MediaList, Iface::MediaQueryList, Iface::MediaQueryListEvent, Iface::MessageChannel, Iface::MessageEvent, Iface::MessagePort, Iface::MimeType, Iface::MimeTypeArray, Iface::ModelContext, Iface::MutationObserver, Iface::MutationRecord, Iface::NamedNodeMap, Iface::Navigator, Iface::NavigatorUAData, Iface::Node, Iface::NodeFilter, Iface::NodeIterator, Iface::NodeList, Iface::Notification, Iface::OffscreenCanvas, Iface::OffscreenCanvasRenderingContext2D, Iface::Path2D, Iface::Performance, Iface::PerformanceEntry, Iface::PerformanceMark, Iface::PerformanceMeasure, Iface::PerformanceNavigation, Iface::PerformanceObserver, Iface::PerformanceObserverEntryList, Iface::PerformanceResourceTiming, Iface::PerformanceTiming, Iface::PermissionStatus, Iface::Permissions, Iface::Plugin, Iface::PluginArray, Iface::PopStateEvent, Iface::ProgressEvent, Iface::PromiseRejectionEvent, Iface::PublicKeyCredential, Iface::QuotaExceededError, Iface::RadioNodeList, Iface::Range, Iface::Request, Iface::ResizeObserver, Iface::ResizeObserverEntry, Iface::ResizeObserverSize, Iface::Response, Iface::Screen, Iface::ScreenOrientation, Iface::SecurityPolicyViolationEvent, Iface::Selection, Iface::StaticRange, Iface::Storage, Iface::StorageEvent, Iface::StyleSheet, Iface::StyleSheetList, Iface::SubmitEvent, Iface::SubtleCrypto, Iface::TextDecoder, Iface::TextEncoder, Iface::TextMetrics, Iface::ToggleEvent, Iface::Tool, Iface::ToolActivatedEvent, Iface::ToolCancelEvent, Iface::ToolManager, Iface::TransitionEvent, Iface::TreeWalker, Iface::UIEvent, Iface::URL, Iface::URLSearchParams, Iface::UserActivation, Iface::ValidityState, Iface::VisualViewport, Iface::WebSocket, Iface::Window, Iface::Worker, Iface::WorkerGlobalScope, Iface::WorkerLocation, Iface::WorkerNavigator, Iface::XMLHttpRequestEventTarget, Iface::XMLSerializer, Iface::XPathEvaluator, Iface::XPathExpression, Iface::XPathResult, Iface::console, Iface::AbortSignal, Iface::AnimationEvent, Iface::Attr, Iface::AuthenticatorAssertionResponse, Iface::AuthenticatorAttestationResponse, Iface::BroadcastChannel, Iface::CSSFontFaceRule, Iface::CSSGroupingRule, Iface::CSSImportRule, Iface::CSSKeyframeRule, Iface::CSSKeyframesRule, Iface::CSSLayerBlockRule, Iface::CSSLayerStatementRule, Iface::CSSPropertyRule, Iface::CSSStyleRule, Iface::CSSStyleSheet, Iface::CharacterData, Iface::Clipboard, Iface::ClipboardEvent, Iface::CloseEvent, Iface::CommandEvent, Iface::Comment, Iface::CompositionEvent, Iface::CustomEvent, Iface::DOMRect, Iface::DedicatedWorkerGlobalScope, Iface::Document, Iface::DocumentFragment, Iface::DocumentType, Iface::Element, Iface::ErrorEvent, Iface::EventSource, Iface::FocusEvent, Iface::HTMLDocument, Iface::HTMLElement, Iface::HTMLEmbedElement, Iface::HTMLFieldSetElement, Iface::HTMLFontElement, Iface::HTMLFormElement, Iface::HTMLFrameElement, Iface::HTMLFrameSetElement, Iface::HTMLHRElement, Iface::HTMLHeadElement, Iface::HTMLHeadingElement, Iface::HTMLHtmlElement, Iface::HTMLIFrameElement, Iface::HTMLImageElement, Iface::HTMLInputElement, Iface::HTMLLIElement, Iface::HTMLLabelElement, Iface::HTMLLegendElement, Iface::HTMLLinkElement, Iface::HTMLMapElement, Iface::HTMLMarqueeElement, Iface::HTMLMediaElement, Iface::HTMLMenuElement, Iface::HTMLMetaElement, Iface::HTMLMeterElement, Iface::HTMLModElement, Iface::HTMLOListElement, Iface::HTMLObjectElement, Iface::HTMLOptGroupElement, Iface::HTMLOptionElement, Iface::HTMLOutputElement, Iface::HTMLParagraphElement, Iface::HTMLParamElement, Iface::HTMLPictureElement, Iface::HTMLPreElement, Iface::HTMLProgressElement, Iface::HTMLQuoteElement, Iface::HTMLScriptElement, Iface::HTMLSelectElement, Iface::HTMLSelectedContentElement, Iface::HTMLSlotElement, Iface::HTMLSourceElement, Iface::HTMLSpanElement, Iface::HTMLStyleElement, Iface::HTMLTableCaptionElement, Iface::HTMLTableCellElement, Iface::HTMLTableColElement, Iface::HTMLTableElement, Iface::HTMLTableRowElement, Iface::HTMLTableSectionElement, Iface::HTMLTemplateElement, Iface::HTMLTextAreaElement, Iface::HTMLTimeElement, Iface::HTMLTitleElement, Iface::HTMLTrackElement, Iface::HTMLUListElement, Iface::HTMLUnknownElement, Iface::HTMLVideoElement, Iface::InputEvent, Iface::KeyboardEvent, Iface::MouseEvent, Iface::PerformanceNavigationTiming, Iface::PointerEvent, Iface::ProcessingInstruction, Iface::SVGElement, Iface::SVGGradientElement, Iface::SVGGraphicsElement, Iface::SVGImageElement, Iface::SVGLinearGradientElement, Iface::SVGMarkerElement, Iface::SVGMetadataElement, Iface::SVGPatternElement, Iface::SVGRadialGradientElement, Iface::SVGSVGElement, Iface::SVGStopElement, Iface::SVGStyleElement, Iface::SVGSwitchElement, Iface::SVGSymbolElement, Iface::SVGTextContentElement, Iface::SVGTextPathElement, Iface::SVGTextPositioningElement, Iface::SVGTitleElement, Iface::SVGUseElement, Iface::SVGViewElement, Iface::ShadowRoot, Iface::Text, Iface::WheelEvent, Iface::XMLDocument, Iface::XMLHttpRequest, Iface::CDATASection, Iface::CSSConditionRule, Iface::CSSContainerRule, Iface::CSSMediaRule, Iface::CSSSupportsRule, Iface::DragEvent, Iface::HTMLAnchorElement, Iface::HTMLAreaElement, Iface::HTMLAudioElement, Iface::HTMLBRElement, Iface::HTMLBaseElement, Iface::HTMLBodyElement, Iface::HTMLButtonElement, Iface::HTMLCanvasElement, Iface::HTMLDListElement, Iface::HTMLDataElement, Iface::HTMLDataListElement, Iface::HTMLDetailsElement, Iface::HTMLDialogElement, Iface::HTMLDirectoryElement, Iface::HTMLDivElement, Iface::SVGAElement, Iface::SVGDefsElement, Iface::SVGDescElement, Iface::SVGForeignObjectElement, Iface::SVGGElement, Iface::SVGGeometryElement, Iface::SVGLineElement, Iface::SVGPathElement, Iface::SVGPolygonElement, Iface::SVGPolylineElement, Iface::SVGRectElement, Iface::SVGTSpanElement, Iface::SVGTextElement, Iface::SVGCircleElement, Iface::SVGEllipseElement];
 
     /// The interface name.
     pub fn name(self) -> &'static str {
@@ -692,6 +696,7 @@ impl Iface {
             Iface::ProgressEvent => "ProgressEvent",
             Iface::PromiseRejectionEvent => "PromiseRejectionEvent",
             Iface::PublicKeyCredential => "PublicKeyCredential",
+            Iface::QuotaExceededError => "QuotaExceededError",
             Iface::RadioNodeList => "RadioNodeList",
             Iface::Range => "Range",
             Iface::Request => "Request",
@@ -743,6 +748,7 @@ impl Iface {
             Iface::Attr => "Attr",
             Iface::AuthenticatorAssertionResponse => "AuthenticatorAssertionResponse",
             Iface::AuthenticatorAttestationResponse => "AuthenticatorAttestationResponse",
+            Iface::BroadcastChannel => "BroadcastChannel",
             Iface::CSSFontFaceRule => "CSSFontFaceRule",
             Iface::CSSGroupingRule => "CSSGroupingRule",
             Iface::CSSImportRule => "CSSImportRule",
@@ -990,6 +996,7 @@ impl Iface {
             Iface::ProgressEvent => Some(Iface::Event),
             Iface::PromiseRejectionEvent => Some(Iface::Event),
             Iface::PublicKeyCredential => Some(Iface::Credential),
+            Iface::QuotaExceededError => Some(Iface::DOMException),
             Iface::RadioNodeList => Some(Iface::NodeList),
             Iface::Range => Some(Iface::AbstractRange),
             Iface::Request => None,
@@ -1041,6 +1048,7 @@ impl Iface {
             Iface::Attr => Some(Iface::Node),
             Iface::AuthenticatorAssertionResponse => Some(Iface::AuthenticatorResponse),
             Iface::AuthenticatorAttestationResponse => Some(Iface::AuthenticatorResponse),
+            Iface::BroadcastChannel => Some(Iface::EventTarget),
             Iface::CSSFontFaceRule => Some(Iface::CSSRule),
             Iface::CSSGroupingRule => Some(Iface::CSSRule),
             Iface::CSSImportRule => Some(Iface::CSSRule),
@@ -9901,6 +9909,35 @@ fn op__PublicKeyCredential__static_isUserVerifyingPlatformAuthenticatorAvailable
 }
 
 #[allow(non_snake_case, unused_variables, clippy::let_unit_value, clippy::unit_arg)]
+fn get__QuotaExceededError__quota(scope: &mut v8::PinScope, args: v8::FunctionCallbackArguments, mut rv: v8::ReturnValue) {
+    cv::call(scope, &args, &mut rv, |cx, args| {
+        let this = cx.this(args, Iface::QuotaExceededError)?;
+        let r: Option<f64> = crate::dom::quota_exceeded_error::get_quota(cx, this)?;
+        cx.ret(r)
+    });
+}
+
+#[allow(non_snake_case, unused_variables, clippy::let_unit_value, clippy::unit_arg)]
+fn get__QuotaExceededError__requested(scope: &mut v8::PinScope, args: v8::FunctionCallbackArguments, mut rv: v8::ReturnValue) {
+    cv::call(scope, &args, &mut rv, |cx, args| {
+        let this = cx.this(args, Iface::QuotaExceededError)?;
+        let r: Option<f64> = crate::dom::quota_exceeded_error::get_requested(cx, this)?;
+        cx.ret(r)
+    });
+}
+
+#[allow(non_snake_case, unused_variables, clippy::let_unit_value, clippy::unit_arg)]
+fn ctor__QuotaExceededError(scope: &mut v8::PinScope, args: v8::FunctionCallbackArguments, mut rv: v8::ReturnValue) {
+    cv::call(scope, &args, &mut rv, |cx, args| {
+        if args.new_target().is_undefined() { return Err(cv::Error::Type("Failed to construct 'QuotaExceededError': Please use the 'new' operator.".into())); }
+        let a0: String = { let v = args.get(0); if v.is_undefined() { "".to_string() } else { cv::string(cx, v)? } };
+        let a1: QuotaExceededErrorOptions = { let v = args.get(1); if v.is_undefined() { QuotaExceededErrorOptions::default() } else { dict_quota_exceeded_error_options(cx, v)? } };
+        let r: Obj = crate::dom::quota_exceeded_error::constructor(cx, a0, a1)?;
+        cx.constructed(args, r)
+    });
+}
+
+#[allow(non_snake_case, unused_variables, clippy::let_unit_value, clippy::unit_arg)]
 fn get__RadioNodeList__value(scope: &mut v8::PinScope, args: v8::FunctionCallbackArguments, mut rv: v8::ReturnValue) {
     cv::call(scope, &args, &mut rv, |cx, args| {
         let this = cx.this(args, Iface::RadioNodeList)?;
@@ -11226,7 +11263,7 @@ fn op__Storage__clear(scope: &mut v8::PinScope, args: v8::FunctionCallbackArgume
 fn get__StorageEvent__key(scope: &mut v8::PinScope, args: v8::FunctionCallbackArguments, mut rv: v8::ReturnValue) {
     cv::call(scope, &args, &mut rv, |cx, args| {
         let this = cx.this(args, Iface::StorageEvent)?;
-        let r: Option<String> = crate::dom::storage_event::get_key(cx, this)?;
+        let r: Option<cv::Text> = crate::dom::storage_event::get_key(cx, this)?;
         cx.ret(r)
     });
 }
@@ -11235,7 +11272,7 @@ fn get__StorageEvent__key(scope: &mut v8::PinScope, args: v8::FunctionCallbackAr
 fn get__StorageEvent__oldValue(scope: &mut v8::PinScope, args: v8::FunctionCallbackArguments, mut rv: v8::ReturnValue) {
     cv::call(scope, &args, &mut rv, |cx, args| {
         let this = cx.this(args, Iface::StorageEvent)?;
-        let r: Option<String> = crate::dom::storage_event::get_old_value(cx, this)?;
+        let r: Option<cv::Text> = crate::dom::storage_event::get_old_value(cx, this)?;
         cx.ret(r)
     });
 }
@@ -11244,7 +11281,7 @@ fn get__StorageEvent__oldValue(scope: &mut v8::PinScope, args: v8::FunctionCallb
 fn get__StorageEvent__newValue(scope: &mut v8::PinScope, args: v8::FunctionCallbackArguments, mut rv: v8::ReturnValue) {
     cv::call(scope, &args, &mut rv, |cx, args| {
         let this = cx.this(args, Iface::StorageEvent)?;
-        let r: Option<String> = crate::dom::storage_event::get_new_value(cx, this)?;
+        let r: Option<cv::Text> = crate::dom::storage_event::get_new_value(cx, this)?;
         cx.ret(r)
     });
 }
@@ -11253,7 +11290,7 @@ fn get__StorageEvent__newValue(scope: &mut v8::PinScope, args: v8::FunctionCallb
 fn get__StorageEvent__url(scope: &mut v8::PinScope, args: v8::FunctionCallbackArguments, mut rv: v8::ReturnValue) {
     cv::call(scope, &args, &mut rv, |cx, args| {
         let this = cx.this(args, Iface::StorageEvent)?;
-        let r: String = crate::dom::storage_event::get_url(cx, this)?;
+        let r: cv::Text = crate::dom::storage_event::get_url(cx, this)?;
         cx.ret(r)
     });
 }
@@ -11263,6 +11300,24 @@ fn get__StorageEvent__storageArea(scope: &mut v8::PinScope, args: v8::FunctionCa
     cv::call(scope, &args, &mut rv, |cx, args| {
         let this = cx.this(args, Iface::StorageEvent)?;
         let r: Option<Obj> = crate::dom::storage_event::get_storage_area(cx, this)?;
+        cx.ret(r)
+    });
+}
+
+#[allow(non_snake_case, unused_variables, clippy::let_unit_value, clippy::unit_arg)]
+fn op__StorageEvent__initStorageEvent(scope: &mut v8::PinScope, args: v8::FunctionCallbackArguments, mut rv: v8::ReturnValue) {
+    cv::call(scope, &args, &mut rv, |cx, args| {
+        let this = cx.this(args, Iface::StorageEvent)?;
+        if args.length() <= 0 { return Err(cv::Error::args("StorageEvent.initStorageEvent", 0)); }
+        let a0: String = { let v = args.get(0); cv::string(cx, v)? };
+        let a1: bool = { let v = args.get(1); if v.is_undefined() { false } else { cv::boolean(cx, v) } };
+        let a2: bool = { let v = args.get(2); if v.is_undefined() { false } else { cv::boolean(cx, v) } };
+        let a3: Option<String> = { let v = args.get(3); if v.is_undefined() { None } else { if v.is_null_or_undefined() { None } else { Some(cv::string(cx, v)?) } } };
+        let a4: Option<String> = { let v = args.get(4); if v.is_undefined() { None } else { if v.is_null_or_undefined() { None } else { Some(cv::string(cx, v)?) } } };
+        let a5: Option<String> = { let v = args.get(5); if v.is_undefined() { None } else { if v.is_null_or_undefined() { None } else { Some(cv::string(cx, v)?) } } };
+        let a6: String = { let v = args.get(6); if v.is_undefined() { "".to_string() } else { cv::string(cx, v)? } };
+        let a7: Option<Obj> = { let v = args.get(7); if v.is_undefined() { None } else { if v.is_null_or_undefined() { None } else { Some(cv::obj(cx, v, Iface::Storage)?) } } };
+        let r: () = crate::dom::storage_event::init_storage_event(cx, this, a0, a1, a2, a3, a4, a5, a6, a7)?;
         cx.ret(r)
     });
 }
@@ -17560,6 +17615,86 @@ fn op__AuthenticatorAttestationResponse__getPublicKeyAlgorithm(scope: &mut v8::P
         let this = cx.this(args, Iface::AuthenticatorAttestationResponse)?;
         let r: i32 = crate::dom::authenticator_attestation_response::get_public_key_algorithm(cx, this)?;
         cx.ret(r)
+    });
+}
+
+#[allow(non_snake_case, unused_variables, clippy::let_unit_value, clippy::unit_arg)]
+fn get__BroadcastChannel__name(scope: &mut v8::PinScope, args: v8::FunctionCallbackArguments, mut rv: v8::ReturnValue) {
+    cv::call(scope, &args, &mut rv, |cx, args| {
+        let this = cx.this(args, Iface::BroadcastChannel)?;
+        let r: String = crate::dom::broadcast_channel::get_name(cx, this)?;
+        cx.ret(r)
+    });
+}
+
+#[allow(non_snake_case, unused_variables, clippy::let_unit_value, clippy::unit_arg)]
+fn op__BroadcastChannel__postMessage(scope: &mut v8::PinScope, args: v8::FunctionCallbackArguments, mut rv: v8::ReturnValue) {
+    cv::call(scope, &args, &mut rv, |cx, args| {
+        let this = cx.this(args, Iface::BroadcastChannel)?;
+        if args.length() <= 0 { return Err(cv::Error::args("BroadcastChannel.postMessage", 0)); }
+        let a0: Value = { let v = args.get(0); cv::value(cx, v) };
+        let r: () = crate::dom::broadcast_channel::post_message(cx, this, a0)?;
+        cx.ret(r)
+    });
+}
+
+#[allow(non_snake_case, unused_variables, clippy::let_unit_value, clippy::unit_arg)]
+fn op__BroadcastChannel__close(scope: &mut v8::PinScope, args: v8::FunctionCallbackArguments, mut rv: v8::ReturnValue) {
+    cv::call(scope, &args, &mut rv, |cx, args| {
+        let this = cx.this(args, Iface::BroadcastChannel)?;
+        let r: () = crate::dom::broadcast_channel::close(cx, this)?;
+        cx.ret(r)
+    });
+}
+
+#[allow(non_snake_case, unused_variables, clippy::let_unit_value, clippy::unit_arg)]
+fn get__BroadcastChannel__onmessage(scope: &mut v8::PinScope, args: v8::FunctionCallbackArguments, mut rv: v8::ReturnValue) {
+    cv::call(scope, &args, &mut rv, |cx, args| {
+        let this = cx.this(args, Iface::BroadcastChannel)?;
+        let r: Option<Value> = crate::dom::broadcast_channel::get_onmessage(cx, this)?;
+        cx.ret(r)
+    });
+}
+
+#[allow(non_snake_case, unused_variables, clippy::let_unit_value, clippy::unit_arg)]
+fn set__BroadcastChannel__onmessage(scope: &mut v8::PinScope, args: v8::FunctionCallbackArguments, mut rv: v8::ReturnValue) {
+    cv::call(scope, &args, &mut rv, |cx, args| {
+        let this = cx.this(args, Iface::BroadcastChannel)?;
+        let v = args.get(0);
+        let a0: Option<Value> = cv::opt_value(cx, v);
+        crate::dom::broadcast_channel::set_onmessage(cx, this, a0)?;
+        cx.ret(())
+    });
+}
+
+#[allow(non_snake_case, unused_variables, clippy::let_unit_value, clippy::unit_arg)]
+fn get__BroadcastChannel__onmessageerror(scope: &mut v8::PinScope, args: v8::FunctionCallbackArguments, mut rv: v8::ReturnValue) {
+    cv::call(scope, &args, &mut rv, |cx, args| {
+        let this = cx.this(args, Iface::BroadcastChannel)?;
+        let r: Option<Value> = crate::dom::broadcast_channel::get_onmessageerror(cx, this)?;
+        cx.ret(r)
+    });
+}
+
+#[allow(non_snake_case, unused_variables, clippy::let_unit_value, clippy::unit_arg)]
+fn set__BroadcastChannel__onmessageerror(scope: &mut v8::PinScope, args: v8::FunctionCallbackArguments, mut rv: v8::ReturnValue) {
+    cv::call(scope, &args, &mut rv, |cx, args| {
+        let this = cx.this(args, Iface::BroadcastChannel)?;
+        let v = args.get(0);
+        let a0: Option<Value> = cv::opt_value(cx, v);
+        crate::dom::broadcast_channel::set_onmessageerror(cx, this, a0)?;
+        cx.ret(())
+    });
+}
+
+#[allow(non_snake_case, unused_variables, clippy::let_unit_value, clippy::unit_arg)]
+fn ctor__BroadcastChannel(scope: &mut v8::PinScope, args: v8::FunctionCallbackArguments, mut rv: v8::ReturnValue) {
+    cv::call(scope, &args, &mut rv, |cx, args| {
+        if args.new_target().is_undefined() { return Err(cv::Error::Type("Failed to construct 'BroadcastChannel': Please use the 'new' operator.".into())); }
+        if args.length() <= 0 { return Err(cv::Error::args("BroadcastChannel constructor", 0)); }
+        let a0: String = { let v = args.get(0); cv::string(cx, v)? };
+        let r: Obj = crate::dom::broadcast_channel::constructor(cx, a0)?;
+        cx.constructed(args, r)
     });
 }
 
@@ -41820,6 +41955,35 @@ fn dict_promise_rejection_event_init(cx: &mut Cx<'_, '_, '_>, v: v8::Local<'_, v
     Ok(d)
 }
 
+/// The `QuotaExceededErrorOptions` dictionary.
+#[derive(Debug, Clone)]
+#[allow(missing_docs)]
+pub struct QuotaExceededErrorOptions {
+    /// `quota`.
+    pub quota: Option<f64>,
+    /// `requested`.
+    pub requested: Option<f64>,
+}
+
+impl Default for QuotaExceededErrorOptions {
+    fn default() -> Self {
+        Self {
+            quota: None,
+            requested: None,
+        }
+    }
+}
+
+#[allow(unused_variables, unused_mut, clippy::all)]
+fn dict_quota_exceeded_error_options(cx: &mut Cx<'_, '_, '_>, v: v8::Local<'_, v8::Value>) -> R<QuotaExceededErrorOptions> {
+    let mut d = QuotaExceededErrorOptions::default();
+    if v.is_null_or_undefined() { return Ok(d); }
+    let obj = cv::object(cx, v, "QuotaExceededErrorOptions")?;
+    { let v = cv::get(cx, obj, "quota")?; if !v.is_undefined() { d.quota = Some(cv::float(cx, v, true)?); } }
+    { let v = cv::get(cx, obj, "requested")?; if !v.is_undefined() { d.requested = Some(cv::float(cx, v, true)?); } }
+    Ok(d)
+}
+
 /// The `RequestInit` dictionary.
 #[derive(Debug, Clone)]
 #[allow(missing_docs)]
@@ -43873,6 +44037,9 @@ pub fn external_refs(out: &mut Vec<v8::ExternalReference>) {
     out.push(v8::ExternalReference { function: get__PublicKeyCredential__authenticatorAttachment.map_fn_to() });
     out.push(v8::ExternalReference { function: op__PublicKeyCredential__static_isConditionalMediationAvailable.map_fn_to() });
     out.push(v8::ExternalReference { function: op__PublicKeyCredential__static_isUserVerifyingPlatformAuthenticatorAvailable.map_fn_to() });
+    out.push(v8::ExternalReference { function: get__QuotaExceededError__quota.map_fn_to() });
+    out.push(v8::ExternalReference { function: get__QuotaExceededError__requested.map_fn_to() });
+    out.push(v8::ExternalReference { function: ctor__QuotaExceededError.map_fn_to() });
     out.push(v8::ExternalReference { function: get__RadioNodeList__value.map_fn_to() });
     out.push(v8::ExternalReference { function: set__RadioNodeList__value.map_fn_to() });
     out.push(v8::ExternalReference { function: get__Range__commonAncestorContainer.map_fn_to() });
@@ -44013,6 +44180,7 @@ pub fn external_refs(out: &mut Vec<v8::ExternalReference>) {
     out.push(v8::ExternalReference { function: get__StorageEvent__newValue.map_fn_to() });
     out.push(v8::ExternalReference { function: get__StorageEvent__url.map_fn_to() });
     out.push(v8::ExternalReference { function: get__StorageEvent__storageArea.map_fn_to() });
+    out.push(v8::ExternalReference { function: op__StorageEvent__initStorageEvent.map_fn_to() });
     out.push(v8::ExternalReference { function: ctor__StorageEvent.map_fn_to() });
     out.push(v8::ExternalReference { function: get__StyleSheet__type.map_fn_to() });
     out.push(v8::ExternalReference { function: get__StyleSheet__href.map_fn_to() });
@@ -44655,6 +44823,14 @@ pub fn external_refs(out: &mut Vec<v8::ExternalReference>) {
     out.push(v8::ExternalReference { function: op__AuthenticatorAttestationResponse__getAuthenticatorData.map_fn_to() });
     out.push(v8::ExternalReference { function: op__AuthenticatorAttestationResponse__getPublicKey.map_fn_to() });
     out.push(v8::ExternalReference { function: op__AuthenticatorAttestationResponse__getPublicKeyAlgorithm.map_fn_to() });
+    out.push(v8::ExternalReference { function: get__BroadcastChannel__name.map_fn_to() });
+    out.push(v8::ExternalReference { function: op__BroadcastChannel__postMessage.map_fn_to() });
+    out.push(v8::ExternalReference { function: op__BroadcastChannel__close.map_fn_to() });
+    out.push(v8::ExternalReference { function: get__BroadcastChannel__onmessage.map_fn_to() });
+    out.push(v8::ExternalReference { function: set__BroadcastChannel__onmessage.map_fn_to() });
+    out.push(v8::ExternalReference { function: get__BroadcastChannel__onmessageerror.map_fn_to() });
+    out.push(v8::ExternalReference { function: set__BroadcastChannel__onmessageerror.map_fn_to() });
+    out.push(v8::ExternalReference { function: ctor__BroadcastChannel.map_fn_to() });
     out.push(v8::ExternalReference { function: get__CSSFontFaceRule__style.map_fn_to() });
     out.push(v8::ExternalReference { function: set__CSSFontFaceRule__style.map_fn_to() });
     out.push(v8::ExternalReference { function: get__CSSGroupingRule__cssRules.map_fn_to() });
@@ -46980,7 +47156,7 @@ pub fn external_refs(out: &mut Vec<v8::ExternalReference>) {
 pub fn templates(scope: &mut v8::PinScope<'_, '_, ()>) -> Vec<v8::Global<v8::FunctionTemplate>> {
     let mut out: Vec<v8::Global<v8::FunctionTemplate>> = Vec::with_capacity(Iface::ALL.len());
     { // AbortController
-        let f = cv::interface(scope, "AbortController", ctor__AbortController);
+        let f = cv::interface(scope, "AbortController", ctor__AbortController, 0);
         let inst = f.instance_template(scope);
         inst.set_internal_field_count(cv::FIELDS);
         let proto = f.prototype_template(scope);
@@ -46990,7 +47166,7 @@ pub fn templates(scope: &mut v8::PinScope<'_, '_, ()>) -> Vec<v8::Global<v8::Fun
         out.push(v8::Global::new(scope, f));
     }
     { // AbstractRange
-        let f = cv::interface(scope, "AbstractRange", cv::illegal_constructor);
+        let f = cv::interface(scope, "AbstractRange", cv::illegal_constructor, 0);
         let inst = f.instance_template(scope);
         inst.set_internal_field_count(cv::FIELDS);
         let proto = f.prototype_template(scope);
@@ -47003,7 +47179,7 @@ pub fn templates(scope: &mut v8::PinScope<'_, '_, ()>) -> Vec<v8::Global<v8::Fun
         out.push(v8::Global::new(scope, f));
     }
     { // AuthenticatorResponse
-        let f = cv::interface(scope, "AuthenticatorResponse", cv::illegal_constructor);
+        let f = cv::interface(scope, "AuthenticatorResponse", cv::illegal_constructor, 0);
         let inst = f.instance_template(scope);
         inst.set_internal_field_count(cv::FIELDS);
         let proto = f.prototype_template(scope);
@@ -47012,7 +47188,7 @@ pub fn templates(scope: &mut v8::PinScope<'_, '_, ()>) -> Vec<v8::Global<v8::Fun
         out.push(v8::Global::new(scope, f));
     }
     { // Blob
-        let f = cv::interface(scope, "Blob", ctor__Blob);
+        let f = cv::interface(scope, "Blob", ctor__Blob, 0);
         let inst = f.instance_template(scope);
         inst.set_internal_field_count(cv::FIELDS);
         let proto = f.prototype_template(scope);
@@ -47035,7 +47211,7 @@ pub fn templates(scope: &mut v8::PinScope<'_, '_, ()>) -> Vec<v8::Global<v8::Fun
         out.push(v8::Global::new(scope, f));
     }
     { // CSSRule
-        let f = cv::interface(scope, "CSSRule", cv::illegal_constructor);
+        let f = cv::interface(scope, "CSSRule", cv::illegal_constructor, 0);
         let inst = f.instance_template(scope);
         inst.set_internal_field_count(cv::FIELDS);
         let proto = f.prototype_template(scope);
@@ -47058,7 +47234,7 @@ pub fn templates(scope: &mut v8::PinScope<'_, '_, ()>) -> Vec<v8::Global<v8::Fun
         out.push(v8::Global::new(scope, f));
     }
     { // CSSRuleList
-        let f = cv::interface(scope, "CSSRuleList", cv::illegal_constructor);
+        let f = cv::interface(scope, "CSSRuleList", cv::illegal_constructor, 0);
         let inst = f.instance_template(scope);
         inst.set_internal_field_count(cv::FIELDS);
         let proto = f.prototype_template(scope);
@@ -47068,7 +47244,7 @@ pub fn templates(scope: &mut v8::PinScope<'_, '_, ()>) -> Vec<v8::Global<v8::Fun
         out.push(v8::Global::new(scope, f));
     }
     { // CSSStyleDeclaration
-        let f = cv::interface(scope, "CSSStyleDeclaration", cv::illegal_constructor);
+        let f = cv::interface(scope, "CSSStyleDeclaration", cv::illegal_constructor, 0);
         let inst = f.instance_template(scope);
         inst.set_internal_field_count(cv::FIELDS);
         let proto = f.prototype_template(scope);
@@ -47084,7 +47260,7 @@ pub fn templates(scope: &mut v8::PinScope<'_, '_, ()>) -> Vec<v8::Global<v8::Fun
         out.push(v8::Global::new(scope, f));
     }
     { // CSSStyleProperties
-        let f = cv::interface(scope, "CSSStyleProperties", cv::illegal_constructor);
+        let f = cv::interface(scope, "CSSStyleProperties", cv::illegal_constructor, 0);
         f.inherit(v8::Local::new(scope, &out[Iface::CSSStyleDeclaration as usize]));
         let inst = f.instance_template(scope);
         inst.set_internal_field_count(cv::FIELDS);
@@ -47094,7 +47270,7 @@ pub fn templates(scope: &mut v8::PinScope<'_, '_, ()>) -> Vec<v8::Global<v8::Fun
         out.push(v8::Global::new(scope, f));
     }
     { // CanvasGradient
-        let f = cv::interface(scope, "CanvasGradient", cv::illegal_constructor);
+        let f = cv::interface(scope, "CanvasGradient", cv::illegal_constructor, 0);
         let inst = f.instance_template(scope);
         inst.set_internal_field_count(cv::FIELDS);
         let proto = f.prototype_template(scope);
@@ -47103,7 +47279,7 @@ pub fn templates(scope: &mut v8::PinScope<'_, '_, ()>) -> Vec<v8::Global<v8::Fun
         out.push(v8::Global::new(scope, f));
     }
     { // CanvasPattern
-        let f = cv::interface(scope, "CanvasPattern", cv::illegal_constructor);
+        let f = cv::interface(scope, "CanvasPattern", cv::illegal_constructor, 0);
         let inst = f.instance_template(scope);
         inst.set_internal_field_count(cv::FIELDS);
         let proto = f.prototype_template(scope);
@@ -47112,7 +47288,7 @@ pub fn templates(scope: &mut v8::PinScope<'_, '_, ()>) -> Vec<v8::Global<v8::Fun
         out.push(v8::Global::new(scope, f));
     }
     { // CanvasRenderingContext2D
-        let f = cv::interface(scope, "CanvasRenderingContext2D", cv::illegal_constructor);
+        let f = cv::interface(scope, "CanvasRenderingContext2D", cv::illegal_constructor, 0);
         let inst = f.instance_template(scope);
         inst.set_internal_field_count(cv::FIELDS);
         let proto = f.prototype_template(scope);
@@ -47183,7 +47359,7 @@ pub fn templates(scope: &mut v8::PinScope<'_, '_, ()>) -> Vec<v8::Global<v8::Fun
         out.push(v8::Global::new(scope, f));
     }
     { // CaretPosition
-        let f = cv::interface(scope, "CaretPosition", cv::illegal_constructor);
+        let f = cv::interface(scope, "CaretPosition", cv::illegal_constructor, 0);
         let inst = f.instance_template(scope);
         inst.set_internal_field_count(cv::FIELDS);
         let proto = f.prototype_template(scope);
@@ -47194,7 +47370,7 @@ pub fn templates(scope: &mut v8::PinScope<'_, '_, ()>) -> Vec<v8::Global<v8::Fun
         out.push(v8::Global::new(scope, f));
     }
     { // Credential
-        let f = cv::interface(scope, "Credential", cv::illegal_constructor);
+        let f = cv::interface(scope, "Credential", cv::illegal_constructor, 0);
         let inst = f.instance_template(scope);
         inst.set_internal_field_count(cv::FIELDS);
         let proto = f.prototype_template(scope);
@@ -47205,7 +47381,7 @@ pub fn templates(scope: &mut v8::PinScope<'_, '_, ()>) -> Vec<v8::Global<v8::Fun
         out.push(v8::Global::new(scope, f));
     }
     { // CredentialsContainer
-        let f = cv::interface(scope, "CredentialsContainer", cv::illegal_constructor);
+        let f = cv::interface(scope, "CredentialsContainer", cv::illegal_constructor, 0);
         let inst = f.instance_template(scope);
         inst.set_internal_field_count(cv::FIELDS);
         let proto = f.prototype_template(scope);
@@ -47213,7 +47389,7 @@ pub fn templates(scope: &mut v8::PinScope<'_, '_, ()>) -> Vec<v8::Global<v8::Fun
         out.push(v8::Global::new(scope, f));
     }
     { // Crypto
-        let f = cv::interface(scope, "Crypto", cv::illegal_constructor);
+        let f = cv::interface(scope, "Crypto", cv::illegal_constructor, 0);
         let inst = f.instance_template(scope);
         inst.set_internal_field_count(cv::FIELDS);
         let proto = f.prototype_template(scope);
@@ -47224,7 +47400,7 @@ pub fn templates(scope: &mut v8::PinScope<'_, '_, ()>) -> Vec<v8::Global<v8::Fun
         out.push(v8::Global::new(scope, f));
     }
     { // CryptoKey
-        let f = cv::interface(scope, "CryptoKey", cv::illegal_constructor);
+        let f = cv::interface(scope, "CryptoKey", cv::illegal_constructor, 0);
         let inst = f.instance_template(scope);
         inst.set_internal_field_count(cv::FIELDS);
         let proto = f.prototype_template(scope);
@@ -47236,7 +47412,7 @@ pub fn templates(scope: &mut v8::PinScope<'_, '_, ()>) -> Vec<v8::Global<v8::Fun
         out.push(v8::Global::new(scope, f));
     }
     { // CustomElementRegistry
-        let f = cv::interface(scope, "CustomElementRegistry", cv::illegal_constructor);
+        let f = cv::interface(scope, "CustomElementRegistry", cv::illegal_constructor, 0);
         let inst = f.instance_template(scope);
         inst.set_internal_field_count(cv::FIELDS);
         let proto = f.prototype_template(scope);
@@ -47249,7 +47425,7 @@ pub fn templates(scope: &mut v8::PinScope<'_, '_, ()>) -> Vec<v8::Global<v8::Fun
         out.push(v8::Global::new(scope, f));
     }
     { // CustomStateSet
-        let f = cv::interface(scope, "CustomStateSet", cv::illegal_constructor);
+        let f = cv::interface(scope, "CustomStateSet", cv::illegal_constructor, 0);
         let inst = f.instance_template(scope);
         inst.set_internal_field_count(cv::FIELDS);
         let proto = f.prototype_template(scope);
@@ -47261,7 +47437,7 @@ pub fn templates(scope: &mut v8::PinScope<'_, '_, ()>) -> Vec<v8::Global<v8::Fun
         out.push(v8::Global::new(scope, f));
     }
     { // DOMException
-        let f = cv::interface(scope, "DOMException", ctor__DOMException);
+        let f = cv::interface(scope, "DOMException", ctor__DOMException, 0);
         let inst = f.instance_template(scope);
         inst.set_internal_field_count(cv::FIELDS);
         let proto = f.prototype_template(scope);
@@ -47297,7 +47473,7 @@ pub fn templates(scope: &mut v8::PinScope<'_, '_, ()>) -> Vec<v8::Global<v8::Fun
         out.push(v8::Global::new(scope, f));
     }
     { // DOMImplementation
-        let f = cv::interface(scope, "DOMImplementation", cv::illegal_constructor);
+        let f = cv::interface(scope, "DOMImplementation", cv::illegal_constructor, 0);
         let inst = f.instance_template(scope);
         inst.set_internal_field_count(cv::FIELDS);
         let proto = f.prototype_template(scope);
@@ -47309,7 +47485,7 @@ pub fn templates(scope: &mut v8::PinScope<'_, '_, ()>) -> Vec<v8::Global<v8::Fun
         out.push(v8::Global::new(scope, f));
     }
     { // DOMParser
-        let f = cv::interface(scope, "DOMParser", ctor__DOMParser);
+        let f = cv::interface(scope, "DOMParser", ctor__DOMParser, 0);
         let inst = f.instance_template(scope);
         inst.set_internal_field_count(cv::FIELDS);
         let proto = f.prototype_template(scope);
@@ -47318,7 +47494,7 @@ pub fn templates(scope: &mut v8::PinScope<'_, '_, ()>) -> Vec<v8::Global<v8::Fun
         out.push(v8::Global::new(scope, f));
     }
     { // DOMRectList
-        let f = cv::interface(scope, "DOMRectList", cv::illegal_constructor);
+        let f = cv::interface(scope, "DOMRectList", cv::illegal_constructor, 0);
         let inst = f.instance_template(scope);
         inst.set_internal_field_count(cv::FIELDS);
         let proto = f.prototype_template(scope);
@@ -47328,7 +47504,7 @@ pub fn templates(scope: &mut v8::PinScope<'_, '_, ()>) -> Vec<v8::Global<v8::Fun
         out.push(v8::Global::new(scope, f));
     }
     { // DOMRectReadOnly
-        let f = cv::interface(scope, "DOMRectReadOnly", ctor__DOMRectReadOnly);
+        let f = cv::interface(scope, "DOMRectReadOnly", ctor__DOMRectReadOnly, 0);
         let inst = f.instance_template(scope);
         inst.set_internal_field_count(cv::FIELDS);
         let proto = f.prototype_template(scope);
@@ -47345,7 +47521,7 @@ pub fn templates(scope: &mut v8::PinScope<'_, '_, ()>) -> Vec<v8::Global<v8::Fun
         out.push(v8::Global::new(scope, f));
     }
     { // DOMStringMap
-        let f = cv::interface(scope, "DOMStringMap", cv::illegal_constructor);
+        let f = cv::interface(scope, "DOMStringMap", cv::illegal_constructor, 0);
         let inst = f.instance_template(scope);
         inst.set_internal_field_count(cv::FIELDS);
         let proto = f.prototype_template(scope);
@@ -47353,7 +47529,7 @@ pub fn templates(scope: &mut v8::PinScope<'_, '_, ()>) -> Vec<v8::Global<v8::Fun
         out.push(v8::Global::new(scope, f));
     }
     { // DOMTokenList
-        let f = cv::interface(scope, "DOMTokenList", cv::illegal_constructor);
+        let f = cv::interface(scope, "DOMTokenList", cv::illegal_constructor, 0);
         let inst = f.instance_template(scope);
         inst.set_internal_field_count(cv::FIELDS);
         let proto = f.prototype_template(scope);
@@ -47371,7 +47547,7 @@ pub fn templates(scope: &mut v8::PinScope<'_, '_, ()>) -> Vec<v8::Global<v8::Fun
         out.push(v8::Global::new(scope, f));
     }
     { // DataTransfer
-        let f = cv::interface(scope, "DataTransfer", ctor__DataTransfer);
+        let f = cv::interface(scope, "DataTransfer", ctor__DataTransfer, 0);
         let inst = f.instance_template(scope);
         inst.set_internal_field_count(cv::FIELDS);
         let proto = f.prototype_template(scope);
@@ -47388,7 +47564,7 @@ pub fn templates(scope: &mut v8::PinScope<'_, '_, ()>) -> Vec<v8::Global<v8::Fun
         out.push(v8::Global::new(scope, f));
     }
     { // DataTransferItem
-        let f = cv::interface(scope, "DataTransferItem", cv::illegal_constructor);
+        let f = cv::interface(scope, "DataTransferItem", cv::illegal_constructor, 0);
         let inst = f.instance_template(scope);
         inst.set_internal_field_count(cv::FIELDS);
         let proto = f.prototype_template(scope);
@@ -47400,7 +47576,7 @@ pub fn templates(scope: &mut v8::PinScope<'_, '_, ()>) -> Vec<v8::Global<v8::Fun
         out.push(v8::Global::new(scope, f));
     }
     { // DataTransferItemList
-        let f = cv::interface(scope, "DataTransferItemList", cv::illegal_constructor);
+        let f = cv::interface(scope, "DataTransferItemList", cv::illegal_constructor, 0);
         let inst = f.instance_template(scope);
         inst.set_internal_field_count(cv::FIELDS);
         let proto = f.prototype_template(scope);
@@ -47411,7 +47587,7 @@ pub fn templates(scope: &mut v8::PinScope<'_, '_, ()>) -> Vec<v8::Global<v8::Fun
         out.push(v8::Global::new(scope, f));
     }
     { // ElementInternals
-        let f = cv::interface(scope, "ElementInternals", cv::illegal_constructor);
+        let f = cv::interface(scope, "ElementInternals", cv::illegal_constructor, 0);
         let inst = f.instance_template(scope);
         inst.set_internal_field_count(cv::FIELDS);
         let proto = f.prototype_template(scope);
@@ -47474,7 +47650,7 @@ pub fn templates(scope: &mut v8::PinScope<'_, '_, ()>) -> Vec<v8::Global<v8::Fun
         out.push(v8::Global::new(scope, f));
     }
     { // Event
-        let f = cv::interface(scope, "Event", ctor__Event);
+        let f = cv::interface(scope, "Event", ctor__Event, 1);
         let inst = f.instance_template(scope);
         inst.set_internal_field_count(cv::FIELDS);
         let proto = f.prototype_template(scope);
@@ -47504,7 +47680,7 @@ pub fn templates(scope: &mut v8::PinScope<'_, '_, ()>) -> Vec<v8::Global<v8::Fun
         out.push(v8::Global::new(scope, f));
     }
     { // EventTarget
-        let f = cv::interface(scope, "EventTarget", ctor__EventTarget);
+        let f = cv::interface(scope, "EventTarget", ctor__EventTarget, 0);
         let inst = f.instance_template(scope);
         inst.set_internal_field_count(cv::FIELDS);
         let proto = f.prototype_template(scope);
@@ -47515,7 +47691,7 @@ pub fn templates(scope: &mut v8::PinScope<'_, '_, ()>) -> Vec<v8::Global<v8::Fun
         out.push(v8::Global::new(scope, f));
     }
     { // File
-        let f = cv::interface(scope, "File", ctor__File);
+        let f = cv::interface(scope, "File", ctor__File, 2);
         f.inherit(v8::Local::new(scope, &out[Iface::Blob as usize]));
         let inst = f.instance_template(scope);
         inst.set_internal_field_count(cv::FIELDS);
@@ -47526,7 +47702,7 @@ pub fn templates(scope: &mut v8::PinScope<'_, '_, ()>) -> Vec<v8::Global<v8::Fun
         out.push(v8::Global::new(scope, f));
     }
     { // FileList
-        let f = cv::interface(scope, "FileList", cv::illegal_constructor);
+        let f = cv::interface(scope, "FileList", cv::illegal_constructor, 0);
         let inst = f.instance_template(scope);
         inst.set_internal_field_count(cv::FIELDS);
         let proto = f.prototype_template(scope);
@@ -47536,7 +47712,7 @@ pub fn templates(scope: &mut v8::PinScope<'_, '_, ()>) -> Vec<v8::Global<v8::Fun
         out.push(v8::Global::new(scope, f));
     }
     { // FileReader
-        let f = cv::interface(scope, "FileReader", ctor__FileReader);
+        let f = cv::interface(scope, "FileReader", ctor__FileReader, 0);
         f.inherit(v8::Local::new(scope, &out[Iface::EventTarget as usize]));
         let inst = f.instance_template(scope);
         inst.set_internal_field_count(cv::FIELDS);
@@ -47561,7 +47737,7 @@ pub fn templates(scope: &mut v8::PinScope<'_, '_, ()>) -> Vec<v8::Global<v8::Fun
         out.push(v8::Global::new(scope, f));
     }
     { // FontFace
-        let f = cv::interface(scope, "FontFace", ctor__FontFace);
+        let f = cv::interface(scope, "FontFace", ctor__FontFace, 2);
         let inst = f.instance_template(scope);
         inst.set_internal_field_count(cv::FIELDS);
         let proto = f.prototype_template(scope);
@@ -47583,7 +47759,7 @@ pub fn templates(scope: &mut v8::PinScope<'_, '_, ()>) -> Vec<v8::Global<v8::Fun
         out.push(v8::Global::new(scope, f));
     }
     { // FontFaceSet
-        let f = cv::interface(scope, "FontFaceSet", cv::illegal_constructor);
+        let f = cv::interface(scope, "FontFaceSet", cv::illegal_constructor, 0);
         f.inherit(v8::Local::new(scope, &out[Iface::EventTarget as usize]));
         let inst = f.instance_template(scope);
         inst.set_internal_field_count(cv::FIELDS);
@@ -47603,7 +47779,7 @@ pub fn templates(scope: &mut v8::PinScope<'_, '_, ()>) -> Vec<v8::Global<v8::Fun
         out.push(v8::Global::new(scope, f));
     }
     { // FormData
-        let f = cv::interface(scope, "FormData", ctor__FormData);
+        let f = cv::interface(scope, "FormData", ctor__FormData, 0);
         let inst = f.instance_template(scope);
         inst.set_internal_field_count(cv::FIELDS);
         let proto = f.prototype_template(scope);
@@ -47618,7 +47794,7 @@ pub fn templates(scope: &mut v8::PinScope<'_, '_, ()>) -> Vec<v8::Global<v8::Fun
         out.push(v8::Global::new(scope, f));
     }
     { // HTMLCollection
-        let f = cv::interface(scope, "HTMLCollection", cv::illegal_constructor);
+        let f = cv::interface(scope, "HTMLCollection", cv::illegal_constructor, 0);
         let inst = f.instance_template(scope);
         inst.set_internal_field_count(cv::FIELDS);
         let proto = f.prototype_template(scope);
@@ -47629,7 +47805,7 @@ pub fn templates(scope: &mut v8::PinScope<'_, '_, ()>) -> Vec<v8::Global<v8::Fun
         out.push(v8::Global::new(scope, f));
     }
     { // HTMLFormControlsCollection
-        let f = cv::interface(scope, "HTMLFormControlsCollection", cv::illegal_constructor);
+        let f = cv::interface(scope, "HTMLFormControlsCollection", cv::illegal_constructor, 0);
         f.inherit(v8::Local::new(scope, &out[Iface::HTMLCollection as usize]));
         let inst = f.instance_template(scope);
         inst.set_internal_field_count(cv::FIELDS);
@@ -47638,7 +47814,7 @@ pub fn templates(scope: &mut v8::PinScope<'_, '_, ()>) -> Vec<v8::Global<v8::Fun
         out.push(v8::Global::new(scope, f));
     }
     { // HTMLOptionsCollection
-        let f = cv::interface(scope, "HTMLOptionsCollection", cv::illegal_constructor);
+        let f = cv::interface(scope, "HTMLOptionsCollection", cv::illegal_constructor, 0);
         f.inherit(v8::Local::new(scope, &out[Iface::HTMLCollection as usize]));
         let inst = f.instance_template(scope);
         inst.set_internal_field_count(cv::FIELDS);
@@ -47649,7 +47825,7 @@ pub fn templates(scope: &mut v8::PinScope<'_, '_, ()>) -> Vec<v8::Global<v8::Fun
         out.push(v8::Global::new(scope, f));
     }
     { // HashChangeEvent
-        let f = cv::interface(scope, "HashChangeEvent", ctor__HashChangeEvent);
+        let f = cv::interface(scope, "HashChangeEvent", ctor__HashChangeEvent, 1);
         f.inherit(v8::Local::new(scope, &out[Iface::Event as usize]));
         let inst = f.instance_template(scope);
         inst.set_internal_field_count(cv::FIELDS);
@@ -47660,7 +47836,7 @@ pub fn templates(scope: &mut v8::PinScope<'_, '_, ()>) -> Vec<v8::Global<v8::Fun
         out.push(v8::Global::new(scope, f));
     }
     { // Headers
-        let f = cv::interface(scope, "Headers", ctor__Headers);
+        let f = cv::interface(scope, "Headers", ctor__Headers, 0);
         let inst = f.instance_template(scope);
         inst.set_internal_field_count(cv::FIELDS);
         let proto = f.prototype_template(scope);
@@ -47675,7 +47851,7 @@ pub fn templates(scope: &mut v8::PinScope<'_, '_, ()>) -> Vec<v8::Global<v8::Fun
         out.push(v8::Global::new(scope, f));
     }
     { // History
-        let f = cv::interface(scope, "History", cv::illegal_constructor);
+        let f = cv::interface(scope, "History", cv::illegal_constructor, 0);
         let inst = f.instance_template(scope);
         inst.set_internal_field_count(cv::FIELDS);
         let proto = f.prototype_template(scope);
@@ -47691,7 +47867,7 @@ pub fn templates(scope: &mut v8::PinScope<'_, '_, ()>) -> Vec<v8::Global<v8::Fun
         out.push(v8::Global::new(scope, f));
     }
     { // IdleDeadline
-        let f = cv::interface(scope, "IdleDeadline", cv::illegal_constructor);
+        let f = cv::interface(scope, "IdleDeadline", cv::illegal_constructor, 0);
         let inst = f.instance_template(scope);
         inst.set_internal_field_count(cv::FIELDS);
         let proto = f.prototype_template(scope);
@@ -47701,7 +47877,7 @@ pub fn templates(scope: &mut v8::PinScope<'_, '_, ()>) -> Vec<v8::Global<v8::Fun
         out.push(v8::Global::new(scope, f));
     }
     { // ImageBitmap
-        let f = cv::interface(scope, "ImageBitmap", cv::illegal_constructor);
+        let f = cv::interface(scope, "ImageBitmap", cv::illegal_constructor, 0);
         let inst = f.instance_template(scope);
         inst.set_internal_field_count(cv::FIELDS);
         let proto = f.prototype_template(scope);
@@ -47712,7 +47888,7 @@ pub fn templates(scope: &mut v8::PinScope<'_, '_, ()>) -> Vec<v8::Global<v8::Fun
         out.push(v8::Global::new(scope, f));
     }
     { // ImageData
-        let f = cv::interface(scope, "ImageData", ctor__ImageData);
+        let f = cv::interface(scope, "ImageData", ctor__ImageData, 2);
         let inst = f.instance_template(scope);
         inst.set_internal_field_count(cv::FIELDS);
         let proto = f.prototype_template(scope);
@@ -47724,7 +47900,7 @@ pub fn templates(scope: &mut v8::PinScope<'_, '_, ()>) -> Vec<v8::Global<v8::Fun
         out.push(v8::Global::new(scope, f));
     }
     { // IntersectionObserver
-        let f = cv::interface(scope, "IntersectionObserver", ctor__IntersectionObserver);
+        let f = cv::interface(scope, "IntersectionObserver", ctor__IntersectionObserver, 1);
         let inst = f.instance_template(scope);
         inst.set_internal_field_count(cv::FIELDS);
         let proto = f.prototype_template(scope);
@@ -47740,7 +47916,7 @@ pub fn templates(scope: &mut v8::PinScope<'_, '_, ()>) -> Vec<v8::Global<v8::Fun
         out.push(v8::Global::new(scope, f));
     }
     { // IntersectionObserverEntry
-        let f = cv::interface(scope, "IntersectionObserverEntry", cv::illegal_constructor);
+        let f = cv::interface(scope, "IntersectionObserverEntry", cv::illegal_constructor, 0);
         let inst = f.instance_template(scope);
         inst.set_internal_field_count(cv::FIELDS);
         let proto = f.prototype_template(scope);
@@ -47755,7 +47931,7 @@ pub fn templates(scope: &mut v8::PinScope<'_, '_, ()>) -> Vec<v8::Global<v8::Fun
         out.push(v8::Global::new(scope, f));
     }
     { // Location
-        let f = cv::interface(scope, "Location", cv::illegal_constructor);
+        let f = cv::interface(scope, "Location", cv::illegal_constructor, 0);
         let inst = f.instance_template(scope);
         inst.set_internal_field_count(cv::FIELDS);
         let proto = f.prototype_template(scope);
@@ -47776,7 +47952,7 @@ pub fn templates(scope: &mut v8::PinScope<'_, '_, ()>) -> Vec<v8::Global<v8::Fun
         out.push(v8::Global::new(scope, f));
     }
     { // MediaList
-        let f = cv::interface(scope, "MediaList", cv::illegal_constructor);
+        let f = cv::interface(scope, "MediaList", cv::illegal_constructor, 0);
         let inst = f.instance_template(scope);
         inst.set_internal_field_count(cv::FIELDS);
         let proto = f.prototype_template(scope);
@@ -47788,7 +47964,7 @@ pub fn templates(scope: &mut v8::PinScope<'_, '_, ()>) -> Vec<v8::Global<v8::Fun
         out.push(v8::Global::new(scope, f));
     }
     { // MediaQueryList
-        let f = cv::interface(scope, "MediaQueryList", cv::illegal_constructor);
+        let f = cv::interface(scope, "MediaQueryList", cv::illegal_constructor, 0);
         f.inherit(v8::Local::new(scope, &out[Iface::EventTarget as usize]));
         let inst = f.instance_template(scope);
         inst.set_internal_field_count(cv::FIELDS);
@@ -47802,7 +47978,7 @@ pub fn templates(scope: &mut v8::PinScope<'_, '_, ()>) -> Vec<v8::Global<v8::Fun
         out.push(v8::Global::new(scope, f));
     }
     { // MediaQueryListEvent
-        let f = cv::interface(scope, "MediaQueryListEvent", ctor__MediaQueryListEvent);
+        let f = cv::interface(scope, "MediaQueryListEvent", ctor__MediaQueryListEvent, 1);
         f.inherit(v8::Local::new(scope, &out[Iface::Event as usize]));
         let inst = f.instance_template(scope);
         inst.set_internal_field_count(cv::FIELDS);
@@ -47813,7 +47989,7 @@ pub fn templates(scope: &mut v8::PinScope<'_, '_, ()>) -> Vec<v8::Global<v8::Fun
         out.push(v8::Global::new(scope, f));
     }
     { // MessageChannel
-        let f = cv::interface(scope, "MessageChannel", ctor__MessageChannel);
+        let f = cv::interface(scope, "MessageChannel", ctor__MessageChannel, 0);
         let inst = f.instance_template(scope);
         inst.set_internal_field_count(cv::FIELDS);
         let proto = f.prototype_template(scope);
@@ -47823,7 +47999,7 @@ pub fn templates(scope: &mut v8::PinScope<'_, '_, ()>) -> Vec<v8::Global<v8::Fun
         out.push(v8::Global::new(scope, f));
     }
     { // MessageEvent
-        let f = cv::interface(scope, "MessageEvent", ctor__MessageEvent);
+        let f = cv::interface(scope, "MessageEvent", ctor__MessageEvent, 1);
         f.inherit(v8::Local::new(scope, &out[Iface::Event as usize]));
         let inst = f.instance_template(scope);
         inst.set_internal_field_count(cv::FIELDS);
@@ -47837,7 +48013,7 @@ pub fn templates(scope: &mut v8::PinScope<'_, '_, ()>) -> Vec<v8::Global<v8::Fun
         out.push(v8::Global::new(scope, f));
     }
     { // MessagePort
-        let f = cv::interface(scope, "MessagePort", cv::illegal_constructor);
+        let f = cv::interface(scope, "MessagePort", cv::illegal_constructor, 0);
         f.inherit(v8::Local::new(scope, &out[Iface::EventTarget as usize]));
         let inst = f.instance_template(scope);
         inst.set_internal_field_count(cv::FIELDS);
@@ -47850,7 +48026,7 @@ pub fn templates(scope: &mut v8::PinScope<'_, '_, ()>) -> Vec<v8::Global<v8::Fun
         out.push(v8::Global::new(scope, f));
     }
     { // MimeType
-        let f = cv::interface(scope, "MimeType", cv::illegal_constructor);
+        let f = cv::interface(scope, "MimeType", cv::illegal_constructor, 0);
         let inst = f.instance_template(scope);
         inst.set_internal_field_count(cv::FIELDS);
         let proto = f.prototype_template(scope);
@@ -47862,7 +48038,7 @@ pub fn templates(scope: &mut v8::PinScope<'_, '_, ()>) -> Vec<v8::Global<v8::Fun
         out.push(v8::Global::new(scope, f));
     }
     { // MimeTypeArray
-        let f = cv::interface(scope, "MimeTypeArray", cv::illegal_constructor);
+        let f = cv::interface(scope, "MimeTypeArray", cv::illegal_constructor, 0);
         let inst = f.instance_template(scope);
         inst.set_internal_field_count(cv::FIELDS);
         let proto = f.prototype_template(scope);
@@ -47873,7 +48049,7 @@ pub fn templates(scope: &mut v8::PinScope<'_, '_, ()>) -> Vec<v8::Global<v8::Fun
         out.push(v8::Global::new(scope, f));
     }
     { // ModelContext
-        let f = cv::interface(scope, "ModelContext", cv::illegal_constructor);
+        let f = cv::interface(scope, "ModelContext", cv::illegal_constructor, 0);
         f.inherit(v8::Local::new(scope, &out[Iface::EventTarget as usize]));
         let inst = f.instance_template(scope);
         inst.set_internal_field_count(cv::FIELDS);
@@ -47888,7 +48064,7 @@ pub fn templates(scope: &mut v8::PinScope<'_, '_, ()>) -> Vec<v8::Global<v8::Fun
         out.push(v8::Global::new(scope, f));
     }
     { // MutationObserver
-        let f = cv::interface(scope, "MutationObserver", ctor__MutationObserver);
+        let f = cv::interface(scope, "MutationObserver", ctor__MutationObserver, 1);
         let inst = f.instance_template(scope);
         inst.set_internal_field_count(cv::FIELDS);
         let proto = f.prototype_template(scope);
@@ -47899,7 +48075,7 @@ pub fn templates(scope: &mut v8::PinScope<'_, '_, ()>) -> Vec<v8::Global<v8::Fun
         out.push(v8::Global::new(scope, f));
     }
     { // MutationRecord
-        let f = cv::interface(scope, "MutationRecord", cv::illegal_constructor);
+        let f = cv::interface(scope, "MutationRecord", cv::illegal_constructor, 0);
         let inst = f.instance_template(scope);
         inst.set_internal_field_count(cv::FIELDS);
         let proto = f.prototype_template(scope);
@@ -47916,7 +48092,7 @@ pub fn templates(scope: &mut v8::PinScope<'_, '_, ()>) -> Vec<v8::Global<v8::Fun
         out.push(v8::Global::new(scope, f));
     }
     { // NamedNodeMap
-        let f = cv::interface(scope, "NamedNodeMap", cv::illegal_constructor);
+        let f = cv::interface(scope, "NamedNodeMap", cv::illegal_constructor, 0);
         let inst = f.instance_template(scope);
         inst.set_internal_field_count(cv::FIELDS);
         let proto = f.prototype_template(scope);
@@ -47928,7 +48104,7 @@ pub fn templates(scope: &mut v8::PinScope<'_, '_, ()>) -> Vec<v8::Global<v8::Fun
         out.push(v8::Global::new(scope, f));
     }
     { // Navigator
-        let f = cv::interface(scope, "Navigator", cv::illegal_constructor);
+        let f = cv::interface(scope, "Navigator", cv::illegal_constructor, 0);
         let inst = f.instance_template(scope);
         inst.set_internal_field_count(cv::FIELDS);
         let proto = f.prototype_template(scope);
@@ -47961,7 +48137,7 @@ pub fn templates(scope: &mut v8::PinScope<'_, '_, ()>) -> Vec<v8::Global<v8::Fun
         out.push(v8::Global::new(scope, f));
     }
     { // NavigatorUAData
-        let f = cv::interface(scope, "NavigatorUAData", cv::illegal_constructor);
+        let f = cv::interface(scope, "NavigatorUAData", cv::illegal_constructor, 0);
         let inst = f.instance_template(scope);
         inst.set_internal_field_count(cv::FIELDS);
         let proto = f.prototype_template(scope);
@@ -47974,7 +48150,7 @@ pub fn templates(scope: &mut v8::PinScope<'_, '_, ()>) -> Vec<v8::Global<v8::Fun
         out.push(v8::Global::new(scope, f));
     }
     { // Node
-        let f = cv::interface(scope, "Node", cv::illegal_constructor);
+        let f = cv::interface(scope, "Node", cv::illegal_constructor, 0);
         f.inherit(v8::Local::new(scope, &out[Iface::EventTarget as usize]));
         let inst = f.instance_template(scope);
         inst.set_internal_field_count(cv::FIELDS);
@@ -48030,7 +48206,7 @@ pub fn templates(scope: &mut v8::PinScope<'_, '_, ()>) -> Vec<v8::Global<v8::Fun
         out.push(v8::Global::new(scope, f));
     }
     { // NodeFilter
-        let f = cv::interface(scope, "NodeFilter", cv::illegal_constructor);
+        let f = cv::interface(scope, "NodeFilter", cv::illegal_constructor, 0);
         f.remove_prototype();
         let proto = v8::ObjectTemplate::new(scope);
         cv::constant(scope, f, proto, "FILTER_ACCEPT", 1 as f64);
@@ -48052,7 +48228,7 @@ pub fn templates(scope: &mut v8::PinScope<'_, '_, ()>) -> Vec<v8::Global<v8::Fun
         out.push(v8::Global::new(scope, f));
     }
     { // NodeIterator
-        let f = cv::interface(scope, "NodeIterator", cv::illegal_constructor);
+        let f = cv::interface(scope, "NodeIterator", cv::illegal_constructor, 0);
         let inst = f.instance_template(scope);
         inst.set_internal_field_count(cv::FIELDS);
         let proto = f.prototype_template(scope);
@@ -48068,7 +48244,7 @@ pub fn templates(scope: &mut v8::PinScope<'_, '_, ()>) -> Vec<v8::Global<v8::Fun
         out.push(v8::Global::new(scope, f));
     }
     { // NodeList
-        let f = cv::interface(scope, "NodeList", cv::illegal_constructor);
+        let f = cv::interface(scope, "NodeList", cv::illegal_constructor, 0);
         let inst = f.instance_template(scope);
         inst.set_internal_field_count(cv::FIELDS);
         let proto = f.prototype_template(scope);
@@ -48078,7 +48254,7 @@ pub fn templates(scope: &mut v8::PinScope<'_, '_, ()>) -> Vec<v8::Global<v8::Fun
         out.push(v8::Global::new(scope, f));
     }
     { // Notification
-        let f = cv::interface(scope, "Notification", cv::illegal_constructor);
+        let f = cv::interface(scope, "Notification", cv::illegal_constructor, 0);
         f.inherit(v8::Local::new(scope, &out[Iface::EventTarget as usize]));
         let inst = f.instance_template(scope);
         inst.set_internal_field_count(cv::FIELDS);
@@ -48092,7 +48268,7 @@ pub fn templates(scope: &mut v8::PinScope<'_, '_, ()>) -> Vec<v8::Global<v8::Fun
         out.push(v8::Global::new(scope, f));
     }
     { // OffscreenCanvas
-        let f = cv::interface(scope, "OffscreenCanvas", ctor__OffscreenCanvas);
+        let f = cv::interface(scope, "OffscreenCanvas", ctor__OffscreenCanvas, 2);
         f.inherit(v8::Local::new(scope, &out[Iface::EventTarget as usize]));
         let inst = f.instance_template(scope);
         inst.set_internal_field_count(cv::FIELDS);
@@ -48108,7 +48284,7 @@ pub fn templates(scope: &mut v8::PinScope<'_, '_, ()>) -> Vec<v8::Global<v8::Fun
         out.push(v8::Global::new(scope, f));
     }
     { // OffscreenCanvasRenderingContext2D
-        let f = cv::interface(scope, "OffscreenCanvasRenderingContext2D", cv::illegal_constructor);
+        let f = cv::interface(scope, "OffscreenCanvasRenderingContext2D", cv::illegal_constructor, 0);
         let inst = f.instance_template(scope);
         inst.set_internal_field_count(cv::FIELDS);
         let proto = f.prototype_template(scope);
@@ -48179,7 +48355,7 @@ pub fn templates(scope: &mut v8::PinScope<'_, '_, ()>) -> Vec<v8::Global<v8::Fun
         out.push(v8::Global::new(scope, f));
     }
     { // Path2D
-        let f = cv::interface(scope, "Path2D", ctor__Path2D);
+        let f = cv::interface(scope, "Path2D", ctor__Path2D, 0);
         let inst = f.instance_template(scope);
         inst.set_internal_field_count(cv::FIELDS);
         let proto = f.prototype_template(scope);
@@ -48198,7 +48374,7 @@ pub fn templates(scope: &mut v8::PinScope<'_, '_, ()>) -> Vec<v8::Global<v8::Fun
         out.push(v8::Global::new(scope, f));
     }
     { // Performance
-        let f = cv::interface(scope, "Performance", cv::illegal_constructor);
+        let f = cv::interface(scope, "Performance", cv::illegal_constructor, 0);
         f.inherit(v8::Local::new(scope, &out[Iface::EventTarget as usize]));
         let inst = f.instance_template(scope);
         inst.set_internal_field_count(cv::FIELDS);
@@ -48218,7 +48394,7 @@ pub fn templates(scope: &mut v8::PinScope<'_, '_, ()>) -> Vec<v8::Global<v8::Fun
         out.push(v8::Global::new(scope, f));
     }
     { // PerformanceEntry
-        let f = cv::interface(scope, "PerformanceEntry", cv::illegal_constructor);
+        let f = cv::interface(scope, "PerformanceEntry", cv::illegal_constructor, 0);
         let inst = f.instance_template(scope);
         inst.set_internal_field_count(cv::FIELDS);
         let proto = f.prototype_template(scope);
@@ -48231,7 +48407,7 @@ pub fn templates(scope: &mut v8::PinScope<'_, '_, ()>) -> Vec<v8::Global<v8::Fun
         out.push(v8::Global::new(scope, f));
     }
     { // PerformanceMark
-        let f = cv::interface(scope, "PerformanceMark", ctor__PerformanceMark);
+        let f = cv::interface(scope, "PerformanceMark", ctor__PerformanceMark, 1);
         f.inherit(v8::Local::new(scope, &out[Iface::PerformanceEntry as usize]));
         let inst = f.instance_template(scope);
         inst.set_internal_field_count(cv::FIELDS);
@@ -48241,7 +48417,7 @@ pub fn templates(scope: &mut v8::PinScope<'_, '_, ()>) -> Vec<v8::Global<v8::Fun
         out.push(v8::Global::new(scope, f));
     }
     { // PerformanceMeasure
-        let f = cv::interface(scope, "PerformanceMeasure", cv::illegal_constructor);
+        let f = cv::interface(scope, "PerformanceMeasure", cv::illegal_constructor, 0);
         f.inherit(v8::Local::new(scope, &out[Iface::PerformanceEntry as usize]));
         let inst = f.instance_template(scope);
         inst.set_internal_field_count(cv::FIELDS);
@@ -48251,7 +48427,7 @@ pub fn templates(scope: &mut v8::PinScope<'_, '_, ()>) -> Vec<v8::Global<v8::Fun
         out.push(v8::Global::new(scope, f));
     }
     { // PerformanceNavigation
-        let f = cv::interface(scope, "PerformanceNavigation", cv::illegal_constructor);
+        let f = cv::interface(scope, "PerformanceNavigation", cv::illegal_constructor, 0);
         let inst = f.instance_template(scope);
         inst.set_internal_field_count(cv::FIELDS);
         let proto = f.prototype_template(scope);
@@ -48266,7 +48442,7 @@ pub fn templates(scope: &mut v8::PinScope<'_, '_, ()>) -> Vec<v8::Global<v8::Fun
         out.push(v8::Global::new(scope, f));
     }
     { // PerformanceObserver
-        let f = cv::interface(scope, "PerformanceObserver", ctor__PerformanceObserver);
+        let f = cv::interface(scope, "PerformanceObserver", ctor__PerformanceObserver, 1);
         let inst = f.instance_template(scope);
         inst.set_internal_field_count(cv::FIELDS);
         let proto = f.prototype_template(scope);
@@ -48277,7 +48453,7 @@ pub fn templates(scope: &mut v8::PinScope<'_, '_, ()>) -> Vec<v8::Global<v8::Fun
         out.push(v8::Global::new(scope, f));
     }
     { // PerformanceObserverEntryList
-        let f = cv::interface(scope, "PerformanceObserverEntryList", cv::illegal_constructor);
+        let f = cv::interface(scope, "PerformanceObserverEntryList", cv::illegal_constructor, 0);
         let inst = f.instance_template(scope);
         inst.set_internal_field_count(cv::FIELDS);
         let proto = f.prototype_template(scope);
@@ -48288,7 +48464,7 @@ pub fn templates(scope: &mut v8::PinScope<'_, '_, ()>) -> Vec<v8::Global<v8::Fun
         out.push(v8::Global::new(scope, f));
     }
     { // PerformanceResourceTiming
-        let f = cv::interface(scope, "PerformanceResourceTiming", cv::illegal_constructor);
+        let f = cv::interface(scope, "PerformanceResourceTiming", cv::illegal_constructor, 0);
         f.inherit(v8::Local::new(scope, &out[Iface::PerformanceEntry as usize]));
         let inst = f.instance_template(scope);
         inst.set_internal_field_count(cv::FIELDS);
@@ -48315,7 +48491,7 @@ pub fn templates(scope: &mut v8::PinScope<'_, '_, ()>) -> Vec<v8::Global<v8::Fun
         out.push(v8::Global::new(scope, f));
     }
     { // PerformanceTiming
-        let f = cv::interface(scope, "PerformanceTiming", cv::illegal_constructor);
+        let f = cv::interface(scope, "PerformanceTiming", cv::illegal_constructor, 0);
         let inst = f.instance_template(scope);
         inst.set_internal_field_count(cv::FIELDS);
         let proto = f.prototype_template(scope);
@@ -48345,7 +48521,7 @@ pub fn templates(scope: &mut v8::PinScope<'_, '_, ()>) -> Vec<v8::Global<v8::Fun
         out.push(v8::Global::new(scope, f));
     }
     { // PermissionStatus
-        let f = cv::interface(scope, "PermissionStatus", cv::illegal_constructor);
+        let f = cv::interface(scope, "PermissionStatus", cv::illegal_constructor, 0);
         f.inherit(v8::Local::new(scope, &out[Iface::EventTarget as usize]));
         let inst = f.instance_template(scope);
         inst.set_internal_field_count(cv::FIELDS);
@@ -48357,7 +48533,7 @@ pub fn templates(scope: &mut v8::PinScope<'_, '_, ()>) -> Vec<v8::Global<v8::Fun
         out.push(v8::Global::new(scope, f));
     }
     { // Permissions
-        let f = cv::interface(scope, "Permissions", cv::illegal_constructor);
+        let f = cv::interface(scope, "Permissions", cv::illegal_constructor, 0);
         let inst = f.instance_template(scope);
         inst.set_internal_field_count(cv::FIELDS);
         let proto = f.prototype_template(scope);
@@ -48366,7 +48542,7 @@ pub fn templates(scope: &mut v8::PinScope<'_, '_, ()>) -> Vec<v8::Global<v8::Fun
         out.push(v8::Global::new(scope, f));
     }
     { // Plugin
-        let f = cv::interface(scope, "Plugin", cv::illegal_constructor);
+        let f = cv::interface(scope, "Plugin", cv::illegal_constructor, 0);
         let inst = f.instance_template(scope);
         inst.set_internal_field_count(cv::FIELDS);
         let proto = f.prototype_template(scope);
@@ -48380,7 +48556,7 @@ pub fn templates(scope: &mut v8::PinScope<'_, '_, ()>) -> Vec<v8::Global<v8::Fun
         out.push(v8::Global::new(scope, f));
     }
     { // PluginArray
-        let f = cv::interface(scope, "PluginArray", cv::illegal_constructor);
+        let f = cv::interface(scope, "PluginArray", cv::illegal_constructor, 0);
         let inst = f.instance_template(scope);
         inst.set_internal_field_count(cv::FIELDS);
         let proto = f.prototype_template(scope);
@@ -48392,7 +48568,7 @@ pub fn templates(scope: &mut v8::PinScope<'_, '_, ()>) -> Vec<v8::Global<v8::Fun
         out.push(v8::Global::new(scope, f));
     }
     { // PopStateEvent
-        let f = cv::interface(scope, "PopStateEvent", ctor__PopStateEvent);
+        let f = cv::interface(scope, "PopStateEvent", ctor__PopStateEvent, 1);
         f.inherit(v8::Local::new(scope, &out[Iface::Event as usize]));
         let inst = f.instance_template(scope);
         inst.set_internal_field_count(cv::FIELDS);
@@ -48403,7 +48579,7 @@ pub fn templates(scope: &mut v8::PinScope<'_, '_, ()>) -> Vec<v8::Global<v8::Fun
         out.push(v8::Global::new(scope, f));
     }
     { // ProgressEvent
-        let f = cv::interface(scope, "ProgressEvent", ctor__ProgressEvent);
+        let f = cv::interface(scope, "ProgressEvent", ctor__ProgressEvent, 1);
         f.inherit(v8::Local::new(scope, &out[Iface::Event as usize]));
         let inst = f.instance_template(scope);
         inst.set_internal_field_count(cv::FIELDS);
@@ -48415,7 +48591,7 @@ pub fn templates(scope: &mut v8::PinScope<'_, '_, ()>) -> Vec<v8::Global<v8::Fun
         out.push(v8::Global::new(scope, f));
     }
     { // PromiseRejectionEvent
-        let f = cv::interface(scope, "PromiseRejectionEvent", ctor__PromiseRejectionEvent);
+        let f = cv::interface(scope, "PromiseRejectionEvent", ctor__PromiseRejectionEvent, 2);
         f.inherit(v8::Local::new(scope, &out[Iface::Event as usize]));
         let inst = f.instance_template(scope);
         inst.set_internal_field_count(cv::FIELDS);
@@ -48426,7 +48602,7 @@ pub fn templates(scope: &mut v8::PinScope<'_, '_, ()>) -> Vec<v8::Global<v8::Fun
         out.push(v8::Global::new(scope, f));
     }
     { // PublicKeyCredential
-        let f = cv::interface(scope, "PublicKeyCredential", cv::illegal_constructor);
+        let f = cv::interface(scope, "PublicKeyCredential", cv::illegal_constructor, 0);
         f.inherit(v8::Local::new(scope, &out[Iface::Credential as usize]));
         let inst = f.instance_template(scope);
         inst.set_internal_field_count(cv::FIELDS);
@@ -48439,8 +48615,19 @@ pub fn templates(scope: &mut v8::PinScope<'_, '_, ()>) -> Vec<v8::Global<v8::Fun
         crate::dom::hooks::template(scope, Iface::PublicKeyCredential, f);
         out.push(v8::Global::new(scope, f));
     }
+    { // QuotaExceededError
+        let f = cv::interface(scope, "QuotaExceededError", ctor__QuotaExceededError, 0);
+        f.inherit(v8::Local::new(scope, &out[Iface::DOMException as usize]));
+        let inst = f.instance_template(scope);
+        inst.set_internal_field_count(cv::FIELDS);
+        let proto = f.prototype_template(scope);
+        cv::accessor(scope, proto, "quota", get__QuotaExceededError__quota, None);
+        cv::accessor(scope, proto, "requested", get__QuotaExceededError__requested, None);
+        crate::dom::hooks::template(scope, Iface::QuotaExceededError, f);
+        out.push(v8::Global::new(scope, f));
+    }
     { // RadioNodeList
-        let f = cv::interface(scope, "RadioNodeList", cv::illegal_constructor);
+        let f = cv::interface(scope, "RadioNodeList", cv::illegal_constructor, 0);
         f.inherit(v8::Local::new(scope, &out[Iface::NodeList as usize]));
         let inst = f.instance_template(scope);
         inst.set_internal_field_count(cv::FIELDS);
@@ -48450,7 +48637,7 @@ pub fn templates(scope: &mut v8::PinScope<'_, '_, ()>) -> Vec<v8::Global<v8::Fun
         out.push(v8::Global::new(scope, f));
     }
     { // Range
-        let f = cv::interface(scope, "Range", ctor__Range);
+        let f = cv::interface(scope, "Range", ctor__Range, 0);
         f.inherit(v8::Local::new(scope, &out[Iface::AbstractRange as usize]));
         let inst = f.instance_template(scope);
         inst.set_internal_field_count(cv::FIELDS);
@@ -48488,7 +48675,7 @@ pub fn templates(scope: &mut v8::PinScope<'_, '_, ()>) -> Vec<v8::Global<v8::Fun
         out.push(v8::Global::new(scope, f));
     }
     { // Request
-        let f = cv::interface(scope, "Request", ctor__Request);
+        let f = cv::interface(scope, "Request", ctor__Request, 1);
         let inst = f.instance_template(scope);
         inst.set_internal_field_count(cv::FIELDS);
         let proto = f.prototype_template(scope);
@@ -48514,7 +48701,7 @@ pub fn templates(scope: &mut v8::PinScope<'_, '_, ()>) -> Vec<v8::Global<v8::Fun
         out.push(v8::Global::new(scope, f));
     }
     { // ResizeObserver
-        let f = cv::interface(scope, "ResizeObserver", ctor__ResizeObserver);
+        let f = cv::interface(scope, "ResizeObserver", ctor__ResizeObserver, 1);
         let inst = f.instance_template(scope);
         inst.set_internal_field_count(cv::FIELDS);
         let proto = f.prototype_template(scope);
@@ -48525,7 +48712,7 @@ pub fn templates(scope: &mut v8::PinScope<'_, '_, ()>) -> Vec<v8::Global<v8::Fun
         out.push(v8::Global::new(scope, f));
     }
     { // ResizeObserverEntry
-        let f = cv::interface(scope, "ResizeObserverEntry", cv::illegal_constructor);
+        let f = cv::interface(scope, "ResizeObserverEntry", cv::illegal_constructor, 0);
         let inst = f.instance_template(scope);
         inst.set_internal_field_count(cv::FIELDS);
         let proto = f.prototype_template(scope);
@@ -48538,7 +48725,7 @@ pub fn templates(scope: &mut v8::PinScope<'_, '_, ()>) -> Vec<v8::Global<v8::Fun
         out.push(v8::Global::new(scope, f));
     }
     { // ResizeObserverSize
-        let f = cv::interface(scope, "ResizeObserverSize", cv::illegal_constructor);
+        let f = cv::interface(scope, "ResizeObserverSize", cv::illegal_constructor, 0);
         let inst = f.instance_template(scope);
         inst.set_internal_field_count(cv::FIELDS);
         let proto = f.prototype_template(scope);
@@ -48548,7 +48735,7 @@ pub fn templates(scope: &mut v8::PinScope<'_, '_, ()>) -> Vec<v8::Global<v8::Fun
         out.push(v8::Global::new(scope, f));
     }
     { // Response
-        let f = cv::interface(scope, "Response", ctor__Response);
+        let f = cv::interface(scope, "Response", ctor__Response, 0);
         let inst = f.instance_template(scope);
         inst.set_internal_field_count(cv::FIELDS);
         let proto = f.prototype_template(scope);
@@ -48575,7 +48762,7 @@ pub fn templates(scope: &mut v8::PinScope<'_, '_, ()>) -> Vec<v8::Global<v8::Fun
         out.push(v8::Global::new(scope, f));
     }
     { // Screen
-        let f = cv::interface(scope, "Screen", cv::illegal_constructor);
+        let f = cv::interface(scope, "Screen", cv::illegal_constructor, 0);
         let inst = f.instance_template(scope);
         inst.set_internal_field_count(cv::FIELDS);
         let proto = f.prototype_template(scope);
@@ -48590,7 +48777,7 @@ pub fn templates(scope: &mut v8::PinScope<'_, '_, ()>) -> Vec<v8::Global<v8::Fun
         out.push(v8::Global::new(scope, f));
     }
     { // ScreenOrientation
-        let f = cv::interface(scope, "ScreenOrientation", cv::illegal_constructor);
+        let f = cv::interface(scope, "ScreenOrientation", cv::illegal_constructor, 0);
         f.inherit(v8::Local::new(scope, &out[Iface::EventTarget as usize]));
         let inst = f.instance_template(scope);
         inst.set_internal_field_count(cv::FIELDS);
@@ -48604,7 +48791,7 @@ pub fn templates(scope: &mut v8::PinScope<'_, '_, ()>) -> Vec<v8::Global<v8::Fun
         out.push(v8::Global::new(scope, f));
     }
     { // SecurityPolicyViolationEvent
-        let f = cv::interface(scope, "SecurityPolicyViolationEvent", ctor__SecurityPolicyViolationEvent);
+        let f = cv::interface(scope, "SecurityPolicyViolationEvent", ctor__SecurityPolicyViolationEvent, 1);
         f.inherit(v8::Local::new(scope, &out[Iface::Event as usize]));
         let inst = f.instance_template(scope);
         inst.set_internal_field_count(cv::FIELDS);
@@ -48625,7 +48812,7 @@ pub fn templates(scope: &mut v8::PinScope<'_, '_, ()>) -> Vec<v8::Global<v8::Fun
         out.push(v8::Global::new(scope, f));
     }
     { // Selection
-        let f = cv::interface(scope, "Selection", cv::illegal_constructor);
+        let f = cv::interface(scope, "Selection", cv::illegal_constructor, 0);
         let inst = f.instance_template(scope);
         inst.set_internal_field_count(cv::FIELDS);
         let proto = f.prototype_template(scope);
@@ -48657,7 +48844,7 @@ pub fn templates(scope: &mut v8::PinScope<'_, '_, ()>) -> Vec<v8::Global<v8::Fun
         out.push(v8::Global::new(scope, f));
     }
     { // StaticRange
-        let f = cv::interface(scope, "StaticRange", ctor__StaticRange);
+        let f = cv::interface(scope, "StaticRange", ctor__StaticRange, 1);
         f.inherit(v8::Local::new(scope, &out[Iface::AbstractRange as usize]));
         let inst = f.instance_template(scope);
         inst.set_internal_field_count(cv::FIELDS);
@@ -48666,7 +48853,7 @@ pub fn templates(scope: &mut v8::PinScope<'_, '_, ()>) -> Vec<v8::Global<v8::Fun
         out.push(v8::Global::new(scope, f));
     }
     { // Storage
-        let f = cv::interface(scope, "Storage", cv::illegal_constructor);
+        let f = cv::interface(scope, "Storage", cv::illegal_constructor, 0);
         let inst = f.instance_template(scope);
         inst.set_internal_field_count(cv::FIELDS);
         let proto = f.prototype_template(scope);
@@ -48680,7 +48867,7 @@ pub fn templates(scope: &mut v8::PinScope<'_, '_, ()>) -> Vec<v8::Global<v8::Fun
         out.push(v8::Global::new(scope, f));
     }
     { // StorageEvent
-        let f = cv::interface(scope, "StorageEvent", ctor__StorageEvent);
+        let f = cv::interface(scope, "StorageEvent", ctor__StorageEvent, 1);
         f.inherit(v8::Local::new(scope, &out[Iface::Event as usize]));
         let inst = f.instance_template(scope);
         inst.set_internal_field_count(cv::FIELDS);
@@ -48690,11 +48877,12 @@ pub fn templates(scope: &mut v8::PinScope<'_, '_, ()>) -> Vec<v8::Global<v8::Fun
         cv::accessor(scope, proto, "newValue", get__StorageEvent__newValue, None);
         cv::accessor(scope, proto, "url", get__StorageEvent__url, None);
         cv::accessor(scope, proto, "storageArea", get__StorageEvent__storageArea, None);
+        cv::method(scope, proto.into(), "initStorageEvent", op__StorageEvent__initStorageEvent, 1);
         crate::dom::hooks::template(scope, Iface::StorageEvent, f);
         out.push(v8::Global::new(scope, f));
     }
     { // StyleSheet
-        let f = cv::interface(scope, "StyleSheet", cv::illegal_constructor);
+        let f = cv::interface(scope, "StyleSheet", cv::illegal_constructor, 0);
         let inst = f.instance_template(scope);
         inst.set_internal_field_count(cv::FIELDS);
         let proto = f.prototype_template(scope);
@@ -48708,7 +48896,7 @@ pub fn templates(scope: &mut v8::PinScope<'_, '_, ()>) -> Vec<v8::Global<v8::Fun
         out.push(v8::Global::new(scope, f));
     }
     { // StyleSheetList
-        let f = cv::interface(scope, "StyleSheetList", cv::illegal_constructor);
+        let f = cv::interface(scope, "StyleSheetList", cv::illegal_constructor, 0);
         let inst = f.instance_template(scope);
         inst.set_internal_field_count(cv::FIELDS);
         let proto = f.prototype_template(scope);
@@ -48718,7 +48906,7 @@ pub fn templates(scope: &mut v8::PinScope<'_, '_, ()>) -> Vec<v8::Global<v8::Fun
         out.push(v8::Global::new(scope, f));
     }
     { // SubmitEvent
-        let f = cv::interface(scope, "SubmitEvent", ctor__SubmitEvent);
+        let f = cv::interface(scope, "SubmitEvent", ctor__SubmitEvent, 1);
         f.inherit(v8::Local::new(scope, &out[Iface::Event as usize]));
         let inst = f.instance_template(scope);
         inst.set_internal_field_count(cv::FIELDS);
@@ -48730,7 +48918,7 @@ pub fn templates(scope: &mut v8::PinScope<'_, '_, ()>) -> Vec<v8::Global<v8::Fun
         out.push(v8::Global::new(scope, f));
     }
     { // SubtleCrypto
-        let f = cv::interface(scope, "SubtleCrypto", cv::illegal_constructor);
+        let f = cv::interface(scope, "SubtleCrypto", cv::illegal_constructor, 0);
         let inst = f.instance_template(scope);
         inst.set_internal_field_count(cv::FIELDS);
         let proto = f.prototype_template(scope);
@@ -48750,7 +48938,7 @@ pub fn templates(scope: &mut v8::PinScope<'_, '_, ()>) -> Vec<v8::Global<v8::Fun
         out.push(v8::Global::new(scope, f));
     }
     { // TextDecoder
-        let f = cv::interface(scope, "TextDecoder", ctor__TextDecoder);
+        let f = cv::interface(scope, "TextDecoder", ctor__TextDecoder, 0);
         let inst = f.instance_template(scope);
         inst.set_internal_field_count(cv::FIELDS);
         let proto = f.prototype_template(scope);
@@ -48762,7 +48950,7 @@ pub fn templates(scope: &mut v8::PinScope<'_, '_, ()>) -> Vec<v8::Global<v8::Fun
         out.push(v8::Global::new(scope, f));
     }
     { // TextEncoder
-        let f = cv::interface(scope, "TextEncoder", ctor__TextEncoder);
+        let f = cv::interface(scope, "TextEncoder", ctor__TextEncoder, 0);
         let inst = f.instance_template(scope);
         inst.set_internal_field_count(cv::FIELDS);
         let proto = f.prototype_template(scope);
@@ -48773,7 +48961,7 @@ pub fn templates(scope: &mut v8::PinScope<'_, '_, ()>) -> Vec<v8::Global<v8::Fun
         out.push(v8::Global::new(scope, f));
     }
     { // TextMetrics
-        let f = cv::interface(scope, "TextMetrics", cv::illegal_constructor);
+        let f = cv::interface(scope, "TextMetrics", cv::illegal_constructor, 0);
         let inst = f.instance_template(scope);
         inst.set_internal_field_count(cv::FIELDS);
         let proto = f.prototype_template(scope);
@@ -48791,7 +48979,7 @@ pub fn templates(scope: &mut v8::PinScope<'_, '_, ()>) -> Vec<v8::Global<v8::Fun
         out.push(v8::Global::new(scope, f));
     }
     { // ToggleEvent
-        let f = cv::interface(scope, "ToggleEvent", ctor__ToggleEvent);
+        let f = cv::interface(scope, "ToggleEvent", ctor__ToggleEvent, 1);
         f.inherit(v8::Local::new(scope, &out[Iface::Event as usize]));
         let inst = f.instance_template(scope);
         inst.set_internal_field_count(cv::FIELDS);
@@ -48803,7 +48991,7 @@ pub fn templates(scope: &mut v8::PinScope<'_, '_, ()>) -> Vec<v8::Global<v8::Fun
         out.push(v8::Global::new(scope, f));
     }
     { // Tool
-        let f = cv::interface(scope, "Tool", cv::illegal_constructor);
+        let f = cv::interface(scope, "Tool", cv::illegal_constructor, 0);
         let inst = f.instance_template(scope);
         inst.set_internal_field_count(cv::FIELDS);
         let proto = f.prototype_template(scope);
@@ -48820,7 +49008,7 @@ pub fn templates(scope: &mut v8::PinScope<'_, '_, ()>) -> Vec<v8::Global<v8::Fun
         out.push(v8::Global::new(scope, f));
     }
     { // ToolActivatedEvent
-        let f = cv::interface(scope, "ToolActivatedEvent", ctor__ToolActivatedEvent);
+        let f = cv::interface(scope, "ToolActivatedEvent", ctor__ToolActivatedEvent, 1);
         f.inherit(v8::Local::new(scope, &out[Iface::Event as usize]));
         let inst = f.instance_template(scope);
         inst.set_internal_field_count(cv::FIELDS);
@@ -48830,7 +49018,7 @@ pub fn templates(scope: &mut v8::PinScope<'_, '_, ()>) -> Vec<v8::Global<v8::Fun
         out.push(v8::Global::new(scope, f));
     }
     { // ToolCancelEvent
-        let f = cv::interface(scope, "ToolCancelEvent", ctor__ToolCancelEvent);
+        let f = cv::interface(scope, "ToolCancelEvent", ctor__ToolCancelEvent, 1);
         f.inherit(v8::Local::new(scope, &out[Iface::Event as usize]));
         let inst = f.instance_template(scope);
         inst.set_internal_field_count(cv::FIELDS);
@@ -48840,7 +49028,7 @@ pub fn templates(scope: &mut v8::PinScope<'_, '_, ()>) -> Vec<v8::Global<v8::Fun
         out.push(v8::Global::new(scope, f));
     }
     { // ToolManager
-        let f = cv::interface(scope, "ToolManager", cv::illegal_constructor);
+        let f = cv::interface(scope, "ToolManager", cv::illegal_constructor, 0);
         f.inherit(v8::Local::new(scope, &out[Iface::EventTarget as usize]));
         let inst = f.instance_template(scope);
         inst.set_internal_field_count(cv::FIELDS);
@@ -48853,7 +49041,7 @@ pub fn templates(scope: &mut v8::PinScope<'_, '_, ()>) -> Vec<v8::Global<v8::Fun
         out.push(v8::Global::new(scope, f));
     }
     { // TransitionEvent
-        let f = cv::interface(scope, "TransitionEvent", ctor__TransitionEvent);
+        let f = cv::interface(scope, "TransitionEvent", ctor__TransitionEvent, 1);
         f.inherit(v8::Local::new(scope, &out[Iface::Event as usize]));
         let inst = f.instance_template(scope);
         inst.set_internal_field_count(cv::FIELDS);
@@ -48865,7 +49053,7 @@ pub fn templates(scope: &mut v8::PinScope<'_, '_, ()>) -> Vec<v8::Global<v8::Fun
         out.push(v8::Global::new(scope, f));
     }
     { // TreeWalker
-        let f = cv::interface(scope, "TreeWalker", cv::illegal_constructor);
+        let f = cv::interface(scope, "TreeWalker", cv::illegal_constructor, 0);
         let inst = f.instance_template(scope);
         inst.set_internal_field_count(cv::FIELDS);
         let proto = f.prototype_template(scope);
@@ -48884,7 +49072,7 @@ pub fn templates(scope: &mut v8::PinScope<'_, '_, ()>) -> Vec<v8::Global<v8::Fun
         out.push(v8::Global::new(scope, f));
     }
     { // UIEvent
-        let f = cv::interface(scope, "UIEvent", ctor__UIEvent);
+        let f = cv::interface(scope, "UIEvent", ctor__UIEvent, 1);
         f.inherit(v8::Local::new(scope, &out[Iface::Event as usize]));
         let inst = f.instance_template(scope);
         inst.set_internal_field_count(cv::FIELDS);
@@ -48896,7 +49084,7 @@ pub fn templates(scope: &mut v8::PinScope<'_, '_, ()>) -> Vec<v8::Global<v8::Fun
         out.push(v8::Global::new(scope, f));
     }
     { // URL
-        let f = cv::interface(scope, "URL", ctor__URL);
+        let f = cv::interface(scope, "URL", ctor__URL, 1);
         let inst = f.instance_template(scope);
         inst.set_internal_field_count(cv::FIELDS);
         let proto = f.prototype_template(scope);
@@ -48922,7 +49110,7 @@ pub fn templates(scope: &mut v8::PinScope<'_, '_, ()>) -> Vec<v8::Global<v8::Fun
         out.push(v8::Global::new(scope, f));
     }
     { // URLSearchParams
-        let f = cv::interface(scope, "URLSearchParams", ctor__URLSearchParams);
+        let f = cv::interface(scope, "URLSearchParams", ctor__URLSearchParams, 0);
         let inst = f.instance_template(scope);
         inst.set_internal_field_count(cv::FIELDS);
         let proto = f.prototype_template(scope);
@@ -48940,7 +49128,7 @@ pub fn templates(scope: &mut v8::PinScope<'_, '_, ()>) -> Vec<v8::Global<v8::Fun
         out.push(v8::Global::new(scope, f));
     }
     { // UserActivation
-        let f = cv::interface(scope, "UserActivation", cv::illegal_constructor);
+        let f = cv::interface(scope, "UserActivation", cv::illegal_constructor, 0);
         let inst = f.instance_template(scope);
         inst.set_internal_field_count(cv::FIELDS);
         let proto = f.prototype_template(scope);
@@ -48950,7 +49138,7 @@ pub fn templates(scope: &mut v8::PinScope<'_, '_, ()>) -> Vec<v8::Global<v8::Fun
         out.push(v8::Global::new(scope, f));
     }
     { // ValidityState
-        let f = cv::interface(scope, "ValidityState", cv::illegal_constructor);
+        let f = cv::interface(scope, "ValidityState", cv::illegal_constructor, 0);
         let inst = f.instance_template(scope);
         inst.set_internal_field_count(cv::FIELDS);
         let proto = f.prototype_template(scope);
@@ -48969,7 +49157,7 @@ pub fn templates(scope: &mut v8::PinScope<'_, '_, ()>) -> Vec<v8::Global<v8::Fun
         out.push(v8::Global::new(scope, f));
     }
     { // VisualViewport
-        let f = cv::interface(scope, "VisualViewport", cv::illegal_constructor);
+        let f = cv::interface(scope, "VisualViewport", cv::illegal_constructor, 0);
         f.inherit(v8::Local::new(scope, &out[Iface::EventTarget as usize]));
         let inst = f.instance_template(scope);
         inst.set_internal_field_count(cv::FIELDS);
@@ -48988,7 +49176,7 @@ pub fn templates(scope: &mut v8::PinScope<'_, '_, ()>) -> Vec<v8::Global<v8::Fun
         out.push(v8::Global::new(scope, f));
     }
     { // WebSocket
-        let f = cv::interface(scope, "WebSocket", ctor__WebSocket);
+        let f = cv::interface(scope, "WebSocket", ctor__WebSocket, 1);
         f.inherit(v8::Local::new(scope, &out[Iface::EventTarget as usize]));
         let inst = f.instance_template(scope);
         inst.set_internal_field_count(cv::FIELDS);
@@ -49013,7 +49201,7 @@ pub fn templates(scope: &mut v8::PinScope<'_, '_, ()>) -> Vec<v8::Global<v8::Fun
         out.push(v8::Global::new(scope, f));
     }
     { // Window
-        let f = cv::interface(scope, "Window", cv::illegal_constructor);
+        let f = cv::interface(scope, "Window", cv::illegal_constructor, 0);
         f.inherit(v8::Local::new(scope, &out[Iface::EventTarget as usize]));
         let inst = f.instance_template(scope);
         inst.set_internal_field_count(cv::FIELDS);
@@ -49210,7 +49398,7 @@ pub fn templates(scope: &mut v8::PinScope<'_, '_, ()>) -> Vec<v8::Global<v8::Fun
         out.push(v8::Global::new(scope, f));
     }
     { // Worker
-        let f = cv::interface(scope, "Worker", ctor__Worker);
+        let f = cv::interface(scope, "Worker", ctor__Worker, 1);
         f.inherit(v8::Local::new(scope, &out[Iface::EventTarget as usize]));
         let inst = f.instance_template(scope);
         inst.set_internal_field_count(cv::FIELDS);
@@ -49223,7 +49411,7 @@ pub fn templates(scope: &mut v8::PinScope<'_, '_, ()>) -> Vec<v8::Global<v8::Fun
         out.push(v8::Global::new(scope, f));
     }
     { // WorkerGlobalScope
-        let f = cv::interface(scope, "WorkerGlobalScope", cv::illegal_constructor);
+        let f = cv::interface(scope, "WorkerGlobalScope", cv::illegal_constructor, 0);
         f.inherit(v8::Local::new(scope, &out[Iface::EventTarget as usize]));
         let inst = f.instance_template(scope);
         inst.set_internal_field_count(cv::FIELDS);
@@ -49259,7 +49447,7 @@ pub fn templates(scope: &mut v8::PinScope<'_, '_, ()>) -> Vec<v8::Global<v8::Fun
         out.push(v8::Global::new(scope, f));
     }
     { // WorkerLocation
-        let f = cv::interface(scope, "WorkerLocation", cv::illegal_constructor);
+        let f = cv::interface(scope, "WorkerLocation", cv::illegal_constructor, 0);
         let inst = f.instance_template(scope);
         inst.set_internal_field_count(cv::FIELDS);
         let proto = f.prototype_template(scope);
@@ -49277,7 +49465,7 @@ pub fn templates(scope: &mut v8::PinScope<'_, '_, ()>) -> Vec<v8::Global<v8::Fun
         out.push(v8::Global::new(scope, f));
     }
     { // WorkerNavigator
-        let f = cv::interface(scope, "WorkerNavigator", cv::illegal_constructor);
+        let f = cv::interface(scope, "WorkerNavigator", cv::illegal_constructor, 0);
         let inst = f.instance_template(scope);
         inst.set_internal_field_count(cv::FIELDS);
         let proto = f.prototype_template(scope);
@@ -49299,7 +49487,7 @@ pub fn templates(scope: &mut v8::PinScope<'_, '_, ()>) -> Vec<v8::Global<v8::Fun
         out.push(v8::Global::new(scope, f));
     }
     { // XMLHttpRequestEventTarget
-        let f = cv::interface(scope, "XMLHttpRequestEventTarget", cv::illegal_constructor);
+        let f = cv::interface(scope, "XMLHttpRequestEventTarget", cv::illegal_constructor, 0);
         f.inherit(v8::Local::new(scope, &out[Iface::EventTarget as usize]));
         let inst = f.instance_template(scope);
         inst.set_internal_field_count(cv::FIELDS);
@@ -49315,7 +49503,7 @@ pub fn templates(scope: &mut v8::PinScope<'_, '_, ()>) -> Vec<v8::Global<v8::Fun
         out.push(v8::Global::new(scope, f));
     }
     { // XMLSerializer
-        let f = cv::interface(scope, "XMLSerializer", ctor__XMLSerializer);
+        let f = cv::interface(scope, "XMLSerializer", ctor__XMLSerializer, 0);
         let inst = f.instance_template(scope);
         inst.set_internal_field_count(cv::FIELDS);
         let proto = f.prototype_template(scope);
@@ -49324,7 +49512,7 @@ pub fn templates(scope: &mut v8::PinScope<'_, '_, ()>) -> Vec<v8::Global<v8::Fun
         out.push(v8::Global::new(scope, f));
     }
     { // XPathEvaluator
-        let f = cv::interface(scope, "XPathEvaluator", ctor__XPathEvaluator);
+        let f = cv::interface(scope, "XPathEvaluator", ctor__XPathEvaluator, 0);
         let inst = f.instance_template(scope);
         inst.set_internal_field_count(cv::FIELDS);
         let proto = f.prototype_template(scope);
@@ -49335,7 +49523,7 @@ pub fn templates(scope: &mut v8::PinScope<'_, '_, ()>) -> Vec<v8::Global<v8::Fun
         out.push(v8::Global::new(scope, f));
     }
     { // XPathExpression
-        let f = cv::interface(scope, "XPathExpression", cv::illegal_constructor);
+        let f = cv::interface(scope, "XPathExpression", cv::illegal_constructor, 0);
         let inst = f.instance_template(scope);
         inst.set_internal_field_count(cv::FIELDS);
         let proto = f.prototype_template(scope);
@@ -49344,7 +49532,7 @@ pub fn templates(scope: &mut v8::PinScope<'_, '_, ()>) -> Vec<v8::Global<v8::Fun
         out.push(v8::Global::new(scope, f));
     }
     { // XPathResult
-        let f = cv::interface(scope, "XPathResult", cv::illegal_constructor);
+        let f = cv::interface(scope, "XPathResult", cv::illegal_constructor, 0);
         let inst = f.instance_template(scope);
         inst.set_internal_field_count(cv::FIELDS);
         let proto = f.prototype_template(scope);
@@ -49392,7 +49580,7 @@ pub fn templates(scope: &mut v8::PinScope<'_, '_, ()>) -> Vec<v8::Global<v8::Fun
         out.push(v8::Global::new(scope, f));
     }
     { // AbortSignal
-        let f = cv::interface(scope, "AbortSignal", cv::illegal_constructor);
+        let f = cv::interface(scope, "AbortSignal", cv::illegal_constructor, 0);
         f.inherit(v8::Local::new(scope, &out[Iface::EventTarget as usize]));
         let inst = f.instance_template(scope);
         inst.set_internal_field_count(cv::FIELDS);
@@ -49408,7 +49596,7 @@ pub fn templates(scope: &mut v8::PinScope<'_, '_, ()>) -> Vec<v8::Global<v8::Fun
         out.push(v8::Global::new(scope, f));
     }
     { // AnimationEvent
-        let f = cv::interface(scope, "AnimationEvent", ctor__AnimationEvent);
+        let f = cv::interface(scope, "AnimationEvent", ctor__AnimationEvent, 1);
         f.inherit(v8::Local::new(scope, &out[Iface::Event as usize]));
         let inst = f.instance_template(scope);
         inst.set_internal_field_count(cv::FIELDS);
@@ -49420,7 +49608,7 @@ pub fn templates(scope: &mut v8::PinScope<'_, '_, ()>) -> Vec<v8::Global<v8::Fun
         out.push(v8::Global::new(scope, f));
     }
     { // Attr
-        let f = cv::interface(scope, "Attr", cv::illegal_constructor);
+        let f = cv::interface(scope, "Attr", cv::illegal_constructor, 0);
         f.inherit(v8::Local::new(scope, &out[Iface::Node as usize]));
         let inst = f.instance_template(scope);
         inst.set_internal_field_count(cv::FIELDS);
@@ -49436,7 +49624,7 @@ pub fn templates(scope: &mut v8::PinScope<'_, '_, ()>) -> Vec<v8::Global<v8::Fun
         out.push(v8::Global::new(scope, f));
     }
     { // AuthenticatorAssertionResponse
-        let f = cv::interface(scope, "AuthenticatorAssertionResponse", cv::illegal_constructor);
+        let f = cv::interface(scope, "AuthenticatorAssertionResponse", cv::illegal_constructor, 0);
         f.inherit(v8::Local::new(scope, &out[Iface::AuthenticatorResponse as usize]));
         let inst = f.instance_template(scope);
         inst.set_internal_field_count(cv::FIELDS);
@@ -49448,7 +49636,7 @@ pub fn templates(scope: &mut v8::PinScope<'_, '_, ()>) -> Vec<v8::Global<v8::Fun
         out.push(v8::Global::new(scope, f));
     }
     { // AuthenticatorAttestationResponse
-        let f = cv::interface(scope, "AuthenticatorAttestationResponse", cv::illegal_constructor);
+        let f = cv::interface(scope, "AuthenticatorAttestationResponse", cv::illegal_constructor, 0);
         f.inherit(v8::Local::new(scope, &out[Iface::AuthenticatorResponse as usize]));
         let inst = f.instance_template(scope);
         inst.set_internal_field_count(cv::FIELDS);
@@ -49461,8 +49649,22 @@ pub fn templates(scope: &mut v8::PinScope<'_, '_, ()>) -> Vec<v8::Global<v8::Fun
         crate::dom::hooks::template(scope, Iface::AuthenticatorAttestationResponse, f);
         out.push(v8::Global::new(scope, f));
     }
+    { // BroadcastChannel
+        let f = cv::interface(scope, "BroadcastChannel", ctor__BroadcastChannel, 1);
+        f.inherit(v8::Local::new(scope, &out[Iface::EventTarget as usize]));
+        let inst = f.instance_template(scope);
+        inst.set_internal_field_count(cv::FIELDS);
+        let proto = f.prototype_template(scope);
+        cv::accessor(scope, proto, "name", get__BroadcastChannel__name, None);
+        cv::method(scope, proto.into(), "postMessage", op__BroadcastChannel__postMessage, 1);
+        cv::method(scope, proto.into(), "close", op__BroadcastChannel__close, 0);
+        cv::accessor(scope, proto, "onmessage", get__BroadcastChannel__onmessage, Some(set__BroadcastChannel__onmessage.map_fn_to()));
+        cv::accessor(scope, proto, "onmessageerror", get__BroadcastChannel__onmessageerror, Some(set__BroadcastChannel__onmessageerror.map_fn_to()));
+        crate::dom::hooks::template(scope, Iface::BroadcastChannel, f);
+        out.push(v8::Global::new(scope, f));
+    }
     { // CSSFontFaceRule
-        let f = cv::interface(scope, "CSSFontFaceRule", cv::illegal_constructor);
+        let f = cv::interface(scope, "CSSFontFaceRule", cv::illegal_constructor, 0);
         f.inherit(v8::Local::new(scope, &out[Iface::CSSRule as usize]));
         let inst = f.instance_template(scope);
         inst.set_internal_field_count(cv::FIELDS);
@@ -49472,7 +49674,7 @@ pub fn templates(scope: &mut v8::PinScope<'_, '_, ()>) -> Vec<v8::Global<v8::Fun
         out.push(v8::Global::new(scope, f));
     }
     { // CSSGroupingRule
-        let f = cv::interface(scope, "CSSGroupingRule", cv::illegal_constructor);
+        let f = cv::interface(scope, "CSSGroupingRule", cv::illegal_constructor, 0);
         f.inherit(v8::Local::new(scope, &out[Iface::CSSRule as usize]));
         let inst = f.instance_template(scope);
         inst.set_internal_field_count(cv::FIELDS);
@@ -49484,7 +49686,7 @@ pub fn templates(scope: &mut v8::PinScope<'_, '_, ()>) -> Vec<v8::Global<v8::Fun
         out.push(v8::Global::new(scope, f));
     }
     { // CSSImportRule
-        let f = cv::interface(scope, "CSSImportRule", cv::illegal_constructor);
+        let f = cv::interface(scope, "CSSImportRule", cv::illegal_constructor, 0);
         f.inherit(v8::Local::new(scope, &out[Iface::CSSRule as usize]));
         let inst = f.instance_template(scope);
         inst.set_internal_field_count(cv::FIELDS);
@@ -49494,7 +49696,7 @@ pub fn templates(scope: &mut v8::PinScope<'_, '_, ()>) -> Vec<v8::Global<v8::Fun
         out.push(v8::Global::new(scope, f));
     }
     { // CSSKeyframeRule
-        let f = cv::interface(scope, "CSSKeyframeRule", cv::illegal_constructor);
+        let f = cv::interface(scope, "CSSKeyframeRule", cv::illegal_constructor, 0);
         f.inherit(v8::Local::new(scope, &out[Iface::CSSRule as usize]));
         let inst = f.instance_template(scope);
         inst.set_internal_field_count(cv::FIELDS);
@@ -49505,7 +49707,7 @@ pub fn templates(scope: &mut v8::PinScope<'_, '_, ()>) -> Vec<v8::Global<v8::Fun
         out.push(v8::Global::new(scope, f));
     }
     { // CSSKeyframesRule
-        let f = cv::interface(scope, "CSSKeyframesRule", cv::illegal_constructor);
+        let f = cv::interface(scope, "CSSKeyframesRule", cv::illegal_constructor, 0);
         f.inherit(v8::Local::new(scope, &out[Iface::CSSRule as usize]));
         let inst = f.instance_template(scope);
         inst.set_internal_field_count(cv::FIELDS);
@@ -49520,7 +49722,7 @@ pub fn templates(scope: &mut v8::PinScope<'_, '_, ()>) -> Vec<v8::Global<v8::Fun
         out.push(v8::Global::new(scope, f));
     }
     { // CSSLayerBlockRule
-        let f = cv::interface(scope, "CSSLayerBlockRule", cv::illegal_constructor);
+        let f = cv::interface(scope, "CSSLayerBlockRule", cv::illegal_constructor, 0);
         f.inherit(v8::Local::new(scope, &out[Iface::CSSGroupingRule as usize]));
         let inst = f.instance_template(scope);
         inst.set_internal_field_count(cv::FIELDS);
@@ -49530,7 +49732,7 @@ pub fn templates(scope: &mut v8::PinScope<'_, '_, ()>) -> Vec<v8::Global<v8::Fun
         out.push(v8::Global::new(scope, f));
     }
     { // CSSLayerStatementRule
-        let f = cv::interface(scope, "CSSLayerStatementRule", cv::illegal_constructor);
+        let f = cv::interface(scope, "CSSLayerStatementRule", cv::illegal_constructor, 0);
         f.inherit(v8::Local::new(scope, &out[Iface::CSSRule as usize]));
         let inst = f.instance_template(scope);
         inst.set_internal_field_count(cv::FIELDS);
@@ -49539,7 +49741,7 @@ pub fn templates(scope: &mut v8::PinScope<'_, '_, ()>) -> Vec<v8::Global<v8::Fun
         out.push(v8::Global::new(scope, f));
     }
     { // CSSPropertyRule
-        let f = cv::interface(scope, "CSSPropertyRule", cv::illegal_constructor);
+        let f = cv::interface(scope, "CSSPropertyRule", cv::illegal_constructor, 0);
         f.inherit(v8::Local::new(scope, &out[Iface::CSSRule as usize]));
         let inst = f.instance_template(scope);
         inst.set_internal_field_count(cv::FIELDS);
@@ -49552,7 +49754,7 @@ pub fn templates(scope: &mut v8::PinScope<'_, '_, ()>) -> Vec<v8::Global<v8::Fun
         out.push(v8::Global::new(scope, f));
     }
     { // CSSStyleRule
-        let f = cv::interface(scope, "CSSStyleRule", cv::illegal_constructor);
+        let f = cv::interface(scope, "CSSStyleRule", cv::illegal_constructor, 0);
         f.inherit(v8::Local::new(scope, &out[Iface::CSSGroupingRule as usize]));
         let inst = f.instance_template(scope);
         inst.set_internal_field_count(cv::FIELDS);
@@ -49563,7 +49765,7 @@ pub fn templates(scope: &mut v8::PinScope<'_, '_, ()>) -> Vec<v8::Global<v8::Fun
         out.push(v8::Global::new(scope, f));
     }
     { // CSSStyleSheet
-        let f = cv::interface(scope, "CSSStyleSheet", ctor__CSSStyleSheet);
+        let f = cv::interface(scope, "CSSStyleSheet", ctor__CSSStyleSheet, 0);
         f.inherit(v8::Local::new(scope, &out[Iface::StyleSheet as usize]));
         let inst = f.instance_template(scope);
         inst.set_internal_field_count(cv::FIELDS);
@@ -49579,7 +49781,7 @@ pub fn templates(scope: &mut v8::PinScope<'_, '_, ()>) -> Vec<v8::Global<v8::Fun
         out.push(v8::Global::new(scope, f));
     }
     { // CharacterData
-        let f = cv::interface(scope, "CharacterData", cv::illegal_constructor);
+        let f = cv::interface(scope, "CharacterData", cv::illegal_constructor, 0);
         f.inherit(v8::Local::new(scope, &out[Iface::Node as usize]));
         let inst = f.instance_template(scope);
         inst.set_internal_field_count(cv::FIELDS);
@@ -49601,7 +49803,7 @@ pub fn templates(scope: &mut v8::PinScope<'_, '_, ()>) -> Vec<v8::Global<v8::Fun
         out.push(v8::Global::new(scope, f));
     }
     { // Clipboard
-        let f = cv::interface(scope, "Clipboard", cv::illegal_constructor);
+        let f = cv::interface(scope, "Clipboard", cv::illegal_constructor, 0);
         f.inherit(v8::Local::new(scope, &out[Iface::EventTarget as usize]));
         let inst = f.instance_template(scope);
         inst.set_internal_field_count(cv::FIELDS);
@@ -49612,7 +49814,7 @@ pub fn templates(scope: &mut v8::PinScope<'_, '_, ()>) -> Vec<v8::Global<v8::Fun
         out.push(v8::Global::new(scope, f));
     }
     { // ClipboardEvent
-        let f = cv::interface(scope, "ClipboardEvent", ctor__ClipboardEvent);
+        let f = cv::interface(scope, "ClipboardEvent", ctor__ClipboardEvent, 1);
         f.inherit(v8::Local::new(scope, &out[Iface::Event as usize]));
         let inst = f.instance_template(scope);
         inst.set_internal_field_count(cv::FIELDS);
@@ -49622,7 +49824,7 @@ pub fn templates(scope: &mut v8::PinScope<'_, '_, ()>) -> Vec<v8::Global<v8::Fun
         out.push(v8::Global::new(scope, f));
     }
     { // CloseEvent
-        let f = cv::interface(scope, "CloseEvent", ctor__CloseEvent);
+        let f = cv::interface(scope, "CloseEvent", ctor__CloseEvent, 1);
         f.inherit(v8::Local::new(scope, &out[Iface::Event as usize]));
         let inst = f.instance_template(scope);
         inst.set_internal_field_count(cv::FIELDS);
@@ -49634,7 +49836,7 @@ pub fn templates(scope: &mut v8::PinScope<'_, '_, ()>) -> Vec<v8::Global<v8::Fun
         out.push(v8::Global::new(scope, f));
     }
     { // CommandEvent
-        let f = cv::interface(scope, "CommandEvent", ctor__CommandEvent);
+        let f = cv::interface(scope, "CommandEvent", ctor__CommandEvent, 1);
         f.inherit(v8::Local::new(scope, &out[Iface::Event as usize]));
         let inst = f.instance_template(scope);
         inst.set_internal_field_count(cv::FIELDS);
@@ -49645,7 +49847,7 @@ pub fn templates(scope: &mut v8::PinScope<'_, '_, ()>) -> Vec<v8::Global<v8::Fun
         out.push(v8::Global::new(scope, f));
     }
     { // Comment
-        let f = cv::interface(scope, "Comment", ctor__Comment);
+        let f = cv::interface(scope, "Comment", ctor__Comment, 0);
         f.inherit(v8::Local::new(scope, &out[Iface::CharacterData as usize]));
         let inst = f.instance_template(scope);
         inst.set_internal_field_count(cv::FIELDS);
@@ -49654,7 +49856,7 @@ pub fn templates(scope: &mut v8::PinScope<'_, '_, ()>) -> Vec<v8::Global<v8::Fun
         out.push(v8::Global::new(scope, f));
     }
     { // CompositionEvent
-        let f = cv::interface(scope, "CompositionEvent", ctor__CompositionEvent);
+        let f = cv::interface(scope, "CompositionEvent", ctor__CompositionEvent, 1);
         f.inherit(v8::Local::new(scope, &out[Iface::UIEvent as usize]));
         let inst = f.instance_template(scope);
         inst.set_internal_field_count(cv::FIELDS);
@@ -49664,7 +49866,7 @@ pub fn templates(scope: &mut v8::PinScope<'_, '_, ()>) -> Vec<v8::Global<v8::Fun
         out.push(v8::Global::new(scope, f));
     }
     { // CustomEvent
-        let f = cv::interface(scope, "CustomEvent", ctor__CustomEvent);
+        let f = cv::interface(scope, "CustomEvent", ctor__CustomEvent, 1);
         f.inherit(v8::Local::new(scope, &out[Iface::Event as usize]));
         let inst = f.instance_template(scope);
         inst.set_internal_field_count(cv::FIELDS);
@@ -49675,7 +49877,7 @@ pub fn templates(scope: &mut v8::PinScope<'_, '_, ()>) -> Vec<v8::Global<v8::Fun
         out.push(v8::Global::new(scope, f));
     }
     { // DOMRect
-        let f = cv::interface(scope, "DOMRect", ctor__DOMRect);
+        let f = cv::interface(scope, "DOMRect", ctor__DOMRect, 0);
         f.inherit(v8::Local::new(scope, &out[Iface::DOMRectReadOnly as usize]));
         let inst = f.instance_template(scope);
         inst.set_internal_field_count(cv::FIELDS);
@@ -49688,7 +49890,7 @@ pub fn templates(scope: &mut v8::PinScope<'_, '_, ()>) -> Vec<v8::Global<v8::Fun
         out.push(v8::Global::new(scope, f));
     }
     { // DedicatedWorkerGlobalScope
-        let f = cv::interface(scope, "DedicatedWorkerGlobalScope", cv::illegal_constructor);
+        let f = cv::interface(scope, "DedicatedWorkerGlobalScope", cv::illegal_constructor, 0);
         f.inherit(v8::Local::new(scope, &out[Iface::WorkerGlobalScope as usize]));
         let inst = f.instance_template(scope);
         inst.set_internal_field_count(cv::FIELDS);
@@ -49703,7 +49905,7 @@ pub fn templates(scope: &mut v8::PinScope<'_, '_, ()>) -> Vec<v8::Global<v8::Fun
         out.push(v8::Global::new(scope, f));
     }
     { // Document
-        let f = cv::interface(scope, "Document", cv::illegal_constructor);
+        let f = cv::interface(scope, "Document", cv::illegal_constructor, 0);
         f.inherit(v8::Local::new(scope, &out[Iface::Node as usize]));
         let inst = f.instance_template(scope);
         inst.set_internal_field_count(cv::FIELDS);
@@ -49889,7 +50091,7 @@ pub fn templates(scope: &mut v8::PinScope<'_, '_, ()>) -> Vec<v8::Global<v8::Fun
         out.push(v8::Global::new(scope, f));
     }
     { // DocumentFragment
-        let f = cv::interface(scope, "DocumentFragment", ctor__DocumentFragment);
+        let f = cv::interface(scope, "DocumentFragment", ctor__DocumentFragment, 0);
         f.inherit(v8::Local::new(scope, &out[Iface::Node as usize]));
         let inst = f.instance_template(scope);
         inst.set_internal_field_count(cv::FIELDS);
@@ -49908,7 +50110,7 @@ pub fn templates(scope: &mut v8::PinScope<'_, '_, ()>) -> Vec<v8::Global<v8::Fun
         out.push(v8::Global::new(scope, f));
     }
     { // DocumentType
-        let f = cv::interface(scope, "DocumentType", cv::illegal_constructor);
+        let f = cv::interface(scope, "DocumentType", cv::illegal_constructor, 0);
         f.inherit(v8::Local::new(scope, &out[Iface::Node as usize]));
         let inst = f.instance_template(scope);
         inst.set_internal_field_count(cv::FIELDS);
@@ -49924,7 +50126,7 @@ pub fn templates(scope: &mut v8::PinScope<'_, '_, ()>) -> Vec<v8::Global<v8::Fun
         out.push(v8::Global::new(scope, f));
     }
     { // Element
-        let f = cv::interface(scope, "Element", cv::illegal_constructor);
+        let f = cv::interface(scope, "Element", cv::illegal_constructor, 0);
         f.inherit(v8::Local::new(scope, &out[Iface::Node as usize]));
         let inst = f.instance_template(scope);
         inst.set_internal_field_count(cv::FIELDS);
@@ -50052,7 +50254,7 @@ pub fn templates(scope: &mut v8::PinScope<'_, '_, ()>) -> Vec<v8::Global<v8::Fun
         out.push(v8::Global::new(scope, f));
     }
     { // ErrorEvent
-        let f = cv::interface(scope, "ErrorEvent", ctor__ErrorEvent);
+        let f = cv::interface(scope, "ErrorEvent", ctor__ErrorEvent, 1);
         f.inherit(v8::Local::new(scope, &out[Iface::Event as usize]));
         let inst = f.instance_template(scope);
         inst.set_internal_field_count(cv::FIELDS);
@@ -50066,7 +50268,7 @@ pub fn templates(scope: &mut v8::PinScope<'_, '_, ()>) -> Vec<v8::Global<v8::Fun
         out.push(v8::Global::new(scope, f));
     }
     { // EventSource
-        let f = cv::interface(scope, "EventSource", ctor__EventSource);
+        let f = cv::interface(scope, "EventSource", ctor__EventSource, 1);
         f.inherit(v8::Local::new(scope, &out[Iface::EventTarget as usize]));
         let inst = f.instance_template(scope);
         inst.set_internal_field_count(cv::FIELDS);
@@ -50085,7 +50287,7 @@ pub fn templates(scope: &mut v8::PinScope<'_, '_, ()>) -> Vec<v8::Global<v8::Fun
         out.push(v8::Global::new(scope, f));
     }
     { // FocusEvent
-        let f = cv::interface(scope, "FocusEvent", ctor__FocusEvent);
+        let f = cv::interface(scope, "FocusEvent", ctor__FocusEvent, 1);
         f.inherit(v8::Local::new(scope, &out[Iface::UIEvent as usize]));
         let inst = f.instance_template(scope);
         inst.set_internal_field_count(cv::FIELDS);
@@ -50095,7 +50297,7 @@ pub fn templates(scope: &mut v8::PinScope<'_, '_, ()>) -> Vec<v8::Global<v8::Fun
         out.push(v8::Global::new(scope, f));
     }
     { // HTMLDocument
-        let f = cv::interface(scope, "HTMLDocument", cv::illegal_constructor);
+        let f = cv::interface(scope, "HTMLDocument", cv::illegal_constructor, 0);
         f.inherit(v8::Local::new(scope, &out[Iface::Document as usize]));
         let inst = f.instance_template(scope);
         inst.set_internal_field_count(cv::FIELDS);
@@ -50104,7 +50306,7 @@ pub fn templates(scope: &mut v8::PinScope<'_, '_, ()>) -> Vec<v8::Global<v8::Fun
         out.push(v8::Global::new(scope, f));
     }
     { // HTMLElement
-        let f = cv::interface(scope, "HTMLElement", ctor__HTMLElement);
+        let f = cv::interface(scope, "HTMLElement", ctor__HTMLElement, 0);
         f.inherit(v8::Local::new(scope, &out[Iface::Element as usize]));
         let inst = f.instance_template(scope);
         inst.set_internal_field_count(cv::FIELDS);
@@ -50245,7 +50447,7 @@ pub fn templates(scope: &mut v8::PinScope<'_, '_, ()>) -> Vec<v8::Global<v8::Fun
         out.push(v8::Global::new(scope, f));
     }
     { // HTMLEmbedElement
-        let f = cv::interface(scope, "HTMLEmbedElement", ctor__HTMLEmbedElement);
+        let f = cv::interface(scope, "HTMLEmbedElement", ctor__HTMLEmbedElement, 0);
         f.inherit(v8::Local::new(scope, &out[Iface::HTMLElement as usize]));
         let inst = f.instance_template(scope);
         inst.set_internal_field_count(cv::FIELDS);
@@ -50260,7 +50462,7 @@ pub fn templates(scope: &mut v8::PinScope<'_, '_, ()>) -> Vec<v8::Global<v8::Fun
         out.push(v8::Global::new(scope, f));
     }
     { // HTMLFieldSetElement
-        let f = cv::interface(scope, "HTMLFieldSetElement", ctor__HTMLFieldSetElement);
+        let f = cv::interface(scope, "HTMLFieldSetElement", ctor__HTMLFieldSetElement, 0);
         f.inherit(v8::Local::new(scope, &out[Iface::HTMLElement as usize]));
         let inst = f.instance_template(scope);
         inst.set_internal_field_count(cv::FIELDS);
@@ -50279,7 +50481,7 @@ pub fn templates(scope: &mut v8::PinScope<'_, '_, ()>) -> Vec<v8::Global<v8::Fun
         out.push(v8::Global::new(scope, f));
     }
     { // HTMLFontElement
-        let f = cv::interface(scope, "HTMLFontElement", ctor__HTMLFontElement);
+        let f = cv::interface(scope, "HTMLFontElement", ctor__HTMLFontElement, 0);
         f.inherit(v8::Local::new(scope, &out[Iface::HTMLElement as usize]));
         let inst = f.instance_template(scope);
         inst.set_internal_field_count(cv::FIELDS);
@@ -50291,7 +50493,7 @@ pub fn templates(scope: &mut v8::PinScope<'_, '_, ()>) -> Vec<v8::Global<v8::Fun
         out.push(v8::Global::new(scope, f));
     }
     { // HTMLFormElement
-        let f = cv::interface(scope, "HTMLFormElement", ctor__HTMLFormElement);
+        let f = cv::interface(scope, "HTMLFormElement", ctor__HTMLFormElement, 0);
         f.inherit(v8::Local::new(scope, &out[Iface::HTMLElement as usize]));
         let inst = f.instance_template(scope);
         inst.set_internal_field_count(cv::FIELDS);
@@ -50318,7 +50520,7 @@ pub fn templates(scope: &mut v8::PinScope<'_, '_, ()>) -> Vec<v8::Global<v8::Fun
         out.push(v8::Global::new(scope, f));
     }
     { // HTMLFrameElement
-        let f = cv::interface(scope, "HTMLFrameElement", ctor__HTMLFrameElement);
+        let f = cv::interface(scope, "HTMLFrameElement", ctor__HTMLFrameElement, 0);
         f.inherit(v8::Local::new(scope, &out[Iface::HTMLElement as usize]));
         let inst = f.instance_template(scope);
         inst.set_internal_field_count(cv::FIELDS);
@@ -50335,7 +50537,7 @@ pub fn templates(scope: &mut v8::PinScope<'_, '_, ()>) -> Vec<v8::Global<v8::Fun
         out.push(v8::Global::new(scope, f));
     }
     { // HTMLFrameSetElement
-        let f = cv::interface(scope, "HTMLFrameSetElement", ctor__HTMLFrameSetElement);
+        let f = cv::interface(scope, "HTMLFrameSetElement", ctor__HTMLFrameSetElement, 0);
         f.inherit(v8::Local::new(scope, &out[Iface::HTMLElement as usize]));
         let inst = f.instance_template(scope);
         inst.set_internal_field_count(cv::FIELDS);
@@ -50364,7 +50566,7 @@ pub fn templates(scope: &mut v8::PinScope<'_, '_, ()>) -> Vec<v8::Global<v8::Fun
         out.push(v8::Global::new(scope, f));
     }
     { // HTMLHRElement
-        let f = cv::interface(scope, "HTMLHRElement", ctor__HTMLHRElement);
+        let f = cv::interface(scope, "HTMLHRElement", ctor__HTMLHRElement, 0);
         f.inherit(v8::Local::new(scope, &out[Iface::HTMLElement as usize]));
         let inst = f.instance_template(scope);
         inst.set_internal_field_count(cv::FIELDS);
@@ -50378,7 +50580,7 @@ pub fn templates(scope: &mut v8::PinScope<'_, '_, ()>) -> Vec<v8::Global<v8::Fun
         out.push(v8::Global::new(scope, f));
     }
     { // HTMLHeadElement
-        let f = cv::interface(scope, "HTMLHeadElement", ctor__HTMLHeadElement);
+        let f = cv::interface(scope, "HTMLHeadElement", ctor__HTMLHeadElement, 0);
         f.inherit(v8::Local::new(scope, &out[Iface::HTMLElement as usize]));
         let inst = f.instance_template(scope);
         inst.set_internal_field_count(cv::FIELDS);
@@ -50387,7 +50589,7 @@ pub fn templates(scope: &mut v8::PinScope<'_, '_, ()>) -> Vec<v8::Global<v8::Fun
         out.push(v8::Global::new(scope, f));
     }
     { // HTMLHeadingElement
-        let f = cv::interface(scope, "HTMLHeadingElement", ctor__HTMLHeadingElement);
+        let f = cv::interface(scope, "HTMLHeadingElement", ctor__HTMLHeadingElement, 0);
         f.inherit(v8::Local::new(scope, &out[Iface::HTMLElement as usize]));
         let inst = f.instance_template(scope);
         inst.set_internal_field_count(cv::FIELDS);
@@ -50397,7 +50599,7 @@ pub fn templates(scope: &mut v8::PinScope<'_, '_, ()>) -> Vec<v8::Global<v8::Fun
         out.push(v8::Global::new(scope, f));
     }
     { // HTMLHtmlElement
-        let f = cv::interface(scope, "HTMLHtmlElement", ctor__HTMLHtmlElement);
+        let f = cv::interface(scope, "HTMLHtmlElement", ctor__HTMLHtmlElement, 0);
         f.inherit(v8::Local::new(scope, &out[Iface::HTMLElement as usize]));
         let inst = f.instance_template(scope);
         inst.set_internal_field_count(cv::FIELDS);
@@ -50407,7 +50609,7 @@ pub fn templates(scope: &mut v8::PinScope<'_, '_, ()>) -> Vec<v8::Global<v8::Fun
         out.push(v8::Global::new(scope, f));
     }
     { // HTMLIFrameElement
-        let f = cv::interface(scope, "HTMLIFrameElement", ctor__HTMLIFrameElement);
+        let f = cv::interface(scope, "HTMLIFrameElement", ctor__HTMLIFrameElement, 0);
         f.inherit(v8::Local::new(scope, &out[Iface::HTMLElement as usize]));
         let inst = f.instance_template(scope);
         inst.set_internal_field_count(cv::FIELDS);
@@ -50434,7 +50636,7 @@ pub fn templates(scope: &mut v8::PinScope<'_, '_, ()>) -> Vec<v8::Global<v8::Fun
         out.push(v8::Global::new(scope, f));
     }
     { // HTMLImageElement
-        let f = cv::interface(scope, "HTMLImageElement", ctor__HTMLImageElement);
+        let f = cv::interface(scope, "HTMLImageElement", ctor__HTMLImageElement, 0);
         f.inherit(v8::Local::new(scope, &out[Iface::HTMLElement as usize]));
         let inst = f.instance_template(scope);
         inst.set_internal_field_count(cv::FIELDS);
@@ -50469,7 +50671,7 @@ pub fn templates(scope: &mut v8::PinScope<'_, '_, ()>) -> Vec<v8::Global<v8::Fun
         out.push(v8::Global::new(scope, f));
     }
     { // HTMLInputElement
-        let f = cv::interface(scope, "HTMLInputElement", ctor__HTMLInputElement);
+        let f = cv::interface(scope, "HTMLInputElement", ctor__HTMLInputElement, 0);
         f.inherit(v8::Local::new(scope, &out[Iface::HTMLElement as usize]));
         let inst = f.instance_template(scope);
         inst.set_internal_field_count(cv::FIELDS);
@@ -50533,7 +50735,7 @@ pub fn templates(scope: &mut v8::PinScope<'_, '_, ()>) -> Vec<v8::Global<v8::Fun
         out.push(v8::Global::new(scope, f));
     }
     { // HTMLLIElement
-        let f = cv::interface(scope, "HTMLLIElement", ctor__HTMLLIElement);
+        let f = cv::interface(scope, "HTMLLIElement", ctor__HTMLLIElement, 0);
         f.inherit(v8::Local::new(scope, &out[Iface::HTMLElement as usize]));
         let inst = f.instance_template(scope);
         inst.set_internal_field_count(cv::FIELDS);
@@ -50544,7 +50746,7 @@ pub fn templates(scope: &mut v8::PinScope<'_, '_, ()>) -> Vec<v8::Global<v8::Fun
         out.push(v8::Global::new(scope, f));
     }
     { // HTMLLabelElement
-        let f = cv::interface(scope, "HTMLLabelElement", ctor__HTMLLabelElement);
+        let f = cv::interface(scope, "HTMLLabelElement", ctor__HTMLLabelElement, 0);
         f.inherit(v8::Local::new(scope, &out[Iface::HTMLElement as usize]));
         let inst = f.instance_template(scope);
         inst.set_internal_field_count(cv::FIELDS);
@@ -50554,7 +50756,7 @@ pub fn templates(scope: &mut v8::PinScope<'_, '_, ()>) -> Vec<v8::Global<v8::Fun
         out.push(v8::Global::new(scope, f));
     }
     { // HTMLLegendElement
-        let f = cv::interface(scope, "HTMLLegendElement", ctor__HTMLLegendElement);
+        let f = cv::interface(scope, "HTMLLegendElement", ctor__HTMLLegendElement, 0);
         f.inherit(v8::Local::new(scope, &out[Iface::HTMLElement as usize]));
         let inst = f.instance_template(scope);
         inst.set_internal_field_count(cv::FIELDS);
@@ -50564,7 +50766,7 @@ pub fn templates(scope: &mut v8::PinScope<'_, '_, ()>) -> Vec<v8::Global<v8::Fun
         out.push(v8::Global::new(scope, f));
     }
     { // HTMLLinkElement
-        let f = cv::interface(scope, "HTMLLinkElement", ctor__HTMLLinkElement);
+        let f = cv::interface(scope, "HTMLLinkElement", ctor__HTMLLinkElement, 0);
         f.inherit(v8::Local::new(scope, &out[Iface::HTMLElement as usize]));
         let inst = f.instance_template(scope);
         inst.set_internal_field_count(cv::FIELDS);
@@ -50593,7 +50795,7 @@ pub fn templates(scope: &mut v8::PinScope<'_, '_, ()>) -> Vec<v8::Global<v8::Fun
         out.push(v8::Global::new(scope, f));
     }
     { // HTMLMapElement
-        let f = cv::interface(scope, "HTMLMapElement", ctor__HTMLMapElement);
+        let f = cv::interface(scope, "HTMLMapElement", ctor__HTMLMapElement, 0);
         f.inherit(v8::Local::new(scope, &out[Iface::HTMLElement as usize]));
         let inst = f.instance_template(scope);
         inst.set_internal_field_count(cv::FIELDS);
@@ -50603,7 +50805,7 @@ pub fn templates(scope: &mut v8::PinScope<'_, '_, ()>) -> Vec<v8::Global<v8::Fun
         out.push(v8::Global::new(scope, f));
     }
     { // HTMLMarqueeElement
-        let f = cv::interface(scope, "HTMLMarqueeElement", ctor__HTMLMarqueeElement);
+        let f = cv::interface(scope, "HTMLMarqueeElement", ctor__HTMLMarqueeElement, 0);
         f.inherit(v8::Local::new(scope, &out[Iface::HTMLElement as usize]));
         let inst = f.instance_template(scope);
         inst.set_internal_field_count(cv::FIELDS);
@@ -50622,7 +50824,7 @@ pub fn templates(scope: &mut v8::PinScope<'_, '_, ()>) -> Vec<v8::Global<v8::Fun
         out.push(v8::Global::new(scope, f));
     }
     { // HTMLMediaElement
-        let f = cv::interface(scope, "HTMLMediaElement", cv::illegal_constructor);
+        let f = cv::interface(scope, "HTMLMediaElement", cv::illegal_constructor, 0);
         f.inherit(v8::Local::new(scope, &out[Iface::HTMLElement as usize]));
         let inst = f.instance_template(scope);
         inst.set_internal_field_count(cv::FIELDS);
@@ -50661,7 +50863,7 @@ pub fn templates(scope: &mut v8::PinScope<'_, '_, ()>) -> Vec<v8::Global<v8::Fun
         out.push(v8::Global::new(scope, f));
     }
     { // HTMLMenuElement
-        let f = cv::interface(scope, "HTMLMenuElement", ctor__HTMLMenuElement);
+        let f = cv::interface(scope, "HTMLMenuElement", ctor__HTMLMenuElement, 0);
         f.inherit(v8::Local::new(scope, &out[Iface::HTMLElement as usize]));
         let inst = f.instance_template(scope);
         inst.set_internal_field_count(cv::FIELDS);
@@ -50671,7 +50873,7 @@ pub fn templates(scope: &mut v8::PinScope<'_, '_, ()>) -> Vec<v8::Global<v8::Fun
         out.push(v8::Global::new(scope, f));
     }
     { // HTMLMetaElement
-        let f = cv::interface(scope, "HTMLMetaElement", ctor__HTMLMetaElement);
+        let f = cv::interface(scope, "HTMLMetaElement", ctor__HTMLMetaElement, 0);
         f.inherit(v8::Local::new(scope, &out[Iface::HTMLElement as usize]));
         let inst = f.instance_template(scope);
         inst.set_internal_field_count(cv::FIELDS);
@@ -50685,7 +50887,7 @@ pub fn templates(scope: &mut v8::PinScope<'_, '_, ()>) -> Vec<v8::Global<v8::Fun
         out.push(v8::Global::new(scope, f));
     }
     { // HTMLMeterElement
-        let f = cv::interface(scope, "HTMLMeterElement", ctor__HTMLMeterElement);
+        let f = cv::interface(scope, "HTMLMeterElement", ctor__HTMLMeterElement, 0);
         f.inherit(v8::Local::new(scope, &out[Iface::HTMLElement as usize]));
         let inst = f.instance_template(scope);
         inst.set_internal_field_count(cv::FIELDS);
@@ -50700,7 +50902,7 @@ pub fn templates(scope: &mut v8::PinScope<'_, '_, ()>) -> Vec<v8::Global<v8::Fun
         out.push(v8::Global::new(scope, f));
     }
     { // HTMLModElement
-        let f = cv::interface(scope, "HTMLModElement", ctor__HTMLModElement);
+        let f = cv::interface(scope, "HTMLModElement", ctor__HTMLModElement, 0);
         f.inherit(v8::Local::new(scope, &out[Iface::HTMLElement as usize]));
         let inst = f.instance_template(scope);
         inst.set_internal_field_count(cv::FIELDS);
@@ -50711,7 +50913,7 @@ pub fn templates(scope: &mut v8::PinScope<'_, '_, ()>) -> Vec<v8::Global<v8::Fun
         out.push(v8::Global::new(scope, f));
     }
     { // HTMLOListElement
-        let f = cv::interface(scope, "HTMLOListElement", ctor__HTMLOListElement);
+        let f = cv::interface(scope, "HTMLOListElement", ctor__HTMLOListElement, 0);
         f.inherit(v8::Local::new(scope, &out[Iface::HTMLElement as usize]));
         let inst = f.instance_template(scope);
         inst.set_internal_field_count(cv::FIELDS);
@@ -50724,7 +50926,7 @@ pub fn templates(scope: &mut v8::PinScope<'_, '_, ()>) -> Vec<v8::Global<v8::Fun
         out.push(v8::Global::new(scope, f));
     }
     { // HTMLObjectElement
-        let f = cv::interface(scope, "HTMLObjectElement", ctor__HTMLObjectElement);
+        let f = cv::interface(scope, "HTMLObjectElement", ctor__HTMLObjectElement, 0);
         f.inherit(v8::Local::new(scope, &out[Iface::HTMLElement as usize]));
         let inst = f.instance_template(scope);
         inst.set_internal_field_count(cv::FIELDS);
@@ -50749,7 +50951,7 @@ pub fn templates(scope: &mut v8::PinScope<'_, '_, ()>) -> Vec<v8::Global<v8::Fun
         out.push(v8::Global::new(scope, f));
     }
     { // HTMLOptGroupElement
-        let f = cv::interface(scope, "HTMLOptGroupElement", ctor__HTMLOptGroupElement);
+        let f = cv::interface(scope, "HTMLOptGroupElement", ctor__HTMLOptGroupElement, 0);
         f.inherit(v8::Local::new(scope, &out[Iface::HTMLElement as usize]));
         let inst = f.instance_template(scope);
         inst.set_internal_field_count(cv::FIELDS);
@@ -50760,7 +50962,7 @@ pub fn templates(scope: &mut v8::PinScope<'_, '_, ()>) -> Vec<v8::Global<v8::Fun
         out.push(v8::Global::new(scope, f));
     }
     { // HTMLOptionElement
-        let f = cv::interface(scope, "HTMLOptionElement", ctor__HTMLOptionElement);
+        let f = cv::interface(scope, "HTMLOptionElement", ctor__HTMLOptionElement, 0);
         f.inherit(v8::Local::new(scope, &out[Iface::HTMLElement as usize]));
         let inst = f.instance_template(scope);
         inst.set_internal_field_count(cv::FIELDS);
@@ -50776,7 +50978,7 @@ pub fn templates(scope: &mut v8::PinScope<'_, '_, ()>) -> Vec<v8::Global<v8::Fun
         out.push(v8::Global::new(scope, f));
     }
     { // HTMLOutputElement
-        let f = cv::interface(scope, "HTMLOutputElement", ctor__HTMLOutputElement);
+        let f = cv::interface(scope, "HTMLOutputElement", ctor__HTMLOutputElement, 0);
         f.inherit(v8::Local::new(scope, &out[Iface::HTMLElement as usize]));
         let inst = f.instance_template(scope);
         inst.set_internal_field_count(cv::FIELDS);
@@ -50798,7 +51000,7 @@ pub fn templates(scope: &mut v8::PinScope<'_, '_, ()>) -> Vec<v8::Global<v8::Fun
         out.push(v8::Global::new(scope, f));
     }
     { // HTMLParagraphElement
-        let f = cv::interface(scope, "HTMLParagraphElement", ctor__HTMLParagraphElement);
+        let f = cv::interface(scope, "HTMLParagraphElement", ctor__HTMLParagraphElement, 0);
         f.inherit(v8::Local::new(scope, &out[Iface::HTMLElement as usize]));
         let inst = f.instance_template(scope);
         inst.set_internal_field_count(cv::FIELDS);
@@ -50808,7 +51010,7 @@ pub fn templates(scope: &mut v8::PinScope<'_, '_, ()>) -> Vec<v8::Global<v8::Fun
         out.push(v8::Global::new(scope, f));
     }
     { // HTMLParamElement
-        let f = cv::interface(scope, "HTMLParamElement", ctor__HTMLParamElement);
+        let f = cv::interface(scope, "HTMLParamElement", ctor__HTMLParamElement, 0);
         f.inherit(v8::Local::new(scope, &out[Iface::HTMLElement as usize]));
         let inst = f.instance_template(scope);
         inst.set_internal_field_count(cv::FIELDS);
@@ -50821,7 +51023,7 @@ pub fn templates(scope: &mut v8::PinScope<'_, '_, ()>) -> Vec<v8::Global<v8::Fun
         out.push(v8::Global::new(scope, f));
     }
     { // HTMLPictureElement
-        let f = cv::interface(scope, "HTMLPictureElement", ctor__HTMLPictureElement);
+        let f = cv::interface(scope, "HTMLPictureElement", ctor__HTMLPictureElement, 0);
         f.inherit(v8::Local::new(scope, &out[Iface::HTMLElement as usize]));
         let inst = f.instance_template(scope);
         inst.set_internal_field_count(cv::FIELDS);
@@ -50830,7 +51032,7 @@ pub fn templates(scope: &mut v8::PinScope<'_, '_, ()>) -> Vec<v8::Global<v8::Fun
         out.push(v8::Global::new(scope, f));
     }
     { // HTMLPreElement
-        let f = cv::interface(scope, "HTMLPreElement", ctor__HTMLPreElement);
+        let f = cv::interface(scope, "HTMLPreElement", ctor__HTMLPreElement, 0);
         f.inherit(v8::Local::new(scope, &out[Iface::HTMLElement as usize]));
         let inst = f.instance_template(scope);
         inst.set_internal_field_count(cv::FIELDS);
@@ -50840,7 +51042,7 @@ pub fn templates(scope: &mut v8::PinScope<'_, '_, ()>) -> Vec<v8::Global<v8::Fun
         out.push(v8::Global::new(scope, f));
     }
     { // HTMLProgressElement
-        let f = cv::interface(scope, "HTMLProgressElement", ctor__HTMLProgressElement);
+        let f = cv::interface(scope, "HTMLProgressElement", ctor__HTMLProgressElement, 0);
         f.inherit(v8::Local::new(scope, &out[Iface::HTMLElement as usize]));
         let inst = f.instance_template(scope);
         inst.set_internal_field_count(cv::FIELDS);
@@ -50852,7 +51054,7 @@ pub fn templates(scope: &mut v8::PinScope<'_, '_, ()>) -> Vec<v8::Global<v8::Fun
         out.push(v8::Global::new(scope, f));
     }
     { // HTMLQuoteElement
-        let f = cv::interface(scope, "HTMLQuoteElement", ctor__HTMLQuoteElement);
+        let f = cv::interface(scope, "HTMLQuoteElement", ctor__HTMLQuoteElement, 0);
         f.inherit(v8::Local::new(scope, &out[Iface::HTMLElement as usize]));
         let inst = f.instance_template(scope);
         inst.set_internal_field_count(cv::FIELDS);
@@ -50862,7 +51064,7 @@ pub fn templates(scope: &mut v8::PinScope<'_, '_, ()>) -> Vec<v8::Global<v8::Fun
         out.push(v8::Global::new(scope, f));
     }
     { // HTMLScriptElement
-        let f = cv::interface(scope, "HTMLScriptElement", ctor__HTMLScriptElement);
+        let f = cv::interface(scope, "HTMLScriptElement", ctor__HTMLScriptElement, 0);
         f.inherit(v8::Local::new(scope, &out[Iface::HTMLElement as usize]));
         let inst = f.instance_template(scope);
         inst.set_internal_field_count(cv::FIELDS);
@@ -50886,7 +51088,7 @@ pub fn templates(scope: &mut v8::PinScope<'_, '_, ()>) -> Vec<v8::Global<v8::Fun
         out.push(v8::Global::new(scope, f));
     }
     { // HTMLSelectElement
-        let f = cv::interface(scope, "HTMLSelectElement", ctor__HTMLSelectElement);
+        let f = cv::interface(scope, "HTMLSelectElement", ctor__HTMLSelectElement, 0);
         f.inherit(v8::Local::new(scope, &out[Iface::HTMLElement as usize]));
         let inst = f.instance_template(scope);
         inst.set_internal_field_count(cv::FIELDS);
@@ -50916,7 +51118,7 @@ pub fn templates(scope: &mut v8::PinScope<'_, '_, ()>) -> Vec<v8::Global<v8::Fun
         out.push(v8::Global::new(scope, f));
     }
     { // HTMLSelectedContentElement
-        let f = cv::interface(scope, "HTMLSelectedContentElement", ctor__HTMLSelectedContentElement);
+        let f = cv::interface(scope, "HTMLSelectedContentElement", ctor__HTMLSelectedContentElement, 0);
         f.inherit(v8::Local::new(scope, &out[Iface::HTMLElement as usize]));
         let inst = f.instance_template(scope);
         inst.set_internal_field_count(cv::FIELDS);
@@ -50925,7 +51127,7 @@ pub fn templates(scope: &mut v8::PinScope<'_, '_, ()>) -> Vec<v8::Global<v8::Fun
         out.push(v8::Global::new(scope, f));
     }
     { // HTMLSlotElement
-        let f = cv::interface(scope, "HTMLSlotElement", ctor__HTMLSlotElement);
+        let f = cv::interface(scope, "HTMLSlotElement", ctor__HTMLSlotElement, 0);
         f.inherit(v8::Local::new(scope, &out[Iface::HTMLElement as usize]));
         let inst = f.instance_template(scope);
         inst.set_internal_field_count(cv::FIELDS);
@@ -50937,7 +51139,7 @@ pub fn templates(scope: &mut v8::PinScope<'_, '_, ()>) -> Vec<v8::Global<v8::Fun
         out.push(v8::Global::new(scope, f));
     }
     { // HTMLSourceElement
-        let f = cv::interface(scope, "HTMLSourceElement", ctor__HTMLSourceElement);
+        let f = cv::interface(scope, "HTMLSourceElement", ctor__HTMLSourceElement, 0);
         f.inherit(v8::Local::new(scope, &out[Iface::HTMLElement as usize]));
         let inst = f.instance_template(scope);
         inst.set_internal_field_count(cv::FIELDS);
@@ -50953,7 +51155,7 @@ pub fn templates(scope: &mut v8::PinScope<'_, '_, ()>) -> Vec<v8::Global<v8::Fun
         out.push(v8::Global::new(scope, f));
     }
     { // HTMLSpanElement
-        let f = cv::interface(scope, "HTMLSpanElement", ctor__HTMLSpanElement);
+        let f = cv::interface(scope, "HTMLSpanElement", ctor__HTMLSpanElement, 0);
         f.inherit(v8::Local::new(scope, &out[Iface::HTMLElement as usize]));
         let inst = f.instance_template(scope);
         inst.set_internal_field_count(cv::FIELDS);
@@ -50962,7 +51164,7 @@ pub fn templates(scope: &mut v8::PinScope<'_, '_, ()>) -> Vec<v8::Global<v8::Fun
         out.push(v8::Global::new(scope, f));
     }
     { // HTMLStyleElement
-        let f = cv::interface(scope, "HTMLStyleElement", ctor__HTMLStyleElement);
+        let f = cv::interface(scope, "HTMLStyleElement", ctor__HTMLStyleElement, 0);
         f.inherit(v8::Local::new(scope, &out[Iface::HTMLElement as usize]));
         let inst = f.instance_template(scope);
         inst.set_internal_field_count(cv::FIELDS);
@@ -50976,7 +51178,7 @@ pub fn templates(scope: &mut v8::PinScope<'_, '_, ()>) -> Vec<v8::Global<v8::Fun
         out.push(v8::Global::new(scope, f));
     }
     { // HTMLTableCaptionElement
-        let f = cv::interface(scope, "HTMLTableCaptionElement", ctor__HTMLTableCaptionElement);
+        let f = cv::interface(scope, "HTMLTableCaptionElement", ctor__HTMLTableCaptionElement, 0);
         f.inherit(v8::Local::new(scope, &out[Iface::HTMLElement as usize]));
         let inst = f.instance_template(scope);
         inst.set_internal_field_count(cv::FIELDS);
@@ -50986,7 +51188,7 @@ pub fn templates(scope: &mut v8::PinScope<'_, '_, ()>) -> Vec<v8::Global<v8::Fun
         out.push(v8::Global::new(scope, f));
     }
     { // HTMLTableCellElement
-        let f = cv::interface(scope, "HTMLTableCellElement", ctor__HTMLTableCellElement);
+        let f = cv::interface(scope, "HTMLTableCellElement", ctor__HTMLTableCellElement, 0);
         f.inherit(v8::Local::new(scope, &out[Iface::HTMLElement as usize]));
         let inst = f.instance_template(scope);
         inst.set_internal_field_count(cv::FIELDS);
@@ -51010,7 +51212,7 @@ pub fn templates(scope: &mut v8::PinScope<'_, '_, ()>) -> Vec<v8::Global<v8::Fun
         out.push(v8::Global::new(scope, f));
     }
     { // HTMLTableColElement
-        let f = cv::interface(scope, "HTMLTableColElement", ctor__HTMLTableColElement);
+        let f = cv::interface(scope, "HTMLTableColElement", ctor__HTMLTableColElement, 0);
         f.inherit(v8::Local::new(scope, &out[Iface::HTMLElement as usize]));
         let inst = f.instance_template(scope);
         inst.set_internal_field_count(cv::FIELDS);
@@ -51025,7 +51227,7 @@ pub fn templates(scope: &mut v8::PinScope<'_, '_, ()>) -> Vec<v8::Global<v8::Fun
         out.push(v8::Global::new(scope, f));
     }
     { // HTMLTableElement
-        let f = cv::interface(scope, "HTMLTableElement", ctor__HTMLTableElement);
+        let f = cv::interface(scope, "HTMLTableElement", ctor__HTMLTableElement, 0);
         f.inherit(v8::Local::new(scope, &out[Iface::HTMLElement as usize]));
         let inst = f.instance_template(scope);
         inst.set_internal_field_count(cv::FIELDS);
@@ -51057,7 +51259,7 @@ pub fn templates(scope: &mut v8::PinScope<'_, '_, ()>) -> Vec<v8::Global<v8::Fun
         out.push(v8::Global::new(scope, f));
     }
     { // HTMLTableRowElement
-        let f = cv::interface(scope, "HTMLTableRowElement", ctor__HTMLTableRowElement);
+        let f = cv::interface(scope, "HTMLTableRowElement", ctor__HTMLTableRowElement, 0);
         f.inherit(v8::Local::new(scope, &out[Iface::HTMLElement as usize]));
         let inst = f.instance_template(scope);
         inst.set_internal_field_count(cv::FIELDS);
@@ -51076,7 +51278,7 @@ pub fn templates(scope: &mut v8::PinScope<'_, '_, ()>) -> Vec<v8::Global<v8::Fun
         out.push(v8::Global::new(scope, f));
     }
     { // HTMLTableSectionElement
-        let f = cv::interface(scope, "HTMLTableSectionElement", ctor__HTMLTableSectionElement);
+        let f = cv::interface(scope, "HTMLTableSectionElement", ctor__HTMLTableSectionElement, 0);
         f.inherit(v8::Local::new(scope, &out[Iface::HTMLElement as usize]));
         let inst = f.instance_template(scope);
         inst.set_internal_field_count(cv::FIELDS);
@@ -51092,7 +51294,7 @@ pub fn templates(scope: &mut v8::PinScope<'_, '_, ()>) -> Vec<v8::Global<v8::Fun
         out.push(v8::Global::new(scope, f));
     }
     { // HTMLTemplateElement
-        let f = cv::interface(scope, "HTMLTemplateElement", ctor__HTMLTemplateElement);
+        let f = cv::interface(scope, "HTMLTemplateElement", ctor__HTMLTemplateElement, 0);
         f.inherit(v8::Local::new(scope, &out[Iface::HTMLElement as usize]));
         let inst = f.instance_template(scope);
         inst.set_internal_field_count(cv::FIELDS);
@@ -51109,7 +51311,7 @@ pub fn templates(scope: &mut v8::PinScope<'_, '_, ()>) -> Vec<v8::Global<v8::Fun
         out.push(v8::Global::new(scope, f));
     }
     { // HTMLTextAreaElement
-        let f = cv::interface(scope, "HTMLTextAreaElement", ctor__HTMLTextAreaElement);
+        let f = cv::interface(scope, "HTMLTextAreaElement", ctor__HTMLTextAreaElement, 0);
         f.inherit(v8::Local::new(scope, &out[Iface::HTMLElement as usize]));
         let inst = f.instance_template(scope);
         inst.set_internal_field_count(cv::FIELDS);
@@ -51147,7 +51349,7 @@ pub fn templates(scope: &mut v8::PinScope<'_, '_, ()>) -> Vec<v8::Global<v8::Fun
         out.push(v8::Global::new(scope, f));
     }
     { // HTMLTimeElement
-        let f = cv::interface(scope, "HTMLTimeElement", ctor__HTMLTimeElement);
+        let f = cv::interface(scope, "HTMLTimeElement", ctor__HTMLTimeElement, 0);
         f.inherit(v8::Local::new(scope, &out[Iface::HTMLElement as usize]));
         let inst = f.instance_template(scope);
         inst.set_internal_field_count(cv::FIELDS);
@@ -51157,7 +51359,7 @@ pub fn templates(scope: &mut v8::PinScope<'_, '_, ()>) -> Vec<v8::Global<v8::Fun
         out.push(v8::Global::new(scope, f));
     }
     { // HTMLTitleElement
-        let f = cv::interface(scope, "HTMLTitleElement", ctor__HTMLTitleElement);
+        let f = cv::interface(scope, "HTMLTitleElement", ctor__HTMLTitleElement, 0);
         f.inherit(v8::Local::new(scope, &out[Iface::HTMLElement as usize]));
         let inst = f.instance_template(scope);
         inst.set_internal_field_count(cv::FIELDS);
@@ -51167,7 +51369,7 @@ pub fn templates(scope: &mut v8::PinScope<'_, '_, ()>) -> Vec<v8::Global<v8::Fun
         out.push(v8::Global::new(scope, f));
     }
     { // HTMLTrackElement
-        let f = cv::interface(scope, "HTMLTrackElement", ctor__HTMLTrackElement);
+        let f = cv::interface(scope, "HTMLTrackElement", ctor__HTMLTrackElement, 0);
         f.inherit(v8::Local::new(scope, &out[Iface::HTMLElement as usize]));
         let inst = f.instance_template(scope);
         inst.set_internal_field_count(cv::FIELDS);
@@ -51185,7 +51387,7 @@ pub fn templates(scope: &mut v8::PinScope<'_, '_, ()>) -> Vec<v8::Global<v8::Fun
         out.push(v8::Global::new(scope, f));
     }
     { // HTMLUListElement
-        let f = cv::interface(scope, "HTMLUListElement", ctor__HTMLUListElement);
+        let f = cv::interface(scope, "HTMLUListElement", ctor__HTMLUListElement, 0);
         f.inherit(v8::Local::new(scope, &out[Iface::HTMLElement as usize]));
         let inst = f.instance_template(scope);
         inst.set_internal_field_count(cv::FIELDS);
@@ -51196,7 +51398,7 @@ pub fn templates(scope: &mut v8::PinScope<'_, '_, ()>) -> Vec<v8::Global<v8::Fun
         out.push(v8::Global::new(scope, f));
     }
     { // HTMLUnknownElement
-        let f = cv::interface(scope, "HTMLUnknownElement", cv::illegal_constructor);
+        let f = cv::interface(scope, "HTMLUnknownElement", cv::illegal_constructor, 0);
         f.inherit(v8::Local::new(scope, &out[Iface::HTMLElement as usize]));
         let inst = f.instance_template(scope);
         inst.set_internal_field_count(cv::FIELDS);
@@ -51205,7 +51407,7 @@ pub fn templates(scope: &mut v8::PinScope<'_, '_, ()>) -> Vec<v8::Global<v8::Fun
         out.push(v8::Global::new(scope, f));
     }
     { // HTMLVideoElement
-        let f = cv::interface(scope, "HTMLVideoElement", ctor__HTMLVideoElement);
+        let f = cv::interface(scope, "HTMLVideoElement", ctor__HTMLVideoElement, 0);
         f.inherit(v8::Local::new(scope, &out[Iface::HTMLMediaElement as usize]));
         let inst = f.instance_template(scope);
         inst.set_internal_field_count(cv::FIELDS);
@@ -51218,7 +51420,7 @@ pub fn templates(scope: &mut v8::PinScope<'_, '_, ()>) -> Vec<v8::Global<v8::Fun
         out.push(v8::Global::new(scope, f));
     }
     { // InputEvent
-        let f = cv::interface(scope, "InputEvent", ctor__InputEvent);
+        let f = cv::interface(scope, "InputEvent", ctor__InputEvent, 1);
         f.inherit(v8::Local::new(scope, &out[Iface::UIEvent as usize]));
         let inst = f.instance_template(scope);
         inst.set_internal_field_count(cv::FIELDS);
@@ -51232,7 +51434,7 @@ pub fn templates(scope: &mut v8::PinScope<'_, '_, ()>) -> Vec<v8::Global<v8::Fun
         out.push(v8::Global::new(scope, f));
     }
     { // KeyboardEvent
-        let f = cv::interface(scope, "KeyboardEvent", ctor__KeyboardEvent);
+        let f = cv::interface(scope, "KeyboardEvent", ctor__KeyboardEvent, 1);
         f.inherit(v8::Local::new(scope, &out[Iface::UIEvent as usize]));
         let inst = f.instance_template(scope);
         inst.set_internal_field_count(cv::FIELDS);
@@ -51257,7 +51459,7 @@ pub fn templates(scope: &mut v8::PinScope<'_, '_, ()>) -> Vec<v8::Global<v8::Fun
         out.push(v8::Global::new(scope, f));
     }
     { // MouseEvent
-        let f = cv::interface(scope, "MouseEvent", ctor__MouseEvent);
+        let f = cv::interface(scope, "MouseEvent", ctor__MouseEvent, 1);
         f.inherit(v8::Local::new(scope, &out[Iface::UIEvent as usize]));
         let inst = f.instance_template(scope);
         inst.set_internal_field_count(cv::FIELDS);
@@ -51283,7 +51485,7 @@ pub fn templates(scope: &mut v8::PinScope<'_, '_, ()>) -> Vec<v8::Global<v8::Fun
         out.push(v8::Global::new(scope, f));
     }
     { // PerformanceNavigationTiming
-        let f = cv::interface(scope, "PerformanceNavigationTiming", cv::illegal_constructor);
+        let f = cv::interface(scope, "PerformanceNavigationTiming", cv::illegal_constructor, 0);
         f.inherit(v8::Local::new(scope, &out[Iface::PerformanceResourceTiming as usize]));
         let inst = f.instance_template(scope);
         inst.set_internal_field_count(cv::FIELDS);
@@ -51303,7 +51505,7 @@ pub fn templates(scope: &mut v8::PinScope<'_, '_, ()>) -> Vec<v8::Global<v8::Fun
         out.push(v8::Global::new(scope, f));
     }
     { // PointerEvent
-        let f = cv::interface(scope, "PointerEvent", ctor__PointerEvent);
+        let f = cv::interface(scope, "PointerEvent", ctor__PointerEvent, 1);
         f.inherit(v8::Local::new(scope, &out[Iface::MouseEvent as usize]));
         let inst = f.instance_template(scope);
         inst.set_internal_field_count(cv::FIELDS);
@@ -51315,7 +51517,7 @@ pub fn templates(scope: &mut v8::PinScope<'_, '_, ()>) -> Vec<v8::Global<v8::Fun
         out.push(v8::Global::new(scope, f));
     }
     { // ProcessingInstruction
-        let f = cv::interface(scope, "ProcessingInstruction", cv::illegal_constructor);
+        let f = cv::interface(scope, "ProcessingInstruction", cv::illegal_constructor, 0);
         f.inherit(v8::Local::new(scope, &out[Iface::CharacterData as usize]));
         let inst = f.instance_template(scope);
         inst.set_internal_field_count(cv::FIELDS);
@@ -51325,7 +51527,7 @@ pub fn templates(scope: &mut v8::PinScope<'_, '_, ()>) -> Vec<v8::Global<v8::Fun
         out.push(v8::Global::new(scope, f));
     }
     { // SVGElement
-        let f = cv::interface(scope, "SVGElement", cv::illegal_constructor);
+        let f = cv::interface(scope, "SVGElement", cv::illegal_constructor, 0);
         f.inherit(v8::Local::new(scope, &out[Iface::Element as usize]));
         let inst = f.instance_template(scope);
         inst.set_internal_field_count(cv::FIELDS);
@@ -51440,7 +51642,7 @@ pub fn templates(scope: &mut v8::PinScope<'_, '_, ()>) -> Vec<v8::Global<v8::Fun
         out.push(v8::Global::new(scope, f));
     }
     { // SVGGradientElement
-        let f = cv::interface(scope, "SVGGradientElement", cv::illegal_constructor);
+        let f = cv::interface(scope, "SVGGradientElement", cv::illegal_constructor, 0);
         f.inherit(v8::Local::new(scope, &out[Iface::SVGElement as usize]));
         let inst = f.instance_template(scope);
         inst.set_internal_field_count(cv::FIELDS);
@@ -51453,7 +51655,7 @@ pub fn templates(scope: &mut v8::PinScope<'_, '_, ()>) -> Vec<v8::Global<v8::Fun
         out.push(v8::Global::new(scope, f));
     }
     { // SVGGraphicsElement
-        let f = cv::interface(scope, "SVGGraphicsElement", cv::illegal_constructor);
+        let f = cv::interface(scope, "SVGGraphicsElement", cv::illegal_constructor, 0);
         f.inherit(v8::Local::new(scope, &out[Iface::SVGElement as usize]));
         let inst = f.instance_template(scope);
         inst.set_internal_field_count(cv::FIELDS);
@@ -51465,7 +51667,7 @@ pub fn templates(scope: &mut v8::PinScope<'_, '_, ()>) -> Vec<v8::Global<v8::Fun
         out.push(v8::Global::new(scope, f));
     }
     { // SVGImageElement
-        let f = cv::interface(scope, "SVGImageElement", cv::illegal_constructor);
+        let f = cv::interface(scope, "SVGImageElement", cv::illegal_constructor, 0);
         f.inherit(v8::Local::new(scope, &out[Iface::SVGGraphicsElement as usize]));
         let inst = f.instance_template(scope);
         inst.set_internal_field_count(cv::FIELDS);
@@ -51474,7 +51676,7 @@ pub fn templates(scope: &mut v8::PinScope<'_, '_, ()>) -> Vec<v8::Global<v8::Fun
         out.push(v8::Global::new(scope, f));
     }
     { // SVGLinearGradientElement
-        let f = cv::interface(scope, "SVGLinearGradientElement", cv::illegal_constructor);
+        let f = cv::interface(scope, "SVGLinearGradientElement", cv::illegal_constructor, 0);
         f.inherit(v8::Local::new(scope, &out[Iface::SVGGradientElement as usize]));
         let inst = f.instance_template(scope);
         inst.set_internal_field_count(cv::FIELDS);
@@ -51483,7 +51685,7 @@ pub fn templates(scope: &mut v8::PinScope<'_, '_, ()>) -> Vec<v8::Global<v8::Fun
         out.push(v8::Global::new(scope, f));
     }
     { // SVGMarkerElement
-        let f = cv::interface(scope, "SVGMarkerElement", cv::illegal_constructor);
+        let f = cv::interface(scope, "SVGMarkerElement", cv::illegal_constructor, 0);
         f.inherit(v8::Local::new(scope, &out[Iface::SVGElement as usize]));
         let inst = f.instance_template(scope);
         inst.set_internal_field_count(cv::FIELDS);
@@ -51499,7 +51701,7 @@ pub fn templates(scope: &mut v8::PinScope<'_, '_, ()>) -> Vec<v8::Global<v8::Fun
         out.push(v8::Global::new(scope, f));
     }
     { // SVGMetadataElement
-        let f = cv::interface(scope, "SVGMetadataElement", cv::illegal_constructor);
+        let f = cv::interface(scope, "SVGMetadataElement", cv::illegal_constructor, 0);
         f.inherit(v8::Local::new(scope, &out[Iface::SVGElement as usize]));
         let inst = f.instance_template(scope);
         inst.set_internal_field_count(cv::FIELDS);
@@ -51508,7 +51710,7 @@ pub fn templates(scope: &mut v8::PinScope<'_, '_, ()>) -> Vec<v8::Global<v8::Fun
         out.push(v8::Global::new(scope, f));
     }
     { // SVGPatternElement
-        let f = cv::interface(scope, "SVGPatternElement", cv::illegal_constructor);
+        let f = cv::interface(scope, "SVGPatternElement", cv::illegal_constructor, 0);
         f.inherit(v8::Local::new(scope, &out[Iface::SVGElement as usize]));
         let inst = f.instance_template(scope);
         inst.set_internal_field_count(cv::FIELDS);
@@ -51517,7 +51719,7 @@ pub fn templates(scope: &mut v8::PinScope<'_, '_, ()>) -> Vec<v8::Global<v8::Fun
         out.push(v8::Global::new(scope, f));
     }
     { // SVGRadialGradientElement
-        let f = cv::interface(scope, "SVGRadialGradientElement", cv::illegal_constructor);
+        let f = cv::interface(scope, "SVGRadialGradientElement", cv::illegal_constructor, 0);
         f.inherit(v8::Local::new(scope, &out[Iface::SVGGradientElement as usize]));
         let inst = f.instance_template(scope);
         inst.set_internal_field_count(cv::FIELDS);
@@ -51526,7 +51728,7 @@ pub fn templates(scope: &mut v8::PinScope<'_, '_, ()>) -> Vec<v8::Global<v8::Fun
         out.push(v8::Global::new(scope, f));
     }
     { // SVGSVGElement
-        let f = cv::interface(scope, "SVGSVGElement", cv::illegal_constructor);
+        let f = cv::interface(scope, "SVGSVGElement", cv::illegal_constructor, 0);
         f.inherit(v8::Local::new(scope, &out[Iface::SVGGraphicsElement as usize]));
         let inst = f.instance_template(scope);
         inst.set_internal_field_count(cv::FIELDS);
@@ -51557,7 +51759,7 @@ pub fn templates(scope: &mut v8::PinScope<'_, '_, ()>) -> Vec<v8::Global<v8::Fun
         out.push(v8::Global::new(scope, f));
     }
     { // SVGStopElement
-        let f = cv::interface(scope, "SVGStopElement", cv::illegal_constructor);
+        let f = cv::interface(scope, "SVGStopElement", cv::illegal_constructor, 0);
         f.inherit(v8::Local::new(scope, &out[Iface::SVGElement as usize]));
         let inst = f.instance_template(scope);
         inst.set_internal_field_count(cv::FIELDS);
@@ -51566,7 +51768,7 @@ pub fn templates(scope: &mut v8::PinScope<'_, '_, ()>) -> Vec<v8::Global<v8::Fun
         out.push(v8::Global::new(scope, f));
     }
     { // SVGStyleElement
-        let f = cv::interface(scope, "SVGStyleElement", cv::illegal_constructor);
+        let f = cv::interface(scope, "SVGStyleElement", cv::illegal_constructor, 0);
         f.inherit(v8::Local::new(scope, &out[Iface::SVGElement as usize]));
         let inst = f.instance_template(scope);
         inst.set_internal_field_count(cv::FIELDS);
@@ -51578,7 +51780,7 @@ pub fn templates(scope: &mut v8::PinScope<'_, '_, ()>) -> Vec<v8::Global<v8::Fun
         out.push(v8::Global::new(scope, f));
     }
     { // SVGSwitchElement
-        let f = cv::interface(scope, "SVGSwitchElement", cv::illegal_constructor);
+        let f = cv::interface(scope, "SVGSwitchElement", cv::illegal_constructor, 0);
         f.inherit(v8::Local::new(scope, &out[Iface::SVGGraphicsElement as usize]));
         let inst = f.instance_template(scope);
         inst.set_internal_field_count(cv::FIELDS);
@@ -51587,7 +51789,7 @@ pub fn templates(scope: &mut v8::PinScope<'_, '_, ()>) -> Vec<v8::Global<v8::Fun
         out.push(v8::Global::new(scope, f));
     }
     { // SVGSymbolElement
-        let f = cv::interface(scope, "SVGSymbolElement", cv::illegal_constructor);
+        let f = cv::interface(scope, "SVGSymbolElement", cv::illegal_constructor, 0);
         f.inherit(v8::Local::new(scope, &out[Iface::SVGGraphicsElement as usize]));
         let inst = f.instance_template(scope);
         inst.set_internal_field_count(cv::FIELDS);
@@ -51596,7 +51798,7 @@ pub fn templates(scope: &mut v8::PinScope<'_, '_, ()>) -> Vec<v8::Global<v8::Fun
         out.push(v8::Global::new(scope, f));
     }
     { // SVGTextContentElement
-        let f = cv::interface(scope, "SVGTextContentElement", cv::illegal_constructor);
+        let f = cv::interface(scope, "SVGTextContentElement", cv::illegal_constructor, 0);
         f.inherit(v8::Local::new(scope, &out[Iface::SVGGraphicsElement as usize]));
         let inst = f.instance_template(scope);
         inst.set_internal_field_count(cv::FIELDS);
@@ -51608,7 +51810,7 @@ pub fn templates(scope: &mut v8::PinScope<'_, '_, ()>) -> Vec<v8::Global<v8::Fun
         out.push(v8::Global::new(scope, f));
     }
     { // SVGTextPathElement
-        let f = cv::interface(scope, "SVGTextPathElement", cv::illegal_constructor);
+        let f = cv::interface(scope, "SVGTextPathElement", cv::illegal_constructor, 0);
         f.inherit(v8::Local::new(scope, &out[Iface::SVGTextContentElement as usize]));
         let inst = f.instance_template(scope);
         inst.set_internal_field_count(cv::FIELDS);
@@ -51626,7 +51828,7 @@ pub fn templates(scope: &mut v8::PinScope<'_, '_, ()>) -> Vec<v8::Global<v8::Fun
         out.push(v8::Global::new(scope, f));
     }
     { // SVGTextPositioningElement
-        let f = cv::interface(scope, "SVGTextPositioningElement", cv::illegal_constructor);
+        let f = cv::interface(scope, "SVGTextPositioningElement", cv::illegal_constructor, 0);
         f.inherit(v8::Local::new(scope, &out[Iface::SVGTextContentElement as usize]));
         let inst = f.instance_template(scope);
         inst.set_internal_field_count(cv::FIELDS);
@@ -51635,7 +51837,7 @@ pub fn templates(scope: &mut v8::PinScope<'_, '_, ()>) -> Vec<v8::Global<v8::Fun
         out.push(v8::Global::new(scope, f));
     }
     { // SVGTitleElement
-        let f = cv::interface(scope, "SVGTitleElement", cv::illegal_constructor);
+        let f = cv::interface(scope, "SVGTitleElement", cv::illegal_constructor, 0);
         f.inherit(v8::Local::new(scope, &out[Iface::SVGElement as usize]));
         let inst = f.instance_template(scope);
         inst.set_internal_field_count(cv::FIELDS);
@@ -51644,7 +51846,7 @@ pub fn templates(scope: &mut v8::PinScope<'_, '_, ()>) -> Vec<v8::Global<v8::Fun
         out.push(v8::Global::new(scope, f));
     }
     { // SVGUseElement
-        let f = cv::interface(scope, "SVGUseElement", cv::illegal_constructor);
+        let f = cv::interface(scope, "SVGUseElement", cv::illegal_constructor, 0);
         f.inherit(v8::Local::new(scope, &out[Iface::SVGGraphicsElement as usize]));
         let inst = f.instance_template(scope);
         inst.set_internal_field_count(cv::FIELDS);
@@ -51653,7 +51855,7 @@ pub fn templates(scope: &mut v8::PinScope<'_, '_, ()>) -> Vec<v8::Global<v8::Fun
         out.push(v8::Global::new(scope, f));
     }
     { // SVGViewElement
-        let f = cv::interface(scope, "SVGViewElement", cv::illegal_constructor);
+        let f = cv::interface(scope, "SVGViewElement", cv::illegal_constructor, 0);
         f.inherit(v8::Local::new(scope, &out[Iface::SVGElement as usize]));
         let inst = f.instance_template(scope);
         inst.set_internal_field_count(cv::FIELDS);
@@ -51662,7 +51864,7 @@ pub fn templates(scope: &mut v8::PinScope<'_, '_, ()>) -> Vec<v8::Global<v8::Fun
         out.push(v8::Global::new(scope, f));
     }
     { // ShadowRoot
-        let f = cv::interface(scope, "ShadowRoot", cv::illegal_constructor);
+        let f = cv::interface(scope, "ShadowRoot", cv::illegal_constructor, 0);
         f.inherit(v8::Local::new(scope, &out[Iface::DocumentFragment as usize]));
         let inst = f.instance_template(scope);
         inst.set_internal_field_count(cv::FIELDS);
@@ -51686,7 +51888,7 @@ pub fn templates(scope: &mut v8::PinScope<'_, '_, ()>) -> Vec<v8::Global<v8::Fun
         out.push(v8::Global::new(scope, f));
     }
     { // Text
-        let f = cv::interface(scope, "Text", ctor__Text);
+        let f = cv::interface(scope, "Text", ctor__Text, 0);
         f.inherit(v8::Local::new(scope, &out[Iface::CharacterData as usize]));
         let inst = f.instance_template(scope);
         inst.set_internal_field_count(cv::FIELDS);
@@ -51698,7 +51900,7 @@ pub fn templates(scope: &mut v8::PinScope<'_, '_, ()>) -> Vec<v8::Global<v8::Fun
         out.push(v8::Global::new(scope, f));
     }
     { // WheelEvent
-        let f = cv::interface(scope, "WheelEvent", ctor__WheelEvent);
+        let f = cv::interface(scope, "WheelEvent", ctor__WheelEvent, 1);
         f.inherit(v8::Local::new(scope, &out[Iface::MouseEvent as usize]));
         let inst = f.instance_template(scope);
         inst.set_internal_field_count(cv::FIELDS);
@@ -51714,7 +51916,7 @@ pub fn templates(scope: &mut v8::PinScope<'_, '_, ()>) -> Vec<v8::Global<v8::Fun
         out.push(v8::Global::new(scope, f));
     }
     { // XMLDocument
-        let f = cv::interface(scope, "XMLDocument", cv::illegal_constructor);
+        let f = cv::interface(scope, "XMLDocument", cv::illegal_constructor, 0);
         f.inherit(v8::Local::new(scope, &out[Iface::Document as usize]));
         let inst = f.instance_template(scope);
         inst.set_internal_field_count(cv::FIELDS);
@@ -51723,7 +51925,7 @@ pub fn templates(scope: &mut v8::PinScope<'_, '_, ()>) -> Vec<v8::Global<v8::Fun
         out.push(v8::Global::new(scope, f));
     }
     { // XMLHttpRequest
-        let f = cv::interface(scope, "XMLHttpRequest", ctor__XMLHttpRequest);
+        let f = cv::interface(scope, "XMLHttpRequest", ctor__XMLHttpRequest, 0);
         f.inherit(v8::Local::new(scope, &out[Iface::XMLHttpRequestEventTarget as usize]));
         let inst = f.instance_template(scope);
         inst.set_internal_field_count(cv::FIELDS);
@@ -51755,7 +51957,7 @@ pub fn templates(scope: &mut v8::PinScope<'_, '_, ()>) -> Vec<v8::Global<v8::Fun
         out.push(v8::Global::new(scope, f));
     }
     { // CDATASection
-        let f = cv::interface(scope, "CDATASection", cv::illegal_constructor);
+        let f = cv::interface(scope, "CDATASection", cv::illegal_constructor, 0);
         f.inherit(v8::Local::new(scope, &out[Iface::Text as usize]));
         let inst = f.instance_template(scope);
         inst.set_internal_field_count(cv::FIELDS);
@@ -51764,7 +51966,7 @@ pub fn templates(scope: &mut v8::PinScope<'_, '_, ()>) -> Vec<v8::Global<v8::Fun
         out.push(v8::Global::new(scope, f));
     }
     { // CSSConditionRule
-        let f = cv::interface(scope, "CSSConditionRule", cv::illegal_constructor);
+        let f = cv::interface(scope, "CSSConditionRule", cv::illegal_constructor, 0);
         f.inherit(v8::Local::new(scope, &out[Iface::CSSGroupingRule as usize]));
         let inst = f.instance_template(scope);
         inst.set_internal_field_count(cv::FIELDS);
@@ -51774,7 +51976,7 @@ pub fn templates(scope: &mut v8::PinScope<'_, '_, ()>) -> Vec<v8::Global<v8::Fun
         out.push(v8::Global::new(scope, f));
     }
     { // CSSContainerRule
-        let f = cv::interface(scope, "CSSContainerRule", cv::illegal_constructor);
+        let f = cv::interface(scope, "CSSContainerRule", cv::illegal_constructor, 0);
         f.inherit(v8::Local::new(scope, &out[Iface::CSSConditionRule as usize]));
         let inst = f.instance_template(scope);
         inst.set_internal_field_count(cv::FIELDS);
@@ -51785,7 +51987,7 @@ pub fn templates(scope: &mut v8::PinScope<'_, '_, ()>) -> Vec<v8::Global<v8::Fun
         out.push(v8::Global::new(scope, f));
     }
     { // CSSMediaRule
-        let f = cv::interface(scope, "CSSMediaRule", cv::illegal_constructor);
+        let f = cv::interface(scope, "CSSMediaRule", cv::illegal_constructor, 0);
         f.inherit(v8::Local::new(scope, &out[Iface::CSSConditionRule as usize]));
         let inst = f.instance_template(scope);
         inst.set_internal_field_count(cv::FIELDS);
@@ -51796,7 +51998,7 @@ pub fn templates(scope: &mut v8::PinScope<'_, '_, ()>) -> Vec<v8::Global<v8::Fun
         out.push(v8::Global::new(scope, f));
     }
     { // CSSSupportsRule
-        let f = cv::interface(scope, "CSSSupportsRule", cv::illegal_constructor);
+        let f = cv::interface(scope, "CSSSupportsRule", cv::illegal_constructor, 0);
         f.inherit(v8::Local::new(scope, &out[Iface::CSSConditionRule as usize]));
         let inst = f.instance_template(scope);
         inst.set_internal_field_count(cv::FIELDS);
@@ -51805,7 +52007,7 @@ pub fn templates(scope: &mut v8::PinScope<'_, '_, ()>) -> Vec<v8::Global<v8::Fun
         out.push(v8::Global::new(scope, f));
     }
     { // DragEvent
-        let f = cv::interface(scope, "DragEvent", ctor__DragEvent);
+        let f = cv::interface(scope, "DragEvent", ctor__DragEvent, 1);
         f.inherit(v8::Local::new(scope, &out[Iface::MouseEvent as usize]));
         let inst = f.instance_template(scope);
         inst.set_internal_field_count(cv::FIELDS);
@@ -51815,7 +52017,7 @@ pub fn templates(scope: &mut v8::PinScope<'_, '_, ()>) -> Vec<v8::Global<v8::Fun
         out.push(v8::Global::new(scope, f));
     }
     { // HTMLAnchorElement
-        let f = cv::interface(scope, "HTMLAnchorElement", ctor__HTMLAnchorElement);
+        let f = cv::interface(scope, "HTMLAnchorElement", ctor__HTMLAnchorElement, 0);
         f.inherit(v8::Local::new(scope, &out[Iface::HTMLElement as usize]));
         let inst = f.instance_template(scope);
         inst.set_internal_field_count(cv::FIELDS);
@@ -51849,7 +52051,7 @@ pub fn templates(scope: &mut v8::PinScope<'_, '_, ()>) -> Vec<v8::Global<v8::Fun
         out.push(v8::Global::new(scope, f));
     }
     { // HTMLAreaElement
-        let f = cv::interface(scope, "HTMLAreaElement", ctor__HTMLAreaElement);
+        let f = cv::interface(scope, "HTMLAreaElement", ctor__HTMLAreaElement, 0);
         f.inherit(v8::Local::new(scope, &out[Iface::HTMLElement as usize]));
         let inst = f.instance_template(scope);
         inst.set_internal_field_count(cv::FIELDS);
@@ -51881,7 +52083,7 @@ pub fn templates(scope: &mut v8::PinScope<'_, '_, ()>) -> Vec<v8::Global<v8::Fun
         out.push(v8::Global::new(scope, f));
     }
     { // HTMLAudioElement
-        let f = cv::interface(scope, "HTMLAudioElement", ctor__HTMLAudioElement);
+        let f = cv::interface(scope, "HTMLAudioElement", ctor__HTMLAudioElement, 0);
         f.inherit(v8::Local::new(scope, &out[Iface::HTMLMediaElement as usize]));
         let inst = f.instance_template(scope);
         inst.set_internal_field_count(cv::FIELDS);
@@ -51890,7 +52092,7 @@ pub fn templates(scope: &mut v8::PinScope<'_, '_, ()>) -> Vec<v8::Global<v8::Fun
         out.push(v8::Global::new(scope, f));
     }
     { // HTMLBRElement
-        let f = cv::interface(scope, "HTMLBRElement", ctor__HTMLBRElement);
+        let f = cv::interface(scope, "HTMLBRElement", ctor__HTMLBRElement, 0);
         f.inherit(v8::Local::new(scope, &out[Iface::HTMLElement as usize]));
         let inst = f.instance_template(scope);
         inst.set_internal_field_count(cv::FIELDS);
@@ -51900,7 +52102,7 @@ pub fn templates(scope: &mut v8::PinScope<'_, '_, ()>) -> Vec<v8::Global<v8::Fun
         out.push(v8::Global::new(scope, f));
     }
     { // HTMLBaseElement
-        let f = cv::interface(scope, "HTMLBaseElement", ctor__HTMLBaseElement);
+        let f = cv::interface(scope, "HTMLBaseElement", ctor__HTMLBaseElement, 0);
         f.inherit(v8::Local::new(scope, &out[Iface::HTMLElement as usize]));
         let inst = f.instance_template(scope);
         inst.set_internal_field_count(cv::FIELDS);
@@ -51911,7 +52113,7 @@ pub fn templates(scope: &mut v8::PinScope<'_, '_, ()>) -> Vec<v8::Global<v8::Fun
         out.push(v8::Global::new(scope, f));
     }
     { // HTMLBodyElement
-        let f = cv::interface(scope, "HTMLBodyElement", ctor__HTMLBodyElement);
+        let f = cv::interface(scope, "HTMLBodyElement", ctor__HTMLBodyElement, 0);
         f.inherit(v8::Local::new(scope, &out[Iface::HTMLElement as usize]));
         let inst = f.instance_template(scope);
         inst.set_internal_field_count(cv::FIELDS);
@@ -51944,7 +52146,7 @@ pub fn templates(scope: &mut v8::PinScope<'_, '_, ()>) -> Vec<v8::Global<v8::Fun
         out.push(v8::Global::new(scope, f));
     }
     { // HTMLButtonElement
-        let f = cv::interface(scope, "HTMLButtonElement", ctor__HTMLButtonElement);
+        let f = cv::interface(scope, "HTMLButtonElement", ctor__HTMLButtonElement, 0);
         f.inherit(v8::Local::new(scope, &out[Iface::HTMLElement as usize]));
         let inst = f.instance_template(scope);
         inst.set_internal_field_count(cv::FIELDS);
@@ -51974,7 +52176,7 @@ pub fn templates(scope: &mut v8::PinScope<'_, '_, ()>) -> Vec<v8::Global<v8::Fun
         out.push(v8::Global::new(scope, f));
     }
     { // HTMLCanvasElement
-        let f = cv::interface(scope, "HTMLCanvasElement", ctor__HTMLCanvasElement);
+        let f = cv::interface(scope, "HTMLCanvasElement", ctor__HTMLCanvasElement, 0);
         f.inherit(v8::Local::new(scope, &out[Iface::HTMLElement as usize]));
         let inst = f.instance_template(scope);
         inst.set_internal_field_count(cv::FIELDS);
@@ -51988,7 +52190,7 @@ pub fn templates(scope: &mut v8::PinScope<'_, '_, ()>) -> Vec<v8::Global<v8::Fun
         out.push(v8::Global::new(scope, f));
     }
     { // HTMLDListElement
-        let f = cv::interface(scope, "HTMLDListElement", ctor__HTMLDListElement);
+        let f = cv::interface(scope, "HTMLDListElement", ctor__HTMLDListElement, 0);
         f.inherit(v8::Local::new(scope, &out[Iface::HTMLElement as usize]));
         let inst = f.instance_template(scope);
         inst.set_internal_field_count(cv::FIELDS);
@@ -51998,7 +52200,7 @@ pub fn templates(scope: &mut v8::PinScope<'_, '_, ()>) -> Vec<v8::Global<v8::Fun
         out.push(v8::Global::new(scope, f));
     }
     { // HTMLDataElement
-        let f = cv::interface(scope, "HTMLDataElement", ctor__HTMLDataElement);
+        let f = cv::interface(scope, "HTMLDataElement", ctor__HTMLDataElement, 0);
         f.inherit(v8::Local::new(scope, &out[Iface::HTMLElement as usize]));
         let inst = f.instance_template(scope);
         inst.set_internal_field_count(cv::FIELDS);
@@ -52008,7 +52210,7 @@ pub fn templates(scope: &mut v8::PinScope<'_, '_, ()>) -> Vec<v8::Global<v8::Fun
         out.push(v8::Global::new(scope, f));
     }
     { // HTMLDataListElement
-        let f = cv::interface(scope, "HTMLDataListElement", ctor__HTMLDataListElement);
+        let f = cv::interface(scope, "HTMLDataListElement", ctor__HTMLDataListElement, 0);
         f.inherit(v8::Local::new(scope, &out[Iface::HTMLElement as usize]));
         let inst = f.instance_template(scope);
         inst.set_internal_field_count(cv::FIELDS);
@@ -52017,7 +52219,7 @@ pub fn templates(scope: &mut v8::PinScope<'_, '_, ()>) -> Vec<v8::Global<v8::Fun
         out.push(v8::Global::new(scope, f));
     }
     { // HTMLDetailsElement
-        let f = cv::interface(scope, "HTMLDetailsElement", ctor__HTMLDetailsElement);
+        let f = cv::interface(scope, "HTMLDetailsElement", ctor__HTMLDetailsElement, 0);
         f.inherit(v8::Local::new(scope, &out[Iface::HTMLElement as usize]));
         let inst = f.instance_template(scope);
         inst.set_internal_field_count(cv::FIELDS);
@@ -52028,7 +52230,7 @@ pub fn templates(scope: &mut v8::PinScope<'_, '_, ()>) -> Vec<v8::Global<v8::Fun
         out.push(v8::Global::new(scope, f));
     }
     { // HTMLDialogElement
-        let f = cv::interface(scope, "HTMLDialogElement", ctor__HTMLDialogElement);
+        let f = cv::interface(scope, "HTMLDialogElement", ctor__HTMLDialogElement, 0);
         f.inherit(v8::Local::new(scope, &out[Iface::HTMLElement as usize]));
         let inst = f.instance_template(scope);
         inst.set_internal_field_count(cv::FIELDS);
@@ -52044,7 +52246,7 @@ pub fn templates(scope: &mut v8::PinScope<'_, '_, ()>) -> Vec<v8::Global<v8::Fun
         out.push(v8::Global::new(scope, f));
     }
     { // HTMLDirectoryElement
-        let f = cv::interface(scope, "HTMLDirectoryElement", ctor__HTMLDirectoryElement);
+        let f = cv::interface(scope, "HTMLDirectoryElement", ctor__HTMLDirectoryElement, 0);
         f.inherit(v8::Local::new(scope, &out[Iface::HTMLElement as usize]));
         let inst = f.instance_template(scope);
         inst.set_internal_field_count(cv::FIELDS);
@@ -52054,7 +52256,7 @@ pub fn templates(scope: &mut v8::PinScope<'_, '_, ()>) -> Vec<v8::Global<v8::Fun
         out.push(v8::Global::new(scope, f));
     }
     { // HTMLDivElement
-        let f = cv::interface(scope, "HTMLDivElement", ctor__HTMLDivElement);
+        let f = cv::interface(scope, "HTMLDivElement", ctor__HTMLDivElement, 0);
         f.inherit(v8::Local::new(scope, &out[Iface::HTMLElement as usize]));
         let inst = f.instance_template(scope);
         inst.set_internal_field_count(cv::FIELDS);
@@ -52064,7 +52266,7 @@ pub fn templates(scope: &mut v8::PinScope<'_, '_, ()>) -> Vec<v8::Global<v8::Fun
         out.push(v8::Global::new(scope, f));
     }
     { // SVGAElement
-        let f = cv::interface(scope, "SVGAElement", cv::illegal_constructor);
+        let f = cv::interface(scope, "SVGAElement", cv::illegal_constructor, 0);
         f.inherit(v8::Local::new(scope, &out[Iface::SVGGraphicsElement as usize]));
         let inst = f.instance_template(scope);
         inst.set_internal_field_count(cv::FIELDS);
@@ -52089,7 +52291,7 @@ pub fn templates(scope: &mut v8::PinScope<'_, '_, ()>) -> Vec<v8::Global<v8::Fun
         out.push(v8::Global::new(scope, f));
     }
     { // SVGDefsElement
-        let f = cv::interface(scope, "SVGDefsElement", cv::illegal_constructor);
+        let f = cv::interface(scope, "SVGDefsElement", cv::illegal_constructor, 0);
         f.inherit(v8::Local::new(scope, &out[Iface::SVGGraphicsElement as usize]));
         let inst = f.instance_template(scope);
         inst.set_internal_field_count(cv::FIELDS);
@@ -52098,7 +52300,7 @@ pub fn templates(scope: &mut v8::PinScope<'_, '_, ()>) -> Vec<v8::Global<v8::Fun
         out.push(v8::Global::new(scope, f));
     }
     { // SVGDescElement
-        let f = cv::interface(scope, "SVGDescElement", cv::illegal_constructor);
+        let f = cv::interface(scope, "SVGDescElement", cv::illegal_constructor, 0);
         f.inherit(v8::Local::new(scope, &out[Iface::SVGElement as usize]));
         let inst = f.instance_template(scope);
         inst.set_internal_field_count(cv::FIELDS);
@@ -52107,7 +52309,7 @@ pub fn templates(scope: &mut v8::PinScope<'_, '_, ()>) -> Vec<v8::Global<v8::Fun
         out.push(v8::Global::new(scope, f));
     }
     { // SVGForeignObjectElement
-        let f = cv::interface(scope, "SVGForeignObjectElement", cv::illegal_constructor);
+        let f = cv::interface(scope, "SVGForeignObjectElement", cv::illegal_constructor, 0);
         f.inherit(v8::Local::new(scope, &out[Iface::SVGGraphicsElement as usize]));
         let inst = f.instance_template(scope);
         inst.set_internal_field_count(cv::FIELDS);
@@ -52116,7 +52318,7 @@ pub fn templates(scope: &mut v8::PinScope<'_, '_, ()>) -> Vec<v8::Global<v8::Fun
         out.push(v8::Global::new(scope, f));
     }
     { // SVGGElement
-        let f = cv::interface(scope, "SVGGElement", cv::illegal_constructor);
+        let f = cv::interface(scope, "SVGGElement", cv::illegal_constructor, 0);
         f.inherit(v8::Local::new(scope, &out[Iface::SVGGraphicsElement as usize]));
         let inst = f.instance_template(scope);
         inst.set_internal_field_count(cv::FIELDS);
@@ -52125,7 +52327,7 @@ pub fn templates(scope: &mut v8::PinScope<'_, '_, ()>) -> Vec<v8::Global<v8::Fun
         out.push(v8::Global::new(scope, f));
     }
     { // SVGGeometryElement
-        let f = cv::interface(scope, "SVGGeometryElement", cv::illegal_constructor);
+        let f = cv::interface(scope, "SVGGeometryElement", cv::illegal_constructor, 0);
         f.inherit(v8::Local::new(scope, &out[Iface::SVGGraphicsElement as usize]));
         let inst = f.instance_template(scope);
         inst.set_internal_field_count(cv::FIELDS);
@@ -52138,7 +52340,7 @@ pub fn templates(scope: &mut v8::PinScope<'_, '_, ()>) -> Vec<v8::Global<v8::Fun
         out.push(v8::Global::new(scope, f));
     }
     { // SVGLineElement
-        let f = cv::interface(scope, "SVGLineElement", cv::illegal_constructor);
+        let f = cv::interface(scope, "SVGLineElement", cv::illegal_constructor, 0);
         f.inherit(v8::Local::new(scope, &out[Iface::SVGGeometryElement as usize]));
         let inst = f.instance_template(scope);
         inst.set_internal_field_count(cv::FIELDS);
@@ -52147,7 +52349,7 @@ pub fn templates(scope: &mut v8::PinScope<'_, '_, ()>) -> Vec<v8::Global<v8::Fun
         out.push(v8::Global::new(scope, f));
     }
     { // SVGPathElement
-        let f = cv::interface(scope, "SVGPathElement", cv::illegal_constructor);
+        let f = cv::interface(scope, "SVGPathElement", cv::illegal_constructor, 0);
         f.inherit(v8::Local::new(scope, &out[Iface::SVGGeometryElement as usize]));
         let inst = f.instance_template(scope);
         inst.set_internal_field_count(cv::FIELDS);
@@ -52156,7 +52358,7 @@ pub fn templates(scope: &mut v8::PinScope<'_, '_, ()>) -> Vec<v8::Global<v8::Fun
         out.push(v8::Global::new(scope, f));
     }
     { // SVGPolygonElement
-        let f = cv::interface(scope, "SVGPolygonElement", cv::illegal_constructor);
+        let f = cv::interface(scope, "SVGPolygonElement", cv::illegal_constructor, 0);
         f.inherit(v8::Local::new(scope, &out[Iface::SVGGeometryElement as usize]));
         let inst = f.instance_template(scope);
         inst.set_internal_field_count(cv::FIELDS);
@@ -52165,7 +52367,7 @@ pub fn templates(scope: &mut v8::PinScope<'_, '_, ()>) -> Vec<v8::Global<v8::Fun
         out.push(v8::Global::new(scope, f));
     }
     { // SVGPolylineElement
-        let f = cv::interface(scope, "SVGPolylineElement", cv::illegal_constructor);
+        let f = cv::interface(scope, "SVGPolylineElement", cv::illegal_constructor, 0);
         f.inherit(v8::Local::new(scope, &out[Iface::SVGGeometryElement as usize]));
         let inst = f.instance_template(scope);
         inst.set_internal_field_count(cv::FIELDS);
@@ -52174,7 +52376,7 @@ pub fn templates(scope: &mut v8::PinScope<'_, '_, ()>) -> Vec<v8::Global<v8::Fun
         out.push(v8::Global::new(scope, f));
     }
     { // SVGRectElement
-        let f = cv::interface(scope, "SVGRectElement", cv::illegal_constructor);
+        let f = cv::interface(scope, "SVGRectElement", cv::illegal_constructor, 0);
         f.inherit(v8::Local::new(scope, &out[Iface::SVGGeometryElement as usize]));
         let inst = f.instance_template(scope);
         inst.set_internal_field_count(cv::FIELDS);
@@ -52183,7 +52385,7 @@ pub fn templates(scope: &mut v8::PinScope<'_, '_, ()>) -> Vec<v8::Global<v8::Fun
         out.push(v8::Global::new(scope, f));
     }
     { // SVGTSpanElement
-        let f = cv::interface(scope, "SVGTSpanElement", cv::illegal_constructor);
+        let f = cv::interface(scope, "SVGTSpanElement", cv::illegal_constructor, 0);
         f.inherit(v8::Local::new(scope, &out[Iface::SVGTextPositioningElement as usize]));
         let inst = f.instance_template(scope);
         inst.set_internal_field_count(cv::FIELDS);
@@ -52192,7 +52394,7 @@ pub fn templates(scope: &mut v8::PinScope<'_, '_, ()>) -> Vec<v8::Global<v8::Fun
         out.push(v8::Global::new(scope, f));
     }
     { // SVGTextElement
-        let f = cv::interface(scope, "SVGTextElement", cv::illegal_constructor);
+        let f = cv::interface(scope, "SVGTextElement", cv::illegal_constructor, 0);
         f.inherit(v8::Local::new(scope, &out[Iface::SVGTextPositioningElement as usize]));
         let inst = f.instance_template(scope);
         inst.set_internal_field_count(cv::FIELDS);
@@ -52201,7 +52403,7 @@ pub fn templates(scope: &mut v8::PinScope<'_, '_, ()>) -> Vec<v8::Global<v8::Fun
         out.push(v8::Global::new(scope, f));
     }
     { // SVGCircleElement
-        let f = cv::interface(scope, "SVGCircleElement", cv::illegal_constructor);
+        let f = cv::interface(scope, "SVGCircleElement", cv::illegal_constructor, 0);
         f.inherit(v8::Local::new(scope, &out[Iface::SVGGeometryElement as usize]));
         let inst = f.instance_template(scope);
         inst.set_internal_field_count(cv::FIELDS);
@@ -52210,7 +52412,7 @@ pub fn templates(scope: &mut v8::PinScope<'_, '_, ()>) -> Vec<v8::Global<v8::Fun
         out.push(v8::Global::new(scope, f));
     }
     { // SVGEllipseElement
-        let f = cv::interface(scope, "SVGEllipseElement", cv::illegal_constructor);
+        let f = cv::interface(scope, "SVGEllipseElement", cv::illegal_constructor, 0);
         f.inherit(v8::Local::new(scope, &out[Iface::SVGGeometryElement as usize]));
         let inst = f.instance_template(scope);
         inst.set_internal_field_count(cv::FIELDS);
@@ -52312,6 +52514,7 @@ pub fn expose(scope: &mut v8::PinScope<'_, '_>, global: v8::Local<'_, v8::Object
     cv::expose(scope, global, &t[Iface::ProgressEvent as usize], "ProgressEvent");
     cv::expose(scope, global, &t[Iface::PromiseRejectionEvent as usize], "PromiseRejectionEvent");
     cv::expose(scope, global, &t[Iface::PublicKeyCredential as usize], "PublicKeyCredential");
+    cv::expose(scope, global, &t[Iface::QuotaExceededError as usize], "QuotaExceededError");
     cv::expose(scope, global, &t[Iface::RadioNodeList as usize], "RadioNodeList");
     cv::expose(scope, global, &t[Iface::Range as usize], "Range");
     cv::expose(scope, global, &t[Iface::Request as usize], "Request");
@@ -52360,6 +52563,7 @@ pub fn expose(scope: &mut v8::PinScope<'_, '_>, global: v8::Local<'_, v8::Object
     cv::expose(scope, global, &t[Iface::Attr as usize], "Attr");
     cv::expose(scope, global, &t[Iface::AuthenticatorAssertionResponse as usize], "AuthenticatorAssertionResponse");
     cv::expose(scope, global, &t[Iface::AuthenticatorAttestationResponse as usize], "AuthenticatorAttestationResponse");
+    cv::expose(scope, global, &t[Iface::BroadcastChannel as usize], "BroadcastChannel");
     cv::expose(scope, global, &t[Iface::CSSFontFaceRule as usize], "CSSFontFaceRule");
     cv::expose(scope, global, &t[Iface::CSSGroupingRule as usize], "CSSGroupingRule");
     cv::expose(scope, global, &t[Iface::CSSImportRule as usize], "CSSImportRule");
@@ -52556,6 +52760,7 @@ pub fn expose_worker(scope: &mut v8::PinScope<'_, '_>, global: v8::Local<'_, v8:
     cv::expose(scope, global, &t[Iface::Permissions as usize], "Permissions");
     cv::expose(scope, global, &t[Iface::ProgressEvent as usize], "ProgressEvent");
     cv::expose(scope, global, &t[Iface::PromiseRejectionEvent as usize], "PromiseRejectionEvent");
+    cv::expose(scope, global, &t[Iface::QuotaExceededError as usize], "QuotaExceededError");
     cv::expose(scope, global, &t[Iface::Request as usize], "Request");
     cv::expose(scope, global, &t[Iface::Response as usize], "Response");
     cv::expose(scope, global, &t[Iface::SecurityPolicyViolationEvent as usize], "SecurityPolicyViolationEvent");
@@ -52573,6 +52778,7 @@ pub fn expose_worker(scope: &mut v8::PinScope<'_, '_>, global: v8::Local<'_, v8:
     cv::expose(scope, global, &t[Iface::XMLHttpRequestEventTarget as usize], "XMLHttpRequestEventTarget");
     cv::expose_namespace(scope, global, &t[Iface::console as usize], "console");
     cv::expose(scope, global, &t[Iface::AbortSignal as usize], "AbortSignal");
+    cv::expose(scope, global, &t[Iface::BroadcastChannel as usize], "BroadcastChannel");
     cv::expose(scope, global, &t[Iface::CloseEvent as usize], "CloseEvent");
     cv::expose(scope, global, &t[Iface::CustomEvent as usize], "CustomEvent");
     cv::expose(scope, global, &t[Iface::DOMRect as usize], "DOMRect");

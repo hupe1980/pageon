@@ -74,6 +74,7 @@ fn client(top: &str) -> Client {
         same_site_ancestors: true,
         top_origin: top.into(),
         tools: false,
+        made_at: None,
         sandbox: None,
         policies: pageon_net::csp::Policies::default(),
     }

@@ -244,7 +244,8 @@ pub(crate) fn build(
             continue;
         }
         // HeaderValue refuses CR, LF and NUL, so no header can split the request.
-        let value = HeaderValue::from_str(v).map_err(|_| bad(k))?;
+        // Others than ASCII go as they came: UTF-8 (cookies, addresses).
+        let value = HeaderValue::from_bytes(v.as_bytes()).map_err(|_| bad(k))?;
         HeaderName::from_bytes(k.as_bytes()).map_err(|_| bad(k))?;
         wire.push((k.clone(), value));
     }

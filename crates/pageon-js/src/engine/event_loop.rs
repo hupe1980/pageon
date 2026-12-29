@@ -259,6 +259,12 @@ impl Engine {
                 self.send(p, env);
             }
             self.collect_mail();
+            if !self.shared.borrow().cookie_watch.is_empty()
+                && let Some(net) = self.net()
+            {
+                let count = net.borrow().cookie_changes();
+                crate::dom::services::cookies_moved(&self.shared, count);
+            }
             // Messages and timers run in one order: by when they are due, then as they came.
             let (due_now, next) = {
                 let sh = self.shared.borrow();
@@ -594,6 +600,18 @@ impl Engine {
                     e.with_cx(realm, |cx| crate::dom::basics::deliver(cx, to, data, ports));
                 });
                 self.terminated(fired, "message");
+            }
+            Some(Mail::Cast { realm, to, cast }) => {
+                let (_, fired) = self.guarded(|e| {
+                    e.with_cx(realm, |cx| crate::dom::broadcast::deliver(cx, to, &cast));
+                });
+                self.terminated(fired, "message");
+            }
+            Some(Mail::News { realm, news }) => {
+                let (_, fired) = self.guarded(|e| {
+                    e.with_cx(realm, |cx| crate::dom::services::deliver(cx, news));
+                });
+                self.terminated(fired, "task");
             }
             Some(Mail::Worker(m)) => self.worker_mail(m),
             Some(Mail::Frame(m)) => self.frame_mail(&m),

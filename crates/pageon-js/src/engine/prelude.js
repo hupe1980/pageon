@@ -140,11 +140,13 @@
       Object.defineProperty(PublicKeyCredential, name, { value: statics[name], writable: true, configurable: true });
     }
   }
+  // The bytes in this realm's caches, for `navigator.storage.estimate()`.
+  const cached = { bytes: 0, most: 64 << 20 };
   // Web Animations, text tracks, the scheduler, caches and sendBeacon: loaded on first use (see platform.js).
   {
     const fetch0 = globalThis.fetch;
     let loaded = false;
-    const load = () => { if (!loaded) { loaded = true; host.platform()(fetch0, svg); } };
+    const load = () => { if (!loaded) { loaded = true; host.platform()(fetch0, svg, cached); } };
     const box = ['x', 'y', 'width', 'height'];
     // The animated attributes of SVG elements.
     const svg = {
@@ -196,6 +198,29 @@
     // [SecureContext]: other contexts lose them after this ran.
     if (globalThis.Response && fetch0) lazy(globalThis, ['caches', 'Cache', 'CacheStorage']);
     if (globalThis.Navigator && fetch0) lazy(Navigator.prototype, ['sendBeacon']);
+  }
+  // Web Locks, Cookie Store and the storage manager: loaded on first use (see dom/services.rs).
+  // [SecureContext]: other contexts lose them after this ran.
+  {
+    const names = ['Lock', 'LockManager', 'StorageManager',
+      ...(globalThis.Document ? ['CookieStore', 'CookieChangeEvent', 'cookieStore'] : [])];
+    const nav = (globalThis.Navigator || globalThis.WorkerNavigator).prototype;
+    let all = null;
+    const load = () => {
+      if (all) return all;
+      all = host.services(cached);
+      for (const n of names) keep(n, all[n]);
+      return all;
+    };
+    const keep = (n, value) => Object.defineProperty(globalThis, n, n === 'cookieStore'
+      ? { get: () => value, set: (v) => Object.defineProperty(globalThis, n, { value: v, writable: true, configurable: true }), enumerable: true, configurable: true }
+      : { value, writable: true, configurable: true });
+    for (const n of names) {
+      Object.defineProperty(globalThis, n, { get: () => load()[n], set: (v) => { load(); globalThis[n] = v; }, configurable: true });
+    }
+    for (const n of ['locks', 'storage']) {
+      Object.defineProperty(nav, n, { get() { return load()[n]; }, enumerable: true, configurable: true });
+    }
   }
   // IndexedDB: loaded on first use (see indexeddb.rs).
   {

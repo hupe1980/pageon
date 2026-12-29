@@ -5,9 +5,10 @@
 //! ([`crate::frames`]), whatever its origin: tabs share no engine.
 
 use std::cell::RefCell;
-use std::collections::VecDeque;
+use std::collections::{HashMap, HashSet, VecDeque};
 use std::rc::Rc;
 
+use crate::dom::broadcast::Cast;
 use crate::frames::MAX_MAIL;
 use crate::realm::NavRequest;
 
@@ -52,6 +53,20 @@ pub struct Letter {
     pub data: Vec<u8>,
 }
 
+/// Most things a window asks to be told of; pages rarely ask for more than one.
+const MAX_HEARD: usize = 1024;
+
+/// What a site told its documents, on the way to a window.
+#[derive(Debug, Clone)]
+pub struct Told {
+    /// The window it is for.
+    to: u32,
+    /// Whose documents it is for.
+    pub(crate) key: String,
+    /// What is told.
+    pub(crate) cast: Rc<Cast>,
+}
+
 /// Where another window sent a window.
 #[derive(Debug, Clone)]
 pub struct Sent {
@@ -79,6 +94,11 @@ struct Window {
     stirred: bool,
     /// What a window it opened did last, for its tab to say.
     told: Option<String>,
+    /// Its `sessionStorage`, by storage key.
+    session: HashMap<String, pageon_net::Storage>,
+    /// What its documents asked to be told of: by storage key, the messages of a channel or
+    /// (`None`) changes of `localStorage`.
+    heard: HashSet<(String, Option<String>)>,
 }
 
 /// The windows of a session.
@@ -86,6 +106,7 @@ struct Window {
 pub struct Windows {
     list: Vec<Window>,
     mail: VecDeque<Letter>,
+    casts: VecDeque<Told>,
 }
 
 /// A window's place among those of its session. Dropping it closes the window.
@@ -165,8 +186,11 @@ impl Windows {
         if let Some(w) = self.get_mut(id) {
             w.closed = true;
             w.sent = None;
+            w.session = HashMap::new();
+            w.heard = HashSet::new();
         }
         self.mail.retain(|l| l.to != id);
+        self.casts.retain(|c| c.to != id);
     }
 
     /// `close()` by a script, on its own window or one it can reach: only a window that a
@@ -281,9 +305,73 @@ impl Windows {
         Vec::from_iter::<VecDeque<Letter>>(mine)
     }
 
-    /// Whether messages wait for the window.
-    pub fn has_mail(&self, id: u32) -> bool {
-        self.mail.iter().any(|l| l.to == id)
+    /// The windows that messages wait for.
+    pub fn with_mail(&self) -> Vec<u32> {
+        let to = self.mail.iter().map(|l| l.to);
+        let mut all: Vec<u32> = to.chain(self.casts.iter().map(|c| c.to)).collect();
+        all.sort_unstable();
+        all.dedup();
+        all
+    }
+
+    /// The `sessionStorage` area of a storage key in a window (`None`: it closed).
+    pub(crate) fn session_storage(
+        &mut self,
+        id: u32,
+        key: &str,
+    ) -> Option<&mut pageon_net::Storage> {
+        let w = self.get_mut(id).filter(|w| !w.closed)?;
+        Some(w.session.entry(key.to_string()).or_default())
+    }
+
+    /// Window `to` starts with a copy of what `from`, which opened it, has in `sessionStorage`.
+    pub(crate) fn copy_session(&mut self, from: u32, to: u32) {
+        let areas = self.get(from).map(|w| w.session.clone());
+        if let (Some(areas), Some(w)) = (areas, self.get_mut(to)) {
+            w.session = areas;
+        }
+    }
+
+    /// A document in window `id` asks to be told what others of `key` say.
+    pub(crate) fn hear(&mut self, id: u32, key: String, channel: Option<String>) {
+        if let Some(w) = self.get_mut(id)
+            && w.heard.len() < MAX_HEARD
+        {
+            w.heard.insert((key, channel));
+        }
+    }
+
+    /// Tells the other windows that asked for it; `false` when too many wait.
+    pub(crate) fn cast(&mut self, from: u32, key: &str, cast: &Rc<Cast>) -> bool {
+        let channel = match &**cast {
+            Cast::Message { name, .. } => Some(name.clone()),
+            Cast::Storage { .. } => None,
+        };
+        let asked = (key.to_string(), channel);
+        for (i, w) in self.list.iter().enumerate() {
+            let to = u32::try_from(i).unwrap_or(u32::MAX);
+            if to == from || w.closed || !w.heard.contains(&asked) {
+                continue;
+            }
+            if self.casts.len() >= MAX_MAIL {
+                return false;
+            }
+            self.casts.push_back(Told {
+                to,
+                key: key.to_string(),
+                cast: cast.clone(),
+            });
+        }
+        true
+    }
+
+    /// What was told to a window, in order.
+    pub(crate) fn take_casts(&mut self, id: u32) -> Vec<Told> {
+        let (mine, rest): (VecDeque<Told>, _) = std::mem::take(&mut self.casts)
+            .into_iter()
+            .partition(|c| c.to == id);
+        self.casts = rest;
+        mine.into()
     }
 }
 

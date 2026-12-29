@@ -597,13 +597,14 @@ async fn http1_headers_keep_their_case_and_order() {
         ("sec-ch-ua".into(), "a".into()),
         ("User-Agent".into(), "b".into()),
         ("Accept".into(), "c".into()),
+        ("Cookie".into(), "name=Jürgen".into()),
     ];
     drain(t.send(req, &route("")).await.unwrap()).await.unwrap();
     let head = seen.lock().unwrap()[0].clone();
     assert_eq!(
         head,
         format!(
-            "GET /p?q=1 HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nsec-ch-ua: a\r\nUser-Agent: b\r\nAccept: c\r\n\r\n"
+            "GET /p?q=1 HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nsec-ch-ua: a\r\nUser-Agent: b\r\nAccept: c\r\nCookie: name=Jürgen\r\n\r\n"
         )
     );
 }

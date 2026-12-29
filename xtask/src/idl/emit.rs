@@ -403,7 +403,9 @@ impl Gen<'_> {
         let t = self.model.resolve(t);
         match &t {
             Ty::Undefined => "()".into(),
-            Ty::Str if ctx.starts_with("Storage.") => "cv::Text".into(),
+            Ty::Str if ctx.starts_with("Storage.") || ctx.starts_with("StorageEvent.") => {
+                "cv::Text".into()
+            }
             Ty::Str => "String".into(),
             Ty::Bool => "bool".into(),
             Ty::Int(bits, signed) => format!("{}{bits}", if *signed { "i" } else { "u" }),
@@ -1115,10 +1117,16 @@ impl Gen<'_> {
                 }
                 None => "cv::illegal_constructor".into(),
             };
+            // `length`: the fewest arguments any constructor takes.
+            let ctors = iface.members.iter().filter_map(|m| match &m.member {
+                Member::Ctor { args, .. } => Some(required(args)),
+                _ => None,
+            });
+            let length = ctor.as_ref().and(ctors.min()).unwrap_or(0);
             if iface.callback {
                 let _ = writeln!(
                     install,
-                    "    {{ // {i}\n        let f = cv::interface(scope, \"{i}\", cv::illegal_constructor);\n        f.remove_prototype();\n        let proto = v8::ObjectTemplate::new(scope);\n{props}        out.push(v8::Global::new(scope, f));\n    }}"
+                    "    {{ // {i}\n        let f = cv::interface(scope, \"{i}\", cv::illegal_constructor, 0);\n        f.remove_prototype();\n        let proto = v8::ObjectTemplate::new(scope);\n{props}        out.push(v8::Global::new(scope, f));\n    }}"
                 );
                 let _ = writeln!(
                     expose,
@@ -1155,7 +1163,7 @@ impl Gen<'_> {
             });
             let _ = writeln!(
                 install,
-                "    {{ // {i}\n        let f = cv::interface(scope, \"{i}\", {ctor_fn});\n{parent}        let inst = f.instance_template(scope);\n        inst.set_internal_field_count(cv::FIELDS);\n        let proto = f.prototype_template(scope);\n{props}        crate::dom::hooks::template(scope, Iface::{i}, f);\n        out.push(v8::Global::new(scope, f));\n    }}"
+                "    {{ // {i}\n        let f = cv::interface(scope, \"{i}\", {ctor_fn}, {length});\n{parent}        let inst = f.instance_template(scope);\n        inst.set_internal_field_count(cv::FIELDS);\n        let proto = f.prototype_template(scope);\n{props}        crate::dom::hooks::template(scope, Iface::{i}, f);\n        out.push(v8::Global::new(scope, f));\n    }}"
             );
             if iface.ext.window {
                 let _ = writeln!(

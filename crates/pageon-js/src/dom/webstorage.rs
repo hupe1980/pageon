@@ -1,6 +1,8 @@
-//! Web Storage: `localStorage` and `sessionStorage`, kept by the session (`pageon-net`) per
-//! origin across loads.
+//! Web Storage: `localStorage`, kept by the session (`pageon-net`), and `sessionStorage`, kept
+//! by the tab ([`crate::windows`]), across loads. A change is told to the other documents that
+//! see the area.
 
+use super::broadcast::{storage_changed, storage_key};
 use crate::cv::{Cx, Error, Obj, R, Text};
 use crate::generated::Iface;
 use crate::realm::Slot;
@@ -15,17 +17,29 @@ pub(crate) fn area<T>(
         Some(Slot::Storage(l)) => *l,
         _ => return Err(Error::Type("Illegal invocation".into())),
     };
-    let (net, origin) = {
-        let st = cx.realm.st.borrow();
-        (st.net.clone(), st.origin.clone())
-    };
+    let key = storage_key(&cx.realm);
+    if !local && let Some((windows, own)) = crate::frames::own_place(cx) {
+        let mut windows = windows.borrow_mut();
+        if let Some(area) = windows.session_storage(own, &key) {
+            return Ok(f(area));
+        }
+    }
+    let net = cx.st().net.clone();
     let mut net = net.borrow_mut();
     let area = if local {
-        net.local_storage(&origin)
+        net.local_storage(&key)
     } else {
-        net.session_storage(&origin)
+        net.session_storage(&key)
     };
     Ok(f(area))
+}
+
+/// Whether a `Storage` object is `localStorage`.
+fn is_local(cx: &Cx<'_, '_, '_>, this: Obj) -> R<bool> {
+    match cx.st().slot(this.slab()?) {
+        Some(Slot::Storage(l)) => Ok(*l),
+        _ => Err(Error::Type("Illegal invocation".into())),
+    }
 }
 
 fn quota() -> Error {
@@ -37,7 +51,32 @@ fn quota() -> Error {
 
 /// Sets an item (shared with the named-property interceptor).
 pub(crate) fn set(cx: &Cx<'_, '_, '_>, this: Obj, key: &str, value: &str) -> R<()> {
-    area(cx, this, |a| a.set(key, value))?.map_err(|_| quota())
+    let old = area(cx, this, |a| {
+        let old = a.get(key).map(str::to_owned);
+        if old.as_deref() == Some(value) {
+            return Ok(old);
+        }
+        a.set(key, value).map(|()| old)
+    })?
+    .map_err(|_| quota())?;
+    if old.as_deref() != Some(value) {
+        storage_changed(cx, is_local(cx, this)?, Some(key), old, Some(value));
+    }
+    Ok(())
+}
+
+/// Removes an item (shared with the named-property interceptor); whether there was one.
+pub(crate) fn remove(cx: &Cx<'_, '_, '_>, this: Obj, key: &str) -> R<bool> {
+    let old = area(cx, this, |a| {
+        let old = a.get(key).map(str::to_owned);
+        a.remove(key);
+        old
+    })?;
+    let had = old.is_some();
+    if had {
+        storage_changed(cx, is_local(cx, this)?, Some(key), old, None);
+    }
+    Ok(had)
 }
 
 /// `Storage`.
@@ -61,15 +100,29 @@ pub mod storage {
     }
 
     pub fn remove_item(cx: &mut Cx<'_, '_, '_>, this: Obj, key: Text) -> R<()> {
-        area(cx, this, |a| a.remove(&key.0))
+        remove(cx, this, &key.0).map(|_| ())
     }
 
     pub fn clear(cx: &mut Cx<'_, '_, '_>, this: Obj) -> R<()> {
-        area(cx, this, pageon_net::Storage::clear)
+        let had = area(cx, this, |a| {
+            let had = !a.is_empty();
+            a.clear();
+            had
+        })?;
+        if had {
+            storage_changed(cx, is_local(cx, this)?, None, None, None);
+        }
+        Ok(())
     }
 }
 
-fn storage_object(cx: &mut Cx<'_, '_, '_>, key: &'static str, local: bool) -> Obj {
+/// `localStorage` or `sessionStorage`: one object each.
+pub(crate) fn object(cx: &mut Cx<'_, '_, '_>, local: bool) -> Obj {
+    let key = if local {
+        "localStorage"
+    } else {
+        "sessionStorage"
+    };
     if let Some(&id) = cx.st().window_same.get(key) {
         return Obj::Slab(id);
     }
@@ -86,7 +139,7 @@ pub mod window_local_storage {
 
     pub fn get_local_storage(cx: &mut Cx<'_, '_, '_>, _this: Obj) -> R<Obj> {
         crate::dom::opaque_storage(cx, "localStorage")?;
-        Ok(storage_object(cx, "localStorage", true))
+        Ok(object(cx, true))
     }
 }
 
@@ -96,7 +149,7 @@ pub mod window_session_storage {
 
     pub fn get_session_storage(cx: &mut Cx<'_, '_, '_>, _this: Obj) -> R<Obj> {
         crate::dom::opaque_storage(cx, "sessionStorage")?;
-        Ok(storage_object(cx, "sessionStorage", false))
+        Ok(object(cx, false))
     }
 }
 
@@ -126,6 +179,32 @@ pub mod storage_event {
         Ok(cx.alloc(Iface::StorageEvent, Slot::Event(Box::new(data))))
     }
 
+    #[allow(clippy::too_many_arguments)]
+    pub fn init_storage_event(
+        cx: &mut Cx<'_, '_, '_>,
+        this: Obj,
+        ty: String,
+        bubbles: bool,
+        cancelable: bool,
+        key: Option<String>,
+        old: Option<String>,
+        new: Option<String>,
+        url: String,
+        area: Option<Obj>,
+    ) -> R<()> {
+        crate::dom::events::event::init_event(cx, this, ty, bubbles, cancelable)?;
+        if let Some(Slot::Event(e)) = cx.st().slot_mut(this.slab()?) {
+            e.storage = Some(Box::new(StorageChange {
+                key,
+                old,
+                new,
+                url,
+                area,
+            }));
+        }
+        Ok(())
+    }
+
     fn change<T>(cx: &Cx<'_, '_, '_>, this: Obj, f: impl FnOnce(&StorageChange) -> T) -> R<T> {
         match cx.st().slot(this.slab()?) {
             Some(Slot::Event(e)) => {
@@ -135,20 +214,20 @@ pub mod storage_event {
         }
     }
 
-    pub fn get_key(cx: &mut Cx<'_, '_, '_>, this: Obj) -> R<Option<String>> {
-        change(cx, this, |c| c.key.clone())
+    pub fn get_key(cx: &mut Cx<'_, '_, '_>, this: Obj) -> R<Option<Text>> {
+        change(cx, this, |c| c.key.clone().map(Text))
     }
 
-    pub fn get_old_value(cx: &mut Cx<'_, '_, '_>, this: Obj) -> R<Option<String>> {
-        change(cx, this, |c| c.old.clone())
+    pub fn get_old_value(cx: &mut Cx<'_, '_, '_>, this: Obj) -> R<Option<Text>> {
+        change(cx, this, |c| c.old.clone().map(Text))
     }
 
-    pub fn get_new_value(cx: &mut Cx<'_, '_, '_>, this: Obj) -> R<Option<String>> {
-        change(cx, this, |c| c.new.clone())
+    pub fn get_new_value(cx: &mut Cx<'_, '_, '_>, this: Obj) -> R<Option<Text>> {
+        change(cx, this, |c| c.new.clone().map(Text))
     }
 
-    pub fn get_url(cx: &mut Cx<'_, '_, '_>, this: Obj) -> R<String> {
-        change(cx, this, |c| c.url.clone())
+    pub fn get_url(cx: &mut Cx<'_, '_, '_>, this: Obj) -> R<Text> {
+        change(cx, this, |c| Text(c.url.clone()))
     }
 
     pub fn get_storage_area(cx: &mut Cx<'_, '_, '_>, this: Obj) -> R<Option<Obj>> {

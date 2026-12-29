@@ -448,12 +448,13 @@ impl<'s, E: Env> Tab<'s, E> {
         Some(r)
     }
 
-    /// Runs the windows linked with this one until no message waits between them: a sign-in
-    /// window's answer reaches the page that opened it, which sees that the window closed.
+    /// Runs the windows of the session that messages wait for until none does: a sign-in
+    /// window's answer reaches the page that opened it, which sees that the window closed, and
+    /// a sign-out in one tab reaches the others of the site.
     fn converse(&mut self) {
         let (id, windows) = (self.place.id, &self.place.windows);
         let linked = windows.borrow().linked(id);
-        if linked.is_empty() {
+        if linked.is_empty() && windows.borrow().with_mail().is_empty() {
             return;
         }
         if let Some(url) = self
@@ -471,10 +472,9 @@ impl<'s, E: Env> Tab<'s, E> {
         self.look(&linked, window);
         for _ in 0..crate::frames::MAX_PUMP {
             let mut any = false;
-            for &w in std::iter::once(&id).chain(&linked) {
-                if windows.borrow().has_mail(w)
-                    && let Some(page) = self.session.page_in(w)
-                {
+            let waiting = windows.borrow().with_mail();
+            for w in waiting {
+                if let Some(page) = self.session.page_in(w) {
                     any = true;
                     page.frames.borrow_mut().collect_letters();
                     page.pump(env, window);

@@ -155,6 +155,9 @@ pub struct Client {
     pub generation: u64,
     /// The requesting document's URL (origin, referrer, mixed content).
     pub url: Url,
+    /// The base address a document without one of its own (`about:blank`, `about:srcdoc`) has
+    /// from the document that made it.
+    pub made_at: Option<Url>,
     /// The top-level site (`https://example.com`), for `SameSite` and partitioned cookies.
     pub top_site: String,
     /// Whether every frame from the top down to this document is same-site with the top.
@@ -232,6 +235,7 @@ impl Client {
             frame_id: 0,
             generation: 0,
             url: url.clone(),
+            made_at: None,
             top_site: site::site(url),
             same_site_ancestors: true,
             top_origin: url.origin().ascii_serialization(),
@@ -278,6 +282,7 @@ impl Client {
             frame_id: 0,
             generation: 0,
             url: url.clone(),
+            made_at: None,
             top_site: self.top_site.clone(),
             same_site_ancestors: self.same_site_ancestors && site::site(url) == self.top_site,
             top_origin: self.top_origin.clone(),
@@ -287,6 +292,11 @@ impl Client {
         }
     }
 
+    /// What the document's relative addresses are resolved against, but for a `<base>`.
+    pub fn base(&self) -> &Url {
+        self.made_at.as_ref().unwrap_or(&self.url)
+    }
+
     /// The client of a document made without a request by this one: with a copy of its
     /// policies, which are its own from then on.
     #[must_use]
@@ -294,6 +304,18 @@ impl Client {
         Self {
             policies: self.policies.copy(),
             ..self.clone()
+        }
+    }
+
+    /// Whose storage a document of `origin` with this client uses: the origin's, or, when a
+    /// document of another site is among those from the top down to it, what the origin has
+    /// under this top-level site (`origin^site`). A widget embedded in two sites cannot tell
+    /// that they have the same visitor.
+    pub fn storage_key(&self, origin: &str) -> String {
+        if self.same_site_ancestors || self.opaque() {
+            origin.to_string()
+        } else {
+            format!("{origin}^{}", self.top_site)
         }
     }
 
@@ -868,17 +890,30 @@ impl Net {
         let _ = self.jar.set(value, &script_cx(client), now);
     }
 
-    /// The `localStorage` area of an origin.
+    /// How often the cookies changed: a number that moved says to look again.
+    pub fn cookie_changes(&self) -> u64 {
+        self.jar.changes()
+    }
+
+    /// The cookies that scripts of a document of `client` see at `now`, as
+    /// [`document_cookie`](Self::document_cookie) lists them.
+    pub fn script_cookies(&self, client: &Client, now: u64) -> Vec<Cookie> {
+        let seen = self.jar.matching(&script_cx(client), now);
+        seen.into_iter().cloned().collect()
+    }
+
+    /// The `localStorage` area of a [storage key](Client::storage_key).
     pub fn local_storage(&mut self, origin: &str) -> &mut Storage {
         self.local.entry(origin.to_string()).or_default()
     }
 
-    /// The `sessionStorage` area of an origin.
+    /// The `sessionStorage` area of a storage key, for pages outside a tab (each tab has areas
+    /// of its own).
     pub fn session_storage(&mut self, origin: &str) -> &mut Storage {
         self.session.entry(origin.to_string()).or_default()
     }
 
-    /// The IndexedDB databases of an origin (name → snapshot).
+    /// The IndexedDB databases of a storage key (name → snapshot).
     pub fn idb(&mut self, origin: &str) -> &mut BTreeMap<String, Vec<u8>> {
         self.idb.entry(origin.to_string()).or_default()
     }

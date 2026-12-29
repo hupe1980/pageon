@@ -186,7 +186,7 @@ pub(crate) fn render(
         dom,
         layout: &layout,
         tree: &tree,
-        base: Url::parse(doc.final_url()).ok().map(|u| dom.base_url(&u)),
+        base: doc.base(),
         refs,
         episode,
         definitions: (links == MarkdownLinks::Definitions).then(HashMap::new),

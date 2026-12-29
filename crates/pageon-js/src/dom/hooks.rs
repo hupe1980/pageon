@@ -58,6 +58,21 @@ pub(crate) fn external_refs(out: &mut Vec<v8::ExternalReference>) {
             enumerator: storage_keys.map_fn_to(),
         },
         R {
+            indexed_getter: storage_get_at.map_fn_to(),
+        },
+        R {
+            indexed_setter: storage_set_at.map_fn_to(),
+        },
+        R {
+            indexed_query: storage_query_at.map_fn_to(),
+        },
+        R {
+            indexed_deleter: storage_delete_at.map_fn_to(),
+        },
+        R {
+            enumerator: storage_indices.map_fn_to(),
+        },
+        R {
             enumerator: indexed_keys.map_fn_to(),
         },
         R {
@@ -384,10 +399,15 @@ pub fn template(
                     .query(storage_query)
                     .deleter(storage_delete)
                     .enumerator(storage_keys)
-                    .flags(
-                        v8::PropertyHandlerFlags::NON_MASKING
-                            | v8::PropertyHandlerFlags::ONLY_INTERCEPT_STRINGS,
-                    ),
+                    .flags(v8::PropertyHandlerFlags::ONLY_INTERCEPT_STRINGS),
+            );
+            inst.set_indexed_property_handler(
+                v8::IndexedPropertyHandlerConfiguration::new()
+                    .getter(storage_get_at)
+                    .setter(storage_set_at)
+                    .query(storage_query_at)
+                    .deleter(storage_delete_at)
+                    .enumerator(storage_indices),
             );
         }
         Iface::DOMStringMap => {
@@ -1047,26 +1067,102 @@ fn storage_key(scope: &mut v8::PinScope<'_, '_>, key: v8::Local<'_, v8::Name>) -
     cv::text(&mut cx, key.into()).ok().map(|t| t.0)
 }
 
+fn intercepted(r: Option<()>) -> v8::Intercepted {
+    if r.is_some() {
+        v8::Intercepted::kYes
+    } else {
+        v8::Intercepted::kNo
+    }
+}
+
+/// The item `key`, if there is one and it shows as a property: what the prototypes have hides
+/// it (`localStorage.key` stays the method).
+fn storage_item(
+    cx: &mut Cx<'_, '_, '_>,
+    obj: Obj,
+    holder: v8::Local<'_, v8::Object>,
+    key: &str,
+) -> Option<String> {
+    let v = super::webstorage::area(cx, obj, |a| a.get(key).map(str::to_string)).ok()??;
+    let name = cx.text(key);
+    let proto = holder.get_prototype(cx.scope)?;
+    let proto = v8::Local::<v8::Object>::try_from(proto).ok()?;
+    (proto.has(cx.scope, name.into()) == Some(false)).then_some(v)
+}
+
+fn storage_read(
+    scope: &mut v8::PinScope<'_, '_>,
+    holder: v8::Local<'_, v8::Object>,
+    key: &str,
+    rv: &mut v8::ReturnValue<v8::Value>,
+) -> v8::Intercepted {
+    intercepted(with_cx(scope, holder, Iface::Storage, |cx, obj| {
+        let v = storage_item(cx, obj, holder, key)?;
+        let s = cx.text(&v);
+        rv.set(v8::Local::new(&*cx.scope, s).into());
+        Some(())
+    }))
+}
+
+fn storage_write(
+    scope: &mut v8::PinScope<'_, '_>,
+    holder: v8::Local<'_, v8::Object>,
+    key: &str,
+    value: v8::Local<'_, v8::Value>,
+) -> v8::Intercepted {
+    intercepted(with_cx(scope, holder, Iface::Storage, |cx, obj| {
+        let set = cv::text(cx, value).and_then(|v| super::webstorage::set(cx, obj, key, &v.0));
+        finish(cx, set);
+        Some(())
+    }))
+}
+
+fn storage_ask(
+    scope: &mut v8::PinScope<'_, '_>,
+    holder: v8::Local<'_, v8::Object>,
+    key: &str,
+    rv: &mut v8::ReturnValue<v8::Integer>,
+) -> v8::Intercepted {
+    intercepted(with_cx(scope, holder, Iface::Storage, |cx, obj| {
+        storage_item(cx, obj, holder, key)?;
+        rv.set_int32(0);
+        Some(())
+    }))
+}
+
+fn storage_drop(
+    scope: &mut v8::PinScope<'_, '_>,
+    holder: v8::Local<'_, v8::Object>,
+    key: &str,
+    rv: &mut v8::ReturnValue<v8::Boolean>,
+) -> v8::Intercepted {
+    intercepted(with_cx(scope, holder, Iface::Storage, |cx, obj| {
+        storage_item(cx, obj, holder, key)?;
+        super::webstorage::remove(cx, obj, key).ok()?;
+        rv.set_bool(true);
+        Some(())
+    }))
+}
+
 fn storage_get<'s>(
     scope: &mut v8::PinScope<'s, '_>,
     key: v8::Local<'s, v8::Name>,
     args: v8::PropertyCallbackArguments<'s>,
     mut rv: v8::ReturnValue<v8::Value>,
 ) -> v8::Intercepted {
-    let Some(k) = storage_key(scope, key) else {
-        return v8::Intercepted::kNo;
-    };
-    let r = with_cx(scope, args.holder(), Iface::Storage, |cx, obj| {
-        let v = super::webstorage::area(cx, obj, |a| a.get(&k).map(str::to_string)).ok()??;
-        let s = cx.text(&v);
-        rv.set(v8::Local::new(&*cx.scope, s).into());
-        Some(())
-    });
-    if r.is_some() {
-        v8::Intercepted::kYes
-    } else {
-        v8::Intercepted::kNo
+    match storage_key(scope, key) {
+        Some(k) => storage_read(scope, args.holder(), &k, &mut rv),
+        None => v8::Intercepted::kNo,
     }
+}
+
+fn storage_get_at<'s>(
+    scope: &mut v8::PinScope<'s, '_>,
+    index: u32,
+    args: v8::PropertyCallbackArguments<'s>,
+    mut rv: v8::ReturnValue<v8::Value>,
+) -> v8::Intercepted {
+    storage_read(scope, args.holder(), &index.to_string(), &mut rv)
 }
 
 fn storage_set<'s>(
@@ -1076,19 +1172,20 @@ fn storage_set<'s>(
     args: v8::PropertyCallbackArguments<'s>,
     _rv: v8::ReturnValue<v8::Boolean>,
 ) -> v8::Intercepted {
-    let Some(k) = storage_key(scope, key) else {
-        return v8::Intercepted::kNo;
-    };
-    let r = with_cx(scope, args.holder(), Iface::Storage, |cx, obj| {
-        let set = cv::text(cx, value).and_then(|v| super::webstorage::set(cx, obj, &k, &v.0));
-        finish(cx, set);
-        Some(())
-    });
-    if r.is_some() {
-        v8::Intercepted::kYes
-    } else {
-        v8::Intercepted::kNo
+    match storage_key(scope, key) {
+        Some(k) => storage_write(scope, args.holder(), &k, value),
+        None => v8::Intercepted::kNo,
     }
+}
+
+fn storage_set_at<'s>(
+    scope: &mut v8::PinScope<'s, '_>,
+    index: u32,
+    value: v8::Local<'s, v8::Value>,
+    args: v8::PropertyCallbackArguments<'s>,
+    _rv: v8::ReturnValue<v8::Boolean>,
+) -> v8::Intercepted {
+    storage_write(scope, args.holder(), &index.to_string(), value)
 }
 
 fn storage_query<'s>(
@@ -1097,18 +1194,19 @@ fn storage_query<'s>(
     args: v8::PropertyCallbackArguments<'s>,
     mut rv: v8::ReturnValue<v8::Integer>,
 ) -> v8::Intercepted {
-    let Some(k) = storage_key(scope, key) else {
-        return v8::Intercepted::kNo;
-    };
-    let r = with_cx(scope, args.holder(), Iface::Storage, |cx, obj| {
-        super::webstorage::area(cx, obj, |a| a.get(&k).map(|_| ())).ok()?
-    });
-    if r.is_some() {
-        rv.set_int32(0);
-        v8::Intercepted::kYes
-    } else {
-        v8::Intercepted::kNo
+    match storage_key(scope, key) {
+        Some(k) => storage_ask(scope, args.holder(), &k, &mut rv),
+        None => v8::Intercepted::kNo,
     }
+}
+
+fn storage_query_at<'s>(
+    scope: &mut v8::PinScope<'s, '_>,
+    index: u32,
+    args: v8::PropertyCallbackArguments<'s>,
+    mut rv: v8::ReturnValue<v8::Integer>,
+) -> v8::Intercepted {
+    storage_ask(scope, args.holder(), &index.to_string(), &mut rv)
 }
 
 fn storage_delete<'s>(
@@ -1117,23 +1215,25 @@ fn storage_delete<'s>(
     args: v8::PropertyCallbackArguments<'s>,
     mut rv: v8::ReturnValue<v8::Boolean>,
 ) -> v8::Intercepted {
-    let Some(k) = storage_key(scope, key) else {
-        return v8::Intercepted::kNo;
-    };
-    let r = with_cx(scope, args.holder(), Iface::Storage, |cx, obj| {
-        super::webstorage::area(cx, obj, |a| {
-            let had = a.get(&k).is_some();
-            a.remove(&k);
-            had.then_some(())
-        })
-        .ok()?
-    });
-    if r.is_some() {
-        rv.set_bool(true);
-        v8::Intercepted::kYes
-    } else {
-        v8::Intercepted::kNo
+    match storage_key(scope, key) {
+        Some(k) => storage_drop(scope, args.holder(), &k, &mut rv),
+        None => v8::Intercepted::kNo,
     }
+}
+
+fn storage_delete_at<'s>(
+    scope: &mut v8::PinScope<'s, '_>,
+    index: u32,
+    args: v8::PropertyCallbackArguments<'s>,
+    mut rv: v8::ReturnValue<v8::Boolean>,
+) -> v8::Intercepted {
+    storage_drop(scope, args.holder(), &index.to_string(), &mut rv)
+}
+
+/// The number a key stands for, if it is an array index: V8 asks for those apart.
+fn index_of(key: &str) -> Option<u32> {
+    let n: u32 = key.parse().ok()?;
+    (n != u32::MAX && n.to_string() == key).then_some(n)
 }
 
 fn storage_keys<'s>(
@@ -1141,10 +1241,30 @@ fn storage_keys<'s>(
     args: v8::PropertyCallbackArguments<'s>,
     mut rv: v8::ReturnValue<v8::Array>,
 ) {
-    let _ = with_cx(scope, args.holder(), Iface::Storage, |cx, obj| {
-        let keys: Vec<String> =
+    let holder = args.holder();
+    let _ = with_cx(scope, holder, Iface::Storage, |cx, obj| {
+        let mut keys: Vec<String> =
             super::webstorage::area(cx, obj, |a| a.keys().map(str::to_string).collect()).ok()?;
+        keys.retain(|k| index_of(k).is_none() && storage_item(cx, obj, holder, k).is_some());
         let values: Vec<v8::Local<v8::Value>> = keys.iter().map(|k| cx.text(k).into()).collect();
+        let arr = v8::Array::new_with_elements(cx.scope, &values);
+        rv.set(v8::Local::new(&*cx.scope, arr));
+        Some(())
+    });
+}
+
+fn storage_indices<'s>(
+    scope: &mut v8::PinScope<'s, '_>,
+    args: v8::PropertyCallbackArguments<'s>,
+    mut rv: v8::ReturnValue<v8::Array>,
+) {
+    let _ = with_cx(scope, args.holder(), Iface::Storage, |cx, obj| {
+        let found: Vec<u32> =
+            super::webstorage::area(cx, obj, |a| a.keys().filter_map(index_of).collect()).ok()?;
+        let values = found
+            .iter()
+            .map(|&n| v8::Integer::new_from_unsigned(cx.scope, n).into());
+        let values: Vec<v8::Local<v8::Value>> = values.collect();
         let arr = v8::Array::new_with_elements(cx.scope, &values);
         rv.set(v8::Local::new(&*cx.scope, arr));
         Some(())

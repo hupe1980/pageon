@@ -525,6 +525,14 @@ impl Document {
         &self.final_url
     }
 
+    /// What its relative addresses are resolved against.
+    pub(crate) fn base(&self) -> Option<url::Url> {
+        let own = url::Url::parse(&self.final_url).ok()?;
+        let made_at = self.client.as_ref().and_then(|c| c.made_at.as_ref());
+        let made_at = made_at.filter(|_| own.scheme() == "about");
+        Some(self.dom().base_url(made_at.unwrap_or(&own)))
+    }
+
     /// HTTP status of the final response (200 for files and strings).
     pub fn status(&self) -> u16 {
         self.status

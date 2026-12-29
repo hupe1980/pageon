@@ -16,7 +16,7 @@ use pageon_net::{Dest, FetchRequest};
 pub const MAX_WORKERS: usize = 16;
 
 /// Messages waiting between workers and their owners; beyond this, messages are dropped.
-const MAX_MAIL: usize = 4096;
+pub(crate) const MAX_MAIL: usize = 4096;
 
 /// A worker realm's link to its `Worker` object.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -125,7 +125,9 @@ pub(crate) fn end(shared: &RefCell<crate::realm::Shared>, realm: usize) {
     sh.requests.retain(|p| p.realm != realm);
     sh.mail.retain(|_, m| match m {
         crate::realm::Mail::Worker(Mail::ToWorker { realm: r, .. })
-        | crate::realm::Mail::Port { realm: r, .. } => *r != realm,
+        | crate::realm::Mail::Port { realm: r, .. }
+        | crate::realm::Mail::Cast { realm: r, .. }
+        | crate::realm::Mail::News { realm: r, .. } => *r != realm,
         crate::realm::Mail::Answer(p) => p.realm != realm,
         crate::realm::Mail::Frame(m) => worker || Some(m.to) != own,
         crate::realm::Mail::Worker(Mail::ToOwner { link, .. } | Mail::Error { link, .. }) => {
@@ -133,6 +135,9 @@ pub(crate) fn end(shared: &RefCell<crate::realm::Shared>, realm: usize) {
         }
     });
     sh.render_due.remove(&realm);
+    sh.channels.retain(|c| c.realm != realm);
+    sh.cookie_watch.retain(|(r, _)| *r != realm);
+    super::services::end(&mut sh, realm);
 }
 
 /// `postMessage(message, transfer)` or `postMessage(message, {transfer})`: the message and
@@ -661,7 +666,9 @@ impl crate::Engine {
                 Default::default()
             };
             client.url = parsed.clone();
-            if url.starts_with("data:") {
+            client.made_at = None;
+            // The origin of what an opaque one makes is opaque too.
+            if url.starts_with("data:") || st.client.opaque() {
                 client = client.sandboxed(Some("allow-scripts"));
             }
             crate::RealmConfig {

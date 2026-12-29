@@ -8,6 +8,7 @@ pub(crate) mod attrs;
 pub(crate) mod basics;
 pub mod blobs;
 pub(crate) mod bodies;
+pub(crate) mod broadcast;
 pub mod canvas;
 pub(crate) mod collections;
 pub(crate) mod commands;
@@ -40,6 +41,7 @@ pub(crate) mod ranges;
 pub mod realtime;
 pub(crate) mod scroll;
 pub(crate) mod selecting;
+pub(crate) mod services;
 pub(crate) mod session;
 pub(crate) mod shadow;
 pub(crate) mod sheets;
@@ -91,7 +93,8 @@ pub use fonts::{font_face, font_face_set, font_face_source};
 pub use globals::{
     animation_frame_provider, console, dom_exception, location, navigator_automation_information,
     navigator_cookies, navigator_id, navigator_language, navigator_on_line, navigator_ua,
-    navigator_ua_data, performance, visual_viewport, window, window_or_worker_global_scope,
+    navigator_ua_data, performance, quota_exceeded_error, visual_viewport, window,
+    window_or_worker_global_scope,
 };
 pub use html::{
     html_anchor_element, html_button_element, html_form_element, html_hyperlink_element_utils,
@@ -136,6 +139,7 @@ pub use basics::{
 };
 pub use blobs::{blob, file, file_list, file_reader};
 pub use bodies::body;
+pub use broadcast::broadcast_channel;
 pub use credentials::{
     authenticator_assertion_response, authenticator_attestation_response, authenticator_response,
     credential, public_key_credential,
@@ -229,9 +233,17 @@ pub(crate) fn opaque_storage(cx: &Cx<'_, '_, '_>, what: &str) -> crate::cv::R<()
     Ok(())
 }
 
-/// The document base URL: the document's URL, or its `<base href>`.
+/// The document base URL: the document's URL (for `about:` ones, that of the document that
+/// made it), or its `<base href>`.
 pub fn document_base(cx: &Cx<'_, '_, '_>) -> Option<::url::Url> {
-    let url = ::url::Url::parse(&cx.realm.st.borrow().url).ok()?;
+    let url = {
+        let st = cx.realm.st.borrow();
+        let own = ::url::Url::parse(&st.url).ok()?;
+        match &st.client.made_at {
+            Some(made_at) if own.scheme() == "about" => made_at.clone(),
+            _ => own,
+        }
+    };
     Some(cx.dom().base_url(&url))
 }
 
@@ -467,6 +479,15 @@ pub(crate) fn insert(
             )
         })
     };
+    // A node that is moved leaves its place first.
+    for &n in &nodes {
+        if cx.dom().parent(n).is_some() {
+            crate::dom::traversal::pre_removing(cx, n);
+            if iframes {
+                crate::frames::removing(cx, n);
+            }
+        }
+    }
     let mut dom = cx.dom_mut();
     for &n in &nodes {
         let r = match before {

@@ -217,6 +217,8 @@ pub mod document {
         let now = cx.realm.shared.borrow().now as u64;
         let st = cx.realm.st.borrow();
         st.net.borrow_mut().set_document_cookie(&st.client, &v, now);
+        drop(st);
+        crate::dom::services::look_at_cookies(&cx.realm);
         Ok(())
     }
 
@@ -512,8 +514,9 @@ pub mod document {
     }
 
     pub fn get_domain(cx: &mut Cx<'_, '_, '_>, _this: Obj) -> R<String> {
-        let url = cx.st().url.clone();
-        Ok(url::Url::parse(&url)
+        // An `about:` document has the origin of the one that made it.
+        let origin = cx.st().origin.clone();
+        Ok(url::Url::parse(&origin)
             .ok()
             .and_then(|u| u.host_str().map(str::to_string))
             .unwrap_or_default())

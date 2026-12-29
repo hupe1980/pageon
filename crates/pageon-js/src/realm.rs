@@ -529,6 +529,8 @@ pub enum Slot {
     Credential(Box<crate::dom::credentials::Cred>),
     /// An authenticator response.
     AuthResponse(Box<crate::dom::credentials::Resp>),
+    /// A `BroadcastChannel`: its name, and whether it is open.
+    Broadcast(String, bool),
     /// A `MessageChannel`: its two ports.
     Channel(u32, u32),
     /// A `Worker`.
@@ -640,6 +642,8 @@ pub enum Slot {
         /// Message.
         message: String,
     },
+    /// A `QuotaExceededError`: its message, the quota and what was asked for.
+    Quota(String, [Option<f64>; 2]),
 }
 
 /// A slab entry.
@@ -796,6 +800,10 @@ pub struct State {
     pub agent_response: Option<Value>,
     /// The document as a network client (origin, top-level site).
     pub client: pageon_net::Client,
+    /// The cookies this document saw last, once it asked to be told of changes.
+    pub cookies_seen: Option<Vec<pageon_net::Cookie>>,
+    /// The function that takes news of locks and cookies (`dom/services.rs`).
+    pub news: Option<Value>,
     /// The session's network state (cookies, storage).
     pub net: Rc<RefCell<pageon_net::Net>>,
     /// The navigation the document asked for, if any.
@@ -971,6 +979,22 @@ pub enum Mail {
     Worker(crate::dom::workers::Mail),
     /// A message for one of the engine's documents.
     Frame(crate::frames::Message),
+    /// A `BroadcastChannel` message or storage change for a realm's channel or window.
+    Cast {
+        /// The realm.
+        realm: usize,
+        /// The channel.
+        to: Option<u32>,
+        /// What is told.
+        cast: Rc<crate::dom::broadcast::Cast>,
+    },
+    /// What the script side of a realm's locks and cookies is told.
+    News {
+        /// The realm.
+        realm: usize,
+        /// What is told.
+        news: crate::dom::services::News,
+    },
     /// An answered request.
     Answer(Box<Pending>),
 }
@@ -1090,6 +1114,12 @@ pub struct Shared {
     pub bindings: Vec<(usize, String, String)>,
     /// The engine's id (distinct for every engine in the process).
     pub engine: u64,
+    /// The open `BroadcastChannel`s, in the order they were made.
+    pub channels: Vec<crate::dom::broadcast::Channel>,
+    /// The Web Locks of the tab.
+    pub locks: crate::dom::services::Locks,
+    /// Realms that are told of changed cookies, and the change each was last told of.
+    pub cookie_watch: Vec<(usize, u64)>,
     /// Workers running in this engine.
     pub workers: usize,
     /// What the page's `blob:` addresses stand for ([`pageon_net::Net::object`] finds them).

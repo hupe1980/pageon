@@ -457,7 +457,7 @@ pub(crate) fn run(
             engine,
             realm,
             dom: dom.clone(),
-            base: url.clone(),
+            base: client.base().clone(),
             client: client.clone(),
             env,
             net: net.clone(),

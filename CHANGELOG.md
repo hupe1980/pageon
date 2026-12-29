@@ -19,6 +19,8 @@ All notable changes to this project are documented here. The format follows
 - `fetch` with `mode: 'no-cors'` sends only headers that a form could send.
 - `browser_crawl` refuses host names that would write outside `--crawl-dir`.
 - PDF: a small file with nested forms or a large character map can no longer keep the reader busy, and text that is transparent, clipped away or covered is not given as visible.
+- A frame below another site has its own `localStorage`, `sessionStorage` and IndexedDB for each site around it, as in Chrome. Before, a widget saw the same storage on every site and could recognise the visitor.
+- A worker made by a sandboxed frame has an opaque origin too. Before, its requests could carry `SameSite` cookies.
 
 ### Added
 
@@ -64,6 +66,7 @@ All notable changes to this project are documented here. The format follows
 - A page reads lists, forms, styles and storage of a frame of its origin by index and name. Before, `frame.document.forms[0]` was `undefined`.
 - A redirect that says `Content-Encoding: gzip` and has no body is followed. Before, the sign-in of Microsoft failed with it.
 - Web Crypto has what sign-in pages and password managers use: RSA-OAEP, RSA-PSS, RSASSA-PKCS1-v1_5, AES-CBC, AES-CTR, keys of 192 bits, PBKDF2, HKDF, ECDH, X25519, `deriveBits`, `deriveKey`, `wrapKey` and `unwrapKey`; AES-GCM takes nonces of any length and short tags. A replay sends the same bytes.
+- `BroadcastChannel` between frames, workers and tabs, `storage` events, `navigator.locks`, `cookieStore`, `navigator.storage` and the `QuotaExceededError` class. A sign-out in one of the agent's tabs reaches the others.
 
 ### Changed
 
@@ -155,6 +158,12 @@ All notable changes to this project are documented here. The format follows
 - `pageon open --approve=client` is refused: a named session has no client to ask, and every write was declined without a word.
 - An `<input>` with an unknown `type` is the text field that HTML makes of it: it takes typed and pasted text. Before, it stayed empty. `fetch --no-sandbox` ends the requests of an action after `--timeout`.
 - One operation gives one mutation record, propagation stopped before a dispatch stays stopped, and `localStorage` keeps any string.
+- `sessionStorage` belongs to a tab. Before, all tabs of a site had the same.
+- `localStorage[0] = 'x'` keeps the item, and an item named like a method (`getItem`) no longer hides it.
+- Relative addresses work in `srcdoc` and scripted frames, and `document.baseURI` follows `<base>`.
+- `frames[0]` and `frames.length` know a frame as soon as its `<iframe>` is there, in document order. An `<iframe>` that is moved loads again, as in browsers.
+- A request with a cookie or header that is not ASCII is sent. Before, it failed.
+- The constructors of the platform say how many arguments they need (`Event.length` is 1).
 
 ## [0.15.0] - 2026-12-27
 

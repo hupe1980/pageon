@@ -195,7 +195,8 @@ pub mod node {
     }
 
     pub fn get_base_uri(cx: &mut Cx<'_, '_, '_>, _this: Obj) -> R<String> {
-        Ok(cx.st().url.clone())
+        let base = crate::dom::document_base(cx);
+        Ok(base.map_or_else(|| cx.st().url.clone(), String::from))
     }
 
     pub fn get_is_connected(cx: &mut Cx<'_, '_, '_>, this: Obj) -> R<bool> {

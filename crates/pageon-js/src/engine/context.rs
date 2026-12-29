@@ -3,7 +3,7 @@
 use super::*;
 
 /// The value of a script of pageon's own, in the current context.
-fn evaluate<'s>(
+pub(crate) fn evaluate<'s>(
     scope: &mut v8::PinScope<'s, '_>,
     source: &str,
 ) -> Option<v8::Local<'s, v8::Value>> {
@@ -294,7 +294,24 @@ pub(crate) fn build_context(
     }
     // The prelude's own [SecureContext] interfaces.
     if !secure {
-        for name in ["caches", "Cache", "CacheStorage"] {
+        let navigator = if worker {
+            "WorkerNavigator"
+        } else {
+            "Navigator"
+        };
+        hide(scope, global, navigator, "locks");
+        hide(scope, global, navigator, "storage");
+        for name in [
+            "caches",
+            "Cache",
+            "CacheStorage",
+            "Lock",
+            "LockManager",
+            "StorageManager",
+            "CookieStore",
+            "CookieChangeEvent",
+            "cookieStore",
+        ] {
             if let Some(k) = v8::String::new(scope, name) {
                 let _ = global.delete(scope, k.into());
             }
@@ -337,6 +354,10 @@ pub(crate) fn fill_seam(scope: &mut v8::PinScope<'_, '_>, global: v8::Local<'_, 
         ("idb", v8::Function::new(scope, crate::indexeddb::load)),
         ("platform", v8::Function::new(scope, platform_load)),
         ("geometry", v8::Function::new(scope, geometry_load)),
+        (
+            "services",
+            v8::Function::new(scope, crate::dom::services::load),
+        ),
         (
             "bodies",
             v8::Function::new(scope, crate::dom::bodies::keep_helpers),
@@ -381,6 +402,9 @@ pub(crate) fn seam_refs(out: &mut Vec<v8::ExternalReference>) {
         },
         R {
             function: geometry_load.map_fn_to(),
+        },
+        R {
+            function: crate::dom::services::load.map_fn_to(),
         },
         R {
             function: crate::dom::bodies::keep_helpers.map_fn_to(),
@@ -506,6 +530,8 @@ pub(crate) fn new_realm(
             styler: None,
             crypto: crate::dom::platform::CryptoStream::new(cfg.crypto_key),
             frame: None,
+            cookies_seen: None,
+            news: None,
             remote: Default::default(),
             closed: false,
         }),

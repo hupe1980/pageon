@@ -105,6 +105,7 @@ pub mod event_target {
         let cb_local = cx.local(&cb);
         let mut st = cx.st();
         super::super::animations::listens(&mut st, &ty);
+        let heard = ty == "storage";
         let list = st.listeners.entry(t).or_default();
         let exists = list.iter().any(|l| {
             !l.removed.get() && l.handler.is_none() && l.ty == ty && l.capture == capture && {
@@ -126,6 +127,9 @@ pub mod event_target {
             handler: None,
         });
         drop(st);
+        if heard {
+            super::super::broadcast::listens(cx, t, "storage");
+        }
         match signal {
             Some(s) => crate::dom::net::follow(cx, s, t, removed),
             None => Ok(()),

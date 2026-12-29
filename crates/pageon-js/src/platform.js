@@ -3,7 +3,7 @@
 // Task Scheduling API, the animated attributes of SVG elements (never animated), Cache Storage, and navigator.sendBeacon (a POST through the page's own fetch, so the egress policy,
 // guard and recording see it like any write). Evaluated on first use: the prelude installs
 // stubs that call it with the page's original fetch.
-((fetch, svg) => {
+((fetch, svg, cached) => {
   const define = (o, name, value) =>
     Object.defineProperty(o, name, { value, writable: true, configurable: true, enumerable: false });
   const hidden = (o, values) => {
@@ -758,9 +758,7 @@
   // In memory, for as long as the document or worker lives: a browser may empty a cache at any
   // time too, so pages ask before they rely on it.
   if (fetch && globalThis.Response) {
-    const MAX_BYTES = 64 << 20;
     const inner = new WeakMap();
-    let bytes = 0;
     const key = Symbol();
     const fail = (what, why) => new TypeError(`Failed to execute '${what}': ${why}`);
     const request = (r) => (r instanceof Request ? r : new Request(r));
@@ -777,7 +775,7 @@
       && (ignoreVary || varying(entry.response).every((n) => asked.headers.get(n) === entry.request.headers.get(n)));
     const drop = (list, entry) => {
       list.splice(list.indexOf(entry), 1);
-      bytes -= entry.size;
+      cached.bytes -= entry.size;
     };
     const store = async (list, asked, response, what) => {
       if (!/^https?:/.test(asked.url)) throw fail(what, 'Request scheme is unsupported');
@@ -788,11 +786,11 @@
       const entry = { request: asked.clone(), response: response.clone(), size: 0 };
       entry.size = (await response.arrayBuffer()).byteLength + asked.url.length;
       const old = list.filter((e) => matches(asked, e));
-      if (bytes + entry.size - old.reduce((n, e) => n + e.size, 0) > MAX_BYTES) {
-        throw new DOMException(`Failed to execute '${what}': Quota exceeded.`, 'QuotaExceededError');
+      if (cached.bytes + entry.size - old.reduce((n, e) => n + e.size, 0) > cached.most) {
+        throw new QuotaExceededError(`Failed to execute '${what}': Quota exceeded.`);
       }
       for (const e of old) drop(list, e);
-      bytes += entry.size;
+      cached.bytes += entry.size;
       list.push(entry);
     };
     const Cache = class Cache {
@@ -844,7 +842,7 @@
       async has(name) { return inner.get(this).has(String(name)); }
       async delete(name) {
         const all = inner.get(this);
-        for (const e of all.get(String(name)) || []) bytes -= e.size;
+        for (const e of all.get(String(name)) || []) cached.bytes -= e.size;
         return all.delete(String(name));
       }
       async keys() { return [...inner.get(this).keys()]; }

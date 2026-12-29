@@ -196,11 +196,11 @@ fn markup_scripts_never_run_and_selectors_validate() {
 fn missing_apis_are_absent_not_stubbed() {
     let doc = load(
         "<div id=out></div><script>document.getElementById('out').textContent = [typeof WebTransport, typeof navigation,\
-         typeof BroadcastChannel, typeof SharedWorker, typeof navigator.serviceWorker, 'getContext' in document.createElement('canvas')].join(',');</script>",
+         typeof SharedWorker, typeof navigator.serviceWorker, 'getContext' in document.createElement('canvas')].join(',');</script>",
     );
     assert_eq!(
         text(&doc, "out"),
-        "undefined,undefined,undefined,undefined,undefined,true"
+        "undefined,undefined,undefined,undefined,true"
     );
 }
 

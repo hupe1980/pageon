@@ -64,7 +64,7 @@ members = ["constructor", "data"]
 members = ["constructor", "source", "command"]
 
 [StorageEvent]
-members = ["constructor", "key", "oldValue", "newValue", "url", "storageArea"]
+members = ["constructor", "key", "oldValue", "newValue", "url", "storageArea", "initStorageEvent"]
 
 [ToggleEvent]
 members = ["constructor", "oldState", "newState", "source"]
@@ -80,6 +80,9 @@ members = ["popoverTargetElement", "popoverTargetAction"]
 
 [DOMException]
 members = ["constructor", "name", "message", "code"]
+
+[QuotaExceededError]
+members = ["constructor", "quota", "requested"]
 
 [Node]
 members = [
@@ -1049,6 +1052,9 @@ members = ["constructor", "port1", "port2"]
 
 [MessagePort]
 members = ["start", "close", "onmessage", "onmessageerror"]
+
+[BroadcastChannel]
+members = ["constructor", "name", "postMessage", "close", "onmessage", "onmessageerror"]
 
 [InputEvent]
 members = [

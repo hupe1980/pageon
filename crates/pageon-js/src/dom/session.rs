@@ -153,6 +153,14 @@ impl v8::ValueSerializerImpl for Delegate {
                 bytes(message.as_bytes());
                 return Some(true);
             }
+            Some(Slot::Quota(message, numbers)) => {
+                out.write_uint32(QUOTA);
+                bytes(message.as_bytes());
+                for n in numbers {
+                    out.write_double(n.unwrap_or(f64::NAN));
+                }
+                return Some(true);
+            }
             _ => {}
         }
         let message = "a platform object could not be cloned";
@@ -168,6 +176,7 @@ impl v8::ValueSerializerImpl for Delegate {
 const BLOB: u32 = 1;
 const FILE: u32 = 2;
 const EXCEPTION: u32 = 3;
+const QUOTA: u32 = 5;
 const IMAGE_BITMAP: u32 = 4;
 
 struct Reader;
@@ -214,6 +223,14 @@ impl v8::ValueDeserializerImpl for Reader {
                 name: text()?,
                 message: text()?,
             },
+            (true, QUOTA) => {
+                let message = text()?;
+                let mut numbers = [f64::NAN; 2];
+                for n in &mut numbers {
+                    from.read_double(n);
+                }
+                Slot::Quota(message, numbers.map(|n| (!n.is_nan()).then_some(n)))
+            }
             (true, IMAGE_BITMAP) => {
                 let (mut w, mut h) = (0, 0);
                 if !(from.read_uint32(&mut w) && from.read_uint32(&mut h)) {
@@ -227,6 +244,7 @@ impl v8::ValueDeserializerImpl for Reader {
             BLOB => Iface::Blob,
             FILE => Iface::File,
             IMAGE_BITMAP => Iface::ImageBitmap,
+            QUOTA => Iface::QuotaExceededError,
             _ => Iface::DOMException,
         };
         let obj = cx.alloc(iface, slot);

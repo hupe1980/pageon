@@ -233,12 +233,29 @@ impl Page {
 
     /// Ends the frames whose `<iframe>` is no longer in its document.
     fn prune(&self, doc: &mut Document, env: &dyn Env) {
-        let (kept, gone): (Vec<Frame>, Vec<Frame>) =
-            (doc.frames.drain(..)).partition(|f| doc.dom.is_connected(f.owner));
-        doc.frames = kept;
-        for f in gone {
-            self.leave(f.context, env);
-            if let Some(e) = self.frames.borrow_mut().entries.get_mut(f.context as usize) {
+        // The scripts take the `<iframe>` from the entry when it leaves the document
+        // (`pageon_js::frames::removing`), also if it is back by now.
+        let gone: Vec<u32> = {
+            let tree = self.frames.borrow();
+            let out = |c: u32| {
+                tree.entries
+                    .get(c as usize)
+                    .is_some_and(|e| e.owner.is_none())
+            };
+            let shown = doc.frames.iter();
+            let shown = shown.filter(|f| out(f.context) || !doc.dom.is_connected(f.owner));
+            let mut gone: Vec<u32> = shown.map(|f| f.context).collect();
+            let made = (0..).zip(&tree.entries);
+            let made = made.filter(|(_, e)| e.parent == Some(doc.context) && e.owner.is_none());
+            gone.extend(made.map(|(c, _)| c));
+            gone.sort_unstable();
+            gone.dedup();
+            gone
+        };
+        doc.frames.retain(|f| !gone.contains(&f.context));
+        for context in gone {
+            self.leave(context, env);
+            if let Some(e) = self.frames.borrow_mut().entries.get_mut(context as usize) {
                 e.parent = None;
                 e.owner = None;
                 e.name.clear();
@@ -591,7 +608,7 @@ impl Around {
     fn inside(&self, parent: &Document, f: &Frame, child: &Document) -> Self {
         let inherits = f.url.starts_with("about:");
         let base = if inherits {
-            self.base.clone()
+            self.base.as_ref().map(|b| parent.dom().base_url(b))
         } else {
             Url::parse(&f.url).ok()
         };
@@ -834,6 +851,13 @@ fn load_one(
     // `srcdoc` and `about:blank`: a document of who asked for it.
     let inherits = url.starts_with("about:");
     let asked = by.map(|(c, _)| c).or(around.client.as_ref());
+    let asked = asked.filter(|_| inherits).map(|c| Client {
+        made_at: match by {
+            Some((c, _)) => Some(c.base().clone()),
+            None => around.base.as_ref().map(|b| doc.dom().base_url(b)),
+        },
+        ..c.clone()
+    });
     let sandbox = attr("sandbox");
     // A sandbox without `allow-same-origin` (its own or an ancestor's): opaque.
     let opaque = around
@@ -876,7 +900,7 @@ fn load_one(
             .filter(|_| url == "about:srcdoc")
             .unwrap_or_default();
         commit();
-        match (env, asked, page) {
+        match (env, &asked, page) {
             (Some(env), Some(asked), Some(_)) if options.scripts => crate::load::inline(
                 &html,
                 &url,

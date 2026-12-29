@@ -11,7 +11,7 @@ documents, subresources, `fetch`, `XMLHttpRequest` and the handshakes of WebSock
 | Preload | `Net::preload` sends requests a document will make (its stylesheets and scripts from a scan before parsing, a module level, queued `fetch()`es) side by side through `Env::begin` (or `Env::fetch_all` where an environment cannot begin); each is built by the same Fetch path, and its answer serves the one later request equal to it but for cookies |
 | Headers | `Accept` per destination, `Origin`, `Referer` (strict-origin-when-cross-origin), `Sec-Fetch-Site`/`-Mode`/`-Dest`/`-User` |
 | Cookies | `SameSite=Lax` by default, `None` needs `Secure`, `__Secure-`/`__Host-` prefixes, Public Suffix List rejection, partitioned cookies (CHIPS) keyed by the top-level site, limits. Cookies import and export in Playwright's shape (`storageState`) |
-| Storage | `localStorage`/`sessionStorage` areas per origin, 5 MiB each |
+| Storage | `localStorage`/`sessionStorage` areas, 5 MiB each, per origin and, for a frame below another site, per top-level site |
 | Cache | A private RFC 9111 HTTP cache below Fetch ([`pageon_env::cache`](https://crates.io/crates/pageon-env)), partitioned like Chrome by top-level site, frame site and cross-site navigation. Fresh hits are marked `(cache)` in the log, `304` validations `(revalidated)`. Honors `Vary`, `stale-while-revalidate` and `No-Vary-Search` |
 | Log | Each request with its destination, status, outcome and rejected cookies, so callers see what a page fetched and what was refused, and why |
 
