@@ -949,8 +949,7 @@ pub(crate) fn submit_form(
     };
     let name = pick(cx, "formtarget", "target");
     let target = chosen(cx, name.as_deref());
-    // Before the page has loaded, it is replaced.
-    let replace = !cx.st().milestones.loaded();
+    let replace = super::navigation::early(cx);
     if method == "post" {
         let enctype = pick(cx, "formenctype", "enctype")
             .map(|e| e.to_ascii_lowercase())

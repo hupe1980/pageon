@@ -38,6 +38,7 @@ pub use watchdog::forked;
 
 pub use dom::editing::Clip;
 pub use dom::input::{Button, ClickKind, DragKind, Dragged, Mods, agent_chord, chord, key_name};
+pub use dom::navigation_timing::Milestones;
 pub use dom::scroll::{Amount, Scroller, Wheeled};
 pub use dom::session::{Arrival, HistoryOp, Place};
 pub use dom::validation::Blocked;

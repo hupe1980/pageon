@@ -19,6 +19,16 @@ pub struct Milestones {
 }
 
 impl Milestones {
+    /// Of a document that loaded before scripts could run in it.
+    pub fn passed() -> Self {
+        Self {
+            interactive: FIRST,
+            content: [FIRST; 2],
+            complete: FIRST,
+            load: [FIRST; 2],
+        }
+    }
+
     /// Whether the document has loaded, with what ran for `load`.
     pub(crate) fn loaded(&self) -> bool {
         self.load[1] > 0.0

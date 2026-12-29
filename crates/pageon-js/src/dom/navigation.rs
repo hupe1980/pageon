@@ -145,6 +145,14 @@ pub(crate) fn leave(cx: &mut Cx<'_, '_, '_>, request: NavRequest, by: By) {
     }
 }
 
+/// Whether the document has not loaded yet and nobody acts in it: where it goes then takes its
+/// place in the history.
+pub(crate) fn early(cx: &Cx<'_, '_, '_>) -> bool {
+    let now = crate::dom::events::now(cx);
+    let st = cx.st();
+    !st.milestones.loaded() && !st.history.activated(now)
+}
+
 /// Sends a form, as a browser does in a task of its own; the last one of a document wins.
 pub(crate) fn submit(cx: &mut Cx<'_, '_, '_>, request: NavRequest, by: By) {
     // Nobody could tell the difference.

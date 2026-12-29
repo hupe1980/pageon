@@ -776,11 +776,7 @@ pub mod location {
 
     /// Goes to `url`; a document that has not loaded yet is replaced, unless a user acts.
     fn go(cx: &mut Cx<'_, '_, '_>, url: &str) {
-        let now = crate::dom::events::now(cx);
-        let early = {
-            let st = cx.st();
-            !st.milestones.loaded() && !st.history.activated(now)
-        };
+        let early = crate::dom::navigation::early(cx);
         crate::dom::input::navigate(cx, url, early, Default::default());
     }
 

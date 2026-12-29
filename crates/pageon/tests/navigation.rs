@@ -289,3 +289,22 @@ fn the_history_hides_typed_secrets() {
         "{urls:?}"
     );
 }
+
+/// Pages without scripts have a history as others do.
+#[test]
+fn back_from_a_form_returns_to_it() {
+    let form =
+        "<form action=/session method=post><input name=q value=1><button>Send</button></form>";
+    let s = Session::new(Replay::new(site(vec![
+        html(TOP, "<a href=/login>Sign in</a>"),
+        html("https://a.test/login", form),
+        ex("POST", "https://a.test/session", 200, &[], "<h1>Hello</h1>"),
+        html("https://a.test/login", form),
+    ])));
+    let mut tab = open(&s);
+    click(&mut tab, "link", "Sign in");
+    click(&mut tab, "button", "Send");
+    assert_eq!(tab.url(), "https://a.test/session");
+    act(&mut tab, "back");
+    assert_eq!(tab.url(), "https://a.test/login");
+}

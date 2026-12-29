@@ -43,7 +43,7 @@ check('pushState of a function is a DataCloneError', throws(() => history.pushSt
 check('pushState of a DOM node is a DataCloneError', throws(() => history.pushState(document.body, ''), 'DataCloneError'));
 check('PopStateEvent constructor', new PopStateEvent('popstate', { state: 5 }).state === 5);
 check('PopStateEvent hasUAVisualTransition', new PopStateEvent('popstate').hasUAVisualTransition === false);
-check('no Navigation API', !('navigation' in window));
+check('navigation has the current entry', navigation.currentEntry.url === location.href);
 
 // ----- matchMedia -----
 const mql = matchMedia('(min-width: 600px)');

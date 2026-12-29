@@ -673,6 +673,7 @@ pub(crate) fn start_live(
         let mut st = r.st.borrow_mut();
         st.stylesheets.clone_from(&doc.stylesheets);
         st.ready_state = "complete";
+        st.milestones = pageon_js::Milestones::passed();
         st.mutations += 1;
     }
     Ok(crate::LiveDoc {
