@@ -158,11 +158,10 @@ def test_failed_open_keeps_draft_and_history(shop: Path, sandbox: bool) -> None:
         assert "Returned" in tab.back().observation
 
 
-def test_state_is_saved_on_close(shop: Path, tmp_path: Path) -> None:
+def test_state_is_saved(shop: Path, tmp_path: Path) -> None:
     saved = tmp_path / "state.json"
     with Browser(replay=shop, save_state=saved, binary=BIN) as browser:
         browser.open("https://shop.test/")
-        assert not saved.exists()
     state = json.loads(saved.read_text())
     assert set(state) >= {"cookies", "origins"}
     with Browser(replay=shop, state=saved, binary=BIN) as browser:

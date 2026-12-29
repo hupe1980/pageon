@@ -658,7 +658,7 @@ pub struct SlabEntry {
     /// The wrappers, once created: one per world.
     pub wrappers: Vec<(u32, v8::Global<v8::Object>)>,
     /// Its place is used again when no script holds the wrapper, which is not kept here any
-    /// more ([`crate::dom::event_memory`]).
+    /// more (`dom::event_memory`).
     pub watched: bool,
 }
 
@@ -1161,7 +1161,7 @@ pub struct Shared {
     /// Realms made while a script ran (an `about:blank` frame's), with their contexts and
     /// registry keys: the engine adopts them after the task.
     pub adopted: Vec<(v8::Global<v8::Context>, Rc<Realm>, u32)>,
-    /// V8 is to tell which events no script holds any more ([`crate::dom::event_memory`]).
+    /// V8 is to tell which events no script holds any more (`dom::event_memory`).
     pub drop_events: bool,
     /// `<iframe>`s a script inserted that get an `about:blank` document: (realm, element).
     pub blank_frames: Vec<(usize, NodeId)>,

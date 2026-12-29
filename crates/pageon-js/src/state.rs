@@ -315,13 +315,16 @@ const MAX_MADE: f64 = 9_007_199_254_740_992.0;
 
 type Indexed = (u32, KeyPath, bool);
 
+/// A record as the store takes it: its key, its value and its keys in the indexes.
+type Entry = (KeyBytes, KeyBytes, Vec<(u32, KeyBytes)>);
+
 fn record_in<'s>(
     scope: &mut v8::PinScope<'s, '_>,
     tools: &Tools<'s>,
     r: &RecordState,
     path: Option<&KeyPath>,
     indexes: &[Indexed],
-) -> Option<(KeyBytes, KeyBytes, Vec<(u32, KeyBytes)>)> {
+) -> Option<Entry> {
     let value = unpack(scope, tools, r.value.as_ref(), r.value_encoded.as_ref())?;
     let key = match path {
         Some(p) => find(scope, tools, value, p)?,
