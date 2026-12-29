@@ -900,28 +900,38 @@ impl Engine {
     }
 
     /// Tells the document where it is in the tab's history.
-    pub fn set_history(&mut self, realm: usize, index: u32, length: u32) {
+    pub fn set_history(&mut self, realm: usize, places: Vec<Rc<crate::Place>>, index: usize) {
+        if let Some(r) = self.realm(realm) {
+            r.st.borrow_mut().history.set(places, index);
+        }
+    }
+
+    /// Tells a new document, before its scripts run, where in the tab's history it is and how
+    /// the tab came to it.
+    pub fn arrive(
+        &mut self,
+        realm: usize,
+        at: &(Vec<Rc<crate::Place>>, usize),
+        by: Option<crate::Arrival>,
+    ) {
         if let Some(r) = self.realm(realm) {
             let mut st = r.st.borrow_mut();
-            st.history.index = index;
-            st.history.length = length;
+            let mut places = at.0.clone();
+            Rc::make_mut(&mut places[at.1]).url = st.url.clone();
+            st.history.set(places, at.1);
+            st.history.arrival = by;
         }
     }
 
-    /// The document's current history state and `scrollRestoration` (manual: true).
-    pub fn history_state(&self, realm: usize) -> (Option<crate::dom::session::State>, bool) {
-        self.realm(realm).map_or((None, false), |r| {
-            let st = r.st.borrow();
-            (st.history.state.clone(), st.history.manual_scroll)
-        })
-    }
-
-    /// Sets the state of a document restored from history (a cross-document traversal), before
-    /// its scripts read it.
-    pub fn set_history_state(&mut self, realm: usize, state: Option<crate::dom::session::State>) {
-        if let Some(r) = self.realm(realm) {
-            r.st.borrow_mut().history.state = state;
-        }
+    /// Fires `navigate` for a move of the tab to entry `index`, asked for by the agent
+    /// (`forced`: the page cannot stop it) or by the page. Whether the tab goes there.
+    pub fn may_traverse(&mut self, realm: usize, index: usize, forced: bool) -> bool {
+        let mut goes = true;
+        let _ = self.input(realm, "navigate", |cx| {
+            goes = crate::dom::navigation::traverse(cx, index, forced);
+            Ok(())
+        });
+        goes
     }
 
     /// Moves the document to one of its own history entries: URL, state, `popstate` and
@@ -930,15 +940,17 @@ impl Engine {
     pub fn restore_history(
         &mut self,
         realm: usize,
-        entry: (&str, Option<crate::dom::session::State>),
-        (index, length): (u32, u32),
-        scroll: Option<(f64, f64)>,
+        places: Vec<Rc<crate::Place>>,
+        index: usize,
+        scroll: (f64, f64),
     ) {
-        let (url, state) = entry;
         let _ = self.input(realm, "popstate", |cx| {
-            crate::dom::session::restore(cx, url, state, index, length)?;
-            if let Some((x, y)) = scroll {
-                crate::dom::scroll::set(cx, Scroller::Viewport, x, y);
+            cx.st().history.scroll = Some(scroll);
+            crate::dom::session::restore(cx, places, index)?;
+            // What takes the move over scrolls when it is done.
+            let manual = cx.st().history.manual_scroll;
+            if !manual && !crate::dom::navigation::scrolls(cx) {
+                crate::dom::navigation::restore_scroll(cx);
             }
             Ok(())
         });
@@ -1195,7 +1207,9 @@ impl Engine {
             return false;
         }
         let (_, fired) = self.guarded(|e| {
-            e.with_cx(realm, |cx| crate::dom::input::navigate(cx, url, true));
+            e.with_cx(realm, |cx| {
+                crate::dom::input::navigate(cx, url, true, Default::default())
+            });
         });
         self.terminated(fired, "navigation");
         true

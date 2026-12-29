@@ -222,6 +222,23 @@
       Object.defineProperty(nav, n, { get() { return load()[n]; }, enumerable: true, configurable: true });
     }
   }
+  // The Navigation API: loaded on first use (see dom/navigation.rs).
+  if (globalThis.Document) {
+    const names = ['Navigation', 'NavigationHistoryEntry', 'NavigationTransition', 'NavigationActivation',
+      'NavigateEvent', 'NavigationPrecommitController', 'NavigationDestination',
+      'NavigationCurrentEntryChangeEvent', 'navigation'];
+    const keep = (n, value) => Object.defineProperty(globalThis, n, n === 'navigation'
+      ? { get: () => value, set: (v) => Object.defineProperty(globalThis, n, { value: v, writable: true, enumerable: true, configurable: true }), enumerable: true, configurable: true }
+      : { value, writable: true, configurable: true });
+    const load = () => {
+      const all = host.navigation();
+      for (const n of names) keep(n, all[n]);
+      return all;
+    };
+    for (const n of names) {
+      Object.defineProperty(globalThis, n, { get: () => load()[n], set: (v) => { load(); globalThis[n] = v; }, enumerable: n === 'navigation', configurable: true });
+    }
+  }
   // IndexedDB: loaded on first use (see indexeddb.rs).
   {
     let idb = null;

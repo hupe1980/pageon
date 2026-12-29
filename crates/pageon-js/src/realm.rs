@@ -378,6 +378,10 @@ pub struct NavRequest {
     /// What a `blob:` address of the document's origin stood for when it asked: the page may
     /// revoke the address right after.
     pub object: Option<Rc<pageon_net::Object>>,
+    /// The current entry's address again (`location.reload()`): the entry stays.
+    pub reload: bool,
+    /// The state for `navigation` that the new entry gets.
+    pub shared: Option<crate::dom::session::State>,
 }
 
 impl NavRequest {
@@ -391,6 +395,8 @@ impl NavRequest {
             replace,
             form: false,
             object: None,
+            reload: false,
+            shared: None,
         }
     }
 }
@@ -908,6 +914,10 @@ pub struct State {
     pub import_map: crate::modules::ImportMap,
     /// The session history as this document sees it, and its requests for the tab.
     pub history: crate::dom::session::HistoryState,
+    /// The script side of `navigation`, once the page used it.
+    pub navigation_script: Option<Value>,
+    /// A form that is sent in a task of its own, and whether a user sent it.
+    pub(crate) planned: Option<(NavRequest, crate::dom::navigation::By, bool)>,
     /// `MediaQueryList`s (slab ids), re-evaluated when the viewport changes.
     pub media_lists: Vec<u32>,
     /// The viewport the media query lists were last evaluated at.
@@ -928,6 +938,8 @@ pub struct State {
     pub closed: bool,
     /// The document is being left: it goes nowhere, opens nothing and asks nobody.
     pub leaving: bool,
+    /// What runs is the default of a user's click.
+    pub by_user: bool,
     /// Another document is about to take its place.
     pub hidden: bool,
 }

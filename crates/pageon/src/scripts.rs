@@ -383,9 +383,9 @@ fn realm(
             .borrow_mut()
             .set_frame(realm, p.frames.clone(), context);
     }
-    engine
-        .borrow_mut()
-        .set_history_state(realm, start.history.cloned());
+    if let Some((at, by)) = &start.history {
+        engine.borrow_mut().arrive(realm, at, by.cloned());
+    }
     Ok((engine, realm))
 }
 

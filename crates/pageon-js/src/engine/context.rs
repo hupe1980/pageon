@@ -355,6 +355,10 @@ pub(crate) fn fill_seam(scope: &mut v8::PinScope<'_, '_>, global: v8::Local<'_, 
         ("platform", v8::Function::new(scope, platform_load)),
         ("geometry", v8::Function::new(scope, geometry_load)),
         (
+            "navigation",
+            v8::Function::new(scope, crate::dom::navigation::load),
+        ),
+        (
             "services",
             v8::Function::new(scope, crate::dom::services::load),
         ),
@@ -408,6 +412,9 @@ pub(crate) fn seam_refs(out: &mut Vec<v8::ExternalReference>) {
             function: geometry_load.map_fn_to(),
         },
         R {
+            function: crate::dom::navigation::load.map_fn_to(),
+        },
+        R {
             function: crate::dom::services::load.map_fn_to(),
         },
         R {
@@ -435,6 +442,7 @@ pub(crate) fn new_realm(
         id,
         dom,
         st: RefCell::new(State {
+            history: crate::dom::session::HistoryState::new(id, cfg.url.clone()),
             url: cfg.url,
             origin: cfg.origin,
             wrappers: Default::default(),
@@ -534,7 +542,9 @@ pub(crate) fn new_realm(
             focus_seq: 0,
             modules: Vec::new(),
             import_map: Default::default(),
-            history: Default::default(),
+            navigation_script: None,
+            planned: None,
+            by_user: false,
             media_lists: Vec::new(),
             media_viewport: None,
             resize_observers: Vec::new(),

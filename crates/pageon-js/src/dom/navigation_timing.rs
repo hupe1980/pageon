@@ -18,8 +18,24 @@ pub struct Milestones {
     load: [f64; 2],
 }
 
+impl Milestones {
+    /// Whether the document has loaded, with what ran for `load`.
+    pub(crate) fn loaded(&self) -> bool {
+        self.load[1] > 0.0
+    }
+}
+
 /// The clock's first step after the origin, at the resolution browsers show.
 const FIRST: f64 = 0.1;
+
+/// How the document came to be shown, in Navigation Timing's words.
+fn came_by(cx: &Cx<'_, '_, '_>) -> &'static str {
+    match cx.st().history.arrival.as_ref().map(|a| a.kind) {
+        Some("reload") => "reload",
+        Some("traverse") => "back_forward",
+        _ => "navigate",
+    }
+}
 
 /// Notes a `readyState`.
 pub(crate) fn state(m: &mut Milestones, state: &str, now: f64) {
@@ -174,9 +190,12 @@ pub mod performance_timing {
 pub mod performance_navigation {
     use super::*;
 
-    /// `TYPE_NAVIGATE`.
-    pub fn get_type_(_cx: &mut Cx<'_, '_, '_>, _this: Obj) -> R<u16> {
-        Ok(0)
+    pub fn get_type_(cx: &mut Cx<'_, '_, '_>, _this: Obj) -> R<u16> {
+        Ok(match came_by(cx) {
+            "reload" => 1,
+            "back_forward" => 2,
+            _ => 0,
+        })
     }
 
     pub fn get_redirect_count(_cx: &mut Cx<'_, '_, '_>, _this: Obj) -> R<u16> {
@@ -253,8 +272,8 @@ pub mod performance_navigation_timing {
         get_load_event_end = "loadEventEnd",
     );
 
-    pub fn get_type_(_cx: &mut Cx<'_, '_, '_>, _this: Obj) -> R<String> {
-        Ok("navigate".into())
+    pub fn get_type_(cx: &mut Cx<'_, '_, '_>, _this: Obj) -> R<String> {
+        Ok(came_by(cx).into())
     }
 
     pub fn get_redirect_count(_cx: &mut Cx<'_, '_, '_>, _this: Obj) -> R<u16> {

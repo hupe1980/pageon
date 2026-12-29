@@ -143,7 +143,7 @@ pub mod window {
         ) {
             Chosen::This => {
                 if named {
-                    navigate(cx, &to, false);
+                    navigate(cx, &to, false, Default::default());
                 }
                 return Ok(Some(Obj::Window));
             }
@@ -302,7 +302,9 @@ pub mod window {
     }
 
     /// A page is loaded whole before its tasks run, so there is nothing to stop.
-    pub fn stop(_cx: &mut Cx<'_, '_, '_>, _this: Obj) -> R<()> {
+    pub fn stop(cx: &mut Cx<'_, '_, '_>, _this: Obj) -> R<()> {
+        cx.st().navigation = None;
+        crate::dom::navigation::stop(cx);
         Ok(())
     }
 
@@ -759,7 +761,7 @@ pub mod location {
             return Ok(());
         };
         f(&mut u);
-        crate::dom::input::navigate(cx, u.as_str(), false);
+        go(cx, u.as_str());
         Ok(())
     }
 
@@ -772,9 +774,19 @@ pub mod location {
         Ok(part(cx, "href"))
     }
 
+    /// Goes to `url`; a document that has not loaded yet is replaced, unless a user acts.
+    fn go(cx: &mut Cx<'_, '_, '_>, url: &str) {
+        let now = crate::dom::events::now(cx);
+        let early = {
+            let st = cx.st();
+            !st.milestones.loaded() && !st.history.activated(now)
+        };
+        crate::dom::input::navigate(cx, url, early, Default::default());
+    }
+
     pub fn set_href(cx: &mut Cx<'_, '_, '_>, _this: Obj, v: String) -> R<()> {
         let u = resolve(cx, &v)?;
-        crate::dom::input::navigate(cx, &u, false);
+        go(cx, &u);
         Ok(())
     }
 
@@ -784,13 +796,13 @@ pub mod location {
 
     pub fn replace(cx: &mut Cx<'_, '_, '_>, _this: Obj, v: String) -> R<()> {
         let u = resolve(cx, &v)?;
-        crate::dom::input::navigate(cx, &u, true);
+        crate::dom::input::navigate(cx, &u, true, Default::default());
         Ok(())
     }
 
     pub fn reload(cx: &mut Cx<'_, '_, '_>, _this: Obj) -> R<()> {
         let u = cx.st().url.clone();
-        crate::frames::leave(cx, crate::realm::NavRequest::get(u, true));
+        crate::dom::navigation::reload(cx, u);
         Ok(())
     }
 

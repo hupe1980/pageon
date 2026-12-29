@@ -72,6 +72,7 @@ All notable changes to this project are documented here. The format follows
 - `--save-state` works with `pageon mcp --http`.
 - "Export" buttons work: a file that a page makes itself and saves through a link with `download` (`blob:`, `data:`) is a download, with the name the page gives it. Before, the click ended in "the blob: scheme is not supported".
 - A page or PDF that a page makes and opens in a window or in its place (`window.open(URL.createObjectURL(…))`) opens.
+- `window.navigation`, the Navigation API of all major browsers since January 2026. Pages that route with `navigate` and `intercept()` change in place. The agent's `back` and `forward` tell the page, which cannot cancel them.
 - Pages hear that they are left: `beforeunload`, `pagehide` and `visibilitychange` fire as in Chrome 160, also when a tab closes and for frames, so drafts that a page saves at the last moment are there when the agent returns and in the saved state. `unload` does not fire, as in Chrome.
 - An outcome says when the page left behind warned of unsaved changes.
 - The `formdata` and `pageshow` events, `FormDataEvent`, `PageTransitionEvent`, and the older `initMouseEvent`, `initUIEvent` and `initKeyboardEvent`.
@@ -114,6 +115,10 @@ All notable changes to this project are documented here. The format follows
 
 ### Fixed
 
+- `back` after a jump to a `#fragment` returns to the place in the page from before the jump. Before, it stayed.
+- What a page loads after its own `history.back()` is waited for.
+- A reload keeps `history.state` and its entry, and `performance` tells a reload and a return from a new visit. Following a link to the current address adds no entry.
+- `history.replaceState` with a typed secret in the address no longer shows the secret in the tab's history.
 - `browser_view` with `kind: data` keeps to `--budget`. Before, it always had 4,000 tokens.
 - `pageon replay --help` no longer lists `--viewport` and `--dialogs`, which a replay refuses.
 - A press that moves a little inside a button clicks it. `click` goes to the nearest element that holds press and release.

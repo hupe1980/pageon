@@ -344,6 +344,7 @@ macro_rules! host {
         }
     };
 }
+pub(crate) use host;
 
 host! {
     /// The key that a value is, as bytes; `undefined` if it is none.

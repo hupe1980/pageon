@@ -328,7 +328,13 @@ pub mod event_target {
         result?;
         let canceled = |cx: &Cx<'_, '_, '_>| ev(cx, event, |e| e.canceled);
         match (active, canceled(cx)?) {
-            (Some(n), false) => crate::dom::input::activate(cx, t, n, toggled)?,
+            (Some(n), false) => {
+                let user = ev(cx, event, |e| e.trusted)?;
+                let before = std::mem::replace(&mut cx.st().by_user, user);
+                let done = crate::dom::input::activate(cx, t, n, toggled);
+                cx.st().by_user = before;
+                done?;
+            }
             (_, true) => {
                 if let Some(toggled) = toggled {
                     toggled.undo(cx);

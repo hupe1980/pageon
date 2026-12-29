@@ -23,39 +23,94 @@ pub const ACTIVATION_MS: f64 = 5000.0;
 /// Serialized state, shared between the tab's entry and the document.
 pub type State = Rc<Vec<u8>>;
 
+/// An entry of the tab's history, as its documents know it.
+#[derive(Debug, Clone, Default)]
+pub struct Place {
+    /// Its URL.
+    pub url: String,
+    /// Names the entry, also after its document was loaded again or replaced
+    /// (`NavigationHistoryEntry.key`).
+    pub key: String,
+    /// Names what the entry holds (`NavigationHistoryEntry.id`).
+    pub id: String,
+    /// The number of its document in the tab.
+    pub doc: u64,
+    /// `history.state`.
+    pub state: Option<State>,
+    /// `NavigationHistoryEntry.getState()`.
+    pub shared: Option<State>,
+}
+
+impl Place {
+    /// Entry `n` of document `doc`. The names are counted, so that a replay gives the same.
+    pub fn new(url: String, doc: u64, n: u64) -> Self {
+        let name = |k: u64| {
+            format!(
+                "{:08x}-{:04x}-4000-8000-{k:012x}",
+                doc >> 16 & 0xffff_ffff,
+                doc & 0xffff
+            )
+        };
+        Self {
+            url,
+            key: name(2 * n),
+            id: name(2 * n + 1),
+            doc,
+            ..Self::default()
+        }
+    }
+}
+
+/// How a document came to be shown (`navigation.activation`).
+#[derive(Debug, Clone)]
+pub struct Arrival {
+    /// The entry the tab showed before.
+    pub from: Rc<Place>,
+    /// `push`, `replace`, `reload` or `traverse`.
+    pub kind: &'static str,
+}
+
 /// What a page asked of the tab's history during a task.
 #[derive(Debug, Clone)]
 pub enum HistoryOp {
     /// A new entry of this document (`pushState`, a fragment navigation).
     Push {
-        /// The entry's URL.
-        url: String,
-        /// Its state.
-        state: Option<State>,
+        /// The entry.
+        place: Rc<Place>,
+        /// Where the page was scrolled at the entry it left.
+        scroll: (f64, f64),
         /// Whether the page had a user activation (otherwise the entry it left is skippable
         /// for the agent's back and forward).
         activated: bool,
     },
     /// The current entry changed (`replaceState`, `location.replace` of a fragment).
-    Replace {
-        /// The entry's URL.
-        url: String,
-        /// Its state.
-        state: Option<State>,
-    },
+    Replace(Rc<Place>),
     /// `history.go(delta)` (`back`: -1, `forward`: 1).
-    Traverse(i32),
+    Traverse {
+        /// How many entries, from the current one.
+        delta: i32,
+        /// The `id` of the entry, instead: nothing happens once it is gone.
+        to: Option<String>,
+        /// The page heard `navigate` for it already.
+        asked: bool,
+    },
 }
 
 /// A document's view of the session history.
 #[derive(Debug)]
 pub struct HistoryState {
-    /// Entries in the tab (set by the tab, updated by this document's pushes).
-    pub length: u32,
+    /// The tab's entries (set by the tab, updated by this document's pushes); never empty.
+    pub places: Vec<Rc<Place>>,
     /// The current entry's index (likewise).
-    pub index: u32,
-    /// The current entry's serialized state.
-    pub state: Option<State>,
+    pub index: usize,
+    /// How the document came to be shown, if the tab showed another before.
+    pub arrival: Option<Arrival>,
+    /// `history.state` for a call the page was asked about, if it takes it over.
+    pub asked: Option<State>,
+    /// Entries this document made.
+    made: u64,
+    /// Where the page was scrolled at the entry it moved to, until it is restored.
+    pub scroll: Option<(f64, f64)>,
     /// `history.state` per world, deserialized once per state.
     pub cache: Vec<(u32, usize, Value)>,
     /// `scrollRestoration` is `manual`.
@@ -68,12 +123,16 @@ pub struct HistoryState {
     pub opened_window: bool,
 }
 
-impl Default for HistoryState {
-    fn default() -> Self {
+impl HistoryState {
+    /// The history of a document that is in no tab yet; `realm` names its one entry.
+    pub fn new(realm: usize, url: String) -> Self {
         Self {
-            length: 1,
+            places: vec![Rc::new(Place::new(url, 1 << 40 | realm as u64, 0))],
             index: 0,
-            state: None,
+            arrival: None,
+            asked: None,
+            made: 0,
+            scroll: None,
             cache: Vec::new(),
             manual_scroll: false,
             ops: Vec::new(),
@@ -84,6 +143,19 @@ impl Default for HistoryState {
 }
 
 impl HistoryState {
+    /// The current entry.
+    pub fn current(&self) -> &Rc<Place> {
+        &self.places[self.index.min(self.places.len() - 1)]
+    }
+
+    /// Puts the document at an entry of the tab's history.
+    pub fn set(&mut self, places: Vec<Rc<Place>>, index: usize) {
+        debug_assert!(index < places.len(), "a document is at one of the entries");
+        self.places = places;
+        self.index = index;
+        self.cache.clear();
+    }
+
     /// Whether the page has a user activation now.
     pub fn activated(&self, now: f64) -> bool {
         self.activated_at.is_some_and(|t| now - t <= ACTIVATION_MS)
@@ -104,6 +176,15 @@ impl v8::ValueSerializerImpl for Delegate {
         *self.error.borrow_mut() = Some(message.to_rust_string_lossy(scope));
         let e = v8::Exception::error(scope, message);
         scope.throw_exception(e);
+    }
+
+    fn get_shared_array_buffer_id<'s>(
+        &self,
+        _scope: &mut v8::PinScope<'s, '_>,
+        _buffer: v8::Local<'s, v8::SharedArrayBuffer>,
+    ) -> Option<u32> {
+        *self.error.borrow_mut() = Some("#<SharedArrayBuffer> could not be cloned".into());
+        None
     }
 
     // Of the DOM objects (wrappers with internal fields), blobs, files, exceptions, keys,
@@ -387,7 +468,7 @@ pub(crate) fn deserialize_in(scope: &mut v8::PinScope<'_, '_>, bytes: &[u8]) -> 
 
 /// `history.state` for this world: the current state, deserialized once per state and world.
 fn current_state(cx: &mut Cx<'_, '_, '_>) -> R<Value> {
-    let (state, world) = (cx.st().history.state.clone(), cx.world);
+    let (state, world) = (cx.st().history.current().state.clone(), cx.world);
     let Some(state) = state else {
         let n = v8::null(cx.scope);
         return Ok(cx.keep(n.into()));
@@ -414,7 +495,7 @@ fn current_state(cx: &mut Cx<'_, '_, '_>) -> R<Value> {
 
 /// Whether the document's URL may be rewritten to `target` (HTML: same origin, credentials and
 /// port; for `file:` the same path; for other schemes only the query and fragment may change).
-fn rewritable(current: &url::Url, target: &url::Url) -> bool {
+pub(crate) fn rewritable(current: &url::Url, target: &url::Url) -> bool {
     if current.scheme() != target.scheme()
         || current.username() != target.username()
         || current.password() != target.password()
@@ -459,82 +540,82 @@ fn change(cx: &mut Cx<'_, '_, '_>, data: &Value, url: Option<String>, push: bool
             ),
         ));
     }
-    let bytes = serialize(cx, data)?;
-    if bytes.len() > MAX_STATE {
-        return Err(Error::dom(
+    let state = state_of(cx, data).map_err(|e| match e {
+        Some(e) => e,
+        None => Error::dom(
             "DataCloneError",
             format!("Failed to execute '{method}' on 'History': the state is larger than 16 MiB."),
-        ));
-    }
-    let state = Some(Rc::new(bytes));
-    let activated = {
-        let t = now(cx);
-        cx.st().history.activated(t)
-    };
-    let mut st = cx.st();
-    st.url = target.to_string();
-    st.history.state.clone_from(&state);
-    st.history.cache.clear();
-    if push {
-        let next = (st.history.index + 1).min(MAX_ENTRIES - 1);
-        st.history.length = next + 1;
-        st.history.index = next;
-        st.history.ops.push(HistoryOp::Push {
-            url: target.to_string(),
-            state,
-            activated,
-        });
-    } else {
-        st.history.ops.push(HistoryOp::Replace {
-            url: target.to_string(),
-            state,
-        });
+        ),
+    })?;
+    let kind = if push { "push" } else { "replace" };
+    cx.st().history.asked = Some(state.clone());
+    if super::navigation::ask(cx, super::navigation::Ask::within(kind, target.as_str())) {
+        commit(cx, target.as_str(), Some(state), None, !push);
     }
     Ok(())
 }
 
-/// A fragment navigation: a new entry of this document, with no state.
-pub(crate) fn fragment(cx: &mut Cx<'_, '_, '_>, url: &str, replace: bool) {
-    let t = now(cx);
-    let mut st = cx.st();
-    let activated = st.history.activated(t);
-    st.history.state = None;
-    st.history.cache.clear();
-    if replace {
-        st.history.ops.push(HistoryOp::Replace {
-            url: url.into(),
-            state: None,
-        });
-    } else {
-        let next = (st.history.index + 1).min(MAX_ENTRIES - 1);
-        st.history.length = next + 1;
-        st.history.index = next;
-        st.history.ops.push(HistoryOp::Push {
-            url: url.into(),
-            state: None,
-            activated,
-        });
+/// A page's value as the state of an entry; `Err(None)` if it is too large.
+pub(crate) fn state_of(cx: &mut Cx<'_, '_, '_>, data: &Value) -> Result<State, Option<Error>> {
+    let bytes = serialize(cx, data).map_err(Some)?;
+    if bytes.len() > MAX_STATE {
+        return Err(None);
     }
+    Ok(Rc::new(bytes))
+}
+
+/// The document's address becomes `url` in place, as a new entry or in the current one.
+/// `state` is `history.state`, `shared` the state for `navigation`.
+pub(crate) fn commit(
+    cx: &mut Cx<'_, '_, '_>,
+    url: &str,
+    state: Option<State>,
+    shared: Option<State>,
+    replace: bool,
+) {
+    let t = now(cx);
+    let scroll = crate::dom::scroll::offset(cx, crate::Scroller::Viewport);
+    {
+        let mut st = cx.st();
+        st.url = url.to_string();
+        let h = &mut st.history;
+        h.cache.clear();
+        h.made += 1;
+        let before = h.current().clone();
+        let mut place = Place::new(url.to_string(), before.doc, h.made);
+        place.state = state;
+        place.shared = shared;
+        if replace {
+            place.key.clone_from(&before.key);
+            let (place, i) = (Rc::new(place), h.index);
+            h.places[i] = place.clone();
+            h.ops.push(HistoryOp::Replace(place));
+        } else {
+            let (place, activated) = (Rc::new(place), h.activated(t));
+            h.places.truncate(h.index + 1);
+            h.places.push(place.clone());
+            if h.places.len() > MAX_ENTRIES as usize {
+                h.places.remove(0);
+            }
+            h.index = h.places.len() - 1;
+            h.ops.push(HistoryOp::Push {
+                place,
+                scroll,
+                activated,
+            });
+        }
+    }
+    super::navigation::moved(cx, if replace { "replace" } else { "push" });
 }
 
 /// Moves this document to one of its entries (the tab's same-document traversal): its URL and
 /// state, then `popstate` with the state, and `hashchange` if only the fragment changed.
-pub(crate) fn restore(
-    cx: &mut Cx<'_, '_, '_>,
-    url: &str,
-    state: Option<State>,
-    index: u32,
-    length: u32,
-) -> R<()> {
-    let old = std::mem::replace(&mut cx.st().url, url.to_string());
-    {
-        let mut st = cx.st();
-        st.history.state = state;
-        st.history.cache.clear();
-        st.history.index = index;
-        st.history.length = length;
-    }
-    moved(cx, &old, url)
+pub(crate) fn restore(cx: &mut Cx<'_, '_, '_>, places: Vec<Rc<Place>>, index: usize) -> R<()> {
+    let url = places[index].url.clone();
+    let old = std::mem::replace(&mut cx.st().url, url.clone());
+    cx.st().history.set(places, index);
+    super::navigation::moved(cx, "traverse");
+    moved(cx, &old, &url)
 }
 
 /// The document moved to another of its entries: `popstate` now, and `hashchange` in a task
@@ -626,7 +707,7 @@ pub mod history {
     use super::*;
 
     pub fn get_length(cx: &mut Cx<'_, '_, '_>, _this: Obj) -> R<u32> {
-        Ok(cx.st().history.length)
+        Ok(u32::try_from(cx.st().history.places.len()).unwrap_or(MAX_ENTRIES))
     }
 
     pub fn get_scroll_restoration(cx: &mut Cx<'_, '_, '_>, _this: Obj) -> R<String> {
@@ -655,9 +736,13 @@ pub mod history {
     pub fn go(cx: &mut Cx<'_, '_, '_>, _this: Obj, delta: i32) -> R<()> {
         if delta == 0 {
             let url = cx.st().url.clone();
-            crate::frames::leave(cx, crate::realm::NavRequest::get(url, true));
+            crate::dom::navigation::reload(cx, url);
         } else {
-            cx.st().history.ops.push(HistoryOp::Traverse(delta));
+            cx.st().history.ops.push(HistoryOp::Traverse {
+                delta,
+                to: None,
+                asked: false,
+            });
         }
         Ok(())
     }

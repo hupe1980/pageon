@@ -30,6 +30,7 @@ mod inner_text;
 pub(crate) mod input;
 pub(crate) mod internals;
 pub(crate) mod intersection;
+pub(crate) mod navigation;
 pub(crate) mod navigation_timing;
 pub(crate) mod net;
 mod nodes;

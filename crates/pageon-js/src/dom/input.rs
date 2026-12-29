@@ -10,6 +10,7 @@ use pageon_net::csp::{Code, Pass};
 
 use crate::cv::{Cx, Obj, R};
 use crate::dom::event_target::{dispatch, fire, move_focus};
+use crate::dom::navigation::{Ask, By};
 use crate::dom::pointer;
 use crate::generated::Iface;
 use crate::realm::{EventData, InputData, NavRequest, Slot, Target};
@@ -737,10 +738,22 @@ fn follow_link(cx: &mut Cx<'_, '_, '_>, link: NodeId, href: &str, target: Option
     let Some(url) = base_url(cx).and_then(|b| b.join(href).ok()) else {
         return;
     };
-    if let Some(name) = attr(cx, link, "download")
-        && crate::frames::save(cx, &url, &name)
-    {
-        return;
+    let by = By {
+        source: Some(link),
+        ..By::default()
+    };
+    if let Some(name) = attr(cx, link, "download") {
+        let ask = Ask {
+            download: Some(name.clone()),
+            ..Ask::by("push", url.as_str(), &by)
+        };
+        if !super::navigation::ask(cx, ask) {
+            return;
+        }
+        if crate::frames::save(cx, &url, &name) {
+            super::navigation::stop(cx);
+            return;
+        }
     }
     let mods = cx.st().mods;
     let new_tab = mods.ctrl || mods.meta || mods.shift || cx.st().button == Button::Middle;
@@ -755,7 +768,7 @@ fn follow_link(cx: &mut Cx<'_, '_, '_>, link: NodeId, href: &str, target: Option
         (_, Chosen::Frame(to)) => {
             crate::frames::go(cx, to, NavRequest::get(url.to_string(), false));
         }
-        (_, Chosen::This) => navigate(cx, url.as_str(), false),
+        (_, Chosen::This) => navigate(cx, url.as_str(), false, by),
     }
 }
 
@@ -840,19 +853,36 @@ fn run_javascript_url(cx: &mut Cx<'_, '_, '_>, code: &str) {
 
 /// Asks for a navigation of this document (the last request of a task wins). A change of the
 /// fragment only is handled in place (`popstate`, then `hashchange` in a task).
-pub(crate) fn navigate(cx: &mut Cx<'_, '_, '_>, url: &str, replace: bool) {
+pub(crate) fn navigate(cx: &mut Cx<'_, '_, '_>, url: &str, replace: bool, by: By) {
     let current = cx.st().url.clone();
+    let replace = replace || (current == url && !by.push);
     if let (Ok(a), Ok(b)) = (url::Url::parse(&current), url::Url::parse(url))
         && b.fragment().is_some()
         && a[..url::Position::AfterQuery] == b[..url::Position::AfterQuery]
     {
-        cx.st().url = url.to_string();
-        crate::dom::session::fragment(cx, url, replace);
+        let kind = if replace { "replace" } else { "push" };
+        cx.st().history.asked = None;
+        let ask = Ask {
+            same: true,
+            hash: current != url,
+            ..Ask::by(kind, url, &by)
+        };
+        if !super::navigation::ask(cx, ask) {
+            return;
+        }
+        let shared = by
+            .shared
+            .unwrap_or_else(|| cx.st().history.current().shared.clone());
+        crate::dom::session::commit(cx, url, None, shared, replace);
         let _ = crate::dom::session::moved(cx, &current, url);
         crate::dom::scroll::to_fragment(cx, b.fragment().unwrap_or_default());
         return;
     }
-    crate::frames::leave(cx, NavRequest::get(url.to_string(), replace));
+    let request = NavRequest {
+        shared: by.shared.clone().flatten(),
+        ..NavRequest::get(url.to_string(), replace)
+    };
+    super::navigation::leave(cx, request, by);
 }
 
 /// Submits a form (`submitter` is the button, if any). `event`: fire `submit` first, which can
@@ -919,6 +949,8 @@ pub(crate) fn submit_form(
     };
     let name = pick(cx, "formtarget", "target");
     let target = chosen(cx, name.as_deref());
+    // Before the page has loaded, it is replaced.
+    let replace = !cx.st().milestones.loaded();
     if method == "post" {
         let enctype = pick(cx, "formenctype", "enctype")
             .map(|e| e.to_ascii_lowercase())
@@ -932,24 +964,31 @@ pub(crate) fn submit_form(
             )
         };
         let post = NavRequest {
-            url: url.to_string(),
             method: "POST".into(),
             body,
             content_type: Some(ct),
-            replace: false,
             form: true,
-            object: None,
+            ..NavRequest::get(url.to_string(), replace)
         };
-        send(cx, form, target, post, name.as_deref());
+        let by = By {
+            source: Some(submitter.unwrap_or(form)),
+            form: Some(entries),
+            ..By::default()
+        };
+        send(cx, form, target, post, name.as_deref(), by);
         return Ok(());
     }
     let query = crate::dom::urls::serialize_entries(&entries);
     url.set_query(Some(&query));
     let request = NavRequest {
         form: true,
-        ..NavRequest::get(url.to_string(), false)
+        ..NavRequest::get(url.to_string(), replace)
     };
-    send(cx, form, target, request, name.as_deref());
+    let by = By {
+        source: Some(submitter.unwrap_or(form)),
+        ..By::default()
+    };
+    send(cx, form, target, request, name.as_deref(), by);
     Ok(())
 }
 
@@ -960,11 +999,12 @@ fn send(
     to: Chosen,
     request: NavRequest,
     name: Option<&str>,
+    by: By,
 ) {
     match to {
         Chosen::Window => open(cx, form, request, name),
         Chosen::Frame(to) => crate::frames::go(cx, to, request),
-        Chosen::This => crate::frames::leave(cx, request),
+        Chosen::This => super::navigation::submit(cx, request, by),
     }
 }
 

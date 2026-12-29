@@ -276,7 +276,7 @@ impl<'s, E: Env> Tab<'s, E> {
                 let Some(i) = next else {
                     return Err(ActionError::NoHistory(action.to_string()));
                 };
-                self.traverse_to(i, true, out)
+                self.traverse_to(i, By::Agent, out)
             }
             Action::Resize(window) => {
                 self.options.viewport = *window;
@@ -980,11 +980,7 @@ impl<'s, E: Env> Tab<'s, E> {
             (None, Some(nav)) => (self.doc.client.clone(), nav),
             (None, None) => return Ok(()),
         };
-        let mode = if nav.replace {
-            History::Replace
-        } else {
-            History::Push
-        };
+        let mode = mode_of(&nav);
         self.navigate(initiator.as_ref(), &nav, mode, out)
     }
 

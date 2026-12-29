@@ -77,8 +77,8 @@ pub struct Tab<'s, E: Env> {
     index: usize,
     /// The current document's number (entries with it traverse in place).
     doc_seq: u64,
-    /// History requests being applied (a page answering traversals with traversals is cut).
-    history_depth: u32,
+    /// The page's history calls are being applied.
+    moving: bool,
     pub(crate) episode: Episode,
     downloads: Vec<Download>,
     opened: Outcome,
@@ -324,7 +324,12 @@ impl<'s, E: Env> Tab<'s, E> {
             n.prefer_markdown = options.prefer_markdown;
             n.take_log();
         }
+        let at = (
+            vec![Rc::new(pageon_js::Place::new(input.to_string(), 1, 0))],
+            0,
+        );
         let start = Start {
+            history: Some((&at, None)),
             keep: true,
             initiator,
             place: Some(&place),
@@ -362,16 +367,19 @@ impl<'s, E: Env> Tab<'s, E> {
         };
         crate::policy::note_withheld(&mut doc.held, &requests);
         doc.requests = requests;
+        let (mut places, _) = at;
+        let mut first = places.swap_remove(0);
+        Rc::make_mut(&mut first).url.clone_from(&doc.final_url);
         let mut tab = Self {
             session,
             place,
             pending: None,
             cause: None,
             options,
-            history: vec![Entry::new(doc.final_url.clone(), 1)],
+            history: vec![Entry::new(first)],
             index: 0,
             doc_seq: 1,
-            history_depth: 0,
+            moving: false,
             doc,
             episode: Episode::new(Budget::o200k(4000), Mode::Diff),
             downloads: Vec::new(),
@@ -544,11 +552,7 @@ impl<'s, E: Env> Tab<'s, E> {
         let nav = sent
             .request
             .unwrap_or_else(|| NavRequest::get(self.doc.final_url.clone(), true));
-        let mode = if nav.replace {
-            History::Replace
-        } else {
-            History::Push
-        };
+        let mode = mode_of(&nav);
         self.navigate(Some(&sent.client), &nav, mode, out)
     }
 
@@ -884,7 +888,10 @@ impl<'s, E: Env> Tab<'s, E> {
     /// The history of this tab, and the index of the current entry.
     pub fn history(&self) -> (Vec<String>, usize) {
         (
-            self.history.iter().map(|e| e.url.clone()).collect(),
+            self.history
+                .iter()
+                .map(|e| self.redact(e.place.url.clone()))
+                .collect(),
             self.index,
         )
     }
