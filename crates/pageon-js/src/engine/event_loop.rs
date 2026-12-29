@@ -75,6 +75,9 @@ pub(super) fn notify(cx: &mut Cx<'_, '_, '_>, render_now: bool) {
         if render {
             cx.realm.measure_frames(false);
         }
+        if render {
+            crate::dom::autofocus::deliver(cx);
+        }
         let window = crate::frames::deliver_resize(cx);
         let scrolled = crate::dom::scroll::deliver(cx);
         let media = crate::dom::platform::deliver_media(cx);
@@ -435,18 +438,16 @@ impl Engine {
     /// due in it: the clock moves to the next frame (when within `deadline`), as a browser
     /// renders at its next frame. Whether any ran.
     pub(super) fn render(&mut self, deadline: f64) -> bool {
-        use crate::dom::intersection::frame_of;
         let due: Vec<usize> = {
             let mut sh = self.shared.borrow_mut();
             if sh.render_due.is_empty() {
                 return false;
             }
-            let frame = frame_of(sh.now);
+            let frame = sh.frame_at(sh.now);
             let this_frame = sh
                 .next_task()
-                .is_some_and(|(k, _)| frame_of(k.0 as f64 / 1000.0) <= frame);
-            // The next frame starts at frame * 1000 / 60 ms (frames count from 1).
-            let next = frame as f64 * 1000.0 / 60.0;
+                .is_some_and(|(k, _)| sh.frame_at(k.0 as f64 / 1000.0) <= frame);
+            let next = sh.frame_start(frame + 1);
             if this_frame {
                 return false;
             }

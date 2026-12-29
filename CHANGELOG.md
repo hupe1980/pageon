@@ -77,6 +77,9 @@ All notable changes to this project are documented here. The format follows
 - Pages hear that they are left: `beforeunload`, `pagehide` and `visibilitychange` fire as in Chrome 160, also when a tab closes and for frames, so drafts that a page saves at the last moment are there when the agent returns and in the saved state. `unload` does not fire, as in Chrome.
 - An outcome says when the page left behind warned of unsaved changes.
 - The `formdata` and `pageshow` events, `FormDataEvent`, `PageTransitionEvent`, and the older `initMouseEvent`, `initUIEvent` and `initKeyboardEvent`.
+- A page that asks for the focus with `autofocus` gets it as it opens, with and without scripts, so the view names the field and `press` goes there. Frames of other sites cannot take it.
+- `document.activeElement` is the `<iframe>` when the focus is in a frame, also one of another site.
+- `CompressionStream` and `DecompressionStream` (`gzip`, `deflate`, `deflate-raw`, `brotli`), so pages can unpack their data. A document may unpack 512 MiB.
 
 ### Changed
 
@@ -189,6 +192,7 @@ All notable changes to this project are documented here. The format follows
 - `new MouseEvent('click', {view: window})` works. Before, it threw and ended the script.
 - A link with `download` to a file of its site saves the file. Before, the tab left the page.
 - Two labels that name each other no longer end the page process.
+- Animation frames run after the rendering update of the same frame. Before, their order with `IntersectionObserver` and `ResizeObserver` could depend on the time of day at which a page opened.
 
 ## [0.15.0] - 2026-12-27
 

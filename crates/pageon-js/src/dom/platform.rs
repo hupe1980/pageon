@@ -296,7 +296,7 @@ fn bytes_of(cx: &mut Cx<'_, '_, '_>, v: &Value) -> R<Vec<u8>> {
     ))
 }
 
-fn uint8_array<'s>(cx: &mut Cx<'_, 's, '_>, bytes: Vec<u8>) -> v8::Local<'s, v8::Value> {
+pub(crate) fn uint8_array<'s>(cx: &mut Cx<'_, 's, '_>, bytes: Vec<u8>) -> v8::Local<'s, v8::Value> {
     let len = bytes.len();
     let store = v8::ArrayBuffer::new_backing_store_from_vec(bytes).make_shared();
     let ab = v8::ArrayBuffer::with_backing_store(cx.scope, &store);

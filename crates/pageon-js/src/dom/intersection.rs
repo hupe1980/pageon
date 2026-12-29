@@ -341,17 +341,12 @@ fn evaluate(
     (e, index)
 }
 
-/// The frame (1/60 s) of a virtual time in milliseconds (frame 0 is never a last update's).
-pub(crate) fn frame_of(now: f64) -> u64 {
-    (now * 60.0 / 1000.0) as u64 + 1
-}
-
 /// Whether observers that read the layout (intersection, resize) may run now: in the first
 /// update of a frame of the virtual clock, as browsers observe when they render (`now_anyway`:
 /// the event loop's update at the frame's end). Tasks later in the frame leave theirs due.
 pub(crate) fn rendering(cx: &Cx<'_, '_, '_>, now_anyway: bool) -> bool {
     let sh = cx.realm.shared.borrow();
-    now_anyway || frame_of(sh.now) != sh.frame
+    now_anyway || sh.frame_at(sh.now) != sh.frame
 }
 
 /// Leaves this document's rendering update for the end of the frame.
@@ -385,7 +380,7 @@ pub(crate) fn defer_others(cx: &Cx<'_, '_, '_>) {
 pub(crate) fn rendered(cx: &Cx<'_, '_, '_>) {
     let realm = cx.realm.id;
     let mut sh = cx.realm.shared.borrow_mut();
-    sh.frame = frame_of(sh.now);
+    sh.frame = sh.frame_at(sh.now);
     sh.render_due.remove(&realm);
 }
 

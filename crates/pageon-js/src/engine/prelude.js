@@ -298,14 +298,45 @@
       }
       get encoding() { return 'utf-8'; }
     }
-    streams = { ...m, TextDecoderStream, TextEncoderStream };
+    // A stream whose native coder ends with the data, or with the first error.
+    const pair = Symbol();
+    const coding = (format, unpack, name) => {
+      const id = host.coder(`${format}`, unpack);
+      if (id === undefined) throw new TypeError(`Failed to construct '${name}': Unsupported compression format: '${format}'`);
+      const give = (c, [bytes, error]) => {
+        if (bytes) c.enqueue(bytes);
+        if (error) throw new TypeError(error);
+      };
+      return new m.TransformStream({
+        transform(chunk, c) { give(c, host.code(id, chunk)); },
+        flush(c) { give(c, host.code(id)); },
+      });
+    };
+    class CompressionStream {
+      constructor(format) { this[pair] = coding(format, false, 'CompressionStream'); }
+      get readable() { return this[pair].readable; }
+      get writable() { return this[pair].writable; }
+    }
+    class DecompressionStream {
+      constructor(format) { this[pair] = coding(format, true, 'DecompressionStream'); }
+      get readable() { return this[pair].readable; }
+      get writable() { return this[pair].writable; }
+    }
+    for (const c of [CompressionStream, DecompressionStream]) {
+      Object.defineProperty(c.prototype, Symbol.toStringTag, { value: c.name, configurable: true });
+      for (const k of ['readable', 'writable']) {
+        Object.defineProperty(c.prototype, k, { enumerable: true });
+      }
+    }
+    streams = { ...m, TextDecoderStream, TextEncoderStream, CompressionStream, DecompressionStream };
     return streams;
   };
   const names = ['ReadableStream', 'ReadableStreamDefaultReader', 'ReadableStreamBYOBReader',
     'ReadableStreamDefaultController', 'ReadableByteStreamController', 'ReadableStreamBYOBRequest',
     'WritableStream', 'WritableStreamDefaultWriter', 'WritableStreamDefaultController',
     'TransformStream', 'TransformStreamDefaultController', 'ByteLengthQueuingStrategy',
-    'CountQueuingStrategy', 'TextDecoderStream', 'TextEncoderStream'];
+    'CountQueuingStrategy', 'TextDecoderStream', 'TextEncoderStream', 'CompressionStream',
+    'DecompressionStream'];
   const settle = (n, v) => Object.defineProperty(globalThis, n, { value: v, writable: true, configurable: true });
   for (const n of names) {
     Object.defineProperty(globalThis, n, {

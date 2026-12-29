@@ -723,8 +723,8 @@ pub mod animation_frame_provider {
 
     pub fn request_animation_frame(cx: &mut Cx<'_, '_, '_>, _this: Obj, cb: Value) -> R<u32> {
         let mut sh = cx.realm.shared.borrow_mut();
-        let elapsed = sh.now - sh.origin;
-        let delay = 16.0 - elapsed.rem_euclid(16.0);
+        let next = sh.frame_at(sh.now) + 1;
+        let delay = sh.frame_start(next) - sh.now;
         let t = Timer {
             id: 0,
             realm: cx.realm.id,

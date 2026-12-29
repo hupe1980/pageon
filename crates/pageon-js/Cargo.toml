@@ -45,6 +45,8 @@ rsa = { version = "0.10", default-features = false, features = ["encoding", "pkc
 sha1 = { version = "0.11", default-features = false, features = ["oid"] }
 sha2 = { version = "0.11", default-features = false, features = ["oid"] }
 ghash = "0.6"
+flate2 = "1"
+brotli = { version = "9", default-features = false, features = ["std"] }
 
 [dev-dependencies]
 pageon-dom.workspace = true

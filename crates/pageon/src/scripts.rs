@@ -678,6 +678,7 @@ pub(crate) fn start_live(
         st.stylesheets.clone_from(&doc.stylesheets);
         st.ready_state = "complete";
         st.milestones = pageon_js::Milestones::passed();
+        st.autofocus.done = true;
         st.mutations += 1;
     }
     Ok(crate::LiveDoc {

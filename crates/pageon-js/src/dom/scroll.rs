@@ -225,20 +225,33 @@ pub enum Amount {
 /// Chromium's paging fraction.
 const PAGE: f64 = 0.875;
 
+fn decoded(fragment: &str) -> std::borrow::Cow<'_, str> {
+    percent_encoding::percent_decode_str(fragment).decode_utf8_lossy()
+}
+
+/// Whether a fragment names the start of the page.
+fn top_of_page(fragment: &str) -> bool {
+    fragment.is_empty() || decoded(fragment).eq_ignore_ascii_case("top")
+}
+
+/// The element a URL fragment names: the one with that `id`, else the first `<a name>`.
+pub fn fragment_target(dom: &pageon_dom::Dom, fragment: &str) -> Option<NodeId> {
+    if top_of_page(fragment) {
+        return None;
+    }
+    let (root, name) = (dom.root(), decoded(fragment));
+    dom.find_by_id(root, &name)
+        .or_else(|| dom.find_by_name(root, &name, |n| n.is_html("a")))
+}
+
 /// Scrolls to a URL fragment, as HTML's "scroll to the fragment": the element with that `id`,
 /// else the first `<a name>` with it, to the top; the empty fragment and `top` to the start.
 pub(crate) fn to_fragment(cx: &Cx<'_, '_, '_>, fragment: &str) -> bool {
-    let decoded = percent_encoding::percent_decode_str(fragment).decode_utf8_lossy();
-    if decoded.is_empty() || decoded.eq_ignore_ascii_case("top") {
+    if top_of_page(fragment) {
         cx.dom_mut().point(pageon_dom::Pointed::Target, None);
         return set(cx, Scroller::Viewport, 0.0, 0.0);
     }
-    let target = {
-        let dom = cx.dom();
-        let root = dom.root();
-        dom.find_by_id(root, &decoded)
-            .or_else(|| dom.find_by_name(root, &decoded, |n| n.is_html("a")))
-    };
+    let target = fragment_target(&cx.dom(), fragment);
     cx.dom_mut().point(pageon_dom::Pointed::Target, target);
     target.is_some_and(|t| into_view(cx, t, "start", "nearest", false))
 }

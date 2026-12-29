@@ -221,7 +221,7 @@ fn member(cx: &mut Cx<'_, '_, '_>, v: &Value, name: &str) -> R<Option<Value>> {
 }
 
 /// Bytes of a `BufferSource`.
-fn bytes(cx: &mut Cx<'_, '_, '_>, v: &Value) -> R<Vec<u8>> {
+pub(super) fn bytes(cx: &mut Cx<'_, '_, '_>, v: &Value) -> R<Vec<u8>> {
     let l = cx.local(v);
     if let Ok(view) = v8::Local::<v8::ArrayBufferView>::try_from(l) {
         let mut buf = vec![0; view.byte_length()];

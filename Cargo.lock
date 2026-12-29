@@ -2523,9 +2523,11 @@ version = "0.15.0"
 dependencies = [
  "aws-lc-rs",
  "base64 0.23.1",
+ "brotli",
  "chacha20",
  "cssparser",
  "encoding_rs",
+ "flate2",
  "foldhash",
  "ghash",
  "html5ever",

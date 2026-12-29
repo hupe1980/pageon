@@ -292,6 +292,7 @@ pub(crate) fn open(
         loaded = fetch(&nav.url, env, net, options.clone(), next)?;
     }
     if let Loaded::Page(doc) = &mut loaded {
+        autofocus(doc);
         // Tools the page said are still coming (`waitForToolsUntil`) are in the first view.
         let engines: Vec<_> = page.engines.borrow().values().cloned().collect();
         let top = doc.live.as_ref().map(|l| l.engine.clone());
@@ -315,6 +316,21 @@ pub(crate) fn open(
         }
     }
     Ok(loaded)
+}
+
+/// Gives the focus to the element of a page without scripts that asks for it.
+fn autofocus(doc: &mut Document) {
+    if doc.live.is_some() || doc.dom.focused().is_some() {
+        return;
+    }
+    let named = Url::parse(&doc.final_url).ok().is_some_and(|u| {
+        u.fragment()
+            .is_some_and(|f| pageon_js::fragment_target(&doc.dom, f).is_some())
+    });
+    if !named && let Some(id) = pageon_js::autofocus(&doc.dom, &[], || doc.layout()) {
+        doc.dom.point(pageon_dom::Pointed::Focus, Some(id));
+        doc.js.focused = Some(id);
+    }
 }
 
 /// Runs a page that was parsed: its frames, its timers for the settle window. Where it goes

@@ -684,6 +684,9 @@ pub struct SlabEntry {
     pub watched: bool,
 }
 
+/// How long a frame takes (ms).
+const FRAME_MS: f64 = 16.0;
+
 /// A process-wide order of focus changes across realms (frames have their own engines).
 pub fn next_focus_seq() -> u64 {
     static SEQ: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
@@ -811,6 +814,10 @@ pub struct State {
     pub dialog_from: HashMap<NodeId, NodeId>,
     /// The images of the document and which of them have loaded.
     pub images: crate::dom::images::Images,
+    /// What asks for the focus as the document is shown.
+    pub autofocus: crate::dom::autofocus::Autofocus,
+    /// The coders of its compression streams.
+    pub coders: crate::dom::compression::Coders,
     /// `dialog.returnValue`.
     pub dialog_return: HashMap<NodeId, String>,
     /// Per media element: `(muted, volume, currentTime)` as the page set them.
@@ -1161,7 +1168,7 @@ pub struct Shared {
     /// A timer set before the current action is running: timers it sets are not the
     /// action's.
     pub uncaused: bool,
-    /// The virtual frame (1/60 s) of the last intersection update: observations are made at
+    /// The virtual frame of the last intersection update: observations are made at
     /// most once a frame, as browsers make them when they render.
     pub frame: u64,
     /// Realms whose intersection update waits for the next frame (or for the page to idle).
@@ -1297,6 +1304,18 @@ impl Shared {
             (Some(t), None) => Some((t, false)),
             (None, None) => None,
         }
+    }
+
+    /// The frame of the page's clock that holds `time`, counted from 1. Animation frames run as
+    /// a frame starts, after the rendering update that waited for it. A task is due at a whole
+    /// microsecond, so one for the start of a frame may be told a little earlier.
+    pub fn frame_at(&self, time: f64) -> u64 {
+        ((time - self.origin + 0.001) / FRAME_MS) as u64 + 1
+    }
+
+    /// When a frame starts.
+    pub fn frame_start(&self, frame: u64) -> f64 {
+        self.origin + (frame - 1) as f64 * FRAME_MS
     }
 
     /// Whether the next task is due.

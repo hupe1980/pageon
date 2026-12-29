@@ -5,6 +5,7 @@
 pub(crate) mod adopt;
 pub mod animations;
 pub(crate) mod attrs;
+pub mod autofocus;
 pub(crate) mod basics;
 pub mod blobs;
 pub(crate) mod bodies;
@@ -12,6 +13,7 @@ pub(crate) mod broadcast;
 pub mod canvas;
 pub(crate) mod collections;
 pub(crate) mod commands;
+pub mod compression;
 pub(crate) mod credentials;
 pub(crate) mod custom_elements;
 pub(crate) mod dialog;

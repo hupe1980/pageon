@@ -193,6 +193,8 @@ pub struct Going {
 /// messages waiting for delivery.
 #[derive(Debug, Default)]
 pub struct Frames {
+    /// The document in which an element took the focus last, by its context.
+    pub focused: Option<u32>,
     /// Documents by context id.
     pub entries: Vec<FrameEntry>,
     /// Messages in posting order.
@@ -246,6 +248,7 @@ impl Frames {
     /// A tree holding the top-level document.
     pub fn new(origin: &str) -> Rc<RefCell<Self>> {
         Rc::new(RefCell::new(Self {
+            focused: None,
             entries: vec![FrameEntry {
                 parent: None,
                 owner: None,
@@ -845,6 +848,25 @@ fn by_user(cx: &Cx<'_, '_, '_>) -> bool {
         sh.now - sh.origin
     };
     cx.st().history.activated(now)
+}
+
+/// An element of this document takes the focus: the documents around see it in their frame.
+pub(crate) fn focus_here(cx: &Cx<'_, '_, '_>) {
+    if let Some((frames, own)) = &cx.st().frame {
+        frames.borrow_mut().focused = Some(*own);
+    }
+}
+
+/// The `<iframe>` of this document in which the focus is, at any depth.
+pub(crate) fn focused_frame(cx: &Cx<'_, '_, '_>) -> Option<NodeId> {
+    let st = cx.st();
+    let (frames, own) = st.frame.as_ref()?;
+    let frames = frames.borrow();
+    let mut at = frames.entries.get(frames.focused? as usize)?;
+    while at.parent? != *own {
+        at = frames.entries.get(at.parent? as usize)?;
+    }
+    at.owner.filter(|&o| cx.dom().is_connected(o))
 }
 
 /// Whether this is the tab's document.

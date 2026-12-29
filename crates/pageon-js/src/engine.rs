@@ -800,7 +800,9 @@ impl Engine {
                 let _ = crate::dom::event_target::fire(cx, target, ty, bubbles, false);
                 if own {
                     timing::event(cx, ty, true);
-                    if ty == "load" {
+                    if ty == "DOMContentLoaded" {
+                        crate::dom::autofocus::parsed(cx);
+                    } else {
                         timing::loaded(cx);
                         if !std::mem::replace(&mut cx.st().shown, true) {
                             let _ = crate::dom::page_transition_event::shown(cx);

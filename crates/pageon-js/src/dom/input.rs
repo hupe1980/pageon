@@ -352,38 +352,11 @@ pub fn hover(cx: &mut Cx<'_, '_, '_>, el: NodeId, point: Option<(f64, f64)>) -> 
     Ok(())
 }
 
-/// Whether an element takes focus.
+/// Whether an element takes focus when it is clicked: also one inside an editing host.
 pub(crate) fn focusable(cx: &Cx<'_, '_, '_>, id: NodeId) -> bool {
     let dom = cx.dom();
-    let Some(n) = dom.get(id) else { return false };
-    if n.attr("disabled").is_some() {
-        return false;
-    }
-    if n.attr("tabindex").is_some() || editable_host(&dom, id) {
-        return true;
-    }
-    if n.link().is_some() {
-        return true;
-    }
-    match n.local_name().unwrap_or_default() {
-        "input" => n
-            .attr("type")
-            .is_none_or(|t| !t.eq_ignore_ascii_case("hidden")),
-        "button" | "select" | "textarea" | "iframe" | "summary" => true,
-        _ => false,
-    }
-}
-
-fn editable_host(dom: &pageon_dom::Dom, id: NodeId) -> bool {
-    let mut cur = Some(id);
-    while let Some(c) = cur {
-        match dom.get(c).and_then(|n| n.attr("contenteditable")) {
-            Some(v) if v.eq_ignore_ascii_case("false") => return false,
-            Some(_) => return true,
-            None => cur = dom.parent(c),
-        }
-    }
-    false
+    super::html_or_svg_or_math_ml_element::takes_focus(&dom, id)
+        || super::editing::editing_host(&dom, id).is_some()
 }
 
 /// A full trusted click at `point` (default: the element's centre), on the topmost element
@@ -1206,7 +1179,7 @@ pub(crate) fn editable(cx: &Cx<'_, '_, '_>, el: NodeId) -> Option<bool> {
                 | "week"
         )
         .then_some(true),
-        _ => editable_host(&cx.dom(), el).then_some(false),
+        _ => super::editing::editing_host(&cx.dom(), el).map(|_| false),
     }
 }
 

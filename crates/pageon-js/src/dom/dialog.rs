@@ -68,15 +68,13 @@ pub(crate) fn show(
             })
             .collect()
     };
+    let mut inside = inside
+        .into_iter()
+        .filter(|&n| super::html_or_svg_or_math_ml_element::focusable(cx, n));
     let first = inside
-        .iter()
-        .copied()
+        .clone()
         .find(|&n| attr(cx, n, "autofocus").is_some())
-        .or_else(|| {
-            inside
-                .into_iter()
-                .find(|&n| super::html_or_svg_or_math_ml_element::focusable(cx, n))
-        });
+        .or_else(|| inside.next());
     super::event_target::move_focus(cx, first)
 }
 

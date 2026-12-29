@@ -351,6 +351,14 @@ pub(crate) fn fill_seam(scope: &mut v8::PinScope<'_, '_>, global: v8::Local<'_, 
         ("now", v8::Function::new(scope, host_now)),
         ("random", v8::Function::new(scope, host_random)),
         ("streams", v8::Function::new(scope, crate::streams::load)),
+        (
+            "coder",
+            v8::Function::new(scope, crate::dom::compression::make),
+        ),
+        (
+            "code",
+            v8::Function::new(scope, crate::dom::compression::run),
+        ),
         ("idb", v8::Function::new(scope, crate::indexeddb::load)),
         ("platform", v8::Function::new(scope, platform_load)),
         ("geometry", v8::Function::new(scope, geometry_load)),
@@ -401,6 +409,12 @@ pub(crate) fn seam_refs(out: &mut Vec<v8::ExternalReference>) {
         },
         R {
             function: crate::streams::load.map_fn_to(),
+        },
+        R {
+            function: crate::dom::compression::make.map_fn_to(),
+        },
+        R {
+            function: crate::dom::compression::run.map_fn_to(),
         },
         R {
             function: crate::indexeddb::load.map_fn_to(),
@@ -486,6 +500,8 @@ pub(crate) fn new_realm(
             reshaped: 0,
             started_scripts: Default::default(),
             images: Default::default(),
+            autofocus: Default::default(),
+            coders: Default::default(),
             force_async: Default::default(),
             inserted_scripts: Vec::new(),
             reporting: false,

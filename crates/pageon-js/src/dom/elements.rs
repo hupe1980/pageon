@@ -1132,28 +1132,28 @@ pub mod html_or_svg_or_math_ml_element {
         ))
     }
 
-    /// Whether an element can take focus without script.
-    pub(crate) fn focusable(cx: &Cx<'_, '_, '_>, id: NodeId) -> bool {
-        let dom = cx.dom();
+    /// Whether an element can take the focus.
+    pub(crate) fn takes_focus(dom: &pageon_dom::Dom, id: NodeId) -> bool {
         let Some(n) = dom.get(id) else { return false };
-        if n.attr("tabindex")
+        if pageon_dom::forms::disabled(dom, id)
+            || n.is_html("input")
+                && n.attr("type")
+                    .is_some_and(|t| t.eq_ignore_ascii_case("hidden"))
+        {
+            return false;
+        }
+        n.attr("tabindex")
             .and_then(pageon_dom::parse_integer)
             .is_some()
-        {
-            return true;
-        }
-        // An editing host takes focus.
-        if crate::dom::editing::editing_host(&dom, id) == Some(id) {
-            return true;
-        }
-        n.link().is_some()
-            || (["button", "input", "select", "textarea", "iframe", "summary"]
+            || crate::dom::editing::editing_host(dom, id) == Some(id)
+            || n.link().is_some()
+            || ["button", "input", "select", "textarea", "iframe", "summary"]
                 .iter()
                 .any(|t| n.is_html(t))
-                && n.attr("disabled").is_none()
-                && !n
-                    .attr("type")
-                    .is_some_and(|t| t.eq_ignore_ascii_case("hidden")))
+    }
+
+    pub(crate) fn focusable(cx: &Cx<'_, '_, '_>, id: NodeId) -> bool {
+        takes_focus(&cx.dom(), id)
     }
 
     pub fn get_tab_index(cx: &mut Cx<'_, '_, '_>, this: Obj) -> R<i32> {
@@ -1169,7 +1169,11 @@ pub mod html_or_svg_or_math_ml_element {
     }
 
     pub fn focus(cx: &mut Cx<'_, '_, '_>, this: Obj, _o: FocusOptions) -> R<()> {
-        let mut id = this.node()?;
+        take_focus(cx, this.node()?)
+    }
+
+    /// Gives an element the focus, if it can take it.
+    pub(crate) fn take_focus(cx: &mut Cx<'_, '_, '_>, mut id: NodeId) -> R<()> {
         // `delegatesFocus`: the host focuses the first focusable element of its shadow tree.
         let delegate = {
             let dom = cx.dom();

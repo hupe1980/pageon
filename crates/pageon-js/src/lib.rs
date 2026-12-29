@@ -36,10 +36,11 @@ pub use waited::within;
 mod watchdog;
 pub use watchdog::forked;
 
+pub use dom::autofocus::first as autofocus;
 pub use dom::editing::Clip;
 pub use dom::input::{Button, ClickKind, DragKind, Dragged, Mods, agent_chord, chord, key_name};
 pub use dom::navigation_timing::Milestones;
-pub use dom::scroll::{Amount, Scroller, Wheeled};
+pub use dom::scroll::{Amount, Scroller, Wheeled, fragment_target};
 pub use dom::session::{Arrival, HistoryAt, HistoryOp, Place, State};
 pub use dom::validation::Blocked;
 pub use dom::webmcp::{Api as ToolApi, READY_TIMEOUT_MS, ToolInfo};

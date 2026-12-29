@@ -745,6 +745,7 @@ pub mod event_target {
         }
         cx.dom_mut().point(pageon_dom::Pointed::Focus, to);
         cx.st().focus_seq = crate::realm::next_focus_seq();
+        crate::frames::focus_here(cx);
         let focus_event =
             |cx: &mut Cx<'_, '_, '_>, ty: &str, bubbles: bool, related: Option<NodeId>| {
                 let data = EventData {
