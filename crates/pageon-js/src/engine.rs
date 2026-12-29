@@ -799,6 +799,9 @@ impl Engine {
                     timing::event(cx, ty, true);
                     if ty == "load" {
                         timing::loaded(cx);
+                        if !std::mem::replace(&mut cx.st().shown, true) {
+                            let _ = crate::dom::page_transition_event::shown(cx);
+                        }
                     }
                 }
             });

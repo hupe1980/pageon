@@ -64,7 +64,7 @@ pub fn write_private(path: impl AsRef<std::path::Path>, bytes: &[u8]) -> std::io
     options.open(path)?.write_all(bytes)
 }
 pub use live::Live;
-pub use media::media_type;
+pub use media::{extension, media_type};
 pub use profile::{Navigator, Platform, Profile, UaData, brand_header, chrome, chrome_brands};
 pub use record::{Completion, Exchange, Log, Recording};
 pub use redact::{REDACTED, redact_params};

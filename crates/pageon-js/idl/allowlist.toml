@@ -30,18 +30,19 @@ members = [
 members = ["constructor", "detail", "initCustomEvent"]
 
 [UIEvent]
-members = ["constructor", "view", "detail", "which"]
+members = ["constructor", "view", "detail", "which", "initUIEvent"]
 
 [MouseEvent]
 members = [
   "constructor", "screenX", "screenY", "clientX", "clientY", "ctrlKey", "shiftKey", "altKey", "metaKey",
   "button", "buttons", "relatedTarget", "pageX", "pageY", "x", "y", "offsetX", "offsetY",
+  "initMouseEvent",
 ]
 
 [KeyboardEvent]
 members = [
   "constructor", "key", "code", "location", "ctrlKey", "shiftKey", "altKey", "metaKey", "repeat",
-  "isComposing", "charCode", "keyCode", "getModifierState",
+  "isComposing", "charCode", "keyCode", "getModifierState", "initKeyboardEvent",
 ]
 
 [WheelEvent]
@@ -56,6 +57,12 @@ members = ["constructor", "relatedTarget"]
 # `agentInvoked` and `respondWith`: WebMCP's declarative API.
 [SubmitEvent]
 members = ["constructor", "submitter", "agentInvoked", "respondWith"]
+
+[FormDataEvent]
+members = ["constructor", "formData"]
+
+[PageTransitionEvent]
+members = ["constructor", "persisted"]
 
 [CompositionEvent]
 members = ["constructor", "data"]

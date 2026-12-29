@@ -218,6 +218,23 @@ pub struct Frames {
     pub sources: Vec<(u32, NodeId)>,
     /// Windows sent to another address by a document that is not in them.
     pub going: Vec<Going>,
+    /// Files that links with `download` save, until the tab takes them.
+    pub saves: Vec<Save>,
+    /// How many more there were than are kept.
+    pub saves_more: usize,
+}
+
+/// A file a link with `download` saves.
+#[derive(Debug)]
+pub struct Save {
+    /// The document the link is in: the request is its own.
+    pub client: pageon_net::Client,
+    /// The link's address.
+    pub url: url::Url,
+    /// The name the link gives the file, or nothing.
+    pub name: String,
+    /// See [`NavRequest::object`](crate::NavRequest::object).
+    pub object: Option<Rc<pageon_net::Object>>,
 }
 
 impl Frames {
@@ -249,6 +266,8 @@ impl Frames {
             others: Vec::new(),
             sources: Vec::new(),
             going: Vec::new(),
+            saves: Vec::new(),
+            saves_more: 0,
         }))
     }
 
@@ -742,8 +761,50 @@ pub(crate) fn source_set(cx: &mut Cx<'_, '_, '_>, owner: NodeId) {
     f.wants = true;
 }
 
+/// What a `blob:` address of this document's origin stands for now.
+fn object(cx: &Cx<'_, '_, '_>, url: &str) -> Option<Rc<pageon_net::Object>> {
+    if !url.starts_with("blob:") {
+        return None;
+    }
+    let st = cx.realm.st.borrow();
+    let o = st.net.borrow().object(url)?;
+    (o.origin == st.origin && !o.revoked.get()).then_some(o)
+}
+
+/// Saves the file at `url` for a link with `download`. Not for a file of another site, which
+/// the link opens like any other: only the document's own sites, and what it made itself.
+pub(crate) fn save(cx: &mut Cx<'_, '_, '_>, url: &url::Url, name: &str) -> bool {
+    let made = matches!(url.scheme(), "blob" | "data");
+    if !made && url.origin().ascii_serialization() != cx.st().origin {
+        return false;
+    }
+    if crate::dom::sandbox_blocks(cx, |s| s.downloads, "allow-downloads", "a download") {
+        return true;
+    }
+    let object = object(cx, url.as_str());
+    let save = Save {
+        client: cx.st().client.clone(),
+        url: url.clone(),
+        name: name.trim().chars().take(MAX_NAME).collect(),
+        object,
+    };
+    let (frames, _) = frame_of(cx);
+    let mut f = frames.borrow_mut();
+    if f.saves.len() < crate::MAX_PER_ACTION {
+        f.saves.push(save);
+    } else {
+        f.saves_more += 1;
+    }
+    f.wants = true;
+    true
+}
+
+/// Most characters kept of the name a link gives a file.
+const MAX_NAME: usize = 255;
+
 /// Sends this document to another address (the last request of a task wins).
-pub(crate) fn leave(cx: &mut Cx<'_, '_, '_>, request: crate::NavRequest) {
+pub(crate) fn leave(cx: &mut Cx<'_, '_, '_>, mut request: crate::NavRequest) {
+    request.object = object(cx, &request.url);
     cx.st().navigation = Some(request);
     let (frames, own) = frame_of(cx);
     if own != 0 {
@@ -753,7 +814,7 @@ pub(crate) fn leave(cx: &mut Cx<'_, '_, '_>, request: crate::NavRequest) {
 
 /// Sends the window `to` of this page, or of another tab, to another address, if this document
 /// may do that ([`may_send`]).
-pub(crate) fn go(cx: &mut Cx<'_, '_, '_>, to: u32, request: crate::NavRequest) {
+pub(crate) fn go(cx: &mut Cx<'_, '_, '_>, to: u32, mut request: crate::NavRequest) {
     // Script never runs in another document this way.
     if request.url.starts_with("javascript:") {
         return;
@@ -763,6 +824,7 @@ pub(crate) fn go(cx: &mut Cx<'_, '_, '_>, to: u32, request: crate::NavRequest) {
         leave(cx, request);
         return;
     }
+    request.object = object(cx, &request.url);
     let client = cx.st().client.clone();
     if let Some((windows, id)) = outside(cx, to) {
         let request = Some(request);
@@ -1046,6 +1108,24 @@ pub(crate) fn foreign(cx: &Cx<'_, '_, '_>, realm: u32) -> crate::cv::R<Rc<Realm>
         .get(realm as usize)
         .and_then(std::rc::Weak::upgrade)
         .ok_or_else(|| crate::cv::Error::dom("NotSupportedError", crate::cv::FOREIGN))
+}
+
+/// The window `o` of another document, as an argument.
+pub(crate) fn window_arg(cx: &mut Cx<'_, '_, '_>, o: v8::Local<'_, v8::Object>) -> Option<Obj> {
+    let (frames, _) = frame_of(cx);
+    let context = match crate::realm::of_global(cx.scope, o) {
+        Some(realm) => {
+            let engine = cx.realm.shared.borrow().engine;
+            let at = (frames.borrow().entries.iter())
+                .position(|e| e.engine == engine && e.realm == Some(realm))?;
+            u32::try_from(at).ok()?
+        }
+        None => holder_context(cx.scope, o)?,
+    };
+    let known = wrap(cx, context, Part::Window);
+    known
+        .strict_equals(o.into())
+        .then_some(Obj::Frame(context, Part::Window))
 }
 
 /// What `Obj::Frame` stands for, as this realm and world see it.
@@ -1556,10 +1636,11 @@ fn send(
 /// context. Every request is reported.
 pub(crate) fn open_window(
     cx: &mut Cx<'_, '_, '_>,
-    request: crate::NavRequest,
+    mut request: crate::NavRequest,
     name: &str,
     opener: bool,
 ) -> Option<u32> {
+    request.object = object(cx, &request.url);
     let frames = frame_of(cx).0;
     let now = {
         let sh = cx.realm.shared.borrow();
@@ -1938,7 +2019,9 @@ pub(crate) mod window {
     pub fn go(cx: &mut Cx<'_, '_, '_>, context: u32, url: String) {
         if let Some((windows, id)) = outside(cx, context) {
             let client = cx.st().client.clone();
-            let request = Some(crate::NavRequest::get(url, false));
+            let mut request = crate::NavRequest::get(url, false);
+            request.object = super::object(cx, &request.url);
+            let request = Some(request);
             windows.borrow_mut().send(id, Sent { client, request });
         }
     }

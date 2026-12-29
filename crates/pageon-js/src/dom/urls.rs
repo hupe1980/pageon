@@ -353,6 +353,25 @@ pub mod url_search_params {
     }
 }
 
+/// The entries of a form as its page wants them: listeners of `formdata` may change them.
+/// `None` while this form is already making a list.
+pub(crate) fn entry_list(
+    cx: &mut Cx<'_, '_, '_>,
+    form: NodeId,
+    submitter: Option<NodeId>,
+) -> R<Option<Vec<(String, crate::dom::blobs::Entry)>>> {
+    if cx.st().listing.contains(&form) {
+        return Ok(None);
+    }
+    let list = form_entries(cx, form, submitter)?;
+    let data = cx.alloc(Iface::FormData, Slot::FormData(list));
+    cx.st().listing.push(form);
+    let fired = crate::dom::form_data_event::fire(cx, form, data);
+    cx.st().listing.retain(|&f| f != form);
+    fired?;
+    form_data::with(cx, data, |l| Some(l.clone()))
+}
+
 /// The entries a form submits: named, enabled controls (checkboxes and radios only when
 /// checked; no file inputs or buttons unless the button is the submitter).
 pub(crate) fn form_entries(
@@ -491,7 +510,7 @@ pub mod form_data {
     use super::*;
     use crate::dom::blobs::{Entry, blob_of, wrap};
 
-    fn with<T>(
+    pub(super) fn with<T>(
         cx: &Cx<'_, '_, '_>,
         this: Obj,
         f: impl FnOnce(&mut Vec<(String, Entry)>) -> T,
@@ -510,7 +529,9 @@ pub mod form_data {
         let list = match form {
             Some(f) => {
                 let s = submitter.map(Obj::node).transpose()?;
-                form_entries(cx, f.node()?, s)?
+                entry_list(cx, f.node()?, s)?.ok_or_else(|| {
+                    Error::dom("InvalidStateError", "The form is constructing entry list.")
+                })?
             }
             None => Vec::new(),
         };

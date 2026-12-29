@@ -70,6 +70,9 @@ All notable changes to this project are documented here. The format follows
 - `BroadcastChannel` between frames, workers and tabs, `storage` events, `navigator.locks`, `cookieStore`, `navigator.storage` and the `QuotaExceededError` class. A sign-out in one of the agent's tabs reaches the others.
 - `--save-state` and `--state` hold the site's databases (IndexedDB) too, in Playwright's format: a sign-in with Firebase lasts. A warning names what the format has no place for.
 - `--save-state` works with `pageon mcp --http`.
+- "Export" buttons work: a file that a page makes itself and saves through a link with `download` (`blob:`, `data:`) is a download, with the name the page gives it. Before, the click ended in "the blob: scheme is not supported".
+- A page or PDF that a page makes and opens in a window or in its place (`window.open(URL.createObjectURL(…))`) opens.
+- The `formdata` and `pageshow` events, `FormDataEvent`, `PageTransitionEvent`, and the older `initMouseEvent`, `initUIEvent` and `initKeyboardEvent`.
 
 ### Changed
 
@@ -174,6 +177,10 @@ All notable changes to this project are documented here. The format follows
 - The memory of an event is used again when no script holds it. A page that makes 300,000 events takes 60 MiB instead of 425.
 - `postMessage`, `structuredClone` and databases take `ImageData`, `DOMRect` and `CryptoKey`.
 - A listener object with a `handleEvent` that throws or is no function reports the error.
+- A click that a script dispatches acts like `click()`: it follows links, ticks boxes, presses buttons and opens `<summary>`. Before, only its listeners ran.
+- `new MouseEvent('click', {view: window})` works. Before, it threw and ended the script.
+- A link with `download` to a file of its site saves the file. Before, the tab left the page.
+- Two labels that name each other no longer end the page process.
 
 ## [0.15.0] - 2026-12-27
 

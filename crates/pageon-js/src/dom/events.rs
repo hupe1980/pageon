@@ -256,11 +256,33 @@ pub mod event_target {
             (e.ty.clone(), e.bubbles, e.composed, e.related)
         })?;
         let path = path(cx, t, &ty, composed, related);
+        // A click acts through the first element of the path that has an activation behaviour,
+        // whoever dispatched it.
+        let click = ty == "click" && is_mouse(cx, event);
+        let active = path
+            .iter()
+            .enumerate()
+            .filter(|(i, (_, at))| click && (*i == 0 || *at || bubbles))
+            .find_map(|(_, (t, _))| match t {
+                Target::Node(n) if crate::dom::input::activates(cx, *n) => Some(*n),
+                _ => None,
+            });
+        let toggled = active.and_then(|n| crate::dom::input::toggle(cx, n));
         ev_mut(cx, event, |e| {
             e.dispatching = true;
             e.target = Some(t);
             e.path = path.iter().map(|(t, _)| *t).collect();
         })?;
+        // What is in a shadow tree is not told once the event is over.
+        let secret = {
+            let dom = cx.dom();
+            let last = path.iter().rev().find(|(_, at)| *at).map(|(t, _)| *t);
+            dom.has_shadow()
+                && [last, related]
+                    .into_iter()
+                    .flatten()
+                    .any(|t| matches!(t, Target::Node(n) if dom.host(dom.root_of(n)).is_some()))
+        };
         let capture = path.iter().rev().map(|&(t, at)| (t, at, true));
         let bubble = path
             .iter()
@@ -277,7 +299,15 @@ pub mod event_target {
                 (false, true) => 1,
                 (false, false) => 3,
             };
-            let before = cx.st().event.replace(event);
+            let before = cx.st().event;
+            // `window.event` does not show what happens in a shadow tree.
+            let hidden = matches!(cur, Target::Node(n) if {
+                let dom = cx.dom();
+                dom.has_shadow() && dom.host(dom.root_of(n)).is_some()
+            });
+            if !hidden {
+                cx.st().event = Some(event);
+            }
             result = invoke(cx, cur, event, &ty, phase, capture);
             cx.st().event = before;
             if result.is_err() {
@@ -290,9 +320,32 @@ pub mod event_target {
             e.stop_immediate = false;
             e.phase = 0;
             e.current = None;
+            if secret {
+                e.target = None;
+                e.related = None;
+            }
         })?;
         result?;
-        Ok(!ev(cx, event, |e| e.canceled)?)
+        let canceled = |cx: &Cx<'_, '_, '_>| ev(cx, event, |e| e.canceled);
+        match (active, canceled(cx)?) {
+            (Some(n), false) => crate::dom::input::activate(cx, t, n, toggled)?,
+            (_, true) => {
+                if let Some(toggled) = toggled {
+                    toggled.undo(cx);
+                }
+            }
+            _ => {}
+        }
+        Ok(!canceled(cx)?)
+    }
+
+    pub(super) fn is_mouse(cx: &Cx<'_, '_, '_>, event: Obj) -> bool {
+        let st = cx.st();
+        event
+            .slab()
+            .ok()
+            .and_then(|id| st.slab.get(id as usize))
+            .is_some_and(|e| e.iface.is_a(Iface::MouseEvent))
     }
 
     fn invoke(
@@ -334,7 +387,8 @@ pub mod event_target {
             }
         }
         for l in listeners {
-            if l.removed.get() {
+            // A listener may remove another, or the frame that this document is in.
+            if l.removed.get() || !crate::frames::active(&cx.realm) {
                 continue;
             }
             if let Some(w) = l.handler {
@@ -615,43 +669,16 @@ pub mod event_target {
         click_with(cx, el, false, (0.0, 0.0))
     }
 
-    /// A click event at `point` (trusted when the engine dispatches it), with checkbox/radio
-    /// pre-activation and, unless cancelled, the activation behaviour (links, forms, labels).
+    /// A click event at `point` (trusted when the engine dispatches it). A disabled control
+    /// gets none.
     pub fn click_with(
         cx: &mut Cx<'_, '_, '_>,
         el: NodeId,
         trusted: bool,
         point: (f64, f64),
     ) -> R<()> {
-        let (checkbox, radio) = {
-            let dom = cx.dom();
-            let n = dom.get(el);
-            let ty = n
-                .filter(|n| n.is_html("input"))
-                .and_then(|n| n.attr("type"))
-                .map(str::to_ascii_lowercase);
-            if pageon_dom::forms::disabled(&dom, el) {
-                return Ok(());
-            }
-            (
-                ty.as_deref() == Some("checkbox"),
-                ty.as_deref() == Some("radio"),
-            )
-        };
-        let before = crate::dom::html_input_element::checked(cx, el);
-        // The radio this click unchecks (a cancelled click checks it again).
-        let was = (radio && !before).then(|| {
-            let dom = cx.dom();
-            pageon_dom::forms::radio_group(&dom, el)
-                .into_iter()
-                .find(|&r| pageon_dom::forms::checked(&dom, r))
-        });
-        let mixed = checkbox && cx.dom().control(el).is_some_and(|c| c.indeterminate);
-        if checkbox {
-            crate::dom::html_input_element::set_checked_state(cx, el, !before);
-            cx.dom_mut().control_mut(el).indeterminate = false;
-        } else if radio {
-            crate::dom::html_input_element::set_checked_state(cx, el, true);
+        if pageon_dom::forms::disabled(&cx.dom(), el) {
+            return Ok(());
         }
         // A trusted click's count and modifiers are the input action's.
         let (detail, mods) = if trusted {
@@ -668,6 +695,7 @@ pub mod event_target {
             initialized: true,
             trusted,
             time: now(cx),
+            view: Some(Obj::Window),
             ui_detail: detail,
             input: InputData {
                 button: (0, 0),
@@ -680,20 +708,7 @@ pub mod event_target {
             ..EventData::default()
         };
         let e = cx.alloc(Iface::MouseEvent, Slot::Event(Box::new(data)));
-        let ok = dispatch(cx, Target::Node(el), e)?;
-        if !ok && (checkbox || radio) {
-            crate::dom::html_input_element::set_checked_state(cx, el, before);
-            cx.dom_mut().control_mut(el).indeterminate = mixed;
-            if let Some(Some(was)) = was {
-                crate::dom::html_input_element::set_checked_state(cx, was, true);
-            }
-        } else if (checkbox || radio && !before) && cx.dom().is_connected(el) {
-            fire(cx, Target::Node(el), "input", true, false)?;
-            fire(cx, Target::Node(el), "change", true, false)?;
-        }
-        if ok {
-            crate::dom::input::activate(cx, el)?;
-        }
+        dispatch(cx, Target::Node(el), e)?;
         Ok(())
     }
 
@@ -927,7 +942,11 @@ pub mod custom_event {
         detail: Value,
     ) -> R<()> {
         super::event::init_event(cx, this, ty, bubbles, cancelable)?;
-        ev_mut(cx, this, |e| e.detail = Some(detail))
+        ev_mut(cx, this, |e| {
+            if !e.dispatching {
+                e.detail = Some(detail);
+            }
+        })
     }
 }
 
@@ -946,11 +965,37 @@ pub mod ui_event {
             },
         );
         data.ui_detail = init.detail;
+        data.view = init.view;
+        data.input.legacy.1 = init.which;
         Ok(cx.alloc(Iface::UIEvent, Slot::Event(Box::new(data))))
     }
 
-    pub fn get_view(_cx: &mut Cx<'_, '_, '_>, _this: Obj) -> R<Option<Obj>> {
-        Ok(Some(Obj::Window))
+    /// The window of an event of the engine; what a script gave its own.
+    pub fn get_view(cx: &mut Cx<'_, '_, '_>, this: Obj) -> R<Option<Obj>> {
+        ev(
+            cx,
+            this,
+            |e| if e.trusted { Some(Obj::Window) } else { e.view },
+        )
+    }
+
+    #[allow(clippy::too_many_arguments)] // As the standard has them.
+    pub fn init_ui_event(
+        cx: &mut Cx<'_, '_, '_>,
+        this: Obj,
+        ty: String,
+        bubbles: bool,
+        cancelable: bool,
+        view: Option<Obj>,
+        detail: i32,
+    ) -> R<()> {
+        super::event::init_event(cx, this, ty, bubbles, cancelable)?;
+        ev_mut(cx, this, |e| {
+            if !e.dispatching {
+                e.view = view;
+                e.ui_detail = detail;
+            }
+        })
     }
 
     pub fn get_detail(cx: &mut Cx<'_, '_, '_>, this: Obj) -> R<i32> {
@@ -958,11 +1003,12 @@ pub mod ui_event {
     }
 
     pub fn get_which(cx: &mut Cx<'_, '_, '_>, this: Obj) -> R<u32> {
+        let mouse = super::event_target::is_mouse(cx, this);
         ev(cx, this, |e| {
-            if e.input.legacy.1 != 0 {
-                e.input.legacy.1
-            } else {
+            if mouse {
                 u32::try_from(e.input.button.0 + 1).unwrap_or(0)
+            } else {
+                e.input.legacy.1
             }
         })
     }
@@ -1017,6 +1063,44 @@ pub mod mouse_event {
         Ok(cx.alloc(Iface::MouseEvent, Slot::Event(Box::new(data))))
     }
 
+    #[allow(clippy::too_many_arguments)] // As the standard has them.
+    pub fn init_mouse_event(
+        cx: &mut Cx<'_, '_, '_>,
+        this: Obj,
+        ty: String,
+        bubbles: bool,
+        cancelable: bool,
+        view: Option<Obj>,
+        detail: i32,
+        screen_x: i32,
+        screen_y: i32,
+        client_x: i32,
+        client_y: i32,
+        ctrl: bool,
+        alt: bool,
+        shift: bool,
+        meta: bool,
+        button: i16,
+        related_target: Option<Obj>,
+    ) -> R<()> {
+        super::ui_event::init_ui_event(cx, this, ty, bubbles, cancelable, view, detail)?;
+        let page_offset = page_offset(cx, view.is_some());
+        let related = related(related_target);
+        ev_mut(cx, this, |e| {
+            if !e.dispatching {
+                e.input = InputData {
+                    screen: (screen_x, screen_y),
+                    client: (f64::from(client_x), f64::from(client_y)),
+                    mods: (ctrl, shift, alt, meta),
+                    button: (button, 0),
+                    page_offset,
+                    ..InputData::default()
+                };
+                e.related = related;
+            }
+        })
+    }
+
     /// How far the viewport of a made event is scrolled: only an event with a `view` has one.
     pub(super) fn page_offset(cx: &Cx<'_, '_, '_>, view: bool) -> (f64, f64) {
         if view {
@@ -1038,6 +1122,7 @@ pub mod mouse_event {
             },
         );
         data.ui_detail = init.detail;
+        data.view = init.view;
         data.input = InputData {
             screen: (init.screen_x, init.screen_y),
             client: (f64::from(init.client_x), f64::from(init.client_y)),
@@ -1145,6 +1230,7 @@ pub mod wheel_event {
             },
         );
         data.ui_detail = init.detail;
+        data.view = init.view;
         data.input = InputData {
             screen: (init.screen_x, init.screen_y),
             client: (f64::from(init.client_x), f64::from(init.client_y)),
@@ -1197,7 +1283,40 @@ pub mod keyboard_event {
             legacy: (init.char_code, init.key_code),
             ..InputData::default()
         };
+        data.ui_detail = init.detail;
+        data.view = init.view;
+        if init.is_composing {
+            data.input_kind = Some(Box::new((String::new(), None, true)));
+        }
         Ok(cx.alloc(Iface::KeyboardEvent, Slot::Event(Box::new(data))))
+    }
+
+    #[allow(clippy::too_many_arguments)] // As the standard has them.
+    pub fn init_keyboard_event(
+        cx: &mut Cx<'_, '_, '_>,
+        this: Obj,
+        ty: String,
+        bubbles: bool,
+        cancelable: bool,
+        view: Option<Obj>,
+        key: String,
+        location: u32,
+        ctrl: bool,
+        alt: bool,
+        shift: bool,
+        meta: bool,
+    ) -> R<()> {
+        super::ui_event::init_ui_event(cx, this, ty, bubbles, cancelable, view, 0)?;
+        ev_mut(cx, this, |e| {
+            if !e.dispatching {
+                e.input = InputData {
+                    mods: (ctrl, shift, alt, meta),
+                    key: (key, String::new()),
+                    location,
+                    ..InputData::default()
+                };
+            }
+        })
     }
 
     pub fn get_key(cx: &mut Cx<'_, '_, '_>, this: Obj) -> R<String> {
@@ -1232,8 +1351,8 @@ pub mod keyboard_event {
         ev(cx, this, |e| e.input.repeat)
     }
 
-    pub fn get_is_composing(_cx: &mut Cx<'_, '_, '_>, _this: Obj) -> R<bool> {
-        Ok(false)
+    pub fn get_is_composing(cx: &mut Cx<'_, '_, '_>, this: Obj) -> R<bool> {
+        ev(cx, this, |e| e.input_kind.as_ref().is_some_and(|k| k.2))
     }
 
     pub fn get_char_code(cx: &mut Cx<'_, '_, '_>, this: Obj) -> R<u32> {
@@ -1395,6 +1514,7 @@ pub mod composition_event {
             },
         );
         data.ui_detail = init.detail;
+        data.view = init.view;
         data.input_kind = Some(Box::new((String::new(), Some(init.data), false)));
         Ok(cx.alloc(Iface::CompositionEvent, Slot::Event(Box::new(data))))
     }
@@ -1404,6 +1524,95 @@ pub mod composition_event {
             let kind = e.input_kind.as_ref();
             kind.and_then(|k| k.1.clone()).unwrap_or_default()
         })
+    }
+}
+
+/// `FormDataEvent`.
+pub mod form_data_event {
+    use super::*;
+    use crate::generated::FormDataEventInit;
+
+    pub fn constructor(cx: &mut Cx<'_, '_, '_>, ty: String, init: FormDataEventInit) -> R<Obj> {
+        let mut data = base(
+            cx,
+            ty,
+            &EventInit {
+                bubbles: init.bubbles,
+                cancelable: init.cancelable,
+                composed: init.composed,
+            },
+        );
+        let Some(form_data) = init.form_data else {
+            return Err(Error::Type(
+                "FormDataEvent needs a formData in its options".into(),
+            ));
+        };
+        data.form_data = Some(form_data.slab()?);
+        Ok(cx.alloc(Iface::FormDataEvent, Slot::Event(Box::new(data))))
+    }
+
+    pub fn get_form_data(cx: &mut Cx<'_, '_, '_>, this: Obj) -> R<Obj> {
+        ev(cx, this, |e| e.form_data)?
+            .map(Obj::Slab)
+            .ok_or_else(|| Error::Type("Illegal invocation".into()))
+    }
+
+    /// Lets the page change what `form` sends.
+    pub(crate) fn fire(cx: &mut Cx<'_, '_, '_>, form: NodeId, form_data: Obj) -> R<()> {
+        let data = EventData {
+            ty: "formdata".into(),
+            bubbles: true,
+            initialized: true,
+            trusted: true,
+            time: now(cx),
+            form_data: Some(form_data.slab()?),
+            ..EventData::default()
+        };
+        let e = cx.alloc(Iface::FormDataEvent, Slot::Event(Box::new(data)));
+        super::event_target::dispatch(cx, Target::Node(form), e).map(|_| ())
+    }
+}
+
+/// `PageTransitionEvent`: a page never comes back from a cache.
+pub mod page_transition_event {
+    use super::*;
+    use crate::generated::PageTransitionEventInit;
+
+    pub fn constructor(
+        cx: &mut Cx<'_, '_, '_>,
+        ty: String,
+        init: PageTransitionEventInit,
+    ) -> R<Obj> {
+        let mut data = base(
+            cx,
+            ty,
+            &EventInit {
+                bubbles: init.bubbles,
+                cancelable: init.cancelable,
+                composed: init.composed,
+            },
+        );
+        data.persisted = init.persisted;
+        Ok(cx.alloc(Iface::PageTransitionEvent, Slot::Event(Box::new(data))))
+    }
+
+    pub fn get_persisted(cx: &mut Cx<'_, '_, '_>, this: Obj) -> R<bool> {
+        ev(cx, this, |e| e.persisted)
+    }
+
+    /// `pageshow`, after `load`.
+    pub(crate) fn shown(cx: &mut Cx<'_, '_, '_>) -> R<()> {
+        let data = EventData {
+            ty: "pageshow".into(),
+            bubbles: true,
+            cancelable: true,
+            initialized: true,
+            trusted: true,
+            time: now(cx),
+            ..EventData::default()
+        };
+        let e = cx.alloc(Iface::PageTransitionEvent, Slot::Event(Box::new(data)));
+        super::event_target::dispatch(cx, Target::Window, e).map(|_| ())
     }
 }
 
@@ -1422,6 +1631,8 @@ pub mod focus_event {
             },
         );
         data.related = related(init.related_target);
+        data.ui_detail = init.detail;
+        data.view = init.view;
         Ok(cx.alloc(Iface::FocusEvent, Slot::Event(Box::new(data))))
     }
 
@@ -1447,6 +1658,7 @@ pub mod pointer_event {
             },
         );
         data.ui_detail = init.detail;
+        data.view = init.view;
         data.input = InputData {
             screen: (init.screen_x, init.screen_y),
             client: (f64::from(init.client_x), f64::from(init.client_y)),

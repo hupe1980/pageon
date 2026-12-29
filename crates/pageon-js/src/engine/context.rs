@@ -443,6 +443,8 @@ pub(crate) fn new_realm(
             slab: Vec::new(),
             free: Vec::new(),
             loose: Vec::new(),
+            listing: Vec::new(),
+            shown: false,
             image_sizes: Default::default(),
             same: Default::default(),
             window_same: Default::default(),

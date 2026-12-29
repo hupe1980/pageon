@@ -263,6 +263,8 @@ pub struct EventData {
     pub time: f64,
     /// `detail` (CustomEvent: any; UIEvent: long).
     pub detail: Option<Value>,
+    /// `UIEvent.view` of an event that a script made.
+    pub view: Option<crate::cv::Obj>,
     /// `UIEvent.detail`.
     pub ui_detail: i32,
     /// Mouse/keyboard fields.
@@ -305,11 +307,15 @@ pub struct EventData {
     pub urls: Option<Box<[String; 2]>>,
     /// `CloseEvent`: wasClean, code, reason.
     pub close: Option<Box<(bool, u16, String)>>,
+    /// `PageTransitionEvent.persisted`.
+    pub persisted: bool,
+    /// `FormDataEvent`: its `FormData` (slab id).
+    pub form_data: Option<u32>,
     /// `DragEvent`, `ClipboardEvent`, `InputEvent`: its `DataTransfer` (slab id).
     pub drag: Option<u32>,
     /// `InputEvent.getTargetRanges()`.
     pub ranges: Vec<(pageon_dom::Boundary, pageon_dom::Boundary)>,
-    /// `InputEvent`: `inputType`, `data`, `isComposing`.
+    /// `InputEvent`, `CompositionEvent`, `KeyboardEvent`: `inputType`, `data`, `isComposing`.
     pub input_kind: Option<Box<(String, Option<String>, bool)>>,
 }
 
@@ -353,7 +359,7 @@ pub struct InputData {
 
 /// A navigation a document asked for (link, form, `location`), performed by the tab after the
 /// task that asked.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone)]
 pub struct NavRequest {
     /// Absolute URL.
     pub url: String,
@@ -367,6 +373,9 @@ pub struct NavRequest {
     pub replace: bool,
     /// A form's submission.
     pub form: bool,
+    /// What a `blob:` address of the document's origin stood for when it asked: the page may
+    /// revoke the address right after.
+    pub object: Option<Rc<pageon_net::Object>>,
 }
 
 impl NavRequest {
@@ -379,6 +388,7 @@ impl NavRequest {
             content_type: None,
             replace,
             form: false,
+            object: None,
         }
     }
 }
@@ -697,6 +707,10 @@ pub struct State {
     /// Places of `slab` to use again, for events only: the places of other objects tell the
     /// order they were made in.
     pub free: Vec<u32>,
+    /// `pageshow` was fired.
+    pub shown: bool,
+    /// Forms that are making their entry list.
+    pub listing: Vec<NodeId>,
     /// Places of events made or dispatched since they were last looked at.
     pub loose: Vec<u32>,
     /// The slab entry of each `ImageData` size.

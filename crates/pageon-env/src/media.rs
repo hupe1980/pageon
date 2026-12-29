@@ -1,3 +1,13 @@
+/// The usual ending of a file of this media type, for those a page hands out.
+pub fn extension(media: &str) -> Option<&'static str> {
+    [
+        "csv", "json", "pdf", "txt", "html", "md", "xlsx", "docx", "pptx", "zip", "png", "jpg",
+        "gif", "webp", "avif", "svg", "vtt", "mp3", "wav", "mp4", "webm",
+    ]
+    .into_iter()
+    .find(|e| media_type(&format!("x.{e}")) == media)
+}
+
 /// The media type of a file by its name.
 pub fn media_type(name: &str) -> &'static str {
     let last = name.rsplit('/').next().unwrap_or_default();

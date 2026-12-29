@@ -538,83 +538,153 @@ fn click_ex_inner(
     Ok(())
 }
 
-/// The activation behaviour after a click that was not cancelled, of the clicked element or
-/// its nearest ancestor that has one.
-pub(crate) fn activate(cx: &mut Cx<'_, '_, '_>, el: NodeId) -> R<()> {
-    let mut cur = Some(el);
-    while let Some(c) = cur {
-        let href = cx.dom().get(c).and_then(|n| n.link().map(str::to_owned));
-        if let Some(href) = href {
-            follow_link(cx, c, &href, attr(cx, c, "target").as_deref());
-            return Ok(());
+/// Whether an element has an activation behaviour: what a click does unless it is cancelled.
+pub(crate) fn activates(cx: &Cx<'_, '_, '_>, el: NodeId) -> bool {
+    let dom = cx.dom();
+    dom.get(el).is_some_and(|n| {
+        n.link().is_some()
+            || n.namespace() == Some(pageon_dom::Namespace::Html)
+                && match n.local_name() {
+                    Some("button" | "input" | "label") => true,
+                    Some("summary") => dom
+                        .parent(el)
+                        .and_then(|p| dom.get(p))
+                        .is_some_and(|p| p.is_html("details")),
+                    _ => false,
+                }
+    })
+}
+
+/// A checkbox or radio button that a click has changed before its listeners run.
+pub(crate) struct Toggled {
+    el: NodeId,
+    checked: bool,
+    mixed: bool,
+    /// The radio button that was on.
+    was: Option<NodeId>,
+    /// `input` and `change` follow.
+    changed: bool,
+}
+
+/// Changes a checkbox or a radio button for a click that begins.
+pub(crate) fn toggle(cx: &mut Cx<'_, '_, '_>, el: NodeId) -> Option<Toggled> {
+    use crate::dom::html_input_element::{checked, set_checked_state};
+    let radio = match tag(cx, el).as_str() {
+        "input" => match input_type(cx, el).as_str() {
+            "checkbox" => false,
+            "radio" => true,
+            _ => return None,
+        },
+        _ => return None,
+    };
+    let before = checked(cx, el);
+    let was = if radio && !before {
+        let dom = cx.dom();
+        pageon_dom::forms::radio_group(&dom, el)
+            .into_iter()
+            .find(|&r| pageon_dom::forms::checked(&dom, r))
+    } else {
+        None
+    };
+    let mixed = !radio && cx.dom().control(el).is_some_and(|c| c.indeterminate);
+    set_checked_state(cx, el, radio || !before);
+    if !radio {
+        cx.dom_mut().control_mut(el).indeterminate = false;
+    }
+    Some(Toggled {
+        el,
+        checked: before,
+        mixed,
+        was,
+        changed: !(radio && before),
+    })
+}
+
+impl Toggled {
+    /// The click was cancelled.
+    pub(crate) fn undo(self, cx: &mut Cx<'_, '_, '_>) {
+        use crate::dom::html_input_element::set_checked_state;
+        set_checked_state(cx, self.el, self.checked);
+        cx.dom_mut().control_mut(self.el).indeterminate = self.mixed;
+        if let Some(was) = self.was {
+            set_checked_state(cx, was, true);
         }
-        let t = tag(cx, c);
-        let html = cx
-            .dom()
-            .get(c)
-            .is_some_and(|n| n.namespace() == Some(pageon_dom::Namespace::Html));
-        if html {
-            match t.as_str() {
-                "button" if !pageon_dom::forms::disabled(&cx.dom(), c) => {
-                    match (crate::dom::html_button_element::kind(cx, c), form_of(cx, c)) {
-                        ("submit", Some(form)) => {
-                            return submit_form(cx, form, Some(c), true);
-                        }
-                        ("reset", Some(form)) => return reset_form(cx, form),
-                        // In a form, a command needs `type=button`.
-                        ("button", Some(_)) if !button_type(cx, c) => return Ok(()),
-                        _ => {}
-                    }
-                    if !crate::dom::commands::invoke(cx, c)? {
-                        crate::dom::popover::invoke(cx, c)?;
-                    }
-                    return Ok(());
-                }
-                "input" if !pageon_dom::forms::disabled(&cx.dom(), c) => {
-                    match (input_type(cx, c).as_str(), form_of(cx, c)) {
-                        ("submit" | "image", Some(form)) => {
-                            return submit_form(cx, form, Some(c), true);
-                        }
-                        ("reset", Some(form)) => return reset_form(cx, form),
-                        // A file input opens the file chooser (filled by an upload).
-                        ("file", _) => cx.st().chooser = Some(c),
-                        ("button", _) => {
-                            crate::dom::popover::invoke(cx, c)?;
-                        }
-                        _ => {}
-                    }
-                    return Ok(());
-                }
-                "label" => {
-                    if let Some(control) = label_control(cx, c)
-                        && control != el
-                        && !cx.dom().ancestors(el).any(|a| a == control)
-                    {
-                        return crate::dom::event_target::click_with(
-                            cx,
-                            control,
-                            true,
-                            center(cx, control),
-                        );
-                    }
-                    return Ok(());
-                }
-                "summary" => {
-                    let parent = cx.dom().parent(c);
-                    if let Some(details) = parent.filter(|&d| tag(cx, d) == "details") {
-                        if attr(cx, details, "open").is_some() {
-                            let _ = cx.dom_mut().remove_attr(details, "open");
-                        } else {
-                            let _ = cx.dom_mut().set_attr(details, "open", "");
-                        }
-                        fire(cx, Target::Node(details), "toggle", false, false)?;
-                    }
-                    return Ok(());
+    }
+}
+
+/// What the element `c` does after a click on `target`, itself or inside it.
+pub(crate) fn activate(
+    cx: &mut Cx<'_, '_, '_>,
+    target: Target,
+    c: NodeId,
+    toggled: Option<Toggled>,
+) -> R<()> {
+    if let Some(t) = toggled {
+        if t.changed && cx.dom().is_connected(c) {
+            fire(cx, Target::Node(c), "input", true, false)?;
+            fire(cx, Target::Node(c), "change", true, false)?;
+        }
+        return Ok(());
+    }
+    let href = cx.dom().get(c).and_then(|n| n.link().map(str::to_owned));
+    if let Some(href) = href {
+        follow_link(cx, c, &href, attr(cx, c, "target").as_deref());
+        return Ok(());
+    }
+    match tag(cx, c).as_str() {
+        "button" if !pageon_dom::forms::disabled(&cx.dom(), c) => {
+            match (crate::dom::html_button_element::kind(cx, c), form_of(cx, c)) {
+                ("submit", Some(form)) => return submit_form(cx, form, Some(c), true),
+                ("reset", Some(form)) => return reset_form(cx, form),
+                // In a form, a command needs `type=button`.
+                ("button", Some(_)) if !button_type(cx, c) => return Ok(()),
+                _ => {}
+            }
+            if !crate::dom::commands::invoke(cx, c)? {
+                crate::dom::popover::invoke(cx, c)?;
+            }
+        }
+        "input" if !pageon_dom::forms::disabled(&cx.dom(), c) => {
+            match (input_type(cx, c).as_str(), form_of(cx, c)) {
+                ("submit" | "image", Some(form)) => return submit_form(cx, form, Some(c), true),
+                ("reset", Some(form)) => return reset_form(cx, form),
+                // A file input opens the file chooser (filled by an upload).
+                ("file", _) => cx.st().chooser = Some(c),
+                ("button", _) => {
+                    crate::dom::popover::invoke(cx, c)?;
                 }
                 _ => {}
             }
         }
-        cur = cx.dom().parent(c);
+        "label" => {
+            let Target::Node(el) = target else {
+                return Ok(());
+            };
+            // A click on a control inside the label is that control's.
+            let own = {
+                let dom = cx.dom();
+                std::iter::once(el)
+                    .chain(dom.ancestors(el))
+                    .take_while(|&n| n != c)
+                    .any(|n| labelable(&dom, n))
+            };
+            if !own && let Some(control) = label_control(cx, c) {
+                let at = center(cx, control);
+                return crate::dom::event_target::click_with(cx, control, true, at);
+            }
+        }
+        "summary" => {
+            let parent = cx.dom().parent(c);
+            if let Some(details) = parent.filter(|&d| tag(cx, d) == "details") {
+                if attr(cx, details, "open").is_some() {
+                    let _ = cx.dom_mut().remove_attr(details, "open");
+                } else {
+                    let _ = cx.dom_mut().set_attr(details, "open", "");
+                }
+                fire(cx, Target::Node(details), "toggle", false, false)?;
+            }
+        }
+        _ => {}
     }
     Ok(())
 }
@@ -628,22 +698,25 @@ fn button_type(cx: &Cx<'_, '_, '_>, button: NodeId) -> bool {
 fn label_control(cx: &Cx<'_, '_, '_>, label: NodeId) -> Option<NodeId> {
     let dom = cx.dom();
     if let Some(id) = dom.get(label)?.attr("for") {
-        return dom.find_by_id(dom.root(), id);
+        return dom
+            .find_by_id(dom.root_of(label), id)
+            .filter(|&n| labelable(&dom, n));
     }
     dom.traverse(label).find_map(|e| match e {
-        Edge::Enter(n)
-            if n != label
-                && dom.get(n).is_some_and(|x| {
-                    matches!(
-                        x.local_name(),
-                        Some("input" | "select" | "textarea" | "button")
-                    )
-                }) =>
-        {
-            Some(n)
-        }
+        Edge::Enter(n) if n != label && labelable(&dom, n) => Some(n),
         _ => None,
     })
+}
+
+/// Whether a `<label>` can name the element.
+fn labelable(dom: &pageon_dom::Dom, n: NodeId) -> bool {
+    dom.get(n)
+        .filter(|x| x.namespace() == Some(pageon_dom::Namespace::Html))
+        .is_some_and(|x| match x.local_name() {
+            Some("input") => !(x.attr("type")).is_some_and(|t| t.eq_ignore_ascii_case("hidden")),
+            Some("button" | "select" | "textarea" | "meter" | "output" | "progress") => true,
+            _ => pageon_dom::forms::is_form_associated(dom, n),
+        })
 }
 
 /// The form owner of a control (`form` attribute, or the nearest ancestor form).
@@ -664,6 +737,11 @@ fn follow_link(cx: &mut Cx<'_, '_, '_>, link: NodeId, href: &str, target: Option
     let Some(url) = base_url(cx).and_then(|b| b.join(href).ok()) else {
         return;
     };
+    if let Some(name) = attr(cx, link, "download")
+        && crate::frames::save(cx, &url, &name)
+    {
+        return;
+    }
     let mods = cx.st().mods;
     let new_tab = mods.ctrl || mods.meta || mods.shift || cx.st().button == Button::Middle;
     match (new_tab, chosen(cx, target)) {
@@ -785,6 +863,10 @@ pub(crate) fn submit_form(
     submitter: Option<NodeId>,
     event: bool,
 ) -> R<()> {
+    // One that is in no document sends nothing.
+    if !cx.dom().is_connected(form) {
+        return Ok(());
+    }
     // Interactive validation (HTML): unless `novalidate` or the submitter's `formnovalidate`.
     let validate = event
         && attr(cx, form, "novalidate").is_none()
@@ -832,7 +914,9 @@ pub(crate) fn submit_form(
         }
         return Ok(());
     }
-    let entries = crate::dom::urls::form_entries(cx, form, submitter)?;
+    let Some(entries) = crate::dom::urls::entry_list(cx, form, submitter)? else {
+        return Ok(());
+    };
     let name = pick(cx, "formtarget", "target");
     let target = chosen(cx, name.as_deref());
     if method == "post" {
@@ -854,6 +938,7 @@ pub(crate) fn submit_form(
             content_type: Some(ct),
             replace: false,
             form: true,
+            object: None,
         };
         send(cx, form, target, post, name.as_deref());
         return Ok(());

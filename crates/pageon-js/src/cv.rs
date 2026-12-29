@@ -719,11 +719,16 @@ pub(crate) fn unwrap_obj(
     let Ok(o) = v8::Local::<v8::Object>::try_from(v) else {
         return Err(illegal());
     };
-    if o.internal_field_count() < FIELDS {
+    if Iface::Window.is_a(iface) {
         let global = cx.scope.get_current_context().global(cx.scope);
-        if o.strict_equals(global.into()) && Iface::Window.is_a(iface) {
+        if o.strict_equals(global.into()) {
             return Ok(Obj::Window);
         }
+        if iface == Iface::Window {
+            return crate::frames::window_arg(cx, o).ok_or_else(illegal);
+        }
+    }
+    if o.internal_field_count() < FIELDS {
         return Err(illegal());
     }
     let field = |i: usize| -> Option<u32> {

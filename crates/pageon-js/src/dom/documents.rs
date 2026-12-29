@@ -489,6 +489,11 @@ pub mod document {
             "mouseevent" | "mouseevents" => Iface::MouseEvent,
             "keyboardevent" => Iface::KeyboardEvent,
             "focusevent" => Iface::FocusEvent,
+            "compositionevent" => Iface::CompositionEvent,
+            "dragevent" => Iface::DragEvent,
+            "hashchangeevent" => Iface::HashChangeEvent,
+            "messageevent" => Iface::MessageEvent,
+            "storageevent" => Iface::StorageEvent,
             _ => {
                 return Err(Error::dom(
                     "NotSupportedError",

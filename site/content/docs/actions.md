@@ -295,7 +295,9 @@ Files are uploaded by name, never by path: the operator stages each one for the 
 to (`--file cv@https://jobs.example=./cv.pdf`; `files=` in Python), and the broker hands it out
 only for the agent's own `upload` naming it. A click that opens a file chooser says so
 (`file chooser for e9 (upload e9 NAME)`). Downloads come back as handles (`download:1`, with
-the file's name, type and size) and can be uploaded again to the site they came from.
+the file's name, type and size) and can be uploaded again to the site they came from. Files that
+the page makes itself, as most "Export" buttons do, come back the same way, up to 20 files and
+128 MiB for each action.
 
 ## Drag and drop
 

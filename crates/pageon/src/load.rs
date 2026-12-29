@@ -495,10 +495,78 @@ pub(crate) fn inline(
     Ok(doc)
 }
 
+/// The file that a link with `download` saves.
+pub(crate) fn save(
+    s: &pageon_js::frames::Save,
+    env: &dyn Env,
+    net: &Rc<RefCell<Net>>,
+    options: &LoadOptions,
+) -> Result<crate::Download, String> {
+    let file = |disposition: Option<&str>, url: &Url, media: &str, bytes: Vec<u8>| {
+        let essence = media.split(';').next().unwrap_or_default();
+        let content_type = match essence.trim() {
+            "" => "application/octet-stream".into(),
+            e => e.to_ascii_lowercase(),
+        };
+        // The server's name goes before the link's, and the link's before the address's.
+        let named = raw_download_name(disposition);
+        let mut filename = match named.or_else(|| Some(s.name.clone()).filter(|n| !n.is_empty())) {
+            Some(n) => clean_name(&n),
+            None => clean_name(&url_name(url)),
+        };
+        if filename == "download"
+            && let Some(e) = pageon_env::extension(&content_type)
+        {
+            filename = format!("download.{e}");
+        }
+        crate::Download {
+            handle: String::new(),
+            url: url.to_string(),
+            filename,
+            content_type,
+            bytes,
+        }
+    };
+    match s.url.scheme() {
+        "blob" => {
+            let o = s.object.as_ref();
+            let o = o.ok_or("the page has no such blob: address")?;
+            Ok(file(None, &s.url, &o.content_type, o.bytes.to_vec()))
+        }
+        "data" => {
+            let read = pageon_net::data_url(s.url.as_str());
+            let (media, bytes) = read.ok_or("the data: address is malformed")?;
+            let mut d = file(None, &s.url, &media, bytes);
+            // Its address is its content once more.
+            d.url = "data:".into();
+            Ok(d)
+        }
+        _ => {
+            let started = env.now_ms().map_err(|e| e.to_string())?;
+            let mut req = FetchRequest::navigate(s.url.clone());
+            req.client = Some(s.client.clone());
+            req.max_redirects = options.max_redirects;
+            let answer = net.borrow_mut().fetch(env, req, started);
+            let r = answer.map_err(|e| e.to_string())?;
+            if r.status >= 400 {
+                return Err(format!("the server answered {}", r.status));
+            }
+            let media = r.header("content-type").unwrap_or_default().to_string();
+            let disposition = r.header("content-disposition").map(str::to_string);
+            Ok(file(disposition.as_deref(), &r.url, &media, r.body))
+        }
+    }
+}
+
 /// The file name of a download: `Content-Disposition`'s `filename*`/`filename`, else the URL's
-/// last path segment; without control characters or path separators, at most 120 characters.
+/// last path segment.
 fn download_name(disposition: Option<&str>, url: &Url) -> String {
-    let name: String = raw_download_name(disposition, url)
+    clean_name(&raw_download_name(disposition).unwrap_or_else(|| url_name(url)))
+}
+
+/// A file name without control characters or path separators, at most 120 characters.
+fn clean_name(name: &str) -> String {
+    let name: String = name
         .chars()
         .filter(|c| !c.is_control() && !matches!(c, '/' | '\\'))
         .take(120)
@@ -509,7 +577,7 @@ fn download_name(disposition: Option<&str>, url: &Url) -> String {
     }
 }
 
-fn raw_download_name(disposition: Option<&str>, url: &Url) -> String {
+fn raw_download_name(disposition: Option<&str>) -> Option<String> {
     let param = |name: &str| {
         disposition?.split(';').find_map(|p| {
             let (k, v) = p.split_once('=')?;
@@ -522,12 +590,12 @@ fn raw_download_name(disposition: Option<&str>, url: &Url) -> String {
         let raw = v.rsplit("''").next().unwrap_or(&v);
         return url::form_urlencoded::parse(format!("x={}", raw.replace('+', "%2B")).as_bytes())
             .next()
-            .map(|(_, v)| v.into_owned())
-            .unwrap_or_default();
+            .map(|(_, v)| v.into_owned());
     }
-    if let Some(v) = param("filename").filter(|v| !v.is_empty()) {
-        return v;
-    }
+    param("filename").filter(|v| !v.is_empty())
+}
+
+fn url_name(url: &Url) -> String {
     url.path_segments()
         .and_then(|mut s| s.next_back().map(str::to_string))
         .filter(|s| !s.is_empty())
@@ -555,8 +623,12 @@ fn fetch_now(
 ) -> Result<Loaded, LoadError> {
     let started = env.now_ms()?;
     // A frame has addresses a tab does not take (`data:`, `blob:`).
+    let made = start.initiator.and_then(|(_, nav)| nav.object.clone());
+    let made = made.filter(|_| start.parent.is_none());
     let url = match url::Url::parse(input) {
         Ok(url) if start.parent.is_some() => url,
+        // Something the page that sent the tab here made itself.
+        Ok(url) if made.is_some() => url,
         _ => to_url(input)?,
     };
     if url.scheme() == "file"
@@ -600,28 +672,22 @@ fn fetch_now(
     };
     req.max_redirects = options.max_redirects;
     // `about:blank` is an empty document, made without a request.
+    let here = |content_type: &str, body: Vec<u8>| pageon_net::Fetched {
+        kind: pageon_net::Kind::Basic,
+        status: 200,
+        status_text: "OK".into(),
+        headers: vec![("content-type".into(), content_type.to_string())],
+        body,
+        url: req.url.clone(),
+        redirected: false,
+        chain: vec![req.url.to_string()],
+    };
     let response = if let Some(d) = start.preloaded {
-        pageon_net::Fetched {
-            kind: pageon_net::Kind::Basic,
-            status: 200,
-            status_text: "OK".into(),
-            headers: vec![("content-type".into(), d.content_type.clone())],
-            body: d.bytes.clone(),
-            url: req.url.clone(),
-            redirected: false,
-            chain: vec![req.url.to_string()],
-        }
+        here(&d.content_type, d.bytes.clone())
+    } else if let Some(o) = made {
+        here(&o.content_type, o.bytes.to_vec())
     } else if req.url.as_str() == "about:blank" {
-        pageon_net::Fetched {
-            kind: pageon_net::Kind::Basic,
-            status: 200,
-            status_text: "OK".into(),
-            headers: vec![("content-type".into(), "text/html".into())],
-            body: Vec::new(),
-            url: req.url.clone(),
-            redirected: false,
-            chain: vec![req.url.to_string()],
-        }
+        here("text/html", Vec::new())
     } else {
         net.borrow_mut().fetch(env, req, started)?
     };

@@ -917,6 +917,7 @@ impl<'s, E: Env> Tab<'s, E> {
 
     /// Takes the files at the addresses of frames as downloads of the tab.
     pub(super) fn keep_files(&mut self, page: &crate::frames::Page, out: &mut Outcome) {
+        out.downloads_more += page.downloads_more.take();
         for mut d in std::mem::take(&mut *page.downloads.borrow_mut()) {
             d.handle = format!("download:{}", self.downloads.len() + 1);
             if out.downloads.len() < pageon_js::MAX_PER_ACTION {

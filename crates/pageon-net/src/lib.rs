@@ -195,6 +195,8 @@ pub struct Sandbox {
     pub top: bool,
     /// `allow-top-navigation-by-user-activation`.
     pub top_by_user: bool,
+    /// `allow-downloads`.
+    pub downloads: bool,
 }
 
 impl Sandbox {
@@ -210,6 +212,7 @@ impl Sandbox {
                 "allow-modals" => s.modals = true,
                 "allow-top-navigation" => s.top = true,
                 "allow-top-navigation-by-user-activation" => s.top_by_user = true,
+                "allow-downloads" => s.downloads = true,
                 _ => {}
             }
         }
@@ -227,6 +230,7 @@ impl Sandbox {
             modals: self.modals && o.modals,
             top: self.top && o.top,
             top_by_user: self.top_by_user && o.top_by_user,
+            downloads: self.downloads && o.downloads,
         }
     }
 }

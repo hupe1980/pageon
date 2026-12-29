@@ -20,6 +20,8 @@ pub(crate) struct Page {
     pub(crate) engines: RefCell<std::collections::BTreeMap<String, Rc<RefCell<pageon_js::Engine>>>>,
     /// Files at the addresses of frames, until the tab takes them.
     pub(crate) downloads: RefCell<Vec<crate::Download>>,
+    /// How many more there were than are kept.
+    pub(crate) downloads_more: std::cell::Cell<usize>,
     /// How many frame documents were loaded so far.
     loads: std::cell::Cell<u32>,
 }
@@ -55,6 +57,7 @@ impl Page {
             frames,
             engines: RefCell::default(),
             downloads: RefCell::default(),
+            downloads_more: std::cell::Cell::default(),
             loads: std::cell::Cell::default(),
         }
     }
@@ -387,22 +390,60 @@ impl Page {
         out
     }
 
-    /// Tells the page that its frames are sent on too often.
-    fn too_many(&self, root: &Document) {
-        if let Some(live) = &root.live {
-            live.engine.borrow_mut().report_in(
-                live.realm,
-                pageon_js::PageErrorKind::Load,
-                format!("a page loads at most {MAX_LOADS} addresses into its frames at a time"),
-                root.final_url.clone(),
-            );
+    /// Takes the files that links with `download` save. What fails is told as a page error.
+    fn save(&self, root: &Document, loading: Loading<'_>) {
+        let (saves, more) = {
+            let mut f = self.frames.borrow_mut();
+            (
+                std::mem::take(&mut f.saves),
+                std::mem::take(&mut f.saves_more),
+            )
+        };
+        self.downloads_more.set(self.downloads_more.get() + more);
+        let Some(env) = loading.env else { return };
+        for s in saves {
+            if self.downloads.borrow().len() >= pageon_js::MAX_PER_ACTION {
+                self.downloads_more.set(self.downloads_more.get() + 1);
+                continue;
+            }
+            let held: usize = self.downloads.borrow().iter().map(|d| d.bytes.len()).sum();
+            match crate::load::save(&s, env, loading.net, loading.options) {
+                Ok(d) if held + d.bytes.len() > MAX_SAVED => {
+                    let what = format!(
+                        "a link's file was not saved: one action saves at most {} MiB",
+                        MAX_SAVED >> 20
+                    );
+                    tell(root, what, d.url.chars().take(200).collect());
+                }
+                Ok(d) => self.downloads.borrow_mut().push(d),
+                Err(e) => {
+                    let url: String = s.url.as_str().chars().take(200).collect();
+                    tell(root, format!("a link's file was not saved: {e}"), url);
+                }
+            }
         }
+    }
+
+    /// Tells the page that its frames are sent on too often.
+    fn too_many(root: &Document) {
+        let what = format!("a page loads at most {MAX_LOADS} addresses into its frames at a time");
+        tell(root, what, root.final_url.clone());
     }
 
     /// Delivers the messages that wait between engines, and their answers; each engine that
     /// gets one settles within `window` ms.
     pub(crate) fn pump(&self, env: &dyn Env, window: f64) {
         self.turns(env, &mut Ends::new(), window, Vec::new());
+    }
+}
+
+/// Tells the page that something did not load.
+fn tell(root: &Document, what: String, url: String) {
+    if let Some(live) = &root.live {
+        let kind = pageon_js::PageErrorKind::Load;
+        live.engine
+            .borrow_mut()
+            .report_in(live.realm, kind, what, url);
     }
 }
 
@@ -988,6 +1029,8 @@ type Ask = Option<By>;
 const FRAME_WINDOWS: f64 = 3.0;
 /// Most frame loads of one action besides those of new frames.
 const MAX_LOADS: usize = 32;
+/// Most bytes of files that links save in one action.
+const MAX_SAVED: usize = 128 << 20;
 /// Most rounds of loading and settling after one action.
 const MAX_ROUNDS: usize = 256;
 
@@ -1028,6 +1071,7 @@ pub(crate) fn run(
             crate::tab::refresh(root);
             page.prune(root, env);
             page.show_made(root);
+            page.save(root, loading);
             if let Some(by) = page.tab_goes() {
                 went.tab = Some(by);
                 break;
@@ -1037,7 +1081,7 @@ pub(crate) fn run(
                 // The one after the last is refused, and told once.
                 if left <= 1 {
                     if left == 1 {
-                        page.too_many(root);
+                        Page::too_many(root);
                     }
                     left = 0;
                     break;
