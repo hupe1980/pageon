@@ -120,6 +120,7 @@ All notable changes to this project are documented here. The format follows
 
 ### Fixed
 
+- `getComputedStyle` answers properties that pageon does not lay out (`writingMode`, `resize`, `scrollSnapType`, `webkitLineClamp` and 64 more) with their initial value. Before, they were `undefined`, and libraries that place menus, such as Floating UI, stopped with an error. `CSS.supports` and `@supports` still say that they are not supported.
 - `back` after a jump to a `#fragment` returns to the place in the page from before the jump. Before, it stayed.
 - A page's own `history.back()` happens as soon as its script is done, not when the page has come to rest, and what the page loads for it is waited for.
 - A reload keeps `history.state` and its entry, and `performance` tells a reload and a return from a new visit. Following a link to the current address adds no entry.

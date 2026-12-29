@@ -362,8 +362,93 @@ fn read_only() -> Error {
     )
 }
 
-/// A camelCase or dashed property name as CSS spells it, if it is a property.
-pub(crate) fn css_name(name: &str) -> Option<String> {
+/// Properties that browsers have long had and pageon does not lay out, with their initial value
+/// in Chrome. Scripts read them without asking first (`getComputedStyle(e).writingMode`), so
+/// computed styles answer. Feature tests do not claim them, and young properties, which pages
+/// do ask for, are not among them.
+const NOT_LAID_OUT: &[(&str, &str)] = &[
+    ("-webkit-box-orient", "horizontal"),
+    ("-webkit-font-smoothing", "auto"),
+    ("-webkit-line-clamp", "none"),
+    ("-webkit-tap-highlight-color", "rgba(0, 0, 0, 0.18)"),
+    ("-webkit-text-stroke", "0px currentcolor"),
+    ("-webkit-text-stroke-color", "currentcolor"),
+    ("-webkit-text-stroke-width", "0px"),
+    ("-webkit-user-drag", "auto"),
+    ("-webkit-user-modify", "read-only"),
+    ("accent-color", "auto"),
+    ("break-after", "auto"),
+    ("break-before", "auto"),
+    ("break-inside", "auto"),
+    ("buffered-rendering", "auto"),
+    ("color-rendering", "auto"),
+    ("column-fill", "balance"),
+    ("column-rule", "0px none currentcolor"),
+    ("column-rule-color", "currentcolor"),
+    ("column-rule-style", "none"),
+    ("column-rule-width", "0px"),
+    ("contain-intrinsic-height", "none"),
+    ("contain-intrinsic-size", "none"),
+    ("contain-intrinsic-width", "none"),
+    ("content-visibility", "visible"),
+    ("font-palette", "normal"),
+    ("font-synthesis", "weight style small-caps"),
+    ("hyphenate-character", "auto"),
+    ("hyphens", "manual"),
+    ("image-orientation", "from-image"),
+    ("offset-anchor", "auto"),
+    ("offset-distance", "0px"),
+    ("offset-position", "normal"),
+    ("offset-rotate", "auto 0deg"),
+    ("orphans", "2"),
+    ("overflow-anchor", "auto"),
+    ("page", "auto"),
+    ("print-color-adjust", "economy"),
+    ("resize", "none"),
+    ("ruby-align", "space-around"),
+    ("ruby-position", "over"),
+    ("scroll-margin", "0px"),
+    ("scroll-margin-bottom", "0px"),
+    ("scroll-margin-left", "0px"),
+    ("scroll-margin-right", "0px"),
+    ("scroll-margin-top", "0px"),
+    ("scroll-padding", "auto"),
+    ("scroll-padding-bottom", "auto"),
+    ("scroll-padding-left", "auto"),
+    ("scroll-padding-right", "auto"),
+    ("scroll-padding-top", "auto"),
+    ("scroll-snap-align", "none"),
+    ("scroll-snap-stop", "normal"),
+    ("scroll-snap-type", "none"),
+    ("scrollbar-gutter", "auto"),
+    ("shape-image-threshold", "0"),
+    ("shape-margin", "0px"),
+    ("shape-outside", "none"),
+    ("speak", "normal"),
+    ("text-combine-upright", "none"),
+    ("text-decoration-skip-ink", "auto"),
+    ("text-emphasis", "none currentcolor"),
+    ("text-emphasis-color", "currentcolor"),
+    ("text-emphasis-position", "over"),
+    ("text-emphasis-style", "none"),
+    ("text-size-adjust", "auto"),
+    ("transform-box", "view-box"),
+    ("widows", "2"),
+    ("writing-mode", "horizontal-tb"),
+];
+
+/// The CSS name and the initial value of one of [`NOT_LAID_OUT`], by either spelling.
+pub(crate) fn initial(name: &str) -> Option<(&'static str, &'static str)> {
+    let name = dashed(name);
+    let of = |n: &str| {
+        let i = NOT_LAID_OUT.binary_search_by_key(&n, |p| p.0).ok()?;
+        Some(NOT_LAID_OUT[i])
+    };
+    of(&name).or_else(|| of(name.strip_prefix("-webkit-")?))
+}
+
+/// A camelCase or dashed property name as CSS spells one.
+fn dashed(name: &str) -> String {
     let dashed = if name.contains('-') {
         name.to_ascii_lowercase()
     } else {
@@ -379,11 +464,16 @@ pub(crate) fn css_name(name: &str) -> Option<String> {
         }
         s
     };
-    let dashed = if dashed == "css-float" {
+    if dashed == "css-float" {
         "float".to_string()
     } else {
         dashed
-    };
+    }
+}
+
+/// A camelCase or dashed property name as CSS spells it, if it is a property.
+pub(crate) fn css_name(name: &str) -> Option<String> {
+    let dashed = dashed(name);
     let known = |n: &str| style::properties::PropertyId::parse_enabled_for_all_content(n).is_ok();
     if known(&dashed) {
         return Some(dashed);
@@ -410,6 +500,20 @@ pub(crate) fn tokens(cx: &mut Cx<'_, '_, '_>, this: Obj, attr: &'static str) -> 
 
 /// The value of a property of a declaration.
 pub(crate) fn property(cx: &mut Cx<'_, '_, '_>, d: Decl, name: &str) -> String {
+    let value = known_property(cx, d, name);
+    if value.is_empty()
+        && matches!(d, Decl::Computed(..))
+        && let Some((_, initial)) = initial(name)
+    {
+        if initial.contains("currentcolor") {
+            return initial.replace("currentcolor", &known_property(cx, d, "color"));
+        }
+        return initial.into();
+    }
+    value
+}
+
+fn known_property(cx: &mut Cx<'_, '_, '_>, d: Decl, name: &str) -> String {
     match d {
         Decl::Inline(_) | Decl::Rule(..) => {
             declared(cx, d).map(|b| b.value(name)).unwrap_or_default()

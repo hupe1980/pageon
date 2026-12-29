@@ -686,7 +686,12 @@ fn style_get<'s>(
     let Some(name) = key_string(scope, key) else {
         return v8::Intercepted::kNo;
     };
-    let Some(css) = css_property(&name) else {
+    let css = css_property(&name);
+    // One pageon does not lay out: only a computed style has it.
+    let Some((css, computed)) = css
+        .map(|n| (n, false))
+        .or_else(|| super::collections::initial(&name).map(|p| (p.0.to_owned(), true)))
+    else {
         return v8::Intercepted::kNo;
     };
     let r = with_cx(
@@ -695,6 +700,9 @@ fn style_get<'s>(
         Iface::CSSStyleDeclaration,
         |cx, obj| {
             let d = super::collections::decl(cx, obj).ok()?;
+            if computed && !matches!(d, super::collections::Decl::Computed(..)) {
+                return None;
+            }
             let v = super::collections::property(cx, d, &css);
             let s = cx.str(&v);
             rv.set(v8::Local::new(&*cx.scope, s).into());
@@ -747,13 +755,20 @@ fn style_set<'s>(
 fn style_query<'s>(
     scope: &mut v8::PinScope<'s, '_>,
     key: v8::Local<'s, v8::Name>,
-    _args: v8::PropertyCallbackArguments<'s>,
+    args: v8::PropertyCallbackArguments<'s>,
     mut rv: v8::ReturnValue<v8::Integer>,
 ) -> v8::Intercepted {
     let Some(name) = key_string(scope, key) else {
         return v8::Intercepted::kNo;
     };
-    if css_property(&name).is_some() {
+    let computed = |cx: &mut Cx<'_, '_, '_>, obj| {
+        let d = super::collections::decl(cx, obj).ok()?;
+        matches!(d, super::collections::Decl::Computed(..)).then_some(())
+    };
+    if css_property(&name).is_some()
+        || super::collections::initial(&name).is_some()
+            && with_cx(scope, args.holder(), Iface::CSSStyleDeclaration, computed).is_some()
+    {
         rv.set_int32(0);
         return v8::Intercepted::kYes;
     }
