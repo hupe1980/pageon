@@ -287,9 +287,7 @@ fn build_folded(
             .rfind(|l| l.kind == LineKind::Container && LAYERS.contains(&l.role.as_str()));
         let of = over.map_or(String::new(), |l| format!(" {}", l.key));
         let n = hidden.len();
-        let text = format!(
-            "{BEHIND}{of}: {n} lines of the page, out of reach until it closes (a text view has them)"
-        );
+        let text = format!("{BEHIND}{of}: {n} lines until it closes");
         lines.push(Line::omission(BEHIND_KEY, text));
     }
     let used: HashSet<_> = lines.iter().filter_map(|line| line.landmark).collect();
