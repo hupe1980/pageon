@@ -5,12 +5,14 @@
 //! clock: it looks eight times a limit, and a task it has seen armed at nine looks in a row
 //! has run for the limit at least, and for an eighth more at most.
 
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering::SeqCst};
+use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering::SeqCst};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 /// How often the watchdog looks within one limit.
 const LOOKS: u32 = 8;
+/// After how many looks a task of a page that is left has run long enough.
+const BRIEF: u32 = 1;
 /// No task is armed.
 const IDLE: u64 = 0;
 /// The engine is gone.
@@ -30,6 +32,8 @@ pub fn forked() {
 /// with the low bit set once the watchdog has ended that task.
 struct Shared {
     state: AtomicU64,
+    /// After how many looks a task is ended.
+    looks: AtomicU32,
     /// The task waits for the network: its time stands still.
     held: AtomicBool,
     /// The watchdog is parked, or about to park.
@@ -76,6 +80,7 @@ impl Watchdog {
         let slice = limit / LOOKS;
         let shared = Arc::new(Shared {
             state: AtomicU64::new(IDLE),
+            looks: AtomicU32::new(LOOKS),
             held: AtomicBool::new(false),
             parked: AtomicBool::new(false),
             ending: Mutex::new(()),
@@ -98,6 +103,13 @@ impl Watchdog {
     /// forgotten, not dropped: there is no thread to wake.
     pub(crate) fn alive(&self) -> bool {
         self.forks == FORKS.load(SeqCst)
+    }
+
+    /// Gives the tasks from here on an eighth of the limit, or all of it again.
+    pub(crate) fn brief(&self, on: bool) {
+        self.shared
+            .looks
+            .store(if on { BRIEF } else { LOOKS }, SeqCst);
     }
 
     /// What holds the time of its tasks.
@@ -156,7 +168,7 @@ fn watch(shared: &Shared, slice: Duration, end: &impl Fn()) {
         } else {
             (seen, looks) = (state, 0);
         }
-        if looks >= LOOKS {
+        if looks >= shared.looks.load(SeqCst) {
             let ending = shared.ending.lock();
             if shared
                 .state
@@ -234,6 +246,18 @@ mod tests {
         assert_eq!(ended.load(SeqCst), 0);
         until_ended(&ended);
         assert!(w.disarm(armed));
+    }
+
+    #[test]
+    fn a_brief_task_has_an_eighth_of_the_limit() {
+        // Ended in time only if it is brief: the whole limit is longer than the test waits.
+        let (mut w, ended) = counting(400_000);
+        w.shared.looks.store(0, SeqCst);
+        let armed = w.arm();
+        until_ended(&ended);
+        assert!(w.disarm(armed));
+        w.brief(false);
+        assert_eq!(w.shared.looks.load(SeqCst), LOOKS);
     }
 
     #[test]

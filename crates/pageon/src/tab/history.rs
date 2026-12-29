@@ -62,8 +62,26 @@ impl<'s, E: Env> Tab<'s, E> {
         out: &mut Outcome,
         preloaded: Option<&Download>,
     ) -> Result<(), ActionError> {
+        let page = self.doc.page.clone();
+        let env = self.session.env();
+        if page.as_ref().is_some_and(|p| p.asks_to_stay(env)) {
+            out.dialogs.push(pageon_js::Dialog {
+                kind: "beforeunload".into(),
+                message: String::new(),
+                answer: None,
+                accepted: true,
+            });
+        }
         // Until here, requests are the old page's.
         self.take_requests(out);
+        // The page saves what it has before the next one starts.
+        let left = std::cell::Cell::new(false);
+        let commit = || {
+            left.set(true);
+            if let Some(p) = &page {
+                p.is_left(0, env);
+            }
+        };
         // A traversal restores the entry's state for the new document's scripts.
         let restored = (mode == History::Keep)
             .then(|| self.history[self.index].state.clone())
@@ -76,6 +94,7 @@ impl<'s, E: Env> Tab<'s, E> {
             history: restored.as_ref(),
             preloaded,
             place: Some(&self.place),
+            commit: Some(&commit),
             ..Default::default()
         };
         self.session.keep_code(&crate::frames::origin_of(&nav.url));
@@ -85,8 +104,14 @@ impl<'s, E: Env> Tab<'s, E> {
             self.session.net(),
             self.options.clone(),
             start,
-        )
-        .map_err(ActionError::Navigation)?;
+        );
+        if loaded.is_err()
+            && left.get()
+            && let Some(p) = &page
+        {
+            p.stays();
+        }
+        let loaded = loaded.map_err(ActionError::Navigation)?;
         match loaded {
             Loaded::Page(mut doc) => {
                 let url = doc.final_url.clone();

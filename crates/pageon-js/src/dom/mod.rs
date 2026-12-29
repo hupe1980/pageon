@@ -85,9 +85,9 @@ pub use elements::{
     element, element_css_inline_style, html_element, html_or_svg_or_math_ml_element,
 };
 pub use events::{
-    composition_event, custom_event, drag_event, event, event_target, focus_event, form_data_event,
-    keyboard_event, mouse_event, page_transition_event, pointer_event, promise_rejection_event,
-    submit_event, toggle_event, ui_event, wheel_event,
+    before_unload_event, composition_event, custom_event, drag_event, event, event_target,
+    focus_event, form_data_event, keyboard_event, mouse_event, page_transition_event,
+    pointer_event, promise_rejection_event, submit_event, toggle_event, ui_event, wheel_event,
 };
 pub(crate) use events::{deliver_page_errors, now as event_now};
 pub use fonts::{font_face, font_face_set, font_face_source};

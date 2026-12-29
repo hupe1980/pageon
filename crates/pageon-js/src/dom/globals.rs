@@ -59,7 +59,7 @@ pub mod window {
     }
 
     fn dialog(cx: &mut Cx<'_, '_, '_>, kind: &'static str, message: String) -> bool {
-        if crate::dom::sandbox_blocks(cx, |s| s.modals, "allow-modals", kind) {
+        if cx.st().leaving || crate::dom::sandbox_blocks(cx, |s| s.modals, "allow-modals", kind) {
             return false;
         }
         let accepted = kind == "alert" || {

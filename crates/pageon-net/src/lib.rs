@@ -655,6 +655,9 @@ pub struct Object {
     pub revoked: std::cell::Cell<bool>,
 }
 
+/// The label of a request that a page sends while it is left.
+pub const LEAVING: &str = "leaving";
+
 /// A session's network state: cookies, Web Storage, the egress policy and the request log.
 #[derive(Debug, Clone, Default)]
 pub struct Net {

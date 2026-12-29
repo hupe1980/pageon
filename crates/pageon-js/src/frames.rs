@@ -774,6 +774,9 @@ fn object(cx: &Cx<'_, '_, '_>, url: &str) -> Option<Rc<pageon_net::Object>> {
 /// Saves the file at `url` for a link with `download`. Not for a file of another site, which
 /// the link opens like any other: only the document's own sites, and what it made itself.
 pub(crate) fn save(cx: &mut Cx<'_, '_, '_>, url: &url::Url, name: &str) -> bool {
+    if cx.st().leaving {
+        return true;
+    }
     let made = matches!(url.scheme(), "blob" | "data");
     if !made && url.origin().ascii_serialization() != cx.st().origin {
         return false;
@@ -804,6 +807,9 @@ const MAX_NAME: usize = 255;
 
 /// Sends this document to another address (the last request of a task wins).
 pub(crate) fn leave(cx: &mut Cx<'_, '_, '_>, mut request: crate::NavRequest) {
+    if cx.st().leaving {
+        return;
+    }
     request.object = object(cx, &request.url);
     cx.st().navigation = Some(request);
     let (frames, own) = frame_of(cx);
@@ -816,7 +822,7 @@ pub(crate) fn leave(cx: &mut Cx<'_, '_, '_>, mut request: crate::NavRequest) {
 /// may do that ([`may_send`]).
 pub(crate) fn go(cx: &mut Cx<'_, '_, '_>, to: u32, mut request: crate::NavRequest) {
     // Script never runs in another document this way.
-    if request.url.starts_with("javascript:") {
+    if cx.st().leaving || request.url.starts_with("javascript:") {
         return;
     }
     let (frames, own) = frame_of(cx);
@@ -1640,6 +1646,9 @@ pub(crate) fn open_window(
     name: &str,
     opener: bool,
 ) -> Option<u32> {
+    if cx.st().leaving {
+        return None;
+    }
     request.object = object(cx, &request.url);
     let frames = frame_of(cx).0;
     let now = {
@@ -2017,7 +2026,9 @@ pub(crate) mod window {
 
     /// Sends the window of another tab to `url`.
     pub fn go(cx: &mut Cx<'_, '_, '_>, context: u32, url: String) {
-        if let Some((windows, id)) = outside(cx, context) {
+        if !cx.st().leaving
+            && let Some((windows, id)) = outside(cx, context)
+        {
             let client = cx.st().client.clone();
             let mut request = crate::NavRequest::get(url, false);
             request.object = super::object(cx, &request.url);

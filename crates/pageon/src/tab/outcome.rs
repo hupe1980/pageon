@@ -331,7 +331,9 @@ impl fmt::Display for Outcome {
             parts.push(format!("{n} more frame(s) went on"));
         }
         for d in &self.dialogs {
-            parts.push(if d.kind == "alert" {
+            parts.push(if d.kind == "beforeunload" {
+                "the page left behind warned of unsaved changes".into()
+            } else if d.kind == "alert" {
                 format!("alert {:?}", d.message)
             } else {
                 format!(

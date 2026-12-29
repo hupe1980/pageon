@@ -578,7 +578,13 @@ impl<E: Env> Policy<E> {
     /// What the policy decides for `req`: `None` to allow, or why it refuses. An allowed
     /// document or frame makes its site known.
     fn judge(&self, req: &Request, destination: bool) -> Option<String> {
-        let refused = self.weigh(req, destination);
+        let refused = self.weigh(req, destination).map(|why| {
+            if is_leaving(req) {
+                format!("{why}{AS_LEFT}")
+            } else {
+                why
+            }
+        });
         if refused.is_none()
             && matches!(req.source.destination.as_str(), "document" | "frame")
             && !req.labels.iter().any(|l| l == "lookahead")
@@ -706,6 +712,14 @@ impl<E: Env> Policy<E> {
             }
         }
         if ask || held || cross || (sets && class == EffectClass::Write) {
+            // Pages report to their analytics whenever they are left: a person who is asked
+            // each time stops reading what they approve.
+            if self.approver.is_some() && is_leaving(req) {
+                return Some(format!(
+                    "held: {} {} needs approval, and nobody is asked",
+                    req.method, shown
+                ));
+            }
             match &self.approver {
                 Some(approve) => {
                     // A guard may have waited while the session was cancelled.
@@ -778,6 +792,13 @@ pub(crate) fn approval_id() -> Option<u64> {
 /// Why a write to an allowed origin is held when nobody can decide it.
 pub(crate) const NO_APPROVER: &str =
     "policy: writes are held, and no approver or guard is configured";
+
+/// Ends the reason why a request was refused that a page sent as it was left.
+const AS_LEFT: &str = " (sent as the page was left)";
+
+fn is_leaving(req: &Request) -> bool {
+    req.labels.iter().any(|l| l == pageon_net::LEAVING)
+}
 
 pub(crate) fn is_held(reason: &str) -> bool {
     reason.starts_with("held: ") || reason.starts_with("policy: writes are held")
@@ -900,7 +921,12 @@ pub(crate) fn note_withheld(sites: &mut Vec<String>, requests: &[crate::RequestE
                 | Dest::EventSource
                 | Dest::Worker
         );
-        if !content || !is_refused(reason) || sites.len() >= MAX_WITHHELD {
+        // What the page before sent at last says nothing about this one.
+        if !content
+            || reason.ends_with(AS_LEFT)
+            || !is_refused(reason)
+            || sites.len() >= MAX_WITHHELD
+        {
             continue;
         }
         let Ok(url) = Url::parse(&r.url) else {

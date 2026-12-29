@@ -494,7 +494,8 @@ fn serve_on(input: Box<dyn BufRead>, output: Box<dyn Write>) -> Result<(), Strin
             Op::Close { tab, exit } => {
                 match tabs.remove(&tab) {
                     Some(t) if exit => t.leave(),
-                    t => drop(t),
+                    Some(t) => t.close(),
+                    None => {}
                 }
                 Ok(serde_json::Value::Null)
             }

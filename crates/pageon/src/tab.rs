@@ -249,8 +249,20 @@ impl<'s, E: Env> Tab<'s, E> {
     /// Ends the page when the process is about to end: its connections close, its memory is
     /// left to the exit (freeing a large page takes a few percent of a one-shot open).
     pub fn leave(self) {
+        self.is_left();
         self.close_streams();
         std::mem::forget(self);
+    }
+
+    /// Closes the tab: its page may save what it has.
+    pub fn close(self) {
+        self.is_left();
+    }
+
+    fn is_left(&self) {
+        if let Some(page) = &self.doc.page {
+            page.is_left(0, self.session.env());
+        }
     }
 
     /// Closes the realtime connections of the page's documents (it is going away).

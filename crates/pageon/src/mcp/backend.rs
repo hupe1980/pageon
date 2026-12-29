@@ -546,7 +546,7 @@ impl<E: Env> Backend for Local<'_, E> {
     }
 
     fn close(&mut self, h: u32) -> bool {
-        self.tabs.remove(h).is_some()
+        self.tabs.remove(h).map(crate::Tab::close).is_some()
     }
 }
 

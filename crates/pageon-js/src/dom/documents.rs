@@ -156,14 +156,14 @@ pub mod document {
 
     use super::*;
 
-    /// `hidden`: an agent's tab is the visible one.
-    pub fn get_hidden(_cx: &mut Cx<'_, '_, '_>, _this: Obj) -> R<bool> {
-        Ok(false)
+    /// `hidden`: an agent's tab is the visible one, until it is left.
+    pub fn get_hidden(cx: &mut Cx<'_, '_, '_>, _this: Obj) -> R<bool> {
+        Ok(cx.st().hidden)
     }
 
-    /// `visibilityState`: `"visible"` (see `hidden`).
-    pub fn get_visibility_state(_cx: &mut Cx<'_, '_, '_>, _this: Obj) -> R<String> {
-        Ok("visible".into())
+    /// `visibilityState` (see `hidden`).
+    pub fn get_visibility_state(cx: &mut Cx<'_, '_, '_>, _this: Obj) -> R<String> {
+        Ok(if cx.st().hidden { "hidden" } else { "visible" }.into())
     }
 
     pub fn get_scrolling_element(cx: &mut Cx<'_, '_, '_>, _this: Obj) -> R<Option<Obj>> {
@@ -493,6 +493,7 @@ pub mod document {
             "dragevent" => Iface::DragEvent,
             "hashchangeevent" => Iface::HashChangeEvent,
             "messageevent" => Iface::MessageEvent,
+            "beforeunloadevent" => Iface::BeforeUnloadEvent,
             "storageevent" => Iface::StorageEvent,
             _ => {
                 return Err(Error::dom(

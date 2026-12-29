@@ -307,6 +307,8 @@ pub struct EventData {
     pub urls: Option<Box<[String; 2]>>,
     /// `CloseEvent`: wasClean, code, reason.
     pub close: Option<Box<(bool, u16, String)>>,
+    /// `BeforeUnloadEvent.returnValue`.
+    pub warning: Option<Box<str>>,
     /// `PageTransitionEvent.persisted`.
     pub persisted: bool,
     /// `FormDataEvent`: its `FormData` (slab id).
@@ -924,6 +926,10 @@ pub struct State {
     pub remote: HashMap<(u32, u32, &'static str), v8::Global<v8::Object>>,
     /// A worker that ended (`terminate`, `close`): no further task runs in it.
     pub closed: bool,
+    /// The document is being left: it goes nowhere, opens nothing and asks nobody.
+    pub leaving: bool,
+    /// Another document is about to take its place.
+    pub hidden: bool,
 }
 
 impl State {

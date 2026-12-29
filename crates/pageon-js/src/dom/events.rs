@@ -340,12 +340,13 @@ pub mod event_target {
     }
 
     pub(super) fn is_mouse(cx: &Cx<'_, '_, '_>, event: Obj) -> bool {
+        ev_iface(cx, event).is_some_and(|i| i.is_a(Iface::MouseEvent))
+    }
+
+    fn ev_iface(cx: &Cx<'_, '_, '_>, event: Obj) -> Option<Iface> {
         let st = cx.st();
-        event
-            .slab()
-            .ok()
-            .and_then(|id| st.slab.get(id as usize))
-            .is_some_and(|e| e.iface.is_a(Iface::MouseEvent))
+        let id = event.slab().ok()?;
+        st.slab.get(id as usize).map(|e| e.iface)
     }
 
     fn invoke(
@@ -562,6 +563,24 @@ pub mod event_target {
         }
         let ev_js = cx.wrap(event);
         let r = cx.invoke_at(&f, this.into(), &[ev_js.into()], inline_node)?;
+        // `onbeforeunload` asks to stay with any value it returns.
+        let asks = ty == "beforeunload"
+            && ev_iface(cx, event).is_some_and(|i| i.is_a(Iface::BeforeUnloadEvent));
+        if let Some(v) = &r
+            && asks
+        {
+            let v = cx.local(v);
+            if !v.is_null_or_undefined() {
+                let text = v.to_rust_string_lossy(cx.scope);
+                ev_mut(cx, event, |e| {
+                    e.canceled = true;
+                    if e.warning.as_ref().is_none_or(|w| w.is_empty()) {
+                        e.warning = Some(text.into());
+                    }
+                })?;
+            }
+            return Ok(());
+        }
         if let Some(v) = r {
             let v = cx.local(&v);
             if v.is_false() {
@@ -1602,8 +1621,21 @@ pub mod page_transition_event {
 
     /// `pageshow`, after `load`.
     pub(crate) fn shown(cx: &mut Cx<'_, '_, '_>) -> R<()> {
+        fire(cx, "pageshow")
+    }
+
+    /// `pagehide`, then `visibilitychange` once the document is hidden, in Chrome's order.
+    pub(crate) fn hidden(cx: &mut Cx<'_, '_, '_>) -> R<()> {
+        let told = fire(cx, "pagehide");
+        cx.st().hidden = true;
+        let root = Target::Node(cx.dom().root());
+        super::event_target::fire(cx, root, "visibilitychange", true, false)?;
+        told
+    }
+
+    fn fire(cx: &mut Cx<'_, '_, '_>, ty: &str) -> R<()> {
         let data = EventData {
-            ty: "pageshow".into(),
+            ty: ty.into(),
             bubbles: true,
             cancelable: true,
             initialized: true,
@@ -1613,6 +1645,37 @@ pub mod page_transition_event {
         };
         let e = cx.alloc(Iface::PageTransitionEvent, Slot::Event(Box::new(data)));
         super::event_target::dispatch(cx, Target::Window, e).map(|_| ())
+    }
+}
+
+/// `BeforeUnloadEvent`.
+pub mod before_unload_event {
+    use super::*;
+
+    pub fn get_return_value(cx: &mut Cx<'_, '_, '_>, this: Obj) -> R<String> {
+        ev(cx, this, |e| {
+            e.warning.as_deref().unwrap_or_default().to_string()
+        })
+    }
+
+    pub fn set_return_value(cx: &mut Cx<'_, '_, '_>, this: Obj, v: String) -> R<()> {
+        ev_mut(cx, this, |e| e.warning = Some(v.into()))
+    }
+
+    /// Whether the page asks to stay.
+    pub(crate) fn asks(cx: &mut Cx<'_, '_, '_>) -> R<bool> {
+        let data = EventData {
+            ty: "beforeunload".into(),
+            cancelable: true,
+            initialized: true,
+            trusted: true,
+            time: now(cx),
+            ..EventData::default()
+        };
+        let e = cx.alloc(Iface::BeforeUnloadEvent, Slot::Event(Box::new(data)));
+        let goes = super::event_target::dispatch(cx, Target::Window, e)?;
+        let warned = ev(cx, e, |e| e.warning.as_ref().is_some_and(|w| !w.is_empty()))?;
+        Ok(!goes || warned)
     }
 }
 

@@ -125,6 +125,7 @@ An outcome reports what actually happened, not what was attempted:
   `frame "https://id.example/in" went to "https://id.example/check"`;
 - dialogs the page opened (answered by the dialog policy), downloads, and
   [popups](@/docs/mcp.md#popups-and-sign-in-windows), which open as tabs;
+- that the page left behind warned of unsaved changes: go `back` if they matter;
 - what the action put on the clipboard, as page data (`copied (page data) "sk-…"`);
 - messages that were gone again when the action returned, at most three, as page data
   (`shown briefly (page data) "Could not save"`). Read them: the action itself can still be `ok`;

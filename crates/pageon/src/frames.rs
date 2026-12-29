@@ -201,23 +201,58 @@ impl Page {
         self.turns(env, &mut Ends::new(), window, self.all());
     }
 
+    /// The documents in the window `context` and in the frames below it: the window of each,
+    /// the number of its engine and its realm there.
+    fn below(&self, context: u32) -> Vec<(u32, u64, Option<usize>)> {
+        let f = self.frames.borrow();
+        (0..f.entries.len())
+            .filter_map(|i| u32::try_from(i).ok())
+            .filter(|&c| c == context || f.inside(c, context))
+            .map(|c| (c, f.entries[c as usize].engine, f.entries[c as usize].realm))
+            .collect()
+    }
+
+    fn engine_of(&self, number: u64) -> Option<Rc<RefCell<pageon_js::Engine>>> {
+        let engines = self.engines.borrow();
+        engines
+            .values()
+            .find(|e| e.borrow().id() == number)
+            .cloned()
+    }
+
+    /// Runs `f` on each document in the window `context` and in the frames below it.
+    fn each(&self, context: u32, mut f: impl FnMut(&mut pageon_js::Engine, usize)) {
+        for (_, engine, realm) in self.below(context) {
+            if let (Some(e), Some(realm)) = (self.engine_of(engine), realm)
+                && let Ok(mut e) = e.try_borrow_mut()
+            {
+                f(&mut e, realm);
+            }
+        }
+    }
+
+    /// Tells the documents that the tab goes elsewhere. Whether one asks to stay.
+    pub(crate) fn asks_to_stay(&self, env: &dyn Env) -> bool {
+        let mut asks = false;
+        self.each(0, |e, realm| asks |= e.asks_to_stay(realm, env));
+        asks
+    }
+
+    /// Tells the documents in the window `context` that they are left.
+    pub(crate) fn is_left(&self, context: u32, env: &dyn Env) {
+        self.each(context, |e, realm| e.is_left(realm, env));
+    }
+
+    /// The tab stays with the page after all.
+    pub(crate) fn stays(&self) {
+        self.each(0, pageon_js::Engine::stays);
+    }
+
     /// Ends the documents in the window `context` and in the frames below it.
     fn leave(&self, context: u32, env: &dyn Env) {
-        let gone: Vec<(u32, u64, Option<usize>)> = {
-            let f = self.frames.borrow();
-            (0..f.entries.len())
-                .filter_map(|i| u32::try_from(i).ok())
-                .filter(|&c| c == context || f.inside(c, context))
-                .map(|c| (c, f.entries[c as usize].engine, f.entries[c as usize].realm))
-                .collect()
-        };
-        for (c, engine, realm) in gone {
-            let runs = self
-                .engines
-                .borrow()
-                .values()
-                .find(|e| e.borrow().id() == engine)
-                .cloned();
+        self.is_left(context, env);
+        for (c, engine, realm) in self.below(context) {
+            let runs = self.engine_of(engine);
             if let (Some(e), Some(realm)) = (runs, realm) {
                 e.borrow_mut().end_document(realm, env);
             }

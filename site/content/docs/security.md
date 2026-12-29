@@ -136,6 +136,8 @@ The option works for `fetch`, `open`, `mcp`, `cdp`, `crawl`, `audit` and [Python
 
 With a write origin configured, `--approve` asks before each write: on the terminal for `fetch`, `workflow run` and `replay --live`, in the [viewer](@/docs/viewer.md) for `mcp` and `open`. From Rust, `Policy::approver` takes a closure.
 
+Nobody is asked about what a page sends as it is left, such as analytics: it is held and the outcome says so.
+
 An approver sees metadata about the request (method, URL, origin, class, labels and the action that caused it). The name of the element acted on is the page's own text, shown in quotes.
 
 ### In the MCP client

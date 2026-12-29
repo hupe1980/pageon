@@ -546,6 +546,8 @@ pub(crate) fn new_realm(
             news: None,
             remote: Default::default(),
             closed: false,
+            leaving: false,
+            hidden: false,
         }),
         templates,
         shared,

@@ -1571,6 +1571,12 @@ pub mod xml_http_request {
             ))
         })?;
         let url = url.ok_or_else(illegal)?;
+        if with(cx, this, |x| Ok(x.sync))? && cx.st().leaving {
+            return Err(Error::dom(
+                "NetworkError",
+                "Failed to execute 'send' on 'XMLHttpRequest': a page that is left waits for no answer.",
+            ));
+        }
         if !with(cx, this, |x| Ok(x.sync))? && !count_request(cx) {
             return Err(Error::dom(
                 "NetworkError",

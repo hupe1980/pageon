@@ -318,6 +318,9 @@ pub struct Listening {
     pub drops: Vec<NodeId>,
 }
 
+/// Most tasks of its databases that a page runs when it is left.
+const MAX_LAST_TASKS: usize = 1000;
+
 impl Engine {
     /// A new engine whose clock starts at `now_ms` (Unix ms) and whose `Math.random` is seeded
     /// with `seed`, both from the environment.
@@ -1084,6 +1087,81 @@ impl Engine {
     /// Where a document asked to go since the last call.
     pub fn take_navigation(&mut self, realm: usize) -> Option<crate::realm::NavRequest> {
         self.realm(realm)?.st.borrow_mut().navigation.take()
+    }
+
+    /// Tells a document that the tab or its frame is about to go elsewhere (`beforeunload`).
+    /// Whether it asks to stay, of those the agent has acted on.
+    pub fn asks_to_stay(&mut self, realm: usize, env: &dyn pageon_env::Env) -> bool {
+        let asks = self.leaving(realm, env, "beforeunload", |cx| {
+            let asks = crate::dom::before_unload_event::asks(cx).unwrap_or(false);
+            asks && cx.st().history.activated_at.is_some()
+        });
+        self.stays(realm);
+        asks.unwrap_or(false)
+    }
+
+    /// Tells a document that it is left (`pagehide`, then `visibilitychange`), and finishes
+    /// what it does with its databases then.
+    pub fn is_left(&mut self, realm: usize, env: &dyn pageon_env::Env) {
+        self.leaving(realm, env, "pagehide", |cx| {
+            let _ = crate::dom::page_transition_event::hidden(cx);
+        });
+    }
+
+    /// A document that was told it is left stays after all: nothing took its place.
+    pub fn stays(&mut self, realm: usize) {
+        if let Some(r) = self.realm(realm) {
+            let mut st = r.st.borrow_mut();
+            (st.leaving, st.hidden) = (false, false);
+        }
+    }
+
+    /// Runs `f` in a document that is being left, and what its databases do then, with little
+    /// time. What it sends is labelled for the policy; nobody takes the answers.
+    fn leaving<T>(
+        &mut self,
+        realm: usize,
+        env: &dyn pageon_env::Env,
+        what: &str,
+        f: impl FnOnce(&mut Cx<'_, '_, '_>) -> T,
+    ) -> Option<T> {
+        if self.exhausted() {
+            return None;
+        }
+        let net = {
+            let mut st = self.realm(realm)?.st.borrow_mut();
+            st.leaving = true;
+            st.net.clone()
+        };
+        net.borrow_mut().labels.push(pageon_net::LEAVING.into());
+        if let Some(w) = &self.watchdog {
+            w.brief(true);
+        }
+        let (out, fired) = self.guarded(|e| e.with_cx(realm, f));
+        self.terminated(fired, what);
+        for _ in 0..MAX_LAST_TASKS {
+            let next = self.shared.borrow().mail.iter().find_map(|(due, m)| {
+                matches!(m, crate::realm::Mail::Idb { realm: r, .. } if *r == realm).then_some(*due)
+            });
+            let Some(due) = next else { break };
+            self.mail(due);
+        }
+        let sent: std::collections::VecDeque<_> = {
+            let requests = &mut self.shared.borrow_mut().requests;
+            let (sent, others) = std::mem::take(requests)
+                .into_iter()
+                .partition(|p: &crate::realm::Pending| p.realm == realm);
+            *requests = others;
+            sent
+        };
+        for p in sent {
+            self.send(p, env);
+        }
+        if let Some(w) = &self.watchdog {
+            w.brief(false);
+        }
+        net.borrow_mut().labels.retain(|l| l != pageon_net::LEAVING);
+        out
     }
 
     /// Ends a document a frame left: its timers, requests, messages, connections and workers.
