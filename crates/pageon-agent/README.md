@@ -47,14 +47,18 @@ button e3 "Create account"
   - third-party frames (`third-party`);
   - text that is present but invisible (`hidden-text`);
   - invisible editable fields with no visible label (`flagged hidden-field`, excluded from acting);
-  - elements covered by another one, with no part left to click (`covered-by:e9`).
+  - elements covered by another one, with no part left to click (`covered-by:e9`);
+  - what the page has turned off (`inert`).
+- **A layer has the page to itself.** What a modal dialog or a menu puts out of use is one line,
+  `@behind e9: 88 lines …`. The refs behind it stay.
 - **AX format 2** keeps modal and viewport content first, then main headings and controls.
   Offscreen navigation, complementary regions and footers outside main rank lower.
   In `## navigation "Help" … 8 more: link×8`, the suffix follows the quoted name.
   The final omission count includes those eight links. `@page v1` is the observation counter.
 - **Budgets** name their tokenizer (`budget:4000/o200k`). Ties favor the head and tail of a run.
-- **Follow-ups** are full observations or diffs (`Mode::Diff`). Applying a diff reproduces the
-  next full observation exactly.
+- **Follow-ups** are full observations or diffs (`Mode::Diff`). A diff is against the one of the
+  last four views that makes it shortest, and names it. Applying it reproduces the next full
+  observation exactly.
 
 ## Input
 

@@ -99,8 +99,15 @@ const MAX_LEFT_OUT: usize = 12;
 
 /// Renders a diff for the agent (`@diff v<a>→v<b>` with `+`, `-` and `~` lines). `page` is
 /// every line of the new page: a line that is there, and only did not fit, is not said to be
-/// gone, and the last line names it.
-pub fn render(from: u64, to: u64, ops: &[Op], old: &[Line], page: &[Line]) -> String {
+/// gone, and the last line names it. Nor are the lines with the keys `behind` gone: a layer is
+/// over them, and has its own line.
+pub fn render(
+    (from, to): (u64, u64),
+    ops: &[Op],
+    old: &[Line],
+    page: &[Line],
+    behind: &HashSet<String>,
+) -> String {
     let mut out = format!("@diff v{from}→v{to}");
     if ops.is_empty() {
         out.push_str(" no change");
@@ -128,7 +135,28 @@ pub fn render(from: u64, to: u64, ops: &[Op], old: &[Line], page: &[Line]) -> St
         Op::Remove { .. } => false,
     });
     let (mut refs, mut left_out) = (Vec::new(), 0);
+    // Refs by what covers them now; `None`: nothing does any more.
+    let mut covers: Vec<(Option<&str>, Vec<&str>)> = Vec::new();
     for op in ops {
+        if let Op::Remove { key } = op
+            && behind.contains(key.strip_prefix("in:").unwrap_or(key))
+        {
+            continue;
+        }
+        if let Op::Change { line } = op
+            && line.key.starts_with('e')
+            && let Some(before) = texts.get(line.key.as_str())
+            && *before != line.text
+        {
+            let ((was, _), (is, cover)) = (uncovered(before), uncovered(&line.text));
+            if was == is {
+                match covers.iter_mut().find(|c| c.0 == cover) {
+                    Some((_, refs)) => refs.push(&line.key),
+                    None => covers.push((cover, vec![&line.key])),
+                }
+                continue;
+            }
+        }
         // Another line says that it has the focus now.
         if let Op::Change { line } = op
             && focus_moved
@@ -167,6 +195,16 @@ pub fn render(from: u64, to: u64, ops: &[Op], old: &[Line], page: &[Line]) -> St
             Op::Change { line } => out.push_str(&format!("~ {}", line.text)),
         }
     }
+    for (cover, refs) in covers {
+        out.push_str(&format!("\n@{}:", cover.unwrap_or("uncovered")));
+        for r in refs.iter().take(MAX_LEFT_OUT) {
+            out.push(' ');
+            out.push_str(r);
+        }
+        if refs.len() > MAX_LEFT_OUT {
+            out.push_str(&format!(" +{}", refs.len() - MAX_LEFT_OUT));
+        }
+    }
     if left_out > 0 {
         out.push_str("\n@left-out by the budget, still on the page:");
         for r in &refs {
@@ -188,6 +226,22 @@ fn unfocused(text: &str) -> Option<String> {
     let (before, after) = text.rsplit_once(" focused")?;
     let own = (after.is_empty() || after.starts_with(' ')) && !after.contains('"');
     own.then(|| format!("{before}{after}"))
+}
+
+/// The text of a line without what covers it, and that (`covered`, `covered-by:e5`). A name is
+/// quoted, so page text cannot say it.
+fn uncovered(text: &str) -> (String, Option<&str>) {
+    let Some((before, after)) = text.rsplit_once(" covered") else {
+        return (text.to_string(), None);
+    };
+    let end = after.find(' ').unwrap_or(after.len());
+    let own = after.is_empty() || after.starts_with(' ') || after.starts_with("-by:e");
+    if !own || after.contains('"') {
+        return (text.to_string(), None);
+    }
+    let from = before.len() + 1;
+    let cover = &text[from..from + "covered".len() + end];
+    (format!("{before}{}", &after[end..]), Some(cover))
 }
 
 /// Longest increasing subsequence; returns indexes into `xs`.
@@ -236,7 +290,7 @@ mod tests {
         let new = vec![l("e3", "c"), l("e1", "a!"), l("e4", "d"), l("t:x", "t")];
         let ops = diff(&old, &new);
         assert_eq!(apply(&old, &ops), new);
-        assert!(!render(1, 2, &ops, &old, &new).is_empty());
+        assert!(!render((1, 2), &ops, &old, &new, &HashSet::new()).is_empty());
     }
 
     #[test]
@@ -244,7 +298,7 @@ mod tests {
         let old = vec![l("e1", "a"), l("e2", "b"), l("e3", "c"), l("t:x", "t")];
         let page = vec![l("e4", "d"), l("e1", "a"), l("e3", "c"), l("t:x", "t")];
         let fitted = &page[..2];
-        let out = render(1, 2, &diff(&old, fitted), &old, &page);
+        let out = render((1, 2), &diff(&old, fitted), &old, &page, &HashSet::new());
         assert!(out.contains("\n- e2"), "{out}");
         assert!(!out.contains("- e3"), "{out}");
         assert!(
@@ -253,7 +307,13 @@ mod tests {
         );
         // A line that moved is told by both of its lines.
         let swapped = vec![l("e2", "b"), l("e1", "a")];
-        let out = render(1, 2, &diff(&old[..2], &swapped), &old[..2], &swapped);
+        let out = render(
+            (1, 2),
+            &diff(&old[..2], &swapped),
+            &old[..2],
+            &swapped,
+            &HashSet::new(),
+        );
         assert!(!out.contains("@left-out") && out.contains("\n- e"), "{out}");
     }
 
@@ -266,7 +326,8 @@ mod tests {
             ]
         };
         let (first, second) = (page(" focused", ""), page("", " focused"));
-        let told = |old: &[Line], new: &[Line]| render(1, 2, &diff(old, new), old, new);
+        let told =
+            |old: &[Line], new: &[Line]| render((1, 2), &diff(old, new), old, new, &HashSet::new());
         assert_eq!(
             told(&first, &second),
             "@diff v1→v2\n~ textbox e2 \"Two\" focused"
@@ -283,6 +344,9 @@ mod tests {
     fn no_change_is_empty() {
         let old = vec![l("e1", "a")];
         assert!(diff(&old, &old).is_empty());
-        assert_eq!(render(3, 3, &[], &old, &old), "@diff v3→v3 no change");
+        assert_eq!(
+            render((3, 3), &[], &old, &old, &HashSet::new()),
+            "@diff v3→v3 no change"
+        );
     }
 }

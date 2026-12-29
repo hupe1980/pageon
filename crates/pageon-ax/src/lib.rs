@@ -43,6 +43,15 @@ pub enum Ignored {
     Inert,
 }
 
+/// What keeps a shown node from being used.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Away {
+    /// An open layer (a dialog, a menu, a list of options) has the page to itself.
+    Behind,
+    /// The `inert` attribute, with no such layer.
+    Inert,
+}
+
 /// Script-made state the tree reflects: open modal dialogs (top layer) and focus.
 #[derive(Debug, Clone, Copy, Default)]
 pub struct Interaction<'a> {
@@ -65,8 +74,14 @@ pub struct AxNode {
     pub value: Option<String>,
     /// States.
     pub states: States,
-    /// Why the node is ignored, if it is.
+    /// Why the node is ignored, if it is. `inert` content is not ignored here: see
+    /// [`AxNode::away`].
     pub ignored: Option<Ignored>,
+    /// Why it would be ignored if the layer it is behind were closed. The same as `ignored`
+    /// when it is behind none.
+    pub own: Option<Ignored>,
+    /// Whether it can be used now.
+    pub away: Option<Away>,
     /// For text: it runs on from the text before it, with nothing seen between the two
     /// (`con<b>firm</b>ed`).
     pub runs_on: bool,
@@ -273,6 +288,8 @@ impl Tree {
         let mut stack: Vec<Option<usize>> = Vec::new();
         // Inherited ignore reasons, parallel to `stack`.
         let mut inherited: Vec<Option<Ignored>> = Vec::new();
+        // Whether an `inert` attribute counts here, parallel too.
+        let mut inert: Vec<bool> = Vec::new();
         let mut joints = Joints::new(dom, layout);
         for edge in dom.traverse(dom.root()) {
             match edge {
@@ -280,32 +297,38 @@ impl Tree {
                     let Some(n) = dom.get(id) else { continue };
                     let parent = stack.last().copied().flatten();
                     let parent_ignored = inherited.last().copied().flatten();
+                    let parent_inert = inert.last().copied().unwrap_or(false);
+                    let mut now_inert = parent_inert;
                     let entry = match &n.data {
-                        NodeData::Document => Some(("document", None)),
+                        NodeData::Document => Some(("document", None, None)),
                         NodeData::Text(t) if !t.trim().is_empty() => {
-                            let own = parent.and_then(|p| nodes[p].ignored);
+                            let own = parent.and_then(|p| nodes[p].own);
                             // Text takes its parent's status (presentational parents do not hide text).
                             let own = own
                                 .filter(|i| *i != Ignored::Presentational)
                                 .or(parent_ignored);
-                            Some(("text", own))
+                            Some(("text", own, parent.and_then(|p| nodes[p].away)))
                         }
                         NodeData::Element { .. } => {
                             let role = role::role(dom, &ix, id);
-                            let inert = top_modal.is_some_and(|m| {
+                            // The modal dialog is not inert for what is around it.
+                            now_inert = n.attr("inert").is_some()
+                                || (parent_inert && top_modal != Some(id));
+                            let outside = top_modal.is_some_and(|m| {
                                 !dom.is_inclusive_ancestor(m, id)
                                     && !dom.is_inclusive_ancestor(id, m)
                             });
-                            let ignored = if inert && parent_ignored != Some(Ignored::NotRendered) {
-                                Some(Ignored::Inert)
+                            let away = if outside {
+                                Some(Away::Behind)
                             } else {
-                                element_ignored(dom, layout, id, role, parent_ignored)
+                                now_inert.then_some(Away::Inert)
                             };
-                            Some((role, ignored))
+                            let own = element_ignored(dom, layout, id, role, parent_ignored);
+                            Some((role, own, away))
                         }
                         _ => None,
                     };
-                    let rendered = !matches!(entry, Some((_, Some(Ignored::NotRendered))));
+                    let rendered = !matches!(entry, Some((_, Some(Ignored::NotRendered), _)));
                     let mut runs_on = false;
                     if rendered && let NodeData::Text(t) = &n.data {
                         runs_on = joints.text(t);
@@ -313,7 +336,12 @@ impl Tree {
                         joints.edge(id, 0);
                     }
                     match entry {
-                        Some((role, ignored)) => {
+                        Some((role, own, away)) => {
+                            let ignored = match (own, away) {
+                                (Some(Ignored::NotRendered), _) => own,
+                                (_, Some(Away::Behind)) => Some(Ignored::Inert),
+                                _ => own,
+                            };
                             let idx = nodes.len();
                             nodes.push(AxNode {
                                 dom: id,
@@ -322,6 +350,8 @@ impl Tree {
                                 value: None,
                                 states: States::default(),
                                 ignored,
+                                own,
+                                away,
                                 runs_on,
                                 children: Vec::new(),
                                 parent,
@@ -332,21 +362,20 @@ impl Tree {
                             by_dom.insert(id, idx);
                             stack.push(Some(idx));
                             // Only these reasons pass down to descendants.
-                            let passes = ignored.filter(|i| {
-                                matches!(
-                                    i,
-                                    Ignored::NotRendered | Ignored::AriaHidden | Ignored::Inert
-                                )
+                            let passes = own.filter(|i| {
+                                matches!(i, Ignored::NotRendered | Ignored::AriaHidden)
                             });
                             // What these hold is for browsers that do not know them.
                             let fallback = n.is_html("progress") || n.is_html("meter");
                             let fallback = fallback.then_some(Ignored::NotRendered);
                             inherited.push(fallback.or(passes).or(parent_ignored));
+                            inert.push(now_inert);
                         }
                         None => {
                             // Not part of the tree; keep the stacks balanced.
                             stack.push(parent);
                             inherited.push(parent_ignored);
+                            inert.push(parent_inert);
                         }
                     }
                 }
@@ -359,9 +388,11 @@ impl Tree {
                     }
                     stack.pop();
                     inherited.pop();
+                    inert.pop();
                 }
             }
         }
+        set_aside(&mut nodes, dom, layout);
         let mut tree = Self { nodes, by_dom };
         let names = tree.names(dom, &ix, layout);
         let written: Vec<_> = (0..tree.nodes.len())
@@ -385,7 +416,7 @@ impl Tree {
     fn written(&self, dom: &Dom, layout: Option<&Layout>, i: usize) -> Option<String> {
         let node = &self.nodes[i];
         if !matches!(node.role, "textbox" | "searchbox" | "combobox")
-            || node.ignored.is_some()
+            || node.own.is_some()
             || dom
                 .get(node.dom)
                 .is_some_and(|n| ["input", "textarea", "select"].iter().any(|t| n.is_html(t)))
@@ -407,7 +438,7 @@ impl Tree {
             let Some(NodeData::Text(t)) = dom.get(n.dom).map(|x| &x.data) else {
                 continue;
             };
-            if n.ignored.is_none() && seen(n.dom) {
+            if n.own.is_none() && seen(n.dom) {
                 if !n.runs_on {
                     out.push(' ');
                 }
@@ -427,7 +458,7 @@ impl Tree {
         let role_fn = |id| self.role(id).unwrap_or_else(|| role::role(dom, ix, id));
         let hidden_fn = |id| {
             matches!(
-                self.node(id).and_then(|n| n.ignored),
+                self.node(id).and_then(|n| n.own),
                 Some(Ignored::NotRendered | Ignored::NotVisible | Ignored::AriaHidden)
             )
         };
@@ -479,6 +510,78 @@ impl Tree {
     /// The accessible name of a node.
     pub fn name(&self, id: NodeId) -> Option<&str> {
         self.node(id).map(|n| n.name.as_str())
+    }
+}
+
+/// Roles of what opens over a page and has it to itself.
+const LAYERS: &[&str] = &["alertdialog", "dialog", "listbox", "menu"];
+
+/// Marks what is behind a layer. Libraries hide the page behind a menu or a dialog of theirs
+/// with `aria-hidden` or `inert` on everything around it. The attributes alone say little:
+/// `aria-hidden` is on icons and forgotten on pages too. So a layer has to be shown, and
+/// say that it is modal, or hold every control shown outside the hidden parts but the one that
+/// opened it.
+fn set_aside(nodes: &mut [AxNode], dom: &Dom, layout: Option<&Layout>) {
+    let hidden = |n: &AxNode| n.own == Some(Ignored::AriaHidden) || n.away == Some(Away::Inert);
+    let attr = |n: &AxNode, name: &str| dom.get(n.dom).and_then(|e| e.attr(name));
+    let control = |n: &AxNode| {
+        !matches!(n.role, "text" | "generic" | "none" | "document") && role::tabbable(dom, n.dom)
+    };
+    if !nodes.iter().any(|n| hidden(n) && control(n)) {
+        return;
+    }
+    let seen = |n: &AxNode| {
+        matches!(n.own, None | Some(Ignored::Presentational))
+            && n.away.is_none()
+            && layout.is_none_or(|l| !l.out_of_sight(n.dom))
+    };
+    // In a layer, or in what speaks for itself (a toast). Parents come first.
+    let mut within = vec![false; nodes.len()];
+    let (mut layers, mut modal, mut used, mut others) = (false, false, false, false);
+    for (i, n) in nodes.iter().enumerate() {
+        if n.role == "text" {
+            continue;
+        }
+        if n.parent.is_some_and(|p| within[p]) {
+            within[i] = true;
+        } else if hidden(n) {
+            used |= control(n);
+        } else if (LAYERS.contains(&n.role) || attr(n, "aria-modal") == Some("true")) && seen(n) {
+            within[i] = true;
+            layers = true;
+            modal |= attr(n, "aria-modal") == Some("true");
+        } else if matches!(n.role, "alert" | "log" | "status")
+            || attr(n, "aria-live").is_some_and(|v| v != "off")
+        {
+            within[i] = true;
+        } else if attr(n, "aria-expanded") != Some("true") && control(n) && seen(n) {
+            others = true;
+        }
+    }
+    if !(used && layers && (modal || !others)) {
+        return;
+    }
+    // Whether an `aria-hidden` of its own counts, as it does without the layer.
+    let mut nested = vec![false; nodes.len()];
+    for i in 0..nodes.len() {
+        let parent = nodes[i].parent;
+        if parent.is_some_and(|p| within[p]) {
+            within[i] = true;
+        }
+        if within[i] || !hidden(&nodes[i]) {
+            continue;
+        }
+        let around = parent.filter(|&p| nodes[p].away == Some(Away::Behind));
+        nested[i] = around.is_some_and(|p| {
+            nested[p]
+                || attr(&nodes[i], "aria-hidden")
+                    .is_some_and(|v| v.trim().eq_ignore_ascii_case("true"))
+        });
+        let n = &mut nodes[i];
+        n.away = Some(Away::Behind);
+        if n.own == Some(Ignored::AriaHidden) && !nested[i] {
+            n.own = (n.role == "none").then_some(Ignored::Presentational);
+        }
     }
 }
 

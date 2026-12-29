@@ -119,6 +119,8 @@ Content an agent should treat with care is marked:
 | `flagged hidden-field` | An invisible editable field with no visible label; pageon refuses to act on it |
 | `== frame e3 … third-party` | A cross-origin frame; the indented lines up to `== /frame` are its content |
 | `covered-by:e9` | All of the element that is on screen is under another one, `e9`: a person could not click it either. It reads `covered` when what lies over it has no ref |
+| `@behind e9: 88 lines …` | A dialog or menu, `e9`, has the page to itself. The 88 lines behind it keep their refs and come back when it closes. Markdown and plain text have them now |
+| `inert` | Shown, but the page has turned it off: it takes no click and no focus |
 
 ## Budgets
 
@@ -195,7 +197,9 @@ After the first observation, an agent can get only what changed:
 
 A last line `@left-out by the budget, still on the page: e40 e41 +3` names what the previous view showed and this one has no room for. It is not gone.
 
-Apply the diff to the matching version of the previous view. If you missed a step, request a fresh view with `pageon view`.
+`@covered-by:e9: e3 e4 e5` says that `e9` now covers these three, and `@uncovered: e3 e4 e5` that nothing does any more.
+
+The first line names the version the changes apply to. It is the last view, or one of the three before it if that takes fewer words: when a menu closes, `@diff v3→v5` tells what differs from the page before it opened. If you missed a step, request a fresh view with `pageon view`.
 
 ## Other views
 

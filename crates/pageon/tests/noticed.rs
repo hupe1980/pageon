@@ -130,20 +130,26 @@ fn endless_messages_are_bounded() {
 fn a_line_through_text_is_shown() {
     let page = "<style>.old{text-decoration:line-through}</style>\
         <p>Price: <span class=old>$99</span> <span>$79</span></p><p><del>$50</del> <ins>$40</ins></p>\
-        <p class=old>Buy <b>milk</b></p><a href=/x>Shoe <s>$30</s> $20</a>";
+        <p class=old>Buy <b>milk</b></p><p><span class=old>Get <a class=old href=/y>old <s>tea</s></a></span></p><a href=/x>Shoe <s>$30</s> $20</a>";
     let session = session(page);
     let (tab, obs) = open(&session);
     assert!(obs.contains("\"Price: ~~$99~~ $79\""), "{obs}");
     assert!(obs.contains("~~$50~~ $40"), "{obs}");
     assert!(obs.contains("~~Buy milk~~"), "{obs}");
-    assert!(obs.contains("link e1 \"Shoe ~~$30~~ $20\""), "{obs}");
+    assert!(obs.contains("link e2 \"Shoe ~~$30~~ $20\""), "{obs}");
     let md = tab.view(
         pageon::Dump::Markdown(pageon::MarkdownOptions::default()),
         Budget::o200k(4000),
     );
-    for want in ["Price: ~~$99~~ $79", "~~$50~~ $40", "[Shoe ~~$30~~ $20]"] {
+    for want in [
+        "Price: ~~$99~~ $79",
+        "~~$50~~ $40",
+        "[Shoe ~~$30~~ $20]",
+        "~~Get [old tea]",
+    ] {
         assert!(md.contains(want), "{want} in {md}");
     }
+    assert!(!md.contains("~~~"), "{md}");
 }
 
 #[test]

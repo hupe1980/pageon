@@ -91,6 +91,9 @@ impl Detail {
 /// Share of the full observation above which a diff is replaced by the full observation.
 pub const DIFF_FALLBACK: f64 = 0.4;
 
+/// How many of the versions shown last a diff can be against.
+const VERSIONS: usize = 4;
+
 /// The stateless `ax` view of one capture (fresh refs `e1…` in document order).
 pub fn ax(capture: &Capture, budget: Budget) -> String {
     let page = Page::build(capture);
@@ -157,7 +160,7 @@ fn ax_levels(
         let frame = &page.frames[f];
         let node = &frame.ax[i];
         // Ignored nodes (wrappers a reader never sees) add no level.
-        let below = level + u32::from(!node.ignored);
+        let below = level + u32::from(!ax::ignored(node));
         for c in &node.child_ids {
             if let Some(&ci) = frame.ax_by_id.get(c.as_str()) {
                 queue.push_back(((f, ci), below));
@@ -209,7 +212,8 @@ pub struct Episode {
     table: RefTable,
     step: u32,
     version: u64,
-    last: Option<Vec<Line>>,
+    /// The versions the agent was shown last, the newest at the end.
+    shown: Vec<(u64, Vec<Line>)>,
     pending: Vec<String>,
 }
 
@@ -242,7 +246,7 @@ impl Episode {
             table: RefTable::default(),
             step: 0,
             version: 0,
-            last: None,
+            shown: Vec::new(),
             pending: Vec::new(),
         }
     }
@@ -267,7 +271,7 @@ impl Episode {
     pub fn set_detail(&mut self, detail: Detail) {
         if detail != self.detail {
             self.detail = detail;
-            self.last = None;
+            self.shown.clear();
         }
     }
 
@@ -275,7 +279,7 @@ impl Episode {
     pub fn set_budget(&mut self, budget: Budget) {
         if budget != self.budget {
             self.budget = budget;
-            self.last = None;
+            self.shown.clear();
         }
     }
 
@@ -293,7 +297,7 @@ impl Episode {
     /// Makes the next observation complete again (refs stay as they are): for an agent that
     /// lost track of the page.
     pub fn reset_view(&mut self) {
-        self.last = None;
+        self.shown.clear();
     }
 
     /// Records a ready-made outcome line (for example a tab action's outcome); it prefixes the
@@ -314,10 +318,8 @@ impl Episode {
     pub fn observe(&mut self, capture: &Capture) -> String {
         let page = Page::build(capture);
         let detail = self.detail;
-        let lines: Vec<Line> = ax::reconciled(&page, &mut self.table, self.step)
-            .into_iter()
-            .filter(|l| detail.shows(l))
-            .collect();
+        let (mut lines, behind) = ax::folded(&page, &mut self.table, self.step);
+        lines.retain(|l| detail.shows(l));
         let prev_version = self.version;
         let head = |version: u64, budget: Budget, fallback: bool| {
             let mut h = ax::header(capture, &page, version, budget, fallback);
@@ -329,7 +331,7 @@ impl Episode {
         // Fit with a provisional header; versions have a fixed width impact negligible here.
         let probe = head(self.version + 1, self.budget, false);
         let fitted = ax::fit_lines(&lines, &probe, self.budget);
-        let changed = self.last.as_ref().is_none_or(|l| *l != fitted);
+        let changed = self.shown.last().is_none_or(|(_, l)| *l != fitted);
         if changed {
             self.version += 1;
         }
@@ -349,10 +351,23 @@ impl Episode {
             let header = head(self.version, self.budget, fallback);
             ax::render_lines(&header, &fitted)
         };
-        let body = match (&self.last, self.mode) {
-            (Some(last), Mode::Diff) if !self.table.refs_reset() => {
-                let ops = diff::diff(last, &fitted);
-                let d = diff::render(prev_version, self.version, &ops, last, &lines);
+        if self.table.refs_reset() {
+            self.shown.clear();
+        }
+        // What a layer hid comes back when it closes: the page is then most like the one
+        // before the layer.
+        let change = (self.mode == Mode::Diff)
+            .then(|| {
+                let known = if changed { VERSIONS } else { 1 };
+                let told = self.shown.iter().rev().take(known).map(|(v, old)| {
+                    let ops = diff::diff(old, &fitted);
+                    diff::render((*v, self.version), &ops, old, &lines, &behind)
+                });
+                told.min_by_key(String::len)
+            })
+            .flatten();
+        let body = match change {
+            Some(d) => {
                 let full_text = full(false);
                 if (self.budget.count(&d) as f64)
                     > DIFF_FALLBACK * self.budget.count(&full_text) as f64
@@ -362,9 +377,14 @@ impl Episode {
                     d
                 }
             }
-            _ => full(false),
+            None => full(false),
         };
-        self.last = Some(fitted);
+        if changed || self.shown.is_empty() {
+            if self.shown.len() == VERSIONS {
+                self.shown.remove(0);
+            }
+            self.shown.push((self.version, fitted));
+        }
         self.step += 1;
         match outcome {
             Some(o) => format!("{o}\n{body}"),
@@ -447,7 +467,9 @@ impl Episode {
         let kept: Vec<Line> = lines
             .into_iter()
             .filter(|l| {
-                let Some(at) = l.at else { return false };
+                let Some(at) = l.at else {
+                    return root.is_none() && l.key == ax::BEHIND_KEY;
+                };
                 let Some(&level) = levels.get(&at) else {
                     return false;
                 };
@@ -477,7 +499,12 @@ impl Episode {
         let collected = ax::collect(&page);
         self.table.reconcile(&collected, page.nav, self.step);
         let lines = ax::build_collected(&page, &mut self.table, &collected);
-        self.rank_find(&page, &collected, &lines, query, limit, false)
+        let mut out = self.rank_find(&page, &collected, &lines, query, limit, false);
+        if let Some(l) = lines.iter().rfind(|l| l.key == ax::BEHIND_KEY) {
+            out.push('\n');
+            out.push_str(&l.text);
+        }
+        out
     }
 
     /// Find only within one visible, uniquely named top-document section.
@@ -754,7 +781,7 @@ impl Episode {
 
     /// The lines the agent last saw (for tests of diff exactness).
     pub fn last_lines(&self) -> Option<&[Line]> {
-        self.last.as_deref()
+        self.shown.last().map(|(_, l)| l.as_slice())
     }
 
     /// The ref the agent has for an element (frame, document generation and backend node id), if any.

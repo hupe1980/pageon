@@ -84,6 +84,10 @@ All notable changes to this project are documented here. The format follows
 
 ### Changed
 
+- A menu or dialog that hides the page behind it (`aria-hidden`, `inert`, modal) costs its own lines. The page is one line, `@behind e9: 88 lines …`, and its refs stay. Before, opening a Radix select sent 428 lines and closing it 411, and links got other refs.
+- A diff is against the one of the last four views that makes it shortest: `@diff v3→v5`.
+- Elements that something covers, or no longer covers, are one line of a diff: `@covered-by:e9: e3 e4 e5`.
+- What a page has made `inert` is marked `inert`.
 - The root of a React app and its portals are no longer listed as `clickable` or `droptarget`: they listen for everything. A film page has 32 lines less.
 - `jsonld` of `view data` is now `structured`: JSON-LD, then microdata. `omitted` counts it by that name.
 - Frames load while the clock of the page stands still, as fast as the page can see them. Before, the page's timers ran first, so a page with a time limit for its frame showed its fallback.
@@ -120,6 +124,7 @@ All notable changes to this project are documented here. The format follows
 
 ### Fixed
 
+- A line through text within a line through text is one `~~…~~` in Markdown. Before, a struck link in a struck block read `~~~~[…](…)~~~~`.
 - Menus that open on `pointerdown` stay open after a click: a page that cancels it gets no mouse events and keeps the focus (Radix, tldraw), and `inert` content takes neither the focus nor the pointer (React Aria).
 - A `part` attribute that changes no longer ends the page (Shoelace and other web components styled with `::part()`).
 - The release of a click goes to what is under the pointer then. A button that a page moves there during the press gets no click.

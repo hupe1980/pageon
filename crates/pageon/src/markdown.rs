@@ -146,6 +146,8 @@ struct Md<'a> {
     /// Levels entered, and whether one past [`MOST_NESTED`] was left out.
     level: usize,
     cut: bool,
+    /// The text being written gets a line through it.
+    struck: bool,
     /// The whole page: landmarks and `<nav>` stay.
     whole_page: bool,
     out: String,
@@ -198,6 +200,7 @@ pub(crate) fn render(
         header: None,
         level: 0,
         cut: false,
+        struck: false,
         whole_page,
         out: String::new(),
         line: String::new(),
@@ -1145,16 +1148,20 @@ impl Md<'_> {
 
     /// Inline Markdown of an element's content, on one line.
     fn inline(&mut self, id: NodeId) -> String {
-        let t = self.run(id);
-        self.through_line(id, t.trim())
+        self.through_line(id, |md| md.run(id).trim().to_string())
     }
 
-    /// `~~old~~` for text with a line through it.
-    fn through_line(&self, id: NodeId, t: &str) -> String {
-        if t.trim().is_empty() || !self.layout.strikes(id) {
-            return t.to_string();
+    /// `~~old~~` for text with a line through it: once, whatever more lines are in it.
+    fn through_line(&mut self, id: NodeId, write: impl FnOnce(&mut Self) -> String) -> String {
+        let own = self.layout.strikes(id);
+        let around = self.struck;
+        self.struck |= own;
+        let t = write(self);
+        self.struck = around;
+        if around || !own {
+            return t;
         }
-        within(t, |t| format!("~~{t}~~"))
+        within(&t, |t| format!("~~{t}~~"))
     }
 
     /// [`Self::inline`] with a space where the content starts or ends with one: it stands
@@ -1229,8 +1236,7 @@ impl Md<'_> {
             }
             return s;
         }
-        let t = self.deeper(|md| md.phrase(c, &tag));
-        self.through_line(c, &t)
+        self.through_line(c, |md| md.deeper(|md| md.phrase(c, &tag)))
     }
 
     fn phrase(&mut self, c: NodeId, tag: &str) -> String {

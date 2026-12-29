@@ -58,6 +58,12 @@ const CONTAINER: &[&str] = &[
     "tree",
     "grid",
 ];
+/// How the line starts that stands for what is behind a layer. No text of a page starts a line.
+pub(crate) const BEHIND: &str = "@behind";
+/// The key of that line.
+pub(crate) const BEHIND_KEY: &str = "behind";
+/// What opens over a page.
+const LAYERS: &[&str] = &["alertdialog", "dialog", "listbox", "menu"];
 /// Whether elements of this role are lines with a ref.
 pub fn takes_ref(role: &str) -> bool {
     LEAF.contains(&role) || CONTAINER.contains(&role)
@@ -157,6 +163,8 @@ pub struct Line {
     // Frame and AX index of the nearest landmark, scoped to this capture.
     landmark: Option<(usize, usize)>,
     chrome: bool,
+    /// An open layer is over it.
+    behind: bool,
 }
 
 // Where a line came from and whether it is in view do not make it another line: the diff
@@ -189,6 +197,7 @@ impl Line {
             runs_on: false,
             landmark: None,
             chrome: false,
+            behind: false,
         }
     }
 
@@ -211,6 +220,11 @@ pub fn build(page: &Page, table: &mut RefTable) -> Vec<Line> {
 }
 
 pub(crate) fn reconciled(page: &Page, table: &mut RefTable, step: u32) -> Vec<Line> {
+    folded(page, table, step).0
+}
+
+/// [`reconciled`], and the keys of the lines behind the open layer.
+pub(crate) fn folded(page: &Page, table: &mut RefTable, step: u32) -> (Vec<Line>, HashSet<String>) {
     // A label can precede its control, including in a child frame. Without labels
     // or existing refs the rendering walk alone records every new signature.
     let collected = if table.needs_signatures(page.nav) || has_labels(page) {
@@ -219,7 +233,7 @@ pub(crate) fn reconciled(page: &Page, table: &mut RefTable, step: u32) -> Vec<Li
         Vec::new()
     };
     table.reconcile(&collected, page.nav, step);
-    build_collected(page, table, &collected)
+    build_folded(page, table, &collected)
 }
 
 fn has_labels(page: &Page) -> bool {
@@ -247,11 +261,37 @@ pub(crate) fn build_collected(
     table: &mut RefTable,
     collected: &[(NodeKey, Signature)],
 ) -> Vec<Line> {
+    build_folded(page, table, collected).0
+}
+
+/// The lines of the page, and the keys of those that are behind an open layer: they are made,
+/// so that their refs stay, and one line stands for them.
+fn build_folded(
+    page: &Page,
+    table: &mut RefTable,
+    collected: &[(NodeKey, Signature)],
+) -> (Vec<Line>, HashSet<String>) {
     let mut w = Walker::new(page, Some(table));
     w.control_names = control_names(collected);
     w.run();
     let mut lines = std::mem::take(&mut w.modal);
     lines.extend(w.lines);
+    let mut hidden = HashSet::new();
+    if lines.iter().any(|l| l.behind) {
+        let (back, front): (Vec<_>, Vec<_>) = lines.into_iter().partition(|l| l.behind);
+        lines = front;
+        hidden = back.into_iter().map(|l| l.key).collect();
+        // The one opened last is over the others.
+        let over = lines
+            .iter()
+            .rfind(|l| l.kind == LineKind::Container && LAYERS.contains(&l.role.as_str()));
+        let of = over.map_or(String::new(), |l| format!(" {}", l.key));
+        let n = hidden.len();
+        let text = format!(
+            "{BEHIND}{of}: {n} lines of the page, out of reach until it closes (a text view has them)"
+        );
+        lines.push(Line::omission(BEHIND_KEY, text));
+    }
     let used: HashSet<_> = lines.iter().filter_map(|line| line.landmark).collect();
     lines.retain(|line| {
         line.kind != LineKind::Landmark || line.at.is_some_and(|id| used.contains(&id))
@@ -260,7 +300,7 @@ pub(crate) fn build_collected(
         let text = format!("… content nested deeper than {MOST_NESTED} levels is not shown");
         lines.push(Line::omission("nested", text));
     }
-    lines
+    (lines, hidden)
 }
 
 /// Keep document order for section boundaries, even inside a modal. Heading names
@@ -279,7 +319,7 @@ pub(crate) fn section(
     let mut active = None;
     let mut found = false;
     let mut result = Vec::new();
-    for line in w.lines {
+    for line in w.lines.into_iter().filter(|l| !l.behind) {
         let Some((0, idx)) = line.at else { continue };
         let frame = &page.frames[0];
         let node = &frame.ax[idx];
@@ -675,6 +715,9 @@ struct Ctx {
     suppress_text: bool,
     in_label: bool,
     in_modal: bool,
+    behind: bool,
+    /// The frame is behind a layer of the page around it.
+    frame_behind: bool,
     block: Option<(usize, usize)>,
 }
 
@@ -776,6 +819,8 @@ impl<'a, 'b> Walker<'a, 'b> {
                 suppress_text: false,
                 in_label: false,
                 in_modal: false,
+                behind: false,
+                frame_behind: false,
                 block: None,
             };
             self.walk(0, root, &ctx, 0);
@@ -889,6 +934,7 @@ impl<'a, 'b> Walker<'a, 'b> {
             runs_on: false,
             landmark: self.landmark,
             chrome: self.chrome,
+            behind: ctx.behind,
         }
     }
 
@@ -924,13 +970,20 @@ impl<'a, 'b> Walker<'a, 'b> {
             }
         };
 
+        // Each node says it for itself; a document does not know what is over its frame.
+        let here = Ctx {
+            behind: ctx.frame_behind || behind(node),
+            ..ctx.clone()
+        };
+        let ctx = &here;
+
         // A frame shows its document whatever role its `<iframe>` has: `role="presentation"`
         // takes the element's semantics, not the document a person sees in it.
         if role != "Iframe"
             && node
                 .ignored_reasons
                 .iter()
-                .all(|r| r.name == "presentationalRole")
+                .all(|r| r.name == "presentationalRole" || !ignored(node))
             && let Some(k) = key.as_ref()
             && page.child_frame(f, k.backend_id).is_some()
         {
@@ -939,7 +992,7 @@ impl<'a, 'b> Walker<'a, 'b> {
         }
 
         // A person sees and clicks the label of a control that is not rendered itself.
-        if node.ignored
+        if ignored(node)
             && !ctx.suppress_text
             && let Some(d) = dom.filter(|&d| through_label(frame, d))
             && not_rendered(node)
@@ -976,7 +1029,7 @@ impl<'a, 'b> Walker<'a, 'b> {
         {
             return;
         }
-        if node.ignored {
+        if ignored(node) {
             // An icon that screen readers skip, with a handler.
             if takes == Takes::Whole
                 && dom.is_some_and(|d| frame.dom[d].layout.is_some())
@@ -1062,6 +1115,8 @@ impl<'a, 'b> Walker<'a, 'b> {
             suppress_text: suppress,
             in_label: label,
             in_modal: modal,
+            behind: ctx.behind,
+            frame_behind: ctx.frame_behind,
             block,
         };
 
@@ -1460,7 +1515,12 @@ impl<'a, 'b> Walker<'a, 'b> {
         if modal {
             text.push_str(" modal");
         }
+        if inert(node) && !ctx.behind {
+            text.push_str(" inert");
+        }
         match covered {
+            // Of no use, whatever is over it.
+            _ if inert(node) => {}
             Some(Some(by)) if by != r => text.push_str(&format!(" covered-by:{by}")),
             Some(None) => text.push_str(" covered"),
             _ => {}
@@ -1515,7 +1575,7 @@ impl<'a, 'b> Walker<'a, 'b> {
             if let Some(&ax) = frame.ax_by_backend.get(&b) {
                 let n = &frame.ax[ax];
                 let role = role_of(n);
-                if !n.ignored && takes_ref(&role) {
+                if !ignored(n) && takes_ref(&role) {
                     let sig = Signature {
                         role,
                         name: name_of(n),
@@ -1587,6 +1647,8 @@ impl<'a, 'b> Walker<'a, 'b> {
                     suppress_text: false,
                     in_label: false,
                     in_modal: ctx.in_modal,
+                    behind: ctx.behind,
+                    frame_behind: ctx.behind,
                     block: None,
                 };
                 self.walk(c, root, &inner, guard + 1);
@@ -1608,6 +1670,8 @@ impl<'a, 'b> Walker<'a, 'b> {
                 suppress_text: false,
                 in_label: false,
                 in_modal: ctx.in_modal,
+                behind: ctx.behind,
+                frame_behind: ctx.behind,
                 block: None,
             };
             self.walk(c, root, &inner, guard + 1);
@@ -1909,7 +1973,7 @@ fn look_inside(frame: &crate::page::FramePage, children: &[usize], depth: u32, o
         let dom = n
             .backend_dom_node_id
             .and_then(|b| frame.by_backend.get(&b).copied());
-        if !n.ignored {
+        if !ignored(n) {
             if takes_ref(r) {
                 out.controls = true;
                 continue;
@@ -1942,6 +2006,33 @@ pub(crate) fn is_media(role: &str) -> bool {
     matches!(role, "image" | "canvas" | "video" | "audio")
 }
 
+/// Whether an open layer has the page to itself, and the node is not in it.
+fn behind(n: &AxNode) -> bool {
+    n.ignored_reasons.iter().any(|r| {
+        matches!(
+            r.name.as_str(),
+            "activeModalDialog" | "activeAriaModalDialog"
+        )
+    })
+}
+
+/// Whether the node is `inert`: shown, and of no use.
+fn inert(n: &AxNode) -> bool {
+    n.ignored_reasons.iter().any(|r| r.name == "inertElement")
+}
+
+/// Whether the node is ignored for what it is itself. What cannot be used now is on the page
+/// all the same.
+pub(crate) fn ignored(n: &AxNode) -> bool {
+    let own = |name: &str| {
+        !matches!(
+            name,
+            "activeModalDialog" | "activeAriaModalDialog" | "inertElement"
+        )
+    };
+    n.ignored && (n.ignored_reasons.is_empty() || n.ignored_reasons.iter().any(|r| own(&r.name)))
+}
+
 fn not_rendered(n: &AxNode) -> bool {
     n.ignored_reasons.iter().any(|r| r.name == "notRendered")
 }
@@ -1962,7 +2053,7 @@ fn media(
         "video" => "video",
         "audio" => "audio",
         "canvas" => "canvas",
-        _ if role == "image" && !node.ignored => "image",
+        _ if role == "image" && !ignored(node) => "image",
         _ => return None,
     };
     let bounds = n.layout.as_ref()?.bounds;
@@ -2194,6 +2285,7 @@ impl Line {
             runs_on: false,
             landmark: None,
             chrome: false,
+            behind: false,
         }
     }
 }

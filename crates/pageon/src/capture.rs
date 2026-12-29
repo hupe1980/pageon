@@ -15,7 +15,7 @@ use pageon_agent::capture::{
     AxNode as CAxNode, AxProperty, AxValue, DocRef, DocumentSnapshot, DomSnapshot, Frame as CFrame,
     FrameState as CState, LayoutTreeSnapshot, LoadState, Meta, NodeTreeSnapshot, SCHEMA,
 };
-use pageon_ax::{Checked, Ignored, Tree};
+use pageon_ax::{Away, Checked, Ignored, Tree};
 use pageon_dom::{Edge, NodeData, NodeId};
 use pageon_layout::{Layout, Viewport};
 use serde_json::Value;
@@ -731,23 +731,25 @@ fn ax_nodes(
             if s.focused {
                 properties.push(prop("focused", "boolean", Value::Bool(true)));
             }
-            let ignored_reasons = match node.ignored {
-                Some(Ignored::AriaHidden) => {
-                    vec![prop("ariaHiddenElement", "boolean", Value::Bool(true))]
-                }
-                Some(Ignored::NotRendered) => {
-                    vec![prop("notRendered", "boolean", Value::Bool(true))]
-                }
-                Some(Ignored::NotVisible) => vec![prop("notVisible", "boolean", Value::Bool(true))],
-                Some(Ignored::Presentational) => {
-                    vec![prop("presentationalRole", "boolean", Value::Bool(true))]
-                }
-                Some(Ignored::Inert) => vec![prop("inertSubtree", "boolean", Value::Bool(true))],
-                None => Vec::new(),
-            };
+            let reason = |name| prop(name, "boolean", Value::Bool(true));
+            // Chromium's names. Why it cannot be used comes first, then what would hide it
+            // even so.
+            let away = node.away.map(|a| match (a, node.ignored) {
+                (Away::Behind, Some(Ignored::Inert)) => "activeModalDialog",
+                (Away::Behind, _) => "activeAriaModalDialog",
+                (Away::Inert, _) => "inertElement",
+            });
+            let own = node.own.map(|o| match o {
+                Ignored::AriaHidden => "ariaHiddenElement",
+                Ignored::NotRendered => "notRendered",
+                Ignored::NotVisible => "notVisible",
+                Ignored::Presentational => "presentationalRole",
+                Ignored::Inert => "inertSubtree",
+            });
+            let ignored_reasons: Vec<_> = away.into_iter().chain(own).map(reason).collect();
             CAxNode {
                 node_id: i.to_string(),
-                ignored: node.ignored.is_some(),
+                ignored: !ignored_reasons.is_empty(),
                 ignored_reasons,
                 role: Some(val(
                     "role",
