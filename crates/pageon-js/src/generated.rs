@@ -11504,6 +11504,39 @@ fn op__SubtleCrypto__generateKey(scope: &mut v8::PinScope, args: v8::FunctionCal
 }
 
 #[allow(non_snake_case, unused_variables, clippy::let_unit_value, clippy::unit_arg)]
+fn op__SubtleCrypto__deriveKey(scope: &mut v8::PinScope, args: v8::FunctionCallbackArguments, mut rv: v8::ReturnValue) {
+    cv::call(scope, &args, &mut rv, |cx, args| {
+        let this = cx.this(args, Iface::SubtleCrypto)?;
+        if args.length() <= 0 { return Err(cv::Error::args("SubtleCrypto.deriveKey", 0)); }
+        let a0: Value = { let v = args.get(0); cv::value(cx, v) };
+        if args.length() <= 1 { return Err(cv::Error::args("SubtleCrypto.deriveKey", 1)); }
+        let a1: Obj = { let v = args.get(1); cv::obj(cx, v, Iface::CryptoKey)? };
+        if args.length() <= 2 { return Err(cv::Error::args("SubtleCrypto.deriveKey", 2)); }
+        let a2: Value = { let v = args.get(2); cv::value(cx, v) };
+        if args.length() <= 3 { return Err(cv::Error::args("SubtleCrypto.deriveKey", 3)); }
+        let a3: bool = { let v = args.get(3); cv::boolean(cx, v) };
+        if args.length() <= 4 { return Err(cv::Error::args("SubtleCrypto.deriveKey", 4)); }
+        let a4: Vec<String> = { let v = args.get(4); cv::seq(cx, v, |cx, v| Ok(cv::string(cx, v)?))? };
+        let r: Value = crate::dom::subtle_crypto::derive_key(cx, this, a0, a1, a2, a3, a4)?;
+        cx.ret(r)
+    });
+}
+
+#[allow(non_snake_case, unused_variables, clippy::let_unit_value, clippy::unit_arg)]
+fn op__SubtleCrypto__deriveBits(scope: &mut v8::PinScope, args: v8::FunctionCallbackArguments, mut rv: v8::ReturnValue) {
+    cv::call(scope, &args, &mut rv, |cx, args| {
+        let this = cx.this(args, Iface::SubtleCrypto)?;
+        if args.length() <= 0 { return Err(cv::Error::args("SubtleCrypto.deriveBits", 0)); }
+        let a0: Value = { let v = args.get(0); cv::value(cx, v) };
+        if args.length() <= 1 { return Err(cv::Error::args("SubtleCrypto.deriveBits", 1)); }
+        let a1: Obj = { let v = args.get(1); cv::obj(cx, v, Iface::CryptoKey)? };
+        let a2: Option<u32> = { let v = args.get(2); if v.is_undefined() { None } else { if v.is_null_or_undefined() { None } else { Some(cv::int_enforced::<u32>(cx, v)?) } } };
+        let r: Value = crate::dom::subtle_crypto::derive_bits(cx, this, a0, a1, a2)?;
+        cx.ret(r)
+    });
+}
+
+#[allow(non_snake_case, unused_variables, clippy::let_unit_value, clippy::unit_arg)]
 fn op__SubtleCrypto__importKey(scope: &mut v8::PinScope, args: v8::FunctionCallbackArguments, mut rv: v8::ReturnValue) {
     cv::call(scope, &args, &mut rv, |cx, args| {
         let this = cx.this(args, Iface::SubtleCrypto)?;
@@ -11531,6 +11564,46 @@ fn op__SubtleCrypto__exportKey(scope: &mut v8::PinScope, args: v8::FunctionCallb
         if args.length() <= 1 { return Err(cv::Error::args("SubtleCrypto.exportKey", 1)); }
         let a1: Obj = { let v = args.get(1); cv::obj(cx, v, Iface::CryptoKey)? };
         let r: Value = crate::dom::subtle_crypto::export_key(cx, this, a0, a1)?;
+        cx.ret(r)
+    });
+}
+
+#[allow(non_snake_case, unused_variables, clippy::let_unit_value, clippy::unit_arg)]
+fn op__SubtleCrypto__wrapKey(scope: &mut v8::PinScope, args: v8::FunctionCallbackArguments, mut rv: v8::ReturnValue) {
+    cv::call(scope, &args, &mut rv, |cx, args| {
+        let this = cx.this(args, Iface::SubtleCrypto)?;
+        if args.length() <= 0 { return Err(cv::Error::args("SubtleCrypto.wrapKey", 0)); }
+        let a0: String = { let v = args.get(0); cv::string(cx, v)? };
+        if args.length() <= 1 { return Err(cv::Error::args("SubtleCrypto.wrapKey", 1)); }
+        let a1: Obj = { let v = args.get(1); cv::obj(cx, v, Iface::CryptoKey)? };
+        if args.length() <= 2 { return Err(cv::Error::args("SubtleCrypto.wrapKey", 2)); }
+        let a2: Obj = { let v = args.get(2); cv::obj(cx, v, Iface::CryptoKey)? };
+        if args.length() <= 3 { return Err(cv::Error::args("SubtleCrypto.wrapKey", 3)); }
+        let a3: Value = { let v = args.get(3); cv::value(cx, v) };
+        let r: Value = crate::dom::subtle_crypto::wrap_key(cx, this, a0, a1, a2, a3)?;
+        cx.ret(r)
+    });
+}
+
+#[allow(non_snake_case, unused_variables, clippy::let_unit_value, clippy::unit_arg)]
+fn op__SubtleCrypto__unwrapKey(scope: &mut v8::PinScope, args: v8::FunctionCallbackArguments, mut rv: v8::ReturnValue) {
+    cv::call(scope, &args, &mut rv, |cx, args| {
+        let this = cx.this(args, Iface::SubtleCrypto)?;
+        if args.length() <= 0 { return Err(cv::Error::args("SubtleCrypto.unwrapKey", 0)); }
+        let a0: String = { let v = args.get(0); cv::string(cx, v)? };
+        if args.length() <= 1 { return Err(cv::Error::args("SubtleCrypto.unwrapKey", 1)); }
+        let a1: Value = { let v = args.get(1); cv::value(cx, v) };
+        if args.length() <= 2 { return Err(cv::Error::args("SubtleCrypto.unwrapKey", 2)); }
+        let a2: Obj = { let v = args.get(2); cv::obj(cx, v, Iface::CryptoKey)? };
+        if args.length() <= 3 { return Err(cv::Error::args("SubtleCrypto.unwrapKey", 3)); }
+        let a3: Value = { let v = args.get(3); cv::value(cx, v) };
+        if args.length() <= 4 { return Err(cv::Error::args("SubtleCrypto.unwrapKey", 4)); }
+        let a4: Value = { let v = args.get(4); cv::value(cx, v) };
+        if args.length() <= 5 { return Err(cv::Error::args("SubtleCrypto.unwrapKey", 5)); }
+        let a5: bool = { let v = args.get(5); cv::boolean(cx, v) };
+        if args.length() <= 6 { return Err(cv::Error::args("SubtleCrypto.unwrapKey", 6)); }
+        let a6: Vec<String> = { let v = args.get(6); cv::seq(cx, v, |cx, v| Ok(cv::string(cx, v)?))? };
+        let r: Value = crate::dom::subtle_crypto::unwrap_key(cx, this, a0, a1, a2, a3, a4, a5, a6)?;
         cx.ret(r)
     });
 }
@@ -43961,8 +44034,12 @@ pub fn external_refs(out: &mut Vec<v8::ExternalReference>) {
     out.push(v8::ExternalReference { function: op__SubtleCrypto__verify.map_fn_to() });
     out.push(v8::ExternalReference { function: op__SubtleCrypto__digest.map_fn_to() });
     out.push(v8::ExternalReference { function: op__SubtleCrypto__generateKey.map_fn_to() });
+    out.push(v8::ExternalReference { function: op__SubtleCrypto__deriveKey.map_fn_to() });
+    out.push(v8::ExternalReference { function: op__SubtleCrypto__deriveBits.map_fn_to() });
     out.push(v8::ExternalReference { function: op__SubtleCrypto__importKey.map_fn_to() });
     out.push(v8::ExternalReference { function: op__SubtleCrypto__exportKey.map_fn_to() });
+    out.push(v8::ExternalReference { function: op__SubtleCrypto__wrapKey.map_fn_to() });
+    out.push(v8::ExternalReference { function: op__SubtleCrypto__unwrapKey.map_fn_to() });
     out.push(v8::ExternalReference { function: op__TextDecoder__decode.map_fn_to() });
     out.push(v8::ExternalReference { function: get__TextDecoder__encoding.map_fn_to() });
     out.push(v8::ExternalReference { function: get__TextDecoder__fatal.map_fn_to() });
@@ -48663,8 +48740,12 @@ pub fn templates(scope: &mut v8::PinScope<'_, '_, ()>) -> Vec<v8::Global<v8::Fun
         cv::method(scope, proto.into(), "verify", op__SubtleCrypto__verify, 4);
         cv::method(scope, proto.into(), "digest", op__SubtleCrypto__digest, 2);
         cv::method(scope, proto.into(), "generateKey", op__SubtleCrypto__generateKey, 3);
+        cv::method(scope, proto.into(), "deriveKey", op__SubtleCrypto__deriveKey, 5);
+        cv::method(scope, proto.into(), "deriveBits", op__SubtleCrypto__deriveBits, 2);
         cv::method(scope, proto.into(), "importKey", op__SubtleCrypto__importKey, 5);
         cv::method(scope, proto.into(), "exportKey", op__SubtleCrypto__exportKey, 2);
+        cv::method(scope, proto.into(), "wrapKey", op__SubtleCrypto__wrapKey, 4);
+        cv::method(scope, proto.into(), "unwrapKey", op__SubtleCrypto__unwrapKey, 7);
         crate::dom::hooks::template(scope, Iface::SubtleCrypto, f);
         out.push(v8::Global::new(scope, f));
     }

@@ -258,6 +258,11 @@ impl CryptoStream {
         Self(chacha20::ChaCha20Rng::from_seed(key))
     }
 
+    /// The generator, for libraries that draw from one.
+    pub fn rng(&mut self) -> &mut (impl rand_core::CryptoRng + use<>) {
+        &mut self.0
+    }
+
     /// Fills `out` with the stream's next bytes.
     pub fn fill(&mut self, out: &mut [u8]) {
         rand_core::Rng::fill_bytes(&mut self.0, out);

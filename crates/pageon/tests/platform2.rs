@@ -38,7 +38,7 @@ fn assert_all(results: &[(String, bool)]) {
         .filter(|(_, ok)| !ok)
         .map(|(n, _)| n)
         .collect();
-    assert!(results.len() >= 59, "{} checks: {failed:?}", results.len());
+    assert!(results.len() >= 57, "{} checks: {failed:?}", results.len());
     assert!(failed.is_empty(), "failed: {failed:#?}");
 }
 

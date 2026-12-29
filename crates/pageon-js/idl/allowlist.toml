@@ -947,7 +947,7 @@ members = ["constructor", "media", "matches"]
 members = ["subtle", "getRandomValues", "randomUUID"]
 
 [SubtleCrypto]
-members = ["encrypt", "decrypt", "sign", "verify", "digest", "generateKey", "importKey", "exportKey"]
+members = ["encrypt", "decrypt", "sign", "verify", "digest", "generateKey", "importKey", "exportKey", "deriveBits", "deriveKey", "wrapKey", "unwrapKey"]
 
 [CryptoKey]
 members = ["type", "extractable", "algorithm", "usages"]

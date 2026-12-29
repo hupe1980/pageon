@@ -63,6 +63,7 @@ All notable changes to this project are documented here. The format follows
 - An attribute answers as a node. `createAttribute`, `setAttributeNode`, `lookupNamespaceURI`, `lookupPrefix`, `isDefaultNamespace` and `DOMRect.toJSON`.
 - A page reads lists, forms, styles and storage of a frame of its origin by index and name. Before, `frame.document.forms[0]` was `undefined`.
 - A redirect that says `Content-Encoding: gzip` and has no body is followed. Before, the sign-in of Microsoft failed with it.
+- Web Crypto has what sign-in pages and password managers use: RSA-OAEP, RSA-PSS, RSASSA-PKCS1-v1_5, AES-CBC, AES-CTR, keys of 192 bits, PBKDF2, HKDF, ECDH, X25519, `deriveBits`, `deriveKey`, `wrapKey` and `unwrapKey`; AES-GCM takes nonces of any length and short tags. A replay sends the same bytes.
 
 ### Changed
 
