@@ -9,7 +9,7 @@ use crate::generated::Iface;
 use crate::realm::Slot;
 
 /// When a document reached its milestones (ms since the time origin); 0 before. One reached as
-/// the clock starts reads [`FIRST`], since scripts take 0 for "not yet".
+/// the clock starts reads 0.1 ms, since scripts take 0 for "not yet".
 #[derive(Debug, Clone, Copy, Default)]
 pub struct Milestones {
     interactive: f64,
