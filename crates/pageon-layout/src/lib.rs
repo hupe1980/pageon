@@ -622,7 +622,7 @@ impl Layout {
             tree
         }));
         let mut boxes = !opts.styles_only;
-        let (tree, error) = match built {
+        let (mut tree, error) = match built {
             Ok(t) => (t, None),
             Err(e) => {
                 let why = e
@@ -644,6 +644,7 @@ impl Layout {
                 )
             }
         };
+        tree.modal = opts.modals.last().copied();
         use style::computed_values::position::T as Position;
         let mut fixed = foldhash::HashSet::default();
         let mut sticky = Vec::new();
@@ -857,6 +858,31 @@ impl Layout {
         r.x -= sx;
         r.y -= sy;
         Some(r)
+    }
+
+    /// The boxes of an element relative to the viewport (`getClientRects`): one for each line of
+    /// an inline element, none for one without a box.
+    pub fn client_rects(&self, id: NodeId) -> Vec<Rect> {
+        let Some(b) = self.bx(id) else {
+            return Vec::new();
+        };
+        if self.tree[b]
+            .display_style()
+            .is_none_or(|d| d.is_none() || d.is_contents())
+        {
+            return Vec::new();
+        }
+        // An inline element without content has a box, though an empty one.
+        let whole = self.client_rect(id).unwrap_or_default();
+        let lines = boxes::line_boxes(&self.tree, b).filter(|l| l.len() > 1);
+        let Some((mut lines, from)) = lines.zip(boxes::border_box(&self.tree, b)) else {
+            return vec![whole];
+        };
+        for r in &mut lines {
+            r.x += whole.x - from.x;
+            r.y += whole.y - from.y;
+        }
+        lines
     }
 
     /// Whether the element or an ancestor has `position: fixed` (its box follows the viewport).

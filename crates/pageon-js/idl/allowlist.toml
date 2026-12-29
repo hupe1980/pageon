@@ -36,7 +36,7 @@ members = ["constructor", "view", "detail", "which", "initUIEvent"]
 members = [
   "constructor", "screenX", "screenY", "clientX", "clientY", "ctrlKey", "shiftKey", "altKey", "metaKey",
   "button", "buttons", "relatedTarget", "pageX", "pageY", "x", "y", "offsetX", "offsetY",
-  "initMouseEvent",
+  "initMouseEvent", "getModifierState",
 ]
 
 [KeyboardEvent]
@@ -49,7 +49,11 @@ members = [
 members = ["constructor", "deltaX", "deltaY", "deltaZ", "deltaMode"]
 
 [PointerEvent]
-members = ["constructor", "pointerId", "pointerType", "isPrimary"]
+members = [
+  "constructor", "pointerId", "pointerType", "isPrimary", "width", "height", "pressure",
+  "tangentialPressure", "tiltX", "tiltY", "twist", "altitudeAngle", "azimuthAngle",
+  "persistentDeviceId", "getCoalescedEvents", "getPredictedEvents",
+]
 
 [FocusEvent]
 members = ["constructor", "relatedTarget"]
@@ -628,7 +632,11 @@ members = ["constructor", "x", "y", "width", "height"]
 members = ["length", "item"]
 
 [console]
-members = ["log", "info", "warn", "error", "debug", "trace", "dir", "assert", "group", "groupCollapsed", "groupEnd", "table", "count", "time", "timeEnd"]
+members = [
+  "log", "info", "warn", "error", "debug", "trace", "dir", "dirxml", "assert", "clear", "group",
+  "groupCollapsed", "groupEnd", "table", "count", "countReset", "time", "timeLog", "timeEnd",
+  "timeStamp", "profile", "profileEnd",
+]
 
 # Canvas 2D, rasterized for real, in documents and workers. Absent, so that pages
 # detect it: `filter`, the text properties past `textBaseline`, `transferControlToOffscreen`.

@@ -687,6 +687,18 @@ pub(crate) fn border_box(tree: &Tree, id: BoxId) -> Option<crate::Rect> {
     Some(placed(tree, id, own))
 }
 
+/// The part of a non-atomic inline on each of its lines, as [`border_box`] has their union;
+/// `None` for another box.
+pub(crate) fn line_boxes(tree: &Tree, id: BoxId) -> Option<Vec<crate::Rect>> {
+    let root = inline_root_ancestor(tree, id).filter(|_| is_non_atomic_inline(&tree[id]))?;
+    let inline = tree[root].inline_layout.as_ref()?;
+    let mut lines = Vec::new();
+    visit_inline_boxes(tree, root, inline, Some(id), |_, r| {
+        lines.push(placed(tree, root, r));
+    });
+    Some(lines)
+}
+
 /// The bounding box in the document of `r`, given relative to the border box of `id`.
 fn placed(tree: &Tree, id: BoxId, r: crate::Rect) -> crate::Rect {
     let r = kurbo::Rect::from_origin_size(

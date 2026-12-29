@@ -1209,17 +1209,37 @@ pub mod console {
         record(cx, "table", data.into_iter().collect())
     }
 
-    pub fn count(_cx: &mut Cx<'_, '_, '_>, _this: Obj, _label: String) -> R<()> {
+    pub fn dirxml(cx: &mut Cx<'_, '_, '_>, _this: Obj, items: Vec<Value>) -> R<()> {
+        record(cx, "dir", items)
+    }
+
+    /// The lines stay: they are for the reader of the page, not for the page.
+    pub fn clear(_cx: &mut Cx<'_, '_, '_>, _this: Obj) -> R<()> {
         Ok(())
     }
 
-    pub fn time(_cx: &mut Cx<'_, '_, '_>, _this: Obj, _label: String) -> R<()> {
+    pub fn time_log(
+        cx: &mut Cx<'_, '_, '_>,
+        _this: Obj,
+        _label: String,
+        items: Vec<Value>,
+    ) -> R<()> {
+        record(cx, "log", items)
+    }
+
+    pub fn time_stamp(_cx: &mut Cx<'_, '_, '_>, _this: Obj, _items: Vec<Value>) -> R<()> {
         Ok(())
     }
 
-    pub fn time_end(_cx: &mut Cx<'_, '_, '_>, _this: Obj, _label: String) -> R<()> {
-        Ok(())
+    /// Counting and measuring leave no line.
+    macro_rules! quiet {
+        ($($name:ident)*) => {$(
+            pub fn $name(_cx: &mut Cx<'_, '_, '_>, _this: Obj, _label: String) -> R<()> {
+                Ok(())
+            }
+        )*};
     }
+    quiet!(count count_reset time time_end profile profile_end);
 }
 
 /// `DOMException`.

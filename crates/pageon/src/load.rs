@@ -46,6 +46,10 @@ pub struct LoadOptions {
     /// `Page.addScriptToEvaluateOnNewDocument`, BiDi `script.addPreloadScript`), in order.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub init_scripts: Vec<InitScript>,
+    /// Functions of a client on the global of every new document, there before any script
+    /// (CDP `Runtime.addBinding`).
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub bindings: Vec<String>,
     /// Load documents without the content security policies they declare (CDP
     /// `Page.setBypassCSP`). Off by default; a page cannot ask for it.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
@@ -92,6 +96,7 @@ impl Default for LoadOptions {
             prefer_markdown: false,
             viewport: crate::Viewport::default(),
             init_scripts: Vec::new(),
+            bindings: Vec::new(),
             bypass_csp: false,
         }
     }

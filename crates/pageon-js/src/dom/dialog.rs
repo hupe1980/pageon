@@ -93,8 +93,6 @@ pub(crate) fn close(
     if !is_open(cx, id) {
         return Ok(());
     }
-    cx.dom_mut().remove_attr(id, "open").map_err(|_| gone())?;
-    toggle_event::fire(cx, id, "toggle", states, false, source)?;
     let modal = {
         let mut st = cx.st();
         let before = st.modals.len();
@@ -104,6 +102,8 @@ pub(crate) fn close(
         }
         st.modals.len() != before
     };
+    cx.dom_mut().remove_attr(id, "open").map_err(|_| gone())?;
+    toggle_event::fire(cx, id, "toggle", states, false, source)?;
     // The focus goes back to where it was, unless the page has moved it on.
     let from = cx.st().dialog_from.remove(&id);
     let focused = cx.dom().focused();

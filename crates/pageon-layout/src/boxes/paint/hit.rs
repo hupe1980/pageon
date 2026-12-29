@@ -8,7 +8,7 @@ use kurbo::{Point, Rect, Shape as _, Vec2};
 use parley::layout::Cluster;
 use style::computed_values::pointer_events::T as PointerEvents;
 
-use super::super::tree::{BoxId, Node, Special, Tree};
+use super::super::tree::{BoxId, Kind, Node, Special, Tree};
 use super::LAYOUT_SCALE;
 use super::paint_tree::Lifted;
 use super::render::clip_path::{clip_path_shape, css_clip_rect};
@@ -256,14 +256,35 @@ fn paints(tree: &Tree, id: BoxId) -> bool {
             .any(|i| !matches!(i, GenericImage::None))
 }
 
-/// Whether the box itself can be hit: seen, and with `pointer-events`. A box inside may differ.
+/// Whether the box itself can be hit: seen, with `pointer-events` and not inert. A box inside
+/// may differ.
 fn takes_pointer(tree: &Tree, id: BoxId) -> bool {
     !super::unseen(tree, id)
+        && !inert(tree, id)
         && tree
             .nodes
             .get(id)
             .and_then(Node::primary_styles)
             .is_none_or(|s| s.slow_clone_pointer_events() != PointerEvents::None)
+}
+
+/// `pageon_dom::Dom::inert`, for a box.
+fn inert(tree: &Tree, id: BoxId) -> bool {
+    let name = html5ever::LocalName::from("inert");
+    let any = || tree.nodes.iter().any(|n| n.attr(&name).is_some());
+    if tree.modal.is_none() && !tree.has_inert.get_or_init(any) {
+        return false;
+    }
+    for b in std::iter::successors(Some(id), |&b| tree[b].parent) {
+        let n = &tree[b];
+        if n.kind == Kind::Element && n.attr(&name).is_some() {
+            return true;
+        }
+        if n.dom.is_some() && n.dom == tree.modal {
+            return false;
+        }
+    }
+    tree.modal.is_some()
 }
 
 /// Whether `p`, in the border box, is inside its rounded corners.

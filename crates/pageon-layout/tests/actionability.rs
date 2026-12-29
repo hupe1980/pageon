@@ -425,3 +425,31 @@ fn round_corners_are_not_hit() {
         assert_ne!(l.element_at(x, y), a, "{x},{y}");
     }
 }
+
+/// What is inert is seen but not hit; a modal dialog is not inert itself, wherever it is.
+#[test]
+fn the_pointer_goes_through_what_is_inert() {
+    let html = r#"<style>*{margin:0}</style><button id="under" style="position:absolute;top:0;left:0;width:200px;height:50px">Go</button>
+        <div id="over" inert style="position:fixed;inset:0">over<dialog id="d" open style="top:100px;width:200px;height:50px">x</dialog></div>"#;
+    let (dom, l) = page(html);
+    assert_eq!(l.element_at(10.0, 10.0), Some(find(&dom, "under")));
+    assert_eq!(l.covered_by(find(&dom, "under")), None);
+    let d = find(&dom, "d");
+    let l = Layout::new_with(&dom, Viewport::default(), &[], None, &[d]);
+    let b = l.client_rect(d).unwrap_or_else(|| panic!("no box"));
+    assert_eq!(l.element_at(b.x + 5.0, b.y + 5.0), Some(d));
+    assert_ne!(l.element_at(10.0, 10.0), Some(find(&dom, "under")));
+}
+
+#[test]
+fn rects_are_those_of_the_boxes() {
+    let (dom, l) = page(
+        r#"<div id="none" style="display:none">x</div><div id="contents" style="display:contents">x</div>
+        <div id="hidden" style="visibility:hidden">x</div><p style="width:60px;font:16px monospace"><b id="b">one two three</b><i id="i"></i></p>"#,
+    );
+    let count = |id| l.client_rects(find(&dom, id)).len();
+    assert_eq!(
+        ["none", "contents", "hidden", "b", "i"].map(count),
+        [0, 0, 1, 3, 1]
+    );
+}

@@ -435,7 +435,7 @@ impl Engine {
     }
 
     /// Installs `globalThis[name](payload)`, which queues a call for
-    /// [`take_binding_calls`](Self::take_binding_calls).
+    /// [`take_binding_calls`](Self::take_binding_calls), unless the name is taken.
     pub fn add_binding(&mut self, realm: usize, name: &str) {
         self.with_cx(realm, |cx| {
             let scope = &mut *cx.scope;
@@ -449,7 +449,9 @@ impl Engine {
                 .build(scope)
             {
                 let global = scope.get_current_context().global(scope);
-                global.set(scope, key.into(), f.into());
+                if !global.has_own_property(scope, key.into()).unwrap_or(false) {
+                    global.set(scope, key.into(), f.into());
+                }
             }
         });
     }
@@ -463,9 +465,15 @@ impl Engine {
         });
     }
 
-    /// Binding calls since the last take: (realm, name, payload).
-    pub fn take_binding_calls(&mut self) -> Vec<(usize, String, String)> {
-        std::mem::take(&mut self.shared.borrow_mut().bindings)
+    /// The binding calls of a document since the last take: (name, payload).
+    pub fn take_binding_calls(&mut self, realm: usize) -> Vec<(String, String)> {
+        let mut sh = self.shared.borrow_mut();
+        let (own, others) = std::mem::take(&mut sh.bindings)
+            .into_iter()
+            .partition(|(r, ..)| *r == realm);
+        sh.bindings = others;
+        let own: Vec<(usize, String, String)> = own;
+        own.into_iter().map(|(_, n, p)| (n, p)).collect()
     }
 
     /// Releases a held value.

@@ -12,7 +12,7 @@ use crate::generated::{
     Iface, KeyboardEventInit, MouseEventInit, PromiseRejectionEventInit, SubmitEventInit,
     ToggleEventInit, UIEventInit, WheelEventInit,
 };
-use crate::realm::{EventData, InputData, Listener, Slot, Target};
+use crate::realm::{EventData, InputData, Listener, Pointer, Slot, Target};
 
 pub(super) fn ev<T>(cx: &Cx<'_, '_, '_>, this: Obj, f: impl FnOnce(&EventData) -> T) -> R<T> {
     let id = this.slab()?;
@@ -688,28 +688,52 @@ pub mod event_target {
         dispatch(cx, t, e)
     }
 
-    /// `click()`: a synthetic click with its activation behaviour.
-    pub fn click(cx: &mut Cx<'_, '_, '_>, el: NodeId) -> R<()> {
-        click_with(cx, el, false, (0.0, 0.0))
+    /// What a click comes from.
+    #[derive(Debug, Clone, Copy, PartialEq)]
+    pub enum Click {
+        /// The pointer, at a point.
+        Pointer((f64, f64)),
+        /// A key on the focused element.
+        Key,
+        /// A script: `click()`.
+        Script,
     }
 
-    /// A click event at `point` (trusted when the engine dispatches it). A disabled control
-    /// gets none.
-    pub fn click_with(
-        cx: &mut Cx<'_, '_, '_>,
-        el: NodeId,
-        trusted: bool,
-        point: (f64, f64),
-    ) -> R<()> {
+    /// `click()`: a synthetic click with its activation behaviour.
+    pub fn click(cx: &mut Cx<'_, '_, '_>, el: NodeId) -> R<()> {
+        click_with(cx, el, Click::Script)
+    }
+
+    /// A click event. A disabled control gets none.
+    pub fn click_with(cx: &mut Cx<'_, '_, '_>, el: NodeId, from: Click) -> R<()> {
         if pageon_dom::forms::disabled(&cx.dom(), el) {
             return Ok(());
         }
-        // A trusted click's count and modifiers are the input action's.
-        let (detail, mods) = if trusted {
-            let st = cx.st();
-            (i32::from(st.click_count.max(1)), st.mods)
+        let trusted = from != Click::Script;
+        let mods = if trusted {
+            cx.st().mods
         } else {
-            (1, crate::dom::input::Mods::default())
+            crate::dom::input::Mods::default()
+        };
+        // Pages tell a click of the pointer from others by its count, place and pointer.
+        let (point, detail, pointer) = match from {
+            Click::Pointer(p) => (
+                p,
+                i32::from(cx.st().click_count.max(1)),
+                Pointer {
+                    id: crate::dom::pointer::ID,
+                    kind: "mouse".into(),
+                    ..Pointer::default()
+                },
+            ),
+            _ => (
+                (0.0, 0.0),
+                0,
+                Pointer {
+                    id: -1,
+                    ..Pointer::default()
+                },
+            ),
         };
         let data = EventData {
             ty: "click".into(),
@@ -727,11 +751,12 @@ pub mod event_target {
                 client: point,
                 screen: (point.0 as i32, point.1 as i32),
                 page_offset: crate::dom::scroll::offset(cx, crate::dom::scroll::Scroller::Viewport),
+                pointer: Some(Box::new(pointer)),
                 ..InputData::default()
             },
             ..EventData::default()
         };
-        let e = cx.alloc(Iface::MouseEvent, Slot::Event(Box::new(data)));
+        let e = cx.alloc(Iface::PointerEvent, Slot::Event(Box::new(data)));
         dispatch(cx, Target::Node(el), e)?;
         Ok(())
     }
@@ -754,6 +779,7 @@ pub mod event_target {
                     initialized: true,
                     trusted: true,
                     time: now(cx),
+                    view: Some(Obj::Window),
                     related: related.map(Target::Node),
                     ..EventData::default()
                 };
@@ -1226,6 +1252,17 @@ pub mod mouse_event {
         ev(cx, this, |e| e.input.mods.3)
     }
 
+    /// `getModifierState` (also a `KeyboardEvent`'s): the keys that pageon holds.
+    pub fn get_modifier_state(cx: &mut Cx<'_, '_, '_>, this: Obj, key: String) -> R<bool> {
+        ev(cx, this, |e| match key.as_str() {
+            "Control" => e.input.mods.0,
+            "Shift" => e.input.mods.1,
+            "Alt" => e.input.mods.2,
+            "Meta" => e.input.mods.3,
+            _ => false,
+        })
+    }
+
     pub fn get_button(cx: &mut Cx<'_, '_, '_>, this: Obj) -> R<i16> {
         ev(cx, this, |e| e.input.button.0)
     }
@@ -1389,13 +1426,7 @@ pub mod keyboard_event {
     }
 
     pub fn get_modifier_state(cx: &mut Cx<'_, '_, '_>, this: Obj, key: String) -> R<bool> {
-        ev(cx, this, |e| match key.as_str() {
-            "Control" => e.input.mods.0,
-            "Shift" => e.input.mods.1,
-            "Alt" => e.input.mods.2,
-            "Meta" => e.input.mods.3,
-            _ => false,
-        })
+        super::mouse_event::get_modifier_state(cx, this, key)
     }
 }
 
@@ -1733,23 +1764,98 @@ pub mod pointer_event {
             client: (f64::from(init.client_x), f64::from(init.client_y)),
             mods: (init.ctrl_key, init.shift_key, init.alt_key, init.meta_key),
             button: (init.button, init.buttons),
-            pointer: (init.pointer_id, init.pointer_type.clone(), init.is_primary),
+            page_offset: super::mouse_event::page_offset(cx, init.view.is_some()),
+            pointer: Some(Box::new(Pointer {
+                id: init.pointer_id,
+                kind: init.pointer_type,
+                primary: init.is_primary,
+                size: (init.width, init.height),
+                pressure: (init.pressure, init.tangential_pressure),
+                tilt: (
+                    init.tilt_x.unwrap_or_default(),
+                    init.tilt_y.unwrap_or_default(),
+                    init.twist,
+                ),
+                angle: (
+                    init.altitude_angle.unwrap_or(std::f64::consts::FRAC_PI_2),
+                    init.azimuth_angle.unwrap_or_default(),
+                ),
+                device: init.persistent_device_id,
+            })),
             ..InputData::default()
         };
         data.related = related(init.related_target);
         Ok(cx.alloc(Iface::PointerEvent, Slot::Event(Box::new(data))))
     }
 
+    fn of<T>(cx: &mut Cx<'_, '_, '_>, this: Obj, f: impl FnOnce(&Pointer) -> T) -> R<T> {
+        ev(cx, this, |e| match &e.input.pointer {
+            Some(p) => f(p),
+            None => f(&Pointer::default()),
+        })
+    }
+
     pub fn get_pointer_id(cx: &mut Cx<'_, '_, '_>, this: Obj) -> R<i32> {
-        ev(cx, this, |e| e.input.pointer.0)
+        of(cx, this, |p| p.id)
     }
 
     pub fn get_pointer_type(cx: &mut Cx<'_, '_, '_>, this: Obj) -> R<String> {
-        ev(cx, this, |e| e.input.pointer.1.clone())
+        of(cx, this, |p| p.kind.clone())
     }
 
     pub fn get_is_primary(cx: &mut Cx<'_, '_, '_>, this: Obj) -> R<bool> {
-        ev(cx, this, |e| e.input.pointer.2)
+        of(cx, this, |p| p.primary)
+    }
+
+    pub fn get_width(cx: &mut Cx<'_, '_, '_>, this: Obj) -> R<f64> {
+        of(cx, this, |p| p.size.0)
+    }
+
+    pub fn get_height(cx: &mut Cx<'_, '_, '_>, this: Obj) -> R<f64> {
+        of(cx, this, |p| p.size.1)
+    }
+
+    pub fn get_pressure(cx: &mut Cx<'_, '_, '_>, this: Obj) -> R<f64> {
+        of(cx, this, |p| p.pressure.0)
+    }
+
+    pub fn get_tangential_pressure(cx: &mut Cx<'_, '_, '_>, this: Obj) -> R<f64> {
+        of(cx, this, |p| p.pressure.1)
+    }
+
+    pub fn get_tilt_x(cx: &mut Cx<'_, '_, '_>, this: Obj) -> R<i32> {
+        of(cx, this, |p| p.tilt.0)
+    }
+
+    pub fn get_tilt_y(cx: &mut Cx<'_, '_, '_>, this: Obj) -> R<i32> {
+        of(cx, this, |p| p.tilt.1)
+    }
+
+    pub fn get_twist(cx: &mut Cx<'_, '_, '_>, this: Obj) -> R<i32> {
+        of(cx, this, |p| p.tilt.2)
+    }
+
+    pub fn get_altitude_angle(cx: &mut Cx<'_, '_, '_>, this: Obj) -> R<f64> {
+        of(cx, this, |p| p.angle.0)
+    }
+
+    pub fn get_azimuth_angle(cx: &mut Cx<'_, '_, '_>, this: Obj) -> R<f64> {
+        of(cx, this, |p| p.angle.1)
+    }
+
+    pub fn get_persistent_device_id(cx: &mut Cx<'_, '_, '_>, this: Obj) -> R<i32> {
+        of(cx, this, |p| p.device)
+    }
+
+    /// The moves an event stands for: a move of the engine's pointer is one, itself.
+    pub fn get_coalesced_events(cx: &mut Cx<'_, '_, '_>, this: Obj) -> R<Vec<Obj>> {
+        let whole = ev(cx, this, |e| e.trusted && e.ty == "pointermove")?;
+        Ok(whole.then_some(this).into_iter().collect())
+    }
+
+    /// The engine guesses no moves.
+    pub fn get_predicted_events(cx: &mut Cx<'_, '_, '_>, this: Obj) -> R<Vec<Obj>> {
+        ev(cx, this, |_| Vec::new())
     }
 }
 

@@ -1,0 +1,7 @@
+// Not in the Console Standard: Chrome has them, and pages that measure themselves call them
+// without asking.
+partial namespace console {
+  undefined profile(optional DOMString label = "");
+  undefined profileEnd(optional DOMString label = "");
+  undefined timeStamp(any... data);
+};

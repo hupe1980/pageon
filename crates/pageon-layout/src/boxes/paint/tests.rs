@@ -94,6 +94,8 @@ fn tree() -> (Tree, [BoxId; 4]) {
         epoch: 1,
         stats: Default::default(),
         floated: Vec::new(),
+        modal: None,
+        has_inert: std::cell::OnceCell::new(),
         inputs: 0,
         dirty: Vec::new(),
         book: Default::default(),

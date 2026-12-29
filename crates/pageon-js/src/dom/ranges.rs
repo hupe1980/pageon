@@ -453,9 +453,8 @@ pub(crate) fn rects(cx: &Cx<'_, '_, '_>, s: Boundary, e: Boundary) -> Vec<pageon
             out.extend(layout.text_rects(n, 0, dom.node_length(n)));
         } else if dom.get(n).is_some_and(|x| x.local_name().is_some())
             && !dom.parent(n).is_some_and(|p| contained(&dom, p, s, e))
-            && let Some(r) = layout.client_rect(n)
         {
-            out.push(r);
+            out.extend(layout.client_rects(n));
         }
     }
     if is_text(&dom, e.node) && e.node != s.node {
@@ -464,7 +463,7 @@ pub(crate) fn rects(cx: &Cx<'_, '_, '_>, s: Boundary, e: Boundary) -> Vec<pageon
     out
 }
 
-fn rect_list(cx: &mut Cx<'_, '_, '_>, rs: &[pageon_layout::Rect]) -> Obj {
+pub(crate) fn rect_list(cx: &mut Cx<'_, '_, '_>, rs: &[pageon_layout::Rect]) -> Obj {
     let v = rs
         .iter()
         .map(|r| {

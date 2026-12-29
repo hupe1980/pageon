@@ -6,12 +6,7 @@ use super::*;
 pub(super) type Resolved = (usize, NodeId, Option<(f64, f64)>);
 
 pub(super) fn inert(doc: &Document, node: NodeId) -> bool {
-    std::iter::once(node)
-        .chain(doc.dom.flat_ancestors(node))
-        .any(|id| doc.dom.get(id).is_some_and(|n| n.attr("inert").is_some()))
-        || doc.js.modals.last().is_some_and(|&modal| {
-            modal != node && !doc.dom.flat_ancestors(node).any(|a| a == modal)
-        })
+    doc.dom.inert(node, doc.js.modals.last().copied())
 }
 
 /// The `<label>` elements of a control: around it, or naming its id.

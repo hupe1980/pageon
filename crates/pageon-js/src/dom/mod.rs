@@ -51,6 +51,7 @@ pub(crate) mod shadow;
 pub(crate) mod sheets;
 pub(crate) mod subtle;
 mod svg;
+mod tab_order;
 mod tables;
 pub(crate) mod timing;
 pub(crate) mod traversal;

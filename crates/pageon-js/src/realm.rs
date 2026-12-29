@@ -351,12 +351,48 @@ pub struct InputData {
     pub repeat: bool,
     /// Legacy `charCode`, `keyCode`.
     pub legacy: (u32, u32),
-    /// `PointerEvent`: `pointerId`, `pointerType`, `isPrimary`.
-    pub pointer: (i32, String, bool),
+    /// What a `PointerEvent` adds.
+    pub pointer: Option<Box<Pointer>>,
     /// The viewport's scroll when the event was created (`pageX` = `clientX` + this).
     pub page_offset: (f64, f64),
     /// `WheelEvent`: `deltaX`, `deltaY`, `deltaZ`, `deltaMode`.
     pub delta: (f64, f64, f64, u32),
+}
+
+/// A `PointerEvent`'s own attributes.
+#[derive(Debug, Clone)]
+pub struct Pointer {
+    /// `pointerId`.
+    pub id: i32,
+    /// `pointerType`.
+    pub kind: String,
+    /// `isPrimary`.
+    pub primary: bool,
+    /// `width`, `height`.
+    pub size: (f64, f64),
+    /// `pressure`, `tangentialPressure`.
+    pub pressure: (f64, f64),
+    /// `tiltX`, `tiltY`, `twist`.
+    pub tilt: (i32, i32, i32),
+    /// `altitudeAngle`, `azimuthAngle`.
+    pub angle: (f64, f64),
+    /// `persistentDeviceId`.
+    pub device: i32,
+}
+
+impl Default for Pointer {
+    fn default() -> Self {
+        Self {
+            id: 0,
+            kind: String::new(),
+            primary: false,
+            size: (1.0, 1.0),
+            pressure: (0.0, 0.0),
+            tilt: (0, 0, 0),
+            angle: (std::f64::consts::FRAC_PI_2, 0.0),
+            device: 0,
+        }
+    }
 }
 
 /// A navigation a document asked for (link, form, `location`), performed by the tab after the
@@ -879,6 +915,8 @@ pub struct State {
     pub modules_loaded: u32,
     /// Who gets the events of the pointer while its button is held.
     pub capture: crate::dom::pointer::Capture,
+    /// The element that was last told that the pointer is over it.
+    pub over: Option<NodeId>,
     /// The pointer's button is held (pressed on this element, at this point).
     pub pressed: Option<crate::dom::input::Press>,
     /// An HTML drag and drop in progress.

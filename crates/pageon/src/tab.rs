@@ -844,6 +844,11 @@ impl<'s, E: Env> Tab<'s, E> {
         &mut self.options.init_scripts
     }
 
+    /// The client's functions on the global of every later document.
+    pub(crate) fn bindings_mut(&mut self) -> &mut Vec<String> {
+        &mut self.options.bindings
+    }
+
     /// Whether later documents load without their content security policies.
     pub(crate) fn set_bypass_csp(&mut self, on: bool) {
         self.options.bypass_csp = on;

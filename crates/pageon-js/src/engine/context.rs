@@ -496,6 +496,7 @@ pub(crate) fn new_realm(
             referred: Default::default(),
             dialog_from: Default::default(),
             capture: Default::default(),
+            over: None,
             navigator: cfg.navigator,
             layouts: 0,
             reshaped: 0,

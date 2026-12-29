@@ -717,10 +717,11 @@ impl Styler {
                 }
                 n.mark_ancestors_dirty();
             }
-            // No selector names a presentational hint, so Stylo's invalidation misses them.
+            // No selector names a presentational hint, and what `::part()` matches is left to
+            // us, so Stylo's invalidation misses them.
             let hints = changes.iter().filter_map(|c| match c {
                 StyleChange::Attribute { element, name, .. }
-                    if hints::reads(name) && dom.get(*element).is_some() =>
+                    if (name == "part" || hints::reads(name)) && dom.get(*element).is_some() =>
                 {
                     Some(element)
                 }
@@ -733,8 +734,17 @@ impl Styler {
                 }
                 n.mark_ancestors_dirty();
             }
-            // Subtrees restyled in full (siblings that depend on position, changed state).
-            for &id in hinted.iter().chain(&reached.subtrees) {
+            // Subtrees restyled in full (siblings that depend on position, changed state, parts
+            // exported from a shadow tree).
+            let exported = changes.iter().filter_map(|c| match c {
+                StyleChange::Attribute { element, name, .. }
+                    if name == "exportparts" && dom.get(*element).is_some() =>
+                {
+                    Some(element)
+                }
+                _ => None,
+            });
+            for &id in hinted.iter().chain(&reached.subtrees).chain(exported) {
                 let n = N(&handles[id.index() as usize]);
                 if let Some(mut data) = n.mutate_data() {
                     data.hint |= RestyleHint::restyle_subtree();
@@ -1331,7 +1341,8 @@ impl Styler {
                         let v = v?;
                         let value = match n.as_str() {
                             "id" => AttrValue::from_atomic(v),
-                            "class" => AttrValue::from_serialized_tokenlist(v),
+                            // Stylo asks these two for their tokens and ends the process when they have none.
+                            "class" | "part" => AttrValue::from_serialized_tokenlist(v),
                             _ => AttrValue::String(v),
                         };
                         let local = style::LocalName::from(n.as_str());

@@ -134,6 +134,20 @@ fn in_closed_details(dom: &Dom, id: NodeId) -> bool {
             != Some(id)
 }
 
+/// Whether an element is on the page to see: it may be scrolled away, or have no size.
+pub(super) fn shown(dom: &Dom, styler: &Styler, id: NodeId) -> bool {
+    let seen = styler.style(dom, id).is_some_and(|s| {
+        let d = display(&s);
+        !d.is_none() && !d.is_contents() && s.slow_clone_visibility() == Visibility::Visible
+    });
+    // The areas of an image map have no box.
+    let area = dom.get(id).is_some_and(|n| n.is_html("area"));
+    (seen || area)
+        && !std::iter::once(id)
+            .chain(dom.flat_ancestors(id))
+            .any(|n| in_closed_details(dom, n))
+}
+
 /// Whether another box of this kind follows among the siblings.
 fn followed(dom: &Dom, styler: &Styler, id: NodeId, inside: DisplayInside) -> bool {
     let mut next = dom.next_sibling(id);

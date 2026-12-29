@@ -734,6 +734,10 @@ pub(crate) struct Tree {
     /// Boxes laid out beside floats outside them (by id): their cached layout holds those
     /// floats' exclusions, so the next layout cannot take it over.
     pub(crate) floated: Vec<bool>,
+    /// The modal dialog on top: what is outside it is inert.
+    pub(crate) modal: Option<NodeId>,
+    /// Whether an element has `inert`, asked once: most pages have none.
+    pub(crate) has_inert: std::cell::OnceCell<bool>,
     /// Boxes by document node.
     pub(crate) by_dom: ByDom,
     /// Decoded images (`<img>`, CSS backgrounds), by absolute URL.
@@ -899,7 +903,7 @@ pub(crate) fn is_list(tag: &LocalName) -> bool {
 }
 
 /// Attributes layout reads.
-const ATTRS: [&str; 16] = [
+const ATTRS: [&str; 17] = [
     "contenteditable",
     "id",
     "for",
@@ -916,6 +920,7 @@ const ATTRS: [&str; 16] = [
     "rowspan",
     "span",
     "viewBox",
+    "inert",
 ];
 
 pub(crate) fn redact<'a>(text: &'a str, secrets: &[String]) -> Cow<'a, str> {
@@ -1123,6 +1128,8 @@ impl Tree {
         let estimate = dom.index_bound() + dom.index_bound() / 8;
         nodes.reserve(estimate.saturating_sub(nodes.capacity()));
         let mut t = Self {
+            modal: None,
+            has_inert: std::cell::OnceCell::new(),
             nodes,
             ids,
             epoch,
@@ -1638,6 +1645,8 @@ impl Tree {
             epoch: 1,
             stats: ReuseStats::default(),
             floated: Vec::new(),
+            modal: None,
+            has_inert: std::cell::OnceCell::new(),
             by_dom: ByDom::default(),
             images: None,
             wanted: Vec::new(),

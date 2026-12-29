@@ -87,7 +87,7 @@ header shows the position (`scroll:2640/5000`).
 ## Before acting: actionability
 
 pageon checks the target against real layout first. An element that is hidden, disabled,
-covered by another element, inert behind a modal dialog, without clicks (`pointer-events: none`)
+covered by another element, `inert` or outside an open modal dialog, without clicks (`pointer-events: none`)
 or not editable is not acted on; the error says which and what to do instead. A hidden control
 with a visible label can be used, such as a checkbox drawn by its label.
 

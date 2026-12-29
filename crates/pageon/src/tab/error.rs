@@ -43,7 +43,9 @@ impl fmt::Display for Reason {
             Self::Covered { by: Some(b), .. } => write!(f, "covered by {b}"),
             Self::Covered { by: None, .. } => f.write_str("covered by another element"),
             Self::NoPointer { .. } => f.write_str("it takes no clicks (pointer-events: none)"),
-            Self::Inert => f.write_str("inert (outside the open modal dialog)"),
+            Self::Inert => {
+                f.write_str("inert (the page has turned it off, as beside an open dialog)")
+            }
             Self::NotEditable => f.write_str("not editable"),
             Self::NotFileInput => {
                 f.write_str("not a file input (and clicking it opened no file chooser)")
@@ -205,7 +207,7 @@ impl ActionError {
                 Reason::NoPointer { keyboard: false } => {
                     "act on the element that handles the click instead".into()
                 }
-                Reason::Inert => "act inside the dialog, or close it first".into(),
+                Reason::Inert => "act in the open dialog or menu, or close it first".into(),
                 Reason::NotEditable => {
                     "type into a text field, a textarea or an editable element".into()
                 }

@@ -232,6 +232,21 @@ impl Dom {
         std::iter::successors(self.flat_parent(id), move |&p| self.flat_parent(p))
     }
 
+    /// Whether a node is inert, which neither the focus nor the pointer reaches: it is in
+    /// something with `inert`, or outside `modal`, the modal dialog on top. That dialog escapes
+    /// what is around it.
+    pub fn inert(&self, id: NodeId, modal: Option<NodeId>) -> bool {
+        for n in std::iter::once(id).chain(self.flat_ancestors(id)) {
+            if self.get(n).is_some_and(|e| e.attr("inert").is_some()) {
+                return true;
+            }
+            if modal == Some(n) {
+                return false;
+            }
+        }
+        modal.is_some()
+    }
+
     /// The shadow root of the tree `id` is in (`None` for the document's tree), also in a
     /// composed tree: ids and `label[for]` resolve within it, as in the DOM.
     pub fn tree_scope(&self, id: NodeId) -> Option<NodeId> {
@@ -243,7 +258,7 @@ impl Dom {
     }
 
     /// Whether `node` is a `<slot>` in a shadow tree.
-    fn is_slot(&self, node: NodeId) -> bool {
+    pub fn is_slot(&self, node: NodeId) -> bool {
         self.get(node).is_some_and(|n| n.is_html("slot")) && self.host(self.root_of(node)).is_some()
     }
 

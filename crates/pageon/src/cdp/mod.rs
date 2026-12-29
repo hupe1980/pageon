@@ -96,7 +96,6 @@ struct Target<'s, E: Env> {
     objects: HashMap<String, (i64, Handle)>,
     groups: HashMap<String, Vec<String>>,
     next_object: u64,
-    bindings: Vec<String>,
     nodes: HashMap<(usize, NodeId), u64>,
     backends: HashMap<u64, (usize, NodeId)>,
     /// Where the mouse button went down, and whether it moved since (a drag).
@@ -434,7 +433,6 @@ impl<'s, E: Env> Session<'s, E> {
             objects: HashMap::new(),
             groups: HashMap::new(),
             next_object: 0,
-            bindings: Vec::new(),
             nodes: HashMap::new(),
             backends: HashMap::new(),
             pressed: None,
@@ -698,9 +696,9 @@ impl<'s, E: Env> Session<'s, E> {
                 .map_or(0, |c| c.id);
             let mut e = l.engine.borrow_mut();
             calls.extend(
-                e.take_binding_calls()
+                e.take_binding_calls(l.realm)
                     .into_iter()
-                    .map(|(_, n, p)| (ctx, n, p)),
+                    .map(|(n, p)| (ctx, n, p)),
             );
             console.extend(
                 e.take_console()

@@ -460,7 +460,10 @@ pub(crate) fn run(
             &start,
             (&doc_url, &origin, now),
         )?;
-        // Client init scripts, before any of the document's own.
+        // The client's functions and scripts, before any of the document's own.
+        for name in &options.bindings {
+            engine.borrow_mut().add_binding(realm, name);
+        }
         for s in &init {
             let name = format!("pageon-init-script-{}", s.id);
             engine
@@ -484,7 +487,9 @@ pub(crate) fn run(
             sheet_events: Vec::new(),
         })
     };
-    let joins = start.page.is_some_and(|(p, _)| p.engine(&origin).is_some()) || !init.is_empty();
+    let joins = start.page.is_some_and(|(p, _)| p.engine(&origin).is_some())
+        || !init.is_empty()
+        || !options.bindings.is_empty();
     let mut run: Option<Run<'_>> = if joins { Some(begin(&dom)?) } else { None };
     if let Some(r) = run.as_ref() {
         r.engine.borrow().set_parsing(r.realm, true);

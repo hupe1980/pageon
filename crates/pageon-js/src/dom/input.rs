@@ -9,11 +9,11 @@ use pageon_dom::{Edge, NodeId};
 use pageon_net::csp::{Code, Pass};
 
 use crate::cv::{Cx, Obj, R};
-use crate::dom::event_target::{dispatch, fire, move_focus};
+use crate::dom::event_target::{Click, click_with, dispatch, fire, move_focus};
 use crate::dom::navigation::{Ask, By};
 use crate::dom::pointer;
 use crate::generated::Iface;
-use crate::realm::{EventData, InputData, NavRequest, Slot, Target};
+use crate::realm::{EventData, InputData, NavRequest, Pointer, Slot, Target};
 
 /// Modifier keys held during an input action.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
@@ -229,11 +229,12 @@ pub(super) fn mouse(
         cx.st().capture = pointer::Capture::press();
     }
     match ty {
-        "mousedown" => cx.dom_mut().point(pageon_dom::Pointed::Press, Some(el)),
-        "mouseup" => cx.dom_mut().point(pageon_dom::Pointed::Press, None),
+        "pointerdown" => cx.dom_mut().point(pageon_dom::Pointed::Press, Some(el)),
+        "pointerup" => cx.dom_mut().point(pageon_dom::Pointed::Press, None),
         _ => {}
     }
-    let pointer = ty.contains("pointer");
+    let click = matches!(ty, "auxclick" | "contextmenu");
+    let pointer = click || ty.contains("pointer");
     let bubbles = !ty.ends_with("enter") && !ty.ends_with("leave");
     let cancelable = bubbles && !ty.ends_with("capture");
     // The button is down from the press until the release (moves while dragging carry it).
@@ -253,9 +254,10 @@ pub(super) fn mouse(
         initialized: true,
         trusted: true,
         time: now(cx),
+        view: Some(Obj::Window),
         ui_detail: if matches!(
             ty,
-            "mousedown" | "mouseup" | "click" | "auxclick" | "dblclick" | "contextmenu"
+            "mousedown" | "mouseup" | "auxclick" | "dblclick" | "contextmenu"
         ) {
             i32::from(clicks)
         } else {
@@ -265,12 +267,24 @@ pub(super) fn mouse(
             client: point,
             screen: (point.0 as i32, point.1 as i32),
             mods,
-            button: (button.code(), if pressed { button.mask() } else { 0 }),
-            pointer: if pointer {
-                (pointer::ID, "mouse".into(), true)
-            } else {
-                (0, String::new(), false)
-            },
+            // A pointer event that changes no button names none.
+            button: (
+                if !pointer || click || matches!(ty, "pointerdown" | "pointerup") {
+                    button.code()
+                } else {
+                    -1
+                },
+                if pressed { button.mask() } else { 0 },
+            ),
+            pointer: pointer.then(|| {
+                Box::new(Pointer {
+                    id: pointer::ID,
+                    kind: "mouse".into(),
+                    primary: !click,
+                    pressure: (if pressed { 0.5 } else { 0.0 }, 0.0),
+                    ..Pointer::default()
+                })
+            }),
             page_offset,
             ..InputData::default()
         },
@@ -335,28 +349,132 @@ fn target_at(cx: &Cx<'_, '_, '_>, el: NodeId, point: Option<(f64, f64)>) -> (Nod
 pub fn hover(cx: &mut Cx<'_, '_, '_>, el: NodeId, point: Option<(f64, f64)>) -> R<()> {
     let (el, p) = target_at(cx, el, point);
     let el = pointer::captured(cx, p)?.unwrap_or(el);
-    let prev = cx.dom().pointed(pageon_dom::Pointed::Hover);
-    if prev != Some(el) {
-        if let Some(old) = prev.filter(|&o| cx.dom().get(o).is_some()) {
-            for ty in ["pointerout", "pointerleave", "mouseout", "mouseleave"] {
-                mouse(cx, old, ty, p, Some(el))?;
+    pointer_over(cx, el, p)?;
+    mouse(cx, el, "pointermove", p, None)?;
+    if !cx.st().capture.silent {
+        mouse(cx, el, "mousemove", p, None)?;
+    }
+    Ok(())
+}
+
+/// The pointer is over `el` from now on: `out` on the element it was over, `leave` on each it
+/// is no longer inside of, inner ones first, `over` on `el`, and `enter` on each it is newly
+/// inside of, outer ones first.
+///
+/// Of an element that is gone nothing is left but the ones around it: `el` then only gets its
+/// `over`.
+fn pointer_over(cx: &mut Cx<'_, '_, '_>, el: NodeId, p: (f64, f64)) -> R<()> {
+    let from = cx.dom().pointed(pageon_dom::Pointed::Hover);
+    let told = cx.st().over.replace(el);
+    if from == Some(el) && told == from {
+        return Ok(());
+    }
+    cx.dom_mut().point(pageon_dom::Pointed::Hover, Some(el));
+    let (left, entered) = {
+        let dom = cx.dom();
+        let around = |n: NodeId| -> Vec<NodeId> {
+            std::iter::once(n)
+                .chain(dom.flat_ancestors(n))
+                .filter(|&n| crate::dom::is_element(&dom, n))
+                .collect()
+        };
+        let (mut left, mut entered) = (from.map(around).unwrap_or_default(), around(el));
+        while left.last().is_some() && left.last() == entered.last() {
+            left.pop();
+            entered.pop();
+        }
+        entered.reverse();
+        (left, entered)
+    };
+    for kind in ["pointer", "mouse"] {
+        if let Some(old) = from.filter(|&o| told == from && cx.dom().get(o).is_some()) {
+            mouse(cx, old, &format!("{kind}out"), p, Some(el))?;
+        }
+        for &n in &left {
+            if cx.dom().get(n).is_some() {
+                mouse(cx, n, &format!("{kind}leave"), p, Some(el))?;
             }
         }
-        cx.dom_mut().point(pageon_dom::Pointed::Hover, Some(el));
-        for ty in ["pointerover", "pointerenter", "mouseover", "mouseenter"] {
-            mouse(cx, el, ty, p, prev)?;
+        mouse(cx, el, &format!("{kind}over"), p, from)?;
+        for &n in &entered {
+            if cx.dom().get(n).is_some() {
+                mouse(cx, n, &format!("{kind}enter"), p, from)?;
+            }
         }
     }
-    mouse(cx, el, "pointermove", p, None)?;
-    mouse(cx, el, "mousemove", p, None)?;
     Ok(())
 }
 
 /// Whether an element takes focus when it is clicked: also one inside an editing host.
 pub(crate) fn focusable(cx: &Cx<'_, '_, '_>, id: NodeId) -> bool {
-    let dom = cx.dom();
-    super::html_or_svg_or_math_ml_element::takes_focus(&dom, id)
-        || super::editing::editing_host(&dom, id).is_some()
+    use super::html_or_svg_or_math_ml_element::{reachable, takes_focus};
+    let takes = {
+        let dom = cx.dom();
+        takes_focus(&dom, id) || super::editing::editing_host(&dom, id).is_some()
+    };
+    takes && reachable(cx, id)
+}
+
+/// The button goes down on `el`: `pointerdown`, then what follows unless the page cancels it:
+/// `mousedown`, the focus and, with the primary button, the caret.
+fn button_down(cx: &mut Cx<'_, '_, '_>, el: NodeId, p: (f64, f64)) -> R<()> {
+    // Of an element that goes away meanwhile, the nearest one around it gets the rest.
+    let around: Vec<NodeId> = {
+        let dom = cx.dom();
+        std::iter::once(el).chain(dom.flat_ancestors(el)).collect()
+    };
+    if !mouse(cx, el, "pointerdown", p, None)? {
+        cx.st().capture.silent = true;
+        return Ok(());
+    }
+    let there = |cx: &Cx<'_, '_, '_>| {
+        let dom = cx.dom();
+        around.iter().copied().find(|&n| dom.is_connected(n))
+    };
+    let Some(el) = there(cx) else {
+        return Ok(());
+    };
+    if !mouse(cx, el, "mousedown", p, None)? {
+        return Ok(());
+    }
+    let mut target = there(cx);
+    while let Some(t) = target {
+        if focusable(cx, t) {
+            break;
+        }
+        target = cx.dom().flat_parent(t);
+    }
+    move_focus(cx, target)?;
+    let (button, count, shift) = {
+        let st = cx.st();
+        (st.button, st.click_count.max(1), st.mods.shift)
+    };
+    if button == Button::Left {
+        crate::dom::editing::pointer_down(cx, p.0, p.1, u32::from(count), shift)?;
+    }
+    Ok(())
+}
+
+/// Presses and releases the button on `el`, which the pointer is moved onto. Gives the
+/// element to click: the page may cover or remove `el` meanwhile, and the release goes to
+/// what is under the pointer then.
+fn press_and_release(cx: &mut Cx<'_, '_, '_>, el: NodeId, p: (f64, f64)) -> R<Option<NodeId>> {
+    hover(cx, el, Some(p))?;
+    // An element that is not under the pointer (it is covered, or a control behind its
+    // label) gets both.
+    let direct = under(cx, p) == Some(el);
+    button_down(cx, el, p)?;
+    let menu = cx.st().button == Button::Right;
+    if menu && cx.dom().is_connected(el) {
+        mouse(cx, el, "contextmenu", p, None)?;
+    }
+    let to = if direct { under(cx, p) } else { None };
+    let to = to.unwrap_or(el);
+    release(cx, el, to, p)
+}
+
+fn under(cx: &Cx<'_, '_, '_>, p: (f64, f64)) -> Option<NodeId> {
+    cx.realm.layout().element_at(p.0 as f32, p.1 as f32)
 }
 
 /// A full trusted click at `point` (default: the element's centre), on the topmost element
@@ -364,52 +482,42 @@ pub(crate) fn focusable(cx: &Cx<'_, '_, '_>, id: NodeId) -> bool {
 /// `click` with its activation behaviour.
 pub fn click(cx: &mut Cx<'_, '_, '_>, el: NodeId, point: Option<(f64, f64)>) -> R<()> {
     let (el, p) = target_at(cx, el, point);
-    hover(cx, el, Some(p))?;
-    mouse(cx, el, "pointerdown", p, None)?;
-    if mouse(cx, el, "mousedown", p, None)? {
-        let mut target = Some(el);
-        while let Some(t) = target {
-            if focusable(cx, t) {
-                break;
-            }
-            target = cx.dom().parent(t);
-        }
-        move_focus(cx, target)?;
-        let (count, shift) = {
-            let st = cx.st();
-            (u32::from(st.click_count.max(1)), st.mods.shift)
-        };
-        crate::dom::editing::pointer_down(cx, p.0, p.1, count, shift)?;
-    }
-    release(cx, el, el, p)
-}
-
-/// The release of a press on `pressed` over `released`: `pointerup`, `mouseup`, and `click` at
-/// the nearest element that holds both. An element that has captured the pointer gets all.
-fn release(cx: &mut Cx<'_, '_, '_>, pressed: NodeId, released: NodeId, point: (f64, f64)) -> R<()> {
-    let to = release_only(cx, released, point)?;
-    crate::dom::dialog::clicked_beside(cx, pressed, released, point)?;
-    let clicked = if to == released {
-        let dom = cx.dom();
-        std::iter::once(released)
-            .chain(dom.flat_ancestors(released))
-            .find(|&a| a == pressed || dom.flat_ancestors(pressed).any(|b| b == a))
-            .filter(|&n| crate::dom::is_element(&dom, n))
-    } else {
-        Some(to)
-    };
-    match clicked {
-        Some(n) => crate::dom::event_target::click_with(cx, n, true, point),
+    match press_and_release(cx, el, p)? {
+        Some(n) => click_with(cx, n, Click::Pointer(p)),
         None => Ok(()),
     }
+}
+
+/// The release of a press on `pressed` over `released`: `pointerup` and `mouseup`. Gives the
+/// element to click: the nearest that holds both, or the one that has captured the pointer.
+fn release(
+    cx: &mut Cx<'_, '_, '_>,
+    pressed: NodeId,
+    released: NodeId,
+    point: (f64, f64),
+) -> R<Option<NodeId>> {
+    let to = release_only(cx, released, point)?;
+    crate::dom::dialog::clicked_beside(cx, pressed, released, point)?;
+    let dom = cx.dom();
+    if to != released {
+        return Ok(Some(to));
+    }
+    Ok(std::iter::once(released)
+        .chain(dom.flat_ancestors(released))
+        .find(|&a| a == pressed || dom.flat_ancestors(pressed).any(|b| b == a))
+        .filter(|&n| crate::dom::is_element(&dom, n)))
 }
 
 /// `pointerup` and `mouseup`; gives the element that got them.
 fn release_only(cx: &mut Cx<'_, '_, '_>, el: NodeId, point: (f64, f64)) -> R<NodeId> {
     let to = pointer::captured(cx, point)?.unwrap_or(el);
+    pointer_over(cx, to, point)?;
+    let silent = cx.st().capture.silent;
     mouse(cx, to, "pointerup", point, None)?;
     pointer::end(cx, point)?;
-    mouse(cx, to, "mouseup", point, None)?;
+    if !silent {
+        mouse(cx, to, "mouseup", point, None)?;
+    }
     Ok(to)
 }
 
@@ -483,20 +591,9 @@ fn click_ex_inner(
         return Ok(());
     }
     cx.st().click_count = 1;
-    hover(cx, el, Some(p))?;
-    cx.st().pressed = Some(Press {
-        node: el,
-        point: p,
-        moved: false,
-    });
-    mouse(cx, el, "pointerdown", p, None)?;
-    let down = mouse(cx, el, "mousedown", p, None)?;
-    if down && button == Button::Right {
-        mouse(cx, el, "contextmenu", p, None)?;
-    }
-    mouse(cx, el, "pointerup", p, None)?;
-    cx.st().pressed = None;
-    mouse(cx, el, "mouseup", p, None)?;
+    let Some(el) = press_and_release(cx, el, p)? else {
+        return Ok(());
+    };
     if mouse(cx, el, "auxclick", p, None)? && button == Button::Middle {
         // The middle button's default on a link: open it in a new tab.
         let mut cur = Some(el);
@@ -624,7 +721,7 @@ pub(crate) fn activate(
                 ("reset", Some(form)) => return reset_form(cx, form),
                 // A file input opens the file chooser (filled by an upload).
                 ("file", _) => cx.st().chooser = Some(c),
-                ("button", _) => {
+                ("button" | "submit" | "reset" | "image", _) => {
                     crate::dom::popover::invoke(cx, c)?;
                 }
                 _ => {}
@@ -644,7 +741,7 @@ pub(crate) fn activate(
             };
             if !own && let Some(control) = label_control(cx, c) {
                 let at = center(cx, control);
-                return crate::dom::event_target::click_with(cx, control, true, at);
+                return click_with(cx, control, Click::Pointer(at));
             }
         }
         "summary" => {
@@ -1371,7 +1468,7 @@ fn implicit_submit(cx: &mut Cx<'_, '_, '_>, el: NodeId) -> R<()> {
     };
     match default_button(cx, form) {
         Some(b) if attr(cx, b, "disabled").is_some() => Ok(()),
-        Some(b) => crate::dom::event_target::click_with(cx, b, true, center(cx, b)),
+        Some(b) => click_with(cx, b, Click::Key),
         None => submit_form(cx, form, None, true),
     }
 }
@@ -1533,9 +1630,9 @@ fn press_key(cx: &mut Cx<'_, '_, '_>, key: &str) -> R<()> {
             "x" | "X" if command => crate::dom::editing::copy(cx, true)?,
             "v" | "V" if command => crate::dom::editing::paste(cx)?,
             _ if command && printable => {}
-            "Tab" if mods.shift => {
-                let prev = prev_focusable(cx, t);
-                move_focus(cx, prev)?;
+            "Tab" => {
+                let to = super::tab_order::next(cx, t, mods.shift);
+                move_focus(cx, to)?;
             }
             "Enter" if editable(cx, t).is_some() => {
                 use crate::dom::editing::Kind;
@@ -1550,22 +1647,13 @@ fn press_key(cx: &mut Cx<'_, '_, '_>, key: &str) -> R<()> {
                     crate::dom::editing::edit(cx, t, kind, None, false)?;
                 }
             }
-            "Enter" if matches!(tg.as_str(), "a" | "button" | "summary") => {
-                crate::dom::event_target::click_with(cx, t, true, center(cx, t))?;
+            "Enter" if tg == "a" || by_space(cx, t) && !ticks(cx, t) => {
+                click_with(cx, t, Click::Key)?;
             }
-            " " if tg == "button"
-                || (tg == "input"
-                    && matches!(
-                        input_type(cx, t).as_str(),
-                        "checkbox" | "radio" | "submit" | "button"
-                    )) =>
-            {
-                crate::dom::event_target::click_with(cx, t, true, center(cx, t))?;
-            }
-            "Tab" => {
-                let next = next_focusable(cx, t);
-                move_focus(cx, next)?;
-            }
+            // A checkbox and a radio button are ticked with the space bar.
+            "Enter" if ticks(cx, t) => implicit_submit(cx, t)?,
+            // Its click comes when the key is let go.
+            " " if by_space(cx, t) => {}
             "Backspace" | "Delete" if editable(cx, t).is_some() => {
                 use crate::dom::editing::Kind;
                 let word = mods.ctrl || mods.alt;
@@ -1623,51 +1711,29 @@ fn press_key(cx: &mut Cx<'_, '_, '_>, key: &str) -> R<()> {
             _ => {}
         }
     }
-    key_event(cx, t, "keyup", key).map(|_| ())
+    // Listeners may have moved the focus: the release goes where it is now.
+    let to = cx.dom().focused().unwrap_or(t);
+    if key_event(cx, to, "keyup", key)? && go && key == " " && to == t && by_space(cx, t) {
+        click_with(cx, t, Click::Key)?;
+    }
+    Ok(())
 }
 
-fn prev_focusable(cx: &Cx<'_, '_, '_>, from: NodeId) -> Option<NodeId> {
-    let order = focus_order(cx);
-    match order.iter().position(|&n| n == from) {
-        Some(0) | None => order.last().copied(),
-        Some(i) => order.get(i - 1).copied(),
+/// Whether the space bar clicks the element.
+fn by_space(cx: &Cx<'_, '_, '_>, el: NodeId) -> bool {
+    match tag(cx, el).as_str() {
+        "button" | "summary" => true,
+        "input" => matches!(
+            input_type(cx, el).as_str(),
+            "checkbox" | "radio" | "submit" | "button" | "reset" | "image" | "file" | "color"
+        ),
+        _ => false,
     }
 }
 
-fn focus_order(cx: &Cx<'_, '_, '_>) -> Vec<NodeId> {
-    let all: Vec<NodeId> = {
-        let dom = cx.dom();
-        dom.traverse(dom.root())
-            .filter_map(|e| match e {
-                Edge::Enter(n) => Some(n),
-                Edge::Leave(_) => None,
-            })
-            .collect()
-    };
-    all.into_iter()
-        .filter(|&n| focusable(cx, n) && attr(cx, n, "tabindex").is_none_or(|t| t.trim() != "-1"))
-        .collect()
-}
-
-fn next_focusable(cx: &Cx<'_, '_, '_>, from: NodeId) -> Option<NodeId> {
-    let all: Vec<NodeId> = {
-        let dom = cx.dom();
-        dom.traverse(dom.root())
-            .filter_map(|e| match e {
-                Edge::Enter(n) => Some(n),
-                Edge::Leave(_) => None,
-            })
-            .collect()
-    };
-    let order: Vec<NodeId> = all
-        .into_iter()
-        .filter(|&n| focusable(cx, n) && attr(cx, n, "tabindex").is_none_or(|t| t.trim() != "-1"))
-        .collect();
-    let i = order.iter().position(|&n| n == from);
-    match i {
-        Some(i) => order.get(i + 1).or(order.first()).copied(),
-        None => order.first().copied(),
-    }
+/// Whether it is a checkbox or a radio button.
+fn ticks(cx: &Cx<'_, '_, '_>, el: NodeId) -> bool {
+    tag(cx, el) == "input" && matches!(input_type(cx, el).as_str(), "checkbox" | "radio")
 }
 
 /// Selects the options of a `<select>` matching `values` (by value, then by label), then fires
@@ -1866,20 +1932,7 @@ pub fn pointer_down(cx: &mut Cx<'_, '_, '_>, el: NodeId, point: (f64, f64)) -> R
         point,
         moved: false,
     });
-    mouse(cx, el, "pointerdown", point, None)?;
-    if mouse(cx, el, "mousedown", point, None)? {
-        let mut target = Some(el);
-        while let Some(t) = target {
-            if focusable(cx, t) {
-                break;
-            }
-            target = cx.dom().parent(t);
-        }
-        move_focus(cx, target)?;
-        let shift = cx.st().mods.shift;
-        crate::dom::editing::pointer_down(cx, point.0, point.1, 1, shift)?;
-    }
-    Ok(())
+    button_down(cx, el, point)
 }
 
 /// Moves the pointer to `el` at `point`. With the button held from a draggable element, the
@@ -2014,11 +2067,15 @@ pub fn pointer_up(cx: &mut Cx<'_, '_, '_>, el: NodeId, point: (f64, f64)) -> R<D
         cx.st().drag = None;
     }
     // A press that moved selected what it passed over.
-    if press.as_ref().is_some_and(|p| p.moved) {
+    if press.as_ref().is_some_and(|p| p.moved) && !cx.st().capture.silent {
         crate::dom::editing::pointer_drag(cx, point.0, point.1)?;
     }
     match press.filter(|p| cx.dom().is_connected(p.node)) {
-        Some(p) => release(cx, p.node, el, point)?,
+        Some(p) => {
+            if let Some(n) = release(cx, p.node, el, point)? {
+                click_with(cx, n, Click::Pointer(point))?;
+            }
+        }
         None => {
             release_only(cx, el, point)?;
         }

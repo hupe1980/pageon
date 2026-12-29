@@ -180,6 +180,31 @@ fn connect_navigate_and_events() {
     );
 }
 
+/// `exposeBinding` of Playwright and `exposeFunction` of Puppeteer: a page's first script finds
+/// the function.
+#[test]
+fn a_binding_is_there_before_the_first_script() {
+    let session = Session::new(Replay::new(site(vec![html(
+        "https://early.test/",
+        "<p id=out></p><script>document.getElementById('out').textContent = typeof hello; hello('first')</script>",
+    )])));
+    let mut c = Cdp::new(&session);
+    c.page("Runtime.enable", json!({}));
+    c.page("Runtime.addBinding", json!({"name": "hello"}));
+    c.page("Page.navigate", json!({"url": "https://early.test/"}));
+    assert_eq!(
+        c.eval("document.getElementById('out').textContent")["result"]["result"]["value"],
+        "function"
+    );
+    let calls: Vec<_> = c
+        .events
+        .iter()
+        .filter(|e| e["method"] == "Runtime.bindingCalled")
+        .map(|e| e["params"]["payload"].clone())
+        .collect();
+    assert_eq!(calls, [json!("first")]);
+}
+
 #[test]
 fn runtime_values_exceptions_and_handles() {
     let session = Session::new(shop());

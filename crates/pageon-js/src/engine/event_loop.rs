@@ -92,7 +92,13 @@ pub(super) fn notify(cx: &mut Cx<'_, '_, '_>, render_now: bool) {
         if matches!(resized, Ok(true)) {
             resize_pass += 1;
         }
+        let moved = render
+            && matches!(
+                crate::dom::html_or_svg_or_math_ml_element::fix_focus(cx),
+                Ok(true)
+            );
         let ran = matches!(mutations, Ok(true))
+            || moved
             || matches!(slots, Ok(true))
             || matches!(scrolled, Ok(true))
             || matches!(intersections, Ok(true))

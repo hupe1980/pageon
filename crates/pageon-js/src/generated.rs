@@ -17268,6 +17268,37 @@ fn op__XPathResult__snapshotItem(scope: &mut v8::PinScope, args: v8::FunctionCal
 }
 
 #[allow(non_snake_case, unused_variables, clippy::let_unit_value, clippy::unit_arg)]
+fn op__console__profile(scope: &mut v8::PinScope, args: v8::FunctionCallbackArguments, mut rv: v8::ReturnValue) {
+    cv::call(scope, &args, &mut rv, |cx, args| {
+        let this = Obj::Window; let _ = this;
+        let a0: String = { let v = args.get(0); if v.is_undefined() { "".to_string() } else { cv::string(cx, v)? } };
+        let r: () = crate::dom::console::profile(cx, this, a0)?;
+        cx.ret(r)
+    });
+}
+
+#[allow(non_snake_case, unused_variables, clippy::let_unit_value, clippy::unit_arg)]
+fn op__console__profileEnd(scope: &mut v8::PinScope, args: v8::FunctionCallbackArguments, mut rv: v8::ReturnValue) {
+    cv::call(scope, &args, &mut rv, |cx, args| {
+        let this = Obj::Window; let _ = this;
+        let a0: String = { let v = args.get(0); if v.is_undefined() { "".to_string() } else { cv::string(cx, v)? } };
+        let r: () = crate::dom::console::profile_end(cx, this, a0)?;
+        cx.ret(r)
+    });
+}
+
+#[allow(non_snake_case, unused_variables, clippy::let_unit_value, clippy::unit_arg)]
+fn op__console__timeStamp(scope: &mut v8::PinScope, args: v8::FunctionCallbackArguments, mut rv: v8::ReturnValue) {
+    cv::call(scope, &args, &mut rv, |cx, args| {
+        let this = Obj::Window; let _ = this;
+        let mut a0: Vec<Value> = Vec::new();
+        for k in 0..args.length() { let v = args.get(k); a0.push(cv::value(cx, v)); }
+        let r: () = crate::dom::console::time_stamp(cx, this, a0)?;
+        cx.ret(r)
+    });
+}
+
+#[allow(non_snake_case, unused_variables, clippy::let_unit_value, clippy::unit_arg)]
 fn op__console__assert(scope: &mut v8::PinScope, args: v8::FunctionCallbackArguments, mut rv: v8::ReturnValue) {
     cv::call(scope, &args, &mut rv, |cx, args| {
         let this = Obj::Window; let _ = this;
@@ -17275,6 +17306,15 @@ fn op__console__assert(scope: &mut v8::PinScope, args: v8::FunctionCallbackArgum
         let mut a1: Vec<Value> = Vec::new();
         for k in 1..args.length() { let v = args.get(k); a1.push(cv::value(cx, v)); }
         let r: () = crate::dom::console::assert(cx, this, a0, a1)?;
+        cx.ret(r)
+    });
+}
+
+#[allow(non_snake_case, unused_variables, clippy::let_unit_value, clippy::unit_arg)]
+fn op__console__clear(scope: &mut v8::PinScope, args: v8::FunctionCallbackArguments, mut rv: v8::ReturnValue) {
+    cv::call(scope, &args, &mut rv, |cx, args| {
+        let this = Obj::Window; let _ = this;
+        let r: () = crate::dom::console::clear(cx, this)?;
         cx.ret(r)
     });
 }
@@ -17368,11 +17408,32 @@ fn op__console__dir(scope: &mut v8::PinScope, args: v8::FunctionCallbackArgument
 }
 
 #[allow(non_snake_case, unused_variables, clippy::let_unit_value, clippy::unit_arg)]
+fn op__console__dirxml(scope: &mut v8::PinScope, args: v8::FunctionCallbackArguments, mut rv: v8::ReturnValue) {
+    cv::call(scope, &args, &mut rv, |cx, args| {
+        let this = Obj::Window; let _ = this;
+        let mut a0: Vec<Value> = Vec::new();
+        for k in 0..args.length() { let v = args.get(k); a0.push(cv::value(cx, v)); }
+        let r: () = crate::dom::console::dirxml(cx, this, a0)?;
+        cx.ret(r)
+    });
+}
+
+#[allow(non_snake_case, unused_variables, clippy::let_unit_value, clippy::unit_arg)]
 fn op__console__count(scope: &mut v8::PinScope, args: v8::FunctionCallbackArguments, mut rv: v8::ReturnValue) {
     cv::call(scope, &args, &mut rv, |cx, args| {
         let this = Obj::Window; let _ = this;
         let a0: String = { let v = args.get(0); if v.is_undefined() { "default".to_string() } else { cv::string(cx, v)? } };
         let r: () = crate::dom::console::count(cx, this, a0)?;
+        cx.ret(r)
+    });
+}
+
+#[allow(non_snake_case, unused_variables, clippy::let_unit_value, clippy::unit_arg)]
+fn op__console__countReset(scope: &mut v8::PinScope, args: v8::FunctionCallbackArguments, mut rv: v8::ReturnValue) {
+    cv::call(scope, &args, &mut rv, |cx, args| {
+        let this = Obj::Window; let _ = this;
+        let a0: String = { let v = args.get(0); if v.is_undefined() { "default".to_string() } else { cv::string(cx, v)? } };
+        let r: () = crate::dom::console::count_reset(cx, this, a0)?;
         cx.ret(r)
     });
 }
@@ -17414,6 +17475,18 @@ fn op__console__time(scope: &mut v8::PinScope, args: v8::FunctionCallbackArgumen
         let this = Obj::Window; let _ = this;
         let a0: String = { let v = args.get(0); if v.is_undefined() { "default".to_string() } else { cv::string(cx, v)? } };
         let r: () = crate::dom::console::time(cx, this, a0)?;
+        cx.ret(r)
+    });
+}
+
+#[allow(non_snake_case, unused_variables, clippy::let_unit_value, clippy::unit_arg)]
+fn op__console__timeLog(scope: &mut v8::PinScope, args: v8::FunctionCallbackArguments, mut rv: v8::ReturnValue) {
+    cv::call(scope, &args, &mut rv, |cx, args| {
+        let this = Obj::Window; let _ = this;
+        let a0: String = { let v = args.get(0); if v.is_undefined() { "default".to_string() } else { cv::string(cx, v)? } };
+        let mut a1: Vec<Value> = Vec::new();
+        for k in 1..args.length() { let v = args.get(k); a1.push(cv::value(cx, v)); }
+        let r: () = crate::dom::console::time_log(cx, this, a0, a1)?;
         cx.ret(r)
     });
 }
@@ -34111,6 +34184,17 @@ fn get__MouseEvent__relatedTarget(scope: &mut v8::PinScope, args: v8::FunctionCa
 }
 
 #[allow(non_snake_case, unused_variables, clippy::let_unit_value, clippy::unit_arg)]
+fn op__MouseEvent__getModifierState(scope: &mut v8::PinScope, args: v8::FunctionCallbackArguments, mut rv: v8::ReturnValue) {
+    cv::call(scope, &args, &mut rv, |cx, args| {
+        let this = cx.this(args, Iface::MouseEvent)?;
+        if args.length() <= 0 { return Err(cv::Error::args("MouseEvent.getModifierState", 0)); }
+        let a0: String = { let v = args.get(0); cv::string(cx, v)? };
+        let r: bool = crate::dom::mouse_event::get_modifier_state(cx, this, a0)?;
+        cx.ret(r)
+    });
+}
+
+#[allow(non_snake_case, unused_variables, clippy::let_unit_value, clippy::unit_arg)]
 fn get__MouseEvent__pageX(scope: &mut v8::PinScope, args: v8::FunctionCallbackArguments, mut rv: v8::ReturnValue) {
     cv::call(scope, &args, &mut rv, |cx, args| {
         let this = cx.this(args, Iface::MouseEvent)?;
@@ -34310,6 +34394,87 @@ fn get__PointerEvent__pointerId(scope: &mut v8::PinScope, args: v8::FunctionCall
 }
 
 #[allow(non_snake_case, unused_variables, clippy::let_unit_value, clippy::unit_arg)]
+fn get__PointerEvent__width(scope: &mut v8::PinScope, args: v8::FunctionCallbackArguments, mut rv: v8::ReturnValue) {
+    cv::call(scope, &args, &mut rv, |cx, args| {
+        let this = cx.this(args, Iface::PointerEvent)?;
+        let r: f64 = crate::dom::pointer_event::get_width(cx, this)?;
+        cx.ret(r)
+    });
+}
+
+#[allow(non_snake_case, unused_variables, clippy::let_unit_value, clippy::unit_arg)]
+fn get__PointerEvent__height(scope: &mut v8::PinScope, args: v8::FunctionCallbackArguments, mut rv: v8::ReturnValue) {
+    cv::call(scope, &args, &mut rv, |cx, args| {
+        let this = cx.this(args, Iface::PointerEvent)?;
+        let r: f64 = crate::dom::pointer_event::get_height(cx, this)?;
+        cx.ret(r)
+    });
+}
+
+#[allow(non_snake_case, unused_variables, clippy::let_unit_value, clippy::unit_arg)]
+fn get__PointerEvent__pressure(scope: &mut v8::PinScope, args: v8::FunctionCallbackArguments, mut rv: v8::ReturnValue) {
+    cv::call(scope, &args, &mut rv, |cx, args| {
+        let this = cx.this(args, Iface::PointerEvent)?;
+        let r: f64 = crate::dom::pointer_event::get_pressure(cx, this)?;
+        cx.ret(r)
+    });
+}
+
+#[allow(non_snake_case, unused_variables, clippy::let_unit_value, clippy::unit_arg)]
+fn get__PointerEvent__tangentialPressure(scope: &mut v8::PinScope, args: v8::FunctionCallbackArguments, mut rv: v8::ReturnValue) {
+    cv::call(scope, &args, &mut rv, |cx, args| {
+        let this = cx.this(args, Iface::PointerEvent)?;
+        let r: f64 = crate::dom::pointer_event::get_tangential_pressure(cx, this)?;
+        cx.ret(r)
+    });
+}
+
+#[allow(non_snake_case, unused_variables, clippy::let_unit_value, clippy::unit_arg)]
+fn get__PointerEvent__tiltX(scope: &mut v8::PinScope, args: v8::FunctionCallbackArguments, mut rv: v8::ReturnValue) {
+    cv::call(scope, &args, &mut rv, |cx, args| {
+        let this = cx.this(args, Iface::PointerEvent)?;
+        let r: i32 = crate::dom::pointer_event::get_tilt_x(cx, this)?;
+        cx.ret(r)
+    });
+}
+
+#[allow(non_snake_case, unused_variables, clippy::let_unit_value, clippy::unit_arg)]
+fn get__PointerEvent__tiltY(scope: &mut v8::PinScope, args: v8::FunctionCallbackArguments, mut rv: v8::ReturnValue) {
+    cv::call(scope, &args, &mut rv, |cx, args| {
+        let this = cx.this(args, Iface::PointerEvent)?;
+        let r: i32 = crate::dom::pointer_event::get_tilt_y(cx, this)?;
+        cx.ret(r)
+    });
+}
+
+#[allow(non_snake_case, unused_variables, clippy::let_unit_value, clippy::unit_arg)]
+fn get__PointerEvent__twist(scope: &mut v8::PinScope, args: v8::FunctionCallbackArguments, mut rv: v8::ReturnValue) {
+    cv::call(scope, &args, &mut rv, |cx, args| {
+        let this = cx.this(args, Iface::PointerEvent)?;
+        let r: i32 = crate::dom::pointer_event::get_twist(cx, this)?;
+        cx.ret(r)
+    });
+}
+
+#[allow(non_snake_case, unused_variables, clippy::let_unit_value, clippy::unit_arg)]
+fn get__PointerEvent__altitudeAngle(scope: &mut v8::PinScope, args: v8::FunctionCallbackArguments, mut rv: v8::ReturnValue) {
+    cv::call(scope, &args, &mut rv, |cx, args| {
+        let this = cx.this(args, Iface::PointerEvent)?;
+        let r: f64 = crate::dom::pointer_event::get_altitude_angle(cx, this)?;
+        cx.ret(r)
+    });
+}
+
+#[allow(non_snake_case, unused_variables, clippy::let_unit_value, clippy::unit_arg)]
+fn get__PointerEvent__azimuthAngle(scope: &mut v8::PinScope, args: v8::FunctionCallbackArguments, mut rv: v8::ReturnValue) {
+    cv::call(scope, &args, &mut rv, |cx, args| {
+        let this = cx.this(args, Iface::PointerEvent)?;
+        let r: f64 = crate::dom::pointer_event::get_azimuth_angle(cx, this)?;
+        cx.ret(r)
+    });
+}
+
+#[allow(non_snake_case, unused_variables, clippy::let_unit_value, clippy::unit_arg)]
 fn get__PointerEvent__pointerType(scope: &mut v8::PinScope, args: v8::FunctionCallbackArguments, mut rv: v8::ReturnValue) {
     cv::call(scope, &args, &mut rv, |cx, args| {
         let this = cx.this(args, Iface::PointerEvent)?;
@@ -34323,6 +34488,33 @@ fn get__PointerEvent__isPrimary(scope: &mut v8::PinScope, args: v8::FunctionCall
     cv::call(scope, &args, &mut rv, |cx, args| {
         let this = cx.this(args, Iface::PointerEvent)?;
         let r: bool = crate::dom::pointer_event::get_is_primary(cx, this)?;
+        cx.ret(r)
+    });
+}
+
+#[allow(non_snake_case, unused_variables, clippy::let_unit_value, clippy::unit_arg)]
+fn get__PointerEvent__persistentDeviceId(scope: &mut v8::PinScope, args: v8::FunctionCallbackArguments, mut rv: v8::ReturnValue) {
+    cv::call(scope, &args, &mut rv, |cx, args| {
+        let this = cx.this(args, Iface::PointerEvent)?;
+        let r: i32 = crate::dom::pointer_event::get_persistent_device_id(cx, this)?;
+        cx.ret(r)
+    });
+}
+
+#[allow(non_snake_case, unused_variables, clippy::let_unit_value, clippy::unit_arg)]
+fn op__PointerEvent__getCoalescedEvents(scope: &mut v8::PinScope, args: v8::FunctionCallbackArguments, mut rv: v8::ReturnValue) {
+    cv::call(scope, &args, &mut rv, |cx, args| {
+        let this = cx.this(args, Iface::PointerEvent)?;
+        let r: Vec<Obj> = crate::dom::pointer_event::get_coalesced_events(cx, this)?;
+        cx.ret(r)
+    });
+}
+
+#[allow(non_snake_case, unused_variables, clippy::let_unit_value, clippy::unit_arg)]
+fn op__PointerEvent__getPredictedEvents(scope: &mut v8::PinScope, args: v8::FunctionCallbackArguments, mut rv: v8::ReturnValue) {
+    cv::call(scope, &args, &mut rv, |cx, args| {
+        let this = cx.this(args, Iface::PointerEvent)?;
+        let r: Vec<Obj> = crate::dom::pointer_event::get_predicted_events(cx, this)?;
         cx.ret(r)
     });
 }
@@ -44994,7 +45186,11 @@ pub fn external_refs(out: &mut Vec<v8::ExternalReference>) {
     out.push(v8::ExternalReference { function: get__XPathResult__snapshotLength.map_fn_to() });
     out.push(v8::ExternalReference { function: op__XPathResult__iterateNext.map_fn_to() });
     out.push(v8::ExternalReference { function: op__XPathResult__snapshotItem.map_fn_to() });
+    out.push(v8::ExternalReference { function: op__console__profile.map_fn_to() });
+    out.push(v8::ExternalReference { function: op__console__profileEnd.map_fn_to() });
+    out.push(v8::ExternalReference { function: op__console__timeStamp.map_fn_to() });
     out.push(v8::ExternalReference { function: op__console__assert.map_fn_to() });
+    out.push(v8::ExternalReference { function: op__console__clear.map_fn_to() });
     out.push(v8::ExternalReference { function: op__console__debug.map_fn_to() });
     out.push(v8::ExternalReference { function: op__console__error.map_fn_to() });
     out.push(v8::ExternalReference { function: op__console__info.map_fn_to() });
@@ -45003,11 +45199,14 @@ pub fn external_refs(out: &mut Vec<v8::ExternalReference>) {
     out.push(v8::ExternalReference { function: op__console__trace.map_fn_to() });
     out.push(v8::ExternalReference { function: op__console__warn.map_fn_to() });
     out.push(v8::ExternalReference { function: op__console__dir.map_fn_to() });
+    out.push(v8::ExternalReference { function: op__console__dirxml.map_fn_to() });
     out.push(v8::ExternalReference { function: op__console__count.map_fn_to() });
+    out.push(v8::ExternalReference { function: op__console__countReset.map_fn_to() });
     out.push(v8::ExternalReference { function: op__console__group.map_fn_to() });
     out.push(v8::ExternalReference { function: op__console__groupCollapsed.map_fn_to() });
     out.push(v8::ExternalReference { function: op__console__groupEnd.map_fn_to() });
     out.push(v8::ExternalReference { function: op__console__time.map_fn_to() });
+    out.push(v8::ExternalReference { function: op__console__timeLog.map_fn_to() });
     out.push(v8::ExternalReference { function: op__console__timeEnd.map_fn_to() });
     out.push(v8::ExternalReference { function: op__AbortSignal__static_abort.map_fn_to() });
     out.push(v8::ExternalReference { function: op__AbortSignal__static_timeout.map_fn_to() });
@@ -46768,6 +46967,7 @@ pub fn external_refs(out: &mut Vec<v8::ExternalReference>) {
     out.push(v8::ExternalReference { function: get__MouseEvent__button.map_fn_to() });
     out.push(v8::ExternalReference { function: get__MouseEvent__buttons.map_fn_to() });
     out.push(v8::ExternalReference { function: get__MouseEvent__relatedTarget.map_fn_to() });
+    out.push(v8::ExternalReference { function: op__MouseEvent__getModifierState.map_fn_to() });
     out.push(v8::ExternalReference { function: get__MouseEvent__pageX.map_fn_to() });
     out.push(v8::ExternalReference { function: get__MouseEvent__pageY.map_fn_to() });
     out.push(v8::ExternalReference { function: get__MouseEvent__x.map_fn_to() });
@@ -46788,8 +46988,20 @@ pub fn external_refs(out: &mut Vec<v8::ExternalReference>) {
     out.push(v8::ExternalReference { function: get__PerformanceNavigationTiming__redirectCount.map_fn_to() });
     out.push(v8::ExternalReference { function: op__PerformanceNavigationTiming__toJSON.map_fn_to() });
     out.push(v8::ExternalReference { function: get__PointerEvent__pointerId.map_fn_to() });
+    out.push(v8::ExternalReference { function: get__PointerEvent__width.map_fn_to() });
+    out.push(v8::ExternalReference { function: get__PointerEvent__height.map_fn_to() });
+    out.push(v8::ExternalReference { function: get__PointerEvent__pressure.map_fn_to() });
+    out.push(v8::ExternalReference { function: get__PointerEvent__tangentialPressure.map_fn_to() });
+    out.push(v8::ExternalReference { function: get__PointerEvent__tiltX.map_fn_to() });
+    out.push(v8::ExternalReference { function: get__PointerEvent__tiltY.map_fn_to() });
+    out.push(v8::ExternalReference { function: get__PointerEvent__twist.map_fn_to() });
+    out.push(v8::ExternalReference { function: get__PointerEvent__altitudeAngle.map_fn_to() });
+    out.push(v8::ExternalReference { function: get__PointerEvent__azimuthAngle.map_fn_to() });
     out.push(v8::ExternalReference { function: get__PointerEvent__pointerType.map_fn_to() });
     out.push(v8::ExternalReference { function: get__PointerEvent__isPrimary.map_fn_to() });
+    out.push(v8::ExternalReference { function: get__PointerEvent__persistentDeviceId.map_fn_to() });
+    out.push(v8::ExternalReference { function: op__PointerEvent__getCoalescedEvents.map_fn_to() });
+    out.push(v8::ExternalReference { function: op__PointerEvent__getPredictedEvents.map_fn_to() });
     out.push(v8::ExternalReference { function: ctor__PointerEvent.map_fn_to() });
     out.push(v8::ExternalReference { function: get__ProcessingInstruction__target.map_fn_to() });
     out.push(v8::ExternalReference { function: get__SVGElement__ownerSVGElement.map_fn_to() });
@@ -49801,7 +50013,11 @@ pub fn templates(scope: &mut v8::PinScope<'_, '_, ()>) -> Vec<v8::Global<v8::Fun
         let f = v8::FunctionTemplate::new(scope, cv::illegal_constructor);
         let inst = f.instance_template(scope);
         let proto = f.prototype_template(scope);
+        cv::method(scope, inst.into(), "profile", op__console__profile, 0);
+        cv::method(scope, inst.into(), "profileEnd", op__console__profileEnd, 0);
+        cv::method(scope, inst.into(), "timeStamp", op__console__timeStamp, 0);
         cv::method(scope, inst.into(), "assert", op__console__assert, 0);
+        cv::method(scope, inst.into(), "clear", op__console__clear, 0);
         cv::method(scope, inst.into(), "debug", op__console__debug, 0);
         cv::method(scope, inst.into(), "error", op__console__error, 0);
         cv::method(scope, inst.into(), "info", op__console__info, 0);
@@ -49810,11 +50026,14 @@ pub fn templates(scope: &mut v8::PinScope<'_, '_, ()>) -> Vec<v8::Global<v8::Fun
         cv::method(scope, inst.into(), "trace", op__console__trace, 0);
         cv::method(scope, inst.into(), "warn", op__console__warn, 0);
         cv::method(scope, inst.into(), "dir", op__console__dir, 0);
+        cv::method(scope, inst.into(), "dirxml", op__console__dirxml, 0);
         cv::method(scope, inst.into(), "count", op__console__count, 0);
+        cv::method(scope, inst.into(), "countReset", op__console__countReset, 0);
         cv::method(scope, inst.into(), "group", op__console__group, 0);
         cv::method(scope, inst.into(), "groupCollapsed", op__console__groupCollapsed, 0);
         cv::method(scope, inst.into(), "groupEnd", op__console__groupEnd, 0);
         cv::method(scope, inst.into(), "time", op__console__time, 0);
+        cv::method(scope, inst.into(), "timeLog", op__console__timeLog, 0);
         cv::method(scope, inst.into(), "timeEnd", op__console__timeEnd, 0);
         out.push(v8::Global::new(scope, f));
     }
@@ -51725,6 +51944,7 @@ pub fn templates(scope: &mut v8::PinScope<'_, '_, ()>) -> Vec<v8::Global<v8::Fun
         cv::accessor(scope, proto, "button", get__MouseEvent__button, None);
         cv::accessor(scope, proto, "buttons", get__MouseEvent__buttons, None);
         cv::accessor(scope, proto, "relatedTarget", get__MouseEvent__relatedTarget, None);
+        cv::method(scope, proto.into(), "getModifierState", op__MouseEvent__getModifierState, 1);
         cv::accessor(scope, proto, "pageX", get__MouseEvent__pageX, None);
         cv::accessor(scope, proto, "pageY", get__MouseEvent__pageY, None);
         cv::accessor(scope, proto, "x", get__MouseEvent__x, None);
@@ -51762,8 +51982,20 @@ pub fn templates(scope: &mut v8::PinScope<'_, '_, ()>) -> Vec<v8::Global<v8::Fun
         inst.set_internal_field_count(cv::FIELDS);
         let proto = f.prototype_template(scope);
         cv::accessor(scope, proto, "pointerId", get__PointerEvent__pointerId, None);
+        cv::accessor(scope, proto, "width", get__PointerEvent__width, None);
+        cv::accessor(scope, proto, "height", get__PointerEvent__height, None);
+        cv::accessor(scope, proto, "pressure", get__PointerEvent__pressure, None);
+        cv::accessor(scope, proto, "tangentialPressure", get__PointerEvent__tangentialPressure, None);
+        cv::accessor(scope, proto, "tiltX", get__PointerEvent__tiltX, None);
+        cv::accessor(scope, proto, "tiltY", get__PointerEvent__tiltY, None);
+        cv::accessor(scope, proto, "twist", get__PointerEvent__twist, None);
+        cv::accessor(scope, proto, "altitudeAngle", get__PointerEvent__altitudeAngle, None);
+        cv::accessor(scope, proto, "azimuthAngle", get__PointerEvent__azimuthAngle, None);
         cv::accessor(scope, proto, "pointerType", get__PointerEvent__pointerType, None);
         cv::accessor(scope, proto, "isPrimary", get__PointerEvent__isPrimary, None);
+        cv::accessor(scope, proto, "persistentDeviceId", get__PointerEvent__persistentDeviceId, None);
+        cv::method(scope, proto.into(), "getCoalescedEvents", op__PointerEvent__getCoalescedEvents, 0);
+        cv::method(scope, proto.into(), "getPredictedEvents", op__PointerEvent__getPredictedEvents, 0);
         crate::dom::hooks::template(scope, Iface::PointerEvent, f);
         out.push(v8::Global::new(scope, f));
     }

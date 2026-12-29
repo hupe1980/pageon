@@ -48,6 +48,11 @@ fn offset_box(cx: &Cx<'_, '_, '_>, id: NodeId) -> Option<pageon_layout::Rect> {
     cx.realm.layout().offset_box(id)
 }
 
+/// Whether an element is shown without a box of its own (`display: contents`).
+fn boxless(layout: &pageon_layout::Layout, id: NodeId) -> bool {
+    layout.style(id, "display").as_deref() == Some("contents")
+}
+
 /// A computed style length in px.
 pub(crate) fn px(cx: &Cx<'_, '_, '_>, id: NodeId, prop: &str) -> f64 {
     let layout = cx.realm.layout();
@@ -586,7 +591,7 @@ pub mod element {
         let _c = crate::realm::cause("checkVisibility");
         let id = this.node()?;
         let layout = cx.realm.layout();
-        if layout.visibility(id) == pageon_layout::Visibility::NotRendered {
+        if layout.visibility(id) == pageon_layout::Visibility::NotRendered || boxless(&layout, id) {
             return Ok(false);
         }
         if o.check_opacity || o.opacity_property {
@@ -685,15 +690,9 @@ pub mod element {
 
     pub fn get_client_rects(cx: &mut Cx<'_, '_, '_>, this: Obj) -> R<Obj> {
         let _c = crate::realm::cause("getClientRects");
-        let r = rect(cx, this.node()?).map(|r| {
-            vec![[
-                f64::from(r.x),
-                f64::from(r.y),
-                f64::from(r.width),
-                f64::from(r.height),
-            ]]
-        });
-        Ok(cx.alloc(Iface::DOMRectList, Slot::RectList(r.unwrap_or_default())))
+        let id = this.node()?;
+        let rs = cx.realm.layout().client_rects(id);
+        Ok(crate::dom::ranges::rect_list(cx, &rs))
     }
 
     fn is_root_element(cx: &Cx<'_, '_, '_>, id: NodeId) -> bool {
@@ -1026,7 +1025,7 @@ pub mod html_element {
     /// The nearest positioned ancestor, or the body.
     fn offset_parent(cx: &Cx<'_, '_, '_>, id: NodeId) -> Option<NodeId> {
         let layout = cx.realm.layout();
-        if layout.visibility(id) == pageon_layout::Visibility::NotRendered {
+        if layout.visibility(id) == pageon_layout::Visibility::NotRendered || boxless(&layout, id) {
             return None;
         }
         let dom = cx.dom();
@@ -1147,13 +1146,62 @@ pub mod html_or_svg_or_math_ml_element {
             .is_some()
             || crate::dom::editing::editing_host(dom, id) == Some(id)
             || n.link().is_some()
-            || ["button", "input", "select", "textarea", "iframe", "summary"]
+            || ["button", "input", "select", "textarea", "iframe"]
                 .iter()
                 .any(|t| n.is_html(t))
+            || opens_details(dom, id)
+    }
+
+    /// Whether it is the `<summary>` of a `<details>`: the first one in it.
+    fn opens_details(dom: &pageon_dom::Dom, id: NodeId) -> bool {
+        let is = |n: NodeId, name: &str| dom.get(n).is_some_and(|n| n.is_html(name));
+        is(id, "summary")
+            && dom.parent(id).is_some_and(|d| {
+                is(d, "details") && dom.children(d).find(|&c| is(c, "summary")) == Some(id)
+            })
+    }
+
+    /// `tabIndex` without the attribute: by the kind of element, even when it is disabled or
+    /// has no address.
+    fn default_tab_index(dom: &pageon_dom::Dom, id: NodeId) -> i32 {
+        let zero = dom.get(id).is_some_and(|n| {
+            n.local_name() == Some("a")
+                || [
+                    "button", "input", "select", "textarea", "iframe", "frame", "object",
+                ]
+                .iter()
+                .any(|t| n.is_html(t))
+        });
+        if zero || takes_focus(dom, id) { 0 } else { -1 }
     }
 
     pub(crate) fn focusable(cx: &Cx<'_, '_, '_>, id: NodeId) -> bool {
-        takes_focus(&cx.dom(), id)
+        let takes = takes_focus(&cx.dom(), id);
+        takes && reachable(cx, id)
+    }
+
+    /// Whether the focus may be somewhere at all: not in inert content, nor in what is not
+    /// shown.
+    pub(crate) fn reachable(cx: &Cx<'_, '_, '_>, id: NodeId) -> bool {
+        let modal = cx.st().modals.last().copied();
+        if !cx.dom().is_connected(id) || cx.dom().inert(id, modal) {
+            return false;
+        }
+        cx.realm
+            .with_styles(|dom, styler| crate::dom::inner_text::shown(dom, styler, id))
+            .unwrap_or(true)
+    }
+
+    /// The focus leaves an element that can have it no more, in a rendering update.
+    pub(crate) fn fix_focus(cx: &mut Cx<'_, '_, '_>) -> R<bool> {
+        let Some(f) = cx.dom().focused() else {
+            return Ok(false);
+        };
+        if crate::dom::input::focusable(cx, f) {
+            return Ok(false);
+        }
+        crate::dom::event_target::move_focus(cx, None)?;
+        Ok(true)
     }
 
     pub fn get_tab_index(cx: &mut Cx<'_, '_, '_>, this: Obj) -> R<i32> {
@@ -1163,9 +1211,10 @@ pub mod html_or_svg_or_math_ml_element {
             .get(id)
             .and_then(|n| n.attr("tabindex"))
             .and_then(pageon_dom::parse_integer);
-        Ok(v.map_or(if focusable(cx, id) { 0 } else { -1 }, |v| {
-            v.clamp(i64::from(i32::MIN), i64::from(i32::MAX)) as i32
-        }))
+        Ok(v.map_or_else(
+            || default_tab_index(&cx.dom(), id),
+            |v| v.clamp(i64::from(i32::MIN), i64::from(i32::MAX)) as i32,
+        ))
     }
 
     pub fn focus(cx: &mut Cx<'_, '_, '_>, this: Obj, _o: FocusOptions) -> R<()> {

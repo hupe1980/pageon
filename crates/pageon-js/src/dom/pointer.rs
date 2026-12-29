@@ -14,6 +14,8 @@ pub(crate) const ID: i32 = 1;
 pub struct Capture {
     /// The button is held: only then can an element capture the pointer.
     pub held: bool,
+    /// The page cancelled `pointerdown`: the press has no mouse events.
+    pub silent: bool,
     /// Who shall have it from the next event on.
     pending: Option<NodeId>,
     /// Who has it.

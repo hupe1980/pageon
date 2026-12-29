@@ -59,8 +59,8 @@ impl<E: Env> Session<'_, E> {
                 self.run_init_in(ti, *frame, script);
             }
         }
-        // Bindings live on each document's global: install them again.
-        let names = self.targets[ti].bindings.clone();
+        // Documents that no loader made (an empty frame) have them from now on.
+        let names = self.targets[ti].tab.bindings_mut().clone();
         if !names.is_empty() {
             for frame in loaded {
                 if let Ok(live) = self.targets[ti].tab.live_in(frame) {
@@ -773,8 +773,8 @@ impl<E: Env> Session<'_, E> {
                     .and_then(Json::as_str)
                     .ok_or_else(|| CdpError::params("name: string value expected"))?
                     .to_string();
-                if !self.targets[ti].bindings.contains(&name) {
-                    self.targets[ti].bindings.push(name.clone());
+                if !self.targets[ti].tab.bindings_mut().contains(&name) {
+                    self.targets[ti].tab.bindings_mut().push(name.clone());
                     for frame in 0..self.targets[ti].frames.len() {
                         if self.targets[ti].frames[frame].loaded
                             && let Ok(live) = self.targets[ti].tab.live_in(frame)
@@ -791,7 +791,7 @@ impl<E: Env> Session<'_, E> {
                     .and_then(Json::as_str)
                     .unwrap_or_default()
                     .to_string();
-                self.targets[ti].bindings.retain(|b| *b != name);
+                self.targets[ti].tab.bindings_mut().retain(|b| *b != name);
                 for frame in 0..self.targets[ti].frames.len() {
                     if let Some(live) = self.targets[ti].tab.live_if_started(frame) {
                         live.engine.borrow_mut().remove_binding(live.realm, &name);

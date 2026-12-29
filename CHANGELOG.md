@@ -120,6 +120,17 @@ All notable changes to this project are documented here. The format follows
 
 ### Fixed
 
+- Menus that open on `pointerdown` stay open after a click: a page that cancels it gets no mouse events and keeps the focus (Radix, tldraw), and `inert` content takes neither the focus nor the pointer (React Aria).
+- A `part` attribute that changes no longer ends the page (Shoelace and other web components styled with `::part()`).
+- The release of a click goes to what is under the pointer then. A button that a page moves there during the press gets no click.
+- The focus stays out of hidden elements and leaves what becomes hidden, disabled or inert. Tab follows positive `tabindex`, shadow trees and slots, and stops once in a group of radio buttons.
+- `click`, `auxclick` and `contextmenu` are `PointerEvent`s. Pointer events have `width`, `height`, `pressure`, tilt and `getCoalescedEvents`, and mouse events their `view`. A click of the keyboard or of `element.click()` has `detail` 0, and the space bar clicks when it is let go.
+- Functions of a CDP client (`exposeBinding`, `exposeFunction`) are there before the first script of a page. Before, they came after the load. Calls from a frame name that frame.
+- `mouseenter` and `mouseleave` (and their pointer events) reach each element the pointer comes into or leaves. Before, only the innermost one got them, and a menu item with a link inside did not open.
+- `getClientRects()` is empty for an element that is not displayed, so jQuery's `:visible` is right, and has one rect a line for an inline element. `checkVisibility()` is `false` for `display: contents`.
+- Enter clicks `<input>` buttons and sends the form from a checkbox. The space bar also works file, color and image inputs.
+- `popovertarget` works on submit, reset and image inputs. `tabIndex` is 0 for disabled controls and links without an address.
+- `console` has `clear`, `dirxml`, `countReset`, `timeLog`, `timeStamp`, `profile` and `profileEnd`.
 - `getComputedStyle` answers properties that pageon does not lay out (`writingMode`, `resize`, `scrollSnapType`, `webkitLineClamp` and 64 more) with their initial value. Before, they were `undefined`, and libraries that place menus, such as Floating UI, stopped with an error. `CSS.supports` and `@supports` still say that they are not supported.
 - `back` after a jump to a `#fragment` returns to the place in the page from before the jump. Before, it stayed.
 - A page's own `history.back()` happens as soon as its script is done, not when the page has come to rest, and what the page loads for it is waited for.
