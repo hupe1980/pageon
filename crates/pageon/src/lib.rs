@@ -75,6 +75,7 @@ mod search;
 mod secrets;
 mod session;
 pub mod sign_in;
+mod state_file;
 mod tab;
 pub mod takeover;
 pub mod threat_model;
@@ -122,6 +123,7 @@ pub use sandbox::{
 };
 pub use secrets::{Secret, Secrets};
 pub use session::Session;
+pub use state_file::StateFile;
 pub use tab::{
     Action, ActionError, At, Direction, Download, MovedFrame, OpenedTab, Outcome, Popup, Reason,
     ScrollBy, Settle, Status, Tab,

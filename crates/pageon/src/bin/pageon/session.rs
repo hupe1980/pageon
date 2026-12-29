@@ -1204,6 +1204,7 @@ fn session(name: &str, open: &OpenArgs) -> ExitCode {
         load: prepared.options,
         budget: open.view.tokens(),
         state: prepared.state.clone(),
+        state_file: s.state_file(),
         socket: Some(pageon::mcp::SocketOptions {
             ready: true,
             path: dir.join(format!("{name}.sock")),
@@ -1217,13 +1218,10 @@ fn session(name: &str, open: &OpenArgs) -> ExitCode {
     eprintln!("session {name:?} started (pid {})", std::process::id());
     let r = pageon::mcp::serve_with(&prepared.config, options, std::io::empty(), std::io::sink());
     let code = match r {
-        Ok(state) => match s.save_state(&state) {
-            Ok(()) => {
-                eprintln!("session {name:?} closed");
-                ExitCode::SUCCESS
-            }
-            Err(code) => code,
-        },
+        Ok(_) => {
+            eprintln!("session {name:?} closed");
+            ExitCode::SUCCESS
+        }
         Err(e) => {
             eprintln!("error: {e}");
             ExitCode::from(3)

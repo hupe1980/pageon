@@ -886,13 +886,35 @@ impl<E: Env> Sandbox<E> {
         self.call(Op::BidiIdle { elapsed_ms })
     }
 
-    /// The content process's cookies and `localStorage` (Playwright `storageState`).
+    /// The session's cookies, `localStorage` and databases (Playwright `storageState`).
+    /// [`StorageState::left_out`] names what the format has no place for.
     pub fn storage_state(&mut self) -> Result<StorageState, SandboxError> {
-        let mut state: StorageState = self.call(Op::GetState)?;
+        let (_, state) = self.storage_state_since(None)?;
+        Ok(state.unwrap_or_default())
+    }
+
+    /// The state and its mark, or no state when nothing changed since the one with the mark
+    /// `seen`: cheap enough to ask after every action.
+    pub fn storage_state_since(
+        &mut self,
+        seen: Option<u64>,
+    ) -> Result<(u64, Option<StorageState>), SandboxError> {
         // The HttpOnly cookies are the broker's (the content process never had them).
-        state.cookies.retain(|c| !c.http_only);
-        state.cookies.extend(self.jar.jar.all(self.jar.now));
-        Ok(state)
+        let ours = self.jar.jar.all(self.jar.now);
+        let text = serde_json::to_string(&ours).unwrap_or_default();
+        let own = u64::from_str_radix(&pageon_env::fnv64(&text), 16).unwrap_or_default();
+        let theirs = seen.map(|m| m ^ own);
+        let (mark, state): (u64, Option<String>) = self.call(Op::GetState { seen: theirs })?;
+        let state = match state {
+            None => None,
+            Some(text) => {
+                let mut s = StorageState::from_json(&text).map_err(SandboxError::Protocol)?;
+                s.cookies.retain(|c| !c.http_only);
+                s.cookies.extend(ours);
+                Some(s)
+            }
+        };
+        Ok((mark ^ own, state))
     }
 
     fn close_streams(&mut self) {
@@ -905,8 +927,9 @@ impl<E: Env> Sandbox<E> {
         }
     }
 
-    /// Adds cookies and `localStorage` to the content process's session.
-    pub fn set_storage_state(&mut self, state: &StorageState) -> Result<(), SandboxError> {
+    /// Adds cookies, `localStorage` and databases to the session; says what of these it could
+    /// not read.
+    pub fn set_storage_state(&mut self, state: &StorageState) -> Result<Vec<String>, SandboxError> {
         if !state.cookies.is_empty() || !state.origins.is_empty() {
             self.env.note(pageon_env::Note::Identity);
         }
@@ -916,8 +939,8 @@ impl<E: Env> Sandbox<E> {
         self.jar.jar.add(&ours);
         let mut state = state.clone();
         state.cookies = theirs;
-        let _: serde_json::Value = self.call(Op::SetState { state })?;
-        Ok(())
+        let state = serde_json::to_string(&state).unwrap_or_default();
+        self.call(Op::SetState { state })
     }
 
     /// The cage self-test, run inside the content process: `js=ok read-home=denied …`.

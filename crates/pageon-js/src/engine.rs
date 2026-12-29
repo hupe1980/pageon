@@ -814,6 +814,18 @@ impl Engine {
         }
     }
 
+    /// Runs `f` in a context of its own, without a page.
+    pub(crate) fn plain<T>(
+        &mut self,
+        f: impl for<'s, 'i> FnOnce(&mut v8::PinScope<'s, 'i>) -> T,
+    ) -> T {
+        let mut locker = self.isolate.lock();
+        let hs = std::pin::pin!(v8::HandleScope::new(&mut *locker));
+        let hs = &mut hs.init();
+        let context = v8::Context::new(hs, v8::ContextOptions::default());
+        f(&mut v8::ContextScope::new(hs, context))
+    }
+
     /// Runs `f` with a call context in a realm, then a microtask checkpoint.
     pub fn with_cx<T>(
         &mut self,
@@ -852,6 +864,8 @@ impl Engine {
                 realm: r,
                 world,
             };
+            crate::indexeddb::settle(&mut cx);
+            crate::dom::event_memory::look(&mut cx);
             notify_observers(&mut cx);
         }
         report_rejections(&self.shared);

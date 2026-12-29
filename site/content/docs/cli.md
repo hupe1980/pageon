@@ -54,8 +54,7 @@ pageon close
 
 `-s NAME` (or `PAGEON_SESSION`) picks the session; each is a separate browser with its own
 cookies and storage. Each command is the [MCP tool](@/docs/mcp.md) of the same name, with the same
-reply. `--save-state` and `--record` are written when the session closes, by `close` or after
-`--idle` (`30m`). Times take a unit: `90s`, `10m`, `1h30m`.
+reply. `--record` is written when the session closes, by `close` or after `--idle` (`30m`). Times take a unit: `90s`, `10m`, `1h30m`.
 
 - **Addresses.** A bare domain such as `example.com` uses HTTPS. An `http://` URL on a public host tries `https://` first and falls back when that cannot connect. A loopback host such as `localhost:3000` uses HTTP and needs [permission](#test-a-local-app). Relative file paths start at the current directory.
 - **Failed loads.** A failed first load ends its session. A later one leaves the open page as it was.
@@ -118,6 +117,17 @@ Help, version and usage errors stay plain text. `audit` and `bench` have JSON re
 `pageon usage` prints what is used, `--json` the `usage` object. It never starts a browser.
 When a limit ends the session, `error.kind` is `sandbox_stopped`: check `sandbox_stop.dispatch`
 and any receipt before retrying.
+
+## Saved state
+
+`--save-state state.json` keeps the cookies, `localStorage` and IndexedDB of a session, so a later
+one is signed in: `pageon -s mail open --state state.json https://mail.example`. Without them every
+session starts empty, and sessions do not see each other's.
+
+- **Always current.** The file is replaced as a whole after each action that changed the state. A session that is killed loses nothing.
+- **Playwright reads it, and pageon reads Playwright's.** Playwright saves databases with `storageState({ indexedDB: true })`; pageon always does, because many sites, such as those with Firebase, keep the sign-in there.
+- **What is left out** is named in a warning: values that JSON has no place for, such as a key a script may not read, and the storage of a frame below another site.
+- **Private.** It holds sign-ins. Only you can read it, but it is not encrypted.
 
 ## Debugging a page
 
@@ -227,7 +237,7 @@ Saves one site as Markdown, politely and within limits (`--limit` 100, `--depth`
 | `--convert TYPE=COMMAND` | Read opened files of a type, such as `audio/*`, with a [program](@/docs/documents.md#converters) that prints Markdown. Repeat for more types |
 | `--secret NAME@ORIGIN` | A [secret](@/docs/secrets.md) from `PAGEON_SECRET_<NAME>`, bound to an origin; `NAME:totp@ORIGIN` for TOTP |
 | `--file NAME@ORIGIN=PATH` | A file the agent may upload by name, only to that origin |
-| `--state FILE` · `--save-state FILE` | Start from / save cookies and localStorage (Playwright `storageState`) |
+| `--state FILE` · `--save-state FILE` | Start from / save [the state](#saved-state): cookies, localStorage and IndexedDB |
 | `--record FILE` · `--replay FILE` | Record the session; serve it again offline |
 | `--private-network loopback` | Allow localhost and literal loopback IPs. Combine with `--origin` to restrict the port. |
 | `--private-network allow` | Also allow private and link-local addresses. The default is `deny`. |

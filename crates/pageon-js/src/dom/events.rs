@@ -240,6 +240,16 @@ pub mod event_target {
         out
     }
 
+    /// Marks an event that script of the engine made as the engine's.
+    pub(crate) fn trust(cx: &Cx<'_, '_, '_>, event: Obj) -> R<()> {
+        ev_mut(cx, event, |e| e.trusted = true)
+    }
+
+    /// Whether `stopImmediatePropagation()` ran.
+    pub(crate) fn stopped(cx: &Cx<'_, '_, '_>, event: Obj) -> R<bool> {
+        ev(cx, event, |e| e.stop_immediate)
+    }
+
     /// Dispatches `event` at `t`; returns `false` if it was canceled.
     pub fn dispatch(cx: &mut Cx<'_, '_, '_>, t: Target, event: Obj) -> R<bool> {
         let (ty, bubbles, composed, related) = ev(cx, event, |e| {

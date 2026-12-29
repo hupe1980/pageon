@@ -372,6 +372,46 @@ fn encoded(name: &str, format: &str, b: &[u8]) -> Option<Material> {
     })
 }
 
+/// A key for a structured clone: what it is, and its material. It stays inside the engine: a
+/// page gets a `CryptoKey` back, with its `extractable`.
+pub(crate) fn to_clone(k: &Key) -> Option<(String, Vec<u8>)> {
+    let about = json!([k.kind, k.algorithm, k.usages, k.extractable]).to_string();
+    if let Material::Secret(b) = &k.material {
+        return Some((about, b.clone()));
+    }
+    let format = if k.kind == "public" { "spki" } else { "pkcs8" };
+    let open = Key {
+        extractable: true,
+        ..k.clone()
+    };
+    match export("clone", &open, format).ok()? {
+        Data::Bytes(b) => Some((about, b)),
+        Data::Jwk(_) => None,
+    }
+}
+
+/// The key that [`to_clone`] gave.
+pub(crate) fn from_clone(about: &str, b: &[u8]) -> Option<Key> {
+    let (kind, algorithm, usages, extractable): (String, Json, Vec<String>, bool) =
+        serde_json::from_str(about).ok()?;
+    let name = algorithm["name"].as_str()?;
+    let material = match &*kind {
+        "secret" => Material::Secret(b.to_vec()),
+        "public" => encoded(name, "spki", b)?,
+        _ => encoded(name, "pkcs8", b)?,
+    };
+    Some(Key {
+        kind: material.kind(),
+        usages: USAGES
+            .into_iter()
+            .filter(|u| usages.iter().any(|x| x == u))
+            .collect(),
+        algorithm,
+        extractable,
+        material,
+    })
+}
+
 /// A key from the members of its JWK.
 fn jwk(name: &str, j: &Json) -> Option<Material> {
     let number = |f: &str| B64.decode(j[f].as_str()?).ok();

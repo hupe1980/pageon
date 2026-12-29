@@ -127,7 +127,7 @@ impl<E: Env> Session<E> {
         self.net.borrow_mut().add_cookies(cookies);
     }
 
-    /// Adds the cookies and `localStorage` of a JSON file: a Playwright `storageState` file or
+    /// Adds the cookies, `localStorage` and databases of a JSON file: a Playwright `storageState` file or
     /// a cookie array. Returns how many cookies were read.
     pub fn load_state(&self, path: impl AsRef<Path>) -> Result<usize, LoadError> {
         let path = path.as_ref();
@@ -143,22 +143,42 @@ impl<E: Env> Session<E> {
         Ok(state.cookies.len())
     }
 
-    /// Same as [`Session::load_state`] (cookies and `localStorage`).
+    /// Same as [`Session::load_state`].
     pub fn load_cookies(&self, path: impl AsRef<Path>) -> Result<usize, LoadError> {
         self.load_state(path)
     }
 
-    /// The session's cookies and `localStorage`, in Playwright's `storageState` format.
+    /// The session's cookies, `localStorage` and databases, in Playwright's `storageState`
+    /// format. [`StorageState::left_out`] names what that has no place for.
     pub fn storage_state(&self) -> StorageState {
+        let mut state = self.stored_text();
+        pageon_js::state::add_databases(&mut self.net.borrow_mut(), &mut state);
+        state
+    }
+
+    /// The same without databases.
+    pub(crate) fn stored_text(&self) -> StorageState {
         self.net.borrow().storage_state(self.now.get())
     }
 
-    /// Adds a state's cookies and `localStorage`.
-    pub fn set_storage_state(&self, state: &StorageState) {
+    /// The state and its mark, or no state when nothing changed since the one with the mark
+    /// `seen`.
+    pub fn storage_state_since(&self, seen: Option<u64>) -> (u64, Option<StorageState>) {
+        let text = serde_json::to_string(&self.stored_text()).unwrap_or_default();
+        let changes = format!("{:?}{text}", self.net.borrow().idb_keys());
+        let mark = u64::from_str_radix(&pageon_env::fnv64(&changes), 16).unwrap_or_default();
+        (mark, (seen != Some(mark)).then(|| self.storage_state()))
+    }
+
+    /// Adds a state's cookies, `localStorage` and databases; says what of these it could not
+    /// read.
+    pub fn set_storage_state(&self, state: &StorageState) -> Vec<String> {
         if !state.cookies.is_empty() || !state.origins.is_empty() {
             self.env.note(pageon_env::Note::Identity);
         }
-        self.net.borrow_mut().set_storage_state(state);
+        let mut net = self.net.borrow_mut();
+        net.set_storage_state(state);
+        pageon_js::state::set_databases(&mut net, state)
     }
 
     /// Writes [`Session::storage_state`] as Playwright `storageState` JSON.
@@ -221,6 +241,16 @@ impl<E: Env> Session<E> {
         let pages = self.pages.borrow();
         let mut found = pages.iter().rev().filter(|(_, w, _)| *w == window);
         found.find_map(|(_, _, p)| p.upgrade())
+    }
+
+    /// Undoes the transactions of other tabs that ones of `window` still wait for; whether there
+    /// were any.
+    pub(crate) fn free_databases(
+        &self,
+        windows: &RefCell<pageon_js::windows::Windows>,
+        window: u32,
+    ) -> bool {
+        pageon_js::free_databases(&self.net, windows, window)
     }
 
     /// Before a page of `origin` loads: keeps the scripts its open pages compiled.

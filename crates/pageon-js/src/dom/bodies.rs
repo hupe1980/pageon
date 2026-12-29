@@ -63,14 +63,14 @@ const KINDS: [As; 6] = [
     As::Form,
 ];
 
-/// Where a context keeps the prelude's stream helpers: a private property of its global,
+/// Where a context keeps the prelude's helpers: a private property of its global,
 /// which no script can name (and which a startup snapshot can hold).
 fn helpers_key<'s>(scope: &mut v8::PinScope<'s, '_>) -> v8::Local<'s, v8::Private> {
-    let name = v8::String::new(scope, "pageon.bodies");
+    let name = v8::String::new(scope, "pageon.helpers");
     v8::Private::for_api(scope, name)
 }
 
-/// `host.bodies(helpers)`: keeps the prelude's stream helpers.
+/// `host.helpers(helpers)`: keeps the prelude's helpers.
 pub(crate) fn keep_helpers(
     scope: &mut v8::PinScope,
     args: v8::FunctionCallbackArguments,
@@ -81,7 +81,8 @@ pub(crate) fn keep_helpers(
     global.set_private(scope, key, args.get(0));
 }
 
-fn helper<'s>(
+/// Calls the prelude's helper `name`.
+pub(crate) fn helper<'s>(
     cx: &mut Cx<'_, 's, '_>,
     name: &str,
     args: &[v8::Local<'s, v8::Value>],
@@ -94,7 +95,7 @@ fn helper<'s>(
         .and_then(|h| v8::Local::<v8::Object>::try_from(h).ok())
         .and_then(|h| h.get(cx.scope, key.into()))
         .and_then(|f| v8::Local::<v8::Function>::try_from(f).ok())
-        .ok_or_else(|| Error::Type("streams are not available here".into()))?;
+        .ok_or_else(|| Error::Type("not available here".into()))?;
     let this = v8::undefined(cx.scope).into();
     f.call(cx.scope, this, args).ok_or(Error::Terminated)
 }

@@ -359,8 +359,12 @@ pub(crate) fn fill_seam(scope: &mut v8::PinScope<'_, '_>, global: v8::Local<'_, 
             v8::Function::new(scope, crate::dom::services::load),
         ),
         (
-            "bodies",
+            "helpers",
             v8::Function::new(scope, crate::dom::bodies::keep_helpers),
+        ),
+        (
+            "forget",
+            v8::Function::new(scope, crate::dom::event_memory::forget),
         ),
         (
             "passkey",
@@ -410,6 +414,9 @@ pub(crate) fn seam_refs(out: &mut Vec<v8::ExternalReference>) {
             function: crate::dom::bodies::keep_helpers.map_fn_to(),
         },
         R {
+            function: crate::dom::event_memory::forget.map_fn_to(),
+        },
+        R {
             function: crate::dom::credentials::host_call.map_fn_to(),
         },
     ]);
@@ -434,6 +441,8 @@ pub(crate) fn new_realm(
             left: Default::default(),
             twins: Default::default(),
             slab: Vec::new(),
+            free: Vec::new(),
+            loose: Vec::new(),
             image_sizes: Default::default(),
             same: Default::default(),
             window_same: Default::default(),
@@ -497,6 +506,7 @@ pub(crate) fn new_realm(
             dialogs_more: 0,
             popups_more: 0,
             requests_made: 0,
+            idb: None,
             modules_loaded: 0,
             pressed: None,
             mods: Default::default(),

@@ -227,7 +227,7 @@
     let idb = null;
     const idbNames = ['indexedDB', 'IDBCursor', 'IDBCursorWithValue', 'IDBDatabase', 'IDBFactory',
       'IDBIndex', 'IDBKeyRange', 'IDBObjectStore', 'IDBOpenDBRequest', 'IDBRecord', 'IDBRequest',
-      'IDBTransaction', 'IDBVersionChangeEvent'];
+      'IDBTransaction', 'IDBVersionChangeEvent', 'DOMStringList'];
     const keep = (n, v) => Object.defineProperty(globalThis, n, { value: v, writable: true, configurable: true });
     for (const n of idbNames) {
       Object.defineProperty(globalThis, n, {
@@ -297,9 +297,25 @@
       set(v) { settle(n, v); },
     });
   }
-  // Bodies as streams, for the bindings (see dom/bodies.rs). A body is one chunk: responses
-  // arrive whole.
-  host.bodies({
+  const Registry = FinalizationRegistry;
+  const { register } = Registry.prototype;
+  const { apply } = Reflect;
+  let registry;
+  // Those of the page never call back, which the language allows: when memory is collected
+  // differs from run to run, and a replay must not.
+  {
+    const FinalizationRegistry = function FinalizationRegistry(cleanupCallback) {
+      if (!new.target) throw new TypeError("Constructor FinalizationRegistry requires 'new'");
+      if (typeof cleanupCallback !== 'function') throw new TypeError('FinalizationRegistry: cleanup must be callable');
+      return Reflect.construct(Registry, [() => {}], new.target === FinalizationRegistry ? Registry : new.target);
+    };
+    Object.defineProperty(FinalizationRegistry, 'prototype', { value: Registry.prototype, writable: false });
+    Object.defineProperty(Registry.prototype, 'constructor', { value: FinalizationRegistry, writable: true, configurable: true });
+    Object.defineProperty(globalThis, 'FinalizationRegistry', { value: FinalizationRegistry, writable: true, configurable: true });
+  }
+  // Helpers for the bindings. Bodies as streams (see dom/bodies.rs): a body is one chunk,
+  // responses arrive whole.
+  host.helpers({
     is: (v) => streams !== null && v instanceof streams.ReadableStream,
     make: (bytes, spent) => {
       const s = new (loadStreams().ReadableStream)({
@@ -328,6 +344,12 @@
       n = 0;
       for (const p of parts) { all.set(p, n); n += p.byteLength; }
       return all;
+    },
+    // Tells the engine when no script holds these events any more (see dom/event_memory.rs):
+    // an event, its place, the next event, …
+    watch: (...list) => {
+      registry ??= new Registry(host.forget);
+      for (let i = 0; i < list.length; i += 2) apply(register, registry, [list[i], list[i + 1]]);
     },
   });
   if (globalThis.PerformanceObserver) {

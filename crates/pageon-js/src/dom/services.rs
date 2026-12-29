@@ -222,7 +222,7 @@ fn usage(scope: &mut v8::PinScope, args: v8::FunctionCallbackArguments, mut rv: 
         crate::dom::opaque_storage(cx, "storage")?;
         let key = storage_key(&cx.realm);
         let net = cx.st().net.clone();
-        let used: usize = net.borrow_mut().idb(&key).values().map(Vec::len).sum();
+        let used: usize = net.borrow_mut().idb(&key).data().bytes();
         let most = crate::indexeddb::MAX_BYTES;
         Ok(Out::List(vec![
             Out::Num(used as f64),

@@ -465,11 +465,25 @@ impl<'s, E: Env> Tab<'s, E> {
         {
             windows.borrow_mut().moved(id, &url);
         }
-        let env = self.session.env();
         // Long enough for a page that looks once a second whether its window closed.
         let window = (self.options.settle_ms as f64).min(1000.0);
         let open = !self.place.gone();
         self.look(&linked, window);
+        self.answer(window);
+        // Another tab still keeps a database that this one waits for: it had its time.
+        if self.session.free_databases(windows, id) {
+            self.answer(window);
+        }
+        // The window closed on an answer: its opener looks once more.
+        if open && self.place.gone() {
+            self.look(&linked, window);
+        }
+    }
+
+    /// Runs the windows that messages wait for, for `window` ms of their time, until none does.
+    fn answer(&self, window: f64) {
+        let env = self.session.env();
+        let windows = &self.place.windows;
         for _ in 0..crate::frames::MAX_PUMP {
             let mut any = false;
             let waiting = windows.borrow().with_mail();
@@ -484,10 +498,6 @@ impl<'s, E: Env> Tab<'s, E> {
             if !any {
                 break;
             }
-        }
-        // The window closed on an answer: its opener looks once more.
-        if open && self.place.gone() {
-            self.look(&linked, window);
         }
     }
 
@@ -642,7 +652,7 @@ impl<'s, E: Env> Tab<'s, E> {
             html.push('\n');
         }
         let view_part = format!("{view}\n");
-        let storage = serde_json::to_string(&self.session.storage_state()).unwrap_or_default();
+        let storage = serde_json::to_string(&self.session.stored_text()).unwrap_or_default();
         let text = format!("{url}{html}{view_part}{storage}");
         let parts = [
             ("url", url),

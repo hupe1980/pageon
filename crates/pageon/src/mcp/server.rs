@@ -94,6 +94,7 @@ pub(super) struct Pending {
 
 /// The protocol state shared by the transports: both eras, one browser.
 pub(super) struct Server {
+    state_file: Option<crate::StateFile>,
     pub(super) permissions: Option<Permissions>,
     /// What the client was last told about writes.
     pub(super) writes_told: std::cell::Cell<Option<crate::policy::WriteAccess>>,
@@ -184,6 +185,7 @@ impl<F: FnMut(Value)> Peer for F {
 #[derive(Clone, Default)]
 pub(crate) struct Extras {
     pub(super) permissions: Option<Permissions>,
+    pub(super) state_file: Option<crate::StateFile>,
     pub(super) surface: crate::Surface,
     pub(crate) viewer: Option<crate::viewer::Viewer>,
     pub(crate) sign_ins: Vec<crate::sign_in::SignIn>,
@@ -192,6 +194,13 @@ pub(crate) struct Extras {
 }
 
 impl Server {
+    /// Saves the state if the last message changed it. After the reply: nobody waits for it.
+    pub(super) fn save(&mut self, b: &mut dyn Backend) {
+        if let Some(file) = &mut self.state_file {
+            file.follow_or_warn(|seen| b.state(seen));
+        }
+    }
+
     pub(super) fn new(
         modern_only: bool,
         otlp: Option<crate::otlp::Exporter>,
@@ -199,6 +208,7 @@ impl Server {
     ) -> Self {
         Self {
             permissions: extras.permissions,
+            state_file: extras.state_file,
             writes_told: std::cell::Cell::new(None),
             surface: extras.surface,
             viewer: extras.viewer,

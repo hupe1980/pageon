@@ -67,6 +67,8 @@ All notable changes to this project are documented here. The format follows
 - A redirect that says `Content-Encoding: gzip` and has no body is followed. Before, the sign-in of Microsoft failed with it.
 - Web Crypto has what sign-in pages and password managers use: RSA-OAEP, RSA-PSS, RSASSA-PKCS1-v1_5, AES-CBC, AES-CTR, keys of 192 bits, PBKDF2, HKDF, ECDH, X25519, `deriveBits`, `deriveKey`, `wrapKey` and `unwrapKey`; AES-GCM takes nonces of any length and short tags. A replay sends the same bytes.
 - `BroadcastChannel` between frames, workers and tabs, `storage` events, `navigator.locks`, `cookieStore`, `navigator.storage` and the `QuotaExceededError` class. A sign-out in one of the agent's tabs reaches the others.
+- `--save-state` and `--state` hold the site's databases (IndexedDB) too, in Playwright's format: a sign-in with Firebase lasts. A warning names what the format has no place for.
+- `--save-state` works with `pageon mcp --http`.
 
 ### Changed
 
@@ -100,6 +102,9 @@ All notable changes to this project are documented here. The format follows
 - The agent view names the region again after a nested one: `## main` before the article below a breadcrumb, `## page` before what is outside every region. Before, such lines read as part of the nested region, and `audit` counted them there.
 - A click or move to a point beyond the window is the error `outside_window`. Before, it went to the page's root.
 - Rust: `layout`, `capture`, `ax`, `markdown`, `boxes` and `view` take no viewport: a document has its window.
+- IndexedDB is pageon's own, in place of a vendored script library. A write costs what it changes, not the size of the database: 20 times less with 5,000 records.
+- `--save-state` keeps the file up to date after each action, and replaces it as a whole. Before, it was written at the end, and a killed process lost it.
+- Rust: `Session::set_storage_state` and `Sandbox::set_storage_state` say what they could not read; `Session::storage_state_since`, `StateFile` and `McpOptions::state_file` are new.
 
 ### Fixed
 
@@ -164,6 +169,10 @@ All notable changes to this project are documented here. The format follows
 - `frames[0]` and `frames.length` know a frame as soon as its `<iframe>` is there, in document order. An `<iframe>` that is moved loads again, as in browsers.
 - A request with a cookie or header that is not ASCII is sent. Before, it failed.
 - The constructors of the platform say how many arguments they need (`Event.length` is 1).
+- Frames, workers and tabs of a site share one IndexedDB, with `versionchange` and `blocked`. Before, each document had a copy and the last to write won, so records were lost.
+- The memory of an event is used again when no script holds it. A page that makes 300,000 events takes 60 MiB instead of 425.
+- `postMessage`, `structuredClone` and databases take `ImageData`, `DOMRect` and `CryptoKey`.
+- A listener object with a `handleEvent` that throws or is no function reports the error.
 
 ## [0.15.0] - 2026-12-27
 

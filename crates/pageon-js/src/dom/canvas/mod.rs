@@ -27,7 +27,9 @@ mod path;
 mod raster;
 
 pub use image::{Bitmap, canvas_draw_image, canvas_image_data, image_bitmap, image_data};
-pub(crate) use image::{cloned, create_image_bitmap, from_clone};
+pub(crate) use image::{
+    cloned, create_image_bitmap, from_clone, image_data_bytes, image_data_clone,
+};
 pub use paint::{Gradient, Pattern, canvas_fill_stroke_styles, canvas_gradient, canvas_pattern};
 pub use path::{Path, canvas_path, path2_d};
 pub use raster::{canvas_draw_path, canvas_rect, canvas_text, text_metrics};

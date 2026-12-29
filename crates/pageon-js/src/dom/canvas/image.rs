@@ -429,6 +429,26 @@ pub(crate) fn from_clone(cx: &Cx<'_, '_, '_>, w: u32, h: u32, data: &[u8]) -> Op
     Some(Slot::ImageBitmap(Some(Rc::new(b))))
 }
 
+/// The pixels of an `ImageData` for a clone.
+pub(crate) fn image_data_bytes(cx: &mut Cx<'_, '_, '_>, data: &Value) -> Option<Vec<u8>> {
+    let (.., array) = image_data_of(cx, data).ok()?;
+    let view = v8::Local::<v8::ArrayBufferView>::try_from(array).ok()?;
+    let mut out = vec![0; view.byte_length()];
+    view.copy_contents(&mut out);
+    Some(out)
+}
+
+/// An `ImageData` of cloned pixels.
+pub(crate) fn image_data_clone(
+    cx: &mut Cx<'_, '_, '_>,
+    w: u32,
+    h: u32,
+    data: &[u8],
+) -> Option<Value> {
+    let fits = image_data_len(w, h).is_ok_and(|n| n == data.len());
+    fits.then(|| image_data_from(cx, w, h, data.to_vec()).ok())?
+}
+
 /// `createImageBitmap`: a canvas, an `ImageBitmap`, an `ImageData` or a blob with a picture,
 /// or a part of one.
 pub(crate) fn create_image_bitmap(

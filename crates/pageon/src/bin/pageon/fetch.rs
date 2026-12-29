@@ -282,10 +282,11 @@ impl FetchArgs {
             let mut tab = within(timeout, || session.open(&self.target, options))
                 .map_err(|e| failed(&e, output))?;
             let mut page = InProcess::new(&mut tab, timeout, self.view.tokens());
-            let printed = self.on(&mut page, task, end, output)?;
+            let printed = self.on(&mut page, task, end, output);
             tab.leave();
-            self.session.save_state(&session.storage_state())?;
-            return Ok(printed);
+            // Also when a step failed: the ones before it may have signed in.
+            self.session.save_state(|| Ok(session.storage_state()))?;
+            return printed;
         }
         let mut sb = prepared.sandbox(env)?;
         sb.set_work_budget(timeout);
@@ -296,13 +297,11 @@ impl FetchArgs {
         let mut tab = sb
             .open(&self.target, options)
             .map_err(|e| failed(&e, output))?;
-        let printed = self.on(&mut tab, task, end, output)?;
+        let printed = self.on(&mut tab, task, end, output);
         tab.leave();
-        if self.session.save_state.is_some() {
-            self.session
-                .save_state(&sb.storage_state().map_err(broken)?)?;
-        }
-        Ok(printed)
+        self.session
+            .save_state(|| sb.storage_state().map_err(broken))?;
+        printed
     }
 
     /// Runs the actions (outcome lines to stderr), checks the expectations and returns what

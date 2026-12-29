@@ -7,7 +7,7 @@
 //! it.
 
 mod cipher;
-mod keys;
+pub(crate) mod keys;
 mod rsa;
 
 use std::rc::Rc;

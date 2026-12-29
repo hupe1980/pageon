@@ -155,8 +155,10 @@ pub struct McpOptions {
     pub load: LoadOptions,
     /// Token budget of observations.
     pub budget: Budget,
-    /// Cookies and `localStorage` to start with.
+    /// Cookies, `localStorage` and databases to start with.
     pub state: Option<StorageState>,
+    /// Where the state is saved, after each call that changed it.
+    pub state_file: Option<crate::StateFile>,
     /// Serve Streamable HTTP instead of stdio (until the process ends).
     pub http: Option<HttpOptions>,
     /// Serve a Unix socket instead of stdio (until `pageon/close` or the idle time): the
@@ -207,6 +209,7 @@ impl Default for McpOptions {
             load: LoadOptions::default(),
             budget: Budget::o200k(4000),
             state: None,
+            state_file: None,
             http: None,
             #[cfg(unix)]
             socket: None,
@@ -328,7 +331,7 @@ fn serve_session<E: Env>(
             sandbox.limit_payload_bytes(max);
         }
         if let Some(s) = &options.state {
-            sandbox.set_storage_state(s).map_err(|e| e.to_string())?;
+            left_out(sandbox.set_storage_state(s).map_err(|e| e.to_string())?);
         }
         let mut b = Caged {
             client: Client::default(),
@@ -344,11 +347,11 @@ fn serve_session<E: Env>(
         };
         transport(&mut b, &options, input, output, otlp, permissions)?;
         b.tabs.set_aside();
-        b.state()
+        last_state(&mut b, options.state_file)
     } else {
         let session = Session::new(env);
         if let Some(s) = &options.state {
-            session.set_storage_state(s);
+            left_out(session.set_storage_state(s));
         }
         let mut b = Local {
             client: Client::default(),
@@ -363,8 +366,24 @@ fn serve_session<E: Env>(
         };
         transport(&mut b, &options, input, output, otlp, permissions)?;
         b.tabs.set_aside();
-        b.state()
+        last_state(&mut b, options.state_file)
     }
+}
+
+/// Tells the operator what of a state could not be read.
+fn left_out(what: Vec<String>) {
+    for l in what {
+        eprintln!("warning: the state leaves out {l}");
+    }
+}
+
+/// The state at the end of a session; its file has the last one too.
+fn last_state(b: &mut dyn Backend, file: Option<crate::StateFile>) -> Result<StorageState, String> {
+    let (mark, state) = b.state(None)?;
+    if let Some(mut file) = file {
+        file.follow(|_| Ok((mark, state.clone())))?;
+    }
+    Ok(state.unwrap_or_default())
 }
 
 /// What a call cost: o200k tokens of the reply text, its wall time, the page's settle time.

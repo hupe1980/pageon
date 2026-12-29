@@ -93,9 +93,13 @@ pub(crate) enum Op {
         #[serde(default)]
         exit: bool,
     },
-    GetState,
+    /// The state, as text, and its mark; no state when it still has the mark `seen`.
+    GetState {
+        seen: Option<u64>,
+    },
+    /// A state, as text: members keep their order.
     SetState {
-        state: pageon_net::StorageState,
+        state: String,
     },
     Probe {
         home: String,

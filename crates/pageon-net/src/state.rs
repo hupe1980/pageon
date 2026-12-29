@@ -1,11 +1,13 @@
-//! Storage state in Playwright's `storageState` format: cookies, and `localStorage` per origin.
-//! A person's logged-in browser state carries over to pageon, and back.
+//! Storage state in Playwright's `storageState` format: cookies, and `localStorage` and the
+//! databases of IndexedDB per origin. A person's logged-in browser state carries over to
+//! pageon, and back.
 
 use serde::{Deserialize, Serialize};
+use serde_json::value::RawValue;
 
 use crate::{Cookie, Net, Storage};
 
-/// Cookies and `localStorage`, as Playwright's `context.storageState()` writes them.
+/// Cookies, `localStorage` and databases, as Playwright's `context.storageState()` writes them.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct StorageState {
     /// Cookies.
@@ -18,10 +20,13 @@ pub struct StorageState {
     /// challenge clearances to the browser that earned them.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub profile: Option<String>,
+    /// What the session has and the format cannot hold, in words.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub left_out: Vec<String>,
 }
 
-/// One origin's `localStorage`.
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+/// One origin's `localStorage` and databases.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct OriginState {
     /// `https://example.com`.
@@ -29,6 +34,113 @@ pub struct OriginState {
     /// Items in insertion order.
     #[serde(default)]
     pub local_storage: Vec<Item>,
+    /// Its databases.
+    #[serde(default, rename = "indexedDB", skip_serializing_if = "Vec::is_empty")]
+    pub indexed_db: Vec<DatabaseState>,
+}
+
+/// A database of IndexedDB.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct DatabaseState {
+    /// Its name.
+    pub name: String,
+    /// Its version.
+    pub version: u64,
+    /// Its object stores.
+    #[serde(default)]
+    pub stores: Vec<StoreState>,
+}
+
+/// An object store.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct StoreState {
+    /// Its name.
+    pub name: String,
+    /// Its records, by key.
+    #[serde(default)]
+    pub records: Vec<RecordState>,
+    /// Its indexes.
+    #[serde(default)]
+    pub indexes: Vec<IndexState>,
+    /// It makes keys.
+    #[serde(default)]
+    pub auto_increment: bool,
+    /// Where a value has its key.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub key_path: Option<String>,
+    /// The same, for a key of several parts.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub key_path_array: Option<Vec<String>>,
+}
+
+/// JSON as it was written: a page may depend on the order of members.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Raw(String);
+
+impl Raw {
+    /// JSON text; `None` if it is none.
+    pub fn new(json: String) -> Option<Self> {
+        let raw = RawValue::from_string(json).ok()?;
+        Some(Self(raw.get().to_string()))
+    }
+
+    /// The text.
+    pub fn text(&self) -> &str {
+        &self.0
+    }
+}
+
+impl Serialize for Raw {
+    fn serialize<S: serde::Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
+        let raw: &RawValue = serde_json::from_str(&self.0).map_err(serde::ser::Error::custom)?;
+        raw.serialize(s)
+    }
+}
+
+impl<'de> Deserialize<'de> for Raw {
+    fn deserialize<D: serde::Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+        Box::<RawValue>::deserialize(d).map(|r| Self(r.get().to_string()))
+    }
+}
+
+/// A record: its key, unless the value has it, and its value; as they are, or encoded as
+/// Playwright does when JSON does not say it all.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RecordState {
+    /// The key.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub key: Option<Raw>,
+    /// The key, encoded.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub key_encoded: Option<Raw>,
+    /// The value.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub value: Option<Raw>,
+    /// The value, encoded.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub value_encoded: Option<Raw>,
+}
+
+/// An index.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct IndexState {
+    /// Its name.
+    pub name: String,
+    /// Where a value has its key.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub key_path: Option<String>,
+    /// The same, for a key of several parts.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub key_path_array: Option<Vec<String>>,
+    /// An array has several keys.
+    #[serde(default)]
+    pub multi_entry: bool,
+    /// Every key is there once.
+    #[serde(default)]
+    pub unique: bool,
 }
 
 /// A storage item.
@@ -42,7 +154,8 @@ pub struct Item {
 
 impl Net {
     /// The session's cookies (valid at `now`) and `localStorage`, origins sorted. What frames of
-    /// other sites stored is left out: the format has no place for it.
+    /// other sites stored is left out: the format has no place for it. Databases are the
+    /// engine's to add: their values are its.
     pub fn storage_state(&self, now: u64) -> StorageState {
         let mut origins: Vec<OriginState> = self
             .local
@@ -57,13 +170,14 @@ impl Net {
                         value: s.get(k).unwrap_or_default().to_string(),
                     })
                     .collect(),
+                indexed_db: Vec::new(),
             })
             .collect();
         origins.sort_by(|a, b| a.origin.cmp(&b.origin));
         StorageState {
             cookies: self.cookies(now),
             origins,
-            profile: None,
+            ..StorageState::default()
         }
     }
 
@@ -91,8 +205,7 @@ pub fn from_json(text: &str) -> Result<StorageState, String> {
     if text.trim_start().starts_with('[') {
         return crate::cookie::from_json(text).map(|cookies| StorageState {
             cookies,
-            origins: Vec::new(),
-            profile: None,
+            ..StorageState::default()
         });
     }
     serde_json::from_str(text).map_err(|e| e.to_string())

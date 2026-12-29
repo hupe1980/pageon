@@ -80,7 +80,7 @@ export interface BrowserOptions {
   /** How long a page or an action may take (default `"30s"`). */
   timeout?: Duration;
   maxBytes?: number;
-  /** A storage state to start with, and where to save one at the end. */
+  /** A Playwright `storageState` file to start with, and one to keep up to date after each action. */
   state?: string;
   saveState?: string;
   /** A directory that keeps the state of this browser between runs. */

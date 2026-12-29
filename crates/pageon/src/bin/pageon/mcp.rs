@@ -89,12 +89,6 @@ impl McpArgs {
             allow_origins: self.allow_origin,
         });
         let s = &self.session;
-        if http.is_some() && s.save_state.is_some() {
-            eprintln!(
-                "error: --save-state needs pageon mcp over stdio (the HTTP server runs until it is stopped)\n  drop --http, or drop --save-state"
-            );
-            return ExitCode::from(2);
-        }
         if let Some(h) = &http {
             warn_of_any_origin(&h.allow_origins);
         }
@@ -119,6 +113,7 @@ impl McpArgs {
             load: prepared.options,
             budget: self.view.tokens(),
             state: prepared.state.clone(),
+            state_file: s.state_file(),
             http,
             allow_javascript_exec: self.allow_javascript_exec,
             otlp: self.otlp,
@@ -135,10 +130,7 @@ impl McpArgs {
         // The same assembly an embedder gets.
         let stdin = std::io::stdin();
         match pageon::mcp::serve_with(&prepared.config, options, stdin.lock(), std::io::stdout()) {
-            Ok(state) => match s.save_state(&state) {
-                Ok(()) => ExitCode::SUCCESS,
-                Err(code) => code,
-            },
+            Ok(_) => ExitCode::SUCCESS,
             Err(e) => {
                 eprintln!("error: {e}");
                 ExitCode::from(3)

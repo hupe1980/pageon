@@ -106,8 +106,8 @@ impl v8::ValueSerializerImpl for Delegate {
         scope.throw_exception(e);
     }
 
-    // Of the DOM objects (wrappers with internal fields), blobs, files, exceptions and
-    // image bitmaps are cloneable here.
+    // Of the DOM objects (wrappers with internal fields), blobs, files, exceptions, keys,
+    // rectangles, image data and bitmaps are cloneable here.
     fn write_host_object<'s>(
         &self,
         scope: &mut v8::PinScope<'s, '_>,
@@ -121,13 +121,53 @@ impl v8::ValueSerializerImpl for Delegate {
                 world,
             };
             let (obj, _) = crate::cv::unwrap_any(&mut cx, object.into())?;
-            cx.st().slot(obj.slab().ok()?).cloned()
+            let id = obj.slab().ok()?;
+            let (slot, iface) = {
+                let st = cx.st();
+                let entry = st.slab.get(id as usize)?;
+                (entry.slot.clone(), entry.iface)
+            };
+            let pixels = match slot {
+                Slot::ImageData(..) => {
+                    let object = cx.keep(object.into());
+                    Some(crate::dom::canvas::image_data_bytes(&mut cx, &object)?)
+                }
+                _ => None,
+            };
+            Some((slot, iface, pixels))
         });
         let bytes = |b: &[u8]| {
             out.write_uint64(b.len() as u64);
             out.write_raw_bytes(b);
         };
+        let (slot, iface, pixels) = match slot {
+            Some((slot, iface, pixels)) => (Some(slot), Some(iface), pixels),
+            None => (None, None, None),
+        };
         match slot {
+            Some(Slot::ImageData(w, h)) => {
+                out.write_uint32(IMAGE_DATA);
+                out.write_uint32(w);
+                out.write_uint32(h);
+                bytes(&pixels.unwrap_or_default());
+                return Some(true);
+            }
+            Some(Slot::CryptoKey(k)) => {
+                if let Some((about, material)) = crate::dom::subtle::keys::to_clone(&k) {
+                    out.write_uint32(CRYPTO_KEY);
+                    bytes(about.as_bytes());
+                    bytes(&material);
+                    return Some(true);
+                }
+            }
+            Some(Slot::Rect(sides)) => {
+                let fixed = iface == Some(Iface::DOMRectReadOnly);
+                out.write_uint32(if fixed { FIXED_RECT } else { RECT });
+                for n in sides {
+                    out.write_double(n);
+                }
+                return Some(true);
+            }
             Some(Slot::Blob(b)) => {
                 out.write_uint32(if b.file.is_some() { FILE } else { BLOB });
                 bytes(b.content_type.as_bytes());
@@ -178,6 +218,10 @@ const FILE: u32 = 2;
 const EXCEPTION: u32 = 3;
 const QUOTA: u32 = 5;
 const IMAGE_BITMAP: u32 = 4;
+const IMAGE_DATA: u32 = 6;
+const RECT: u32 = 7;
+const FIXED_RECT: u32 = 8;
+const CRYPTO_KEY: u32 = 9;
 
 struct Reader;
 
@@ -238,9 +282,32 @@ impl v8::ValueDeserializerImpl for Reader {
                 }
                 crate::dom::canvas::from_clone(&cx, w, h, bytes()?)?
             }
+            (true, IMAGE_DATA) => {
+                let (mut w, mut h) = (0, 0);
+                if !(from.read_uint32(&mut w) && from.read_uint32(&mut h)) {
+                    return None;
+                }
+                let made = crate::dom::canvas::image_data_clone(&mut cx, w, h, bytes()?)?;
+                return cx.local(&made).try_into().ok();
+            }
+            (true, CRYPTO_KEY) => {
+                let about = text()?;
+                let key = crate::dom::subtle::keys::from_clone(&about, bytes()?)?;
+                Slot::CryptoKey(Box::new(key))
+            }
+            (true, RECT | FIXED_RECT) => {
+                let mut sides = [0.0; 4];
+                for n in &mut sides {
+                    from.read_double(n);
+                }
+                Slot::Rect(sides)
+            }
             _ => return None,
         };
         let iface = match kind {
+            CRYPTO_KEY => Iface::CryptoKey,
+            RECT => Iface::DOMRect,
+            FIXED_RECT => Iface::DOMRectReadOnly,
             BLOB => Iface::Blob,
             FILE => Iface::File,
             IMAGE_BITMAP => Iface::ImageBitmap,
@@ -255,9 +322,16 @@ impl v8::ValueDeserializerImpl for Reader {
 /// Serializes a value as `structuredClone` does (`DataCloneError` for functions, symbols, DOM
 /// objects; exceptions of getters are rethrown).
 pub(crate) fn serialize(cx: &mut Cx<'_, '_, '_>, v: &Value) -> R<Vec<u8>> {
-    let error = Rc::new(RefCell::new(None));
     let local = cx.local(v);
-    let scope = &mut *cx.scope;
+    serialize_in(cx.scope, local)
+}
+
+/// The same for a value of the current context.
+pub(crate) fn serialize_in(
+    scope: &mut v8::PinScope<'_, '_>,
+    local: v8::Local<'_, v8::Value>,
+) -> R<Vec<u8>> {
+    let error = Rc::new(RefCell::new(None));
     v8::tc_scope!(let tc, scope);
     let context = tc.get_current_context();
     let ser = v8::ValueSerializer::new(
@@ -292,7 +366,11 @@ pub(crate) fn serialize(cx: &mut Cx<'_, '_, '_>, v: &Value) -> R<Vec<u8>> {
 
 /// Deserializes a value in the current context.
 pub(crate) fn deserialize(cx: &mut Cx<'_, '_, '_>, bytes: &[u8]) -> R<Value> {
-    let scope = &mut *cx.scope;
+    deserialize_in(cx.scope, bytes)
+}
+
+/// The same for any context.
+pub(crate) fn deserialize_in(scope: &mut v8::PinScope<'_, '_>, bytes: &[u8]) -> R<Value> {
     v8::tc_scope!(let tc, scope);
     let context = tc.get_current_context();
     let de = v8::ValueDeserializer::new(tc, Box::new(Reader), bytes);

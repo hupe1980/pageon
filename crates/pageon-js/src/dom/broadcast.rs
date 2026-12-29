@@ -37,6 +37,8 @@ pub enum Cast {
         /// The address of the document that changed it.
         url: String,
     },
+    /// About the databases of the site, for one document.
+    Database(pageon_net::idb::turns::Notice),
 }
 
 /// A `BroadcastChannel` that is open.
@@ -101,6 +103,13 @@ pub(crate) fn here(
     from: Option<(usize, Option<u32>)>,
 ) -> bool {
     let to: Vec<(usize, Option<u32>)> = match &**cast {
+        Cast::Database(_) => {
+            let mut sh = shared.borrow_mut();
+            if let Some(mail) = crate::indexeddb::mine(&sh, cast) {
+                sh.post(mail);
+            }
+            return true;
+        }
         Cast::Message { name, .. } => {
             let sh = shared.borrow();
             let mine = sh
@@ -221,6 +230,7 @@ pub(crate) fn deliver(cx: &mut Cx<'_, '_, '_>, to: Option<u32>, cast: &Cast) -> 
             }));
             (Target::Window, Iface::StorageEvent)
         }
+        Cast::Database(_) => return Ok(()),
     };
     let e = cx.alloc(iface, Slot::Event(Box::new(ev)));
     crate::dom::event_target::dispatch(cx, target, e).map(|_| ())

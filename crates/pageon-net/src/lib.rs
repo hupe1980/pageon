@@ -37,6 +37,7 @@ pub mod cookie;
 pub mod csp;
 mod fetch;
 pub mod hints;
+pub mod idb;
 pub mod refusal;
 pub mod robots;
 pub mod site;
@@ -50,7 +51,9 @@ pub use cookie::{Cookie, SameSite};
 pub use fetch::{forbidden_request_header, no_cors_header};
 pub use refusal::{Refusal, RefusalKind};
 pub use robots::Robots;
-pub use state::{Item, OriginState, StorageState};
+pub use state::{
+    DatabaseState, IndexState, Item, OriginState, Raw, RecordState, StorageState, StoreState,
+};
 pub use storage::{QuotaExceeded, Storage};
 
 /// The MIME type and the bytes of a `data:` URL, its fragment left out (Fetch, "data: URL
@@ -677,8 +680,8 @@ pub struct Net {
     /// robots.txt per origin, fetched once per session.
     pub(crate) robots_txt: HashMap<String, robots::Robots>,
     log: Vec<RequestEntry>,
-    /// IndexedDB databases per origin: name → structured-clone snapshot.
-    idb: BTreeMap<String, BTreeMap<String, Vec<u8>>>,
+    /// The databases of IndexedDB, by storage key.
+    idb: BTreeMap<String, idb::turns::Site>,
     /// Answers that came before their fetch asked (sent ahead by [`Net::preload`], begun
     /// by [`Net::fetch_or_wait`]), each kept for the one identical request.
     pub(crate) preloaded: Vec<(
@@ -914,8 +917,26 @@ impl Net {
     }
 
     /// The IndexedDB databases of a storage key (name → snapshot).
-    pub fn idb(&mut self, origin: &str) -> &mut BTreeMap<String, Vec<u8>> {
-        self.idb.entry(origin.to_string()).or_default()
+    pub fn idb(&mut self, key: &str) -> &mut idb::turns::Site {
+        self.idb.entry(key.to_string()).or_default()
+    }
+
+    /// The storage keys with databases, and how often their data changed.
+    pub fn idb_keys(&self) -> Vec<(String, u64)> {
+        let sites = self.idb.iter();
+        sites.map(|(k, s)| (k.clone(), s.changed)).collect()
+    }
+
+    /// Undoes the transactions of other windows that ones of `window` wait for; what is to be
+    /// told, by storage key.
+    pub fn idb_free(&mut self, window: u32) -> Vec<(String, idb::turns::Notice)> {
+        let mut told = Vec::new();
+        for (key, site) in &mut self.idb {
+            if site.free(window) {
+                told.extend(site.take_notices().into_iter().map(|n| (key.clone(), n)));
+            }
+        }
+        told
     }
 }
 

@@ -110,13 +110,16 @@ pub(crate) fn end(shared: &RefCell<crate::realm::Shared>, realm: usize) {
     let own = r
         .as_ref()
         .and_then(|r| r.st.borrow().frame.as_ref().map(|(_, own)| *own));
+    let mut seat = None;
     if let Some(r) = r {
         let mut st = r.st.borrow_mut();
         if st.closed {
             return;
         }
         st.closed = true;
+        seat = st.idb.take();
     }
+    drop(seat);
     let mut sh = shared.borrow_mut();
     if worker {
         sh.workers = sh.workers.saturating_sub(1);
@@ -127,6 +130,7 @@ pub(crate) fn end(shared: &RefCell<crate::realm::Shared>, realm: usize) {
         crate::realm::Mail::Worker(Mail::ToWorker { realm: r, .. })
         | crate::realm::Mail::Port { realm: r, .. }
         | crate::realm::Mail::Cast { realm: r, .. }
+        | crate::realm::Mail::Idb { realm: r, .. }
         | crate::realm::Mail::News { realm: r, .. } => *r != realm,
         crate::realm::Mail::Answer(p) => p.realm != realm,
         crate::realm::Mail::Frame(m) => worker || Some(m.to) != own,

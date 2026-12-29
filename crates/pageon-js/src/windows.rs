@@ -345,7 +345,7 @@ impl Windows {
     pub(crate) fn cast(&mut self, from: u32, key: &str, cast: &Rc<Cast>) -> bool {
         let channel = match &**cast {
             Cast::Message { name, .. } => Some(name.clone()),
-            Cast::Storage { .. } => None,
+            Cast::Storage { .. } | Cast::Database(_) => None,
         };
         let asked = (key.to_string(), channel);
         for (i, w) in self.list.iter().enumerate() {
@@ -363,6 +363,18 @@ impl Windows {
             });
         }
         true
+    }
+
+    /// Tells one window something about the databases of a site. These are bounded where they
+    /// are made: a lost one would leave a document waiting.
+    pub(crate) fn tell(&mut self, to: u32, key: &str, notice: pageon_net::idb::turns::Notice) {
+        if !self.gone(to) {
+            self.casts.push_back(Told {
+                to,
+                key: key.to_string(),
+                cast: Rc::new(Cast::Database(notice)),
+            });
+        }
     }
 
     /// What was told to a window, in order.

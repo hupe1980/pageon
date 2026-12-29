@@ -498,11 +498,15 @@ fn serve_on(input: Box<dyn BufRead>, output: Box<dyn Write>) -> Result<(), Strin
                 }
                 Ok(serde_json::Value::Null)
             }
-            Op::GetState => Ok(json(&session.storage_state())),
-            Op::SetState { state } => {
-                session.set_storage_state(&state);
-                Ok(serde_json::Value::Null)
+            Op::GetState { seen } => {
+                let (mark, state) = session.storage_state_since(seen);
+                let text = state.map(|s| serde_json::to_string(&s).unwrap_or_default());
+                Ok(json(&(mark, text)))
             }
+            Op::SetState { state } => match crate::StorageState::from_json(&state) {
+                Ok(state) => Ok(json(&session.set_storage_state(&state))),
+                Err(e) => Err(e),
+            },
             Op::Probe { home } => Ok(json(&probe(&home))),
             Op::CdpIdle { elapsed_ms } => Ok(json(
                 &cdp.as_mut().map(|c| c.idle(elapsed_ms)).unwrap_or_default(),

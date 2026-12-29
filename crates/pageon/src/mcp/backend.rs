@@ -33,7 +33,8 @@ pub(super) trait Backend {
     fn read(&mut self, read: crate::Read) -> Result<String, ActionError>;
     /// What the vendor toolsets may offer in this session.
     fn offer(&self) -> toolset::Offer;
-    fn state(&mut self) -> Result<StorageState, String>;
+    /// The state and its mark; no state when it still has the mark `seen`.
+    fn state(&mut self, seen: Option<u64>) -> Result<(u64, Option<StorageState>), String>;
     fn has_tab(&self) -> bool;
     fn screenshot(&mut self, o: &crate::ScreenshotOptions) -> Result<crate::Image, PaintError>;
     fn crop(&mut self, r: &str, format: crate::Format) -> Result<crate::Image, PaintError>;
@@ -256,8 +257,9 @@ impl<E: Env> Backend for Caged<E> {
         self.offer
     }
 
-    fn state(&mut self) -> Result<StorageState, String> {
-        self.sandbox.storage_state().map_err(|e| e.to_string())
+    fn state(&mut self, seen: Option<u64>) -> Result<(u64, Option<StorageState>), String> {
+        let state = self.sandbox.storage_state_since(seen);
+        state.map_err(|e| e.to_string())
     }
 
     fn has_tab(&self) -> bool {
@@ -474,8 +476,8 @@ impl<E: Env> Backend for Local<'_, E> {
         self.offer
     }
 
-    fn state(&mut self) -> Result<StorageState, String> {
-        Ok(self.session.storage_state())
+    fn state(&mut self, seen: Option<u64>) -> Result<(u64, Option<StorageState>), String> {
+        Ok(self.session.storage_state_since(seen))
     }
 
     fn has_tab(&self) -> bool {

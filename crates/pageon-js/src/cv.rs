@@ -601,23 +601,29 @@ impl<'s> Cx<'_, 's, '_> {
         inline_node: Option<NodeId>,
     ) -> R<Option<Value>> {
         let fv = self.local(f);
-        let (func, recv) = if fv.is_function() {
-            (v8::Local::<v8::Function>::try_from(fv).ok(), this)
-        } else if let Ok(o) = v8::Local::<v8::Object>::try_from(fv) {
-            let key = self.str("handleEvent");
-            let h = o.get(self.scope, key.into());
-            (
-                h.and_then(|h| v8::Local::<v8::Function>::try_from(h).ok()),
-                o.into(),
-            )
-        } else {
-            (None, this)
+        let Ok(object) = v8::Local::<v8::Object>::try_from(fv) else {
+            return Ok(None);
         };
-        let Some(func) = func else { return Ok(None) };
+        let key = self.str("handleEvent");
         {
             let scope = &mut *self.scope;
             v8::tc_scope!(let tc, scope);
-            let r = func.call(tc, recv, args);
+            let r = if let Ok(func) = v8::Local::<v8::Function>::try_from(fv) {
+                func.call(tc, this, args)
+            } else if let Some(h) = object.get(tc, key.into()) {
+                match v8::Local::<v8::Function>::try_from(h) {
+                    Ok(func) => func.call(tc, fv, args),
+                    Err(_) => {
+                        if let Some(text) = v8::String::new(tc, "'handleEvent' is not a function") {
+                            let error = v8::Exception::type_error(tc, text);
+                            tc.throw_exception(error);
+                        }
+                        None
+                    }
+                }
+            } else {
+                None
+            };
             if tc.has_terminated() || tc.is_execution_terminating() {
                 return Err(Error::Terminated);
             }
@@ -828,6 +834,8 @@ pub(crate) const QUOTA: &str = "QuotaExceededError";
 thread_local! {
     /// Host functions running (called from script): script is on the stack.
     static HOST_DEPTH: std::cell::Cell<u32> = const { std::cell::Cell::new(0) };
+    /// A task that is script of the engine runs ([`engine_script`]).
+    static ENGINE_SCRIPT: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
 }
 
 /// Whether script is on the stack (a host function called from it is running).
@@ -839,7 +847,29 @@ pub(crate) fn script_running() -> bool {
 /// and mutation observers hear of changes (between the listeners of an event the engine
 /// dispatches, as between a person's keystrokes).
 pub(crate) fn clean_up(cx: &mut Cx<'_, '_, '_>) {
-    if script_running() || cx.scope.is_execution_terminating() {
+    if !script_running() {
+        run_microtasks(cx);
+    }
+}
+
+/// The same for a listener that script of the engine called, itself called by the engine: no
+/// script of the page is on the stack.
+pub(crate) fn clean_up_after_listener(cx: &mut Cx<'_, '_, '_>) {
+    if HOST_DEPTH.with(|d| d.get() == 1) && ENGINE_SCRIPT.with(std::cell::Cell::get) {
+        run_microtasks(cx);
+    }
+}
+
+/// Runs a task that is script of the engine.
+pub(crate) fn engine_script<T>(f: impl FnOnce() -> T) -> T {
+    let before = ENGINE_SCRIPT.with(|e| e.replace(!script_running()));
+    let result = f();
+    ENGINE_SCRIPT.with(|e| e.set(before));
+    result
+}
+
+fn run_microtasks(cx: &mut Cx<'_, '_, '_>) {
+    if cx.scope.is_execution_terminating() {
         return;
     }
     cx.scope.perform_microtask_checkpoint();
@@ -1332,7 +1362,9 @@ pub fn text(cx: &mut Cx<'_, '_, '_>, v: v8::Local<'_, v8::Value>) -> R<Text> {
     Ok(Text(crate::wide::encode(&units)))
 }
 
-fn rethrow(tc: &mut v8::PinnedRef<'_, v8::TryCatch<'_, '_, v8::HandleScope<'_>>>) -> Error {
+pub(crate) fn rethrow(
+    tc: &mut v8::PinnedRef<'_, v8::TryCatch<'_, '_, v8::HandleScope<'_>>>,
+) -> Error {
     if tc.is_execution_terminating() {
         return Error::Terminated;
     }
@@ -1435,8 +1467,12 @@ pub fn opt_value(cx: &mut Cx<'_, '_, '_>, v: v8::Local<'_, v8::Value>) -> Option
 
 /// An interface-typed argument.
 pub fn obj(cx: &mut Cx<'_, '_, '_>, v: v8::Local<'_, v8::Value>, iface: Iface) -> R<Obj> {
-    unwrap_obj(cx, v, iface)
-        .map_err(|_| Error::Type(format!("parameter is not of type '{}'.", iface.name())))
+    let o = unwrap_obj(cx, v, iface)
+        .map_err(|_| Error::Type(format!("parameter is not of type '{}'.", iface.name())))?;
+    if iface == Iface::Event {
+        crate::dom::event_memory::hold(cx, v, o);
+    }
+    Ok(o)
 }
 
 /// Most items a sequence argument holds: past it the call throws instead of filling memory

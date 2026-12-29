@@ -53,7 +53,7 @@ claude mcp add --transport http pageon http://127.0.0.1:8931/mcp/3f9c…
 The endpoint serves `2026-07-28` on 127.0.0.1 only, at a path with a per-run token: keep the
 printed URL private. Requests from web pages (with an `Origin`) are refused unless
 `--allow-origin` names them. Replies are JSON, or a short event stream when a call sends
-progress. Clients on older revisions use stdio. `--save-state` needs stdio.
+progress. Clients on older revisions use stdio.
 
 ### OpenTelemetry
 

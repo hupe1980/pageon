@@ -20,6 +20,7 @@ pub(crate) mod document_write;
 mod documents;
 pub(crate) mod editing;
 mod elements;
+pub(crate) mod event_memory;
 mod events;
 pub(crate) mod fonts;
 mod globals;

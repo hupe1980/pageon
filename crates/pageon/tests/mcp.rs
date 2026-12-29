@@ -2887,3 +2887,50 @@ fn a_client_library_gets_the_tools_for_a_model() {
     let e = s.request("pageon/tools", json!({"set": "nope"}));
     assert_eq!(e["error"]["code"], -32602, "{e}");
 }
+
+/// SR-005 of spec 193: the state follows the session as whole, private files, and only when it
+/// changed; a session that is stopped hard keeps its sign-in.
+#[cfg(unix)]
+#[test]
+fn the_state_file_follows_the_session() {
+    use std::os::unix::fs::MetadataExt as _;
+    let page_html = "<p id=out></p><button onclick=\"const r = indexedDB.open('app', 1);
+        r.onupgradeneeded = () => r.result.createObjectStore('users', { keyPath: 'id' });
+        r.onsuccess = () => r.result.transaction('users', 'readwrite').objectStore('users').put({ id: 'me', token: 'signed-in' })\">Sign in</button>
+      <button onclick=\"out.textContent = 'looked'\">Look</button>";
+    let headers = [("content-type", "text/html")];
+    let mut l = log(vec![page("https://app.test/", 200, &headers, page_html)]);
+    l.clock = (0..64).collect();
+    l.random = vec![1; 16];
+    let rec = file("state-file", &l);
+    let state = rec.with_extension("state");
+    let (mut child, url) = http_server(&rec, &["--save-state", &state.to_string_lossy()]);
+    let call = |id, name: &str, arguments: Value| {
+        let params = json!({"name": name, "arguments": arguments});
+        let (st, _, body) = rpc(&url, id, "tools/call", params);
+        assert_eq!(st, 200, "{body}");
+        // The next answer comes after the file: one call is served at a time.
+        rpc(&url, 100 + id, "server/discover", json!({}));
+        let text = std::fs::read_to_string(&state).unwrap_or_default();
+        (
+            body,
+            text,
+            std::fs::metadata(&state)
+                .ok()
+                .map(|m| (m.ino(), m.mode() & 0o777)),
+        )
+    };
+    call(1, "browser_open", json!({"url": "https://app.test/"}));
+    let (_, text, before) = call(2, "browser_click", json!({"ref": "e1"}));
+    let saved = pageon::StorageState::from_json(&text).unwrap_or_else(|e| panic!("{e}: {text}"));
+    assert_eq!(saved.origins[0].indexed_db[0].name, "app");
+    assert!(text.contains("signed-in"), "{text}");
+    assert_eq!(before.map(|b| b.1), Some(0o600));
+    let (body, _, after) = call(3, "browser_click", json!({"ref": "e2"}));
+    assert!(body.contains("looked"), "{body}");
+    assert_eq!(before, after, "nothing changed, and the file was written");
+    let _ = child.kill();
+    let _ = child.wait();
+    let text = std::fs::read_to_string(&state).unwrap_or_default();
+    assert_eq!(pageon::StorageState::from_json(&text).ok(), Some(saved));
+}

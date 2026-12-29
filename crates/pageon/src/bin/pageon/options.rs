@@ -7,7 +7,8 @@ use std::time::Duration;
 use clap::{Args, ValueEnum};
 use pageon::replay::Driver;
 use pageon::{
-    Budget, Effect, Env, LoadError, LoadOptions, Sandbox, SandboxOptions, Session, StorageState,
+    Budget, Effect, Env, LoadError, LoadOptions, Sandbox, SandboxOptions, Session, StateFile,
+    StorageState,
 };
 use serde_json::Value;
 
@@ -97,11 +98,12 @@ pub struct SessionArgs {
     /// Look up offline fixtures by method and URL (accepts v1). Use pageon replay for step validation.
     #[arg(long, value_name = "FILE", conflicts_with_all = ["record", "proxy", "state_dir", "convert"])]
     pub replay: Option<PathBuf>,
-    /// Start with this state: a Playwright storageState file (cookies and localStorage) or a
-    /// cookie array.
+    /// Start with this state: a Playwright storageState file (cookies, localStorage and
+    /// IndexedDB) or a cookie array.
     #[arg(long, value_name = "FILE")]
     pub state: Option<PathBuf>,
-    /// Write the session's cookies and localStorage (Playwright storageState) here at the end.
+    /// Keep the session's cookies, localStorage and IndexedDB (Playwright storageState) in this
+    /// file, up to date after each action.
     #[arg(long, value_name = "FILE")]
     pub save_state: Option<PathBuf>,
     /// Let sessions, clients, recordings and workflows open local files (file: URLs and paths)
@@ -419,18 +421,33 @@ impl SessionArgs {
         Ok(Some(state))
     }
 
-    /// Writes the state to `--save-state`, if given, with the profile it was earned under.
-    pub fn save_state(&self, s: &StorageState) -> Result<(), ExitCode> {
-        if let Some(path) = &self.save_state {
-            let s = StorageState {
-                profile: Some(self.profile().name()),
-                ..s.clone()
-            };
-            let text = serde_json::to_string_pretty(&s).unwrap_or_default() + "\n";
-            pageon_env::write_private(path, text.as_bytes())
-                .map_err(|e| fail(&LoadError::Io(format!("{}: {e}", path.display()))))?;
+    /// The file of `--save-state`, with the profile the state is earned under.
+    pub fn state_file(&self) -> Option<StateFile> {
+        let path = self.save_state.as_ref()?;
+        Some(StateFile::new(path, Some(self.profile().name())))
+    }
+
+    /// Writes the state to `--save-state`, if given.
+    pub fn save_state(
+        &self,
+        state: impl FnOnce() -> Result<StorageState, ExitCode>,
+    ) -> Result<(), ExitCode> {
+        let Some(mut file) = self.state_file() else {
+            return Ok(());
+        };
+        let state = state()?;
+        let left_out = file.follow(|_| Ok((0, Some(state))));
+        for l in left_out.map_err(|e| fail(&LoadError::Io(e)))? {
+            eprintln!("warning: the saved state leaves out {l}");
         }
         Ok(())
+    }
+}
+
+/// Tells what of `--state` could not be read.
+fn left_out(what: Vec<String>) {
+    for l in what {
+        eprintln!("warning: --state: {l}");
     }
 }
 
@@ -473,7 +490,7 @@ impl Prepared {
     pub fn sandbox<'e>(&self, env: &'e dyn Env) -> Result<Sandbox<&'e dyn Env>, ExitCode> {
         let mut sb = Sandbox::new(env, SandboxOptions::default()).map_err(broken)?;
         if let Some(s) = &self.state {
-            sb.set_storage_state(s).map_err(broken)?;
+            left_out(sb.set_storage_state(s).map_err(broken)?);
         }
         Ok(sb)
     }
@@ -482,7 +499,7 @@ impl Prepared {
     pub fn session<'e>(&self, env: &'e dyn Env) -> Session<&'e dyn Env> {
         let session = Session::new(env);
         if let Some(s) = &self.state {
-            session.set_storage_state(s);
+            left_out(session.set_storage_state(s));
         }
         session
     }

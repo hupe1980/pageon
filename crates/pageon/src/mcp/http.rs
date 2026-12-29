@@ -50,6 +50,8 @@ pub(super) fn serve(
         // Replies go out in more than one write; Nagle would hold the tail for a delayed ACK.
         let _ = stream.set_nodelay(true);
         handle(b, &mut server, &stream, &path, &options.allow_origins);
+        drop(stream);
+        server.save(b);
     }
     Ok(())
 }

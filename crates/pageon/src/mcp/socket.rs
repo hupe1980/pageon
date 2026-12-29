@@ -73,6 +73,8 @@ pub(super) fn serve(
         let Ok(stream) = stream else { continue };
         let close = connection(b, &mut server, &stream);
         b.client().watch(None);
+        drop(stream);
+        server.save(b);
         last.store(start.elapsed().as_millis() as u64, Ordering::Relaxed);
         if close {
             break;

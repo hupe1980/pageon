@@ -13,6 +13,7 @@ pub(super) fn transport(
 ) -> Result<(), String> {
     let extras = Extras {
         permissions,
+        state_file: options.state_file.clone(),
         surface: options.surface,
         viewer: options.viewer.clone(),
         sign_ins: options.sign_ins.clone(),
@@ -190,5 +191,6 @@ pub(super) fn run(
         if let Some(r) = server.handle(b, &msg, &mut io) {
             send(&mut io.output, &r);
         }
+        server.save(b);
     }
 }

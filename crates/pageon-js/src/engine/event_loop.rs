@@ -207,23 +207,31 @@ impl Engine {
     /// Finishes the WebAssembly modules being compiled (`WebAssembly.compile`): V8 does that in
     /// tasks of its platform, which has no thread but this one. Whether there were any.
     pub(super) fn finish_wasm(&mut self) -> bool {
-        if !self.isolate.lock().has_pending_background_tasks() {
-            return false;
+        self.isolate.lock().has_pending_background_tasks()
+            && self.platform_tasks("wasm", |i| i.has_pending_background_tasks())
+    }
+
+    /// Lets V8 tell which events no script holds any more, when a page made many.
+    pub(super) fn drop_events(&mut self) {
+        if std::mem::take(&mut self.shared.borrow_mut().drop_events) {
+            self.platform_tasks("events", |_| true);
         }
+    }
+
+    /// Runs tasks of V8's platform while there are any and `more` says so. Whether any ran.
+    fn platform_tasks(&mut self, what: &str, more: fn(&v8::Isolate) -> bool) -> bool {
         let (ran, fired) = self.guarded(|e| {
             let platform = v8::V8::get_current_platform();
             let mut isolate = e.isolate.lock();
             let mut ran = false;
-            while isolate.has_pending_background_tasks()
-                && v8::Platform::pump_message_loop(&platform, &isolate, false)
-            {
+            while more(&isolate) && v8::Platform::pump_message_loop(&platform, &isolate, false) {
                 ran = true;
             }
             isolate.perform_microtask_checkpoint();
             ran
         });
         report_rejections(&self.shared);
-        self.terminated(fired, "wasm");
+        self.terminated(fired, what);
         ran
     }
 
@@ -247,6 +255,7 @@ impl Engine {
                 tasks += ran;
                 continue;
             }
+            self.drop_events();
             if self.finish_wasm() {
                 tasks += 1;
                 continue;
@@ -610,6 +619,14 @@ impl Engine {
             Some(Mail::News { realm, news }) => {
                 let (_, fired) = self.guarded(|e| {
                     e.with_cx(realm, |cx| crate::dom::services::deliver(cx, news));
+                });
+                self.terminated(fired, "task");
+            }
+            Some(Mail::Idb { realm, news }) => {
+                let (_, fired) = self.guarded(|e| {
+                    e.with_cx(realm, |cx| {
+                        crate::cv::engine_script(|| crate::indexeddb::deliver(cx, news))
+                    });
                 });
                 self.terminated(fired, "task");
             }

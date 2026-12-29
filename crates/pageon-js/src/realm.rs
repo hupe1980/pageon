@@ -435,6 +435,8 @@ pub enum Coll {
 /// A non-node object.
 #[derive(Debug, Clone)]
 pub enum Slot {
+    /// Nothing: a place to use again.
+    Free,
     /// An `ImageData` size: width and height. One entry for every object of that size; the
     /// pixels are on each wrapper, which nothing here keeps (see `dom::canvas`).
     ImageData(u32, u32),
@@ -655,6 +657,9 @@ pub struct SlabEntry {
     pub slot: Slot,
     /// The wrappers, once created: one per world.
     pub wrappers: Vec<(u32, v8::Global<v8::Object>)>,
+    /// Its place is used again when no script holds the wrapper, which is not kept here any
+    /// more ([`crate::dom::event_memory`]).
+    pub watched: bool,
 }
 
 /// A process-wide order of focus changes across realms (frames have their own engines).
@@ -689,6 +694,11 @@ pub struct State {
     pub twins: crate::dom::adopt::Twins,
     /// Non-node objects.
     pub slab: Vec<SlabEntry>,
+    /// Places of `slab` to use again, for events only: the places of other objects tell the
+    /// order they were made in.
+    pub free: Vec<u32>,
+    /// Places of events made or dispatched since they were last looked at.
+    pub loose: Vec<u32>,
     /// The slab entry of each `ImageData` size.
     pub image_sizes: HashMap<(u32, u32), u32>,
     /// `[SameObject]` attributes: (node, attribute) → slab id.
@@ -804,6 +814,8 @@ pub struct State {
     pub cookies_seen: Option<Vec<pageon_net::Cookie>>,
     /// The function that takes news of locks and cookies (`dom/services.rs`).
     pub news: Option<Value>,
+    /// Its place at the databases of its site, once it used IndexedDB.
+    pub idb: Option<Rc<crate::indexeddb::Seat>>,
     /// The session's network state (cookies, storage).
     pub net: Rc<RefCell<pageon_net::Net>>,
     /// The navigation the document asked for, if any.
@@ -903,12 +915,23 @@ pub struct State {
 impl State {
     /// Adds a non-node object.
     pub fn alloc(&mut self, iface: Iface, slot: Slot) -> u32 {
-        let id = u32::try_from(self.slab.len()).unwrap_or(u32::MAX);
-        self.slab.push(SlabEntry {
+        let event = matches!(slot, Slot::Event(_));
+        let entry = SlabEntry {
             iface,
             slot,
             wrappers: Vec::new(),
-        });
+            watched: false,
+        };
+        let id = if event && let Some(id) = self.free.pop() {
+            self.slab[id as usize] = entry;
+            id
+        } else {
+            self.slab.push(entry);
+            u32::try_from(self.slab.len() - 1).unwrap_or(u32::MAX)
+        };
+        if event {
+            self.loose.push(id);
+        }
         id
     }
 
@@ -987,6 +1010,13 @@ pub enum Mail {
         to: Option<u32>,
         /// What is told.
         cast: Rc<crate::dom::broadcast::Cast>,
+    },
+    /// What the script side of a realm's IndexedDB is told.
+    Idb {
+        /// The realm.
+        realm: usize,
+        /// What is told.
+        news: crate::indexeddb::News,
     },
     /// What the script side of a realm's locks and cookies is told.
     News {
@@ -1131,6 +1161,8 @@ pub struct Shared {
     /// Realms made while a script ran (an `about:blank` frame's), with their contexts and
     /// registry keys: the engine adopts them after the task.
     pub adopted: Vec<(v8::Global<v8::Context>, Rc<Realm>, u32)>,
+    /// V8 is to tell which events no script holds any more ([`crate::dom::event_memory`]).
+    pub drop_events: bool,
     /// `<iframe>`s a script inserted that get an `about:blank` document: (realm, element).
     pub blank_frames: Vec<(usize, NodeId)>,
     /// The realm each page error happened in (parallel to `errors`, filled as realms run).

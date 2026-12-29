@@ -5,7 +5,7 @@ use std::process::ExitCode;
 use clap::Args;
 
 use crate::options::{LocalAddress, SessionArgs};
-use crate::output::{Output, broken};
+use crate::output::Output;
 
 /// Serve a sandboxed browser over the Chrome DevTools Protocol and WebDriver BiDi, for
 /// Puppeteer, Playwright and BiDi clients. Tested with puppeteer-core 26.3.0 and playwright-core 1.66.1.
@@ -87,7 +87,9 @@ fn serve(port: u16, allow_origins: Vec<String>, discovery: bool, s: &SessionArgs
             eprintln!("error: {e}");
             ExitCode::from(3)
         };
-        let state = if s.network.no_sandbox {
+        // Written when the client pauses, and at the end.
+        let mut file = s.state_file();
+        if s.network.no_sandbox {
             let session = prepared.session(env);
             use pageon::cdp::server::{Input, Proto};
             let mut cdp = Some(pageon::cdp::Session::new(&session, options.clone()));
@@ -102,6 +104,9 @@ fn serve(port: u16, allow_origins: Vec<String>, discovery: bool, s: &SessionArgs
                         });
                         bidi = Some(pageon::bidi::Session::over(c));
                     }
+                    if let (Input::Idle(_), Some(file)) = (&input, &mut file) {
+                        file.follow_or_warn(|seen| Ok(session.storage_state_since(seen)));
+                    }
                     Ok(match (bidi.as_mut(), cdp.as_mut(), input) {
                         (Some(b), _, Input::Message(m)) => b.handle(m),
                         (Some(b), _, Input::Idle(ms)) => b.idle(ms),
@@ -113,7 +118,9 @@ fn serve(port: u16, allow_origins: Vec<String>, discovery: bool, s: &SessionArgs
                 .map_err(failed)?;
             drop(bidi);
             drop(cdp);
-            session.storage_state()
+            if let Some(file) = &mut file {
+                file.follow_or_warn(|seen| Ok(session.storage_state_since(seen)));
+            }
         } else {
             let mut sb = prepared.sandbox(env)?;
             if std::io::IsTerminal::is_terminal(&std::io::stderr()) {
@@ -124,6 +131,11 @@ fn serve(port: u16, allow_origins: Vec<String>, discovery: bool, s: &SessionArgs
             server
                 .serve(&mut |proto, input| {
                     use pageon::cdp::server::{Input, Proto};
+                    if let (Input::Idle(_), Some(file)) = (&input, &mut file) {
+                        file.follow_or_warn(|seen| {
+                            sb.storage_state_since(seen).map_err(|e| e.to_string())
+                        });
+                    }
                     match (proto, input) {
                         (Proto::Cdp, Input::Message(m)) => sb.cdp(m, options.clone()),
                         (Proto::Cdp, Input::Idle(ms)) => sb.cdp_idle(ms),
@@ -133,9 +145,11 @@ fn serve(port: u16, allow_origins: Vec<String>, discovery: bool, s: &SessionArgs
                     .map_err(|e| e.to_string())
                 })
                 .map_err(failed)?;
-            sb.storage_state().map_err(broken)?
-        };
-        s.save_state(&state)
+            if let Some(file) = &mut file {
+                file.follow_or_warn(|seen| sb.storage_state_since(seen).map_err(|e| e.to_string()));
+            }
+        }
+        Ok(())
     });
     match r {
         Ok(()) => ExitCode::SUCCESS,
