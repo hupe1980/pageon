@@ -92,6 +92,16 @@ fn clicks_and_submissions_that_lead_to_each_other_end() {
         out.textContent = [m, out.dataset.e, document.getElementById('c').checked].join();\
         </script>";
     assert_eq!(out(page), "1,InvalidStateError,true");
+    // A form that is sent again while it lists its entries.
+    let page = "<form id=f action=/go><input name=a value=1></form><p id=out></p><script>\
+        let n = 0; const f = document.getElementById('f');\
+        f.addEventListener('formdata', () => { n++; f.requestSubmit(); f.submit(); });\
+        f.addEventListener('submit', () => { document.getElementById('out').textContent += 's'; });\
+        try { new FormData(f); } catch {}\
+        document.getElementById('out').textContent += n;</script>";
+    let s = Session::new(Replay::new(site(vec![html(TOP, page)])));
+    let tab = open(&s);
+    assert_eq!(text_of(tab.document(), "out"), "s1");
     // Two labels, each inside what the other names.
     let page = "<label id=a for=b><span>A</span></label><label id=b for=a>B</label>\
         <p id=out></p><script>document.getElementById('a').click();\
@@ -151,25 +161,29 @@ fn a_page_hears_once_that_it_is_shown() {
 /// A script's click is no act of a person: what it sends is held like any write of the page.
 #[test]
 fn a_scripts_click_is_nobodys() {
-    let page = "<form method=post action=https://b.test/pay><button id=b>Pay</button></form>\
-        <p id=out></p><script>const b = document.getElementById('b');\
-        b.addEventListener('click', e => document.getElementById('out').textContent = \
-        [e.isTrusted, navigator.userActivation.isActive].join());\
-        b.dispatchEvent(new MouseEvent('click', {bubbles: true, cancelable: true}));</script>";
+    let page = |listener: &str| {
+        format!(
+            "<form method=post action=https://b.test/pay><button id=b>Pay</button></form>\
+            <p id=out></p><script>const b = document.getElementById('b');\
+            b.addEventListener('click', e => {{ {listener} }});\
+            b.dispatchEvent(new MouseEvent('click', {{bubbles: true, cancelable: true}}));</script>"
+        )
+    };
+    let told = "document.getElementById('out').textContent = \
+        [e.isTrusted, navigator.userActivation.isActive].join(); e.preventDefault();";
+    assert_eq!(out(&page(told)), "false,false");
+
     let env = Capture::new(site(vec![
-        html(TOP, page),
+        html(TOP, &page("")),
         ex("POST", "https://b.test/pay", 200, &[], "paid"),
     ]));
     let policy = Policy::new(&env).hold_writes();
     let s = Session::new(&policy);
-    if let Ok(tab) = s.open(TOP, LoadOptions::default()) {
-        assert_eq!(text_of(tab.document(), "out"), "false,false");
-    }
-    assert!(
-        !env.urls().iter().any(|u| u.contains("/pay")),
-        "{:?}",
-        env.urls()
-    );
+    let held = s.open(TOP, LoadOptions::default()).err();
+    let held = held.map(|e| e.to_string()).unwrap_or_default();
+    assert!(held.contains("held: POST https://b.test/pay"), "{held}");
+    let sent = env.urls();
+    assert!(!sent.iter().any(|u| u.contains("/pay")), "{sent:?}");
 }
 
 const EXPORT: &str = "<button onclick='blob()'>Blob</button><button onclick='data()'>Data</button>\
@@ -227,6 +241,22 @@ fn files_that_a_page_makes_arrive() {
     assert!(o.downloads.is_empty());
     assert!(o.to_string().contains("not saved"), "{o}");
     assert_eq!(tab.url(), TOP);
+}
+
+/// Besides their number (`Flood` above), the bytes that one action saves are bounded.
+#[test]
+fn the_files_of_one_action_are_bounded() {
+    let page = "<button onclick='go()'>Save</button><script>function go() {\
+        const u = URL.createObjectURL(new Blob([new Uint8Array(33 << 20)]));\
+        for (let i = 0; i < 5; i++) { const a = document.createElement('a'); a.href = u; \
+        a.download = i + '.bin'; a.click(); } }</script>";
+    let s = Session::new(Replay::new(site(vec![html(TOP, page)])));
+    let mut tab = open(&s);
+    let o = click(&mut tab, "button", "Save");
+    let names: Vec<_> = o.downloads.iter().map(|d| d.filename.as_str()).collect();
+    assert_eq!(names, ["0.bin", "1.bin", "2.bin"]);
+    let told = o.errors.iter().filter(|e| e.message.contains("128 MiB"));
+    assert_eq!(told.count(), 2, "{o}");
 }
 
 #[test]
