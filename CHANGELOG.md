@@ -187,7 +187,7 @@ All notable changes to this project are documented here. The format follows
 - Frames, workers and tabs of a site share one IndexedDB, with `versionchange` and `blocked`. Before, each document had a copy and the last to write won, so records were lost.
 - What a page drops is given back: elements, rectangles, lists, events and what hangs on them. A page that replaces 1,000 elements 400 times takes 73 MB instead of 648, one that measures 800,000 rectangles 56 instead of 804. Before, a long data grid filled the memory of the page, its script was stopped and rows stayed empty, and replays of it differed.
 - `performance.now()` counts from the start of the navigation, for each frame from its own, and `responseEnd` and `domLoading` tell when the document came. Before, the first script read 0, and dingtalk.com called itself without end.
-- A recording ends with its last step. Before, `pageon replay` refused it when the page sent something as it was left ("surplus after final step").
+- `pageon replay`, `reset` and `browser_reset` work for sessions with screenshots. Before, they stopped where a screenshot had loaded an image, which no step asks for. A page that sends something after the last step no longer makes its recording unusable ("surplus after final step").
 - `fetch --replay --whole-page` scrolls as far as the recording did. Before, it went further and showed rows that were never loaded.
 - `postMessage`, `structuredClone` and databases take `ImageData`, `DOMRect` and `CryptoKey`.
 - A listener object with a `handleEvent` that throws or is no function reports the error.

@@ -695,6 +695,7 @@ impl<E: Env> Tab<'_, E> {
         let (mut loaded, mut failed) = (0, Vec::new());
         let net = self.session.net().clone();
         let now = self.session.now_ms();
+        net.borrow_mut().painting = true;
         for (url, client) in wanted.into_iter().take(MAX_FETCHES) {
             let bytes = if url.starts_with("data:") {
                 pageon_net::data_url(&url)
@@ -731,6 +732,7 @@ impl<E: Env> Tab<'_, E> {
                 }
             }
         }
+        net.borrow_mut().painting = false;
         if loaded > 0 || !failed.is_empty() {
             self.images = Some(Rc::new(images));
             self.doc.set_images(self.images.clone());

@@ -48,6 +48,9 @@ pub struct Exchange {
     /// that was there without the clock moving: the page may have run a task in between.
     #[serde(default, skip_serializing_if = "is_zero")]
     pub poll: u32,
+    /// Made for a picture of the page ([`crate::RequestSource::painting`]): no step needs it.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub painting: bool,
 }
 
 #[allow(clippy::trivially_copy_pass_by_ref)] // The signature serde asks for.
@@ -108,6 +111,7 @@ impl Exchange {
             cache: r.cache,
             ms: None,
             poll: 0,
+            painting: req.source.painting,
         }
     }
 
@@ -197,12 +201,7 @@ impl Log {
         }
     }
 
-    /// Requests after the last step belong to none, such as what a page sends as it is left: a
-    /// replay does not make them.
     fn finish(&mut self) {
-        if let Some(last) = self.steps.last() {
-            self.exchanges.truncate(last.at.exchanges);
-        }
         if self.version == 2 && !self.truncated {
             self.complete = Some(self.counts());
         }
@@ -509,7 +508,7 @@ impl<E: Env> Recording<E> {
     /// replay.
     fn complete(&self, r: &Resume, log: &Log) -> bool {
         let to = log.steps[r.checked].at.exchanges;
-        let Some(i) = (r.from..to).find(|&i| !r.used[i]) else {
+        let Some(i) = (r.from..to).find(|&i| !r.used[i] && !log.exchanges[i].painting) else {
             return true;
         };
         let ex = &log.exchanges[i];
@@ -815,6 +814,7 @@ impl<E: Env> Recording<E> {
                     cache: crate::CacheUse::Network,
                     ms: None,
                     poll: 0,
+                    painting: false,
                 }
             }
         };
@@ -828,6 +828,7 @@ impl<E: Env> Recording<E> {
         } else {
             ex.identity = crate::replay::identity(req, &ex.headers);
         }
+        ex.painting = req.source.painting;
         ex.ms = came.map(|(ms, _)| ms);
         ex.poll = came.map_or(0, |(_, poll)| poll);
         let bytes = ex.body.as_ref().map_or(0, String::len)
@@ -1257,11 +1258,7 @@ impl<E: Env> Recorder for Recording<E> {
 
     fn rewind(&self, k: usize) -> Result<(), String> {
         self.cancel();
-        {
-            let mut log = self.log.borrow_mut();
-            log.finish();
-            self.forget_cut(&log);
-        }
+        self.log.borrow_mut().finish();
         self.start(k, true, true)
     }
 
@@ -1731,19 +1728,6 @@ mod steps_tests {
         }
     }
 
-    struct Late;
-    impl Env for Late {
-        fn fetch(&self, _: &Request) -> Result<Response, NetError> {
-            Err(NetError::Io("offline".into()))
-        }
-        fn now_ms(&self) -> Result<u64, NetError> {
-            Ok(1000)
-        }
-        fn random_u64(&self) -> Result<u64, NetError> {
-            Ok(7)
-        }
-    }
-
     #[test]
     fn resuming_and_rewinding_keep_the_original_buffers() {
         let log = recorded();
@@ -1760,19 +1744,21 @@ mod steps_tests {
     }
 
     #[test]
-    fn what_no_step_asked_for_is_left_out() {
-        let r = Recording::resume(recorded(), 1, Late, true).unwrap();
+    fn requests_after_the_last_step_stay_and_hinder_no_replay() {
+        let r = Recording::new(crate::Replay::new(recorded()));
         r.fetch(&Request::get("https://a.test/")).unwrap();
         r.step(step("open https://a.test/", "h0"));
         r.fetch(&Request::get("https://a.test/2")).unwrap();
-        r.step(step("click e1", "h1"));
-        // The page sends something as it is left.
-        assert!(r.fetch(&Request::get("https://a.test/left")).is_err());
-        assert_eq!(r.log.borrow().exchanges.len(), 3);
         let log = r.log();
         assert_eq!(log.exchanges.len(), 2);
-        assert!(log.validate().is_ok());
-        r.rewind(1).unwrap();
+        // A step back and its end by the user leave them there.
+        r.rewind(0).unwrap();
+        r.cancel();
+        assert_eq!(r.log(), log);
+        let again = Recording::resume(log, 0, Nothing, true).unwrap();
+        again.fetch(&Request::get("https://a.test/")).unwrap();
+        again.step(step("open https://a.test/", "h0"));
+        assert!(again.divergence().is_none() && !again.replaying());
     }
 
     #[test]

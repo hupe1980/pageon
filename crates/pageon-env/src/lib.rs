@@ -110,6 +110,9 @@ pub struct RequestSource {
     /// A top-level navigation that a page of another site started (its own cache partition).
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub cross_site_nav: bool,
+    /// Asked for by a picture of the page, not by the page: a replay need not take one.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub painting: bool,
 }
 
 /// A request.

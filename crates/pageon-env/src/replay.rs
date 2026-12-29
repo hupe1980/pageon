@@ -304,13 +304,6 @@ impl Log {
             }
             prev = at;
         }
-        // Step-free fixture banks intentionally have no end cursor.
-        if !self.steps.is_empty() && prev.exchanges != self.exchanges.len() {
-            return Err(format!(
-                "exchange {}: surplus after final step",
-                prev.exchanges
-            ));
-        }
         if self.version == 2 && self.complete != Some(self.counts()) {
             return Err("incomplete recording or incorrect stream counts".into());
         }

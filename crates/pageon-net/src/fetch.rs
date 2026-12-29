@@ -868,6 +868,7 @@ impl Run<'_> {
                 site: top_site.clone(),
                 frame_site,
                 cross_site_nav,
+                painting: self.net.painting,
             },
             method: method.to_string(),
             url: url.to_string(),

@@ -254,7 +254,7 @@ fn divergences_are_explained() {
     let mut surplus = log.clone();
     surplus.exchanges.push(log.exchanges[0].clone());
     assert!(
-        matches!(Recording::resume(surplus, 3, Replay::new(Log::default()), true), Err(e) if e.contains("surplus"))
+        matches!(Recording::resume(surplus, 3, Replay::new(Log::default()), true), Err(e) if e.contains("incorrect stream counts"))
     );
     // A missing exchange: the ordinal is reported at the step that needs it.
     let mut missing = log.clone();
@@ -635,4 +635,50 @@ fn a_replay_repeats_the_order_of_answers() {
     for caged in [false, true] {
         assert_eq!(replay(&log, caged).unwrap_or_else(|d| panic!("{d}")), 1);
     }
+}
+
+/// Pictures of the page load its images, which no step asks for; a replay takes no pictures.
+/// What a page asks for after the last step stays in the recording too.
+#[test]
+fn a_session_with_screenshots_replays() {
+    let png = "https://a.test/g.png";
+    let site = site(vec![
+        html(
+            "https://a.test/",
+            "<h1>Rec</h1><img src=g.png width=8 height=8><button>Go</button>\
+             <button onclick=\"document.body.append(new Image); fetch('late')\">Late</button>",
+        ),
+        bytes(png, "image/png", &[]),
+        html("https://a.test/late", "x"),
+    ]);
+    let rec = Recording::new(Replay::new(site));
+    let session = Session::new(&rec);
+    let mut tab = session
+        .open("https://a.test/", LoadOptions::default())
+        .unwrap_or_else(|e| panic!("{e}"));
+    let shot = |tab: &mut pageon::Tab<'_, _>| {
+        tab.screenshot(&pageon::ScreenshotOptions::default())
+            .unwrap_or_else(|e| panic!("{e}"));
+    };
+    let first = tab.observe();
+    shot(&mut tab);
+    for name in ["Go", "Late"] {
+        let click = format!("click {}", find(&first, "button", name));
+        tab.act(click.parse().unwrap_or_else(|e| panic!("{e}")))
+            .unwrap_or_else(|e| panic!("{e}"));
+    }
+    drop(tab);
+    let mut log = rec.log();
+    let pictures: Vec<_> = log.exchanges.iter().filter(|e| e.painting).collect();
+    assert!(
+        matches!(&pictures[..], [p] if p.url == png),
+        "{:?}",
+        log.exchanges
+    );
+    for caged in [false, true] {
+        assert_eq!(replay(&log, caged).unwrap_or_else(|d| panic!("{d}")), 3);
+    }
+    // The picture was no step's, and is not needed; a request of the page is.
+    log.exchanges.iter_mut().for_each(|e| e.painting = false);
+    assert!(replay(&log, false).is_err());
 }

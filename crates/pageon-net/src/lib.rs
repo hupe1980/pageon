@@ -681,6 +681,8 @@ pub struct Net {
     pub prefer_markdown: bool,
     /// The agent action being performed, copied into every request it causes.
     pub cause: Option<pageon_env::Cause>,
+    /// A picture of the page is being made: its requests are not the page's.
+    pub painting: bool,
     /// Engine labels for the requests of the current action (`tool:NAME`, `consequential`
     /// for WebMCP tool calls).
     pub labels: Vec<String>,
