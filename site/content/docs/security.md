@@ -38,7 +38,7 @@ page process  DOM · V8 · layout   [sandboxed]
 
 By default, [procage](https://github.com/hupe1980/procage) runs the page in a separate process. The broker handles its network requests and file access. The sandbox blocks direct network connections, file writes and launching other programs.
 
-- **Linux** uses Landlock and seccomp. The process can read its binary and selected runtime libraries from standard glibc locations. The sandbox receipt names the Landlock ABI and tier: T1 gives each run its own PID namespace, T2 runs without one.
+- **Linux** uses Landlock and seccomp. The process can read its binary and selected runtime libraries from standard glibc locations. The sandbox receipt names the Landlock ABI and tier: T1 gives each run its own PID namespace, T2 runs without one. On T2, a hijacked page process could still change the permissions of files you own, but not read or write them.
 - **macOS** uses Seatbelt. The process can read its binary, the root directory listing, system libraries and system settings needed at startup, and can execute its own binary again. The compiled profile is kept in `~/.cache/pageon/procage-profiles` (`$XDG_CACHE_HOME/pageon` when set), a directory for you alone: one that others can write is refused, and no sandboxed page can write it.
 
 [Lookahead](@/docs/lookahead.md) forks the page process, so sessions that offer it allow fork: `pageon mcp`, shell sessions (`pageon open`) and the Python and TypeScript packages. Everywhere else the sandbox denies fork: one-shot commands, crawls, the CDP and BiDi servers, and Rust hosts that leave `SandboxOptions::lookahead` off. If the process exits during a lookahead, the session is broken. Start a new session and check the last action's effects before retrying a write.
