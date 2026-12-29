@@ -31,6 +31,17 @@ pub struct ResultData {
     edits: u64,
 }
 
+impl ResultData {
+    /// The nodes found.
+    pub(crate) fn nodes(&self) -> impl Iterator<Item = pageon_dom::NodeId> + '_ {
+        let list = match &self.value {
+            XPathValue::Nodes(n) => n.as_slice(),
+            _ => &[],
+        };
+        list.iter().map(|n| n.node)
+    }
+}
+
 /// Parses an expression and asks the resolver for its prefixes.
 fn parse(cx: &mut Cx<'_, '_, '_>, text: &str, resolver: Option<Value>) -> R<XPath> {
     let mut x = XPath::parse(text).map_err(|e| {

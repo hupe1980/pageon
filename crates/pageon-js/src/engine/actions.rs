@@ -23,11 +23,8 @@ impl Engine {
     /// Records a user activation (HTML's transient activation): trusted clicks, keys and
     /// selections.
     pub(super) fn activate(&self, realm: usize) {
-        let now = {
-            let sh = self.shared.borrow();
-            sh.now - sh.origin
-        };
         if let Some(r) = self.realm(realm) {
+            let now = self.shared.borrow().now - r.origin.get();
             let mut st = r.st.borrow_mut();
             st.history.activated_at = Some(now);
             st.history.opened_window = false;

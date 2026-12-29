@@ -197,7 +197,12 @@ impl Log {
         }
     }
 
+    /// Requests after the last step belong to none, such as what a page sends as it is left: a
+    /// replay does not make them.
     fn finish(&mut self) {
+        if let Some(last) = self.steps.last() {
+            self.exchanges.truncate(last.at.exchanges);
+        }
         if self.version == 2 && !self.truncated {
             self.complete = Some(self.counts());
         }
@@ -1252,7 +1257,11 @@ impl<E: Env> Recorder for Recording<E> {
 
     fn rewind(&self, k: usize) -> Result<(), String> {
         self.cancel();
-        self.log.borrow_mut().finish();
+        {
+            let mut log = self.log.borrow_mut();
+            log.finish();
+            self.forget_cut(&log);
+        }
         self.start(k, true, true)
     }
 
@@ -1722,6 +1731,19 @@ mod steps_tests {
         }
     }
 
+    struct Late;
+    impl Env for Late {
+        fn fetch(&self, _: &Request) -> Result<Response, NetError> {
+            Err(NetError::Io("offline".into()))
+        }
+        fn now_ms(&self) -> Result<u64, NetError> {
+            Ok(1000)
+        }
+        fn random_u64(&self) -> Result<u64, NetError> {
+            Ok(7)
+        }
+    }
+
     #[test]
     fn resuming_and_rewinding_keep_the_original_buffers() {
         let log = recorded();
@@ -1735,6 +1757,22 @@ mod steps_tests {
         assert_eq!(kept.exchanges[0].body.as_ref().unwrap().as_ptr(), body);
         assert_eq!(kept.steps[0].view.as_ptr(), view);
         assert_eq!(kept.complete, Some(kept.counts()));
+    }
+
+    #[test]
+    fn what_no_step_asked_for_is_left_out() {
+        let r = Recording::resume(recorded(), 1, Late, true).unwrap();
+        r.fetch(&Request::get("https://a.test/")).unwrap();
+        r.step(step("open https://a.test/", "h0"));
+        r.fetch(&Request::get("https://a.test/2")).unwrap();
+        r.step(step("click e1", "h1"));
+        // The page sends something as it is left.
+        assert!(r.fetch(&Request::get("https://a.test/left")).is_err());
+        assert_eq!(r.log.borrow().exchanges.len(), 3);
+        let log = r.log();
+        assert_eq!(log.exchanges.len(), 2);
+        assert!(log.validate().is_ok());
+        r.rewind(1).unwrap();
     }
 
     #[test]

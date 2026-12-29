@@ -25,6 +25,13 @@ pub struct WalkerData {
     before: Option<bool>,
 }
 
+impl WalkerData {
+    /// The nodes it stands between.
+    pub(crate) fn nodes(&self) -> [NodeId; 2] {
+        [self.root, self.current]
+    }
+}
+
 fn walker(cx: &Cx<'_, '_, '_>, this: Obj) -> R<(u32, WalkerData)> {
     let id = this.slab()?;
     match cx.realm.st.borrow().slot(id) {

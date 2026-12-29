@@ -33,6 +33,18 @@ pub struct ObserverData {
     queue: Vec<u32>,
 }
 
+impl ObserverData {
+    /// Records nobody took yet.
+    pub(crate) fn queue(&self) -> &[u32] {
+        &self.queue
+    }
+
+    /// Stops watching the others.
+    pub(crate) fn retain(&mut self, here: impl Fn(&NodeId) -> bool) {
+        self.registrations.retain(|r| here(&r.target));
+    }
+}
+
 /// A `MutationRecord`.
 #[derive(Debug, Clone)]
 pub struct RecordData {
@@ -45,6 +57,20 @@ pub struct RecordData {
     name: Option<String>,
     old: Option<String>,
     lists: [Option<u32>; 2],
+}
+
+impl RecordData {
+    /// The nodes it names.
+    pub(crate) fn nodes(&self) -> impl Iterator<Item = NodeId> + '_ {
+        let lists = self.added.iter().chain(&self.removed).copied();
+        let around = self.previous.into_iter().chain(self.next);
+        lists.chain(around).chain([self.target])
+    }
+
+    /// `addedNodes` and `removedNodes`, once made.
+    pub(crate) fn lists(&self) -> impl Iterator<Item = u32> + '_ {
+        self.lists.iter().flatten().copied()
+    }
 }
 
 fn observer(cx: &Cx<'_, '_, '_>, this: Obj) -> R<u32> {

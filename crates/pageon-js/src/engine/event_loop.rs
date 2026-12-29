@@ -25,7 +25,7 @@ pub(super) fn run_timer(cx: &mut Cx<'_, '_, '_>, t: &Timer) {
             } else if t.frame {
                 let now = {
                     let sh = cx.realm.shared.borrow();
-                    sh.now - sh.origin
+                    sh.now - cx.realm.origin.get()
                 };
                 vec![v8::Number::new(cx.scope, now).into()]
             } else {
@@ -214,13 +214,6 @@ impl Engine {
             && self.platform_tasks("wasm", |i| i.has_pending_background_tasks())
     }
 
-    /// Lets V8 tell which events no script holds any more, when a page made many.
-    pub(super) fn drop_events(&mut self) {
-        if std::mem::take(&mut self.shared.borrow_mut().drop_events) {
-            self.platform_tasks("events", |_| true);
-        }
-    }
-
     /// Runs tasks of V8's platform while there are any and `more` says so. Whether any ran.
     fn platform_tasks(&mut self, what: &str, more: fn(&v8::Isolate) -> bool) -> bool {
         let (ran, fired) = self.guarded(|e| {
@@ -258,7 +251,7 @@ impl Engine {
                 tasks += ran;
                 continue;
             }
-            self.drop_events();
+            self.reclaim();
             if self.finish_wasm() {
                 tasks += 1;
                 continue;

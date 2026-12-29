@@ -503,6 +503,13 @@ pub struct ResizeData {
     targets: Vec<(NodeId, bool, (f64, f64))>,
 }
 
+impl ResizeData {
+    /// Stops watching the others.
+    pub(crate) fn retain(&mut self, here: impl Fn(&NodeId) -> bool) {
+        self.targets.retain(|t| here(&t.0));
+    }
+}
+
 /// A `ResizeObserverEntry`.
 #[derive(Debug, Clone)]
 pub struct ResizeEntryData {
@@ -511,6 +518,13 @@ pub struct ResizeEntryData {
     content: [f64; 4],
     /// The border box size.
     border: (f64, f64),
+}
+
+impl ResizeEntryData {
+    /// What changed its size.
+    pub(crate) fn target(&self) -> NodeId {
+        self.target
+    }
 }
 
 fn ro(cx: &Cx<'_, '_, '_>, this: Obj) -> R<u32> {

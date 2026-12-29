@@ -346,9 +346,11 @@
     });
   }
   const Registry = FinalizationRegistry;
-  const { register } = Registry.prototype;
+  const Links = WeakMap;
+  const { set: link } = Links.prototype;
+  const Ref = WeakRef;
+  const { deref } = Ref.prototype;
   const { apply } = Reflect;
-  let registry;
   // Those of the page never call back, which the language allows: when memory is collected
   // differs from run to run, and a replay must not.
   {
@@ -393,11 +395,32 @@
       for (const p of parts) { all.set(p, n); n += p.byteLength; }
       return all;
     },
-    // Tells the engine when no script holds these events any more (see dom/event_memory.rs):
-    // an event, its place, the next event, …
-    watch: (...list) => {
-      registry ??= new Registry(host.forget);
-      for (let i = 0; i < list.length; i += 2) apply(register, registry, [list[i], list[i + 1]]);
+    // The two steps of dom/reclaim.rs. `flat` holds the objects of all groups, each with what
+    // listens on them; `sizes`, for each group, how many there are and how many are objects.
+    // One object that is reachable keeps its whole group.
+    lend: (flat, sizes) => {
+      const links = new Links();
+      const refs = [];
+      let at = 0;
+      for (let i = 0; i < sizes.length; i += 2) {
+        const list = [];
+        for (let n = 0; n < sizes[i]; n++) list[n] = flat[at + n];
+        if (list.length === 1) refs[i / 2] = new Ref(list[0]);
+        else if (list.length) {
+          for (let n = 0; n < sizes[i + 1]; n++) apply(link, links, [list[n], list]);
+          refs[i / 2] = new Ref(list);
+        } else refs[i / 2] = null;
+        at += sizes[i];
+      }
+      return { links, refs, sizes };
+    },
+    left: ({ refs, sizes }) => {
+      const out = [];
+      for (let i = 0; i < refs.length; i++) {
+        const left = refs[i] && apply(deref, refs[i], []);
+        out[i] = left && sizes[2 * i] === 1 ? [left] : left;
+      }
+      return out;
     },
   });
   if (globalThis.PerformanceObserver) {

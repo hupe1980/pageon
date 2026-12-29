@@ -260,6 +260,7 @@ pub struct Engine {
     pub(crate) shared: Rc<RefCell<Shared>>,
     limits: Limits,
     memory_hit: Rc<std::cell::Cell<bool>>,
+    pub(crate) tally: crate::dom::reclaim::Tally,
     pub(crate) scripts: usize,
     /// Registry keys of this engine's realms.
     keys: Vec<u32>,
@@ -376,6 +377,7 @@ impl Engine {
             shared: Rc::new(RefCell::new(shared)),
             limits,
             memory_hit: Rc::new(std::cell::Cell::new(false)),
+            tally: Default::default(),
             scripts: 0,
             keys: Vec::new(),
             handles: Default::default(),
@@ -410,7 +412,10 @@ impl Engine {
         cfg: RealmConfig,
         link: crate::dom::workers::Link,
     ) -> usize {
-        self.add_realm_with(Rc::new(RefCell::new(Dom::new())), cfg, Some(link), None)
+        let realm = self.add_realm_with(Rc::new(RefCell::new(Dom::new())), cfg, Some(link), None);
+        // Its time began as it was made, and its script reads a time above 0.
+        self.shared.borrow_mut().tick();
+        realm
     }
 
     fn add_realm_with(
@@ -770,7 +775,7 @@ impl Engine {
         };
         let now = {
             let sh = r.shared.borrow();
-            sh.now - sh.origin
+            sh.now - r.origin.get()
         };
         {
             let mut st = r.st.borrow_mut();
@@ -873,7 +878,7 @@ impl Engine {
                 world,
             };
             crate::indexeddb::settle(&mut cx);
-            crate::dom::event_memory::look(&mut cx);
+            cx.st().drop_unseen_events();
             notify_observers(&mut cx);
         }
         report_rejections(&self.shared);
@@ -949,10 +954,20 @@ impl Engine {
         self.realm(realm).is_some_and(|r| {
             let now = {
                 let sh = r.shared.borrow();
-                sh.now - sh.origin
+                sh.now - r.origin.get()
             };
             r.st.borrow().history.activated(now)
         })
+    }
+
+    /// Tells a new document, before its scripts run, how long it took to arrive (ms): its time
+    /// began that long ago.
+    pub fn took(&mut self, realm: usize, ms: u64) {
+        if let Some(r) = self.realm(realm) {
+            let ms = (ms as f64).max(r.arrival.get());
+            r.origin.set(r.shared.borrow().now - ms);
+            r.arrival.set(ms);
+        }
     }
 
     /// Tells a new document, before its scripts run, where in the tab's history it is and how

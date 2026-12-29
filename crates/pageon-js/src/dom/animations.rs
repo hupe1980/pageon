@@ -51,6 +51,14 @@ pub struct Animations {
     due: std::collections::HashMap<u32, Due>,
 }
 
+impl Animations {
+    /// Elements that hear of an animation yet.
+    pub(crate) fn nodes(&self) -> impl Iterator<Item = pageon_dom::NodeId> + '_ {
+        let due = self.due.values().map(|d| d.started.element);
+        self.started.iter().map(|s| s.element).chain(due)
+    }
+}
+
 /// In a rendering update: sets the timers for what started since the last. Only a page that
 /// listens for one of the events has its styles brought up to date for this.
 pub(crate) fn deliver(cx: &mut Cx<'_, '_, '_>, render: bool) {

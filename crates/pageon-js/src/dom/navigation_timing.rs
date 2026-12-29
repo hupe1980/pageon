@@ -1,6 +1,7 @@
 //! Navigation Timing: `performance.timing`, `performance.navigation` and the timeline's
-//! `navigation` entry, on the virtual clock. The network takes no page time, so its points are
-//! the time origin; the document's points are when its state changed and its events fired.
+//! `navigation` entry, on the virtual clock. The request leaves at the time origin, and the
+//! answer is there when the first script can run; the document's points are when its state
+//! changed and its events fired.
 
 use super::events::now;
 use crate::cv::{Cx, Obj, R, Value};
@@ -8,8 +9,7 @@ use crate::dom::timing::{Entry, hand_to_observers};
 use crate::generated::Iface;
 use crate::realm::Slot;
 
-/// When a document reached its milestones (ms since the time origin); 0 before. One reached as
-/// the clock starts reads 0.1 ms, since scripts take 0 for "not yet".
+/// When a document reached its milestones (ms since the time origin); 0 before.
 #[derive(Debug, Clone, Copy, Default)]
 pub struct Milestones {
     interactive: f64,
@@ -19,13 +19,13 @@ pub struct Milestones {
 }
 
 impl Milestones {
-    /// Of a document that loaded before scripts could run in it.
-    pub fn passed() -> Self {
+    /// Of a document that had loaded at `now`, before scripts could run in it.
+    pub fn passed(now: f64) -> Self {
         Self {
-            interactive: FIRST,
-            content: [FIRST; 2],
-            complete: FIRST,
-            load: [FIRST; 2],
+            interactive: now,
+            content: [now; 2],
+            complete: now,
+            load: [now; 2],
         }
     }
 
@@ -34,9 +34,6 @@ impl Milestones {
         self.load[1] > 0.0
     }
 }
-
-/// The clock's first step after the origin, at the resolution browsers show.
-const FIRST: f64 = 0.1;
 
 /// How the document came to be shown, in Navigation Timing's words.
 fn came_by(cx: &Cx<'_, '_, '_>) -> &'static str {
@@ -49,7 +46,6 @@ fn came_by(cx: &Cx<'_, '_, '_>) -> &'static str {
 
 /// Notes a `readyState`.
 pub(crate) fn state(m: &mut Milestones, state: &str, now: f64) {
-    let now = now.max(FIRST);
     match state {
         "interactive" => m.interactive = now,
         "complete" => m.complete = now,
@@ -59,7 +55,7 @@ pub(crate) fn state(m: &mut Milestones, state: &str, now: f64) {
 
 /// Notes that the document's own `DOMContentLoaded` or `load` begins, or has run.
 pub(crate) fn event(cx: &mut Cx<'_, '_, '_>, ty: &str, ended: bool) {
-    let now = now(cx).max(FIRST);
+    let now = now(cx);
     let m = &mut cx.st().milestones;
     let at = match ty {
         "DOMContentLoaded" => &mut m.content,
@@ -123,6 +119,7 @@ pub(crate) fn point(cx: &Cx<'_, '_, '_>, name: &str) -> Option<f64> {
         "loadEventStart" => reached(m.load[0]),
         "loadEventEnd" => reached(m.load[1]),
         "unloadEventStart" | "unloadEventEnd" | "redirectStart" | "redirectEnd" => None,
+        "responseStart" | "responseEnd" | "domLoading" => Some(cx.realm.arrival.get()),
         "secureConnectionStart" => cx.st().client.url.scheme().eq("https").then_some(0.0),
         _ => Some(0.0),
     }
@@ -163,7 +160,7 @@ pub mod performance_timing {
 
     /// Unix ms; 0 for a point that did not happen.
     fn unix(cx: &Cx<'_, '_, '_>, name: &str) -> u64 {
-        let origin = cx.realm.shared.borrow().origin;
+        let origin = cx.realm.origin.get();
         point(cx, name).map_or(0, |t| (origin + t) as u64)
     }
 

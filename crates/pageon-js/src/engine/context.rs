@@ -375,10 +375,6 @@ pub(crate) fn fill_seam(scope: &mut v8::PinScope<'_, '_>, global: v8::Local<'_, 
             v8::Function::new(scope, crate::dom::bodies::keep_helpers),
         ),
         (
-            "forget",
-            v8::Function::new(scope, crate::dom::event_memory::forget),
-        ),
-        (
             "passkey",
             v8::Function::new(scope, crate::dom::credentials::host_call),
         ),
@@ -435,13 +431,13 @@ pub(crate) fn seam_refs(out: &mut Vec<v8::ExternalReference>) {
             function: crate::dom::bodies::keep_helpers.map_fn_to(),
         },
         R {
-            function: crate::dom::event_memory::forget.map_fn_to(),
-        },
-        R {
             function: crate::dom::credentials::host_call.map_fn_to(),
         },
     ]);
 }
+
+/// The least time a document took to arrive (ms): scripts take a time of 0 for "not yet".
+const AT_LEAST: f64 = 1.0;
 
 /// A realm's state for a document (or a worker), before it has a context.
 pub(crate) fn new_realm(
@@ -452,9 +448,14 @@ pub(crate) fn new_realm(
     shared: Rc<RefCell<Shared>>,
     worker: Option<crate::dom::workers::Link>,
 ) -> Rc<Realm> {
+    // The time of a worker begins as it is made.
+    let ago = if worker.is_some() { 0.0 } else { AT_LEAST };
+    let origin = shared.borrow().now - ago;
     Rc::new(Realm {
         id,
         dom,
+        origin: std::cell::Cell::new(origin),
+        arrival: std::cell::Cell::new(ago),
         st: RefCell::new(State {
             history: crate::dom::session::HistoryState::new(id, cfg.url.clone()),
             url: cfg.url,

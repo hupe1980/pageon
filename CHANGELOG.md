@@ -185,7 +185,10 @@ All notable changes to this project are documented here. The format follows
 - A request with a cookie or header that is not ASCII is sent. Before, it failed.
 - The constructors of the platform say how many arguments they need (`Event.length` is 1).
 - Frames, workers and tabs of a site share one IndexedDB, with `versionchange` and `blocked`. Before, each document had a copy and the last to write won, so records were lost.
-- The memory of an event is used again when no script holds it. A page that makes 300,000 events takes 60 MiB instead of 425.
+- What a page drops is given back: elements, rectangles, lists, events and what hangs on them. A page that replaces 1,000 elements 400 times takes 73 MB instead of 648, one that measures 800,000 rectangles 56 instead of 804. Before, a long data grid filled the memory of the page, its script was stopped and rows stayed empty, and replays of it differed.
+- `performance.now()` counts from the start of the navigation, for each frame from its own, and `responseEnd` and `domLoading` tell when the document came. Before, the first script read 0, and dingtalk.com called itself without end.
+- A recording ends with its last step. Before, `pageon replay` refused it when the page sent something as it was left ("surplus after final step").
+- `fetch --replay --whole-page` scrolls as far as the recording did. Before, it went further and showed rows that were never loaded.
 - `postMessage`, `structuredClone` and databases take `ImageData`, `DOMRect` and `CryptoKey`.
 - A listener object with a `handleEvent` that throws or is no function reports the error.
 - A click that a script dispatches acts like `click()`: it follows links, ticks boxes, presses buttons and opens `<summary>`. Before, only its listeners ran.

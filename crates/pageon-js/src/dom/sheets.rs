@@ -103,6 +103,13 @@ pub struct Sheets {
     rules: std::collections::HashMap<(u32, u32), [Option<u32>; 2]>,
 }
 
+impl Sheets {
+    /// Elements whose sheet a script saw.
+    pub(crate) fn nodes(&self) -> impl Iterator<Item = NodeId> + '_ {
+        self.by_node.keys().copied()
+    }
+}
+
 /// A tree with `adoptedStyleSheets`.
 #[derive(Debug)]
 struct Adopter {

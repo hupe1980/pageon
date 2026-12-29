@@ -441,6 +441,10 @@ impl Env for Replay {
     fn profile(&self) -> crate::Profile {
         self.log.profile
     }
+
+    fn recorded_steps(&self) -> Option<usize> {
+        Some(self.log.steps.len())
+    }
 }
 
 #[cfg(test)]

@@ -24,6 +24,18 @@ pub struct Images {
     last: u32,
 }
 
+impl Images {
+    /// Those whose `load` is still to come.
+    pub(crate) fn loading(&self) -> impl Iterator<Item = NodeId> + '_ {
+        self.due.values().copied()
+    }
+
+    /// Forgets the others.
+    pub(crate) fn retain(&mut self, here: impl Fn(&NodeId) -> bool) {
+        self.state.retain(|n, _| here(n));
+    }
+}
+
 #[derive(Debug, Clone, Copy, Default)]
 struct State {
     /// The number under which its event is due.

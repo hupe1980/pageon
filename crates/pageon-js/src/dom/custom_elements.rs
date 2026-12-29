@@ -119,6 +119,20 @@ pub struct Registry {
 }
 
 impl Registry {
+    /// Elements whose reactions are still to run.
+    pub(crate) fn busy(&self) -> impl Iterator<Item = NodeId> + '_ {
+        let made = self.defs.iter().flat_map(|d| &d.construction).flatten();
+        self.queues.keys().chain(&self.touched).chain(made).copied()
+    }
+
+    /// Forgets the others.
+    pub(crate) fn retain(&mut self, here: impl Fn(&NodeId) -> bool) {
+        self.state.retain(|n, _| here(n));
+        self.faces.retain(|n, _| here(n));
+    }
+}
+
+impl Registry {
     /// Whether any element is defined (then mutations are logged and reactions run).
     pub fn active(&self) -> bool {
         !self.defs.is_empty()

@@ -1448,3 +1448,32 @@ fn frames_go_to_other_pages() {
     );
     assert!(bad["error"].is_object(), "{bad}");
 }
+
+#[test]
+fn an_element_a_client_holds_outlives_the_page_dropping_it() {
+    let session = Session::new(shop());
+    let mut c = Cdp::new(&session);
+    c.page("Page.navigate", json!({"url": "https://shop.test/"}));
+    let node = c.page(
+        "Runtime.evaluate",
+        json!({"expression": "(() => { const q = document.querySelector('#q'); q.mark = [1]; q.remove(); return q; })()"}),
+    );
+    let oid = node["result"]["result"]["objectId"]
+        .as_str()
+        .unwrap_or_default()
+        .to_string();
+    for _ in 0..6 {
+        let made = c.page(
+            "Runtime.evaluate",
+            json!({"expression": "new Promise(r => { for (let i = 0; i < 9000; i++) document.createElement('b'); setTimeout(r, 1, 'made') })",
+                "awaitPromise": true, "returnByValue": true}),
+        );
+        assert_eq!(made["result"]["result"]["value"], "made");
+    }
+    let value = c.page(
+        "Runtime.callFunctionOn",
+        json!({"functionDeclaration": "function () { return `${this.id} ${this.value} ${this.mark}` }",
+            "objectId": oid, "returnByValue": true}),
+    );
+    assert_eq!(value["result"]["result"]["value"], "q x 1");
+}

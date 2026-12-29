@@ -38,10 +38,9 @@ fn target_obj(t: Target) -> Obj {
     }
 }
 
-/// The page's time since its start (ms).
+/// The time since the navigation to the document began (ms).
 pub(crate) fn now(cx: &Cx<'_, '_, '_>) -> f64 {
-    let sh = cx.realm.shared.borrow();
-    sh.now - sh.origin
+    cx.realm.shared.borrow().now - cx.realm.origin.get()
 }
 
 pub(super) fn base(cx: &Cx<'_, '_, '_>, ty: String, init: &EventInit) -> EventData {

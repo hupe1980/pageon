@@ -332,7 +332,8 @@ fn config(
 }
 
 /// Adds a document's realm: to the engine its origin has in the page, or to a new engine
-/// (which the page then keeps for that origin). Places it in the page's frame tree.
+/// (which the page then keeps for that origin). Places it in the page's frame tree. `started`:
+/// when the navigation began.
 fn realm(
     dom: &Rc<RefCell<Dom>>,
     client: &Client,
@@ -340,8 +341,9 @@ fn realm(
     net: &Rc<RefCell<Net>>,
     options: &crate::LoadOptions,
     start: &crate::load::Start<'_>,
-    (url, origin): (&str, &str),
+    (url, origin, started): (&str, &str, u64),
 ) -> Result<(Rc<RefCell<Engine>>, usize), pageon_env::NetError> {
+    let mut took = 0;
     let engine = match start
         .page
         .filter(|_| origin != "null")
@@ -350,6 +352,7 @@ fn realm(
         Some(e) => e,
         None => {
             let now = env.now_ms()?;
+            took = now.saturating_sub(started);
             let seed = env.random_u64()?;
             startup_snapshot();
             let e = Rc::new(RefCell::new(Engine::new(now, seed, Limits::default())));
@@ -383,6 +386,7 @@ fn realm(
             .borrow_mut()
             .set_frame(realm, p.frames.clone(), context);
     }
+    engine.borrow_mut().took(realm, took);
     if let Some((at, by)) = &start.history {
         engine
             .borrow_mut()
@@ -447,7 +451,15 @@ pub(crate) fn run(
     let dom = parser.dom();
     parser.feed(text);
     let begin = |dom: &Rc<RefCell<Dom>>| -> Result<Run<'_>, pageon_env::NetError> {
-        let (engine, realm) = realm(dom, client, env, net, &options, &start, (&doc_url, &origin))?;
+        let (engine, realm) = realm(
+            dom,
+            client,
+            env,
+            net,
+            &options,
+            &start,
+            (&doc_url, &origin, now),
+        )?;
         // Client init scripts, before any of the document's own.
         for s in &init {
             let name = format!("pageon-init-script-{}", s.id);
@@ -671,13 +683,14 @@ pub(crate) fn start_live(
         net,
         &options,
         &start,
-        (&doc.final_url, &origin),
+        (&doc.final_url, &origin, 0),
     )?;
+    engine.borrow_mut().took(realm, doc.summary.ms);
     if let Some(r) = engine.borrow().realm(realm) {
         let mut st = r.st.borrow_mut();
         st.stylesheets.clone_from(&doc.stylesheets);
         st.ready_state = "complete";
-        st.milestones = pageon_js::Milestones::passed();
+        st.milestones = pageon_js::Milestones::passed(r.arrival.get());
         st.autofocus.done = true;
         st.mutations += 1;
     }

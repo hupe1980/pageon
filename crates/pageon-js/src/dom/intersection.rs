@@ -29,6 +29,25 @@ pub struct IoData {
     seen: (u64, u64),
 }
 
+impl IoData {
+    /// Entries nobody took yet.
+    pub(crate) fn queue(&self) -> &[u32] {
+        &self.queue
+    }
+
+    /// The element whose box targets are compared with.
+    pub(crate) fn root(&self) -> Option<NodeId> {
+        self.root
+    }
+
+    /// Stops watching the others.
+    pub(crate) fn retain(&mut self, here: impl Fn(&NodeId) -> bool) {
+        self.targets.retain(&here);
+        self.fresh.retain(&here);
+        self.state.retain(|n, _| here(n));
+    }
+}
+
 /// An `IntersectionObserverEntry`.
 #[derive(Debug, Clone)]
 pub struct EntryData {
@@ -39,6 +58,13 @@ pub struct EntryData {
     intersecting: bool,
     ratio: f64,
     target: NodeId,
+}
+
+impl EntryData {
+    /// What crossed.
+    pub(crate) fn target(&self) -> NodeId {
+        self.target
+    }
 }
 
 fn io(cx: &Cx<'_, '_, '_>, this: Obj) -> R<u32> {

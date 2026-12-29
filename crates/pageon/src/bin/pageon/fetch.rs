@@ -282,7 +282,7 @@ impl FetchArgs {
             let mut tab = within(timeout, || session.open(&self.target, options))
                 .map_err(|e| failed(&e, output))?;
             let mut page = InProcess::new(&mut tab, timeout, self.view.tokens());
-            let printed = self.on(&mut page, task, end, output);
+            let printed = self.on(&mut page, task, end, env.recorded_steps(), output);
             tab.leave();
             // Also when a step failed: the ones before it may have signed in.
             self.session.save_state(|| Ok(session.storage_state()))?;
@@ -297,7 +297,7 @@ impl FetchArgs {
         let mut tab = sb
             .open(&self.target, options)
             .map_err(|e| failed(&e, output))?;
-        let printed = self.on(&mut tab, task, end, output);
+        let printed = self.on(&mut tab, task, end, env.recorded_steps(), output);
         tab.leave();
         self.session
             .save_state(|| sb.storage_state().map_err(broken))?;
@@ -305,12 +305,13 @@ impl FetchArgs {
     }
 
     /// Runs the actions (outcome lines to stderr), checks the expectations and returns what
-    /// to print.
+    /// to print. `steps`: those of the recording served, if it is one.
     fn on(
         &self,
         page: &mut dyn Page,
         task: Task,
         end: std::time::Instant,
+        steps: Option<usize>,
         output: &mut Output,
     ) -> Result<Printed, ExitCode> {
         let acts = !task.actions.is_empty();
@@ -318,12 +319,13 @@ impl FetchArgs {
             page.observe()?;
         }
         let mut last = None;
+        let taken = 1 + task.actions.len();
         for a in task.actions {
             last = Some(acted(page.act(a), output)?);
         }
         expected(output, &task.expect, last, &mut Checked(page))?;
         if self.whole_page {
-            scan(page, end);
+            scan(page, end, steps.map(|n| n.saturating_sub(taken)));
         }
         let (line, status, refusal) = page.status()?;
         eprintln!("{}", diagnostic(&line));
@@ -408,8 +410,11 @@ const SCAN_PAGES: usize = 50;
 /// Scrolls a page down, a page at a time as a reader does, until its end, `SCAN_PAGES` or
 /// the deadline: content that loads when it comes into view (lazy sections, tables, images)
 /// is then in the document.
-fn scan(page: &mut dyn Page, end: std::time::Instant) {
-    for _ in 0..SCAN_PAGES {
+///
+/// A replay goes as far as the recording did (`recorded` scrolls): it is faster, and further
+/// down the page asks for what was not recorded.
+fn scan(page: &mut dyn Page, end: std::time::Instant, recorded: Option<usize>) {
+    for _ in 0..recorded.filter(|&n| n > 0).unwrap_or(SCAN_PAGES) {
         #[allow(clippy::disallowed_methods)] // a wall-clock budget for the operator
         if std::time::Instant::now() >= end {
             return;

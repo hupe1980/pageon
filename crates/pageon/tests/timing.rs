@@ -40,7 +40,7 @@ fn navigation_timing_agrees_with_the_page_clock() {
         ok('running', t.loadEventStart > 0 && t.loadEventEnd === 0, t.loadEventEnd);
         setTimeout(() => {
           const o = performance.timeOrigin;
-          ok('start', t.navigationStart === Math.floor(o) && t.fetchStart === t.navigationStart && t.responseEnd === t.navigationStart, t.navigationStart);
+          ok('start', t.navigationStart === Math.floor(o) && t.fetchStart === t.navigationStart && t.navigationStart <= t.responseEnd && t.responseEnd <= t.domInteractive, JSON.stringify(t));
           ok('order', o <= t.domInteractive && t.domInteractive <= t.domContentLoadedEventStart && t.domContentLoadedEventEnd <= t.domComplete && t.domComplete <= t.loadEventStart && t.loadEventStart <= t.loadEventEnd && t.loadEventEnd <= Date.now(), JSON.stringify(t));
           const near = (a, b) => Math.abs(a - b) <= 0.1;
           ok('events', near(n.domContentLoadedEventStart, dcl) && near(n.loadEventStart, load) && n.loadEventEnd >= load, JSON.stringify(n));

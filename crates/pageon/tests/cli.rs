@@ -632,6 +632,30 @@ fn workflow_export_writes_a_playwright_test_or_nothing() {
 
 /// `--viewport` is the window of the page: its scripts, dumps and screenshots.
 #[test]
+fn a_replay_scrolls_as_far_as_the_recording() {
+    let dir = tempfile::tempdir().unwrap_or_else(|e| panic!("{e}"));
+    let page = dir.path().join("long.html");
+    let rec = dir.path().join("long.rec.json");
+    std::fs::write(
+        &page,
+        "<!doctype html><title>t</title><p id=n>none</p><div style=height:90000px></div><script>\
+         let n = 0; addEventListener('scroll', () => { document.getElementById('n').textContent = `moved ${++n} times`; });</script>",
+    )
+    .unwrap_or_else(|e| panic!("{e}"));
+    let (page, rec) = (page.to_string_lossy(), rec.to_string_lossy());
+    let down = "scroll down";
+    let (code, _, err) = run(&[
+        "fetch", &page, "--record", &rec, "--act", down, "--act", down, "--act", down,
+    ]);
+    assert_eq!(code, 0, "{err}");
+    let view = ["--dump", "markdown", "--whole-page"];
+    let (_, out, err) = run(&[&["fetch", &page, "--replay", &rec][..], &view].concat());
+    assert!(out.contains("moved 3 times"), "{out}{err}");
+    let (_, out, err) = run(&[&["fetch", &page][..], &view].concat());
+    assert!(out.contains("moved 50 times"), "{out}{err}");
+}
+
+#[test]
 fn the_viewport_is_the_window_of_the_page() {
     let rec = file(
         "viewport",

@@ -58,6 +58,14 @@ pub struct Canvases {
 }
 
 impl Canvases {
+    /// Forgets the elements that are gone, with their pictures.
+    pub(crate) fn retain(&mut self, here: impl Fn(&NodeId) -> bool) {
+        self.map
+            .retain(|t, _| !matches!(t, Target::Element(n) if !here(n)));
+    }
+}
+
+impl Canvases {
     /// The canvas with that size: one whose size changed starts over.
     fn open(&mut self, t: Target, size: (u32, u32)) -> &mut Canvas {
         let c = self.map.entry(t).or_default();

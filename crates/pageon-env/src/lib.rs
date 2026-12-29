@@ -498,6 +498,11 @@ pub trait Env {
     fn profile(&self) -> Profile {
         self.wraps().map_or(Profile::Agent, Env::profile)
     }
+
+    /// The steps of the recording that this environment serves, if it does.
+    fn recorded_steps(&self) -> Option<usize> {
+        self.wraps().and_then(Env::recorded_steps)
+    }
 }
 
 /// Byte bodies as base64 in serialized requests and responses (`#[serde(with = …)]`).
@@ -579,6 +584,10 @@ impl<E: Env + ?Sized> Env for Box<E> {
     fn profile(&self) -> Profile {
         (**self).profile()
     }
+
+    fn recorded_steps(&self) -> Option<usize> {
+        (**self).recorded_steps()
+    }
 }
 
 impl<E: Env + ?Sized> Env for &E {
@@ -640,6 +649,10 @@ impl<E: Env + ?Sized> Env for &E {
 
     fn profile(&self) -> Profile {
         (**self).profile()
+    }
+
+    fn recorded_steps(&self) -> Option<usize> {
+        (**self).recorded_steps()
     }
 }
 

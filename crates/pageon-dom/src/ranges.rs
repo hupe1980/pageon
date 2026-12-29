@@ -43,6 +43,8 @@ pub enum Direction {
 #[derive(Debug, Clone, Default)]
 pub(crate) struct Ranges {
     live: Vec<Option<(Boundary, Boundary)>>,
+    /// Places in `live` to use again.
+    free: Vec<RangeId>,
     selection: Option<(RangeId, Direction)>,
     selection_changed: bool,
 }
@@ -94,8 +96,21 @@ impl Dom {
 
     /// A new live range.
     pub fn create_range(&mut self, start: Boundary, end: Boundary) -> RangeId {
+        if let Some(id) = self.ranges.free.pop() {
+            self.ranges.live[id.0 as usize] = Some((start, end));
+            return id;
+        }
         self.ranges.live.push(Some((start, end)));
         RangeId(self.ranges.live.len() as u32 - 1)
+    }
+
+    /// Ends a range nothing refers to any more.
+    pub fn drop_range(&mut self, id: RangeId) {
+        if let Some(slot) = self.ranges.live.get_mut(id.0 as usize)
+            && slot.take().is_some()
+        {
+            self.ranges.free.push(id);
+        }
     }
 
     /// A live range's boundary points.

@@ -12,9 +12,10 @@ seam, so the same session gives the same answer twice.
 
 ## The virtual clock
 
-`Date`, `performance.now()`, timers and animation frames read the page's own clock. When nothing
-is due now, the clock jumps to the next timer instead of waiting, so a 5-second spinner or a
-debounced search settles in milliseconds of wall time, and always in the same order.
+`Date`, `performance.now()`, timers and animation frames read the page's own clock, which starts
+with the navigation. When nothing is due now, the clock jumps to the next timer instead of waiting,
+so a 5-second spinner or a debounced search settles in milliseconds of wall time, and always in the
+same order.
 
 Within one task the clock stands still, except for a script that waits for it: after 10,000 reads
 in a task, each further read moves it by 1/128 ms, and so does each message a page posts to
@@ -30,6 +31,13 @@ After every action pageon runs the page until it is idle (timers, requests and m
 or a time window passes, then reports how it settled (`settled idle after 120 ms`). `wait 500`
 lets 500 ms of page time pass, in every frame. A script task that runs for 10 s of real time is stopped;
 the error names its source and line.
+
+## Pages that stay open
+
+pageon frees the elements and objects a page dropped once neither its scripts nor the engine can
+reach them. When it looks depends on how many the page made, not on real time, and no script can
+tell. The script memory of a page is limited to 256 MiB; a script that needs more is stopped with
+the error `memory-limit`.
 
 ## One seam for the outside world
 

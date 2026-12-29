@@ -17,6 +17,13 @@ pub struct Autofocus {
     late: Vec<NodeId>,
 }
 
+impl Autofocus {
+    /// Elements to look at.
+    pub(crate) fn waiting(&self) -> impl Iterator<Item = NodeId> + '_ {
+        self.late.iter().copied()
+    }
+}
+
 fn asks(dom: &Dom, id: NodeId) -> bool {
     dom.get(id).is_some_and(|n| n.attr("autofocus").is_some())
 }

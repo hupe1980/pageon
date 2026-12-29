@@ -1106,6 +1106,24 @@ impl Dom {
         Ok(())
     }
 
+    /// Forgets what is noted beside the tree about nodes that [`Dom::remove`] freed.
+    pub fn forget_gone(&mut self) {
+        let slots = &self.slots;
+        let here = |n: &NodeId| {
+            let s = slots.get(n.index as usize);
+            s.is_some_and(|s| s.generation == n.generation && s.node.is_some())
+        };
+        self.controls.retain(|n, _| here(n));
+        self.shadow.retain(|h, r| here(h) && here(r));
+        self.scopes.retain(|n, _| here(n));
+        self.internals.retain(|n, _| here(n));
+        self.adopted.retain(|n, _| here(n));
+        self.cssom.retain(|n, _| here(n));
+        self.script_lines.retain(|n, _| here(n));
+        self.content_types.retain(|n, _| here(n));
+        self.doubled.retain(here);
+    }
+
     /// Sets (or replaces) an attribute with no namespace.
     pub fn set_attr(&mut self, id: NodeId, local: &str, value: &str) -> Result<(), DomError> {
         self.set_attr_named(

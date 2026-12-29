@@ -35,6 +35,13 @@ pub struct Writes {
     bytes: usize,
 }
 
+impl Writes {
+    /// Whether a parser is still open.
+    pub(crate) fn open(&self) -> bool {
+        self.now.is_some()
+    }
+}
+
 fn text(cx: &mut Cx<'_, '_, '_>, args: &v8::FunctionCallbackArguments) -> R<String> {
     let mut out = String::new();
     for i in 0..args.length() {

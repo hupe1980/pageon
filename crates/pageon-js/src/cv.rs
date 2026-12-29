@@ -1472,12 +1472,8 @@ pub fn opt_value(cx: &mut Cx<'_, '_, '_>, v: v8::Local<'_, v8::Value>) -> Option
 
 /// An interface-typed argument.
 pub fn obj(cx: &mut Cx<'_, '_, '_>, v: v8::Local<'_, v8::Value>, iface: Iface) -> R<Obj> {
-    let o = unwrap_obj(cx, v, iface)
-        .map_err(|_| Error::Type(format!("parameter is not of type '{}'.", iface.name())))?;
-    if iface == Iface::Event {
-        crate::dom::event_memory::hold(cx, v, o);
-    }
-    Ok(o)
+    unwrap_obj(cx, v, iface)
+        .map_err(|_| Error::Type(format!("parameter is not of type '{}'.", iface.name())))
 }
 
 /// Most items a sequence argument holds: past it the call throws instead of filling memory

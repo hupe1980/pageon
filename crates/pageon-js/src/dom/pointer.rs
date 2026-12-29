@@ -21,6 +21,12 @@ pub struct Capture {
 }
 
 impl Capture {
+    pub(crate) fn nodes(&self) -> impl Iterator<Item = NodeId> {
+        self.pending.into_iter().chain(self.current)
+    }
+}
+
+impl Capture {
     /// A new press, captured by nobody.
     pub fn press() -> Self {
         Self {

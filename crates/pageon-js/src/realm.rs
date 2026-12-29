@@ -679,9 +679,6 @@ pub struct SlabEntry {
     pub slot: Slot,
     /// The wrappers, once created: one per world.
     pub wrappers: Vec<(u32, v8::Global<v8::Object>)>,
-    /// Its place is used again when no script holds the wrapper, which is not kept here any
-    /// more (`dom::event_memory`).
-    pub watched: bool,
 }
 
 /// How long a frame takes (ms).
@@ -959,13 +956,13 @@ impl State {
     /// Adds a non-node object.
     pub fn alloc(&mut self, iface: Iface, slot: Slot) -> u32 {
         let event = matches!(slot, Slot::Event(_));
+        let again = crate::dom::reclaim::only_scripts(&slot);
         let entry = SlabEntry {
             iface,
             slot,
             wrappers: Vec::new(),
-            watched: false,
         };
-        let id = if event && let Some(id) = self.free.pop() {
+        let id = if again && let Some(id) = self.free.pop() {
             self.slab[id as usize] = entry;
             id
         } else {
@@ -976,6 +973,17 @@ impl State {
             self.loose.push(id);
         }
         id
+    }
+
+    /// Frees the events that no script was given: most are dispatched to nobody.
+    pub(crate) fn drop_unseen_events(&mut self) {
+        for id in std::mem::take(&mut self.loose) {
+            let e = &mut self.slab[id as usize];
+            if e.wrappers.is_empty() && matches!(e.slot, Slot::Event(_)) {
+                e.slot = Slot::Free;
+                self.free.push(id);
+            }
+        }
     }
 
     /// The slab entry all `ImageData` objects of a size share.
@@ -1157,7 +1165,7 @@ pub struct Shared {
     pub clock_reads: u32,
     /// Requests the running task waited for.
     pub waited: u32,
-    /// The time origin (`performance.timeOrigin`).
+    /// When the engine started: its frames are counted from here.
     pub origin: f64,
     /// xorshift64* state for `Math.random`.
     pub rng: u64,
@@ -1206,8 +1214,6 @@ pub struct Shared {
     /// Realms made while a script ran (an `about:blank` frame's), with their contexts and
     /// registry keys: the engine adopts them after the task.
     pub adopted: Vec<(v8::Global<v8::Context>, Rc<Realm>, u32)>,
-    /// V8 is to tell which events no script holds any more (`dom::event_memory`).
-    pub drop_events: bool,
     /// `<iframe>`s a script inserted that get an `about:blank` document: (realm, element).
     pub blank_frames: Vec<(usize, NodeId)>,
     /// The realm each page error happened in (parallel to `errors`, filled as realms run).
@@ -1373,6 +1379,10 @@ pub struct Realm {
     pub templates: Rc<Vec<v8::Global<v8::FunctionTemplate>>>,
     /// Page-wide clock, timers and errors.
     pub shared: Rc<RefCell<Shared>>,
+    /// The time origin (`performance.timeOrigin`): the navigation to the document began.
+    pub origin: std::cell::Cell<f64>,
+    /// How long the document took to arrive (ms).
+    pub arrival: std::cell::Cell<f64>,
     /// The realm's contexts by world: the main world first, then isolated worlds by name.
     pub worlds: RefCell<Vec<World>>,
     /// A dedicated worker's global, linked to its `Worker` in the realm that created it.

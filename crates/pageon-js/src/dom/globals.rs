@@ -1062,12 +1062,11 @@ pub mod performance {
     use super::*;
 
     pub fn now(cx: &mut Cx<'_, '_, '_>, _this: Obj) -> R<f64> {
-        let mut sh = cx.realm.shared.borrow_mut();
-        Ok(sh.read_clock() - sh.origin)
+        Ok(cx.realm.shared.borrow_mut().read_clock() - cx.realm.origin.get())
     }
 
     pub fn get_time_origin(cx: &mut Cx<'_, '_, '_>, _this: Obj) -> R<f64> {
-        Ok(cx.realm.shared.borrow().origin)
+        Ok(cx.realm.origin.get())
     }
 
     pub fn get_timing(cx: &mut Cx<'_, '_, '_>, _this: Obj) -> R<Obj> {
