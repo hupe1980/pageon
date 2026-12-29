@@ -384,7 +384,9 @@ fn realm(
             .set_frame(realm, p.frames.clone(), context);
     }
     if let Some((at, by)) = &start.history {
-        engine.borrow_mut().arrive(realm, at, by.cloned());
+        engine
+            .borrow_mut()
+            .arrive(realm, (*at).clone(), by.cloned());
     }
     Ok((engine, realm))
 }
@@ -656,8 +658,10 @@ pub(crate) fn start_live(
                 .map(|e| e.origin.clone())
         })
         .unwrap_or_else(|| crate::frames::origin_of(client.url.as_str()));
+    let at = page.and_then(|p| p.steps.borrow().at(&p.way(doc.context)));
     let start = crate::load::Start {
         page: page.map(|p| (p, doc.context)),
+        history: at.as_ref().map(|at| (at, None)),
         ..Default::default()
     };
     let (engine, realm) = realm(

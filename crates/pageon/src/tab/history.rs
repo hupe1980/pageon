@@ -1,69 +1,34 @@
 //! A tab's history: navigation, `back` and `forward`.
 
 use super::*;
-use pageon_js::Place;
+use crate::moves::{By, Went};
 use std::rc::Rc;
 
-/// Where a history move goes.
-#[derive(Clone, Copy, PartialEq, Eq)]
-pub(super) enum History {
-    Push,
-    Replace,
-    /// `back`/`forward`: the index was moved already.
-    Keep,
-}
-
-/// Who moves the tab through its history.
-#[derive(Clone, Copy, PartialEq, Eq)]
-pub(super) enum By {
-    /// The agent: no page can stop it.
-    Agent,
-    /// The page.
-    Page,
-    /// The page, which heard `navigate` for it already.
-    Asked,
-}
+/// The agent or a person goes to another address.
+pub(super) const USER: Enter = Enter::Push { activated: true };
 
 /// How a request changes the history.
-pub(super) fn mode_of(nav: &NavRequest) -> History {
+pub(super) fn mode_of(nav: &NavRequest) -> Enter {
     if nav.reload {
-        History::Keep
+        Enter::Keep
     } else if nav.replace {
-        History::Replace
+        Enter::Replace
     } else {
-        History::Push
+        // Whoever opens another document may be left behind by going back.
+        USER
     }
 }
 
-/// One entry of a tab's history: a URL of one document, with the page's state.
-#[derive(Debug, Clone)]
-pub(super) struct Entry {
-    /// The entry as its documents know it. Entries of one document traverse in place.
-    pub(super) place: Rc<Place>,
-    /// The viewport scroll when the entry was left.
-    pub(super) scroll: (f64, f64),
-    /// The page added an entry from here without a user activation: the agent's `back` and
-    /// `forward` skip it (Chrome's history-manipulation intervention).
-    pub(super) skippable: bool,
+/// The history that the page of `doc` moves in, with `doc` where it came from in the end.
+pub(super) fn steps_of(doc: &Document) -> Rc<RefCell<Steps>> {
+    let steps = doc.page.as_ref().map(|p| p.steps.clone());
+    let steps = steps.unwrap_or_default();
+    steps.borrow_mut().landed(&[], &doc.final_url);
+    steps
 }
 
-impl Entry {
-    pub(super) fn new(place: Rc<Place>) -> Self {
-        Self {
-            place,
-            scroll: (0.0, 0.0),
-            skippable: false,
-        }
-    }
-}
-
-/// Rounds of history calls, each an answer to the one before, that an action waits for.
-const MAX_ROUNDS: usize = 32;
 /// Documents a page's own moves through the history load per action.
 const MAX_LOADS: usize = 3;
-
-/// The most history entries a tab keeps (Chrome's figure); the oldest go first.
-pub(super) const MAX_ENTRIES: usize = 50;
 
 impl<'s, E: Env> Tab<'s, E> {
     /// Loads `nav` in place (the old page goes on success, stays on failure).
@@ -71,7 +36,7 @@ impl<'s, E: Env> Tab<'s, E> {
         &mut self,
         initiator: Option<&pageon_net::Client>,
         nav: &NavRequest,
-        mode: History,
+        mode: Enter,
         out: &mut Outcome,
     ) -> Result<(), ActionError> {
         self.navigate_with(initiator, nav, mode, out, None)
@@ -82,21 +47,23 @@ impl<'s, E: Env> Tab<'s, E> {
         &mut self,
         initiator: Option<&pageon_net::Client>,
         nav: &NavRequest,
-        mode: History,
+        mode: Enter,
         out: &mut Outcome,
         preloaded: Option<&Download>,
     ) -> Result<(), ActionError> {
-        let shown = self.history[self.index].place.clone();
-        self.navigate_from(shown, initiator, nav, mode, out, preloaded)
+        let steps = self.steps.borrow().clone();
+        let shown = steps.root().place.clone();
+        self.navigate_from((steps, shown), initiator, nav, mode, out, preloaded)
     }
 
-    /// [`navigate_with`](Self::navigate_with), where the tab shows the entry `shown`.
+    /// [`navigate_with`](Self::navigate_with), from a step of the history while the tab still
+    /// shows the entry `shown`.
     fn navigate_from(
         &mut self,
-        shown: Rc<Place>,
+        (steps, shown): (Steps, Rc<pageon_js::Place>),
         initiator: Option<&pageon_net::Client>,
         nav: &NavRequest,
-        mode: History,
+        mode: Enter,
         out: &mut Outcome,
         preloaded: Option<&Download>,
     ) -> Result<(), ActionError> {
@@ -121,20 +88,28 @@ impl<'s, E: Env> Tab<'s, E> {
             }
         };
         // A new tab's initial `about:blank` is replaced by its first page (as Chrome).
-        let initial = self.history.len() == 1 && self.history[0].place.url == "about:blank";
-        let mode = if initial && mode == History::Push {
-            History::Replace
+        let initial = steps.all.len() == 1 && shown.url == "about:blank";
+        let mode = if initial && matches!(mode, Enter::Push { .. }) {
+            Enter::Replace
         } else {
             mode
         };
-        let at = self.places(nav, mode);
+        let mut steps = steps;
+        if matches!(mode, Enter::Push { .. }) {
+            steps.scrolled(&[], self.doc.js.scroll.viewport);
+        }
+        let mut next = steps.next(&[], mode, self.doc_seq + 1, &nav.url, "");
+        if let Some(state) = &nav.shared {
+            next.share(&[], state);
+        }
+        let at = next.at(&[]);
         let arrival = (!initial).then(|| pageon_js::Arrival {
             from: shown.clone(),
             kind: match mode {
                 _ if nav.reload => "reload",
-                History::Push => "push",
-                History::Replace => "replace",
-                History::Keep => "traverse",
+                Enter::Push { .. } => "push",
+                Enter::Replace => "replace",
+                _ => "traverse",
             },
         });
         let start = Start {
@@ -142,7 +117,8 @@ impl<'s, E: Env> Tab<'s, E> {
             keep: true,
             parent: None,
             delegate_tools: false,
-            history: Some((&at, arrival.as_ref())),
+            steps: Some(&next),
+            history: at.as_ref().map(|at| (at, arrival.as_ref())),
             preloaded,
             place: Some(&self.place),
             commit: Some(&commit),
@@ -174,19 +150,7 @@ impl<'s, E: Env> Tab<'s, E> {
                     pending_timers: doc.summary.pending_timers,
                 };
                 self.doc_seq += 1;
-                let (mut places, i) = at;
-                let mut place = places.swap_remove(i);
-                Rc::make_mut(&mut place).url.clone_from(&url);
-                match mode {
-                    History::Push => {
-                        self.history[self.index].scroll = self.doc.js.scroll.viewport;
-                        self.history.truncate(self.index + 1);
-                        self.history.push(Entry::new(place));
-                        self.trim_history();
-                    }
-                    History::Replace => self.history[self.index] = Entry::new(place),
-                    History::Keep => self.history[self.index].place = place,
-                }
+                self.steps = steps_of(&doc);
                 self.session.seen(doc.loaded_at);
                 self.session.shows(&doc, self.place.id);
                 let mut doc = *doc;
@@ -217,187 +181,105 @@ impl<'s, E: Env> Tab<'s, E> {
         Ok(())
     }
 
-    /// The history as `nav` makes it, and the index of its entry, for the scripts of the next
-    /// document.
-    fn places(&self, nav: &NavRequest, mode: History) -> crate::load::At {
-        let mut places: Vec<_> = self.history.iter().map(|e| e.place.clone()).collect();
-        let doc = self.doc_seq + 1;
-        let mut place = Place::new(nav.url.clone(), doc, 0);
-        place.shared.clone_from(&nav.shared);
-        let mut i = self.index;
-        match mode {
-            History::Push => {
-                places.truncate(i + 1);
-                places.push(Rc::new(place));
-                i += 1;
+    /// The step that the agent's `back` or `forward` goes to. Steps that a page made without a
+    /// user activation are skipped, so that it cannot hold the agent (Chrome's
+    /// history-manipulation intervention), and so are those of frames that are not there.
+    pub(super) fn next_step(&self, back: bool) -> Option<usize> {
+        let steps = self.steps.borrow();
+        let mut ways: Vec<_> = Vec::new();
+        if let Some(page) = &self.doc.page {
+            ways.extend(page.ways());
+        }
+        let moves = |i: usize| {
+            let all = steps.changes(i);
+            all.iter()
+                .any(|c| c.way.is_empty() || ways.contains(&c.way))
+        };
+        let on = |i: usize| {
+            if back {
+                i.checked_sub(1)
+            } else {
+                Some(i + 1).filter(|&j| j < steps.all.len())
             }
-            History::Replace => {
-                let before = &places[i];
-                if crate::frames::origin_of(&before.url) == crate::frames::origin_of(&nav.url) {
-                    place.key.clone_from(&before.key);
+        };
+        let mut next = on(steps.index);
+        let mut last = None;
+        while let Some(i) = next {
+            if moves(i) {
+                last = Some(i);
+                if !steps.all[i].skippable {
+                    break;
                 }
-                places[i] = Rc::new(place);
             }
-            // The entry stays, with its state.
-            History::Keep => {
-                let kept = Rc::make_mut(&mut places[i]);
-                kept.doc = doc;
-                if nav.shared.is_some() {
-                    kept.shared.clone_from(&nav.shared);
-                }
-            }
+            next = on(i);
         }
-        (places, i)
+        last
     }
 
-    /// Keeps at most [`MAX_ENTRIES`] and points at the last one. Entries a page added without
-    /// a user activation go first, oldest first, so a page flooding the history cannot bury
-    /// the agent's way back; then the oldest entries.
-    pub(super) fn trim_history(&mut self) {
-        let last = self.history.len().saturating_sub(1);
-        while self.history.len() > MAX_ENTRIES {
-            let drop = (0..last.min(self.history.len() - 1))
-                .find(|&i| self.history[i].skippable)
-                .unwrap_or(0);
-            self.history.remove(drop);
-        }
-        self.index = self.history.len() - 1;
-    }
-
-    /// Tells the current document where it is in the tab's history.
-    pub(super) fn sync_history(&self) {
-        if let Some(live) = &self.doc.live {
-            let places = self.history.iter().map(|e| e.place.clone()).collect();
-            let mut engine = live.engine.borrow_mut();
-            engine.set_history(live.realm, places, self.index);
-        }
-    }
-
-    /// Applies what the main document asked of the history (`pushState`, `replaceState`,
-    /// fragment navigations, `back`/`forward`/`go`), in order; in-place URL changes are
-    /// reported as `navigated to "…" (same page)` unless the action loaded a document.
+    /// Applies what the documents did to the history, tells of it, and loads the step they ask
+    /// for if it is of another document. In-place URL changes of the tab's document are reported
+    /// as `navigated to "…" (same page)` unless the action loaded a document.
     pub(super) fn apply_history(&mut self, out: &mut Outcome) {
-        // What a move brings, the round that made it takes up.
-        if !std::mem::replace(&mut self.moving, true) {
-            self.apply_history_ops(out);
-            self.moving = false;
-        }
-        self.sync_history();
-    }
-
-    pub(super) fn apply_history_ops(&mut self, out: &mut Outcome) {
-        // A page answering `popstate` or a load with more history calls is bounded here.
-        let mut loads = 0;
-        for _ in 0..MAX_ROUNDS {
-            let Some(live) = self.doc.live.clone() else {
-                return;
-            };
-            let ops = live.engine.borrow_mut().take_history(live.realm);
-            if ops.is_empty() {
+        // What a load brings, the round that made it takes up.
+        let outer = !std::mem::replace(&mut self.moving, true);
+        for _ in 0..=MAX_LOADS {
+            let Some(page) = self.doc.page.clone() else {
                 break;
+            };
+            page.apply_history(&mut self.doc);
+            self.tell_changes(&page, out);
+            if !outer {
+                return;
             }
-            // A change of the address does not wait; a move through the history does.
-            let (moves, changes): (Vec<_>, Vec<_>) = ops
-                .into_iter()
-                .partition(|o| matches!(o, pageon_js::HistoryOp::Traverse { .. }));
-            for op in changes.into_iter().chain(moves) {
-                match op {
-                    pageon_js::HistoryOp::Push {
-                        place,
-                        scroll,
-                        activated,
-                    } => {
-                        let current = &mut self.history[self.index];
-                        current.scroll = scroll;
-                        if !activated {
-                            current.skippable = true;
-                        }
-                        self.history.truncate(self.index + 1);
-                        let url = place.url.clone();
-                        self.history.push(Entry::new(place));
-                        self.trim_history();
-                        self.moved_in_place(url, out);
-                    }
-                    pageon_js::HistoryOp::Replace(place) => {
-                        let url = place.url.clone();
-                        let before = std::mem::replace(&mut self.history[self.index].place, place);
-                        if before.url != url {
-                            self.moved_in_place(url, out);
-                        }
-                    }
-                    pageon_js::HistoryOp::Traverse { delta, to, asked } => {
-                        let i = match to {
-                            Some(id) => self.history.iter().position(|e| e.place.id == id),
-                            None => i32::try_from(self.index)
-                                .ok()
-                                .and_then(|i| usize::try_from(i.checked_add(delta)?).ok()),
-                        };
-                        if let Some(i) = i
-                            && i < self.history.len()
-                            && (self.history[i].place.doc == self.doc_seq || loads < MAX_LOADS)
-                        {
-                            loads += usize::from(self.history[i].place.doc != self.doc_seq);
-                            let by = if asked { By::Asked } else { By::Page };
-                            let _ = self.traverse_to(i, by, out);
-                        }
-                    }
-                }
+            let Some(i) = page.leaves_for.take() else {
+                break;
+            };
+            let _ = self.load_step(i, out);
+        }
+        self.moving = false;
+    }
+
+    /// Reports the addresses that changed without a load.
+    fn tell_changes(&self, page: &crate::frames::Page, out: &mut Outcome) {
+        for c in page.changes.take() {
+            if c.way.is_empty() {
+                let loaded = out.navigated.is_some() && !out.same_document;
+                out.navigated = Some(c.to);
+                out.same_document = !loaded;
+            } else if c.moved {
+                out.frames.push(MovedFrame {
+                    from: c.from,
+                    to: c.to,
+                    loaded: true,
+                });
             }
-            self.sync_history();
         }
     }
 
-    /// The document's URL changed in place.
-    pub(super) fn moved_in_place(&mut self, url: String, out: &mut Outcome) {
-        let loaded = out.navigated.is_some() && !out.same_document;
-        self.doc.final_url.clone_from(&url);
-        out.navigated = Some(url);
-        out.same_document = !loaded;
+    /// Loads the document of step `i`.
+    fn load_step(&mut self, i: usize, out: &mut Outcome) -> Result<(), ActionError> {
+        let mut steps = self.steps.borrow().clone();
+        let shown = steps.root().place.clone();
+        steps.go(i);
+        let nav = NavRequest::get(steps.root().place.url.clone(), false);
+        self.navigate_from((steps, shown), None, &nav, Enter::Keep, out, None)
     }
 
-    /// Goes to history entry `i`: in place (`popstate`) when it belongs to the current
-    /// document, by loading its document (with its state) otherwise.
-    pub(super) fn traverse_to(
-        &mut self,
-        i: usize,
-        by: By,
-        out: &mut Outcome,
-    ) -> Result<(), ActionError> {
-        let same = self.history[i].place.doc == self.doc_seq;
-        if by != By::Asked
-            && let Some(live) = self.doc.live.clone()
-        {
-            let goes = live
-                .engine
-                .borrow_mut()
-                .may_traverse(live.realm, i, by == By::Agent);
-            if !goes {
-                return Ok(());
+    /// Takes the tab to step `i` of its history, for the agent.
+    pub(super) fn traverse_to(&mut self, i: usize, out: &mut Outcome) -> Result<(), ActionError> {
+        let Some(page) = self.doc.page.clone() else {
+            return Ok(());
+        };
+        let live = self.doc.live.as_ref();
+        let errors_before = live.map_or(0, |l| l.engine.borrow().errors().len());
+        match page.go(&mut self.doc, i, By::Agent) {
+            Went::Nowhere | Went::Refused => Ok(()),
+            Went::Elsewhere => self.load_step(i, out),
+            Went::There => {
+                self.tell_changes(&page, out);
+                let top = self.live(0)?;
+                self.after(0, &top, errors_before, out)
             }
         }
-        if same && let Some(live) = self.doc.live.clone() {
-            let shown = crate::Scroll::of(&live.engine.borrow(), live.realm);
-            self.history[self.index].scroll = shown.viewport;
-            self.index = i;
-            let e = self.history[i].clone();
-            let places = self.history.iter().map(|e| e.place.clone()).collect();
-            let errors_before = live.engine.borrow().errors().len();
-            live.engine
-                .borrow_mut()
-                .restore_history(live.realm, places, i, e.scroll);
-            self.moved_in_place(e.place.url.clone(), out);
-            // What the page does for it, such as loading the earlier view, is waited for.
-            return self.after(0, &live, errors_before, out);
-        }
-        let nav = NavRequest::get(self.history[i].place.url.clone(), false);
-        let before = self.index;
-        self.history[before].scroll = self.doc.js.scroll.viewport;
-        self.index = i;
-        let shown = self.history[before].place.clone();
-        let r = self.navigate_from(shown, None, &nav, History::Keep, out, None);
-        if r.is_err() {
-            self.index = before;
-        }
-        r
     }
 }

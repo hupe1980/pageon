@@ -366,6 +366,20 @@
     if (s.transition) inner.get(s.transition).committed.resolve();
   };
 
+  // Entries are gone, and so is what goes to them.
+  const dispose = (gone) => {
+    for (const e of gone) {
+      const { key } = inner.get(e);
+      const t = moves.get(key);
+      if (t && !entries.some((x) => inner.get(x).key === key)) {
+        moves.delete(key);
+        t.committed.reject(aborted());
+        t.finished.reject(aborted());
+      }
+      host.fire(e, new Event('dispose'));
+    }
+  };
+
   const told = {
     // Fires `navigate`; whether the host goes on with it.
     ask(kind, url, same, hashChange, id, cancelable, userInitiated, source, formData, download) {
@@ -435,21 +449,26 @@
       const s = ongoing?.waits ? ongoing : null;
       if (s) arrived(s);
       if (before) host.fire(navigation, new NavigationCurrentEntryChangeEvent('currententrychange', { navigationType: kind, from: before }));
-      for (const e of gone) {
-        const { key } = inner.get(e);
-        const t = moves.get(key);
-        if (t && !entries.some((x) => inner.get(x).key === key)) {
-          moves.delete(key);
-          t.committed.reject(aborted());
-          t.finished.reject(aborted());
-        }
-        host.fire(e, new Event('dispose'));
-      }
+      dispose(gone);
       if (s && !s.controller.signal.aborted) run(s);
     },
+    // Another document of the tab moved.
+    cut() { dispose(read()); },
     // Whether an interception scrolls once it is over.
     scrolls() { return ongoing?.kind === 'traverse' && ongoing.phase === 'committed'; },
     stop() { if (ongoing) abort(ongoing, aborted()); },
+    // The tab does not go to the entry `id`; without one, the window is gone.
+    refuse(id) {
+      const { key } = id === null ? {} : inner.get(known.get(id)) ?? {};
+      const why = id === null ? aborted() : fail('SecurityError', 'A sandboxed frame may not move the tab.');
+      if (id === null) this.stop();
+      for (const [k, t] of [...moves]) {
+        if (id !== null && k !== key) continue;
+        moves.delete(k);
+        t.committed.reject(why);
+        t.finished.reject(why);
+      }
+    },
   };
 
   // ----- navigation -----

@@ -61,6 +61,19 @@ impl Place {
     }
 }
 
+/// Where a document is in the history of its tab.
+#[derive(Debug, Clone)]
+pub struct HistoryAt {
+    /// The entries of its own window (the tab's, or its frame's); never empty.
+    pub places: Vec<Rc<Place>>,
+    /// Which of them it is at.
+    pub index: usize,
+    /// The tab's step, which moves of any of its frames make.
+    pub step: usize,
+    /// How many steps the tab has (`history.length`).
+    pub steps: usize,
+}
+
 /// How a document came to be shown (`navigation.activation`).
 #[derive(Debug, Clone)]
 pub struct Arrival {
@@ -99,10 +112,13 @@ pub enum HistoryOp {
 /// A document's view of the session history.
 #[derive(Debug)]
 pub struct HistoryState {
-    /// The tab's entries (set by the tab, updated by this document's pushes); never empty.
+    /// The entries of its window (set by the tab, updated by this document's pushes); never
+    /// empty.
     pub places: Vec<Rc<Place>>,
     /// The current entry's index (likewise).
     pub index: usize,
+    /// The tab's step, and how many it has (likewise).
+    pub steps: (usize, usize),
     /// How the document came to be shown, if the tab showed another before.
     pub arrival: Option<Arrival>,
     /// `history.state` for a call the page was asked about, if it takes it over.
@@ -115,8 +131,8 @@ pub struct HistoryState {
     pub cache: Vec<(u32, usize, Value)>,
     /// `scrollRestoration` is `manual`.
     pub manual_scroll: bool,
-    /// Requests for the tab, in order.
-    pub ops: Vec<HistoryOp>,
+    /// Requests for the tab, each with its place among those of all documents of the engine.
+    pub ops: Vec<(u64, HistoryOp)>,
     /// Page time of the last user activation (trusted click, key or selection).
     pub activated_at: Option<f64>,
     /// The activation opened a window: it opens no second one.
@@ -129,6 +145,7 @@ impl HistoryState {
         Self {
             places: vec![Rc::new(Place::new(url, 1 << 40 | realm as u64, 0))],
             index: 0,
+            steps: (0, 1),
             arrival: None,
             asked: None,
             made: 0,
@@ -148,11 +165,15 @@ impl HistoryState {
         &self.places[self.index.min(self.places.len() - 1)]
     }
 
-    /// Puts the document at an entry of the tab's history.
-    pub fn set(&mut self, places: Vec<Rc<Place>>, index: usize) {
-        debug_assert!(index < places.len(), "a document is at one of the entries");
-        self.places = places;
-        self.index = index;
+    /// Puts the document at an entry of its window's history.
+    pub fn set(&mut self, at: HistoryAt) {
+        debug_assert!(
+            at.index < at.places.len(),
+            "a document is at one of the entries"
+        );
+        self.places = at.places;
+        self.index = at.index;
+        self.steps = (at.step, at.steps);
         self.cache.clear();
     }
 
@@ -564,6 +585,13 @@ pub(crate) fn state_of(cx: &mut Cx<'_, '_, '_>, data: &Value) -> Result<State, O
     Ok(Rc::new(bytes))
 }
 
+/// The number of the next request for the tab.
+pub(crate) fn op_number(cx: &Cx<'_, '_, '_>) -> u64 {
+    let mut sh = cx.realm.shared.borrow_mut();
+    sh.history_ops += 1;
+    sh.history_ops
+}
+
 /// The document's address becomes `url` in place, as a new entry or in the current one.
 /// `state` is `history.state`, `shared` the state for `navigation`.
 pub(crate) fn commit(
@@ -574,6 +602,7 @@ pub(crate) fn commit(
     replace: bool,
 ) {
     let t = now(cx);
+    let n = op_number(cx);
     let scroll = crate::dom::scroll::offset(cx, crate::Scroller::Viewport);
     {
         let mut st = cx.st();
@@ -589,7 +618,7 @@ pub(crate) fn commit(
             place.key.clone_from(&before.key);
             let (place, i) = (Rc::new(place), h.index);
             h.places[i] = place.clone();
-            h.ops.push(HistoryOp::Replace(place));
+            h.ops.push((n, HistoryOp::Replace(place)));
         } else {
             let (place, activated) = (Rc::new(place), h.activated(t));
             h.places.truncate(h.index + 1);
@@ -598,22 +627,28 @@ pub(crate) fn commit(
                 h.places.remove(0);
             }
             h.index = h.places.len() - 1;
-            h.ops.push(HistoryOp::Push {
-                place,
-                scroll,
-                activated,
-            });
+            let step = (h.steps.0 + 1).min(MAX_ENTRIES as usize - 1);
+            h.steps = (step, step + 1);
+            h.ops.push((
+                n,
+                HistoryOp::Push {
+                    place,
+                    scroll,
+                    activated,
+                },
+            ));
         }
     }
+    crate::frames::history_changed(cx);
     super::navigation::moved(cx, if replace { "replace" } else { "push" });
 }
 
 /// Moves this document to one of its entries (the tab's same-document traversal): its URL and
 /// state, then `popstate` with the state, and `hashchange` if only the fragment changed.
-pub(crate) fn restore(cx: &mut Cx<'_, '_, '_>, places: Vec<Rc<Place>>, index: usize) -> R<()> {
-    let url = places[index].url.clone();
+pub(crate) fn restore(cx: &mut Cx<'_, '_, '_>, at: HistoryAt) -> R<()> {
+    let url = at.places[at.index].url.clone();
     let old = std::mem::replace(&mut cx.st().url, url.clone());
-    cx.st().history.set(places, index);
+    cx.st().history.set(at);
     super::navigation::moved(cx, "traverse");
     moved(cx, &old, &url)
 }
@@ -707,7 +742,7 @@ pub mod history {
     use super::*;
 
     pub fn get_length(cx: &mut Cx<'_, '_, '_>, _this: Obj) -> R<u32> {
-        Ok(u32::try_from(cx.st().history.places.len()).unwrap_or(MAX_ENTRIES))
+        Ok(u32::try_from(cx.st().history.steps.1).unwrap_or(MAX_ENTRIES))
     }
 
     pub fn get_scroll_restoration(cx: &mut Cx<'_, '_, '_>, _this: Obj) -> R<String> {
@@ -738,11 +773,16 @@ pub mod history {
             let url = cx.st().url.clone();
             crate::dom::navigation::reload(cx, url);
         } else {
-            cx.st().history.ops.push(HistoryOp::Traverse {
-                delta,
-                to: None,
-                asked: false,
-            });
+            let n = op_number(cx);
+            cx.st().history.ops.push((
+                n,
+                HistoryOp::Traverse {
+                    delta,
+                    to: None,
+                    asked: false,
+                },
+            ));
+            crate::frames::wanted(cx);
         }
         Ok(())
     }

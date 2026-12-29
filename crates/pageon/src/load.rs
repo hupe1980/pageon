@@ -228,8 +228,10 @@ pub(crate) struct Start<'a> {
     pub(crate) keep: bool,
     /// The frame's `<iframe allow>` delegates "tools" (WebMCP).
     pub(crate) delegate_tools: bool,
-    /// The tab's history with the document in it, and how the tab came to it.
-    pub(crate) history: Option<(&'a At, Option<&'a pageon_js::Arrival>)>,
+    /// The tab's history with the document in it.
+    pub(crate) steps: Option<&'a crate::steps::Steps>,
+    /// Where in the history of its window the document is, and how it came to be shown.
+    pub(crate) history: Option<(&'a pageon_js::HistoryAt, Option<&'a pageon_js::Arrival>)>,
     /// The page the document belongs to, and its context in the page's frame tree.
     pub(crate) page: Option<(&'a crate::frames::Page, u32)>,
     /// The URL and origin of a document that inherits its origin (`about:srcdoc`).
@@ -243,9 +245,6 @@ pub(crate) struct Start<'a> {
     /// Called once the document takes the place of the one before (frames).
     pub(crate) commit: Option<&'a dyn Fn()>,
 }
-
-/// Entries of a tab's history, and which of them a document is at.
-pub(crate) type At = (Vec<Rc<pageon_js::Place>>, usize);
 
 /// A navigation's result: a page, or a file to download.
 pub(crate) enum Loaded {
@@ -265,7 +264,7 @@ pub(crate) fn open(
     options: LoadOptions,
     start: Start<'_>,
 ) -> Result<Loaded, LoadError> {
-    let mut page = crate::frames::Page::new(start.place);
+    let mut page = crate::frames::Page::new(start.place, start.steps);
     let first = Start {
         page: Some((&page, 0)),
         ..start
@@ -283,7 +282,7 @@ pub(crate) fn open(
         if chain.len() > MAX_SCRIPT_REDIRECTS + 1 {
             return Err(LoadError::TooManyRedirects(chain));
         }
-        page = crate::frames::Page::new(start.place);
+        page = crate::frames::Page::new(start.place, start.steps);
         let next = Start {
             initiator: Some((&client, &nav)),
             page: Some((&page, 0)),

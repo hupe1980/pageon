@@ -51,6 +51,11 @@ pub struct FrameEntry {
     pub window: Option<Viewport>,
     /// The window of another tab this entry stands for: no document, engine or parent here.
     pub outside: Option<u32>,
+    /// The way to it from the tab's document: for each document, which of the frames it made.
+    /// The history knows it by that, also after the page is loaded again.
+    pub way: Vec<u32>,
+    /// How many frames its document made.
+    pub made: u32,
 }
 
 /// A window a page opens in a new tab.
@@ -252,6 +257,8 @@ impl Frames {
                 before: None,
                 window: None,
                 outside: None,
+                way: Vec::new(),
+                made: 0,
             }],
             mailbox: VecDeque::new(),
             full: false,
@@ -272,9 +279,19 @@ impl Frames {
     }
 
     /// Adds a document; returns its context id.
-    pub fn add(&mut self, entry: FrameEntry) -> u32 {
+    pub fn add(&mut self, mut entry: FrameEntry) -> u32 {
+        if let Some(p) = entry.parent {
+            entry.way = self.next_way(p);
+            self.entries[p as usize].made += 1;
+        }
         self.entries.push(entry);
         u32::try_from(self.entries.len() - 1).unwrap_or(u32::MAX)
+    }
+
+    /// The way to the next frame that the document `parent` makes.
+    pub fn next_way(&self, parent: u32) -> Vec<u32> {
+        let p = &self.entries[parent as usize];
+        p.way.iter().copied().chain([p.made]).collect()
     }
 
     /// The context that stands for the window `id` of another tab.
@@ -296,6 +313,8 @@ impl Frames {
             before: None,
             window: None,
             outside: Some(id),
+            way: Vec::new(),
+            made: 0,
         })
     }
 
@@ -399,6 +418,7 @@ impl Frames {
         self.sources.retain(|(c, _)| *c != context);
         if let Some(e) = self.entries.get_mut(context as usize) {
             e.realm = None;
+            e.made = 0;
         }
     }
 
@@ -615,6 +635,8 @@ pub(crate) fn blank_frame(cx: &mut Cx<'_, '_, '_>, owner: NodeId) -> Option<u32>
             before: None,
             window: None,
             outside: None,
+            way: Vec::new(),
+            made: 0,
         });
         wanted(cx);
         return Some(context);
@@ -681,6 +703,8 @@ pub(crate) fn blank_frame(cx: &mut Cx<'_, '_, '_>, owner: NodeId) -> Option<u32>
         before: None,
         window: None,
         outside: None,
+        way: Vec::new(),
+        made: 0,
     });
     {
         let mut st = realm.st.borrow_mut();
@@ -693,6 +717,15 @@ pub(crate) fn blank_frame(cx: &mut Cx<'_, '_, '_>, owner: NodeId) -> Option<u32>
 /// Tells the page that this document has a frame to load.
 pub(crate) fn wanted(cx: &Cx<'_, '_, '_>) {
     frame_of(cx).0.borrow_mut().wants = true;
+}
+
+/// The history changed: documents in other windows of the tab hear of it.
+pub(crate) fn history_changed(cx: &Cx<'_, '_, '_>) {
+    let frames = cx.st().frame.clone();
+    if let Some((frames, _)) = frames {
+        let mut f = frames.borrow_mut();
+        f.wants |= f.entries.len() > 1;
+    }
 }
 
 /// `node` leaves the document: the page around the scripts ends the frames in it.
@@ -805,12 +838,27 @@ pub(crate) fn save(cx: &mut Cx<'_, '_, '_>, url: &url::Url, name: &str) -> bool 
 /// Most characters kept of the name a link gives a file.
 const MAX_NAME: usize = 255;
 
+/// Whether the document has a user activation now.
+fn by_user(cx: &Cx<'_, '_, '_>) -> bool {
+    let now = {
+        let sh = cx.realm.shared.borrow();
+        sh.now - sh.origin
+    };
+    cx.st().history.activated(now)
+}
+
+/// Whether this is the tab's document.
+pub(crate) fn is_top(cx: &Cx<'_, '_, '_>) -> bool {
+    cx.st().frame.as_ref().is_none_or(|(_, c)| *c == 0)
+}
+
 /// Sends this document to another address (the last request of a task wins).
 pub(crate) fn leave(cx: &mut Cx<'_, '_, '_>, mut request: crate::NavRequest) {
     if cx.st().leaving {
         return;
     }
     request.object = object(cx, &request.url);
+    request.activated = by_user(cx);
     cx.st().navigation = Some(request);
     let (frames, own) = frame_of(cx);
     if own != 0 {
@@ -831,6 +879,7 @@ pub(crate) fn go(cx: &mut Cx<'_, '_, '_>, to: u32, mut request: crate::NavReques
         return;
     }
     request.object = object(cx, &request.url);
+    request.activated = by_user(cx);
     let client = cx.st().client.clone();
     if let Some((windows, id)) = outside(cx, to) {
         let request = Some(request);
@@ -864,12 +913,8 @@ fn may_send(cx: &Cx<'_, '_, '_>, frames: &Frames, own: u32, to: u32) -> Result<(
     if frames.inside(to, own) {
         return Ok(());
     }
-    let now = {
-        let sh = cx.realm.shared.borrow();
-        sh.now - sh.origin
-    };
+    let by_user = by_user(cx);
     let st = cx.st();
-    let by_user = st.history.activated(now);
     let tab = to == 0;
     if let Some(s) = st.client.sandbox
         && !(tab && (s.top || s.top_by_user && by_user))

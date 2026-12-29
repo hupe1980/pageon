@@ -3,6 +3,7 @@
 //! on virtual time, follows the navigation it started, and returns a typed outcome, or a
 //! typed error that says what to do next.
 
+use std::cell::RefCell;
 use std::fmt;
 use std::rc::Rc;
 use std::str::FromStr;
@@ -14,6 +15,7 @@ use pageon_js::windows::{Place, Sent};
 use pageon_js::{Dialog, NavRequest};
 
 use crate::load::{Loaded, Start};
+use crate::steps::{Enter, Steps};
 use crate::{
     Budget, Document, LiveDoc, LoadError, LoadOptions, PageError, RequestEntry, Session, Visibility,
 };
@@ -73,9 +75,9 @@ pub struct Tab<'s, E: Env> {
     cause: Option<pageon_env::Cause>,
     options: LoadOptions,
     pub(crate) doc: Document,
-    history: Vec<Entry>,
-    index: usize,
-    /// The current document's number (entries with it traverse in place).
+    /// The history of the tab, which it shares with the page it shows.
+    steps: Rc<RefCell<Steps>>,
+    /// How many documents the tab loaded.
     doc_seq: u64,
     /// The page's history calls are being applied.
     moving: bool,
@@ -111,7 +113,7 @@ impl<E: Env> fmt::Debug for Tab<'_, E> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("Tab")
             .field("url", &self.doc.final_url)
-            .field("history", &self.history)
+            .field("history", &self.history())
             .finish_non_exhaustive()
     }
 }
@@ -324,12 +326,11 @@ impl<'s, E: Env> Tab<'s, E> {
             n.prefer_markdown = options.prefer_markdown;
             n.take_log();
         }
-        let at = (
-            vec![Rc::new(pageon_js::Place::new(input.to_string(), 1, 0))],
-            0,
-        );
+        let steps = Steps::new(input.to_string());
+        let at = steps.at(&[]);
         let start = Start {
-            history: Some((&at, None)),
+            steps: Some(&steps),
+            history: at.as_ref().map(|at| (at, None)),
             keep: true,
             initiator,
             place: Some(&place),
@@ -367,17 +368,14 @@ impl<'s, E: Env> Tab<'s, E> {
         };
         crate::policy::note_withheld(&mut doc.held, &requests);
         doc.requests = requests;
-        let (mut places, _) = at;
-        let mut first = places.swap_remove(0);
-        Rc::make_mut(&mut first).url.clone_from(&doc.final_url);
+        let steps = history::steps_of(&doc);
         let mut tab = Self {
             session,
             place,
             pending: None,
             cause: None,
             options,
-            history: vec![Entry::new(first)],
-            index: 0,
+            steps,
             doc_seq: 1,
             moving: false,
             doc,
@@ -887,13 +885,10 @@ impl<'s, E: Env> Tab<'s, E> {
 
     /// The history of this tab, and the index of the current entry.
     pub fn history(&self) -> (Vec<String>, usize) {
-        (
-            self.history
-                .iter()
-                .map(|e| self.redact(e.place.url.clone()))
-                .collect(),
-            self.index,
-        )
+        let steps = self.steps.borrow();
+        let urls = steps.all.iter();
+        let urls = urls.map(|s| self.redact(s.root.place.url.clone()));
+        (urls.collect(), steps.index)
     }
 
     /// Every download so far.
@@ -1111,7 +1106,10 @@ impl<'s, E: Env> Tab<'s, E> {
         let (Some(client), Some(page)) = (client, page) else {
             return Err(ActionError::Unsupported("frames without scripts".into()));
         };
-        let request = NavRequest::get(url, true);
+        let request = NavRequest {
+            activated: true,
+            ..NavRequest::get(url, false)
+        };
         self.script_in(0, "navigate frame", move |_, _| {
             let mut tree = page.frames.borrow_mut();
             tree.going.push(pageon_js::frames::Going {

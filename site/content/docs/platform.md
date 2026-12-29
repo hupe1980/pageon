@@ -38,7 +38,7 @@ page tried to use, run `pageon fetch URL --dump errors`.
 | Files | `Blob`, `File`, `FileList`, `FileReader`, file inputs and drop zones (with staged files only), downloads, also of `blob:` and `data:` addresses and links with `download` |
 | Drag and drop | Trusted pointer drags, pointer capture (`setPointerCapture`), HTML drag and drop, `DataTransfer`, `DragEvent` |
 | Clipboard | One clipboard per session, never the host's: copy, cut and paste events with `clipboardData`, `navigator.clipboard.writeText` after a click or key; `readText` is refused, so pages read only what the agent pastes |
-| History | `history.pushState`, `popstate`, fragments (`popstate`, then `hashchange`), `back`/`forward` with saved state; a page's own `back()` happens once the page has come to rest. The Navigation API (`window.navigation`): entries, the `navigate` event with `intercept()`, `navigate()`, `reload()`, `traverseTo()`. A page is told of the agent's `goto`, `back` and `forward`, but cannot cancel them. Frames have no history of their own |
+| History | `history.pushState`, `popstate`, fragments (`popstate`, then `hashchange`), `back`/`forward` with saved state. A tab has one history for its page and all frames in it, so `back` undoes the last move, wherever it was. The Navigation API (`window.navigation`): entries, the `navigate` event with `intercept()`, `navigate()`, `reload()`, `traverseTo()`. A page is told of the agent's `goto`, `back` and `forward`, but cannot cancel them. |
 | Animation and scheduling | CSS animations and transitions show where they end, and `animationstart`, `animationend`, `transitionrun`, `transitionstart` and `transitionend` fire when they would in a browser. Web Animations (`Element.animate`, `getAnimations`, `Animation`, `document.timeline`) and `scheduler.postTask`/`yield` with `TaskController`, on the virtual clock: a 300 ms exit animation finishes without waiting. `startTime` can be assigned, as animation libraries do to start a batch at one instant. Animated styles are not interpolated between keyframes; `commitStyles` writes the end state |
 | Permissions | `navigator.permissions.query` and `Notification.permission`: nothing is ever granted (`prompt`, or `denied` after a request), except `clipboard-write` for the focused page as in browsers |
 | Navigator and screen | `userActivation`, `sendBeacon` (a POST under the session's network policy), `hardwareConcurrency` (8), `pdfViewerEnabled` with the PDF viewer plugin list the HTML standard prescribes, `screen.orientation`, `screenX`/`screenY`. Pages see UTC |
@@ -59,7 +59,7 @@ An inline `<img>` with nonempty `alt` and no source shows a square marker and it
 
 - **Workers and messaging:** shared, service and nested workers, transferring anything but `ArrayBuffer`s and `ImageBitmap`s, `transferControlToOffscreen`.
 - **Storage:** the private file system (`navigator.storage.getDirectory`), storage buckets, `requestStorageAccess`.
-- **Frames:** a history of their own (`back` leaves the page), `loading=lazy` (they load at once).
+- **Frames:** `loading=lazy` (they load at once).
 - **Content security policy:** `style-src`, `font-src`, `media-src`, `frame-ancestors`, `sandbox`, trusted types, the own policy of a worker script, and sending reports. The rest [applies](@/docs/security.md#page-policy).
 - **Editing and clipboard:** IME composition, undo (`historyUndo`), formatting commands, `designMode`, `ClipboardItem`.
 - **Documents:** XSLT, the Navigation API (routers fall back to `history`).

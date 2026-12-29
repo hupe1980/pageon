@@ -893,32 +893,73 @@ impl Engine {
     }
 
     /// The history requests the page made since the last call (applied by the tab).
-    pub fn take_history(&mut self, realm: usize) -> Vec<crate::dom::session::HistoryOp> {
+    pub fn take_history(&mut self, realm: usize) -> Vec<(u64, crate::HistoryOp)> {
         self.realm(realm)
             .map(|r| std::mem::take(&mut r.st.borrow_mut().history.ops))
             .unwrap_or_default()
     }
 
     /// Tells the document where it is in the tab's history.
-    pub fn set_history(&mut self, realm: usize, places: Vec<Rc<crate::Place>>, index: usize) {
-        if let Some(r) = self.realm(realm) {
-            r.st.borrow_mut().history.set(places, index);
+    pub fn set_history(&mut self, realm: usize, at: crate::HistoryAt) {
+        let Some(r) = self.realm(realm) else { return };
+        let gone = {
+            let mut st = r.st.borrow_mut();
+            let mut before = std::mem::take(&mut st.history.places).into_iter();
+            let gone = st.navigation_script.is_some()
+                && before.any(|b| at.places.iter().all(|p| p.id != b.id));
+            st.history.set(at);
+            gone
+        };
+        if gone {
+            let _ = self.input(realm, "dispose", |cx| {
+                crate::dom::navigation::cut(cx);
+                Ok(())
+            });
         }
+    }
+
+    /// Tells a page that the tab does not go to the entry `to`, which it asked for, or that its
+    /// window is gone (`None`).
+    pub fn refuse_history(&mut self, realm: usize, to: Option<String>) {
+        if self
+            .realm(realm)
+            .is_some_and(|r| r.st.borrow().navigation_script.is_some())
+        {
+            let _ = self.input(realm, "navigateerror", |cx| {
+                crate::dom::navigation::refuse(cx, to);
+                Ok(())
+            });
+        }
+    }
+
+    /// Whether the document of a frame may send the tab through its history: a sandbox needs the
+    /// flag that lets it send the tab elsewhere.
+    pub fn may_move_tab(&self, realm: usize) -> bool {
+        let by_user = self.activated(realm);
+        self.realm(realm).is_some_and(|r| {
+            let sandbox = r.st.borrow().client.sandbox;
+            sandbox.is_none_or(|s| s.top || s.top_by_user && by_user)
+        })
+    }
+
+    /// Whether the page has a user activation now.
+    pub fn activated(&self, realm: usize) -> bool {
+        self.realm(realm).is_some_and(|r| {
+            let now = {
+                let sh = r.shared.borrow();
+                sh.now - sh.origin
+            };
+            r.st.borrow().history.activated(now)
+        })
     }
 
     /// Tells a new document, before its scripts run, where in the tab's history it is and how
     /// the tab came to it.
-    pub fn arrive(
-        &mut self,
-        realm: usize,
-        at: &(Vec<Rc<crate::Place>>, usize),
-        by: Option<crate::Arrival>,
-    ) {
+    pub fn arrive(&mut self, realm: usize, mut at: crate::HistoryAt, by: Option<crate::Arrival>) {
         if let Some(r) = self.realm(realm) {
             let mut st = r.st.borrow_mut();
-            let mut places = at.0.clone();
-            Rc::make_mut(&mut places[at.1]).url = st.url.clone();
-            st.history.set(places, at.1);
+            Rc::make_mut(&mut at.places[at.index]).url = st.url.clone();
+            st.history.set(at);
             st.history.arrival = by;
         }
     }
@@ -937,16 +978,10 @@ impl Engine {
     /// Moves the document to one of its own history entries: URL, state, `popstate` and
     /// (fragment change) `hashchange`, then the entry's viewport scroll if given
     /// (`scrollRestoration` `auto`), after the page re-rendered for it.
-    pub fn restore_history(
-        &mut self,
-        realm: usize,
-        places: Vec<Rc<crate::Place>>,
-        index: usize,
-        scroll: (f64, f64),
-    ) {
+    pub fn restore_history(&mut self, realm: usize, at: crate::HistoryAt, scroll: (f64, f64)) {
         let _ = self.input(realm, "popstate", |cx| {
             cx.st().history.scroll = Some(scroll);
-            crate::dom::session::restore(cx, places, index)?;
+            crate::dom::session::restore(cx, at)?;
             // What takes the move over scrolls when it is done.
             let manual = cx.st().history.manual_scroll;
             if !manual && !crate::dom::navigation::scrolls(cx) {

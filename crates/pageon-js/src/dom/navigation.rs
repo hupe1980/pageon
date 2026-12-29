@@ -118,6 +118,18 @@ pub(crate) fn moved(cx: &mut Cx<'_, '_, '_>, kind: &'static str) {
     tell(cx, vec![Out::Str("moved".into()), Out::Str(kind.into())]);
 }
 
+/// Entries went because another document of the tab moved.
+pub(crate) fn cut(cx: &mut Cx<'_, '_, '_>) {
+    tell(cx, vec![Out::Str("cut".into())]);
+}
+
+/// The tab does not go to the entry `to` that the page asked for; `None`: its window is gone, and
+/// with it whatever is under way.
+pub(crate) fn refuse(cx: &mut Cx<'_, '_, '_>, to: Option<String>) {
+    let to = to.map_or(Out::Null, Out::Str);
+    tell(cx, vec![Out::Str("refuse".into()), to]);
+}
+
 /// Whether the script side scrolls to where the page was, after the page's handlers ran.
 pub(crate) fn scrolls(cx: &mut Cx<'_, '_, '_>) -> bool {
     tell(cx, vec![Out::Str("scrolls".into())]).unwrap_or(false)
@@ -211,7 +223,7 @@ pub(crate) fn traverse(cx: &mut Cx<'_, '_, '_>, i: usize, forced: bool) -> bool 
         same,
         hash,
         to: Some(i),
-        cancelable: same && !forced,
+        cancelable: same && !forced && crate::frames::is_top(cx),
         user: forced,
         ..Ask::by("traverse", &to.url, &By::default())
     };
@@ -233,7 +245,8 @@ pub(crate) fn traverse(cx: &mut Cx<'_, '_, '_>, i: usize, forced: bool) -> bool 
 fn near(cx: &Cx<'_, '_, '_>) -> std::ops::Range<usize> {
     let st = cx.st();
     let h = &st.history;
-    if st.origin == "null" || st.url == "about:blank" {
+    // The empty document that a window has before its first address has no entries.
+    if st.origin == "null" || st.url == "about:blank" && h.arrival.is_none() {
         return 0..0;
     }
     let ours = |p: &std::rc::Rc<Place>| {
@@ -330,13 +343,14 @@ crate::indexeddb::host! {
     /// `setState(value)`: gives the current entry a state.
     host_set_state "setState" |cx, args| {
         let state = given(cx, args.get(0))?;
+        let n = crate::dom::session::op_number(cx);
         let mut st = cx.st();
         let h = &mut st.history;
         let i = h.index;
         let place = std::rc::Rc::make_mut(&mut h.places[i]);
         place.shared = state;
         let place = h.places[i].clone();
-        h.ops.push(HistoryOp::Replace(place));
+        h.ops.push((n, HistoryOp::Replace(place)));
         Ok(Out::Undefined)
     }
     /// `resolve(url)`: the absolute address, or `null`.
@@ -377,7 +391,9 @@ crate::indexeddb::host! {
     host_go "go" |cx, args| {
         let to = Some(cv::string(cx, args.get(0))?);
         let asked = args.get(1).is_true();
-        cx.st().history.ops.push(HistoryOp::Traverse { delta: 0, to, asked });
+        let n = crate::dom::session::op_number(cx);
+        cx.st().history.ops.push((n, HistoryOp::Traverse { delta: 0, to, asked }));
+        crate::frames::wanted(cx);
         Ok(Out::Undefined)
     }
     /// `commit(url, replace, state)`: the address of what the page took over.

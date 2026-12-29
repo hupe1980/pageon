@@ -72,6 +72,7 @@ All notable changes to this project are documented here. The format follows
 - `--save-state` works with `pageon mcp --http`.
 - "Export" buttons work: a file that a page makes itself and saves through a link with `download` (`blob:`, `data:`) is a download, with the name the page gives it. Before, the click ended in "the blob: scheme is not supported".
 - A page or PDF that a page makes and opens in a window or in its place (`window.open(URL.createObjectURL(…))`) opens.
+- Frames have a place in the history: after a link in a frame, `back` returns the frame to its page and leaves the page around it as it is. `history` and `navigation` work in frames, and a page that is loaded again has its frames where they were. Steps that frames make by themselves are skipped.
 - `window.navigation`, the Navigation API of all major browsers since January 2026. Pages that route with `navigate` and `intercept()` change in place. The agent's `back` and `forward` tell the page, which cannot cancel them.
 - Pages hear that they are left: `beforeunload`, `pagehide` and `visibilitychange` fire as in Chrome 160, also when a tab closes and for frames, so drafts that a page saves at the last moment are there when the agent returns and in the saved state. `unload` does not fire, as in Chrome.
 - An outcome says when the page left behind warned of unsaved changes.
@@ -116,7 +117,7 @@ All notable changes to this project are documented here. The format follows
 ### Fixed
 
 - `back` after a jump to a `#fragment` returns to the place in the page from before the jump. Before, it stayed.
-- What a page loads after its own `history.back()` is waited for.
+- A page's own `history.back()` happens as soon as its script is done, not when the page has come to rest, and what the page loads for it is waited for.
 - A reload keeps `history.state` and its entry, and `performance` tells a reload and a return from a new visit. Following a link to the current address adds no entry.
 - `history.replaceState` with a typed secret in the address no longer shows the secret in the tab's history.
 - `browser_view` with `kind: data` keeps to `--budget`. Before, it always had 4,000 tokens.

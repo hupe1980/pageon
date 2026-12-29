@@ -382,6 +382,9 @@ pub struct NavRequest {
     pub reload: bool,
     /// The state for `navigation` that the new entry gets.
     pub shared: Option<crate::dom::session::State>,
+    /// The page that asked had a user activation: the agent's `back` returns to what was shown
+    /// before.
+    pub activated: bool,
 }
 
 impl NavRequest {
@@ -397,6 +400,7 @@ impl NavRequest {
             object: None,
             reload: false,
             shared: None,
+            activated: false,
         }
     }
 }
@@ -1119,6 +1123,8 @@ pub struct Shared {
     pub mail: BTreeMap<Due, Mail>,
     /// Too many messages wait, and the page was told once.
     pub mail_full: bool,
+    /// How many changes of the history the documents asked for: their order.
+    pub history_ops: u64,
     /// The nesting of timers set now: that of the running timer, plus one.
     pub nesting: u8,
     /// The session clipboard, as this page holds it.

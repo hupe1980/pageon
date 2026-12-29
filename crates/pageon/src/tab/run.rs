@@ -239,7 +239,7 @@ impl<'s, E: Env> Tab<'s, E> {
                     })?;
                 let nav = NavRequest::get(d.url.clone(), false);
                 let before = self.downloads.len();
-                self.navigate_with(None, &nav, History::Push, out, Some(&d))?;
+                self.navigate_with(None, &nav, USER, out, Some(&d))?;
                 if self.downloads.len() > before {
                     // Not a type pageon reads: it stays a download (dropped again here).
                     self.downloads.truncate(before);
@@ -253,30 +253,14 @@ impl<'s, E: Env> Tab<'s, E> {
             }
             Action::Goto(url) => {
                 let nav = NavRequest::get(url.clone(), false);
-                self.navigate(None, &nav, History::Push, out)
+                self.navigate(None, &nav, USER, out)
             }
             Action::Back | Action::Forward => {
                 let back = *action == Action::Back;
-                let step = |i: usize| -> Option<usize> {
-                    if back {
-                        i.checked_sub(1)
-                    } else {
-                        Some(i + 1).filter(|&j| j < self.history.len())
-                    }
-                };
-                // Entries the page added without a user activation are skipped, so a page
-                // cannot hold the agent (Chrome's history-manipulation intervention).
-                let mut next = step(self.index);
-                while let Some(i) = next
-                    && self.history[i].skippable
-                    && let Some(j) = step(i)
-                {
-                    next = Some(j);
-                }
-                let Some(i) = next else {
+                let Some(i) = self.next_step(back) else {
                     return Err(ActionError::NoHistory(action.to_string()));
                 };
-                self.traverse_to(i, By::Agent, out)
+                self.traverse_to(i, out)
             }
             Action::Resize(window) => {
                 self.options.viewport = *window;
@@ -961,12 +945,7 @@ impl<'s, E: Env> Tab<'s, E> {
         if !blocked.is_empty() {
             self.report_invalid(frame, blocked, out);
         }
-        if frame == 0 {
-            self.apply_history(out);
-        } else {
-            // Frames have no session history of their own here: their requests are dropped.
-            let _ = live.engine.borrow_mut().take_history(live.realm);
-        }
+        self.apply_history(out);
         // Where a frame sent the tab, or its own document asked to go.
         if frame != 0 {
             nav = self

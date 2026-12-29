@@ -174,8 +174,9 @@ take part like native ones.
 
 `back` and `forward` move through the tab's history like a browser's buttons: within a
 single-page app they stay in the page (the app gets `popstate`), elsewhere they load the page
-with its saved state. Entries a page added without a click or key from you are skipped, as in
-Chrome, so a page cannot trap the agent with `history.pushState`.
+with its saved state. After a link in a frame, `back` returns only the frame. Entries a page
+added without a click or key from you are skipped, as in Chrome, so a page cannot trap the
+agent with `history.pushState`.
 
 ## Expectations
 

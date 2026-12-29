@@ -10,6 +10,7 @@ use pageon_env::Env;
 use pageon_net::{Client, Dest, FetchRequest, Net};
 use url::Url;
 
+use crate::steps::{Enter, Steps};
 use crate::{Document, LoadOptions};
 
 /// A page's frames: the tree its engines share (who embeds whom, origins, mailbox) and its
@@ -22,6 +23,14 @@ pub(crate) struct Page {
     pub(crate) downloads: RefCell<Vec<crate::Download>>,
     /// How many more there were than are kept.
     pub(crate) downloads_more: std::cell::Cell<usize>,
+    /// The history of the tab, which the page's frames move in.
+    pub(crate) steps: Rc<RefCell<Steps>>,
+    /// The step whose document the tab has to load.
+    pub(crate) leaves_for: std::cell::Cell<Option<usize>>,
+    /// Addresses that changed without a load, until the tab tells of them.
+    pub(crate) changes: RefCell<Vec<crate::moves::Changed>>,
+    /// What frames showed that load another entry of theirs, by the way to them.
+    pub(crate) came_from: RefCell<std::collections::BTreeMap<Vec<u32>, Rc<pageon_js::Place>>>,
     /// How many frame documents were loaded so far.
     loads: std::cell::Cell<u32>,
 }
@@ -46,7 +55,7 @@ pub(crate) type Ends = std::collections::BTreeMap<u64, f64>;
 
 impl Page {
     /// A page whose top-level document is being loaded.
-    pub(crate) fn new(place: Option<&pageon_js::windows::Place>) -> Self {
+    pub(crate) fn new(place: Option<&pageon_js::windows::Place>, steps: Option<&Steps>) -> Self {
         let frames = pageon_js::frames::Frames::new("null");
         {
             let mut f = frames.borrow_mut();
@@ -58,6 +67,10 @@ impl Page {
             engines: RefCell::default(),
             downloads: RefCell::default(),
             downloads_more: std::cell::Cell::default(),
+            steps: Rc::new(RefCell::new(steps.cloned().unwrap_or_default())),
+            leaves_for: std::cell::Cell::default(),
+            changes: RefCell::default(),
+            came_from: RefCell::default(),
             loads: std::cell::Cell::default(),
         }
     }
@@ -292,8 +305,10 @@ impl Page {
         };
         doc.frames.retain(|f| !gone.contains(&f.context));
         for context in gone {
+            self.each(context, |e, realm| e.refuse_history(realm, None));
             self.leave(context, env);
             if let Some(e) = self.frames.borrow_mut().entries.get_mut(context as usize) {
+                self.steps.borrow_mut().remove(&e.way);
                 e.parent = None;
                 e.owner = None;
                 e.name.clear();
@@ -371,7 +386,36 @@ impl Page {
             before: None,
             window: Some(window),
             outside: None,
+            way: Vec::new(),
+            made: 0,
         })
+    }
+
+    /// The way to the window `context` from the tab's document.
+    pub(crate) fn way(&self, context: u32) -> Vec<u32> {
+        let f = self.frames.borrow();
+        let e = f.entries.get(context as usize);
+        e.map(|e| e.way.clone()).unwrap_or_default()
+    }
+
+    /// The ways to all frames that are there.
+    pub(crate) fn ways(&self) -> Vec<Vec<u32>> {
+        let f = self.frames.borrow();
+        let there = f.entries.iter().filter(|e| e.parent.is_some());
+        there.map(|e| e.way.clone()).collect()
+    }
+
+    /// The way to the frame of an `<iframe>`, also before it has a window.
+    fn way_to(&self, owner: NodeId, parent: u32) -> Vec<u32> {
+        let c = self.context_of(parent, owner);
+        let f = self.frames.borrow();
+        c.map_or_else(|| f.next_way(parent), |c| f.entries[c as usize].way.clone())
+    }
+
+    /// The number of the next document that loads in a frame, among all of the tab.
+    fn next_doc(&self) -> u64 {
+        let top = self.steps.borrow().root().place.doc;
+        1 << 47 | (top & 0x7f_ffff) << 24 | u64::from(self.loads.get() + 1)
     }
 
     /// Where a frame sends the tab, if one does.
@@ -797,7 +841,7 @@ fn load_new(doc: &mut Document, around: &Around, all: &mut usize, loading: Loadi
         let frame = if *all > MAX_FRAMES {
             Some(Err("frame limit"))
         } else {
-            load_one(doc, owner, around, None, loading).map(Ok)
+            load_one(doc, owner, around, None, true, loading).map(Ok)
         };
         let frame = frame.map(|f| {
             f.unwrap_or_else(|why| {
@@ -905,6 +949,7 @@ fn load_one(
     owner: NodeId,
     around: &Around,
     by: Option<&By>,
+    first: bool,
     loading: Loading<'_>,
 ) -> Option<Frame> {
     let Loading {
@@ -913,7 +958,8 @@ fn load_one(
         options,
         page,
     } = loading;
-    let url = by.map_or_else(|| address(doc, owner, around), |(_, r)| r.url.clone());
+    let mut url = by.map_or_else(|| address(doc, owner, around), |(_, r)| r.url.clone());
+    let move_ = page.map(|p| Move::new(doc, owner, around, by, first, p, &mut url));
     if around.depth > MAX_DEPTH {
         let why = "frame nesting limit";
         return Some(Frame::failed(owner, url, &around.origin, why));
@@ -968,6 +1014,9 @@ fn load_one(
         page: page.zip(context),
         sandbox: sandbox.as_deref(),
         delegate_tools,
+        history: move_
+            .as_ref()
+            .and_then(|m| Some((m.at.as_ref()?, m.arrival.as_ref()))),
         commit: Some(&commit),
         ..Default::default()
     };
@@ -1044,9 +1093,12 @@ fn load_one(
         }
     };
     frame.context = context.unwrap_or(0);
-    if let Some(p) = page {
+    if let (Some(p), Some(m)) = (page, move_) {
         p.loads.set(p.loads.get() + 1);
         frame.load = p.loads.get();
+        let mut steps = m.steps;
+        steps.landed(&m.way, &frame.url);
+        *p.steps.borrow_mut() = steps;
     }
     if let (Some(p), Some(c)) = (page, context)
         && let Some(e) = p.frames.borrow_mut().entries.get_mut(c as usize)
@@ -1054,6 +1106,88 @@ fn load_one(
         e.origin.clone_from(&frame.origin);
     }
     Some(frame)
+}
+
+/// What a load in a frame does to the history.
+struct Move {
+    way: Vec<u32>,
+    /// The history once the document is there.
+    steps: Steps,
+    /// Where the new document is in it.
+    at: Option<pageon_js::HistoryAt>,
+    arrival: Option<pageon_js::Arrival>,
+}
+
+impl Move {
+    /// Sets `url` to where the frame was, for one that comes back with its page.
+    fn new(
+        doc: &Document,
+        owner: NodeId,
+        around: &Around,
+        by: Option<&By>,
+        first: bool,
+        page: &Page,
+        url: &mut String,
+    ) -> Self {
+        let way = page.way_to(owner, around.context);
+        let steps = page.steps.borrow();
+        let named = address(doc, owner, around);
+        let node = steps.node(&way);
+        // Before its first load is over, a frame moves on without a step, as does an empty one.
+        let early = || {
+            let f = doc.frames.iter().find(|f| f.owner == owner);
+            f.is_none_or(|f| !f.told)
+        };
+        let mode = match (node, by) {
+            // A `blob:` address may stand for nothing by now.
+            (Some(n), _) if first && *n.named == *named && !n.place.url.starts_with("blob:") => {
+                url.clone_from(&n.place.url);
+                Enter::Keep
+            }
+            (None, _) => Enter::First,
+            _ if first => Enter::First,
+            (_, Some((_, r))) if r.reload => Enter::Keep,
+            (Some(n), _)
+                if early()
+                    || by.is_some_and(|(_, r)| r.replace)
+                    || n.place.url == "about:blank"
+                    || by.is_none() && n.place.url == *url =>
+            {
+                Enter::Replace
+            }
+            _ => Enter::Push {
+                activated: by.map_or_else(
+                    || {
+                        let live = doc.live.as_ref();
+                        live.is_some_and(|l| l.engine.borrow().activated(l.realm))
+                    },
+                    |(_, r)| r.activated,
+                ),
+            },
+        };
+        let from = page.came_from.borrow_mut().remove(&way);
+        let traverses = from.is_some();
+        let from = from.or_else(|| Some(node.filter(|_| !first)?.place.clone()));
+        let arrival = from.map(|from| pageon_js::Arrival {
+            from,
+            kind: match mode {
+                _ if traverses => "traverse",
+                Enter::Push { .. } => "push",
+                Enter::Keep => "reload",
+                _ => "replace",
+            },
+        });
+        let mut next = steps.next(&way, mode, page.next_doc(), url, &named);
+        if let Some(state) = by.and_then(|(_, r)| r.shared.as_ref()) {
+            next.share(&way, state);
+        }
+        Self {
+            at: next.at(&way),
+            steps: next,
+            arrival,
+            way,
+        }
+    }
 }
 
 /// Where a frame of the page is asked to go: where a document sent it, or the address its
@@ -1111,6 +1245,10 @@ pub(crate) fn run(
                 went.tab = Some(by);
                 break;
             }
+            let moved = page.apply_history(root);
+            if page.leaves_for.get().is_some() {
+                break;
+            }
             let mut any = false;
             for (path, ask) in page.asks(root) {
                 // The one after the last is refused, and told once.
@@ -1128,8 +1266,14 @@ pub(crate) fn run(
             any |= load_new(root, &around, &mut count(root), loading);
             if any {
                 join(root, page, env, net, options);
+                page.sync_history(root);
                 fire_loads(root);
                 page.more(&mut ends, with_frames);
+                continue;
+            }
+            // What the page does for a move, such as loading the earlier view, is waited for.
+            if moved {
+                page.more(&mut ends, window);
                 continue;
             }
         }
@@ -1182,12 +1326,13 @@ fn load_again(
     };
     if let (Some((_, r)), Some(live)) = (&by, f.document().and_then(|d| d.live.clone()))
         && r.method == "GET"
+        && !r.reload
         && live.engine.borrow_mut().go_within(live.realm, &r.url)
     {
         return false;
     }
     let (owner, mut from) = (f.owner, f.url.clone());
-    let Some(frame) = load_one(doc, owner, &around, by.as_ref(), loading) else {
+    let Some(frame) = load_one(doc, owner, &around, by.as_ref(), false, loading) else {
         return false;
     };
     // One that went on more than once is told once.
