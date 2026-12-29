@@ -542,6 +542,17 @@ pub(crate) fn fetch(
     options: LoadOptions,
     start: Start<'_>,
 ) -> Result<Loaded, LoadError> {
+    // The page's scripts may wait for answers.
+    pageon_js::within(env, || fetch_now(input, env, net, options, start))
+}
+
+fn fetch_now(
+    input: &str,
+    env: &dyn Env,
+    net: &Rc<RefCell<Net>>,
+    options: LoadOptions,
+    start: Start<'_>,
+) -> Result<Loaded, LoadError> {
     let started = env.now_ms()?;
     // A frame has addresses a tab does not take (`data:`, `blob:`).
     let url = match url::Url::parse(input) {

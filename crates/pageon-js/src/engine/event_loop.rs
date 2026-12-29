@@ -122,6 +122,10 @@ impl Engine {
     /// message becomes a task when no other work is due. After a send, the
     /// engine waits up to one second for a first reply. Replay skips the wait.
     pub fn settle(&mut self, window_ms: f64, env: &dyn pageon_env::Env) -> Settled {
+        crate::within(env, || self.settle_within(window_ms, env))
+    }
+
+    fn settle_within(&mut self, window_ms: f64, env: &dyn pageon_env::Env) -> Settled {
         let start = self.shared.borrow().now;
         if let Some(frames) = self.frame_tree() {
             let resized: Vec<_> = self

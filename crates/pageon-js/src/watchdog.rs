@@ -30,6 +30,8 @@ pub fn forked() {
 /// with the low bit set once the watchdog has ended that task.
 struct Shared {
     state: AtomicU64,
+    /// The task waits for the network: its time stands still.
+    held: AtomicBool,
     /// The watchdog is parked, or about to park.
     parked: AtomicBool,
     /// Held by the watchdog from deciding to end a task until V8 has been told.
@@ -44,6 +46,26 @@ pub(crate) struct Watchdog {
     forks: u64,
 }
 
+/// Lets the running task wait for something without using up its time.
+#[derive(Clone)]
+pub(crate) struct Holder(Arc<Shared>);
+
+/// While it lives, the time of the running task stands still.
+pub(crate) struct Held(Arc<Shared>);
+
+impl Holder {
+    pub(crate) fn hold(&self) -> Held {
+        self.0.held.store(true, SeqCst);
+        Held(self.0.clone())
+    }
+}
+
+impl Drop for Held {
+    fn drop(&mut self) {
+        self.0.held.store(false, SeqCst);
+    }
+}
+
 /// An armed task: what [`Watchdog::disarm`] takes back.
 pub(crate) struct Armed(u64);
 
@@ -54,6 +76,7 @@ impl Watchdog {
         let slice = limit / LOOKS;
         let shared = Arc::new(Shared {
             state: AtomicU64::new(IDLE),
+            held: AtomicBool::new(false),
             parked: AtomicBool::new(false),
             ending: Mutex::new(()),
         });
@@ -75,6 +98,11 @@ impl Watchdog {
     /// forgotten, not dropped: there is no thread to wake.
     pub(crate) fn alive(&self) -> bool {
         self.forks == FORKS.load(SeqCst)
+    }
+
+    /// What holds the time of its tasks.
+    pub(crate) fn holder(&self) -> Holder {
+        Holder(self.shared.clone())
     }
 
     /// Arms the limit for a task that starts now. One task at a time: tasks do not nest.
@@ -124,7 +152,7 @@ fn watch(shared: &Shared, slice: Duration, end: &impl Fn()) {
             continue;
         }
         if state == seen {
-            looks += 1;
+            looks += u32::from(!shared.held.load(SeqCst));
         } else {
             (seen, looks) = (state, 0);
         }
@@ -182,6 +210,18 @@ mod tests {
             assert!(!w.disarm(armed));
         }
         assert_eq!(ended.load(SeqCst), 0);
+    }
+
+    #[test]
+    fn time_a_task_waits_does_not_count() {
+        let (mut w, ended) = counting(100);
+        let armed = w.arm();
+        let held = w.holder().hold();
+        std::thread::sleep(Duration::from_millis(400));
+        drop(held);
+        assert_eq!(ended.load(SeqCst), 0);
+        std::thread::sleep(Duration::from_millis(400));
+        assert!(w.disarm(armed));
     }
 
     #[test]

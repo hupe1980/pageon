@@ -54,7 +54,7 @@ All notable changes to this project are documented here. The format follows
 - `caches` (`Cache`, `CacheStorage`) in memory, as long as the document lives. Discord waited for it without end.
 - `cssRules`, `insertRule` and `deleteRule` of `@media`, `@supports`, `@container`, `@layer` and `@keyframes` rules, at any depth, and the interface of each kind of rule. CSS-in-JS libraries (Stitches) build their styles with them.
 - Customized built-in elements: `customElements.define(name, class, {extends: 'a'})`, `<a is="…">` and `createElement('a', {is})`.
-- `importScripts` with an address that a worker computes while it starts.
+- Synchronous `XMLHttpRequest`, and `importScripts` at any time in a worker's life, as Outlook uses it. One task waits for at most 500 answers, and waiting does not count to its time limit.
 - `new Audio()` and `style['background-image']`.
 - A module worker from a `blob:` address starts when `worker-src` allows it. Before, `script-src` had to allow it too.
 - `insertRule` refuses text that is no rule, and closes a block that is left open.

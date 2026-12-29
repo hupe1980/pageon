@@ -890,11 +890,6 @@ pub struct State {
     pub remote: HashMap<(u32, u32, &'static str), v8::Global<v8::Object>>,
     /// A worker that ended (`terminate`, `close`): no further task runs in it.
     pub closed: bool,
-    /// The scripts a worker's `importScripts` may run, loaded when it started (URL → text).
-    /// `None`: it did not load.
-    pub imports: HashMap<String, Option<String>>,
-    /// Set while a worker's script runs first: the scripts it asked for that are not loaded.
-    pub wanted_imports: Option<Vec<String>>,
 }
 
 impl State {
@@ -1061,6 +1056,8 @@ pub struct Shared {
     pub now: f64,
     /// Times the running task's scripts read the clock ([`Shared::read_clock`]).
     pub clock_reads: u32,
+    /// Requests the running task waited for.
+    pub waited: u32,
     /// The time origin (`performance.timeOrigin`).
     pub origin: f64,
     /// xorshift64* state for `Math.random`.

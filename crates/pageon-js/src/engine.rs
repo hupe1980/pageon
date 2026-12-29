@@ -100,6 +100,8 @@ pub struct Settled {
 
 thread_local! {
     static CURRENT: RefCell<Option<(v8::IsolateHandle, std::rc::Rc<std::cell::Cell<bool>>)>> = const { RefCell::new(None) };
+    /// What holds the time of the running task.
+    static HOLDER: RefCell<Option<crate::watchdog::Holder>> = const { RefCell::new(None) };
     /// Rejected promises without a handler, reported after the task's microtask checkpoint
     /// unless a handler is added by then.
     static REJECTED: RefCell<Vec<Rejected>> = const { RefCell::new(Vec::new()) };
@@ -153,6 +155,11 @@ extern "C" fn promise_rejected(msg: v8::PromiseRejectMessage) {
             _ => {}
         }
     }));
+}
+
+/// Holds the time of the running task while it waits for the network.
+pub(crate) fn hold() -> Option<crate::watchdog::Held> {
+    HOLDER.with(|h| h.borrow().as_ref().map(crate::watchdog::Holder::hold))
 }
 
 /// Called by V8 near the heap limit: ends the running script and grants headroom so it can
@@ -604,7 +611,11 @@ impl Engine {
             })
             .unwrap_or_else(|e| panic!("cannot start the watchdog thread: {e}"))
         });
-        self.shared.borrow_mut().clock_reads = 0;
+        {
+            let mut sh = self.shared.borrow_mut();
+            (sh.clock_reads, sh.waited) = (0, 0);
+        }
+        HOLDER.with(|h| *h.borrow_mut() = Some(watchdog.holder()));
         let armed = watchdog.arm();
         let r = f(self);
         self.adopt();

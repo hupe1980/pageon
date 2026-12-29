@@ -107,6 +107,8 @@ pub struct XhrData {
     object: Option<(Value, Option<Obj>)>,
     with_credentials: bool,
     timeout: u32,
+    /// `send` waits for the answer.
+    sync: bool,
     /// Counts `open()`, `abort()` and timeouts: an answer to an earlier request finds
     /// another number and does nothing.
     generation: u32,
@@ -1318,7 +1320,7 @@ pub mod progress_event {
     }
 }
 
-/// `XMLHttpRequest` (asynchronous; a synchronous `open` is refused and reported).
+/// `XMLHttpRequest`.
 pub mod xml_http_request {
     use super::*;
 
@@ -1332,6 +1334,18 @@ pub mod xml_http_request {
             Some(Slot::Xhr(x)) => f(x),
             _ => Err(illegal()),
         }
+    }
+
+    fn of_document(cx: &Cx<'_, '_, '_>) -> bool {
+        cx.realm.worker.is_none()
+    }
+
+    /// A document that waits for its answer has neither `timeout` nor `responseType`.
+    fn waits() -> Error {
+        Error::dom(
+            "InvalidAccessError",
+            "Synchronous requests from a document must not set a timeout or a response type.",
+        )
     }
 
     fn state_change(cx: &mut Cx<'_, '_, '_>, id: u32, state: u16) -> R<()> {
@@ -1444,16 +1458,14 @@ pub mod xml_http_request {
         })?;
         let u = parse_url(cx, &url)
             .ok_or_else(|| Error::dom("SyntaxError", format!("Invalid URL {url:?}")))?;
-        if is_async == Some(false) {
-            cx.realm.shared.borrow_mut().error(
-                crate::PageErrorKind::Unsupported,
-                "synchronous XMLHttpRequest is not supported",
-                u.as_str(),
-            );
-            return Err(Error::dom(
-                "InvalidAccessError",
-                "Synchronous XMLHttpRequest is not supported.",
-            ));
+        let sync = is_async == Some(false);
+        if sync
+            && of_document(cx)
+            && with(cx, this, |x| {
+                Ok(x.timeout > 0 || !x.response_type.is_empty())
+            })?
+        {
+            return Err(waits());
         }
         let id = this.slab()?;
         stop(cx, id)?;
@@ -1472,6 +1484,7 @@ pub mod xml_http_request {
                 timeout: keep.2,
                 mime: keep.3,
                 generation: x.generation,
+                sync,
                 ..XhrData::default()
             };
             Ok(())
@@ -1512,7 +1525,11 @@ pub mod xml_http_request {
     }
 
     pub fn set_timeout(cx: &mut Cx<'_, '_, '_>, this: Obj, v: u32) -> R<()> {
+        let doc = of_document(cx);
         with(cx, this, |x| {
+            if doc && x.sync {
+                return Err(waits());
+            }
             x.timeout = v;
             Ok(())
         })?;
@@ -1554,7 +1571,7 @@ pub mod xml_http_request {
             ))
         })?;
         let url = url.ok_or_else(illegal)?;
-        if !count_request(cx) {
+        if !with(cx, this, |x| Ok(x.sync))? && !count_request(cx) {
             return Err(Error::dom(
                 "NetworkError",
                 "Failed to execute 'send' on 'XMLHttpRequest': this document made too many requests.",
@@ -1597,6 +1614,21 @@ pub mod xml_http_request {
             x.in_flight = Some((now, 0));
             Ok(x.generation)
         })?;
+        if with(cx, this, |x| Ok(x.sync))? {
+            let result = crate::waited::fetch(cx, req);
+            if result.is_err() {
+                stop(cx, id)?;
+                with(cx, this, |x| {
+                    (x.state, x.sent, x.failed) = (4, false, true);
+                    Ok(())
+                })?;
+                return Err(Error::dom(
+                    "NetworkError",
+                    "Failed to execute 'send' on 'XMLHttpRequest': Failed to load the resource.",
+                ));
+            }
+            return finish(cx, id, generation, result);
+        }
         queue(cx, req, Done::Xhr { id, generation });
         start_timer(cx, id)?;
         progress(cx, id, "loadstart", 0.0, 0.0)
@@ -1623,7 +1655,13 @@ pub mod xml_http_request {
             x.response = Some(f);
             Ok(())
         })?;
-        for (state, events) in [(2, &[][..]), (3, &["progress"]), (4, &["load", "loadend"])] {
+        let steps = [(2, &[][..]), (3, &["progress"]), (4, &["load", "loadend"])];
+        let first = if with_id(cx, id, |x| Ok(x.sync))? {
+            2
+        } else {
+            0
+        };
+        for (state, events) in steps.into_iter().skip(first) {
             if state == 4 {
                 let timer = with_id(cx, id, |x| {
                     x.sent = false;
@@ -1751,7 +1789,11 @@ pub mod xml_http_request {
         ) {
             return Ok(());
         }
+        let doc = of_document(cx);
         with(cx, this, |x| {
+            if doc && x.sync {
+                return Err(waits());
+            }
             if x.state >= 3 {
                 return Err(Error::dom(
                     "InvalidStateError",

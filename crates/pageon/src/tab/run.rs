@@ -51,6 +51,11 @@ impl<'s, E: Env> Tab<'s, E> {
         action: Action,
         person: bool,
     ) -> Result<Outcome, ActionError> {
+        let env = self.session.env();
+        pageon_js::within(env, || self.act_now(action, person))
+    }
+
+    fn act_now(&mut self, action: Action, person: bool) -> Result<Outcome, ActionError> {
         if action.activates() {
             self.session.env().note(pageon_env::Note::Acted);
         }

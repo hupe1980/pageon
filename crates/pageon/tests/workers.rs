@@ -229,8 +229,7 @@ fn heard(worker: &str, rest: Vec<pageon_env::Exchange>) -> String {
     text_of(&doc, "out").trim().to_owned()
 }
 
-/// Addresses a worker computes are known only when it runs: it starts over with them, and what
-/// the ended runs sent is not heard.
+/// Addresses a worker computes are known only when it runs.
 #[test]
 fn a_starting_worker_imports_what_it_computes() {
     let got = heard(
@@ -254,7 +253,7 @@ fn a_starting_worker_imports_what_it_computes() {
 
 /// [SR-003]
 #[test]
-fn a_worker_does_not_start_over_without_end() {
+fn a_worker_does_not_import_without_end() {
     let more: Vec<_> = (0..64)
         .map(|i| js(&format!("https://w.test/{i}.js"), "n++;"))
         .collect();

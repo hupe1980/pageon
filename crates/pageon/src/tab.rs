@@ -1059,7 +1059,7 @@ impl<'s, E: Env> Tab<'s, E> {
         let errors = self.frame_errors(frame);
         let value = {
             let mut engine = live.engine.borrow_mut();
-            f(&mut engine, live.realm)
+            pageon_js::within(self.session.env(), || f(&mut engine, live.realm))
         };
         let result = self.after_within(frame, &live, errors, &mut out, 0.0);
         self.take_requests(&mut out);

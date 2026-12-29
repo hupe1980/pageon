@@ -508,8 +508,6 @@ pub(crate) fn new_realm(
             frame: None,
             remote: Default::default(),
             closed: false,
-            imports: Default::default(),
-            wanted_imports: None,
         }),
         templates,
         shared,

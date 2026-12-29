@@ -30,6 +30,8 @@ mod select;
 mod serialize;
 pub mod snapshot;
 mod streams;
+mod waited;
+pub use waited::within;
 mod watchdog;
 pub use watchdog::forked;
 
