@@ -61,8 +61,9 @@ sharp at any `--scale`.
 - **Not painted:** video, `<object>`, `<embed>` and characters the [bundled fonts](@/docs/platform.md#which-fonts-does-pageon-use)
   lack (some CJK and emoji). The notes say so.
 
-Text laid over a canvas in no colour, as PDF.js does so that it can be selected, is
-`hidden-text` in the views. To read a PDF, [open the file itself](@/docs/documents.md).
+A viewer that draws on a canvas and lays transparent words over it, as PDF.js does, is read as
+[`drawn-text`](@/docs/views.md#quoting-and-marks). It holds only the pages the viewer has drawn;
+for the whole document, [open the file itself](@/docs/documents.md).
 
 ## How secret fields appear
 

@@ -262,7 +262,7 @@ pub(crate) fn build(doc: &Document) -> Capture {
         }
         let controls = controls(dom, &tree);
         let snapshot = document(fi, fdoc, dom, &layout, &controls, &mut strings, &frame_id);
-        let ax_nodes = ax_nodes(fi, dom, tree);
+        let ax_nodes = ax_nodes(fi, dom, &layout, tree);
         out_frames.push(CFrame {
             frame_id,
             document_generation: entry.parent.map(|_| fdoc.nav),
@@ -679,7 +679,12 @@ fn tristate(c: Checked) -> Value {
     Value::String(v.into())
 }
 
-fn ax_nodes(fi: usize, dom: &pageon_dom::Dom, tree: Tree) -> Vec<CAxNode> {
+fn ax_nodes(
+    fi: usize,
+    dom: &pageon_dom::Dom,
+    layout: &pageon_layout::Layout,
+    tree: Tree,
+) -> Vec<CAxNode> {
     tree.into_nodes()
         .into_iter()
         .enumerate()
@@ -700,6 +705,10 @@ fn ax_nodes(fi: usize, dom: &pageon_dom::Dom, tree: Tree) -> Vec<CAxNode> {
             }
             if s.readonly {
                 properties.push(prop("readonly", "boolean", Value::Bool(true)));
+            }
+            // Should it be seen, then over a drawing: text in no colour never passes for painted.
+            if node.role == "text" && dom.parent(node.dom).is_some_and(|p| layout.text_clear(p)) {
+                properties.push(prop("drawn", "boolean", Value::Bool(true)));
             }
             if node.runs_on {
                 properties.push(prop("runsOn", "boolean", Value::Bool(true)));

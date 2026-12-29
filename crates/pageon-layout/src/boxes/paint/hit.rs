@@ -19,6 +19,7 @@ pub(crate) fn hit(tree: &Tree, x: f32, y: f32, scroll: (f32, f32)) -> Option<Box
     let test = Test {
         tree,
         scroll: Vec2::new(f64::from(scroll.0), f64::from(scroll.1)),
+        under: None,
     };
     test.at(
         super::root_element(tree)?,
@@ -26,15 +27,83 @@ pub(crate) fn hit(tree: &Tree, x: f32, y: f32, scroll: (f32, f32)) -> Option<Box
     )
 }
 
+/// The box that paints last at document coordinates, but for text: a box without a picture or
+/// a background is looked through. The boxes around `under` do not cut
+/// ([`Layout::text_drawn`](crate::Layout::text_drawn) knows what they leave of it).
+pub(crate) fn painted(
+    tree: &Tree,
+    x: f32,
+    y: f32,
+    scroll: (f32, f32),
+    under: BoxId,
+    painters: &Painters,
+) -> Option<BoxId> {
+    let around = std::iter::successors(tree[under].parent, |&b| tree[b].parent).collect();
+    let test = Test {
+        tree,
+        scroll: Vec2::new(f64::from(scroll.0), f64::from(scroll.1)),
+        under: Some((around, painters)),
+    };
+    let found = test.at(
+        super::root_element(tree)?,
+        Point::new(f64::from(x), f64::from(y)),
+    );
+    found.filter(|_| painters.left.get() > 0)
+}
+
+/// The boxes that paint a picture or a background, or have one in them that does, and how
+/// many of them [`painted`] may still visit: a page chooses how many it has.
+pub(crate) struct Painters {
+    paint: Vec<bool>,
+    left: std::cell::Cell<u32>,
+}
+
+impl Painters {
+    pub(crate) fn of(tree: &Tree) -> Self {
+        /// About a second of looking.
+        const MOST: u32 = 4_000_000;
+        let mut paint = vec![false; tree.nodes.len()];
+        for id in 0..paint.len() {
+            let mut open = if paints(tree, id) { vec![id] } else { continue };
+            while let Some(b) = open.pop() {
+                if !std::mem::replace(&mut paint[b], true) {
+                    open.extend(tree[b].parent);
+                    open.extend(tree[b].layout_parent.get());
+                }
+            }
+        }
+        Self {
+            paint,
+            left: std::cell::Cell::new(MOST),
+        }
+    }
+
+    /// Whether to visit a box.
+    fn visit(&self, id: BoxId) -> bool {
+        let left = self.left.get();
+        if left == 0 || !self.paint.get(id).is_some_and(|p| *p) {
+            return false;
+        }
+        self.left.set(left - 1);
+        true
+    }
+}
+
 struct Test<'a> {
     tree: &'a Tree,
     scroll: Vec2,
+    /// Looks for what is painted, not for what takes the pointer: the boxes around the one
+    /// asked for, which do not cut, and the ones that paint.
+    under: Option<(Vec<BoxId>, &'a Painters)>,
 }
 
 impl Test<'_> {
     /// The topmost box at `p` (relative to the content of the box's containing block) among
     /// `id` and what it paints.
     fn at(&self, id: BoxId, p: Point) -> Option<BoxId> {
+        if self.under.as_ref().is_some_and(|(_, p)| !p.visit(id)) {
+            return None;
+        }
         let node = &self.tree[id];
         let layout = node.final_layout();
         let mut p = p - node.position();
@@ -49,15 +118,22 @@ impl Test<'_> {
         );
         let inside = border_box.contains(p);
         let content = p + node.scroll_offset();
+        let whole = self.under.as_ref().is_some_and(|(u, _)| u.contains(&id));
         // Lifted boxes may be anywhere (a fixed one is not where it was laid out).
         let lifted = node.stacking_context.get();
-        if !inside && lifted.is_none() && !node.scrollable_overflow.get().contains(content) {
+        if !inside
+            && !whole
+            && lifted.is_none()
+            && !node.scrollable_overflow.get().contains(content)
+        {
             return None;
         }
         if self.cut_away(node, p) {
             return None;
         }
-        if super::clip_rect(self.tree, node).is_none_or(|c| c.contains(p) && within(node, p)) {
+        if whole
+            || super::clip_rect(self.tree, node).is_none_or(|c| c.contains(p) && within(node, p))
+        {
             let found = lifted
                 .and_then(|l| self.lifted(l.above(), id, content))
                 .or_else(|| {
@@ -65,7 +141,7 @@ impl Test<'_> {
                     let mut children = children.iter().flatten().rev();
                     children.find_map(|&c| self.at(c, content))
                 })
-                .or_else(|| self.text(node, content))
+                .or_else(|| self.text(node, content).filter(|_| self.under.is_none()))
                 .or_else(|| self.lifted(lifted?.below(), id, content));
             if found.is_some() {
                 return found;
@@ -73,6 +149,9 @@ impl Test<'_> {
         }
         if !inside || !within(node, p) {
             return None;
+        }
+        if self.under.is_some() {
+            return paints(self.tree, id).then_some(id);
         }
         self.shape(node, p)
             .or_else(|| takes_pointer(self.tree, id).then_some(id))
@@ -96,8 +175,14 @@ impl Test<'_> {
 
     fn lifted(&self, boxes: &[Lifted], root: BoxId, p: Point) -> Option<BoxId> {
         boxes.iter().rev().find_map(|l| {
+            if (self.under.as_ref()).is_some_and(|(_, p)| !p.paint[l.node_id]) {
+                return None;
+            }
             let place = l.place(self.tree, root, self.scroll);
-            if !place.bounds.contains(p) || place.clip.is_some_and(|c| !c.contains(p)) {
+            // The bounds are cut by the boxes in between, which do not count here.
+            if self.under.is_none()
+                && (!place.bounds.contains(p) || place.clip.is_some_and(|c| !c.contains(p)))
+            {
                 return None;
             }
             let offset = Vec2::new(f64::from(place.offset.x), f64::from(place.offset.y));
@@ -149,6 +234,26 @@ impl Test<'_> {
         };
         (takes_pointer(self.tree, id) && on_it()).then_some(id)
     }
+}
+
+/// Whether the box itself paints a picture or a background.
+fn paints(tree: &Tree, id: BoxId) -> bool {
+    use style::values::generics::image::GenericImage;
+    let node = &tree[id];
+    let picture =
+        !matches!(node.special, Special::None) || matches!(&*node.tag, "canvas" | "video");
+    let Some(s) = node.primary_styles().filter(|_| !super::unseen(tree, id)) else {
+        return false;
+    };
+    let color = s.get_inherited_text().color;
+    let back = s.get_background();
+    picture
+        || back.background_color.resolve_to_absolute(&color).alpha > 0.01
+        || back
+            .background_image
+            .0
+            .iter()
+            .any(|i| !matches!(i, GenericImage::None))
 }
 
 /// Whether the box itself can be hit: seen, and with `pointer-events`. A box inside may differ.

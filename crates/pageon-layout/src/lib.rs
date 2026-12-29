@@ -20,7 +20,9 @@
 //! ```
 
 mod canvas_text;
+mod drawings;
 pub use canvas_text::{CanvasFont, CanvasTextMetrics, Segment, canvas_text};
+pub use drawings::Drawings;
 mod actionability;
 mod boxes;
 mod caret;
@@ -438,6 +440,8 @@ pub struct Layout {
     /// A styles-only layout keeps the last laid-out tree (and its viewport) for the next
     /// layout to take over: reading a style between two layouts costs nothing then.
     held: Option<(Tree, Viewport)>,
+    /// What the canvases show, for text that lies over one.
+    drawings: std::cell::RefCell<Option<std::rc::Rc<drawings::Looks>>>,
 }
 
 impl std::fmt::Debug for Layout {
@@ -669,6 +673,7 @@ impl Layout {
             lost_svgs: 0,
             boxes,
             held,
+            drawings: Default::default(),
         };
         if l.boxes {
             l.apply_scroll(opts.scroll);

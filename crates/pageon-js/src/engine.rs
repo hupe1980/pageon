@@ -754,6 +754,57 @@ impl Engine {
         }
     }
 
+    /// The canvases of a document that hold a picture.
+    pub fn drawn_canvases(&self, realm: usize) -> Vec<NodeId> {
+        let mut out = Vec::new();
+        self.each_canvas(realm, |id, c| {
+            if c.rgba.is_some() {
+                out.push(id);
+            }
+        });
+        out
+    }
+
+    /// Whether a part of a canvas (`x, y, width, height`, as shares of its size) holds more
+    /// than one colour, by at most 16 rows of 128 pixels.
+    pub fn is_drawn(&self, realm: usize, canvas: NodeId, part: [f32; 4]) -> bool {
+        const ROWS: u32 = 16;
+        const COLUMNS: u32 = 128;
+        /// Colours closer than this in every channel are one: a page may shade its paper.
+        const NEAR: u8 = 32;
+        let Some(r) = self.realm(realm) else {
+            return false;
+        };
+        let st = r.st.borrow();
+        let picture = st.canvases.elements().find(|(id, _)| *id == canvas);
+        let Some((w, h, rgba)) = picture.and_then(|(_, c)| c.picture()) else {
+            return false;
+        };
+        let span = |at: f32, long: f32, size: u32| {
+            let of = |v: f32| (v.clamp(0.0, 1.0) * size as f32) as u32;
+            (of(at).min(size), of(at + long).min(size))
+        };
+        let ((x0, x1), (y0, y1)) = (span(part[0], part[2], w), span(part[1], part[3], h));
+        let (across, down) = ((x1 - x0).div_ceil(COLUMNS), (y1 - y0).div_ceil(ROWS));
+        if across == 0 || down == 0 {
+            return false;
+        }
+        let mut first: Option<&[u8]> = None;
+        for y in (y0..y1).step_by(down as usize) {
+            for x in (x0..x1).step_by(across as usize) {
+                let i = (y as usize * w as usize + x as usize) * 4;
+                let Some(p) = rgba.get(i..i + 4) else {
+                    return false;
+                };
+                let f = *first.get_or_insert(p);
+                if f.iter().zip(p).any(|(a, b)| a.abs_diff(*b) >= NEAR) {
+                    return true;
+                }
+            }
+        }
+        false
+    }
+
     /// Starts or ends the parser's time for `document.write`.
     pub fn set_parsing(&self, realm: usize, parsing: bool) {
         if let Some(r) = self.realm(realm) {

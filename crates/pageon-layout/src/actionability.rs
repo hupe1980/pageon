@@ -33,15 +33,15 @@ pub enum Reach {
 #[derive(Debug, Clone, Copy, Default)]
 pub(crate) struct Clip {
     /// `overflow-x` hidden or clip: content is cut at the box horizontally.
-    x: bool,
+    pub(crate) x: bool,
     /// `overflow-y` hidden or clip.
-    y: bool,
+    pub(crate) y: bool,
     /// `clip`, `clip-path` or `filter` that leaves nothing: the element itself, and all in it.
     pub(crate) all: bool,
     /// `overflow-x` auto or scroll: a person scrolls any of the content into the box.
-    scroll_x: bool,
+    pub(crate) scroll_x: bool,
     /// `overflow-y` auto or scroll.
-    scroll_y: bool,
+    pub(crate) scroll_y: bool,
     /// A scroll container: `overflow` other than `visible` and `clip`.
     pub(crate) scrolls: bool,
 }
@@ -94,7 +94,7 @@ impl Layout {
         (c.x || c.y || c.all || c.scroll_x || c.scroll_y).then_some(c)
     }
 
-    fn clippers(&self) -> &foldhash::HashMap<BoxId, Clip> {
+    pub(crate) fn clippers(&self) -> &foldhash::HashMap<BoxId, Clip> {
         self.clippers.get_or_init(|| {
             self.tree
                 .nodes
@@ -331,10 +331,16 @@ impl Layout {
             })
     }
 
+    /// Whether no one sees text directly in this element, as it is painted in no colour and
+    /// not over a drawing that may show it ([`Self::text_drawn`]).
+    pub fn text_unpainted(&self, id: NodeId) -> bool {
+        self.text_clear(id) && !self.text_drawn(id)
+    }
+
     /// Whether text directly in this element is painted in no colour at all. A transparent
     /// colour over a background clipped to the text (`background-clip: text`) paints it, as
     /// does a shadow.
-    pub fn text_unpainted(&self, id: NodeId) -> bool {
+    pub fn text_clear(&self, id: NodeId) -> bool {
         use style::computed_values::background_clip::single_value::T as Clip;
         let Some(b) = self.bx(id) else {
             return false;

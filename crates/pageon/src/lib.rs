@@ -191,6 +191,31 @@ pub(crate) struct LiveDoc {
     pub(crate) load_pending: std::cell::Cell<bool>,
 }
 
+/// The canvases of a running page. Weak, as the page keeps layouts too.
+struct LiveDrawings {
+    engine: std::rc::Weak<std::cell::RefCell<pageon_js::Engine>>,
+    realm: usize,
+}
+
+impl LiveDrawings {
+    fn ask<T: Default>(&self, f: impl FnOnce(&pageon_js::Engine) -> T) -> T {
+        let engine = self.engine.upgrade();
+        engine
+            .and_then(|e| e.try_borrow().ok().map(|e| f(&e)))
+            .unwrap_or_default()
+    }
+}
+
+impl pageon_layout::Drawings for LiveDrawings {
+    fn canvases(&self) -> Vec<NodeId> {
+        self.ask(|e| e.drawn_canvases(self.realm))
+    }
+
+    fn drawn(&self, canvas: NodeId, part: [f32; 4]) -> bool {
+        self.ask(|e| e.is_drawn(self.realm, canvas, part))
+    }
+}
+
 impl std::fmt::Debug for LiveDoc {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("LiveDoc")
@@ -824,6 +849,17 @@ impl Document {
     /// Styles and lays out the document in its window (stylesheets loaded with the page apply).
     /// While its scripts run and have not changed it, this is the layout they measure with.
     pub fn layout(&self) -> Rc<Layout> {
+        let l = self.laid_out();
+        if let Some(live) = &self.live {
+            l.set_drawings(Rc::new(LiveDrawings {
+                engine: Rc::downgrade(&live.engine),
+                realm: live.realm,
+            }));
+        }
+        l
+    }
+
+    fn laid_out(&self) -> Rc<Layout> {
         let viewport = self.window.get();
         if let Some(l) = self.live_layout(viewport) {
             // Kept twice, the scripts' next layout could not take this one over.

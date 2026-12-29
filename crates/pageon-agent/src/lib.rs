@@ -82,7 +82,8 @@ impl Detail {
         self == Self::Full
             || !matches!(
                 (l.kind, l.role.as_str()),
-                (ax::LineKind::Text, "text") | (ax::LineKind::HiddenText, _)
+                (ax::LineKind::Text, "text")
+                    | (ax::LineKind::DrawnText | ax::LineKind::HiddenText, _)
             )
     }
 }

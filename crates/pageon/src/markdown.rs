@@ -240,6 +240,10 @@ pub(crate) fn render(
     if let Some(sites) = crate::policy::withheld(&doc.held) {
         let _ = write!(header, " held:{sites}");
     }
+    let drawn = root.map_or(0, |root| md.drawn_words(root));
+    if drawn > 0 {
+        let _ = write!(header, " drawn-text:{drawn}");
+    }
     let count = root.and_then(|root| md.left_out(root, hidden));
     let count = count.filter(|c| budget.count(c) * 4 <= budget.max_tokens);
     // A very long title or data URL must leave room for the text.
@@ -622,6 +626,22 @@ impl Md<'_> {
         } else {
             let _ = write!(self.out, "{END}\n\n");
         }
+    }
+
+    /// Words that lie in no colour over a drawing.
+    fn drawn_words(&self, root: NodeId) -> usize {
+        let words = |e| match e {
+            Edge::Enter(id) => match self.dom.get(id).map(|n| &n.data) {
+                Some(NodeData::Text(t)) if !t.trim().is_empty() => self
+                    .dom
+                    .parent(id)
+                    .filter(|&p| self.layout.text_drawn(p))
+                    .map(|_| t.split_whitespace().count()),
+                _ => None,
+            },
+            Edge::Leave(_) => None,
+        };
+        self.dom.traverse(root).filter_map(words).sum()
     }
 
     /// The line that counts what the view does not hold; `None` when that is nothing. `root`

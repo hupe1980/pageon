@@ -25,6 +25,7 @@ All notable changes to this project are documented here. The format follows
 
 ### Added
 
+- PDF viewers that draw on a canvas are read. The transparent words they lay over the drawing are `drawn-text` in the agent view and part of Markdown and plain text. Transparent text over a blank canvas stays `hidden-text`.
 - `browser_act`, `pageon do STEP…` and `tab.act([...])` in Python and TypeScript: up to 16 steps in one call, e.g. a whole form. The run ends at a failed step, a refused request, an invalid form or a new page, and says what did not run.
 - An expectation that does not hold yet gets up to 5 s of page time. `wait` with an expectation ends as soon as it holds.
 - `type` fills date, time, month, week and date-and-time fields, and the view shows their value. Text of another format is the error `malformed_value` with an example.

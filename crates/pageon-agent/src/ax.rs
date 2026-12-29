@@ -77,6 +77,7 @@ const LANDMARK: &[&str] = &[
 /// The property of a text that runs on from the text before it. pageon's own; without it texts
 /// are taken as apart.
 const RUNS_ON: &str = "runsOn";
+const DRAWN: &str = "drawn";
 /// Live-region roles rendered as quoted text with their role.
 const ALERTISH: &[&str] = &["alert", "status"];
 /// Roles without an action of their own: `clickable` lines when the element takes clicks.
@@ -117,6 +118,8 @@ pub enum LineKind {
     Container,
     /// A visible text run.
     Text,
+    /// Text in no colour over something drawn, which may show other words.
+    DrawnText,
     /// Text present in the layout but invisible.
     HiddenText,
     /// An invisible editable field with no visible label (excluded from acting).
@@ -697,8 +700,9 @@ struct Walker<'a, 'b> {
 /// Both inputs are normalized, JSON-quoted text lines from the same block. `runs_on`: nothing
 /// is seen between the two.
 fn append_text(previous: &mut String, next: &str, runs_on: bool) {
+    let word = previous.split(' ').next().unwrap_or_default().to_owned();
     let decode = |line: &str| {
-        serde_json::from_str::<String>(line.trim_start_matches("text ")).unwrap_or_default()
+        serde_json::from_str::<String>(line.split_once(' ').map_or("", |l| l.1)).unwrap_or_default()
     };
     let a = decode(previous);
     // Appending can no longer change this prefix. A literal ellipsis on a
@@ -713,7 +717,7 @@ fn append_text(previous: &mut String, next: &str, runs_on: bool) {
         (Some(x), Some(y)) if !x.is_empty() && !y.is_empty() => format!("{x}{gap}{y}"),
         _ => format!("{a}{gap}{b}"),
     };
-    *previous = format!("text {}", quote(&clip(&joined, MAX_TEXT)));
+    *previous = format!("{word} {}", quote(&clip(&joined, MAX_TEXT)));
 }
 
 fn role_of(n: &AxNode) -> String {
@@ -834,6 +838,18 @@ impl<'a, 'b> Walker<'a, 'b> {
         } else {
             &mut self.lines
         };
+        // A viewer places each scrap of a line by itself.
+        if line.kind == LineKind::DrawnText
+            && let Some(last) = target.last_mut()
+            && last.kind == LineKind::DrawnText
+            && last.depth == line.depth
+            && last.landmark == line.landmark
+            && last.text.len() + line.text.len() < MAX_TEXT
+        {
+            append_text(&mut last.text, &line.text, line.runs_on);
+            last.priority = last.priority.min(line.priority);
+            return;
+        }
         // Merge consecutive text runs of the same block.
         if line.kind == LineKind::Text
             && let Some(last) = target.last_mut()
@@ -992,6 +1008,9 @@ impl<'a, 'b> Walker<'a, 'b> {
                 && frame.dom[d].layout.is_some()
             {
                 let (kind, word) = match visibility(frame, d) {
+                    Visibility::Visible if prop_true(node, DRAWN) => {
+                        (LineKind::DrawnText, "drawn-text")
+                    }
                     Visibility::Visible => (LineKind::Text, "text"),
                     _ => (LineKind::HiddenText, "hidden-text"),
                 };
@@ -1187,6 +1206,9 @@ impl<'a, 'b> Walker<'a, 'b> {
                     .map(|d| visibility(frame, d))
                     .unwrap_or(Visibility::Visible);
                 let (kind, word) = match vis {
+                    Visibility::Visible if prop_true(node, DRAWN) => {
+                        (LineKind::DrawnText, "drawn-text")
+                    }
                     Visibility::Visible => (LineKind::Text, "text"),
                     Visibility::Hidden => (LineKind::HiddenText, "hidden-text"),
                     Visibility::NotRendered => return,
