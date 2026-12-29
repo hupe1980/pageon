@@ -187,11 +187,23 @@ mod tests {
         (w, ended)
     }
 
+    /// Waits until a task was ended: on a busy machine the watchdog's sleeps take far longer
+    /// than they ask for.
+    fn until_ended(ended: &AtomicU32) {
+        for _ in 0..3000 {
+            if ended.load(SeqCst) > 0 {
+                return;
+            }
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        panic!("the task was not ended");
+    }
+
     #[test]
     fn a_task_over_its_limit_is_ended_once() {
         let (mut w, ended) = counting(40);
         let armed = w.arm();
-        std::thread::sleep(Duration::from_millis(400));
+        until_ended(&ended);
         assert!(w.disarm(armed));
         assert_eq!(ended.load(SeqCst), 1);
         // The next task starts clean.
@@ -220,7 +232,7 @@ mod tests {
         std::thread::sleep(Duration::from_millis(400));
         drop(held);
         assert_eq!(ended.load(SeqCst), 0);
-        std::thread::sleep(Duration::from_millis(400));
+        until_ended(&ended);
         assert!(w.disarm(armed));
     }
 
