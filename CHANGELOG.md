@@ -8,6 +8,7 @@ All notable changes to this project are documented here. The format follows
 
 ### Security
 
+- The sandbox is procage 0.17.1. On Linux, a hijacked page process can no longer end your other processes, and where it runs in namespaces of its own (tier T1) it cannot change the permissions of your files.
 - The `Content-Security-Policy` of a page applies as in Chrome, from the header and from `<meta>`: to scripts, handlers, `eval`, WebAssembly, requests, frames, workers, forms and `<base>`. Before, a script injected into a page of a site that forbids it ran.
 - A script that is not what its `integrity` attribute says does not run.
 - A typed secret no longer leaves its site as a WebSocket subprotocol or in a close reason. Subprotocols pass the same checks as every request header.

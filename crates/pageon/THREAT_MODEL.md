@@ -22,6 +22,7 @@ Runtime policy v1 uses procage with `Base::None` and `Network::None`.
 Explicit file grants avoid the extra library paths in `Base::Runtime`.
 On Linux the receipt gives the fitted tier, Landlock ABI and PID namespace status.
 T1 isolates the run in a PID namespace. T2 has no PID namespace.
+On T2 compromised code can still change the mode, times and attributes of files the user owns, not read or write them (procage's R-45).
 The renderer syscall allowlist and aggregate memory cap are off by default.
 Rust hosts can require a delegated Linux cgroup v2 memory limit. The group contains the renderer and its forks. The broker stays outside it.
 A required limit cannot be relaxed. The broker uses the final group receipt to classify exhaustion and preserves write uncertainty.
