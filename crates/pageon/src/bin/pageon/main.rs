@@ -19,6 +19,7 @@ mod mcp;
 mod options;
 mod output;
 mod page;
+mod plugin;
 mod replay;
 mod session;
 mod workflow;
@@ -77,6 +78,17 @@ enum Command {
     Identity {
         #[command(subcommand)]
         command: identity::IdentityCommand,
+    },
+    /// Begin a plugin, or check one: a folder of your own that takes part in what pageon does.
+    ///
+    /// Examples:
+    ///   pageon plugin new mine
+    ///   pageon plugin new vault --from vault
+    ///   pageon plugin check mine
+    #[command(verbatim_doc_comment)]
+    Plugin {
+        #[command(subcommand)]
+        command: plugin::PluginCommand,
     },
     /// Compile a recorded session into a workflow, and run workflows without a model.
     ///
@@ -269,6 +281,7 @@ fn run(cli: Cli, output: &mut Output, startup: Vec<std::ffi::OsString>) -> ExitC
         Command::Mcp(a) => a.run(output),
         Command::Cdp(a) => a.run(output),
         Command::Identity { command } => identity::run(command),
+        Command::Plugin { command } => plugin::run(command),
         Command::Workflow { command } => workflow::run(command),
         Command::Content { probe } => content(probe),
     }

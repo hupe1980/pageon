@@ -143,6 +143,7 @@ For an app on this machine, use `Browser(local="localhost:3000")`: the session r
 | `files` | `[File("cv", "./cv.pdf", "https://jobs.example")]`: files the agent may upload by name |
 | `block` | [Ad block lists](@/docs/security.md#block-ads-and-trackers): a path or several |
 | `convert` | [Programs](@/docs/documents.md#converters) that read files pageon does not: `{"audio/*": "transcribe"}` |
+| `plugins` | [Plugins](@/docs/plugins.md): the path of a folder or several |
 | `guard` | A [guard](@/docs/security.md#guard) command |
 | `state`, `save_state` | [Files with the state](@/docs/cli.md#saved-state): cookies, localStorage and IndexedDB |
 | `record`, `replay` | Record the session, or serve one offline |

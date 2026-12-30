@@ -578,6 +578,7 @@ impl<E: Env> Session<'_, E> {
                         id: n.clone(),
                         source,
                         world: (!world.is_empty()).then_some(world),
+                        urls: Vec::new(),
                     };
                     if params.get("runImmediately").and_then(Json::as_bool) == Some(true) {
                         self.run_init_now(ti, &script);

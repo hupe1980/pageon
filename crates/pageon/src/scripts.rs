@@ -439,6 +439,7 @@ pub(crate) fn run(
         .init_scripts
         .iter()
         .filter(|s| s.world.is_none())
+        .filter(|s| s.urls.is_empty() || s.urls.iter().any(|p| p.takes(client.url.as_str())))
         .collect();
     let url = &client.url;
     let (doc_url, origin) = identity(client, &start);

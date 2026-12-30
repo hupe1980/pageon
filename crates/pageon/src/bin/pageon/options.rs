@@ -55,6 +55,10 @@ pub struct NetworkArgs {
     /// repeatable). The pages the agent opens are never refused.
     #[arg(long, value_name = "FILE")]
     pub block: Vec<PathBuf>,
+    /// Add a plugin: a folder with `plugin.json` that takes part in requests, pages, actions and
+    /// secrets, or gives tools (repeatable). Begin one with `pageon plugin new`.
+    #[arg(long, value_name = "DIR")]
+    pub plugin: Vec<PathBuf>,
     /// Send every request, WebSocket and event stream through this proxy: http://, https://,
     /// socks5:// (pageon resolves and vets names) or socks5h:// (the proxy resolves), with
     /// credentials in the URL. Without it HTTP_PROXY / HTTPS_PROXY / ALL_PROXY / NO_PROXY apply.
@@ -285,6 +289,9 @@ impl NetworkArgs {
         }
         if !self.block.is_empty() {
             config = config.block(&self.block).map_err(|e| config_failed(&e))?;
+        }
+        for dir in &self.plugin {
+            config = config.plugin(dir).map_err(|e| config_failed(&e))?;
         }
         if let Some(p) = &self.proxy {
             config = config.proxy(p);

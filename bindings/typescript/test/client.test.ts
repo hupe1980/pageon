@@ -47,6 +47,7 @@ test("options become arguments", () => {
     files: [{ name: "cv", path: "-cv.pdf", origins: ["https://a.example", "https://b.example"] }],
     convert: { "audio/*": "whisper -" },
     block: ["a.txt", "b.txt"],
+    plugins: "mine",
     timeout: "10s",
   });
   for (const want of [
@@ -57,6 +58,7 @@ test("options become arguments", () => {
     "--file=cv@https://a.example,https://b.example=-cv.pdf",
     "--convert=audio/*=whisper -",
     "--block=b.txt",
+    "--plugin=mine",
     "--timeout=10s",
   ]) {
     assert(args.includes(want), `${want}: ${args}`);

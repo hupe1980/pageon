@@ -73,6 +73,8 @@ export interface BrowserOptions {
   crossSiteWrites?: "allow" | "refuse";
   /** Filter lists (ad blockers use the same). */
   block?: string | string[];
+  /** Folders of plugins, which handle requests, pages, actions and secrets or give tools. */
+  plugins?: string | string[];
   dialogs?: "dismiss" | "accept";
   /** The size of the window (default 1280×720), e.g. `{ width: 390, height: 844 }` for a phone. */
   viewport?: { width: number; height: number };
@@ -184,6 +186,7 @@ export function startWith(options: BrowserOptions): { args: string[]; env: NodeJ
     ["--crawl-identity", file(options.crawlIdentity)],
     ["--convert", Object.entries(options.convert ?? {}).map(([type, command]) => `${type}=${command}`)],
     ["--block", many(options.block)],
+    ["--plugin", many(options.plugins)],
     ["--sign-in", many(options.signIns)],
     ["--origin", origins],
     ["--read-origin", readOrigins],

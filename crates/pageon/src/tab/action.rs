@@ -235,6 +235,23 @@ impl Action {
         }
     }
 
+    /// The ref of the element it acts on.
+    pub(crate) fn target(&self) -> Option<&str> {
+        match self {
+            Self::WithDialog(inner, _) => inner.target(),
+            Self::Click(r)
+            | Self::Type(r, _)
+            | Self::Upload(r, _)
+            | Self::Select(r, _)
+            | Self::Hover(r)
+            | Self::Drag(r, _)
+            | Self::Paste(Some(r), _)
+            | Self::ClickWith { at: At::Ref(r), .. } => Some(r),
+            Self::Scroll { target, .. } => target.as_deref(),
+            _ => None,
+        }
+    }
+
     /// Decode both wire representations identically at the broker and in the page.
     pub(crate) fn from_wire(value: &serde_json::Value) -> Result<Self, String> {
         match value {

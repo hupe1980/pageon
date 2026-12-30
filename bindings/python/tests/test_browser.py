@@ -1244,6 +1244,18 @@ def test_a_converter_reads_what_pageon_does_not(tmp_path: Path) -> None:
         browser.open("https://shop.test/")
 
 
+def test_a_plugin_tells_the_agent_what_it_knows(tmp_path: Path) -> None:
+    (tmp_path / "plugin.json").write_text('{"name": "mine", "script": "main.js", "hooks": ["page"]}')
+    (tmp_path / "main.js").write_text(
+        "export default (pageon) => pageon.on('page', ({title}) => ({note: `on ${title}`}));"
+    )
+    page = tmp_path / "page.html"
+    page.write_text("<title>Shop</title><h1>Shop</h1>")
+    with Browser(plugins=tmp_path, allow_files=True, binary=BIN) as browser:
+        tab = browser.open(page.as_uri())
+        assert tab.opened.notes == ['note from plugin mine: "on Shop"']
+
+
 def test_writes_to_an_own_test_server_need_no_approval() -> None:
     import http.server
     import threading

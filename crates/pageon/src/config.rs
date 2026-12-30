@@ -29,6 +29,8 @@ pub enum ConfigError {
     Identity(String),
     /// A proxy URL.
     Proxy(String),
+    /// A plugin that cannot be loaded.
+    Plugin(String),
     /// A profile this build does not have.
     Profile(String),
     /// The recording could not be written.
@@ -45,6 +47,9 @@ impl ConfigError {
         match self {
             Self::Block(_) => {
                 "name a list in Adblock Plus syntax, such as EasyList (https://easylist.to)".into()
+            }
+            Self::Plugin(_) => {
+                "name a folder with a plugin.json, such as plugins/adblock (https://hupe1980.github.io/pageon/docs/plugins/)".into()
             }
             Self::Converter(_) => {
                 "write converters as TYPE=COMMAND, e.g. 'audio/*=transcribe'".into()
@@ -92,6 +97,7 @@ impl fmt::Display for ConfigError {
             Self::Block(m)
             | Self::Origin(m)
             | Self::Secret(m)
+            | Self::Plugin(m)
             | Self::File(m)
             | Self::Replay(m)
             | Self::Identity(m)
@@ -152,6 +158,7 @@ pub struct Config {
     page_writes: bool,
     cross_site_writes: bool,
     filters: Vec<Rc<dyn crate::RequestFilter>>,
+    plugins: Vec<Rc<crate::plugin::Plugin>>,
     record: Option<PathBuf>,
     replay: Option<PathBuf>,
     identity: Option<PathBuf>,
@@ -179,6 +186,7 @@ impl Default for Config {
             page_writes: true,
             cross_site_writes: false,
             filters: Vec::new(),
+            plugins: Vec::new(),
             record: None,
             replay: None,
             identity: None,
@@ -387,6 +395,38 @@ impl Config {
         Ok(self.filter(list))
     }
 
+    /// Adds a plugin: a folder with `plugin.json`, whose module takes part in what happens by
+    /// handlers for events and gives tools. It runs in a sandbox of its own, started when it is
+    /// first needed. The settings it names are read from the environment now.
+    pub fn plugin(mut self, dir: impl AsRef<Path>) -> Result<Self, ConfigError> {
+        let plugin = crate::plugin::Plugin::load(dir.as_ref()).map_err(ConfigError::Plugin)?;
+        if self.plugins.iter().any(|p| p.name() == plugin.name()) {
+            return Err(ConfigError::Plugin(format!(
+                "two plugins have the name {}",
+                plugin.name()
+            )));
+        }
+        let rules = plugin.rules();
+        self.plugins.push(Rc::new(plugin));
+        if rules.is_empty() {
+            return Ok(self);
+        }
+        let list = crate::BlockList::load(rules).map_err(ConfigError::Plugin)?;
+        Ok(self.filter(list))
+    }
+
+    /// The plugins together.
+    pub(crate) fn plugins(&self) -> Result<Rc<crate::hooks::Plugins>, ConfigError> {
+        let all = crate::hooks::Plugins::new(self.plugins.clone());
+        Ok(Rc::new(all.map_err(ConfigError::Plugin)?))
+    }
+
+    /// The names of the secrets, and where each may be typed.
+    pub(crate) fn handles(&self) -> Result<Vec<(String, Vec<String>)>, ConfigError> {
+        let all = self.all_secrets()?.into_iter();
+        Ok(all.map(|(n, s)| (n, s.bound_to().to_vec())).collect())
+    }
+
     /// Save a private, redacted recording (up to 64 MiB). A failed save
     /// leaves an existing regular file untouched.
     pub fn record(mut self, path: impl Into<PathBuf>) -> Self {
@@ -542,9 +582,13 @@ impl Config {
         let scope = self.scope.clone()?.live();
         let secrets = self.all_secrets()?;
         let files = self.all_files()?;
+        let plugins = self.plugins()?;
         let env = crate::crawl::warc::Warc::new(self.live()?, archive);
+        let env = crate::hooks::Hooked::new(env, plugins.clone());
         let env = crate::Converters::new(env, self.all_converters()?);
-        Ok(self.guarded(scope, &env, &secrets, &files, job)?.0)
+        Ok(self
+            .guarded(scope, &env, &secrets, &files, &plugins, job)?
+            .0)
     }
 
     /// The selected profile.
@@ -572,8 +616,11 @@ impl Config {
         let scope = self.scope.clone()?;
         let secrets = self.all_secrets()?;
         let files = self.all_files()?;
+        let plugins = self.plugins()?;
         self.passkey_store()?;
-        Ok(self.guarded(scope.live(), base, &secrets, &files, job)?.0)
+        Ok(self
+            .guarded(scope.live(), base, &secrets, &files, &plugins, job)?
+            .0)
     }
 
     /// Raw network with the selected profile, proxy and identity. Use `run` for policy enforcement.
@@ -595,6 +642,7 @@ impl Config {
         let scope = self.scope.clone()?;
         let secrets = self.all_secrets()?;
         let files = self.all_files()?;
+        let plugins = self.plugins()?;
         self.passkey_store()?;
         if let Some(path) = &self.replay {
             if self.record.is_some() {
@@ -605,21 +653,30 @@ impl Config {
             let env = Replay::load(path).map_err(|e| ConfigError::Replay(e.to_string()))?;
             if keep {
                 let rec = Recording::new(env).with_body_limit(KEEP_LIMIT);
-                return Ok(self.guarded(scope, &rec, &secrets, &files, job)?.0);
+                return Ok(self
+                    .guarded(scope, &rec, &secrets, &files, &plugins, job)?
+                    .0);
             }
-            return Ok(self.guarded(scope, &env, &secrets, &files, job)?.0);
+            return Ok(self
+                .guarded(scope, &env, &secrets, &files, &plugins, job)?
+                .0);
         }
         let scope = scope.live();
-        let live = crate::Converters::new(self.live()?, self.all_converters()?);
+        let live = crate::hooks::Hooked::new(self.live()?, plugins.clone());
+        let live = crate::Converters::new(live, self.all_converters()?);
         let Some(path) = &self.record else {
             if keep {
                 let rec = Recording::new(live).with_body_limit(KEEP_LIMIT);
-                return Ok(self.guarded(scope, &rec, &secrets, &files, job)?.0);
+                return Ok(self
+                    .guarded(scope, &rec, &secrets, &files, &plugins, job)?
+                    .0);
             }
-            return Ok(self.guarded(scope, &live, &secrets, &files, job)?.0);
+            return Ok(self
+                .guarded(scope, &live, &secrets, &files, &plugins, job)?
+                .0);
         };
         let env = Recording::new(live).with_body_limit(KEEP_LIMIT);
-        let (r, values) = self.guarded(scope, &env, &secrets, &files, job)?;
+        let (r, values) = self.guarded(scope, &env, &secrets, &files, &plugins, job)?;
         env.redact(values);
         env.finish_to(path).map_err(|e| {
             ConfigError::Recording(format!(
@@ -638,10 +695,17 @@ impl Config {
         base: &dyn Env,
         secrets: &[(String, Secret)],
         files: &[(String, PathBuf, Vec<String>)],
+        plugins: &Rc<crate::hooks::Plugins>,
         job: impl FnOnce(&dyn Env) -> T,
     ) -> Result<(T, Vec<String>), ConfigError> {
         let mut policy = Policy::scoped(base, scope).hold_background_writes(
-            !self.page_writes || !secrets.is_empty() || self.passkeys.is_some(),
+            !self.page_writes
+                || !secrets.is_empty()
+                || self.passkeys.is_some()
+                || self
+                    .plugins
+                    .iter()
+                    .any(|p| p.has(crate::plugin::Hook::Secret)),
         );
         policy.filters = self.filters.clone();
         if let Some(a) = &self.approver {
@@ -663,7 +727,7 @@ impl Config {
             }
             None => policy,
         };
-        let mut vault = Secrets::new(&policy);
+        let mut vault = Secrets::new(&policy).with_plugins(plugins.clone());
         for (name, secret) in secrets {
             vault = vault.with(name, secret.clone());
         }
@@ -679,6 +743,7 @@ impl Config {
             }
             None => job(&staged),
         };
+        plugins.end();
         Ok((r, vault.values()))
     }
 

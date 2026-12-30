@@ -275,6 +275,11 @@ class Outcome:
         return bool(self.data.get("closed"))
 
     @property
+    def notes(self) -> list[str]:
+        """What ``plugins`` say about the page that was opened, quoted."""
+        return list(self.data.get("notes") or [])
+
+    @property
     def challenge(self) -> list[Challenge]:
         """Challenge widgets (CAPTCHAs) on the page, by vendor: ``[{"provider": "turnstile",
         "person": True, "origin": "https://challenges.cloudflare.com"}]``. ``person`` is true

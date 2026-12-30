@@ -20,6 +20,7 @@ pageon enforces an agent's limits in code, not in prompts: pages run in a sandbo
 | Keep passwords from the model | [`--secret`](@/docs/secrets.md) |
 | Cap requests and data | [`--max-requests`, `--max-payload-bytes`](#sandbox-limits) |
 | Block ads and trackers | [`--block`](#block-ads-and-trackers) |
+| Refuse or change by a rule of your own | [Plugins](@/docs/plugins.md) |
 
 ## Password entry
 

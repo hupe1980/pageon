@@ -146,6 +146,8 @@ pub enum ActionError {
     Schema(String),
     /// The target is in a challenge widget (the vendor): only a person answers one (D117).
     ChallengeWidget(String),
+    /// A plugin of the operator refused it, or failed; nothing was done.
+    Refused(String),
 }
 
 impl ActionError {
@@ -179,6 +181,7 @@ impl ActionError {
             Self::Script(_) => "script",
             Self::Schema(_) => "schema",
             Self::ChallengeWidget(_) => "challenge_widget",
+            Self::Refused(_) => "refused",
         }
     }
 
@@ -248,6 +251,9 @@ impl ActionError {
             }
             Self::Unsupported(_) => "use another action".into(),
             Self::ChallengeWidget(_) => Fix::Takeover.render(surface),
+            Self::Refused(_) => {
+                "nothing was done. Do something else, or ask the person who runs pageon".into()
+            }
             Self::PasswordRequiresSecret => Fix::Password.render(surface),
             Self::Secret(_) => Fix::Secret.render(surface),
             Self::File(_) => Fix::Upload.render(surface),
@@ -311,6 +317,7 @@ impl fmt::Display for ActionError {
             Self::Tool(m) => write!(f, "tool failed: {m}"),
             Self::Script(m) => write!(f, "script failed: {m}"),
             Self::Schema(m) => write!(f, "schema refused: {m}"),
+            Self::Refused(m) => write!(f, "refused: {m}"),
             Self::ChallengeWidget(p) => write!(
                 f,
                 "the target is in a {p} challenge widget, which only a person answers; pageon \

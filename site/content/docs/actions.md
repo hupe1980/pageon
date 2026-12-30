@@ -264,6 +264,7 @@ When an action cannot be done, the error has a kind and guidance the model can f
 | `tool` | the page's tool failed: its message, quoted |
 | `script` | an `eval` (the toolsets' `javascript_exec`) threw: its message, quoted |
 | `challenge_widget` | ask the person to clear it: `pageon takeover "Clear the challenge"` |
+| `refused` | a [plugin](@/docs/plugins.md) refused it, or failed: its reason, quoted. Nothing was done |
 | `unsupported` | use another action |
 | `bad_arguments` | MCP: an unknown or mistyped argument. Nothing ran; the message names the arguments the tool takes |
 | `schema` | fix the [extraction schema](@/docs/extract.md#extract-with-a-schema); the message names the field |

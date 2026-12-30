@@ -300,6 +300,7 @@ impl FetchArgs {
         let mut tab = sb
             .open(&self.target, options)
             .map_err(|e| failed(&e, output))?;
+        noted(tab.opened());
         let printed = self.on(&mut tab, task, end, env.recorded_steps(), output);
         tab.leave();
         self.session
@@ -457,6 +458,13 @@ fn scan(
     }));
 }
 
+/// What plugins say about the document that was opened.
+fn noted(o: &pageon::Outcome) {
+    for note in &o.notes {
+        eprintln!("{}", diagnostic(note));
+    }
+}
+
 fn acted(
     r: Result<pageon::Outcome, pageon::ActionError>,
     output: &mut Output,
@@ -464,6 +472,7 @@ fn acted(
     match r {
         Ok(o) => {
             eprintln!("{}", diagnostic(&o.to_string()));
+            noted(&o);
             Ok(o)
         }
         Err(e) => {

@@ -70,6 +70,9 @@ pub struct InitScript {
     /// The isolated world it runs in (`None`: the page's main world, before its scripts).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub world: Option<String>,
+    /// The addresses it runs at (`https://*.example/*`). Empty: all.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub(crate) urls: Vec<crate::plugin::Pattern>,
 }
 
 /// How page dialogs are answered.

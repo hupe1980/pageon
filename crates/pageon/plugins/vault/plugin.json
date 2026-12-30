@@ -1,0 +1,7 @@
+{
+  "name": "vault",
+  "description": "Logins from vault.json, a password-protected export of Bitwarden",
+  "script": "main.js",
+  "hooks": ["page", "secret"],
+  "settings": ["VAULT_PASSWORD"]
+}

@@ -166,6 +166,9 @@ pub struct Outcome {
     /// takeover; pageon never operates it.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub challenge: Vec<crate::challenge::Challenge>,
+    /// What plugins say about the document that was opened, quoted.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub notes: Vec<String>,
 }
 
 /// A frame that shows another document now.
@@ -232,6 +235,8 @@ impl Outcome {
         next.popups = self.popups;
         self.frames.append(&mut next.frames);
         next.frames = self.frames;
+        self.notes.append(&mut next.notes);
+        next.notes = self.notes;
         next
     }
 
@@ -255,6 +260,7 @@ impl Outcome {
         self.popups.append(&mut more.popups);
         self.also_briefly(more.briefly);
         self.frames.append(&mut more.frames);
+        self.notes.append(&mut more.notes);
         if more.navigated.is_some() {
             self.navigated = more.navigated;
             self.same_document = more.same_document;

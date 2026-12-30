@@ -18,6 +18,9 @@ All notable changes to this project are documented here. The format follows
 
 ### Added
 
+- [Plugins](https://hupe1980.github.io/pageon/docs/plugins/): a folder of your own takes part in requests, responses, pages, actions and secrets, or gives the agent tools (`--plugin DIR`, Python and TypeScript `plugins`, Rust `Config::plugin`). `pageon plugin new` begins one, `pageon plugin check` names what is wrong. A password vault and an ad blocker come as examples.
+- `--secret NAME:totp` takes an `otpauth://totp/` address, with codes of 6 to 8 digits, other periods and SHA-256 or SHA-512.
+- The agent is told once per site which secrets it can type there.
 - An approver sees what a write sends: the fields of forms and JSON, uploaded files by name and size, in the MCP client's dialog, the viewer and the terminal. Vault secrets show as handles. Rust: `Effect::sends`, `Effect::question`.
 - `--allow-writes ORIGIN` (Python `allow_writes`, TypeScript `allowWrites`, Rust `Config::allow_writes`): the agent's writes to your own test server are sent without asking anyone.
 - The first held write of a session says how the person who runs pageon can allow writes.

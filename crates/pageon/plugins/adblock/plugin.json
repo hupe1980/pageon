@@ -1,0 +1,5 @@
+{
+  "name": "adblock",
+  "description": "Blocks ads and trackers by the rules in list.txt",
+  "rules": ["list.txt"]
+}

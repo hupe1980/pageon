@@ -123,6 +123,7 @@ def arguments(
     timeout_s: int,
     max_bytes: int | None,
     block: StrPath | Iterable[StrPath],
+    plugins: StrPath | Iterable[StrPath],
     max_requests: int | None,
     max_payload_bytes: int | None,
     profile: Literal["agent", "chrome"],
@@ -201,6 +202,7 @@ def arguments(
     values += [(flag, None if path is None else _path(path)) for flag, path in paths.items()]
     values += [("--convert", f"{kind}={command}") for kind, command in (convert or {}).items()]
     values += [("--block", path) for path in _many(block)]
+    values += [("--plugin", path) for path in _many(plugins)]
     values += [("--sign-in", path) for path in _many(sign_ins)]
     values += [("--origin", origin) for origin in origins or ()]
     values += [("--read-origin", origin) for origin in read_origins or ()]

@@ -250,7 +250,17 @@ pub fn serve_with(
     let writes = config
         .writes()
         .map_err(|e| format!("{e}. {}", e.guidance()))?;
-    let permissions = (permissions, writes);
+    let handles = config
+        .handles()
+        .map_err(|e| format!("{e}. {}", e.guidance()))?;
+    let permissions = Permissions {
+        told: permissions,
+        writes,
+        handles,
+        plugins: config
+            .plugins()
+            .map_err(|e| format!("{e}. {}", e.guidance()))?,
+    };
     let crawls = crawl::Setup {
         config: config.for_crawls(options.crawl_identity.clone()),
         dir: options.crawl_dir.clone().unwrap_or_else(crawl::default_dir),
@@ -274,8 +284,51 @@ pub fn serve<E: Env>(
     serve_session(env, options, input, output, None, None)
 }
 
-/// What the operator allows: as told to the client, and by address.
-type Permissions = (Value, crate::policy::Writes);
+/// What the operator allows and gives.
+#[derive(Clone)]
+struct Permissions {
+    /// As the client is told.
+    told: Value,
+    /// Whether an address may be written to.
+    writes: crate::policy::Writes,
+    /// The names of the secrets, and the origins of each.
+    handles: Vec<(String, Vec<String>)>,
+    plugins: std::rc::Rc<crate::hooks::Plugins>,
+}
+
+impl Permissions {
+    /// The names of the operator's secrets that can be typed into pages of `origin`.
+    fn handles_at(&self, origin: &str) -> Vec<String> {
+        let here =
+            |(_, origins): &&(String, Vec<String>)| crate::policy::origin_allowed(origins, origin);
+        let handles = self.handles.iter().filter(here);
+        handles.map(|(n, _)| format!("secret://{n}")).collect()
+    }
+
+    /// Runs the tool of a plugin; `None` when `name` is of no plugin.
+    fn call(&self, name: &str, input: &Value) -> Option<Value> {
+        let input = if input.is_null() { &json!({}) } else { input };
+        let (text, failed) = match self.plugins.call(name, input)? {
+            Ok(answer) => {
+                let answer = pageon_agent::quote::clip(&answer, MAX_TOOL_RESULT);
+                let answer = pageon_agent::quote::quote(&answer);
+                (format!("ok {name} \u{b7} result (data) {answer}"), false)
+            }
+            Err(why) => (
+                format!("error: {}", pageon_agent::quote::clip(&why, 1000)),
+                true,
+            ),
+        };
+        let mut result = json!({"content": [{"type": "text", "text": text}]});
+        if failed {
+            result["isError"] = json!(true);
+        }
+        Some(result)
+    }
+}
+
+/// Most characters of what a plugin's tool answers.
+const MAX_TOOL_RESULT: usize = 32 << 10;
 
 /// Says at the end of a reply whether the page may be written to: an agent that knows it does
 /// not try, or asks first.

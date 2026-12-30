@@ -1,0 +1,15 @@
+[Adblock Plus 2.0]
+! A short start. For more, save a list such as https://easylist.to/easylist/easylist.txt here.
+||doubleclick.net^$third-party
+||googlesyndication.com^$third-party
+||googleadservices.com^$third-party
+||google-analytics.com^$third-party
+||adnxs.com^$third-party
+||adsrvr.org^$third-party
+||amazon-adsystem.com^$third-party
+||criteo.com^$third-party
+||outbrain.com^$third-party
+||pubmatic.com^$third-party
+||rubiconproject.com^$third-party
+||scorecardresearch.com^$third-party
+||taboola.com^$third-party

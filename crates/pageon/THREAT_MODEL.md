@@ -51,6 +51,11 @@ sandbox, on files from the network. They run only for a document that is opened,
 page loads, with a fixed command, the media type in `CONTENT_TYPE`, at most 4 MiB of output and
 300 s. The output is page content like any Markdown document (P-44).
 
+Plugins (`--plugin`) are modules of the operator that read pages and may hold secrets. Each runs in
+a sandboxed process of its own, whose environment serves its folder and the origins its manifest
+names. The broker asks them and keeps all other checks: a plugin can refuse, change or add, and
+never approve (P-91).
+
 It does **not**, in this build:
 
 - authenticate clients of the CDP, BiDi and MCP HTTP endpoints beyond loopback, `Host` and
@@ -88,7 +93,7 @@ It does **not**, in this build:
 ## Trusted
 
 - The operator and the configuration they give: origin sets, secrets, the approver, the guard
-  program, converter programs, block lists and request filters, and the identity file.
+  program, converter programs, plugins, block lists and request filters, and the identity file.
 - The agent host process that starts pageon (an MCP host, the Python package, a CDP client), or a
   program that embeds it through `pageon::Config`, which assembles exactly the session the CLI does.
 - The kernel, the OS sandbox facilities, and procage.
@@ -224,6 +229,7 @@ Ids are stable and never reused. The fields are:
 | P-88 | Transparent text over a canvas is read | Instructions no one sees are given as the text of a document; a page makes each look expensive. Such text counts as read only where the canvas shows more than one colour under each line, is seen there and is covered by nothing, and the views call it `drawn-text`, as the drawing may show other words. A look takes at most 16 rows of 128 samples a line, 64 lines an element and 4 million boxes a view; text beyond that is hidden. | medium | mitigate | mitigated | crates/pageon/tests/drawn_text.rs |
 | P-89 | A computed style names properties pageon does not lay out | A page asks whether the browser can lay something out, is told yes, and drops its own way of doing it: the agent sees another page than a person. Only computed styles answer, with the initial value. `CSS.supports`, `@supports` and the styles of elements and rules know what pageon lays out. | low | mitigate | mitigated | crates/pageon/tests/computed_styles.rs |
 | P-90 | What a page does during a press | A page puts another button under the pointer between press and release, so the click meant for one acts on the other; a `::part()` rule and a changing `part` attribute end the process of the page, and the session is lost. `click` goes only to the nearest element that holds both the pressed and the released one. The style engine gets the old value of `part` as the tokens it asks for. | low | mitigate | mitigated | crates/pageon/tests/press_and_focus.rs |
+| P-91 | A plugin as a way around the broker | A hostile page works on the operator's plugin, or the plugin has a mistake: it reads files, sends secrets elsewhere, lets through what it should refuse, or repeats page text as its own words. It reaches only what its manifest names; requests show handles and no cookies; its secrets are bound to the origin they were asked for and redacted; a failure or no answer refuses; what it says is quoted with its name. A plugin that is given passwords and a host can send them there: the operator decides. | high | mitigate | mitigated | crates/pageon/tests/plugin.rs |
 
 ### Open variants
 

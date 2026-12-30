@@ -56,6 +56,7 @@ mod files;
 mod filter;
 mod frames;
 mod guard;
+mod hooks;
 mod load;
 mod loopback;
 mod markdown;
@@ -66,6 +67,7 @@ pub mod otlp;
 mod paint;
 mod parts;
 mod passkeys;
+mod plugin;
 mod policy;
 mod protocol;
 mod receipt;
@@ -474,6 +476,12 @@ pub struct MarkdownOptions {
     /// Where in the text to begin: 0, or the number the last line of a part names (`@more 60 %
     /// of the text is left: from=8120`). A page longer than the budget is read in parts.
     pub from: usize,
+}
+
+/// Loads the plugin in `dir` as a session would, and says what it does; or what is wrong with
+/// it, by file and line.
+pub fn check_plugin(dir: &std::path::Path) -> Result<String, String> {
+    plugin::Plugin::load(dir)?.summary()
 }
 
 /// Dump formats.

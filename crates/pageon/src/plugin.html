@@ -1,0 +1,76 @@
+<!doctype html>
+<script>
+// What a plugin sees of pageon. Events come from the host, and answers go to it, as requests to
+// this page's own origin: bodies may be bytes of any kind.
+{
+  const handlers = [];
+  const tools = [];
+  let started = Promise.reject(new Error("export default a function: export default (pageon) => { … }"));
+  started.catch(() => {});
+
+  const get = (path) => fetch(path).then((r) => r.json());
+  const post = (path, body) => fetch(path, { method: "POST", body });
+
+  const pageon = {
+    on(event, filter, handler = filter) {
+      if (typeof handler !== "function") throw new TypeError(`pageon.on("${event}", …): give a function`);
+      handlers.push({ event, filter: handler === filter ? {} : filter, handler });
+    },
+    tool(name, { description, inputSchema }, handler) {
+      if (typeof handler !== "function") throw new TypeError(`pageon.tool("${name}", …): give a function`);
+      tools.push({ name, description, inputSchema, handler });
+    },
+  };
+
+  globalThis.start = (main) => {
+    started = (async () => {
+      if (typeof main !== "function") throw new Error("export default a function: export default (pageon) => { … }");
+      pageon.settings = await get("./~settings");
+      await main(pageon);
+    })();
+    started.catch(() => {});
+  };
+
+  async function run({ handler, tool, args = [], response }) {
+    await started;
+    if (handler === undefined && tool === undefined) {
+      return {
+        handlers: handlers.map(({ event, filter }) => ({ event, filter })),
+        tools: tools.map(({ name, description, inputSchema }) => ({ name, description, inputSchema })),
+      };
+    }
+    if (response) {
+      const bare = [101, 204, 205, 304].includes(response.status);
+      args.push(new Response(bare ? null : await (await fetch("./~body")).arrayBuffer(), response));
+    }
+    return (tool === undefined ? handlers[handler] : tools[tool]).handler(...args);
+  }
+
+  async function answer() {
+    let said;
+    try {
+      const value = await run(await get("./~event"));
+      if (value instanceof Response) {
+        await post("./~body", await value.arrayBuffer());
+        said = JSON.stringify({ response: { status: value.status, headers: [...value.headers] } });
+      } else {
+        said = JSON.stringify({ value: value ?? null });
+      }
+    } catch (error) {
+      const at = /([\w.-]+\.m?js):(\d+)/.exec(error?.stack ?? "");
+      said = JSON.stringify({ error: String(error?.message ?? error), at: at ? `${at[1]}:${at[2]}` : "" });
+    }
+    await post("./~answer", said);
+  }
+
+  toolManager.registerTool({
+    name: "run",
+    execute: () => answer().then(() => true),
+    naturalLanguageProperties: { description: "run", inputSchema: { type: "object" }, outputSchema: {} },
+  });
+}
+</script>
+<script type="module">
+import * as plugin from "./main.js";
+start(plugin.default);
+</script>

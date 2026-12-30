@@ -414,6 +414,39 @@ pub enum Note {
     Identity,
 }
 
+/// What the operator's plugins do around the steps of an agent (see [`Env::hooks`]).
+pub trait Hooks {
+    /// Whether the agent may do this now; the reason if not. `kind` is the first word of the
+    /// action (`click`); `show` gives the rest, for a hook that wants it.
+    fn action(&self, kind: &str, show: &mut dyn FnMut() -> Acting) -> Result<(), String>;
+    /// A document was opened: notes on it for the agent. `read` gives its title and its text.
+    fn page(&self, url: &str, read: &mut dyn FnMut() -> (String, String)) -> Vec<String>;
+    /// Scripts that run in pages.
+    fn page_scripts(&self) -> &[PageScript];
+}
+
+/// What the agent is about to do.
+#[derive(Debug, Clone, Default)]
+pub struct Acting {
+    /// The page.
+    pub url: String,
+    /// The action (`click e5`), with handles in place of secrets.
+    pub text: String,
+    /// The line of the element it acts on.
+    pub target: Option<String>,
+}
+
+/// A script that runs in pages before their own.
+#[derive(Debug, Clone)]
+pub struct PageScript {
+    /// Its name.
+    pub id: String,
+    /// The addresses of its pages (`https://*.example/*`).
+    pub urls: Vec<String>,
+    /// JavaScript.
+    pub source: String,
+}
+
 /// The single source of network responses, time and randomness.
 ///
 /// An environment around another one names it in [`Env::wraps`]: what it does not change then
@@ -421,7 +454,8 @@ pub enum Note {
 /// what the other request methods send, as they fall back to it).
 pub trait Env {
     /// The environment this one wraps, if any: it answers [`Env::note`], [`Env::secret`],
-    /// [`Env::passkey`], [`Env::file`], [`Env::recorder`] and [`Env::profile`] for it.
+    /// [`Env::passkey`], [`Env::file`], [`Env::recorder`], [`Env::hooks`] and [`Env::profile`]
+    /// for it.
     fn wraps(&self) -> Option<&dyn Env> {
         None
     }
@@ -524,6 +558,11 @@ pub trait Env {
         self.wraps().map_or(Profile::Agent, Env::profile)
     }
 
+    /// The operator's plugins, where they take part in the agent's steps.
+    fn hooks(&self) -> Option<std::rc::Rc<dyn Hooks>> {
+        self.wraps()?.hooks()
+    }
+
     /// The steps of the recording that this environment serves, if it does.
     fn recorded_steps(&self) -> Option<&[Step]> {
         self.wraps().and_then(Env::recorded_steps)
@@ -610,6 +649,10 @@ impl<E: Env + ?Sized> Env for Box<E> {
         (**self).profile()
     }
 
+    fn hooks(&self) -> Option<std::rc::Rc<dyn Hooks>> {
+        (**self).hooks()
+    }
+
     fn recorded_steps(&self) -> Option<&[Step]> {
         (**self).recorded_steps()
     }
@@ -674,6 +717,10 @@ impl<E: Env + ?Sized> Env for &E {
 
     fn profile(&self) -> Profile {
         (**self).profile()
+    }
+
+    fn hooks(&self) -> Option<std::rc::Rc<dyn Hooks>> {
+        (**self).hooks()
     }
 
     fn recorded_steps(&self) -> Option<&[Step]> {

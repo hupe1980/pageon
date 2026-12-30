@@ -47,7 +47,11 @@ export PAGEON_SECRET_OTP='JBSWY3DPEHPK3PXP'      # the TOTP seed
 pageon mcp --secret otp:totp@https://shop.example
 ```
 
-`type e5 secret://otp` types the current six-digit code.
+`type e5 secret://otp` types the current code. The variable may also hold the `otpauth://totp/` address from the site's QR code, with its digits, period and algorithm.
+
+## From a password manager
+
+A [plugin](@/docs/plugins.md#secrets) gives a value when the agent types `secret://PLUGIN/NAME`. `pageon plugin new vault --from vault` makes one that reads an export of Bitwarden.
 
 ## Passkeys
 

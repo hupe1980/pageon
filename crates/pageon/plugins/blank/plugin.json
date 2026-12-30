@@ -1,0 +1,8 @@
+{
+  "name": "mine",
+  "description": "What it is for",
+  "script": "main.js",
+  "hooks": ["page", "tool"],
+  "hosts": [],
+  "settings": []
+}

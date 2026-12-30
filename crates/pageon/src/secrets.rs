@@ -4,15 +4,107 @@
 use std::cell::RefCell;
 use std::collections::BTreeMap;
 use std::fmt;
+use std::rc::Rc;
 
 use hmac::{Hmac, KeyInit, Mac};
 use pageon_env::{Env, NetError, Request, Response};
 
+use crate::hooks::Plugins;
+
 #[derive(Clone)]
 enum Kind {
     Value(String),
-    /// RFC 6238: HMAC-SHA1, 30 s steps, 6 digits.
-    Totp(Vec<u8>),
+    Totp(Otp),
+}
+
+/// How one-time codes are made (RFC 6238).
+#[derive(Clone)]
+struct Otp {
+    key: Vec<u8>,
+    digits: u32,
+    period: u64,
+    hash: Hash,
+}
+
+#[derive(Clone, Copy)]
+enum Hash {
+    Sha1,
+    Sha256,
+    Sha512,
+}
+
+impl Otp {
+    /// A base32 seed, or the `otpauth:` address of an authenticator's picture.
+    fn parse(text: &str) -> Result<Self, String> {
+        let mut otp = Self {
+            key: Vec::new(),
+            digits: 6,
+            period: 30,
+            hash: Hash::Sha1,
+        };
+        let text = text.trim();
+        if !text
+            .get(..8)
+            .is_some_and(|s| s.eq_ignore_ascii_case("otpauth:"))
+        {
+            otp.key = base32(text)?;
+            return Ok(otp);
+        }
+        let url = url::Url::parse(text).map_err(|_| "not an otpauth: address")?;
+        if url.host_str() != Some("totp") {
+            return Err("only otpauth://totp/ gives codes by time".into());
+        }
+        for (name, value) in url.query_pairs() {
+            match &*name {
+                "secret" => otp.key = base32(&value)?,
+                "digits" => {
+                    otp.digits = value
+                        .parse()
+                        .ok()
+                        .filter(|d| (6..=8).contains(d))
+                        .ok_or("an otpauth: address with other than 6 to 8 digits")?;
+                }
+                "period" => {
+                    otp.period = value
+                        .parse()
+                        .ok()
+                        .filter(|p| (1..=3600).contains(p))
+                        .ok_or("an otpauth: address with an unknown period")?;
+                }
+                "algorithm" => {
+                    otp.hash = match value.to_ascii_uppercase().as_str() {
+                        "SHA1" => Hash::Sha1,
+                        "SHA256" => Hash::Sha256,
+                        "SHA512" => Hash::Sha512,
+                        _ => return Err("an otpauth: address with an unknown algorithm".into()),
+                    };
+                }
+                _ => {}
+            }
+        }
+        if otp.key.is_empty() {
+            return Err("an otpauth: address without a secret".into());
+        }
+        Ok(otp)
+    }
+
+    fn code(&self, unix_seconds: u64) -> String {
+        let counter = (unix_seconds / self.period).to_be_bytes();
+        let mac = match self.hash {
+            Hash::Sha1 => mac::<Hmac<sha1::Sha1>>(&self.key, &counter),
+            Hash::Sha256 => mac::<Hmac<sha2::Sha256>>(&self.key, &counter),
+            Hash::Sha512 => mac::<Hmac<sha2::Sha512>>(&self.key, &counter),
+        };
+        truncated(&mac, self.digits)
+    }
+}
+
+fn mac<M: Mac + KeyInit>(key: &[u8], text: &[u8]) -> Vec<u8> {
+    let Ok(mut mac) = <M as KeyInit>::new_from_slice(key) else {
+        return Vec::new();
+    };
+    mac.update(text);
+    mac.finalize().into_bytes().to_vec()
 }
 
 /// A secret: a value (or a TOTP seed) and the origins it may be typed into.
@@ -40,10 +132,16 @@ impl Secret {
         }
     }
 
-    /// A TOTP generator from a base32 seed (as authenticator apps show it).
-    pub fn totp(base32_seed: &str) -> Result<Self, String> {
+    /// Where it may be typed.
+    pub(crate) fn bound_to(&self) -> &[String] {
+        &self.origins
+    }
+
+    /// One-time codes from a base32 seed or an `otpauth://totp/` address (as authenticator apps
+    /// show them).
+    pub fn totp(seed: &str) -> Result<Self, String> {
         Ok(Self {
-            kind: Kind::Totp(base32(base32_seed)?),
+            kind: Kind::Totp(Otp::parse(seed)?),
             origins: Vec::new(),
         })
     }
@@ -77,14 +175,11 @@ fn base32(s: &str) -> Result<Vec<u8>, String> {
     Ok(out)
 }
 
-/// The TOTP code for `key` at `unix_seconds` (6 digits, 30 s steps, HMAC-SHA1).
-pub(crate) fn totp(key: &[u8], unix_seconds: u64, digits: u32) -> String {
-    let counter = unix_seconds / 30;
-    let Ok(mut mac) = Hmac::<sha1::Sha1>::new_from_slice(key) else {
+/// The code in an HMAC (RFC 4226, 5.3).
+fn truncated(h: &[u8], digits: u32) -> String {
+    if h.is_empty() {
         return String::new();
-    };
-    mac.update(&counter.to_be_bytes());
-    let h = mac.finalize().into_bytes();
+    }
     let off = (h[h.len() - 1] & 0x0f) as usize;
     let bin = (u32::from(h[off] & 0x7f) << 24)
         | (u32::from(h[off + 1]) << 16)
@@ -113,6 +208,9 @@ pub struct Secrets<E: Env> {
     secrets: BTreeMap<String, Secret>,
     /// Every value handed out, by secret name (TOTP codes change; each one is kept).
     resolved: RefCell<Vec<(String, String)>>,
+    plugins: Rc<Plugins>,
+    /// Where each value of a plugin may go, by secret name: the origins it was typed on.
+    lent: RefCell<BTreeMap<String, Vec<String>>>,
 }
 
 impl<E: Env> fmt::Debug for Secrets<E> {
@@ -130,6 +228,8 @@ impl<E: Env> Secrets<E> {
             inner,
             secrets: BTreeMap::new(),
             resolved: RefCell::new(Vec::new()),
+            plugins: Rc::default(),
+            lent: RefCell::default(),
         }
     }
 
@@ -137,6 +237,33 @@ impl<E: Env> Secrets<E> {
     pub fn with(mut self, name: &str, secret: Secret) -> Self {
         self.secrets.insert(name.to_string(), secret);
         self
+    }
+
+    /// `secret://PLUGIN/NAME` is asked of these plugins.
+    pub(crate) fn with_plugins(mut self, plugins: Rc<Plugins>) -> Self {
+        self.plugins = plugins;
+        self
+    }
+
+    /// The value that a plugin gives, or `None` when `name` is of no plugin. An `otpauth:`
+    /// address stands for its code of now.
+    fn lend(&self, name: &str, origin: &str) -> Option<Result<String, NetError>> {
+        let refused = |why: String| NetError::NoSecret(format!("secret://{name}: {why}"));
+        let value = self.plugins.secret(name, origin)?.map_err(refused);
+        let value = value.and_then(|v| {
+            if !v.starts_with("otpauth:") {
+                return Ok(v);
+            }
+            let otp = Otp::parse(&v).map_err(refused)?;
+            Ok(otp.code(self.inner.now_ms()? / 1000))
+        });
+        Some(value.inspect(|_| {
+            let mut lent = self.lent.borrow_mut();
+            let origins = lent.entry(name.to_owned()).or_default();
+            if !origins.iter().any(|o| o == origin) {
+                origins.push(origin.to_owned());
+            }
+        }))
     }
 
     /// Every value handed out so far (static values and TOTP codes), to redact recordings with.
@@ -203,20 +330,22 @@ impl<E: Env> Secrets<E> {
     }
 
     /// The secrets whose value `req` carries, with the origins each is bound to.
-    fn carried(&self, req: &Request) -> Vec<(&str, &[String])> {
+    fn carried(&self, req: &Request) -> Vec<(String, Vec<String>)> {
         let resolved = self.resolved.borrow();
-        let mut out: Vec<(&str, &[String])> = Vec::new();
+        let mut out: Vec<(String, Vec<String>)> = Vec::new();
         if resolved.is_empty() {
             return out;
         }
         let texts = haystacks(req);
-        for (name, s) in &self.secrets {
+        let lent = self.lent.borrow();
+        let own = self.secrets.iter().map(|(n, s)| (n, &s.origins));
+        for (name, origins) in own.chain(lent.iter()) {
             let carries = resolved
                 .iter()
                 .filter(|(n, _)| n == name)
                 .any(|(_, v)| carries(&texts, v));
             if carries {
-                out.push((name.as_str(), s.origins.as_slice()));
+                out.push((name.clone(), origins.clone()));
             }
         }
         out
@@ -480,6 +609,13 @@ impl<E: Env> Env for Secrets<E> {
 
     fn secret(&self, name: &str, origin: &str) -> Result<String, NetError> {
         let Some(s) = self.secrets.get(name) else {
+            if let Some(value) = self.lend(name, origin) {
+                let v = value?;
+                self.resolved
+                    .borrow_mut()
+                    .push((name.to_string(), v.clone()));
+                return Ok(v);
+            }
             return Err(NetError::NoSecret(format!(
                 "secret://{name} is not in the vault"
             )));
@@ -491,7 +627,7 @@ impl<E: Env> Env for Secrets<E> {
         }
         let v = match &s.kind {
             Kind::Value(v) => v.clone(),
-            Kind::Totp(key) => totp(key, self.inner.now_ms()? / 1000, 6),
+            Kind::Totp(otp) => otp.code(self.inner.now_ms()? / 1000),
         };
         self.resolved
             .borrow_mut()
@@ -499,8 +635,12 @@ impl<E: Env> Env for Secrets<E> {
         Ok(v)
     }
 
+    fn hooks(&self) -> Option<Rc<dyn pageon_env::Hooks>> {
+        (!self.plugins.is_empty()).then(|| self.plugins.clone() as Rc<dyn pageon_env::Hooks>)
+    }
+
     fn preview(&self) -> Option<pageon_env::Replay> {
-        if self.secrets.is_empty() {
+        if self.secrets.is_empty() && self.plugins.is_empty() {
             self.inner.preview()
         } else {
             None
@@ -632,7 +772,13 @@ mod tests {
             (2_000_000_000, "69279037"),
             (20_000_000_000, "65353130"),
         ] {
-            assert_eq!(totp(key, t, 8), want, "t={t}");
+            let otp = Otp {
+                key: key.to_vec(),
+                digits: 8,
+                period: 30,
+                hash: Hash::Sha1,
+            };
+            assert_eq!(otp.code(t), want, "t={t}");
         }
         assert_eq!(
             base32("GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ").unwrap_or_default(),

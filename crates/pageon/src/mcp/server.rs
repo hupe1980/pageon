@@ -98,6 +98,8 @@ pub(super) struct Server {
     pub(super) permissions: Option<Permissions>,
     /// What the client was last told about writes.
     pub(super) writes_told: std::cell::Cell<Option<crate::policy::WriteAccess>>,
+    /// The origins whose handles the agent knows.
+    pub(super) handles_told: std::cell::RefCell<std::collections::HashSet<String>>,
     pub(super) surface: crate::Surface,
     /// Fields go to every client.
     structured: bool,
@@ -217,6 +219,7 @@ impl Server {
             permissions: extras.permissions,
             state_file: extras.state_file,
             writes_told: std::cell::Cell::new(None),
+            handles_told: std::cell::RefCell::default(),
             surface: extras.surface,
             structured: extras.structured,
             full_told: false,
@@ -397,6 +400,14 @@ impl Server {
                 Err(m) => error(id, -32602, &m),
             });
         }
+        if method == "tools/call"
+            && let Some(name) = params["name"].as_str()
+            && let Some(permissions) = &self.permissions
+            && let Some(mut result) = permissions.call(name, &params["arguments"])
+        {
+            result["resultType"] = json!("complete");
+            return Some(json!({"jsonrpc": "2.0", "id": id, "result": result}));
+        }
         // A tool outside the set is refused before anything else looks at the call.
         if method == "tools/call"
             && let Some(name) = params["name"].as_str()
@@ -466,7 +477,7 @@ impl Server {
             && self
                 .permissions
                 .as_ref()
-                .is_some_and(|p| p.0["offline"] == false);
+                .is_some_and(|p| p.told["offline"] == false);
         if track && let Some(history) = b.receipts() {
             history.begin();
         }
@@ -516,13 +527,29 @@ impl Server {
             }
             if let Some(url) = b.current_url()
                 && result["structuredContent"]["outcome"].is_object()
-                && let Some(writes) = self.permissions.as_ref().and_then(|p| p.1.at(&url))
+                && let Some(writes) = self.permissions.as_ref().and_then(|p| p.writes.at(&url))
                 && match self.writes_told.replace(Some(writes)) {
                     None => writes != crate::policy::WriteAccess::Open,
                     Some(told) => told != writes,
                 }
             {
                 tell_writes(result, writes);
+            }
+            if let Some(url) = b.current_url()
+                && result["structuredContent"]["outcome"].is_object()
+                && let Some(permissions) = &self.permissions
+                && let origin = crate::frames::origin_of(&url)
+                && self.handles_told.borrow_mut().insert(origin.clone())
+            {
+                let handles = permissions.handles_at(&origin);
+                if !handles.is_empty() {
+                    let line = format!("@secrets for this site: {}", handles.join(", "));
+                    tell(result, &line);
+                }
+            }
+            let notes = &result["structuredContent"]["outcome"]["notes"];
+            for note in notes.as_array().cloned().unwrap_or_default() {
+                tell(result, &format!("@{}", note.as_str().unwrap_or_default()));
             }
             if let Some(trace) = observed
                 && let Some(history) = b.receipts()
@@ -534,9 +561,9 @@ impl Server {
                 && result["structuredContent"]["tabs"].is_array()
                 && let Some(permissions) = &self.permissions
             {
-                result["structuredContent"]["permissions"] = permissions.0.clone();
+                result["structuredContent"]["permissions"] = permissions.told.clone();
                 if self.surface == crate::Surface::Mcp {
-                    tell(result, &format!("permissions {}", permissions.0));
+                    tell(result, &format!("permissions {}", permissions.told));
                 }
             }
             if !self.held_told
@@ -705,7 +732,7 @@ impl Server {
                 }))
             }
             "ping" => Ok(json!({})),
-            "tools/list" => Ok(json!({"tools": self.tools.list()})),
+            "tools/list" => Ok(json!({"tools": self.tool_list()})),
             "tools/call" => {
                 self.pending = None;
                 let elicit = self.url_elicitation.then(|| {
@@ -723,6 +750,13 @@ impl Server {
             }
             _ => Err((-32601, format!("method not found: {method}"))),
         }
+    }
+
+    /// pageon's tools, then those of the plugins.
+    fn tool_list(&self) -> Vec<Value> {
+        let mut all: Vec<Value> = self.tools.list().into_iter().collect();
+        all.extend(self.permissions.iter().flat_map(|p| p.plugins.tools()));
+        all
     }
 
     /// One 2026-07-28 request: validated on its own, answered with `resultType` and
@@ -773,7 +807,7 @@ impl Server {
                 "cacheScope": "public",
             }),
             "tools/list" => {
-                json!({"tools": self.tools.list(), "ttlMs": TTL_MS, "cacheScope": "public"})
+                json!({"tools": self.tool_list(), "ttlMs": TTL_MS, "cacheScope": "public"})
             }
             "tools/call" => {
                 let name = params.get("name").and_then(Value::as_str);

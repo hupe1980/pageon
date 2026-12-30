@@ -236,6 +236,7 @@ Saves one site as Markdown, within limits (`--limit` 100, `--depth` 3, `--time 1
 | `--allow-writes ORIGIN` | Like `--origin`, and the agent's writes there are [sent without asking](@/docs/security.md#writes-without-questions) |
 | `--guard COMMAND` | Ask a program about requests ([guard](@/docs/security.md#guard)) |
 | `--convert TYPE=COMMAND` | Read opened files of a type, such as `audio/*`, with a [program](@/docs/documents.md#converters) that prints Markdown. Repeat for more types |
+| `--plugin DIR` | Add a [plugin](@/docs/plugins.md): a folder of your own that handles requests, pages, actions and secrets, or gives tools. Repeat for more |
 | `--secret NAME@ORIGIN` | A [secret](@/docs/secrets.md) from `PAGEON_SECRET_<NAME>`, bound to an origin; `NAME:totp@ORIGIN` for TOTP |
 | `--file NAME@ORIGIN=PATH` | A file the agent may upload by name, only to that origin |
 | `--state FILE` · `--save-state FILE` | Start from / save [the state](#saved-state): cookies, localStorage and IndexedDB |
