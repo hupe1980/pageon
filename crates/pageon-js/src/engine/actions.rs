@@ -32,12 +32,14 @@ impl Engine {
     }
 
     /// A trusted click on an element, at `point` (viewport coordinates; default its centre):
-    /// pointer, mouse, focus, click, then its default action.
-    pub fn click(&mut self, realm: usize, node: NodeId, point: Option<(f64, f64)>) {
+    /// pointer, mouse, focus, click, then its default action. `false` when the click did not
+    /// reach it: it moved or went away while the button was down.
+    pub fn click(&mut self, realm: usize, node: NodeId, point: Option<(f64, f64)>) -> bool {
         self.activate(realm);
-        let _ = self.input(realm, "click", |cx| {
+        self.input(realm, "click", |cx| {
             crate::dom::input::click(cx, node, point)
-        });
+        })
+        .unwrap_or(true)
     }
 
     /// Whether `node` is an enabled file input, and whether it takes several files.
@@ -250,17 +252,21 @@ impl Engine {
         .unwrap_or(false)
     }
 
-    /// Selects the options of a `<select>` by value or label; returns the values that matched
-    /// no option (then nothing changed).
-    pub fn select(&mut self, realm: usize, node: NodeId, values: &[String]) -> Vec<String> {
+    /// Selects the options of a `<select>` by value or label. On an error nothing changed.
+    pub fn select(
+        &mut self,
+        realm: usize,
+        node: NodeId,
+        values: &[String],
+    ) -> Result<(), crate::NotSelected> {
         self.activate(realm);
         self.input(realm, "select", |cx| {
             crate::dom::input::select(cx, node, values)
         })
-        .unwrap_or_default()
+        .unwrap_or(Ok(()))
     }
 
-    /// The option labels of a `<select>`.
+    /// The labels of the options of a `<select>` that can be chosen.
     pub fn option_labels(&mut self, realm: usize, node: NodeId) -> Vec<String> {
         self.with_cx(realm, |cx| crate::dom::input::option_labels(cx, node))
             .unwrap_or_default()

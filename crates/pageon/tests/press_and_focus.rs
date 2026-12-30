@@ -300,7 +300,8 @@ fn enter_works_each_kind_of_control() {
         document.addEventListener('click', e => tell('click:' + e.target.id));\
         document.getElementById('f').addEventListener('submit', e => { e.preventDefault(); tell('submit') });</script>";
     with(page, |tab| {
-        for expected in ["click:b", "click:b submit", "click:b submit submit"] {
+        // A checkbox sends no form that has no submit button, a single text field does.
+        for expected in ["click:b", "click:b", "click:b submit"] {
             act(tab, "press Tab");
             act(tab, "press Enter");
             assert_eq!(text_of(tab.document(), "out"), expected);

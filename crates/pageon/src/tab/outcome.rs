@@ -133,6 +133,9 @@ pub struct Outcome {
     /// `type "…"` found nothing editable focused: the keys went to the page.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub unfocused: bool,
+    /// The click did not reach the element: it moved or went away while the button was down.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub missed: bool,
     /// What the action put on the session clipboard (a copy, a page's Copy button), cut at
     /// 2,000 characters: page data.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -268,6 +271,7 @@ impl Outcome {
             && self.refusal.is_none()
             && self.tool_result.is_none()
             && self.scrolled.is_empty()
+            && !self.missed
             && self.invalid.is_empty()
             && self.file_chooser.is_none()
             && self.value.is_none()
@@ -318,6 +322,15 @@ impl fmt::Display for Outcome {
         }
         if self.busy {
             parts.push("the page is still busy and may be incomplete; wait for it to go on".into());
+        }
+        if self.missed {
+            parts.push(
+                "no click on it: it moved or went away while the button was down; observe and retry"
+                    .into(),
+            );
+        }
+        if self.unfocused {
+            parts.push("nothing editable had the focus: the keys went to the page".into());
         }
         parts.extend(self.scrolled.iter().cloned());
         if let Some(u) = &self.navigated {

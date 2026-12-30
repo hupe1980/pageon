@@ -61,7 +61,8 @@ inside them.
   button), `disabled`, `readonly`, `required`, `invalid`, `expanded` or `collapsed`, `selected`,
   `focused`. The value of a rich text editor is the text a person sees in it. A checkbox, radio
   button or file field that shows only its label is listed like any other.
-- **Text** an agent may need is quoted; long runs keep their head and tail. A word made of several
+- **Controls inside a control** (the items of a tree item, the close button of a tab) follow it one level deeper. One with the same name, like the button in a link, is not repeated.
+- **Text** an agent may need is quoted, also text a stylesheet adds (`::before`, `::after`); long runs keep their head and tail. A word made of several
   elements stays one word, boxes with a gap between them stay apart, and raised cents do not
   become digits of the price: `$4<sup>99</sup>` reads `$4 99`.
 - **Progress bars and meters** are lines without a ref: `progressbar "Upload" ="25%"`,
@@ -189,7 +190,10 @@ After the first observation, an agent can get only what changed:
 + # "Your cart" after:e8
 - button e14
 ~ link e9 "Cart (1)"
+~ text "2 items" was:"1 item" after:"Your cart"
 ```
+
+A line without a ref says what it was (`was:`) and names the nearest line before it that you can tell from the others: a ref or its text. `after:·` is the line above.
 
 A last line `@left-out by the budget, still on the page: e40 e41 +3` names what the previous view showed and this one has no room for. It is not gone.
 

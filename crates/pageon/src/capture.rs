@@ -545,7 +545,7 @@ fn element_facts(
     if l.css_visibility(id) == pageon_layout::Visibility::NotRendered {
         return None;
     }
-    let styles = read(id).unwrap_or_default();
+    let styles = read(l.on_image(id)).unwrap_or_default();
     if styles[0] == "contents" {
         return None; // no box of its own; children carry the layout
     }
@@ -679,6 +679,12 @@ fn tristate(c: Checked) -> Value {
     Value::String(v.into())
 }
 
+/// Whether text a stylesheet generates says something: no separator or bullet, and not the
+/// name of an icon that its font draws (`arrow_drop_down`).
+fn reads(text: &str) -> bool {
+    text.chars().any(char::is_alphanumeric) && !text.contains('_')
+}
+
 fn ax_nodes(
     fi: usize,
     dom: &pageon_dom::Dom,
@@ -709,6 +715,17 @@ fn ax_nodes(
             // Should it be seen, then over a drawing: text in no colour never passes for painted.
             if node.role == "text" && dom.parent(node.dom).is_some_and(|p| layout.text_clear(p)) {
                 properties.push(prop("drawn", "boolean", Value::Bool(true)));
+            }
+            if node.role != "text"
+                && matches!(node.own, None | Some(Ignored::Presentational))
+                && layout.error().is_none()
+            {
+                let [before, after] = layout.generated_shown(node.dom);
+                for (name, text) in [("before", before), ("after", after)] {
+                    if let Some(t) = text.filter(|t| reads(t)) {
+                        properties.push(prop(name, "string", Value::String(t)));
+                    }
+                }
             }
             if node.runs_on {
                 properties.push(prop("runsOn", "boolean", Value::Bool(true)));

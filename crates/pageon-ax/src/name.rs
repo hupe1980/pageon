@@ -105,6 +105,9 @@ const BLOCK: &[&str] = &[
     "ul",
 ];
 
+/// Inline elements that stand between words all the same.
+const PARTS_WORDS: &[&str] = &["br", "wbr", "img", "canvas", "video", "audio", "iframe"];
+
 #[derive(Clone, Copy)]
 struct Cx {
     /// Inside an `aria-labelledby` traversal (2B is not applied again).
@@ -113,7 +116,20 @@ struct Cx {
     recursion: bool,
     /// Hidden nodes are included: the traversal started at a hidden referenced node.
     allow_hidden: bool,
+    /// The role named from its content, when what it holds of its own accord is left out: the
+    /// items of a menu or tree are not part of the name of the item that opens them.
+    outer: Option<&'static str>,
 }
+
+/// Whether `role` in the content of the control `outer` has no part in its name.
+fn apart(outer: &str, role: &str) -> bool {
+    let item = outer == "treeitem" || outer.starts_with("menuitem");
+    matches!(role, "menu" | "menubar" | "tree") && (item || OPENS.contains(&outer))
+        || role == "group" && item
+}
+
+/// Controls that may hold the menu they open.
+const OPENS: &[&str] = &["button", "link", "tab", "option"];
 
 pub(crate) struct Namer<'a> {
     pub(crate) dom: &'a Dom,
@@ -141,6 +157,7 @@ impl Namer<'_> {
             in_labelledby: false,
             recursion: false,
             allow_hidden: false,
+            outer: FROM_CONTENT.contains(&role).then_some(role),
         };
         normalize(&self.compute(id, cx, &mut visited))
     }
@@ -204,6 +221,7 @@ impl Namer<'_> {
                         in_labelledby: true,
                         recursion: true,
                         allow_hidden: (self.hidden)(t),
+                        outer: None,
                     };
                     // Each reference starts its own traversal (the same node may be referenced twice).
                     let mut seen = visited.clone();
@@ -244,6 +262,7 @@ impl Namer<'_> {
             return s;
         }
         // 2F: name from content.
+        let mut blank = false;
         if (FROM_CONTENT.contains(&role) || cx.recursion || is_label_like(local))
             && !(PROHIBITED.contains(&role) && !cx.recursion)
         {
@@ -252,21 +271,27 @@ impl Namer<'_> {
                 ..cx
             };
             let s = self.content(id, sub, visited);
-            // Inside a recursion, whitespace-only content still separates words.
-            if !s.trim().is_empty() || (cx.recursion && !s.is_empty()) {
+            if !s.trim().is_empty() {
                 return s;
             }
+            blank = cx.recursion && !s.is_empty();
         }
         // 2I: tooltip.
         if let Some(t) = n.attr("title").filter(|t| !t.trim().is_empty()) {
-            return t.to_string();
+            // It stands for what the element shows: a word of its own.
+            return if blank {
+                format!(" {t} ")
+            } else {
+                t.to_string()
+            };
         }
         if matches!(local, "input" | "textarea")
             && let Some(p) = n.attr("placeholder").filter(|t| !t.trim().is_empty())
         {
             return p.to_string();
         }
-        String::new()
+        // Inside a recursion, content of white space still separates words.
+        if blank { " ".into() } else { String::new() }
     }
 
     fn content(&self, id: NodeId, cx: Cx, visited: &mut HashSet<NodeId>) -> String {
@@ -290,6 +315,10 @@ impl Namer<'_> {
         };
         push(&mut out, before);
         for c in self.dom.children(id) {
+            if cx.outer.is_some_and(|o| apart(o, (self.role)(c))) {
+                out.push(' ');
+                continue;
+            }
             let block = self.is_block(c);
             let s = self.compute(c, cx, visited);
             if block {
@@ -312,7 +341,10 @@ impl Namer<'_> {
             return false;
         };
         if n.namespace() != Some(Namespace::Html) {
-            return false;
+            return local == "svg";
+        }
+        if PARTS_WORDS.contains(&local) {
+            return true;
         }
         if let Some(l) = self.layout.filter(|l| l.error().is_none())
             && let Some(inline) = l.runs_inline(id)

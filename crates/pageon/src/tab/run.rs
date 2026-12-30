@@ -659,7 +659,7 @@ impl<'s, E: Env> Tab<'s, E> {
                     let mut engine = live.engine.borrow_mut();
                     match action {
                         Action::Click(_) => {
-                            engine.click(live.realm, node, point);
+                            out.missed = !engine.click(live.realm, node, point);
                             if engine.take_chooser(live.realm).is_some() {
                                 out.file_chooser = Some(r.clone());
                             }
@@ -720,13 +720,21 @@ impl<'s, E: Env> Tab<'s, E> {
                                     reason: Reason::OneOption,
                                 });
                             }
-                            let missing = engine.select(live.realm, node, values);
-                            if !missing.is_empty() {
-                                return Err(ActionError::NoSuchOption {
-                                    target: r.clone(),
-                                    missing,
-                                    available: engine.option_labels(live.realm, node),
-                                });
+                            match engine.select(live.realm, node, values) {
+                                Ok(()) => {}
+                                Err(pageon_js::NotSelected::Missing(missing)) => {
+                                    return Err(ActionError::NoSuchOption {
+                                        target: r.clone(),
+                                        missing,
+                                        available: engine.option_labels(live.realm, node),
+                                    });
+                                }
+                                Err(pageon_js::NotSelected::Disabled(option)) => {
+                                    return Err(ActionError::NotActionable {
+                                        target: r.clone(),
+                                        reason: Reason::OptionDisabled { option },
+                                    });
+                                }
                             }
                         }
                         _ => {}

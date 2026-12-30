@@ -127,15 +127,15 @@ fn shrink_to_fit_flex_containers_fit_the_space() {
     }
 }
 
-/// An image that is not loaded (views load none), has no size from the page and has a text
-/// alternative takes Chrome's 16×16 placeholder, so the link around it keeps a box and its
-/// name; without alternative text it stays empty, as a pending image in Chrome.
+/// An image that is not loaded (views load none) and has no size from the page takes a 16×16
+/// placeholder, so the link around it keeps a box; one without a source stays empty.
 #[test]
-fn unloaded_images_with_alternative_text_keep_a_placeholder() {
+fn unloaded_images_keep_a_placeholder() {
     let dom = parse_document(
         r#"<body style="margin:0"><a id=a href="/a"><img id=i alt="Share on Twitter" src="t.svg"></a>
         <a id=b href="/b"><img id=j alt="Block" style="display:block" src="b.svg"></a>
-        <a id=c href="/c"><img id=k alt="" src="c.svg"></a>
+        <a id=c href="/c"><img id=k alt="" src="c.svg"></a><img id=n>
+        <div style="width:300px"><img id=w src="w.png" style="width:100%"></div>
         <img id=s alt="Sized" width=40 height=20 src="s.png">"#,
         ParseOptions::default(),
     );
@@ -155,7 +155,9 @@ fn unloaded_images_with_alternative_text_keep_a_placeholder() {
     };
     assert_eq!(by("i"), (16.0, 16.0));
     assert_eq!(by("j"), (16.0, 16.0));
-    assert_eq!(by("k"), (0.0, 0.0));
+    assert_eq!(by("k"), (16.0, 16.0));
+    assert_eq!(by("n"), (0.0, 0.0));
+    assert_eq!(by("w"), (300.0, 16.0));
     assert_eq!(by("s"), (40.0, 20.0));
 }
 

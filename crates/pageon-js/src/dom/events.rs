@@ -763,6 +763,11 @@ pub mod event_target {
 
     /// Moves focus, firing `blur`/`focusout` and `focus`/`focusin`.
     pub fn move_focus(cx: &mut Cx<'_, '_, '_>, to: Option<NodeId>) -> R<()> {
+        // What was typed is committed before the focus leaves; its listeners may move it too.
+        let left = cx.dom().focused().filter(|&f| Some(f) != to);
+        if let Some(f) = left {
+            crate::dom::input::commit(cx, f)?;
+        }
         let from = cx.dom().focused();
         if from == to {
             return Ok(());
@@ -791,9 +796,16 @@ pub mod event_target {
             let e = focus_event(cx, "focusout", true, to);
             dispatch(cx, Target::Node(f), e)?;
         }
+        // A listener moved the focus on: `to` does not get it.
+        if cx.dom().focused() != to {
+            return Ok(());
+        }
         if let Some(t) = to {
             let e = focus_event(cx, "focus", false, from);
             dispatch(cx, Target::Node(t), e)?;
+            if cx.dom().focused() != to {
+                return Ok(());
+            }
             let e = focus_event(cx, "focusin", true, from);
             dispatch(cx, Target::Node(t), e)?;
             crate::dom::editing::focused(cx, t);

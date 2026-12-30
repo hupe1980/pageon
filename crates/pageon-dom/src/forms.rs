@@ -520,6 +520,41 @@ pub fn stepped(dom: &Dom, id: NodeId, v: &str, n: i32) -> Option<String> {
     from_number(dom, id, tidy(to))
 }
 
+/// The value a range or number input whose value is `v` gets from a key; `None` when the key
+/// does nothing to it.
+pub fn keyed(dom: &Dom, id: NodeId, v: &str, key: &str) -> Option<String> {
+    let kind = Numeric::of(&input_type(dom, id))?;
+    let up = matches!(key, "ArrowUp" | "ArrowRight" | "PageUp");
+    let sign = if up { 1.0 } else { -1.0 };
+    let to = match (kind, key) {
+        (Numeric::Number, "ArrowUp" | "ArrowDown") => {
+            if step_of(dom, id, kind).is_some() {
+                return stepped(dom, id, v, sign as i32);
+            }
+            // `step=any` moves by one.
+            let limit = |name| attr(dom, id, name).and_then(parse_float);
+            let to = kind.parse(v).unwrap_or(0.0) + sign;
+            let to = limit("max").map_or(to, |m| to.min(m));
+            limit("min").map_or(to, |m| to.max(m))
+        }
+        (Numeric::Range, _) => {
+            let (min, max) = range_limits(dom, id);
+            let step = step_of(dom, id, kind).map_or((max - min) / 100.0, |s| s.0);
+            let from = kind.parse(v).unwrap_or(min);
+            let to = match key {
+                "ArrowUp" | "ArrowRight" | "ArrowDown" | "ArrowLeft" => from + sign * step,
+                "PageUp" | "PageDown" => from + sign * step.max((max - min) / 10.0),
+                "Home" => min,
+                "End" => max,
+                _ => return None,
+            };
+            to.clamp(min, max)
+        }
+        _ => return None,
+    };
+    from_number(dom, id, tidy(to)).map(|v| sanitize(dom, id, &v))
+}
+
 /// The current checkedness of a checkbox or radio.
 pub fn checked(dom: &Dom, id: NodeId) -> bool {
     dom.control(id)

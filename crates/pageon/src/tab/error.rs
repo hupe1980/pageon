@@ -33,6 +33,11 @@ pub enum Reason {
     OneFile,
     /// A `<select>` without `multiple`, given several options.
     OneOption,
+    /// The option to select is disabled.
+    OptionDisabled {
+        /// Its label: page data.
+        option: String,
+    },
 }
 
 impl fmt::Display for Reason {
@@ -52,6 +57,13 @@ impl fmt::Display for Reason {
             }
             Self::OneFile => f.write_str("it takes one file (no `multiple`)"),
             Self::OneOption => f.write_str("it takes one option (no `multiple`)"),
+            Self::OptionDisabled { option } => {
+                write!(
+                    f,
+                    "the option {} is disabled",
+                    pageon_agent::quote::quote(option)
+                )
+            }
         }
     }
 }
@@ -216,6 +228,9 @@ impl ActionError {
                 }
                 Reason::OneFile => "upload one file".into(),
                 Reason::OneOption => "select one option".into(),
+                Reason::OptionDisabled { .. } => {
+                    "select another option, or do first what enables it".into()
+                }
             },
             Self::NoSuchOption { available, .. } => format!("use one of: {}", available.join(", ")),
             Self::Malformed { example, .. } => format!("write it as {example}"),

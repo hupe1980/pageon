@@ -233,7 +233,7 @@ impl Layout {
         let mut at = if self.is_shape(target) {
             self.svg_box_of(target)
         } else {
-            boxes::containing_block(&self.tree[self.bx(target)?])
+            boxes::containing_block(&self.tree[self.bx(self.on_image(target))?])
         };
         while let Some(b) = at {
             if root == Some(b) {

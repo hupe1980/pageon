@@ -370,8 +370,8 @@ pub(crate) struct Node {
     /// For a hoisted box: the box whose `hoisted_children` holds it.
     pub(crate) oof_containing_block: Cell<Option<BoxId>>,
     pub(crate) flags: Flags,
-    /// An image not loaded that has a text alternative: a placeholder when unsized.
-    pub(crate) named_image: bool,
+    /// An image not loaded that has a source, or a text alternative: a placeholder.
+    pub(crate) unloaded_image: bool,
     /// Inside an inline `<svg>`: placed by its shapes, not by layout.
     pub(crate) in_svg: bool,
     /// A list, or a box between a list and its items: the items in it are the list's.
@@ -451,7 +451,7 @@ impl Node {
             hoisted_children: RefCell::new(Vec::new()),
             oof_containing_block: Cell::new(None),
             flags: Flags::default(),
-            named_image: false,
+            unloaded_image: false,
             in_svg: false,
             in_list: false,
             special: Special::None,
@@ -513,7 +513,7 @@ impl Node {
             hoisted_children,
             oof_containing_block,
             flags,
-            named_image,
+            unloaded_image,
             in_svg,
             in_list,
             special,
@@ -578,7 +578,7 @@ impl Node {
         layout_parent.set(None);
         *layout_children.get_mut() = None;
         *flags = Flags::default();
-        *named_image = false;
+        *unloaded_image = false;
         *in_svg = false;
         *in_list = false;
         *list_item = None;
@@ -775,6 +775,8 @@ pub(crate) struct Book {
     /// The layout children placed boxes had before: a box no layout lists again may keep a
     /// layout parent that does not hold it.
     pub(crate) orphans: Vec<BoxId>,
+    /// An image uses an image map.
+    pub(crate) maps: bool,
     /// Elements the styler restyled since the previous build without layout damage (a new
     /// color, background, shadow, opacity): their boxes keep their style tokens.
     pub(crate) repainted: foldhash::HashSet<NodeId>,
@@ -1550,9 +1552,10 @@ impl Tree {
                         .push((local_name!("alt"), redact(alt, b.redact).into_owned()));
                 }
                 let image = image_url(node).and_then(|s| self.image(&s));
-                if image.is_none() && node.attr("alt").is_some_and(|a| !a.trim().is_empty()) {
-                    self.nodes[me].named_image = true;
-                }
+                self.book.maps |= node.attr("usemap").is_some();
+                self.nodes[me].unloaded_image = image.is_none()
+                    && (node.attr("alt").is_some_and(|a| !a.trim().is_empty())
+                        || image_url(node).is_some_and(|s| !self.image_failed(&s)));
                 self.nodes[me].special = Special::Image(image);
             }
             "input" => {
@@ -1608,6 +1611,17 @@ impl Tree {
             }
             _ => {}
         }
+    }
+
+    /// Whether the image was asked for and could not be loaded.
+    fn image_failed(&self, url: &str) -> bool {
+        self.images.as_ref().is_some_and(|images| {
+            let abs = match &self.base {
+                Some(b) => b.join(url),
+                None => url::Url::parse(url),
+            };
+            abs.is_ok_and(|a| matches!(images.get(a.as_str()), Some(Decoded::Failed(_))))
+        })
     }
 
     /// A decoded image by URL relative to the document, recording URLs not known yet.

@@ -9,11 +9,18 @@ All notable changes to this project are documented here. The format follows
 ### Breaking changes
 
 - A session has no limit on requests and payload unless `--max-requests` or `--max-payload-bytes` sets one, and `limit` in `usage` is `null` then. One step may send 10,000 requests and load 256 MiB; past that its requests fail and the session goes on.
+- A line of a diff without a ref says what it was and after which line it stands: `~ text "Sent" was:"Open" after:"Order 2"`. `after:·` is the line above.
+- Rust: `Engine::click` returns whether the click reached the element, and `Engine::select` returns a `Result`.
 - Rust: `Allowance::limit` is an `Option<usize>`, and `Recorder::window_loaded` takes where the window's loading was cut.
 
 ### Added
 
 - When a page's process ends (no answer in time, out of memory, a crash), the next `open` starts a new one in the same session and says what is gone. A crawl goes on with its next page. Rust: `Sandbox::restart`.
+- Controls inside a tree item, menu item, tab, link, button or summary have their own lines, one level deeper. The name of a tree or menu item no longer holds its whole submenu.
+- Text that a stylesheet generates (`::before`, `::after`) is in the view where a person sees it.
+- Areas of image maps are links and can be clicked.
+- Arrow keys, Home, End and the paging keys change radio groups, ranges, number fields and `<select>`s.
+- `missed` in an outcome: the element moved or went away while the button was down, so it got no click.
 - `busy` in an outcome: the page was still working after 30 s, and goes on in the next step.
 
 ### Changed
@@ -24,6 +31,13 @@ All notable changes to this project are documented here. The format follows
 
 ### Fixed
 
+- A link around an image of unknown size was missing from the view. Such an image takes 16 × 16 px now.
+- `change` did not fire when a field changed with `press` was left. It fires before `blur`, and before Enter submits.
+- Enter sent forms that a browser does not send: without a submit button and with more than one text field. A submit button outside the form that names it by `form` is found.
+- `select` took disabled options and did not find an option by its `label`.
+- Text no one sees was listed: the content of `<canvas>`, `<video>` and `<audio>`, and bare text in a closed `<details>`.
+- `<br>`, images and icons joined the words around them in a name: `securethan local`.
+- `focus` fired on an element although a `blur` listener had moved the focus on.
 - A document that had made 10,000 requests could send no more, also in later steps.
 
 ## [0.16.0] - 2026-12-30

@@ -498,7 +498,9 @@ pub(crate) fn set_control_sel(
 
 fn set_control_value(cx: &Cx<'_, '_, '_>, el: NodeId, v: String) {
     let mut dom = cx.dom_mut();
+    let before = pageon_dom::forms::value(&dom, el);
     let c = dom.control_mut(el);
+    c.before_edit.get_or_insert(before);
     c.value = Some(v);
     c.from_vault = false;
 }

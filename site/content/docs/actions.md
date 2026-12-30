@@ -64,6 +64,10 @@ Pass `--dialog accept` for a confirmation or plain text for a prompt; text accep
 
 ## Recover from input errors
 
+Keys do what they do in a browser: arrows, Home, End and the paging keys change a radio group, a range, a number field or a `<select>`, and Enter submits a form only if a browser would.
+
+If an outcome says `no click on it`, the element moved or went away between press and release, for example because leaving a field changed the page. Observe, then click again.
+
 pageon checks every key in a sequence before sending the first one. If `pageon press "Tab Enterr"` suggests `Enter`, retry with `pageon press "Tab Enter"`. Use `+` for the plus key and `ctrl++` for Control and plus together.
 
 To replace a textbox value use `type e4 Alice`. On ordinary text, `select` highlights an existing substring. On a dropdown it selects an option.

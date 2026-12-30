@@ -46,6 +46,21 @@ const LEAF: &[&str] = &[
     "DateTime",
     "InputTime",
 ];
+/// Those of [`LEAF`] that can have controls of their own in them.
+const HOLDS: &[&str] = &[
+    "button",
+    "link",
+    "checkbox",
+    "radio",
+    "switch",
+    "menuitem",
+    "menuitemcheckbox",
+    "menuitemradio",
+    "option",
+    "tab",
+    "treeitem",
+    "DisclosureTriangle",
+];
 /// Roles rendered as element lines whose children nest below them.
 const CONTAINER: &[&str] = &[
     "dialog",
@@ -84,6 +99,8 @@ const LANDMARK: &[&str] = &[
 /// are taken as apart.
 const RUNS_ON: &str = "runsOn";
 const DRAWN: &str = "drawn";
+/// Text a stylesheet puts before and after what is in an element.
+const GENERATED: [&str; 2] = ["before", "after"];
 /// Live-region roles rendered as quoted text with their role.
 const ALERTISH: &[&str] = &["alert", "status"];
 /// Roles without an action of their own: `clickable` lines when the element takes clicks.
@@ -936,13 +953,56 @@ impl<'a, 'b> Walker<'a, 'b> {
         }
     }
 
+    /// A text line for the text a stylesheet generates in an element, unless it is part of the
+    /// element's name.
+    fn generated(&mut self, f: usize, ax: usize, ctx: &Ctx, side: &str) {
+        let frame = &self.page.frames[f];
+        let node = &frame.ax[ax];
+        let Some(text) = prop(node, side).and_then(|v| v.as_str()) else {
+            return;
+        };
+        let role = role_of(node);
+        let dom = node.backend_dom_node_id;
+        let dom = dom.and_then(|b| frame.by_backend.get(&b).copied());
+        let (Some(k), Some(d)) = (node.backend_dom_node_id.map(|b| self.page.key(f, b)), dom)
+        else {
+            return;
+        };
+        if ctx.suppress_text
+            || role == "heading"
+            || LEAF.contains(&role.as_str())
+            || visibility(frame, d) != Visibility::Visible
+        {
+            return;
+        }
+        let inline = |l: &crate::page::Layout<'_>| l.display.starts_with("inline");
+        let block = match (frame.dom[d].layout.as_ref(), ctx.block) {
+            (Some(l), Some(b)) if inline(l) => b,
+            (None, Some(b)) => b,
+            _ => (f, ax),
+        };
+        let text = quote(&clip(&normalize(text), MAX_TEXT));
+        let l = self.line(
+            format!("t:{}:{side}", key_str(&k)),
+            ctx,
+            LineKind::Text,
+            "text",
+            format!("text {text}"),
+            Some(block),
+        );
+        let in_view = in_viewport(self.page, frame, d);
+        self.push(ctx, l, in_view);
+    }
+
     fn walk(&mut self, f: usize, ax: usize, ctx: &Ctx, guard: u32) {
         if guard > MOST_NESTED {
             self.cut = true;
             return;
         }
         let outer = self.current.replace((f, ax));
+        self.generated(f, ax, ctx, GENERATED[0]);
         self.walk_node(f, ax, ctx, guard);
+        self.generated(f, ax, ctx, GENERATED[1]);
         self.current = outer;
     }
 
@@ -1212,7 +1272,7 @@ impl<'a, 'b> Walker<'a, 'b> {
                 );
             }
             r if LEAF.contains(&r) => {
-                self.element(
+                let shown = self.element(
                     f,
                     node,
                     &role,
@@ -1223,6 +1283,18 @@ impl<'a, 'b> Walker<'a, 'b> {
                     in_view,
                     false,
                 );
+                if HOLDS.contains(&r) {
+                    let mut inner = sub(
+                        ctx.depth + u16::from(shown),
+                        ctx.suppress_text,
+                        ctx.in_label,
+                        ctx.in_modal,
+                    );
+                    inner.block = ctx.block;
+                    for c in held(frame, r, &name, &children) {
+                        self.walk(f, c, &inner, guard + 1);
+                    }
+                }
             }
             r if CONTAINER.contains(&r) => {
                 let modal = r.contains("dialog") && prop_true(node, "modal");
@@ -2144,6 +2216,31 @@ pub(crate) fn hint_at(frame: &crate::page::FramePage, node: &AxNode, role: &str)
     single.then(|| crate::hints::hint(frame, dom)).flatten()
 }
 
+/// The outermost controls and groups of controls below `children`, the content of a control
+/// named `name`. A control with the same name as the one around it is left out: one line and
+/// one ref do for a button in a link.
+fn held(frame: &crate::page::FramePage, outer: &str, name: &str, children: &[usize]) -> Vec<usize> {
+    // The text of a group is part of other names.
+    let grouped = outer == "treeitem" || outer.starts_with("menuitem");
+    let mut out = Vec::new();
+    let mut open: Vec<usize> = children.iter().rev().copied().collect();
+    while let Some(c) = open.pop() {
+        let n = &frame.ax[c];
+        let role = role_of(n);
+        let group = role == "group" && grouped || CONTAINER.contains(&role.as_str());
+        if !ignored(n) && (group || LEAF.contains(&role.as_str())) {
+            let same = !group && name_of(n) == name && !name.is_empty();
+            if !same {
+                out.push(c);
+            }
+            continue;
+        }
+        let kids = n.child_ids.iter().rev();
+        open.extend(kids.filter_map(|k| frame.ax_by_id.get(k.as_str()).copied()));
+    }
+    out
+}
+
 /// The name an author gave a card; its text follows below.
 fn name_of_card(frame: &crate::page::FramePage, dom: Option<usize>) -> String {
     dom.and_then(|d| frame.dom[d].attr("aria-label"))
@@ -2245,10 +2342,20 @@ fn descendant_text(frame: &crate::page::FramePage, children: &[usize]) -> String
 /// [`descendant_text`]; with `shown`, without what is not rendered (the `<title>` of a shape).
 fn text_below(frame: &crate::page::FramePage, children: &[usize], shown: bool) -> String {
     let mut out = String::new();
-    let mut open: Vec<(usize, u32)> = children.iter().rev().map(|&c| (c, 0)).collect();
-    while let Some((c, depth)) = open.pop() {
+    let generated = |out: &mut String, n: &AxNode, side: &str| {
+        if let Some(t) = prop(n, side).and_then(|v| v.as_str()) {
+            out.push(' ');
+            out.push_str(t);
+        }
+    };
+    // The nodes to read. One with `true` was read: what a stylesheet puts after it is next.
+    let start = children.iter().rev();
+    let mut open: Vec<(usize, u32, bool)> = start.map(|&c| (c, 0, false)).collect();
+    while let Some((c, depth, end)) = open.pop() {
         let n = &frame.ax[c];
-        if role_of(n) == "StaticText" {
+        if end {
+            generated(&mut out, n, GENERATED[1]);
+        } else if role_of(n) == "StaticText" {
             if !out.is_empty() && !prop_true(n, RUNS_ON) {
                 out.push(' ');
             }
@@ -2258,9 +2365,11 @@ fn text_below(frame: &crate::page::FramePage, children: &[usize], shown: bool) -
                 break;
             }
         } else if depth < 8 && !(shown && not_rendered(n)) {
+            generated(&mut out, n, GENERATED[0]);
+            open.push((c, depth, true));
             let kids = n.child_ids.iter().rev();
             let kids = kids.filter_map(|k| frame.ax_by_id.get(k.as_str()));
-            open.extend(kids.map(|&k| (k, depth + 1)));
+            open.extend(kids.map(|&k| (k, depth + 1, false)));
         }
     }
     normalize(&out)

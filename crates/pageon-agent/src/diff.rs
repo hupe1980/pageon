@@ -4,6 +4,7 @@
 use std::collections::{HashMap, HashSet};
 
 use crate::ax::Line;
+use crate::quote::{clip, quote};
 
 /// One diff operation.
 #[derive(Debug, Clone, PartialEq)]
@@ -96,6 +97,75 @@ pub fn apply(old: &[Line], ops: &[Op]) -> Vec<Line> {
 
 /// Most refs named in the line of what the budget left out.
 const MAX_LEFT_OUT: usize = 12;
+/// Most characters of an old text, and of a text that stands for a place.
+const MAX_WAS: usize = 80;
+const MAX_PLACE: usize = 24;
+
+/// The page text of a line without its quotes and escapes.
+fn said(line: &str) -> Option<String> {
+    let from = &line[line.find('"')?..];
+    let mut texts = serde_json::Deserializer::from_str(from).into_iter::<String>();
+    texts.next()?.ok()
+}
+
+/// ` was:"…"`: what a line without a ref said before. Of a long text, the part around the
+/// first difference.
+fn was(old: &str, new: &str) -> Option<String> {
+    let (old, new) = (said(old)?, said(new)?);
+    if old == new {
+        return None;
+    }
+    let mut from = 0;
+    if old.chars().count() > MAX_WAS {
+        let same = old.chars().zip(new.chars()).take_while(|(a, b)| a == b);
+        from = same.count().saturating_sub(MAX_PLACE / 2);
+    }
+    let part: String = old.chars().skip(from).collect();
+    let cut = if from > 0 { "…" } else { "" };
+    let part = format!("{cut}{}", clip(&part, MAX_WAS));
+    Some(format!(" was:{}", quote(&part)))
+}
+
+/// Names places in a page for the agent.
+struct Places<'a> {
+    page: &'a [Line],
+    /// How often each text is on the page.
+    texts: HashMap<&'a str, usize>,
+}
+
+impl<'a> Places<'a> {
+    fn new(page: &'a [Line]) -> Self {
+        let mut texts = HashMap::new();
+        for l in page {
+            *texts.entry(l.text.as_str()).or_insert(0) += 1;
+        }
+        Self { page, texts }
+    }
+
+    /// The nearest line at `at` or before it that an agent can tell from the others: its ref,
+    /// or a text that is on the page once.
+    fn at(&self, at: usize) -> Option<String> {
+        self.page[..=at].iter().rev().find_map(|l| {
+            if l.key.starts_with('e') {
+                return Some(l.key.clone());
+            }
+            let own = self.texts.get(l.text.as_str()) == Some(&1);
+            let text = said(&l.text).filter(|t| own && !t.is_empty())?;
+            Some(quote(&clip(&text, MAX_PLACE)))
+        })
+    }
+
+    fn after(&self, key: &str) -> String {
+        let at = self.page.iter().position(|l| l.key == key);
+        at.and_then(|i| self.at(i)).unwrap_or_else(|| "^".into())
+    }
+
+    fn before(&self, key: &str) -> String {
+        let at = self.page.iter().position(|l| l.key == key);
+        let at = at.and_then(|i| i.checked_sub(1));
+        at.and_then(|i| self.at(i)).unwrap_or_else(|| "^".into())
+    }
+}
 
 /// Renders a diff for the agent (`@diff v<a>→v<b>` with `+`, `-` and `~` lines). `page` is
 /// every line of the new page: a line that is there, and only did not fit, is not said to be
@@ -113,11 +183,9 @@ pub fn render(
         out.push_str(" no change");
         return out;
     }
-    let anchor = |after: &Option<String>| match after {
-        None => "^".to_string(),
-        Some(k) if k.starts_with('e') => k.clone(),
-        Some(_) => "·".to_string(),
-    };
+    let places = std::cell::LazyCell::new(|| Places::new(page));
+    // The key of the line written last, when it is one that was added.
+    let mut last: Option<&str> = None;
     let there: HashSet<&str> = page.iter().map(|l| l.key.as_str()).collect();
     let added: HashSet<&str> = ops
         .iter()
@@ -182,7 +250,13 @@ pub fn render(
         out.push('\n');
         match op {
             Op::Add { line, after } => {
-                out.push_str(&format!("+ {} after:{}", line.text, anchor(after)))
+                let place = match after {
+                    None => "^".to_string(),
+                    Some(k) if k.starts_with('e') => k.clone(),
+                    Some(k) if last == Some(k) => "·".to_string(),
+                    Some(k) => places.after(k),
+                };
+                out.push_str(&format!("+ {} after:{place}", line.text));
             }
             Op::Remove { key } => {
                 let text = texts.get(key.as_str()).copied().unwrap_or(key);
@@ -192,8 +266,20 @@ pub fn render(
                     out.push_str(&format!("- {text}"));
                 }
             }
-            Op::Change { line } => out.push_str(&format!("~ {}", line.text)),
+            Op::Change { line } => {
+                out.push_str(&format!("~ {}", line.text));
+                if !line.key.starts_with('e')
+                    && let Some(old) = texts.get(line.key.as_str())
+                    && let Some(was) = was(old, &line.text)
+                {
+                    out.push_str(&format!("{was} after:{}", places.before(&line.key)));
+                }
+            }
         }
+        last = match op {
+            Op::Add { line, .. } => Some(line.key.as_str()),
+            _ => None,
+        };
     }
     for (cover, refs) in covers {
         out.push_str(&format!("\n@{}:", cover.unwrap_or("uncovered")));
@@ -291,6 +377,38 @@ mod tests {
         let ops = diff(&old, &new);
         assert_eq!(apply(&old, &ops), new);
         assert!(!render((1, 2), &ops, &old, &new, &HashSet::new()).is_empty());
+    }
+
+    #[test]
+    fn a_line_without_a_ref_says_what_it_was_and_where() {
+        let text = |k: &str, t: &str| l(k, &format!("text {}", quote(t)));
+        let row = |n: u32, state: &str| {
+            [
+                text(&format!("t:n{n}"), &format!("Order {n}")),
+                text(&format!("t:s{n}"), state),
+            ]
+        };
+        let old = [row(1, "Open"), row(2, "Open"), row(3, "Open")].concat();
+        let mut new = [row(1, "Open"), row(2, "Sent"), row(3, "Open")].concat();
+        new.push(text("t:a", "Open"));
+        new.push(text("t:b", "a \"quote\" after:e1"));
+        let none = HashSet::new();
+        let ops = diff(&old, &new);
+        assert_eq!(
+            render((1, 2), &ops, &old, &new, &none),
+            "@diff v1→v2\n\
+             ~ text \"Sent\" was:\"Open\" after:\"Order 2\"\n\
+             + text \"Open\" after:\"Order 3\"\n\
+             + text \"a \\\"quote\\\" after:e1\" after:·"
+        );
+        // Of a long text, what is around the difference.
+        let long = |w: &str| format!("{}{w}{}", "x".repeat(200), "y".repeat(200));
+        let (old, new) = ([text("t:l", &long("one"))], [text("t:l", &long("two"))]);
+        let d = render((1, 2), &diff(&old, &new), &old, &new, &none);
+        let was = d.split(" was:").nth(1).expect("the old text");
+        assert!(was.starts_with("\"…xxxxx") && was.contains("xone"), "{d}");
+        assert!(was.chars().count() < 100, "{d}");
+        assert!(d.ends_with(" after:^"), "{d}");
     }
 
     #[test]

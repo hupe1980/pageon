@@ -198,6 +198,7 @@ fn what_is_covered_is_said_once() {
     let page = "<style>#c{position:fixed;inset:0;padding-top:200px;background:#fff}</style>\
         <button>A</button><button>B</button><button>C</button><p>A text that is long enough for the changes to be shorter than the whole page is, \
         which is what an agent gets when a page is as small as this one would be without it.</p>\
+        <p>A second text says a little more about the same thing, so that the page is long enough to compare.</p>\
         <div id=c role=dialog aria-label=Offer hidden><button onclick='c.hidden=true'>Close</button></div>\
         <script>onkeydown = () => document.getElementById('c').hidden = false</script>";
     with(page, |tab| {

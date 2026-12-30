@@ -235,9 +235,15 @@ impl<'s, E: Env> Tab<'s, E> {
                         serde_json::Value::Array(a) => a.iter().map(text).collect(),
                         v => vec![text(v)],
                     };
-                    let missing = live.engine.borrow_mut().select(live.realm, node, &values);
-                    if !missing.is_empty() {
-                        return Err(fail(format!("{key}: no option {}", missing.join(", "))));
+                    let done = live.engine.borrow_mut().select(live.realm, node, &values);
+                    match done {
+                        Ok(()) => {}
+                        Err(pageon_js::NotSelected::Missing(m)) => {
+                            return Err(fail(format!("{key}: no option {}", m.join(", "))));
+                        }
+                        Err(pageon_js::NotSelected::Disabled(o)) => {
+                            return Err(fail(format!("{key}: the option {o} is disabled")));
+                        }
                     }
                 }
                 ("input", "checkbox") => {

@@ -480,12 +480,16 @@ fn under(cx: &Cx<'_, '_, '_>, p: (f64, f64)) -> Option<NodeId> {
 /// A full trusted click at `point` (default: the element's centre), on the topmost element
 /// there inside `el`: hover, `pointerdown`/`mousedown`, focus, `pointerup`/`mouseup`, then
 /// `click` with its activation behaviour.
-pub fn click(cx: &mut Cx<'_, '_, '_>, el: NodeId, point: Option<(f64, f64)>) -> R<()> {
-    let (el, p) = target_at(cx, el, point);
-    match press_and_release(cx, el, p)? {
-        Some(n) => click_with(cx, n, Click::Pointer(p)),
-        None => Ok(()),
-    }
+///
+/// `false` when the click did not reach `el`: it moved or went away before the release.
+pub fn click(cx: &mut Cx<'_, '_, '_>, el: NodeId, point: Option<(f64, f64)>) -> R<bool> {
+    let (inner, p) = target_at(cx, el, point);
+    let Some(n) = press_and_release(cx, inner, p)? else {
+        return Ok(false);
+    };
+    let reached = n == inner || n == el || cx.dom().flat_ancestors(n).any(|a| a == el);
+    click_with(cx, n, Click::Pointer(p))?;
+    Ok(reached)
 }
 
 /// The release of a press on `pressed` over `released`: `pointerup` and `mouseup`. Gives the
@@ -1111,6 +1115,7 @@ pub(crate) fn reset_form(cx: &mut Cx<'_, '_, '_>, form: NodeId) -> R<()> {
             let mut dom = cx.dom_mut();
             let st = dom.control_mut(c);
             st.value = None;
+            st.before_edit = None;
             st.checked = None;
             st.selection = None;
             st.from_vault = false;
@@ -1292,7 +1297,12 @@ fn input_event(cx: &mut Cx<'_, '_, '_>, el: NodeId, ty: &str, cancelable: bool) 
     // A user edit (`tooLong`/`tooShort` apply) and a committed change (`:user-invalid`).
     match ty {
         "input" => cx.dom_mut().control_mut(el).user_edited = true,
-        "change" => cx.dom_mut().control_mut(el).user_validity = true,
+        "change" => {
+            let mut dom = cx.dom_mut();
+            let c = dom.control_mut(el);
+            c.user_validity = true;
+            c.before_edit = None;
+        }
         _ => {}
     }
     let data = EventData {
@@ -1307,6 +1317,20 @@ fn input_event(cx: &mut Cx<'_, '_, '_>, el: NodeId, ty: &str, cancelable: bool) 
     };
     let e = cx.alloc(Iface::Event, Slot::Event(Box::new(data)));
     dispatch(cx, Target::Node(el), e)
+}
+
+/// Ends the user's edit of a text control, as leaving it or Enter does: `change` fires when
+/// the value differs from the one before the edit.
+pub(crate) fn commit(cx: &mut Cx<'_, '_, '_>, el: NodeId) -> R<()> {
+    let edited = {
+        let dom = cx.dom();
+        let before = dom.control(el).and_then(|c| c.before_edit.as_ref());
+        before.is_some_and(|b| *b != pageon_dom::forms::value(&dom, el))
+    };
+    if edited {
+        input_event(cx, el, "change", false)?;
+    }
+    Ok(())
 }
 
 /// A trusted `input` `InputEvent` of a fill (`insertReplacementText`).
@@ -1385,7 +1409,6 @@ pub fn type_text(cx: &mut Cx<'_, '_, '_>, el: NodeId, text: &str) -> R<()> {
         return fill(cx, el, &value);
     }
     move_focus(cx, Some(el))?;
-    let initial = value_of(cx, el)?;
     crate::dom::editing::select_all(cx, Some(el))?;
     if text.is_empty() {
         crate::dom::editing::edit(
@@ -1397,11 +1420,7 @@ pub fn type_text(cx: &mut Cx<'_, '_, '_>, el: NodeId, text: &str) -> R<()> {
         )?;
     }
     type_keys(cx, el, text)?;
-    if editable(cx, el) == Some(true) && cx.dom().get(el).is_some() && value_of(cx, el)? != initial
-    {
-        input_event(cx, el, "change", false)?;
-    }
-    Ok(())
+    commit(cx, el)
 }
 
 /// Fills an editable element as a password manager does: focus, the whole value at once,
@@ -1442,35 +1461,159 @@ pub fn fill_secret(cx: &mut Cx<'_, '_, '_>, el: NodeId, value: &str) -> R<()> {
     Ok(())
 }
 
-/// A form's default button: its first submit button in tree order.
+/// A form's default button: the first submit button it owns, in tree order.
 pub(crate) fn default_button(cx: &Cx<'_, '_, '_>, form: NodeId) -> Option<NodeId> {
     let dom = cx.dom();
-    dom.traverse(form).find_map(|e| match e {
-        Edge::Enter(n) => {
-            let x = dom.get(n)?;
-            let submit = (x.is_html("button")
-                && x.attr("type")
-                    .is_none_or(|t| t.eq_ignore_ascii_case("submit")))
-                || (x.is_html("input")
-                    && x.attr("type").is_some_and(|t| {
-                        t.eq_ignore_ascii_case("submit") || t.eq_ignore_ascii_case("image")
-                    }));
-            submit.then_some(n)
-        }
-        Edge::Leave(_) => None,
-    })
+    pageon_dom::forms::listed(&dom, form)
+        .into_iter()
+        .find(|&n| {
+            dom.get(n).is_some_and(|x| {
+                if x.is_html("button") {
+                    let other = |t: &str| ["button", "reset"].map(|o| t.eq_ignore_ascii_case(o));
+                    return !x.attr("type").is_some_and(|t| other(t).contains(&true));
+                }
+                x.is_html("input")
+                    && matches!(
+                        pageon_dom::forms::input_type(&dom, n).as_str(),
+                        "submit" | "image"
+                    )
+            })
+        })
 }
 
-/// Implicit submission (Enter in a field): the form's default button, else the form.
+/// Implicit submission (Enter in a field), after the edit is committed: a click on the form's
+/// default button. A form without one is sent only from its single text field.
 fn implicit_submit(cx: &mut Cx<'_, '_, '_>, el: NodeId) -> R<()> {
+    commit(cx, el)?;
     let Some(form) = form_of(cx, el) else {
         return Ok(());
     };
-    match default_button(cx, form) {
-        Some(b) if attr(cx, b, "disabled").is_some() => Ok(()),
-        Some(b) => click_with(cx, b, Click::Key),
-        None => submit_form(cx, form, None, true),
+    if let Some(b) = default_button(cx, form) {
+        if pageon_dom::forms::disabled(&cx.dom(), b) {
+            return Ok(());
+        }
+        return click_with(cx, b, Click::Key);
     }
+    let alone = {
+        let dom = cx.dom();
+        let mut fields = pageon_dom::forms::listed(&dom, form)
+            .into_iter()
+            .filter(|&n| blocks_submission(&dom, n));
+        fields.next() == Some(el) && fields.next().is_none()
+    };
+    if alone {
+        submit_form(cx, form, None, true)?;
+    }
+    Ok(())
+}
+
+/// HTML's "field that blocks implicit submission".
+fn blocks_submission(dom: &pageon_dom::Dom, id: NodeId) -> bool {
+    dom.get(id).is_some_and(|n| n.is_html("input"))
+        && matches!(
+            pageon_dom::forms::input_type(dom, id).as_str(),
+            "text"
+                | "search"
+                | "tel"
+                | "url"
+                | "email"
+                | "password"
+                | "date"
+                | "month"
+                | "week"
+                | "time"
+                | "datetime-local"
+                | "number"
+        )
+}
+
+/// What an arrow or paging key does to the control `el`: a radio button gives way to the next
+/// of its group, a range or number changes by a step, a `<select>` changes its option.
+/// `false` when the key is not for it.
+fn key_changes(cx: &mut Cx<'_, '_, '_>, el: NodeId, key: &str) -> R<bool> {
+    let arrow = match key {
+        "ArrowDown" | "ArrowRight" => 1,
+        "ArrowUp" | "ArrowLeft" => -1,
+        _ => 0,
+    };
+    if arrow == 0 && !matches!(key, "Home" | "End" | "PageUp" | "PageDown") {
+        return Ok(false);
+    }
+    let t = tag(cx, el);
+    if pageon_dom::forms::disabled(&cx.dom(), el) {
+        return Ok(false);
+    }
+    match (t.as_str(), input_type(cx, el).as_str()) {
+        ("input", "radio") if arrow != 0 => {
+            let group: Vec<NodeId> = pageon_dom::forms::radio_group(&cx.dom(), el)
+                .into_iter()
+                .filter(|&n| n == el || focusable(cx, n))
+                .collect();
+            let at = group.iter().position(|&n| n == el).unwrap_or(0) as isize;
+            let to = group[(at + arrow).rem_euclid(group.len() as isize) as usize];
+            if to != el {
+                move_focus(cx, Some(to))?;
+                click_with(cx, to, Click::Key)?;
+            }
+            Ok(true)
+        }
+        ("input", ty @ ("range" | "number")) => {
+            if ty == "number" && editable(cx, el).is_none() {
+                return Ok(false);
+            }
+            let old = pageon_dom::forms::value(&cx.dom(), el);
+            let Some(new) = pageon_dom::forms::keyed(&cx.dom(), el, &old, key) else {
+                return Ok(false);
+            };
+            if new != old {
+                {
+                    let mut dom = cx.dom_mut();
+                    let c = dom.control_mut(el);
+                    c.value = Some(new);
+                    c.selection = None;
+                    c.from_vault = false;
+                }
+                changed(cx, el)?;
+            }
+            Ok(true)
+        }
+        ("select", _) => {
+            let options = options(cx, el);
+            let last = options.len() as isize - 1;
+            let at = options
+                .iter()
+                .position(|o| crate::dom::html_option_element::selected(cx, o.node))
+                .map_or(-1, |i| i as isize);
+            // Where the search starts, and which way it goes past disabled options.
+            let (from, way) = match key {
+                "Home" => (0, 1),
+                "End" => (last, -1),
+                "PageDown" => ((at + 3).min(last), -1),
+                "PageUp" => ((at - 3).max(0), 1),
+                _ => (at + arrow, arrow),
+            };
+            let to = std::iter::successors(Some(from), |i| Some(i + way))
+                .take_while(|i| (0..=last).contains(i))
+                .find(|&i| !options[i as usize].disabled);
+            if let Some(to) = to.filter(|&i| i != at) {
+                for o in &options {
+                    crate::dom::html_option_element::set_selected_state(cx, o.node, false);
+                }
+                let to = options[to as usize].node;
+                crate::dom::html_option_element::set_selected_state(cx, to, true);
+                changed(cx, el)?;
+            }
+            Ok(true)
+        }
+        _ => Ok(false),
+    }
+}
+
+/// The user changed a control in one go: `input`, then `change`.
+fn changed(cx: &mut Cx<'_, '_, '_>, el: NodeId) -> R<()> {
+    input_event(cx, el, "input", false)?;
+    input_event(cx, el, "change", false)?;
+    Ok(())
 }
 
 /// Presses a key on the focused element (or the body), with its default action.
@@ -1591,12 +1734,8 @@ pub fn type_focused(cx: &mut Cx<'_, '_, '_>, text: &str) -> R<bool> {
         }
         return Ok(false);
     };
-    let initial = value_of(cx, el)?;
     type_keys(cx, el, text)?;
-    if editable(cx, el) == Some(true) && cx.dom().get(el).is_some() && value_of(cx, el)? != initial
-    {
-        input_event(cx, el, "change", false)?;
-    }
+    commit(cx, el)?;
     Ok(true)
 }
 
@@ -1634,6 +1773,7 @@ fn press_key(cx: &mut Cx<'_, '_, '_>, key: &str) -> R<()> {
                 let to = super::tab_order::next(cx, t, mods.shift);
                 move_focus(cx, to)?;
             }
+            k if !command && !mods.alt && !mods.shift && key_changes(cx, t, k)? => {}
             "Enter" if editable(cx, t).is_some() => {
                 use crate::dom::editing::Kind;
                 if editable(cx, t) == Some(true) && tg != "textarea" {
@@ -1736,68 +1876,107 @@ fn ticks(cx: &Cx<'_, '_, '_>, el: NodeId) -> bool {
     tag(cx, el) == "input" && matches!(input_type(cx, el).as_str(), "checkbox" | "radio")
 }
 
-/// Selects the options of a `<select>` matching `values` (by value, then by label), then fires
-/// `input` and `change`. Returns the options that matched nothing.
-pub fn select(cx: &mut Cx<'_, '_, '_>, el: NodeId, values: &[String]) -> R<Vec<String>> {
-    let options: Vec<(NodeId, String, String)> = {
-        let opts: Vec<NodeId> = {
-            let dom = cx.dom();
-            dom.traverse(el)
-                .filter_map(|e| match e {
-                    Edge::Enter(o) if dom.get(o).is_some_and(|x| x.is_html("option")) => Some(o),
-                    _ => None,
-                })
-                .collect()
-        };
-        let mut out = Vec::new();
-        for o in opts {
-            let v = crate::dom::html_option_element::get_value(cx, Obj::Node(o))?;
-            let label = cx.dom().text(o).trim().to_string();
-            out.push((o, v, label));
-        }
-        out
+/// An option of a `<select>`.
+struct Choice {
+    node: NodeId,
+    /// What a person reads: its `label`, else its text.
+    label: String,
+    text: String,
+    disabled: bool,
+}
+
+/// The options of a `<select>`, in tree order.
+fn options(cx: &Cx<'_, '_, '_>, el: NodeId) -> Vec<Choice> {
+    let dom = cx.dom();
+    let off = |n: NodeId| dom.get(n).is_some_and(|x| x.attr("disabled").is_some());
+    let grouped_off = |o: NodeId| {
+        dom.parent(o)
+            .is_some_and(|p| dom.get(p).is_some_and(|x| x.is_html("optgroup")) && off(p))
     };
+    dom.traverse(el)
+        .filter_map(|e| match e {
+            Edge::Enter(o) => dom.get(o).filter(|x| x.is_html("option")).map(|x| (o, x)),
+            Edge::Leave(_) => None,
+        })
+        .map(|(node, x)| {
+            let text = dom.text(node);
+            let text = text.split_ascii_whitespace().collect::<Vec<_>>().join(" ");
+            let label = x.attr("label").filter(|l| !l.trim().is_empty());
+            Choice {
+                node,
+                label: label.map_or_else(|| text.clone(), |l| l.trim().to_string()),
+                text,
+                disabled: off(node) || grouped_off(node),
+            }
+        })
+        .collect()
+}
+
+/// Why nothing was selected.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum NotSelected {
+    /// No option has these values or labels.
+    Missing(Vec<String>),
+    /// The option is disabled.
+    Disabled(String),
+}
+
+/// Selects the options of a `<select>` matching `values` (by value, then by label, then by
+/// text; enabled ones first), then fires `input` and `change`.
+pub fn select(
+    cx: &mut Cx<'_, '_, '_>,
+    el: NodeId,
+    values: &[String],
+) -> R<Result<(), NotSelected>> {
+    let options = options(cx, el);
+    let mut read = Vec::with_capacity(options.len());
+    for o in &options {
+        read.push(crate::dom::html_option_element::get_value(
+            cx,
+            Obj::Node(o.node),
+        )?);
+    }
     let mut chosen = Vec::new();
     let mut missing = Vec::new();
     for want in values {
-        match options
-            .iter()
-            .find(|(_, v, _)| v == want)
-            .or_else(|| options.iter().find(|(_, _, l)| l == want.trim()))
-        {
-            Some((o, _, _)) => chosen.push(*o),
-            None => missing.push(want.clone()),
+        let label = want.trim();
+        let find = |off: bool| {
+            let at = |by: &dyn Fn(usize, &Choice) -> bool| {
+                (0..options.len()).find(|&i| options[i].disabled == off && by(i, &options[i]))
+            };
+            at(&|i, _| read[i] == *want)
+                .or_else(|| at(&|_, o| o.label == label))
+                .or_else(|| at(&|_, o| o.text == label))
+        };
+        match find(false) {
+            Some(i) => chosen.push(options[i].node),
+            None => match find(true) {
+                Some(i) => return Ok(Err(NotSelected::Disabled(options[i].label.clone()))),
+                None => missing.push(want.clone()),
+            },
         }
     }
     if !missing.is_empty() {
-        return Ok(missing);
+        return Ok(Err(NotSelected::Missing(missing)));
     }
     move_focus(cx, Some(el))?;
     let multiple = attr(cx, el, "multiple").is_some();
     if multiple {
-        for (o, _, _) in &options {
-            crate::dom::html_option_element::set_selected_state(cx, *o, false);
+        for o in &options {
+            crate::dom::html_option_element::set_selected_state(cx, o.node, false);
         }
     }
     for o in chosen {
         crate::dom::html_option_element::set_selected_state(cx, o, true);
     }
-    input_event(cx, el, "input", false)?;
-    input_event(cx, el, "change", false)?;
-    Ok(Vec::new())
+    changed(cx, el)?;
+    Ok(Ok(()))
 }
 
-/// The labels of a `<select>`'s options (for `NoSuchOption`).
+/// The labels of the options of a `<select>` that can be chosen.
 pub fn option_labels(cx: &Cx<'_, '_, '_>, el: NodeId) -> Vec<String> {
-    let dom = cx.dom();
-    dom.traverse(el)
-        .filter_map(|e| match e {
-            Edge::Enter(o) if dom.get(o).is_some_and(|x| x.is_html("option")) => {
-                Some(dom.text(o).trim().to_string())
-            }
-            _ => None,
-        })
-        .collect()
+    let free = options(cx, el).into_iter().filter(|o| !o.disabled);
+    free.map(|o| o.label).collect()
 }
 
 /// Where the pointer's button went down.

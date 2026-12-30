@@ -38,7 +38,9 @@ pub use watchdog::forked;
 
 pub use dom::autofocus::first as autofocus;
 pub use dom::editing::Clip;
-pub use dom::input::{Button, ClickKind, DragKind, Dragged, Mods, agent_chord, chord, key_name};
+pub use dom::input::{
+    Button, ClickKind, DragKind, Dragged, Mods, NotSelected, agent_chord, chord, key_name,
+};
 pub use dom::navigation_timing::Milestones;
 pub use dom::scroll::{Amount, Scroller, Wheeled, fragment_target};
 pub use dom::session::{Arrival, HistoryAt, HistoryOp, Place, State};

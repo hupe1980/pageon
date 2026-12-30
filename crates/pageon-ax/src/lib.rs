@@ -183,6 +183,9 @@ const NEVER_RENDERED: &[&str] = &[
     "head", "script", "style", "template", "title", "meta", "link", "base", "noscript",
 ];
 
+/// Elements that show something else than their content.
+const FALLBACK: &[&str] = &["progress", "meter", "canvas", "video", "audio", "iframe"];
+
 /// Where the text of an editor stops being collected (bytes).
 const MAX_WRITTEN: usize = 8 * 1024;
 
@@ -303,6 +306,12 @@ impl Tree {
                         NodeData::Document => Some(("document", None, None)),
                         NodeData::Text(t) if !t.trim().is_empty() => {
                             let own = parent.and_then(|p| nodes[p].own);
+                            // Of a closed disclosure only the summary is shown.
+                            let closed = dom
+                                .parent(id)
+                                .and_then(|p| dom.get(p))
+                                .is_some_and(|p| p.is_html("details") && p.attr("open").is_none());
+                            let own = closed.then_some(Ignored::NotRendered).or(own);
                             // Text takes its parent's status (presentational parents do not hide text).
                             let own = own
                                 .filter(|i| *i != Ignored::Presentational)
@@ -366,7 +375,7 @@ impl Tree {
                                 matches!(i, Ignored::NotRendered | Ignored::AriaHidden)
                             });
                             // What these hold is for browsers that do not know them.
-                            let fallback = n.is_html("progress") || n.is_html("meter");
+                            let fallback = FALLBACK.iter().any(|t| n.is_html(t));
                             let fallback = fallback.then_some(Ignored::NotRendered);
                             inherited.push(fallback.or(passes).or(parent_ignored));
                             inert.push(now_inert);

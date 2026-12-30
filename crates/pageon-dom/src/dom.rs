@@ -482,6 +482,8 @@ pub struct ControlState {
     pub custom_error: Option<String>,
     /// The value was last changed by a user action (`tooLong`/`tooShort` apply only then).
     pub user_edited: bool,
+    /// The value before the user's first edit since the last `change`; `None`: no such edit.
+    pub before_edit: Option<String>,
     /// HTML's user validity: the user changed the control, or a submission was blocked
     /// (`:user-invalid`).
     pub user_validity: bool,

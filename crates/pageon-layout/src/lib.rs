@@ -24,6 +24,7 @@ mod drawings;
 pub use canvas_text::{CanvasFont, CanvasTextMetrics, Segment, canvas_text};
 pub use drawings::Drawings;
 mod actionability;
+mod areas;
 mod boxes;
 mod caret;
 mod fonts;
@@ -423,6 +424,8 @@ pub struct Layout {
     scroll: std::cell::Cell<(f32, f32)>,
     /// Boxes with `position: fixed`: they follow the viewport.
     fixed: foldhash::HashSet<BoxId>,
+    /// The areas of image maps.
+    areas: Vec<areas::Area>,
     /// Boxes with `position: sticky`, outer ones first.
     sticky: Vec<BoxId>,
     /// Paint children and stacking contexts built (on first paint or hit test: most layouts
@@ -661,6 +664,11 @@ impl Layout {
         static MADE: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
         let mut l = Self {
             serial: MADE.fetch_add(1, std::sync::atomic::Ordering::Relaxed),
+            areas: if tree.book.maps {
+                areas::find(dom)
+            } else {
+                Vec::new()
+            },
             tree,
             own,
             viewport,
@@ -842,6 +850,11 @@ impl Layout {
     /// nodes that are not rendered; an element with `display: none` has an empty box). A box
     /// fixed to the viewport moves with the viewport's scroll.
     pub fn box_of(&self, id: NodeId) -> Option<Rect> {
+        if !self.areas.is_empty()
+            && let Some(r) = self.area_box(id)
+        {
+            return Some(r);
+        }
         let mut r = self.raw_box(id)?;
         if self.is_fixed(id) {
             let (sx, sy) = self.scroll.get();
@@ -1190,6 +1203,43 @@ impl Layout {
                 let b = s.get_box();
                 b.get_display().outside() == DisplayOutside::Block && !b.get_float().is_floating()
             })
+    }
+
+    /// [`Self::generated`], without what a person does not see: text in no colour or size,
+    /// transparent, clipped away or beside the page.
+    pub fn generated_shown(&self, id: NodeId) -> [Option<String>; 2] {
+        let texts = self.generated(id);
+        let Some(b) = self.bx(id).filter(|_| texts.iter().any(Option::is_some)) else {
+            return [None, None];
+        };
+        let pseudos = [self.tree[b].before, self.tree[b].after];
+        let seen = |pe: BoxId| {
+            let n = &self.tree[pe];
+            let Some(s) = n.primary_styles() else {
+                return false;
+            };
+            let text = s.get_inherited_text();
+            let color = text
+                ._webkit_text_fill_color
+                .resolve_to_absolute(&text.color);
+            let painted = color.alpha > 0.01 || !text.text_shadow.0.is_empty();
+            let sized = s.get_font().font_size.used_size().px() >= 1.0;
+            if !painted || !sized || s.get_effects().opacity <= 0.01 {
+                return false;
+            }
+            if boxes::is_non_atomic_inline(n) || !self.boxes {
+                return true;
+            }
+            boxes::border_box(self.transformed_tree(), pe).is_none_or(|r| {
+                let clipped = self.clip_of(n).is_some() && (r.width <= 1.0 || r.height <= 1.0);
+                !clipped && r.x + r.width > 1.0 && r.y + r.height > 1.0
+            })
+        };
+        let mut pseudos = pseudos.into_iter();
+        texts.map(|t| {
+            let pe = pseudos.next().flatten()?;
+            t.filter(|_| seen(pe)).map(|(t, _)| t)
+        })
     }
 
     /// The text an element's `::before` and `::after` add to its accessible name, and whether

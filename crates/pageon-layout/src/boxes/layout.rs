@@ -34,7 +34,7 @@ const DEFAULT_OBJECT_SIZE: taffy::Size<f32> = taffy::Size {
     height: 150.0,
 };
 
-/// The side of an image that did not load but has a text alternative (Chrome's placeholder).
+/// The side of an image whose natural size is not known (Chrome's placeholder).
 const UNLOADED_SIDE: f32 = 16.0;
 
 /// The intrinsic dimensions and default object size of a replaced element given by its tag:
@@ -408,23 +408,18 @@ impl Pass<'_> {
                                 )
                             }
                         },
-                        // Not loaded (views load no images), no size from the page, and
-                        // a text alternative: Chrome's 16×16 placeholder, so the image and
-                        // the link around it stay on the page with its name.
-                        Special::Image(None)
-                            if node.named_image
-                                && attr_size.width.is_none()
-                                && attr_size.height.is_none() =>
-                        {
-                            (
-                                IntrinsicSizes {
-                                    width: Some(UNLOADED_SIDE),
-                                    height: Some(UNLOADED_SIDE),
-                                    ratio: Some(1.0),
-                                },
-                                DEFAULT_OBJECT_SIZE,
-                            )
-                        }
+                        // Not loaded (views load no images): it takes up the space of a
+                        // placeholder where the page gives no size, so the image and the
+                        // link around it stay on the page. No ratio: a width of the page
+                        // says nothing about the height.
+                        Special::Image(None) if node.unloaded_image => (
+                            IntrinsicSizes {
+                                width: Some(UNLOADED_SIDE),
+                                height: Some(UNLOADED_SIDE),
+                                ratio: None,
+                            },
+                            DEFAULT_OBJECT_SIZE,
+                        ),
                         Special::Image(None) => (IntrinsicSizes::default(), taffy::Size::ZERO),
                         _ => {
                             tag_intrinsic_sizes(&tag, attr_size, node.attr(&local_name!("viewBox")))

@@ -206,6 +206,7 @@ impl Layout {
     /// [`Self::visibility`] says whether the element is rendered at all; a person sees what
     /// both let through.
     pub fn out_of_sight(&self, id: NodeId) -> bool {
+        let id = self.on_image(id);
         let Some(b) = self.bx(id) else {
             return false;
         };
@@ -370,6 +371,7 @@ impl Layout {
     /// and area, which do not hide an element from assistive technology.
     /// Use [`Self::visibility`] for interactions.
     pub fn css_visibility(&self, id: NodeId) -> Visibility {
+        let id = self.on_image(id);
         self.bx(id)
             .map_or(Visibility::NotRendered, |b| self.box_css_visibility(b))
     }
@@ -404,6 +406,7 @@ impl Layout {
 
     /// Whether a node is rendered and perceivable.
     pub fn visibility(&self, id: NodeId) -> Visibility {
+        let id = self.on_image(id);
         let Some(b) = self.bx(id) else {
             return Visibility::NotRendered;
         };
@@ -490,7 +493,7 @@ impl Layout {
             if n.kind == Kind::Element
                 && let Some(id) = n.dom
             {
-                return Some(id);
+                return Some(self.area_at(id, x, y).unwrap_or(id));
             }
             b = n.parent?;
         }
