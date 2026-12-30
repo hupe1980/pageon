@@ -88,6 +88,10 @@ const POOL: &[&str] = &[
     "div:has(> .a + *) { visibility: hidden } :has(p:empty) > * { opacity: .7 }",
     "ul:has(> :last-child:not(.a)) { background-color: blue } :not(:has(*)) { z-index: 5 }",
     "div:has(:is(.a b, #x > *)) { text-align: center } body:has([popover]:popover-open) p { float: left }",
+    "body:has([open]) .a i { z-index: 21 } html:has(.a:not(.b)) ul > li { opacity: .75 }",
+    ".a:has(b) ~ div .b { font-weight: 600 } :is(.a:has(i), #main) > p { text-align: right }",
+    "div:not(:has(.a)) li { visibility: hidden } .b .a:has(:hover) + * span { z-index: 22 }",
+    "body:has(.a) { color: rgb(1, 1, 9) } body:has(#x) *::before { content: 'h' }",
     "li:nth-child(1 of .a) { color: rgb(8, 8, 8) } :nth-child(odd of :has(b)) { opacity: .6 }",
     ":nth-last-child(2 of .a, #main) { visibility: hidden } :has(> [style]) { z-index: 9 }",
     "li:hover > * { color: rgb(1, 1, 1) } :hover + * { float: left } :active { opacity: .1 }",
@@ -316,10 +320,28 @@ fn styles_from_the_change_log_equal_a_fresh_styling() {
          <slot></slot><i>in</i></template><p>slotted</p><span slot=none>lost</span></my-card>"
             .into(),
     ));
-    // Two seeds: the second once found slot fallback content left styled.
+    // `:has()` in sheets of the document, of a host and of a host in it, about the same elements.
+    sources.push((
+        "shadows".into(),
+        "<style>my-app:has(.a) i{z-index:3} div:has(#x) p{opacity:.5}</style>\
+         <div><my-app><template shadowrootmode=open><style>:host(:has(.a)) b{color:red} \
+         ::slotted(:has(b)){z-index:7} :has(.b) ~ u{float:left}</style><b>1</b><s class=b>2</s><u>3</u>\
+         <my-in><template shadowrootmode=open><style>::slotted(:has(i)){font-weight:700} \
+         :host(:has(.b)) em{opacity:.2}</style><em>4</em><slot></slot></template><slot></slot></my-in></template>\
+         <p class=a>5<b>6</b></p><div class=b>7<i>8</i></div></my-app><p id=x>9<i>10</i></p></div>"
+            .into(),
+    ));
+    // Two seeds: the second once found slot fallback content left styled. More of them:
+    // `PAGEON_SEEDS=150 cargo test -p pageon-style --test incremental`.
+    let more = std::env::var("PAGEON_SEEDS")
+        .ok()
+        .and_then(|n| n.parse().ok());
     let runs: Vec<(String, String, u64)> = sources
         .into_iter()
-        .flat_map(|(p, h)| [(p.clone(), h.clone(), 7), (p, h, 29)])
+        .flat_map(|(p, h)| {
+            let seeds = [7, 29].into_iter().chain(100..100 + more.unwrap_or(0));
+            seeds.map(move |s| (p.clone(), h.clone(), s))
+        })
         .collect();
     for (page, html, seed) in runs {
         let mut dom = parse_document(&html, ParseOptions::default());
@@ -346,6 +368,10 @@ fn styles_from_the_change_log_equal_a_fresh_styling() {
         let mut extra: Vec<String> = Vec::new();
         for step in 0..40 {
             let mut what = mutate(&mut dom, &mut rng, &classes);
+            // Changes come in batches: one selector can lose two of its parts at once.
+            for _ in 0..rng.below(4) {
+                what = format!("{what}, {}", mutate(&mut dom, &mut rng, &classes));
+            }
             // Half the steps also change sheets: some before the document's, some after.
             if rng.below(2) == 0 {
                 what = format!("{what}, {}", edit_sheets(&mut extra, &mut rng));
@@ -676,6 +702,64 @@ fn only_changes_an_argument_mentions_restyle_anchors() {
     assert!((300..=910).contains(&n), "restyled {n} elements");
 }
 
+/// `html:has(…) .page` restyles the page's part it names, not the whole document; and when a
+/// selector loses two of its parts at once, what it matched is still found.
+#[test]
+fn an_anchor_restyles_what_its_selector_names() {
+    let rows = "<div class=row><b>x</b></div>".repeat(300);
+    let css = "html:has(.menu[open]) .page { z-index: 1 } .x .a:has(.b) .c { z-index: 2 } \
+               .y ~ .d:has(.b) + .e .c { z-index: 3 }";
+    let build = |css: &str| {
+        let mut s = Styler::new(800.0, 600.0, "about:blank");
+        s.set_sheets(&[(pageon_style::text_hash(css), css, "")]);
+        s
+    };
+    let html = format!(
+        "<div class=menu></div><div class=page><div>{rows}</div></div><div class=x><div class=a><i class=b></i><p class=c></p></div></div>\
+         <div class=y></div><div class=d><i class=b></i></div><div class=e><p class=c></p></div>"
+    );
+    let find = |dom: &Dom, class: &str| -> Vec<NodeId> {
+        let has = |&e: &NodeId| dom.get(e).is_some_and(|n| n.attr("class") == Some(class));
+        elements(dom).into_iter().filter(has).collect()
+    };
+    let mut dom = parse_document(&html, ParseOptions::default());
+    let mut styler = build(css);
+    let first = dom.take_style_changes();
+    styler.sync(&dom, &first, pageon_style::Page::default());
+    let (menu, page) = (find(&dom, "menu")[0], find(&dom, "page")[0]);
+    for (open, z) in [(true, "1"), (false, "auto")] {
+        if open {
+            let _ = dom.set_attr(menu, "open", "");
+        } else {
+            let _ = dom.remove_attr(menu, "open");
+        }
+        let changes = dom.take_style_changes();
+        let n = styler
+            .sync(&dom, &changes, pageon_style::Page::default())
+            .styled;
+        assert!(n < 10, "restyled {n} elements");
+        assert_eq!(styler.value(&dom, page, "z-index").as_deref(), Some(z));
+    }
+    // Each pair of parts goes in one batch.
+    for (one, argument) in [("a", 0), ("x", 0), ("d", 1), ("y", 1)] {
+        let mut dom = parse_document(&html, ParseOptions::default());
+        let mut styler = build(css);
+        let first = dom.take_style_changes();
+        styler.sync(&dom, &first, pageon_style::Page::default());
+        let (c, b) = (find(&dom, "c")[argument], find(&dom, "b")[argument]);
+        assert_ne!(styler.value(&dom, c, "z-index").as_deref(), Some("auto"));
+        let _ = dom.remove_attr(find(&dom, one)[0], "class");
+        let _ = dom.remove_attr(b, "class");
+        let changes = dom.take_style_changes();
+        styler.sync(&dom, &changes, pageon_style::Page::default());
+        assert_eq!(
+            styler.value(&dom, c, "z-index").as_deref(),
+            Some("auto"),
+            ".{one} and its argument"
+        );
+    }
+}
+
 /// A state restyles what a sheet's selectors read of it, and nothing when none does.
 #[test]
 fn a_state_no_sheet_reads_restyles_nothing() {
@@ -700,4 +784,73 @@ fn a_state_no_sheet_reads_restyles_nothing() {
     };
     assert_eq!(hover("a { color: red }"), 0);
     assert_eq!(hover("a:hover { color: red }"), 2);
+}
+
+/// `:active` and `:hover` follow the slots: without its slot, what is pressed is inside
+/// nothing.
+#[test]
+fn a_slot_that_leaves_ends_what_is_pressed_through_it() {
+    let mut dom = parse_document(
+        "<style>:active { opacity: .5 }</style><my-app><template shadowrootmode=open>\
+         <div><slot></slot></div></template><p>a</p></my-app>",
+        ParseOptions::default(),
+    );
+    let find = |dom: &Dom, tag: &str| {
+        elements(dom)
+            .into_iter()
+            .find(|&id| dom.get(id).is_some_and(|n| n.local_name() == Some(tag)))
+            .unwrap_or_else(|| panic!("{tag}"))
+    };
+    let css = sheets(&dom).remove(0);
+    let mut styler = Styler::new(1280.0, 720.0, "about:blank");
+    styler.set_sheets(&[(1, &css, "")]);
+    let (html, p, slot) = (find(&dom, "html"), find(&dom, "p"), find(&dom, "slot"));
+    dom.point(Pointed::Press, Some(p));
+    let changes = dom.take_style_changes();
+    styler.sync(&dom, &changes, pageon_style::Page::default());
+    assert_eq!(styler.value(&dom, html, "opacity").as_deref(), Some("0.5"));
+    let _ = dom.remove(slot);
+    let changes = dom.take_style_changes();
+    styler.sync(&dom, &changes, pageon_style::Page::default());
+    assert_eq!(styler.value(&dom, html, "opacity").as_deref(), Some("1"));
+}
+
+/// Each selector around a `:has()` is a walk through what is in its anchor: with many of them
+/// the anchor's subtree is restyled instead, once.
+#[test]
+fn many_selectors_around_a_has_restyle_the_subtree_once() {
+    let rows: String = (0..400)
+        .map(|i| format!("<p class=r{}></p>", i % 200))
+        .collect();
+    for (rules, whole) in [(20, false), (200, true)] {
+        let css: String = (0..rules)
+            .map(|i| format!("html:has(.menu[open]) .r{i} {{ z-index: {i} }} "))
+            .collect();
+        let mut dom = parse_document(
+            &format!("<div class=menu></div>{rows}"),
+            ParseOptions::default(),
+        );
+        let mut styler = Styler::new(800.0, 600.0, "about:blank");
+        styler.set_sheets(&[(1, &css, "")]);
+        let first = dom.take_style_changes();
+        styler.sync(&dom, &first, pageon_style::Page::default());
+        let all = elements(&dom);
+        let menu = |e: &&NodeId| {
+            dom.get(**e)
+                .is_some_and(|n| n.attr("class") == Some("menu"))
+        };
+        let menu = *all.iter().find(menu).unwrap_or_else(|| panic!("menu"));
+        let _ = dom.set_attr(menu, "open", "");
+        let changes = dom.take_style_changes();
+        let n = styler
+            .sync(&dom, &changes, pageon_style::Page::default())
+            .styled;
+        let want = if whole { 400..=all.len() } else { 40..=45 };
+        assert!(want.contains(&n), "{rules} rules restyled {n} elements");
+        for (i, &e) in all[all.len() - 400..].iter().enumerate() {
+            let z = styler.value(&dom, e, "z-index");
+            let want = (i % 200 < rules).then(|| (i % 200).to_string());
+            assert_eq!(z.as_deref(), Some(want.as_deref().unwrap_or("auto")), "{i}");
+        }
+    }
 }

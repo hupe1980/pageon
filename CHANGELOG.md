@@ -84,6 +84,7 @@ All notable changes to this project are documented here. The format follows
 
 ### Changed
 
+- A change on a page with rules like `html:has(dialog[open]) .page` restyles what they name, not the whole document. A recorded stripe.com loads in 0.7 s instead of 1.8 s, and tagesschau.de with `--whole-page` in 2.3 s instead of 9.2 s.
 - `fetch --dump markdown --whole-page` reads the page in a window 16,384 px high after scrolling through it. Sections that a page hides off screen and long virtual lists are in the text; a list of 300 rows gave 24 before. `Env::recorded_steps` gives the steps instead of their number.
 - A menu or dialog that hides the page behind it (`aria-hidden`, `inert`, modal) costs its own lines. The page is one line, `@behind e9: 88 lines …`, and its refs stay. Before, opening a Radix select sent 428 lines and closing it 411, and links got other refs.
 - A diff is against the one of the last four views that makes it shortest: `@diff v3→v5`.
@@ -125,6 +126,7 @@ All notable changes to this project are documented here. The format follows
 
 ### Fixed
 
+- What is around a slot is no longer `:hover` or `:active` when the slot with the hovered or pressed element has left.
 - `IntersectionObserver` and `ResizeObserver` hear of a window that gets another size, in frames too. Before, only a page with a `resize` listener or another change noticed, so lazy sections stayed away and charts kept their size after a `resize`.
 - An observer that a page makes in its own callback hears of its target in the next frame, as in browsers, and sizes are told before visibility. Floating widgets that do so ran up to 100 times a frame; a step on notion.com takes 3 s instead of 9 s.
 - A line through text within a line through text is one `~~…~~` in Markdown. Before, a struck link in a struck block read `~~~~[…](…)~~~~`.

@@ -5,16 +5,28 @@
 //! Stylo marks every element it tested as the anchor of a `:has()`, and lists what the
 //! arguments mention. A change one of them mentions restyles the marked elements among its
 //! ancestors (and their siblings, when an argument looks sideways); any other change none.
+//!
+//! What an anchor that is not the subject decides (`html:has(dialog[open]) .page`) is looked
+//! up with the rest of the selector, by Stylo's own step for it: `.page`, not all of `html`.
 
 use crate::node::N;
 use pageon_dom::{Dom, Edge, NodeData, NodeId, StyleChange};
-use selectors::matching::ElementSelectorFlags as Flags;
+use selectors::Element as _;
+use selectors::matching::{
+    ElementSelectorFlags as Flags, MatchingContext, MatchingForInvalidation, MatchingMode,
+    NeedsSelectorFlags, SelectorCaches, VisitedHandlingMode, matches_selector,
+};
 use std::collections::{HashMap, HashSet};
 use style::Atom;
 use style::context::QuirksMode;
+use style::dom::TElement;
 use style::invalidation::element::invalidation_map::{
     Dependency, DependencyInvalidationKind as Kind, RelativeDependencyInvalidationKind as Relative,
 };
+use style::invalidation::element::invalidator::{SiblingTraversalMap, TreeStyleInvalidator};
+use style::invalidation::element::relative_selector::RelativeSelectorOuterInvalidationProcessor;
+use style::selector_map::SelectorMap;
+use style::selector_parser::SelectorImpl;
 use style::stylist::CascadeData;
 
 /// Where the anchors of the arguments that mention a change can be.
@@ -54,23 +66,149 @@ impl Reach {
     };
 }
 
+/// Most anchors looked at, and most selectors looked up from them, in one restyle. Past it
+/// anchors are restyled with all in them: a selector walks the same elements as that does, at
+/// about a ninetieth of its cost.
+const MANY: usize = 64;
+
 /// What to restyle.
 #[derive(Default)]
-pub(crate) struct Reached {
+pub(crate) struct Reached<'a> {
     /// Elements whose own style can change.
     pub(crate) selves: Vec<NodeId>,
     /// Elements whose subtree's styles can.
     pub(crate) subtrees: Vec<NodeId>,
+    /// Anchors that decide the styles of others, with the selectors that say of which: for
+    /// [`invalidate`].
+    pub(crate) anchors: Vec<(NodeId, Vec<&'a Dependency>)>,
+}
+
+/// The selectors around each `:has()` of the document's sheets.
+pub(crate) struct Outer<'a>(Vec<&'a Dependency>);
+
+impl<'a> Outer<'a> {
+    pub(crate) fn new(sheets: &[&'a CascadeData]) -> Self {
+        let mut all: Vec<&'a Dependency> = Vec::new();
+        for s in sheets {
+            let (map, more) = (
+                s.relative_selector_invalidation_map(),
+                s.relative_invalidation_map_attributes(),
+            );
+            if !more.used {
+                continue;
+            }
+            all.extend(map.class_to_selector.iter().flat_map(|(_, d)| d));
+            all.extend(map.id_to_selector.iter().flat_map(|(_, d)| d));
+            all.extend(
+                map.other_attribute_affecting_selectors
+                    .values()
+                    .chain(map.custom_state_affecting_selectors.values())
+                    .chain(more.type_to_selector.values())
+                    .flatten(),
+            );
+            all.extend(&more.any_to_selector);
+            all.extend(entries(&map.state_affecting_selectors).map(|d| &d.dep));
+            all.extend(entries(&more.ts_state_to_selector).map(|d| &d.dep));
+        }
+        let (mut seen, mut outer) = (HashSet::new(), Vec::new());
+        while let Some(d) = all.pop() {
+            let next = d.next.iter().flat_map(|n| n.slice());
+            for n in next.filter(|n| seen.insert(std::ptr::from_ref(*n))) {
+                match d.invalidation_kind() {
+                    Kind::Relative(_) => outer.push(n),
+                    // Inside the argument still.
+                    _ => all.push(n),
+                }
+            }
+        }
+        // Each mention of an argument has an entry of its own for the same selector.
+        let mut seen = HashSet::new();
+        outer.retain(|d| {
+            let next = d.next.as_ref().map(|n| n.slice().as_ptr());
+            seen.insert((d.selector.thin_arc_heap_ptr(), d.selector_offset, next))
+        });
+        Self(outer)
+    }
+
+    /// Whether [`invalidate`] finds all they reach: what `::part()` and `::slotted()`
+    /// match is in another tree.
+    fn stay_in_the_tree(&self) -> bool {
+        fn stays(d: &Dependency) -> bool {
+            !d.selector.is_part()
+                && !d.selector.is_slotted()
+                && d.next.iter().flat_map(|n| n.slice()).all(stays)
+        }
+        self.0.iter().all(|d| stays(d))
+    }
+
+    /// The selectors whose part up to the `:has()` matches `n`.
+    fn at(&self, n: N<'_>) -> Vec<&'a Dependency> {
+        let mut caches = SelectorCaches::default();
+        let mut context = context(&mut caches);
+        (self.0.iter().copied())
+            .filter(|d| matches_selector(&d.selector, d.selector_offset, None, n, &mut context))
+            .collect()
+    }
+}
+
+fn context(caches: &mut SelectorCaches) -> MatchingContext<'_, SelectorImpl> {
+    MatchingContext::new_for_visited(
+        MatchingMode::Normal,
+        None,
+        caches,
+        VisitedHandlingMode::AllLinksVisitedAndUnvisited,
+        QuirksMode::NoQuirks,
+        NeedsSelectorFlags::No,
+        MatchingForInvalidation::Yes,
+    )
+}
+
+/// Marks what the anchor `n` decides through `selectors` for a restyle.
+///
+/// The rest of a selector is matched as it is now. When it changed in the same batch, Stylo's
+/// snapshots find what it matched: a `:has()` counts as unknown there.
+pub(crate) fn invalidate(n: N<'_>, selectors: &[&Dependency]) {
+    for &dependency in selectors {
+        let Some(mut data) = n.mutate_data() else {
+            return;
+        };
+        let mut caches = SelectorCaches::default();
+        let mut processor = RelativeSelectorOuterInvalidationProcessor {
+            element: n,
+            host: None,
+            data: &mut data,
+            dependency,
+            matching_context: context(&mut caches),
+            traversal_map: &SiblingTraversalMap::default(),
+        };
+        let found = TreeStyleInvalidator::new(n, None, &mut processor).invalidate();
+        if found.has_invalidated_descendants() {
+            n.slot().dirty_descendants.set(true);
+        }
+    }
+    n.mark_ancestors_dirty();
+}
+
+/// Every entry of a map.
+fn entries<T>(m: &SelectorMap<T>) -> impl Iterator<Item = &T> {
+    let hashed = (m.id_hash.iter().chain(m.class_hash.iter()).map(|(_, e)| e))
+        .chain(m.local_name_hash.values())
+        .chain(m.attribute_hash.values())
+        .chain(m.namespace_hash.values());
+    (m.root.iter())
+        .chain(&m.rare_pseudo_classes)
+        .chain(&m.other)
+        .chain(hashed.flatten())
 }
 
 /// The elements `changes` reach through the `:has()` and `:nth-child(… of …)` of `sheets`.
 pub(crate) fn reached<'a>(
     root: N<'a>,
-    sheets: impl Iterator<Item = &'a CascadeData>,
+    sheets: &[&'a CascadeData],
+    outer: Option<&Outer<'a>>,
     changes: &[StyleChange],
     states: &crate::States,
-) -> Reached {
-    let sheets: Vec<&CascadeData> = sheets.collect();
+) -> Reached<'a> {
     let mut w = Walk {
         root,
         dom: root.t.dom,
@@ -83,6 +221,8 @@ pub(crate) fn reached<'a>(
         subtrees: HashMap::new(),
         moved: HashMap::new(),
         climbed: HashMap::new(),
+        exact: outer.is_some_and(Outer::stay_in_the_tree),
+        anchors: Vec::new(),
         out: Reached::default(),
     };
     if !w.has.is_empty() {
@@ -145,6 +285,25 @@ pub(crate) fn reached<'a>(
                 }
             }
             _ => {}
+        }
+    }
+    w.anchors.sort_unstable();
+    w.anchors.dedup();
+    let mut left = if w.anchors.len() > MANY { 0 } else { MANY };
+    w.exact = false;
+    for id in std::mem::take(&mut w.anchors) {
+        let selectors = match outer {
+            Some(o) if left > 0 => o.at(root.with(id)),
+            _ => Vec::new(),
+        };
+        // One that ends at the anchor walks nowhere.
+        let walks = selectors.iter().filter(|d| d.selector_offset > 0).count();
+        if walks < left {
+            left -= walks;
+            w.out.anchors.push((id, selectors));
+        } else {
+            left = 0;
+            w.anchor(id);
         }
     }
     w.out
@@ -226,10 +385,14 @@ struct Walk<'a> {
     moved: HashMap<NodeId, bool>,
     /// The elements whose ancestors were looked at, and how.
     climbed: HashMap<NodeId, Reach>,
-    out: Reached,
+    /// Whether the rest of a selector finds what an anchor decides.
+    exact: bool,
+    /// The anchors to look up the rest of a selector from.
+    anchors: Vec<NodeId>,
+    out: Reached<'a>,
 }
 
-impl Walk<'_> {
+impl<'a> Walk<'a> {
     fn deps<'d>(reach: &mut Reach, deps: Option<impl IntoIterator<Item = &'d Dependency>>) {
         for d in deps.into_iter().flatten() {
             reach.add(Reach::of(d));
@@ -480,7 +643,13 @@ impl Walk<'_> {
         let parent = self.dom.parent(id);
         let of_parent = parent.map_or(Flags::empty(), |p| self.flags(p));
         let non_subject = flags.contains(Flags::ANCHORS_RELATIVE_SELECTOR_NON_SUBJECT);
-        if let Some(p) = parent
+        if non_subject
+            && self.exact
+            && !of_parent.contains(Flags::HAS_SLOW_SELECTOR_NTH_OF)
+            && !self.in_reach_of_a_shadow_sheet(id)
+        {
+            self.anchors.push(id);
+        } else if let Some(p) = parent
             && (of_parent.contains(Flags::HAS_SLOW_SELECTOR_NTH_OF)
                 || (non_subject && of_parent.contains(Flags::HAS_SLOW_SELECTOR_LATER_SIBLINGS)))
         {
@@ -490,6 +659,21 @@ impl Walk<'_> {
         } else {
             self.out.selves.push(id);
         }
+    }
+
+    /// Whether a `:has()` of a shadow tree's sheet can have `id` as its anchor: an element of
+    /// that tree, its host, or one in its slots.
+    fn in_reach_of_a_shadow_sheet(&self, id: NodeId) -> bool {
+        let n = self.root.with(id);
+        let has = |root: NodeId| {
+            (n.t.shadows.get(&root))
+                .is_some_and(|s| s.styles.data.relative_invalidation_map_attributes().used)
+        };
+        n.containing_shadow_host().is_some()
+            || self.dom.shadow_root(id).is_some_and(has)
+            || std::iter::successors(n.assigned_slot(), |slot| slot.assigned_slot())
+                .filter_map(|slot| slot.containing_shadow_host())
+                .any(|host| self.dom.shadow_root(host.id).is_some_and(has))
     }
 
     fn subtree(&mut self, id: NodeId) {

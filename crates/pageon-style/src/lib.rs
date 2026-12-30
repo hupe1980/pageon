@@ -705,8 +705,15 @@ impl Styler {
             let mut sheets = Vec::new();
             self.stylist
                 .for_each_cascade_data_with_scope(root, |d, _| sheets.push(d));
+            let outer = (sheets.iter())
+                .any(|d| d.relative_invalidation_map_attributes().used)
+                .then(|| has::Outer::new(&sheets));
             sheets.extend(shadow_rules(&self.shadows));
-            let reached = has::reached(root, sheets.into_iter(), changes, states);
+            let reached = has::reached(root, &sheets, outer.as_ref(), changes, states);
+            for (id, selectors) in &reached.anchors {
+                let n = N(&handles[id.index() as usize]);
+                has::invalidate(n, selectors);
+            }
             for &id in elements {
                 N(&handles[id.index() as usize]).mark_ancestors_dirty();
             }
@@ -1195,11 +1202,13 @@ impl Styler {
                 _ => {}
             }
         }
-        if pointed {
+        // A slot that came or went changes what is around the element pointed at, too.
+        let around = pointed_at(dom);
+        if pointed || around != self.pointed {
             // The elements before, wherever they are now, and those now.
             look.append(&mut self.pointed);
-            self.pointed = pointed_at(dom);
-            look.extend_from_slice(&self.pointed);
+            look.extend_from_slice(&around);
+            self.pointed = around;
         }
         if others {
             self.controls.retain(|&c| dom.get(c).is_some());
