@@ -896,6 +896,7 @@ fn fetch_now(
             Some((h, _, _)) => pageon_dom::parse_document(h, ParseOptions::default()),
             None => pageon_dom::parse_document(&text, ParseOptions::default()),
         };
+        dom.place_streamed();
         pageon_js::policy::read_head(&mut dom, &client);
         let (sheets, failed) = fetch_stylesheets(&mut dom, &client, env, net, started);
         (dom, sheets, failed)

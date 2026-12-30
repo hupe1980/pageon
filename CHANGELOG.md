@@ -25,12 +25,15 @@ All notable changes to this project are documented here. The format follows
 
 ### Changed
 
+- Markdown holds the main content and nothing else: related articles, comments below an article, share and newsletter boxes, filters and tables of contents are left out. The last line names each with its size, and `--whole-page` reads them. On the 511 test pages of an independent benchmark, scored once at the end, F1 rises from 0.82 to 0.87.
 - A page works for at most 30 s in one step, between two tasks. A page that needs longer no longer ends the session, `fetch --timeout` holds for scripts too, and a replay stops at the same task.
 - The time a person takes to approve a write does not count for the step, up to ten minutes.
 - Scripts may use 512 MiB of memory (256 MiB before): heavy pages such as ant.design's tables were stopped with `memory-limit`.
 
 ### Fixed
 
+- Without scripts (`--no-js`, the first try of a crawl) pages were blank whose text waits for a script: `<noscript>` is read, content streamed by React stands in its place, and a page that waits to be faded in is read and marked `faded:N`.
+- A `<main>` with next to nothing in it was taken for the content.
 - What stands after a script that measures the page (`offsetHeight`, `frames[0]`) was missing from the view when no later script changed the page.
 - Content that a script fades in with `Element.animate` and `fill: 'forwards'` is in the view.
 - A form or link that a script sends into a frame while the page is read arrives there.

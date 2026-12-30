@@ -24,6 +24,7 @@ mod ranges;
 mod serialize;
 mod shadow;
 mod sink;
+mod streamed;
 mod xpath;
 
 pub use pointed::Pointed;

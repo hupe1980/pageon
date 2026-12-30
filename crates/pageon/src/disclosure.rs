@@ -112,11 +112,7 @@ fn is(dom: &Dom, id: NodeId, tags: &[&str]) -> bool {
 
 /// Elements that hold no text a person reads.
 fn mute(dom: &Dom, id: NodeId) -> bool {
-    is(
-        dom,
-        id,
-        &["script", "style", "template", "noscript", "head"],
-    )
+    is(dom, id, &["script", "style", "template", "head"]) || dom.mutes(id)
 }
 
 fn has_text(dom: &Dom, id: NodeId) -> bool {

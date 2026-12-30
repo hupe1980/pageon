@@ -36,7 +36,7 @@ step 1
 - **Bound browser work.** Set [session limits on requests and data](https://hupe1980.github.io/pageon/docs/security/#sandbox-limits).
 - **Reproduce failures.** Inspect script locations with `pageon view errors`, then [replay a recording offline](https://hupe1980.github.io/pageon/docs/replay/). Replay checks request order, body bytes, selected headers and the originating frame.
 - **Audit a site.** Find unnamed controls and covered targets with `pageon audit URL`.
-- **Read pages and documents as Markdown.** `pageon fetch URL --dump markdown` reads a page, a PDF or a Word file; `--whole-page` also reads what loads or shows only in view, and the last line counts what was left out. Tagged and multi-column PDFs keep their reading order ([documents](https://hupe1980.github.io/pageon/docs/documents/)).
+- **Read pages and documents as Markdown.** `pageon fetch URL --dump markdown` reads a page, a PDF or a Word file; `--whole-page` also reads what loads or shows only in view, and the last line names what was left out. Tagged and multi-column PDFs keep their reading order ([documents](https://hupe1980.github.io/pageon/docs/documents/)).
 - **Crawl a site politely.** `pageon crawl URL` saves a site as Markdown files, most relevant pages first with `--query`, within robots.txt by default. A recrawl reports what changed; `--warc` keeps a web archive ([crawl](https://hupe1980.github.io/pageon/docs/crawl/)).
 - **Extract structured data.** `pageon extract SCHEMA` turns repeated items into typed JSON records with CSS selectors, no model call; `ref` fields stay clickable. `view data` returns metadata, JSON-LD and microdata ([extract](https://hupe1980.github.io/pageon/docs/extract/)).
 

@@ -125,6 +125,12 @@ impl Dom {
         self.script_lines.get(&script).copied()
     }
 
+    /// Whether `id` is a `<noscript>` that says nothing: with scripting on it is not rendered,
+    /// without it holds what the page shows instead.
+    pub fn mutes(&self, id: NodeId) -> bool {
+        self.scripting && self.get(id).is_some_and(|n| n.is_html("noscript"))
+    }
+
     /// Whether the document was parsed with scripting on (`<noscript>` is not rendered).
     pub fn scripting(&self) -> bool {
         self.scripting

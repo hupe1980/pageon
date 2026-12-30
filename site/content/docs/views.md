@@ -213,12 +213,16 @@ The first line names the version the changes apply to. It is the last view, or o
 
 ## Reading links
 
-`pageon view markdown` returns the main content (`<main>`, the page's one `<article>` unless most text is elsewhere, or the page without navigation, header, footer and sidebars), including [what one click opens](#collapsed-content); other hidden text [stays out](#what-the-page-hides) unless you ask for it. In `[Guide][e7]`, the label `e7` identifies the same link as in the agent view. Run `pageon click e7` in that tab. A one-shot `fetch --dump markdown` has no tab to act in afterwards, so it writes standard links, `[Guide](https://example.com/guide)`, instead.
+`pageon view markdown` returns the [main content](#main-content), including [what one click opens](#collapsed-content); other hidden text [stays out](#what-the-page-hides) unless you ask for it. In `[Guide][e7]`, the label `e7` identifies the same link as in the agent view. Run `pageon click e7` in that tab. A one-shot `fetch --dump markdown` has no tab to act in afterwards, so it writes standard links, `[Guide](https://example.com/guide)`, instead.
 
-A line at the end counts what the view does not hold, and names the options that add it. Without such a line, nothing was left out.
+### Main content
+
+The view starts from `<main>`, the page's one `<article>`, or the page without navigation, header, footer and sidebars, whichever holds the text. In there it leaves out what is something else: related articles, comments below an article, share and newsletter boxes, filters, tables of contents. A block goes when several signs agree (its name, its heading, mostly links, its place after the text), so an article about sharing stays whole, and in a forum the posts are the content.
+
+A line at the end names what the view does not hold, with its size, and the options that add it. Without such a line, nothing was left out.
 
 ```text
-@left-out navigation 42 links, footer 30 links, 2 fields, 1 picture without a text, 120 hidden words (options --whole-page, --hidden; fields, pictures: the ax view)
+@left-out navigation 42 links, footer 30 links, "Related articles" 12 links, comments 840 words, 2 fields, 1 picture without a text, 120 hidden words (options --whole-page, --hidden; fields, pictures: the ax view)
 ```
 
 With `--whole-page` the view holds navigation, header, footer and asides too. `fetch --dump markdown --whole-page` also scrolls through the page first, up to 50 screens within `--timeout`, and then reads it in a window 16,384 px high. So lazy sections, sections that hide off screen and long virtual lists are there.
@@ -290,5 +294,6 @@ EUR 39.00
 - Links there are addresses without refs: what is hidden cannot be clicked. Open the menu first, or go to the address.
 - The budget goes to the visible text first. If there is no room left, `@hidden left out` says so.
 - Scripts, styles, templates and the values of fields are never part of it.
+- Without scripts (`--no-js`, a crawl) a page may be blank because it waits for a script to fade it in. Then the text is read, and the first line says `faded:1146`, the number of words. A hidden text on a page that shows its content stays hidden.
 
 **Treat it with care.** Injected instructions are often put where no person sees them. Ask for hidden text only when a task needs it, and trust it less than the visible page.

@@ -198,7 +198,7 @@ fn a_closed_menu_and_a_dialog_are_read_with_their_names() {
     assert_eq!(
         hidden.trim(),
         "**All products**\n\n- [Lamps](https://shop.test/a)\n  - [Desk](https://shop.test/b)\n- Chairs\n\n\
-         ## Leave?\n\n**Leave?**\n\nYou will lose it.\n\n- Two\n- Four\n\n[Skip on](https://shop.test/#x)\n\n\
+         ## Leave?\n\n**Leave?**\n\nYou will lose it.\n\nnos\n\n- Two\n- Four\n\n[Skip on](https://shop.test/#x)\n\n\
          | 3 | 4 |\n| --- | --- |\n| 5 | 6 |\n\nto the cart"
     );
     assert!(seen.contains("Panel text"), "{seen}");

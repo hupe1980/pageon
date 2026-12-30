@@ -497,7 +497,10 @@ impl Digits {
                     }
                     Some(NodeData::Element { .. }) => {
                         let tag = dom.get(n).and_then(|x| x.local_name()).unwrap_or("");
-                        if NO_TEXT.contains(&tag) || !crate::markdown::seen(&layout, &dom, n) {
+                        if NO_TEXT.contains(&tag)
+                            || dom.mutes(n)
+                            || !crate::markdown::seen(&layout, &dom, n)
+                        {
                             skip = Some(n);
                         }
                     }
@@ -869,8 +872,8 @@ struct Extractor<'a> {
 
 /// Elements whose text is not page prose (or holds what the user typed).
 const NO_TEXT: &[&str] = &[
-    "head", "script", "style", "template", "noscript", "iframe", "object", "embed", "canvas",
-    "svg", "input", "select", "textarea", "datalist",
+    "head", "script", "style", "template", "iframe", "object", "embed", "canvas", "svg", "input",
+    "select", "textarea", "datalist",
 ];
 
 impl Extractor<'_> {
@@ -1014,7 +1017,8 @@ impl Extractor<'_> {
         let own = match self.dom.get(id).map(|n| &n.data) {
             Some(NodeData::Element { .. }) => {
                 let tag = self.dom.get(id).and_then(|n| n.local_name()).unwrap_or("");
-                !matches!(tag, "head" | "script" | "style" | "template" | "noscript")
+                !matches!(tag, "head" | "script" | "style" | "template")
+                    && !self.dom.mutes(id)
                     && crate::markdown::seen(self.layout, self.dom, id)
             }
             _ => true,
@@ -1046,6 +1050,7 @@ impl Extractor<'_> {
                     Some(NodeData::Element { .. }) if n != id => {
                         let tag = self.dom.get(n).and_then(|x| x.local_name()).unwrap_or("");
                         if NO_TEXT.contains(&tag)
+                            || self.dom.mutes(n)
                             || !crate::markdown::seen(self.layout, self.dom, n)
                         {
                             skip = Some(n);

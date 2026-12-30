@@ -180,7 +180,7 @@ pub fn document_name(dom: &Dom) -> String {
 }
 
 const NEVER_RENDERED: &[&str] = &[
-    "head", "script", "style", "template", "title", "meta", "link", "base", "noscript",
+    "head", "script", "style", "template", "title", "meta", "link", "base",
 ];
 
 /// Elements that show something else than their content.
@@ -625,6 +625,7 @@ fn element_ignored(
         || n.local_name().is_some_and(|t| {
             NEVER_RENDERED.contains(&t) && n.namespace() == Some(pageon_dom::Namespace::Html)
         })
+        || dom.mutes(id)
     {
         return Some(Ignored::NotRendered);
     }

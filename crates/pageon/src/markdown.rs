@@ -21,20 +21,14 @@ use pageon_layout::{Joint, Layout, Visibility};
 use url::Url;
 
 use crate::parts::{MORE, Whole};
+
+mod content;
 use crate::{Budget, Document, MarkdownLinks, MarkdownOptions};
 
-/// Landmarks left out when the main content falls back to the body.
-const CHROME: &[&str] = &[
-    "banner",
-    "navigation",
-    "complementary",
-    "contentinfo",
-    "search",
-];
 /// Elements that never contribute text.
 const SKIP: &[&str] = &[
-    "head", "script", "style", "template", "noscript", "iframe", "object", "embed", "canvas",
-    "svg", "input", "select", "textarea", "option", "datalist", "nav",
+    "head", "script", "style", "template", "iframe", "object", "embed", "canvas", "svg", "input",
+    "select", "textarea", "option", "datalist", "nav",
 ];
 /// Elements that start and end a block.
 const BLOCKS: &[&str] = &[
@@ -108,6 +102,8 @@ pub(crate) fn visible(view: &str) -> &str {
 enum Sight {
     /// As the page shows it.
     Page,
+    /// As the page shows it once a script fades it in: opacity hides nothing.
+    Faded,
     /// Inside what only a clip hides, such as a carousel's next slide.
     Slid,
     /// Inside a tab panel no one opened: layout says hidden, the `hidden` attribute decides.
@@ -119,6 +115,9 @@ enum Sight {
 /// Levels that are read. The parser nests to 513, and a level may count twice (a list and its
 /// item); only a script builds deeper trees.
 const MOST_NESTED: usize = 1200;
+
+/// Left out blocks that are told by their name.
+const MOST_NAMED: usize = 5;
 
 /// Longest name (characters) an icon link is read with: a label is short.
 const LABEL: usize = 100;
@@ -133,6 +132,10 @@ struct Md<'a> {
     episode: Option<&'a pageon_agent::Episode>,
     definitions: Option<HashMap<String, String>>,
     skip: HashSet<NodeId>,
+    /// Those that stand in the content without being it.
+    blocks: HashMap<NodeId, content::Label>,
+    /// How the page itself is read: [`Sight::Page`] or [`Sight::Faded`].
+    look: Sight,
     /// What a click on a shown control opens (tab panels, accordions, menus, the text of a
     /// `<details>`), and that control.
     panels: HashMap<NodeId, NodeId>,
@@ -193,6 +196,8 @@ pub(crate) fn render(
         episode,
         definitions: (links == MarkdownLinks::Definitions).then(HashMap::new),
         skip: HashSet::new(),
+        blocks: HashMap::new(),
+        look: Sight::Page,
         panels: HashMap::new(),
         opened: HashSet::new(),
         ids: HashMap::new(),
@@ -211,12 +216,18 @@ pub(crate) fn render(
             md.panels.entry(id).or_insert(c.control);
         }
     }
-    let (root, skip) = if whole_page {
-        (Some(dom.root()), HashSet::new())
+    let content = if whole_page {
+        content::Content {
+            root: Some(dom.root()),
+            ..content::Content::default()
+        }
     } else {
-        main_content(&md)
+        content::find(&mut md)
     };
-    md.skip = skip;
+    let root = content.root;
+    md.skip = content.skip;
+    md.blocks = content.blocks;
+    md.look = md.sight;
     if let Some(root) = root {
         md.block(root, 0);
         md.flush();
@@ -243,11 +254,14 @@ pub(crate) fn render(
     if let Some(sites) = crate::policy::withheld(&doc.held) {
         let _ = write!(header, " held:{sites}");
     }
+    if content.faded > 0 {
+        let _ = write!(header, " faded:{}", content.faded);
+    }
     let drawn = root.map_or(0, |root| md.drawn_words(root));
     if drawn > 0 {
         let _ = write!(header, " drawn-text:{drawn}");
     }
-    let count = root.and_then(|root| md.left_out(root, hidden));
+    let count = root.and_then(|root| md.left_out(root, hidden)).map(redact);
     let count = count.filter(|c| budget.count(c) * 4 <= budget.max_tokens);
     // A very long title or data URL must leave room for the text.
     if budget.count(&header) > budget.max_tokens / 2 {
@@ -317,44 +331,6 @@ pub(crate) fn bare(line: &str) -> &str {
         .trim_start_matches(|c: char| matches!(c, ' ' | '>' | '-' | '.') || c.is_ascii_digit())
 }
 
-/// The main-content root, and subtrees to leave out.
-fn main_content(md: &Md<'_>) -> (Option<NodeId>, HashSet<NodeId>) {
-    let (dom, tree) = (md.dom, md.tree);
-    let rendered = |n: &pageon_ax::AxNode| {
-        n.ignored
-            .is_none_or(|i| i == pageon_ax::Ignored::Presentational)
-    };
-    let by_role = |role: &str| {
-        tree.nodes()
-            .iter()
-            .filter(|n| n.role == role && rendered(n))
-            .map(|n| n.dom)
-            .collect::<Vec<_>>()
-    };
-    if let Some(&main) = by_role("main").first() {
-        return (Some(main), HashSet::new());
-    }
-    let body = dom.traverse(dom.root()).find_map(|e| match e {
-        Edge::Enter(id) if dom.get(id).is_some_and(|n| n.is_html("body")) => Some(id),
-        _ => None,
-    });
-    let skip: HashSet<_> = tree
-        .nodes()
-        .iter()
-        .filter(|n| CHROME.contains(&n.role))
-        .map(|n| n.dom)
-        .collect();
-    let root = body.unwrap_or(dom.root());
-    // The page's one article, unless most of the text is elsewhere: a home page may mark only
-    // its lead story.
-    if let [article] = by_role("article")[..]
-        && md.weight(article, &skip) * 4 >= md.weight(root, &skip)
-    {
-        return (Some(article), HashSet::new());
-    }
-    (Some(root), skip)
-}
-
 /// Whether an element's own content is shown to a sighted reader (its ancestors decide too).
 pub(crate) fn shown(layout: &Layout, id: NodeId) -> bool {
     !layout.out_of_sight(id) && rendered(layout, id)
@@ -388,6 +364,15 @@ fn rendered(l: &Layout, id: NodeId) -> bool {
                     )
                     && l.box_of(id).is_none())
         }
+    }
+}
+
+/// [`rendered`], but for its opacity and that of what is around it.
+fn faded(l: &Layout, id: NodeId) -> bool {
+    match l.visibility(id) {
+        Visibility::Visible => true,
+        Visibility::NotRendered => false,
+        Visibility::Hidden => l.box_of(id).is_none_or(|r| r.area() >= 1.0),
     }
 }
 
@@ -454,8 +439,11 @@ fn escape(s: &str) -> String {
 impl Md<'_> {
     /// Elements that contribute no text: `<nav>` only outside the whole-page scope and the
     /// hidden part, where it is a closed menu.
-    fn skipped(&self, tag: &str) -> bool {
-        SKIP.contains(&tag) && !(tag == "nav" && (self.whole_page || self.sight == Sight::Unseen))
+    fn skipped(&self, id: NodeId) -> bool {
+        let tag = self.tag(id);
+        self.dom.mutes(id)
+            || SKIP.contains(&tag)
+                && !(tag == "nav" && (self.whole_page || self.sight == Sight::Unseen))
     }
 
     fn tag(&self, id: NodeId) -> &str {
@@ -475,7 +463,11 @@ impl Md<'_> {
         self.dom
             .children(id)
             .map(|c| match self.dom.get(c).map(|n| &n.data) {
-                Some(NodeData::Text(_)) if veiled(self.layout, id) => 0,
+                Some(NodeData::Text(_))
+                    if self.sight != Sight::Faded && veiled(self.layout, id) =>
+                {
+                    0
+                }
                 Some(NodeData::Text(t)) => self
                     .ink(c, t)
                     .split_whitespace()
@@ -483,7 +475,7 @@ impl Md<'_> {
                     .sum(),
                 Some(NodeData::Element { .. }) => {
                     let read = !skip.contains(&c)
-                        && !self.skipped(self.tag(c))
+                        && !self.skipped(c)
                         && (self.shown(c) || self.through(c));
                     if read { self.weight(c, skip) } else { 0 }
                 }
@@ -496,7 +488,7 @@ impl Md<'_> {
     fn ink<'t>(&self, id: NodeId, t: &'t str) -> &'t str {
         match self.sight {
             Sight::Panel | Sight::Unseen => t,
-            Sight::Page | Sight::Slid => ink(self.layout, self.dom, id, t),
+            Sight::Page | Sight::Faded | Sight::Slid => ink(self.layout, self.dom, id, t),
         }
     }
 
@@ -507,6 +499,7 @@ impl Md<'_> {
         }
         match self.sight {
             Sight::Page => shown(self.layout, id),
+            Sight::Faded => !self.layout.out_of_sight(id) && faded(self.layout, id),
             // It renders as it will in view; text for screen readers sits in a 1 px box.
             Sight::Slid => {
                 self.layout
@@ -533,9 +526,16 @@ impl Md<'_> {
     /// An element that is not shown but whose child elements decide ([`passes`]). Its own text
     /// is read only where that is visible.
     fn through(&self, id: NodeId) -> bool {
-        matches!(self.sight, Sight::Page | Sight::Slid)
-            && !self.skip.contains(&id)
-            && passes(self.layout, id)
+        let passes = match self.sight {
+            Sight::Page | Sight::Slid => passes(self.layout, id),
+            Sight::Faded => {
+                self.layout.visibility(id) != Visibility::NotRendered
+                    && self.layout.box_of(id).is_some_and(|r| r.area() < 1.0)
+                    && !self.layout.out_of_sight(id)
+            }
+            _ => false,
+        };
+        passes && !self.skip.contains(&id)
     }
 
     /// Hidden `role=tabpanel` elements that a shown `role=tab` controls (`aria-controls`) or
@@ -616,7 +616,7 @@ impl Md<'_> {
         for id in content {
             let outside = self.enter_panel(id);
             let tag = self.tag(id);
-            if tag == "li" || self.skipped(tag) {
+            if tag == "li" || self.skipped(id) {
                 self.block(id, depth);
             } else {
                 self.node(id, depth);
@@ -667,9 +667,10 @@ impl Md<'_> {
             ("contentinfo", "footer"),
             ("", "other text"),
         ];
-        self.sight = Sight::Page;
+        self.sight = self.look;
         let dom = self.dom;
-        let (mut links, mut words) = ([0usize; PARTS.len()], [0usize; PARTS.len()]);
+        let mut names: Vec<String> = PARTS.iter().map(|&(_, n)| n.to_owned()).collect();
+        let (mut links, mut words) = (vec![0usize; names.len()], vec![0usize; names.len()]);
         let (mut fields, mut unseen, mut pictures) = (0usize, 0usize, 0usize);
         let mut path: Vec<At> = Vec::new();
         let mut mute = None;
@@ -709,7 +710,7 @@ impl Md<'_> {
                                 );
                                 fields += usize::from(seen && !button && self.shown(id));
                             }
-                            if SKIP.contains(&tag) && tag != "nav" {
+                            if SKIP.contains(&tag) && tag != "nav" || dom.mutes(id) {
                                 mute = Some(id);
                                 continue;
                             }
@@ -721,6 +722,19 @@ impl Md<'_> {
                                 && !self.skip.contains(&id)
                                 && !(tag == "nav" && !self.whole_page);
                             let role = || self.tree.node(id).map_or("", |n| n.role);
+                            let part = part.or_else(|| {
+                                let name = match self.blocks.get(&id)? {
+                                    content::Label::Heading(h) => pageon_agent::quote::quote(h),
+                                    content::Label::Kind(k) => (*k).to_owned(),
+                                };
+                                let known = names.iter().position(|n| *n == name);
+                                Some(known.unwrap_or_else(|| {
+                                    names.push(name);
+                                    links.push(0);
+                                    words.push(0);
+                                    names.len() - 1
+                                }))
+                            });
                             let part = part.or_else(|| {
                                 (!read).then(role).and_then(|r| {
                                     PARTS.iter().position(|&(p, _)| !r.is_empty() && p == r)
@@ -748,8 +762,15 @@ impl Md<'_> {
                 }
             }
         }
+        // The largest blocks by name, the others as other text.
+        let mut order: Vec<usize> = (PARTS.len()..names.len()).collect();
+        order.sort_by_key(|&i| std::cmp::Reverse((words[i], links[i])));
+        for i in order.split_off(order.len().min(MOST_NAMED)) {
+            links[PARTS.len() - 1] += std::mem::take(&mut links[i]);
+            words[PARTS.len() - 1] += std::mem::take(&mut words[i]);
+        }
         let mut out = Vec::new();
-        for (i, (_, name)) in PARTS.iter().enumerate() {
+        for (i, name) in names.iter().enumerate() {
             match (links[i], words[i]) {
                 (0, 0) => {}
                 (0, n) => out.push(format!("{name} {}", many(n, "word"))),
@@ -839,7 +860,7 @@ impl Md<'_> {
                     }
                 }
                 Some(NodeData::Element { .. }) => {
-                    if self.opened.contains(&c) || self.skipped(self.tag(c)) {
+                    if self.opened.contains(&c) || self.skipped(c) {
                         continue;
                     }
                     let shown = shown(self.layout, c);
@@ -968,7 +989,7 @@ impl Md<'_> {
 
     fn element(&mut self, id: NodeId, depth: usize) {
         let tag = self.tag(id).to_string();
-        if self.skipped(&tag) {
+        if self.skipped(id) {
             return;
         }
         if !self.shown(id) {
@@ -1100,10 +1121,8 @@ impl Md<'_> {
                     Some(_) if self.tag(d) == "br" => out.push('\n'),
                     Some(NodeData::Element { .. })
                         if !(self.shown(d) || self.through(d))
-                            || matches!(
-                                self.tag(d),
-                                "script" | "style" | "template" | "noscript"
-                            ) =>
+                            || matches!(self.tag(d), "script" | "style" | "template")
+                            || self.dom.mutes(d) =>
                     {
                         inside = Some(d);
                     }
@@ -1221,7 +1240,7 @@ impl Md<'_> {
     /// Inline Markdown of one element (empty when it is not shown).
     fn inline_element(&mut self, c: NodeId) -> String {
         let tag = self.tag(c).to_string();
-        if self.skipped(&tag) {
+        if self.skipped(c) {
             return String::new();
         }
         if !self.shown(c) {
@@ -1477,7 +1496,7 @@ impl Md<'_> {
             let tag = self.tag(c);
             if matches!(tag, "li" | "ul" | "ol" | "menu") || self.opens(c) {
                 out.push(c);
-            } else if self.sight == Sight::Unseen || self.skipped(tag) {
+            } else if self.sight == Sight::Unseen || self.skipped(c) {
                 // Hidden parts are read on their own ([`Self::unseen`]).
             } else if let Some(NodeData::Text(t)) = self.dom.get(c).map(|n| &n.data) {
                 if !t.trim().is_empty() {
@@ -1832,6 +1851,7 @@ impl Md<'_> {
                 Some("gridcell" | "cell" | "columnheader" | "rowheader") => {
                     let read = match self.sight {
                         Sight::Page | Sight::Slid => rendered(self.layout, n),
+                        Sight::Faded => faded(self.layout, n),
                         Sight::Panel | Sight::Unseen => self.shown(n),
                     };
                     if let Some(r) = row

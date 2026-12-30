@@ -4,7 +4,7 @@
 use crate::dom::{Dom, Edge, NodeData, NodeId};
 
 /// Elements whose subtree is never readable text.
-const SKIP: &[&str] = &["script", "style", "template", "noscript", "head", "title"];
+const SKIP: &[&str] = &["script", "style", "template", "head", "title"];
 /// Elements followed by a line break in the text dump.
 const BLOCK: &[&str] = &[
     "address",
@@ -88,7 +88,7 @@ impl Dom {
                     match &node.data {
                         NodeData::Element { .. } => {
                             let name = node.local_name().unwrap_or_default();
-                            if skip_depth > 0 || SKIP.contains(&name) || !seen(n) {
+                            if skip_depth > 0 || SKIP.contains(&name) || self.mutes(n) || !seen(n) {
                                 skip_depth += 1;
                             }
                             if name == "pre" || name == "textarea" {
