@@ -8,7 +8,7 @@ group = "Working with pages"
 nav = "Screenshots"
 +++
 
-`pageon fetch URL --screenshot page.png` captures the viewport; `--full-page`, `--ref REF` and `--marks` capture the whole page, one element, or controls labelled with their refs. If the page changes, capture it again before acting.
+`pageon fetch URL --screenshot page.png` captures the viewport; `--full-page`, `--ref REF`, `--region` and `--marks` capture the whole page, one element, one box, or controls labelled with their refs. If the page changes, capture it again before acting.
 
 ```sh
 pageon fetch https://shop.example --screenshot page.png               # the viewport, where it is scrolled to
@@ -16,6 +16,7 @@ pageon fetch https://shop.example --screenshot all.png --full-page    # below th
 pageon fetch https://shop.example --screenshot phone.png --viewport 390x844
 pageon fetch https://shop.example --screenshot som.png --marks        # set-of-marks
 pageon fetch https://shop.example --screenshot pay.png --ref e9      # one element
+pageon fetch https://shop.example --screenshot map.png --region 0,120,640,480 --scale 2
 pageon fetch https://shop.example --screenshot safe.png --mask        # untrusted content masked
 ```
 
@@ -34,6 +35,34 @@ legend goes to stdout (`button e7 "Log out"`). A vision model can answer `click 
 action resolves to the same element.
 
 Labels sit beside controls when space permits. On crowded pages labels can overlap: check the legend, or crop a control.
+
+## From the picture to the click
+
+A click takes a point of the viewport (`click 120,40`). A picture of the viewport at scale 1 has
+the same points. Every other picture says how its points become click points:
+
+```text
+shows 528×297 at 500,200 of the 1280×720 viewport; to click its point x,y: 500+x×0.825,200+y×0.825
+```
+
+What lies outside the viewport must be scrolled to first. In Python and TypeScript,
+`shot.point(x, y)` does the sum: `tab.click(shot.point(340, 120))`.
+
+## Pictures for a model
+
+Vendors make large pictures smaller without saying so, and then every point means another place.
+`browser_screenshot` over MCP sends what all current models take as it is (long side at most
+1,568 px):
+
+- `ref` and `region` (`[x0, y0, x1, y1]` in viewport pixels) come sharp, small parts enlarged,
+  with a second, small picture of the viewport in which the part is outlined. For a sixth of the
+  viewport, both cost about 40 % of the whole picture.
+- `full_page` is made smaller, down to a quarter. What still does not fit is cut below, and a note
+  says so; a `region` below the viewport shows the rest without scrolling.
+- With `scale`, you get exactly that one picture. The command line and the packages for Python and
+  TypeScript always do this, at scale 1 unless you say otherwise.
+
+The token count follows OpenAI's rule for GPT-5.4 and later; other vendors count differently.
 
 ## Crops with provenance
 

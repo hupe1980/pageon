@@ -62,7 +62,7 @@ A failed first open ends its session. A refused replacement leaves the current t
 | `observe` | Changes since the last view. `--full` returns the current budgeted view |
 | `view [ax\|markdown\|text\|data\|requests\|errors\|console]` | Read the page in the requested format |
 | `find WORDS… [--limit N]` | Elements by role, name, value or nearby text |
-| `screenshot FILE.png [--marks] [--ref REF]` | Pixels; `--marks` labels elements with refs. Take one when the view header says `pixels:N%` |
+| `screenshot FILE.png [--marks] [--ref REF] [--region X0,Y0,X1,Y1]` | Pixels; `--marks` labels elements with refs; a part says how its points become click points. Take one when the view header says `pixels:N%` |
 | `tabs [new URL\|select tN\|close]` | Several pages |
 | `reset [STEP]` | Rebuild an earlier step exactly; nothing is sent again |
 | `lookahead "click e5"…` | See what actions would do; the page is unchanged |

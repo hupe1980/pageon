@@ -221,6 +221,14 @@ def test_shapes_of_a_chart_are_clicked_and_pictured(tmp_path: Path) -> None:
         assert "chose circle" in tab.click("e1").observation
         shot = tab.screenshot(ref="e1")
         assert shot.width < 100 and shot.height < 100
+        # A point of any picture is a target.
+        shot = tab.screenshot(ref="e1", scale=2)
+        assert "chose circle" in tab.click(shot.point(shot.width / 2, shot.height / 2)).observation
+        x, y, *_ = shot.area
+        shot = tab.screenshot(region=(x, y, x + 60, y + 60))
+        assert (shot.width, shot.area) == (60, (x, y, 60, 60))
+        with pytest.raises(ValueError, match="one of ref, region"):
+            tab.screenshot(ref="e1", full_page=True)
 
 
 def test_takeover_hands_the_page_to_a_person(shop: Path) -> None:

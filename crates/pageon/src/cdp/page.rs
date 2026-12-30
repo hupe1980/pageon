@@ -444,19 +444,20 @@ impl<E: Env> Session<'_, E> {
                     _ => crate::Format::Png,
                 };
                 let t = &mut self.targets[ti].tab;
+                let options = crate::ScreenshotOptions {
+                    area: if flag("fullPage") {
+                        crate::Area::FullPage
+                    } else {
+                        crate::Area::Viewport
+                    },
+                    format,
+                    marks: flag("marks"),
+                    mask: flag("mask"),
+                    ..crate::ScreenshotOptions::default()
+                };
                 let img = match params.get("ref").and_then(Json::as_str) {
-                    Some(r) => t.crop(r, 8.0, format, 1.0),
-                    None => t.screenshot(&crate::ScreenshotOptions {
-                        area: if flag("fullPage") {
-                            crate::Area::FullPage
-                        } else {
-                            crate::Area::Viewport
-                        },
-                        format,
-                        marks: flag("marks"),
-                        mask: flag("mask"),
-                        ..crate::ScreenshotOptions::default()
-                    }),
+                    Some(r) => t.crop(r, 8.0, &options),
+                    None => t.screenshot(&options),
                 }
                 .map_err(paint_error)?;
                 Ok(json!({

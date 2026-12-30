@@ -267,22 +267,47 @@ pub(super) fn call_tool(
                     ));
                 }
             };
-            let img = match args.get("ref").and_then(Value::as_str) {
-                Some(r) => b.crop(r, format),
-                None => b.screenshot(&crate::ScreenshotOptions {
-                    area: if flag("full_page") {
-                        crate::Area::FullPage
-                    } else {
-                        crate::Area::Viewport
-                    },
-                    format,
-                    marks: flag("marks"),
-                    mask: flag("mask"),
-                    ..crate::ScreenshotOptions::default()
-                }),
+            let invalid = |e: String| (-32602, format!("browser_screenshot: {e}"));
+            let element = args.get("ref").and_then(Value::as_str);
+            let region = match args.get("region") {
+                None | Some(Value::Null) => None,
+                Some(r) => Some(super::toolset::region(r).map_err(invalid)?),
+            };
+            if usize::from(element.is_some())
+                + usize::from(region.is_some())
+                + usize::from(flag("full_page"))
+                > 1
+            {
+                return Err(invalid("pass one of ref, region and full_page".into()));
+            }
+            // Who states a scale wants that picture; else it is made for a model to look at.
+            let scale = args.get("scale").and_then(Value::as_f64);
+            let options = crate::ScreenshotOptions {
+                area: match region {
+                    Some(r) => crate::Area::ViewportClip(r),
+                    None if flag("full_page") => crate::Area::FullPage,
+                    None => crate::Area::Viewport,
+                },
+                scale: scale.unwrap_or(1.0) as f32,
+                fit: scale.is_none(),
+                budget: scale.is_none().then(|| b.budget()),
+                format,
+                marks: flag("marks"),
+                mask: flag("mask"),
+                outline: None,
+            };
+            let img = match element {
+                Some(r) => b.crop(r, &options),
+                None => b.screenshot(&options),
             };
             return Ok(match img {
-                Ok(img) => image_result(&img),
+                Ok(img) => {
+                    let whole = (options.fit && (element.is_some() || region.is_some()))
+                        .then(|| img.overview(options.mask))
+                        .flatten()
+                        .and_then(|o| b.screenshot(&o).ok());
+                    image_result(&img, whole.as_ref())
+                }
                 Err(e) => tool_error(e.kind(), e.to_string(), e.guidance_for(surface)),
             });
         }

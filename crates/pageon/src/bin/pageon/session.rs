@@ -308,8 +308,14 @@ pub enum SessionCommand {
         #[arg(long)]
         full_page: bool,
         /// Only this element.
-        #[arg(long, value_name = "REF")]
+        #[arg(long, value_name = "REF", conflicts_with_all = ["full_page", "region"])]
         r#ref: Option<String>,
+        /// Only this box, in viewport pixels; it may reach below the viewport.
+        #[arg(long, value_name = "X0,Y0,X1,Y1", conflicts_with = "full_page", value_parser = crate::fetch::region)]
+        region: Option<pageon::Rect>,
+        /// Device pixels per CSS pixel, 0.25 to 2.
+        #[arg(long, default_value_t = 1.0)]
+        scale: f32,
     },
     /// Inspect a recent write receipt without acting again.
     Receipt { id: String },
@@ -675,6 +681,8 @@ fn tool_call(
             mask,
             full_page,
             r#ref,
+            region,
+            scale,
             ..
         } => {
             let ext = file
@@ -689,10 +697,12 @@ fn tool_call(
                     return Err(ExitCode::from(2));
                 }
             };
-            let mut a =
-                json!({"marks": marks, "mask": mask, "full_page": full_page, "format": format});
+            let mut a = json!({"marks": marks, "mask": mask, "full_page": full_page, "format": format, "scale": scale});
             if let Some(r) = r#ref {
                 a["ref"] = json!(r);
+            }
+            if let Some(r) = region {
+                a["region"] = json!([r.x, r.y, r.x + r.width, r.y + r.height]);
             }
             image = Some(file);
             ("browser_screenshot", a)

@@ -177,9 +177,14 @@ pub(super) fn reset(surface: Surface, b: &mut dyn Backend, step: Option<u64>) ->
         "structuredContent": {"step": k, "observation": obs}})
 }
 
-pub(super) fn image_result(img: &crate::Image) -> Value {
+/// A picture and what it shows; `whole` is the viewport it is a part of.
+pub(super) fn image_result(img: &crate::Image, whole: Option<&crate::Image>) -> Value {
     use base64::Engine as _;
+    let block = |i: &crate::Image| json!({"type": "image", "data": base64::engine::general_purpose::STANDARD.encode(&i.bytes), "mimeType": i.format.mime()});
     let mut text = img.summary();
+    if let Some(p) = img.place() {
+        text.push_str(&format!("\n{p}"));
+    }
     for n in &img.notes {
         text.push_str(&format!("\n{n}"));
     }
@@ -189,13 +194,21 @@ pub(super) fn image_result(img: &crate::Image) -> Value {
     if let Some(p) = &img.provenance {
         text.push_str(&format!("\n{p}"));
     }
+    let mut content = vec![block(img)];
+    if let Some(w) = whole {
+        text.push_str(&format!(
+            "\nsecond picture: the viewport, small, the part outlined ({} tokens)",
+            w.tokens
+        ));
+        content.push(block(w));
+    }
+    content.push(json!({"type": "text", "text": text}));
+    let a = img.area;
     json!({
-        "content": [
-            {"type": "image", "data": base64::engine::general_purpose::STANDARD.encode(&img.bytes), "mimeType": img.format.mime()},
-            {"type": "text", "text": text},
-        ],
+        "content": content,
         "structuredContent": {
             "width": img.width, "height": img.height, "scale": img.scale, "tokens": img.tokens,
+            "area": [a.x, a.y, a.width, a.height],
             "notes": img.notes, "legend": img.legend, "provenance": img.provenance,
         },
     })

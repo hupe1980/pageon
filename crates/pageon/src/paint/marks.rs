@@ -180,6 +180,24 @@ pub(crate) fn draw(px: &mut Pixmap, marks: &[Mark], area: Rect, scale: f32) {
     }
 }
 
+/// Outlines `b` on a painting of `area` at `scale`.
+pub(crate) fn outline(px: &mut Pixmap, b: Rect, area: Rect, scale: f32) {
+    let to = |v: f32, o: f32| ((v - o) * scale).round() as i64;
+    let r = [
+        to(b.x, area.x),
+        to(b.y, area.y),
+        to(b.x + b.width, area.x),
+        to(b.y + b.height, area.y),
+    ];
+    frame(
+        px,
+        [r[0] - 1, r[1] - 1, r[2] + 1, r[3] + 1],
+        1,
+        [255, 255, 255],
+    );
+    frame(px, r, 2, PALETTE[0]);
+}
+
 /// Paints a mask over `b` (top-level CSS px): neutral grey with a 1 px border.
 pub(crate) fn cover(px: &mut Pixmap, b: Rect, area: Rect, scale: f32) {
     let to = |v: f32, o: f32| ((v - o) * scale).round() as i64;

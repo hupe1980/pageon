@@ -870,15 +870,20 @@ class AsyncTab:
         format: Literal["png", "jpeg"] = "png",
         mask: bool = False,
         ref: str | None = None,
+        region: tuple[float, float, float, float] | None = None,
+        scale: float = 1.0,
     ) -> Screenshot:
         """The page as an image; ``marks=True`` labels every visible control with its ref;
         ``mask=True`` paints over third-party frames and text a person cannot read. With ``ref``
-        only that element, with ``provenance`` (where its pixels come from)."""
-        args: Json = {"marks": marks, "full_page": full_page, "format": format, "mask": mask}
+        only that element, with ``provenance`` (where its pixels come from); with ``region`` only
+        the box ``(x0, y0, x1, y1)`` in viewport pixels. ``shot.point(x, y)`` is what to click."""
+        if (ref is not None) + (region is not None) + full_page > 1:
+            raise ValueError("pass one of ref, region and full_page")
+        args: Json = {"marks": marks, "full_page": full_page, "format": format, "mask": mask, "scale": scale}
         if ref is not None:
-            if marks or full_page or mask:
-                raise ValueError("ref takes one element: leave out marks, full_page and mask")
-            args = {"ref": ref, "format": format}
+            args["ref"] = ref
+        if region is not None:
+            args["region"] = list(region)
         return screenshot_of(await self._call("browser_screenshot", args))
 
     async def takeover(

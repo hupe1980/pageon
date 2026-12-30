@@ -58,7 +58,11 @@ test("read a page", async () => {
   const shot = await tab.screenshot({ marks: true });
   assert.equal(shot.data.subarray(1, 4).toString(), "PNG");
   assert.match(shot.legend ?? "", /Buy/);
-  const ahead = await tab.lookahead(`click ${ref(await tab.observe(), '"Buy"')}`);
+  const button = ref(await tab.observe(), '"Buy"');
+  const buy = await tab.screenshot({ ref: button, scale: 2 });
+  const [x, y, width, height] = buy.area;
+  assert.equal(buy.point(buy.width / 2, buy.height / 2), `${(x + width / 2).toFixed(1)},${(y + height / 2).toFixed(1)}`);
+  const ahead = await tab.lookahead(`click ${button}`);
   assert.match(ahead.observation ?? "", /In your basket/);
   const failing = await tab.lookahead("click e999");
   assert.equal(failing.error?.kind, "unknown_ref");

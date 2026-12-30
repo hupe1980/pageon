@@ -489,11 +489,10 @@ fn serve_on(input: Box<dyn BufRead>, output: Box<dyn Write>) -> Result<(), Strin
                 tab,
                 reference,
                 margin,
-                format,
-                scale,
+                options,
             } => tabs
                 .get_mut(&tab)
-                .map(|t| json(&t.crop(&reference, margin, format, scale)))
+                .map(|t| json(&t.crop(&reference, margin, &options)))
                 .ok_or_else(|| no_tab(tab)),
             Op::Status { tab } => tabs
                 .get(&tab)

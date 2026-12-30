@@ -449,7 +449,8 @@ fn console_and_network_reads_are_since_the_last_read() {
 #[test]
 fn computer_use_by_coordinates() {
     for mode in modes() {
-        let mut s = Server::start(&shop(), mode);
+        let args: Vec<&str> = mode.iter().copied().chain(["--budget", "600"]).collect();
+        let mut s = Server::start(&shop(), &args);
         s.browser(&[("navigate", json!({"url": "https://shop.test/"}))]);
         let r = s.turn(
             "computer_toolset_20260801",
@@ -470,6 +471,21 @@ fn computer_use_by_coordinates() {
                 .unwrap_or_default()
                 .starts_with("iVBOR")
         );
+        // The viewport at full size whatever the budget of a view: its points are where clicks go.
+        use base64::Engine as _;
+        let png = base64::engine::general_purpose::STANDARD
+            .decode(
+                r[0]["content"][0]["source"]["data"]
+                    .as_str()
+                    .unwrap_or_default(),
+            )
+            .unwrap_or_default();
+        let side = |at: usize| {
+            png[at..at + 4]
+                .iter()
+                .fold(0, |n, b| n << 8 | u32::from(*b))
+        };
+        assert_eq!((side(16), side(20)), (1280, 720));
         assert_eq!(ok(&r[1]), "OK");
         assert_eq!(ok(&r[2]), "X=100, Y=40");
         assert_eq!(ok(&r[3]), "OK");

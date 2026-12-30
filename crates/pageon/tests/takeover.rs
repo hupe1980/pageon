@@ -10,7 +10,7 @@ use std::time::{Duration, Instant};
 
 use common::*;
 use pageon::takeover::Ended;
-use pageon::{Format, LoadOptions, Recording, Replay, Session};
+use pageon::{LoadOptions, Recording, Replay, ScreenshotOptions, Session};
 
 /// One HTTP/1.1 request: (status, raw head, body).
 fn http(url: &str, method: &str, headers: &[(&str, &str)], body: &str) -> (u16, String, Vec<u8>) {
@@ -83,7 +83,7 @@ fn a_person_logs_in_through_the_live_view() {
     let steps = rec.log().steps.len();
     let centre = |r: &str, tab: &mut pageon::Tab<'_, &Recording<Replay>>| {
         let p = tab
-            .crop(r, 0.0, Format::Png, 1.0)
+            .crop(r, 0.0, &ScreenshotOptions::default())
             .unwrap_or_else(|e| panic!("{e}"))
             .provenance
             .unwrap_or_else(|| panic!("provenance"));

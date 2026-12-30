@@ -93,7 +93,7 @@ fn marks_are_the_agent_refs_on_their_boxes() {
         let (marked_px, plain_px) = (decode(&img.bytes), decode(&plain.bytes));
         for r in refs.iter().take(6) {
             let crop = tab
-                .crop(r, 0.0, Format::Png, 1.0)
+                .crop(r, 0.0, &ScreenshotOptions::default())
                 .unwrap_or_else(|e| panic!("{page} {r}: {e}"));
             let p = crop.provenance.unwrap_or_else(|| panic!("provenance"));
             let (x, y) = (
@@ -252,7 +252,7 @@ fn crops_carry_provenance() {
     let back = find(&obs, "button", "Back");
     let full = decode(&shot(&mut tab, ScreenshotOptions::default()).bytes);
     let crop = tab
-        .crop(&back, 8.0, Format::Png, 1.0)
+        .crop(&back, 8.0, &ScreenshotOptions::default())
         .unwrap_or_else(|e| panic!("{e}"));
     let p = crop
         .provenance
@@ -291,7 +291,7 @@ fn crops_carry_provenance() {
         })
         .unwrap_or_else(|| panic!("no element in the frame:\n{obs}"));
     let p = tab
-        .crop(&inside, 8.0, Format::Png, 1.0)
+        .crop(&inside, 8.0, &ScreenshotOptions::default())
         .unwrap_or_else(|e| panic!("{e}"))
         .provenance
         .unwrap_or_else(|| panic!("provenance"));
@@ -301,7 +301,9 @@ fn crops_carry_provenance() {
         "{p:?}"
     );
     // Errors are the action errors.
-    let e = tab.crop("e999", 8.0, Format::Png, 1.0).unwrap_err();
+    let e = tab
+        .crop("e999", 8.0, &ScreenshotOptions::default())
+        .unwrap_err();
     assert_eq!(e.kind(), "unknown_ref");
 }
 
@@ -404,7 +406,7 @@ fn areas_formats_and_budgets() {
     let session = Session::new(Replay::new(rec));
     let (mut tab, _) = open(&session, "https://a.test/", LoadOptions::default());
     let v = shot(&mut tab, ScreenshotOptions::default());
-    assert_eq!((v.width, v.height, v.tokens), (1280, 720, 1105));
+    assert_eq!((v.width, v.height, v.tokens), (1280, 720, 1104));
     assert!(
         v.notes.iter().any(|n| n.contains("<canvas>")),
         "{:?}",
@@ -689,7 +691,7 @@ fn labels_leave_control_interiors_unchanged() {
         assert!(!refs.is_empty());
         for r in refs {
             let rect = tab
-                .crop(&r, 0.0, Format::Png, 1.0)
+                .crop(&r, 0.0, &ScreenshotOptions::default())
                 .unwrap_or_else(|e| panic!("{e}"))
                 .provenance
                 .unwrap_or_else(|| panic!("missing crop"))

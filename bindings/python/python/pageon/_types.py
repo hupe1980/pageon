@@ -384,9 +384,16 @@ class Screenshot:
     notes: tuple[str, ...] = ()
     legend: str | None = None
     provenance: Provenance | None = None
+    area: tuple[float, float, float, float] = (0, 0, 0, 0)
+    """What it shows: x, y, width and height in viewport pixels."""
 
     def __bytes__(self) -> bytes:
         return self.data
+
+    def point(self, x: float, y: float) -> str:
+        """The point ``x, y`` of this image as a target: ``tab.click(shot.point(340, 120))``."""
+        left, top, width, height = self.area
+        return f"{left + x * width / self.width:.1f},{top + y * height / self.height:.1f}"
 
     def save(self, path: str | os.PathLike[str]) -> Path:
         """Writes the image to ``path`` and returns it."""
@@ -407,6 +414,7 @@ def screenshot_of(result: dict[str, Any]) -> Screenshot:
         notes=tuple(s.get("notes") or ()),
         legend=s.get("legend"),
         provenance=s.get("provenance"),
+        area=tuple(s["area"]),
     )
 
 

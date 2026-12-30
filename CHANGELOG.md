@@ -25,6 +25,9 @@ All notable changes to this project are documented here. The format follows
 
 ### Changed
 
+- Every picture whose points are not click points says how they become them. `browser_screenshot` takes a `region` and a `scale`; a `ref` or a `region` comes sharp, with a small overview of the viewport, and no picture is so large that a model's vendor would make it smaller. Python and TypeScript have `shot.point(x, y)`.
+- Rust: `Tab::crop` takes `&ScreenshotOptions`, so masks and marks hold for one element too.
+- Tokens of pictures follow the rule of current OpenAI models (patches of 32 px): 1,104 for the usual viewport, about half as many as before for small pictures.
 - Markdown holds the main content and nothing else: related articles, comments below an article, share and newsletter boxes, filters and tables of contents are left out. The last line names each with its size, and `--whole-page` reads them. On the 511 test pages of an independent benchmark, scored once at the end, F1 rises from 0.82 to 0.87.
 - A page works for at most 30 s in one step, between two tasks. A page that needs longer no longer ends the session, `fetch --timeout` holds for scripts too, and a replay stops at the same task.
 - The time a person takes to approve a write does not count for the step, up to ten minutes.
@@ -32,6 +35,7 @@ All notable changes to this project are documented here. The format follows
 
 ### Fixed
 
+- `--budget` of the views also made screenshots smaller, unsaid. In the vendors' computer-use tools, whose points are those of the full viewport, clicks then landed elsewhere.
 - Without scripts (`--no-js`, the first try of a crawl) pages were blank whose text waits for a script: `<noscript>` is read, content streamed by React stands in its place, and a page that waits to be faded in is read and marked `faded:N`.
 - A `<main>` with next to nothing in it was taken for the content.
 - What stands after a script that measures the page (`offsetHeight`, `frames[0]`) was missing from the view when no later script changed the page.

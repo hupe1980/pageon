@@ -112,7 +112,7 @@ const news = await browser.newTab("https://example.com", { signal: AbortSignal.t
 | `act(steps)` | Up to 16 steps [in one call](@/docs/actions.md#several-steps-in-one-call): an `Outcome` with `stopped` and `notRun` |
 | `click` · `type` · `press` · `select` · `paste` · `hover` · `drag` · `scroll` · `upload` · `wait` · `back` · `forward` | An `Outcome`: `line`, `observation`, `navigated`, `noEffect`, `briefly` (messages that came and went), `opened`, `closed`, `step`, `refusal`, `challenge`, `receipt`. A failed `expect` throws an `ExpectationError` with `checks` |
 | `resize(width, height)` | Gives the window [another size](@/docs/actions.md#window-size). `viewport: { width, height }` in the options is the size at the start |
-| `screenshot({ marks, fullPage, mask, format, ref })` | A [`Screenshot`](@/docs/screenshots.md) with `data` and `save(path)` |
+| `screenshot({ marks, fullPage, mask, format, ref, region, scale })` | A [`Screenshot`](@/docs/screenshots.md) with `data` and `save(path)`; `point(x, y)` is what to click |
 | `reset(step)` · `lookahead(actions)` | The page at [an earlier step](@/docs/time.md), and [what actions would do](@/docs/lookahead.md) |
 | `callTool(name, args)` | The result of [a tool the page declares](@/docs/webmcp.md) |
 | `workflowSave()` · `workflowRun(workflow, params)` · `playwrightTest()` | [Workflows](@/docs/workflows.md), and the session as a Playwright test |

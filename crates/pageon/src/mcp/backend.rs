@@ -41,7 +41,7 @@ pub(super) trait Backend {
     fn state(&mut self, seen: Option<u64>) -> Result<(u64, Option<StorageState>), String>;
     fn has_tab(&self) -> bool;
     fn screenshot(&mut self, o: &crate::ScreenshotOptions) -> Result<crate::Image, PaintError>;
-    fn crop(&mut self, r: &str, format: crate::Format) -> Result<crate::Image, PaintError>;
+    fn crop(&mut self, r: &str, o: &crate::ScreenshotOptions) -> Result<crate::Image, PaintError>;
     /// The session's recording.
     fn recorder(&self) -> Option<&dyn pageon_env::Recorder>;
     /// Starts afresh, without a tab and with cookies and storage as at the start. What was
@@ -320,16 +320,12 @@ impl<E: Env> Backend for Caged<E> {
 
     fn screenshot(&mut self, o: &crate::ScreenshotOptions) -> Result<crate::Image, PaintError> {
         let t = self.tabs.current().copied().ok_or_else(no_page_paint)?;
-        let o = crate::ScreenshotOptions {
-            budget: Some(self.budget),
-            ..*o
-        };
-        self.sandbox.screenshot_tab(t, &o)
+        self.sandbox.screenshot_tab(t, o)
     }
 
-    fn crop(&mut self, r: &str, format: crate::Format) -> Result<crate::Image, PaintError> {
+    fn crop(&mut self, r: &str, o: &crate::ScreenshotOptions) -> Result<crate::Image, PaintError> {
         let t = self.tabs.current().copied().ok_or_else(no_page_paint)?;
-        self.sandbox.crop_tab(t, r, 8.0, format, 1.0)
+        self.sandbox.crop_tab(t, r, 8.0, o)
     }
 
     fn recorder(&self) -> Option<&dyn pageon_env::Recorder> {
@@ -539,15 +535,12 @@ impl<E: Env> Backend for Local<'_, E> {
 
     fn screenshot(&mut self, o: &crate::ScreenshotOptions) -> Result<crate::Image, PaintError> {
         let t = self.tabs.current_mut().ok_or_else(no_page_paint)?;
-        t.screenshot(&crate::ScreenshotOptions {
-            budget: Some(self.budget),
-            ..*o
-        })
+        t.screenshot(o)
     }
 
-    fn crop(&mut self, r: &str, format: crate::Format) -> Result<crate::Image, PaintError> {
+    fn crop(&mut self, r: &str, o: &crate::ScreenshotOptions) -> Result<crate::Image, PaintError> {
         let t = self.tabs.current_mut().ok_or_else(no_page_paint)?;
-        t.crop(r, 8.0, format, 1.0)
+        t.crop(r, 8.0, o)
     }
 
     fn recorder(&self) -> Option<&dyn pageon_env::Recorder> {

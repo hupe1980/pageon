@@ -19,7 +19,7 @@ pub trait Page {
     fn read(&mut self, read: Read) -> Result<String, ActionError>;
     fn view(&mut self, dump: Dump, budget: Budget) -> Result<String, ExitCode>;
     fn screenshot(&mut self, options: &ScreenshotOptions) -> Result<Image, PaintError>;
-    fn crop(&mut self, r: &str, format: pageon::Format, scale: f32) -> Result<Image, PaintError>;
+    fn crop(&mut self, r: &str, options: &ScreenshotOptions) -> Result<Image, PaintError>;
     /// The status line, the HTTP status and the site's refusal.
     fn status(&mut self) -> Result<(String, u16, Option<pageon::Refusal>), ExitCode>;
 }
@@ -54,8 +54,8 @@ impl<E: Env> Page for RemoteTab<'_, E> {
         self.screenshot(options)
     }
 
-    fn crop(&mut self, r: &str, format: pageon::Format, scale: f32) -> Result<Image, PaintError> {
-        self.crop(r, MARGIN, format, scale)
+    fn crop(&mut self, r: &str, options: &ScreenshotOptions) -> Result<Image, PaintError> {
+        self.crop(r, MARGIN, options)
     }
 
     fn status(&mut self) -> Result<(String, u16, Option<pageon::Refusal>), ExitCode> {
@@ -108,8 +108,8 @@ impl<E: Env> Page for InProcess<'_, '_, E> {
         self.tab.screenshot(options)
     }
 
-    fn crop(&mut self, r: &str, format: pageon::Format, scale: f32) -> Result<Image, PaintError> {
-        self.tab.crop(r, MARGIN, format, scale)
+    fn crop(&mut self, r: &str, options: &ScreenshotOptions) -> Result<Image, PaintError> {
+        self.tab.crop(r, MARGIN, options)
     }
 
     fn status(&mut self) -> Result<(String, u16, Option<pageon::Refusal>), ExitCode> {

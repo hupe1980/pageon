@@ -183,16 +183,14 @@ impl<E: Env> Sandbox<E> {
         id: u32,
         reference: &str,
         margin: f32,
-        format: crate::Format,
-        scale: f32,
+        options: &crate::ScreenshotOptions,
     ) -> Result<crate::Image, crate::PaintError> {
         let r: Result<Result<crate::Image, crate::PaintError>, SandboxError> =
             self.call(Op::Crop {
                 tab: id,
                 reference: reference.to_string(),
                 margin,
-                format,
-                scale,
+                options: *options,
             });
         r.map_err(|e| crate::PaintError::Engine(e.to_string()))?
     }

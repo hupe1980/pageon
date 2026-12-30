@@ -867,28 +867,34 @@ fn screenshot(b: &mut dyn Backend, area: Option<crate::Area>) -> Result<Vec<u8>,
         .map_err(|e| format!("Error: {e}."))
 }
 
-/// A region `[x0, y0, x1, y1]` of the viewport, magnified up to 2× (long edge ≤ 1,280).
-fn zoom(b: &mut dyn Backend, region: Option<&Value>) -> Result<Vec<u8>, String> {
-    let r: Vec<f64> = region
-        .and_then(Value::as_array)
+/// A region `[x0, y0, x1, y1]` in viewport pixels, out to whole ones.
+pub(super) fn region(v: &Value) -> Result<pageon_layout::Rect, String> {
+    let r: Vec<f64> = v
+        .as_array()
         .map(|a| a.iter().filter_map(Value::as_f64).collect())
         .unwrap_or_default();
     let [x0, y0, x1, y1] = r[..] else {
-        return Err("Error: zoom needs region [x0, y0, x1, y1] in viewport pixels.".into());
+        return Err("region is [x0, y0, x1, y1] in viewport pixels".into());
     };
     if x1 <= x0 || y1 <= y0 {
-        return Err("Error: zoom's region needs x1 > x0 and y1 > y0.".into());
+        return Err("region needs x1 > x0 and y1 > y0".into());
     }
-    let (w, h) = (x1 - x0, y1 - y0);
-    let scale = (1280.0 / w.max(h)).clamp(0.25, 2.0) as f32;
+    let (x, y) = (x0.floor(), y0.floor());
+    Ok(pageon_layout::Rect {
+        x: x as f32,
+        y: y as f32,
+        width: (x1.ceil() - x) as f32,
+        height: (y1.ceil() - y) as f32,
+    })
+}
+
+/// A region `[x0, y0, x1, y1]` of the viewport, magnified up to 2× (long edge ≤ 1,280).
+fn zoom(b: &mut dyn Backend, region: Option<&Value>) -> Result<Vec<u8>, String> {
+    let r =
+        self::region(region.unwrap_or(&Value::Null)).map_err(|e| format!("Error: zoom: {e}."))?;
     let o = crate::ScreenshotOptions {
-        area: crate::Area::ViewportClip(pageon_layout::Rect {
-            x: x0 as f32,
-            y: y0 as f32,
-            width: w as f32,
-            height: h as f32,
-        }),
-        scale,
+        area: crate::Area::ViewportClip(r),
+        scale: (1280.0 / r.width.max(r.height)).clamp(0.25, 2.0),
         ..crate::ScreenshotOptions::default()
     };
     b.screenshot(&o)

@@ -601,6 +601,35 @@ fn screenshots_through_mcp() {
         let r = s.call("browser_screenshot", json!({"ref": "e1", "format": "jpeg"}));
         assert_eq!(r["content"][0]["mimeType"], "image/jpeg", "{r}");
         assert_eq!(r["structuredContent"]["provenance"]["tier"], "first-party");
+        // A small element: enlarged, its place said, the viewport beside it.
+        assert_eq!(r["content"][1]["type"], "image", "{r}");
+        let t = r["content"][2]["text"].as_str().unwrap_or_default();
+        assert!(t.contains("to click its point x,y: "), "{t}");
+        assert!(t.contains("second picture: the viewport, small"), "{t}");
+        // Who states a scale gets that picture alone.
+        let r = s.call(
+            "browser_screenshot",
+            json!({"region": [10, 20, 110, 70], "scale": 1}),
+        );
+        assert_eq!(r["content"].as_array().map(Vec::len), Some(2), "{r}");
+        assert_eq!(
+            r["structuredContent"]["area"],
+            json!([10.0, 20.0, 100.0, 50.0])
+        );
+        assert_eq!(r["structuredContent"]["width"], 100);
+        let r = s.call("browser_screenshot", json!({"region": [0, 9000, 10, 9010]}));
+        assert_eq!(r["structuredContent"]["error"]["kind"], "empty_clip", "{r}");
+        for bad in [
+            json!({"region": [5, 5, 1, 9]}),
+            json!({"region": [1, 2]}),
+            json!({"region": [0, 0, 9, 9], "ref": "e1"}),
+        ] {
+            let r = s.call("browser_screenshot", bad);
+            assert_eq!(
+                r["structuredContent"]["error"]["kind"], "bad_arguments",
+                "{r}"
+            );
+        }
         let r = s.call("browser_screenshot", json!({"ref": "e99"}));
         assert_eq!(
             r["structuredContent"]["error"]["kind"], "unknown_ref",

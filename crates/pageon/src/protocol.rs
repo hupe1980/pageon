@@ -80,8 +80,7 @@ pub(crate) enum Op {
         tab: u32,
         reference: String,
         margin: f32,
-        format: crate::Format,
-        scale: f32,
+        options: crate::ScreenshotOptions,
     },
     /// The tab's URL and title.
     Url {

@@ -116,6 +116,8 @@ export class Screenshot {
   readonly legend: string | undefined;
   /** With `ref`: where the pixels come from. */
   readonly provenance: Provenance | undefined;
+  /** What it shows: x, y, width and height in viewport pixels. */
+  readonly area: readonly [number, number, number, number];
 
   constructor(result: Json) {
     const image = result.content.find((c: Json) => c.type === "image");
@@ -128,6 +130,13 @@ export class Screenshot {
     this.notes = s.notes ?? [];
     this.legend = s.legend ?? undefined;
     this.provenance = s.provenance ?? undefined;
+    this.area = s.area;
+  }
+
+  /** The point `x, y` of this image as a target: `tab.click(shot.point(340, 120))`. */
+  point(x: number, y: number): string {
+    const [left, top, width, height] = this.area;
+    return `${(left + (x * width) / this.width).toFixed(1)},${(top + (y * height) / this.height).toFixed(1)}`;
   }
 
   async save(path: string): Promise<void> {

@@ -255,12 +255,14 @@ pub(super) fn tool_list() -> Vec<Value> {
         tool(
             "browser_screenshot",
             "See the page",
-            "Capture viewport with optional ref labels (marks), or one ref with pixel provenance.",
+            "Capture the viewport, full page (small), or one part with an overview.",
             json!({
-                "marks": {"type": "boolean", "description": "Label visible elements with their refs"},
-                "mask": {"type": "boolean", "description": "Paint over third-party frames and text a person cannot read (do this for untrusted pages)"},
-                "full_page": {"type": "boolean", "description": "The whole page instead of the viewport"},
-                "ref": {"type": "string", "description": "Crop to this element, e.g. e5"},
+                "marks": {"type": "boolean", "description": "Label elements with refs"},
+                "mask": {"type": "boolean", "description": "Cover third-party frames and unreadable text"},
+                "full_page": {"type": "boolean"},
+                "ref": {"type": "string"},
+                "region": {"type": "array", "items": {"type": "number"}, "description": "[x0, y0, x1, y1] in viewport pixels"},
+                "scale": {"type": "number"},
                 "format": {"type": "string", "enum": ["png", "jpeg"]}
             }),
             &[],

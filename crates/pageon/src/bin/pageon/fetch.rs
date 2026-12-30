@@ -99,8 +99,11 @@ struct PaintArgs {
     #[arg(long, requires = "screenshot")]
     marks: bool,
     /// Only this element (a ref of `--dump ax`), with where its pixels come from on stdout.
-    #[arg(long = "ref", value_name = "REF", requires = "screenshot", conflicts_with_all = ["full_page", "marks"])]
+    #[arg(long = "ref", value_name = "REF", requires = "screenshot", conflicts_with_all = ["full_page", "region"])]
     element: Option<String>,
+    /// Only this box, in viewport pixels; it may reach below the viewport.
+    #[arg(long, value_name = "X0,Y0,X1,Y1", requires = "screenshot", conflicts_with = "full_page", value_parser = region)]
+    region: Option<pageon::Rect>,
     /// Device pixels per CSS pixel, 0.25 to 2.
     #[arg(long, default_value_t = 1.0, requires = "screenshot")]
     scale: f32,
@@ -355,7 +358,7 @@ impl FetchArgs {
                 acted(page.act(Action::Resize(window)), output)?;
             }
             let img = match &self.paint.element {
-                Some(r) => page.crop(r, format, self.paint.scale),
+                Some(r) => page.crop(r, &screenshot_options(&self.paint, format)),
                 None => page.screenshot(&screenshot_options(&self.paint, format)),
             };
             text.push_str(&painted(img, &path)?);
@@ -512,18 +515,34 @@ fn expected(
     }
 }
 
+/// `X0,Y0,X1,Y1` in viewport pixels.
+pub fn region(s: &str) -> Result<pageon::Rect, String> {
+    let r: Vec<f32> = s.split(',').filter_map(|n| n.trim().parse().ok()).collect();
+    match r[..] {
+        [x0, y0, x1, y1] if x1 > x0 && y1 > y0 && r.iter().all(|n| n.is_finite()) => {
+            Ok(pageon::Rect {
+                x: x0.floor(),
+                y: y0.floor(),
+                width: x1.ceil() - x0.floor(),
+                height: y1.ceil() - y0.floor(),
+            })
+        }
+        _ => Err("pass the corners as X0,Y0,X1,Y1, e.g. 0,120,640,480".into()),
+    }
+}
+
 fn screenshot_options(p: &PaintArgs, format: pageon::Format) -> pageon::ScreenshotOptions {
     pageon::ScreenshotOptions {
-        area: if p.full_page {
-            pageon::Area::FullPage
-        } else {
-            pageon::Area::Viewport
+        area: match p.region {
+            Some(r) => pageon::Area::ViewportClip(r),
+            None if p.full_page => pageon::Area::FullPage,
+            None => pageon::Area::Viewport,
         },
         scale: p.scale,
         format,
         marks: p.marks,
-        budget: None,
         mask: p.mask,
+        ..pageon::ScreenshotOptions::default()
     }
 }
 
@@ -545,6 +564,9 @@ fn painted(
         ExitCode::from(2)
     })?;
     eprintln!("wrote {} ({})", path.display(), img.summary());
+    if let Some(p) = img.place() {
+        eprintln!("  {p}");
+    }
     for n in &img.notes {
         eprintln!("  {n}");
     }

@@ -236,17 +236,23 @@ export class Tab {
 
   /**
    * The page as an image. `marks` labels every visible control with its ref; `mask` paints over
-   * frames of others and text that a person cannot read; `ref` takes one element.
+   * frames of others and text that a person cannot read; `ref` takes one element, `region` the
+   * box `[x0, y0, x1, y1]` in viewport pixels. `shot.point(x, y)` is what to click.
    */
   async screenshot(
-    options: CallOptions & { format?: "png" | "jpeg" } & (
-        | { ref: string; marks?: never; fullPage?: never; mask?: never }
-        | { ref?: never; marks?: boolean; fullPage?: boolean; mask?: boolean }
+    options: CallOptions & { format?: "png" | "jpeg"; marks?: boolean; mask?: boolean; scale?: number } & (
+        | { ref?: string; region?: never; fullPage?: never }
+        | { ref?: never; region: readonly [number, number, number, number]; fullPage?: never }
+        | { ref?: never; region?: never; fullPage?: boolean }
       ) = {},
   ): Promise<Screenshot> {
-    const { ref, marks, fullPage, mask, format } = options;
+    const { ref, region, marks, fullPage, mask, format, scale = 1 } = options;
     return new Screenshot(
-      await this.#run("browser_screenshot", { ref, marks, full_page: fullPage, mask, format }, options),
+      await this.#run(
+        "browser_screenshot",
+        { ref, region, marks, full_page: fullPage, mask, format, scale },
+        options,
+      ),
     );
   }
 

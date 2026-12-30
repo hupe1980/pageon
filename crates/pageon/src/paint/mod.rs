@@ -11,7 +11,7 @@ use std::rc::Rc;
 
 use pageon_dom::NodeId;
 use pageon_env::Env;
-use pageon_layout::{Images, Layout, LayoutOptions, Pixmap, Rect, Viewport, Visibility};
+use pageon_layout::{Images, Layout, LayoutOptions, Rect, Viewport, Visibility};
 use serde::{Deserialize, Serialize};
 
 use crate::tab::{ActionError, Reason};
@@ -23,6 +23,8 @@ pub use encode::image_tokens;
 pub const MAX_SIDE: u32 = Viewport::MAX_SIDE;
 /// Largest image, in device pixels (64 megapixels, 256 MB of RGBA): taller areas are cut.
 pub const MAX_PIXELS: u64 = 64 << 20;
+/// Long side of the small picture beside a part: a third of the usual viewport.
+const OVERVIEW_SIDE: f32 = 427.0;
 /// Images fetched per paint, at most.
 const MAX_FETCHES: usize = 256;
 
@@ -100,6 +102,9 @@ pub struct ScreenshotOptions {
     pub area: Area,
     /// Device pixels per CSS px, 0.25 to 2.
     pub scale: f32,
+    /// Choose the scale instead: the largest at which no current vision model makes the picture
+    /// smaller, enlarging a small part. What does not fit at 0.25 is cut and told.
+    pub fit: bool,
     /// Format.
     pub format: Format,
     /// Set-of-marks: outline and label every visible control with its ref.
@@ -110,6 +115,8 @@ pub struct ScreenshotOptions {
     /// model should not take instructions from. Refs and marks stay.
     #[serde(default)]
     pub mask: bool,
+    /// Outline this box (viewport CSS px): where a part of the page lies.
+    pub outline: Option<Rect>,
 }
 
 impl Default for ScreenshotOptions {
@@ -117,10 +124,12 @@ impl Default for ScreenshotOptions {
         Self {
             area: Area::Viewport,
             scale: 1.0,
+            fit: false,
             format: Format::Png,
             marks: false,
             budget: None,
             mask: false,
+            outline: None,
         }
     }
 }
@@ -178,6 +187,10 @@ pub struct Image {
     pub format: Format,
     /// The scale used (lower than asked when a budget required it).
     pub scale: f32,
+    /// What it shows, in viewport CSS px: where a click goes.
+    pub area: Rect,
+    /// Width and height of the viewport, in CSS px.
+    pub viewport: (u32, u32),
     /// Cost in `o200k` image tokens.
     pub tokens: usize,
     /// What the image does not show, or how it was made: images that did not load, elements
@@ -212,6 +225,65 @@ impl Image {
             "{}×{} {fmt}, {} tokens",
             self.width, self.height, self.tokens
         )
+    }
+
+    /// How a point of this picture becomes a point to click. `None` when they are the same.
+    pub fn place(&self) -> Option<String> {
+        let a = self.area;
+        let (vw, vh) = (self.viewport.0 as f32, self.viewport.1 as f32);
+        let inside = a.x >= 0.0 && a.y >= 0.0 && a.x + a.width <= vw && a.y + a.height <= vh;
+        let same = a.x == 0.0 && a.y == 0.0 && self.scale == 1.0;
+        if same && inside {
+            return None;
+        }
+        let r = |v: f32| (v * 10.0).round() / 10.0;
+        let mut t = format!(
+            "shows {}×{} at {},{} of the {vw}×{vh} viewport",
+            r(a.width),
+            r(a.height),
+            r(a.x),
+            r(a.y)
+        );
+        if !same {
+            // Per CSS px of the whole picture, so that rounding does not add up.
+            let axis = |v: &str, from: f32, css: f32, px: u32| {
+                let k = css / px as f32;
+                match (from == 0.0, (k - 1.0).abs() < 0.0005) {
+                    (true, true) => v.to_string(),
+                    (true, false) => format!("{v}×{k:.3}"),
+                    (false, true) => format!("{from}+{v}"),
+                    (false, false) => format!("{from}+{v}×{k:.3}"),
+                }
+            };
+            t.push_str(&format!(
+                "; to click its point x,y: {},{}",
+                axis("x", r(a.x), a.width, self.width),
+                axis("y", r(a.y), a.height, self.height)
+            ));
+        }
+        if !inside {
+            t.push_str("; scroll first to click what is outside the viewport");
+        }
+        Some(t)
+    }
+
+    /// The options for the viewport as a small picture beside this part, with the part outlined.
+    /// `None` when it would not help: this shows most of the viewport, or none of it.
+    pub fn overview(&self, mask: bool) -> Option<ScreenshotOptions> {
+        let (w, h) = (self.viewport.0 as f32, self.viewport.1 as f32);
+        let seen = self.area.intersect(&Rect {
+            x: 0.0,
+            y: 0.0,
+            width: w,
+            height: h,
+        })?;
+        (seen.width * seen.height <= w * h / 2.0).then(|| ScreenshotOptions {
+            scale: (OVERVIEW_SIDE / w.max(h)).clamp(encode::MIN_SCALE, 1.0),
+            format: self.format,
+            mask,
+            outline: Some(seen),
+            ..ScreenshotOptions::default()
+        })
     }
 }
 
@@ -491,27 +563,44 @@ impl<E: Env> Tab<'_, E> {
             return Err(PaintError::Layout(e.to_string()));
         }
         let (dw, dh) = layout.document_size();
+        let (sx, sy) = layout.viewport_scroll();
+        let part = matches!(o.area, Area::Clip(_) | Area::ViewportClip(_));
+        let clip = |c: Rect| {
+            let doc = Rect {
+                x: 0.0,
+                y: 0.0,
+                width: dw,
+                height: dh,
+            };
+            let empty = PaintError::EmptyClip {
+                width: dw,
+                height: dh,
+            };
+            if c.width < 1.0 || c.height < 1.0 {
+                return Err(empty);
+            }
+            c.intersect(&doc).ok_or(empty)
+        };
         let area = match o.area {
-            Area::ViewportClip(r) => {
-                let (x, y) = layout.viewport_scroll();
-                Rect {
-                    x: r.x + x,
-                    y: r.y + y,
-                    ..r
-                }
-            }
+            Area::ViewportClip(r) => clip(Rect {
+                x: r.x + sx,
+                y: r.y + sy,
+                ..r
+            })?,
             // The viewport where it is scrolled to.
-            Area::Viewport => {
-                let (x, y) = layout.viewport_scroll();
-                Rect {
-                    x,
-                    y,
-                    width: vp.width as f32,
-                    height: vp.height as f32,
-                }
-            }
+            Area::Viewport => Rect {
+                x: sx,
+                y: sy,
+                width: vp.width as f32,
+                height: vp.height as f32,
+            },
             Area::FullPage => {
-                let cap = MAX_SIDE as f32 / o.scale;
+                // A fitted picture is cut below, at its own scale.
+                let cap = if o.fit {
+                    f32::MAX
+                } else {
+                    MAX_SIDE as f32 / o.scale
+                };
                 if dh > cap || dw > cap {
                     notes.push(format!(
                         "capped: the document is {dw}×{dh} px; painted {}×{}",
@@ -526,30 +615,24 @@ impl<E: Env> Tab<'_, E> {
                     height: dh.min(cap),
                 }
             }
-            Area::Clip(c) => {
-                let doc = Rect {
-                    x: 0.0,
-                    y: 0.0,
-                    width: dw,
-                    height: dh,
-                };
-                if c.width < 1.0 || c.height < 1.0 {
-                    return Err(PaintError::EmptyClip {
-                        width: dw,
-                        height: dh,
-                    });
-                }
-                c.intersect(&doc).ok_or(PaintError::EmptyClip {
-                    width: dw,
-                    height: dh,
-                })?
-            }
+            Area::Clip(c) => clip(c)?,
         };
-        let (area, capped) = within_pixels(area, o.scale);
+        let (mut area, mut asked) = (area, o.scale);
+        if o.fit {
+            let (scale, shown) = encode::fit(area.width, area.height, part);
+            if shown < area.height {
+                notes.push(format!(
+                    "cut: shows the top {shown} of {} px; take a region to see the rest",
+                    area.height
+                ));
+            }
+            (area.height, asked) = (shown, scale);
+        }
+        let (area, capped) = within_pixels(area, asked);
         notes.extend(capped);
         let (w, h) = (
-            (area.width * o.scale).round() as u32,
-            (area.height * o.scale).round() as u32,
+            (area.width * asked).round() as u32,
+            (area.height * asked).round() as u32,
         );
         if w > MAX_SIDE || h > MAX_SIDE {
             return Err(PaintError::TooLarge {
@@ -571,7 +654,7 @@ impl<E: Env> Tab<'_, E> {
                     .join("\n"),
             )
         });
-        let scale = fit_budget(area, o.scale, o.budget, legend.as_deref())?;
+        let scale = fit_budget(area, asked, o.budget, legend.as_deref())?;
         let mut px = layout.paint(area, scale).map_err(PaintError::Layout)?;
         canvases.notes(&mut notes);
         let lost = layout.lost_svgs();
@@ -588,6 +671,14 @@ impl<E: Env> Tab<'_, E> {
             notes.extend(m.note());
         }
         marks::draw(&mut px, &marks, area, scale);
+        if let Some(b) = o.outline {
+            let b = Rect {
+                x: b.x + sx,
+                y: b.y + sy,
+                ..b
+            };
+            marks::outline(&mut px, b, area, scale);
+        }
         self.doc
             .not_painted(&layout, &canvases.drawable, &mut notes);
         let missing = layout.missing_glyphs();
@@ -596,16 +687,33 @@ impl<E: Env> Tab<'_, E> {
                 "not painted: {missing} characters with no bundled glyph (some CJK, emoji)"
             ));
         }
-        finish(px, o.format, scale, notes, legend, None)
+        let bytes = encode::encode(&px, o.format).map_err(PaintError::Engine)?;
+        Ok(Image {
+            bytes,
+            width: px.width,
+            height: px.height,
+            format: o.format,
+            scale,
+            area: Rect {
+                x: area.x - sx,
+                y: area.y - sy,
+                ..area
+            },
+            viewport: (vp.width, vp.height),
+            tokens: image_tokens(px.width, px.height),
+            notes,
+            legend,
+            provenance: None,
+        })
     }
 
     /// The pixels of one element (its box plus `margin` CSS px), with where they come from.
+    /// The area of `options` does not count.
     pub fn crop(
         &mut self,
         reference: &str,
         margin: f32,
-        format: Format,
-        scale: f32,
+        options: &ScreenshotOptions,
     ) -> Result<Image, PaintError> {
         let capture = self.doc.capture();
         let elements = self.episode.elements(&capture);
@@ -672,12 +780,7 @@ impl<E: Env> Tab<'_, E> {
         };
         let mut img = self.screenshot(&ScreenshotOptions {
             area: Area::Clip(clip),
-            scale,
-            format,
-            marks: false,
-            budget: None,
-            // A crop is one element the agent chose; its provenance says whose pixels they are.
-            mask: false,
+            ..*options
         })?;
         img.provenance = Some(provenance);
         Ok(img)
@@ -869,8 +972,8 @@ fn fit_budget(
         ) + text
     };
     let mut s = scale;
-    while cost(s) > budget.max_tokens && s > 0.25 {
-        s = (s - 0.05).max(0.25);
+    while cost(s) > budget.max_tokens && s > encode::MIN_SCALE {
+        s = (s - 0.05).max(encode::MIN_SCALE);
     }
     if cost(s) > budget.max_tokens {
         return Err(PaintError::Budget {
@@ -879,28 +982,6 @@ fn fit_budget(
         });
     }
     Ok(s)
-}
-
-fn finish(
-    px: Pixmap,
-    format: Format,
-    scale: f32,
-    notes: Vec<String>,
-    legend: Option<String>,
-    provenance: Option<Provenance>,
-) -> Result<Image, PaintError> {
-    let bytes = encode::encode(&px, format).map_err(PaintError::Engine)?;
-    Ok(Image {
-        bytes,
-        width: px.width,
-        height: px.height,
-        format,
-        scale,
-        tokens: image_tokens(px.width, px.height),
-        notes,
-        legend,
-        provenance,
-    })
 }
 
 #[cfg(test)]

@@ -220,7 +220,7 @@ send, `run(response_content)` returns the results to send back. See
 | `click`, `type`, `upload(ref, *names)`, `press`, `select`, `paste(text, ref=None)`, `hover`, `drag(ref, to)`, `wait`, `back`, `forward` | An `Outcome`, or raises `ActionError` |
 | `resize(width, height)` | Give the window [another size](@/docs/actions.md#window-size) |
 | `scroll(direction=None, pixels=None, ref=None)` | Scroll the page (down unless given) or the container `ref`; `scroll(ref="e12")` alone brings e12 into view |
-| `screenshot(marks, full_page, format, mask, ref)` | A `Screenshot` (`.save(path)`, `.legend`); with `ref` one element, with `.provenance` |
+| `screenshot(marks, full_page, format, mask, ref, region, scale)` | A [`Screenshot`](@/docs/screenshots.md) (`.save(path)`, `.legend`, `.provenance`); `.point(x, y)` is what to click |
 | `reset(step=None)` | Back to a step exactly, sending nothing again |
 | `lookahead(actions)` | What the agent would see after the actions, on a fork |
 | `call_tool(name, {...}, origin=None, dialog=None)` | The result of a page's [WebMCP](@/docs/webmcp.md) tool |

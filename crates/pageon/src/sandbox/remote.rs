@@ -79,11 +79,9 @@ impl<E: Env> RemoteTab<'_, E> {
         &mut self,
         reference: &str,
         margin: f32,
-        format: crate::Format,
-        scale: f32,
+        options: &crate::ScreenshotOptions,
     ) -> Result<crate::Image, crate::PaintError> {
-        self.sandbox
-            .crop_tab(self.id, reference, margin, format, scale)
+        self.sandbox.crop_tab(self.id, reference, margin, options)
     }
 
     /// A view within a budget (see [`crate::Tab::view`]).
