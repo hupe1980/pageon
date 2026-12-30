@@ -60,6 +60,7 @@ impl Mcp {
         let mut cmd = Command::new(env!("CARGO_BIN_EXE_pageon"));
         cmd.args([
             "mcp",
+            "--structured",
             "--approve",
             "--origin",
             origin,

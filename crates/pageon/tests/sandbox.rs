@@ -562,6 +562,7 @@ fn required_run_memory_never_falls_back() {
 #[test]
 fn in_process_mcp_refuses_required_run_memory() {
     let opts = pageon::mcp::McpOptions {
+        structured: true,
         sandbox: false,
         sandbox_options: SandboxOptions {
             lookahead: true,

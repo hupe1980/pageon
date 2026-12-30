@@ -10,6 +10,8 @@ use serde_json::{Value, json};
 use crate::crawl::{CrawlError, CrawlOptions, Scripts};
 use crate::{LoadOptions, SandboxOptions, Surface};
 
+/// Most addresses a map names in its text.
+const MAPPED: usize = 200;
 /// The arguments `browser_crawl` takes; any other is refused.
 const ARGS: &[&str] = &[
     "url", "limit", "depth", "time_s", "prefix", "exclude", "scripts", "map", "query", "external",
@@ -215,12 +217,26 @@ pub(super) fn call(
             .iter()
             .map(|(f, u)| json!({"url": u, "found": f}))
             .collect();
-        let text = format!(
+        let mut text = format!(
             "{} URLs found for {}{} (robots.txt, llms.txt, sitemaps)",
             urls.len(),
             s.origin,
             s.prefix
         );
+        if surface == Surface::Mcp && !s.urls.is_empty() {
+            let lines: Vec<&str> = s.urls.iter().map(|(_, u)| u.as_str()).collect();
+            let shown = lines.len().min(MAPPED);
+            match super::reply::bounded(Some(&s.origin), &lines[..shown].join("\n")) {
+                Ok(t) => text.push_str(&format!("\n{t}")),
+                Err(e) => return error(e, "try again"),
+            }
+            if shown < lines.len() {
+                text.push_str(&format!(
+                    "\n{} more: narrow it with prefix or exclude",
+                    lines.len() - shown
+                ));
+            }
+        }
         return super::text_result(text, json!({ "urls": urls }));
     }
     let skipped: usize = s.skipped.values().sum();

@@ -109,6 +109,7 @@ impl Mcp {
         let secret = format!("shop@{origin}");
         let mut args = vec![
             "mcp",
+            "--structured",
             "--tools",
             "core,workflow",
             "--origin",

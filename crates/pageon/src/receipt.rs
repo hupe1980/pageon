@@ -219,12 +219,13 @@ impl History {
         fields["receipt"] = summary;
         if matches!(dispatch, Dispatch::Unknown | Dispatch::Attempted) {
             let warning = "Write unconfirmed. Inspect the destination before any retry.";
+            let id = id.map_or_else(String::new, |id| format!(" Receipt {id}."));
             if fields["error"].is_object() {
                 fields["error"]["guidance"] = json!(warning);
             }
             if let Some(value) = result.pointer_mut("/content/0/text") {
                 let text = value.as_str().unwrap_or_default();
-                *value = json!(format!("{warning}\n{text}"));
+                *value = json!(format!("{warning}{id}\n{text}"));
             }
         }
     }

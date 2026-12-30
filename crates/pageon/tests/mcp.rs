@@ -19,7 +19,7 @@ struct Server {
 impl Server {
     fn start(rec: &std::path::Path, extra: &[&str], env: &[(&str, &str)]) -> Self {
         let mut cmd = Command::new(env!("CARGO_BIN_EXE_pageon"));
-        cmd.arg("mcp")
+        cmd.args(["mcp", "--structured"])
             .arg("--replay")
             .arg(rec)
             .args(extra)
@@ -2433,6 +2433,10 @@ fn permissions_are_private_to_tab_list() {
         let result = s.call("browser_tabs", json!({"action":"list"}));
         let p = &result["structuredContent"]["permissions"];
         assert_eq!(p["mode"], mode, "{result}");
+        assert!(
+            text(&result).contains(&format!("permissions {p}")),
+            "{result}"
+        );
         assert_eq!(p["read_only_count"], count);
         assert_eq!(p["read_write_count"], 0);
         assert_eq!(p["approver"], false);
@@ -2761,6 +2765,19 @@ fn crawling_through_mcp() {
         json!({"url": "https://docs.test/guide/", "map": true}),
     );
     assert_eq!(r["structuredContent"]["urls"][0]["found"], "start", "{r}");
+    let t = text(&r);
+    let (head, urls) = t.split_once("<page-data ").unwrap_or_default();
+    assert!(
+        head.contains("URLs found") && !head.contains("https://docs.test/guide/a"),
+        "{t}"
+    );
+    for u in r["structuredContent"]["urls"]
+        .as_array()
+        .into_iter()
+        .flatten()
+    {
+        assert!(urls.contains(u["url"].as_str().unwrap_or("?")), "{t}");
+    }
     // A query ranks what was saved; the reply names files, never page text.
     let r = s.call(
         "browser_crawl",

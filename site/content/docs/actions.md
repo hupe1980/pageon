@@ -198,9 +198,10 @@ the [page's clock](@/docs/time.md), so there is no need to wait first. `wait` ta
 | Expectation | Holds when |
 | --- | --- |
 | `url /orders` | The page is there: a path, or a URL; `*` matches anything; query and fragment ignored |
-| `see "Order confirmed"` | The page shows the text (case and spacing ignored; hidden text does not count) |
+| `see "Order confirmed"` | The page shows the text, or showed it after the action (case and spacing ignored; hidden text does not count) |
 | `see button "Pay"` | An element with that role and name is on the page, beyond the view's budget too |
-| `no "Error"`, `no button "Pay"` | The opposite |
+| `no "Error"`, `no button "Pay"` | It is not on the page, and no such text appeared after the action, even briefly |
+| `gone "Loading"`, `gone button "Pay"` | It is not on the page; waits until it goes |
 | `request POST /orders 2xx` | The action sent it, and it answered so (status optional: `201`, `2xx`) |
 | `download *.pdf` | The action downloaded a file whose name matches |
 

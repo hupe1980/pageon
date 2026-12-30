@@ -5,7 +5,8 @@
 //! url /orders                  the page is there (a path or a URL; `*` matches anything)
 //! see "Order confirmed"        the page's text says it (case and spacing ignored)
 //! see button "Pay"             an element with that role and name
-//! no "Error"                   the opposite of see
+//! no "Error"                   it did not appear, not even for a moment
+//! gone "Loading"               it is not there any more; waited for
 //! request POST /orders 2xx     the action sent it, and it answered so (status optional)
 //! download *.pdf               the action downloaded a file whose name matches
 //! ```
@@ -26,10 +27,12 @@ pub const MAX_LEN: usize = 300;
 pub enum Expect {
     /// The page's URL matches.
     Url(String),
-    /// The page shows it.
+    /// The page shows it, or did since the action.
     See(Text),
-    /// The page does not show it.
+    /// The page does not show it, and did not since the action.
     No(Text),
+    /// The page does not show it now, whatever it showed before.
+    Gone(Text),
     /// The action sent this request (and it answered with this status).
     Request {
         /// The method (`POST`).
@@ -43,7 +46,7 @@ pub enum Expect {
     Download(String),
 }
 
-/// What `see` and `no` look for.
+/// What `see`, `no` and `gone` look for.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Text {
     /// Words in the page's text.
@@ -130,14 +133,24 @@ impl<P: OpenPage> Facts for P {
 }
 
 /// Lets the page's clock run, at most `patience` ms, until `expects` hold. What the page does
-/// meanwhile is added to `outcome`. A page that has nothing left to do is not waited for.
+/// meanwhile is added to `outcome`. A page that has nothing left to do is not waited for, nor is
+/// one that showed what it must not. A text that was seen once stays seen.
 pub fn wait_for(expects: &[Expect], outcome: &mut Outcome, patience: u64, facts: &mut dyn Facts) {
     let (mut left, mut step) = (patience, 100);
-    while left > 0
-        && !expects
-            .iter()
-            .all(|e| check(e, "", Some(outcome), facts).ok)
-    {
+    let mut met = vec![false; expects.len()];
+    while left > 0 {
+        for (e, met) in expects.iter().zip(&mut met) {
+            let now = check(e, "", Some(outcome), facts).ok;
+            if let (true, false, Expect::See(Text::Words(w))) = (*met, now, e) {
+                outcome.also_briefly(vec![w.clone()]);
+            } else {
+                *met = now;
+            }
+        }
+        let unmet = || expects.iter().zip(&met).filter(|(_, met)| !**met);
+        if unmet().next().is_none() || unmet().any(|(e, _)| matches!(e, Expect::No(_))) {
+            return;
+        }
         let ms = left.min(step);
         let Some(o) = facts.pass(ms) else { return };
         left -= ms;
@@ -152,7 +165,7 @@ pub fn wait_for(expects: &[Expect], outcome: &mut Outcome, patience: u64, facts:
     }
 }
 
-const GRAMMAR: &str = "write url PATH, see \"TEXT\", see ROLE \"NAME\", no \"TEXT\", request METHOD PATH [STATUS], or download NAME";
+const GRAMMAR: &str = "write url PATH, see \"TEXT\", see ROLE \"NAME\", no \"TEXT\", gone \"TEXT\", request METHOD PATH [STATUS], or download NAME";
 
 fn quoted(s: &str) -> Option<String> {
     let s = s.trim();
@@ -188,6 +201,7 @@ impl std::str::FromStr for Expect {
             "url" if !rest.is_empty() => Ok(Self::Url(rest.to_string())),
             "see" => text(rest).map(Self::See).ok_or_else(bad),
             "no" => text(rest).map(Self::No).ok_or_else(bad),
+            "gone" => text(rest).map(Self::Gone).ok_or_else(bad),
             "download" if !rest.is_empty() => Ok(Self::Download(rest.to_string())),
             "request" => {
                 let mut parts = rest.split_whitespace();
@@ -314,14 +328,24 @@ pub fn check(
             }
             None => (false, "no page is open".into()),
         },
-        Expect::See(t) | Expect::No(t) => {
-            let want = matches!(expect, Expect::See(_));
-            let (found, evidence) = match see(t, facts) {
-                Ok(x) => x,
-                Err(e) => (false, e),
-            };
-            (found == want, evidence)
-        }
+        Expect::See(t) | Expect::No(t) | Expect::Gone(t) => match see(t, facts) {
+            // What cannot be read proves nothing, neither way.
+            Err(e) => (false, e),
+            Ok((found, evidence)) => {
+                let passed = outcome.filter(|_| !found).and_then(|o| briefly(t, o));
+                match (expect, found, passed) {
+                    (Expect::Gone(_), ..) => (!found, evidence),
+                    (Expect::See(_), _, Some(p)) => (true, p),
+                    (Expect::See(_), found, None) => (found, evidence),
+                    (_, _, Some(p)) => (false, p),
+                    (_, true, _) => (
+                        false,
+                        format!("{evidence}. To wait until it goes, use gone"),
+                    ),
+                    (_, false, None) => (true, evidence),
+                }
+            }
+        },
         Expect::Request {
             method,
             pattern,
@@ -357,6 +381,13 @@ pub fn check(
         ok,
         evidence,
     }
+}
+
+/// The message with the words of `t` that the action showed and that is gone again.
+fn briefly(t: &Text, o: &Outcome) -> Option<String> {
+    let Text::Words(w) = t else { return None };
+    let m = o.briefly.iter().find(|m| normal(m).contains(&normal(w)))?;
+    Some(format!("shown briefly: {}", pageon_agent::quote::quote(m)))
 }
 
 /// Whether the page shows `t`, and the evidence either way.
@@ -471,6 +502,10 @@ mod tests {
                 role: "button".into(),
                 name: "Pay".into()
             }))
+        );
+        assert_eq!(
+            r#"gone "Loading""#.parse(),
+            Ok(Expect::Gone(Text::Words("Loading".into())))
         );
         assert_eq!(
             "request post /orders 2xx".parse(),

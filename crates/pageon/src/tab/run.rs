@@ -126,10 +126,9 @@ impl<'s, E: Env> Tab<'s, E> {
             let texts = e.borrow_mut().shown_briefly();
             // Another page took the place of this one: a person reads that.
             if !loaded {
-                out.briefly.extend(texts);
+                out.also_briefly(texts);
             }
         }
-        out.briefly.truncate(3);
         out.busy = !pageon_env::turns::stops().is_empty();
         net.borrow_mut().cause = None;
         if !person && matches!(result, Ok(()) | Err(ActionError::Navigation(_))) {

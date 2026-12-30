@@ -106,7 +106,7 @@ wall ms  p50 12  p95 84  p99 84  max 84
 page ms  p50 120  p95 300  p99 300  max 300
 ```
 
-Over MCP each reply carries the same as `structuredContent.cost` (`tokens`, `wall_ms`,
+With `pageon mcp --structured` each reply carries the same as `structuredContent.cost` (`tokens`, `wall_ms`,
 `virtual_ms`), so a host can stop a task past its budget; OpenTelemetry spans carry
 `pageon.reply.tokens`.
 

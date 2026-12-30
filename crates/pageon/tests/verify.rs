@@ -102,6 +102,7 @@ impl Mcp {
     fn start(origin: &str, caged: bool) -> Self {
         let mut args = vec![
             "mcp",
+            "--structured",
             "--tools",
             "core,workflow",
             "--origin",
@@ -422,6 +423,11 @@ fn broker_receipts_preserve_lost_responses() {
         "allowed"
     );
     assert!(!detail.to_string().contains("abcdef123456"));
+    let told = detail["content"][0]["text"].as_str().unwrap_or_default();
+    assert!(
+        told.contains("allowed") && told.contains("responded"),
+        "{told}"
+    );
     assert_eq!(orders(&shop), 1);
     let mut foreign = Mcp::start(&origin, true);
     let absent = get(&mut foreign);
@@ -435,6 +441,10 @@ fn broker_receipts_preserve_lost_responses() {
     assert_eq!(receipt["dispatch"], "unknown", "{r}");
     assert_eq!(receipt["verification"], "unknown");
     assert_eq!(receipt["advice"], "inspect");
+    // The text names the receipt: a model may see nothing else.
+    let named = format!("Receipt {}.", receipt["id"].as_str().unwrap_or("?"));
+    let told = r["content"][0]["text"].as_str().unwrap_or_default();
+    assert!(told.contains(&named), "{told}");
     assert_eq!(orders(&shop), 2);
     for _ in 0..64 {
         m.call("browser_click", json!({"ref":"e999"}));

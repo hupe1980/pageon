@@ -59,6 +59,7 @@ fn an_embedder_serves_a_configured_browser() {
     ]);
     let mut out = Vec::new();
     let options = pageon::mcp::McpOptions {
+        structured: true,
         sandbox: false,
         load: LoadOptions::default(),
         ..Default::default()
@@ -194,6 +195,7 @@ fn errors_name_the_fix_and_never_the_value() {
 fn session_limits_need_the_sandbox() {
     for (max_requests, max_payload_bytes) in [(Some(0), None), (None, Some(0))] {
         let options = pageon::mcp::McpOptions {
+            structured: true,
             sandbox: false,
             max_requests,
             max_payload_bytes,

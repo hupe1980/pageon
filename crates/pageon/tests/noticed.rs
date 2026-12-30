@@ -118,7 +118,8 @@ fn endless_messages_are_bounded() {
          t.innerHTML = Array.from({length: 2000}, (_, i) => '<p>row ' + 'abcdefghij'[k] + i + '</p>').join('');\
          if (++k < 9) setTimeout(f, 200); else t.innerHTML = ''; }; f(); };",
     );
-    assert!(o.briefly.len() <= 3);
+    assert!(o.briefly.len() <= 12);
+    assert_eq!(o.to_string().matches('"').count(), 6, "{o}");
     assert!(
         o.briefly.iter().all(|t| t.chars().count() <= 200),
         "{:?}",

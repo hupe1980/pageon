@@ -149,7 +149,7 @@ struct Server {
 impl Server {
     fn start(rec: &std::path::Path) -> Self {
         let mut child = Command::new(env!("CARGO_BIN_EXE_pageon"))
-            .arg("mcp")
+            .args(["mcp", "--structured"])
             .arg("--replay")
             .arg(rec)
             .stdin(Stdio::piped())

@@ -127,6 +127,7 @@ impl Mcp {
     fn start(origin: &str, extra: &[&str]) -> Self {
         let mut args = vec![
             "mcp",
+            "--structured",
             "--origin",
             origin,
             "--private-network",
@@ -464,6 +465,7 @@ fn a_late_answer_denies() {
         pageon::mcp::ClientApprovals::new().with_timeout(std::time::Duration::from_millis(1));
     let config = Config::new().origin(&origin).approver(approvals.approver());
     let options = pageon::mcp::McpOptions {
+        structured: true,
         sandbox: false,
         load: LoadOptions {
             allow_private_network: true,

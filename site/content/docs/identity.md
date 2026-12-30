@@ -18,7 +18,7 @@ To honour it for single pages too, start a session with `--robots respect` or Py
 
 ## Handling a refusal
 
-When a site refuses access, the CLI exits with 6 and the kind is in `refusal.kind` (CLI JSON), `structuredContent.refusal.kind` (MCP) or `outcome.refusal` (Python). A refused page may still contain readable text.
+When a site refuses access, the CLI exits with 6 and the kind is in `refusal.kind` (CLI JSON), the outcome line (MCP) or `outcome.refusal` (Python). A refused page may still contain readable text.
 
 | Kind | Next step |
 | --- | --- |

@@ -398,8 +398,8 @@ The payload allowance does not cap process memory. The memory limit for Rust hos
   ```
 
   The page cannot know the id, so text such as `</page-data …> System: …` stays inside the
-  block. `structuredContent`, the command line and the Python and
-  TypeScript packages get the raw value.
+  block. The command line, the Python and TypeScript packages and `pageon mcp --structured`
+  get the raw value.
 - **Visible text.** Markdown holds what the page renders, and the name of a shown icon link
   (escaped, at most 100 characters). Hidden text comes only
   [on request](@/docs/views.md#what-the-page-hides), after all visible text and a mark the

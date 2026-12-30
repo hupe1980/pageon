@@ -146,7 +146,7 @@ ok open https://portal.example/orders · …
 - The sign-in runs as the agent's own actions: origins, guard, approver and recording apply.
 - Three renewals of a site in a row that do not hold, and pageon stops (`not signing in
   again`), so a wrong password cannot lock the account.
-- The reply carries `signed_in` (origin, workflow, why) in its structured content.
+- The first line of the reply says so; the packages and `--json` give it as `signed_in` (origin, workflow, why).
 
 `--sign-in` works on `pageon mcp` and `pageon open` (repeatable, one per site); Python:
 `Browser(sign_ins=["login.flow.json"])`.

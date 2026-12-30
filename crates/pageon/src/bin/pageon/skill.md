@@ -89,7 +89,7 @@ A failed first open ends its session. A refused replacement leaves the current t
 
 Add `--expect` to an action: `pageon click e9 --expect 'request POST /orders 2xx' --expect 'see "Order confirmed"'`.
 Each comes back ✓ or ✗ with evidence; a ✗ exits 8. Prefer `request` checks for anything
-that changes data. A check that does not hold yet is given up to 5 s of page time, so no `wait` is needed. Also: `url /done`, `see button "Pay"`, `no "Error"`, `download *.pdf`.
+that changes data. A check that does not hold yet is given up to 5 s of page time, so no `wait` is needed. Also: `url /done`, `see button "Pay"`, `no "Error"` (nor shown briefly), `gone "Loading"` (waits), `download *.pdf`.
 
 For live sandboxed actions, inspect `receipt` in the JSON reply. If dispatch is unknown, check the destination before repeating a write. `pageon receipt ID --json` shows retained decisions without acting again.
 

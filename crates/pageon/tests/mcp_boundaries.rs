@@ -58,6 +58,7 @@ impl Mcp {
         let mut child = Command::new(env!("CARGO_BIN_EXE_pageon"))
             .args([
                 "mcp",
+                "--structured",
                 "--private-network",
                 "allow",
                 "--robots",

@@ -99,6 +99,10 @@ pub(super) struct Server {
     /// What the client was last told about writes.
     pub(super) writes_told: std::cell::Cell<Option<crate::policy::WriteAccess>>,
     pub(super) surface: crate::Surface,
+    /// Fields go to every client.
+    structured: bool,
+    /// The client was told that the recording is full.
+    full_told: bool,
     /// Serve 2026-07-28 only (Streamable HTTP).
     pub(super) modern_only: bool,
     /// The vendor toolsets' pointer and read buffers.
@@ -187,6 +191,7 @@ pub(crate) struct Extras {
     pub(super) permissions: Option<Permissions>,
     pub(super) state_file: Option<crate::StateFile>,
     pub(super) surface: crate::Surface,
+    pub(super) structured: bool,
     pub(crate) viewer: Option<crate::viewer::Viewer>,
     pub(crate) sign_ins: Vec<crate::sign_in::SignIn>,
     pub(crate) approvals: Option<ClientApprovals>,
@@ -211,6 +216,8 @@ impl Server {
             state_file: extras.state_file,
             writes_told: std::cell::Cell::new(None),
             surface: extras.surface,
+            structured: extras.structured,
+            full_told: false,
             viewer: extras.viewer,
             sign_ins: extras.sign_ins,
             renewals: std::collections::HashMap::new(),
@@ -444,11 +451,9 @@ impl Server {
         let expects = match crate::verify::parse_all(&written) {
             Ok(e) => e,
             Err(e) => {
-                return Some(json!({"jsonrpc": "2.0", "id": id, "result": tool_error(
-                    "bad_expectation",
-                    e,
-                    "write url PATH, see \"TEXT\", see ROLE \"NAME\", no \"TEXT\", request METHOD PATH [STATUS] or download NAME".into(),
-                )}));
+                let guidance = "nothing was done: correct expect and call again";
+                let result = tool_error("bad_expectation", e, guidance.into());
+                return Some(json!({"jsonrpc": "2.0", "id": id, "result": self.given(result)}));
             }
         };
         let name = params["name"].as_str().unwrap_or_default();
@@ -527,6 +532,21 @@ impl Server {
                 && let Some(permissions) = &self.permissions
             {
                 result["structuredContent"]["permissions"] = permissions.0.clone();
+                if self.surface == crate::Surface::Mcp {
+                    tell(result, &format!("permissions {}", permissions.0));
+                }
+            }
+            if !self.full_told
+                && let Some(rec) = b.recorder().filter(|r| r.truncated())
+            {
+                self.full_told = true;
+                tell(
+                    result,
+                    &format!(
+                        "the session's recording is full: pages go on, but browser_reset and workflows end at step {}",
+                        rec.len().saturating_sub(1)
+                    ),
+                );
             }
             let cost = cost(result, began);
             result["structuredContent"]["cost"] = json!(cost);
@@ -554,10 +574,26 @@ impl Server {
                 start,
             ));
         }
+        if method == "tools/call" {
+            reply = reply.map(|r| self.given(r));
+        }
         Some(match reply {
             Ok(result) => json!({"jsonrpc": "2.0", "id": id, "result": result}),
             Err(e) => json!({"jsonrpc": "2.0", "id": id, "error": e}),
         })
+    }
+
+    /// The result as the client gets it. Claude Code gives its model only the fields when there
+    /// are any, without the text and its marks; others give only the text. So a model's client
+    /// gets one form.
+    fn given(&self, mut result: Value) -> Value {
+        if self.surface == crate::Surface::Mcp
+            && !self.structured
+            && let Some(r) = result.as_object_mut()
+        {
+            r.remove("structuredContent");
+        }
+        result
     }
 
     /// `pageon/toolset/definition {toolset, console?, network?}` and

@@ -140,7 +140,8 @@ pub struct Outcome {
     /// 2,000 characters: page data.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub copied: Option<String>,
-    /// Messages the action showed that were gone again when it returned (at most 3): page data.
+    /// Messages the action showed that were gone again when it returned (at most
+    /// [`Self::BRIEFLY`], the text names 3): page data.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub briefly: Vec<String>,
     /// What a drag did (HTML drag and drop, dropped or not; or the data of an intercepted
@@ -222,6 +223,8 @@ impl Outcome {
         self.dialogs.append(&mut next.dialogs);
         self.errors.append(&mut next.errors);
         self.popups.append(&mut next.popups);
+        self.also_briefly(std::mem::take(&mut next.briefly));
+        next.briefly = std::mem::take(&mut self.briefly);
         next.requests = self.requests;
         next.downloads = self.downloads;
         next.dialogs = self.dialogs;
@@ -232,6 +235,17 @@ impl Outcome {
         next
     }
 
+    /// Most messages in [`Self::briefly`].
+    pub const BRIEFLY: usize = 12;
+
+    pub(crate) fn also_briefly(&mut self, texts: Vec<String>) {
+        for t in texts {
+            if self.briefly.len() < Self::BRIEFLY && !self.briefly.contains(&t) {
+                self.briefly.push(t);
+            }
+        }
+    }
+
     /// Adds what the page did while an expectation was waited for.
     pub(crate) fn absorb(&mut self, mut more: Outcome) {
         self.requests.append(&mut more.requests);
@@ -239,6 +253,7 @@ impl Outcome {
         self.dialogs.append(&mut more.dialogs);
         self.errors.append(&mut more.errors);
         self.popups.append(&mut more.popups);
+        self.also_briefly(more.briefly);
         self.frames.append(&mut more.frames);
         if more.navigated.is_some() {
             self.navigated = more.navigated;
@@ -496,7 +511,11 @@ impl fmt::Display for Outcome {
             ));
         }
         if !self.briefly.is_empty() {
-            let texts = self.briefly.iter().map(|t| pageon_agent::quote::quote(t));
+            let texts = self
+                .briefly
+                .iter()
+                .take(3)
+                .map(|t| pageon_agent::quote::quote(t));
             parts.push(format!(
                 "shown briefly (page data) {}",
                 texts.collect::<Vec<_>>().join(", ")

@@ -10,6 +10,9 @@ All notable changes to this project are documented here. The format follows
 
 - A session has no limit on requests and payload unless `--max-requests` or `--max-payload-bytes` sets one, and `limit` in `usage` is `null` then. One step may send 10,000 requests and load 256 MiB; past that its requests fail and the session goes on.
 - A line of a diff without a ref says what it was and after which line it stands: `~ text "Sent" was:"Open" after:"Order 2"`. `after:·` is the line above.
+- MCP replies hold text and pictures only. Claude Code gave its model the fields in their place, without the marks around page text. `pageon mcp --structured` adds the fields for programs; the Python and TypeScript packages have them as before.
+- `no X` in `--expect` fails when X appeared after the action, even briefly, and no longer waits for it to go: write `gone X` for that.
+- `--json` gives a download's `size` in place of its `bytes`.
 - Rust: `Engine::click` returns whether the click reached the element, and `Engine::select` returns a `Result`.
 - Rust: `Allowance::limit` is an `Option<usize>`, and `Recorder::window_loaded` takes where the window's loading was cut.
 
@@ -20,6 +23,8 @@ All notable changes to this project are documented here. The format follows
 - Text that a stylesheet generates (`::before`, `::after`) is in the view where a person sees it.
 - Areas of image maps are links and can be clicked.
 - Arrow keys, Home, End and the paging keys change radio groups, ranges, number fields and `<select>`s.
+- `gone "TEXT"` and `gone ROLE "NAME"` in `--expect` wait until something is no longer on the page.
+- The text of a reply names the receipt of an unconfirmed write, the permissions in `browser_tabs` and the addresses `browser_crawl` found with `map`, and says once when the recording of a session is full.
 - `missed` in an outcome: the element moved or went away while the button was down, so it got no click.
 - `busy` in an outcome: the page was still working after 30 s, and goes on in the next step.
 
@@ -35,6 +40,7 @@ All notable changes to this project are documented here. The format follows
 
 ### Fixed
 
+- `see "Saved"` failed when the message was gone before the check, and messages shown while an expectation was waited for were lost.
 - `--budget` of the views also made screenshots smaller, unsaid. In the vendors' computer-use tools, whose points are those of the full viewport, clicks then landed elsewhere.
 - Without scripts (`--no-js`, the first try of a crawl) pages were blank whose text waits for a script: `<noscript>` is read, content streamed by React stands in its place, and a page that waits to be faded in is read and marked `faded:N`.
 - A `<main>` with next to nothing in it was taken for the content.

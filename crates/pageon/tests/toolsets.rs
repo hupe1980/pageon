@@ -23,7 +23,7 @@ impl Server {
 
     fn start_env(rec: &std::path::Path, extra: &[&str], env: &[(&str, &str)]) -> Self {
         let mut child = Command::new(env!("CARGO_BIN_EXE_pageon"))
-            .arg("mcp")
+            .args(["mcp", "--structured"])
             .arg("--replay")
             .arg(rec)
             .args(extra)

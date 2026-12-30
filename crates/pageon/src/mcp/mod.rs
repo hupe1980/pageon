@@ -78,7 +78,7 @@ The step resize 390x844 gives the window the size of a phone.",
     (
         "",
         "To check that an action did what you meant, add expect (a list of checks). Checks include url /orders, see \
-button \"Pay\", no \"Error\", download *.pdf (e.g. [\"request POST /orders 2xx\", \"see \\\"Order \
+button \"Pay\", no \"Error\", gone \"Loading\", download *.pdf (e.g. [\"request POST /orders 2xx\", \"see \\\"Order \
 confirmed\\\"\"]): each comes back with evidence, and one that does not hold yet is given up to 5 s of page time. A failure makes the reply an error.",
     ),
     (
@@ -143,6 +143,10 @@ pub struct McpOptions {
     pub on_stdin: bool,
     /// Vocabulary for recovery hints. Has no effect on access policy.
     pub surface: crate::Surface,
+    /// Give an MCP client the fields of each reply too (`structuredContent`), for a program
+    /// that calls the tools itself. A client for a model may show it the fields and drop the
+    /// text. Python, TypeScript and the command line always get them.
+    pub structured: bool,
     /// Run pages in the sandbox (default) or in-process.
     pub sandbox: bool,
     /// Where the content process comes from.
@@ -198,6 +202,7 @@ impl Default for McpOptions {
         Self {
             on_stdin: false,
             surface: crate::Surface::Mcp,
+            structured: false,
             sandbox: true,
             // The server offers browser_lookahead.
             sandbox_options: SandboxOptions {

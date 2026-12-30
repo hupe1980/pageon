@@ -15,6 +15,7 @@ pub(super) fn transport(
         permissions,
         state_file: options.state_file.clone(),
         surface: options.surface,
+        structured: options.structured,
         viewer: options.viewer.clone(),
         sign_ins: options.sign_ins.clone(),
         approvals: options.approvals.clone(),

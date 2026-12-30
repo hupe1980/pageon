@@ -216,7 +216,7 @@ fn local_pages_keep_their_own_files() {
 /// Starts `pageon mcp` against the live environment and calls `browser_open` with `url`.
 fn mcp_open(url: &str, extra: &[&str]) -> Value {
     let mut child = Command::new(env!("CARGO_BIN_EXE_pageon"))
-        .arg("mcp")
+        .args(["mcp", "--structured"])
         .args(extra)
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())

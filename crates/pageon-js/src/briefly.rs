@@ -16,7 +16,7 @@ const LOOKS: usize = 4;
 /// Most texts read in one look.
 const MAX_TEXTS: usize = 20_000;
 /// Most messages reported.
-const MESSAGES: usize = 3;
+const MESSAGES: usize = 12;
 /// Most characters of one.
 const LENGTH: usize = 200;
 

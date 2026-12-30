@@ -55,6 +55,14 @@ printed URL private. Requests from web pages (with an `Origin`) are refused unle
 `--allow-origin` names them. Replies are JSON, or a short event stream when a call sends
 progress. Clients on older revisions use stdio.
 
+### For programs
+
+A reply holds text and pictures, complete for a model. A program that calls the tools itself
+gets the same as fields with `pageon mcp --structured`: `structuredContent` with `outcome`,
+`observation`, `error`, `receipt`, `tab`, `step`, `permissions` and `cost`. Leave it off for a
+model: some clients, Claude Code among them, then give the model only the fields, without the
+marks around page text.
+
 ### OpenTelemetry
 
 ```sh
@@ -82,10 +90,10 @@ The operator sets limits and permissions when starting the server; the agent can
 | Stay signed in across runs | `--save-state state.json`, and `--state state.json` on later runs ([saved state](@/docs/cli.md#saved-state)). Works with `--http` too |
 
 A [sandbox stop](@/docs/security.md#sandbox-limits) returns `isError: true` and
-`structuredContent.sandbox_stop`. Check dispatch and any receipt before repeating a write. `browser_open` starts a
+the error. Check dispatch and any receipt before repeating a write. `browser_open` starts a
 new process unless the operator's limit ended the session.
 
-If `browser_open` or `browser_tabs` fails before loading the new document and the sandbox remains active, the previous tab keeps its refs, form values and history. Read `structuredContent.error` before retrying.
+If `browser_open` or `browser_tabs` fails before loading the new document and the sandbox remains active, the previous tab keeps its refs, form values and history. Read the error before retrying.
 
 Both `browser_open` and `browser_tabs` with action `new` accept bare hosts. A local host uses HTTP and other domains use HTTPS. Relative paths require `--allow-files` and use the server’s working directory.
 
@@ -94,11 +102,11 @@ the server configuration. See [network access](@/docs/security.md#the-private-ne
 
 ## Tools
 
-Call `browser_tabs` with `{"action":"list"}` to inspect `structuredContent.permissions`. The agent's live writes need an explicit origin and an approver or guard; a page's own writes before the agent acts on its site are [sent](@/docs/security.md#page-writes). The first view of a site says in its last line where writes are limited, for example `@writes to this site are held (POST and the like; links and GET forms work)`; `structuredContent.writes` is `"held"`, `"asked"` (each is approved first) or `"open"`.
+Call `browser_tabs` with `{"action":"list"}` to read the permissions. The agent's live writes need an explicit origin and an approver or guard; a page's own writes before the agent acts on its site are [sent](@/docs/security.md#page-writes). The first view of a site says in its last line where writes are limited, for example `@writes to this site are held (POST and the like; links and GET forms work)`.
 
 `browser_find {"query":"product 7"}` counts elements named by all the words apart from those that match only with the text around them (table row, list item, heading), and from partial matches. Check the first result and its flags before acting. Use [section search](@/docs/views.md#search-one-section) to narrow the results.
 
-Call `browser_view` with `{"kind":"markdown"}` to read. The reply text sits between `<page-data origin="…" id="…">` markers with a random id ([content boundaries](@/docs/security.md#what-the-model-sees)); `structuredContent.view` holds the raw value. For `[Guide][e7]`, call `browser_click` with `{"ref":"e7"}` in the same tab. To inspect destinations, use `{"kind":"markdown","links":true}`. Other view kinds reject the `links` field.
+Call `browser_view` with `{"kind":"markdown"}` to read. The reply text sits between `<page-data origin="…" id="…">` markers with a random id ([content boundaries](@/docs/security.md#what-the-model-sees)). For `[Guide][e7]`, call `browser_click` with `{"ref":"e7"}` in the same tab. To inspect destinations, use `{"kind":"markdown","links":true}`. Other view kinds reject the `links` field.
 
 `--tools` chooses which tools the client sees; every tool definition costs the model tokens on
 each connection. The default is `core`. Name sets, groups or single tools, comma-separated:
@@ -108,7 +116,7 @@ each connection. The default is `core`. Name sets, groups or single tools, comma
 | --- | --- | --- |
 | `read` | `browser_open`, [`browser_observe`](@/docs/views.md#budgets), [`browser_find`](@/docs/views.md#finding-elements), `browser_view` (`markdown` and `text`, with `from` to read on in a [long page](@/docs/views.md#long-pages), `links` for addresses, `whole_page` for navigation and footer, and `hidden` for [what the page does not show](@/docs/views.md#what-the-page-hides), `requests`, `errors`, `console`, and `data` with an optional [`schema`](@/docs/extract.md)), `browser_tabs` (`new`, `select`, `close`, `list`, `usage`), `browser_screenshot` | yes |
 | `act` | [`browser_act`](@/docs/actions.md#several-steps-in-one-call), `browser_click`, `browser_type`, `browser_press`, `browser_select`, `browser_paste`, `browser_hover`, `browser_drag`, `browser_scroll`, `browser_wait`, `browser_back`, `browser_forward`, `browser_upload` | yes |
-| `recover` | `browser_receipt` (the [write decisions](@/docs/actions.md#write-receipts) for `structuredContent.receipt.id`), `browser_reset`, `browser_lookahead` | yes |
+| `recover` | `browser_receipt` (the [write decisions](@/docs/actions.md#write-receipts) of a write that is not confirmed), `browser_reset`, `browser_lookahead` | yes |
 | `page` | `browser_call_tool` ([page tools](#page-tools-webmcp)) | yes |
 | `people` | `browser_takeover` | yes |
 | `workflow` | `browser_workflow_save` (`{"playwright": true}` adds a [Playwright test](@/docs/workflows.md#export-to-playwright)), `browser_workflow_run` | no |
@@ -149,7 +157,7 @@ Every tool acts on the current tab. `browser_tabs {"action": "new", "url": …}`
 (at most 8) and makes it current; `select` switches back with what changed there since the agent
 last looked; `close` closes one; `list` shows them. Handles are `t1`, `t2`, … and never reused.
 While several tabs are open, every reply ends with its tab (`step 7 · tab t2`), and
-`structuredContent.tab` always names the current one. Refs belong to their tab.
+Refs belong to their tab.
 
 ### Popups and sign-in windows
 
@@ -180,7 +188,7 @@ used a second one. A popup it never went to does not count.
 
 ## What each call costs in tokens and time
 
-Every reply carries `structuredContent.cost`: `tokens` (o200k, of the reply text), `wall_ms`
+With `--structured` every reply carries `cost`: `tokens` (o200k, of the reply text), `wall_ms`
 and `virtual_ms` (the page's clock while it settled). Recordings keep it per step:
 `pageon replay FILE --report` prints totals and p50/p95/p99 ([what a run cost](@/docs/replay.md#what-a-run-cost)).
 
@@ -205,10 +213,8 @@ loopback URL and returns when the person presses Done. What the person types sta
 is not shown to the agent or recorded as a step. After that the session may hold the person's sign-in, so [a page's own writes](@/docs/security.md#page-writes) are held. pageon never solves CAPTCHAs itself, and the
 agent's own actions never reach a [challenge widget](@/docs/identity.md#challenge-widgets).
 
-After Done, the result says what became of a challenge: `structuredContent.challenge.state` is
-`cleared`, `still_present` (do not submit; ask the person again) or `refused` (the site still
-refuses after one reload), and the text carries the same line. There is no `challenge` when the
-page showed none. When the client goes away, the takeover ends.
+After Done, the reply says what became of a challenge: cleared, still present (do not submit;
+ask the person again), or the site still refuses after one reload. When the client goes away, the takeover ends.
 
 The URL goes to the person, never to the model: a client that supports MCP URL elicitation
 shows the link to its user (on `2026-07-28` as a multi-round-trip request: the call returns

@@ -39,6 +39,7 @@ fn replies_carry_their_cost_and_recordings_report_it() {
     let mut child = Command::new(env!("CARGO_BIN_EXE_pageon"))
         .args([
             "mcp",
+            "--structured",
             "--private-network",
             "allow",
             "--robots",

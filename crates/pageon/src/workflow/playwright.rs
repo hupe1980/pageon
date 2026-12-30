@@ -202,7 +202,7 @@ fn check(e: &Expect, id: &str, uses: &mut Uses, before: &mut String, after: &mut
                 json(w)
             );
         }
-        Expect::No(Text::Words(w)) => {
+        Expect::No(Text::Words(w)) | Expect::Gone(Text::Words(w)) => {
             let _ = writeln!(
                 after,
                 "  await expect(page.locator(\"body\")).not.toContainText({}, {TEXT});",
@@ -216,7 +216,7 @@ fn check(e: &Expect, id: &str, uses: &mut Uses, before: &mut String, after: &mut
                 by_role(role, &loose(name))
             );
         }
-        Expect::No(Text::Element { role, name }) => {
+        Expect::No(Text::Element { role, name }) | Expect::Gone(Text::Element { role, name }) => {
             let _ = writeln!(
                 after,
                 "  await expect({}).toHaveCount(0);",

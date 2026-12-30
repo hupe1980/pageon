@@ -855,6 +855,21 @@ fn print_reply(
     }
     if output.json && !failed && !unmet {
         output.body = fields.take();
+        // A file is told, not poured out: its bytes would be base64 for a model to read.
+        for d in output.body["outcome"]["downloads"]
+            .as_array_mut()
+            .into_iter()
+            .flatten()
+            .filter_map(Value::as_object_mut)
+        {
+            use base64::Engine as _;
+            let bytes = d.remove("bytes");
+            let bytes = bytes.as_ref().and_then(Value::as_str).unwrap_or_default();
+            let size = base64::engine::general_purpose::STANDARD
+                .decode(bytes)
+                .map_or(0, |b| b.len());
+            d.insert("size".into(), json!(size));
+        }
         output.body["text"] = Value::String(std::mem::take(&mut text));
     }
     if unmet {

@@ -48,6 +48,10 @@ pub struct McpArgs {
     /// an Origin, other clients do not.
     #[arg(long, value_name = "ORIGIN", requires = "http")]
     allow_origin: Vec<String>,
+    /// Give replies their fields too (`structuredContent`): for a program that calls the tools
+    /// itself. Leave it off for a model: some clients then drop the text and the pictures.
+    #[arg(long)]
+    structured: bool,
     /// Let the vendor toolsets run `javascript_exec`: model-written expressions, in an
     /// isolated world over the page (its DOM, cookies and same-origin requests).
     #[arg(long)]
@@ -108,6 +112,7 @@ impl McpArgs {
         let approvals = self.watch.client(&mut prepared.config);
         let options = pageon::mcp::McpOptions {
             on_stdin: true,
+            structured: self.structured,
             sandbox: !s.network.no_sandbox,
             max_requests: self.watch.max_requests,
             max_payload_bytes: self.watch.max_payload_bytes,
