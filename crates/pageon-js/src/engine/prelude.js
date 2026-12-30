@@ -146,7 +146,7 @@
   {
     const fetch0 = globalThis.fetch;
     let loaded = false;
-    const load = () => { if (!loaded) { loaded = true; host.platform()(fetch0, svg, cached); } };
+    const load = () => { if (!loaded) { loaded = true; host.platform()(fetch0, svg, cached, host.animated); } };
     const box = ['x', 'y', 'width', 'height'];
     // The animated attributes of SVG elements.
     const svg = {

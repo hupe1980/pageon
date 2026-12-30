@@ -177,6 +177,30 @@ impl Engine {
             s.pending = more.pending;
             s.pending_requests = more.pending_requests;
         }
+        let mut hidden = false;
+        let changed: Vec<usize> = self
+            .realms
+            .iter()
+            .filter(|(_, r)| {
+                let st = r.st.borrow();
+                st.focus_seen != st.mutations && r.dom.borrow().focused().is_some()
+            })
+            .map(|(_, r)| r.id)
+            .collect();
+        for realm in changed {
+            hidden |= self
+                .with_cx(realm, |cx| {
+                    crate::dom::html_or_svg_or_math_ml_element::look_at_focus(cx)
+                })
+                .unwrap_or(false);
+        }
+        if hidden && !self.exhausted() {
+            let left = (start + window_ms - self.shared.borrow().now).max(0.0);
+            let more = self.run_loop(left, env);
+            s.tasks += more.tasks;
+            s.pending = more.pending;
+            s.pending_requests = more.pending_requests;
+        }
         let reply = {
             let mut sh = self.shared.borrow_mut();
             std::mem::take(&mut sh.streams.sent) && !sh.streams.open.is_empty()

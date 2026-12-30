@@ -1,9 +1,9 @@
 // Platform APIs that are script on the virtual clock: Web Animations (timing, events and
-// promises; styles are not interpolated between keyframes), media text tracks, the Prioritized
+// promises; styles show where an animation ends, as those of style sheets do), media text tracks, the Prioritized
 // Task Scheduling API, the animated attributes of SVG elements (never animated), Cache Storage, and navigator.sendBeacon (a POST through the page's own fetch, so the egress policy,
 // guard and recording see it like any write). Evaluated on first use: the prelude installs
 // stubs that call it with the page's original fetch.
-((fetch, svg, cached) => {
+((fetch, svg, cached, animated) => {
   const define = (o, name, value) =>
     Object.defineProperty(o, name, { value, writable: true, configurable: true, enumerable: false });
   const hidden = (o, values) => {
@@ -91,6 +91,49 @@
     const timeline = new DocumentTimeline();
     const live = new Set();
 
+    const css = (k) => k === 'cssFloat' ? 'float' : k === 'cssOffset' ? 'offset'
+      : k.startsWith('--') ? k : k.replace(/[A-Z]/g, (c) => '-' + c.toLowerCase());
+    // What a keyframe declares; the first or last of several, only when it is at the very start
+    // or end: what a frame leaves out is the element's own style.
+    const declares = (fs, last) => {
+      const f = fs[last ? fs.length - 1 : 0];
+      if (!f || (last ? (f.offset ?? 1) < 1 : fs.length < 2 || (f.offset ?? 0) > 0)) return '';
+      let out = '';
+      for (const [k, v] of Object.entries(f)) {
+        if (!['offset', 'computedOffset', 'easing', 'composite'].includes(k)) out += `${css(k)}:${v};`;
+      }
+      return out;
+    };
+    // What an animation gives its element: where it ends if it stays there, or where it is
+    // paused.
+    const gives = (a) => {
+      const e = a.__effect;
+      if (!e || e.pseudoElement) return '';
+      const t = e.__timing;
+      const length = active(t);
+      const back = t.fill === 'backwards' || t.fill === 'both';
+      const on = t.fill === 'forwards' || t.fill === 'both';
+      let end = a.__rate >= 0;
+      if (a.__state === 'paused') {
+        const at = a.currentTime - t.delay;
+        if (at < 0 ? !back : at >= length && !on) return '';
+        end = at >= length || at * 2 >= length;
+      } else if (end ? !on || length === Infinity : !back) {
+        return '';
+      }
+      const turn = end ? Math.max(Math.ceil(t.iterations) - 1, 0) : 0;
+      const reversed = t.direction === 'reverse' || (t.direction === 'alternate' && turn % 2 === 1)
+        || (t.direction === 'alternate-reverse' && turn % 2 === 0);
+      return declares(e.__frames, end !== reversed);
+    };
+    // The animations of each element, and what it was given.
+    const on = new WeakMap();
+    const show = (target) => {
+      const o = on.get(target);
+      const text = [...o.all].map(gives).join('');
+      if (text !== o.text) animated(target, o.text = text);
+    };
+
     class AnimationEffect {
       constructor(t) { define(this, '__timing', timing(t)); define(this, '__animation', null); }
       getTiming() { return { ...this.__timing }; }
@@ -122,7 +165,10 @@
         define(this, '__frames', frames(keyframes));
       }
       getKeyframes() { return this.__frames.map((f) => ({ ...f })); }
-      setKeyframes(k) { define(this, '__frames', frames(k)); }
+      setKeyframes(k) {
+        define(this, '__frames', frames(k));
+        if (this.__animation) this.__animation.__show();
+      }
     }
 
     class AnimationPlaybackEvent extends Event {
@@ -140,7 +186,7 @@
       constructor(effect = null, tl = timeline) {
         hidden(this, {
           __listeners: new Map(), __effect: null, __timeline: tl, __rate: 1, __hold: null,
-          __start: null, __state: 'idle', __timer: null,
+          __start: null, __state: 'idle', __timer: null, __on: null,
         });
         this.id = '';
         this.onfinish = null;
@@ -160,6 +206,21 @@
       set effect(e) {
         define(this, '__effect', e || null);
         if (e) define(e, '__animation', this);
+        this.__show();
+      }
+      // Gives the element what its animations give it now.
+      __show() {
+        const to = live.has(this) && this.__effect ? this.__effect.target : null;
+        const from = this.__on;
+        if (from && from !== to) {
+          on.get(from).all.delete(this);
+          show(from);
+        }
+        define(this, '__on', to);
+        if (!to) return;
+        if (!on.has(to)) on.set(to, { all: new Set(), text: '' });
+        on.get(to).all.add(this);
+        show(to);
       }
       get timeline() { return this.__timeline; }
       set timeline(t) {
@@ -231,6 +292,7 @@
         define(this, '__timer', null);
       }
       __update() {
+        this.__show();
         this.__clear();
         if (this.__state !== 'running') return;
         const end = this.__end();
@@ -247,6 +309,7 @@
         define(this, '__state', 'finished');
         const fill = this.__effect ? this.__effect.__timing.fill : 'none';
         if (fill !== 'forwards' && fill !== 'both') live.delete(this);
+        this.__show();
         this.__resolve(this);
         later(() => {
           if (this.__state !== 'finished') return;
@@ -278,6 +341,7 @@
         define(this, '__hold', t);
         define(this, '__state', 'paused');
         live.add(this);
+        this.__show();
       }
       finish() {
         const end = this.__end();
@@ -293,6 +357,7 @@
         define(this, '__hold', null);
         define(this, '__start', null);
         live.delete(this);
+        this.__show();
         this.__reject(new DOMException('The user aborted a request.', 'AbortError'));
         this.__promises();
         later(() => this.dispatchEvent(new AnimationPlaybackEvent('cancel', {
@@ -319,15 +384,10 @@
       persist() { this.replaceState = 'persisted'; }
       commitStyles() {
         const target = this.__effect && this.__effect.target;
-        const fs = this.__effect ? this.__effect.__frames : [];
-        if (!target || !target.style || !fs.length) return;
-        const end = this.__end();
-        const t = this.currentTime;
-        const f = t !== null && end > 0 && t / end < 0.5 ? fs[0] : fs[fs.length - 1];
-        for (const [k, v] of Object.entries(f)) {
-          if (['offset', 'easing', 'composite'].includes(k)) continue;
-          target.style.setProperty(k.replace(/[A-Z]/g, (c) => '-' + c.toLowerCase()), v);
-        }
+        if (!target || !target.style) return;
+        const given = document.createElement('i');
+        given.style.cssText = gives(this) || declares(this.__effect.__frames, true);
+        for (const k of given.style) target.style.setProperty(k, given.style.getPropertyValue(k));
       }
     }
     Object.assign(Animation.prototype, listening);

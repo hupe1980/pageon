@@ -48,6 +48,8 @@ pub(crate) struct Slot {
     pub(crate) id: Option<Atom>,
     pub(crate) classes: Vec<Atom>,
     pub(crate) style_attribute: Option<Arc<Locked<PropertyDeclarationBlock>>>,
+    /// What script animations give it.
+    pub(crate) animated: Option<Arc<Locked<PropertyDeclarationBlock>>>,
     pub(crate) state: ElementState,
     /// The attributes pageon's user-agent sheet matches that the document holds as state
     /// (an `<option>` shown, an open popover, `<noscript>` with scripting on, the top layer).
@@ -113,6 +115,7 @@ impl Default for Slot {
             id: None,
             classes: Vec::new(),
             style_attribute: None,
+            animated: None,
             state: ElementState::empty(),
             markers: Markers::default(),
             styled_under: Cell::new(None),

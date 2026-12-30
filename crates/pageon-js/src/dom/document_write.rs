@@ -226,7 +226,7 @@ impl crate::Engine {
             }
             Ok(())
         });
-        self.upgrade_custom_elements(realm);
+        self.parsed(realm);
         let waits = self
             .shared
             .borrow()

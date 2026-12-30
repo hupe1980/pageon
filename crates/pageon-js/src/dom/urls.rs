@@ -448,6 +448,9 @@ pub(crate) fn form_entries(
                     }
                 }
                 "image" | "reset" | "button" => {}
+                "hidden" if name.eq_ignore_ascii_case("_charset_") => {
+                    out.push((name, crate::dom::blobs::Entry::Text("UTF-8".into())));
+                }
                 "submit" => {
                     if submitter == Some(id) {
                         out.push((

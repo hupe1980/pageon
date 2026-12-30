@@ -1566,15 +1566,18 @@ impl Styler {
             return;
         };
         let local = name.local.clone();
-        let style_attribute = node.attr("style").map(|css| {
-            Arc::new(self.guard.wrap(style::properties::parse_style_attribute(
+        let parse = |css: &str| {
+            style::properties::parse_style_attribute(
                 &containers::marked(css),
                 &self.url,
                 None,
                 QuirksMode::NoQuirks,
                 style::stylesheets::CssRuleType::Style,
-            )))
-        });
+            )
+        };
+        let block = |b| Arc::new(self.guard.wrap(b));
+        let style_attribute = node.attr("style").map(|css| block(parse(css)));
+        let animated = dom.animated(id).map(|css| block(ends::plain(&parse(css))));
         let Some(slot) = self.slots.get_mut(id.index() as usize) else {
             return;
         };
@@ -1587,6 +1590,7 @@ impl Styler {
             .map(|c| c.split_ascii_whitespace().map(style::Atom::from).collect())
             .unwrap_or_default();
         slot.style_attribute = style_attribute;
+        slot.animated = animated;
         if state::controlled(&local) {
             self.controls.insert(id);
         }

@@ -466,6 +466,8 @@ pub enum Coll {
     Class(NodeId, Vec<String>),
     /// `getElementsByName`.
     Name(String),
+    /// `document[name]` when several elements have the name.
+    Named(String),
     /// `children`.
     Children(NodeId),
     /// `childNodes`.
@@ -794,6 +796,8 @@ pub struct State {
     pub milestones: crate::dom::navigation_timing::Milestones,
     /// Mutations so far (invalidates the layout cache).
     pub mutations: u64,
+    /// [`Self::mutations`] when it was last looked whether the focus can stay where it is.
+    pub focus_seen: u64,
     /// Live collections' items as of a document version (`Dom::changes`): reading `length`
     /// and every index in a loop walks the document once, not once per read.
     pub collections: std::collections::HashMap<Coll, (u64, std::rc::Rc<[NodeId]>)>,
@@ -946,7 +950,7 @@ pub struct State {
     /// `MutationObserver`s with registrations (slab ids, creation order).
     pub observers: Vec<u32>,
     /// The nodes they are registered at (`None`: to be collected).
-    pub observed: Option<std::collections::HashMap<NodeId, Vec<u32>>>,
+    pub observed: Option<std::collections::HashMap<NodeId, Vec<(u32, usize)>>>,
     /// The microtask that tells them of changes is queued.
     pub observers_told: bool,
     /// `IntersectionObserver`s with targets to report.

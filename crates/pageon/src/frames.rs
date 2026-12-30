@@ -463,9 +463,13 @@ impl Page {
         let mut out = Vec::new();
         let mut tree = self.frames.borrow_mut();
         walk(root, &mut Vec::new(), &mut tree, &mut out);
-        // Sources of new frames, and requests for windows that are gone.
+        // Sources of new frames, and requests for windows that are gone. One for a frame that
+        // the document has and that is still to be loaded waits for it.
         tree.sources.clear();
-        tree.going.clear();
+        let waiting = |c: u32| (tree.entries.get(c as usize)).is_some_and(|e| e.owner.is_some());
+        let kept: Vec<bool> = tree.going.iter().map(|g| waiting(g.to)).collect();
+        let mut kept = kept.into_iter();
+        tree.going.retain(|_| kept.next().unwrap_or(false));
         out
     }
 
@@ -826,10 +830,13 @@ fn load_new(doc: &mut Document, around: &Around, all: &mut usize, loading: Loadi
     let owners: Vec<NodeId> = iframes(doc.dom())
         .into_iter()
         .filter(|&owner| {
-            // An empty frame the engine made as a script asked is all there is to it.
-            let made = loading
-                .page
-                .is_some_and(|p| p.context_of(around.context, owner).is_some());
+            // An empty frame the engine made as a script asked is all there is to it, until
+            // someone sends it to an address.
+            let made = loading.page.is_some_and(|p| {
+                let context = p.context_of(around.context, owner);
+                let sent = |c| p.frames.borrow().going.iter().any(|g| g.to == c);
+                context.is_some_and(|c| !sent(c))
+            });
             !(made && pageon_js::frames::blank(doc.dom(), owner))
                 && doc.frames.iter().all(|f| f.owner != owner)
         })
@@ -1265,6 +1272,9 @@ pub(crate) fn run(
             let around = Around::top(root);
             any |= load_new(root, &around, &mut count(root), loading);
             if any {
+                let mut tree = page.frames.borrow_mut();
+                tree.wants |= !tree.going.is_empty();
+                drop(tree);
                 join(root, page, env, net, options);
                 page.sync_history(root);
                 fire_loads(root);

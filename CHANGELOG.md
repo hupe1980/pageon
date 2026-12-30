@@ -31,6 +31,13 @@ All notable changes to this project are documented here. The format follows
 
 ### Fixed
 
+- What stands after a script that measures the page (`offsetHeight`, `frames[0]`) was missing from the view when no later script changed the page.
+- Content that a script fades in with `Element.animate` and `fill: 'forwards'` is in the view.
+- A form or link that a script sends into a frame while the page is read arrives there.
+- `String(link)` and `new URL(link)` give the address, and `document.name` the named form, image or frame.
+- A `MutationObserver` costs the same for each change: removing thousands of nodes in one task took time with the square of their number.
+- As in Chrome: `getComputedStyle(e).transform` is a matrix, an element that becomes hidden loses the focus, `innerText` makes `<br>`, a closed `EventSource` has `readyState` 2, `reportError` fires at once, `_charset_` is filled in.
+- Backticks in inline code stay in Markdown.
 - A link around an image of unknown size was missing from the view. Such an image takes 16 × 16 px now.
 - `change` did not fire when a field changed with `press` was left. It fires before `blur`, and before Enter submits.
 - Enter sent forms that a browser does not send: without a submit button and with more than one text field. A submit button outside the form that names it by `form` is found.

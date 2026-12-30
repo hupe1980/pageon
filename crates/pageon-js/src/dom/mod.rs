@@ -576,6 +576,20 @@ pub(crate) fn window_same(
     Obj::Slab(id)
 }
 
+/// Whether `document[name]` gives this element (HTML, "named elements").
+pub(crate) fn names(n: &pageon_dom::Node, name: &str) -> bool {
+    let named = n.attr("name");
+    if ["embed", "form", "iframe", "img", "object"]
+        .iter()
+        .any(|t| n.is_html(t))
+        && named == Some(name)
+    {
+        return true;
+    }
+    n.attr("id") == Some(name)
+        && (n.is_html("object") || (n.is_html("img") && named.is_some_and(|v| !v.is_empty())))
+}
+
 /// The items of a live collection, evaluated now.
 pub(crate) fn collect(dom: &Dom, c: &Coll) -> Vec<NodeId> {
     let descendants = |root: NodeId| -> Vec<NodeId> {
@@ -647,6 +661,10 @@ pub(crate) fn collect(dom: &Dom, c: &Coll) -> Vec<NodeId> {
         Coll::Name(name) => descendants(dom.root())
             .into_iter()
             .filter(|&n| dom.get(n).and_then(|x| x.attr("name")) == Some(name.as_str()))
+            .collect(),
+        Coll::Named(name) => descendants(dom.root())
+            .into_iter()
+            .filter(|&n| dom.get(n).is_some_and(|x| names(x, name)))
             .collect(),
         Coll::Children(p) => element_children(dom, *p),
         Coll::ChildNodes(p) => dom.children(*p).collect(),

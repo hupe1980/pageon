@@ -846,7 +846,28 @@ pub mod html_element {
     }
 
     pub fn set_inner_text(cx: &mut Cx<'_, '_, '_>, this: Obj, v: String) -> R<()> {
-        super::super::node::replace_with_text(cx, this.node()?, &v)
+        let id = this.node()?;
+        if !v.contains(['\n', '\r']) {
+            return super::super::node::replace_with_text(cx, id, &v);
+        }
+        // Lines are text nodes with a `<br>` between them.
+        super::super::node::replace_with_text(cx, id, "")?;
+        let v = v.replace("\r\n", "\n");
+        let mut added = Vec::new();
+        for (i, line) in v.split(['\n', '\r']).enumerate() {
+            if i > 0 {
+                added.push(crate::dom::editing::new_element(cx, "br"));
+            }
+            if !line.is_empty() {
+                let text = NodeData::Text(line.to_string());
+                added.push(cx.dom_mut().create(text));
+            }
+        }
+        for &n in &added {
+            cx.dom_mut().append(id, n).map_err(|_| gone())?;
+        }
+        crate::modules::inserted(cx, &added);
+        Ok(())
     }
 
     pub fn get_hidden(cx: &mut Cx<'_, '_, '_>, this: Obj) -> R<Option<Value>> {
@@ -1190,6 +1211,25 @@ pub mod html_or_svg_or_math_ml_element {
         cx.realm
             .with_styles(|dom, styler| crate::dom::inner_text::shown(dom, styler, id))
             .unwrap_or(true)
+    }
+
+    /// Leaves a rendering update due when the element with the focus can have it no more. Asked
+    /// once the page is at rest: styles are computed once, and nothing waits for a frame
+    /// unless the focus moves.
+    pub(crate) fn look_at_focus(cx: &Cx<'_, '_, '_>) -> bool {
+        {
+            let mut st = cx.st();
+            if st.focus_seen == st.mutations {
+                return false;
+            }
+            st.focus_seen = st.mutations;
+        }
+        let focused = cx.dom().focused();
+        let lost = focused.is_some_and(|f| !focusable(cx, f));
+        if lost {
+            crate::dom::intersection::defer(cx);
+        }
+        lost
     }
 
     /// The focus leaves an element that can have it no more, in a rendering update.

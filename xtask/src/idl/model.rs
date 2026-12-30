@@ -601,13 +601,19 @@ fn mixin_members(owner: &str, members: &[MixinMember<'_>]) -> Vec<Owned> {
                 name: c.identifier.0.to_string(),
                 value: const_value(&c.const_value),
             },
-            MixinMember::Attribute(a) => attr(
-                a.identifier.0,
-                &a.type_,
-                a.readonly.is_some(),
-                false,
-                &a.attributes,
-            ),
+            MixinMember::Attribute(a) => {
+                let mut m = attr(
+                    a.identifier.0,
+                    &a.type_,
+                    a.readonly.is_some(),
+                    false,
+                    &a.attributes,
+                );
+                if let Member::Attr { ext, .. } = &mut m {
+                    ext.stringifier = a.stringifier.is_some();
+                }
+                m
+            }
             MixinMember::Operation(o) => {
                 let Some(id) = o.identifier else { continue };
                 Member::Op {

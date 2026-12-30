@@ -149,7 +149,7 @@ fn names(slot: &Slot, dom: &Dom) -> Names {
             | Coll::SectionRows(id)
             | Coll::RowCells(id)
             | Coll::TableBodies(id) => Some(*id),
-            Coll::Name(_) | Coll::Doc(_) => None,
+            Coll::Name(_) | Coll::Named(_) | Coll::Doc(_) => None,
         }),
         Slot::Range(r) => {
             if let Some((s, e)) = dom.range(*r) {

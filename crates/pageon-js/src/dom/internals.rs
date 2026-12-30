@@ -189,7 +189,7 @@ pub mod element_internals {
                 let mut found = false;
                 while let Some(c) = cur {
                     if c == el {
-                        found = c != a;
+                        found = true;
                         break;
                     }
                     cur = dom.parent(c).or_else(|| dom.host(c));

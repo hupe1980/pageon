@@ -34,6 +34,9 @@ pub(crate) fn external_refs(out: &mut Vec<v8::ExternalReference>) {
             named_getter: window_named.map_fn_to(),
         },
         R {
+            named_getter: document_named.map_fn_to(),
+        },
+        R {
             named_getter: style_get.map_fn_to(),
         },
         R {
@@ -276,6 +279,18 @@ pub fn template(
             cv::method(scope, proto.into(), "write", w::write_any, 0);
             cv::method(scope, proto.into(), "writeln", w::writeln_any, 0);
             cv::method(scope, proto.into(), "close", w::close_any, 0);
+        }
+        Iface::HTMLDocument => {
+            // `document.login` for `<form name=login>`. Real properties win: in Chrome a name
+            // hides them, but asking for each access costs more than such pages are worth.
+            inst.set_named_property_handler(
+                v8::NamedPropertyHandlerConfiguration::new()
+                    .getter(document_named)
+                    .flags(
+                        v8::PropertyHandlerFlags::NON_MASKING
+                            | v8::PropertyHandlerFlags::ONLY_INTERCEPT_STRINGS,
+                    ),
+            );
         }
         Iface::HTMLElement => {
             // `togglePopover(force)` or `togglePopover({force, source})`: one method reads both.
@@ -1066,6 +1081,47 @@ fn window_named<'s>(
     } else {
         v8::Intercepted::kNo
     }
+}
+
+/// `document[name]`: the element with that name (a frame gives its window), or all of them.
+fn document_named<'s>(
+    scope: &mut v8::PinScope<'s, '_>,
+    key: v8::Local<'s, v8::Name>,
+    args: v8::PropertyCallbackArguments<'s>,
+    mut rv: v8::ReturnValue<v8::Value>,
+) -> v8::Intercepted {
+    let Some(name) = key_string(scope, key).filter(|n| !n.is_empty()) else {
+        return v8::Intercepted::kNo;
+    };
+    intercepted(with_cx_any(scope, args.holder(), |cx, obj, _| {
+        // Not a document a script made: its nodes are not below this one's root.
+        let hits: Vec<pageon_dom::NodeId> = {
+            let dom = cx.dom();
+            if obj.node().ok()? != dom.root() {
+                return None;
+            }
+            let ok = |n: &pageon_dom::Node| super::names(n, &name);
+            dom.find_by_name(dom.root(), &name, ok)
+                .or_else(|| dom.find_by_id(dom.root(), &name))?;
+            let mut hits = super::collect(&dom, &Coll::Named(name.clone()));
+            hits.truncate(2);
+            hits
+        };
+        let found = match hits[..] {
+            [] => return None,
+            [one] if cx.dom().get(one).is_some_and(|n| n.is_html("iframe")) => {
+                crate::dom::htmli_frame_element::get_content_window(cx, Obj::Node(one)).ok()??
+            }
+            [one] => Obj::Node(one),
+            _ => cx.alloc(
+                Iface::HTMLCollection,
+                Slot::Collection(Coll::Named(name.clone())),
+            ),
+        };
+        let v = cx.js_value(Out::Obj(found));
+        rv.set(v8::Local::new(&*cx.scope, v));
+        Some(())
+    }))
 }
 
 /// A key of a `Storage`, as the store holds it.

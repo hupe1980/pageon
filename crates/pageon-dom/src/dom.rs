@@ -347,6 +347,8 @@ pub struct Dom {
     node_edits: u64,
     /// Open popovers, in the order they were shown.
     popovers: Vec<NodeId>,
+    /// What script animations give elements.
+    animated: foldhash::HashMap<NodeId, String>,
     /// Changes styles depend on, since the style system last took them.
     pub(crate) style_log: Vec<StyleChange>,
     /// Nodes created since the style system last took the changes (`None`: more than
@@ -530,6 +532,7 @@ impl Dom {
             script_lines: foldhash::HashMap::default(),
             ranges: crate::ranges::Ranges::default(),
             popovers: Vec::new(),
+            animated: foldhash::HashMap::default(),
             pointing: [None; 4],
             index: crate::index::Index::default(),
         };
@@ -573,6 +576,29 @@ impl Dom {
             .retain(|&p| p != id && self.slots.len() > p.index as usize);
         if open {
             self.popovers.push(id);
+        }
+    }
+
+    /// The declarations that script animations give an element: above its own style, below
+    /// `!important`.
+    pub fn animated(&self, id: NodeId) -> Option<&str> {
+        self.animated.get(&id).map(String::as_str)
+    }
+
+    /// Sets what [`Self::animated`] gives (`""`: nothing).
+    pub fn set_animated(&mut self, id: NodeId, css: &str) {
+        let Some(node) = self.get(id) else { return };
+        // Styled again as after a change of the `style` attribute, which it did not have.
+        let old = node.attr("style").map(str::to_string);
+        self.log_style(StyleChange::Attribute {
+            element: id,
+            name: "style".into(),
+            old,
+        });
+        if css.is_empty() {
+            self.animated.remove(&id);
+        } else {
+            self.animated.insert(id, css.to_string());
         }
     }
 
@@ -1116,6 +1142,7 @@ impl Dom {
             s.is_some_and(|s| s.generation == n.generation && s.node.is_some())
         };
         self.controls.retain(|n, _| here(n));
+        self.animated.retain(|n, _| here(n));
         self.shadow.retain(|h, r| here(h) && here(r));
         self.scopes.retain(|n, _| here(n));
         self.internals.retain(|n, _| here(n));

@@ -54,10 +54,24 @@ pub struct Started {
     pub duration: Option<f64>,
 }
 
-/// The end frames `style` gives `el`.
-fn end_of(el: N<'_>, shared: &SharedStyleContext<'_>, style: &ComputedValues) -> Option<End> {
+/// `block` with nothing `!important`: animations cannot be.
+pub(crate) fn plain(block: &PropertyDeclarationBlock) -> PropertyDeclarationBlock {
+    let mut all = PropertyDeclarationBlock::new();
+    for d in block.declarations() {
+        all.push(d.clone(), Importance::Normal);
+    }
+    all
+}
+
+/// The end frames `style` gives `el`, then what script animations give it (`script`).
+fn end_of(
+    el: N<'_>,
+    shared: &SharedStyleContext<'_>,
+    style: &ComputedValues,
+    script: Option<Block>,
+) -> Option<End> {
     let ui = style.get_ui();
-    if !ui.specifies_animations() {
+    if script.is_none() && !ui.specifies_animations() {
         return None;
     }
     let mut frames: Vec<Block> = Vec::new();
@@ -105,6 +119,7 @@ fn end_of(el: N<'_>, shared: &SharedStyleContext<'_>, style: &ComputedValues) ->
             }
         }
     }
+    frames.extend(script);
     let block = match &frames[..] {
         [] => return None,
         [one] => one.clone(),
@@ -198,7 +213,7 @@ pub(crate) fn settle(
         return false;
     };
     let took = !shared.animations.sets.read().is_empty() && take(el, shared, None, before, started);
-    let end = end_of(el, shared, style);
+    let end = end_of(el, shared, style, el.slot().animated.clone());
     let mut at = el.slot().end.borrow_mut();
     let changed = !same(at.as_ref(), end.as_ref());
     if changed {
@@ -229,7 +244,7 @@ pub(crate) fn settle_pseudos<'a>(
         let shared = context.shared;
         let took = !shared.animations.sets.read().is_empty()
             && take(el, shared, Some(which), before.as_deref(), started);
-        let end = end_of(el, shared, &style);
+        let end = end_of(el, shared, &style, None);
         if !took && end.is_none() && before.is_none() {
             continue;
         }

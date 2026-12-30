@@ -1064,13 +1064,14 @@ impl Engine {
         self.realm(realm).map(|r| r.st.borrow().url.clone())
     }
 
-    /// Upgrades the document's custom elements that have a definition and were created since
-    /// (the parser's elements, between scripts). Cheap when nothing is defined.
-    pub fn upgrade_custom_elements(&mut self, realm: usize) {
-        let active = self
-            .realms
-            .get(realm)
-            .is_some_and(|r| r.1.st.borrow().custom.active());
+    /// The parser added nodes, which no script did: a layout made before is not the current
+    /// one, and custom elements that have a definition are constructed.
+    pub fn parsed(&mut self, realm: usize) {
+        let active = self.realms.get(realm).is_some_and(|r| {
+            let mut st = r.1.st.borrow_mut();
+            st.mutations += 1;
+            st.custom.active()
+        });
         if active {
             let _ = self.input(realm, "upgrade", |cx| {
                 let root = cx.dom().root();

@@ -863,7 +863,7 @@ fn delete_at(cx: &Cx<'_, '_, '_>, host: NodeId, p: Boundary, forward: bool, word
     }
 }
 
-fn new_element(cx: &Cx<'_, '_, '_>, name: &str) -> NodeId {
+pub(crate) fn new_element(cx: &Cx<'_, '_, '_>, name: &str) -> NodeId {
     crate::dom::create_element(&mut cx.dom_mut(), ns!(html), name)
 }
 

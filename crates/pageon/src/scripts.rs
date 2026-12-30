@@ -502,7 +502,7 @@ pub(crate) fn run(
         }
         if let Some(r) = run.as_mut() {
             // Custom elements parsed since the last script are constructed now.
-            r.engine.borrow_mut().upgrade_custom_elements(r.realm);
+            r.engine.borrow_mut().parsed(r.realm);
             r.script(node);
             // What the script wrote is parsed next, right after it.
             let written = r.engine.borrow().take_written(r.realm);
@@ -515,7 +515,7 @@ pub(crate) fn run(
         r.engine.borrow().set_parsing(r.realm, false);
     }
     if let Some(r) = run.as_mut() {
-        r.engine.borrow_mut().upgrade_custom_elements(r.realm);
+        r.engine.borrow_mut().parsed(r.realm);
     }
     if run.is_none() && has_inline_handlers(&dom.borrow()) {
         run = Some(begin(&dom)?);

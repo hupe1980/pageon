@@ -1245,8 +1245,8 @@ impl Md<'_> {
             "strong" | "b" => within(&self.run(c), |t| format!("**{t}**")),
             "em" | "i" => within(&self.run(c), |t| format!("_{t}_")),
             "code" | "kbd" | "samp" => {
-                let t = self.code(c).replace('\0', "�").replace('`', "'");
-                within(&one_line(&t), |t| format!("`{t}`"))
+                let t = self.code(c).replace('\0', "�");
+                within(&one_line(&t), code_span)
             }
             "img" => self.image(c),
             "video" | "audio" => self.player(c, tag),
@@ -1938,6 +1938,18 @@ fn one_line(s: &str) -> String {
         }
     }
     out
+}
+
+/// A code span: its fence is longer than any run of backticks in it.
+fn code_span(t: &str) -> String {
+    let runs = t.split(|c| c != '`').map(str::len);
+    let fence = "`".repeat(runs.max().unwrap_or(0) + 1);
+    let space = if t.starts_with('`') || t.ends_with('`') {
+        " "
+    } else {
+        ""
+    };
+    format!("{fence}{space}{t}{space}{fence}")
 }
 
 /// `text` marked by `mark`, its outer spaces left outside; no text gets no mark.

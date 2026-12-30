@@ -52529,6 +52529,7 @@ pub fn templates(scope: &mut v8::PinScope<'_, '_, ()>) -> Vec<v8::Global<v8::Fun
         cv::accessor(scope, proto, "hreflang", get__HTMLAnchorElement__hreflang, Some(set__HTMLAnchorElement__hreflang.map_fn_to()));
         cv::accessor(scope, proto, "type", get__HTMLAnchorElement__type, Some(set__HTMLAnchorElement__type.map_fn_to()));
         cv::accessor(scope, proto, "href", get__HTMLAnchorElement__href, Some(set__HTMLAnchorElement__href.map_fn_to()));
+        cv::method(scope, proto.into(), "toString", get__HTMLAnchorElement__href, 0);
         cv::accessor(scope, proto, "target", get__HTMLAnchorElement__target, Some(set__HTMLAnchorElement__target.map_fn_to()));
         crate::dom::hooks::template(scope, Iface::HTMLAnchorElement, f);
         out.push(v8::Global::new(scope, f));
@@ -52561,6 +52562,7 @@ pub fn templates(scope: &mut v8::PinScope<'_, '_, ()>) -> Vec<v8::Global<v8::Fun
         cv::accessor(scope, proto, "hreflang", get__HTMLAreaElement__hreflang, Some(set__HTMLAreaElement__hreflang.map_fn_to()));
         cv::accessor(scope, proto, "type", get__HTMLAreaElement__type, Some(set__HTMLAreaElement__type.map_fn_to()));
         cv::accessor(scope, proto, "href", get__HTMLAreaElement__href, Some(set__HTMLAreaElement__href.map_fn_to()));
+        cv::method(scope, proto.into(), "toString", get__HTMLAreaElement__href, 0);
         cv::accessor(scope, proto, "target", get__HTMLAreaElement__target, Some(set__HTMLAreaElement__target.map_fn_to()));
         crate::dom::hooks::template(scope, Iface::HTMLAreaElement, f);
         out.push(v8::Global::new(scope, f));

@@ -644,6 +644,7 @@ pub mod window_or_worker_global_scope {
         let ex = cx.local(&e);
         let err = crate::engine::page_error(cx.scope, ex, None);
         cx.realm.shared.borrow_mut().push_error(err);
+        crate::dom::deliver_page_errors(cx)?;
         Ok(())
     }
 

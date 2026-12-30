@@ -371,6 +371,10 @@ pub(crate) fn fill_seam(scope: &mut v8::PinScope<'_, '_>, global: v8::Local<'_, 
             v8::Function::new(scope, crate::dom::services::load),
         ),
         (
+            "animated",
+            v8::Function::new(scope, crate::dom::animations::animated),
+        ),
+        (
             "helpers",
             v8::Function::new(scope, crate::dom::bodies::keep_helpers),
         ),
@@ -426,6 +430,9 @@ pub(crate) fn seam_refs(out: &mut Vec<v8::ExternalReference>) {
         },
         R {
             function: crate::dom::services::load.map_fn_to(),
+        },
+        R {
+            function: crate::dom::animations::animated.map_fn_to(),
         },
         R {
             function: crate::dom::bodies::keep_helpers.map_fn_to(),
@@ -484,6 +491,7 @@ pub(crate) fn new_realm(
             ready_state: "loading",
             milestones: Default::default(),
             mutations: 0,
+            focus_seen: 0,
             collections: std::collections::HashMap::new(),
             form_names: None,
             layout: None,

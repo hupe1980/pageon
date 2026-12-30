@@ -185,6 +185,23 @@ pub(crate) fn fire(cx: &mut Cx<'_, '_, '_>, timer: u32) {
     let _ = super::event_target::dispatch(cx, Target::Node(id), e);
 }
 
+/// `host.animated(element, css)`: what the element's script animations give it, as
+/// declarations. [`pageon_dom::Dom::set_animated`]
+pub(crate) fn animated(
+    scope: &mut v8::PinScope,
+    args: v8::FunctionCallbackArguments,
+    mut rv: v8::ReturnValue,
+) {
+    cv::call(scope, &args, &mut rv, |cx, args| {
+        let css = cv::string(cx, args.get(1))?;
+        let Some((element, _)) = cv::unwrap_any(cx, args.get(0)) else {
+            return cx.ret(());
+        };
+        cx.dom_mut().set_animated(element.node()?, &css);
+        cx.ret(())
+    });
+}
+
 fn info<T>(cx: &Cx<'_, '_, '_>, this: Obj, f: impl FnOnce(&AnimationInfo) -> T) -> R<T> {
     super::events::ev(cx, this, |e| {
         f(e.animation.as_deref().unwrap_or(&AnimationInfo::default()))

@@ -197,9 +197,10 @@ pub mod mutation_observer {
                 {
                     Some(r) => *r = reg,
                     None => {
+                        let i = ob.registrations.len();
                         ob.registrations.push(reg);
                         if let Some(at) = &mut st.observed {
-                            at.entry(target).or_default().push(id);
+                            at.entry(target).or_default().push((id, i));
                         }
                     }
                 }
@@ -225,7 +226,7 @@ pub mod mutation_observer {
                 if let Some(at) = &mut st.observed {
                     for r in left {
                         if let Some(here) = at.get_mut(&r.target) {
-                            here.retain(|&o| o != id);
+                            here.retain(|&(o, _)| o != id);
                         }
                     }
                 }
@@ -451,31 +452,34 @@ fn queue(cx: &mut Cx<'_, '_, '_>, mutations: Vec<Mutation>) -> bool {
             Change::Other(Mutation::CharacterData { target, .. }) => (*target, "characterData"),
             Change::Other(Mutation::ChildList { .. }) => continue,
         };
-        let mut near: Vec<u32> = {
+        // The registrations that see it (on the target, or above it with `subtree`), by observer.
+        let mut near: Vec<(u32, usize)> = {
             let dom = cx.realm.dom.borrow();
             let st = cx.realm.st.borrow();
+            let sees = |&(o, i): &(u32, usize)| match st.slot(o) {
+                Some(Slot::Observer(ob)) => {
+                    (ob.registrations.get(i)).is_some_and(|r| r.target == target || r.subtree)
+                }
+                _ => false,
+            };
             std::iter::successors(Some(target), |&n| dom.parent(n))
                 .filter_map(|n| st.observed.as_ref()?.get(&n))
                 .flatten()
                 .copied()
+                .filter(sees)
                 .collect()
         };
         near.sort_unstable();
-        near.dedup();
-        for o in near {
-            // The registrations that see this change (on the target, or an ancestor with subtree).
+        for group in near.chunk_by(|a, b| a.0 == b.0) {
+            let o = group[0].0;
             let st = cx.realm.st.borrow();
             let Some(Slot::Observer(ob)) = st.slot(o) else {
                 continue;
             };
-            let dom = cx.realm.dom.borrow();
+            let seeing = || group.iter().filter_map(|&(_, i)| ob.registrations.get(i));
             let mut wants = false;
             let mut old_value = false;
-            for r in &ob.registrations {
-                if r.target != target && !(r.subtree && dom.is_inclusive_ancestor(r.target, target))
-                {
-                    continue;
-                }
+            for r in seeing() {
                 let ok = match &m {
                     Change::Children { .. } => r.child_list,
                     Change::Other(Mutation::Attribute { name, .. }) => {
@@ -500,12 +504,8 @@ fn queue(cx: &mut Cx<'_, '_, '_>, mutations: Vec<Mutation>) -> bool {
                 Change::Children { removed, .. } => removed,
                 Change::Other(_) => &[],
             };
-            let follow: Vec<Registration> = ob
-                .registrations
-                .iter()
-                .filter(|r| {
-                    !gone.is_empty() && r.subtree && dom.is_inclusive_ancestor(r.target, target)
-                })
+            let follow: Vec<Registration> = seeing()
+                .filter(|r| r.subtree)
                 .flat_map(|r| {
                     gone.iter().map(|g| Registration {
                         target: *g,
@@ -514,17 +514,19 @@ fn queue(cx: &mut Cx<'_, '_, '_>, mutations: Vec<Mutation>) -> bool {
                     })
                 })
                 .collect();
-            drop(dom);
             drop(st);
             if !follow.is_empty() {
                 let mut st = cx.realm.st.borrow_mut();
-                if let Some(at) = &mut st.observed {
-                    for r in &follow {
-                        at.entry(r.target).or_default().push(o);
-                    }
-                }
+                let at = follow.iter().map(|r| r.target).collect::<Vec<_>>();
+                let mut first = 0;
                 if let Some(Slot::Observer(ob)) = st.slot_mut(o) {
+                    first = ob.registrations.len();
                     ob.registrations.extend(follow);
+                }
+                if let Some(observed) = &mut st.observed {
+                    for (i, target) in at.into_iter().enumerate() {
+                        observed.entry(target).or_default().push((o, first + i));
+                    }
                 }
             }
             if !wants {
@@ -584,17 +586,17 @@ fn queue(cx: &mut Cx<'_, '_, '_>, mutations: Vec<Mutation>) -> bool {
     any
 }
 
-/// Collects which observers are registered at each node, if that is not known.
+/// Collects the registrations at each node (observer, index), if that is not known.
 fn observed(cx: &Cx<'_, '_, '_>) {
     let mut st = cx.realm.st.borrow_mut();
     if st.observed.is_some() {
         return;
     }
-    let mut at: std::collections::HashMap<NodeId, Vec<u32>> = std::collections::HashMap::new();
+    let mut at = std::collections::HashMap::<NodeId, Vec<(u32, usize)>>::new();
     for &o in &st.observers {
         if let Some(Slot::Observer(ob)) = st.slot(o) {
-            for r in &ob.registrations {
-                at.entry(r.target).or_default().push(o);
+            for (i, r) in ob.registrations.iter().enumerate() {
+                at.entry(r.target).or_default().push((o, i));
             }
         }
     }

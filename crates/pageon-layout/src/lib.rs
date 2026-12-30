@@ -793,7 +793,7 @@ impl Layout {
     /// Whether a computed style value of `property` depends on layout (a used value: sizes,
     /// margins, padding, insets, grid tracks, origins), so a styles-only layout cannot give it.
     pub fn needs_boxes(property: &str) -> bool {
-        const USED: [&str; 12] = [
+        const USED: [&str; 13] = [
             "width",
             "height",
             "margin",
@@ -804,6 +804,7 @@ impl Layout {
             "bottom",
             "left",
             "grid-template",
+            "transform",
             "transform-origin",
             "perspective-origin",
         ];

@@ -1076,7 +1076,8 @@ pub mod event_source {
     }
 
     pub fn get_ready_state(cx: &mut Cx<'_, '_, '_>, this: Obj) -> R<u16> {
-        data(cx, this, |s| s.state)
+        // It has no closing state: `CLOSED` is 2.
+        data(cx, this, |s| s.state.min(CLOSING))
     }
 
     pub fn close(cx: &mut Cx<'_, '_, '_>, this: Obj) -> R<()> {
