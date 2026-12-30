@@ -4,7 +4,7 @@
 mod common;
 
 use common::*;
-use pageon::{LoadOptions, Replay};
+use pageon::{LoadOptions, Replay, Session};
 use serde_json::{Value, json};
 
 /// Loads a page whose script fills `out` with JSON (the viewport is 1280 × 720).
@@ -196,4 +196,20 @@ fn observers_are_evaluated_before_any_callback() {
          await frames(3); return tops",
     );
     assert_eq!(v, json!([0, 10, 20, 30, 40]));
+}
+
+/// Floating widgets make their observer anew in its own callback: as in browsers, each hears
+/// of its target one frame later, not all in one frame.
+#[test]
+fn an_observer_made_in_a_callback_waits_for_the_next_frame() {
+    let page = "<!doctype html><title>t</title><p id=x>here</p><p id=out></p><script>let n=0;\
+         const watch=()=>{const o=new IntersectionObserver(()=>{o.disconnect();n++;watch()});o.observe(x)};watch();\
+         setTimeout(()=>{out.textContent=n<=12?'calm':'busy '+n},160)</script>";
+    let env = Replay::new(site(vec![html("https://a.test/", page)]));
+    let session = Session::new(&env);
+    let mut tab = session
+        .open("https://a.test/", LoadOptions::default())
+        .unwrap_or_else(|e| panic!("{e}"));
+    let v = tab.observe();
+    assert!(v.contains("\"calm\""), "{v}");
 }

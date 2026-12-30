@@ -67,9 +67,9 @@ pub struct FetchArgs {
     /// `--budget`. The last line of a part (`@more`) names where the next begins.
     #[arg(long, value_name = "N")]
     from: Option<usize>,
-    /// With `--dump markdown`: the whole page, scrolled through to its end first so
-    /// content that loads in view is there, with navigation, header, footer and asides,
-    /// not only the main content.
+    /// With `--dump markdown`: the whole page, scrolled through to its end and then read in
+    /// a window 16384 px high, so content that loads or shows only in view is there, with
+    /// navigation, header, footer and asides, not only the main content.
     #[arg(long)]
     whole_page: bool,
     /// With `--dump markdown`: after the visible text, also what the page holds but does not
@@ -311,7 +311,7 @@ impl FetchArgs {
         page: &mut dyn Page,
         task: Task,
         end: std::time::Instant,
-        steps: Option<usize>,
+        steps: Option<&[pageon_env::Step]>,
         output: &mut Output,
     ) -> Result<Printed, ExitCode> {
         let acts = !task.actions.is_empty();
@@ -320,12 +320,21 @@ impl FetchArgs {
         }
         let mut last = None;
         let taken = 1 + task.actions.len();
+        let resized = task.actions.iter().rev().find_map(|a| match a {
+            Action::Resize(v) => Some(*v),
+            _ => None,
+        });
+        let window = resized.or(self.session.viewport).unwrap_or_default();
         for a in task.actions {
             last = Some(acted(page.act(a), output)?);
         }
         expected(output, &task.expect, last, &mut Checked(page))?;
         if self.whole_page {
-            scan(page, end, steps.map(|n| n.saturating_sub(taken)));
+            let recorded = steps.map(|s| {
+                let scrolls = |s: &&pageon_env::Step| s.action.starts_with("scroll");
+                s.iter().skip(taken).filter(scrolls).count()
+            });
+            scan(page, end, window, recorded);
         }
         let (line, status, refusal) = page.status()?;
         eprintln!("{}", diagnostic(&line));
@@ -342,6 +351,9 @@ impl FetchArgs {
             }
         };
         if let Some((path, format)) = task.image {
+            if self.whole_page {
+                acted(page.act(Action::Resize(window)), output)?;
+            }
             let img = match &self.paint.element {
                 Some(r) => page.crop(r, format, self.paint.scale),
                 None => page.screenshot(&screenshot_options(&self.paint, format)),
@@ -409,11 +421,17 @@ const SCAN_PAGES: usize = 50;
 
 /// Scrolls a page down, a page at a time as a reader does, until its end, `SCAN_PAGES` or
 /// the deadline: content that loads when it comes into view (lazy sections, tables, images)
-/// is then in the document.
+/// is then in the document. Last, the window grows to the largest height, so what a page takes
+/// away again out of view (virtual lists, sections hidden off screen) is there at once.
 ///
 /// A replay goes as far as the recording did (`recorded` scrolls): it is faster, and further
 /// down the page asks for what was not recorded.
-fn scan(page: &mut dyn Page, end: std::time::Instant, recorded: Option<usize>) {
+fn scan(
+    page: &mut dyn Page,
+    end: std::time::Instant,
+    window: pageon::Viewport,
+    recorded: Option<usize>,
+) {
     for _ in 0..recorded.filter(|&n| n > 0).unwrap_or(SCAN_PAGES) {
         #[allow(clippy::disallowed_methods)] // a wall-clock budget for the operator
         if std::time::Instant::now() >= end {
@@ -426,9 +444,14 @@ fn scan(page: &mut dyn Page, end: std::time::Instant, recorded: Option<usize>) {
         };
         match page.act(step) {
             Ok(o) if o.scrolled.iter().any(|s| s.starts_with("scrolled")) => {}
-            _ => return,
+            _ => break,
         }
     }
+    // A page that refuses it (gone, out of time) is read as it is.
+    let _ = page.act(Action::Resize(pageon::Viewport {
+        height: pageon::Viewport::MAX_SIDE,
+        ..window
+    }));
 }
 
 fn acted(

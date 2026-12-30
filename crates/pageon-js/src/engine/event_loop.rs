@@ -60,6 +60,10 @@ pub(super) fn notify_observers(cx: &mut Cx<'_, '_, '_>) {
     notify(cx, false);
 }
 
+/// Rendering updates past the deadline of a step, at most: one that a callback causes is seen,
+/// a page that asks for one in each frame does not hold the step.
+const MAX_LATE: u32 = 3;
+
 /// [`notify_observers`]; `render_now`: also the rendering update left for the frame's end.
 pub(super) fn notify(cx: &mut Cx<'_, '_, '_>, render_now: bool) {
     crate::dom::sheets::sync(cx);
@@ -67,10 +71,14 @@ pub(super) fn notify(cx: &mut Cx<'_, '_, '_>, render_now: bool) {
         crate::dom::intersection::defer_others(cx);
     }
     let render = crate::dom::intersection::rendering(cx, render_now);
+    // This frame's rendering update: what the rest of the frame asks for is left due.
+    if render {
+        crate::dom::intersection::rendered(cx);
+    }
+    let mut looked = false;
     let mut resize_pass = 0;
     for _ in 0..100 {
         let mutations = crate::dom::observers::deliver(cx);
-        // HTML's rendering update order: scroll events, then intersection observations.
         let slots = crate::dom::shadow::deliver_slotchange(cx);
         if render {
             cx.realm.measure_frames(false);
@@ -82,7 +90,6 @@ pub(super) fn notify(cx: &mut Cx<'_, '_, '_>, render_now: bool) {
         let scrolled = crate::dom::scroll::deliver(cx);
         let media = crate::dom::platform::deliver_media(cx);
         crate::dom::animations::deliver(cx, render);
-        let intersections = crate::dom::intersection::deliver(cx, render);
         let resized = crate::dom::platform::deliver_resize(cx, resize_pass, render);
         let timed = crate::dom::timing::deliver(cx);
         let frames = crate::frames::deliver_blank_frames(cx);
@@ -101,7 +108,6 @@ pub(super) fn notify(cx: &mut Cx<'_, '_, '_>, render_now: bool) {
             || moved
             || matches!(slots, Ok(true))
             || matches!(scrolled, Ok(true))
-            || matches!(intersections, Ok(true))
             || matches!(media, Ok(true))
             || matches!(timed, Ok(true))
             || matches!(errors, Ok(true))
@@ -110,14 +116,19 @@ pub(super) fn notify(cx: &mut Cx<'_, '_, '_>, render_now: bool) {
             || refused
             || matches!(selected, Ok(true))
             || matches!(resized, Ok(true));
+        // Last in HTML's rendering update, once: an observer that a callback makes hears of
+        // its targets in the next frame.
+        let ran = ran || {
+            let first = !std::mem::replace(&mut looked, true);
+            matches!(
+                crate::dom::intersection::deliver(cx, render && first),
+                Ok(true)
+            )
+        };
         if !ran || cx.scope.is_execution_terminating() {
             break;
         }
         cx.scope.perform_microtask_checkpoint();
-    }
-    // This frame's rendering update ran: later tasks in the frame leave theirs due.
-    if render {
-        crate::dom::intersection::rendered(cx);
     }
 }
 
@@ -241,6 +252,7 @@ impl Engine {
         let start = self.shared.borrow().now;
         let deadline = start + window_ms;
         let mut tasks = 0;
+        let mut late = 0;
         // Answers are collected every few tasks (each check may cross to the broker), and
         // whenever the page has nothing else to do.
         let mut next_poll = 0;
@@ -320,7 +332,7 @@ impl Engine {
             }
             // Intersection updates left for the frame's end: due once the next timer is in a
             // later frame, or nothing else is due.
-            if self.render(deadline) {
+            if self.render(deadline, &mut late) {
                 tasks += 1;
                 continue;
             }
@@ -435,8 +447,8 @@ impl Engine {
 
     /// Makes the rendering updates left for the end of the current frame once nothing else is
     /// due in it: the clock moves to the next frame (when within `deadline`), as a browser
-    /// renders at its next frame. Whether any ran.
-    pub(super) fn render(&mut self, deadline: f64) -> bool {
+    /// renders at its next frame. Whether any ran. `late`: updates made past the deadline.
+    pub(super) fn render(&mut self, deadline: f64, late: &mut u32) -> bool {
         let due: Vec<usize> = {
             let mut sh = self.shared.borrow_mut();
             if sh.render_due.is_empty() {
@@ -451,9 +463,14 @@ impl Engine {
                 return false;
             }
             // Past the deadline the update still runs (observers fire before the loop
-            // returns), without moving the clock beyond it.
+            // returns), without moving the clock beyond it. What goes on frame after frame
+            // is left for the next step.
             if next <= deadline {
                 sh.now = sh.now.max(next);
+            } else if *late < MAX_LATE {
+                *late += 1;
+            } else {
+                return false;
             }
             std::mem::take(&mut sh.render_due).into_iter().collect()
         };

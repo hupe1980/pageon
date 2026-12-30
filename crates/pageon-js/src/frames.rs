@@ -1043,6 +1043,10 @@ impl Realm {
         if st.viewport != window {
             st.viewport = window;
             st.layout = None;
+            // Observers and frames are measured again only when these say that something moved.
+            st.frames_measured = None;
+            st.scroll.generation += 1;
+            st.scroll.moves += 1;
             if first && st.media_viewport.is_some() {
                 st.media_viewport = Some(window);
             }

@@ -202,3 +202,40 @@ fn the_caged_page_is_the_same() {
     let image = caged.screenshot(&ScreenshotOptions::default()).unwrap();
     assert_eq!(sides(&image), (1000, 700));
 }
+
+/// Pages that watch elements, not the window: no `resize` listener, no other change.
+#[test]
+fn observers_hear_of_a_window_of_another_size() {
+    let watch = "<!doctype html><title>t</title><style>body{margin:0}</style>\
+         <div id=box>wide</div><p id=out>-</p><div style='height:3000px'></div><p id=far>far</p>\
+         <script>const l=[],say=(t)=>{l.push(t);out.textContent=l.join(' ')};\
+         new IntersectionObserver((e)=>say('seen:'+e[0].isIntersecting)).observe(far);\
+         new ResizeObserver((e)=>say('width:'+e[0].contentRect.width)).observe(box);</script>";
+    let around = format!(
+        "<!doctype html><title>t</title><style>body{{margin:0}}iframe{{border:0;width:50vw;height:100vh}}</style><iframe srcdoc=\"{watch}\"></iframe>"
+    );
+    for (page, first, last) in [
+        (
+            watch.to_owned(),
+            "width:1280 seen:false",
+            "width:800 seen:true",
+        ),
+        (around, "width:640 seen:false", "width:400 seen:true"),
+    ] {
+        let env = Replay::new(site(vec![html(SHOP, &page)]));
+        let session = Session::new(&env);
+        let mut tab = session
+            .open(SHOP, LoadOptions::default())
+            .unwrap_or_else(|e| panic!("{e}"));
+        let v = tab.observe();
+        assert!(v.contains(first), "{v}");
+        act(&mut tab, "resize 800x4000").unwrap_or_else(|e| panic!("{e}"));
+        let v = tab.observe_full();
+        let said = |t: &str| v.contains(t);
+        assert!(last.split(' ').all(said), "{v}");
+        // The same size again is no news.
+        act(&mut tab, "resize 800x4000").unwrap_or_else(|e| panic!("{e}"));
+        let again = tab.observe_full();
+        assert_eq!(again.matches("width:").count(), 2, "{again}");
+    }
+}

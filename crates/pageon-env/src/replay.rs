@@ -435,8 +435,8 @@ impl Env for Replay {
         self.log.profile
     }
 
-    fn recorded_steps(&self) -> Option<usize> {
-        Some(self.log.steps.len())
+    fn recorded_steps(&self) -> Option<&[crate::Step]> {
+        Some(&self.log.steps)
     }
 }
 

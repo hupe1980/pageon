@@ -630,7 +630,6 @@ fn workflow_export_writes_a_playwright_test_or_nothing() {
     assert!(!none.exists());
 }
 
-/// `--viewport` is the window of the page: its scripts, dumps and screenshots.
 #[test]
 fn a_replay_scrolls_as_far_as_the_recording() {
     let dir = tempfile::tempdir().unwrap_or_else(|e| panic!("{e}"));
@@ -655,6 +654,7 @@ fn a_replay_scrolls_as_far_as_the_recording() {
     assert!(out.contains("moved 50 times"), "{out}{err}");
 }
 
+/// `--viewport` is the window of the page: its scripts, dumps and screenshots.
 #[test]
 fn the_viewport_is_the_window_of_the_page() {
     let rec = file(
@@ -678,4 +678,69 @@ fn the_viewport_is_the_window_of_the_page() {
     let (code, _, err) = run(&[&page[..], &["0x5"]].concat());
     assert_eq!(code, 2);
     assert!(err.contains("1 to 16384 px"), "{err}");
+}
+
+/// What a page takes away out of view is there when the whole page is read, a list fills the
+/// window, and a feed without an end ends.
+#[test]
+fn a_whole_page_is_read_at_once() {
+    let hides = "<!doctype html><title>t</title><style>body{margin:0}section{height:2000px}</style>\
+         <section><p>first part</p></section><section><p>second part</p></section><section><p>third part</p></section>\
+         <script>document.querySelectorAll('section').forEach((s)=>new IntersectionObserver(([e])=>{\
+         s.firstElementChild.style.display=e.isIntersecting?'':'none'}).observe(s))</script>";
+    let list = "<!doctype html><title>t</title><style>body{margin:0}#v{height:100vh;overflow:auto}p{margin:0;height:30px}</style>\
+         <div id=v><div id=c style='height:9000px'></div></div><script>const draw=()=>{const a=Math.floor(v.scrollTop/30),n=Math.min(Math.ceil(v.clientHeight/30),300-a);\
+         c.innerHTML=Array.from({length:n},(_,i)=>`<p>row ${a+i}.</p>`).join('')};new ResizeObserver(draw).observe(v);v.onscroll=draw;draw()</script>";
+    let endless = "<!doctype html><title>t</title><div id=l></div><div id=s style='height:10px'></div><script>let n=0;\
+         setInterval(()=>{if(s.getBoundingClientRect().top<innerHeight+200)for(let i=0;i<20;i++){const p=document.createElement('p');p.textContent=`item ${++n}.`;l.append(p)}},50)</script>";
+    let dir = tempfile::tempdir().unwrap_or_else(|e| panic!("{e}"));
+    let read = |name: &str, body: &str, more: &[&str]| {
+        let page = dir.path().join(name);
+        std::fs::write(&page, body).unwrap_or_else(|e| panic!("{e}"));
+        let page = page.to_string_lossy();
+        let view = [
+            "fetch",
+            &page,
+            "--dump",
+            "markdown",
+            "--whole-page",
+            "--budget",
+            "100000",
+        ];
+        let (code, out, err) = run(&[&view[..], more].concat());
+        assert_eq!(code, 0, "{err}");
+        out
+    };
+    let png = dir.path().join("a.png");
+    let out = read(
+        "hides.html",
+        hides,
+        &[
+            "--viewport",
+            "800x600",
+            "--screenshot",
+            &png.to_string_lossy(),
+        ],
+    );
+    for part in ["first part", "second part", "third part"] {
+        assert!(out.contains(part), "{out}");
+    }
+    // The picture has the size the caller asked for.
+    let bytes = std::fs::read(&png).unwrap_or_else(|e| panic!("{e}"));
+    let side =
+        |at: usize| u32::from_be_bytes([bytes[at], bytes[at + 1], bytes[at + 2], bytes[at + 3]]);
+    assert_eq!((side(16), side(20)), (800, 600));
+    let out = read("list.html", list, &[]);
+    assert_eq!(out.matches("row ").count(), 300, "{out}");
+    // Recorded and read again: the same steps, the same text.
+    let rec = dir.path().join("endless.rec.json");
+    let rec = rec.to_string_lossy();
+    let live = read(
+        "endless.html",
+        endless,
+        &["--timeout", "20s", "--record", &rec],
+    );
+    assert!(live.contains("item 20."), "{live}");
+    let again = read("endless.html", endless, &["--replay", &rec]);
+    assert_eq!(live, again);
 }

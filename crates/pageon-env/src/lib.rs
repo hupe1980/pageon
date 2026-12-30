@@ -503,7 +503,7 @@ pub trait Env {
     }
 
     /// The steps of the recording that this environment serves, if it does.
-    fn recorded_steps(&self) -> Option<usize> {
+    fn recorded_steps(&self) -> Option<&[Step]> {
         self.wraps().and_then(Env::recorded_steps)
     }
 }
@@ -588,7 +588,7 @@ impl<E: Env + ?Sized> Env for Box<E> {
         (**self).profile()
     }
 
-    fn recorded_steps(&self) -> Option<usize> {
+    fn recorded_steps(&self) -> Option<&[Step]> {
         (**self).recorded_steps()
     }
 }
@@ -654,7 +654,7 @@ impl<E: Env + ?Sized> Env for &E {
         (**self).profile()
     }
 
-    fn recorded_steps(&self) -> Option<usize> {
+    fn recorded_steps(&self) -> Option<&[Step]> {
         (**self).recorded_steps()
     }
 }
