@@ -526,6 +526,7 @@ fn queue(cx: &Cx<'_, '_, '_>, req: FetchRequest, done: Done) {
         realm: cx.realm.id,
         req,
         arrived: false,
+        again: false,
         answer,
         done,
     });

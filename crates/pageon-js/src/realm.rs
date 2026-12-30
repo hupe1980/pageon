@@ -1149,6 +1149,8 @@ pub struct Pending {
     pub req: pageon_net::FetchRequest,
     /// It was sent and its answer came: the answer is waiting in the network state.
     pub arrived: bool,
+    /// It failed, as one to the same address did just before ([`Shared::failed`]).
+    pub again: bool,
     /// The answer.
     pub answer: Option<Result<pageon_net::Fetched, pageon_net::FetchError>>,
     /// The completion.
@@ -1163,6 +1165,12 @@ pub enum Parked {
     /// An inserted script or `<link>`: run when its body comes.
     Script(crate::modules::ScriptJob),
 }
+
+/// The longest the answer to a request that keeps failing is held back ([`Shared::failed`]).
+const MAX_RETRY_MS: u32 = 255;
+
+/// Addresses counted in [`Shared::failures`], at most.
+const MAX_FAILURES: usize = 1000;
 
 /// Page-wide state: the virtual clock, the timer queue, the RNG and the errors.
 #[derive(Debug, Default)]
@@ -1195,6 +1203,8 @@ pub struct Shared {
     pub in_order: std::collections::VecDeque<(usize, NodeId)>,
     /// Scripts of `in_order` whose turn has not come, run again when one before them is done.
     pub held: Vec<crate::modules::ScriptJob>,
+    /// How often in a row requests to an address (method, URL without its query) failed.
+    pub failures: HashMap<String, u32>,
     /// URLs reported as still loading when the page settled (each once).
     pub stragglers: std::collections::HashSet<String>,
     /// Virtual time in ms since the Unix epoch.
@@ -1316,6 +1326,24 @@ impl Shared {
     pub fn post(&mut self, m: Mail) {
         let due = self.stamp(0.0);
         self.mail.insert(due, m);
+    }
+
+    /// How much later (ms) the answer to `req` comes for the page, when requests to its
+    /// address keep failing: 0 for the first, then 1, 3, 7 … up to `MAX_RETRY_MS`. A page
+    /// that asks again at each failure would otherwise do so a thousand times in a step.
+    pub fn failed(&mut self, req: &pageon_net::FetchRequest, failed: bool) -> f64 {
+        let address = format!("{} {}", req.method, &req.url[..url::Position::AfterPath]);
+        if !failed {
+            self.failures.remove(&address);
+            return 0.0;
+        }
+        if self.failures.len() >= MAX_FAILURES {
+            self.failures.clear();
+        }
+        let before = self.failures.entry(address).or_default();
+        let ms = (1_u32 << (*before).min(16)) - 1;
+        *before += 1;
+        f64::from(ms.min(MAX_RETRY_MS))
     }
 
     /// How many of `mail` are answers from the network.
@@ -1856,5 +1884,32 @@ impl State {
         } else {
             self.popups_more += 1;
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::Shared;
+
+    #[test]
+    fn failures_in_a_row_come_later_each_time() {
+        let req = |url: &str| {
+            let url = url::Url::parse(url).unwrap_or_else(|e| panic!("{e}"));
+            pageon_net::FetchRequest::navigate(url)
+        };
+        let mut s = Shared::default();
+        let later: Vec<f64> = (0..11)
+            .map(|i| s.failed(&req(&format!("https://a.test/list?try={i}")), true))
+            .collect();
+        let want = [0, 1, 3, 7, 15, 31, 63, 127, 255, 255, 255].map(f64::from);
+        assert_eq!(later, want);
+        assert_eq!(s.failed(&req("https://a.test/other"), true), 0.0);
+        // It works again: the next failure is a first one.
+        assert_eq!(s.failed(&req("https://a.test/list"), false), 0.0);
+        assert_eq!(s.failed(&req("https://a.test/list"), true), 0.0);
+        for i in 0..5000 {
+            s.failed(&req(&format!("https://a.test/{i}")), true);
+        }
+        assert!(s.failures.len() <= super::MAX_FAILURES);
     }
 }

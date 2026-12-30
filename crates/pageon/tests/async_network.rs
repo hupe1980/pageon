@@ -335,3 +335,45 @@ fn frames_past_the_limit_are_not_requested_ahead() {
     let (text, _) = fetch(PAGE, &["--dump", "requests"]);
     assert_eq!(text.matches(" frame http").count(), 16, "{text}");
 }
+
+/// Without a limit a page that asks again at each refusal does so a thousand times in a step.
+#[test]
+fn a_page_that_retries_a_refused_request_tries_a_few_times() {
+    const PAGE: &str = "<p id=endless></p><p id=patient></p><p id=other></p><script>\
+         let n = 0;\
+         const again = () => fetch('http://10.0.0.1/list?try=' + n)\
+           .catch(() => { endless.textContent = 'tried ' + ++n + ' times'; again(); });\
+         again();\
+         const four = (left) => fetch('http://10.0.0.1/four')\
+           .catch(() => left ? four(left - 1) : patient.textContent = 'gave up');\
+         four(3);\
+         let t = performance.now(), slow = 0;\
+         Promise.all([...Array(40)].map((_, i) => fetch('http://10.0.0.1/' + i).catch(() => {\
+           slow = Math.max(slow, performance.now() - t) }))).then(() => {\
+           other.textContent = slow < 20 ? 'others at once' : 'others late ' + slow });\
+         </script>";
+    let dir = tempfile::tempdir().unwrap_or_else(|e| panic!("{e}"));
+    let rec = dir.path().join("rec.json");
+    let rec = rec.to_string_lossy().into_owned();
+    let origin = serve(PAGE);
+    let run = |mode: &str| {
+        let out = Command::new(env!("CARGO_BIN_EXE_pageon"))
+            .args(["fetch", &origin, "--local", mode, &rec])
+            .output()
+            .unwrap_or_else(|e| panic!("{e}"));
+        let told = String::from_utf8_lossy(&out.stderr);
+        assert!(out.status.success(), "{told}");
+        String::from_utf8_lossy(&out.stdout).into_owned()
+    };
+    let text = run("--record");
+    assert_eq!(text, run("--replay"));
+    let tried = text
+        .split("tried ")
+        .nth(1)
+        .and_then(|t| t.split(' ').next())
+        .and_then(|n| n.parse::<u32>().ok())
+        .unwrap_or_else(|| panic!("{text}"));
+    assert!((8..=16).contains(&tried), "tried {tried} times");
+    assert!(text.contains("gave up"), "{text}");
+    assert!(text.contains("others at once"), "{text}");
+}

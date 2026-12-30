@@ -126,6 +126,7 @@ All notable changes to this project are documented here. The format follows
 
 ### Fixed
 
+- A page that asks again each time a request is refused no longer does so a thousand times in a step. When one address keeps failing, each failure comes later on the page's clock, without real waiting. A recorded tiktok.com takes 1 s of processor time instead of 17 s.
 - What is around a slot is no longer `:hover` or `:active` when the slot with the hovered or pressed element has left.
 - `IntersectionObserver` and `ResizeObserver` hear of a window that gets another size, in frames too. Before, only a page with a `resize` listener or another change noticed, so lazy sections stayed away and charts kept their size after a `resize`.
 - An observer that a page makes in its own callback hears of its target in the next frame, as in browsers, and sizes are told before visibility. Floating widgets that do so ran up to 100 times a frame; a step on notion.com takes 3 s instead of 9 s.

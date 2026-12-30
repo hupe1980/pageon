@@ -386,8 +386,11 @@ impl Engine {
                     break;
                 };
                 let due = key.0 as f64 / 1000.0;
-                // An answer that is here runs in this window, whenever it is due.
-                if due > deadline && !mail {
+                // An answer that is here runs in this window, whenever it is due. That a retry
+                // failed again is left for the next step: the page would only try once more.
+                let again =
+                    matches!(sh.mail.get(&key), Some(crate::realm::Mail::Answer(p)) if p.again);
+                if due > deadline && (!mail || again) {
                     break;
                 }
                 sh.now = sh.now.max(due.min(deadline));
@@ -579,7 +582,8 @@ impl Engine {
     }
 
     /// Sends one script request, or takes the answer that came for it. An answer is a task: an
-    /// immediate one is due in 1 ms, as none is faster in a browser.
+    /// immediate one is due in 1 ms, as none is faster in a browser; one more failure of the same
+    /// address takes longer.
     pub(super) fn send(&mut self, mut p: crate::realm::Pending, env: &dyn pageon_env::Env) {
         let Some(realm) = self.realm(p.realm).cloned() else {
             return;
@@ -600,7 +604,9 @@ impl Engine {
             }
         }
         let mut sh = self.shared.borrow_mut();
-        let due = sh.stamp(if p.arrived { 0.0 } else { 1.0 });
+        let later = sh.failed(&p.req, matches!(p.answer, Some(Err(_))));
+        p.again = later > 0.0;
+        let due = sh.stamp(later + if p.arrived { 0.0 } else { 1.0 });
         sh.mail.insert(due, crate::realm::Mail::Answer(Box::new(p)));
     }
 
