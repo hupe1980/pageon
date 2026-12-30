@@ -110,7 +110,7 @@ The interval for Playwright MCP includes zero, so this study establishes neither
 
 The token ratios are medians of per-page ratios on 11 separate, untruncated captures of real pages.
 
-Invalid actions are the fraction of turns with an unparseable reply or an unresolved target. Of 211 such turns for full views, 56 had invalid replies and 155 failed during target resolution. Three tasks accounted for 90 of those lookup failures. The command set lacks drag and direct coordinate actions. All tasks remain in the denominator.
+Invalid actions are the share of turns with an unreadable reply or a target that was not found. For full views these were 211 turns: 56 unreadable replies and 155 targets not found, 90 of them in three tasks. The command set has no drag and no coordinates; tasks that need them still count.
 
 ### Run a new comparison
 

@@ -32,7 +32,7 @@ decide what an agent sees and what a page can do, and reuses proven components f
 | `pageon-layout` | pageon's box tree laid out with Taffy and Parley on bundled fonts, visibility, cover, hit-testing, paint |
 | `pageon-ax` | Roles (HTML-AAM, ARIA), names (AccName 1.2), states |
 | `pageon-agent` | The `ax` view: refs, quoting, marks, budgets, diffs |
-| `pageon-net` | Fetch, CORS, cookies (RFC 6265bis, PSL, CHIPS), storage, the session's HTTP cache and compiled scripts, preconnect hints, preloads sent side by side, HTTPS-Upgrades, the egress policy, the request log |
+| `pageon-net` | Fetch, CORS, cookies (RFC 6265bis, PSL, CHIPS), storage, IndexedDB, content security policies, the session's HTTP cache and compiled scripts, preconnect hints, preloads sent side by side, HTTPS-Upgrades, the egress policy, the request log |
 | `pageon-pdf` | PDFs read in the content process: content streams, fonts to Unicode, tagged reading order, columns, hidden text, bounded per page |
 | `pageon-dom` | The document model, parsing and serialization |
 | `pageon-env` | The single seam for network, clock and randomness: live, recorded, replayed; the persistent HTTP cache |
@@ -50,12 +50,9 @@ decide what an agent sees and what a page can do, and reuses proven components f
 - **A JavaScript tier that fits one thread.** V8 compiles on the page's own thread, so pageon
   stops at Maglev, the mid-tier optimizer. Long numeric loops run up to 15 % slower than with
   TurboFan, the top tier.
-- **Layout that keeps up with scripts.** Pages that change themselves and measure in a loop
-  lay out only what changed: unchanged subtrees, shaped text and layout results carry over
-  between layouts. A stylesheet change restyles only the elements its rules can reach; a changed
-  `@keyframes` restyles the page. The agent's views read that same layout, so a page is laid out
-  once, and they share one capture of the page until it changes. Tests compare each step with a
-  fresh layout.
+- **Layout that keeps up with scripts.** After a change, pageon restyles and lays out only what
+  the change can reach. The agent's views read that same layout, so a page is laid out once. Tests
+  compare each step with a fresh layout.
 - **Safety in code, not in prompts.** Policy, secrets and approvals live in the broker, outside
   the page process and outside the model.
 - **Bindings from standards.** The DOM surface is generated from the specifications' WebIDL;

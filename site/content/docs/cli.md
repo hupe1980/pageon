@@ -44,7 +44,7 @@ pageon close
 | `open URL` | Load a page; starts the session with the [shared options](#options-shared-by-fetch-open-replay-mcp-cdp-and-workflow-run) given here, plus `--idle` (default 30 minutes, `0` never), `--detail`, `--ui` or `--approve` for the [viewer](@/docs/viewer.md), and `--sign-in FILE` ([sign-ins that renew](@/docs/workflows.md#sign-ins-that-renew)) |
 | `click`, `type REF TEXT [--submit]`, `press`, `select`, `paste`, `hover`, `drag`, `scroll`, `wait`, `back`, `forward`, `upload` | [Actions](@/docs/actions.md) on refs. `scroll` and `paste` name theirs with `--ref`: `pageon scroll down --pixels 300 --ref e5` |
 | `do STEP…` | [Several steps](@/docs/actions.md#several-steps-in-one-call) in one call: `pageon do 'type e3 "Ada"' 'click e5'` |
-| `observe [--full]` · `view [ax\|markdown\|text\|data\|requests\|errors\|console]` · `find WORDS [--under HEADING] [--limit N]` · `extract SCHEMA` | Read the page, [search one section](@/docs/views.md#finding-elements) or [extract records](@/docs/extract.md) |
+| `observe [--full]` · `view [ax\|markdown\|text\|data\|requests\|errors\|console] [--from N] [--links] [--whole-page] [--hidden]` · `find WORDS [--under HEADING] [--limit N]` · `extract SCHEMA` | Read the page, [search one section](@/docs/views.md#finding-elements) or [extract records](@/docs/extract.md) |
 | `screenshot FILE [--marks] [--mask] [--full-page] [--ref REF]` | Pixels to a file; notes on stdout |
 | `tabs`, `reset [STEP]`, `lookahead ACTION…`, `call NAME JSON`, `takeover REASON` | Tabs, [reset and lookahead](@/docs/lookahead.md), [page tools](@/docs/webmcp.md), a person's help |
 | `usage [--json]` | Session totals and ceilings |
@@ -106,7 +106,7 @@ Stdout holds one JSON object and a newline; diagnostics go to stderr. A successf
 
 Check the process exit code even if the response contains page text. A loaded HTTP error page stays available in the session. Its status is in `outcome.http_status` on `open` and `http_status` on `fetch`. A site refusal (exit 6) takes priority over an HTTP error (exit 4). Failed expectations exit 8 and return the evidence.
 
-On exit 6, read `refusal.kind` and `error.guidance`. For a challenge that a person will handle, run `pageon takeover "Review challenge"` in the same session; a `fetch` has already closed its tab. See [refusal handling](@/docs/identity.md#handling-a-refusal). A [challenge widget](@/docs/identity.md#challenge-widgets) on an ordinary page shows as `outcome.challenge`. After `pageon takeover`, the reply's `challenge` line says `challenge cleared`, `challenge still present` or the refusal the site still serves.
+On exit 6, read `refusal.kind` and `error.guidance` ([refusals](@/docs/identity.md#handling-a-refusal)). If a person can clear a challenge, run `pageon takeover "Review challenge"` in the same session; its `challenge` line says what became of it. A `fetch` has no tab left for that. A [challenge widget](@/docs/identity.md#challenge-widgets) on an ordinary page is in `outcome.challenge`.
 
 Help, version and usage errors stay plain text. `audit` and `bench` have JSON reports of their own.
 
@@ -138,7 +138,7 @@ content. Use `pageon view errors` for script locations. In `(onclick of button e
 
 ## Dialogs and password fields
 
-`pageon click e2 --dialog accept` answers confirmations for that action. Use `--dialog Ada` for a prompt. The text (at most 4,096 bytes) appears in the result and the recording, so never put a secret in it. `type`, `press`, `select`, `paste` and `call` take the option too. Without it dialogs are dismissed; `--dialogs accept` on `open` changes that for the session. Password entry requires a [named secret](@/docs/secrets.md).
+Dialogs are dismissed unless you say otherwise. `pageon click e2 --dialog accept` accepts for that action, `--dialog Ada` answers a prompt; `type`, `press`, `select`, `paste` and `call` take it too. `--dialogs accept` on `open` changes the default. The text is recorded, so never put a secret in it. Passwords need a [named secret](@/docs/secrets.md).
 
 ## fetch
 
@@ -174,8 +174,8 @@ Screenshot options: `--screenshot FILE` (`.png`, `.jpg`), `--full-page`, `--mark
 
 | Command | Its own options |
 | --- | --- |
-| `fetch` | `--dump`, `--extract SCHEMA` ([records](@/docs/extract.md#extract-with-a-schema) instead of a dump), `--act`, `--expect`, `--prefer-markdown`, `--whole-page` (with `--dump markdown`: scrolled through and read in a window 16,384 px high, so what loads or shows only in view is there, with navigation, header, footer and asides), `--hidden` (with `--dump markdown`: also [what the page does not show](@/docs/views.md#what-the-page-hides)), `--approve`, screenshot options |
-| `replay` | `--to N`, `--live`, `--approve`, `--trace FILE`, `--report` (what each step cost) |
+| `fetch` | `--local`, `--json`, `--dump`, `--from N` (the next [part](@/docs/views.md#long-pages) of Markdown or text), `--extract SCHEMA` ([records](@/docs/extract.md#extract-with-a-schema) instead of a dump), `--act`, `--expect`, `--prefer-markdown`, `--whole-page` (with `--dump markdown`: scrolled through and read in a window 16,384 px high, so what loads or shows only in view is there, with navigation, header, footer and asides), `--hidden` (with `--dump markdown`: also [what the page does not show](@/docs/views.md#what-the-page-hides)), `--approve`, screenshot options |
+| `replay` | `--to N` (stop there and print the page, as `--dump` says), `--live`, `--approve`, `--trace FILE`, `--report` (what each step cost) |
 | `mcp` | `--local ADDRESS`, `--http [PORT]`, `--allow-origin`, `--otlp URL`, `--detail full\|compact`, `--allow-javascript-exec`, `--tools SET` ([tool groups](@/docs/mcp.md#tools)), `--crawl-dir DIR`, `--crawl-identity FILE`, `--ui`, `--approve` (viewer) or `--approve=client` ([the MCP client asks](@/docs/security.md#in-the-mcp-client)), `--sign-in FILE` |
 | `workflow run` | `--param NAME=VALUE`, `--approve` |
 | `workflow export` | `-o FILE` (default stdout); `-` reads the workflow from stdin |
@@ -215,11 +215,11 @@ pageon crawl https://docs.example/ --external --warc         # linked sites one 
 pageon crawl https://shop.example/ --extract @schema.json    # records of every page in data.jsonl
 ```
 
-Saves one site as Markdown, politely and within limits (`--limit` 100, `--depth` 3, `--time 10m`). Crawls respect robots.txt unless you pass `--robots ignore`, and identify as `pageon-crawler`. A crawl signs in nowhere: options for sign-ins, identity profiles and dialogs do not exist here. `--query WORDS` visits the most relevant pages first and orders the index. `--external` also saves linked pages of other sites (one hop, each with its own robots.txt). `--warc` writes a WARC/1.1 archive under `warc/`. `--extract SCHEMA` writes [records](@/docs/crawl.md#extract-records) to `data.jsonl`. Progress goes to stderr, then the summary line goes to stdout (`--json`: the summary object). When the site refused pages, the ways forward follow on stderr. See [Crawl a site](@/docs/crawl.md).
+Saves one site as Markdown, within limits (`--limit` 100, `--depth` 3, `--time 10m`), as `pageon-crawler` and by robots.txt unless you pass `--robots ignore`. It signs in nowhere. Progress goes to stderr, the summary line (`--json`: an object) to stdout. All options: [Crawl a site](@/docs/crawl.md).
 
 ## Options shared by fetch, open, replay, mcp, cdp and workflow run
 
-`audit` takes them too, `bench` after `--`, and `crawl` those for the network, the sandbox and `--record`. `--budget` is for `fetch`, `open` and `mcp`. The `--help` of a command lists what it takes.
+`audit` takes them too, `bench` after `--`, and `crawl` those for the network, the sandbox and `--record`. `--budget` is for `fetch`, `open` and `mcp`. `replay` takes neither `--viewport` nor `--dialogs`: the recording sets both. The `--help` of a command lists what it takes.
 
 | Option | |
 | --- | --- |
@@ -242,7 +242,7 @@ Saves one site as Markdown, politely and within limits (`--limit` 100, `--depth`
 | `--private-network loopback` | Allow localhost and literal loopback IPs. Combine with `--origin` to restrict the port. |
 | `--private-network allow` | Also allow private and link-local addresses. The default is `deny`. |
 | `--allow-files` | Let agents, recordings and workflows open `file:` pages (`open`, `mcp`, `cdp`, `bidi`, `replay --live` and `workflow run` refuse them by default) |
-| `--state-dir DIR` | Keep the HTTP cache in this directory across runs: revisits reuse fresh responses and validate stale ones (`304`). Readable by you only; one cache per profile; ignored by replays. Entries are partitioned by site as in Chrome. A response with `No-Vary-Search` also serves links that differ only in the parameters it names, such as `utm_source` |
+| `--state-dir DIR` | Keep the HTTP cache in this directory across runs: revisits reuse fresh responses and validate stale ones (`304`). Readable by you only; one cache per profile; ignored by replays |
 | `--proxy URL` | Send requests, WebSockets and event streams through a proxy: `http://`, `https://`, `socks5://` (pageon resolves and vets names) or `socks5h://` (the proxy resolves); credentials go in the URL. `HTTP_PROXY`, `HTTPS_PROXY`, `ALL_PROXY` and `NO_PROXY` apply otherwise. |
 | `SSL_CERT_FILE` (environment) | A PEM bundle to trust instead of the bundled Mozilla roots, for example a corporate CA. The system keychain is not used |
 | `--identity FILE` · `--signature-tag TAG` | Sign every request, with a tag ([identity](@/docs/identity.md)). `crawl` takes a crawler identity (`identity new --crawler`) |

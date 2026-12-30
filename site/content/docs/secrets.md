@@ -34,9 +34,8 @@ Typing or pasting a literal password returns `password_requires_secret` and leav
   caught; see the
   [threat model](https://docs.rs/pageon/latest/pageon/threat_model/) (P-07).
 - **Refused at egress.** If a page tries to send the secret to any origin outside its binding,
-  the request is refused. The check covers the raw value and its common encodings
-  (URL-encoded, form-encoded, JSON-escaped, base64) in URLs and bodies up to 1 MiB; header
-  values are checked as typed. Requests that
+  the request is refused. The check finds the raw value and its base64 form in URLs, headers and
+  bodies, and the URL-encoded, form-encoded and JSON-escaped forms in URLs and in bodies up to 1 MiB. Requests that
   carry it to its own origin are labelled `secret:shop` for the [guard](@/docs/security.md#guard).
 
 A session with a secret or passkeys carries your identity, so [a page's own writes](@/docs/security.md#page-writes) are held too: they need the same grant and approval as the agent's.

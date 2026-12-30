@@ -6,220 +6,120 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.16.0] - 2026-12-30
+
+### Highlights
+
+- **Frames work.** An agent can sign in or pay in a frame, `back` returns it to its page, and nodes move between a page and its frames.
+- **Several steps in one call.** `browser_act`, `pageon do` and `tab.act([…])` fill a whole form and stop at the first surprise.
+- **Shorter views.** An open menu or dialog costs its own lines, and a diff is against the view that makes it shortest.
+- **Whole pages.** `--whole-page` reads what a page hides off screen, and long pages come in parts that say how to read on.
+- **`npm install pageon` brings the browser.** `npx -y pageon mcp` starts the MCP server.
+- **Pages keep their rules.** `Content-Security-Policy` and `integrity` apply as in Chrome.
+- **Faster.** Recorded on the same machine: stripe.com 0.7 s instead of 1.8 s, reddit.com 2.4 s of processor time instead of 12.4 s.
+
+### Breaking changes
+
+- `jsonld` of `view data` is `structured`: JSON-LD, then microdata. `omitted` counts it by that name.
+- Markdown over the budget ends where the next part begins, in place of the start and the end around a gap. `view text` respects the budget.
+- An unknown argument of an MCP tool is an `isError` reply that names the arguments the tool takes.
+- `back` without an earlier page is the error `no_history`, and a click beyond the window is `outside_window`.
+- `crawl` has no options for sign-ins, identity and dialogs, and `audit`, `cdp`, `replay` and `workflow run` have no `--budget`. They had no effect there.
+- `replay` refuses `--viewport` and `--dialogs`: the recording sets both. `pageon open --approve=client` is refused: a named session has no client to ask.
+- Rust: a document has its window, so `layout`, `capture`, `ax`, `markdown`, `boxes` and `view` take no viewport.
+- Rust: `Env::recorded_steps` gives the steps, `Exchange::ms` is an `Option<u64>`, `Dom::adopted` gives `Arc<str>`, `StreamKind::WebSocket` has no fields, `PasskeyCall::Create` has no `client_data_hash`, and `Page::defined` and `LayoutOptions::defined` must be sorted.
+- Rust: `Session::set_storage_state` and `Sandbox::set_storage_state` say what they could not read.
+
 ### Security
 
-- The sandbox is procage 0.17.1. On Linux, a hijacked page process can no longer end your other processes, and where it runs in namespaces of its own (tier T1) it cannot change the permissions of your files.
-- The `Content-Security-Policy` of a page applies as in Chrome, from the header and from `<meta>`: to scripts, handlers, `eval`, WebAssembly, requests, frames, workers, forms and `<base>`. Before, a script injected into a page of a site that forbids it ran.
+- The sandbox is procage 0.17.1. On Linux, a hijacked page process can no longer end your other processes, and in tier T1 it cannot change the permissions of your files.
+- The `Content-Security-Policy` of a page applies as in Chrome, from the header and from `<meta>`. Before, a script injected into a page of a site that forbids it ran.
 - A script that is not what its `integrity` attribute says does not run.
-- A typed secret no longer leaves its site as a WebSocket subprotocol or in a close reason. Subprotocols pass the same checks as every request header.
-- A `POST` whose address names an operation or a method (`?query=`, `?id=`, `?_method=DELETE`) is a write. Before, it could pass as a read and leave without a decision.
-- A proxy variable that cannot be read fails the request. Before, it was ignored and the request went direct.
-- Cookies that a WebSocket or EventSource handshake sets are kept, the `HttpOnly` ones in the broker only, and recordings hold them redacted.
-- What a guard, an approver or a refusal shows holds `secret://name` in place of the secret in every encoding.
-- After a person signed in during a takeover, the session counts as theirs: writes of its pages are held.
+- A typed secret no longer leaves its site as a WebSocket subprotocol or in a close reason, and what a guard, an approver, a refusal or the history shows holds `secret://name` in its place.
+- A `POST` whose address names an operation or a method (`?query=`, `?_method=DELETE`) is a write. Before, it could leave without a decision.
+- After a person signed in during a takeover, writes of the session's pages are held.
+- A proxy variable that cannot be read fails the request. Before, the request went direct.
+- `HttpOnly` cookies of a WebSocket or EventSource handshake stay in the broker, and recordings hold them redacted.
+- A frame below another site has its own storage for each site around it, and a worker of a sandboxed frame an opaque origin.
 - `fetch` with `mode: 'no-cors'` sends only headers that a form could send.
 - `browser_crawl` refuses host names that would write outside `--crawl-dir`.
-- PDF: a small file with nested forms or a large character map can no longer keep the reader busy, and text that is transparent, clipped away or covered is not given as visible.
-- A frame below another site has its own `localStorage`, `sessionStorage` and IndexedDB for each site around it, as in Chrome. Before, a widget saw the same storage on every site and could recognise the visitor.
-- A worker made by a sandboxed frame has an opaque origin too. Before, its requests could carry `SameSite` cookies.
+- PDF: nested forms and large character maps no longer keep the reader busy, and text that is transparent or clipped away is not given as visible.
 
 ### Added
 
-- PDF viewers that draw on a canvas are read. The transparent words they lay over the drawing are `drawn-text` in the agent view and part of Markdown and plain text. Transparent text over a blank canvas stays `hidden-text`.
-- `browser_act`, `pageon do STEP…` and `tab.act([...])` in Python and TypeScript: up to 16 steps in one call, e.g. a whole form. The run ends at a failed step, a refused request, an invalid form or a new page, and says what did not run.
-- An expectation that does not hold yet gets up to 5 s of page time. `wait` with an expectation ends as soon as it holds.
-- `type` fills date, time, month, week and date-and-time fields, and the view shows their value. Text of another format is the error `malformed_value` with an example.
-- A page longer than the budget is read in parts: the last line of a part, `@more 62 % of the text is left: --from 15204`, says how to read on. For Markdown and text, in the CLI, MCP, Python and TypeScript.
-- The first view of a site whose writes are held or approved one by one says so in a line, `@writes …`.
-- `document.modelContext.waitForToolsUntil`, as in Chrome 160.
-- `npm install pageon` brings the browser, in a package for each platform and without an install script. `npx -y pageon mcp` starts the MCP server.
-- Python and TypeScript: `browser.tools()` gives a model the browser in any SDK, as name, description, JSON Schema and a function.
-- Python and TypeScript: `stderr="ignore"` keeps the browser's messages out of yours.
-- A window size for each tab: `--viewport 390x844` on every command with a session, `viewport` in Python and TypeScript, and the step `resize 390x844` on an open page. Scripts, media queries, views, clicks and screenshots use it, tabs the page opens have it, and a view names it when it is not 1280×720.
-- CDP: `Page.setBypassCSP` (Puppeteer's `setBypassCSP`) loads documents without their policy. Before, it reported success and did nothing.
-- Rust: `LoadOptions::bypass_csp` and `PageErrorKind::Policy`.
-- `resizeTo`, `resizeBy`, `moveTo` and `moveBy` exist and do nothing, as in a tab of Chrome.
-- Rust: `MarkdownOptions::from`, `Dump::TextPart` and `Surface::TypeScript`.
-- Rust: `LoadOptions::viewport`, `Action::Resize`, `Document::set_window`, and `Viewport` is parsed from and printed as `390x844`.
-- A link, a form, `location` or a new `src` or `srcdoc` sends a frame to another page, so an agent can sign in or pay in a frame. The outcome says `frame "…" went to "…"`. Before, it ended as "navigating a frame … is not supported".
-- Frames with `data:` and `blob:` addresses load, and a file at the address of a frame is a download.
-- `<meta http-equiv="refresh">` is followed when it is due while the page settles.
-- CDP and BiDi: `Page.navigate` and `browsingContext.navigate` work on frames, and clients are told of frames that appear, change or go within a page.
-- Rust: `Outcome::frames`.
-- `view data` also reads microdata (`itemscope`, `itemprop`), which one website in five uses, in the form of JSON-LD. `data:` in the header and `prices_not_shown` count it too.
-- Buttons with `command` and `commandfor` open and close dialogs and popovers, and the page gets the `command` event. Before, a click on them did nothing.
-- `<dialog>`: `requestClose`, `closedby`, `beforetoggle` and `toggle`.
-- The view says `expanded` for a button that opens a popover or a dialog.
-- `setPointerCapture`, `releasePointerCapture` and `hasPointerCapture`: sliders and carousels that capture the pointer can be dragged.
-- `document.open`, `write`, `writeln` and `close` work after the page has loaded, as pages use them to fill an empty frame. Before, they threw.
-- `getHTML`, `setHTMLUnsafe`, `Document.parseHTMLUnsafe`, `Element.part`, `StorageEvent`, `CompositionEvent`, `navigator.maxTouchPoints`, `crossOriginIsolated`, `print`, `stop` and `currentSrc`.
-- XPath 1.0: `document.evaluate`, `createExpression`, `XPathEvaluator` and `XPathResult`, `xpath` locators in Playwright, Puppeteer and BiDi, and `XPath` in `pageon-dom`.
-- Images finish loading for scripts, without a request: `load` and `error` fire, and `complete`, `naturalWidth`, `naturalHeight` and `decode()` answer. Before, a page that showed something once its picture was there never showed it.
-- `caches` (`Cache`, `CacheStorage`) in memory, as long as the document lives. Discord waited for it without end.
-- `cssRules`, `insertRule` and `deleteRule` of `@media`, `@supports`, `@container`, `@layer` and `@keyframes` rules, at any depth, and the interface of each kind of rule. CSS-in-JS libraries (Stitches) build their styles with them.
-- Customized built-in elements: `customElements.define(name, class, {extends: 'a'})`, `<a is="…">` and `createElement('a', {is})`.
-- Synchronous `XMLHttpRequest`, and `importScripts` at any time in a worker's life, as Outlook uses it. One task waits for at most 500 answers, and waiting does not count to its time limit.
-- `new Audio()` and `style['background-image']`.
-- A module worker from a `blob:` address starts when `worker-src` allows it. Before, `script-src` had to allow it too.
-- `insertRule` refuses text that is no rule, and closes a block that is left open.
-- Nodes move between a page and its frames of the same origin, with their listeners and values, and `adoptedCallback` runs. Before, it was an error, so chat widgets such as Intercom's did not start and Airbnb showed a third of its page.
-- Observers, `getComputedStyle`, ranges and XPath take nodes of a frame of the same origin.
-- An attribute answers as a node. `createAttribute`, `setAttributeNode`, `lookupNamespaceURI`, `lookupPrefix`, `isDefaultNamespace` and `DOMRect.toJSON`.
-- A page reads lists, forms, styles and storage of a frame of its origin by index and name. Before, `frame.document.forms[0]` was `undefined`.
-- A redirect that says `Content-Encoding: gzip` and has no body is followed. Before, the sign-in of Microsoft failed with it.
-- Web Crypto has what sign-in pages and password managers use: RSA-OAEP, RSA-PSS, RSASSA-PKCS1-v1_5, AES-CBC, AES-CTR, keys of 192 bits, PBKDF2, HKDF, ECDH, X25519, `deriveBits`, `deriveKey`, `wrapKey` and `unwrapKey`; AES-GCM takes nonces of any length and short tags. A replay sends the same bytes.
-- `BroadcastChannel` between frames, workers and tabs, `storage` events, `navigator.locks`, `cookieStore`, `navigator.storage` and the `QuotaExceededError` class. A sign-out in one of the agent's tabs reaches the others.
-- `--save-state` and `--state` hold the site's databases (IndexedDB) too, in Playwright's format: a sign-in with Firebase lasts. A warning names what the format has no place for.
-- `--save-state` works with `pageon mcp --http`.
-- "Export" buttons work: a file that a page makes itself and saves through a link with `download` (`blob:`, `data:`) is a download, with the name the page gives it. Before, the click ended in "the blob: scheme is not supported".
-- A page or PDF that a page makes and opens in a window or in its place (`window.open(URL.createObjectURL(…))`) opens.
-- Frames have a place in the history: after a link in a frame, `back` returns the frame to its page and leaves the page around it as it is. `history` and `navigation` work in frames, and a page that is loaded again has its frames where they were. Steps that frames make by themselves are skipped.
-- `window.navigation`, the Navigation API of all major browsers since January 2026. Pages that route with `navigate` and `intercept()` change in place. The agent's `back` and `forward` tell the page, which cannot cancel them.
-- Pages hear that they are left: `beforeunload`, `pagehide` and `visibilitychange` fire as in Chrome 160, also when a tab closes and for frames, so drafts that a page saves at the last moment are there when the agent returns and in the saved state. `unload` does not fire, as in Chrome.
-- An outcome says when the page left behind warned of unsaved changes.
-- The `formdata` and `pageshow` events, `FormDataEvent`, `PageTransitionEvent`, and the older `initMouseEvent`, `initUIEvent` and `initKeyboardEvent`.
-- A page that asks for the focus with `autofocus` gets it as it opens, with and without scripts, so the view names the field and `press` goes there. Frames of other sites cannot take it.
-- `document.activeElement` is the `<iframe>` when the focus is in a frame, also one of another site.
-- `CompressionStream` and `DecompressionStream` (`gzip`, `deflate`, `deflate-raw`, `brotli`), so pages can unpack their data. A document may unpack 512 MiB.
+- `browser_act`, `pageon do STEP…` and `tab.act([...])`: up to 16 steps in one call. The run ends at a failed step, a refused request, an invalid form or a new page, and says what did not run.
+- A window for each tab: `--viewport 390x844`, `viewport` in Python and TypeScript, and the step `resize 390x844`. A view names it when it is not 1280×720.
+- Long Markdown and text in parts: `@more 62 % of the text is left: --from 15204`.
+- An expectation that does not hold yet gets up to 5 s of page time, and `wait` ends as soon as it holds.
+- `type` fills date, time, month, week and date-and-time fields. Text of another format is the error `malformed_value` with an example.
+- The view says `expanded` for a button that opens a popover or dialog, `inert` for what a page made inert, `drawn-text` for words that a PDF viewer lays over its canvas, and `@writes …` for a site whose writes are held.
+- `view data` reads microdata too.
+- An outcome says where frames went, which requests failed or were refused, and when the page left behind warned of unsaved changes.
+- Files that a page makes itself (`blob:`, `data:`) are downloads, and pages and PDFs that it makes open.
+- `--save-state` holds databases (IndexedDB) in Playwright's format, is kept up to date after each action, and works with `pageon mcp --http`.
+- Python and TypeScript: `browser.tools()` gives a model the browser in any SDK, and `stderr="ignore"` keeps the browser's messages out of yours.
+- CDP and BiDi: navigation of frames, frames that come and go, `Page.setBypassCSP`, `xpath` locators, and window sizes that change the page.
+- BrowserGym: `dblclick`, `mouse_click`, `mouse_dblclick`, `mouse_move`, `keyboard_insert_text`, and `click` with a button and modifiers. A page opens in the window its task asks for.
+- Navigation: the Navigation API, `beforeunload`, `pagehide`, `pageshow`, `autofocus`, and `<meta http-equiv="refresh">` that is due while the page settles.
+- Scripts: XPath 1.0, `document.write` after the load, synchronous `XMLHttpRequest`, `importScripts`, customized built-in elements, attribute nodes, `CompressionStream`, `caches`, `BroadcastChannel`, `navigator.locks`, `cookieStore`, `new Audio()`, and `waitForToolsUntil` of WebMCP.
+- Interface: `command` and `commandfor` buttons, `requestClose` and `closedby` of dialogs, and pointer capture, so sliders and carousels can be dragged.
+- Web Crypto: RSA, AES-CBC, AES-CTR, PBKDF2, HKDF, ECDH, X25519 and key wrapping.
+- CSSOM: `cssRules`, `insertRule` and `deleteRule` at any depth.
+- Images finish loading for scripts, without a request: `load` fires and `naturalWidth` answers.
+- Rust: `Outcome::frames`, `Facts::pass`, `Action::Await`, `Action::Resize`, `LoadOptions::{viewport, bypass_csp}`, `Document::set_window`, `MarkdownOptions::from`, `Dump::TextPart`, `Surface::TypeScript`, `PageErrorKind::Policy`, `Session::storage_state_since`, `StateFile`, `McpOptions::state_file`, `Exchange::poll`, `Recorder::refused` and `verify::OpenPage` with its `Facts`.
 
 ### Changed
 
-- A change on a page with rules like `html:has(dialog[open]) .page` restyles what they name, not the whole document. A recorded stripe.com loads in 0.7 s instead of 1.8 s, and tagesschau.de with `--whole-page` in 2.3 s instead of 9.2 s.
-- `fetch --dump markdown --whole-page` reads the page in a window 16,384 px high after scrolling through it. Sections that a page hides off screen and long virtual lists are in the text; a list of 300 rows gave 24 before. `Env::recorded_steps` gives the steps instead of their number.
-- A menu or dialog that hides the page behind it (`aria-hidden`, `inert`, modal) costs its own lines. The page is one line, `@behind e9: 88 lines …`, and its refs stay. Before, opening a Radix select sent 428 lines and closing it 411, and links got other refs.
-- A diff is against the one of the last four views that makes it shortest: `@diff v3→v5`.
-- Elements that something covers, or no longer covers, are one line of a diff: `@covered-by:e9: e3 e4 e5`.
-- What a page has made `inert` is marked `inert`.
-- The root of a React app and its portals are no longer listed as `clickable` or `droptarget`: they listen for everything. A film page has 32 lines less.
-- `jsonld` of `view data` is now `structured`: JSON-LD, then microdata. `omitted` counts it by that name.
-- Frames load while the clock of the page stands still, as fast as the page can see them. Before, the page's timers ran first, so a page with a time limit for its frame showed its fallback.
-- The clock of a page also waits for messages between documents of different origins, so a time limit for the answer of a frame holds. `wait` lets the time pass in frames of other origins too.
-- Markdown over the budget no longer gives the start and the end around a gap: the first part ends where the next begins. `view text` respects the budget.
-- Advice in TypeScript names its own options, and the last lines of Markdown name those of the caller.
-- `back` without an earlier page is the error `no_history`. The `error` of `browser_lookahead` has the form of the others. `browser_scroll` without a direction goes down.
-- The header of `find` no longer explains its order, and a focus that moves is one line in a diff.
-- For a local app, advice names `--local` before `--private-network`.
-- `find` ranks and quotes a control by its table row, list item or article: `button e9 "Delete" (2 of 3, in "Bob bob@x.test")`.
-- An outcome no longer says `settled idle after 0 ms`: only time that passed is told.
-- An outcome names up to three requests that failed or were refused, without their query, and `view requests` lists the requests of actions.
-- An unknown or mistyped argument of an MCP tool is an `isError` reply that names the arguments the tool takes. Unknown ones were ignored.
+- A menu or dialog that hides the page behind it turns the page into one line, `@behind e9: 88 lines …`, and its refs stay. Before, opening a Radix select sent 428 lines.
+- A diff is against the one of the last four views that makes it shortest (`@diff v3→v5`). What something covers is one line (`@covered-by:e9: e3 e4 e5`), and so is what only the budget left out (`@left-out`).
+- `--whole-page` scrolls through the page and then reads it in a window 16,384 px high. A virtual list of 300 rows gave 24 before.
+- `find` ranks and quotes a control by its row, list item or article: `button e9 "Delete" (2 of 3, in "Bob bob@x.test")`.
+- The root of a React app and its portals are no longer listed as `clickable` or `droptarget`.
+- The view names the region again after a nested one, so no line reads as part of the wrong region.
+- Frames load, and messages between origins arrive, while the clock of the page stands still. Before, a page with a time limit for its frame showed its fallback.
+- A change on a page with rules like `html:has(dialog[open]) .page` restyles what they name, not the whole document.
+- Components share the text and the rules of their stylesheets.
+- IndexedDB is pageon's own. A write costs what it changes: 20 times less with 5,000 records.
+- What a page drops is given back. One that replaces 1,000 elements 400 times takes 73 MB instead of 648.
+- A page that repeats a refused request at each failure hears of each later on its clock. Before, it did so a thousand times in a step.
+- Advice names the options of the interface in use, and `--local` before `--private-network`.
 - An approval through the MCP client also covers `browser_type` with `submit`.
-- Rust: `Facts::pass` and `Action::Await` are new.
-- Rust: `StreamKind::WebSocket` has no fields. The subprotocols are the request header `sec-websocket-protocol`.
-- BrowserGym: `dblclick`, `mouse_click`, `mouse_dblclick`, `mouse_move`, `keyboard_insert_text`, and `click` with a button and modifiers.
 - `pageon-bench webstone` compares engines by pairs of the same task.
-- A replay gives each request of a step its own recorded answer, whatever order they leave in, and names the request at which it stops.
-- Sites built from web components open faster: components share the text and the rules of their stylesheets, and slots are found in one walk. A recorded reddit.com replays in 2.4 s of processor time instead of 12.4 s.
-- The help of a command lists only options that act there. `crawl` no longer takes options for sign-ins, identity and dialogs, which it refused or ignored, and `audit`, `cdp`, `replay` and `workflow run` no longer take `--budget`.
-- Rust: `verify::OpenPage` gives an open page its `Facts`, and `PasskeyCall::Create` has no `client_data_hash`.
-- Rust: `Dom::adopted` gives `Arc<str>`, and `Page::defined` and `LayoutOptions::defined` must be sorted.
-- Rust: `Exchange::ms` is an `Option<u64>`, and `Exchange::poll` and `Recorder::refused` are new.
-- `fetch --viewport` also applies to the page's scripts and to screenshots. Before, only dumps were laid out in it.
-- BrowserGym: a page opens in the window its task or the environment asks for. Before, `viewport` was ignored.
-- `replay` refuses `--viewport` and `--dialogs`: the recording sets both.
-- The agent view names the region again after a nested one: `## main` before the article below a breadcrumb, `## page` before what is outside every region. Before, such lines read as part of the nested region, and `audit` counted them there.
-- A click or move to a point beyond the window is the error `outside_window`. Before, it went to the page's root.
-- Rust: `layout`, `capture`, `ax`, `markdown`, `boxes` and `view` take no viewport: a document has its window.
-- IndexedDB is pageon's own, in place of a vendored script library. A write costs what it changes, not the size of the database: 20 times less with 5,000 records.
-- `--save-state` keeps the file up to date after each action, and replaces it as a whole. Before, it was written at the end, and a killed process lost it.
-- Rust: `Session::set_storage_state` and `Sandbox::set_storage_state` say what they could not read; `Session::storage_state_since`, `StateFile` and `McpOptions::state_file` are new.
 
 ### Fixed
 
-- A page that asks again each time a request is refused no longer does so a thousand times in a step. When one address keeps failing, each failure comes later on the page's clock, without real waiting. A recorded tiktok.com takes 1 s of processor time instead of 17 s.
-- What is around a slot is no longer `:hover` or `:active` when the slot with the hovered or pressed element has left.
-- `IntersectionObserver` and `ResizeObserver` hear of a window that gets another size, in frames too. Before, only a page with a `resize` listener or another change noticed, so lazy sections stayed away and charts kept their size after a `resize`.
-- An observer that a page makes in its own callback hears of its target in the next frame, as in browsers, and sizes are told before visibility. Floating widgets that do so ran up to 100 times a frame; a step on notion.com takes 3 s instead of 9 s.
-- A line through text within a line through text is one `~~…~~` in Markdown. Before, a struck link in a struck block read `~~~~[…](…)~~~~`.
-- Menus that open on `pointerdown` stay open after a click: a page that cancels it gets no mouse events and keeps the focus (Radix, tldraw), and `inert` content takes neither the focus nor the pointer (React Aria).
-- A `part` attribute that changes no longer ends the page (Shoelace and other web components styled with `::part()`).
-- The release of a click goes to what is under the pointer then. A button that a page moves there during the press gets no click.
-- The focus stays out of hidden elements and leaves what becomes hidden, disabled or inert. Tab follows positive `tabindex`, shadow trees and slots, and stops once in a group of radio buttons.
-- `click`, `auxclick` and `contextmenu` are `PointerEvent`s. Pointer events have `width`, `height`, `pressure`, tilt and `getCoalescedEvents`, and mouse events their `view`. A click of the keyboard or of `element.click()` has `detail` 0, and the space bar clicks when it is let go.
-- Functions of a CDP client (`exposeBinding`, `exposeFunction`) are there before the first script of a page. Before, they came after the load. Calls from a frame name that frame.
-- `mouseenter` and `mouseleave` (and their pointer events) reach each element the pointer comes into or leaves. Before, only the innermost one got them, and a menu item with a link inside did not open.
-- `getClientRects()` is empty for an element that is not displayed, so jQuery's `:visible` is right, and has one rect a line for an inline element. `checkVisibility()` is `false` for `display: contents`.
-- Enter clicks `<input>` buttons and sends the form from a checkbox. The space bar also works file, color and image inputs.
-- `popovertarget` works on submit, reset and image inputs. `tabIndex` is 0 for disabled controls and links without an address.
-- `console` has `clear`, `dirxml`, `countReset`, `timeLog`, `timeStamp`, `profile` and `profileEnd`.
-- `getComputedStyle` answers properties that pageon does not lay out (`writingMode`, `resize`, `scrollSnapType`, `webkitLineClamp` and 64 more) with their initial value. Before, they were `undefined`, and libraries that place menus, such as Floating UI, stopped with an error. `CSS.supports` and `@supports` still say that they are not supported.
-- `back` after a jump to a `#fragment` returns to the place in the page from before the jump. Before, it stayed.
-- A page's own `history.back()` happens as soon as its script is done, not when the page has come to rest, and what the page loads for it is waited for.
-- A reload keeps `history.state` and its entry, and `performance` tells a reload and a return from a new visit. Following a link to the current address adds no entry.
-- `history.replaceState` with a typed secret in the address no longer shows the secret in the tab's history.
-- `browser_view` with `kind: data` keeps to `--budget`. Before, it always had 4,000 tokens.
-- `pageon replay --help` no longer lists `--viewport` and `--dialogs`, which a replay refuses.
-- A press that moves a little inside a button clicks it. `click` goes to the nearest element that holds press and release.
-- Frames that a script fills are in the view, and an editor in such a frame takes typed text.
-- `DOMParser` leaves declarative shadow roots as templates, as browsers do.
-- The answer to a request could get lost while a frame of another origin, or another tab, waited for one too: a script or `fetch()` then never finished.
-- The timers and connections of a frame end when it goes to another page or its `<iframe>` is removed.
-- A picture whose `max-width` or `max-height` is smaller than its border keeps the size of its border, as in Chrome.
-- Scripts in the markup of a page get their `load` and `error` events. Before, only inserted ones did.
-- CDP `Emulation.setDeviceMetricsOverride` and BiDi `browsingContext.setViewport` change the width and height of the page. Before, they reported success and did nothing.
-- `change` of a media query comes before animation frames and observers.
-- `screen.orientation` is portrait in a window that is higher than wide.
-- Text that `::before` and `::after` add inside nested inline elements, such as an icon in a link in a paragraph, is laid out and read. Before, it was missing.
-- Generated text with `visibility: hidden` is no part of a name: `link "Code Code"` is `link "Code"`.
-- An element that wraps the regions of a page is no `droptarget`, and the name of one holds only text that is shown.
-- A workflow can be saved after a second `open`.
-- A takeover ends when its client goes away, and the CLI ends quietly when its reader has gone (`| head -1`).
-- An input that is no address is not called a local file.
-- Python: `expect="…"` and `act("…")` take one string.
-- A diff no longer reports as removed what only the budget left out: its last line, `@left-out`, names it.
-- An error that a reply told is not repeated in the next observation.
-- `select` with several options on a dropdown that takes one is an error.
-- Controls inside an element with `aria-disabled` show as `disabled`.
-- `click 120,40` and `hover 120,40` work in the shell and in `browser_click`.
-- `WebSocket.close()` closes with a handshake and `close` fires, with 1006 when the server does not answer within 5 seconds.
-- `page.html?x=1` and `file:///…/page.html?x=1` open the file.
-- A refused write to an allowed origin asks for an approver, not for the origin.
-- Preloaded addresses with `&amp;` are requested once, decoded.
-- `pageon replay` and `browser_reset` work on sites whose requests overtake each other: answers come in the recorded order and as late as they came.
-- Requests that the policy refused are in the recording and are refused again in a replay.
-- A page that sends an `Authorization` header, or a credential in an address, can be reset and replayed. The recording holds neither.
-- A reset that fails changes nothing: page, storage and recording are as before the call.
-- Messages between documents of different origins are delivered in the order they were sent. Before, the order changed from run to run, and those sent in a `load` handler waited for the next action.
-- A workflow parameter whose value holds `{{name}}` is put in as it is.
-- Links in transformed, scaled or scrolled boxes are where Chromium has them, and clicks on them land.
-- Menus that leave a box which clips its overflow are seen when their containing block is further out. A fixed menu moved out of the window by its own width is not.
-- Boxes with a `z-index` inside boxes that clip are painted and hit in the right order.
-- Form controls have the default size, font and label of Chromium: `date`, `time`, `range` and `color` fields were 6×6 px, and `type=SUBMIT` had no label.
-- Table rows and cells under `display: contents` have their text.
-- Lists follow `start`, `reversed`, `value` and `type` in screenshots, with letters, Roman and Greek numerals.
-- Markdown keeps what a list holds outside an `<li>`: links, text, and items in elements that group them.
-- A changed attribute that `attr()` reads changes the content it generates.
-- Pages with thousands of siblings, options or radio buttons no longer take time that grows with the square of their number.
-- TypeScript: a call that waits for its turn ends with its `signal` and is not sent. Before, it ended when the calls before it had.
-- Styles that a script sets are parsed as in Chrome: an invalid value changes nothing, a value cannot add a second declaration, shorthands and longhands agree, and the first script of a page may use every property. Gradient text that a script styles was missing from views.
-- Attributes that scripts write take effect: `iframe.srcdoc` and `sandbox`, `button.formAction`, `output.value`, `progress.value`, `style.disabled` and more. `insertRow`, `insertCell`, `cells` and `cssRules[n].style` exist.
-- Scripts, modules and stylesheets load from `data:` and `blob:` URLs.
-- `iframe.contentWindow` is the same object from the insertion of the frame on, and frames inside inserted frames load.
-- `Temporal.Now` and `Intl.DateTimeFormat` without a date tell the time of the page, so replays match.
-- `XMLHttpRequest` decodes text with the charset of the response or of `overrideMimeType`.
-- Custom element reactions run in the realm of their element and in Chrome's order, also for `dataset`.
-- `pageon https://example.com` names the two commands that take an address.
-- `pageon open --approve=client` is refused: a named session has no client to ask, and every write was declined without a word.
-- An `<input>` with an unknown `type` is the text field that HTML makes of it: it takes typed and pasted text. Before, it stayed empty. `fetch --no-sandbox` ends the requests of an action after `--timeout`.
-- One operation gives one mutation record, propagation stopped before a dispatch stays stopped, and `localStorage` keeps any string.
-- `sessionStorage` belongs to a tab. Before, all tabs of a site had the same.
-- `localStorage[0] = 'x'` keeps the item, and an item named like a method (`getItem`) no longer hides it.
-- Relative addresses work in `srcdoc` and scripted frames, and `document.baseURI` follows `<base>`.
-- `frames[0]` and `frames.length` know a frame as soon as its `<iframe>` is there, in document order. An `<iframe>` that is moved loads again, as in browsers.
-- A request with a cookie or header that is not ASCII is sent. Before, it failed.
-- The constructors of the platform say how many arguments they need (`Event.length` is 1).
-- Frames, workers and tabs of a site share one IndexedDB, with `versionchange` and `blocked`. Before, each document had a copy and the last to write won, so records were lost.
-- What a page drops is given back: elements, rectangles, lists, events and what hangs on them. A page that replaces 1,000 elements 400 times takes 73 MB instead of 648, one that measures 800,000 rectangles 56 instead of 804. Before, a long data grid filled the memory of the page, its script was stopped and rows stayed empty, and replays of it differed.
-- `performance.now()` counts from the start of the navigation, for each frame from its own, and `responseEnd` and `domLoading` tell when the document came. Before, the first script read 0, and dingtalk.com called itself without end.
-- `pageon replay`, `reset` and `browser_reset` work for sessions with screenshots. Before, they stopped where a screenshot had loaded an image, which no step asks for. A page that sends something after the last step no longer makes its recording unusable ("surplus after final step").
-- `fetch --replay --whole-page` scrolls as far as the recording did. Before, it went further and showed rows that were never loaded.
-- `postMessage`, `structuredClone` and databases take `ImageData`, `DOMRect` and `CryptoKey`.
-- A listener object with a `handleEvent` that throws or is no function reports the error.
-- A click that a script dispatches acts like `click()`: it follows links, ticks boxes, presses buttons and opens `<summary>`. Before, only its listeners ran.
-- `new MouseEvent('click', {view: window})` works. Before, it threw and ended the script.
+- Menus that open on `pointerdown` stay open after a click (Radix, React Aria), and menu items with a link inside open on hover.
+- A press that moves a little inside a button clicks it, and the release goes to what is under the pointer then.
+- The focus stays out of hidden, disabled and inert elements. Tab follows positive `tabindex`, shadow trees and slots, and stops once in a group of radio buttons.
+- `click` and `contextmenu` are `PointerEvent`s with the fields of Chrome. A click that a script dispatches acts like `click()`.
+- Enter and the space bar work on every kind of button, checkbox and file input.
+- `IntersectionObserver` and `ResizeObserver` hear of a window of another size, and run in the order of the standard, once a frame.
+- What is around a slot is no longer `:hover` or `:active` when the slot has left.
+- A changed `part` attribute, and two labels that name each other, no longer end the page.
+- `getComputedStyle` answers properties that pageon does not lay out with their initial value, so Floating UI works. `CSS.supports` still says that they are not supported.
+- Styles that a script sets are parsed as in Chrome, and attributes that it writes take effect.
+- `getClientRects()` is empty for what is not displayed, so jQuery's `:visible` is right.
+- Generated text inside nested inline elements is read, and generated text that is hidden is no part of a name.
+- Clicks land on links in transformed, scaled or scrolled boxes, and boxes with a `z-index` are hit in the right order.
+- Form controls have the default size, font and label of Chromium, and lists follow `start`, `reversed`, `value` and `type`.
+- An `<input>` with an unknown `type` is a text field.
+- Markdown keeps what a list holds outside an `<li>`, and a line through text is told once.
+- `history`: `back` after a jump returns to the place before it, a reload keeps `history.state`, and a page's own `history.back()` happens as soon as its script is done.
 - A link with `download` to a file of its site saves the file. Before, the tab left the page.
-- Two labels that name each other no longer end the page process.
-- Animation frames run after the rendering update of the same frame. Before, their order with `IntersectionObserver` and `ResizeObserver` could depend on the time of day at which a page opened.
+- Scripts in the markup get `load` and `error`, and scripts, modules and stylesheets load from `data:` and `blob:` URLs.
+- Frames: `contentWindow` stays the same object, `frames[0]` is there at once, relative addresses work in `srcdoc`, and timers end with their frame.
+- Storage: `sessionStorage` belongs to a tab, frames and tabs of a site share one IndexedDB, and `localStorage` keeps any string.
+- `performance.now()` counts from the start of the navigation. Before, dingtalk.com called itself without end.
+- `WebSocket.close()` closes with a handshake.
+- Requests: an answer no longer gets lost while two frames wait, a redirect without the body it announces is followed, and a cookie that is not ASCII is sent.
+- Replays and resets work with screenshots, `Authorization` headers and requests that overtake each other. Refused requests are refused again, and a reset that fails changes nothing.
+- CDP: `exposeBinding` functions are there before the first script of a page.
+- `browser_view` with `kind: data` keeps to `--budget`, and `fetch --no-sandbox` ends the requests of an action after `--timeout`.
+- `select` with several options on a dropdown that takes one is an error.
+- Python: `expect="…"` and `act("…")` take one string. TypeScript: a call that waits for its turn ends with its `signal`.
+- A workflow can be saved after a second `open`, and a parameter whose value holds `{{name}}` is put in as it is.
+- A takeover ends when its client goes away, and the CLI ends quietly when its reader has gone (`| head -1`).
+- Pages with thousands of siblings, options or radio buttons no longer take time that grows with the square of their number.
 
 ## [0.15.0] - 2026-12-27
 
@@ -929,7 +829,8 @@ The first release.
   `2026-07-28` and earlier), CDP for Puppeteer and Playwright, WebDriver BiDi, a Python package
   with a BrowserGym backend, and the Rust crates.
 
-[Unreleased]: https://github.com/hupe1980/pageon/compare/v0.15.0...HEAD
+[Unreleased]: https://github.com/hupe1980/pageon/compare/v0.16.0...HEAD
+[0.16.0]: https://github.com/hupe1980/pageon/compare/v0.15.0...v0.16.0
 [0.15.0]: https://github.com/hupe1980/pageon/compare/v0.14.0...v0.15.0
 [0.14.0]: https://github.com/hupe1980/pageon/compare/v0.13.0...v0.14.0
 [0.13.0]: https://github.com/hupe1980/pageon/compare/v0.12.0...v0.13.0

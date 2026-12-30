@@ -74,7 +74,7 @@ host offers them to a model.
   output fits a 12,000-token budget and the vendor's 50,000-character cap, and says when it was
   cut.
 - **`find`** matches the words of the query against each element's role, name, value and the
-  text before it, and returns at most 20 lines with refs. pageon runs no model, and the result
+  text around it, and returns at most 20 lines with refs. pageon runs no model, and the result
   says it matched words.
 - **Coordinates** are viewport pixels, the same as screenshot pixels. A coordinate click is
   hit-tested like a person's, and the result names what it reached

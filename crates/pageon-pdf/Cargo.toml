@@ -1,6 +1,6 @@
 [package]
 name = "pageon-pdf"
-description = "PDF reader for pageon: text, fonts, tagged reading order and page layout from untrusted PDFs"
+description = "PDF text extraction in Rust for untrusted files: Unicode text, tagged reading order, columns, tables and hidden text"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true

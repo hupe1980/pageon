@@ -1,4 +1,4 @@
-//! pageon's agent observations.
+//! Token-budgeted views of web pages for LLM agents.
 //!
 //! `pageon-agent` turns a captured page state into the `ax` view: a compact outline of what
 //! an agent can read and act on, cut to a token budget that names its tokenizer, with short
@@ -18,8 +18,8 @@
 //! # Ok::<(), Box<dyn std::error::Error>>(())
 //! ```
 //!
-//! AX format 2 prioritizes article headings over offscreen navigation and reports omitted
-//! items per region. The header version tracks the observation. See the crate README.
+//! Under a budget, article headings come before navigation off screen, and each region says
+//! what it left out.
 
 pub mod ax;
 pub mod browsergym;

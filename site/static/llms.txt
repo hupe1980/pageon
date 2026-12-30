@@ -1,6 +1,6 @@
 # pageon
 
-> pageon is an open-source headless browser engine written in Rust for AI agents. It runs JavaScript with V8 in a sandbox, without Chromium, and gives a model token-budgeted page views with stable element refs, checked actions, site crawls to Markdown and offline replay. Use it over MCP, the CLI, Python, TypeScript, Rust, CDP or WebDriver BiDi. It runs on Linux and macOS and is licensed MIT OR Apache-2.0.
+> pageon is an open-source headless browser engine written in Rust for AI agents. It runs JavaScript with V8 in a sandbox, without Chromium, and gives a model token-budgeted page views with stable element refs, checked actions, PDFs and Word files as pages, site crawls to Markdown and offline replay. Use it over MCP, the CLI, Python, TypeScript, Rust, CDP or WebDriver BiDi. It runs on Linux and macOS and is licensed MIT OR Apache-2.0.
 
 ## Start
 
@@ -23,7 +23,7 @@
 - [The agent view](https://hupe1980.github.io/pageon/docs/views/index.md): Read a page as a compact accessibility outline with refs, find controls by name or heading, follow Markdown links and get diffs after each action.
 - [Actions and outcomes](https://hupe1980.github.io/pageon/docs/actions/index.md): Click, type, upload files and scroll with pageon. Learn how to check the result, handle dialogs and recover from failed browser actions.
 - [Screenshots and set-of-marks](https://hupe1980.github.io/pageon/docs/screenshots/index.md): Take viewport, full-page and element screenshots with pageon, label controls with refs (set-of-marks) for vision models, and mask third-party frames.
-- [WebMCP page tools](https://hupe1980.github.io/pageon/docs/webmcp/index.md): Tools pages declare with WebMCP's window.toolManager are listed first in the agent's view, with their provenance, and called as actions.
+- [WebMCP page tools](https://hupe1980.github.io/pageon/docs/webmcp/index.md): WebMCP for AI agents: pageon lists the tools a page declares with window.toolManager, names the script that registered them and calls them as actions.
 - [Time and determinism](https://hupe1980.github.io/pageon/docs/time/index.md): How pageon runs pages on a virtual clock so actions settle in milliseconds, when real time still passes, and why every session can be replayed exactly.
 - [PDFs, Word, Markdown and text](https://hupe1980.github.io/pageon/docs/documents/index.md): Read PDFs, Word documents, Markdown, llms.txt and plain text as pages. Follow links by reference and inspect headings without running document scripts.
 - [Crawl a site](https://hupe1980.github.io/pageon/docs/crawl/index.md): Crawl a website to Markdown files for an LLM with pageon crawl: robots.txt respected, most relevant pages first, recrawls, records and WARC.

@@ -1,6 +1,6 @@
 +++
 title = "pageon – headless browser for AI agents, in Rust"
-description = "pageon, a headless browser for AI agents: find controls, verify actions, read pages, PDFs and Word files as Markdown, crawl sites, replay offline."
+description = "pageon is a headless browser for AI agents, in Rust: compact page views, verified actions, offline replay. Use it over MCP, CLI, Python or TypeScript."
 template = "index.html"
 
 [extra]
@@ -29,7 +29,7 @@ link = "@/docs/views.md"
 [[extra.features]]
 icon = "M14 2 4 14h7l-1 8 10-12h-7Z"
 title = "Action results"
-text = "A click checks visibility and reports navigation, dialogs and requests. Add an expectation to verify the result."
+text = "A click checks visibility and reports navigation, dialogs and requests. Add an expectation to verify the result, or send up to 16 steps in one call."
 link = "@/docs/actions.md"
 
 [[extra.features]]
@@ -94,11 +94,11 @@ link = "@/docs/mcp.md"
 
 [[extra.connect]]
 name = "MCP"
-text = "Register the installed CLI with Claude Code, then use browser_open to start a tab."
+text = "Add pageon to Claude Code. With Node 24 or newer there is nothing to install first."
 link = "@/docs/mcp.md"
 code = '''
 ```sh
-claude mcp add pageon -- pageon mcp
+claude mcp add pageon -- npx -y pageon mcp
 ```
 '''
 
@@ -131,7 +131,7 @@ with Browser(allow_files=True) as browser:
 
 [[extra.connect]]
 name = "TypeScript"
-text = "The package for Node drives the installed binary. The types of extracted records follow from the schema."
+text = "npm install pageon brings the browser. The types of extracted records follow from the schema."
 link = "@/docs/typescript.md"
 code = '''
 ```ts
@@ -191,6 +191,10 @@ a = "pageon is an open-source headless browser engine written in Rust for AI age
 [[extra.faq]]
 q = "Do I need Chrome or Chromium to run pageon?"
 a = "No. pageon is one binary with its own browser engine. It downloads no browser."
+
+[[extra.faq]]
+q = "How do I install pageon?"
+a = "Run brew install hupe1980/tap/pageon, pip install pageon or npm install pageon. Each brings the browser. pageon runs on Linux and on macOS 13 or later with Apple silicon."
 
 [[extra.faq]]
 q = "How is pageon different from Playwright MCP?"

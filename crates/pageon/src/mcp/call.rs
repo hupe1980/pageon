@@ -160,6 +160,13 @@ pub(super) fn call_tool(
             });
         }
         "browser_view" if args.get("kind").and_then(Value::as_str) == Some("data") => {
+            if let Some(name) = ["from", "links", "whole_page", "hidden"]
+                .into_iter()
+                .find(|name| args.get(*name).is_some())
+            {
+                let m = format!("browser_view: {name} is not for kind data: leave it out");
+                return Err((-32602, m));
+            }
             let read = match args.get("schema") {
                 None => Read::Data { budget: b.budget() },
                 Some(schema) => {
@@ -227,10 +234,13 @@ pub(super) fn call_tool(
                         _ if on => o.links = MarkdownLinks::Definitions,
                         _ => {}
                     },
+                    (Dump::Markdown(_), _) => {
+                        return Err((-32602, format!("browser_view: {name} must be a boolean")));
+                    }
                     _ => {
                         return Err((
                             -32602,
-                            format!("browser_view: {name} must be a boolean for markdown"),
+                            format!("browser_view: {name} is for kind markdown only: leave it out"),
                         ));
                     }
                 }

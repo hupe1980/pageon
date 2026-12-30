@@ -15,7 +15,7 @@ The `pageon` package for Node 24 and newer runs `pageon mcp` as a child process 
 npm install pageon
 ```
 
-On macOS (Apple silicon) and Linux (x86-64 or ARM64, glibc 2.35+) this brings the browser too, in a package for your platform and without an install script. `npx pageon` runs it as the [CLI](@/docs/cli.md).
+On macOS (Apple silicon) and Linux (x86-64 or ARM64, glibc 2.35+) this brings the browser too, the build for your platform, without an install script. `npx pageon` runs it as the [CLI](@/docs/cli.md).
 
 From a checkout, build both parts:
 
@@ -110,9 +110,9 @@ const news = await browser.newTab("https://example.com", { signal: AbortSignal.t
 | `markdown({ from, links, wholePage, hidden })` · `view("text", { from })` | The page as Markdown or text, in [parts](@/docs/views.md#long-pages) when it is long; also `"requests"`, `"errors"` and `"console"` |
 | `data()` · `extract(schema)` | [Metadata and structured data](@/docs/extract.md), and records |
 | `act(steps)` | Up to 16 steps [in one call](@/docs/actions.md#several-steps-in-one-call): an `Outcome` with `stopped` and `notRun` |
-| `click` · `type` · `press` · `select` · `paste` · `hover` · `drag` · `scroll` · `upload` · `wait` · `back` · `forward` | An `Outcome`: `line`, `observation`, `navigated`, `noEffect`, `briefly` (messages that came and went), `opened`, `receipt` |
+| `click` · `type` · `press` · `select` · `paste` · `hover` · `drag` · `scroll` · `upload` · `wait` · `back` · `forward` | An `Outcome`: `line`, `observation`, `navigated`, `noEffect`, `briefly` (messages that came and went), `opened`, `closed`, `step`, `refusal`, `challenge`, `receipt`. A failed `expect` throws an `ExpectationError` with `checks` |
 | `resize(width, height)` | Gives the window [another size](@/docs/actions.md#window-size). `viewport: { width, height }` in the options is the size at the start |
-| `screenshot({ marks, ref })` | A [`Screenshot`](@/docs/screenshots.md) with `data` and `save(path)` |
+| `screenshot({ marks, fullPage, mask, format, ref })` | A [`Screenshot`](@/docs/screenshots.md) with `data` and `save(path)` |
 | `reset(step)` · `lookahead(actions)` | The page at [an earlier step](@/docs/time.md), and [what actions would do](@/docs/lookahead.md) |
 | `callTool(name, args)` | The result of [a tool the page declares](@/docs/webmcp.md) |
 | `workflowSave()` · `workflowRun(workflow, params)` · `playwrightTest()` | [Workflows](@/docs/workflows.md), and the session as a Playwright test |

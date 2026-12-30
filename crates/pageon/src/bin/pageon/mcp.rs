@@ -22,7 +22,8 @@ use crate::output::Output;
 /// Tools (--tools picks groups; default core = read, act, recover, page, people):
 ///   read      browser_open, browser_observe, browser_view, browser_find, browser_tabs,
 ///             browser_screenshot
-///   act       browser_click, browser_type, browser_press, browser_select, browser_paste,
+///   act       browser_act (several steps in one call), browser_click, browser_type,
+///             browser_press, browser_select, browser_paste,
 ///             browser_hover, browser_drag, browser_scroll, browser_wait, browser_back,
 ///             browser_forward, browser_upload
 ///   recover   browser_receipt, browser_reset (back to any step, sending nothing again),

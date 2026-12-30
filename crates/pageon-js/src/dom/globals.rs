@@ -745,7 +745,7 @@ pub mod animation_frame_provider {
     }
 }
 
-/// `Location` (navigation from script is not supported: setters are reported).
+/// `Location`: its setters send the document to another address.
 pub mod location {
     use super::*;
 

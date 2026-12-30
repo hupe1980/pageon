@@ -13,7 +13,11 @@ Playwright MCP controls a browser such as Chrome; pageon is a browser engine of 
 
 ## Does pageon need Chrome or Chromium?
 
-No. pageon is its own engine, with V8 for JavaScript; the binary or the Python wheel is all you install. `--profile chrome` presents one Chrome version on the network, but pages still run on pageon's engine ([identity](@/docs/identity.md#browser-compatibility)).
+No. pageon is its own engine, with V8 for JavaScript; the binary, the Python wheel or the npm package is all you install. `--profile chrome` presents one Chrome version on the network, but pages still run on pageon's engine ([identity](@/docs/identity.md#browser-compatibility)).
+
+## How do I install pageon?
+
+Run `brew install hupe1980/tap/pageon`, `pip install pageon` or `npm install pageon`. Each brings the browser. The [quick start](@/docs/quick-start.md) has the first steps.
 
 ## Which languages can I use?
 
@@ -33,7 +37,7 @@ The policy may have refused a request the page needs: look for `held:SITE` in th
 
 ## Can I stop an agent from submitting forms or buying things?
 
-Yes, that is the default. Once the agent acts on a site, its writes are refused unless you grant the site with `--origin` and approve them with `--approve` or a [guard](@/docs/security.md#guard). A page may send [its own writes](@/docs/security.md#page-writes) to public sites before that, as in any browser tab. A site that acts on a plain link (`GET`) sees a read: name the [origins](@/docs/security.md#origin-sets) of the task to keep the agent away from others.
+Yes, that is the default. Once the agent acts on a site, its writes are refused unless you grant the site with `--origin` and approve them with `--approve` or a [guard](@/docs/security.md#guard). Two cases remain: a page may send [its own writes](@/docs/security.md#page-writes) before the agent acts, and a site can act on a plain link (`GET`). To limit both, name the [origins](@/docs/security.md#origin-sets) of the task.
 
 ## Can an agent test my app on localhost?
 
@@ -47,17 +51,21 @@ Yes. [The view](@/docs/views.md#collapsed-content) names what a closed menu hold
 
 Yes. The login window opens as [a tab](@/docs/mcp.md#popups-and-sign-in-windows), and the page that opened it gets its answer when the window closes. A person can [take over](@/docs/mcp.md#handing-over-to-a-person) for a second factor.
 
+## Can pageon read PDFs and Word documents?
+
+Yes. `pageon fetch FILE.pdf --dump markdown` gives headings, lists, tables and links in reading order, and `.docx` files work the same way. Scans need an OCR program of yours ([documents](@/docs/documents.md#converters)).
+
 ## What happens when a site refuses access?
 
 pageon reports the [kind of refusal](@/docs/identity.md#handling-a-refusal) and does not work around it. For a challenge, ask a person to take over the live tab. robots.txt blocks a page only in a crawl or with `--robots respect`.
 
 ## Does pageon respect robots.txt?
 
-Crawls do by default; `--robots ignore` turns it off. Single pages do not check robots.txt, like a browser, unless you pass `--robots respect`. See [identity](@/docs/identity.md).
+Yes, in crawls: they follow robots.txt unless you pass `--robots ignore`. Single pages do not check robots.txt, like a browser, unless you pass `--robots respect`. See [identity](@/docs/identity.md).
 
 ## Does pageon solve CAPTCHAs?
 
-No. It reports a [challenge widget](@/docs/identity.md#challenge-widgets) as soon as a page shows one, refuses the agent's own input to it, and hands the page to a person, who clears it once; the clearance cookie then lasts for the session and in saved state. Signing requests with Web Bot Auth lets sites that admit signed agents skip the challenge.
+No. pageon reports a [challenge widget](@/docs/identity.md#challenge-widgets) as soon as a page shows one and hands the page to a person. The clearance cookie then lasts for the session and in saved state. Sites that admit signed agents can skip the challenge when you sign requests with [Web Bot Auth](@/docs/identity.md#signed-requests-web-bot-auth).
 
 ## How should I pass credentials?
 

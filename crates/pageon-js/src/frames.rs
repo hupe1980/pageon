@@ -4,7 +4,8 @@
 //! and nodes. Documents of other origins live in other engines: their windows are *remote
 //! windows*, HTML's cross-origin `WindowProxy`. These offer `postMessage`, `window`, `self`,
 //! `frames`, `length`, `top`, `parent`, `opener`, `closed`, `close`, `focus`, `blur`,
-//! `location` (writes refused) and indexed child windows. Any other access throws
+//! `location` (a write sends the window there, if the document may) and indexed child
+//! windows. Any other access throws
 //! `SecurityError`. A remote window holds a context id, never an object of the other engine.
 //!
 //! Messages wait in the tree's mailbox. The engine running the target delivers them in its

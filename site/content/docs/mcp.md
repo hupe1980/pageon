@@ -79,6 +79,7 @@ The operator sets limits and permissions when starting the server; the agent can
 | Let the agent sign in | `--secret NAME@ORIGIN`: passwords are typed only as `secret://NAME` ([secrets](@/docs/secrets.md)) |
 | Start with a phone's window | `--viewport 390x844`. The agent changes it with the step `resize 1280x720` in `browser_act` |
 | Accept page dialogs | `--dialogs accept`. The default dismisses them, and acting tools take a `dialog` answer for one call |
+| Stay signed in across runs | `--save-state state.json`, and `--state state.json` on later runs ([saved state](@/docs/cli.md#saved-state)). Works with `--http` too |
 
 A [sandbox stop](@/docs/security.md#sandbox-limits) returns `isError: true` and
 `structuredContent.sandbox_stop`. Check dispatch and any receipt before starting a new session.
@@ -94,7 +95,7 @@ the server configuration. See [network access](@/docs/security.md#the-private-ne
 
 Call `browser_tabs` with `{"action":"list"}` to inspect `structuredContent.permissions`. The agent's live writes need an explicit origin and an approver or guard; a page's own writes before the agent acts on its site are [sent](@/docs/security.md#page-writes). The first view of a site says in its last line where writes are limited, for example `@writes to this site are held (POST and the like; links and GET forms work)`; `structuredContent.writes` is `"held"`, `"asked"` (each is approved first) or `"open"`.
 
-`browser_find {"query":"product 7"}` counts elements named by all the words apart from those matched only through the text before them, and partial matches. Check the first result and its flags before acting. Use [section search](@/docs/views.md#search-one-section) to narrow the results.
+`browser_find {"query":"product 7"}` counts elements named by all the words apart from those that match only with the text around them (table row, list item, heading), and from partial matches. Check the first result and its flags before acting. Use [section search](@/docs/views.md#search-one-section) to narrow the results.
 
 Call `browser_view` with `{"kind":"markdown"}` to read. The reply text sits between `<page-data origin="…" id="…">` markers with a random id ([content boundaries](@/docs/security.md#what-the-model-sees)); `structuredContent.view` holds the raw value. For `[Guide][e7]`, call `browser_click` with `{"ref":"e7"}` in the same tab. To inspect destinations, use `{"kind":"markdown","links":true}`. Other view kinds reject the `links` field.
 
@@ -119,8 +120,8 @@ each connection. The default is `core`. Name sets, groups or single tools, comma
 | `all` | 27 | 3,230 |
 
 A call to a tool outside the set fails before it runs, naming the value that adds it
-(`--tools core,crawl`). The server's instructions mention only listed tools. The command line
-and Python always have every tool.
+(`--tools core,crawl`). The server's instructions mention only listed tools. The command line,
+Python and TypeScript always have every tool.
 
 Workflow runs can submit forms, and a takeover lets a person act on the live page: both are annotated as potentially destructive. Reset cannot reverse effects on a server.
 
@@ -200,7 +201,7 @@ third-party frames and text a person cannot read.
 
 `browser_takeover {"reason": "Please solve the CAPTCHA"}` serves a live view of the tab at a
 loopback URL and returns when the person presses Done. What the person types stays theirs: it
-is not shown to the agent or recorded as a step. pageon never solves CAPTCHAs itself, and the
+is not shown to the agent or recorded as a step. After that the session may hold the person's sign-in, so [a page's own writes](@/docs/security.md#page-writes) are held. pageon never solves CAPTCHAs itself, and the
 agent's own actions never reach a [challenge widget](@/docs/identity.md#challenge-widgets).
 
 After Done, the result says what became of a challenge: `structuredContent.challenge.state` is

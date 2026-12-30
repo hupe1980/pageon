@@ -24,8 +24,8 @@ for page in &doc.pages {
   recursive XY-cut with columns first, running headers and footers detected across pages,
   headings by size and weight (confirmed by bookmarks), list items, and hyphenated line ends
   joined.
-- **Hidden text** stays apart (`Block::Hidden`): invisible render modes, under 1 pt, off the
-  page, white with nothing painted under it, in a layer turned off.
+- **Hidden text** stays apart (`Block::Hidden`): invisible render modes, transparent, clipped
+  away, under 1 pt, off the page, white with nothing painted under it, in a layer turned off.
 - **Bounds** (`Limits`): operators, decoded bytes and glyphs per page, XObject and structure
   depth, pages. A page that hits one is cut and says so (`Page::cut`). Panics are caught per
   page, and a mutation fuzz test checks that none come from the reader.

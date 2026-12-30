@@ -233,6 +233,18 @@ fn mcp_view_data_returns_marked_records_and_refs() {
 
     let d = s.call("browser_view", json!({"kind": "data"}));
     assert_eq!(d["structuredContent"]["data"]["lang"], "en", "{d}");
+    // An option that does nothing here is not passed over in silence.
+    for kind in ["data", "text"] {
+        let odd = s.call("browser_view", json!({"kind": kind, "links": true}));
+        let error = &odd["structuredContent"]["error"];
+        assert_eq!(error["kind"], "bad_arguments", "{odd}");
+        assert!(
+            error["message"]
+                .as_str()
+                .is_some_and(|m| m.contains("leave it out")),
+            "{odd}"
+        );
+    }
     let bad = s.call("browser_view", json!({"kind": "data", "schema": {"x": 1}}));
     let msg = bad.to_string();
     assert!(msg.contains("schema"), "{msg}");

@@ -50,14 +50,12 @@ it keeps everything it served; replaying, it serves only the recording. That is 
 
 Three things depend on the world rather than the page:
 
-- **Network answers.** Requests go out side by side, each write exactly once, and answers are
-  delivered in the order they arrive. While the page only waits for the network, its clock moves
-  in real time, so a slow response holds up only what needs it. Requests of its frames count too.
-  After 5 s the page is read without a request that is still open: it is listed under `errors`
-  and arrives later if it comes.
-  A frame whose server sends nothing for 5 s, and any other request without progress for 15 s,
-  fails with a timeout. The page's own navigation may wait for its response for the whole
-  `--timeout`. A recording keeps each answer's delay, and a replay delivers it as late.
+- **Network answers.** Requests go out side by side, each write exactly once, and answers arrive in
+  their own order. While the page only waits for the network, its clock moves in real time. After
+  5 s the page is read without a request that is still open: it is listed under `errors` and
+  arrives later if it comes. A frame whose server sends nothing for 5 s, and any other request
+  without progress for 15 s, fails. The page's own navigation may wait for the whole `--timeout`.
+  A replay delivers each answer as late as it was recorded.
 - **Realtime connections.** With a `WebSocket` or `EventSource` open, an action that sent a frame
   waits up to one real second for the first reply, and `wait` lets real time pass until a message
   arrives. Messages are delivered at the virtual time they arrived, so a replay delivers them at

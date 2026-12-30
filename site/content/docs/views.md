@@ -43,14 +43,9 @@ take a [screenshot](@/docs/screenshots.md) to see it (a game, a map, a chart, a 
 `data:Product` says that the page carries structured data about a product (up to three types, such as
 `Recipe`, `Event` or `JobPosting`): [`view data`](@/docs/extract.md#the-data-view) has it as JSON.
 
-`search:/find?q=` is the address of the site's own search, when the page shows no box for it: append the words,
-URL-encoded, and open it. It comes from a form of the page or its structured data (`SearchAction`), and only addresses of the same site are named.
-The page states it, so it may be out of date.
+`search:/find?q=` is the address of the site's own search, when the page shows no box for it: append the words, URL-encoded, and open it. The page states it, so it may be out of date.
 
-`held:algolia.net` says that the [policy](@/docs/security.md#held) refused requests of this page to that site (up to
-three sites, then `+2`). What they would have loaded is missing, and the page may say something false about it:
-"0 results". Often it is only analytics, which the name tells. Markdown has the same field, and an action's
-outcome names the sites it asked in vain.
+`held:algolia.net` says that the [policy](@/docs/security.md#held) refused requests to that site (up to three, then `+2`). Their content is missing, so "0 results" on the page may be false. Markdown and outcomes name these sites too.
 
 ## Lines
 
@@ -166,6 +161,7 @@ When both Shipping and Billing have an Edit button, search under the heading you
 | CLI | `pageon find Edit --under Shipping` |
 | MCP | `browser_find {"query":"Edit","under":"Shipping"}` |
 | Python | `tab.find("Edit", under="Shipping")` |
+| TypeScript | `tab.find("Edit", { under: "Shipping" })` |
 
 The heading must be visible and unique in the top document. Match case exactly.
 Extra whitespace is ignored. The search includes subsections and stops at the next

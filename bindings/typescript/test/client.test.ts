@@ -152,5 +152,5 @@ test("messages of the browser can stay out of stderr", async () => {
 test("a missing binary is told at once", () => {
   assert.throws(() => new Browser({ binary: join(directory, "none") }), /was not found at/);
   assert.throws(() => new Browser({ binary: import.meta.filename }), /not executable/);
-  assert.match(notInstalled().message, new RegExp(`pageon-${process.platform}-${process.arch} is not installed`));
+  assert.match(notInstalled().message, new RegExp(`pageon-${process.platform}-${process.arch}`));
 });

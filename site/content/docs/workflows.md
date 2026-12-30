@@ -58,7 +58,7 @@ Expectations an agent gave while acting (`expect`) are saved into the workflow. 
 fails stops the run at that step as `drifted`, with the evidence: `check failed: ✗ request POST
 /orders 2xx: POST https://shop.example/orders → 500`.
 
-## When the site changes
+## What happens when the site changes? {#when-the-site-changes}
 
 | Change | What the run does |
 | --- | --- |

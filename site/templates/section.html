@@ -4,14 +4,25 @@
 <script type="application/ld+json">
 {
   "@context": "https://schema.org",
-  "@type": "CollectionPage",
-  "@id": "{{ section.permalink }}",
-  "about": { "@id": "{{ config.base_url }}/#software" },
-  "inLanguage": "en",
-  "name": {{ section.title | json_encode() | safe }},
-  "description": {{ section.description | json_encode() | safe }},
-  "url": "{{ section.permalink }}",
-  "isPartOf": { "@id": "{{ config.base_url }}/#website" }
+  "@graph": [
+    {
+      "@type": "CollectionPage",
+      "@id": "{{ section.permalink }}",
+      "about": { "@id": "{{ config.base_url }}/#software" },
+      "inLanguage": "en",
+      "name": {{ section.title | json_encode() | safe }},
+      "description": {{ section.description | json_encode() | safe }},
+      "url": "{{ section.permalink }}",
+      "isPartOf": { "@id": "{{ config.base_url }}/#website" }
+    },
+    {
+      "@type": "BreadcrumbList",
+      "itemListElement": [
+        { "@type": "ListItem", "position": 1, "name": "pageon", "item": "{{ config.base_url }}/" },
+        { "@type": "ListItem", "position": 2, "name": {{ section.title | json_encode() | safe }}, "item": "{{ section.permalink }}" }
+      ]
+    }
+  ]
 }
 </script>
 {% endblock %}

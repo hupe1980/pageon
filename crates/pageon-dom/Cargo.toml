@@ -7,9 +7,9 @@ license.workspace = true
 repository.workspace = true
 homepage.workspace = true
 authors.workspace = true
-description = "Arena HTML DOM for a browser engine: html5ever parsing, shadow trees and handles that never alias"
+description = "Arena HTML DOM for a browser engine: html5ever parsing, shadow trees, XPath 1.0 and handles that never alias"
 readme = "README.md"
-keywords = ["dom", "html", "html5ever", "shadow-dom", "browser"]
+keywords = ["dom", "html", "html5ever", "shadow-dom", "xpath"]
 categories = ["web-programming", "parser-implementations"]
 
 [dependencies]

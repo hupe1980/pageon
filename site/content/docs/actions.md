@@ -32,7 +32,7 @@ toggling labels).
 | Navigate | `goto https://example.com` · `goto download:1` · `back` · `forward` |
 | Call a page tool ([WebMCP](@/docs/webmcp.md)) | `tool searchFlights {"from": "TXL"}` |
 
-`pageon fetch --act` and [lookahead](@/docs/lookahead.md) take these strings. Shell commands, MCP tools and the Python and TypeScript methods take the same as arguments (`pageon paste "text" --ref e9`), on refs only: viewport points, other mouse buttons, modifiers, `hold` and, in the shell and MCP, `resize` are for the strings and the [vendor toolsets](@/docs/toolsets.md).
+`pageon fetch --act` and [lookahead](@/docs/lookahead.md) take these strings. Shell commands, MCP tools and the Python and TypeScript methods take the same as arguments (`pageon paste "text" --ref e9`), on refs; `click` and `hover` also take a point (`pageon click 120,40`). Other mouse buttons, modifiers, `hold` and, in the shell and MCP, `resize` work only as strings, for example in `pageon do "click e5 right"`, and in the [vendor toolsets](@/docs/toolsets.md).
 
 ## Several steps in one call
 
@@ -56,7 +56,7 @@ stopped after step 2 of 3: POST "shop.example/cart" held
 not run: click e7
 ```
 
-In JSON it is `run` (`steps`, `ran`, `stopped`, `not_run`), in Python `outcome.stopped` and `outcome.not_run`. An [approval](@/docs/security.md#approvals) goes on from the step that asked.
+In JSON it is `run` (`steps`, `ran`, `stopped`, `not_run`), in Python `outcome.stopped` and `outcome.not_run`, in TypeScript `outcome.stopped` and `outcome.notRun`. An [approval](@/docs/security.md#approvals) goes on from the step that asked.
 
 ## Answer a page dialog
 
@@ -204,7 +204,7 @@ Requests and downloads come from the engine's own log of the action, which a pag
 write: check a payment by its request, not by the words on the page. Over MCP, acting tools
 take `expect: [...]`, the answers lead the reply, and a failed one makes it an error; the CLI
 takes `--expect` (exit 8 when one fails), on session commands and `pageon fetch --act`; Python
-takes `expect=[...]` and raises `ExpectationError`. Expectations given while acting are kept in
+takes `expect=[...]` and raises `ExpectationError`; TypeScript takes `{ expect: [...] }` and throws it. Expectations given while acting are kept in
 the workflow a session saves, and every run checks them ([workflows](@/docs/workflows.md)).
 
 If a strict path check such as `url /orders` fails at `/orders/42`, the result suggests `url /orders*`. Use the prefix only if every matching path is acceptable.
@@ -230,9 +230,9 @@ Replace `RECEIPT_ID` with `receipt.id` from the first reply. Lookup reads the se
 
 For `unknown` or `attempted`, check the order history or another trusted record before repeating the action. A page can show a confirmation even after losing a response.
 
-The broker counts HTTP writes and WebSocket sends during the action. A background request may overlap it. Later activity is outside the receipt. Each lookup returns up to 32 entries in order, with IDs local to that receipt. If `truncated` is true, treat the history as incomplete. Only the latest 64 actions are retained. The receipt excludes URLs, headers and bodies. Other parts of the reply can contain page data.
+A receipt counts HTTP writes and WebSocket sends during the action, including a background request that overlaps it, and nothing later. It holds no URLs, headers or bodies. A lookup returns up to 32 entries; if `truncated` is true, the history is incomplete. The latest 64 actions are kept.
 
-Receipts cover live sandboxed action tools in CLI sessions, MCP and Python. Opening pages, one-shot fetches, workflows, replay and in-process sessions have no receipt. Reset clears the history.
+Receipts cover live sandboxed action tools in CLI sessions, MCP, Python and TypeScript. Opening pages, one-shot fetches, workflows, replay and in-process sessions have no receipt. Reset clears the history.
 
 ## Errors
 
@@ -248,6 +248,7 @@ When an action cannot be done, the error has a kind and guidance the model can f
 | `invalid_key` | correct the key or modifier and retry the full sequence |
 | `no_such_text` | select existing text or use `type` on an editable control |
 | `no_such_option` | use one of: Small, Medium, Large |
+| `malformed_value` | the field takes one format: write it as 2027-03-05 |
 | `navigation` | the page did not load: why, and what to try |
 | `secret` | bind the secret to this page's origin |
 | `password_requires_secret` | type the password as `secret://NAME`, with a configured secret |
@@ -259,6 +260,9 @@ When an action cannot be done, the error has a kind and guidance the model can f
 | `script` | an `eval` (the toolsets' `javascript_exec`) threw: its message, quoted |
 | `challenge_widget` | ask the person to clear it: `pageon takeover "Clear the challenge"` |
 | `unsupported` | use another action |
+| `bad_arguments` | MCP: an unknown or mistyped argument. Nothing ran; the message names the arguments the tool takes |
+| `schema` | fix the [extraction schema](@/docs/extract.md#extract-with-a-schema); the message names the field |
+| `engine` | the page's process failed: open the page again |
 
 ## Window size
 

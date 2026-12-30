@@ -22,7 +22,6 @@ Connect Puppeteer with that URL:
 const browser = await puppeteer.connect({ browserWSEndpoint: bidiUrl, protocol: 'webDriverBiDi' });
 ```
 
-pageon's Puppeteer test suite runs over BiDi as it does over CDP, in the sandbox and in-process.
 
 ## Plain BiDi
 

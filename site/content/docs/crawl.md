@@ -147,7 +147,7 @@ Manifest lines are written as each URL is decided, so a killed crawl leaves a va
 
 Run the same command again into the same directory. The HTTP cache revalidates unchanged pages, and each record's `change` says `new`, `same`, `changed` or `gone` (the page answers 404 or 410). Files of pages that are no longer listed are removed when the crawl ends. Pass `--state-dir DIR` to keep the cache between runs.
 
-## When a site says no
+## What happens when a site blocks the crawl? {#when-a-site-says-no}
 
 The crawl reports a refusal and never works around it. When a site refused pages, stderr names the ways forward:
 

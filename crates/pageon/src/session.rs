@@ -200,7 +200,8 @@ impl<E: Env> Session<E> {
     /// use pageon::{Live, LoadOptions, Session};
     ///
     /// let session = Session::new(Live::default());
-    /// let mut tab = session.open("./bench/fixtures/pages/checkout.html", LoadOptions::default())?;
+    /// let page = "./bench/fixtures/pages/checkout.html";
+    /// let mut tab = session.open(page, LoadOptions::default().for_target(page))?;
     /// println!("{}", tab.observe());
     /// let outcome = tab.act("click e7".parse()?)?;
     /// println!("{outcome}");

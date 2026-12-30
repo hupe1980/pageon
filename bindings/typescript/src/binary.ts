@@ -16,7 +16,7 @@ export function installedBinary(): string | undefined {
 
 export function notInstalled(): PageonError {
   return new PageonError(
-    `the pageon binary was not found: the package ${PLATFORM} is not installed\n` +
+    `the pageon binary was not found: npm did not install ${PLATFORM}\n` +
       "npm installs it with pageon on macOS (Apple silicon) and Linux (glibc), but not with --omit=optional; " +
       "elsewhere set PAGEON_BIN to a binary (https://hupe1980.github.io/pageon/docs/quick-start/)",
   );

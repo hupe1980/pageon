@@ -80,9 +80,7 @@ own, the same in both profiles: nothing is invented to look like a particular ma
 the machine's own platform; `--platform windows|macos|linux` picks another. Use it for sessions a
 person stands behind. Signing works with either profile.
 
-Documents, subresources, `EventSource` streams and WebSockets present the same client. A
-WebSocket opens an HTTP/1.1 connection with only `http/1.1` in ALPN and no ALPS extension, as
-Chrome 159 does on `wss:`, so its JA4 differs from the document's. Unlike Chrome's, its upgrade
-request offers no `permessage-deflate`.
+Documents, subresources, `EventSource` streams and WebSockets present the same client. One
+difference from Chrome remains: the WebSocket upgrade offers no `permessage-deflate`.
 
 Build the optional profile with `cargo build --release -p pageon --features chrome` from the checkout. This requires cmake and clang.

@@ -8,7 +8,8 @@ pages:
 - subtree traversal in document order with constant auxiliary space, even for deep trees;
 - built by html5ever's standards-compliant tree builder;
 - decoded by the HTML standard's encoding sniffing (BOM, HTTP charset, `<meta>` prescan, default);
-- serialized by the HTML fragment serialization algorithm.
+- serialized by the HTML fragment serialization algorithm;
+- searched with XPath 1.0 (`XPath`).
 
 ```rust
 use pageon_dom::{ParseOptions, parse_document};

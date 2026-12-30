@@ -19,9 +19,8 @@ name: Release
 #   `pageon` (owner hupe1980, repository pageon, workflow release.yml, environment pypi). No
 #   token is stored;
 # - GitHub environment `npm`, deployment rule: tags `v*`, and on npm a trusted publisher for
-#   `pageon`, `pageon-darwin-arm64`, `pageon-linux-x64` and `pageon-linux-arm64` (owner hupe1980,
-#   repository pageon, workflow release.yml, environment npm) that may run `npm publish`. No
-#   token is stored; a new package is published once by hand first.
+#   `pageon` (owner hupe1980, repository pageon, workflow release.yml, environment npm) that may
+#   run `npm publish`. No token is stored.
 #
 # Third-party actions are pinned by commit: this workflow holds write tokens.
 on:
@@ -111,7 +110,7 @@ jobs:
           path: dist/*
           if-no-files-found: error
 
-      # The same executable for npm: `pageon` names this package as an optional dependency.
+      # The same executable for npm: `pageon` names this build as an optional dependency.
       - run: scripts/release/npm-platform.sh "$TARGET" "target/$TARGET/dist/pageon" "$RUNNER_TEMP/npm"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -312,14 +311,16 @@ jobs:
           registry-url: https://registry.npmjs.org
           package-manager-cache: false
       # Trusted publishing: npm exchanges this job's OIDC token (npm 11.5.1 or newer) and adds
-      # the provenance; nothing is stored. A second run finds the versions there. `pageon` comes
-      # last: it needs the others.
+      # the provenance; nothing is stored. A second run finds the versions there. The builds of the
+      # platforms are versions with a tag of their own; the one users install comes last.
       - run: |
-          for name in pageon-darwin-arm64 pageon-linux-x64 pageon-linux-arm64 pageon; do
-            if [ "$(npm view "$name@$VERSION" version 2>/dev/null)" = "$VERSION" ]; then
-              echo "$name $VERSION is on npm"
+          for tag in darwin-arm64 linux-x64 linux-arm64 latest; do
+            version="$VERSION-$tag"
+            [ "$tag" = latest ] && version="$VERSION"
+            if [ "$(npm view "pageon@$version" version 2>/dev/null)" = "$version" ]; then
+              echo "pageon $version is on npm"
             else
-              npm publish "./dist/$name-$VERSION.tgz" --access public
+              npm publish "./dist/pageon-$version.tgz" --access public --tag "$tag"
             fi
           done
 

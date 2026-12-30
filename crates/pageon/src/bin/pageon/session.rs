@@ -253,7 +253,8 @@ pub enum SessionCommand {
         #[arg(long, value_name = "LEVEL", value_parser = ["full", "compact"])]
         detail: Option<String>,
     },
-    /// The whole page: the agent view (default), markdown, text, requests, errors or console.
+    /// The whole page: the agent view (default), markdown, text, data, requests, errors or
+    /// console.
     View {
         /// View to return.
         #[arg(value_enum, default_value = "ax")]

@@ -64,7 +64,7 @@ await page.frameLocator('#payment').getByLabel('Card').fill('4242 4242 4242 4242
 | --- | --- |
 | Pages | Targets, same- and cross-origin frames, navigation (also of one frame) and history |
 | Scripts | Evaluate and handles, init scripts, isolated worlds |
-| Finding | Selectors, locators and auto-waiting |
+| Finding | CSS and XPath selectors, locators and auto-waiting |
 | Input | Trusted clicks, typing, drags (with Chrome's drag interception), file inputs |
 | State and events | Cookies, request, response, console and error events |
 | Screenshots | PNG and JPEG: viewport, full page, clip, elements |
@@ -78,15 +78,9 @@ Single-page apps that route with the History API
 send `Page.navigatedWithinDocument` (BiDi: `browsingContext.historyUpdated`), so `page.url()`,
 `waitForURL` and `goBack` work as in Chrome.
 
-Isolated worlds are real, as in Chrome: Puppeteer's and Playwright's utility worlds run in their
-own JavaScript context over the same document. A page that redefines `Array.prototype.map`,
-`getBoundingClientRect` or `getComputedStyle` cannot falsify what locators, `isVisible` or
-`waitForSelector` compute. Objects never cross worlds.
+Utility worlds of Puppeteer and Playwright run in their own JavaScript context, as in Chrome: a page that redefines `Array.prototype.map` or `getComputedStyle` cannot falsify what locators compute.
 
-Init scripts run as in Chrome: `Page.addScriptToEvaluateOnNewDocument` (Puppeteer's
-`evaluateOnNewDocument`, Playwright's `addInitScript`) runs in every new document of the page,
-frames included, before the page's own scripts; with `worldName` it runs in that isolated world
-instead. Scripts last as long as the page and are never recorded or replayed.
+Init scripts (`evaluateOnNewDocument`, `addInitScript`) run in every new document, frames included, before the page's scripts. They are never recorded or replayed.
 
 Page tools (WebMCP) are listed and run through Chrome's `WebMCP` domain (Puppeteer's
 `page.webmcp`), tools registered with `window.toolManager` and with the legacy

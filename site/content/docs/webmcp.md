@@ -1,9 +1,9 @@
 +++
 title = "WebMCP page tools"
-description = "Tools pages declare with WebMCP's window.toolManager are listed first in the agent's view, with their provenance, and called as actions."
+description = "WebMCP for AI agents: pageon lists the tools a page declares with window.toolManager, names the script that registered them and calls them as actions."
 weight = 23
 [extra]
-seo_title = "WebMCP page tools for agents"
+seo_title = "WebMCP support: call a page's tools from an AI agent"
 group = "Working with pages"
 nav = "WebMCP"
 +++
@@ -96,7 +96,7 @@ A call is an action like a click: it is recorded, replays, compiles into
 
 A tool's own annotations never relax anything:
 
-- `consequentialHint` (in newer drafts `effectHint: "consequential"`) labels every request the call causes and sends them to the
+- `consequentialHint` (or `effectHint: "consequential"`) labels every request the call causes and sends them to the
   [guard](@/docs/security.md#guard);
 - `readOnlyHint` (`effectHint: "none"`) changes nothing: a "read-only" tool's POST is judged like any other;
 - results are always treated as untrusted page data, whatever `outputTrustHint` says.

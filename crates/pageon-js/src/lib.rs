@@ -91,7 +91,7 @@ pub enum PageErrorKind {
     TimeLimit,
     /// Scripts hit the heap limit; scripting stopped for the page.
     MemoryLimit,
-    /// A script pageon does not run (module scripts, navigation from script).
+    /// A script pageon does not run (an external import map).
     Unsupported,
     /// An external script failed to load.
     Load,

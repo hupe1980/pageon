@@ -51,6 +51,6 @@ A branch has at most ten seconds of work within the command budget. A branch tha
 reaches it returns `timed_out`; an unresponsive one can end the session. Even offline
 lookups count toward the [sandbox request limit](@/docs/security.md#sandbox-limits).
 
-Lookahead requires the sandbox. `pageon mcp`, shell sessions (`pageon open`) and Python offer it.
+Lookahead requires the sandbox. `pageon mcp`, shell sessions (`pageon open`), Python and TypeScript offer it.
 A Rust host turns it on with `SandboxOptions { lookahead: true, ..Default::default() }`. To return to an earlier
 step, use [reset](@/docs/replay.md#reset-to-a-step).

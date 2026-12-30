@@ -126,9 +126,9 @@ impl Live {
 
     /// Keeps the HTTP cache in `dir` across runs, one file per profile, so a revisit reuses
     /// fresh responses and validates stale ones instead of downloading them again. The
-    /// directory is created readable by its owner only, its files are the owner's only, and an
-    /// existing directory others can write to is refused. A damaged or foreign cache file is ignored and replaced. The cache is
-    /// saved when this environment is dropped, or by [`Live::save_state`].
+    /// directory and its files are the owner's only; an existing directory others can write to
+    /// is refused. A damaged cache file is replaced. The cache is saved when this environment is
+    /// dropped, or by [`Live::save_state`].
     ///
     /// Call it after [`Live::chrome`]: the profile chooses the file.
     pub fn with_state_dir(mut self, dir: &std::path::Path) -> std::io::Result<Self> {

@@ -29,7 +29,7 @@ Keep real credentials out of prompts, command histories and process arguments. A
 ## The process model
 
 ```text
-agent         MCP · Python · CDP · BiDi · Rust
+agent         MCP · CLI · Python · TypeScript · Rust · CDP · BiDi
   │
 broker        network · origin policy · vault · guard · recorder
   │           (one versioned JSON-lines channel)
@@ -41,7 +41,7 @@ By default, [procage](https://github.com/hupe1980/procage) runs the page in a se
 - **Linux** uses Landlock and seccomp. The process can read its binary and selected runtime libraries from standard glibc locations. The sandbox receipt names the Landlock ABI and tier: T1 gives each run its own PID namespace, T2 runs without one. On T2, a hijacked page process could still change the permissions of files you own, but not read or write them.
 - **macOS** uses Seatbelt. The process can read its binary, the root directory listing, system libraries and system settings needed at startup, and can execute its own binary again. The compiled profile is kept in `~/.cache/pageon/procage-profiles` (`$XDG_CACHE_HOME/pageon` when set), a directory for you alone: one that others can write is refused, and no sandboxed page can write it.
 
-[Lookahead](@/docs/lookahead.md) forks the page process, so sessions that offer it allow fork: `pageon mcp`, shell sessions (`pageon open`) and the Python and TypeScript packages. Everywhere else the sandbox denies fork: one-shot commands, crawls, the CDP and BiDi servers, and Rust hosts that leave `SandboxOptions::lookahead` off. If the process exits during a lookahead, the session is broken. Start a new session and check the last action's effects before retrying a write.
+[Lookahead](@/docs/lookahead.md) forks the page process, so only sessions that offer it may fork: `pageon mcp`, `pageon open` and the Python and TypeScript packages. One-shot commands, crawls and the CDP and BiDi servers may not; a Rust host chooses with `SandboxOptions::lookahead`. If the process exits during a lookahead, start a new session and check the last action's effects before retrying a write.
 
 Use `--no-sandbox` only to debug trusted pages. They run in your process with your permissions.
 
@@ -82,7 +82,7 @@ An `invalid_origin` error names the list and zero-based index. `pageon tabs list
 
 Searches and lists are often loaded by `POST`, since the question is too long for an address. These count as reads, with a body of at most 256 KiB:
 
-- GraphQL requests in JSON whose documents hold `query` operations and fragments only. A `mutation` or `subscription` anywhere, a stored document named without its text, or any other member in the body makes it a write;
+- GraphQL requests in JSON whose documents hold `query` operations and fragments only. A `mutation` or `subscription` anywhere, a stored document named without its text, any other member in the body, or an address that names an operation or a method (`?query=`, `?id=`, `?_method=`) makes it a write;
 - the search calls of Algolia, and in JSON those of Meilisearch, Typesense, Elasticsearch and OpenSearch.
 
 A server decides what it does with a request, for these as for a `GET`.
@@ -92,13 +92,13 @@ A server decides what it does with a request, for these as for a `GET`.
 Pages send writes on their own, such as a feed that loads its next items with a `POST`, or analytics. pageon sends such a write when all of these hold:
 
 - the agent has not acted on the page's site in this session: no click, key, typing, upload, script (`javascript_exec`, CDP `Runtime.evaluate`, BiDi `script.*`) or tool call. Looking, hovering, scrolling, waiting and navigating are not acting. An act counts for every site loaded until then; a page of another site that opens later is untouched;
-- the session carries none of the user's identity: no vault secret, no passkeys, no imported state (`--state`, CDP or BiDi cookies). A script that a CDP or BiDi client adds to every new page holds them too;
+- the session carries none of the user's identity: no vault secret, no passkeys, no imported state (`--state`, CDP or BiDi cookies), and no person has used it in a takeover. A script that a CDP or BiDi client adds to every new page holds them too;
 - it is not a crawl;
 - it goes to a public address. With `--local` or the private network allowed, only to the site of the page and of the document that sends it, so that a public page cannot change a router or a development server.
 
 Holding these writes would keep nothing back: the page may send the same data in the address of a `GET`. To refuse them, name the task's [origins](#origin-sets) or [block trackers](#block-ads-and-trackers).
 
-Once the agent has acted on a site, every write of its pages and frames needs a grant and a decision. The broker keeps that record. Which page sends a request is what the page's process says, so an attacker who has taken that process over could name another site. Origin sets, block lists, the private network and `HttpOnly` cookies do not depend on it. An approver or guard you configure still sees a page's own writes, labelled `background`.
+Once the agent has acted on a site, every write of its pages and frames needs a grant and a decision. The broker keeps that record, but the page's process says which page sends a request, so a hijacked process could name another site. Origin sets, block lists, the private network and `HttpOnly` cookies do not depend on it. An approver or guard still sees a page's own writes, labelled `background`.
 
 ### When a page needs a held request {#held}
 
@@ -130,7 +130,7 @@ pageon mcp --block easylist.txt --block easyprivacy.txt
 - **Not a boundary.** A script or frame says itself what it is requested for, so a hostile page can dodge a list's rules by type. To keep a page away from an address, use origin sets.
 - Rules that hide elements (`##.ad`) are not read: ads a site serves itself stay in the page.
 
-The option works for `fetch`, `open`, `mcp`, `cdp`, `crawl`, `audit` and [Python](@/docs/python.md) (`Browser(block="easylist.txt")`). In Rust, write a [filter of your own](@/docs/rust.md#filter-requests).
+The option works for `fetch`, `open`, `mcp`, `cdp`, `crawl`, `audit` and `replay`, in [Python](@/docs/python.md) (`Browser(block="easylist.txt")`) and in [TypeScript](@/docs/typescript.md) (`new Browser({ block: "easylist.txt" })`). In Rust, write a [filter of your own](@/docs/rust.md#filter-requests).
 
 ## Approvals
 
@@ -172,8 +172,10 @@ request*. A further write after an approved one in the same action is refused an
 | No form elicitation | refused with `held: … this MCP client cannot ask its user` |
 
 Declining, cancelling, an unticked box, a cancelled tool call or an answer after 120 seconds
-denies, and nothing is sent. The page's own background writes, several open tabs and calls that
-run more than one action are refused with the reason rather than asked. The client must show
+denies, and nothing is sent. pageon refuses with the
+reason, and does not ask, when the page sent the write by itself, when several tabs are open, or
+when a call such as a workflow run cannot be rebuilt to its last step. In `browser_act`, the run
+goes on from the step that asked. The client must show
 the question to a person, not to the model: if yours routes elicitations to the model, use the
 viewer or a guard. From Rust, give `mcp::ClientApprovals::approver()` to `Config::approver` and
 the value to `McpOptions::approvals`.
@@ -368,9 +370,9 @@ The call that stops the sandbox reports `sandbox_stopped` with the reason:
 
 ### Streams and memory
 
-WebSocket messages and server-sent events spend the payload allowance before they enter the queue, even if the page never polls. Each stream queues up to eight events; then pageon pauses reading until the page polls. If a stream exceeds the allowance, live transfers are interrupted at once, the peer may see a WebSocket disconnect without a close frame, and the next command or reply reports the failure.
+WebSocket messages and server-sent events count when they arrive, even if the page never reads them. Each stream queues up to eight events, then pageon pauses reading. A stream that exceeds the allowance is cut at once, and the next command or reply reports it.
 
-A stalled live stream can hold bytes that are not charged yet, bounded by the HTTP client's buffers. For a session's 16 streams that is at most 67 MiB with the agent profile and 97 MiB with the Chrome profile. The operating system's socket buffers come on top, typically up to 4 MiB (macOS) or 6 MiB (Linux) per connection. `socket_bytes` shows what arrived; use a separate network limit to cap wire traffic.
+A stalled stream can hold bytes that are not counted yet: for 16 streams at most 67 MiB with the agent profile and 97 MiB with the Chrome profile, plus the system's socket buffers. `socket_bytes` shows what arrived. To cap wire traffic, use a separate network limit.
 
 The payload allowance does not cap process memory. The memory limit for Rust hosts covers tabs and preview forks and requires a delegated cgroup v2 parent; macOS, in-process MCP and hosts without delegation reject it. The broker needs its own resource controls.
 

@@ -42,7 +42,7 @@ step 1
 
 ## 🚀 Quick start
 
-Install the CLI with `brew install hupe1980/tap/pageon` or download a [release binary](https://github.com/hupe1980/pageon/releases/latest) for Linux (x86_64 or ARM64) or macOS 13 and later (Apple silicon).
+Install the CLI with `brew install hupe1980/tap/pageon` or download a [release binary](https://github.com/hupe1980/pageon/releases/latest) for Linux (x86_64 or ARM64) or macOS 13 and later (Apple silicon). `pip install pageon` and `npm install pageon` bring the browser too, and `npx -y pageon mcp` starts the MCP server without an install.
 
 To build from source, run these commands from the repository root with the pinned Rust toolchain.
 
@@ -113,7 +113,7 @@ For a trusted development server, [`--local`](https://hupe1980.github.io/pageon/
 claude mcp add pageon -- pageon mcp
 ```
 
-It lists 23 tools (2.6k tokens); `--tools read` lists 6 for agents that only read, `--tools all` adds workflows and crawls. See the [MCP guide](https://hupe1980.github.io/pageon/docs/mcp/#tools) for other clients and HTTP transport.
+It lists 24 tools (2.7k tokens); `--tools read` lists 6 for agents that only read, `--tools all` adds workflows and crawls. See the [MCP guide](https://hupe1980.github.io/pageon/docs/mcp/#tools) for other clients and HTTP transport.
 For credentials, [configure secret handles](https://hupe1980.github.io/pageon/docs/secrets/) in the environment that launches the server.
 
 **🐍 Python 3.11+** — Install with `python -m pip install pageon`. [Platform wheels](https://hupe1980.github.io/pageon/docs/python/#install) include the matching browser.
@@ -129,7 +129,7 @@ with Browser(allow_files=True) as browser:
     print(tab.click("e7").observation)
 ```
 
-**🟦 TypeScript** — Install with `npm install pageon` (Node 24+). [The package](https://hupe1980.github.io/pageon/docs/typescript/) drives the installed binary, and the types of extracted records follow from the schema.
+**🟦 TypeScript** — Install with `npm install pageon` (Node 24+). [The package](https://hupe1980.github.io/pageon/docs/typescript/) brings the browser for macOS (Apple silicon) and Linux, and the types of extracted records follow from the schema.
 
 ```ts
 import { Browser } from "pageon";
@@ -162,12 +162,15 @@ use pageon::{Live, LoadOptions, Session};
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let session = Session::new(Live::default());
-    let mut tab = session.open("./bench/fixtures/pages/checkout.html", LoadOptions::default())?;
+    let page = "./bench/fixtures/pages/checkout.html";
+    let mut tab = session.open(page, LoadOptions::default().for_target(page))?;
     println!("{}", tab.observe());
     println!("{}", tab.act("click e7".parse()?)?);
     Ok(())
 }
 ```
+
+**🧰 Any SDK.** `browser.tools()` in Python and TypeScript gives a model the browser as tools with a name, a description, a JSON Schema and a function.
 
 **🤝 Claude's and OpenAI's browser tools** run on pageon: declare its definition, hand it the
 model's calls ([details](https://hupe1980.github.io/pageon/docs/toolsets/)).

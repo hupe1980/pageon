@@ -65,8 +65,8 @@ pub enum Block {
     Table(Vec<Vec<Text>>),
     /// A figure's description (its alternate text or the text drawn in it).
     Figure(Text),
-    /// Text the page does not show: invisible, microscopic, outside the page, or white on
-    /// nothing. Kept so an agent can be told it is there, never shown as visible text.
+    /// Text the page does not show: invisible, transparent, clipped away, microscopic, outside
+    /// the page, or white on nothing. Kept so an agent can be told it is there, never shown as visible text.
     Hidden(Text),
 }
 

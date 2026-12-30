@@ -506,12 +506,8 @@ impl Styler {
     /// ([`sheet_hash`]), its text and its media list (`""` for all media). Whether any sheet
     /// changed.
     ///
-    /// Sheets are matched in order to the last ones: a sheet that stayed keeps its parsed
-    /// sheet, and a sheet that grew at its end (a CSS-in-JS library inserting rules) keeps it
-    /// and gets the new rules as a sheet of their own. Only sheets that left are removed and
-    /// only new rules are added, so Stylo's stylesheet invalidation restyles the elements they
-    /// can reach (all of them for rules it cannot index, a change of layer order, a
-    /// `@keyframes`), as Firefox does.
+    /// A sheet that stayed keeps its parsed rules, and one that grew at its end (CSS-in-JS)
+    /// only gets the new ones, so Stylo restyles the elements that changed rules can reach.
     pub fn set_sheets(&mut self, sheets: &[(u64, &str, &str)]) -> bool {
         if sheets.len() == self.authors.len()
             && sheets.iter().zip(&self.authors).all(|(s, a)| s.0 == a.hash)

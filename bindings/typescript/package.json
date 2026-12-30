@@ -1,16 +1,41 @@
 {
   "name": "pageon",
-  "version": "0.15.0",
-  "description": "A sandboxed headless browser for AI agents: compact page views with refs, typed extraction, writes under control",
-  "keywords": ["browser", "headless", "ai-agents", "automation", "scraping", "mcp"],
+  "version": "0.16.0",
+  "description": "Sandboxed headless browser for AI agents, with MCP server and CLI: compact page views, typed extraction, writes under control",
+  "keywords": [
+    "headless-browser",
+    "browser-automation",
+    "ai-agents",
+    "mcp",
+    "mcp-server",
+    "web-scraping",
+    "llm"
+  ],
   "homepage": "https://hupe1980.github.io/pageon/docs/typescript/",
-  "repository": { "type": "git", "url": "git+https://github.com/hupe1980/pageon.git", "directory": "bindings/typescript" },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/hupe1980/pageon.git",
+    "directory": "bindings/typescript"
+  },
   "license": "MIT OR Apache-2.0",
   "type": "module",
-  "engines": { "node": ">=24" },
-  "exports": { ".": { "types": "./dist/index.d.ts", "default": "./dist/index.js" } },
-  "bin": { "pageon": "bin/pageon.js" },
-  "files": ["bin", "dist", "LICENSE-*"],
+  "engines": {
+    "node": ">=24"
+  },
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    }
+  },
+  "bin": {
+    "pageon": "bin/pageon.js"
+  },
+  "files": [
+    "bin",
+    "dist",
+    "LICENSE-*"
+  ],
   "sideEffects": false,
   "scripts": {
     "build": "tsc -p tsconfig.build.json",

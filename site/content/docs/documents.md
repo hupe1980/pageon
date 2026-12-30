@@ -40,7 +40,8 @@ pageon reads PDFs with its own reader, [`pageon-pdf`](https://github.com/hupe198
 - Glyphs map to Unicode through the font's ToUnicode map, its encoding and glyph names, or the
   embedded font. Ligatures are spelled out (`ﬁ` reads `fi`), and accents drawn over letters join
   them (`naïve`).
-- Text is `hidden-text` when it is drawn invisible, is under 1 pt, lies off the page, is white
+- Text is `hidden-text` when it is drawn invisible or fully transparent, is clipped
+  away, is under 1 pt, lies off the page, is white
   with nothing painted under it, or sits in a layer the PDF turns off. `/ActualText` stands in
   for what it covers and is hidden when that is.
 - Work per page is bounded, so a crafted PDF is cut short and does not hang.

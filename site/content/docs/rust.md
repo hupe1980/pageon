@@ -23,7 +23,8 @@ use pageon::{Live, LoadOptions, Session};
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let session = Session::new(Live::default());
-    let mut tab = session.open("./bench/fixtures/pages/checkout.html", LoadOptions::default())?;
+    let page = "./bench/fixtures/pages/checkout.html";
+    let mut tab = session.open(page, LoadOptions::default().for_target(page))?;
     println!("{}", tab.observe());
     println!("{}", tab.act("click e7".parse()?)?);
     Ok(())
@@ -31,10 +32,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 ```
 
 A session holds cookies and storage across its tabs. `tab.screenshot(...)`, `tab.view(...)` and
-`tab.observe_full()` give pixels and other views.
+`tab.observe_full()` give pixels and other views. The window is 1280×720: set `LoadOptions::viewport`
+(`"390x844".parse()?`), or change it with `tab.act("resize 390x844".parse()?)`.
 
-Web pages never load `file:` URLs. Top-level `file:` loads are off by default. For a file you
-name yourself, use `LoadOptions::default().for_target(path)`; never use it for a URL an agent picked. Set `robots: true` to check robots.txt for single pages (off by default). Validate a single origin with `pageon::check_origin`. Both policy builders reject invalid lists. Propagate errors with `?`.
+Web pages never load `file:` URLs, and opening one is off by default. For a file you name yourself, use `LoadOptions::default().for_target(path)`; never use it for a URL an agent picked. `robots: true` checks robots.txt for single pages.
 
 ## The environment
 
@@ -47,18 +48,11 @@ Every request, clock reading and random draw goes through one `Env`:
 | `Replay::load("ep.rec.json")` | Serves recorded responses offline |
 | `Policy::new(env).read_write([...])?` | Origin sets, an approver and a guard |
 | `Secrets::new(env).with("shop", Secret::value(...).origins([...]))` | The vault |
-
 | `Converters::new(env, converter)` | [Programs](@/docs/documents.md#converters) that turn opened files into Markdown |
 
 They compose: `Session::new(&Secrets::new(Policy::new(Live::default())...))`.
 
-Every session keeps an HTTP cache after RFC 9111 in memory, partitioned as in Chrome by top-level
-site, frame site and whether another site started the navigation. A response with `No-Vary-Search`
-also serves URLs that differ only in the query parameters it names (or their order). `Live::default().with_state_dir(dir)?`
-(or `Config::state_dir`) keeps another in `dir` across runs, one file per profile, written only
-by the process that owns the `Live`. A `Response` says whether it came from there
-(`cache: CacheUse::Fresh` or `Revalidated`), and the request list shows `(cache)` or
-`(revalidated)`.
+Every session keeps an HTTP cache (RFC 9111) in memory, partitioned by site as in Chrome. `Live::default().with_state_dir(dir)?` or `Config::state_dir` keeps one in `dir` across runs. `Response::cache` (`CacheUse::Fresh`, `Revalidated`) and the request list (`(cache)`, `(revalidated)`) say what came from it.
 
 A session also keeps the compiled code of the scripts its pages ran, up to 32 MB in memory. Read
 the pages of a site in one session: the next page does not compile the shared scripts again.

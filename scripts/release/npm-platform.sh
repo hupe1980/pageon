@@ -1,10 +1,11 @@
 #!/usr/bin/env bash
-# Packs the npm package that holds the pageon binary of one platform.
+# Packs the pageon binary of one platform as a version of the npm package `pageon`.
 #
 #   scripts/release/npm-platform.sh TARGET BINARY OUT
 #
-# Writes OUT/pageon-<os>-<cpu>-<version>.tgz. `pageon` names these packages as optional
-# dependencies (npm-main.sh), so npm installs the one that fits, without an install script.
+# Writes OUT/pageon-<version>-<os>-<cpu>.tgz. `pageon` names these versions as optional
+# dependencies (npm-main.sh), so npm installs the one that fits, without an install script, and
+# one package name holds everything.
 set -euo pipefail
 target="${1:?usage: npm-platform.sh TARGET BINARY OUT}" binary="${2:?BINARY}" out="${3:?OUT}"
 root="$(cd "$(dirname "$0")/../.." && pwd)"
@@ -21,9 +22,9 @@ mkdir -p "$dir/bin" "$out"
 install -m 755 "$binary" "$dir/bin/pageon"
 cp "$root"/LICENSE-* "$root/THIRD_PARTY.md" "$dir/"
 cp "$root/crates/pageon-layout/fonts/LICENSE" "$dir/LICENSE-fonts"
-echo "The pageon browser for $os $cpu. Install [pageon](https://www.npmjs.com/package/pageon), which brings it." > "$dir/README.md"
+echo "The pageon browser for $os $cpu. \`npm install pageon\` brings it." > "$dir/README.md"
 jq -n --arg os "$os" --arg cpu "$cpu" --arg version "$version" --argjson libc "$libc" '{
-  name: "pageon-\($os)-\($cpu)", version: $version,
+  name: "pageon", version: "\($version)-\($os)-\($cpu)",
   description: "The pageon browser for \($os) \($cpu)",
   homepage: "https://hupe1980.github.io/pageon/",
   repository: { type: "git", url: "git+https://github.com/hupe1980/pageon.git" },

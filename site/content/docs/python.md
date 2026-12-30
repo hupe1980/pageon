@@ -239,6 +239,7 @@ Actions take `expect=[...]`: a failed [expectation](@/docs/actions.md#expectatio
 | `navigated`, `no_effect`, `step` | The new URL if any, whether nothing changed, and the step for `reset` |
 | `briefly` | Messages that were shown and gone again when the action returned, at most three (page data) |
 | `opened`, `closed` | The id of a tab the action opened; whether the page closed its own tab |
+| `stopped`, `not_run` | After `tab.act([...])`: why it ended early, and the steps that did not run |
 | `refusal`, `challenge`, `challenge_state` | A [refusal](@/docs/identity.md#handling-a-refusal) by the site, and [CAPTCHA widgets](@/docs/identity.md#challenge-widgets) |
 | `receipt`, `data` | The [write receipt](@/docs/actions.md#write-receipts), and everything as a dict |
 
@@ -310,8 +311,9 @@ For `stale_ref` or `ambiguous_ref`, call `tab.observe(full=True)` and check the 
 
 For `interrupted_drag`, inspect the page first. A pointer handler may already have changed it. Never retry automatically.
 
-Check `tab.opened.refusal` after opening a page and `outcome.refusal` after an action. On `challenge`, pause for the operator. With their approval use `tab.takeover("Review challenge")`, then check `tab.observe(full=True)` against the expected result. `outcome.challenge` lists [challenge widgets](@/docs/identity.md#challenge-widgets) on the page; after a takeover `outcome.challenge_state` is `"cleared"`, `"still_present"` (do not submit) or `"refused"`. Stop if the operator is unavailable or the handoff times out. A rate limit with `retry_capped` set exceeds the displayed wait. Stop instead of scheduling a retry at the cap.
+- **A refusal by the site** is in `tab.opened.refusal` after opening and in `outcome.refusal` after an action. If `retry_capped` is set, stop: the site asks for a longer wait than the one shown.
+- **A challenge** needs a person. Ask the operator, then call `tab.takeover("Review challenge")` and check `outcome.challenge_state`: `"cleared"`, `"still_present"` (do not submit) or `"refused"`. Stop if nobody answers. See [challenge widgets](@/docs/identity.md#challenge-widgets).
 
-If `browser.open()` or `browser.new_tab()` fails before commit, the current tab keeps its form data, refs and history. Use `tab.view("errors")` for script locations. A password literal raises `ActionError` with kind `password_requires_secret`. Pass `tab.type(ref, "secret://shop")` with an origin-bound handle configured on the browser.
+If `browser.open()` or `browser.new_tab()` fails, the current tab keeps its form data, refs and history. `tab.view("errors")` shows script errors with their place.
 
-Dialogs default to dismissal. Use `tab.click(ref, dialog="accept")` for one action or supply up to 4,096 UTF-8 bytes of non-sensitive text for a prompt. The same keyword works on type, select, press, paste and `call_tool`.
+Page dialogs are dismissed. `tab.click(ref, dialog="accept")` accepts for one action, and other text answers a prompt. `type`, `select`, `press`, `paste` and `call_tool` take `dialog` too. Never put a secret in it.

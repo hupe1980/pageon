@@ -68,7 +68,7 @@ pageon audit https://staging.example/ --json > audit.json
 
 `--fail-under N` exits 9 when the score is below N. `--json` prints the report with every area,
 finding and token count. Every session option applies (`--origin`, `--identity`,
-`--profile`, …), to the site's files too; the audit runs caged like any load.
+`--profile`, …), to the site's files too. The audit runs in the sandbox.
 
 ## On real sites
 
