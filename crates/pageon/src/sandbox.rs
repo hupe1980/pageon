@@ -59,8 +59,9 @@ pub struct RunMemoryLimit {
     pub mib: u32,
 }
 
-pub(crate) const MAX_SESSION_REQUESTS: usize = 10_000;
-pub(crate) const MAX_SESSION_PAYLOAD_BYTES: usize = 256 << 20;
+/// What one command may send and load. Past it the page's requests fail; the session goes on.
+const COMMAND_REQUESTS: usize = 10_000;
+const COMMAND_PAYLOAD_BYTES: usize = 256 << 20;
 
 /// Where the content process comes from.
 #[derive(Debug, Clone)]
@@ -109,7 +110,9 @@ impl SandboxError {
                 "check the sandbox requirements for this host and the reported policy error".into()
             }
             Self::Spawn(_) => "check that the pageon binary can be executed".into(),
-            Self::Protocol(_) => "start a new session and reopen the page".into(),
+            Self::Protocol(_) => {
+                "restart the sandbox or start a new session, then open the page again".into()
+            }
         }
     }
 }
@@ -145,9 +148,12 @@ pub struct Sandbox<E: Env> {
     input: ChildStdin,
     output: Messages,
     timeout: std::time::Duration,
-    /// How long one command's requests may run (`None`: the whole command budget).
-    work_budget: Option<std::time::Duration>,
+    /// How long a page may work on one command (`None`: half of its time, so that a last long
+    /// task and the view fit).
+    work: Option<Duration>,
     requests: usize,
+    /// `requests` when the running command began.
+    requests_before: usize,
     request_limit: usize,
     payload: pageon_env::PayloadBudget,
     next: u64,
@@ -187,10 +193,11 @@ impl<E: Env> Sandbox<E> {
             input: renderer.input,
             output: renderer.output,
             timeout: options.command_timeout,
-            work_budget: None,
+            work: None,
             requests: 0,
-            request_limit: MAX_SESSION_REQUESTS,
-            payload: pageon_env::PayloadBudget::new(MAX_SESSION_PAYLOAD_BYTES),
+            requests_before: 0,
+            request_limit: usize::MAX,
+            payload: pageon_env::PayloadBudget::new(usize::MAX),
             next: 1,
             receipt: renderer.receipt,
             broken: None,
@@ -225,6 +232,30 @@ impl<E: Env> Sandbox<E> {
         let pages = self.set_aside()?;
         self.settle(pages, false);
         Ok(())
+    }
+
+    /// Starts a new content process when the last one ran out of time or memory, or died:
+    /// `false` if nothing had to be done. Its pages are gone, and with them their storage and
+    /// the cookies scripts can read; `HttpOnly` cookies, budgets and receipts stay. A recording
+    /// has ended. After a cancelled session or an operator's limit this is an error.
+    pub fn restart(&mut self) -> Result<bool, SandboxError> {
+        let Some((why, stop, _)) = &self.broken else {
+            return Ok(false);
+        };
+        if !stop.kind.recoverable() || self.payload.stopped() {
+            return Err(SandboxError::Protocol(why.clone()));
+        }
+        let renderer = Renderer::start(&self.options)?;
+        *self.child.lock().unwrap() = renderer.child;
+        self.input = renderer.input;
+        self.output = renderer.output;
+        self.receipt = renderer.receipt;
+        self.run_memory_bytes = renderer.run_memory_bytes;
+        self.tabs.clear();
+        self.jar.begun.clear();
+        self.branch = None;
+        self.broken = None;
+        Ok(true)
     }
 
     /// The child is replaced behind its handle, so a [`SandboxControl`] reaches the running one.
@@ -265,34 +296,39 @@ impl<E: Env> Sandbox<E> {
         recorder.inspect(|r| r.pause(false));
     }
 
-    /// Sets the elapsed budget for subsequent commands. Expiry ends the session.
+    /// Sets the hard limit for subsequent commands. Expiry ends the content process (see
+    /// [`Sandbox::restart`]).
     pub fn set_command_timeout(&mut self, timeout: std::time::Duration) {
         self.timeout = timeout;
     }
 
-    /// Bounds how long one command's requests may run: those still open then fail, and the
-    /// page answers with what it has. The command budget stays the hard limit; give it room
-    /// past this one for the page to finish.
+    /// How long a page may work on one command (default: half the command timeout): then no further task of it
+    /// starts, requests still open fail, and it answers with what it has
+    /// ([`Outcome::busy`]). Give the command timeout room past this for the page to finish.
     pub fn set_work_budget(&mut self, budget: std::time::Duration) {
-        self.work_budget = Some(budget);
+        self.work = Some(budget);
     }
 
-    /// Tighten the session ceiling (default 10,000). Counts fetches, stream opens
+    /// Limits the session's requests (default: none). Counts fetches, stream opens
     /// and sends, including attempts in previews and redirects. A higher value
-    /// never restores spent requests. Exceeding the ceiling ends the session.
+    /// never restores spent requests. Exceeding the limit ends the session.
     pub fn limit_requests(&mut self, max: usize) {
         self.request_limit = self.request_limit.min(max);
     }
 
     fn totals(&self) -> (SessionTotals, bool) {
         let (used, limit, socket_bytes, stopping) = self.payload.snapshot();
+        let set = |limit| (limit != usize::MAX).then_some(limit);
         (
             SessionTotals {
                 requests: Allowance {
                     used: self.requests,
-                    limit: self.request_limit,
+                    limit: set(self.request_limit),
                 },
-                payload_bytes: Allowance { used, limit },
+                payload_bytes: Allowance {
+                    used,
+                    limit: set(limit),
+                },
                 socket_bytes,
             },
             stopping,
@@ -320,8 +356,8 @@ impl<E: Env> Sandbox<E> {
         self.requests
     }
 
-    /// Tighten the shared budget for request and response bodies and stream
-    /// messages. Counts application bytes at the broker, excluding headers and framing.
+    /// Limits the session's request and response bodies and stream messages (default: no
+    /// limit). Counts application bytes at the broker, excluding headers and framing.
     pub fn limit_payload_bytes(&mut self, max: usize) {
         self.payload.tighten(max);
     }
@@ -342,14 +378,14 @@ impl<E: Env> Sandbox<E> {
         self.fail(
             StopKind::PayloadLimit,
             format!(
-                "session payload limit reached ({} bytes used). Open a new session",
+                "session payload limit reached ({} bytes used)",
                 self.payload.used()
             ),
         )
     }
 
     fn charge(&mut self, bytes: usize) -> Result<(), SandboxError> {
-        if !self.payload.reserve(bytes) {
+        if !self.payload.reserve_local(bytes) {
             return Err(self.payload_error());
         }
         Ok(())
@@ -411,7 +447,7 @@ impl<E: Env> Sandbox<E> {
         }
         let why = if self.payload.cancelled() {
             kind = StopKind::Cancelled;
-            "session cancelled by host. Open a new session".into()
+            "session cancelled by host".into()
         } else {
             why
         };
@@ -484,36 +520,59 @@ impl<E: Env> Sandbox<E> {
     }
 
     // The broker serializes admissions across tabs and forks. Charge attempts
-    // before fixture lookup, guard evaluation or live I/O.
-    fn admit(&mut self, call: &EnvCall) -> Result<(), SandboxError> {
+    // before fixture lookup, guard evaluation or live I/O. What a command may not send any
+    // more is answered here.
+    fn admit(&mut self, call: &EnvCall) -> Result<Option<EnvReply>, SandboxError> {
         use pageon_env::StreamCall;
         if let EnvCall::FetchAll(reqs) = call {
+            // Close to the limit, each on its own.
+            if self.requests - self.requests_before + reqs.len() > COMMAND_REQUESTS {
+                return Ok(Some(EnvReply::FetchAll(None)));
+            }
             for req in reqs {
                 self.admit(&EnvCall::Fetch(Box::new(req.clone())))?;
             }
-            return Ok(());
+            return Ok(None);
         }
         let request = match call {
             EnvCall::Fetch(req) | EnvCall::Begin { req, .. } => req.as_ref(),
             EnvCall::Stream(c) => match c.as_ref() {
                 StreamCall::Open { req, .. } | StreamCall::Send { req, .. } => req,
-                StreamCall::Close { reason, .. } => return self.charge(reason.len()),
-                StreamCall::Poll { .. } => return Ok(()),
+                StreamCall::Close { reason, .. } => {
+                    return self.charge(reason.len()).map(|()| None);
+                }
+                StreamCall::Poll { .. } => return Ok(None),
             },
-            _ => return Ok(()),
+            _ => return Ok(None),
         };
+        // A replay has its refusals in the recording.
+        let replaying = self.env.recorder().is_some_and(|r| r.replaying());
+        if self.requests - self.requests_before >= COMMAND_REQUESTS && !replaying {
+            let why = format!("limit: one step may send {COMMAND_REQUESTS} requests");
+            if let Some(r) = self.env.recorder() {
+                match call {
+                    EnvCall::Stream(c) => r.refused_stream(c, &why),
+                    _ => r.refused(request, &why),
+                }
+            }
+            let refused = pageon_env::NetError::Blocked(why);
+            return Ok(Some(match call {
+                EnvCall::Begin { .. } => {
+                    EnvReply::Begun(Some(pageon_env::Begun::Done(Err(refused))))
+                }
+                EnvCall::Stream(_) => EnvReply::Stream(Err(refused)),
+                _ => EnvReply::Fetch(Err(refused)),
+            }));
+        }
         if self.requests >= self.request_limit {
             return Err(self.fail(
                 StopKind::RequestLimit,
-                format!(
-                    "session request limit reached ({}). Open a new session",
-                    self.requests
-                ),
+                format!("session request limit reached ({})", self.requests),
             ));
         }
         self.charge(request.body.len())?;
         self.requests += 1;
-        Ok(())
+        Ok(None)
     }
 
     /// Answers one `Env` call of the content process (see [`answer`]).
@@ -571,15 +630,13 @@ impl<E: Env> Sandbox<E> {
         self.receipts.write_possible = false;
         // A cooperative branch gets a short interval to acknowledge Stop.
         // Never extend the command budget, even for cleanup.
-        let deadline = Deadline::new(
+        let mut deadline = Deadline::new(
             self.timeout,
             self.branch
                 .as_ref()
                 .map(|b| b.until + Duration::from_millis(250)),
         );
-        let work = self
-            .work_budget
-            .map_or(deadline.limit, |b| b.min(deadline.limit));
+        let work = self.work.unwrap_or(deadline.limit / 2).min(deadline.limit);
         let mut work_end = deadline.start.checked_add(work);
         if let Some(b) = &self.branch {
             work_end = Some(work_end.map_or(b.until, |end| end.min(b.until)));
@@ -587,7 +644,26 @@ impl<E: Env> Sandbox<E> {
         let id = self.next;
         self.next += 1;
         self.serving = Serving::of(&op, &self.tabs);
-        self.send(deadline, &ToContent::Cmd { id, op })?;
+        self.requests_before = self.requests;
+        // Where a step is cut is the recording's word when it is run again.
+        let steps = matches!(op, Op::Open { .. } | Op::Act { .. } | Op::Popup { .. });
+        let recorder = self.env.recorder().filter(|_| steps);
+        let stops = recorder.and_then(|r| r.next_stops());
+        let limit = match &stops {
+            Some(_) => usize::MAX,
+            None => COMMAND_PAYLOAD_BYTES,
+        };
+        self.payload.begin_command(limit);
+        // Reading a page has the whole command: a view must not change what a step finds.
+        let works = steps || matches!(op, Op::Cdp { .. } | Op::Bidi { .. });
+        let work_ms = (works && stops.is_none()).then_some(work.as_millis() as u64);
+        let cmd = ToContent::Cmd {
+            id,
+            op,
+            work_ms,
+            stops,
+        };
+        self.send(deadline, &cmd)?;
         loop {
             let msg = match self.receive(deadline) {
                 Ok(m) => m,
@@ -596,9 +672,10 @@ impl<E: Env> Sandbox<E> {
             if self.payload.stopped() {
                 return Err(self.payload_error());
             }
-            if let FromContent::Env(call) = &msg {
-                self.admit(call)?;
-            }
+            let refused = match &msg {
+                FromContent::Env(call) => self.admit(call)?,
+                _ => None,
+            };
             if let Some(b) = self.branch.as_mut()
                 && b.expired()
             {
@@ -693,6 +770,10 @@ impl<E: Env> Sandbox<E> {
                     continue;
                 }
             }
+            if let Some(refused) = refused {
+                self.send(deadline, &ToContent::Reply(refused))?;
+                continue;
+            }
             let reply = match msg {
                 FromContent::Ran(o) => {
                     if let Some(b) = self.branch.as_mut() {
@@ -721,6 +802,12 @@ impl<E: Env> Sandbox<E> {
                 }
                 _ => return Err(self.fail(StopKind::Renderer, "unexpected content message".into())),
             };
+            let held = pageon_env::take_held();
+            if !held.is_zero() {
+                deadline.extend(held);
+                work_end = work_end.and_then(|end| end.checked_add(held));
+                self.send(deadline, &ToContent::Held(held.as_millis() as u64))?;
+            }
             if let Some(b) = self.branch.as_mut()
                 && b.expired()
             {

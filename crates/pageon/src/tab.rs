@@ -45,6 +45,11 @@ pub enum Popup<'s, E: Env> {
     File(Download),
 }
 
+/// A step begins: when it is run again, the page's work ends where it was cut before.
+fn begin(env: &dyn Env) {
+    pageon_env::turns::begin(env.recorder().and_then(|r| r.next_stops()));
+}
+
 impl<E: Env> fmt::Debug for Popup<'_, E> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
@@ -296,6 +301,7 @@ impl<'s, E: Env> Tab<'s, E> {
             id: session.windows().borrow_mut().add(None, "", false),
             windows: session.windows().clone(),
         };
+        begin(session.env());
         let mut tab = match Self::load(session, place, input, None, options)? {
             Popup::Tab(t) => *t,
             Popup::File(d) => return Err(LoadError::UnsupportedContentType(d.content_type)),
@@ -403,6 +409,7 @@ impl<'s, E: Env> Tab<'s, E> {
         }
         opened.challenge = tab.challenges(&opened.requests);
         opened.closed = tab.place.gone();
+        opened.busy = !pageon_env::turns::stops().is_empty();
         tab.redact_outcome(&mut opened);
         tab.opened = opened;
         Ok(Popup::Tab(Box::new(tab)))
@@ -435,6 +442,7 @@ impl<'s, E: Env> Tab<'s, E> {
             }) => (client, r),
             _ => (p.client, p.request),
         };
+        begin(self.session.env());
         let net = self.session.net().clone();
         net.borrow_mut().cause.clone_from(&self.cause);
         let options = self.options.clone();
@@ -442,7 +450,7 @@ impl<'s, E: Env> Tab<'s, E> {
         let mut r = Self::load(self.session, p.place, &request.url, by, options);
         net.borrow_mut().cause = None;
         if let Some(rec) = rec {
-            rec.window_loaded();
+            rec.window_loaded(pageon_env::turns::stops());
         }
         match &mut r {
             Ok(Popup::Tab(t)) => {
@@ -707,6 +715,8 @@ impl<'s, E: Env> Tab<'s, E> {
             checks: Vec::new(),
             cost: None,
             window: false,
+            stops: pageon_env::turns::stops(),
+            window_stops: Vec::new(),
         });
     }
 

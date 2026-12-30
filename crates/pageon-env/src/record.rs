@@ -1137,7 +1137,19 @@ impl<E: Env> Recorder for Recording<E> {
         !self.no_window.get()
     }
 
-    fn window_loaded(&self) {
+    fn next_stops(&self) -> Option<crate::turns::Stops> {
+        let resume = self.resume.borrow();
+        let r = resume.as_ref()?;
+        let log = self.log.borrow();
+        let step = log.steps.get(r.checked)?;
+        Some(if r.window {
+            step.window_stops.clone()
+        } else {
+            step.stops.clone()
+        })
+    }
+
+    fn window_loaded(&self, stops: crate::turns::Stops) {
         let mut resume = self.resume.borrow_mut();
         let mut log = self.log.borrow_mut();
         if let Some(r) = resume.as_mut() {
@@ -1154,6 +1166,7 @@ impl<E: Env> Recorder for Recording<E> {
             if let Some(last) = log.steps.last_mut() {
                 last.at = at;
                 last.window = true;
+                last.window_stops = stops;
             }
         }
     }
@@ -1400,7 +1413,7 @@ mod steps_tests {
         assert!(rec.window_loads());
         rec.step(step("click e1", "h1"));
         rec.fetch(&Request::get("https://a.test/2")).unwrap();
-        rec.window_loaded();
+        rec.window_loaded(Vec::new());
         let log = rec.log();
         assert_eq!(log.steps[1].at.exchanges, 2);
         for upto in [0, 1] {
@@ -1412,7 +1425,7 @@ mod steps_tests {
                 r.step(step("click e1", "h1"));
                 assert!(r.window_loads() && r.replaying());
                 r.fetch(&Request::get("https://a.test/2")).unwrap();
-                r.window_loaded();
+                r.window_loaded(Vec::new());
             }
             assert!(!r.replaying() && r.divergence().is_none());
         }
@@ -1420,7 +1433,7 @@ mod steps_tests {
         r.fetch(&Request::get("https://a.test/")).unwrap();
         r.step(step("open https://a.test/", "h0"));
         r.step(step("click e1", "h1"));
-        r.window_loaded();
+        r.window_loaded(Vec::new());
         assert!(r.divergence().is_some());
     }
 

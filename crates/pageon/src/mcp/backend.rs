@@ -17,6 +17,10 @@ pub(super) trait Backend {
     fn stop_report(&self) -> Option<crate::SandboxStop> {
         None
     }
+    /// What the session lost when its last page's process ended, told once.
+    fn lost(&mut self) -> Option<String> {
+        None
+    }
     fn receipts(&mut self) -> Option<&mut crate::receipt::History> {
         None
     }
@@ -154,12 +158,55 @@ pub(super) struct Caged<E: Env> {
     pub(super) options: LoadOptions,
     pub(super) budget: Budget,
     pub(super) state: Option<StorageState>,
+    /// The state last read, for a file: a new process goes on with it.
+    pub(super) last: Option<StorageState>,
+    pub(super) lost: Option<String>,
     pub(super) offer: toolset::Offer,
     pub(super) detail: pageon_agent::Detail,
     pub(super) aside: Option<(crate::sandbox::Aside, Tabs<u32>)>,
 }
 
+impl<E: Env> Caged<E> {
+    /// Before a page opens: a new process when the last one ended.
+    fn recover(&mut self) -> Result<(), LoadError> {
+        let failed = |e: crate::SandboxError| LoadError::Sandbox(e.to_string());
+        let stop = self.sandbox.stop_report();
+        if !self.sandbox.restart().map_err(failed)? {
+            return Ok(());
+        }
+        let tabs = self.tabs.set_aside().in_order().len();
+        let state = self.last.as_ref().or(self.state.as_ref());
+        if let Some(s) = state {
+            self.sandbox.set_storage_state(s).map_err(failed)?;
+        }
+        let why = match stop.map(|s| s.kind) {
+            Some(crate::StopKind::Deadline) => "did not answer in time",
+            Some(crate::StopKind::MemoryLimit) => "ran out of memory",
+            _ => "ended",
+        };
+        let kept = match (&self.last, &self.state) {
+            (Some(_), _) => "cookies and storage are as last saved",
+            (None, Some(_)) => "cookies and storage are as at the start of the session",
+            (None, None) => "a sign-in may be gone",
+        };
+        let recording = match self.sandbox.env().recorder() {
+            Some(r) => format!(
+                "; the recording ended after step {}",
+                r.len().saturating_sub(1)
+            ),
+            None => String::new(),
+        };
+        self.lost = Some(format!(
+            "note: the process of the last page {why}, so this is a new one: {tabs} tab(s) closed; {kept}{recording}"
+        ));
+        Ok(())
+    }
+}
+
 impl<E: Env> Backend for Caged<E> {
+    fn lost(&mut self) -> Option<String> {
+        self.lost.take()
+    }
     fn budget(&self) -> Budget {
         self.budget
     }
@@ -183,6 +230,7 @@ impl<E: Env> Backend for Caged<E> {
     }
 
     fn open(&mut self, url: &str) -> Result<Outcome, LoadError> {
+        self.recover()?;
         let (id, opened) = self.sandbox.open_tab(url, self.options.clone())?;
         let handle = self.tabs.take_current().map(|(h, t)| {
             self.sandbox.close_tab(t);
@@ -259,7 +307,11 @@ impl<E: Env> Backend for Caged<E> {
 
     fn state(&mut self, seen: Option<u64>) -> Result<(u64, Option<StorageState>), String> {
         let state = self.sandbox.storage_state_since(seen);
-        state.map_err(|e| e.to_string())
+        let state = state.map_err(|e| e.to_string())?;
+        if state.1.is_some() {
+            self.last.clone_from(&state.1);
+        }
+        Ok(state)
     }
 
     fn has_tab(&self) -> bool {
@@ -314,6 +366,7 @@ impl<E: Env> Backend for Caged<E> {
     }
 
     fn new_tab(&mut self, url: &str) -> Result<Outcome, LoadError> {
+        self.recover()?;
         let (id, opened) = self.sandbox.open_tab(url, self.options.clone())?;
         self.tabs.put(None, id);
         Ok(opened)

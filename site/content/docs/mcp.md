@@ -82,7 +82,8 @@ The operator sets limits and permissions when starting the server; the agent can
 | Stay signed in across runs | `--save-state state.json`, and `--state state.json` on later runs ([saved state](@/docs/cli.md#saved-state)). Works with `--http` too |
 
 A [sandbox stop](@/docs/security.md#sandbox-limits) returns `isError: true` and
-`structuredContent.sandbox_stop`. Check dispatch and any receipt before starting a new session.
+`structuredContent.sandbox_stop`. Check dispatch and any receipt before repeating a write. `browser_open` starts a
+new process unless the operator's limit ended the session.
 
 If `browser_open` or `browser_tabs` fails before loading the new document and the sandbox remains active, the previous tab keeps its refs, form values and history. Read `structuredContent.error` before retrying.
 

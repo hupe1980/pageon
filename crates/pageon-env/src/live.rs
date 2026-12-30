@@ -474,7 +474,7 @@ async fn exchange_with(
     {
         let chunk = chunk.map_err(net_error)?;
         match budget {
-            Some(b) if !b.reserve(chunk.len()) => return Err(NetError::TooLarge(b.used() as u64)),
+            Some(b) if !b.reserve(chunk.len()) => return Err(b.refusal()),
             Some(_) => {}
             None => crate::deadline::admit_chunk(chunk.len())?,
         }

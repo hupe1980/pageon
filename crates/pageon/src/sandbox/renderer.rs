@@ -16,6 +16,11 @@ impl Deadline {
         Self { start, limit }
     }
 
+    /// Time that does not count: a person was asked.
+    pub(super) fn extend(&mut self, by: Duration) {
+        self.start = self.start.checked_add(by).unwrap_or(self.start);
+    }
+
     pub(super) fn remaining(self) -> Result<Duration, String> {
         self.after(self.start.elapsed())
     }
@@ -31,7 +36,7 @@ impl Deadline {
 
     pub(super) fn message(self) -> String {
         format!(
-            "the content process did not answer within {} s; open a new session",
+            "the content process did not answer within {} s",
             self.limit.as_secs_f64()
         )
     }

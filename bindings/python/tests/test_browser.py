@@ -954,7 +954,7 @@ def test_payload_ceiling_counts_utf8_bytes_across_tabs(shop: Path) -> None:
         assert browser.usage() == {
             "state": "active",
             "payload_bytes": {"used": 3, "limit": 3},
-            "requests": {"used": 1, "limit": 10_000},
+            "requests": {"used": 1, "limit": None},
             "socket_bytes": 0,
         }
         assert browser.tabs == [tab]

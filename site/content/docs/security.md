@@ -326,23 +326,27 @@ A [crawl](@/docs/crawl.md) runs with the session's origin sets, filters, guard a
 
 | Limit | Default | Change it with |
 | --- | --- | --- |
-| Time per command | 60 s | [Rust](@/docs/rust.md#the-sandbox) |
-| Requests per session | 10,000 | `--max-requests` (0 to 10,000), `Browser(max_requests=…)` |
-| Payload per session, both directions | 256 MiB | `--max-payload-bytes` (0 to 268435456), `Browser(max_payload_bytes=…)` |
+| Work of the page per step | 30 s | [Rust](@/docs/rust.md#the-sandbox); `fetch --timeout` |
+| Time per step in all | 60 s | [Rust](@/docs/rust.md#the-sandbox) |
+| Requests per step | 10,000 | Fixed |
+| Payload per step, both directions | 256 MiB | Fixed |
+| Requests per session | None | `--max-requests`, `Browser(max_requests=…)` |
+| Payload per session, both directions | None | `--max-payload-bytes`, `Browser(max_payload_bytes=…)` |
 | Renderer memory | None | [Rust on Linux](@/docs/rust.md#renderer-memory-on-linux) |
 
-The options work for `open` and `mcp` and need the sandbox. All tabs and previews share the ceilings.
+The options work for `open` and `mcp` and need the sandbox. All tabs and previews share the session's limits.
 
 ```sh
 pageon mcp --max-requests 100 --max-payload-bytes 8388608
 ```
 
-- **Time.** DNS, connection setup, HTTP, guards and approvals all use the command's time, and progress messages never restart the clock. A custom synchronous callback in a Rust host can hold the broker until it returns: use a [guard channel](@/docs/rust.md#slow-guards) or an [approval channel](@/docs/rust.md#host-approvals), and [cancel a session](@/docs/rust.md#cancel-a-session) from a supervisor.
-- **Requests.** Each fetch, redirect hop, stream open and frame send counts, including denied attempts, fixture lookups and robots.txt. A navigation or reset keeps the count. The attempt after the last ends the session before dispatch. Zero blocks even the first fetch.
+- **Time.** When the page has worked for 30 s, no further task of it starts and open requests fail. The step answers with the page as it is, the outcome has `busy`, and the next step goes on from there. DNS, connection setup, HTTP and guards use this time; what a person takes to approve does not. A step that does not answer within 60 s ends the page's process. A custom synchronous callback in a Rust host can hold the broker until it returns: use a [guard channel](@/docs/rust.md#slow-guards) or an [approval channel](@/docs/rust.md#host-approvals), and [cancel a session](@/docs/rust.md#cancel-a-session) from a supervisor.
+- **Limits of a step.** Requests past them fail with `limit: …`, and the next step may send again.
+- **Requests.** Each fetch, redirect hop, stream open and frame send counts, including denied attempts, fixture lookups and robots.txt. A navigation or reset keeps the count. The attempt after the session's last one ends the session before dispatch. Zero blocks even the first fetch.
 - **Payload.** Request bodies, decoded response bodies, local file contents and stream messages count; headers, framing and transport buffers do not. The first chunk that exceeds the rest stops the session with `payload_limit` and is not counted. Zero allows empty bodies.
 - **DNS.** Each process allows 32 outstanding system lookups. On `DNS lookup capacity reached`, check the host resolver and reduce concurrent navigation.
 
-**After a timeout or a limit error, open a new session.** The interrupted recording cannot be replayed. If a write may have left the browser, check the destination before retrying: a server can complete the action without sending a reply.
+**When a page's process ends,** because it did not answer, ran out of memory or crashed, the session goes on: the next `open` starts a new process, and its reply says what is gone. That is every tab, storage, and the cookies that scripts can read, unless the session saves its state to a file (`--save-state`); a recording ends there. After a session limit, start a new session. If a write may have left the browser, check the destination before retrying: a server can complete the action without sending a reply.
 
 ### Read the usage
 
@@ -352,10 +356,12 @@ pageon mcp --max-requests 100 --max-payload-bytes 8388608
 {"state":"active","requests":{"used":2,"limit":100},"payload_bytes":{"used":312,"limit":8388608},"socket_bytes":0}
 ```
 
+`limit` is `null` when the operator set none.
+
 | `state` | Meaning |
 | --- | --- |
-| `active` | Totals and effective ceilings. At the limit, local work can continue; another request stops the session |
-| `stopped` | Frozen totals, and `usage.sandbox_stop` from the failed command while its broker remains open |
+| `active` | Totals and limits. At the limit, local work can continue; another request stops the session |
+| `stopped` | Frozen totals, and `usage.sandbox_stop` from the failed step, until the next `open` |
 | `unavailable` | No counters: an in-process session or pending teardown. If the broker has closed, keep the original error |
 
 `socket_bytes` counts what crossed the session's sockets, with headers, framing and TLS. It measures the same traffic as `payload_bytes` from below, so never add the two.

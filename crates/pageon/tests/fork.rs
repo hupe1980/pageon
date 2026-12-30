@@ -499,7 +499,13 @@ fn tabs_redirects_and_previews_share_one_request_limit() {
     let pageon::Usage::Active(t) = sb.usage() else {
         panic!("premature stop")
     };
-    assert_eq!(t.requests, pageon::Allowance { used: 4, limit: 4 });
+    assert_eq!(
+        t.requests,
+        pageon::Allowance {
+            used: 4,
+            limit: Some(4)
+        }
+    );
     let err = sb.act_tab(tab, act(&click)).unwrap_err();
     assert!(
         err.to_string().contains("request limit reached (4)"),

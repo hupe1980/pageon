@@ -2,13 +2,13 @@
 
 use super::*;
 
-/// One admission counter. Remaining capacity is `limit.saturating_sub(used)`.
+/// One counter of a session.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize)]
 pub struct Allowance {
     /// Admitted units across the session.
     pub used: usize,
-    /// Effective ceiling after host restrictions.
-    pub limit: usize,
+    /// The most the operator allows (`None`: no limit).
+    pub limit: Option<usize>,
 }
 
 /// Broker totals captured together, without reading the current page.
@@ -95,6 +95,14 @@ pub enum StopDispatch {
 pub struct SandboxControl {
     pub(super) child: Weak<Mutex<Child>>,
     pub(super) budget: pageon_env::PayloadBudget,
+}
+
+impl StopKind {
+    /// Whether [`Sandbox::restart`] starts the session's pages again: not after a limit or an
+    /// end its operator set.
+    pub fn recoverable(self) -> bool {
+        matches!(self, Self::Deadline | Self::MemoryLimit | Self::Renderer)
+    }
 }
 
 impl SandboxControl {

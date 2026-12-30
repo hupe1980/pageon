@@ -191,23 +191,18 @@ fn errors_name_the_fix_and_never_the_value() {
 }
 
 #[test]
-fn session_ceilings_require_enforcement_before_startup() {
-    for (sandbox, max_requests, max_payload_bytes, expected) in [
-        (false, Some(0), None, "sandboxed renderer"),
-        (true, Some(10_001), None, "10000"),
-        (false, None, Some(0), "sandboxed renderer"),
-        (true, None, Some((256 << 20) + 1), "268435456"),
-    ] {
+fn session_limits_need_the_sandbox() {
+    for (max_requests, max_payload_bytes) in [(Some(0), None), (None, Some(0))] {
         let options = pageon::mcp::McpOptions {
-            sandbox,
+            sandbox: false,
             max_requests,
             max_payload_bytes,
             ..Default::default()
         };
         let mut output = Vec::new();
         let err = pageon::mcp::serve_with(&Config::new(), options, std::io::empty(), &mut output)
-            .expect_err("invalid ceiling accepted");
-        assert!(err.contains(expected), "{err}");
+            .expect_err("a limit nobody enforces was accepted");
+        assert!(err.contains("sandboxed renderer"), "{err}");
         assert!(output.is_empty());
     }
 }

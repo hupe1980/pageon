@@ -305,6 +305,8 @@ pub struct Summary {
     pub errors: usize,
     /// Timers still pending when the page settled.
     pub pending_timers: usize,
+    /// The page was still working when its time was up.
+    pub busy: bool,
     /// Virtual time the page settled for (ms).
     pub virtual_ms: u64,
     /// Requests the load made, frames and preflights included (see [`Document::requests`]).
@@ -718,6 +720,8 @@ impl Document {
             (s.stylesheets_failed > 0).then(|| format!(" · {} failed", s.stylesheets_failed)),
             (s.scripts > 0).then(|| format!(" · {} script(s)", s.scripts)),
             (s.errors > 0).then(|| format!(" · {} error(s) (--dump errors)", s.errors)),
+            s.busy
+                .then(|| " · still busy when its time was up".to_string()),
             (s.pending_timers > 0).then(|| format!(" · {} timer(s) pending", s.pending_timers)),
             (s.requests > 1).then(|| format!(" · {} requests", s.requests)),
             (s.blocked > 0).then(|| format!(" · {} blocked (--dump requests)", s.blocked)),

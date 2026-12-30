@@ -6,6 +6,26 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Breaking changes
+
+- A session has no limit on requests and payload unless `--max-requests` or `--max-payload-bytes` sets one, and `limit` in `usage` is `null` then. One step may send 10,000 requests and load 256 MiB; past that its requests fail and the session goes on.
+- Rust: `Allowance::limit` is an `Option<usize>`, and `Recorder::window_loaded` takes where the window's loading was cut.
+
+### Added
+
+- When a page's process ends (no answer in time, out of memory, a crash), the next `open` starts a new one in the same session and says what is gone. A crawl goes on with its next page. Rust: `Sandbox::restart`.
+- `busy` in an outcome: the page was still working after 30 s, and goes on in the next step.
+
+### Changed
+
+- A page works for at most 30 s in one step, between two tasks. A page that needs longer no longer ends the session, `fetch --timeout` holds for scripts too, and a replay stops at the same task.
+- The time a person takes to approve a write does not count for the step, up to ten minutes.
+- Scripts may use 512 MiB of memory (256 MiB before): heavy pages such as ant.design's tables were stopped with `memory-limit`.
+
+### Fixed
+
+- A document that had made 10,000 requests could send no more, also in later steps.
+
 ## [0.16.0] - 2026-12-30
 
 ### Highlights

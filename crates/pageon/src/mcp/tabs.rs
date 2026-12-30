@@ -231,14 +231,18 @@ pub(super) fn tabs_tool(surface: Surface, b: &mut dyn Backend, args: &Value) -> 
             }
             let usage = b.usage();
             let text = match usage {
-                crate::Usage::Active(t) => format!(
-                    "active · requests {}/{} · payload {}/{} B · sockets {} B",
-                    t.requests.used,
-                    t.requests.limit,
-                    t.payload_bytes.used,
-                    t.payload_bytes.limit,
-                    t.socket_bytes
-                ),
+                crate::Usage::Active(t) => {
+                    let of = |a: crate::Allowance| match a.limit {
+                        Some(limit) => format!("{}/{limit}", a.used),
+                        None => a.used.to_string(),
+                    };
+                    format!(
+                        "active · requests {} · payload {} B · sockets {} B",
+                        of(t.requests),
+                        of(t.payload_bytes),
+                        t.socket_bytes
+                    )
+                }
                 crate::Usage::Stopped { sandbox_stop, .. } => {
                     format!("stopped · {}", json!(sandbox_stop))
                 }

@@ -352,6 +352,7 @@ fn settle(
         return Some((client, nav));
     }
     let start = doc.live.as_ref().map(|l| l.engine.borrow().now());
+    let cut = pageon_env::turns::stops();
     let went = crate::frames::run(
         doc,
         page,
@@ -373,6 +374,7 @@ fn settle(
         doc.js.popups.extend(popups);
         doc.summary.virtual_ms = doc.js.virtual_ms;
         doc.summary.pending_timers = doc.js.pending_timers;
+        doc.summary.busy = pageon_env::turns::stops() != cut;
         doc.summary.pending_requests = doc.js.pending_requests;
         doc.summary.scripts = doc.js.scripts;
     }

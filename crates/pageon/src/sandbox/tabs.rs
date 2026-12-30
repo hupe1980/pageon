@@ -43,14 +43,16 @@ impl<E: Env> Sandbox<E> {
             return None;
         }
         let grant = self.tabs.get(&id).cloned().unwrap_or_default();
-        let r: Option<Result<_, LoadError>> = match self.call(Op::Popup { tab: id, handle }) {
+        type Loaded = Option<Result<crate::protocol::PopupLoaded, LoadError>>;
+        let called: Result<(Loaded, _), _> = self.call(Op::Popup { tab: id, handle });
+        let (r, stops) = match called {
             Ok(r) => r,
             Err(e) => return Some(Err(LoadError::Sandbox(e.to_string()))),
         };
         if r.is_some()
             && let Some(rec) = self.env.recorder()
         {
-            rec.window_loaded();
+            rec.window_loaded(stops);
         }
         if let Some(Ok(crate::protocol::PopupLoaded::Tab(new, _))) = &r {
             self.tabs.insert(*new, grant);

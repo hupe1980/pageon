@@ -308,6 +308,9 @@ impl<E: Env> Pages for crate::Sandbox<E> {
         options: LoadOptions,
         read: &CrawlRead,
     ) -> Result<CrawlFacts, LoadError> {
+        // A page that broke its process does not end the crawl.
+        self.restart()
+            .map_err(|e| LoadError::Sandbox(e.to_string()))?;
         let mut tab = self.open(url, options)?;
         tab.crawl_facts(read)
             .map_err(|e| LoadError::Sandbox(e.to_string()))

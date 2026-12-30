@@ -202,22 +202,31 @@ pub(super) fn image_result(img: &crate::Image) -> Value {
 }
 
 /// Replace partial page output while retaining the negotiated protocol envelope.
-pub(super) fn report_stop(result: &mut Value, stop: crate::SandboxStop) {
+pub(super) fn report_stop(surface: Surface, result: &mut Value, stop: crate::SandboxStop) {
     use crate::StopKind;
     let message = match stop.kind {
-        StopKind::Deadline => "Sandbox command timed out",
+        StopKind::Deadline => "The page did not answer in time",
         StopKind::RequestLimit => "Session request limit reached",
         StopKind::PayloadLimit => "Session payload limit reached",
         StopKind::MemoryLimit => "Renderer memory limit reached",
         StopKind::Cancelled => "Session cancelled by host",
         StopKind::Renderer => "Renderer stopped responding",
     };
-    let guidance = if stop.dispatch == crate::StopDispatch::Unknown {
-        "Write outcome unknown. Check the destination before retrying in a new session."
+    let mut guidance = if stop.kind.recoverable() {
+        format!(
+            "The session goes on without its tabs: {}",
+            Fix::Open.render(surface)
+        )
     } else {
-        "Session stopped. Check earlier actions before continuing in a new session."
+        "The session is over: start a new one".into()
     };
-    let mut failure = tool_error("sandbox_stopped", message.into(), guidance.into());
+    if stop.dispatch == crate::StopDispatch::Unknown {
+        guidance.insert_str(
+            0,
+            "Write outcome unknown: check the destination before retrying. ",
+        );
+    }
+    let mut failure = tool_error("sandbox_stopped", message.into(), guidance);
     failure["structuredContent"]["sandbox_stop"] = json!(stop);
     for key in ["_meta", "resultType"] {
         if let Some(value) = result.get_mut(key) {

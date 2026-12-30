@@ -2508,6 +2508,64 @@ fn request_ceiling_reports_only_the_terminal_call() {
     }
 }
 
+/// The process of a page that ends takes its tabs with it, not the session.
+#[test]
+#[cfg(unix)]
+fn a_session_goes_on_after_its_process_ended() {
+    let dir = tempfile::tempdir().unwrap();
+    let state = dir.path().join("state.json");
+    after_the_end(&[], "a sign-in may be gone", false);
+    let saved = ["--save-state", state.to_str().unwrap()];
+    after_the_end(&saved, "cookies and storage are as last saved", true);
+}
+
+/// Whether a cookie of the page `stays` when its process ends.
+#[cfg(unix)]
+fn after_the_end(extra: &[&str], told: &str, stays: bool) {
+    let page = "<h1>Shop</h1><script>document.write('<p>has ' + document.cookie + '</p>');\
+        document.cookie = 'sid=k7'</script>";
+    let visit = || html("https://shop.test/", page);
+    let rec = file("goes-on", &site(vec![visit(), visit(), visit()]));
+    let mut s = Server::start(&rec, extra, &[]);
+    s.init("2025-06-18");
+    let open = json!({"url": "https://shop.test/"});
+    let first = s.call("browser_open", open.clone());
+    assert_ne!(first["isError"], true, "{first}");
+    let list = Command::new("ps")
+        .args(["-A", "-o", "pid=,ppid="])
+        .output()
+        .unwrap();
+    let own = s.child.id().to_string();
+    let pids: Vec<String> = String::from_utf8_lossy(&list.stdout)
+        .lines()
+        .filter_map(|l| {
+            let (pid, parent) = l.trim().split_once(char::is_whitespace)?;
+            (parent.trim() == own).then(|| pid.to_string())
+        })
+        .collect();
+    assert_eq!(pids.len(), 1, "{pids:?}");
+    assert!(
+        Command::new("kill")
+            .args(["-9", &pids[0]])
+            .status()
+            .unwrap()
+            .success()
+    );
+    let gone = s.call("browser_observe", json!({}));
+    assert_eq!(kind(&gone), "sandbox_stopped", "{gone}");
+    assert!(text(&gone).contains("browser_open"), "{gone}");
+    let again = s.call("browser_open", open.clone());
+    assert_ne!(again["isError"], true, "{again}");
+    let note = "note: the process of the last page ended, so this is a new one: 1 tab(s) closed";
+    assert!(text(&again).contains(note), "{again}");
+    assert!(text(&again).contains(told), "{again}");
+    assert_eq!(text(&again).contains("has sid=k7"), stays, "{again}");
+    let seen = s.call("browser_observe", json!({"full": true}));
+    assert_ne!(seen["isError"], true, "{seen}");
+    let third = s.call("browser_open", open);
+    assert!(!text(&third).contains("note: the process"), "{third}");
+}
+
 #[test]
 fn payload_ceiling_is_independent_of_request_count() {
     let rec = file(
@@ -2568,7 +2626,7 @@ fn usage_only_returns_broker_counters() {
         let r = s.request("tools/call", query);
         let sc = &r["result"]["structuredContent"];
         let expected = if sandbox {
-            json!({"state":"active","requests":{"used":1,"limit":10000},"payload_bytes":{"used":3,"limit":3},"socket_bytes":0})
+            json!({"state":"active","requests":{"used":1,"limit":null},"payload_bytes":{"used":3,"limit":3},"socket_bytes":0})
         } else {
             json!({"state":"unavailable"})
         };

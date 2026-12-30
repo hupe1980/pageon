@@ -548,7 +548,7 @@ fn unpolled_frames_spend_the_sandbox_allowance_once() {
         let pageon::Usage::Active(t) = sb.usage() else {
             panic!("premature stop")
         };
-        assert_eq!(t.payload_bytes.limit, baseline + 5);
+        assert_eq!(t.payload_bytes.limit, Some(baseline + 5));
         assert!(t.payload_bytes.used >= previous.0);
         assert!(t.socket_bytes >= previous.1);
         previous = (t.payload_bytes.used, t.socket_bytes);

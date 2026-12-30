@@ -136,7 +136,13 @@ pub(crate) enum ToContent {
     Cmd {
         id: u64,
         op: Op,
+        /// How long the page may work on it (absent: until it is done).
+        work_ms: Option<u64>,
+        /// A step that is run again: where it was cut.
+        stops: Option<pageon_env::turns::Stops>,
     },
+    /// Before a reply: a person was asked this long (ms), which is not the page's time.
+    Held(u64),
     Reply(EnvReply),
     /// Instead of a reply: a lookahead branch reached a request that is held. The
     /// branch ends at once.

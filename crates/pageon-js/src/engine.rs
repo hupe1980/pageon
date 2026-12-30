@@ -54,7 +54,7 @@ impl Default for Limits {
     fn default() -> Self {
         Self {
             task: Duration::from_secs(10),
-            heap: 256 << 20,
+            heap: 512 << 20,
             tasks: 10_000,
         }
     }
@@ -1089,6 +1089,9 @@ impl Engine {
             for t in sh.timers.values_mut() {
                 t.caused = false;
             }
+        }
+        for (_, r) in &self.realms {
+            r.st.borrow_mut().requests_made = 0;
         }
         self.watch();
     }

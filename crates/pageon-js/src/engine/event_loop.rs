@@ -256,7 +256,7 @@ impl Engine {
         // Answers are collected every few tasks (each check may cross to the broker), and
         // whenever the page has nothing else to do.
         let mut next_poll = 0;
-        while tasks < self.limits.tasks && !self.exhausted() {
+        while tasks < self.limits.tasks && !self.exhausted() && pageon_env::turns::go_on() {
             if tasks >= next_poll {
                 next_poll = tasks + POLL_EVERY;
                 if self.in_flight() > 0 {

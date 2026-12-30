@@ -173,7 +173,7 @@ An invalid argument, such as an origin without its scheme, raises `PageonError` 
 ```python
 usage = browser.usage()
 requests = usage.get("requests")
-if requests:  # absent when the state is "unavailable"
+if requests and requests["limit"] is not None:  # None: the session has no limit
     print(max(0, requests["limit"] - requests["used"]), "requests left")
 ```
 

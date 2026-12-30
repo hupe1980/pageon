@@ -46,7 +46,7 @@ The question at the top of the page shows:
 | **Allow Once** | `a` | Sends this request |
 | **Don't Allow** | `d`, `Esc` | Refuses it; the agent's outcome says it was not approved |
 
-Approval covers one request. A redirect or another write to the same URL needs a fresh decision. Unanswered requests expire at the earlier of the command deadline and ten minutes. That deadline is 60 seconds by default and includes time already spent loading the page.
+Approval covers one request. A redirect or another write to the same URL needs a fresh decision. Unanswered requests expire after ten minutes. The page waits meanwhile, and the time does not count for the step.
 
 ## Steps
 

@@ -641,7 +641,7 @@ fn one_decision_per_immutable_body() {
 }
 
 #[test]
-fn an_expired_approval_cannot_dispatch_or_finalize_a_recording() {
+fn the_time_a_person_takes_to_decide_is_not_the_commands() {
     use std::time::Duration;
     let url = "https://shop.test/";
     let log = site(vec![html(
@@ -670,14 +670,14 @@ fn an_expired_approval_cannot_dispatch_or_finalize_a_recording() {
     let view = sb.observe_tab(tab, false).unwrap();
     let button = find(&view, "button", "Save");
     sb.set_command_timeout(Duration::from_millis(250));
-    let err = sb
-        .act_tab(tab, act(&format!("click {button}")))
-        .unwrap_err();
-    assert!(err.to_string().contains("did not answer within"), "{err}");
+    // The answer comes later than the command may take; the write leaves all the same.
+    let _ = sb.act_tab(tab, act(&format!("click {button}")));
     assert!(asked.get());
+    assert!(sb.stop_report().is_none());
     let saved = sb.env().inner().log();
-    assert_eq!(sent(&saved), 1, "the page, not the write");
-    assert!(saved.truncated && saved.complete.is_none());
+    assert_eq!(sent(&saved), 2, "the page and the write");
+    assert!(!saved.truncated);
+    assert!(sb.observe_tab(tab, false).is_ok());
 }
 
 #[test]
@@ -711,8 +711,9 @@ fn a_blocked_guard_uses_the_command_budget_and_stops_its_pipeline() {
     sb.set_command_timeout(Duration::from_millis(300));
     let start = Instant::now();
     let err = sb.act_tab(tab, click).unwrap_err();
-    assert!(err.to_string().contains("did not answer within"), "{err}");
+    assert!(err.to_string().contains("guard failed: no answer"), "{err}");
     assert!(start.elapsed() < Duration::from_secs(2));
+    assert!(sb.stop_report().is_none(), "the session goes on");
     std::thread::sleep(Duration::from_millis(1100));
     assert!(!marker.exists());
 }
@@ -847,7 +848,7 @@ fn a_cancelled_guard_cannot_open_an_approval_prompt() {
 #[test]
 #[allow(clippy::disallowed_methods)] // Simulate an unresponsive host UI.
 fn host_approvals_expire_without_releasing_an_identical_write() {
-    use pageon_env::{NetError, Request, with_deadline};
+    use pageon_env::{NetError, Request};
     use std::time::{Duration, Instant};
 
     let url = "https://shop.test/pay";
@@ -856,14 +857,14 @@ fn host_approvals_expire_without_releasing_an_identical_write() {
     let mut response = html(url, "paid");
     response.method = "POST".into();
     let network = pageon::Recording::new(Replay::new(site(vec![response])));
-    let (approve, prompts) = pageon::approval_channel(Duration::from_secs(30));
+    let (approve, prompts) = pageon::approval_channel(Duration::from_secs(1));
     let config = pageon::Config::new()
         .origin("https://shop.test")
         .approver(approve);
     config
         .run_on(&network, |env| {
             let start = Instant::now();
-            let first = with_deadline(start + Duration::from_millis(100), || env.fetch(&post));
+            let first = env.fetch(&post);
             assert!(matches!(first, Err(NetError::Blocked(_))));
             // The expired prompt still occupies the queue. Never wait for space.
             assert!(matches!(env.fetch(&post), Err(NetError::Blocked(_))));

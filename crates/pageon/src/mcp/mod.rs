@@ -275,8 +275,12 @@ type Permissions = (Value, crate::policy::Writes);
 /// Says at the end of a reply whether the page may be written to: an agent that knows it does
 /// not try, or asks first.
 fn tell_writes(result: &mut Value, writes: crate::policy::WriteAccess) {
-    let line = writes.line();
     result["structuredContent"]["writes"] = json!(writes);
+    tell(result, writes.line());
+}
+
+/// Adds a line to a reply's text.
+fn tell(result: &mut Value, line: &str) {
     if let Some(Value::String(text)) = result.pointer_mut("/content/0/text") {
         text.push('\n');
         text.push_str(line);
@@ -291,21 +295,12 @@ fn serve_session<E: Env>(
     permissions: Option<Permissions>,
     crawls: Option<crawl::Setup>,
 ) -> Result<StorageState, String> {
-    use crate::sandbox::{MAX_SESSION_PAYLOAD_BYTES, MAX_SESSION_REQUESTS};
-    for (name, value, ceiling) in [
-        ("max_requests", options.max_requests, MAX_SESSION_REQUESTS),
-        (
-            "max_payload_bytes",
-            options.max_payload_bytes,
-            MAX_SESSION_PAYLOAD_BYTES,
-        ),
+    for (name, value) in [
+        ("max_requests", options.max_requests),
+        ("max_payload_bytes", options.max_payload_bytes),
     ] {
-        let Some(max) = value else { continue };
-        if !options.sandbox {
+        if value.is_some() && !options.sandbox {
             return Err(format!("{name} requires a sandboxed renderer"));
-        }
-        if max > ceiling {
-            return Err(format!("{name} must be at most {ceiling}"));
         }
     }
     if !options.sandbox && options.sandbox_options.run_memory.is_some() {
@@ -341,6 +336,8 @@ fn serve_session<E: Env>(
             options: options.load.clone(),
             budget: options.budget,
             state: options.state.clone(),
+            last: None,
+            lost: None,
             offer,
             detail: options.detail,
             aside: None,

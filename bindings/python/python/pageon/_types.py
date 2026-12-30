@@ -49,10 +49,10 @@ class Receipt(TypedDict, total=False):
 
 
 class Spent(TypedDict):
-    """A counter of the session and its limit."""
+    """A counter of the session and its limit (``None``: the operator set none)."""
 
     used: int
-    limit: int
+    limit: int | None
 
 
 class StopUsage(TypedDict):
@@ -63,7 +63,8 @@ class StopUsage(TypedDict):
 
 
 class SandboxStop(TypedDict):
-    """Why the session ended for good."""
+    """Why a step ended the page's process. After ``deadline``, ``memory_limit`` and ``renderer``
+    the next ``open`` starts a new one; the others end the session."""
 
     kind: Literal["deadline", "request_limit", "payload_limit", "memory_limit", "cancelled", "renderer"]
     usage: StopUsage

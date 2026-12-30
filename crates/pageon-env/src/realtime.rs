@@ -420,9 +420,19 @@ async fn pump(
             return;
         };
         if budget.as_ref().is_some_and(|b| !b.reserve(chunk.len())) {
+            slot.send(too_much());
             return;
         }
         slot.send(StreamEvent::Binary(chunk.to_vec()));
+    }
+}
+
+/// The end of a stream that brought more than a step may load.
+fn too_much() -> StreamEvent {
+    StreamEvent::Closed {
+        code: 1006,
+        reason: String::new(),
+        clean: false,
     }
 }
 
@@ -512,12 +522,14 @@ async fn relay(
         let event = match message {
             Some(Ok(Message::Text(t))) => {
                 if budget.as_ref().is_some_and(|b| !b.reserve(t.len())) {
+                    slot.send(too_much());
                     return;
                 }
                 StreamEvent::Text(t.as_str().to_owned())
             }
             Some(Ok(Message::Binary(bytes))) => {
                 if budget.as_ref().is_some_and(|b| !b.reserve(bytes.len())) {
+                    slot.send(too_much());
                     return;
                 }
                 StreamEvent::Binary(bytes.to_vec())

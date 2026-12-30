@@ -1531,6 +1531,8 @@ fn committed_write(cancel: bool) {
         pending.len()
     });
     sb.set_command_timeout(Duration::from_secs(if cancel { 10 } else { 1 }));
+    // The page may work until the very end, so that it does not answer in time.
+    sb.set_work_budget(Duration::from_secs(10));
     let start = Instant::now();
     let err = sb
         .open_tab(

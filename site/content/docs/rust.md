@@ -122,7 +122,7 @@ let config = pageon::Config::new().filter(|r: &pageon::FilterRequest<'_>| {
 ## Host approvals
 
 Use `approval_channel` when a person decides in a separate UI. The browser waits
-for the shorter of your timeout and the remaining sandbox command time.
+for your timeout, at most ten minutes, and the time does not count for the command.
 
 ```rust
 use pageon::{Config, approval_channel};
@@ -185,7 +185,8 @@ to try actions offline; it needs `SandboxOptions { lookahead: true, .. }`, since
 denies the content process fork (it starts and ends faster, and can start nothing). Call `sandbox.allow_live_lookahead(true)` before opening a tab only if you accept real read requests during previews.
 
 Set limits before opening the first tab. This example gives each command five seconds
-and the sandbox 100 request attempts and 8 MiB of payload across all tabs:
+(the page works for half of it at most) and the sandbox 100 request attempts and 8 MiB of
+payload across all tabs:
 
 ```rust
 sandbox.set_command_timeout(std::time::Duration::from_secs(5));
@@ -196,7 +197,8 @@ println!("{} requests, {} bytes", sandbox.requests_used(), sandbox.payload_bytes
 println!("{}", sandbox.observe_tab(id, false)?);
 ```
 
-Calling either limit method again can only lower the ceiling.
+Calling either limit method again can only lower the limit. `set_work_budget` sets how long a
+page may work on one command.
 
 - `sandbox.usage()` reads limits and totals together: `pageon::Usage::Active(totals)`,
   `Stopped { totals, sandbox_stop }` or `Unavailable`.
@@ -254,6 +256,10 @@ if let Some(stop) = sandbox.stop_report() {
     }
 }
 ```
+
+After a deadline, a memory limit or a crash, `sandbox.restart()` starts a new content process:
+its tabs, storage and script-readable cookies are gone, and the budgets and what they have used
+stay. After a cancelled session or a session limit it returns an error.
 
 Dispatch covers only the interrupted command. A new session cannot tell you
 whether an earlier write succeeded.

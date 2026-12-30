@@ -33,7 +33,11 @@ export interface Receipt {
   requests?: { id: number; decision?: Decision; dispatch?: Dispatch }[];
 }
 
-/** Why the session ended for good. `dispatch: "unknown"`: a write may have arrived. */
+/**
+ * Why a step ended the page's process. After `deadline`, `memory_limit` and `renderer` the next
+ * `open` starts a new one; the others end the session. `dispatch: "unknown"`: a write may have
+ * arrived.
+ */
 export interface SandboxStop {
   kind: "deadline" | "request_limit" | "payload_limit" | "memory_limit" | "cancelled" | "renderer";
   usage: { requests: number; payload_bytes: number };
@@ -43,8 +47,8 @@ export interface SandboxStop {
 /** What the session has used. Read `state` before the counters. */
 export interface Usage {
   state: "active" | "stopped" | "unavailable";
-  requests?: { used: number; limit: number };
-  payload_bytes?: { used: number; limit: number };
+  requests?: { used: number; limit: number | null };
+  payload_bytes?: { used: number; limit: number | null };
   socket_bytes?: number;
   sandbox_stop?: SandboxStop;
 }

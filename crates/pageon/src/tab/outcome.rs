@@ -60,6 +60,10 @@ pub struct Outcome {
     /// When unknown: virtual ms until the action's soonest pending timer.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub due_ms: Option<u64>,
+    /// The page was still working when the time of the command was up: it goes on in the next
+    /// one (`wait MS`).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub busy: bool,
     /// The URL the tab navigated to, if it did.
     pub navigated: Option<String>,
     /// The navigation stayed in the page (the history API, a fragment): no document loaded.
@@ -248,6 +252,7 @@ impl Outcome {
         }
         self.settled.virtual_ms += more.settled.virtual_ms;
         self.settled.pending_timers = more.settled.pending_timers;
+        self.busy = more.busy;
     }
 
     /// Nothing the action did shows in the outcome itself.
@@ -310,6 +315,9 @@ impl fmt::Display for Outcome {
         }];
         if let Some(status @ 400..) = self.http_status {
             parts.push(status.to_string());
+        }
+        if self.busy {
+            parts.push("the page is still busy and may be incomplete; wait for it to go on".into());
         }
         parts.extend(self.scrolled.iter().cloned());
         if let Some(u) = &self.navigated {

@@ -909,7 +909,7 @@ pub struct State {
     pub dialogs_more: usize,
     /// Popups beyond [`MAX_PER_ACTION`] since the last check (not opened, counted).
     pub popups_more: usize,
-    /// Document request count for `fetch` and XHR.
+    /// Requests the document made in this step with `fetch` and XHR.
     pub requests_made: u32,
     /// Module fetch count for this document.
     pub modules_loaded: u32,

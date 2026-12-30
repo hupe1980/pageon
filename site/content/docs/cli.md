@@ -112,7 +112,7 @@ Help, version and usage errors stay plain text. `audit` and `bench` have JSON re
 
 ### Session limits
 
-`--max-requests` and `--max-payload-bytes` on the first `open` lower the
+`--max-requests` and `--max-payload-bytes` on the first `open` set the
 [session limits](@/docs/security.md#sandbox-limits); `--max-bytes` caps a single response.
 `pageon usage` prints what is used, `--json` the `usage` object. It never starts a browser.
 When a limit ends the session, `error.kind` is `sandbox_stopped`: check `sandbox_stop.dispatch`

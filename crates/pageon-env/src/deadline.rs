@@ -5,6 +5,38 @@ use std::time::{Duration, Instant};
 
 thread_local! {
     static END: Cell<Option<Instant>> = const { Cell::new(None) };
+    /// Time spent [`off_the_clock`] and not yet taken.
+    static HELD: Cell<Duration> = const { Cell::new(Duration::ZERO) };
+}
+
+/// Runs `ask`, in which a person decides, for at most `most`: that time counts toward no
+/// command, so an answer that takes a while does not end the page's work.
+#[allow(clippy::disallowed_methods)] // A person answers in real time.
+pub fn off_the_clock<T>(most: Duration, ask: impl FnOnce() -> T) -> T {
+    let began = Instant::now();
+    let old = END.replace(began.checked_add(most));
+    let answer = ask();
+    let took = began.elapsed();
+    END.set(old);
+    give_back(took);
+    HELD.set(HELD.get() + took);
+    answer
+}
+
+/// The work of a command begins on this thread, and has `limit` (`None`: no end).
+#[allow(clippy::disallowed_methods)]
+pub fn start_work(limit: Option<Duration>) {
+    END.set(limit.and_then(|l| Instant::now().checked_add(l)));
+}
+
+/// Moves the end of the running command on by `time`.
+pub fn give_back(time: Duration) {
+    END.set(END.get().map(|end| end.checked_add(time).unwrap_or(end)));
+}
+
+/// The time spent [`off_the_clock`] since the last call.
+pub fn take_held() -> Duration {
+    HELD.replace(Duration::ZERO)
 }
 
 /// Time left in the current synchronous broker call. Custom environments can
@@ -54,6 +86,8 @@ pub struct PayloadBudget(Arc<Mutex<Usage>>, Arc<tokio::sync::Notify>);
 struct Usage {
     limit: usize,
     used: usize,
+    /// What one command may receive, and `used` when it began.
+    command: (usize, usize),
     /// The socket counters of every transport that carried this session's traffic.
     sockets: Vec<Arc<Counters>>,
     exceeded: bool,
@@ -81,12 +115,20 @@ impl PayloadBudget {
             Arc::new(Mutex::new(Usage {
                 limit,
                 used: 0,
+                command: (usize::MAX, 0),
                 sockets: Vec::new(),
                 exceeded: false,
                 cancelled: false,
             })),
             Arc::default(),
         )
+    }
+
+    /// Starts a command, which may take `limit` bytes: past them its transfers fail, and the
+    /// session goes on.
+    pub fn begin_command(&self, limit: usize) {
+        let mut usage = self.0.lock().unwrap();
+        usage.command = (limit, usage.used);
     }
 
     /// Lower the limit without refunding bytes already consumed.
@@ -128,6 +170,10 @@ impl PayloadBudget {
 
     /// Admit a complete chunk or permanently stop further admissions.
     pub fn reserve(&self, bytes: usize) -> bool {
+        self.take(bytes, false)
+    }
+
+    fn take(&self, bytes: usize, local: bool) -> bool {
         let mut usage = self.0.lock().unwrap();
         if usage.cancelled || usage.exceeded {
             return false;
@@ -135,6 +181,10 @@ impl PayloadBudget {
         if bytes > usage.limit.saturating_sub(usage.used) {
             usage.exceeded = true;
             self.wake(usage);
+            return false;
+        }
+        let (command, from) = usage.command;
+        if !local && bytes > command.saturating_sub(usage.used - from) {
             return false;
         }
         usage.used += bytes;
@@ -223,6 +273,24 @@ impl PayloadBudget {
         ACTIVE.with_borrow(|a| a.as_ref().map(|(budget, _)| budget.clone()))
     }
 
+    /// Why [`PayloadBudget::reserve`] refused.
+    pub(crate) fn refusal(&self) -> crate::NetError {
+        let usage = self.0.lock().unwrap();
+        if usage.exceeded || usage.cancelled {
+            crate::NetError::TooLarge(usage.used as u64)
+        } else {
+            crate::NetError::Blocked(format!(
+                "limit: one step may load {} MiB",
+                usage.command.0 >> 20
+            ))
+        }
+    }
+
+    /// Counts `bytes` that did not come from the network: only the session's limit applies.
+    pub fn reserve_local(&self, bytes: usize) -> bool {
+        self.take(bytes, true)
+    }
+
     pub(crate) fn delivered(&self, bytes: usize) {
         ACTIVE.with_borrow_mut(|a| {
             if let Some((owner, paid)) = a
@@ -238,7 +306,7 @@ pub(crate) fn admit_chunk(bytes: usize) -> Result<(), crate::NetError> {
     ACTIVE.with_borrow_mut(|a| {
         if let Some((budget, paid)) = a {
             if !budget.reserve(bytes) {
-                return Err(crate::NetError::TooLarge(budget.used() as u64));
+                return Err(budget.refusal());
             }
             *paid += bytes;
         }
@@ -281,4 +349,41 @@ fn only_one_producer_gets_the_last_byte() {
     });
     assert_eq!(budget.used(), 1);
     assert!(budget.exceeded());
+}
+
+#[test]
+fn one_command_does_not_spend_the_session() {
+    let budget = PayloadBudget::new(100);
+    budget.begin_command(10);
+    assert!(budget.reserve(8));
+    assert!(!budget.reserve(3), "past the command's part");
+    assert!(!budget.stopped());
+    assert!(matches!(
+        budget.scope(|| admit_chunk(3)).0,
+        Err(crate::NetError::Blocked(_))
+    ));
+    budget.begin_command(10);
+    assert!(budget.reserve(10));
+    assert_eq!(budget.used(), 18);
+    // The session's own limit still ends it.
+    budget.begin_command(1000);
+    assert!(!budget.reserve(90));
+    assert!(budget.stopped());
+}
+
+#[test]
+#[allow(clippy::disallowed_methods)]
+fn a_person_who_decides_costs_no_time() {
+    let wait = Duration::from_millis(60);
+    with_deadline(Instant::now() + Duration::from_millis(40), || {
+        let left = off_the_clock(Duration::from_secs(5), || {
+            std::thread::sleep(wait);
+            command_remaining()
+        });
+        assert!(left.is_some_and(|l| l > Duration::from_secs(1)));
+        assert!(command_remaining().is_some_and(|l| !l.is_zero()));
+        assert!(take_held() >= wait);
+        assert_eq!(take_held(), Duration::ZERO);
+    });
+    assert_eq!(command_remaining(), None);
 }

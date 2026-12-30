@@ -180,7 +180,7 @@ fn a_lookahead_branch_has_a_deadline() {
     assert!(tab.observe().is_ok());
 }
 
-/// P-19: a document loads at most 2,000 modules and makes at most 10,000 requests;
+/// P-19: a document loads at most 2,000 modules and makes at most 10,000 requests in a step;
 /// one page error says so each time.
 #[test]
 fn a_document_has_module_and_request_caps() {
@@ -225,7 +225,7 @@ fn a_document_has_module_and_request_caps() {
     assert_eq!(
         errors
             .iter()
-            .filter(|m| m.contains("made 10000 requests"))
+            .filter(|m| m.contains("made 10000 requests in one step"))
             .count(),
         1,
         "{out}"

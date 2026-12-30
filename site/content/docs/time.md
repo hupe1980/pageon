@@ -36,7 +36,7 @@ the error names its source and line.
 
 pageon frees the elements and objects a page dropped once neither its scripts nor the engine can
 reach them. When it looks depends on how many the page made, not on real time, and no script can
-tell. The script memory of a page is limited to 256 MiB; a script that needs more is stopped with
+tell. The script memory of a page is limited to 512 MiB; a script that needs more is stopped with
 the error `memory-limit`.
 
 ## One seam for the outside world
@@ -45,6 +45,13 @@ Network responses, the clock's starting point and random numbers come only throu
 interface, `Env`, and a lint enforces it in the engine. Live, it talks to the world; recording,
 it keeps everything it served; replaying, it serves only the recording. That is what makes
 [replay, reset](@/docs/replay.md) and [lookahead](@/docs/lookahead.md) exact, and tests offline.
+
+## A page that never rests
+
+After 30 s of real work in one step no further task of the page starts. The step answers with the
+page as it is, and says that the page is still busy; what is left runs in the next step, such as
+`wait 1000`. A recording keeps after which task that was, so a replay on a faster or slower
+machine stops at the same one.
 
 ## When real time passes
 

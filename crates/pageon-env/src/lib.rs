@@ -20,7 +20,10 @@ mod addr;
 pub mod cache;
 mod deadline;
 pub mod http_date;
-pub use deadline::{PayloadBudget, command_remaining, with_deadline};
+pub use deadline::{
+    PayloadBudget, command_remaining, give_back, off_the_clock, start_work, take_held,
+    with_deadline,
+};
 mod identity;
 mod import;
 mod live;
@@ -34,6 +37,7 @@ mod redact;
 mod replay;
 mod steps;
 mod timeline;
+pub mod turns;
 
 use std::fmt;
 use std::time::Duration;

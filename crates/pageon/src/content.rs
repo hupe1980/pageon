@@ -35,11 +35,18 @@ impl BrokerEnv {
             &FromContent::Env(call),
         )
         .map_err(broken)?;
-        match protocol::recv::<ToContent>(&mut *self.channel.input.borrow_mut()).map_err(broken)? {
+        let next =
+            || protocol::recv::<ToContent>(&mut *self.channel.input.borrow_mut()).map_err(broken);
+        let mut msg = next()?;
+        while let ToContent::Held(ms) = msg {
+            pageon_env::give_back(std::time::Duration::from_millis(ms));
+            msg = next()?;
+        }
+        match msg {
             ToContent::Reply(r) => Ok(r),
             // A lookahead branch reached a held request: it ends here, without unwinding.
             ToContent::Stop => end_branch(BRANCH_STOPPED),
-            ToContent::Cmd { .. } => Err(NetError::Network(
+            ToContent::Cmd { .. } | ToContent::Held(_) => Err(NetError::Network(
                 "broker: a command arrived while an answer was expected".into(),
             )),
         }
@@ -386,9 +393,19 @@ fn serve_on(input: Box<dyn BufRead>, output: Box<dyn Write>) -> Result<(), Strin
             }
             Err(e) => return Err(e.to_string()),
         };
-        let ToContent::Cmd { id, op } = msg else {
+        let ToContent::Cmd {
+            id,
+            op,
+            work_ms,
+            stops,
+        } = msg
+        else {
             return Err("an answer arrived while no question was asked".into());
         };
+        pageon_env::start_work(work_ms.map(std::time::Duration::from_millis));
+        pageon_env::turns::serve(stops);
+        // No two tabs of a session share a number, also when a new process took over.
+        next = next.max(u32::try_from(id).unwrap_or(u32::MAX));
         let no_tab = |t: u32| format!("no tab {t}");
         let value: Result<serde_json::Value, String> = match op {
             Op::Open { url, options } => Ok(match session.open(&url, options) {
@@ -403,7 +420,7 @@ fn serve_on(input: Box<dyn BufRead>, output: Box<dyn Write>) -> Result<(), Strin
             }),
             Op::Popup { tab, handle } => {
                 let loaded = tabs.get_mut(&tab).and_then(|t| t.popup_as(Some(handle)));
-                Ok(json(&loaded.map(|r| {
+                let loaded = loaded.map(|r| {
                     r.map(|p| match p {
                         crate::Popup::Tab(t) => {
                             let id = next;
@@ -414,7 +431,8 @@ fn serve_on(input: Box<dyn BufRead>, output: Box<dyn Write>) -> Result<(), Strin
                         }
                         crate::Popup::File(d) => protocol::PopupLoaded::File(d),
                     })
-                })))
+                });
+                Ok(json(&(loaded, pageon_env::turns::stops())))
             }
             Op::Act {
                 tab,

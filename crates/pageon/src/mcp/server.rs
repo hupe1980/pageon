@@ -501,7 +501,10 @@ impl Server {
             && let Ok(result) = &mut reply
         {
             if running && let Some(stop) = b.stop_report() {
-                report_stop(result, stop);
+                report_stop(self.surface, result, stop);
+            }
+            if let Some(lost) = b.lost() {
+                tell(result, &lost);
             }
             if let Some(url) = b.current_url()
                 && result["structuredContent"]["outcome"].is_object()

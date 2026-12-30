@@ -568,8 +568,8 @@ pub(crate) fn complete(
     }
 }
 
-/// Most requests one document makes (`fetch`, XHR): past it they fail as network errors and
-/// one page error says why.
+/// Most requests one document makes in a step (`fetch`, XHR): past it they fail as network
+/// errors and one page error says why.
 pub const MAX_REQUESTS: u32 = 10_000;
 
 /// Counts a request of the document: whether it may be made.
@@ -585,7 +585,7 @@ pub(crate) fn count_request(cx: &mut Cx<'_, '_, '_>) -> bool {
     crate::dom::internals::refuse(
         cx,
         "requests",
-        format!("this document made {MAX_REQUESTS} requests; further requests fail"),
+        format!("this document made {MAX_REQUESTS} requests in one step; further ones fail"),
     );
     false
 }

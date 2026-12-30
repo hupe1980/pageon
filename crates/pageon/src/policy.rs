@@ -726,9 +726,10 @@ impl<E: Env> Policy<E> {
                     if let Some(reason) = cancellation() {
                         return Some(reason);
                     }
-                    let ok =
-                        std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| approve(&effect)))
-                            .unwrap_or(false);
+                    let ok = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                        pageon_env::off_the_clock(DECISION, || approve(&effect))
+                    }))
+                    .unwrap_or(false);
                     if !ok {
                         return Some(format!("policy: {} {} was not approved", req.method, shown));
                     }
@@ -767,6 +768,9 @@ impl<E: Env> Policy<E> {
         None
     }
 }
+
+/// The most a person may take over one question. An approver may give them less.
+const DECISION: std::time::Duration = std::time::Duration::from_secs(600);
 
 fn cancellation() -> Option<String> {
     if pageon_env::command_remaining().is_some_and(|left| left.is_zero()) {

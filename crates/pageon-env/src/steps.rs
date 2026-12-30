@@ -55,6 +55,12 @@ pub struct Step {
     /// The action opened a window, which loaded after it: `at` includes its requests.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub window: bool,
+    /// Where the time of the step cut the page's work: a replay cuts it there.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub stops: crate::turns::Stops,
+    /// The same, for the window it opened.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub window_stops: crate::turns::Stops,
 }
 
 /// What one call cost: the tokens of the reply the model read, and the time it took.
@@ -242,7 +248,13 @@ pub trait Recorder {
         true
     }
     /// The window the last step opened has loaded: its requests belong to the step.
-    fn window_loaded(&self) {}
+    fn window_loaded(&self, stops: crate::turns::Stops) {
+        let _ = stops;
+    }
+    /// Where the step that is run again next, or its window, was cut; `None` while recording.
+    fn next_stops(&self) -> Option<crate::turns::Stops> {
+        None
+    }
     /// Permanently invalidate an interrupted recording.
     fn interrupt(&self);
     /// Whether the recording stopped at a size limit or was interrupted.

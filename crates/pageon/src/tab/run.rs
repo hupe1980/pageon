@@ -96,6 +96,7 @@ impl<'s, E: Env> Tab<'s, E> {
             action: action.to_string(),
             ..Outcome::default()
         };
+        begin(self.session.env());
         let top = self.doc.js.scroll.viewport;
         let engines = self.engines();
         for e in &engines {
@@ -129,6 +130,7 @@ impl<'s, E: Env> Tab<'s, E> {
             }
         }
         out.briefly.truncate(3);
+        out.busy = !pageon_env::turns::stops().is_empty();
         net.borrow_mut().cause = None;
         if !person && matches!(result, Ok(()) | Err(ActionError::Navigation(_))) {
             self.record_step(

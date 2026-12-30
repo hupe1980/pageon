@@ -143,10 +143,10 @@ impl McpArgs {
 /// What an agent's session adds to the page options: supervision and sign-ins.
 #[derive(Args)]
 pub struct Watch {
-    /// Lower the sandbox request ceiling (0–10000), shared by tabs, redirects and previews.
+    /// End the session after N requests, counted across tabs, redirects and previews.
     #[arg(long, value_name = "N", conflicts_with = "no_sandbox")]
     pub max_requests: Option<usize>,
-    /// Lower the shared decoded payload ceiling in bytes (0–268435456), across both directions.
+    /// End the session after N decoded payload bytes, counted in both directions.
     #[arg(long, value_name = "N", conflicts_with = "no_sandbox")]
     pub max_payload_bytes: Option<usize>,
     /// A sign-in workflow (`pageon workflow compile` of a recorded login) whose start page is
