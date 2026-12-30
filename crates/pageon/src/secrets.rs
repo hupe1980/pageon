@@ -175,6 +175,25 @@ impl<E: Env> Secrets<E> {
         out
     }
 
+    /// A decoded name or value of a body with handles in place of secrets; the whole of it when
+    /// it carries one in another form.
+    fn hidden(&self, text: &str) -> String {
+        let mut out = self.shown(text);
+        let mut forms = vec![out.clone(), json_unescape(&out)];
+        for _ in 0..2 {
+            let last = forms.last().map_or("", String::as_str);
+            let next = percent_encoding::percent_decode_str(last).decode_utf8_lossy();
+            forms.push(next.into_owned());
+        }
+        for (name, v) in self.resolved.borrow().iter() {
+            if carries(&forms, v) {
+                out = format!("secret://{name} in another form");
+                break;
+            }
+        }
+        out
+    }
+
     fn holds_secret(&self, text: &str) -> bool {
         let texts = [text.to_string()];
         self.resolved
@@ -376,6 +395,7 @@ impl<E: Env> Secrets<E> {
             .labels
             .extend(carried.iter().map(|(n, _)| format!("secret:{n}")));
         labelled.shown_url = Some(self.shown(&req.url));
+        labelled.shown_body = Some(crate::sends::read(req, &|t| self.hidden(t)));
         Ok(Some(labelled))
     }
 }

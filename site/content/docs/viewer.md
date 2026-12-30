@@ -38,6 +38,7 @@ The question at the top of the page shows:
 - the method and site, and the clipped URL (secrets as `secret://name` handles);
 - what the request carries: your secret, content of another site read before it, a page tool
   marking it consequential, a first request to the site;
+- what it sends, name by name: a list you can scroll, and how much is missing when it is long;
 - what caused it, with the element's name marked as coming from the page, since a page names
   its own buttons.
 

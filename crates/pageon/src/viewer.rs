@@ -76,6 +76,8 @@ enum Decision {
 struct Approval {
     id: u64,
     effect: Effect,
+    /// What it sends: here for the person, never in the effect's own JSON.
+    sends: pageon_env::Sends,
     state: Decision,
     #[serde(skip)]
     expires: Instant,
@@ -242,6 +244,7 @@ impl Viewer {
         s.approvals.push_back(Approval {
             changed,
             id,
+            sends: effect.sends.clone(),
             effect: effect.clone(),
             state: Decision::Waiting,
             expires: until,
@@ -600,6 +603,7 @@ mod tests {
                     labels: Vec::new(),
                     cause: None,
                     body_digest: [0; 32],
+                    sends: pageon_env::Sends::default(),
                 })
             })
         });
@@ -620,6 +624,7 @@ mod tests {
             labels: Vec::new(),
             cause: None,
             body_digest: [0; 32],
+            sends: pageon_env::Sends::default(),
         };
         assert!(!v.decide(&effect("POST", "https://a.test"), Duration::from_millis(10)));
         assert!(!v.decide(

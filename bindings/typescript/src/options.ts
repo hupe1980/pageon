@@ -54,6 +54,8 @@ export interface BrowserOptions {
   origins?: string[];
   /** Origins the session may read only. */
   readOrigins?: string[];
+  /** Origins whose writes are sent without asking anyone: your own test server. */
+  allowWrites?: string[];
   /** Addresses in private networks: all, or only this machine's. */
   privateNetwork?: boolean | "loopback";
   /** Let `open()` read local files. */
@@ -130,7 +132,7 @@ const many = (paths: string | string[] = []): string[] => [paths].flat().map(pat
 /** The arguments and the environment of `pageon mcp`. */
 export function startWith(options: BrowserOptions): { args: string[]; env: NodeJS.ProcessEnv } {
   let { origins, privateNetwork = false } = options;
-  const { readOrigins, sandbox = true } = options;
+  const { readOrigins, allowWrites, sandbox = true } = options;
   if (!sandbox && (options.maxRequests !== undefined || options.maxPayloadBytes !== undefined)) {
     throw new TypeError("maxRequests and maxPayloadBytes need the sandbox");
   }
@@ -150,7 +152,7 @@ export function startWith(options: BrowserOptions): { args: string[]; env: NodeJ
     ["--allow-javascript-exec", options.allowJavascriptExec],
     ["--ui", options.ui],
     ["--approve", options.approve],
-    ["--deny-network", !origins?.length && !readOrigins?.length && !!(origins ?? readOrigins)],
+    ["--deny-network", !origins?.length && !readOrigins?.length && !allowWrites?.length && !!(origins ?? readOrigins)],
   ];
   for (const [flag, on] of flags) if (on) args.push(flag);
   const file = (p: string | undefined) => (p === undefined ? undefined : path(p));
@@ -185,6 +187,7 @@ export function startWith(options: BrowserOptions): { args: string[]; env: NodeJ
     ["--sign-in", many(options.signIns)],
     ["--origin", origins],
     ["--read-origin", readOrigins],
+    ["--allow-writes", allowWrites],
     ["--file", (options.files ?? []).map((f) => `${f.name}@${[f.origins].flat().join(",")}=${path(f.path)}`)],
   ];
   // As one argument, so that a value that begins with a dash stays a value.

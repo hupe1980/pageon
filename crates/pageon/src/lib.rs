@@ -74,6 +74,7 @@ mod sandbox;
 mod scripts;
 mod search;
 mod secrets;
+mod sends;
 mod session;
 pub mod sign_in;
 mod state_file;
@@ -101,6 +102,7 @@ pub use pageon_agent::Filter;
 pub use pageon_agent::{Budget, Capture, Episode, Mode, Target, Tokenizer};
 pub use pageon_dom::{Namespace, NodeId, QuirksMode};
 pub use pageon_env::Loopback;
+pub use pageon_env::Sends;
 pub use pageon_env::media_type;
 pub use pageon_env::{
     Env, Identity, Limits, Live, Platform, Profile, Purpose, Recording, Replay, Request,

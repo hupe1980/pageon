@@ -118,6 +118,10 @@ kbd {
 .facts li { padding: 2px 0; color: rgba(255, 255, 255, 0.8); }
 .facts li.strong { color: #fff; font-weight: 600; }
 .facts li.strong::before { content: ""; display: inline-block; width: 6px; height: 6px; border-radius: 3px; margin: 0 8px 2px -14px; background: var(--orange); }
+.sends { margin: 12px 0 0 46px; padding: 8px 12px; max-height: 34vh; overflow: auto; border-radius: 12px; background: rgba(255, 255, 255, 0.07); font-size: 13px; }
+.sends dt { color: rgba(255, 255, 255, 0.55); overflow-wrap: anywhere; }
+.sends dt.strong { color: var(--orange); font-weight: 600; }
+.sends dd { margin: 0 0 6px; color: #fff; white-space: pre-wrap; overflow-wrap: anywhere; }
 .cause { margin: 10px 4px 0 46px; font-size: 13px; color: rgba(255, 255, 255, 0.6); }
 .cause b { color: #fff; font-weight: 600; }
 .cause small { display: block; margin-top: 1px; font-size: 11.5px; color: rgba(255, 255, 255, 0.4); }

@@ -3,7 +3,8 @@
 //! first (`{"id":7,"method":…}`), and reads one JSON verdict per line from its stdout, echoing
 //! it: `{"id": 7, "verdict": "allow"}`, `{"id": 7, "verdict": "deny", "reason": "…"}` or
 //! `{"id": 7, "verdict": "ask"}`. It fails closed: a crash, malformed output, a verdict for
-//! another effect, a missing id, a line over 8192 bytes or a timeout denies all further requests.
+//! another effect, a missing id, a line over 8192 bytes or a timeout denies the request and ends
+//! the program; the next request starts it again. Three failures in a row deny all that follow.
 
 use std::cell::RefCell;
 use std::io::{BufRead as _, BufReader, Read as _, Write as _};
@@ -27,6 +28,9 @@ enum State {
     Failed(String),
 }
 
+/// Failures in a row after which the program is not started again.
+const MAX_FAILURES: u32 = 3;
+
 /// A guard program, started on the first effect (`sh -c COMMAND`).
 ///
 /// ```no_run
@@ -39,6 +43,7 @@ pub struct CommandGuard {
     command: String,
     timeout: Duration,
     state: RefCell<State>,
+    failures: std::cell::Cell<u32>,
 }
 
 impl std::fmt::Debug for CommandGuard {
@@ -70,6 +75,7 @@ impl CommandGuard {
             command: command.into(),
             timeout,
             state: RefCell::new(State::Idle),
+            failures: std::cell::Cell::new(0),
         }
     }
 
@@ -182,13 +188,24 @@ impl CommandGuard {
         }
     }
 
-    /// The guard's verdict on `effect`; a failure denies, now and for every later effect.
+    /// The guard's verdict on `effect`; a failure denies it, and the third in a row every later
+    /// effect.
     pub fn verdict(&self, effect: &Effect) -> Verdict {
         match self.ask(effect) {
-            Ok(v) => v,
+            Ok(v) => {
+                self.failures.set(0);
+                v
+            }
             Err(why) => {
-                let old =
-                    std::mem::replace(&mut *self.state.borrow_mut(), State::Failed(why.clone()));
+                self.failures.set(self.failures.get() + 1);
+                // A late answer of the program that failed must not reach a later request: it
+                // ends here, and another one starts.
+                let next = if self.failures.get() < MAX_FAILURES {
+                    State::Idle
+                } else {
+                    State::Failed(why.clone())
+                };
+                let old = std::mem::replace(&mut *self.state.borrow_mut(), next);
                 if let State::Running { mut child, .. } = old {
                     stop(&mut child);
                 }

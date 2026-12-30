@@ -472,3 +472,51 @@ fn inline_svg_is_painted_with_current_color_and_sprites() {
         px.pixel(120, 120)
     );
 }
+
+#[test]
+fn text_beside_a_block_gets_no_background_of_the_blocks_around_it() {
+    let (dom, px) = paint(
+        r#"<body style="margin:0;background:#fff"><div style="background:#070;border-radius:20px;padding:20px;width:300px">
+        <p style="margin:0">text <b id=b style="color:#070">bold</b><small style="display:block">x</small></p></div>"#,
+    );
+    let l = Layout::new(&dom, Viewport::default(), &[], None);
+    let b = l.box_of(by_id(&dom, "b")).unwrap();
+    let green = |p: [u8; 4]| close(p, [0, 0x77, 0]);
+    for y in b.y as u32..(b.y + b.height) as u32 {
+        for x in b.x as u32..(b.x + b.width) as u32 {
+            assert!(green(px.pixel(x, y).unwrap()), "{x},{y}");
+        }
+    }
+}
+
+#[test]
+fn a_line_through_a_block_goes_through_the_blocks_inside() {
+    // The coloured pixels in the box of `t`: its text is transparent, so only a line colours it.
+    let red = |html: &str| {
+        let (dom, px) = paint(&format!(
+            "<style>#o {{ text-decoration: line-through red }} * {{ color: transparent }}</style>{html}"
+        ));
+        let l = Layout::new(&dom, Viewport::default(), &[], None);
+        let t = l.box_of(by_id(&dom, "t")).unwrap();
+        (t.y as u32..(t.y + t.height) as u32)
+            .flat_map(|y| (t.x as u32..(t.x + t.width) as u32).map(move |x| (x, y)))
+            .filter(|&(x, y)| px.pixel(x, y).unwrap()[1] < 220)
+            .count()
+    };
+    assert!(red("<div id=o><p><span id=t>old price</span></p></div>") > 20);
+    assert!(
+        red(
+            "<div id=o><p><span id=t>old price</span><small style='display:block'>x</small></p></div>"
+        ) > 20
+    );
+    assert!(red("<del id=o><p><span id=t>old price</span></p></del>") > 20);
+    // Not in boxes that keep it out.
+    for style in ["display:inline-block", "float:left", "position:absolute"] {
+        for rest in ["", "<div>x</div>"] {
+            let html = format!(
+                "<div id=o>a <div style='{style}'><span id=t>new price</span>{rest}</div></div>"
+            );
+            assert_eq!(red(&html), 0, "{html}");
+        }
+    }
+}

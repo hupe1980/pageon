@@ -233,6 +233,7 @@ Saves one site as Markdown, within limits (`--limit` 100, `--depth` 3, `--time 1
 | `--block FILE` | Do not send the requests an [ad block list](@/docs/security.md#block-ads-and-trackers) names, such as EasyList. Repeat for more lists |
 | `--viewport 390x844` | The [size of the window](@/docs/actions.md#window-size), 1280x720 by default |
 | `--dialogs accept` | Accept `confirm` and `prompt` dialogs by default instead of dismissing them |
+| `--allow-writes ORIGIN` | Like `--origin`, and the agent's writes there are [sent without asking](@/docs/security.md#writes-without-questions) |
 | `--guard COMMAND` | Ask a program about requests ([guard](@/docs/security.md#guard)) |
 | `--convert TYPE=COMMAND` | Read opened files of a type, such as `audio/*`, with a [program](@/docs/documents.md#converters) that prints Markdown. Repeat for more types |
 | `--secret NAME@ORIGIN` | A [secret](@/docs/secrets.md) from `PAGEON_SECRET_<NAME>`, bound to an origin; `NAME:totp@ORIGIN` for TOTP |

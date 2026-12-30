@@ -110,8 +110,8 @@ impl Fix {
             Self::Loopback => option("--local localhost:PORT for a trusted local app (--private-network loopback for several)", "use Browser(local=\"localhost:PORT\") for a trusted local app, private_network=\"loopback\" for several", "use new Browser({ local: \"localhost:PORT\" }) for a trusted local app, privateNetwork: \"loopback\" for several", "set LoadOptions::loopback to Loopback::Origin for a trusted local app, Loopback::Any for several"),
             Self::Private => option("--origin ORIGIN --private-network allow for a trusted app only", "for a trusted app, use Browser(origins=[\"ORIGIN\"], private_network=True)", "for a trusted app, use new Browser({ origins: [\"ORIGIN\"], privateNetwork: true })", "restrict access with Config::origin before enabling LoadOptions::allow_private_network"),
             Self::Robots => option("--robots ignore (the default) if a person directs the visit", "drop robots=\"respect\" if a person directs the visit", "drop robots: \"respect\" if a person directs the visit", "leave LoadOptions::robots off if a person directs the visit"),
-            Self::Write => option("--origin ORIGIN and an approver or guard for authorized writes", "for authorized writes, use Browser(origins=[\"ORIGIN\"], approve=True) or configure a guard", "for authorized writes, use new Browser({ origins: [\"ORIGIN\"], approve: true }) or configure a guard", "pair Config::origin with Config::approver or Config::guard for authorized writes"),
-            Self::Approve => option("--approve to be asked, or --guard COMMAND to decide by program", "use Browser(approve=True) or configure a guard", "use new Browser({ approve: true }) or configure a guard", "set Config::approver or Config::guard"),
+            Self::Write => option("--origin ORIGIN --approve to be asked about each write, or --allow-writes ORIGIN for an own test server", "to be asked about each write, use Browser(origins=[\"ORIGIN\"], approve=True); for an own test server, allow_writes=[\"ORIGIN\"]", "to be asked about each write, use new Browser({ origins: [\"ORIGIN\"], approve: true }); for an own test server, allowWrites: [\"ORIGIN\"]", "pair Config::origin with Config::approver or Config::guard, or use Config::allow_writes for an own test server"),
+            Self::Approve => option("--approve to be asked, --guard COMMAND to decide by program, or --allow-writes ORIGIN for an own test server", "use Browser(approve=True), a guard, or allow_writes=[\"ORIGIN\"] for an own test server", "use new Browser({ approve: true }), a guard, or allowWrites: [\"ORIGIN\"] for an own test server", "set Config::approver or Config::guard, or use Config::allow_writes for an own test server"),
             Self::Origin => option("--read-origin ORIGIN if the task needs read access", "for authorized reads, use Browser(read_origins=[\"ORIGIN\"])", "for authorized reads, use new Browser({ readOrigins: [\"ORIGIN\"] })", "use Config::read_origin for authorized reads"),
             Self::Timeout => option("a longer --timeout, such as 60s", "use Browser(timeout_s=60) for a slow server", "use new Browser({ timeout: \"60s\" }) for a slow server", "adjust Config::timeout"),
             Self::MaxBytes => option("--max-bytes N", "use Browser(max_bytes=N) for a larger response", "use new Browser({ maxBytes: N }) for a larger response", "adjust Config::max_bytes"),
@@ -252,6 +252,11 @@ impl LoadError {
             _ => 3,
         }
     }
+}
+
+/// How the operator allows writes.
+pub(crate) fn write_fix(surface: Surface) -> String {
+    Fix::Write.render(surface)
 }
 
 impl fmt::Display for LoadError {

@@ -138,7 +138,7 @@ For an app on this machine, use `Browser(local="localhost:3000")`: the session r
 | Argument | |
 | --- | --- |
 | `origins`, `read_origins` | Omit both to read any public site. Empty lists deny network access unless other grants remain. The agent's writes need its site in `origins` and either `approve=True` or a `guard`; [a page's own writes](@/docs/security.md#page-writes) before the agent acts are sent |
-| `local` | An app on this machine (`"localhost:3000"`): grants its origin only; `origins` and `read_origins` add others. To submit its forms, add `approve=True` or a `guard` |
+| `local` | An app on this machine (`"localhost:3000"`): grants its origin only; `origins` and `read_origins` add others. To submit its forms, add `allow_writes=["http://localhost:3000"]`, or `approve=True` to be asked |
 | `secrets` | `[Secret("shop", "https://shop.example")]`; the value comes from `PAGEON_SECRET_SHOP` or `value=`, and `totp=True` takes a seed ([secrets](@/docs/secrets.md)) |
 | `files` | `[File("cv", "./cv.pdf", "https://jobs.example")]`: files the agent may upload by name |
 | `block` | [Ad block lists](@/docs/security.md#block-ads-and-trackers): a path or several |

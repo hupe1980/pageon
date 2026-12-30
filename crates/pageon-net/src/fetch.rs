@@ -879,6 +879,7 @@ impl Run<'_> {
             labels: self.net.labels.clone(),
             cause: self.net.cause.clone(),
             shown_url: None,
+            shown_body: None,
             cookie_scope: credentials.then(|| {
                 let cx = cookie_cx(req, url, &top_site);
                 pageon_env::CookieScope {

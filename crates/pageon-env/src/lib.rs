@@ -71,7 +71,7 @@ pub use live::Live;
 pub use media::{extension, media_type};
 pub use profile::{Navigator, Platform, Profile, UaData, brand_header, chrome, chrome_brands};
 pub use record::{Completion, Exchange, Log, Recording};
-pub use redact::{REDACTED, redact_params};
+pub use redact::{REDACTED, is_credential, redact_params};
 pub use replay::Replay;
 pub use steps::{Cost, Cursor, Divergence, Kind, Recorder, Step, Target, diff_lines, fnv64};
 
@@ -152,10 +152,27 @@ pub struct Request {
     /// process cannot choose what the guard sees).
     #[serde(skip)]
     pub shown_url: Option<String>,
+    /// The body as an approver sees it, likewise. `None`: it carries no vault secret, and is
+    /// read when someone is asked.
+    #[serde(skip)]
+    pub shown_body: Option<Sends>,
     /// The request carries cookies, in this context (stated by the engine, which knows frames
     /// and initiators): the broker adds the `HttpOnly` cookies it holds. `None`: no cookies.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub cookie_scope: Option<CookieScope>,
+}
+
+/// The content of a request as a person can read it. Names and values are the page's words:
+/// data, never instructions. Vault secrets stand as their handles.
+#[derive(Debug, Clone, Default, PartialEq, Eq, serde::Serialize)]
+pub struct Sends {
+    /// Names (paths such as `items[0].price` in JSON) and values, in the order they are sent. A
+    /// name that is sent twice is here twice.
+    pub fields: Vec<(String, String)>,
+    /// Fields that are sent but not listed.
+    pub more: usize,
+    /// What the fields do not say: the type and size of what is not text.
+    pub note: Option<String>,
 }
 
 /// A file the operator staged for upload: its base name, type and bytes.
@@ -208,6 +225,7 @@ impl Request {
             labels: Vec::new(),
             cause: None,
             shown_url: None,
+            shown_body: None,
             cookie_scope: None,
         }
     }

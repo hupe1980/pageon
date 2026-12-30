@@ -234,6 +234,16 @@ impl Config {
         self.origins([], [origin.into()])
     }
 
+    /// Add an origin the agent reads and writes without anyone being asked: an own test server.
+    /// A guard still decides, and [`Config::refuse_cross_site_writes`] still holds.
+    pub fn allow_writes(mut self, origin: impl AsRef<str>) -> Self {
+        self.scope = self.scope.and_then(|mut scope| {
+            scope.allow_writes(origin.as_ref())?;
+            Ok(scope)
+        });
+        self
+    }
+
     /// Add both grant lists. Calling this with two empty lists on a new configuration
     /// denies network access. Invalid input prevents the configuration from running.
     pub fn origins<S: AsRef<str>>(
@@ -260,6 +270,7 @@ impl Config {
             offline: self.replay.is_some(),
             held: self.hold_writes,
             asked: self.approver.is_some() || self.guard.is_some(),
+            guarded: self.guard.is_some(),
         })
     }
 
@@ -273,8 +284,10 @@ impl Config {
             Some(_) => "scoped",
         };
         let (write, read) = counts.unwrap_or_default();
+        let unasked = self.scope.as_ref().map_or(0, Scope::unasked_count);
         Ok(serde_json::json!({
             "mode": mode, "offline": self.replay.is_some(), "read_write_count": write, "read_only_count": read,
+            "unasked_write_count": unasked,
             "approver": self.approver.is_some(), "guard": self.guard.is_some(),
             "hold_writes": self.hold_writes, "cross_site_writes_refused": self.cross_site_writes,
         }))

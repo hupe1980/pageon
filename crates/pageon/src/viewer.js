@@ -252,6 +252,14 @@ function showAlert() {
     facts.append(el("li", strong ? "strong" : "", text));
   }
   if (!facts.children.length) facts.append(el("li", "", "It may change something on the site."));
+  const sends = $("alertSends");
+  sends.replaceChildren();
+  const { fields = [], more = 0, note } = first.sends || { note: "Not known. Allow it only if you expected it." };
+  for (const [name, value] of fields) sends.append(el("dt", "", name || "Text"), el("dd", "", value));
+  if (note) sends.append(el("dt", "", "Content"), el("dd", "", note));
+  if (more) sends.append(el("dt", "strong", `${more} more fields are not shown`));
+  if (!sends.children.length) sends.append(el("dt", "", "It sends no content."));
+  sends.scrollTop = 0;
   const c = $("alertCause");
   c.replaceChildren();
   if (e.cause) {

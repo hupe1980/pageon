@@ -39,7 +39,12 @@ const EXACT: &[&str] = &[
     "phpsessid",
 ];
 
-fn is_credential(name: &[u8]) -> bool {
+/// Whether a field of this name holds a credential.
+pub fn is_credential(name: &str) -> bool {
+    is_credential_name(name.as_bytes())
+}
+
+fn is_credential_name(name: &[u8]) -> bool {
     if name.is_empty() || name.len() > 64 {
         return false;
     }
@@ -86,7 +91,7 @@ pub fn redact_params(text: &str) -> Cow<'_, str> {
             end += 1;
         }
         let call = b.get(end) == Some(&b'(');
-        if boundary && !call && end - (eq + 1) >= MIN_VALUE && is_credential(&b[start..eq]) {
+        if boundary && !call && end - (eq + 1) >= MIN_VALUE && is_credential_name(&b[start..eq]) {
             let o = out.get_or_insert_with(|| String::with_capacity(text.len()));
             o.push_str(&text[copied..=eq]);
             o.push_str(REDACTED);

@@ -295,6 +295,10 @@ fn an_approved_write_is_sent_exactly_once() {
     assert!(q.contains(&format!("POST {origin}/orders")), "{q}");
     assert!(q.contains("from: click"), "{q}");
     assert!(q.contains("Place order"), "{q}");
+    assert!(
+        q.contains("sends:\n  \"sku\": \"A1\"\n  \"qty\": \"1\"\n"),
+        "{q}"
+    );
     assert!(posts(&log).is_empty(), "nothing is sent before the answer");
 
     let done = m.call_with(
@@ -314,6 +318,40 @@ fn an_approved_write_is_sent_exactly_once() {
     let again = m.call("browser_click", json!({"ref": button}));
     question(&again);
     assert_eq!(posts(&log).len(), 1);
+}
+
+/// `--allow-writes`: nobody is asked there, and other origins stay closed.
+#[test]
+fn writes_to_an_own_server_need_no_question() {
+    let (origin, log) = shop();
+    let (other, others) = shop();
+    let mut m = Mcp::start(&other, &["--allow-writes", &origin]);
+    m.caps = Some(json!({}));
+    let button = m.open(&format!("{origin}/"));
+    let done = m.call("browser_click", json!({"ref": button}));
+    assert!(text(&done).contains("Order placed"), "{}", text(&done));
+    assert_eq!(posts(&log).len(), 1);
+    // The other origin is granted, but somebody has to decide: said once how.
+    let opened = text(&m.call("browser_open", json!({"url": format!("{other}/both")})));
+    let send = opened
+        .lines()
+        .find(|l| l.contains("Send"))
+        .and_then(|l| l.split_whitespace().nth(1))
+        .unwrap_or_else(|| panic!("{opened}"))
+        .to_string();
+    let held = text(&m.call("browser_click", json!({"ref": send})));
+    assert!(held.contains("--allow-writes ORIGIN"), "{held}");
+    let again = text(&m.call("browser_click", json!({"ref": send})));
+    assert!(
+        again.contains("held") && !again.contains("--allow-writes ORIGIN"),
+        "{again}"
+    );
+    assert!(posts(&others).is_empty());
+    // A guard decides there too.
+    let mut m = Mcp::start(&other, &["--allow-writes", &origin, "--guard", "exit 1"]);
+    m.caps = Some(json!({}));
+    let r = m.call("browser_open", json!({"url": format!("{origin}/")}));
+    assert!(text(&r).contains("guard failed"), "{r}");
 }
 
 #[test]

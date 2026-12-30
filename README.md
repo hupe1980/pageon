@@ -208,7 +208,7 @@ Layout and screenshots use [bundled fonts](crates/pageon-layout/fonts/README.md)
 
 ## Compatibility and security
 
-An agent can read public sites and write to none until you allow it (requests a page sends by itself before the agent acts on its site still leave). For a write, grant the destination and choose who approves it. For example, `pageon open https://shop.example --origin https://shop.example --approve` asks in the viewer. Use `pageon tabs list --json` to check the session’s permissions.
+An agent can read public sites and write to none until you allow it (requests a page sends by itself before the agent acts on its site still leave). For a write, grant the destination and choose who approves it. For example, `pageon open https://shop.example --origin https://shop.example --approve` asks in the viewer. On your own test server, `--allow-writes http://localhost:3000` sends them without asking. Use `pageon tabs list --json` to check the session’s permissions.
 
 Build the binary and bindings from the same checkout. The default [sandbox](https://hupe1980.github.io/pageon/docs/security/#the-process-model) keeps network requests in the broker. If a page's process ends, the next `open` starts a new one. APIs and recordings can change.
 Check [web platform support](https://hupe1980.github.io/pageon/docs/platform/) and the

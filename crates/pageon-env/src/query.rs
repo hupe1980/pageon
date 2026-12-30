@@ -76,8 +76,43 @@ struct Operation {
     _operation_name: Option<IgnoredAny>,
     #[serde(rename = "variables", default)]
     _variables: Option<IgnoredAny>,
-    #[serde(rename = "extensions", default)]
-    _extensions: Option<IgnoredAny>,
+    #[serde(default)]
+    extensions: Option<Extensions>,
+}
+
+/// What a server may take in place of the query: a stored document, by its hash.
+#[derive(Deserialize)]
+struct Extensions {
+    #[serde(rename = "persistedQuery", default)]
+    persisted: Option<Persisted>,
+    #[serde(flatten)]
+    others: std::collections::BTreeMap<String, IgnoredAny>,
+}
+
+#[derive(Deserialize)]
+struct Persisted {
+    #[serde(rename = "sha256Hash")]
+    hash: String,
+}
+
+impl Operation {
+    /// Whether the server that looks a document up gets the one that is written here.
+    fn is_what_it_says(&self) -> bool {
+        let Some(e) = &self.extensions else {
+            return true;
+        };
+        let names_another = e.others.keys().any(|k| {
+            let k = k.to_ascii_lowercase();
+            k.contains("persisted") || k.contains("document") || k.contains("hash")
+        });
+        !names_another
+            && e.persisted.as_ref().is_none_or(|p| {
+                let digest =
+                    aws_lc_rs::digest::digest(&aws_lc_rs::digest::SHA256, self.query.as_bytes());
+                let hex: String = digest.as_ref().iter().map(|b| format!("{b:02x}")).collect();
+                p.hash.eq_ignore_ascii_case(&hex)
+            })
+    }
 }
 
 fn is_graphql_query(body: &[u8]) -> bool {
@@ -88,7 +123,10 @@ fn is_graphql_query(body: &[u8]) -> bool {
         _ => return false,
     }
     .unwrap_or_default();
-    !operations.is_empty() && operations.iter().all(|o| only_queries(&o.query))
+    !operations.is_empty()
+        && operations
+            .iter()
+            .all(|o| o.is_what_it_says() && only_queries(&o.query))
 }
 
 /// Whether a GraphQL document defines queries and fragments only. The server picks an
@@ -200,6 +238,30 @@ mod tests {
         }
         let batch = r#"[{"query":"{a}"},{"query":"query{b}","extensions":{"v":1}}]"#;
         assert!(!post("https://shop.test/api", "application/json", batch).is_write());
+    }
+
+    #[test]
+    fn a_stored_document_counts_only_if_it_is_the_one_shown() {
+        let hash = "0c5b1f5a2e2f0c0f3a1c6e6f7d1f0b8b0ed7d6a7a1b7c5d7e4a3b2c1d0e9f8a7";
+        let digest = aws_lc_rs::digest::digest(&aws_lc_rs::digest::SHA256, b"{a}");
+        let own: String = digest.as_ref().iter().map(|b| format!("{b:02x}")).collect();
+        for (extensions, write) in [
+            (
+                serde_json::json!({"persistedQuery": {"version": 1, "sha256Hash": own}}),
+                false,
+            ),
+            (
+                serde_json::json!({"persistedQuery": {"version": 1, "sha256Hash": hash}}),
+                true,
+            ),
+            (serde_json::json!({"persistedQuery": {"version": 1}}), true),
+            (serde_json::json!({"documentId": "pay"}), true),
+            (serde_json::json!({"trace": true}), false),
+        ] {
+            let body = serde_json::json!({"query": "{a}", "extensions": extensions}).to_string();
+            let req = post("https://shop.test/graphql", "application/json", &body);
+            assert_eq!(req.is_write(), write, "{body}");
+        }
     }
 
     #[test]

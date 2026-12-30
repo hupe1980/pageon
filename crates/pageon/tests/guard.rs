@@ -469,6 +469,44 @@ fn the_label_check_is_cheap() {
     assert!(per <= 0.1, "{per}");
 }
 
+/// A failure denies its request and ends the program; the next request starts it again, until
+/// it failed three times in a row.
+#[test]
+fn a_guard_that_failed_is_asked_again() {
+    let effect = Effect {
+        method: "POST".into(),
+        url: "https://shop.test/orders".into(),
+        origin: "https://shop.test".into(),
+        class: EffectClass::Write,
+        labels: Vec::new(),
+        cause: None,
+        body_digest: [0; 32],
+        sends: pageon::Sends::default(),
+    };
+    let marks = std::env::temp_dir().join(format!("pageon-guard-runs-{}", std::process::id()));
+    let runs = || std::fs::read_to_string(&marks).map_or(0, |t| t.lines().count());
+    let mark = format!("echo x >> {}", marks.display());
+    let _ = std::fs::remove_file(&marks);
+    // Fails on its first two runs, then answers.
+    let flaky = CommandGuard::new(format!(
+        "{mark}; [ $(wc -l < {}) -gt 2 ] || exit 1; {}",
+        marks.display(),
+        sh_guard(r#""verdict":"allow""#)
+    ));
+    let allowed: Vec<bool> = (0..4)
+        .map(|_| flaky.verdict(&effect) == Verdict::Allow)
+        .collect();
+    assert_eq!(allowed, [false, false, true, true]);
+    assert_eq!(runs(), 3);
+    let _ = std::fs::remove_file(&marks);
+    let broken = CommandGuard::new(format!("{mark}; exit 1"));
+    for _ in 0..5 {
+        assert!(matches!(broken.verdict(&effect), Verdict::Deny(_)));
+    }
+    assert_eq!(runs(), 3, "not started again after three failures");
+    let _ = std::fs::remove_file(&marks);
+}
+
 /// P-18: a guard that answers twice cannot approve the next effect with its extra
 /// answer; one that forgets the id fails closed too.
 #[test]
@@ -485,6 +523,7 @@ fn guard_verdicts_must_match_their_effect() {
         labels: vec![format!("n{n}")],
         cause: None,
         body_digest: [0; 32],
+        sends: pageon::Sends::default(),
     };
     assert_eq!(
         twice.verdict(&effect(1, "https://shop.test/a")),
@@ -609,6 +648,7 @@ fn a_precomputed_first_verdict_cannot_release_a_write() {
         labels: vec![],
         cause: None,
         body_digest: [0; 32],
+        sends: pageon::Sends::default(),
     };
     assert!(matches!(guard.verdict(&e), Verdict::Deny(_)));
 }
@@ -932,6 +972,7 @@ fn the_host_timeout_also_bounds_in_process_approval() {
         labels: vec![],
         cause: None,
         body_digest: [0; 32],
+        sends: pageon::Sends::default(),
     };
     let (approve, prompts) = pageon::approval_channel(Duration::from_millis(50));
     let start = Instant::now();

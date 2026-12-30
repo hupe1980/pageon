@@ -1,11 +1,12 @@
 //! Adapted from Blitz (blitz-paint `src/text.rs`, MIT OR Apache-2.0).
 
-use crate::boxes::tree::{BoxId as NodeId, TextBrush, Tree as BaseDocument};
+use crate::boxes::tree::{BoxId as NodeId, Kind, TextBrush, Tree as BaseDocument};
 use anyrender::{AntiAliasing, GlyphPixelSnap, PaintScene};
 use kurbo::{Affine, BezPath, Cap, Circle, Rect, Stroke};
 use parley::{Line, PositionedLayoutItem};
 use peniko::Fill;
 use std::collections::HashMap;
+use style::properties::ComputedValues;
 use style::properties::generated::longhands::text_decoration_style::computed_value::T as TextDecorationStyle;
 use style::values::computed::{
     Length, LengthPercentage, TextDecorationLength, TextDecorationLine, TextUnderlinePosition,
@@ -22,6 +23,20 @@ pub(crate) struct Fragment {
     pub(crate) line: usize,
     /// Whether the height is that of the element's own text.
     own: bool,
+}
+
+/// The inline elements around text in `root`, from `id` outwards, without `root`.
+fn inline_path(tree: &BaseDocument, root: NodeId, id: NodeId) -> impl Iterator<Item = NodeId> {
+    // What an anonymous block holds are children of its element, not of the block.
+    let outside = tree
+        .nodes
+        .get(root)
+        .filter(|n| n.kind == Kind::Anonymous)
+        .and_then(|n| n.parent);
+    let inside = move |id: &NodeId| *id != root && Some(*id) != outside;
+    std::iter::successors(Some(id).filter(inside), move |&id| {
+        tree.nodes.get(id).and_then(|n| n.parent).filter(inside)
+    })
 }
 
 /// Where the inline elements that `wanted` names lie on each line, outer ones first: as wide as
@@ -45,17 +60,10 @@ pub(crate) fn inline_fragments<'a>(
             };
             let innermost = run.style().brush.id;
             path.clear();
-            let mut at = Some(innermost).filter(|&id| id != inline_root_id);
-            while let Some(id) = at {
-                if *known.entry(id).or_insert_with(|| wanted(id)) {
-                    path.push(id);
-                }
-                at = doc
-                    .nodes
-                    .get(id)
-                    .and_then(|n| n.parent)
-                    .filter(|&id| id != inline_root_id);
-            }
+            path.extend(
+                inline_path(doc, inline_root_id, innermost)
+                    .filter(|&id| *known.entry(id).or_insert_with(|| wanted(id))),
+            );
             let metrics = run.run().font_metrics();
             let (x, baseline) = (f64::from(run.offset()), f64::from(run.baseline()));
             let rect = Rect::new(
@@ -232,6 +240,34 @@ fn resolve_decoration_entry(doc: &BaseDocument, node_id: NodeId) -> DecorationSt
     }
 }
 
+/// The decorations of the blocks around `root`, outer ones first: they go on in the blocks
+/// inside, but not in floats, positioned boxes and atomic inlines (CSS Text Decoration 3 §2.1).
+fn outer_decorations(tree: &BaseDocument, root: NodeId) -> Vec<DecorationStackEntry> {
+    let mut out = Vec::new();
+    let mut at = Some(root);
+    while let Some(n) = at.and_then(|id| tree.nodes.get(id)) {
+        if n.primary_styles().is_some_and(|s| keeps_decorations_out(s)) {
+            break;
+        }
+        at = n.parent;
+        out.extend(
+            at.map(|id| resolve_decoration_entry(tree, id))
+                .filter(|e| e.decoration.is_some()),
+        );
+    }
+    out.reverse();
+    out
+}
+
+fn keeps_decorations_out(style: &ComputedValues) -> bool {
+    use style::values::specified::box_::{DisplayInside, DisplayOutside};
+    let b = style.get_box();
+    b.float.is_floating()
+        || stylo_taffy::convert::position(b.position).is_out_of_flow()
+        || (b.display.outside() == DisplayOutside::Inline
+            && b.display.inside() != DisplayInside::Flow)
+}
+
 /// The run-dependent geometry used to position and size a decoration, captured from a
 /// single glyph run. Firefox draws a decoration once for the whole decorating box using
 /// the box's own font, so we prefer the values from a run whose innermost node *is* the
@@ -258,6 +294,8 @@ struct DecorationRunGeometry {
 /// paint a single line spanning the box rather than one segment per run.
 struct LineDecoration {
     node_id: NodeId,
+    /// Whether it is a block's (the inline root's, or that of a block around it).
+    block: bool,
     deco: ResolvedDecoration,
     min_x: f64,
     max_x: f64,
@@ -468,7 +506,6 @@ fn flush_line_decorations(
     scale: f64,
     deco_boxes: &[LineDecoration],
     win_ascent_ratios: &mut WinAscentCache,
-    inline_root_id: NodeId,
     line_baseline: f32,
 ) {
     // Draw innermost boxes first so ancestors' decorations paint on top, matching the
@@ -483,7 +520,7 @@ fn flush_line_decorations(
                 // A descendant run's baseline may be shifted by `vertical-align`, but the
                 // decoration is positioned from the decorating box's own baseline. For the
                 // inline root that is the line's baseline.
-                if acc.node_id == inline_root_id {
+                if acc.block {
                     geom.baseline = line_baseline;
                 }
                 geom
@@ -654,6 +691,10 @@ pub(crate) fn stroke_text<'a>(
     stack.clear();
     path_scratch.clear();
     deco_boxes.clear();
+    let outer = match mask {
+        None => outer_decorations(doc, inline_root_id),
+        Some(_) => Vec::new(),
+    };
 
     // Persistent stack mirroring the ancestor path (inline root -> current run's
     // node) as we walk the runs. The `text-decoration-*` properties are *not*
@@ -690,14 +731,8 @@ pub(crate) fn stroke_text<'a>(
                 // (inline root -> run node), keep the shared prefix already on the stack,
                 // pop the rest, and resolve styles only for the newly-descended nodes.
                 path_scratch.clear();
-                let mut walk_id = Some(style.brush.id);
-                while let Some(node_id) = walk_id {
-                    path_scratch.push(node_id);
-                    if node_id == inline_root_id {
-                        break;
-                    }
-                    walk_id = doc.nodes.get(node_id).and_then(|node| node.parent);
-                }
+                path_scratch.extend(inline_path(doc, inline_root_id, style.brush.id));
+                path_scratch.push(inline_root_id);
                 path_scratch.reverse();
                 if mask.is_some_and(|id| !path_scratch.contains(&id)) {
                     continue;
@@ -777,7 +812,7 @@ pub(crate) fn stroke_text<'a>(
                 let run_x0 = glyph_run.offset() as f64;
                 let run_x1 = run_x0 + glyph_run.advance() as f64;
 
-                for entry in stack.iter() {
+                for (depth, entry) in outer.iter().chain(stack.iter()).enumerate() {
                     if entry.decoration.is_none() {
                         continue;
                     }
@@ -786,6 +821,7 @@ pub(crate) fn stroke_text<'a>(
                         None => {
                             deco_boxes.push(LineDecoration {
                                 node_id: entry.node_id,
+                                block: depth <= outer.len(),
                                 deco: entry.decoration.clone().unwrap(),
                                 min_x: f64::INFINITY,
                                 max_x: f64::NEG_INFINITY,
@@ -816,7 +852,6 @@ pub(crate) fn stroke_text<'a>(
             scale,
             deco_boxes,
             win_ascent_ratios,
-            inline_root_id,
             line.metrics().baseline,
         );
     }

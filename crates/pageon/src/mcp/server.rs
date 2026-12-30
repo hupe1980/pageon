@@ -103,6 +103,8 @@ pub(super) struct Server {
     structured: bool,
     /// The client was told that the recording is full.
     full_told: bool,
+    /// It was said how the operator can allow writes.
+    held_told: bool,
     /// Serve 2026-07-28 only (Streamable HTTP).
     pub(super) modern_only: bool,
     /// The vendor toolsets' pointer and read buffers.
@@ -218,6 +220,7 @@ impl Server {
             surface: extras.surface,
             structured: extras.structured,
             full_told: false,
+            held_told: false,
             viewer: extras.viewer,
             sign_ins: extras.sign_ins,
             renewals: std::collections::HashMap::new(),
@@ -535,6 +538,19 @@ impl Server {
                 if self.surface == crate::Surface::Mcp {
                     tell(result, &format!("permissions {}", permissions.0));
                 }
+            }
+            if !self.held_told
+                && let Ok(outcome) = serde_json::from_value::<crate::Outcome>(
+                    result["structuredContent"]["outcome"].clone(),
+                )
+                && outcome.requests.iter().any(crate::policy::needs_grant)
+            {
+                self.held_told = true;
+                let fix = crate::error::write_fix(self.surface);
+                tell(
+                    result,
+                    &format!("writes: only the person who runs pageon can allow them: {fix}"),
+                );
             }
             if !self.full_told
                 && let Some(rec) = b.recorder().filter(|r| r.truncated())

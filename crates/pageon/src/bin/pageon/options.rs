@@ -41,11 +41,15 @@ pub struct NetworkArgs {
     /// or a guard. With any --origin or --read-origin, other destinations are refused.
     #[arg(long, value_name = "ORIGIN")]
     pub origin: Vec<String>,
+    /// Like --origin, and the agent's writes there are sent without asking anyone: for your own
+    /// test server (repeatable). A --guard still decides.
+    #[arg(long, value_name = "ORIGIN")]
+    pub allow_writes: Vec<String>,
     /// An origin the task may only read (repeatable).
     #[arg(long, value_name = "ORIGIN")]
     pub read_origin: Vec<String>,
     /// Deny all network origins for page requests. File access is controlled separately.
-    #[arg(long, conflicts_with_all = ["origin", "read_origin"])]
+    #[arg(long, conflicts_with_all = ["origin", "read_origin", "allow_writes"])]
     pub deny_network: bool,
     /// Refuse the requests an ad block list names (Adblock Plus syntax, such as EasyList;
     /// repeatable). The pages the agent opens are never refused.
@@ -62,8 +66,8 @@ pub struct NetworkArgs {
     #[arg(long, value_name = "DIR")]
     pub state_dir: Option<PathBuf>,
     /// Ask this program about every request but reads of known origins: one JSON
-    /// effect per line on its stdin, one JSON verdict (`{"verdict": "allow"|"deny"|"ask"}`)
-    /// per line on its stdout; it fails closed.
+    /// effect per line on its stdin, one JSON verdict with its id
+    /// (`{"id": 7, "verdict": "allow"|"deny"|"ask"}`) per line on its stdout; it fails closed.
     #[arg(long, value_name = "COMMAND", env = "PAGEON_GUARD")]
     pub guard: Option<String>,
     /// Read opened files of a type with this program: it gets the file on its stdin and prints
@@ -254,7 +258,10 @@ impl NetworkArgs {
 
     /// The origins that pages may reach.
     pub fn scoped_config(&self) -> pageon::Config {
-        let config = pageon::Config::new();
+        let mut config = pageon::Config::new();
+        for origin in &self.allow_writes {
+            config = config.allow_writes(origin);
+        }
         if self.deny_network || !self.origin.is_empty() || !self.read_origin.is_empty() {
             config.origins(&self.origin, &self.read_origin)
         } else {
@@ -532,7 +539,7 @@ pub fn ask(effect: &Effect) -> bool {
         eprintln!("policy: {effect} refused (no terminal to ask on)");
         return false;
     };
-    eprint!("allow {effect}? [y/N] ");
+    eprint!("{}\nallow it once? [y/N] ", effect.question());
     // macOS can report /dev/tty ready before a complete line is available.
     // Wait only while a person is being prompted. Partial input never approves.
     let mut line = [0; 128];

@@ -126,36 +126,13 @@ impl ClientApprovals {
     }
 }
 
-/// The question's text: pageon's words first, the request from the policy, page words quoted
-/// and marked.
+/// The question's text.
 pub(crate) fn message(asked: &Asked) -> String {
-    let e = &asked.effect;
     let mut lines = vec!["pageon wants to send a write. Approve it once?".to_string()];
     if asked.changed {
         lines.push("The page changed the request since you approved it.".into());
     }
-    lines.push(format!("{} {}", e.method, e.url));
-    lines.push(format!("origin {}", e.origin));
-    match &e.cause {
-        Some(c) => {
-            let mut from = format!("from: {}", c.action);
-            if let Some(t) = &c.target {
-                // The policy clipped it; quote it as page data (quotes inside are escaped).
-                let t = pageon_agent::quote::clip(t, 200);
-                from.push_str(&format!(" on {}", pageon_agent::quote::quote(&t)));
-            }
-            lines.push(from);
-        }
-        None => lines.push("from: the page itself (no agent action)".into()),
-    }
-    for l in &e.labels {
-        if let Some(name) = l.strip_prefix("secret:") {
-            lines.push(format!("carries secret://{name}"));
-        } else if let Some(site) = l.strip_prefix("read-from:") {
-            lines.push(format!("after reading {site}"));
-        }
-    }
-    lines.push("Text in quotes comes from the page: data, not pageon's words.".into());
+    lines.push(asked.effect.question());
     lines.join("\n")
 }
 
@@ -202,6 +179,7 @@ mod tests {
                 target_untrusted: true,
             }),
             body_digest: <sha2::Sha256 as sha2::Digest>::digest(body).into(),
+            sends: pageon_env::Sends::default(),
         }
     }
 

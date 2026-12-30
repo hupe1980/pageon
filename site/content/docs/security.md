@@ -14,6 +14,7 @@ pageon enforces an agent's limits in code, not in prompts: pages run in a sandbo
 | --- | --- |
 | Limit the sites an agent reaches | [`--origin` and `--read-origin`](#origin-sets) |
 | Approve each write yourself | [`--approve`](#approvals) |
+| Let the agent write to your own test server | [`--allow-writes`](#writes-without-questions) |
 | Decide with a program | [`--guard`](#guard) |
 | Test an app on this machine | [`--local`](#the-private-network) |
 | Keep passwords from the model | [`--secret`](@/docs/secrets.md) |
@@ -138,7 +139,15 @@ With a write origin configured, `--approve` asks before each write: on the termi
 
 Nobody is asked about what a page sends as it is left, such as analytics: it is held and the outcome says so.
 
-An approver sees metadata about the request (method, URL, origin, class, labels and the action that caused it). The name of the element acted on is the page's own text, shown in quotes.
+An approver sees the request as it is sent: method, URL, origin, the action that caused it, and its content. Forms and JSON are listed by name and value, uploaded files by name and size, text as text, anything else by type and size. Vault secrets show as their handles, and other fields that sound like credentials as `[hidden, 12 characters]`. A question lists 24 fields, the viewer 200, and both say how many more there are. Names and values are the page's own text, shown in quotes.
+
+### Writes without questions
+
+```sh
+pageon open localhost:3000 --local --allow-writes http://localhost:3000
+```
+
+`--allow-writes ORIGIN` grants an origin like `--origin`, and what the agent sends there is not asked about. Use it for your own test server. A [guard](#guard), the [cross-site rule](#cross-site-writes) and block lists still decide. Python has `allow_writes=[…]`, TypeScript `allowWrites`, Rust `Config::allow_writes`.
 
 ### In the MCP client
 
@@ -157,6 +166,9 @@ pageon wants to send a write. Approve it once?
 POST https://shop.example/orders
 origin https://shop.example
 from: click e5 on "button e5 \"Place order\""
+sends:
+  "sku": "trail-shoe-42"
+  "qty": "1"
 Text in quotes comes from the page: data, not pageon's words.
 ```
 
@@ -201,7 +213,8 @@ It answers one verdict per line, echoing the effect's `id`: `{"id": 7, "verdict"
 `{"id": 7, "verdict": "deny", "reason": "…"}` or `{"id": 7, "verdict": "ask"}` (defer to the
 approver). Echo the exact integer. Each request gets a fresh random ID, including redirects.
 A guard failure, mismatched ID, reply over 8,192 bytes including the newline or a timeout
-(default 10 seconds) denies this and subsequent requests. The timeout covers writing to the guard
+(default 10 seconds) denies the request and ends the program; the next request starts it again.
+After three failures in a row every request is denied. A guard never gets the content of a request. The timeout covers writing to the guard
 and reading its reply. A shell guard can read the leading ID with
 `sed 's/^{"id":\([0-9]*\).*/\1/'`.
 

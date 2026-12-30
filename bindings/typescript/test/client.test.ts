@@ -43,6 +43,7 @@ test("options become arguments", () => {
   const { args } = startWith({
     local: "localhost:3000",
     origins: ["https://api.example"],
+    allowWrites: ["http://127.0.0.1:8080"],
     files: [{ name: "cv", path: "-cv.pdf", origins: ["https://a.example", "https://b.example"] }],
     convert: { "audio/*": "whisper -" },
     block: ["a.txt", "b.txt"],
@@ -51,6 +52,7 @@ test("options become arguments", () => {
   for (const want of [
     "--origin=http://localhost:3000",
     "--origin=https://api.example",
+    "--allow-writes=http://127.0.0.1:8080",
     "--private-network=loopback",
     "--file=cv@https://a.example,https://b.example=-cv.pdf",
     "--convert=audio/*=whisper -",

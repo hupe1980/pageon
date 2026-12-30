@@ -1242,3 +1242,40 @@ def test_a_converter_reads_what_pageon_does_not(tmp_path: Path) -> None:
         Browser(convert={"audio": "x"}, binary=BIN) as browser,
     ):
         browser.open("https://shop.test/")
+
+
+def test_writes_to_an_own_test_server_need_no_approval() -> None:
+    import http.server
+    import threading
+
+    sent: list[bytes] = []
+
+    class Site(http.server.BaseHTTPRequestHandler):
+        def reply(self, body: bytes) -> None:
+            self.send_response(200)
+            self.send_header("content-type", "text/html")
+            self.send_header("content-length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+
+        def do_GET(self) -> None:
+            self.reply(b"<form method=post><input type=hidden name=qty value=2><button>Buy</button></form>")
+
+        def do_POST(self) -> None:
+            sent.append(self.rfile.read(int(self.headers["content-length"])))
+            self.reply(b"<h1>Thanks</h1>")
+
+        def log_message(self, *args: object) -> None:
+            pass
+
+    server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Site)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    own = f"http://127.0.0.1:{server.server_port}"
+    try:
+        with Browser(binary=BIN, allow_writes=[own], robots="ignore", private_network=True) as browser:
+            tab = browser.open(own)
+            done = tab.click(ref(tab.observe(), "button", "Buy"))
+            assert "Thanks" in (done.observation or "")
+        assert sent == [b"qty=2"]
+    finally:
+        server.shutdown()

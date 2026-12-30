@@ -81,7 +81,7 @@ The operator sets limits and permissions when starting the server; the agent can
 
 | To | Start `pageon mcp` with |
 | --- | --- |
-| Test an app on this machine | `--local localhost:3000`: the agent reads there and reaches no other private address. Add `--approve` for forms it submits |
+| Test an app on this machine | `--local localhost:3000`: the agent reads there and reaches no other private address. Add `--allow-writes http://localhost:3000` for the forms it submits, or `--approve` to be asked |
 | Cap a session | `--max-requests 100 --max-payload-bytes 8388608`, shared by tabs and previews. `browser_tabs {"action":"usage"}` reads what is used |
 | Block ads | `--block easylist.txt` ([ad block lists](@/docs/security.md#block-ads-and-trackers)) |
 | Let the agent sign in | `--secret NAME@ORIGIN`: passwords are typed only as `secret://NAME` ([secrets](@/docs/secrets.md)) |

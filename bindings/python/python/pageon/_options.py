@@ -111,6 +111,7 @@ def arguments(
     allow_files: bool,
     origins: Iterable[str] | None,
     read_origins: Iterable[str] | None,
+    allow_writes: str | Iterable[str],
     secrets: Iterable[Secret],
     files: Iterable[File],
     state: StrPath | None,
@@ -167,7 +168,8 @@ def arguments(
             args.append(flag)
     origins = None if origins is None else list(origins)
     read_origins = None if read_origins is None else list(read_origins)
-    if not origins and not read_origins and (origins is not None or read_origins is not None):
+    allow_writes = [allow_writes] if isinstance(allow_writes, str) else list(allow_writes)
+    if not origins and not read_origins and not allow_writes and (origins is not None or read_origins is not None):
         args.append("--deny-network")
     values: list[tuple[str, object]] = [
         ("--dialogs", dialogs),
@@ -202,6 +204,7 @@ def arguments(
     values += [("--sign-in", path) for path in _many(sign_ins)]
     values += [("--origin", origin) for origin in origins or ()]
     values += [("--read-origin", origin) for origin in read_origins or ()]
+    values += [("--allow-writes", origin) for origin in allow_writes]
     # As one argument, so that a value that begins with a dash stays a value.
     args += [f"{flag}={value}" for flag, value in values if value is not None]
     held_args, held_env = held(secrets, files)

@@ -376,6 +376,8 @@ fn supervise(caged: bool) {
     let labels = a["effect"]["labels"].to_string();
     assert!(labels.contains("secret:card"), "{labels}");
     assert_eq!(a["effect"]["cause"]["target_untrusted"], true, "{a}");
+    let fields = a["sends"]["fields"].to_string();
+    assert!(fields.contains("secret://card"), "{a}");
     assert!(
         !a.to_string().contains(SECRET),
         "the approval shows the secret"

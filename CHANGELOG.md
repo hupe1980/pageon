@@ -18,6 +18,9 @@ All notable changes to this project are documented here. The format follows
 
 ### Added
 
+- An approver sees what a write sends: the fields of forms and JSON, uploaded files by name and size, in the MCP client's dialog, the viewer and the terminal. Vault secrets show as handles. Rust: `Effect::sends`, `Effect::question`.
+- `--allow-writes ORIGIN` (Python `allow_writes`, TypeScript `allowWrites`, Rust `Config::allow_writes`): the agent's writes to your own test server are sent without asking anyone.
+- The first held write of a session says how the person who runs pageon can allow writes.
 - When a page's process ends (no answer in time, out of memory, a crash), the next `open` starts a new one in the same session and says what is gone. A crawl goes on with its next page. Rust: `Sandbox::restart`.
 - Controls inside a tree item, menu item, tab, link, button or summary have their own lines, one level deeper. The name of a tree or menu item no longer holds its whole submenu.
 - Text that a stylesheet generates (`::before`, `::after`) is in the view where a person sees it.
@@ -30,6 +33,7 @@ All notable changes to this project are documented here. The format follows
 
 ### Changed
 
+- A guard program that failed denies that request only and is started again for the next one; after three failures in a row it denies everything.
 - Every picture whose points are not click points says how they become them. `browser_screenshot` takes a `region` and a `scale`; a `ref` or a `region` comes sharp, with a small overview of the viewport, and no picture is so large that a model's vendor would make it smaller. Python and TypeScript have `shot.point(x, y)`.
 - Rust: `Tab::crop` takes `&ScreenshotOptions`, so masks and marks hold for one element too.
 - Tokens of pictures follow the rule of current OpenAI models (patches of 32 px): 1,104 for the usual viewport, about half as many as before for small pictures.
@@ -40,6 +44,7 @@ All notable changes to this project are documented here. The format follows
 
 ### Fixed
 
+- A GraphQL query that also names a stored document by hash counted as a read, although the server may run the stored one. It is a read only when the hash is that of the query.
 - `see "Saved"` failed when the message was gone before the check, and messages shown while an expectation was waited for were lost.
 - `--budget` of the views also made screenshots smaller, unsaid. In the vendors' computer-use tools, whose points are those of the full viewport, clicks then landed elsewhere.
 - Without scripts (`--no-js`, the first try of a crawl) pages were blank whose text waits for a script: `<noscript>` is read, content streamed by React stands in its place, and a page that waits to be faded in is read and marked `faded:N`.
@@ -59,6 +64,7 @@ All notable changes to this project are documented here. The format follows
 - `<br>`, images and icons joined the words around them in a name: `securethan local`.
 - `focus` fired on an element although a `blur` listener had moved the focus on.
 - A document that had made 10,000 requests could send no more, also in later steps.
+- In pictures, a line through or under a block goes on in the blocks inside: `<del><p>old price</p></del>` looked valid. Inline elements beside a block no longer show the backgrounds of the boxes around them.
 
 ## [0.16.0] - 2026-12-30
 

@@ -41,6 +41,49 @@ pub struct Effect {
     /// serialized, so a guard program cannot guess a short secret inside a body offline.
     #[serde(skip)]
     pub body_digest: [u8; 32],
+    /// What it sends, for an approver: names and values, vault secrets as handles. Empty for a
+    /// guard, which may be a program elsewhere, and never serialized.
+    #[serde(skip)]
+    pub sends: pageon_env::Sends,
+}
+
+/// Most fields of a body in a question; the viewer shows all that are kept.
+const ASKED_FIELDS: usize = 24;
+
+impl Effect {
+    /// The question for a person, on several lines: pageon's words first, the request as the
+    /// policy saw it, the page's words quoted and marked.
+    pub fn question(&self) -> String {
+        use pageon_agent::quote::{clip, quote};
+        let mut lines = vec![format!("{} {}", self.method, self.url)];
+        lines.push(format!("origin {}", self.origin));
+        lines.push(match &self.cause {
+            Some(c) => {
+                let mut from = format!("from: {}", c.action);
+                if let Some(t) = &c.target {
+                    from.push_str(&format!(" on {}", quote(&clip(t, 200))));
+                }
+                from
+            }
+            None => "from: the page itself (no agent action)".into(),
+        });
+        for l in &self.labels {
+            if let Some(name) = l.strip_prefix("secret:") {
+                lines.push(format!("carries secret://{name}"));
+            } else if let Some(site) = l.strip_prefix("read-from:") {
+                lines.push(format!("after reading {site}"));
+            }
+        }
+        let sent = crate::sends::lines(&self.sends, ASKED_FIELDS);
+        if sent.is_empty() {
+            lines.push("sends no content".into());
+        } else {
+            lines.push("sends:".into());
+            lines.extend(sent);
+        }
+        lines.push("Text in quotes comes from the page: data, not pageon's words.".into());
+        lines.join("\n")
+    }
 }
 
 /// The longest URL a guard sees (longer ones are cut, marked `…`).
@@ -185,6 +228,8 @@ pub(crate) struct Writes {
     pub(crate) held: bool,
     /// Someone answers: an approver or a guard.
     pub(crate) asked: bool,
+    /// A guard decides, also where nobody is asked.
+    pub(crate) guarded: bool,
 }
 
 impl Writes {
@@ -196,6 +241,9 @@ impl Writes {
         }
         let granted = self.scope.read_write.iter().any(|p| p.matches(&url));
         let limited = self.scope.explicit || self.scope.require_write_grant;
+        if !self.held && !self.guarded && self.scope.unasked(&url) {
+            return Some(WriteAccess::Open);
+        }
         Some(if limited && !granted {
             WriteAccess::Held
         } else if self.asked && (limited || self.held) {
@@ -214,12 +262,29 @@ pub(crate) struct Scope {
     require_write_grant: bool,
     read_write: Vec<Pattern>,
     read_only: Vec<Pattern>,
+    /// Those of `read_write` whose writes need no approver.
+    unasked: Vec<Pattern>,
 }
 
 impl Scope {
     pub(crate) fn live(mut self) -> Self {
         self.require_write_grant = true;
         self
+    }
+
+    /// Grants `origins` for reading and writing, without a question.
+    pub(crate) fn allow_writes(&mut self, origin: &str) -> Result<(), crate::ConfigError> {
+        self.extend(true, [origin])?;
+        self.unasked.extend(Pattern::parse(origin));
+        Ok(())
+    }
+
+    pub(crate) fn unasked(&self, url: &Url) -> bool {
+        self.unasked.iter().any(|p| p.matches(url))
+    }
+
+    pub(crate) fn unasked_count(&self) -> usize {
+        self.unasked.len()
     }
 
     pub(crate) fn counts(&self) -> Option<(usize, usize)> {
@@ -639,11 +704,12 @@ impl<E: Env> Policy<E> {
             }
         }
         let background = write && !held && self.background(req, &u);
+        let unasked = self.scope.unasked(&u);
         if write && self.scope.require_write_grant && !background {
             if !rw {
                 return Some("policy: writes are held without an explicit --origin".into());
             }
-            if self.approver.is_none() && self.guard.is_none() {
+            if !unasked && self.approver.is_none() && self.guard.is_none() {
                 return Some(NO_APPROVER.into());
             }
         }
@@ -679,7 +745,7 @@ impl<E: Env> Policy<E> {
         let cross = self.cross_site && !read_from.is_empty();
         // What the guard and the approver see: the URL with vault secrets as handles,
         // page-authored text clipped and marked.
-        let effect = Effect {
+        let mut effect = Effect {
             method: req.method.clone(),
             url: clip(req.shown_url.as_deref().unwrap_or(&req.url), MAX_URL),
             origin: origin.clone(),
@@ -693,6 +759,7 @@ impl<E: Env> Policy<E> {
                 c
             }),
             body_digest: <sha2::Sha256 as sha2::Digest>::digest(&req.body).into(),
+            sends: pageon_env::Sends::default(),
         };
         let shown = req.shown_url.as_deref().unwrap_or(&req.url);
         let mut ask = false;
@@ -711,7 +778,7 @@ impl<E: Env> Policy<E> {
                 Verdict::Ask => ask = true,
             }
         }
-        if ask || held || cross || (sets && class == EffectClass::Write) {
+        if ask || held || cross || (sets && class == EffectClass::Write && !unasked) {
             // Pages report to their analytics whenever they are left: a person who is asked
             // each time stops reading what they approve.
             if self.approver.is_some() && is_leaving(req) {
@@ -722,6 +789,10 @@ impl<E: Env> Policy<E> {
             }
             match &self.approver {
                 Some(approve) => {
+                    effect.sends = match &req.shown_body {
+                        Some(shown) => shown.clone(),
+                        None => crate::sends::read(req, &str::to_string),
+                    };
                     // A guard may have waited while the session was cancelled.
                     if let Some(reason) = cancellation() {
                         return Some(reason);
@@ -899,6 +970,13 @@ pub(crate) fn failure(r: &crate::RequestEntry) -> Option<String> {
 /// Whether the policy, a guard or a person refused a request that matters.
 pub(crate) fn was_refused(r: &crate::RequestEntry) -> bool {
     matters(r.dest) && matches!(&r.outcome, crate::RequestOutcome::Blocked(why) if is_refused(why))
+}
+
+/// Whether a write that matters was held because nobody was given to decide it.
+pub(crate) fn needs_grant(r: &crate::RequestEntry) -> bool {
+    matters(r.dest)
+        && matches!(&r.outcome, crate::RequestOutcome::Blocked(why)
+            if is_held(why) && !why.ends_with(AS_LEFT) || why.contains(" to read-only "))
 }
 
 /// Most sites kept for one page.
