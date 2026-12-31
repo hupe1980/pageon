@@ -1291,3 +1291,39 @@ def test_writes_to_an_own_test_server_need_no_approval() -> None:
         assert sent == [b"qty=2"]
     finally:
         server.shutdown()
+
+
+def _downloads(tmp_path: Path) -> Path:
+    file = _html("https://shop.test/invoice", "%PDF one")
+    file["headers"] = [["content-type", "application/pdf"], ["content-disposition", "attachment; filename=invoice.pdf"]]
+    log = {
+        "version": 1,
+        "user_agent": "",
+        "exchanges": [_html("https://shop.test/", "<a href=/invoice>Invoice</a>"), file] * 2,
+        "clock": [1_800_000_000_000 + i * 1000 for i in range(256)],
+        "random": list(range(1, 65)),
+    }
+    p = tmp_path / "invoice.rec.json"
+    p.write_text(json.dumps(log))
+    return p
+
+
+def test_a_download_is_kept(tmp_path: Path) -> None:
+    kept, mine = tmp_path / "kept", tmp_path / "mine"
+    mine.mkdir()
+    with Browser(replay=_downloads(tmp_path), downloads=kept, binary=BIN) as browser:
+        tab = browser.open("https://shop.test/")
+        [file] = tab.click("e1").downloads
+        assert (file["handle"], file["filename"], file["size"]) == ("download:1", "invoice.pdf", 8)
+        assert Path(file["path"]).read_text() == "%PDF one"
+        assert Path(file["path"]).parent == kept.resolve()
+        browser.new_tab("https://shop.test/")
+        assert tab.save("download:1", mine) == mine / "invoice.pdf"
+        assert tab.save("download:1", mine) == mine / "invoice (1).pdf"
+        named = tab.save("download:1", mine / "other.pdf")
+        assert (named.read_text(), named.stat().st_mode & 0o777) == ("%PDF one", 0o600)
+        with pytest.raises(FileExistsError):
+            tab.save("download:1", named)
+        with pytest.raises(pageon.PageonError, match="no download:7"):
+            tab.save("download:7", mine)
+        assert len(list(mine.iterdir())) == 3

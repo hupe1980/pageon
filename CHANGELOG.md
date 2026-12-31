@@ -11,6 +11,14 @@ All notable changes to this project are documented here. The format follows
 - The view names a file field `file` (was `button`) with the names of its files, a time field `time` and a date with a time `datetime` (both were `date`).
 - MCP over HTTP answers a message that is no JSON-RPC request, notification or response with status 400, a batch too. It was 202.
 - Rust: `mcp::serve` and `mcp::serve_with` own their input and output (`Send + 'static`): give `BufReader::new(std::io::stdin())`. `McpOptions::on_stdin` is gone.
+- Structured replies (`pageon mcp --structured`, Python and TypeScript `outcome.data`) give a download's `size` in place of its `bytes`.
+- A state directory that belongs to another user is refused.
+- Rust: `Download` has a `path`.
+
+### Added
+
+- `--downloads DIR` (Python and TypeScript `downloads`) saves what pages download, and the outcome names each file. `pageon save download:1 [PATH]` and `tab.save("download:1", path)` write a single one. No file is ever replaced.
+- Python and TypeScript: `outcome.downloads`.
 
 ### Changed
 
@@ -25,6 +33,9 @@ All notable changes to this project are documented here. The format follows
 - `ping` is answered while a call runs.
 - A pause in the viewer holds the calls of vendor toolsets.
 - Connections that send nothing no longer delay other clients of `pageon mcp --http`.
+- Screenshots and traces can be read by their owner only, and no file with session data is left half written.
+- Two sessions that use one passkey store keep each other's passkeys.
+- A recording no longer holds a secret that a site sent back in base64 or URL encoding, or inside a file.
 
 ## [0.17.0] - 2026-12-31
 

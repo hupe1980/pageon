@@ -1,7 +1,9 @@
-import { writeFile } from "node:fs/promises";
+import { stat, writeFile } from "node:fs/promises";
+import { homedir } from "node:os";
+import { join, parse } from "node:path";
 import { ActionError, ExpectationError, type PageonError } from "./errors.ts";
 import type { Json } from "./pipe.ts";
-import type { Challenge, Provenance, Receipt, Refusal } from "./types.ts";
+import type { Challenge, Download, Provenance, Receipt, Refusal } from "./types.ts";
 
 /** What an action did. As a string it is the line for the agent. */
 export class Outcome {
@@ -21,6 +23,8 @@ export class Outcome {
   readonly briefly: string[];
   /** The tab that a window of this action opened in (`"t2"`). This tab stays current. */
   readonly opened: string | undefined;
+  /** The files that the action downloaded. */
+  readonly downloads: Download[];
   /** The page closed its own tab, as a sign-in window does when it is done. */
   readonly closed: boolean;
   /** The site refused the agent on the page. */
@@ -55,6 +59,7 @@ export class Outcome {
     this.noEffect = data.no_effect === true;
     this.briefly = data.briefly ?? [];
     this.opened = data.opened?.tab;
+    this.downloads = data.downloads ?? [];
     this.closed = data.closed === true;
     this.refusal = content.refusal ?? data.refusal ?? undefined;
     this.challenge = data.challenge ?? [];
@@ -144,6 +149,25 @@ export class Screenshot {
 
   async save(path: string): Promise<void> {
     await writeFile(path, this.data);
+  }
+}
+
+/**
+ * Writes `data` to a new file only you can read: at `path`, or as `name` in the folder `path`,
+ * numbered when that name is taken. Returns the path.
+ */
+export async function saveNew(name: string, data: Buffer, path: string): Promise<string> {
+  const to = path === "~" || path.startsWith("~/") ? homedir() + path.slice(1) : path;
+  const folder = await stat(to).then((s) => s.isDirectory(), () => false);
+  const file = parse(name);
+  for (let n = 0; ; n++) {
+    const place = folder ? join(to, n ? `${file.name} (${n})${file.ext}` : name) : to;
+    try {
+      await writeFile(place, data, { flag: "wx", mode: 0o600 });
+      return place;
+    } catch (error) {
+      if (!folder || (error as NodeJS.ErrnoException).code !== "EEXIST") throw error;
+    }
   }
 }
 

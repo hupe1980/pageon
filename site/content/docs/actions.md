@@ -313,6 +313,19 @@ the file's name, type and size) and can be uploaded again to the site they came 
 the page makes itself, as most "Export" buttons do, come back the same way, up to 20 files and
 128 MiB for each action.
 
+With `--downloads DIR` (`downloads` in Python and TypeScript) each file is also saved in that
+folder, and the outcome names it:
+
+```text
+ok click e4 · download:1 "invoice.pdf" ("application/pdf", 48 kB) · 1 request(s)
+saved download:1 as "/home/ada/invoices/invoice.pdf"
+```
+
+Without the option nothing is written until you ask for one file:
+`pageon save download:1 [PATH]`, or `tab.save("download:1", path)`. A saved file never replaces
+another: in a folder, a name that is taken gets a number. The site chose the name, so characters
+that lead out of the folder or hide the file's true ending are taken out. Only you can read it.
+
 ## Drag and drop
 
 `drag e3 e7` presses on e3, moves in a few steps and releases on e7, as a person does: pages

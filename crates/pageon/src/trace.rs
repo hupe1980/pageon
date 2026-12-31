@@ -2,8 +2,6 @@
 //! adds network exchanges and writes a Playwright format 10 trace for
 //! `npx playwright show-trace`. Timestamps use the page’s virtual clock.
 
-use std::io::Write as _;
-
 use serde_json::{Value, json};
 use sha1::Digest as _;
 
@@ -482,9 +480,9 @@ pub fn write(
 ) -> std::io::Result<Option<Divergence>> {
     let mut t = Tracer::new(driver);
     let div = crate::replay::rerun(&mut t, &log.steps, upto, progress).err();
-    let mut f = std::io::BufWriter::new(std::fs::File::create(path)?);
-    t.finish(log, div.as_ref(), &mut f)?;
-    f.flush()?;
+    let mut zip = Vec::new();
+    t.finish(log, div.as_ref(), &mut zip)?;
+    pageon_env::write_private(path, &zip)?;
     Ok(div)
 }
 

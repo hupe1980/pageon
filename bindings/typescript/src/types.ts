@@ -86,6 +86,19 @@ export interface Challenge {
   grant?: string;
 }
 
+/** A file an action downloaded. `tab.save(handle)` writes it to a file of yours. */
+export interface Download {
+  /** `download:1`, which `tab.save`, `tab.upload` and `tab.goto` take. */
+  handle: string;
+  url: string;
+  /** The name the site gave it (page data, no safe path). */
+  filename: string;
+  content_type: string;
+  size: number;
+  /** Where it was saved, with the `downloads` folder of the browser. */
+  path?: string;
+}
+
 /** A URL of a site, and what named it. */
 export interface FoundUrl {
   url: string;

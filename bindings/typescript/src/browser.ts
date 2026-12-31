@@ -282,14 +282,17 @@ export class Browser implements AsyncDisposable {
     onUrl?: (url: string) => unknown,
   ): Promise<Json> {
     return this.#take(async () => {
-      if (tab !== undefined && tab !== this.#current) {
-        if (!this.#tabs.has(tab)) {
-          throw new ActionError("unknown_tab", `tab ${tab} is closed`, "open one with browser.newTab(url)");
-        }
-        await this.#tool("browser_tabs", { action: "select", tab }, options);
-      }
+      if (tab !== undefined) await this.#select(tab, options);
       return this.#tool(tool, args, options, onUrl, onProgress);
     }, options?.signal);
+  }
+
+  async #select(tab: string, options?: CallOptions): Promise<void> {
+    if (tab === this.#current) return;
+    if (!this.#tabs.has(tab)) {
+      throw new ActionError("unknown_tab", `tab ${tab} is closed`, "open one with browser.newTab(url)");
+    }
+    await this.#tool("browser_tabs", { action: "select", tab }, options);
   }
 
   async #tool(
@@ -335,7 +338,16 @@ export class Browser implements AsyncDisposable {
   }
 
   #newTab(id: string): Tab {
-    return new Tab(this, id, (tool, args, options, onUrl) => this.#call(tool, args, options, id, undefined, onUrl));
+    return new Tab(
+      this,
+      id,
+      (tool, args, options, onUrl) => this.#call(tool, args, options, id, undefined, onUrl),
+      (handle, options) =>
+        this.#take(async () => {
+          await this.#select(id, options);
+          return this.#request("pageon/download", { handle }, options);
+        }, options?.signal),
+    );
   }
 
   #loaded(result: Json): Tab {

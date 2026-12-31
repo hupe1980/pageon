@@ -170,6 +170,8 @@ pub struct McpOptions {
     pub allow_javascript_exec: bool,
     /// Files are staged for uploads (`--file`), so the toolsets offer `file_upload`.
     pub staged_files: bool,
+    /// Save each download here; the reply names its path.
+    pub downloads: Option<crate::Downloads>,
     /// Send one OpenTelemetry span per tool call to this OTLP/HTTP endpoint.
     pub otlp: Option<String>,
     /// How much views show at the start (`browser_observe` changes it).
@@ -216,6 +218,7 @@ impl Default for McpOptions {
             socket: None,
             allow_javascript_exec: false,
             staged_files: false,
+            downloads: None,
             otlp: None,
             detail: pageon_agent::Detail::Full,
             viewer: None,
@@ -326,6 +329,23 @@ impl Permissions {
 /// Most characters of what a plugin's tool answers.
 const MAX_TOOL_RESULT: usize = 32 << 10;
 
+/// A file is told, not poured out: a reply has the size of a download in place of its bytes.
+fn weigh(result: &mut Value) {
+    let downloads = result.pointer_mut("/structuredContent/outcome/downloads");
+    for d in downloads
+        .and_then(Value::as_array_mut)
+        .into_iter()
+        .flatten()
+    {
+        let text = d["bytes"].as_str().unwrap_or_default();
+        let padding = text.bytes().rev().take_while(|b| *b == b'=').count();
+        d["size"] = json!(text.len() / 4 * 3 - padding);
+        if let Some(d) = d.as_object_mut() {
+            d.remove("bytes");
+        }
+    }
+}
+
 /// Says at the end of a reply whether the page may be written to: an agent that knows it does
 /// not try, or asks first.
 fn tell_writes(result: &mut Value, writes: crate::policy::WriteAccess) {
@@ -384,6 +404,10 @@ fn serve_session<E: Env>(
         }
         let mut b = Caged {
             client: Client::default(),
+            keep: Keep {
+                dir: options.downloads.clone(),
+                ..Keep::default()
+            },
             crawls: crawls.map(|c| c.with(Some(options.sandbox_options.clone()), &options.load)),
             sandbox,
             tabs: Tabs::new(),
@@ -406,6 +430,10 @@ fn serve_session<E: Env>(
         }
         let mut b = Local {
             client: Client::default(),
+            keep: Keep {
+                dir: options.downloads.clone(),
+                ..Keep::default()
+            },
             crawls: crawls.map(|c| c.with(None, &options.load)),
             session: &session,
             tabs: Tabs::new(),

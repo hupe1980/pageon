@@ -963,6 +963,11 @@ fn state_dir(dir: &std::path::Path) -> std::io::Result<()> {
         if !meta.is_dir() {
             return Err(fail("not a directory".into()));
         }
+        // Its owner could put files of their own there at any time.
+        let me = rustix::process::geteuid().as_raw();
+        if std::os::unix::fs::MetadataExt::uid(&meta) != me {
+            return Err(fail("it belongs to another user".into()));
+        }
         // Files in it are the owner's only (0600); a directory others can write to would let
         // them swap the cache file for one of their own.
         if meta.permissions().mode() & 0o022 != 0 {

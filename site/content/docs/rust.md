@@ -242,6 +242,8 @@ When embedding MCP, set `McpOptions.max_requests` to `Some(100)` and
 `max_payload_bytes` to `Some(8 << 20)` for 100 requests and 8 MiB of payload.
 Either option requires sandbox mode.
 
+`McpOptions.downloads` keeps the files that pages download: `Some(Downloads::to(dir)?)`.
+
 ## Find out why a sandbox stopped
 
 After a command fails, call `sandbox.stop_report()`. A recoverable error leaves

@@ -3,7 +3,7 @@
 
 use std::ffi::OsString;
 use std::io::{BufRead, BufReader, Write};
-use std::os::unix::fs::{DirBuilderExt, MetadataExt, OpenOptionsExt, PermissionsExt};
+use std::os::unix::fs::{DirBuilderExt, MetadataExt, OpenOptionsExt};
 use std::os::unix::net::UnixStream;
 use std::os::unix::process::CommandExt;
 use std::path::{Path, PathBuf};
@@ -331,6 +331,15 @@ pub enum SessionCommand {
         #[arg(long, default_value_t = 1.0)]
         scale: f32,
     },
+    /// Save a download of this session (`download:1` in an outcome) as a file.
+    Save {
+        /// The download's handle.
+        #[arg(value_name = "DOWNLOAD")]
+        handle: String,
+        /// A folder, or the name of a new file [default: here, under its own name].
+        #[arg(default_value = ".")]
+        path: PathBuf,
+    },
     /// Inspect a recent write receipt without acting again.
     Receipt { id: String },
     /// Show session usage and limits without a page action.
@@ -481,6 +490,10 @@ pub fn run(
         return config_failed(&error);
     }
     let local = matches!(command, SessionCommand::Open { local: true, .. });
+    let save = match &command {
+        SessionCommand::Save { path, .. } => Some(path.clone()),
+        _ => None,
+    };
     let (tool, args, image) = match tool_call(command) {
         Ok(Some(call)) => call,
         Ok(None) => return ExitCode::SUCCESS,
@@ -527,6 +540,10 @@ pub fn run(
             return ExitCode::from(2);
         }
     };
+    if let Some(path) = save {
+        let msg = json!({"jsonrpc": "2.0", "id": 1, "method": tool, "params": args});
+        return saved(exchange(stream, &msg), &path, output);
+    }
     let msg = json!({"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {
     "name": tool, "arguments": args,
     "_meta": {
@@ -758,6 +775,7 @@ fn tool_call(
             }
             ("browser_reset", a)
         }
+        SessionCommand::Save { handle, .. } => ("pageon/download", json!({"handle": handle})),
         SessionCommand::Do { steps, .. } => ("browser_act", json!({"steps": steps})),
         SessionCommand::Lookahead { actions, .. } => {
             ("browser_lookahead", json!({"actions": actions}))
@@ -810,6 +828,54 @@ fn tool_call(
     Ok(Some((tool, args, image)))
 }
 
+/// Writes the download in `reply` to `to`.
+fn saved(reply: Option<Value>, to: &Path, output: &mut Output) -> ExitCode {
+    let fail = |output: &mut Output, code: &str, message: &str, fix: &str| {
+        output.error(code, message, fix);
+        eprintln!("{}", diagnostic(&format!("error: {message}\n  {fix}")));
+        ExitCode::from(3)
+    };
+    let Some(reply) = reply else {
+        return fail(
+            output,
+            "engine",
+            "the session ended without answering",
+            "open the page again",
+        );
+    };
+    if let Some(why) = reply["error"]["message"].as_str() {
+        let fix = "outcomes name downloads; select the tab that made it with: pageon tab select ID";
+        return fail(output, "no_download", why, fix);
+    }
+    let file = &reply["result"];
+    let bytes = base64::engine::general_purpose::STANDARD
+        .decode(file["data"].as_str().unwrap_or_default())
+        .unwrap_or_default();
+    match pageon::save_to(to, file["name"].as_str().unwrap_or_default(), &bytes) {
+        Ok(path) => {
+            if output.json {
+                output.body = json!({"path": path, "size": bytes.len()});
+            } else {
+                println!(
+                    "saved {} ({} B)",
+                    terminal_safe(&path.to_string_lossy()),
+                    bytes.len()
+                );
+            }
+            ExitCode::SUCCESS
+        }
+        Err(e) => {
+            let message = format!("{}: {e}", to.display());
+            fail(
+                output,
+                "not_saved",
+                &message,
+                "give a folder, or the name of a new file",
+            )
+        }
+    }
+}
+
 /// Prints a reply: text to stdout (or stderr for errors), an image to its file.
 fn print_reply(
     mut reply: Value,
@@ -845,7 +911,7 @@ fn print_reply(
                 let bytes = base64::engine::general_purpose::STANDARD
                     .decode(c["data"].as_str().unwrap_or_default())
                     .unwrap_or_default();
-                if let Err(e) = std::fs::write(path, bytes) {
+                if let Err(e) = pageon_env::write_private(path, &bytes) {
                     eprintln!("error: {}: {e}", path.display());
                     return ExitCode::from(3);
                 }
@@ -870,21 +936,6 @@ fn print_reply(
     }
     if output.json && !failed && !unmet {
         output.body = fields.take();
-        // A file is told, not poured out: its bytes would be base64 for a model to read.
-        for d in output.body["outcome"]["downloads"]
-            .as_array_mut()
-            .into_iter()
-            .flatten()
-            .filter_map(Value::as_object_mut)
-        {
-            use base64::Engine as _;
-            let bytes = d.remove("bytes");
-            let bytes = bytes.as_ref().and_then(Value::as_str).unwrap_or_default();
-            let size = base64::engine::general_purpose::STANDARD
-                .decode(bytes)
-                .map_or(0, |b| b.len());
-            d.insert("size".into(), json!(size));
-        }
         output.body["text"] = Value::String(std::mem::take(&mut text));
     }
     if unmet {
@@ -1019,10 +1070,8 @@ fn dir() -> Result<PathBuf, String> {
     Ok(dir)
 }
 
-#[allow(unsafe_code)]
 fn uid() -> u32 {
-    // SAFETY: geteuid has no preconditions and cannot fail.
-    unsafe { libc::geteuid() }
+    rustix::process::geteuid().as_raw()
 }
 
 /// Forward only the explicit startup arguments, in declaration order. The URL,
@@ -1104,7 +1153,7 @@ fn ensure(
     // A socket nobody answers: the session died.
     let _ = std::fs::remove_file(sock);
     let started = (|| -> std::io::Result<std::process::Child> {
-        write_private(
+        pageon_env::write_private(
             &args_file,
             serde_json::to_string(&options)
                 .unwrap_or_default()
@@ -1168,17 +1217,6 @@ fn ensure(
     }
 }
 
-fn write_private(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
-    let mut f = std::fs::OpenOptions::new()
-        .create(true)
-        .write(true)
-        .truncate(true)
-        .mode(0o600)
-        .open(path)?;
-    f.set_permissions(std::fs::Permissions::from_mode(0o600))?;
-    f.write_all(bytes)
-}
-
 /// Closes files inherited from whoever started the session. A session outlives them, and a
 /// program that waits for the end of its own pipe would wait for the session. Files the options
 /// name (`--state <(…)`) stay; those this process opened are marked close-on-exec.
@@ -1226,13 +1264,17 @@ fn session(name: &str, open: &OpenArgs) -> ExitCode {
         Ok(s) => s,
         Err(code) => return code,
     };
+    let downloads = match crate::mcp::downloads_to(open.watch.downloads.as_deref()) {
+        Ok(d) => d,
+        Err(code) => return code,
+    };
     let viewer = match open.watch.start(&mut prepared.config) {
         Ok(v) => v,
         Err(code) => return code,
     };
     let ui_file = dir.join(format!("{name}.ui"));
     if let Some(v) = &viewer
-        && let Err(e) = write_private(&ui_file, v.url().as_bytes())
+        && let Err(e) = pageon_env::write_private(&ui_file, v.url().as_bytes())
     {
         eprintln!("error: {}: {e}", ui_file.display());
         return ExitCode::from(3);
@@ -1253,6 +1295,7 @@ fn session(name: &str, open: &OpenArgs) -> ExitCode {
         }),
         detail: pageon_agent::Detail::parse(&open.detail).unwrap_or_default(),
         viewer,
+        downloads,
         sign_ins,
         ..pageon::mcp::McpOptions::default()
     };

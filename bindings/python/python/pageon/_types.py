@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import base64
+import itertools
 import json
 import os
 from collections.abc import Iterator
@@ -119,6 +120,20 @@ class Challenge(TypedDict, total=False):
     cleared: bool
     grant: str
     """The option that a vendor the policy refused needs."""
+
+
+class Download(TypedDict, total=False):
+    """A file an action downloaded. ``tab.save(handle)`` writes it to a file of yours."""
+
+    handle: Required[str]
+    """``download:1``, which ``tab.save``, ``tab.upload`` and ``tab.goto`` take."""
+    url: Required[str]
+    filename: Required[str]
+    """The name the site gave it (page data, no safe path)."""
+    content_type: Required[str]
+    size: Required[int]
+    path: str
+    """Where it was saved, with the ``downloads`` folder of the browser."""
 
 
 class FoundUrl(TypedDict):
@@ -269,6 +284,11 @@ class Outcome:
         return (self.data.get("opened") or {}).get("tab")
 
     @property
+    def downloads(self) -> list[Download]:
+        """The files the action downloaded."""
+        return list(self.data.get("downloads") or [])
+
+    @property
     def closed(self) -> bool:
         """The page closed its own tab, as a sign-in window does when it is done. The tab that
         opened it goes on, and ``observation`` shows that one."""
@@ -405,6 +425,29 @@ class Screenshot:
         p = Path(path)
         p.write_bytes(self.data)
         return p
+
+
+def save_new(name: str, data: bytes, path: str | os.PathLike[str]) -> Path:
+    """Writes ``data`` to a new file only you can read: at ``path``, or as ``name`` in the folder
+    ``path``, numbered when that name is taken."""
+    p = Path(path).expanduser()
+    if p.is_dir():
+        file = Path(name)
+        numbered = (f"{file.stem} ({n}){file.suffix}" for n in itertools.count(1))
+        places = (p / n for n in itertools.chain([name], numbered))
+    else:
+        places = iter([p])
+    for place in places:
+        try:
+            fd = os.open(place, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+        except FileExistsError:
+            if place is p:
+                raise
+            continue
+        with open(fd, "wb") as f:
+            f.write(data)
+        return place
+    raise AssertionError("unreachable")
 
 
 def screenshot_of(result: dict[str, Any]) -> Screenshot:

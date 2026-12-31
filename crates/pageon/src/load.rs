@@ -548,6 +548,7 @@ pub(crate) fn save(
             filename = format!("download.{e}");
         }
         crate::Download {
+            path: None,
             handle: String::new(),
             url: url.to_string(),
             filename,
@@ -812,6 +813,7 @@ fn fetch_now(
         let file = start.parent.is_none() || attachment || !shown;
         if file && url.scheme() != "file" {
             return Ok(Loaded::Download(crate::Download {
+                path: None,
                 handle: String::new(),
                 filename: download_name(disposition, &url),
                 url: url.to_string(),

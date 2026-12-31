@@ -105,6 +105,10 @@ impl McpArgs {
             Ok(s) => s,
             Err(code) => return code,
         };
+        let downloads = match downloads_to(self.watch.downloads.as_deref()) {
+            Ok(d) => d,
+            Err(code) => return code,
+        };
         let viewer = match self.watch.start(&mut prepared.config) {
             Ok(v) => v,
             Err(code) => return code,
@@ -124,6 +128,7 @@ impl McpArgs {
             otlp: self.otlp,
             detail: pageon_agent::Detail::parse(&self.detail).unwrap_or_default(),
             viewer,
+            downloads,
             sign_ins,
             crawl_dir: self.crawl_dir,
             crawl_identity: self.crawl_identity,
@@ -158,6 +163,10 @@ pub struct Watch {
     /// pageon runs it and opens the page again (repeatable, one per site).
     #[arg(long = "sign-in", value_name = "FILE")]
     pub sign_in: Vec<PathBuf>,
+    /// Save each download in this folder (made when missing) and name its path in the outcome.
+    /// Files keep their names; one that is there is never replaced.
+    #[arg(long, value_name = "DIR")]
+    pub downloads: Option<PathBuf>,
     /// Serve a page that shows each step and pauses the session (its URL on stderr).
     #[arg(long)]
     pub ui: bool,
@@ -166,6 +175,15 @@ pub struct Watch {
     /// default; implies --ui), or in the MCP client's own dialog (`client`: form elicitation).
     #[arg(long, value_name = "WHERE", num_args = 0..=1, require_equals = true, default_missing_value = "ui")]
     pub approve: Option<Approve>,
+}
+
+/// The folder of `--downloads`.
+pub fn downloads_to(dir: Option<&std::path::Path>) -> Result<Option<pageon::Downloads>, ExitCode> {
+    let made = dir.map(|d| pageon::Downloads::to(d).map_err(|e| (d, e)));
+    made.transpose().map_err(|(dir, e)| {
+        eprintln!("error: --downloads {}: {e}", dir.display());
+        ExitCode::from(2)
+    })
 }
 
 /// Where `pageon mcp --approve` asks.

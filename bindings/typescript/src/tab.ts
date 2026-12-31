@@ -2,7 +2,7 @@ import type { Browser } from "./browser.ts";
 import type { Extracted, Fields, Schema } from "./extract.ts";
 import { seconds } from "./options.ts";
 import type { Json } from "./pipe.ts";
-import { Lookahead, Outcome, Screenshot, textOf } from "./results.ts";
+import { Lookahead, Outcome, Screenshot, saveNew, textOf } from "./results.ts";
 import type { Duration, PageData } from "./types.ts";
 
 /** Gives a call up. It may still finish in the browser: observe the page before you go on. */
@@ -28,12 +28,19 @@ export class Tab {
   /** What opening the page did. */
   opened: Outcome | undefined;
   readonly #run: Run;
+  readonly #download: (handle: string, options?: CallOptions) => Promise<Json>;
   #observed = false;
 
-  constructor(browser: Browser, id: string, run: Run) {
+  constructor(
+    browser: Browser,
+    id: string,
+    run: Run,
+    download: (handle: string, options?: CallOptions) => Promise<Json>,
+  ) {
     this.browser = browser;
     this.id = id;
     this.#run = run;
+    this.#download = download;
   }
 
   /** @internal */
@@ -87,6 +94,15 @@ export class Tab {
   /** Puts staged files (`files` of the browser) or a download (`download:1`) into a file field. */
   upload(ref: string, names: string | string[], options?: Omit<ActionOptions, "dialog">): Promise<Outcome> {
     return this.#act("browser_upload", { ref, files: [names].flat() }, options);
+  }
+
+  /**
+   * Writes a download of this tab (`download:1`, see `outcome.downloads`) to a new file and
+   * returns its path. In a folder it keeps its own name, made safe.
+   */
+  async save(download: string, path = ".", options?: CallOptions): Promise<string> {
+    const { name, data } = await this.#download(download, options);
+    return saveNew(name, Buffer.from(data, "base64"), path);
   }
 
   /** Presses a key or a chord on the focused element: `Enter`, `Control+A`. */

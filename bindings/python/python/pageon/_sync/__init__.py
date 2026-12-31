@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import base64
 import contextlib
 import json
 import sys
@@ -28,6 +29,7 @@ from .._types import (
     Screenshot,
     Usage,
     outcome_of,
+    save_new,
     screenshot_of,
     text_of,
 )
@@ -92,6 +94,7 @@ class Browser:
         signature_tag: str | None = None,
         robots: Literal["respect", "ignore"] | None = None,
         proxy: str | None = None,
+        downloads: StrPath | None = None,
         crawl_dir: StrPath | None = None,
         crawl_identity: StrPath | None = None,
         max_requests: int | None = None,
@@ -136,6 +139,7 @@ class Browser:
             signature_tag=signature_tag,
             robots=robots,
             proxy=proxy,
+            downloads=downloads,
             crawl_dir=crawl_dir,
             crawl_identity=crawl_identity,
             max_requests=max_requests,
@@ -347,11 +351,16 @@ class Browser:
 
     def _call(self, tool: str, args: Json, on_progress: OnProgress | None = None, tab: Tab | None = None) -> Json:
         with self._lock:
-            if tab is not None and tab.id != self._current:
-                if tab.id not in self._tabs:
-                    raise ActionError("unknown_tab", f"tab {tab.id} is closed", "open one with browser.new_tab(url)")
-                self._tool("browser_tabs", {"action": "select", "tab": tab.id}, None)
+            if tab is not None:
+                self._select(tab)
             return self._tool(tool, args, on_progress)
+
+    def _select(self, tab: Tab) -> None:
+        if tab.id == self._current:
+            return
+        if tab.id not in self._tabs:
+            raise ActionError("unknown_tab", f"tab {tab.id} is closed", "open one with browser.new_tab(url)")
+        self._tool("browser_tabs", {"action": "select", "tab": tab.id}, None)
 
     def _tool(self, tool: str, args: Json, on_progress: OnProgress | None) -> Json:
         params: Json = {"name": tool, "arguments": args}
@@ -645,6 +654,14 @@ class Tab:
         into a file input, or into the file chooser ``ref`` opens; ``download:N`` uploads a download
         back to its own site. Never a path."""
         return self._act("browser_upload", {"ref": ref, "files": list(names)}, expect)
+
+    def save(self, download: str, path: StrPath = ".") -> Path:
+        """Write a download of this tab (``download:1``, see ``outcome.downloads``) to a new file
+        and return its path. In a folder it keeps its own name, made safe."""
+        with self._b._lock:
+            self._b._select(self)
+            file = self._b._request("pageon/download", {"handle": download})
+        return save_new(file["name"], base64.b64decode(file["data"]), path)
 
     def press(self, key: str, expect: str | Sequence[str] = (), dialog: str | None = None) -> Outcome:
         """Press a key or a chord on the focused element: ``Enter``, ``Control+A``."""

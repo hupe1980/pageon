@@ -7,6 +7,45 @@ use std::borrow::Cow;
 /// What replaces a value.
 pub const REDACTED: &str = "[redacted]";
 
+/// Shortest value looked for in base64: what is left of a shorter one there fits other text.
+const MIN_BASE64: usize = 6;
+
+/// How `value` may stand in a text: as it is, as forms, `encodeURIComponent` and the URL parser
+/// write it, and inside base64, where it reads in three ways, by where it begins. The longest
+/// first, so that none leaves the rest of another behind.
+pub fn spellings(value: &str) -> Vec<String> {
+    use base64::Engine as _;
+    if value.is_empty() {
+        return Vec::new();
+    }
+    let form: String = url::form_urlencoded::byte_serialize(value.as_bytes()).collect();
+    let spaced = form.replace('+', "%20");
+    // What `encodeURIComponent` leaves as it is, beyond a form's `*-._`.
+    let component = ["!", "'", "(", ")", "~"]
+        .iter()
+        .fold(spaced.clone(), |s, c| {
+            s.replace(&format!("%{:02X}", c.as_bytes()[0]), c)
+        });
+    let mut all = vec![value.to_string(), form, spaced, component];
+    if value.len() >= MIN_BASE64 {
+        for before in 0..3 {
+            let mut bytes = vec![0; before];
+            bytes.extend_from_slice(value.as_bytes());
+            // Only the characters that hold nothing but bits of the value.
+            let (from, to) = ((before * 8).div_ceil(6), bytes.len() * 8 / 6);
+            for engine in [
+                base64::engine::general_purpose::STANDARD_NO_PAD,
+                base64::engine::general_purpose::URL_SAFE_NO_PAD,
+            ] {
+                all.push(engine.encode(&bytes)[from..to].to_string());
+            }
+        }
+    }
+    all.sort_by(|a, b| b.len().cmp(&a.len()).then_with(|| a.cmp(b)));
+    all.dedup();
+    all
+}
+
 /// Values shorter than this are left alone: credentials are long, and a script's
 /// `a?key=b:c` stays intact.
 const MIN_VALUE: usize = 8;
@@ -121,6 +160,38 @@ fn memchr(needle: u8, hay: &[u8]) -> Option<usize> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_value_is_found_in_every_spelling() {
+        use base64::Engine as _;
+        let value = "p@ss w0rd~!?";
+        let hidden = |mut text: String| {
+            for s in spellings(value) {
+                text = text.replace(&s, "*");
+            }
+            text
+        };
+        for engine in [
+            base64::engine::general_purpose::STANDARD,
+            base64::engine::general_purpose::URL_SAFE,
+        ] {
+            for before in ["", "a", "ab", "user:", "{\"pw\":\""] {
+                let text = engine.encode(format!("{before}{value}\"}}"));
+                assert!(hidden(text.clone()).contains('*'), "{before}: {text}");
+            }
+        }
+        for text in [
+            "p@ss w0rd~!?",
+            "p%40ss+w0rd%7E%21%3F",
+            "p%40ss%20w0rd%7E%21%3F",
+            "p%40ss%20w0rd~!%3F",
+        ] {
+            assert_eq!(hidden(text.into()), "*");
+        }
+        assert_eq!(hidden("other text".into()), "other text");
+        assert!(spellings("").is_empty());
+        assert!(!spellings("abc").contains(&"YWJj".to_string()));
+    }
 
     #[test]
     fn credential_values_are_redacted() {

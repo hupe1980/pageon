@@ -17,6 +17,9 @@ pub struct Download {
     /// The bytes (base64 in JSON).
     #[serde(with = "pageon_env::b64")]
     pub bytes: Vec<u8>,
+    /// Where it was saved ([`crate::Downloads`]).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub path: Option<String>,
 }
 
 /// How settling ended.

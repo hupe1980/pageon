@@ -5,6 +5,8 @@ use std::process::ExitCode;
 
 use clap::Subcommand;
 
+use pageon::replay::Driver;
+
 use crate::options::SessionArgs;
 
 #[derive(Subcommand)]
@@ -38,6 +40,9 @@ pub enum WorkflowCommand {
         /// Ask on the terminal before each write to an allowed origin.
         #[arg(long)]
         approve: bool,
+        /// Save each download in this folder (made when missing).
+        #[arg(long, value_name = "DIR")]
+        downloads: Option<PathBuf>,
         #[command(flatten)]
         session: SessionArgs,
     },
@@ -138,6 +143,7 @@ pub fn run(command: WorkflowCommand) -> ExitCode {
             approve,
             file,
             params,
+            downloads,
             session: s,
         } => {
             let wf = match read_workflow(&file) {
@@ -152,6 +158,10 @@ pub fn run(command: WorkflowCommand) -> ExitCode {
                 };
                 values.insert(k.to_string(), v.to_string());
             }
+            let downloads = match crate::mcp::downloads_to(downloads.as_deref()) {
+                Ok(d) => d,
+                Err(code) => return code,
+            };
             let prepared = match s.prepare(None) {
                 Ok(p) => p,
                 Err(code) => return code,
@@ -159,6 +169,7 @@ pub fn run(command: WorkflowCommand) -> ExitCode {
             let r = prepared.run(approve, |env| {
                 prepared.drive(env, s.network.no_sandbox, |d| {
                     let options = prepared.options.clone();
+                    let d = &mut Saving(d, downloads.as_ref());
                     let report = pageon::workflow::run(d, &wf, &values, options, &mut |l| {
                         eprintln!("{l}");
                     })
@@ -181,6 +192,39 @@ pub fn run(command: WorkflowCommand) -> ExitCode {
                 Err(code) => code,
             }
         }
+    }
+}
+
+/// A driver that saves what the steps download.
+struct Saving<'a>(&'a mut dyn Driver, Option<&'a pageon::Downloads>);
+
+impl Driver for Saving<'_> {
+    fn open(&mut self, url: &str, options: pageon::LoadOptions) -> Result<(), String> {
+        self.0.open(url, options)
+    }
+
+    fn act(&mut self, action: pageon::Action) -> Result<pageon::Outcome, pageon::ActionError> {
+        let mut outcome = self.0.act(action)?;
+        for line in self.1.into_iter().flat_map(|d| d.keep(&mut outcome)) {
+            eprintln!("{}", crate::output::terminal_safe(&line));
+        }
+        Ok(outcome)
+    }
+
+    fn observe(&mut self) -> Result<String, String> {
+        self.0.observe()
+    }
+
+    fn view(&mut self, kind: pageon::Dump) -> Result<String, String> {
+        self.0.view(kind)
+    }
+
+    fn divergence(&self) -> Option<pageon_env::Divergence> {
+        self.0.divergence()
+    }
+
+    fn screenshot(&mut self) -> Result<(Vec<u8>, u32, u32), String> {
+        self.0.screenshot()
     }
 }
 

@@ -10,7 +10,7 @@ use pageon::{Action, Dump, Env};
 use serde_json::{Value, json};
 
 use crate::options::{Local, Prepared, SessionArgs, ViewBudget, read_schema};
-use crate::output::{Output, broken, diagnostic, fail, load_guidance};
+use crate::output::{Output, broken, diagnostic, fail, load_guidance, terminal_safe};
 use crate::page::{Checked, InProcess, Page, within};
 
 /// Load a page and print it.
@@ -81,6 +81,9 @@ pub struct FetchArgs {
     paint: PaintArgs,
     #[command(flatten)]
     view: ViewBudget,
+    /// Save each file an --act downloads in this folder (made when missing).
+    #[arg(long, value_name = "DIR", requires = "acts")]
+    downloads: Option<PathBuf>,
     #[command(flatten)]
     session: SessionArgs,
 }
@@ -329,8 +332,9 @@ impl FetchArgs {
             _ => None,
         });
         let window = resized.or(self.session.viewport).unwrap_or_default();
+        let downloads = crate::mcp::downloads_to(self.downloads.as_deref())?;
         for a in task.actions {
-            last = Some(acted(page.act(a), output)?);
+            last = Some(acted(page.act(a), downloads.as_ref(), output)?);
         }
         expected(output, &task.expect, last, &mut Checked(page))?;
         if self.whole_page {
@@ -356,7 +360,7 @@ impl FetchArgs {
         };
         if let Some((path, format)) = task.image {
             if self.whole_page {
-                acted(page.act(Action::Resize(window)), output)?;
+                acted(page.act(Action::Resize(window)), None, output)?;
             }
             let img = match &self.paint.element {
                 Some(r) => page.crop(r, &screenshot_options(&self.paint, format)),
@@ -467,11 +471,15 @@ fn noted(o: &pageon::Outcome) {
 
 fn acted(
     r: Result<pageon::Outcome, pageon::ActionError>,
+    downloads: Option<&pageon::Downloads>,
     output: &mut Output,
 ) -> Result<pageon::Outcome, ExitCode> {
     match r {
-        Ok(o) => {
+        Ok(mut o) => {
             eprintln!("{}", diagnostic(&o.to_string()));
+            for line in downloads.into_iter().flat_map(|d| d.keep(&mut o)) {
+                eprintln!("{}", terminal_safe(&line));
+            }
             noted(&o);
             Ok(o)
         }
@@ -565,7 +573,7 @@ fn painted(
         eprintln!("error: {e}\n  {}", e.guidance());
         ExitCode::from(3)
     })?;
-    std::fs::write(path, &img.bytes).map_err(|e| {
+    pageon_env::write_private(path, &img.bytes).map_err(|e| {
         eprintln!(
             "error: cannot write {}: {e}\n  check the directory exists and is writable",
             path.display()

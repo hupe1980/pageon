@@ -357,23 +357,11 @@ const DECODE_LIMIT: usize = 1 << 20;
 
 /// The request's text in the forms a page could send a value in: raw URL, body and headers,
 /// and the URL and body percent-decoded (with and without `+` as space) and JSON-unescaped.
-/// Replaces `value` in `text` by `handle`: as it is, and as forms, `encodeURIComponent` and
-/// the URL parser write it.
+/// Replaces `value` in `text` by `handle`, however it is spelled ([`pageon_env::spellings`]).
 pub(crate) fn hide(text: &mut String, value: &str, handle: &str) {
-    if value.is_empty() {
-        return;
-    }
-    let form: String = url::form_urlencoded::byte_serialize(value.as_bytes()).collect();
-    let spaced = form.replace('+', "%20");
-    // What `encodeURIComponent` leaves as it is, beyond a form's `*-._`.
-    let component = ["!", "'", "(", ")", "~"]
-        .iter()
-        .fold(spaced.clone(), |s, c| {
-            s.replace(&format!("%{:02X}", c.as_bytes()[0]), c)
-        });
-    for form in [value, &form, &spaced, &component] {
-        if text.contains(form) {
-            *text = text.replace(form, handle);
+    for spelling in pageon_env::spellings(value) {
+        if text.contains(&spelling) {
+            *text = text.replace(&spelling, handle);
         }
     }
 }

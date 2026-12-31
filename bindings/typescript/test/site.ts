@@ -10,7 +10,7 @@ const PAGES: Record<string, string> = {
     <p id=out></p><form action=/hello method=get><input name=who aria-label=Name><button>Send</button></form>
     <script type=application/ld+json>{"@type":"Product","offers":{"price":999}}</script>
     <link rel=alternate hreflang=de href=/de><button onclick="window.open('/lamp/2')">Window</button>
-    <button>Nothing</button><button onclick="alert(1);fetch('/save',{method:'POST',body:'x'})">Save</button>`,
+    <a href=/invoice>Invoice</a><button>Nothing</button><button onclick="alert(1);fetch('/save',{method:'POST',body:'x'})">Save</button>`,
   "/lamp/1": "<title>Desk lamp</title><h1>Desk lamp</h1>",
   "/lamp/2": "<title>Floor lamp</title><h1>Floor lamp – ünïcödé 灯</h1>",
 };
@@ -24,6 +24,13 @@ export async function site(): Promise<{ origin: string; seen: string[] }> {
     const send = (body: string, status = 200) =>
       response.writeHead(status, { "content-type": "text/html; charset=utf-8" }).end(body);
     if (url.pathname === "/slow") setTimeout(() => send("<title>Slow</title><h1>Slow</h1>"), 1500);
+    else if (url.pathname === "/invoice")
+      response
+        .writeHead(200, {
+          "content-type": "application/pdf",
+          "content-disposition": "attachment; filename=invoice.pdf",
+        })
+        .end("%PDF one");
     else if (url.pathname === "/hello") send(`<h1>Hello ${url.searchParams.get("who")}</h1>`);
     else if (url.pathname === "/large") send(`<title>Large</title><p>${"灯 word ".repeat(200_000)}</p>`);
     else send(PAGES[url.pathname] ?? "<h1>Nothing here</h1>", url.pathname in PAGES ? 200 : 404);

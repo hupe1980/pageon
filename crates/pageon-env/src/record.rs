@@ -570,8 +570,10 @@ impl<E: Env> Recording<E> {
                 *v = redact_cookie(v);
             }
         }
+        let mut values: Vec<String> = values.iter().flat_map(|v| crate::spellings(v)).collect();
+        values.sort_by_key(|v| std::cmp::Reverse(v.len()));
         let secrets = |s: &mut String| {
-            for v in values.iter() {
+            for v in &values {
                 if s.contains(v.as_str()) {
                     *s = s.replace(v.as_str(), "[redacted]");
                 }
@@ -646,6 +648,13 @@ impl<E: Env> Recording<E> {
             }
             for b in [&mut ex.request_body, &mut ex.error].into_iter().flatten() {
                 clean(b);
+            }
+            for b in [&mut ex.body_base64, &mut ex.request_body_base64] {
+                if let Some(b) = b
+                    && !values.is_empty()
+                {
+                    blot(b, &values);
+                }
             }
         }
         log
@@ -724,6 +733,26 @@ fn name(method: &str, url: &str) -> String {
     let url = url.split(['?', '#']).next().unwrap_or_default();
     let end = url.char_indices().nth(120).map_or(url.len(), |(i, _)| i);
     format!("{method} {}", &url[..end])
+}
+
+/// Takes `values` out of the bytes that `text` holds in base64.
+fn blot(text: &mut String, values: &[String]) {
+    let engine = base64::engine::general_purpose::STANDARD;
+    let Ok(mut bytes) = engine.decode(text.as_bytes()) else {
+        return;
+    };
+    let mut found = false;
+    for v in values.iter().map(String::as_bytes) {
+        let mut from = 0;
+        while let Some(at) = memchr::memmem::find(&bytes[from..], v) {
+            bytes[from + at..from + at + v.len()].fill(b'*');
+            from += at + v.len();
+            found = true;
+        }
+    }
+    if found {
+        *text = engine.encode(bytes);
+    }
 }
 
 /// Whether the vault put a secret into the request.
@@ -1359,6 +1388,37 @@ mod steps_tests {
             std::os::unix::fs::symlink(&path, &link).unwrap();
             assert!(rec.save(link).is_err());
         }
+    }
+
+    /// What a server echoes of a secret is out of the log in each spelling, also in a body
+    /// that is no text.
+    #[test]
+    fn an_echoed_secret_is_out_of_the_log() {
+        use base64::engine::general_purpose::{STANDARD, URL_SAFE_NO_PAD};
+        let secret = "hunter2/ü &x";
+        let mut binary = vec![0u8, 255, 1];
+        binary.extend_from_slice(secret.as_bytes());
+        binary.push(0);
+        let mut log = site();
+        log.exchanges[0].body = Some(format!(
+            "{secret} {} {} {}",
+            STANDARD.encode(format!("ada:{secret}")),
+            URL_SAFE_NO_PAD.encode(secret),
+            "hunter2%2F%C3%BC%20%26x",
+        ));
+        log.exchanges[1].body = None;
+        log.exchanges[1].body_base64 = Some(STANDARD.encode(&binary));
+        let log = Recording::<Replay>::snapshot(log, &[secret.into()]);
+        let text = log.exchanges[0].body.clone().unwrap();
+        for part in ["hunter2", "aHVudGVy", "dW50ZXIy", "odW50"] {
+            assert!(!text.contains(part), "{part} in {text}");
+        }
+        let kept = STANDARD
+            .decode(log.exchanges[1].body_base64.clone().unwrap())
+            .unwrap();
+        assert_eq!(kept.len(), binary.len());
+        assert!(memchr::memmem::find(&kept, b"hunter2").is_none());
+        assert_eq!(kept[..3], binary[..3]);
     }
 
     fn site() -> Log {

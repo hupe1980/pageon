@@ -270,6 +270,18 @@ impl<E: Env> Sandbox<E> {
         self.call(Op::Status { tab: id })
     }
 
+    /// The download `handle` (`download:1`) of tab `id`.
+    pub fn download_tab(
+        &mut self,
+        id: u32,
+        handle: &str,
+    ) -> Result<Option<crate::Download>, SandboxError> {
+        self.call(Op::Download {
+            tab: id,
+            handle: handle.to_string(),
+        })
+    }
+
     /// Tab `id`'s URL and title (secrets redacted).
     pub fn page_tab(&mut self, id: u32) -> Result<(String, String), SandboxError> {
         self.call(Op::Url { tab: id })

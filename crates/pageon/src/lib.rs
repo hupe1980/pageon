@@ -51,6 +51,7 @@ pub mod crawl;
 pub mod data;
 mod disclosure;
 mod documents;
+mod downloads;
 mod error;
 mod files;
 mod filter;
@@ -94,6 +95,7 @@ pub use approval::{
 };
 pub use config::{Config, ConfigError};
 pub use convert::{CONVERT_TIMEOUT, Converter, Converters};
+pub use downloads::{Downloads, file_name, save_to};
 pub use error::{LoadError, Surface};
 pub use files::Files;
 pub use filter::{BlockList, FilterRequest, RequestFilter};

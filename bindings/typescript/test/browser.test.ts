@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
-import { mkdtemp, readFile, rm } from "node:fs/promises";
+import { mkdtemp, readdir, readFile, rm, stat } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
@@ -201,4 +201,25 @@ test("a session that reads only sends no write", async () => {
   assert.equal(receipt?.decision, "denied");
   assert.equal((await browser.receipt(receipt?.id ?? "")).requests?.length, 1);
   assert(!seen.includes("POST /save"));
+});
+
+test("a download is kept", async () => {
+  const mine = await mkdtemp(join(tmpdir(), "pageon-ts-"));
+  try {
+    await using browser = new Browser({ local: origin, downloads: join(mine, "kept") });
+    const tab = await browser.open(origin);
+    const [file] = (await tab.click(ref(await tab.observe(), '"Invoice"'))).downloads;
+    assert.deepEqual([file?.handle, file?.filename, file?.size], ["download:1", "invoice.pdf", 8]);
+    assert.equal(await readFile(file?.path ?? "", "utf8"), "%PDF one");
+    await browser.newTab(origin);
+    assert.equal(await tab.save("download:1", mine), join(mine, "invoice.pdf"));
+    assert.equal(await tab.save("download:1", mine), join(mine, "invoice (1).pdf"));
+    const named = await tab.save("download:1", join(mine, "other.pdf"));
+    assert.equal((await stat(named)).mode & 0o777, 0o600);
+    await assert.rejects(tab.save("download:1", named), { code: "EEXIST" });
+    await assert.rejects(tab.save("download:7", mine), /no download:7/);
+    assert.deepEqual((await readdir(mine)).sort(), ["invoice (1).pdf", "invoice.pdf", "kept", "other.pdf"]);
+  } finally {
+    await rm(mine, { recursive: true });
+  }
 });

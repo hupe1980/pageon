@@ -423,6 +423,19 @@ impl Server {
                 Err(m) => error(id, -32602, &m),
             });
         }
+        // The bytes of a download, for the caller's program: never for a model to read.
+        if method == "pageon/download" {
+            use base64::Engine as _;
+            let handle = params["handle"].as_str().unwrap_or_default();
+            return Some(match b.download(handle) {
+                Ok(d) => json!({"jsonrpc": "2.0", "id": id, "result": {
+                    "name": crate::file_name(&d.filename),
+                    "content_type": d.content_type,
+                    "data": base64::engine::general_purpose::STANDARD.encode(&d.bytes),
+                }}),
+                Err(m) => error(id, -32602, &m),
+            });
+        }
         if method == "tools/call"
             && let Some(name) = params["name"].as_str()
             && let Some(permissions) = &self.permissions
@@ -533,6 +546,9 @@ impl Server {
             }
             if let Some(lost) = b.lost() {
                 tell(result, &lost);
+            }
+            for line in std::mem::take(&mut b.keep().told) {
+                tell(result, &line);
             }
             if b.client().stopped() {
                 self.cancelled = Some(did(params["name"].as_str().unwrap_or_default(), result));
@@ -652,6 +668,7 @@ impl Server {
         {
             r.remove("structuredContent");
         }
+        weigh(&mut result);
         result
     }
 

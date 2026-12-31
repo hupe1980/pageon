@@ -954,6 +954,10 @@ fn with_state(b: &mut dyn Backend, t: String, o: &Outcome) -> Vec<Value> {
             "\nThe click opened a page in tab {t}: go to it with switch_tab."
         ));
     }
+    for line in std::mem::take(&mut b.keep().told) {
+        text_t.push('\n');
+        text_t.push_str(&line);
+    }
     let mut content = vec![text(&text_t)];
     let mut changes: Vec<Value> = o
         .downloads

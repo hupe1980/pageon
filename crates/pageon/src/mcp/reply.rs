@@ -142,13 +142,17 @@ pub(super) fn reset(surface: Surface, b: &mut dyn Backend, step: Option<u64>) ->
     if let Err(e) = b.set_aside() {
         return tool_error("engine", e, Fix::Open.render(surface));
     }
+    // What the steps downloaded was saved when they ran.
+    let dir = b.keep().dir.take();
     let r = match b.recorder().map(|rec| rec.rewind(k)) {
         Some(Err(e)) => {
+            b.keep().dir = dir;
             b.settle(true);
             return tool_error("bad_step", e, format!("pass a step from 0 to {}", n - 1));
         }
         _ => crate::replay::rerun(&mut Steps(b), &steps, k, &mut |_, _| {}),
     };
+    b.keep().dir = dir;
     if let Err(d) = r {
         if let Some(rec) = b.recorder() {
             rec.cancel();

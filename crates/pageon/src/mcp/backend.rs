@@ -5,6 +5,9 @@ use super::*;
 /// The page side of the server: a sandbox or an in-process session, with one current tab.
 pub(super) trait Backend {
     fn client(&mut self) -> &mut Client;
+    fn keep(&mut self) -> &mut Keep;
+    /// The download `handle` of the current tab, with its bytes.
+    fn download(&mut self, handle: &str) -> Result<crate::Download, String>;
     /// What `browser_crawl` runs with (none when the server has no `Config`).
     fn crawls(&self) -> Option<&crawl::Ready> {
         None
@@ -70,6 +73,25 @@ pub(super) trait Backend {
     fn select(&mut self, h: u32) -> bool;
     /// Closes tab `h`; the most recently used other tab becomes current.
     fn close(&mut self, h: u32) -> bool;
+}
+
+/// Where downloads are saved, and what was saved since the client was told.
+#[derive(Default)]
+pub(super) struct Keep {
+    pub(super) dir: Option<crate::Downloads>,
+    pub(super) told: Vec<String>,
+}
+
+impl Keep {
+    fn take(&mut self, o: &mut Outcome) {
+        if let Some(dir) = &self.dir {
+            self.told.extend(dir.keep(o));
+        }
+    }
+}
+
+fn no_download(handle: &str) -> String {
+    format!("the current tab has no {handle}")
 }
 
 /// Re-runs steps through the backend (a reset).
@@ -214,6 +236,7 @@ impl crate::takeover::Driver for Drive<'_> {
 
 pub(super) struct Caged<E: Env> {
     pub(super) client: Client,
+    pub(super) keep: Keep,
     pub(super) crawls: Option<crawl::Ready>,
     pub(super) sandbox: Sandbox<E>,
     pub(super) tabs: Tabs<u32>,
@@ -275,6 +298,16 @@ impl<E: Env> Backend for Caged<E> {
     fn client(&mut self) -> &mut Client {
         &mut self.client
     }
+    fn keep(&mut self) -> &mut Keep {
+        &mut self.keep
+    }
+    fn download(&mut self, handle: &str) -> Result<crate::Download, String> {
+        let t = self.tabs.current().copied().ok_or_else(no_page)?;
+        let found = self.sandbox.download_tab(t, handle);
+        found
+            .map_err(|e| e.to_string())?
+            .ok_or_else(|| no_download(handle))
+    }
     fn crawls(&self) -> Option<&crawl::Ready> {
         self.crawls.as_ref()
     }
@@ -293,7 +326,8 @@ impl<E: Env> Backend for Caged<E> {
 
     fn open(&mut self, url: &str) -> Result<Outcome, LoadError> {
         self.recover()?;
-        let (id, opened) = self.sandbox.open_tab(url, self.options.clone())?;
+        let (id, mut opened) = self.sandbox.open_tab(url, self.options.clone())?;
+        self.keep.take(&mut opened);
         let handle = self.tabs.take_current().map(|(h, t)| {
             self.sandbox.close_tab(t);
             h
@@ -425,7 +459,8 @@ impl<E: Env> Backend for Caged<E> {
 
     fn new_tab(&mut self, url: &str) -> Result<Outcome, LoadError> {
         self.recover()?;
-        let (id, opened) = self.sandbox.open_tab(url, self.options.clone())?;
+        let (id, mut opened) = self.sandbox.open_tab(url, self.options.clone())?;
+        self.keep.take(&mut opened);
         self.tabs.put(None, id);
         Ok(opened)
     }
@@ -491,11 +526,13 @@ impl<E: Env> Caged<E> {
                 Some(Err(_)) | None => {}
             }
         }
+        self.keep.take(o);
     }
 }
 
 pub(super) struct Local<'s, E: Env> {
     pub(super) client: Client,
+    pub(super) keep: Keep,
     pub(super) crawls: Option<crawl::Ready>,
     pub(super) session: &'s Session<E>,
     pub(super) tabs: Tabs<Tab<'s, E>>,
@@ -513,6 +550,15 @@ impl<E: Env> Backend for Local<'_, E> {
     fn client(&mut self) -> &mut Client {
         &mut self.client
     }
+    fn keep(&mut self) -> &mut Keep {
+        &mut self.keep
+    }
+    fn download(&mut self, handle: &str) -> Result<crate::Download, String> {
+        let t = self.tabs.current().ok_or_else(no_page)?;
+        let mut all = t.downloads().iter();
+        let found = all.find(|d| d.handle == handle).cloned();
+        found.ok_or_else(|| no_download(handle))
+    }
     fn crawls(&self) -> Option<&crawl::Ready> {
         self.crawls.as_ref()
     }
@@ -524,7 +570,8 @@ impl<E: Env> Backend for Local<'_, E> {
         let mut tab = self.session.open(url, self.options.clone())?;
         let handle = self.tabs.take_current().map(|(h, _)| h);
         tab.set_view(self.budget, Mode::Diff);
-        let opened = tab.opened().clone();
+        let mut opened = tab.opened().clone();
+        self.keep.take(&mut opened);
         self.tabs.put(handle, tab);
         Ok(opened)
     }
@@ -632,7 +679,8 @@ impl<E: Env> Backend for Local<'_, E> {
     fn new_tab(&mut self, url: &str) -> Result<Outcome, LoadError> {
         let mut tab = self.session.open(url, self.options.clone())?;
         tab.set_view(self.budget, Mode::Diff);
-        let opened = tab.opened().clone();
+        let mut opened = tab.opened().clone();
+        self.keep.take(&mut opened);
         self.tabs.put(None, tab);
         Ok(opened)
     }
@@ -678,6 +726,7 @@ impl<E: Env> Local<'_, E> {
                 Some(Err(_)) | None => {}
             }
         }
+        self.keep.take(o);
     }
 }
 

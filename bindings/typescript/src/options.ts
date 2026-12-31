@@ -100,6 +100,8 @@ export interface BrowserOptions {
   signatureTag?: string;
   robots?: "respect" | "ignore";
   proxy?: string;
+  /** A folder for the files that pages download. Without it they stay in memory (`tab.save()`). */
+  downloads?: string;
   crawlDir?: string;
   crawlIdentity?: string;
   maxRequests?: number;
@@ -182,6 +184,7 @@ export function startWith(options: BrowserOptions): { args: string[]; env: NodeJ
     ["--state-dir", file(options.stateDir)],
     ["--identity", file(options.identity)],
     ["--passkeys", file(options.passkeys)],
+    ["--downloads", file(options.downloads)],
     ["--crawl-dir", file(options.crawlDir)],
     ["--crawl-identity", file(options.crawlIdentity)],
     ["--convert", Object.entries(options.convert ?? {}).map(([type, command]) => `${type}=${command}`)],

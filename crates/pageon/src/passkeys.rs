@@ -78,16 +78,10 @@ impl<E: Env> Passkeys<E> {
     /// A store kept in `path` (created with mode 0600 on the first new credential).
     pub fn open(inner: E, path: impl Into<PathBuf>) -> Result<Self, PasskeyError> {
         let path = path.into();
-        let store = match std::fs::read_to_string(&path) {
-            Ok(text) => serde_json::from_str::<Store>(&text).map_err(|e| {
-                PasskeyError(format!("{}: not a passkey store: {e}", path.display()))
-            })?,
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Store {
-                version: 1,
-                credentials: Vec::new(),
-            },
-            Err(e) => return Err(PasskeyError(format!("{}: {e}", path.display()))),
-        };
+        let store = read(&path).map_err(PasskeyError)?.unwrap_or(Store {
+            version: 1,
+            credentials: Vec::new(),
+        });
         Ok(Self {
             inner,
             store: RefCell::new(store),
@@ -114,26 +108,31 @@ impl<E: Env> Passkeys<E> {
         }
     }
 
-    fn save(&self) -> Result<(), NetError> {
-        let path = &self.path;
+    /// Takes what other sessions added to the file meanwhile.
+    fn refresh(&self) -> Result<(), NetError> {
+        if let Some(store) = read(&self.path).map_err(NetError::Io)? {
+            *self.store.borrow_mut() = store;
+        }
+        Ok(())
+    }
+
+    /// Changes the store and its file, one session after the other.
+    fn change(&self, change: impl FnOnce(&mut Vec<Stored>)) -> Result<(), NetError> {
+        let fail = |e: std::io::Error| NetError::Io(format!("{}: {e}", self.path.display()));
+        let mut beside = self.path.clone().into_os_string();
+        beside.push(".lock");
+        let mut options = std::fs::OpenOptions::new();
+        options.create(true).truncate(false).write(true);
+        #[cfg(unix)]
+        std::os::unix::fs::OpenOptionsExt::mode(&mut options, 0o600);
+        let lock = options.open(&beside).map_err(fail)?;
+        // Held until the file is written; a process that ends gives it back.
+        lock.lock().map_err(fail)?;
+        self.refresh()?;
+        change(&mut self.store.borrow_mut().credentials);
         let text = serde_json::to_string_pretty(&*self.store.borrow())
             .map_err(|e| NetError::Io(e.to_string()))?;
-        let tmp = path.with_extension("tmp");
-        let mut opts = std::fs::OpenOptions::new();
-        opts.write(true).create(true).truncate(true);
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::OpenOptionsExt;
-            opts.mode(0o600);
-        }
-        let write = || -> std::io::Result<()> {
-            use std::io::Write;
-            let mut f = opts.open(&tmp)?;
-            f.write_all(text.as_bytes())?;
-            f.sync_all()?;
-            std::fs::rename(&tmp, path)
-        };
-        write().map_err(|e| NetError::Io(format!("{}: {e}", path.display())))
+        pageon_env::write_private(&self.path, text.as_bytes()).map_err(fail)
     }
 
     fn create(
@@ -147,6 +146,7 @@ impl<E: Env> Passkeys<E> {
         if let Some(refused) = rp_refusal(origin, rp_id) {
             return Ok(refused);
         }
+        self.refresh()?;
         let excluded =
             self.store.borrow().credentials.iter().any(|c| {
                 c.rp_id == rp_id && exclude.iter().any(|x| URL_SAFE_NO_PAD.encode(x) == c.id)
@@ -184,23 +184,19 @@ impl<E: Env> Passkeys<E> {
             .as_bytes()
             .to_vec();
         let created_ms = self.inner.now_ms().unwrap_or(0);
-        {
-            let mut store = self.store.borrow_mut();
-            let user = URL_SAFE_NO_PAD.encode(user_id);
+        let user = URL_SAFE_NO_PAD.encode(user_id);
+        self.change(|credentials| {
             // A new credential for the same account replaces the old one.
-            store
-                .credentials
-                .retain(|c| !(c.rp_id == rp_id && c.user_id == user));
-            store.credentials.push(Stored {
+            credentials.retain(|c| !(c.rp_id == rp_id && c.user_id == user));
+            credentials.push(Stored {
                 id: URL_SAFE_NO_PAD.encode(id),
                 rp_id: rp_id.to_string(),
-                user_id: user,
+                user_id: user.clone(),
                 user_name: user_name.to_string(),
                 private_key: STANDARD.encode(pkcs8),
                 created_ms,
             });
-        }
-        self.save()?;
+        })?;
         Ok(PasskeyReply::Created {
             id: id.to_vec(),
             authenticator_data: auth,
@@ -219,6 +215,7 @@ impl<E: Env> Passkeys<E> {
         if let Some(refused) = rp_refusal(origin, rp_id) {
             return Ok(refused);
         }
+        self.refresh()?;
         let allowed: Vec<String> = allow.iter().map(|a| URL_SAFE_NO_PAD.encode(a)).collect();
         // Without a picker, the newest matching credential signs.
         let chosen = self
@@ -255,6 +252,17 @@ impl<E: Env> Passkeys<E> {
                 .decode(&c.user_id)
                 .map_err(|e| NetError::Io(e.to_string()))?,
         })
+    }
+}
+
+/// The store in the file; `None` when there is no file yet.
+fn read(path: &Path) -> Result<Option<Store>, String> {
+    match std::fs::read_to_string(path) {
+        Ok(text) => serde_json::from_str(&text)
+            .map(Some)
+            .map_err(|e| format!("{}: not a passkey store: {e}", path.display())),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
+        Err(e) => Err(format!("{}: {e}", path.display())),
     }
 }
 

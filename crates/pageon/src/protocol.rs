@@ -82,6 +82,11 @@ pub(crate) enum Op {
         margin: f32,
         options: crate::ScreenshotOptions,
     },
+    /// A download of the tab, with its bytes.
+    Download {
+        tab: u32,
+        handle: String,
+    },
     /// The tab's URL and title.
     Url {
         tab: u32,

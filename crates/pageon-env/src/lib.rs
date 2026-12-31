@@ -49,29 +49,28 @@ pub use realtime::{
     StreamReply, WEBSOCKET,
 };
 
-/// Writes `bytes` to `path` readable by the owner only (mode 0600 on Unix), for files that
-/// hold session data: recordings, saved state, workflows. An existing file is narrowed to
-/// 0600 before it is rewritten.
+/// Writes a file that holds session data (recordings, saved state, pictures): whole or not at
+/// all, and readable by its owner only. A new file takes the place of the old one, so a link at
+/// `path` is replaced and never followed. What is no file (`/dev/stdout`) is written to.
 pub fn write_private(path: impl AsRef<std::path::Path>, bytes: &[u8]) -> std::io::Result<()> {
     use std::io::Write as _;
     let path = path.as_ref();
-    let mut options = std::fs::OpenOptions::new();
-    options.write(true).create(true).truncate(true);
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::{OpenOptionsExt as _, PermissionsExt as _};
-        options.mode(0o600);
-        if path.exists() {
-            std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o600))?;
-        }
+    let device = std::fs::metadata(path).is_ok_and(|m| !m.is_file() && !m.is_dir());
+    if device || path.starts_with("/dev") {
+        return std::fs::write(path, bytes);
     }
-    options.open(path)?.write_all(bytes)
+    let dir = path.parent().filter(|d| !d.as_os_str().is_empty());
+    let mut file = tempfile::NamedTempFile::new_in(dir.unwrap_or(std::path::Path::new(".")))?;
+    file.write_all(bytes)?;
+    file.persist(path).map_err(|e| e.error)?;
+    Ok(())
 }
+
 pub use live::Live;
 pub use media::{extension, media_type};
 pub use profile::{Navigator, Platform, Profile, UaData, brand_header, chrome, chrome_brands};
 pub use record::{Completion, Exchange, Log, Recording};
-pub use redact::{REDACTED, is_credential, redact_params};
+pub use redact::{REDACTED, is_credential, redact_params, spellings};
 pub use replay::Replay;
 pub use steps::{Cost, Cursor, Divergence, Kind, Recorder, Step, Target, diff_lines, fnv64};
 

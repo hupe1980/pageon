@@ -225,3 +225,46 @@ fn the_state_directory_is_private() {
         .unwrap_or_default();
     assert!(err.contains("chmod 700"), "{err}");
 }
+
+/// A folder of another user is refused, also one that only they can write to.
+#[cfg(unix)]
+#[test]
+fn a_foreign_state_directory_is_refused() {
+    use std::os::unix::fs::MetadataExt;
+    let mine = std::fs::metadata(dir().path()).map_or(0, |m| m.uid());
+    if mine == 0 {
+        return;
+    }
+    let err = Live::default()
+        .with_state_dir(std::path::Path::new("/usr"))
+        .err();
+    let err = err.map(|e| e.to_string()).unwrap_or_default();
+    assert!(err.contains("belongs to another user"), "{err}");
+}
+
+/// A private file takes the place of what was there: a link is not followed, and a file others
+/// could read does not stay readable.
+#[cfg(unix)]
+#[test]
+fn a_private_file_replaces_what_was_there() {
+    use std::os::unix::fs::PermissionsExt;
+    let d = dir();
+    let (theirs, link) = (d.path().join("theirs"), d.path().join("link"));
+    let check = |r: std::io::Result<()>| r.unwrap_or_else(|e| panic!("{e}"));
+    check(std::fs::write(&theirs, "old"));
+    check(std::fs::set_permissions(
+        &theirs,
+        PermissionsExt::from_mode(0o644),
+    ));
+    check(std::os::unix::fs::symlink(&theirs, &link));
+    check(pageon_env::write_private(&link, b"new"));
+    let read = |p: &std::path::Path| std::fs::read_to_string(p).unwrap_or_default();
+    assert_eq!((read(&theirs), read(&link)), ("old".into(), "new".into()));
+    check(pageon_env::write_private(&theirs, b"new"));
+    for p in [&theirs, &link] {
+        let meta = std::fs::symlink_metadata(p).unwrap_or_else(|e| panic!("{e}"));
+        assert!(meta.is_file());
+        assert_eq!(meta.permissions().mode() & 0o777, 0o600);
+    }
+    assert_eq!(std::fs::read_dir(d.path()).map_or(0, Iterator::count), 2);
+}

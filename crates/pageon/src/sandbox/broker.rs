@@ -179,6 +179,7 @@ impl Serving {
             | Op::Screenshot { tab: t, .. }
             | Op::Crop { tab: t, .. }
             | Op::Url { tab: t }
+            | Op::Download { tab: t, .. }
             | Op::Close { tab: t, .. } => Self {
                 grant: tab(t),
                 ..Self::default()

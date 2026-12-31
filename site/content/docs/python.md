@@ -152,6 +152,7 @@ For an app on this machine, use `Browser(local="localhost:3000")`: the session r
 | `timeout_s`, `max_bytes` | How long a request may take (30) and the largest response (50 MiB) |
 | `private_network` | `False` by default, `"loopback"` for local apps, `True` for the whole private network |
 | `max_requests`, `max_payload_bytes` | [Session limits](@/docs/security.md#sandbox-limits) |
+| `downloads` | A folder for the [files that pages download](@/docs/actions.md#files) |
 | `crawl_dir`, `crawl_identity` | Where [crawls](#crawl-a-site) are saved and the key they sign with |
 | `sandbox`, `binary` | `sandbox=False` runs pages with your rights, for trusted pages only; the path of the pageon binary |
 | `stderr` | `"ignore"` keeps the browser's messages out of your stderr |
@@ -219,6 +220,7 @@ send, `run(response_content)` returns the results to send back. See
 | `extract(Model, items="article")` · `extract_one(Model)` | [Records](#records-from-a-page): instances of your class |
 | `act(steps)` | Up to 16 steps [in one call](@/docs/actions.md#several-steps-in-one-call), as action text |
 | `click`, `type`, `upload(ref, *names)`, `press`, `select`, `paste(text, ref=None)`, `hover`, `drag(ref, to)`, `wait`, `back`, `forward` | An `Outcome`, or raises `ActionError` |
+| `save("download:1", path=".")` | Writes a [download](@/docs/actions.md#files) to a folder or a new file; its `Path` |
 | `resize(width, height)` | Give the window [another size](@/docs/actions.md#window-size) |
 | `scroll(direction=None, pixels=None, ref=None)` | Scroll the page (down unless given) or the container `ref`; `scroll(ref="e12")` alone brings e12 into view |
 | `screenshot(marks, full_page, format, mask, ref, region, scale)` | A [`Screenshot`](@/docs/screenshots.md) (`.save(path)`, `.legend`, `.provenance`); `.point(x, y)` is what to click |
@@ -239,6 +241,7 @@ Actions take `expect=[...]`: a failed [expectation](@/docs/actions.md#expectatio
 | `line`, `observation` | What the action did, and the page after it |
 | `navigated`, `no_effect`, `step` | The new URL if any, whether nothing changed, and the step for `reset` |
 | `briefly` | Messages that were shown and gone again when the action returned, at most three (page data) |
+| `downloads` | The files it downloaded: `handle`, `filename`, `content_type`, `size`, and `path` when saved |
 | `opened`, `closed` | The id of a tab the action opened; whether the page closed its own tab |
 | `stopped`, `not_run` | After `tab.act([...])`: why it ended early, and the steps that did not run |
 | `refusal`, `challenge`, `challenge_state` | A [refusal](@/docs/identity.md#handling-a-refusal) by the site, and [CAPTCHA widgets](@/docs/identity.md#challenge-widgets) |

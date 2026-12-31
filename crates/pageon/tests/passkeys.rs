@@ -306,3 +306,30 @@ fn a_passkey_sign_in_costs_little() {
     assert!(extra.as_millis() < 5, "{extra:?}");
     let _ = std::fs::remove_file(&path);
 }
+
+/// Two sessions that use one store keep each other's passkeys (SR-005).
+#[test]
+fn two_sessions_keep_each_others_passkeys() {
+    use pageon_env::{Env as _, PasskeyCall, PasskeyReply};
+    let path = store("two");
+    let open = || Passkeys::open(Replay::new(shop()), &path).unwrap_or_else(|e| panic!("{e}"));
+    let (one, two) = (open(), open());
+    let create = |s: &Passkeys<Replay>, user: &str| {
+        let call = PasskeyCall::Create {
+            origin: "https://shop.test".into(),
+            rp_id: "shop.test".into(),
+            user_id: user.as_bytes().to_vec(),
+            user_name: user.into(),
+            exclude: Vec::new(),
+        };
+        let reply = s.passkey(&call).unwrap_or_else(|e| panic!("{e}"));
+        assert!(matches!(reply, PasskeyReply::Created { .. }));
+    };
+    create(&one, "ada");
+    create(&two, "bob");
+    create(&one, "eve");
+    let text = std::fs::read_to_string(&path).unwrap_or_else(|e| panic!("{e}"));
+    for user in ["ada", "bob", "eve"] {
+        assert!(text.contains(user), "{user} is lost");
+    }
+}

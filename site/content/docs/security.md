@@ -296,6 +296,11 @@ Redirects follow the Fetch standard: a script's `Authorization` header stays wit
 - **Agents** cannot open local pages: `pageon mcp`, `cdp` and `bidi` refuse `file:` URLs unless you start them with `--allow-files`, and so do `pageon replay --live` and `pageon workflow run` for pages a file names.
 - **You** can: `pageon fetch ./page.html` works.
 
+pageon writes only files you name: recordings, saved state, screenshots, traces, and
+[downloads](@/docs/actions.md#files) in the folder you give. Only you can read them, and each is
+written whole or not at all. A download never replaces a file. Its content is the site's:
+pageon neither opens nor scans it.
+
 ## Takeover
 
 When an agent hands the page to a person (`browser_takeover`), what the person clicks and types reaches the page as trusted input but is not reported to the agent or recorded as a step. The agent sees the page as it is afterwards. The page's own requests are recorded as usual, so `pageon replay` of such a session diverges at the takeover.

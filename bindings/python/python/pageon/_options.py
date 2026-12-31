@@ -141,6 +141,7 @@ def arguments(
     sign_ins: StrPath | Iterable[StrPath],
     ui: bool,
     approve: bool,
+    downloads: StrPath | None,
     crawl_dir: StrPath | None,
     crawl_identity: StrPath | None,
 ) -> tuple[list[str], dict[str, str]]:
@@ -196,6 +197,7 @@ def arguments(
         "--state-dir": state_dir,
         "--identity": identity,
         "--passkeys": passkeys,
+        "--downloads": downloads,
         "--crawl-dir": crawl_dir,
         "--crawl-identity": crawl_identity,
     }
