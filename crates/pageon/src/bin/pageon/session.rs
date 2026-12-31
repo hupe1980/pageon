@@ -134,7 +134,7 @@ pub enum SessionCommand {
     },
     /// Click an element (a ref from the view, e.g. e5) or a point of the screenshot (120,40).
     Click {
-        /// A ref from the view, e.g. e5.
+        /// A ref from the view, e.g. e5, or the exact name of an element.
         #[arg(value_name = "REF")]
         r#ref: String,
         /// Answer dialogs for this action only (accept, dismiss, or plain prompt text).
@@ -145,7 +145,7 @@ pub enum SessionCommand {
     },
     /// Replace an element's text (`secret://NAME` types a session secret).
     Type {
-        /// A ref from the view, e.g. e5.
+        /// A ref from the view, e.g. e5, or the exact name of an element.
         #[arg(value_name = "REF")]
         r#ref: String,
         /// The text, or secret://NAME.
@@ -171,7 +171,7 @@ pub enum SessionCommand {
     },
     /// Select options of a <select> by value or label (or that text in another element).
     Select {
-        /// A ref from the view, e.g. e5.
+        /// A ref from the view, e.g. e5, or the exact name of an element.
         #[arg(value_name = "REF")]
         r#ref: String,
         /// Option values or labels.
@@ -198,7 +198,7 @@ pub enum SessionCommand {
     },
     /// Move the pointer onto an element.
     Hover {
-        /// A ref from the view, e.g. e5.
+        /// A ref from the view, e.g. e5, or the exact name of an element.
         #[arg(value_name = "REF")]
         r#ref: String,
         #[command(flatten)]
@@ -206,7 +206,7 @@ pub enum SessionCommand {
     },
     /// Drag an element onto another.
     Drag {
-        /// A ref from the view, e.g. e5.
+        /// A ref from the view, e.g. e5, or the exact name of an element.
         #[arg(value_name = "REF")]
         r#ref: String,
         /// The ref to drop onto.
@@ -249,7 +249,7 @@ pub enum SessionCommand {
     },
     /// Put staged files (`--file NAME@ORIGIN=PATH` at open) into a file input.
     Upload {
-        /// A ref from the view, e.g. e5.
+        /// A ref from the view, e.g. e5, or the exact name of an element.
         #[arg(value_name = "REF")]
         r#ref: String,
         /// Staged file names.
@@ -258,8 +258,11 @@ pub enum SessionCommand {
         #[command(flatten)]
         checks: Checks,
     },
-    /// What changed since the last view (--full: the whole view).
+    /// What changed since the last view (--full: the whole view; REF: that part of the page).
     Observe {
+        /// A ref from the view or a name, e.g. e5: only what is in it.
+        #[arg(value_name = "REF")]
+        r#ref: Option<String>,
         /// Return the entire view, including unchanged elements.
         #[arg(long)]
         full: bool,
@@ -645,8 +648,15 @@ fn tool_call(
         SessionCommand::Upload { r#ref, files, .. } => {
             ("browser_upload", json!({"ref": r#ref, "files": files}))
         }
-        SessionCommand::Observe { full, detail, .. } => {
+        SessionCommand::Observe {
+            r#ref,
+            full,
+            detail,
+        } => {
             let mut a = json!({"full": full});
+            if let Some(r) = r#ref {
+                a["ref"] = json!(r);
+            }
             if let Some(d) = detail {
                 a["detail"] = json!(d);
             }

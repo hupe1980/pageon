@@ -181,6 +181,8 @@ export function errorOf(result: Json): PageonError {
   const checks = content.expectations ?? [];
   if (checks.some((c: Json) => !c.ok)) return new ExpectationError(textOf(result), checks, content.receipt);
   const e: Json = content.error ?? {};
-  const message = e.message ?? textOf(result);
+  let message: string = e.message ?? textOf(result);
+  // It names the tool, which is none of the caller's.
+  if (e.kind === "bad_arguments") message = message.slice(message.indexOf(": ") + 2);
   return new ActionError(e.kind ?? "engine", message, e.guidance, content.receipt, content.sandbox_stop);
 }

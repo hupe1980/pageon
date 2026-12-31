@@ -2,7 +2,7 @@ import { createRequire } from "node:module";
 import { findBinary } from "./binary.ts";
 import { ActionError, PageonError } from "./errors.ts";
 import type { Schema } from "./extract.ts";
-import { type BrowserOptions, seconds, startWith } from "./options.ts";
+import { type BrowserOptions, given, seconds, startWith } from "./options.ts";
 import { type Json, Pipe } from "./pipe.ts";
 import { errorOf, textOf } from "./results.ts";
 import { type CallOptions, Tab } from "./tab.ts";
@@ -78,12 +78,12 @@ export class Browser implements AsyncDisposable {
   /** Loads `url` in the current tab (the first one when none is open). */
   async open(url: string, options: CallOptions & { expect?: string | string[] } = {}): Promise<Tab> {
     const expect = options.expect === undefined ? undefined : [options.expect].flat();
-    return this.#loaded(await this.#call("browser_open", { url, expect }, options));
+    return this.#loaded(await this.#call("browser_open", given({ url, expect }, options), options));
   }
 
   /** Opens `url` in a new tab, at most 8; the others keep their pages. */
   async newTab(url: string, options?: CallOptions): Promise<Tab> {
-    return this.#loaded(await this.#call("browser_tabs", { action: "new", url }, options));
+    return this.#loaded(await this.#call("browser_tabs", given({ action: "new", url }, options), options));
   }
 
   /** The open tabs, in the order they were opened. */
@@ -128,7 +128,7 @@ export class Browser implements AsyncDisposable {
     options: CallOptions & { limit?: number; prefix?: string; query?: string } = {},
   ): Promise<FoundUrl[]> {
     const { limit, prefix, query } = options;
-    const args = { url, map: true, limit: limit ?? 1000, prefix, query };
+    const args = given({ url, map: true, limit: limit ?? 1000, prefix, query }, options);
     return (await this.#call("browser_crawl", args, options)).structuredContent.urls;
   }
 

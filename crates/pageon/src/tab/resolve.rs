@@ -216,6 +216,79 @@ impl<'s, E: Env> Tab<'s, E> {
         error
     }
 
+    /// The ref of the one element that the agent's view shows with a name. Never a guess: a name
+    /// that nothing or more than one thing has is an error that shows what is there.
+    pub(super) fn by_name(
+        &mut self,
+        capture: &pageon_agent::Capture,
+        target: &str,
+        roles: &[String],
+    ) -> Result<String, ActionError> {
+        let Some(Name { role, name }) = Name::of(target) else {
+            return Ok(target.into());
+        };
+        let wanted = crate::verify::normal(&name);
+        let mut found: Vec<_> = self
+            .episode
+            .elements(capture)
+            .into_iter()
+            .filter_map(|e| Some((crate::workflow::element(&e.line)?, e.control)))
+            .filter(|((r, _, n), _)| {
+                role.as_ref().is_none_or(|x| x == r) && crate::verify::normal(n) == wanted
+            })
+            .collect();
+        // A field before its button, a control before the picture in it.
+        for better in [
+            &(|(e, _): &((String, String, String), bool)| roles.contains(&e.0))
+                as &dyn Fn(&((String, String, String), bool)) -> bool,
+            &|(_, control)| *control,
+        ] {
+            if found.len() > 1 && found.iter().any(better) {
+                found.retain(better);
+            }
+        }
+        if let [((_, r, _), _)] = found.as_slice() {
+            return Ok(r.clone());
+        }
+        let refs: Vec<_> = found.into_iter().map(|((_, r, _), _)| r).collect();
+        let listed = self
+            .episode
+            .find(capture, &name, if refs.is_empty() { 3 } else { 100 });
+        let lines = listed.lines().skip(1).map(|l| self.redact(l.to_string()));
+        let of = |l: &str| crate::workflow::element(l).map(|(_, r, _)| r);
+        Err(if refs.is_empty() {
+            ActionError::NoSuchName {
+                target: name,
+                near: lines.filter(|l| of(l).is_some()).collect(),
+            }
+        } else {
+            let mut choices: Vec<_> = lines
+                .filter(|l| of(l).is_some_and(|r| refs.contains(&r)))
+                .collect();
+            if choices.len() < refs.len() {
+                choices = refs;
+            }
+            ActionError::AmbiguousName {
+                target: name,
+                choices,
+            }
+        })
+    }
+
+    /// Puts refs in the place of the names in `action`.
+    pub(super) fn name_targets(&mut self, action: &mut Action) -> Result<(), ActionError> {
+        if !action.named() {
+            return Ok(());
+        }
+        self.catch_up();
+        let capture = self.doc.capture();
+        let roles: Vec<_> = action.roles().iter().map(ToString::to_string).collect();
+        for r in action.refs_mut() {
+            *r = self.by_name(&capture, r, &roles)?;
+        }
+        Ok(())
+    }
+
     /// The frame and node of a ref, which may be covered or out of view.
     pub(super) fn locate(&mut self, r: &str) -> Result<(usize, NodeId), ActionError> {
         let covered = match self.resolve(r) {

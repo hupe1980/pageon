@@ -158,10 +158,19 @@ impl<E: Env> Sandbox<E> {
     pub(super) fn act_tab_as(
         &mut self,
         id: u32,
-        action: Action,
+        mut action: Action,
         person: bool,
     ) -> Result<Outcome, ActionError> {
         if !person {
+            // Plugins, guards and the recording see which element is meant.
+            if action.named() {
+                let roles: Vec<_> = action.roles().iter().map(ToString::to_string).collect();
+                for r in action.refs_mut() {
+                    let target = std::mem::take(r);
+                    let roles = roles.clone();
+                    *r = self.read_tab(id, crate::Read::Named { target, roles })?;
+                }
+            }
             self.ask_plugins(id, &action)?;
         }
         // The broker's own record of the act; which page sends a request is the process's word.

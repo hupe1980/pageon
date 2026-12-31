@@ -278,7 +278,7 @@ fn url_matches(pattern: &str, url: &str) -> bool {
     }
 }
 
-fn normal(s: &str) -> String {
+pub(crate) fn normal(s: &str) -> String {
     s.split_whitespace()
         .collect::<Vec<_>>()
         .join(" ")

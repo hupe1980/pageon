@@ -108,10 +108,11 @@ pub(super) fn tool_list() -> Vec<Value> {
         tool(
             "browser_observe",
             "Observe the page",
-            "Show changes or full=true for all. detail=compact hides text runs across replies until detail=full. Read text via browser_view.",
+            "Show changes, full=true for all, or one ref's part. detail=compact hides text runs until detail=full. Read text via browser_view.",
             json!({
-                "full": {"type": "boolean", "description": "Return the complete view"},
-                "detail": {"type": "string", "enum": ["full", "compact"], "description": "How much views show from now on"}
+                "full": {"type": "boolean"},
+                "ref": r,
+                "detail": {"type": "string", "enum": ["full", "compact"]}
             }),
             &[],
             read.clone(),
@@ -139,7 +140,7 @@ pub(super) fn tool_list() -> Vec<Value> {
         tool(
             "browser_click",
             "Click",
-            "Click a ref, or a screenshot point as \"120,40\". May navigate or submit.",
+            "Click a ref, an exact name (\"Add to cart\") or a screenshot point (120,40). May navigate or submit.",
             json!({"ref": r}),
             &["ref"],
             act.clone(),
@@ -171,7 +172,7 @@ pub(super) fn tool_list() -> Vec<Value> {
         tool(
             "browser_select",
             "Select options or text",
-            "Select dropdown options by value or label. On other elements, highlight one existing substring.",
+            "Choose options by label in any dropdown or list. On other elements, highlight a substring.",
             json!({"ref": r, "values": {"type": "array", "items": {"type": "string"}, "minItems": 1}}),
             &["ref", "values"],
             act.clone(),
@@ -195,7 +196,7 @@ pub(super) fn tool_list() -> Vec<Value> {
         tool(
             "browser_drag",
             "Drag",
-            "Drag the element named by ref onto the target named by to. Reports acceptance. Use browser_upload for files.",
+            "Drag ref onto to. Reports acceptance. Use browser_upload for files.",
             json!({"ref": r, "to": {"type": "string", "description": "The ref to drop onto, e.g. e9"}}),
             &["ref", "to"],
             act.clone(),

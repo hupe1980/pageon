@@ -113,7 +113,7 @@ def test_browse_and_log_in(shop: Path, sandbox: bool, monkeypatch: pytest.Monkey
         out = tab.type(ref(form, "textbox", "Password"), "secret://pw", submit=True)
         assert out.navigated == "https://shop.test/session"
         assert '"Welcome"' in out.observation
-        everything = repr(out) + out.observation + tab.view("requests") + tab.view("markdown")
+        everything = repr(out) + out.observation + tab.view("requests") + tab.markdown()
         assert "very-secret-pw" not in everything
 
 
@@ -726,13 +726,11 @@ def test_markdown_destinations(tmp_path: Path) -> None:
     page.write_text('<main><a href="https://shop.test/guide?token=PRIVATE_CREDENTIAL">Guide</a></main>')
     with Browser(binary=BIN, allow_files=True) as browser:
         tab = browser.open(page.as_uri())
-        assert "[Guide][e1]" in tab.view()
-        assert "token=" not in tab.view()
-        full = tab.view(links=True)
+        assert "[Guide][e1]" in tab.markdown()
+        assert "token=" not in tab.markdown()
+        full = tab.markdown(links=True)
         assert "[e1]: https://shop.test/guide?token=[redacted]" in full
         assert "PRIVATE_CREDENTIAL" not in full
-        with pytest.raises(ValueError, match="markdown"):
-            tab.view("text", links=True)
 
 
 def test_hidden_text_on_request(tmp_path: Path) -> None:
@@ -740,10 +738,28 @@ def test_hidden_text_on_request(tmp_path: Path) -> None:
     page.write_text("<main><p>Seen</p><p hidden>Veiled</p></main>")
     with Browser(binary=BIN, allow_files=True) as browser:
         tab = browser.open(page.as_uri())
-        assert "Veiled" not in tab.view()
-        assert "@hidden not visible on the page:\n\nVeiled" in tab.view(hidden=True)
-        with pytest.raises(ValueError, match="hidden"):
-            tab.view("text", hidden=True)
+        assert "Veiled" not in tab.markdown()
+        assert "@hidden not visible on the page:\n\nVeiled" in tab.markdown(hidden=True)
+
+
+def test_names_lists_and_wrong_arguments(tmp_path: Path) -> None:
+    page = tmp_path / "shop.html"
+    page.write_text(
+        "<nav>Menu</nav><p id=out></p><button onclick=\"out.textContent='bought'\">Add to cart</button>"
+        "<div role=listbox aria-label=Size><div role=option onclick=\"out.textContent='chose M'\">M</div></div>"
+    )
+    with Browser(binary=BIN, allow_files=True) as browser:
+        tab = browser.open(page.as_uri())
+        assert "bought" in tab.click("Add to cart").observation
+        assert "chose M" in tab.select("Size", "M").observation
+        part = tab.observe(ref="Size")
+        assert "option" in part and "Add to cart" not in part
+        with pytest.raises(ActionError, match="Add to cart") as missing:
+            tab.click("Add to basket")
+        assert missing.value.kind == "no_such_name"
+        with pytest.raises(ActionError, match=r'^"ms" takes an integer, not a string') as wrong:
+            tab.wait("1s")  # type: ignore[arg-type]
+        assert wrong.value.kind == "bad_arguments"
 
 
 def test_permission_summary(shop: Path) -> None:
@@ -1225,9 +1241,9 @@ def test_markdown_counts_what_it_leaves_out(tmp_path: Path) -> None:
     rec.write_text(json.dumps(log))
     with Browser(replay=rec, binary=BIN) as browser:
         tab = browser.open("https://shop.test/")
-        short = tab.view()
+        short = tab.markdown()
         assert "Lamps" not in short and "whole_page" in short.splitlines()[-1]
-        assert "Lamps" in tab.view(whole_page=True)
+        assert "Lamps" in tab.markdown(whole_page=True)
 
 
 def test_a_converter_reads_what_pageon_does_not(tmp_path: Path) -> None:

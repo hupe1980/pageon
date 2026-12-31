@@ -236,6 +236,21 @@ struct Entry {
     hits: Vec<u8>,
 }
 
+/// The part of a long text that has `word`.
+fn around(text: &str, word: &str) -> String {
+    const MAX: usize = 240;
+    let long = text.chars().count();
+    if long <= MAX {
+        return text.to_owned();
+    }
+    let lower = text.to_lowercase();
+    let at = lower.find(word).map_or(0, |b| lower[..b].chars().count());
+    let start = at.saturating_sub(MAX / 3).min(long - MAX);
+    let part: String = text.chars().skip(start).take(MAX).collect();
+    let end = if start + MAX < long { "…" } else { "" };
+    format!("{}{part}{end}", if start > 0 { "…" } else { "" })
+}
+
 impl Episode {
     /// A new episode.
     pub fn new(budget: Budget, mode: Mode) -> Self {
@@ -494,6 +509,8 @@ impl Episode {
     /// every word rank first, then all-word matches that need the text around them (their row
     /// or list item, else the line before, and the heading), then
     /// direct hits, exact words, visibility and document order. Duplicate names keep their position and context.
+    /// Text that has no ref is found when it holds every word itself. Matches of some words are
+    /// listed only when nothing matches all.
     pub fn find(&mut self, capture: &Capture, query: &str, limit: usize) -> String {
         let page = Page::build(capture);
         let collected = ax::collect(&page);
@@ -586,6 +603,8 @@ impl Episode {
             std::collections::HashMap::new();
         let mut in_entry = vec![false; lines.len()];
         let mut context = None;
+        let mut heading = None;
+        let mut said = std::collections::HashMap::new();
         let mut context_of = vec![None; lines.len()];
         let mut groups: std::collections::HashMap<(&str, &str), Vec<usize>> =
             std::collections::HashMap::new();
@@ -617,11 +636,18 @@ impl Episode {
                     let shown = l.text.split_once(' ').map_or("", |(_, q)| q);
                     let text: String = serde_json::from_str(shown).unwrap_or_default();
                     classify(&text.to_lowercase(), &mut previous);
+                    if !terms.is_empty() && previous.iter().all(|&h| h > 0) {
+                        let exact = previous.iter().filter(|&&h| h == 2).count();
+                        let score = (true, true, false, terms.len(), exact, true);
+                        scored.push((score, l.in_view, i, l));
+                        said.insert(i, (contexts.len(), heading));
+                    }
                     context = Some(contexts.len());
-                    contexts.push(text);
                     if l.kind == ax::LineKind::Heading {
                         title.copy_from_slice(&previous);
+                        heading = context;
                     }
+                    contexts.push(text);
                 }
                 ax::LineKind::Element | ax::LineKind::Container => {
                     let Some(&(role, name)) = sig.get(&l.key) else {
@@ -707,7 +733,12 @@ impl Episode {
                         named += usize::from(own);
                         all += usize::from(complete);
                         let itself = !holds.contains_key(&i);
-                        scored.push(((own, complete, direct, exact, itself), l.in_view, i, l));
+                        scored.push((
+                            (own, complete, true, direct, exact, itself),
+                            l.in_view,
+                            i,
+                            l,
+                        ));
                     }
                     classify(&name.to_lowercase(), &mut previous);
                 }
@@ -721,6 +752,10 @@ impl Episode {
         }
         let context_at = |i: usize| context_of[i].map(|j| contexts[j].as_str());
         scored.sort_by(|a, b| b.0.cmp(&a.0).then(b.1.cmp(&a.1)).then(a.2.cmp(&b.2)));
+        let some = scored.iter().filter(|s| !s.0.1).count();
+        if scored.first().is_some_and(|s| s.0.1) {
+            scored.retain(|s| s.0.1);
+        }
         let total = scored.len();
         let mut out = if scoped {
             format!("clipped={} matches={total}", total > limit)
@@ -740,15 +775,50 @@ impl Episode {
                 }
             } else {
                 format!(
-                    "find {q}: {named} named by all words, {} with the text around them, {} with some; the best {}",
+                    "find {q}: {named} named by all words, {} with the text around them{}, {some} with some{}{}",
                     all - named,
-                    total - all,
-                    total.min(limit)
+                    match said.len() {
+                        0 => String::new(),
+                        n => format!(", {n} in text"),
+                    },
+                    if some > 0 && all > 0 {
+                        " (not listed)"
+                    } else {
+                        ""
+                    },
+                    if total > limit {
+                        format!("; the best {limit}")
+                    } else {
+                        String::new()
+                    }
                 )
             }
         };
         for (_, _, i, l) in scored.into_iter().take(limit) {
             out.push('\n');
+            if let Some(&(text, heading)) = said.get(&i) {
+                let word = words.first().copied().unwrap_or_default();
+                let kind = if l.kind == ax::LineKind::Heading {
+                    "heading"
+                } else {
+                    "text"
+                };
+                out.push_str(&format!(
+                    "{kind} {}",
+                    quote::quote(&around(&contexts[text], word))
+                ));
+                if let Some(h) = heading {
+                    out.push_str(&format!(
+                        " under:{}",
+                        quote::quote(&quote::clip(&contexts[h], 40))
+                    ));
+                }
+                let next = lines[i..].iter().find(|l| sig.contains_key(&l.key));
+                if let Some(next) = next {
+                    out.push_str(&format!(" before:{}", next.key));
+                }
+                continue;
+            }
             out.push_str(&l.text);
             if let Some(item) = holds.get(&i) {
                 out.push_str(&format!(" opens:{}", quote::quote(item)));

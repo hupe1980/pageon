@@ -58,6 +58,18 @@ not run: click e7
 
 In JSON it is `run` (`steps`, `ran`, `stopped`, `not_run`), in Python `outcome.stopped` and `outcome.not_run`, in TypeScript `outcome.stopped` and `outcome.notRun`. An [approval](@/docs/security.md#approvals) goes on from the step that asked.
 
+## Targets
+
+A ref (`e4`) is never ambiguous. An element's exact name works in its place, which saves a view when you know it:
+
+```console
+$ pageon click "Add to cart"
+$ pageon click 'button "Pay"'
+$ pageon do 'type "Email" "ada@shop.example"' 'click "Continue"'
+```
+
+Case and extra whitespace do not matter; every other difference does. When several elements have the name, or none, nothing is done and the error (`ambiguous_name`, `no_such_name`) lists the candidates with their refs. In action text, a name stands in quotes. The outcome and a recording hold the ref.
+
 ## Answer a page dialog
 
 Pass `--dialog accept` for a confirmation or plain text for a prompt; text accepts confirmations too. It applies to one action, and the next uses the session default (dismiss). Answers can be recorded, so never put credentials in them. A recording with `--dialog` answers does not compile to a workflow.
@@ -70,7 +82,8 @@ If an outcome says `no click on it`, the element moved or went away between pres
 
 pageon checks every key in a sequence before sending the first one. If `pageon press "Tab Enterr"` suggests `Enter`, retry with `pageon press "Tab Enter"`. Use `+` for the plus key and `ctrl++` for Control and plus together.
 
-To replace a textbox value use `type e4 Alice`. On ordinary text, `select` highlights an existing substring. On a dropdown it selects an option.
+To replace a textbox value use `type e4 Alice`. 
+`select e4 Germany` chooses an option by its label, in a `<select>` (there also by value) and in a dropdown or list the page made itself: pageon opens it, types to narrow it when the option is not shown, and clicks the option. An option that is not there is an error that lists those that are. A menu is no list of options: click it, then its item. On ordinary text, `select` highlights an existing substring.
 
 ## Scrolling
 

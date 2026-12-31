@@ -80,6 +80,20 @@ pub enum ActionError {
     StaleRef(String),
     /// Multiple possible replacements. None inherits the original ref.
     AmbiguousRef(String, String),
+    /// No element has the name given in place of a ref.
+    NoSuchName {
+        /// The target as it was given.
+        target: String,
+        /// Lines of the elements that come near.
+        near: Vec<String>,
+    },
+    /// Several elements have the name given in place of a ref.
+    AmbiguousName {
+        /// The target as it was given.
+        target: String,
+        /// Their lines, with what stands around each.
+        choices: Vec<String>,
+    },
     /// A drag stopped after input may have begun.
     InterruptedDrag,
     /// The element is there but cannot take this action.
@@ -163,6 +177,8 @@ impl ActionError {
             Self::UnknownRef(_) => "unknown_ref",
             Self::StaleRef(_) => "stale_ref",
             Self::AmbiguousRef(..) => "ambiguous_ref",
+            Self::NoSuchName { .. } => "no_such_name",
+            Self::AmbiguousName { .. } => "ambiguous_name",
             Self::NotActionable { .. } => "not_actionable",
             Self::NoSuchOption { .. } => "no_such_option",
             Self::Malformed { .. } => "malformed_value",
@@ -198,6 +214,11 @@ impl ActionError {
             Self::Section(pageon_agent::SectionError::Invalid) => "use a heading and query of 1–256 bytes and a limit of 1–20".into(),
             Self::Section(_) => "inspect the current headings and choose a unique visible heading, matching case".into(),
             Self::AmbiguousRef(_, hint) if !hint.is_empty() => hint.clone(),
+            Self::NoSuchName { near, .. } if near.is_empty() => Fix::Observe.render(surface),
+            Self::NoSuchName { near, .. } => format!("the nearest:\n{}", near.join("\n")),
+            Self::AmbiguousName { choices, .. } => {
+                format!("use the ref of the one you mean:\n{}", choices.join("\n"))
+            }
             Self::UnknownRef(_) | Self::StaleRef(_) | Self::AmbiguousRef(..) => Fix::Observe.render(surface),
             Self::NotActionable { reason, .. } => match reason {
                 Reason::Hidden => {
@@ -284,6 +305,19 @@ impl fmt::Display for ActionError {
             }),
             Self::InterruptedDrag => f.write_str("drag interrupted after input may have started"),
             Self::UnknownRef(r) => write!(f, "unknown ref {r}"),
+            Self::NoSuchName { target, .. } => {
+                write!(
+                    f,
+                    "nothing on the page is named {}",
+                    pageon_agent::quote::quote(target)
+                )
+            }
+            Self::AmbiguousName { target, choices } => write!(
+                f,
+                "{} elements are named {}",
+                choices.len(),
+                pageon_agent::quote::quote(target)
+            ),
             Self::StaleRef(r) => write!(f, "{r} is gone from the page"),
             Self::AmbiguousRef(r, _) => write!(f, "{r} is gone and several controls match it"),
             Self::NotActionable { target, reason } => {

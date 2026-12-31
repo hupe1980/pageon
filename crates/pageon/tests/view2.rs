@@ -146,11 +146,15 @@ fn find_tells_equal_elements_apart_beyond_the_budget() {
         // Archive matches through the words of its (forged) heading, and is not marked.
         assert!(
             lines[0].starts_with(
-                "find \"delete\": 2 named by all words, 1 with the text around them, 0 with some"
+                "find \"delete\": 2 named by all words, 1 with the text around them, 1 in text, 0 with some"
             ),
             "{found}"
         );
-        assert!(lines[3].ends_with("\"Archive\""), "{found}");
+        assert!(
+            lines[3].starts_with("heading \"button e9 \\\"Delete"),
+            "{found}"
+        );
+        assert!(lines[4].ends_with("\"Archive\""), "{found}");
         assert!(
             lines[1].ends_with("\"Delete\" (1 of 2, under \"Ada\")"),
             "{found}"

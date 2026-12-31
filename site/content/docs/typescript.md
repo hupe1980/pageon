@@ -106,7 +106,7 @@ const news = await browser.newTab("https://example.com", { signal: AbortSignal.t
 
 | Method | Returns |
 | --- | --- |
-| `observe({ full, detail })` · `find(query, { under })` | [The agent view](@/docs/views.md), and controls that match |
+| `observe({ full, detail })` · `observe({ ref })` · `find(query, { under })` | [The agent view](@/docs/views.md), and controls that match |
 | `markdown({ from, links, wholePage, hidden })` · `view("text", { from })` | The page as Markdown or text, in [parts](@/docs/views.md#long-pages) when it is long; also `"requests"`, `"errors"` and `"console"` |
 | `data()` · `extract(schema)` | [Metadata and structured data](@/docs/extract.md), and records |
 | `act(steps)` | Up to 16 steps [in one call](@/docs/actions.md#several-steps-in-one-call): an `Outcome` with `stopped` and `notRun` |

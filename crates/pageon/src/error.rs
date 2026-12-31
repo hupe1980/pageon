@@ -201,7 +201,8 @@ impl LoadError {
             Self::TooLarge(_) => Fix::MaxBytes.render(surface),
             Self::UnsupportedContentType(_) | Self::UnsupportedFile(_, _) => {
                 format!(
-                    "pageon reads HTML, PDF, Word (.docx), Markdown, captions and plain text; for other files, {}",
+                    "pageon reads {}; for other files, {}",
+                    crate::documents::READS,
                     Fix::Convert.render(surface)
                 )
             }

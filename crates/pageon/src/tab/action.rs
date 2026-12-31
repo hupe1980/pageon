@@ -20,8 +20,8 @@ pub enum Action {
     Upload(String, Vec<String>),
     /// Press a key on the focused element (`Enter`, `Tab`, `Escape`, `Backspace`, `a`, …).
     Press(String),
-    /// Select options of a `<select>` by value or label; on any other element, select that
-    /// text in it (the first occurrence).
+    /// Choose options of a dropdown or a list by label (of a `<select>` also by value); on any
+    /// other element, select that text in it (the first occurrence).
     Select(String, Vec<String>),
     /// Put text on the session clipboard and paste it (Ctrl+V) into the element, or into the
     /// focused one.
@@ -252,6 +252,49 @@ impl Action {
         }
     }
 
+    /// Every ref in it. What is no ref names an element (see [`Self::named`]).
+    pub(crate) fn refs_mut(&mut self) -> Vec<&mut String> {
+        match self {
+            Self::WithDialog(inner, _) => inner.refs_mut(),
+            Self::Drag(a, b) => vec![a, b],
+            Self::Click(r)
+            | Self::Type(r, _)
+            | Self::Upload(r, _)
+            | Self::Select(r, _)
+            | Self::Hover(r)
+            | Self::Paste(Some(r), _)
+            | Self::ClickWith { at: At::Ref(r), .. } => vec![r],
+            Self::Scroll {
+                target: Some(r), ..
+            } => vec![r],
+            _ => Vec::new(),
+        }
+    }
+
+    /// Whether a target of it is a name in place of a ref.
+    pub(crate) fn named(&mut self) -> bool {
+        self.refs_mut().iter().any(|r| Name::of(r).is_some())
+    }
+
+    /// The roles it is meant for: a label and its field often have one name, as a search field
+    /// and its button do.
+    pub(crate) fn roles(&self) -> &'static [&'static str] {
+        match self {
+            Self::WithDialog(inner, _) => inner.roles(),
+            Self::Type(..) | Self::Paste(..) => &[
+                "textbox",
+                "searchbox",
+                "combobox",
+                "spinbutton",
+                "date",
+                "datetime",
+                "time",
+            ],
+            Self::Select(..) => &["combobox", "listbox"],
+            _ => &[],
+        }
+    }
+
     /// Decode both wire representations identically at the broker and in the page.
     pub(crate) fn from_wire(value: &serde_json::Value) -> Result<Self, String> {
         match value {
@@ -362,6 +405,75 @@ impl fmt::Display for Action {
     }
 }
 
+/// An element by the name the view shows, in place of its ref: `"Add to cart"`,
+/// `button "Pay"` or, where the target stands alone, `Add to cart`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct Name {
+    pub role: Option<String>,
+    pub name: String,
+}
+
+impl Name {
+    /// `None` for a ref.
+    pub(crate) fn of(target: &str) -> Option<Self> {
+        let target = target.trim();
+        if target.is_empty() || pageon_agent::refs::parse_ref(target).is_some() {
+            return None;
+        }
+        let quoted = |t: &str| {
+            let end = closing_quote(t)?;
+            (end + 1 == t.len()).then(|| unescaped(&t[1..end]))
+        };
+        let split = target.split_once(' ').filter(|(role, _)| is_role(role));
+        Some(match (quoted(target), split) {
+            (Some(name), _) => Self { role: None, name },
+            (None, Some((role, rest))) if quoted(rest.trim_start()).is_some() => Self {
+                role: Some(role.into()),
+                name: quoted(rest.trim_start()).unwrap_or_default(),
+            },
+            _ => Self {
+                role: None,
+                name: target.into(),
+            },
+        })
+    }
+}
+
+fn is_role(word: &str) -> bool {
+    !word.is_empty() && word.bytes().all(|b| b.is_ascii_lowercase())
+}
+
+/// Where the quote closes that `text` opens with.
+fn closing_quote(text: &str) -> Option<usize> {
+    let mut escaped = false;
+    for (i, c) in text.strip_prefix('"')?.char_indices() {
+        match c {
+            _ if escaped => escaped = false,
+            '\\' => escaped = true,
+            '"' => return Some(i + 1),
+            _ => {}
+        }
+    }
+    None
+}
+
+fn unescaped(text: &str) -> String {
+    serde_json::from_str(&format!("\"{text}\"")).unwrap_or_else(|_| text.into())
+}
+
+/// The target `text` starts with, a ref or a quoted name, and what follows.
+fn split_target(text: &str) -> (&str, &str) {
+    let text = text.trim_start();
+    let at = match text.split_once(' ') {
+        Some((role, rest)) if is_role(role) => text.len() - rest.trim_start().len(),
+        _ => 0,
+    };
+    if let Some(end) = closing_quote(&text[at..]) {
+        return (&text[..=at + end], &text[at + end + 1..]);
+    }
+    text.split_once(char::is_whitespace).unwrap_or((text, ""))
+}
+
 /// A viewport point as a target is written: `120,40`.
 pub(super) fn point(target: &str) -> Option<(f64, f64)> {
     let (x, y) = target.split_once(',')?;
@@ -392,7 +504,16 @@ impl FromStr for Action {
         let s = s.trim();
         let (verb, rest) = s.split_once(char::is_whitespace).unwrap_or((s, ""));
         let rest = rest.trim();
-        let (first, tail) = rest.split_once(char::is_whitespace).unwrap_or((rest, ""));
+        let verb = verb.to_ascii_lowercase();
+        let (first, tail) = match verb.as_str() {
+            "click" | "hover" | "type" | "paste" | "select" | "upload" | "drag" => {
+                split_target(rest)
+            }
+            _ => rest.split_once(char::is_whitespace).unwrap_or((rest, "")),
+        };
+        // `type "text"` is text for the focused element, `type "Name" "text"` for a field.
+        let focused = rest.starts_with('"')
+            && !matches!(tail.trim_start(), t if t.starts_with('"') || t.starts_with("secret://"));
         let unquote = |t: &str| {
             let t = t.trim();
             t.strip_prefix('"')
@@ -408,7 +529,7 @@ impl FromStr for Action {
             }
         };
         let point = || point(first);
-        Ok(match verb.to_ascii_lowercase().as_str() {
+        Ok(match verb.as_str() {
             "click" => {
                 let at = match point() {
                     Some((x, y)) => At::Point(x, y),
@@ -427,7 +548,7 @@ impl FromStr for Action {
                             for part in m.split('+') {
                                 mods = mods.with(part).ok_or_else(|| {
                                     format!(
-                                        "`click` takes left, middle, right, double, triple and modifiers (ctrl+shift), not {w:?}"
+                                        "`click` takes left, middle, right, double, triple and modifiers (ctrl+shift), not {w:?}; a name goes in quotes: click \"Add to cart\""
                                     )
                                 })?;
                             }
@@ -451,10 +572,10 @@ impl FromStr for Action {
                 None => Self::Hover(need("a ref, e.g. `hover e5`")?),
             },
             // `type "text"`: into the focused element.
-            "type" if rest.starts_with('"') => Self::TypeFocused(unquote(rest)),
+            "type" if focused => Self::TypeFocused(unquote(rest)),
             "type" => Self::Type(need("a ref and text, e.g. `type e3 hello`")?, unquote(tail)),
             // `paste "text"`: into the focused element.
-            "paste" if rest.starts_with('"') => Self::Paste(None, unquote(rest)),
+            "paste" if focused => Self::Paste(None, unquote(rest)),
             "paste" => Self::Paste(
                 Some(need("a ref and text, e.g. `paste e3 hello`")?),
                 unquote(tail),
@@ -475,8 +596,8 @@ impl FromStr for Action {
             "drag" => {
                 let help =
                     "`drag` needs two refs: the element and where to drop it, e.g. `drag e3 e7`";
-                let to = tail.trim();
-                if first.is_empty() || to.is_empty() || to.contains(char::is_whitespace) {
+                let (to, more) = split_target(tail);
+                if first.is_empty() || to.is_empty() || !more.trim().is_empty() {
                     return Err(help.into());
                 }
                 Self::Drag(first.to_string(), to.to_string())
@@ -605,6 +726,10 @@ pub(super) fn key_sequence(spec: &str) -> Result<Vec<(pageon_js::Mods, String)>,
 /// `down`, `down 300`, `by 120,-40`, `e12`, `e5 down [PX]`.
 pub(super) fn parse_scroll(rest: &str) -> Result<Action, String> {
     const HELP: &str = "`scroll` needs a direction, a ref or both: `scroll down`, `scroll down 300`, `scroll by 0,300`, `scroll e12`, `scroll e5 down`";
+    let (name, rest) = match split_target(rest) {
+        (name, more) if name.ends_with('"') => (Some(name), more),
+        _ => (None, rest),
+    };
     let words: Vec<&str> = rest.split_whitespace().collect();
     let is_ref = |w: &str| Direction::parse(w).is_none() && w != "by";
     // A viewport point (`scroll 640,380 down 300`): the wheel turns there.
@@ -618,6 +743,7 @@ pub(super) fn parse_scroll(rest: &str) -> Result<Action, String> {
         _ => (None, words.as_slice()),
     };
     let (target, words) = match words.split_first() {
+        _ if name.is_some() => (name.map(str::to_string), words),
         Some((w, more)) if point.is_none() && is_ref(w) => (Some((*w).to_string()), more),
         _ => (None, words),
     };

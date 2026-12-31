@@ -1,5 +1,6 @@
 import { homedir } from "node:os";
 import { inspect } from "node:util";
+import type { Json } from "./pipe.ts";
 import type { Duration } from "./types.ts";
 
 /**
@@ -133,8 +134,35 @@ function localOrigin(target: string): string {
 const path = (p: string): string => (p === "~" || p.startsWith("~/") ? homedir() + p.slice(1) : p);
 const many = (paths: string | string[] = []): string[] => [paths].flat().map(path);
 
+// Complete by its type. Node runs TypeScript without checking it.
+const KNOWN: Record<keyof BrowserOptions, true> = {
+  local: true, origins: true, readOrigins: true, allowWrites: true, privateNetwork: true, allowFiles: true,
+  secrets: true, files: true, approve: true, ui: true, guard: true, convert: true, crossSiteWrites: true,
+  block: true, plugins: true, dialogs: true, viewport: true, budget: true, detail: true, timeout: true,
+  maxBytes: true, state: true, saveState: true, stateDir: true, signIns: true, passkeys: true,
+  record: true, replay: true, profile: true, platform: true, identity: true, signatureTag: true,
+  robots: true, proxy: true, downloads: true, crawlDir: true, crawlIdentity: true, maxRequests: true,
+  maxPayloadBytes: true, allowJavascriptExec: true, sandbox: true, stderr: true, binary: true,
+};
+
+/**
+ * `args` with the options that a method did not take, so that pageon refuses a misspelt one
+ * and names those there are.
+ */
+export function given(args: Json, options: object = {}): Json {
+  const all = { ...args };
+  for (const [name, value] of Object.entries(options)) {
+    const key = name.replace(/[A-Z]/g, (c) => `_${c.toLowerCase()}`);
+    if (name !== "signal" && !(key in all)) all[key] = value;
+  }
+  return all;
+}
+
 /** The arguments and the environment of `pageon mcp`. */
 export function startWith(options: BrowserOptions): { args: string[]; env: NodeJS.ProcessEnv } {
+  for (const name of Object.keys(options)) {
+    if (!Object.hasOwn(KNOWN, name)) throw new TypeError(`Browser has no option ${JSON.stringify(name)}`);
+  }
   let { origins, privateNetwork = false } = options;
   const { readOrigins, allowWrites, sandbox = true } = options;
   if (!sandbox && (options.maxRequests !== undefined || options.maxPayloadBytes !== undefined)) {

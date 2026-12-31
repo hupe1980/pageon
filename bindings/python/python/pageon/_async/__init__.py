@@ -403,9 +403,12 @@ def _error(result: Json) -> PageonError:
     if any(not c.get("ok") for c in checks):
         return ExpectationError(text_of(result), checks, content.get("receipt"))
     e = content.get("error", {})
+    message = e.get("message", text_of(result))
+    if e.get("kind") == "bad_arguments":  # it names the tool, which is none of the caller's
+        message = message.partition(": ")[2]
     return ActionError(
         e.get("kind", "engine"),
-        e.get("message", text_of(result)),
+        message,
         e.get("guidance", ""),
         content.get("receipt"),
         content.get("sandbox_stop"),
@@ -614,11 +617,20 @@ class AsyncTab:
     async def _call(self, tool: str, args: Json, on_progress: OnProgress | None = None) -> Json:
         return await self._b._call(tool, args, on_progress, tab=self)
 
-    async def observe(self, full: bool = False, detail: Literal["full", "compact"] | None = None) -> str:
-        """The full page on the first call, then changes since the last observation (``full=True``: the whole page).
+    async def observe(
+        self,
+        full: bool = False,
+        detail: Literal["full", "compact"] | None = None,
+        *,
+        ref: str | None = None,
+    ) -> str:
+        """The full page on the first call, then changes since the last observation (``full=True``:
+        the whole page). ``ref`` reads one part of the page: a ref or a name.
 
         ``detail="compact"`` leaves text runs out of this and later views; ``"full"`` brings
         them back."""
+        if ref is not None:
+            return text_of(await self._call("browser_observe", {"ref": ref}))
         args: Json = {"full": full or not self._observed}
         if detail is not None:
             args["detail"] = detail
@@ -640,8 +652,9 @@ class AsyncTab:
         return await self._act("browser_act", {"steps": _strings(steps)}, expect)
 
     async def click(self, ref: str, expect: str | Sequence[str] = (), dialog: str | None = None) -> Outcome:
-        """Click the element ``ref`` names in the latest observation (``e7``). ``expect`` lists what
-        must be true afterwards (``see "Thanks"``, ``url /done``); ``dialog`` answers a dialog."""
+        """Click the element ``ref`` names in the latest observation (``e7``), or the one with
+        that name (``"Add to cart"``, ``button "Pay"``). ``expect`` lists what must be true afterwards
+        (``see "Thanks"``, ``url /done``); ``dialog`` answers a dialog."""
         return await self._act("browser_click", {"ref": ref}, expect, dialog)
 
     async def type(
@@ -680,7 +693,8 @@ class AsyncTab:
         expect: str | Sequence[str] = (),
         dialog: str | None = None,
     ) -> Outcome:
-        """Choose options of a ``<select>``; on any other element, select that text in it."""
+        """Choose options by label in a dropdown or a list, also one the page made itself; on any
+        other element, select that text in it."""
         return await self._act("browser_select", {"ref": ref, "values": list(values)}, expect, dialog)
 
     async def paste(
@@ -814,32 +828,37 @@ class AsyncTab:
 
     async def view(
         self,
-        kind: Literal["markdown", "text", "requests", "errors", "console"] = "markdown",
+        kind: Literal["text", "requests", "errors", "console"],
+        *,
+        from_: int = 0,
+    ) -> str:
+        """The text of the page, in parts as with :meth:`markdown`, or its requests, errors or
+        console."""
+        if from_ and kind != "text":
+            raise ValueError("from_ applies to text")
+        return await self._view({"kind": kind, "from": from_} if from_ else {"kind": kind})
+
+    async def markdown(
+        self,
         *,
         from_: int = 0,
         links: bool = False,
         whole_page: bool = False,
         hidden: bool = False,
     ) -> str:
-        """Read the page as Markdown or text, or its requests, errors or console.
+        """The main content as Markdown, in parts when it is longer than ``Browser(budget=…)``: the
+        last line of a part names the ``from_`` of the next. A line at the end counts what it left
+        out.
 
-        A text longer than ``Browser(budget=…)`` comes in parts: the last line of a part names
-        the ``from_`` of the next. Markdown holds the main content; a line at the end counts what
-        it left out.
         ``links=True`` adds the links' URLs. ``whole_page=True`` reads navigation, header,
         footer and asides too. ``hidden=True`` goes on, after the mark ``@hidden``, with
         what the page holds but does not show; injected instructions hide there.
         """
-        args: Json = {"kind": kind}
-        if from_:
-            if kind not in ("markdown", "text"):
-                raise ValueError("from_ applies to markdown and text")
-            args["from"] = from_
-        for name, on in (("links", links), ("whole_page", whole_page), ("hidden", hidden)):
-            if on and kind != "markdown":
-                raise ValueError(f"{name} applies to markdown")
-            if on:
-                args[name] = True
+        return await self._view(
+            {"kind": "markdown", "from": from_, "links": links, "whole_page": whole_page, "hidden": hidden}
+        )
+
+    async def _view(self, args: Json) -> str:
         # The raw view: the reply text wraps it in page-data markers for models.
         return str((await self._call("browser_view", args))["structuredContent"]["view"])
 

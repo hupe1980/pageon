@@ -753,7 +753,8 @@ fn fetch_now(
         .unwrap_or_default()
         .trim()
         .to_ascii_lowercase();
-    let kind = crate::documents::Kind::of(&essence, url.path()).or_else(|| {
+    let name = start.preloaded.map_or(url.path(), |d| d.filename.as_str());
+    let kind = crate::documents::Kind::of(&essence, name).or_else(|| {
         // A document served as a generic download (raw file hosts do this) is still that
         // document: its own bytes say so.
         if !matches!(
@@ -777,12 +778,18 @@ fn fetch_now(
             .to_ascii_lowercase()
             .starts_with("attachment")
     });
-    // Markdown without a charset is UTF-8 (as `llms.txt` and READMEs are written).
-    let charset = encoding::charset_param(&content_type).or(matches!(
-        kind,
-        Some(crate::documents::Kind::Markdown | crate::documents::Kind::Captions)
-    )
-    .then_some("utf-8"));
+    // Markdown and data without a charset are UTF-8 (as `llms.txt`, READMEs and JSON are
+    // written); plain text is what a browser takes it for.
+    let charset = encoding::charset_param(&content_type)
+        .or(matches!(
+            kind,
+            Some(crate::documents::Kind::Markdown | crate::documents::Kind::Captions)
+        )
+        .then_some("utf-8"))
+        .or(
+            (kind == Some(crate::documents::Kind::Text) && essence != "text/plain")
+                .then_some("utf-8"),
+        );
     // A document read as a page: its HTML, what it was read from and its page count.
     let converted = match kind {
         Some(k) if !attachment && !html => convert(k, &response.body, charset).map(|(h, pages)| {

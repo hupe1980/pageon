@@ -67,7 +67,8 @@ lives.",
     (
         "browser_click",
         "Act with browser_click, browser_type, browser_select, browser_press, \
-browser_drag. Each action replies with what happened (navigation, dialogs, errors) and then what \
+browser_drag. In place of a ref, the exact name that one element has works too: \"Add to cart\", \
+button \"Pay\". Each action replies with what happened (navigation, dialogs, errors) and then what \
 changed.",
     ),
     (

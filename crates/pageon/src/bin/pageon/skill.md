@@ -16,6 +16,7 @@ On exit 6, stop and inspect `refusal.kind`. For a challenge, ask a person before
 ```sh
 pageon open https://example.com      # starts the session, prints the page view
 pageon click e5                      # act on a ref from the view
+pageon click "Add to cart"           # or on the exact name that one element has
 pageon type e3 "ada@example.com"     # replaces the field's text; --submit presses Enter
 pageon do 'type e3 "Ada"' 'select e4 Germany' 'click e5'   # several steps, one reply
 pageon find "sign in"                # search the whole page for elements
@@ -56,12 +57,12 @@ A failed first open ends its session. A refused replacement leaves the current t
 | `usage` | Check remaining capacity without taking a step |
 | `click REF`, `hover REF`, `drag REF TO` | Pointer actions |
 | `type REF TEXT [--submit]`, `paste TEXT [--ref REF]`, `press KEY` | Keyboard (Enter, Tab, Escape, ArrowDown, …) |
-| `select REF VALUE…` | Choose options of a select |
+| `select REF VALUE…` | Choose options by label in any dropdown or list |
 | `scroll [down\|up] [--ref REF]`, `wait MS`, `back`, `forward` | Move around |
 | `do STEP…` | Up to 16 steps in one call, e.g. a whole form. Ends early at a failure, a refused request, an invalid form or a new page, and says what did not run. `do "resize 390x844"` shows the page in a phone's window |
 | `observe` | Changes since the last view. `--full` returns the current budgeted view |
 | `view [ax\|markdown\|text\|data\|requests\|errors\|console]` | Read the page in the requested format |
-| `find WORDS… [--limit N]` | Elements by role, name, value or nearby text |
+| `find WORDS… [--limit N]` | Elements by role, name, value or nearby text, and plain text |
 | `screenshot FILE.png [--marks] [--ref REF] [--region X0,Y0,X1,Y1]` | Pixels; `--marks` labels elements with refs; a part says how its points become click points. Take one when the view header says `pixels:N%` |
 | `tabs [new URL\|select tN\|close]` | Several pages |
 | `reset [STEP]` | Rebuild an earlier step exactly; nothing is sent again |

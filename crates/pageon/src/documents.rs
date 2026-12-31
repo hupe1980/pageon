@@ -23,6 +23,55 @@ pub(crate) enum Kind {
     Captions,
 }
 
+/// What pageon reads as a page.
+pub(crate) const READS: &str =
+    "HTML, PDF, Word (.docx), Markdown, captions, JSON, CSV, XML and other text";
+
+/// Text that is data or code, by its MIME essence.
+fn is_text(essence: &str) -> bool {
+    essence.starts_with("text/")
+        || essence.ends_with("+json")
+        || (essence.ends_with("+xml") && !essence.starts_with("image/"))
+        || matches!(
+            essence.strip_prefix("application/"),
+            Some(
+                "json"
+                    | "x-ndjson"
+                    | "ndjson"
+                    | "jsonl"
+                    | "xml"
+                    | "yaml"
+                    | "x-yaml"
+                    | "toml"
+                    | "csv"
+                    | "javascript"
+                    | "x-javascript"
+                    | "sql"
+            )
+        )
+}
+
+/// Whether a file served as a generic download is text by its name.
+fn is_text_name(name: &str) -> bool {
+    name.rsplit_once('.').is_some_and(|(_, ext)| {
+        matches!(
+            ext,
+            "csv"
+                | "tsv"
+                | "json"
+                | "jsonl"
+                | "ndjson"
+                | "xml"
+                | "yaml"
+                | "yml"
+                | "toml"
+                | "txt"
+                | "log"
+                | "sql"
+        )
+    })
+}
+
 impl Kind {
     /// The kind of a response by its MIME essence and URL path (`None`: not readable).
     pub(crate) fn of(essence: &str, path: &str) -> Option<Self> {
@@ -43,8 +92,9 @@ impl Kind {
             "text/markdown" | "text/x-markdown" => Self::Markdown,
             "text/vtt" | "application/x-subrip" | "text/srt" => Self::Captions,
             "text/plain" | "application/octet-stream" if captions_name => Self::Captions,
-            "text/plain" if markdown_name => Self::Markdown,
-            "text/plain" => Self::Text,
+            "text/plain" | "application/octet-stream" if markdown_name => Self::Markdown,
+            "application/octet-stream" | "binary/octet-stream" if is_text_name(&name) => Self::Text,
+            e if is_text(e) => Self::Text,
             _ => return None,
         })
     }
@@ -344,6 +394,17 @@ mod tests {
         assert_eq!(Kind::of("text/plain", "/notes.txt"), Some(Kind::Text));
         assert_eq!(Kind::of("text/markdown", "/x"), Some(Kind::Markdown));
         assert_eq!(Kind::of("image/png", "/x.png"), None);
+        for (essence, path) in [
+            ("text/csv", "/x"),
+            ("application/json", "/x"),
+            ("application/ld+json", "/x"),
+            ("application/atom+xml", "/feed"),
+            ("application/octet-stream", "/data.CSV"),
+        ] {
+            assert_eq!(Kind::of(essence, path), Some(Kind::Text), "{essence}");
+        }
+        assert_eq!(Kind::of("image/svg+xml", "/x.svg"), None);
+        assert_eq!(Kind::of("application/octet-stream", "/x.zip"), None);
     }
 
     #[test]

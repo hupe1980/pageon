@@ -48,9 +48,12 @@ impl<'s, E: Env> Tab<'s, E> {
 
     pub(super) fn act_inner(
         &mut self,
-        action: Action,
+        mut action: Action,
         person: bool,
     ) -> Result<Outcome, ActionError> {
+        if !person {
+            self.name_targets(&mut action)?;
+        }
         let env = self.session.env();
         pageon_js::within(env, || self.act_now(action, person))
     }
@@ -248,8 +251,9 @@ impl<'s, E: Env> Tab<'s, E> {
                     self.downloads.truncate(before);
                     out.downloads.clear();
                     return Err(ActionError::Unsupported(format!(
-                        "{handle} ({}) cannot be read as a page; pageon reads HTML, PDF, Word (.docx), Markdown and plain text",
-                        d.content_type
+                        "{handle} ({}) cannot be read as a page; pageon reads {}",
+                        d.content_type,
+                        crate::documents::READS
                     )));
                 }
                 Ok(())
@@ -651,6 +655,7 @@ impl<'s, E: Env> Tab<'s, E> {
                 self.after(frame, &live, errors, out)
             }
             Action::Upload(r, names) => self.upload(r, names, out),
+            Action::Select(r, values) if self.opens_a_list(r) => self.choose(r, values, out),
             Action::Click(r) | Action::Hover(r) | Action::Type(r, _) | Action::Select(r, _) => {
                 // As a person does: bring it into view first, then act where it is now.
                 let (frame, node, point) = self.aim(r, action, out)?;
@@ -744,6 +749,145 @@ impl<'s, E: Env> Tab<'s, E> {
                 self.after(frame, &live, errors, out)
             }
         }
+    }
+
+    /// Whether `r` is a dropdown or a list that a page made itself, not a `<select>`.
+    /// A menu is none: its items are commands, which are clicked (and which a plugin that
+    /// watches clicks sees).
+    fn opens_a_list(&mut self, r: &str) -> bool {
+        let Ok((frame, node)) = self.locate(r) else {
+            return false;
+        };
+        let line = self.line_of(r);
+        self.frame_document(frame)
+            .and_then(|d| {
+                d.dom().get(node).map(|n| {
+                    (
+                        n.is_html("select"),
+                        n.attr("aria-haspopup").map(str::to_owned),
+                    )
+                })
+            })
+            .is_some_and(|(native, popup)| {
+                let role = line.split(' ').next().unwrap_or_default();
+                let made = matches!(role, "combobox" | "listbox")
+                    || popup.is_some_and(|p| matches!(p.as_str(), "listbox" | "tree"));
+                !native && made
+            })
+    }
+
+    /// The line of `r` in the view of the page as it is now.
+    fn line_of(&mut self, r: &str) -> String {
+        let capture = self.doc.capture();
+        let all = self.episode.elements(&capture);
+        let line = all.into_iter().find(|e| e.reference == r).map(|e| e.line);
+        line.unwrap_or_default()
+    }
+
+    /// Chooses in a list that a page made itself, as a person does: open it, type to narrow it
+    /// when it does not show the option, and click the option.
+    fn choose(&mut self, r: &str, values: &[String], out: &mut Outcome) -> Result<(), ActionError> {
+        for value in values {
+            let mut options = self.list_options(r);
+            if !self.shows_its_list(r) {
+                self.run(&Action::Click(r.into()), out)?;
+                options = self.list_options(r);
+            }
+            let wanted = crate::verify::normal(value);
+            let named = |options: &[(String, String)]| -> Vec<String> {
+                let same = options
+                    .iter()
+                    .filter(|(_, n)| crate::verify::normal(n) == wanted);
+                same.map(|(r, _)| r.clone()).collect()
+            };
+            let mut found = named(&options);
+            if found.is_empty() && self.takes_typing(r) {
+                self.run(&Action::Type(r.into(), value.clone()), out)?;
+                let narrowed = self.list_options(r);
+                found = named(&narrowed);
+                if !narrowed.is_empty() {
+                    options = narrowed;
+                }
+            }
+            match found.as_slice() {
+                [one] => self.run(&Action::Click(one.clone()), out)?,
+                [] => {
+                    return Err(ActionError::NoSuchOption {
+                        target: r.into(),
+                        missing: vec![value.clone()],
+                        available: options.into_iter().map(|(_, n)| self.redact(n)).collect(),
+                    });
+                }
+                _ => {
+                    return Err(ActionError::AmbiguousName {
+                        target: value.clone(),
+                        choices: found,
+                    });
+                }
+            }
+            if out.navigated.is_some() {
+                break;
+            }
+        }
+        Ok(())
+    }
+
+    /// Whether the list of `r` is open, or `r` is the list.
+    fn shows_its_list(&mut self, r: &str) -> bool {
+        if self.line_of(r).starts_with("listbox ") {
+            return true;
+        }
+        let Ok((frame, node)) = self.locate(r) else {
+            return false;
+        };
+        self.frame_document(frame).is_some_and(|d| {
+            let n = d.dom().get(node);
+            n.is_some_and(|n| n.attr("aria-expanded") == Some("true"))
+        })
+    }
+
+    fn takes_typing(&mut self, r: &str) -> bool {
+        let Ok((frame, node)) = self.locate(r) else {
+            return false;
+        };
+        self.live(frame)
+            .is_ok_and(|l| l.engine.borrow_mut().takes_text(l.realm, node))
+    }
+
+    /// The refs and names of the options that `r` shows now: those in it or in the list it
+    /// names, else every option in its document.
+    fn list_options(&mut self, r: &str) -> Vec<(String, String)> {
+        let Ok((frame, node)) = self.locate(r) else {
+            return Vec::new();
+        };
+        let capture = self.doc.capture();
+        let all = self.episode.elements(&capture);
+        let options: Vec<_> = all
+            .into_iter()
+            .filter_map(|e| {
+                let (role, r, name) = crate::workflow::element(&e.line)?;
+                let option = matches!(role.as_str(), "option" | "treeitem");
+                let (at, id) = self.doc.node_for(&e.target).filter(|_| option)?;
+                (at == frame).then_some((id, r, name))
+            })
+            .collect();
+        let Some(doc) = self.frame_document(frame) else {
+            return Vec::new();
+        };
+        let dom = doc.dom();
+        let ids = dom
+            .get(node)
+            .and_then(|n| n.attr("aria-controls").or(n.attr("aria-owns")));
+        let mut lists: Vec<_> = ids
+            .unwrap_or_default()
+            .split_whitespace()
+            .filter_map(|id| dom.find_by_id(dom.root(), id))
+            .collect();
+        lists.push(node);
+        let inside = |id| dom.ancestors(id).any(|a| lists.contains(&a));
+        let own = options.iter().any(|(id, ..)| inside(*id));
+        let kept = options.iter().filter(|(id, ..)| !own || inside(*id));
+        kept.map(|(_, r, n)| (r.clone(), n.clone())).collect()
     }
 
     /// `eval EXPR`: evaluated in the main document's isolated world `pageon-exec` (its DOM,

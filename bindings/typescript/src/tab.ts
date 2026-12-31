@@ -1,6 +1,6 @@
 import type { Browser } from "./browser.ts";
 import type { Extracted, Fields, Schema } from "./extract.ts";
-import { seconds } from "./options.ts";
+import { given, seconds } from "./options.ts";
 import type { Json } from "./pipe.ts";
 import { Lookahead, Outcome, Screenshot, saveNew, textOf } from "./results.ts";
 import type { Duration, PageData } from "./types.ts";
@@ -39,7 +39,7 @@ export class Tab {
   ) {
     this.browser = browser;
     this.id = id;
-    this.#run = run;
+    this.#run = (tool, args, options, onUrl) => run(tool, given(args, options), options, onUrl);
     this.#download = download;
   }
 
@@ -57,9 +57,13 @@ export class Tab {
 
   /**
    * The whole page on the first call, then what changed since (`full`: the whole page again).
+   * `ref` reads one part of the page: a ref or a name.
    * `detail: "compact"` leaves text runs out of this and later views, `"full"` brings them back.
    */
-  async observe(options: CallOptions & { full?: boolean; detail?: "full" | "compact" } = {}): Promise<string> {
+  async observe(
+    options: CallOptions & ({ full?: boolean; detail?: "full" | "compact"; ref?: never } | { ref: string }) = {},
+  ): Promise<string> {
+    if (options.ref !== undefined) return textOf(await this.#run("browser_observe", { ref: options.ref }, options));
     const { full = false, detail } = options;
     const text = textOf(await this.#run("browser_observe", { full: full || !this.#observed, detail }, options));
     this.#observed = true;
@@ -81,7 +85,10 @@ export class Tab {
     return this.#act("browser_act", { steps }, options);
   }
 
-  /** Clicks the element that `ref` names in the last observation (`e7`). */
+  /**
+   * Clicks the element that `ref` names in the last observation (`e7`), or the one with that
+   * name (`"Add to cart"`, `button "Pay"`).
+   */
   click(ref: string, options?: ActionOptions): Promise<Outcome> {
     return this.#act("browser_click", { ref }, options);
   }
@@ -110,7 +117,10 @@ export class Tab {
     return this.#act("browser_press", { key }, options);
   }
 
-  /** Chooses options of a `<select>`; on any other element, selects that text in it. */
+  /**
+   * Chooses options by label in a dropdown or a list, also one the page made itself; on any other
+   * element, selects that text in it.
+   */
   select(ref: string, values: string | string[], options?: ActionOptions): Promise<Outcome> {
     return this.#act("browser_select", { ref, values: [values].flat() }, options);
   }
@@ -280,10 +290,10 @@ export class Tab {
     reason: string,
     options: CallOptions & { timeout?: Duration; onUrl?: (url: string) => unknown } = {},
   ): Promise<Outcome> {
-    const { timeout = "10m", onUrl } = options;
+    const { timeout = "10m", onUrl, ...rest } = options;
     const show = onUrl ?? ((url) => console.error(`pageon needs you (${JSON.stringify(reason)}): open ${url}`));
     return new Outcome(
-      await this.#run("browser_takeover", { reason, timeout_s: seconds(timeout) }, options, show),
+      await this.#run("browser_takeover", { reason, timeout_s: seconds(timeout) }, rest, show),
     );
   }
 

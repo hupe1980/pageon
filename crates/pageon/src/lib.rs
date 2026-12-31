@@ -429,6 +429,13 @@ pub enum Read {
     },
     /// One element's line, by ref.
     Line(String),
+    /// The ref of the one element with a name, given in place of a ref.
+    Named {
+        /// `"Add to cart"` or `button "Pay"`.
+        target: String,
+        /// The roles to prefer when several have it.
+        roles: Vec<String>,
+    },
     /// What is at a viewport point.
     At(f64, f64),
     /// The page as Markdown within a budget.

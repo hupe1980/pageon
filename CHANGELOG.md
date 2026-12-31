@@ -14,11 +14,19 @@ All notable changes to this project are documented here. The format follows
 - Structured replies (`pageon mcp --structured`, Python and TypeScript `outcome.data`) give a download's `size` in place of its `bytes`.
 - A state directory that belongs to another user is refused.
 - Rust: `Download` has a `path`.
+- Python: `tab.markdown(…)` replaces `tab.view("markdown", …)`, and `tab.view(kind)` needs its kind.
+- TypeScript refuses an option it does not know.
+- `find` lists elements that match only some of the words only when nothing matches them all.
 
 ### Added
 
 - `--downloads DIR` (Python and TypeScript `downloads`) saves what pages download, and the outcome names each file. `pageon save download:1 [PATH]` and `tab.save("download:1", path)` write a single one. No file is ever replaced.
 - Python and TypeScript: `outcome.downloads`.
+- Actions take an element's exact name in place of a ref: `click "Add to cart"`, `click button "Pay"`. A name that no element or more than one has is an error with the candidates.
+- `select` chooses in dropdowns and lists that a page made itself.
+- `pageon observe REF`, `browser_observe {"ref"}` and `observe(ref=…)` read one part of the page.
+- `find` finds plain text, with its heading and the next ref.
+- CSV, JSON, XML, YAML and other text are read as pages.
 
 ### Changed
 

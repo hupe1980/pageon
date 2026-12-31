@@ -278,6 +278,9 @@ impl<'s, E: Env> Tab<'s, E> {
     /// A read with the agent's refs (see [`crate::Read`]), redacted; a ref the episode no
     /// longer knows is a stale or unknown ref.
     pub fn read(&mut self, read: &crate::Read) -> Result<String, ActionError> {
+        if matches!(read, crate::Read::Named { .. }) {
+            self.catch_up();
+        }
         let capture = self.doc.capture();
         let text = match read {
             crate::Read::Page {
@@ -285,17 +288,24 @@ impl<'s, E: Env> Tab<'s, E> {
                 depth,
                 root,
                 budget,
-            } => self
-                .episode
-                .read(&capture, *filter, *depth, root.as_deref(), *budget)
-                .map_err(|e| {
-                    let r = root.clone().unwrap_or_default();
-                    match e {
-                        RefError::Unknown => ActionError::UnknownRef(r),
-                        RefError::Ambiguous { .. } => ActionError::AmbiguousRef(r, String::new()),
-                        _ => ActionError::StaleRef(r),
-                    }
-                })?,
+            } => {
+                let root = match root {
+                    Some(r) => Some(self.by_name(&capture, r, &[])?),
+                    None => None,
+                };
+                self.episode
+                    .read(&capture, *filter, *depth, root.as_deref(), *budget)
+                    .map_err(|e| {
+                        let r = root.clone().unwrap_or_default();
+                        match e {
+                            RefError::Unknown => ActionError::UnknownRef(r),
+                            RefError::Ambiguous { .. } => {
+                                ActionError::AmbiguousRef(r, String::new())
+                            }
+                            _ => ActionError::StaleRef(r),
+                        }
+                    })?
+            }
             crate::Read::FindUnder {
                 query,
                 limit,
@@ -320,6 +330,7 @@ impl<'s, E: Env> Tab<'s, E> {
                     }
                 }
             }
+            crate::Read::Named { target, roles } => self.by_name(&capture, target, roles)?,
             crate::Read::At(x, y) => self.describe_at(*x, *y),
             crate::Read::Markdown { budget, options } => {
                 // Reconcile inserted and removed links without advancing the observation.

@@ -119,6 +119,18 @@ pub(super) fn call_tool(
                     })?;
                 b.set_detail(detail);
             }
+            if let Some(r) = args.get("ref").and_then(Value::as_str) {
+                let part = crate::Read::Page {
+                    filter: pageon_agent::Filter::All,
+                    depth: u32::MAX,
+                    root: Some(r.to_string()),
+                    budget: b.budget(),
+                };
+                return Ok(match b.read(part) {
+                    Ok(obs) => text_result(obs.clone(), json!({"observation": obs})),
+                    Err(e) => tool_error(e.kind(), e.to_string(), e.guidance_for(surface)),
+                });
+            }
             return Ok(match b.observe(full) {
                 Ok(obs) => text_result(obs.clone(), json!({"observation": obs})),
                 Err(e) => tool_error("no_page", e, Fix::Open.render(surface)),

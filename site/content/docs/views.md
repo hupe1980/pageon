@@ -139,17 +139,28 @@ heading, alert, status line and frame, and leaves out text runs; the header ends
 `detail:compact`. It saves the most on text-heavy pages such as documentation; read
 the text with the `markdown` view when you need it.
 
+## One part of the page
+
+`pageon observe e5` shows only what is in `e5`: a table, a form, a card. A name works too
+([targets](@/docs/actions.md#targets)). In MCP it is `browser_observe {"ref": "e5"}`, in Python
+`tab.observe(ref="e5")`, in TypeScript `tab.observe({ ref: "e5" })`.
+
 ## Finding elements
 
-Use `pageon find "delete bob"` to search the whole page, including controls omitted from the current view. With two Delete buttons under separate headings, you might see this result.
+Use `pageon find "delete bob"` to search the whole page: controls, also those omitted from the current view, and text. With two Delete buttons under separate headings, you might see this result.
 
 ```text
-find "delete bob": 0 named by all words, 1 with the text around them, 1 with some; the best 2
+find "delete bob": 0 named by all words, 1 with the text around them, 1 with some (not listed)
 button e19 "Delete" (2 of 2, under "Bob")
-button e14 "Delete" (1 of 2, under "Ada")
 ```
 
-The counts are separate. Elements named by every word come first, then elements that need the text around them to match every word: their table row, list item or article, otherwise their labelled group and the line before them, and the nearest heading. A button in a table shows its row: `(2 of 3, in "Bob bob@x.test")`. Ties favor words on the control itself, exact matches, then controls in view and finally page order.
+The counts are separate. Elements named by every word come first, then elements that need the text around them to match every word: their table row, list item or article, otherwise their labelled group and the line before them, and the nearest heading. A button in a table shows its row: `(2 of 3, in "Bob bob@x.test")`. Ties favor words on the control itself, exact matches, then controls in view and finally page order. Elements that match only some of the words are listed only when nothing matches them all.
+
+Text that is no control is found when it holds every word, with its heading and the next ref:
+
+```text
+text "Delivery on Friday" under:"Shipping" before:e12
+```
 
 - Numbers match whole numbers. `7` finds Product 7 and skips Product 70.
 - Search ignores common English filler words. Three or more letters can match a word prefix. Han, kana and Thai queries can also match within a word.

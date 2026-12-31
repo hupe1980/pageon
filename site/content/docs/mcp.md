@@ -115,7 +115,7 @@ the server configuration. See [network access](@/docs/security.md#the-private-ne
 
 Call `browser_tabs` with `{"action":"list"}` to read the permissions. The agent's live writes need an explicit origin and an approver or guard; a page's own writes before the agent acts on its site are [sent](@/docs/security.md#page-writes). The first view of a site says in its last line where writes are limited, for example `@writes to this site are held (POST and the like; links and GET forms work)`.
 
-`browser_find {"query":"product 7"}` counts elements named by all the words apart from those that match only with the text around them (table row, list item, heading), and from partial matches. Check the first result and its flags before acting. Use [section search](@/docs/views.md#search-one-section) to narrow the results.
+`browser_find {"query":"product 7"}` counts elements named by all the words apart from those that match only with the text around them (table row, list item, heading), and from partial matches, which it lists only when nothing matches them all. It finds text that is no control too. Check the first result and its flags before acting. Use [section search](@/docs/views.md#search-one-section) to narrow the results.
 
 Call `browser_view` with `{"kind":"markdown"}` to read. The reply text sits between `<page-data origin="…" id="…">` markers with a random id ([content boundaries](@/docs/security.md#what-the-model-sees)). For `[Guide][e7]`, call `browser_click` with `{"ref":"e7"}` in the same tab. To inspect destinations, use `{"kind":"markdown","links":true}`. Other view kinds reject the `links` field.
 

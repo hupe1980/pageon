@@ -171,6 +171,25 @@ test("a wrong option is told by pageon", async () => {
   await browser.close();
 });
 
+test("an option that does not exist is refused", async () => {
+  assert.throws(() => new Browser({ timout: "3s" } as object), /no option "timout"/);
+  await using browser = new Browser({ local: origin });
+  const tab = await browser.open(origin);
+  const wrong = { timeout: 3 } as object;
+  for (const call of [() => tab.click("e1", wrong), () => tab.markdown(wrong), () => tab.find("x", wrong)]) {
+    await assert.rejects(call, { kind: "bad_arguments", message: /^unknown argument "timeout"; it takes / });
+  }
+  await assert.rejects(browser.newTab(origin, wrong), /unknown argument "timeout"/);
+});
+
+test("a name does for a ref", async () => {
+  await using browser = new Browser({ local: origin });
+  const tab = await browser.open(origin);
+  assert.match(await tab.observe({ ref: "Save" }), /"Save"/);
+  assert.equal((await tab.click("Invoice")).downloads.length, 1);
+  await assert.rejects(tab.click("Invoices"), { kind: "no_such_name" });
+});
+
 test("a program that forgets to close the browser ends, and the browser with it", async () => {
   const program = `
     import { Browser } from "./src/index.ts";
