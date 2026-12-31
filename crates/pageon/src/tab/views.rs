@@ -240,19 +240,14 @@ impl<'s, E: Env> Tab<'s, E> {
         self.observed += 1;
         let capture = self.doc.capture();
         let mut text = self.episode.observe(&capture);
-        // Declared tools rank above elements: listed when the set is new or changed.
+        // Declared tools rank above elements: all of them on a new page, then what changed.
+        let nav = self.doc.nav;
         let tools = self.tool_lines();
-        if self.tools_seen.as_deref() != Some(tools.as_str()) {
-            let shown = if tools.is_empty() {
-                (self.tools_seen.is_some())
-                    .then(|| "tools: none (the page unregistered them)".to_string())
-            } else {
-                Some(tools.clone())
-            };
-            self.tools_seen = Some(tools);
-            if let Some(lines) = shown {
-                text = format!("{lines}\n{text}");
-            }
+        let before = self.tools_seen.take().filter(|(n, _)| *n == nav);
+        let news = tools::tool_news(before.as_ref().map(|(_, t)| t.as_slice()), &tools);
+        self.tools_seen = Some((nav, tools));
+        if !news.is_empty() {
+            text = format!("{}\n{text}", news.join("\n"));
         }
         // A refusal comes first: the agent learns why before reading the page.
         if let Some(r) = &self.doc.refusal {
@@ -314,7 +309,11 @@ impl<'s, E: Env> Tab<'s, E> {
                 .episode
                 .find_under(&capture, query, *limit, under)
                 .map_err(ActionError::Section)?,
-            crate::Read::Find { query, limit } => self.episode.find(&capture, query, *limit),
+            crate::Read::Find { query, limit } => {
+                let mut found = tools::tools_with(&self.tool_lines(), query, *limit);
+                found.push(self.episode.find(&capture, query, *limit));
+                found.join("\n")
+            }
             crate::Read::Line(r) => {
                 let line = self
                     .episode

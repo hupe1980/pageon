@@ -18,6 +18,8 @@ All notable changes to this project are documented here. The format follows
 - Rust: `Download` has a `path`.
 - Python: `tab.markdown(…)` replaces `tab.view("markdown", …)`, and `tab.view(kind)` needs its kind.
 - TypeScript refuses an option it does not know.
+- `pageon audit` scores only the page: `robots.txt`, `llms.txt` and Markdown are no longer asked for and no longer count. In Rust, `Report::new` takes the tokens of the view without scripts, and `SiteFacts` is gone.
+- A view describes at most 40 page tools and names others; after the first view of a page it lists only new, changed and withdrawn ones.
 - `find` lists elements that match only some of the words only when nothing matches them all.
 - Rust: `takeover::Live::start` takes `LiveOptions`, `Live::wait` an answer from elsewhere, and `takeover::Ended` has `Refused` and is no longer `Copy`.
 
@@ -28,6 +30,7 @@ All notable changes to this project are documented here. The format follows
 - `--downloads DIR` (Python and TypeScript `downloads`) saves what pages download, and the outcome names each file. `pageon save download:1 [PATH]` and `tab.save("download:1", path)` write a single one. No file is ever replaced.
 - Python and TypeScript: `outcome.downloads`.
 - Actions take an element's exact name in place of a ref: `click "Add to cart"`, `click button "Pay"`. A name that no element or more than one has is an error with the candidates.
+- `find` also searches the page's tools.
 - `drag` also drops on a region, group, list or heading by its name: `drag e7 region "Done"`.
 - `select` chooses in dropdowns and lists that a page made itself.
 - `pageon observe REF`, `browser_observe {"ref"}` and `observe(ref=…)` read one part of the page.

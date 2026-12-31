@@ -108,7 +108,7 @@ pub struct Tab<'s, E: Env> {
     /// Observations since the last step (they assign refs; a re-run repeats them).
     observed: u32,
     /// The page tools the agent last saw, to print them only when they change.
-    tools_seen: Option<String>,
+    tools_seen: Option<(u32, Vec<tools::ToolLine>)>,
     /// The frame where the pointer's button went down (protocol clients' presses).
     pressed_frame: Option<usize>,
     /// The main document's engine and how many console messages the tab has reported from it.

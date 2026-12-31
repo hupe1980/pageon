@@ -125,7 +125,7 @@ fn tools_are_listed_first_with_provenance() {
         !obs.contains("\"widget\""),
         "a cross-origin frame without allow=tools registers nothing"
     );
-    // Unchanged: not repeated. Unregistered by its signal: listed again.
+    // Unchanged: not repeated. Unregistered by its signal: only that is said.
     assert!(!tab.observe().contains("tool \""));
     let remove = find(&obs, "button", "Remove");
     tab.act(
@@ -136,7 +136,7 @@ fn tools_are_listed_first_with_provenance() {
     .unwrap_or_else(|e| panic!("{e}"));
     let after = tab.observe();
     assert!(
-        after.contains("tool \"searchFlights\"") && !after.contains("tool \"temp\""),
+        after.contains("tools gone: \"temp\"") && !after.contains("tool \""),
         "{after}"
     );
     let e = tab.act(tool("temp", serde_json::json!({}))).unwrap_err();

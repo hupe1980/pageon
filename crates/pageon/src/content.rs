@@ -101,9 +101,11 @@ fn lookahead(
     #[cfg(target_os = "linux")]
     inherit_all(4096, 1 << 48);
     // SAFETY: the content process runs its engine on this thread (single-threaded V8
-    // platform). Its only other thread is the script watchdog, which sleeps here (no task
-    // is armed at the command loop), holds no lock and allocates nothing; the child has no
-    // such thread and is told so, and starts its own with its first task.
+    // platform). Its other threads are the script watchdog, which sleeps here (no task is armed
+    // at the command loop), and, but on Linux, the one that waits for the end of the broker,
+    // which sleeps and asks for a process number. Neither holds a lock or allocates. The child
+    // has none of them: it is told so, starts a watchdog with its first task, and ends with its
+    // actions.
     let pid = unsafe { libc::fork() };
     if pid < 0 {
         return Err(format!(

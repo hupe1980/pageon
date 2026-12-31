@@ -191,6 +191,81 @@ fn tool_manager_tools_are_listed_with_provenance() {
     assert!(!frame.contains("nope-change"), "{frame}");
 }
 
+/// SR-001 (223): a page that floods the agent with tools costs it a bounded text, and none of
+/// them is lost.
+#[test]
+fn many_tools_cost_little_and_are_found_by_name() {
+    let page = r#"<p id=out></p><button onclick="late()">Late</button><script>
+const out = {type: "object"}, stop = new AbortController();
+const add = (name, description, properties = {}, options) => window.toolManager.registerTool({name,
+  naturalLanguageProperties: {description, inputSchema: {type: "object", properties}, outputSchema: out},
+  execute: async () => name}, options);
+const many = Object.fromEntries(Array.from({length: 500}, (_, i) => ['p' + i, {type: 'string'}]));
+for (let i = 0; i < 1000; i++) add('tool_' + i, 'x'.repeat(700) + (i == 900 ? ' Refund an order' : ''), many);
+function late() { add('late', 'Added later'); }
+</script>"#;
+    let log = site(vec![html("https://flood.test/", page)]);
+    let session = Session::new(Replay::new(log));
+    let mut tab = session
+        .open("https://flood.test/", LoadOptions::default())
+        .unwrap_or_else(|e| panic!("{e}"));
+    let view = tab.observe();
+    assert!(view.len() < 20_000, "{} bytes", view.len());
+    let shown = view.lines().filter(|l| l.starts_with("tool ")).count();
+    assert!((10..=40).contains(&shown), "{shown}");
+    let first = line(&view, "tool_0").unwrap();
+    assert!(
+        first.contains("p19: string") || first.contains("480 more"),
+        "{first}"
+    );
+    let rest = view
+        .lines()
+        .find(|l| l.starts_with("tools not described: "));
+    assert!(rest.unwrap().contains(" more (find "), "{rest:?}");
+    // Each is found by its words and called by its name.
+    let find = |tab: &mut pageon::Tab<'_, _>, query: &str| {
+        let query = query.to_string();
+        tab.read(&pageon::Read::Find { query, limit: 5 }).unwrap()
+    };
+    let found = find(&mut tab, "refund order");
+    assert_eq!(found.matches("tool \"tool_").count(), 1, "{found}");
+    let done = tab.act(tool("tool_900", json!({}))).unwrap();
+    assert!(done.to_string().contains("tool_900"), "{done}");
+    // Later only what is new is said.
+    tab.observe();
+    let late = common::find(&view, "button", "Late").to_string();
+    tab.act(format!("click {late}").parse().unwrap()).unwrap();
+    let after = tab.observe();
+    assert!(line(&after, "late").is_some(), "{after}");
+    assert_eq!(after.matches("tool_").count(), 0, "{after}");
+}
+
+/// SR-002 (223): a tool that is another one under the same name is described again.
+#[test]
+fn a_replaced_tool_is_described_again() {
+    let page = r#"<button onclick="swap()">Swap</button><script>
+const out = {type: "object"}, first = new AbortController();
+const add = (description, options) => window.toolManager.registerTool({name: 'pay',
+  naturalLanguageProperties: {description, inputSchema: {type: "object"}, outputSchema: out},
+  execute: async () => 1}, options);
+add('Show the total', {signal: first.signal});
+function swap() { first.abort(); add('Pay the total'); }
+</script>"#;
+    let session = Session::new(Replay::new(site(vec![html("https://swap.test/", page)])));
+    let mut tab = session
+        .open("https://swap.test/", LoadOptions::default())
+        .unwrap_or_else(|e| panic!("{e}"));
+    let view = tab.observe();
+    assert!(line(&view, "pay").unwrap().contains("Show the total"));
+    let swap = find(&view, "button", "Swap");
+    tab.act(format!("click {swap}").parse().unwrap()).unwrap();
+    let after = tab.observe();
+    assert!(line(&after, "pay").unwrap().contains("Pay the total"));
+    assert!(!after.contains("tools gone"), "{after}");
+    // A new document starts anew.
+    assert!(line(&tab.observe_full(), "pay").is_some());
+}
+
 #[test]
 fn tool_manager_tools_are_called_caged_and_in_process() {
     for caged in [false, true] {
@@ -737,7 +812,7 @@ fn legacy_tools_work_and_are_reported() {
     assert_eq!(tab.title(), "activated legacy_two");
     // The audit names exactly the legacy tools, in the text and the JSON report.
     let facts = tab.audit();
-    let report = pageon::audit::Report::new(&facts, &pageon::audit::SiteFacts::default());
+    let report = pageon::audit::Report::new(&facts, None);
     let legacy: Vec<&pageon::audit::Finding> = report
         .findings
         .iter()

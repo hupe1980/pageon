@@ -1,8 +1,8 @@
 //! The agent-readiness audit: what an agent meets on a page (names, actions, page tools, what
 //! the view costs, access and health), scored per area with the fixes that gain the most first.
 //!
-//! [`PageFacts`] are read from a loaded page (in the content process when caged),
-//! [`SiteFacts`] from the site's files, and [`Report::new`] scores them; it is pure.
+//! [`PageFacts`] are read from a loaded page (in the content process when caged), and
+//! [`Report::new`] scores them; it is pure.
 
 use std::collections::HashMap;
 use std::fmt::Write as _;
@@ -57,9 +57,6 @@ pub struct PageFacts {
     pub url: String,
     /// The HTTP status.
     pub status: u16,
-    /// What a non-HTML document was read from (`text`, `markdown`, `server-markdown`, …).
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub source: Option<String>,
     /// The site's refusal of the agent.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub refusal: Option<pageon_net::Refusal>,
@@ -82,9 +79,6 @@ pub struct PageFacts {
     /// Layouts the page's scripts forced while it loaded (geometry read after changes).
     #[serde(default)]
     pub layouts: u32,
-    /// The text of a non-HTML document (robots.txt, llms.txt), clipped.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub text: Option<String>,
 }
 
 /// Reads the facts of a tab's page, with secrets redacted.
@@ -123,10 +117,6 @@ pub(crate) fn facts<E: Env>(tab: &mut Tab<'_, E>) -> PageFacts {
         })
         .collect();
     let view = tab.view(Dump::Ax, all);
-    let source = tab.doc.source().map(str::to_string);
-    let text = source
-        .is_some()
-        .then(|| clip_bytes(tab.view(Dump::Text, all), 512 * 1024));
     let errors = tab
         .doc
         .errors()
@@ -146,7 +136,6 @@ pub(crate) fn facts<E: Env>(tab: &mut Tab<'_, E>) -> PageFacts {
     PageFacts {
         url: tab.url().to_string(),
         status: tab.status(),
-        source,
         refusal: tab.doc.refusal().cloned(),
         elements,
         forms,
@@ -163,19 +152,7 @@ pub(crate) fn facts<E: Env>(tab: &mut Tab<'_, E>) -> PageFacts {
             .as_ref()
             .map_or(0, |l| l.engine.borrow().layouts(l.realm)),
         errors,
-        text,
     }
-}
-
-fn clip_bytes(mut s: String, max: usize) -> String {
-    if s.len() > max {
-        let mut end = max;
-        while !s.is_char_boundary(end) {
-            end -= 1;
-        }
-        s.truncate(end);
-    }
-    s
 }
 
 /// The forms of the top-level document that are not tools but take typed input: the line of
@@ -272,55 +249,6 @@ fn sections(view: &str) -> Vec<(String, usize)> {
     }
     merged.sort_by_key(|m| std::cmp::Reverse(m.1));
     merged
-}
-
-/// What the site publishes for agents.
-#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
-pub struct SiteFacts {
-    /// Whether the site was checked (http and https pages only).
-    pub checked: bool,
-    /// `/robots.txt` answered with rules.
-    pub robots: bool,
-    /// Why robots.txt keeps pageon from the page, if it does.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub robots_disallows: Option<String>,
-    /// `/llms.txt` answered with text.
-    pub llms_txt: bool,
-    /// The page answered `Accept: text/markdown` with Markdown.
-    pub markdown: bool,
-    /// Tokens of the agent view of the page loaded without scripts, as agents that do not
-    /// run scripts read it (`None`: not loaded).
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub without_scripts: Option<usize>,
-}
-
-impl SiteFacts {
-    /// The facts from loads of `/robots.txt`, `/llms.txt` and the page with
-    /// `Accept: text/markdown` (`None`: the load failed); `path` is the page's path and query.
-    pub fn from_loads(
-        path: &str,
-        robots: Option<&PageFacts>,
-        llms: Option<&PageFacts>,
-        markdown: Option<&PageFacts>,
-    ) -> Self {
-        let text = |f: Option<&PageFacts>| {
-            f.filter(|f| (200..300).contains(&f.status))
-                .and_then(|f| f.text.as_deref())
-                .filter(|t| !t.trim().is_empty())
-                .map(str::to_string)
-        };
-        let robots_text = text(robots);
-        Self {
-            checked: true,
-            robots: robots_text.is_some(),
-            robots_disallows: robots_text.and_then(|t| {
-                pageon_net::Robots::parse(t.as_bytes(), &["pageon"]).disallowed(path)
-            }),
-            llms_txt: text(llms).is_some(),
-            markdown: markdown.is_some_and(|f| f.source.as_deref() == Some("server-markdown")),
-            without_scripts: markdown.map(|f| f.view_tokens),
-        }
-    }
 }
 
 /// One area of the report.
@@ -469,8 +397,9 @@ fn plural(n: usize, one: &str, many: &str) -> String {
 }
 
 impl Report {
-    /// Scores a page and its site.
-    pub fn new(page: &PageFacts, site: &SiteFacts) -> Self {
+    /// Scores a page. `without_scripts`: the tokens of its view when loaded without scripts, as
+    /// agents that run none read it (`None`: not measured).
+    pub fn new(page: &PageFacts, without_scripts: Option<usize>) -> Self {
         let mut raw = Vec::new();
         let mut scores: HashMap<&str, (Option<f32>, String)> = HashMap::new();
         let lines: Vec<Line<'_>> = page.elements.iter().map(|e| Line::parse(&e.line)).collect();
@@ -478,7 +407,7 @@ impl Report {
         scores.insert("actions", actions(page, &lines, &mut raw));
         scores.insert("tools", tools(page, &mut raw));
         scores.insert("cost", cost(page, &mut raw));
-        scores.insert("access", access(page, site, &mut raw));
+        scores.insert("access", access(page, without_scripts, &mut raw));
         scores.insert("health", health(page, &mut raw));
         let applies: u32 = AREAS
             .iter()
@@ -903,7 +832,11 @@ fn cost(page: &PageFacts, raw: &mut Vec<Raw>) -> (Option<f32>, String) {
     )
 }
 
-fn access(page: &PageFacts, site: &SiteFacts, raw: &mut Vec<Raw>) -> (Option<f32>, String) {
+fn access(
+    page: &PageFacts,
+    without_scripts: Option<usize>,
+    raw: &mut Vec<Raw>,
+) -> (Option<f32>, String) {
     if let Some(r) = &page.refusal {
         raw.push(Raw {
             area: "access",
@@ -914,81 +847,31 @@ fn access(page: &PageFacts, site: &SiteFacts, raw: &mut Vec<Raw>) -> (Option<f32
         });
         return (Some(0.0), format!("refused ({})", r.kind.as_str()));
     }
-    if !site.checked {
-        return (None, "not a web page".into());
+    let Some(t) = without_scripts else {
+        return (None, "not measured without scripts".into());
+    };
+    // Half of the points for being let in, half for content without scripts: all of them when
+    // at least half of the view is there.
+    let share = (t as f32 / page.view_tokens.max(1) as f32 / 0.5).min(1.0);
+    if share >= 1.0 {
+        return (Some(100.0), "open · readable without scripts".into());
     }
-    // Content without scripts: 25 points for at least half of the view.
-    let share = site.without_scripts.map_or(1.0, |t| {
-        (t as f32 / page.view_tokens.max(1) as f32 / 0.5).min(1.0)
+    raw.push(Raw {
+        area: "access",
+        gain: 50.0 * (1.0 - share),
+        problem: format!(
+            "agents that do not run scripts see {}% of the page ({} of {} tokens)",
+            (t * 100 / page.view_tokens.max(1)).min(100),
+            thousands(t),
+            thousands(page.view_tokens)
+        ),
+        fix: "Render the main content on the server: many AI crawlers do not run scripts.".into(),
+        elements: Vec::new(),
     });
-    let mut score = 30.0 + 25.0 * share;
-    let mut has = Vec::new();
-    let mut lacks = Vec::new();
-    if share < 1.0 {
-        let t = site.without_scripts.unwrap_or_default();
-        lacks.push("little without scripts".to_string());
-        raw.push(Raw {
-            area: "access",
-            gain: 25.0 * (1.0 - share),
-            problem: format!(
-                "agents that do not run scripts see {}% of the page ({} of {} tokens)",
-                (t * 100 / page.view_tokens.max(1)).min(100),
-                thousands(t),
-                thousands(page.view_tokens)
-            ),
-            fix: "Render the main content on the server: many AI crawlers do not run scripts."
-                .into(),
-            elements: Vec::new(),
-        });
-    }
-    let mut check = |ok: bool, name: &str, problem: &str, fix: &str| {
-        if ok {
-            score += 15.0;
-            has.push(name.to_string());
-        } else {
-            lacks.push(format!("no {name}"));
-            raw.push(Raw {
-                area: "access",
-                gain: 15.0,
-                problem: problem.into(),
-                fix: fix.into(),
-                elements: Vec::new(),
-            });
-        }
-    };
-    check(
-        site.robots,
-        "robots.txt",
-        "no robots.txt: agents cannot tell what the site allows",
-        "Publish /robots.txt with rules for agents (and Content-Usage for AI use).",
-    );
-    check(
-        site.llms_txt,
-        "llms.txt",
-        "no llms.txt: no index of the site for agents",
-        "Publish /llms.txt: a Markdown list of the site's key pages (llmstxt.org).",
-    );
-    check(
-        site.markdown,
-        "Markdown",
-        "no Markdown on request: agents read the page through its HTML",
-        "Answer Accept: text/markdown with the page as Markdown.",
-    );
-    if let Some(why) = &site.robots_disallows {
-        raw.push(Raw {
-            area: "access",
-            gain: 0.0,
-            problem: format!("robots.txt keeps agents named pageon off this page ({why})"),
-            fix: "Allow the agents you want on the page in robots.txt.".into(),
-            elements: Vec::new(),
-        });
-    }
-    let summary = if lacks.is_empty() {
-        has.join(" · ")
-    } else {
-        lacks.join(" · ")
-    };
-    (Some(score), summary)
+    (
+        Some(50.0 + 50.0 * share),
+        "little without scripts".to_string(),
+    )
 }
 
 fn health(page: &PageFacts, raw: &mut Vec<Raw>) -> (Option<f32>, String) {
@@ -1215,14 +1098,7 @@ mod tests {
             view_tokens: 300,
             ..PageFacts::default()
         };
-        let site = SiteFacts {
-            checked: true,
-            robots: true,
-            llms_txt: true,
-            markdown: true,
-            ..SiteFacts::default()
-        };
-        let r = Report::new(&clean, &site);
+        let r = Report::new(&clean, Some(300));
         assert_eq!(r.score, 100, "{r:#?}");
         assert!(r.findings.is_empty());
         assert_eq!(r.area("tools"), None);
@@ -1243,13 +1119,7 @@ mod tests {
             forms: vec![r#"textbox e2 ph:"Email""#.into()],
             ..clean
         };
-        let r = Report::new(
-            &messy,
-            &SiteFacts {
-                checked: true,
-                ..SiteFacts::default()
-            },
-        );
+        let r = Report::new(&messy, Some(0));
         assert!(r.score < 70, "{}", r.render(Style::default()));
         let problems: Vec<&str> = r.findings.iter().map(|f| f.problem.as_str()).collect();
         for want in [
@@ -1260,7 +1130,7 @@ mod tests {
             "1 element only listens for clicks",
             "1 target smaller",
             "needs 16,000 tokens",
-            "no llms.txt",
+            "see 0% of the page",
             "1 script error",
             "a form an agent fills",
         ] {
@@ -1312,7 +1182,7 @@ mod tests {
             ],
             ..PageFacts::default()
         };
-        let r = Report::new(&page, &SiteFacts::default());
+        let r = Report::new(&page, None);
         assert_eq!(r.area("access"), Some(0));
         assert_eq!(r.area("health"), Some(100));
         assert_eq!(r.area("tools"), Some(50));
@@ -1328,23 +1198,15 @@ mod tests {
             elements: vec![el(r#"link e1 "Home""#, [0.0, 0.0, 40.0, 30.0])],
             ..PageFacts::default()
         };
-        let site = SiteFacts {
-            checked: true,
-            robots: true,
-            llms_txt: true,
-            markdown: true,
-            without_scripts: Some(100),
-            ..SiteFacts::default()
-        };
-        let r = Report::new(&page, &site);
-        assert_eq!(r.area("access"), Some(80), "{r:#?}");
+        let r = Report::new(&page, Some(100));
+        assert_eq!(r.area("access"), Some(60), "{r:#?}");
         assert!(r.findings[0].problem.contains("see 10% of the page"));
         let empty = PageFacts {
             elements: Vec::new(),
             view_tokens: 40,
             ..page
         };
-        let r = Report::new(&empty, &SiteFacts::default());
+        let r = Report::new(&empty, None);
         assert_eq!(r.area("health"), Some(50));
         assert!(
             r.findings
@@ -1361,7 +1223,7 @@ mod tests {
             layouts: 79,
             ..PageFacts::default()
         };
-        let r = Report::new(&page, &SiteFacts::default());
+        let r = Report::new(&page, None);
         assert_eq!(r.area("health"), Some(90));
         assert!(
             r.findings
@@ -1372,10 +1234,7 @@ mod tests {
             layouts: 12,
             ..page
         };
-        assert_eq!(
-            Report::new(&calm, &SiteFacts::default()).area("health"),
-            Some(100)
-        );
+        assert_eq!(Report::new(&calm, None).area("health"), Some(100));
     }
 
     #[test]
@@ -1391,22 +1250,5 @@ mod tests {
         assert_eq!((s.len(), s[0].0.as_str()), (2, "## main"));
         assert!(s[0].1 > s[1].1);
         assert!(sections("@page v1\nlink e1\n").is_empty());
-    }
-
-    #[test]
-    fn site_files() {
-        let ok = |text: &str, source: &str| PageFacts {
-            status: 200,
-            source: Some(source.into()),
-            text: Some(text.into()),
-            ..PageFacts::default()
-        };
-        let robots = ok("User-agent: *\nDisallow: /private\n", "text");
-        let s = SiteFacts::from_loads("/private/x", Some(&robots), None, None);
-        assert!(s.robots && !s.llms_txt && !s.markdown);
-        assert!(s.robots_disallows.is_some());
-        let md = ok("# Shop", "server-markdown");
-        let s = SiteFacts::from_loads("/", None, Some(&ok("# Shop\n", "markdown")), Some(&md));
-        assert!(!s.robots && s.llms_txt && s.markdown && s.robots_disallows.is_none());
     }
 }

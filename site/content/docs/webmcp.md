@@ -69,7 +69,8 @@ Calling it fills the fields as typing and selecting do (`secret://` handles work
 
 ## In the view
 
-Tools are listed first, whenever the set changes:
+Tools are listed first: all of them on a new page, then those that are new or changed, and
+`tools gone: "checkout"` for those that the page took back.
 
 ```text
 tool "searchFlights" "Find flights between two airports" (from: string, to: string) origin https://air.example script https://air.example/app.js read-only
@@ -81,6 +82,10 @@ developer aid, not a feature.
 The **origin**, the **script** that registered the tool and whether it came from a
 **third-party frame** are recorded by the engine at registration. A page cannot change them
 later, so a tool injected by a third-party script is recognizable.
+
+A view describes at most 40 tools in at most 16,384 characters, each with at most 20 parameters. The
+others are listed by name, `find "refund order"` describes those that match, and every tool can be
+called.
 
 ## Calling a tool
 

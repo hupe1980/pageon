@@ -36,7 +36,7 @@ pub struct AuditArgs {
 }
 
 impl AuditArgs {
-    /// Loads the page and the site's files, prints the report, exits 9 under `--fail-under`.
+    /// Loads the page, with and without scripts, prints the report, exits 9 under `--fail-under`.
     pub fn run(mut self, output: &mut Output) -> ExitCode {
         let target = pageon::resolve_target(&self.target);
         if let Err(code) = self.local.grant(&target, &mut self.session.network, output) {
@@ -49,11 +49,11 @@ impl AuditArgs {
         let facts = prepared.run(false, |env| {
             facts(env, &target, self.session.network.no_sandbox, &prepared)
         });
-        let (page, site) = match facts {
+        let (page, bare) = match facts {
             Ok(f) => f,
             Err(code) => return code,
         };
-        let report = pageon::audit::Report::new(&page, &site);
+        let report = pageon::audit::Report::new(&page, bare);
         if self.json {
             match serde_json::to_string_pretty(&report) {
                 Ok(text) => println!("{text}"),
@@ -77,22 +77,17 @@ impl AuditArgs {
     }
 }
 
-/// The audit's page facts (caged by default) and site facts: robots.txt, llms.txt and a
-/// Markdown request, loaded without scripts under the same options.
+/// The facts of the page (caged by default), and the tokens of its view without scripts.
 fn facts(
     env: &dyn Env,
     target: &str,
     no_sandbox: bool,
     prepared: &Prepared,
-) -> Result<(pageon::audit::PageFacts, pageon::audit::SiteFacts), ExitCode> {
+) -> Result<(pageon::audit::PageFacts, Option<usize>), ExitCode> {
     let options = prepared.options.clone().for_target(target);
     let plain = LoadOptions {
         scripts: false,
         ..options.clone()
-    };
-    let markdown = LoadOptions {
-        prefer_markdown: true,
-        ..plain.clone()
     };
     if !no_sandbox {
         let mut sb = prepared.sandbox(env)?;
@@ -101,38 +96,14 @@ fn facts(
             .map_err(|e| fail(&e))?
             .audit()
             .map_err(broken)?;
-        let site = site_facts(&page.url, &plain, &markdown, &mut |url, o| {
-            sb.open(url, o.clone()).ok()?.audit().ok()
-        });
-        return Ok((page, site));
+        let bare = sb
+            .open(&page.url, plain)
+            .ok()
+            .and_then(|mut t| t.audit().ok());
+        return Ok((page, bare.map(|f| f.view_tokens)));
     }
     let s = prepared.session(env);
     let page = s.open(target, options).map_err(|e| fail(&e))?.audit();
-    let site = site_facts(&page.url, &plain, &markdown, &mut |url, o| {
-        Some(s.open(url, o.clone()).ok()?.audit())
-    });
-    Ok((page, site))
-}
-
-fn site_facts(
-    url: &str,
-    plain: &LoadOptions,
-    markdown: &LoadOptions,
-    open: &mut dyn FnMut(&str, &LoadOptions) -> Option<pageon::audit::PageFacts>,
-) -> pageon::audit::SiteFacts {
-    let Ok(u) = url::Url::parse(url) else {
-        return pageon::audit::SiteFacts::default();
-    };
-    if !matches!(u.scheme(), "http" | "https") {
-        return pageon::audit::SiteFacts::default();
-    }
-    let origin = u.origin().ascii_serialization();
-    let path = match u.query() {
-        Some(q) => format!("{}?{q}", u.path()),
-        None => u.path().to_string(),
-    };
-    let robots = open(&format!("{origin}/robots.txt"), plain);
-    let llms = open(&format!("{origin}/llms.txt"), plain);
-    let md = open(url, markdown);
-    pageon::audit::SiteFacts::from_loads(&path, robots.as_ref(), llms.as_ref(), md.as_ref())
+    let bare = s.open(&page.url, plain).ok().map(|mut t| t.audit());
+    Ok((page, bare.map(|f| f.view_tokens)))
 }

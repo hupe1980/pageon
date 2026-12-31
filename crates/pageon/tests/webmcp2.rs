@@ -276,12 +276,13 @@ fn frames_need_allow_tools_and_listing_is_bounded() {
     let mut tab = s
         .open("https://many.test/", LoadOptions::default())
         .unwrap_or_else(|e| panic!("{e}"));
-    let tools = tab
-        .observe()
+    let view = tab.observe();
+    let tools = view.lines().filter(|l| l.starts_with("tool ")).count();
+    assert_eq!(tools, 40);
+    let rest = view
         .lines()
-        .filter(|l| l.starts_with("tool "))
-        .count();
-    assert_eq!(tools, 64);
+        .find(|l| l.starts_with("tools not described: "));
+    assert_eq!(rest.unwrap().matches('"').count(), 2 * 24 + 2, "{rest:?}");
 }
 
 #[test]

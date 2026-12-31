@@ -43,15 +43,20 @@ pub(super) fn params(schema: Option<&str>) -> String {
             .map(String::as_str)
             .filter(|k| !required.contains(k)),
     );
-    names
+    let more = names.len().saturating_sub(MAX_PARAMS);
+    let mut shown: Vec<String> = names
         .into_iter()
+        .take(MAX_PARAMS)
         .map(|k| {
             let ty = props[k]["type"].as_str().unwrap_or("any");
             let opt = if required.contains(&k) { "" } else { "?" };
             format!("{}{opt}: {}", schema_word(k), schema_word(ty))
         })
-        .collect::<Vec<_>>()
-        .join(", ")
+        .collect();
+    if more > 0 {
+        shown.push(format!("{more} more"));
+    }
+    shown.join(", ")
 }
 
 /// `s` cut at `max` characters, saying so.
@@ -64,45 +69,136 @@ pub(super) fn cut_chars(s: &str, max: usize) -> String {
     t
 }
 
+/// Most page tools that a view describes. Chrome's own check warns from this number on, and
+/// models choose worse from longer lists.
+const MAX_TOOLS: usize = 40;
+/// Most characters of all tool lines of a view together.
+const MAX_TOOL_LINES: usize = 16 << 10;
+/// Most parameters of a tool that its line names.
+const MAX_PARAMS: usize = 20;
+/// Most characters of a list of names.
+const MAX_NAMES: usize = 1 << 10;
+
+/// A tool of the page as the agent reads it.
+#[derive(Clone, PartialEq, Eq)]
+pub(super) struct ToolLine {
+    name: String,
+    origin: String,
+    text: String,
+}
+
+impl ToolLine {
+    fn same_tool(&self, other: &Self) -> bool {
+        self.name == other.name && self.origin == other.origin
+    }
+}
+
+/// The lines of `tools`, as many as fit; the others by name.
+fn describe(tools: &[&ToolLine]) -> Vec<String> {
+    let mut out = Vec::new();
+    let mut size = 0;
+    for t in tools.iter().take(MAX_TOOLS) {
+        size += t.text.chars().count();
+        if size > MAX_TOOL_LINES {
+            break;
+        }
+        out.push(t.text.clone());
+    }
+    let rest = &tools[out.len()..];
+    if !rest.is_empty() {
+        out.push(format!(
+            "tools not described: {} (find \"WORDS\" describes those that match)",
+            names(rest)
+        ));
+    }
+    out
+}
+
+/// The quoted names of `tools`, as many as fit, and how many more there are.
+fn names(tools: &[&ToolLine]) -> String {
+    let mut out = String::new();
+    for (i, t) in tools.iter().enumerate() {
+        let name = pageon_agent::quote::quote(&t.name);
+        if out.len() + name.len() > MAX_NAMES {
+            out.push_str(&format!(" and {} more", tools.len() - i));
+            break;
+        }
+        if i > 0 {
+            out.push_str(", ");
+        }
+        out.push_str(&name);
+    }
+    out
+}
+
+/// What the agent reads of the page's tools `now`, when it last read `before`: all of them the
+/// first time, then what is new, changed or gone.
+pub(super) fn tool_news(before: Option<&[ToolLine]>, now: &[ToolLine]) -> Vec<String> {
+    let old = before.unwrap_or_default();
+    if now.is_empty() && !old.is_empty() {
+        return vec!["tools: none (the page unregistered them)".into()];
+    }
+    let new: Vec<&ToolLine> = now.iter().filter(|t| !old.contains(t)).collect();
+    let mut out = describe(&new);
+    let is_gone = |t: &&ToolLine| !now.iter().any(|n| n.same_tool(t));
+    let gone: Vec<&ToolLine> = old.iter().filter(is_gone).collect();
+    if !gone.is_empty() {
+        out.push(format!("tools gone: {}", names(&gone)));
+    }
+    out
+}
+
+/// The tools that have each word of `query` in their line, as many as `limit`.
+pub(super) fn tools_with(tools: &[ToolLine], query: &str, limit: usize) -> Vec<String> {
+    let query = query.to_lowercase();
+    let words: Vec<&str> = query.split_whitespace().collect();
+    let has = |t: &&ToolLine| {
+        let text = t.text.to_lowercase();
+        !words.is_empty() && words.iter().all(|w| text.contains(w))
+    };
+    describe(&tools.iter().filter(has).take(limit).collect::<Vec<_>>())
+}
+
 impl<'s, E: Env> Tab<'s, E> {
-    /// One observation line per page tool: quoted name and description, parameters,
+    /// The page's tools as an agent reads them: quoted name and description, parameters,
     /// provenance and hints.
-    pub(super) fn tool_lines(&mut self) -> String {
+    pub(super) fn tool_lines(&mut self) -> Vec<ToolLine> {
         let q = pageon_agent::quote::quote;
-        self.tools()
-            .into_iter()
-            .map(|(_, t)| {
-                // Cut short, a description could lose the limit it states.
-                let long = t.description.chars().count();
-                let description = if long > MAX_TOOL_TEXT {
-                    format!("(description withheld: {long} characters, at most {MAX_TOOL_TEXT})")
-                } else {
-                    q(&t.description)
-                };
-                let mut line = format!(
-                    "tool {} {} ({}) origin {} script {}",
-                    q(&t.name),
-                    description,
-                    params(t.input_schema.as_deref()),
-                    t.origin,
-                    t.script
-                );
-                for (on, mark) in [
-                    (t.third_party, "third-party frame"),
-                    (t.consequential, "consequential"),
-                    (t.autosubmit, "submits itself"),
-                    (t.read_only, "read-only"),
-                    (t.debugging, "debugging"),
-                ] {
-                    if on {
-                        line.push(' ');
-                        line.push_str(mark);
-                    }
+        let line = |t: pageon_js::ToolInfo| {
+            // Cut short, a description could lose the limit it states.
+            let long = t.description.chars().count();
+            let description = if long > MAX_TOOL_TEXT {
+                format!("(description withheld: {long} characters, at most {MAX_TOOL_TEXT})")
+            } else {
+                q(&t.description)
+            };
+            let mut text = format!(
+                "tool {} {} ({}) origin {} script {}",
+                q(&t.name),
+                description,
+                params(t.input_schema.as_deref()),
+                t.origin,
+                pageon_agent::quote::clip(&t.script, 200)
+            );
+            for (on, mark) in [
+                (t.third_party, "third-party frame"),
+                (t.consequential, "consequential"),
+                (t.autosubmit, "submits itself"),
+                (t.read_only, "read-only"),
+                (t.debugging, "debugging"),
+            ] {
+                if on {
+                    text.push(' ');
+                    text.push_str(mark);
                 }
-                line
-            })
-            .collect::<Vec<_>>()
-            .join("\n")
+            }
+            ToolLine {
+                name: t.name,
+                origin: t.origin,
+                text,
+            }
+        };
+        self.tools().into_iter().map(|(_, t)| line(t)).collect()
     }
 
     /// The page's tools in every frame (WebMCP): `(frame, tool)`, the top-level
