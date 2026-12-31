@@ -401,9 +401,9 @@ fn supervise(caged: bool) {
     mcp.call("browser_open", json!({"url": format!("{origin}/")}));
     mcp.call(
         "browser_type",
-        json!({"ref": "e1", "text": "secret://card"}),
+        json!({"ref": "textbox \"Card\"", "text": "secret://card"}),
     );
-    mcp.send("browser_click", json!({"ref": "e2"}));
+    mcp.send("browser_click", json!({"ref": "button \"Pay now\""}));
     let a = next(&events, "approval", waiting);
     assert_eq!(viewer.decide(a["id"].as_u64().unwrap_or(0), "once"), 204);
     let out = mcp.reply(Duration::from_secs(30)).unwrap_or_default();
@@ -413,8 +413,10 @@ fn supervise(caged: bool) {
 
     // A previous approval cannot release a changed body to the same URL.
     let used = a["id"].as_u64().expect("first id");
-    mcp.call("browser_open", json!({"url": format!("{origin}/")}));
-    mcp.send("browser_click", json!({"ref": "e2"}));
+    let page = mcp.call("browser_open", json!({"url": format!("{origin}/")}));
+    let (_, card) = page.split_once("textbox ").expect("a field");
+    let card = card.split(' ').next().unwrap_or_default().to_string();
+    mcp.send("browser_click", json!({"ref": "button \"Pay now\""}));
     let a = next(&events, "approval", waiting);
     let id = a["id"].as_u64().expect("new id");
     assert_ne!(id, used);
@@ -442,7 +444,7 @@ fn supervise(caged: bool) {
     let turn = json!({"jsonrpc": "2.0", "id": 900, "method": "pageon/toolset/run", "params": {
         "toolset": "browser_toolset_20260801", "calls": [{"type": "tool_use", "id": "t1",
             "toolset_name": "browser", "name": "left_click",
-            "input": {"target": {"type": "ref", "ref": "e1"}}}]}});
+            "input": {"target": {"type": "ref", "ref": card}}}]}});
     let _ = writeln!(mcp.input, "{turn}");
     assert!(
         mcp.reply(Duration::from_millis(400)).is_none(),

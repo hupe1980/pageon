@@ -203,7 +203,8 @@ fields `invalid` and shows error text the page reveals with CSS; a form the agen
 touched shows no errors. Component libraries' form controls (form-associated custom elements)
 take part like native ones.
 
-`back` and `forward` move through the tab's history like a browser's buttons: within a
+`back` and `forward` move through the tab's history like a browser's buttons. An address that is
+opened in a tab is a step of it. Within a
 single-page app they stay in the page (the app gets `popstate`), elsewhere they load the page
 with its saved state. After a link in a frame, `back` returns only the frame. Entries a page
 added without a click or key from you are skipped, as in Chrome, so a page cannot trap the

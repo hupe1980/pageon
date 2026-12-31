@@ -239,6 +239,22 @@ pub(super) fn tagged(surface: Surface, b: &dyn Backend, mut result: Value) -> Va
 }
 
 /// A failed load never replaces the current tab. A broken sandbox may have lost it.
+/// Loads `url` in the current tab, as its next step: `back` returns to the page before. A tab
+/// is opened when there is none, or when its process has ended.
+pub(super) fn visit(b: &mut dyn Backend, url: &str) -> Result<Outcome, LoadError> {
+    if !b.has_tab() || b.stop_report().is_some() {
+        return b.open(url);
+    }
+    match b.act(Action::Goto(url.into())) {
+        Ok(mut o) => {
+            o.action = format!("open {url}");
+            Ok(o)
+        }
+        Err(ActionError::Navigation(e)) => Err(e),
+        Err(e) => Err(LoadError::Sandbox(e.to_string())),
+    }
+}
+
 pub(super) fn open_error(surface: Surface, b: &dyn Backend, error: LoadError) -> Value {
     let message = if b.has_tab() && !matches!(error, LoadError::Sandbox(_)) {
         format!("{error}. The page is unchanged")

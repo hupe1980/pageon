@@ -91,12 +91,17 @@ pub(super) fn call_tool(
             let url = s("url")?;
             return Ok(
                 match crate::load::resolve_input(&url, b.allow_files())
-                    .and_then(|target| b.open(&target))
+                    .and_then(|target| tabs::visit(b, &target))
                 {
                     Ok(mut o) => {
                         let expects = expectations(&args)?;
                         run::wait_for(b, &expects, &mut o, run::patience(name, &args));
                         let obs = b.observe(false).unwrap_or_else(|e| e);
+                        // It begins with the step, which `o` tells as an opened address.
+                        let obs = match obs.split_once('\n') {
+                            Some((step, view)) if step.starts_with("ok goto ") => view.into(),
+                            _ => obs,
+                        };
                         let text = format!("{o}\n\n{obs}");
                         stepped(
                             b,

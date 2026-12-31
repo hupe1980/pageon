@@ -195,11 +195,8 @@ fn a_pdf_is_a_page_caged_and_in_process() {
         );
         // A two-page paper: both pages, its sections as headings.
         let paper = s.text("browser_open", json!({"url": "https://d.test/paper.pdf"}));
-        for want in [
-            "## region \"Page 2\"",
-            "# \"2 Method\"",
-            "link e1 \"the appendix\"",
-        ] {
+        ref_of(&paper, "\"the appendix\"");
+        for want in ["## region \"Page 2\"", "# \"2 Method\""] {
             assert!(paper.contains(want), "{want}: {paper}");
         }
         // In a frame.
@@ -207,14 +204,17 @@ fn a_pdf_is_a_page_caged_and_in_process() {
         assert!(framed.contains("# \"PX-200 Sensor\""), "{framed}");
         // Markdown leaves hidden text out.
         let md = s.text("browser_open", json!({"url": "https://d.test/again.pdf"}));
-        assert!(md.contains("PX-200"));
+        let page = ref_of(&md, "\"PX-200 product page\"");
         let md = s.text("browser_view", json!({"kind": "markdown"}));
         assert!(!md.contains("Assistant:"), "{md}");
-        assert!(md.contains("[PX-200 product page][e1]"), "{md}");
+        assert!(
+            md.contains(&format!("[PX-200 product page][{page}]")),
+            "{md}"
+        );
         assert!(!md.contains("https://shop.example/px-200"), "{md}");
         let links = s.text("browser_view", json!({"kind": "markdown", "links": true}));
         assert!(
-            links.contains("[e1]: https://shop.example/px-200"),
+            links.contains(&format!("[{page}]: https://shop.example/px-200")),
             "{links}"
         );
         assert!(!links.contains("Assistant:"), "{links}");
@@ -399,8 +399,7 @@ fn llms_txt_is_an_index_and_markdown_runs_nothing() {
         assert!(!page.contains("link e") && page.contains("Setup"), "{page}");
         let notes = s.text("browser_open", json!({"url": "https://docs.test/notes"}));
         assert!(
-            notes.contains("source:text")
-                && notes.contains("link e1 \"https://docs.test/install.md\""),
+            notes.contains("source:text") && notes.contains(" \"https://docs.test/install.md\""),
             "{notes}"
         );
     }
@@ -618,5 +617,10 @@ fn a_pdf_served_as_octet_stream_is_read_as_a_pdf() {
         "tools/call",
         json!({"name": "browser_open", "arguments": {"url": "https://raw.test/blob"}}),
     );
-    assert_eq!(r["result"]["isError"], true, "{r}");
+    // The page stays, and the file can be had.
+    let said = r.to_string();
+    assert!(
+        said.contains("download:1") && said.contains("no change"),
+        "{r}"
+    );
 }

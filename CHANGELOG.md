@@ -28,6 +28,7 @@ All notable changes to this project are documented here. The format follows
 - In a diff, an added line that follows the line above it has no `after:` (was `after:·`), and refs that went share a line.
 
 - The error of `select` quotes the options it names, at most 100.
+- `browser_open`, `pageon open` in a session and `browser.open` load the address in the current tab as its next step: `back` returns to the page before, and refs go on counting instead of starting at `e1`. An address that is a download leaves the page where it is.
 
 ### Added
 

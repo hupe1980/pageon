@@ -511,6 +511,68 @@ fn a_refused_password_names_the_handle_of_the_site() {
     }
 }
 
+/// An address opened in a tab is a step of its history, as in the address bar of a browser.
+#[test]
+fn back_returns_to_the_page_opened_before() {
+    let page = |n: &str| {
+        html(
+            &format!("https://shop.test/{n}"),
+            &format!("<h1>Page {n}</h1><a href=/x>x</a>"),
+        )
+    };
+    let rec = file(
+        "mcp-opened-before",
+        &site(vec![page("a"), page("b"), page("a"), page("b")]),
+    );
+    for extra in [&[][..], &["--no-sandbox"][..]] {
+        let mut s = Server::start(&rec, extra, &[]);
+        s.init("2025-06-18");
+        let open = |n: &str| json!({"url": format!("https://shop.test/{n}")});
+        s.call("browser_open", open("a"));
+        let b = text(&s.call("browser_open", open("b")));
+        assert!(b.starts_with("ok open https://shop.test/b"), "{b}");
+        assert!(b.contains("@page") && b.contains("Page b"), "{b}");
+        // An address that does not load leaves the page and its history.
+        let lost = s.call("browser_open", open("lost"));
+        assert_eq!(kind(&lost), "navigation", "{lost}");
+        assert!(text(&lost).contains("The page is unchanged"), "{lost}");
+        let back = text(&s.call("browser_back", json!({})));
+        assert!(back.contains("Page a"), "{back}");
+        let forward = text(&s.call("browser_forward", json!({})));
+        assert!(forward.contains("Page b"), "{forward}");
+    }
+}
+
+/// What the operator set holds for an address opened later, too.
+#[test]
+fn a_later_address_follows_the_same_rules() {
+    let rec = file(
+        "mcp-later-rules",
+        &site(vec![
+            html("https://shop.test/", "<h1>Shop</h1>"),
+            html("https://other.test/", "<h1>Other</h1>"),
+        ]),
+    );
+    for extra in [&[][..], &["--no-sandbox"][..]] {
+        let args = [&["--origin", "https://shop.test"], extra].concat();
+        let mut s = Server::start(&rec, &args, &[]);
+        s.init("2025-06-18");
+        s.call("browser_open", json!({"url": "https://shop.test/"}));
+        for url in [
+            "https://other.test/",
+            "http://127.0.0.1:9/",
+            "file:///etc/hosts",
+            "javascript:document.title='x'",
+        ] {
+            let r = s.call("browser_open", json!({"url": url}));
+            assert_eq!(r["isError"], true, "{url}: {r}");
+            assert!(text(&r).contains("The page is unchanged"), "{url}: {r}");
+        }
+        let view = text(&s.call("browser_observe", json!({"full": true})));
+        assert!(view.contains("Shop") && !view.contains("Other"), "{view}");
+    }
+}
+
 #[test]
 fn miniwob_through_mcp() {
     let Some(rec) = miniwob_log() else {

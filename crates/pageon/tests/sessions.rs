@@ -810,7 +810,7 @@ fn json_is_per_call_and_http_errors_keep_the_page() {
     assert_eq!(
         json_reply(
             &dir,
-            &["click", "e3", "--expect", "url /elsewhere", "--json"],
+            &["click", "Greet", "--expect", "url /elsewhere", "--json"],
             8
         )["expectations"][0]["ok"],
         false

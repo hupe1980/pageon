@@ -235,7 +235,7 @@ fn renew(caged: bool) {
     // The site expires the session; a POST meets 401: signed in again, the POST not resent.
     portal.lock().map(|mut p| p.token += 1).unwrap_or_default();
     let cancels = portal.lock().map(|p| p.cancels).unwrap_or(0);
-    let r = m.call("browser_click", json!({"ref": "e1"}));
+    let r = m.call("browser_click", json!({"ref": "button \"Cancel order\""}));
     let t = text(&r);
     assert!(t.contains("signed out of 127.0.0.1:"), "{t}");
     assert!(t.contains("(401); signed in again"), "{t}");

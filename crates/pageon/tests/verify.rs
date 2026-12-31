@@ -235,7 +235,7 @@ fn verify(caged: bool) {
     m.call("browser_open", json!({"url": format!("{origin}/")}));
     let r = m.call(
         "browser_click",
-        json!({"ref": "e1", "expect": ["request POST /orders 2xx", "see \"Order confirmed\""]}),
+        json!({"ref": "button \"Place order\"", "expect": ["request POST /orders 2xx", "see \"Order confirmed\""]}),
     );
     let t = text(&r);
     assert_eq!(r["isError"], true, "{t}");
@@ -253,7 +253,7 @@ fn verify(caged: bool) {
     m.call("browser_open", json!({"url": format!("{origin}/")}));
     let r = m.call(
         "browser_click",
-        json!({"ref": "e2", "expect": ["download *.pdf"]}),
+        json!({"ref": "link \"Report\"", "expect": ["download *.pdf"]}),
     );
     assert!(
         text(&r).starts_with("✓ download *.pdf: downloaded \"report.pdf\""),
@@ -265,7 +265,7 @@ fn verify(caged: bool) {
     let before = orders(&shop);
     let r = m.call(
         "browser_click",
-        json!({"ref": "e1", "expect": ["see Order"]}),
+        json!({"ref": "button \"Place order\"", "expect": ["see Order"]}),
     );
     assert_eq!(r["isError"], true);
     assert!(text(&r).contains("is not an expectation"), "{}", text(&r));
@@ -287,7 +287,7 @@ fn verify(caged: bool) {
     m.call("browser_open", json!({"url": format!("{origin}/")}));
     let mismatch = m.call(
         "browser_click",
-        json!({"ref": "e1", "expect": ["url /don", "url /other"]}),
+        json!({"ref": "button \"Place order\"", "expect": ["url /don", "url /other"]}),
     );
     let details = text(&mismatch);
     assert!(
@@ -404,13 +404,16 @@ fn broker_receipts_preserve_lost_responses() {
     let mut m = Mcp::start(&origin, true);
     let open = || json!({"url": format!("{origin}/")});
     m.call("browser_open", open());
-    let click = |m: &mut Mcp| m.call("browser_click", json!({"ref":"e1"}));
+    let click = |m: &mut Mcp| m.call("browser_click", json!({"ref":"button \"Place order\""}));
     let stale = m.call("browser_click", json!({"ref":"e999"}));
     assert_eq!(
         stale["structuredContent"]["receipt"]["interaction"],
         "skipped"
     );
-    let r = m.call("browser_click", json!({"ref":"e1","expect":["url /done"]}));
+    let r = m.call(
+        "browser_click",
+        json!({"ref":"button \"Place order\"","expect":["url /done"]}),
+    );
     let receipt = &r["structuredContent"]["receipt"];
     assert_eq!(receipt["dispatch"], "responded");
     assert_eq!(receipt["verification"], "verified");
